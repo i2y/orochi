@@ -1,7 +1,10 @@
 package vm
 
 import (
+	"bytes"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -15,8 +18,8 @@ func unwindTest(t *testing.T) {
 	oldMin, oldBase, oldRun := unwindMin, gcUnwind.base.Load(), gcUnwind.run.Load()
 	unwindMin = 1
 	gcUnwind.run.Store(nil)
-	gcUnwind.base.Store(0)
 	gcUnwind.Unlock()
+	unwindAgain()
 	t.Cleanup(func() {
 		gcUnwind.Lock()
 		unwindMin = oldMin
@@ -24,6 +27,21 @@ func unwindTest(t *testing.T) {
 		gcUnwind.base.Store(oldBase)
 		gcUnwind.Unlock()
 	})
+}
+
+// unwindAgain makes the next one start whatever the last one left.
+func unwindAgain() {
+	gcUnwind.Lock()
+	gcUnwind.base.Store(0)
+	gcUnwind.used = 0
+	gcUnwind.Unlock()
+}
+
+// left returns the number of the interpreters that r waits for.
+func (r *unwindRound) left() int {
+	gcUnwind.Lock()
+	defer gcUnwind.Unlock()
+	return len(r.interps)
 }
 
 // unwindSettle runs a collection of Go's and Python code until the unwinding
@@ -75,11 +93,11 @@ def make(n):
 	}
 	g.unwindSettle()
 	unwindTest(t)
-	for _, levels := range []string{"1", "2", "7"} {
+	for _, levels := range []string{"1", "2", "7", "20"} {
 		if err := g.run(g.ts, "Node.dels = 0\nmake("+levels+")\nn = "+levels+"\n"); err != "" {
 			t.Fatal(err)
 		}
-		gcUnwind.base.Store(0)
+		unwindAgain()
 		rounds := g.unwindSettle()
 		if err := g.run(g.ts, "assert Node.dels == n, Node.dels"); err != "" {
 			t.Errorf("%s levels: %s", levels, err)
@@ -116,7 +134,7 @@ class Back:
 		if err := g.run(g.ts, name+"()"); err != "" {
 			t.Fatal(err)
 		}
-		gcUnwind.base.Store(0)
+		unwindAgain()
 		if rounds := g.unwindSettle(); rounds < 1 || rounds > 6 {
 			t.Errorf("%s: %d collections", name, rounds)
 		}
@@ -168,8 +186,8 @@ func TestUnwindingGoesOnWithoutIdleInterpreter(t *testing.T) {
 	unwindQueued(g.ts.interp)
 	r := run.round
 	run.collect(true)
-	if len(r.interps) != 1 || fs.finalizerQueueLen() == 0 {
-		t.Fatalf("%d interpreters, %d entries", len(r.interps), fs.finalizerQueueLen())
+	if n := r.left(); n != 1 || fs.finalizerQueueLen() == 0 {
+		t.Fatalf("%d interpreters, %d entries", n, fs.finalizerQueueLen())
 	}
 	deadline := time.Now().Add(60 * time.Second)
 	for gcUnwind.run.Load() != nil {
@@ -178,12 +196,15 @@ func TestUnwindingGoesOnWithoutIdleInterpreter(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	if base := gcUnwind.base.Load(); base != 0 {
+		t.Errorf("the garbage of the idle interpreter is part of the base, %d", base)
+	}
 	next := &unwindRun{}
 	next.newRound()
 	gcUnwind.run.Store(next)
 	fs.unwindDue = false
 	runPendingFinalizers(g.ts)
-	if gcUnwind.run.Load() != next || r.waiting != 0 {
+	if gcUnwind.run.Load() != next || r.left() != 0 {
 		t.Error("the late interpreter ended another unwinding")
 	}
 	gcUnwind.run.Store(nil)
@@ -216,6 +237,216 @@ func TestUnwindingAfterYield(t *testing.T) {
 	runFinalizerQueue(g.ts, true)
 	if n := gcUnwind.collections.Load() - before; n != 1 || fs.unwindDue {
 		t.Errorf("%d collections, due %v", n, fs.unwindDue)
+	}
+	g.unwindSettle()
+}
+
+// TestUnwindingWaitsForBusyInterpreter: an interpreter that has many finalizers
+// to run is not taken for an idle one.
+func TestUnwindingWaitsForBusyInterpreter(t *testing.T) {
+	g := newGILTest(t)
+	g.unwindSettle()
+	unwindTest(t)
+	run := &unwindRun{}
+	run.newRound()
+	r := run.round
+	r.collecting, r.interps = false, []*Interpreter{g.ts.interp}
+	r.look()
+	gcUnwind.run.Store(run)
+	g.ts.interp.fin.unwindFinalized(1)
+	r.goOnWithout()
+	if gcUnwind.run.Load() != run {
+		t.Error("the unwinding has gone on without the interpreter")
+	}
+	for deadline := time.Now().Add(60 * time.Second); gcUnwind.run.Load() == run; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the unwinding waits for an interpreter that runs no finalizers")
+		}
+	}
+	g.unwindSettle()
+}
+
+// TestUnwindingEndsWithDroppedObjects: a program that drops old objects all the
+// time does not keep an unwinding going: what each collection finds is little
+// next to what the one before the unwinding found.
+func TestUnwindingEndsWithDroppedObjects(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+import time
+class Old:
+    def __del__(self): pass
+pool = [Old() for _ in range(20_000)]
+def drop(n):
+    for _ in range(n): pool.pop()
+`); err != "" {
+		t.Fatal(err)
+	}
+	g.unwindSettle()
+	unwindTest(t)
+	if err := g.run(g.ts, "drop(2000)"); err != "" {
+		t.Fatal(err)
+	}
+	before := gcUnwind.collections.Load()
+	runtime.GC()
+	for deadline := time.Now().Add(60 * time.Second); gcUnwind.run.Load() != nil || gcUnwind.collections.Load() == before; {
+		if time.Now().After(deadline) {
+			t.Fatal("the unwinding has not ended")
+		}
+		if err := g.run(g.ts, "if len(pool) > 10: drop(1)\nfor i in range(100): pass\ntime.sleep(0.001)\n"); err != "" {
+			t.Fatal(err)
+		}
+	}
+	if n := gcUnwind.collections.Load() - before; n > unwindPatience+2 {
+		t.Errorf("%d collections", n)
+	}
+	if err := g.run(g.ts, "assert len(pool) > 10, len(pool)"); err != "" {
+		t.Error(err)
+	}
+	g.unwindSettle()
+}
+
+// TestUnwindingWaitLetsOthersRun: after a collection that a thread has waited
+// for with the GIL, it runs other things before the finalizers that it queued.
+func TestUnwindingWaitLetsOthersRun(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+class Node:
+    dels = 0
+    def __del__(self): Node.dels += 1
+def make():
+    for _ in range(100): Node()
+`); err != "" {
+		t.Fatal(err)
+	}
+	g.unwindSettle()
+	unwindTest(t)
+	fs := &g.ts.interp.fin
+	if err := g.run(g.ts, "make()"); err != "" {
+		t.Fatal(err)
+	}
+	run := &unwindRun{until: unwindPatience} // of a heap that has grown since
+	run.newRound()
+	r := run.round
+	r.collecting, r.interps = false, []*Interpreter{g.ts.interp}
+	run.low = 1 << 62
+	run.found.Store(1)
+	gcUnwind.run.Store(run)
+	before := gcUnwind.collections.Load()
+	fs.enqueue(g.ts.interp, finQueued{seq: 1 << 62, unwound: r})
+	runFinalizerQueue(g.ts, true)
+	if n := gcUnwind.collections.Load() - before; n != 1 {
+		t.Errorf("%d collections", n)
+	}
+	if fs.finalizerQueueLen() == 0 || !_Py_eval_breaker_bit_is_set(g.ts, _PY_GC_SCHEDULED_BIT) {
+		t.Error("the finalizers do not wait for the next check")
+	}
+	if err := g.run(g.ts, "for i in range(100): pass\nassert Node.dels, Node.dels"); err != "" {
+		t.Error(err)
+	}
+	g.unwindSettle()
+}
+
+// TestUnwindingOfInterpretersThatEnd: interpreters that make garbage and end,
+// also during an unwinding, neither stop the unwindings nor race with them, and
+// an interpreter that goes on does not keep them alive.
+func TestUnwindingOfInterpretersThatEnd(t *testing.T) {
+	g := newGILTest(t)
+	g.unwindSettle()
+	unwindTest(t)
+	const program = `
+import time
+class Node:
+    def __init__(self, next): self.next = next
+    def __del__(self): pass
+for i in range(300):
+    Node(Node(Node(bytearray(20_000))))
+    if not i % 30: time.sleep(0.001)
+`
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 3 {
+				h := &gilTest{t: t}
+				var config PyConfig
+				PyConfig_InitIsolatedConfig(&config)
+				config.Stdin, config.Stdout, config.Stderr = strings.NewReader(""), &bytes.Buffer{}, &h.stderr
+				config.WriteBytecode = 0
+				ts, status := Py_InitializeFromConfig(&config)
+				if _PyStatus_EXCEPTION(status) {
+					t.Errorf("start-up: %s: %s", status.Func, status.ErrMsg)
+					return
+				}
+				h.ts, h.globals = ts, PyDict_New()
+				if err := h.run(ts, program); err != "" {
+					t.Error(err)
+				}
+				Py_FinalizeEx(ts)
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+			unwindAgain()
+			if err := g.run(g.ts, program); err != "" {
+				t.Error(err)
+				running = false
+			}
+		}
+	}
+	<-done
+	g.unwindSettle()
+	if run := g.ts.interp.fin.unwind; run != nil && run.round.left() != 0 {
+		t.Error("the last unwinding holds interpreters")
+	}
+}
+
+// TestUnwindingOfHeapInUse: after an unwinding that made the heap little smaller,
+// no other one starts for a while unless the heap gets larger.
+func TestUnwindingOfHeapInUse(t *testing.T) {
+	g := newGILTest(t)
+	g.unwindSettle()
+	unwindTest(t)
+	started := func() bool {
+		gcUnwind.base.Store(0)
+		before := gcUnwind.collections.Load()
+		g.ts.interp.fin.unwindIfGrown(g.ts)
+		n := gcUnwind.collections.Load() - before
+		for gcUnwind.run.Load() != nil {
+			time.Sleep(time.Millisecond)
+		}
+		return n != 0 || gcUnwind.collections.Load() != before
+	}
+	if !started() {
+		t.Fatal("no unwinding has started")
+	}
+	gcUnwind.Lock()
+	used, next := gcUnwind.used, gcUnwind.next
+	gcUnwind.next = time.Now().Add(time.Hour)
+	gcUnwind.Unlock()
+	if used == 0 || !next.After(time.Now()) {
+		t.Errorf("%d bytes in use, for %v", used, time.Until(next))
+	}
+	if started() {
+		t.Error("an unwinding of the same heap has started")
+	}
+	gcUnwind.Lock()
+	gcUnwind.used /= 2
+	gcUnwind.Unlock()
+	if !started() {
+		t.Error("no unwinding of a larger heap has started")
+	}
+	gcUnwind.Lock()
+	gcUnwind.next = time.Now()
+	gcUnwind.Unlock()
+	if !started() {
+		t.Error("no later unwinding has started")
 	}
 	g.unwindSettle()
 }

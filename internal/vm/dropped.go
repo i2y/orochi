@@ -314,6 +314,9 @@ func (fs *finalizerState) runQueued(ts *ThreadState) int {
 		return fs.runQueueNative(ts)
 	}
 	n := fs.runQueue(ts, true)
+	for fs.finalizerQueueLen() != 0 && !signalHandlersPending(ts) {
+		n += fs.runQueue(ts, true) // it had waited for a collection
+	}
 	if signalHandlersPending(ts) {
 		n += fs.runQueueNative(ts)
 	}

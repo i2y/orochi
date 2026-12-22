@@ -229,6 +229,9 @@ type finalizerState struct {
 	// the number of the newest object when that began (finalize_unwind.go).
 	unwind    *unwindRun
 	unwindSeq uint64
+	// unwindRan counts the finalizers that ran during unwindings. Goroutines of
+	// Go's read it.
+	unwindRan atomic.Uint64
 	// unwindDue is set when a finalizer has run since the queue was last
 	// empty: runQueue can return before it is.
 	unwindDue bool
@@ -603,8 +606,9 @@ func runFinalizerQueue(ts *ThreadState, yield bool) int {
 }
 
 // runQueue calls the finalizers of the queue, one after the other, until
-// none is left, or with yield until a handler is to run (runFinalizerQueue). A
-// thread that needs one done meanwhile takes from the same batch.
+// none is left, or with yield until a handler is to run (runFinalizerQueue) or
+// ts has waited for a collection. A thread that needs one done meanwhile takes
+// from the same batch.
 func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
 	for {
@@ -631,7 +635,15 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		fs.batch = fs.batch[1:]
 		fs.nqueued.Add(-1)
 		fs.mu.Unlock()
-		q.run(ts)
+		waited := q.run(ts)
+		if waited && yield {
+			// Other threads, a signal and the end of a Run have their turn
+			// before what the collection queued.
+			if fs.finalizerQueueLen() != 0 {
+				_Py_ScheduleGC(ts)
+			}
+			return n
+		}
 		if !q.collected && q.unwound == nil {
 			n++
 		}
@@ -691,8 +703,9 @@ type finalizerCall struct {
 	outer *finalizerCall
 }
 
-// run calls the finalizer of q.
-func (q *finQueued) run(ts *ThreadState) {
+// run calls the finalizer of q. It returns whether ts has waited for a
+// collection with the GIL (unwindNext).
+func (q *finQueued) run(ts *ThreadState) (waited bool) {
 	fs := &ts.interp.fin
 	// orochi: their steps are counted apart (steps.go).
 	steps_enter_collector(ts)
@@ -710,13 +723,14 @@ func (q *finQueued) run(ts *ThreadState) {
 	case q.collected:
 		fs.afterCollection(ts)
 	case q.unwound != nil:
-		fs.unwindNext(ts, q.unwound)
+		waited = fs.unwindNext(ts, q.unwound)
 	case q.action != nil:
 		q.action(ts)
 	default:
 		fs.unwindFinalized(q.seq)
 		finalizeObject(ts, Value{O: q.o})
 	}
+	return waited
 }
 
 // finalizeObject calls tp_finalize of obj unless it has been called

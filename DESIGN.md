@@ -850,14 +850,23 @@ So when the finalizers that a collection queued have run and the live heap is 64
 twice the base (what the last unwinding left, or the smaller heap that a collection found since),
 orochi starts the next collection at once, and goes on as long as a collection still finds objects
 that are older than the start (50 times at most, as `gc.collect()`). The program goes on meanwhile,
-unless it makes garbage faster than these collections free it: then it waits for them. A program
-pays at most `k` markings each time its live heap doubles, and nothing when its collections queue no
-finalizers. An embedded interpreter does the same, one unwinding at a time for all interpreters of
-the process, which waits after each collection until the interpreters whose finalizers it queued
-have run them, 100 ms at most; the host's GOGC is never changed. The collection of an idle run
-(`idlegc.go`) and the unwinding do not start collections against each other: the idle timer waits
-while a collection of an unwinding runs, and then wakes the main thread for the finalizers that it
-queued.
+unless it makes garbage faster than these collections free it: then the thread waits for one with
+the GIL, and signals, other threads and the end of a `Run` have their turn before the next.
+
+A program pays about `k + 1` markings each time its live heap doubles, and nothing when its
+collections queue no finalizers. Two rules keep it so when the heap is in use and not garbage. An
+object that the program drops during the unwinding looks like part of a chain, so after 8
+collections that made the heap less than a quarter smaller, it goes on only while each finds many
+objects (a quarter of what the collection before the unwinding found). And after an unwinding that
+left more than half of the heap, no other one starts for 50 times as long as it took, unless the
+heap gets a quarter larger than what it left.
+
+An embedded interpreter does the same, one unwinding at a time for all interpreters of the process.
+It goes on when the interpreters whose finalizers a collection queued have run them, or without
+those that have run none for 100 ms, whose garbage then does not count in the base. The host's GOGC
+is never changed. The collection of an idle run (`idlegc.go`) and the unwinding do not start
+collections against each other: the idle timer waits while a collection of an unwinding runs, and
+then wakes the main thread for the finalizers that it queued.
 
 The differences that a program sees: the report comes at a collection or at exit; a stand-in has
 another identity, no callbacks, no context, and frames without local variables; and a pending task

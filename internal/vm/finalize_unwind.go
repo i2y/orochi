@@ -23,25 +23,32 @@
 // gc.collect(), and again as long as a collection finds objects that are older
 // than the start of the unwinding: then what was garbage at the start is gone,
 // however fast the program makes more and whatever its finalizers make, and the
-// heap that is left is the new base. Each collection marks the live heap once,
-// so a program pays for at most k markings each time its live heap doubles, and
-// for nothing if its collections queue no finalizers.
+// heap that is left is the new base. The program goes on meanwhile, unless the heap
+// gets larger than it was at the start: then the thread waits for one collection
+// with the GIL (unwindNext).
+//
+// Each collection marks the live heap once, so a program pays for about k + 1
+// markings each time its live heap doubles, and for nothing if its collections
+// queue no finalizers. Two rules keep it so for a heap that is in use and not
+// garbage: next ends an unwinding that only finds what the program drops
+// meanwhile, and after one that made the heap little smaller no other one starts
+// for a while (unwindCost).
 //
 // The young objects of finalize_asyncio.go are alive in the first collection
 // that finds them, with all they refer to, and count in the same way
 // (afterCollection).
 //
 // This holds in every process, the ones that embed orochi too: it starts
-// collections, but it does not change the percentage of the host. With
-// GOGC=off there are no collections that queue finalizers, so nothing starts.
-// The heap is the process's, so there is one base and one unwinding at a time
-// for all interpreters. It goes on when each interpreter whose finalizers its last
-// collection queued has run them, or after unwindIdle without those that have
-// not: an interpreter that waits in a call, or that nobody runs, keeps its garbage
-// until it runs again. It ends when none has found an object that is older than
-// the start. The collection of an idle run (idlegc.go) waits while one of an
-// unwinding runs; the timer of the idle run then wakes the main thread for what it
-// queued.
+// collections, but it does not change the percentage of the host. With GOGC=off
+// an unwinding starts after a collection of gc.collect(), of a memory limit or of
+// the host only. The heap is the process's, so there is one base and one unwinding
+// at a time for all interpreters. It goes on when each interpreter whose
+// finalizers its last collection queued has run them, or without those that have
+// run none for unwindIdle: an interpreter that waits in a call, or that nobody
+// runs, keeps its garbage until it runs again, and the base then stays as it is.
+// It ends when none has found an object that is older than the start. The
+// collection of an idle run (idlegc.go) waits while one of an unwinding runs; the
+// timer of the idle run then wakes the main thread for what it queued.
 
 package vm
 
@@ -61,9 +68,15 @@ const (
 	// rounds of finalizeCollected. A longer chain of objects with finalizers
 	// goes on at the next unwinding.
 	unwindRoundsMax = 50
-	// unwindIdle is how long an unwinding waits for the interpreters to run the
-	// finalizers of a collection.
+	// unwindPatience is the number of collections that may pass without the heap
+	// getting a quarter smaller (unwindRun.next).
+	unwindPatience = 8
+	// unwindIdle is how long an unwinding waits for interpreters that run none of
+	// the finalizers of a collection.
 	unwindIdle = 100 * time.Millisecond
+	// unwindCost is how many times as long as an unwinding took that made the
+	// heap little smaller no other one starts for a heap of about that size.
+	unwindCost = 50
 )
 
 // gcUnwind is the state of the unwindings of the process.
@@ -75,6 +88,13 @@ var gcUnwind struct {
 	// run is the unwinding that runs, or nil. It and base are changed under
 	// the mutex.
 	run atomic.Pointer[unwindRun]
+	// used is the live heap that the last unwinding left if that was most of what
+	// there was: until next, a heap of that size is not taken for garbage.
+	used uint64
+	next time.Time
+	// ran is the number of the finalizers that have run in the process, and
+	// cycle what it was at the end of the last collection.
+	ran, cycle atomic.Uint64
 	// collections counts the collections started, for tests.
 	collections atomic.Int64
 }
@@ -85,26 +105,34 @@ type unwindRun struct {
 	// its collections have found. The heap of the last one has garbage that
 	// the program made meanwhile.
 	start, low uint64
-	// rounds is the number of its collections.
-	rounds int
+	began      time.Time
+	// rounds is the number of its collections. From the one with the number until
+	// on, it goes on only while they find many objects (next). until moves on
+	// when the heap has got a quarter smaller than goal.
+	rounds, until int
+	goal          uint64
 	// round is its last collection.
 	round *unwindRound
-	// found is set when a finalizer has run since the last collection, of an
-	// object that was there when the unwinding started
+	// found is the number of finalizers that have run since the last collection,
+	// of objects that were there when the unwinding started
 	// (finalizerState.unwindFinalized).
-	found atomic.Bool
+	found atomic.Uint64
+	// ran is gcUnwind.ran at the end of the collection before the unwinding, and
+	// first the number of the finalizers that ran from then on until the first
+	// collection of the unwinding had been dealt with.
+	ran, first uint64
 }
 
 // unwindRound is a collection of an unwinding. gcUnwind's mutex guards it.
 type unwindRound struct {
 	run *unwindRun
-	// collecting is set until the finalizers of what it found are queued, those
-	// of interps.
+	// collecting is set until the finalizers of what it found are queued.
 	collecting bool
-	interps    []*Interpreter
-	// waiting is the number of the interpreters that have not run them yet, and
-	// 0 once the unwinding has gone on.
-	waiting int
+	// interps are the interpreters that have not run them yet, and none once
+	// the unwinding has gone on. ran is the number of finalizers that they had
+	// run (finalizerState.unwindRan) at the last look.
+	interps []*Interpreter
+	ran     uint64
 }
 
 // unwindCollecting reports whether a collection of an unwinding runs.
@@ -132,6 +160,7 @@ func unwindQueued(interp *Interpreter) {
 // found. It runs after each of them, on a goroutine of the runtime
 // (frameSweepCycle).
 func unwindCycle() {
+	gcUnwind.cycle.Store(gcUnwind.ran.Load())
 	if gcUnwind.base.Load() == 0 {
 		return
 	}
@@ -152,20 +181,22 @@ func (fs *finalizerState) unwindIfGrown(ts *ThreadState) {
 	if live < max(unwindMin, 2*base) {
 		return
 	}
-	run := &unwindRun{start: live, low: live}
+	run := &unwindRun{
+		start: live, low: live, began: time.Now(),
+		goal: live, until: unwindPatience, ran: gcUnwind.cycle.Load(),
+	}
 	gcUnwind.Lock()
-	if gcUnwind.run.Load() != nil {
+	if gcUnwind.run.Load() != nil || // its collections queue this interpreter's finalizers too
+		live < gcUnwind.used+gcUnwind.used/4 && run.began.Before(gcUnwind.next) {
 		gcUnwind.Unlock()
-		return // its collections queue this interpreter's finalizers too
+		return
 	}
 	run.newRound()
 	gcUnwind.run.Store(run)
 	gcUnwind.Unlock()
 	fs.unwindSweep(ts)
 	fs.unwind, fs.unwindSeq = run, fs.nextSeq
-	// Garbage that makes the heap this large at once comes faster than a
-	// collection beside the program could free it.
-	run.collect(live > 4*max(unwindMin, base))
+	run.collect(false)
 }
 
 // unwindSweep does what precedes each collection of gc.collect(): the frames of
@@ -181,21 +212,24 @@ func (fs *finalizerState) unwindSweep(ts *ThreadState) {
 // ran there during it.
 func (fs *finalizerState) unwindFinalized(seq uint64) {
 	fs.unwindDue = true
+	gcUnwind.ran.Add(1)
 	run := gcUnwind.run.Load()
 	if run == nil {
 		return
 	}
+	fs.unwindRan.Add(1)
 	if fs.unwind != run {
 		fs.unwind, fs.unwindSeq = run, fs.nextSeq
 	}
 	if seq <= fs.unwindSeq {
-		run.found.Store(true)
+		run.found.Add(1)
 	}
 }
 
 // newRound makes the state of the next collection of run. The caller holds
 // gcUnwind's mutex.
 func (run *unwindRun) newRound() {
+	gcUnwind.collections.Add(1)
 	run.rounds++
 	run.round = &unwindRound{run: run, collecting: true}
 }
@@ -209,30 +243,46 @@ func (run *unwindRun) collect(wait bool) {
 		return
 	}
 	for more := true; more; {
-		gcUnwind.collections.Add(1)
 		collectGoGarbage()
 		gcUnwind.Lock()
 		r := run.round
-		r.collecting, r.waiting = false, len(r.interps)
-		if r.waiting != 0 {
+		r.collecting = false
+		if len(r.interps) != 0 {
+			r.look()
+			interps := slices.Clone(r.interps) // unwindNext takes them off
 			gcUnwind.Unlock()
-			for _, interp := range r.interps {
+			for _, interp := range interps {
 				interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64, unwound: r})
 			}
 			time.AfterFunc(unwindIdle, r.goOnWithout)
 			return
 		}
-		more = run.next()
+		more = run.next(true)
 		gcUnwind.Unlock()
 	}
 }
 
-// goOnWithout goes on with the unwinding if interpreters have not run the
-// finalizers that the collection r queued.
+// look sets r.ran. The caller holds gcUnwind's mutex.
+func (r *unwindRound) look() {
+	r.ran = 0
+	for _, interp := range r.interps {
+		r.ran += interp.fin.unwindRan.Load()
+	}
+}
+
+// goOnWithout goes on with the unwinding if there are interpreters that have not
+// run the finalizers that the collection r queued, and that have not run any
+// since the last look.
 func (r *unwindRound) goOnWithout() {
 	gcUnwind.Lock()
-	more := r.waiting != 0 && r.run.next()
-	r.waiting = 0
+	before := r.ran
+	if r.look(); len(r.interps) != 0 && r.ran != before {
+		time.AfterFunc(unwindIdle, r.goOnWithout)
+		gcUnwind.Unlock()
+		return
+	}
+	more := len(r.interps) != 0 && r.run.next(false)
+	r.interps = nil
 	gcUnwind.Unlock()
 	if more {
 		r.run.collect(true)
@@ -240,13 +290,34 @@ func (r *unwindRound) goOnWithout() {
 }
 
 // next makes the round of the next collection of run and returns true, or ends
-// the unwinding and returns false. The caller holds gcUnwind's mutex.
-func (run *unwindRun) next() bool {
+// the unwinding and returns false. all says that every interpreter has run the
+// finalizers of the last collection. The caller holds gcUnwind's mutex.
+//
+// An object that the program held at the start and dropped since looks like part
+// of a chain, and a server drops connections all the time. So after
+// unwindPatience collections that have not made the heap a quarter smaller, the
+// unwinding goes on only while it finds many: a collection finds as many objects
+// of chains as the one before the unwinding did, but few that the program has
+// dropped in the short time since the last one.
+func (run *unwindRun) next(all bool) bool {
 	run.low = min(run.low, liveHeap())
+	if run.rounds == 1 {
+		run.first = gcUnwind.ran.Load() - run.ran
+	}
+	if run.low <= run.goal-run.goal/4 {
+		run.goal, run.until = run.low, run.rounds+unwindPatience
+	}
 	base := gcUnwind.base.Load()
-	switch {
-	case !run.found.Swap(false) || run.rounds == unwindRoundsMax:
+	switch found := run.found.Swap(0); {
+	case found == 0 && !all:
+		// The garbage of an interpreter is left. It is not part of the base.
+	case found == 0, run.rounds >= run.until && found < run.first/4, run.rounds == unwindRoundsMax:
 		gcUnwind.base.Store(run.low)
+		gcUnwind.used = 0
+		if run.low > run.start/2 {
+			now := time.Now()
+			gcUnwind.used, gcUnwind.next = run.low, now.Add(unwindCost*now.Sub(run.began))
+		}
 	case run.low > base+base/4:
 		run.newRound()
 		return true
@@ -258,28 +329,32 @@ func (run *unwindRun) next() bool {
 }
 
 // unwindNext goes on with the unwinding when ts's interpreter has run the
-// finalizers that the collection r queued, if it is the last to do so.
-func (fs *finalizerState) unwindNext(ts *ThreadState, r *unwindRound) {
+// finalizers that the collection r queued, if it is the last to do so. It
+// returns whether the thread has waited for the next collection.
+func (fs *finalizerState) unwindNext(ts *ThreadState, r *unwindRound) bool {
 	finalizing := _PyInterpreterState_GetFinalizing(ts.interp) != nil
 	if !finalizing {
 		fs.unwindSweep(ts)
 	}
 	more := false
 	gcUnwind.Lock()
-	if r.waiting != 0 {
-		r.waiting--
+	if i := slices.Index(r.interps, ts.interp); i >= 0 {
+		r.interps = slices.Delete(r.interps, i, i+1)
 		switch {
-		case r.waiting != 0:
+		case len(r.interps) != 0:
 		case finalizing:
 			gcUnwind.run.Store(nil) // it may be the last interpreter
 		default:
-			more = r.run.next()
+			more = r.run.next(true)
 		}
 	}
 	gcUnwind.Unlock()
-	if more {
-		// A program that makes garbage faster than the collections free it
-		// has to wait for them.
-		r.run.collect(liveHeap() > r.run.start)
+	if !more {
+		return false
 	}
+	// A program that makes garbage faster than the collections free it has to
+	// wait for them.
+	wait := liveHeap() > r.run.start+r.run.start/4
+	r.run.collect(wait)
+	return wait
 }

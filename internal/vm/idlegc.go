@@ -193,7 +193,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		if !queued {
 			wait = max(time.Until(c.next), 0)
 			if unwindCollecting() {
-				wait = max(wait, idle_interval) // it queues what this would
+				wait = idle_interval // it queues what this would
 			}
 		}
 	}
