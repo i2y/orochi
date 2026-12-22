@@ -12,10 +12,11 @@ or, in a program,
 The server is Go's net/http, in this process. The application runs in one or
 more interpreters of its own, each with its own GIL, event loop and copy of
 the application: a global variable of the application is one per interpreter,
-as it is one per process with the worker processes of another server. With
-several interpreters, Go's garbage collector runs more often than it does in
-the orochi command, with GOGC=200, unless the environment variable GOGC is
-set: a higher number makes requests faster and takes more memory.
+as it is one per process with the worker processes of another server.
+
+The server sets GOGC, the percentage of Go's garbage collector, to 200, unless
+the environment has the variable. GOGC=500, the default of the orochi command,
+gives a plain ASGI application some percent more requests, for more memory.
 
 SIGINT (Ctrl-C) and SIGTERM end it, once the requests that run have ended. A
 second SIGINT does not wait for them.
