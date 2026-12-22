@@ -349,7 +349,7 @@ func (c *compiler) codegenBoolOpTo(x *ast.BoolOp, dst int32, end label, then *bo
 		}
 		c.u.seq.useLabel(after)
 		at := then
-		if _, ok := constantValue(v); ok {
+		if _, ok := v.(*ast.Constant); ok {
 			// The test of a constant is folded before jump_thread runs: it
 			// goes, or becomes a JUMP, which does not pass a test.
 			at = nil

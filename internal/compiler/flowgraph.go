@@ -918,51 +918,14 @@ func resolveExitLines(instrs []bytecode.Instr, positions []bytecode.Position, ha
 	}
 }
 
-// threadConditionalJumps is optimize_basic_block's threading of a
-// JUMP_IF_FALSE or JUMP_IF_TRUE whose target is another one: the value has
-// been tested, so its __bool__ is not called again (a and b or c).
-//
-// orochi: JUMP_IF_FALSE and JUMP_IF_TRUE, which leave the value on the
-// stack, are the conditional jumps whose target tests the same temporary;
-// the codegen loads the value of every other test anew. The registers of
-// locals are not temporaries: two tests of a local are two.
-func threadConditionalJumps(instrs []bytecode.Instr) {
-	for i := range instrs {
-		inst := &instrs[i]
-		if !isValueJump(*inst) {
-			continue
-		}
-		for range len(instrs) { // a cycle of tests is an endless loop
-			t := inst.B
-			for int(t) < len(instrs) && instrs[t].Op == bytecode.OpNop {
-				t++
-			}
-			if int(t) >= len(instrs) || !isValueJump(instrs[t]) || instrs[t].A != inst.A {
-				break
-			}
-			if instrs[t].Op == inst.Op {
-				inst.B = instrs[t].B
-			} else {
-				inst.B = t + 1
-			}
-		}
-	}
-}
-
-func isValueJump(in bytecode.Instr) bool {
-	return (in.Op == bytecode.OpJumpIfFalse || in.Op == bytecode.OpJumpIfTrue) && in.A >= tempRegBase && in.A < cellRegBase
-}
-
 // optimizeRegisterSequence is the part of optimize_cfg that is implemented
-// so far, in C's order: optimize_basic_block's threading of jumps
-// that test a value, remove_unreachable, resolve_line_numbers,
+// so far, in C's order: remove_unreachable, resolve_line_numbers,
 // optimize_load_const (its conditional jumps), optimize_basic_block (the
 // folding of constants, constfold.go), remove_unreachable again and
 // remove_redundant_nops_and_jumps. inline_small_or_no_lineno_blocks and
 // remove_redundant_nops_and_pairs are not translated yet. The constants
 // that it makes are added to consts.
 func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, consts *constTable) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	threadConditionalJumps(instrs)
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
 	instrs, positions, handlers = duplicateExitBlocks(instrs, positions, handlers)
 	propagateLineNumbers(instrs, positions, handlers)
