@@ -32,6 +32,7 @@ type pathItem struct {
 type lookupPath struct {
 	first pathItem // always a pathStr
 	rest  []pathItem
+	keyID int // the number of the first key, for the validators with a keyIndex
 }
 
 // lookupPathCollection is LookupPathCollection: the paths by alias, and then
@@ -387,6 +388,33 @@ func lastMember(members []jiter.Member, key string) *jiter.Value {
 	return nil
 }
 
+// getItem is ValidatedDict::get_item: what the path finds in the dict, or
+// false.
+func (d *validatedDict) getItem(ts *TS, p *lookupPath) (input, bool, *valError) {
+	var v Value
+	ok := true
+	switch d.kind {
+	case dictExact:
+		v, ok = p.pyGetDictItem(ts, d.py)
+	case dictMapping:
+		v, ok = p.pyGetMappingItem(ts, d.py)
+	case dictGetAttr:
+		var err *valError
+		if v, err = p.pyGetAttr(ts, d.py, d.kwargs); err != nil {
+			return input{}, false, err
+		}
+	case dictStrings:
+		return p.pyGetStringMappingItem(ts, d.py)
+	case dictJSON:
+		value := p.jsonGet(d.js)
+		return jsonInput(value), value != nil, nil
+	}
+	if !ok {
+		return input{}, false, errInternal
+	}
+	return pythonInput(v), !v.IsNULL(), nil
+}
+
 /* ----- PathItem */
 
 // String is the Display of PathItem.
@@ -482,4 +510,32 @@ func mappingGet(ts *TS, mapping, key Value) (Value, bool) {
 		return vm.NULL, true
 	}
 	return v, true
+}
+
+/* ----- repr */
+
+func (c *lookupPathCollection) debugNode() any {
+	aliases := debugList{}
+	for i := range c.byAlias() {
+		aliases = append(aliases, &c.paths[i])
+	}
+	return debugStruct{"LookupPathCollection", []debugField{{"by_name", c.byName()}, {"by_alias", aliases}}}
+}
+
+func (p *lookupPath) debugNode() any {
+	rest := debugList{}
+	for i := range p.rest {
+		rest = append(rest, &p.rest[i])
+	}
+	return debugStruct{"LookupPath", []debugField{{"first_item", debugTuple{"PathItemString", []any{p.first.text}}}, {"rest", rest}}}
+}
+
+func (item *pathItem) debugNode() any {
+	switch item.kind {
+	case pathPos:
+		return debugTuple{"Pos", []any{item.n}}
+	case pathNeg:
+		return debugTuple{"Neg", []any{item.n}}
+	}
+	return debugTuple{"S", []any{debugTuple{"PathItemString", []any{item.text}}}}
 }
