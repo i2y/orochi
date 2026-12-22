@@ -209,6 +209,11 @@ func rustDebugFloat(f float64) string {
 		return s
 	}
 	mantissa, exponent, _ := strings.Cut(strconv.FormatFloat(f, 'e', -1, 64), "e")
+	if halfWayUp(f) {
+		// The last digit is even, so this never carries.
+		last := len(mantissa) - 1
+		mantissa = mantissa[:last] + string(mantissa[last]+1)
+	}
 	n, _ := strconv.Atoi(exponent)
 	return mantissa + "e" + strconv.Itoa(n)
 }
