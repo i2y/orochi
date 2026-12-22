@@ -86,6 +86,8 @@ type sqliteConnection struct {
 	// __init__ has left to them.
 	users   int
 	closing []sqliteClosing
+	// closedBy is the id of the thread state that closed the connection.
+	closedBy uint64
 }
 
 // sqliteClosing is a handle to close, and the set of its statements when they
@@ -278,11 +280,21 @@ func sqliteRunOnce(tls *libc.TLS, db, sql uintptr, n int, out, tail uintptr, stm
 // an open database. A finalizer that closed con has left an exception
 // (sqliteRetry).
 func sqliteSetErrorOfCall(ts *ThreadState, con *sqliteConnection, tls *libc.TLS, db uintptr, rc int32) {
-	if con.db == db {
-		sqliteSetErrorFromCall(ts, con.state, tls, db, rc)
-	} else if PyErr_Occurred(ts) == nil {
+	switch {
+	case con.db != db && PyErr_Occurred(ts) != nil:
+	case sqliteClosedInCall(ts, con, db):
 		sqliteSetErrorFromCode(ts, con.state, tls, sqlite3.SQLITE_MISUSE)
+	default:
+		sqliteSetErrorFromCall(ts, con.state, tls, db, rc)
 	}
+}
+
+// sqliteClosedInCall reports whether a callback, or a finalizer, closed con in
+// a call of ts that began when con had the handle db. When another thread
+// closed it, C goes on with a handle that is freed or NULL and may crash. Here
+// the call has the result that it would have had without that.
+func sqliteClosedInCall(ts *ThreadState, con *sqliteConnection, db uintptr) bool {
+	return con.db != db && con.closedBy == ts.id
 }
 
 func sqliteFinalizeOnce(ts *ThreadState, stmt uintptr) {
@@ -578,6 +590,7 @@ func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection, stmts *sqlit
 	}
 
 	self.db = 0
+	self.closedBy = ts.id
 	// orochi: C frees the callbacks after sqlite3_close_v2(), which releases
 	// the GIL: they can be those of an __init__ in another thread then.
 	callbacks := sqliteConnection{traceCtx: self.traceCtx, progressCtx: self.progressCtx,

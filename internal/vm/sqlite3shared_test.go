@@ -301,3 +301,35 @@ reset 1 [] 0 (2,)
 		t.Errorf("got:\n%s\nwant:\n%s\nstderr:\n%s", stdout, want, stderr)
 	}
 }
+
+// TestSQLiteCloseByOtherThread checks a call whose connection another thread closes during a step of it: the call has the result, or the error of sqlite3,
+// that it would have had without that. CPython goes on with a handle that is NULL or freed.
+func TestSQLiteCloseByOtherThread(t *testing.T) {
+	stdout, stderr, status := runOrochi(`import sqlite3, threading
+def check(name, call, bad):
+    con = sqlite3.connect(':memory:', check_same_thread=False)
+    con.execute('create table t(a)'); con.execute('insert into t values (1), (2)')
+    def f(a):
+        if a == 1: return 0
+        t = threading.Thread(target=con.close); t.start(); t.join()
+        if bad: raise ValueError
+        return 5
+    con.create_function('f', 1, f)
+    try: result = call(con)
+    except Exception as e: result = type(e).__name__, str(e)
+    try: con.total_changes; result = 'open'
+    except sqlite3.ProgrammingError: pass
+    print(name, bad, result)
+for bad in False, True:
+    check('insert', lambda con: con.execute('insert into t values (f(2))').rowcount, bad)
+    check('executemany', lambda con: con.executemany('insert into t values (f(?))', [(1,), (2,)]).rowcount, bad)
+    check('lastrowid', lambda con: con.execute('insert into t values (f(2))').lastrowid, bad)
+    check('fetch', lambda con: next(con.execute('select f(a) from t')), bad)
+`)
+	failed := "True ('OperationalError', 'user-defined function raised exception')\n"
+	want := "insert False 1\nexecutemany False 2\nlastrowid False 3\nfetch False (0,)\n" +
+		"insert " + failed + "executemany " + failed + "lastrowid " + failed + "fetch " + failed
+	if stdout != want || status != 0 {
+		t.Errorf("status %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", status, stdout, want, stderr)
+	}
+}

@@ -1060,20 +1060,21 @@ func sqlitePrintOrClearCallbackError(ts *ThreadState, state *sqliteState) {
 	}
 }
 
-// sqliteChanges is sqlite3_changes for con. A callback of the statement can
-// have closed con: C calls it with NULL then, for which it returns 0 when
-// SQLite is built to check its arguments.
-func sqliteChanges(tls *libc.TLS, con *sqliteConnection) int64 {
-	if con.db == 0 {
+// sqliteChanges is sqlite3_changes for con, whose handle was db when the call
+// began. A callback of the statement can have closed con: C calls it with NULL
+// then, for which it returns 0 when SQLite is built to check its arguments.
+func sqliteChanges(ts *ThreadState, tls *libc.TLS, con *sqliteConnection, db uintptr) int64 {
+	if sqliteClosedInCall(ts, con, db) {
 		return 0
 	}
-	return int64(sqlite3.Xsqlite3_changes(tls, con.db))
+	return int64(sqlite3.Xsqlite3_changes(tls, db))
 }
 
 func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, operation, secondArgument Value) Value {
 	// The handle stays open until the end of this call (sqliteUseDB).
+	var db uintptr
 	if self.connection != nil {
-		sqliteUseDB(self.connection)
+		db = sqliteUseDB(self.connection)
 		defer sqliteUnuseDB(ts, self.connection)
 	}
 	var parametersIter, parametersList Value
@@ -1195,22 +1196,19 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		if PyErr_Occurred(ts) != nil {
 			return retErr()
 		}
-		db := self.connection.db
 		rc := sqliteStmtFirstStep(ts, self.connection, self.statement.sqliteStmtState)
 		if rc != sqlite3.SQLITE_DONE && rc != sqlite3.SQLITE_ROW {
-			if self.connection.db != db {
-				// orochi: a callback has closed the connection, whose db is
-				// NULL for C too, or a finalizer, with an exception set
-				// (sqliteRetry).
-				if PyErr_Occurred(ts) == nil {
-					sqliteSetErrorFromDB(ts, state, tls, self.connection.db)
-				}
+			if rc == sqlite3.SQLITE_MISUSE && self.connection.db != db && PyErr_Occurred(ts) != nil {
+				// orochi: a finalizer closed the connection (sqliteRetry).
 				return retErr()
 			}
 			if PyErr_Occurred(ts) != nil {
 				sqlitePrintOrClearCallbackError(ts, state)
 			}
-			if self.statement.st == 0 {
+			if sqliteClosedInCall(ts, self.connection, db) {
+				// The handle is NULL for C.
+				sqliteSetErrorFromDB(ts, state, tls, self.connection.db)
+			} else if self.statement.st == 0 {
 				// The step of a NULL statement (SQL of only spaces and
 				// comments) fails without an error of db: no exception.
 				sqliteSetErrorFromDB(ts, state, tls, db)
@@ -1245,7 +1243,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		}
 		if rc == sqlite3.SQLITE_DONE {
 			if self.statement.isDML != 0 {
-				self.rowcount += sqliteChanges(tls, self.connection)
+				self.rowcount += sqliteChanges(ts, tls, self.connection, db)
 			}
 			sqliteStatementReset(ts, self.statement)
 		}
@@ -1253,7 +1251,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 
 	if !multiple {
 		lastrowid := int64(0)
-		if db := self.connection.db; db != 0 { // orochi: see sqliteChanges
+		if !sqliteClosedInCall(ts, self.connection, db) { // orochi: see sqliteChanges
 			save := PyEval_SaveThread(ts)
 			lastrowid = sqlite3.Xsqlite3_last_insert_rowid(tls, db)
 			PyEval_RestoreThread(save)
@@ -1418,12 +1416,12 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	tls := sqliteThreadTLS(ts)
 	if rc == sqlite3.SQLITE_DONE {
 		if self.statement.isDML != 0 {
-			self.rowcount = sqliteChanges(tls, self.connection)
+			self.rowcount = sqliteChanges(ts, tls, self.connection, db)
 		}
 		sqliteStatementReset(ts, self.statement)
 		sqliteReleaseStatement(self)
 	} else if rc != sqlite3.SQLITE_ROW {
-		if self.connection.db == db {
+		if !sqliteClosedInCall(ts, self.connection, db) {
 			sqliteSetErrorFromCall(ts, self.connection.state, tls, db, rc)
 		} else {
 			// A callback has closed the connection, whose db is NULL for C.
