@@ -754,3 +754,108 @@ for f in asyncs:
     show(f.__name__)
 `)
 }
+
+// CPython has the iterator of an async for loop on its stack while the body
+// runs, also when the body ends in a break and never comes back to the loop. The
+// finally of an asynchronous generator, __del__ and the callbacks of weak
+// references run after the body, not before it.
+func TestAsyncForIteratorAliveInBodySameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, weakref
+log = []
+def note(x):
+    gc.collect(); gc.collect()
+    log.append(x)
+class AIt:
+    def __init__(self, name, n=2):
+        self.n = n
+        weakref.finalize(self, log.append, 'gone ' + name)
+    def __aiter__(self): return self
+    async def __anext__(self):
+        self.n -= 1
+        if self.n < 0: raise StopAsyncIteration
+        return self.n
+async def agen(name):
+    try:
+        yield name
+        yield name
+    finally:
+        log.append('closed ' + name)
+class ACM:
+    def __init__(self, name): self.name = name
+    async def __aenter__(self): log.append('enter ' + self.name)
+    async def __aexit__(self, *args): note('exit ' + self.name)
+class Aw:
+    def __await__(self): yield
+def fail(): raise ZeroDivisionError
+async def leave_break(A):
+    async for x in A('a'):
+        note('body')
+        break
+    note('after')
+async def leave_break_await(A):
+    async for x in A('a'):
+        note('body')
+        await Aw()
+        note('still')
+        break
+    else:
+        note('else')
+    note('after')
+async def leave_break_clause(A):
+    async for x in A('a'):
+        try: fail()
+        except ZeroDivisionError:
+            note('clause')
+            break
+    note('after')
+async def leave_exception(A):
+    try:
+        async for x in A('a'):
+            note('body')
+            fail()
+    except ZeroDivisionError:
+        note('handler')
+async def leave_with(A):
+    async for x in A('a'):
+        async with ACM('1'):
+            note('body')
+            break
+    note('after')
+async def nested(A):
+    async for x in A('a'):
+        async for y in A('b'):
+            note('body')
+            break
+        note('outer body')
+        break
+    note('after')
+async def nested_sync(A):
+    for z in 1, 2:
+        async for x in A('a'):
+            for y in 1, 2:
+                note('body')
+                break
+            note('outer body')
+            break
+        note('after')
+async def goes_on(A):
+    async for x in A('a'):
+        note('body')
+        if x == 5: break
+    else:
+        note('else')
+    note('after')
+def run(coro):
+    try:
+        while True: coro.send(None)
+    except StopIteration: pass
+for f in (leave_break, leave_break_await, leave_break_clause, leave_exception, leave_with, nested,
+          nested_sync, goes_on):
+    for A in AIt, agen:
+        log.clear()
+        run(f(A))
+        gc.collect(); gc.collect()
+        print(f.__name__, A.__name__, log)
+`)
+}
