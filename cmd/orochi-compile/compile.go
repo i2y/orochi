@@ -341,19 +341,32 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 		return fmt.Errorf("building the binary needs the go command, which is not on PATH (%v): install Go from https://go.dev/dl/, or write a package with -out", err)
 	}
 
-	embedded, size, err := programFiles(prog.Root)
+	folders, err := packageFolders(cfg.paths, prog.Root)
+	if err != nil {
+		return err
+	}
+	embedded, size, err := programFiles(prog.Root, folders, cfg.stderr)
 	if err != nil {
 		return err
 	}
 	if err := checkEmbedded(prog, embedded); err != nil {
 		return err
 	}
+	all := slices.Clone(embedded)
+	for _, f := range folders {
+		all = append(all, f.files...)
+	}
+	withPyc, err := withBytecode(all)
+	if err != nil {
+		return err
+	}
 	var zipData bytes.Buffer
-	if err := stdlibzip.Write(&zipData, embedded); err != nil {
+	if err := stdlibzip.Write(&zipData, withPyc); err != nil {
 		return err
 	}
 	fmt.Fprintf(cfg.stderr, "orochi-compile: embedded %d .py files under %s, %d bytes (program.zip: %d bytes)\n",
 		len(embedded), prog.Root, size, zipData.Len())
+	writeFolders(cfg.stderr, folders)
 	fmt.Fprintf(cfg.stderr, "orochi-compile: %s\n", summary(prog))
 	writeBroken(cfg.stderr, prog)
 
@@ -361,7 +374,7 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	if err != nil {
 		return err
 	}
-	mainSrc, err := mainSource(cfg, prog)
+	mainSrc, err := mainSource(cfg, prog, folders, importedGoPackages(all))
 	if err != nil {
 		return err
 	}
@@ -582,7 +595,7 @@ func binaryPackageDoc(cfg *config, prog *aot.Program, pkg string) string {
 }
 
 // mainSource returns main.go of the binary.
-func mainSource(cfg *config, prog *aot.Program) ([]byte, error) {
+func mainSource(cfg *config, prog *aot.Program, folders []*packageFolder, goPackages []*goPackage) ([]byte, error) {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, `%[1]s
 // The binary of the Python program %[2]s, which orochi-compile built with
@@ -604,13 +617,21 @@ import (
 	"github.com/i2y/orochi/stdlib"
 `, generatedHeader, prog.Entry, cfg.command, cfg.version)
 	if cfg.counters {
-		b.WriteString("\n\t\"app/compiled\"\n)\n")
+		b.WriteString("\n\t\"app/compiled\"\n")
 	} else {
-		b.WriteString("\n\t_ \"app/compiled\"\n)\n")
+		b.WriteString("\n\t_ \"app/compiled\"\n")
+	}
+	for _, p := range goPackages {
+		fmt.Fprintf(&b, "\n\t// The module %s, which the program imports.\n\t_ %q\n", p.name, p.importPath)
+	}
+	b.WriteString(")\n")
+	args := strconv.Quote(prog.Entry)
+	for _, f := range folders {
+		args += ", " + strconv.Quote(f.dir)
 	}
 	fmt.Fprintf(&b, `
 // program is program.zip: the program's .py files, rooted at the directory
-// of its entry script.
+// of its entry script, and the packages of -path.
 //
 //go:embed program.zip
 var program string
@@ -621,7 +642,7 @@ func main() {
 		panic("program.zip: " + err.Error())
 	}
 	status := aotrt.Main(stdlib.FS, files, %s)
-`, strconv.Quote(prog.Entry))
+`, args)
 	if cfg.counters {
 		b.WriteString(`	if name := os.Getenv("OROCHI_COMPILE_COUNTS"); name != "" {
 		f, err := os.Create(name)
@@ -643,12 +664,14 @@ func main() {
 
 // programFiles returns the files that the binary embeds: every .py file
 // under root, but none of a directory whose name starts with "." or is
-// __pycache__, by its path relative to root, and the sum of their sizes.
+// __pycache__, of a virtual environment or of one of folders, by its path
+// relative to root, and the sum of their sizes. It writes the virtual
+// environments that it leaves out to w.
 // A symbolic link to a file is embedded as the file, as zipapp's
 // create_archive adds it; a link to a directory is not followed, as
 // create_archive does not follow it, and a .py name that is not a regular
 // file (a FIFO, a device) is left out.
-func programFiles(root string) ([]stdlibzip.File, int, error) {
+func programFiles(root string, folders []*packageFolder, w io.Writer) ([]stdlibzip.File, int, error) {
 	var files []stdlibzip.File
 	size := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -657,6 +680,20 @@ func programFiles(root string) ([]stdlibzip.File, int, error) {
 		}
 		if d.IsDir() {
 			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "__pycache__") {
+				return filepath.SkipDir
+			}
+			if path == root {
+				return nil
+			}
+			if isVirtualEnv(path) {
+				fmt.Fprintf(w, "orochi-compile: left out the virtual environment %s\n", path)
+				return filepath.SkipDir
+			}
+			resolved, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(folders, func(f *packageFolder) bool { return f.source == resolved }) {
 				return filepath.SkipDir
 			}
 			return nil

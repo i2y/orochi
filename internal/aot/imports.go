@@ -5,6 +5,7 @@ package aot
 // of the module-level abstract syntax tree.
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,31 @@ type importUse struct {
 	Fromlist []string
 	Line     int
 	Constant bool
+}
+
+// ImportsModule reports whether the source of the file filename has an import
+// statement of the module name (a.b) or of a module in it, in any of its
+// forms: import a.b, from a.b import c, from a import b. It says yes for a
+// source that it cannot compile, such as one in an encoding that needs a
+// codec.
+func ImportsModule(filename string, src []byte, name string) bool {
+	_, code, err := compileModuleSource(filename, src, nil)
+	if err != nil {
+		return true
+	}
+	parent, last := "", name
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		parent, last = name[:i], name[i+1:]
+	}
+	for _, u := range scanImportUses(code, true) {
+		if u.Level != 0 {
+			continue
+		}
+		if u.Name == name || strings.HasPrefix(u.Name, name+".") || parent != "" && u.Name == parent && slices.Contains(u.Fromlist, last) {
+			return true
+		}
+	}
+	return false
 }
 
 func scanImportUses(code *bytecode.Code, nested bool) []importUse {
