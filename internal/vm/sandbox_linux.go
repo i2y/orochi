@@ -28,11 +28,12 @@ const sbMkdirNoTerminalSlash = true
 // sbChmodNoFollow changes the mode of name in dirfd, and fails with
 // EOPNOTSUPP when name is a link, whose mode linux cannot change: fchmodat2
 // with AT_SYMLINK_NOFOLLOW, or chmod_nofollow, which does not follow a link
-// either, where unix.Fchmodat finds no fchmodat2 (EOPNOTSUPP too).
+// either, where unix.Fchmodat finds no fchmodat2 (EOPNOTSUPP too) or a seccomp
+// filter may have refused a system call that it does not know (EPERM).
 func sbChmodNoFollow(dirfd int, name string, mode uint32) error {
 	return sbRetry(func() error {
 		err := unix.Fchmodat(dirfd, name, mode, unix.AT_SYMLINK_NOFOLLOW)
-		if err == unix.EOPNOTSUPP {
+		if err == unix.EOPNOTSUPP || err == unix.EPERM {
 			err = chmod_nofollow(dirfd, name, mode)
 		}
 		return err
