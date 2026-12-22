@@ -175,3 +175,77 @@ for l in log:
     print(l)
 `)
 }
+
+// register_callback of the legacy BRANCH event sets the callbacks of
+// BRANCH_LEFT and BRANCH_RIGHT, and DISABLE from it disables both directions.
+func TestMonitoringLegacyBranch(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+mon = sys.monitoring
+E = mon.events
+mon.use_tool_id(1, 'a')
+def one(*a): return 1
+def two(*a): return 2
+def reg(event, fn):
+    return getattr(mon.register_callback(1, event, fn), '__name__', None)
+print(reg(E.BRANCH, one), reg(E.BRANCH, two), reg(E.BRANCH_LEFT, one), reg(E.BRANCH_RIGHT, None))
+print(reg(E.BRANCH, one), reg(E.BRANCH, None), reg(E.BRANCH_LEFT, None), reg(E.BRANCH_RIGHT, None))
+print(reg(E.BRANCH, one), reg(E.BRANCH_RIGHT, two), reg(E.BRANCH, None), reg(E.BRANCH_RIGHT, None))
+
+def branches(x, n=4):
+    for i in range(n):
+        if x:
+            y = 1
+        else:
+            y = 2
+        x = not x
+        while y > 2:
+            y -= 1
+        z = y if x is None else i
+        z = y if x is not None and y else i
+    return z
+
+log = []
+def line_of(code, offset):
+    for start, end, line in code.co_lines():
+        if start <= offset < end:
+            return line
+def make(result):
+    def callback(code, src, dst):
+        if code is branches.__code__:
+            log.append((line_of(code, src) - code.co_firstlineno, line_of(code, dst) - code.co_firstlineno))
+        return result
+    return callback
+def run(what, events, *args):
+    log.clear()
+    mon.set_local_events(1, branches.__code__, events)
+    branches(*args)
+    print(what, log)
+    log.clear()
+    branches(*args)
+    print('   again', log)
+    log.clear()
+    branches(not args[0], *args[1:])
+    print('   other way', log)
+    mon.set_local_events(1, branches.__code__, 0)
+    branches(0, 1)
+for result in (None, mon.DISABLE):
+    mon.register_callback(1, E.BRANCH, make(result))
+    for args in [(1,), (0,), (1, 1), (0, 0)]:
+        run((result is None, args), E.BRANCH, *args)
+    # One direction alone: the handler takes a branch that is not itself
+    # instrumented for a disabled one.
+    run('left', E.BRANCH_LEFT, 1)
+    run('right', E.BRANCH_RIGHT, 1)
+    run('left and line', E.BRANCH_LEFT | E.LINE, 1)
+    # The callback of one direction replaces the handler there.
+    mon.register_callback(1, E.BRANCH_LEFT, make(None))
+    run('mixed', E.BRANCH, 1)
+mon.register_callback(1, E.BRANCH, lambda *a: 1/0)
+mon.set_local_events(1, branches.__code__, E.BRANCH)
+try:
+    branches(1)
+except ZeroDivisionError as e:
+    print(e)
+`)
+}
