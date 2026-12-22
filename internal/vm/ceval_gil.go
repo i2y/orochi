@@ -1172,16 +1172,28 @@ func _PyEval_InitState(interp *Interpreter) {
 }
 
 // check_periodics_at_end is what the periodic check at the end of the CALL at
-// pc of instrs does when the eval breaker is set (check_periodics_at_end of
-// Python/ceval_macros.h).
+// pc of the current frame does when the eval breaker is set
+// (check_periodics_at_end of Python/ceval_macros.h).
+//
+// orochi: it finds the instructions itself. An argument that only this rare
+// call needs would be stored by the evaluation loop on every trip, or by
+// callNativeRun before every call.
 //
 //go:noinline
-func check_periodics_at_end(ts *ThreadState, instrs []bytecode.Instr, pc int) int {
+func check_periodics_at_end(ts *ThreadState, pc int) int {
 	// Do not handle pending interrupts if the previous instruction was LOAD_SPECIAL
-	if pc > 0 && instrs[pc-1].Op == bytecode.OpLoadSpecial {
+	if pc > 0 && _PyFrame_GetCode(ts.currentFrame).code[pc-1].Op == bytecode.OpLoadSpecial {
 		return 0
 	}
 	return _Py_HandlePending(ts)
+}
+
+// check_periodics_after_native is check_periodics_at_end for the CALL that the
+// current frame is at.
+//
+//go:noinline
+func check_periodics_after_native(ts *ThreadState) int {
+	return check_periodics_at_end(ts, ts.currentFrame.instrPtr)
 }
 
 /* Do periodic things, like check for signals and async I/0.
