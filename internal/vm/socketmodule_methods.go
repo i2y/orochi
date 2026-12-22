@@ -7,6 +7,7 @@
 package vm
 
 import (
+	"encoding/binary"
 	"sync/atomic"
 	"unsafe"
 
@@ -285,6 +286,8 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	var flag int
 	var optlen uint32
 	var none Value
+	var value []byte // orochi: what the sandbox checked (sandbox_sockopt.go)
+	var ok bool
 
 	if HAVE_AF_VSOCK && s.sock_family == AF_VSOCK {
 		var vflag uint64 // Must be set width of 64 bits
@@ -302,9 +305,11 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	/* setsockopt(level, opt, flag) */
 	if PyArg_ParseTuple(ts, args, "iii:setsockopt",
 		&level, &optname, &flag) {
-		cflag := int32(flag)
-		res = libc_setsockopt(ts, get_sock_fd(s), level, optname,
-			unsafe.Pointer(&cflag), uint32(unsafe.Sizeof(cflag)))
+		value = binary.NativeEndian.AppendUint32(nil, uint32(int32(flag)))
+		if value, ok = sandbox_setsockopt(ts, s, level, optname, value); !ok {
+			return NULL
+		}
+		res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(value), uint32(len(value)))
 		goto done
 	}
 
@@ -312,6 +317,10 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	/* setsockopt(level, opt, None, flag) */
 	if PyArg_ParseTuple(ts, args, "iiO!I:setsockopt",
 		&level, &optname, Py_TYPE(Py_None), &none, &optlen) {
+		if ts.interp.sandbox != nil {
+			// orochi: no option of a sandbox has a length alone.
+			return sandboxForbid(ts)
+		}
 		res = libc_setsockopt(ts, get_sock_fd(s), level, optname,
 			nil, socklen_t(optlen))
 		goto done
@@ -323,8 +332,11 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 		&level, &optname, &optval) {
 		return NULL
 	}
-
-	res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(optval.Buf), uint32(optval.Len))
+	if value, ok = sandbox_setsockopt(ts, s, level, optname, optval.Buf[:optval.Len]); !ok {
+		PyBuffer_Release(ts, &optval)
+		return NULL
+	}
+	res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(value), uint32(len(value)))
 	PyBuffer_Release(ts, &optval)
 
 done:
@@ -373,6 +385,9 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	}
 	// orochi: C parses buflen, a socklen_t, with i.
 	buflen := socklen_t(int32(ibuflen))
+	if !sandbox_getsockopt(ts, s, level, optname) { // orochi: sandbox_sockopt.go
+		return NULL
+	}
 
 	if buflen == 0 {
 		if HAVE_AF_VSOCK && s.sock_family == AF_VSOCK {
@@ -733,6 +748,9 @@ func sock_listen(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 
+	if !sandbox_listen(ts, s) { // orochi: sandbox_socket.go
+		return NULL
+	}
 	_save := PyEval_SaveThread(ts)
 	/* To avoid problems on systems that don't allow a negative backlog
 	 * (which doesn't make sense anyway) we force a minimum value of 0. */
@@ -787,6 +805,9 @@ func sock_recv_guts(ts *ThreadState, s *PySocketSockObject, cbuf []byte, len int
 	if len == 0 {
 		/* If 0 bytes were requested, do nothing. */
 		return 0
+	}
+	if !sandbox_recv(ts, flags) { // orochi: sandbox_socket.go
+		return -1
 	}
 
 	ctx.cbuf = cbuf
@@ -947,6 +968,9 @@ func sock_recvfrom_guts(ts *ThreadState, s *PySocketSockObject, cbuf []byte, len
 
 	if !IS_SELECTABLE(s) {
 		select_error(ts)
+		return -1
+	}
+	if !sandbox_recv(ts, flags) { // orochi: sandbox_socket.go
 		return -1
 	}
 
@@ -1139,6 +1163,9 @@ func sock_recvmsg_guts(ts *ThreadState, s *PySocketSockObject, iov []iovec,
 	   initialize msg_name to something that won't be mistaken for a
 	   real address if that doesn't happen. */
 	if getsockaddrlen(ts, s, &addrbuflen) == 0 {
+		return NULL
+	}
+	if !sandbox_recv(ts, flags) { // orochi: sandbox_socket.go
 		return NULL
 	}
 	// memset(&addrbuf, 0, addrbuflen): addrbuf is zero.
@@ -1433,6 +1460,10 @@ func sock_send(ts *ThreadState, self Value, args *TupleObject) Value {
 		PyBuffer_Release(ts, &pbuf)
 		return select_error(ts)
 	}
+	if !sandbox_send(ts, flags) { // orochi: sandbox_socket.go
+		PyBuffer_Release(ts, &pbuf)
+		return NULL
+	}
 	ctx.buf = pbuf.Buf
 	ctx.len = pbuf.Len
 	ctx.flags = flags
@@ -1472,6 +1503,10 @@ func sock_sendall(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !IS_SELECTABLE(s) {
 		PyBuffer_Release(ts, &pbuf)
 		return select_error(ts)
+	}
+	if !sandbox_send(ts, flags) { // orochi: sandbox_socket.go
+		PyBuffer_Release(ts, &pbuf)
+		return NULL
 	}
 
 	for {
@@ -1581,7 +1616,8 @@ func sock_sendto(ts *ThreadState, self Value, args *TupleObject) Value {
 		return select_error(ts)
 	}
 
-	if getsockaddrarg(ts, s, addro, &addrbuf, &addrlen, "sendto") == 0 {
+	// orochi: the flags in a sandbox (sandbox_socket.go).
+	if !sandbox_send(ts, flags) || getsockaddrarg(ts, s, addro, &addrbuf, &addrlen, "sendto") == 0 {
 		PyBuffer_Release(ts, &pbuf)
 		return NULL
 	}
@@ -1710,6 +1746,9 @@ func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
 
 	// memset(&msg, 0, sizeof(msg)): msg is zero.
 
+	if !sandbox_send(ts, flags) { // orochi: sandbox_socket.go
+		goto finally
+	}
 	/* Parse destination address. */
 	if !addr_arg.IsNULL() && !Is(addr_arg, Py_None) {
 		if getsockaddrarg(ts, s, addr_arg, &addrbuf, &addrlen,
@@ -1764,6 +1803,10 @@ func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
 		}
 		bufsize = uint64(cmsgs[ncmsgbufs].data.Len)
 		ncmsgbufs++
+		if ts.interp.sandbox != nil && !sandbox_allowed(ts, sandbox_cmsg_check(s.sock_family,
+			cmsgs[ncmsgbufs-1].level, cmsgs[ncmsgbufs-1].type_)) {
+			goto finally // orochi: sandbox_socket.go
+		}
 
 		if !get_CMSG_SPACE(bufsize, &space) {
 			PyErr_SetString(ts, PyExc_OSError, "ancillary data item too large")
@@ -2069,13 +2112,11 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 				}
 			}
 			if ts.interp.sandbox != nil {
-				// orochi: the types of a sandbox (sandbox_socket.go): the
-				// socket's own, whatever type the call gives.
-				var tmp int32
-				slen := socklen_t(unsafe.Sizeof(tmp))
-				if libc_getsockopt(ts, fd, unix.SOL_SOCKET, unix.SO_TYPE,
-					unsafe.Pointer(&tmp), &slen) != 0 || !sandbox_socket_type(int(tmp)) {
-					sandboxForbid(ts)
+				// orochi: the types and protocols of a sandbox
+				// (sandbox_socket.go): the socket's own, whatever the call
+				// gives.
+				if err := sandbox_socket_adopt(ts, fd, family); err != nil {
+					sandboxRaise(ts, err, NULL)
 					return -1
 				}
 			}
@@ -2114,14 +2155,16 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 		if type_ == -1 {
 			type_ = unix.SOCK_STREAM
 		}
-		if ts.interp.sandbox != nil && (!sandbox_socket_family(family) || !sandbox_socket_type(type_)) {
-			// orochi: the families and types of a sandbox
-			// (sandbox_socket.go).
-			sandboxForbid(ts)
-			return -1
-		}
 		if proto == -1 {
 			proto = 0
+		}
+		if sb := ts.interp.sandbox; sb != nil {
+			// orochi: the families, types and protocols of a sandbox
+			// (sandbox_socket.go).
+			if err := sandbox_socket_check(sb, family, type_, proto); err != nil {
+				sandboxRaise(ts, err, NULL)
+				return -1
+			}
 		}
 
 		/* UNIX */

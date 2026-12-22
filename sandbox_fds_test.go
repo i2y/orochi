@@ -279,7 +279,7 @@ func TestSandboxRecycledDescriptor(t *testing.T) {
 	_, rw, out := sandboxDirs(t)
 	hostDir := t.TempDir()
 	mod, opened := sandboxHostModule(t, hostDir)
-	got := runSandboxed(t, Sandbox{Write: []string{rw}}, func(o *Options) {
+	got := runSandboxed(t, Sandbox{Write: []string{rw}, Net: []string{"192.0.2.1:9"}}, func(o *Options) {
 		o.Modules = append(o.Modules, mod)
 	}, map[string]string{"RW": rw, "OUT": out}, `
 import host, socket, threading, time

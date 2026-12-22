@@ -706,13 +706,26 @@ Files:
 
 Network:
 
-- Sockets are `AF_INET`, `AF_INET6` and `AF_UNIX`, of the types `SOCK_STREAM`, `SOCK_DGRAM` and
-  `SOCK_SEQPACKET`; others raise `EPERM` (a raw socket, which needs privileges, would see the
-  packets of other connections). So must be a socket made from a descriptor
-  (`socket.socket(fileno=...)`, `socket.fromfd`). `socketpair` is allowed.
+- Sockets are `AF_INET` and `AF_INET6` with TCP (`SOCK_STREAM`) or UDP (`SOCK_DGRAM`), and
+  `AF_UNIX` with the types `SOCK_STREAM`, `SOCK_DGRAM` and `SOCK_SEQPACKET`. All others raise
+  `EPERM`: raw sockets, ICMP sockets, and other protocols. The same holds for a socket made from
+  a descriptor (`socket.socket(fileno=...)`, `socket.fromfd`). `socketpair` makes `AF_UNIX`
+  sockets only.
+- Without a Net entry the code cannot make an `AF_INET` or `AF_INET6` socket: `socket.socket()`
+  raises `EACCES`. Such a socket that the host grants (`FDs`) works.
 - `connect`, `connect_ex`, `sendto` and `sendmsg` to an internet address need a Net entry that
   holds the address and, if the entry has a port, the port. So does `bind`, where port 0 needs
   an entry without a port. `accept`, and `send` and `recv` on a connected socket, need nothing.
+- `listen` on a socket that `bind` gave no address listens on every interface, at a free port. It
+  needs an entry without a port that holds `0.0.0.0` (`::` for `AF_INET6`), as `bind` to that
+  address does.
+- `setsockopt` and `getsockopt` take a fixed list of options: the common ones of `SOL_SOCKET`,
+  those of TCP for delays, keep-alive and buffers, and those of IP for the type of service, the
+  hop limit, the path MTU, `IPV6_V6ONLY` and multicast. All others raise `EPERM`, and so does a
+  value whose length is not the option's.
+- Joining a multicast group needs a Net entry that holds the address of the group.
+- `send` and `recv` take the common flags, without `MSG_ZEROCOPY`. The only ancillary data that
+  `sendmsg` sends are descriptors on an `AF_UNIX` socket (`SCM_RIGHTS`).
 - A name resolution reaches the network: `getaddrinfo`, `gethostbyname`, `gethostbyname_ex` and
   the methods given a host name need a Net entry for the name (the same name in any case, or
   `*.example.com` for the names under `example.com`). The global addresses the name resolves to
@@ -818,7 +831,6 @@ What the sandbox does not cover:
   it to the kernel, so a link that the code renames into place between the two is followed (a
   link it cannot make: it needs one that already exists in a Write entry, pointing out, which
   `os.link` can copy). On Linux the kernel is given the socket that the check found.
-- `setsockopt`: joining a multicast group is not checked.
 - Resources: time, memory, disk space, threads, descriptors (see "Cancellation and budgets").
 - Information about the system, as listed above, and whether a link outside the entries leads
   into one.
