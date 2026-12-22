@@ -570,6 +570,10 @@ func _queue_clear_interpreter(ts *ThreadState, queue *_queue, interpid int64) {
 				prev.next = next
 			}
 			queue.items.count -= 1
+			// orochi: C leaves last at the item that it frees.
+			if queue.items.last == item {
+				queue.items.last = prev
+			}
 		} else {
 			prev = item
 		}
