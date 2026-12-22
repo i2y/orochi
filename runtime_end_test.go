@@ -481,7 +481,7 @@ threading.Event().wait()
 				left++
 			}
 		}
-		if left == 0 && openFDs() <= fds && runtime.NumGoroutine() <= goroutines {
+		if left == 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -489,13 +489,7 @@ threading.Event().wait()
 	if left != 0 {
 		t.Errorf("%d of %d ended interpreters stay in memory", left, len(alive))
 	}
-	if n := openFDs(); n > fds {
-		t.Errorf("%d open descriptors, before %d", n, fds)
-	}
-	if n := runtime.NumGoroutine(); n > goroutines {
-		buf := make([]byte, 1<<20)
-		t.Errorf("%d goroutines, before %d\n%s", n, goroutines, buf[:runtime.Stack(buf, true)])
-	}
+	checkLeft(t, fds, goroutines)
 }
 
 // TestMappedFileCutInClose checks a fault in the finalization.

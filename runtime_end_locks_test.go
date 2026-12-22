@@ -225,15 +225,5 @@ func TestMappedFileCutSubinterpreterContext(t *testing.T) {
 			round(code)
 		}
 	}
-	for i := 0; i < 200 && (openFDs() > fds || runtime.NumGoroutine() > goroutines); i++ {
-		runtime.GC()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if n := openFDs(); n > fds {
-		t.Errorf("%d open descriptors, before %d", n, fds)
-	}
-	if n := runtime.NumGoroutine(); n > goroutines {
-		buf := make([]byte, 1<<20)
-		t.Errorf("%d goroutines, before %d\n%s", n, goroutines, buf[:runtime.Stack(buf, true)])
-	}
+	checkLeft(t, fds, goroutines)
 }
