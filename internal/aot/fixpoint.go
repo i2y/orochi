@@ -22,6 +22,11 @@ type picker struct {
 	running bool
 	// trial says that this fixed point is a trial (changeGuesses).
 	trial bool
+	// wanted are the places of containers of which code reads an item before
+	// any code is seen to store one, and assumed those of which settleItems
+	// has said what they hold.
+	wanted  []place
+	assumed map[place]bool
 }
 
 // uses says that the analysis read the fact what, a pointer that names it:
@@ -78,7 +83,7 @@ func analyzeLinked(units []*pickUnit, classes *classTable) {
 // that they share.
 func fixedPoint(units []*pickUnit, classes *classTable) {
 	classes.reset()
-	p := &picker{units: units, users: map[any][]*candidate{}}
+	p := &picker{units: units, users: map[any][]*candidate{}, assumed: map[place]bool{}}
 	for _, unit := range units {
 		unit.mi.picker, unit.mi.vars = p, map[string]*variable{}
 		for _, c := range unit.cands {
@@ -88,9 +93,35 @@ func fixedPoint(units []*pickUnit, classes *classTable) {
 			p.push(c)
 		}
 	}
-	for p.run(); p.settle(true) || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleReturns(); {
+	for p.run(); p.settle(true) || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleItems() || p.settleReturns(); {
 		p.run()
 	}
+}
+
+// settleItems says of a container of which code waits to read an item, and into
+// which no code is seen to store one, that it holds any objects. It does so for
+// one at a time, since others may learn from it, and reports whether there is
+// any.
+func (p *picker) settleItems() bool {
+	for len(p.wanted) > 0 {
+		x := p.wanted[0]
+		p.wanted = p.wanted[1:]
+		t := x.holds()
+		if t.Kind == KindOptional {
+			t = *t.Elem
+		}
+		if p.assumed[x] || t.Elem == nil || t.Elem.Kind != KindNever {
+			continue
+		}
+		p.assumed[x] = true
+		var key Type
+		if t.Key != nil && t.Key.Kind == KindNever {
+			key = TypeObject
+		}
+		x.assume(p, containerOf(t.Kind, key, TypeObject))
+		return true
+	}
+	return false
 }
 
 // settleReturns gives the functions that return only after an exception that
@@ -151,6 +182,7 @@ func (p *picker) run() {
 		}
 		p.stores(a)
 		p.attrStores(a)
+		a.items.tell(p)
 	}
 }
 
@@ -160,6 +192,17 @@ type variable struct {
 	name string
 	typ  Type
 }
+
+func (v *variable) holds() Type { return v.typ }
+
+func (v *variable) learn(p *picker, t Type) {
+	if t := Join(v.typ, t).cut(maxTypeDepth); !t.Equal(v.typ) {
+		v.typ = t
+		p.changed(v)
+	}
+}
+
+func (v *variable) assume(p *picker, t Type) { v.learn(p, t) }
 
 // variable returns the global variable name of the module, or nil when none of
 // its code assigns one. What it says is a guess: any code can assign it.

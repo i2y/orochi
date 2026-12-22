@@ -25,7 +25,8 @@ func (a *analysis) fallback(st *state, in bytecode.Instr) opInfo {
 		a.uses(v)
 		// Before the analysis has seen what the variable is given, nothing
 		// goes on after the load.
-		info.Writes, info.NoNext = []regType{{in.A, v.typ}}, v.typ.Kind == KindNever
+		t, learns := a.items.shared(st.pc, v, v.typ)
+		info.Writes, info.NoNext, info.Learns = []regType{{in.A, t}}, t.Kind == KindNever, learns
 		return info
 	}
 	_, regs := bytecode.RegEffects(a.co, in)

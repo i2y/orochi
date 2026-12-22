@@ -223,9 +223,12 @@ func (st *state) bind(name string, ref *funcRef, args []Type, kwnames []string) 
 	if !simple {
 		b.params = sources
 	}
-	// The callee stores into its arguments what its parameters say.
-	for i, t := range types {
-		if p := c.params[i]; sources[i].Kind == SourceArg && t.Kind == p.Kind && p.Elem != nil {
+	for i, p := range c.put {
+		t := types[i]
+		if t.Kind == KindOptional {
+			t = *t.Elem
+		}
+		if sources[i].Kind == SourceArg && t.Kind == p.Kind && p.Elem != nil {
 			b.learns = append(b.learns, learnedFrom(t, p))
 		}
 	}

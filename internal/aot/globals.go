@@ -27,17 +27,17 @@ var globalRules = []rule{
 // mathConstants are the floats of the module math.
 var mathConstants = map[string]bool{"pi": true, "e": true, "tau": true, "inf": true, "nan": true}
 
-// globalVariable returns the type of the variable name of the module, and
-// false when the name is none: a function, a class, a module, a builtin or a
+// globalVariable returns the variable name of the module and its type, no
+// variable for a constant of math, and false when the name is none: a function, a class, a module, a builtin or a
 // name of a module outside the program. The analysis a reads it.
-func (mi *moduleInfo) globalVariable(a *analysis, name string, depth int) (Type, bool) {
+func (mi *moduleInfo) globalVariable(a *analysis, name string, depth int) (*variable, Type, bool) {
 	if len(mi.topDefs[name]) > 0 || mi.scope != nil && mi.scope.classes[name] != nil || depth > maxReexports {
-		return Type{}, false
+		return nil, Type{}, false
 	}
 	if bindings := mi.imports[name]; len(bindings) > 0 {
 		b := bindings[0]
 		if len(bindings) != 1 || len(mi.writes[name]) != 1 || mi.otherWrites[name] || b.kind != bindAttr {
-			return Type{}, false
+			return nil, Type{}, false
 		}
 		var base *programFile
 		if mi.prog != nil {
@@ -45,25 +45,25 @@ func (mi *moduleInfo) globalVariable(a *analysis, name string, depth int) (Type,
 		}
 		switch {
 		case base == nil && b.module == "math" && mathConstants[b.attr]:
-			return TypeFloat, true
+			return nil, TypeFloat, true
 		case base == nil || base.unit == nil:
-			return Type{}, false
+			return nil, Type{}, false
 		case mi.prog.byName[b.module+"."+b.attr] != nil:
-			return Type{}, false
+			return nil, Type{}, false
 		}
 		return base.unit.mi.globalVariable(a, b.attr, depth+1)
 	}
 	v := mi.variable(name)
 	if v == nil {
-		return Type{}, false
+		return nil, Type{}, false
 	}
 	a.uses(v)
-	return v.typ, true
+	return v, v.typ, true
 }
 
-// variableLoad is the form of an instruction that loads a variable of the type
-// t into register A, whose absence is a stop of kind missing.
-func variableLoad(in bytecode.Instr, t Type, missing StopKind) opInfo {
+// loadVariable is the form of an instruction that loads the variable v of the
+// type t into register A, whose absence is a stop of kind missing.
+func (st *state) loadVariable(in bytecode.Instr, v *variable, t Type, missing StopKind) opInfo {
 	if t.Kind == KindNever {
 		// Before the analysis has seen what the variable is given, nothing
 		// goes on after the load.
@@ -74,10 +74,14 @@ func variableLoad(in bytecode.Instr, t Type, missing StopKind) opInfo {
 		// value elsewhere.
 		t = TypeObject
 	}
-	info := opInfo{Writes: []regType{{in.A, t}}, Stops: []StopKind{missing}}
+	info := opInfo{Stops: []StopKind{missing}}
 	if !t.Kind.IsAny() {
 		info.Stops = append(info.Stops, StopGlobalType)
 	}
+	if v != nil {
+		t, info.Learns = st.a.items.shared(st.pc, v, t)
+	}
+	info.Writes = []regType{{in.A, t}}
 	return info
 }
 
@@ -87,11 +91,11 @@ func inferLoadVariable(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		// fallback knows the module's own variables.
 		return opInfo{}, false
 	}
-	t, ok := st.a.mod.globalVariable(st.a, name, 0)
+	v, t, ok := st.a.mod.globalVariable(st.a, name, 0)
 	if !ok || builtinNames[name] && (t.Kind.IsAny() || t.Kind == KindNone) {
 		return opInfo{}, false
 	}
-	info := variableLoad(in, t, StopGlobal)
+	info := st.loadVariable(in, v, t, StopGlobal)
 	info.Global = &Global{Name: name, Kind: GlobalVar}
 	return info, true
 }
@@ -167,17 +171,17 @@ func inferLoadModuleVariable(st *state, pc int, in bytecode.Instr) (opInfo, bool
 		if !mathConstants[attr] {
 			return st.refuse(ReasonMathAttr, "math.%s, which is not called", attr)
 		}
-		return variableLoad(in, TypeFloat, StopMathAttr), true
+		return st.loadVariable(in, nil, TypeFloat, StopMathAttr), true
 	case KindModule:
 		mref := st.a.mod.moduleRefs[owner.Name]
 		if mref == nil || mref.file == nil || mref.file.unit == nil || st.a.mod.prog.byName[mref.key+"."+attr] != nil {
 			return opInfo{}, false
 		}
-		t, ok := mref.file.unit.mi.globalVariable(st.a, attr, 0)
+		v, t, ok := mref.file.unit.mi.globalVariable(st.a, attr, 0)
 		if !ok {
 			return opInfo{}, false
 		}
-		return variableLoad(in, t, StopModuleAttr), true
+		return st.loadVariable(in, v, t, StopModuleAttr), true
 	}
 	return opInfo{}, false
 }

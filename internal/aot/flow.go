@@ -178,10 +178,10 @@ type solver struct {
 	written []int32
 }
 
-// solve finds the states, from the state entry before the first instruction.
-func (a *analysis) solve(entry []aval) {
+// solve finds the states.
+func (a *analysis) solve() {
 	s := &solver{a: a, cur: make([]aval, a.nregs), next: make([]aval, a.nregs)}
-	s.flow(0, entry, false)
+	s.enter()
 	s.run()
 	if len(a.co.Handlers) == 0 {
 		return
@@ -195,8 +195,20 @@ func (a *analysis) solve(entry []aval) {
 	s.run()
 }
 
-// again has the block of the instruction pc gone through once more.
+// enter joins the state before the first instruction into that of its block.
+func (s *solver) enter() {
+	entry, learns := s.a.entry()
+	s.lookAgain(s.a.items.learn(learns))
+	s.flow(0, entry, false)
+}
+
+// again has the block of the instruction pc gone through once more, or the
+// state before the first instruction made again for a parameter (siteAt).
 func (s *solver) again(pc int) {
+	if pc < 0 {
+		s.enter()
+		return
+	}
 	i := s.a.graph.at[pc]
 	if b := &s.a.graph.blocks[i]; b.in != nil && !b.queued {
 		b.queued = true
@@ -212,7 +224,7 @@ func (s *solver) run() {
 			b.queued = false
 			s.step(b)
 		}
-		pcs := s.a.items.settle()
+		pcs := s.a.items.settle(s.a.growing())
 		if len(pcs) == 0 {
 			return
 		}

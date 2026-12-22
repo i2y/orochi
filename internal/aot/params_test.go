@@ -244,6 +244,22 @@ func TestInferredParams(t *testing.T) {
 		// called with follows from the guess all the same.
 		{"what-follows-from-a-guess-that-does-not-help", "class V:\n    def __init__(self, x):\n        self.x = x\ndef scale(v, k):\n    return V(v.x * k)\ndef f(t):\n    import os\n    return t\ndef g(v, t):\n    return scale(v, f(t))\ng(scale(V(1.5), 0.5), 2.5)\n",
 			"V.__init__(self: __main__:V, x: float) -> None; scale(v: __main__:V, k: float) -> __main__:V; f; g"},
+		// What a container holds follows from the stores of all the code that
+		// finds it in one place.
+		{"items-of-an-attribute", "class T:\n    def __init__(self, n):\n        self.n = n\nclass P:\n    def __init__(self):\n        self.ts = []\n    def add(self, t):\n        for u in self.ts:\n            if u is t:\n                return\n        self.ts.append(t)\n    def total(self):\n        n = 0\n        for t in self.ts:\n            n += t.n\n        return n\np = P()\np.add(T(1))\np.total()\n",
+			"T.__init__(self: __main__:T, n: int) -> None; P.__init__(self: __main__:P) -> None; P.add(self: __main__:P, t: __main__:T) -> None; P.total(self: __main__:P) -> int"},
+		{"items-of-items-of-an-attribute", "class P:\n    def __init__(self):\n        self.d = {}\n    def add(self, k, x):\n        self.d.setdefault(k, []).append(x)\n    def first(self, k):\n        return self.d[k][0]\np = P()\np.add(1, 1.5)\np.first(1)\n",
+			"P.__init__(self: __main__:P) -> None; P.add(self: __main__:P, k: int, x: float) -> None; P.first(self: __main__:P, k: int) -> float"},
+		{"items-of-a-variable", "seen = []\ndef note(x):\n    seen.append(x)\ndef total():\n    n = 0\n    for x in seen:\n        n += x\n    return n\nnote(2)\ntotal()\n",
+			"note(x: int) -> None; total() -> int"},
+		{"items-of-an-argument", "def fill(out, n):\n    for i in range(n):\n        out.append(i * 0.5)\ndef total(xs):\n    n = 0.0\n    for x in xs:\n        n += x\n    return n\ndef f(n):\n    xs = []\n    fill(xs, n)\n    return total(xs)\nf(3)\n",
+			"fill(out: list[float], n: int) -> None; total(xs: list[float]) -> float; f(n: int) -> float"},
+		{"items-of-an-argument-in-an-attribute", "def put(out, x):\n    out.append(x)\nclass P:\n    def __init__(self):\n        self.xs = []\n    def f(self):\n        put(self.xs, 1)\n        return self.xs[0]\nP().f()\n",
+			"put(out: list[int], x: int) -> None; P.__init__(self: __main__:P) -> None; P.f(self: __main__:P) -> int"},
+		{"a-callee-that-stores-nothing-says-nothing", "def size(xs):\n    return len(xs)\ndef f():\n    xs = [1]\n    ys = [1.5]\n    size(xs)\n    size(ys)\n    return xs[0] + ys[0]\nf()\n",
+			"size(xs: list[object]) -> int; f() -> float"},
+		{"items-that-nobody-stores", "class P:\n    def __init__(self):\n        self.xs = []\n        self.n = 1\n    def f(self):\n        for x in self.xs:\n            self.n = x\n        return self.xs\nP().f()\n",
+			"P.__init__(self: __main__:P) -> None; P.f(self: __main__:P) -> list[object]"},
 		{"call-with-an-unknown-of-a-function-for-any-object", "def g(x):\n    return x\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f(y: object) -> int"},
 	}
 	for _, tt := range tests {

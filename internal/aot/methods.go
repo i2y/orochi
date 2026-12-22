@@ -129,7 +129,7 @@ func (c *methodCall) gives(st *state, stops ...StopKind) (opInfo, bool) {
 // type elem, with the key of a dict, into the object.
 func (c *methodCall) takes(key, elem Type, stop StopKind) (opInfo, bool) {
 	info, ok := c.returns(TypeNone, stop)
-	info.Learns = []learned{{c.self, key, elem}}
+	info.Learns = []learned{{Into: c.self, Key: key, Elem: elem}}
 	return info, ok
 }
 
@@ -319,7 +319,7 @@ func init() {
 				}
 				t := Join(*c.self.Elem, c.args[1])
 				info, ok := c.returns(t, append(itemStops(t, StopKey), StopKey)...)
-				info.Learns = []learned{{c.self, c.args[0], c.args[1]}}
+				info.Learns = []learned{{Into: c.self, Key: c.args[0], Elem: c.args[1]}}
 				return info, ok
 			},
 			func(fg *funcGen, pc int, c *methodCall, self string) string {

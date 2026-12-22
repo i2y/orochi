@@ -418,7 +418,7 @@ func (a *analysis) run() {
 		return
 	}
 	a.quiet = true
-	a.solve(a.entry())
+	a.solve()
 	a.solved = true
 	a.each(func(pc int, in []aval, f *form) {
 		if ins := a.co.Instrs[pc]; ins.Op == bytecode.OpReturn {
@@ -440,20 +440,24 @@ func (a *analysis) run() {
 
 // entry returns the state before the first instruction: the arguments are in
 // their registers, and the cells, which the call makes, in theirs.
-func (a *analysis) entry() []aval {
-	entry := make([]aval, a.nregs)
+func (a *analysis) entry() (entry []aval, learns []learned) {
+	entry = make([]aval, a.nregs)
 	for r := range a.nlocal {
 		switch {
 		case a.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0:
 			entry[r] = avalOf(TypeObject)
 		case r < len(a.cand.params):
-			entry[r] = avalOf(a.cand.params[r])
+			t, ls := a.items.shared(-1-r, paramOf{a.cand, r}, a.cand.params[r])
+			entry[r], learns = avalOf(t), append(learns, ls...)
 		default:
 			entry[r] = aval{unbound: true}
 		}
 	}
-	return entry
+	return entry, learns
 }
+
+// growing reports whether the types of the program still grow.
+func (a *analysis) growing() bool { return a.mod.picker != nil && a.mod.picker.running }
 
 // dataType returns t as the type of a value outside its register: what is no
 // data is any object there.

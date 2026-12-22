@@ -143,15 +143,15 @@ func inferExtend(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	switch in.Op {
 	case bytecode.OpListExtend:
 		if c.Kind == KindList && (from.Kind == KindList || from.Kind == KindTuple) {
-			return opInfo{Stops: []StopKind{StopContainer}, Learns: []learned{{c, Type{}, *from.Elem}}}, true
+			return opInfo{Stops: []StopKind{StopContainer}, Learns: []learned{{Into: c, Elem: *from.Elem}}}, true
 		}
 	case bytecode.OpSetUpdate:
 		if elem, ok := st.setItems(in.B, from); ok && c.Kind == KindSet {
-			return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{c, Type{}, elem}}}, true
+			return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{Into: c, Elem: elem}}}, true
 		}
 	case bytecode.OpDictUpdate:
 		if c.Kind == KindDict && from.Kind == KindDict {
-			return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{c, *from.Key, *from.Elem}}}, true
+			return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{Into: c, Key: *from.Key, Elem: *from.Elem}}}, true
 		}
 	}
 	return st.refuseTypes(ReasonContainer, []int32{in.B}, "a display with the items of %s", from)
@@ -238,12 +238,12 @@ func inferStoreItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		if k.Kind != KindInt && k.Kind != KindBool {
 			return st.refuseTypes(ReasonContainer, []int32{in.B}, "an item assignment of %s by %s (only by an int)", c, k)
 		}
-		return opInfo{Stops: []StopKind{StopIndex}, Learns: []learned{{c, Type{}, v}}}, true
+		return opInfo{Stops: []StopKind{StopIndex}, Learns: []learned{{Into: c, Elem: v}}}, true
 	case KindDict:
 		if !canBeKey(k.Kind) {
 			return st.refuseTypes(ReasonContainer, []int32{in.B}, "an item assignment of %s by %s", c, k)
 		}
-		return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{c, k, v}}}, true
+		return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{Into: c, Key: k, Elem: v}}}, true
 	}
 	return st.refuseTypes(ReasonContainer, []int32{in.A}, "an item assignment of %s (only of a list or a dict)", c)
 }
@@ -300,12 +300,12 @@ func inferAppend(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	switch {
 	case in.Op == bytecode.OpListAppend && c.Kind == KindList:
-		return opInfo{Stops: []StopKind{StopContainer}, Learns: []learned{{c, Type{}, item}}}, true
+		return opInfo{Stops: []StopKind{StopContainer}, Learns: []learned{{Into: c, Elem: item}}}, true
 	case in.Op == bytecode.OpSetAdd && c.Kind == KindSet && canBeKey(item.Kind):
-		return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{c, Type{}, item}}}, true
+		return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{Into: c, Elem: item}}}, true
 	case in.Op == bytecode.OpMapAdd && c.Kind == KindDict && canBeKey(item.Kind):
 		if v, ok := st.data(in.C); ok {
-			return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{c, item, v}}}, true
+			return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{Into: c, Key: item, Elem: v}}}, true
 		}
 	}
 	return st.refuse(ReasonContainer, "a display or a comprehension that adds %s to %s", item, c)
@@ -362,7 +362,7 @@ func (st *state) storeSlice(c, v Type, s *slice) (opInfo, bool) {
 	if v.Kind != KindList && v.Kind != KindTuple {
 		return st.refuse(ReasonContainer, "a slice assignment of %s (only of a list or a tuple)", v)
 	}
-	info := opInfo{Stops: []StopKind{StopContainer}, Learns: []learned{{c, Type{}, *v.Elem}}}
+	info := opInfo{Stops: []StopKind{StopContainer}, Learns: []learned{{Into: c, Elem: *v.Elem}}}
 	if s != nil {
 		info.Data = s
 	}
@@ -498,7 +498,7 @@ func inferContainerBinary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case bytecode.OpInplaceAdd:
 		switch {
 		case l.Kind == KindList && (r.Kind == KindList || r.Kind == KindTuple):
-			return result(l, learned{l, Type{}, *r.Elem})
+			return result(l, learned{Into: l, Elem: *r.Elem})
 		case l.Kind == KindTuple && r.Kind == KindTuple:
 			return result(TupleOf(Join(*l.Elem, *r.Elem)))
 		}

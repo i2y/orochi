@@ -64,7 +64,7 @@ func inferParams(units []*pickUnit) {
 // begin gives the open parameters of c the types that they start a fixed
 // point with: none, or what the one before found out too late.
 func (c *candidate) begin() {
-	c.called, c.settled = false, nil
+	c.called, c.settled, c.put = false, nil, nil
 	if c.open == nil {
 		return
 	}
@@ -75,6 +75,32 @@ func (c *candidate) begin() {
 			c.params[i] = c.seed[i]
 		}
 	}
+}
+
+// paramOf is the place of the arguments for the parameter i of a candidate.
+type paramOf struct {
+	c *candidate
+	i int
+}
+
+func (x paramOf) holds() Type { return x.c.params[x.i] }
+
+func (x paramOf) learn(p *picker, t Type) {
+	c := x.c
+	if c.put == nil {
+		c.put = make([]Type, len(c.params))
+	}
+	if t := Join(c.put[x.i], t).cut(maxTypeDepth); !t.Equal(c.put[x.i]) {
+		c.put[x.i] = t
+		p.changed(c)
+	}
+}
+
+func (x paramOf) assume(p *picker, t Type) {
+	x.c.params = slices.Clone(x.c.params)
+	x.c.params[x.i] = Join(x.c.params[x.i], t)
+	p.push(x.c)
+	p.changed(x.c)
 }
 
 // ready reports whether each parameter of c has a type. Before that the code

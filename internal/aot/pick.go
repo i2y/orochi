@@ -81,6 +81,9 @@ type candidate struct {
 	open, settled []bool
 	found, seed   []Type
 	called        bool
+	// put are the types of the containers that code hands to the parameters,
+	// as far as the function stores into them: nil for nothing.
+	put []Type
 	// ret is the type of what the code returns, as far as the analysis has
 	// come: KindNever when it does not return.
 	ret Type

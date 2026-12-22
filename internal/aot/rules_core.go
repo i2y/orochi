@@ -507,7 +507,7 @@ func inferForIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case KindListIter, KindTupleIter:
 		item, ok := st.item(t, *t.Elem)
 		if !ok {
-			return notYet, true
+			return opInfo{NoNext: true}, true // the loop can run for no item
 		}
 		return opInfo{Next: []regType{{in.A, item}}, Stops: itemStops(item)}, true
 	}
