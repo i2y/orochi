@@ -592,7 +592,7 @@ func (a *analysis) check() *result {
 				callees[ref.key] = true
 			}
 		}
-		if ins.Op == bytecode.OpCall || ins.Op == bytecode.OpCallKw || info.Class == opGeneric {
+		if ins.Op == bytecode.OpCall || ins.Op == bytecode.OpCallKw || info.Call != nil || info.Class == opGeneric {
 			for _, r := range liveRegs(pc + 1) {
 				if !slices.ContainsFunc(info.Writes, func(w regType) bool { return w.Reg == r }) && r != ins.A {
 					ti.LiveAfter = append(ti.LiveAfter, r)

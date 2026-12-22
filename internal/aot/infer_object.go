@@ -348,6 +348,12 @@ func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwna
 	if call.Self {
 		args = append([]Type{st.typ(in.B + 1)}, args...)
 	}
+	return st.callFuncs(in, call, m, args, kwnames, StopCallee)
+}
+
+// callFuncs is the call in of the functions that m can be, with the arguments
+// args, the last of which have the names kwnames, and with the stops before it.
+func (st *state) callFuncs(in bytecode.Instr, call *Call, m *boundMethod, args []Type, kwnames []string, before ...StopKind) (opInfo, bool) {
 	call.Args = args
 	var all argBinding
 	others := false
@@ -358,7 +364,7 @@ func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwna
 			others = true // the interpreter calls that one
 			continue
 		}
-		all.defaults = all.defaults || b.defaults
+		all.defaults, all.tested = all.defaults || b.defaults, all.tested || b.tested
 		all.learns = append(all.learns, b.learns...)
 		call.Result = Join(call.Result, ref.cand.ret)
 		if call.ref == nil {
@@ -369,10 +375,10 @@ func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwna
 	}
 	switch {
 	case call.ref != nil:
-		if others {
-			return all.info(st, in, call, StopCallee, StopMethod), true
+		if others && !slices.Contains(before, StopMethod) {
+			before = append(before, StopMethod)
 		}
-		return all.info(st, in, call, StopCallee), true
+		return all.info(st, in, call, before...), true
 	case all.later:
 		return laterCall(in), true
 	}

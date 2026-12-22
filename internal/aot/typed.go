@@ -878,6 +878,11 @@ const (
 	// objects in the plain way or has another __init__ than the compiled one,
 	// or the code meets this __init__ for the first time.
 	StopNew
+	// StopOperator (an operator of an instance, and Return in the method of
+	// one): the class of the right operand is a subclass of that of the left one,
+	// so that its method may go first, or the method returns NotImplemented, so
+	// that the other operand is asked.
+	StopOperator
 	// StopAttrType (LoadAttr): the value of the attribute is not of the type
 	// that the analysis found. The interpreter loads it again, which has no
 	// side effects.
@@ -889,7 +894,8 @@ const (
 	// str; or a bytearray changes its size while there may be a memoryview of it.
 	StopStr
 	// StopRaise (any instruction): the code comes to a path that leads to an
-	// exception and nowhere else, which the interpreter runs from there.
+	// exception and nowhere else, or to a return of NotImplemented in the method
+	// of an operator, which the interpreter runs from there.
 	StopRaise
 	// StopCell (LoadDeref and DeleteDeref): the cell of the variable is empty,
 	// or what is in it is not of the type that the analysis found. The
@@ -975,6 +981,7 @@ var stopNames = [...]string{
 	StopAttrType:         "attribute of another type",
 	StopMethod:           "method for the interpreter",
 	StopNew:              "object made by the interpreter",
+	StopOperator:         "operator for the interpreter",
 	StopStr:              "str operation raises",
 	StopRaise:            "path that raises",
 	StopCell:             "cell empty or of another type",

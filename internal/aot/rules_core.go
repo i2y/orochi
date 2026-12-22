@@ -527,7 +527,10 @@ func inferForIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 func inferReturn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	_, ok := st.data(in.A)
+	t, ok := st.data(in.A)
+	if t.Kind.IsAny() && st.a.returnsOperator() {
+		return opInfo{Stops: []StopKind{StopOperator}}, ok
+	}
 	return opInfo{}, ok
 }
 

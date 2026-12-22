@@ -13,6 +13,10 @@ type OpInfo struct {
 	Types string
 }
 
+// orOperator is said of the operations that call a special method when an operand
+// is an instance of a class of the program (infer_operator.go).
+const orOperator = "; an instance: a call of its special method, or of the reflected one after a builtin value (StopMethod, StopOperator)"
+
 // AcceptedOps is the table of the operations of the supported set, each
 // with the construct that orochi's compiler makes it of (the tests compile
 // one function per row and find the operation in its Disassemble). An
@@ -44,22 +48,22 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpDeleteDeref, "del a with nonlocal a", "stop if unbound (StopCell)"},
 	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
 	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
-	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float"},
+	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float" + orOperator},
 	{bytecode.OpIntrinsic1, "+x (INTRINSIC_UNARY_POSITIVE only)", "int -> int, bool -> int, float -> float"},
-	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)"},
+	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)" + orOperator},
 	{bytecode.OpNot, "not x", "int, float, bool, None, str, a container -> bool"},
-	{bytecode.OpAdd, "a + b", "int, int -> int; with a float -> float; str, str -> str (StopStr); two lists or two tuples (StopContainer)"},
-	{bytecode.OpSubtract, "a - b", "int, int -> int; with a float -> float"},
-	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float; str, int or int, str -> str (StopStr); a list or a tuple and an int (StopContainer)"},
-	{bytecode.OpTrueDivide, "a / b", "int, int -> float (correctly rounded, StopWideDivide); with a float -> float"},
-	{bytecode.OpFloorDivide, "a // b", "int, int -> int; with a float -> float"},
-	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float; str, one of int, float, bool, None and str -> str (StopStr)"},
+	{bytecode.OpAdd, "a + b", "int, int -> int; with a float -> float; str, str -> str (StopStr); two lists or two tuples (StopContainer)" + orOperator},
+	{bytecode.OpSubtract, "a - b", "int, int -> int; with a float -> float" + orOperator},
+	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float; str, int or int, str -> str (StopStr); a list or a tuple and an int (StopContainer)" + orOperator},
+	{bytecode.OpTrueDivide, "a / b", "int, int -> float (correctly rounded, StopWideDivide); with a float -> float" + orOperator},
+	{bytecode.OpFloorDivide, "a // b", "int, int -> int; with a float -> float" + orOperator},
+	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float; str, one of int, float, bool, None and str -> str (StopStr)" + orOperator},
 	{bytecode.OpPower, "a ** b", "int, int -> int; with a float -> float"},
-	{bytecode.OpLshift, "a << b", "int, int -> int"},
-	{bytecode.OpRshift, "a >> b", "int, int -> int"},
-	{bytecode.OpAnd, "a & b", "bool, bool -> bool; int, int -> int"},
-	{bytecode.OpOr, "a | b", "bool, bool -> bool; int, int -> int"},
-	{bytecode.OpXor, "a ^ b", "bool, bool -> bool; int, int -> int"},
+	{bytecode.OpLshift, "a << b", "int, int -> int" + orOperator},
+	{bytecode.OpRshift, "a >> b", "int, int -> int" + orOperator},
+	{bytecode.OpAnd, "a & b", "bool, bool -> bool; int, int -> int" + orOperator},
+	{bytecode.OpOr, "a | b", "bool, bool -> bool; int, int -> int" + orOperator},
+	{bytecode.OpXor, "a ^ b", "bool, bool -> bool; int, int -> int" + orOperator},
 	{bytecode.OpInplaceAdd, "a += b", "as Add; a list and a tuple too"},
 	{bytecode.OpInplaceSubtract, "a -= b", "as Subtract"},
 	{bytecode.OpInplaceMultiply, "a *= b", "as Multiply; a list in place"},
@@ -72,12 +76,12 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpInplaceAnd, "a &= b", "as And"},
 	{bytecode.OpInplaceOr, "a |= b", "as Or"},
 	{bytecode.OpInplaceXor, "a ^= b", "as Xor"},
-	{bytecode.OpLt, "a < b, chained too", "int, float, bool -> bool (an int and a float compare exactly); str, str; two lists or two tuples (StopContainer)"},
-	{bytecode.OpLe, "a <= b", "as Lt"},
-	{bytecode.OpGt, "a > b", "as Lt"},
-	{bytecode.OpGe, "a >= b", "as Lt"},
-	{bytecode.OpEq, "a == b", "int, float, bool, None -> bool (as Lt; None equals only None); str and any of these, a list or a tuple -> bool; of a list or a tuple as of two lists"},
-	{bytecode.OpNe, "a != b", "as Eq"},
+	{bytecode.OpLt, "a < b, chained too", "int, float, bool -> bool (an int and a float compare exactly); str, str; two lists or two tuples (StopContainer)" + orOperator},
+	{bytecode.OpLe, "a <= b", "as Lt" + orOperator},
+	{bytecode.OpGt, "a > b", "as Lt" + orOperator},
+	{bytecode.OpGe, "a >= b", "as Lt" + orOperator},
+	{bytecode.OpEq, "a == b", "int, float, bool, None -> bool (as Lt; None equals only None); str and any of these, a list or a tuple -> bool; of a list or a tuple as of two lists" + orOperator},
+	{bytecode.OpNe, "a != b", "as Eq" + orOperator},
 	{bytecode.OpIs, "a is b", "None with any data type, two bools or two strs -> bool"},
 	{bytecode.OpIsNot, "a is not b", "None with any data type, two bools or two strs -> bool"},
 	{bytecode.OpJump, "if/else, break, continue, the end of a loop", "-"},

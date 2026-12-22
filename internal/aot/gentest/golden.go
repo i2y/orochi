@@ -87,6 +87,10 @@ const (
 	// variables, for TestClosures.
 	ClosuresModule = "closures"
 
+	// OperatorsModule is the module of the operators of instances, for
+	// TestOperators.
+	OperatorsModule = "opers"
+
 	// SitesModule is the module of the functions whose parameters have the
 	// types of the calls in the module, which TestCallSites calls with others.
 	SitesModule = "sites"

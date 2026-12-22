@@ -237,6 +237,11 @@ func emitForIter(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 }
 
 func emitReturn(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	if !fg.framed() && slices.Contains(info.Stops, StopOperator) {
+		// The caller takes the result of a frameless method for that of the
+		// operator.
+		fg.stopIf(StopOperator, fmt.Sprintf("aotrt.IsNotImplemented(%s)", fg.box(pc, int(in.A))), pc)
+	}
 	fg.ret(pc, int(in.A))
 	return nil
 }

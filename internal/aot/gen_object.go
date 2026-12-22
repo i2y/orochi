@@ -271,11 +271,34 @@ func (call *Call) hasDefaults() bool {
 	return slices.ContainsFunc(call.Params, func(s ArgSource) bool { return s.Kind == SourceDefault || s.Kind == SourceKwDefault })
 }
 
-// callMethod writes the call at pc of a method: of each function that it can
-// be, one after the other, and the choice between them.
+// callMethod writes the call at pc of a method that a LoadMethod has loaded.
 func (fg *funcGen) callMethod(pc int, in bytecode.Instr, call *Call) error {
 	B := int(in.B)
-	fns := fg.g.callFuncs(fg.boundMethod(fg.slot(pc, B).Type))
+	m := methodChoice{fns: fg.g.callFuncs(fg.boundMethod(fg.slot(pc, B).Type))}
+	if fg.framed() {
+		m.value = fg.regVar(B, KindBound)
+	} else {
+		m.index = fg.methodIndex(B, m.fns)
+	}
+	return fg.callChoice(pc, in, call, m)
+}
+
+// methodChoice is a method that a view has found: one of the functions fns.
+type methodChoice struct {
+	fns []*genFunc
+	// value is the Go of its function object, in code with a frame, and index the
+	// variable of its index in fns, in frameless code, or "" for one function.
+	value, index string
+	// op is the operator whose method it is, or nil, and regs are then the
+	// registers of the arguments.
+	op   *operator
+	regs []int
+}
+
+// callChoice writes the call at pc of the method m: of each function that it can
+// be, one after the other, and the choice between them.
+func (fg *funcGen) callChoice(pc int, in bytecode.Instr, call *Call, m methodChoice) error {
+	fns := m.fns
 	calls := []*Call{call}
 	for _, o := range call.Others {
 		c := *call
@@ -288,16 +311,11 @@ func (fg *funcGen) callMethod(pc int, in bytecode.Instr, call *Call) error {
 		if *callee = (calledFunc{gf: fg.g.byFunc[c.Func], fn: "callee"}); callee.gf == nil {
 			return fmt.Errorf("the method %s is not a function of the program", c.Name)
 		}
-		if fg.framed() {
-			callee.method = fg.regVar(B, KindBound)
-		}
+		callee.method, callee.op, callee.regs = m.value, m.op, m.regs
 	}
 	// The choice. The interpreter calls what the code was not compiled for.
 	if len(callees) > 1 || len(fns) > 1 {
-		index := ""
-		if !fg.framed() {
-			index = fg.methodIndex(B, fns)
-		}
+		index := m.index
 		for i := range callees {
 			callee := &callees[i]
 			callee.label = string(rune('a' + i))

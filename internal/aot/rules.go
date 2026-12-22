@@ -292,13 +292,14 @@ func init() {
 		// The rules of the features come first, a line for each. A rule here
 		// goes before the ones below it: it can compile an instruction that
 		// they compile otherwise.
-		ordRules,    // ord.go
-		callRules,   // infer_call.go
-		attrRules,   // infer_attr.go
-		objectRules, // infer_object.go
-		bytesRules,  // rules_bytes.go
-		strRules,    // rules_str.go
-		cellRules,   // infer_cells.go
+		ordRules,      // ord.go
+		callRules,     // infer_call.go
+		attrRules,     // infer_attr.go
+		objectRules,   // infer_object.go
+		operatorRules, // infer_operator.go
+		bytesRules,    // rules_bytes.go
+		strRules,      // rules_str.go
+		cellRules,     // infer_cells.go
 		// The operations and the methods of lists, tuples, dicts and sets.
 		methodRules,    // methods.go
 		containerRules, // infer_cont.go

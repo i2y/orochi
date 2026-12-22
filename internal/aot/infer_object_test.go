@@ -84,6 +84,18 @@ var objectForms = []formTest{
 	{"isinstance-of-others", "class A: pass\ndef f(x):\n    return isinstance(x, (A, int)), isinstance(x, int)\n", "f",
 		[]string{"Call(builtin isinstance, NULL, object, tuple[object, object]) -> object generic", "Call(builtin isinstance, NULL, object, builtin int) -> object generic"}, "tuple[object, object]"},
 
+	// Operators call the special methods.
+	{"operator", "class V:\n    def __add__(self, other):\n        return 1\n    def __radd__(self, other):\n        return 2.5\n    def __neg__(self): return 'a'\ndef f(a: V, b: V, x):\n    return a + b, a + x, 5 + a, -a\n", "f",
+		[]string{"Add(V, V) -> int", "Add(V, object) -> int", "Add(int, V) -> float", "Negative(V) -> str"}, "tuple[int, int, float, str]"},
+	{"comparison-operator", "class V:\n    def __eq__(self, other):\n        return True\n    def __lt__(self, other):\n        return 5\ndef f(a: V):\n    return a == 1, a < a, 2.5 > a\n", "f",
+		[]string{"Eq(V, int) -> bool", "Lt(V, V) -> int", "Gt(float, V) -> int"}, "tuple[bool, int, int]"},
+	{"operator-without-a-method", "class V:\n    def __eq__(self, other): return True\ndef f(a: V):\n    return a + a, a != 1, 'x%s' % a\n", "f",
+		[]string{"Add(V, V) -> object generic", "Ne(V, int) -> object generic", "Remainder(str, V) -> object generic"}, "tuple[object, object, object]"},
+	{"operator-parameters", "class V:\n    def __init__(self, x):\n        self.x = x\n    def __add__(self, other):\n        return self.x + other.x\n    def __mul__(self, k):\n        return self.x * k\ndef f():\n    return V(1.0) + V(2.0), V(1.0) * 2.0\n", "V.__add__",
+		[]string{"LoadAttr(V) -> float", "LoadAttr(V) -> float", "Add(float, float) -> float"}, "float"},
+	{"return-of-notimplemented", "class V:\n    def __add__(self, k: int):\n        if k:\n            return NotImplemented\n        return 1\n", "V.__add__",
+		[]string{"Return(int)"}, "int"},
+
 	// The parameters learn from the calls of methods and of classes.
 	{"parameters-from-calls", "class V:\n    def __init__(self, x, y):\n        self.x = x\n        self.y = y\n    def dot(self, other):\n        return self.x * other.x + self.y * other.y\ndef f():\n    return V(1.0, 2.0).dot(V(3.0, 4.0))\n", "V.dot",
 		[]string{"LoadAttr(V) -> float", "LoadAttr(V) -> float", "Multiply(float, float) -> float", "Add(float, float) -> float"}, "float"},

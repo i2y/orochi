@@ -25,6 +25,10 @@ type calledFunc struct {
 	// obj is the Go of the new object when the callee is its __init__: the
 	// result of the call.
 	obj string
+	// op is the operator whose method the callee is, or nil, and regs are then
+	// the registers of the arguments, which are not those of a Call.
+	op   *operator
+	regs []int
 	// label ends the labels of the call, when the instruction has one for each
 	// of several callees.
 	label string
@@ -33,6 +37,30 @@ type calledFunc struct {
 // at is the label of the call at pc with the first letter kind.
 func (callee *calledFunc) at(kind string, pc int) string {
 	return kind + strconv.Itoa(pc) + callee.label
+}
+
+// returned is the Go of the result of the call, for r, that of what the function
+// object returned.
+func (callee *calledFunc) returned(r string) string {
+	switch {
+	case callee.obj != "":
+		return "aotrt.InitResult(ts, " + callee.obj + ", " + r + ")"
+	case callee.op != nil:
+		return callee.op.result(r)
+	}
+	return r
+}
+
+// record is the Go that tells the record rec of the call what its result is, when
+// it is not what the function returned.
+func (callee *calledFunc) record() string {
+	switch {
+	case callee.obj != "":
+		return fmt.Sprintf("rec.Init(%s)\n", callee.obj)
+	case callee.op != nil:
+		return fmt.Sprintf("rec.Operator(%s, %s, %s)\n", callee.op.op, callee.op.left, callee.op.right)
+	}
+	return ""
 }
 
 // result is the kind of the result of the call.
@@ -93,7 +121,11 @@ func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
 		if other != "" {
 			fg.stopIf(StopCallee, other, pc)
 		}
-		fg.stopIf(StopCallRoom, "!aotrt.MayCall(ts, room)", pc)
+		full := "!aotrt.MayCall(ts, room)"
+		if callee.op != nil {
+			full += " || !aotrt.MayOperate(ts, room)"
+		}
+		fg.stopIf(StopCallRoom, full, pc)
 	case !callee.gf.fast:
 		fg.stopIf(StopCallee, anyOf(other, "!aotrt.CanCall(ts)"), pc)
 	default:
@@ -137,11 +169,11 @@ func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) err
 	// interpreter after the call: those live after it, and the result.
 	fg.writeLocals(&fg.body, pc, fg.dirty[pc])
 	fg.line("aotrt.SetPC(f, %d)", pc)
-	made := callee.gf.body() + "(" + strings.Join(append([]string{"ts", callee.fn}, args...), ", ") + ")"
-	if callee.obj != "" {
-		made = "aotrt.InitResult(ts, " + callee.obj + ", " + made + ")"
+	if callee.op != nil {
+		fg.line("%s", callee.op.enter())
 	}
-	fg.line("%s = %s", fg.scratch("r"), made)
+	made := callee.gf.body() + "(" + strings.Join(append([]string{"ts", callee.fn}, args...), ", ") + ")"
+	fg.line("%s = %s", fg.scratch("r"), callee.returned(made))
 	fg.body.WriteString(fg.ranPython())
 	res := callee.result()
 	x, err := fg.callResult(&fg.body, pc, A, res)
@@ -252,6 +284,12 @@ func (fg *funcGen) callArgs(pc int, in bytecode.Instr, call *Call, callee called
 	if call.Self {
 		first--
 	}
+	reg := func(arg int) int {
+		if callee.regs != nil {
+			return callee.regs[arg]
+		}
+		return first + arg
+	}
 	sources := call.Params
 	if sources == nil {
 		if len(call.Args) != len(params) {
@@ -270,15 +308,15 @@ func (fg *funcGen) callArgs(pc int, in bytecode.Instr, call *Call, callee called
 		p := params[i]
 		switch s.Kind {
 		case SourceArg:
-			switch t := fg.slot(pc, first+s.Arg).Type; {
+			switch t := fg.slot(pc, reg(s.Arg)).Type; {
 			case tested(t, p):
-				exprs[i] = fg.unbox(StopArgument, pc, p, fg.box(pc, first+s.Arg))
+				exprs[i] = fg.unbox(StopArgument, pc, p, fg.box(pc, reg(s.Arg)))
 			case !passes(t, p):
 				return nil, fmt.Errorf("argument %d is %s for a parameter %s", s.Arg, t, p)
 			case p.Kind.IsAny():
-				exprs[i] = fg.box(pc, first+s.Arg)
+				exprs[i] = fg.box(pc, reg(s.Arg))
 			default:
-				exprs[i] = fg.data(pc, first+s.Arg)
+				exprs[i] = fg.data(pc, reg(s.Arg))
 			}
 		case SourceDefault, SourceKwDefault:
 			get := fg.defaultOf(callee, i, s.Kind == SourceKwDefault)
@@ -297,7 +335,7 @@ func (fg *funcGen) callArgs(pc int, in bytecode.Instr, call *Call, callee called
 				if arg < 0 {
 					items[j] = callee.obj
 				} else {
-					items[j] = fg.box(pc, first+arg)
+					items[j] = fg.box(pc, reg(arg))
 				}
 			}
 			exprs[i] = "aotrt.BuildTuple(" + strings.Join(items, ", ") + ")"

@@ -168,15 +168,13 @@ func (fg *funcGen) fastZero() string {
 // record writes to w the code that appends the record of the state at the
 // instruction pc and returns: before the instruction (Before), or at a call
 // whose callee stopped (AtCall). It has the bound locals, the registers temps
-// and, for a call of __init__, the new object obj.
-func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32, obj string) {
+// and what of the call is told to the record (calledFunc.record).
+func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32, call string) {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountRecord(%d, %d, %t)\n", fg.gf.index, pc, method == "AtCall")
 	}
 	var regs bytes.Buffer
-	if obj != "" {
-		fmt.Fprintf(&regs, "rec.Init(%s)\n", obj)
-	}
+	regs.WriteString(call)
 	fg.writeLocals(&regs, pc, fg.dirty[pc])
 	for _, r := range temps {
 		fg.setTemp(&regs, pc, int(r))
@@ -263,7 +261,7 @@ func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
 			temps = append(temps, r)
 		}
 	}
-	fg.record(&fg.tail, "AtCall", pc, temps, callee.obj)
+	fg.record(&fg.tail, "AtCall", pc, temps, callee.record())
 	res := callee.result()
 	if res == KindNever {
 		fg.line("%s", left)
@@ -297,11 +295,15 @@ func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) 
 	m, n, c := callee.at("m", pc), callee.at("n", pc), callee.at("c", pc)
 	fmt.Fprintf(w, "%s:\n", m)
 	fg.writeLocals(w, pc, fg.dirty[pc])
-	materialize := "aotrt.Materialize(ts, nil)"
+	materialize := callee.returned("aotrt.Materialize(ts, nil)")
 	if callee.obj != "" {
 		materialize = "aotrt.MaterializeInit(ts, nil, " + callee.obj + ")"
 	}
-	fmt.Fprintf(w, "aotrt.SetPC(f, %d)\n%s = %s\nchecked = false\n", pc, fg.scratch("r"), materialize)
+	fmt.Fprintf(w, "aotrt.SetPC(f, %d)\n", pc)
+	if callee.op != nil {
+		fmt.Fprintf(w, "%s\n", callee.op.enter())
+	}
+	fmt.Fprintf(w, "%s = %s\nchecked = false\n", fg.scratch("r"), materialize)
 	if _, err := fg.callResult(w, pc, A, res); err != nil {
 		return err
 	}

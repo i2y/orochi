@@ -315,3 +315,53 @@ def with_keywords(k: float) -> float:
     s = Square(side=k)
     s.grow(k=2.0)
     return s.area() + s.clamp(hi=1.0, x=k)
+
+
+# Constructors and methods that raise, in a try.
+class Strict:
+    def __init__(self, n: int) -> None:
+        self.n = n
+        if n < 0:
+            raise ValueError(n)
+
+    def need(self, k: int) -> int:
+        if k > self.n:
+            raise KeyError(k)
+        return self.n - k
+
+
+class Stricter(Strict):
+    def __init__(self, n: int) -> None:
+        super().__init__(n - 1)
+
+    def need(self, k: int) -> int:
+        return super().need(k) * 2
+
+
+def tried_new(n: int) -> int:
+    done = 0
+    for i in range(n):
+        try:
+            done += Strict(i - 1).n
+            done += Stricter(i - 1).n
+        except ValueError:
+            done += 100
+    return done
+
+
+def tried_need(s: Strict, k: int) -> int:
+    kept = k * 3
+    try:
+        kept += s.need(k)
+    except KeyError:
+        kept = -kept
+    return kept
+
+
+def need_or_raise(s: Strict, k: int) -> int:
+    n = 0
+    try:
+        n = s.need(k)
+    finally:
+        s.n += 1
+    return n

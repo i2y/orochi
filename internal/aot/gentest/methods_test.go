@@ -107,6 +107,12 @@ class FakeClass:
     @property
     def __class__(self): log.append('__class__'); return Square
 
+class Lazy(Strict):
+    def __init__(self, n): self.n = n
+    def need(self, k): log.append('need'); return Strict.need(self, k) if k != 3 else 1 / 0
+class Slow(Stricter):
+    def __init__(self, n): super().__init__(n); self.need = lambda k: {}[k]
+
 def shapes():
     yield Shape('s')
     yield Shape('s', 2.5)
@@ -185,6 +191,11 @@ def all_calls(rounds=1):
         for x in (0, 1, 5, -1, 2.0):
             show('make_tree', lambda: make_tree(x))
             show('sum_areas', lambda: sum_areas(x))
+            show('tried_new', lambda: tried_new(x))
+        for n, k in [(5, 3), (5, 5), (5, 6), (0, 1), (5.5, 1), (5, 'a')]:
+            for s in (Strict(n), Stricter(n + 1), Lazy(n), Slow(n + 1)):
+                show('tried_need', lambda: tried_need(s, k), s)
+                show('need_or_raise', lambda: need_or_raise(s, k), s)
         show('make_empty', make_empty)
         show('none_method', none_method)
         show('number_is', lambda: number_is(1, 2.0))

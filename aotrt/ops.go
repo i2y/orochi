@@ -97,6 +97,16 @@ const (
 	OpInvert   = bytecode.OpInvert
 )
 
+// The comparisons, for EnterOperator, OperatorResult and Rec.Operator only.
+const (
+	OpLt = bytecode.OpLt
+	OpLe = bytecode.OpLe
+	OpEq = bytecode.OpEq
+	OpNe = bytecode.OpNe
+	OpGt = bytecode.OpGt
+	OpGe = bytecode.OpGe
+)
+
 // Operators.
 
 // BinaryOp is a op b (Add to InplaceMatrixMultiply).

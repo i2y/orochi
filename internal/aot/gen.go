@@ -689,7 +689,7 @@ func (fg *funcGen) temp(typ string) string {
 // closure held (gen_fast.go).
 func (fg *funcGen) scratch(name string) string {
 	typ := map[string]string{"ok": "bool", "v": "aotrt.Value", "r": "aotrt.Value", "callee": "*aotrt.Function",
-		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool"}[name]
+		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool", "which": "uint16"}[name]
 	return fg.use(name, typ)
 }
 
