@@ -8,11 +8,11 @@ import (
 func TestLive(t *testing.T) {
 	runtime.GC()
 	before := Live()
-	Make[byte](minSize-1)
+	Make[byte](minSize - 1)
 	if got := Live(); got != before {
 		t.Fatalf("Live() = %d after a small array, not %d", got, before)
 	}
-	a := Make[uint32](1<<20)
+	a := Make[uint32](1 << 20)
 	Make[byte](0)
 	if got := Live(); got != before+4<<20 {
 		t.Fatalf("Live() = %d, not %d", got, before+4<<20)
