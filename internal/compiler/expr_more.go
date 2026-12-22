@@ -562,11 +562,13 @@ func (c *compiler) codegenJoinedStr(e *ast.JoinedStr, dst int32) *pyerr.Exceptio
 		c.u.seq.emit(loc, bytecode.OpLoadMethod, 0, base, empty, c.addopName("join"))
 		c.u.seq.emit(loc, bytecode.OpBuildList, 0, base+2, base+2, 0)
 		for _, value := range e.Values {
+			mark := c.u.regs.mark()
 			v := c.u.regs.alloc()
 			if ex := c.visitExpr(value, v); ex != nil {
 				return ex
 			}
 			c.u.seq.emit(loc, bytecode.OpListAppend, 0, base+2, v, 0)
+			c.u.regs.release(mark)
 		}
 		c.u.seq.emit(loc, bytecode.OpCall, 0, dst, base, 1)
 		return nil

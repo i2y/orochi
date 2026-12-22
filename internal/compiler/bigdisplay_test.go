@@ -42,6 +42,7 @@ func TestBigDisplaysNeedBoundedRegisters(t *testing.T) {
 		}) + "}"},
 		{"list", "x = [" + items(func(i int) string { return fmt.Sprintf("f(%d)", i) }) + "]"},
 		{"set", "x = {" + items(func(i int) string { return fmt.Sprintf("f(%d)", i) }) + "}"},
+		{"f-string", "x = f'" + strings.ReplaceAll(items(func(i int) string { return "a{y}" }), ",", "") + "'"},
 		{"list with unpacking", "x = [*y, " + items(func(i int) string { return fmt.Sprintf("f(%d)", i) }) + "]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
