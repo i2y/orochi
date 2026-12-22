@@ -1,6 +1,9 @@
 package bytecode
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // Register compaction. The compiler emits a fresh temporary for every
 // value of an expression. The width of that temporary area is part of the
@@ -214,27 +217,6 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 			}
 		}
 	}
-	// CPython keeps a for loop's iterator on the evaluation stack for the
-	// whole body, whether or not control can come back to the FOR_ITER:
-	// an iterator that holds a buffer, or an object a weak reference watches,
-	// is still referenced while a body that ends in break or return runs.
-	// The registers have no stack to say so, and a body that cannot reach
-	// the next FOR_ITER does not read the iterator again, so the iterator
-	// counts as used by every instruction of the body, which ends where
-	// FOR_ITER goes on exhaustion. The register is then neither reused
-	// by the compactor nor treated as dead by an observer of the frame.
-	for pc, ins := range co.Instrs {
-		if ins.Op != OpForIter || !keepTemp(ins.B) {
-			continue
-		}
-		end := int(ins.C)
-		if end > n {
-			end = n
-		}
-		for q := pc + 1; q < end; q++ {
-			setBit(uses[q], ins.B)
-		}
-	}
 	handlerDefs := make([][]uint64, n)
 	for i := range handlerDefs {
 		handlerDefs[i] = bitset(total)
@@ -290,6 +272,22 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 		}
 	}
 
+	// CPython keeps a for loop's iterator on the evaluation stack for the
+	// whole body, whether or not control can come back to the FOR_ITER:
+	// an iterator that holds a buffer, or an object a weak reference watches,
+	// is still referenced while a body that ends in break or return runs.
+	// The registers have no stack to say so, and a body that cannot reach
+	// the next FOR_ITER or GET_ANEXT does not read the iterator again, so it
+	// counts as used by every instruction of the body. The register is then
+	// neither reused by the compactor nor treated as dead by an observer of
+	// the frame.
+	bodies := loopBodies{co: co, succ: succ, hsucc: hsucc}
+	for pc, ins := range co.Instrs {
+		if (ins.Op == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
+			bodies.each(pc, func(q int) { setBit(uses[q], ins.B) })
+		}
+	}
+
 	unionHandler := func(dst []uint64, target int) {
 		for i, x := range in[target] {
 			dst[i] |= x &^ handlerDefs[target][i]
@@ -321,6 +319,104 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 		}
 	}
 	return in, out
+}
+
+// loopBodies finds the instructions of the bodies of for loops: those that run
+// while CPython has the iterator on its stack. Most of them lie between the
+// FOR_ITER and the instruction where it goes on exhaustion, but the order of
+// the blocks, which is CPython's, is not that of the source. Blocks of an outer
+// loop can lie between the two (in while True: if done: break; more() the rest
+// comes last), and the blocks that only an exception leads to, such as an except
+// clause of the body, are at the end of the code.
+//
+// Such a block can also be what follows the loop: when only an except clause
+// has a break, and the else clause leaves the function. The compiler writes
+// over the iterator where a block of this kind leaves the loop, as POP_ITER
+// does, and wherever a break or return leaves an async for loop, whose body has
+// no FOR_ITER to show its end (basicblock.removeStackOps in internal/compiler).
+type loopBodies struct {
+	co          *Code
+	succ, hsucc [][]int
+	normal      []bool  // reached from the start without an exception
+	seen        []int32 // the last loop whose search came here: its head, plus one
+	todo        []int
+}
+
+// each calls use for the instructions of the body of the loop with the FOR_ITER
+// or GET_ANEXT at head.
+func (l *loopBodies) each(head int, use func(int)) {
+	n := len(l.co.Instrs)
+	if head+1 >= n {
+		return
+	}
+	in := &l.co.Instrs[head]
+	iter, async := in.B, in.Op == OpGetANext
+	end := min(int(in.C), n) // of a for loop
+	around := l.hsucc[head]  // the handlers that are not a part of the loop
+	if async {
+		i := slices.IndexFunc(around, func(x int) bool { return l.co.Instrs[x].Op == OpEndAsyncFor && l.co.Instrs[x].B == iter })
+		if i < 0 {
+			return
+		}
+		end = around[i]
+		around = l.hsucc[end]
+	} else if head+1 >= end {
+		return
+	}
+	if l.seen == nil {
+		l.seen = make([]int32, n)
+		l.findNormal()
+	}
+	visit := func(x int) {
+		if x != head && x != end && l.seen[x] != int32(head+1) {
+			l.seen[x] = int32(head + 1)
+			l.todo = append(l.todo, x)
+		}
+	}
+	visit(head + 1)
+	for len(l.todo) != 0 {
+		pc := l.pop()
+		use(pc)
+		if in := &l.co.Instrs[pc]; in.Op == OpLoadNull && in.A == iter {
+			continue // POP_ITER
+		}
+		inside := head < pc && pc < end
+		for _, x := range l.succ[pc] {
+			// A jump out of the range leaves a for loop, but for one between
+			// blocks that are at the end of the code.
+			if async || head < x && x < end || x > end && !l.normal[x] && !inside {
+				visit(x)
+			}
+		}
+		for _, x := range l.hsucc[pc] {
+			if !slices.Contains(around, x) {
+				visit(x)
+			}
+		}
+	}
+}
+
+// findNormal finds the instructions that are not at the end of the code (the
+// warm blocks of the compiler). What follows an async for loop is no part of
+// them, as an exception ends the loop.
+func (l *loopBodies) findNormal() {
+	l.normal = make([]bool, len(l.co.Instrs))
+	l.normal[0] = true
+	l.todo = append(l.todo, 0)
+	for len(l.todo) != 0 {
+		for _, x := range l.succ[l.pop()] {
+			if !l.normal[x] {
+				l.normal[x] = true
+				l.todo = append(l.todo, x)
+			}
+		}
+	}
+}
+
+func (l *loopBodies) pop() int {
+	pc := l.todo[len(l.todo)-1]
+	l.todo = l.todo[:len(l.todo)-1]
+	return pc
 }
 
 // LiveInRegisters computes the temporary registers live before every

@@ -1139,10 +1139,8 @@ type jumpStacks struct {
 	blocks [][]jumpSlot
 	marked []bool
 	liveIn [][]uint64
-	// preds has the instructions before each one (temporary), and loops those
-	// that are a FOR_ITER.
+	// preds has the instructions before each one (temporary).
 	preds [][]int32
-	loops []int32
 	// seen has the number of the last search that came to an instruction.
 	seen     []int32
 	searches int32
@@ -1179,11 +1177,6 @@ func mark_stacks(code *PyCodeObject, instrs []bytecode.Instr) *jumpStacks {
 	s.liveIn = jumpLiveInRegisters(code, ends)
 	if n == 0 {
 		return s
-	}
-	for i := range instrs {
-		if instrs[i].Op == bytecode.OpForIter {
-			s.loops = append(s.loops, int32(i))
-		}
 	}
 	handlerOf := make([]int, n)
 	for i := range handlerOf {
@@ -1272,6 +1265,11 @@ func mark_stacks(code *PyCodeObject, instrs []bytecode.Instr) *jumpStacks {
 		case bytecode.OpCall:
 			// The call of __exit__ at the end of a with.
 			if i := jumpFind(stack, jumpObject, in.B); i >= 0 {
+				next = next[:i]
+			}
+		case bytecode.OpLoadNull:
+			// POP_ITER, where a break or return has it in the code.
+			if i := jumpFind(stack, jumpIterator, in.A); i >= 0 {
 				next = next[:i]
 			}
 		case bytecode.OpPopExcept:
@@ -1397,22 +1395,9 @@ func (s *jumpStacks) at(pc int) []jumpSlot {
 }
 
 // live reports whether register r has a value that is read after pc and that is
-// not one of the stack's. The liveness of the registers has the iterator of a
-// for loop up to the end of the loop, so also in the blocks that the compiler
-// has put there and that are not a part of the loop.
+// not one of the stack's.
 func (s *jumpStacks) live(pc, r int, stack []jumpSlot) bool {
-	if !jumpBitSet(s.liveIn[pc], r) || slices.ContainsFunc(stack, func(e jumpSlot) bool { return e.reg == int32(r) }) {
-		return false
-	}
-	for _, i := range s.loops {
-		if int(i) >= pc {
-			break
-		}
-		if in := &s.instrs[i]; in.B == int32(r) && pc < int(in.C) {
-			return false
-		}
-	}
-	return true
+	return jumpBitSet(s.liveIn[pc], r) && !slices.ContainsFunc(stack, func(e jumpSlot) bool { return e.reg == int32(r) })
 }
 
 // findSubjects finds the bodies of the cases of match statements. The subject

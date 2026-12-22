@@ -1670,3 +1670,51 @@ events('def f(x):\n while x: x -= 1', 2)
 events('def f(x):\n  return x', 2)
 `)
 }
+
+// A jump into a with statement keeps the __exit__ and the object of the one
+// that it leaves, also where the code of a for loop lies around the target.
+func TestTraceJumpIntoWithBesideForLoop(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class CM:
+    def __init__(self, name): self.name = name
+    def __enter__(self): return self
+    def __exit__(self, *args): print('exit', self.name, args[0]); return True
+def fail(x): raise ValueError
+def f(n):
+    done = 0
+    while n < 3:
+        n += 1
+        if n:
+            with CM(1) as b, CM(2):
+                break
+        with CM(3) as b:
+            i = 0
+            while True:
+                if i > 2: break
+                fail(sum(x for x in range(2)))
+            for b in range(3):
+                c = fail(len(str(1)))
+    return n
+first = f.__code__.co_firstlineno
+def run(line, count, target):
+    def trace(frame, event, arg):
+        nonlocal count
+        if frame.f_code is not f.__code__: return None
+        if event == 'line' and frame.f_lineno == first + line:
+            count -= 1
+            if not count:
+                try: frame.f_lineno = first + target
+                except ValueError as e: print(e)
+        return trace
+    sys.settrace(trace)
+    try: print(f(0))
+    except Exception as e: print(repr(e))
+    finally: sys.settrace(None)
+for line in 5, 6, 7:
+    for count in 1, 2, 3:
+        for target in range(1, 15):
+            print(line, count, target)
+            run(line, count, target)
+`)
+}

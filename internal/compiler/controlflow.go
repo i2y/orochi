@@ -104,10 +104,14 @@ func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bo
 		return nil
 	case fblockForLoop:
 		/* Pop the iterator */
-		c.stackOps(*loc, swap+1)
-		if fb.iterReg != 0 {
+		iter, always := fb.iterReg, int32(0)
+		if iter != 0 {
 			c.stackOps(*loc, 1) // the index or NULL of COMPILE_FBLOCK_FOR_LOOP
+		} else {
+			iter, always = fb.asyncIterReg, 1
 		}
+		c.stackOps(*loc, swap)
+		c.u.seq.emit(*loc, bytecode.OpNop, nopStackOp, iter, always, 0) // see removeStackOps
 		return nil
 	case fblockTryExcept:
 		c.emitNop(*loc) // POP_BLOCK

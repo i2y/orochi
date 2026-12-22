@@ -305,10 +305,13 @@ type fblockinfo struct {
 	loc     location
 	exit    label
 	datum   any
-	iterReg int32
-	exitReg int32
-	excReg  int32
-	saveReg int32
+	iterReg int32 // the iterator of a for loop
+	// asyncIterReg is that of an async for loop, which has no index beside it
+	// on CPython's stack.
+	asyncIterReg int32
+	exitReg      int32
+	excReg       int32
+	saveReg      int32
 	// ranges are the protected ranges that the block's POP_BLOCK ends when
 	// a return, break or continue unwinds it (codegen_unwind_fblock).
 	ranges []int

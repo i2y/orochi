@@ -619,6 +619,7 @@ func (c *compiler) codegenAsyncFor(x *ast.AsyncFor) *pyerr.Exception {
 	if ex := c.pushFBlock(loc, fblockForLoop, start, end, nil); ex != nil {
 		return ex
 	}
+	c.currentFBlock().asyncIterReg = iter
 	c.u.seq.useLabel(anextStart)
 	c.u.seq.protect(anextStart, anextEnd, except, exc, false)
 	awaitable := c.u.regs.alloc()

@@ -1330,7 +1330,13 @@ func (b *basicblock) removeStackOps(prevLineno int32) int32 {
 	for src := range b.instr {
 		instr := &b.instr[src]
 		lineno := instr.loc.Line
-		if instr.in.Op == bytecode.OpNop && instr.in.Flags&nopStackOp != 0 {
+		if instr.in.Op == bytecode.OpNop && instr.in.Flags&nopStackOp != 0 && instr.in.A != 0 && (b.cold || instr.in.B != 0) {
+			// The POP_ITER of a break or return that only an exception leads
+			// to, or that leaves an async for loop. The body of the loop is not
+			// one range here, so the end of the iterator has to be in the code
+			// (loopBodies in internal/bytecode).
+			instr.in = bytecode.Instr{Op: bytecode.OpLoadNull, A: instr.in.A}
+		} else if instr.in.Op == bytecode.OpNop && instr.in.Flags&nopStackOp != 0 {
 			nextLineno := int32(-1)
 			if src < len(b.instr)-1 {
 				nextLineno = b.instr[src+1].loc.Line
