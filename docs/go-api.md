@@ -538,6 +538,11 @@ of a file, by `open`, `os.open`, the imports and the others), `import`, `exec`, 
 `subprocess.Popen`, `os.system`, `os.kill`, `os.putenv` and the other events of CPython's table,
 and those that Python code raises with `sys.audit`.
 
+- `compile` comes with the source as `bytes` and the file name; the source is `None` when it is read
+  from a file or a terminal, and for `compile` of a syntax tree the two are the tree and `None`. It
+  is raised by `compile`, `eval` and
+  `exec` of a source, by the import of a module that is compiled, and by the `Exec`, `Eval` and
+  `RunFile` of Go code, before the source is parsed.
 - It is called with the `Thread` that raises the event, holding its GIL, the event's name and its
   arguments, from the end of `New` until `Close` clears the interpreter (the last event it sees is
   `cpython.PyInterpreterState_Clear`).

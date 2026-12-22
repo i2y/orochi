@@ -310,8 +310,8 @@ func should_audit(interp *Interpreter) int {
 // orochi: it stands in for Py_VaBuildValue with the format of the C
 // caller, the arguments being Go values of the units of the format: a
 // Value is "O" (a NULL one is an error, as Py_BuildValue's "O" with NULL),
-// a Go string "s", a cstring "s" or "z" (None when it is NULL), a Go
-// integer "i" or "n", a bool "p", a float64 "d", a *TypeObject, a
+// a Go string "s", a []byte "y", a cstring "s" or "z" (None when it is
+// NULL), a Go integer "i" or "n", a bool "p", a float64 "d", a *TypeObject, a
 // *StrObject or a *TupleObject "O", and nil "z" with NULL (None). One
 // argument gives that object, which sys_audit_tstate uses as the tuple of
 // arguments when it is a tuple, as C's format "O" does; to pass a tuple as
@@ -338,6 +338,8 @@ func sysAuditBuildValue(ts *ThreadState, args []any) Value {
 			} else {
 				v = PyUnicode_FromString(a.s)
 			}
+		case []byte:
+			v = PyBytes_FromStringAndSize(string(a))
 		case int:
 			v = PyLong_FromLong(int64(a))
 		case int32:
