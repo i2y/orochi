@@ -52,7 +52,8 @@ METHODS = ['validate_python', 'validate_json', 'validate_strings', 'validate_ass
 class Maker:
     """Makes the case of one seed."""
 
-    def __init__(self, seed, types, only=None):
+    def __init__(self, seed, types, only=None, texts=0.1):
+        self.texts = texts
         self.only = only
         self.r = random.Random(seed)
         self.types = types
@@ -140,6 +141,8 @@ class Maker:
 
     def make_str(self, s, d):
         self.options(s, 0.15, min_length=[0, 1, 2, 3], max_length=[0, 1, 3, 5], pattern=['^a', r'\d+', r'^\w{2,}$', '(?i)AB', 'é', '[a-c]$'], strip_whitespace=[True, False], to_lower=[True], to_upper=[True], ascii_only=[True, False], regex_engine=['rust-regex', 'python-re'], coerce_numbers_to_str=[True, False])
+        if 'pattern' in s and self.some(self.texts * 2):
+            s['pattern'] = self.pattern()
 
     def make_bytes(self, s, d):
         self.options(s, 0.2, min_length=[0, 1, 3], max_length=[0, 1, 3])
@@ -436,9 +439,38 @@ class Maker:
             name = 'value_' + str(t).replace('-', '_')
             if hasattr(self, name):
                 return getattr(self, name)(s, depth - 1)
-            return self.r.choice(self.VALUES.get(t, self.ANY))
+            v = self.r.choice(self.VALUES.get(t, self.ANY))
+            if type(v) in (str, bytes) and self.some(self.texts):
+                return self.changed(v)
+            if type(v) in (int, float) and self.some(self.texts):
+                return self.number()
+            return v
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             return self.r.choice(self.ANY)  # spoil() has made a schema of another shape
+
+    # What texts of numbers, times, URLs and so on are made of.
+    PIECES = [*'0123456789' * 2, *'-+.:/eETZzPYMDWHSjJ_ ,@?#%&=[]()\\"\'xX', '\t', '\n', '\x00', '\x1c', '\x7f', '\x85', '\xa0', '\u2003', '\u0663', '\uff11', '\xe9', '\u0130', '\xdf', '\u200d', '\U0001f600', '00', '99', '60', '24', '1e5', 'inf', 'nan', '%41', '%zz', '..', '//', 'xn--', '::', '0x', '9' * 20]
+
+    def changed(self, v):
+        """v with one to three small changes."""
+        text = v.decode('latin-1') if isinstance(v, bytes) else v
+        for _ in range(self.r.randint(1, 3)):
+            i = self.r.randint(0, len(text))
+            text = text[:i] + self.pick('', self.r.choice(self.PIECES), self.r.choice(self.PIECES)) + text[i + self.pick(0, 1, 1, 2) :]
+        return text.encode('utf-8') if isinstance(v, bytes) else text
+
+    def number(self):
+        kind = self.r.random()
+        if kind < 0.4:
+            return self.r.randint(-(10 ** self.r.randint(1, 25)), 10 ** self.r.randint(1, 25))
+        if kind < 0.7:
+            return self.r.uniform(-1, 1) * 10.0 ** self.r.randint(-20, 25)
+        return round(self.r.uniform(-(10 ** self.r.randint(1, 12)), 10 ** self.r.randint(1, 12)), self.r.randint(0, 9))
+
+    def pattern(self):
+        """A regular expression that both engines or one of them may refuse."""
+        atoms = ['a', 'b', '1', '.', r'\d', r'\w', r'\s', r'\W', '[a-c]', '[^a]', r'[\d_]', 'é', r'\.', r'\b', '^', '$', r'\pL', r'\p{Lu}', '(?i)', '(?=a)', r'\1', '[[:alpha:]]', r'\x41', r'\u00e9', r'\Z', r'\z', r'\A', '[a&&b]', '{', ']']
+        return ''.join(self.pick('{}', '{}', '({})', '(?:{})?', '{}+', '{}*', '{}{{1,2}}', '{}|', '(?P<n>{})').format(self.r.choice(atoms)) for _ in range(self.r.randint(1, 5)))
 
     def value_literal(self, s, d):
         e = s.get('expected')
@@ -622,9 +654,9 @@ class Maker:
             return v
 
         t = json.dumps(plain(v), ensure_ascii=self.some(0.5), indent=self.pick(None, None, 1))
-        if self.some(0.05) and t:
+        if self.some(max(0.05, self.texts / 2)) and t:
             i = self.r.randrange(len(t))
-            t = self.pick(t[:i], t[:i] + self.pick(',', '"', '\\', '0', '}', '\n') + t[i:], t[:i] + t[i + 1 :])
+            t = self.pick(t[:i], t[:i] + self.pick(',', '"', '\\', '0', '}', '\n', '\\u12', '\\ud800', '-', '1e', '\x01', ' ', ':', '[' * 5) + t[i:], t[:i] + t[i + 1 :])
         return t
 
     def strings(self, v):
@@ -855,6 +887,7 @@ def main():
     a.add_argument('--cases', type=int, default=2000)
     a.add_argument('--types', help='the types of schemas to make, separated by commas (default: all)')
     a.add_argument('--only', choices=['validate', 'serialize'], help='only SchemaValidator or only SchemaSerializer, whose inputs are then not validated')
+    a.add_argument('--texts', type=float, default=0.1, help='the share of numbers and texts that are changed at random (default 0.1)')
     a.add_argument('--show', type=int, default=10, help='differences to reduce and print (default 10)')
     a.add_argument('--each', type=int, default=1, help='differences of the same kind to print (default 1)')
     a.add_argument('--seconds', type=float, default=10, help='seconds for a case (default 10)')
@@ -874,7 +907,7 @@ def main():
         bad, shown, valid, flaky, absent, order = 0, collections.Counter(), 0, [], 0, 0
         try:
             for seed in range(o.seed, o.seed + o.cases):
-                case = Maker(seed, types, o.only).case(seed)
+                case = Maker(seed, types, o.only, o.texts).case(seed)
                 t = as_text(case)
                 if o.trace:
                     pathlib.Path(o.trace).write_text(f'{seed}\n')
