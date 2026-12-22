@@ -168,7 +168,7 @@ func (v *typedDictValidator) validate(ts *TS, in input, st *validationState) (Va
 	if err != nil {
 		return vm.NULL, err
 	}
-	r := typedDictRun{in: in, dict: dict, output: vm.PyDict_New(), allowPartial: st.allowPartial}
+	r := typedDictRun{in: in, dict: dict, output: newFieldsDict(len(v.fields)), allowPartial: st.allowPartial}
 	if r.allowPartial.isActive() {
 		if key, ok := r.dict.lastKey(ts); ok {
 			r.lastKey, r.hasLastKey = key.locItem(ts), true

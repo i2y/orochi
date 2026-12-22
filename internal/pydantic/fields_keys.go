@@ -284,6 +284,12 @@ func schemaReqStrs(ts *TS, d Value, key internedString) ([]Value, bool) {
 	}
 }
 
+// newFieldsDict returns an empty dict with room for n fields.
+//
+// orochi: a schema with more fields than that rarely gets them all, so the dict
+// grows when it has to.
+func newFieldsDict(n int) Value { return vm.X_PyDict_NewPresized(min(n, 40)) }
+
 /* ----- repr */
 
 func (e extraBehavior) debugNode() any {

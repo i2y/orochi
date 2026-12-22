@@ -1486,6 +1486,10 @@ func _PyDict_NewPresized(minused int) Value {
 	return dict_new_presized(minused, false)
 }
 
+// X_PyDict_NewPresized returns a new empty dict with room for minused items
+// whose keys are strs, for packages outside internal/vm.
+func X_PyDict_NewPresized(minused int) Value { return dict_new_presized(minused, true) }
+
 // _PyDict_FromItems returns a new dict of length items: the keys at
 // keys[i*keys_offset] and the values at values[i*values_offset].
 func _PyDict_FromItems(ts *ThreadState, keys []Value, keys_offset int,
