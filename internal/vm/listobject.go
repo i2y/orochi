@@ -1093,7 +1093,8 @@ func list_extend_dictitems(ts *ThreadState, self *ListObject, dict *DictObject) 
 
 // _list_extend appends the items of iterable to self.
 func _list_extend(ts *ThreadState, self *ListObject, iterable Value) int {
-	if container_check_growth(ts, len(self.ObItem)) != 0 {
+	// orochi: container_check_growth, without its call.
+	if len(self.ObItem) >= growthCheckSize && _PyIter_CheckBounds(ts, 0) != 0 {
 		return -1
 	}
 	// Special case:
