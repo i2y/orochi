@@ -548,6 +548,12 @@ func SRE_UNI_IS_WORD(ch uint32) bool {
 }
 
 func sre_lower_unicode(ch uint32) uint32 {
+	if ch < 128 {
+		if ch-'A' < 26 {
+			ch += 'a' - 'A'
+		}
+		return ch
+	}
 	return uint32(Py_UNICODE_TOLOWER(rune(ch)))
 }
 
