@@ -774,6 +774,38 @@ func TestLimitedBody(t *testing.T) {
 	}
 }
 
+// TestLimitedBodyLate has bodies that turn out to be too large about when the
+// response starts, or later: the race detector looks at the response, which
+// both the reader of the body and the writer of the response change.
+func TestLimitedBodyLate(t *testing.T) {
+	cfg, l := testConfig(t, "apps:app")
+	app, _ := serve(t, cfg)
+	srv := httptest.NewServer(http.MaxBytesHandler(app, 5))
+	defer srv.Close()
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			conn := dialSend(t, srv, "POST /first_part_streams HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+			defer conn.Close()
+			time.Sleep(time.Duration(40+i) * time.Millisecond)
+			io.WriteString(conn, "d")
+			time.Sleep(time.Duration(i%8) * 5 * time.Millisecond)
+			io.WriteString(conn, "efghij")
+			// The response has begun, and is cut off, or it is a 413.
+			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil || resp.StatusCode != 200 && resp.StatusCode != 413 {
+				t.Errorf("got %v, %v", resp, err)
+				return
+			}
+			io.Copy(io.Discard, resp.Body)
+		})
+	}
+	wg.Wait()
+	if log := l.take(); log != "" {
+		t.Errorf("log: %.1000s", log)
+	}
+}
+
 // TestExpectStalled stops in the body that it was told to send.
 func TestExpectStalled(t *testing.T) {
 	cfg, _ := testConfig(t, "apps:app")

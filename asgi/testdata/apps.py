@@ -147,7 +147,7 @@ async def first_part_streams(scope, receive, send):
     for part in message["body"], b"-", b"=":
         await send({"type": "http.response.body", "body": part, "more_body": True})
         await asyncio.sleep(0.05)
-    await send({"type": "http.response.body", "body": more.result()["body"] if more.done() else b"nothing"})
+    await send({"type": "http.response.body", "body": more.result().get("body", b"") if more.done() else b"nothing"})
 
 
 @route
