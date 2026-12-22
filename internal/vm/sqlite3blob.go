@@ -7,6 +7,7 @@ package vm
 
 import (
 	"strings"
+	"weak"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -25,6 +26,9 @@ type sqliteBlob struct {
 
 type sqliteBlobHandle struct {
 	blob uintptr
+	// con is its connection, whose database stays open while the handle
+	// closes. It is weak, as a handle outlives its Blob.
+	con weak.Pointer[sqliteConnection]
 	// users counts the calls that use the handle without the GIL, and closing
 	// is the handle that a close has left to the last of them.
 	users   int
@@ -46,6 +50,10 @@ func sqliteCloseBlob(ts *ThreadState, self *sqliteBlobHandle) {
 		if self.users > 0 {
 			self.closing = blob
 			return
+		}
+		if con := self.con.Value(); con != nil {
+			sqliteUseDB(con)
+			defer sqliteUnuseDB(ts, con)
 		}
 		sqliteCloseBlobHandle(ts, blob)
 	}
@@ -117,6 +125,9 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	if p == 0 {
 		return PyErr_NoMemory(ts)
 	}
+	// (A Blob whose row changed does not keep the database open.)
+	sqliteUseDB(self.connection)
+	defer sqliteUnuseDB(ts, self.connection)
 	blob := sqliteUseBlob(self.sqliteBlobHandle)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_blob_read(tls, blob, p, int32(length), int32(offset))
@@ -186,6 +197,9 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 		PyErr_NoMemory(ts)
 		return -1
 	}
+	// (A Blob whose row changed does not keep the database open.)
+	sqliteUseDB(self.connection)
+	defer sqliteUnuseDB(ts, self.connection)
 	blob := sqliteUseBlob(self.sqliteBlobHandle)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_blob_write(tls, blob, p, int32(len(data)), int32(offset))
@@ -515,7 +529,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	v := PyType_GenericAlloc(ts, self.state.BlobType, 0)
 	obj := sqliteBlobCAST(v)
 	obj.connection = self
-	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob}
+	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, con: weak.Make(self)}
 	obj.offset = 0
 	sqliteOnCollect(ts, v, sqliteCloseBlob, obj.sqliteBlobHandle)
 	weakref := PyWeakref_NewRef(ts, v, NULL)

@@ -122,7 +122,14 @@ type sqliteStmtState struct {
 	// second cursor cannot take the same cached statement in that window,
 	// and closing the connection does not finalize it.
 	ownerToken uint64
-	set        *sqliteStmtSet
+	// stepping counts the calls of sqlite3_step and sqlite3_reset that run
+	// with the statement while the GIL is released, and dropped says that
+	// the last of them finalizes it (sqliteStmtDone): another thread, which
+	// runs the finalizers of the program's objects, would free the statement,
+	// and even the mutex that the call waits for.
+	stepping int
+	dropped  bool
+	set      *sqliteStmtSet
 }
 
 // sqliteStmtSet holds the statements of one database handle that are not
@@ -314,16 +321,30 @@ func sqliteStmtReset(ts *ThreadState, s *sqliteStmtState) int32 {
 		return sqlite3.SQLITE_OK
 	}
 	tls := sqliteThreadTLS(ts)
+	s.stepping++
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_reset(tls, s.st)
 	PyEval_RestoreThread(save)
+	sqliteStmtDone(ts, s)
 	return rc
+}
+
+// sqliteStmtDone ends a call that s.stepping counts.
+func sqliteStmtDone(ts *ThreadState, s *sqliteStmtState) {
+	s.stepping--
+	if s.stepping == 0 && s.dropped {
+		sqliteStmtFinalize(ts, s)
+	}
 }
 
 // sqliteStmtFinalize finalizes the handle of s, once: stmt_dealloc, which
 // the Go cleanup of a collected statement runs.
 func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	if s.st == 0 {
+		return
+	}
+	if s.stepping > 0 {
+		s.dropped = true
 		return
 	}
 	st := s.st

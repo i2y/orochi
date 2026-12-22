@@ -831,7 +831,7 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor, db uintptr) int
 			}
 		}
 		pending.left++
-		rc = sqliteStmtStep(ts, st)
+		rc = sqliteStmtStep(ts, self.statement.sqliteStmtState)
 	}
 	if rc != sqlite3.SQLITE_DONE {
 		if PyErr_Occurred(ts) != nil {
@@ -936,11 +936,13 @@ func sqliteCursorNextPending(ts *ThreadState, self *sqliteCursor) Value {
 	return row
 }
 
-func sqliteStmtStep(ts *ThreadState, statement uintptr) int32 {
+func sqliteStmtStep(ts *ThreadState, s *sqliteStmtState) int32 {
 	tls := sqliteThreadTLS(ts)
+	s.stepping++
 	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_step(tls, statement)
+	rc := sqlite3.Xsqlite3_step(tls, s.st)
 	PyEval_RestoreThread(save)
+	sqliteStmtDone(ts, s)
 	return rc
 }
 
@@ -1091,7 +1093,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		if PyErr_Occurred(ts) != nil {
 			return retErr()
 		}
-		rc := sqliteStmtStep(ts, self.statement.st)
+		rc := sqliteStmtStep(ts, self.statement.sqliteStmtState)
 		if rc != sqlite3.SQLITE_DONE && rc != sqlite3.SQLITE_ROW {
 			if PyErr_Occurred(ts) != nil {
 				sqlitePrintOrClearCallbackError(ts, state)
@@ -1281,7 +1283,8 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	if self.statement == nil {
 		return NULL
 	}
-	stmt := self.statement.st
+	s := self.statement.sqliteStmtState
+	stmt := s.st
 	if stmt == 0 || sqlite3.Xsqlite3_data_count(sqliteThreadTLS(ts), stmt) == 0 {
 		return NULL
 	}
@@ -1296,7 +1299,7 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	// orochi: the cursor stays locked during the step, and the reset after
 	// it. In C another thread, or a callback of the step, can drop the
 	// statement there, and the process crashes.
-	rc := sqliteStmtStep(ts, stmt)
+	rc := sqliteStmtStep(ts, s)
 	tls := sqliteThreadTLS(ts)
 	if rc == sqlite3.SQLITE_DONE {
 		if self.statement.isDML != 0 {

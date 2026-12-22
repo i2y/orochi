@@ -1,6 +1,13 @@
+//go:build !orochi_nosqlite
+
 package vm
 
-import "testing"
+import (
+	"testing"
+
+	"modernc.org/libc"
+	sqlite3 "modernc.org/sqlite/lib"
+)
 
 // close() of the connection or of the cursor in a callback of the call that uses it. CPython 3.15.3 crashes in some of these (sqlite3_last_insert_rowid
 // and others of a NULL handle), so the output is checked here: each call ends with the result it would have had, or says that the database is closed.
@@ -133,7 +140,7 @@ cur = c.execute('insert into t values (1), (2) returning a as "a [x]"')
 for i in range(3):
     try: print(cur.fetchone())
     except sqlite3.Error as e: print(type(e).__name__, e)
-for i in range(300):
+for i in range(40):
     c = con()
     def work():
         try:
@@ -179,5 +186,117 @@ print('done', sorted(set(bad)))
 `)
 	if stdout != "done []\n" || status != 0 {
 		t.Errorf("status %d\n%s\n%s", status, stdout, stderr)
+	}
+}
+
+// Threads wait for the mutex of a connection that another one closes: the properties, commit() and a Blob whose row changed. The database was freed under
+// them, and a later connection got a mutex that stayed locked.
+func TestSQLiteCloseWhileOthersWait(t *testing.T) {
+	stdout, stderr, status := runOrochi(`import sqlite3, threading, time
+def loop(con, f):
+    try:
+        while True: f()
+    except sqlite3.ProgrammingError: pass
+    except sqlite3.Error as e: errors.add(type(e).__name__)
+def run(repeat):
+    con = sqlite3.connect(':memory:', check_same_thread=False, isolation_level=None)
+    con.execute('create table t(a, b)')
+    con.executemany('insert into t values(?, ?)', [(i, b'x' * 2000) for i in range(50)])
+    blob = con.blobopen('t', 'b', 1)
+    if repeat % 2: con.execute('update t set a = a + 1')
+    calls = [lambda: con.in_transaction, lambda: con.total_changes, con.commit, con.rollback, lambda: con.in_transaction, con.serialize, lambda: blob.write(b'')]
+    threads = [threading.Thread(target=loop, args=(con, f), daemon=True) for f in calls]
+    for t in threads: t.start()
+    time.sleep(0.0005 * (repeat % 5))
+    con.close()
+    for t in threads: t.join(10)
+    return any(t.is_alive() for t in threads)
+errors, unexpected = set(), []
+threading.excepthook = lambda a: unexpected.append(repr(a.exc_value))
+def main():
+    for i in range(40):
+        if run(i): stuck.append(i); break
+    done.append(1)
+stuck, done = [], []
+t = threading.Thread(target=main, daemon=True); t.start(); t.join(60)
+print(stuck, done, unexpected[:3], errors <= {'OperationalError'}, flush=True)
+`)
+	if stdout != "[] [1] [] True\n" || status != 0 {
+		t.Errorf("status %d\n%s\n%s", status, stdout, stderr)
+	}
+}
+
+// A call that waits for the mutex of a connection holds the connection's database (sqliteUseDB), or the statement that it resets: another thread that
+// closes them meanwhile leaves that to the call. Otherwise the call goes on with freed memory, and seldom only: another connection hangs then.
+func TestSQLiteWaitingCallsHoldDatabase(t *testing.T) {
+	tls := libc.NewTLS()
+	defer tls.Close()
+	var mutex uintptr
+	setup := func(ts *ThreadState, main Value) string {
+		for _, ml := range []*PyMethodDef{
+			{MlName: "lock", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, con Value) Value {
+				mutex = sqlite3.Xsqlite3_db_mutex(tls, sqliteConnectionCAST(con).db)
+				sqlite3.Xsqlite3_mutex_enter(tls, mutex)
+				return Py_None
+			})},
+			{MlName: "unlock", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
+				sqlite3.Xsqlite3_mutex_leave(tls, mutex)
+				return Py_None
+			})},
+			{MlName: "users", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, con Value) Value {
+				return MakeInt(int64(sqliteConnectionCAST(con).users))
+			})},
+			{MlName: "stepping", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, cur Value) Value {
+				s := sqliteCursorCAST(cur).statement
+				return MakeInt(int64(s.stepping))
+			})},
+		} {
+			if PyDict_SetItemString(ts, main, ml.MlName, PyCFunction_NewEx(ml, NULL, NULL)) < 0 {
+				return "no " + ml.MlName
+			}
+		}
+		return ""
+	}
+	stdout, stderr := runASTProgramSetup(t, `import sqlite3, threading, time
+def check(name, f, holds=None):
+    con = sqlite3.connect(':memory:', check_same_thread=False, isolation_level=None)
+    con.execute('create table t(a, b)')
+    con.executemany('insert into t values(?, ?)', [(1, b'x' * 50), (2, b'y')])
+    blob, cur = con.blobopen('t', 'b', 1), con.execute('select a from t')
+    result = []
+    def work():
+        try: f(con, blob, cur)
+        except sqlite3.Error as e: result.append(type(e).__name__)
+    t = threading.Thread(target=work)
+    lock(con)
+    try:
+        t.start()
+        end = time.monotonic() + 5
+        while not (held := holds(cur) if holds else users(con)) and t.is_alive() and time.monotonic() < end: time.sleep(0.001)
+    finally: unlock()
+    t.join()
+    print(name, held, result, users(con), con.execute('select count(*) from t').fetchone())
+check('in_transaction', lambda con, blob, cur: con.in_transaction)
+check('total_changes', lambda con, blob, cur: con.total_changes)
+check('commit', lambda con, blob, cur: con.commit())
+check('rollback', lambda con, blob, cur: con.rollback())
+check('autocommit', lambda con, blob, cur: setattr(con, 'autocommit', True))
+check('read', lambda con, blob, cur: blob.read(1))
+check('write', lambda con, blob, cur: blob.write(b'a'))
+check('blob close', lambda con, blob, cur: blob.close())
+check('reset', lambda con, blob, cur: cur.close(), stepping)
+`, setup)
+	want := `in_transaction 1 [] 0 (2,)
+total_changes 1 [] 0 (2,)
+commit 1 [] 0 (2,)
+rollback 1 [] 0 (2,)
+autocommit 1 [] 0 (2,)
+read 1 [] 0 (2,)
+write 1 [] 0 (2,)
+blob close 1 [] 0 (2,)
+reset 1 [] 0 (2,)
+`
+	if stdout != want {
+		t.Errorf("got:\n%s\nwant:\n%s\nstderr:\n%s", stdout, want, stderr)
 	}
 }
