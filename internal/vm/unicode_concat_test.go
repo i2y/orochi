@@ -428,9 +428,9 @@ def f(n):
 def best(n, reps):
     b = None
     for _ in range(reps):
-        t = time.perf_counter()
+        t = time.process_time()
         assert f(n) == n
-        d = time.perf_counter() - t
+        d = time.process_time() - t
         if b is None or d < b:
             b = d
     return b
@@ -445,8 +445,9 @@ print(best(20000, 7), best(200000, 3))
 		t.Fatalf("output %q: %v", out, err)
 	}
 	t.Logf("20000 appends: %.2f ms, 200000 appends: %.2f ms", small*1e3, large*1e3)
-	// Linear: about 10x; quadratic: about 100x. 40x leaves room for noise
-	// on a loaded machine.
+	// Linear: about 10x; quadratic: about 100x. 40x leaves room for noise.
+	// The times are CPU times: on a loaded machine each of the long runs is
+	// interrupted, and the best of the short ones is not.
 	if large > 40*small {
 		t.Errorf("200000 appends took %.2f ms, more than 40 times the %.2f ms of 20000", large*1e3, small*1e3)
 	}
