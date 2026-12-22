@@ -341,6 +341,14 @@ func TestProperties(t *testing.T) {
 	if _, e := none.GetPropertyUInt64(XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD); e != XML_PROP_ERROR_PARSER_NULL {
 		t.Errorf("nil parser: %d", e)
 	}
+	// With the low threshold set above, the memory of the subparser alone is
+	// over the limit.
+	if sub := p.ExternalEntityParserCreate(nil, nil); sub != nil {
+		t.Errorf("ExternalEntityParserCreate over the limit of memory = %v, want nil", sub)
+	}
+	if e := p.SetPropertyUInt64(XML_PROP_ALLOC_TRACKER_ACTIVATION_THRESHOLD, 1<<26); e != XML_PROP_ERROR_NONE {
+		t.Errorf("SetPropertyUInt64 = %d", e)
+	}
 	sub := p.ExternalEntityParserCreate(nil, nil)
 	if e := sub.SetPropertyUInt64(XML_PROP_BILLION_LAUGHS_ACTIVATION_THRESHOLD, 1); e != XML_PROP_ERROR_PARSER_NOT_ROOT {
 		t.Errorf("subparser: %d, want not root", e)
