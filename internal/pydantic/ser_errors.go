@@ -27,7 +27,14 @@ func serErrorMessage(ts *TS, w *jsonWriter) string {
 
 // raiseJSONError raises the exception for the failure of a function that
 // wrote to w (se_err_py_err), and returns NULL.
+//
+// orochi: a MemoryError stays what it is, so that a program can catch that of the
+// memory limit. The crate ends the process when its own memory runs out, and
+// makes the text of an error of a MemoryError that Python code raises.
 func raiseJSONError(ts *TS, w *jsonWriter) Value {
+	if !w.failed && vm.PyErr_Occurred(ts) == vm.PyExc_MemoryError {
+		return vm.NULL
+	}
 	s := serErrorMessage(ts, w)
 	if msg, ok := strings.CutPrefix(s, unexpectedTypeMarker); ok {
 		raiseUnexpectedValue(ts, &unexpectedValue{message: msg, hasMessage: msg != ""})

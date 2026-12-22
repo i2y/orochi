@@ -176,6 +176,14 @@ func newSerMap(w *jsonWriter, n int) serMap {
 	return serMap{w: w, state: w.beginObject(-1)}
 }
 
+// stop is jsonWriter.stop, also for Python objects.
+func (m *serMap) stop(ts *TS) bool {
+	if m.w != nil {
+		return m.w.stop(ts)
+	}
+	return vm.X_Py_CheckVisit(ts)
+}
+
 // entryObject adds an entry with a key that is ready to the dict.
 func (m *serMap) entryObject(ts *TS, key, value Value, valueSer typeSerializer, st *serState) bool {
 	value = valueSer.toPython(ts, value, st)

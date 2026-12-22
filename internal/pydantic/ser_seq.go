@@ -31,6 +31,14 @@ func (o *seqOut) begin(length int) {
 	}
 }
 
+// stop is jsonWriter.stop, also for Python objects.
+func (o *seqOut) stop(ts *TS) bool {
+	if o.w != nil {
+		return o.w.stop(ts)
+	}
+	return vm.X_Py_CheckVisit(ts)
+}
+
 // add serializes an item with s.
 func (o *seqOut) add(ts *TS, value Value, s typeSerializer, st *serState) bool {
 	if o.w == nil {
@@ -202,7 +210,7 @@ func serSequence(ts *TS, value Value, item typeSerializer, schema *schemaFilter,
 	if schema == nil && st.incEx.empty() {
 		plain := plainItemsOf(item, out.w, st)
 		for i := 0; ; {
-			if vm.X_Py_CheckVisit(ts) {
+			if out.stop(ts) {
 				return false
 			}
 			if plain.any {
@@ -232,7 +240,7 @@ func serSequence(ts *TS, value Value, item typeSerializer, schema *schemaFilter,
 		if !ok {
 			break
 		}
-		if vm.X_Py_CheckVisit(ts) || !out.addFiltered(ts, &filter, i, v, item, st) {
+		if out.stop(ts) || !out.addFiltered(ts, &filter, i, v, item, st) {
 			return false
 		}
 	}
@@ -261,7 +269,7 @@ func serSet(ts *TS, value Value, item typeSerializer, out *seqOut, st *serState)
 		case 0:
 			return out.end()
 		}
-		if vm.X_Py_CheckVisit(ts) || !out.add(ts, v, item, st) {
+		if out.stop(ts) || !out.add(ts, v, item, st) {
 			return false
 		}
 	}
@@ -281,7 +289,7 @@ func serIterator(ts *TS, it Value, length, filterLength int, item typeSerializer
 		case 0:
 			return out.end()
 		}
-		if vm.X_Py_CheckVisit(ts) || !out.addFiltered(ts, &filter, i, v, item, st) {
+		if out.stop(ts) || !out.addFiltered(ts, &filter, i, v, item, st) {
 			return false
 		}
 	}
