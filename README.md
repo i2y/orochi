@@ -698,7 +698,8 @@ available.
   - A goroutine of orochi passes each signal on to its handler, where the C
     handler of CPython marks it at once, so the Python handler runs a little
     later. On a busy machine, a signal that came just before
-    `signal.signal()` replaced the handler can run the new handler.
+    `signal.signal()` replaced the handler can run the new handler, and the
+    last signal of a timer can come just after `signal.setitimer()` stopped it.
   - `SIGPROF` with the default action does nothing, where it ends CPython's
     process.
   - A process that starts with `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT`
