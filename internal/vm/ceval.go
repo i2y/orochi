@@ -11,9 +11,15 @@ package vm
 // pointer with the stack's limits; goroutine stacks grow until Go aborts
 // the program, so a count of the recursing calls stands in for the stack
 // depth, as CPython 3.12's c_recursion_remaining did (with its message).
+// The calls between two counts may use any amount of stack (select.select
+// has 33 KB of arrays, a parser thousands of frames), so each 32nd count
+// looks at the size of the stack too (native_stack_check). The last count,
+// zero, is one of these: it stays there until a call returns, and goes below
+// only while RecursionError is being raised. (A second comparison would keep
+// Go from inlining the function.)
 func _Py_EnterRecursiveCallTstate(ts *ThreadState, where string) int {
 	ts.cRecursionRemaining--
-	if ts.cRecursionRemaining <= 0 {
+	if ts.cRecursionRemaining&31 == 0 {
 		return _Py_CheckRecursiveCall(ts, where)
 	}
 	return 0
@@ -47,8 +53,33 @@ func _Py_CheckRecursiveCall(ts *ThreadState, where string) int {
 			ts.cRecursionRemaining++
 			return -1
 		}
+		if native_stack_check(ts, where) < 0 {
+			ts.cRecursionRemaining++
+			return -1
+		}
 	}
 	return 0
+}
+
+// maxNativeStack is the size of a goroutine's stack at which Python code
+// gets RecursionError. Go ends the process, which no recover stops, when a
+// stack of 512 MB has to grow (runtime/debug.SetMaxStack: 1 GB, and a stack
+// grows to twice its size). The rest is for what runs between two checks.
+const maxNativeStack = 256 << 20
+
+// native_stack_check raises RecursionError, with CPython's message, when the
+// stack of the goroutine is near the size at which Go ends the process. It
+// sees what the count of a thread state does not: the interpreters and the
+// functions of the host further up on the same goroutine.
+func native_stack_check(ts *ThreadState, where string) int {
+	used := goroutine_stack_used()
+	if used < maxNativeStack || ts.recursionHeadroom != 0 {
+		return 0
+	}
+	ts.recursionHeadroom++
+	PyErr_Format(ts, PyExc_RecursionError, "Stack overflow (used %d kB)%s", int(used/1024), where)
+	ts.recursionHeadroom--
+	return -1
 }
 
 // _Py_CheckRecursiveCallPy raises RecursionError when the Python frames

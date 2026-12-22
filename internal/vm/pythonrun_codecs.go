@@ -67,6 +67,9 @@ func (fe *frontEnd) standIn(exc Value) *pyerr.Exception {
 // encoding with errors, and PyUnicode_AsUTF8String of the str.
 func (fe *frontEnd) Decode(encoding, errors string, data []byte, utf8 bool) (string, *pyerr.Exception) {
 	ts := fe.ts
+	if !fe.enter() {
+		return "", fe.standIn(PyErr_GetRaisedException(ts))
+	}
 	// A NULL errors is the strict handler (decode_str, tok_underflow_file).
 	errs := cstr(errors)
 	if errors == "strict" {

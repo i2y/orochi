@@ -44,6 +44,9 @@ func (fe *frontEnd) OpenReadline(encoding string, data []byte) (tokenizer.Readli
 		return nil, fe.codecError()
 	}
 	return func() ([]byte, error) {
+		if !fe.enter() {
+			return nil, fe.standIn(PyErr_GetRaisedException(ts))
+		}
 		line := PyObject_CallNoArgs(ts, readline)
 		if line.IsNULL() {
 			return nil, fe.codecError()

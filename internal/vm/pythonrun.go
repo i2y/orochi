@@ -67,6 +67,12 @@ type frontEnd struct {
 
 func newFrontEnd(ts *ThreadState) *frontEnd { return &frontEnd{ts: ts} }
 
+// enter looks at the size of the stack before the parser or the compiler
+// calls Python code: their own recursion, thousands of calls deep, is in no
+// count, and the Python code can compile again (_Py_EnterRecursiveCallTstate
+// looks at each 32nd count only). It returns false with RecursionError.
+func (fe *frontEnd) enter() bool { return native_stack_check(fe.ts, " during compilation") == 0 }
+
 // parserOptions returns the options of the parser: the warnings and
 // sys.get_int_max_str_digits(), which the parser reads from the
 // interpreter in CPython.
@@ -92,7 +98,7 @@ func (fe *frontEnd) warn(category, msg, filename string, lineno int) *pyerr.Exce
 	typ := builtinExceptionByName(category)
 	if typ == nil {
 		PyErr_Format(ts, PyExc_SystemError, "orochi: unknown warning category %s", category)
-	} else if PyErr_WarnExplicitObject(ts, typ, PyUnicode_FromString(msg), PyUnicode_FromString(filename), lineno, NULL, NULL) == 0 {
+	} else if fe.enter() && PyErr_WarnExplicitObject(ts, typ, PyUnicode_FromString(msg), PyUnicode_FromString(filename), lineno, NULL, NULL) == 0 {
 		return nil
 	}
 	exc := PyErr_GetRaisedException(ts)

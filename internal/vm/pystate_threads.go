@@ -616,6 +616,16 @@ func _PyThreadState_NewBound(interp *Interpreter, whence int) *ThreadState {
 	return _PyThreadState_NewBoundTo(interp, whence, nil)
 }
 
+// tstate_share_stack gives tstate, which will run on the thread of thread,
+// what is left there of the count of recursing native calls
+// (_Py_EnterRecursiveCallTstate). CPython compares the stack pointer with the
+// limits of the stack, which are the thread's. A count of its own for each
+// interpreter that runs inside another one would overflow Go's stack, which
+// ends the process.
+func tstate_share_stack(tstate, thread *ThreadState) {
+	tstate.cRecursionRemaining = min(tstate.cRecursionRemaining, thread.cRecursionRemaining)
+}
+
 // _PyThreadState_NewBoundTo is _PyThreadState_NewBound for a thread state
 // bound to the thread that runs thread, a thread state of the caller (nil:
 // a thread that orochi did not start). orochi: CPython binds the thread
@@ -626,6 +636,7 @@ func _PyThreadState_NewBoundTo(interp *Interpreter, whence int, thread *ThreadSt
 		if thread != nil {
 			tstate.threadId = thread.threadId
 			tstate.threadName = thread.threadName
+			tstate_share_stack(tstate, thread)
 		}
 		bind_tstate(tstate)
 		// This makes sure there's a gilstate tstate bound
@@ -1079,6 +1090,7 @@ func _PyThreadState_BindTo(tstate, thread *ThreadState) {
 	if thread != nil {
 		tstate.threadId = thread.threadId
 		tstate.threadName = thread.threadName
+		tstate_share_stack(tstate, thread)
 	}
 	_PyThreadState_Bind(tstate)
 }
