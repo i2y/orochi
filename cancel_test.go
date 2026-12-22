@@ -191,7 +191,7 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"xmlparser", "import functools, operator\nclass F: read = staticmethod(functools.partial(operator.mul, b' '))\nimport _elementtree\n_elementtree.XMLParser()._parse_whole(F())\n", false},
 		{"tokenizer", "import _tokenize, collections, functools\ncollections.deque(_tokenize.TokenizerIter(functools.partial(str, '\\\\\\n'), extra_tokens=True), 0)\n", false},
 		// Sequences whose __getitem__ is Go code.
-		{"importstar", "import sys\nclass S: __getitem__ = staticmethod(str)\nclass M:\n    __all__ = S()\n    __getattr__ = staticmethod(len)\nsys.modules['endless'] = M()\nfrom endless import *\n", false},
+		{"importstar", "import sys\nclass S: __getitem__ = staticmethod('%.0sx'.__mod__)\nclass M: __all__, x = S(), 1\nsys.modules['endless'] = M\nfrom endless import *\n", false},
 		{"writelines", "import _codecs_jp, _multibytecodec, functools\nclass S:\n    __getitem__ = staticmethod(str)\n    __len__ = staticmethod(functools.partial(int, 1 << 62))\nclass W(_multibytecodec.MultibyteStreamWriter): codec = _codecs_jp.getcodec('euc_jp')\nclass F: write = staticmethod(len)\nW(F()).writelines(S())\n", false},
 		// Iterators of classes whose methods are Go code.
 		{"next", "class I:\n    __iter__ = lambda s: s\n    __next__ = staticmethod(int)\nsum(I())\n", false},
