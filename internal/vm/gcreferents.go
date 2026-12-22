@@ -145,8 +145,9 @@ func gcTypeTraverse(s *gcReferentScanner, t *TypeObject) {
 // gcTraverseInterpreterFrame is _PyFrame_Traverse. Fast locals, cells and
 // free variables are frame state; temporary registers approximate the
 // values below CPython's stack pointer, so only the temporaries live at
-// the frame's instruction are referents. Dead temporaries may be NULL, or
-// poison in a framestress build, but are never Python objects.
+// the frame's instruction are referents, and not the output that it has yet
+// to write (frameRegisterHeld), which can have a value of an earlier
+// instruction, or poison in a framestress build.
 func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame) {
 	visitPointer(s, frame.frameObj)
 	s.visit(frame.fLocals)
@@ -157,17 +158,17 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 	}
 	code := _PyFrame_GetCode(frame)
 	var live []uint64
-	liveIn := code.liveInRegisters()
+	suspended := false
+	liveness := code.liveness()
 	if frame.ofGenerator() && frame.instrPtr >= 0 && frame.instrPtr < len(code.code) &&
 		monitoringBaseOp(code, frame.instrPtr) == bytecode.OpYield {
 		live = python_suspended_yield_live_registers(code, frame.instrPtr)
-	} else if frame.instrPtr >= 0 && frame.instrPtr < len(liveIn) {
-		live = liveIn[frame.instrPtr]
+		suspended = true
 	}
 	for r, v := range frame.localsplus {
 		if r >= code.coNlocalsplus {
-			word := uint(r) / 64
-			if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
+			if word := uint(r) / 64; suspended && (int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0) ||
+				!suspended && !liveness.frameRegisterHeld(frame.instrPtr, r) {
 				continue
 			}
 			if !v.IsNULL() {
