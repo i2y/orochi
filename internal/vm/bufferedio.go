@@ -1621,11 +1621,31 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 	if !ENTER_BUFFERED(ts, self) {
 		goto end_unlocked
 	}
+	if start != int(self.pos) || int(READAHEAD(self)) != n {
+		// orochi: another thread used the buffer while this one waited for
+		// the lock. C goes on with the old position and length, and returns
+		// bytes that the other thread has read. Here the search starts
+		// again, with the lock held.
+		n = int(READAHEAD(self))
+		if limit >= 0 && n > limit {
+			n = limit
+		}
+		start = int(self.pos)
+		s = bytes.IndexByte(self.readAhead(n), '\n')
+		if s >= 0 {
+			n = s + 1
+		}
+		if s >= 0 || n == limit {
+			res = PyBytes_FromStringAndSize(string(self.readAhead(n)))
+			self.pos += Py_off_t(n)
+			goto end
+		}
+	}
 
 	/* Now we try to get some more from the raw stream */
 	chunks = valueOf(PyList_New(0))
 	if n > 0 {
-		res = PyBytes_FromStringAndSize(string(self.bufferData()[start : start+n]))
+		res = PyBytes_FromStringAndSize(string(self.readAhead(n)))
 		if PyList_Append(ts, chunks, res) < 0 {
 			res = NULL
 			goto end
@@ -1832,6 +1852,11 @@ func _io__Buffered_seek_impl(ts *ThreadState, self *buffered, targetobj Value, w
 	if target == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
+	if !buffered_CHECK_INITIALIZED(ts, self) {
+		// orochi: seekable() of the raw stream or __index__ of the argument
+		// has detached the raw stream, where C crashes.
+		return NULL
+	}
 
 	/* SEEK_SET and SEEK_CUR are special because we could seek inside the
 	   buffer. Other whence values must be managed without this optimization.
@@ -1847,7 +1872,7 @@ func _io__Buffered_seek_impl(ts *ThreadState, self *buffered, targetobj Value, w
 		   state at this point. */
 		current = RAW_TELL(ts, self)
 		avail = READAHEAD(self)
-		if avail > 0 {
+		if avail > 0 && self.ok > 0 {
 			var offset Py_off_t
 			if whence == 0 {
 				offset = target - (current - RAW_OFFSET(self))
@@ -2669,7 +2694,9 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 	if r < 0 {
 		goto error
 	}
-	if r > 0 {
+	if r > 0 || !self.hasBuffer {
+		// orochi: close() freed the buffer, but the raw stream may say that
+		// it is not closed. C writes to NULL then.
 		PyErr_SetString(ts, PyExc_ValueError, "write to closed file")
 		goto error
 	}

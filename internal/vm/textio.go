@@ -1063,6 +1063,59 @@ func buffer_callmethod_onearg(ts *ThreadState, self *textio, name, arg Value) Va
 	return PyObject_CallMethodOneArg(ts, buffer, name, arg)
 }
 
+// textio_codec_access_safe returns codec, the encoder or the decoder of self,
+// or NULL with an exception set when it is NULL.
+//
+// orochi: any Python code that runs during a call, and any other thread, can
+// run __init__ or reconfigure() of self, which clear the encoder and the
+// decoder before they set new ones. C calls the methods of a NULL codec then.
+func textio_codec_access_safe(ts *ThreadState, self *textio, codec Value) Value {
+	if codec.IsNULL() {
+		if textio_CHECK_INITIALIZED(ts, self) {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"the encoding was changed during the operation")
+		}
+		return NULL
+	}
+	return codec
+}
+
+func encoder_callmethod_noargs(ts *ThreadState, self *textio, name Value) Value {
+	encoder := textio_codec_access_safe(ts, self, self.encoder)
+	if encoder.IsNULL() {
+		return NULL
+	}
+	return PyObject_CallMethodNoArgs(ts, encoder, name)
+}
+
+func encoder_callmethod_onearg(ts *ThreadState, self *textio, name, arg Value) Value {
+	encoder := textio_codec_access_safe(ts, self, self.encoder)
+	if encoder.IsNULL() {
+		return NULL
+	}
+	return PyObject_CallMethodOneArg(ts, encoder, name, arg)
+}
+
+func decoder_callmethod_noargs(ts *ThreadState, self *textio, name Value) Value {
+	decoder := textio_codec_access_safe(ts, self, self.decoder)
+	if decoder.IsNULL() {
+		return NULL
+	}
+	return PyObject_CallMethodNoArgs(ts, decoder, name)
+}
+
+// decoder_callmethod is for one argument, or two when arg2 is not NULL.
+func decoder_callmethod(ts *ThreadState, self *textio, name, arg, arg2 Value) Value {
+	decoder := textio_codec_access_safe(ts, self, self.decoder)
+	if decoder.IsNULL() {
+		return NULL
+	}
+	if arg2.IsNULL() {
+		return PyObject_CallMethodOneArg(ts, decoder, name, arg)
+	}
+	return PyObject_CallMethodObjArgs(ts, decoder, name, arg, arg2)
+}
+
 func _textiowrapper_set_decoder(ts *ThreadState, self *textio, codec_info Value, errors string) int {
 	var res Value
 	var r int
@@ -1181,8 +1234,8 @@ func _textiowrapper_fix_encoder_state(ts *ThreadState, self *textio) int {
 
 	if cmp == 0 {
 		self.encoding_start_of_stream = false
-		res := PyObject_CallMethodOneArg(ts,
-			self.encoder, _Py_ID.setstate.value(), _PyLong_GetZero())
+		res := encoder_callmethod_onearg(ts,
+			self, _Py_ID.setstate.value(), _PyLong_GetZero())
 		if res.IsNULL() {
 			return -1
 		}
@@ -1722,6 +1775,11 @@ func _io_TextIOWrapper_reconfigure_impl(ts *ThreadState, self *textio, encoding,
 	if _PyFile_Flush(ts, valueOf(self)) < 0 {
 		return NULL
 	}
+	if !textio_CHECK_INITIALIZED(ts, self) {
+		// orochi: another thread runs __init__, which has cleared the
+		// encoding that textiowrapper_change_encoding uses.
+		return NULL
+	}
 	self.b2cratio = 0
 
 	if !newline_obj.IsNULL() && set_newline(ts, self, newline) < 0 {
@@ -1965,7 +2023,7 @@ func _io_TextIOWrapper_write_impl(ts *ThreadState, self *textio, text Value) Val
 		}
 		self.encoding_start_of_stream = false
 	} else {
-		b = PyObject_CallMethodOneArg(ts, self.encoder, _Py_ID.encode.value(), text)
+		b = encoder_callmethod_onearg(ts, self, _Py_ID.encode.value(), text)
 	}
 
 	if b.IsNULL() {
@@ -2526,6 +2584,12 @@ func _textiowrapper_readline(ts *ThreadState, self *textio, limit int) Value {
 			break
 		}
 
+		if !textio_CHECK_INITIALIZED(ts, self) {
+			// orochi: another thread, or Python code that read_chunk called,
+			// runs __init__, which has cleared self->readnl.
+			return NULL
+		}
+
 		if remaining.IsNULL() {
 			line = self.decoded_chars
 			start = self.decoded_chars_used
@@ -2764,12 +2828,12 @@ func _textiowrapper_decoder_setstate(ts *ThreadState, self *textio, cookie *cook
 	   utf-16, that we are expecting a BOM).
 	*/
 	if cookie.start_pos == 0 && cookie.dec_flags == 0 {
-		res = PyObject_CallMethodNoArgs(ts, self.decoder, _Py_ID.reset.value())
+		res = decoder_callmethod_noargs(ts, self, _Py_ID.reset.value())
 	} else {
 		// _PyObject_CallMethod(self->decoder, &_Py_ID(setstate), "((yi))",
 		// "", cookie->dec_flags)
-		res = PyObject_CallMethodObjArgs(ts, self.decoder, _Py_ID.setstate.value(),
-			PyTuple_Pack(valueOf(emptyBytes), PyLong_FromLong(int64(cookie.dec_flags))))
+		res = decoder_callmethod(ts, self, _Py_ID.setstate.value(),
+			PyTuple_Pack(valueOf(emptyBytes), PyLong_FromLong(int64(cookie.dec_flags))), NULL)
 	}
 	if res.IsNULL() {
 		return -1
@@ -2780,10 +2844,10 @@ func _textiowrapper_decoder_setstate(ts *ThreadState, self *textio, cookie *cook
 func _textiowrapper_encoder_reset(ts *ThreadState, self *textio, start_of_stream int) int {
 	var res Value
 	if start_of_stream != 0 {
-		res = PyObject_CallMethodNoArgs(ts, self.encoder, _Py_ID.reset.value())
+		res = encoder_callmethod_noargs(ts, self, _Py_ID.reset.value())
 		self.encoding_start_of_stream = true
 	} else {
-		res = PyObject_CallMethodOneArg(ts, self.encoder, _Py_ID.setstate.value(),
+		res = encoder_callmethod_onearg(ts, self, _Py_ID.setstate.value(),
 			_PyLong_GetZero())
 		self.encoding_start_of_stream = false
 	}
@@ -3004,7 +3068,7 @@ func _io_TextIOWrapper_seek_impl(ts *ThreadState, self *textio, cookieObj Value,
 		snapshot = PyTuple_Pack(MakeInt(int64(cookie.dec_flags)), input_chunk) // Py_BuildValue("iN", ...)
 		self.snapshot = snapshot
 
-		decoded = PyObject_CallMethodObjArgs(ts, self.decoder, _Py_ID.decode.value(),
+		decoded = decoder_callmethod(ts, self, _Py_ID.decode.value(),
 			input_chunk, PyBool_FromLong(cookie.need_eof != 0))
 
 		if check_decoded(ts, decoded) < 0 {
@@ -3057,7 +3121,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	var chars_to_skip, chars_decoded int
 	var skip_bytes, skip_back int
 	var skip_estimate float64
-	var saved_state Value
+	var saved_state, snapshot Value
 	var input, input_end int // orochi: indexes into next_input_bytes
 	var dec_buffer_len int
 	var dec_flags int
@@ -3067,7 +3131,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	// false where C goes to fail.
 	DECODER_GETSTATE := func() bool {
 		var dec_buffer Value
-		_state := PyObject_CallMethodNoArgs(ts, self.decoder,
+		_state := decoder_callmethod_noargs(ts, self,
 			_Py_ID.getstate.value())
 		if _state.IsNULL() {
 			return false
@@ -3095,9 +3159,9 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	DECODER_DECODE := func(start, len int, res *int) bool {
 		// _PyObject_CallMethod(self->decoder, &_Py_ID(decode), "y#",
 		// start, len)
-		_decoded := PyObject_CallMethodObjArgs(ts,
-			self.decoder, _Py_ID.decode.value(),
-			PyBytes_FromStringAndSize(next_input_bytes[start:start+len]))
+		_decoded := decoder_callmethod(ts,
+			self, _Py_ID.decode.value(),
+			PyBytes_FromStringAndSize(next_input_bytes[start:start+len]), NULL)
 		if check_decoded(ts, _decoded) < 0 {
 			return false
 		}
@@ -3138,6 +3202,10 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 		return posobj
 	}
 
+	// orochi: C reads self->snapshot again after PyLong_AsLong, whose
+	// __index__() can clear it.
+	snapshot = self.snapshot
+
 	// orochi: HAVE_LARGEFILE_SUPPORT is not defined where off_t and long
 	// have 8 bytes: C calls PyLong_AsLong.
 	cookie.start_pos = PyLong_AsLong(ts, posobj)
@@ -3146,7 +3214,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	}
 
 	/* Skip backward to the snapshot point (see _read_chunk). */
-	if !PyArg_ParseTuple(ts, asTuple(self.snapshot), "iO", &snapshot_dec_flags, &next_input) {
+	if !PyArg_ParseTuple(ts, asTuple(snapshot), "iO", &snapshot_dec_flags, &next_input) {
 		goto fail
 	}
 	cookie.dec_flags = int32(snapshot_dec_flags)
@@ -3163,7 +3231,7 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	chars_to_skip = self.decoded_chars_used
 
 	/* Decoder state will be restored at the end */
-	saved_state = PyObject_CallMethodNoArgs(ts, self.decoder,
+	saved_state = decoder_callmethod_noargs(ts, self,
 		_Py_ID.getstate.value())
 	if saved_state.IsNULL() {
 		goto fail
@@ -3261,8 +3329,8 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 		/* We didn't get enough decoded data; signal EOF to get more. */
 		// _PyObject_CallMethod(self->decoder, &_Py_ID(decode), "yO", "",
 		// /* final = */ Py_True)
-		decoded := PyObject_CallMethodObjArgs(ts,
-			self.decoder, _Py_ID.decode.value(), valueOf(emptyBytes), Py_True)
+		decoded := decoder_callmethod(ts,
+			self, _Py_ID.decode.value(), valueOf(emptyBytes), Py_True)
 		if check_decoded(ts, decoded) < 0 {
 			goto fail
 		}
@@ -3277,8 +3345,8 @@ func _io_TextIOWrapper_tell_impl(ts *ThreadState, self *textio) Value {
 	}
 
 finally:
-	res = PyObject_CallMethodOneArg(ts,
-		self.decoder, _Py_ID.setstate.value(), saved_state)
+	res = decoder_callmethod(ts,
+		self, _Py_ID.setstate.value(), saved_state, NULL)
 	if res.IsNULL() {
 		return NULL
 	}
@@ -3290,8 +3358,8 @@ finally:
 fail:
 	if !saved_state.IsNULL() {
 		exc := PyErr_GetRaisedException(ts)
-		res = PyObject_CallMethodOneArg(ts,
-			self.decoder, _Py_ID.setstate.value(), saved_state)
+		res = decoder_callmethod(ts,
+			self, _Py_ID.setstate.value(), saved_state, NULL)
 		_PyErr_ChainExceptions1(ts, exc)
 	}
 	return NULL
@@ -3383,6 +3451,9 @@ func textiowrapper_repr(ts *ThreadState, op Value) Value {
 		if res.IsNULL() {
 			goto error
 		}
+	}
+	if !textio_CHECK_INITIALIZED(ts, self) {
+		goto error // orochi: __init__ has cleared self->encoding meanwhile
 	}
 	s = PyUnicode_FromFormat(ts, "%U encoding=%R>",
 		res, self.encoding)
