@@ -106,7 +106,7 @@ func serFieldFrom(ts *TS, info, config Value, key serKey, label string, required
 		return f, false
 	}
 	if f.serializer = buildSerializer(ts, schema, config, defs); f.serializer == nil {
-		schemaErrorAround(ts, "Field `%s`:", label)
+		schemaErrorAround(ts, defs, "Field `%s`:", label)
 		return f, false
 	}
 	f.def, _ = f.serializer.(defaultSerializer)
@@ -473,7 +473,7 @@ func newComputedField(ts *TS, schema, config Value, defs *serDefinitionsBuilder)
 		return f, false
 	}
 	if f.serializer = buildSerializer(ts, returns, config, defs); f.serializer == nil {
-		schemaErrorAround(ts, "Computed field `%s`:", f.property.text)
+		schemaErrorAround(ts, defs, "Computed field `%s`:", f.property.text)
 		return f, false
 	}
 	alias, found, ok := schemaKey(ts, schema, strAlias)

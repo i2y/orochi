@@ -14,7 +14,9 @@ import "github.com/i2y/orochi/internal/vm"
 func buildSerializer(ts *TS, schema, config Value, defs *serDefinitionsBuilder) typeSerializer {
 	// orochi: a schema can be nested deeper than the stack allows, where the
 	// crate crashes. The depth of the tree also bounds that of a call of it.
+	// RecursionError comes as it is, as in buildValidator.
 	if vm.Py_EnterRecursiveCall(ts, " while building a serializer") != 0 {
+		defs.tooDeep = true
 		return nil
 	}
 	defer vm.Py_LeaveRecursiveCall(ts)
@@ -67,8 +69,12 @@ func buildSerializerList(ts *TS, items, config Value, defs *serDefinitionsBuilde
 }
 
 // schemaErrorAround raises SchemaError with the exception that is set, after a
-// first line, and returns nil.
-func schemaErrorAround(ts *TS, format string, args ...any) typeSerializer {
+// first line, and returns nil. The RecursionError of a schema that is too deep
+// stays as it is.
+func schemaErrorAround(ts *TS, defs *serDefinitionsBuilder, format string, args ...any) typeSerializer {
+	if defs.tooDeep {
+		return nil
+	}
 	raiseSchemaError(ts, format+"\n  %s", append(args, takeErrorText(ts))...)
 	return nil
 }
@@ -95,7 +101,7 @@ func buildSerializerInner(ts *TS, schema, config Value, defs *serDefinitionsBuil
 			if s := build(ts, schema, config, defs); s != nil {
 				return s
 			}
-			return schemaErrorAround(ts, "Error building `%s` serializer:", typ)
+			return schemaErrorAround(ts, defs, "Error building `%s` serializer:", typ)
 		case typ == "include-exclude-sequence" || typ == "include-exclude-dict" || typ == "base64":
 			// These do not replace the type of the schema.
 		default:
@@ -119,7 +125,7 @@ func buildSerializerInner(ts *TS, schema, config Value, defs *serDefinitionsBuil
 	if s := build(ts, schema, config, defs); s != nil {
 		return s
 	}
-	return schemaErrorAround(ts, "Error building `%s` serializer:", typ)
+	return schemaErrorAround(ts, defs, "Error building `%s` serializer:", typ)
 }
 
 /* ----- polymorphism_trampoline.rs */

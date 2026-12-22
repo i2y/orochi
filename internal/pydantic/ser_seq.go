@@ -521,7 +521,7 @@ func init() {
 			}
 			item := buildSerializer(ts, fieldSchema, config, defs)
 			if item == nil {
-				return schemaErrorAround(ts, "Field `%s`:", name)
+				return schemaErrorAround(ts, defs, "Field `%s`:", name)
 			}
 			s.items = append(s.items, item)
 		}
