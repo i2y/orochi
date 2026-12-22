@@ -3313,7 +3313,14 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 	total := 0
 	for {
 		if dictSize-total == 1 {
-			PyDict_Next(obj, &ppos, &key, &value)
+			if !PyDict_Next(obj, &ppos, &key, &value) {
+				// orochi: C ignores that the dict has no item left (see
+				// below) and saves the last one once more.
+				PyErr_Format(ts,
+					PyExc_RuntimeError,
+					"dictionary changed size during iteration")
+				return -1
+			}
 			if save(ts, st, self, key, false) < 0 {
 				return -1
 			}
@@ -3348,7 +3355,10 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 		if _Pickler_Write(ts, self, setitemsOp) < 0 {
 			return -1
 		}
-		if PyDict_GET_SIZE(asDict(obj)) != dictSize {
+		// orochi: a pass that found no item means that the dict was emptied
+		// and filled again to its old size while its items were saved. C
+		// goes on for ever then, and writes to the output all the time.
+		if PyDict_GET_SIZE(asDict(obj)) != dictSize || i == 0 {
 			PyErr_Format(ts,
 				PyExc_RuntimeError,
 				"dictionary changed size during iteration")
@@ -3494,7 +3504,8 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 		if _Pickler_Write(ts, self, additemsOp) < 0 {
 			return -1
 		}
-		if PySet_GET_SIZE(obj) != setSize {
+		// orochi: a pass without an item: see batch_dict_exact.
+		if PySet_GET_SIZE(obj) != setSize || i == 0 {
 			PyErr_Format(ts,
 				PyExc_RuntimeError,
 				"set changed size during iteration")

@@ -1081,6 +1081,53 @@ TypeError 'int' object is not iterable
 `)
 }
 
+// TestPickleRefilled checks a dict and a set that __reduce__ empties and
+// fills again to their size. CPython never comes to the end of them.
+func TestPickleRefilled(t *testing.T) {
+	checkRaisesHere(t, `
+import _pickle
+class File:
+    n = 0
+    def write(self, data):
+        self.n += 1
+        if self.n > 50: raise OSError('the pickle does not end')
+class K:
+    def __init__(self, hash, f): self.hash = hash; self.f = f
+    def __hash__(self): return self.hash
+    def __reduce__(self):
+        self.f()
+        return int, ()
+def t(o):
+    try: print(_pickle.Pickler(File()).dump(o))
+    except Exception as e: print(type(e).__name__, e)
+
+def refill():
+    d.clear()
+    d.update({1: 1, 2: 2, 3: 3})
+d = {i: i for i in range(8)}
+for i in range(5): del d[i]
+d[5] = K(5, refill)
+t(d)
+
+def refill():
+    d.clear()
+    d.update((i, i) for i in range(1001))
+d = {i: i for i in range(3000)}
+for i in range(1999): del d[i]
+d[2997] = K(5, refill)
+t(d)
+
+def refill():
+    s.clear()
+    s.update({0, 1, 2})
+s = {K(5, refill), K(6, refill), K(7, refill)}
+t(s)
+`, `RuntimeError dictionary changed size during iteration
+RuntimeError dictionary changed size during iteration
+RuntimeError set changed size during iteration
+`)
+}
+
 // TestPickleReleasesInput checks that load() and loads() release the buffer
 // of the pickle, whether they succeed or fail.
 func TestPickleReleasesInput(t *testing.T) {
