@@ -517,12 +517,13 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 // interrupts the wait, when it fails with EINTR (-1, ts.errno set), as the
 // call fails in C. It returns 0 when the call may go on: fd is ready, the
 // call does not block (fd is in non-blocking mode: the call fails with
-// EAGAIN as it would) or the wait cannot watch fd (the call then blocks as
-// it would, and no signal interrupts it). A zero eintr does not wait. The
-// wait first checks, without waiting, whether fd is ready, and asks for
-// the mode of fd (F_GETFL) only when it is not.
+// EAGAIN as it would), the call fails at once (fd is not open, or not for
+// what the call does: EBADF) or the wait cannot watch fd (the call then
+// blocks as it would, and no signal interrupts it). A zero eintr does not
+// wait. The wait first checks, without waiting, whether fd is ready, and
+// asks for the mode of fd (F_GETFL) only when it is not.
 func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
-	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_blocks(fd) {
+	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_may_block(fd, events) {
 		return 0
 	}
 	if fd_wait_ready(ts, e, fd, events, -1) < 0 {
@@ -543,11 +544,28 @@ func fd_ready_now(ts *ThreadState, fd int, events int16) bool {
 	return ready || !ok
 }
 
-// fd_blocks reports whether fd is in blocking mode (no O_NONBLOCK), or
-// F_GETFL fails.
+// fd_blocks reports whether fd is in blocking mode (no O_NONBLOCK). One
+// that is not open is not: the call fails with EBADF. The wait would not
+// notice: darwin's select ignores the numbers above the table of the
+// process, so it never returns for them.
 func fd_blocks(fd int) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
-	return err != nil || flags&unix.O_NONBLOCK == 0
+	return err == nil && flags&unix.O_NONBLOCK == 0
+}
+
+// fd_may_block is fd_blocks for a read (events unix.POLLIN) or a write
+// (unix.POLLOUT), which fails with EBADF when fd is open for the other one
+// only: the write end of a pipe never gets readable, nor the read end
+// writable.
+func fd_may_block(fd int, events int16) bool {
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	if err != nil || flags&unix.O_NONBLOCK != 0 {
+		return false
+	}
+	if events&unix.POLLOUT != 0 {
+		return flags&unix.O_ACCMODE != unix.O_RDONLY
+	}
+	return flags&unix.O_ACCMODE != unix.O_WRONLY
 }
 
 // fd_wait_ready waits until fd is ready for events, at most timeout
