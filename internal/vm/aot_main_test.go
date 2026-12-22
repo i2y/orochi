@@ -139,6 +139,8 @@ func TestSelfStart(t *testing.T) {
 		{"options and -c", []processInfo{app(), app("-u", "-Wd", "-X", "dev", "-Is", "-c", "x")}, false},
 		{"-c without a value", []processInfo{app(), app("-c")}, true},
 		{"an option -c of the program", []processInfo{app(), app("run", "-c", "x")}, true},
+		{"an option -c of the program, started again", []processInfo{login, app("-c", "x"), env(app("-c", "x"), "CHILD=1")}, true},
+		{"an option -c of the program, without end", []processInfo{app("-c", "x"), app("-c", "x"), app("-c", "x")}, false},
 		{"-c by sh -c", []processInfo{app(), shell("app -c x"), app("-c", "x")}, false},
 		{"-c in a user's shell", []processInfo{app(), login, app("-c", "x")}, true},
 		{"one child", []processInfo{app(), app()}, true},

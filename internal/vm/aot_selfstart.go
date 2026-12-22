@@ -7,7 +7,8 @@
 // runs its program for these command lines too, and the program starts the
 // next process. So a binary looks at the processes that it was started from:
 //   - Started by a process of the same binary with -c or -m, after the
-//     options of an interpreter, it does not run.
+//     options of an interpreter, it does not run, unless that process has
+//     -c or -m there too: then it is an option of the program.
 //   - Started by a process of the same binary that has the same command line
 //     and environment, and was itself started by one, it does not run. A
 //     program that starts itself once, or that tells the new process by an
@@ -81,8 +82,8 @@ func selfStartMessage(args []string, self processInfo, read func(pid int) (proce
 		return processInfo{}, false
 	}
 	if parent, ok := starter(self); ok {
-		if i := skipInterpreterOptions(args, "OdBSvbqIEsPui"); i+1 < len(args) && (args[i] == "-c" || args[i] == "-m") {
-			return fmt.Sprintf("the program started sys.executable with %s, but sys.executable is the program's binary, not a Python interpreter", args[i])
+		if option := interpreterCommand(args); option != "" && interpreterCommand(parent.args) != option {
+			return fmt.Sprintf("the program started sys.executable with %s, but sys.executable is the program's binary, not a Python interpreter", option)
 		}
 		if sameStart(self, parent) {
 			if _, ok := starter(parent); ok {
@@ -102,6 +103,15 @@ func selfStartMessage(args []string, self processInfo, read func(pid int) (proce
 	}
 	if depth >= selfStartDepth {
 		return fmt.Sprintf("the program started itself %d times, each from the one before", depth)
+	}
+	return ""
+}
+
+// interpreterCommand returns -c or -m when args, a command line, starts an
+// interpreter with a command or a module, and "" when it does not.
+func interpreterCommand(args []string) string {
+	if i := skipInterpreterOptions(args, "OdBSvbqIEsPui"); i+1 < len(args) && (args[i] == "-c" || args[i] == "-m") {
+		return args[i]
 	}
 	return ""
 }
