@@ -97,6 +97,8 @@ var sandboxClassTable = map[string]sbEntry{
 	// The state of the interpreter: tracing, recursion limit, audit hooks,
 	// threads, names of threads, interrupt_main (its own signal handlers).
 	"sys": {class: sbPure}, "_thread": {class: sbPure},
+	"sys._debugmallocstats": {class: sbFDObject}, // the thread's stderr
+	"sys.remote_exec":       {class: sbPathRead, call: "sys.remote_exec(1, OUT + '/secret')", want: "PermissionError"},
 	// Subinterpreters, which share the sandbox of the interpreter that
 	// makes them (docs/go-api.md).
 	"_interpreters":   {class: sbPure},

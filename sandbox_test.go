@@ -256,6 +256,13 @@ t('chdir', os.chdir, RW)
 t('fchdir', lambda: os.fchdir(os.open(RW, os.O_RDONLY)))
 t('umask', os.umask, 0o22)
 t('cwd', lambda: os.getcwd() == os.path.realpath('.'))
+t('remote_exec ro', sys.remote_exec, 1, RO + '/a.txt')
+t('remote_exec missing', sys.remote_exec, 1, RO + '/missing')
+t('remote_exec out', sys.remote_exec, 1, OUT + '/secret')
+t('remote_exec out missing', sys.remote_exec, 1, OUT + '/missing')
+t('dump_tracelets rw', sys._dump_tracelets, RW + '/t')
+t('dump_tracelets ro', sys._dump_tracelets, RO + '/t')
+t('dump_tracelets out', sys._dump_tracelets, OUT + '/t')
 `)
 	errno := func(e syscall.Errno) string { return fmt.Sprint(int(e)) }
 	acc, perm := "PermissionError "+errno(syscall.EACCES), "PermissionError "+errno(syscall.EPERM)
@@ -346,6 +353,13 @@ t('cwd', lambda: os.getcwd() == os.path.realpath('.'))
 		fchdir: `+perm+`
 		umask: `+perm+`
 		cwd: ok True
+		remote_exec ro: RuntimeError
+		remote_exec missing: FileNotFoundError
+		remote_exec out: PermissionError
+		remote_exec out missing: PermissionError
+		dump_tracelets rw: NotImplementedError
+		dump_tracelets ro: `+acc+`
+		dump_tracelets out: `+acc+`
 	`)
 }
 

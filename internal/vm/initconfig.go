@@ -1403,21 +1403,11 @@ func config_init_perf_profiling(config *PyConfig) PyStatus {
 
 }
 
-// config_init_remote_debug reads PYTHON_DISABLE_REMOTE_DEBUG and
-// -X disable-remote-debug (CPython's builds with Py_REMOTE_DEBUG, the
-// default).
-// orochi: Py_GETENV reads the environment unless -E is given.
+// config_init_remote_debug sets config.remote_debug: 0, as in a build of
+// CPython without Py_REMOTE_DEBUG (configure --without-remote-debug), which
+// does not read PYTHON_DISABLE_REMOTE_DEBUG and -X disable-remote-debug.
 func config_init_remote_debug(config *PyConfig) PyStatus {
-	active := 1
-	env := _Py_GetEnv(config.Environ, config.UseEnvironment, "PYTHON_DISABLE_REMOTE_DEBUG")
-	if env != "" {
-		active = 0
-	}
-	if _, ok := config_get_xoption(config, "disable-remote-debug"); ok {
-		active = 0
-	}
-
-	config.RemoteDebug = active
+	config.RemoteDebug = 0
 	return _PyStatus_OK()
 
 }
