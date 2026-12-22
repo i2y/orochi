@@ -300,16 +300,16 @@ func newErrorReport(ts *TS, title Value, inputType inputKind, e *valError, outer
 			continue
 		}
 		if js != lastJSON {
+			if lastJSON != nil && !isJSONScalar(lastJSON) {
+				if made == nil {
+					made = map[*jiter.Value]Value{}
+				}
+				made[lastJSON] = last
+			}
 			v, ok := made[js]
 			if !ok {
 				if v = line.input.toPython(ts); v.IsNULL() {
 					return nil
-				}
-				if lastJSON != nil && !isJSONScalar(js) {
-					if made == nil {
-						made = map[*jiter.Value]Value{}
-					}
-					made[js] = v
 				}
 			}
 			lastJSON, last = js, v
