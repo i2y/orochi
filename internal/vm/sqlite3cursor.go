@@ -59,8 +59,8 @@ import (
 	"math"
 	"strings"
 	"sync/atomic"
-	"weak"
 	"unsafe"
+	"weak"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -1020,14 +1020,17 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, db uintptr, s *
 // passed.
 type sqliteCall struct {
 	*cancelBlocked
-	db      uintptr
-	timeout int32 // the connection's
+	dbs     [2]uintptr // the second is 0 for all calls but that of a backup
+	timeout [2]int32   // the connections'
 	ended   bool
 }
 
-// The offsets of the timeout and of u1.isInterrupted, the first member of a
-// union, in the struct sqlite3.
+// The offsets of the timeout, of the state and of u1.isInterrupted, the first
+// member of a union, in the struct sqlite3, and the state of a connection
+// that was closed while it was in use.
 const (
+	sqliteOpenState     = unsafe.Offsetof(sqlite3.Tsqlite3{}.FeOpenState)
+	sqliteStateZombie   = sqlite3.SQLITE_STATE_ZOMBIE
 	sqliteBusyTimeout   = unsafe.Offsetof(sqlite3.Tsqlite3{}.FbusyTimeout)
 	sqliteIsInterrupted = unsafe.Offsetof(sqlite3.Tsqlite3{}.Fu1)
 )
@@ -1035,23 +1038,46 @@ const (
 // sqliteBlock begins a sqliteCall on db, nil for a Run without a
 // cancellation (cancel_block). db is 0 for a statement that is finalized.
 func sqliteBlock(ts *ThreadState, db uintptr) *sqliteCall {
+	return sqliteBlock2(ts, db, 0)
+}
+
+// sqliteBlock2 is sqliteBlock for a call that waits for the locks of two
+// connections.
+func sqliteBlock2(ts *ThreadState, db, db2 uintptr) *sqliteCall {
 	if ts.cancel == nil || db == 0 {
 		return nil
 	}
-	call := &sqliteCall{db: db}
+	call := &sqliteCall{dbs: [2]uintptr{db, db2}}
 	call.cancelBlocked = cancel_block(ts, call)
 	return call
 }
 
-func (call *sqliteCall) unblock() {
-	if !call.ended {
-		call.ended = true
-		call.timeout = libc.AtomicLoadPInt32(call.db + sqliteBusyTimeout)
-		libc.AtomicStorePInt32(call.db+sqliteBusyTimeout, 0)
+// sqliteBlockClose is sqliteBlock for a call that ends a blob of db, which
+// can commit what was written. The call frees a connection that the program
+// has closed, when the blob was the last to use it: such a connection only
+// loses its timeout.
+func sqliteBlockClose(ts *ThreadState, db uintptr) *sqliteCall {
+	if ts.cancel != nil && libc.AtomicLoadNUint8(db+sqliteOpenState, 0) == sqliteStateZombie {
+		libc.AtomicStorePInt32(db+sqliteBusyTimeout, 0)
+		return nil
 	}
+	return sqliteBlock(ts, db)
+}
+
+func (call *sqliteCall) unblock() {
 	// Not the thread's TLS, which the call uses.
 	tls := libc.NewTLS()
-	sqlite3.Xsqlite3_interrupt(tls, call.db)
+	for i, db := range call.dbs {
+		if db == 0 {
+			continue
+		}
+		if !call.ended {
+			call.timeout[i] = libc.AtomicLoadPInt32(db + sqliteBusyTimeout)
+			libc.AtomicStorePInt32(db+sqliteBusyTimeout, 0)
+		}
+		sqlite3.Xsqlite3_interrupt(tls, db)
+	}
+	call.ended = true
 	tls.Close()
 }
 
@@ -1062,12 +1088,18 @@ func (call *sqliteCall) end() {
 		return
 	}
 	call.cancelBlocked.end()
-	if call.ended {
-		libc.AtomicStorePInt32(call.db+sqliteBusyTimeout, call.timeout)
+	if !call.ended {
+		return
+	}
+	for i, db := range call.dbs {
+		if db == 0 {
+			continue
+		}
+		libc.AtomicStorePInt32(db+sqliteBusyTimeout, call.timeout[i])
 		// SQLite ends an interruption only when no statement of the
 		// connection is active: one whose rows the program has not fetched
 		// would make every later statement fail.
-		libc.AtomicStorePInt32(call.db+sqliteIsInterrupted, 0)
+		libc.AtomicStorePInt32(db+sqliteIsInterrupted, 0)
 	}
 }
 

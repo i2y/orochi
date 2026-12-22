@@ -124,8 +124,10 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 
 	var rc int32
 	for {
+		call := sqliteBlock2(ts, db, targetDB)
 		save = PyEval_SaveThread(ts)
 		rc = sqlite3.Xsqlite3_backup_step(tls, backup, int32(pages))
+		call.end()
 		PyEval_RestoreThread(save)
 
 		if !Is(progress, Py_None) {
@@ -204,17 +206,23 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 	zname := sqliteCString(tls, name)
 	sizep := tls.Alloc(8) // sqlite3_int64
 	flags := uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY)
+	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	data := sqlite3.Xsqlite3_serialize(tls, db, zname, sizep, flags)
 	if data == 0 {
 		flags &^= uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY)
 		data = sqlite3.Xsqlite3_serialize(tls, db, zname, sizep, flags)
 	}
+	call.end()
 	PyEval_RestoreThread(save)
 	size := uint64(libc.AtomicLoadNInt64(sizep, 0))
 	tls.Free(8)
 	libc.Xfree(tls, zname)
 	if data == 0 {
+		if _PyThreadState_CheckCancel(ts) != 0 {
+			// orochi: the cancellation of the Run ended the call.
+			return NULL
+		}
 		PyErr_Format(ts, asType(self.OperationalError), "unable to serialize '%s'", name)
 		return NULL
 	}
@@ -294,8 +302,10 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 	flags := uint32(sqlite3.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.SQLITE_DESERIALIZE_RESIZEABLE)
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
+	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_deserialize(tls, db, zname, bufptr, sqlite3.Tsqlite3_int64(size), sqlite3.Tsqlite3_int64(size), flags)
+	call.end()
 	PyEval_RestoreThread(save)
 	libc.Xfree(tls, zname)
 	if haveView {

@@ -324,8 +324,15 @@ func sqliteStmtReset(ts *ThreadState, s *sqliteStmtState) int32 {
 	}
 	tls := sqliteThreadTLS(ts)
 	st := sqliteStmtUse(s)
+	var call *sqliteCall
+	if ts.cancel != nil && sqlite3.Xsqlite3_stmt_busy(tls, st) != 0 {
+		// orochi: the end of a statement that has changed the database
+		// commits, which can wait for a lock.
+		call = sqliteBlock(ts, sqlite3.Xsqlite3_db_handle(tls, st))
+	}
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_reset(tls, st)
+	call.end()
 	PyEval_RestoreThread(save)
 	sqliteStmtUnuse(ts, s)
 	return rc
@@ -352,6 +359,16 @@ func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	if s.st == 0 {
 		return
 	}
+	var resetRc int32
+	if ts.cancel != nil && s.users == 0 {
+		// orochi: what can wait is done before the statement is gone, which
+		// can free the connection.
+		s.closing = false
+		resetRc = sqliteStmtReset(ts, s)
+		if s.st == 0 {
+			return // another thread finalized it meanwhile
+		}
+	}
 	if s.users > 0 {
 		s.closing = true
 		return
@@ -363,7 +380,7 @@ func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_finalize(tls, st)
 	PyEval_RestoreThread(save)
-	if rc != sqlite3.SQLITE_OK {
+	if rc != sqlite3.SQLITE_OK || resetRc != sqlite3.SQLITE_OK {
 		state := sqlite_get_state(ts)
 		PyErr_SetString(ts, asType(state.InternalError), "cannot finalize statement")
 		PyErr_FormatUnraisable(ts, "Exception ignored in stmt_dealloc()")
