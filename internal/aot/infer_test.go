@@ -115,7 +115,7 @@ func TestForms(t *testing.T) {
 		// Exceptions: what a handler assigns is not joined into the code after
 		// it, unless only handlers lead there.
 		{"try", "def f(d, k):\n    try:\n        x = 1\n        d[k]\n    except KeyError:\n        x = 'a'\n    return x\n", "f",
-			[]string{"GetItem(object, object) -> object generic", "Return(int)", "PushExcInfo(object) -> object leave", "LoadConst -> str generic", "Return(str)"}, "object"},
+			[]string{"GetItem(object, object) -> object generic", "Return(int)", "PushExcInfo(object) -> object leave", "LoadConst -> str", "Return(str)"}, "object"},
 		{"only-handler", "def f(d, k):\n    try:\n        return d[k]\n    except KeyError:\n        n = 5\n    n += 1\n    return n\n", "f",
 			[]string{"InplaceAdd(int, int) -> int", "Return(int)"}, "object"},
 		{"raise", "def f(a: int):\n    if a < 0:\n        raise ValueError('a')\n    return a\n", "f",

@@ -132,10 +132,22 @@ const (
 	// descriptor of the type, which nothing can replace. Only the Call reads
 	// it. Generated code holds nothing.
 	KindMethod
+	// KindStrIter is the iterator of a KindStr that GetIter made: the
+	// interpreter's str_iterator or str_ascii_iterator. Only ForIter reads
+	// it; its items are strs of one character. Generated code holds the str's
+	// Value and the index of the next character, -1 once the iterator is
+	// exhausted.
+	KindStrIter
+	// KindSlice is the slice that BuildSlice made of ints and None for the
+	// GetItem after it, the only instruction that reads it. Generated code
+	// holds the start, the stop and the step as ints, where a bound that is
+	// None is what stands for it (PySlice_Unpack). A register of the frame
+	// gets the slice of these ints, which selects the same items.
+	KindSlice
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindMethod
+const lastKind = KindSlice
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -163,6 +175,8 @@ var kindNames = [...]string{
 	KindOptional:   "optional",
 	KindSelf:       "self slot",
 	KindMethod:     "method",
+	KindStrIter:    "str iterator",
+	KindSlice:      "slice",
 }
 
 func (k Kind) String() string {
@@ -757,6 +771,10 @@ const (
 	// that the analysis found. The interpreter loads it again, which has no
 	// side effects.
 	StopAttrType
+	// StopStr (an operation of a str): the interpreter raises, since the
+	// result is too large, there is no memory for it, or an operand has a
+	// value that the operation does not take (a step of 0).
+	StopStr
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -797,6 +815,7 @@ var stopNames = [...]string{
 	StopBuiltinError:     "builtin raises",
 	StopAttr:             "attribute for the interpreter",
 	StopAttrType:         "attribute of another type",
+	StopStr:              "str operation raises",
 }
 
 func (k StopKind) String() string {

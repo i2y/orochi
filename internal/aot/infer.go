@@ -301,7 +301,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 		// These are for monitoring only.
 		flags &^= bytecode.InstrFlagJumpAfterTaken | bytecode.InstrFlagJumpAfterNotTaken
 	case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
-		bytecode.OpIs, bytecode.OpIsNot:
+		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn:
 		flags &^= bytecode.InstrFlagJumpAfter
 	}
 	if flags != 0 {
