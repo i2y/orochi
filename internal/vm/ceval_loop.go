@@ -128,6 +128,34 @@ const (
 	loopExitUnwind        // exit_unwind: leave the frame with the exception
 )
 
+// throwIntoFrame reports the events of the exception that gen.throw() raises
+// at pc in frame, and returns the way the loop goes on. aotError says that a
+// call of compiled code raised it instead (AOTContinueError, aot.go).
+//
+//go:noinline
+func throwIntoFrame(ts *ThreadState, frame *_PyInterpreterFrame, pc int, aotError bool) int {
+	if ts.monitoringActive {
+		ensureCodeInstrumentation(ts.interp, asCode(frame.fExecutable))
+		if !aotError {
+			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_THROW, pc)
+		}
+	}
+	if pc != 0 || aotError {
+		return loopError
+	}
+	// A generator that has not started raises at the POP_TOP after
+	// RETURN_GENERATOR, which no handler covers, not even the one that turns
+	// StopIteration into RuntimeError.
+	// orochi: neither instruction exists; the NOP of the first RESUME, which
+	// that handler covers, stands for them here.
+	if f := _PyFrame_GetFrameObject(frame); f != nil {
+		PyTraceBack_Here(ts, f)
+	}
+	monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc)
+	monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_UNWIND, pc)
+	return loopExitUnwind
+}
+
 // _PyEval_EvalFrameDefault is the interpreter loop. It runs frame, and the
 // Python frames it calls, until frame returns, yields or raises.
 func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bool) Value {
@@ -161,27 +189,11 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			_Py_LeaveRecursiveCallTstate(ts)
 			return NULL
 		}
-		_, _, regs, pc = loadFrame(frame)
-		if ts.monitoringActive {
-			ensureCodeInstrumentation(ts.interp, asCode(frame.fExecutable))
-			if !aotError {
-				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_THROW, pc)
-			}
-		}
 		mode = loopError
-		if pc == 0 && !aotError {
-			// A generator that has not started raises at the POP_TOP
-			// after RETURN_GENERATOR, which no handler covers, not even
-			// the one that turns StopIteration into RuntimeError.
-			// orochi: neither instruction exists; the NOP of the first
-			// RESUME, which that handler covers, stands for them here.
-			if f := _PyFrame_GetFrameObject(frame); f != nil {
-				PyTraceBack_Here(ts, f)
-			}
-			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc)
-			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_UNWIND, pc)
-			mode = loopExitUnwind
+		if frame.instrPtr == 0 || ts.monitoringActive {
+			mode = throwIntoFrame(ts, frame, frame.instrPtr, aotError)
 		}
+		_, _, regs, pc = loadFrame(frame)
 	} else {
 		// start_frame:
 		_, entryInstrs, r, atPC := loadFrame(frame)

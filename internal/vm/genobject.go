@@ -389,11 +389,20 @@ func gen_close_iter(ts *ThreadState, yf Value) int {
 // _PyGen_yf returns the subiterator that gen delegates to by yield from or
 // await, or NULL.
 func _PyGen_yf(gen *PyGenObject) Value {
+	yf := genYieldFromRegister(gen)
+	if yf.IsNULL() {
+		return yf
+	}
+	return virtualIterable(yf)
+}
+
+// genYieldFromRegister is _PyGen_yf without virtualIterable.
+func genYieldFromRegister(gen *PyGenObject) Value {
 	if gen.giFrameState == FRAME_SUSPENDED_YIELD_FROM {
 		frame := gen.iframe()
 		// orochi: the subiterator is in the register that the Yield the
 		// frame waits at names (CPython's top of the stack).
-		return virtualIterable(frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].C])
+		return frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].C]
 	}
 	return NULL
 }
@@ -459,11 +468,11 @@ func gen_close(ts *ThreadState, self Value) Value {
 	// orochi: the subiterator is in a frame register; take it before the
 	// state becomes FRAME_EXECUTING (CPython reads the frame stack after
 	// the transition).
-	yf := _PyGen_yf(gen)
+	yf := genYieldFromRegister(gen)
 	gen.giFrameState = FRAME_EXECUTING
 	err := 0
 	if !yf.IsNULL() {
-		err = gen_close_iter(ts, yf)
+		err = gen_close_iter(ts, virtualIterable(yf))
 	}
 	// orochi: CPython completes a generator that waits at a yield with no
 	// exception handler around it but its own without running it (its
@@ -565,10 +574,11 @@ func _gen_throw(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val
 	// orochi: the subiterator is in a frame register; take it before the
 	// state becomes FRAME_EXECUTING (CPython reads the frame stack after
 	// the transition).
-	yf := _PyGen_yf(gen)
+	yf := genYieldFromRegister(gen)
 	gen.giFrameState = FRAME_EXECUTING
 
 	if !yf.IsNULL() {
+		yf = virtualIterable(yf)
 		frame := gen.iframe()
 		var ret Value
 		if PyErr_GivenExceptionMatches(ts, typ, typeValue(PyExc_GeneratorExit)) && closeOnGenexit {
