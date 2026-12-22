@@ -20,6 +20,7 @@ package vm
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -35,6 +36,12 @@ type cuHoist struct {
 	user           int32
 	operand, count int
 	item           *cuItem // the instruction that it became, in the last run
+}
+
+// cuUse is the operand number operand of the instruction user.
+type cuUse struct {
+	user    int32
+	operand int
 }
 
 // cuPoint is a place between two instructions: before the hoist h of the
@@ -191,6 +198,7 @@ type cuTranslator struct {
 
 	// What the runs find.
 	hoists  map[int32][]*cuHoist
+	late    map[cuUse]bool // the copies that cannot come before their instruction
 	lifted  map[int32]bool
 	copied  map[int32]bool // the OpMoves to a local that keep the value on the stack
 	limit   map[int32]int  // the largest stack depths of the handlers
@@ -239,6 +247,10 @@ func isConditionalOp(op bytecode.Op) bool {
 // cuMaxRuns bounds the runs of the translation.
 const cuMaxRuns = 20
 
+// cuMaxSpareSearch bounds the search for the stacks of the spare handlers, each
+// of which looks at the instructions before it.
+const cuMaxSpareSearch = 1 << 24
+
 // stackProgram returns the program of in, or nil when it finds none.
 func stackProgram(in *codeUnitsInput, handlerAt []int32) *cuProgram {
 	if t := newTranslator(in, handlerAt); t != nil {
@@ -281,7 +293,7 @@ func newTranslator(in *codeUnitsInput, handlerAt []int32) *cuTranslator {
 		live: bytecode.LiveInRegisters(&bytecode.Code{Instrs: in.instrs, Handlers: handlers,
 			NRegs: in.nregs - len(in.kinds)}, len(in.kinds)),
 		regions: make([]*cuRegion, n), receiver: make(map[int32]int32),
-		hoists: make(map[int32][]*cuHoist), lifted: make(map[int32]bool), copied: make(map[int32]bool),
+		hoists: make(map[int32][]*cuHoist), late: make(map[cuUse]bool), lifted: make(map[int32]bool), copied: make(map[int32]bool),
 		limit: make(map[int32]int),
 	}
 	t.sends, t.notTaken = asyncForEnds(in)
@@ -326,6 +338,9 @@ func newTranslator(in *codeUnitsInput, handlerAt []int32) *cuTranslator {
 			r.spare, r.entered = t.newSpare(r), true
 			t.spares = append(t.spares, r.spare)
 		}
+	}
+	if n*len(t.spares) > cuMaxSpareSearch {
+		return nil
 	}
 	t.sortRegions()
 	return t
@@ -586,7 +601,11 @@ func (t *cuTranslator) loadPosition(pc, local int32, i, count int) bytecode.Posi
 	pos := t.in.positions[pc]
 	n := int32(0)
 	if v := t.in.names[local]; PyUnicode_Check(v) {
-		n = int32(len(asStr(v).goString()))
+		name := asStr(v).goString()
+		if strings.HasPrefix(name, ".") {
+			return pos // the iterable of a comprehension, which has no name
+		}
+		n = int32(len(name))
 	}
 	if pos.Line < 0 || pos.Col < 0 || pos.EndCol < 0 || pos.Line == pos.EndLine && pos.EndCol-pos.Col < n {
 		return pos
@@ -685,8 +704,8 @@ func (t *cuTranslator) take(ops ...cuOperand) cuPoint {
 			}
 			local := ops[i].reg
 			if local >= t.nl {
-				if j := t.find(local); j >= low {
-					continue // a copy of what is above
+				if j := t.find(local); j >= low || j >= 0 && t.late[cuUse{t.pc, i}] {
+					continue // a copy of what is above, or of what was made after it
 				} else if j < 0 {
 					local = t.boundTo(local)
 				}
@@ -1362,7 +1381,11 @@ func (t *cuTranslator) hoist(h *cuHoist) {
 	case h.local >= t.nl:
 		i := t.find(h.local)
 		if i < 0 {
-			t.fail("copy of a value that is not there")
+			// The value is made after this place, and the operand that begins
+			// here comes above it later: the instruction makes the copy.
+			t.hoists[t.pc] = slices.DeleteFunc(slices.Clone(t.hoists[t.pc]), func(o *cuHoist) bool { return o == h })
+			t.late[cuUse{h.user, h.operand}] = true
+			t.changed = true
 			return
 		}
 		h.item = t.emitAt(cpOpcode_COPY, int32(len(t.st.slots)-i), t.in.positions[h.user])
@@ -1410,7 +1433,16 @@ func (t *cuTranslator) enterRange(h *bytecode.Handler) {
 	stored := func(r int32) bool {
 		return ofHandler(r) || slices.Contains(reads, r) && !hasRegister(live, r)
 	}
-	for n > 0 && !slots[n-1].aux && slices.ContainsFunc(slots[n-1].regs, stored) && t.in.instrs[h.Target].Op != bytecode.OpCleanupThrow {
+	// wanted reports whether the handler reads a value that only the entry i of
+	// those up to it has.
+	wanted := func(i int) bool {
+		return slices.ContainsFunc(slots[i].regs, func(r int32) bool {
+			return !ofHandler(r) && hasRegister(live, r) &&
+				!slices.ContainsFunc(slots[:i], func(o cuSlot) bool { return slices.Contains(o.regs, r) })
+		})
+	}
+	for n > 0 && !slots[n-1].aux && slices.ContainsFunc(slots[n-1].regs, stored) && !wanted(n-1) &&
+		t.in.instrs[h.Target].Op != bytecode.OpCleanupThrow {
 		n--
 	}
 	depth, ok := t.depth[h.Target]

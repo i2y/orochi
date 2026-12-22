@@ -615,12 +615,12 @@ func TestCodeUnitsOperands(t *testing.T) {
 			}
 			if p == nil {
 				simple++
-				reason := "too large"
+				reason, pc := "too large", int32(0)
 				if tr != nil {
-					reason = tr.why
+					reason, pc = tr.why, tr.pc
 				}
 				if why[reason]++; why[reason] <= 3 {
-					t.Logf("%s: %s, line %d: no program: %s at %d", file, co.coQualname.goString(), co.coFirstlineno, reason, tr.pc)
+					t.Logf("%s: %s, line %d: no program: %s at %d", file, co.coQualname.goString(), co.coFirstlineno, reason, pc)
 				}
 				return
 			}
@@ -635,6 +635,71 @@ func TestCodeUnitsOperands(t *testing.T) {
 	t.Log(why)
 	if simple != 0 {
 		t.Errorf("%d of %d code objects have no program", simple, objects)
+	}
+}
+
+// TestCodeUnitsProgramFound checks code whose handler or operand has a value of
+// the stack under two registers, or under others that began before it.
+func TestCodeUnitsProgramFound(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, src := range []string{
+		"def f(x):\n try: x()\n except* A as e: x(e)\n except* D: x = 1\n else: x()\n return x\n",
+		"def f(x):\n try: x()\n except* A as e: x(e)\n except* D: y = 1\n",
+		"def f(x):\n match x:\n  case {'a': 1, **k}: return k\n",
+		"def f(x):\n match x:\n  case {'a': [1, *r], **k} if r: return k\n",
+	} {
+		module := Py_CompileStringExFlags(ts, []byte(src), "f", Py_file_input, nil, -1)
+		if module.IsNULL() {
+			t.Fatal(marshalTestError(ts))
+		}
+		walkTestCodeObjects(asCode(module), func(co *PyCodeObject) {
+			in := co.unitsInput()
+			p := stackProgram(in, in.handlerAt())
+			if p == nil {
+				t.Errorf("no program for\n%s", src)
+				return
+			}
+			for _, wrong := range checkOperands(in, p) {
+				t.Errorf("%s\n%s", wrong, src)
+			}
+		})
+	}
+}
+
+// TestCodeUnitsIterableLine checks the line of the load of the iterable of a
+// generator expression that is written over more than one line.
+func TestCodeUnitsIterableLine(t *testing.T) {
+	checkSameAsCPython(t, `
+import dis
+src = """def f(a):
+    return sum(
+        1 for c in g(
+            a,
+            a[1:]
+        )
+    )
+"""
+c = compile(src, "f", "exec").co_consts[0].co_consts
+for c in c:
+    if hasattr(c, "co_code"):
+        dis.dis(c)
+        print(list(c.co_lines()), list(dis.findlinestarts(c)), list(c.co_positions())[:8])
+`)
+}
+
+// TestCodeUnitsManyTries checks that a function with thousands of try statements
+// in which nothing raises gets its units in a short time.
+func TestCodeUnitsManyTries(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	src := "def f(x):\n for i in x:\n" + strings.Repeat("  try: pass\n  except E as e: x(e)\n  finally: x = 3\n", 1400)
+	module := asCode(Py_CompileStringExFlags(ts, []byte(src), "f", Py_file_input, nil, -1))
+	co := asCode(module.coConsts.ObItem[0])
+	in := co.unitsInput()
+	if newTranslator(in, in.handlerAt()) != nil {
+		t.Error("the search for the stacks of the handlers has no bound")
+	}
+	if co.units().len() == 0 {
+		t.Error("no units")
 	}
 }
 
