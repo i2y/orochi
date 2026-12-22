@@ -271,7 +271,7 @@ func TestPosixLoginName(t *testing.T) {
 
 	// The name with its NUL must fit.
 	if uid, ok := loginuid(loginuid_path); ok {
-		if pw, found := posix_getpwuid_r(uid); found {
+		if pw, found := posix_getpwuid_r(nil, uid); found {
 			n := len(pw.pwName)
 			b := bytes.Repeat([]byte{'z'}, n+1)
 			if r := getlogin_r(b); r != 0 || charbuf_str(b) != pw.pwName || b[n] != 0 {

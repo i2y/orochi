@@ -127,7 +127,7 @@ var pwd_endpwent_trampoline_addr uintptr
 // posix_getpwuid_r is libSystem's getpwuid_r: the entry of uid, with
 // found false when there is none. orochi: the buffer is a Go slice that
 // the ERANGE growth reallocates, as CPython's loop does.
-func posix_getpwuid_r(uid uint32) (p *pwdEntry, found bool) {
+func posix_getpwuid_r(ts *ThreadState, uid uint32) (p *pwdEntry, found bool) {
 	bufsize := 1024 // DEFAULT_BUFFER_SIZE
 	for {
 		buf := make([]byte, bufsize)
@@ -156,7 +156,7 @@ func posix_getpwuid_r(uid uint32) (p *pwdEntry, found bool) {
 
 // posix_getpwnam_r is libSystem's getpwnam_r: the entry of name, with
 // found false when there is none.
-func posix_getpwnam_r(name string) (p *pwdEntry, found bool) {
+func posix_getpwnam_r(ts *ThreadState, name string) (p *pwdEntry, found bool) {
 	nameBuf := append([]byte(name), 0)
 	bufsize := 1024 // DEFAULT_BUFFER_SIZE
 	for {
@@ -189,7 +189,7 @@ func posix_getpwnam_r(name string) (p *pwdEntry, found bool) {
 // the directory. orochi: the static struct passwd that getpwent returns
 // is copied into a Go entry before the next call, as mkpwent copies the
 // strings in C.
-func posix_getpwent_all() []*pwdEntry {
+func posix_getpwent_all(ts *ThreadState) []*pwdEntry {
 	// orochi: libSystem keeps the iteration of getpwent in thread-local
 	// storage, so the goroutine must not migrate between the calls.
 	runtime.LockOSThread()

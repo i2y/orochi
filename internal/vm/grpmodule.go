@@ -124,7 +124,7 @@ func grp_getgrgid_impl(ts *ThreadState, module, id Value) Value {
 	// HAVE_GETGRGID_R is set on darwin and linux: the platform files
 	// have the reentrant lookups.
 	_save := PyEval_SaveThread(ts)
-	p, found := posix_getgrgid_r(gid)
+	p, found := posix_getgrgid_r(ts, gid)
 	PyEval_RestoreThread(_save)
 	if !found {
 		gidObj := _PyLong_FromGid(gid)
@@ -188,7 +188,7 @@ func grp_getgrnam_impl(ts *ThreadState, module, name Value) Value {
 	}
 	// HAVE_GETGRNAM_R is set on darwin and linux.
 	_save = PyEval_SaveThread(ts)
-	p, found = posix_getgrnam_r(nameChars)
+	p, found = posix_getgrnam_r(ts, nameChars)
 	PyEval_RestoreThread(_save)
 	if !found {
 		PyErr_Format(ts, PyExc_KeyError,
@@ -238,7 +238,7 @@ func grp_getgrall_impl(ts *ThreadState, module Value) Value {
 		return NULL
 	}
 
-	for _, p := range posix_getgrent_all() {
+	for _, p := range posix_getgrent_all(ts) {
 		v := mkgrent(ts, module, p)
 		if v.IsNULL() || PyList_Append(ts, d, v) != 0 {
 			return NULL

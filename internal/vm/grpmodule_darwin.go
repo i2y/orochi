@@ -69,7 +69,7 @@ var grp_endgrent_trampoline_addr uintptr
 // posix_getgrgid_r is libSystem's getgrgid_r: the entry of gid, with
 // found false when there is none. orochi: the buffer is a Go slice that
 // the ERANGE growth reallocates, as CPython's loop does.
-func posix_getgrgid_r(gid uint32) (p *grpEntry, found bool) {
+func posix_getgrgid_r(ts *ThreadState, gid uint32) (p *grpEntry, found bool) {
 	bufsize := 1024 // DEFAULT_BUFFER_SIZE
 	for {
 		buf := make([]byte, bufsize)
@@ -98,7 +98,7 @@ func posix_getgrgid_r(gid uint32) (p *grpEntry, found bool) {
 
 // posix_getgrnam_r is libSystem's getgrnam_r: the entry of name, with
 // found false when there is none.
-func posix_getgrnam_r(name string) (p *grpEntry, found bool) {
+func posix_getgrnam_r(ts *ThreadState, name string) (p *grpEntry, found bool) {
 	nameBuf := append([]byte(name), 0)
 	bufsize := 1024 // DEFAULT_BUFFER_SIZE
 	for {
@@ -131,7 +131,7 @@ func posix_getgrnam_r(name string) (p *grpEntry, found bool) {
 // the directory. orochi: the static struct group that getgrent returns
 // is copied into a Go entry before the next call, as mkgrent copies the
 // strings in C.
-func posix_getgrent_all() []*grpEntry {
+func posix_getgrent_all(ts *ThreadState) []*grpEntry {
 	// orochi: libSystem keeps the iteration of getgrent in thread-local
 	// storage, so the goroutine must not migrate between the calls.
 	runtime.LockOSThread()
