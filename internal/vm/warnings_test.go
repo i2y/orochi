@@ -1019,7 +1019,8 @@ func TestWarningsContext(t *testing.T) {
 // TestWarningsSourceLine checks the line of the source file that
 // show_warning writes under a warning (with _Py_DisplaySourceLine): without
 // its indentation, from a file with a coding cookie, and none for lines that
-// the file does not have or for a directory.
+// the file does not have or for a directory. show_warning reads the file with
+// the module io, so the program runs in an interpreter with the import system.
 func TestWarningsSourceLine(t *testing.T) {
 	dir := t.TempDir()
 	mod := filepath.Join(dir, "mod.py")
@@ -1030,21 +1031,17 @@ func TestWarningsSourceLine(t *testing.T) {
 	if err := os.WriteFile(latin, []byte("# -*- coding: latin-1 -*-\nx = \"\xe9t\xe9\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var steps []warnStep
+	var src strings.Builder
+	src.WriteString(warnPrelude)
 	add := func(text, filename string, lineno int) {
-		steps = append(steps, warnStep{
-			fmt.Sprintf("_warnings.warn_explicit(%q, UserWarning, %q, %d)", text, filename, lineno),
-			func(w *warnTest) string {
-				return w.result(w.warnExplicit(text, PyExc_UserWarning, filename, lineno))
-			},
-		})
+		fmt.Fprintf(&src, "step(lambda: _warnings.warn_explicit(%q, UserWarning, %q, %d))\n", text, filename, lineno)
 	}
 	for _, n := range []int{1, 2, 3, 4, 5, 6, 0, -1} {
 		add(fmt.Sprintf("m%d", n), mod, n)
 	}
 	add("lat", latin, 2)
 	add("dir", dir, 1)
-	runWarnSteps(t, steps)
+	checkSameAsCPython(t, src.String())
 }
 
 // TestWarningsLoaderSource checks the source lines that warn_explicit

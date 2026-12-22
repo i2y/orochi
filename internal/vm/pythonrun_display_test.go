@@ -274,14 +274,16 @@ const displayTracebackModule = "# -*- coding: latin-1 -*-\r\n" +
 // TestDisplayTraceback compares the printing of tracebacks, with the
 // lines of their source files, with CPython's: the source file found by
 // its path and through sys.path, its coding cookie, recursion,
-// sys.tracebacklimit, and lines that are not in the file.
+// sys.tracebacklimit, and lines that are not in the file. The interpreter
+// reads the source files with the module io, so the program runs in one with
+// the import system.
 func TestDisplayTraceback(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "mod.py")
 	if err := os.WriteFile(path, []byte(displayTracebackModule), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	want := runCPython(t, cpythonDisplaySetup+fmt.Sprintf(`import types
+	checkSameAsCPython(t, cpythonDisplaySetup+fmt.Sprintf(`import types
 d = %q
 path = d + '/mod.py'
 sys.path.insert(0, d)
@@ -310,63 +312,6 @@ for fn in (path, 'mod.py'):
         sys.__excepthook__(OSError, x, types.TracebackType(None, frame, 0, lineno))
         print('--')
 `, dir))
-
-	st := newDisplayTestState(t)
-	ts := st.ts
-	b := func(name string) Value { return st.builtin(t, name) }
-	exc := func(typ string, args ...Value) Value { return st.call(t, b(typ), args...) }
-	show := func(e Value) {
-		mustOK(t, ts, sysCall(ts, "__excepthook__", []Value{typeValue(Py_TYPE(e)), e, PyException_GetTraceback(e)}))
-		st.writeOut(t, "--\n")
-	}
-	withTB := func(e Value, entries ...tbEntry) Value {
-		if PyException_SetTraceback(ts, e, testTraceback(t, ts, entries...)) < 0 {
-			t.Fatal(formatExceptionForPanic(ts))
-		}
-		return e
-	}
-	syspath := PyList_New(0).value()
-	PyList_Append(ts, syspath, ustr(dir))
-	if PySys_SetObject(ts, "path", syspath) < 0 {
-		t.Fatal(formatExceptionForPanic(ts))
-	}
-	var names []string
-	for _, fn := range []string{path, "mod.py"} {
-		frame := func(name string) *PyFrameObject { return testFrame(ts, fn, name) }
-		chainF, innerF, tabF, ffF, recF := frame("chain"), frame("inner"), frame("tab"), frame("ff"), frame("rec")
-
-		v := withTB(exc("ValueError", ustr("café")), tbEntry{chainF, 6}, tbEntry{innerF, 3})
-		k := withTB(exc("KeyError", ustr("k")), tbEntry{chainF, 8})
-		if PyObject_SetAttrString(ts, k, "__context__", v) < 0 || PyObject_SetAttrString(ts, k, "__cause__", v) < 0 {
-			t.Fatal(formatExceptionForPanic(ts))
-		}
-		show(k)
-		show(withTB(exc("KeyError", ustr("tab")), tbEntry{tabF, 10}))
-		show(withTB(exc("TypeError", ustr("ff")), tbEntry{ffF, 12}))
-		recTB := []tbEntry{{recF, 15}, {recF, 15}, {recF, 15}, {recF, 15}, {recF, 15}, {recF, 15}, {recF, 16}}
-		e := withTB(exc("RuntimeError", ustr("bottom")), recTB...)
-		show(e)
-		names = append(names, fn+" chain", fn+" tab", fn+" ff", fn+" rec")
-		for _, limit := range []Value{MakeInt(2), MakeInt(0), MakeInt(-5), ustr("x")} {
-			if PySys_SetObject(ts, "tracebacklimit", limit) < 0 {
-				t.Fatal(formatExceptionForPanic(ts))
-			}
-			show(e)
-			names = append(names, fn+" tracebacklimit="+reprOf(t, ts, limit))
-		}
-		if PySys_SetObject(ts, "tracebacklimit", NULL) < 0 {
-			t.Fatal(formatExceptionForPanic(ts))
-		}
-		for _, lineno := range []int{999, 0} {
-			x := exc("OSError", MakeInt(2), ustr("nope"))
-			tb := testTraceback(t, ts, tbEntry{tabF, lineno})
-			mustOK(t, ts, sysCall(ts, "__excepthook__", []Value{b("OSError"), x, tb}))
-			st.writeOut(t, "--\n")
-			names = append(names, fmt.Sprintf("%s line %d", fn, lineno))
-		}
-	}
-	st.flush(t)
-	compareSegments(t, names, st.stdout.String(), want)
 }
 
 // TestSystemExitStatus compares the exit status and the output of a

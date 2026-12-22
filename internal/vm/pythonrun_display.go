@@ -18,22 +18,18 @@
 // for faulthandler and fatal errors (_Py_DumpTraceback and the rest of the
 // second half of traceback.c), which other files translate where needed.
 // PyErr_FormatUnraisable and PyErr_WriteUnraisable of errors.c, which
-// call format_unraisable_v, are errors.go's. The io module does not exist
-// yet: display_source_line reads the source file with os.ReadFile (see
-// there). C's stdout and stderr are the run's streams (sysConfigStdout,
-// sysConfigStderr of sysmodule.go).
+// call format_unraisable_v, are errors.go's. C's stdout
+// and stderr are the run's streams (sysConfigStdout, sysConfigStderr of
+// sysmodule.go).
 
 package vm
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"runtime"
 	"strings"
-	"syscall"
 
 	"github.com/i2y/orochi/internal/tokenizer"
 )
@@ -689,37 +685,17 @@ var MAXPATHLEN = func() int {
 	return 4096
 }()
 
-// display_read_file returns the contents of the file filename, whose name in
-// the file system encoding is path, or ok false.
-//
-// orochi: it stands for io.open(filename, "rb") and the reads of the file,
-// and raises the audit event of io.open: a hook that refuses it hides the
-// source line.
-func display_read_file(ts *ThreadState, filename Value, path string) (result []byte, ok bool) {
-	if filename.IsNULL() ||
-		PySys_Audit(ts, "open", filename, PyUnicode_FromString("r"), MakeInt(int64(os.O_RDONLY|syscall.O_CLOEXEC))) < 0 {
-		PyErr_Clear(ts)
-		return nil, false
-	}
-	result, err := sandboxReadFile(ts, path)
-	return result, err == nil
-}
-
 // _Py_FindSourceFile looks for the file named by the last component of
-// filename in the directories of sys.path, and returns its contents, or
-// ok false.
-//
-// orochi: it returns the bytes of the file (display_read_file), where
-// CPython returns the file opened with io.open(namebuf, "rb"): see
-// display_source_line.
-func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int) (result []byte, ok bool) {
+// filename in the directories of sys.path, and returns the file opened with
+// the open function of the module io, or NULL.
+func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int, io_ Value) Value {
 	var npath int
-	var syspath Value
+	var syspath, open Value
 
 	filebytes := PyUnicode_EncodeFSDefault(ts, filename)
 	if filebytes.IsNULL() {
 		PyErr_Clear(ts)
-		return nil, false
+		return NULL
 	}
 	filepath := PyBytes_AS_STRING(filebytes)
 	if i := strings.IndexByte(filepath, 0); i >= 0 {
@@ -735,13 +711,17 @@ func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int) (result []
 
 	if _PySys_GetOptionalAttr(ts, _Py_ID.path.value(), &syspath) < 0 {
 		PyErr_Clear(ts)
-		return nil, false
+		return NULL
 	}
 	if syspath.IsNULL() || !PyList_Check(syspath) {
-		return nil, false
+		return NULL
 	}
 	npath = PyList_Size(ts, syspath)
 
+	open = PyObject_GetAttr(ts, io_, _Py_ID.open.value())
+	if open.IsNULL() {
+		return NULL
+	}
 	for i := 0; i < npath; i++ {
 		v := PyList_GetItem(ts, syspath, i)
 		if v.IsNULL() {
@@ -769,12 +749,17 @@ func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int) (result []
 		}
 		namebuf += tail
 
-		// io.open(namebuf, "rb")
-		if binary, ok := display_read_file(ts, PyUnicode_DecodeFSDefaultAndSize(ts, namebuf), namebuf); ok {
-			return binary, true
+		// orochi: C's format "s" decodes namebuf from UTF-8, which the file
+		// system encoding is.
+		if name := PyUnicode_FromString(namebuf); !name.IsNULL() {
+			binary := PyObject_CallFunctionObjArgs(ts, open, name, PyUnicode_FromString("rb"))
+			if !binary.IsNULL() {
+				return binary
+			}
 		}
+		PyErr_Clear(ts)
 	}
-	return nil, false
+	return NULL
 }
 
 /* Writes indent spaces. Returns 0 on success and non-zero on failure.
@@ -800,21 +785,12 @@ func _Py_WriteIndent(ts *ThreadState, indent int, f Value) int {
 // the count of the characters of indentation removed minus indent, and
 // *line the line read.
 //
-// orochi: the io module is not translated: the file is read whole with
-// os.ReadFile, where CPython opens it with io.open(filename, "rb") and
-// reads its lines with an io.TextIOWrapper with the encoding of its coding
-// cookie (UTF-8 by default) and universal newlines. The lines are split
-// in the bytes at "\n", "\r\n" and "\r", which the encodings that
-// PyUnicode_Decode knows (UTF-8, ASCII and Latin-1) keep as they are, and
-// decoded up to line lineno; an encoding that the codec registry would
-// give shows no line, as an unknown encoding does in CPython, and a
-// decoding error after line lineno, in the part of the file that
-// TextIOWrapper decodes with it, does not make the line fail.
+// orochi: C looks for the coding cookie in the file descriptor of the file
+// and seeks back to its start; here the file's own read and seek do it.
 func display_source_line(ts *ThreadState, f, filename Value, lineno int, indent int, truncation *int, line *Value) int {
 	var i int
 	var found_encoding, encoding string
-	var binary []byte
-	var lineobj Value
+	var io_, binary, data, fob, lineobj Value
 
 	/* open the file */
 	if filename.IsNULL() {
@@ -834,60 +810,61 @@ func display_source_line(ts *ThreadState, f, filename Value, lineno int, indent 
 		}
 	}
 
-	// binary = io.open(filename, "rb"), which encodes the name with the
-	// file system encoding.
-	ok := false
-	if filebytes := PyUnicode_EncodeFSDefault(ts, filename); filebytes.IsNULL() {
-		PyErr_Clear(ts)
-	} else {
-		binary, ok = display_read_file(ts, filename, PyBytes_AS_STRING(filebytes))
+	io_ = PyImport_ImportModule(ts, "io")
+	if io_.IsNULL() {
+		return -1
 	}
-	if !ok {
-		binary, ok = _Py_FindSourceFile(ts, filename, MAXPATHLEN+1)
-		if !ok {
+
+	binary = PyObject_CallMethodObjArgs(ts, io_, _Py_ID.open.value(), filename, PyUnicode_FromString("rb"))
+	if binary.IsNULL() {
+		PyErr_Clear(ts)
+
+		binary = _Py_FindSourceFile(ts, filename, MAXPATHLEN+1, io_)
+		if binary.IsNULL() {
 			return -1
 		}
 	}
 
 	/* use the right encoding to decode the file as unicode */
-	found_encoding = tokenizer.FindEncodingFilename(bytes.NewReader(binary), fn.goString(), newFrontEnd(ts))
+	if PyObject_AsFileDescriptor(ts, binary) < 0 {
+		return 0
+	}
+	data = PyObject_CallMethodNoArgs(ts, binary, _Py_ID.read.value())
+	if data.IsNULL() || !PyBytes_Check(data) {
+		return 0
+	}
+	found_encoding = tokenizer.FindEncodingFilename(strings.NewReader(PyBytes_AS_STRING(data)), fn.goString(), newFrontEnd(ts))
+	if found_encoding == "" {
+		PyErr_Clear(ts)
+	}
 	encoding = found_encoding
 	if encoding == "" {
 		encoding = "utf-8"
 	}
-	// fob = io.TextIOWrapper(binary, encoding), which fails for an encoding
-	// that has no codec. orochi: the codecs are PyUnicode_Decode's, which
-	// decode a line feed in each encoding they know.
-	if PyUnicode_Decode(ts, "\n", cstr(encoding), cstr("strict")).IsNULL() {
+	/* Reset position */
+	if PyObject_CallMethodOneArg(ts, binary, _Py_ID.seek.value(), PyLong_FromLong(0)).IsNULL() {
+		return 0
+	}
+	fob = PyObject_CallMethodObjArgs(ts, io_, _Py_ID.TextIOWrapper.value(), binary, PyUnicode_FromString(encoding))
+	if fob.IsNULL() {
 		PyErr_Clear(ts)
+
+		if PyObject_CallMethodNoArgs(ts, binary, _Py_ID.close.value()).IsNULL() {
+			PyErr_Clear(ts)
+		}
 		return 0
 	}
 
 	/* get the line number lineno */
-	rest := binary
 	for i = 0; i < lineno; i++ {
-		lineobj = NULL
-		if len(rest) == 0 {
-			// PyFile_GetLine raises EOFError at the end of the file.
-			break
-		}
-		end := bytes.IndexAny(rest, "\r\n")
-		var raw []byte
-		if end < 0 {
-			raw, rest = rest, nil
-		} else {
-			raw = rest[:end]
-			if rest[end] == '\r' && end+1 < len(rest) && rest[end+1] == '\n' {
-				rest = rest[end+2:]
-			} else {
-				rest = rest[end+1:]
-			}
-		}
-		lineobj = PyUnicode_Decode(ts, string(raw), cstr(encoding), cstr("strict"))
+		lineobj = PyFile_GetLine(ts, fob, -1)
 		if lineobj.IsNULL() {
 			PyErr_Clear(ts)
 			break
 		}
+	}
+	if PyObject_CallMethodNoArgs(ts, fob, _Py_ID.close.value()).IsNULL() {
+		PyErr_Clear(ts)
 	}
 	if lineobj.IsNULL() || !PyUnicode_Check(lineobj) {
 		return -1

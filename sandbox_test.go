@@ -586,6 +586,19 @@ def tb():
     except ValueError:
         return traceback.format_exc().count('raise ValueError')
 t('traceback lines', tb)
+def fallback(f, word):
+    # the interpreter's own traceback, which it writes when the traceback module cannot
+    import io
+    old, sys.stderr, sys.modules['traceback'] = sys.stderr, io.StringIO(), None
+    try:
+        try:
+            f()
+        except Exception as e:
+            sys.__excepthook__(type(e), e, e.__traceback__)
+        return word in sys.stderr.getvalue()
+    finally:
+        sys.stderr, sys.modules['traceback'] = old, traceback
+t('fallback traceback lines', lambda: fallback(__import__('pkg').f, 'raise ValueError'))
 `)
 	checkLines(t, got, `
 		tempdir: ok True
@@ -599,6 +612,7 @@ t('traceback lines', tb)
 		import site: ok 'pkg'
 		import out: ModuleNotFoundError
 		traceback lines: ok 1
+		fallback traceback lines: ok True
 	`)
 }
 
@@ -620,6 +634,19 @@ def src_line():
     except ZeroDivisionError:
         return 'SECRET' in traceback.format_exc()
 t('traceback line', src_line)
+def fallback(f, word):
+    # the interpreter's own traceback, which it writes when the traceback module cannot
+    import io
+    old, sys.stderr, sys.modules['traceback'] = sys.stderr, io.StringIO(), None
+    try:
+        try:
+            f()
+        except Exception as e:
+            sys.__excepthook__(type(e), e, e.__traceback__)
+        return word in sys.stderr.getvalue()
+    finally:
+        sys.stderr, sys.modules['traceback'] = old, traceback
+t('fallback traceback line', lambda: fallback(lambda: exec(compile('1/0', OUT + '/src.py', 'exec')), 'SECRET'))
 def syntax():
     try:
         compile('return 1', OUT + '/src.py', 'exec')
@@ -633,6 +660,7 @@ t('tz name', lambda: (time.tzset(), time.tzname)[1])
 `)
 	checkLines(t, got, `
 		traceback line: ok False
+		fallback traceback line: ok False
 		syntax text: ok None
 		tz: ok ('UTC', 'UTC')
 		tz name: ok ('UTC', 'UTC')
