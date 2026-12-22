@@ -914,6 +914,17 @@ func _PyEval_ExceptionGroupMatch(ts *ThreadState, frame *_PyInterpreterFrame, ex
 			return -1
 		}
 
+		// orochi: C does not check that an overridden split() returned
+		// exceptions. Anything else is a TypeError here.
+		for _, item := range asTuple(pair).ObItem[:2] {
+			if !Is(item, Py_None) && !PyExceptionInstance_Check(item) {
+				PyErr_Format(ts, PyExc_TypeError,
+					"%.200s.split must return a tuple of exceptions or None, not %.200s",
+					Py_TYPE(excValue).TpName, Py_TYPE(item).TpName)
+				return -1
+			}
+		}
+
 		*match = asTuple(pair).ObItem[0]
 		*rest = asTuple(pair).ObItem[1]
 		return 0
