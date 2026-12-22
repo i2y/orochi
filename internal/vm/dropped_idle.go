@@ -11,7 +11,9 @@
 // other finalizers wait for a thread of the program. Its collections have a
 // budget of CPU time of their own, which the interpreters of the process
 // share, as those that wait are not limited by the processors. A program that
-// closes what it opens has none.
+// waits all the time has one, and one that wakes up again and again has them at
+// longer and longer intervals while they find nothing and it opens nothing. A
+// program that closes what it opens has none.
 
 package vm
 
@@ -24,9 +26,16 @@ import (
 
 const (
 	// idleDelay is the time after which idleCollector looks at the threads.
-	idleDelay = 50 * time.Millisecond
+	idleDelay = 100 * time.Millisecond
 	idleBurst = 20 * time.Millisecond
-	idleShare = 50 // a fiftieth
+	idleShare = 100 // a hundredth
+
+	// idleQuiet is the longest time between two collections that find nothing,
+	// or idleQuietCost times the CPU time of the last one, when that is more.
+	idleQuiet     = 10 * time.Second
+	idleQuietCost = 200
+	// idleRecheck is the time between two looks at the threads meanwhile.
+	idleRecheck = 200 * time.Millisecond
 )
 
 // idleBudget bounds the collections of all idleCollectors.
@@ -47,8 +56,22 @@ type idleCollector struct {
 	running, stopped bool
 
 	// seq is the number of the newest object of the registry that a collection
-	// of this file has seen. The GIL guards it.
+	// of this file has seen. The GIL guards it, and the next two.
 	seq uint64
+	// next is the time of the next collection, and quiet how long it was after
+	// the last one, when that has found nothing to close.
+	next  time.Time
+	quiet time.Duration
+
+	// collections counts the collections, for tests.
+	collections atomic.Uint64
+}
+
+// opened is called with the GIL when the program made an object that
+// idleDropped reports.
+func (c *idleCollector) opened(interp *Interpreter) {
+	c.next, c.quiet = time.Time{}, 0
+	c.arm(interp, idleDelay)
 }
 
 // active is called when ts takes the GIL.
@@ -105,14 +128,19 @@ func (c *idleCollector) run(interp *Interpreter) {
 		if !c.watch.Load() {
 			return
 		}
+		if wait := time.Until(c.next); wait > 0 {
+			c.arm(interp, min(wait, idleRecheck))
+			return
+		}
 		idleBudget.mu.Lock()
-		collect = idleBudget.allows(idleBurst, idleShare)
+		collect = idleBudget.allows(time.Now(), idleBurst, idleShare)
 		idleBudget.mu.Unlock()
 		if !collect {
 			c.arm(interp, time.Second)
 			return
 		}
 		c.seq = interp.fin.nextSeq
+		c.next = time.Now() // opened clears it
 		python_sweep_all_frames(ts)
 	})
 	if !collect {
@@ -125,9 +153,21 @@ func (c *idleCollector) run(interp *Interpreter) {
 	idleBudget.mu.Lock()
 	idleBudget.left -= took
 	idleBudget.mu.Unlock()
+	c.collections.Add(1)
 	c.attached(interp, func(ts *ThreadState) {
-		interp.fin.runQueueNative(ts)
+		if interp.fin.runQueueNative(ts) > 0 || c.next.IsZero() {
+			c.next, c.quiet = time.Time{}, 0
+			return
+		}
+		c.quiet = idlePause(c.quiet, took)
+		c.next = time.Now().Add(c.quiet)
 	})
+}
+
+// idlePause returns the time to the next collection after one that found
+// nothing and took the CPU time cost. last is the time before that one.
+func idlePause(last, cost time.Duration) time.Duration {
+	return min(max(2*last, idleDelay), max(idleQuiet, idleQuietCost*cost))
 }
 
 // attached calls f with the GIL, on a thread state of its own.

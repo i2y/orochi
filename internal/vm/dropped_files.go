@@ -61,7 +61,7 @@ func fileWriterOpened(ts *ThreadState, self *fileio) {
 	w.holderSeq, w.rawHolders.seq = w.seq, w.seq
 	set.list = append(set.list, w)
 	self.writer = w
-	fs.idle.arm(ts.interp, idleDelay)
+	fs.idle.opened(ts.interp)
 	if !self.closefd {
 		fs.sharedFds = true
 	}
@@ -169,7 +169,7 @@ func (d *droppedState) noteSocket(ts *ThreadState, s *Object) {
 		d.compactSockets()
 	}
 	d.sockets = append(d.sockets, weak.Make(s))
-	d.idle.arm(ts.interp, idleDelay)
+	d.idle.opened(ts.interp)
 }
 
 // nativeFinalizer reports whether the finalizer of o runs no Python code: o is

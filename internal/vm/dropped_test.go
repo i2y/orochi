@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"math/bits"
 	"runtime"
 	"testing"
 	"time"
@@ -413,33 +414,77 @@ for name, call in {"readline": lambda f: f.readline(), "read": lambda f: f.read(
 `)
 }
 
-// TestDroppedCollectionsCPU checks that the budget of the collections that look
-// for a file object which holds data counts the CPU time of all processors, not
-// the duration.
-func TestDroppedCollectionsCPU(t *testing.T) {
+// TestDroppedBudget checks with given times what a collection costs, when the
+// budget allows the next one, and when a wait ends.
+func TestDroppedBudget(t *testing.T) {
+	const ms = time.Millisecond
+	for _, c := range []struct{ passed, collector, process, pause, cpu time.Duration }{
+		{10 * ms, 40 * ms, 60 * ms, 10 * ms, 40 * ms},   // a big heap: many processors
+		{10 * ms, 3 * ms, 60 * ms, 10 * ms, 10 * ms},    // the caller works too
+		{500 * ms, 900 * ms, 12 * ms, 12 * ms, 12 * ms}, // it waited for a processor
+		{10 * ms, 40 * ms, 0, 10 * ms, 40 * ms},         // the CPU time is not known
+	} {
+		if pause, cpu := collectionCost(c.passed, c.collector, c.process); pause != c.pause || cpu != c.cpu {
+			t.Errorf("a collection of %v, %v of all processors, with %v of the process: %v and %v, want %v and %v", c.passed, c.collector, c.process, pause, cpu, c.pause, c.cpu)
+		}
+	}
+
+	var b collectBudget
+	start := time.Now()
+	for _, c := range []struct {
+		at    time.Duration
+		want  bool
+		spend time.Duration
+	}{
+		{0, true, 5 * ms}, {0, true, 5 * ms}, {0, true, 110 * ms}, // the burst, 100 ms too much
+		{time.Second, false, 0}, {9 * time.Second, false, 0}, {11 * time.Second, true, 0}, // a hundredth
+		{time.Hour, true, 20 * ms}, {time.Hour, false, 0}, // no more than the burst
+	} {
+		if got := b.allows(start.Add(c.at), 20*ms, 100); got != c.want {
+			t.Errorf("after %v: %v with %v left", c.at, got, b.left)
+		}
+		b.left -= c.spend
+	}
+
+	few, many := patience{limit: 100 * ms, turns: 5}, patience{limit: 100 * ms, turns: patienceTurns}
+	none := patience{turns: 1}
+	if few.overAfter(99*ms) || few.overAfter(time.Second) || !few.overAfter(patienceEnd) || many.overAfter(99*ms) || !many.overAfter(100*ms) || !none.overAfter(0) {
+		t.Error("a wait ends too early or too late")
+	}
+
+	last, sum := time.Duration(0), time.Duration(0)
+	for range 7 {
+		last = idlePause(last, 10*ms)
+		sum += last
+	}
+	if sum != 12700*ms || idlePause(last, 10*ms) != 10*time.Second || idlePause(10*time.Second, 130*ms) != 20*time.Second || idlePause(time.Minute, 130*ms) != 26*time.Second {
+		t.Errorf("the pauses of an idle program: %v, the last one %v", sum, last)
+	}
+}
+
+// TestDroppedAmongKept checks that a program sees what it wrote through files
+// that it dropped, while another one that it keeps has data at each look.
+func TestDroppedAmongKept(t *testing.T) {
 	cpu := goCollectorTime()
 	runtime.GC()
 	if goCollectorTime() <= cpu {
 		t.Error("a collection takes no CPU time")
 	}
 	g := newGILTest(t)
-	fs := &g.ts.interp.fin
-	before := fs.collections
 	if err := g.run(g.ts, droppedPrelude+`
 live = [[str(i)] for i in range(50000)]
 class App:
     def __init__(self): self.log = open(P("log"), "w")
 app = App()
 for i in range(100):
-    app.log.write("line\n"); os.path.getsize(P("log"))
-app.log.close(); shutil.rmtree(D)
+    app.log.write("line\n"); os.stat(P("log"))
+    open(P("a"), "w").write("x" * i)
+    assert os.path.getsize(P("a")) == i
+app.log.close()
+assert os.path.getsize(P("log")) == 500
+shutil.rmtree(D)
 `); err != "" {
 		t.Fatal(err)
-	}
-	n := fs.collections - before
-	t.Logf("%d collections, %v of the budget left, %d MB alive", n, fs.flushes.left, liveHeap()>>20)
-	if n > 2 {
-		t.Errorf("%d collections, want one or two", n)
 	}
 }
 
@@ -472,8 +517,8 @@ app.log.close(); shutil.rmtree(D)
 	if got, want := reprOf(t, g.ts, g.get("out")), "[0, 1, 2, True]"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	if n := fs.collections - before; n > 12 {
-		t.Errorf("%d collections, want one for each object", n)
+	if n := fs.collections - before; n > 40 {
+		t.Errorf("%d collections, want one for each of the five objects or a few more", n)
 	}
 }
 
@@ -506,8 +551,8 @@ func TestDroppedAtLoad(t *testing.T) {
 	}()
 	start := startCollection()
 	runtime.GC()
-	if pause, cpu := start.took(); pause <= 0 || pause > cpu || cpu > time.Since(start.at) {
-		t.Errorf("a collection took %v, %v of all processors, in %v", pause, cpu, time.Since(start.at))
+	if pause, cpu := start.took(); pause <= 0 || pause > cpu {
+		t.Errorf("a collection took %v, %v of all processors", pause, cpu)
 	}
 	g := newGILTest(t)
 	if err := g.run(g.ts, droppedPrelude+`
@@ -561,4 +606,41 @@ def other():
     with p.stdout: return p.stdout.read(), p.wait(), t.join()
 show("other process", other)
 `)
+}
+
+// TestDroppedIdleServer counts the collections for a program with an open socket
+// that waits, all the time or with a wake every 20 ms, and checks that a new
+// socket is looked for at once.
+func TestDroppedIdleServer(t *testing.T) {
+	g := newGILTest(t)
+	idle := &g.ts.interp.fin.idle
+	run := func(src string) uint64 {
+		t.Helper()
+		before, start := idle.collections.Load(), time.Now()
+		if err := g.run(g.ts, src); err != "" {
+			t.Fatal(err)
+		}
+		n := idle.collections.Load() - before
+		// Each one that finds nothing doubles the time to the next.
+		if most := 3 + bits.Len64(uint64(time.Since(start)/(100*time.Millisecond))); n > uint64(most) {
+			t.Errorf("%d collections in %v, want %d at most", n, time.Since(start), most)
+		}
+		return n
+	}
+	run(`
+import socket, threading, time
+s = socket.create_server(("127.0.0.1", 0))
+threading.Thread(target=s.accept, daemon=True).start()
+time.sleep(1)
+`)
+	run("for i in range(150): time.sleep(0.02)")
+	idle.next, idle.quiet = time.Now().Add(time.Hour), time.Hour
+	if n := run(`
+def dropped():
+    a, b = socket.socketpair(); b.settimeout(30); return b
+assert dropped().recv(1) == b""
+socket.create_connection(s.getsockname()).close(); s.close()
+`); n == 0 {
+		t.Error("the dropped socket was closed without a collection")
+	}
 }

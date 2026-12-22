@@ -810,13 +810,16 @@ the handler of a signal that has arrived. There only those of sockets and of fil
 and the others wait for the next safe point.
 
 While all threads wait, Go does not collect, and the peer of a dropped socket or pipe would wait for
-its end for ever. So 50 ms after a program made a socket, a file object that writes or a cursor with
-a lock, and 50 ms after a thread ran while one of them was open, a goroutine looks whether all
+its end for ever. So 100 ms after a program made a socket, a file object that writes or a cursor with
+a lock, and 100 ms after a thread ran while one of them was open, a goroutine looks whether all
 threads wait (`internal/vm/dropped_idle.go`). If so, it collects once, without the GIL, and closes
 what Go has found. The interpreters of a process share a budget of CPU time for this, 20 ms and then
-a fiftieth of the time that passes: with 200 MB alive a collection takes about 130 ms, so the next
-one comes 6 s later. It runs no Python code. A program that closes what it opens has no such
-collections, and none run while nothing happens in the program.
+a hundredth of the time that passes: with 200 MB alive a collection takes about 130 ms, so the next
+one comes 13 s later. It runs no Python code. A program that closes what it opens has no such
+collections, and none run while nothing happens in the program. When a program wakes up again and
+again, the time to the next collection doubles after each one that finds nothing, up to 10 s or 200
+times the CPU time of the collection, until the program opens something. So a socket that a server
+dropped long after it was opened can stay open for that long.
 
 Not covered: a program that is killed, a `ZipFile` that is closed after the handle of its
 `open(name, 'w')` was dropped (a `ValueError`), and what only a finalizer in Python code closes

@@ -74,7 +74,7 @@ func (l *sqliteHandles) add(ts *ThreadState, state *sqliteState, h sqliteHandle)
 		h.cursor.listed = true
 	}
 	*l = append(*l, h)
-	ts.interp.fin.idle.arm(ts.interp, idleDelay)
+	ts.interp.fin.idle.opened(ts.interp)
 }
 
 // state says whether there is an object with a lock that the program may have
