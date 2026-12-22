@@ -284,3 +284,31 @@ def grow():
 grow()
 `)
 }
+
+// TestItemOfHeapTypeWithoutSequence sets and deletes items of objects that
+// have none: an instance of a class has C's sequence suite, though empty, so
+// the index is converted first and the message is PySequence_DelItem's.
+func TestItemOfHeapTypeWithoutSequence(t *testing.T) {
+	checkSameAsCPython(t, `
+class P: pass
+class Int(int): pass
+class Index:
+    def __index__(self): return 3
+class Bad:
+    def __index__(self): raise KeyError("index")
+def get(o, k): return o[k]
+def set_(o, k): o[k] = 1
+def delete(o, k): del o[k]
+def times(o, k): o *= k; return o
+for o in (P(), P, 5, Int(5), object(), (1,), "a", None, [1], {1}):
+    for k in (0, "a", 2**70, -2**63-1, Index(), Bad(), None, slice(1), [2]):
+        for f in (get, set_, delete, times):
+            if f is times and isinstance(k, int) and abs(k) > 9:
+                continue
+            try:
+                r = f(o, k)
+                print(f.__name__, type(o).__name__, type(k).__name__, type(r).__name__)
+            except Exception as e:
+                print(f.__name__, type(o).__name__, type(k).__name__, type(e).__name__, e)
+`)
+}
