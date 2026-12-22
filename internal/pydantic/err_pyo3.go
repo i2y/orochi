@@ -52,8 +52,9 @@ func (s *signature) parse(ts *TS, args []Value, kwnames *vm.TupleObject, out []V
 	}
 	if kwnames != nil {
 		var asKeyword []string
+		next := 0
 		for i, name := range kwnames.ObItem {
-			if !s.takeKeyword(ts, name, args[nargs+i], out, &asKeyword) {
+			if !s.takeKeyword(ts, name, args[nargs+i], out, &asKeyword, &next) {
 				return false
 			}
 		}
@@ -72,8 +73,9 @@ func (s *signature) parseTuple(ts *TS, args *vm.TupleObject, kwds *vm.DictObject
 	if kwds != nil {
 		var asKeyword []string
 		var name, value Value
+		next := 0
 		for pos := 0; vm.PyDict_Next(vm.ValueOf(kwds), &pos, &name, &value); {
-			if !s.takeKeyword(ts, name, value, out, &asKeyword) {
+			if !s.takeKeyword(ts, name, value, out, &asKeyword, &next) {
 				return false
 			}
 		}
@@ -100,13 +102,22 @@ func (s *signature) takePositional(ts *TS, args, out []Value) bool {
 	return true
 }
 
-func (s *signature) takeKeyword(ts *TS, key, value Value, out []Value, asKeyword *[]string) bool {
+// takeKeyword puts the argument of the name key into its place. *next is the
+// index in keywordOnly after that of the last one: calls with many keywords
+// mostly have them in the order of the signature.
+func (s *signature) takeKeyword(ts *TS, key, value Value, out []Value, asKeyword *[]string, next *int) bool {
 	name, ok := vm.PyUnicode_AsGoString(key)
 	if ok {
-		for i, p := range s.keywordOnly {
-			if p == name {
+		i := *next
+		for range s.keywordOnly {
+			if i >= len(s.keywordOnly) {
+				i = 0
+			}
+			if s.keywordOnly[i] == name {
+				*next = i + 1
 				return s.set(ts, name, value, &out[len(s.positional)+i])
 			}
+			i++
 		}
 		for i, p := range s.positional {
 			if p == name {
