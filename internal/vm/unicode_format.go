@@ -701,12 +701,12 @@ func unicode_fromformat_write_str(w *PyUnicodeWriter, str *StrObject, width, pre
 }
 
 // unicode_fromformat_write_utf8 writes the UTF-8 string str as %s does.
-func unicode_fromformat_write_utf8(w *PyUnicodeWriter, str string, width, precision, flags int) int {
+func unicode_fromformat_write_utf8(ts *ThreadState, w *PyUnicodeWriter, str string, width, precision, flags int) int {
 	length := len(str)
 	if i := strings.IndexByte(str, 0); i >= 0 {
 		length = i // C stops at the NUL
 	}
-	stateful := false
+	var consumed *int
 	if precision != -1 && precision <= length {
 		length = precision
 		// The input string is not NUL-terminated. If it ends with an
@@ -714,87 +714,13 @@ func unicode_fromformat_write_utf8(w *PyUnicodeWriter, str string, width, precis
 		// Incomplete sequences in the middle and sequences which cannot be
 		// valid prefixes are still treated as errors and replaced with
 		// \xfffd.
-		stateful = true
+		consumed = new(int)
 	}
-	unicode := decodeUTF8Replace(str[:length], stateful)
-	return unicode_fromformat_write_str(w, unicode, width, -1, flags)
-}
-
-// decodeUTF8Replace decodes the UTF-8 s with the "replace" error handler:
-// each maximal invalid subpart becomes U+FFFD. When stateful, an
-// incomplete sequence at the end is dropped. orochi: the part of
-// PyUnicode_DecodeUTF8Stateful that PyUnicode_FromFormat uses; the codec
-// comes with the codecs.
-func decodeUTF8Replace(s string, stateful bool) *StrObject {
-	if utf8.ValidString(s) {
-		return unicodeFromString(s)
+	unicode := unicode_decode_utf8(ts, str[:length], _Py_ERROR_REPLACE, cstr("replace"), consumed)
+	if unicode.IsNULL() {
+		return -1
 	}
-	var w PyUnicodeWriter
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r != utf8.RuneError || size > 1 {
-			w.WriteChar(r)
-			i += size
-			continue
-		}
-		// The length of the maximal subpart of an ill-formed sequence.
-		n := maximalSubpart(s[i:])
-		if stateful && i+n == len(s) && n < utf8SeqLen(s[i]) && n > 0 {
-			break
-		}
-		w.WriteChar(0xfffd)
-		i += max(n, 1)
-	}
-	return asStr(w.Finish())
-}
-
-// utf8SeqLen returns the length of the sequence the lead byte b starts, or
-// 0 when it starts none.
-func utf8SeqLen(b byte) int {
-	switch {
-	case b < 0x80:
-		return 1
-	case 0xc2 <= b && b <= 0xdf:
-		return 2
-	case 0xe0 <= b && b <= 0xef:
-		return 3
-	case 0xf0 <= b && b <= 0xf4:
-		return 4
-	}
-	return 0
-}
-
-// maximalSubpart returns the length of the maximal subpart of the
-// ill-formed sequence at the start of s (at least 1 byte).
-func maximalSubpart(s string) int {
-	b := s[0]
-	n := utf8SeqLen(b)
-	if n == 0 {
-		return 1
-	}
-	lo, hi := byte(0x80), byte(0xbf)
-	switch b {
-	case 0xe0:
-		lo = 0xa0
-	case 0xed:
-		hi = 0x9f
-	case 0xf0:
-		lo = 0x90
-	case 0xf4:
-		hi = 0x8f
-	}
-	i := 1
-	for ; i < n && i < len(s); i++ {
-		c := s[i]
-		if i == 1 {
-			if c < lo || c > hi {
-				break
-			}
-		} else if c < 0x80 || c > 0xbf {
-			break
-		}
-	}
-	return i
+	return unicode_fromformat_write_str(w, asStr(unicode), width, -1, flags)
 }
 
 // formatInt returns the integer v (any Go integer type) as a C integer
@@ -1047,7 +973,7 @@ flagsLoop:
 
 	case 's':
 		s := va.next().(string)
-		if unicode_fromformat_write_utf8(w, s, width, precision, flags) < 0 {
+		if unicode_fromformat_write_utf8(ts, w, s, width, precision, flags) < 0 {
 			return -1
 		}
 
@@ -1063,7 +989,7 @@ flagsLoop:
 			if unicode_fromformat_write_str(w, asStr(obj), width, precision, flags) == -1 {
 				return -1
 			}
-		} else if unicode_fromformat_write_utf8(w, str, width, precision, flags) < 0 {
+		} else if unicode_fromformat_write_utf8(ts, w, str, width, precision, flags) < 0 {
 			return -1
 		}
 

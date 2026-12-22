@@ -9,7 +9,11 @@ package vm
 // The programs run with orochi and with CPython 3.15 and their
 // standard output, standard error and exit status must be the same.
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 // TestUnicodeNameEscapes315 compares the \N{...} escapes of string
 // literals: derived names of every prefix of Unicode 17 (CJK unified
@@ -107,4 +111,29 @@ for c in chars:
         print(ascii(s), s.isidentifier())
 print(ascii('_a1'), '_a1'.isidentifier(), ascii('1a'), '1a'.isidentifier())
 `)
+}
+
+// TestUnicodeFromFormatInvalidUTF8 compares what %s of PyUnicode_FromFormat
+// makes of bytes that are not UTF-8 and of UTF-8 that the precision cuts in
+// the middle of a character. The CPython side calls it through ctypes.
+func TestUnicodeFromFormatInvalidUTF8(t *testing.T) {
+	want := runCPython(t, `
+import ctypes
+f = ctypes.pythonapi.PyUnicode_FromFormat
+f.argtypes = [ctypes.c_char_p]
+f.restype = ctypes.py_object
+for s in ['e38182e38184', '61ff62e282', 'eda08078', 'f09f9880f09f98', 'f4908080', 'c080e080']:
+    for format in '%s', '%.0s', '%.1s', '%.2s', '%.3s', '%.4s', '%.5s', '%.6s', '%.7s', '%.8s', '%9s', '%-9.4s|':
+        print(s, format, ascii(f(format.encode(), ctypes.c_char_p(bytes.fromhex(s)))))
+`)
+	ts := newInitializedThreadState(t)
+	var out strings.Builder
+	for _, s := range []string{"\u3042\u3044", "a\xffb\xe2\x82", "\xed\xa0\x80x", "\U0001f600\xf0\x9f\x98", "\xf4\x90\x80\x80", "\xc0\x80\xe0\x80"} {
+		for _, format := range []string{"%s", "%.0s", "%.1s", "%.2s", "%.3s", "%.4s", "%.5s", "%.6s", "%.7s", "%.8s", "%9s", "%-9.4s|"} {
+			fmt.Fprintf(&out, "%x %s %s\n", s, format, asStr(PyObject_ASCII(ts, PyUnicode_FromFormat(ts, format, s))).goString())
+		}
+	}
+	if got := out.String(); got != want {
+		t.Errorf("PyUnicode_FromFormat:\n%s", lineDiff(got, want))
+	}
 }

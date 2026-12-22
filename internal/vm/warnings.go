@@ -8,10 +8,6 @@
 //
 // orochi: left out are Py_DEBUG's init_filters (an empty list) and the
 // asserts.
-//
-// The file also translates, after the module, PyThreadState_GetFrame of
-// Python/pystate.c, which _warnings.c calls and the package does not have
-// yet (see the note there).
 
 package vm
 
@@ -1752,23 +1748,4 @@ func init() {
 	// orochi: CPython lists _warnings in the table of built-in modules
 	// that Modules/config.c fills (_PyImport_Inittab).
 	PyImport_AppendInittab(warnings_MODULE_NAME, _PyWarnings_Init)
-}
-
-/*************************************************************************/
-
-// The function below belongs to Python/pystate.c: _warnings.c calls it
-// and the package has no translation of it yet. It moves to pystate.go
-// when that has it.
-
-// PyThreadState_GetFrame returns the frame object of the running frame of
-// tstate, or nil (Python/pystate.c). orochi: translated here until
-// pystate.go has it; making the frame object cannot fail, so C's
-// PyErr_Clear() on failure disappears.
-func PyThreadState_GetFrame(tstate *ThreadState) *PyFrameObject {
-	f := _PyThreadState_GetFrame(tstate)
-	if f == nil {
-		return nil
-	}
-	frame := _PyFrame_GetFrameObject(f)
-	return frame
 }

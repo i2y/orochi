@@ -1099,8 +1099,8 @@ func (ts *ThreadState) setMonitoringActive(on bool) {
 }
 
 /* Bits that can be set in PyThreadState.eval_breaker */
-// orochi: of the bits of Include/internal/pycore_ceval.h, the one that is
-// set yet (by _Py_ScheduleGC, gcmodule.go).
+// orochi: the one that _Py_ScheduleGC sets (gcmodule.go); the others of
+// Include/internal/pycore_ceval.h are in ceval_gil.go.
 const _PY_GC_SCHEDULED_BIT = 1 << 4
 
 // _PY_FRAME_SWEEP_BIT asks the thread holding the GIL to drop stale frame
@@ -1109,6 +1109,18 @@ const _PY_GC_SCHEDULED_BIT = 1 << 4
 // for what that bit asks, as _PY_EVAL_PLEASE_STOP_BIT (1 << 5) asks the
 // thread to detach and attach again.
 const _PY_FRAME_SWEEP_BIT = 1 << 9
+
+// PyThreadState_GetFrame returns the frame object of the running frame of
+// tstate, or nil. orochi: making the frame object cannot fail, so C's
+// PyErr_Clear() on failure disappears.
+func PyThreadState_GetFrame(tstate *ThreadState) *PyFrameObject {
+	f := _PyThreadState_GetFrame(tstate)
+	if f == nil {
+		return nil
+	}
+	frame := _PyFrame_GetFrameObject(f)
+	return frame
+}
 
 func get_main_thread(interp *Interpreter) *ThreadState { return interp.threadsMain.Load() }
 

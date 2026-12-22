@@ -517,8 +517,7 @@ def calcsize(fmt):
 
 // TestBufferSizeFromFormat checks PyBuffer_SizeFromFormat against
 // CPython's, which the CPython side calls through ctypes, both with a
-// module "struct" of the test's own in sys.modules (orochi cannot import
-// struct yet). Its calcsize returns sizes, a negative number (which C
+// module "struct" of the test's own in sys.modules. Its calcsize returns sizes, a negative number (which C
 // returns with no exception), a str and a huge int (the errors of
 // PyLong_AsSsize_t), or raises KeyError; one format is not UTF-8.
 func TestBufferSizeFromFormat(t *testing.T) {

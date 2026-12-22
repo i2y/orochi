@@ -57,20 +57,18 @@
 //     conditions on array_SIZEOF_WCHAR_T. A wchar_t string is the []byte
 //     of its memory, read and written with array_wchar_get and
 //     array_wchar_set.
-//   - getargs.go has no PyArg_Parse yet: array_PyArg_Parse is
-//     _PyArg_ParseStack over the one object, which parses a format of one
-//     unit as PyArg_Parse does. PyLong_FromVoidPtr (not in the tree yet)
-//     is inlined into buffer_info; Py_BuildValue is PyTuple_Pack, with the
-//     format in a comment; PyObject_CallMethod and _PyObject_CallMethod,
-//     whose formats here give one argument, are PyObject_CallMethodOneArg;
-//     _PyObject_SIZE(type) is type->tp_basicsize; PyObject_GC_New is a Go
-//     allocation of the iterator.
+//   - PyLong_FromVoidPtr is inlined into buffer_info; Py_BuildValue is
+//     PyTuple_Pack, with the format in a comment; PyObject_CallMethod and
+//     _PyObject_CallMethod, whose formats here give one argument, are
+//     PyObject_CallMethodOneArg; _PyObject_SIZE(type) is
+//     type->tp_basicsize; PyObject_GC_New is a Go allocation of the
+//     iterator.
 //   - The wchar_t functions of unicodeobject.c (find_maxchar_surrogates,
 //     unicode_write_widechar, PyUnicode_FromWideChar,
 //     unicode_get_widechar_size, unicode_copy_as_widechar,
-//     PyUnicode_AsWideChar, PyUnicode_AsWideCharString), which nothing
-//     else in the tree uses yet, are translated at the end of the file
-//     with the prefix array_, for the wchar_t strings above;
+//     PyUnicode_AsWideChar, PyUnicode_AsWideCharString) are translated at
+//     the end of the file with the prefix array_, for the wchar_t strings
+//     above;
 //     HAVE_NON_UNICODE_WCHAR_T_REPRESENTATION (Solaris) is left out.
 //     unicode_copy_as_widechar reads the NUL after the code units of a str
 //     where C copies its terminator, which a Go string does not store.
@@ -336,12 +334,6 @@ func array_PyMem_Resize(p []byte, n uint) []byte {
 	}
 	copy(q, p)
 	return q
-}
-
-// array_PyArg_Parse is PyArg_Parse(v, format, ...) (orochi: see the
-// header).
-func array_PyArg_Parse(ts *ThreadState, v Value, format string, p any) bool {
-	return _PyArg_ParseStack(ts, []Value{v}, format, p)
 }
 
 /*
@@ -998,7 +990,7 @@ func b_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	/* PyArg_Parse's 'b' formatter is for an unsigned char, therefore
 	   must use the next size up that is signed ('h') and manually do
 	   the overflow checking */
-	if !array_PyArg_Parse(ts, v, "h;array item must be integer", &x) {
+	if !PyArg_Parse(ts, v, "h;array item must be integer", &x) {
 		return -1
 	}
 
@@ -1029,7 +1021,7 @@ func BB_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 func BB_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x uint8 // unsigned char
 	/* 'B' == unsigned char, maps to PyArg_Parse's 'b' formatter */
-	if !array_PyArg_Parse(ts, v, "b;array item must be integer", &x) {
+	if !PyArg_Parse(ts, v, "b;array item must be integer", &x) {
 		return -1
 	}
 
@@ -1117,7 +1109,7 @@ func h_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 func h_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x int16 // short
 	/* 'h' == signed short, maps to PyArg_Parse's 'h' formatter */
-	if !array_PyArg_Parse(ts, v, "h;array item must be integer", &x) {
+	if !PyArg_Parse(ts, v, "h;array item must be integer", &x) {
 		return -1
 	}
 
@@ -1139,7 +1131,7 @@ func HH_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x int
 	/* PyArg_Parse's 'h' formatter is for a signed short, therefore
 	   must use the next size up and manually do the overflow checking */
-	if !array_PyArg_Parse(ts, v, "i;array item must be integer", &x) {
+	if !PyArg_Parse(ts, v, "i;array item must be integer", &x) {
 		return -1
 	} else if x < 0 {
 		PyErr_SetString(ts, PyExc_OverflowError,
@@ -1168,7 +1160,7 @@ func i_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 func i_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x int
 	/* 'i' == signed int, maps to PyArg_Parse's 'i' formatter */
-	if !array_PyArg_Parse(ts, v, "i;array item must be integer", &x) {
+	if !PyArg_Parse(ts, v, "i;array item must be integer", &x) {
 		return -1
 	}
 
@@ -1236,7 +1228,7 @@ func l_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 
 func l_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x int64 // long
-	if !array_PyArg_Parse(ts, v, "l;array item must be integer", &x) {
+	if !PyArg_Parse(ts, v, "l;array item must be integer", &x) {
 		return -1
 	}
 	// orochi: PyLong_AsLong's OverflowError for a 32-bit long (see the
@@ -1315,7 +1307,7 @@ func q_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 
 func q_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x int64 // long long
-	if !array_PyArg_Parse(ts, v, "L;array item must be integer", &x) {
+	if !PyArg_Parse(ts, v, "L;array item must be integer", &x) {
 		return -1
 	}
 
@@ -1369,7 +1361,7 @@ func e_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 
 func e_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x float32
-	if !array_PyArg_Parse(ts, v, "f;array item must be float", &x) {
+	if !PyArg_Parse(ts, v, "f;array item must be float", &x) {
 		return -1
 	}
 
@@ -1389,7 +1381,7 @@ func f_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 
 func f_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x float32
-	if !array_PyArg_Parse(ts, v, "f;array item must be float", &x) {
+	if !PyArg_Parse(ts, v, "f;array item must be float", &x) {
 		return -1
 	}
 
@@ -1409,7 +1401,7 @@ func d_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 
 func d_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x float64
-	if !array_PyArg_Parse(ts, v, "d;array item must be float", &x) {
+	if !PyArg_Parse(ts, v, "d;array item must be float", &x) {
 		return -1
 	}
 
@@ -1432,7 +1424,7 @@ func cf_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 func cf_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x Py_complex
 
-	if !array_PyArg_Parse(ts, v, "D;array item must be complex", &x) {
+	if !PyArg_Parse(ts, v, "D;array item must be complex", &x) {
 		return -1
 	}
 
@@ -1457,7 +1449,7 @@ func cd_getitem(ts *ThreadState, ap *arrayobject, i int) Value {
 func cd_setitem(ts *ThreadState, ap *arrayobject, i int, v Value) int {
 	var x Py_complex
 
-	if !array_PyArg_Parse(ts, v, "D;array item must be complex", &x) {
+	if !PyArg_Parse(ts, v, "D;array item must be complex", &x) {
 		return -1
 	}
 

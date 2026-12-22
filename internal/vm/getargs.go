@@ -109,6 +109,21 @@ func _PyArg_ParseStack(ts *ThreadState, args []Value, format string, ptrs ...any
 	return cleanreturn(ts, vgetargs1_impl(ts, NULL, args, format, va, false), va)
 }
 
+// PyArg_ValidateKeywordArguments checks that the keys of the dict kwargs
+// are all strings, raising TypeError when they are not.
+func PyArg_ValidateKeywordArguments(ts *ThreadState, kwargs Value) bool {
+	if !PyDict_Check(kwargs) {
+		PyErr_BadInternalCall(ts)
+		return false
+	}
+	if !_PyDict_HasOnlyStringKeys(asDict(kwargs)) {
+		PyErr_SetString(ts, PyExc_TypeError,
+			"keywords must be strings")
+		return false
+	}
+	return true
+}
+
 // isAlpha is Py_ISALPHA for a byte of a format.
 func isAlpha(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
 

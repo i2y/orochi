@@ -58,8 +58,8 @@ func SPEC(member, field string, typ PyConfigMemberType, visibility PyConfigMembe
 	return PyConfigSpec{name: member, field: field, typ: typ, visibility: visibility}
 }
 
-// PYCONFIG_SPEC is CPython's table. orochi: the sys attribute is not
-// here (config_get with use_sys is not translated).
+// PYCONFIG_SPEC is CPython's table. orochi: the sys attributes are in
+// pyconfig_sys.
 var PYCONFIG_SPEC = []PyConfigSpec{
 	// --- Public options -----------
 

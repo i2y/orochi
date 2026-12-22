@@ -1,9 +1,6 @@
 //go:build testcapi
 
 // Translates Modules/_testcapi/hash.c of CPython 3.15.3.
-//
-// orochi: PyLong_AsVoidPtr of Objects/longobject.c gives a number, as the
-// address need not be that of an object.
 
 package vm
 
@@ -52,24 +49,8 @@ func testcapi_long_from_hash(hash Py_hash_t) Value {
 	return PyLong_FromLongLong(int64(hash))
 }
 
-// testcapi_PyLong_AsVoidPtr is PyLong_AsVoidPtr of Objects/longobject.c.
-func testcapi_PyLong_AsVoidPtr(ts *ThreadState, vv Value) uintptr {
-	var x int64
-
-	if PyLong_Check(vv) && _PyLong_IsNegative(vv) {
-		x = PyLong_AsLongLong(ts, vv)
-	} else {
-		x = int64(PyLong_AsUnsignedLongLong(ts, vv))
-	}
-
-	if x == -1 && PyErr_Occurred(ts) != nil {
-		return 0
-	}
-	return uintptr(x)
-}
-
 func testcapi_hash_pointer(ts *ThreadState, module Value, arg Value) Value {
-	ptr := testcapi_PyLong_AsVoidPtr(ts, arg)
+	ptr := PyLong_AsVoidPtr(ts, arg)
 	if ptr == 0 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}

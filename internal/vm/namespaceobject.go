@@ -3,8 +3,6 @@
 // _PyNamespace_New.
 //
 // orochi: deallocation, GC traversal and clearing disappear.
-// PyArg_ValidateKeywordArguments of Python/getargs.c is here until that
-// part of getargs.c is translated.
 
 package vm
 
@@ -264,20 +262,4 @@ func _PyNamespace_New(ts *ThreadState, kwds Value) Value {
 	}
 
 	return ns
-}
-
-// PyArg_ValidateKeywordArguments checks that the keys of the dict kwargs
-// are all strings, raising TypeError when they are not. orochi:
-// Python/getargs.c's, here until that part of getargs.c is translated.
-func PyArg_ValidateKeywordArguments(ts *ThreadState, kwargs Value) bool {
-	if !PyDict_Check(kwargs) {
-		PyErr_BadInternalCall(ts)
-		return false
-	}
-	if !_PyDict_HasOnlyStringKeys(asDict(kwargs)) {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"keywords must be strings")
-		return false
-	}
-	return true
 }
