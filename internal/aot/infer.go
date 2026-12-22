@@ -113,34 +113,6 @@ type rejection struct {
 	line   int
 }
 
-// succ is a successor of an instruction and the state it flows there with.
-type succ struct {
-	pc    int
-	state []aval
-}
-
-// stepResult is what an instruction does to the abstract state.
-type stepResult struct {
-	result    Type
-	ret       Type // the type a Return returns
-	stops     []StopKind
-	succs     []succ
-	call      *Call
-	global    *Global
-	attr      string
-	attrOwner string // the module key of a module attribute; empty for math
-	attrRef   *funcRef
-	err       *rejection
-	// writes are the locals written, with their types, for the check that
-	// every local has one type.
-	writes []localWrite
-}
-
-type localWrite struct {
-	reg int32
-	t   Type
-}
-
 // analysis is the state of the analysis of one function.
 type analysis struct {
 	mod    *moduleInfo
@@ -149,6 +121,8 @@ type analysis struct {
 	nlocal int
 	nregs  int
 	in     [][]aval // the state before each instruction; nil when unreached
+
+	targets []bool // the instructions where a jump or a handler lands
 }
 
 // result is the outcome of the analysis of one function.
@@ -181,150 +155,20 @@ func (a *analysis) regName(r int32) string {
 
 func (a *analysis) isLocal(r int32) bool { return r >= 0 && int(r) < a.nlocal }
 
-// read returns the type of the register r that the instruction at pc
-// reads: one type, set on every path.
-func (a *analysis) read(pc int, in []aval, r int32) (Type, *rejection) {
-	if r < 0 || int(r) >= a.nregs {
-		return Type{}, a.reject(pc, ReasonUnsupportedOp, "register r%d outside the frame", r)
-	}
-	v := in[r]
-	if v.unbound {
-		return Type{}, a.reject(pc, ReasonUnboundRead, "%s may be unbound where it is read without a check", a.regName(r))
-	}
-	if v.typ.Kind == KindNever {
-		return Type{}, a.reject(pc, ReasonUnsupportedOp, "%s is read before it is written", a.regName(r))
-	}
-	t, ok := v.single()
-	if !ok {
-		reason := ReasonMixedType
-		if a.isLocal(r) {
-			reason = ReasonMixedLocal
+// target reports whether a jump of the code, or a handler, lands at pc.
+func (a *analysis) target(pc int) bool {
+	if a.targets == nil {
+		a.targets = make([]bool, len(a.co.Instrs)+1)
+		for i := range a.co.Instrs {
+			if t, _ := bytecode.ControlFlow(&a.co.Instrs[i]); t >= 0 {
+				a.targets[t] = true
+			}
 		}
-		return Type{}, a.reject(pc, reason, "%s holds %s where it is read", a.regName(r), v.describe())
-	}
-	return t, nil
-}
-
-// readData is read for an operand that must be data: int, float, bool,
-// None, a list or a tuple.
-func (a *analysis) readData(pc int, in []aval, r int32) (Type, *rejection) {
-	t, err := a.read(pc, in, r)
-	if err != nil {
-		return t, err
-	}
-	if !t.Kind.IsData() {
-		return t, a.reject(pc, ReasonOperandTypes, "%s holds %s, not a number, a bool, None, a list or a tuple", a.regName(r), t)
-	}
-	return t, nil
-}
-
-// readScalar is read for an operand that must be int, float, bool or None.
-func (a *analysis) readScalar(pc int, in []aval, r int32) (Type, *rejection) {
-	t, err := a.read(pc, in, r)
-	if err != nil {
-		return t, err
-	}
-	if !t.Kind.IsScalar() {
-		return t, a.reject(pc, ReasonOperandTypes, "%s holds %s, not a number, a bool or None", a.regName(r), t)
-	}
-	return t, nil
-}
-
-// write sets register r of out to t, checking that a local holds data.
-func (a *analysis) write(pc int, out []aval, r int32, t Type, res *stepResult) *rejection {
-	if r < 0 || int(r) >= a.nregs {
-		return a.reject(pc, ReasonUnsupportedOp, "register r%d outside the frame", r)
-	}
-	if a.isLocal(r) {
-		if !t.Kind.IsData() {
-			return a.reject(pc, ReasonOperandTypes, "%s would hold %s; locals hold only int, float, bool or None", a.regName(r), t)
+		for _, h := range a.co.Handlers {
+			a.targets[h.Target] = true
 		}
-		res.writes = append(res.writes, localWrite{reg: r, t: t})
 	}
-	out[r] = avalOf(t)
-	return nil
-}
-
-func isNum(k Kind) bool { return k == KindInt || k == KindFloat || k == KindBool }
-
-// inplaceBase maps each accepted in-place operation to its binary one.
-var inplaceBase = map[bytecode.Op]bytecode.Op{
-	bytecode.OpInplaceAdd:         bytecode.OpAdd,
-	bytecode.OpInplaceSubtract:    bytecode.OpSubtract,
-	bytecode.OpInplaceMultiply:    bytecode.OpMultiply,
-	bytecode.OpInplaceTrueDivide:  bytecode.OpTrueDivide,
-	bytecode.OpInplaceFloorDivide: bytecode.OpFloorDivide,
-	bytecode.OpInplaceRemainder:   bytecode.OpRemainder,
-	bytecode.OpInplacePower:       bytecode.OpPower,
-	bytecode.OpInplaceLshift:      bytecode.OpLshift,
-	bytecode.OpInplaceRshift:      bytecode.OpRshift,
-	bytecode.OpInplaceAnd:         bytecode.OpAnd,
-	bytecode.OpInplaceOr:          bytecode.OpOr,
-	bytecode.OpInplaceXor:         bytecode.OpXor,
-}
-
-// binaryBase returns the binary operation of an in-place one, and any other
-// operation itself.
-func binaryBase(op bytecode.Op) bytecode.Op {
-	if b, ok := inplaceBase[op]; ok {
-		return b
-	}
-	return op
-}
-
-// binaryType returns the type of l op r with Python's semantics, and the
-// stop conditions of the compiled path.
-func binaryType(op bytecode.Op, l, r Kind) (Kind, []StopKind, bool) {
-	if !isNum(l) || !isNum(r) {
-		return 0, nil, false
-	}
-	float := l == KindFloat || r == KindFloat
-	switch binaryBase(op) {
-	case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply:
-		if float {
-			return KindFloat, nil, true
-		}
-		return KindInt, []StopKind{StopIntOverflow}, true
-	case bytecode.OpTrueDivide:
-		if float {
-			return KindFloat, []StopKind{StopZeroDivisor}, true
-		}
-		return KindFloat, []StopKind{StopZeroDivisor, StopWideDivide}, true
-	case bytecode.OpFloorDivide:
-		if float {
-			return KindFloat, []StopKind{StopZeroDivisor}, true
-		}
-		return KindInt, []StopKind{StopZeroDivisor, StopIntOverflow}, true
-	case bytecode.OpRemainder:
-		if float {
-			return KindFloat, []StopKind{StopZeroDivisor}, true
-		}
-		return KindInt, []StopKind{StopZeroDivisor}, true
-	case bytecode.OpPower:
-		if float {
-			return KindFloat, []StopKind{StopFloatPow}, true
-		}
-		return KindInt, []StopKind{StopNegativeExponent, StopIntOverflow}, true
-	case bytecode.OpLshift:
-		if float {
-			return 0, nil, false
-		}
-		return KindInt, []StopKind{StopNegativeShift, StopIntOverflow}, true
-	case bytecode.OpRshift:
-		if float {
-			return 0, nil, false
-		}
-		return KindInt, []StopKind{StopNegativeShift}, true
-	case bytecode.OpAnd, bytecode.OpOr, bytecode.OpXor:
-		if float {
-			return 0, nil, false
-		}
-		if l == KindBool && r == KindBool {
-			return KindBool, nil, true
-		}
-		return KindInt, nil, true
-	}
-	return 0, nil, false
+	return a.targets[pc]
 }
 
 // opRejection is the reason and the construct of each operation outside
@@ -392,16 +236,16 @@ func (a *analysis) checkOpOnly(pc int) *rejection {
 	co := a.co
 	ins := co.Instrs[pc]
 	if ins.Op == bytecode.OpLoadAttr {
-		// LoadAttr is never accepted, but its rejection is made in step,
-		// where a module owner can be distinguished: a.b.f without an alias
-		// gets a reason that says so. check still rejects a LoadAttr that
-		// the abstract states do not reach.
+		// The rejection of a LoadAttr that no rule compiles is made by its
+		// rule, where a module owner can be distinguished: a.b.f without an
+		// alias gets a reason that says so. check still rejects a LoadAttr
+		// that the abstract states do not reach.
 		if ins.Flags != 0 {
 			return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
 		}
 		return nil
 	}
-	if !acceptedOp[ins.Op] {
+	if len(rulesOf[ins.Op]) == 0 {
 		switch ins.Op {
 		case bytecode.OpStoreGlobal:
 			return a.reject(pc, ReasonGlobalWrite, "writes the global %s", co.Names[ins.B])
@@ -456,10 +300,12 @@ func (a *analysis) checkOpOnly(pc int) *rejection {
 }
 
 // loadedConst returns the constant that the instruction ins loads, when it
-// is a LoadConst or the LoadCommonConstant of a value (None, the empty
-// str, True, False or -1).
+// is a LoadConst, a LoadInt, a LoadNone or the LoadCommonConstant of a value
+// (None, the empty str, True, False or -1).
 func loadedConst(co *bytecode.Code, ins bytecode.Instr) (bytecode.Const, bool) {
 	switch ins.Op {
+	case bytecode.OpLoadNone:
+		return bytecode.Const{Kind: bytecode.ConstNone}, true
 	case bytecode.OpLoadConst:
 		return co.Consts[ins.B], true
 	case bytecode.OpLoadInt:
@@ -570,674 +416,37 @@ func cfgReachable(co *bytecode.Code) []bool {
 	return seen
 }
 
-// step computes what the instruction at pc does to the state in.
-func (a *analysis) step(pc int, in []aval) (res stepResult) {
-	co := a.co
-	ins := co.Instrs[pc]
-	next := func(out []aval) {
-		if pc+1 < len(co.Instrs) {
-			res.succs = append(res.succs, succ{pc + 1, out})
-		}
-	}
-	clone := func() []aval { return append([]aval(nil), in...) }
-	fail := func(err *rejection) stepResult { return stepResult{err: err} }
-
-	if err := a.checkOp(pc); err != nil {
-		return fail(err)
-	}
-
-	switch op := ins.Op; op {
-	case bytecode.OpNop:
-		next(in)
-
-	case bytecode.OpMove:
-		t, err := a.read(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, t, &res); err != nil {
-			return fail(err)
-		}
-		res.result = t
-		next(out)
-
-	case bytecode.OpLoadConst, bytecode.OpLoadInt, bytecode.OpLoadCommonConstant:
-		var t Type
-		c, _ := loadedConst(co, ins)
-		switch c.Kind {
-		case bytecode.ConstInt:
-			t = TypeInt
-			if c.Big != nil {
-				// The compiled code always stops here, as the operation that
-				// the compiler folded into the constant would (checkConst). The code after
-				// it is typed as if it went on, so that the function and its
-				// callers have their types.
-				res.stops = []StopKind{StopIntOverflow}
-			}
-		case bytecode.ConstFloat:
-			t = TypeFloat
-		case bytecode.ConstBool:
-			t = TypeBool
-		case bytecode.ConstNone:
-			t = TypeNone
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, t, &res); err != nil {
-			return fail(err)
-		}
-		res.result = t
-		next(out)
-
-	case bytecode.OpLoadNone:
-		t := TypeNone
-		out := clone()
-		if err := a.write(pc, out, ins.A, t, &res); err != nil {
-			return fail(err)
-		}
-		res.result = t
-		next(out)
-
-	case bytecode.OpLoadNull:
-		if a.isLocal(ins.A) {
-			return fail(a.reject(pc, ReasonUnsupportedOp, "clears %s (an inlined comprehension)", a.regName(ins.A)))
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, Type{Kind: KindNull}, &res); err != nil {
-			return fail(err)
-		}
-		res.result = Type{Kind: KindNull}
-		next(out)
-
-	case bytecode.OpCheckFast:
-		if !a.isLocal(ins.A) {
-			return fail(a.reject(pc, ReasonUnsupportedOp, "CheckFast of a temporary"))
-		}
-		v := in[ins.A]
-		if !v.unbound {
-			if _, err := a.readData(pc, in, ins.A); err != nil {
-				return fail(err)
-			}
-			next(in)
-			break
-		}
-		res.stops = []StopKind{StopUnbound}
-		bound := v
-		bound.unbound = false
-		if bound.typ.Kind == KindNever {
-			// Unbound on every path: the compiled code always stops here.
-			break
-		}
-		t, ok := bound.single()
-		if !ok || !t.Kind.IsData() {
-			return fail(a.reject(pc, ReasonMixedLocal, "%s holds %s where it is read", a.regName(ins.A), v.describe()))
-		}
-		out := clone()
-		out[ins.A] = bound
-		next(out)
-
-	case bytecode.OpLoadGlobal:
-		name := co.Names[ins.B]
-		t, g, err := a.mod.resolve(a, pc, name)
-		if err != nil {
-			return fail(err)
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, t, &res); err != nil {
-			return fail(err)
-		}
-		res.result = t
-		res.global = g
-		res.stops = []StopKind{StopGlobal}
-		next(out)
-
-	case bytecode.OpLoadAttr:
-		attr := co.Names[ins.C]
-		if owner, ok := in[ins.B].single(); ok && owner.Kind == KindModule {
-			return fail(a.reject(pc, ReasonAttribute, "%s.%s is a nested module attribute: a.b.f(...) without an alias is not accepted; use import a.b as G and call G.f(...)", owner.Name, attr))
-		}
-		return fail(a.reject(pc, ReasonAttribute, "an attribute"))
-
-	case bytecode.OpLoadMethod:
-		owner, err := a.read(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		attr := co.Names[ins.C]
-		if a.isLocal(ins.A) || a.isLocal(ins.A+1) {
-			return fail(a.reject(pc, ReasonUnsupportedOp, "LoadMethod into a local"))
-		}
-		var t Type
-		switch owner.Kind {
-		case KindMathModule:
-			if mathFuncs[attr] == nil {
-				return fail(a.reject(pc, ReasonMathAttr, "math.%s is not an accepted function of math", attr))
-			}
-			t = Type{Kind: KindMathFunc, Name: attr}
-			res.stops = []StopKind{StopMathAttr}
-		case KindModule:
-			mref := a.mod.moduleRefs[owner.Name]
-			if mref == nil || mref.file == nil || mref.file.unit == nil {
-				return fail(a.reject(pc, ReasonModuleAttr, "%s.%s does not resolve to a function of a module of the program", owner.Name, attr))
-			}
-			ref, state := a.mod.prog.functionExport(mref.file, attr, map[string]bool{})
-			if state != exportFunc {
-				return fail(a.reject(pc, ReasonModuleAttr, "%s.%s is not an accepted function of the module", owner.Name, attr))
-			}
-			if rej := rejectCallee(a, pc, ref); rej != nil {
-				return fail(rej)
-			}
-			a.mod.funcRefs[ref.key] = ref
-			t = Type{Kind: KindFunc, Name: ref.key}
-			res.attrOwner = mref.key
-			res.attrRef = ref
-			res.stops = []StopKind{StopModuleAttr}
-		default:
-			return fail(a.reject(pc, ReasonAttribute, "a method call on %s (.%s)", owner, attr))
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, t, &res); err != nil {
-			return fail(err)
-		}
-		if err := a.write(pc, out, ins.A+1, Type{Kind: KindNull}, &res); err != nil {
-			return fail(err)
-		}
-		res.result = t
-		res.attr = attr
-		next(out)
-
-	case bytecode.OpNegative, bytecode.OpIntrinsic1, bytecode.OpInvert:
-		t, err := a.readData(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		var r Type
-		switch {
-		case op == bytecode.OpInvert && t.Kind == KindInt:
-			r = TypeInt
-		case op == bytecode.OpInvert && t.Kind == KindBool:
-			return fail(a.reject(pc, ReasonOperandTypes, "~ of a bool, which is deprecated and warns"))
-		case op == bytecode.OpInvert:
-			return fail(a.reject(pc, ReasonOperandTypes, "~ of %s", t))
-		case t.Kind == KindFloat:
-			r = TypeFloat
-		case t.Kind == KindInt:
-			r = TypeInt
-			if op == bytecode.OpNegative {
-				res.stops = []StopKind{StopIntOverflow}
-			}
-		case t.Kind == KindBool:
-			r = TypeInt
-		default:
-			return fail(a.reject(pc, ReasonOperandTypes, "a unary operation on %s", t))
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, r, &res); err != nil {
-			return fail(err)
-		}
-		res.result = r
-		next(out)
-
-	case bytecode.OpNot:
-		if _, err := a.readScalar(pc, in, ins.B); err != nil {
-			return fail(err)
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, TypeBool, &res); err != nil {
-			return fail(err)
-		}
-		res.result = TypeBool
-		next(out)
-
-	case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpTrueDivide,
-		bytecode.OpFloorDivide, bytecode.OpRemainder, bytecode.OpPower, bytecode.OpLshift,
-		bytecode.OpRshift, bytecode.OpAnd, bytecode.OpOr, bytecode.OpXor,
-		bytecode.OpInplaceAdd, bytecode.OpInplaceSubtract, bytecode.OpInplaceMultiply,
-		bytecode.OpInplaceTrueDivide, bytecode.OpInplaceFloorDivide, bytecode.OpInplaceRemainder,
-		bytecode.OpInplacePower, bytecode.OpInplaceLshift, bytecode.OpInplaceRshift,
-		bytecode.OpInplaceAnd, bytecode.OpInplaceOr, bytecode.OpInplaceXor:
-		l, err := a.readData(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		r, err := a.readData(pc, in, ins.C)
-		if err != nil {
-			return fail(err)
-		}
-		k, stops, ok := binaryType(op, l.Kind, r.Kind)
-		if !ok {
-			return fail(a.reject(pc, ReasonOperandTypes, "%s of %s and %s", op, l, r))
-		}
-		if l.Kind == KindFloat && r.Kind == KindFloat && ins.B != ins.C {
-			// Two NaNs, tested where the generated code tests them: before
-			// float_pow, after the zero divisor of the others.
-			if binaryBase(op) == bytecode.OpPower {
-				stops = append([]StopKind{StopNaNOperands}, stops...)
-			} else {
-				stops = append(append([]StopKind(nil), stops...), StopNaNOperands)
-			}
-		}
-		out := clone()
-		t := Type{Kind: k}
-		if err := a.write(pc, out, ins.A, t, &res); err != nil {
-			return fail(err)
-		}
-		res.result = t
-		res.stops = stops
-		next(out)
-
-	case bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe, bytecode.OpEq, bytecode.OpNe,
-		bytecode.OpIs, bytecode.OpIsNot:
-		l, err := a.readData(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		r, err := a.readData(pc, in, ins.C)
-		if err != nil {
-			return fail(err)
-		}
-		ok := false
-		switch op {
-		case bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe:
-			ok = isNum(l.Kind) && isNum(r.Kind)
-		case bytecode.OpEq, bytecode.OpNe:
-			// Not of a list or a tuple, whose comparison compares items.
-			ok = l.Kind.IsScalar() && r.Kind.IsScalar()
-		case bytecode.OpIs, bytecode.OpIsNot:
-			// Only identities that do not depend on how values are
-			// represented: None is a singleton, and so are True and False.
-			ok = l.Kind == KindNone || r.Kind == KindNone || (l.Kind == KindBool && r.Kind == KindBool)
-		}
-		if !ok {
-			return fail(a.reject(pc, ReasonOperandTypes, "%s of %s and %s", op, l, r))
-		}
-		if op != bytecode.OpIs && op != bytecode.OpIsNot && compareCountsRecursion(l.Kind, r.Kind) {
-			res.stops = []StopKind{StopCRecursion}
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, TypeBool, &res); err != nil {
-			return fail(err)
-		}
-		res.result = TypeBool
-		next(out)
-
-	case bytecode.OpJump:
-		res.succs = append(res.succs, succ{int(ins.A), in})
-
-	case bytecode.OpJumpBackward:
-		res.stops = []StopKind{StopPendingLocals, StopPendingBreaker}
-		res.succs = append(res.succs, succ{int(ins.A), in})
-
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		// The truth of a list or a tuple is its length's: not accepted.
-		// Whether one is None is known.
-		read := a.readScalar
-		if op == bytecode.OpJumpIfNone || op == bytecode.OpJumpIfNotNone {
-			read = a.readData
-		}
-		if _, err := read(pc, in, ins.A); err != nil {
-			return fail(err)
-		}
-		res.succs = append(res.succs, succ{int(ins.B), in})
-		next(in)
-
-	case bytecode.OpGetIter:
-		t, err := a.read(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		var it Type
-		switch t.Kind {
-		case KindRange:
-			it = Type{Kind: KindRangeIter}
-			res.stops = []StopKind{StopLongRange}
-		case KindList:
-			// list_iter, which neither fails nor counts the recursion.
-			it = typeOf(KindListIter, t.Elem, nil)
-		case KindTuple:
-			it = typeOf(KindTupleIter, t.Elem, nil)
-		default:
-			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t))
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, it, &res); err != nil {
-			return fail(err)
-		}
-		res.result = it
-		next(out)
-
-	case bytecode.OpForIter:
-		t, err := a.read(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		item := TypeInt
-		switch t.Kind {
-		case KindRangeIter:
-		case KindListIter, KindTupleIter:
-			item = *t.Elem
-			res.stops = []StopKind{StopItemType}
-		default:
-			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t))
-		}
-		out := clone()
-		if err := a.write(pc, out, ins.A, item, &res); err != nil {
-			return fail(err)
-		}
-		res.result = item
-		next(out)
-		// Exhaustion jumps to C without writing A.
-		res.succs = append(res.succs, succ{int(ins.C), in})
-
-	case bytecode.OpGetItem:
-		seq, err := a.read(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		if seq.Kind != KindList && seq.Kind != KindTuple {
-			return fail(a.reject(pc, ReasonContainer, "a subscript of %s (only of a list or a tuple)", seq))
-		}
-		index, err := a.read(pc, in, ins.C)
-		if err != nil {
-			return fail(err)
-		}
-		if index.Kind != KindInt {
-			return fail(a.reject(pc, ReasonContainer, "a subscript of %s by %s (only by an int)", seq, index))
-		}
-		item := *seq.Elem
-		out := clone()
-		if err := a.write(pc, out, ins.A, item, &res); err != nil {
-			return fail(err)
-		}
-		res.result = item
-		res.stops = []StopKind{StopIndex, StopItemType}
-		next(out)
-
-	case bytecode.OpStoreItem:
-		seq, err := a.read(pc, in, ins.A)
-		if err != nil {
-			return fail(err)
-		}
-		if seq.Kind != KindList {
-			return fail(a.reject(pc, ReasonContainer, "an item assignment of %s (only of a list)", seq))
-		}
-		index, err := a.read(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		if index.Kind != KindInt {
-			return fail(a.reject(pc, ReasonContainer, "an item assignment of %s by %s (only by an int)", seq, index))
-		}
-		if _, err := a.readData(pc, in, ins.C); err != nil {
-			return fail(err)
-		}
-		res.stops = []StopKind{StopIndex}
-		next(in)
-
-	case bytecode.OpUnpackSequence:
-		seq, err := a.read(pc, in, ins.B)
-		if err != nil {
-			return fail(err)
-		}
-		if seq.Kind != KindList && seq.Kind != KindTuple {
-			return fail(a.reject(pc, ReasonContainer, "unpacking of %s (only of a list or a tuple)", seq))
-		}
-		item := *seq.Elem
-		out := clone()
-		for i := int32(0); i < ins.C; i++ {
-			if err := a.write(pc, out, ins.A+i, item, &res); err != nil {
-				return fail(err)
-			}
-		}
-		res.stops = []StopKind{StopUnpackLength}
-		if ins.C > 0 {
-			res.result = item
-			res.stops = append(res.stops, StopItemType)
-		}
-		next(out)
-
-	case bytecode.OpBuildTuple, bytecode.OpBuildList:
-		what := "a tuple"
-		kind := KindTuple
-		if op == bytecode.OpBuildList {
-			what, kind = "a list display", KindList
-		}
-		if ins.C <= 0 {
-			return fail(a.reject(pc, ReasonContainer, "an empty %s (%s)", strings.TrimPrefix(what, "a "), op))
-		}
-		var elem Type
-		for i := int32(0); i < ins.C; i++ {
-			t, err := a.readData(pc, in, ins.B+i)
-			if err != nil {
-				return fail(err)
-			}
-			switch {
-			case !t.Kind.IsItem():
-				return fail(a.reject(pc, ReasonContainer, "%s of %s (only of int, float or bool items)", what, t))
-			case i > 0 && !t.Equal(elem):
-				return fail(a.reject(pc, ReasonContainer, "%s of %s and %s (only of items of one type)", what, elem, t))
-			}
-			elem = t
-		}
-		t := typeOf(kind, &elem, nil)
-		out := clone()
-		if err := a.write(pc, out, ins.A, t, &res); err != nil {
-			return fail(err)
-		}
-		res.result = t
-		next(out)
-
-	case bytecode.OpCall:
-		return a.stepCall(pc, in)
-
-	case bytecode.OpReturn:
-		t, err := a.readData(pc, in, ins.A)
-		if err != nil {
-			return fail(err)
-		}
-		res.ret = t
-
-	default:
-		return fail(a.reject(pc, ReasonUnsupportedOp, "%s", op))
-	}
-	return res
+// succ is a successor of an instruction and the state it flows there with.
+type succ struct {
+	pc    int
+	state []aval
 }
 
-// stepCall is step for a Call.
-func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
-	ins := a.co.Instrs[pc]
-	fail := func(err *rejection) stepResult { return stepResult{err: err} }
-	callee, err := a.read(pc, in, ins.B)
-	if err != nil {
-		return fail(err)
-	}
-	self, err := a.read(pc, in, ins.B+1)
-	if err != nil {
-		return fail(err)
-	}
-	if self.Kind != KindNull {
-		return fail(a.reject(pc, ReasonCallShape, "a call with self (%s)", self))
-	}
-	nargs := int(ins.C)
-	args := make([]Type, nargs)
-	for i := range args {
-		t, err := a.readData(pc, in, ins.B+2+int32(i))
-		if err != nil {
-			return fail(err)
-		}
-		args[i] = t
-	}
-	call := &Call{Name: callee.Name, Args: args}
-	var stops []StopKind
-	var resultType Type
-	switch callee.Kind {
-	case KindFunc:
-		ref := a.mod.funcRefs[callee.Name]
-		if ref == nil || ref.cand == nil || funcRefVerdict(ref) != "" {
-			if ref != nil {
-				if rej := rejectCallee(a, pc, ref); rej != nil {
-					return fail(rej)
+// flow returns the successors of the instruction at pc, of which its rule
+// said info, with the states that it makes of the state in before it.
+func (a *analysis) flow(pc int, in []aval, info *opInfo) []succ {
+	target, fall := bytecode.ControlFlow(&a.co.Instrs[pc])
+	set := func(state []aval, ws ...[]regType) []aval {
+		copied := false
+		for _, regs := range ws {
+			for _, w := range regs {
+				if !copied {
+					state, copied = slices.Clone(state), true
 				}
-			}
-			return fail(a.reject(pc, ReasonCalleeRejected, "calls %s, which is not accepted", callee.Name))
-		}
-		c := ref.cand
-		call.ref = ref
-		if nargs != len(c.params) {
-			return fail(a.reject(pc, ReasonCallArgs, "calls %s with %d arguments; it has %d parameters", callee.Name, nargs, len(c.params)))
-		}
-		for i, t := range args {
-			// A list (tuple) parameter takes a list (tuple) of any item
-			// type: the callee checks the items that it reads.
-			if !t.Equal(c.params[i]) && !(t.Kind.IsSeq() && t.Kind == c.params[i].Kind) {
-				return fail(a.reject(pc, ReasonCallArgs, "calls %s with %s for the parameter %s: %s", callee.Name, t, c.code.LocalsPlusNames[i], c.params[i]))
+				state[w.Reg] = avalOf(w.Type)
 			}
 		}
-		call.Kind = CallFunc
-		resultType = c.ret
-		stops = []StopKind{StopCallee, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker}
-	case KindMathFunc:
-		mf := mathFuncs[callee.Name]
-		if nargs != mf.NArgs {
-			return fail(a.reject(pc, ReasonMathAttr, "math.%s with %d arguments; accepted with %d", callee.Name, nargs, mf.NArgs))
-		}
-		for _, t := range args {
-			if !isNum(t.Kind) {
-				return fail(a.reject(pc, ReasonOperandTypes, "math.%s of %s", callee.Name, t))
-			}
-		}
-		call.Kind = CallMath
-		resultType = Type{Kind: mf.Result}
-		// The cache hit and the C recursion of the call (and of
-		// int.__floor__ and int.__ceil__), then the function's own stop.
-		stops = []StopKind{StopCallCache, StopCRecursion}
-		switch {
-		case mf.Stop == StopIntConversion:
-			if args[0].Kind == KindFloat {
-				stops = append(stops, StopIntConversion)
-			}
-		case mf.Stop != 0:
-			stops = append(stops, mf.Stop)
-		}
-	case KindBuiltin:
-		call.Kind = CallBuiltin
-		var rej *rejection
-		resultType, stops, rej = a.builtinCall(pc, callee.Name, args)
-		if rej != nil {
-			return fail(rej)
-		}
-	default:
-		return fail(a.reject(pc, ReasonCallShape, "a call of %s", callee))
+		return state
 	}
-	call.Result = resultType
-	res.call = call
-	if call.Kind != CallFunc {
-		// CALL's check of pending work after the C function returned,
-		// whose work the compiled code does.
-		stops = append(append([]StopKind(nil), stops...), StopPendingLocals, StopPendingBreaker)
+	out := set(in, info.Writes)
+	var succs []succ
+	if target >= 0 && target < len(a.co.Instrs) && !info.NoJump {
+		succs = append(succs, succ{target, set(out, info.Taken, info.TakenIs)})
 	}
-	res.stops = stops
-	res.result = resultType
-	if resultType.Kind == KindNever {
-		// The callee's compiled code never returns: on the compiled path
-		// nothing follows the call (a normal return is a StopCallResult).
-		return res
+	if fall && pc+1 < len(a.co.Instrs) && !info.NoNext {
+		succs = append(succs, succ{pc + 1, set(out, info.Next, info.NextIs)})
 	}
-	out := append([]aval(nil), in...)
-	if err := a.write(pc, out, ins.A, resultType, &res); err != nil {
-		return fail(err)
-	}
-	if pc+1 < len(a.co.Instrs) {
-		res.succs = append(res.succs, succ{pc + 1, out})
-	}
-	return res
-}
-
-// compareCountsRecursion reports whether the interpreter's comparison of
-// operands of the kinds l and r may count the C recursion
-// (StopCRecursion): a bool or None operand (PyObject_RichCompare), or an
-// int and a float (float_richcompare, which compares two ints for operands
-// of one exponent). Two ints or two floats compare in COMPARE_OP's own
-// paths, which count nothing.
-func compareCountsRecursion(l, r Kind) bool {
-	switch {
-	case l == KindNone || r == KindNone, l == KindBool || r == KindBool:
-		return true
-	case l != r:
-		return true
-	}
-	return false
-}
-
-// builtinCall types a call of a builtin.
-func (a *analysis) builtinCall(pc int, name string, args []Type) (Type, []StopKind, *rejection) {
-	bad := func() (Type, []StopKind, *rejection) {
-		parts := make([]string, len(args))
-		for i, t := range args {
-			parts[i] = t.String()
-		}
-		return Type{}, nil, a.reject(pc, ReasonBuiltinCall, "%s(%s) is not an accepted call of the builtin", name, strings.Join(parts, ", "))
-	}
-	switch name {
-	case "abs":
-		if len(args) != 1 {
-			return bad()
-		}
-		// abs is METH_O: its cache hit counts the C recursion.
-		switch args[0].Kind {
-		case KindInt:
-			return TypeInt, []StopKind{StopCallCache, StopCRecursion, StopIntOverflow}, nil
-		case KindBool:
-			return TypeInt, []StopKind{StopCallCache, StopCRecursion}, nil
-		case KindFloat:
-			return TypeFloat, []StopKind{StopCallCache, StopCRecursion}, nil
-		}
-	case "min", "max":
-		if len(args) != 2 || !args[0].Equal(args[1]) || !isNum(args[0].Kind) {
-			return bad()
-		}
-		// min_max compares the arguments with PyObject_RichCompareBool.
-		return args[0], []StopKind{StopCallCache, StopCRecursion}, nil
-	case "int":
-		if len(args) != 1 {
-			return bad()
-		}
-		switch args[0].Kind {
-		case KindInt, KindBool:
-			return TypeInt, nil, nil
-		case KindFloat:
-			return TypeInt, []StopKind{StopIntConversion}, nil
-		}
-	case "float":
-		if len(args) == 1 && isNum(args[0].Kind) {
-			return TypeFloat, nil, nil
-		}
-	case "bool":
-		if len(args) == 1 && args[0].Kind.IsScalar() {
-			return TypeBool, nil, nil
-		}
-	case "len":
-		// CALL_LEN's hit, which counts no recursion, or the first run of
-		// the Call, whose generic call of builtin_len counts it once.
-		if len(args) == 1 && (args[0].Kind == KindList || args[0].Kind == KindTuple) {
-			return TypeInt, []StopKind{StopCallCache, StopCRecursion}, nil
-		}
-	case "range":
-		if len(args) < 1 || len(args) > 3 {
-			return bad()
-		}
-		for _, t := range args {
-			if t.Kind != KindInt {
-				return bad()
-			}
-		}
-		var stops []StopKind
-		if len(args) == 3 {
-			stops = []StopKind{StopRangeZeroStep}
-		}
-		return Type{Kind: KindRange}, stops, nil
-	}
-	return bad()
+	return succs
 }
 
 func constText(c bytecode.Const) string {
@@ -1305,14 +514,14 @@ func (a *analysis) run() *result {
 		pc := queue[0]
 		queue = queue[1:]
 		queued[pc] = false
-		st := a.step(pc, a.in[pc])
-		if st.err != nil {
+		if a.checkOp(pc) != nil {
 			continue
 		}
-		for _, s := range st.succs {
-			if s.pc < 0 || s.pc >= n {
-				continue
-			}
+		info, _, err := a.apply(pc, a.in[pc])
+		if err != nil {
+			continue
+		}
+		for _, s := range a.flow(pc, a.in[pc], &info) {
 			if a.in[s.pc] == nil {
 				a.in[s.pc] = append([]aval(nil), s.state...)
 			} else {
@@ -1380,66 +589,82 @@ func (a *analysis) check() *result {
 			}
 			continue
 		}
-		st := a.step(pc, in)
-		if st.err != nil {
-			res.err = st.err
+		err := a.checkOp(pc)
+		if err != nil {
+			res.err = err
 			return res
 		}
+		info, rule, err := a.apply(pc, in)
+		if err != nil {
+			res.err = err
+			return res
+		}
+		ins := co.Instrs[pc]
 		ti := &res.instrs[pc]
 		ti.Reachable = true
-		ti.Result = st.result
-		ti.Stops = st.stops
+		ti.info, ti.rule = info, rule
+		for _, ws := range [][]regType{info.Writes, info.Next} {
+			if len(ws) > 0 && ws[0].Reg == ins.A && ti.Result.Kind == KindNever {
+				ti.Result = ws[0].Type
+			}
+		}
+		ti.Stops = info.Stops
 		if pc == 0 {
 			// The function's entry: RESUME's check of the eval breaker,
 			// whose pending work the compiled code does before the first
 			// instruction, which is the NOP that stands for RESUME, or the
 			// body's own when the body is on the line of the def.
-			ti.Stops = append(slices.Clone(st.stops), StopPendingLocals, StopPendingBreaker)
+			ti.Stops = append(slices.Clone(info.Stops), StopPendingLocals, StopPendingBreaker)
 		}
-		ti.Call = st.call
-		ti.Attr = st.attr
-		if st.attr != "" {
-			if st.attrOwner == "" {
-				mathAttrs[st.attr] = true
+		ti.Call = info.Call
+		if load, ok := info.Data.(*attrLoad); ok {
+			ti.Attr = load.name
+			if load.owner == "" {
+				mathAttrs[load.name] = true
 			} else {
-				attrs := moduleAttrs[st.attrOwner]
+				attrs := moduleAttrs[load.owner]
 				if attrs == nil {
 					attrs = map[string]*funcRef{}
-					moduleAttrs[st.attrOwner] = attrs
+					moduleAttrs[load.owner] = attrs
 				}
-				attrs[st.attr] = st.attrRef
+				attrs[load.name] = load.ref
 			}
 		}
 		ti.Live = liveRegs(pc)
-		if st.global != nil {
-			g := globals[st.global.Name]
+		if info.Global != nil {
+			g := globals[info.Global.Name]
 			if g == nil {
-				g = st.global
+				g = info.Global
 				globals[g.Name] = g
 			}
 			ti.Global = g
 		}
-		if st.call != nil && st.call.Kind == CallFunc {
-			callees[st.call.Name] = true
+		if info.Call != nil && info.Call.Kind == CallFunc {
+			callees[info.Call.Name] = true
 		}
-		if st.call != nil {
+		if ins.Op == bytecode.OpCall || info.Class == opGeneric {
 			for _, r := range liveRegs(pc + 1) {
-				if r != co.Instrs[pc].A {
+				if !slices.ContainsFunc(info.Writes, func(w regType) bool { return w.Reg == r }) && r != ins.A {
 					ti.LiveAfter = append(ti.LiveAfter, r)
 				}
 			}
 		}
-		if co.Instrs[pc].Op == bytecode.OpReturn {
-			firstReturn = addTypeAt(firstReturn, st.ret, pc)
-			rets = rets.join(avalOf(st.ret))
+		if ins.Op == bytecode.OpReturn {
+			ret, _ := in[ins.A].single()
+			firstReturn = addTypeAt(firstReturn, ret, pc)
+			rets = rets.join(avalOf(ret))
 		}
-		for _, w := range st.writes {
-			localKinds[w.reg] = localKinds[w.reg].join(avalOf(w.t))
-			firstWrite[w.reg] = addTypeAt(firstWrite[w.reg], w.t, pc)
+		for _, ws := range [][]regType{info.Writes, info.Next, info.Taken} {
+			for _, w := range ws {
+				if a.isLocal(w.Reg) {
+					localKinds[w.Reg] = localKinds[w.Reg].join(avalOf(w.Type))
+					firstWrite[w.Reg] = addTypeAt(firstWrite[w.Reg], w.Type, pc)
+				}
+			}
 		}
 		// A stop writes the live temporaries back from their types here
 		// (after a call: those live after it, with the result as it is).
-		if len(st.stops) > 0 {
+		if len(info.Stops) > 0 {
 			check := append(append([]int32(nil), ti.Live...), ti.LiveAfter...)
 			for _, r := range check {
 				if _, ok := in[r].single(); !ok {

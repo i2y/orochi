@@ -940,6 +940,11 @@ type Instr struct {
 	Global *Global
 	// Attr is the name of the math or module function of a LoadMethod.
 	Attr string
+
+	// info is what the rule that compiles the instruction said of it, and
+	// rule that rule, whose emitter writes the Go.
+	info opInfo
+	rule *rule
 }
 
 // Function is the typed form of an accepted function: a def at the top
