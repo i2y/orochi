@@ -1383,6 +1383,12 @@ it):
   when a program first asks for one of them, and kept with the code object. The same units give
   the offsets that Python code sees: `f_lasti`, `tb_lasti`, `co_lines()`, `co_positions()`,
   `co_branches()` and the events of `sys.monitoring`. Inside, everything counts instructions.
+  `internal/vm/codeunits_stack.go` finds the program for CPython's stack machine: it follows the
+  stack through the instructions, adds the loads and stores of the fast locals that they name as
+  operands, and `COPY`, `SWAP` and `POP_TOP`, and joins superinstructions as CPython's compiler
+  does. `TestCodeUnitsOperands` runs the units on sets of values and compares the operands of each
+  with the registers of its instruction. For code of which it finds no such program, each
+  instruction becomes the one of CPython's that does its work, without the loads.
 - `code()` and `code.replace()` take their instructions from an entry without an end after the
   entries of `co_exceptiontable`, which the readers of such tables skip: it has the bytes above
   and a checksum of the `co_code` that they belong to. So a code object that cloudpickle sends to

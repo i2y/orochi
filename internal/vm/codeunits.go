@@ -71,22 +71,30 @@ func (co *PyCodeObject) units() *codeUnits {
 	if u := l.units.Load(); u != nil {
 		return u
 	}
-	u := makeCodeUnits(&codeUnitsInput{
+	u := makeCodeUnits(co.unitsInput())
+	if l.units.CompareAndSwap(nil, u) {
+		return u
+	}
+	return l.units.Load()
+}
+
+// unitsInput returns what the units of co are made of.
+func (co *PyCodeObject) unitsInput() *codeUnitsInput {
+	return &codeUnitsInput{
 		instrs:      genericInstructions(co),
 		positions:   co.positions(),
 		handlers:    co.coExceptiontable,
 		kinds:       co.coLocalspluskinds,
+		names:       co.coLocalsplusnames.ObItem,
+		consts:      co.coConsts.ObItem,
+		nregs:       co.coNlocalsplus + co.coStacksize,
 		flags:       co.coFlags,
 		firstlineno: co.coFirstlineno,
 		first:       int(co.coFirsttraceable),
 		held: func(pc, r int) bool {
 			return co.liveness().frameRegisterHeld(pc, r)
 		},
-	})
-	if l.units.CompareAndSwap(nil, u) {
-		return u
 	}
-	return l.units.Load()
 }
 
 // hasGivenUnits reports whether co has the code units, or the line table, that
@@ -109,6 +117,9 @@ type codeUnitsInput struct {
 	positions   []bytecode.Position
 	handlers    []bytecode.Handler
 	kinds       []byte
+	names       []Value // co_localsplusnames
+	consts      []Value
+	nregs       int
 	flags       int
 	firstlineno int
 	first       int // coFirsttraceable
@@ -208,6 +219,58 @@ func (u *codeUnits) jumpUnits(pc int) (src, dest int, ok bool) {
 	return 0, 0, false
 }
 
+// jumpAfter returns the code units of the jump of the JUMP event that the
+// instruction pc has, and of the place that it goes to: its own jump, or for a
+// comparison and for a conditional jump the one that ends a chain of
+// comparisons (bytecode.InstrFlagJumpAfter). dest is the instruction that it
+// goes to.
+func (u *codeUnits) jumpAfter(pc, dest int) (src, to int, ok bool) {
+	src, left, right, ok := u.branchUnits(pc)
+	switch {
+	case ok && dest == pc+1:
+		src = left
+	case ok:
+		src = right
+	default:
+		if src, to, ok = u.jumpUnits(pc); ok {
+			return src, to, true
+		}
+		src = u.next(int(u.main[pc]))
+	}
+	for {
+		switch u.opcode(src) {
+		case cpOpcode_POP_TOP, cpOpcode_SWAP, cpOpcode_EXTENDED_ARG:
+			src++
+		case cpOpcode_JUMP_FORWARD:
+			return src, u.next(src) + u.oparg(src), true
+		case cpOpcode_JUMP_BACKWARD:
+			return src, u.next(src) - u.oparg(src), true
+		default:
+			return 0, 0, false
+		}
+	}
+}
+
+// handlerStart returns the first unit of the handler whose first instruction has
+// the unit: a COPY or a SWAP can be before it.
+func (u *codeUnits) handlerStart(unit int) int {
+	start, value, n := -1, 0, 0
+	for i := range len(u.exceptiontable) {
+		b := u.exceptiontable[i]
+		if value = value<<6 | int(b&63); b&64 != 0 {
+			continue
+		}
+		if n%4 == 2 && value <= unit {
+			start = max(start, value) // the target of an entry
+		}
+		value, n = 0, n+1
+	}
+	if start < 0 {
+		return unit
+	}
+	return start
+}
+
 // branchUnits returns the code units of the branch at the instruction pc, as
 // co_branches() and the events BRANCH_LEFT and BRANCH_RIGHT have them: the
 // instruction that branches, and where it goes to when it does not jump and
@@ -243,6 +306,21 @@ func codeOffset(co *PyCodeObject, pc int) int {
 		return len(u.code)
 	}
 	return 2 * int(u.main[pc])
+}
+
+// afterCallOffset returns the offset of the POP_TOP or STORE_FAST that takes the
+// result of the call at the instruction pc of co, for which orochi has no
+// instruction, or that of the call without one.
+func afterCallOffset(co *PyCodeObject, pc int) int {
+	u := co.units()
+	unit := int(u.main[pc])
+	if next := u.next(unit); next < u.len() {
+		switch u.opcode(next) {
+		case cpOpcode_POP_TOP, cpOpcode_STORE_FAST, cpOpcode_STORE_FAST_LOAD_FAST, cpOpcode_STORE_FAST_STORE_FAST:
+			unit = next
+		}
+	}
+	return 2 * unit
 }
 
 // suspendedOffset returns the offset of the instruction pointer of a frame
@@ -299,9 +377,13 @@ func eventOffset(co *PyCodeObject, event, pc, dest int) (int, int) {
 				return 2 * dest, 0
 			}
 		}
+	case PY_MONITORING_EVENT_EXCEPTION_HANDLED:
+		if u := co.units(); pc >= 0 && pc < len(u.main) {
+			return 2 * u.handlerStart(int(u.main[pc])), 0
+		}
 	case PY_MONITORING_EVENT_JUMP:
 		if u := co.units(); pc >= 0 && pc < len(u.main) {
-			if src, to, ok := u.jumpUnits(pc); ok {
+			if src, to, ok := u.jumpAfter(pc, dest); ok {
 				return 2 * src, 2 * to
 			}
 		}
@@ -355,8 +437,13 @@ type cuItem struct {
 	pos bytecode.Position
 	// exc is the index of the handler that protects it, or -1.
 	exc int32
-	// target is where a jump goes to.
+	// target is where a jump goes to, or, for nil, to is one more than the
+	// index of the instruction that it goes to (codeunits_stack.go).
 	target *cuBlock
+	to     int32
+	// gone is set for a SWAP that is not needed, and single for an instruction
+	// that does not become a part of a superinstruction.
+	gone, single bool
 
 	merged *cuItem // the superinstruction that has it
 	unit   int32   // the index of its code unit, after the EXTENDED_ARGs
@@ -430,6 +517,17 @@ func makeCodeUnits(in *codeUnitsInput) *codeUnits {
 	if len(in.instrs) == 0 {
 		return &codeUnits{}
 	}
+	handlerAt := in.handlerAt()
+	p := stackProgram(in, handlerAt)
+	if p == nil {
+		p = simpleProgram(in, handlerAt)
+	}
+	return assembleUnits(in, p)
+}
+
+// handlerAt returns the index of the handler that protects each instruction, or
+// -1.
+func (in *codeUnitsInput) handlerAt() []int32 {
 	handlerAt := make([]int32, len(in.instrs))
 	for i := range handlerAt {
 		handlerAt[i] = -1
@@ -439,7 +537,7 @@ func makeCodeUnits(in *codeUnitsInput) *codeUnits {
 			handlerAt[pc] = int32(i)
 		}
 	}
-	return assembleUnits(in, simpleProgram(in, handlerAt))
+	return handlerAt
 }
 
 // plainOp returns the instruction of CPython's that the operation of in stands
@@ -1028,20 +1126,26 @@ func assembleUnits(in *codeUnitsInput, p *cuProgram) *codeUnits {
 	}
 	u.resume = max(unitOf(p.resume), 0)
 	// An instruction that has no code unit has the place of the one after it,
-	// where the program goes on, and at the end that of the one before it.
-	next := int32(-1)
+	// where the program goes on, or that of the one before it: at the end, and
+	// when only that one is on its line.
+	next := make([]*cuItem, len(u.main))
+	var it *cuItem
 	for pc := len(u.main) - 1; pc >= 0; pc-- {
-		if u.main[pc] = unitOf(p.main[pc]); u.main[pc] < 0 {
-			u.main[pc] = next
+		if p.main[pc] != nil {
+			it = p.main[pc]
 		}
-		next = u.main[pc]
+		next[pc] = it
 	}
-	prev := int32(0)
+	it = nil
 	for pc := range u.main {
-		if u.main[pc] < 0 {
-			u.main[pc] = prev
+		line := in.positions[pc].Line
+		if p.main[pc] != nil {
+			it = p.main[pc]
+		} else if it == nil || next[pc] != nil && (next[pc].pos.Line == line || it.pos.Line != line) {
+			u.main[pc] = max(unitOf(next[pc]), 0)
+			continue
 		}
-		prev = u.main[pc]
+		u.main[pc] = unitOf(it)
 	}
 	return u
 }

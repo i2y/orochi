@@ -831,6 +831,12 @@ func monitoringOffsets(co *PyCodeObject, event, pc int, args []Value) {
 // instructions, are before the others.
 func monitoringCallTools(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeObject, event, pc int, tools uint8,
 	args []Value) int {
+	// A third argument of INSTRUCTION, which no callback gets, says that the
+	// event is of the instruction after the call at pc (monWrapAfterCall).
+	afterCall := event == PY_MONITORING_EVENT_INSTRUCTION && len(args) > 2
+	if afterCall {
+		args = args[:2]
+	}
 	oldFrame := ts.whatFrame
 	ts.whatFrame = frame
 	defer func() { ts.whatFrame = oldFrame }()
@@ -844,6 +850,9 @@ func monitoringCallTools(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCode
 		if tool < PY_MONITORING_SYS_PROFILE_ID && !offsets {
 			offsets = true
 			monitoringOffsets(co, event, pc, args)
+			if afterCall {
+				args[1] = MakeInt(int64(afterCallOffset(co, pc)))
+			}
 		}
 		res := callOneMonitoring(ts, tool, event, pc, args)
 		if res < 0 {
@@ -1559,7 +1568,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		frame.monPending = 0
 		if pending&monPendingInstruction != 0 && kinds&monWrapAfterCall != 0 {
 			frame.instrPtr = pc - 1
-			if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1) != 0 {
+			if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1, Py_None) != 0 {
 				return pc - 1, monStepFailed
 			}
 			if pc < len(md.wrappers) {
