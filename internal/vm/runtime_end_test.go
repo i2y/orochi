@@ -74,6 +74,24 @@ func TestRunEndMutexOfProcess(t *testing.T) {
 	within(t, "the mutex after the thread", free)
 }
 
+// TestRunEndFinalization ends a run while its finalization waits for a thread
+// that makes a subinterpreter, and that ends with the run.
+func TestRunEndFinalization(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(ts.interp)
+	if !interp_begin_making(ts) {
+		t.Fatal("interp_begin_making")
+	}
+	defer interp_end_making(ts.interp.runtime)
+	PyEval_SaveThread(ts)
+	done := endedRun(ts, func(ts *ThreadState) { finalize_subinterpreters(ts) })
+	time.Sleep(50 * time.Millisecond)
+	run_end(ts.interp.runtime)
+	if _, ok := within(t, "the finalization", done).(runExit); !ok {
+		t.Error("the finalization went on")
+	}
+}
+
 // TestRunEndSQLiteMutex ends a run while one of its threads, with the GIL,
 // waits for a mutex that SQLite has for the whole process: the call of
 // SQLite goes on to its end, and the thread ends after it.
