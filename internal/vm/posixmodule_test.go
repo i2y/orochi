@@ -92,7 +92,7 @@ var posixKnownMissing = []string{
 	"fexecve", "fork", "forkpty", "fpathconf", "fstatvfs", "getrandom",
 	"getxattr", "lchflags", "listxattr", "lockf", "major", "makedev",
 	"memfd_create", "minor", "mkfifo", "mknod", "pathconf", "pathconf_names",
-	"posix_fadvise", "posix_fallocate", "posix_spawn", "posix_spawnp", "preadv", "pwrite", "pwritev", "readv",
+	"posix_fadvise", "posix_fallocate", "preadv", "pwrite", "pwritev", "readv",
 	"removexattr", "sendfile", "setxattr", "splice", "statvfs", "sync",
 	"timerfd_create", "timerfd_gettime", "timerfd_gettime_ns",
 	"timerfd_settime", "timerfd_settime_ns", "writev",
@@ -104,6 +104,13 @@ var posixKnownMissingFunctions = []string{
 	"HAVE_EVENTFD", "HAVE_FPATHCONF", "HAVE_FSTATVFS",
 	"HAVE_LCHFLAGS", "HAVE_MEMFD_CREATE", "HAVE_MKFIFOAT", "HAVE_MKNODAT",
 	"HAVE_TIMERFD_CREATE",
+}
+
+// posixKnownExtra are the names of orochi's posix module that CPython's lacks:
+// the spawn functions, which CPython's os.py makes from os.fork (see the top
+// of posixmodule_spawn_unix.go).
+var posixKnownExtra = []string{
+	"P_NOWAIT", "P_NOWAITO", "P_WAIT", "spawnv", "spawnve", "spawnvp", "spawnvpe",
 }
 
 // posixProgram returns the program src after posixPrelude, for the new
@@ -197,7 +204,7 @@ names = sorted(dir(posix))
 print('NAMES', *names)
 for n in names:
     v = getattr(posix, n)
-    if type(v) is int:
+    if type(v) is int and n not in ('P_NOWAIT', 'P_NOWAITO', 'P_WAIT'):
         print('const', n, v)
 print('HAVE', *posix._have_functions)
 print(posix.__name__, posix.__doc__[:40], posix.error is OSError)
@@ -213,7 +220,16 @@ for T in (posix.DirEntry, type(posix.scandir(D))):
 print(repr(posix.DirEntry[int]))
 `, map[string]func(t *testing.T, got, want string){
 		"NAMES": func(t *testing.T, got, want string) {
-			posixCompareSets(t, "the names of posix", got, want, posixKnownMissing)
+			var common []string
+			for _, name := range strings.Fields(got) {
+				if !slices.Contains(posixKnownExtra, name) {
+					common = append(common, name)
+				}
+			}
+			if extra := len(strings.Fields(got)) - len(common); extra != len(posixKnownExtra) {
+				t.Errorf("%d names of posixKnownExtra, want %d", extra, len(posixKnownExtra))
+			}
+			posixCompareSets(t, "the names of posix", strings.Join(common, " "), want, posixKnownMissing)
 		},
 		"HAVE": func(t *testing.T, got, want string) {
 			posixCompareSets(t, "_have_functions", got, want, posixKnownMissingFunctions)

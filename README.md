@@ -576,10 +576,10 @@ tracing. Snapshots that CPython saved can be loaded and compared. To see what
 uses the memory of a Go program that embeds orochi, take a heap profile with
 Go's `runtime/pprof`; it shows Go functions, not Python lines.
 
-Some functions of `os` are missing too: process creation (`fork`, `forkpty`,
-the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,
-`os.system` and the `exec*` functions work), `readv`, `writev`, `pwrite`,
-`preadv`, `pwritev`, `sendfile`, and others. The full list is at the top of
+Some functions of `os` are missing too: `fork` and `forkpty` (`subprocess`,
+`os.system`, `posix_spawn`, `posix_spawnp`, and the `spawn*` and `exec*`
+functions work), `readv`, `writev`, `pwrite`, `preadv`, `pwritev`,
+`sendfile`, and others. The full list is at the top of
 `internal/vm/posixmodule.go`.
 
 The accelerator modules `_datetime`, `_elementtree` and `_zoneinfo` are built
@@ -660,13 +660,24 @@ available.
   on Ubuntu 24.04: name resolution, terminal attributes and shared memory as
   in glibc 2.39, with the constants of the headers of Linux 6.8.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
-  `os.fork`, `os.forkpty` and the `spawn*` and `posix_spawn*` functions are
-  missing (see [Missing](#missing)); `subprocess`, `os.system` and the
-  `exec*` functions work. `multiprocessing` works
+  `os.fork`, `os.forkpty` and what calls them (`pty.fork`, `pty.spawn`,
+  the `preexec_fn` of `subprocess`) do not work; `subprocess`, `os.system`,
+  `os.posix_spawn`, and the `os.spawn*` and `os.exec*` functions do. The
+  `os.spawn*` functions do not call the callables of `os.register_at_fork`,
+  and the audit events of `os.exec` come in the calling process.
+  `multiprocessing` works
   with the `spawn` start method, the default on macOS. On Linux its default
   is `forkserver`, which needs `os.fork`: call
   `multiprocessing.set_start_method("spawn")` or use
   `multiprocessing.get_context("spawn")`.
+- **Attributes of a thread on Linux.** The kernel keeps the priority, the
+  scheduling, the CPU affinity and the namespaces of each thread. A Python
+  thread runs on any thread of the process, so `os.nice`, `os.setpriority`,
+  `os.sched_setscheduler`, `os.sched_setparam`, `os.sched_setaffinity`,
+  `os.setns` and `os.unshare` change all the threads when they are called for
+  the calling process. A process with more than one thread cannot enter a new
+  user, mount, PID or time namespace, so `os.unshare` fails with `EINVAL` for
+  these.
 - **`ssl`.** `_ssl` puts CPython's `ssl` API on Go's `crypto/tls`, with
   OpenSSL 3.6.4's certificate verification translated to Go (chains, host
   names, name constraints, policies and CRLs). The rest is what `crypto/tls`

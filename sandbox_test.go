@@ -452,6 +452,8 @@ t('setrlimit', resource.setrlimit, resource.RLIMIT_NOFILE, resource.getrlimit(re
 t('getrlimit', lambda: len(resource.getrlimit(resource.RLIMIT_NOFILE)))
 t('setreuid', os.setreuid, -1, -1)
 t('setgroups', os.setgroups, [])
+t('posix_spawn', os.posix_spawn, '/usr/bin/true', ['true'], {})
+t('spawnlp', os.spawnlp, os.P_WAIT, 'true', 'true')
 t('killpg', os.killpg, os.getpgrp(), 0)
 t('setsid', os.setsid)
 t('setuid', os.setuid, os.getuid())
@@ -487,6 +489,8 @@ t('environ', lambda: 'SANDBOX_TEST' in os.environ)
 		getrlimit: ok 2
 		setreuid: PermissionError 1
 		setgroups: PermissionError 1
+		posix_spawn: PermissionError 13
+		spawnlp: PermissionError 13
 		killpg: PermissionError 1
 		setsid: PermissionError 1
 		setuid: PermissionError 1

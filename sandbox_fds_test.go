@@ -413,6 +413,63 @@ t('written', os.read, FD, 10)
 	checkHostFile(t, hostfd, filepath.Join(out, "host"))
 }
 
+// TestSandboxDescriptorsSpawn checks os.posix_spawn, the os.spawn functions
+// and the pseudo-terminals with Exec: the program has the descriptors of the
+// code and none of the host's, and a file action duplicates only the code's.
+func TestSandboxDescriptorsSpawn(t *testing.T) {
+	_, rw, out := sandboxDirs(t)
+	host := sandboxHostFile(t, out, "host")
+	hostfd, err := unix.FcntlInt(host.Fd(), unix.F_DUPFD, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(hostfd)
+	got := runSandboxed(t, Sandbox{Write: []string{rw}, Exec: true}, nil,
+		map[string]string{"RW": rw, "HOST_": strconv.Itoa(hostfd)}, `
+HOST = int(HOST_)
+OPEN, CLOSE, DUP2 = os.POSIX_SPAWN_OPEN, os.POSIX_SPAWN_CLOSE, os.POSIX_SPAWN_DUP2
+FD = os.open(RW + '/p', os.O_RDWR | os.O_CREAT)
+KEPT = os.dup(FD)
+os.set_inheritable(KEPT, True)
+def spawn(args, actions=[], **kw):
+    pid = os.posix_spawn(args[0], args, {}, file_actions=actions, **kw)
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+t('own', spawn, ['/bin/echo', 'x'], [(DUP2, FD, 1)])
+t('host', spawn, ['/bin/echo', 'x'], [(DUP2, HOST, 1)])
+t('host through own', spawn, ['/bin/echo', 'x'], [(DUP2, FD, HOST), (DUP2, HOST, 1)])
+t('open', spawn, ['/bin/echo', 'x'], [(OPEN, 77, RW + '/p', os.O_WRONLY | os.O_APPEND, 0), (DUP2, 77, 1)])
+t('written', lambda: (os.lseek(FD, 0, 0), os.read(FD, 20))[1])
+def listing(run):
+    with open(RW + '/list', 'w') as f:
+        pass
+    run()
+    with open(RW + '/list') as f:
+        out = f.read().split()
+    return str(FD) in out, str(KEPT) in out, str(HOST) in out
+t('posix_spawn', listing, lambda: spawn(['/bin/ls', '/dev/fd'], [(OPEN, 1, RW + '/list', os.O_WRONLY, 0)]))
+t('spawnv', listing, lambda: os.spawnv(os.P_WAIT, '/bin/sh', ['sh', '-c', 'ls /dev/fd > "$0"', RW + '/list']))
+def pty():
+    master = os.posix_openpt(os.O_RDWR | os.O_NOCTTY)
+    os.grantpt(master)
+    os.unlockpt(master)
+    return os.ptsname(master).startswith('/dev/')
+t('pty', pty)
+t('setsid', spawn, ['/usr/bin/true'], setsid=True)
+`)
+	checkLines(t, got, `
+		own: ok 0
+		host: OSError 9
+		host through own: ok 0
+		open: ok 0
+		written: ok b'x\nx\nx\n'
+		posix_spawn: ok (False, True, False)
+		spawnv: ok (False, True, False)
+		pty: ok True
+		setsid: ok 0
+	`)
+	checkHostFile(t, hostfd, filepath.Join(out, "host"))
+}
+
 // TestSandboxGrantedDescriptors checks the standard streams that are
 // descriptors and Sandbox.FDs: the code uses them, its close only ends its
 // use, and it cannot dup2 over them.

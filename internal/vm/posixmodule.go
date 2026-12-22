@@ -14,8 +14,7 @@
 //
 // orochi: how this differs from CPython, and what is left out:
 //   - Left out, and their HAVE_* names with them from _have_functions:
-//     fork, fork1, forkpty, the spawn* functions, posix_spawn and
-//     posix_spawnp, so register_at_fork only keeps the
+//     fork, fork1 and forkpty, so register_at_fork only keeps the
 //     callables it is given (no Python code runs in a forked child, so they
 //     are never called); extended
 //     attributes (getxattr, setxattr, removexattr, listxattr); sendfile,
@@ -28,7 +27,9 @@
 //     posix_fallocate, posix_fadvise, sync and fdatasync; plock, which
 //     the C libraries of darwin and linux do not have; the Windows functions.
 //   - In other files: execv, execve, system and the wait functions
-//     (posixmodule_exec_unix.go); processes, sessions, priorities and ids
+//     (posixmodule_exec_unix.go); posix_spawn, posix_spawnp and the spawn*
+//     functions, which CPython has in Lib/os.py
+//     (posixmodule_spawn_unix.go); processes, sessions, priorities and ids
 //     (posixmodule_process_unix.go, posixmodule_setids_unix.go);
 //     terminals (posixmodule_tty_unix.go); sched_param and the functions of
 //     linux alone (posixmodule_sched_linux.go).
@@ -7186,7 +7187,7 @@ var posix_methods = posix_methods_of(
 	OS__INPUTHOOK_METHODDEF,
 	OS__IS_INPUTHOOK_INSTALLED_METHODDEF,
 	OS__CREATE_ENVIRON_METHODDEF,
-).with(posix_process_methods, posix_tty_methods, posix_platform_methods)
+).with(posix_process_methods, posix_tty_methods, posix_spawn_methods, posix_platform_methods)
 
 // posix_int_constant is a constant of all_ins.
 type posix_int_constant struct {
@@ -7287,6 +7288,11 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 
 	/* initialize sched_param_info */
 	if posix_add_sched_param(ts, m, state, new_state) < 0 {
+		return -1
+	}
+
+	// orochi: the modes of the spawn functions, which os.py takes from here.
+	if posix_add_spawn(ts, m) < 0 {
 		return -1
 	}
 

@@ -721,15 +721,19 @@ Descriptors:
 
 Processes:
 
-- Without `Exec`, `subprocess`, `os.system`, `os.execv` and `os.execve` are refused, and so are
+- Without `Exec`, `subprocess`, `os.system`, `os.execv`, `os.execve`, `os.posix_spawn`,
+  `os.posix_spawnp`, the `os.spawn*` functions and `os.pidfd_open` are refused, and so are
   `os.wait`, `os.waitpid` and the other waits, which reap the children of the whole process, and
   `multiprocessing`'s semaphores. A child process is not sandboxed.
-- Never allowed, as they change the whole process: `os.kill`, `signal.pthread_kill`,
-  `signal.raise_signal`, `signal.pidfd_send_signal`, `signal.signal`, `signal.siginterrupt`,
-  `signal.alarm`, `signal.setitimer`, `faulthandler.enable`, `faulthandler.register`,
-  `faulthandler.dump_traceback_later(exit=True)`, `os._exit`, `os.setreuid`, `os.setregid`,
-  `os.setgroups`, `os.umask`, `resource.setrlimit`, `resource.prlimit`, `time.clock_settime`,
-  `socket.sethostname`, `_posixshmem.shm_open` and `shm_unlink`.
+- Never allowed, as they change the whole process: `os.kill`, `os.killpg`, `os.abort`,
+  `signal.pthread_kill`, `signal.raise_signal`, `signal.pidfd_send_signal`, `signal.signal`,
+  `signal.siginterrupt`, `signal.alarm`, `signal.setitimer`, `faulthandler.enable`,
+  `faulthandler.register`, `faulthandler.dump_traceback_later(exit=True)`, `os._exit`, `os.setuid`,
+  `os.setgroups`, `os.initgroups` and the other functions that set ids, `os.setpgid`, `os.setpgrp`,
+  `os.setsid`, `os.tcsetpgrp`, `os.login_tty`, `os.nice`, `os.setpriority`, `os.sched_setscheduler`,
+  `os.sched_setparam`, `os.sched_setaffinity`, `os.setns`, `os.unshare`, `os.umask`,
+  `resource.setrlimit`, `resource.prlimit`, `time.clock_settime`, `socket.sethostname`,
+  `_posixshmem.shm_open` and `shm_unlink`.
 - Allowed: the environment, which is the interpreter's own (`os.environ`, `os.putenv`);
   `time.tzset`, whose zone is the interpreter's; `signal.pthread_sigmask`, `signal.sigwait` and
   `signal.set_wakeup_fd` (of a descriptor of the code), which are the interpreter's; and

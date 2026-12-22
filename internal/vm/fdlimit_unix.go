@@ -16,7 +16,8 @@
 //     they see under CPython. An embedding Go program keeps the limit Go
 //     gave it: the library does not change the process's limit on its
 //     own, and resource.getrlimit reports the process's limit.
-//   - the children of _posixsubprocess (posixsubprocess_unix.go) and the
+//   - the children of _posixsubprocess (posixsubprocess_unix.go), of
+//     os.posix_spawn and of the os.spawn functions, and the
 //     shell of os.system (posixmodule_exec_unix.go) get the soft limit the
 //     process started with, which the child sets after fork, before
 //     execve, as syscall.forkAndExecInChild does; and os.execv and
@@ -31,11 +32,9 @@
 //     exec code does not restore either, and the prlimit of another
 //     process, as syscall.forkAndExecInChild checks for on linux. A change
 //     back to the very limit Go's init left is not seen.
-//   - posix_spawn and posix_spawnp are not in orochi's os module, so
-//     subprocess forks through _posixsubprocess. posix_spawn has no
-//     attribute for resource limits: its children would inherit the
-//     process's limit, which is CPython's under the command, and Go's in
-//     an embedding program.
+//   - the C library's posix_spawn has no attribute for resource limits, so
+//     os.posix_spawn forks a child that sets the limit first, as the spawn
+//     functions do (posixmodule_spawn_unix.go).
 
 package vm
 
