@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/cloudwego/eino v0.9.24
 	github.com/cloudwego/eino-ext/components/model/claude v0.1.26
-	github.com/i2y/orochi v0.6.0
+	github.com/i2y/orochi v0.10.5
 )
 
 require (
