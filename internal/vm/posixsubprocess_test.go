@@ -115,6 +115,44 @@ func TestPosixsubprocessDifferential(t *testing.T) {
 	checkSameAsCPython(t, subprocessTestProgram(cpython(t)))
 }
 
+// TestPosixsubprocessArgumentsBeforePreexec checks that wrong arguments of
+// fork_exec raise as in CPython when a preexec_fn is given too.
+func TestPosixsubprocessArgumentsBeforePreexec(t *testing.T) {
+	checkSameAsCPython(t, `import _posixsubprocess, sys
+class Z1:
+    def __len__(self):
+        return 1
+class Z2:
+    def __len__(self):
+        return sys.maxsize
+    def __getitem__(self, i):
+        return b'x'
+class Z3:
+    def __len__(self):
+        return 2**22
+    def __getitem__(self, i):
+        raise IndexError('no items')
+def t(args, execs, close=True, keep=(1, 2), cwd=5, env=6, gid=18, groups=19, uid=20):
+    try:
+        _posixsubprocess.fork_exec(args, execs, close, keep, cwd, env, 7, 8, 9, 10, 11, 12, 13, 14,
+                                   True, True, 17, gid, groups, uid, 21, lambda: None)
+    except Exception as e:
+        print(type(e).__name__, e)
+t(1, Z1())
+t(1, Z2())
+t([b'x'], [b'1'], env=Z2())
+t([b'x'], [b'1'], env=Z3())
+t(Z1(), [b'1'])
+t(1, [b'1'])
+t([b'x'], [b'1'], keep=(2, 1))
+t([b'x'], [b'1'])
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None)
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None, groups=['a'])
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None, groups=None, gid='a')
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None, groups=None, gid=None, uid='a')
+`)
+}
+
 // TestPosixsubprocessLongSequence checks fork_exec with a sequence whose
 // length is more than the items that it has.
 func TestPosixsubprocessLongSequence(t *testing.T) {

@@ -576,14 +576,6 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 			"preexec_fn not supported within subinterpreters")
 		return NULL
 	}
-	// orochi: preexec_fn cannot call back into Python in a child of the
-	// multithreaded Go runtime. Reject it before forking in the main
-	// interpreter too, as CPython does within subinterpreters.
-	if !Is(preexec_fn, Py_None) {
-		PyErr_SetString(ts, PyExc_RuntimeError,
-			"preexec_fn not supported within subinterpreters")
-		return NULL
-	}
 
 	if close_fds != 0 && errpipe_write < 3 {
 		PyErr_SetString(ts, PyExc_ValueError, "errpipe_write must be >= 3")
@@ -686,6 +678,15 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 		return NULL
 	}
 	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
+	// orochi: preexec_fn cannot call back into Python in a child of the
+	// multithreaded Go runtime. Reject it before forking in the main
+	// interpreter too, as CPython does within subinterpreters, once the
+	// other arguments are checked.
+	if !Is(preexec_fn, Py_None) {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"preexec_fn not supported within subinterpreters")
 		return NULL
 	}
 	if sb := ts.interp.sandbox; sb != nil {
