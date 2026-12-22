@@ -26,7 +26,8 @@ type fake struct {
 	release chan struct{}
 	// startErr is the error of the start with that number, from 0.
 	startErr map[int]error
-	slow     bool // Serve ends only by the end of its context
+	slow     bool  // Serve ends only by the end of its context
+	endErr   error // what Serve returns when it is told to stop
 }
 
 type fakeServer struct {
@@ -76,7 +77,7 @@ func (f *fake) config(n int) Config {
 						case <-time.After(time.Millisecond):
 						}
 					}
-					return nil
+					return f.endErr
 				case err := <-s.end:
 					return err
 				}
@@ -225,10 +226,43 @@ func TestPoolReplaces(t *testing.T) {
 	defer f.mu.Unlock()
 	log := strings.Join(f.log, "\n")
 	want := "test: interpreter 0 ended: broken; a new one starts\n" +
-		"test: interpreter 0 ended: its event loop stopped; a new one starts\n" +
+		"test: interpreter 0 ended: it stopped serving; a new one starts\n" +
 		"test: interpreter 0 ended: not yet; a new one starts"
 	if log != want {
 		t.Errorf("log:\n%s\nwant:\n%s", log, want)
+	}
+}
+
+// TestPoolSaysWhy looks that the reason of an interpreter's end is in the log
+// when its requests learn of the end, and also when that comes during a
+// shutdown.
+func TestPoolSaysWhy(t *testing.T) {
+	broken := errors.New("broken")
+	f := &fake{endErr: broken}
+	cfg := f.config(1)
+	logf := cfg.Logf
+	cfg.Logf = func(format string, args ...any) {
+		time.Sleep(20 * time.Millisecond)
+		logf(format, args...)
+	}
+	p := startPool(t, cfg)
+	log := func() string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return strings.Join(f.log, "\n")
+	}
+	w := acquire(t, p)
+	w.Data.(*fakeServer).end <- broken
+	<-w.Dead()
+	want := "test: interpreter 0 ended: broken; a new one starts"
+	if got := log(); got != want {
+		t.Errorf("got the log %q, want %q", got, want)
+	}
+	acquire(t, p).Release()
+	p.Shutdown(context.Background())
+	want += "\ntest: interpreter 0 ended: broken"
+	if got := log(); got != want {
+		t.Errorf("after the shutdown: got the log %q, want %q", got, want)
 	}
 }
 
