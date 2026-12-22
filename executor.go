@@ -243,7 +243,9 @@ const (
 	// the Execute, by a fatal error of Go, by a signal, by the code ending
 	// the process, or by a violation of the protocol. The Result has
 	// SessionLost, and Stderr has the end of what the child wrote to its
-	// standard error and how it ended.
+	// standard error and how it ended. In process, the interpreter of the
+	// session ended (ErrInterpreterEnded): the code used memory of a mapped
+	// file that is no longer there.
 	StopCrash StopReason = "crash"
 )
 
@@ -276,10 +278,13 @@ type Result struct {
 	// code defined, and the output that this Execute's code had written.
 	// Stop says why: StopTime or StopCancelled when the host killed a child
 	// that did not stop within the grace of the limit or of the
-	// cancellation, and StopCrash otherwise. The next Execute or Modules
-	// starts a new child, a new session with the same options. When the
-	// child had already ended between two Executes, the Execute does not run
-	// its code and returns StopCrash with SessionLost. Hint explains it.
+	// cancellation, and StopCrash otherwise. In process it says that the
+	// interpreter of the session ended (ErrInterpreterEnded), with
+	// StopCrash; the output that the code had flushed is kept. The next
+	// Execute or Modules starts a new child or interpreter, a new session
+	// with the same options. When the child or interpreter had already
+	// ended between two Executes, the Execute does not run its code and
+	// returns StopCrash with SessionLost. Hint explains it.
 	SessionLost bool `json:"session_lost,omitempty"`
 	// Stdout and Stderr are what the code wrote, up to Limits.MaxOutput
 	// together. They begin with what the session's threads wrote since
@@ -333,13 +338,18 @@ type Result struct {
 // Execute. Execute may be called from any goroutine; the calls run one at a
 // time. See docs/go-api.md, "Running code from AI agents".
 type Executor struct {
-	mu     sync.Mutex
+	mu sync.Mutex
+	// interp is nil after a fault that ended the session's interpreter
+	// (ErrInterpreterEnded), until the next Execute or Modules.
 	interp *Interpreter
 	closed bool
 	cells  int
 
 	limits Limits
 	grace  time.Duration
+	// opts are the options of the sessions of InProcess, with the Sandbox
+	// that they use.
+	opts ExecOptions
 
 	// session is the context of the threads that the code starts, which
 	// Close cancels.
@@ -470,7 +480,20 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 		}
 		return e, nil
 	}
-	e.sink = &outputSink{limit: limits.MaxOutput, cur: &e.cur}
+	e.opts = opts
+	e.opts.Sandbox = sandbox
+	e.opts.Stdin = append([]byte(nil), opts.Stdin...)
+	if err := e.open(); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// open starts a session of InProcess: a new interpreter.
+func (e *Executor) open() error {
+	opts := &e.opts
+	e.cells, e.futureFlags = 0, 0
+	e.sink = &outputSink{limit: e.limits.MaxOutput, cur: &e.cur}
 	members := Members{}
 	for k := range opts.Tools {
 		tool := &opts.Tools[k]
@@ -482,10 +505,10 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 	}
 	var modules []*Module
 	if len(opts.Tools) != 0 {
-		modules = []*Module{NewModule(moduleName, members)}
+		modules = []*Module{NewModule(e.toolModule, members)}
 	}
 	interp, err := New(Options{
-		Stdin:       bytes.NewReader(append([]byte(nil), opts.Stdin...)),
+		Stdin:       bytes.NewReader(opts.Stdin),
 		Stdout:      sinkWriter{e.sink, false},
 		Stderr:      sinkWriter{e.sink, true},
 		Args:        opts.Args,
@@ -494,28 +517,52 @@ func NewExecutor(opts ExecOptions) (*Executor, error) {
 		Stdlib:      opts.Stdlib,
 		Modules:     modules,
 		CancelGrace: opts.CancelGrace,
-		Sandbox:     sandbox,
+		Sandbox:     opts.Sandbox,
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	e.interp = interp
 	e.session, e.cancelSession = context.WithCancel(context.Background())
 	err, _ = interp.runMain(context.Background(), 0, 0, false, func(t *Thread) error {
-		if err := e.setup(t, moduleName, len(opts.Tools) != 0); err != nil {
+		if err := e.setup(t, e.toolModule, len(opts.Tools) != 0); err != nil {
 			return err
 		}
 		if executorTestSetup != nil {
-			return executorTestSetup(t, &opts)
+			return executorTestSetup(t, opts)
 		}
 		return nil
 	})
 	if err != nil {
 		e.cancelSession()
 		interp.closeContext(nil, 0)
-		return nil, fmt.Errorf("orochi: executor set-up: %w", err)
+		e.interp = nil
+		return fmt.Errorf("orochi: executor set-up: %w", err)
 	}
-	return e, nil
+	return nil
+}
+
+// ended reports whether the session of InProcess is over, as a fault ended
+// its interpreter (ErrInterpreterEnded).
+func (e *Executor) ended() bool {
+	return e.interp != nil && vm.PyInterpreterState_HasEnded(e.interp.vmInterp)
+}
+
+// loseInterp closes the ended interpreter and says so in res, the Result of
+// the Execute that found it: before its code ran, or while it did.
+func (e *Executor) loseInterp(res *Result, before bool) {
+	e.cancelSession()
+	e.interp.closeContext(nil, 0)
+	e.interp = nil
+	res.Stop, res.SessionLost = StopCrash, true
+	res.Value, res.ValueTruncated, res.Exception, res.ExitCode = "", false, nil, 0
+	const why = "the memory of a mapped file (mmap) that is no longer there, as the file was cut short or its disk is full"
+	if before {
+		res.Hint = "The interpreter had ended before this code was run, and the code was not run: a thread of earlier code used " + why + "."
+	} else {
+		res.Hint = "The interpreter ended during this run: the code used " + why + "."
+	}
+	res.Hint += " The names that earlier code defined are gone; the next run is in a new session."
 }
 
 // checkTools checks the names, the parameters and the calls of tools.
@@ -676,10 +723,22 @@ func (e *Executor) Execute(ctx context.Context, code string) (*Result, error) {
 	if e.cfg != nil {
 		return e.executeChild(ctx, code, false)
 	}
+	if e.interp == nil {
+		if err := e.open(); err != nil {
+			return nil, err
+		}
+	}
 	start := time.Now()
-	execCtx, cancel := e.limitContext(ctx, start)
-	defer cancel()
-	res := e.execute(execCtx, code)
+	res := &Result{}
+	if e.ended() {
+		e.loseInterp(res, true)
+	} else {
+		execCtx, cancel := e.limitContext(ctx, start)
+		defer cancel()
+		if res = e.execute(execCtx, code); e.ended() {
+			e.loseInterp(res, false)
+		}
+	}
 	e.takeOutput(res)
 	res.Duration = time.Since(start)
 	return res, nil
@@ -1009,6 +1068,9 @@ func (e *Executor) Close() error {
 	if e.cfg != nil {
 		return e.closeChild()
 	}
+	if e.interp == nil {
+		return nil
+	}
 	e.cancelSession()
 	ctx, cancel := context.WithTimeout(context.Background(), e.grace)
 	defer cancel()
@@ -1064,6 +1126,16 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 	if e.cfg != nil {
 		return e.modulesChild(ctx)
 	}
+	if e.interp == nil {
+		if err := e.open(); err != nil {
+			return nil, err
+		}
+	}
+	defer func() {
+		if e.ended() {
+			e.loseInterp(&Result{}, true)
+		}
+	}()
 	var names []string
 	err, _ := e.interp.runMain(ctx, e.grace, 0, false, func(t *Thread) error {
 		code, err := t.Compile(modulesSource, "<modules>", "exec")
@@ -1105,6 +1177,9 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 		names = strings.Split(text, "\n")
 		return nil
 	})
+	if errors.Is(err, ErrInterpreterEnded) {
+		return nil, fmt.Errorf("%w; the next call starts a new session", err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1137,6 +1212,9 @@ func (e *Executor) runOnce(ctx context.Context, code string) (*Result, error) {
 	// The finalization waits for the threads that are not daemons until
 	// the time limit.
 	e.interp.closeContext(execCtx, e.grace)
+	if e.ended() {
+		e.loseInterp(res, false)
+	}
 	e.cancelSession()
 	e.takeOutput(res)
 	res.Duration = time.Since(start)
