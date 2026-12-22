@@ -98,4 +98,4 @@ RecursionError maximum recursion depth exceeded while building a validator
 
 // TestUnionPrograms runs the programs for unions, tagged unions, defaults and
 // the validators that choose between others.
-func TestUnionPrograms(t *testing.T) { runPrograms(t, "union_modes") }
+func TestUnionPrograms(t *testing.T) { runPrograms(t, "union_*") }
