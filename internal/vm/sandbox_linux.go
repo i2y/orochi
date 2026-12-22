@@ -49,53 +49,58 @@ func sbFdPath(fd int) (string, bool) {
 	return target, true
 }
 
-// sbFcntlClasses are the fcntl commands that are not changes of a file
-// (sandboxFcntl).
-var sbFcntlClasses = map[int]int{
-	unix.F_DUPFD:            sbFdAllowed,
-	unix.F_DUPFD_CLOEXEC:    sbFdAllowed,
-	unix.F_GETFD:            sbFdAllowed,
-	unix.F_SETFD:            sbFdAllowed,
-	unix.F_GETFL:            sbFdAllowed,
-	unix.F_SETFL:            sbFdAllowed,
-	unix.F_GETLK:            sbFdAllowed,
-	unix.F_SETLK:            sbFdAllowed,
-	unix.F_SETLKW:           sbFdAllowed,
-	unix.F_OFD_GETLK:        sbFdAllowed,
-	unix.F_OFD_SETLK:        sbFdAllowed,
-	unix.F_OFD_SETLKW:       sbFdAllowed,
-	unix.F_GETOWN:           sbFdAllowed,
-	unix.F_GETOWN_EX:        sbFdAllowed,
-	unix.F_GETSIG:           sbFdAllowed,
-	unix.F_GETLEASE:         sbFdAllowed,
-	unix.F_GETPIPE_SZ:       sbFdAllowed,
-	unix.F_GET_SEALS:        sbFdAllowed,
-	unix.F_GET_RW_HINT:      sbFdAllowed,
-	unix.F_GET_FILE_RW_HINT: sbFdAllowed,
-	unix.F_SETOWN:           sbFdForbidden,
-	unix.F_SETOWN_EX:        sbFdForbidden,
-	unix.F_SETSIG:           sbFdForbidden,
-	unix.F_NOTIFY:           sbFdForbidden,
+// sbFcntlCommands are the fcntl commands that a sandbox allows
+// (sandboxFcntl), all of them in the manual page.
+var sbFcntlCommands = map[int]sbCommand{
+	unix.F_DUPFD:            {sbFdAllowed, sbArgNumber},
+	unix.F_DUPFD_CLOEXEC:    {sbFdAllowed, sbArgNumber},
+	unix.F_GETFD:            {sbFdAllowed, sbArgNumber},
+	unix.F_SETFD:            {sbFdAllowed, sbArgNumber},
+	unix.F_GETFL:            {sbFdAllowed, sbArgNumber},
+	unix.F_SETFL:            {sbFdAllowed, sbArgNumber},
+	unix.F_GETLK:            {sbFdAllowed, sbFlock},
+	unix.F_SETLK:            {sbFdAllowed, sbFlock},
+	unix.F_SETLKW:           {sbFdAllowed, sbFlock},
+	unix.F_OFD_GETLK:        {sbFdAllowed, sbFlock},
+	unix.F_OFD_SETLK:        {sbFdAllowed, sbFlock},
+	unix.F_OFD_SETLKW:       {sbFdAllowed, sbFlock},
+	unix.F_GETOWN:           {sbFdAllowed, sbArgNumber},
+	unix.F_GETOWN_EX:        {sbFdAllowed, 8}, // struct f_owner_ex
+	unix.F_GETSIG:           {sbFdAllowed, sbArgNumber},
+	unix.F_GETLEASE:         {sbFdAllowed, sbArgNumber},
+	unix.F_GETPIPE_SZ:       {sbFdAllowed, sbArgNumber},
+	unix.F_GET_SEALS:        {sbFdAllowed, sbArgNumber},
+	unix.F_GET_RW_HINT:      {sbFdAllowed, 8},
+	unix.F_GET_FILE_RW_HINT: {sbFdAllowed, 8},
 }
 
-// sbIoctlClasses are the ioctl requests that are not changes of a file
-// (sandboxIoctl).
-var sbIoctlClasses = map[uint32]int{
-	0x541b:          sbFdAllowed, // FIONREAD (TIOCINQ)
-	0x5421:          sbFdAllowed, // FIONBIO
-	0x5451:          sbFdAllowed, // FIOCLEX
-	0x5450:          sbFdAllowed, // FIONCLEX
-	unix.TIOCGWINSZ: sbFdAllowed,
-	unix.TIOCGPGRP:  sbFdAllowed,
-	unix.TIOCOUTQ:   sbFdAllowed,
-	unix.TCGETS:     sbFdAllowed,
-	unix.TIOCMGET:   sbFdAllowed,
-	unix.TIOCSTI:    sbFdForbidden,
-	unix.TIOCLINUX:  sbFdForbidden,
-	unix.TIOCSCTTY:  sbFdForbidden,
-	unix.TIOCNOTTY:  sbFdForbidden,
-	unix.TIOCSPGRP:  sbFdForbidden,
-	unix.TIOCCONS:   sbFdForbidden,
+// sbFlock is the size of struct flock without the padding at its end, which
+// the example of fcntl's documentation leaves out.
+const sbFlock = 28
+
+// sbIoctlCommands are the ioctl requests that a sandbox allows
+// (sandboxIoctl): the changes are those of the termios module, and FICLONE,
+// with which pathlib.Path.copy copies a file.
+var sbIoctlCommands = map[uint32]sbCommand{
+	0x541b:          {sbFdAllowed, 4},           // FIONREAD (TIOCINQ)
+	0x5421:          {sbFdAllowed, 4},           // FIONBIO
+	0x5451:          {sbFdAllowed, sbArgNumber}, // FIOCLEX
+	0x5450:          {sbFdAllowed, sbArgNumber}, // FIONCLEX
+	unix.TIOCGWINSZ: {sbFdAllowed, 8},
+	unix.TIOCGPGRP:  {sbFdAllowed, 4},
+	unix.TIOCOUTQ:   {sbFdAllowed, 4},
+	unix.TIOCGETD:   {sbFdAllowed, 4},
+	unix.TIOCMGET:   {sbFdAllowed, 4},
+	unix.TCGETS:     {sbFdAllowed, 36}, // struct termios of the kernel
+	unix.TCSETS:     {sbFdChange, 36},
+	unix.TCSETSW:    {sbFdChange, 36},
+	unix.TCSETSF:    {sbFdChange, 36},
+	unix.TIOCSWINSZ: {sbFdChange, 8},
+	unix.TCSBRK:     {sbFdChange, sbArgNumber},
+	unix.TCSBRKP:    {sbFdChange, sbArgNumber},
+	unix.TCXONC:     {sbFdChange, sbArgNumber},
+	unix.TCFLSH:     {sbFdChange, sbArgNumber},
+	unix.FICLONE:    {sbFdChange, sbArgFd},
 }
 
 // sbUnixPin opens the socket name in dirfd for connect with O_PATH, so

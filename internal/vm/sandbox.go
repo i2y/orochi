@@ -76,6 +76,10 @@ type Sandbox struct {
 	// caller and the subinterpreters that Retain it). The last Release
 	// closes its directories.
 	refs atomic.Int32
+
+	// record is for tests: it takes the place of the system calls of
+	// fcntl.fcntl and fcntl.ioctl, which then fail (sandboxRecords).
+	record func(command uint64)
 }
 
 // NewSandbox resolves cfg: each Read and Write entry is made absolute,
@@ -268,10 +272,35 @@ func sandboxReadFile(ts *ThreadState, path string) ([]byte, error) {
 // The classes of the fcntl commands and ioctl requests in a sandbox
 // (sandboxFcntl, sandboxIoctl).
 const (
-	sbFdAllowed   = iota // the descriptor's own state, a query or a lock
+	sbFdForbidden = iota // never, as every command that the sandbox does not know
+	sbFdAllowed          // the descriptor's own state, a query or a lock
 	sbFdChange           // a change of the file: a Write entry for its path
-	sbFdForbidden        // never: signals to processes, terminal input
 )
+
+// sbCommand is what a sandbox knows of an fcntl command or an ioctl request;
+// the zero value stands for those that it does not know.
+type sbCommand struct {
+	class int
+	// arg is the size of the argument, or sbArgNumber or sbArgFd.
+	arg int
+}
+
+const (
+	sbArgNumber = -1 // a number, or nothing
+	sbArgFd     = -2 // the number of a second descriptor
+)
+
+// sandboxRecords reports whether a test records the command of fcntl or
+// ioctl instead of the system call, which no unknown command must reach.
+func sandboxRecords(ts *ThreadState, command uint64) bool {
+	sb := ts.interp.sandbox
+	if sb == nil || sb.record == nil {
+		return false
+	}
+	sb.record(command)
+	ts.errno = int(syscall.EINVAL)
+	return true
+}
 
 // sandboxDeniesFdChange raises the PermissionError of a change of a file
 // through the descriptor fd and returns true when the interpreter of ts
@@ -283,7 +312,7 @@ func sandboxDeniesFdChange(ts *ThreadState, fd int, class int) bool {
 	if sb == nil || class == sbFdAllowed {
 		return false
 	}
-	if class == sbFdForbidden {
+	if class != sbFdChange {
 		sandboxForbid(ts)
 		return true
 	}

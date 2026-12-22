@@ -39,52 +39,57 @@ func sbFdPath(fd int) (string, bool) {
 	return charbuf_str(buf), true
 }
 
-// sbFcntlClasses are the fcntl commands that are not changes of a file
-// (sandboxFcntl).
-var sbFcntlClasses = map[int]int{
-	unix.F_DUPFD:              sbFdAllowed,
-	unix.F_DUPFD_CLOEXEC:      sbFdAllowed,
-	unix.F_GETFD:              sbFdAllowed,
-	unix.F_SETFD:              sbFdAllowed,
-	unix.F_GETFL:              sbFdAllowed,
-	unix.F_SETFL:              sbFdAllowed,
-	unix.F_GETLK:              sbFdAllowed,
-	unix.F_SETLK:              sbFdAllowed,
-	unix.F_SETLKW:             sbFdAllowed,
-	92:                        sbFdAllowed, // F_OFD_GETLK
-	90:                        sbFdAllowed, // F_OFD_SETLK
-	91:                        sbFdAllowed, // F_OFD_SETLKW
-	unix.F_GETOWN:             sbFdAllowed,
-	unix.F_GETPATH:            sbFdAllowed,
-	107:                       sbFdAllowed, // F_GETLEASE
-	unix.F_FULLFSYNC:          sbFdAllowed,
-	85:                        sbFdAllowed, // F_BARRIERFSYNC
-	unix.F_NOCACHE:            sbFdAllowed,
-	unix.F_RDAHEAD:            sbFdAllowed,
-	74:                        sbFdAllowed, // F_GETNOSIGPIPE
-	73:                        sbFdAllowed, // F_SETNOSIGPIPE
-	unix.F_GETPROTECTIONCLASS: sbFdAllowed,
-	102:                       sbFdAllowed, // F_GETPATH_NOFIRMLINK
-	unix.F_SETOWN:             sbFdForbidden,
+// sbFcntlCommands are the fcntl commands that a sandbox allows
+// (sandboxFcntl), all of them in the manual page.
+var sbFcntlCommands = map[int]sbCommand{
+	unix.F_DUPFD:         {sbFdAllowed, sbArgNumber},
+	unix.F_DUPFD_CLOEXEC: {sbFdAllowed, sbArgNumber},
+	unix.F_GETFD:         {sbFdAllowed, sbArgNumber},
+	unix.F_SETFD:         {sbFdAllowed, sbArgNumber},
+	unix.F_GETFL:         {sbFdAllowed, sbArgNumber},
+	unix.F_SETFL:         {sbFdAllowed, sbArgNumber},
+	unix.F_GETLK:         {sbFdAllowed, 24}, // struct flock
+	unix.F_SETLK:         {sbFdAllowed, 24},
+	unix.F_SETLKW:        {sbFdAllowed, 24},
+	92:                   {sbFdAllowed, 24}, // F_OFD_GETLK
+	90:                   {sbFdAllowed, 24}, // F_OFD_SETLK
+	91:                   {sbFdAllowed, 24}, // F_OFD_SETLKW
+	unix.F_GETOWN:        {sbFdAllowed, sbArgNumber},
+	unix.F_GETPATH:       {sbFdAllowed, 1024}, // MAXPATHLEN
+	102:                  {sbFdAllowed, 1024}, // F_GETPATH_NOFIRMLINK
+	unix.F_FULLFSYNC:     {sbFdAllowed, sbArgNumber},
+	85:                   {sbFdAllowed, sbArgNumber}, // F_BARRIERFSYNC
+	unix.F_NOCACHE:       {sbFdAllowed, sbArgNumber},
+	unix.F_RDAHEAD:       {sbFdAllowed, sbArgNumber},
+	unix.F_RDADVISE:      {sbFdAllowed, 16},          // struct radvisory
+	74:                   {sbFdAllowed, sbArgNumber}, // F_GETNOSIGPIPE
+	73:                   {sbFdAllowed, sbArgNumber}, // F_SETNOSIGPIPE
+	unix.F_PREALLOCATE:   {sbFdChange, 32},           // fstore_t
 }
 
-// sbIoctlClasses are the ioctl requests that are not changes of a file
-// (sandboxIoctl).
-var sbIoctlClasses = map[uint32]int{
-	0x4004667f:      sbFdAllowed, // FIONREAD
-	0x8004667e:      sbFdAllowed, // FIONBIO
-	0x20006601:      sbFdAllowed, // FIOCLEX
-	0x20006602:      sbFdAllowed, // FIONCLEX
-	unix.TIOCGWINSZ: sbFdAllowed,
-	unix.TIOCGPGRP:  sbFdAllowed,
-	unix.TIOCOUTQ:   sbFdAllowed,
-	unix.TIOCGETA:   sbFdAllowed,
-	unix.TIOCMGET:   sbFdAllowed,
-	unix.TIOCSTI:    sbFdForbidden,
-	unix.TIOCSCTTY:  sbFdForbidden,
-	unix.TIOCNOTTY:  sbFdForbidden,
-	unix.TIOCSPGRP:  sbFdForbidden,
-	unix.TIOCCONS:   sbFdForbidden,
+// sbIoctlCommands are the ioctl requests that a sandbox allows
+// (sandboxIoctl): the changes are those of the termios module.
+var sbIoctlCommands = map[uint32]sbCommand{
+	0x4004667f:      {sbFdAllowed, 4},           // FIONREAD
+	0x8004667e:      {sbFdAllowed, 4},           // FIONBIO
+	0x20006601:      {sbFdAllowed, sbArgNumber}, // FIOCLEX
+	0x20006602:      {sbFdAllowed, sbArgNumber}, // FIONCLEX
+	unix.TIOCGWINSZ: {sbFdAllowed, 8},
+	unix.TIOCGPGRP:  {sbFdAllowed, 4},
+	unix.TIOCOUTQ:   {sbFdAllowed, 4},
+	unix.TIOCGETD:   {sbFdAllowed, 4},
+	unix.TIOCMGET:   {sbFdAllowed, 4},
+	unix.TIOCGETA:   {sbFdAllowed, 72}, // struct termios
+	unix.TIOCSETA:   {sbFdChange, 72},
+	unix.TIOCSETAW:  {sbFdChange, 72},
+	unix.TIOCSETAF:  {sbFdChange, 72},
+	unix.TIOCSWINSZ: {sbFdChange, 8},
+	unix.TIOCFLUSH:  {sbFdChange, 4},
+	unix.TIOCDRAIN:  {sbFdChange, sbArgNumber},
+	unix.TIOCSTOP:   {sbFdChange, sbArgNumber},
+	unix.TIOCSTART:  {sbFdChange, sbArgNumber},
+	unix.TIOCSBRK:   {sbFdChange, sbArgNumber},
+	unix.TIOCCBRK:   {sbFdChange, sbArgNumber},
 }
 
 // sbUnixPin checks the socket name in dirfd for connect: a link is

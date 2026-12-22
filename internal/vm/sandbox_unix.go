@@ -1233,22 +1233,28 @@ func readRegularFile(ts *ThreadState, path string, limit int64) ([]byte, error) 
 	return readRegularFd(fd, path, limit)
 }
 
-// sandboxFcntl returns the class of the fcntl command cmd.
-func sandboxFcntl(cmd int) int {
-	if c, ok := sbFcntlClasses[cmd]; ok {
-		return c
+// sandboxFcntl returns what is known of the fcntl command cmd.
+func sandboxFcntl(cmd int) sbCommand { return sbFcntlCommands[cmd] }
+
+// sandboxIoctl returns what is known of the ioctl request req. The kernels
+// read the request as 32 bits; one with other bits set is not known.
+func sandboxIoctl(req uint64) sbCommand {
+	if req>>32 != 0 {
+		return sbCommand{}
 	}
-	return sbFdChange
+	return sbIoctlCommands[uint32(req)]
 }
 
-// sandboxIoctl returns the class of the ioctl request req. The kernels
-// read the request as 32 bits; a known query with other bits set is not
-// known.
-func sandboxIoctl(req uint64) int {
-	if c, ok := sbIoctlClasses[uint32(req)]; ok && (c != sbFdAllowed || req>>32 == 0) {
-		return c
+// sandboxArgument reports whether a sandboxed interpreter may give the
+// command cmd an argument of size bytes, or a number (sbArgNumber), and
+// raises the PermissionError if not. It allows everything without a
+// sandbox.
+func sandboxArgument(ts *ThreadState, cmd sbCommand, size int) bool {
+	if ts.interp.sandbox == nil || size == sbArgNumber && cmd.arg < 0 || size >= cmd.arg && cmd.arg > 0 {
+		return true
 	}
-	return sbFdChange
+	sandboxForbid(ts)
+	return false
 }
 
 // UnixAddr checks the AF_UNIX path of a socket call: bind needs a Write

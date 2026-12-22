@@ -98,6 +98,9 @@ var fcntl_ioctl_trampoline_addr uintptr
 // its varargs slot zero-extended; fcntl reads the int of the commands that
 // take one.
 func fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
+	if sandboxRecords(ts, uint64(cmd)) {
+		return -1
+	}
 	r1, _, errno := posix_syscall(fcntl_fcntl_trampoline_addr, uintptr(fd), uintptr(cmd), uintptr(uint32(arg)))
 	if int32(r1) == -1 {
 		ts.errno = int(errno)
@@ -109,6 +112,9 @@ func fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
 // fcntl_ptr is the C library's fcntl(fd, cmd, arg) with a pointer arg:
 // its result, or -1 with ts.errno set.
 func fcntl_ptr(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
+	if sandboxRecords(ts, uint64(cmd)) {
+		return -1
+	}
 	r1, _, errno := posix_syscall(fcntl_fcntl_trampoline_addr, uintptr(fd), uintptr(cmd), uintptr(arg))
 	if int32(r1) == -1 {
 		ts.errno = int(errno)
@@ -121,6 +127,9 @@ func fcntl_ptr(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
 // result, or -1 with ts.errno set. orochi: the int goes in the 8 bytes of
 // its varargs slot zero-extended.
 func ioctl(ts *ThreadState, fd int, request uint64, arg int) int {
+	if sandboxRecords(ts, request) {
+		return -1
+	}
 	r1, _, errno := posix_syscall(fcntl_ioctl_trampoline_addr, uintptr(fd), uintptr(request), uintptr(uint32(arg)))
 	if int32(r1) == -1 {
 		ts.errno = int(errno)
@@ -132,6 +141,9 @@ func ioctl(ts *ThreadState, fd int, request uint64, arg int) int {
 // ioctl_ptr is the C library's ioctl(fd, request, arg) with a pointer arg:
 // its result, or -1 with ts.errno set.
 func ioctl_ptr(ts *ThreadState, fd int, request uint64, arg unsafe.Pointer) int {
+	if sandboxRecords(ts, request) {
+		return -1
+	}
 	r1, _, errno := posix_syscall(fcntl_ioctl_trampoline_addr, uintptr(fd), uintptr(request), uintptr(arg))
 	if int32(r1) == -1 {
 		ts.errno = int(errno)

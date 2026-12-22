@@ -180,6 +180,9 @@ func fcntl_getown(ts *ThreadState, fd int) int {
 // argument is passed zero-extended from 32 bits, as a C caller passing an
 // int in a variadic position leaves it.
 func fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
+	if sandboxRecords(ts, uint64(cmd)) {
+		return -1
+	}
 	if cmd == F_GETOWN {
 		return fcntl_getown(ts, fd)
 	}
@@ -189,6 +192,9 @@ func fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
 
 // fcntl_ptr is fcntl with a pointer argument.
 func fcntl_ptr(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
+	if sandboxRecords(ts, uint64(cmd)) {
+		return -1
+	}
 	if cmd == F_GETOWN {
 		return fcntl_getown(ts, fd)
 	}
@@ -200,12 +206,18 @@ func fcntl_ptr(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
 // result of the system call, or -1 with ts.errno set. The argument is
 // zero-extended as for fcntl.
 func ioctl(ts *ThreadState, fd int, request uint64, arg int) int {
+	if sandboxRecords(ts, request) {
+		return -1
+	}
 	r1, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(request), uintptr(uint32(arg)))
 	return fcntl_result(ts, r1, errno)
 }
 
 // ioctl_ptr is ioctl with a pointer argument.
 func ioctl_ptr(ts *ThreadState, fd int, request uint64, arg unsafe.Pointer) int {
+	if sandboxRecords(ts, request) {
+		return -1
+	}
 	r1, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), uintptr(request), uintptr(arg))
 	return fcntl_result(ts, r1, errno)
 }

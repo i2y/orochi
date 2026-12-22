@@ -97,12 +97,19 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
-	if ts.interp.sandbox != nil && sandboxDeniesFdChange(ts, fd, sandboxFcntl(code)) {
-		// orochi: a change of the file, or signals (sandbox.go).
-		return NULL
+	var cmd sbCommand
+	if ts.interp.sandbox != nil {
+		cmd = sandboxFcntl(code)
+		if sandboxDeniesFdChange(ts, fd, cmd.class) {
+			// orochi: a change of the file, or signals (sandbox.go).
+			return NULL
+		}
 	}
 
 	if arg.IsNULL() || PyIndex_Check(arg) {
+		if !sandboxArgument(ts, cmd, sbArgNumber) { // orochi: sandbox_unix.go
+			return NULL
+		}
 		var int_arg uint32 = 0
 		if !arg.IsNULL() {
 			if !fcntl_PyArg_Parse(ts, arg, "I", &int_arg) {
@@ -142,6 +149,10 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 			return NULL
 		}
 		len_ := view.Len
+		if !sandboxArgument(ts, cmd, len_) { // orochi: sandbox_unix.go
+			PyBuffer_Release(ts, &view)
+			return NULL
+		}
 		if len_ > FCNTL_BUFSZ {
 			PyErr_SetString(ts, PyExc_ValueError,
 				"fcntl argument 3 is too long")
@@ -214,18 +225,32 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
-	if ts.interp.sandbox != nil && sandboxDeniesFdChange(ts, fd, sandboxIoctl(code)) {
-		// orochi: a change of the file or the device, or the input of a
-		// terminal (sandbox.go).
-		return NULL
+	var cmd sbCommand
+	if ts.interp.sandbox != nil {
+		cmd = sandboxIoctl(code)
+		if sandboxDeniesFdChange(ts, fd, cmd.class) {
+			// orochi: a change of the file or the device, or the input of a
+			// terminal (sandbox.go).
+			return NULL
+		}
 	}
 
 	if arg.IsNULL() || PyIndex_Check(arg) {
+		if !sandboxArgument(ts, cmd, sbArgNumber) { // orochi: sandbox_unix.go
+			return NULL
+		}
 		int_arg := 0
 		if !arg.IsNULL() {
 			if !fcntl_PyArg_Parse(ts, arg, "i", &int_arg) {
 				return NULL
 			}
+		}
+		if ts.interp.sandbox != nil && cmd.arg == sbArgFd {
+			// orochi: the second descriptor is the code's too (sandbox_fds.go).
+			if !sandboxFdUse(ts, int_arg) {
+				return NULL
+			}
+			defer sandboxFdDone(ts, int_arg)
 		}
 
 		for {
@@ -255,6 +280,10 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 		if mutate_arg != 0 && !PyBytes_Check(arg) && !PyUnicode_Check(arg) {
 			if PyObject_GetBuffer(ts, arg, &view, PyBUF_WRITABLE) == 0 {
 				len_ := view.Len
+				if !sandboxArgument(ts, cmd, len_) { // orochi: sandbox_unix.go
+					PyBuffer_Release(ts, &view)
+					return NULL
+				}
 				// orochi: ptr is the memory of the buffer, or buf;
 				// copied says which (C compares ptr with buf).
 				var ptr unsafe.Pointer
@@ -305,6 +334,10 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 			return NULL
 		}
 		len_ := view.Len
+		if !sandboxArgument(ts, cmd, len_) { // orochi: sandbox_unix.go
+			PyBuffer_Release(ts, &view)
+			return NULL
+		}
 		if len_ > IOCTL_BUFSZ {
 			PyErr_SetString(ts, PyExc_ValueError,
 				"ioctl argument 3 is too long")
