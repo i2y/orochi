@@ -232,9 +232,9 @@ type sqliteState struct {
 	strUpper         Value
 	strValue         Value
 
-	// orochi: handles are the cursors and Blobs that may have a lock
+	// orochi: cursors and blobs are those that may have a lock
 	// (sqlite3dropped.go).
-	handles []sqliteHandle
+	cursors, blobs sqliteHandles
 }
 
 var sqliteStates struct {

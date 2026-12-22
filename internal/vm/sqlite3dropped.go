@@ -44,28 +44,51 @@ func (h *sqliteHandle) holds() bool {
 	return s != nil && s.st != 0 && s.ownerToken == h.cursor.token
 }
 
-// noteHandle records a cursor that keeps its statement for the first time, or
-// a Blob.
-func (state *sqliteState) noteHandle(ts *ThreadState, h sqliteHandle) {
-	if state.handles == nil {
-		ts.interp.fin.settleLocks = func(ts *ThreadState) { state.settle(ts, nil) }
+// set returns the statements of the connection of h.
+func (h *sqliteHandle) set() *sqliteStmtSet {
+	if h.blob != nil {
+		return h.blob.stmts
 	}
-	if len(state.handles) == cap(state.handles) && len(state.handles) >= 16 {
-		state.handles = slices.DeleteFunc(state.handles, func(h sqliteHandle) bool {
-			// A live cursor that is done may run another statement.
-			return h.obj.Value() == nil && !h.holds()
-		})
-		state.handles = slices.Grow(state.handles, len(state.handles)+1)
+	return h.cursor.stmt.set
+}
+
+// sqliteHandles are the cursors, or the Blobs, that may have a lock. One that
+// has none goes when a call of mayBeDropped meets it, so a program that
+// fetches all rows of its queries has a list of about one.
+type sqliteHandles []sqliteHandle
+
+// add records a cursor that keeps its statement and is not in the list, or a
+// Blob.
+func (l *sqliteHandles) add(ts *ThreadState, state *sqliteState, h sqliteHandle) {
+	if ts.interp.fin.settleLocks == nil {
+		ts.interp.fin.settleLocks = func(ts *ThreadState) {
+			state.cursors.settle(ts, nil)
+			state.blobs.settle(ts, nil)
+		}
 	}
-	state.handles = append(state.handles, h)
+	if h.cursor != nil {
+		h.cursor.listed = true
+	}
+	*l = append(*l, h)
 }
 
 // mayBeDropped reports whether there is an object with a lock that the
-// program may have dropped, of those that want accepts.
-func (state *sqliteState) mayBeDropped(ts *ThreadState, want func(h *sqliteHandle) bool) bool {
-	for i := len(state.handles) - 1; i >= 0; i-- {
-		h := &state.handles[i]
-		if want != nil && !want(h) || !h.holds() {
+// program may have dropped, of those of the connection with the statements
+// set, or of all when set is nil.
+func (l *sqliteHandles) mayBeDropped(ts *ThreadState, set *sqliteStmtSet) bool {
+	for i := len(*l) - 1; i >= 0; i-- {
+		h := &(*l)[i]
+		if !h.holds() {
+			if h.cursor != nil {
+				h.cursor.listed = false
+			}
+			last := len(*l) - 1
+			*h = (*l)[last]
+			(*l)[last] = sqliteHandle{}
+			*l = (*l)[:last]
+			continue
+		}
+		if set != nil && h.set() != set {
 			continue
 		}
 		if o := h.obj.Value(); o == nil || !framesHold(ts, o) {
@@ -76,19 +99,11 @@ func (state *sqliteState) mayBeDropped(ts *ThreadState, want func(h *sqliteHandl
 }
 
 // settle releases the locks of what the program dropped, of the objects that
-// want accepts.
-func (state *sqliteState) settle(ts *ThreadState, want func(h *sqliteHandle) bool) {
-	if state.mayBeDropped(ts, want) {
-		collectDropped(ts, func() bool { return !state.mayBeDropped(ts, want) })
+// mayBeDropped looks at.
+func (l *sqliteHandles) settle(ts *ThreadState, set *sqliteStmtSet) {
+	if l.mayBeDropped(ts, set) {
+		collectDropped(ts, func() bool { return !l.mayBeDropped(ts, set) })
 	}
-}
-
-// ofConnection accepts the cursors and the Blobs of self.
-func (self *sqliteConnection) ofConnection(h *sqliteHandle) bool {
-	if h.blob != nil {
-		return h.blob.stmts == self.stmts
-	}
-	return h.cursor.stmt != nil && h.cursor.stmt.set == self.stmts
 }
 
 // sqliteStillOpen reports whether self has the database db that it had before
@@ -105,24 +120,25 @@ func sqliteStillOpen(ts *ThreadState, self *sqliteConnection, db uintptr) bool {
 // have: the caller changes what no active statement may use. It returns false
 // with an exception when a finalizer closed self.
 func sqliteSettleConnection(ts *ThreadState, self *sqliteConnection) bool {
-	if len(self.state.handles) == 0 {
+	if len(self.state.cursors) == 0 && len(self.state.blobs) == 0 {
 		return true
 	}
 	db := self.db
-	self.state.settle(ts, self.ofConnection)
+	self.state.cursors.settle(ts, self.stmts)
+	self.state.blobs.settle(ts, self.stmts)
 	return sqliteStillOpen(ts, self, db)
 }
 
-// sqliteRetry runs call, which returns a result code of SQLite for the
-// connection self, without the GIL. When the call fails for a lock that a
-// dropped object may have, it runs it again. The first time it does not wait
-// as long as the connection's timeout says, if there is such an object: the
-// lock may be this process's own. A finalizer may close self: then there is an
-// exception, and the result is an error.
-func sqliteRetry(ts *ThreadState, self *sqliteConnection, call func(tls *libc.TLS) int32) int32 {
+// sqliteRetry runs call, which runs sql, a C string or 0, and returns a result
+// code of SQLite for the connection self, without the GIL. When the call
+// fails for a lock that a dropped object may have, it runs it again. The first
+// time it does not wait as long as the connection's timeout says, if there is
+// such an object: the lock may be this process's own. A finalizer may close
+// self: then there is an exception, and the result is an error.
+func sqliteRetry(ts *ThreadState, self *sqliteConnection, sql uintptr, call func(tls *libc.TLS) int32) int32 {
 	tls := sqliteThreadTLS(ts)
 	db := self.db
-	if len(self.state.handles) == 0 || !self.state.mayBeDropped(ts, nil) {
+	if !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
 		block := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
 		rc := call(tls)
@@ -138,6 +154,10 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, call func(tls *libc.TL
 	mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
 	sqlite3.Xsqlite3_mutex_enter(tls, mutex)
 	timeout := libc.AtomicLoadNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FbusyTimeout), 0)
+	if timeout > 0 && strings.Contains(strings.ToLower(sqliteGoString(sql)), "busy_timeout") {
+		// The PRAGMA must see the timeout, and what it sets must stay.
+		timeout = 0
+	}
 	if timeout > 0 {
 		sqlite3.Xsqlite3_busy_timeout(tls, db, 0)
 	}
@@ -153,7 +173,8 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, call func(tls *libc.TL
 		return rc
 	}
 
-	self.state.settle(ts, nil)
+	self.state.cursors.settle(ts, nil)
+	self.state.blobs.settle(ts, nil)
 	if !sqliteStillOpen(ts, self, db) {
 		return sqlite3.SQLITE_MISUSE
 	}
@@ -185,16 +206,14 @@ func sqliteIsLockError(tls *libc.TLS, db uintptr, rc int32) bool {
 // snapshot of a database in WAL mode, which the statement would read without
 // an error. It returns false with an exception when a finalizer closed self.
 func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
-	state := self.state
-	if len(state.handles) == 0 {
-		return true
-	}
 	db := self.db
-	state.settle(ts, func(h *sqliteHandle) bool { return h.blob != nil })
-	if !sqliteStillOpen(ts, self, db) {
-		return false
+	if len(self.state.blobs) > 0 {
+		self.state.blobs.settle(ts, nil)
+		if !sqliteStillOpen(ts, self, db) {
+			return false
+		}
 	}
-	if !state.mayBeDropped(ts, self.ofConnection) {
+	if !self.state.cursors.mayBeDropped(ts, self.stmts) {
 		return true
 	}
 	tls := sqliteThreadTLS(ts)
@@ -203,7 +222,7 @@ func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 		return true
 	}
 	if sqliteSnapshotIsOld(tls, db) {
-		state.settle(ts, self.ofConnection)
+		self.state.cursors.settle(ts, self.stmts)
 	}
 	return sqliteStillOpen(ts, self, db)
 }
@@ -260,8 +279,8 @@ func sqliteConnectionRelease(ts *ThreadState, self *sqliteConnection) {
 	if self.stmts == nil {
 		return
 	}
-	for _, h := range slices.Clone(self.state.handles) {
-		if h.blob != nil && h.blob.stmts == self.stmts {
+	for _, h := range slices.Clone(self.state.blobs) {
+		if h.blob.stmts == self.stmts {
 			sqliteCloseBlob(ts, h.blob)
 		}
 	}

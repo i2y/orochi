@@ -50,6 +50,38 @@ b = sqlite3.connect(P("e"), timeout=0.1); show("live", lambda: insert(b)); live.
 `)
 }
 
+// TestSQLiteDroppedCursorTimeout checks that the timeout of a connection is
+// what the program set, also while a dropped cursor may have a lock.
+func TestSQLiteDroppedCursorTimeout(t *testing.T) {
+	checkSameAsCPython(t, sqliteDroppedPrelude+`
+a = table("a")
+def timeout(): return a.execute("pragma busy_timeout").fetchall()
+show("timeout", timeout); first(a); show("dropped", timeout)
+first(a); a.execute("PRAGMA Busy_Timeout = 300").fetchall(); show("set", timeout)
+first(a); a.executescript("pragma busy_timeout = 400"); show("script", timeout)
+first(a); a.execute("pragma busy_timeout = 0").fetchall(); show("zero", timeout)
+a.execute("pragma busy_timeout = 500").fetchall(); first(a); insert(a); show("kept", timeout)
+`)
+}
+
+// TestSQLiteDroppedDescriptors checks that sqlite3.connect() closes what the
+// program dropped when no file descriptor is left.
+func TestSQLiteDroppedDescriptors(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the orochi binary")
+	}
+	checkProgramSameAsCPython(t, newOrochiExecutable(t), `
+import os, resource, sqlite3, tempfile
+resource.setrlimit(resource.RLIMIT_NOFILE, (64, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, "a")
+    for i in range(200):
+        con = sqlite3.connect(p); con.execute("create table if not exists t(a)"); con.close()
+        open(p)
+    print("done")
+`, 1)
+}
+
 // TestSQLiteDroppedCursorSnapshot checks that a statement reads the newest
 // data of a database in WAL mode after the program dropped a cursor with rows
 // left, which keeps an old snapshot, and that a live cursor keeps it.

@@ -458,7 +458,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	}
 	out := tls.Alloc(sqlitePtrBytes)
 	db := self.db
-	rc := sqliteRetry(ts, self, func(tls *libc.TLS) int32 {
+	rc := sqliteRetry(ts, self, 0, func(tls *libc.TLS) int32 {
 		return sqlite3.Xsqlite3_blob_open(tls, db, zdb, ztable, zcol, rowid, wr, out)
 	})
 	blob := sqliteLoadPtr(out)
@@ -484,7 +484,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	obj.offset = 0
 	sqliteOnCollect(ts, v, sqliteCloseBlob, obj.sqliteBlobHandle)
 	// orochi: sqlite3dropped.go.
-	self.state.noteHandle(ts, sqliteHandle{obj: weak.Make(v.O), blob: obj.sqliteBlobHandle})
+	self.state.blobs.add(ts, self.state, sqliteHandle{obj: weak.Make(v.O), blob: obj.sqliteBlobHandle})
 	weakref := PyWeakref_NewRef(ts, v, NULL)
 	if weakref.IsNULL() || PyList_Append(ts, self.blobs, weakref) < 0 {
 		sqliteCloseBlob(ts, obj.sqliteBlobHandle)

@@ -177,7 +177,7 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 			return -1
 		}
 	}
-	rc := sqliteRetry(ts, self, func(tls *libc.TLS) int32 {
+	rc := sqliteRetry(ts, self, csql, func(tls *libc.TLS) int32 {
 		rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
 		if rc == sqlite3.SQLITE_OK {
 			stmt := sqliteLoadPtr(out)
@@ -367,6 +367,19 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_open_v2(tls, cpath, out, flags, 0)
 	db := sqliteLoadPtr(out)
+	if rc == sqlite3.SQLITE_CANTOPEN && db != 0 {
+		// orochi: dropped files may have all descriptors (dropped_files.go).
+		errno := int(sqlite3.Xsqlite3_system_errno(tls, db))
+		PyEval_RestoreThread(save)
+		ts.errno = errno
+		again := collectDescriptors(ts)
+		save = PyEval_SaveThread(ts)
+		if again {
+			sqlite3.Xsqlite3_close(tls, db)
+			rc = sqlite3.Xsqlite3_open_v2(tls, cpath, out, flags, 0)
+			db = sqliteLoadPtr(out)
+		}
+	}
 	if rc == sqlite3.SQLITE_OK {
 		sqlite3.Xsqlite3_busy_timeout(tls, db, int32(timeout*1000))
 	}

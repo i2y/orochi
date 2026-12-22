@@ -173,6 +173,8 @@ func sqliteAppendColumn(tls *libc.TLS, db, st uintptr, i int32, converter bool, 
 type sqliteCursorRelease struct {
 	stmt  *sqliteStmtState
 	token uint64
+	// listed says that the cursor is in sqliteState.cursors.
+	listed bool
 }
 
 // sqliteCursorCollected is the stmt_reset of cursor_clear, which
@@ -225,10 +227,13 @@ func sqliteCursorKeepStatement(ts *ThreadState, self *sqliteCursor) {
 	if self.rel == nil {
 		self.rel = &sqliteCursorRelease{token: self.ownerToken}
 		sqliteOnCollect(ts, valueOf(self), sqliteCursorCollected, self.rel)
-		// orochi: sqlite3dropped.go.
-		self.connection.state.noteHandle(ts, sqliteHandle{obj: weak.Make(&self.Object), cursor: self.rel})
 	}
 	self.rel.stmt = self.statement.sqliteStmtState
+	if !self.rel.listed {
+		// orochi: sqlite3dropped.go.
+		state := self.connection.state
+		state.cursors.add(ts, state, sqliteHandle{obj: weak.Make(&self.Object), cursor: self.rel})
+	}
 }
 
 func sqliteCursorCAST(op Value) *sqliteCursor { return cast[sqliteCursor](op.O) }
@@ -927,12 +932,12 @@ func sqliteStmtStep(ts *ThreadState, db uintptr, s *sqliteStmtState) int32 {
 // of con, which takes the locks: a dropped object may have them
 // (sqlite3dropped.go).
 func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, s *sqliteStmtState) int32 {
-	if len(con.state.handles) == 0 {
+	if len(con.state.cursors) == 0 && len(con.state.blobs) == 0 {
 		return sqliteStmtStep(ts, con.db, s)
 	}
 	st := s.st
 	s.stepping++
-	rc := sqliteRetry(ts, con, func(tls *libc.TLS) int32 {
+	rc := sqliteRetry(ts, con, sqlite3.Xsqlite3_sql(sqliteThreadTLS(ts), st), func(tls *libc.TLS) int32 {
 		rc := sqlite3.Xsqlite3_step(tls, st)
 		if rc != sqlite3.SQLITE_ROW && rc != sqlite3.SQLITE_DONE {
 			// For the next step; it returns the same error.
@@ -1228,7 +1233,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	// Commit if needed
 	if self.connection.autocommit == sqliteAUTOCOMMIT_LEGACY && sqlite3.Xsqlite3_get_autocommit(tls, db) == 0 {
 		commit := sqliteCString(tls, "COMMIT")
-		rc := sqliteRetry(ts, self.connection, func(tls *libc.TLS) int32 {
+		rc := sqliteRetry(ts, self.connection, commit, func(tls *libc.TLS) int32 {
 			return sqlite3.Xsqlite3_exec(tls, db, commit, 0, 0, 0)
 		})
 		libc.Xfree(tls, commit)
@@ -1251,7 +1256,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 			rc = sqlite3.SQLITE_MISUSE
 			break
 		}
-		rc = sqliteRetry(ts, self.connection, func(tls *libc.TLS) int32 {
+		rc = sqliteRetry(ts, self.connection, sql, func(tls *libc.TLS) int32 {
 			rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
 			if rc == sqlite3.SQLITE_OK {
 				stmt := sqliteLoadPtr(out)

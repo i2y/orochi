@@ -139,7 +139,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		}
 
 		if rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED {
-			self.state.settle(ts, nil) // orochi: sqlite3dropped.go
+			self.state.cursors.settle(ts, nil) // orochi: sqlite3dropped.go
 			// orochi: the cancellation of the Run ends the wait and the
 			// backup, which C tries again for ever.
 			ms := int32(sleep * 1000.0)
