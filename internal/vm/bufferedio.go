@@ -506,9 +506,8 @@ func bufferedEnterInitialized(ts *ThreadState, self *buffered) bool {
 	if !bufferedEnter(ts, self) {
 		return false
 	}
-	if !buffered_CHECK_INITIALIZED(ts, self) {
-		LEAVE_BUFFERED(self)
-		return false
+	if self.ok <= 0 {
+		return bufferedEnterFailed(ts, self)
 	}
 	return true
 }
@@ -518,15 +517,23 @@ func bufferedEnterInitialized(ts *ThreadState, self *buffered) bool {
 // another thread comes before it, gets the ValueError of its raw stream,
 // which it asks to read into NULL.
 func ENTER_BUFFERED(ts *ThreadState, self *buffered) bool {
-	if !bufferedEnterInitialized(ts, self) {
+	if !bufferedEnter(ts, self) {
 		return false
 	}
-	if !self.hasBuffer {
-		LEAVE_BUFFERED(self)
-		PyErr_SetString(ts, PyExc_ValueError, "I/O operation on closed file.")
-		return false
+	if self.ok <= 0 || !self.hasBuffer {
+		return bufferedEnterFailed(ts, self)
 	}
 	return true
+}
+
+// bufferedEnterFailed releases the lock of self, which has no raw stream or
+// no buffer, and raises the ValueError for it.
+func bufferedEnterFailed(ts *ThreadState, self *buffered) bool {
+	LEAVE_BUFFERED(self)
+	if buffered_CHECK_INITIALIZED(ts, self) {
+		PyErr_SetString(ts, PyExc_ValueError, "I/O operation on closed file.")
+	}
+	return false
 }
 
 func LEAVE_BUFFERED(self *buffered) {
@@ -611,8 +618,8 @@ func buffered_CHECK_CLOSED(ts *ThreadState, self *buffered, error_msg string) bo
 	}
 	// orochi: the "closed" property of the raw stream may have detached it,
 	// where C crashes.
-	if !buffered_CHECK_INITIALIZED(ts, self) {
-		return false
+	if self.ok <= 0 {
+		return buffered_CHECK_INITIALIZED(ts, self)
 	}
 	if closed != 0 && int(READAHEAD(self)) == 0 {
 		PyErr_SetString(ts, PyExc_ValueError, error_msg)
