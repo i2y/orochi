@@ -271,15 +271,25 @@ func _PyManagedBuffer_FromObject(ts *ThreadState, base Value, flags int) *_PyMan
 }
 
 func mbuf_release(ts *ThreadState, self *_PyManagedBufferObject) {
+	var master Py_buffer
+	if mbuf_take_master(self, &master) {
+		/* PyBuffer_Release() decrements master->obj. */
+		PyBuffer_Release(ts, &master)
+	}
+}
+
+// mbuf_take_master marks self as released and reports whether its caller then
+// has to release its buffer, which it stores in master.
+func mbuf_take_master(self *_PyManagedBufferObject, master *Py_buffer) bool {
 	self.mu.Lock()
 	if self.flags&_Py_MANAGED_BUFFER_RELEASED != 0 {
 		self.mu.Unlock()
-		return
+		return false
 	}
 	self.flags |= _Py_MANAGED_BUFFER_RELEASED
 	counters := self.genSource
 	counted := counters != nil && self.genSet == counters.gen
-	master := self.master
+	*master = self.master
 	// The export is released through the local copy below, never through
 	// self.master itself, so that a scan release in between cannot make
 	// this path release it twice: in the scan mode a stamp that is no
@@ -293,13 +303,12 @@ func mbuf_release(ts *ThreadState, self *_PyManagedBufferObject) {
 	self.mu.Unlock()
 
 	if scanReleased {
-		return
+		return false
 	}
 	if counted {
 		counters.mvExports--
 	}
-	/* PyBuffer_Release() decrements master->obj. */
-	PyBuffer_Release(ts, &master)
+	return true
 }
 
 // mbuf_dealloc is the deallocation of a managed buffer. orochi: there is
@@ -975,13 +984,21 @@ func _memory_release(ts *ThreadState, self *PyMemoryViewObject) {
 // the last one, the underlying buffer is released instantly and marked as
 // inaccessible for both the memoryview and the managed buffer.
 func memoryview_release_mbuf(ts *ThreadState, mbuf *_PyManagedBufferObject) {
+	var master Py_buffer
+	if memoryview_drop_mbuf(mbuf, &master) {
+		PyBuffer_Release(ts, &master)
+	}
+}
+
+// memoryview_drop_mbuf takes one view's export off mbuf. When it was the last
+// one, it marks mbuf as released and reports whether its caller then has to
+// release its buffer, which it stores in master.
+func memoryview_drop_mbuf(mbuf *_PyManagedBufferObject, master *Py_buffer) bool {
 	mbuf.mu.Lock()
 	mbuf.exports--
 	last := mbuf.exports == 0
 	mbuf.mu.Unlock()
-	if last {
-		mbuf_release(ts, mbuf)
-	}
+	return last && mbuf_take_master(mbuf, master)
 }
 
 /*[clinic input]
