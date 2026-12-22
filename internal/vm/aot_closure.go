@@ -421,15 +421,27 @@ func (env *aotEnv) entry(ts *ThreadState, mp *DictObject, name *StrObject, how u
 	return entry, true
 }
 
-// classAttr returns what the lookup of name in t and its bases finds, as the
-// class has it (a function, a descriptor), and watches t.
+// classAttr returns what the load of the attribute name of the class t, whose
+// metaclass is type, gives, and watches t. It returns NULL for a data
+// descriptor of type (__name__), which hides the attribute of the class, and
+// for one whose load can run Python code or makes a new object (__get__).
 func (env *aotEnv) classAttr(ts *ThreadState, t *TypeObject, name *StrObject) Value {
 	for _, b := range t.TpMro.ObItem {
 		if d := lookup_tp_dict(ts, asType(b)); d == nil || !DK_IS_UNICODE(d.maKeys) {
 			return NULL
 		}
 	}
-	return _PyType_Lookup(ts, t, name)
+	if meta := _PyType_Lookup(ts, &PyType_Type, name); !meta.IsNULL() && Py_TYPE(meta).TpDescrSet != nil {
+		return NULL
+	}
+	v := _PyType_Lookup(ts, t, name)
+	switch {
+	case v.IsNULL(), Py_TYPE(v).TpDescrGet == nil, Py_IS_TYPE(v, &PyFunction_Type), Py_IS_TYPE(v, &PyProperty_Type):
+		return v
+	case Py_IS_TYPE(v, &PyStaticMethod_Type):
+		return _PyStaticMethod_GetFunc(v)
+	}
+	return NULL
 }
 
 // holds reports whether v is what g has to be.

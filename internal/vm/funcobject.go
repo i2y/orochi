@@ -1022,6 +1022,9 @@ func sm_set_callable(ts *ThreadState, sm *staticmethod, self, callable Value) in
 		// sm_init() sets the same callable than sm_new()
 		return 0
 	}
+	if !sm.smCallable.IsNULL() {
+		aotChanged(ts) // a class can have it
+	}
 	sm.smCallable = callable
 	return functools_wraps(ts, self, sm.smCallable)
 }

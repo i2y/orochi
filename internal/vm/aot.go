@@ -161,15 +161,26 @@ func AOTRegister(f *AOTFunc) {
 // its key whose hash is co's. _PyCode_New calls it once the registry is not
 // empty.
 func aotBind(co *PyCodeObject) {
+	if co.coAOT = aotRegistered(co); co.coAOT == nil && aotTestCode != nil {
+		co.coAOT = aotTestCode(co)
+	}
+}
+
+// aotTestCode, which only tests set, returns compiled code for a code object
+// for which none is registered, or nil.
+var aotTestCode func(co *PyCodeObject) *AOTFunc
+
+// aotRegistered returns the registered compiled function of co, or nil.
+func aotRegistered(co *PyCodeObject) *AOTFunc {
 	if co.coQualname == nil || co.coFilename == nil {
-		return
+		return nil
 	}
 	key := aotKey{co.coQualname.goString(), co.coFirstlineno}
 	aotRegistry.mu.RLock()
 	funcs := aotRegistry.funcs[key]
 	aotRegistry.mu.RUnlock()
 	if len(funcs) == 0 {
-		return
+		return nil
 	}
 	filename := co.coFilename.goString()
 	if os.PathSeparator != '/' {
@@ -184,15 +195,15 @@ func aotBind(co *PyCodeObject) {
 		if !hashed {
 			h, ok := AOTCodeHash(co)
 			if !ok {
-				return
+				return nil
 			}
 			hash, hashed = h, true
 		}
 		if hash == f.Hash {
-			co.coAOT = f
-			return
+			return f
 		}
 	}
+	return nil
 }
 
 // AOTCodeHash returns the SHA-256 of what binds compiled code to the code
