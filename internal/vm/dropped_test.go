@@ -394,6 +394,33 @@ shutil.rmtree(D)
 	}
 }
 
+// TestDroppedWriterPartlyRead checks that a read which has a part of its data in
+// the buffer sees what a dropped file object holds for the rest, and that a
+// finalizer which runs then may close or detach the file.
+func TestDroppedWriterPartlyRead(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+def rest(call):
+    with open(P("a"), "wb") as f: f.write(b"one\ntw")
+    with open(P("a"), "rb") as f:
+        assert f.readline() == b"one\n"
+        open(P("a"), "ab").write(b"o\nthree")
+        return call(f), f.read()
+def into(f): b = bytearray(6); return f.readinto(b), b
+for name, call in {"readline": lambda f: f.readline(), "limit": lambda f: f.readline(3), "read": lambda f: f.read(4), "all": lambda f: f.read(),
+                   "read1": lambda f: (f.read1(2), f.read1()), "peek": lambda f: f.peek(), "readinto": into, "lines": list}.items():
+    show(name, lambda: rest(call))
+class Ends:
+    def __init__(self, f, how): self.f, self.how, self.out = f, how, open(P("a"), "ab")
+    def __del__(self): self.out.write(b"o\n"); getattr(self.f, self.how)()
+def ended(call, how):
+    with open(P("a"), "wb") as f: f.write(b"one\ntw")
+    f = open(P("a"), "rb"); f.readline(); Ends(f, how)
+    return call(f)
+for name, call in {"readline": lambda f: f.readline(), "read": lambda f: f.read(4), "all": lambda f: f.read(), "readinto": into}.items():
+    for how in "close", "detach": show(name + " " + how, lambda: ended(call, how))
+`)
+}
+
 // TestDroppedCollectionsCPU checks that the budget of the collections that look
 // for a file object which holds data counts the CPU time of all processors, not
 // the duration.

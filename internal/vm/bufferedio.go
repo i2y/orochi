@@ -1301,11 +1301,13 @@ skip_optional:
 func _io__Buffered_peek_impl(ts *ThreadState, self *buffered, size int) Value {
 	var res Value
 
-	settleBufferedRead(ts, self, 1) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
 	if !buffered_CHECK_CLOSED(ts, self, "peek of closed file") {
+		return NULL
+	}
+	if READAHEAD(self) <= 0 && !settleBufferedRead(ts, self, "peek of closed file") { // orochi: dropped_files.go
 		return NULL
 	}
 
@@ -1354,7 +1356,6 @@ skip_optional:
 func _io__Buffered_read_impl(ts *ThreadState, self *buffered, n int) Value {
 	var res Value
 
-	settleBufferedRead(ts, self, n) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1370,6 +1371,9 @@ func _io__Buffered_read_impl(ts *ThreadState, self *buffered, n int) Value {
 
 	if n == -1 {
 		/* The number of bytes is unspecified, read until the end of stream */
+		if !settleBufferedRead(ts, self, "read of closed file") { // orochi: dropped_files.go
+			return NULL
+		}
 		if !ENTER_BUFFERED(ts, self) {
 			return NULL
 		}
@@ -1378,6 +1382,9 @@ func _io__Buffered_read_impl(ts *ThreadState, self *buffered, n int) Value {
 		res = _bufferedreader_read_fast(ts, self, n)
 		if !Is(res, Py_None) {
 			return res
+		}
+		if !settleBufferedRead(ts, self, "read of closed file") { // orochi: dropped_files.go
+			return NULL
 		}
 		if !ENTER_BUFFERED(ts, self) {
 			return NULL
@@ -1445,7 +1452,6 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 	var have, r int
 	var res []byte // C's bytes object res (see bufferedNewBytes)
 
-	settleBufferedRead(ts, self, 1) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1465,6 +1471,12 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 	   only return buffered bytes.  Otherwise, we do one raw read. */
 
 	have = int(READAHEAD(self))
+	if have <= 0 {
+		if !settleBufferedRead(ts, self, "read of closed file") { // orochi: dropped_files.go
+			return NULL
+		}
+		have = int(READAHEAD(self))
+	}
 	if have > 0 {
 		n = min(have, n)
 		return _bufferedreader_read_fast(ts, self, n)
@@ -1503,7 +1515,6 @@ func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buff
 	var n, written, remaining int
 	var res Value
 
-	settleBufferedRead(ts, self, buffer.Len) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1512,6 +1523,12 @@ func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buff
 	}
 
 	n = int(READAHEAD(self))
+	if n < buffer.Len {
+		if !settleBufferedRead(ts, self, "readinto of closed file") { // orochi: dropped_files.go
+			return NULL
+		}
+		n = int(READAHEAD(self))
+	}
 	if n > 0 {
 		if n >= buffer.Len {
 			copy(buffer.Buf[:buffer.Len], self.bufferData()[self.pos:])
@@ -1650,7 +1667,6 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 	var n int
 	var start, s, end int // C's pointers into the buffer: indexes
 
-	settleBufferedRead(ts, self, 1) // orochi: dropped_files.go
 	if !buffered_CHECK_CLOSED(ts, self, "readline of closed file") {
 		return NULL
 	}
@@ -1676,11 +1692,15 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 		goto end_unlocked
 	}
 
+	if !settleBufferedRead(ts, self, "readline of closed file") { // orochi: dropped_files.go
+		goto end_unlocked
+	}
 	if !ENTER_BUFFERED(ts, self) {
 		goto end_unlocked
 	}
-	// orochi: another thread may have used the buffer while this one waited
-	// for the lock. C goes on with the old position and length, and returns
+	// orochi: a finalizer that the look ran, or another thread while this one
+	// waited for the lock, may have used the buffer. C, which has only the
+	// threads, goes on with the old position and length, and returns
 	// bytes that the other thread has read, or a line with a newline inside.
 	// Here the search starts again, with the lock held.
 	n = int(READAHEAD(self))
