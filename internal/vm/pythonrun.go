@@ -423,7 +423,13 @@ func _PyRun_File(ts *ThreadState, fp io.Reader, filename Value, start int, globa
 // PyRun_FileExFlags runs the file fp, named filename, parsed from the
 // start symbol start, with the globals and locals.
 func PyRun_FileExFlags(ts *ThreadState, fp io.Reader, filename string, start int, globals, locals Value, closeit bool, flags *PyCompilerFlags) Value {
-	return _PyRun_File(ts, fp, PyUnicode_FromString(filename), start, globals, locals, closeit, flags)
+	filename_obj := PyUnicode_DecodeFSDefault(ts, filename)
+	if filename_obj.IsNULL() {
+		PyErr_Print(ts)
+		return NULL
+	}
+
+	return _PyRun_File(ts, fp, filename_obj, start, globals, locals, closeit, flags)
 }
 
 // flush_io_stream flushes the stream sys.<name>, ignoring errors.
@@ -568,7 +574,11 @@ func Py_CompileStringObjectWithModule(ts *ThreadState, str []byte, filename Valu
 // Py_CompileStringExFlags is Py_CompileStringObject with the filename as
 // a Go string.
 func Py_CompileStringExFlags(ts *ThreadState, str []byte, filename string, start int, flags *PyCompilerFlags, optimize int) Value {
-	return Py_CompileStringObject(ts, str, PyUnicode_FromString(filename), start, flags, optimize)
+	filename_obj := PyUnicode_DecodeFSDefault(ts, filename)
+	if filename_obj.IsNULL() {
+		return NULL
+	}
+	return Py_CompileStringObject(ts, str, filename_obj, start, flags, optimize)
 }
 
 // maybe_pyc_file reports whether the file filename is a .pyc file: its
