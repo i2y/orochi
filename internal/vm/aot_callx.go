@@ -53,11 +53,15 @@ func aotVectorcallBound(ts *ThreadState, fn *PyFunctionObject, args []Value, kwn
 	if AOTNoEntry(ts) {
 		return NULL, false
 	}
-	f := fn.funcCode.coAOT
 	bound := aotArgs(ts, aotNumParams(fn.funcCode))
-	if aotBindArgs(ts, fn, args, kwnames, bound) && aotEntryGuards(ts, f, bound) {
-		res = f.Entry(ts, fn, bound)
-		ok = !aotIsRefused(res)
+	if aotBindArgs(ts, fn, args, kwnames, bound) {
+		if aotEntryGuards(ts, fn.funcCode.coAOT, bound) {
+			res = aotEnter(ts, fn, bound)
+			ok = !aotIsRefused(res)
+		}
+		if !ok {
+			aotNoteRefused(ts, fn.funcCode)
+		}
 	}
 	clear(bound)
 	return res, ok

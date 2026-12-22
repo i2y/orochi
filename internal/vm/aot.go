@@ -364,7 +364,18 @@ func (w *aotHashWriter) object(v Value, depth int) bool {
 // aotHasEntry reports whether a call of a function whose code is co can run
 // compiled code (AOTFunc.Entry): aotEnterGeneric makes it when it is a simple
 // positional one (coSimpleCall), and aotEnterBound otherwise.
-func aotHasEntry(co *PyCodeObject) bool { return co.coAOT != nil && co.coAOT.Entry != nil }
+func aotHasEntry(co *PyCodeObject) bool {
+	return co.coAOT != nil && co.coAOT.Entry != nil && co.coAOTEntry != aotEntryOff
+}
+
+// aotEnter runs the compiled code of fn on args, for a call that has passed
+// aotEntryGuards.
+func aotEnter(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
+	if fn.funcCode.coAOTEntry != aotEntryOn {
+		return aotEntryTiming(ts, fn, args)
+	}
+	return fn.funcCode.coAOT.Entry(ts, fn, args)
+}
 
 // AOTNoEntry reports whether compiled code may not run now: monitoring is
 // on (the interpreter fires the events of the frame's code, and PY_START at
@@ -454,7 +465,15 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 	}
 	fn := asFunction(callable)
 	code := fn.funcCode
-	if !c.entry.is(unsafe.Pointer(code)) || int(total) != code.coArgcount || !aotHasEntry(code) {
+	if !c.entry.is(unsafe.Pointer(code)) || int(total) != code.coArgcount {
+		return nativeCallMiss
+	}
+	if !aotHasEntry(code) {
+		// The site calls the interpreter's function from now on, which does
+		// not count as one more kind of call.
+		if exec {
+			c.kind = cacheEmpty
+		}
 		return nativeCallMiss
 	}
 	if !exec {
@@ -464,18 +483,20 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 	// The compiled count of the C recursion is one more than the
 	// interpreter's (see the top of the file).
 	ts.cRecursionRemaining++
-	if !aotEntryGuards(ts, code.coAOT, args) {
+	if ts.aotRefused || !aotEntryGuards(ts, code.coAOT, args) {
 		ts.cRecursionRemaining--
+		ts.aotRefused = true
 		return nativeCallRefused
 	}
 	frame.instrPtr = pc
-	res := code.coAOT.Entry(ts, fn, args)
+	res := aotEnter(ts, fn, args)
 	ts.cRecursionRemaining--
 	if res.IsNULL() {
 		// The driver unwinds from frame.instrPtr, this instruction.
 		return nativeCallFail
 	}
 	if aotIsRefused(res) {
+		ts.aotRefused = true
 		return nativeCallRefused
 	}
 	regStore(regs, in.A, res)
@@ -490,17 +511,25 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 // as before.
 func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *PyFunctionObject, args []Value) (res Value, entered bool) {
 	code := fn.funcCode
+	if ts.aotRefused {
+		// The compiled code of the call's site has just refused it.
+		ts.aotRefused = false
+		aotNoteRefused(ts, code)
+		return NULL, false
+	}
 	// The compiled count of the C recursion is one more than the
 	// interpreter's (see the top of the file).
 	ts.cRecursionRemaining++
 	if !aotEntryGuards(ts, code.coAOT, args) {
 		ts.cRecursionRemaining--
+		aotNoteRefused(ts, code)
 		return NULL, false
 	}
 	frame.instrPtr = pc
-	res = code.coAOT.Entry(ts, fn, args)
+	res = aotEnter(ts, fn, args)
 	ts.cRecursionRemaining--
 	if aotIsRefused(res) {
+		aotNoteRefused(ts, code)
 		return NULL, false
 	}
 	return res, true
@@ -517,12 +546,16 @@ func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *Py
 // slot wrappers, of map, of sorted's key and so on), which would then be
 // allocated on the heap whether the callee is compiled or not.
 func aotVectorcall(ts *ThreadState, fn *PyFunctionObject, args []Value) (res Value, ok bool) {
-	f := fn.funcCode.coAOT
-	if len(args) != fn.funcCode.coArgcount || !aotEntryGuards(ts, f, args) {
+	if len(args) != fn.funcCode.coArgcount {
 		return NULL, false
 	}
-	res = f.Entry(ts, fn, slices.Clone(args))
+	if !aotEntryGuards(ts, fn.funcCode.coAOT, args) {
+		aotNoteRefused(ts, fn.funcCode)
+		return NULL, false
+	}
+	res = aotEnter(ts, fn, slices.Clone(args))
 	if aotIsRefused(res) {
+		aotNoteRefused(ts, fn.funcCode)
 		return NULL, false
 	}
 	return res, true
@@ -570,6 +603,12 @@ func AOTPop(ts *ThreadState, frame *AOTFrame, pc int) {
 // or NULL with the exception set. The registers that the instruction and
 // the rest of the code read are written. The interpreter pops the frame.
 func AOTContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
+	aotLeft(_PyFrame_GetCode(frame))
+	return aotContinue(ts, frame, pc)
+}
+
+// aotContinue is AOTContinue for a frame whose stop is counted or is none.
+func aotContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	frame.instrPtr = pc
 	// _PyEval_EvalFrameDefault links the frame and counts its recursion
 	// again.

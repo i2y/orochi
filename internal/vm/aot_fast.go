@@ -170,6 +170,9 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		PyErr_SetString(ts, PyExc_SystemError, "compiled code stopped without the records of its calls")
 		return NULL
 	}
+	if fn != nil {
+		aotLeft(fn.funcCode)
+	}
 	n := len(r.recs)
 	var inits []Value // of the calls of constructors, the outermost first
 	regs := r.regs
@@ -190,7 +193,7 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 	// The code that runs now can use the buffer.
 	r.clear()
 	frame := ts.currentFrame
-	res := AOTContinue(ts, frame, frame.instrPtr)
+	res := aotContinue(ts, frame, frame.instrPtr)
 	for i := 1; i < n; i++ {
 		frame = ts.currentFrame
 		pc := frame.instrPtr
@@ -202,7 +205,7 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 			continue
 		}
 		frame.localsplus[_PyFrame_GetCode(frame).code[pc].A] = res
-		res = AOTContinue(ts, frame, pc+1)
+		res = aotContinue(ts, frame, pc+1)
 	}
 	return res
 }

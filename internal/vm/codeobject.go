@@ -95,6 +95,9 @@ type PyCodeObject struct {
 	// makes no generator goes on at when no work is pending: the one after the
 	// NOP that has the position of RESUME, which does nothing.
 	coEntry uint8
+	// coAOTEntry says whether calls of the code use the entry of its compiled
+	// function: aotEntryOn, aotEntryTimed or aotEntryOff (aot_use.go).
+	coAOTEntry uint8
 	// coRawLinetable is whether coLinetable holds, in CPython's format, the
 	// line table that code() or code.replace() was given, which coPositions
 	// alone would not give back (linetable.go).
@@ -156,8 +159,8 @@ type PyCodeObject struct {
 
 	// coAOT is the compiled function of the code (orochi's; aot.go), or nil.
 	// It is set when the code object is made and does not change.
-	// coAOTState, set when the code first runs, is for one with compiled loops
-	// or a compiled start (aot_loop.go).
+	// coAOTState is what is known of its use: that of compiled loops and a
+	// compiled start from the time when the code first runs (aot_loop.go).
 	coAOT      *AOTFunc
 	coAOTState *aotCodeState
 }

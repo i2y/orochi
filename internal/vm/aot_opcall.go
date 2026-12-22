@@ -27,8 +27,10 @@ func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
 			return NULL
 		case nativeCallRefused:
 			// The interpreter makes a call that compiled code does not take.
+			ts.aotRefused = false
 			args0, total := nativeCallArgs(frame.localsplus, in)
 			fn := asFunction(frame.localsplus[in.B])
+			aotNoteRefused(ts, fn.funcCode)
 			return aotCallResult(frame, out, aotInterpret(ts, frame, fn, frame.localsplus[args0:args0+total], int(total), nil))
 		}
 	}

@@ -135,6 +135,8 @@ type aotEnv struct {
 	// moves are the dicts whose tables the running check has to move
 	// (watch).
 	moves []*DictObject
+	// off are the ways into compiled code that are off (aot_use.go).
+	off []aotOff
 }
 
 // aotClosureState is the last check of a closure: of the globals and builtins
@@ -187,6 +189,9 @@ func (env *aotEnv) drop() {
 	clear(env.files)
 	clear(env.news)
 	env.dropViews(true)
+	if len(env.off) != 0 {
+		env.retry()
+	}
 }
 
 // aotChanged is changed for what no watch sees: the code or the defaults of a
