@@ -1718,3 +1718,86 @@ for line in 5, 6, 7:
             run(line, count, target)
 `)
 }
+
+// A jump from an except clause to a line with an await or a yield from goes to
+// its start: the part of it that handles throw() has more on CPython's stack.
+func TestTraceJumpFromExceptToAwait(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class Aw:
+    def __await__(s):
+        yield 1
+        return 2
+async def f(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    x = 1
+    await Aw()
+    return x
+def g(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    x = 1
+    yield 5
+    return x
+def h(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    x = 1
+    x = len('abc')
+    return x
+def k(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    finally:
+        x = 1
+    yield 5
+    return x
+def y(b, d=5):
+    for i in range(3):
+        try:
+            assert d is None
+        except AssertionError as e:
+            a = 1
+        x = 1
+        x = yield from (4, 5)
+    return x
+def drive(co):
+    if not hasattr(co, 'send'): return co
+    r = []
+    try:
+        while True: r.append(co.send(None))
+    except StopIteration as e: return r, e.value
+fs = f, g, h, k, y
+def go(f, src, dst):
+    first = f.__code__.co_firstlineno
+    log = []
+    done = False
+    def tr(fr, ev, arg):
+        nonlocal done
+        if fr.f_code is not f.__code__: return None
+        log.append((ev, fr.f_lineno and fr.f_lineno - first))
+        if ev == 'line' and fr.f_lineno == first + src and not done:
+            done = True
+            try: fr.f_lineno = first + dst
+            except ValueError as e: log.append(str(e))
+        return tr
+    sys.settrace(tr)
+    try: r = drive(f(0))
+    except BaseException as e: r = repr(e)
+    finally: sys.settrace(None)
+    print(f.__name__, src, dst, r, repr(sys.exception()), log)
+for f in fs:
+    for src in range(1, 9):
+        for dst in range(1, 10):
+            go(f, src, dst)
+`)
+}

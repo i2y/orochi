@@ -1388,10 +1388,41 @@ func (s *jumpStacks) at(pc int) []jumpSlot {
 			s.temporary(int(stack[n].push), t.reg).def != t.def) {
 			n++
 		}
-		stack = slices.Insert(stack, n, t)
-		n++
+		slots := s.withSend(pc, t)
+		stack = slices.Insert(stack, n, slots...)
+		n += len(slots)
 	}
 	return stack
+}
+
+// withSend returns the entries for the temporary value t: with those that
+// CPython has beside it, and orochi has not, while an await or a yield from
+// runs. SEND has an entry between what it sends to and the value: NULL for
+// an await, the second one of an iterator for a yield from. CLEANUP_THROW has
+// all three below the exception.
+func (s *jumpStacks) withSend(pc int, t jumpSlot) []jumpSlot {
+	if in := s.instrs[pc]; in.Op == bytecode.OpCleanupThrow && t.reg == in.B {
+		for _, h := range s.code.coExceptiontable {
+			// The SEND is before the YIELD_VALUE that the handler is for.
+			if send := int(h.Start) - 1; int(h.Target) == pc && send >= 0 && s.instrs[send].Op == bytecode.OpSend {
+				below := s.withSend(send, s.temporary(send, s.instrs[send].B))
+				for i := range below {
+					below[i].reg = jumpNoReg
+				}
+				return append(below, jumpSlot{kind: jumpObject, reg: jumpNoReg, def: -1}, t)
+			}
+		}
+	}
+	if t.kind == jumpObject && t.def >= 0 && t.reg >= 0 {
+		switch s.instrs[t.def].Op {
+		case bytecode.OpGetAwaitable, bytecode.OpGetANext:
+			return []jumpSlot{t, {kind: jumpNull, reg: jumpNoReg, def: -1}}
+		case bytecode.OpGetYieldFromIter:
+			t.kind = jumpIterator
+			return []jumpSlot{t, {kind: jumpIterator, reg: jumpNoReg, def: -1}}
+		}
+	}
+	return []jumpSlot{t}
 }
 
 // live reports whether register r has a value that is read after pc and that is
