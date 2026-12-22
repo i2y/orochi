@@ -3203,6 +3203,203 @@
 '12345678-1234-4678-9234-5678-12345678' | uuid_parsing invalid group count: expected 5, found 6 | uuid_parsing invalid length: expected 16 bytes, found 37
 '123456781-234-4678-9234-567812345678' | uuid_parsing invalid group length in group 0: expected 8, found 9 | uuid_parsing invalid length: expected 16 bytes, found 36
 
+== characters whose low byte is a hexadecimal digit or a hyphen, and others
+'\u0130' | uuid_parsing invalid length: found 2
+'\u0130x' | uuid_parsing invalid character: found `x` at 2
+'x\u0130' | uuid_parsing invalid character: found `x` at 0
+'a\u0130b' | uuid_parsing invalid length: found 4
+'\u0130-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 2
+'1-2\u01303-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\u01302\u01303\u01304\u01305' | uuid_parsing invalid length: found 13
+'{\u0130}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\u0130' | uuid_parsing invalid group count: expected 5, found 1
+'\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130\u0130' | uuid_parsing invalid length: found 32
+'12345678\u01301234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\u0130\u0130\u0130\u0130-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'12345678-1234-1234-1234-\u0130\u0130\u0130\u0130\u0130\u0130' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'\u0139' | uuid_parsing invalid length: found 2
+'\u0139x' | uuid_parsing invalid character: found `x` at 2
+'x\u0139' | uuid_parsing invalid character: found `x` at 0
+'a\u0139b' | uuid_parsing invalid length: found 4
+'\u0139-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 2
+'1-2\u01393-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\u01392\u01393\u01394\u01395' | uuid_parsing invalid length: found 13
+'{\u0139}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\u0139' | uuid_parsing invalid group count: expected 5, found 1
+'\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139\u0139' | uuid_parsing invalid length: found 32
+'12345678\u01391234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\u0139\u0139\u0139\u0139-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'12345678-1234-1234-1234-\u0139\u0139\u0139\u0139\u0139\u0139' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'\u013a' | uuid_parsing invalid character: found `ĺ` at 0
+'\u013ax' | uuid_parsing invalid character: found `ĺ` at 0
+'x\u013a' | uuid_parsing invalid character: found `x` at 0
+'a\u013ab' | uuid_parsing invalid character: found `ĺ` at 1
+'\u013a-1-2-3-4' | uuid_parsing invalid character: found `ĺ` at 0
+'1-2\u013a3-4-5' | uuid_parsing invalid character: found `ĺ` at 3
+'1\u013a2\u013a3\u013a4\u013a5' | uuid_parsing invalid character: found `ĺ` at 1
+'{\u013a}' | uuid_parsing invalid character: found `ĺ` at 1
+'urn:uuid:\u013a' | uuid_parsing invalid character: found `ĺ` at 9
+'\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a\u013a' | uuid_parsing invalid character: found `ĺ` at 0
+'12345678\u013a1234-1234-1234-123456789012' | uuid_parsing invalid character: found `ĺ` at 8
+'\u013a\u013a\u013a\u013a-1234-1234-1234-123456789012' | uuid_parsing invalid character: found `ĺ` at 0
+'12345678-1234-1234-1234-\u013a\u013a\u013a\u013a\u013a\u013a' | uuid_parsing invalid character: found `ĺ` at 24
+'\u0141' | uuid_parsing invalid length: found 2
+'\u0141x' | uuid_parsing invalid character: found `x` at 2
+'x\u0141' | uuid_parsing invalid character: found `x` at 0
+'a\u0141b' | uuid_parsing invalid length: found 4
+'\u0141-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 2
+'1-2\u01413-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\u01412\u01413\u01414\u01415' | uuid_parsing invalid length: found 13
+'{\u0141}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\u0141' | uuid_parsing invalid group count: expected 5, found 1
+'\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141\u0141' | uuid_parsing invalid length: found 32
+'12345678\u01411234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\u0141\u0141\u0141\u0141-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'12345678-1234-1234-1234-\u0141\u0141\u0141\u0141\u0141\u0141' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'\u0146' | uuid_parsing invalid length: found 2
+'\u0146x' | uuid_parsing invalid character: found `x` at 2
+'x\u0146' | uuid_parsing invalid character: found `x` at 0
+'a\u0146b' | uuid_parsing invalid length: found 4
+'\u0146-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 2
+'1-2\u01463-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\u01462\u01463\u01464\u01465' | uuid_parsing invalid length: found 13
+'{\u0146}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\u0146' | uuid_parsing invalid group count: expected 5, found 1
+'\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146\u0146' | uuid_parsing invalid length: found 32
+'12345678\u01461234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\u0146\u0146\u0146\u0146-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'12345678-1234-1234-1234-\u0146\u0146\u0146\u0146\u0146\u0146' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'\u0147' | uuid_parsing invalid character: found `Ň` at 0
+'\u0147x' | uuid_parsing invalid character: found `Ň` at 0
+'x\u0147' | uuid_parsing invalid character: found `x` at 0
+'a\u0147b' | uuid_parsing invalid character: found `Ň` at 1
+'\u0147-1-2-3-4' | uuid_parsing invalid character: found `Ň` at 0
+'1-2\u01473-4-5' | uuid_parsing invalid character: found `Ň` at 3
+'1\u01472\u01473\u01474\u01475' | uuid_parsing invalid character: found `Ň` at 1
+'{\u0147}' | uuid_parsing invalid character: found `Ň` at 1
+'urn:uuid:\u0147' | uuid_parsing invalid character: found `Ň` at 9
+'\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147\u0147' | uuid_parsing invalid character: found `Ň` at 0
+'12345678\u01471234-1234-1234-123456789012' | uuid_parsing invalid character: found `Ň` at 8
+'\u0147\u0147\u0147\u0147-1234-1234-1234-123456789012' | uuid_parsing invalid character: found `Ň` at 0
+'12345678-1234-1234-1234-\u0147\u0147\u0147\u0147\u0147\u0147' | uuid_parsing invalid character: found `Ň` at 24
+'\u0161' | uuid_parsing invalid length: found 2
+'\u0161x' | uuid_parsing invalid character: found `x` at 2
+'x\u0161' | uuid_parsing invalid character: found `x` at 0
+'a\u0161b' | uuid_parsing invalid length: found 4
+'\u0161-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 2
+'1-2\u01613-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\u01612\u01613\u01614\u01615' | uuid_parsing invalid length: found 13
+'{\u0161}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\u0161' | uuid_parsing invalid group count: expected 5, found 1
+'\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161\u0161' | uuid_parsing invalid length: found 32
+'12345678\u01611234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\u0161\u0161\u0161\u0161-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'12345678-1234-1234-1234-\u0161\u0161\u0161\u0161\u0161\u0161' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'\u0166' | uuid_parsing invalid length: found 2
+'\u0166x' | uuid_parsing invalid character: found `x` at 2
+'x\u0166' | uuid_parsing invalid character: found `x` at 0
+'a\u0166b' | uuid_parsing invalid length: found 4
+'\u0166-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 2
+'1-2\u01663-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\u01662\u01663\u01664\u01665' | uuid_parsing invalid length: found 13
+'{\u0166}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\u0166' | uuid_parsing invalid group count: expected 5, found 1
+'\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166\u0166' | uuid_parsing invalid length: found 32
+'12345678\u01661234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\u0166\u0166\u0166\u0166-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'12345678-1234-1234-1234-\u0166\u0166\u0166\u0166\u0166\u0166' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'\u0167' | uuid_parsing invalid character: found `ŧ` at 0
+'\u0167x' | uuid_parsing invalid character: found `ŧ` at 0
+'x\u0167' | uuid_parsing invalid character: found `x` at 0
+'a\u0167b' | uuid_parsing invalid character: found `ŧ` at 1
+'\u0167-1-2-3-4' | uuid_parsing invalid character: found `ŧ` at 0
+'1-2\u01673-4-5' | uuid_parsing invalid character: found `ŧ` at 3
+'1\u01672\u01673\u01674\u01675' | uuid_parsing invalid character: found `ŧ` at 1
+'{\u0167}' | uuid_parsing invalid character: found `ŧ` at 1
+'urn:uuid:\u0167' | uuid_parsing invalid character: found `ŧ` at 9
+'\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167\u0167' | uuid_parsing invalid character: found `ŧ` at 0
+'12345678\u01671234-1234-1234-123456789012' | uuid_parsing invalid character: found `ŧ` at 8
+'\u0167\u0167\u0167\u0167-1234-1234-1234-123456789012' | uuid_parsing invalid character: found `ŧ` at 0
+'12345678-1234-1234-1234-\u0167\u0167\u0167\u0167\u0167\u0167' | uuid_parsing invalid character: found `ŧ` at 24
+'\u012d' | uuid_parsing invalid group count: expected 5, found 2
+'\u012dx' | uuid_parsing invalid character: found `x` at 2
+'x\u012d' | uuid_parsing invalid character: found `x` at 0
+'a\u012db' | uuid_parsing invalid group count: expected 5, found 2
+'\u012d-1-2-3-4' | uuid_parsing invalid group count: expected 5, found 6
+'1-2\u012d3-4-5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'1\u012d2\u012d3\u012d4\u012d5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'{\u012d}' | uuid_parsing invalid group count: expected 5, found 2
+'urn:uuid:\u012d' | uuid_parsing invalid group count: expected 5, found 2
+'\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d\u012d' | uuid_parsing invalid group count: expected 5, found 17
+'12345678\u012d1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 1: expected 4, found 5
+'\u012d\u012d\u012d\u012d-1234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 9
+'12345678-1234-1234-1234-\u012d\u012d\u012d\u012d\u012d\u012d' | uuid_parsing invalid group count: expected 5, found 11
+'\u022d' | uuid_parsing invalid group count: expected 5, found 2
+'\u022dx' | uuid_parsing invalid character: found `x` at 2
+'x\u022d' | uuid_parsing invalid character: found `x` at 0
+'a\u022db' | uuid_parsing invalid group count: expected 5, found 2
+'\u022d-1-2-3-4' | uuid_parsing invalid group count: expected 5, found 6
+'1-2\u022d3-4-5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'1\u022d2\u022d3\u022d4\u022d5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'{\u022d}' | uuid_parsing invalid group count: expected 5, found 2
+'urn:uuid:\u022d' | uuid_parsing invalid group count: expected 5, found 2
+'\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d\u022d' | uuid_parsing invalid group count: expected 5, found 17
+'12345678\u022d1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 1: expected 4, found 5
+'\u022d\u022d\u022d\u022d-1234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 9
+'12345678-1234-1234-1234-\u022d\u022d\u022d\u022d\u022d\u022d' | uuid_parsing invalid group count: expected 5, found 11
+'\u0663' | uuid_parsing invalid length: found 2
+'\u0663x' | uuid_parsing invalid character: found `x` at 2
+'x\u0663' | uuid_parsing invalid character: found `x` at 0
+'a\u0663b' | uuid_parsing invalid length: found 4
+'\u0663-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 2
+'1-2\u06633-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\u06632\u06633\u06634\u06635' | uuid_parsing invalid length: found 13
+'{\u0663}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\u0663' | uuid_parsing invalid group count: expected 5, found 1
+'\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663\u0663' | uuid_parsing invalid length: found 32
+'12345678\u06631234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\u0663\u0663\u0663\u0663-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'12345678-1234-1234-1234-\u0663\u0663\u0663\u0663\u0663\u0663' | uuid_parsing invalid group length in group 4: expected 12, found 12
+'\u4e2d' | uuid_parsing invalid group count: expected 5, found 2
+'\u4e2dx' | uuid_parsing invalid character: found `x` at 3
+'x\u4e2d' | uuid_parsing invalid character: found `x` at 0
+'a\u4e2db' | uuid_parsing invalid group count: expected 5, found 2
+'\u4e2d-1-2-3-4' | uuid_parsing invalid group count: expected 5, found 6
+'1-2\u4e2d3-4-5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'1\u4e2d2\u4e2d3\u4e2d4\u4e2d5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'{\u4e2d}' | uuid_parsing invalid group count: expected 5, found 2
+'urn:uuid:\u4e2d' | uuid_parsing invalid group count: expected 5, found 2
+'\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d' | uuid_parsing invalid length: found 48
+'12345678\u4e2d1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 1: expected 4, found 6
+'\u4e2d\u4e2d\u4e2d\u4e2d-1234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 9
+'12345678-1234-1234-1234-\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d\u4e2d' | uuid_parsing invalid group count: expected 5, found 11
+'\U00010061' | uuid_parsing invalid length: found 4
+'\U00010061x' | uuid_parsing invalid character: found `x` at 4
+'x\U00010061' | uuid_parsing invalid character: found `x` at 0
+'a\U00010061b' | uuid_parsing invalid length: found 6
+'\U00010061-1-2-3-4' | uuid_parsing invalid group length in group 0: expected 8, found 4
+'1-2\U000100613-4-5' | uuid_parsing invalid group count: expected 5, found 4
+'1\U000100612\U000100613\U000100614\U000100615' | uuid_parsing invalid length: found 21
+'{\U00010061}' | uuid_parsing invalid group count: expected 5, found 1
+'urn:uuid:\U00010061' | uuid_parsing invalid group count: expected 5, found 1
+'\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061' | uuid_parsing invalid length: found 64
+'12345678\U000100611234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 4
+'\U00010061\U00010061\U00010061\U00010061-1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 0: expected 8, found 16
+'12345678-1234-1234-1234-\U00010061\U00010061\U00010061\U00010061\U00010061\U00010061' | uuid_parsing invalid length: found 48
+'\U0001ff2d' | uuid_parsing invalid group count: expected 5, found 2
+'\U0001ff2dx' | uuid_parsing invalid character: found `x` at 4
+'x\U0001ff2d' | uuid_parsing invalid character: found `x` at 0
+'a\U0001ff2db' | uuid_parsing invalid group count: expected 5, found 2
+'\U0001ff2d-1-2-3-4' | uuid_parsing invalid group count: expected 5, found 6
+'1-2\U0001ff2d3-4-5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'1\U0001ff2d2\U0001ff2d3\U0001ff2d4\U0001ff2d5' | uuid_parsing invalid group length in group 0: expected 8, found 1
+'{\U0001ff2d}' | uuid_parsing invalid group count: expected 5, found 2
+'urn:uuid:\U0001ff2d' | uuid_parsing invalid group count: expected 5, found 2
+'\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d' | uuid_parsing invalid length: found 64
+'12345678\U0001ff2d1234-1234-1234-123456789012' | uuid_parsing invalid group length in group 1: expected 4, found 7
+'\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d-1234-1234-1234-123456789012' | uuid_parsing invalid group count: expected 5, found 9
+'12345678-1234-1234-1234-\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d\U0001ff2d' | uuid_parsing invalid length: found 48
+
 == bytes
 0 uuid_parsing invalid length: expected 16 bytes, found 0 uuid_parsing invalid length: expected 16 bytes, found 0
 1 uuid_parsing invalid length: expected 16 bytes, found 1 uuid_parsing invalid length: expected 16 bytes, found 1

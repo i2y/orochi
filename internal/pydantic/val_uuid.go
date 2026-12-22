@@ -240,7 +240,9 @@ func uuidErrorMessage(s string, hyphenated bool) string {
 	hyphens := 0
 	var bounds [4]int
 	for i, c := range s[start:end] {
-		if c == '-' {
+		// The crate looks at the low byte of the character only: U+0141 counts
+		// as an A here, and U+012D as a hyphen.
+		if byte(c) == '-' {
 			simple = false
 			if hyphens < 4 {
 				bounds[hyphens] = i
@@ -248,10 +250,8 @@ func uuidErrorMessage(s string, hyphenated bool) string {
 			hyphens++
 			continue
 		}
-		if c < utf8.RuneSelf {
-			if _, ok := hexDigit(byte(c)); ok {
-				continue
-			}
+		if _, ok := hexDigit(byte(c)); ok {
+			continue
 		}
 		return fmt.Sprintf("invalid character: found `%c` at %d", c, i+start)
 	}

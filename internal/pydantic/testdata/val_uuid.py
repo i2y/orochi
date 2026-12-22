@@ -25,6 +25,10 @@ for s in u, u.replace('-', ''), '{' + u + '}', 'urn:uuid:' + u, 'uRn:UuId:' + u:
 title('forms')
 for s in '', '{', '}', '{}', '{{}}', '-', '----', '1----', 'urn:uuid:', 'urn:uuid:-', '0' * 31, '0' * 33, '0' * 45, '0' * 46, 'x' * 45, 'x' * 46, 'é' * 16, 'é' * 18, 'é' * 23, '-' * 32, '-' * 36, '12345678-1234-4678-9234567812345678', '12345678-1234-4678-9234-5678-12345678', '123456781-234-4678-9234-567812345678':
     print(ascii(s), result(s), result(s.encode()), sep=' | ')
+title('characters whose low byte is a hexadecimal digit or a hyphen, and others')
+for c in map(chr, (0x130, 0x139, 0x13A, 0x141, 0x146, 0x147, 0x161, 0x166, 0x167, 0x12D, 0x22D, 0x663, 0x4E2D, 0x10061, 0x1FF2D)):
+    for s in c, c + 'x', 'x' + c, f'a{c}b', c + '-1-2-3-4', f'1-2{c}3-4-5', f'1{c}2{c}3{c}4{c}5', f'{{{c}}}', 'urn:uuid:' + c, c * 16, f'12345678{c}1234-1234-1234-123456789012', c * 4 + '-1234-1234-1234-123456789012', '12345678-1234-1234-1234-' + c * 6:
+        print(ascii(s), result(s), sep=' | ')
 title('bytes')
 for n in range(20):
     print(n, result(bytes(range(200, 200 + n))), result(b'\x40' * n))
