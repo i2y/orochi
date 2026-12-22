@@ -1,0 +1,777 @@
+
+== callable
+  py A() -> A()
+  py <class A> -> <class A>
+  py <class Inner> -> <class Inner>
+  py NotCallable() -> NotCallable()
+  py Fake() -> ! callable_type () 'Input should be callable'
+  py <class int> -> <class int>
+  py <class bool> -> <class bool>
+  py <class type> -> <class type>
+  py <class Meta> -> <class Meta>
+  py <class WithMeta> -> <class WithMeta>
+  py 1 -> ! callable_type () 'Input should be callable'
+  py True -> ! callable_type () 'Input should be callable'
+  py 'x' -> ! callable_type () 'Input should be callable'
+  py None -> ! callable_type () 'Input should be callable'
+  py Ellipsis -> ! callable_type () 'Input should be callable'
+  py MISSING -> ! callable_type () 'Input should be callable'
+  py <built-in function len> -> <built-in function len>
+  py list[int] -> list[int]
+  py typing.List -> typing.List
+  py <class Any> -> <class Any>
+  py int | str -> ! callable_type () 'Input should be callable'
+  json '1' -> ! callable_type () 'Input should be callable' input=1
+  json '"x"' -> ! callable_type () 'Input should be callable' input='x'
+  json 'null' -> ! callable_type () 'Input should be callable' input=None
+  json '[]' -> ! callable_type () 'Input should be callable' input=[]
+  json '{}' -> ! callable_type () 'Input should be callable' input={}
+  str 'x' -> ! callable_type () 'Input should be callable'
+
+== ellipsis
+  py A() -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class A> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class Inner> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py NotCallable() -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py Fake() -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class int> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class bool> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class type> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class Meta> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class WithMeta> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py 1 -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py True -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py 'x' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py None -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py Ellipsis -> Ellipsis
+  py MISSING -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <built-in function len> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py list[int] -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py typing.List -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py <class Any> -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  py int | str -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+  json '1' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal" input=1
+  json '"x"' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal" input='x'
+  json 'null' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal" input=None
+  json '[]' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal" input=[]
+  json '{}' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal" input={}
+  str '...' -> ! ellipsis_error () "Input should be the 'Ellipsis' literal"
+
+== is-instance <class A>
+  py A() -> A()
+  py <class A> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <class Inner> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py NotCallable() -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py Fake() -> Fake()
+  py <class int> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <class bool> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <class type> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <class Meta> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <class WithMeta> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py 1 -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py True -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py 'x' -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py None -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py Ellipsis -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py MISSING -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <built-in function len> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py list[int] -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py typing.List -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py <class Any> -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  py int | str -> ! is_instance_of () 'Input should be an instance of A' ctx={'class': 'A'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  'is-instance[A]'
+
+== is-instance <class int>
+  py A() -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class A> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class Inner> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py NotCallable() -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py Fake() -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class int> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class bool> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class type> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class Meta> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class WithMeta> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py 1 -> 1
+  py True -> True
+  py 'x' -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py None -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py Ellipsis -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py MISSING -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <built-in function len> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py list[int] -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py typing.List -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py <class Any> -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  py int | str -> ! is_instance_of () 'Input should be an instance of int' ctx={'class': 'int'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  'is-instance[int]'
+
+== is-instance <class object>
+  py A() -> A()
+  py <class A> -> <class A>
+  py <class Inner> -> <class Inner>
+  py NotCallable() -> NotCallable()
+  py Fake() -> Fake()
+  py <class int> -> <class int>
+  py <class bool> -> <class bool>
+  py <class type> -> <class type>
+  py <class Meta> -> <class Meta>
+  py <class WithMeta> -> <class WithMeta>
+  py 1 -> 1
+  py True -> True
+  py 'x' -> 'x'
+  py None -> None
+  py Ellipsis -> Ellipsis
+  py MISSING -> MISSING
+  py <built-in function len> -> <built-in function len>
+  py list[int] -> list[int]
+  py typing.List -> typing.List
+  py <class Any> -> <class Any>
+  py int | str -> int | str
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  'is-instance[object]'
+
+== is-instance <class type>
+  py A() -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py <class A> -> <class A>
+  py <class Inner> -> <class Inner>
+  py NotCallable() -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py Fake() -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py <class int> -> <class int>
+  py <class bool> -> <class bool>
+  py <class type> -> <class type>
+  py <class Meta> -> <class Meta>
+  py <class WithMeta> -> <class WithMeta>
+  py 1 -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py True -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py 'x' -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py None -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py Ellipsis -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py MISSING -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py <built-in function len> -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py list[int] -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py typing.List -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  py <class Any> -> <class Any>
+  py int | str -> ! is_instance_of () 'Input should be an instance of type' ctx={'class': 'type'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  'is-instance[type]'
+
+== is-instance (<class int>, <class str>)
+  py A() -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class A> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class Inner> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py NotCallable() -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py Fake() -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class int> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class bool> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class type> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class Meta> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class WithMeta> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py 1 -> 1
+  py True -> True
+  py 'x' -> 'x'
+  py None -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py Ellipsis -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py MISSING -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <built-in function len> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py list[int] -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py typing.List -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py <class Any> -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  py int | str -> ! is_instance_of () "Input should be an instance of (<class 'int'>, <class 'str'>)" ctx={'class': "(<class 'int'>, <class 'str'>)"}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  "is-instance[(<class 'int'>, <class 'str'>)]"
+
+== is-instance int | str
+  py A() -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class A> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class Inner> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py NotCallable() -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py Fake() -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class int> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class bool> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class type> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class Meta> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class WithMeta> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py 1 -> 1
+  py True -> True
+  py 'x' -> 'x'
+  py None -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py Ellipsis -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py MISSING -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <built-in function len> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py list[int] -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py typing.List -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py <class Any> -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  py int | str -> ! is_instance_of () 'Input should be an instance of int | str' ctx={'class': 'int | str'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  'is-instance[int | str]'
+
+== is-instance (<class A>, (<class int>, (<class str>,)))
+  py A() -> A()
+  py <class A> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py <class Inner> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py NotCallable() -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py Fake() -> Fake()
+  py <class int> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py <class bool> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py <class type> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py <class Meta> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py <class WithMeta> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py 1 -> 1
+  py True -> True
+  py 'x' -> 'x'
+  py None -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py Ellipsis -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py MISSING -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py <built-in function len> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py list[int] -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py typing.List -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py <class Any> -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  py int | str -> ! is_instance_of () "Input should be an instance of (<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))" ctx={'class': "(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))"}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  "is-instance[(<class '__main__.A'>, (<class 'int'>, (<class 'str'>,)))]"
+
+== is-instance <class Any>
+  SchemaValidator -> SchemaError: Error building "is-instance" validator:
+      SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+  SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+
+== is-instance list[int]
+  SchemaValidator -> SchemaError: Error building "is-instance" validator:
+      SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+  SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+
+== is-instance typing.Callable
+  py A() -> A()
+  py <class A> -> <class A>
+  py <class Inner> -> <class Inner>
+  py NotCallable() -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py Fake() -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py <class int> -> <class int>
+  py <class bool> -> <class bool>
+  py <class type> -> <class type>
+  py <class Meta> -> <class Meta>
+  py <class WithMeta> -> <class WithMeta>
+  py 1 -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py True -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py 'x' -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py None -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py Ellipsis -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py MISSING -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  py <built-in function len> -> <built-in function len>
+  py list[int] -> list[int]
+  py typing.List -> typing.List
+  py <class Any> -> <class Any>
+  py int | str -> ! is_instance_of () 'Input should be an instance of typing.Callable' ctx={'class': 'typing.Callable'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  'is-instance[typing.Callable]'
+
+== is-instance <class R>
+  SchemaValidator -> SchemaError: Error building "is-instance" validator:
+      SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+  SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+
+== is-instance None
+  SchemaValidator -> SchemaError: Error building "is-instance" validator:
+      SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+  SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+
+== is-instance 5
+  SchemaValidator -> SchemaError: Error building "is-instance" validator:
+      SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+  SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+
+== is-instance (<class int>, 5)
+  SchemaValidator -> SchemaError: Error building "is-instance" validator:
+      SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+  SchemaError Error building "is-instance" validator:
+        SchemaError: 'cls' must be valid as the first argument to 'isinstance'
+
+== is-instance ()
+  py A() -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class A> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class Inner> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py NotCallable() -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py Fake() -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class int> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class bool> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class type> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class Meta> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class WithMeta> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py 1 -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py True -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py 'x' -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py None -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py Ellipsis -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py MISSING -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <built-in function len> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py list[int] -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py typing.List -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py <class Any> -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  py int | str -> ! is_instance_of () 'Input should be an instance of ()' ctx={'class': '()'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'isinstance'}
+  json 'null' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'isinstance'}
+  json '[]' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'isinstance'}
+  json '{}' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'isinstance'}
+  str 'x' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'isinstance'}
+  'is-instance[()]'
+
+== is-subclass <class A>
+  py A() -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class A> -> <class A>
+  py <class Inner> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py NotCallable() -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py Fake() -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class int> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class bool> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class type> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class Meta> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class WithMeta> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py True -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py 'x' -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py None -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py Ellipsis -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py MISSING -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <built-in function len> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py list[int] -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py typing.List -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py <class Any> -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  py int | str -> ! is_subclass_of () 'Input should be a subclass of A' ctx={'class': 'A'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'issubclass'}
+  json 'null' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'issubclass'}
+  json '[]' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'issubclass'}
+  json '{}' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'issubclass'}
+  str 'x' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'issubclass'}
+  'is-subclass[A]'
+
+== is-subclass <class Inner>
+  py A() -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class A> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class Inner> -> <class Inner>
+  py NotCallable() -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py Fake() -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class int> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class bool> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class type> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class Meta> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class WithMeta> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py True -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py 'x' -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py None -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py Ellipsis -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py MISSING -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <built-in function len> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py list[int] -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py typing.List -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py <class Any> -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  py int | str -> ! is_subclass_of () 'Input should be a subclass of A.Inner' ctx={'class': 'A.Inner'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'issubclass'}
+  json 'null' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'issubclass'}
+  json '[]' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'issubclass'}
+  json '{}' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'issubclass'}
+  str 'x' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'issubclass'}
+  'is-subclass[A.Inner]'
+
+== is-subclass <class int>
+  py A() -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py <class A> -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py <class Inner> -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py NotCallable() -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py Fake() -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py <class int> -> <class int>
+  py <class bool> -> <class bool>
+  py <class type> -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py <class Meta> -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py <class WithMeta> -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py True -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py 'x' -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py None -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py Ellipsis -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py MISSING -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py <built-in function len> -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py list[int] -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py typing.List -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py <class Any> -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  py int | str -> ! is_subclass_of () 'Input should be a subclass of int' ctx={'class': 'int'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'issubclass'}
+  json 'null' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'issubclass'}
+  json '[]' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'issubclass'}
+  json '{}' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'issubclass'}
+  str 'x' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'issubclass'}
+  'is-subclass[int]'
+
+== is-subclass <class object>
+  py A() -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py <class A> -> <class A>
+  py <class Inner> -> <class Inner>
+  py NotCallable() -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py Fake() -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py <class int> -> <class int>
+  py <class bool> -> <class bool>
+  py <class type> -> <class type>
+  py <class Meta> -> <class Meta>
+  py <class WithMeta> -> <class WithMeta>
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py True -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py 'x' -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py None -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py Ellipsis -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py MISSING -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py <built-in function len> -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py list[int] -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py typing.List -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  py <class Any> -> <class Any>
+  py int | str -> ! is_subclass_of () 'Input should be a subclass of object' ctx={'class': 'object'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'issubclass'}
+  json 'null' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'issubclass'}
+  json '[]' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'issubclass'}
+  json '{}' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'issubclass'}
+  str 'x' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'issubclass'}
+  'is-subclass[object]'
+
+== is-subclass <class type>
+  py A() -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py <class A> -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py <class Inner> -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py NotCallable() -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py Fake() -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py <class int> -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py <class bool> -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py <class type> -> <class type>
+  py <class Meta> -> <class Meta>
+  py <class WithMeta> -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py True -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py 'x' -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py None -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py Ellipsis -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py MISSING -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py <built-in function len> -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py list[int] -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py typing.List -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py <class Any> -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  py int | str -> ! is_subclass_of () 'Input should be a subclass of type' ctx={'class': 'type'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'issubclass'}
+  json 'null' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'issubclass'}
+  json '[]' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'issubclass'}
+  json '{}' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'issubclass'}
+  str 'x' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'issubclass'}
+  'is-subclass[type]'
+
+== is-subclass <class R>
+  py A() -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py <class A> -> raises KeyError: 'from __subclasscheck__'
+  py <class Inner> -> raises KeyError: 'from __subclasscheck__'
+  py NotCallable() -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py Fake() -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py <class int> -> raises KeyError: 'from __subclasscheck__'
+  py <class bool> -> raises KeyError: 'from __subclasscheck__'
+  py <class type> -> raises KeyError: 'from __subclasscheck__'
+  py <class Meta> -> raises KeyError: 'from __subclasscheck__'
+  py <class WithMeta> -> raises KeyError: 'from __subclasscheck__'
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py True -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py 'x' -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py None -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py Ellipsis -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py MISSING -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py <built-in function len> -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py list[int] -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py typing.List -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  py <class Any> -> raises KeyError: 'from __subclasscheck__'
+  py int | str -> ! is_subclass_of () 'Input should be a subclass of R' ctx={'class': 'R'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+  json '"x"' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input='x' ctx={'method_name': 'issubclass'}
+  json 'null' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=None ctx={'method_name': 'issubclass'}
+  json '[]' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=[] ctx={'method_name': 'issubclass'}
+  json '{}' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input={} ctx={'method_name': 'issubclass'}
+  str 'x' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' ctx={'method_name': 'issubclass'}
+  'is-subclass[R]'
+
+== is-subclass (<class int>, <class str>)
+  SchemaValidator -> SchemaError: Error building "is-subclass" validator:
+      TypeError: 'tuple' object is not an instance of 'type'
+  SchemaError Error building "is-subclass" validator:
+        TypeError: 'tuple' object is not an instance of 'type'
+
+== is-subclass int | str
+  SchemaValidator -> SchemaError: Error building "is-subclass" validator:
+      TypeError: 'Union' object is not an instance of 'type'
+  SchemaError Error building "is-subclass" validator:
+        TypeError: 'Union' object is not an instance of 'type'
+
+== is-subclass list[int]
+  SchemaValidator -> SchemaError: Error building "is-subclass" validator:
+      TypeError: 'GenericAlias' object is not an instance of 'type'
+  SchemaError Error building "is-subclass" validator:
+        TypeError: 'GenericAlias' object is not an instance of 'type'
+
+== is-subclass None
+  SchemaValidator -> SchemaError: Error building "is-subclass" validator:
+      TypeError: 'None' is not an instance of 'type'
+  SchemaError Error building "is-subclass" validator:
+        TypeError: 'None' is not an instance of 'type'
+
+== is-instance
+  py <class A> -> ! is_instance_of () 'Input should be an instance of the class' ctx={'class': 'the class'}
+  py 1 -> ! is_instance_of () 'Input should be an instance of the class' ctx={'class': 'the class'}
+  json '1' -> ! needs_python_object () 'Cannot check `isinstance` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'isinstance'}
+
+== is-instance
+  {'type': 'is-instance'}
+    SchemaValidator -> SchemaError Error building "is-instance" validator:
+        KeyError: 'cls'
+  {'type': 'is-instance', 'cls': <class A>, 'cls_repr': 5}
+    SchemaValidator -> SchemaError Error building "is-instance" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'is-instance', 'cls': <class A>, 'cls_repr': 'a\ud800'}
+    SchemaValidator -> SchemaError Error building "is-instance" validator:
+        UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 1: surrogates not allowed
+SchemaValidator(title="is-instance[A]", validator=IsInstance(
+    IsInstanceValidator {
+        class: Py(
+            0x..,
+        ),
+        class_repr: "A",
+        name: "is-instance[A]",
+    },
+), definitions=[], cache_strings=True)
+
+== is-subclass
+  py <class A> -> <class A>
+  py 1 -> ! is_subclass_of () 'Input should be a subclass of the class' ctx={'class': 'the class'}
+  json '1' -> ! needs_python_object () 'Cannot check `issubclass` when validating from json, use a JsonOrPython validator instead' input=1 ctx={'method_name': 'issubclass'}
+
+== is-subclass
+  {'type': 'is-subclass'}
+    SchemaValidator -> SchemaError Error building "is-subclass" validator:
+        KeyError: 'cls'
+  {'type': 'is-subclass', 'cls': <class A>, 'cls_repr': 5}
+    SchemaValidator -> SchemaError Error building "is-subclass" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'is-subclass', 'cls': <class A>, 'cls_repr': 'a\ud800'}
+    SchemaValidator -> SchemaError Error building "is-subclass" validator:
+        UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 1: surrogates not allowed
+SchemaValidator(title="is-subclass[A]", validator=IsSubclass(
+    IsSubclassValidator {
+        class: Py(
+            0x..,
+        ),
+        class_repr: "A",
+        name: "is-subclass[A]",
+    },
+), definitions=[], cache_strings=True)
+
+== MISSING
+missing-sentinel True
+A() -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class A> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class Inner> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+NotCallable() -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+Fake() -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class int> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class bool> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class type> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class Meta> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class WithMeta> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+1 -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+True -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+'x' -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+None -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+Ellipsis -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<built-in function len> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+list[int] -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+typing.List -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+<class Any> -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+int | str -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+json -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel" input=1
+strings -> ! missing_sentinel_error () "Input should be the 'MISSING' sentinel"
+SchemaValidator(title="missing-sentinel", validator=MissingSentinel(
+    MissingSentinelValidator {
+        validator: None,
+        name: "missing-sentinel",
+    },
+), definitions=[], cache_strings=True)
+missing-sentinel[callable] True
+A() -> A()
+<class A> -> <class A>
+<class Inner> -> <class Inner>
+NotCallable() -> NotCallable()
+Fake() -> ! callable_type () 'Input should be callable'
+<class int> -> <class int>
+<class bool> -> <class bool>
+<class type> -> <class type>
+<class Meta> -> <class Meta>
+<class WithMeta> -> <class WithMeta>
+1 -> ! callable_type () 'Input should be callable'
+True -> ! callable_type () 'Input should be callable'
+'x' -> ! callable_type () 'Input should be callable'
+None -> ! callable_type () 'Input should be callable'
+Ellipsis -> ! callable_type () 'Input should be callable'
+<built-in function len> -> <built-in function len>
+list[int] -> list[int]
+typing.List -> typing.List
+<class Any> -> <class Any>
+int | str -> ! callable_type () 'Input should be callable'
+json -> ! callable_type () 'Input should be callable' input=1
+strings -> ! callable_type () 'Input should be callable'
+SchemaValidator(title="missing-sentinel[callable]", validator=MissingSentinel(
+    MissingSentinelValidator {
+        validator: Some(
+            Callable(
+                CallableValidator,
+            ),
+        ),
+        name: "missing-sentinel[callable]",
+    },
+), definitions=[], cache_strings=True)
+
+== missing-sentinel
+  {'type': 'missing-sentinel', 'schema': 5}
+    SchemaValidator -> SchemaError Error building "missing-sentinel" validator:
+        TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'missing-sentinel', 'schema': {}}
+    SchemaValidator -> SchemaError Error building "missing-sentinel" validator:
+        KeyError: 'type'
+  {'type': 'missing-sentinel', 'schema': None}
+    SchemaValidator -> SchemaError Error building "missing-sentinel" validator:
+        TypeError: 'None' is not an instance of 'dict'
+
+== complex
+  py 1j -> 1j
+  py C<(1+2j)> -> C<(1+2j)>
+  py 1 -> (1+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py -0.0 -> (-0+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py True -> (1+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1' -> (1+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py ' 1j ' -> 1j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1+j' -> (1+1j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1 +1j' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'j' -> 1j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'x' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'a\ud800' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '1_0j' -> 10j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py '１j' -> 1j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'infj' -> infj
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py 'nan' -> (nan+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py b'1' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py Complex(2j) -> 2j
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py Complex(5) -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py Complex(ValueError('v')) -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py Complex(KeyError('k')) -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py Index() -> (7+0j)
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py None -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py [] -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  py (1, 2) -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+    strict -> ! is_instance_of () 'Input should be an instance of complex' ctx={'class': 'complex'}
+  json '1' -> (1+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=1
+  json '1.5' -> (1.5+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=1.5
+  json '-0.0' -> (-0+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=-0.0
+  json '1e400' -> (inf+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=inf
+  json '"1j"' -> 1j
+  json '"x"' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input='x'
+  json '""' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=''
+  json '" 1j "' -> 1j
+  json 'true' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=True
+  json 'null' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=None
+  json '[1, 2]' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=[1, 2]
+  json '123456789012345678901234567890' -> ! complex_type () 'Input should be a valid python complex object, a number, or a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=123456789012345678901234567890
+  json '9007199254740993' -> (9007199254740992+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=9007199254740993
+  json 'NaN' -> (nan+0j)
+    strict -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex' input=nan
+  str '1j' -> 1j
+  str '1' -> (1+0j)
+  str 'x' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+  str '' -> ! complex_str_parsing () 'Input should be a valid complex string following the rules at https://docs.python.org/3/library/functions.html#complex'
+  str 'infj' -> infj
+True SchemaValidator(title="complex", validator=Complex(
+    ComplexValidator {
+        strict: false,
+    },
+), definitions=[], cache_strings=True)

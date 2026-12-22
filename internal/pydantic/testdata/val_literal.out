@@ -1,0 +1,578 @@
+
+== [1]
+  literal[1]
+  py True -> 1
+  py 1 -> 1
+  py 1.0 -> 1
+  py Decimal('1') -> 1
+  py (1+0j) -> 1
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py I<1> -> 1
+  py E.one -> 1
+  json 'true' -> 1
+  json '1' -> 1
+  json '1.0' -> 1
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+   ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+
+== [True]
+  literal[True]
+  py True -> True
+  py 1 -> True
+  py 1.0 -> True
+  py Decimal('1') -> True
+  py (1+0j) -> True
+  py I<1> -> True
+  py E.one -> True
+  json 'true' -> True
+  json '1' -> True
+  json '1.0' -> True
+  str '1' -> True
+  str 'true' -> True
+  str 'True' -> True
+   ! literal_error () 'Input should be True' ctx={'expected': 'True'}
+
+== [False, 1]
+  literal[False,1]
+  py True -> 1
+  py False -> False
+  py 0 -> False
+  py 1 -> 1
+  py 1.0 -> 1
+  py 0.0 -> False
+  py Decimal('1') -> 1
+  py (1+0j) -> 1
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py I<1> -> 1
+  py E.one -> 1
+  json 'true' -> 1
+  json 'false' -> False
+  json '0' -> False
+  json '1' -> 1
+  json '1.0' -> 1
+  json '0.0' -> False
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+  str '0' -> False
+   ! literal_error () 'Input should be False or 1' ctx={'expected': 'False or 1'}
+
+== [1, True]
+  literal[1,True]
+  py True -> True
+  py 1 -> 1
+  py 1.0 -> True
+  py Decimal('1') -> True
+  py (1+0j) -> True
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py I<1> -> True
+  py E.one -> True
+  json 'true' -> True
+  json '1' -> 1
+  json '1.0' -> True
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+  str '1' -> True
+  str 'true' -> True
+  str 'True' -> True
+   ! literal_error () 'Input should be 1 or True' ctx={'expected': '1 or True'}
+
+== [True, 0]
+  literal[True,0]
+  py True -> True
+  py False -> 0
+  py 0 -> 0
+  py 1 -> True
+  py 1.0 -> True
+  py 0.0 -> 0
+  py Decimal('1') -> True
+  py (1+0j) -> True
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py I<1> -> True
+  py E.one -> True
+  json 'true' -> True
+  json 'false' -> 0
+  json '0' -> 0
+  json '1' -> True
+  json '1.0' -> True
+  json '0.0' -> 0
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+  str '1' -> True
+  str 'true' -> True
+  str 'True' -> True
+   ! literal_error () 'Input should be True or 0' ctx={'expected': 'True or 0'}
+
+== ['a']
+  literal['a']
+  py 'a' -> 'a'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  py S<'a'> -> 'a'
+  py SE.a -> 'a'
+  json '"a"' -> 'a'
+  str 'a' -> 'a'
+   ! literal_error () "Input should be 'a'" ctx={'expected': "'a'"}
+
+== ['a', 1]
+  literal['a',1]
+  py True -> 1
+  py 1 -> 1
+  py 1.0 -> 1
+  py Decimal('1') -> 1
+  py (1+0j) -> 1
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 'a' -> 'a'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  py I<1> -> 1
+  py S<'a'> -> 'a'
+  py E.one -> 1
+  py SE.a -> 'a'
+  json 'true' -> 1
+  json '1' -> 1
+  json '1.0' -> 1
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+  json '"a"' -> 'a'
+  str 'a' -> 'a'
+   ! literal_error () "Input should be 'a' or 1" ctx={'expected': "'a' or 1"}
+
+== [S<'a'>]
+  literal['a']
+  py 'a' -> S<'a'>
+  py S<'a'> -> S<'a'>
+  py SE.a -> S<'a'>
+  json '"a"' -> S<'a'>
+  str 'a' -> S<'a'>
+   ! literal_error () "Input should be 'a'" ctx={'expected': "'a'"}
+
+== [I<1>]
+  literal[1]
+  py True -> I<1>
+  py 1 -> I<1>
+  py 1.0 -> I<1>
+  py Decimal('1') -> I<1>
+  py (1+0j) -> I<1>
+  py I<1> -> I<1>
+  py E.one -> I<1>
+  json 'true' -> I<1>
+  json '1' -> I<1>
+  json '1.0' -> I<1>
+   ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+
+== [E.one, 1]
+  literal[<E.one: 1>,1]
+  py True -> E.one
+  py 1 -> 1
+  py 1.0 -> E.one
+  py Decimal('1') -> E.one
+  py (1+0j) -> E.one
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py I<1> -> E.one
+  py E.one -> E.one
+  json 'true' -> E.one
+  json '1' -> 1
+  json '1.0' -> E.one
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+   ! literal_error () 'Input should be <E.one: 1> or 1' ctx={'expected': '<E.one: 1> or 1'}
+
+== [1, E.one]
+  literal[1,<E.one: 1>]
+  py True -> E.one
+  py 1 -> 1
+  py 1.0 -> E.one
+  py Decimal('1') -> E.one
+  py (1+0j) -> E.one
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py I<1> -> E.one
+  py E.one -> E.one
+  json 'true' -> E.one
+  json '1' -> 1
+  json '1.0' -> E.one
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+   ! literal_error () 'Input should be 1 or <E.one: 1>' ctx={'expected': '1 or <E.one: 1>'}
+
+== [SE.a, 'a']
+  literal[<SE.a: 'a'>,'a']
+  py 'a' -> 'a'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  py S<'a'> -> SE.a
+  py SE.a -> SE.a
+  json '"a"' -> 'a'
+  str 'a' -> 'a'
+   ! literal_error () "Input should be <SE.a: 'a'> or 'a'" ctx={'expected': "<SE.a: 'a'> or 'a'"}
+
+== [1.0]
+  literal[1.0]
+  py True -> 1.0
+  py 1 -> 1.0
+  py 1.0 -> 1.0
+  py Decimal('1') -> 1.0
+  py (1+0j) -> 1.0
+  py I<1> -> 1.0
+  py E.one -> 1.0
+  json 'true' -> 1.0
+  json '1' -> 1.0
+  json '1.0' -> 1.0
+   ! literal_error () 'Input should be 1.0' ctx={'expected': '1.0'}
+
+== [1.0, True]
+  literal[1.0,True]
+  py True -> True
+  py 1 -> True
+  py 1.0 -> True
+  py Decimal('1') -> True
+  py (1+0j) -> True
+  py I<1> -> True
+  py E.one -> True
+  json 'true' -> True
+  json '1' -> True
+  json '1.0' -> True
+  str '1' -> True
+  str 'true' -> True
+  str 'True' -> True
+   ! literal_error () 'Input should be 1.0 or True' ctx={'expected': '1.0 or True'}
+
+== [Decimal('1')]
+  literal[Decimal('1')]
+  py True -> Decimal('1')
+  py 1 -> Decimal('1')
+  py 1.0 -> Decimal('1')
+  py Decimal('1') -> Decimal('1')
+  py (1+0j) -> Decimal('1')
+  py I<1> -> Decimal('1')
+  py E.one -> Decimal('1')
+  json 'true' -> Decimal('1')
+  json '1' -> Decimal('1')
+  json '1.0' -> Decimal('1')
+   ! literal_error () "Input should be Decimal('1')" ctx={'expected': "Decimal('1')"}
+
+== [9223372036854775808]
+  literal[9223372036854775808]
+  py 9223372036854775808 -> 9223372036854775808
+  json '9223372036854775808' -> 9223372036854775808
+   ! literal_error () 'Input should be 9223372036854775808' ctx={'expected': '9223372036854775808'}
+
+== [1267650600228229401496703205376, 1]
+  literal[1267650600228229401496703205376,1]
+  py True -> 1
+  py 1 -> 1
+  py 1.0 -> 1
+  py Decimal('1') -> 1
+  py (1+0j) -> 1
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py I<1> -> 1
+  py E.one -> 1
+  json 'true' -> 1
+  json '1' -> 1
+  json '1.0' -> 1
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+   ! literal_error () 'Input should be 1267650600228229401496703205376 or 1' ctx={'expected': '1267650600228229401496703205376 or 1'}
+
+== [None]
+  literal[None]
+  py None -> None
+  json 'null' -> None
+   ! literal_error () 'Input should be None' ctx={'expected': 'None'}
+
+== [b'a', 'a']
+  literal[b'a','a']
+  py 'a' -> 'a'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  py b'a' -> b'a'
+  py S<'a'> -> 'a'
+  py SE.a -> 'a'
+  json '"a"' -> 'a'
+  str 'a' -> 'a'
+   ! literal_error () "Input should be b'a' or 'a'" ctx={'expected': "b'a' or 'a'"}
+
+== [()]
+  literal[()]
+  py () -> ()
+   ! literal_error () 'Input should be ()' ctx={'expected': '()'}
+
+== [(1,)]
+  literal[(1,)]
+  py (1,) -> (1,)
+  py (True,) -> (1,)
+   ! literal_error () 'Input should be (1,)' ctx={'expected': '(1,)'}
+
+== [[]]
+  literal[[]]
+  py [] -> []
+  json '[]' -> []
+   ! literal_error () 'Input should be []' ctx={'expected': '[]'}
+
+== [[1]]
+  literal[[1]]
+  py [1] -> [1]
+  json '[1]' -> [1]
+  json '[true]' -> [1]
+   ! literal_error () 'Input should be [1]' ctx={'expected': '[1]'}
+
+== [[], 'a', 1]
+  literal[[],'a',1]
+  py True -> 1
+  py 1 -> 1
+  py 1.0 -> 1
+  py Decimal('1') -> 1
+  py (1+0j) -> 1
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 'a' -> 'a'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  py I<1> -> 1
+  py S<'a'> -> 'a'
+  py E.one -> 1
+  py SE.a -> 'a'
+  py [] -> []
+  json 'true' -> 1
+  json '1' -> 1
+  json '1.0' -> 1
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+  json '"a"' -> 'a'
+  json '[]' -> []
+  str 'a' -> 'a'
+   ! literal_error () "Input should be [], 'a' or 1" ctx={'expected': "[], 'a' or 1"}
+
+== [{}]
+  literal[{}]
+  py {} -> {}
+  json '{}' -> {}
+   ! literal_error () 'Input should be {}' ctx={'expected': '{}'}
+
+== [{'a': 1}]
+  literal[{'a': 1}]
+  py {'a': 1} -> {'a': 1}
+  json '{"a": 1}' -> {'a': 1}
+   ! literal_error () "Input should be {'a': 1}" ctx={'expected': "{'a': 1}"}
+
+== [set{1}]
+  literal[{1}]
+  py frozenset{1} -> set{1}
+  py set{1} -> set{1}
+   ! literal_error () 'Input should be {1}' ctx={'expected': '{1}'}
+
+== [frozenset{1}]
+  literal[frozenset({1})]
+  py frozenset{1} -> frozenset{1}
+   ! literal_error () 'Input should be frozenset({1})' ctx={'expected': 'frozenset({1})'}
+
+== [Ellipsis]
+  literal[Ellipsis]
+  py Ellipsis -> Ellipsis
+   ! literal_error () 'Input should be Ellipsis' ctx={'expected': 'Ellipsis'}
+
+== [<class int>]
+  literal[<class 'int'>]
+  py <class int> -> <class int>
+   ! literal_error () "Input should be <class 'int'>" ctx={'expected': "<class 'int'>"}
+
+== ['é', '日本']
+  literal['é','日本']
+  py 'é' -> 'é'
+  py '日本' -> '日本'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  json '"\\u00e9"' -> 'é'
+  str 'é' -> 'é'
+   ! literal_error () "Input should be 'é' or '日本'" ctx={'expected': "'é' or '日本'"}
+
+== ['a', 'a', 1, 1]
+  literal['a','a',1,1]
+  py True -> 1
+  py 1 -> 1
+  py 1.0 -> 1
+  py Decimal('1') -> 1
+  py (1+0j) -> 1
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 'a' -> 'a'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  py I<1> -> 1
+  py S<'a'> -> 'a'
+  py E.one -> 1
+  py SE.a -> 'a'
+  json 'true' -> 1
+  json '1' -> 1
+  json '1.0' -> 1
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+  json '"a"' -> 'a'
+  str 'a' -> 'a'
+   ! literal_error () "Input should be 'a', 'a', 1 or 1" ctx={'expected': "'a', 'a', 1 or 1"}
+
+== [nan]
+  literal[nan]
+   ! literal_error () 'Input should be nan' ctx={'expected': 'nan'}
+
+== [None, True, 2, 'x', 1.5, b'z', []]
+  literal[None,True,2,'x',1.5,b'z',[]]
+  py None -> None
+  py True -> True
+  py 1 -> True
+  py 2 -> 2
+  py 1.0 -> True
+  py Decimal('1') -> True
+  py (1+0j) -> True
+  py 9223372036854775808 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 1267650600228229401496703205376 -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size'
+  py 'a\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  py I<1> -> True
+  py E.one -> True
+  py [] -> []
+  json 'null' -> None
+  json 'true' -> True
+  json '1' -> True
+  json '2' -> 2
+  json '1.0' -> True
+  json '9223372036854775808' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=9223372036854775808
+  json '1267650600228229401496703205376' -> ! int_parsing_size () 'Unable to parse input string as an integer, exceeded maximum size' input=1267650600228229401496703205376
+  json '[]' -> []
+  str '1' -> True
+  str 'true' -> True
+  str 'True' -> True
+   ! literal_error () "Input should be None, True, 2, 'x', 1.5, b'z' or []" ctx={'expected': "None, True, 2, 'x', 1.5, b'z' or []"}
+
+== identity
+True True True False
+
+== Python code
+[A] x -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}
+[A] ['x'] -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}
+[A] 1 -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}
+[A] A2 -> A
+[A] F2 -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}
+[A] H -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}
+[A] G -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}
+[A] O -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}
+[F] x -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[F] ['x'] -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[F] 1 -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[F] A2 -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[F] F2 -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[F] H -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[F] G -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[F] O -> ! literal_error () 'Input should be F' ctx={'expected': 'F'}
+[[L]] x -> ! literal_error () 'Input should be [L]' ctx={'expected': '[L]'}
+[[L]] ['x'] -> [L]
+[[L]] 1 -> ! literal_error () 'Input should be [L]' ctx={'expected': '[L]'}
+[[L]] A2 -> ! literal_error () 'Input should be [L]' ctx={'expected': '[L]'}
+[[L]] F2 -> ! literal_error () 'Input should be [L]' ctx={'expected': '[L]'}
+[[L]] H -> ! literal_error () 'Input should be [L]' ctx={'expected': '[L]'}
+[[L]] G -> ! literal_error () 'Input should be [L]' ctx={'expected': '[L]'}
+[[L]] O -> ! literal_error () 'Input should be [L]' ctx={'expected': '[L]'}
+[[1], [2]] x -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+[[1], [2]] ['x'] -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+[[1], [2]] 1 -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+[[1], [2]] A2 -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+[[1], [2]] F2 -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+[[1], [2]] H -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+[[1], [2]] G -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+[[1], [2]] O -> ! literal_error () 'Input should be [1] or [2]' ctx={'expected': '[1] or [2]'}
+['x'] x -> 'x'
+['x'] ['x'] -> ! literal_error () "Input should be 'x'" ctx={'expected': "'x'"}
+['x'] 1 -> ! literal_error () "Input should be 'x'" ctx={'expected': "'x'"}
+['x'] A2 -> ! literal_error () "Input should be 'x'" ctx={'expected': "'x'"}
+['x'] F2 -> ! literal_error () "Input should be 'x'" ctx={'expected': "'x'"}
+['x'] H -> ! literal_error () "Input should be 'x'" ctx={'expected': "'x'"}
+['x'] G -> 'x'
+['x'] O -> ! literal_error () "Input should be 'x'" ctx={'expected': "'x'"}
+[1] x -> ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+[1] ['x'] -> ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+[1] 1 -> 1
+[1] A2 -> ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+[1] F2 -> ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+[1] H -> ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+[1] G -> ! literal_error () 'Input should be 1' ctx={'expected': '1'}
+[1] O -> 1
+
+== wrong
+  {'type': 'literal', 'expected': (1, 2)}
+    SchemaValidator -> SchemaError Error building "literal" validator:
+        TypeError: 'tuple' object is not an instance of 'list'
+  {'type': 'literal', 'expected': None}
+    SchemaValidator -> SchemaError Error building "literal" validator:
+        TypeError: 'None' is not an instance of 'list'
+bad repr -> SchemaError Error building "literal" validator:
+        RuntimeError: from __repr__
+no hash -> 'literal[H]'
+surrogate -> SchemaError Error building "literal" validator:
+        SchemaError: error extracting str 'a\ud800'
+surrogate in a subclass -> S<'a\ud800'>
+SchemaValidator(title="literal[1,False,'a\"b',b'x',[],1.5]", validator=Literal(
+    LiteralValidator {
+        lookup: LiteralLookup {
+            expected_bool: Some(
+                BoolLiteral {
+                    true_id: None,
+                    false_id: Some(
+                        1,
+                    ),
+                },
+            ),
+            expected_int: Some(
+                {
+                    1: 0,
+                },
+            ),
+            expected_str: Some(
+                {
+                    "a\"b": 2,
+                },
+            ),
+            expected_py_dict: Some(
+                Py(
+                    0x..,
+                ),
+            ),
+            expected_py_values: Some(
+                [
+                    (
+                        Py(
+                            0x..,
+                        ),
+                        4,
+                    ),
+                ],
+            ),
+            expected_py_primitives: Some(
+                Py(
+                    0x..,
+                ),
+            ),
+            values: [
+                Py(
+                    0x..,
+                ),
+                Py(
+                    0x..,
+                ),
+                Py(
+                    0x..,
+                ),
+                Py(
+                    0x..,
+                ),
+                Py(
+                    0x..,
+                ),
+                Py(
+                    0x..,
+                ),
+            ],
+        },
+        expected_repr: "1, False, 'a\"b', b'x', [] or 1.5",
+        name: "literal[1,False,'a\"b',b'x',[],1.5]",
+    },
+), definitions=[], cache_strings=True)
