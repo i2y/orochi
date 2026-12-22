@@ -109,21 +109,23 @@ func wraplines(data []byte, size int, width uint) int {
 		return size
 	}
 	w := int(width)
-	old := append([]byte(nil), data[:size]...)
-	out := 0
-	for pos := 0; pos < size; pos += w {
-		n := w
-		if size-pos < n {
-			n = size - pos
+	src := size
+	newlines := (size - 1) / w
+	n := size - newlines*w
+	size += newlines
+	dst := size
+	for {
+		src -= n
+		if src == 0 {
+			break
 		}
-		copy(data[out:], old[pos:pos+n])
-		out += n
-		if pos+n < size {
-			data[out] = '\n'
-			out++
-		}
+		dst -= n
+		copy(data[dst:dst+n], data[src:src+n])
+		dst--
+		data[dst] = '\n'
+		n = w
 	}
-	return out
+	return size
 }
 
 // binasciiWriter is the fixed-up output buffer of one of these encoders or
