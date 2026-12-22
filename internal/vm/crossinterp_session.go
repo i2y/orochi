@@ -14,6 +14,8 @@
 
 package vm
 
+import "unsafe"
+
 /* shared namespaces */
 
 /* Shared namespaces are expected to have relatively short lifetimes.
@@ -109,6 +111,14 @@ func _sharednsitem_apply(ts *ThreadState, item *_PyXI_namespace_item, ns, dflt V
 		}
 	} else {
 		value = dflt
+		if value.IsNULL() {
+			// orochi: C stores the NULL, which crashes what reads the name
+			// next. The name had no value when _sharednsitem_copy_from_ns
+			// looked for it: a dict that changes in the middle, or a str
+			// whose hash is another one than that of its text.
+			PyErr_Format(ts, PyExc_RuntimeError, "no value for name '%U'", name)
+			return -1
+		}
 	}
 	return PyDict_SetItem(ts, ns, name, value)
 }
@@ -132,11 +142,25 @@ func _sharedns_alloc(ts *ThreadState, maxitems int) *_PyXI_namespace {
 	}
 
 	// Allocate the value, including items.
-	ns := &_PyXI_namespace{
-		maxitems: maxitems,
-		items:    make([]_PyXI_namespace_item, maxitems),
+	// orochi: the array grows with the names (_sharedns_add), as maxitems
+	// is what the __len__ of the caller's object says.
+	const size = int(unsafe.Sizeof(_PyXI_namespace_item{}))
+	if maxitems > maxSsize/size || allocTooLarge(maxitems*size) {
+		PyErr_NoMemory(ts)
+		return nil
 	}
-	return ns
+	return &_PyXI_namespace{maxitems: maxitems}
+}
+
+// _sharedns_add initializes the next item of ns with name.
+func _sharedns_add(ts *ThreadState, ns *_PyXI_namespace, name Value) int {
+	var item _PyXI_namespace_item
+	if _sharednsitem_init(ts, &item, name) < 0 {
+		return -1
+	}
+	ns.items = append(ns.items, item)
+	ns.numnames += 1
+	return 0
 }
 
 func _sharedns_free(ts *ThreadState, ns *_PyXI_namespace) {
@@ -173,20 +197,16 @@ func _create_sharedns(ts *ThreadState, names Value) *_PyXI_namespace {
 	if ns == nil {
 		return nil
 	}
-	items := ns.items
 
 	// Fill in the names.
 	if PyDict_CheckExact(names) {
-		i := 0
 		pos := 0
 		var name Value
 		for PyDict_Next(names, &pos, &name, nil) {
-			if _sharednsitem_init(ts, &items[i], name) < 0 {
+			if _sharedns_add(ts, ns, name) < 0 {
 				_sharedns_free(ts, ns)
 				return nil
 			}
-			ns.numnames += 1
-			i += 1
 		}
 	} else if PySequence_Check(names) {
 		for i := 0; i < numnames; i++ {
@@ -195,11 +215,10 @@ func _create_sharedns(ts *ThreadState, names Value) *_PyXI_namespace {
 				_sharedns_free(ts, ns)
 				return nil
 			}
-			if _sharednsitem_init(ts, &items[i], name) < 0 {
+			if _sharedns_add(ts, ns, name) < 0 {
 				_sharedns_free(ts, ns)
 				return nil
 			}
-			ns.numnames += 1
 		}
 	} else {
 		PyErr_SetString(ts, PyExc_NotImplementedError,
