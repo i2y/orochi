@@ -527,6 +527,13 @@ func partial_setvectorcall(pto *partialobject) {
 func partial_call(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value {
 	pto := partialobject_CAST(self)
 
+	// orochi: the function and the arguments are read together with the count
+	// of the placeholders, before the merge of the keywords: an __eq__ of a
+	// keyword can change the partial (partial.__setstate__). C reads them
+	// after the merge.
+	partial_function := pto.fn
+	pto_args := asTuple(pto.args)
+
 	nargs := PyTuple_GET_SIZE(args)
 	pto_phcount := pto.phcount
 	if nargs < pto_phcount {
@@ -561,10 +568,9 @@ func partial_call(ts *ThreadState, self Value, args *TupleObject, kwargs *DictOb
 	/* Merge positional arguments */
 	var tot_args Value
 	if pto_phcount != 0 {
-		pto_nargs := PyTuple_GET_SIZE(asTuple(pto.args))
+		pto_nargs := PyTuple_GET_SIZE(pto_args)
 		tot_nargs := pto_nargs + nargs - pto_phcount
 		t := PyTuple_New(tot_nargs)
-		pto_args := asTuple(pto.args)
 		var item Value
 		j := 0 // New args index
 		for i := 0; i < pto_nargs; i++ {
@@ -583,13 +589,13 @@ func partial_call(ts *ThreadState, self Value, args *TupleObject, kwargs *DictOb
 		tot_args = t.value()
 	} else {
 		/* Note: tupleconcat() is optimized for empty tuples */
-		tot_args = PySequence_Concat(ts, pto.args, args.value())
+		tot_args = PySequence_Concat(ts, pto_args.value(), args.value())
 		if tot_args.IsNULL() {
 			return NULL
 		}
 	}
 
-	res := PyObject_Call(ts, pto.fn, asTuple(tot_args), tot_kw)
+	res := PyObject_Call(ts, partial_function, asTuple(tot_args), tot_kw)
 	return res
 }
 
@@ -727,6 +733,16 @@ func partial_setstate(ts *ThreadState, self, state Value) Value {
 		return NULL
 	}
 
+	// orochi: C makes the exact tuple after it has counted the placeholders,
+	// but the __iter__ of a subclass can give other items, and partial_call
+	// relies on the count.
+	if !PyTuple_CheckExact(fnargs) {
+		fnargs = PySequence_Tuple(ts, fnargs)
+		if fnargs.IsNULL() {
+			return NULL
+		}
+	}
+
 	nargs := PyTuple_GET_SIZE(asTuple(fnargs))
 	if nargs != 0 && Is(PyTuple_GET_ITEM(asTuple(fnargs), nargs-1), pto.placeholder) {
 		PyErr_SetString(ts, PyExc_TypeError,
@@ -739,13 +755,6 @@ func partial_setstate(ts *ThreadState, self, state Value) Value {
 		if Is(PyTuple_GET_ITEM(asTuple(fnargs), i), pto.placeholder) {
 			phcount++
 		}
-	}
-
-	if !PyTuple_CheckExact(fnargs) {
-		fnargs = PySequence_Tuple(ts, fnargs)
-	}
-	if fnargs.IsNULL() {
-		return NULL
 	}
 
 	if Is(kw, Py_None) {
