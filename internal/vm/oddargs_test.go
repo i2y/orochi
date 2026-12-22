@@ -5,7 +5,9 @@
 package vm
 
 import (
+	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -669,4 +671,57 @@ for n in 1 << 62, (1 << 63) - 34, (1 << 63) - 33, (1 << 63) - 32, (1 << 63) - 1,
     d.decompress(s, 5)
     t(d.flush, n)
 `)
+}
+
+// TestCompileTreeNoneInLists compiles trees with None in their lists of
+// nodes. CPython checks only the lists of statements and expressions, and
+// crashes on None in the others.
+func TestCompileTreeNoneInLists(t *testing.T) {
+	stdout, stderr, _ := runOrochi(`
+import ast
+def t(src, path, *attrs):
+    for only in ast.PyCF_ONLY_AST, 0:
+        m = ast.parse(src)
+        o = m.body[0]
+        for k in path: o = o[k] if isinstance(k, int) else getattr(o, k)
+        for a in attrs: setattr(o, a, [None])
+        try: compile(m, 'f', 'exec', only)
+        except ValueError as e: print(attrs[0], e)
+t('match x:\n case [a]: pass', ['cases', 0, 'pattern'], 'patterns')
+t('match x:\n case 1 | 2: pass', ['cases', 0, 'pattern'], 'patterns')
+t('match x:\n case C(a, b=1): pass', ['cases', 0, 'pattern'], 'patterns')
+t('match x:\n case C(a, b=1): pass', ['cases', 0, 'pattern'], 'kwd_patterns')
+t('match x:\n case {1: a}: pass', ['cases', 0, 'pattern'], 'patterns')
+t('match x:\n case {1: a}: pass', ['cases', 0, 'pattern'], 'keys')
+t('try: pass\nexcept E: pass', [], 'handlers')
+t('try: pass\nexcept* E: pass', [], 'handlers')
+t('def f[T](): pass', [], 'type_params')
+t('async def f[T](): pass', [], 'type_params')
+t('class C[T]: pass', [], 'type_params')
+t('type A[T] = 1', [], 'type_params')
+t('type A[T] = 1; pass', [], 'type_params')
+t('if x: pass', [], 'body')
+t('a = 1', [], 'targets')
+`)
+	// Each once with PyCF_ONLY_AST and once without.
+	want := strings.ReplaceAll(`patterns None disallowed in pattern list
+patterns MatchOr requires at least 2 patterns
+patterns None disallowed in pattern list
+kwd_patterns None disallowed in pattern list
+patterns None disallowed in pattern list
+keys None disallowed in expression list
+handlers None disallowed in except handler list
+handlers None disallowed in except handler list
+type_params None disallowed in type parameter list
+type_params None disallowed in type parameter list
+type_params None disallowed in type parameter list
+type_params None disallowed in type parameter list
+type_params None disallowed in type parameter list
+body None disallowed in statement list
+targets None disallowed in expression list
+`, "\n", "\n\n")
+	want = regexp.MustCompile(`(.+)\n\n`).ReplaceAllString(want, "$1\n$1\n")
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%swant:\n%s%s", stdout, want, stderr)
+	}
 }
