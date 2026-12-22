@@ -138,6 +138,25 @@ async def first_part(scope, receive, send):
 
 
 @route
+async def first_part_streams(scope, receive, send):
+    """Answers in parts, and tells what it received in the meantime."""
+    message = await receive()
+    more = asyncio.ensure_future(receive())
+    await asyncio.sleep(0.05)
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    for part in message["body"], b"-", b"=":
+        await send({"type": "http.response.body", "body": part, "more_body": True})
+        await asyncio.sleep(0.05)
+    await send({"type": "http.response.body", "body": more.result().get("body", b"") if more.done() else b"nothing"})
+
+
+@route
+async def ignores_body(scope, receive, send):
+    await asyncio.sleep(0.05)
+    await respond(send, b"answer")
+
+
+@route
 async def wait_body(scope, receive, send):
     for _ in range(2):
         message = await receive()

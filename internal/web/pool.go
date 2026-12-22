@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,7 +30,7 @@ type Interp struct {
 type Config struct {
 	// Name begins the texts of the pool's errors and log lines.
 	Name string
-	// Interpreters is their number; 0 is runtime.GOMAXPROCS(0).
+	// Interpreters is their number; 0 is 1.
 	Interpreters int
 	// MaxRequests is the number of requests that run at once in one
 	// interpreter; 0 is no limit. More requests wait.
@@ -115,7 +114,7 @@ func Start(ctx context.Context, cfg Config) (*Pool, error) {
 		return nil, fmt.Errorf("%s: negative Interpreters or MaxRequests", cfg.Name)
 	}
 	if cfg.Interpreters == 0 {
-		cfg.Interpreters = runtime.GOMAXPROCS(0)
+		cfg.Interpreters = 1
 	}
 	p := &Pool{cfg: cfg, closing: make(chan struct{}), all: make(map[*Worker]struct{})}
 	p.ctx, p.cancel = context.WithCancel(context.Background())

@@ -566,7 +566,7 @@ content-type: "text/plain"
 "body"
 [open]
 === status 418
-418 I'm a Teapot
+418
 
 "body"
 [open]

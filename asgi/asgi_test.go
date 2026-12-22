@@ -701,6 +701,150 @@ func TestWrappedWriter(t *testing.T) {
 	}
 }
 
+// TestIgnoredBody has an application that never asks for the body, and a client
+// that is slow to send it: it gets its answer at once, and can go on with the
+// connection after the body.
+func TestIgnoredBody(t *testing.T) {
+	cfg, l := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	conn := dialSend(t, srv, "POST /ignores_body HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+	defer conn.Close()
+	in := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "answer" || resp.StatusCode != 200 {
+		t.Errorf("got %s %q, %v", resp.Status, body, err)
+	}
+	time.Sleep(700 * time.Millisecond) // longer than the end of a body that is read
+	io.WriteString(conn, "defghij"+"GET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
+	if resp, err = http.ReadResponse(in, nil); err != nil || resp.StatusCode != 200 {
+		t.Errorf("the next request: %v, %v", resp, err)
+	}
+	if log := l.take(); log != "" {
+		t.Errorf("log: %s", log)
+	}
+}
+
+// TestLimitedBody answers while it reads a body that http.MaxBytesReader
+// limits: when the body is too large, that sets a header of the response.
+func TestLimitedBody(t *testing.T) {
+	cfg, l := testConfig(t, "apps:app")
+	app, _ := serve(t, cfg)
+	srv := httptest.NewServer(http.MaxBytesHandler(app, 5))
+	defer srv.Close()
+	for _, test := range []struct {
+		name, path string
+		size       int
+		send       []string
+		// The answer; one after the limit can be 413.
+		status int
+		body   string
+	}{
+		{"whole", "/first_part", 5, []string{"abcde"}, 200, "abcde"},
+		{"stops", "/first_part", 10, []string{"abc"}, 200, "abc"},
+		{"stops in a stream", "/first_part_streams", 10, []string{"abc"}, 200, "abc-=nothing"},
+		{"goes on", "/first_part_streams", 10, []string{"abc", "d"}, 200, "abc-=d"},
+		{"too large", "/first_part", 10, []string{"abc", "defghij"}, 200, "abc"},
+		{"too large at once", "/bad_body?return", 10, []string{"abcdefghij"}, 413, ""},
+	} {
+		conn := dialSend(t, srv, fmt.Sprintf("POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n%s", test.path, test.size, test.send[0]))
+		for _, more := range test.send[1:] {
+			// Close to the start of the response, which comes after 50 ms.
+			time.Sleep(50 * time.Millisecond)
+			io.WriteString(conn, more)
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		right := resp.StatusCode == test.status && (test.status != 200 || string(body) == test.body)
+		if test.name == "too large" && resp.StatusCode == 413 {
+			right = true
+		}
+		if err != nil || !right || strings.HasPrefix(test.name, "stops") && !resp.Close {
+			t.Errorf("%s: got %s %q, %v, Close %v", test.name, resp.Status, body, err, resp.Close)
+		}
+		conn.Close()
+	}
+	if log := l.take(); log != "" {
+		t.Errorf("log: %s", log)
+	}
+}
+
+// slowHeader is a ResponseWriter that takes its time to give the headers.
+type slowHeader struct {
+	http.ResponseWriter
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (w *slowHeader) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *slowHeader) Header() http.Header {
+	w.once.Do(func() {
+		close(w.asked)
+		time.Sleep(200 * time.Millisecond)
+	})
+	return w.ResponseWriter.Header()
+}
+
+// TestLimitedBodyHeaders sends the rest of a body that is too large while the
+// headers of the response are being set: a test for the race detector.
+func TestLimitedBodyHeaders(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	app, _ := serve(t, cfg)
+	asked := make(chan struct{})
+	srv := httptest.NewServer(http.MaxBytesHandler(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		app.ServeHTTP(&slowHeader{ResponseWriter: rw, asked: asked}, r)
+	}), 5))
+	defer srv.Close()
+	conn := dialSend(t, srv, "POST /first_part HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+	defer conn.Close()
+	<-asked
+	io.WriteString(conn, "defghij")
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != 200 || string(body) != "abc" {
+		t.Errorf("got %s %q, %v", resp.Status, body, err)
+	}
+}
+
+// TestLimitedBodyLate has bodies that turn out to be too large about when the
+// response starts, or later.
+func TestLimitedBodyLate(t *testing.T) {
+	cfg, l := testConfig(t, "apps:app")
+	app, _ := serve(t, cfg)
+	srv := httptest.NewServer(http.MaxBytesHandler(app, 5))
+	defer srv.Close()
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			conn := dialSend(t, srv, "POST /first_part_streams HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+			defer conn.Close()
+			time.Sleep(time.Duration(40+i) * time.Millisecond)
+			io.WriteString(conn, "d")
+			time.Sleep(time.Duration(i%8) * 5 * time.Millisecond)
+			io.WriteString(conn, "efghij")
+			// The response has begun, and is cut off, or it is a 413.
+			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			if err != nil || resp.StatusCode != 200 && resp.StatusCode != 413 {
+				t.Errorf("got %v, %v", resp, err)
+				return
+			}
+			io.Copy(io.Discard, resp.Body)
+		})
+	}
+	wg.Wait()
+	if log := l.take(); log != "" {
+		t.Errorf("log: %.1000s", log)
+	}
+}
+
 // TestExpectStalled stops in the body that it was told to send.
 func TestExpectStalled(t *testing.T) {
 	cfg, _ := testConfig(t, "apps:app")

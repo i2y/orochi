@@ -1,0 +1,7 @@
+=== exception
+The response is complete, so the connection stays; uvicorn closes it after the error in its log.
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+[open]

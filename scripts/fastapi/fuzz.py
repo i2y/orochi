@@ -19,6 +19,7 @@ import random
 import re
 import sys
 import tempfile
+import time
 import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -1227,7 +1228,9 @@ def main():
     a.add_argument('--tries', type=int, default=300, help='steps for reducing one difference (default 300)')
     a.add_argument('--source', action='store_true', help='print the application and the results of the original, too')
     a.add_argument('--record', help='write the cases with the results of the original to this file for fuzz_child.py and compare nothing; long cases and those that do not load are left out')
+    a.add_argument('--minutes', type=float, help='start no case after this time')
     o = a.parse_args()
+    end = time.monotonic() + 60 * (o.minutes or 0)
     site, more = os.path.abspath(o.site), [os.path.abspath(p) for p in o.path]
     with tempfile.TemporaryDirectory() as temp:
         # orochi has its own pydantic_core.
@@ -1244,6 +1247,9 @@ def main():
         kinds = collections.defaultdict(list)
         try:
             for n, seed in enumerate(range(o.seed, o.seed + o.cases)):
+                if o.minutes and time.monotonic() > end:
+                    o.cases = seed - o.seed
+                    break
                 if n % 200 == 199:
                     first.stop()  # the classes of the applications before
                     second.stop()

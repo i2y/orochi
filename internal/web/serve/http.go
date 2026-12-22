@@ -22,15 +22,17 @@ type proxies struct {
 }
 
 // newProxies reads a list of addresses and networks, with commas, or "*" for
-// all. It returns nil for an empty one.
+// all, which is an error in a list: it would make the others mean nothing. It
+// returns nil for an empty one.
 func newProxies(list string) (*proxies, error) {
-	p := &proxies{}
+	p := &proxies{all: strings.TrimSpace(list) == "*"}
+	if p.all {
+		return p, nil
+	}
 	for item := range strings.SplitSeq(list, ",") {
 		item = strings.TrimSpace(item)
 		switch {
 		case item == "":
-		case item == "*":
-			p.all = true
 		default:
 			prefix, err := netip.ParsePrefix(item)
 			if err != nil {
@@ -38,12 +40,13 @@ func newProxies(list string) (*proxies, error) {
 				if err != nil {
 					return nil, errors.New("no address and no network: " + strconv.Quote(item))
 				}
+				addr = addr.Unmap() // as trust does with that of a client
 				prefix = netip.PrefixFrom(addr, addr.BitLen())
 			}
 			p.nets = append(p.nets, prefix)
 		}
 	}
-	if !p.all && p.nets == nil {
+	if p.nets == nil {
 		return nil, nil
 	}
 	return p, nil
@@ -103,11 +106,27 @@ func (p *proxies) handler(next http.Handler) http.Handler {
 func (p *proxies) client(list string) string {
 	hosts := strings.Split(list, ",")
 	for i := len(hosts) - 1; i >= 0 && !p.all; i-- {
-		if host := strings.TrimSpace(hosts[i]); !p.trust(host) {
+		if host := withoutPort(hosts[i]); !p.trust(host) {
 			return host
 		}
 	}
-	return strings.TrimSpace(hosts[0])
+	return withoutPort(hosts[0])
+}
+
+// withoutPort returns the address of an item of X-Forwarded-For, to which some
+// proxies add the port, and the brackets of IPv6. An item that has no address
+// stays as it is.
+func withoutPort(item string) string {
+	item = strings.TrimSpace(item)
+	if a, err := netip.ParseAddrPort(item); err == nil {
+		return a.Addr().String()
+	}
+	if n := len(item); n > 2 && item[0] == '[' && item[n-1] == ']' {
+		if a, err := netip.ParseAddr(item[1 : n-1]); err == nil {
+			return a.String()
+		}
+	}
+	return item
 }
 
 // accessLog writes a line for each request, in the Common Log Format.
@@ -136,7 +155,7 @@ func (l *accessLog) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		if w.size > 0 {
 			size = strconv.FormatInt(w.size, 10)
 		}
-		line := fmt.Sprintf("%s - - [%s] \"%s %s %s\" %d %s\n", host, start.Format("02/Jan/2006:15:04:05 -0700"),
+		line := fmt.Sprintf("%s - - [%s] \"%s %s %s\" %d %s\n", logText(host), start.Format("02/Jan/2006:15:04:05 -0700"),
 			logText(r.Method), logText(r.RequestURI), r.Proto, status, size)
 		l.mu.Lock()
 		defer l.mu.Unlock()

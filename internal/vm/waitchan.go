@@ -18,8 +18,10 @@ const (
 // delivers: ready, also, or timeout, of which each may be nil. A signal of
 // the run, when ts is the thread that handles the signals, the end of the
 // context of the Run of ts, and finalizers that wait for an idle main thread
-// interrupt the wait: then the caller calls PyErr_CheckSignals, and waits
-// again when that returns 0.
+// interrupt the wait, and so does a signal that another thread raised for
+// itself, which a system call of C would not notice: the loops of CPython's
+// servers look several times a second. Then the caller calls
+// PyErr_CheckSignals, and waits again when that returns 0.
 func PyThread_WaitChan(ts *ThreadState, ready, also <-chan struct{}, timeout <-chan time.Time) int {
 	e := eintr_start(ts)
 	for {
@@ -29,7 +31,7 @@ func PyThread_WaitChan(ts *ThreadState, ready, also <-chan struct{}, timeout <-c
 		if e.interrupted() {
 			return WaitInterrupted
 		}
-		result := WaitReady
+		result, tripped := WaitReady, false
 		save := PyEval_SaveThread(ts)
 		select {
 		case <-ready:
@@ -39,10 +41,12 @@ func PyThread_WaitChan(ts *ThreadState, ready, also <-chan struct{}, timeout <-c
 			result = WaitTimeout
 		case <-ev:
 			result = WaitInterrupted
+		case <-e.raised():
+			result, tripped = WaitInterrupted, e.tripped()
 		case <-run_end_event(ts): // the thread ends below (runtime_end.go)
 		}
 		PyEval_RestoreThread(save)
-		if result != WaitInterrupted || e.interrupted() {
+		if result != WaitInterrupted || tripped || e.interrupted() {
 			return result
 		}
 	}

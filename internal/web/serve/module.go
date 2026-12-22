@@ -11,6 +11,7 @@ package serve
 import (
 	"encoding/json"
 	"errors"
+	"runtime"
 	"syscall"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -85,6 +86,9 @@ func listen(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
 	if err := json.Unmarshal([]byte(text), &s.opt); err != nil {
 		vm.PyErr_SetString(ts, vm.PyExc_ValueError, err.Error())
 		return vm.NULL
+	}
+	if s.opt.Interpreters == 0 {
+		s.opt.Interpreters = runtime.GOMAXPROCS(0)
 	}
 	if vm.Is(args[1], vm.Py_None) {
 		var environ []string

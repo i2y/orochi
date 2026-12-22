@@ -172,6 +172,13 @@ func fd_wait_readable(ts *ThreadState, e eintr, fd int) int { return 0 }
 // never.
 func (e eintr) interrupted() bool { return false }
 
+// raised returns the channel that gets a token with each signal: nil, which
+// never has one.
+func (e eintr) raised() <-chan struct{} { return nil }
+
+// tripped reports whether a signal waits for its handler: never.
+func (e eintr) tripped() bool { return false }
+
 // event returns the channel that the next trip closes: nil, which never
 // fires.
 func (e eintr) event() <-chan struct{} { return nil }

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 TESTDATA = HERE.parents[1] / 'internal/pydantic/testdata'
@@ -772,6 +773,7 @@ class Child:
 def plain(text):
     """A result without the repr of ValidatorIterator, which shows the structs of the original, and without the words for too deep recursion."""
     text = re.sub(r'ValidatorIterator\(index=.*', 'ValidatorIterator(..', text, flags=re.S)
+    text = re.sub(r'input_value=SerializationIterator\(ind.*?, input_type', 'input_value=SerializationIterator(.., input_type', text, flags=re.S)  # it ends with an address
     return re.sub(r'(RecursionError: )(Stack overflow \(used \d+ kB\)|maximum recursion depth exceeded).*', r'\1..', text)
 
 
@@ -841,6 +843,19 @@ class Fuzzer:
         x, y = without_panics(self.a.run(t), self.b.run(t))
         return None if x == y else (x, y)
 
+    def varies(self, t):
+        """Whether the original gives another result in a new process, where the addresses are others."""
+        # The addresses of types and functions of C have the same low bits in each process.
+        if re.search(r'(?<![\w.])(len|int|object|str|type|\.\.\.)(?!\w|\()', ' '.join(v for _, v, _ in t['calls'])):
+            return True
+        seen = set()
+        for _ in range(10):
+            self.a.stop()
+            seen.add(str(without_panics(self.a.run(t), self.a.run(t))[0]))
+            if len(seen) > 1:
+                return True
+        return False
+
     def reduce(self, case):
         """A small case that still differs in the same way."""
         x, y = self.differ(case) or ([], [])
@@ -893,7 +908,9 @@ def main():
     a.add_argument('--seconds', type=float, default=10, help='seconds for a case (default 10)')
     a.add_argument('--trace', help='write the seed of the case that runs to this file')
     a.add_argument('--tries', type=int, default=400, help='steps for reducing one difference (default 400)')
+    a.add_argument('--minutes', type=float, help='start no case after this time')
     o = a.parse_args()
+    end = time.monotonic() + 60 * (o.minutes or 0)
     types = o.types.split(',') if o.types else SCALARS + NESTED
     if wrong := set(types) - set(SCALARS + NESTED):
         sys.exit(f'unknown types {sorted(wrong)}; there are {SCALARS + NESTED}')
@@ -907,10 +924,13 @@ def main():
         bad, shown, valid, flaky, absent, order = 0, collections.Counter(), 0, [], 0, 0
         try:
             for seed in range(o.seed, o.seed + o.cases):
+                if o.minutes and time.monotonic() > end:
+                    o.cases = seed - o.seed
+                    break
                 case = Maker(seed, types, o.only, o.texts).case(seed)
                 t = as_text(case)
-                if 'definition-ref' in t['schema'] and 'twice' in t['schema']:
-                    continue  # a list that doubles in each of 255 levels takes all memory in both
+                if 'definition-ref' in t['schema'] and re.search(r"'function': (to_text|twice|w_twice|tell)\b", t['schema']):
+                    continue  # a value that doubles in each of 255 levels takes all memory in both
                 if o.trace:
                     pathlib.Path(o.trace).write_text(f'{seed}\n')
                 x = first.run(t)
@@ -925,7 +945,7 @@ def main():
                 if missing(x, y):
                     absent += 1
                     continue
-                if ("'set'" in t['schema'] or "'frozenset'" in t['schema']) and order_only(x, y):
+                if ("'set'" in t['schema'] or "'frozenset'" in t['schema']) and (order_only(x, y) or f.varies(t)):
                     order += 1
                     continue
                 bad += 1
@@ -953,7 +973,7 @@ def main():
     if flaky:
         print(f'\nnot the same in a second run: seeds {flaky[:20]}')
     if order:
-        print(f'\n{order} cases differ in the order of a set only')
+        print(f'\n{order} cases differ in the order of a set only, which depends on addresses')
     if absent:
         print(f'\n{absent} cases have a type that orochi does not know yet')
     print(f'\n{bad} of {o.cases} cases differ (seeds {o.seed} to {o.seed + o.cases - 1}; {valid} schemas are valid for the original)')

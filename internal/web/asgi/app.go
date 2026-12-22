@@ -50,8 +50,9 @@ type App struct {
 	pool *web.Pool
 
 	mu      sync.Mutex
-	sockets int           // the websockets that ServeHTTP serves
-	idle    chan struct{} // closes when sockets is 0, if not nil
+	sockets int                    // the websockets that ServeHTTP serves
+	idle    chan struct{}          // closes when sockets is 0, if not nil
+	conns   map[*liveConn]struct{} // of the websockets that are open or close
 }
 
 // New starts the interpreters, imports the application in each and runs its
@@ -130,8 +131,34 @@ func (a *App) unserved(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *App) addConn(c *liveConn) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.conns == nil {
+		a.conns = make(map[*liveConn]struct{})
+	}
+	a.conns[c] = struct{}{}
+}
+
+func (a *App) removeConn(c *liveConn) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.conns, c)
+}
+
+// hurry gives the clients of the websockets less time: also those of which the
+// loop knows nothing any more, as their application has returned.
+func (a *App) hurry() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for c := range a.conns {
+		c.hurry()
+	}
+}
+
 // CloseWebSockets closes the websockets that are open.
 func (a *App) CloseWebSockets() {
+	a.hurry()
 	a.pool.Each(func(w *web.Worker) { w.Data.(*worker).post(evSockets, nil) })
 }
 
@@ -140,6 +167,7 @@ func (a *App) Closed() <-chan struct{} { return a.pool.Closed() }
 
 // Shutdown ends the App. See the public package.
 func (a *App) Shutdown(ctx context.Context) error {
+	a.hurry()
 	err := a.pool.Shutdown(ctx)
 	// The Close frames can still be on their way: http.Server knows nothing
 	// of these connections. They end by themselves (hurriedTime).

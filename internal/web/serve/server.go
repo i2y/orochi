@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"time"
@@ -274,9 +275,19 @@ func (s *server) thisInterp() (*web.Interp, error) {
 	}, nil
 }
 
+// setGC sets the GOGC of the server, unless the environment does: each
+// interpreter has an application of its own, 60 MB for one of FastAPI, and the
+// orochi command lets the heap grow to six times that.
+func setGC() {
+	if os.Getenv("GOGC") == "" {
+		vm.PyMem_SetGCPercent(200)
+	}
+}
+
 // serve starts the application, serves until stop, and ends it. Its error is
 // that of a start that failed, or of what ended the server otherwise.
 func (s *server) serve() error {
+	setGC()
 	starting, started := context.WithCancel(context.Background())
 	go func() {
 		select {
@@ -321,6 +332,11 @@ func (s *server) serve() error {
 		}
 	}()
 	s.log.Print(s.greeting())
+	if s.object.IsNULL() {
+		// Without cached bytecode, each interpreter has left several times its
+		// size in garbage of the compiler.
+		go debug.FreeOSMemory()
+	}
 
 	select {
 	case <-s.stopping:
@@ -361,12 +377,8 @@ func (s *server) greeting() string {
 	}
 	where := ""
 	if s.object.IsNULL() {
-		n := s.opt.Interpreters
-		if n == 0 {
-			n = runtime.GOMAXPROCS(0)
-		}
-		where = fmt.Sprintf(" in %d interpreters", n)
-		if n == 1 {
+		where = fmt.Sprintf(" in %d interpreters", s.opt.Interpreters)
+		if s.opt.Interpreters == 1 {
 			where = " in 1 interpreter"
 		}
 	}

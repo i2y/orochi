@@ -271,6 +271,15 @@ func TestHTTP2(t *testing.T) {
 // TestShutdownHostile ends an App, twice at once, while clients send half a
 // body to applications that do not end by themselves.
 func TestShutdownHostile(t *testing.T) {
+	// The first interpreter starts a goroutine that stays with the process.
+	cfg, _ := testConfig(t, "hostile:app")
+	first, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{"/ok", "/never", "/gone", "/endless", "/after_end", "/blocks?3600", "/busy?3600", "/thread_stays?0.3"} {
 		for _, wait := range []time.Duration{0, 200 * time.Millisecond} {
 			before := steady()
