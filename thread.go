@@ -33,6 +33,9 @@ type Thread struct {
 	// received this Thread (callbackThread), nil for every other Thread: a
 	// Bind with the Thread binds the new instance to that instance.
 	bindParent *binding
+	// items counts the items of containers that the current ToGo, or the
+	// current argument of a host function, has converted (checkItem).
+	items int
 }
 
 func (t *Thread) check() {
