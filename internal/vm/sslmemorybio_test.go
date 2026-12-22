@@ -1,0 +1,60 @@
+//go:build !orochi_nossl
+
+package vm
+
+import "testing"
+
+const sslMemoryBIOPrelude = `
+import ssl, warnings
+warnings.simplefilter('ignore')
+base = '../../third_party/cpython-src/Lib/test/certdata/'
+S = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); S.load_cert_chain(base + 'keycert3.pem')
+C = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); C.load_verify_locations(base + 'pycacert.pem')
+def pair(S=S, C=C):
+    # The outgoing BIO of each side is the incoming one of the other.
+    a, b = ssl.MemoryBIO(), ssl.MemoryBIO()
+    s = S.wrap_bio(a, b, server_side=True); c = C.wrap_bio(b, a, server_hostname='localhost')
+    return a, b, s, c
+def show(f, *args):
+    try: return f(*args)
+    except Exception as e: return type(e).__name__, str(e)
+def handshake(s, c):
+    r = []
+    for _ in range(4):
+        for name, o in (('C', c), ('S', s)):
+            x = show(o.do_handshake)
+            r.append((name, x if x is None else x[0]))
+    return r
+`
+
+func TestSSLSharedMemoryBIOSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+a, b, s, c = pair()
+print(handshake(s, c)[-2:], s.version(), c.version())
+for i in range(3):
+    print(c.write(b'x' * 20), s.read(5), s.pending(), s.read(100), show(s.read, 1))
+    print(s.write(b'yz'), c.read(), show(c.read))
+print(show(c.unwrap)[0], show(s.unwrap), show(c.unwrap))
+`)
+}
+
+func TestSSLHandshakeAfterReadSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+a, b, s, c = pair()
+handshake(s, c)
+for o in (s, c):
+    # The read wants input; the handshake is done all the same.
+    print(show(o.read), show(o.do_handshake), show(o.read), show(o.do_handshake))
+c.write(b'abc'); print(s.do_handshake(), s.read(), s.do_handshake())
+`)
+}
+
+func TestSSLWriteAfterWriteEOFSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryBIOPrelude+`
+a, b, s, c = pair()
+handshake(s, c)
+a.write_eof()
+print(a.eof, show(a.write, b'x'))
+print(show(c.write, b'abc'), show(s.read), a.pending, a.eof)
+`)
+}

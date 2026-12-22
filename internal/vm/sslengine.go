@@ -171,6 +171,13 @@ func (s *sslOpSlot) collect(op *sslPendingOp) sslOpResult {
 	return op.result
 }
 
+// busyWithOther reports whether the slot has an operation of another kind.
+func (s *sslOpSlot) busyWithOther(kind sslOpKind) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.op != nil && s.op.kind != kind
+}
+
 func (s *sslOpSlot) busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -371,10 +378,13 @@ func (t *sslMemoryTransport) Write(p []byte) (int, error) {
 	}
 	t.outbio.mu.Lock()
 	defer t.outbio.mu.Unlock()
-	if t.outbio.eofWritten {
-		return 0, io.ErrClosedPipe
-	}
+	// BIO_write takes data also after MemoryBIO.write_eof, which only
+	// MemoryBIO.write minds.
 	t.outbio.buf = append(t.outbio.buf, p...)
+	// The outgoing BIO can be the incoming one of the peer (wrap_bio(a, b)
+	// and wrap_bio(b, a)), whose reads wait for the signal.
+	t.outbio.generation++
+	sslMemoryBIOSignal(t.outbio)
 	t.outRecords.scan(p, func(typ byte) {
 		switch typ {
 		case 20:
@@ -1663,6 +1673,12 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	state := ssl_get_state(ts)
 	if e.failedCallError(ts, state, 1082) {
 		return NULL
+	}
+	if sslInitFinished(obj) && e.input.busyWithOther(sslOpHandshake) &&
+		(!e.hasSocket || sslBIOLen(e.transport.outbio) == 0) {
+		// SSL_do_handshake has nothing to do, also after an SSL_read that
+		// wants input.
+		return Py_None
 	}
 	res, complete := e.runInputOperation(ts, sslOpHandshake, 1082, true, func() sslOpResult {
 		err := e.handshake()

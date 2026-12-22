@@ -95,13 +95,6 @@ func sslBIOWriteEOF(bio *PySSLMemoryBIO) {
 	bio.mu.Unlock()
 }
 
-func sslBIOLen(bio *PySSLMemoryBIO) int {
-	bio.mu.Lock()
-	n := sslBIOPendingLocked(bio)
-	bio.mu.Unlock()
-	return n
-}
-
 // sslEintr returns the interruption of a send or a recv of the pump: that of
 // the calls of a blocking socket (sock_call_impl), which a signal of the
 // thread that handles signals, or the cancellation of its run, interrupts.

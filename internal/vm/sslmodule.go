@@ -330,6 +330,14 @@ func sslBIOConsumeLocked(bio *PySSLMemoryBIO, n int) {
 	}
 }
 
+// sslBIOLen is the number of bytes that wait in bio.
+func sslBIOLen(bio *PySSLMemoryBIO) int {
+	bio.mu.Lock()
+	n := sslBIOPendingLocked(bio)
+	bio.mu.Unlock()
+	return n
+}
+
 var PySSLMemoryBIOType TypeObject
 
 func memoryBIONew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
