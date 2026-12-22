@@ -1,0 +1,648 @@
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: ValueError {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        error: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: AssertionError {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        error: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: IntType {
+                        context: None,
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: IntType {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: ValueError {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        error: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: AssertionError {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        error: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: ValueError {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        error: None,
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: GreaterThan {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        gt: Int(
+                            3,
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: LessThan {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        lt: Float(
+                            2.5,
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: LessThan {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        lt: String(
+                            "text",
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: LessThan {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        lt: Float(
+                            1.1805916207174113e21,
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: StringTooLong {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        max_length: 18446744073709551615,
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: StringTooShort {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        min_length: 3,
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: LiteralError {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        expected: "x\"y",
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: TooLong {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        field_type: "List",
+                        max_length: 5,
+                        actual_length: None,
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
+SchemaValidator(title="union[int,str]", validator=Union(
+    UnionValidator {
+        mode: Smart,
+        choices: [
+            (
+                Int(
+                    IntValidator {
+                        strict: false,
+                    },
+                ),
+                None,
+            ),
+            (
+                Str(
+                    StrValidator {
+                        strict: false,
+                        coerce_numbers_to_str: false,
+                    },
+                ),
+                None,
+            ),
+        ],
+        custom_error: Some(
+            KnownError(
+                PydanticKnownError {
+                    error_type: TooLong {
+                        context: Some(
+                            Py(
+                                0x..,
+                            ),
+                        ),
+                        field_type: "List",
+                        max_length: 5,
+                        actual_length: Some(
+                            6,
+                        ),
+                    },
+                },
+            ),
+        ),
+        name: "union[int,str]",
+    },
+), definitions=[], cache_strings=True)
