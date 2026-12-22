@@ -50,8 +50,8 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	}
 	unpacked = sqliteFixedArgs(unpacked, buf[:])
 	self := sqliteConnectionCAST(selfV)
-	if !PyObject_TypeCheck(unpacked[0], self.state.ConnectionType) {
-		_PyArg_BadArgument(ts, "backup", "argument 'target'", self.state.ConnectionType.TpName, unpacked[0])
+	if !PyObject_TypeCheck(unpacked[0], &sqliteConnectionType) {
+		_PyArg_BadArgument(ts, "backup", "argument 'target'", sqliteConnectionType.TpName, unpacked[0])
 		return NULL
 	}
 	target := sqliteConnectionCAST(unpacked[0])
