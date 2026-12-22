@@ -139,6 +139,35 @@ func TestLongWork(t *testing.T) {
 	same("parse of zeros", w.parse(strings.Repeat("0", 3*longPieceDigits), 10), new(big.Int))
 }
 
+// TestLargeIntConversions: the literals of large ints, and the Decimals made
+// from them, are those of CPython.
+func TestLargeIntConversions(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, decimal, hashlib
+def show(*a):
+    print(*[hashlib.sha256(str(x).encode()).hexdigest()[:16] if len(str(x)) > 200 else x for x in a])
+try: eval('7' * 9000)
+except SyntaxError as e: print(e)
+sys.set_int_max_str_digits(0)
+for n in 4000, 8191, 8192, 8193, 20000, 70001:
+    text = '123456789' * (n // 9) + '1' * (n % 9)
+    x = eval(text)
+    show(n, x, x == int(text), eval('-' + text) == -x, eval('1_' + text) == 10 ** n + x, eval('0x' + text) == int(text, 16))
+    print(eval(text + ' if 0 else 5'), eval('1' + '0' * n) == 10 ** n)
+    for y in x, -x, 10 ** n, -10 ** n, 10 ** n - 1:
+        d = decimal.Decimal(y)
+        show(d, d == decimal.Decimal(str(y)), d.adjusted(), int(d) == y)
+        with decimal.localcontext(prec=20) as c:
+            show(c.create_decimal(y), c.flags[decimal.Rounded], c.flags[decimal.Inexact], +d)
+        with decimal.localcontext(prec=20, Emax=1000) as c:
+            try: show(c.create_decimal(y))
+            except decimal.Overflow as e: print(repr(e))
+for bad in '7' * 9000 + 'x', '0' + '7' * 9000, '7' * 9000 + '_':
+    try: eval(bad)
+    except SyntaxError as e: print(e.msg, e.offset)
+`)
+}
+
 func BenchmarkLongWork(b *testing.B) {
 	ts := newTestThreadState(b)
 	r := rand.New(rand.NewPCG(5, 6))

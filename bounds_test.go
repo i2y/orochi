@@ -200,6 +200,8 @@ var boundsForms = []boundsForm{
 	{name: "ssl_dh_params", setup: "import ssl\np = os.path.join(tmp, 'f'); os.mkfifo(p)\nc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); f = os.open(p, os.O_RDWR)", src: "c.load_dh_params(p)", waits: true},
 	{name: "int_pow", setup: "x = 3 ** 3000000", src: "pow(x, x, x + 2)", waits: true},
 	{name: "int_str", setup: "sys.set_int_max_str_digits(0)\nx = 1 << (1 << 28)", src: "while True: str(x)", waits: true},
+	{name: "int_literal", setup: "sys.set_int_max_str_digits(0)\nx = '7' * (1 << 27)", src: "eval(x)", waits: true},
+	{name: "int_to_decimal", setup: "import decimal\nx = 1 << (1 << 28)", src: "decimal.Decimal(x)", waits: true},
 	{name: "int_decimal", setup: "import decimal", src: "while True: int(decimal.Decimal('1e200000000'))", waits: true},
 }
 
@@ -329,7 +331,7 @@ func TestRunBounds(t *testing.T) {
 					t.Errorf("Run returned %v, want ErrMaxSteps", err)
 				}
 			case !errors.Is(err, context.Canceled):
-				t.Errorf("Run returned %v, want context.Canceled", err)
+				t.Errorf("Run returned %v, want context.Canceled\n%s", err, tracebackOf(err))
 			}
 		})
 	}

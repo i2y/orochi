@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"math/big"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/pyerr"
@@ -41,6 +42,11 @@ const PY_MINOR_VERSION = 15
 type ParserOptions struct {
 	Warn            pyerr.WarnExplicitFunc
 	IntMaxStrDigits int // zero means sys.int_info.default_max_str_digits, 4300
+
+	// ParseInt converts the decimal digits of a large int literal, which
+	// takes long: a signal can interrupt it, as it interrupts
+	// PyLong_FromString in C. nil: nothing interrupts the conversion.
+	ParseInt func(digits string) (*big.Int, *pyerr.Exception)
 
 	// Codecs decodes a source whose encoding is not UTF-8, latin-1 or ASCII
 	// (the codec machinery that Parser/tokenizer reaches through
@@ -93,6 +99,7 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 	}
 	p.Tok.Codecs = opts.Codecs
 	p.ProgramText = opts.ProgramText
+	p.ParseInt = opts.ParseInt
 	p.UcnhashCAPI = opts.UcnhashCAPI
 	p.Normalize = opts.Normalize
 	if opts.PromptWriter != nil {

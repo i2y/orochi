@@ -11,6 +11,7 @@ package vm
 import (
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"strings"
 
@@ -99,7 +100,7 @@ func (fe *frontEnd) parserOptions() *parser.ParserOptions {
 		// No limit: the parser takes zero for the default.
 		digits = -1
 	}
-	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, Codecs: fe,
+	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, ParseInt: fe.parseInt, Codecs: fe,
 		ProgramText: fe.programText, UcnhashCAPI: fe.ucnhashCAPI, Normalize: fe.normalizer()}
 }
 
@@ -163,6 +164,16 @@ func (fe *frontEnd) warn(category, msg, filename string, lineno int, module any)
 	}
 	fe.raised[stand] = exc
 	return stand
+}
+
+// parseInt converts the decimal digits of an int literal (longWork).
+func (fe *frontEnd) parseInt(digits string) (*big.Int, *pyerr.Exception) {
+	w := &longWork{ts: fe.ts}
+	z := w.parse(digits, 10)
+	if w.failed {
+		return nil, fe.standIn(PyErr_GetRaisedException(fe.ts))
+	}
+	return z, nil
 }
 
 // raise raises the exception e of the parser or the compiler, which ran
