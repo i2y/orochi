@@ -331,9 +331,14 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	// The instrumentation is made over the specialized instructions.
 	codeReady(co)
 	md := co.monitoring()
+	was := md.active
 	updateActiveMonitors(interp, co, md)
-	if interp.monitoring.restartVersion >= md.version && md.disabled != nil {
-		clear(md.disabled)
+	if len(md.disabled) != 0 {
+		if interp.monitoring.restartVersion > md.version {
+			clear(md.disabled)
+		} else {
+			monitoringEnableChangedTools(md, &was)
+		}
 	}
 
 	restoreCodeInstructions(co, md)
@@ -406,6 +411,24 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	}
 	monitoringRegisterCode(interp, co, md)
 	md.version = interp.monitoring.version
+}
+
+// monitoringEnableChangedTools takes the tools that an event has lost or gained
+// since the event sets were was out of the DISABLE bits of the event, as
+// remove_tools and add_tools leave no trace of an earlier DISABLE. The bits of
+// the other tools stay until restart_events.
+func monitoringEnableChangedTools(md *pyCodeMonitoring, was *[_PY_MONITORING_LOCAL_EVENTS]uint8) {
+	if *was == md.active {
+		return
+	}
+	for key, tools := range md.disabled {
+		event := key % 32
+		if tools &= was[event] & md.active[event]; tools == 0 {
+			delete(md.disabled, key)
+		} else {
+			md.disabled[key] = tools
+		}
+	}
 }
 
 // monitoringRegisterCode records co as holding instrumentation or local events.
@@ -929,7 +952,11 @@ func monitoringCheckEventSet(ts *ThreadState, eventSet int, local bool) (int, bo
 	return eventSet, true
 }
 
+// monitoringSetEvents is _PyMonitoring_SetEvents.
 func monitoringSetEvents(ts *ThreadState, tool, eventSet int) {
+	if monitoringGetEvents(ts.interp, tool) == eventSet {
+		return
+	}
 	for event := 0; event < _PY_MONITORING_UNGROUPED_EVENTS; event++ {
 		if eventSet&(1<<event) != 0 {
 			ts.interp.monitoring.tools[event] |= 1 << tool
@@ -1027,7 +1054,12 @@ func monitoring_set_local_events(ts *ThreadState, module Value, args []Value) Va
 
 func monitoring_restart_events(ts *ThreadState, module Value) Value {
 	interp := ts.interp
-	interp.monitoring.restartVersion = interp.monitoring.version + 1
+	/* We want to ensure that:
+	 * last restart version > instrumented version for all code objects
+	 * last restart version < current version
+	 */
+	interp.monitoring.version++
+	interp.monitoring.restartVersion = interp.monitoring.version
 	monitoringVersionChanged(ts)
 	return Py_None
 }
