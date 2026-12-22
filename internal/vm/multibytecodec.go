@@ -569,7 +569,7 @@ func multibytecodec_decode_method(ts *ThreadState, self Value, args []Value, kwn
 // multibytecodec_Decode_impl is _multibytecodec_MultibyteCodec_decode_impl.
 func multibytecodec_Decode_impl(ts *ThreadState, selfV Value, input *Py_buffer, errorsV Value) Value {
 	self := (*MultibyteCodecObject)(mbObj(selfV))
-	data := input.Buf
+	data := input.Buf[:input.Len]
 	datalen := len(data)
 
 	errorcb := mbErrorsFromArg(ts, errorsV)
@@ -985,7 +985,7 @@ func mbidecoder_decode_method(ts *ThreadState, self Value, args []Value, kwnames
 // mbidecoder_decode_impl is _multibytecodec_MultibyteIncrementalDecoder_decode_impl.
 func mbidecoder_decode_impl(ts *ThreadState, selfV Value, input *Py_buffer, final bool) Value {
 	selfo := (*MultibyteIncrementalDecoderObject)(mbObj(selfV))
-	data := input.Buf
+	data := input.Buf[:input.Len]
 	size := len(data)
 
 	writer := PyUnicodeWriter_Create(ts, 0)
