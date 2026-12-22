@@ -100,7 +100,7 @@ func TestRunCancelSandboxOpen(t *testing.T) {
 	if err := unix.Mkfifo(fifo, 0600); err != nil {
 		t.Fatal(err)
 	}
-	it := startTestInterpreter(t, func(opts *Options) { opts.Sandbox = &Sandbox{Write: []string{dir}} })
+	it := startTestInterpreter(t, func(opts *Options) { opts.Sandbox = &Sandbox{Read: []string{testLib(t)}, Write: []string{dir}} })
 	defer closeTestInterpreter(t, it)
 	for _, src := range []string{
 		"open(" + pyStr(fifo) + ", 'rb')\n",
@@ -113,7 +113,7 @@ func TestRunCancelSandboxOpen(t *testing.T) {
 		}
 	}
 	// The sandbox opens files as before.
-	if s := evalString(t, it, "open("+pyStr(filepath.Join(dir, "file"))+", 'w').write('text')"); s != "4" {
+	if s := evalString(t, it, "str(open("+pyStr(filepath.Join(dir, "file"))+", 'w').write('text'))"); s != "4" {
 		t.Fatalf("write returned %s", s)
 	}
 }
