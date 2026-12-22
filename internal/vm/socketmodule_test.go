@@ -215,7 +215,7 @@ show('closebad', lambda: socket.close(999999))
 // TestSocketSethostnameErrorsDifferential checks the arguments of
 // socket.sethostname, which takes bytes ("S") or converts its argument
 // with PyUnicode_FSConverter ("O&"), and of an AF_SYSTEM address given by
-// name (darwin), without changing the host name: an audit hook stops the
+// name, or that is no pair (darwin), without changing the host name: an audit hook stops the
 // calls whose argument converts, and only a user other than root sets the
 // host name to its own name (EPERM).
 func TestSocketSethostnameErrorsDifferential(t *testing.T) {
@@ -260,6 +260,8 @@ if hasattr(socket, 'AF_SYSTEM') and hasattr(socket, 'SYSPROTO_CONTROL'):
     show('ctl unknown', s.connect, 'orochi.no.such.control')
     show('ctl nul', s.connect, 'a\0b')
     show('ctl long', s.connect, 'x' * 200)
+    for address in (5, None, 1.5, b'x', [1, 2], (), (1,), ('a', 2), (1, 2, 3)):
+        show(('ctl', address), s.connect, address)
     s.close()
 `)
 }
