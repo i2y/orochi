@@ -142,7 +142,12 @@ func (m *serMap) entry(ts *TS, key, value Value, keySer, valueSer typeSerializer
 	if m.plainKeys && vm.PyUnicode_CheckExact(key) {
 		m.state = m.w.beginValue(m.state)
 		if !m.w.pyStr(ts, key) {
-			return false
+			if _, isStr := keySer.(strSerializer); !isStr {
+				return false
+			}
+			// The key has a lone surrogate, which only this serializer replaces.
+			vm.PyErr_Clear(ts)
+			m.w.str(toStringLossy(key))
 		}
 		m.w.colon()
 		st.incEx = next
