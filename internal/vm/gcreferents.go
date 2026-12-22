@@ -366,7 +366,7 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		s.visit(gen.giName)
 		s.visit(gen.giQualname)
 		if gen.giFrameState != FRAME_CLEARED {
-			gcTraverseInterpreterFrame(s, &gen.giIframe)
+			gcTraverseInterpreterFrame(s, gen.iframe())
 		} else {
 			s.visit(gen.giIframe.fExecutable)
 		}

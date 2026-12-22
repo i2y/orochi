@@ -1218,6 +1218,9 @@ eval:
 				gen := _PyGen_CAST(iter)
 				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
 					genFrame := &gen.giIframe
+					if gen.giDetached {
+						genFrame = genFrame.previous
+					}
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
 					genPC := genFrame.instrPtr
@@ -1239,8 +1242,8 @@ eval:
 						enter = !periodic
 					}
 					if enter {
-						if gen.giFrameState != FRAME_CREATED {
-							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
+						if genPC != 0 { // not FRAME_CREATED
+							yieldInstr := instrAt(genInstrs, genPC-1)
 							regStore(genFrame.localsplus, yieldInstr.A, Py_None)
 							genFrame.instrPtr = genPC
 						}
@@ -1249,7 +1252,6 @@ eval:
 						ts.excInfo = &gen.giExcState
 						frame.instrPtr = pc
 						genFrame.previous = frame
-						genFrame.isEntry = false
 						frame = genFrame
 						ts.currentFrame = frame
 						ts.pyRecursionRemaining--
@@ -1289,8 +1291,8 @@ eval:
 				continue
 			}
 		case bytecode.OpYield:
-			gen := frame.gen
-			if gen != nil && !frame.isEntry {
+			if frame.gen != nil && !frame.isEntry {
+				gen := runningGen(ts)
 				parent := frame.previous
 				if parent != nil {
 					parentCode := asCode(parent.fExecutable)
@@ -1331,6 +1333,9 @@ eval:
 				gen := _PyGen_CAST(receiver)
 				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
 					genFrame := &gen.giIframe
+					if gen.giDetached {
+						genFrame = genFrame.previous
+					}
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
 					genPC := genFrame.instrPtr
@@ -1352,12 +1357,12 @@ eval:
 						enter = !periodic
 					}
 					if enter {
-						if gen.giFrameState != FRAME_CREATED {
+						if genPC != 0 { // not FRAME_CREATED
 							v := regs[in.A]
 							if v.IsNULL() {
 								v = Py_None
 							}
-							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
+							yieldInstr := instrAt(genInstrs, genPC-1)
 							regStore(genFrame.localsplus, yieldInstr.A, v)
 							genFrame.instrPtr = genPC
 						}
@@ -1366,7 +1371,6 @@ eval:
 						ts.excInfo = &gen.giExcState
 						frame.instrPtr = pc
 						genFrame.previous = frame
-						genFrame.isEntry = false
 						frame = genFrame
 						ts.currentFrame = frame
 						ts.pyRecursionRemaining--
@@ -1805,7 +1809,7 @@ eval:
 						parentPC := parent.instrPtr
 						parentInstr := instrAt(parentInstrs, parentPC)
 						if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
-							gen := frame.gen
+							gen := runningGen(ts)
 							ts.pyRecursionRemaining++
 							gen.giFrameState = FRAME_CLEARED
 							ts.excInfo = gen.giExcState.previous

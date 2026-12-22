@@ -1343,7 +1343,7 @@ func jumpHandlerValueReaches(code *PyCodeObject, instrs []bytecode.Instr, entry 
 func frame_is_suspended(frame *PyFrameObject) bool {
 	if frame.fFrame.owner == FRAME_OWNED_BY_GENERATOR {
 		gen := _PyGen_GetGeneratorFromFrame(frame.fFrame)
-		return FRAME_STATE_SUSPENDED(gen.giFrameState)
+		return gen == nil || FRAME_STATE_SUSPENDED(gen.giFrameState)
 	}
 	return false
 }
@@ -1677,8 +1677,9 @@ Return the generator or coroutine associated with this frame, or None.
 
 func frame_generator_get_impl(ts *ThreadState, self *PyFrameObject) Value {
 	if self.fFrame.owner == FRAME_OWNED_BY_GENERATOR {
-		gen := _PyGen_GetGeneratorFromFrame(self.fFrame)
-		return valueOf(gen)
+		if gen := _PyGen_GetGeneratorFromFrame(self.fFrame); gen != nil {
+			return valueOf(gen)
+		}
 	}
 	return Py_None
 }
@@ -1713,6 +1714,19 @@ Clear all references held by the frame.
 func frame_clear_impl(ts *ThreadState, self *PyFrameObject) Value {
 	if self.fFrame.owner == FRAME_OWNED_BY_GENERATOR {
 		gen := _PyGen_GetGeneratorFromFrame(self.fFrame)
+		if gen == nil {
+			// orochi: the generator is gone. In C the frame object owns the
+			// frame then; here its finalizer, if it has one, has yet to run
+			// the frame to its end.
+			if codeGenFinalizable(_PyFrame_GetCode(self.fFrame)) {
+				PyErr_SetString(ts, PyExc_RuntimeError,
+					"cannot clear an suspended frame")
+				return NULL
+			}
+			self.fFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
+			frame_tp_clear(ts, valueOf(self))
+			return Py_None
+		}
 		if _PyGen_ClearFrame(ts, gen) < 0 {
 			return NULL
 		}
@@ -2084,20 +2098,13 @@ func PyFrame_LocalsToFast(f *PyFrameObject, clear int) {
 // with the frame of frame (from Go), which runs. orochi: C checks that the
 // frame before it is an entry frame (owned by FRAME_OWNED_BY_INTERPRETER),
 // which links the frame while it runs; orochi marks the entered frame
-// (isEntry), which stays set when a generator's frame is suspended, where
-// C's frame has no previous frame. orochi runs every generator's frame
-// by entering the loop (gen_send_ex2), where CPython's SEND_GEN and
-// FOR_ITER_GEN push some without one, so a running generator's frame is
-// always an entry frame here.
+// (isEntry) until a generator's frame is suspended.
 func _PyFrame_IsEntryFrame(frame *PyFrameObject) int {
 	f := frame.fFrame
 	if !f.isEntry {
 		return 0
 	}
-	if f.owner == FRAME_OWNED_BY_GENERATOR {
-		return b2i(f.gen.giFrameState == FRAME_EXECUTING)
-	}
-	return b2i(f.owner == FRAME_OWNED_BY_THREAD)
+	return b2i(f.owner == FRAME_OWNED_BY_GENERATOR || f.owner == FRAME_OWNED_BY_THREAD)
 }
 
 // PyFrame_GetCode returns the code object of frame.

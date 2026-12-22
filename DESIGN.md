@@ -757,6 +757,11 @@ How this differs from CPython:
   peaks at 368 MB, growing with the count. orochi registers the generators' finalizers anyway,
   for the common case without a cycle (a `for x in gen(): break` closes the `with` inside the
   generator).
+  A frame object makes no such cycle: a generator that has a finalizer and whose frame has a
+  frame object (it caught an exception, whose traceback has the frame) moves the frame at its
+  next yield to an allocation of its own that refers to the generator weakly (`detachGenFrame`
+  in `genobject.go`), as a frame object of CPython does not own its generator. A generator
+  dropped at a `yield` in an `except` block is so closed and freed.
 - A finalizer runs when a thread next reaches a safe point after Go found the object, not when
   the last reference goes, and in the thread that gets there first. The objects that one
   collection found are finalized oldest first, where CPython finalizes in the order the program

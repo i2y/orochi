@@ -96,7 +96,7 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 	if gen.giFrameState >= FRAME_EXECUTING {
 		return nil
 	}
-	genFrame := &gen.giIframe
+	genFrame := gen.iframe()
 	if gen.giFrameState != FRAME_CREATED {
 		if v.IsNULL() {
 			v = Py_None
@@ -2931,7 +2931,7 @@ resume:
 					PyErr_Format(ts, PyExc_TypeError, "__init__() should return None, not '%.200s'", badInit)
 					goto fail
 				}
-				if dying.gen != nil {
+				if dying.owner == FRAME_OWNED_BY_GENERATOR {
 					// A generator that SEND or FOR_ITER pushed inline completes:
 					// SEND continues at its target with the return value, and a
 					// return in FOR_ITER ends the loop. Neither makes a
@@ -2958,7 +2958,7 @@ resume:
 				// NOTE: It's important that YIELD_VALUE never raises an
 				// exception! The compiler treats any exception raised here
 				// as a failed close() or throw() call.
-				gen := frame.gen
+				gen := runningGen(ts)
 				gen.giFrameState = FRAME_SUSPENDED + int8(in.Flags&1)
 				retval := regs[in.B]
 				// A suspended generator frame is no longer in the thread's
@@ -2981,9 +2981,14 @@ resume:
 				frame = genFrame.previous
 				ts.currentFrame = frame
 				genFrame.previous = nil
+				if genFrame.gen == nil {
+					detachGenFrame(gen)
+					genFrame = gen.iframe()
+				}
 				if genFrame.isEntry {
 					// A generator entered from Go (gen_send_ex2) returns the
 					// yielded value to its caller.
+					genFrame.isEntry = false
 					_Py_LeaveRecursiveCallTstate(ts)
 					return retval
 				}
@@ -3616,7 +3621,7 @@ func clear_thread_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
 
 // clear_gen_frame clears frame, the frame of a generator that finished.
 func clear_gen_frame(ts *ThreadState, frame *_PyInterpreterFrame) {
-	gen := frame.gen
+	gen := _PyGen_GetGeneratorFromFrame(frame)
 	gen.giFrameState = FRAME_CLEARED
 	ts.excInfo = gen.giExcState.previous
 	gen.giExcState.previous = nil

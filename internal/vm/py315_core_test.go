@@ -538,3 +538,199 @@ for s in [r"'é\x1'", r"'é\u12'", r"'é\UFFFFFFFF'", r"'éa\N{é}'", r"'é\N{NO
             if w: print([(str(x.message), x.lineno) for x in w])
 `)
 }
+
+// TestGeneratorDroppedAtYieldInExcept covers generators that are dropped at a
+// yield where their frame has a frame object, in an except block for
+// example: they are closed and freed.
+func TestGeneratorDroppedAtYieldInExcept(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, weakref
+class O: pass
+def mk(kind):
+    o = O()
+    def g_as():
+        x = o
+        try: raise ValueError
+        except ValueError as e: yield 1
+    def g_ex():
+        x = o
+        try: raise ValueError
+        except ValueError: yield 1
+    def g_for():
+        x = o
+        for i in range(3):
+            try: int('x')
+            except ValueError: yield i
+    def g_try():
+        x = o
+        try: yield 1
+        finally: print('fin')
+    def g_with():
+        x = o
+        try: raise ValueError
+        except ValueError:
+            try: yield 1
+            finally: print('fin2')
+    def g_plain():
+        x = o; yield 1
+    def g_saved():
+        x = o
+        try: raise ValueError
+        except ValueError as e: err = e
+        yield 1
+    def g_saved_try():
+        x = o; err = None
+        try: raise ValueError
+        except ValueError as e: err = e
+        try: yield 1
+        finally: print('fin3')
+    def g_frame():
+        import sys
+        f = sys._getframe(); x = o
+        try: yield 1
+        finally: print('fin4')
+    def g_exg():
+        x = o
+        try: raise ExceptionGroup('', [ValueError()])
+        except* ValueError: yield 1
+    def g_deleg():
+        yield from g_ex()
+    async def ag():
+        x = o
+        try: raise ValueError
+        except ValueError: yield 1
+    return locals()[kind], weakref.ref(o)
+for k in 'g_plain g_try g_as g_ex g_for g_with g_saved g_saved_try g_frame g_exg g_deleg'.split():
+    f, w = mk(k)
+    def use():
+        for v in f(): break
+    use(); del use
+    f = None
+    for _ in range(3): gc.collect()
+    print(k, w() is None)
+def abandoned():
+    n = 0
+    f, w = mk('g_ex'); g = f(); next(g); fr = g.gi_frame; del f, g; gc.collect(); gc.collect()
+    print('frame alive', w() is None, fr.f_code.co_name, fr.f_lineno, fr.f_generator, sorted(fr.f_locals))
+abandoned()
+print('end')
+`)
+}
+
+// TestGeneratorWithFrameObject covers every way to resume and to inspect a
+// generator, a coroutine and an async generator whose frame has a frame
+// object, and frame objects that outlive their generators.
+func TestGeneratorWithFrameObject(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, sys, weakref, traceback, inspect, asyncio, contextlib
+class O: pass
+def collect():
+    for _ in range(4): gc.collect()
+def g(o=None, log=None):
+    n = 0
+    while True:
+        try: int('x')
+        except ValueError as e:
+            try: got = yield n, sys.exc_info()[0].__name__
+            except KeyError as k: got = 'KE ' + type(k.__context__).__name__
+            finally:
+                if log is not None: log.append(n)
+        n += 1 if got is None else 10
+        if n > 40: return 'ret'
+# all ways to resume a generator with a frame object
+a = g(); print([next(a) for _ in range(4)], a.send(5), a.throw(KeyError('z')), a.gi_frame.f_lineno, a.gi_frame.f_generator is a, a.gi_running, a.gi_suspended)
+print([x for x in a], a.gi_frame, a.gi_code.co_name, repr(a)[:19])
+def d(*x): r = yield from g(*x); yield r
+a = d(); print([next(a) for _ in range(3)], a.send(5), a.throw(KeyError()), inspect.getgeneratorlocals(a.gi_yieldfrom)['n']); print(list(a))
+a = d(); next(a); a.close(); print(a.gi_frame)
+# frames that outlive the generator
+log = []; a = g(None, log); next(a); f = a.gi_frame; print(f.f_generator is a, f.f_back)
+del a; collect(); print(log, f.f_generator, f.f_locals.get('n'), f.f_lineno); f.clear(); print(dict(f.f_locals))
+a = g(); next(a); f = a.gi_frame
+try: f.clear()
+except RuntimeError as e: print(e)
+print(next(a), f is a.gi_frame, f.f_locals['n']); f.f_locals['n'] = 30; print(next(a))
+def plain(o): x = o; yield 1; yield 2
+o = O(); w = weakref.ref(o); a = plain(o); next(a); f = a.gi_frame; del a, o; collect(); print(f.f_generator, w() is None, f.f_locals['x'] is w()); f.clear(); collect(); print(w(), dict(f.f_locals))
+a = plain(1); f = a.gi_frame; print(f.f_generator is a, f.f_lineno); f.clear(); print(list(a), a.gi_frame)
+a = plain(1); f = a.gi_frame; print(next(a), next(a), f.f_generator is a, f.f_locals['o'], list(a), f.f_generator, f.f_locals['o'])
+def selfref():
+    me = yield
+    try: 1/0
+    except ZeroDivisionError: yield sys._getframe().f_generator is me
+a = selfref(); next(a); print(a.send(a)); a.close(); del a
+# running frame inspected from inside; recursion; already executing
+def running():
+    f = sys._getframe(); yield f.f_generator.gi_running, f.f_generator.gi_frame is f
+    try: f.clear()
+    except RuntimeError as e: yield str(e)
+    try: next(f.f_generator)
+    except ValueError as e: yield str(e)
+    try: f.f_generator.close()
+    except ValueError as e: yield str(e)
+print(list(running()))
+# tracebacks
+def tb():
+    try:
+        try: raise KeyError('a')
+        except KeyError: yield 1; raise IndexError('b')
+    finally: yield 2
+a = tb(); print(next(a), next(a))
+try: next(a)
+except IndexError as e: print([(x.name, x.lineno) for x in traceback.extract_tb(e.__traceback__)], type(e.__context__).__name__, [x.lineno for x in traceback.extract_tb(e.__context__.__traceback__)])
+# deep unwinding through several suspended frames
+def lv(n):
+    try: raise ValueError(n)
+    except ValueError:
+        if n: yield from lv(n - 1)
+        else: yield 'deep'; raise OSError
+a = lv(5); print(next(a))
+try: next(a)
+except OSError as e:
+    c = 0
+    while e: c += 1; e = e.__context__
+    print(c)
+# coroutines and async generators
+class Aw:
+    def __await__(s): r = yield 's'; return r
+async def co(w):
+    try: raise ValueError(1)
+    except ValueError as e: x = O(); w.append(weakref.ref(x)); r = await Aw()
+    try: raise ValueError(2)
+    except ValueError: r2 = await Aw()
+    return r, r2
+w = []; c = co(w); print(c.send(None), c.cr_frame.f_generator is c, c.cr_suspended, c.send(1))
+try: c.send(2)
+except StopIteration as e: print(e.value)
+c = co(w); c.send(None); del c; collect(); print([x() for x in w[1:]])
+async def ag(w):
+    for i in range(3):
+        try: raise ValueError(i)
+        except ValueError: x = O(); w.append(weakref.ref(x)); yield i; await asyncio.sleep(0)
+async def main():
+    w = []
+    print([x async for x in ag(w)])
+    async for x in ag(w): break
+    collect(); await asyncio.sleep(0); await asyncio.sleep(0); collect(); print(len(w), [x() for x in w])
+    async def retry():
+        for n in range(3):
+            try: raise OSError(n)
+            except OSError: await asyncio.sleep(0.001)
+        return n
+    print(await asyncio.gather(*[retry() for _ in range(5)]))
+    t = asyncio.create_task(retry()); await asyncio.sleep(0); print(len(t.get_stack())); print(await t)
+asyncio.run(main())
+@contextlib.contextmanager
+def cm():
+    try: yield 1
+    except KeyError as e:
+        print('handled'); 
+with cm(): raise KeyError
+# profile and trace while frames detach
+ev = []
+def tr(f, e, a): ev.append((f.f_code.co_name, e, f.f_lineno)); return tr
+sys.settrace(tr); a = tb(); next(a); next(a); sys.settrace(None); a.close(); print(ev)
+import copy
+print(sys.getsizeof(a) > 0, gc.get_referents(a) != [])
+`)
+}

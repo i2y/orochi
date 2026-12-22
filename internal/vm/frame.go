@@ -52,6 +52,10 @@ type _PyInterpreterFrame struct {
 	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
 	isEntry bool
 
+	// detached is set on the frame of a generator that is in an allocation
+	// of its own (detachedGenFrame).
+	detached bool
+
 	// monLine is the line of the last line event of the frame (-1: none; line 0 is a line, of an empty module), for
 	// the LINE events that follow. It is bookkeeping of monitoring
 	// (monitoring.go) and sits in the padding of owner and isEntry, which
@@ -63,7 +67,11 @@ type _PyInterpreterFrame struct {
 
 	// gen is the generator that owns the frame, when owner is
 	// FRAME_OWNED_BY_GENERATOR. orochi: CPython finds the generator from the
-	// frame's address.
+	// frame's address. It is nil from the time that the frame of a generator
+	// with a finalizer gets a frame object, which evalFast leaves to the
+	// driver, until the next yield detaches the frame (detachGenFrame), and
+	// &detachedGen after it. _PyGen_GetGeneratorFromFrame finds the generator
+	// in each case.
 	gen *PyGenObject
 
 	// initObj is the object a constructor frame initializes. RETURN_VALUE
@@ -408,6 +416,9 @@ func _PyFrame_MakeAndSetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
 	// here.
 	f.fFrame = frame
 	frame.frameObj = f
+	if frame.owner == FRAME_OWNED_BY_GENERATOR && !frame.detached && codeGenFinalizable(_PyFrame_GetCode(frame)) {
+		frame.gen = nil // see the field
+	}
 	return f
 }
 
@@ -420,6 +431,7 @@ func take_ownership(ts *ThreadState, f *PyFrameObject, frame *_PyInterpreterFram
 	_PyFrame_Copy(frame, newFrame)
 	f.fFrame = newFrame
 	newFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
+	newFrame.gen = nil // the frame object does not own the generator
 	// orochi: C pretends that the first RESUME of an incomplete frame (a
 	// newly-created generator or coroutine frame) ran; orochi's frames are
 	// complete from their first instruction (_PyFrame_IsIncomplete).

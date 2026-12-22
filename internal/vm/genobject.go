@@ -5,6 +5,11 @@
 
 package vm
 
+import (
+	"unsafe"
+	"weak"
+)
+
 // The states of a generator's frame (CPython's PyFrameState). The free
 // threaded build of CPython holds a frame in FRAME_SUSPENDED_YIELD_FROM_LOCKED
 // while it reads gi_yieldfrom; orochi, like the default build, does not.
@@ -46,7 +51,59 @@ type PyGenObject struct {
 	giClosed            bool
 	giRunningAsync      bool
 	giFrameState        int8 // The frame
-	giIframe            _PyInterpreterFrame
+	// giDetached says that the frame has left giIframe (detachGenFrame);
+	// giIframe.previous is then the frame. Use iframe().
+	giDetached bool
+	giIframe   _PyInterpreterFrame
+}
+
+// iframe returns the frame of gen.
+func (gen *PyGenObject) iframe() *_PyInterpreterFrame {
+	if gen.giDetached {
+		return gen.giIframe.previous
+	}
+	return &gen.giIframe
+}
+
+// detachedGenFrame is the frame of a generator that detachGenFrame moved
+// out of the generator.
+type detachedGenFrame struct {
+	_PyInterpreterFrame
+	generator weak.Pointer[PyGenObject]
+}
+
+// detachedGen is the generator that the field gen of a detached frame names,
+// which must not refer to its own.
+var detachedGen PyGenObject
+
+// runningGen returns the generator that ts runs: its exception state is the
+// top one.
+func runningGen(ts *ThreadState) *PyGenObject {
+	return (*PyGenObject)(unsafe.Add(unsafe.Pointer(ts.excInfo), -int(unsafe.Offsetof(PyGenObject{}.giExcState))))
+}
+
+// detachGenFrame moves the frame of gen, which is suspended and has a frame
+// object, to an allocation of its own, which refers to gen weakly.
+//
+// orochi: a frame object does not own the generator whose frame it shows. In
+// C it points into the generator without a reference, and takes the contents
+// of the frame over when the generator is freed. Go keeps a whole allocation
+// alive for a pointer into it, so with the frame inside the generator the
+// frame object, and a traceback, would keep the generator alive. Ordinary
+// code would then make a cycle of a generator that has a finalizer, which Go
+// never frees: a generator that is dropped at a yield in an except block has
+// the exception, its traceback, the frame object and through it itself.
+func detachGenFrame(gen *PyGenObject) {
+	frame := &gen.giIframe
+	d := &detachedGenFrame{_PyInterpreterFrame: *frame, generator: weak.Make(gen)}
+	d.localsplus = append([]Value(nil), frame.localsplus...)
+	d.gen = &detachedGen
+	d.detached = true
+	d.frameObj.fFrame = &d._PyInterpreterFrame
+	// _PyGen_GetCode reads the code of a finished generator too.
+	clear(frame.localsplus)
+	*frame = _PyInterpreterFrame{fExecutable: d.fExecutable, previous: &d._PyInterpreterFrame}
+	gen.giDetached = true
 }
 
 // PyCoroObject is a coroutine.
@@ -82,14 +139,22 @@ func PyAsyncGen_CheckExact(op Value) bool { return Py_IS_TYPE(op, &PyAsyncGen_Ty
 
 // _PyGen_GetCode returns the code of gen.
 func _PyGen_GetCode(gen *PyGenObject) *PyCodeObject {
-	return _PyFrame_GetCode(&gen.giIframe)
+	return _PyFrame_GetCode(&gen.giIframe) // also of a detached frame
 }
 
 // PyGen_GetCode returns the code of gen.
 func PyGen_GetCode(gen *PyGenObject) *PyCodeObject { return _PyGen_GetCode(gen) }
 
-// _PyGen_GetGeneratorFromFrame returns the generator that owns frame.
-func _PyGen_GetGeneratorFromFrame(frame *_PyInterpreterFrame) *PyGenObject { return frame.gen }
+// _PyGen_GetGeneratorFromFrame returns the generator that owns frame, whose
+// owner is FRAME_OWNED_BY_GENERATOR. orochi: it is nil for a frame object's
+// frame whose generator Go has found unreachable; the generator is then freed,
+// or waits for its finalizer, which closes it.
+func _PyGen_GetGeneratorFromFrame(frame *_PyInterpreterFrame) *PyGenObject {
+	if frame.detached {
+		return (*detachedGenFrame)(unsafe.Pointer(frame)).generator.Value()
+	}
+	return (*PyGenObject)(unsafe.Add(unsafe.Pointer(frame), -int(unsafe.Offsetof(PyGenObject{}.giIframe))))
+}
 
 // _PyGen_Finalize closes a generator that is collected while suspended, or
 // warns about a coroutine that was never awaited.
@@ -98,6 +163,10 @@ func _PyGen_Finalize(ts *ThreadState, self Value) {
 	if FRAME_STATE_FINISHED(gen.giFrameState) {
 		// Generator isn't paused, so no need to close
 		return
+	}
+	if gen.giDetached {
+		// orochi: Go cleared the weak pointer when it found gen unreachable.
+		(*detachedGenFrame)(unsafe.Pointer(gen.iframe())).generator = weak.Make(gen)
 	}
 	if PyAsyncGen_CheckExact(self) {
 		agen := gen
@@ -159,7 +228,7 @@ func _PyGen_ClearFrame(ts *ThreadState, gen *PyGenObject) int {
 // gen_clear_frame clears the frame of gen, whose state is already
 // FRAME_CLEARED.
 func gen_clear_frame(ts *ThreadState, gen *PyGenObject) {
-	frame := &gen.giIframe
+	frame := gen.iframe()
 	frame.previous = nil
 	_PyFrame_ClearExceptCode(ts, frame)
 	_PyErr_ClearExcState(&gen.giExcState)
@@ -180,10 +249,8 @@ func gen_raise_already_executing_error(ts *ThreadState, gen *PyGenObject) {
 // gen_send_ex2 sends arg into gen (NULL when next() resumes it), or with
 // exc raises the current exception in it, and runs it until it yields
 // (PYGEN_NEXT), returns (PYGEN_RETURN) or raises (PYGEN_ERROR). The caller
-// has put gen in FRAME_EXECUTING.
-func gen_send_ex2(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value, exc bool) PySendResult {
-	frame := &gen.giIframe
-
+// has put gen in FRAME_EXECUTING. orochi: frame is gen's.
+func gen_send_ex2(ts *ThreadState, gen *PyGenObject, frame *_PyInterpreterFrame, arg Value, presult *Value, exc bool) PySendResult {
 	prevExcInfo := ts.excInfo
 	gen.giExcState.previous = prevExcInfo
 	ts.excInfo = &gen.giExcState
@@ -215,50 +282,52 @@ func gen_send_ex2(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value, 
 // gen_send_ex checks the state of gen, puts it in FRAME_EXECUTING and
 // sends arg into it as gen_send_ex2 does.
 func gen_send_ex(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value) PySendResult {
-	*presult = NULL
 	frameState := gen.giFrameState
-	if frameState == FRAME_CREATED && !arg.IsNULL() && !Is(arg, Py_None) {
-		msg := "can't send non-None value to a just-started generator"
-		if PyCoro_CheckExact(valueOf(gen)) {
-			msg = NON_INIT_CORO_MSG
-		} else if PyAsyncGen_CheckExact(valueOf(gen)) {
-			msg = "can't send non-None value to a just-started async generator"
-		}
-		PyErr_SetString(ts, PyExc_TypeError, msg)
-		return PYGEN_ERROR
-	}
-	if frameState == FRAME_EXECUTING {
-		gen_raise_already_executing_error(ts, gen)
-		return PYGEN_ERROR
-	}
-	if FRAME_STATE_FINISHED(frameState) {
-		if PyCoro_CheckExact(valueOf(gen)) {
-			// `gen` is an exhausted coroutine: raise an error.
-			PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited coroutine")
-		} else if !arg.IsNULL() {
-			// `gen` is an exhausted generator: only return value if
-			// called from send().
-			*presult = Py_None
-			return PYGEN_RETURN
-		}
-		return PYGEN_ERROR
-	}
-
-	// Push arg onto the frame's value stack. orochi: a suspended frame
-	// waits at its Yield, whose register A receives the sent value, and
-	// goes on after it; a frame that has not started takes no value, and
-	// a thrown exception is raised at the Yield itself.
-	if frameState != FRAME_CREATED {
+	frame := gen.iframe()
+	// orochi: C clears *presult first and asks for each of the other states
+	// in turn. gen_send_ex2 sets *presult in every case.
+	if FRAME_STATE_SUSPENDED(frameState) {
+		// Push arg onto the frame's value stack. orochi: a suspended frame
+		// waits at its Yield, whose register A receives the sent value, and
+		// goes on after it; a frame that has not started takes no value, and
+		// a thrown exception is raised at the Yield itself.
 		argObj := arg
 		if argObj.IsNULL() {
 			argObj = Py_None
 		}
-		frame := &gen.giIframe
 		frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].A] = argObj
 		frame.instrPtr++
+	} else {
+		*presult = NULL
+		if frameState == FRAME_CREATED && !arg.IsNULL() && !Is(arg, Py_None) {
+			msg := "can't send non-None value to a just-started generator"
+			if PyCoro_CheckExact(valueOf(gen)) {
+				msg = NON_INIT_CORO_MSG
+			} else if PyAsyncGen_CheckExact(valueOf(gen)) {
+				msg = "can't send non-None value to a just-started async generator"
+			}
+			PyErr_SetString(ts, PyExc_TypeError, msg)
+			return PYGEN_ERROR
+		}
+		if frameState == FRAME_EXECUTING {
+			gen_raise_already_executing_error(ts, gen)
+			return PYGEN_ERROR
+		}
+		if FRAME_STATE_FINISHED(frameState) {
+			if PyCoro_CheckExact(valueOf(gen)) {
+				// `gen` is an exhausted coroutine: raise an error.
+				PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited coroutine")
+			} else if !arg.IsNULL() {
+				// `gen` is an exhausted generator: only return value if
+				// called from send().
+				*presult = Py_None
+				return PYGEN_RETURN
+			}
+			return PYGEN_ERROR
+		}
 	}
 	gen.giFrameState = FRAME_EXECUTING
-	return gen_send_ex2(ts, gen, arg, presult, false)
+	return gen_send_ex2(ts, gen, frame, arg, presult, false)
 }
 
 // PyGen_am_send is the am_send of generators and coroutines.
@@ -321,7 +390,7 @@ func gen_close_iter(ts *ThreadState, yf Value) int {
 // await, or NULL.
 func _PyGen_yf(gen *PyGenObject) Value {
 	if gen.giFrameState == FRAME_SUSPENDED_YIELD_FROM {
-		frame := &gen.giIframe
+		frame := gen.iframe()
 		// orochi: the subiterator is in the register that the Yield the
 		// frame waits at names (CPython's top of the stack).
 		return frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].C]
@@ -364,7 +433,7 @@ func gen_close(ts *ThreadState, self Value) Value {
 		PyErr_SetNone(ts, PyExc_GeneratorExit)
 	}
 	var retval Value
-	if gen_send_ex2(ts, gen, Py_None, &retval, true) == PYGEN_RETURN {
+	if gen_send_ex2(ts, gen, gen.iframe(), Py_None, &retval, true) == PYGEN_RETURN {
 		// The generator returned a value while closing; return it here.
 		return retval
 	}
@@ -429,7 +498,7 @@ func gen_set_exception(ts *ThreadState, typ, val, tb Value) int {
 // state is FRAME_EXECUTING.
 func gen_throw_current_exception(ts *ThreadState, gen *PyGenObject) Value {
 	var result Value
-	if gen_send_ex2(ts, gen, Py_None, &result, true) == PYGEN_RETURN {
+	if gen_send_ex2(ts, gen, gen.iframe(), Py_None, &result, true) == PYGEN_RETURN {
 		return gen_set_stop_iteration(ts, gen, result)
 	}
 	return result
@@ -460,7 +529,7 @@ func _gen_throw(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val
 	gen.giFrameState = FRAME_EXECUTING
 
 	if !yf.IsNULL() {
-		frame := &gen.giIframe
+		frame := gen.iframe()
 		var ret Value
 		if PyErr_GivenExceptionMatches(ts, typ, typeValue(PyExc_GeneratorExit)) && closeOnGenexit {
 			// Asynchronous generators *should not* be closed right away.
@@ -704,9 +773,12 @@ func _gen_getframe(ts *ThreadState, gen *PyGenObject, name string) Value {
 	if FRAME_STATE_FINISHED(gen.giFrameState) {
 		return Py_None
 	}
-	f := _PyFrame_GetFrameObject(&gen.giIframe)
+	f := _PyFrame_GetFrameObject(gen.iframe())
 	if f == nil {
 		return Py_None
+	}
+	if FRAME_STATE_SUSPENDED(gen.giFrameState) && !gen.giDetached {
+		detachGenFrame(gen)
 	}
 	return valueOf(f)
 }
