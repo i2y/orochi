@@ -990,3 +990,132 @@ sys.monitoring.free_tool_id(3)
 print(lines)
 `)
 }
+
+// sys_audit_tstate suspends tracing while a hook runs, unless the hook has a
+// true __cantrace__.
+func TestAuditHooksAreNotTraced(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+log = []
+enabled = False
+
+def helper():
+    return 1
+
+def hook(event, args):
+    if enabled and event.startswith('probe'):
+        helper()
+        if event == 'probe.raise':
+            raise ValueError(event)
+
+def traced(event, args):
+    if enabled and event.startswith('probe'):
+        helper()
+
+def tracer(frame, event, arg):
+    if frame.f_code.co_filename == '<string>':
+        log.append((frame.f_code.co_name, frame.f_lineno, event))
+    return tracer
+
+def fire(event):
+    sys.audit(event, 1)
+
+def run(kind, install, event):
+    global enabled
+    log.clear()
+    enabled = True
+    install(tracer)
+    try:
+        try:
+            fire(event)
+        except ValueError as e:
+            log.append(repr(e))
+        log.append('after')
+        helper()
+    finally:
+        install(None)
+        enabled = False
+    for e in log:
+        print(kind, event, e)
+
+def monitored(event):
+    global enabled
+    mon = sys.monitoring
+    def start(code, offset):
+        if code.co_filename == '<string>':
+            log.append((code.co_name, 'start'))
+    log.clear()
+    enabled = True
+    mon.use_tool_id(1, 'probe')
+    mon.register_callback(1, mon.events.PY_START, start)
+    mon.set_events(1, mon.events.PY_START)
+    try:
+        fire(event)
+        helper()
+    except ValueError as e:
+        log.append(repr(e))
+    finally:
+        mon.set_events(1, 0)
+        mon.free_tool_id(1)
+        enabled = False
+    for e in log:
+        print('monitoring', event, e)
+
+def all_kinds(event):
+    run('trace', sys.settrace, event)
+    run('profile', sys.setprofile, event)
+    monitored(event)
+
+sys.addaudithook(hook)
+all_kinds('probe')
+all_kinds('probe.raise')
+
+class Traced:
+    __cantrace__ = True
+    def __call__(self, event, args):
+        traced(event, args)
+class Untraced(Traced):
+    __cantrace__ = 0
+class BadCantrace(Traced):
+    @property
+    def __cantrace__(self):
+        if enabled:
+            raise RuntimeError('cantrace')
+        return False
+
+sys.addaudithook(Untraced())
+all_kinds('probe')
+sys.addaudithook(Traced())
+all_kinds('probe')
+sys.addaudithook(BadCantrace())
+try:
+    all_kinds('probe')
+except RuntimeError as e:
+    enabled = False
+    sys.settrace(None)
+    print('RuntimeError', e)
+
+# call_tracing enables tracing in a trace function, and restores the state.
+def inner():
+    return 2
+def nested(frame, event, arg):
+    if frame.f_code is helper.__code__ and event == 'call':
+        log.append('nested call')
+        log.append(sys.call_tracing(inner, ()))
+        inner()
+        try:
+            sys.call_tracing(inner, (1,))
+        except TypeError as e:
+            log.append(str(e))
+        inner()
+    elif frame.f_code is inner.__code__:
+        log.append(('inner', event))
+    return nested
+log.clear()
+sys.settrace(nested)
+helper()
+sys.settrace(None)
+print(log)
+`)
+}

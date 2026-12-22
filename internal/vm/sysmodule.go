@@ -426,7 +426,7 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 		}
 
 		/* Disallow tracing in hooks unless explicitly enabled */
-		ts.tracing++ // PyThreadState_EnterTracing
+		PyThreadState_EnterTracing(ts)
 		for {
 			hook = PyIter_Next(ts, hooks)
 			if hook.IsNULL() {
@@ -441,19 +441,19 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 				break
 			}
 			if canTrace != 0 {
-				ts.tracing-- // PyThreadState_LeaveTracing
+				PyThreadState_LeaveTracing(ts)
 			}
 			args := []Value{eventName, eventArgs}
 			o = PyObject_Vectorcall(ts, hook, args, nil)
 			if canTrace != 0 {
-				ts.tracing++
+				PyThreadState_EnterTracing(ts)
 			}
 			if o.IsNULL() {
 				break
 			}
 			hook = NULL
 		}
-		ts.tracing--
+		PyThreadState_LeaveTracing(ts)
 		if PyErr_Occurred(ts) != nil {
 			goto exit
 		}
@@ -1866,14 +1866,9 @@ func sys_call_tracing(ts *ThreadState, module Value, args []Value) Value {
 }
 
 // sys_call_tracing_impl is sys.call_tracing(func, args): calls
-// func(*args), while tracing is enabled. _PyEval_CallTracing saves and
-// clears the thread's tracing flag around the call.
+// func(*args), while tracing is enabled.
 func sys_call_tracing_impl(ts *ThreadState, module, fn, funcargs Value) Value {
-	saveTracing := ts.tracing
-	ts.tracing = 0
-	result := PyObject_Call(ts, fn, asTuple(funcargs), nil)
-	ts.tracing = saveTracing
-	return result
+	return _PyEval_CallTracing(ts, fn, funcargs)
 }
 
 // sys__clear_type_cache_impl is sys._clear_type_cache().

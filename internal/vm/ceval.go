@@ -75,6 +75,26 @@ func Py_FatalError(msg string) {
 	panic("Fatal Python error: " + msg)
 }
 
+// PyThreadState_EnterTracing suspends the events of the thread (the trace and
+// profile functions and the callbacks of sys.monitoring) until
+// PyThreadState_LeaveTracing.
+func PyThreadState_EnterTracing(ts *ThreadState) { ts.tracing++ }
+
+// PyThreadState_LeaveTracing ends what PyThreadState_EnterTracing began.
+func PyThreadState_LeaveTracing(ts *ThreadState) { ts.tracing-- }
+
+// _PyEval_CallTracing calls fn(*args) with the events of the thread enabled.
+func _PyEval_CallTracing(ts *ThreadState, fn, args Value) Value {
+	// Save and disable tracing
+	saveTracing := ts.tracing
+	ts.tracing = 0
+	// Call the tracing function...
+	result := PyObject_Call(ts, fn, asTuple(args), nil)
+	// Restore tracing
+	ts.tracing = saveTracing
+	return result
+}
+
 // _PyEval_SliceIndex stores the index v (None leaves *pi as it is) in *pi,
 // clipped to the int range. It returns false with an exception set when v
 // is not an index. CPython 3.15 shares _PyEval_SliceIndexNotNone's error,
