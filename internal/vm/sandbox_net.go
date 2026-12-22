@@ -26,6 +26,7 @@ package vm
 import (
 	"fmt"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -272,11 +273,27 @@ func (sb *Sandbox) AllowsAddrLookup(addr netip.Addr) bool {
 	return ok
 }
 
+// sandboxZone reports whether zone, of an IPv6 address, can be the name or
+// the number of an interface: up to 15 characters (IFNAMSIZ), and on darwin
+// none is a dot. The resolver could take an address with another zone for a
+// host name, and ask the network for it.
+func sandboxZone(zone string) bool {
+	return len(zone) < 16 && !strings.ContainsFunc(zone, func(r rune) bool {
+		switch {
+		case '0' <= r && r <= '9', 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z', r == '_', r == '-':
+			return false
+		case r == '.':
+			return runtime.GOOS == "darwin"
+		}
+		return true
+	})
+}
+
 // AllowsName reports whether the sandbox allows resolving the host name
 // name: a name entry that matches it. A numeric host needs no resolution.
 func (sb *Sandbox) AllowsName(name string) bool {
-	if _, err := netip.ParseAddr(name); err == nil {
-		return true
+	if addr, err := netip.ParseAddr(name); err == nil {
+		return sandboxZone(addr.Zone())
 	}
 	if strings.IndexByte(name, 0) >= 0 {
 		return false // a C string ends there: another name
