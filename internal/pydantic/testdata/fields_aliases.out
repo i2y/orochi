@@ -1,6 +1,7 @@
 
 == aliases
 'x' -> ! missing ('x',) 'Field required'
+'x' -> ! missing (S<'x'>,) 'Field required'
 '' -> ! missing ('',) 'Field required'
 'a.b' -> ! missing ('a.b',) 'Field required'
   SchemaValidator -> SchemaError: Error building "typed-dict" validator:
@@ -34,6 +35,7 @@
     - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
     - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element
 ['x'] -> ! missing ('x',) 'Field required'
+[S<'x'>, S<'y'>] -> ! missing (S<'x'>, S<'y'>) 'Field required'
 ['x', 1] -> ! missing ('x', 1) 'Field required'
 ['x', -1] -> ! missing ('x', -1) 'Field required'
 ['x', True] -> ! missing ('x', 1) 'Field required'

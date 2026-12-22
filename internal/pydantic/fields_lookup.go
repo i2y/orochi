@@ -253,7 +253,7 @@ func (p *lookupPath) loc() location {
 	for i := len(p.rest) - 1; i >= 0; i-- {
 		loc = append(loc, p.rest[i].toLocItem())
 	}
-	return append(loc, locText(p.first.text))
+	return append(loc, locPyStr(p.first.key, p.first.text))
 }
 
 // applyErrorLoc is apply_error_loc: it adds the place of the field to the
@@ -266,7 +266,7 @@ func (p *lookupPath) applyErrorLoc(l *lineError, locByAlias bool, fieldName stri
 	for i := len(p.rest) - 1; i >= 0; i-- {
 		l.loc = append(l.loc, p.rest[i].toLocItem())
 	}
-	l.loc = append(l.loc, locText(p.first.text))
+	l.loc = append(l.loc, locPyStr(p.first.key, p.first.text))
 }
 
 // The lookups in Python objects return NULL and true when there is nothing at
@@ -436,7 +436,7 @@ func (item *pathItem) toLocItem() locItem {
 	case pathNeg:
 		return locInt(-int64(item.n))
 	}
-	return locText(item.text)
+	return locPyStr(item.key, item.text)
 }
 
 // pyGetItem is py_get_item: v[item], or NULL when that fails for any reason.
