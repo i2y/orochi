@@ -593,6 +593,10 @@ func copyPropagationBarrier(op bytecode.Op) bool {
 // cross block boundaries and are invalidated by every write in the block.
 // This is the register-machine counterpart of CPython leaving a loaded value
 // on its stack: it avoids one MOVE for most loads of a fast local.
+//
+// Only a temporary is a copy: a load of a local variable reads the variable and
+// not the register that it was stored from, as a debugger can change the
+// variable or jump to the load between the two.
 func propagateRegisterCopies(instrs []bytecode.Instr, handlers []bytecode.Handler, co *bytecode.Code) {
 	leader := blockLeaders(instrs, handlers)
 	for start := 0; start < len(instrs); {
@@ -628,12 +632,7 @@ func propagateRegisterCopies(instrs []bytecode.Instr, handlers []bytecode.Handle
 					}
 				}
 			}
-			// The restore of an inlined comprehension's local stores what
-			// LOAD_FAST_AND_CLEAR saved, which may be NULL: it does not make
-			// the local a copy of the saved register (a load of the local that
-			// follows its check would read the saved register, which the
-			// check says nothing of).
-			if in.Op == bytecode.OpMove && in.A != in.B && in.Flags&storeFastMaybeNull == 0 {
+			if in.Op == bytecode.OpMove && in.A != in.B && in.A >= tempRegBase && in.A < cellRegBase {
 				copies[in.A] = in.B
 			}
 			if copyPropagationBarrier(in.Op) {

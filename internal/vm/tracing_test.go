@@ -894,3 +894,99 @@ sys.monitoring.free_tool_id(3)
 print(lines)
 `)
 }
+
+// A local variable that a debugger sets between two statements, or that a jump
+// goes back to, is read from the variable, however it was bound: the compiler
+// must not read the register that the value came from.
+func TestDebuggerSetsLocalsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class CM:
+    def __init__(self, v): self.v = v
+    def __enter__(self): return self.v
+    def __exit__(self, *a): return False
+def run(f, line, to=None, **sets):
+    first = f.__code__.co_firstlineno
+    done = False
+    def trace(frame, event, arg):
+        nonlocal done
+        if frame.f_code is not f.__code__:
+            return None
+        if event == 'line' and frame.f_lineno == first + line and not done:
+            done = True
+            frame.f_locals.update(sets)
+            if to is not None:
+                frame.f_lineno = first + to
+        return trace
+    sys.settrace(trace)
+    try:
+        return f()
+    except Exception as e:
+        return repr(e)
+    finally:
+        sys.settrace(None)
+def constant():
+    x = 2
+    y = x
+    if y:
+        return 'then', x, y
+    return 'else', x, y
+def call():
+    x = len('ab')
+    if x:
+        return 'then', x
+    return 'else', x
+def two():
+    x = y = len('ab')
+    if x:
+        return 'then', x, y
+    return 'else', x, y
+def with_as():
+    with CM(3) as x:
+        if x:
+            return 'then', x
+        return 'else', x
+def for_in():
+    for x in 3, 4:
+        if x:
+            return 'then', x
+        return 'else', x
+def import_as():
+    import sys as x
+    if x:
+        return 'then', x
+    return 'else', x
+def annotated():
+    x: int = len('abc')
+    if x:
+        return 'then', x
+    return 'else', x
+def walrus():
+    y = (x := len('abc'))
+    if x:
+        return 'then', x, y
+    return 'else', x, y
+def unpacked():
+    x, y = 3, 4
+    if x:
+        return 'then', x, y
+    return 'else', x, y
+def function():
+    def x(): pass
+    if x:
+        return 'then', x
+    return 'else', x
+def back():
+    x = len('ab')
+    if x:
+        r = x
+    else:
+        return 'else', x
+    x = 0
+    return r, x
+print(run(constant, 2, x=0), run(constant, 3, y=0))
+for f in call, two, with_as, for_in, import_as, annotated, walrus, unpacked, function:
+    print(f.__name__, run(f, 2, x=0))
+print(run(back, 2, x=0), run(back, 6, 2), run(back, 6, 3))
+`)
+}
