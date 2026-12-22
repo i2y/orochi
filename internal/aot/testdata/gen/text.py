@@ -407,6 +407,22 @@ def caesar(s: str, k: int) -> str:
     return r
 
 
+def order_of_char(s: str) -> int:
+    """The order of a str and one character, whose first character decides."""
+    return ((s < 'a') + 2 * (s <= 'a') + 4 * (s > 'a') + 8 * (s >= 'a')
+            + 16 * ('a' < s) + 32 * ('a' <= s) + 64 * ('a' > s) + 128 * ('a' >= s) + 256 * (s <= '\x00') + 512 * (s > '\xe9'))
+
+
+def count_digits(s: str) -> int:
+    n = 0
+    i = 0
+    while i < len(s):
+        if '0' <= s[i] <= '9':
+            n += 1
+        i += 1
+    return n
+
+
 # Calls between compiled functions.
 
 def twice(s: str) -> str:

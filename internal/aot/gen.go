@@ -646,7 +646,7 @@ func (fg *funcGen) use(name, typ string) string {
 func (fg *funcGen) temp(typ string) string {
 	n := fg.ntemps[typ]
 	fg.ntemps[typ] = n + 1
-	letter, ok := map[string]string{"int64": "i", "float64": "f", "bool": "b", "aotrt.Value": "v"}[typ]
+	letter, ok := map[string]string{"int64": "i", "float64": "f", "bool": "b", "aotrt.Value": "v", "int32": "c"}[typ]
 	if !ok {
 		panic("aot: a variable of the Go type " + typ)
 	}

@@ -137,6 +137,21 @@ func TestAOTStrIter(t *testing.T) {
 	}
 }
 
+// TestAOTStrFirst checks the order of a str and a constant of one character as
+// compiled code has it.
+func TestAOTStrFirst(t *testing.T) {
+	ts := listThreadState(t)
+	for _, v := range aotTexts(ts) {
+		for _, c := range []int32{0, 'a', 'b', 'h', 0xe9, 0xff} {
+			first, one := AOTStrFirst(v), AOTStrLen(v) == 1
+			w := latin1[c].value()
+			if less, equal := first < c, first == c && one; less != (AOTStrCompare(v, w) < 0) || equal != (AOTStrCompare(v, w) == 0) {
+				t.Errorf("%s and %s: less %t, equal %t", reprOf(t, ts, v), reprOf(t, ts, w), less, equal)
+			}
+		}
+	}
+}
+
 func TestAOTStrPairs(t *testing.T) {
 	ts := listThreadState(t)
 	texts := aotTexts(ts)
@@ -241,6 +256,8 @@ func TestAOTStrOfNumbers(t *testing.T) {
 
 // aotSpecs are format specifications, right and wrong ones.
 var aotSpecs = []string{
+	"0", "00", "1", "01", "2", "12", "012", "99", "100", "0100", "<12", ">12", "^12", "^13", "<012", "12d", "012d", "<12d", "^7d", "05.1f", "012.3f", "<12.3f", "^12.3f", "12.3f", ".0f", ".20f", ".21f", ".99f", "5.f",
+	"f", "9f", "12s", ">12s", "^12s", "^13s", "012s", ".2s", "12.3s", ".3d", "1d", "<1", "<", ">", "^", "<d", "12x", "012x",
 	"", "d", "5", "05", "<5", ">5", "^5", "*^9", "+", " ", "-", "+d", "05d", "x", "#x", "#010x", "X", "o", "b", "#b", "c", "n", ",", "_", ",d", "_x", "10,",
 	"s", "5s", ".2", ".3s", "あ>7", "\U0001f600^8s", ".2f", "8.3f", "08.2f", "+.1f", ",.2f", "e", ".3e", "E", "g", ".4g", "G", "%", ".1%", "z.1f", "#.0f", "=+8", "0>4",
 	"q", "5q", "..", ".", "5.d", "99999999999999999999", ".99999999999999999999f", "{}", "<", "\x00<5", "1000",

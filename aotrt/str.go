@@ -44,10 +44,12 @@ func StrRepeat(ts *Thread, v Value, n int64) (r Value, ok bool) {
 
 // StrEq is a == b. StrIs is v == c for a constant c of Latin-1 characters,
 // given as their bytes. StrCompare is negative, 0 or positive as a is less
-// than, equal to or greater than b.
+// than, equal to or greater than b. StrFirst is the first character of v, or
+// -1 of the empty str.
 func StrEq(a, b Value) bool             { return vm.AOTStrEq(a, b) }
 func StrIs(v Value, latin1 string) bool { return vm.AOTStrIs(v, latin1) }
 func StrCompare(a, b Value) int         { return vm.AOTStrCompare(a, b) }
+func StrFirst(v Value) int32            { return vm.AOTStrFirst(v) }
 
 // StrHas is sub in v. StrHasByte is the same for a constant v of ASCII
 // characters: the characters 0 to 63 and 64 to 127 that it has are the bits of

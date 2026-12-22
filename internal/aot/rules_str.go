@@ -304,6 +304,9 @@ func inferStrCompare(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 				info.Data = s
 			}
 		}
+		if c, ok := st.charOrder(in); ok && !eq {
+			info.Data = c
+		}
 		return info, true
 	case eq && (l.Kind == KindStr && otherType(r.Kind) || r.Kind == KindStr && otherType(l.Kind)):
 		// Neither type compares itself with the other one: the values are
@@ -334,9 +337,53 @@ func emitStrCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	case in.Op == bytecode.OpEq || in.Op == bytecode.OpNe:
 		fg.assign(A, KindBool, fmt.Sprintf("%saotrt.StrEq(%s, %s)", not, fg.data(pc, B), fg.data(pc, C)))
 	default:
-		fg.assign(A, KindBool, fmt.Sprintf("aotrt.StrCompare(%s, %s) %s 0", fg.data(pc, B), fg.data(pc, C), compareOps[in.Op].goOp))
+		op := compareOps[in.Op].goOp
+		if c, ok := info.Data.(charOrder); ok {
+			if c.flip {
+				op = compareOps[compareOps[in.Op].reflected].goOp
+			}
+			fg.compareChar(pc, A, c.r, op, c.char)
+			return nil
+		}
+		fg.assign(A, KindBool, fmt.Sprintf("aotrt.StrCompare(%s, %s) %s 0", fg.data(pc, B), fg.data(pc, C), op))
 	}
 	return nil
+}
+
+// charOrder is what a comparison of the order of the str in the register r and
+// a constant of one Latin-1 character needs.
+type charOrder struct {
+	r    int
+	char byte
+	// flip says that the constant is the left operand.
+	flip bool
+}
+
+// charOrder returns the charOrder of the comparison in, if it is one.
+func (st *state) charOrder(in bytecode.Instr) (charOrder, bool) {
+	for i, r := range [2]int32{in.C, in.B} {
+		if s, ok := st.strConstant(r); ok {
+			if s, ok := latin1(s); ok && len(s) == 1 {
+				return charOrder{int([2]int32{in.B, in.C}[i]), s[0], i == 1}, true
+			}
+		}
+	}
+	return charOrder{}, false
+}
+
+// compareChar writes A = r op c. The first character decides unless it is c:
+// the str is then c itself or greater.
+func (fg *funcGen) compareChar(pc, A, r int, op string, c byte) {
+	s := fg.data(pc, r)
+	switch op {
+	case "<", ">=":
+		fg.assign(A, KindBool, fmt.Sprintf("aotrt.StrFirst(%s) %s %d", s, op, c))
+	default:
+		x := fg.temp("int32")
+		fg.line("%s = aotrt.StrFirst(%s)", x, s)
+		one := map[string]string{"<=": "==", ">": "!="}[op]
+		fg.assign(A, KindBool, fmt.Sprintf("%s %s %d || %s == %d && aotrt.StrLen(%s) %s 1", x, op[:1], c, x, c, s, one))
+	}
 }
 
 // inferStrIs accepts the identity of two strs, whose objects are the

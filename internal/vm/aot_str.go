@@ -229,6 +229,22 @@ func AOTStrCompare(a, b Value) int {
 	return unicode_compare(asStr(a), asStr(b))
 }
 
+// AOTStrFirst is the first character of v, or -1 of the empty str.
+func AOTStrFirst(v Value) int32 {
+	if s := asStr(v); s.kind == PyUnicode_1BYTE_KIND && len(s.data) != 0 {
+		return int32(s.data[0])
+	}
+	return aotStrFirst(v)
+}
+
+// aotStrFirst is AOTStrFirst of the empty str and of the wide ones.
+func aotStrFirst(v Value) int32 {
+	if s := asStr(v); len(s.data) != 0 {
+		return PyUnicode_READ_CHAR(s, 0)
+	}
+	return -1
+}
+
 // AOTStrHas is sub in v of two strs. PyUnicode_Contains raises only for an
 // operand that is no str.
 func AOTStrHas(ts *ThreadState, v, sub Value) bool { return PyUnicode_Contains(ts, v, sub) > 0 }
@@ -324,6 +340,13 @@ func AOTStrASCII(ts *ThreadState, v Value) (Value, bool) { return aotDone(ts, Py
 // ok is false where the interpreter raises: it reads spec again and does.
 func AOTFormatSpec(ts *ThreadState, v, spec Value) (Value, bool) {
 	empty := len(asStr(spec).data) == 0
+	if s := asStr(spec); s.ascii && !empty {
+		if p, ok := aotParseSpec(s.data); ok {
+			if r, ok := p.format(v); ok {
+				return r, true
+			}
+		}
+	}
 	switch {
 	case PyUnicode_CheckExact(v):
 		if empty {
@@ -340,6 +363,115 @@ func AOTFormatSpec(ts *ThreadState, v, spec Value) (Value, bool) {
 		return AOTNoneStr(), true
 	}
 	return NULL, false
+}
+
+// aotSpec are the parts of the common format specifications: an alignment, a
+// width, a precision and a type, each of which can be missing.
+type aotSpec struct {
+	align     byte // '<', '>', '^' or 0
+	zero      bool // zeros between the sign and the digits
+	width     int
+	precision int // or -1
+	typ       byte
+}
+
+// aotParseSpec returns the parts of the ASCII format specification s. ok is
+// false for one that has more, or a width or a precision of more than two
+// digits, and for a wrong one.
+func aotParseSpec(s string) (p aotSpec, ok bool) {
+	i := 0
+	number := func() (n int, ok bool) {
+		start := i
+		for ; i < len(s) && s[i]-'0' <= 9; i++ {
+			n = 10*n + int(s[i]-'0')
+		}
+		return n, i-start <= 2 && i > start
+	}
+	if s[0] == '<' || s[0] == '>' || s[0] == '^' {
+		p.align = s[0]
+		i++
+	}
+	if i < len(s) && s[i] == '0' {
+		p.zero = true
+		i++
+	}
+	if i < len(s) && s[i]-'0' <= 9 {
+		if p.width, ok = number(); !ok {
+			return p, false
+		}
+	}
+	p.precision = -1
+	if i < len(s) && s[i] == '.' {
+		i++
+		if p.precision, ok = number(); !ok {
+			return p, false
+		}
+	}
+	if i < len(s) {
+		p.typ = s[i]
+		i++
+	}
+	return p, i == len(s) && !(p.zero && p.align != 0)
+}
+
+// format is format(v, p) of an int in decimal, of a float with the type f, or
+// of an ASCII str; ok is false for everything else. The digits of the floats
+// are those of _Py_dg_dtoa, which takes them from strconv too.
+func (p *aotSpec) format(v Value) (r Value, ok bool) {
+	var buf [48]byte
+	digits, text := buf[:0], ""
+	switch {
+	case PyLong_CheckExact(v) && (p.typ == 0 || p.typ == 'd') && p.precision < 0:
+		i, large := longValue(v)
+		if large != nil {
+			return NULL, false
+		}
+		digits = strconv.AppendInt(digits, i, 10)
+	case PyFloat_CheckExact(v) && p.typ == 'f' && p.precision <= 20:
+		x := PyFloat_AS_DOUBLE(v)
+		if !(math.Abs(x) < 1e20) {
+			return NULL, false
+		}
+		precision := p.precision
+		if precision < 0 {
+			precision = 6
+		}
+		digits = strconv.AppendFloat(digits, x, 'f', precision, 64)
+	case PyUnicode_CheckExact(v) && asStr(v).ascii && (p.typ == 0 || p.typ == 's') && p.precision < 0 && !p.zero:
+		if text = asStr(v).data; text == "" || len(text) >= p.width {
+			return NULL, false // a shared str can be the result
+		}
+	default:
+		return NULL, false
+	}
+	n := len(digits) + len(text) // one of them is empty
+	size := max(n, p.width)
+	if size == 1 {
+		return latin1[digits[0]].value(), true
+	}
+	s := newStrAlloc(size, PyUnicode_1BYTE_KIND, true)
+	to := PyUnicode_1BYTE_DATA(s)
+	left, fill := size-n, byte(' ')
+	switch {
+	case p.zero:
+		if fill = '0'; digits[0] == '-' {
+			to[0] = '-'
+			to, digits = to[1:], digits[1:]
+			n--
+		}
+	case p.align == '<' || p.align == 0 && text != "":
+		left = 0
+	case p.align == '^':
+		left /= 2
+	}
+	for i := range to {
+		if i < left || i >= left+n {
+			to[i] = fill
+		}
+	}
+	copy(to[left:], digits)
+	copy(to[left:], text)
+	return s.value(), true
 }
 
 // AOTStrPercent is format % args of a str and an int, a float, a bool, a str,
