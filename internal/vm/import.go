@@ -3151,6 +3151,13 @@ func PyImport_Import(ts *ThreadState, module_name Value) Value {
 	/* Call the __import__ function with the proper argument list
 	   Always use absolute import here.
 	   Calling for side-effect of import. */
+	if module_name.IsNULL() {
+		// The error of Py_BuildValue in PyObject_CallFunction.
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetString(ts, PyExc_SystemError, "NULL object passed to Py_BuildValue")
+		}
+		return NULL
+	}
 	r = PyObject_CallFunctionObjArgs(ts, imp, module_name, globals,
 		globals, from_list, MakeInt(0))
 	if r.IsNULL() {

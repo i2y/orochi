@@ -1322,3 +1322,21 @@ func TestImpFrozenOrochi(t *testing.T) {
 		}
 	}
 }
+
+// TestPyImport_ImportNull checks that PyImport_Import(NULL) raises the
+// SystemError of Py_BuildValue, and keeps an exception that is set already.
+func TestPyImport_ImportNull(t *testing.T) {
+	ts, _ := newImpTestState(t)
+	if r := PyImport_Import(ts, NULL); !r.IsNULL() {
+		t.Fatal("PyImport_Import(NULL) returned a value")
+	}
+	if !PyErr_ExceptionMatches(ts, PyExc_SystemError) {
+		t.Error("PyImport_Import(NULL) did not raise SystemError")
+	}
+	PyErr_Clear(ts)
+	PyErr_SetString(ts, PyExc_KeyError, "first")
+	if r := PyImport_Import(ts, NULL); !r.IsNULL() || !PyErr_ExceptionMatches(ts, PyExc_KeyError) {
+		t.Error("PyImport_Import(NULL) replaced the exception that was set")
+	}
+	PyErr_Clear(ts)
+}
