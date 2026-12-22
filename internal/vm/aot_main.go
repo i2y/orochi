@@ -237,14 +237,14 @@ func aotProgramPath(args []string) (argv0, root string) {
 		path = found
 	}
 	if path != "" && (exeErr != nil || sameFile(path, exe)) {
-		if abs, ok := _Py_abspath(path); ok {
+		if abs, ok := _Py_abspath(nil, path); ok {
 			return path, abs
 		}
 	}
 	if exeErr == nil && exe != "" {
 		return argv0, exe
 	}
-	if abs, ok := _Py_abspath(argv0); ok {
+	if abs, ok := _Py_abspath(nil, argv0); ok {
 		return argv0, abs
 	}
 	return argv0, argv0
@@ -281,7 +281,7 @@ func joinEmbeddedProgramPath(root, rel string) string {
 // decoded as the command line is (Py_DecodeLocale). The command line of a
 // helper process of multiprocessing is parsed, and runs its -c command.
 func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
-	root := Py_DecodeLocale(program.root)
+	root := Py_DecodeLocale(config.runtime, program.root)
 	config.EmbeddedProgram = program.files
 	config.EmbeddedProgramRoot = root
 	config.EmbeddedProgramEntry = program.entry
@@ -289,7 +289,7 @@ func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
 		return
 	}
 	config.ParseArgv = 0
-	_PyArgv_AsWstrList(&_PyArgv{UseBytesArgv: 1, BytesArgv: program.argv}, &config.OrigArgv)
+	_PyArgv_AsWstrList(config.runtime, &_PyArgv{UseBytesArgv: 1, BytesArgv: program.argv}, &config.OrigArgv)
 	filename := joinEmbeddedProgramPath(root, program.entry)
 	config.RunFilename = &filename
 }

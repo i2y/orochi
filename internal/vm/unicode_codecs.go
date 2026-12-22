@@ -16,7 +16,6 @@
 package vm
 
 import (
-	"runtime"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -1492,17 +1491,13 @@ func PyUnicode_DecodeASCII(ts *ThreadState, s string, errors cstring) Value {
 
 // --- File system encoding -------------------------------------------------
 
-// fs_codec is the codec of file names of the interpreter
-// (interp->unicode.fs_codec). orochi: it is always UTF-8
-// (_Py_FORCE_UTF8_FS_ENCODING, as initconfig.go's config_get_fs_encoding
-// says) with the error handler of config->filesystem_errors, CPython's
-// default: surrogateescape, or surrogatepass on Windows (see
-// sysmodule.go's sys_getfilesystemencodeerrors_impl).
-func fs_codec() (error_handler _Py_error_handler, errors cstring) {
-	if runtime.GOOS == "windows" {
-		return _Py_ERROR_SURROGATEPASS, cstr("surrogatepass")
-	}
-	return _Py_ERROR_SURROGATEESCAPE, cstr("surrogateescape")
+// _Py_unicode_fs_codec is the codec of file names of an interpreter
+// (Include/internal/pycore_interp_structs.h), which init_fs_codec sets.
+type _Py_unicode_fs_codec struct {
+	encoding      string // Filesystem encoding (encoded to UTF-8)
+	utf8          bool   // encoding=="utf-8"?
+	errors        cstring
+	error_handler _Py_error_handler
 }
 
 // PyUnicode_DecodeFSDefault decodes the file name s.
@@ -1513,22 +1508,61 @@ func PyUnicode_DecodeFSDefault(ts *ThreadState, s string) Value {
 // PyUnicode_DecodeFSDefaultAndSize decodes the file name s with the file
 // system codec.
 func PyUnicode_DecodeFSDefaultAndSize(ts *ThreadState, s string) Value {
-	// fs_codec->utf8
-	error_handler, errors := fs_codec()
-	return unicode_decode_utf8(ts, s,
-		error_handler,
-		errors,
-		nil)
+	fs_codec := &ts.interp.fs_codec
+	if fs_codec.utf8 {
+		return unicode_decode_utf8(ts, s,
+			fs_codec.error_handler,
+			fs_codec.errors,
+			nil)
+	} else if fs_codec.encoding != "" {
+		return PyUnicode_Decode(ts, s,
+			cstr(fs_codec.encoding),
+			fs_codec.errors)
+	}
+	/* Before _PyUnicode_InitEncodings() is called, the Python codec
+	   machinery is not ready and so cannot be used:
+	   use mbstowcs() in this case. */
+	errors := early_fs_errors(ts)
+	if fs_encoding_is_utf8(ts) {
+		return unicode_decode_utf8(ts, s, _Py_GetErrorHandler(errors), errors, nil)
+	}
+	return unicode_decode_locale(ts, s, _Py_GetErrorHandler(errors), 0)
 }
 
 // PyUnicode_EncodeFSDefault encodes the str unicode with the file system
 // codec.
 func PyUnicode_EncodeFSDefault(ts *ThreadState, unicode Value) Value {
-	// fs_codec->utf8
-	error_handler, errors := fs_codec()
-	return unicode_encode_utf8(ts, unicode,
-		error_handler,
-		errors)
+	fs_codec := &ts.interp.fs_codec
+	if fs_codec.utf8 {
+		return unicode_encode_utf8(ts, unicode,
+			fs_codec.error_handler,
+			fs_codec.errors)
+	} else if fs_codec.encoding != "" {
+		return PyUnicode_AsEncodedString(ts, unicode,
+			cstr(fs_codec.encoding),
+			fs_codec.errors)
+	}
+	/* Before _PyUnicode_InitEncodings() is called, the Python codec
+	   machinery is not ready and so cannot be used:
+	   use wcstombs() in this case. */
+	errors := early_fs_errors(ts)
+	if fs_encoding_is_utf8(ts) {
+		return unicode_encode_utf8(ts, unicode, _Py_GetErrorHandler(errors), errors)
+	}
+	return unicode_encode_locale(ts, unicode, _Py_GetErrorHandler(errors), 0)
+}
+
+// early_fs_errors is config->filesystem_errors, for the file names before
+// the codec is set. orochi: an interpreter made without a configuration has
+// CPython's default.
+func early_fs_errors(ts *ThreadState) cstring {
+	if errors := ts.interp.config.FilesystemErrors; errors != nil {
+		return cstr(*errors)
+	}
+	if MS_WINDOWS {
+		return cstr("surrogatepass")
+	}
+	return cstr("surrogateescape")
 }
 
 // Py_CLEANUP_SUPPORTED is the result of a converter of PyArg_Parse* that

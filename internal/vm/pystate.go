@@ -42,6 +42,10 @@ type Interpreter struct {
 	// ones (staticInterned).
 	interned map[string]*StrObject
 
+	// fs_codec is the codec of the file names (CPython's
+	// interp->unicode.fs_codec).
+	fs_codec _Py_unicode_fs_codec
+
 	// staticSubclasses are the subclasses of each static type that are
 	// heap types of this interpreter (CPython's managed static type state).
 	staticSubclasses map[*TypeObject][]weak.Pointer[TypeObject]

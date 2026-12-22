@@ -121,7 +121,7 @@ func TestPy315Path0AndCached(t *testing.T) {
 // directory.
 func TestPy315ComputeSysPath0EmptyArgv0(t *testing.T) {
 	var path0 Value
-	if res := _PyPathConfig_ComputeSysPath0([]string{""}, &path0); res != 1 {
+	if res := _PyPathConfig_ComputeSysPath0(nil, []string{""}, &path0); res != 1 {
 		t.Fatalf("ComputeSysPath0 result %d, want 1", res)
 	}
 	if got := PyUnicode_AsUTF8(asStr(path0)); got != "" {

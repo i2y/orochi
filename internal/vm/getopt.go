@@ -62,6 +62,9 @@ type getoptState struct {
 	// a pointer into it).
 	optPtr string
 
+	// runtime is the run whose locale encodes the messages (cfprintf_ls).
+	runtime *_PyRuntimeState
+
 	// stderr is where the messages go (CPython's stderr).
 	stderr io.Writer
 }
@@ -84,13 +87,14 @@ const EOF = -1
 
 // _PyOS_ResetGetOpt starts a new parse that writes its messages to stderr.
 // orochi: it returns the state that the C function resets.
-func _PyOS_ResetGetOpt(stderr io.Writer) *getoptState {
+func _PyOS_ResetGetOpt(runtime *_PyRuntimeState, stderr io.Writer) *getoptState {
 	return &getoptState{
-		opterr: 1,
-		optind: 1,
-		optarg: "",
-		optPtr: "",
-		stderr: stderr,
+		opterr:  1,
+		optind:  1,
+		optarg:  "",
+		optPtr:  "",
+		runtime: runtime,
+		stderr:  stderr,
 	}
 }
 
@@ -152,7 +156,7 @@ func (g *getoptState) _PyOS_GetOpt(argv []string, longindex *int) int {
 		}
 		if opt.Name == "" {
 			if g.opterr != 0 {
-				cfprintf_ls(g.stderr, "Unknown option: %ls\n", argv[g.optind-1])
+				cfprintf_ls(g.runtime, g.stderr, "Unknown option: %ls\n", argv[g.optind-1])
 			}
 			return '_'
 		}
@@ -162,7 +166,7 @@ func (g *getoptState) _PyOS_GetOpt(argv []string, longindex *int) int {
 		}
 		if g.optind >= argc {
 			if g.opterr != 0 {
-				cfprintf_ls(g.stderr, "Argument expected for the %ls options\n",
+				cfprintf_ls(g.runtime, g.stderr, "Argument expected for the %ls options\n",
 					argv[g.optind-1])
 			}
 			return '_'

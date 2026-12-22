@@ -40,18 +40,16 @@
 //     raw_malloc arguments, which choose between PyMem_RawMalloc and
 //     PyMem_Malloc, are left out, and the paths of failed allocations are
 //     kept only where a function can also fail otherwise.
-//   - The file system encoding: orochi decodes and encodes file names,
-//     the command line and the environment as UTF-8 on every platform
-//     (initconfig.go; unicode_codecs.go's fs_codec), as CPython does on
-//     macOS. So the functions of this file that take a thread state
-//     (_Py_DecodeLocaleEx, encode_locale_ex with current_locale 0) are
-//     UTF-8 on darwin, as _Py_FORCE_UTF8_FS_ENCODING (pyport.h: Apple's
-//     platforms) makes them, and on linux where the UTF-8 Mode is on; else
-//     they decode and encode with the locale, as CPython does there
-//     (fs_encoding_is_utf8 in the platform files). The functions that
-//     take no thread state (Py_DecodeLocale, Py_EncodeLocale) are UTF-8
-//     on linux too. USE_FORCE_ASCII is not defined: check_force_ascii,
-//     encode_ascii, decode_ascii and _PyRuntime.fileutils.force_ascii are
+//   - The file system encoding: _Py_DecodeLocaleEx and encode_locale_ex
+//     with current_locale 0 are UTF-8 on darwin, as
+//     _Py_FORCE_UTF8_FS_ENCODING (pyport.h: Apple's platforms) makes them,
+//     and on linux where the UTF-8 Mode is on; else they decode and encode
+//     with the locale, as CPython does there (fs_encoding_is_utf8 in the
+//     platform files). Py_DecodeLocale and Py_EncodeLocale, which the
+//     start-up calls before there is a thread state, take the state of the
+//     run instead (initconfig.go, initconfig_unix.go).
+//     USE_FORCE_ASCII is not defined: check_force_ascii, encode_ascii,
+//     decode_ascii and _PyRuntime.fileutils.force_ascii are
 //     left out (see fs_encoding_is_utf8 for glibc, where it is 0).
 //     _Py_FORCE_UTF8_LOCALE (Android, VxWorks) is not defined.
 //   - The C library: CPython calls the platform's C library for isatty(),
@@ -64,13 +62,13 @@
 //   - FILE * is *os.File, as in pymain.go's Py_fopen (which returns the
 //     errno of a failed fopen() with the file);
 //     _Py_fopen_obj, the deprecated alias of the header, calls it.
-//   - Not here: Py_DecodeLocale is initconfig.go's, which decodes UTF-8
-//     with the surrogateescape error handler (_Py_DecodeLocaleEx with
-//     current_locale 0), and so are _Py_wreadlink, _Py_wrealpath,
-//     _Py_isabs, _Py_abspath, _Py_skiproot, _Py_normpath (with
-//     _Py_normpath_and_size) and _Py_wgetcwd. Py_EncodeLocale is
-//     initconfig_unix.go's (encode_locale with current_locale 0;
-//     initconfig_other.go's elsewhere). Py_fopen is pymain.go's.
+//   - Not here: Py_DecodeLocale is initconfig.go's (_Py_DecodeLocaleEx with
+//     current_locale 0 and the surrogateescape error handler), and so are
+//     _Py_wreadlink, _Py_wrealpath, _Py_isabs, _Py_abspath, _Py_skiproot,
+//     _Py_normpath (with _Py_normpath_and_size) and _Py_wgetcwd.
+//     Py_EncodeLocale is initconfig_unix.go's (encode_locale with
+//     current_locale 0; initconfig_other.go's elsewhere). Py_fopen is
+//     pymain.go's.
 //   - Left out: the MS_WINDOWS parts (the Windows functions
 //     _Py_attribute_data_to_stat, _Py_stat_basic_info_to_stat,
 //     _Py_get_osfhandle, _Py_open_osfhandle and the time conversions,

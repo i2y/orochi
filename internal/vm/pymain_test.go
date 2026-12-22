@@ -466,7 +466,11 @@ func runPymainCases(t *testing.T, python, progname string, cases []pymainCase) {
 			if c.noLocale {
 				env = withoutLocale(env)
 			}
-			env = append(env, testPythonpathEnv())
+			// A process sees the last of two variables of one name (os/exec
+			// passes that one), and getenv finds the first.
+			if !slices.ContainsFunc(c.env, func(kv string) bool { return strings.HasPrefix(kv, "PYTHONPATH=") }) {
+				env = append(env, testPythonpathEnv())
+			}
 			env = append(env, c.env...)
 			want := runPymainCPython(t, python, progname, c.args, c.stdin, env)
 			got := runPymainOrochi(c.args, c.stdin, env)
@@ -559,6 +563,93 @@ func TestPymainLocale(t *testing.T) {
 	}
 	for i := range cases {
 		cases[i].noLocale = true
+	}
+	runPymainCases(t, python, progname, cases)
+}
+
+// TestPymainLocaleFileNames runs command lines, environment variables and
+// file names that are not ASCII in locales whose encoding is not UTF-8,
+// with the UTF-8 Mode off and on. macOS uses UTF-8 in all of them; Linux
+// uses the encoding of the locale, in which such a byte is undecodable in
+// the C locale and a character outside the encoding cannot be a file name.
+func TestPymainLocaleFileNames(t *testing.T) {
+	python, progname := pymainCPython(t)
+
+	dir := filepath.Join(t.TempDir(), "d\u00e9")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const body = `import sys, os
+def show(*args):
+    print(*map(ascii, args))
+def attempt(f, *args):
+    try:
+        r = f(*args)
+    except Exception as e:
+        r = type(e).__name__, str(e)
+    show(r)
+def tail(p):
+    return p[p.rfind('/', 0, p.rfind('/')) + 1:]
+show(sys.getfilesystemencoding(), sys.getfilesystemencodeerrors())
+show(sys.argv[1:], sys.orig_argv[-2:], os.environ.get('NAME'), os.environb.get(b'NAME'))
+attempt(os.fsencode, '\xe9')
+attempt(os.fsencode, '\u20ac')
+attempt(os.fsencode, '\ud800')
+attempt(os.fsencode, '\udcff')
+show(os.fsdecode(b'a\xc3\xa9\xff'))
+show([os.fsencode(a) for a in sys.argv[1:]])
+attempt(os.stat, 'none\u20ac')
+attempt(open, 'none\u20ac')
+os.environ['OTHER'] = 'x\udcc3'
+show(os.environb[b'OTHER'])
+import _thread
+_thread.set_name('t\xe9')
+show(_thread._get_name())
+`
+	const inDir = `show(tail(__file__), sys.path[0][-3:], os.listdir('.'), os.getcwd()[-3:])
+show([e.name for e in os.scandir('.')], [open(n).read(6) for n in os.listdir('.')])
+import mod
+show(tail(mod.__file__), tail(mod.__spec__.origin))
+1/0
+`
+	for name, text := range map[string]string{"s\u00e9.py": body + inDir, "mod.py": "import sys\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+
+	const arg = "h\xc3\xa9\xe2\x82\xac\xff"
+	var cases []pymainCase
+	for _, env := range [][]string{
+		{"LC_ALL=C"},
+		{"LC_ALL=POSIX"},
+		{"LANG=C", "PYTHONCOERCECLOCALE=0"},
+		{"LANG=C"}, // coerced
+		{"LC_ALL=C.UTF-8"},
+		{"LC_ALL=en_US.ISO8859-1"},
+	} {
+		env = append(env, "NAME="+arg)
+		for _, utf8 := range []string{"utf8=0", "utf8=1"} {
+			name := env[0] + " " + env[1] + " " + utf8 + " "
+			for _, c := range []pymainCase{
+				{name: "-c", args: []string{"-c", body, arg}},
+				{name: "script", args: []string{"s\u00e9.py", arg}},
+				{name: "path", args: []string{filepath.Join(dir, "s\u00e9.py"), arg}},
+				{name: "-m", args: []string{"-m", "s\u00e9", arg}},
+				{name: "PYTHONPATH", args: []string{"-P", "-c", "import mod; print(ascii(mod.__file__[-9:]))"},
+					env: []string{testPythonpathEnv() + string(os.PathListSeparator) + dir}},
+				{name: "no such file", args: []string{"no\xc3\xa9\xff.py"}},
+				{name: "unknown option", args: []string{"-\xc3\xa9"}},
+			} {
+				cases = append(cases, pymainCase{
+					name:     name + c.name,
+					args:     append([]string{"-B", "-X", utf8}, c.args...),
+					env:      append(append([]string(nil), env...), c.env...),
+					noLocale: true,
+				})
+			}
+		}
 	}
 	runPymainCases(t, python, progname, cases)
 }
@@ -680,7 +771,7 @@ print(json.dumps(out))
 			text = gutf8.AppendRune(text, r)
 		}
 		pos := 12345
-		str := Py_EncodeLocale(string(text), &pos)
+		str := Py_EncodeLocale(nil, string(text), &pos)
 		got := [2]any{nil, float64(pos)}
 		if str != nil {
 			got[0] = hex.EncodeToString([]byte(*str))

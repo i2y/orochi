@@ -694,7 +694,7 @@ func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
 	if sysPath0 == "" {
 		// if sys.path[0] == "", treat it as if it were the current
 		// directory
-		wd, ok := _Py_wgetcwd()
+		wd, ok := _Py_wgetcwd(ts.interp.config.runtime)
 		if !ok {
 			// If we failed to getcwd, don't raise an exception and
 			// instead let the caller proceed assuming no shadowing

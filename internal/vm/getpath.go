@@ -56,7 +56,7 @@ func getpath_abspath(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 	path := PyUnicode_AsUTF8(asStr(pathobj))
-	abs, ok := _Py_abspath(_Py_normpath(path))
+	abs, ok := _Py_abspath(ts.interp.config.runtime, _Py_normpath(path))
 	if !ok {
 		PyErr_SetString(ts, PyExc_OSError, "failed to make path absolute")
 		return NULL
@@ -130,8 +130,8 @@ func getpath_hassuffix(ts *ThreadState, self Value, args *TupleObject) Value {
 
 // getpathStat stats the path of pathobj, encoded as the file system
 // encoding encodes it.
-func getpathStat(pathobj Value) (os.FileInfo, bool) {
-	path := Py_EncodeLocale(PyUnicode_AsUTF8(asStr(pathobj)), nil)
+func getpathStat(ts *ThreadState, pathobj Value) (os.FileInfo, bool) {
+	path := Py_EncodeLocale(ts.interp.config.runtime, PyUnicode_AsUTF8(asStr(pathobj)), nil)
 	if path == nil {
 		return nil, false
 	}
@@ -145,7 +145,7 @@ func getpath_isdir(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	st, ok := getpathStat(pathobj)
+	st, ok := getpathStat(ts, pathobj)
 	if ok {
 		return PyBool_FromLong(st.IsDir())
 	}
@@ -159,7 +159,7 @@ func getpath_isfile(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	st, ok := getpathStat(pathobj)
+	st, ok := getpathStat(ts, pathobj)
 	if ok {
 		if MS_WINDOWS {
 			return PyBool_FromLong(!st.IsDir())
@@ -176,7 +176,7 @@ func getpath_isxfile(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	st, ok := getpathStat(pathobj)
+	st, ok := getpathStat(ts, pathobj)
 	if !ok {
 		return Py_False
 	}
@@ -255,7 +255,7 @@ func getpath_readlines(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	path := Py_EncodeLocale(PyUnicode_AsUTF8(asStr(pathobj)), nil)
+	path := Py_EncodeLocale(ts.interp.config.runtime, PyUnicode_AsUTF8(asStr(pathobj)), nil)
 	if path == nil {
 		PyErr_NoMemory(ts)
 		return NULL
@@ -338,7 +338,7 @@ func getpath_realpath(ts *ThreadState, self Value, args *TupleObject) Value {
 	path := PyUnicode_AsUTF8(asStr(pathobj))
 	nlink := 0
 	for {
-		cpath := Py_EncodeLocale(path, nil)
+		cpath := Py_EncodeLocale(ts.interp.config.runtime, path, nil)
 		if cpath == nil {
 			PyErr_NoMemory(ts)
 			return NULL
@@ -347,7 +347,7 @@ func getpath_realpath(ts *ThreadState, self Value, args *TupleObject) Value {
 		if err != nil {
 			return PyUnicode_FromString(path)
 		}
-		resolved := Py_DecodeLocale(link)
+		resolved := Py_DecodeLocale(ts.interp.config.runtime, link)
 		if _Py_isabs(resolved) {
 			path = resolved
 		} else {
@@ -501,7 +501,7 @@ func getpath_real_executable() string {
 	if err != nil {
 		return ""
 	}
-	return Py_DecodeLocale(exe)
+	return Py_DecodeLocale(nil, exe)
 }
 
 // _Py_Get_Getpath_CodeObject returns the code object of getpath.py.

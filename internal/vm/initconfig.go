@@ -23,19 +23,14 @@
 //     _PyConfig_AsDict and _PyConfig_FromDict in configdict.go. The
 //     pre-initialization is per run (see _PyRuntimeState in
 //     pylifecycle.go).
-//   - The locale: orochi decodes and encodes the command line, the
-//     environment and the file names as UTF-8 (CPython does so on macOS,
-//     in the UTF-8 Mode and in UTF-8 locales). The UTF-8 Mode (PEP 540)
-//     is still read, with its errors, for sys.flags.utf8_mode and the
-//     error handler of the standard streams. It does not change the
-//     encodings of the command line, the environment or the file names;
-//     when it is off, the encoding of the standard streams is the
-//     emulated locale's (config_get_locale_encoding). The C library's
-//     LC_CTYPE locale, which the pre-initialization sets and coerces
-//     (PEP 538), and which chooses the error handler of the standard
-//     streams, is emulated for each run
-//     (pylifecycle.go's setlocale, over fileutils.go's C library on darwin
-//     and linux: see initconfig_unix.go).
+//   - The locale: the C library's LC_CTYPE locale, which the
+//     pre-initialization sets and coerces (PEP 538), is emulated for each
+//     run (pylifecycle.go's setlocale, over fileutils.go's C library on
+//     darwin and linux: see initconfig_unix.go). It chooses the error
+//     handler of the standard streams and, when the UTF-8 Mode (PEP 540) is
+//     off, their encoding (config_get_locale_encoding) and, on linux as in
+//     CPython, that of the command line, the environment and the file
+//     names (Py_DecodeLocale, config_get_fs_encoding).
 //   - The memory allocators: PYTHONMALLOC is checked, with its error, but
 //     selects nothing. The C streams are not set up (config_init_stdio:
 //     orochi's standard streams are Go writers).
@@ -121,7 +116,7 @@ func _Py_can_colorize(config *PyConfig, f io.Writer) int {
 //   - #X: runtime substitution (program name, DELIM, PYTHONHOMEHELP)
 //
 // See the markup table above.
-func fprint_help(f io.Writer, text string, colorize int, program *string) {
+func fprint_help(runtime *_PyRuntimeState, f io.Writer, text string, colorize int, program *string) {
 	for i := 0; i < len(text); {
 		if text[i] == '#' && i+1 < len(text) {
 			code := text[i+1]
@@ -159,7 +154,7 @@ func fprint_help(f io.Writer, text string, colorize int, program *string) {
 					cfputs("\x1b[1;35m", f)
 				}
 				if program != nil {
-					if str := Py_EncodeLocale(*program, nil); str != nil {
+					if str := Py_EncodeLocale(runtime, *program, nil); str != nil {
 						cfputs(*str, f)
 					}
 				}
@@ -982,7 +977,7 @@ func config_set_bytes_string(config *PyConfig, config_str **string, str *string,
 	if str != nil {
 		// orochi: Py_DecodeLocale never fails (see it), so
 		// decode_err_msg is never the error.
-		str2 = _PyMem_RawWcsdup(Py_DecodeLocale(*str))
+		str2 = _PyMem_RawWcsdup(Py_DecodeLocale(config.runtime, *str))
 	} else {
 		str2 = nil
 	}
@@ -1772,11 +1767,18 @@ func config_init_stdio_encoding(config *PyConfig, preconfig *PyPreConfig) PyStat
 }
 
 // config_get_fs_encoding stores the encoding of the file names in
-// *fs_encoding: "utf-8" (_Py_FORCE_UTF8_FS_ENCODING: orochi encodes the
-// file names as UTF-8 everywhere; see the top of the file).
+// *fs_encoding. orochi: the mbcs of legacy_windows_fs_encoding is left out,
+// and the platforms whose C library is not emulated have UTF-8 file names,
+// as those of _Py_FORCE_UTF8_FS_ENCODING.
 func config_get_fs_encoding(config *PyConfig, preconfig *PyPreConfig, fs_encoding **string) PyStatus {
-	utf8 := "utf-8"
-	return PyConfig_SetString(config, fs_encoding, &utf8)
+	if runtime.GOOS != "linux" || preconfig.Utf8Mode != 0 {
+		utf8 := "utf-8"
+		return PyConfig_SetString(config, fs_encoding, &utf8)
+	}
+
+	// _Py_GetForceASCII() is 0: see fileutils_linux.go's
+	// fs_encoding_is_utf8.
+	return config_get_locale_encoding(config, preconfig, fs_encoding)
 }
 
 // config_init_fs_encoding sets the encoding and the error handler of the
@@ -1996,24 +1998,24 @@ func config_usage(config *PyConfig, error int, program string) {
 	}
 	colorize := _Py_can_colorize(config, f)
 
-	fprint_help(f, usage_line, colorize, &program)
+	fprint_help(config.runtime, f, usage_line, colorize, &program)
 	if error != 0 {
 		cfputs("Try `python -h' for more information.\n", f)
 	} else {
-		fprint_help(f, usage_help, colorize, nil)
+		fprint_help(config.runtime, f, usage_help, colorize, nil)
 	}
 }
 
 // config_envvars_usage writes the help of the environment variables.
 func config_envvars_usage(config *PyConfig) {
 	colorize := _Py_can_colorize(config, config.Stdout)
-	fprint_help(config.Stdout, usage_envvars, colorize, nil)
+	fprint_help(config.runtime, config.Stdout, usage_envvars, colorize, nil)
 }
 
 // config_xoptions_usage writes the help of the -X options.
 func config_xoptions_usage(config *PyConfig) {
 	colorize := _Py_can_colorize(config, config.Stdout)
-	fprint_help(config.Stdout, usage_xoptions, colorize, nil)
+	fprint_help(config.runtime, config.Stdout, usage_xoptions, colorize, nil)
 }
 
 // config_complete_usage writes the help of the options, the environment
@@ -2038,7 +2040,7 @@ func config_parse_cmdline(config *PyConfig, warnoptions *[]string, opt_index *in
 		program = argv[0]
 	}
 
-	g := _PyOS_ResetGetOpt(config.Stderr)
+	g := _PyOS_ResetGetOpt(config.runtime, config.Stderr)
 	for {
 		longindex := -1
 		c := g._PyOS_GetOpt(argv, &longindex)
@@ -2403,7 +2405,7 @@ func config_run_filename_abspath(config *PyConfig) PyStatus {
 		}
 	}
 
-	abs_filename, ok := _Py_abspath(*config.RunFilename)
+	abs_filename, ok := _Py_abspath(config.runtime, *config.RunFilename)
 	if !ok {
 		/* failed to get the absolute path of the command line filename:
 		   ignore the error, keep the relative path */
@@ -2477,7 +2479,7 @@ func _PyConfig_SetPyArgv(config *PyConfig, args *_PyArgv) PyStatus {
 		return status
 	}
 
-	return _PyArgv_AsWstrList(args, &config.Argv)
+	return _PyArgv_AsWstrList(config.runtime, args, &config.Argv)
 }
 
 // Set config.argv: decode argv using Py_DecodeLocale(). Pre-initialize Python
@@ -2614,14 +2616,14 @@ type _PyArgv struct {
 }
 
 /* Decode bytes_argv using Py_DecodeLocale() */
-func _PyArgv_AsWstrList(args *_PyArgv, list *[]string) PyStatus {
+func _PyArgv_AsWstrList(runtime *_PyRuntimeState, args *_PyArgv, list *[]string) PyStatus {
 	if args.UseBytesArgv != 0 {
 		wargv := make([]string, 0, len(args.BytesArgv))
 		for _, a := range args.BytesArgv {
 			// orochi: Py_DecodeLocale never fails, so the error
 			// DECODE_LOCALE_ERR("command line arguments") never
 			// happens.
-			arg := Py_DecodeLocale(a)
+			arg := Py_DecodeLocale(runtime, a)
 			wargv = append(wargv, arg)
 		}
 
@@ -2659,8 +2661,8 @@ func _PyPreCmdline_INIT(environ []string) _PyPreCmdline {
 /* Note: _PyPreCmdline_INIT sets other fields to 0/NULL */
 
 // _PyPreCmdline_SetArgv sets cmdline's argv to the arguments args.
-func _PyPreCmdline_SetArgv(cmdline *_PyPreCmdline, args *_PyArgv) PyStatus {
-	return _PyArgv_AsWstrList(args, &cmdline.Argv)
+func _PyPreCmdline_SetArgv(runtime *_PyRuntimeState, cmdline *_PyPreCmdline, args *_PyArgv) PyStatus {
+	return _PyArgv_AsWstrList(runtime, args, &cmdline.Argv)
 }
 
 // precmdline_get_preconfig copies the options that config sets into
@@ -2703,7 +2705,7 @@ func _PyPreCmdline_SetConfig(cmdline *_PyPreCmdline, config *PyConfig) PyStatus 
 func precmdline_parse_cmdline(cmdline *_PyPreCmdline) PyStatus {
 	argv := cmdline.Argv
 
-	g := _PyOS_ResetGetOpt(io.Discard)
+	g := _PyOS_ResetGetOpt(nil, io.Discard)
 	/* Don't log parsing errors into stderr here: PyConfig_Read()
 	   is responsible for that */
 	g.opterr = 0
@@ -3225,10 +3227,7 @@ func preconfig_read(runtime *_PyRuntimeState, config *PyPreConfig, cmdline *_PyP
    - environment variables
    - Py_xxx global configuration variables
    - the LC_CTYPE locale */
-// orochi: the arguments are decoded as UTF-8 whatever the UTF-8 Mode and
-// the locale (see Py_DecodeLocale), so a second reading of the
-// configuration, when the encoding changes, reads what the first read.
-// _PyRuntime_Initialize() has made runtime.
+// orochi: _PyRuntime_Initialize() has made runtime.
 func _PyPreConfig_Read(runtime *_PyRuntimeState, config *PyPreConfig, args *_PyArgv) PyStatus {
 	var status PyStatus
 
@@ -3280,7 +3279,7 @@ func _PyPreConfig_Read(runtime *_PyRuntimeState, config *PyPreConfig, args *_PyA
 		if args != nil {
 			// Set command line arguments at each iteration. If they are bytes
 			// strings, they are decoded from the new encoding.
-			status = _PyPreCmdline_SetArgv(&cmdline, args)
+			status = _PyPreCmdline_SetArgv(runtime, &cmdline, args)
 			if _PyStatus_EXCEPTION(status) {
 				goto done
 			}
@@ -3412,7 +3411,7 @@ func _PyPathConfig_UpdateGlobal(config *PyConfig) PyStatus {
 // current working directory has been removed (bpo-36236) or if argv is empty.
 //
 // Raise an exception and return -1 on error.
-func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
+func _PyPathConfig_ComputeSysPath0(runtime *_PyRuntimeState, argv []string, path0_p *Value) int {
 	if len(argv) == 0 {
 		/* Leave sys.path unchanged if sys.argv is empty */
 		return 0
@@ -3426,7 +3425,7 @@ func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
 	n := 0
 
 	if have_module_arg {
-		fullpath, ok := _Py_wgetcwd()
+		fullpath, ok := _Py_wgetcwd(runtime)
 		if !ok {
 			return 0
 		}
@@ -3439,7 +3438,7 @@ func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
 		nr := 0
 
 		if have_script_arg {
-			link, nr = _Py_wreadlink(path0)
+			link, nr = _Py_wreadlink(runtime, path0)
 		}
 		if nr > 0 {
 			/* It's a symlink */
@@ -3467,9 +3466,9 @@ func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
 		if have_script_arg {
 			/* Replace the first element in argv with the full path. */
 			// orochi: GetFullPathNameW is filepath.Abs.
-			if cpath := Py_EncodeLocale(path0, nil); cpath != nil {
+			if cpath := Py_EncodeLocale(runtime, path0, nil); cpath != nil {
 				if fullpath, err := filepath.Abs(*cpath); err == nil {
-					path0 = Py_DecodeLocale(fullpath)
+					path0 = Py_DecodeLocale(runtime, fullpath)
 				}
 			}
 			p = strings.LastIndexByte(path0, '\\')
@@ -3491,7 +3490,7 @@ func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
 	} else {
 		/* All other filename syntaxes */
 		if have_script_arg {
-			if fullpath, ok := _Py_wrealpath(path0); ok { // HAVE_REALPATH
+			if fullpath, ok := _Py_wrealpath(runtime, path0); ok { // HAVE_REALPATH
 				path0 = fullpath
 			}
 			p = strings.LastIndexByte(path0, SEP)
@@ -3512,15 +3511,19 @@ func _PyPathConfig_ComputeSysPath0(argv []string, path0_p *Value) int {
 /* --- The locale and the file names (Python/fileutils.c, ...) ------ */
 
 // Py_DecodeLocale decodes arg, bytes of the command line, the environment
-// or a file name, into a wide string (generalized UTF-8). It decodes from
-// UTF-8 with the surrogateescape error handler: a byte that is not part of
-// a valid UTF-8 sequence (surrogates included) becomes the code point
-// U+DC00 plus the byte. orochi: CPython decodes so on macOS
-// (_Py_FORCE_UTF8_FS_ENCODING), in the UTF-8 Mode and in UTF-8 locales;
-// orochi decodes so everywhere (fileutils.go's _Py_DecodeLocaleEx with
-// current_locale 0, which cannot fail with the surrogateescape error
-// handler).
-func Py_DecodeLocale(arg string) string {
+// or a file name, into a wide string (generalized UTF-8), with the
+// surrogateescape error handler: a byte that is not part of a character
+// becomes the code point U+DC00 plus the byte. It decodes from UTF-8 on
+// macOS (_Py_FORCE_UTF8_FS_ENCODING), in the UTF-8 Mode and in UTF-8
+// locales, and else from the encoding of the LC_CTYPE locale
+// (run_locale_ctype). orochi: runtime is C's _PyRuntime, whose
+// pre-configuration and locale say which; nil, for a call that belongs to
+// no run, is UTF-8. This is fileutils.go's _Py_DecodeLocaleEx with
+// current_locale 0, which cannot fail with this error handler.
+func Py_DecodeLocale(runtime *_PyRuntimeState, arg string) string {
+	if wstr, ok := decode_run_locale(runtime, arg); ok {
+		return wstr
+	}
 	i := 0
 	for i < len(arg) {
 		r, size := utf8.DecodeRuneInString(arg[i:])
@@ -3559,12 +3562,12 @@ func _Py_isabs(path string) bool {
 
 // _Py_wgetcwd returns the current directory, as getcwd() gives it
 // (Python/fileutils.c). orochi: not os.Getwd, which prefers $PWD.
-func _Py_wgetcwd() (string, bool) {
+func _Py_wgetcwd(runtime *_PyRuntimeState) (string, bool) {
 	cwd, err := libc_getwd()
 	if err != nil {
 		return "", false
 	}
-	return Py_DecodeLocale(cwd), true
+	return Py_DecodeLocale(runtime, cwd), true
 }
 
 // _Py_abspath returns the absolute path of path: the current directory
@@ -3572,9 +3575,9 @@ func _Py_wgetcwd() (string, bool) {
 // and path joined by SEP, without normalization (Python/fileutils.c).
 // orochi: on Windows, the absolute path of filepath.Abs in place of
 // GetFullPathNameW.
-func _Py_abspath(path string) (string, bool) {
+func _Py_abspath(runtime *_PyRuntimeState, path string) (string, bool) {
 	if path == "" || path == "." {
-		return _Py_wgetcwd()
+		return _Py_wgetcwd(runtime)
 	}
 
 	if _Py_isabs(path) {
@@ -3582,7 +3585,7 @@ func _Py_abspath(path string) (string, bool) {
 	}
 
 	if MS_WINDOWS {
-		cpath := Py_EncodeLocale(path, nil)
+		cpath := Py_EncodeLocale(runtime, path, nil)
 		if cpath == nil {
 			return "", false
 		}
@@ -3590,9 +3593,9 @@ func _Py_abspath(path string) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		return Py_DecodeLocale(abs), true
+		return Py_DecodeLocale(runtime, abs), true
 	}
-	cwd, ok := _Py_wgetcwd()
+	cwd, ok := _Py_wgetcwd(runtime)
 	if !ok {
 		/* unable to get the current directory */
 		return "", false
@@ -3821,8 +3824,8 @@ func _Py_normpath(path string) string {
 // length, or a length of -1 when path is not a link or cannot be read
 // (Python/fileutils.c, which also fails for a target of MAXPATHLEN bytes
 // or more).
-func _Py_wreadlink(path string) (string, int) {
-	cpath := Py_EncodeLocale(path, nil) // _Py_EncodeLocaleRaw(path, NULL)
+func _Py_wreadlink(runtime *_PyRuntimeState, path string) (string, int) {
+	cpath := Py_EncodeLocale(runtime, path, nil) // _Py_EncodeLocaleRaw(path, NULL)
 	if cpath == nil {
 		return "", -1 // errno = EINVAL
 	}
@@ -3830,7 +3833,7 @@ func _Py_wreadlink(path string) (string, int) {
 	if err != nil {
 		return "", -1
 	}
-	wbuf := Py_DecodeLocale(link)
+	wbuf := Py_DecodeLocale(runtime, link)
 	return wbuf, len(wbuf)
 }
 
@@ -3840,11 +3843,11 @@ func _Py_wreadlink(path string) (string, int) {
 // without cleaning it, which resolves the symbolic links and the ".."
 // segments in order as realpath() does; on macOS, realpath() also gives
 // each name the case it has on disk, which this does not.
-func _Py_wrealpath(path string) (string, bool) {
+func _Py_wrealpath(runtime *_PyRuntimeState, path string) (string, bool) {
 	if path == "" {
 		return "", false // errno = ENOENT
 	}
-	ccpath := Py_EncodeLocale(path, nil) // _Py_EncodeLocaleRaw(path, NULL)
+	ccpath := Py_EncodeLocale(runtime, path, nil) // _Py_EncodeLocaleRaw(path, NULL)
 	if ccpath == nil {
 		return "", false // errno = EINVAL
 	}
@@ -3860,18 +3863,17 @@ func _Py_wrealpath(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return Py_DecodeLocale(res), true
+	return Py_DecodeLocale(runtime, res), true
 }
 
 // cfprintf_ls is fprintf(fp, format, wstr) for a format whose one
 // conversion is %ls, of the wide string wstr. orochi: the C library
 // converts wstr with its LC_CTYPE locale, and prints nothing when it
 // cannot convert it; here wstr is encoded as Py_EncodeLocale encodes it,
-// which gives what UTF-8 locales give, but for the surrogates
-// U+DC80..U+DCFF, which become the bytes they stand for where the C
-// library fails (the C library of another locale gives other bytes).
-func cfprintf_ls(fp io.Writer, format string, wstr string) {
-	str := Py_EncodeLocale(wstr, nil)
+// which gives the same but for the surrogates U+DC80..U+DCFF, which become
+// the bytes they stand for where the C library fails.
+func cfprintf_ls(runtime *_PyRuntimeState, fp io.Writer, format string, wstr string) {
+	str := Py_EncodeLocale(runtime, wstr, nil)
 	if str == nil {
 		return
 	}

@@ -701,7 +701,7 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 		// zipapp's archive is main_importer_path (AOTMain).
 		path0 = PyUnicode_FromString(config.EmbeddedProgramRoot)
 	} else if config.SafePath == 0 {
-		res = _PyPathConfig_ComputeSysPath0(config.Argv, &path0)
+		res = _PyPathConfig_ComputeSysPath0(config.runtime, config.Argv, &path0)
 		if res < 0 {
 			goto error
 		} else if res == 0 {

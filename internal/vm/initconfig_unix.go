@@ -29,9 +29,32 @@ const ioModuleBuilt = true
    character string. */
 
 // Py_EncodeLocale encodes the wide string text (generalized UTF-8) as
-// above. orochi: the result needs no freeing.
-func Py_EncodeLocale(text string, error_pos *int) *string {
-	return encode_locale(nil, text, error_pos, 0)
+// above. orochi: the result needs no freeing. runtime is as for
+// Py_DecodeLocale.
+func Py_EncodeLocale(runtime *_PyRuntimeState, text string, error_pos *int) *string {
+	ctype := run_locale_ctype(runtime)
+	if ctype == nil {
+		return encode_locale(nil, text, error_pos, 0)
+	}
+	return encode_locale(&ThreadState{libcCtype: ctype}, text, error_pos, 1)
+}
+
+// decode_run_locale is Py_DecodeLocale where the encoding of the run of
+// runtime is not UTF-8, and false where it is. orochi: a thread state with
+// the locale of the run stands for the thread, as the start-up decodes the
+// command line before the interpreter has one; the conversion reads only
+// its locale, and sets its errno.
+func decode_run_locale(runtime *_PyRuntimeState, arg string) (string, bool) {
+	ctype := run_locale_ctype(runtime)
+	if ctype == nil {
+		return "", false
+	}
+	var wstr string
+	if decode_current_locale(&ThreadState{libcCtype: ctype}, arg, &wstr, nil, nil,
+		_Py_ERROR_SURROGATEESCAPE) != 0 {
+		return "", false
+	}
+	return wstr, true
 }
 
 // setlocale_LC_CTYPE is setlocale(LC_CTYPE, locale) of the C library

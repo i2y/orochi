@@ -28,7 +28,7 @@ const ioModuleBuilt = false
 // orochi: what fileutils.go's encode_locale does with current_locale 0
 // (_Py_EncodeUTF8Ex), written again here, where fileutils.go is not
 // compiled: the encoding is UTF-8 on every platform (see initconfig.go).
-func Py_EncodeLocale(text string, error_pos *int) *string {
+func Py_EncodeLocale(runtime *_PyRuntimeState, text string, error_pos *int) *string {
 	if i := strings.IndexByte(text, 0); i >= 0 {
 		text = text[:i] // wcslen(text)
 	}
@@ -54,6 +54,23 @@ func Py_EncodeLocale(text string, error_pos *int) *string {
 	}
 	str := string(b)
 	return &str
+}
+
+// decode_run_locale is Py_DecodeLocale where the encoding of the run is not
+// UTF-8, which does not happen on these platforms.
+func decode_run_locale(runtime *_PyRuntimeState, arg string) (string, bool) { return "", false }
+
+// fs_encoding_is_utf8 says that the file names are UTF-8 before the codec of
+// the interpreter is set, so that unicode_decode_locale and
+// unicode_encode_locale are not called on these platforms.
+func fs_encoding_is_utf8(ts *ThreadState) bool { return true }
+
+func unicode_decode_locale(ts *ThreadState, str string, errors _Py_error_handler, current_locale int) Value {
+	panic("unicode_decode_locale: the C library is not emulated")
+}
+
+func unicode_encode_locale(ts *ThreadState, unicode Value, errors _Py_error_handler, current_locale int) Value {
+	panic("unicode_encode_locale: the C library is not emulated")
 }
 
 // setlocale_LC_CTYPE is setlocale(LC_CTYPE, locale) of the C library with

@@ -536,9 +536,9 @@ func isspace_C(c rune) bool {
 // (codeset ANSI_X3.4-1968) decodes none of the bytes 0x80-0xff, so
 // decode_ascii and encode_ascii are not needed.
 // orochi: the caller without a thread state (ts nil: Py_EncodeLocale of
-// initconfig_unix.go, which runs before the run's locale is known) cannot
-// tell the run's pre-configuration and is UTF-8, as on darwin; _PyRuntime's
-// pre-configuration is the run's (see _Py_device_encoding).
+// initconfig_unix.go) has found with run_locale_ctype that the run is
+// UTF-8; _PyRuntime's pre-configuration is the run's (see
+// _Py_device_encoding).
 func fs_encoding_is_utf8(ts *ThreadState) bool {
 	if ts == nil {
 		return true
@@ -549,4 +549,19 @@ func fs_encoding_is_utf8(ts *ThreadState) bool {
 	// An interpreter made without a configuration reads a zero
 	// pre-configuration (utf8_mode 0).
 	return false
+}
+
+// run_locale_ctype returns the LC_CTYPE locale of the run of runtime where
+// Py_DecodeLocale and Py_EncodeLocale use it, and nil where they are
+// UTF-8: without a run, in the UTF-8 Mode (see fs_encoding_is_utf8) and in
+// a UTF-8 locale.
+func run_locale_ctype(runtime *_PyRuntimeState) *libc_ctype {
+	if runtime == nil || runtime.preconfig.Utf8Mode >= 1 || runtime.lc_ctype.name == "" {
+		return nil
+	}
+	enc := libc_codeset_enc(runtime.lc_ctype.codeset)
+	if enc == libc_enc_utf8 {
+		return nil
+	}
+	return &libc_ctype{name: runtime.lc_ctype.name, codeset: runtime.lc_ctype.codeset, enc: enc}
 }

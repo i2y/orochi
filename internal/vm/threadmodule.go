@@ -2335,9 +2335,11 @@ Set the name of the current thread.
 func _thread_set_name_impl(ts *ThreadState, module, name_obj Value) Value {
 	// Encode the thread name to the filesystem encoding using the "replace"
 	// error handler
-	// orochi: interp->unicode.fs_codec.encoding is always "utf-8" (see
-	// fs_codec in unicode_codecs.go).
-	encoding := "utf-8"
+	encoding := ts.interp.fs_codec.encoding
+	if encoding == "" {
+		// orochi: an interpreter made without a configuration.
+		encoding = "utf-8"
+	}
 	name_encoded := PyUnicode_AsEncodedString(ts, name_obj, cstr(encoding), cstr("replace"))
 	if name_encoded.IsNULL() {
 		return NULL
