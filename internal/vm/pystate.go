@@ -571,6 +571,8 @@ type ThreadState struct {
 	// cancelExc is the interrupt of the cancellation that the thread state
 	// raised, a KeyboardInterrupt of its interpreter (cancel.go).
 	cancelExc Value
+	// heldDepth is how deep calls of held_getattr nest.
+	heldDepth int
 
 	// steps counts the steps of the Run of the thread while it has a
 	// budget, which runs out when they pass stepsLimit; stepsErr is the
