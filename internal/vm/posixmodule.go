@@ -3148,17 +3148,14 @@ func os_closerange_impl(ts *ThreadState, module Value, fd_low int, fd_high int) 
 
 // os_dup_impl is os.dup.
 func os_dup_impl(ts *ThreadState, module Value, fd int) int {
-	if ts.interp.sandbox != nil {
-		// orochi: a descriptor of the code, and a new one (sandbox_fds.go).
-		if !sandboxFdUse(ts, fd) {
-			return -1
-		}
-		defer sandboxFdDone(ts, fd)
-		newfd := _Py_dup(ts, fd)
-		sandboxFdAdd(ts, newfd)
-		return newfd
+	// orochi: a descriptor of the code, and a new one (sandbox_fds.go).
+	if !sandboxFdUse(ts, fd) {
+		return -1
 	}
-	return _Py_dup(ts, fd)
+	defer sandboxFdDone(ts, fd)
+	newfd := _Py_dup(ts, fd)
+	sandboxFdAdd(ts, newfd)
+	return newfd
 }
 
 // dup3_works is os.dup2's static dup3_works (HAVE_DUP3): -1 before the
