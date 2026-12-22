@@ -86,9 +86,22 @@ var visitedOnce = map[string]bool{
 // runUntilDeadline runs src in it with a context that ends after a moment,
 // and returns the error and the time from the end of the context to the end of
 // the Run. It ends the process when the Run does not end: nothing else stops
-// it, and some programs take more memory all the time.
+// it, and some programs take more memory all the time. On a busy machine the
+// context can end before the first line of src runs: then it tries again with
+// more time.
 func runUntilDeadline(it *testInterpreter, src string) (error, time.Duration) {
-	const wait = 30 * time.Millisecond
+	for wait := 30 * time.Millisecond; ; wait *= 2 {
+		err, late := runFor(it, src, wait)
+		var exc *Exception
+		early := errors.As(err, &exc) && strings.HasSuffix(strings.TrimSpace(exc.Traceback), "line 0, in <module>\nKeyboardInterrupt")
+		if !early || wait > 5*time.Second {
+			return err, late
+		}
+	}
+}
+
+// runFor is runUntilDeadline with a context that ends after wait.
+func runFor(it *testInterpreter, src string, wait time.Duration) (error, time.Duration) {
 	watchdog := time.AfterFunc(time.Minute, func() { panic("a Run did not end with its context: " + src) })
 	defer watchdog.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
