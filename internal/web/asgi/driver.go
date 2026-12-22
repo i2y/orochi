@@ -14,6 +14,7 @@ var workerMethods = []vm.PyMethodDef{
 	{MlName: "watch", MlMeth: vm.MethFastcall(workerWatch), MlFlags: vm.METH_FASTCALL},
 	{MlName: "task_factory", MlMeth: vm.MethO(workerTaskFactory), MlFlags: vm.METH_O},
 	{MlName: "wake", MlMeth: vm.MethNoargs(workerWake), MlFlags: vm.METH_NOARGS},
+	{MlName: "closing", MlMeth: vm.MethNoargs(workerClosing), MlFlags: vm.METH_NOARGS},
 	{MlName: "tasks", MlMeth: vm.MethNoargs(workerTasks), MlFlags: vm.METH_NOARGS},
 }
 
@@ -37,6 +38,9 @@ func workerStart(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
 		return vm.NULL
 	}
 	if w.taskType = vm.PyImport_ImportModuleAttrString(ts, "asyncio", "Task"); w.taskType.IsNULL() {
+		return vm.NULL
+	}
+	if w.cancelled = vm.PyImport_ImportModuleAttrString(ts, "asyncio", "CancelledError"); w.cancelled.IsNULL() {
 		return vm.NULL
 	}
 	if w.context = vm.PyContext_CopyCurrent(ts); w.context.IsNULL() {
@@ -111,6 +115,13 @@ func workerTaskFactory(ts *vm.ThreadState, self, factory vm.Value) vm.Value {
 // in the next one. Any thread calls it.
 func workerWake(ts *vm.ThreadState, self vm.Value) vm.Value {
 	workerOf(self).kick()
+	return vm.Py_None
+}
+
+// workerClosing is closing(): the loop has ended, and its tasks will be
+// cancelled.
+func workerClosing(ts *vm.ThreadState, self vm.Value) vm.Value {
+	workerOf(self).closing = true
 	return vm.Py_None
 }
 

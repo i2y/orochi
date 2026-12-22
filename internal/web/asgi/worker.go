@@ -2,6 +2,7 @@ package asgi
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,12 +33,14 @@ type worker struct {
 	stopped     vm.Value // the future that the driver waits for
 	logError    vm.Value // log(text, exception)
 	futureType  vm.Value
+	cancelled   vm.Value // the class CancelledError
 	taskType    vm.Value
 	goneError   vm.Value // the class ClientDisconnected
 	started     bool
 	stopping    bool
 	forced      bool
 	over        bool   // the driver has been told to stop
+	closing     bool   // the loop has ended, and cancels its tasks
 	failure     string // the text of a start that failed
 
 	// live is the list of the sessions whose task has not ended, and heads
@@ -195,7 +198,7 @@ func pythonError(ts *vm.ThreadState) error {
 	} else {
 		vm.PyErr_Clear(ts)
 	}
-	return errors.New(vm.PyErr_FormatExceptionNoCode(ts, exc, message))
+	return errors.New(strings.TrimRight(vm.PyErr_FormatExceptionNoCode(ts, exc, message), "\n"))
 }
 
 // selectEvents is the select of the loop's selector: it handles the news of

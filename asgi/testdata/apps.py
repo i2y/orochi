@@ -273,6 +273,34 @@ async def big(scope, receive, send):
     await send({"type": "http.response.body", "body": b""})
 
 
+@route
+async def status(scope, receive, send):
+    status = int(scope["query_string"])
+    await send({"type": "http.response.start", "status": status, "headers": []})
+    await send({"type": "http.response.body", "body": b"" if status in (204, 304) else b"body"})
+
+
+RESPONSES = {
+    "length": ([(b"Content-Length", b"4")], [b"ab", b"cd"]),
+    "one": ([], [b"abcd"]),
+    "stream": ([], [b"ab", b"cd", b""]),
+    "empty": ([], [b""]),
+    "chunked": ([(b"transfer-encoding", b"chunked")], [b"ab", b"cd"]),
+    "close": ([(b"content-length", b"2"), (b"connection", b"close")], [b"ab"]),
+    "headers": ([(b"Set-Cookie", b"a=1"), (b"x-empty", b""), (b"set-cookie", b"b=2"), (b"X-Bytes", b"\xe9\xff"),
+                 (b"x-tab", b"a\tb"), (b"x_y", b"1"), (b"content-length", b"0")], [b""]),
+}
+
+
+@route
+async def resp(scope, receive, send):
+    headers, parts = RESPONSES[scope["query_string"].decode()]
+    await send({"type": "http.response.start", "status": 200, "headers": headers})
+    for i, part in enumerate(parts, 1):
+        await send({"type": "http.response.body", "body": part, "more_body": i < len(parts)})
+        await asyncio.sleep(0.02)
+
+
 var = contextvars.ContextVar("var", default="unset")
 
 
@@ -382,6 +410,33 @@ async def leave(scope, receive, send):
     await asyncio.sleep(3600)
 
 
+@route
+async def reach(scope, receive, send):
+    """Tries to leave the sandbox."""
+    import socket
+    path, address, fd = scope["query_string"].decode().split(",")
+    host, port = address.split(":")
+    loop = asyncio.get_running_loop()
+
+    def pair():
+        a, b = socket.socketpair()
+        with a, b:
+            loop.add_reader(a, print)
+            loop.remove_reader(a)
+
+    out = []
+    for name, f in (("open", lambda: open(path)),
+                    ("connect", lambda: socket.create_connection((host, int(port)))),
+                    ("add_reader", lambda: loop.add_reader(int(fd), print)),
+                    ("pair", pair)):
+        try:
+            f()
+            out.append(f"{name}: ok")
+        except Exception as exc:
+            out.append(f"{name}: {type(exc).__name__}")
+    await respond(send, "\n".join(out))
+
+
 def factory():
     return app
 
@@ -399,6 +454,10 @@ async def no_lifespan(scope, receive, send):
 async def failing_startup(scope, receive, send):
     await receive()
     await send({"type": "lifespan.startup.failed", "message": "no database"})
+
+
+async def slow_startup(scope, receive, send):
+    await asyncio.sleep(3600)
 
 
 async def raising_startup(scope, receive, send):

@@ -512,6 +512,9 @@ func (h *httpSession) ended(ts *vm.ThreadState, result, exc vm.Value) {
 		if gone && h.raisedGone && h.w.fromGone(ts, exc) {
 			break // the client left: nobody's error
 		}
+		if (h.w.over || h.w.closing) && vm.PyErr_GivenExceptionMatches(ts, exc, h.w.cancelled) {
+			break // the server ended it, and has said so
+		}
 		if bodyErr == nil || h.started {
 			h.w.logException(ts, "Exception in ASGI application", exc)
 		}

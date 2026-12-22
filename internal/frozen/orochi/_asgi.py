@@ -255,4 +255,10 @@ async def _serve(worker, name, factory, mode, talk):
 def serve(worker, name, factory, mode, talk):
     selector = _PollingSelector if sys.platform == "win32" else _Selector
     with asyncio.Runner(loop_factory=lambda: _Loop(worker, selector)) as runner:
-        runner.run(_serve(worker, name, factory, mode, talk))
+        try:
+            # Not runner.run(), which takes SIGINT: the signals are the
+            # program's.
+            runner.get_loop().run_until_complete(
+                _serve(worker, name, factory, mode, talk))
+        finally:
+            worker.closing()
