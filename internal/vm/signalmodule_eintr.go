@@ -568,12 +568,12 @@ const (
 	// SA_RESTART too.
 	intr_partial
 	// intr_once: it goes on without the caller, which must not make it
-	// again (connect).
+	// again (connect, close), nor may the kernel (without_signals).
 	intr_once
 )
 
-// intr_call_mask is the mask of the thread of an intr_partial call: the
-// signals of sigfillset but intr_signal and those of a fault, which end the
+// intr_call_mask is the mask of the thread of an intr_partial or intr_once
+// call: the signals of sigfillset but intr_signal and those of a fault, which end the
 // process when they are blocked.
 var intr_call_mask = func() sigset_t {
 	mask := sigfillset_mask()
@@ -625,8 +625,9 @@ type intrCall struct {
 //
 // A signal of Go's runtime (SIGURG, with which it preempts goroutines) can
 // end the call too: one that did nothing is made again. One with a partial
-// result would return less than the signals of the program let it, so the
-// thread blocks the other signals while it makes it.
+// result would return less than the signals of the program let it, and the
+// kernel makes a close again after it, so the thread blocks the other signals
+// while it makes a call of intr_partial or intr_once.
 func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 	if e.none() {
 		return call()
@@ -643,7 +644,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		switch {
 		case e.signaled():
 			ts.errno = EINTR
-		case mode == intr_partial || intr_blocked():
+		case mode != intr_again || intr_blocked():
 			var old exec_thread_sigset
 			exec_thread_setmask(intr_call_mask, &old)
 			n = call()

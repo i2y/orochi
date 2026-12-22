@@ -18,6 +18,7 @@ package vm
 
 import (
 	"os"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -146,6 +147,32 @@ func close_lingers(fd int) bool {
 	return err == nil && l.Onoff != 0 && l.Linger != 0
 }
 
+// sock_linger_used says that a program of darwin has set SO_LINGER on a
+// socket: a close without a cancellation asks close_lingers only then.
+var sock_linger_used atomic.Bool
+
+// without_signals makes call with the signals of its thread blocked.
+//
+// Go's runtime handles signals with SA_RESTART, SIGURG among them, with
+// which it preempts goroutines. When one comes while the close of a socket
+// waits, darwin makes the close again: it has given up the number of the
+// descriptor by then, so the second one fails, or closes the file that
+// another thread has opened meanwhile.
+func without_signals(call func() error) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var old exec_thread_sigset
+	if exec_thread_setmask(sigfillset_mask(), &old) == 0 {
+		defer exec_thread_setmask_back(&old)
+	}
+	return call()
+}
+
+// close_linger is unix.Close for a socket whose close waits.
+func close_linger(fd int) error {
+	return without_signals(func() error { return unix.Close(fd) })
+}
+
 // close_linger_off makes the close of the socket fd not wait: the kernel
 // sends what is left by itself.
 func close_linger_off(fd int) {
@@ -156,7 +183,13 @@ func close_linger_off(fd int) {
 // GIL. The cancellation of the Run of ts interrupts the wait of a close that
 // lingers: fd is closed then, and the kernel sends what is left by itself.
 func cancel_close(ts *ThreadState, fd int) error {
-	if ts == nil || ts.cancel == nil || !close_lingers(fd) {
+	if ts == nil || ts.cancel == nil {
+		if sock_linger_used.Load() && close_lingers(fd) {
+			return close_linger(fd)
+		}
+		return unix.Close(fd)
+	}
+	if !close_lingers(fd) {
 		return unix.Close(fd)
 	}
 	var err error

@@ -533,6 +533,9 @@ func libc_setsockopt(ts *ThreadState, fd, level, opt int, value unsafe.Pointer, 
 		return -1
 	}
 	defer sandboxFdDone(ts, fd)
+	if level == unix.SOL_SOCKET && (opt == unix.SO_LINGER || opt == unix.SO_LINGER_SEC) {
+		sock_linger_used.Store(true)
+	}
 	r, _, e := posix_syscall6(socket_setsockopt_trampoline_addr, uintptr(fd), uintptr(level), uintptr(opt), uintptr(value), uintptr(optlen), 0)
 	return socket_result(ts, r, e)
 }

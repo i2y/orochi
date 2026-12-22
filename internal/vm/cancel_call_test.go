@@ -7,6 +7,10 @@ import (
 	"context"
 	"crypto/pbkdf2"
 	"crypto/sha256"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -123,6 +127,141 @@ func TestCancelWrite(t *testing.T) {
 	}
 	if got != written {
 		t.Errorf("the pipe has %d bytes, want %d", got, written)
+	}
+}
+
+// TestCancelCallKeepsItsFile: a write that the end of the context interrupted
+// is over, so it does not reach the file that has its number by then.
+func TestCancelCallKeepsItsFile(t *testing.T) {
+	ts, cancel := newCancelTest(t)
+	var p [2]int
+	if err := unix.Pipe(p[:]); err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(p[0])
+	defer unix.Close(p[1])
+	time.AfterFunc(50*time.Millisecond, cancel)
+	written := 0
+	returns(t, func() {
+		written = _Py_write(ts, p[1], bytes.Repeat([]byte("x"), 1<<20))
+	})
+	PyErr_Clear(ts)
+	name := filepath.Join(t.TempDir(), "f")
+	f, err := unix.Open(name, unix.O_RDWR|unix.O_CREAT, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Dup2(f, p[1]); err != nil {
+		t.Fatal(err)
+	}
+	unix.Close(f)
+	got, buf := 0, make([]byte, 1<<16)
+	for { // to the end, as the pipe has no writer
+		n, err := unix.Read(p[0], buf)
+		if n <= 0 && err != unix.EINTR {
+			break
+		}
+		got += max(n, 0)
+	}
+	if got == 0 || got != written {
+		t.Errorf("the write returned %d, and the pipe has %d bytes", written, got)
+	}
+	if data, err := os.ReadFile(name); err != nil || len(data) != 0 {
+		t.Errorf("the other file has %d bytes, %v", len(data), err)
+	}
+}
+
+// TestCancelDeviceKeepsItsNumber: a wait for a terminal that the end of the
+// context interrupted is over, so its close frees its number, once.
+func TestCancelDeviceKeepsItsNumber(t *testing.T) {
+	ts, cancel := newCancelTest(t)
+	pair := os_openpty(ts, NULL)
+	if pair.IsNULL() {
+		t.Fatal("openpty failed")
+	}
+	fds := asTuple(pair).ObItem
+	master, slave := PyLong_AsInt(ts, fds[0]), PyLong_AsInt(ts, fds[1])
+	defer unix.Close(master)
+	time.AfterFunc(50*time.Millisecond, cancel)
+	returns(t, func() {
+		n := intr_call(ts, eintr_start(ts), intr_again, func() int {
+			return posix_result_n[int](ts)(unix.Read(slave, make([]byte, 1)))
+		})
+		if n != -1 || ts.errno != EINTR {
+			t.Errorf("the call returned %d, errno %d", n, ts.errno)
+		}
+	})
+	returns(t, func() {
+		if err := cancel_close(ts, slave); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+	if err := cancel_close(ts, slave); err != unix.EBADF {
+		t.Errorf("the second close: %v, want EBADF", err)
+	}
+}
+
+// TestWithoutSignals: no signal reaches the thread of a call that must not be
+// made again.
+func TestWithoutSignals(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	urgent := func() bool { mask := exec_thread_getmask(); return mask.has(int(unix.SIGURG)) }
+	if urgent() {
+		t.Fatal("the thread blocks SIGURG")
+	}
+	if err := without_signals(func() error {
+		if !urgent() {
+			t.Error("SIGURG is not blocked in the call")
+		}
+		return unix.EBADF
+	}); err != unix.EBADF {
+		t.Errorf("without_signals returned %v", err)
+	}
+	ts, _ := newCancelTest(t)
+	for _, mode := range []intrMode{intr_again, intr_partial, intr_once} {
+		intr_call(ts, eintr_start(ts), mode, func() int {
+			if urgent() != (mode != intr_again) {
+				t.Errorf("mode %d: SIGURG is blocked: %v", mode, urgent())
+			}
+			return 0
+		})
+	}
+	if urgent() {
+		t.Error("the thread blocks SIGURG after the call")
+	}
+}
+
+// TestCloseLingers: the close of a socket that waits closes it once, without
+// a cancellation too.
+func TestCloseLingers(t *testing.T) {
+	sock_linger_used.Store(true)
+	ts := newInitializedThreadState(t)
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Connect(fd, &unix.SockaddrInet4{Port: l.Addr().(*net.TCPAddr).Port, Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	peer, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if err := unix.SetsockoptLinger(fd, unix.SOL_SOCKET, unix.SO_LINGER, &unix.Linger{Onoff: 1, Linger: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cancel_close(ts, fd); err != nil {
+		t.Errorf("close: %v", err)
+	}
+	if err := cancel_close(ts, fd); err != unix.EBADF {
+		t.Errorf("the second close: %v, want EBADF", err)
 	}
 }
 
