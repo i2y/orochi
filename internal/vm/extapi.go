@@ -8,6 +8,7 @@
 package vm
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"unsafe"
@@ -192,7 +193,11 @@ func X_Py_CheckVisit(ts *ThreadState) bool { return _Py_CheckVisit(ts) }
 // interpreter of ts (PyConfig.Environ, or the process's), and whether there is
 // one. C extensions call getenv.
 func Py_GetEnv(ts *ThreadState, name string) (string, bool) {
-	for _, kv := range posix_environ(ts) {
+	environ := ts.interp.config.Environ
+	if environ == nil {
+		environ = os.Environ()
+	}
+	for _, kv := range environ {
 		if value, ok := strings.CutPrefix(kv, name); ok && value != "" && value[0] == '=' {
 			value, _, _ = strings.Cut(value[1:], "\x00") // an entry ends at its first NUL
 			return value, true
