@@ -1,7 +1,7 @@
 //go:build darwin
 
 // Translates the constants of socket_exec in Modules/socketmodule.c of
-// CPython 3.14.6 for darwin (see socketmodule_funcs.go).
+// CPython 3.15.3 for darwin (see socketmodule_funcs.go).
 
 package vm
 
@@ -9,7 +9,7 @@ import "golang.org/x/sys/unix"
 
 // socket_constants are the integer constants that socket_exec adds on
 // darwin: the ADD_INT_MACRO and ADD_INT_CONST calls that the preprocessor
-// keeps with the headers of the macOS SDK (the same as CPython 3.14.6's
+// keeps with the headers of the macOS SDK (the same as CPython 3.15.3's
 // _socket on macOS), in C's order with C's comments, and their values.
 var socket_constants = []socket_constant{
 	/* Address families (we only support AF_INET and AF_UNIX) */

@@ -438,7 +438,7 @@ class Env:
     def keys(self): return ['A', 'B']
     def values(self): return ['1', '2']
 for size in 3, 1000, 2**60, 2**62, 2**63 - 1, 2**63, -1:
-    for f in os.execve,:
+    for f in os.execve, os.posix_spawn:
         try: f('/nonexistent/program', ['x'], Env(size))
         except Exception as e: print(size, type(e).__name__, e)
 `)

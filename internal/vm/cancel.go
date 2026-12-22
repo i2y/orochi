@@ -89,10 +89,12 @@
 // builtin (_PyThreadState_HandleGILRequest), and goes on when it has the GIL
 // again.
 //
-// A call that no event can wake, a statement of SQLite that runs for long,
-// says how the cancellation ends it (cancel_block). One that nothing ends, the
-// lookup of a host name, runs on a goroutine of its own, and the cancellation
-// gives it up (cancel_call_unix.go). A computation that takes as long as its arguments say, a key derivation, asks in between
+// A call that no event can wake, a statement of SQLite that runs for long
+// or the open of a FIFO that has no other end, says how the cancellation
+// ends it (cancel_block). One that nothing ends, a write larger than the room
+// of a pipe or the lookup of a host name, runs on a goroutine of its own,
+// and the cancellation gives it up (cancel_call_unix.go). A computation that
+// takes as long as its arguments say, a key derivation, asks in between
 // (kdfStop).
 
 package vm
@@ -709,6 +711,7 @@ func _PyThreadState_CancelSwallowed(ts *ThreadState, handled Value) int {
 // cancel_raise raises the interrupt in ts, a KeyboardInterrupt made when
 // ts first raises it.
 func cancel_raise(ts *ThreadState, c *ThreadCancel) int {
+	ts.interp.fin.dropInterrupted(ts)
 	c.armed.Store(true)
 	ts.visitsLook.Store(true)
 	if ts.cancelExc.IsNULL() {

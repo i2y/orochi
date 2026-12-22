@@ -1,4 +1,4 @@
-// Translates Modules/blake2module.c of CPython 3.14.6 with
+// Translates Modules/blake2module.c of CPython 3.15.3 with
 // Modules/clinic/blake2module.c.h: the built-in module _blake2 (BLAKE2b and
 // BLAKE2s), which hashlib uses for blake2b and blake2s.
 //
@@ -24,16 +24,16 @@
 //     two fields.
 //   - The types _blake2.blake2b and _blake2.blake2s are static types, shared
 //     by all interpreters (registerStaticType), with CPython's names, slots,
-//     flags (without Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython
-//     3.14 makes them heap types per module object with
-//     PyType_FromModuleAndSpec, which orochi does not have yet. So their
-//     __flags__ lack Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__,
-//     and every _blake2 module object of every interpreter has the same
-//     types; SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE and MAX_DIGEST_SIZE,
-//     which blake2_exec adds to their dicts in C, are added once, to the
-//     dicts that the interpreters copy (blake2_init_type_dicts). Their
-//     Go names are PyBlake2_BLAKE2bType and PyBlake2_BLAKE2sType, the names
-//     of CPython's static types before they became heap types.
+//     flags, sizes and docstrings. CPython makes them heap types per
+//     module object with PyType_FromModuleAndSpec. They stand for those heap
+//     types (see specSlots of TypeObject): Python code sees the __flags__ and
+//     the __module__ of heap types, but every _blake2 module object of every
+//     interpreter has the same types; SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE
+//     and MAX_DIGEST_SIZE, which blake2_exec adds to their dicts in C, are
+//     added once, to the dicts that the interpreters copy
+//     (blake2_init_type_dicts). Their Go names are PyBlake2_BLAKE2bType and
+//     PyBlake2_BLAKE2sType, the names of CPython's static types before they
+//     became heap types.
 //   - The module state (Blake2State) holds those static types and the CPU
 //     flags. Each module object has one (PyModule_SetState in blake2_exec,
 //     where C allocates m_size bytes with the module).
@@ -48,6 +48,7 @@ package vm
  * Written in 2013 by Dmitry Chestnykh <dmitry@codingrobots.com>
  * Modified for CPython by Christian Heimes <christian@python.org>
  * Updated to use HACL* by Jonathan Protzenko <jonathan@protzenko.fr>
+ * Additional work by Bénédikt Tran <10796600+picnixz@users.noreply.github.com>
  *
  * To the extent possible under law, the author have dedicated all
  * copyright and related and neighboring rights to this software to
@@ -135,7 +136,7 @@ func detect_cpu_features(flags *cpu_flags) {
 
 // MODULE TYPE SLOTS
 
-const blake2mod__doc__ = "_blake2b provides BLAKE2b for hashlib\n"
+const blake2mod__doc__ = "_blake2 provides BLAKE2b and BLAKE2s for hashlib\n"
 
 // Blake2State is the state of the _blake2 module (orochi: see the header).
 type Blake2State struct {
@@ -742,9 +743,14 @@ const _blake2_blake2b_copy__doc__ = "copy($self, /)\n" +
 	"\n" +
 	"Return a copy of the hash object."
 
-// _blake2_blake2b_copy is copy().
-func _blake2_blake2b_copy(ts *ThreadState, self Value) Value {
-	return _blake2_blake2b_copy_impl(ts, _Blake2Object_CAST(self))
+// _blake2_blake2b_copy is the parsing of copy()'s arguments that Argument
+// Clinic generates.
+func _blake2_blake2b_copy(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
+	if builtinNargs(args, kwnames) != 0 || (kwnames != nil && len(kwnames.ObItem) != 0) {
+		PyErr_SetString(ts, PyExc_TypeError, "copy() takes no arguments")
+		return NULL
+	}
+	return _blake2_blake2b_copy_impl(ts, _Blake2Object_CAST(self), cls)
 }
 
 const _blake2_blake2b_update__doc__ = "update($self, data, /)\n" +
@@ -856,9 +862,86 @@ func blake2_cond[T any](impl blake2_impl, b, s T) T {
 	return s
 }
 
-// py_blake2b_or_s_new makes a _blake2.blake2b or _blake2.blake2s object
+// blake2_cond_size is MAX_OUT_BYTES and its siblings of C, the maximum
+// of the algorithm of self.
+func blake2_cond_size(self *Blake2Object, b, s int) int {
+	return blake2_cond(self.impl, b, s)
+}
+
+// py_blake2_validate_params checks the parameters of a new object. It
+// returns 0, or -1 with an exception set.
+func py_blake2_validate_params(ts *ThreadState, self *Blake2Object, digest_size int,
+	key, salt, person *Py_buffer, fanout, depth int, leaf_size uint64,
+	node_offset uint64, node_depth, inner_size int) int {
+	max_out_bytes := blake2_cond_size(self, HACL_HASH_BLAKE2B_OUT_BYTES, HACL_HASH_BLAKE2S_OUT_BYTES)
+	implname := blake2_cond(self.impl, "blake2b", "blake2s")
+
+	/* Validate digest size. */
+	if digest_size <= 0 || uint(digest_size) > uint(max_out_bytes) {
+		PyErr_Format(ts, PyExc_ValueError,
+			"digest_size for %s must be between 1 and %d bytes, got %d",
+			implname, max_out_bytes, digest_size)
+		return -1
+	}
+
+	check_length := func(name string, value int, max int) bool {
+		if uint(value) > uint(max) {
+			PyErr_Format(ts, PyExc_ValueError,
+				"maximum %s length is %zu bytes, got %zd",
+				name, max, value)
+			return false
+		}
+		return true
+	}
+	/* Validate key parameter. */
+	if !key.Obj.IsNULL() && key.Len != 0 {
+		if !check_length("key", key.Len, blake2_cond_size(self, HACL_HASH_BLAKE2B_KEY_BYTES, HACL_HASH_BLAKE2S_KEY_BYTES)) {
+			return -1
+		}
+	}
+	/* Validate salt parameter. */
+	if !salt.Obj.IsNULL() && salt.Len != 0 {
+		if !check_length("salt", salt.Len, blake2_cond_size(self, HACL_HASH_BLAKE2B_SALT_BYTES, HACL_HASH_BLAKE2S_SALT_BYTES)) {
+			return -1
+		}
+	}
+	/* Validate personalization parameter. */
+	if !person.Obj.IsNULL() && person.Len != 0 {
+		if !check_length("person", person.Len, blake2_cond_size(self, HACL_HASH_BLAKE2B_PERSONAL_BYTES, HACL_HASH_BLAKE2S_PERSONAL_BYTES)) {
+			return -1
+		}
+	}
+	check_tree := func(name string, value, min, max int) bool {
+		if value < min || uint(value) > uint(max) {
+			PyErr_Format(ts, PyExc_ValueError,
+				"'%s' must be between %zu and %zu", name, min, max)
+			return false
+		}
+		return true
+	}
+	/* Validate tree parameters. */
+	if !check_tree("fanout", fanout, 0, 255) ||
+		!check_tree("depth", depth, 1, 255) ||
+		!check_tree("node_depth", node_depth, 0, 255) ||
+		!check_tree("inner_size", inner_size, 0, max_out_bytes) {
+		return -1
+	}
+	if leaf_size > 0xFFFFFFFF {
+		/* maximum: 2**32 - 1 */
+		PyErr_SetString(ts, PyExc_OverflowError, "'leaf_size' is too large")
+		return -1
+	}
+	if is_blake2s(self.impl) && node_offset > 0xFFFFFFFFFFFF {
+		/* maximum: 2**48 - 1 */
+		PyErr_SetString(ts, PyExc_OverflowError, "'node_offset' is too large")
+		return -1
+	}
+	return 0
+}
+
+// py_blake2_new makes a _blake2.blake2b or _blake2.blake2s object
 // with the parameters, which hashes data if it is not NULL.
-func py_blake2b_or_s_new(ts *ThreadState, type_ *TypeObject, data Value, digest_size int,
+func py_blake2_new(ts *ThreadState, type_ *TypeObject, data Value, digest_size int,
 	key, salt, person *Py_buffer, fanout, depth int, leaf_size uint64,
 	node_offset uint64, node_depth, inner_size, last_node, usedforsecurity int) Value {
 	var self *Blake2Object = nil
@@ -889,89 +972,19 @@ func py_blake2b_or_s_new(ts *ThreadState, type_ *TypeObject, data Value, digest_
 	// Blake2s sizes -- this avoids a VLA.
 	// (orochi: salt_ and personal_, declared above.)
 
-	/* Validate digest size. */
-	if digest_size <= 0 ||
-		uint(digest_size) > blake2_cond[uint](self.impl, HACL_HASH_BLAKE2B_OUT_BYTES, HACL_HASH_BLAKE2S_OUT_BYTES) {
-		PyErr_Format(ts, PyExc_ValueError,
-			"digest_size for %s must be between 1 and %d bytes, here it is %d",
-			blake2_cond(self.impl, "Blake2b", "Blake2s"),
-			blake2_cond(self.impl, HACL_HASH_BLAKE2B_OUT_BYTES, HACL_HASH_BLAKE2S_OUT_BYTES),
-			digest_size)
-		goto error
-	}
-
-	/* Validate salt parameter. */
-	if !salt.Obj.IsNULL() && salt.Len != 0 {
-		if uint(salt.Len) > blake2_cond[uint](self.impl, HACL_HASH_BLAKE2B_SALT_BYTES, HACL_HASH_BLAKE2S_SALT_BYTES) {
-			PyErr_Format(ts, PyExc_ValueError,
-				"maximum salt length is %d bytes",
-				blake2_cond(self.impl, HACL_HASH_BLAKE2B_SALT_BYTES, HACL_HASH_BLAKE2S_SALT_BYTES))
-			goto error
-		}
-		copy(salt_[:], salt.Buf[:salt.Len])
-	}
-
-	/* Validate personalization parameter. */
-	if !person.Obj.IsNULL() && person.Len != 0 {
-		if uint(person.Len) > blake2_cond[uint](self.impl, HACL_HASH_BLAKE2B_PERSONAL_BYTES, HACL_HASH_BLAKE2S_PERSONAL_BYTES) {
-			PyErr_Format(ts, PyExc_ValueError,
-				"maximum person length is %d bytes",
-				blake2_cond(self.impl, HACL_HASH_BLAKE2B_PERSONAL_BYTES, HACL_HASH_BLAKE2S_PERSONAL_BYTES))
-			goto error
-		}
-		copy(personal_[:], person.Buf[:person.Len])
-	}
-
-	/* Validate tree parameters. */
-	if fanout < 0 || fanout > 255 {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"fanout must be between 0 and 255")
-		goto error
-	}
-
-	if depth <= 0 || depth > 255 {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"depth must be between 1 and 255")
-		goto error
-	}
-
-	if leaf_size > 0xFFFFFFFF {
-		PyErr_SetString(ts, PyExc_OverflowError, "leaf_size is too large")
-		goto error
-	}
-
-	if is_blake2s(self.impl) && node_offset > 0xFFFFFFFFFFFF {
-		/* maximum 2**48 - 1 */
-		PyErr_SetString(ts, PyExc_OverflowError, "node_offset is too large")
-		goto error
-	}
-
-	if node_depth < 0 || node_depth > 255 {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"node_depth must be between 0 and 255")
-		goto error
-	}
-
-	if inner_size < 0 ||
-		uint(inner_size) > blake2_cond[uint](self.impl, HACL_HASH_BLAKE2B_OUT_BYTES, HACL_HASH_BLAKE2S_OUT_BYTES) {
-		PyErr_Format(ts, PyExc_ValueError,
-			"inner_size must be between 0 and is %d",
-			blake2_cond(self.impl, HACL_HASH_BLAKE2B_OUT_BYTES, HACL_HASH_BLAKE2S_OUT_BYTES))
-		goto error
-	}
-
-	/* Set key length. */
-	if !key.Obj.IsNULL() && key.Len != 0 {
-		if uint(key.Len) > blake2_cond[uint](self.impl, HACL_HASH_BLAKE2B_KEY_BYTES, HACL_HASH_BLAKE2S_KEY_BYTES) {
-			PyErr_Format(ts, PyExc_ValueError,
-				"maximum key length is %d bytes",
-				blake2_cond(self.impl, HACL_HASH_BLAKE2B_KEY_BYTES, HACL_HASH_BLAKE2S_KEY_BYTES))
-			goto error
-		}
-	}
-
 	// Unlike the state types, the parameters share a single (client-friendly)
 	// structure.
+	if py_blake2_validate_params(ts, self, digest_size, key, salt, person,
+		fanout, depth, leaf_size, node_offset, node_depth, inner_size) < 0 {
+		goto error
+	}
+
+	if !salt.Obj.IsNULL() {
+		copy(salt_[:], salt.Buf[:salt.Len])
+	}
+	if !person.Obj.IsNULL() {
+		copy(personal_[:], person.Buf[:person.Len])
+	}
 
 	params = Hacl_Hash_Blake2b_blake2_params{
 		digest_length: uint8(digest_size),
@@ -1054,7 +1067,7 @@ func py_blake2b_new_impl(ts *ThreadState, type_ *TypeObject, data_obj Value, dig
 	if _Py_hashlib_data_argument(ts, &data, data_obj, string) < 0 {
 		return NULL
 	}
-	return py_blake2b_or_s_new(ts, type_, data, digest_size, key, salt, person, fanout, depth, leaf_size, node_offset, node_depth, inner_size, last_node, usedforsecurity)
+	return py_blake2_new(ts, type_, data, digest_size, key, salt, person, fanout, depth, leaf_size, node_offset, node_depth, inner_size, last_node, usedforsecurity)
 }
 
 /*[clinic input]
@@ -1087,12 +1100,15 @@ func py_blake2s_new_impl(ts *ThreadState, type_ *TypeObject, data_obj Value, dig
 	if _Py_hashlib_data_argument(ts, &data, data_obj, string) < 0 {
 		return NULL
 	}
-	return py_blake2b_or_s_new(ts, type_, data, digest_size, key, salt, person, fanout, depth, leaf_size, node_offset, node_depth, inner_size, last_node, usedforsecurity)
+	return py_blake2_new(ts, type_, data, digest_size, key, salt, person, fanout, depth, leaf_size, node_offset, node_depth, inner_size, last_node, usedforsecurity)
 }
 
-// blake2_blake2b_copy_locked copies the hash state of self to cpy. It
+// blake2_blake2b_copy_unlocked copies the hash state of self to cpy. It
 // returns 0, or -1 with an exception set.
-func blake2_blake2b_copy_locked(ts *ThreadState, self, cpy *Blake2Object) int {
+func blake2_blake2b_copy_unlocked(ts *ThreadState, self, cpy *Blake2Object) int {
+	// Ensure that the implementation type is consistent with the HACL* state.
+	cpy.impl = self.impl
+
 	switch self.impl {
 	case Blake2b:
 		cpy.blake2b_state = Hacl_Hash_Blake2b_copy(self.blake2b_state)
@@ -1107,7 +1123,6 @@ func blake2_blake2b_copy_locked(ts *ThreadState, self, cpy *Blake2Object) int {
 	default:
 		panic("unreachable") // Py_UNREACHABLE()
 	}
-	cpy.impl = self.impl
 	return 0
 
 error:
@@ -1118,19 +1133,21 @@ error:
 /*[clinic input]
 _blake2.blake2b.copy
 
+    cls: defining_class
+
 Return a copy of the hash object.
 [clinic start generated code]*/
 
-func _blake2_blake2b_copy_impl(ts *ThreadState, self *Blake2Object) Value {
+func _blake2_blake2b_copy_impl(ts *ThreadState, self *Blake2Object, cls *TypeObject) Value {
 	var rc int
 	var cpy *Blake2Object
 
-	if cpy = new_Blake2Object(Py_TYPE(valueOf(self))); cpy == nil {
+	if cpy = new_Blake2Object(cls); cpy == nil {
 		return NULL
 	}
 
 	ENTER_HASHLIB(ts, &self.hashlib_mutex)
-	rc = blake2_blake2b_copy_locked(ts, self, cpy)
+	rc = blake2_blake2b_copy_unlocked(ts, self, cpy)
 	LEAVE_HASHLIB(&self.hashlib_mutex)
 	if rc < 0 {
 		return NULL
@@ -1222,7 +1239,7 @@ func _blake2_blake2b_hexdigest_impl(ts *ThreadState, self *Blake2Object) Value {
 // py_blake2b_methods are the methods of _blake2.blake2b and
 // _blake2.blake2s.
 var py_blake2b_methods = []PyMethodDef{
-	{MlName: "copy", MlMeth: methNoargs(_blake2_blake2b_copy), MlFlags: METH_NOARGS,
+	{MlName: "copy", MlMeth: methMethod(_blake2_blake2b_copy), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: _blake2_blake2b_copy__doc__},
 	{MlName: "digest", MlMeth: methNoargs(_blake2_blake2b_digest), MlFlags: METH_NOARGS,
 		MlDoc: _blake2_blake2b_digest__doc__},
@@ -1281,7 +1298,8 @@ func init() {
 	// blake2b_type_spec, with blake2b_type_slots.
 	PyBlake2_BLAKE2bType = TypeObject{
 		TpName:      "_blake2.blake2b",
-		TpBasicsize: 32, // sizeof(Blake2Object)
+		specSlots:   true,
+		TpBasicsize: 40, // sizeof(Blake2Object)
 		TpDoc:       py_blake2b_new__doc__,
 		TpMethods:   py_blake2b_methods,
 		TpGetset:    py_blake2b_getsetters,
@@ -1294,7 +1312,8 @@ func init() {
 	// blake2s_type_spec, with blake2s_type_slots.
 	PyBlake2_BLAKE2sType = TypeObject{
 		TpName:      "_blake2.blake2s",
-		TpBasicsize: 32, // sizeof(Blake2Object)
+		specSlots:   true,
+		TpBasicsize: 40, // sizeof(Blake2Object)
 		TpDoc:       py_blake2s_new__doc__,
 		TpMethods:   py_blake2b_methods,
 		TpGetset:    py_blake2b_getsetters,

@@ -160,6 +160,7 @@ m.close(); f.close(); os.unlink(f.name)
 		{"compressobj", "import zlib; zlib.compressobj().compress(cut())"},
 		{"bz2", "import bz2; bz2.compress(cut())"},
 		{"lzma", "import lzma; lzma.compress(cut())"},
+		{"zstd", "from compression import zstd; zstd.compress(cut())"},
 		{"base64", "import base64; base64.b64encode(cut())"},
 		{"inet_ntop", "import socket; socket.inet_ntop(socket.AF_INET6, memoryview(cut())[:16])"},
 		{"BytesIO", "import io; io.BytesIO().write(cut())"},

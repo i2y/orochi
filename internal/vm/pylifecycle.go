@@ -1,4 +1,4 @@
-// Translates the parts of Python/pylifecycle.c of CPython 3.14.6 that start
+// Translates the parts of Python/pylifecycle.c of CPython 3.15.3 that start
 // an interpreter for a run of the command line and end it: the
 // pre-initialization and the initialization from a PyConfig, the sys and
 // builtins modules, the standard streams and the __main__ module, the
@@ -35,9 +35,10 @@
 //   - What orochi does not have is neither set up nor torn down: the
 //     GILState API (PyGILState_*), the memory allocators and the objects'
 //     state (so use_main_obmalloc of an interpreter's configuration only
-//     sets its feature flag), tracemalloc, the perf trampoline, the JIT and
-//     its executors, cross-interpreter data, the code and dtoa states, the
-//     interpreter's callable cache, the watcher of the builtins' dict,
+//     sets its feature flag), the tables of tracemalloc (tracemalloc.go),
+//     the perf trampoline, the JIT and its executors, cross-interpreter
+//     data, the code and dtoa states, the interpreter's callable cache, the
+//     watcher of the builtins' dict,
 //     Py_REF_DEBUG's and Py_TRACE_REFS's reports, pymalloc's statistics,
 //     the statistics of Py_STATS and Py_HASH_STATS builds (_PyEval_Fini,
 //     _PyHash_Fini), and the streams of Android's and Apple's system logs.
@@ -45,7 +46,7 @@
 //     typeobject.go).
 //   - The C library's LC_CTYPE locale, which the pre-initialization sets
 //     and coerces (PEP 538), is emulated for each run (see setlocale), and
-//     after the start-up for each interpreter (libc_current_ctype of
+//     after the start-up for the run (libc_current_ctype of
 //     fileutils.go), as are the environment of a run that has one of its
 //     own (PyConfig.Environ, which a subinterpreter copies from the main
 //     interpreter's configuration) and the time zone of time.tzset: what
@@ -105,6 +106,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -173,6 +175,10 @@ type _PyRuntimeState struct {
 	// cancellation of a Run gave up (orochi's, cancel_call).
 	cancelGivenUp atomic.Int32
 
+	// finalizationRounds is how often make_pre_finalization_calls may
+	// repeat, 0 for no limit, as in CPython.
+	finalizationRounds int
+
 	// unhandledKeyboardInterrupt is set when a KeyboardInterrupt ended the
 	// program's code (CPython's signals.unhandled_keyboard_interrupt), in
 	// any interpreter of the run: Py_RunMain then exits as SIGINT would.
@@ -210,6 +216,10 @@ type _PyRuntimeState struct {
 	// nl_langinfo(CODESET).
 	lc_ctype struct{ name, codeset string }
 
+	// libc_locale is the C library's locale of the run once it has started
+	// (libc_locale.go).
+	libc_locale libc_locale_state
+
 	// cstdin is C's stdin as the readers of the C library's stream read
 	// it, with the buffer of what they read ahead (see cStdin in
 	// pymain.go); nil until it is first read.
@@ -244,6 +254,17 @@ type _PyRuntimeState struct {
 	// interpreters share (C's process-global _globals,
 	// interpqueuesmodule.go).
 	interpqueues interpqueues_globals
+
+	// interpchannels is the same of the _interpchannels module
+	// (interpchannelsmodule.go).
+	interpchannels interpchannels_globals
+
+	// uuid is the generator of time-based UUIDs of the _uuid module
+	// (uuidmodule.go).
+	uuid uuid_time_state
+
+	// syslog is the state of the syslog module (syslogmodule.go).
+	syslog syslog_state
 }
 
 // _PyRuntimeState_Init sets runtime to the state of a run that has not
@@ -388,13 +409,10 @@ func _Py_LegacyLocaleDetected(runtime *_PyRuntimeState, warn int) int {
 			}
 		}
 
-		/* On non-Windows systems, the C locale is considered a legacy locale */
-		/* XXX (ncoghlan): some platforms (notably Mac OS X) don't appear to treat
-		 *                 the POSIX locale as a simple alias for the C locale, so
-		 *                 we may also want to check for that explicitly.
-		 */
+		/* On non-Windows systems, the C and POSIX locales are considered
+		   legacy locales */
 		ctype_loc := runtime.setlocale(LC_CTYPE, nil)
-		if ctype_loc != nil && *ctype_loc == "C" {
+		if ctype_loc != nil && (*ctype_loc == "C" || *ctype_loc == "POSIX") {
 			return 1
 		}
 		return 0
@@ -530,26 +548,18 @@ func _Py_SetLocaleFromEnv(runtime *_PyRuntimeState, category lc_category) *strin
 	return runtime.setlocale(category, &empty)
 }
 
-// lc_category is a category of the C library's locale (<locale.h>): the
-// start-up sets LC_ALL and LC_CTYPE. orochi: the values of the C
-// libraries differ, and these are not theirs.
+// lc_category is a category of the C library's locale (<locale.h>), whose
+// values are the platform files' (libc_locale_darwin.go and the others).
 type lc_category int
-
-const (
-	LC_ALL lc_category = iota
-	LC_CTYPE
-)
 
 // setlocale is setlocale(category, locale) of the C library (locale nil:
 // NULL, to query the locale) for the run of runtime: it returns the name
 // of the locale, or nil when it cannot set it. orochi: CPython's locale
-// is the process's. orochi emulates the LC_CTYPE locale of the C library
-// (fileutils.go, setlocale_LC_CTYPE) for each run: its runtime state's
-// until its interpreter has one of its own (fileutils.go's
-// libc_current_ctype), which is set from the environment again, as
-// _PyPreConfig_Write left it. LC_ALL sets the LC_CTYPE locale (where
-// setlocale(LC_ALL, "") would fail because another category's locale is
-// not there, it sets it anyway: the other categories are not emulated),
+// is the process's. orochi emulates the locale of the C library for each
+// run: this is the LC_CTYPE locale of its start-up (fileutils.go,
+// setlocale_LC_CTYPE), which libc_locale.go's locale of the run starts
+// with. LC_ALL sets the LC_CTYPE locale (where setlocale(LC_ALL, "") would
+// fail because another category's locale is not there, it sets it anyway),
 // and only LC_CTYPE is queried.
 func (runtime *_PyRuntimeState) setlocale(category lc_category, locale *string) *string {
 	if locale == nil {
@@ -839,8 +849,8 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 		return status
 	}
 
-	// orochi: _PyObject_InitState, _PyMem_init_obmalloc and
-	// _PyTraceMalloc_Init: see the top of the file.
+	// orochi: _PyObject_InitState and _PyMem_init_obmalloc: see the top of
+	// the file; _PyTraceMalloc_Init: see tracemalloc.go.
 
 	tstate := _PyThreadState_New(interp, _PyThreadState_WHENCE_INIT)
 	if tstate == nil {
@@ -894,6 +904,11 @@ func pycore_init_types(tstate *ThreadState) PyStatus {
 	interp.commonConsts[CONSTANT_ASSERTIONERROR] = typeValue(PyExc_AssertionError)
 	interp.commonConsts[CONSTANT_NOTIMPLEMENTEDERROR] = typeValue(PyExc_NotImplementedError)
 	interp.commonConsts[CONSTANT_BUILTIN_TUPLE] = typeValue(&PyTuple_Type)
+	interp.commonConsts[CONSTANT_BUILTIN_LIST] = typeValue(&PyList_Type)
+	interp.commonConsts[CONSTANT_BUILTIN_SET] = typeValue(&PySet_Type)
+	for i, v := range commonConstantValues() {
+		interp.commonConsts[CONSTANT_NONE+i] = v
+	}
 
 	return _PyStatus_OK()
 }
@@ -952,6 +967,12 @@ func _PyImport_InitDefaultImportFunc(ts *ThreadState, interp *Interpreter) int {
 		return -1
 	}
 	interp.importFunc = import_func // IMPORT_FUNC(interp)
+
+	// Get the __lazy_import__ function
+	if PyDict_GetItemStringRef(ts, interp.builtins.value(), "__lazy_import__", &import_func) <= 0 {
+		return -1
+	}
+	importsOf(interp).lazyImportFunc = import_func // LAZY_IMPORT_FUNC(interp)
 	return 0
 }
 
@@ -1263,13 +1284,23 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 			return _PyStatus_ERR("can't initialize signals")
 		}
 	}
+	if tstate.interp.ceval.gil.idle == nil {
+		// orochi: a run without signals (idlegc.go).
+		idle_start(tstate, nil)
+	}
 
-	// orochi: _PyTraceMalloc_Start and the perf trampoline: see the top
-	// of the file.
+	// orochi: the call of _PyTraceMalloc_Start is after init_sys_streams,
+	// as it can print a line; the perf trampoline: see the top of the file.
 
 	status = init_sys_streams(tstate)
 	if _PyStatus_EXCEPTION(status) {
 		return status
+	}
+
+	if is_main_interp && config.Tracemalloc != 0 {
+		if tracemalloc_start_at_init(tstate, config.Tracemalloc) < 0 {
+			return _PyStatus_ERR("can't start tracemalloc")
+		}
 	}
 
 	// orochi: not where the _io module is not built (see the top of the
@@ -1322,6 +1353,18 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 			return status
 		}
 	}
+
+	// Initialize lazy imports based on configuration. Do this after site
+	// module is imported to avoid circular imports during startup.
+	if config.LazyImports == 0 {
+		return _PyStatus_ERR("PyConfig.lazy_imports=0 is not supported")
+	}
+	if config.LazyImports == 1 {
+		if PyImport_SetLazyImportsMode(tstate, PyImport_LAZY_ALL) < 0 {
+			return _PyStatus_ERR("failed to set lazy imports mode")
+		}
+	}
+	// If config->lazy_imports == -1, use the default mode, no change needed.
 
 	if is_main_interp {
 		if !MS_WINDOWS {
@@ -1824,6 +1867,124 @@ func resolve_final_tstate(runtime *_PyRuntimeState, tstate *ThreadState) *Thread
 	return main_tstate
 }
 
+// interp_has_threads reports whether a thread of the threading module that
+// is not a daemon still runs in interp. The caller holds the head lock.
+func interp_has_threads(interp *Interpreter) bool {
+	/* This needs to check for non-daemon threads only, otherwise we get stuck
+	 * in an infinite loop. */
+	if interp.threads.head.next == nil {
+		// No other threads active, easy way out.
+		return false
+	}
+
+	for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
+		if tstate.whence == _PyThreadState_WHENCE_THREADING {
+			return true
+		}
+	}
+
+	return false
+}
+
+// interp_has_pending_calls reports whether interp has pending calls.
+func interp_has_pending_calls(interp *Interpreter) bool {
+	return interp.ceval.pending.npending.Load() != 0
+}
+
+// interp_has_atexit_callbacks reports whether the atexit module of interp
+// has functions to call.
+func interp_has_atexit_callbacks(interp *Interpreter) bool {
+	return PyList_GET_SIZE(asList(interp.atexit.callbacks)) != 0
+}
+
+// runtime_has_subinterpreters reports whether runtime has an interpreter
+// besides the main one. The caller holds the head lock.
+func runtime_has_subinterpreters(runtime *_PyRuntimeState) bool {
+	return runtime.interpreters.head.next != nil ||
+		runtime.interpreters.making != 0 // orochi: interplife.go
+}
+
+// make_pre_finalization_calls waits for the threads of the threading module,
+// makes the pending calls, calls the exit functions and, with
+// subinterpreters, ends the subinterpreters, until none of them is left.
+// orochi: the finalization guards are left out (only C code takes them). C
+// stops the world and holds the mutex of the pending calls from the last
+// check until the interpreter is marked as finalizing; here the GIL, which
+// the caller does not release in between, does the first, and a pending call
+// that is added after the check is dropped, as after C's unlock.
+func make_pre_finalization_calls(tstate *ThreadState, subinterpreters bool) {
+	interp := tstate.interp
+	/* Each of these functions can start one another, e.g. a pending call
+	 * could start a thread or vice versa. To ensure that we properly clean
+	 * call everything, we run these in a loop until none of them run anything. */
+	pause := 20 * time.Microsecond
+	for round := 1; ; round++ {
+		// Wrap up existing "threading"-module-created, non-daemon threads.
+		wait_for_thread_shutdown(tstate)
+
+		// Make any remaining pending calls.
+		_Py_FinishPendingCalls(tstate)
+
+		/* The interpreter is still entirely intact at this point, and the
+		 * exit funcs may be relying on that.  In particular, if some thread
+		 * or exit func is still waiting to do an import, the import machinery
+		 * expects Py_IsInitialized() to return true.  So don't say the
+		 * runtime is uninitialized until after the exit funcs have run.
+		 * Note that Threading.py uses an exit func to do a join on all the
+		 * threads created thru it, so this also protects pending imports in
+		 * the threads created via Threading.
+		 */
+
+		_PyAtExit_Call(tstate, tstate.interp)
+
+		if subinterpreters {
+			/* Clean up any lingering subinterpreters.
+			 * Two preconditions need to be met here:
+			 * 1. This has to happen before _PyRuntimeState_SetFinalizing is
+			 *    called, or else threads might get prematurely blocked.
+			 * 2. The world must not be stopped, as finalizers can run.
+			 */
+			finalize_subinterpreters(tstate)
+		}
+
+		HEAD_LOCK(interp.runtime)
+		has_subinterpreters := subinterpreters && runtime_has_subinterpreters(interp.runtime)
+		has_threads := interp_has_threads(interp)
+		should_continue := has_threads ||
+			interp_has_atexit_callbacks(interp) ||
+			interp_has_pending_calls(interp) ||
+			has_subinterpreters
+		HEAD_UNLOCK(interp.runtime)
+
+		if !should_continue {
+			break
+		}
+
+		// orochi: C's loop has no other end: an exit function whose thread
+		// registers it again keeps the process running. The end of a Go
+		// program's interpreter must not depend on the code that ran in it:
+		// it stops here once the context of the finalization is done, when
+		// the interrupt ends what the functions above run (cancel.go), or
+		// after the rounds that the program allows.
+		if c := tstate.cancel; c != nil && c.stage.Load() != cancelNone {
+			break
+		}
+		if limit := interp.runtime.finalizationRounds; limit > 0 && round >= limit {
+			break
+		}
+
+		// orochi: when threading is no longer in sys.modules, nothing above
+		// waits for the thread that still runs, and C's loop spins with the
+		// GIL that the thread needs to end. Release it for a moment.
+		if has_threads {
+			_PyThreadState_Detach(tstate)
+			time.Sleep(pause)
+			_PyThreadState_Attach(tstate)
+			pause = min(2*pause, time.Millisecond)
+		}
+	}
+}
+
 // _Py_Finalize ends the run of runtime: it waits for the threading
 // module's threads, calls the exit functions, ends the subinterpreters,
 // flushes the standard streams, clears the modules and the interpreter.
@@ -1845,34 +2006,8 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	// Block some operations.
 	tstate.interp.finalizing = 1
 
-	// Wrap up existing "threading"-module-created, non-daemon threads.
-	wait_for_thread_shutdown(tstate)
-
-	// Make any remaining pending calls.
-	_Py_FinishPendingCalls(tstate)
-
-	/* The interpreter is still entirely intact at this point, and the
-	 * exit funcs may be relying on that.  In particular, if some thread
-	 * or exit func is still waiting to do an import, the import machinery
-	 * expects Py_IsInitialized() to return true.  So don't say the
-	 * runtime is uninitialized until after the exit funcs have run.
-	 * Note that Threading.py uses an exit func to do a join on all the
-	 * threads created thru it, so this also protects pending imports in
-	 * the threads created via Threading.
-	 */
-
-	_PyAtExit_Call(tstate, tstate.interp)
-	tstate.interp.fin.idle.stop(tstate) // orochi: dropped_idle.go
-
-	/* Clean up any lingering subinterpreters.
-
-	   Two preconditions need to be met here:
-
-	    - This has to happen before _PyRuntimeState_SetFinalizing is
-	      called, or else threads might get prematurely blocked.
-	    - The world must not be stopped, as finalizers can run.
-	*/
-	finalize_subinterpreters(tstate)
+	make_pre_finalization_calls(tstate, true /*subinterpreters*/)
+	idle_stop(tstate) // orochi: idlegc.go
 
 	// orochi: the copies of show_ref_count, dump_refs, dump_refs_file and
 	// malloc_stats: see the top of the file.
@@ -1984,7 +2119,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 
 	/* Disable tracemalloc after all Python objects have been destroyed,
 	   so it is possible to use tracemalloc in objects destructor. */
-	// orochi: _PyTraceMalloc_Fini: see the top of the file.
+	// orochi: _PyTraceMalloc_Fini: see tracemalloc.go.
 
 	/* Finalize any remaining import state */
 	// XXX Move these up to where finalize_modules() is currently.
@@ -2005,6 +2140,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	// finalizers find the interpreter cleared, as CPython's find it while
 	// the interpreter is cleared, before it is deleted.
 	finalizeLiveObjects(tstate, 0)
+	dbm_fini(tstate)
 
 	// orochi: Go's collector frees the interpreter and its thread state,
 	// which this detaches and removes, once nothing refers to them.
@@ -2169,6 +2305,14 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	}
 
 	// orochi: the watchers: see above.
+}
+
+// PyThreadState_LimitFinalization makes the finalization of the run of ts
+// repeat the wait for the threads, the exit functions and the pending calls,
+// which can start one another, at most rounds times (orochi's: for a Go
+// program that closes an interpreter; 0 is no limit).
+func PyThreadState_LimitFinalization(ts *ThreadState, rounds int) {
+	ts.interp.runtime.finalizationRounds = rounds
 }
 
 // Py_FinalizeEx ends the run of the interpreter of ts (see _Py_Finalize).
@@ -2427,14 +2571,9 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	interp.ending = true
 	HEAD_UNLOCK(interp.runtime)
 
-	// Wrap up existing "threading"-module-created, non-daemon threads.
-	wait_for_thread_shutdown(tstate)
+	make_pre_finalization_calls(tstate, false /*subinterpreters*/)
+	idle_stop(tstate) // orochi: idlegc.go
 
-	// Make any remaining pending calls.
-	_Py_FinishPendingCalls(tstate)
-
-	_PyAtExit_Call(tstate, tstate.interp)
-	tstate.interp.fin.idle.stop(tstate) // orochi: dropped_idle.go
 	// orochi: _PyEval_StopTheWorldAll, and _PyEval_StartTheWorldAll
 	// below, do nothing with the GIL: they stop the world of the
 	// free-threaded build.
@@ -2465,6 +2604,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	finalize_interp_clear(tstate)
 	// orochi: see above.
 	finalizeLiveObjects(tstate, 0)
+	dbm_fini(tstate)
 	finalize_interp_delete(tstate, tstate.interp)
 }
 
@@ -2800,13 +2940,15 @@ func _Py_FatalError_PrintExc(tstate *ThreadState) int {
 /* Print fatal error message and abort */
 
 // fatal_error_dump_runtime writes the state of runtime to fd.
-func fatal_error_dump_runtime(fd io.Writer, runtime *_PyRuntimeState) {
+func fatal_error_dump_runtime(fd io.Writer, runtime *_PyRuntimeState, interp *Interpreter) {
 	putsNoraise(fd, "Python runtime state: ")
 	finalizing := _PyRuntimeState_GetFinalizing(runtime)
 	if finalizing != nil {
 		putsNoraise(fd, "finalizing (tstate=0x")
 		putsNoraise(fd, fmt.Sprintf("%016x", uintptr(unsafe.Pointer(finalizing))))
 		putsNoraise(fd, ")")
+	} else if interp != nil && interp.finalizing != 0 {
+		putsNoraise(fd, "finalizing")
 	} else if runtime.initialized != 0 {
 		putsNoraise(fd, "initialized")
 	} else if runtime.coreInitialized != 0 {
@@ -2885,7 +3027,7 @@ func fatal_error_tstate(runtime *_PyRuntimeState, tstate *ThreadState, interp *I
 		putsNoraise(fd, "\n")
 	}
 
-	fatal_error_dump_runtime(fd, runtime)
+	fatal_error_dump_runtime(fd, runtime, interp)
 
 	if has_tstate_and_gil {
 		/* If an exception is set, print the exception with its traceback */
@@ -2903,7 +3045,9 @@ func fatal_error_tstate(runtime *_PyRuntimeState, tstate *ThreadState, interp *I
 	   This function already did its best to display a traceback.
 	   Disable faulthandler to prevent writing a second traceback
 	   on abort(). */
-	_PyFaulthandler_Fini(interp)
+	if has_tstate_and_gil {
+		_PyFaulthandler_Fini(interp)
+	}
 
 	/* Check if the current Python thread hold the GIL */
 	if has_tstate_and_gil {
@@ -2958,6 +3102,22 @@ func Py_ExitStatusException(runtime *_PyRuntimeState, status PyStatus) int {
 	}
 }
 
+// handle_thread_shutdown_exception marks the "threading" threads as
+// daemon threads and reports the exception of threading._shutdown().
+// orochi: C stops the world; Go holds the head lock, as the other users of
+// the list of thread states do.
+func handle_thread_shutdown_exception(tstate *ThreadState) {
+	interp := tstate.interp
+	HEAD_LOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		if t.whence == _PyThreadState_WHENCE_THREADING {
+			t.whence = _PyThreadState_WHENCE_THREADING_DAEMON
+		}
+	}
+	HEAD_UNLOCK(interp)
+	PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
+}
+
 // Wait until threading._shutdown completes, provided
 // the threading module was imported in the first place.
 // The shutdown routine will wait until all non-daemon
@@ -2966,14 +3126,14 @@ func wait_for_thread_shutdown(tstate *ThreadState) {
 	threading := PyImport_GetModule(tstate, _Py_ID.threading.value())
 	if threading.IsNULL() {
 		if PyErr_Occurred(tstate) != nil {
-			PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
+			handle_thread_shutdown_exception(tstate)
 		}
 		/* else: threading not imported */
 		return
 	}
 	result := PyObject_CallMethodNoArgs(tstate, threading, _Py_ID._shutdown.value())
 	if result.IsNULL() {
-		PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
+		handle_thread_shutdown_exception(tstate)
 	}
 }
 

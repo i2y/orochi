@@ -1,7 +1,7 @@
 // The wcsftime of the C library of linux, which Modules/timemodule.c of
-// CPython 3.14.6 calls. It is written from POSIX (strftime() in the System
+// CPython 3.15.3 calls. It is written from POSIX (strftime() in the System
 // Interfaces), the manual page strftime(3), and the results of
-// time.strftime in CPython on Ubuntu 24.04 for each combination of
+// time.strftime in CPython 3.15.3 on Ubuntu 24.04 for each combination of
 // flags, width, modifier and conversion.
 //
 // A conversion is a "%", flags, a width, a modifier (E or O) and a
@@ -15,8 +15,8 @@
 //   - What is no conversion, or one that does not take the modifier, stays
 //     as it is written, and is padded as a text.
 //
-// The LC_TIME locale is C's (CPython sets LC_CTYPE only), so the modifiers
-// change nothing.
+// orochi: the LC_TIME locale of linux is always C's (libc_locale_linux.go),
+// so the modifiers change nothing.
 
 package vm
 
@@ -81,7 +81,7 @@ func (w *strftime_writer) text(s string, spec strftime_spec) {
 // zone writes the name of a time zone, which a struct_time can give in the
 // encoding of the LC_CTYPE locale, padded to the width of spec.
 func (w *strftime_writer) zone(s string, spec strftime_spec) {
-	if isASCIIString(s) {
+	if is_all_ascii(s) {
 		w.text(s, spec)
 		return
 	}

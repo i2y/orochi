@@ -13,6 +13,7 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 // The Python side of the differential tests. It is astjson.py's protocol,
@@ -120,7 +121,7 @@ func modeName(mode int) string {
 
 func parseGoSource(data []byte, filename string, mode int, flags *PyCompilerFlags, asFile bool) (ast.ModTy, *pyerr.Exception, []string) {
 	var warnings []string
-	opts := &ParserOptions{Warn: func(category, msg, file string, lineno int) *pyerr.Exception {
+	opts := &ParserOptions{Warn: func(category, msg, file string, lineno int, module any) *pyerr.Exception {
 		warnings = append(warnings, category+"\x00"+msg+"\x00"+fmt.Sprint(lineno))
 		return nil
 	}}
@@ -134,6 +135,13 @@ func parseGoSource(data []byte, filename string, mode int, flags *PyCompilerFlag
 		return nil, pyerr.New(PyExc_SyntaxError, "source code string cannot contain null bytes"), warnings
 	}
 	m, e := ParseString(data, filename, mode, flags, opts)
+	if e == nil {
+		// compile() with PyCF_ONLY_AST checks the future features of the
+		// tree after the parse (_PyCompile_AstPreprocess, Python/compile.c).
+		if _, e = symtable.PyFutureFromAST(m, filename); e != nil {
+			m = nil
+		}
+	}
 	return m, e, warnings
 }
 
@@ -400,8 +408,9 @@ func TestFileTokenizerDiagnostics(t *testing.T) {
 		}
 		gotJSON, _ := json.Marshal(got)
 		wantJSON, _ := json.Marshal(want[i])
-		if string(gotJSON) != string(wantJSON) {
-			t.Errorf("%s:\n got %s\nwant %s", names[i], gotJSON, wantJSON)
+		if string(gotJSON) == string(wantJSON) {
+			continue
 		}
+		t.Errorf("%s:\n got %s\nwant %s", names[i], gotJSON, wantJSON)
 	}
 }

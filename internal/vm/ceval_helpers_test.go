@@ -8,7 +8,7 @@ import (
 )
 
 // The differential tests of ceval_helpers.go and intrinsics.go run Python
-// code in CPython 3.14 (runCPython) that reaches each helper through the
+// code in CPython 3.15 (runCPython) that reaches each helper through the
 // statement or call that uses it, and call the helper itself in orochi on
 // the same values, comparing the lines both print.
 
@@ -705,7 +705,7 @@ def imf(stmt):
     try:
         ns = {}
         exec(stmt, ns)
-        return repr(ns['v'])
+        return repr(ns['v'].__name__)
     except ImportError as e:
         return f"ImportError: {e} name={e.name!r} path={e.path!r} name_from={e.name_from!r}"
 `
@@ -721,7 +721,7 @@ def imf(stmt):
 				PyErr_SetRaisedException(ts, exc)
 				return raisedOutcome(t, ts) + attrs
 			}
-			return reprOf(t, ts, v)
+			return reprOf(t, ts, mustOK(t, ts, PyObject_GetAttrString(ts, v, "__name__")))
 		}
 	}
 	cevalDiff(t, src, []cevalCase{
@@ -848,13 +848,11 @@ def an1():
 		}},
 		{"ck2()", func() string {
 			PyErr_SetString(ts, PyExc_AttributeError, "'int' object has no attribute 'keys'")
-			_PyEval_FormatKwargsError(ts, intType, MakeInt(5))
+			_PyEval_FormatKwargsError(ts, intType, MakeInt(5), NULL)
 			return raisedOutcome(t, ts)
 		}},
 		{"ck3()", func() string {
-			key := mustOK(t, ts, PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), _Py_ID.base.value()))
-			PyErr_SetRaisedException(ts, key)
-			_PyEval_FormatKwargsError(ts, intType, newDict().value())
+			_PyEval_FormatKwargsError(ts, intType, newDict().value(), _Py_ID.base.value())
 			return raisedOutcome(t, ts)
 		}},
 		{"aw1()", func() string { return valueOutcome(t, ts, _PyEval_GetAwaitable(ts, MakeInt(5), 0)) }},

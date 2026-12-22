@@ -50,7 +50,7 @@ eval:
 			continue
 
 		case bytecode.OpLoadConst:
-			regStore(regs, in.A, code.coConsts.ObItem[in.B])
+			regStore(regs, in.A, code.consts[in.B])
 			if in.Flags&bytecode.InstrFlagFusedNext != 0 {
 				next := instrAt(instrs, pc+1)
 				if next.Op == bytecode.OpAdd || next.Op == bytecode.OpSubtract {
@@ -114,7 +114,7 @@ eval:
 			continue
 
 		case bytecode.OpAddConst, bytecode.OpSubtractConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			if lhs := regs[in.B]; lhs.isSmallInt() && c.isSmallInt() {
 				a, b := lhs.smallInt(), c.smallInt()
@@ -137,7 +137,7 @@ eval:
 			continue
 
 		case bytecode.OpMultiplyConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			lhs := regs[in.B]
 			if lhs.O == floatObject && c.O == floatObject {
@@ -169,7 +169,7 @@ eval:
 			continue
 
 		case bytecode.OpGetItemConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			container := regs[in.B]
 			if c.isSmallInt() && Py_TYPE(container) == &PyList_Type {
@@ -189,7 +189,7 @@ eval:
 
 		case bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst,
 			bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst:
-			c := code.coConsts.ObItem[in.C&0xffff]
+			c := code.consts[in.C&0xffff]
 			regStore(regs, in.C>>16, c)
 			lhs := regs[in.B]
 			if !lhs.isSmallInt() || !c.isSmallInt() {
@@ -647,7 +647,7 @@ eval:
 				truth = PyList_GET_SIZE(asList(cond)) != 0
 			case Py_TYPE(cond) == &PyTuple_Type:
 				truth = PyTuple_GET_SIZE(asTuple(cond)) != 0
-			case Py_TYPE(cond) == &PyDict_Type:
+			case Py_TYPE(cond) == &PyDict_Type, Py_TYPE(cond) == &PyFrozenDict_Type:
 				truth = asDict(cond).maUsed != 0
 			default:
 				return frame, pc + 1, regs
@@ -719,13 +719,13 @@ eval:
 						default:
 							chr = rune(*(*uint32)(unsafe.Add(data, 4*i)))
 						}
-						if chr < 256 {
+						if uint32(chr) < 256 {
 							regs[in.A] = latin1[chr].value()
 							pc++
 							continue
 						}
 					}
-				} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
+				} else if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type {
 					// BINARY_OP_SUBSCR_DICT for a non-negative int, whose hash
 					// is its value, in a table of mixed keys of up to 128
 					// slots: dictProbeIndices without the calls. A miss, a key
@@ -765,19 +765,21 @@ eval:
 						}
 					}
 				}
-			} else if tp := Py_TYPE(container); key.O.ObType == &PyUnicode_Type && tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
-				// BINARY_OP_SUBSCR_DICT for a str whose hash is known, in a
-				// table of str keys of up to 128 slots: unicodekeys_lookup_unicode
-				// without the calls, which compares the text of a key of the
-				// same hash itself when it is short (a call of memequal would
-				// cost every instruction its registers). A miss, a long key and
-				// every other table are the driver's. A dict subclass is
-				// probed as the int key's case says.
+			} else if tp := Py_TYPE(container); key.O.ObType == &PyUnicode_Type && (tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type) {
+				// BINARY_OP_SUBSCR_DICT for a str, in a table of str keys of
+				// up to 128 slots: unicodekeys_lookup_unicode without the
+				// calls, which compares the text of a key of the same hash
+				// itself when it is short (a call of memequal would cost every
+				// instruction its registers). A miss, a long key and every
+				// other table are the driver's, and so is a str with no hash
+				// yet: no key of a table has the hash -1, so the probe ends at
+				// an empty slot. A dict subclass is probed as the int key's
+				// case says.
 				if !slotIs(&tp.MpSubscript, dict_subscript) {
 					break
 				}
 				dk := asDict(container).maKeys
-				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
+				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
 					indices, ents := dk.dkIndices8, dk.dkEntries
 					mask := uint(len(indices) - 1)
 					i, perturb := uint(ks.hash)&mask, uint(ks.hash)
@@ -838,10 +840,17 @@ eval:
 				// dict_ass_sub does for it.
 				// orochi: the dict of a type changes through insertdict
 				// (typeDictWrite).
-				if !slotIs(&tp.MpAssSubscript, dict_ass_sub) || asDict(container).maOwner != nil {
+				mp := asDict(container)
+				if !slotIs(&tp.MpAssSubscript, dict_ass_sub) || mp.maOwner != nil {
 					break
 				}
-				dk := asDict(container).maKeys
+				// A lazy import object over an entry of a watched dict
+				// invalidates its caches (dictLazyStoreMustInvalidate): the
+				// driver's.
+				if mp.maVersion&dictLazyWatch != 0 && Py_TYPE(value) == lazyImportType {
+					break
+				}
+				dk := mp.maKeys
 				if key.O == smallIntObject {
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
 						indices, ents := dk.dkIndices8, dk.dkEntries
@@ -868,7 +877,7 @@ eval:
 						}
 					}
 				} else if key.O.ObType == &PyUnicode_Type {
-					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
+					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
 						indices, ents := dk.dkIndices8, dk.dkEntries
 						mask := uint(len(indices) - 1)
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
@@ -913,7 +922,7 @@ eval:
 			// entry, decides. The driver decides on any key whose comparison
 			// needs a call, and on every other container and key.
 			key, container := regs[in.B], regs[in.C]
-			if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
+			if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 || tp == &PyFrozenDict_Type {
 				// A dict subclass whose sq_contains is dict's (defaultdict,
 				// OrderedDict) answers as PyDict_Contains does for it.
 				if !slotIs(&tp.SqContains, PyDict_Contains) {
@@ -1122,7 +1131,7 @@ eval:
 					default:
 						chr = rune(*(*uint32)(unsafe.Add(data, 4*index)))
 					}
-					if chr < 256 {
+					if uint32(chr) < 256 {
 						it.it_index = index + 1
 						next = latin1[chr].value()
 					} else {
@@ -1218,42 +1227,38 @@ eval:
 				gen := _PyGen_CAST(iter)
 				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
 					genFrame := &gen.giIframe
+					if gen.giDetached {
+						genFrame = genFrame.previous
+					}
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
-					genPC := genFrame.instrPtr
-					if gen.giFrameState != FRAME_CREATED {
-						genPC++
-					}
+					genPC := genFrame.instrPtr + 1
+					created := gen.giFrameState == FRAME_CREATED
 					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
-					// pending, or an instrumentation to look at, is for the
-					// driver, except for a resumption after a yield from.
+					// pending is for the driver, except for a resumption after a
+					// yield from. INSTRUMENTED_RESUME has no such exception: with
+					// a tool's events on, the driver fires PY_RESUME after every
+					// yield. (With none, the instructions are the plain ones.)
 					enter := !ts.entryBreaker()
-					if !enter {
-						periodic := genPC == 0
-						if genPC > 0 {
+					if !enter && !ts.monitoringActive {
+						periodic := created
+						if !created {
 							prev := instrAt(genInstrs, genPC-1)
-							// instrBaseOp, open coded: a call here would leave the
-							// one call region evalFast is allowed (DESIGN.md).
-							baseOp := prev.Op
-							if baseOp == opMonitoring {
-								baseOp = genCode.coMonitoring.generic[genPC-1].Op
-							}
-							periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
+							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 						}
 						enter = !periodic
 					}
 					if enter {
-						if gen.giFrameState != FRAME_CREATED {
-							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
+						if !created {
+							yieldInstr := instrAt(genInstrs, genPC-1)
 							regStore(genFrame.localsplus, yieldInstr.A, Py_None)
-							genFrame.instrPtr = genPC
 						}
+						genFrame.instrPtr = genPC
 						gen.giFrameState = FRAME_EXECUTING
 						gen.giExcState.previous = ts.excInfo
 						ts.excInfo = &gen.giExcState
 						frame.instrPtr = pc
 						genFrame.previous = frame
-						genFrame.isEntry = false
 						frame = genFrame
 						ts.currentFrame = frame
 						ts.pyRecursionRemaining--
@@ -1261,8 +1266,8 @@ eval:
 						instrs = genInstrs
 						regs = frame.localsplus
 						pc = genPC
-						if pc == 0 && len(instrs) != 0 && instrAt(instrs, 0).Op == bytecode.OpNop {
-							pc = 1
+						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
+							pc++
 						}
 						continue
 					}
@@ -1289,12 +1294,21 @@ eval:
 					continue
 				}
 				regs[in.A] = next
+				// The store of the loop's variable, which follows in most
+				// loops, is done here too: with a turn of its own, it read
+				// the register while the store above was still on its way to
+				// memory, and the next instructions, which use the register
+				// for values of other types, waited for both.
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					regs[store.A] = next
+					pc++
+				}
 				pc++
 				continue
 			}
 		case bytecode.OpYield:
-			gen := frame.gen
-			if gen != nil && !frame.isEntry {
+			if frame.gen != nil && !frame.isEntry {
+				gen := runningGen(ts)
 				parent := frame.previous
 				if parent != nil {
 					parentCode := asCode(parent.fExecutable)
@@ -1335,46 +1349,42 @@ eval:
 				gen := _PyGen_CAST(receiver)
 				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
 					genFrame := &gen.giIframe
+					if gen.giDetached {
+						genFrame = genFrame.previous
+					}
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
-					genPC := genFrame.instrPtr
-					if gen.giFrameState != FRAME_CREATED {
-						genPC++
-					}
+					genPC := genFrame.instrPtr + 1
+					created := gen.giFrameState == FRAME_CREATED
 					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
-					// pending, or an instrumentation to look at, is for the
-					// driver, except for a resumption after a yield from.
+					// pending is for the driver, except for a resumption after a
+					// yield from. INSTRUMENTED_RESUME has no such exception: with
+					// a tool's events on, the driver fires PY_RESUME after every
+					// yield. (With none, the instructions are the plain ones.)
 					enter := !ts.entryBreaker()
-					if !enter {
-						periodic := genPC == 0
-						if genPC > 0 {
+					if !enter && !ts.monitoringActive {
+						periodic := created
+						if !created {
 							prev := instrAt(genInstrs, genPC-1)
-							// instrBaseOp, open coded: a call here would leave the
-							// one call region evalFast is allowed (DESIGN.md).
-							baseOp := prev.Op
-							if baseOp == opMonitoring {
-								baseOp = genCode.coMonitoring.generic[genPC-1].Op
-							}
-							periodic = baseOp == bytecode.OpYield && prev.Flags&1 == 0
+							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 						}
 						enter = !periodic
 					}
 					if enter {
-						if gen.giFrameState != FRAME_CREATED {
+						if !created {
 							v := regs[in.A]
 							if v.IsNULL() {
 								v = Py_None
 							}
-							yieldInstr := instrAt(genInstrs, genFrame.instrPtr)
+							yieldInstr := instrAt(genInstrs, genPC-1)
 							regStore(genFrame.localsplus, yieldInstr.A, v)
-							genFrame.instrPtr = genPC
 						}
+						genFrame.instrPtr = genPC
 						gen.giFrameState = FRAME_EXECUTING
 						gen.giExcState.previous = ts.excInfo
 						ts.excInfo = &gen.giExcState
 						frame.instrPtr = pc
 						genFrame.previous = frame
-						genFrame.isEntry = false
 						frame = genFrame
 						ts.currentFrame = frame
 						ts.pyRecursionRemaining--
@@ -1382,8 +1392,8 @@ eval:
 						instrs = genInstrs
 						regs = frame.localsplus
 						pc = genPC
-						if pc == 0 && len(instrs) != 0 && instrAt(instrs, 0).Op == bytecode.OpNop {
-							pc = 1
+						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
+							pc++
 						}
 						continue
 					}
@@ -1395,17 +1405,17 @@ eval:
 			c := &code.coCaches[pc]
 			hit := false
 			var v Value
-			if Is(frame.fLocals, frame.fGlobals.value()) && Py_TYPE(frame.fLocals) == &PyDict_Type {
+			if Is(frame.fLocals, frame.fGlobals.value()) && (Py_TYPE(frame.fLocals) == &PyDict_Type || Py_TYPE(frame.fLocals) == &PyFrozenDict_Type) {
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 							v, hit = entry.meValue, true
 						}
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
 					frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
 				}
@@ -1421,8 +1431,8 @@ eval:
 			ns := frame.fLocals
 			if PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
-				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						entry.meValue = value
 						pc++
 						continue
@@ -1437,14 +1447,14 @@ eval:
 			hit := false
 			if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 				if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 						v, hit = entry.meValue, true
 					}
 				}
 			} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 				cacheBuiltins(c) == frame.fBuiltins &&
 				frame.fGlobals.maVersion == c.version && frame.fBuiltins.maVersion == c.auxVersion {
-				if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 					v, hit = entry.meValue, true
 				}
 			}
@@ -1462,8 +1472,8 @@ eval:
 		case bytecode.OpStoreGlobal:
 			name := code.coNames.ObItem[in.B]
 			mp, c, value := frame.fGlobals, &code.coCaches[pc], regs[in.A]
-			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-				if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
+			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
+				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
 					entry.meValue = value
 					pc++
 					continue
@@ -1573,9 +1583,8 @@ eval:
 					code = callcode
 					instrs = code.code
 					regs = frame.localsplus
-					pc = frame.instrPtr
 					ts.pyRecursionRemaining--
-					pc = skipInitialNop(instrs, pc)
+					pc = int(code.coEntry) // skipInitialNop(simpleFrame.instrPtr), which is 0
 					continue
 				}
 			}
@@ -1673,9 +1682,8 @@ eval:
 					code = callcode
 					instrs = code.code
 					regs = frame.localsplus
-					pc = frame.instrPtr
 					ts.pyRecursionRemaining--
-					pc = skipInitialNop(instrs, pc)
+					pc = int(code.coEntry) // skipInitialNop(newFrame.instrPtr), which is 0
 					continue
 				}
 			}
@@ -1714,7 +1722,7 @@ eval:
 					n = PyTuple_GET_SIZE(asTuple(arg))
 				case &PyUnicode_Type:
 					n = PyUnicode_GET_LENGTH(asStr(arg))
-				case &PyDict_Type:
+				case &PyDict_Type, &PyFrozenDict_Type:
 					n = asDict(arg).maUsed
 				default:
 					fastLen = false
@@ -1813,7 +1821,7 @@ eval:
 						parentPC := parent.instrPtr
 						parentInstr := instrAt(parentInstrs, parentPC)
 						if parentInstr.Op == bytecode.OpSend || parentInstr.Op == bytecode.OpForIter {
-							gen := frame.gen
+							gen := runningGen(ts)
 							ts.pyRecursionRemaining++
 							gen.giFrameState = FRAME_CLEARED
 							ts.excInfo = gen.giExcState.previous
@@ -1902,7 +1910,7 @@ eval:
 					} else if ce.kind == cacheModuleAttr && PyModule_CheckExact(obj) && ce.owner.is(unsafe.Pointer(obj.O)) {
 						// LOAD_ATTR_MODULE
 						if mp := asModule(obj).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == ce.shapeOrBuiltins {
-							if entry := cacheDictEntry(ce); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+							if entry := cacheDictEntry(ce); entry != nil && entry.meKey.O == code.coNames.ObItem[in.C].O {
 								attr, hit = entry.meValue, true
 							}
 						}
@@ -1915,7 +1923,7 @@ eval:
 					if l := tp.layout; l.dictOffset != 0 {
 						if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
 							if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-								if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.C]) && !ep.meValue.IsNULL() {
+								if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.C].O {
 									attr, hit = ep.meValue, true
 								}
 							}
@@ -1969,7 +1977,7 @@ eval:
 			tp := Py_TYPE(owner)
 			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && c.owner.is(unsafe.Pointer(owner.O)) {
 				if mp := asModule(owner).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, code.coNames.ObItem[in.C]) {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == code.coNames.ObItem[in.C].O {
 						meth, hit = entry.meValue, true
 					}
 				}
@@ -2029,7 +2037,7 @@ eval:
 						if l := tp.layout; l.dictOffset != 0 {
 							if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), l.dictOffset)); mp != nil {
 								if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-									if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.C]) && !ep.meValue.IsNULL() {
+									if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.C].O {
 										meth, hit = ep.meValue, true
 									}
 								}
@@ -2143,7 +2151,7 @@ eval:
 							if l := tp.layout; l.dictOffset != 0 {
 								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 									if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-										if ep := &dk.dkEntries[ce.index]; Is(ep.meKey, code.coNames.ObItem[in.B]) && !ep.meValue.IsNULL() {
+										if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.B].O && (mp.maVersion&dictLazyWatch == 0 || Py_TYPE(value) != lazyImportType) {
 											ep.meValue = value
 											stored = true
 										}
@@ -2223,7 +2231,7 @@ eval:
 				truth = PyList_GET_SIZE(asList(v)) != 0
 			case Py_TYPE(v) == &PyTuple_Type:
 				truth = PyTuple_GET_SIZE(asTuple(v)) != 0
-			case Py_TYPE(v) == &PyDict_Type:
+			case Py_TYPE(v) == &PyDict_Type, Py_TYPE(v) == &PyFrozenDict_Type:
 				truth = asDict(v).maUsed != 0
 			default:
 				fast = false
@@ -2248,7 +2256,7 @@ eval:
 				n = PyTuple_GET_SIZE(asTuple(v))
 			case &PyUnicode_Type:
 				n = PyUnicode_GET_LENGTH(asStr(v))
-			case &PyDict_Type:
+			case &PyDict_Type, &PyFrozenDict_Type:
 				n = asDict(v).maUsed
 			default:
 				fast = false

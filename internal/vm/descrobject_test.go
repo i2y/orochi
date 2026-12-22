@@ -1,7 +1,7 @@
 package vm
 
 // Tests of descrobject.go. The first ones run Python programs that use the
-// descriptor types with orochi and with CPython 3.14, whose outputs must be
+// descriptor types with orochi and with CPython 3.15, whose outputs must be
 // the same; the last ones call the descriptors of a type defined here
 // through the C API.
 
@@ -639,8 +639,6 @@ show("mp == {'a': 1}", lambda: mp == {'a': 1})
 show("mp != d", lambda: mp != d)
 show("mp == mp", lambda: mp == mp)
 show("mp == MP(dict(d))", lambda: mp == MP(dict(d)))
-show("mp < mp", lambda: mp < mp)
-show("mp < d", lambda: mp < d)
 show("hash(mp)", lambda: hash(mp))
 show("mp['a'] = 3", lambda: mp.__setitem__('a', 3))
 def setitem():
@@ -1131,4 +1129,28 @@ func TestDescrCAPIErrors(t *testing.T) {
 func init() {
 	registerStaticType(&descrTestType)
 	registerStaticType(&descrTestSubType)
+}
+
+// TestDescrMappingProxyOrder315 is the ordering comparison of mappingproxy
+// of 3.15: richcompare forwards only == and != to the mapping, so <, <=, >
+// and >= are the type errors of mappingproxy itself.
+func TestDescrMappingProxyOrder315(t *testing.T) {
+	checkDescrProgram(t, `MP = type(type.__dict__)
+d = {'a': 1, 'b': 2}
+mp = MP(d)
+show("mp < mp", lambda: mp < mp)
+show("mp < d", lambda: mp < d)
+show("mp <= mp", lambda: mp <= mp)
+show("mp > mp", lambda: mp > mp)
+show("mp >= d", lambda: mp >= d)
+show("d < mp", lambda: d < mp)
+show("mp == d", lambda: mp == d)
+show("mp != d", lambda: mp != d)
+fd = frozendict(d)
+mpf = MP(fd)
+show("mpf == fd", lambda: mpf == fd)
+show("mpf == d", lambda: mpf == d)
+show("mp == fd", lambda: mp == fd)
+show("mpf < mpf", lambda: mpf < mpf)
+`)
 }

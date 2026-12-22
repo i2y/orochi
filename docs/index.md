@@ -6,7 +6,7 @@ hide:
 
 # orochi
 
-**Python 3.14, written in pure Go.** orochi is one binary with the standard library inside. It needs no cgo and no installed Python. Use it in two ways:
+**Python 3.15, written in pure Go.** orochi is one binary with the standard library inside. It needs no cgo and no installed Python. Use it in two ways:
 
 - as a `python3` command;
 - as a library that Go programs embed, to run Python inside them.
@@ -16,9 +16,9 @@ hide:
     ```console
     $ go install github.com/i2y/orochi/cmd/orochi@latest
     $ orochi -c 'import sys; print(sys.version)'
-    3.14.6 (orochi v0.10.5) [Go go1.27.5]
+    3.15.3 (orochi v0.11.0) [Go go1.27.5]
     $ orochi
-    Python 3.14.6 (orochi v0.10.5) [Go go1.27.5] on darwin
+    Python 3.15.3 (orochi v0.11.0) [Go go1.27.5] on darwin
     Type "help", "copyright", "credits" or "license" for more information.
     >>> 6 * 7
     42
@@ -44,7 +44,7 @@ hide:
 
     ---
 
-    Copy one file of about 60 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there. Type `orochi` alone for CPython 3.14's interactive prompt, with colors, completion and history.
+    Copy one file of about 66 MB, standard library included, to any Mac or Linux machine and run `orochi script.py`. Nothing else needs to be installed there. Type `orochi` alone for CPython 3.15's interactive prompt, with colors, completion and history.
 
     [:lucide-arrow-right: Install and run](start/install.md) · [:lucide-arrow-right: The interactive prompt](guide/command.md#the-interactive-prompt)
 
@@ -101,7 +101,7 @@ hide:
 **Not a fit (yet):**
 
 - Packages with C extensions: NumPy, pandas, lxml and the like. orochi runs pure Python only, and `import numpy` fails with `ModuleNotFoundError`. A Go translation of NumPy is on the [roadmap](project/roadmap.md).
-- A drop-in replacement for CPython everywhere. orochi follows CPython 3.14.6 closely, and CPython's own test suites mostly pass, but not everything works yet. See [Compatibility](reference/compatibility.md).
+- A drop-in replacement for CPython everywhere. orochi follows CPython 3.15.3 closely, and CPython's own test suites mostly pass, but not everything works yet. See [Compatibility](reference/compatibility.md).
 
 !!! note "Status"
     orochi is young. The Go API may still change between versions. macOS on Apple silicon and Linux are the tested platforms.

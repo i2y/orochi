@@ -1,4 +1,4 @@
-// Ordered Dictionary object implementation: CPython 3.14's
+// Ordered Dictionary object implementation: CPython 3.15's
 // Objects/odictobject.c, with the argument parsing of
 // Objects/clinic/odictobject.c.h.
 //
@@ -374,7 +374,7 @@ func odict_or(ts *ThreadState, left, right Value) Value {
 		type_ = Py_TYPE(right)
 		other = left
 	}
-	if !PyDict_Check(other) {
+	if !PyAnyDict_Check(other) {
 		return Py_NotImplemented
 	}
 	new := PyObject_CallOneArg(ts, typeValue(type_), left)
@@ -725,9 +725,14 @@ func OrderedDict_copy_impl(ts *ThreadState, od Value) Value {
 		return NULL
 	}
 
+	/* The loop body may run arbitrary Python code which could mutate od
+	   (gh-148660); detect that the same way __eq__ does. */
+	state := odp.odState
+
 	if PyODict_CheckExact(od) {
 		for node := odp.odFirst; node != nil; node = node.next {
 			key := node.key
+			hash := node.hash
 			value := _odictnode_VALUE(ts, node, odp)
 			if value.IsNULL() {
 				if PyErr_Occurred(ts) == nil {
@@ -735,8 +740,11 @@ func OrderedDict_copy_impl(ts *ThreadState, od Value) Value {
 				}
 				return NULL
 			}
-			if _PyODict_SetItem_KnownHash_LockHeld(ts, odCopy, key, value, node.hash) != 0 {
+			if _PyODict_SetItem_KnownHash_LockHeld(ts, odCopy, key, value, hash) != 0 {
 				return NULL
+			}
+			if odp.odState != state {
+				goto mutated
 			}
 		}
 	} else {
@@ -748,9 +756,17 @@ func OrderedDict_copy_impl(ts *ThreadState, od Value) Value {
 			if PyObject_SetItem(ts, odCopy, node.key, value) != 0 {
 				return NULL
 			}
+			if odp.odState != state {
+				goto mutated
+			}
 		}
 	}
 	return odCopy
+
+mutated:
+	PyErr_SetString(ts, PyExc_RuntimeError,
+		"OrderedDict mutated during iteration")
+	return NULL
 }
 
 /* __reversed__() */
@@ -874,7 +890,7 @@ const odict_doc = "Dictionary that remembers insertion order"
 /* tp_richcompare */
 
 func odict_richcompare(ts *ThreadState, v, w Value, op int) Value {
-	if !PyODict_Check(v) || !PyDict_Check(w) {
+	if !PyODict_Check(v) || !PyAnyDict_Check(w) {
 		return Py_NotImplemented
 	}
 
@@ -1303,8 +1319,8 @@ func mutablemapping_add_pairs(ts *ThreadState, self, pairs Value) int {
 
 func mutablemapping_update_arg(ts *ThreadState, self, arg Value) int {
 	res := 0
-	if PyDict_CheckExact(arg) {
-		items := PyDict_Items(arg)
+	if PyAnyDict_CheckExact(arg) {
+		items := PyDict_Items(ts, arg)
 		if items.IsNULL() {
 			return -1
 		}
@@ -1373,7 +1389,7 @@ func mutablemapping_update(ts *ThreadState, self Value, args *TupleObject, kwarg
 
 	// now handle kwargs
 	if kwargs != nil && PyDict_GET_SIZE(kwargs) != 0 {
-		items := PyDict_Items(kwargs.value())
+		items := PyDict_Items(ts, kwargs.value())
 		if items.IsNULL() {
 			return NULL
 		}

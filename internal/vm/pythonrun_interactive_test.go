@@ -17,7 +17,7 @@ import (
 
 // Tests of the interactive loop (pythonrun_interactive.go). TestInteractive
 // runs command lines that reach the loop, with their input as standard
-// input, in-process with py_BytesMain and with CPython 3.14 as a process
+// input, in-process with py_BytesMain and with CPython 3.15 as a process
 // (runPymainCases): standard input is not a terminal for either, so both
 // run the basic REPL, which reads with PyOS_StdioReadline in CPython.
 // TestInteractiveAPI calls PyRun_InteractiveOneFlags,
@@ -149,16 +149,12 @@ func TestInteractive(t *testing.T) {
 			stdin: "import sys\nclass S:\n  @property\n  def encoding(self): raise ValueError\n\nsys.stdin = S()\nx = '\xc3\xa9'\nx\n"},
 		{name: "stdin None", args: qi, env: startup,
 			stdin: "import sys\nsys.stdin = None\nx = '\xc3\xa9'\nx\n"},
+
+		// Errors that the parser and the compiler raise.
 		{name: "invalid UTF-8 without an encoding", args: qi, env: startup,
 			stdin: "import sys\nsys.stdin = None\nx = \"\xe9\"\n"},
-
-		// What differs, for a reason outside the loop.
 		{name: "from __future__ import braces", args: qi, env: startup,
-			stdin:   "from __future__ import braces\n",
-			differs: "the parser (_PyPegen_checked_future_import in action_helpers.go) raises the SyntaxError of an unknown future feature, with the file name of the input and no text, where CPython's compiler raises it (future.c), with the file name of the statement's code and the text that the loop sets",
-			want: pymainResult{"", ">>> excepthook: SyntaxError ('not a chance',)\n" +
-				"   'not a chance' <stdin> 1 24 None 1 30\n" +
-				">>> \n", 0}},
+			stdin: "from __future__ import braces\n"},
 	}
 	runPymainCases(t, python, progname, cases)
 }

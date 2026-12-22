@@ -1,11 +1,11 @@
 // Translates Modules/_opcode.c and Modules/clinic/_opcode.c.h of CPython
-// 3.14.6: the built-in module _opcode, over the opcode metadata of
+// 3.15.3: the built-in module _opcode, over the opcode metadata of
 // Include/internal/pycore_opcode_metadata.h (zopcode_metadata.go, made by
 // scripts/opcodemetagen) and the stack-effect functions of Python/flowgraph.c.
 //
-// orochi: orochi has no specializing or tier-2 interpreter, so
-// ENABLE_SPECIALIZATION and ENABLE_SPECIALIZATION_FT are 0 and get_executor
-// always raises the RuntimeError of a build without executors. Py_STATS is
+// orochi: orochi does not specialize CPython's instructions and has no tier 2,
+// so ENABLE_SPECIALIZATION is 0 and get_executor always raises the
+// RuntimeError of a build without executors. Py_STATS is
 // off, as in CPython's ordinary builds, so get_specialization_stats() is None.
 
 package vm
@@ -67,8 +67,10 @@ func get_stack_effects(opcode, oparg, jump int, effects *stack_effects) int {
 		// Specialized instructions are not supported.
 		return -1
 	}
-	popped := _PyOpcode_num_popped(opcode, oparg)
-	pushed := _PyOpcode_num_pushed(opcode, oparg)
+	// orochi: the two functions compute with C's int; a Go int is wider, so
+	// oparg * 2 of BUILD_MAP is cut to 32 bits here.
+	popped := int(int32(_PyOpcode_num_popped(opcode, oparg)))
+	pushed := int(int32(_PyOpcode_num_pushed(opcode, oparg)))
 	if popped < 0 || pushed < 0 {
 		return -1
 	}
@@ -831,18 +833,11 @@ var opcode_functions = []PyMethodDef{
 	{MlName: "get_special_method_names", MlMeth: methNoargs(_opcode_get_special_method_names), MlFlags: METH_NOARGS, MlDoc: _opcode_get_special_method_names__doc__},
 }
 
-// orochi: orochi has no specializing interpreter (DESIGN.md: no inline
-// caches yet), so these build constants are 0.
-const (
-	ENABLE_SPECIALIZATION    = 0
-	ENABLE_SPECIALIZATION_FT = 0
-)
+// orochi: 0, as the instructions that dis shows are never specialized.
+const ENABLE_SPECIALIZATION = 0
 
 func _opcode_exec(ts *ThreadState, m Value) int {
 	if PyModule_AddIntConstant(ts, m, "ENABLE_SPECIALIZATION", ENABLE_SPECIALIZATION) < 0 {
-		return -1
-	}
-	if PyModule_AddIntConstant(ts, m, "ENABLE_SPECIALIZATION_FT", ENABLE_SPECIALIZATION_FT) < 0 {
 		return -1
 	}
 	return 0

@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -218,37 +217,6 @@ print(toks[0][4] is toks[1][4], toks[0][4] is toks[3][4], toks[3][4] is toks[4][
 print(list(it), next(it, "default"))
 `
 
-// tokenizeRun runs src as the __main__ code of a new interpreter,
-// initialized as newInitializedThreadState initializes one, whose
-// sys.modules has the _tokenize module, and returns what it writes to its
-// standard output and error.
-//
-// The module is put in sys.modules because the import system cannot import
-// a built-in module until importlib is set up (_PyImport_InitCore).
-func tokenizeRun(t *testing.T, src string) string {
-	t.Helper()
-	var out strings.Builder
-	var config PyConfig
-	PyConfig_InitIsolatedConfig(&config)
-	config.Stdin = strings.NewReader("")
-	config.Stdout = &out
-	config.Stderr = &out
-	config.WriteBytecode = 0
-	ts, status := Py_InitializeFromConfig(&config)
-	if _PyStatus_EXCEPTION(status) {
-		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, out.String())
-	}
-	module := mustOK(t, ts, PyInit__tokenize(ts))
-	if PyDict_SetItemString(ts, PyImport_GetModuleDict(ts).value(), "_tokenize", module) < 0 {
-		t.Fatalf("sys.modules['_tokenize']: %s", formatExceptionForPanic(ts))
-	}
-	PyRun_SimpleStringFlags(ts, []byte(src), nil)
-	if Py_FinalizeEx(ts) < 0 {
-		t.Errorf("Py_FinalizeEx failed")
-	}
-	return out.String()
-}
-
 // TestTokenizeModule runs programs that call _tokenize.TokenizerIter with
 // orochi and with CPython and compares their output.
 func TestTokenizeModule(t *testing.T) {
@@ -262,12 +230,7 @@ func TestTokenizeModule(t *testing.T) {
 		{"invalid identifier bytes", `run("\u20ac = '\U0001f600' + x\n", extra_tokens=False)` + "\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			src := tokenizeTestPrelude + c.src
-			want := runCPython(t, src)
-			got := tokenizeRun(t, src)
-			if got != want {
-				t.Errorf("output differs:\n%s", lineDiff(got, want))
-			}
+			checkSameAsCPython(t, tokenizeTestPrelude+c.src)
 		})
 	}
 }

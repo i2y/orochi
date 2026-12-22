@@ -286,7 +286,8 @@ const (
 	// MemoryError). Int operations: Add, Subtract, Multiply (and their
 	// in-place forms) of two ints; FloorDivide of the most negative int64
 	// by -1; Power with a non-negative exponent; Lshift; Negative of the
-	// most negative int64; abs() of it.
+	// most negative int64; abs() of it; LoadConst of the result of such an
+	// operation of constants, which the compiler has folded.
 	StopIntOverflow
 	// StopZeroDivisor: the divisor (register C of TrueDivide,
 	// FloorDivide, Remainder and their in-place forms) is zero: int 0,

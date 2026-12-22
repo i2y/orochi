@@ -1,5 +1,5 @@
 // Translates Python/_contextvars.c and Python/clinic/_contextvars.c.h of
-// CPython 3.14.6: the _contextvars module, which the contextvars module
+// CPython 3.15.3: the _contextvars module, which the contextvars module
 // imports. Its types are the static types of context.go.
 
 package vm

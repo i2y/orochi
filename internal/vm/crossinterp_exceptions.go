@@ -1,4 +1,4 @@
-// Translates Python/crossinterp_exceptions.h of CPython 3.14.6: the
+// Translates Python/crossinterp_exceptions.h of CPython 3.15.3: the
 // exception types of the cross-interpreter API (InterpreterError and
 // InterpreterNotFoundError, static, and NotShareableError, a heap type of
 // each interpreter) and the functions that raise NotShareableError.

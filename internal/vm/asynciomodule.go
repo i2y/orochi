@@ -1,30 +1,24 @@
 // Modules/_asynciomodule.c and Modules/clinic/_asynciomodule.c.h of
-// CPython 3.14.6: the _asyncio module, translated function by function.
+// CPython 3.15.3: the _asyncio module, translated function by function.
 //
 // orochi: how this differs from CPython:
 //   - Reference counting, the free list of future iterators, critical
 //     sections (orochi has a GIL), the deallocators and the GC traversal
 //     and clearing functions disappear. Go's collector owns the objects.
-//     tp_finalize is translated and assigned, but never runs: finalize.go
-//     does not register futures and tasks (DESIGN.md, "Finalization"), so
-//     "Task was destroyed but it is pending!" and the "exception was
-//     never retrieved" log are not made.
+//     finalize_asyncio.go finds the tasks that died pending and the
+//     futures that died with an exception nobody retrieved, for which
+//     CPython's deallocators call tp_finalize.
 //   - CPython's llist_node of a task is a separate node here. The
-//     per-thread list heads refer to nodes strongly, but a node refers to
-//     its task weakly: an embedded node would otherwise make every
-//     registered task immortal, where CPython's list holds borrowed
+//     per-thread list heads refer to nodes strongly. A node refers to its
+//     task strongly until the first collection of Go's, and then weakly
+//     (finalize_asyncio.go), where CPython's list holds borrowed
 //     references. Nodes are reused per interpreter.
 //   - The debug offsets of the free-threaded build and the stop-the-world
 //     pauses are left out. The GIL serializes the task lists.
-//   - PyType_FromMetaclass has no general translation yet;
-//     asyncio_type_from_spec translates the steps that the four type specs
-//     of this module take, as typevarobject_type_from_spec does for
-//     typing's types.
 
 package vm
 
 import (
-	"strings"
 	"unsafe"
 	"weak"
 )
@@ -61,6 +55,9 @@ type FutureObj struct {
 	FutAwaitedByIsSet bool
 	FutLogTb          bool
 	FutBlocking       bool
+	// FutRecord is the future's entry of finalizerState.futures, if it has
+	// one (orochi's).
+	FutRecord *futureRecord
 
 	dict        *DictObject
 	weakreflist *weakrefList
@@ -238,12 +235,25 @@ func get_asyncio_state_by_def(ts *ThreadState, self Value) *asyncio_state {
 
 /* ----- per-thread task lists (pycore_llist.h, over orochi's nodes) */
 
-// asyncioTaskNode is a node of a per-thread task list. task is weak so
-// that registration itself does not keep a task alive (see the header).
+// asyncioTaskNode is a node of a per-thread task list. It refers to its task
+// with young until a collection of Go's ends the task's youth, and then with
+// task and report (finalize_asyncio.go), which do not keep the task alive.
 type asyncioTaskNode struct {
-	next *asyncioTaskNode
-	prev *asyncioTaskNode
-	task weak.Pointer[Object]
+	next   *asyncioTaskNode
+	prev   *asyncioTaskNode
+	young  *Object
+	task   weak.Pointer[Object]
+	report *taskReport
+	// seq is the number of the task in the order of creation.
+	seq uint64
+}
+
+// object returns the task of node, or nil when Go has collected it.
+func (node *asyncioTaskNode) object() *Object {
+	if node.young != nil {
+		return node.young
+	}
+	return node.task.Value()
 }
 
 func asyncioLListInit(head *asyncioTaskNode) {
@@ -296,102 +306,22 @@ func asyncioTaskNodeFor(ts *ThreadState, obj *Object) *asyncioTaskNode {
 	} else {
 		node = &asyncioTaskNode{}
 	}
-	node.task = weak.Make(obj)
+	node.young = obj
+	fs := &interp.fin
+	fs.nextSeq++
+	node.seq = fs.nextSeq
+	fs.armSentinel(ts)
 	return node
 }
 
 // asyncioTaskNodeRelease returns node to the interpreter's free list.
 func asyncioTaskNodeRelease(ts *ThreadState, node *asyncioTaskNode) {
+	node.young = nil
 	node.task = weak.Pointer[Object]{}
+	node.report = nil
 	node.prev = nil
 	node.next = ts.interp.asyncioTaskNodeFree
 	ts.interp.asyncioTaskNodeFree = node
-}
-
-/* ----- heap types from this module's specs */
-
-// asyncio_type_spec describes one type spec of _asyncio.
-type asyncio_type_spec struct {
-	name      string
-	basicsize int
-	flags     uint64
-	slots     func(t *TypeObject)
-	layout    *layout
-	base      *TypeObject
-}
-
-// asyncio_type_from_spec returns the heap type of spec, as
-// PyType_FromMetaclass(NULL, module, spec, base) does. orochi: the steps
-// that these four specs take; see typevarobject_type_from_spec.
-func asyncio_type_from_spec(ts *ThreadState, module Value, spec *asyncio_type_spec) *TypeObject {
-	s := spec.name
-	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-		s = spec.name[i+1:]
-	}
-	htName := asStr(PyUnicode_FromString(s))
-
-	baseValue := typeValue(&PyBaseObject_Type)
-	if spec.base != nil {
-		baseValue = typeValue(spec.base)
-	}
-	bases := asTuple(PyTuple_Pack(baseValue))
-
-	metaclass := _PyType_CalculateMetaclass(ts, &PyType_Type, bases)
-	if metaclass == nil {
-		return nil
-	}
-	base := best_base(ts, bases)
-	if base == nil {
-		return nil
-	}
-
-	basicsize := spec.basicsize
-	if basicsize == 0 {
-		basicsize = base.TpBasicsize
-	}
-
-	resValue := PyType_GenericAlloc(ts, metaclass, 0)
-	if resValue.IsNULL() {
-		return nil
-	}
-	typ := asType(resValue)
-	typ.TpFlags = spec.flags | Py_TPFLAGS_HEAPTYPE
-	typ.HtModule = module
-	typ.TpBase = base
-	typ.TpBases = bases
-	typ.HtQualname = htName
-	typ.HtName = htName
-	typ.TpName = spec.name
-	typ.TpBasicsize = basicsize
-	typ.TpItemsize = 0
-	spec.slots(typ)
-	if spec.name == "_asyncio.Future" {
-		typ.TpVectorcall = asyncioFutureVectorcall
-	} else if spec.name == "_asyncio.Task" {
-		typ.TpVectorcall = asyncioTaskVectorcall
-	}
-	typ.layout = spec.layout
-	typ.TpWeaklistoffset = 0
-	typ.TpDictoffset = 0
-
-	if PyType_Ready(ts, typ) < 0 {
-		return nil
-	}
-
-	dict := lookup_tp_dict(ts, typ)
-	if typ.TpDoc != "" {
-		doc := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
-		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), doc) < 0 {
-			return nil
-		}
-	}
-	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-		modname := PyUnicode_FromString(spec.name[:i])
-		if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), modname) != 0 {
-			return nil
-		}
-	}
-	return typ
 }
 
 /* ----- helpers of Future and Task */
@@ -494,8 +424,8 @@ func future_ensure_alive(ts *ThreadState, fut *FutureObj) int {
 	return 0
 }
 
-// ENSURE_FUTURE_ALIVE returns from the calling wrapper when fut is not
-// initialized (CPython's macro).
+// ensure_future_alive_value is the test of the macro ENSURE_FUTURE_ALIVE:
+// false, with an exception set, when fut is not initialized.
 func ensure_future_alive_value(ts *ThreadState, fut *FutureObj) bool {
 	return future_ensure_alive(ts, fut) == 0
 }
@@ -506,6 +436,21 @@ func register_task(ts *ThreadState, task *TaskObj) {
 	}
 	node := asyncioTaskNodeFor(ts, valueOf(task).O)
 	asyncioLListInsertTail(&ts.asyncioTasksHead, node)
+	task.TaskNode = node
+}
+
+// track_unscheduled_task tracks task, which is pending and never runs, for
+// the message of its finalizer (finalize_asyncio.go), without registering it.
+func track_unscheduled_task(ts *ThreadState, task *TaskObj) {
+	if task.TaskNode != nil {
+		return
+	}
+	head := &ts.interp.fin.unscheduled
+	if head.next == nil {
+		asyncioLListInit(head)
+	}
+	node := asyncioTaskNodeFor(ts, valueOf(task).O)
+	asyncioLListInsertTail(head, node)
 	task.TaskNode = node
 }
 
@@ -523,25 +468,6 @@ func unregister_task(ts *ThreadState, task *TaskObj) {
 	// orochi: the GIL serializes the list; there is no free-threaded
 	// stop-the-world case.
 	unregister_task_safe(ts, task)
-}
-
-// prune_dead_task_nodes removes nodes whose tasks Go has collected. It is
-// orochi's counterpart of the nodes disappearing with their borrowed task.
-// The nodes are unlinked, not put back on the free list: Go clears a weak
-// pointer before a finalizer could resurrect its object, and a resurrected
-// task would release its node (TaskNode) a second time. Only tasks dropped
-// while pending get here; finished tasks unregister themselves.
-func prune_dead_task_nodes(ts *ThreadState, head *asyncioTaskNode) {
-	if head.next == nil {
-		return
-	}
-	for node := head.next; node != head; {
-		next := node.next
-		if node.task.Value() == nil {
-			asyncioLListRemove(node)
-		}
-		node = next
-	}
 }
 
 func future_schedule_callbacks(ts *ThreadState, state *asyncio_state, fut *FutureObj) int {
@@ -585,6 +511,11 @@ func future_schedule_callbacks(ts *ThreadState, state *asyncio_state, fut *Futur
 }
 
 func future_init(ts *ThreadState, fut *FutureObj, loop Value) int {
+	if !fut.FutLoop.IsNULL() {
+		PyErr_Format(ts, PyExc_RuntimeError, "%T object is already initialized", valueOf(fut))
+		return -1
+	}
+
 	fut.FutLoop = NULL
 	fut.FutCallback0 = NULL
 	fut.FutContext0 = NULL
@@ -725,7 +656,7 @@ func future_set_exception(ts *ThreadState, state *asyncio_state, fut *FutureObj,
 	if future_schedule_callbacks(ts, state, fut) == -1 {
 		return NULL
 	}
-	fut.FutLogTb = true
+	futureExceptionSet(ts, fut)
 	return Py_None
 }
 
@@ -761,7 +692,7 @@ func future_get_result(ts *ThreadState, state *asyncio_state, fut *FutureObj, re
 		PyErr_SetString(ts, asType(state.asyncioInvalidStateError), "Result is not set.")
 		return -1
 	}
-	fut.FutLogTb = false
+	futureExceptionRetrieved(ts, fut)
 	if !fut.FutException.IsNULL() {
 		tb := fut.FutExceptionTb
 		if tb.IsNULL() {
@@ -807,7 +738,7 @@ func future_add_done_callback(ts *ThreadState, state *asyncio_state, fut *Future
 }
 
 func future_cancel(ts *ThreadState, state *asyncio_state, fut *FutureObj, msg Value) Value {
-	fut.FutLogTb = false
+	futureExceptionRetrieved(ts, fut)
 	if fut.FutState != STATE_PENDING {
 		return Py_False
 	}
@@ -951,7 +882,7 @@ func _asyncio_Future_exception_impl(ts *ThreadState, self *FutureObj, cls *TypeO
 		return NULL
 	}
 	if !self.FutException.IsNULL() {
-		self.FutLogTb = false
+		futureExceptionRetrieved(ts, self)
 		return self.FutException
 	}
 	return Py_None
@@ -1283,11 +1214,13 @@ func _asyncio_Future__asyncio_future_blocking_get(ts *ThreadState, obj Value, cl
 }
 
 func _asyncio_Future__asyncio_future_blocking_set_impl(ts *ThreadState, self *FutureObj, value Value) int {
-	if future_ensure_alive(ts, self) < 0 {
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_asyncio_future_blocking' of '%.100s' objects cannot be deleted",
+			Py_TYPE(valueOf(self)).TpName)
 		return -1
 	}
-	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+	if future_ensure_alive(ts, self) < 0 {
 		return -1
 	}
 	isTrue := PyObject_IsTrue(ts, value)
@@ -1320,7 +1253,9 @@ func _asyncio_Future__log_traceback_get(ts *ThreadState, obj Value, closure any)
 
 func _asyncio_Future__log_traceback_set_impl(ts *ThreadState, self *FutureObj, value Value) int {
 	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_log_traceback' of '%.100s' objects cannot be deleted",
+			Py_TYPE(valueOf(self)).TpName)
 		return -1
 	}
 	isTrue := PyObject_IsTrue(ts, value)
@@ -1331,7 +1266,7 @@ func _asyncio_Future__log_traceback_set_impl(ts *ThreadState, self *FutureObj, v
 		PyErr_SetString(ts, PyExc_ValueError, "_log_traceback can only be set to False")
 		return -1
 	}
-	self.FutLogTb = false
+	futureExceptionRetrieved(ts, self)
 	return 0
 }
 
@@ -1450,7 +1385,9 @@ func _asyncio_Future__cancel_message_set_impl(self *FutureObj, value Value) int 
 func _asyncio_Future__cancel_message_set(ts *ThreadState, obj, value Value, closure any) int {
 	self := castFuture(obj)
 	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_cancel_message' of '%.100s' objects cannot be deleted",
+			Py_TYPE(obj).TpName)
 		return -1
 	}
 	self.FutCancelMsg = value
@@ -1504,14 +1441,19 @@ func _asyncio_Future__make_cancelled_error(ts *ThreadState, self Value) Value {
 	return _asyncio_Future__make_cancelled_error_impl(ts, castFuture(self))
 }
 
-// FutureObj_finalize is Future's tp_finalize. orochi does not register
-// futures for finalization (DESIGN.md, "Finalization"); it is translated
-// for the type, as the other finalizers are.
+// FutureObj_finalize is Future's tp_finalize. orochi: finalize_asyncio.go
+// says when it runs.
 func FutureObj_finalize(ts *ThreadState, op Value) {
-	fut := castFuture(op)
+	future_report_exception(ts, castFuture(op), _PyType_Name(Py_TYPE(op)))
+}
+
+// future_report_exception is the body of FutureObj_finalize, for a future
+// whose message names the type typeName.
+func future_report_exception(ts *ThreadState, fut *FutureObj, typeName string) {
 	if !fut.FutLogTb {
 		return
 	}
+	op := valueOf(fut)
 	fut.FutLogTb = false
 
 	exc := PyErr_GetRaisedException(ts)
@@ -1520,7 +1462,7 @@ func FutureObj_finalize(ts *ThreadState, op Value) {
 		goto finally
 	}
 	{
-		message := PyUnicode_FromFormat(ts, "%s exception was never retrieved", _PyType_Name(Py_TYPE(op)))
+		message := PyUnicode_FromFormat(ts, "%s exception was never retrieved", typeName)
 		if message.IsNULL() {
 			goto finally
 		}
@@ -1582,10 +1524,9 @@ func FutureIter_am_send_lock_held(ts *ThreadState, it *futureiterobject, result 
 	fut := it.future
 	*result = NULL
 	if fut == nil {
-		// orochi: close() and throw() clear the iterator's future. Calling
-		// am_send after them dereferences NULL in CPython 3.14.6; do not
-		// reproduce that crash.
-		PyErr_SetString(ts, PyExc_RuntimeError, "FutureIter is closed")
+		// close() and throw() clear the iterator's future: 3.15 ends the
+		// iteration.
+		PyErr_SetNone(ts, PyExc_StopIteration)
 		return PYGEN_ERROR
 	}
 	if fut.FutState == STATE_PENDING {
@@ -1797,6 +1738,13 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 		if self.TaskContext.IsNULL() {
 			return -1
 		}
+	} else if !PyContext_CheckExact(context) {
+		// gh-157301: the passed value must be a contextvars.Context
+		self.TaskLogDestroyPending = false
+		PyErr_Format(ts, PyExc_TypeError,
+			"a contextvars.Context was expected, got %T",
+			context)
+		return -1
 	} else {
 		self.TaskContext = context
 	}
@@ -1819,7 +1767,8 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 	self.TaskName = name
 
 	if eagerStart != 0 {
-		res := PyObject_CallMethodNoArgs(ts, loop, state.idIsRunning)
+		// gh-154695: loop may be None here, future_init() resolved it into FutLoop.
+		res := PyObject_CallMethodNoArgs(ts, self.FutLoop, state.idIsRunning)
 		if res.IsNULL() {
 			return -1
 		}
@@ -1833,6 +1782,8 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 	}
 
 	if task_call_step_soon(ts, state, self, NULL) != 0 {
+		// orochi: the task is pending, which its deallocator reports.
+		track_unscheduled_task(ts, self)
 		return -1
 	}
 	register_task(ts, self)
@@ -1907,7 +1858,9 @@ func _asyncio_Task__log_destroy_pending_get(ts *ThreadState, obj Value, closure 
 
 func _asyncio_Task__log_destroy_pending_set_impl(ts *ThreadState, self *TaskObj, value Value) int {
 	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute '_log_destroy_pending' of '%.100s' objects cannot be deleted",
+			Py_TYPE(valueOf(self)).TpName)
 		return -1
 	}
 	isTrue := PyObject_IsTrue(ts, value)
@@ -1915,6 +1868,7 @@ func _asyncio_Task__log_destroy_pending_set_impl(ts *ThreadState, self *TaskObj,
 		return -1
 	}
 	self.TaskLogDestroyPending = isTrue != 0
+	task_touch(self)
 	return 0
 }
 
@@ -2003,11 +1957,12 @@ const _asyncio_Task_cancel__doc__ = "cancel($self, /, msg=None)\n" +
 var _asyncio_Task_cancel_parser = _PyArg_Parser{keywords: []string{"msg"}, fname: "cancel"}
 
 func _asyncio_Task_cancel_impl(ts *ThreadState, self *TaskObj, msg Value) Value {
-	self.FutLogTb = false
+	futureExceptionRetrieved(ts, taskAsFuture(self))
 	if self.FutState != STATE_PENDING {
 		return Py_False
 	}
 	self.TaskNumCancelsRequested++
+	task_touch(self)
 	if !self.TaskFutWaiter.IsNULL() {
 		res := PyObject_CallMethodOneArg(ts, self.TaskFutWaiter, _Py_ID.cancel.value(), msg)
 		if res.IsNULL() {
@@ -2067,6 +2022,7 @@ const _asyncio_Task_uncancel__doc__ = "uncancel($self, /)\n" +
 func _asyncio_Task_uncancel_impl(self *TaskObj) Value {
 	if self.TaskNumCancelsRequested > 0 {
 		self.TaskNumCancelsRequested--
+		task_touch(self)
 		if self.TaskNumCancelsRequested == 0 {
 			self.TaskMustCancel = false
 		}
@@ -2240,6 +2196,7 @@ func _asyncio_Task_set_name_impl(ts *ThreadState, self *TaskObj, value Value) Va
 		}
 	}
 	self.TaskName = value
+	task_touch(self)
 	return Py_None
 }
 
@@ -2247,8 +2204,8 @@ func _asyncio_Task_set_name(ts *ThreadState, self, value Value) Value {
 	return _asyncio_Task_set_name_impl(ts, castTask(self), value)
 }
 
-// TaskObj_finalize is Task's tp_finalize. orochi never calls tp_finalize
-// yet; see FutureObj_finalize and the report.
+// TaskObj_finalize is Task's tp_finalize. orochi: finalize_asyncio.go says
+// when it runs.
 func TaskObj_finalize(ts *ThreadState, op Value) {
 	task := castTask(op)
 	if task.FutState == STATE_PENDING && task.TaskLogDestroyPending {
@@ -2351,6 +2308,7 @@ func task_step_impl(ts *ThreadState, state *asyncio_state, task *TaskObj, exc Va
 	}
 
 	task.TaskFutWaiter = NULL // Py_CLEAR
+	task_touch(task)
 
 	coro := task.TaskCoro
 	if coro.IsNULL() {
@@ -2595,6 +2553,10 @@ func task_eager_start(ts *ThreadState, state *asyncio_state, task *TaskObj) int 
 	register_task(ts, task)
 
 	if PyContext_Enter(ts, task.TaskContext) == -1 {
+		// gh-157301: a failed enter must not leave the task current and registered
+		task.TaskLogDestroyPending = false
+		swap_current_task(ts, task.FutLoop, prevtask)
+		unregister_task(ts, task)
 		return -1
 	}
 
@@ -2746,9 +2708,9 @@ var taskTypeGetset = []PyGetSetDef{
 	{Name: "_fut_waiter", Get: _asyncio_Task__fut_waiter_get},
 }
 
-var futureTypeSpec = asyncio_type_spec{
+var futureTypeSpec = PyType_Spec{
 	name:      "_asyncio.Future",
-	basicsize: int(unsafe.Sizeof(FutureObj{})),
+	basicsize: 112, // sizeof(FutureObj)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
 		Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_DICT |
 		Py_TPFLAGS_MANAGED_WEAKREF,
@@ -2761,15 +2723,16 @@ var futureTypeSpec = asyncio_type_spec{
 		t.TpInit = _asyncio_Future___init__
 		t.TpNew = PyType_GenericNew
 		t.TpFinalize = FutureObj_finalize
+		t.TpVectorcall = asyncioFutureVectorcall
 		t.AmAwait = future_new_iter
 	},
 	layout: layoutOfWeak(unsafe.Offsetof(FutureObj{}.dict),
 		func(o *FutureObj) **weakrefList { return &o.weakreflist }),
 }
 
-var taskTypeSpec = asyncio_type_spec{
+var taskTypeSpec = PyType_Spec{
 	name:      "_asyncio.Task",
-	basicsize: int(unsafe.Sizeof(TaskObj{})),
+	basicsize: 168, // sizeof(TaskObj)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
 		Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_DICT |
 		Py_TPFLAGS_MANAGED_WEAKREF,
@@ -2782,15 +2745,16 @@ var taskTypeSpec = asyncio_type_spec{
 		t.TpInit = _asyncio_Task___init__
 		t.TpNew = PyType_GenericNew
 		t.TpFinalize = TaskObj_finalize
+		t.TpVectorcall = asyncioTaskVectorcall
 		t.AmAwait = future_new_iter
 	},
 	layout: layoutOfWeak(unsafe.Offsetof(TaskObj{}.dict),
 		func(o *TaskObj) **weakrefList { return &o.weakreflist }),
 }
 
-var futureIterTypeSpec = asyncio_type_spec{
+var futureIterTypeSpec = PyType_Spec{
 	name:      "_asyncio.FutureIter",
-	basicsize: int(unsafe.Sizeof(futureiterobject{})),
+	basicsize: 24, // sizeof(futureiterobject)
 	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 	slots: func(t *TypeObject) {
 		t.TpGetattro = PyObject_GenericGetAttr
@@ -2802,9 +2766,9 @@ var futureIterTypeSpec = asyncio_type_spec{
 	layout: layoutOf[futureiterobject](0),
 }
 
-var taskStepMethWrapperTypeSpec = asyncio_type_spec{
+var taskStepMethWrapperTypeSpec = PyType_Spec{
 	name:      "_asyncio.TaskStepMethWrapper",
-	basicsize: int(unsafe.Sizeof(TaskStepMethWrapper{})),
+	basicsize: 32, // sizeof(TaskStepMethWrapper)
 	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 	slots: func(t *TypeObject) {
 		t.TpGetset = taskStepMethWrapperGetset
@@ -3198,13 +3162,13 @@ func add_one_task(ts *ThreadState, state *asyncio_state, tasks, task, loop Value
 }
 
 func add_tasks_llist(ts *ThreadState, head *asyncioTaskNode, tasks *ListObject) int {
-	prune_dead_task_nodes(ts, head)
 	if head.next == nil {
 		return 0
 	}
 	for node := head.next; node != head; node = node.next {
-		obj := node.task.Value()
+		obj := node.object()
 		if obj == nil {
+			// Its death has not been reported yet (queueDeadReports).
 			continue
 		}
 		if PyList_Append(ts, tasks.value(), objectValue(obj)) < 0 {
@@ -3344,6 +3308,18 @@ var asyncioMethods = []PyMethodDef{
 	{MlName: "all_tasks", MlMeth: methFastcallKw(_asyncio_all_tasks), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _asyncio_all_tasks__doc__},
 	{MlName: "future_add_to_awaited_by", MlMeth: methFastcall(_asyncio_future_add_to_awaited_by), MlFlags: METH_FASTCALL, MlDoc: _asyncio_future_add_to_awaited_by__doc__},
 	{MlName: "future_discard_from_awaited_by", MlMeth: methFastcall(_asyncio_future_discard_from_awaited_by), MlFlags: METH_FASTCALL, MlDoc: _asyncio_future_discard_from_awaited_by__doc__},
+	{MlName: "_clear_caches", MlMeth: methNoargs(_asyncio__clear_caches), MlFlags: METH_NOARGS, MlDoc: _asyncio__clear_caches__doc__},
+}
+
+const _asyncio__clear_caches__doc__ = "_clear_caches($module, /)\n--\n\n" +
+	"Clear internal caches. Used for internal tests."
+
+func _asyncio__clear_caches(ts *ThreadState, module Value) Value {
+	state := get_asyncio_state(ts, module)
+	if PySet_Clear(ts, state.iscoroutineTypecache) < 0 {
+		return NULL
+	}
+	return Py_None
 }
 
 func asyncioInitIDs(ts *ThreadState, state *asyncio_state) {
@@ -3482,21 +3458,19 @@ func asyncioModuleExec(ts *ThreadState, mod Value) int {
 	PyModule_SetState(mod, state)
 	asyncioInitIDs(ts, state)
 
-	state.TaskStepMethWrapperType = asyncio_type_from_spec(ts, mod, &taskStepMethWrapperTypeSpec)
+	state.TaskStepMethWrapperType = PyType_FromModuleAndSpec(ts, mod, &taskStepMethWrapperTypeSpec, nil)
 	if state.TaskStepMethWrapperType == nil {
 		return -1
 	}
-	state.FutureIterType = asyncio_type_from_spec(ts, mod, &futureIterTypeSpec)
+	state.FutureIterType = PyType_FromModuleAndSpec(ts, mod, &futureIterTypeSpec, nil)
 	if state.FutureIterType == nil {
 		return -1
 	}
-	state.FutureType = asyncio_type_from_spec(ts, mod, &futureTypeSpec)
+	state.FutureType = PyType_FromModuleAndSpec(ts, mod, &futureTypeSpec, nil)
 	if state.FutureType == nil {
 		return -1
 	}
-	taskSpec := taskTypeSpec
-	taskSpec.base = state.FutureType
-	state.TaskType = asyncio_type_from_spec(ts, mod, &taskSpec)
+	state.TaskType = PyType_FromModuleAndSpec(ts, mod, &taskTypeSpec, state.FutureType)
 	if state.TaskType == nil {
 		return -1
 	}

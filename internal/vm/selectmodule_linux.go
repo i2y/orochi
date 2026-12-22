@@ -1,6 +1,6 @@
 // The linux parts of selectmodule.go: the epoll objects (HAVE_EPOLL, with
 // HAVE_EPOLL_CREATE1) of Modules/selectmodule.c and
-// Modules/clinic/selectmodule.c.h of CPython 3.14.6; the constants that
+// Modules/clinic/selectmodule.c.h of CPython 3.15.3; the constants that
 // _select_exec adds, from the headers of linux (<limits.h>, <poll.h> and
 // <sys/epoll.h> with _GNU_SOURCE), the same on x86-64 and arm64; and the
 // C library's select, which here is written from the description of
@@ -19,6 +19,7 @@
 package vm
 
 import (
+	"encoding/binary"
 	"math"
 	"runtime"
 	"unsafe"
@@ -33,6 +34,27 @@ const PIPE_BUF = 4096
 // INFTIM: the <poll.h> of linux does not define it; the poll of
 // select_poll_poll_impl takes the -1 of the #else branch.
 const INFTIM = -1
+
+// HAVE_PPOLL: linux has ppoll(2), so 3.15's select.poll.poll takes the
+// ppoll path: no int range check of the milliseconds, and the wait is of
+// the full timeout, in nanoseconds (poll_time).
+const HAVE_PPOLL = true
+
+// poll_time is the C library's ppoll without a signal mask: poll with the
+// timeout in nanoseconds, negative for none.
+func poll_time(ts *ThreadState, fds []unix.PollFd, timeout PyTime_t) int {
+	var tsp *unix.Timespec
+	if timeout >= 0 {
+		t := unix.NsecToTimespec(int64(timeout))
+		tsp = &t
+	}
+	n, err := unix.Ppoll(fds, tsp, nil)
+	if err != nil {
+		ts.errno = posix_errno(err)
+		return -1
+	}
+	return n
+}
 
 // The macros of <poll.h>.
 const (
@@ -327,8 +349,9 @@ Further operations on the epoll object will raise an exception.
 [clinic start generated code]*/
 
 func select_epoll_close_impl(ts *ThreadState, self *pyEpoll_Object) Value {
-	ts.errno = pyepoll_internal_close(ts, self)
-	if ts.errno < 0 {
+	err := pyepoll_internal_close(ts, self)
+	if err != 0 {
+		ts.errno = err
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return NULL
 	}
@@ -462,7 +485,7 @@ func select_epoll_unregister_impl(ts *ThreadState, self *pyEpoll_Object, fd int)
 select.epoll.poll
 
     timeout as timeout_obj: object = None
-      the maximum time to wait in seconds (as float);
+      the maximum time to wait in seconds (with fractions);
       a timeout of None or -1 makes poll wait indefinitely
     maxevents: int = -1
       the maximum number of events returned; -1 means no limit
@@ -491,8 +514,9 @@ func select_epoll_poll_impl(ts *ThreadState, self *pyEpoll_Object, timeout_obj V
 		if _PyTime_FromSecondsObject(ts, &timeout, timeout_obj,
 			_PyTime_ROUND_TIMEOUT) < 0 {
 			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_SetString(ts, PyExc_TypeError,
-					"timeout must be an integer or None")
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					timeout_obj)
 			}
 			return NULL
 		}
@@ -606,8 +630,8 @@ select.epoll.__exit__
 
 func select_epoll___exit___impl(ts *ThreadState, self *pyEpoll_Object, exc_type Value,
 	exc_value Value, exc_tb Value) Value {
-	state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
-	return PyObject_CallMethodObjArgs(ts, valueOf(self), state.close)
+	// orochi: state->close in C (see selectmodule.go's header).
+	return PyObject_CallMethodObjArgs(ts, valueOf(self), _Py_ID.close.value())
 }
 
 var pyepoll_getsetlist = []PyGetSetDef{
@@ -768,9 +792,12 @@ func select_epoll_register(ts *ThreadState, self Value, args []Value, kwnames *T
 	if noptargs == 0 {
 		goto skip_optional_pos
 	}
-	eventmask = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if eventmask == math.MaxUint32 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		var buf [4]byte
+		if !pyLong_AsNativeBytesUnsigned(ts, args[1], buf[:]) {
+			goto exit
+		}
+		eventmask = binary.NativeEndian.Uint32(buf[:])
 	}
 skip_optional_pos:
 	return_value = select_epoll_register_impl(ts, pyEpoll_Object_CAST(self), fd, eventmask)
@@ -810,9 +837,12 @@ func select_epoll_modify(ts *ThreadState, self Value, args []Value, kwnames *Tup
 	if fd < 0 {
 		goto exit
 	}
-	eventmask = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if eventmask == math.MaxUint32 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		var buf [4]byte
+		if !pyLong_AsNativeBytesUnsigned(ts, args[1], buf[:]) {
+			goto exit
+		}
+		eventmask = binary.NativeEndian.Uint32(buf[:])
 	}
 	return_value = select_epoll_modify_impl(ts, pyEpoll_Object_CAST(self), fd, eventmask)
 
@@ -860,7 +890,7 @@ const select_epoll_poll__doc__ = "poll($self, /, timeout=None, maxevents=-1)\n" 
 	"Wait for events on the epoll file descriptor.\n" +
 	"\n" +
 	"  timeout\n" +
-	"    the maximum time to wait in seconds (as float);\n" +
+	"    the maximum time to wait in seconds (with fractions);\n" +
 	"    a timeout of None or -1 makes poll wait indefinitely\n" +
 	"  maxevents\n" +
 	"    the maximum number of events returned; -1 means no limit\n" +

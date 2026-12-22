@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/fileio.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/fileio.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/fileio.c.h before each function it parses
 // for: _io.FileIO, raw binary I/O over a file descriptor, on darwin and
 // linux.
@@ -70,6 +70,7 @@ type fileio struct {
 	writable   bool
 	appending  bool
 	seekable   int8 /* -1 means unknown */
+	truncate   bool
 	closefd    bool
 	finalizing bool
 	/* Stat result which was grabbed at file open, useful for optimizing common
@@ -225,6 +226,7 @@ func fileio_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictO
 	self.writable = false
 	self.appending = false
 	self.seekable = -1
+	self.truncate = false
 	self.statAtopen = nil
 	self.closefd = true
 	self.weakreflist = nil
@@ -381,6 +383,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 			}
 			rwa = 1
 			self.writable = true
+			self.truncate = true
 			flags |= unix.O_CREAT | unix.O_TRUNC
 		case 'a':
 			if rwa != 0 {
@@ -452,17 +455,40 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		if Is(opener, Py_None) {
 			collected := false
 			for {
-				// orochi: in a sandbox, a Read entry, or a Write entry for
-				// the modes that write (sandbox.go).
-				nfd, e := open_file(ts, DEFAULT_DIR_FD, name, flags, 0666)
+				var nfd int
+				var e error
+				sb := ts.interp.sandbox
+				intr := eintr_start_open(ts)
+				_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+				if sb != nil {
+					// orochi: a Read entry, or a Write entry for the modes
+					// that write (sandbox.go).
+					nfd, e = sandbox_open_intr(ts, intr, sb, name, flags, 0666)
+					if e == nil {
+						// The code's, held until the end of __init__
+						// (sandbox_fds.go).
+						sb.fds.addHeld(nfd)
+						defer sb.fds.done(nfd)
+					}
+				} else {
+					// orochi: a signal interrupts the open of a FIFO
+					// (intr_call), as EINTR does in C.
+					intr_call(ts, intr, intr_again, func() int {
+						if nfd, e = unix.Open(name, flags, 0666); e != nil {
+							ts.errno = posix_errno(e)
+							return -1
+						}
+						return nfd
+					})
+				}
 				if e != nil {
 					nfd = -1
 					ts.errno = posix_errno(e)
-				} else if sb := ts.interp.sandbox; sb != nil {
-					// The code's, held until the end of __init__
-					// (sandbox_fds.go).
-					sb.fds.addHeld(nfd)
-					defer sb.fds.done(nfd)
+				}
+				if sb == nil {
+					restore_or_close(_save, nfd) // Py_END_ALLOW_THREADS
+				} else {
+					PyEval_RestoreThread(_save)
 				}
 				self.fd = nfd
 				if self.fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
@@ -776,6 +802,9 @@ func new_buffersize(self *fileio, currentsize uint) uint {
 /*[clinic input]
 _io.FileIO.readall
 
+    cls: defining_class
+    /
+
 Read all data from the file, returned as bytes.
 
 Reads until either there is an error or read() returns size 0
@@ -787,11 +816,15 @@ EAGAIN.  If no data is available (EAGAIN is returned before bytes
 are read) returns None.
 [clinic start generated code]*/
 
-func _io_FileIO_readall(ts *ThreadState, self Value) Value {
-	return _io_FileIO_readall_impl(ts, PyFileIO_CAST(self))
+func _io_FileIO_readall(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
+	if len(args) != 0 || (kwnames != nil && len(kwnames.ObItem) != 0) {
+		PyErr_SetString(ts, PyExc_TypeError, "readall() takes no arguments")
+		return NULL
+	}
+	return _io_FileIO_readall_impl(ts, PyFileIO_CAST(self), cls)
 }
 
-func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
+func _io_FileIO_readall_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value {
 	var pos, end Py_off_t
 	// orochi: result is the memory of C's bytes object, which C fills in
 	// and resizes (a bytes object is immutable here); it becomes the
@@ -804,6 +837,10 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 	settleRead(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
+	}
+	if !self.readable {
+		state := get_io_state_by_cls(ts, cls)
+		return err_mode(ts, state, "reading")
 	}
 	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
 		return NULL
@@ -910,6 +947,39 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 	return bytesFromSlice(result)
 }
 
+// read_size_first is the size from which read_size looks at the file.
+const read_size_first = 1 << 20
+
+// read_size is the size of the memory for a read of size bytes from fd.
+// orochi: C allocates size bytes and shrinks the object afterwards, and the
+// system gives only the pages that the read fills. In Go a large array can
+// be cleared when it is made, and it counts for the pace of the collector,
+// so a program that reads a short file with a size of gigabytes (as one
+// that an archive names) would use that memory. So a large size becomes
+// what one read can return: the rest of a regular file (at least
+// read_size_first bytes, as the files of procfs have the size 0), or the
+// room of a pipe.
+func read_size(fd, size int) int {
+	if size <= read_size_first {
+		return size
+	}
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil {
+		return size
+	}
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFIFO:
+		return read_size_first
+	case unix.S_IFREG:
+		pos, err := unix.Seek(fd, 0, unix.SEEK_CUR)
+		if err != nil || pos < 0 {
+			return size
+		}
+		return min(size, max(read_size_first, int(max(st.Size-pos, 0))))
+	}
+	return size
+}
+
 /*[clinic input]
 _io.FileIO.read
     cls: defining_class
@@ -968,7 +1038,7 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 	}
 
 	if size < 0 {
-		return _io_FileIO_readall_impl(ts, self)
+		return _io_FileIO_readall_impl(ts, self, cls)
 	}
 
 	if size > _PY_READ_MAX {
@@ -979,15 +1049,14 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 	// immutable here: bytes is that memory, which becomes the bytes object
 	// (PyBytes_FromStringAndSize(NULL, size) with its errors:
 	// bufferedNewBytes in bufferedio.go).
-	bytes := bufferedNewBytes(ts, size)
-	if bytes == nil {
-		return NULL
-	}
-
 	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
+	bytes := bufferedNewBytes(ts, read_size(self.fd, size))
+	if bytes == nil {
+		return NULL
+	}
 	n = _Py_read_ex(ts, self.fd, bytes, self.regular())
 	if n == -1 {
 		/* copy errno because Py_DECREF() can indirectly modify it */
@@ -999,12 +1068,7 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 		return NULL
 	}
 
-	if n != size {
-		// _PyBytes_Resize(&bytes, n)
-		return PyBytes_FromStringAndSize(string(bytes[:n]))
-	}
-
-	return bytesFromSlice(bytes)
+	return bytesFromPart(bytes, n) // _PyBytes_Resize(&bytes, n)
 }
 
 /*[clinic input]
@@ -1314,7 +1378,11 @@ func mode_string(self *fileio) string {
 		}
 	} else if self.readable {
 		if self.writable {
-			return "rb+"
+			if self.truncate {
+				return "wb+"
+			} else {
+				return "rb+"
+			}
 		} else {
 			return "rb"
 		}
@@ -1407,7 +1475,7 @@ func _io_FileIO_isatty_open_only(ts *ThreadState, op Value) Value {
 
 var fileio_methods = []PyMethodDef{
 	{MlName: "read", MlMeth: methMethod(_io_FileIO_read), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_read__doc__},
-	{MlName: "readall", MlMeth: methNoargs(_io_FileIO_readall), MlFlags: METH_NOARGS, MlDoc: _io_FileIO_readall__doc__},
+	{MlName: "readall", MlMeth: methMethod(_io_FileIO_readall), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_readall__doc__},
 	{MlName: "readinto", MlMeth: methMethod(_io_FileIO_readinto), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_readinto__doc__},
 	{MlName: "write", MlMeth: methMethod(_io_FileIO_write), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _io_FileIO_write__doc__},
 	{MlName: "seek", MlMeth: methFastcall(_io_FileIO_seek), MlFlags: METH_FASTCALL, MlDoc: _io_FileIO_seek__doc__},
@@ -1470,6 +1538,7 @@ var PyFileIO_Type TypeObject
 func init() {
 	PyFileIO_Type = TypeObject{
 		TpName:      "_io.FileIO",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(fileio)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,

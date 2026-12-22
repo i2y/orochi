@@ -1,4 +1,4 @@
-// Translates Modules/sha3module.c of CPython 3.14.6 with
+// Translates Modules/sha3module.c of CPython 3.15.3 with
 // Modules/clinic/sha3module.c.h: the built-in module _sha3 (SHA3-224,
 // SHA3-256, SHA3-384, SHA3-512, SHAKE128 and SHAKE256), which hashlib uses
 // when it has no _hashlib (hashopenssl.go).
@@ -19,12 +19,12 @@
 //     hashes keep hashing.
 //   - The types _sha3.sha3_224, sha3_256, sha3_384, sha3_512, shake_128 and
 //     shake_256 are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE,
-//     their __dict__ has no __module__, and every _sha3 module object of
-//     every interpreter has the same types. Their Go names are SHA3_224type,
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _sha3 module object of every
+//     interpreter has the same types. Their Go names are SHA3_224type,
 //     SHA3_256type, SHA3_384type, SHA3_512type, SHAKE128type and
 //     SHAKE256type, the names of CPython's static types before they became
 //     heap types.
@@ -362,9 +362,14 @@ const _sha3_sha3_224_copy__doc__ = "copy($self, /)\n" +
 	"\n" +
 	"Return a copy of the hash object."
 
-// _sha3_sha3_224_copy is copy().
-func _sha3_sha3_224_copy(ts *ThreadState, self Value) Value {
-	return _sha3_sha3_224_copy_impl(ts, _SHA3object_CAST(self))
+// _sha3_sha3_224_copy is the parsing of copy()'s arguments that Argument
+// Clinic generates.
+func _sha3_sha3_224_copy(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
+	if builtinNargs(args, kwnames) != 0 || (kwnames != nil && len(kwnames.ObItem) != 0) {
+		PyErr_SetString(ts, PyExc_TypeError, "copy() takes no arguments")
+		return NULL
+	}
+	return _sha3_sha3_224_copy_impl(ts, _SHA3object_CAST(self), cls)
 }
 
 const _sha3_sha3_224_digest__doc__ = "digest($self, /)\n" +
@@ -417,15 +422,28 @@ func _sha3_shake_128_digest(ts *ThreadState, self Value, args []Value, kwnames *
 	return_value := NULL
 	nargs := builtinNargs(args, kwnames)
 	var argsbuf [1]Value
-	var length uint64
+	var length int
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sha3_shake_128_digest__parser,
 		1 /*minpos*/, 1 /*maxpos*/, 0 /*minkw*/, false /*varpos*/, argsbuf[:])
 	if args == nil {
 		goto exit
 	}
-	if _PyLong_UnsignedLong_Converter(ts, args[0], &length) == 0 {
-		goto exit
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[0])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		length = ival
+		if length < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"length cannot be negative")
+			goto exit
+		}
 	}
 	return_value = _sha3_shake_128_digest_impl(ts, _SHA3object_CAST(self), length)
 
@@ -449,15 +467,28 @@ func _sha3_shake_128_hexdigest(ts *ThreadState, self Value, args []Value, kwname
 	return_value := NULL
 	nargs := builtinNargs(args, kwnames)
 	var argsbuf [1]Value
-	var length uint64
+	var length int
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_sha3_shake_128_hexdigest__parser,
 		1 /*minpos*/, 1 /*maxpos*/, 0 /*minkw*/, false /*varpos*/, argsbuf[:])
 	if args == nil {
 		goto exit
 	}
-	if _PyLong_UnsignedLong_Converter(ts, args[0], &length) == 0 {
-		goto exit
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[0])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		length = ival
+		if length < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"length cannot be negative")
+			goto exit
+		}
 	}
 	return_value = _sha3_shake_128_hexdigest_impl(ts, _SHA3object_CAST(self), length)
 
@@ -576,13 +607,15 @@ error:
 /*[clinic input]
 _sha3.sha3_224.copy
 
+    cls: defining_class
+
 Return a copy of the hash object.
 [clinic start generated code]*/
 
-func _sha3_sha3_224_copy_impl(ts *ThreadState, self *SHA3object) Value {
+func _sha3_sha3_224_copy_impl(ts *ThreadState, self *SHA3object, cls *TypeObject) Value {
 	var newobj *SHA3object
 
-	if newobj = newSHA3object(Py_TYPE(valueOf(self))); newobj == nil {
+	if newobj = newSHA3object(cls); newobj == nil {
 		return NULL
 	}
 	ENTER_HASHLIB(ts, &self.hashlib_mutex)
@@ -660,7 +693,7 @@ func _sha3_sha3_224_update_impl(ts *ThreadState, self *SHA3object, data Value) V
 
 // SHA3_methods are the methods of the SHA-3 types.
 var SHA3_methods = []PyMethodDef{
-	{MlName: "copy", MlMeth: methNoargs(_sha3_sha3_224_copy), MlFlags: METH_NOARGS,
+	{MlName: "copy", MlMeth: methMethod(_sha3_sha3_224_copy), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: _sha3_sha3_224_copy__doc__},
 	{MlName: "digest", MlMeth: methNoargs(_sha3_sha3_224_digest), MlFlags: METH_NOARGS,
 		MlDoc: _sha3_sha3_224_digest__doc__},
@@ -775,57 +808,77 @@ var (
 	SHA3_512type TypeObject
 )
 
-// _SHAKE_digest returns the first digestlen bytes of the output of the
-// SHAKE object op, as bytes, or as a str of hexadecimal digits when hex is
-// not 0.
-func _SHAKE_digest(ts *ThreadState, op Value, digestlen uint64, hex int) Value {
-	var digest []byte
-	result := NULL
-	self := _SHA3object_CAST(op)
-
-	if digestlen >= (1 << 29) {
-		PyErr_SetString(ts, PyExc_ValueError, "length is too large")
-		return NULL
+// sha3_shake_check_digest_length checks that the length of a SHAKE digest
+// is below 1 << 29. It returns 0, or -1 with an exception set.
+func sha3_shake_check_digest_length(ts *ThreadState, length int) int {
+	if uint(length) >= (1 << 29) {
+		/*
+		 * Raise OverflowError to match the semantics of OpenSSL SHAKE
+		 * when the digest length exceeds the range of a 'Py_ssize_t';
+		 * the exception message will however be different in this case.
+		 */
+		PyErr_SetString(ts, PyExc_OverflowError, "digest length is too large")
+		return -1
 	}
-	digest = make([]byte, digestlen) // PyMem_Malloc(digestlen)
-
-	/* Get the raw (binary) digest value. The HACL functions errors out if:
-	 * - the algorithm is not shake -- not the case here
-	 * - the output length is zero -- we follow the existing behavior and return
-	 *   an empty digest, without raising an error */
-	if digestlen > 0 {
-		_ = Hacl_Hash_SHA3_squeeze(self.hash_state, digest, uint32(digestlen))
-	}
-	if hex != 0 {
-		result = _Py_strhex(ts, digest[:digestlen])
-	} else {
-		result = PyBytes_FromStringAndSize(string(digest[:digestlen]))
-	}
-	return result
+	return 0
 }
 
 /*[clinic input]
 _sha3.shake_128.digest
 
-    length: unsigned_long
+    length: Py_ssize_t(allow_negative=False)
 
 Return the digest value as a bytes object.
 [clinic start generated code]*/
 
-func _sha3_shake_128_digest_impl(ts *ThreadState, self *SHA3object, length uint64) Value {
-	return _SHAKE_digest(ts, valueOf(self), length, 0)
+func _sha3_shake_128_digest_impl(ts *ThreadState, self *SHA3object, length int) Value {
+	if sha3_shake_check_digest_length(ts, length) < 0 {
+		return NULL
+	}
+
+	/*
+	 * Hacl_Hash_SHA3_squeeze() fails if the algorithm is not SHAKE,
+	 * or if the length is 0. In the latter case, we follow OpenSSL's
+	 * behavior and return an empty digest, without raising an error.
+	 */
+	if length == 0 {
+		return PyBytes_FromStringAndSize("")
+	}
+
+	buffer := make([]byte, length) // PyBytesWriter_Create(length)
+
+	ENTER_HASHLIB(ts, &self.hashlib_mutex)
+	_ = Hacl_Hash_SHA3_squeeze(self.hash_state, buffer, uint32(length))
+	LEAVE_HASHLIB(&self.hashlib_mutex)
+
+	return PyBytes_FromStringAndSize(string(buffer))
 }
 
 /*[clinic input]
 _sha3.shake_128.hexdigest
 
-    length: unsigned_long
+    length: Py_ssize_t(allow_negative=False)
 
 Return the digest value as a string of hexadecimal digits.
 [clinic start generated code]*/
 
-func _sha3_shake_128_hexdigest_impl(ts *ThreadState, self *SHA3object, length uint64) Value {
-	return _SHAKE_digest(ts, valueOf(self), length, 1)
+func _sha3_shake_128_hexdigest_impl(ts *ThreadState, self *SHA3object, length int) Value {
+	if sha3_shake_check_digest_length(ts, length) < 0 {
+		return NULL
+	}
+
+	/* See _sha3_shake_128_digest_impl() for the fast path rationale. */
+	if length == 0 {
+		return PyUnicode_FromString("")
+	}
+
+	buffer := make([]byte, length) // PyMem_Malloc(length)
+
+	ENTER_HASHLIB(ts, &self.hashlib_mutex)
+	_ = Hacl_Hash_SHA3_squeeze(self.hash_state, buffer, uint32(length))
+	LEAVE_HASHLIB(&self.hashlib_mutex)
+
+	return _Py_strhex(ts, buffer)
 }
 
 // SHAKE_get_digest_size is the getter of digest_size.
@@ -851,7 +904,7 @@ var SHAKE_getseters = []PyGetSetDef{
 
 // SHAKE_methods are the methods of the SHAKE types.
 var SHAKE_methods = []PyMethodDef{
-	{MlName: "copy", MlMeth: methNoargs(_sha3_sha3_224_copy), MlFlags: METH_NOARGS,
+	{MlName: "copy", MlMeth: methMethod(_sha3_sha3_224_copy), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: _sha3_sha3_224_copy__doc__},
 	{MlName: "digest", MlMeth: methFastcallKw(_sha3_shake_128_digest), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: _sha3_shake_128_digest__doc__},
@@ -946,7 +999,8 @@ func PyInit__sha3(ts *ThreadState) Value {
 func SHA3_TYPE(type_name, type_doc string, type_methods []PyMethodDef, type_getseters []PyGetSetDef) TypeObject {
 	return TypeObject{
 		TpName:      "_sha3." + type_name,
-		TpBasicsize: 32, // sizeof(SHA3object)
+		specSlots:   true,
+		TpBasicsize: 48, // sizeof(SHA3object)
 		TpDoc:       type_doc,
 		TpMethods:   type_methods,
 		TpGetset:    type_getseters,

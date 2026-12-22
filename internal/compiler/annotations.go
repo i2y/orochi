@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: PEP 649/749 annotation
+// Translated from CPython 3.15.3 Python/codegen.c: PEP 649/749 annotation
 // scopes, deferred module and class annotations, and function annotations.
 //
 // orochi: CPython's visitors leave values on the stack. Here the value that
@@ -8,6 +8,8 @@
 package compiler
 
 import (
+	"math/big"
+
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
@@ -40,7 +42,7 @@ func (c *compiler) codegenSetupAnnotationsScope(loc location, key any, name stri
 	// .format is the sole positional-only parameter and therefore fast local 0.
 	format := int32(0)
 	limit := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, limit, 2, 0)
+	c.emitLoadConst(loc, limit, big.NewInt(2))
 	cmp := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpGt, 0, cmp, format, limit)
 	body := c.u.seq.newLabel()
@@ -278,13 +280,13 @@ func (c *compiler) codegenAnnotationsInScope(loc location, args ast.ArgumentsTy,
 		return nil
 	}
 	if args != nil {
-		// CPython's order is args, posonlyargs, vararg, kwonlyargs, kwarg, return.
-		for _, a := range args.Args {
+		// CPython 3.15's order is posonlyargs, args, vararg, kwonlyargs, kwarg, return.
+		for _, a := range args.Posonlyargs {
 			if ex := one(a.Arg, a.Annotation); ex != nil {
 				return 0, ex
 			}
 		}
-		for _, a := range args.Posonlyargs {
+		for _, a := range args.Args {
 			if ex := one(a.Arg, a.Annotation); ex != nil {
 				return 0, ex
 			}

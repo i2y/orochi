@@ -198,7 +198,7 @@ func (d logDint) big() *big.Float {
 	return v
 }
 
-// relErr returns |got - want| / |want| as a power of 2 (log2), or -Inf if exact.
+// logRelErr returns |got - want| / |want| as a power of 2 (log2), or -Inf if exact.
 func logRelErr(got, want *big.Float, scale *big.Float) float64 {
 	diff := new(big.Float).SetPrec(400).Sub(got, want)
 	if diff.Sign() == 0 {

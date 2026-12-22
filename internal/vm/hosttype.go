@@ -6,7 +6,7 @@
 // the instance (its class and its binding) before they look inside it.
 //
 // orochi: CPython has no counterpart. PyType_FromHostSpec takes the steps
-// of PyType_FromMetaclass that its spec needs, as asyncio_type_from_spec
+// of PyType_FromMetaclass that its spec needs, as PyType_FromModuleAndSpec
 // and structseq_type_from_spec do, and gives a mapping type the mixin
 // methods of _collections_abc.Mapping or MutableMapping, as a class that
 // derives from the ABC gets them.
@@ -139,7 +139,7 @@ var (
 // made from spec, or nil with an exception set.
 //
 // The type is a heap type whose base is object, made with the steps of
-// PyType_FromMetaclass(NULL, NULL, spec, NULL) (see asyncio_type_from_spec).
+// PyType_FromMetaclass(NULL, NULL, spec, NULL) (see PyType_FromModuleAndSpec).
 // Its instances have no __dict__ and no weak references. It is not
 // subclassable (no Py_TPFLAGS_BASETYPE) and is immutable
 // (Py_TPFLAGS_IMMUTABLETYPE, which also refuses __class__ assignment), and
@@ -186,7 +186,7 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 	if metaclass == nil {
 		return nil
 	}
-	base := best_base(ts, bases)
+	base := find_best_base(ts, bases)
 	if base == nil {
 		return nil
 	}

@@ -24,7 +24,7 @@ import (
 
 // Tests of the start-up and of the python command (getopt.go,
 // initconfig.go, pylifecycle.go, pymain.go): each case runs a command line
-// in-process with py_BytesMain and with CPython 3.14 as a process, with
+// in-process with py_BytesMain and with CPython 3.15 as a process, with
 // the same arguments, standard input and environment (cpytest.Env() plus
 // the case's variables), and compares their standard output, standard
 // error and exit status. CPython's program name (sys.orig_argv[0], the
@@ -44,12 +44,6 @@ type pymainCase struct {
 	// structure, when set, compares the outputs with it instead of
 	// byte for byte (-VV, whose build information differs).
 	structure func(t *testing.T, got, want pymainResult)
-
-	// differs, when set, says why orochi's run differs from CPython's;
-	// want is then what orochi gives, and the test fails when the runs
-	// stop differing, so that the entry can go.
-	differs string
-	want    pymainResult
 }
 
 // pymainResult is what a run printed and its exit status.
@@ -159,15 +153,6 @@ func TestPymain(t *testing.T) {
 	}
 
 	cases := []pymainCase{
-		// The usage texts.
-		{name: "-h", args: []string{"-h"}},
-		{name: "-?", args: []string{"-?"}},
-		{name: "--help", args: []string{"--help"}},
-		{name: "--help-env", args: []string{"--help-env"}},
-		{name: "--help-xoptions", args: []string{"--help-xoptions"}},
-		{name: "--help-all", args: []string{"--help-all"}},
-		{name: "-h with others", args: []string{"-E", "-h", "-c", "pass"}},
-
 		// The version.
 		{name: "-V", args: []string{"-V"}},
 		{name: "--version", args: []string{"--version"}},
@@ -284,7 +269,6 @@ func TestPymain(t *testing.T) {
 		// stdin is not a terminal (see pythonrun_interactive_test.go).
 		{name: "-i", args: []string{"-i", "-c", "x = 1"}},
 
-		// What is not translated.
 		{name: "-m", args: []string{"-m", "json.tool"}},
 	}
 	runPymainCases(t, python, progname, cases)
@@ -310,6 +294,40 @@ func TestPymainFinalization(t *testing.T) {
 			"    print('atexit', x, sys.modules['sys'] is sys, '__main__' in sys.modules, sys.path is not None)\n" +
 			"atexit.register(f)\n" +
 			"print('end')"}},
+
+		// The threads that an atexit function starts are waited for, and what
+		// they register is called, until nothing is left.
+		{name: "atexit starts threads", args: []string{"-c", `import atexit, threading, time
+def run(n):
+    print('run', n, flush=True)
+    time.sleep(0.1)
+    if n:
+        atexit.register(start, n - 1)
+    print('ran', n, flush=True)
+def start(n):
+    print('start', n, flush=True)
+    threading.Thread(target=run, args=(n,)).start()
+atexit.register(start, 2)
+print('end')`}},
+		{name: "atexit starts a daemon thread", args: []string{"-c", `import atexit, threading, time
+@atexit.register
+def start():
+    print('start', flush=True)
+    threading.Thread(target=time.sleep, args=(60,), daemon=True).start()
+print('end')`}},
+		{name: "subinterpreter's atexit starts a thread", args: []string{"-c", `from concurrent import interpreters
+interp = interpreters.create()
+interp.exec("""if True:
+    import atexit, threading, time
+    def run():
+        time.sleep(0.1)
+        print('sub', flush=True)
+    def start():
+        threading.Thread(target=run).start()
+    atexit.register(start)
+    """)
+interp.close()
+print('end')`}},
 
 		{name: "gc callbacks", args: []string{"-c", "import gc, sys\n" +
 			"gc.callbacks.append(lambda phase, info, w=sys.stderr.write: w(phase + ' ' + str(info['generation']) + '\\n'))\n" +
@@ -377,15 +395,10 @@ func TestPymainFinalization(t *testing.T) {
 			"            w('repr: ' + r(mod) + '\\n')\n" +
 			"        except:\n" +
 			"            w('repr raised: ' + r(ei()) + '\\n')\n" +
-			"sys.addaudithook(hook)"},
-			differs: "_PyImport_ImportlibModuleRepr (moduleobject.go) makes the repr itself when there is no " +
-				"importlib, as before the start-up sets it up, where CPython calls importlib's _module_repr, " +
-				"and so fails once _PyImport_ClearCore has dropped importlib",
-			want: pymainResult{"", "repr: <module None>\n", 0}},
+			"sys.addaudithook(hook)"}},
 
-		// The messages of -v, but for the modules that orochi does not
-		// import (there are no importers of files yet: see
-		// pylifecycle.go) and those of their deallocation ("# destroy").
+		// The messages of -v about the finalization, but for those of the
+		// deallocation of the modules ("# destroy").
 		{name: "-v", args: []string{"-S", "-v", "-c", "import sys; sys.ps1 = 1"},
 			structure: func(t *testing.T, got, want pymainResult) {
 				lines := func(s string) []string {
@@ -414,6 +427,17 @@ func TestPymainFinalization(t *testing.T) {
 			"print('end')"}},
 	}
 	runPymainCases(t, python, progname, cases)
+
+	// The usage texts.
+	runPymainCases(t, python, progname, []pymainCase{
+		{name: "-h", args: []string{"-h"}},
+		{name: "-?", args: []string{"-?"}},
+		{name: "--help", args: []string{"--help"}},
+		{name: "--help-env", args: []string{"--help-env"}},
+		{name: "--help-xoptions", args: []string{"--help-xoptions"}},
+		{name: "--help-all", args: []string{"--help-all"}},
+		{name: "-h with others", args: []string{"-E", "-h", "-c", "pass"}},
+	})
 }
 
 // finalizationLine matches the messages of -v about the finalization
@@ -422,17 +446,8 @@ func TestPymainFinalization(t *testing.T) {
 // import at the start-up with -S.
 var finalizationLine = regexp.MustCompile(`^# (clear |restore |cleanup\[[23]\] (removing|wiping) (sys|builtins|_frozen_importlib|_imp|_thread|_warnings|_weakref|__main__)$)`)
 
-// noTraceback is why an uncaught exception is shown as CPython shows it
-// when it cannot import the traceback module: the import system has no
-// importers of files yet, so PyErr_Display falls back to C's display
-// (print_exception), which shows the source lines of files only (not
-// those of -c's "<string>", which linecache keeps), no carets, and a
-// SyntaxError otherwise than the traceback module does, as `python3 -c
-// "import sys; sys.modules['traceback'] = None; exec('1 +')"` shows.
-const noTraceback = "the traceback module, a source file of Lib/, cannot be imported: the import system has no importers of files yet"
-
-// pymainCPython returns the path of CPython 3.14 and its program name
-// (sys.orig_argv[0]), and skips the test when there is no CPython 3.14.
+// pymainCPython returns the path of CPython 3.15 and its program name
+// (sys.orig_argv[0]), and skips the test when there is no CPython 3.15.
 func pymainCPython(t *testing.T) (python, progname string) {
 	python = cpython(t)
 	out, err := exec.Command(python, "-c", "import sys; print(sys.orig_argv[0])").Output()
@@ -451,7 +466,11 @@ func runPymainCases(t *testing.T, python, progname string, cases []pymainCase) {
 			if c.noLocale {
 				env = withoutLocale(env)
 			}
-			env = append(env, testPythonpathEnv())
+			// A process sees the last of two variables of one name (os/exec
+			// passes that one), and getenv finds the first.
+			if !slices.ContainsFunc(c.env, func(kv string) bool { return strings.HasPrefix(kv, "PYTHONPATH=") }) {
+				env = append(env, testPythonpathEnv())
+			}
 			env = append(env, c.env...)
 			want := runPymainCPython(t, python, progname, c.args, c.stdin, env)
 			got := runPymainOrochi(c.args, c.stdin, env)
@@ -463,13 +482,6 @@ func runPymainCases(t *testing.T, python, progname string, cases []pymainCase) {
 			if c.structure != nil {
 				c.structure(t, got, want)
 				return
-			}
-			if c.differs != "" {
-				if got == want {
-					t.Errorf("orochi now runs as CPython does; remove the difference (%s)", c.differs)
-				}
-				t.Logf("differs from CPython: %s\nCPython: %+v", c.differs, want)
-				want = c.want
 			}
 			if got.status != want.status {
 				t.Errorf("exit status %d, want %d", got.status, want.status)
@@ -500,12 +512,12 @@ func withoutLocale(env []string) []string {
 // LC_CTYPE, LANG, PYTHONCOERCECLOCALE and PYTHONUTF8: the C library's
 // LC_CTYPE locale, which the pre-initialization sets from the environment
 // and coerces when it is the legacy C locale (PEP 538), chooses the UTF-8
-// Mode and the error handlers of the standard streams, and
-// PYTHONCOERCECLOCALE=warn warns about it.
+// Mode, the encodings (when the UTF-8 Mode is off) and the error handlers of
+// the standard streams, and PYTHONCOERCECLOCALE=warn warns about it.
 func TestPymainLocale(t *testing.T) {
 	python, progname := pymainCPython(t)
 
-	const src = "import sys; print(sys.flags.utf8_mode, sys.stdin.errors, sys.stdout.errors, sys.stderr.errors)"
+	const src = "import sys; print(sys.flags.utf8_mode, sys.stdin.encoding, sys.stdout.encoding, sys.stderr.encoding, sys.stdin.errors, sys.stdout.errors, sys.stderr.errors)"
 	cases := []pymainCase{
 		{name: "-E PYTHONCOERCECLOCALE=warn", args: []string{"-E", "-c", src},
 			env: []string{"PYTHONCOERCECLOCALE=warn"}},
@@ -551,6 +563,93 @@ func TestPymainLocale(t *testing.T) {
 	}
 	for i := range cases {
 		cases[i].noLocale = true
+	}
+	runPymainCases(t, python, progname, cases)
+}
+
+// TestPymainLocaleFileNames runs command lines, environment variables and
+// file names that are not ASCII in locales whose encoding is not UTF-8,
+// with the UTF-8 Mode off and on. macOS uses UTF-8 in all of them; Linux
+// uses the encoding of the locale, in which such a byte is undecodable in
+// the C locale and a character outside the encoding cannot be a file name.
+func TestPymainLocaleFileNames(t *testing.T) {
+	python, progname := pymainCPython(t)
+
+	dir := filepath.Join(t.TempDir(), "d\u00e9")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const body = `import sys, os
+def show(*args):
+    print(*map(ascii, args))
+def attempt(f, *args):
+    try:
+        r = f(*args)
+    except Exception as e:
+        r = type(e).__name__, str(e)
+    show(r)
+def tail(p):
+    return p[p.rfind('/', 0, p.rfind('/')) + 1:]
+show(sys.getfilesystemencoding(), sys.getfilesystemencodeerrors())
+show(sys.argv[1:], sys.orig_argv[-2:], os.environ.get('NAME'), os.environb.get(b'NAME'))
+attempt(os.fsencode, '\xe9')
+attempt(os.fsencode, '\u20ac')
+attempt(os.fsencode, '\ud800')
+attempt(os.fsencode, '\udcff')
+show(os.fsdecode(b'a\xc3\xa9\xff'))
+show([os.fsencode(a) for a in sys.argv[1:]])
+attempt(os.stat, 'none\u20ac')
+attempt(open, 'none\u20ac')
+os.environ['OTHER'] = 'x\udcc3'
+show(os.environb[b'OTHER'])
+import _thread
+_thread.set_name('t\xe9')
+show(_thread._get_name())
+`
+	const inDir = `show(tail(__file__), sys.path[0][-3:], os.listdir('.'), os.getcwd()[-3:])
+show([e.name for e in os.scandir('.')], [open(n).read(6) for n in os.listdir('.')])
+import mod
+show(tail(mod.__file__), tail(mod.__spec__.origin))
+1/0
+`
+	for name, text := range map[string]string{"s\u00e9.py": body + inDir, "mod.py": "import sys\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+
+	const arg = "h\xc3\xa9\xe2\x82\xac\xff"
+	var cases []pymainCase
+	for _, env := range [][]string{
+		{"LC_ALL=C"},
+		{"LC_ALL=POSIX"},
+		{"LANG=C", "PYTHONCOERCECLOCALE=0"},
+		{"LANG=C"}, // coerced
+		{"LC_ALL=C.UTF-8"},
+		{"LC_ALL=en_US.ISO8859-1"},
+	} {
+		env = append(env, "NAME="+arg)
+		for _, utf8 := range []string{"utf8=0", "utf8=1"} {
+			name := env[0] + " " + env[1] + " " + utf8 + " "
+			for _, c := range []pymainCase{
+				{name: "-c", args: []string{"-c", body, arg}},
+				{name: "script", args: []string{"s\u00e9.py", arg}},
+				{name: "path", args: []string{filepath.Join(dir, "s\u00e9.py"), arg}},
+				{name: "-m", args: []string{"-m", "s\u00e9", arg}},
+				{name: "PYTHONPATH", args: []string{"-P", "-c", "import mod; print(ascii(mod.__file__[-9:]))"},
+					env: []string{testPythonpathEnv() + string(os.PathListSeparator) + dir}},
+				{name: "no such file", args: []string{"no\xc3\xa9\xff.py"}},
+				{name: "unknown option", args: []string{"-\xc3\xa9"}},
+			} {
+				cases = append(cases, pymainCase{
+					name:     name + c.name,
+					args:     append([]string{"-B", "-X", utf8}, c.args...),
+					env:      append(append([]string(nil), env...), c.env...),
+					noLocale: true,
+				})
+			}
+		}
 	}
 	runPymainCases(t, python, progname, cases)
 }
@@ -672,7 +771,7 @@ print(json.dumps(out))
 			text = gutf8.AppendRune(text, r)
 		}
 		pos := 12345
-		str := Py_EncodeLocale(string(text), &pos)
+		str := Py_EncodeLocale(nil, string(text), &pos)
 		got := [2]any{nil, float64(pos)}
 		if str != nil {
 			got[0] = hex.EncodeToString([]byte(*str))
@@ -727,7 +826,7 @@ func TestPymainPycFile(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "script.py")
 	pyc := filepath.Join(dir, "script.pyc")
-	if err := os.WriteFile(source, []byte("import sys\nprint('ran', __name__, type(__loader__).__name__, __file__ == sys.argv[0], __cached__ is None)\n"), 0o644); err != nil {
+	if err := os.WriteFile(source, []byte("import sys\nprint('ran', __name__, type(__loader__).__name__, __file__ == sys.argv[0], '__cached__' in globals())\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	env := append(cpytest.Env(), testPythonpathEnv())

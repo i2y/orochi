@@ -122,8 +122,11 @@ type sqliteStmtState struct {
 	// second cursor cannot take the same cached statement in that window,
 	// and closing the connection does not finalize it.
 	ownerToken uint64
-	// users counts the calls that use the statement (sqliteStmtUse), and
-	// closing says that one that finalizes it meanwhile left it to them.
+	// users counts the calls that use the statement while the GIL is released
+	// (sqliteStmtUse), and closing says that the last of them finalizes it:
+	// another thread, which closes the connection or runs the finalizers of
+	// the program's objects, would free the statement, and even the mutex that
+	// the call waits for.
 	users   int
 	closing bool
 	set     *sqliteStmtSet
@@ -154,23 +157,17 @@ func (set *sqliteStmtSet) remove(s *sqliteStmtState) {
 	set.mu.Unlock()
 }
 
-// finalizeIdle finalizes the statements of the set that no cursor uses. A
-// statement that a cursor uses keeps the database handle (a zombie after
-// sqlite3_close_v2) until the cursor drops it, as in CPython; finalizing it
-// here would free a handle that another thread may be stepping.
-func (set *sqliteStmtSet) finalizeIdle(ts *ThreadState) {
-	set.finalize(ts, func(s *sqliteStmtState) bool { return s.ownerToken == 0 })
-}
-
-// finalize finalizes the statements of the set for which idle reports true.
-func (set *sqliteStmtSet) finalize(ts *ThreadState, idle func(s *sqliteStmtState) bool) {
+// finalize finalizes the statements of the set that no cursor uses, or all
+// of them (used). A statement that a cursor uses may be one that another
+// thread steps (see sqliteConnectionDropUsedStatements).
+func (set *sqliteStmtSet) finalize(ts *ThreadState, used bool) {
 	if set == nil {
 		return
 	}
 	set.mu.Lock()
 	var found []*sqliteStmtState
 	for s := range set.m {
-		if idle(s) {
+		if s.ownerToken == 0 || used {
 			found = append(found, s)
 		}
 	}
@@ -178,7 +175,7 @@ func (set *sqliteStmtSet) finalize(ts *ThreadState, idle func(s *sqliteStmtState
 	for _, s := range found {
 		// Finalizing one releases the GIL: a cursor may take another
 		// meanwhile.
-		if idle(s) {
+		if s.ownerToken == 0 || used {
 			sqliteStmtFinalize(ts, s)
 		}
 	}
@@ -236,8 +233,13 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 		PyErr_SetString(ts, asType(connection.state.ProgrammingError),
 			"You can only execute one statement at a time.")
 		save = PyEval_SaveThread(ts)
-		sqlite3.Xsqlite3_finalize(tls, stmt)
+		frc := sqlite3.Xsqlite3_finalize(tls, stmt)
 		PyEval_RestoreThread(save)
+		if frc != sqlite3.SQLITE_OK {
+			exc := PyErr_GetRaisedException(ts)
+			PyErr_SetString(ts, asType(connection.state.InternalError), "cannot finalize statement")
+			_PyErr_ChainExceptions1(ts, exc)
+		}
 		return nil
 	}
 
@@ -341,9 +343,7 @@ func sqliteStmtReset(ts *ThreadState, s *sqliteStmtState) int32 {
 }
 
 // sqliteStmtUse returns the handle of s for a call that releases the GIL while
-// it uses the handle, or that runs Python code before it uses it again.
-// sqliteStmtUnuse ends the use. In between another thread, or that code, can
-// close the connection.
+// it uses the handle. sqliteStmtUnuse ends the use.
 func sqliteStmtUse(s *sqliteStmtState) uintptr {
 	s.users++
 	return s.st
@@ -363,11 +363,12 @@ func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	if s.st == 0 {
 		return
 	}
+	var resetRc int32
 	if ts.cancel != nil && s.users == 0 {
 		// orochi: what can wait is done before the statement is gone, which
 		// can free the connection.
 		s.closing = false
-		sqliteStmtReset(ts, s)
+		resetRc = sqliteStmtReset(ts, s)
 		if s.st == 0 {
 			return // another thread finalized it meanwhile
 		}
@@ -381,8 +382,13 @@ func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	s.set.remove(s)
 	tls := sqliteThreadTLS(ts)
 	save := PyEval_SaveThread(ts)
-	sqlite3.Xsqlite3_finalize(tls, st)
+	rc := sqlite3.Xsqlite3_finalize(tls, st)
 	PyEval_RestoreThread(save)
+	if rc != sqlite3.SQLITE_OK || resetRc != sqlite3.SQLITE_OK {
+		state := sqlite_get_state(ts)
+		PyErr_SetString(ts, asType(state.InternalError), "cannot finalize statement")
+		PyErr_FormatUnraisable(ts, "Exception ignored in stmt_dealloc()")
+	}
 }
 
 /* --- Row ------------------------------------------------------------------- */
@@ -526,7 +532,15 @@ func sqliteRowIter(ts *ThreadState, op Value) Value {
 
 func sqliteRowHash(ts *ThreadState, op Value) Py_hash_t {
 	self := cast[sqliteRow](op.O)
-	return PyObject_Hash(ts, self.description) ^ PyObject_Hash(ts, self.data)
+	hash_description := PyObject_Hash(ts, self.description)
+	if hash_description == -1 {
+		return -1
+	}
+	hash_data := PyObject_Hash(ts, self.data)
+	if hash_data == -1 {
+		return -1
+	}
+	return hash_description ^ hash_data
 }
 
 func sqliteRowRichcompare(ts *ThreadState, op, other Value, opid int) Value {
@@ -559,27 +573,24 @@ var sqliteRowMethods = []PyMethodDef{
 func init() {
 	sqlitePrepareProtocolType = TypeObject{
 		TpName:      "sqlite3.PrepareProtocol",
+		specSlots:   true,
 		TpBasicsize: 16,
 		TpInit:      sqlitePrepareProtocolInit,
-		// orochi: a heap type made from a spec inherits object's tp_new;
-		// a static type whose base is object would get
-		// Py_TPFLAGS_DISALLOW_INSTANTIATION instead (type_ready_set_new),
-		// so the type names object_new itself (which adds __new__ to its
-		// __dict__, where CPython's has none), as io's _IOBase does.
-		TpNew:   object_new,
-		TpDoc:   "PEP 246 style object adaption protocol type.",
-		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
-		layout:  layoutOf[sqlitePrepareProtocol](0),
+		TpDoc:       "PEP 246 style object adaption protocol type.",
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
+		layout:      layoutOf[sqlitePrepareProtocol](0),
 	}
 	sqliteStatementType = TypeObject{
 		TpName:      "sqlite3.Statement",
-		TpBasicsize: 24,
+		specSlots:   true,
+		TpBasicsize: 32, // sizeof(pysqlite_Statement)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,
 		layout: layoutOf[sqliteStatement](0),
 	}
 	sqliteRowType = TypeObject{
 		TpName:        "sqlite3.Row",
+		specSlots:     true,
 		TpBasicsize:   32,
 		TpHash:        sqliteRowHash,
 		TpMethods:     sqliteRowMethods,

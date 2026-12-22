@@ -9,7 +9,7 @@
 //
 //   - stdlib.zip: the chosen modules' sources and CPython's LICENSE and,
 //     unless -pyc=false, their compiled bytecode, with the names and in the
-//     form of package stdlib's (json/__pycache__/__init__.orochi-314.pyc);
+//     form of package stdlib's (json/__pycache__/__init__.orochi-315.pyc);
 //   - stdlib.go: a package, named by -pkg, whose FS is a zip reader over the
 //     embedded stdlib.zip;
 //   - modules.txt: the chosen modules, with their sizes and why each was
@@ -37,8 +37,8 @@
 // modules, the program's own modules and third-party ones. -exclude leaves
 // modules out, and the imports that only they make. The imports inside
 // functions, which run only when the function is called, reach much of the
-// library from a few modules: a program that imports nothing gets 163 of the
-// 561 modules (docs/go-api.md, "A library of the modules a program needs").
+// library from a few modules: a program that imports nothing gets 169 of the
+// 599 modules (docs/go-api.md, "A library of the modules a program needs").
 //
 // The analysis cannot see imports whose names are computed at run time:
 // codecs, for one, are looked up by name (encodings.<name>), so a program

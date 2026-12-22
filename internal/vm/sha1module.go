@@ -1,4 +1,4 @@
-// Translates Modules/sha1module.c of CPython 3.14.6 with
+// Translates Modules/sha1module.c of CPython 3.15.3 with
 // Modules/clinic/sha1module.c.h: the built-in module _sha1, which hashlib
 // falls back to when it has no _hashlib (hashopenssl.go).
 //
@@ -11,20 +11,18 @@
 //     the module ignores (it would take more than a billion years to get
 //     there, says the comment of update); Go's hash keeps hashing.
 //   - The type _sha1.sha1 is a static type, shared by all interpreters
-//     (registerStaticType), with CPython's name, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), size and docstrings. CPython 3.14 makes it a heap
-//     type per module object with PyType_FromModuleAndSpec, which orochi
-//     does not have yet. So its __flags__ lack Py_TPFLAGS_HEAPTYPE, its
-//     __dict__ has no __module__, and every _sha1 module object of every
-//     interpreter has the same type. Its Go name is SHA1type, the name of
-//     CPython's static type before it became a heap type.
+//     (registerStaticType), with CPython's name, slots, flags, size and
+//     docstrings. CPython makes it a heap type per module object with
+//     PyType_FromModuleAndSpec. It stands for that heap type (see specSlots
+//     of TypeObject): Python code sees the __flags__ and the __module__ of a
+//     heap type, but every _sha1 module object of every interpreter has the
+//     same type. Its Go name is SHA1type, the name of CPython's static type
+//     before it became a heap type.
 //   - The module state (SHA1State) holds that static type. Each module object
 //     has one (PyModule_SetState in _sha1_exec, where C allocates m_size
 //     bytes with the module). _PyType_GetModuleState(cls), which cannot find
 //     the module of a static type, is sha1_get_state_by_cls, which returns
 //     sha1_static_state, the state that holds the same type.
-//   - The field lock of SHA1object (a PyThread_type_lock that nothing uses)
-//     is left out; __basicsize__ keeps C's size, which counts it.
 //   - The C static update is sha1_update: md5module.c and blake2module.c
 //     have statics of the same name, and the package is one namespace.
 //   - Deallocation, GC traversal and clearing (SHA1_traverse, SHA1_dealloc,
@@ -519,7 +517,8 @@ func init() {
 	// sha1_type_slots and sha1_type_spec.
 	SHA1type = TypeObject{
 		TpName:      "_sha1.sha1",
-		TpBasicsize: 40, // sizeof(SHA1object), with its unused lock
+		specSlots:   true,
+		TpBasicsize: 32, // sizeof(SHA1object)
 		TpMethods:   SHA1_methods,
 		TpGetset:    SHA1_getseters,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION |

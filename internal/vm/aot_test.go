@@ -1342,10 +1342,8 @@ print(r.hex(), got)
 func TestAOTGoAPI(t *testing.T) {
 	registerAOT(t)
 	compiled, interpreted := aotDirs(t)
-	lib, err := filepath.Abs(filepath.Join("..", "..", "third_party", "cpython-src", "Lib"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	lib := vm.AOTLibDir()
+
 	type result struct {
 		cancelled, budget string
 		steps             int64

@@ -6,7 +6,7 @@
 package vm
 
 import (
-	"sync"
+	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -54,8 +54,8 @@ func python_clear_dead_frame_registers_at(frame *_PyInterpreterFrame, pc int, pr
 	}
 }
 
-// python_suspended_yield_live_registers returns the temporaries live in a
-// frame suspended at the Yield at yieldPC. Normal resumption continues at
+// python_compute_suspended_yield_live_registers returns the temporaries live
+// in a frame suspended at the Yield at yieldPC. Normal resumption continues at
 // yieldPC+1 after writing the sent value to the Yield's output, so that
 // output is not live while the generator is suspended. close() and throw()
 // instead raise at the Yield itself, so the registers live into a handler
@@ -127,6 +127,15 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		dead: make([][]int32, len(code.code)),
 	}
 	base := monitoringBaseInstructions(code)
+	if code.livenessTooLarge() {
+		for pc, all := range everyRegisterLive(code) {
+			if base[pc].Op == bytecode.OpYield {
+				y.live[pc] = all
+			}
+		}
+		code.coYieldLiveness.Store(y)
+		return y
+	}
 	liveIn := bytecode.LiveInRegisters(&bytecode.Code{
 		Instrs:   base,
 		Handlers: code.coExceptiontable,
@@ -283,6 +292,21 @@ func python_sweep_all_frames(ts *ThreadState) {
 // objects of finished expressions until their registers are written again.
 const maxLivenessWords = 1 << 21
 
+// livenessTooLarge reports whether code is above maxLivenessWords.
+func (code *PyCodeObject) livenessTooLarge() bool {
+	return len(code.code)*((code.coNlocalsplus+code.coStacksize+63)/64) > maxLivenessWords
+}
+
+// everyRegisterLive returns the liveness of code when every register counts as
+// live at every instruction: the same bit set for all.
+func everyRegisterLive(code *PyCodeObject) [][]uint64 {
+	all := make([]uint64, (code.coNlocalsplus+code.coStacksize+63)/64)
+	for i := range all {
+		all[i] = ^uint64(0)
+	}
+	return slices.Repeat([][]uint64{all}, len(code.code))
+}
+
 // liveInRegisters is the per-instruction liveness of the code object's
 // temporary registers, computed once. The current instruction's outputs
 // count as live because its Go code may hold a slice of them. It is the same dataflow analysis the
@@ -293,13 +317,6 @@ const maxLivenessWords = 1 << 21
 // object, so sync.Once publishes it.
 func (code *PyCodeObject) liveInRegisters() [][]uint64 {
 	return code.liveness().regs
-}
-
-// codeLiveIn is the liveness of a code object, computed once under once.
-type codeLiveIn struct {
-	once  sync.Once
-	regs  [][]uint64
-	stale []int32 // the output of each instruction (bytecode.LiveInOrWrittenRegisters)
 }
 
 // frameRegisterHeld reports whether the temporary register r of a frame of
@@ -317,21 +334,11 @@ func (l *codeLiveIn) frameRegisterHeld(pc, r int) bool {
 
 // liveness returns the liveness of code, which it computes once.
 func (code *PyCodeObject) liveness() *codeLiveIn {
-	l := code.coLiveIn.Load()
-	if l == nil {
-		code.coLiveIn.CompareAndSwap(nil, new(codeLiveIn))
-		l = code.coLiveIn.Load()
-	}
+	l := &code.lazy().live
 	l.once.Do(func() {
-		if n, words := len(code.code), (code.coNlocalsplus+code.coStacksize+63)/64; n*words > maxLivenessWords {
-			all := make([]uint64, words)
-			for i := range all {
-				all[i] = ^uint64(0)
-			}
-			l.regs, l.stale = make([][]uint64, n), make([]int32, n)
-			for pc := range l.regs {
-				l.regs[pc], l.stale[pc] = all, -1
-			}
+		if code.livenessTooLarge() {
+			l.regs = everyRegisterLive(code)
+			l.stale = slices.Repeat([]int32{-1}, len(l.regs))
 			return
 		}
 		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{

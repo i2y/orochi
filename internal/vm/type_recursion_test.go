@@ -1,5 +1,5 @@
 // Tests of objects that refer to themselves where calls and lookups follow the
-// reference. They check orochi's own results: CPython 3.14.6 overflows its C
+// reference. They check orochi's own results: CPython 3.15.3 overflows its C
 // stack in some of the programs, and the texts of RecursionError differ.
 
 package vm

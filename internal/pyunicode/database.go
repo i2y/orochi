@@ -1,5 +1,5 @@
 // The tables of Modules/unicodedata_db.h and Modules/unicodename_db.h of
-// CPython 3.14.6 (zunicodedata_db.go and zunicodename_db.go, which
+// CPython 3.15.3 (zunicodedata_db.go and zunicodename_db.go, which
 // tools/ucdgen generates from them), exported for the unicodedata module:
 // internal/vm's unicodedatamodule.go translates Modules/unicodedata.c, which
 // includes the two headers in C. Each name is the C name with its first
@@ -49,6 +49,24 @@ var (
 	PyUnicode_EastAsianWidthNames = _PyUnicode_EastAsianWidthNames
 )
 
+// PyUnicode_GraphemeBreakNames and PyUnicode_IndicConjunctBreakNames are
+// _PyUnicode_GraphemeBreakNames and _PyUnicode_IndicConjunctBreakNames,
+// which end with an empty string where C's arrays end with NULL.
+var (
+	PyUnicode_GraphemeBreakNames      = _PyUnicode_GraphemeBreakNames
+	PyUnicode_IndicConjunctBreakNames = _PyUnicode_IndicConjunctBreakNames
+)
+
+// Block is _PyUnicode_Block.
+type Block = _PyUnicode_Block
+
+// PyUnicode_BlockNames and PyUnicode_Blocks are _PyUnicode_BlockNames and
+// _PyUnicode_Blocks.
+var (
+	PyUnicode_BlockNames = _PyUnicode_BlockNames
+	PyUnicode_Blocks     = _PyUnicode_Blocks
+)
+
 // Decomp_prefix is decomp_prefix (its last entry is C's NULL).
 var Decomp_prefix = decomp_prefix
 
@@ -86,9 +104,6 @@ func Normalization_3_2_0(n rune) rune { return normalization_3_2_0(n) }
 
 // NamedSequence is named_sequence.
 type NamedSequence = namedSequence
-
-// DerivedNameRange is derived_name_range.
-type DerivedNameRange = derivedNameRange
 
 // The private use area code points that stand for the aliases and the
 // named sequences: aliases_start, aliases_end, named_sequences_start and

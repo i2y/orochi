@@ -1,5 +1,5 @@
 // Exported generalized-UTF-8 adapters for Modules/unicodedata.c and the
-// _PyUnicode_Name_CAPI use in Objects/unicodeobject.c of CPython 3.14.6.
+// _PyUnicode_Name_CAPI use in Objects/unicodeobject.c of CPython 3.15.3.
 
 package pyunicode
 

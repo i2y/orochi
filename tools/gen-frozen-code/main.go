@@ -71,7 +71,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "gen-frozen-code: %v\n", err)
 		os.Exit(1)
 	}
-	config.ModuleSearchPaths = []string{filepath.Join(root, "third_party", "cpython-src", "Lib")}
+	// The tree of third_party/cpython-src is the one being ported to, which the
+	// runtime does not yet start with; boot with the embedded library instead.
+	config.ModuleSearchPaths = []string{filepath.Join(root, "stdlib", "lib")}
 	ts, status := vm.Py_InitializeFromConfig(&config)
 	if status.ErrMsg != "" {
 		fmt.Fprintf(os.Stderr, "gen-frozen-code: initialization: %s: %s\n", status.Func, status.ErrMsg)

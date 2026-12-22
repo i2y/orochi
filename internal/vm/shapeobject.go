@@ -7,7 +7,7 @@
 // deletion does the same, which keeps the semantics of dict order without a
 // deletion-transition machinery.
 //
-// orochi: this is the functional counterpart of CPython 3.14's inline
+// orochi: this is the functional counterpart of CPython's inline
 // values and key-sharing dictionaries, not a translation of their memory
 // layout (CPython's managed dict can materialize in place; orochi's values
 // live next to the instance extension).

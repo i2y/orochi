@@ -24,7 +24,37 @@ func mmap_mremap(data []byte, new_size int) ([]byte, error) {
 	return data, err
 }
 
+// mmap_msync is msync of size bytes at offset of data. A size of 0 is one
+// for the kernel to judge by the address, where unix.Msync passes that of a
+// variable of its own (EINVAL).
+func mmap_msync(data []byte, offset, size, flags int) error {
+	if size != 0 {
+		return unix.Msync(data[offset:offset+size], flags)
+	}
+	addr := uintptr(unsafe.Pointer(unsafe.SliceData(data))) + uintptr(offset)
+	if _, _, errno := unix.Syscall(unix.SYS_MSYNC, addr, 0, uintptr(flags)); errno != 0 {
+		return errno
+	}
+	return nil
+}
+
 func mmap_fullfsync(ts *ThreadState, fd int) {}
+
+// mmap_annotate is Linux's _PyAnnotateMemoryMap: prctl(PR_SET_VMA,
+// PR_SET_VMA_ANON_NAME, addr, size, name) in development mode.
+func mmap_annotate(ts *ThreadState, data []byte, name string) int {
+	if ts == nil || ts.interp == nil || ts.interp.config.DevMode == 0 || len(data) == 0 {
+		return 0
+	}
+	n := append([]byte(name), 0)
+	err := unix.PrctlArg5Ptr(unix.PR_SET_VMA, unix.PR_SET_VMA_ANON_NAME,
+		uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), unsafe.Pointer(&n[0]))
+	if err != nil {
+		ts.errno = posix_errno(err)
+		return -1
+	}
+	return 0
+}
 
 func mmap_add_platform_constants(ts *ThreadState, module Value) int {
 	constants := []struct {

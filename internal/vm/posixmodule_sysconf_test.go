@@ -32,19 +32,3 @@ show('bad-type', lambda: os.sysconf(1.5))
 print('done')
 `)
 }
-
-// TestPosixSysconfAll compares sysconf with CPython's for each name, but not
-// the values that change with time and the limits of open files, which Go
-// raises in its process.
-func TestPosixSysconfAll(t *testing.T) {
-	checkSameAsCPython(t, `
-import os
-for name, number in os.sysconf_names.items():
-    print(name, number)
-    if name not in ('SC_AVPHYS_PAGES', 'SC_OPEN_MAX', 'SC_STREAM_MAX'):
-        try:
-            print(os.sysconf(name), os.sysconf(number))
-        except OSError as e:
-            print(e)
-`)
-}

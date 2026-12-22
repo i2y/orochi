@@ -105,8 +105,10 @@ print(re.split(r'(;)','a;b;;c'))
 
 # scanners
 sc = re.compile(r'\w+').scanner(' one two')
+print(sc.search().span(), sc.match(), sc.search())
+sc = re.compile(r'\w+').scanner('one two')
 print(sc.match().span(), sc.search().span(), sc.search())
-scb = re.compile(rb'\w+').scanner(bytearray(b' one two'))
+scb = re.compile(rb'\w+').scanner(bytearray(b'one two'))
 print(scb.match().span(), scb.search().span(), scb.search())
 
 # lookarounds
@@ -165,7 +167,7 @@ for enc in ['utf-8', 'utf8', 'utf_8', 'UTF-8', 'ascii', 'us-ascii', 'latin1',
     print(enc, b'a\xc3\xa9b'.decode(enc, 'replace'))
 # bytes-like objects
 print(bytearray(b'abc').decode())
-print(memoryview(b'abc').decode())
+print(str(memoryview(b'abc'), 'utf-8'), hasattr(memoryview, 'decode'))
 print(b''.decode() is ''.encode() or b''.decode() == '', len(b''.decode()))
 # positional and keyword arguments
 print(b'x'.decode('utf-8', 'strict'), b'\xff'.decode(errors='replace'))
@@ -254,12 +256,13 @@ print(repr([10**30 + 7, -(10**30 + 7)]))
 import sys
 print(sys.get_int_max_str_digits())
 try:
-    sys.set_int_max_str_digits(50)
-    try:
-        repr(10**100)
-    except ValueError as e:
-        print('ValueError', str(e)[:60])
-    print(repr([10**40]))
+    sys.set_int_max_str_digits(640)
+    for v in 10**700, [10**700]:
+        try:
+            repr(v)
+        except ValueError as e:
+            print('ValueError', str(e)[:60])
+    print(repr([10**639]), len(repr(-10**639)))
 finally:
     sys.set_int_max_str_digits(4300)
 # f-strings and format use the same writer paths

@@ -1,6 +1,6 @@
 //go:build darwin
 
-// The _scproxy module (Modules/_scproxy.c of CPython 3.14.6), macOS's
+// The _scproxy module (Modules/_scproxy.c of CPython 3.15.3), macOS's
 // SystemConfiguration proxy lookup for urllib. The framework functions
 // are called through the trampolines of scproxy_darwin.s as
 // posixmodule_darwin.go calls libSystem; the kSCPropNetProxies* constants
@@ -233,6 +233,9 @@ func get_proxy_settings(ts *ThreadState, module Value) Value {
 			} else {
 				t := cfstring_to_pystring(ts, aString)
 				if t.IsNULL() {
+					if PyErr_Occurred(ts) != nil {
+						goto error
+					}
 					tuple.ObItem[i] = Py_None
 				} else {
 					tuple.ObItem[i] = t
@@ -272,6 +275,9 @@ func set_proxy(ts *ThreadState, proxies Value, proto string, proxyDict uintptr,
 					return -1
 				}
 				return PyDict_SetItemString(ts, proxies, proto, v)
+			}
+			if PyErr_Occurred(ts) != nil {
+				return -1
 			}
 		}
 	}

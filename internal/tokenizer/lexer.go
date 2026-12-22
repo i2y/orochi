@@ -1,4 +1,4 @@
-// Translates Parser/lexer/lexer.c and Parser/lexer/lexer.h from CPython 3.14.6.
+// Translates Parser/lexer/lexer.c and Parser/lexer/lexer.h from CPython 3.15.3.
 package tokenizer
 
 import (
@@ -135,20 +135,20 @@ func set_ftstring_expr(tok *State, token *Token, c int) int {
 		return 0
 	}
 
+	expression := tokMode.LastExprStart
+	if expression < 0 || expression > tok.Start || tok.Start > len(tok.Buf) {
+		tok.Err = errorString("SystemError", "orochi: invalid f-string expression bounds")
+		return -1
+	}
+	expressionSize := tok.Start - expression
+
 	// Look for a # character outside of string literals
 	hashDetected := false
 	inString := false
 	var quoteChar byte
-	exprLen := tokMode.LastExprSize - tokMode.LastExprEnd
-	if exprLen < 0 {
-		exprLen = 0
-	}
-	if exprLen > len(tokMode.LastExprBuffer) {
-		exprLen = len(tokMode.LastExprBuffer)
-	}
 
-	for i := 0; i < exprLen; i++ {
-		ch := tokMode.LastExprBuffer[i]
+	for i := 0; i < expressionSize; i++ {
+		ch := tok.Buf[expression+i]
 
 		// Skip escaped characters
 		if ch == '\\' {
@@ -177,17 +177,25 @@ func set_ftstring_expr(tok *State, token *Token, c int) int {
 	var exprBytes []byte
 	// If we found a # character in the expression, we need to handle comments
 	if hashDetected {
-		result := make([]byte, 0, exprLen)
+		result := make([]byte, 0, expressionSize)
 		i := 0
 		inString = false
 		quoteChar = 0
 
 		// Process each character
-		for i < exprLen {
-			ch := tokMode.LastExprBuffer[i]
+		for i < expressionSize {
+			ch := tok.Buf[expression+i]
 
-			// Handle string quotes
-			if ch == '"' || ch == '\'' {
+			// Copy escaped characters without interpreting the escaped
+			// character as a quote or comment marker.
+			if ch == '\\' {
+				result = append(result, ch)
+				i++
+				if i < expressionSize {
+					result = append(result, tok.Buf[expression+i])
+				}
+			} else if ch == '"' || ch == '\'' {
+				// Handle string quotes
 				if !inString {
 					inString = true
 					quoteChar = ch
@@ -197,10 +205,10 @@ func set_ftstring_expr(tok *State, token *Token, c int) int {
 				result = append(result, ch)
 			} else if ch == '#' && !inString {
 				// Skip comments
-				for i < exprLen && tokMode.LastExprBuffer[i] != '\n' {
+				for i < expressionSize && tok.Buf[expression+i] != '\n' {
 					i++
 				}
-				if i < exprLen {
+				if i < expressionSize {
 					result = append(result, '\n')
 				}
 			} else {
@@ -211,7 +219,7 @@ func set_ftstring_expr(tok *State, token *Token, c int) int {
 		}
 		exprBytes = result
 	} else {
-		exprBytes = tokMode.LastExprBuffer[:exprLen]
+		exprBytes = tok.Buf[expression : expression+expressionSize]
 	}
 
 	decoded, exc := utf8Decode(exprBytes, "strict")
@@ -221,46 +229,6 @@ func set_ftstring_expr(tok *State, token *Token, c int) int {
 	}
 	token.Metadata = &decoded
 	return 0
-}
-
-func _PyLexer_update_ftstring_expr(tok *State, cur int) int {
-	size := cstrlenAt(tok.Buf, tok.Cur)
-	tokMode := TOK_GET_MODE(tok)
-
-	switch cur {
-	case 0:
-		if tokMode.LastExprBuffer == nil || tokMode.LastExprEnd >= 0 {
-			return 1
-		}
-		old := len(tokMode.LastExprBuffer)
-		if tokMode.LastExprSize > old {
-			old = tokMode.LastExprSize
-		}
-		newBuffer := make([]byte, tokMode.LastExprSize+size)
-		copy(newBuffer, tokMode.LastExprBuffer[:min(len(tokMode.LastExprBuffer), tokMode.LastExprSize)])
-		for i := 0; i < size; i++ {
-			newBuffer[tokMode.LastExprSize+i] = byteAt0(tok.Buf, tok.Cur+i)
-		}
-		tokMode.LastExprBuffer = newBuffer
-		tokMode.LastExprSize += size
-	case '{':
-		newBuffer := make([]byte, size)
-		for i := 0; i < size; i++ {
-			newBuffer[i] = byteAt0(tok.Buf, tok.Cur+i)
-		}
-		tokMode.LastExprBuffer = newBuffer
-		tokMode.LastExprSize = size
-		tokMode.LastExprEnd = -1
-	case '}', '!':
-		tokMode.LastExprEnd = cstrlenAt(tok.Buf, tok.Start)
-	case ':':
-		if tokMode.LastExprEnd == -1 {
-			tokMode.LastExprEnd = cstrlenAt(tok.Buf, tok.Start)
-		}
-	default:
-		panic("unreachable")
-	}
-	return 1
 }
 
 func lookahead(tok *State, test string) int {
@@ -732,9 +700,8 @@ func scanFStringStart(tok *State, token *Token, c int) int {
 	theCurrentTok.FirstLine = tok.Lineno
 	theCurrentTok.StartOffset = -1
 	theCurrentTok.MultiLineStartOffset = -1
-	theCurrentTok.LastExprBuffer = nil
-	theCurrentTok.LastExprSize = 0
-	theCurrentTok.LastExprEnd = -1
+	theCurrentTok.LastExprStart = -1
+	theCurrentTok.LastExprStartOffset = -1
 	theCurrentTok.InFormatSpec = 0
 	theCurrentTok.InDebug = 0
 
@@ -834,6 +801,14 @@ func scanString(tok *State, token *Token, c int) int {
 				theCurrentTok := TOK_GET_MODE(tok)
 				if int(theCurrentTok.Quote) == quote &&
 					theCurrentTok.QuoteSize == quoteSize {
+					level := tok.Level - theCurrentTok.CurlyBracketDepth +
+						theCurrentTok.CurlyBracketExprStartDepth
+					lineno := tok.Parenlinenostack[level]
+					if lineno != tok.Lineno {
+						return makeToken(_PyTokenizer_syntaxerror(tok,
+							"%c-string: expecting '}' to close '{' on line %d",
+							TOK_GET_STRING_PREFIX(tok), lineno))
+					}
 					return makeToken(_PyTokenizer_syntaxerror(tok,
 						"%c-string: expecting '}'", TOK_GET_STRING_PREFIX(tok)))
 				}
@@ -1313,9 +1288,6 @@ func tok_scan_punctuation(tok *State, currentTok *Mode, token *Token, c int, mak
 		inFormatSpec := currentTok.InFormatSpec
 		cursorInFormatWithDebug := cursor == 1 && (currentTok.InDebug != 0 || inFormatSpec != 0)
 		cursorValid := cursor == 0 || cursorInFormatWithDebug
-		if cursorValid && _PyLexer_update_ftstring_expr(tok, c) == 0 {
-			return makeToken(ENDMARKER)
-		}
 		if cursorValid && c != '{' && set_ftstring_expr(tok, token, c) != 0 {
 			return makeToken(ERRORTOKEN)
 		}
@@ -1333,6 +1305,9 @@ func tok_scan_punctuation(tok *State, currentTok *Mode, token *Token, c int, mak
 	{
 		c2 := tok_nextc(tok)
 		currentToken := _PyToken_TwoChars(c, c2)
+		if c == '<' && c2 == '>' && tok.BarryAsBdfl == 0 {
+			currentToken = OP
+		}
 		if currentToken != OP {
 			c3 := tok_nextc(tok)
 			currentToken3 := _PyToken_ThreeChars(c, c2, c3)
@@ -1372,7 +1347,7 @@ func tok_scan_punctuation(tok *State, currentTok *Mode, token *Token, c int, mak
 		if tok.Level > 0 {
 			tok.Level--
 			opening := int(tok.Parenstack[tok.Level])
-			if tok.TokExtraTokens == 0 && !((opening == '(' && c == ')') ||
+			if !((opening == '(' && c == ')') ||
 				(opening == '[' && c == ']') ||
 				(opening == '{' && c == '}')) {
 				/* If the opening bracket belongs to an f-string's expression
@@ -1385,16 +1360,19 @@ func tok_scan_punctuation(tok *State, currentTok *Mode, token *Token, c int, mak
 							"%c-string: unmatched '%c'", TOK_GET_STRING_PREFIX(tok), c))
 					}
 				}
-				if tok.Parenlinenostack[tok.Level] != tok.Lineno {
+				if tok.TokExtraTokens != 0 {
+					/* Allow other mismatched brackets. */
+				} else if tok.Parenlinenostack[tok.Level] != tok.Lineno {
 					return makeToken(_PyTokenizer_syntaxerror(tok,
 						"closing parenthesis '%c' does not match "+
 							"opening parenthesis '%c' on line %d",
 						c, opening, tok.Parenlinenostack[tok.Level]))
+				} else {
+					return makeToken(_PyTokenizer_syntaxerror(tok,
+						"closing parenthesis '%c' does not match "+
+							"opening parenthesis '%c'",
+						c, opening))
 				}
-				return makeToken(_PyTokenizer_syntaxerror(tok,
-					"closing parenthesis '%c' does not match "+
-						"opening parenthesis '%c'",
-					c, opening))
 			}
 		}
 
@@ -1446,6 +1424,9 @@ func tok_get_fstring_mode(tok *State, currentTok *Mode, token *Token) int {
 	if startChar == '{' {
 		peek1 := tok_nextc(tok)
 		tok_backup(tok, peek1)
+		if peek1 != '{' {
+			currentTok.LastExprStart = tok.Cur
+		}
 		tok_backup(tok, startChar)
 		if peek1 != '{' {
 			currentTok.CurlyBracketExprStartDepth++
@@ -1467,12 +1448,6 @@ func tok_get_fstring_mode(tok *State, currentTok *Mode, token *Token) int {
 			tok_backup(tok, quote)
 			goto fStringMiddle
 		}
-	}
-
-	if currentTok.LastExprBuffer != nil {
-		currentTok.LastExprBuffer = nil
-		currentTok.LastExprSize = 0
-		currentTok.LastExprEnd = -1
 	}
 
 	pStart = tok.Start
@@ -1550,12 +1525,10 @@ fStringMiddle:
 		endQuoteSize = 0
 
 		if c == '{' {
-			if _PyLexer_update_ftstring_expr(tok, c) == 0 {
-				return makeToken(ENDMARKER)
-			}
 			peek := tok_nextc(tok)
 			if peek != '{' || inFormatSpec {
 				tok_backup(tok, peek)
+				currentTok.LastExprStart = tok.Cur
 				tok_backup(tok, c)
 				currentTok.CurlyBracketExprStartDepth++
 				if currentTok.CurlyBracketExprStartDepth >= MAX_EXPR_NESTING {

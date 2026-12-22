@@ -1034,6 +1034,31 @@ def consts_i(a: int) -> int:
     return a + 9223372036854775807 - 4611686018427387904 * 2 + 0 - 1
 
 
+def consts_edges(a: int) -> int:
+    return a + 9223372036854775807 - 4611686018427387904 - 4611686018427387904 + 0 - 1
+
+
+def consts_wide(a: int) -> int:
+    if a > 100:
+        return a & ((1 << 64) - 1)
+    if a < -100:
+        return a + (-(2 ** 63) - 1)
+    if a == 7:
+        return add_ii(a, 1 << 63)
+    return a + (-(2 ** 63) + 1) + (2 ** 62 - 1 + 2 ** 62)
+
+
+def consts_loop(n: int) -> int:
+    h = 7
+    for i in range(n):
+        h = (h * 31 + i) & ((1 << 64) - 1)
+    return h
+
+
+def consts_caller(a: int) -> int:
+    return consts_wide(a) - 1
+
+
 def consts_b(a: bool) -> bool:
     t = True
     f = False

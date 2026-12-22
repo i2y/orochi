@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/anthropics/anthropic-sdk-go v1.84.0
-	github.com/i2y/orochi v0.10.5
+	github.com/i2y/orochi v0.6.0
 )
 
 require (

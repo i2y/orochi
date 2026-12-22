@@ -7,7 +7,7 @@ package vm
 
 import "golang.org/x/sys/unix"
 
-// F_FULLFSYNC is <sys/fcntl.h>'s F_FULLFSYNC.
+// mmap_F_FULLFSYNC is <sys/fcntl.h>'s F_FULLFSYNC.
 const mmap_F_FULLFSYNC = 51
 
 // mmap_HAVE_MREMAP is CPython's HAVE_MREMAP on darwin.
@@ -25,6 +25,10 @@ func mmap_fullfsync(ts *ThreadState, fd int) {
 		_ = libc_fcntl(ts, fd, mmap_F_FULLFSYNC, 0)
 	}
 }
+
+// mmap_annotate is _PyAnnotateMemoryMap where PR_SET_VMA_ANON_NAME does
+// not exist: it does nothing.
+func mmap_annotate(ts *ThreadState, data []byte, name string) int { return 0 }
 
 func mmap_add_platform_constants(ts *ThreadState, module Value) int {
 	constants := []struct {
@@ -98,4 +102,9 @@ func mmap_add_madvise_constants(ts *ThreadState, module Value) int {
 		}
 	}
 	return 0
+}
+
+// mmap_msync is msync of size bytes at offset of data.
+func mmap_msync(data []byte, offset, size, flags int) error {
+	return unix.Msync(data[offset:offset+size], flags)
 }

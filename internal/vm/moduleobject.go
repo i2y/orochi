@@ -1,4 +1,4 @@
-// Translates Objects/moduleobject.c of CPython 3.14.6: modules. orochi:
+// Translates Objects/moduleobject.c of CPython 3.15.3: modules. orochi:
 // a module written in Go is described by a PyModuleDef of Go functions;
 // its exec function is MExec, and its other slots (MSlots) say whether it
 // supports subinterpreters (Py_mod_multiple_interpreters, which
@@ -18,6 +18,8 @@ import (
 
 // PyModuleDef describes a module written in Go.
 type PyModuleDef struct {
+	moduleDefTestcapi // nothing in a normal build (testcapi_off.go)
+
 	MName    string
 	MDoc     string
 	MMethods []PyMethodDef
@@ -27,6 +29,12 @@ type PyModuleDef struct {
 	// MExec, when not nil, runs after the methods are added (CPython's
 	// Py_mod_exec slot).
 	MExec func(ts *ThreadState, module Value) int
+	// MExecLate says that MExec runs when the import system executes the
+	// module (_imp.exec_builtin), as CPython runs every Py_mod_exec slot,
+	// and not when it makes it. A module needs it whose exec function
+	// imports Python modules that import the module: they find it in
+	// sys.modules. Its functions must stand a module that was not executed.
+	MExecLate bool
 }
 
 /* --- Include/moduleobject.h -------------------------------------------- */
@@ -74,8 +82,9 @@ var perInterpreterGILModuleSlots = []PyModuleDef_Slot{
 	{Py_mod_gil, Py_MOD_GIL_NOT_USED},
 }
 
-// suggestionsModuleSlots are the slots of the _suggestions module, which
-// does not support subinterpreters (Modules/_suggestions.c).
+// suggestionsModuleSlots are the slots of the _suggestions and _tracemalloc
+// modules, which do not support subinterpreters (Modules/_suggestions.c,
+// Modules/_tracemalloc.c).
 var suggestionsModuleSlots = []PyModuleDef_Slot{
 	{Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
 	{Py_mod_gil, Py_MOD_GIL_NOT_USED},
@@ -84,10 +93,11 @@ var suggestionsModuleSlots = []PyModuleDef_Slot{
 // PyModuleObject is a module.
 type PyModuleObject struct {
 	Object
-	mdDict     *DictObject
-	mdDef      *PyModuleDef
-	mdState    any
-	mdWeaklist *weakrefList
+	mdDict         *DictObject
+	mdDef          *PyModuleDef
+	moduleTestcapi // nothing in a normal build (testcapi_off.go)
+	mdState        any
+	mdWeaklist     *weakrefList
 	// for logging purposes after md_dict is cleared
 	mdName Value
 }
@@ -146,6 +156,10 @@ func new_module_notrack(ts *ThreadState, mt *TypeObject) *PyModuleObject {
 	m.mdWeaklist = nil
 	m.mdName = NULL
 	m.mdDict = newDict()
+	// orochi's counterpart of the module_dict_watcher's dict watch
+	// (track_module): a lazy import object stored over an existing entry
+	// of a module dict invalidates the inline caches holding its entries.
+	dictWatchLazy(m.mdDict)
 	return m
 }
 
@@ -293,19 +307,29 @@ func module_from_def(ts *ThreadState, def *PyModuleDef) Value {
 			return NULL
 		}
 	}
-	if def.MExec != nil {
-		if def.MExec(ts, m) != 0 {
-			if PyErr_Occurred(ts) == nil {
-				PyErr_Format(ts, PyExc_SystemError, "execution of module %U failed without setting an exception", nameobj)
-			}
-			return NULL
-		}
-		if PyErr_Occurred(ts) != nil {
-			_PyErr_FormatFromCause(ts, PyExc_SystemError, "execution of module %U raised unreported exception", nameobj)
-			return NULL
-		}
+	if !def.MExecLate && PyModule_ExecDef(ts, m, def) < 0 {
+		return NULL
 	}
 	return m
+}
+
+// PyModule_ExecDef runs the exec function of def for the module m.
+func PyModule_ExecDef(ts *ThreadState, m Value, def *PyModuleDef) int {
+	if def.MExec == nil {
+		return 0
+	}
+	nameobj := PyUnicode_FromString(def.MName)
+	if def.MExec(ts, m) != 0 {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_Format(ts, PyExc_SystemError, "execution of module %U failed without setting an exception", nameobj)
+		}
+		return -1
+	}
+	if PyErr_Occurred(ts) != nil {
+		_PyErr_FormatFromCause(ts, PyExc_SystemError, "execution of module %U raised unreported exception", nameobj)
+		return -1
+	}
+	return 0
 }
 
 // PyModule_AddFunctions adds the functions to the module m.
@@ -564,141 +588,10 @@ func module_repr(ts *ThreadState, self Value) Value {
 	return _PyImport_ImportlibModuleRepr(ts, self)
 }
 
-// _PyImport_ImportlibModuleRepr returns importlib's repr of the module m.
-// orochi: until importlib is set up, a Go translation of _module_repr and
-// _module_repr_from_spec of Lib/importlib/_bootstrap.py gives it.
+// _PyImport_ImportlibModuleRepr returns importlib's repr of the module m, or a
+// SystemError once _PyImport_ClearCore has dropped importlib.
 func _PyImport_ImportlibModuleRepr(ts *ThreadState, m Value) Value {
-	if importlib := ts.interp.importlib; !importlib.IsNULL() {
-		return PyObject_CallMethodOneArg(ts, importlib, _Py_ID._module_repr.value(), m)
-	}
-	getattr := func(obj Value, name string, out *Value) int {
-		return PyObject_GetOptionalAttr(ts, obj, internedValue(ts, name), out)
-	}
-	repr := func(v Value) (string, bool) {
-		r := PyObject_Repr(ts, v)
-		if r.IsNULL() {
-			return "", false
-		}
-		return asStr(r).goString(), true
-	}
-	var loader, spec Value
-	if getattr(m, "__loader__", &loader) < 0 {
-		return NULL
-	}
-	if loader.IsNULL() {
-		loader = Py_None
-	}
-	if getattr(m, "__spec__", &spec) < 0 {
-		return NULL
-	}
-	if !spec.IsNULL() {
-		truth := PyObject_IsTrue(ts, spec)
-		if truth < 0 {
-			return NULL
-		}
-		if truth > 0 {
-			return module_repr_from_spec(ts, spec)
-		}
-	}
-	// Fall through to a catch-all which always succeeds.
-	var name, filename Value
-	if getattr(m, "__name__", &name) < 0 {
-		return NULL
-	}
-	nameRepr := "'?'"
-	if !name.IsNULL() {
-		r, ok := repr(name)
-		if !ok {
-			return NULL
-		}
-		nameRepr = r
-	}
-	if getattr(m, "__file__", &filename) < 0 {
-		return NULL
-	}
-	if filename.IsNULL() {
-		if Is(loader, Py_None) {
-			return PyUnicode_FromString("<module " + nameRepr + ">")
-		}
-		loaderRepr, ok := repr(loader)
-		if !ok {
-			return NULL
-		}
-		return PyUnicode_FromString("<module " + nameRepr + " (" + loaderRepr + ")>")
-	}
-	fileRepr, ok := repr(filename)
-	if !ok {
-		return NULL
-	}
-	return PyUnicode_FromString("<module " + nameRepr + " from " + fileRepr + ">")
-}
-
-// module_repr_from_spec is _module_repr_from_spec of importlib: the repr
-// of a module from its spec. orochi: the namespace loader case comes with
-// importlib.
-func module_repr_from_spec(ts *ThreadState, spec Value) Value {
-	attr := func(name string) Value { return PyObject_GetAttr(ts, spec, internedValue(ts, name)) }
-	repr := func(v Value) (string, bool) {
-		r := PyObject_Repr(ts, v)
-		if r.IsNULL() {
-			return "", false
-		}
-		return asStr(r).goString(), true
-	}
-	specName := attr("name")
-	if specName.IsNULL() {
-		return NULL
-	}
-	name := specName
-	if Is(name, Py_None) {
-		name = PyUnicode_FromString("?")
-	}
-	nameRepr, ok := repr(name)
-	if !ok {
-		return NULL
-	}
-	origin := attr("origin")
-	if origin.IsNULL() {
-		return NULL
-	}
-	if Is(origin, Py_None) {
-		loader := attr("loader")
-		if loader.IsNULL() {
-			return NULL
-		}
-		if Is(loader, Py_None) {
-			return PyUnicode_FromString("<module " + nameRepr + ">")
-		}
-		loaderRepr, ok := repr(loader)
-		if !ok {
-			return NULL
-		}
-		return PyUnicode_FromString("<module " + nameRepr + " (" + loaderRepr + ")>")
-	}
-	hasLocation := attr("has_location")
-	if hasLocation.IsNULL() {
-		return NULL
-	}
-	truth := PyObject_IsTrue(ts, hasLocation)
-	if truth < 0 {
-		return NULL
-	}
-	if truth > 0 {
-		originRepr, ok := repr(origin)
-		if !ok {
-			return NULL
-		}
-		return PyUnicode_FromString("<module " + nameRepr + " from " + originRepr + ">")
-	}
-	specNameRepr, ok := repr(specName)
-	if !ok {
-		return NULL
-	}
-	originStr := PyObject_Str(ts, origin)
-	if originStr.IsNULL() {
-		return NULL
-	}
-	return PyUnicode_FromString("<module " + specNameRepr + " (" + asStr(originStr).goString() + ")>")
+	return PyObject_CallMethodObjArgs(ts, ts.interp.importlib, _Py_ID._module_repr.value(), m)
 }
 
 // _PyModuleSpec_IsInitializing reports whether the "_initializing"
@@ -775,8 +668,9 @@ func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
 		return 0
 	}
 	// root = os.path.dirname(origin.removesuffix(os.sep + "__init__.py"))
-	root, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(origin))
-	if !ok {
+	root := PyUnicode_AsUTF8(asStr(origin)) // PyUnicode_AsWideCharString(origin, NULL)
+	if strings.IndexByte(root, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 		return -1
 	}
 	sep := strings.LastIndexByte(root, filepath.Separator)
@@ -800,7 +694,7 @@ func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
 	if sysPath0 == "" {
 		// if sys.path[0] == "", treat it as if it were the current
 		// directory
-		wd, ok := _Py_wgetcwd()
+		wd, ok := _Py_wgetcwd(ts.interp.config.runtime)
 		if !ok {
 			// If we failed to getcwd, don't raise an exception and
 			// instead let the caller proceed assuming no shadowing
@@ -813,25 +707,77 @@ func _PyModule_IsPossiblyShadowing(ts *ThreadState, origin Value) int {
 
 // _Py_module_getattro_impl looks name up on the module m, then calls the
 // module's __getattr__; with suppress it suppresses AttributeError.
+// module_get_resolved_dict_item is PyDict_GetItemRef that resolves a lazy
+// import the item is: a placeholder the caller's thread is resolving reads
+// as a missing key; any other is reified in the dict.
+func module_get_resolved_dict_item(ts *ThreadState, dict, name Value, result *Value) int {
+	rc := PyDict_GetItemRef(ts, dict, name, result)
+	if rc <= 0 || !PyLazyImport_CheckExact(*result) {
+		return rc
+	}
+	if _PyLazyImport_IsResolving(ts, *result) != 0 {
+		*result = NULL
+		return 0
+	}
+	value := _PyLazyImport_Reify(ts, *result, name, dict)
+	*result = value
+	if value.IsNULL() {
+		return -1
+	}
+	return 1
+}
+
 func _Py_module_getattro_impl(ts *ThreadState, m *PyModuleObject, name *StrObject, suppress bool) Value {
 	attr := _PyObject_GenericGetAttrWithDict(ts, valueOf(m), name, nil, suppress)
+	if attr.IsNULL() {
+		if suppress {
+			if PyErr_Occurred(ts) != nil {
+				// pass up non-AttributeError exception
+				return NULL
+			}
+		} else {
+			if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+				// pass up non-AttributeError exception
+				return NULL
+			}
+			PyErr_Clear(ts)
+		}
+		recheckDict := 0
+		suppressInt := 0
+		if suppress {
+			suppressInt = 1
+		}
+		attr = _PyImport_TryLoadLazySubmodule(ts, valueOf(m), name.value(), suppressInt, &recheckDict)
+		if !attr.IsNULL() || PyErr_Occurred(ts) != nil {
+			return attr
+		}
+		// A concurrent load may have bound the child and removed its pending
+		// registration after our initial dictionary lookup.
+		if recheckDict != 0 {
+			if Py_TYPE(valueOf(m)) != &PyModule_Type {
+				if descr := _PyType_Lookup(ts, Py_TYPE(valueOf(m)), name); !descr.IsNULL() {
+					// Preserve the fallback after a descriptor raised.
+					recheckDict = b2i(Py_TYPE(descr).TpDescrGet == nil)
+				}
+			}
+			if recheckDict != 0 &&
+				PyDict_GetItemRef(ts, m.mdDict.value(), name.value(), &attr) < 0 {
+				return NULL
+			}
+		}
+	}
 	if !attr.IsNULL() {
+		if PyLazyImport_CheckExact(attr) {
+			if suppress && _PyLazyImport_IsResolving(ts, attr) != 0 {
+				// Only direct reentry means this attribute is unavailable.
+				return NULL
+			}
+			return _PyLazyImport_Reify(ts, attr, name.value(), m.mdDict.value())
+		}
 		return attr
 	}
-	if suppress {
-		if PyErr_Occurred(ts) != nil {
-			// pass up non-AttributeError exception
-			return NULL
-		}
-	} else {
-		if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
-			// pass up non-AttributeError exception
-			return NULL
-		}
-		PyErr_Clear(ts)
-	}
 	var getattr Value
-	if PyDict_GetItemRef(ts, m.mdDict.value(), _Py_ID.__getattr__.value(), &getattr) < 0 {
+	if module_get_resolved_dict_item(ts, m.mdDict.value(), _Py_ID.__getattr__.value(), &getattr) < 0 {
 		return NULL
 	}
 	if !getattr.IsNULL() {
@@ -942,14 +888,20 @@ func _Py_module_getattro(ts *ThreadState, self Value, name *StrObject) Value {
 // keys of its dict.
 func module_dir(ts *ThreadState, self Value) Value {
 	var result Value
-	dict := PyObject_GetAttr(ts, self, _Py_ID.__dict__.value())
+	var dict Value
+	if PyModule_CheckExact(self) {
+		dict = asModule(self).mdDict.value()
+	} else {
+		dict = PyObject_GetAttr(ts, self, _Py_ID.__dict__.value())
+	}
 	if !dict.IsNULL() {
 		if PyDict_Check(dict) {
-			dirfunc := PyDict_GetItemWithError(ts, dict, _Py_ID.__dir__.value())
-			if !dirfunc.IsNULL() {
+			var dirfunc Value
+			rc := module_get_resolved_dict_item(ts, dict, _Py_ID.__dir__.value(), &dirfunc)
+			if rc > 0 {
 				result = _PyObject_CallNoArgs(ts, dirfunc)
-			} else if PyErr_Occurred(ts) == nil {
-				result = PyDict_Keys(dict)
+			} else if rc == 0 {
+				result = PyDict_Keys(ts, dict)
 			}
 		} else {
 			PyErr_Format(ts, PyExc_TypeError, "<module>.__dict__ is not a dictionary")
@@ -1046,8 +998,9 @@ func module_get_annotations(ts *ThreadState, self Value, closure any) Value {
 				return NULL
 			}
 			if !PyDict_Check(annotations) {
-				return PyErr_Format(ts, PyExc_TypeError, "__annotate__ returned non-dict of type '%.100s'",
-					Py_TYPE(annotations).TpName)
+				return PyErr_Format(ts, PyExc_TypeError,
+					"__annotate__() must return a dict, not %T",
+					annotations)
 			}
 		} else {
 			annotations = PyDict_New()
@@ -1133,7 +1086,7 @@ func PyModule_AddType(ts *ThreadState, module Value, t *TypeObject) int {
 func init() {
 	PyModule_Type = TypeObject{
 		TpName:      "module",
-		TpBasicsize: 56,
+		TpBasicsize: 104, // sizeof(PyModuleObject)
 		TpRepr:      module_repr,
 		TpGetattro:  _Py_module_getattro,
 		TpSetattro:  PyObject_GenericSetAttr,
@@ -1141,7 +1094,7 @@ func init() {
 		TpDoc: "module(name, doc=None)\n--\n\n" +
 			"Create a module object.\n\n" +
 			"The name must be a string; the optional doc argument can have any type.",
-		TpWeaklistoffset: 40,
+		TpWeaklistoffset: 32,
 		TpMethods: []PyMethodDef{
 			{MlName: "__dir__", MlMeth: methNoargs(module_dir), MlFlags: METH_NOARGS,
 				MlDoc: "__dir__() -> list\nspecialized dir() implementation"},

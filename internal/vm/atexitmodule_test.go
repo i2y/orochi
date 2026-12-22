@@ -1,7 +1,7 @@
 package vm
 
 // Tests of atexitmodule.go: programs that register exit functions run with
-// orochi and with CPython 3.14, whose outputs, the exit functions' and the
+// orochi and with CPython 3.15, whose outputs, the exit functions' and the
 // unraisable exceptions' included, must be the same (the runner is
 // timemodule_test.go's, which finalizes the interpreter as the end of the
 // -c command does).

@@ -3,7 +3,7 @@ package vm
 import "testing"
 
 // TestSuperNotInitialized checks a super object whose __init__ has not run. It
-// checks orochi's own result: CPython 3.14.6 dereferences a null pointer.
+// checks orochi's own result: CPython 3.15.3 dereferences a null pointer.
 func TestSuperNotInitialized(t *testing.T) {
 	stdout, stderr, status := runOrochi(`
 def t(f, *a):

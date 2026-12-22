@@ -1,5 +1,5 @@
 // Translates the parts of Include/cpython/pystate.h and Python/pystate.c of
-// CPython 3.14.6 that the runtime reads: the interpreter and the thread state.
+// CPython 3.15.3 that the runtime reads: the interpreter and the thread state.
 
 package vm
 
@@ -10,6 +10,8 @@ import (
 	"time"
 	"unsafe"
 	"weak"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // Interpreter is an interpreter: CPython's PyInterpreterState. Interpreters
@@ -18,6 +20,13 @@ type Interpreter struct {
 	modules  *DictObject // sys.modules
 	builtins *DictObject // the dict of the builtins module
 	sysdict  *DictObject
+
+	// commonConsts are the values of LoadCommonConstant, indexed by the
+	// CONSTANT_* constants (CPython's interp->common_consts).
+	// orochi: near the start of the struct, so that the eval loop reads
+	// them at an offset that needs neither its own instruction nor a nil
+	// check of the interpreter.
+	commonConsts [NUM_COMMON_CONSTANTS]Value
 
 	// recursionLimit is sys.getrecursionlimit().
 	recursionLimit int
@@ -35,6 +44,10 @@ type Interpreter struct {
 	// internedOld are the interned strings that internedAge has moved out of
 	// interned, which hold no string alive.
 	internedOld map[string]weak.Pointer[StrObject]
+
+	// fs_codec is the codec of the file names (CPython's
+	// interp->unicode.fs_codec).
+	fs_codec _Py_unicode_fs_codec
 
 	// staticSubclasses are the subclasses of each static type that are
 	// heap types of this interpreter (CPython's managed static type state).
@@ -146,11 +159,6 @@ type Interpreter struct {
 	// _gil is the interpreter's own GIL, which ceval.gil points to
 	// (CPython's interp->_gil).
 	_gil _gil_runtime_state
-
-	// commonConsts are the values of LoadCommonConstant: AssertionError,
-	// NotImplementedError, tuple, and the builtins all and any (set when
-	// the builtins module is made).
-	commonConsts [5]Value
 
 	// warnings is the state of the warnings machinery (CPython's
 	// interp->warnings, Python/_warnings.c).
@@ -279,6 +287,14 @@ type Interpreter struct {
 	// (orochi's; PyInterpreterState_WatchThreads in cancel.go).
 	threadsCtx   context.Context
 	threadsGrace time.Duration
+
+	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
+	dbm dbm_interp_state
+
+	// memoryviewNearMisses counts the searches of the objects near the
+	// running code that found no memoryview, since the last one that did
+	// (memoryviewScanNear in memoryview_exports.go).
+	memoryviewNearMisses int
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:
@@ -356,10 +372,20 @@ type ThreadState struct {
 	// dict stores per-thread state (PyThreadState_GetDict), or NULL.
 	dict Value
 
+	// lazyImports is the set of lazy import placeholders this thread is
+	// resolving (CPython's lazy_imports of _PyThreadStateImpl), or NULL.
+	lazyImports Value
+
 	// asyncExc is the asynchronous exception to raise (CPython's
 	// async_exc, which _Py_atomic_exchange_ptr swaps): nil or a pointer to
 	// it (PyThreadState_SetAsyncExc).
 	asyncExc atomic.Pointer[Value]
+
+	// sigIntrs counts the signals with a Python handler that were sent to
+	// this thread (signal.pthread_kill) when it is not the thread that
+	// handles signals: each ends the wait of its time.sleep, which then
+	// checks the signals and goes on, as EINTR does in C.
+	sigIntrs atomic.Uint64
 
 	// threadId is the identifier of the thread the thread state is bound
 	// to, and nativeThreadId its native identifier (CPython's thread_id
@@ -447,10 +473,10 @@ type ThreadState struct {
 	// error of a callee leads to, not a throw: it fires no PY_THROW event.
 	aotThrow bool
 
-	// sreCtype is the C library locale that _sre matches read on this
-	// thread (sre_ctype.go), nil until the first match. The locale itself is
-	// per interpreter and fixed (see the header of sre.go).
-	sreCtype sre_ctype
+	// libcCtype is the LC_CTYPE locale of the C library that this thread
+	// uses instead of the run's, while it decodes a string of another
+	// category of the locale (libc_change_locale in libc_locale.go).
+	libcCtype sre_ctype
 
 	// sreCtxs and sreWords are the memory of the data stack of the last
 	// _sre state this thread finished (state_fini in sre.go), which the next
@@ -520,9 +546,9 @@ type ThreadState struct {
 	// which CPython does not protect and orochi refuses).
 	whatFrame *_PyInterpreterFrame
 
-	// monLinesFired holds, for the frames whose line events the LINE hook
-	// has seen, the lines it fired (monitoring.go).
-	monLinesFired map[*_PyInterpreterFrame]map[int32]struct{}
+	// monitoringArgs is the array for the arguments of a callback, nil while
+	// one runs (monitoringFire).
+	monitoringArgs *[monitoringMaxArgs]Value
 
 	// embeddedPyc is the pyc file of the embedded standard library that
 	// _embedded_read returned last on this thread (embedded_stdlib.go).
@@ -577,7 +603,7 @@ type ThreadState struct {
 	// (finalizerState.waitForOthers).
 	waitedFor   uint64
 	waitsInVain int
-	// idleCollector says that the thread state is one of dropped_idle.go.
+	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
 
 	// sandboxPins are the descriptors that the AF_UNIX addresses of the
@@ -945,7 +971,7 @@ func _PyInterpreterState_IDIncref(interp *Interpreter) {
 //
 // orochi: a thread that drops the last reference while interp is being
 // ended leaves interp to the end under way, as when interp's own
-// Interpreter object is finalized at its end. CPython 3.14.6 starts a
+// Interpreter object is finalized at its end. CPython 3.15.3 starts a
 // second Py_EndInterpreter of interp there, inside the first, which hangs
 // (an interpreter whose last reference is its own, closed or left at the
 // exit); orochi's finalizers run later than CPython's (finalize.go), so
@@ -1073,11 +1099,19 @@ func (interp *Interpreter) nextCodeVersion() uint32 {
 
 // The indexes of Interpreter.commonConsts (CPython's pycore_opcode_utils.h).
 const (
-	CONSTANT_ASSERTIONERROR = iota
-	CONSTANT_NOTIMPLEMENTEDERROR
-	CONSTANT_BUILTIN_TUPLE
-	CONSTANT_BUILTIN_ALL
-	CONSTANT_BUILTIN_ANY
+	CONSTANT_ASSERTIONERROR      = bytecode.CommonConstantAssertionError
+	CONSTANT_NOTIMPLEMENTEDERROR = bytecode.CommonConstantNotImplementedError
+	CONSTANT_BUILTIN_TUPLE       = bytecode.CommonConstantBuiltinTuple
+	CONSTANT_BUILTIN_ALL         = bytecode.CommonConstantBuiltinAll
+	CONSTANT_BUILTIN_ANY         = bytecode.CommonConstantBuiltinAny
+	CONSTANT_BUILTIN_LIST        = bytecode.CommonConstantBuiltinList
+	CONSTANT_BUILTIN_SET         = bytecode.CommonConstantBuiltinSet
+	CONSTANT_NONE                = bytecode.CommonConstantNone
+	CONSTANT_EMPTY_STR           = bytecode.CommonConstantEmptyStr
+	CONSTANT_TRUE                = bytecode.CommonConstantTrue
+	CONSTANT_FALSE               = bytecode.CommonConstantFalse
+	CONSTANT_MINUS_ONE           = bytecode.CommonConstantMinusOne
+	NUM_COMMON_CONSTANTS         = bytecode.NumCommonConstants
 )
 
 // evalBreaker reports whether the interpreter loop has work to do before
@@ -1113,8 +1147,8 @@ func (ts *ThreadState) setMonitoringActive(on bool) {
 }
 
 /* Bits that can be set in PyThreadState.eval_breaker */
-// orochi: of the bits of Include/internal/pycore_ceval.h, the one that is
-// set yet (by _Py_ScheduleGC, gcmodule.go).
+// orochi: the one that _Py_ScheduleGC sets (gcmodule.go); the others of
+// Include/internal/pycore_ceval.h are in ceval_gil.go.
 const _PY_GC_SCHEDULED_BIT = 1 << 4
 
 // _PY_FRAME_SWEEP_BIT asks the thread holding the GIL to drop stale frame
@@ -1123,6 +1157,18 @@ const _PY_GC_SCHEDULED_BIT = 1 << 4
 // for what that bit asks, as _PY_EVAL_PLEASE_STOP_BIT (1 << 5) asks the
 // thread to detach and attach again.
 const _PY_FRAME_SWEEP_BIT = 1 << 9
+
+// PyThreadState_GetFrame returns the frame object of the running frame of
+// tstate, or nil. orochi: making the frame object cannot fail, so C's
+// PyErr_Clear() on failure disappears.
+func PyThreadState_GetFrame(tstate *ThreadState) *PyFrameObject {
+	f := _PyThreadState_GetFrame(tstate)
+	if f == nil {
+		return nil
+	}
+	frame := _PyFrame_GetFrameObject(f)
+	return frame
+}
 
 func get_main_thread(interp *Interpreter) *ThreadState { return interp.threadsMain.Load() }
 

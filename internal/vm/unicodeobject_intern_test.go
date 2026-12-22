@@ -5,26 +5,14 @@ import (
 	"testing"
 )
 
-// internedSize is the number of the interned strings of interp that are not
-// static.
-func internedSize(interp *Interpreter) int {
-	n := len(interp.interned)
-	for key, p := range interp.internedOld {
-		if _, young := interp.interned[key]; !young && p.Value() != nil {
-			n++
-		}
-	}
-	return n
-}
-
 // TestInternedStringsAreFreed: the table of the interned strings lets go those that
 // nothing else refers to.
 func TestInternedStringsAreFreed(t *testing.T) {
 	g := newGILTest(t)
-	before := internedSize(g.ts.interp)
 	if err := g.run(g.ts, `
 import sys
 kept = [sys.intern(f"kept-{i}") for i in range(100)]
+before = sys.getunicodeinternedsize()
 def add(start):
     for i in range(start, start + 20_000):
         sys.intern(f"dropped-{i}")
@@ -41,8 +29,11 @@ def same():
 		}
 		runtime.GC()
 	}
-	if n := internedSize(g.ts.interp) - before; n < 0 || n >= 50_000 {
-		t.Errorf("%d strings are left", n)
+	if err := g.run(g.ts, `
+n = sys.getunicodeinternedsize() - before
+assert 0 <= n < 50_000, n
+`); err != "" {
+		t.Error(err)
 	}
 }
 

@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: calls, formatted strings,
+// Translated from CPython 3.15.3 Python/codegen.c: calls, formatted strings,
 // await and yield-from lowering.
 
 package compiler
@@ -43,6 +43,13 @@ func (c *compiler) validateKeywords(keywords []ast.KeywordTy) *pyerr.Exception {
 	return nil
 }
 
+// needsExCall reports whether codegen_call_helper_impl goes to ex_call:
+// CALL and CALL_KW take neither * or ** arguments nor so many arguments
+// that they would use much of the stack.
+func needsExCall(args []ast.ExprTy, keywords []ast.KeywordTy) bool {
+	return len(args)+len(keywords)*2 > _PY_STACK_USE_GUIDELINE || hasStarred(args) || hasKwUnpack(keywords)
+}
+
 // codegenCall translates codegen_call_helper. orochi: the operand run is a
 // contiguous run of registers beginning at the callable, as OpCall requires;
 // CPython's PUSH_NULL / method-or-self pair occupies B and B+1.
@@ -53,72 +60,54 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	if ex := c.checkCaller(x.Func); ex != nil {
 		return ex
 	}
-	if hasStarred(x.Args) || hasKwUnpack(x.Keywords) {
+	if needsExCall(x.Args, x.Keywords) {
 		return c.codegenCallEx(x, dst)
 	}
 	nargs, nkw := len(x.Args), len(x.Keywords)
-	total := nargs + nkw
-	runLen := total + 2
-	// orochi: skip_normal_call is made by maybeOptimizeFunctionCall, only
-	// where the call can be inlined.
-	var end label
+	runLen := nargs + nkw + 2
+	end := c.u.seq.newLabel()
 	optimized := false
 	if nkw != 0 {
 		runLen++
 	}
 	base := c.u.regs.allocRun(runLen)
 	loc := LOC(x)
-	// A method call whose attribute is on another line than the call starts
-	// at the attribute name (update_start_location_to_match_attr).
-	methLoc := loc
+	kwLoc := loc
 	if at, ok := x.Func.(*ast.Attribute); ok {
-		loc = updateStartLocationToMatchAttr(loc, at)
-		methLoc = updateStartLocationToMatchAttr(LOC(at), at)
-	}
-	if at, ok := x.Func.(*ast.Attribute); ok {
-		usedSuper := false
-		if ok, ex := c.emitSuperAttr(at, base, true); ex != nil {
+		ok, ex := c.emitSuperAttr(at, base, true)
+		if ex != nil {
 			return ex
-		} else if ok {
-			usedSuper = true
 		}
-		if !usedSuper {
+		if !ok {
 			obj := c.u.regs.alloc()
 			if ex := c.visitExpr(at.Value, obj); ex != nil {
 				return ex
 			}
-			ni := c.addopName(string(at.Attr))
-			c.u.seq.emit(methLoc, bytecode.OpLoadMethod, 0, base, obj, ni)
+			c.u.seq.emit(updateStartLocationToMatchAttr(LOC(at), at), bytecode.OpLoadMethod, 0, base, obj, c.addopName(string(at.Attr)))
+		}
+		if c.maybeOptimizeMethodCall(x, at) {
+			// A method call whose attribute is on another line than the call
+			// starts at the attribute name.
+			loc = updateStartLocationToMatchAttr(loc, at)
+			kwLoc = updateStartLocationToMatchAttr(LOC(at), at)
+		} else {
+			// orochi: the attribute is loaded as a method here, too, and
+			// where C has LOAD_ATTR and PUSH_NULL only the locations are
+			// those of codegen_call.
+			c.stackOps(LOC(at), 1) // PUSH_NULL
 		}
 	} else {
 		if ex := c.visitExpr(x.Func, base); ex != nil {
 			return ex
 		}
 		var ex *pyerr.Exception
-		if end, optimized, ex = c.maybeOptimizeFunctionCall(x, base, dst); ex != nil {
+		if optimized, ex = c.maybeOptimizeFunctionCall(x, base, dst, end); ex != nil {
 			return ex
 		}
 		c.u.seq.emit(LOC(x.Func), bytecode.OpLoadNull, 0, base+1, 0, 0)
 	}
-	for i, a := range x.Args {
-		if ex := c.visitExpr(a, base+2+int32(i)); ex != nil {
-			return ex
-		}
-	}
-	kwnames := make([]string, nkw)
-	for i, kw := range x.Keywords {
-		if ex := c.visitExpr(kw.Value, base+2+int32(nargs+i)); ex != nil {
-			return ex
-		}
-		kwnames[i] = string(kw.Arg)
-	}
-	if nkw == 0 {
-		c.u.seq.emit(loc, bytecode.OpCall, 0, dst, base, int32(total))
-	} else {
-		// The tuple of keyword names is the extra register after the argument run.
-		idx := c.addConst(tupleConstStrings(kwnames))
-		c.u.seq.emit(methLoc, bytecode.OpLoadConst, 0, base+2+int32(total), int32(idx), 0)
-		c.u.seq.emit(loc, bytecode.OpCallKw, 0, dst, base, int32(total))
+	if ex := c.callHelper(loc, kwLoc, dst, base, base+2, x.Args, "", x.Keywords); ex != nil {
+		return ex
 	}
 	if optimized {
 		c.u.seq.useLabel(end)
@@ -126,54 +115,111 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	return nil
 }
 
-// The constants of LOAD_COMMON_CONSTANT (the operand B of OpLoadCommonConstant).
-const (
-	CONSTANT_BUILTIN_TUPLE = 2
-	CONSTANT_BUILTIN_ALL   = 3
-	CONSTANT_BUILTIN_ANY   = 4
-)
+// maybeOptimizeMethodCall is the test of maybe_optimize_method_call: whether C
+// makes LOAD_METHOD and CALL of the call e of the attribute meth. The caller
+// has looked for * and ** arguments.
+func (c *compiler) maybeOptimizeMethodCall(e *ast.Call, meth *ast.Attribute) bool {
+	/* Check that the base object is not something that is imported */
+	if c.isImportOriginated(meth.Value) {
+		return false
+	}
+	/* Check that there aren't too many arguments */
+	argsl, kwdsl := len(e.Args), len(e.Keywords)
+	return argsl+kwdsl+boolInt(kwdsl != 0) < _PY_STACK_USE_GUIDELINE
+}
+
+// isImportOriginated is is_import_originated.
+func (c *compiler) isImportOriginated(e ast.ExprTy) bool {
+	/* Check whether the global scope has an import named
+	e, if it is a Name object. For not traversing all the
+	scope stack every time this function is called, it will
+	only check the global scope to determine whether something
+	is imported or not. */
+	name, ok := e.(*ast.Name)
+	if !ok {
+		return false
+	}
+	flags, _ := c.st.StTop.SteSymbols.Get(string(name.Id))
+	return flags&symtable.DEF_IMPORT != 0
+}
+
+// callHelper is the faster calling sequence of codegen_call_helper_impl, for
+// calls with no * or ** args. orochi: the callable is in the register base, its
+// self or NULL and the arguments that are there already in those up to next,
+// and the other arguments go to those from next on. kwLoc is the location of
+// the names of the keywords.
+func (c *compiler) callHelper(loc, kwLoc location, dst, base, next int32, args []ast.ExprTy, injectedArg string, keywords []ast.KeywordTy) *pyerr.Exception {
+	for _, a := range args {
+		if ex := c.visitExpr(a, next); ex != nil {
+			return ex
+		}
+		next++
+	}
+	if injectedArg != "" {
+		c.loadName(loc, injectedArg, next)
+		next++
+	}
+	if len(keywords) == 0 {
+		c.u.seq.emit(loc, bytecode.OpCall, 0, dst, base, next-base-2)
+		return nil
+	}
+	kwnames := make([]string, len(keywords))
+	for i, kw := range keywords {
+		if ex := c.visitExpr(kw.Value, next); ex != nil {
+			return ex
+		}
+		kwnames[i] = string(kw.Arg)
+		next++
+	}
+	// The tuple of keyword names is the extra register after the argument run.
+	idx := c.addConst(tupleConstStrings(kwnames))
+	c.u.seq.emit(kwLoc, bytecode.OpLoadConst, 0, next, int32(idx), 0)
+	c.u.seq.emit(loc, bytecode.OpCallKw, 0, dst, base, next-base-2)
+	return nil
+}
 
 // maybeOptimizeFunctionCall translates maybe_optimize_function_call: a call
-// of all, any or tuple with one generator expression of a scope that is not
-// a coroutine is made inline, when the name is the builtin: the generator is
-// iterated here, without the call of the builtin. fn is the register of the
-// function that the call loads; the result goes to dst, and the normal call
-// follows after the label end, to which the inlined code jumps. It reports
-// whether it emitted the inlined code, and then the label end.
-func (c *compiler) maybeOptimizeFunctionCall(e *ast.Call, fn, dst int32) (end label, optimized bool, ex *pyerr.Exception) {
+// of all, any, tuple, list or set with one generator expression of the
+// function's own scope is made inline, when the name is the builtin: the
+// generator is iterated here, without the call of the builtin. fn is the
+// register of the function that the call loads; the result goes to dst, and
+// the normal call follows after the label end, to which the inlined code
+// jumps. It reports whether it emitted the inlined code.
+func (c *compiler) maybeOptimizeFunctionCall(e *ast.Call, fn, dst int32, end label) (bool, *pyerr.Exception) {
 	name, ok := e.Func.(*ast.Name)
 	if !ok || len(e.Args) != 1 || len(e.Keywords) != 0 {
-		return end, false, nil
+		return false, nil
 	}
 	genexp, ok := e.Args[0].(*ast.GeneratorExp)
 	if !ok {
-		return end, false, nil
+		return false, nil
+	}
+	entry := symtable.PySymtableLookup(c.st, genexp)
+	if entry == nil {
+		return false, c.systemError("missing symtable entry for <genexpr>")
+	}
+	if entry.SteCoroutine {
+		return false, nil
 	}
 	loc := LOC(name)
 	constOparg := int32(-1)
 	decideOp := bytecode.OpJumpIfFalse
 	switch string(name.Id) {
 	case "all":
-		constOparg = CONSTANT_BUILTIN_ALL
+		constOparg = bytecode.CommonConstantBuiltinAll
 	case "any":
-		constOparg = CONSTANT_BUILTIN_ANY
+		constOparg = bytecode.CommonConstantBuiltinAny
 		decideOp = bytecode.OpJumpIfTrue
 	case "tuple":
-		constOparg = CONSTANT_BUILTIN_TUPLE
+		constOparg = bytecode.CommonConstantBuiltinTuple
+	case "list":
+		constOparg = bytecode.CommonConstantBuiltinList
+	case "set":
+		constOparg = bytecode.CommonConstantBuiltinSet
 	}
 	if constOparg == -1 {
-		return end, false, nil
+		return false, nil
 	}
-	// orochi: the name is looked at before the symbol table entry, which only
-	// matters for the three names; the order has no other effect.
-	entry := symtable.PySymtableLookup(c.st, genexp)
-	if entry == nil {
-		return end, false, c.systemError("missing symtable entry for <genexpr>")
-	}
-	if entry.SteCoroutine {
-		return end, false, nil
-	}
-	end = c.u.seq.newLabel()
 	skip := c.u.seq.newLabel()
 	// COPY 1, LOAD_COMMON_CONSTANT, IS_OP, POP_JUMP_IF_FALSE skip_optimization
 	builtin := c.u.regs.alloc()
@@ -182,24 +228,34 @@ func (c *compiler) maybeOptimizeFunctionCall(e *ast.Call, fn, dst int32) (end la
 	c.u.seq.emit(loc, bytecode.OpIs, 0, same, fn, builtin)
 	c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, skip, same, 0)
 
-	building := constOparg == CONSTANT_BUILTIN_TUPLE
+	building := constOparg == bytecode.CommonConstantBuiltinTuple ||
+		constOparg == bytecode.CommonConstantBuiltinList ||
+		constOparg == bytecode.CommonConstantBuiltinSet
 	container := int32(-1)
 	if building {
 		container = c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpBuildList, 0, container, container, 0)
+		if constOparg == bytecode.CommonConstantBuiltinSet {
+			c.u.seq.emit(loc, bytecode.OpBuildSet, 0, container, container, 0)
+		} else {
+			c.u.seq.emit(loc, bytecode.OpBuildList, 0, container, container, 0)
+		}
 	}
 	gen := c.u.regs.alloc()
 	if ex := c.visitExpr(genexp, gen); ex != nil {
-		return end, false, ex
+		return false, ex
 	}
 	loop, cleanup := c.u.seq.newLabel(), c.u.seq.newLabel()
 	item := c.u.regs.alloc()
 	c.u.seq.useLabel(loop)
 	c.u.seq.emitJump(loc, bytecode.OpForIter, cleanup, item, gen)
-	if building {
+	switch {
+	case constOparg == bytecode.CommonConstantBuiltinSet:
+		c.u.seq.emit(loc, bytecode.OpSetAdd, 0, container, item, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
+	case building:
 		c.u.seq.emit(loc, bytecode.OpListAppend, 0, container, item, 0)
 		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
-	} else {
+	default:
 		// orochi: C continues the loop with a conditional jump backward
 		// (TO_BOOL, POP_JUMP_IF_TRUE or POP_JUMP_IF_FALSE to the loop);
 		// here the element that decides the result jumps forward, and the
@@ -209,18 +265,21 @@ func (c *compiler) maybeOptimizeFunctionCall(e *ast.Call, fn, dst int32) (end la
 		c.u.seq.emitJump(loc, bytecode.OpJump, loop, 0, 0)
 		c.u.seq.useLabel(decided)
 		// POP_ITER; the result of an element that decides it
-		c.emitLoadConst(loc, dst, constOparg == CONSTANT_BUILTIN_ANY)
+		c.emitLoadConst(loc, dst, constOparg == bytecode.CommonConstantBuiltinAny)
 		c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
 	}
 	c.u.seq.useLabel(cleanup)
-	if building {
+	switch {
+	case constOparg == bytecode.CommonConstantBuiltinTuple:
 		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, dst, container, INTRINSIC_LIST_TO_TUPLE)
-	} else {
-		c.emitLoadConst(loc, dst, constOparg == CONSTANT_BUILTIN_ALL)
+	case building:
+		c.u.seq.emit(loc, bytecode.OpMove, 0, dst, container, 0)
+	default:
+		c.emitLoadConst(loc, dst, constOparg == bytecode.CommonConstantBuiltinAll)
 	}
 	c.u.seq.emitJump(loc, bytecode.OpJump, end, 0, 0)
 	c.u.seq.useLabel(skip)
-	return end, true, nil
+	return true, nil
 }
 
 func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
@@ -229,29 +288,35 @@ func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
 		return ex
 	}
 	c.u.seq.emit(LOC(x.Func), bytecode.OpLoadNull, 0, base+1, 0, 0)
-	// Positional arguments are a tuple when possible, otherwise a list extended
-	// by starred iterables and finally converted to a tuple.
-	if len(x.Args) == 0 {
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple})
-		c.u.seq.emit(LOC(x), bytecode.OpLoadConst, 0, base+2, int32(idx), 0)
-	} else if star, ok := x.Args[0].(*ast.Starred); ok && len(x.Args) == 1 {
-		// codegen_call_helper_impl: a lone *args is passed as it is, and
-		// CALL_FUNCTION_EX turns anything but an exact tuple into one (and
-		// names the function when the object is not iterable).
-		if ex := c.visitExpr(star.Value, base+2); ex != nil {
+	return c.callHelperEx(LOC(x), dst, base, nil, x.Args, "", x.Keywords)
+}
+
+// callHelperEx is the ex_call part of codegen_call_helper_impl. orochi: the
+// callable and NULL are in the registers base and base+1, and pushed are the
+// registers of the arguments that C has on the stack already.
+func (c *compiler) callHelperEx(loc location, dst, base int32, pushed []int32, args []ast.ExprTy, injectedArg string, keywords []ast.KeywordTy) *pyerr.Exception {
+	/* Do positional arguments. */
+	if len(pushed)+len(args) == 0 && injectedArg == "" {
+		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, base+2, base+2, 0)
+	} else if len(pushed) == 0 && len(args) == 1 && hasStarred(args) {
+		// A lone *args is passed as it is, and CALL_FUNCTION_EX turns
+		// anything but an exact tuple into one (and names the function when
+		// the object is not iterable).
+		if ex := c.visitExpr(args[0].(*ast.Starred).Value, base+2); ex != nil {
 			return ex
 		}
-	} else if ex := c.codegenSeq(x.Args, base+2, bytecode.OpBuildTuple); ex != nil {
+	} else if ex := c.starunpackHelperImpl(args, base+2, bytecode.OpBuildTuple, loc, pushed, injectedArg); ex != nil {
 		return ex
 	}
-	if len(x.Keywords) != 0 {
-		if ex := c.codegenCallExKeywords(LOC(x), x.Keywords, base+3, base); ex != nil {
+	/* Then keyword arguments */
+	if len(keywords) != 0 {
+		if ex := c.codegenCallExKeywords(loc, keywords, base+3, base); ex != nil {
 			return ex
 		}
 	} else {
-		c.u.seq.emit(LOC(x), bytecode.OpLoadNull, 0, base+3, 0, 0)
+		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, base+3, 0, 0)
 	}
-	c.u.seq.emit(LOC(x), bytecode.OpCallEx, 0, dst, base, 0)
+	c.u.seq.emit(loc, bytecode.OpCallEx, 0, dst, base, 0)
 	return nil
 }
 
@@ -403,21 +468,12 @@ func (c *compiler) codegenFormattedValue(e *ast.FormattedValue, dst int32) *pyer
 // the tuple of the strings, with an empty string before an interpolation
 // that follows an interpolation or starts the template and after one that
 // ends it, and the tuple of the interpolations.
-//
-// orochi: flowgraph.c's fold_tuple_of_constants turns the strings'
-// LOAD_CONSTs and their BUILD_TUPLE into one LOAD_CONST of the tuple, at
-// the BUILD_TUPLE's location, when there are at most
-// _PY_STACK_USE_GUIDELINE of them; orochi folds them here, when every
-// string is a Constant, as it folds the tuples of codegen_defaults and of
-// Tuple displays. The BUILD_TUPLE of no interpolations folds into the
-// empty tuple the same way.
 func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exception {
 	loc := LOC(e)
 	values := e.Values
 
 	lastWasInterpolation := true
 	stringslen := 0
-	foldable := true
 	for _, value := range values {
 		if _, ok := value.(*ast.Interpolation); ok {
 			if lastWasInterpolation {
@@ -425,9 +481,6 @@ func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exce
 			}
 			lastWasInterpolation = true
 		} else {
-			if _, ok := value.(*ast.Constant); !ok {
-				foldable = false
-			}
 			stringslen++
 			lastWasInterpolation = false
 		}
@@ -436,49 +489,28 @@ func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exce
 		stringslen++
 	}
 	strings := c.u.regs.alloc()
-	if foldable && stringslen <= _PY_STACK_USE_GUIDELINE {
-		items := make([]bytecode.Const, 0, stringslen)
-		lastWasInterpolation = true
-		for _, value := range values {
-			if _, ok := value.(*ast.Interpolation); ok {
-				if lastWasInterpolation {
-					items = append(items, bytecode.Const{Kind: bytecode.ConstStr})
-				}
-				lastWasInterpolation = true
-			} else {
-				items = append(items, constFromPython(value.(*ast.Constant).Value))
-				lastWasInterpolation = false
-			}
-		}
-		if lastWasInterpolation {
-			items = append(items, bytecode.Const{Kind: bytecode.ConstStr})
-		}
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: items})
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, strings, int32(idx), 0)
-	} else {
-		run := c.u.regs.allocRun(stringslen)
-		i := int32(0)
-		lastWasInterpolation = true
-		for _, value := range values {
-			if _, ok := value.(*ast.Interpolation); ok {
-				if lastWasInterpolation {
-					c.emitLoadConst(loc, run+i, ast.Str(""))
-					i++
-				}
-				lastWasInterpolation = true
-			} else {
-				if ex := c.visitExpr(value, run+i); ex != nil {
-					return ex
-				}
+	run := c.u.regs.allocRun(stringslen)
+	i := int32(0)
+	lastWasInterpolation = true
+	for _, value := range values {
+		if _, ok := value.(*ast.Interpolation); ok {
+			if lastWasInterpolation {
+				c.emitLoadConst(loc, run+i, ast.Str(""))
 				i++
-				lastWasInterpolation = false
 			}
+			lastWasInterpolation = true
+		} else {
+			if ex := c.visitExpr(value, run+i); ex != nil {
+				return ex
+			}
+			i++
+			lastWasInterpolation = false
 		}
-		if lastWasInterpolation {
-			c.emitLoadConst(loc, run+i, ast.Str(""))
-		}
-		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, strings, run, int32(stringslen))
 	}
+	if lastWasInterpolation {
+		c.emitLoadConst(loc, run+i, ast.Str(""))
+	}
+	c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, strings, run, int32(stringslen))
 
 	interpolationslen := 0
 	for _, value := range values {
@@ -487,22 +519,17 @@ func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exce
 		}
 	}
 	interpolations := c.u.regs.alloc()
-	if interpolationslen == 0 {
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple})
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, interpolations, int32(idx), 0)
-	} else {
-		run := c.u.regs.allocRun(interpolationslen)
-		i := int32(0)
-		for _, value := range values {
-			if ip, ok := value.(*ast.Interpolation); ok {
-				if ex := c.codegenInterpolation(ip, run+i); ex != nil {
-					return ex
-				}
-				i++
+	run = c.u.regs.allocRun(interpolationslen)
+	i = 0
+	for _, value := range values {
+		if ip, ok := value.(*ast.Interpolation); ok {
+			if ex := c.codegenInterpolation(ip, run+i); ex != nil {
+				return ex
 			}
+			i++
 		}
-		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, interpolations, run, int32(interpolationslen))
 	}
+	c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, interpolations, run, int32(interpolationslen))
 	c.u.seq.emit(loc, bytecode.OpBuildTemplate, 0, dst, strings, interpolations)
 	return nil
 }
@@ -600,19 +627,20 @@ func (c *compiler) emitYieldFromReady(loc location, iter, dst int32, await bool)
 	c.u.seq.useLabel(ystart)
 	c.u.seq.emit(loc, bytecode.OpYield, 1, send, send, iter)
 	c.u.seq.useLabel(yend)
-	c.u.seq.emitJumpNoInterrupt(noLocation, loop)
+	c.u.seq.emitJumpNoInterrupt(loc, loop)
 	c.u.seq.protect(ystart, yend, cleanup, exc, false)
 	c.u.seq.useLabel(cleanup)
-	c.u.seq.emit(noLocation, bytecode.OpCleanupThrow, 0, send, exc, 0)
+	c.u.seq.emit(loc, bytecode.OpCleanupThrow, 0, send, exc, 0)
 	c.u.seq.useLabel(exit)
 	if dst != send {
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, dst, send, 0)
+		c.u.seq.emit(loc, bytecode.OpMove, 0, dst, send, 0) // END_SEND
 	}
 	return nil
 }
 
-func (c *compiler) codegenYieldFrom(value ast.ExprTy, dst int32, await bool) *pyerr.Exception {
-	loc := LOC(value)
+// codegenYieldFrom is the YieldFrom and Await cases of codegen_visit_expr,
+// for the expression at loc.
+func (c *compiler) codegenYieldFrom(loc location, value ast.ExprTy, dst int32, await bool) *pyerr.Exception {
 	iter := c.u.regs.alloc()
 	if ex := c.visitExpr(value, iter); ex != nil {
 		return ex
@@ -626,5 +654,5 @@ func (c *compiler) codegenYieldFrom(value ast.ExprTy, dst int32, await bool) *py
 }
 
 func (c *compiler) codegenAwait(x *ast.Await, dst int32) *pyerr.Exception {
-	return c.codegenYieldFrom(x.Value, dst, true)
+	return c.codegenYieldFrom(LOC(x), x.Value, dst, true)
 }

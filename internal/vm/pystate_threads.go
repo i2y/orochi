@@ -1,4 +1,4 @@
-// Translates the thread states of Python/pystate.c of CPython 3.14.6 (their
+// Translates the thread states of Python/pystate.c of CPython 3.15.3 (their
 // list in the interpreter, their life, attaching and detaching them,
 // asynchronous exceptions and the reports of sys._current_frames and
 // sys._current_exceptions), with the threads of Python/thread.c and
@@ -114,8 +114,10 @@ const (
 	_PyThreadState_WHENCE_INIT      = 1
 	_PyThreadState_WHENCE_FINI      = 2
 	_PyThreadState_WHENCE_THREADING = 3
-	_PyThreadState_WHENCE_GILSTATE  = 4
+	_PyThreadState_WHENCE_C_API     = 4
 	_PyThreadState_WHENCE_EXEC      = 5
+
+	_PyThreadState_WHENCE_THREADING_DAEMON = 6
 )
 
 // Values for PyThreadState.state. A thread must be in the "attached" state
@@ -739,12 +741,6 @@ func PyThreadState_Clear(tstate *ThreadState) {
 	tstate.asyncioRunningLoop = NULL // Py_CLEAR(asyncio_running_loop)
 	tstate.asyncioRunningTask = NULL // Py_CLEAR(asyncio_running_task)
 
-	// Merge any lingering tasks from the thread state into the
-	// interpreter's list, as PyThreadState_Clear does. orochi: the GIL is
-	// the lock of the list; the nodes refer to their tasks weakly
-	// (asynciomodule.go).
-	asyncioLListConcat(&tstate.interp.asyncioTasksHead, &tstate.asyncioTasksHead)
-
 	tstate.dict = NULL
 	tstate.asyncExc.Store(nil)
 
@@ -771,17 +767,35 @@ func PyThreadState_Clear(tstate *ThreadState) {
 
 	tstate.contextState.context = NULL // Py_CLEAR(tstate->context)
 
+	// Finalizers above may resolve imports and create this set.
+	tstate.lazyImports = NULL
+
 	tstate.status.cleared = true
 
 	// XXX Call _PyThreadStateSwap(runtime, NULL) here if "current".
 	// XXX Do it as early in the function as possible.
 }
 
-/* Common code for PyThreadState_Delete() and PyThreadState_DeleteCurrent() */
-func tstate_delete_common(tstate *ThreadState, release_gil int) {
+// release_gil releases the current thread's GIL. For states already removed
+// by _PyThreadState_RemoveExcept(), is_unlinked limits cleanup to task
+// transfer.
+func tstate_delete_common(tstate *ThreadState, release_gil int, is_unlinked int) {
 	interp := tstate.interp
 	if interp == nil {
 		Py_FatalError("NULL interpreter")
+	}
+
+	// Finalizers may register tasks during or after PyThreadState_Clear().
+	// Transfer them before normal unlinking or GIL release.
+	//
+	// orochi: the GIL is the lock of the interpreter's list (C's
+	// asyncio_tasks_lock); the nodes refer to their tasks weakly
+	// (asynciomodule.go).
+	if !asyncioLListEmpty(&tstate.asyncioTasksHead) {
+		asyncioLListConcat(&interp.asyncioTasksHead, &tstate.asyncioTasksHead)
+	}
+	if is_unlinked != 0 {
+		return
 	}
 
 	// orochi: the cancellation of a Run that tstate holds for its thread
@@ -837,19 +851,19 @@ func zapthreads(interp *Interpreter) {
 		if tstate == nil {
 			break
 		}
-		tstate_delete_common(tstate, 0)
+		tstate_delete_common(tstate, 0, 0)
 	}
 }
 
 // PyThreadState_Delete removes tstate, cleared, from its interpreter.
 func PyThreadState_Delete(tstate *ThreadState) {
-	tstate_delete_common(tstate, 0)
+	tstate_delete_common(tstate, 0, 0)
 }
 
 // _PyThreadState_DeleteCurrent removes tstate, cleared, from its
 // interpreter and drops the GIL that it holds, for good.
 func _PyThreadState_DeleteCurrent(tstate *ThreadState) {
-	tstate_delete_common(tstate, 1) // release GIL as part of call
+	tstate_delete_common(tstate, 1, 0) // release GIL as part of call
 }
 
 // Unlinks and removes all thread states from `tstate->interp`, with the
@@ -900,6 +914,7 @@ func _PyThreadState_DeleteList(list *ThreadState, is_after_fork int) {
 	for p := list; p != nil; p = next {
 		next = p.next
 		PyThreadState_Clear(p)
+		tstate_delete_common(p, 0, 1)
 		// orochi: free_threadstate and decref_threadstate: Go's collector
 		// frees the thread state.
 	}
@@ -1173,12 +1188,12 @@ func PyThreadState_Next(tstate *ThreadState) *ThreadState {
 */
 
 // _PyThread_CurrentFrames returns a dict of the identifiers of the threads
-// of the interpreter of ts to their top frames. orochi: CPython reports
-// the threads of every interpreter, which it stops
-// (_PyEval_StopTheWorldAll) while it reads their frames; orochi has
-// nothing that stops the threads of the other interpreters, which may run
-// meanwhile, each holding the GIL of its own (ceval_gil.go), so it reports
-// the threads of the interpreter of ts, whose GIL the caller holds.
+// of the interpreter of ts to their top frames, as CPython 3.15 does: it
+// reports the threads of the current interpreter only. orochi: CPython
+// stops them (_PyEval_StopTheWorld) while it reads their frames; orochi
+// has nothing that stops the threads of the interpreter, which hold its GIL
+// one at a time (ceval_gil.go), so the caller, which holds the GIL, reads
+// them as they are.
 func _PyThread_CurrentFrames(ts *ThreadState) Value {
 	if _PySys_Audit(ts, "sys._current_frames") < 0 {
 		return NULL
@@ -1189,9 +1204,8 @@ func _PyThread_CurrentFrames(ts *ThreadState) Value {
 		return NULL
 	}
 
-	/* for i in all interpreters:
-	 *     for t in all of i's thread states:
-	 *          if t's frame isn't NULL, map t's id to its frame
+	/* for t in all of the current interpreter's thread states:
+	 *     if t's frame isn't NULL, map t's id to its frame
 	 * Because these lists can mutate even when the GIL is held, we
 	 * need to grab head_mutex for the duration.
 	 */
@@ -1245,9 +1259,8 @@ func _PyThread_CurrentExceptions(ts *ThreadState) Value {
 		return NULL
 	}
 
-	/* for i in all interpreters:
-	 *     for t in all of i's thread states:
-	 *          if t's frame isn't NULL, map t's id to its frame
+	/* for t in all of the current interpreter's thread states:
+	 *     if t's frame isn't NULL, map t's id to its exception
 	 * Because these lists can mutate even when the GIL is held, we
 	 * need to grab head_mutex for the duration.
 	 */

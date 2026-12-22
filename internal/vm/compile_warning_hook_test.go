@@ -3,7 +3,7 @@ package vm
 import "testing"
 
 // TestCompileWarningHook checks that an exception of warnings.showwarning goes
-// through compile() as CPython 3.14.6 lets it through. It compares orochi with
+// through compile() as CPython 3.15.3 lets it through. It compares orochi with
 // CPython.
 func TestCompileWarningHook(t *testing.T) {
 	checkSameAsCPython(t, `

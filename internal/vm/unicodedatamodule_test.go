@@ -1,96 +1,28 @@
 package vm
 
 // Tests of unicodedatamodule.go: Python programs that use the unicodedata
-// module run with orochi and with CPython 3.14, whose outputs must be the
-// same, for the module (Unicode 16.0.0) and for ucd_3_2_0; the
+// module run with orochi and with CPython 3.15, whose outputs must be the
+// same, for the module (Unicode 17.0.0) and for ucd_3_2_0; the
 // NormalizationTest-3.2.0.txt of CPython's test suite against ucd_3_2_0;
 // and the C API of the _ucnhash_CAPI capsule.
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/i2y/orochi/internal/pyunicode"
 )
 
-// unicodedataStartupImports reports whether the start-up installs the
-// import system, so that a program run by runOrochi imports unicodedata.
-var unicodedataStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import unicodedata\n")
-	return status == 0
-})
-
-// checkUnicodedataProgram runs src, which imports unicodedata, with
-// orochi and with CPython 3.14 and fails the test when their standard
-// output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts the module that PyInit_unicodedata makes in
-// sys.modules, and runs src as the -c command runs it; once the start-up
-// imports it, the test is checkSameAsCPython's.
+// checkUnicodedataProgram runs src, which imports unicodedata,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkUnicodedataProgram(t *testing.T, src string) {
 	t.Helper()
-	if unicodedataStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runUnicodedataProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// runUnicodedataProgram runs src in the __main__ module of a new
-// interpreter whose sys.modules has unicodedata (see
-// checkUnicodedataProgram), and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
-func runUnicodedataProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		mod := PyInit_unicodedata(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "unicodedata", mod) < 0 {
-			failure = "module unicodedata: " + formatExceptionForPanic(ts)
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // TestUnicodedataInittab checks that unicodedata is in the table of
@@ -161,6 +93,159 @@ runs('decomposition', map(db.decomposition, chars))
 // over all code points.
 func TestUnicodedataProperties(t *testing.T) {
 	checkUnicodedataDatabases(t, unicodedataPropertiesProgram)
+}
+
+// unicodedataBreakPropertiesProgram prints, for each property that
+// unicodedata added in 3.15, the code points where its value changes,
+// with the value, over all code points.
+const unicodedataBreakPropertiesProgram = `
+import unicodedata
+db = unicodedata
+N = 0x110000
+chars = [chr(i) for i in range(N)]
+
+def runs(label, values):
+    out = []
+    last = None
+    i = 0
+    for v in values:
+        if i == 0 or v != last:
+            out.append('%x %a' % (i, v))
+            last = v
+        i += 1
+    print(label, len(out))
+    print('\n'.join(out))
+
+runs('isxidstart', map(db.isxidstart, chars))
+runs('isxidcontinue', map(db.isxidcontinue, chars))
+runs('block', map(db.block, chars))
+runs('grapheme_cluster_break', map(db.grapheme_cluster_break, chars))
+runs('indic_conjunct_break', map(db.indic_conjunct_break, chars))
+runs('extended_pictographic', map(db.extended_pictographic, chars))
+`
+
+// TestUnicodedataBreakProperties checks isxidstart, isxidcontinue, block,
+// grapheme_cluster_break, indic_conjunct_break and extended_pictographic
+// over all code points.
+func TestUnicodedataBreakProperties(t *testing.T) {
+	checkUnicodedataProgram(t, unicodedataBreakPropertiesProgram)
+}
+
+// unicodedataIterGraphemesProgram prints the segments of strings that
+// exercise the grapheme-cluster rules: CR and LF, controls, Hangul jamo,
+// prepend, extend, spacing marks, ZWJ and extended pictographs, regional
+// indicators, Indic conjuncts, slices, and deterministic mixtures of them.
+const unicodedataIterGraphemesProgram = `
+import unicodedata
+
+def segments(s, *args):
+    return [(x.start, x.end, str(x)) for x in unicodedata.iter_graphemes(s, *args)]
+
+def show(s, *args):
+    print(ascii(s), ascii(segments(s, *args)))
+
+C = chr
+cases = [
+    '', 'a', 'ab', '\r', '\n', '\r\n', '\r\na', 'a\rb', 'a\nb', '\x07a\x07',
+    '\u1100', '\u1100\u1161', '\u1100\u1161\u11a8', '\u1100\uac00', '\u1100\uac01',
+    '\uac00\u1161', '\uac00\u11a8', '\uac01\u11a8', '\u1100\u1100', '\u1161\u1161', '\u11a8\u11a8',
+    'a\u0300', 'a\u0300\u0301', 'a\u200d', 'a\u0903', '\u0600a', '\u0600\u0600a',
+    '\U0001f600', '\U0001f600\u200d\U0001f466', '\U0001f600\ufe0f\u200d\U0001f466',
+    '\U0001f600\u200d\u0300\U0001f466', '\U0001f600\u200d\U0001f466\u200d\U0001f48b',
+    '❤\ufe0f\u200d\U0001f48b', '\U0001f600\U0001f3fb', '\U0001f600z\U0001f466',
+    '\U0001f1fa', '\U0001f1fa\U0001f1f8', '\U0001f1fa\U0001f1f8\U0001f1e8',
+    '\U0001f1fa\U0001f1f8\U0001f1e8\U0001f1e6', '\U0001f1fa\U0001f1f8x\U0001f1e8\U0001f1e6',
+    '\u0915\u094d\u0915', '\u0915\u094d\u0937', '\u0915\u094d\u200d\u0915',
+    '\u0915\u093e\u0915', '\u0915\u094d\u094d\u0915', '\u0915\u0300\u094d\u0915',
+    '\u0915\u094d\u0300\u0915', '\u0915\u094d\u0915\u094d\u0915', 'x\u0915\u094d\u0915y',
+    'a' + C(0xd800) + 'b', C(0x10ffff), C(0xe000) + '\u0300',
+]
+for s in cases:
+    show(s)
+for args in ((0,), (1,), (-1,), (-99,), (0, 0), (0, 1), (0, -1), (1, 2), (2, 0), (99,), (0, 99), (-99, -99)):
+    show('abcdef', *args)
+
+pool = [0x61, 0x20, 0x300, 0x200d, 0x1f600, 0x1f466, 0xfe0f, 0x1f3fb,
+        0x1f1fa, 0x1f1f8, 0x1100, 0x1161, 0x11a8, 0xac00, 0xac01,
+        0x0d, 0x0a, 0x07, 0x600, 0x903, 0x915, 0x94d, 0x93e, 0xd800]
+# The high bits of the generator: its low bits repeat with short periods.
+x = 1
+def rand(n):
+    global x
+    x = (1103515245 * x + 12345) & 0x7fffffff
+    return (x >> 16) % n
+for k in range(400):
+    show(''.join([chr(pool[rand(len(pool))]) for i in range(1 + rand(40))]))
+`
+
+// TestUnicodedataIterGraphemes checks iter_graphemes and the text and
+// positions of its Segment objects.
+func TestUnicodedataIterGraphemes(t *testing.T) {
+	checkUnicodedataProgram(t, unicodedataIterGraphemesProgram)
+}
+
+// unicodedataNewFunctionsProgram prints the errors of the functions that
+// unicodedata added in 3.15, the conversion of iter_graphemes' slice
+// indices, and the behavior of the iterator and Segment objects.
+const unicodedataNewFunctionsProgram = `
+import unicodedata, sys
+
+def show(label, f):
+    try:
+        print(label, ascii(f()))
+    except Exception as e:
+        print(label, type(e).__name__, ascii(str(e)))
+
+for name in ('isxidstart', 'isxidcontinue', 'block', 'grapheme_cluster_break',
+             'indic_conjunct_break', 'extended_pictographic'):
+    f = getattr(unicodedata, name)
+    for arg in ('', 'ab', 1, None):
+        show(name + ' ' + ascii(arg), lambda f=f, arg=arg: f(arg))
+    show(name + ' two', lambda f=f: f('a', 'x'))
+
+for args in ((), ('ab', 0.0), ('ab', None), (1,), ('ab', 0, 2, 3),
+             ('ab', 0, sys.maxsize + 1), ('ab', 0, -sys.maxsize - 1)):
+    show('iter' + ascii(args), lambda args=args: list(unicodedata.iter_graphemes(*args)))
+show('keyword unistr', lambda: unicodedata.iter_graphemes(unistr='a'))
+show('keyword start', lambda: unicodedata.iter_graphemes('a', start=0))
+
+class I:
+    def __index__(self):
+        return 1
+class Bad:
+    def __index__(self):
+        # Raises rather than returning a non-int: the message for a
+        # non-int comes from abstract.c, which 3.15 changed.
+        raise ValueError('boom')
+show('index objects', lambda: [(x.start, x.end) for x in unicodedata.iter_graphemes('abc', I(), I())])
+show('bad index', lambda: list(unicodedata.iter_graphemes('abc', Bad())))
+
+it = unicodedata.iter_graphemes('abc')
+print('iter self', iter(it) is it, type(it).__name__, type(it).__module__)
+first = next(it)
+print('first before rest', type(first).__name__, type(first).__module__, repr(first), str(first), first.start, first.end)
+rest = list(it)
+print('rest', [(x.start, x.end, str(x)) for x in rest])
+print('first after rest', repr(first), str(first), first.start, first.end)
+print('exhausted', list(it))
+s = first
+show('set start', lambda: setattr(s, 'start', 4))
+show('del start', lambda: delattr(s, 'start'))
+show('missing attribute', lambda: s.missing)
+show('len segment', lambda: len(s))
+show('iter segment', lambda: list(s))
+show('type instantiation', lambda: type(s)())
+show('iterator instantiation', lambda: type(it)())
+print('identity', s == s, s != s, s == object(), s is s)
+print('ucd module-only', [hasattr(unicodedata.ucd_3_2_0, name) for name in
+    ('isxidstart', 'isxidcontinue', 'block', 'grapheme_cluster_break',
+     'indic_conjunct_break', 'extended_pictographic', 'iter_graphemes')])
+`
+
+// TestUnicodedataNewFunctions checks the argument handling and object
+// behavior of the functions that unicodedata added in 3.15.
+func TestUnicodedataNewFunctions(t *testing.T) {
+	checkUnicodedataProgram(t, unicodedataNewFunctionsProgram)
 }
 
 // unicodedataNamesProgram prints the name of every code point that has
@@ -355,7 +440,7 @@ print('\n'.join(out))
 `
 
 // TestUnicodedataNormalize checks normalize and is_normalized on strings
-// made for them (the NormalizationTest.txt of Unicode 16.0.0 is not in
+// made for them (the NormalizationTest.txt of Unicode 17.0.0 is not in
 // CPython's source tree; see also TestUnicodedataNormalizationTest320).
 func TestUnicodedataNormalize(t *testing.T) {
 	checkUnicodedataDatabases(t, unicodedataNormalizeProgram)
@@ -367,7 +452,7 @@ func TestUnicodedataNormalize(t *testing.T) {
 // each line, is_normalized of the normal forms, and every code point that
 // part 1 does not list unchanged by the four forms.
 func TestUnicodedataNormalizationTest320(t *testing.T) {
-	f, err := os.Open(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "NormalizationTest-3.2.0.txt"))
+	f, err := os.Open(filepath.Join(testLibDir(), "test", "NormalizationTest-3.2.0.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -705,13 +790,8 @@ func TestUnicodedataErrors(t *testing.T) {
 
 // unicodedataModuleProgram prints the module's names, constants and
 // documentation, and the unicodedata.UCD type and its instance ucd_3_2_0.
-// orochi: it leaves out what differs because unicodedata.UCD is a static
-// type and the module a built-in one (see the top of
-// unicodedatamodule.go): of the flags, Py_TPFLAGS_HEAPTYPE (1 << 9),
-// _Py_TPFLAGS_STATIC_BUILTIN (1 << 1) and Py_TPFLAGS_VALID_VERSION_TAG
-// (1 << 19); of the type's __dict__, __module__ and __getattribute__ (the
-// slot wrapper that add_operators does not give a static type for a slot
-// that object has); and the module's __file__.
+// It leaves out Py_TPFLAGS_VALID_VERSION_TAG (1 << 19) of the flags and, as
+// orochi's module is a built-in one, the module's __file__.
 const unicodedataModuleProgram = `
 import unicodedata
 
@@ -743,11 +823,11 @@ for name in ('decimal', 'digit', 'numeric', 'category', 'bidirectional',
     show(name + ' unbound', lambda: ascii(getattr(UCD, name)(ucd, 'a') if name not in ('lookup', 'is_normalized', 'normalize') else None))
 show('repr UCD', lambda: repr(UCD))
 show('UCD name', lambda: (UCD.__name__, UCD.__qualname__, UCD.__module__))
-show('UCD flags', lambda: hex(UCD.__flags__ & ~((1 << 9) | (1 << 1) | (1 << 19))))
+show('UCD flags', lambda: hex(UCD.__flags__ & ~(1 << 19)))
 show('UCD sizes', lambda: (UCD.__basicsize__, UCD.__itemsize__, UCD.__dictoffset__, UCD.__weakrefoffset__))
 show('UCD bases', lambda: (UCD.__bases__, UCD.__mro__))
 show('UCD doc', lambda: UCD.__doc__)
-show('UCD dict', lambda: sorted(n for n in UCD.__dict__ if n not in ('__module__', '__getattribute__')))
+show('UCD dict', lambda: sorted(UCD.__dict__))
 show('UCD()', lambda: UCD())
 show('UCD.__new__', lambda: UCD.__new__(UCD))
 show('object.__new__', lambda: object.__new__(UCD))
@@ -924,7 +1004,11 @@ func TestUnicodedataCapsule(t *testing.T) {
 		{0x4E00, "CJK UNIFIED IDEOGRAPH-4E00"},
 		{0x323AF, "CJK UNIFIED IDEOGRAPH-323AF"},
 		{0xFBF9, "ARABIC LIGATURE UIGHUR KIRGHIZ YEH WITH HAMZA ABOVE WITH ALEF MAKSURA ISOLATED FORM"},
-		{0x17000, ""}, // a Tangut ideograph: getcode only
+		{0x17000, "TANGUT IDEOGRAPH-17000"},
+		{0x2F800, "CJK COMPATIBILITY IDEOGRAPH-2F800"},
+		{0x13460, "EGYPTIAN HIEROGLYPH-13460"},
+		{0x18B00, "KHITAN SMALL SCRIPT CHARACTER-18B00"},
+		{0x1B170, "NUSHU CHARACTER-1B170"},
 		{0x0378, ""},
 		{0xE000, ""},
 		{0x110000, ""},
@@ -944,10 +1028,17 @@ func TestUnicodedataCapsule(t *testing.T) {
 		// names of the DAWG (_inverse_dawg_lookup fails when the NUL would
 		// take the last byte).
 		need := len(c.name) + 1
+		derived := false
+		for _, prefix := range pyunicode.Derived_name_prefixes {
+			if strings.HasPrefix(c.name, prefix) {
+				derived = true
+				break
+			}
+		}
 		switch {
 		case c.code >= 0xAC00 && c.code <= 0xD7A3:
 			need = 27
-		case !strings.HasPrefix(c.name, "CJK UNIFIED IDEOGRAPH-"):
+		case !derived:
 			need = len(c.name) + 2
 		}
 		if _, ok := getname(c.code, need-1, 1); ok {
@@ -972,7 +1063,7 @@ func TestUnicodedataCapsule(t *testing.T) {
 	}{
 		{"TANGUT IDEOGRAPH-17000", 0x17000},
 		{"TANGUT IDEOGRAPH-18D08", 0x18D08},
-		{"TANGUT IDEOGRAPH-18D09", -1},
+		{"TANGUT IDEOGRAPH-18D09", 0x18D09},
 		{"CJK UNIFIED IDEOGRAPH-110000", -1},
 		{"HANGUL SYLLABLE", -1},
 		{"", -1},

@@ -17,9 +17,8 @@ func restore_or_close(ts *ThreadState, fds ...int) {
 }
 
 // run_close_descriptor closes the descriptor of o, an object of the ended
-// run of ts, if it is a file or a socket that is open. What a buffered
-// writer over the file still holds is lost. (Go's collector closes the
-// directory of an iterator of os.scandir: ScandirIterator_cleanup.)
+// run of ts, if it is a file, a socket or an iterator of a directory that is
+// open. What a buffered writer over the file still holds is lost.
 func run_close_descriptor(ts *ThreadState, o Value) {
 	switch {
 	case PyObject_TypeCheck(o, &PyFileIO_Type):
@@ -34,5 +33,9 @@ func run_close_descriptor(ts *ThreadState, o Value) {
 			set_sock_fd(s, INVALID_SOCKET)
 			sandboxClose(ts, fd)
 		}
+	case isFunc(o.O.ObType.TpFinalize, ScandirIterator_finalize):
+		iterator := ScandirIterator_CAST(o)
+		iterator.closed.Store(true)
+		ScandirIterator_release(iterator)
 	}
 }

@@ -1,6 +1,6 @@
 // Translates Include/internal/pycore_interpframe_structs.h,
 // Include/internal/pycore_interpframe.h, Include/internal/pycore_frame.h
-// and Python/frame.c of CPython 3.14.6: the frames of running Python code
+// and Python/frame.c of CPython 3.15.3: the frames of running Python code
 // (_PyInterpreterFrame), the frame object's struct, and the handing over of
 // a frame's data to its frame object when the frame ends.
 //
@@ -8,10 +8,11 @@
 // and _PyThreadState_PopFrame, Python/pystate.c) are here too. Left out are
 // _PyFrame_Traverse (Go's collector traces frames), the stack pointer of
 // CPython's frames (orochi's bytecode addresses registers, whose liveness
-// replaces the stack pointer), and
-// PyUnstable_ExecutableKinds (a table for debuggers that read CPython's
-// frames from another process). PyUnstable_InterpreterFrame_GetLine of
-// Python/frame.c is in genobject.go, which uses it.
+// replaces the stack pointer), and PyUnstable_ExecutableKinds and the
+// last_profiled_frame anchor of _PyThreadState_UpdateLastProfiledFrame (for
+// debuggers and profilers that read CPython's frames from another process).
+// PyUnstable_InterpreterFrame_GetLine of Python/frame.c is in genobject.go,
+// which uses it.
 
 package vm
 
@@ -21,7 +22,6 @@ const (
 	FRAME_OWNED_BY_GENERATOR    = 1
 	FRAME_OWNED_BY_FRAME_OBJECT = 2
 	FRAME_OWNED_BY_INTERPRETER  = 3
-	FRAME_OWNED_BY_CSTACK       = 4
 )
 
 // _PyInterpreterFrame is the state of a running Python function: its code,
@@ -45,9 +45,6 @@ type _PyInterpreterFrame struct {
 	frameObj *PyFrameObject
 	instrPtr int // Instruction currently executing (or about to begin)
 	owner    int8
-	// monPending is the event that the next instruction fires for the one that
-	// runs now (monPendingInstruction in monitoring.go).
-	monPending uint8
 
 	// isEntry is set on a frame that the interpreter loop was entered with
 	// (from Go): the loop returns when it leaves the frame. orochi:
@@ -55,8 +52,17 @@ type _PyInterpreterFrame struct {
 	// FRAME_OWNED_BY_INTERPRETER (the entry frame of _PyEval_EvalFrameDefault).
 	isEntry bool
 
-	// monLine is the line of the last line event of the frame (-1: none; line 0 is a line, of an empty module), for
-	// the LINE events that follow. It is bookkeeping of monitoring
+	// detached is set on the frame of a generator that is in an allocation
+	// of its own (detachedGenFrame).
+	detached bool
+
+	// monPending is the event that the next instruction fires for the one that
+	// runs now (monPendingJump, monPendingInstruction in monitoring.go).
+	monPending uint8
+
+	// monLine is the line of the frame's previous instruction while LINE is
+	// active (-1: it has none; line 0 is a line, of an empty module), for the
+	// LINE events that follow. It is bookkeeping of monitoring
 	// (monitoring.go) and sits in the padding of owner and isEntry, which
 	// keeps the frame at its size. A frame is pushed without clearing it
 	// (frames are reused as they are, and the pushes of evalFast must stay as
@@ -66,7 +72,11 @@ type _PyInterpreterFrame struct {
 
 	// gen is the generator that owns the frame, when owner is
 	// FRAME_OWNED_BY_GENERATOR. orochi: CPython finds the generator from the
-	// frame's address.
+	// frame's address. It is nil from the time that the frame of a generator
+	// with a finalizer gets a frame object, which evalFast leaves to the
+	// driver, until the next yield detaches the frame (detachGenFrame), and
+	// &detachedGen after it. _PyGen_GetGeneratorFromFrame finds the generator
+	// in each case.
 	gen *PyGenObject
 
 	// initObj is the object a constructor frame initializes. RETURN_VALUE
@@ -112,7 +122,6 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.frameObj = src.frameObj
 	dest.instrPtr = src.instrPtr
 	dest.initObj = src.initObj
-	dest.monPending = src.monPending
 	dest.monLine = src.monLine
 	dest.localsplus = make([]Value, len(src.localsplus))
 	// A frame object exposes only fast locals, cells and free variables;
@@ -412,6 +421,9 @@ func _PyFrame_MakeAndSetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
 	// here.
 	f.fFrame = frame
 	frame.frameObj = f
+	if frame.owner == FRAME_OWNED_BY_GENERATOR && !frame.detached && codeGenFinalizable(_PyFrame_GetCode(frame)) {
+		frame.gen = nil // see the field
+	}
 	return f
 }
 
@@ -424,6 +436,7 @@ func take_ownership(ts *ThreadState, f *PyFrameObject, frame *_PyInterpreterFram
 	_PyFrame_Copy(frame, newFrame)
 	f.fFrame = newFrame
 	newFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
+	newFrame.gen = nil // the frame object does not own the generator
 	// orochi: C pretends that the first RESUME of an incomplete frame (a
 	// newly-created generator or coroutine frame) ran; orochi's frames are
 	// complete from their first instruction (_PyFrame_IsIncomplete).
@@ -476,25 +489,37 @@ func PyUnstable_InterpreterFrame_GetCode(frame *_PyInterpreterFrame) Value {
 }
 
 // PyUnstable_InterpreterFrame_GetLasti returns the offset of the
-// instruction that frame runs. orochi: orochi's instructions count two
-// bytes each, as CPython's code units, the unit of co_lines() and
-// co_positions() (see codeobject.go).
-func PyUnstable_InterpreterFrame_GetLasti(frame *_PyInterpreterFrame) int {
-	return _PyInterpreterFrame_LASTI(frame) * 2
+// instruction that frame runs, in co_code (codeunits.go).
+func PyUnstable_InterpreterFrame_GetLasti(ts *ThreadState, frame *_PyInterpreterFrame) int {
+	return frameOffset(ts, frame)
 }
 
-// PyCode_Addr2Line returns the line of the instruction at the byte offset
-// addrq (twice the instruction's index, as CPython's code units are two
-// bytes), or -1. orochi: from the instruction's position (Objects/
-// codeobject.c reads CPython's line table).
+// codeLine returns the line of the instruction pc of co, or -1. orochi: it is
+// PyCode_Addr2Line for the index of an instruction of orochi's.
+func codeLine(co *PyCodeObject, pc int) int {
+	if pc < 0 {
+		return co.coFirstlineno
+	}
+	positions := co.positions()
+	if pc >= len(positions) {
+		return -1
+	}
+	return int(positions[pc].Line)
+}
+
+// PyCode_Addr2Line returns the line of the code unit at the byte offset addrq,
+// or -1.
 func PyCode_Addr2Line(co *PyCodeObject, addrq int) int {
 	if addrq < 0 {
 		return co.coFirstlineno
 	}
-	i := addrq / 2
-	positions := co.positions()
-	if i >= len(positions) {
-		return -1
+	// _PyCode_CheckLineNumber
+	var bounds PyCodeAddressRange
+	_PyLineTable_InitAddressRange(code_linetable(co), co.coFirstlineno, &bounds)
+	for bounds.ar_end <= addrq {
+		if !_PyLineTable_NextAddressRange(&bounds) {
+			return -1
+		}
 	}
-	return int(positions[i].Line)
+	return int(bounds.ar_line)
 }

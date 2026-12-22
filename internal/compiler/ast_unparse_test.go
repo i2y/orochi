@@ -1,6 +1,6 @@
 package compiler
 
-// Tests of ast_unparse.go against CPython 3.14: the strings that
+// Tests of ast_unparse.go against CPython 3.15: the strings that
 // `from __future__ import annotations` makes of annotations. CPython is
 // asked for repr(annotation string) after running a module; orochi's
 // strings are compared through ast.ReprStr, a translation of unicode_repr,

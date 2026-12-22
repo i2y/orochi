@@ -1,20 +1,16 @@
 // Translates Modules/itertoolsmodule.c and Modules/clinic/itertoolsmodule.c.h
-// of CPython 3.14.6: the itertools module.
+// of CPython 3.15.3: the itertools module.
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE) and docstrings, and their sizes for __basicsize__
-//     and __sizeof__. CPython 3.14 makes them heap types per module object
-//     with PyType_FromModuleAndSpec, which orochi does not have yet. So
-//     their __flags__ lack Py_TPFLAGS_HEAPTYPE (and have the flags that
-//     PyType_Ready gives static types), __module__ is not in their
-//     __dict__, nor __getattribute__ (add_operators makes no slot wrapper
-//     for a slot that a static type has from its base, as their
-//     PyObject_GenericGetAttr is object's), and every itertools module
-//     object of every interpreter has the same types. The package names the
-//     types after the fields of the module state that hold them
-//     (accumulate_type, ...).
+//     (registerStaticType), with CPython's names, slots, flags and
+//     docstrings, and their sizes for __basicsize__ and __sizeof__. CPython
+//     makes them heap types per module object with PyType_FromModuleAndSpec.
+//     They stand for those heap types (see specSlots of TypeObject): Python
+//     code sees the __flags__ and the __module__ of heap types, but every
+//     itertools module object of every interpreter has the same types. The
+//     package names the types after the fields of the module state that hold
+//     them (accumulate_type, ...).
 //   - The module state (itertools_state) holds the types, which are the
 //     same for every module object, so there is one state, the package's
 //     (itertools_static_state): every module object holds it
@@ -408,6 +404,7 @@ null_item:
 func init() {
 	batched_type = TypeObject{
 		TpName:      "itertools.batched",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(batchedobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -541,6 +538,7 @@ func pairwise_next(ts *ThreadState, op Value) Value {
 func init() {
 	pairwise_type = TypeObject{
 		TpName:      "itertools.pairwise",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(pairwiseobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -734,6 +732,7 @@ func groupby_next(ts *ThreadState, op Value) Value {
 func init() {
 	groupby_type = TypeObject{
 		TpName:      "itertools.groupby",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(groupbyobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -849,6 +848,7 @@ func _grouper_next(ts *ThreadState, op Value) Value {
 func init() {
 	_grouper_type = TypeObject{
 		TpName:      "itertools._grouper",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(_grouperobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
@@ -1037,6 +1037,7 @@ err:
 func init() {
 	teedataobject_type = TypeObject{
 		TpName:      "itertools._tee_dataobject",
+		specSlots:   true,
 		TpBasicsize: 496, // sizeof(teedataobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
@@ -1163,6 +1164,7 @@ func itertools__tee_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Val
 func init() {
 	tee_type = TypeObject{
 		TpName:      "itertools._tee",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(teeobject)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -1210,6 +1212,11 @@ func itertools_tee(ts *ThreadState, module Value, args []Value) Value {
 			goto exit
 		}
 		n = ival
+		if n < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"n cannot be negative")
+			goto exit
+		}
 	}
 skip_optional:
 	return_value = itertools_tee_impl(ts, module, iterable, n)
@@ -1221,7 +1228,7 @@ exit:
 /*[clinic input]
 itertools.tee
     iterable: object
-    n: Py_ssize_t = 2
+    n: Py_ssize_t(allow_negative=False) = 2
     /
 Returns a tuple of n independent iterators.
 [clinic start generated code]*/
@@ -1231,10 +1238,6 @@ func itertools_tee_impl(ts *ThreadState, module, iterable Value, n int) Value {
 	var it, to Value
 	var result *TupleObject
 
-	if n < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "n must be >= 0")
-		return NULL
-	}
 	// orochi: PyTuple_New with C's MemoryError (see itertools_PyTuple_New).
 	result = itertools_PyTuple_New(ts, n)
 	if result == nil {
@@ -1270,11 +1273,10 @@ func itertools_tee_impl(ts *ThreadState, module, iterable Value, n int) Value {
 // cycleobject is a cycle.
 type cycleobject struct {
 	Object
-	it        Value
-	saved     Value
-	index     int
-	firstpass int
-	depth     int32 // see iternest.go
+	it    Value
+	saved Value
+	index int
+	depth int32 // see iternest.go
 }
 
 // cycleobject_CAST returns the cycle op refers to.
@@ -1336,8 +1338,7 @@ func itertools_cycle_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Va
 	lz.depth = depth
 	lz.it = it
 	lz.saved = saved
-	lz.index = 0
-	lz.firstpass = 0
+	lz.index = -1
 
 	return op
 }
@@ -1350,12 +1351,11 @@ func cycle_next(ts *ThreadState, op Value) Value {
 	lz := cycleobject_CAST(op)
 	var item Value
 
-	if !lz.it.IsNULL() {
+	index := lz.index // FT_ATOMIC_LOAD_SSIZE_RELAXED(lz->index)
+
+	if index < 0 {
 		item = PyIter_Next(ts, lz.it)
 		if !item.IsNULL() {
-			if lz.firstpass != 0 {
-				return item
-			}
 			if PyList_Append(ts, lz.saved, item) != 0 {
 				return NULL
 			}
@@ -1365,23 +1365,33 @@ func cycle_next(ts *ThreadState, op Value) Value {
 		if PyErr_Occurred(ts) != nil {
 			return NULL
 		}
-		lz.it = NULL
+		index = 0
+		lz.index = 0
+		lz.it = NULL // Py_CLEAR(lz->it), as the build with the GIL does
 	}
-	if PyList_GET_SIZE(asList(lz.saved)) == 0 {
+	saved := asList(lz.saved).ObItem
+	if len(saved) == 0 {
 		return NULL
 	}
-	item = PyList_GET_ITEM(asList(lz.saved), lz.index)
-	lz.index++
-	if lz.index >= PyList_GET_SIZE(asList(lz.saved)) {
-		lz.index = 0
+	if index < len(saved) {
+		item = saved[index] // PyList_GetItemRef(lz->saved, index)
+	} else {
+		// Only when the list has lost items, which no program reaches (gcPrivateFields).
+		item = PyList_GetItemRef(ts, lz.saved, index)
 	}
+	index++
+	if index >= len(saved) {
+		index = 0
+	}
+	lz.index = index // FT_ATOMIC_STORE_SSIZE_RELAXED(lz->index, index)
 	return item
 }
 
 func init() {
 	cycle_type = TypeObject{
 		TpName:      "itertools.cycle",
-		TpBasicsize: 48, // sizeof(cycleobject)
+		specSlots:   true,
+		TpBasicsize: 40, // sizeof(cycleobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -1517,6 +1527,7 @@ func dropwhile_next(ts *ThreadState, op Value) Value {
 func init() {
 	dropwhile_type = TypeObject{
 		TpName:      "itertools.dropwhile",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(dropwhileobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -1646,6 +1657,7 @@ func takewhile_next(ts *ThreadState, op Value) Value {
 func init() {
 	takewhile_type = TypeObject{
 		TpName:      "itertools.takewhile",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(takewhileobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -1829,6 +1841,7 @@ const islice_doc = "islice(iterable, stop) --> islice object\n" +
 func init() {
 	islice_type = TypeObject{
 		TpName:      "itertools.islice",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(isliceobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -1950,6 +1963,7 @@ func starmap_next(ts *ThreadState, op Value) Value {
 func init() {
 	starmap_type = TypeObject{
 		TpName:      "itertools.starmap",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(starmapobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -2126,6 +2140,7 @@ const chain_class_getitem_doc = "chain is generic over the type of its contents.
 func init() {
 	chain_type = TypeObject{
 		TpName:      "itertools.chain",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(chainobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -2347,6 +2362,7 @@ const product_doc = "product(*iterables, repeat=1)\n" +
 func init() {
 	product_type = TypeObject{
 		TpName:      "itertools.product",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(productobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -2415,6 +2431,11 @@ func itertools_combinations(ts *ThreadState, type_ *TypeObject, args *TupleObjec
 			goto exit
 		}
 		r = ival
+		if r < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"r cannot be negative")
+			goto exit
+		}
 	}
 	return_value = itertools_combinations_impl(ts, type_, iterable, r)
 
@@ -2426,7 +2447,7 @@ exit:
 @classmethod
 itertools.combinations.__new__
     iterable: object
-    r: Py_ssize_t
+    r: Py_ssize_t(allow_negative=False)
 Return successive r-length combinations of elements in the iterable.
 
 combinations(range(4), 3) --> (0,1,2), (0,1,3), (0,2,3), (1,2,3)
@@ -2445,10 +2466,6 @@ func itertools_combinations_impl(ts *ThreadState, type_ *TypeObject, iterable Va
 		goto error
 	}
 	n = PyTuple_GET_SIZE(asTuple(pool))
-	if r < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "r must be non-negative")
-		goto error
-	}
 
 	indices = itertools_PyMem_New(r)
 	if indices == nil {
@@ -2570,6 +2587,7 @@ empty:
 func init() {
 	combinations_type = TypeObject{
 		TpName:      "itertools.combinations",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(combinationsobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -2665,6 +2683,11 @@ func itertools_combinations_with_replacement(ts *ThreadState, type_ *TypeObject,
 			goto exit
 		}
 		r = ival
+		if r < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"r cannot be negative")
+			goto exit
+		}
 	}
 	return_value = itertools_combinations_with_replacement_impl(ts, type_, iterable, r)
 
@@ -2676,7 +2699,7 @@ exit:
 @classmethod
 itertools.combinations_with_replacement.__new__
     iterable: object
-    r: Py_ssize_t
+    r: Py_ssize_t(allow_negative=False)
 Return successive r-length combinations of elements in the iterable allowing individual elements to have successive repeats.
 
 combinations_with_replacement('ABC', 2) --> ('A','A'), ('A','B'), ('A','C'), ('B','B'), ('B','C'), ('C','C')
@@ -2696,10 +2719,6 @@ func itertools_combinations_with_replacement_impl(ts *ThreadState, type_ *TypeOb
 		goto error
 	}
 	n = PyTuple_GET_SIZE(asTuple(pool))
-	if r < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "r must be non-negative")
-		goto error
-	}
 
 	indices = itertools_PyMem_New(r)
 	if indices == nil {
@@ -2812,6 +2831,7 @@ empty:
 func init() {
 	cwr_type = TypeObject{
 		TpName:      "itertools.combinations_with_replacement",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(cwrobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -3086,6 +3106,7 @@ empty:
 func init() {
 	permutations_type = TypeObject{
 		TpName:      "itertools.permutations",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(permutationsobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -3246,6 +3267,7 @@ func accumulate_next(ts *ThreadState, op Value) Value {
 func init() {
 	accumulate_type = TypeObject{
 		TpName:      "itertools.accumulate",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(accumulateobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -3393,6 +3415,7 @@ func compress_next(ts *ThreadState, op Value) Value {
 func init() {
 	compress_type = TypeObject{
 		TpName:      "itertools.compress",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(compressobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -3528,6 +3551,7 @@ func filterfalse_next(ts *ThreadState, op Value) Value {
 func init() {
 	filterfalse_type = TypeObject{
 		TpName:      "itertools.filterfalse",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(filterfalseobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -3770,6 +3794,7 @@ func count_repr(ts *ThreadState, op Value) Value {
 func init() {
 	count_type = TypeObject{
 		TpName:      "itertools.count",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(countobject)
 		TpRepr:      count_repr,
 		TpGetattro:  PyObject_GenericGetAttr,
@@ -3885,6 +3910,7 @@ const repeat_doc = "repeat(object [,times]) -> create an iterator which returns 
 func init() {
 	repeat_type = TypeObject{
 		TpName:      "itertools.repeat",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(repeatobject)
 		TpRepr:      repeat_repr,
 		TpGetattro:  PyObject_GenericGetAttr,
@@ -4033,6 +4059,7 @@ const zip_longest_doc = "zip_longest(*iterables, fillvalue=None)\n" +
 func init() {
 	ziplongest_type = TypeObject{
 		TpName:      "itertools.zip_longest",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(ziplongestobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |

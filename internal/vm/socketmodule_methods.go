@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates the methods and the type of the socket objects of
-// Modules/socketmodule.c of CPython 3.14.6 with
+// Modules/socketmodule.c of CPython 3.15.3 with
 // Modules/clinic/socketmodule.c.h (see socketmodule.go).
 
 package vm
@@ -290,27 +290,51 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	var level int
 	var optname int
 	var res int
-	var optval Py_buffer
+	var buffer Py_buffer
 	var flag int
 	var optlen uint32
-	var none Value
+	var optval Value
 
-	if HAVE_AF_VSOCK && s.sock_family == AF_VSOCK {
-		var vflag uint64 // Must be set width of 64 bits
-		/* setsockopt(level, opt, flag) */
-		if PyArg_ParseTuple(ts, args, "iiK:setsockopt",
-			&level, &optname, &vflag) {
-			// level should always be set to AF_VSOCK
-			res = libc_setsockopt(ts, get_sock_fd(s), level, optname,
-				unsafe.Pointer(&vflag), uint32(unsafe.Sizeof(vflag)))
-			goto done
-		}
+	if !PyArg_ParseTuple(ts, args, "iiO|I:setsockopt",
+		&level, &optname, &optval, &optlen) {
 		return NULL
 	}
 
+	arglen := PyTuple_Size(ts, args.value())
+	if arglen == 3 && Is(optval, Py_None) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"setsockopt() requires 4 arguments when the third argument is None")
+		return NULL
+	}
+	if arglen == 4 && !Is(optval, Py_None) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"setsockopt() only takes 4 arguments when the third argument is None (got %T)",
+			optval)
+		return NULL
+	}
+
+	if HAVE_AF_VSOCK && s.sock_family == AF_VSOCK {
+		if !PyIndex_Check(optval) {
+			PyErr_Format(ts, PyExc_TypeError,
+				"setsockopt() argument 3 for AF_VSOCK must be an int (got %T)",
+				optval)
+		}
+		var vflag uint64 // Must be set width of 64 bits
+		/* setsockopt(level, opt, flag) */
+		if !PyArg_Parse(ts, optval, "K", &vflag) {
+			return NULL
+		}
+		// level should always be set to AF_VSOCK
+		res = libc_setsockopt(ts, get_sock_fd(s), level, optname,
+			unsafe.Pointer(&vflag), uint32(unsafe.Sizeof(vflag)))
+		goto done
+	}
+
 	/* setsockopt(level, opt, flag) */
-	if PyArg_ParseTuple(ts, args, "iii:setsockopt",
-		&level, &optname, &flag) {
+	if PyIndex_Check(optval) {
+		if !PyArg_Parse(ts, optval, "i", &flag) {
+			return NULL
+		}
 		cflag := int32(flag)
 		if ts.interp.sandbox != nil {
 			// orochi: the options of a sandbox (sandbox_sockopt.go).
@@ -324,36 +348,41 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 		goto done
 	}
 
-	PyErr_Clear(ts)
-	/* setsockopt(level, opt, None, flag) */
-	if PyArg_ParseTuple(ts, args, "iiO!I:setsockopt",
-		&level, &optname, Py_TYPE(Py_None), &none, &optlen) {
+	/* setsockopt(level, opt, None, optlen) */
+	if Is(optval, Py_None) {
 		if ts.interp.sandbox != nil {
 			// orochi: no option of a sandbox has a length alone.
 			return sandboxForbid(ts)
 		}
+		// orochi: socklen_t is at least as wide as unsigned int.
 		res = libc_setsockopt(ts, get_sock_fd(s), level, optname,
 			nil, socklen_t(optlen))
 		goto done
 	}
 
-	PyErr_Clear(ts)
 	/* setsockopt(level, opt, buffer) */
-	if !PyArg_ParseTuple(ts, args, "iiy*:setsockopt",
-		&level, &optname, &optval) {
-		return NULL
-	}
-	if ts.interp.sandbox != nil {
-		// orochi: the options of a sandbox (sandbox_sockopt.go).
-		ok := sandbox_setsockopt(ts, s, level, optname, optval.Buf[:optval.Len])
-		PyBuffer_Release(ts, &optval)
-		if !ok {
+	if PyObject_CheckBuffer(optval) {
+		if !PyArg_Parse(ts, optval, "y*", &buffer) {
 			return NULL
 		}
+		if ts.interp.sandbox != nil {
+			// orochi: the options of a sandbox (sandbox_sockopt.go).
+			ok := sandbox_setsockopt(ts, s, level, optname, buffer.Buf[:buffer.Len])
+			PyBuffer_Release(ts, &buffer)
+			if !ok {
+				return NULL
+			}
+			goto done
+		}
+		res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(buffer.Buf), uint32(buffer.Len))
+		PyBuffer_Release(ts, &buffer)
 		goto done
 	}
-	res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(optval.Buf), uint32(optval.Len))
-	PyBuffer_Release(ts, &optval)
+
+	PyErr_Format(ts, PyExc_TypeError,
+		"socket option should be int, bytes-like object or None (got %T)",
+		optval)
+	return NULL
 
 done:
 	// orochi: the SO_SNDLOWAT that a send read (sock_send_lowat) may have
@@ -449,16 +478,14 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 		if !ok {
 			return NULL
 		}
-		_PyBytes_Resize(ts, &buf, n)
-		return buf
+		return sock_finish_bytes(ts, buf, n)
 	}
 	res = libc_getsockopt(ts, get_sock_fd(s), level, optname,
 		bufferPointer(bytesData(buf)), &buflen)
 	if res < 0 {
 		return s.errorhandler(ts)
 	}
-	_PyBytes_Resize(ts, &buf, int(buflen))
-	return buf
+	return sock_finish_bytes(ts, buf, int(buflen))
 }
 
 //doc:getsockopt_doc
@@ -886,13 +913,7 @@ func sock_recv(ts *ThreadState, self Value, args *TupleObject) Value {
 		   error. */
 		return NULL
 	}
-	if outlen != recvlen {
-		/* We did not read as many bytes as we anticipated, resize the
-		   string if possible and be successful. */
-		_PyBytes_Resize(ts, &buf, outlen)
-	}
-
-	return buf
+	return sock_finish_bytes(ts, buf, outlen)
 }
 
 //doc:recv_doc
@@ -1058,13 +1079,9 @@ func sock_recvfrom(ts *ThreadState, self Value, args *TupleObject) Value {
 		goto finally
 	}
 
-	if outlen != recvlen {
-		/* We did not read as many bytes as we anticipated, resize the
-		   string if possible and be successful. */
-		if _PyBytes_Resize(ts, &buf, outlen) < 0 {
-			/* Oopsy, not so successful after all. */
-			goto finally
-		}
+	buf = sock_finish_bytes(ts, buf, outlen)
+	if buf.IsNULL() {
+		goto finally
 	}
 
 	ret = PyTuple_Pack(buf, addr)
@@ -1372,10 +1389,23 @@ func make_iovecs(iov []iovec) []unix.Iovec {
 
 func makeval_recvmsg(ts *ThreadState, received int, data any) Value {
 	buf := data.(*Value)
-	if received < PyBytes_GET_SIZE(*buf) {
-		_PyBytes_Resize(ts, buf, received)
-	}
+	*buf = sock_finish_bytes(ts, *buf, received)
 	return *buf
+}
+
+// sock_finish_bytes is PyBytesWriter_FinishWithSize for the bytes object buf
+// that a call has filled: it returns the first size bytes, or NULL with an
+// exception when size is more than buf has (with MSG_TRUNC, Linux gives the
+// length of the whole datagram).
+func sock_finish_bytes(ts *ThreadState, buf Value, size int) Value {
+	if size > PyBytes_GET_SIZE(buf) {
+		PyErr_SetString(ts, PyExc_ValueError, "size larger than allocated size")
+		return NULL
+	}
+	if size != PyBytes_GET_SIZE(buf) && _PyBytes_Resize(ts, &buf, size) < 0 {
+		return NULL
+	}
+	return buf
 }
 
 /* s.recvmsg(bufsize[, ancbufsize[, flags]]) method */
@@ -1433,9 +1463,9 @@ func sock_recvmsg_into(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 
-	if fast = PySequence_Fast(ts, buffers_arg,
-		"recvmsg_into() argument 1 must be an "+
-			"iterable"); fast.IsNULL() {
+	if fast = PySequence_Tuple(ts, buffers_arg); fast.IsNULL() {
+		PyErr_SetString(ts, PyExc_TypeError,
+			"recvmsg_into() argument 1 must be an iterable")
 		return NULL
 	}
 	nitems = len(PySequence_Fast_ITEMS(fast))
@@ -1491,48 +1521,64 @@ func sock_send_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 
 /* s.send(data [,flags]) method */
 
-func sock_send(ts *ThreadState, self Value, args *TupleObject) Value {
-	s := _PySocketSockObject_CAST(self)
-
-	flags := 0
-	var pbuf Py_buffer
+// _socket_socket_send_impl is socket.send.
+func _socket_socket_send_impl(ts *ThreadState, s *PySocketSockObject, pbuf *Py_buffer, flags int) Value {
 	var ctx sock_send_ctx
 
-	if !PyArg_ParseTuple(ts, args, "y*|i:send", &pbuf, &flags) {
-		return NULL
-	}
-
 	if !IS_SELECTABLE(s) {
-		PyBuffer_Release(ts, &pbuf)
 		return select_error(ts)
 	}
 	if !sandbox_send(ts, flags) { // orochi: sandbox_socket.go
-		PyBuffer_Release(ts, &pbuf)
 		return NULL
 	}
 	ctx.buf = pbuf.Buf
 	ctx.len = pbuf.Len
 	ctx.flags = flags
 	if sock_call(ts, s, 1, sock_send_impl, &ctx) < 0 {
-		PyBuffer_Release(ts, &pbuf)
 		return NULL
 	}
-	PyBuffer_Release(ts, &pbuf)
 
 	return PyLong_FromSsize_t(ctx.result)
+}
+
+// _socket_socket_send parses the arguments of socket.send (Argument Clinic).
+func _socket_socket_send(ts *ThreadState, self Value, args []Value) Value {
+	return_value := NULL
+	var pbuf Py_buffer
+	flags := 0
+	nargs := len(args)
+
+	if !_PyArg_CheckPositional(ts, "send", nargs, 1, 2) {
+		goto exit
+	}
+	if PyObject_GetBuffer(ts, args[0], &pbuf, PyBUF_SIMPLE) != 0 {
+		goto exit
+	}
+	if nargs < 2 {
+		goto skip_optional
+	}
+	flags = PyLong_AsInt(ts, args[1])
+	if flags == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+skip_optional:
+	return_value = _socket_socket_send_impl(ts, _PySocketSockObject_CAST(self), &pbuf, flags)
+
+exit:
+	if !pbuf.Obj.IsNULL() {
+		PyBuffer_Release(ts, &pbuf)
+	}
+	return return_value
 }
 
 //doc:send_doc
 
 /* s.sendall(data [,flags]) method */
 
-func sock_sendall(ts *ThreadState, self Value, args *TupleObject) Value {
-	s := _PySocketSockObject_CAST(self)
-
+// _socket_socket_sendall_impl is socket.sendall.
+func _socket_socket_sendall_impl(ts *ThreadState, s *PySocketSockObject, pbuf *Py_buffer, flags int) Value {
 	var buf []byte
 	var len_, n int
-	flags := 0
-	var pbuf Py_buffer
 	var ctx sock_send_ctx
 	has_timeout := s.sock_timeout > 0
 	timeout := s.sock_timeout
@@ -1540,18 +1586,13 @@ func sock_sendall(ts *ThreadState, self Value, args *TupleObject) Value {
 	deadline_initialized := false
 	res := NULL
 
-	if !PyArg_ParseTuple(ts, args, "y*|i:sendall", &pbuf, &flags) {
-		return NULL
-	}
 	buf = pbuf.Buf
 	len_ = pbuf.Len
 
 	if !IS_SELECTABLE(s) {
-		PyBuffer_Release(ts, &pbuf)
 		return select_error(ts)
 	}
 	if !sandbox_send(ts, flags) { // orochi: sandbox_socket.go
-		PyBuffer_Release(ts, &pbuf)
 		return NULL
 	}
 
@@ -1592,13 +1633,41 @@ func sock_sendall(ts *ThreadState, self Value, args *TupleObject) Value {
 			break
 		}
 	}
-	PyBuffer_Release(ts, &pbuf)
 
 	res = Py_None
 
 done:
-	PyBuffer_Release(ts, &pbuf)
 	return res
+}
+
+// _socket_socket_sendall parses the arguments of socket.sendall (Argument Clinic).
+func _socket_socket_sendall(ts *ThreadState, self Value, args []Value) Value {
+	return_value := NULL
+	var pbuf Py_buffer
+	flags := 0
+	nargs := len(args)
+
+	if !_PyArg_CheckPositional(ts, "sendall", nargs, 1, 2) {
+		goto exit
+	}
+	if PyObject_GetBuffer(ts, args[0], &pbuf, PyBUF_SIMPLE) != 0 {
+		goto exit
+	}
+	if nargs < 2 {
+		goto skip_optional
+	}
+	flags = PyLong_AsInt(ts, args[1])
+	if flags == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+skip_optional:
+	return_value = _socket_socket_sendall_impl(ts, _PySocketSockObject_CAST(self), &pbuf, flags)
+
+exit:
+	if !pbuf.Obj.IsNULL() {
+		PyBuffer_Release(ts, &pbuf)
+	}
+	return return_value
 }
 
 //doc:sendall_doc
@@ -1712,10 +1781,10 @@ func sock_sendmsg_iovec(ts *ThreadState, s *PySocketSockObject, data_arg Value,
 
 	/* Fill in an iovec for each message part, and save the Py_buffer
 	   structs to release afterwards. */
-	data_fast = PySequence_Fast(ts, data_arg,
-		"sendmsg() argument 1 must be an "+
-			"iterable")
+	data_fast = PySequence_Tuple(ts, data_arg)
 	if data_fast.IsNULL() {
+		PyErr_SetString(ts, PyExc_TypeError,
+			"sendmsg() argument 1 must be an iterable")
 		goto finally
 	}
 
@@ -1730,10 +1799,8 @@ func sock_sendmsg_iovec(ts *ThreadState, s *PySocketSockObject, data_arg Value,
 		databufs = make([]Py_buffer, ndataparts)
 	}
 	for ; ndatabufs < ndataparts; ndatabufs++ {
-		if !PyArg_Parse(ts, PySequence_Fast_ITEMS(data_fast)[ndatabufs],
-			"y*;sendmsg() argument 1 must be an iterable of "+
-				"bytes-like objects",
-			&databufs[ndatabufs]) {
+		if PyObject_GetBuffer(ts, PySequence_Fast_ITEMS(data_fast)[ndatabufs],
+			&databufs[ndatabufs], PyBUF_SIMPLE) < 0 {
 			goto finally
 		}
 		iovs[ndatabufs] = databufs[ndatabufs].Buf[:databufs[ndatabufs].Len]
@@ -1762,9 +1829,9 @@ func sock_sendmsg_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 
 /* s.sendmsg(buffers[, ancdata[, flags[, address]]]) method */
 
-func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
+// _socket_socket_sendmsg_impl is socket.sendmsg.
+func _socket_socket_sendmsg_impl(ts *ThreadState, s *PySocketSockObject, data_arg, cmsg_arg Value, flags int, addr_arg Value) Value {
 	defer sandboxUnpin(ts, len(ts.sandboxPins))
-	s := _PySocketSockObject_CAST(self)
 
 	var i, ndatabufs, ncmsgs, ncmsgbufs int
 	var databufs []Py_buffer
@@ -1779,16 +1846,8 @@ func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
 	var controlbuf []byte
 	var controllen, controllen_last uint64
 	var addrlen int
-	flags := 0
-	var data_arg Value
-	cmsg_arg, addr_arg := NULL, NULL
 	cmsg_fast, retval := NULL, NULL
 	var ctx sock_sendmsg_ctx
-
-	if !PyArg_ParseTuple(ts, args, "O|OiO:sendmsg",
-		&data_arg, &cmsg_arg, &flags, &addr_arg) {
-		return NULL
-	}
 
 	// memset(&msg, 0, sizeof(msg)): msg is zero.
 
@@ -1801,13 +1860,13 @@ func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
 			"sendmsg") == 0 {
 			goto finally
 		}
-		if PySys_Audit(ts, "socket.sendmsg", self, addr_arg) < 0 {
+		if PySys_Audit(ts, "socket.sendmsg", valueOf(s), addr_arg) < 0 {
 			return NULL
 		}
 		msg.Name = (*byte)(unsafe.Pointer(&addrbuf))
 		msg.Namelen = socklen_t(addrlen)
 	} else {
-		if PySys_Audit(ts, "socket.sendmsg", self, Py_None) < 0 {
+		if PySys_Audit(ts, "socket.sendmsg", valueOf(s), Py_None) < 0 {
 			return NULL
 		}
 	}
@@ -1978,6 +2037,41 @@ finally:
 		PyBuffer_Release(ts, &databufs[i])
 	}
 	return retval
+}
+
+// _socket_socket_sendmsg parses the arguments of socket.sendmsg (Argument Clinic).
+func _socket_socket_sendmsg(ts *ThreadState, self Value, args []Value) Value {
+	return_value := NULL
+	var data_arg Value
+	cmsg_arg := NULL
+	flags := 0
+	addr_arg := NULL
+	nargs := len(args)
+
+	if !_PyArg_CheckPositional(ts, "sendmsg", nargs, 1, 4) {
+		goto exit
+	}
+	data_arg = args[0]
+	if nargs < 2 {
+		goto skip_optional
+	}
+	cmsg_arg = args[1]
+	if nargs < 3 {
+		goto skip_optional
+	}
+	flags = PyLong_AsInt(ts, args[2])
+	if flags == -1 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	if nargs < 4 {
+		goto skip_optional
+	}
+	addr_arg = args[3]
+skip_optional:
+	return_value = _socket_socket_sendmsg_impl(ts, _PySocketSockObject_CAST(self), data_arg, cmsg_arg, flags, addr_arg)
+
+exit:
+	return return_value
 }
 
 //doc:sendmsg_doc
@@ -2369,8 +2463,8 @@ func init() {
 			MlFlags: METH_VARARGS | METH_KEYWORDS,
 			MlDoc:   recvfrom_into_doc,
 		},
-		{MlName: "send", MlMeth: methVarargs(sock_send), MlFlags: METH_VARARGS, MlDoc: socket_send_doc},
-		{MlName: "sendall", MlMeth: methVarargs(sock_sendall), MlFlags: METH_VARARGS, MlDoc: sendall_doc},
+		{MlName: "send", MlMeth: methFastcall(_socket_socket_send), MlFlags: METH_FASTCALL, MlDoc: socket_send_doc},
+		{MlName: "sendall", MlMeth: methFastcall(_socket_socket_sendall), MlFlags: METH_FASTCALL, MlDoc: sendall_doc},
 		{MlName: "sendto", MlMeth: methVarargs(sock_sendto), MlFlags: METH_VARARGS, MlDoc: sendto_doc},
 		{MlName: "setblocking", MlMeth: methO(sock_setblocking), MlFlags: METH_O, MlDoc: setblocking_doc},
 		{MlName: "getblocking", MlMeth: methNoargs(sock_getblocking), MlFlags: METH_NOARGS, MlDoc: getblocking_doc},
@@ -2383,13 +2477,14 @@ func init() {
 		{MlName: "shutdown", MlMeth: methO(sock_shutdown), MlFlags: METH_O, MlDoc: socket_shutdown_doc},
 		{MlName: "recvmsg", MlMeth: methVarargs(sock_recvmsg), MlFlags: METH_VARARGS, MlDoc: recvmsg_doc},
 		{MlName: "recvmsg_into", MlMeth: methVarargs(sock_recvmsg_into), MlFlags: METH_VARARGS, MlDoc: recvmsg_into_doc},
-		{MlName: "sendmsg", MlMeth: methVarargs(sock_sendmsg), MlFlags: METH_VARARGS, MlDoc: sendmsg_doc},
+		{MlName: "sendmsg", MlMeth: methFastcall(_socket_socket_sendmsg), MlFlags: METH_FASTCALL, MlDoc: sendmsg_doc},
 	}
 	sock_methods = append(sock_methods, sock_methods_platform...)
 
 	// sock_slots and sock_spec.
 	sock_type = TypeObject{
 		TpName:      "_socket.socket",
+		specSlots:   true,
 		TpBasicsize: socket_sizeof_PySocketSockObject,
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpRepr:     sock_repr,

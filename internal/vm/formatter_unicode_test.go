@@ -9,7 +9,7 @@ import (
 )
 
 // The differential tests of formatter_unicode.go, unicode_percent.go and
-// unicode_format_string.go run the same formatting in CPython 3.14
+// unicode_format_string.go run the same formatting in CPython 3.15
 // (runCPython) and in orochi, calling the formatters directly, and
 // compare what they print: the result, with the code points of each str
 // escaped (show), or the type and message of the exception raised.
@@ -61,12 +61,18 @@ def r(f):
 // the outcome of the case in orochi.
 func fmtDiff(t *testing.T, ts *ThreadState, cases []fmtCase) {
 	t.Helper()
+	fmtDiffRun(t, ts, cases, runCPython)
+}
+
+// fmtDiffRun is fmtDiff with the CPython output of run.
+func fmtDiffRun(t *testing.T, ts *ThreadState, cases []fmtCase, run func(testing.TB, string) string) {
+	t.Helper()
 	var b strings.Builder
 	b.WriteString(fmtPrelude)
 	for _, c := range cases {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 	}
-	out := runCPython(t, b.String())
+	out := run(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)

@@ -155,24 +155,25 @@ func validateFusionFlags(co *Code) error {
 }
 
 func Validate(co *Code) error {
-	return validate(co, false)
+	return validate(co, false, 0)
 }
 
 // ValidateSpecialized checks the output of the specialization pass: the
 // structural invariants of Validate, plus the shapes that the specific
-// instructions and their fusion flags certify. Marshal input is generic
-// and must use Validate, never this assertion.
-func ValidateSpecialized(co *Code) error {
-	if err := validate(co, true); err != nil {
+// instructions and their fusion flags certify. pool is what Specialize
+// returned. Marshal input is generic and must use Validate, never this
+// assertion.
+func ValidateSpecialized(co *Code, pool []PoolConst) error {
+	if err := validate(co, true, len(pool)); err != nil {
 		return err
 	}
-	if err := validateConstForms(co); err != nil {
+	if err := validateConstForms(co, len(pool)); err != nil {
 		return err
 	}
 	return validateFusionFlags(co)
 }
 
-func validate(co *Code, specialized bool) error {
+func validate(co *Code, specialized bool, npool int) error {
 	if co == nil {
 		return fmt.Errorf("bytecode: nil code")
 	}
@@ -216,8 +217,12 @@ func validate(co *Code, specialized bool) error {
 					return err
 				}
 			case OperandConst:
-				if op.v < 0 || int(op.v) >= len(co.Consts) {
-					return fmt.Errorf("bytecode: instruction %d: %s constant %d outside [0,%d)", pc, op.name, op.v, len(co.Consts))
+				limit := len(co.Consts)
+				if specialized && in.Op == OpLoadConst {
+					limit += npool // Specialize
+				}
+				if op.v < 0 || int(op.v) >= limit {
+					return fmt.Errorf("bytecode: instruction %d: %s constant %d outside [0,%d)", pc, op.name, op.v, limit)
 				}
 			case OperandName:
 				if op.v < 0 || int(op.v) >= len(co.Names) {
@@ -313,7 +318,7 @@ func validateGeneric(co *Code) error {
 // the rest) is followed by the instruction it stands for, which the eval
 // loop either skips or runs in its place, and that its packed operand names
 // a register and a constant.
-func validateConstForms(co *Code) error {
+func validateConstForms(co *Code, npool int) error {
 	var entry []bool
 	n := len(co.Instrs)
 	for pc, in := range co.Instrs {
@@ -328,7 +333,7 @@ func validateConstForms(co *Code) error {
 			return fmt.Errorf("bytecode: %s: instruction %d (%s): %s", co.Name, pc, in.Op, msg)
 		}
 		reg := in.C >> 16
-		if in.C < 0 || int(reg) >= len(co.LocalsPlusNames)+co.NRegs || int(in.C&0xffff) >= len(co.Consts) {
+		if in.C < 0 || int(reg) >= len(co.LocalsPlusNames)+co.NRegs || int(in.C&0xffff) >= len(co.Consts)+npool {
 			return bad("the constant operand is out of range")
 		}
 		if pc+1 >= n || entry[pc+1] {

@@ -10,7 +10,7 @@
 #   tools/linux/run.sh . go test -timeout 80m ./...
 set -e
 arch=${OROCHI_LINUX_ARCH:-arm64}
-image=${OROCHI_LINUX_IMAGE:-orochi-linuxci:ci-$arch}
+image=${OROCHI_LINUX_IMAGE:-orochi-linuxci:ci315-$arch}
 cache=orochi-gocache-$(printf %s "$image" | tr -c 'a-z0-9' '-')
 tree=$(cd "$1" && pwd)
 shift

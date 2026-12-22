@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Include/internal/pycore_symtable.h: the
+// Translated from CPython 3.15.3 Include/internal/pycore_symtable.h: the
 // symbol-table types, block and scope constants, flags and macros.
 
 package symtable
@@ -140,8 +140,9 @@ type PySTEntryObject struct {
 	SteDirectives   []directive
 	SteMangledNames *pySet
 
-	SteType      PyBlockTy
-	SteScopeInfo string
+	SteType         PyBlockTy
+	SteScopeInfo    string
+	SteFunctionName string // annotation blocks: the corresponding function's name; empty for C's NULL
 
 	SteNested                    int
 	SteGenerator                 bool
@@ -160,6 +161,7 @@ type PySTEntryObject struct {
 	SteMethod                    bool
 	SteHasConditionalAnnotations bool
 	SteInConditionalBlock        bool
+	SteInTryBlock                bool
 	SteInUnevaluatedAnnotation   bool
 	SteCompIterExpr              int
 	SteLoc                       PySourceLocation

@@ -41,68 +41,6 @@ import (
 	"syscall"
 )
 
-func sslKeywordValues(ts *ThreadState, fname string, args *TupleObject, kwargs *DictObject, names []string, minargs int) ([]Value, bool) {
-	vals := make([]Value, len(names))
-	for i := range vals {
-		vals[i] = Py_None
-	}
-	if len(args.ObItem) > len(names) {
-		PyErr_Format(ts, PyExc_TypeError, "%s() takes at most %d arguments (%d given)", fname, len(names), len(args.ObItem))
-		return nil, false
-	}
-	copy(vals, args.ObItem)
-	if kwargs != nil {
-		pos := 0
-		var key, value Value
-		for PyDict_Next(kwargs.value(), &pos, &key, &value) {
-			if !PyUnicode_Check(key) {
-				PyErr_Format(ts, PyExc_TypeError, "keywords must be strings")
-				return nil, false
-			}
-			ks := PyUnicode_AsUTF8(asStr(key))
-			idx := -1
-			for i, n := range names {
-				if n == ks {
-					idx = i
-					break
-				}
-			}
-			if idx < 0 {
-				PyErr_Format(ts, PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", fname, ks)
-				return nil, false
-			}
-			if idx < len(args.ObItem) {
-				PyErr_Format(ts, PyExc_TypeError, "%s() got multiple values for argument '%s'", fname, ks)
-				return nil, false
-			}
-			vals[idx] = value
-		}
-	}
-	for i := 0; i < minargs; i++ {
-		if vals[i].IsNULL() {
-			PyErr_Format(ts, PyExc_TypeError, "%s() missing required argument '%s'", fname, names[i])
-			return nil, false
-		}
-	}
-	return vals, true
-}
-
-func sslFSPath(ts *ThreadState, v Value, what string) (string, bool) {
-	var bytesv Value
-	if PyUnicode_FSConverter(ts, v, &bytesv) == 0 {
-		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-			PyErr_Clear(ts)
-			PyErr_Format(ts, PyExc_TypeError, "%s should be a valid filesystem path", what)
-		}
-		return "", false
-	}
-	s, ok := PyBytes_AsString(ts, bytesv)
-	if !ok {
-		return "", false
-	}
-	return s, true
-}
-
 // sslGoErrno returns the errno that a Go file error carries.
 func sslGoErrno(err error) int {
 	if errno, ok := sandboxErrno(err); ok {
@@ -131,7 +69,7 @@ func sslRaiseGoOSError(ts *ThreadState, err error) {
 }
 
 func sslRaiseGoOSErrorFilename(ts *ThreadState, err error, filename string) {
-	PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, sslGoErrno(err), PyUnicode_FromString(filename))
+	PyErr_SetFromErrnoWithFilename(ts, PyExc_OSError, sslGoErrno(err), filename)
 }
 
 // sslPwinfoSet is _pwinfo_set: the bytes of a str, bytes or bytearray
@@ -510,7 +448,7 @@ func sslContextLoadDHParams(ts *ThreadState, self, filepath Value) Value {
 		}
 	}
 	if !valid {
-		fillAndSetSSLError(ts, state, NULL, 0, "no start line", "PEM", "NO_START_LINE", -1, "", 4472)
+		fillAndSetSSLError(ts, state, NULL, 108, "no start line", "PEM", "NO_START_LINE", -1, "", 5038)
 		return NULL
 	}
 	return Py_None
@@ -554,16 +492,8 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	// SSL_CTX_use_certificate_chain_file and SSL_CTX_use_PrivateKey_file.
 	certData, err := sandboxReadFile(ts, certpath)
 	if err != nil {
-		sslRaiseGoOSError(ts, err)
+		sslRaiseGoOSErrorFilename(ts, err, certpath)
 		return NULL
-	}
-	keyData := certData
-	if hasKeyfile {
-		keyData, err = sandboxReadFile(ts, keypath)
-		if err != nil {
-			sslRaiseGoOSError(ts, err)
-			return NULL
-		}
 	}
 	// SSL_CTX_use_certificate_chain_file sets the certificate and adds
 	// the chain before the key is read; ssl_security_cert refuses keys
@@ -574,8 +504,16 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	ctx0.mu.Unlock()
 	certDERs, e := sslUseCertificateChainSecurity(certData, secLevel)
 	if e != nil {
-		sslRaiseOSSLErr(ts, e, 4163)
+		sslRaiseOSSLErr(ts, e, 4680)
 		return NULL
+	}
+	keyData := certData
+	if hasKeyfile {
+		keyData, err = sandboxReadFile(ts, keypath)
+		if err != nil {
+			sslRaiseGoOSErrorFilename(ts, err, keypath)
+			return NULL
+		}
 	}
 	var passwordBytes []byte
 	if sslKeyBlocksEncrypted(sslPEMBlocks(keyData)) && !Is(password, Py_None) {
@@ -588,25 +526,25 @@ func sslContextLoadCertChain(ts *ThreadState, self, certfile, keyfile, password 
 	ctx := sslContextCast(self)
 	state := ssl_get_state(ts)
 	if len(certDERs) == 0 {
-		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4701)
 		return NULL
 	}
 	leaf, err := x509.ParseCertificate(certDERs[0])
 	if err != nil {
-		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4701)
 		return NULL
 	}
 	key, err := sslLoadPrivateKey(keyData, passwordBytes)
 	if err != nil {
-		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 524297, "PEM lib", "SSL", "", -1, "", 4701)
 		return NULL
 	}
 	switch ctx.useCertificateAndKey(certDERs, leaf, key) {
 	case "KEY_VALUES_MISMATCH":
-		fillAndSetSSLError(ts, state, NULL, 116, "key values mismatch", "X509", "KEY_VALUES_MISMATCH", -1, "", 4184)
+		fillAndSetSSLError(ts, state, NULL, 116, "key values mismatch", "X509", "KEY_VALUES_MISMATCH", -1, "", 4701)
 		return NULL
 	case "NO_CERTIFICATE_ASSIGNED":
-		fillAndSetSSLError(ts, state, NULL, 177, "no certificate assigned", "SSL", "NO_CERTIFICATE_ASSIGNED", -1, "", 4192)
+		fillAndSetSSLError(ts, state, NULL, 177, "no certificate assigned", "SSL", "NO_CERTIFICATE_ASSIGNED", -1, "", 4710)
 		return NULL
 	}
 	return Py_None
@@ -743,10 +681,10 @@ func sslAddCACerts(ts *ThreadState, ctx *PySSLContext, data []byte, pem bool) in
 	}
 	if e.msg != "" {
 		state := ssl_get_state(ts)
-		fillAndSetSSLError(ts, state, NULL, 0, e.msg, "", "", -1, "", 4282)
+		fillAndSetSSLError(ts, state, NULL, 0, e.msg, "", "", -1, "", 4848)
 		return -1
 	}
-	sslRaiseOSSLErr(ts, e.last, 4295)
+	sslRaiseOSSLErr(ts, e.last, 4861)
 	return -1
 }
 
@@ -854,7 +792,7 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 		PyEval_RestoreThread(_save) // PySSL_END_ALLOW_THREADS
 		if err != nil {
 			if e, ok := err.(*sslOSSLErr); ok {
-				sslRaiseOSSLErr(ts, e, 4416)
+				sslRaiseOSSLErr(ts, e, 4982)
 			} else {
 				sslRaiseGoOSError(ts, err)
 			}
@@ -1127,11 +1065,17 @@ func sslContextGetCiphers(ts *ThreadState, self Value) Value {
 	ctx := sslContextCast(self)
 	ctx.mu.Lock()
 	rule := ctx.cipherString
+	suites, suitesSet := ctx.ciphersuites, ctx.ciphersuitesSet
 	ctx.mu.Unlock()
 	selected := sslSelectCiphers(rule)
 	out := make([]Value, 0, len(selected)+3)
-	for _, c := range sslCipherCatalog[:3] {
-		out = append(out, sslCipherDict(ts, c))
+	if !suitesSet {
+		for _, c := range sslCipherCatalog[:3] {
+			out = append(out, sslCipherDict(ts, c))
+		}
+	}
+	for _, id := range suites {
+		out = append(out, sslTLS13SuiteDict(ts, id))
 	}
 	for _, c := range selected {
 		out = append(out, sslCipherDict(ts, c))
@@ -1141,15 +1085,4 @@ func sslContextGetCiphers(ts *ThreadState, self Value) Value {
 		PyList_SET_ITEM(lst, i, v)
 	}
 	return lst.value()
-}
-
-func sslSelectedCipherIDs(ctx *PySSLContext) []uint16 {
-	selected := sslSelectCiphers(ctx.cipherString)
-	ids := make([]uint16, 0, len(selected))
-	for _, c := range selected {
-		if c.goName != "" {
-			ids = append(ids, c.id)
-		}
-	}
-	return ids
 }

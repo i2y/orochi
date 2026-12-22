@@ -1,8 +1,8 @@
 package vm
 
 // Tests of sre.go and sre_lib.go: Python programs that use the _sre module
-// run with orochi and with CPython 3.14, whose outputs must be the same.
-// The programs do not import re (whose modules orochi cannot import yet):
+// run with orochi and with CPython 3.15, whose outputs must be the same.
+// The programs do not import re, so that they test _sre alone:
 // a generator run with CPython (sreGenerator) compiles the patterns with
 // re._parser and re._compiler into the arguments of _sre.compile, as
 // re._compiler.compile does, and parses the replacement templates with
@@ -11,24 +11,15 @@ package vm
 
 import (
 	"bytes"
-	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/i2y/orochi/internal/cpytest"
 )
-
-// sreStartupImports reports whether the start-up installs the import
-// system, so that a program run by the command line imports _sre.
-var sreStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _sre\n")
-	return status == 0
-})
 
 // sreEnv returns the environment of the runs of a program: CPython's
 // (cpytest.Env), with the variables of extra (NAME=value) set.
@@ -43,21 +34,25 @@ func sreEnv(extra ...string) []string {
 }
 
 // checkSreProgram runs the program src, which imports _sre, with orochi
-// and with CPython 3.14 in the environment env (sreEnv), and fails the
+// and with CPython 3.15 in the environment env (sreEnv), and fails the
 // test when their standard output or error differ. orochi runs it as
-// CPython does, from the command line (py_BytesMain), when the start-up
-// installs the import system (sreStartupImports); where it does not, an
-// import statement finds only the modules in sys.modules, so the orochi
-// run starts an interpreter as the start-up does and puts _sre in
-// sys.modules itself (runSreProgram).
+// CPython does, from the command line (py_BytesMain).
 func checkSreProgram(t *testing.T, src string, env []string) {
+	t.Helper()
+	checkSreProgramAs(t, src, env, cpytest.Command)
+}
+
+// checkSreProgramAs runs src with orochi and with the CPython of command
+// in the environment env, and fails the test when their standard output
+// or error differ.
+func checkSreProgramAs(t *testing.T, src string, env []string, command func(testing.TB, ...string) *exec.Cmd) {
 	t.Helper()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "prog.py")
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := cpytest.Command(t, file)
+	cmd := command(t, file)
 	cmd.Env = env
 	var cout, cerr bytes.Buffer
 	cmd.Stdout = &cout
@@ -66,67 +61,18 @@ func checkSreProgram(t *testing.T, src string, env []string) {
 		t.Fatalf("python3: %v\nstderr:\n%s", err, cerr.String())
 	}
 	wantOut, wantErr := cout.String(), cerr.String()
-	var gotOut, gotErr string
-	if sreStartupImports() {
-		var stdout, stderr bytes.Buffer
-		status := py_BytesMain([]string{"orochi", "-P", "-s", "-B", file}, strings.NewReader(""), &stdout, &stderr, env)
-		if status != 0 {
-			t.Errorf("exit status %d", status)
-		}
-		gotOut, gotErr = stdout.String(), stderr.String()
-	} else {
-		gotOut, gotErr = runSreProgram(t, src, env)
+	var stdout, stderr bytes.Buffer
+	status := py_BytesMain([]string{"orochi", "-P", "-s", "-B", file}, strings.NewReader(""), &stdout, &stderr, env)
+	if status != 0 {
+		t.Errorf("exit status %d", status)
 	}
+	gotOut, gotErr := stdout.String(), stderr.String()
 	if gotOut != wantOut {
 		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
 	}
 	if gotErr != wantErr {
 		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
 	}
-}
-
-// runSreProgram runs src in the __main__ module of a new interpreter,
-// configured as the command line configures one (with -P -s -B) in the
-// environment env, whose sys.modules has _sre (see checkSreProgram), and
-// returns what it wrote to the standard output and error. A panic of the
-// interpreter fails the test.
-func runSreProgram(t *testing.T, src string, env []string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitPythonConfig(&config)
-		config.ParseArgv = 0
-		config.SafePath = 1
-		config.UserSiteDirectory = 0
-		config.WriteBytecode = 0
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.Environ = env
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		mod := PyInit__sre(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "_sre", mod) < 0 {
-			failure = fmt.Sprintf("module _sre: %s", formatExceptionForPanic(ts))
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
 }
 
 // srePrelude starts each program: show(label, f) prints ascii() of what
@@ -182,11 +128,8 @@ for tp in (type(p), type(m), type(sc), type(tm)):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types (see sre.go), whose flags lack
-    # Py_TPFLAGS_HEAPTYPE and have _Py_TPFLAGS_STATIC_BUILTIN, and whose
-    # dicts lack the __module__ of CPython's heap types.
-    print(tp.__flags__ & ~(1 << 9 | 1 << 1))
-    print(sorted(k for k in tp.__dict__ if k != '__module__'))
+    print(tp.__flags__ & ~(1 << 19)) # without Py_TPFLAGS_VALID_VERSION_TAG
+    print(sorted(tp.__dict__))
     for k in sorted(tp.__dict__):
         if k in ('__module__', '__doc__'):
             continue
@@ -676,7 +619,7 @@ def run_big(label, p, s):
 // sreGenerator's EXTRA, BEXTRA and BIG through every method of patterns,
 // matches and scanners.
 func TestSreCorpus(t *testing.T) {
-	reTests := filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "re_tests.py")
+	reTests := filepath.Join(testLibDir(), "test", "re_tests.py")
 	if _, err := os.Stat(reTests); err != nil {
 		t.Skipf("no %s: %v", reTests, err)
 	}

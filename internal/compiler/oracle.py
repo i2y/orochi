@@ -7,6 +7,7 @@ failure is {"error": {...}}. SyntaxWarnings are recorded in "warnings".
 """
 
 import json
+import opcode
 import sys
 import warnings
 
@@ -215,7 +216,108 @@ def handler_shape(co):
     return sorted(logical.values())
 
 
+OP = opcode.opmap
+BRANCHES = {OP[x] for x in OP if x.startswith("POP_JUMP_IF_")}
+STACK_OPS = {OP[x] for x in ("POP_TOP", "SWAP", "COPY")}
+NEVER_RAISE = STACK_OPS | {OP["PUSH_EXC_INFO"], OP["NOP"]}
+PASSED = {OP[x] for x in ("POP_TOP", "SWAP", "COPY", "NOP")}
+NO_FALLTHROUGH = {OP[x] for x in (
+    "JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT",
+    "RETURN_VALUE", "RAISE_VARARGS", "RERAISE")}
+
+
+def jump_targets(code):
+    # The target of every jump, by the offset of the jump.
+    targets = {}
+    arg = 0
+    for at in range(0, len(code), 2):
+        op = code[at]
+        arg = arg << 8 | code[at + 1]
+        if op == OP["EXTENDED_ARG"]:
+            continue
+        if op in opcode.hasjrel and op != OP["END_ASYNC_FOR"]:
+            after = at + 2
+            while after < len(code) and code[after] == OP["CACHE"]:
+                after += 2
+            back = "BACKWARD" in opcode.opname[op]
+            targets[at] = after + (-2 if back else 2) * arg
+        arg = 0
+    return targets
+
+
+def line_steps(co, lines):
+    # The lines (-1: none) of every two instructions of different lines that can
+    # run one after the other, and [-2, line] for every exception handler: what
+    # the LINE events follow from. The code before RESUME has no events (4 is
+    # RESUME_AT_GEN_EXPR_START). The operations on the stack without a line are
+    # no instructions in orochi, but for the POP_TOP that both paths of
+    # `a and b()` jump or go to.
+    code = co.co_code
+    line = [-1 if x is None else x for x in lines]
+    first = 0
+    while code[2 * first] != OP["RESUME"] or code[2 * first + 1] == 4:
+        first += 1
+    cold = min((e["target"] for e in exception_entries(co.co_exceptiontable)), default=len(line))
+    joined = {x // 2 for x in jump_targets(code).values() if x // 2 < cold}
+
+    def passed(at):
+        while code[2 * at] in STACK_OPS and line[at] == -1 and at not in joined:
+            at += 1
+        return at
+    steps = set()
+    last = None
+    for i in range(first, len(line)):
+        if code[2 * i] == OP["CACHE"] or passed(i) != i:
+            continue
+        if last is not None:
+            steps.add((line[last], line[i]))
+        last = i if code[2 * i] not in NO_FALLTHROUGH else None
+    for at, target in jump_targets(code).items():
+        steps.add((line[at // 2], line[passed(target // 2)]))
+    steps = {x for x in steps if x[0] != x[1]}
+    for e in exception_entries(co.co_exceptiontable):
+        # (a range of nothing but them may have no instruction in orochi)
+        if any(code[2 * i] not in NEVER_RAISE for i in range(e["start"], e["end"])):
+            steps.add((-2, line[passed(e["target"])]))
+    return sorted(map(list, steps))
+
+
+def landing(code, lines, targets, at, line):
+    # Where a jump of the line goes in orochi: the operations on the stack are
+    # no instructions there, and the jump after them is taken with it. A NOP of
+    # the line can stand for them there.
+    while lines[at // 2] == line:
+        if code[at] in PASSED:
+            at += 2
+            continue
+        jump = at
+        while code[jump] == OP["EXTENDED_ARG"]:
+            jump += 2
+        if code[jump] != OP["JUMP_FORWARD"]:
+            break
+        at = targets[jump]
+    return lines[at // 2]
+
+
+def branch_lines(co, lines):
+    # The lines of every conditional jump and of the two instructions that it
+    # can go to, and those of every FOR_ITER and of the start of its body.
+    code = co.co_code
+    targets = jump_targets(code)
+    out = []
+    for src, left, right in co.co_branches():
+        op = code[src]
+        if op == OP["FOR_ITER"]:
+            out.append((lines[src // 2], lines[left // 2], None))
+        elif op in BRANCHES:
+            line = lines[src // 2]
+            out.append((line, landing(code, lines, targets, left, line),
+                        landing(code, lines, targets, right, line)))
+    return sorted([-1 if x is None else x for x in b] for b in out)
+
+
 def code_info(co):
+    lines_at = [p[0] for p in co.co_positions()]
     varnames, kinds = localsplus(co)
     lines = sorted({x[2] for x in co.co_lines() if x[2] is not None})
     nested = [code_info(x) for x in co.co_consts if isinstance(x, type(co))]
@@ -237,6 +339,8 @@ def code_info(co):
         "docstring": doc,
         "lines": lines,
         "handlershape": handler_shape(co),
+        "linesteps": line_steps(co, lines_at),
+        "branches": branch_lines(co, lines_at),
         "nested": nested,
     }
 
@@ -267,7 +371,8 @@ def main():
             with warnings.catch_warnings(record=True) as ws:
                 warnings.simplefilter("always")
                 try:
-                    co = compile(src, req.get("filename", "<unknown>"), req.get("mode", "exec"),
+                    filename, mode = req.get("filename", "<unknown>"), req.get("mode", "exec")
+                    co = compile(src, filename, mode,
                                  req.get("flags", 0), dont_inherit=True, optimize=optimize)
                 except Exception as e:
                     out = {"error": error_info(e), "warnings": [warning_info(w) for w in ws]}

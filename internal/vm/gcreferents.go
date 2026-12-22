@@ -169,6 +169,9 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 			if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
 				continue
 			}
+			if !v.IsNULL() {
+				v = virtualIterable(v)
+			}
 		}
 		s.visit(v)
 	}
@@ -395,7 +398,7 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		s.visit(gen.giName)
 		s.visit(gen.giQualname)
 		if gen.giFrameState != FRAME_CLEARED {
-			gcTraverseInterpreterFrame(s, &gen.giIframe)
+			gcTraverseInterpreterFrame(s, gen.iframe())
 		} else {
 			s.visit(gen.giIframe.fExecutable)
 		}
@@ -414,11 +417,28 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		s.visit(cast[_PyManagedBufferObject](obj.O).master.Obj)
 	case typ == &_PyMemoryIter_Type:
 		visitPointer(s, cast[memoryiterobject](obj.O).itSeq)
+	case typ == &ProfilerType:
+		profiler_traverse(s, obj)
 	case typ == &PyCapsule_Type:
 		// capsule_traverse is already translated in capsule.go.
 		if capsule_traverse(s.ts, obj, s.visitproc, nil) != 0 && s.err == 0 {
 			s.err = -1
 		}
+	case typ == &PyDec_Type || typ == &PyDecSignalDictMixin_Type:
+		// dec_traverse and signaldict_traverse: the type alone.
+		s.visitStaticHeapType(obj, typ)
+	case typ == &PyDecContext_Type:
+		// context_traverse, without the state of the module.
+		self := cast[PyDecContextObject](obj.O)
+		s.visitStaticHeapType(obj, typ)
+		s.visit(self.traps)
+		s.visit(self.flags)
+	case typ == &PyDecContextManager_Type:
+		// ctxmanager_traverse.
+		self := cast[PyDecContextManagerObject](obj.O)
+		s.visitStaticHeapType(obj, typ)
+		s.visit(self.local)
+		s.visit(self.global)
 	default:
 		gcReflectTraverse(s, obj, typ)
 	}
@@ -464,6 +484,7 @@ var gcPrivateFields = map[reflect.Type][]string{
 	reflect.TypeOf(PicklerObject{}):      {"fastMemo"},
 	reflect.TypeOf(ReaderObj{}):          {"fields"},
 	reflect.TypeOf(TreeBuilderObject{}):  {"data", "stack"},
+	reflect.TypeOf(UnpicklerObject{}):    {"memoDict"},
 }
 
 // visitItems visits the items of v, a container of gcPrivateFields, or v

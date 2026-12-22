@@ -88,8 +88,16 @@ func sslSocketGetUnverifiedChain(ts *ThreadState, self Value) Value {
 			return Py_None
 		}
 	}
-	lst := PyList_New(len(st.PeerCertificates))
-	for i, cert := range st.PeerCertificates {
+	certs := st.PeerCertificates
+	if obj.serverSide && st.DidResume {
+		// A session that a ticket resumed holds the peer certificate only,
+		// so SSL_get_peer_cert_chain is NULL and the list is the peer
+		// certificate alone, where crypto/tls keeps the chain the client
+		// sent.
+		certs = certs[:1]
+	}
+	lst := PyList_New(len(certs))
+	for i, cert := range certs {
 		PyList_SET_ITEM(lst, i, sslNewCertificate(ts, cert))
 	}
 	return lst.value()
@@ -208,9 +216,7 @@ func sslSocketVerifyClientPostHandshake(ts *ThreadState, self Value) Value {
 
 func sslSocketSessionSet(ts *ThreadState, obj, value Value, closure any) int {
 	self := sslSocketCast(obj)
-	if value.IsNULL() {
-		// orochi: CPython dereferences the NULL of a deletion here
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+	if value.IsNULL() && sslCannotDelete(ts, obj, "session") {
 		return -1
 	}
 	if !Py_IS_TYPE(value, &PySSLSessionType) {
@@ -327,6 +333,9 @@ func sslContextSNICallbackGet(ts *ThreadState, obj Value, closure any) Value {
 
 // sslContextSNICallbackSet is _ssl__SSLContext_sni_callback_set_impl.
 func sslContextSNICallbackSet(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "sni_callback") {
+		return -1
+	}
 	ctx := sslContextCast(obj)
 	if ctx.protocol == pySslVersionTLSClient {
 		PyErr_SetString(ts, PyExc_ValueError, "sni_callback cannot be set on TLS_CLIENT context")
@@ -335,6 +344,7 @@ func sslContextSNICallbackSet(ts *ThreadState, obj, value Value, closure any) in
 	// A deleted attribute (NULL) is not callable, and not None.
 	if value.IsNULL() || !PyCallable_Check(value) {
 		ctx.sniCallback = NULL
+		ctx.sniSet.Store(false)
 		if value.IsNULL() || !Is(value, Py_None) {
 			PyErr_SetString(ts, PyExc_TypeError, "not a callable object")
 			return -1
@@ -342,6 +352,7 @@ func sslContextSNICallbackSet(ts *ThreadState, obj, value Value, closure any) in
 		return 0
 	}
 	ctx.sniCallback = value
+	ctx.sniSet.Store(true)
 	return 0
 }
 
@@ -356,9 +367,7 @@ func sslContextKeylogFilenameGet(ts *ThreadState, obj Value, closure any) Value 
 // sslContextKeylogFilenameSet is _PySSLContext_set_keylog_filename.
 func sslContextKeylogFilenameSet(ts *ThreadState, obj, value Value, closure any) int {
 	ctx := sslContextCast(obj)
-	if value.IsNULL() {
-		// orochi: CPython passes the NULL of a deletion to Py_fopen
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
+	if value.IsNULL() && sslCannotDelete(ts, obj, "keylog_filename") {
 		return -1
 	}
 	// Reset variables and callback first
@@ -377,6 +386,9 @@ func sslContextKeylogFilenameSet(ts *ThreadState, obj, value Value, closure any)
 	if f == nil {
 		return -1
 	}
+	// orochi: 3.15 closes the FILE when BIO_new_fp cannot allocate its BIO
+	// ("Can't malloc memory for keylog file"); an *os.File has no BIO to
+	// allocate, so that failure cannot happen here.
 	ctx.keylogFilename = value
 	// Write a header for seekable, empty files (this excludes pipes).
 	_save := PyEval_SaveThread(ts) // PySSL_BEGIN_ALLOW_THREADS
@@ -400,18 +412,23 @@ func sslContextMsgCallbackGet(ts *ThreadState, obj Value, closure any) Value {
 // sslContextMsgCallbackSet is _PySSLContext_set_msg_callback. The callback is
 // stored and returned by the getter, but never called: crypto/tls has no hook
 // that reports the handshake messages (OpenSSL's SSL_CTX_set_msg_callback), so
-// there is nothing to call it with.
+// there is nothing to call it with, and no exception of it for a handshake to
+// raise or chain (_PySSL_msg_callback and the SSL calls of 3.15 do).
 func sslContextMsgCallbackSet(ts *ThreadState, obj, value Value, closure any) int {
 	ctx := sslContextCast(obj)
-	ctx.msgCallback = NULL
-	if !value.IsNULL() && Is(value, Py_None) {
-		return 0
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError, "attribute '_msg_callback' of '%.100s' objects cannot be deleted", Py_TYPE(obj).TpName)
+		return -1
 	}
-	// A deleted attribute (NULL) is not callable.
-	if value.IsNULL() || !PyCallable_Check(value) {
+	// A value that is not callable leaves the callback as it was.
+	if !Is(value, Py_None) && !PyCallable_Check(value) {
 		PyErr_SetString(ts, PyExc_TypeError, "not a callable object")
 		return -1
 	}
-	ctx.msgCallback = value
+	if Is(value, Py_None) {
+		ctx.msgCallback = NULL
+	} else {
+		ctx.msgCallback = value
+	}
 	return 0
 }

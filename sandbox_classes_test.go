@@ -80,15 +80,16 @@ var sandboxClassTable = map[string]sbEntry{
 	"_codecs_iso2022": {class: sbPure}, "_codecs_jp": {class: sbPure}, "_codecs_kr": {class: sbPure},
 	"_codecs_tw": {class: sbPure}, "_collections": {class: sbPure}, "_contextvars": {class: sbPure},
 	"_csv": {class: sbPure}, "_decimal": {class: sbPure}, "_functools": {class: sbPure},
-	"_hashlib": {class: sbPure}, "_heapq": {class: sbPure}, "_imp": {class: sbPure},
-	"_json": {class: sbPure}, "_lzma": {class: sbPure}, "_md5": {class: sbPure},
-	"_multibytecodec": {class: sbPure}, "_opcode": {class: sbPure}, "_operator": {class: sbPure},
+	"_hashlib": {class: sbPure}, "_heapq": {class: sbPure}, "_hmac": {class: sbPure}, "_imp": {class: sbPure},
+	"_json": {class: sbPure}, "_lsprof": {class: sbPure}, "_lzma": {class: sbPure}, "_math_integer": {class: sbPure}, "_md5": {class: sbPure},
+	"_missing_stdlib_info": {class: sbPure}, "_multibytecodec": {class: sbPure}, "_opcode": {class: sbPure}, "_operator": {class: sbPure},
 	"_pickle": {class: sbPure}, "_queue": {class: sbPure}, "_random": {class: sbPure}, "_remote_debugging": {class: sbPure}, // reads no process
 	"_sha1": {class: sbPure}, "_sha2": {class: sbPure}, "_sha3": {class: sbPure},
 	"_sre": {class: sbPure}, "_stat": {class: sbPure}, "_statistics": {class: sbPure},
 	"_string": {class: sbPure}, "_struct": {class: sbPure}, "_suggestions": {class: sbPure},
-	"_symtable": {class: sbPure}, "_sysconfig": {class: sbPure}, "_tokenize": {class: sbPure}, "_types": {class: sbPure},
-	"_typing": {class: sbPure}, "_warnings": {class: sbPure}, "_weakref": {class: sbPure},
+	"_symtable": {class: sbPure}, "_sysconfig": {class: sbPure}, "_tokenize": {class: sbPure}, "_tracemalloc": {class: sbPure},
+	"_types":  {class: sbPure},
+	"_typing": {class: sbPure}, "_warnings": {class: sbPure}, "_weakref": {class: sbPure}, "_zstd": {class: sbPure},
 	"array": {class: sbPure}, "atexit": {class: sbPure}, "binascii": {class: sbPure},
 	"cmath": {class: sbPure}, "errno": {class: sbPure}, "gc": {class: sbPure},
 	"itertools": {class: sbPure}, "marshal": {class: sbPure}, "math": {class: sbPure},
@@ -96,10 +97,18 @@ var sandboxClassTable = map[string]sbEntry{
 	// The state of the interpreter: tracing, recursion limit, audit hooks,
 	// threads, names of threads, interrupt_main (its own signal handlers).
 	"sys": {class: sbPure}, "_thread": {class: sbPure},
+	"sys._debugmallocstats": {class: sbFDObject}, // the thread's stderr
+	"sys.remote_exec":       {class: sbPathRead, call: "sys.remote_exec(1, OUT + '/secret')", want: "PermissionError"},
 	// Subinterpreters, which share the sandbox of the interpreter that
 	// makes them (docs/go-api.md).
-	"_interpreters": {class: sbPure},
-	"_interpqueues": {class: sbPure},
+	"_interpreters":   {class: sbPure},
+	"_interpqueues":   {class: sbPure},
+	"_interpchannels": {class: sbPure},
+	// _locale reads the locales that are installed on the machine, and no
+	// other file (TestSandboxLocale).
+	"_locale": {class: sbInfo},
+	// zoneinfo.ZoneInfo opens its files with io.open.
+	"_zoneinfo": {class: sbPure},
 
 	// builtins: open is _io.open; input and print use sys.stdin and
 	// sys.stdout; __import__ reads through the checked functions.
@@ -110,7 +119,14 @@ var sandboxClassTable = map[string]sbEntry{
 	"builtins.print": {class: sbFDObject},
 
 	// Information about the system.
-	"grp": {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
+	"syslog":            {class: sbPure}, // closelog closes nothing: openlog is refused
+	"_dbm":              {class: sbPure}, // the methods of the objects, which only open makes
+	"_dbm.open":         {class: sbProcess, call: "_dbm.open('a', 'c')"},
+	"syslog.openlog":    {class: sbProcess, call: "syslog.openlog('a')"},
+	"syslog.syslog":     {class: sbProcess, call: "syslog.syslog('a')"},
+	"syslog.setlogmask": {class: sbProcess, call: "syslog.setlogmask(0)"},
+	"_uuid":             {class: sbInfo}, // the clock; the node is random (TestSandboxUUIDNode)
+	"grp":               {class: sbInfo}, "pwd": {class: sbInfo}, "_scproxy": {class: sbInfo},
 	"resource":           {class: sbInfo},
 	"resource.setrlimit": {class: sbProcess, call: "resource.setrlimit(resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},
 	"resource.prlimit":   {class: sbProcess, call: "resource.prlimit(0, resource.RLIMIT_NOFILE, resource.getrlimit(resource.RLIMIT_NOFILE))"},
@@ -137,6 +153,20 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.kill":      {class: sbProcess, call: "posix.kill(posix.getpid(), 0)"},
 	"posix.lchmod":    {class: sbPathWrite, call: "posix.lchmod(OUT + '/secret', 0o644)"},
 	"posix.lchown":    {class: sbPathWrite, call: "posix.lchown(OUT + '/secret', -1, -1)"},
+	"posix.chflags":   {class: sbPathWrite, call: "posix.chflags(OUT + '/secret', 0)"},
+	"posix.lchflags":  {class: sbPathWrite, call: "posix.lchflags(OUT + '/secret', 0)"},
+	"posix.chroot":    {class: sbProcess, call: "posix.chroot(RW)"},
+	"posix.sync":      {class: sbProcess, call: "posix.sync()"},
+	"posix.mkfifo":    {class: sbProcess, call: "posix.mkfifo(RW + '/ff')"},
+	"posix.mknod":     {class: sbProcess, call: "posix.mknod(RW + '/nn')"},
+	"posix.statvfs":   {class: sbPathRead, call: "posix.statvfs(OUT + '/secret')", fd: "posix.statvfs(HOST)"},
+	"posix.pathconf":  {class: sbPathRead, call: "posix.pathconf(OUT + '/secret', 'PC_NAME_MAX')", fd: "posix.pathconf(HOST, 'PC_NAME_MAX')"},
+	"posix.getxattr":  {class: sbPathRead, call: "posix.getxattr(OUT + '/secret', 'user.a')", fd: "posix.getxattr(HOST, 'user.a')"},
+	"posix.listxattr": {class: sbPathRead, call: "posix.listxattr(OUT + '/secret')", fd: "posix.listxattr(HOST)"},
+	"posix.setxattr": {class: sbPathWrite, call: "posix.setxattr(OUT + '/secret', 'user.a', b'x')",
+		fd: "posix.setxattr(HOST, 'user.a', b'x')"},
+	"posix.removexattr": {class: sbPathWrite, call: "posix.removexattr(OUT + '/secret', 'user.a')",
+		fd: "posix.removexattr(HOST, 'user.a')"},
 	"posix.link":      {class: sbPathWrite, call: "posix.link(RO + '/a.txt', RW + '/l')"},
 	"posix.listdir":   {class: sbPathRead, call: "posix.listdir(OUT)", fd: "posix.listdir(HOST)"},
 	"posix.lstat":     {class: sbPathRead, call: "posix.lstat(OUT + '/secret')"},
@@ -152,6 +182,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.setregid":  {class: sbProcess, call: "posix.setregid(-1, -1)"},
 	"posix.setreuid":  {class: sbProcess, call: "posix.setreuid(-1, -1)"},
 	"posix.stat":      {class: sbPathRead, call: "posix.stat(OUT + '/secret')", fd: "posix.stat(HOST)"},
+	"posix.statx":     {class: sbPathRead, call: "posix.statx(OUT + '/secret', 0)", fd: "posix.statx(HOST, 0)"},
 	"posix.symlink":   {class: sbProcess, call: "posix.symlink(RW + '/a', RW + '/b')"},
 	"posix.system":    {class: sbExec, call: "posix.system('true')"},
 	"posix.truncate":  {class: sbPathWrite, call: "posix.truncate(OUT + '/secret', 0)", fd: "posix.truncate(HOST, 0)"},
@@ -170,28 +201,95 @@ var sandboxClassTable = map[string]sbEntry{
 	// Descriptors: the code's own (docs/go-api.md). A descriptor that is
 	// not is as one that is not open: EBADF, not a terminal, and nothing
 	// to close in a range (the host's stays open: checkHostFile).
-	"posix.close":             {class: sbFD, call: "posix.close(HOST)"},
-	"posix.closerange":        {class: sbFD, call: "posix.closerange(HOST, HOST + 1)", want: "ok None"},
-	"posix.dup":               {class: sbFD, call: "posix.dup(HOST)"},
-	"posix.dup2":              {class: sbFD, call: "posix.dup2(FD_RO, HOST)"},
-	"posix.fstat":             {class: sbFD, call: "posix.fstat(HOST)"},
-	"posix.fsync":             {class: sbFD, call: "posix.fsync(HOST)"},
-	"posix.get_blocking":      {class: sbFD, call: "posix.get_blocking(HOST)"},
-	"posix.set_blocking":      {class: sbFD, call: "posix.set_blocking(HOST, False)"},
-	"posix.get_inheritable":   {class: sbFD, call: "posix.get_inheritable(HOST)"},
-	"posix.set_inheritable":   {class: sbFD, call: "posix.set_inheritable(HOST, True)"},
-	"posix.isatty":            {class: sbFD, call: "posix.isatty(HOST)", want: "ok False"},
-	"posix.lseek":             {class: sbFD, call: "posix.lseek(HOST, 0, 0)"},
-	"posix.pread":             {class: sbFD, call: "posix.pread(HOST, 1, 0)"},
-	"posix.read":              {class: sbFD, call: "posix.read(HOST, 1)"},
-	"posix.readinto":          {class: sbFD, call: "posix.readinto(HOST, bytearray(1))"},
-	"posix.write":             {class: sbFD, call: "posix.write(HOST, b'x')"},
-	"posix.device_encoding":   {class: sbFD, call: "posix.device_encoding(HOST)", want: "ok None"},
-	"posix.get_terminal_size": {class: sbFD, call: "posix.get_terminal_size(HOST)"},
-	"posix.pipe":              {class: sbFDObject},
-	"posix.openpty":           {class: sbFDObject},
+	"posix.close":              {class: sbFD, call: "posix.close(HOST)"},
+	"posix.readv":              {class: sbFD, call: "posix.readv(HOST, [bytearray(1)])"},
+	"posix.writev":             {class: sbFD, call: "posix.writev(HOST, [b'x'])"},
+	"posix.pwrite":             {class: sbFD, call: "posix.pwrite(HOST, b'x', 0)"},
+	"posix.preadv":             {class: sbFD, call: "posix.preadv(HOST, [bytearray(1)], 0)"},
+	"posix.pwritev":            {class: sbFD, call: "posix.pwritev(HOST, [b'x'], 0)"},
+	"posix.sendfile":           {class: sbFD, call: "posix.sendfile(S.fileno(), HOST, 0, 1)", fd: "posix.sendfile(HOST, FD_RO, 0, 1)"},
+	"posix.copy_file_range":    {class: sbFD, call: "posix.copy_file_range(HOST, FD_RO, 1)", fd: "posix.copy_file_range(FD_RO, HOST, 1)"},
+	"posix.splice":             {class: sbFD, call: "posix.splice(HOST, FD_RO, 1)", fd: "posix.splice(FD_RO, HOST, 1)"},
+	"posix.lockf":              {class: sbFD, call: "posix.lockf(HOST, posix.F_TLOCK, 0)"},
+	"posix.fstatvfs":           {class: sbFD, call: "posix.fstatvfs(HOST)"},
+	"posix.fpathconf":          {class: sbFD, call: "posix.fpathconf(HOST, 'PC_NAME_MAX')"},
+	"posix.fdatasync":          {class: sbFD, call: "posix.fdatasync(HOST)"},
+	"posix.posix_fadvise":      {class: sbFD, call: "posix.posix_fadvise(HOST, 0, 0, 0)"},
+	"posix.posix_fallocate":    {class: sbFDChange, call: "posix.posix_fallocate(FD_RO, 0, 1)", fd: "posix.posix_fallocate(HOST, 0, 1)"},
+	"posix.memfd_create":       {class: sbFDObject},
+	"posix.eventfd":            {class: sbFDObject},
+	"posix.eventfd_read":       {class: sbFD, call: "posix.eventfd_read(HOST)"},
+	"posix.eventfd_write":      {class: sbFD, call: "posix.eventfd_write(HOST, 1)"},
+	"posix.timerfd_create":     {class: sbFDObject},
+	"posix.timerfd_settime":    {class: sbFD, call: "posix.timerfd_settime(HOST)"},
+	"posix.timerfd_settime_ns": {class: sbFD, call: "posix.timerfd_settime_ns(HOST)"},
+	"posix.timerfd_gettime":    {class: sbFD, call: "posix.timerfd_gettime(HOST)"},
+	"posix.timerfd_gettime_ns": {class: sbFD, call: "posix.timerfd_gettime_ns(HOST)"},
+	"posix.closerange":         {class: sbFD, call: "posix.closerange(HOST, HOST + 1)", want: "ok None"},
+	"posix.dup":                {class: sbFD, call: "posix.dup(HOST)"},
+	"posix.dup2":               {class: sbFD, call: "posix.dup2(FD_RO, HOST)"},
+	"posix.fstat":              {class: sbFD, call: "posix.fstat(HOST)"},
+	"posix.fsync":              {class: sbFD, call: "posix.fsync(HOST)"},
+	"posix.get_blocking":       {class: sbFD, call: "posix.get_blocking(HOST)"},
+	"posix.set_blocking":       {class: sbFD, call: "posix.set_blocking(HOST, False)"},
+	"posix.get_inheritable":    {class: sbFD, call: "posix.get_inheritable(HOST)"},
+	"posix.set_inheritable":    {class: sbFD, call: "posix.set_inheritable(HOST, True)"},
+	"posix.isatty":             {class: sbFD, call: "posix.isatty(HOST)", want: "ok False"},
+	"posix.lseek":              {class: sbFD, call: "posix.lseek(HOST, 0, 0)"},
+	"posix.pread":              {class: sbFD, call: "posix.pread(HOST, 1, 0)"},
+	"posix.read":               {class: sbFD, call: "posix.read(HOST, 1)"},
+	"posix.readinto":           {class: sbFD, call: "posix.readinto(HOST, bytearray(1))"},
+	"posix.write":              {class: sbFD, call: "posix.write(HOST, b'x')"},
+	"posix.device_encoding":    {class: sbFD, call: "posix.device_encoding(HOST)", want: "ok None"},
+	"posix.get_terminal_size":  {class: sbFD, call: "posix.get_terminal_size(HOST)"},
+	"posix.pipe":               {class: sbFDObject},
+	"posix.openpty":            {class: sbFDObject},
+	// Processes, sessions, priorities and ids; the last ones are linux's.
+	"posix.abort":       {class: sbProcess, call: "posix.abort()"},
+	"posix.killpg":      {class: sbProcess, call: "posix.killpg(posix.getpgrp(), 0)"},
+	"posix.setpgid":     {class: sbProcess, call: "posix.setpgid(0, 0)"},
+	"posix.setpgrp":     {class: sbProcess, call: "posix.setpgrp()"},
+	"posix.setsid":      {class: sbProcess, call: "posix.setsid()"},
+	"posix.tcsetpgrp":   {class: sbProcess, call: "posix.tcsetpgrp(FD_RO, posix.getpgrp())"},
+	"posix.login_tty":   {class: sbProcess, call: "posix.login_tty(FD_RO)"},
+	"posix.nice":        {class: sbProcess, call: "posix.nice(0)"},
+	"posix.setpriority": {class: sbProcess, call: "posix.setpriority(posix.PRIO_PROCESS, 0, posix.getpriority(posix.PRIO_PROCESS, 0))"},
+	// Questions about another process, which only Exec allows.
+	"posix.getpgid":               {class: sbProcess, call: "posix.getpgid(2147483647)"},
+	"posix.getsid":                {class: sbProcess, call: "posix.getsid(2147483647)"},
+	"posix.getpriority":           {class: sbProcess, call: "posix.getpriority(posix.PRIO_PROCESS, 2147483647)"},
+	"posix.sched_getscheduler":    {class: sbProcess, call: "posix.sched_getscheduler(2147483647)"},
+	"posix.sched_getparam":        {class: sbProcess, call: "posix.sched_getparam(2147483647)"},
+	"posix.sched_rr_get_interval": {class: sbProcess, call: "posix.sched_rr_get_interval(2147483647)"},
+	"posix.sched_getaffinity":     {class: sbProcess, call: "posix.sched_getaffinity(2147483647)"},
+	"posix.setuid":                {class: sbProcess, call: "posix.setuid(posix.getuid())"},
+	"posix.seteuid":               {class: sbProcess, call: "posix.seteuid(posix.geteuid())"},
+	"posix.setgid":                {class: sbProcess, call: "posix.setgid(posix.getgid())"},
+	"posix.setegid":               {class: sbProcess, call: "posix.setegid(posix.getegid())"},
+	"posix.initgroups":            {class: sbProcess, call: "posix.initgroups('root', 0)"},
+	"posix.posix_spawn":           {class: sbExec, call: "posix.posix_spawn('/usr/bin/true', ['true'], {})"},
+	"posix.posix_spawnp":          {class: sbExec, call: "posix.posix_spawnp('true', ['true'], {})"},
+	"posix.spawnv":                {class: sbExec, call: "posix.spawnv(0, '/usr/bin/true', ['true'])"},
+	"posix.spawnve":               {class: sbExec, call: "posix.spawnve(0, '/usr/bin/true', ['true'], {})"},
+	"posix.spawnvp":               {class: sbExec, call: "posix.spawnvp(0, 'true', ['true'])"},
+	"posix.spawnvpe":              {class: sbExec, call: "posix.spawnvpe(0, 'true', ['true'], {})"},
+	"posix.setresuid":             {class: sbProcess, call: "posix.setresuid(-1, -1, -1)"},
+	"posix.setresgid":             {class: sbProcess, call: "posix.setresgid(-1, -1, -1)"},
+	"posix.sched_setscheduler":    {class: sbProcess, call: "posix.sched_setscheduler(0, posix.SCHED_OTHER, posix.sched_param(0))"},
+	"posix.sched_setparam":        {class: sbProcess, call: "posix.sched_setparam(0, posix.sched_param(0))"},
+	"posix.sched_setaffinity":     {class: sbProcess, call: "posix.sched_setaffinity(0, posix.sched_getaffinity(0))"},
+	"posix.setns":                 {class: sbProcess, call: "posix.setns(FD_RO)"},
+	"posix.unshare":               {class: sbProcess, call: "posix.unshare(0)"},
+	"posix.pidfd_open":            {class: sbExec, call: "posix.pidfd_open(posix.getpid())"},
+	// Terminals.
+	"posix.tcgetpgrp":    {class: sbFD, call: "posix.tcgetpgrp(HOST)"},
+	"posix.ttyname":      {class: sbFD, call: "posix.ttyname(HOST)"},
+	"posix.ptsname":      {class: sbFD, call: "posix.ptsname(HOST)"},
+	"posix.grantpt":      {class: sbFD, call: "posix.grantpt(HOST)"},
+	"posix.unlockpt":     {class: sbFD, call: "posix.unlockpt(HOST)"},
+	"posix.posix_openpt": {class: sbFDObject},
 	// The environment of the interpreter, not of the process.
-	"posix.putenv": {class: sbPure}, "posix.unsetenv": {class: sbPure},
+	"posix.putenv": {class: sbPure}, "posix.unsetenv": {class: sbPure}, "posix._clearenv": {class: sbPure},
 	// DirEntry: what the directory listing gave, and stat of a link's
 	// target in the sandbox.
 	"posix.DirEntry":         {class: sbPure},
@@ -355,7 +453,6 @@ var sandboxClassTable = map[string]sbEntry{
 	"faulthandler._sigsegv":              {class: sbProcess, call: "faulthandler._sigsegv()"},
 	"faulthandler._sigabrt":              {class: sbProcess, call: "faulthandler._sigabrt()"},
 	"faulthandler._sigfpe":               {class: sbProcess, call: "faulthandler._sigfpe()"},
-	"faulthandler._read_null":            {class: sbProcess, call: "faulthandler._read_null()"},
 	"faulthandler._stack_overflow":       {class: sbProcess, call: "faulthandler._stack_overflow()"},
 	"faulthandler._fatal_error_c_thread": {class: sbProcess, call: "faulthandler._fatal_error_c_thread()"},
 
@@ -491,7 +588,11 @@ func TestSandboxClasses(t *testing.T) {
 	var code strings.Builder
 	code.WriteString(`
 import posix, sys, _io, _socket, _ssl, _sqlite3, _thread, time, _signal, faulthandler
-import fcntl, termios, resource, _posixshmem, _multiprocessing, mmap, select
+import fcntl, termios, resource, _posixshmem, _multiprocessing, mmap, select, syslog
+try:
+    import _dbm
+except ImportError:
+    pass
 try:
     import _orochi_install
 except ImportError:
@@ -555,11 +656,20 @@ def ENTRY(name):
 // another platform, or only the orochi command, has.
 func sandboxOtherPlatform(key string) bool {
 	switch key {
-	case "posix.lchmod", "posix._fcopyfile", "select.kqueue", "select.kqueue.fromfd",
-		"select.kqueue.control": // darwin
+	case "posix.lchmod", "posix._fcopyfile", "posix.chflags", "posix.lchflags", "select.kqueue", "select.kqueue.fromfd",
+		"select.kqueue.control", "_dbm.open": // darwin
 		return true
 	case "resource.prlimit", "_signal.pidfd_send_signal", "select.epoll", "select.epoll.fromfd",
-		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister": // linux
+		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister",
+		"posix.statx", "posix._clearenv", "posix.copy_file_range", "posix.splice", "posix.fdatasync",
+		"posix.posix_fadvise", "posix.posix_fallocate", "posix.eventfd_read", "posix.eventfd_write",
+		"posix.timerfd_settime", "posix.timerfd_settime_ns", "posix.timerfd_gettime",
+		"posix.timerfd_gettime_ns", "posix.getxattr", "posix.setxattr", "posix.removexattr",
+		"posix.listxattr", "posix.setresuid", "posix.setresgid",
+		"posix.sched_setscheduler", "posix.sched_setparam", "posix.sched_setaffinity",
+		"posix.sched_getscheduler", "posix.sched_getparam", "posix.sched_getaffinity",
+		"posix.sched_rr_get_interval",
+		"posix.setns", "posix.unshare", "posix.pidfd_open": // linux
 		return true
 	}
 	return strings.HasPrefix(key, "_orochi_install.")

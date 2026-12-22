@@ -62,7 +62,7 @@ Sharing one process costs eight interpreters about 4% against eight separate pro
 
 ## From Python code
 
-Python code can start interpreters too, with the standard library of Python 3.14 ([PEP 734](https://peps.python.org/pep-0734/)). Each one has its own lock, so they run in parallel, like the interpreters that you open from Go.
+Python code can start interpreters too, with the standard library of Python 3.15 ([PEP 734](https://peps.python.org/pep-0734/)). Each one has its own lock, so they run in parallel, like the interpreters that you open from Go.
 
 The easiest way is `InterpreterPoolExecutor`, which you use like `ThreadPoolExecutor`:
 
@@ -100,6 +100,5 @@ interp.close()
 The limits that you set from Go hold inside these interpreters too: the [sandbox](safety.md), the step budget, the cancellation of the Run, the memory limit and the audit hook.
 
 !!! note "Not there yet"
-    - The module `_interpchannels`, the channels between interpreters that CPython's own tests use. `concurrent.interpreters` works without it.
     - Modules that your Go program defines (`Options.Modules`) cannot be imported in these interpreters, as CPython's single-phase extension modules cannot.
     - An interpreter that the code drops without `close()` ends when Go's garbage collector reaches it, not at once.

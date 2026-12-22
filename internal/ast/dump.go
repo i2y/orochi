@@ -18,11 +18,17 @@ import (
 var IsPrintable = pyunicode.IsPrintable
 
 // Dump formats n as ast.dump(n, include_attributes=includeAttributes) does in
-// CPython 3.14 (annotate_fields=True, indent=None, show_empty=False).
+// CPython 3.15 (annotate_fields=True, indent=None, show_empty=False), which
+// omits a field of type expr_context whose value is Load().
 func Dump(n Node, includeAttributes bool) string {
 	var b strings.Builder
-	dumpValue(&b, reflect.ValueOf(n), includeAttributes)
+	dumpValue(&b, reflect.ValueOf(n), dumpOptions{attrs: includeAttributes})
 	return b.String()
+}
+
+// dumpOptions are the options of a dump: attrs is include_attributes.
+type dumpOptions struct {
+	attrs bool
 }
 
 var (
@@ -30,9 +36,11 @@ var (
 	locType      = reflect.TypeFor[Loc]()
 	bigIntType   = reflect.TypeFor[*big.Int]()
 	stringerType = reflect.TypeFor[fmt.Stringer]()
+
+	exprContextType = reflect.TypeFor[ExprContextTy]()
 )
 
-func dumpValue(b *strings.Builder, v reflect.Value, attrs bool) {
+func dumpValue(b *strings.Builder, v reflect.Value, opts dumpOptions) {
 	switch {
 	case !v.IsValid():
 		b.WriteString("None")
@@ -42,7 +50,7 @@ func dumpValue(b *strings.Builder, v reflect.Value, attrs bool) {
 			b.WriteString("None")
 			return
 		}
-		dumpValue(b, v.Elem(), attrs)
+		dumpValue(b, v.Elem(), opts)
 		return
 	}
 	if v.Type().Implements(nodeType) && v.Kind() == reflect.Pointer {
@@ -50,7 +58,7 @@ func dumpValue(b *strings.Builder, v reflect.Value, attrs bool) {
 			b.WriteString("None")
 			return
 		}
-		dumpNode(b, v, attrs)
+		dumpNode(b, v, opts)
 		return
 	}
 	switch x := v.Interface().(type) {
@@ -72,7 +80,7 @@ func dumpValue(b *strings.Builder, v reflect.Value, attrs bool) {
 	}
 }
 
-func dumpNode(b *strings.Builder, v reflect.Value, attrs bool) {
+func dumpNode(b *strings.Builder, v reflect.Value, opts dumpOptions) {
 	n := v.Interface().(Node)
 	b.WriteString(n.NodeKind().String())
 	b.WriteByte('(')
@@ -104,7 +112,7 @@ func dumpNode(b *strings.Builder, v reflect.Value, attrs bool) {
 				if j > 0 {
 					b.WriteString(", ")
 				}
-				dumpValue(b, fv.Index(j), attrs)
+				dumpValue(b, fv.Index(j), opts)
 			}
 			b.WriteByte(']')
 			continue
@@ -113,12 +121,15 @@ func dumpNode(b *strings.Builder, v reflect.Value, attrs bool) {
 				continue
 			}
 		}
+		if fv.Type() == exprContextType && fv.Interface().(ExprContextTy) == Load {
+			continue
+		}
 		sep()
 		b.WriteString(name)
 		b.WriteByte('=')
-		dumpValue(b, fv, attrs)
+		dumpValue(b, fv, opts)
 	}
-	if attrs {
+	if opts.attrs {
 		if l, ok := n.(interface{ GetLoc() *Loc }); ok {
 			loc := l.GetLoc()
 			for _, a := range [...]struct {

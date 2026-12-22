@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/_io/_iomodule.c and Modules/_io/_iomodule.h of
-// CPython 3.14.6 with Modules/_io/clinic/_iomodule.c.h: the built-in module
+// CPython 3.15.3 with Modules/_io/clinic/_iomodule.c.h: the built-in module
 // _io (open, text_encoding, open_code, DEFAULT_BUFFER_SIZE,
 // UnsupportedOperation, BlockingIOError and the types of iobase.go,
 // fileio.go, bufferedio.go, bytesio.go, stringio.go and textio.go), the
@@ -17,11 +17,11 @@
 //     Modules/_io/winconsoleio.c, and the start-up keeps the standard
 //     streams of stdio.go.
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType). CPython 3.14 makes them heap types per module
-//     object with PyType_FromModuleAndSpec, which orochi does not have.
-//     So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is not in
-//     their __dict__, and every _io module object of every interpreter
-//     has the same types.
+//     (registerStaticType). CPython makes them heap types per module
+//     object with PyType_FromModuleAndSpec. They stand for those heap types
+//     (see specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _io module object of every
+//     interpreter has the same types.
 //   - The module state (_PyIO_State) is one per interpreter, made when it
 //     is first needed (iomodule_exec, or a method that needs it), not one
 //     per module object: get_io_state, get_io_state_by_cls and
@@ -38,7 +38,7 @@
 //     CPython's _PyRuntime.open_code_hook).
 //   - iomodule_traverse, iomodule_clear and iomodule_free are left out:
 //     there is no reference counting, and Go's collector frees the state.
-//   - _PyIO_ConvertSsize_t of earlier versions is not in CPython 3.14.6:
+//   - _PyIO_ConvertSsize_t of earlier versions is not in CPython 3.15.3:
 //     the clinic code of the io modules converts the optional sizes with
 //     _Py_convert_optional_to_ssize_t (modsupport.go).
 //   - winconsoleio.c (the Windows console) is left out, and with it
@@ -939,10 +939,7 @@ const _io_open__doc__ = "open($module, /, file, mode='r', buffering=-1, encoding
 	"it already exists), 'x' for creating and writing to a new file, and\n" +
 	"'a' for appending (which on some Unix systems, means that all writes\n" +
 	"append to the end of the file regardless of the current seek position).\n" +
-	"In text mode, if encoding is not specified the encoding used is platform\n" +
-	"dependent: locale.getencoding() is called to get the current locale\n" +
-	"encoding.  (For reading and writing raw bytes use binary mode and leave\n" +
-	"encoding unspecified.)  The available modes are:\n" +
+	"The available modes are:\n" +
 	"\n" +
 	"========= ==========================================================\n" +
 	"Character Meaning\n" +
@@ -967,8 +964,7 @@ const _io_open__doc__ = "open($module, /, file, mode='r', buffering=-1, encoding
 	"binary mode (appending 'b' to the mode argument) return contents as\n" +
 	"bytes objects without any decoding.  In text mode (the default, or when\n" +
 	"'t' is appended to the mode argument), the contents of the file are\n" +
-	"returned as strings, the bytes having been first decoded using a\n" +
-	"platform-dependent encoding or using the specified encoding if given.\n" +
+	"decoded using the encoding described below and returned as strings.\n" +
 	"\n" +
 	"buffering is an optional integer used to set the buffering policy.\n" +
 	"Pass 0 to switch buffering off (only allowed in binary mode), 1 to\n" +
@@ -985,10 +981,11 @@ const _io_open__doc__ = "open($module, /, file, mode='r', buffering=-1, encoding
 	"  use line buffering.  Other text files use the policy described above\n" +
 	"  for binary files.\n" +
 	"\n" +
-	"encoding is the name of the encoding used to decode or encode the\n" +
-	"file.  This should only be used in text mode.  The default encoding is\n" +
-	"platform dependent, but any encoding supported by Python can be\n" +
-	"passed.  See the codecs module for the list of supported encodings.\n" +
+	"encoding is the name of the encoding used to decode or encode the file.\n" +
+	"This should only be used in text mode.  The default encoding is UTF-8;\n" +
+	"if UTF-8 Mode is disabled, the encoding returned by\n" +
+	"locale.getencoding() is used instead.  See the codecs module for the\n" +
+	"list of supported encodings.\n" +
 	"\n" +
 	"errors is an optional string that specifies how encoding errors are to\n" +
 	"be handled---this argument should not be used in binary mode.  Pass\n" +

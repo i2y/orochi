@@ -9,7 +9,7 @@ import (
 )
 
 // The differential tests of dictobject.go run the same operations in
-// CPython 3.14 (runCPython) and in orochi and compare what they print, as
+// CPython 3.15 (runCPython) and in orochi and compare what they print, as
 // setobject_test.go does (they share its setCase type and its helpers).
 // Dicts iterate in insertion order whatever the hashes, so the reprs and
 // lists check the compact table (deletions, resizes, popitem, the
@@ -1300,16 +1300,21 @@ func TestDictCAPI(t *testing.T) {
 	check("PyDict_Next non-dict", !PyDict_Next(i(1), new(int), &key, &value))
 	check("PyDict_Next past the end", !PyDict_Next(n, func() *int { p := 10; return &p }(), &key, &value))
 
-	// PyDict_Merge, _PyDict_MergeEx, PyDict_Update, PyDict_MergeFromSeq2.
+	// PyDict_Merge, _PyDict_MergeUniq, PyDict_Update, PyDict_MergeFromSeq2.
 	a := dictKV(t, ts, str("x"), i(1))
 	check("Merge 0", PyDict_Merge(ts, a, dictKV(t, ts, str("x"), i(2), str("y"), i(3)), 0) == 0 && repr(a) == "{'x': 1, 'y': 3}")
 	check("Merge 1", PyDict_Merge(ts, a, dictKV(t, ts, str("x"), i(2)), 1) == 0 && repr(a) == "{'x': 2, 'y': 3}")
-	check("MergeEx 2", _PyDict_MergeEx(ts, a, dictKV(t, ts, str("z"), i(0), str("y"), i(4)), 2) == -1)
-	raised("MergeEx 2", PyExc_KeyError, "'y'")
-	check("MergeEx 2 inserted before the duplicate", repr(a) == "{'x': 2, 'y': 3, 'z': 0}")
+	var dupkey Value
+	dupkey = NULL
+	check("MergeUniq", _PyDict_MergeUniq(ts, a, dictKV(t, ts, str("z"), i(0), str("y"), i(4)), &dupkey) == -2)
+	check("MergeUniq dupkey", !dupkey.IsNULL() && repr(dupkey) == "'y'")
+	check("MergeUniq no exception", PyErr_Occurred(ts) == nil)
+	check("MergeUniq inserted before the duplicate", repr(a) == "{'x': 2, 'y': 3, 'z': 0}")
 	proxy := mustOK(t, ts, PyDictProxy_New(ts, dictKV(t, ts, str("x"), i(5))))
-	check("MergeEx 2 mapping", _PyDict_MergeEx(ts, a, proxy, 2) == -1)
-	raised("MergeEx 2 mapping", PyExc_KeyError, "'x'")
+	dupkey = NULL
+	check("MergeUniq mapping", _PyDict_MergeUniq(ts, a, proxy, &dupkey) == -2)
+	check("MergeUniq mapping dupkey", !dupkey.IsNULL() && repr(dupkey) == "'x'")
+	check("MergeUniq mapping no exception", PyErr_Occurred(ts) == nil)
 	check("Merge 0 mapping", PyDict_Merge(ts, a, proxy, 0) == 0 && repr(a) == "{'x': 2, 'y': 3, 'z': 0}")
 	check("Update mapping", PyDict_Update(ts, a, proxy) == 0 && repr(a) == "{'x': 5, 'y': 3, 'z': 0}")
 	check("Merge non-dict", PyDict_Merge(ts, i(1), a, 1) == -1)
@@ -1318,9 +1323,15 @@ func TestDictCAPI(t *testing.T) {
 		repr(a) == "{'x': 5, 'y': 3, 'z': 0, 'w': 9}")
 
 	// PyDict_Keys, PyDict_Values, PyDict_Items, PyDict_Copy, PyDict_Size.
-	check("Keys", repr(PyDict_Keys(a)) == "['x', 'y', 'z', 'w']")
-	check("Values", repr(PyDict_Values(a)) == "[5, 3, 0, 9]")
-	check("Items", repr(PyDict_Items(a)) == "[('x', 5), ('y', 3), ('z', 0), ('w', 9)]")
+	check("Keys non-dict", PyDict_Keys(ts, setList()).IsNULL())
+	raised("Keys non-dict", PyExc_SystemError, "bad argument to internal function")
+	check("Values non-dict", PyDict_Values(ts, setList()).IsNULL())
+	raised("Values non-dict", PyExc_SystemError, "bad argument to internal function")
+	check("Items non-dict", PyDict_Items(ts, NULL).IsNULL())
+	raised("Items non-dict", PyExc_SystemError, "bad argument to internal function")
+	check("Keys", repr(PyDict_Keys(ts, a)) == "['x', 'y', 'z', 'w']")
+	check("Values", repr(PyDict_Values(ts, a)) == "[5, 3, 0, 9]")
+	check("Items", repr(PyDict_Items(ts, a)) == "[('x', 5), ('y', 3), ('z', 0), ('w', 9)]")
 	check("Copy", repr(mustOK(t, ts, PyDict_Copy(ts, a))) == repr(a))
 	check("Copy non-dict", PyDict_Copy(ts, i(1)).IsNULL())
 	raised("Copy non-dict", PyExc_SystemError, "bad argument to internal function")
@@ -1331,6 +1342,8 @@ func TestDictCAPI(t *testing.T) {
 	// PyDict_Contains, the _KnownHash functions, PyDict_DelItem.
 	h := PyObject_Hash(ts, str("y"))
 	check("Contains", PyDict_Contains(ts, a, str("y")) == 1 && PyDict_Contains(ts, a, str("q")) == 0)
+	check("Contains non-dict", PyDict_Contains(ts, setList(), str("y")) == -1)
+	raised("Contains non-dict", PyExc_SystemError, "bad argument to internal function")
 	check("Contains unhashable", PyDict_Contains(ts, a, setList()) == -1)
 	raised("Contains unhashable", PyExc_TypeError, "cannot use 'list' as a dict key (unhashable type: 'list')")
 	check("_PyDict_Contains_KnownHash", _PyDict_Contains_KnownHash(ts, a, str("y"), h) == 1)
@@ -1367,9 +1380,12 @@ func TestDictCAPI(t *testing.T) {
 	// _PyDict_LoadGlobal.
 	globals := asDict(dictKV(t, ts, str("x"), i(1)))
 	builtins := asDict(dictKV(t, ts, str("x"), i(10), str("y"), i(2)))
-	check("LoadGlobal globals", Is(_PyDict_LoadGlobal(ts, globals, builtins, str("x")), i(1)))
-	check("LoadGlobal builtins", Is(_PyDict_LoadGlobal(ts, globals, builtins, str("y")), i(2)))
-	check("LoadGlobal missing", _PyDict_LoadGlobal(ts, globals, builtins, str("z")).IsNULL())
+	loadGlobal1, _ := _PyDict_LoadGlobal(ts, globals, builtins, str("x"))
+	check("LoadGlobal globals", Is(loadGlobal1, i(1)))
+	loadGlobal2, _ := _PyDict_LoadGlobal(ts, globals, builtins, str("y"))
+	check("LoadGlobal builtins", Is(loadGlobal2, i(2)))
+	loadGlobal3, _ := _PyDict_LoadGlobal(ts, globals, builtins, str("z"))
+	check("LoadGlobal missing", loadGlobal3.IsNULL())
 	noErr("LoadGlobal missing")
 
 	// _PyDict_FromItems, _PyDict_NewPresized, the sizes.

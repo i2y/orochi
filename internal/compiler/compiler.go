@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/compile.c: the compiler state, scope
+// Translated from CPython 3.15.3 Python/compile.c: the compiler state, scope
 // metadata, constants, names, qualnames and final code-object assembly.
 //
 // orochi: reference counting, arenas and CPython's bytes-level assembly are
@@ -123,7 +123,8 @@ type codeKey struct {
 func newConstTable() *constTable { return &constTable{index: make(map[string]int)} }
 func (t *constTable) add(c bytecode.Const) int {
 	key := constKey(c)
-	if i, ok := t.index[key]; ok {
+	// A NaN differs from every other object, so it is not merged.
+	if i, ok := t.index[key]; ok && !hasNaN(c) {
 		return i
 	}
 	if c.Kind == bytecode.ConstCode && c.Code != nil {
@@ -158,6 +159,10 @@ func (t *constTable) add(c bytecode.Const) int {
 		}
 	}
 	return i
+}
+
+func hasNaN(c bytecode.Const) bool {
+	return c.Float != c.Float || c.Imag != c.Imag || slices.ContainsFunc(c.Items, hasNaN)
 }
 
 // sameCode returns the index of the code constant that equals code.
@@ -201,10 +206,11 @@ func codeEqual(a, b *bytecode.Code) bool {
 	return slices.EqualFunc(a.Consts, b.Consts, constEqual)
 }
 
-// constEqual compares two constants as their keys do: floats by their bits,
-// so that 0.0 and -0.0 differ and a NaN equals itself.
+// constEqual compares two constants as their keys do: 0.0 and -0.0 differ,
+// and a NaN differs from every other one, so code with a NaN is not merged.
 func constEqual(a, b bytecode.Const) bool {
 	if a.Kind != b.Kind || a.Bool != b.Bool || a.Int != b.Int || a.Str != b.Str ||
+		a.Float != a.Float || a.Imag != a.Imag ||
 		math.Float64bits(a.Float) != math.Float64bits(b.Float) ||
 		math.Float64bits(a.Imag) != math.Float64bits(b.Imag) {
 		return false
@@ -271,8 +277,7 @@ type codeUnitMetadata struct {
 	firstlineno    int
 }
 
-// CO_MAXBLOCKS is the deepest static nesting of blocks within a function
-// (Include/cpython/code.h).
+// CO_MAXBLOCKS is the deepest static nesting of blocks within a function.
 const CO_MAXBLOCKS = 21
 
 type fblocktype int
@@ -290,6 +295,7 @@ const (
 	fblockExceptionHandler
 	fblockExceptionGroupHandler
 	fblockAsyncComprehensionGenerator
+	fblockInlinedComprehension
 	fblockStopIteration
 )
 
@@ -299,10 +305,12 @@ type fblockinfo struct {
 	loc     location
 	exit    label
 	datum   any
-	iterReg int32
-	exitReg int32
-	excReg  int32
-	saveReg int32
+	iterReg int32 // the iterator of a for loop
+	// asyncIterReg is that of an async for loop, which has no index beside it
+	// on CPython's stack.
+	asyncIterReg int32
+	exitReg      int32
+	saveReg      int32
 	// ranges are the protected ranges that the block's POP_BLOCK ends when
 	// a return, break or continue unwinds it (codegen_unwind_fblock).
 	ranges []int
@@ -335,6 +343,7 @@ type compiler struct {
 	interactive    bool
 	src            []byte
 	warn           pyerr.WarnExplicitFunc
+	module         any
 	u              *compilerUnit
 	stack          []*compilerUnit
 	disableWarning int
@@ -375,7 +384,7 @@ func (c *compiler) warnAt(loc location, format string, args ...any) *pyerr.Excep
 		return c.err
 	}
 	msg := fmt.Sprintf(format, args...)
-	if ex := c.warn("SyntaxWarning", msg, c.filename, loc.Lineno); ex != nil {
+	if ex := c.warn("SyntaxWarning", msg, c.filename, loc.Lineno, c.module); ex != nil {
 		if ex.Type == "SyntaxWarning" {
 			/* Replace the SyntaxWarning exception with a SyntaxError
 			   to get a more accurate error report */
@@ -472,6 +481,13 @@ func (c *compiler) enterScope(name string, scopeType int, key any, lineno int, p
 	if scopeType != COMPILE_SCOPE_MODULE {
 		c.setQualname()
 	}
+	// Add the generator prefix instructions. orochi: the call makes the
+	// generator from the flags of the code (makeGenerator), so
+	// RETURN_GENERATOR is a NOP, with its location, that a generator which
+	// has not started waits at; there is no POP_TOP of the generator.
+	if ste.SteCoroutine || ste.SteGenerator {
+		c.u.seq.emit(location{Lineno: lineno, EndLineno: lineno, ColOffset: -1, EndColOffset: -1}, bytecode.OpNop, bytecode.InstrFlagReturnGenerator, 0, 0, 0)
+	}
 	// orochi has no RESUME operation because register frames do not need its
 	// stack-depth side effect. A leading NOP carries the same observable line
 	// number (0 for modules, the definition line for functions and classes).
@@ -479,7 +495,7 @@ func (c *compiler) enterScope(name string, scopeType int, key any, lineno int, p
 	if scopeType == COMPILE_SCOPE_MODULE {
 		resumeLine = 0
 	}
-	c.u.seq.emit(location{Lineno: resumeLine, EndLineno: resumeLine, ColOffset: 0, EndColOffset: 0}, bytecode.OpNop, 0, 0, 0, 0)
+	c.u.seq.emit(location{Lineno: resumeLine, EndLineno: lineno, ColOffset: 0, EndColOffset: 0}, bytecode.OpNop, nopResume, 0, 0, 0)
 	return true
 }
 
@@ -500,7 +516,7 @@ func (c *compiler) setQualname() {
 	}
 	parent := c.stack[len(c.stack)-1]
 	if parent.scopeType == COMPILE_SCOPE_ANNOTATIONS {
-		if len(c.stack) == 1 {
+		if len(c.stack) == 2 {
 			u.metadata.qualname = u.metadata.name
 			return
 		}
@@ -521,6 +537,9 @@ func (c *compiler) setQualname() {
 		} else if parent.scopeType != COMPILE_SCOPE_MODULE && parent.metadata.qualname != "" {
 			base = parent.metadata.qualname + "."
 		}
+	}
+	if u.ste.SteFunctionName != "" {
+		base += u.ste.SteFunctionName + "."
 	}
 	u.metadata.qualname = base + u.metadata.name
 }
@@ -637,11 +656,35 @@ func computeCodeFlags(c *compiler) int {
 	return flags
 }
 
+// makeLoadCommonConsts makes OpLoadCommonConstant of the OpLoadConst of
+// the empty str, True, False and -1, and OpLoadNone of an OpLoadConst of
+// None: CPython's maybe_instr_make_load_common_const, which
+// basicblock_optimize_load_const and instr_make_load_const apply to every
+// LOAD_CONST and every folded constant. orochi: OpLoadNone is the
+// LOAD_COMMON_CONSTANT of None, which the compiler makes of None itself.
+// The loads go before removeUnusedConsts, as no pass after them looks at
+// what a load of a constant loads.
+func makeLoadCommonConsts(instrs []bytecode.Instr, consts []bytecode.Const) {
+	for pc := range instrs {
+		in := &instrs[pc]
+		if in.Op != bytecode.OpLoadConst || int(in.B) < 0 || int(in.B) >= len(consts) {
+			continue
+		}
+		b, ok := bytecode.CommonConstantOf(consts[in.B])
+		switch {
+		case !ok:
+		case b == bytecode.CommonConstantNone:
+			in.Op, in.B = bytecode.OpLoadNone, 0
+		default:
+			in.Op, in.B = bytecode.OpLoadCommonConstant, b
+		}
+	}
+}
+
 // removeUnusedConsts translates flowgraph.c remove_unused_consts. Constant
-// zero is always retained because it may be the docstring. orochi: OpLoadNone
-// is a specialized operation without a constant operand, so it conservatively
-// marks the None constant used; emitLoadNone is the only producer and always
-// installs that constant in the table.
+// zero is always retained because it may be the docstring. The loads of
+// None, OpLoadNone, and the other OpLoadCommonConstant have no constant
+// operand: what only they load is not kept (makeLoadCommonConsts).
 func removeUnusedConsts(instrs []bytecode.Instr, consts []bytecode.Const) []bytecode.Const {
 	n := len(consts)
 	if n == 0 {
@@ -649,17 +692,7 @@ func removeUnusedConsts(instrs []bytecode.Instr, consts []bytecode.Const) []byte
 	}
 	used := make([]bool, n)
 	used[0] = true
-	noneIndex := -1
-	for i, x := range consts {
-		if x.Kind == bytecode.ConstNone {
-			noneIndex = i
-			break
-		}
-	}
 	for _, in := range instrs {
-		if in.Op == bytecode.OpLoadNone && noneIndex >= 0 {
-			used[noneIndex] = true
-		}
 		kinds := bytecode.OperandKinds[in.Op]
 		for field, kind := range kinds {
 			if kind != bytecode.OperandConst {
@@ -711,210 +744,19 @@ func removeUnusedConsts(instrs []bytecode.Instr, consts []bytecode.Const) []byte
 	return out
 }
 
-// nopOutInstructions turns the instructions marked in remove into NOPs that
-// keep their positions. The caller then runs removeRedundantNopsAndJumps,
-// which keeps a NOP only when it is the sole instruction of its line, as
-// remove_redundant_nops does: a check that carried the line of a load in a
-// multi-line expression (`f(a,\n b)`) would otherwise take the line, and
-// its line event and co_lines entry, with it.
-func nopOutInstructions(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, remove []bool) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	for pc := range instrs {
-		if remove[pc] {
-			instrs[pc].Op = bytecode.OpNop
-			instrs[pc].Flags = 0
-			instrs[pc].A, instrs[pc].B, instrs[pc].C = 0, 0, 0
-		}
-	}
-	return instrs, positions, handlers
-}
-
-// removeBoundArgumentChecks deletes LOAD_FAST_CHECKs of arguments that no
-// DELETE_FAST can unbind. Arguments are bound by the call itself, so the
-// check is dead work on every load. A delete anywhere in the function keeps
-// every check of that argument, and so does the LOAD_FAST_AND_CLEAR of an
-// inlined comprehension (a LoadNull of the argument's register): the
-// comprehension's own variable of that name is unbound until its loop binds
-// it. The conservative answer is smaller than a definite-assignment analysis
-// and remains exact for the unbound cases.
-func removeBoundArgumentChecks(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, kinds []byte) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	deleted := make([]bool, len(kinds))
-	for _, in := range instrs {
-		if (in.Op == bytecode.OpDeleteFast || in.Op == bytecode.OpLoadNull) && int(in.A) >= 0 && int(in.A) < len(deleted) {
-			deleted[in.A] = true
-		}
-	}
-	remove := make([]bool, len(instrs))
-	const argKinds = CO_FAST_ARG_POS | CO_FAST_ARG_KW | CO_FAST_ARG_VAR
-	changed := false
-	for pc, in := range instrs {
-		if in.Op != bytecode.OpCheckFast || int(in.A) >= len(kinds) || deleted[in.A] || kinds[in.A]&argKinds == 0 {
-			continue
-		}
-		remove[pc] = true
-		changed = true
-	}
-	if !changed {
-		return instrs, positions, handlers
-	}
-	return nopOutInstructions(instrs, positions, handlers, remove)
-}
-
-// removeRedundantFastChecks deletes LOAD_FAST_CHECKs whose local is
-// definitely bound at that instruction. This is a must dataflow analysis
-// over the whole control-flow graph, not only a basic block: arguments are
-// bound by the call, an assignment makes a local bound, and DELETE_FAST,
-// LOAD_FAST_AND_CLEAR (a LoadNull of a local) and STORE_FAST_MAYBE_NULL (a
-// Move with the storeFastMaybeNull flag) are the instructions that can make
-// it unbound again, as in flowgraph.c's scan_block_for_locals. Frame locals
-// proxies can replace a value but deliberately cannot remove the fast local,
-// so even arbitrary calls do not invalidate the boundness fact.
-//
-// Exception edges use the state before the protected instruction, not after
-// it: the exception may occur before that instruction's write. That is
-// conservative for assignments inside try bodies and exact for the raising
-// instructions themselves.
-func removeRedundantFastChecks(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, kinds []byte) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	n := len(instrs)
-	if n == 0 {
-		return instrs, positions, handlers
-	}
-	nlocals := len(kinds)
-	words := (nlocals + 63) / 64
-	if words == 0 {
-		words = 1
-	}
-	newBits := func() []uint64 { return make([]uint64, words) }
-	copyBits := func(x []uint64) []uint64 { return append([]uint64(nil), x...) }
-	setBit := func(x []uint64, r int32) { x[uint(r)/64] |= 1 << (uint(r) % 64) }
-	clearBit := func(x []uint64, r int32) { x[uint(r)/64] &^= 1 << (uint(r) % 64) }
-	hasBit := func(x []uint64, r int32) bool {
-		return x[uint(r)/64]&(1<<(uint(r)%64)) != 0
-	}
-
-	inState := make([][]uint64, n)
-	reached := make([]bool, n)
-	entry := newBits()
-	const argKinds = CO_FAST_ARG_POS | CO_FAST_ARG_KW | CO_FAST_ARG_VAR
-	for r, kind := range kinds {
-		if kind&argKinds != 0 {
-			setBit(entry, int32(r))
-		}
-	}
-	inState[0] = copyBits(entry)
-	reached[0] = true
-	queue := []int{0}
-
-	merge := func(pc int, state []uint64) {
-		if pc < 0 || pc >= n {
-			return
-		}
-		if !reached[pc] {
-			reached[pc] = true
-			inState[pc] = copyBits(state)
-			queue = append(queue, pc)
-			return
-		}
-		changed := false
-		for i := range inState[pc] {
-			narrowed := inState[pc][i] & state[i]
-			if narrowed != inState[pc][i] {
-				inState[pc][i] = narrowed
-				changed = true
-			}
-		}
-		if changed {
-			queue = append(queue, pc)
-		}
-	}
-
-	for len(queue) != 0 {
-		pc := queue[0]
-		queue = queue[1:]
-		pre := copyBits(inState[pc])
-		post := copyBits(pre)
-		in := instrs[pc]
-		switch in.Op {
-		case bytecode.OpMove:
-			// Fast-local reads in the unoptimized input are preceded by their
-			// checks, and every other temporary that reaches a normal Move is a
-			// real Python object. Thus a completed Move binds its destination,
-			// except the restore of an inlined comprehension's local, which
-			// stores what LOAD_FAST_AND_CLEAR saved, NULL if it was unbound.
-			if in.A >= 0 && int(in.A) < nlocals {
-				if in.Flags&storeFastMaybeNull != 0 {
-					clearBit(post, in.A)
-				} else {
-					setBit(post, in.A)
-				}
-			}
-		case bytecode.OpLoadNull:
-			// LOAD_FAST_AND_CLEAR's clearing of the local.
-			if in.A >= 0 && int(in.A) < nlocals {
-				clearBit(post, in.A)
-			}
-		case bytecode.OpCheckFast:
-			// Normal completion of the check is itself a proof of boundness.
-			if in.A >= 0 && int(in.A) < nlocals {
-				setBit(post, in.A)
-			}
-		case bytecode.OpDeleteFast:
-			if in.A >= 0 && int(in.A) < nlocals {
-				clearBit(post, in.A)
-			}
-		}
-
-		fallsThrough := true
-		switch in.Op {
-		case bytecode.OpJump, bytecode.OpJumpBackward:
-			merge(int(in.A), post)
-			fallsThrough = false
-		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-			merge(int(in.B), post)
-		case bytecode.OpForIter, bytecode.OpSend:
-			merge(int(in.C), post)
-		case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
-			fallsThrough = false
-		}
-		if fallsThrough {
-			merge(pc+1, post)
-		}
-		// An exception in the protected interval can happen before this
-		// instruction has written anything. Intersecting the pre-instruction
-		// states is the safe must-analysis edge for its handler.
-		for _, h := range handlers {
-			if int(h.Start) <= pc && pc < int(h.End) {
-				merge(int(h.Target), pre)
-			}
-		}
-	}
-
-	remove := make([]bool, n)
-	changed := false
-	for pc, in := range instrs {
-		if in.Op != bytecode.OpCheckFast || !reached[pc] || in.A < 0 || int(in.A) >= nlocals {
-			continue
-		}
-		if hasBit(inState[pc], in.A) {
-			remove[pc] = true
-			changed = true
-		}
-	}
-	if !changed {
-		return instrs, positions, handlers
-	}
-	return nopOutInstructions(instrs, positions, handlers, remove)
-}
-
 // assembleCodeUnit translates assemble.c's compute_localsplus_info and then
 // shifts temporary, cell and free operands into the final frame layout.
 func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	u := c.u
 	md := u.metadata
-	instrs, positions, handlers, err := u.seq.resolve(md.consts.order)
+	g, err := newCfgBuilder(u.seq, md.consts)
 	if err != nil {
 		return nil, c.systemError("%s", err)
 	}
 	flags := computeCodeFlags(c)
+	nparams := md.posonly + md.argcount + md.kwonly + boolInt(flags&CO_VARARGS != 0) + boolInt(flags&CO_VARKEYWORDS != 0)
+	g.optimizeCodeUnit(len(md.varnames.order), nparams)
+	instrs, positions, handlers := g.toInstructionSequence()
 
 	// Final localsplus layout. Cell and free logical indexes are the indexes
 	// CPython assigns before fix_cell_offsets; the same adjustment is made here.
@@ -1036,17 +878,7 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 		// to the public name format after assembling annotation functions.
 		names[0] = "format"
 	}
-	instrs, positions, handlers = removeBoundArgumentChecks(instrs, positions, handlers, kinds)
-	instrs, positions, handlers = removeRedundantFastChecks(instrs, positions, handlers, kinds)
-	for pc := range instrs {
-		// storeFastMaybeNull has had its reader.
-		if instrs[pc].Op == bytecode.OpMove {
-			instrs[pc].Flags &^= storeFastMaybeNull
-		}
-	}
-	instrs, positions, handlers = removeRedundantNopsAndJumps(instrs, positions, handlers)
-	resolveExitLines(instrs, positions, handlers, int32(md.firstlineno))
-
+	makeLoadCommonConsts(instrs, md.consts.order)
 	constOrder := removeUnusedConsts(instrs, md.consts.order)
 	co := &bytecode.Code{Name: md.name, QualName: md.qualname, Filename: c.filename,
 		Flags: flags, ArgCount: md.posonly + md.argcount, PosOnlyArgCount: md.posonly,
@@ -1103,6 +935,14 @@ func (c *compiler) optimizeAndAssemble(addNone bool) (*bytecode.Code, *pyerr.Exc
 // SyntaxErrors (may be nil).
 func Compile(mod ast.ModTy, filename string, mode string, flags *int, optimize int, src []byte,
 	warn pyerr.WarnExplicitFunc) (*bytecode.Code, *pyerr.Exception) {
+	return CompileWithModule(mod, filename, mode, flags, optimize, src, warn, nil)
+}
+
+// CompileWithModule is Compile with the module object that warning
+// attribution receives (CPython 3.15's _PyAST_Compile module parameter).
+// The object is opaque to this package.
+func CompileWithModule(mod ast.ModTy, filename string, mode string, flags *int, optimize int, src []byte,
+	warn pyerr.WarnExplicitFunc, module any) (*bytecode.Code, *pyerr.Exception) {
 	future, ex := symtable.PyFutureFromAST(mod, filename, src)
 	if ex != nil {
 		return nil, ex
@@ -1119,14 +959,14 @@ func Compile(mod ast.ModTy, filename string, mode string, flags *int, optimize i
 	if optimize == -1 {
 		optimize = 0
 	}
-	if ex := preprocess(mod, filename, optimize, merged, src, warn); ex != nil {
+	if ex := preprocess(mod, filename, optimize, merged, src, warn, module); ex != nil {
 		return nil, ex
 	}
 	st, ex := symtable.PySymtableBuild(mod, filename, future, src)
 	if ex != nil {
 		return nil, ex
 	}
-	c := &compiler{filename: filename, st: st, future: future, flags: merged, optimize: optimize, src: src, warn: warn}
+	c := &compiler{filename: filename, st: st, future: future, flags: merged, optimize: optimize, src: src, warn: warn, module: module}
 	if !c.enterScope("<module>", COMPILE_SCOPE_MODULE, mod, 1, "", 0, 0, 0) {
 		return nil, c.err
 	}

@@ -3,8 +3,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/i2y/orochi.svg)](https://pkg.go.dev/github.com/i2y/orochi)
 [![Documentation](https://img.shields.io/badge/docs-i2y.github.io%2Forochi-blue)](https://i2y.github.io/orochi/)
 
-orochi is a Python 3.14 interpreter written in pure Go. It compiles Python to
-its own register bytecode and runs it without a JIT. It follows CPython 3.14.6
+orochi is a Python 3.15 interpreter written in pure Go. It compiles Python to
+its own register bytecode and runs it without a JIT. It follows CPython 3.15.3
 for the behavior of the language, the built-in types and the error messages,
 and much of its source is a direct translation of CPython's C files into Go.
 It needs no cgo and no installed Python: the standard library is embedded in
@@ -72,59 +72,61 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
-  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.06 for 18_fannkuch; geometric mean 0.59. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
+  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.37 for 07_dict_iter to 1.13 for 03_fib; geometric mean 0.68. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.07, asyncio 1.15, Python applications and libraries 1.42, work in C modules 1.41, start-up 1.05, different code on the two sides 1.94. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.12, asyncio 1.19, Python applications and libraries 1.60, work in C modules 1.50, start-up 1.78, different code on the two sides 1.77. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compiled-dark.svg">
-  <img alt="Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.022 for 02_loop_arithmetic to 0.560 for 01_fib; in the interpreter, from 0.46 to 0.78. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
+  <img alt="Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.824 for 01_fib; in the interpreter, from 0.46 to 1.12. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
 </picture>
 
-Each value is orochi's time divided by CPython 3.14.6's on the same machine.
+Each value is orochi's time divided by CPython 3.15.3's on the same machine.
 Lower is faster: below 1, orochi is faster than CPython.
 
-- **`bench/`**, 21 small CPU-bound programs: geometric mean 0.59, and orochi
-  is faster on 19 of them. They are the kind of program the interpreter loop
+- **`bench/`**, 21 small CPU-bound programs: geometric mean 0.68, and orochi
+  is faster on 16 of them. They are the kind of program the interpreter loop
   was tuned on, so they show orochi at its best.
-- **pyperformance 1.14.0**: small Python programs run at 1.07 of CPython's
-  time, asyncio programs at 1.15, Python applications and libraries at 1.42,
+- **pyperformance 1.14.0**: small Python programs run at 1.12 of CPython's
+  time, asyncio programs at 1.19, Python applications and libraries at 1.60,
   and programs whose work is in CPython's C modules (Go translations in
-  orochi) at 1.41. Over the 85 benchmarks that run the same code on both, the
-  geometric mean is 1.24. The seven in the last group run different code on
-  the two sides, such as C extensions that only CPython loads.
+  orochi) at 1.50. Over the 89 benchmarks that run the same code on both, the
+  geometric mean is 1.35. CPython 3.15 raised the bar: since the comparison of
+  v0.10.1 with CPython 3.14.6, orochi's own times fell by 8% and CPython's by
+  14%.
 - **Compiled functions**: `orochi-compile` compiles numeric functions to Go.
-  Their loops of arithmetic run 11 to 21 times as fast as in the interpreter
-  and 18 to 45 times as fast as in CPython; recursive calls run 1.4 times as
-  fast ([table](docs/benchmarks.md#compiled-functions)).
+  Their loops of arithmetic run 10 to 20 times as fast as in the interpreter
+  and 14 to 44 times as fast as in CPython; recursive calls run 1.4 times as
+  fast as in the interpreter ([table](docs/benchmarks.md#compiled-functions)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/parallel-dark.svg">
-  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.94 with two, 3.51 with four, 7.00 with eight. Separate processes, one interpreter each: 1.97, 3.67 and 7.23. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
+  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.93 with two, 3.57 with four, 7.16 with eight. Separate processes, one interpreter each: 1.96, 3.71 and 7.28. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
 </picture>
 
 - **Interpreters in parallel**: interpreters that one Go program opens with
-  `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.94
-  times the work of one with two, 3.51 times with four and 7.00 times with
-  eight. Separate processes do 1.97, 3.67 and 7.23 times, so sharing a
-  process costs eight interpreters about 4%.
-- **Start-up and memory**: `orochi -I -S -c pass` takes 12.4 ms, against
-  11.6 ms, and an empty process about 35 MB of memory, against 15 MB. The
+  `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.93
+  times the work of one with two, 3.57 times with four and 7.16 times with
+  eight. Separate processes do 1.96, 3.71 and 7.28 times, so sharing a
+  process costs eight interpreters about 2%.
+- **Start-up and memory**: `orochi -I -S -c pass` takes 12.6 ms, against
+  8.0 ms, and an empty process about 36 MB of memory, against 14 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
   it.
-- **Slowest operations**: calls with `**kwargs` (about 2.8x), comprehensions
-  of a few elements (2x for lists and dicts, 2.7x for sets), `list.append`
-  with `list.pop` (2.1x), `str.strip` and `str.split` (1.9x), creating small
-  tuples (1.9x), and loads and stores of instance attributes (1.5 to 2.1x).
-  Allocation in Go costs more than CPython's free lists.
+- **Slowest operations**: calls with `**kwargs` (2.9x), comprehensions of a few
+  elements (2.3x for lists and dicts, 2.7x for sets), class methods and
+  properties (2.1x), creating tuples and small instances (2.0x), `str.split`
+  and `str.strip` (2.0x), and loads and stores of instance attributes (1.8x).
+  Allocation in Go costs more than CPython's free lists. The `coverage`
+  benchmark, which uses `sys.monitoring`, takes 8x.
 
-Measured on 2026-12-20: Apple M4 Max, macOS 27.0.1, orochi v0.10.1 built by
-go1.27.0 with the command's PGO profile, against CPython 3.14.6 from Homebrew
-(built with PGO and LTO). See [docs/benchmarks.md](docs/benchmarks.md) for
+Measured on 2026-12-22: Apple M4 Max, macOS 27.0.1, orochi v0.11.0 built by
+go1.27.0 with the command's PGO profile, against CPython 3.15.3 built from its
+source with PGO and LTO. See [docs/benchmarks.md](docs/benchmarks.md) for
 the method, the environment and every result.
 
 ## Design
@@ -139,8 +141,8 @@ inline caches keyed on type versions. The loop is in two parts: a fast loop
 for the common instructions, and the general one for the rest. Objects are Go
 values that Go's garbage collector manages, without reference counts. A GIL
 serializes Python threads, as in CPython. CPython's C modules (`_pickle`,
-`_json`, `_sre`, `_decimal`, `_sqlite3`, `_lzma`, `_bz2`, `pyexpat` and
-others) are Go translations. The standard library is embedded in the binary,
+`_json`, `_sre`, `_decimal`, `_sqlite3`, `_lzma`, `_bz2`, `_zstd`, `pyexpat`
+and others) are Go translations. The standard library is embedded in the binary,
 with its compiled bytecode in the commits of release tags. See
 [DESIGN.md](DESIGN.md) for the architecture.
 
@@ -174,8 +176,8 @@ github.com/i2y/orochi/cmd/orochi-stdlib -o pystdlib main.py` writes a package,
 `pystdlib`, whose `FS` holds only the modules of the standard library that
 `main.py` may import, found with Python's `ast` module, and lists them in
 `modules.txt`. It follows the imports inside functions too, so even a program
-that imports nothing gets 163 of the 561 modules (6.4 MB with bytecode,
-instead of 16.9 MB for the whole library in a release). The flags, and the
+that imports nothing gets 169 of the 599 modules (6.7 MB with bytecode,
+instead of 18.1 MB for the whole library in a release). The flags, and the
 imports the analysis cannot see, are in
 [docs/go-api.md](docs/go-api.md#a-library-of-the-modules-a-program-needs-cmdorochi-stdlib).
 
@@ -214,10 +216,10 @@ Python threads run meanwhile.
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64, v0.10.0 is about 60 MB, of which
-about 16.9 MB is the embedded standard library (the sources compressed, the
+needs no files outside itself. On darwin/arm64, v0.11.0 is about 66 MB, of which
+about 18 MB is the embedded standard library (the sources compressed, the
 compiled bytecode not), about 6 MB is SQLite and about 4 MB is `_ssl`.
-`-ldflags='-s -w'` leaves out the symbol table (about 47 MB), and
+`-ldflags='-s -w'` leaves out the symbol table (about 51 MB), and
 `-tags orochi_nosqlite` and `-tags orochi_nossl` leave `_sqlite3` and `_ssl`
 out.
 
@@ -421,20 +423,22 @@ under the isolation and the resource limits of the operating system. docs/go-api
 Windows. A budget of stack depth is on the [roadmap](#roadmap).
 
 `orochi.Executor` puts these together for the code that an AI agent writes,
-as CodeAct and code mode have a model write code that calls its tools:
-`Execute` runs the code in a session that keeps its names, as a notebook does,
-under a sandbox that allows nothing unless the host gives a `Sandbox` or says
-`NoSandbox`, with a time limit, a step budget and limits on the output and on
-the calls of the Go functions it offers as tools, and returns a `Result` that
-encodes to JSON: why the code stopped, its output, the `repr()` of its last
-expression, its exception with the traceback as CPython formats it, and what
-it used. The `ChildProcess` backend runs each session in a child process of
-its own, with the same API: the child has a memory limit of its own, is
-killed when the grace runs out, and is confined to the sandbox by the
-operating system before it runs any code (Landlock and seccomp on Linux,
-Seatbelt on macOS). The executor limits the tool calls that run at once
-(`Limits.MaxConcurrentToolCalls`), and keeps a call of a tool that changes state
-apart from the calls that touch the same keys (`Tool.Mutating` and
+as CodeAct and code mode have a model write code that calls its tools.
+`Execute` runs the code in a session that keeps its names, as a notebook does.
+The sandbox allows nothing unless the host gives a `Sandbox` or says
+`NoSandbox`. There are limits on the time, the steps, the output and the calls
+of the Go functions that the code gets as tools. `Execute` returns a `Result`,
+which encodes to JSON: why the code stopped, its output, the `repr()` of its
+last expression, its exception with the traceback, and what it used.
+
+The `ChildProcess` backend runs each session in a child process of its own,
+with the same API. The child has a memory limit of its own, is killed when the
+grace runs out, and is confined to the sandbox by the operating system before
+it runs any code (Landlock and seccomp on Linux, Seatbelt on macOS).
+
+The executor limits the tool calls that run at once
+(`Limits.MaxConcurrentToolCalls`), and keeps a call of a tool that changes
+state apart from the calls that touch the same keys (`Tool.Mutating` and
 `Tool.Keys`). `orochi.RunCode` runs one program in a fresh interpreter
 (docs/go-api.md, "Running code from AI agents"). `orochi --mcp` serves an
 executor to MCP clients, such as Claude Desktop and Claude Code, over its
@@ -463,31 +467,30 @@ pure-Python standard library runs unmodified.
 
 ### CPython's tests
 
-Compatibility is checked by running CPython 3.14.6's own tests under orochi
+Compatibility is checked by running CPython 3.15.3's own tests under orochi
 and by comparing orochi's output with CPython's. Some results of CPython's test
-modules, each run as `orochi -m unittest test.<name>` from the `Lib` directory
-of CPython's sources (2026-12-16 to 2026-12-18, darwin/arm64, tests counted
-by unittest):
+modules, each run with `-m test` (2026-12-22, darwin/arm64, tests counted by
+unittest, with the skipped ones):
 
 | module | tests | result |
 |---|---:|---|
-| test_argparse | 1893 | OK |
-| test_datetime | 3608 | OK, 56 skipped; runs the pure-Python and the `_datetime` halves |
-| test_pickle | 999 | OK, 78 skipped |
-| test_unittest | 948 | 14 failures, 5 skipped (AsyncMock assertions, one command-line test) |
-| test_decimal | 732 | OK, 10 skipped |
-| test_sqlite3 | 508 | OK, 10 skipped (CPython: 6 skipped) |
-| test_zipfile | 380 | OK, 36 skipped |
-| test_functools | 325 | 2 failures (`test_lru_cache_weakrefable`), 3 skipped |
-| test_pyrepl | 244 | OK, 25 skipped (CPython: 254 tests, 20 skipped; the others need `readline` or `_curses`) |
-| test_ssl | 196 | 5 failures, 37 skipped (alerts, `msg_callback`, the key log) |
-| test_re | 165 | OK, 13 skipped |
-| test_hmac | 145 | OK, 31 skipped |
-| test_str | 138 | OK, 8 skipped |
-| test_dict | 120 | 1 failure, 10 skipped |
-| test_hashlib | 82 | OK, 3 skipped |
-| test_list | 68 | 1 failure (`test_free_after_iterating`), 2 skipped |
-| test_faulthandler | 48 | OK, 9 skipped (CPython: 5 skipped) |
+| test_argparse | 1970 | OK |
+| test_datetime | 1160 | OK, 56 skipped (CPython: 33); runs the pure-Python and the `_datetime` halves |
+| test_pickle | 1083 | OK, 65 skipped (CPython: 47) |
+| test_unittest | 1102 | 1 failure (the warning about a coroutine that was never awaited comes later), 3 skipped |
+| test_decimal | 673 | 1 failure (`test_signaldict_repr`), 11 skipped |
+| test_sqlite3 | 517 | OK, 10 skipped (CPython: 6) |
+| test_zipfile | 391 | OK, 3 skipped |
+| test_pyrepl | 369 | OK, 23 skipped (CPython: 19) |
+| test_functools | 338 | OK, 3 skipped |
+| test_ssl | 224 | 9 failures, 39 skipped (TLS 1.3 cipher suites, signature algorithms, an alert, `msg_callback`, the key log) |
+| test_re | 170 | OK, 14 skipped |
+| test_hmac | 147 | OK, 3 skipped |
+| test_dict | 146 | 1 failure (`test_oob_indexing_dictiter_iternextitem`), 13 skipped |
+| test_str | 139 | OK, 11 skipped |
+| test_hashlib | 94 | OK, 16 skipped |
+| test_list | 69 | 3 failures (`test_free_after_iterating`, a reference count, a module of CPython's own tests), 2 skipped |
+| test_faulthandler | 51 | OK, 10 skipped (CPython: 6) |
 
 Most failures come from the difference in object lifetime described under
 [Differences from CPython](#differences-from-cpython).
@@ -495,84 +498,101 @@ Most failures come from the difference in object lifetime described under
 ### Platforms
 
 The `orochi` binary is statically linked: it needs no C library and no other
-files at run time. Building it needs Go 1.27. The state on 2026-12-16:
+files at run time. Building it needs Go 1.27. The state on 2026-12-22:
 
 | platform | state |
 |---|---|
 | macOS on Apple silicon (`darwin/arm64`) | The development platform. The Go test suite passes, and the test modules above were run here. |
-| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for six tests: CPython is built there with GCC, whose `char` is unsigned on arm64 and which fuses multiplies and adds (format characters above 0x7f, locale grouping, complex division, `statistics`), and orochi gives the results of the other platforms. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](https://github.com/i2y/orochi#building-and-testing)). |
+| Linux on arm64 and on x86-64 (`linux/arm64`, `linux/amd64`) | Run in containers on the Mac above (x86-64 under emulation), as a user other than root. The test modules above give the same results as on macOS, except one more error in `test_re`, which starts a process with `multiprocessing`'s default start method on Linux (see [Differences from CPython](#differences-from-cpython)); a few platform-specific tests are skipped on one side only. CPython's tests of the interfaces to the operating system were run on linux/arm64 too (below). The Go test suite passes on arm64 but for seven tests. Five compare the last bits of floating-point results (complex division, `statistics`): the CPython that they compare with is built with GCC, which does not fuse multiplies and adds there, and orochi gives the results of macOS. Two compare the version of the C library, which is newer in the container than the one orochi's modules follow. Continuous integration runs the Go test suite on x86-64 (see [Building and testing](https://github.com/i2y/orochi#building-and-testing)). |
 | macOS on Intel (`darwin/amd64`), Windows on x86-64 (`windows/amd64`) | The binary builds, but has not been run. |
 | Other targets | Not supported. 32-bit targets and FreeBSD do not build; others were not tried. |
 
 <details>
 <summary>CPython's tests of the interfaces to the operating system, on macOS and on Linux</summary>
 
-Each module run as above, on darwin/arm64 and in a linux/arm64 container
-(2026-12-16):
+The modules of CPython 3.15.3, each run with `-m test`, on darwin/arm64 and in
+a linux/arm64 container (2026-12-22, tests counted by unittest, with the
+skipped ones):
 
 | module | tests | macOS | Linux |
 |---|---:|---|---|
-| test_fcntl | 12 | OK | OK |
+| test_fcntl | 14 | OK | OK |
 | test_ioctl | 4 | OK | OK |
 | test_select | 6 | OK | OK |
 | test_poll | 7 | OK | OK |
-| test_epoll | 10 | (Linux only) | OK |
-| test_kqueue | 8 | OK | (macOS only) |
+| test_epoll | 11 | (Linux only) | OK |
+| test_kqueue | 22 | OK | (macOS only) |
 | test_selectors | 121 | OK | OK |
-| test_posix | 179 | OK | OK |
-| test_os | 375 | 5 failures, 3 errors | 5 failures, 3 errors |
+| test_os.test_posix | 186 | 2 errors | 3 errors |
+| test_os.test_os | 368 | 3 failures | 3 failures |
 | test_stat | 22 | OK | OK |
-| test_shutil | 224 | OK | OK |
-| test_tempfile | 118 | 1 failure, 1 error | 1 failure, 1 error |
-| test_subprocess | 353 | 4 failures, 7 errors | 6 failures, 8 errors |
-| test_signal | 57 | 5 failures | 5 failures |
-| test_time | 63 | OK | OK |
-| test_locale | 43 | 3 failures, 1 error | 3 failures, 1 error |
-| test_utf8_mode | 12 | OK | 2 failures |
-| test_c_locale_coercion | 6 | OK | OK |
+| test_shutil | 229 | OK | OK |
+| test_tempfile | 124 | 1 error | 1 error |
+| test_subprocess | 368 | 1 failure, 6 errors | 1 failure, 7 errors |
+| test_signal | 57 | OK | OK |
+| test_time | 52 | OK | OK |
+| test_locale | 68 (Linux: 45) | OK | OK |
+| test_utf8_mode | 12 | OK | OK |
+| test_c_locale_coercion | 8 | OK | OK |
 | test_pty | 6 | 2 errors | 2 errors |
 | test_wait4 | | skipped (needs `os.fork`) | skipped (needs `os.fork`) |
 
 Most failures are in what needs a process started without `subprocess`
-(`os.fork`, `os.spawnv`, `preexec_fn`, `pty.fork`), in the timing of
-finalization, in the delivery of signals, and in the missing `_locale`. Two
-differences are Linux's own: with `-X utf8=0` in the C locale, the command
-line is decoded as UTF-8 instead of ASCII (`test_utf8_mode`), and a child of
-`subprocess` with `close_fds` keeps one descriptor it should not
-(`test_subprocess`).
+(`os.fork`, `preexec_fn`, `pty.fork`), in the messages of `os.spawnv`, in the
+timing of finalization, and in a program started with a closed descriptor 0
+to 2, on which Go's runtime opens `/dev/null`. One error is Linux's own in
+each of two modules: `test_subprocess` runs one more test of `preexec_fn`
+there, and the user of the container has no entry in `/etc/passwd`
+(`test_os.test_posix`), so CPython has that error too.
 
 </details>
 
 ### Missing
 
-These modules of CPython 3.14 are not available:
+These modules of CPython 3.15 are not available:
 
 - `ctypes` (`_ctypes`)
 - `curses` (`_curses`)
 - `readline`
-- `tkinter`
-- `tracemalloc` (`_tracemalloc`)
-- `cProfile` (`_lsprof`); `profile` works
-- `_interpchannels`, the channels between interpreters that CPython's tests
-  use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
-- `compression.zstd` (`_zstd`)
-- `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`
-- the part of `_remote_debugging` that looks into another process:
-  `RemoteUnwinder()` raises RuntimeError, so `python -m asyncio ps` and `pstree`
-  only say that it is not supported
-- `_locale`: `locale` falls back to its C-locale emulation
+- `tkinter`, and `turtle`, which needs it
+- `_gdbm` (`dbm.gnu`), and on Linux `_dbm` (`dbm.ndbm`)
+- the parts of `_remote_debugging` that look into another process:
+  `RemoteUnwinder` and the rest raise the errors of a platform where CPython
+  does not support it, so `profiling.sampling` and `python -m asyncio ps` and
+  `pstree` only say so. `BinaryReader` and `BinaryWriter` are absent
+- `_locale` on Windows: `locale` falls back to its C-locale emulation there.
+  On macOS the locales are complete. On Linux, numbers, dates, money and the
+  order of strings have the C locale (`C`, `POSIX`, `C.UTF-8`) only:
+  `locale.setlocale` raises `locale.Error` for another name in those
+  categories and in `LC_ALL`. `LC_CTYPE` and `LC_MESSAGES` take the name of any
+  installed locale, for its encoding and its `gettext` catalogs, and
+  `setlocale(LC_ALL, "")` sets these two and leaves the others at `C`
 - `idlelib` and `turtledemo` are not embedded
 
-Some functions of `os` are missing too: process creation (`fork`, `forkpty`,
-the `spawn*` functions, `posix_spawn` and `posix_spawnp`; `subprocess`,
-`os.system` and the `exec*` functions work), `readv`, `writev`, `pwrite`,
-`preadv`, `pwritev`, `sendfile`, and others. The full list is at the top of
-`internal/vm/posixmodule.go`.
+`tracemalloc` can be imported, but it cannot trace. CPython notes the Python
+line of an allocation in its own memory allocator; in orochi the Go runtime
+allocates the objects, and it does not know the line. So `tracemalloc.start()`
+raises `NotImplementedError`, `is_tracing()` is always False,
+`get_object_traceback()` returns None, and a ResourceWarning does not say where
+its object was allocated. With `-X tracemalloc` or `PYTHONTRACEMALLOC`,
+`orochi` prints a line on stderr that says so and runs the program without
+tracing. Snapshots that CPython saved can be loaded and compared. To see what
+uses the memory of a Go program that embeds orochi, take a heap profile with
+Go's `runtime/pprof`; it shows Go functions, not Python lines.
 
-These accelerator modules are absent, and the pure-Python fallbacks are used:
-`_zoneinfo`. `_datetime` and `_elementtree` are built in
-(`internal/vm/datetimemodule.go` and `internal/vm/elementtreemodule.go`,
-translated from `_datetimemodule.c` and `_elementtree.c`).
+`os` has no `fork` and no `forkpty` (`subprocess`, `os.system`, `posix_spawn`,
+`posix_spawnp`, and the `spawn*` and `exec*` functions work). How the other
+functions differ from CPython's is at the top of `internal/vm/posixmodule.go`.
+Without `fork`, `socketserver` has no `ForkingMixIn` and none of the servers
+made with it.
+
+`sys.activate_stack_trampoline` raises `ValueError`: there is no support for
+Linux's `perf`.
+
+The accelerator modules `_datetime`, `_elementtree` and `_zoneinfo` are built
+in (`internal/vm/datetimemodule.go`, `internal/vm/elementtreemodule.go` and
+`internal/vm/zoneinfomodule.go`, translated from `_datetimemodule.c`,
+`_elementtree.c` and `_zoneinfo.c`).
 
 `sqlite3` is included. It is CPython's `Modules/_sqlite` translated to Go over
 modernc.org/sqlite (SQLite 3.54.1). Loadable extensions and FTS3/FTS4 are not
@@ -585,9 +605,12 @@ available.
   `__del__` methods, weakref callbacks and file closing do not run at that
   moment. A finalizer runs when Go has found the object unreachable and a
   thread next reaches a safe point, or at `gc.collect()`, which runs Go's
-  collector and then the pending finalizers. `del x` alone runs nothing. At
+  collector and then the pending finalizers. `del x` alone runs nothing. While
+  the program waits (for input, a lock, a sleep), the `orochi` command
+  collects after 100 ms, so a socket that was dropped is closed then. At
   exit, every live object that has a finalizer is finalized, except what a
-  daemon thread still holds.
+  daemon thread still holds. `gc.get_objects()` and `gc.get_referrers()` return
+  empty lists, as Go's collector does not tell which objects exist.
 - **Files that are not closed.** CPython writes and closes a file when the
   program drops the file object. orochi does so before the program, or a
   process that it starts, looks at the file: after
@@ -602,12 +625,12 @@ available.
   calls does.
 - **What a dropped object holds.** The peer of a dropped socket or pipe sees
   its end a moment later, when the threads of the program wait, or after the
-  next collection. What only Python code releases waits for the next
-  collection: a lock or a transaction in the `with` statement of a generator
-  that a program leaves before its end, a dropped `TemporaryDirectory` and the
-  connection of a dropped `http.client.HTTPResponse`. While all threads wait
-  there is no such collection, so a thread that waits for one of these can wait
-  for ever. Close them.
+  next collection. What only Python code releases waits for that too: a lock
+  or a transaction in the `with` statement of a generator that a program
+  leaves before its end, a dropped `TemporaryDirectory` and the connection of a
+  dropped `http.client.HTTPResponse`. In an embedding program it stays until
+  Python code runs again after a collection, so a thread that waits for it can
+  wait for ever. Close them.
 - **sqlite3 cursors with rows left.** A cursor that the program drops before
   it has fetched all rows of a query keeps its lock on the database until the
   next collection. orochi collects when a call of the same program meets the
@@ -620,16 +643,42 @@ available.
   0. CPython's tests of such cycles (test_finalization, parts of test_gc)
   fail for this reason. A subprocess of `asyncio` with `stdin=PIPE` leaves such
   a cycle: about 6 kB stay for each one that a program starts.
-- **Bytecode.** orochi compiles to its own register bytecode: `co_code` is
-  not CPython's, and the `.pyc` magic number is orochi's own (compiled files
-  are not shared with CPython). Modules that decode `co_code` with CPython's
-  opcode table give wrong results: `dis` prints meaningless instructions, and
-  `modulefinder` finds no imports.
+- **Identity of numbers.** Most ints and floats are not objects of their own,
+  so `is` compares their values: `float("nan") is float("nan")` is True, and a
+  list, set or dict takes two NaNs with the same bits for the same one.
+- **Bytecode.** orochi runs its own register bytecode, and the `.pyc` magic
+  number is orochi's own (compiled files are not shared with CPython).
+  `co_code` is made from it for the programs that read it, in the code units
+  of CPython 3.15, which the lines, positions, jumps, exception table and
+  `f_lasti` count too: `dis`, `inspect.getclosurevars`, `modulefinder`,
+  cloudpickle and the branch coverage of `coverage` work. `modulefinder` names
+  the modules of the embedded standard library that a program imports, but does
+  not look into them for what they import. `dis` lists most functions as
+  CPython does. In 98% of the code objects of the standard library the
+  instructions and their arguments are the same but for one difference: the call
+  of a function of an imported module has the method form of `LOAD_ATTR`, where
+  CPython has `LOAD_ATTR` and `PUSH_NULL`. A few functions, such as very large
+  ones, are listed without the loads and stores of local variables. The
+  positions of some loads differ, and `co_stacksize` is not CPython's.
+  `sys.monitoring` and `f_trace_opcodes` have no event for the loads and stores
+  of local variables that are part of another instruction in orochi's bytecode.
+  What runs is not `co_code`: `code()` and
+  `code.replace()` take the `co_code` of a code object together with its
+  `co_exceptiontable`, which is therefore never empty, and raise `ValueError`
+  for one that a program wrote or changed itself.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
   built into the binary, and NumPy's are being translated (see the
   [roadmap](#roadmap)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
+- **Source of the standard library.** The library is inside the binary, not in
+  files. For the modules that CPython freezes (`os`, `io`, `abc`, `codecs`,
+  `collections.abc` and others) and for the classes in them,
+  `inspect.getsource` raises `OSError`. It finds the source of their functions
+  and of the library's other Python modules.
+- **Closed standard streams.** When the process starts with descriptor 0, 1 or
+  2 closed, Go's runtime opens `/dev/null` on it: `sys.stdin`, `sys.stdout` or
+  `sys.stderr` is a stream on it, where CPython has None.
 - **Threads.** A GIL serializes Python code, as in CPython.
   `time.thread_time()` reads the clock of the system's thread that runs the
   code at that moment. Go moves Python threads between the system's threads,
@@ -643,19 +692,20 @@ available.
   `epoll` and `kqueue` (so `selectors` and `asyncio`'s loop) and the sockets
   with a timeout. It interrupts the reads and writes of files, pipes and
   blocking sockets (`os.read`, `os.write`, `input()`, `recv`, `send`,
-  `accept`) and `os.waitpid` too, unless `signal.siginterrupt(sig, False)`
-  gave its action `SA_RESTART`, as in C. The differences:
+  `accept`, `connect`), the open of a FIFO, `fcntl.flock`, `fcntl.lockf` and
+  `os.waitpid` too, unless `signal.siginterrupt(sig, False)` gave its action
+  `SA_RESTART`, as in C. The differences:
   - Only the main thread is interrupted, as signals reach it in CPython.
   - A goroutine of orochi passes each signal on to its handler, where the C
     handler of CPython marks it at once, so the Python handler runs a little
     later. On a busy machine, a signal that came just before
     `signal.signal()` replaced the handler can run the new handler, and the
     last signal of a timer can come just after `signal.setitimer()` stopped it.
-  - A write that the kernel has begun (larger than the room of a pipe) is not
-    interrupted; on macOS, neither is a send of a datagram, or with ancillary
-    data or flags such as `MSG_OOB`, larger than the room of the socket, once
-    it is in the kernel.
-  - `connect` is not interrupted: the handler runs when it returns.
+  - `SIGPROF` with the default action does nothing, where it ends CPython's
+    process.
+  - A process that starts with `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT`
+    blocked has them unblocked: Go's runtime does this before orochi runs. One
+    that arrives while the process starts ends it.
   - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
     False)` gave the action `SA_RESTART`, where CPython's semaphore wait is
     restarted (on macOS, CPython's lock wait ends either way).
@@ -678,39 +728,60 @@ available.
   The other functions of the C library behave on Linux as in CPython built
   on Ubuntu 24.04: name resolution, terminal attributes and shared memory as
   in glibc 2.39, with the constants of the headers of Linux 6.8.
+  `os.confstr("CS_GNU_LIBC_VERSION")` is the version of the system's own
+  glibc; a system without one does not have the name.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
-  `os.fork`, `os.forkpty` and the `spawn*` and `posix_spawn*` functions are
-  missing (see [Missing](#missing)); `subprocess`, `os.system` and the
-  `exec*` functions work. `multiprocessing` works
+  `os.fork`, `os.forkpty` and what calls them (`pty.fork`, `pty.spawn`,
+  the `preexec_fn` of `subprocess`) do not work; `subprocess`, `os.system`,
+  `os.posix_spawn`, and the `os.spawn*` and `os.exec*` functions do. The
+  `os.spawn*` functions do not call the callables of `os.register_at_fork`,
+  and the audit events of `os.exec` come in the calling process.
+  `multiprocessing` works
   with the `spawn` start method, the default on macOS. On Linux its default
   is `forkserver`, which needs `os.fork`: call
   `multiprocessing.set_start_method("spawn")` or use
   `multiprocessing.get_context("spawn")`.
+- **Attributes of a thread on Linux.** The kernel keeps the priority, the
+  scheduling, the CPU affinity and the namespaces of each thread. A Python
+  thread runs on any thread of the process, so `os.nice`, `os.setpriority`,
+  `os.sched_setscheduler`, `os.sched_setparam`, `os.sched_setaffinity`,
+  `os.setns` and `os.unshare` change all the threads when they are called for
+  the calling process. A process with more than one thread cannot enter a new
+  user, mount, PID or time namespace, so `os.unshare` fails with `EINVAL` for
+  these.
 - **`ssl`.** `_ssl` puts CPython's `ssl` API on Go's `crypto/tls`, with
   OpenSSL 3.6.4's certificate verification translated to Go (chains, host
   names, name constraints, policies and CRLs). The rest is what `crypto/tls`
-  offers: TLS 1.2 and 1.3 only, and only the TLS 1.2 cipher suites that it
+  offers: TLS 1.2 and 1.3 only (`HAS_TLSv1` and `HAS_TLSv1_1` are `False`, and
+  `PROTOCOL_TLSv1` and `PROTOCOL_TLSv1_1` do not exist, as in a CPython whose
+  OpenSSL is built without these versions), and only the TLS 1.2 cipher suites that it
   implements securely (a default context lists 9 ciphers, CPython's 17; no
   DHE, CCM, ARIA or CAMELLIA suites), no X448 or finite-field groups, no
+  pre-shared keys and no post-handshake authentication (`HAS_PSK`,
+  `HAS_PSK_TLS13` and `HAS_PHA` are `False`), no
   `msg_callback`, and no TLS 1.3 channel binding. `num_tickets` and
-  `OP_NO_TICKET` have no effect. A peer's certificate must also parse with
-  Go's x509 parser, even under `CERT_NONE`. A client sends a server name
+  `OP_NO_TICKET` have no effect. `set_ciphersuites` does not restrict the TLS
+  1.3 cipher suite of a connection, and `set_client_sigalgs` and
+  `set_server_sigalgs` restrict only the signatures that this side makes. A
+  peer's certificate must also parse with Go's x509 parser, even under
+  `CERT_NONE`. A client sends a server name
   without its trailing dot, and a server refuses a client hello whose server
   name has one. Some
   alerts differ: `bad_certificate` where OpenSSL sends `unknown_ca`, and
   `internal_error` for an exception in `sni_callback`.
   `ssl.OPENSSL_VERSION` is `OpenSSL 3.6.4 compatible (Go crypto/tls)`.
-- **XML parsers in their own handlers.** `Parse()` and `ParseFile()` of a
-  `pyexpat` parser raise `RuntimeError` in a handler of the same parser, and
-  `feed()`, `flush()` and `close()` of an `XMLParser` raise `ParseError` in a
-  method of its target, as in CPython 3.15. CPython 3.14 makes the call, which
-  can read memory outside the text.
-- **Not implemented.** The modules listed above, and some `sys` facilities
-  (for example `sys._settraceallthreads`).
-- **Asyncio.** Futures and tasks are not finalizers, so
-  `Task was destroyed but it is pending!` is not reported, and
-  `coroutine ... was never awaited` is reported only for some coroutines
-  (DESIGN.md, Finalization).
+- **`hashlib`.** It has the algorithms that every Python has, and `sha512_224`
+  and `sha512_256`. `ripemd160`, `sm3` and the like, which CPython takes from
+  OpenSSL, are not there.
+- **Not implemented.** The modules listed above.
+- **Asyncio.** `coroutine ... was never awaited`,
+  `Task was destroyed but it is pending!` and
+  `Task exception was never retrieved` are reported at the next garbage
+  collection or at exit, not when the last reference goes (a statement `f()`
+  that drops its coroutine is reported at once). A pending task that waits
+  inside a `try` or `with` of the program is reported only at exit. The task,
+  future and exception that an exception handler of the event loop gets can be
+  copies without callbacks and local variables (DESIGN.md, Finalization).
 
 <!-- --8<-- [end:status] -->
 
@@ -723,27 +794,28 @@ available.
 The Go version is 1.27 (see `go.mod`). The build needs nothing outside the
 repository. `cmd/orochi/default.pgo` is the CPU profile from which Go's
 profile-guided optimization builds the command (`go build` and `go install`
-use it). With it, the command takes 2.5% less time over the 92 pyperformance
-benchmarks, none of which the profile comes from. `tools/gen-pgo.sh` makes the
-profile again, from CPython's tests of common modules and the programs of
-`bench/`. A Go program that embeds orochi gets the same optimization by
-putting such a profile in its own main package. The tests and the code generators also read CPython's sources,
-which `tools/fetch-cpython.sh` downloads (CPython 3.14.6, checked against a
-SHA-256) into `third_party/cpython-src`, and the tests of `internal/bzip2` and
+use it). With it, the command took 2.5% less time over the 92 pyperformance
+benchmarks (measured on 2026-12-17), none of which the profile comes from.
+`tools/gen-pgo.sh` makes the profile again, from CPython's tests of common
+modules and the programs of `bench/`. A Go program that embeds orochi gets the
+same optimization by putting such a profile in its own main package. The tests
+and the code generators also read CPython's sources, which
+`tools/fetch-cpython.sh` downloads (CPython 3.15.3, checked against a SHA-256)
+into `third_party/cpython-src`, and the tests of `internal/bzip2` and
 `internal/lzma` read the sample files of bzip2 1.0.8 and xz 5.8.5, which
 `tools/fetch-bzip2-xz.sh` downloads the same way into `third_party`.
-Differential tests compare orochi with a CPython 3.14 binary:
+Differential tests compare orochi with a CPython 3.15 binary:
 `$OROCHI_CPYTHON`, else `/opt/homebrew/bin/python3`, else `python3` on `PATH`.
-They skip when none is found. They expect the results of CPython 3.14.6, which
+They skip when none is found. They expect the results of CPython 3.15.3, which
 `tools/build-cpython.sh <prefix>` builds from the fetched sources (on macOS,
-linked as Homebrew's python@3.14 is, with its OpenSSL, SQLite, xz, zstd and
-mpdecimal); results that depend on the version of OpenSSL, SQLite or liblzma
-are compared only where the reference's version gives orochi's.
+linked as Homebrew's python@3.15 is, with its OpenSSL, SQLite, xz, zstd and
+mpdecimal); results that depend on the version of OpenSSL, SQLite, liblzma or
+zstd are compared only where the reference's version gives orochi's.
 
     tools/fetch-cpython.sh
     tools/fetch-bzip2-xz.sh
-    tools/build-cpython.sh ~/cpython-3.14.6    # optional
-    OROCHI_CPYTHON=~/cpython-3.14.6/bin/python3 go test ./...
+    tools/build-cpython.sh ~/cpython-3.15.3    # optional
+    OROCHI_CPYTHON=~/cpython-3.15.3/bin/python3 go test ./...
 
 The `Makefile` has these steps and the other common tasks of development as
 targets, and `make` lists them. For example:
@@ -757,9 +829,9 @@ targets, and `make` lists them. For example:
 On an Apple M4 Max, `internal/vm` takes about eight minutes, the root package
 about three, and the other packages about a minute or less each. GitHub Actions
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same tests
-for every push to `main` and every pull request: on Ubuntu 24.04 (x86-64)
-against setup-python's CPython 3.14.6, and on macOS 26 (arm64) against the one
-`tools/build-cpython.sh` builds. It also checks the formatting with `gofmt`,
+for every push to `main` and every pull request, on Ubuntu 24.04 (x86-64) and
+on macOS 26 (arm64), against a CPython that `tools/build-cpython.sh` builds
+there. It also checks the formatting with `gofmt`,
 runs `go vet` for Linux, macOS and Windows, and builds the command for
 linux/arm64, darwin/amd64 and windows/amd64. `tools/fetch-pyperformance.sh` and
 `tools/fetch-pyperformance-deps.sh` fetch what the pyperformance harness
@@ -770,14 +842,13 @@ the generators are under `tools/`.
 ## Roadmap
 
 <!-- --8<-- [start:roadmap] -->
-Next, orochi moves to Python 3.15. From then on it follows the two latest
-versions of CPython, with a release line for each: the main line follows the
-latest, and the line of the version before it gets releases that fix crashes,
-wrong results and security problems. 3.14 stays such a line until CPython
-3.16 comes out (planned for October 2027). The version of orochi in a
-`go.mod` picks the version of Python.
+orochi follows the two latest versions of CPython, with a release line for
+each. The main line follows the latest, 3.15. The line of the version before
+it, 3.14, gets releases that fix crashes, wrong results and security problems
+until CPython 3.16 comes out (planned for October 2027). The version of orochi
+in a `go.mod` picks the version of Python.
 
-The other work ahead, in no fixed order:
+The work ahead, in no fixed order:
 
 - **Speed.** Instance creation and attributes, calls with `**kwargs`, small
   tuples, exceptions and generators, which are still slower than in CPython;

@@ -3,7 +3,7 @@
 // longer block the exporter's resize once the running code does not hold
 // the view, as CPython's reference counts do, and the decision does not
 // depend on how fast Go's cleanup goroutine runs. The Python programs run
-// with orochi and with CPython 3.14 (checkSameAsCPython), which must print
+// with orochi and with CPython 3.15 (checkSameAsCPython), which must print
 // the same.
 
 package vm
@@ -498,34 +498,6 @@ func TestMemoryviewExportsArray(t *testing.T) {
 	checkSameAsCPython(t, memoryviewExportsArray(memoryviewExportIterations(30, 2000)))
 }
 
-// TestMemoryviewCleanupDuringClose: mmap.close waits for a Go cleanup that
-// has started to give back the export of a dead view, where it raised
-// BufferError. The mutex of the managed buffer stops the cleanup half-way.
-func TestMemoryviewCleanupDuringClose(t *testing.T) {
-	ts := newInitializedThreadState(t)
-	d := PyDict_New()
-	PyDict_SetItemString(ts, d, "__builtins__", ts.interp.builtins.value())
-	run := func(src string) {
-		t.Helper()
-		if PyRun_StringFlags(ts, []byte(src), Py_file_input, d, d, nil).IsNULL() {
-			PyErr_Print(ts)
-			t.Fatalf("%s raised an exception", src)
-		}
-	}
-	run("import mmap\nm = mmap.mmap(-1, 4096)\nv = memoryview(m)\n")
-	st := _PyMemoryView_CAST(PyDict_GetItemString(ts, d, "v")).exportState
-	if st == nil {
-		t.Fatal("the view is not tracked")
-	}
-	st.mbuf.mu.Lock()
-	go memoryview_view_cleanup(st)
-	for !st.released.Load() {
-		time.Sleep(time.Millisecond)
-	}
-	time.AfterFunc(50*time.Millisecond, st.mbuf.mu.Unlock)
-	run("m.close()\nassert m.closed\n")
-}
-
 // TestMemoryviewExportsHolderCycle compares a bytearray or array
 // that holds, as an attribute, the scanner of a re.finditer() or the
 // iterator of struct.iter_unpack over it: once the program drops the
@@ -547,8 +519,12 @@ def check(name, make, holder):
     gc.collect(); gc.collect()
     print(name, r() is None)
 
+check("finditer bytearray", lambda: Bytes(b'a'), lambda b: re.finditer(b'a', b))
+check("scanner bytearray", lambda: Bytes(b'a'), lambda b: re.compile(b'a').scanner(b))
+check("finditer search", lambda: Bytes(b'ab'), lambda b: re.compile(b'b').finditer(b, 1))
 check("iter_unpack bytearray", lambda: Bytes(b'\0\0\0\1'), lambda b: struct.iter_unpack('>i', b))
 check("iter_unpack array", lambda: Arr('b', [0, 0, 0, 1]), lambda b: struct.iter_unpack('>i', b))
+check("finditer str", lambda: type('S', (str,), {})('a'), lambda b: re.finditer('a', b))
 
 # While the holder lives, its export blocks the exporter.
 b = bytearray(b'abc')
@@ -577,27 +553,70 @@ del u
 `)
 }
 
-// TestMemoryviewExportsScannerCycle is the same for the scanners of re. The
-// cycle collector of CPython 3.14 does not see the string of a scanner, so it
-// never frees such a cycle.
-func TestMemoryviewExportsScannerCycle(t *testing.T) {
-	out, errOut, status := runOrochi(`
-import re, weakref, gc
+// TestMemoryviewExportsHolderCycleThreads makes and drops cycles of a
+// bytearray and the scanner or unpack iterator over it on several threads,
+// with explicit releases racing the collector, and then checks that every
+// exporter can be resized again. It is meant for go test -race.
+func TestMemoryviewExportsHolderCycleThreads(t *testing.T) {
+	checkSameAsCPython(t, fmt.Sprintf(`
+import re, struct, gc, threading
+
 class Bytes(bytearray): pass
-class Str(str): pass
-def check(cls, value, holder):
-    data = cls(value)
-    data.holder = holder(data)
-    r = weakref.ref(data)
-    del data
-    gc.collect(); gc.collect()
-    print(r() is None)
-check(Bytes, b'ab', lambda b: re.finditer(b'a', b))
-check(Bytes, b'ab', lambda b: re.compile(b'a').scanner(b))
-check(Bytes, b'ab', lambda b: re.compile(b'b').finditer(b, 1))
-check(Str, 'ab', lambda b: re.finditer('a', b))
-`)
-	if want := "True\nTrue\nTrue\nTrue\n"; out != want || errOut != "" || status != 0 {
-		t.Errorf("got %q, stderr %q, status %d", out, errOut, status)
+
+N = %d
+errors = []
+
+def work(k):
+    try:
+        for i in range(N):
+            b = Bytes(b'abab')
+            if (i + k) %% 2:
+                b.holder = re.finditer(b'b', b)
+            else:
+                b.holder = struct.iter_unpack('>H', b)
+            it = b.holder
+            if i %% 3 == 0:
+                list(it)
+            if i %% 5 == 0:
+                gc.collect()
+            if i %% 3 == 0:
+                b.append(1)
+            del b, it
+    except BaseException as e:
+        errors.append(repr(e))
+
+ts = [threading.Thread(target=work, args=(k,)) for k in range(4)]
+for t in ts: t.start()
+for t in ts: t.join()
+gc.collect()
+print(errors)
+`, memoryviewExportIterations(60, 600)))
+}
+
+// TestMemoryviewCleanupDuringClose: mmap.close waits for a Go cleanup that
+// has started to give back the export of a dead view, where it raised
+// BufferError. The mutex of the managed buffer stops the cleanup half-way.
+func TestMemoryviewCleanupDuringClose(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	d := PyDict_New()
+	PyDict_SetItemString(ts, d, "__builtins__", ts.interp.builtins.value())
+	run := func(src string) {
+		t.Helper()
+		if PyRun_StringFlags(ts, []byte(src), Py_file_input, d, d, nil).IsNULL() {
+			PyErr_Print(ts)
+			t.Fatalf("%s raised an exception", src)
+		}
 	}
+	run("import mmap\nm = mmap.mmap(-1, 4096)\nv = memoryview(m)\n")
+	st := _PyMemoryView_CAST(PyDict_GetItemString(ts, d, "v")).exportState
+	if st == nil {
+		t.Fatal("the view is not tracked")
+	}
+	st.mbuf.mu.Lock()
+	go memoryview_view_cleanup(st)
+	for !st.released.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	time.AfterFunc(50*time.Millisecond, st.mbuf.mu.Unlock)
+	run("m.close()\nassert m.closed\n")
 }

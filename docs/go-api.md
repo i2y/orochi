@@ -12,15 +12,13 @@ functions and modules, `Detach`, the options), the cancellation of running code 
 embedded standard library (package `stdlib`), the single-binary `orochi` command, the
 interpreters that Python code makes (`concurrent.interpreters`, PEP 734, and
 `concurrent.futures.InterpreterPoolExecutor`; see "Limitations"), the executor of the code of AI
-agents (`Executor`, `RunCode`), in process, with its MCP server (`orochi --mcp`, package
-`mcpserver`), and Go values as Python objects (`Class`).
+agents (`Executor`, `RunCode`), in process or in a child process (`ChildProcess`), with its MCP
+server (`orochi --mcp`, package `mcpserver`), and Go values as Python objects (`Class`).
 
 Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
 - The budget of stack depth, `MaxDepth`: `Options` has no such field. Memory has a limit for the
   whole process (`SetMemoryLimit`), not one for each interpreter.
-- The module `_interpchannels` (the channels between interpreters that CPython's tests use);
-  `concurrent.interpreters` works without it.
 - A generic form of `FuncOf`, and an asyncio event loop that a Go program can drive.
 
 ## Constraints
@@ -31,8 +29,8 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   as their first argument. The public package is a layer over them.
 - **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
   their code runs in parallel. Some state is the process's (see "Process-wide state").
-- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 12.4 ms, and
-  CPython's 11.6 ms (medians of 60 interleaved runs, 2026-12-20). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 12.6 ms, and
+  CPython's 8.0 ms (medians of 60 interleaved runs, 2026-12-22). DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
   `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
   process. DESIGN.md's budget for stack depth is not implemented, and memory has no budget for
@@ -97,9 +95,11 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
 ### Interpreter
 
 - `New(Options) (*Interpreter, error)` and `Close() error`.
-  - `Close` runs `atexit` handlers and finalizes the interpreter, as `Py_FinalizeEx` does. It has
-    no bounds: it waits for the non-daemon threads and for the code of the handlers, whatever they
-    do (see "Cancellation and budgets").
+  - `Close` runs `atexit` handlers and finalizes the interpreter, as `Py_FinalizeEx` does. It
+    repeats the wait for the threads and the `atexit` handlers when these start or register new
+    ones, as CPython 3.15 does, but at most 100 times. The waits themselves have no bounds: it
+    waits for the non-daemon threads and for the code of the handlers, whatever they do (see
+    "Cancellation and budgets").
   - Close every interpreter: one that is not closed stays in memory, also when the program no
     longer refers to it.
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
@@ -122,9 +122,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.10.5`, a pseudo-version for a commit
+  program's build information: a release such as `v0.11.0`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.14.6 (orochi v0.10.5) [Go go1.27.5]`.
+  `3.15.3 (orochi v0.11.0) [Go go1.27.5]`.
 
 ### Thread
 
@@ -138,11 +138,12 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - calls: `Call(fn, args...)`, `CallKw(fn, args, kwargs)`, `CallMethod(obj, name, args...)`;
   - items: `Item`, `SetItem`, `DelItem`, `Len`, `Contains`;
   - iteration: `Iter(obj, func(Object) error)`;
-  - text and tests: `Repr`, `Str`, `Truth`, `Compare(a, op, b)`, `IsInstance`, `Type`.
+  - text and tests: `Repr`, `Str`, `Truth`, `Compare(a, op, b)` (`op` is a `CompareOp`: `LT`,
+    `LE`, `EQ`, `NE`, `GT` or `GE`), `IsInstance`, `Type`.
 - Conversions:
   - from Python: `Int` (int64), `BigInt`, `Float`, `String`, `Bytes`, `Bool`, and a
     reflection-based `ToGo(obj, &dst)` (dict to map or struct, list and tuple to slice);
-  - to Python: `NewInt`, `NewStr`, `NewBytes`, `NewList`, `NewDict`, `NewTuple`, and
+  - to Python: `NewInt`, `NewBigInt`, `NewStr`, `NewBytes`, `NewList`, `NewDict`, `NewTuple`, and
     `FromGo(any)`.
   - `None`, `True` and `False` are package-level `Object`s.
 - Errors:
@@ -179,8 +180,10 @@ add := orochi.Func("add", func(t *orochi.Thread, args orochi.Args) (orochi.Objec
 mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
 ```
 
-- `Func` makes a `builtin_function_or_method`. `Args` holds the positional and keyword arguments
-  as vectorcall passes them, so a call allocates nothing. A host function must use the Thread it
+- `Func` makes a `builtin_function_or_method` (its Go type is `*HostFunction`). `Args` holds the
+  positional and keyword arguments as vectorcall passes them, so a call allocates nothing:
+  `Len()` and `Arg(i)` give the positional ones, `KeywordCount()`, `Keywords()` and
+  `Keyword(name)` the others, and `Unpack` converts. A host function must use the Thread it
   is given and must not call `Run` while it holds the GIL (inside `Thread.Detach` it may: see
   "Blocking in Go code: Detach"). A host function that blocks should detach the thread.
 - `FuncOf(name, goFunc)` converts by reflection, as Ramune's `Register[F]` does: `func(a, b int)
@@ -393,6 +396,13 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   interrupt is raised at every check and in every wait, handlers and holders of the import lock
   included, and every handler that ends raises it again, so the thread unwinds, running only the
   code of its handlers that makes no call and no loop.
+- Finalizers that wait to run when the interrupt is raised are dropped and do not run later: the
+  `__del__` methods of objects that a collection has found dropped, their generators and the Python
+  callbacks of weak references to them. This also holds for objects of other Runs of the same
+  interpreter. Files, sockets and other handles are still closed, with what was written to them.
+  The callback of a `weakref.finalize` object stays registered and runs when the interpreter ends.
+- With hundreds of thousands of objects with finalizers waiting, `Run` can return a second or two
+  later than `CancelGrace` says.
 - `Run` returns an error that wraps `ctx.Err()` and the Python exception, whose traceback shows
   where the code was: `errors.Is(err, context.DeadlineExceeded)` and `errors.As(err, &exc)` both
   hold. It returns this error even when the Run's function returned nil, and it returns what the
@@ -490,9 +500,6 @@ do. The checks in nested containers, between two items and in the parser take no
     as long as the other thread is in a call on it (a function of `create_function` that does not
     return). Where that is not enough for untrusted code, the `ChildProcess` backend of the
     Executor kills the process.
-- The queue of finalizers: when a collection has found objects with a `__del__` that the program
-  dropped, each `__del__` begins and is interrupted at once. A few hundred thousand of them take some
-  seconds.
 - Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
   only the main thread in CPython. One that keeps the GIL in a builtin, as in
   `sum(itertools.count())`, gives it up to a Run whose `ctx` is done, and to `Close`, at the places
@@ -563,7 +570,7 @@ waits, which take no steps (`time.sleep(1e9)`): only a `ctx` that ends does.
   tight loop of calls up to 1.7 times slower (2026-12-17).
 
 ```go
-interp, err := orochi.New(orochi.Options{MaxSteps: 10_000_000})
+interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, MaxSteps: 10_000_000})
 if err != nil {
     return err
 }
@@ -602,7 +609,9 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   allocations of the host and of every interpreter count against it.
 - An allocation of 32 KiB or more that would not fit raises `MemoryError` at once, after a
   collection that frees what it can: the repetition of a `str`, `bytes` or a list, a huge `int`,
-  the growth of a list, `dict`, `set` or `bytearray`, the reading of a whole file.
+  the growth of a list, `dict`, `set` or `bytearray`, the reading of a whole file. The tables and
+  windows of zstd are checked too (700 MB for a compressor of level 22): there the error is a
+  `ZstdError` ("Allocation error : not enough memory"), as in CPython.
 - A structure that grows by small objects is found by the collections. When one leaves the memory
   over the limit, the threads that run Python code then raise `MemoryError` at their next check (a
   loop's backward jump, a call, the iterators that can run without end, the code that checks the
@@ -614,12 +623,15 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   marking cannot be done in parallel.
 - `SetMemoryLimit` sets Go's memory limit to the same value, so that the collector runs as the
   memory nears it. A host that wants another Go memory limit sets it after this call.
+- Without a limit, scripts that drop many objects with finalizers (classes with `__del__`, files,
+  sockets) can take several times the memory that the host uses itself. orochi starts collections of
+  its own when the live heap has doubled, and Go lets the heap double once more before the next one:
+  a process whose host kept 700 MB of its own reached 2.4 to 3.5 GB. A smaller `GOGC` makes Go
+  collect earlier, for more CPU time.
 - Python code can catch `MemoryError` and go on; code that holds on to its memory raises it again
   after each collection. A Run whose `ctx` is done is interrupted as usual.
-- What an object with a finalizer (a `__del__` method, an unfinished generator, a file) refers to
-  counts until the finalizer has run, which is after the collection that finds it. So a program
-  that drops such objects near the limit can get `MemoryError` for memory that CPython has freed by
-  then.
+- A large object with a finalizer that the program dropped just before the next large allocation
+  can still count, and that allocation then raises `MemoryError`.
 - The parser checks the limit, and the steps of `compile()` after it do not: a source of hundreds
   of thousands of lines whose parse stays below the limit can pass it there.
 - A program that raises the recursion limit (`sys.setrecursionlimit`) and recurses without end gets
@@ -731,13 +743,16 @@ Files:
   wherever it is, so a link swapped in during the call cannot redirect it. Paths outside the
   entries that lead into one (`/tmp` to `/private/tmp`) are resolved too.
 - Read: `open` without the flags that write or create, `os.stat`, `os.lstat`, `os.access` (which
-  returns False), `os.listdir`, `os.scandir`, `os.readlink`, `io.open_code` and the imports.
+  returns False), `os.listdir`, `os.scandir`, `os.readlink`, `os.statvfs`, `os.pathconf`,
+  `os.getxattr`, `os.listxattr`, `io.open_code` and the imports.
   `os.listdir` and `os.scandir` of a descriptor need a Read entry for the directory it names,
   and so does `DirEntry.stat` of their entries.
   Write: `open` for writing or creating, `os.mkdir`, `os.rmdir`, `os.unlink`, `os.remove`,
-  `os.truncate`, `os.chmod`, `os.chown`, `os.utime`, and for both paths `os.rename`,
+  `os.truncate`, `os.chmod`, `os.chown`, `os.utime`, `os.chflags`, `os.lchflags`,
+  `os.setxattr`, `os.removexattr`, and for both paths `os.rename`,
   `os.replace` and `os.link` (whose source needs a Write entry too, so that no read-only file is
-  linked into a writable directory). Never: `os.symlink`, `os.chdir`, `os.fchdir`.
+  linked into a writable directory). Never: `os.symlink`, `os.mkfifo`, `os.mknod`, `os.chdir`,
+  `os.fchdir`, `os.chroot`.
 - A file cannot get the bits `S_ISUID` and `S_ISGID`: `os.chmod`, `os.fchmod`, `os.lchmod` and
   `os.open` raise `EPERM` for them, and so does a copy of the metadata of a file that has one
   (`shutil.copy2`, `shutil.copymode`, `shutil.copytree`). `shutil.copyfile` and
@@ -746,9 +761,9 @@ Files:
   `os._have_functions`, and so `shutil.rmtree` uses paths. (`os.supports_dir_fd` still holds
   `os.lstat`, which `os.py` adds for `HAVE_LSTAT`.)
 - A change through a descriptor (`os.fchmod`, `os.fchown`, `os.ftruncate`, `FileIO.truncate`,
-  `os.utime` of a descriptor, the changes of `termios`) needs a Write entry for the file that the
-  descriptor names when it is made (`F_GETPATH` on darwin, `/proc/self/fd` on Linux), and is
-  refused when that path is not known.
+  `os.posix_fallocate`, `os.utime`, `os.setxattr` and `os.removexattr` of a descriptor, the changes
+  of `termios`) needs a Write entry for the file that the descriptor names when it is made
+  (`F_GETPATH` on darwin, `/proc/self/fd` on Linux), and is refused when that path is not known.
 - `fcntl.fcntl` and `fcntl.ioctl` have a list of commands: the flags and copies of a descriptor
   (`F_GETFL`, `F_SETFL`, `F_DUPFD_CLOEXEC`, ...), locks, a few queries (`FIONREAD`, `TIOCGWINSZ`,
   `F_GETPATH`, ...), and with a Write entry for the file the changes that `termios` makes too,
@@ -817,7 +832,8 @@ Descriptors:
 
 - The code may use its own descriptors only: those that the interpreter opened for it (`open`,
   `os.open`, `os.pipe`, `os.dup`, `os.openpty`, `fcntl`'s `F_DUPFD`, `socket`, `accept`,
-  `socketpair`, `socket.dup`, `select.kqueue`, `select.epoll`, and the descriptors that
+  `socketpair`, `socket.dup`, `select.kqueue`, `select.epoll`, `os.memfd_create`, `os.eventfd`,
+  `os.timerfd_create`, and the descriptors that
   `recvmsg` receives in `SCM_RIGHTS`), the standard streams when they are descriptors
   (`Options.Stdin`, `Stdout` and `Stderr` nil or an `*os.File`), and those that the host grants
   in `FDs`. Other descriptors of the process, such as the files, sockets and pipes that Go code
@@ -850,7 +866,7 @@ Descriptors:
 Mapped memory (`mmap`):
 
 - The memory of a mapping is always readable, whatever `prot` says.
-- `mmap.mmap` and `madvise` have a list of flags. `MAP_FIXED`, which would replace memory
+- `mmap.mmap`, `madvise` and `flush` have a list of flags. `MAP_FIXED`, which would replace memory
   of the program, the flags and the advice that take memory of the whole machine, such as
   `MAP_HUGETLB`, `MAP_LOCKED` and `MADV_HWPOISON`, and every value that is not in the list raise
   `PermissionError`.
@@ -864,41 +880,53 @@ Flags and modes:
 
 - A sandbox gives the system only the flags, modes and numbers that it knows, which are those that
   the modules have names for. An unknown one raises `EPERM`: in `os.open`, `os.pipe2`,
-  `os.lseek`, `seek` of a raw file, `posix._fcopyfile`, `fcntl.flock`, `fcntl.lockf`,
+  `os.lseek`, `seek` of a raw file, `os.preadv`, `os.pwritev`, `os.sendfile`, `os.splice`,
+  `os.statx`, `os.posix_fadvise`, `os.getrandom`, `os.memfd_create`, `os.eventfd`,
+  `os.timerfd_create`, `os.chflags`, `posix._fcopyfile`, `fcntl.flock`, `fcntl.lockf`,
   `socket.shutdown`, `epoll.register`, `kqueue.control`, `resource.getrusage` and the clocks of
-  `time`. `os.access` returns False for an unknown mode. `os.sysconf` raises `EINVAL` for an
-  unknown name.
-- Also refused: `O_ASYNC`, and what keeps the machine awake (`CLOCK_REALTIME_ALARM`,
-  `EPOLLWAKEUP`).
+  `time`. `os.access` returns False for an unknown mode. `os.sysconf`, `os.pathconf` and
+  `os.confstr` raise `EINVAL` for an unknown name.
+- Also refused: `O_ASYNC`, huge pages (`MFD_HUGETLB`), and what keeps the machine awake
+  (`CLOCK_REALTIME_ALARM`, `EPOLLWAKEUP`).
+- On Linux `os.setxattr` and `os.removexattr` change the attributes `user.*` and the access
+  control lists only.
 - `os.open` never makes a terminal the controlling terminal of the process.
 
 Processes:
 
-- Without `Exec`, `subprocess`, `os.system`, `os.execv` and `os.execve` are refused, and so are
+- Without `Exec`, `subprocess`, `os.system`, `os.execv`, `os.execve`, `os.posix_spawn`,
+  `os.posix_spawnp`, the `os.spawn*` functions and `os.pidfd_open` are refused, and so are
   `os.wait`, `os.waitpid` and the other waits, which reap the children of the whole process, and
   `multiprocessing`'s semaphores. A child process is not sandboxed.
-- Without `Exec`, code may ask only about its own process: `resource.prlimit` raises `EPERM` for
-  the pid of another one, whether it exists or not.
-- Never allowed, as they change the whole process: `os.kill`, `signal.pthread_kill`,
-  `signal.raise_signal`, `signal.pidfd_send_signal`, `signal.signal`, `signal.siginterrupt`,
-  `signal.alarm`, `signal.setitimer`, `faulthandler.enable`, `faulthandler.register`,
-  `faulthandler.dump_traceback_later(exit=True)`, `os._exit`, `os.setreuid`, `os.setregid`,
-  `os.setgroups`, `os.umask`, `resource.setrlimit`, `resource.prlimit`, `time.clock_settime`,
-  `socket.sethostname`, `_posixshmem.shm_open` and `shm_unlink`.
+- Without `Exec`, code may ask only about its own process: `os.getpgid`, `os.getsid`,
+  `os.getpriority`, `os.sched_getscheduler`, `os.sched_getparam`, `os.sched_rr_get_interval`,
+  `os.sched_getaffinity` and `resource.prlimit` raise `EPERM` for the pid of another one, whether
+  it exists or not, and `os.getpriority` for another process group and for a user.
+- Never allowed, as they change the whole process: `os.kill`, `os.killpg`, `os.abort`,
+  `signal.pthread_kill`, `signal.raise_signal`, `signal.pidfd_send_signal`, `signal.signal`,
+  `signal.siginterrupt`, `signal.alarm`, `signal.setitimer`, `faulthandler.enable`,
+  `faulthandler.register`, `faulthandler.dump_traceback_later(exit=True)`, `os._exit`, `os.setuid`,
+  `os.setgroups`, `os.initgroups` and the other functions that set ids, `os.setpgid`, `os.setpgrp`,
+  `os.setsid`, `os.tcsetpgrp`, `os.login_tty`, `os.nice`, `os.setpriority`, `os.sched_setscheduler`,
+  `os.sched_setparam`, `os.sched_setaffinity`, `os.setns`, `os.unshare`, `os.umask`, `os.sync`,
+  `resource.setrlimit`, `resource.prlimit`, `time.clock_settime`, `socket.sethostname`,
+  `_posixshmem.shm_open` and `shm_unlink`.
 - Allowed: the environment, which is the interpreter's own (`os.environ`, `os.putenv`);
   `time.tzset`, whose zone is the interpreter's; `signal.pthread_sigmask`, `signal.sigwait` and
   `signal.set_wakeup_fd` (of a descriptor of the code), which are the interpreter's; and
   information about the system: `os.uname`,
   `os.cpu_count`, `os.getpid`, `os.getuid` and the other ids, `os.getcwd`, `os.getloadavg`,
-  `os.sysconf`, `os.urandom`, `socket.gethostname`, the network interfaces (`socket.if_nameindex`,
+  `os.sysconf`, `os.confstr` (but not macOS's directories of the user; the version of glibc on
+  Linux is read from the system's `libc.so.6`, whatever the entries say), `os.urandom`,
+  `os.getrandom`, `socket.gethostname`, the network interfaces (`socket.if_nameindex`,
   `if_nametoindex`, `if_indextoname`), `pwd`, `grp`, the resolver's files (`/etc/services`,
   `/etc/protocols`), the proxy settings of macOS (`_scproxy`, which `urllib.request` reads), and the
   time zone files of the system.
 
-`TestSandboxClasses` lists the functions and methods of the built-in modules (3,684 on darwin):
+`TestSandboxClasses` lists the functions and methods of the built-in modules (4,146 on darwin):
 each has a class (pure, information, descriptor object, descriptor, path read, path write,
 descriptor change, network, subprocess, process), and the test calls each one of a checked class
-in a sandbox and expects the refusal, and calls the 22 functions of other classes that also take
+in a sandbox and expects the refusal, and calls the 25 functions of other classes that also take
 a descriptor with a descriptor of the host, which must give `EBADF`.
 
 What the sandbox does not cover:
@@ -919,6 +947,8 @@ What the sandbox does not cover:
   link it cannot make: it needs one that already exists in a Write entry, pointing out, which
   `os.link` can copy). On Linux the kernel is given the socket that the check found.
 - Resources: time, memory, disk space, threads, descriptors (see "Cancellation and budgets").
+  The files of `os.memfd_create` on Linux are memory of the kernel, which `SetMemoryLimit` does
+  not count.
 - Information about the system, as listed above, and whether a link outside the entries leads
   into one.
 
@@ -1003,7 +1033,8 @@ The options (`ExecOptions`):
   so that a stream of reads does not starve a write. A call that waits when the Execute ends is
   not made: the code gets `ToolError`, and the `Result` stops as the end of the Execute says. Both
   backends have the same limits, applied in the host.
-- **The limits of each Execute** (`Limits`; a zero field is its default): `Timeout` (30 seconds;
+- **The limits of each Execute** (`Limits`; a zero field is its default, which has a name:
+  `DefaultTimeout`, `DefaultMaxOutput` and so on): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step
   budget of "Cancellation and budgets"; none by default), `MaxOutput` (the bytes of stdout and
   stderr together that the `Result` keeps, 1 MiB; the rest is dropped and counted, and the code
@@ -1020,7 +1051,7 @@ The options (`ExecOptions`):
 
 The `Result` of an Execute:
 
-- `Stop`: `finished`; `exception` (an exception that the code did not catch); `exit` (`SystemExit`:
+- `Stop`, a `StopReason` (the constants `StopFinished`, `StopException` and so on): `finished`; `exception` (an exception that the code did not catch); `exit` (`SystemExit`:
   `sys.exit`, `exit()`, `raise SystemExit`, with `ExitCode` as the python command makes its exit
   status, and the text of a code that is not an int in `Stderr`); `memory` (`MemoryError`); `time`
   (the `Timeout` or the deadline of `ctx`); `cancelled` (`ctx` was cancelled); `steps`;
@@ -1041,7 +1072,7 @@ The `Result` of an Execute:
   runs without it and the expression is evaluated after it, as IPython does. Each Execute is
   compiled as the module `<cell-N>`, whose source is in `linecache` for the tracebacks, and the
   `__future__` imports of one Execute hold for the next, as the REPL's do.
-- `Exception`: the exception that ended the code. `Type` is its type as the last line of the
+- `Exception`, an `ExceptionInfo`: the exception that ended the code. `Type` is its type as the last line of the
   traceback names it (`ValueError`, `json.decoder.JSONDecodeError`), `Message` is `str()` of it,
   and `Traceback` is what `traceback.format_exception` makes of it, from the frames of the code
   on: a syntax error has the line and the caret of CPython. For a stop of a limit it is the
@@ -1050,8 +1081,9 @@ The `Result` of an Execute:
   says that they are not available and to write the code with the standard library (`csv`,
   `statistics`, `math`, `datetime`, `collections`, `json`, `sqlite3`); the exception itself is
   CPython's. Of the standard library, only the modules whose C part orochi does not have are
-  missing: `cProfile`, `ctypes`, `curses`, `readline`, `syslog`, `tkinter` and `turtle`,
-  `tracemalloc`, and those of Windows (2026-12-18). `Executor.Modules` lists the modules that
+  missing: `ctypes`, `curses`, `readline`, `tkinter` and `turtle`, and those of
+  Windows (2026-12-18; `tracemalloc` can be imported, but its `start()` raises
+  `NotImplementedError`). `Executor.Modules` lists the modules that
   the code can import, without importing them, for the host to describe to the model: those of
   the standard library that work, the built-in ones, those of `Path` that the sandbox lets the
   code list, and the module of the tools.
@@ -1214,10 +1246,10 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 ### Standard library and start-up
 
 - **The standard library.** A separate package, `github.com/i2y/orochi/stdlib`, embeds CPython's
-  `Lib/` (the 561 pure-Python files, without the tests, idlelib, tkinter and turtledemo, and with
-  ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.6 MB for 12.3 MB of files. In
+  `Lib/` (the 599 pure-Python files, without the tests, idlelib, tkinter and turtledemo, and with
+  ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.9 MB for 13.3 MB of files. In
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
-  zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 12.2 MB uncompressed (see "The embedded
+  zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 13.1 MB uncompressed (see "The embedded
   standard library" and "Making a release").
   - Embedders who need no standard library do not pay for it in binary size, and
     `cmd/orochi-stdlib` writes a package with only the modules that a program needs (see "A
@@ -1239,19 +1271,20 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 
 - Interpreters that Python code makes: `concurrent.interpreters` (PEP 734) and
   `concurrent.futures.InterpreterPoolExecutor` work, on the modules `_interpreters` and
-  `_interpqueues`; `_interpchannels` is not implemented. Each interpreter that
+  `_interpqueues` (and `_interpchannels`, which CPython's tests use). Each interpreter that
   `interpreters.create()` makes has its own GIL, as PEP 684's do, and shares the sandbox of the
   interpreter that makes it. The steps that the thread of a Run takes in them count against the
   Run's budget, and the Run's cancellation interrupts them. The host modules (`Options.Modules`)
   load only in the subinterpreters that share the main interpreter's GIL (the legacy config,
   `_interpreters.create('legacy')`), as CPython's single-phase modules do. An interpreter whose
   last `Interpreter` object the code drops ends when Go's collector finalizes that object, not at
-  once as in CPython (see "Finalization" in DESIGN.md). As in CPython 3.14.6, `Interpreter.exec`
+  once as in CPython (see "Finalization" in DESIGN.md). As in CPython 3.15.3, `Interpreter.exec`
   does not report a `MemoryError` that the code leaves unhandled.
 - No budget of stack depth and no memory budget for each interpreter, and Go code is neither
   interrupted by a cancellation nor counted by the step budget (see "Cancellation and budgets").
 - No sandbox on Windows: `New` fails there when `Options.Sandbox` is set.
-- No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
+- No automatic binding of a Go struct (declare a `Class`), no generic `FuncOf`, and no asyncio event
+  loop that a Go program can drive.
 
 ## Design choices
 
@@ -1381,7 +1414,7 @@ does for all.
 1. **The embedded library's virtual installation prefix is the build prefix.** When the embedded
    library supplies the landmarks that getpath.py looks for, it does so at the compiled-in
    `PREFIX` and `EXEC_PREFIX` (`/usr/local` in a normal build, settable with `-ldflags -X`), so
-   `sys.path`, `sys._stdlib_dir` and sysconfig use `<prefix>/lib/python3.14` exactly as an
+   `sys.path`, `sys._stdlib_dir` and sysconfig use `<prefix>/lib/python3.15` exactly as an
    installed CPython's do. On Windows, whose build has no such prefix, the executable's directory
    is the prefix, as it is for an installed `python.exe`. A real standard library found through
    `PYTHONHOME` or next to the executable is found before this fallback and keeps precedence in
@@ -1410,10 +1443,10 @@ does for all.
    35.5 ms, with an empty cache (medians of 100 alternating runs, 2026-12-16).
 3. **`stdlib.FS` carries bytecode for optimization level zero only in release commits.**
    `go generate ./stdlib` compiles every copied `.py` file to an unchecked hash-based PEP 552 pyc
-   named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-314.pyc`.
+   named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-315.pyc`.
    The embedded source is immutable and travels with its pyc, so the unchecked form lets the
    importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
-   External cache entries are checked. The pyc files are 12.2 MB and change whenever the
+   External cache entries are checked. The pyc files are 13.1 MB and change whenever the
    compiler's output does, so git ignores `stdlib/bytecode/lib-pyc.zip` and only a release
    commit holds it (see "Making a release"); other commits have a README in its
    place, which `//go:embed all:bytecode` needs. The importer does not need the bytecode:
@@ -1503,7 +1536,7 @@ The analysis cannot see these imports:
 - Codecs, which are looked up by name: `"é".encode("latin-1")` imports `encodings.latin_1`, and
   `open(path, encoding="cp1252")` imports `encodings.cp1252`. UTF-8 is the only codec among the
   start-up modules, so a program that uses another encoding needs it with `-include`:
-  `-include encodings.latin_1`, or `-include 'encodings.*'` for all of them (120 modules, 0.6 MB
+  `-include encodings.latin_1`, or `-include 'encodings.*'` for all of them (120 modules, 1.1 MB
   with bytecode).
 - A `-run` sees the imports of the paths that the program took in that run only.
 
@@ -1511,9 +1544,9 @@ It also chooses more than a program uses. Following the imports inside functions
 when the function is called, reaches much of the library from a few modules: `codecs.open` imports
 warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in functions, and these
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
-or only json, which is reached anyway, the command chooses 163 of the 561 modules: `stdlib.zip` is
-6.4 MB with bytecode and 1.1 MB without, against 16.9 MB for `stdlib.FS`'s two zips in a release,
-and a Go program that makes an interpreter is 34.3 MB instead of 45.0 MB with `stdlib.FS` (v0.8.0,
+or only json, which is reached anyway, the command chooses 169 of the 599 modules: `stdlib.zip` is
+6.7 MB with bytecode and 1.2 MB without, against 18.1 MB for `stdlib.FS`'s two zips in a release,
+and a Go program that makes an interpreter is 37.7 MB instead of 49.3 MB with `stdlib.FS` (v0.11.0,
 darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
 library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4
 seconds for it, and 2.4 seconds when it is built without the library's bytecode, which it then
@@ -1523,7 +1556,7 @@ what it leaves out; `modules.txt` says what imports each module.
 ## Making a release
 
 Embedders get the standard library, with or without bytecode, from the module's source: `go get`
-does not run `go generate`. Development commits therefore hold the 561 sources and CPython's
+does not run `go generate`. Development commits therefore hold the 599 sources and CPython's
 license, in `stdlib/lib` and `stdlib/lib.zip`, but not the bytecode, `stdlib/bytecode/lib-pyc.zip`,
 which git ignores. Imports from such a checkout compile from the embedded sources (about 8 times
 slower for `import asyncio` than with the bytecode: 439 ms against 54 ms with an empty cache,
@@ -1539,7 +1572,7 @@ The generated bytecode is committed only when a release tag is made:
    in the doc comment of `Version` in `version.go` and in this page's description of it.
 2. `go generate ./internal/frozen ./stdlib` regenerates the marshaled frozen modules, the
    bootstrap of the embedded importer, `stdlib/lib.zip` and `stdlib/bytecode/lib-pyc.zip` (the
-   561 pyc files). The first three are always committed; `go test ./internal/vm ./stdlib` fails
+   599 pyc files). The first three are always committed; `go test ./internal/vm ./stdlib` fails
    if they are stale.
 3. `go test ./stdlib` must pass without skipping: that is the check of the pyc files against the
    compiler and the marshal verifier, which the `orochi` command does not run on them. Run the

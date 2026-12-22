@@ -30,6 +30,18 @@ type Exception struct {
 	// arguments: args stays (msg,), and the text comes from the file.
 	AttrsOnly bool
 	Filename  string
+	// FilenameNone tells that args[1][0] is None: the tokenizer raised the
+	// error while it had no filename yet, as _syntaxerror_range does with a
+	// NULL tok->filename.
+	FilenameNone bool
+	// FilenameAttr, when FilenameAttrSet is true, is set as the exception's
+	// filename attribute once it is built, as _PyTokenizer_raise_init_error
+	// does to a SyntaxError that it receives, leaving its arguments alone.
+	FilenameAttr    string
+	FilenameAttrSet bool
+	// ShortArgs tells that args[1] has four items, (filename, lineno,
+	// offset, text), and so the exception has no end location.
+	ShortArgs bool
 	Lineno    int
 	Offset    int     // 1-based, in characters (code points) of Text, as SyntaxError.offset
 	Text      *string // the source line, or nil for None
@@ -47,6 +59,10 @@ type Exception struct {
 	// its str(), where it is known: the parser raises some as they are.
 	Decode *DecodeError
 
+	// Metadata, when not nil, is what the parser sets as the _metadata of a
+	// SyntaxError (_PyPegen_set_syntax_error_metadata).
+	Metadata *SyntaxMetadata
+
 	// Cause is the exception this one replaced, if any (its __context__).
 	Cause *Exception
 }
@@ -57,6 +73,42 @@ type DecodeError struct {
 	Object     string
 	Start, End int
 	Reason     string
+}
+
+// SyntaxMetadata is the _metadata of a SyntaxError that the parser raises:
+// the start of the last statement that it parsed, and the source.
+type SyntaxMetadata struct {
+	Lineno    int
+	ColOffset int
+	// Source is the source in the tokenizer's memory, when SourceSet is
+	// true; the runtime decodes it from Encoding ("" for NULL: as UTF-8),
+	// and gives None for a source that is not set or does not decode.
+	Source    string
+	SourceSet bool
+	Encoding  string
+}
+
+// Matches reports whether e is of the class typ or of a subclass of it,
+// as PyErr_GivenExceptionMatches does, for the classes that the tokenizer
+// and the parser raise and test. It is false for a nil e.
+func (e *Exception) Matches(typ string) bool {
+	if e == nil {
+		return false
+	}
+	if e.Type == typ {
+		return true
+	}
+	switch typ {
+	case "SyntaxError":
+		return e.Type == "IndentationError" || e.Type == "TabError" || e.Type == "_IncompleteInputError"
+	case "UnicodeError":
+		return e.Type == "UnicodeDecodeError" || e.Type == "UnicodeEncodeError"
+	case "ValueError":
+		return e.Type == "UnicodeError" || e.Type == "UnicodeDecodeError" || e.Type == "UnicodeEncodeError"
+	case "LookupError":
+		return e.Type == "KeyError" || e.Type == "IndexError"
+	}
+	return false
 }
 
 // Error formats the exception as str() of the exception object does: a
@@ -109,7 +161,8 @@ func Newf(typ, format string, args ...any) *Exception {
 }
 
 // WarnExplicitFunc issues a warning as PyErr_WarnExplicitObject(category,
-// msg, filename, lineno, NULL, NULL) does. It returns nil, or the exception
+// msg, filename, lineno, module, NULL) does. module is opaque to the
+// parser and compiler; the caller that supplies the callback gives it a meaning. It returns nil, or the exception
 // that the warning machinery raised instead: an exception whose Type is
 // category when a filter turns the warning into an error.
-type WarnExplicitFunc func(category, msg, filename string, lineno int) *Exception
+type WarnExplicitFunc func(category, msg, filename string, lineno int, module any) *Exception

@@ -434,7 +434,7 @@ func TestFormat(t *testing.T) {
 	for _, c := range cases {
 		st := uint32(0)
 		a := QsetStringExact(c[0], &st)
-		spec, ok := ParseFmtStr(c[1], 1)
+		spec, ok := ParseFmtStr(c[1], 1, ".", "", "")
 		if !ok {
 			t.Errorf("parse %q failed", c[1])
 			continue

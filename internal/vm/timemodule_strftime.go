@@ -1,11 +1,11 @@
 //go:build darwin
 
 // The strftime of the C library that Modules/timemodule.c of CPython
-// 3.14.6 calls, through wcsftime, on darwin: strftime.c as Apple's Libc
+// 3.15.3 calls, through wcsftime, on darwin: strftime.c as Apple's Libc
 // has it (stdtime/FreeBSD/strftime.c, tzcode's strftime with FreeBSD's
-// padding flags) in the C locale, which is CPython's LC_TIME (it sets
-// LC_CTYPE only), inside Apple's wcsftime.c (locale/FreeBSD).
-// timemodule_strftime_linux.go is linux's.
+// padding flags) in the LC_TIME locale of the run (libc_locale.go), inside
+// Apple's wcsftime.c (locale/FreeBSD). timemodule_strftime_linux.go is
+// linux's.
 //
 // orochi: the warning of YEAR_2000_NAME goes to C's stderr, the run's
 // standard error (see pylifecycle.go), not to sys.stderr.
@@ -77,7 +77,7 @@ var fmt_padding = [4][4]string{
 const YEAR_2000_NAME = "CHECK_STRFTIME_FORMATS_FOR_TWO_DIGIT_YEARS"
 
 // strftime_l formats t as format says into s, whose length is maxsize
-// (strftime_l of the C locale). It returns the number of bytes before the
+// (strftime_l of the current locale). It returns the number of bytes before the
 // terminating null it writes, or 0 when they do not fit.
 func strftime_l(ts *ThreadState, s []byte, format string, t *tm) int {
 	var p int
@@ -116,7 +116,7 @@ func strftime_l(ts *ThreadState, s []byte, format string, t *tm) int {
 // stopped. orochi: C's pointers pt and ptlim are indexes into s.
 func _fmt(ts *ThreadState, format string, t *tm, s []byte, pt, ptlim int, warnp *int) int {
 	var Ealternative, Oalternative, PadIndex int
-	tptr := &_C_time_locale
+	tptr := libc_current_locale(ts).time
 
 	for f := 0; tz_at(format, f) != 0; f++ {
 		if format[f] == '%' {
@@ -710,15 +710,22 @@ func wcsftime(ts *ThreadState, wcs []rune, format []rune, timeptr *tm) int {
 		ts.errno = time_EINVAL
 		return 0
 	}
-	dst := make([]byte, maxsize)
-	if strftime_l(ts, dst, string(sformat), timeptr) == 0 {
+	// orochi: the size that time.strftime starts with fits on the stack.
+	var dstbuf [1024]byte
+	dst := dstbuf[:]
+	if maxsize > len(dst) {
+		dst = make([]byte, maxsize)
+	}
+	size := strftime_l(ts, dst[:maxsize], string(sformat), timeptr)
+	if size == 0 {
 		return 0
 	}
-	dstp := 0 // orochi: -1 is NULL.
+	out := string(dst[:size+1]) // with the terminating null
+	dstp := 0                   // orochi: -1 is NULL.
 	n := 0
 	for n < maxsize {
 		var wc rune
-		r := libc_mbrtowc(ts, ctype, &wc, string(dst[dstp:]))
+		r := libc_mbrtowc(ts, ctype, &wc, out[dstp:])
 		if r == 0 {
 			wcs[n] = 0
 			dstp = -1

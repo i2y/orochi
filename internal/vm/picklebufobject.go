@@ -1,4 +1,4 @@
-// Translates Objects/picklebufobject.c of CPython 3.14.6: the PickleBuffer
+// Translates Objects/picklebufobject.c of CPython 3.15.3: the PickleBuffer
 // type (pickle.PickleBuffer), the wrapper for potentially out-of-band
 // buffers of pickle protocol 5.
 //

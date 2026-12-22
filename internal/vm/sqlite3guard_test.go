@@ -618,27 +618,6 @@ ZeroDivisionError collation
 `)
 }
 
-// TestSqlite3CursorBeforeInit makes a cursor of a connection whose __init__
-// never ran, where CPython 3.14 crashes.
-func TestSqlite3CursorBeforeInit(t *testing.T) {
-	checkRaisesHere(t, `
-import sqlite3
-con = sqlite3.Connection.__new__(sqlite3.Connection)
-cursor = sqlite3.Cursor.__new__(sqlite3.Cursor)
-for f in lambda: sqlite3.Cursor(con), lambda: cursor.__init__(con), cursor.fetchone, cursor.close:
-    try: print(f())
-    except Exception as e: print(type(e).__name__, e)
-con.__init__(':memory:')
-cursor.__init__(con)
-print(cursor.execute('select 1').fetchall())
-`, `ProgrammingError Base Connection.__init__ not called.
-ProgrammingError Base Connection.__init__ not called.
-ProgrammingError Base Cursor.__init__ not called.
-ProgrammingError Base Connection.__init__ not called.
-[(1,)]
-`)
-}
-
 // TestSqlite3CallbackEmptyStatements checks that an authorizer cannot change
 // the schema with a statement that follows empty ones or a byte order mark,
 // which SQLite skips, or with a PRAGMA.

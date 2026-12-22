@@ -1,6 +1,6 @@
 //go:build !orochi_nossl
 
-// Translates Modules/_ssl.c of CPython 3.14.6 on top of Go's crypto/tls.
+// Translates Modules/_ssl.c of CPython 3.15.3 on top of Go's crypto/tls.
 //
 // orochi: the TLS implementation is Go's crypto/tls, not OpenSSL. The
 // Python-visible objects, exceptions, constants and certificate decoding
@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -123,6 +121,8 @@ var PySSLErrorType *TypeObject
 func sslInitErrorType() {
 	t := exceptionType(PyExc_OSError, "ssl.SSLError", sslErrorDoc)
 	t.TpFlags |= Py_TPFLAGS_IMMUTABLETYPE
+	t.specSlots = true
+	t.TpInit, t.TpNew = nil, nil // inherited
 	t.TpStr = sslErrorStr
 	PySSLErrorType = t
 	registerStaticType(t)
@@ -238,21 +238,6 @@ func fillAndSetSSLError(ts *ThreadState, state *sslmoduleState, exc Value, errno
 		}
 	}
 	PyErr_SetObject(ts, sslErrorType(state, exc), err)
-}
-
-func setSSLErrorString(ts *ThreadState, state *sslmoduleState, exc Value, msg string, line int) {
-	fillAndSetSSLError(ts, state, exc, 1, msg, "SSL", "SSL_ERROR_SSL", -1, "", line)
-}
-
-func sslErrNoMemory(ts *ThreadState) {
-	PyErr_NoMemory(ts)
-}
-
-func sslIndexBool(v Value) int {
-	if Is(v, Py_True) {
-		return 1
-	}
-	return 0
 }
 
 // ---- RAND helpers -------------------------------------------------------
@@ -445,6 +430,10 @@ type PySSLContext struct {
 
 	alpnWire     []byte
 	cipherString string
+	// ciphersuites are the TLS 1.3 suites of set_ciphersuites, by id, in
+	// order; nil until it is called.
+	ciphersuites    []uint16
+	ciphersuitesSet bool
 
 	// certSlots are the CERT_PKEY slots of the CERT, by key type;
 	// certificates are those that have a chain and a key, which
@@ -452,7 +441,15 @@ type PySSLContext struct {
 	certSlots      []*sslCertSlot
 	certificates   []tls.Certificate
 	hasCertificate bool
-	ecdhCurve      string
+	// groupsSet is whether set_ecdh_curve or set_groups replaced the
+	// default groups of the context with groups (SSL_CTX_set1_groups).
+	groupsSet bool
+	groups    []tls.CurveID
+
+	// serverSigalgs and clientSigalgs are the lists that
+	// set_server_sigalgs and set_client_sigalgs took, nil until then.
+	serverSigalgs []tls.SignatureScheme
+	clientSigalgs []tls.SignatureScheme
 
 	// store is the X509_STORE of the SSL_CTX (sslx509store.go), with a
 	// lock of its own; securityLevel is the sec_level of its CERT, which
@@ -460,7 +457,11 @@ type PySSLContext struct {
 	store         *sslX509Store
 	securityLevel int
 
-	sniCallback    Value
+	sniCallback Value
+	// sniSet is whether sniCallback is set: OpenSSL's servername callback
+	// is installed on the SSL_CTX, which a handshake reads without the
+	// interpreter lock.
+	sniSet         atomic.Bool
 	keylogFilename Value
 	msgCallback    Value
 	keylogFile     atomic.Pointer[os.File]
@@ -493,9 +494,8 @@ func sslContextNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Di
 	case pySslVersionTLS1_2:
 		valid, fixed = true, true
 	case pySslVersionTLS1, pySslVersionTLS1_1:
-		// crypto/tls implements TLS 1.2 and TLS 1.3 only. This is the
-		// OpenSSL-without-TLS1-method behavior: the constant exists, but the
-		// protocol cannot be instantiated.
+		// orochi: TLS 1.0 and 1.1 are not implemented, as in an OpenSSL
+		// without their methods, where the constants do not exist.
 		valid = false
 	}
 	if !valid {
@@ -537,8 +537,9 @@ func sslContextNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Di
 		self.verifyMode = pySslCertNone
 	}
 	if fixed {
-		self.minVersion = pyProtoTLSv1_2
-		self.maxVersion = pyProtoTLSv1_2
+		// TLSv1_2_method: the method fixes the version, not these limits.
+		self.minVersion = pyProtoMinimumSupported
+		self.maxVersion = pyProtoMaximumSupported
 	}
 	return objv
 }
@@ -759,12 +760,12 @@ func sslContextSetECDHCurve(ts *ThreadState, self, nameV Value) Value {
 		return NULL
 	}
 	if _, ok := sslTLSGroups[name]; !ok {
-		fillAndSetSSLError(ts, ssl_get_state(ts), NULL, 0, "unknown error (0x0)", "", "", -1, "", 4659)
+		fillAndSetSSLError(ts, ssl_get_state(ts), NULL, 0, "unknown error (0x0)", "", "", -1, "", 5225)
 		return NULL
 	}
 	ctx := sslContextCast(self)
 	ctx.mu.Lock()
-	ctx.ecdhCurve = name
+	ctx.groupsSet, ctx.groups = true, []tls.CurveID{sslTLSGroups[name]}
 	ctx.mu.Unlock()
 	return Py_None
 }
@@ -820,10 +821,10 @@ func sslContextSessionStats(ts *ThreadState, self Value) Value {
 func init() {
 	PySSLMemoryBIOType = TypeObject{
 		TpName:      "_ssl.MemoryBIO",
+		specSlots:   true,
 		TpBasicsize: 32,
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE,
 		TpNew:       memoryBIONew,
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{
 			{MlName: "read", MlMeth: methFastcall(_ssl_MemoryBIO_read), MlFlags: METH_FASTCALL, MlDoc: "read($self, size=-1, /)\n--\n\nRead up to size bytes from the memory BIO.\n\nIf size is not specified, read the entire buffer.\nIf the return value is an empty bytes instance, this means either\nEOF or that no data is available. Use the \"eof\" property to\ndistinguish between the two."},
 			{MlName: "write", MlMeth: methO(_ssl_MemoryBIO_write), MlFlags: METH_O, MlDoc: "write($self, b, /)\n--\n\nWrites the bytes b into the memory BIO.\n\nReturns the number of bytes written."},
@@ -838,14 +839,18 @@ func init() {
 
 	PySSLContextType = TypeObject{
 		TpName:      "_ssl._SSLContext",
-		TpBasicsize: 72,
+		specSlots:   true,
+		TpBasicsize: 120, // sizeof(PySSLContext)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 		TpNew:       sslContextNew,
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{
 			{MlName: "_wrap_socket", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_socket), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_socket($self, /, sock, server_side, server_hostname=None, *,\n             owner=None, session=None)\n--\n\n"},
 			{MlName: "_wrap_bio", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_bio), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_bio($self, /, incoming, outgoing, server_side,\n          server_hostname=None, *, owner=None, session=None)\n--\n\n"},
 			{MlName: "set_ciphers", MlMeth: methO(_ssl__SSLContext_set_ciphers), MlFlags: METH_O, MlDoc: "set_ciphers($self, cipherlist, /)\n--\n\n"},
+			{MlName: "set_ciphersuites", MlMeth: methO(_ssl__SSLContext_set_ciphersuites), MlFlags: METH_O, MlDoc: "set_ciphersuites($self, ciphersuites, /)\n--\n\n"},
+			{MlName: "set_groups", MlMeth: methO(_ssl__SSLContext_set_groups), MlFlags: METH_O, MlDoc: "set_groups($self, grouplist, /)\n--\n\n"},
+			{MlName: "set_client_sigalgs", MlMeth: methO(_ssl__SSLContext_set_client_sigalgs), MlFlags: METH_O, MlDoc: "set_client_sigalgs($self, sigalgslist, /)\n--\n\n"},
+			{MlName: "set_server_sigalgs", MlMeth: methO(_ssl__SSLContext_set_server_sigalgs), MlFlags: METH_O, MlDoc: "set_server_sigalgs($self, sigalgslist, /)\n--\n\n"},
 			{MlName: "_set_alpn_protocols", MlMeth: methO(_ssl__SSLContext__set_alpn_protocols), MlFlags: METH_O, MlDoc: "_set_alpn_protocols($self, protos, /)\n--\n\n"},
 			{MlName: "load_cert_chain", MlMeth: methFastcallKw(_ssl__SSLContext_load_cert_chain), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "load_cert_chain($self, /, certfile, keyfile=None, password=None)\n--\n\n"},
 			{MlName: "load_dh_params", MlMeth: methO(_ssl__SSLContext_load_dh_params), MlFlags: METH_O, MlDoc: "load_dh_params($self, path, /)\n--\n\n"},
@@ -856,6 +861,7 @@ func init() {
 			{MlName: "cert_store_stats", MlMeth: methNoargs(sslContextCertStoreStats), MlFlags: METH_NOARGS, MlDoc: "cert_store_stats($self, /)\n--\n\nReturns quantities of loaded X.509 certificates.\n\nX.509 certificates with a CA extension and certificate revocation\nlists inside the context's cert store.\n\nNOTE: Certificates in a capath directory aren't loaded unless they\nhave been used at least once."},
 			{MlName: "get_ca_certs", MlMeth: methFastcallKw(_ssl__SSLContext_get_ca_certs), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "get_ca_certs($self, /, binary_form=False)\n--\n\nReturns a list of dicts with information of loaded CA certs.\n\nIf the optional argument is True, returns a DER-encoded copy of the\nCA certificate.\n\nNOTE: Certificates in a capath directory aren't loaded unless they\nhave been used at least once."},
 			{MlName: "get_ciphers", MlMeth: methNoargs(sslContextGetCiphers), MlFlags: METH_NOARGS, MlDoc: "get_ciphers($self, /)\n--\n\n"},
+			{MlName: "get_groups", MlMeth: methFastcallKw(_ssl__SSLContext_get_groups), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "get_groups($self, /, *, include_aliases=False)\n--\n\n"},
 			{MlName: "set_psk_client_callback", MlMeth: methFastcallKw(_ssl__SSLContext_set_psk_client_callback), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_psk_client_callback($self, /, callback)\n--\n\n"},
 			{MlName: "set_psk_server_callback", MlMeth: methFastcallKw(_ssl__SSLContext_set_psk_server_callback), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "set_psk_server_callback($self, /, callback, identity_hint=None)\n--\n\n"},
 		},
@@ -925,7 +931,10 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 		{"CERT_NONE", pySslCertNone}, {"CERT_OPTIONAL", pySslCertOptional}, {"CERT_REQUIRED", pySslCertRequired},
 		{"PROTOCOL_SSLv23", pySslVersionTLS}, {"PROTOCOL_TLS", pySslVersionTLS},
 		{"PROTOCOL_TLS_CLIENT", pySslVersionTLSClient}, {"PROTOCOL_TLS_SERVER", pySslVersionTLSServer},
-		{"PROTOCOL_TLSv1", pySslVersionTLS1}, {"PROTOCOL_TLSv1_1", pySslVersionTLS1_1}, {"PROTOCOL_TLSv1_2", pySslVersionTLS1_2},
+		// PROTOCOL_TLSv1 and PROTOCOL_TLSv1_1 are defined unless
+		// OPENSSL_NO_TLS1 or OPENSSL_NO_TLS1_METHOD (and the ones of TLS 1.1)
+		// are, as HAS_TLSv1 and HAS_TLSv1_1 say here.
+		{"PROTOCOL_TLSv1_2", pySslVersionTLS1_2},
 		{"PROTO_MINIMUM_SUPPORTED", pyProtoMinimumSupported},
 		{"PROTO_MAXIMUM_SUPPORTED", pyProtoMaximumSupported},
 		{"PROTO_SSLv3", pyProtoSSLv3}, {"PROTO_TLSv1", pyProtoTLSv1}, {"PROTO_TLSv1_1", pyProtoTLSv1_1},
@@ -980,7 +989,7 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 		{"HAS_SNI", true}, {"HAS_TLS_UNIQUE", true}, {"HAS_ECDH", true}, {"HAS_ALPN", true},
 		{"HAS_NPN", false}, {"HAS_SSLv2", false}, {"HAS_SSLv3", false},
 		{"HAS_TLSv1", false}, {"HAS_TLSv1_1", false}, {"HAS_TLSv1_2", true}, {"HAS_TLSv1_3", true},
-		{"HAS_PSK", false}, {"HAS_PHA", false},
+		{"HAS_PSK", false}, {"HAS_PSK_TLS13", false}, {"HAS_PHA", false},
 	}
 	for _, ent := range boolConstants {
 		v := Py_False
@@ -997,7 +1006,7 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 	if PyModule_AddStringConstant(ts, module, "OPENSSL_VERSION", "OpenSSL 3.6.4 compatible (Go crypto/tls)") < 0 ||
 		PyModule_AddStringConstant(ts, module, "_DEFAULT_CIPHERS", "@SECLEVEL=2:ECDH+AESGCM:ECDH+CHACHA20:ECDH+AES:DHE+AES:!aNULL:!eNULL:!aDSS:!SHA1:!AESCCM") < 0 ||
 		PyModule_Add(ts, module, "OPENSSL_VERSION_INFO", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(4), MakeInt(0))) < 0 ||
-		PyModule_Add(ts, module, "_OPENSSL_API_VERSION", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(3), MakeInt(0))) < 0 {
+		PyModule_Add(ts, module, "_OPENSSL_API_VERSION", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(4), MakeInt(0))) < 0 {
 		return -1
 	}
 	return 0
@@ -1014,6 +1023,7 @@ func sslBuildModuleMethods() []PyMethodDef {
 		{MlName: "RAND_bytes", MlMeth: methO(_ssl_RAND_bytes), MlFlags: METH_O, MlDoc: "RAND_bytes($module, n, /)\n--\n\nGenerate n cryptographically strong pseudo-random bytes."},
 		{MlName: "RAND_status", MlMeth: methNoargs(sslRANDStatus), MlFlags: METH_NOARGS, MlDoc: "RAND_status($module, /)\n--\n\nReturns True if the OpenSSL PRNG has been seeded with enough data and False if not.\n\nIt is necessary to seed the PRNG with RAND_add() on some platforms\nbefore using the ssl() function."},
 		{MlName: "get_default_verify_paths", MlMeth: methNoargs(sslGetDefaultVerifyPaths), MlFlags: METH_NOARGS, MlDoc: "get_default_verify_paths($module, /)\n--\n\nReturn search paths and environment vars that are used by SSLContext's set_default_verify_paths() to load default CAs.\n\nThe values are 'cert_file_env', 'cert_file', 'cert_dir_env', 'cert_dir'."},
+		{MlName: "get_sigalgs", MlMeth: methNoargs(_ssl_get_sigalgs), MlFlags: METH_NOARGS, MlDoc: "get_sigalgs($module, /)\n--\n\n"},
 	}
 	methods = append(methods, sslPlatformMethods()...)
 	return append(methods,
@@ -1033,26 +1043,4 @@ var sslmoduleDef = PyModuleDef{
 
 func PyInit__ssl(ts *ThreadState) Value {
 	return PyModule_FromDef(ts, &sslmoduleDef)
-}
-
-func sslTuple2(a, b Value) Value { return PyTuple_Pack(a, b) }
-
-func sslStringOrNone(s string, ok bool) Value {
-	if !ok {
-		return Py_None
-	}
-	return PyUnicode_FromString(s)
-}
-
-func sslParsePositiveInt(v Value) (int, error) {
-	if !PyLong_Check(v) {
-		return 0, fmt.Errorf("not int")
-	}
-	n, err := strconv.Atoi(fmt.Sprint(v))
-	_ = n
-	return 0, err
-}
-
-func sslHasTLSServerName(indicator string) bool {
-	return strings.TrimSpace(indicator) != ""
 }

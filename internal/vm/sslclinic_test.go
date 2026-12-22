@@ -21,28 +21,23 @@ package vm
 // 3.6.4), and is left out of the programs:
 //   - OPENSSL_VERSION, OPENSSL_VERSION_NUMBER, OPENSSL_VERSION_INFO and
 //     _OPENSSL_API_VERSION name the library: only their types are printed.
-//   - HAS_PHA, HAS_PSK, HAS_TLSv1 and HAS_TLSv1_1 are False: crypto/tls has no
+//   - HAS_PHA, HAS_PSK, HAS_PSK_TLS13, HAS_TLSv1 and HAS_TLSv1_1 are False: crypto/tls has no
 //     post-handshake authentication, no TLS-PSK and no TLS 1.0 or 1.1. So
 //     _SSLContext.post_handshake_auth (a read-only None, as of a build without
 //     PHA) and _SSLSocket.verify_client_post_handshake are not exercised, a call
 //     of set_psk_client_callback or set_psk_server_callback that gets past the
 //     argument parsing prints PARSED (the reference installs the callback), and
-//     the protocols PROTOCOL_TLSv1 and PROTOCOL_TLSv1_1 are not instantiated.
+//     PROTOCOL_TLSv1 and PROTOCOL_TLSv1_1 do not exist (TestSSLProtocolConstants).
 //   - get_ciphers and set_ciphers (the cipher tables of the library),
 //     get_default_verify_paths, set_default_verify_paths, load_verify_locations,
 //     get_ca_certs and cert_store_stats (the trust store) are not called.
-//   - __file__, __loader__, __spec__ of the module (_ssl is built in), and
-//     "__module__" in the __dict__ of the types (CPython's heap types keep it
-//     there, orochi's static types take it from the name).
+//   - __file__, __loader__, __spec__ of the module (_ssl is built in).
 //   - the default options of a context, SSLSession.time and random bytes: only
 //     their types are printed.
 //   - the tls-unique channel binding of a TLS 1.3 connection (crypto/tls has
 //     none): only the refused arguments of get_channel_binding are compared.
 //   - msg_callback is stored but never called: crypto/tls has no hook for the
 //     handshake messages.
-//   - del of _SSLContext.keylog_filename and of the context, owner and session of
-//     a socket crash CPython (a NULL value reaches Py_fopen and
-//     PyObject_TypeCheck), so they are not deleted.
 
 import "testing"
 
@@ -144,14 +139,13 @@ types = {
 
 const sslIntrospectSurface = `# Values that legitimately differ from OpenSSL's are not printed.
 # OPENSSL_VERSION*, _OPENSSL_API_VERSION: version of the library.
-# HAS_PHA, HAS_PSK, HAS_TLSv1, HAS_TLSv1_1: crypto/tls has no post-handshake
+# HAS_PHA, HAS_PSK, HAS_PSK_TLS13, HAS_TLSv1, HAS_TLSv1_1: crypto/tls has no post-handshake
 # authentication, no PSK, and no TLS 1.0 or 1.1.
 VERSION_DEPENDENT = {'OPENSSL_VERSION', 'OPENSSL_VERSION_NUMBER', 'OPENSSL_VERSION_INFO',
-                     '_OPENSSL_API_VERSION', 'HAS_PHA', 'HAS_PSK', 'HAS_TLSv1', 'HAS_TLSv1_1',
+                     '_OPENSSL_API_VERSION', 'HAS_PHA', 'HAS_PSK', 'HAS_PSK_TLS13', 'HAS_TLSv1', 'HAS_TLSv1_1',
                      '__file__', '__loader__', '__spec__', '__cached__', '__builtins__'}
 
-UNSAFE_DEL = {('_SSLContext', 'keylog_filename'), ('_SSLSocket', 'context'),
-              ('_SSLSocket', 'owner'), ('_SSLSocket', 'session')}
+UNSAFE_DEL = set()
 
 out('== module')
 # __file__, __loader__, __spec__, __cached__: _ssl is a built-in module of orochi, an
@@ -159,6 +153,8 @@ out('== module')
 for name in sorted(dir(_ssl)):
     if name in ('__file__', '__loader__', '__spec__', '__cached__', '__builtins__'):
         continue
+    if name in ('PROTOCOL_TLSv1', 'PROTOCOL_TLSv1_1'):
+        continue    # as HAS_TLSv1 and HAS_TLSv1_1
     v = getattr(_ssl, name)
     if name in VERSION_DEPENDENT:
         out(name, type(v).__name__)
@@ -237,12 +233,8 @@ for name in sorted(dir(_ssl)):
 
 for tname, t in types.items():
     out('== type', tname, repr(t.__doc__), t.__module__, t.__qualname__, flags(t), t.__text_signature__)
-    # '__module__' is not in the __dict__ of the static types of orochi (CPython makes
-    # these types from specs, so they keep it there); t.__module__ is compared above.
-    out('  names', sorted(k for k in vars(t) if k != '__module__'))
+    out('  names', sorted(vars(t)))
     for k in sorted(vars(t)):
-        if k == '__module__':
-            continue
         d = vars(t)[k]
         out(' ', k, type(d).__name__, repr(getattr(d, '__doc__', None)) if k != '__doc__' else repr(d),
             getattr(d, '__text_signature__', None))
@@ -616,6 +608,7 @@ sk.close()
 `
 
 func TestSSLSurfaceSameAsCPython(t *testing.T) {
+	needsOpenSSL35(t)
 	checkSameAsCPython(t, sslIntrospectPrelude+sslIntrospectSurface)
 }
 

@@ -1,5 +1,5 @@
 // Translates Objects/frameobject.c (with Objects/clinic/frameobject.c.h) of
-// CPython 3.14.6: frame objects and the FrameLocalsProxy of PEP 667, which
+// CPython 3.15.3: frame objects and the FrameLocalsProxy of PEP 667, which
 // f_locals returns for optimized frames and which writes through to their
 // fast locals; and, at the end, the functions of Python/ceval.c that return
 // the locals, globals and builtins of the running frame.
@@ -8,21 +8,16 @@
 // (framelocalsproxy_dealloc, framelocalsproxy_tp_clear,
 // framelocalsproxy_visit, frame_dealloc, frame_traverse: Go's collector),
 // add_overwritten_fast_local (reference counting: see PyFrameObject),
-// _Py_Executors_InvalidateDependency (orochi has no tier 2 executors),
-// _PyEval_SetOpcodeTrace (tracing is not translated), the critical
-// sections, and the jump analysis of the f_lineno setter: mark_stacks and
-// its helpers (the Kind enum, compatible_kind, push_value, pop_value,
-// top_of_stack, peek, stack_swap, pop_to_level, tos_char, print_stack,
-// print_stacks, compatible_stack, explain_incompatible_stack) model
-// CPython's value stack, which orochi's register bytecode does not have,
-// and only a trace function may jump, while tracing is not translated (see
-// frame_lineno_set_impl). f_lasti counts orochi's instructions, two bytes
-// each as CPython's code units, so that it indexes co_positions() and
-// co_lines() as CPython's does; the instructions are not CPython's.
+// _Py_Executors_InvalidateDependency (orochi has no tier 2 executors) and
+// the critical sections. The jump analysis of the f_lineno setter
+// (mark_stacks) finds the values that CPython's stack would have in the
+// registers of orochi's bytecode. f_lasti is the offset of a
+// code unit, as CPython's (codeunits.go).
 
 package vm
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -788,8 +783,15 @@ func PyFrame_GetLineNumber(f *PyFrameObject) int {
 	if f.fLineno > 0 {
 		return f.fLineno
 	}
+	if f.fLineno == frameNoLine {
+		return -1
+	}
 	return PyUnstable_InterpreterFrame_GetLine(f.fFrame)
 }
+
+// frameNoLine is the fLineno of a frame that has no line while
+// monitoringExceptionHandled runs its callbacks.
+const frameNoLine = -2
 
 /*[clinic input]
 @critical_section
@@ -820,7 +822,7 @@ Return the index of the last attempted instruction in the frame.
 [clinic start generated code]*/
 
 func frame_lasti_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	lasti := PyUnstable_InterpreterFrame_GetLasti(self.fFrame)
+	lasti := PyUnstable_InterpreterFrame_GetLasti(ts, self.fFrame)
 	if lasti < 0 {
 		return PyLong_FromLong(-1)
 	}
@@ -932,15 +934,10 @@ func frame_trace_opcodes_get(ts *ThreadState, self Value, closure any) Value {
 frame.f_trace_opcodes as frame_trace_opcodes
 [clinic start generated code]*/
 
-// frame_trace_opcodes_set_impl sets frame.f_trace_opcodes. orochi: C
-// then turns the INSTRUCTION event of sys.settrace's tool on or off for
-// the frame's code (_PyEval_SetOpcodeTrace of Python/legacy_tracing.c);
-// tracing is not translated, so there is nothing to turn on or off.
+// frame_trace_opcodes_set_impl sets frame.f_trace_opcodes, and turns the
+// INSTRUCTION event of sys.settrace's tool on or off for the frame's code.
 func frame_trace_opcodes_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
-	// orochi: C dereferences a NULL value (del frame.f_trace_opcodes
-	// crashes CPython 3.14.6); orochi raises the TypeError of a value
-	// that is not a bool.
-	if value.IsNULL() || !PyBool_Check(value) {
+	if !PyBool_Check(value) {
 		PyErr_SetString(ts, PyExc_TypeError,
 			"attribute value type must be bool")
 		return -1
@@ -948,46 +945,79 @@ func frame_trace_opcodes_set_impl(ts *ThreadState, self *PyFrameObject, value Va
 	if Is(value, Py_True) {
 		self.fTraceOpcodes = true
 		if !self.fTrace.IsNULL() {
-			return legacySetOpcodeTrace(ts, self, true)
+			return _PyEval_SetOpcodeTrace(ts, self, true)
 		}
 	} else {
 		self.fTraceOpcodes = false
-		return legacySetOpcodeTrace(ts, self, false)
+		return _PyEval_SetOpcodeTrace(ts, self, false)
 	}
 	return 0
 }
 
 func frame_trace_opcodes_set(ts *ThreadState, self, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"attribute 'f_trace_opcodes' of 'frame' objects cannot be deleted")
+		return -1
+	}
 	return frame_trace_opcodes_set_impl(ts, asFrame(self), value)
 }
 
 // marklines returns, for each of the len instructions of code, the line
-// that starts there, or -1.
-func marklines(code *PyCodeObject, length int) []int {
+// that starts there, or -1. orochi: the END_FOR that CPython has at the end of
+// a for loop is a part of FOR_ITER; the second result has, for the
+// instruction after the END_FOR of a loop that starts a line, the FOR_ITER.
+func marklines(code *PyCodeObject, instrs []bytecode.Instr, length int) ([]int, map[int][]int) {
 	lastLine := -1
 
 	linestarts := make([]int, length)
 	for i := 0; i < length; i++ {
 		linestarts[i] = -1
 	}
+	loops := make(map[int][]int)
+	for i, in := range instrs {
+		if in.Op != bytecode.OpForIter {
+			continue
+		}
+		at := int(in.C)
+		if at <= i {
+			// The exit of a loop that ends the body of another one is the jump
+			// back to it.
+			for j := i + 1; j < len(instrs); j++ {
+				if instrs[j].Op == bytecode.OpJumpBackward && int(instrs[j].A) == i {
+					at = j + 1
+				}
+			}
+		}
+		loops[at] = append(loops[at], i)
+	}
 
 	// orochi: C walks the address ranges of the line table
-	// (_PyLineTable_NextAddressRange); orochi's are the runs of
-	// instructions on one line of co_positions(), as co_lines() gives them.
+	// (_PyLineTable_NextAddressRange); orochi's are the instructions of
+	// co_positions().
+	//
+	// They start where a frame does: a jump cannot go to the instructions
+	// before it (the GET_ITER of a generator expression and
+	// RETURN_GENERATOR), which would iterate over the iterable again. C's
+	// jump prefers the FOR_ITER on the line of a GET_ITER, as its value
+	// stack is deeper, and runs RETURN_GENERATOR again, which its frame does
+	// not survive, when the line starts nowhere else.
 	positions := code.positions()
-	for start := 0; start < length; {
-		line := int(positions[start].Line)
-		end := start + 1
-		for end < length && int(positions[end].Line) == line {
-			end++
+	endFors := make(map[int][]int)
+	for i := int(code.coFirsttraceable); i < length; i++ {
+		// Of two loops that end at the same place, the inner one ends first.
+		for _, head := range slices.Backward(loops[i]) {
+			if line := int(positions[head].Line); line != lastLine && line != -1 {
+				endFors[i] = append(endFors[i], head)
+				lastLine = line
+			}
 		}
-		if line != lastLine && line != -1 {
-			linestarts[start] = line
+		if line := int(positions[i].Line); line != lastLine && line != -1 {
+			linestarts[i] = line
 			lastLine = line
 		}
-		start = end
 	}
-	return linestarts
+	return linestarts, endFors
 }
 
 // first_line_not_before returns the first line of lines at or after line,
@@ -1006,23 +1036,16 @@ func first_line_not_before(lines []int, length int, line int) int {
 }
 
 // jumpLiveInRegisters returns the temporary registers that the paths from
-// each instruction read before they write. It is orochi's register-form
-// counterpart of the target stack shape that CPython's mark_stacks gives
-// frame_lineno_set_impl. Exceptional edges are deliberately left out: they
-// make liveness a may-analysis of cleanup values that the future exceptional
-// path itself writes before use (the exception state of a with or finally is
-// the common case), which would reject every backward jump out of such a
-// block. Handler entries are rejected separately from the real table.
-func jumpLiveInRegisters(code *PyCodeObject, handlers bool) [][]uint64 {
-	instrs := monitoringBaseInstructions(code)
-	view := &bytecode.Code{
-		Instrs: instrs,
-		NRegs:  code.coFramesize - code.coNlocalsplus,
+// each instruction read before they write, with the edges to handlers.
+func jumpLiveInRegisters(code *PyCodeObject, handlers []bytecode.Handler) [][]uint64 {
+	if code.livenessTooLarge() {
+		return everyRegisterLive(code)
 	}
-	if handlers {
-		view.Handlers = code.coExceptiontable
-	}
-	return bytecode.LiveInRegisters(view, code.coNlocalsplus)
+	return bytecode.LiveInRegisters(&bytecode.Code{
+		Instrs:   monitoringBaseInstructions(code),
+		NRegs:    code.coFramesize - code.coNlocalsplus,
+		Handlers: handlers,
+	}, code.coNlocalsplus)
 }
 
 func jumpBitSet(bits []uint64, r int) bool {
@@ -1030,324 +1053,714 @@ func jumpBitSet(bits []uint64, r int) bool {
 	return int(word) < len(bits) && bits[word]&(uint64(1)<<(uint(r)%64)) != 0
 }
 
-func jumpLiveCount(code *PyCodeObject, bits []uint64) int {
-	n := 0
-	for r := code.coNlocalsplus; r < code.coFramesize; r++ {
-		if jumpBitSet(bits, r) {
-			n++
-		}
+/* Model the evaluation stack, to determine which jumps
+ * are safe and how many values needs to be popped.
+ * The stack is modelled by a 64 integer, treating any
+ * stack that can't fit into 64 bits as "overflowed".
+ */
+
+type jumpKind int64
+
+const (
+	jumpIterator jumpKind = 1
+	jumpExcept   jumpKind = 2
+	jumpObject   jumpKind = 3
+	jumpNull     jumpKind = 4
+	jumpLasti    jumpKind = 5
+)
+
+func compatible_kind(from, to jumpKind) bool {
+	if to == 0 {
+		return false
 	}
-	return n
+	if to == jumpObject {
+		return from != jumpNull
+	}
+	if to == jumpNull {
+		return true
+	}
+	return from == to
 }
 
-// jumpRegisterState checks that every temporary register the target depends
-// on has some value in the frame. The compiler's definite-assignment proof
-// holds only for paths from instruction zero; a jump creates another edge,
-// and without this check a temporary that the skipped code would have
-// written stays NULL until an instruction reads it as a value.
-func jumpRegisterState(code *PyCodeObject, frame *_PyInterpreterFrame, liveIn [][]uint64, target int, sourceLive []uint64, sourceSigs map[int32]uint32, copies *[2][2]int32) (int32, int, bool) {
-	if target < 0 || target >= len(liveIn) {
-		return -1, 0, false
+const (
+	jumpBitsPerBlock = 3
+
+	jumpUninitialized = -2
+	jumpOverflowed    = -1
+
+	jumpMaxStackEntries = 63 / jumpBitsPerBlock
+	jumpWillOverflow    = 1 << ((jumpMaxStackEntries - 1) * jumpBitsPerBlock)
+
+	jumpEmptyStack = 0
+)
+
+func push_value(stack int64, kind jumpKind) int64 {
+	if uint64(stack) >= jumpWillOverflow {
+		return jumpOverflowed
 	}
+	return stack<<jumpBitsPerBlock | int64(kind)
+}
+
+func pop_value(stack int64) int64 {
+	return stack >> jumpBitsPerBlock
+}
+
+func top_of_stack(stack int64) jumpKind {
+	return jumpKind(stack & (1<<jumpBitsPerBlock - 1))
+}
+
+// jumpSlot is an entry of the evaluation stack that CPython's frame has at an
+// instruction, with the register of orochi's frame that holds its value.
+type jumpSlot struct {
+	kind jumpKind
+	// reg is the register, jumpNoReg for an entry that orochi does not have (the
+	// second one of an iterator) or jumpLostReg for a value that nothing reads
+	// any more, whose register may have got another one.
+	reg int32
+	// def is the instruction that wrote a temporary value, or -1 for an entry of
+	// a block statement.
+	def int32
+	// push is the instruction where the block statement begins.
+	push int32
+	// async is set for the iterator of an async for loop.
+	async bool
+	// nullable is set for the second entry of a with statement, the self of
+	// __exit__, or NULL.
+	nullable bool
+}
+
+const (
+	jumpNoReg   = -1
+	jumpLostReg = -2
+)
+
+// jumpStacks is what mark_stacks finds: the entries that the block statements
+// around each instruction have on the stack, and which instructions are
+// reachable.
+type jumpStacks struct {
+	code   *PyCodeObject
+	instrs []bytecode.Instr
+	view   *bytecode.Code
+	blocks [][]jumpSlot
+	marked []bool
+	liveIn [][]uint64
+	// preds has the instructions before each one (temporary).
+	preds [][]int32
+	// seen has the number of the last search that came to an instruction.
+	seen     []int32
+	searches int32
+	// subjects has the subject of a match statement for the instructions where
+	// CPython has the POP_TOP of it, at the start of the body of a case.
+	subjects map[int]jumpSlot
+}
+
+// mark_stacks finds the stack of each instruction. orochi: CPython follows the
+// effect of every instruction on the stack. Here only the entries that last
+// for a block statement come from the instructions that begin and end it: the
+// iterator of a loop, the __exit__ of a with, the exception that the end of a
+// handler restores. The others are the temporary registers with a value that
+// is read later (at).
+func mark_stacks(code *PyCodeObject, instrs []bytecode.Instr) *jumpStacks {
+	n := len(instrs)
+	s := &jumpStacks{
+		code:   code,
+		instrs: instrs,
+		view:   &bytecode.Code{Instrs: instrs, NRegs: code.coStacksize},
+		blocks: make([][]jumpSlot, n),
+		marked: make([]bool, n),
+	}
+	// The edges to the handlers are left out: PUSH_EXC_INFO and the like are in
+	// the range of another handler, although they cannot raise, so what they
+	// write for it would look like a value from before. Only the end of an async
+	// for loop is a part of the normal flow.
+	var ends []bytecode.Handler
 	for _, h := range code.coExceptiontable {
-		if int(h.Target) == target {
-			return -1, 0, false
+		if h.Target >= 0 && int(h.Target) < n && instrs[h.Target].Op == bytecode.OpEndAsyncFor {
+			ends = append(ends, h)
 		}
 	}
-	live := liveIn[target]
-	liveCount := 0
-	missing := int32(-1)
-	ncopies := 0
-	if copies != nil {
-		copies[0], copies[1] = [2]int32{-1, -1}, [2]int32{-1, -1}
+	s.liveIn = jumpLiveInRegisters(code, ends)
+	if n == 0 {
+		return s
 	}
-	instrs := monitoringBaseInstructions(code)
-	var targetSigs map[int32]uint32
-	for r := code.coNlocalsplus; r < code.coFramesize && r < len(frame.localsplus); r++ {
-		if !jumpBitSet(live, r) {
-			continue
+	handlerOf := make([]int, n)
+	for i := range handlerOf {
+		handlerOf[i] = -1
+	}
+	for i, h := range code.coExceptiontable {
+		for pc := int(h.Start); pc < int(h.End) && pc < n; pc++ {
+			handlerOf[pc] = i
 		}
-		liveCount++
-		if targetSigs == nil {
-			targetSigs = jumpFirstUseSignatures(code, instrs, target, live)
+	}
+	// levels has, for the target of each handler, the entries that all the
+	// instructions which it protects have: those below its try statement.
+	levels := make(map[int][]jumpSlot)
+	s.marked[0] = true
+	todo := []int{0}
+	mark := func(pc int, stack []jumpSlot) {
+		if !s.marked[pc] {
+			s.marked[pc] = true
+			s.blocks[pc] = stack
+			todo = append(todo, pc)
+		} else if joined, changed := jumpJoin(s.blocks[pc], stack); changed {
+			s.blocks[pc] = joined
+			todo = append(todo, pc)
 		}
-		sig := targetSigs[int32(r)]
-		// Only a register live at the source holds a value of the source's
-		// state: the others hold what an earlier temporary left there,
-		// which the register compactor may give to another value.
-		if v := frame.localsplus[r]; !v.IsNULL() && jumpBitSet(sourceLive, r) && jumpCopyValueCompatible(v, sig) {
-			continue
+	}
+	for len(todo) != 0 {
+		pc := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		stack := s.blocks[pc]
+		if i := handlerOf[pc]; i >= 0 {
+			h := code.coExceptiontable[i]
+			target := int(h.Target)
+			level, ok := levels[target]
+			changed := !ok
+			if ok {
+				level, changed = jumpJoin(level, stack)
+			} else {
+				level = stack
+			}
+			if changed && target >= 0 && target < n {
+				levels[target] = level
+				next := jumpKill(level, h.Reg)
+				if h.Lasti {
+					next = append(jumpKill(next, h.Reg+1), jumpSlot{kind: jumpLasti, reg: h.Reg + 1, def: -1, push: h.Target})
+				}
+				if in := instrs[target]; in.Op == bytecode.OpPushExcInfo {
+					// PUSH_EXC_INFO puts the previous exception below the new
+					// one: the entry belongs to what the handler of the
+					// instruction itself finds.
+					next = append(jumpKill(next, in.A), jumpSlot{kind: jumpExcept, reg: in.A, def: -1, push: h.Target})
+				}
+				s.marked[target] = true
+				s.blocks[target] = next
+				todo = append(todo, target)
+			}
 		}
-		src, ok := jumpCopyForMissing(code, frame, sourceLive, sourceSigs, int32(r), sig)
-		if !ok {
-			missing = int32(r)
+		in := instrs[pc]
+		next := stack
+		if in.Op != bytecode.OpPushExcInfo {
+			_, writes := bytecode.RegEffects(s.view, in)
+			for _, r := range writes {
+				next = jumpKill(next, r)
+			}
+		}
+		exit := next // the stack where a FOR_ITER ends its loop
+		switch in.Op {
+		case bytecode.OpGetAIter:
+			next = append(next[:len(next):len(next)], jumpSlot{kind: jumpIterator, reg: in.A, def: -1, push: int32(pc), async: true})
+		case bytecode.OpForIter:
+			if i := jumpFind(next, jumpIterator, in.B); i >= 0 {
+				exit = next[:i]
+			}
+			next = jumpPushIterator(exit, in.B, pc)
+		case bytecode.OpEndAsyncFor:
+			for i := len(next) - 1; i >= 0; i-- {
+				if next[i].async {
+					next = next[:i]
+					break
+				}
+			}
+		case bytecode.OpLoadSpecial:
+			if in.C == SPECIAL___EXIT__ || in.C == SPECIAL___AEXIT__ {
+				next = append(next[:len(next):len(next)], jumpSlot{kind: jumpObject, reg: in.A, def: -1, push: int32(pc)},
+					jumpSlot{kind: jumpObject, reg: in.A + 1, def: -1, push: int32(pc), nullable: true})
+			}
+		case bytecode.OpCall:
+			// The call of __exit__ at the end of a with.
+			if i := jumpFind(stack, jumpObject, in.B); i >= 0 {
+				next = next[:i]
+			}
+		case bytecode.OpLoadNull:
+			// POP_ITER, where a break or return has it in the code.
+			if i := jumpFind(stack, jumpIterator, in.A); i >= 0 {
+				next = next[:i]
+			}
+		case bytecode.OpPopExcept:
+			for i := len(next) - 1; i >= 0; i-- {
+				if next[i].kind == jumpExcept {
+					next = next[:i]
+					break
+				}
+			}
+			if i := len(next) - 3; i >= 0 && next[i+1].nullable && next[i+2].kind == jumpLasti {
+				// The end of a with whose __exit__ has swallowed the exception.
+				next = next[:i]
+			}
+		}
+		jumpSuccessors(instrs, pc, func(x int32) {
+			if in.Op == bytecode.OpForIter && x == in.C {
+				mark(int(x), exit)
+			} else {
+				mark(int(x), next)
+			}
+		})
+	}
+	s.findSubjects()
+	return s
+}
+
+// jumpJoin returns the entries that two stacks of the same instruction have in
+// common, and whether they are not all of a. A loop that break leaves has its
+// iterator on the stack of one of them only.
+func jumpJoin(a, b []jumpSlot) ([]jumpSlot, bool) {
+	n := 0
+	lost := false
+	for n < len(a) && n < len(b) && a[n].kind == b[n].kind && a[n].async == b[n].async {
+		if a[n].reg != b[n].reg {
+			if a[n].reg != jumpLostReg && b[n].reg != jumpLostReg {
+				break
+			}
+			lost = lost || a[n].reg != jumpLostReg
+		}
+		n++
+	}
+	if !lost {
+		return a[:n:n], n < len(a)
+	}
+	joined := slices.Clone(a[:n])
+	for i := range joined {
+		if b[i].reg == jumpLostReg {
+			joined[i].reg = jumpLostReg
+		}
+	}
+	return joined, true
+}
+
+// jumpKill returns stack with the entry in register r, which gets another
+// value, lost.
+func jumpKill(stack []jumpSlot, r int32) []jumpSlot {
+	for i := range stack {
+		if stack[i].reg == r {
+			stack = slices.Clone(stack)
+			stack[i].reg = jumpLostReg
 			break
 		}
-		if copies != nil && ncopies < len(copies) {
-			copies[ncopies] = [2]int32{int32(r), src}
-		}
-		ncopies++
 	}
-	return missing, liveCount, missing < 0 && ncopies < 3
+	return stack[:len(stack):len(stack)]
 }
 
-// jumpFirstUseSignatures classifies each live register by the operation and
-// read position of its first use after pc. It is a small register analogue
-// of the value kinds of CPython's modeled stack: an iterator is first read
-// by OpForIter, the bound exit of a with by its cleanup Call, an exception
-// by the exception operations, and so on. The scan wraps once for values
-// live around a backward edge.
-func jumpFirstUseSignatures(code *PyCodeObject, instrs []bytecode.Instr, pc int, bits []uint64) map[int32]uint32 {
-	view := &bytecode.Code{Instrs: instrs, NRegs: code.coStacksize}
-	sigs := make(map[int32]uint32)
-	n := len(instrs)
-	for head := 0; head < pc && head < n; head++ {
-		// In the body of a for loop the register of the iterator is that,
-		// although the scan finds the next use of the register behind the loop
-		// first, where it can hold another temporary.
-		if in := instrs[head]; in.Op == bytecode.OpForIter && pc < int(in.C) && jumpBitSet(bits, int(in.B)) {
-			sigs[in.B] = uint32(in.Op)<<8 | 1
+func jumpFind(stack []jumpSlot, kind jumpKind, r int32) int {
+	return slices.IndexFunc(stack, func(s jumpSlot) bool { return s.kind == kind && s.reg == r })
+}
+
+// jumpPushIterator pushes what GET_ITER does: the iterator and the entry for
+// the index of a list or tuple, which orochi has in the iterator.
+func jumpPushIterator(stack []jumpSlot, r int32, pc int) []jumpSlot {
+	return append(stack[:len(stack):len(stack)], jumpSlot{kind: jumpIterator, reg: r, def: -1, push: int32(pc)},
+		jumpSlot{kind: jumpIterator, reg: jumpNoReg, def: -1, push: int32(pc)})
+}
+
+// at returns the entries of the stack at the instruction at pc: those of the
+// block statements and the temporary values that are read later.
+func (s *jumpStacks) at(pc int) []jumpSlot {
+	stack := s.blocks[pc]
+	switch in := s.instrs[pc]; in.Op {
+	case bytecode.OpForIter:
+		if jumpFind(stack, jumpIterator, in.B) < 0 {
+			stack = jumpPushIterator(stack, in.B, pc)
+		}
+	case bytecode.OpPushExcInfo:
+		stack = stack[:max(len(stack)-1, 0)]
+	}
+	var temps []jumpSlot
+	for r := s.code.coNlocalsplus; r < s.code.coFramesize; r++ {
+		if s.live(pc, r, stack) {
+			temps = append(temps, s.temporary(pc, int32(r)))
 		}
 	}
-	for step := 1; step <= n; step++ {
-		at := (pc + step) % n
-		reads, _ := bytecode.RegEffects(view, instrs[at])
-		for pos, r := range reads {
-			if r < 0 || !jumpBitSet(bits, int(r)) {
+	if t, ok := s.subjects[pc]; ok {
+		temps = append(temps, t)
+	}
+	// The values were pushed in the order of the code. The register compactor
+	// does not keep it. A comprehension puts what it iterates over above the
+	// variables that it saves and its result.
+	slices.SortStableFunc(temps, func(a, b jumpSlot) int { return cmp.Compare(a.def, b.def) })
+	if i := slices.IndexFunc(temps, func(t jumpSlot) bool {
+		op, _, ok := s.firstUse(pc, t.reg, false)
+		return ok && op == bytecode.OpGetIter
+	}); i >= 0 {
+		t := temps[i]
+		temps = append(slices.Delete(temps, i, i+1), t)
+	}
+	stack = slices.Clone(stack)
+	n := 0 // where the next one belongs at the earliest
+	for _, t := range temps {
+		// A comprehension begins above the values of the expression around it,
+		// but the exception of a handler is above the previous one.
+		for n < len(stack) && (t.reg < 0 || stack[n].def >= 0 || stack[n].push == t.def || !jumpBitSet(s.liveIn[stack[n].push], int(t.reg)) ||
+			s.temporary(int(stack[n].push), t.reg).def != t.def) {
+			n++
+		}
+		slots := s.withSend(pc, t)
+		stack = slices.Insert(stack, n, slots...)
+		n += len(slots)
+	}
+	return stack
+}
+
+// withSend returns the entries for the temporary value t: with those that
+// CPython has beside it, and orochi has not, while an await or a yield from
+// runs. SEND has an entry between what it sends to and the value: NULL for
+// an await, the second one of an iterator for a yield from. CLEANUP_THROW has
+// all three below the exception.
+func (s *jumpStacks) withSend(pc int, t jumpSlot) []jumpSlot {
+	if in := s.instrs[pc]; in.Op == bytecode.OpCleanupThrow && t.reg == in.B {
+		for _, h := range s.code.coExceptiontable {
+			// The SEND is before the YIELD_VALUE that the handler is for.
+			if send := int(h.Start) - 1; int(h.Target) == pc && send >= 0 && s.instrs[send].Op == bytecode.OpSend {
+				below := s.withSend(send, s.temporary(send, s.instrs[send].B))
+				for i := range below {
+					below[i].reg = jumpNoReg
+				}
+				return append(below, jumpSlot{kind: jumpObject, reg: jumpNoReg, def: -1}, t)
+			}
+		}
+	}
+	if t.kind == jumpObject && t.def >= 0 && t.reg >= 0 {
+		switch s.instrs[t.def].Op {
+		case bytecode.OpGetAwaitable, bytecode.OpGetANext:
+			return []jumpSlot{t, {kind: jumpNull, reg: jumpNoReg, def: -1}}
+		case bytecode.OpGetYieldFromIter:
+			t.kind = jumpIterator
+			return []jumpSlot{t, {kind: jumpIterator, reg: jumpNoReg, def: -1}}
+		}
+	}
+	return []jumpSlot{t}
+}
+
+// live reports whether register r has a value that is read after pc and that is
+// not one of the stack's.
+func (s *jumpStacks) live(pc, r int, stack []jumpSlot) bool {
+	return jumpBitSet(s.liveIn[pc], r) && !slices.ContainsFunc(stack, func(e jumpSlot) bool { return e.reg == int32(r) })
+}
+
+// findSubjects finds the bodies of the cases of match statements. The subject
+// is read again where the pattern does not match and not where it does. (The
+// two paths of a condition in an expression meet before the next line.)
+func (s *jumpStacks) findSubjects() {
+	s.subjects = make(map[int]jumpSlot)
+	positions := s.code.positions()
+	for j, in := range s.instrs {
+		switch in.Op {
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		default:
+			continue
+		}
+		if j+1 >= len(s.instrs) || in.B < 0 || int(in.B) >= len(s.instrs) {
+			continue
+		}
+		for r := s.code.coNlocalsplus; r < s.code.coFramesize; r++ {
+			if s.instrs[in.B].Op == bytecode.OpNop && positions[in.B].Line == positions[j].Line && int32(r) != in.A &&
+				s.live(j+1, r, s.blocks[j+1]) && !jumpBitSet(s.liveIn[in.B], r) {
+				// The POP_TOP after the last case, on the line of its pattern.
+				if subject := s.temporary(j+1, int32(r)); subject.kind == jumpObject {
+					s.subjects[int(in.B)] = subject
+				}
+			}
+			if int32(r) == in.A || !s.live(int(in.B), r, s.blocks[in.B]) {
 				continue
 			}
-			if _, ok := sigs[r]; !ok {
-				if pos > 62 {
-					pos = 62
+			subject := s.temporary(int(in.B), int32(r))
+			if subject.kind != jumpObject {
+				continue
+			}
+			for pc := j + 1; pc < len(s.instrs) && pc != int(in.B); pc++ {
+				if line := positions[pc].Line; line != positions[j].Line && line != -1 {
+					if !jumpBitSet(s.liveIn[pc], r) {
+						s.subjects[pc] = subject
+					}
+					break
 				}
-				sigs[r] = uint32(instrs[at].Op)<<8 | uint32(pos+1)
+				if _, writes := bytecode.RegEffects(s.view, s.instrs[pc]); slices.Contains(writes, int32(r)) {
+					subject.reg = jumpLostReg
+				}
+				falls := false
+				jumpSuccessors(s.instrs, pc, func(x int32) { falls = falls || int(x) == pc+1 })
+				if !falls {
+					break
+				}
 			}
 		}
-		if len(sigs) == jumpBitCount(bits) {
+	}
+}
+
+// temporary returns the entry for the value in register r before the
+// instruction at pc, with the instruction that has written it, or the handler
+// that begins with it. Where several paths meet, all of them have written the
+// same kind.
+func (s *jumpStacks) temporary(pc int, r int32) jumpSlot {
+	return s.temporaryAfter(pc, r, 0)
+}
+
+// temporaryAfter is temporary for a value that moves instructions have copied
+// from one temporary register to another. Two registers that a loop swaps have
+// no first copy.
+func (s *jumpStacks) temporaryAfter(pc int, r int32, moves int) jumpSlot {
+	if s.preds == nil {
+		s.preds = make([][]int32, len(s.instrs))
+		for i := range s.instrs {
+			jumpSuccessors(s.instrs, i, func(x int32) { s.preds[x] = append(s.preds[x], int32(i)) })
+		}
+	}
+	locals := int32(s.code.coNlocalsplus)
+	visit := s.search()
+	visit(int32(pc))
+	queue := []int{pc}
+	for len(queue) != 0 {
+		at := queue[0]
+		queue = queue[1:]
+		for _, h := range s.code.coExceptiontable {
+			if int(h.Target) != at {
+				continue
+			}
+			if h.Reg == r {
+				return jumpSlot{kind: jumpExcept, reg: r, def: int32(at)}
+			}
+			if h.Lasti && h.Reg+1 == r {
+				return jumpSlot{kind: jumpLasti, reg: r, def: int32(at)}
+			}
+			if visit(h.Start) {
+				queue = append(queue, int(h.Start))
+			}
+		}
+		for _, x := range s.preds[at] {
+			in := s.instrs[x]
+			_, writes := bytecode.RegEffects(s.view, in)
+			if slices.Contains(writes, r) {
+				kind := jumpObject
+				switch {
+				case in.Op == bytecode.OpMove && in.B >= locals:
+					if moves < 100 {
+						kind = s.temporaryAfter(int(x), in.B, moves+1).kind
+					}
+				case in.Op == bytecode.OpLoadNull,
+					r == in.A+1 && (in.Op == bytecode.OpLoadMethod || in.Op == bytecode.OpLoadSuperAttr):
+					kind = jumpNull
+				case r == in.A+1 && in.Op == bytecode.OpCheckEgMatch:
+					// The rest takes the place of the exception.
+					kind = jumpExcept
+				}
+				return jumpSlot{kind: kind, reg: r, def: x}
+			}
+			if visit(x) {
+				queue = append(queue, int(x))
+			}
+		}
+	}
+	return jumpSlot{kind: jumpObject, reg: r, def: -1}
+}
+
+// search starts a search of the instructions. The result marks an instruction
+// and reports whether the search comes to it for the first time.
+func (s *jumpStacks) search() func(pc int32) bool {
+	if s.seen == nil {
+		s.seen = make([]int32, len(s.instrs))
+	}
+	s.searches++
+	number := s.searches
+	return func(pc int32) bool {
+		if s.seen[pc] == number {
+			return false
+		}
+		s.seen[pc] = number
+		return true
+	}
+}
+
+// jumpSuccessors calls add with the instructions that can run after the one at
+// pc when it raises no exception.
+func jumpSuccessors(instrs []bytecode.Instr, pc int, add func(int32)) {
+	target, falls := int32(-1), true
+	switch in := instrs[pc]; in.Op {
+	case bytecode.OpJump, bytecode.OpJumpBackward:
+		target, falls = in.A, false
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		target = in.B
+	case bytecode.OpForIter, bytecode.OpSend:
+		target = in.C
+	case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
+		falls = false
+	}
+	if target >= 0 && int(target) < len(instrs) {
+		add(target)
+	}
+	if falls && pc+1 < len(instrs) {
+		add(int32(pc + 1))
+	}
+}
+
+// jumpModel returns the integer that models a stack in CPython. orochi: the
+// stack_swap of CPython 3.15.3 returns a Kind, so a SWAP cuts a stack of more
+// than ten entries to 32 bits, and what CPython finds for the instructions
+// after it (the body of a comprehension in the arguments of nested calls in a
+// loop) is not their stack: it refuses some jumps, and allows others that
+// lose values. orochi goes by the whole stack.
+func jumpModel(slots []jumpSlot) int64 {
+	stack := int64(jumpEmptyStack)
+	for _, s := range slots {
+		if stack = push_value(stack, s.kind); stack == jumpOverflowed {
 			break
 		}
 	}
-	return sigs
+	return stack
 }
 
-func jumpBitCount(bits []uint64) int {
-	n := 0
-	for _, w := range bits {
-		for w != 0 {
-			w &= w - 1
-			n++
+func compatible_stack(from_stack, to_stack int64) bool {
+	if from_stack < 0 || to_stack < 0 {
+		return false
+	}
+	for from_stack > to_stack {
+		from_stack = pop_value(from_stack)
+	}
+	for from_stack != 0 {
+		from_top := top_of_stack(from_stack)
+		to_top := top_of_stack(to_stack)
+		if !compatible_kind(from_top, to_top) {
+			return false
+		}
+		from_stack = pop_value(from_stack)
+		to_stack = pop_value(to_stack)
+	}
+	return to_stack == 0
+}
+
+func explain_incompatible_stack(to_stack int64) string {
+	if to_stack == jumpOverflowed {
+		return "stack is too deep to analyze"
+	}
+	if to_stack == jumpUninitialized {
+		return "can't jump into an exception handler, or code may be unreachable"
+	}
+	switch top_of_stack(to_stack) {
+	case jumpExcept:
+		return "can't jump into an 'except' block as there's no exception"
+	case jumpLasti:
+		return "can't jump into a re-raising block as there's no location"
+	case jumpIterator:
+		return "can't jump into the body of a for loop"
+	}
+	return "incompatible stacks"
+}
+
+// jumpMove is a value that a jump puts in a register.
+type jumpMove struct {
+	reg int32
+	val Value
+}
+
+// moves returns the values that a jump from an instruction with the stack from
+// to the one at pc with the stack to takes along: the entries that remain on
+// CPython's stack, which can be in other registers there. It reports false
+// when orochi does not have one of them any more, or has it for an operation
+// that takes a value of another type (CPython would crash).
+func (s *jumpStacks) moves(frame *_PyInterpreterFrame, from, to []jumpSlot, pc int) ([]jumpMove, bool) {
+	var moves []jumpMove
+	for i, t := range to {
+		if t.reg < 0 {
+			continue
+		}
+		f := from[i]
+		v := NULL
+		if f.reg >= 0 {
+			v = frame.localsplus[f.reg]
+		}
+		switch {
+		case f.reg == t.reg && f.def == t.def:
+			// The same value.
+			if v.IsNULL() && t.kind != jumpNull && !t.nullable {
+				return nil, false
+			}
+			continue
+		case v.IsNULL():
+			if t.kind != jumpNull && !t.nullable {
+				return nil, false
+			}
+		case f.async != t.async:
+			return nil, false
+		case !s.fits(v, pc, t.reg):
+			return nil, false
+		}
+		moves = append(moves, jumpMove{t.reg, v})
+	}
+	return moves, true
+}
+
+// fits reports whether the operation that reads register r first, on the paths
+// from pc, can take v. Most Python values are type-checked by their consumer,
+// but these operations rely on the code around them, as CPython's do.
+func (s *jumpStacks) fits(v Value, pc int, r int32) bool {
+	op, pos, ok := s.firstUse(pc, r, false)
+	if !ok {
+		if op, pos, ok = s.firstUse(pc, r, true); !ok {
+			return true
 		}
 	}
-	return n
-}
-
-// jumpCopyValueCompatible enforces the operand invariants that register
-// operations rely on. Most Python values are type-checked by their consumer,
-// but exception registers are sometimes restored into the thread's exception
-// state before a later raise normalizes them; copying an arbitrary object
-// there would be a Go-level type confusion rather than a Python TypeError.
-func jumpCopyValueCompatible(v Value, sig uint32) bool {
-	op := bytecode.Op(sig >> 8)
-	pos := int(sig&0xff) - 1
 	isExceptionOrNone := PyExceptionInstance_Check(v) || Is(v, Py_None)
 	switch op {
-	case bytecode.OpForIter:
-		// What the register holds outside the loop is not its iterator.
-		return PyIter_Check(v)
 	case bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCleanupThrow:
 		return pos == 0 && isExceptionOrNone
-	case bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:
+	case bytecode.OpCheckExcMatch:
 		return pos != 0 || PyExceptionInstance_Check(v)
+	case bytecode.OpCheckEgMatch:
+		return pos != 0 || isExceptionOrNone
 	case bytecode.OpWithExceptStart:
 		return pos != 2 || isExceptionOrNone
 	case bytecode.OpEndAsyncFor:
 		return pos != 0 || isExceptionOrNone
 	case bytecode.OpReraise:
-		if pos == 0 {
-			return isExceptionOrNone
-		}
-		if pos == 1 {
-			return PyLong_Check(v)
-		}
+		return pos == 0 && isExceptionOrNone || pos == 1 && PyLong_Check(v)
+	case bytecode.OpListAppend, bytecode.OpListExtend:
+		return pos != 0 || PyList_Check(v)
+	case bytecode.OpSetAdd, bytecode.OpSetUpdate:
+		return pos != 0 || PySet_Check(v)
+	case bytecode.OpMapAdd, bytecode.OpDictUpdate, bytecode.OpDictMerge:
+		return pos != 0 || PyDict_Check(v)
+	case bytecode.OpCallEx:
+		return pos < 2 || pos == 2 && PyTuple_Check(v) || pos == 3 && PyDict_Check(v)
+	case bytecode.OpMatchKeys:
+		return pos != 1 || PyTuple_Check(v)
+	case bytecode.OpCallKw, bytecode.OpMakeFunction, bytecode.OpBuildTemplate, bytecode.OpIntrinsic2, bytecode.OpImportName:
+		return false
 	}
 	return true
 }
 
-// jumpCopyForMissing finds a still-live source value of the same first-use
-// shape for a missing target input. This is the register allocation's
-// counterpart of CPython's positional stack compatibility: two adjacent with
-// or except blocks, for example, use different registers for values that
-// occupy the same stack position.
-func jumpCopyForMissing(code *PyCodeObject, frame *_PyInterpreterFrame, sourceLive []uint64, sourceSigs map[int32]uint32, missing int32, missingSig uint32) (int32, bool) {
-	for r := code.coNlocalsplus; r < code.coFramesize && r < len(frame.localsplus); r++ {
-		if int32(r) == missing || !jumpBitSet(sourceLive, r) || frame.localsplus[r].IsNULL() {
-			continue
-		}
-		if sourceSigs[int32(r)] == missingSig && jumpCopyValueCompatible(frame.localsplus[r], missingSig) {
-			return int32(r), true
-		}
-	}
-	return -1, false
-}
-
-// jumpForHead returns the OpForIter of the innermost for loop whose body pc
-// is in, or -1. The loop-exit operand of OpForIter delimits the body.
-func jumpForHead(instrs []bytecode.Instr, pc int) int {
-	best := -1
-	for head, in := range instrs {
-		if in.Op != bytecode.OpForIter {
-			continue
-		}
-		exit := int(in.C)
-		if head < pc && pc < exit && head > best {
-			best = head
+// firstUse returns the operation and read position of the use of register r
+// that is the fewest instructions after pc, with or without the edges to the
+// exception handlers. The register compactor gives a register to several
+// values, so the paths end where it is written.
+func (s *jumpStacks) firstUse(pc int, r int32, handlers bool) (bytecode.Op, int, bool) {
+	visit := s.search()
+	visit(int32(pc))
+	queue := []int{pc}
+	add := func(x int32) {
+		if x >= 0 && int(x) < len(s.instrs) && visit(x) {
+			queue = append(queue, int(x))
 		}
 	}
-	// An async for is a backward jump to the instruction after its GET_AITER;
-	// its iterator is as much an implicit loop input as FOR_ITER's.
-	for head, in := range instrs {
-		if in.Op != bytecode.OpGetAIter || head+1 >= len(instrs) {
-			continue
+	for len(queue) != 0 {
+		at := queue[0]
+		queue = queue[1:]
+		in := s.instrs[at]
+		reads, writes := bytecode.RegEffects(s.view, in)
+		if pos := slices.Index(reads, r); pos >= 0 {
+			return in.Op, pos, true
 		}
-		start := head + 1
-		for tail, x := range instrs[start:] {
-			if (x.Op == bytecode.OpJump || x.Op == bytecode.OpJumpBackward) && int(x.A) == start {
-				end := start + tail
-				if start <= pc && pc < end && head > best {
-					best = head
+		if handlers {
+			for _, h := range s.code.coExceptiontable {
+				if int(h.Start) <= at && at < int(h.End) && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
+					add(h.Target)
 				}
 			}
 		}
-	}
-	return best
-}
-
-// jumpNormalSuccessors returns the successors of pc when no exception is
-// raised. It is the control-flow model of jumpNormallyReachable.
-func jumpNormalSuccessors(instrs []bytecode.Instr, pc int) []int {
-	if pc < 0 || pc >= len(instrs) {
-		return nil
-	}
-	in := instrs[pc]
-	var succ []int
-	add := func(x int32) {
-		if x >= 0 && int(x) < len(instrs) {
-			succ = append(succ, int(x))
-		}
-	}
-	fall := true
-	switch in.Op {
-	case bytecode.OpJump, bytecode.OpJumpBackward:
-		add(in.A)
-		fall = false
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		add(in.B)
-	case bytecode.OpForIter, bytecode.OpSend:
-		add(in.C)
-	case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
-		fall = false
-	}
-	if fall {
-		add(int32(pc + 1))
-	}
-	return succ
-}
-
-// jumpNormallyReachable marks the instructions reachable from the entry of
-// instrs without an exception edge. Except and cleanup prologues are
-// unreachable in this graph even when their continuation is shared with the
-// normal path.
-func jumpNormallyReachable(instrs []bytecode.Instr) []bool {
-	reach := make([]bool, len(instrs))
-	if len(instrs) == 0 {
-		return reach
-	}
-	reach[0] = true
-	queue := []int{0}
-	// END_ASYNC_FOR is reached on the exceptional edge that reports
-	// StopAsyncIteration, but its fallthrough is the normal exit of the loop.
-	// Treating the whole continuation as exception-only would reject legal
-	// jumps out of async loops.
-	for pc, in := range instrs {
-		if in.Op == bytecode.OpEndAsyncFor && !reach[pc] {
-			reach[pc] = true
-			queue = append(queue, pc)
-		}
-	}
-	for len(queue) != 0 {
-		pc := queue[0]
-		queue = queue[1:]
-		for _, next := range jumpNormalSuccessors(instrs, pc) {
-			if !reach[next] {
-				reach[next] = true
-				queue = append(queue, next)
-			}
-		}
-	}
-	return reach
-}
-
-// jumpIncompatibleMessage chooses CPython's explanation for the closest
-// register-form restriction.
-func jumpIncompatibleMessage(code *PyCodeObject, instrs []bytecode.Instr, reach []bool, source, target int, missing int32) string {
-	sourceFor := jumpForHead(instrs, source)
-	targetFor := jumpForHead(instrs, target)
-	if targetFor >= 0 && targetFor != sourceFor {
-		return "can't jump into the body of a for loop"
-	}
-	if target >= 0 && target < len(reach) && !reach[target] {
-		return "can't jump into an 'except' block as there's no exception"
-	}
-	for _, h := range code.coExceptiontable {
-		if missing == h.Reg && jumpHandlerValueReaches(code, instrs, h.Target, missing, target) {
-			return "can't jump into an 'except' block as there's no exception"
-		}
-		if h.Lasti && missing == h.Reg+1 && jumpHandlerValueReaches(code, instrs, h.Target, missing, target) {
-			return "can't jump into a re-raising block as there's no location"
-		}
-	}
-	return "incompatible stacks"
-}
-
-// jumpHandlerValueReaches reports whether the value that the edge into the
-// handler at entry writes to the register r (the exception, or the location
-// to re-raise at) is what r holds at target: whether a path from entry
-// reaches target without writing r. The register compactor gives a
-// handler's entry registers to the body's temporaries too, such as the
-// bound exit of a with, so the register alone does not tell CPython's kind
-// of the value that the target lacks.
-func jumpHandlerValueReaches(code *PyCodeObject, instrs []bytecode.Instr, entry int32, r int32, target int) bool {
-	if entry < 0 || int(entry) >= len(instrs) || target < 0 || target >= len(instrs) {
-		return false
-	}
-	view := &bytecode.Code{Instrs: instrs, NRegs: code.coStacksize}
-	seen := make([]bool, len(instrs))
-	seen[entry] = true
-	queue := []int{int(entry)}
-	for len(queue) != 0 {
-		pc := queue[0]
-		queue = queue[1:]
-		if pc == target {
-			return true
-		}
-		_, writes := bytecode.RegEffects(view, instrs[pc])
 		if slices.Contains(writes, r) {
 			continue
 		}
-		next := jumpNormalSuccessors(instrs, pc)
-		for _, h := range code.coExceptiontable {
-			if int(h.Start) <= pc && pc < int(h.End) && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
-				next = append(next, int(h.Target))
-			}
-		}
-		for _, x := range next {
-			if x >= 0 && x < len(instrs) && !seen[x] {
-				seen[x] = true
-				queue = append(queue, x)
-			}
-		}
+		jumpSuccessors(s.instrs, at, add)
 	}
-	return false
+	return 0, 0, false
 }
 
 // frame_is_suspended reports whether frame is the frame of a suspended
@@ -1355,7 +1768,7 @@ func jumpHandlerValueReaches(code *PyCodeObject, instrs []bytecode.Instr, entry 
 func frame_is_suspended(frame *PyFrameObject) bool {
 	if frame.fFrame.owner == FRAME_OWNED_BY_GENERATOR {
 		gen := _PyGen_GetGeneratorFromFrame(frame.fFrame)
-		return FRAME_STATE_SUSPENDED(gen.giFrameState)
+		return gen == nil || FRAME_STATE_SUSPENDED(gen.giFrameState)
 	}
 	return false
 }
@@ -1382,10 +1795,6 @@ frame.f_lineno as frame_lineno
 
 func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
 	code := _PyFrame_GetCode(self.fFrame)
-	if value.IsNULL() {
-		PyErr_SetString(ts, PyExc_AttributeError, "cannot delete attribute")
-		return -1
-	}
 	/* f_lineno must be an integer. */
 	if !PyLong_CheckExact(value) {
 		PyErr_SetString(ts, PyExc_ValueError,
@@ -1469,7 +1878,8 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	/* PyCode_NewWithPosOnlyArgs limits co_code to be under INT_MAX so this
 	 * should never overflow. */
 	length := len(code.code)
-	lines := marklines(code, length)
+	instrs := monitoringBaseInstructions(code)
+	lines, endFors := marklines(code, instrs, length)
 
 	newLineno = first_line_not_before(lines, length, newLineno)
 	if newLineno < 0 {
@@ -1479,91 +1889,75 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		return -1
 	}
 
-	// orochi's register bytecode has no value stack whose shape mark_stacks
-	// could compare. Its analogue is the set of temporary registers live into
-	// the target: those are the values the skipped edge into the instruction
-	// must already supply. Scan every start of the selected line and use the
-	// compatible target with the most live inputs, as CPython uses the
-	// compatible target with the deepest stack.
-	instrs := monitoringBaseInstructions(code)
-	// The exceptional edges of the exception table matter where the source's
-	// registers are concerned: an async-for loop, for example, reaches its
-	// outer state only through the exception edge of its completion, and a
-	// register that is live along it is genuinely set. For the target they
-	// would only reject good jumps: execution reaches the target normally,
-	// and the compiler keeps exception-machinery registers live into shared
-	// cleanup blocks that write them before any normal use.
-	liveIn := jumpLiveInRegisters(code, false)
-	sourceLiveIn := jumpLiveInRegisters(code, true)
-	reach := jumpNormallyReachable(instrs)
-	sourcePC := self.fFrame.instrPtr
-	sourceLive := 0
-	var sourceBits []uint64
-	var sourceSigs map[int32]uint32
-	if sourcePC >= 0 && sourcePC < len(sourceLiveIn) {
-		sourceBits = sourceLiveIn[sourcePC]
-		sourceLive = jumpLiveCount(code, sourceBits)
-		sourceSigs = jumpFirstUseSignatures(code, instrs, sourcePC, sourceBits)
+	if code.livenessTooLarge() {
+		// orochi: mark_stacks needs to know which registers are live.
+		PyErr_SetString(ts, PyExc_ValueError, "stack to deep to analyze")
+		return -1
 	}
-	bestPC := -1
-	bestMatch := false
+	stacks := mark_stacks(code, instrs)
+
+	bestStack := int64(jumpOverflowed)
+	bestAddr, bestDepth := -1, 0
+	var bestMoves []jumpMove
+	startStack := int64(jumpUninitialized)
+	var startSlots []jumpSlot
+	lasti := self.fFrame.instrPtr
+	if lasti >= 0 && lasti < len(stacks.marked) && stacks.marked[lasti] {
+		startSlots = stacks.at(lasti)
+		startStack = jumpModel(startSlots)
+	}
 	err := -1
 	msg := "cannot find bytecode for specified line"
-	missing := int32(-1)
-	for pc, line := range lines {
-		if line != newLineno {
-			continue
+	consider := func(target []jumpSlot, marked bool, addr int) {
+		targetStack := int64(jumpUninitialized)
+		if marked {
+			targetStack = jumpModel(target)
 		}
-		missingPC, liveCount, ok := jumpRegisterState(code, self.fFrame, liveIn, pc, sourceBits, sourceSigs, nil)
-		if ok && sourcePC >= 0 && sourcePC < len(reach) && pc < len(reach) && reach[sourcePC] && !reach[pc] {
-			ok = false
-			missingPC = -3
-		}
-		if ok && liveCount > sourceLive {
-			ok = false
-			missingPC = -2
-		}
-		if ok {
-			err = 0
-			// The compiler duplicates finally and cleanup blocks for their
-			// normal and exceptional paths. Both copies often compile a line,
-			// and only the copy on the source's own path carries the state the
-			// jump must preserve (such as the exception a finally re-raises).
-			// Prefer the candidate of the source's reachability kind.
-			match := pc < len(reach) && sourcePC >= 0 && sourcePC < len(reach) && reach[pc] == reach[sourcePC]
-			// Unlike CPython, which can pop its value stack down to the
-			// target's depth, a register frame cannot fabricate the inputs of
-			// a mid-expression instruction. Take the first compatible start of
-			// the line on the source's own reachability path.
-			_ = liveCount
-			if bestPC < 0 || match && !bestMatch {
-				bestPC = pc
-				bestMatch = match
+		if compatible_stack(startStack, targetStack) {
+			if moves, ok := stacks.moves(self.fFrame, startSlots, target, addr); ok {
+				err = 0
+				if targetStack > bestStack {
+					bestStack = targetStack
+					bestAddr, bestDepth, bestMoves = addr, len(target), moves
+				}
+				return
 			}
-		} else if err < 0 {
-			missing = missingPC
-			if missing == -1 {
-				msg = "can't jump into an exception handler, or code may be unreachable"
-			} else if missing == -3 {
-				msg = "can't jump into an 'except' block as there's no exception"
+		}
+		if err < 0 {
+			if startStack == jumpOverflowed {
+				msg = "stack to deep to analyze"
+			} else if startStack == jumpUninitialized {
+				msg = "can't jump from unreachable code"
 			} else {
-				msg = jumpIncompatibleMessage(code, instrs, reach, sourcePC, pc, missing)
+				msg = explain_incompatible_stack(targetStack)
+				err = 1
 			}
-			err = 1
+		}
+	}
+	for i := 0; i < length; i++ {
+		for _, head := range endFors[i] {
+			if int(code.positions()[head].Line) == newLineno {
+				// The stack at END_FOR is the one after FOR_ITER. orochi goes on
+				// behind it, without the iterator.
+				loop := slices.Clone(stacks.at(head))
+				if i := jumpFind(loop, jumpIterator, instrs[head].B); i >= 0 {
+					loop[i].reg = jumpNoReg
+				}
+				consider(append(loop, jumpSlot{kind: jumpObject, reg: jumpNoReg, def: -1}), stacks.marked[head], int(instrs[head].C))
+			}
+		}
+		if lines[i] == newLineno {
+			consider(stacks.at(i), stacks.marked[i], i)
 		}
 	}
 	if err != 0 {
 		PyErr_SetString(ts, PyExc_ValueError, msg)
 		return -1
 	}
-	if bestPC < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "cannot find bytecode for specified line")
-		return -1
-	}
 
 	// Populate NULL locals that the compiler might have proven to exist at
 	// the target, warning as CPython does. Temporary registers are not
-	// Python locals and are checked by jumpRegisterState instead.
+	// Python locals and are checked with mark_stacks above.
 	unbound := 0
 	localsLimit := code.coNlocalsplus
 	if len(self.fFrame.localsplus) < localsLimit {
@@ -1583,7 +1977,7 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			"assigning None to %d unbound local%s", unbound, plural) != 0 {
 			return -1
 		}
-		if self.fFrame.instrPtr != sourcePC {
+		if self.fFrame.instrPtr != lasti {
 			// orochi: the code that showed the warning has assigned f_lineno
 			// too. C goes on with the stack of the line before that jump.
 			return frame_lineno_set_impl(ts, self, value)
@@ -1594,36 +1988,26 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 			}
 		}
 	}
-	var copies [2][2]int32
-	jumpRegisterState(code, self.fFrame, liveIn, bestPC, sourceBits, sourceSigs, &copies)
-	for _, pair := range copies {
-		if pair[0] >= 0 {
-			self.fFrame.localsplus[pair[0]] = self.fFrame.localsplus[pair[1]]
-		}
+	if isSuspended && len(startSlots) > 0 {
+		/* Account for value popped by yield */
+		startSlots = startSlots[:len(startSlots)-1]
 	}
-	// A jump out of an except block leaves it as CPython's does, by popping
-	// its entry of the stack with the exception state it saved: the register
-	// that PUSH_EXC_INFO filled with the previous exception, which only a
-	// POP_EXCEPT reads and which the target does not need. Of several blocks
-	// the outermost (the lowest register) is the last one popped.
-	if sourceBits != nil && bestPC < len(liveIn) {
-		popExceptSig := uint32(bytecode.OpPopExcept)<<8 | 1
-		for r := code.coNlocalsplus; r < code.coFramesize && r < len(self.fFrame.localsplus); r++ {
-			if !jumpBitSet(sourceBits, r) || sourceSigs[int32(r)] != popExceptSig || jumpBitSet(liveIn[bestPC], r) ||
-				copies[0][0] >= 0 && copies[0][1] == int32(r) || copies[1][0] >= 0 && copies[1][1] == int32(r) {
-				continue
-			}
-			if v := self.fFrame.localsplus[r]; !v.IsNULL() && (Is(v, Py_None) || PyExceptionInstance_Check(v)) {
-				if Is(v, Py_None) {
-					v = NULL
-				}
-				ts.excInfo.excValue = v
-				break
+	for len(startSlots) > bestDepth {
+		popped := startSlots[len(startSlots)-1]
+		if popped.kind == jumpExcept && popped.reg >= 0 {
+			/* Pop exception stack as well as the evaluation stack */
+			if exc := self.fFrame.localsplus[popped.reg]; Is(exc, Py_None) {
+				ts.excInfo.excValue = NULL
+			} else if !exc.IsNULL() && PyExceptionInstance_Check(exc) {
+				ts.excInfo.excValue = exc
 			}
 		}
+		startSlots = startSlots[:len(startSlots)-1]
 	}
-	_ = isSuspended
-	self.fFrame.instrPtr = bestPC
+	for _, move := range bestMoves {
+		self.fFrame.localsplus[move.reg] = move.val
+	}
+	self.fFrame.instrPtr = bestAddr
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source
 	// nor the target line repeat for the jump itself.
@@ -1634,6 +2018,11 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 }
 
 func frame_lineno_set(ts *ThreadState, self, value Value, closure any) int {
+	if value.IsNULL() {
+		PyErr_SetString(ts, PyExc_AttributeError,
+			"attribute 'f_lineno' of 'frame' objects cannot be deleted")
+		return -1
+	}
 	return frame_lineno_set_impl(ts, asFrame(self), value)
 }
 
@@ -1664,9 +2053,8 @@ frame.f_trace as frame_trace
 [clinic start generated code]*/
 
 // frame_trace_set_impl sets (or, with NULL, deletes) frame.f_trace.
-// orochi: when f_trace_opcodes is set, C turns the INSTRUCTION event of
-// sys.settrace's tool on for the frame's code; tracing is not translated,
-// so there is nothing to turn on.
+// When f_trace_opcodes is set, it turns the INSTRUCTION event of
+// sys.settrace's tool on for the frame's code.
 func frame_trace_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
 	if Is(value, Py_None) {
 		value = NULL
@@ -1674,7 +2062,7 @@ func frame_trace_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int
 	if !Is(value, self.fTrace) {
 		self.fTrace = value
 		if !value.IsNULL() && self.fTraceOpcodes {
-			return legacySetOpcodeTrace(ts, self, true)
+			return _PyEval_SetOpcodeTrace(ts, self, true)
 		}
 	}
 	return 0
@@ -1694,8 +2082,9 @@ Return the generator or coroutine associated with this frame, or None.
 
 func frame_generator_get_impl(ts *ThreadState, self *PyFrameObject) Value {
 	if self.fFrame.owner == FRAME_OWNED_BY_GENERATOR {
-		gen := _PyGen_GetGeneratorFromFrame(self.fFrame)
-		return valueOf(gen)
+		if gen := _PyGen_GetGeneratorFromFrame(self.fFrame); gen != nil {
+			return valueOf(gen)
+		}
 	}
 	return Py_None
 }
@@ -1730,27 +2119,30 @@ Clear all references held by the frame.
 func frame_clear_impl(ts *ThreadState, self *PyFrameObject) Value {
 	if self.fFrame.owner == FRAME_OWNED_BY_GENERATOR {
 		gen := _PyGen_GetGeneratorFromFrame(self.fFrame)
-		if gen.giFrameState == FRAME_EXECUTING {
-			goto running
+		if gen == nil {
+			// orochi: the generator is gone. In C the frame object owns the
+			// frame then; here its finalizer, if it has one, has yet to run
+			// the frame to its end.
+			if codeGenFinalizable(_PyFrame_GetCode(self.fFrame)) {
+				PyErr_SetString(ts, PyExc_RuntimeError,
+					"cannot clear an suspended frame")
+				return NULL
+			}
+			self.fFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
+			frame_tp_clear(ts, valueOf(self))
+			return Py_None
 		}
-		if FRAME_STATE_SUSPENDED(gen.giFrameState) {
-			goto suspended
+		if _PyGen_ClearFrame(ts, gen) < 0 {
+			return NULL
 		}
-		_PyGen_Finalize(ts, valueOf(gen))
 	} else if self.fFrame.owner == FRAME_OWNED_BY_THREAD {
-		goto running
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"cannot clear an executing frame")
+		return NULL
 	} else {
 		frame_tp_clear(ts, valueOf(self))
 	}
 	return Py_None
-running:
-	PyErr_SetString(ts, PyExc_RuntimeError,
-		"cannot clear an executing frame")
-	return NULL
-suspended:
-	PyErr_SetString(ts, PyExc_RuntimeError,
-		"cannot clear a suspended frame")
-	return NULL
 }
 
 func frame_clear(ts *ThreadState, self Value) Value {
@@ -1808,9 +2200,16 @@ func init() {
 			MpSubscript:    framelocalsproxy_getitem,
 			MpAssSubscript: framelocalsproxy_setitem,
 		},
-		TpGetattro:    PyObject_GenericGetAttr,
-		TpSetattro:    PyObject_GenericSetAttr,
-		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_MAPPING,
+		TpGetattro: PyObject_GenericGetAttr,
+		TpSetattro: PyObject_GenericSetAttr,
+		TpFlags:    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_MAPPING,
+		TpDoc: "FrameLocalsProxy($frame)\n" +
+			"--\n" +
+			"\n" +
+			"Create a write-through view of the locals dictionary for a frame.\n" +
+			"\n" +
+			"  frame\n" +
+			"    the frame object to wrap.",
 		TpRichcompare: framelocalsproxy_richcompare,
 		TpIter:        framelocalsproxy_iter,
 		TpMethods: []PyMethodDef{
@@ -1939,9 +2338,7 @@ func PyFrame_New(ts *ThreadState, code *PyCodeObject, globals *DictObject, local
 	f.fFrame = frame
 	f.fFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
 	// This frame needs to be "complete", so pretend that the first RESUME ran:
-	// orochi: orochi's code has no prologue: the frame is complete at its
-	// first instruction.
-	f.fFrame.instrPtr = 0
+	f.fFrame.instrPtr = int(code.coFirsttraceable)
 	return f
 }
 
@@ -2104,20 +2501,13 @@ func PyFrame_LocalsToFast(f *PyFrameObject, clear int) {
 // with the frame of frame (from Go), which runs. orochi: C checks that the
 // frame before it is an entry frame (owned by FRAME_OWNED_BY_INTERPRETER),
 // which links the frame while it runs; orochi marks the entered frame
-// (isEntry), which stays set when a generator's frame is suspended, where
-// C's frame has no previous frame. orochi runs every generator's frame
-// by entering the loop (gen_send_ex2), where CPython's SEND_GEN and
-// FOR_ITER_GEN push some without one, so a running generator's frame is
-// always an entry frame here.
+// (isEntry) until a generator's frame is suspended.
 func _PyFrame_IsEntryFrame(frame *PyFrameObject) int {
 	f := frame.fFrame
 	if !f.isEntry {
 		return 0
 	}
-	if f.owner == FRAME_OWNED_BY_GENERATOR {
-		return b2i(f.gen.giFrameState == FRAME_EXECUTING)
-	}
-	return b2i(f.owner == FRAME_OWNED_BY_THREAD)
+	return b2i(f.owner == FRAME_OWNED_BY_GENERATOR || f.owner == FRAME_OWNED_BY_THREAD)
 }
 
 // PyFrame_GetCode returns the code object of frame.
@@ -2156,12 +2546,8 @@ func PyFrame_GetBuiltins(ts *ThreadState, frame *PyFrameObject) Value {
 }
 
 // PyFrame_GetLasti returns frame.f_lasti.
-func PyFrame_GetLasti(frame *PyFrameObject) int {
-	lasti := _PyInterpreterFrame_LASTI(frame.fFrame)
-	if lasti < 0 {
-		return -1
-	}
-	return lasti * 2 // sizeof(_Py_CODEUNIT)
+func PyFrame_GetLasti(ts *ThreadState, frame *PyFrameObject) int {
+	return frameOffset(ts, frame.fFrame)
 }
 
 // PyFrame_GetGenerator returns frame.f_generator.
@@ -2169,7 +2555,7 @@ func PyFrame_GetGenerator(ts *ThreadState, frame *PyFrameObject) Value {
 	return frame_generator_get(ts, valueOf(frame), nil)
 }
 
-// The functions of Python/ceval.c of CPython 3.14.6 that return the
+// The functions of Python/ceval.c of CPython 3.15.3 that return the
 // locals, globals and builtins of the running frame.
 
 // PyEval_GetLocals returns the locals of the running frame: its locals

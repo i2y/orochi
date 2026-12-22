@@ -334,7 +334,7 @@ func (c *lzma1Decoder) setUncompressed(size uint64, allowEOPM bool) {
 	c.eopmIsValid = size == VLIUnknown
 }
 
-// lenProbs returns the probability for the active length bittree node.
+// lenProb returns the probability for the active length bittree node.
 func (c *lzma1Decoder) lenProb(posState uint32) *uint16 {
 	ld := &c.matchLenDecoder
 	if c.lenWhich >= 2 {

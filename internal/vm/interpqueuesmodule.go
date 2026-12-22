@@ -1,4 +1,4 @@
-// The _interpqueues module: CPython 3.14.6's Modules/_interpqueuesmodule.c,
+// The _interpqueues module: CPython 3.15.3's Modules/_interpqueuesmodule.c,
 // the queues that pass objects between interpreters, which
 // concurrent.interpreters._queues wraps.
 //
@@ -833,6 +833,7 @@ func queue_create(ts *ThreadState, queues *_queues, maxsize int, defaults _queue
 	}
 	qid := _queues_add(queues, queue)
 	if qid < 0 {
+		queue.alive = 0
 		_queue_clear(ts, queue)
 	}
 	return qid
@@ -1151,14 +1152,54 @@ func qidarg_converter(ts *ThreadState, arg Value, ptr any) int {
 	return idarg_int64_converter(ts, arg, ptr)
 }
 
+var _interpqueues_create_parser = &_PyArg_Parser{keywords: []string{"maxsize", "unboundop", "fallback"}, fname: "create"}
+
 func queuesmod_create(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"maxsize", "unboundop", "fallback"}
+	// orochi: the parsing of the clinic wrapper of create
+	// (METH_FASTCALL|METH_KEYWORDS), of the arguments that the tuple and
+	// the dict bring. The reads of the entries of the unpacked arguments
+	// are guarded by the count of the passed optional arguments, as in the
+	// clinic wrapper.
 	var maxsize int
 	unboundarg := -1
 	fallbackarg := -1
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "n|ii:create", kwlist,
-		&maxsize, &unboundarg, &fallbackarg) {
+
+	argsbuf := make([]Value, 3)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpqueues_create_parser, 1, 3, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
+	}
+	noptargs := len(args.ObItem) + nkwargs - 1
+	{
+		iobj := _PyNumber_Index(ts, unpacked[0])
+		ival := -1
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		maxsize = ival
+	}
+	if noptargs != 0 {
+		if !unpacked[1].IsNULL() {
+			unboundarg = PyLong_AsInt(ts, unpacked[1])
+			if unboundarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+			noptargs--
+		}
+		if noptargs != 0 {
+			fallbackarg = PyLong_AsInt(ts, unpacked[2])
+			if fallbackarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+		}
 	}
 	var defaults _queuedefaults
 	if resolve_unboundop(ts, unboundarg, UNBOUND_REPLACE,
@@ -1180,22 +1221,47 @@ func queuesmod_create(ts *ThreadState, self Value, args *TupleObject, kwds *Dict
 	return PyLong_FromLongLong(qid)
 }
 
-const queuesmod_create_doc = "create(maxsize, unboundop, fallback) -> qid\n" +
+const queuesmod_create_doc = "create($module, /, maxsize, unboundop=-1, fallback=-1)\n" +
+	"--\n" +
 	"\n" +
 	"Create a new cross-interpreter queue and return its unique generated ID.\n" +
-	"It is a new reference as though bind() had been called on the queue.\n" +
 	"\n" +
+	"It is a new reference as though bind() had been called on the queue.\n" +
 	"The caller is responsible for calling destroy() for the new queue\n" +
 	"before the runtime is finalized."
 
-func queuesmod_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid"}
+// queuesmod_qid_arg is the parsing of the clinic wrappers whose only
+// argument is a qid.
+func queuesmod_qid_arg(ts *ThreadState, args *TupleObject, kwds *DictObject, parser *_PyArg_Parser) (int64, bool) {
+	var argsbuf [1]Value
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		parser, 1, 1, 0, false, argsbuf[:])
+	if unpacked == nil {
+		return 0, false
+	}
 	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "O&:destroy", kwlist,
-		qidarg_converter, &qidarg) {
+	if qidarg_converter(ts, unpacked[0], &qidarg) == 0 {
+		return 0, false
+	}
+	return qidarg.id, true
+}
+
+var (
+	_interpqueues_destroy_parser            = &_PyArg_Parser{keywords: []string{"qid"}, fname: "destroy"}
+	_interpqueues_get_parser                = &_PyArg_Parser{keywords: []string{"qid"}, fname: "get"}
+	_interpqueues_bind_parser               = &_PyArg_Parser{keywords: []string{"qid"}, fname: "bind"}
+	_interpqueues_release_parser            = &_PyArg_Parser{keywords: []string{"qid"}, fname: "release"}
+	_interpqueues_get_maxsize_parser        = &_PyArg_Parser{keywords: []string{"qid"}, fname: "get_maxsize"}
+	_interpqueues_get_queue_defaults_parser = &_PyArg_Parser{keywords: []string{"qid"}, fname: "get_queue_defaults"}
+	_interpqueues_is_full_parser            = &_PyArg_Parser{keywords: []string{"qid"}, fname: "is_full"}
+	_interpqueues_get_count_parser          = &_PyArg_Parser{keywords: []string{"qid"}, fname: "get_count"}
+)
+
+func queuesmod_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_destroy_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	err := queue_destroy(ts, _get_global_queues(ts), qid)
 	if handle_queue_error(ts, err, self, qid) != 0 {
@@ -1204,10 +1270,13 @@ func queuesmod_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_None
 }
 
-const queuesmod_destroy_doc = "destroy(qid)\n" +
+const queuesmod_destroy_doc = "destroy($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
-	"Clear and destroy the queue.  Afterward attempts to use the queue\n" +
-	"will behave as though it never existed."
+	"Clear and destroy the queue.\n" +
+	"\n" +
+	"Afterward attempts to use the queue will behave as though it never\n" +
+	"existed."
 
 func queuesmod_list_all(ts *ThreadState, self Value) Value {
 	var count int64
@@ -1223,23 +1292,54 @@ func queuesmod_list_all(ts *ThreadState, self Value) Value {
 	return ids.value()
 }
 
-const queuesmod_list_all_doc = "list_all() -> [(qid, unboundop, fallback)]\n" +
+const queuesmod_list_all_doc = "list_all($module, /)\n" +
+	"--\n" +
 	"\n" +
-	"Return the list of IDs for all queues.\n" +
-	"Each corresponding default unbound op and fallback is also included."
+	"Return the list of ID triples for all queues.\n" +
+	"\n" +
+	"Each ID triple consists of (ID, default unbound op, default fallback)."
+
+var _interpqueues_put_parser = &_PyArg_Parser{keywords: []string{"qid", "obj", "unboundop", "fallback"}, fname: "put"}
 
 func queuesmod_put(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid", "obj", "unboundop", "fallback"}
-	var qidarg qidarg_converter_data
+	// orochi: the parsing of the clinic wrapper of put, as in create.
+	var qid int64
 	var obj Value
 	unboundarg := -1
 	fallbackarg := -1
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "O&O|ii:put", kwlist,
-		qidarg_converter, &qidarg, &obj,
-		&unboundarg, &fallbackarg) {
+
+	argsbuf := make([]Value, 4)
+	nkwargs := 0
+	if kwds != nil {
+		nkwargs = PyDict_GET_SIZE(kwds)
+	}
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpqueues_put_parser, 2, 4, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
 	}
-	qid := qidarg.id
+	noptargs := len(args.ObItem) + nkwargs - 2
+	var qidarg qidarg_converter_data
+	if qidarg_converter(ts, unpacked[0], &qidarg) == 0 {
+		return NULL
+	}
+	qid = qidarg.id
+	obj = unpacked[1]
+	if noptargs != 0 {
+		if !unpacked[2].IsNULL() {
+			unboundarg = PyLong_AsInt(ts, unpacked[2])
+			if unboundarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+			noptargs--
+		}
+		if noptargs != 0 {
+			fallbackarg = PyLong_AsInt(ts, unpacked[3])
+			if fallbackarg == -1 && PyErr_Occurred(ts) != nil {
+				return NULL
+			}
+		}
+	}
 	defaults := _queuedefaults{-1, -1}
 	if unboundarg < 0 || fallbackarg < 0 {
 		err := queue_get_defaults(_get_global_queues(ts), qid, &defaults)
@@ -1266,18 +1366,16 @@ func queuesmod_put(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return Py_None
 }
 
-const queuesmod_put_doc = "put(qid, obj)\n" +
+const queuesmod_put_doc = "put($module, /, qid, obj, unboundop=-1, fallback=-1)\n" +
+	"--\n" +
 	"\n" +
 	"Add the object's data to the queue."
 
 func queuesmod_get(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid"}
-	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "O&:get", kwlist,
-		qidarg_converter, &qidarg) {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_get_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	var obj Value
 	unboundop := 0
@@ -1293,21 +1391,18 @@ func queuesmod_get(ts *ThreadState, self Value, args *TupleObject, kwds *DictObj
 	return PyTuple_Pack(obj, Py_None)
 }
 
-const queuesmod_get_doc = "get(qid) -> (obj, unboundop)\n" +
+const queuesmod_get_doc = "get($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
-	"Return a new object from the data at the front of the queue.\n" +
-	"The unbound op is also returned.\n" +
+	"Return the (object, unbound op) from the front of the queue.\n" +
 	"\n" +
 	"If there is nothing to receive then raise QueueEmpty."
 
 func queuesmod_bind(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid"}
-	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "O&:bind", kwlist,
-		qidarg_converter, &qidarg) {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_bind_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	// XXX Check module state if bound already.
 
@@ -1321,21 +1416,19 @@ func queuesmod_bind(ts *ThreadState, self Value, args *TupleObject, kwds *DictOb
 	return Py_None
 }
 
-const queuesmod_bind_doc = "bind(qid)\n" +
+const queuesmod_bind_doc = "bind($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Take a reference to the identified queue.\n" +
+	"\n" +
 	"The queue is not destroyed until there are no references left."
 
 func queuesmod_release(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
 	// Note that only the current interpreter is affected.
-	kwlist := []string{"qid"}
-	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O&:release", kwlist,
-		qidarg_converter, &qidarg) {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_release_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	// XXX Check module state if bound already.
 	// XXX Update module state.
@@ -1348,20 +1441,18 @@ func queuesmod_release(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_None
 }
 
-const queuesmod_release_doc = "release(qid)\n" +
+const queuesmod_release_doc = "release($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Release a reference to the queue.\n" +
+	"\n" +
 	"The queue is destroyed once there are no references left."
 
 func queuesmod_get_maxsize(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid"}
-	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O&:get_maxsize", kwlist,
-		qidarg_converter, &qidarg) {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_get_maxsize_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	maxsize := -1
 	err := queue_get_maxsize(_get_global_queues(ts), qid, &maxsize)
@@ -1371,19 +1462,16 @@ func queuesmod_get_maxsize(ts *ThreadState, self Value, args *TupleObject, kwds 
 	return PyLong_FromLongLong(int64(maxsize))
 }
 
-const queuesmod_get_maxsize_doc = "get_maxsize(qid)\n" +
+const queuesmod_get_maxsize_doc = "get_maxsize($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Return the maximum number of items in the queue."
 
 func queuesmod_get_queue_defaults(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid"}
-	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O&:get_queue_defaults", kwlist,
-		qidarg_converter, &qidarg) {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_get_queue_defaults_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	var defaults _queuedefaults
 	err := queue_get_defaults(_get_global_queues(ts), qid, &defaults)
@@ -1395,19 +1483,16 @@ func queuesmod_get_queue_defaults(ts *ThreadState, self Value, args *TupleObject
 		PyLong_FromLong(int64(defaults.fallback)))
 }
 
-const queuesmod_get_queue_defaults_doc = "get_queue_defaults(qid)\n" +
+const queuesmod_get_queue_defaults_doc = "get_queue_defaults($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Return the queue's default values, set when it was created."
 
 func queuesmod_is_full(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid"}
-	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O&:is_full", kwlist,
-		qidarg_converter, &qidarg) {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_is_full_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	is_full := 0
 	err := queue_is_full(_get_global_queues(ts), qid, &is_full)
@@ -1420,19 +1505,16 @@ func queuesmod_is_full(ts *ThreadState, self Value, args *TupleObject, kwds *Dic
 	return Py_False
 }
 
-const queuesmod_is_full_doc = "is_full(qid)\n" +
+const queuesmod_is_full_doc = "is_full($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Return true if the queue has a maxsize and has reached it."
 
 func queuesmod_get_count(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"qid"}
-	var qidarg qidarg_converter_data
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"O&:get_count", kwlist,
-		qidarg_converter, &qidarg) {
+	qid, ok := queuesmod_qid_arg(ts, args, kwds, _interpqueues_get_count_parser)
+	if !ok {
 		return NULL
 	}
-	qid := qidarg.id
 
 	count := -1
 	err := queue_get_count(_get_global_queues(ts), qid, &count)
@@ -1442,23 +1524,34 @@ func queuesmod_get_count(ts *ThreadState, self Value, args *TupleObject, kwds *D
 	return PyLong_FromSsize_t(count)
 }
 
-const queuesmod_get_count_doc = "get_count(qid)\n" +
+const queuesmod_get_count_doc = "get_count($module, /, qid)\n" +
+	"--\n" +
 	"\n" +
 	"Return the number of items in the queue."
 
+const queuesmod__register_heap_types_doc = "_register_heap_types($module, /, queuetype, emptyerror, fullerror)\n" +
+	"--\n" +
+	"\n" +
+	"Return the number of items in the queue."
+
+var _interpqueues__register_heap_types_parser = &_PyArg_Parser{keywords: []string{"queuetype", "emptyerror", "fullerror"}, fname: "_register_heap_types"}
+
 func queuesmod__register_heap_types(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) Value {
-	kwlist := []string{"queuetype", "emptyerror", "fullerror"}
-	var queuetype, emptyerror, fullerror Value
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
-		"OOO:_register_heap_types", kwlist,
-		&queuetype, &emptyerror, &fullerror) {
+	// orochi: the parsing of the clinic wrapper of _register_heap_types,
+	// as in create.
+	argsbuf := make([]Value, 3)
+	unpacked := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwds, nil,
+		_interpqueues__register_heap_types_parser, 3, 3, 0, false, argsbuf)
+	if unpacked == nil {
 		return NULL
 	}
-	if !PyType_Check(queuetype) {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"expected a type for 'queuetype'")
+	if !PyObject_TypeCheck(unpacked[0], &PyType_Type) {
+		_PyArg_BadArgument(ts, "_register_heap_types", "argument 'queuetype'", PyType_Type.TpName, unpacked[0])
 		return NULL
 	}
+	queuetype := unpacked[0]
+	emptyerror := unpacked[1]
+	fullerror := unpacked[2]
 	if !PyExceptionClass_Check(emptyerror) {
 		PyErr_SetString(ts, PyExc_TypeError,
 			"expected an exception type for 'emptyerror'")
@@ -1506,7 +1599,7 @@ var interpqueues_module_functions = []PyMethodDef{
 	{MlName: "get_count", MlMeth: methVarargsKw(queuesmod_get_count),
 		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: queuesmod_get_count_doc},
 	{MlName: "_register_heap_types", MlMeth: methVarargsKw(queuesmod__register_heap_types),
-		MlFlags: METH_VARARGS | METH_KEYWORDS},
+		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: queuesmod__register_heap_types_doc},
 }
 
 /* initialization function */

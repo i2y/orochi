@@ -20,8 +20,8 @@
 //     <archive>/pkg/mod.py. sys.path[0] is the root, as it is a zipapp's
 //     archive, also in safe-path mode.
 //   - The entry script runs as the __main__ module, as a script on disk
-//     does (_PyRun_SimpleFileObject): __file__ is its path at the root
-//     while it runs, __cached__ is None and __spec__ is None, and its
+//     does (_PyRun_SimpleFile): __file__ is its path at the root
+//     while it runs, __cached__ is not set, __spec__ is None, and its
 //     __loader__ is an _EmbeddedFileLoader, which reads its source from
 //     the program's files as a SourceFileLoader reads a script's from
 //     disk. Its code is compiled with the file's path at the root as
@@ -237,14 +237,14 @@ func aotProgramPath(args []string) (argv0, root string) {
 		path = found
 	}
 	if path != "" && (exeErr != nil || sameFile(path, exe)) {
-		if abs, ok := _Py_abspath(path); ok {
+		if abs, ok := _Py_abspath(nil, path); ok {
 			return path, abs
 		}
 	}
 	if exeErr == nil && exe != "" {
 		return argv0, exe
 	}
-	if abs, ok := _Py_abspath(argv0); ok {
+	if abs, ok := _Py_abspath(nil, argv0); ok {
 		return argv0, abs
 	}
 	return argv0, argv0
@@ -281,7 +281,7 @@ func joinEmbeddedProgramPath(root, rel string) string {
 // decoded as the command line is (Py_DecodeLocale). The command line of a
 // helper process of multiprocessing is parsed, and runs its -c command.
 func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
-	root := Py_DecodeLocale(program.root)
+	root := Py_DecodeLocale(config.runtime, program.root)
 	config.EmbeddedProgram = program.files
 	config.EmbeddedProgramRoot = root
 	config.EmbeddedProgramEntry = program.entry
@@ -289,7 +289,7 @@ func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
 		return
 	}
 	config.ParseArgv = 0
-	_PyArgv_AsWstrList(&_PyArgv{UseBytesArgv: 1, BytesArgv: program.argv}, &config.OrigArgv)
+	_PyArgv_AsWstrList(config.runtime, &_PyArgv{UseBytesArgv: 1, BytesArgv: program.argv}, &config.OrigArgv)
 	filename := joinEmbeddedProgramPath(root, program.entry)
 	config.RunFilename = &filename
 }
@@ -300,13 +300,11 @@ func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
 func pymain_run_embedded_program(ts *ThreadState, config *PyConfig) int {
 	filename := PyUnicode_FromString(*config.RunFilename)
 	if filename.IsNULL() {
-		PyErr_Print(ts)
-		return -1
+		return pymain_exit_err_print(ts)
 	}
 	program_name := PyUnicode_FromString(*config.ProgramName)
 	if program_name.IsNULL() {
-		PyErr_Print(ts)
-		return -1
+		return pymain_exit_err_print(ts)
 	}
 	if PySys_Audit(ts, "cpython.run_file", filename) < 0 {
 		return pymain_exit_err_print(ts)
@@ -319,41 +317,41 @@ func pymain_run_embedded_program(ts *ThreadState, config *PyConfig) int {
 		return 2
 	}
 
-	// Call pending calls like signal handlers (SIGINT)
-	if Py_MakePendingCalls(ts) == -1 {
+	if pymain_check_signals(ts) < 0 {
 		return pymain_exit_err_print(ts)
 	}
 
 	cf := _PyCompilerFlags_INIT()
-	run := runEmbeddedProgramMain(ts, bytes.NewReader(source), filename, &cf)
-	return b2i(run != 0)
+	result := runEmbeddedProgramMain(ts, bytes.NewReader(source), filename, &cf)
+	if result.IsNULL() {
+		return pymain_exit_err_print(ts)
+	}
+	return 0
 }
 
 // runEmbeddedProgramMain runs the source fp of the entry script of the
-// program, named filename, as the __main__ module, and prints the
-// exception that ends it, as _PyRun_SimpleFileObject runs a script's
-// source: with the program's loader as __main__.__loader__. It returns 0,
-// or -1 when the code raised an exception.
-func runEmbeddedProgramMain(ts *ThreadState, fp io.Reader, filename Value, flags *PyCompilerFlags) int {
-	ret := -1
+// program, named filename, as the __main__ module, as _PyRun_SimpleFile
+// runs a script's source: with the program's loader as
+// __main__.__loader__. It returns the result of the module, or NULL when
+// the code raised an exception; the caller prints it.
+func runEmbeddedProgramMain(ts *ThreadState, fp io.Reader, filename Value, flags *PyCompilerFlags) Value {
+	res := NULL
+	setFileName := false
+	var dict, v Value
 
 	mainModule := PyImport_AddModuleRef(ts, "__main__")
 	if mainModule.IsNULL() {
-		return -1
+		return NULL
 	}
-	dict := PyModule_GetDict(ts, mainModule)
+	dict = PyModule_GetDict(ts, mainModule)
 
-	setFileName := false
-	var v Value
 	hasFile := PyDict_ContainsString(ts, dict, "__file__")
 	if hasFile < 0 {
 		goto done
 	}
 	if hasFile == 0 {
 		if PyDict_SetItemString(ts, dict, "__file__", filename) < 0 {
-			goto done
-		}
-		if PyDict_SetItemString(ts, dict, "__cached__", Py_None) < 0 {
+			writeStderr("python: failed to set __main__.__file__\n")
 			goto done
 		}
 		setFileName = true
@@ -361,27 +359,20 @@ func runEmbeddedProgramMain(ts *ThreadState, fp io.Reader, filename Value, flags
 
 	if embeddedProgramMainLoader(ts, dict, filename) < 0 {
 		writeStderr("python: failed to set __main__.__loader__\n")
-		ret = -1
 		goto done
 	}
-	v = pyrun_file(ts, fp, filename, Py_file_input, dict, dict, false, flags)
+	v = _PyRun_File(ts, fp, filename, Py_file_input, dict, dict, false, flags)
 	flush_io(ts)
-	if v.IsNULL() {
-		PyErr_Print(ts)
-		goto done
-	}
-	ret = 0
+	res = v
 
 done:
 	if setFileName {
 		if PyDict_PopString(ts, dict, "__file__", nil) < 0 {
-			PyErr_Print(ts)
-		}
-		if PyDict_PopString(ts, dict, "__cached__", nil) < 0 {
-			PyErr_Print(ts)
+			writeStderr("python: failed to delete __main__.__file__\n")
+			res = NULL
 		}
 	}
-	return ret
+	return res
 }
 
 // embeddedProgramSource returns the contents of the file of the program of

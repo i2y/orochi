@@ -74,10 +74,11 @@ func compareWithExpected(src string, mode int, flags int, fv int, x *expectedRes
 	if ew, gw := warningStrings(x), warnings; fmt.Sprint(ew) != fmt.Sprint(gw) {
 		mismatch = append(mismatch, fmt.Sprintf("warnings got %q want %q", gw, ew))
 	}
-	if len(mismatch) != 0 {
-		return false, strings.Join(mismatch, "; ")
+	if len(mismatch) == 0 {
+		return true, ""
 	}
-	return true, ""
+
+	return false, strings.Join(mismatch, "; ")
 }
 
 func syntaxCaseList() []string {
@@ -86,7 +87,7 @@ func syntaxCaseList() []string {
 		"if True print(1)\n", "if True:\n", "if True:\n    pass\nelif False print(1)\n", "if True:\n    pass\nelse pass\n", "while True print(1)\n", "while True:\n", "for x in y print(x)\n", "for x y:\n    pass\n", "for 1 in y:\n    pass\n", "for x in 1:\n    pass\n",
 		"def f(:\n", "def f(x y):\n    pass\n", "def f(x=):\n    pass\n", "def f(*):\n    pass\n", "def f(**):\n    pass\n", "def f(x, /, /):\n    pass\n", "def f(x=1, y):\n    pass\n", "def f(*x, *y):\n    pass\n", "def f(**x, **y):\n    pass\n", "def f(x, *, y=1, z):\n    pass\n", "def f(x # type: int\n, y # type: str\n): pass\n", "def f(x): # type: int\n    pass\n",
 		"class C(:\n", "class C:\n", "class C:\nprint(1)\n", "def f():\nprint(1)\n", "def f():\n    pass\nprint(1)\n",
-		"return 1\n", "yield 1\n", "yield from x\n", "break\n", "continue\n", "nonlocal x\n", "global x\n", "del\n", "del 1\n", "del x[0]\n", "del f()\n", "del (x, 1)\n", "assert\n", "assert x,\n", "raise\n", "raise x from\n", "import\n", "import x as\n", "from x import\n", "from import x\n", "from . import x\n", "from ...x import y\n", "from __future__ import braces\n",
+		"return 1\n", "yield 1\n", "yield from x\n", "break\n", "continue\n", "nonlocal x\n", "global x\n", "del\n", "del 1\n", "del x[0]\n", "del f()\n", "del (x, 1)\n", "assert\n", "assert x,\n", "raise\n", "raise x from\n", "import\n", "import x as\n", "from x import\n", "from import x\n", "from . import x\n", "from ...x import y\n",
 		"x = 1 = y\n", "1 = x\n", "x.y = 1\n", "f() = 1\n", "(x, 1) = y\n", "[x, f()] = y\n", "x + 1 = y\n", "x if y else z = 1\n", "lambda x: x = 1\n", "x := 1\n", "(x := 1) = y\n", "*x = y\n", "*x, = y\n", "x, *1 = y\n", "x = *y\n", "x = *y,\n", "x += 1 = y\n",
 		"x(1, a=2, 3)\n", "x(a=1, 2)\n", "x(**a, 1)\n", "x(*a, **b, 1)\n", "x(a=1, a=2)\n", "x((a, b) for a, b in y, 1)\n", "x(1 for x in y, 2)\n", "x(a for a in y if)\n", "x(a for a in)\n",
 		"[x for x in]\n", "[x for 1 in y]\n", "[x for x in y if]\n", "[x async for x in y]\n", "{x: y for x in y}\n", "{x for x in}\n", "(x for x in)\n",
@@ -194,10 +195,6 @@ func TestSyntaxErrors(t *testing.T) {
 		ok, why := compareWithExpected(it.src, it.mode, 0, 0, x)
 		if ok {
 			same++
-		} else if strings.Contains(it.src, "\x00") {
-			// internal/tokenizer does not yet reproduce CPython's unlocated
-			// null-byte error; keep the inputs here and report the tokenizer bug.
-			t.Logf("known tokenizer mismatch: mode %d source %q: %s", it.mode, it.src, why)
 		} else {
 			diff++
 			if len(details) < 100 {

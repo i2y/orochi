@@ -10,74 +10,32 @@ import (
 	"os/signal"
 	"slices"
 	"sync/atomic"
-	_ "unsafe" // for go:linkname
 
 	"golang.org/x/sys/unix"
 )
 
-//go:linkname poll_runtime_pollServerInit internal/poll.runtime_pollServerInit
-func poll_runtime_pollServerInit()
-
-const (
-	// startup_fds_top is the highest number that UseCFileDescriptors gives a
-	// descriptor of the runtime.
-	startup_fds_top = 254
-	// startup_fds_count is how many the runtime has: a kqueue and the two
-	// ends of a pipe.
-	startup_fds_count = 3
-)
-
-// UseCFileDescriptors makes the runtime open its descriptors now, with the
-// highest numbers up to startup_fds_top. python3 has none of them: the
-// numbers from 3 on are free in it, and programs use them (os.dup2(fd, 3)
-// before os.execv), which fails for a number that the runtime has. The
-// command calls it before Python starts and before anything else uses
-// os/signal. A descriptor that the runtime has opened already, as it does
-// for a non-blocking standard input, stays where it is.
-//
-// orochi: on linux golang.org/x/sys/cpu reads a file before main, and so the
-// runtime has opened all its descriptors by then: they keep their numbers.
-//
-// The runtime's poller would otherwise open its descriptors at the first
-// timer, and could then take a number that the program has just closed.
-func UseCFileDescriptors() {
-	if !__APPLE__ {
-		return
+// UseCFileDescriptors has the Go runtime open the last of its descriptors
+// and then calls free, runtimefds.Free, which gives back the low numbers
+// that the package internal/runtimefds took when the program started: python3
+// has none of the runtime's descriptors, and the numbers from 3 on are free
+// in it. A command calls it before anything else.
+func UseCFileDescriptors(free func()) {
+	if __APPLE__ {
+		// The pipe of the signals comes with the first signal that os/signal
+		// catches.
+		c := make(chan os.Signal, 1)
+		sighub.mu.Lock()
+		signal_notify(c, unix.SIGWINCH)
+		signal.Stop(c)
+		sighub.mu.Unlock()
 	}
-	// A new descriptor has the lowest free number: with the lower numbers
-	// taken, the runtime gets the last ones.
-	var taken []int
-	fd, err := unix.Open(os.DevNull, unix.O_RDONLY|unix.O_CLOEXEC, 0)
-	for err == nil {
-		taken = append(taken, fd)
-		if fd >= startup_fds_top {
-			break
-		}
-		fd, err = unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 3)
-	}
-	low := max(len(taken)-startup_fds_count, 0)
-	for _, fd := range taken[low:] {
-		unix.Close(fd)
-	}
-
-	poll_runtime_pollServerInit()
-	// The pipe of the signals comes with the first signal that os/signal
-	// catches.
-	c := make(chan os.Signal, 1)
-	sighub.mu.Lock()
-	signal_notify(c, unix.SIGWINCH)
-	signal.Stop(c)
-	sighub.mu.Unlock()
-
-	for _, fd := range taken[:low] {
-		unix.Close(fd)
-	}
+	free()
 }
 
 // runtime_child_fds returns the descriptors that a child of fork inherits
 // and that are not open for Python code: the runtime's and orochi's own. It
-// closes them first, so that they are not open for the pass_fds of
-// subprocess, as in CPython.
+// closes them first, so that they are not open for the file actions of
+// posix_spawn and the pass_fds of subprocess, as in CPython.
 func runtime_child_fds() []int {
 	fds := slices.Clone(poll_fds())
 	for i := range signal_note_fds {
@@ -110,7 +68,7 @@ func runtime_child_close(fds []int) {
 var poll_fds_found atomic.Pointer[[]int]
 
 // poll_fds returns the descriptors of the runtime's poller. They have low
-// numbers, or the highest ones that UseCFileDescriptors gives them.
+// numbers, or the first ones from the number that internal/runtimefds chose.
 func poll_fds() []int {
 	if fds := poll_fds_found.Load(); fds != nil {
 		return *fds
@@ -140,7 +98,7 @@ const own_fds_from = 256
 
 // own_fd_entry is a descriptor that orochi opened for itself. pipe is the
 // interrupt fd (signalmodule_eintr.go) of which it is an end, and id its
-// identity.
+// identity; darwin's kqueue for SIGPROF has none.
 type own_fd_entry struct {
 	fd   int
 	id   fd_identity
@@ -219,4 +177,19 @@ func own_fd_dup(fd int) (int, error) {
 		}
 	}
 	return high, err
+}
+
+// own_fd_keep makes fd, which nobody knows yet and which is no end of an
+// interrupt fd, one of own_fds until own_fd_close, and returns its number,
+// which own_fd_high gives it.
+func own_fd_keep(fd int) int {
+	fd = own_fd_high(fd)
+	own_fds_add(own_fd_entry{fd: fd})
+	return fd
+}
+
+// own_fd_close closes a descriptor of own_fd_keep.
+func own_fd_close(fd int) {
+	own_fds_remove(fd, nil)
+	unix.Close(fd)
 }

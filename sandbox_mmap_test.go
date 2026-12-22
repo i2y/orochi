@@ -19,13 +19,15 @@ t('write only', lambda: mmap.mmap(f.fileno(), P, S, mmap.PROT_WRITE)[0])
 m = mmap.mmap(-1, P)
 t('normal', m.madvise, mmap.MADV_NORMAL)
 t('flush', m.flush)
+t('flush async', lambda: m.flush(flags=mmap.MS_ASYNC))
 `)
 	checkLines(t, got, `
 		plain: ok True
 		no prot: ok 0
 		write only: ok 0
 		normal: ok None
-		flush: ok None`)
+		flush: ok None
+		flush async: ok None`)
 }
 
 // TestSandboxSQLiteMmapSize checks that SQLite maps no file in a sandbox.

@@ -1,4 +1,4 @@
-// Translates Python/ceval_gil.c of CPython 3.14.6, with the structures of
+// Translates Python/ceval_gil.c of CPython 3.15.3, with the structures of
 // Include/internal/pycore_gil.h and Include/internal/pycore_ceval_state.h,
 // the pending calls of Include/internal/pycore_interp_structs.h, the eval
 // breaker bits and helpers of Include/internal/pycore_ceval.h, and the mutex
@@ -41,8 +41,8 @@
 //     world (only that build sets _PY_EVAL_PLEASE_STOP_BIT; _Py_HandlePending
 //     keeps the branch), the JIT (_PY_EVAL_JIT_INVALIDATE_COLD_BIT is never
 //     set), the instrumentation version that update_eval_breaker_for_thread
-//     copies (copy_eval_breaker_bits; orochi has no sys.monitoring yet),
-//     Py_STATS, the remote debugger (_PyRunRemoteDebugger), fork
+//     copies (copy_eval_breaker_bits; monitoring.go tells the thread states
+//     of a change with _PY_MONITORING_ACTIVE_BIT), Py_STATS, the remote debugger (_PyRunRemoteDebugger), fork
 //     (recreate_gil, _PyEval_ReInitThreads) and the deprecated
 //     PyEval_InitThreads are left out.
 //   - DEFAULT_INTERVAL, which ceval_gil.c defines, is sysmodule.go's.
@@ -56,6 +56,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 /* --- Include/internal/pycore_condvar.h and Python/condvar.h --------- */
@@ -233,6 +235,9 @@ type _gil_runtime_state struct {
 	   a GIL-awaiting thread to be scheduled and take the GIL. */
 	switchCond  PyCOND_T
 	switchMutex PyMUTEX_T
+	// orochi: idle collects when no thread holds the GIL for a while
+	// (idlegc.go); nil for a GIL whose run does not. mutex guards it.
+	idle *idleCollector
 }
 
 /* --- Include/internal/pycore_interp_structs.h ------------------------- */
@@ -482,6 +487,9 @@ func drop_gil_impl(tstate *ThreadState, gil *_gil_runtime_state) {
 	if tstate != nil {
 		tstate.holdsGil = false
 	}
+	if gil.idle != nil {
+		gil.idle.released(tstate)
+	}
 	COND_SIGNAL(&gil.cond)
 	MUTEX_UNLOCK(&gil.mutex)
 }
@@ -668,7 +676,6 @@ func take_gil(tstate *ThreadState) {
 	update_eval_breaker_for_thread(interp, tstate)
 
 	MUTEX_UNLOCK(&gil.mutex)
-	interp.fin.idle.active(tstate) // orochi: dropped_idle.go
 }
 
 // _PyEval_SetSwitchInterval sets the switch interval of the GIL of the
@@ -1166,7 +1173,21 @@ func Py_MakePendingCalls(tstate *ThreadState) int {
 	if !_Py_IsMainThread(tstate) || !_Py_IsMainInterpreter(tstate.interp) {
 		return 0
 	}
-	return _PyEval_MakePendingCalls(tstate)
+	if res := _PyEval_MakePendingCalls(tstate); res != 0 {
+		return res
+	}
+	// orochi: the finalizers and callbacks for which a wait on a lock was
+	// woken (idlegc.go), as PyErr_CheckSignals runs them for other waits.
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
+		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
+		_Py_RunGC(tstate)
+		// The handler of a signal that came meanwhile runs before the wait
+		// goes on.
+		if signalHandlersPending(tstate) {
+			return _PyEval_MakePendingCalls(tstate)
+		}
+	}
+	return 0
 }
 
 // _PyEval_InitState initializes the evaluation state of interp: its GIL,
@@ -1177,6 +1198,31 @@ func _PyEval_InitState(interp *Interpreter) {
 	// orochi: the static initializers of CPython.
 	interp.ceval.pending.max = MAXPENDINGCALLS
 	interp.ceval.pending.maxloop = MAXPENDINGCALLSLOOP
+}
+
+// check_periodics_at_end is what the periodic check at the end of the CALL at
+// pc of the current frame does when the eval breaker is set
+// (check_periodics_at_end of Python/ceval_macros.h).
+//
+// orochi: it finds the instructions itself. An argument that only this rare
+// call needs would be stored by the evaluation loop on every trip, or by
+// callNativeRun before every call.
+//
+//go:noinline
+func check_periodics_at_end(ts *ThreadState, pc int) int {
+	// Do not handle pending interrupts if the previous instruction was LOAD_SPECIAL
+	if pc > 0 && _PyFrame_GetCode(ts.currentFrame).code[pc-1].Op == bytecode.OpLoadSpecial {
+		return 0
+	}
+	return _Py_HandlePending(ts)
+}
+
+// check_periodics_after_native is check_periodics_at_end for the CALL that the
+// current frame is at.
+//
+//go:noinline
+func check_periodics_after_native(ts *ThreadState) int {
+	return check_periodics_at_end(ts, ts.currentFrame.instrPtr)
 }
 
 /* Do periodic things, like check for signals and async I/0.
@@ -1302,7 +1348,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 
 	// orochi: the memory limit of the process (memlimit.go), if the memory
 	// is still over it.
-	if (breaker&_PY_MEMORY_BIT) != 0 && _PyMem_HandleBit(tstate) != 0 {
+	if (breaker&_PY_MEMORY_BIT) != 0 && _PyMem_HandleBitAtSafePoint(tstate) != 0 {
 		return -1
 	}
 

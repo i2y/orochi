@@ -43,6 +43,11 @@ attempt(resource_tracker.ensure_running)
 sys.frozen = True
 command = multiprocessing.spawn.get_command_line(pipe_handle=3)
 attempt(lambda: subprocess.run(command))
+attempt(lambda: subprocess.run(command, close_fds=False))
+attempt(lambda: os.posix_spawn(command[0], command, os.environ))
+attempt(lambda: os.posix_spawnp(command[0], command, os.environ))
+attempt(lambda: os.spawnv(os.P_WAIT, command[0], command))
+attempt(lambda: os.spawnvpe(os.P_WAIT, command[0], command, os.environ))
 # Another program with these arguments, and the host with others, run.
 print(subprocess.run(['echo', *command[1:]], capture_output=True, text=True).stdout, end='')
 print(subprocess.run([sys.executable, '-test.run=^$'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode, flush=True)
@@ -52,7 +57,7 @@ print(subprocess.run([sys.executable, '-test.run=^$'], stdout=subprocess.DEVNULL
 	}
 	const message = "multiprocessing cannot start processes with sys.executable, which is the Go program that runs this code " +
 		"and not a Python interpreter: give the path of an interpreter to multiprocessing.set_executable()\n"
-	if want := strings.Repeat(message, 6) + "--multiprocessing-fork pipe_handle=3\n0\n"; stdout.String() != want || stderr.Len() != 0 {
+	if want := strings.Repeat(message, 11) + "--multiprocessing-fork pipe_handle=3\n0\n"; stdout.String() != want || stderr.Len() != 0 {
 		t.Errorf("stdout:\n%s\nwant:\n%s\nstderr:\n%s", &stdout, want, &stderr)
 	}
 }

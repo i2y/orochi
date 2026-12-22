@@ -6,9 +6,21 @@ package vm
 // of a field is its name, without the trailing underscore of a Go
 // keyword's field.
 var _Py_ID struct {
+	AGEN_CLOSED                         *StrObject
+	AGEN_CREATED                        *StrObject
+	AGEN_RUNNING                        *StrObject
+	AGEN_SUSPENDED                      *StrObject
 	CANCELLED                           *StrObject
+	CORO_CLOSED                         *StrObject
+	CORO_CREATED                        *StrObject
+	CORO_RUNNING                        *StrObject
+	CORO_SUSPENDED                      *StrObject
 	FINISHED                            *StrObject
 	False                               *StrObject
+	GEN_CLOSED                          *StrObject
+	GEN_CREATED                         *StrObject
+	GEN_RUNNING                         *StrObject
+	GEN_SUSPENDED                       *StrObject
 	JSONDecodeError                     *StrObject
 	None                                *StrObject
 	NotImplemented                      *StrObject
@@ -98,6 +110,8 @@ var _Py_ID struct {
 	__iter__                            *StrObject
 	__itruediv__                        *StrObject
 	__ixor__                            *StrObject
+	__lazy_import__                     *StrObject
+	__lazy_modules__                    *StrObject
 	__le__                              *StrObject
 	__len__                             *StrObject
 	__length_hint__                     *StrObject
@@ -172,7 +186,6 @@ var _Py_ID struct {
 	__typing_subst__                    *StrObject
 	__typing_unpacked_tuple_args__      *StrObject
 	__warningregistry__                 *StrObject
-	__weakref__                         *StrObject
 	__xor__                             *StrObject
 	_abc_impl                           *StrObject
 	_asyncio_future_blocking            *StrObject
@@ -184,6 +197,7 @@ var _Py_ID struct {
 	_filters                            *StrObject
 	_finalizing                         *StrObject
 	_find_and_load                      *StrObject
+	_find_and_load_lazy_submodule       *StrObject
 	_fix_up_module                      *StrObject
 	_get_sourcefile                     *StrObject
 	_handle_fromlist                    *StrObject
@@ -246,6 +260,7 @@ var _Py_ID struct {
 	fileno                              *StrObject
 	fillvalue                           *StrObject
 	find_class                          *StrObject
+	flags                               *StrObject
 	flush                               *StrObject
 	format_spec                         *StrObject
 	future                              *StrObject
@@ -353,9 +368,21 @@ var globalStrings = [...]struct {
 	field **StrObject
 	s     string
 }{
+	{&_Py_ID.AGEN_CLOSED, "AGEN_CLOSED"},
+	{&_Py_ID.AGEN_CREATED, "AGEN_CREATED"},
+	{&_Py_ID.AGEN_RUNNING, "AGEN_RUNNING"},
+	{&_Py_ID.AGEN_SUSPENDED, "AGEN_SUSPENDED"},
 	{&_Py_ID.CANCELLED, "CANCELLED"},
+	{&_Py_ID.CORO_CLOSED, "CORO_CLOSED"},
+	{&_Py_ID.CORO_CREATED, "CORO_CREATED"},
+	{&_Py_ID.CORO_RUNNING, "CORO_RUNNING"},
+	{&_Py_ID.CORO_SUSPENDED, "CORO_SUSPENDED"},
 	{&_Py_ID.FINISHED, "FINISHED"},
 	{&_Py_ID.False, "False"},
+	{&_Py_ID.GEN_CLOSED, "GEN_CLOSED"},
+	{&_Py_ID.GEN_CREATED, "GEN_CREATED"},
+	{&_Py_ID.GEN_RUNNING, "GEN_RUNNING"},
+	{&_Py_ID.GEN_SUSPENDED, "GEN_SUSPENDED"},
 	{&_Py_ID.JSONDecodeError, "JSONDecodeError"},
 	{&_Py_ID.None, "None"},
 	{&_Py_ID.NotImplemented, "NotImplemented"},
@@ -445,6 +472,8 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__iter__, "__iter__"},
 	{&_Py_ID.__itruediv__, "__itruediv__"},
 	{&_Py_ID.__ixor__, "__ixor__"},
+	{&_Py_ID.__lazy_import__, "__lazy_import__"},
+	{&_Py_ID.__lazy_modules__, "__lazy_modules__"},
 	{&_Py_ID.__le__, "__le__"},
 	{&_Py_ID.__len__, "__len__"},
 	{&_Py_ID.__length_hint__, "__length_hint__"},
@@ -519,7 +548,6 @@ var globalStrings = [...]struct {
 	{&_Py_ID.__typing_subst__, "__typing_subst__"},
 	{&_Py_ID.__typing_unpacked_tuple_args__, "__typing_unpacked_tuple_args__"},
 	{&_Py_ID.__warningregistry__, "__warningregistry__"},
-	{&_Py_ID.__weakref__, "__weakref__"},
 	{&_Py_ID.__xor__, "__xor__"},
 	{&_Py_ID._abc_impl, "_abc_impl"},
 	{&_Py_ID._asyncio_future_blocking, "_asyncio_future_blocking"},
@@ -531,6 +559,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID._filters, "_filters"},
 	{&_Py_ID._finalizing, "_finalizing"},
 	{&_Py_ID._find_and_load, "_find_and_load"},
+	{&_Py_ID._find_and_load_lazy_submodule, "_find_and_load_lazy_submodule"},
 	{&_Py_ID._fix_up_module, "_fix_up_module"},
 	{&_Py_ID._get_sourcefile, "_get_sourcefile"},
 	{&_Py_ID._handle_fromlist, "_handle_fromlist"},
@@ -593,6 +622,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.fileno, "fileno"},
 	{&_Py_ID.fillvalue, "fillvalue"},
 	{&_Py_ID.find_class, "find_class"},
+	{&_Py_ID.flags, "flags"},
 	{&_Py_ID.flush, "flush"},
 	{&_Py_ID.format_spec, "format_spec"},
 	{&_Py_ID.future, "future"},

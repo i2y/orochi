@@ -254,8 +254,6 @@ func PyArray_DescrFromTypeObject(ts *vm.ThreadState, typ *vm.TypeObject) *PyArra
 	return notTranslatedDescr(ts, "PyArray_DescrFromTypeObject for "+typ.TpName)
 }
 
-// PyArray_DescrFromScalar returns the descriptor of the NumPy scalar sc
-// (scalarapi.c).
 func gentype_typedescr_get(ts *vm.ThreadState, self vm.Value, _ any) vm.Value {
 	d := PyArray_DescrFromScalar(ts, self)
 	if d == nil {
@@ -264,6 +262,8 @@ func gentype_typedescr_get(ts *vm.ThreadState, self vm.Value, _ any) vm.Value {
 	return descrValue(d)
 }
 
+// PyArray_DescrFromScalar returns the descriptor of the NumPy scalar sc
+// (scalarapi.c).
 func PyArray_DescrFromScalar(ts *vm.ThreadState, sc vm.Value) *PyArray_Descr {
 	return PyArray_DescrFromTypeObject(ts, vm.Py_TYPE(sc))
 }

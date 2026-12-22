@@ -1,4 +1,4 @@
-// Translates Python/frozen.c of CPython 3.14.6: the tables of the frozen
+// Translates Python/frozen.c of CPython 3.15.3: the tables of the frozen
 // modules and of their aliases.
 //
 // orochi: a frozen module is its source (package internal/frozen, copied
@@ -76,6 +76,8 @@ var stdlib_modules = []_frozen{
 	{"os", "os.py", "os", false},
 	{"site", "site.py", "site", false},
 	{"stat", "stat.py", "stat", false},
+	// pythonrun - interactive
+	{"linecache", "linecache.py", "linecache", false},
 	// runpy - run module with -m
 	{"importlib.util", "importlib/util.py", "importlib.util", false},
 	{"importlib.machinery", "importlib/machinery.py", "importlib.machinery", false},

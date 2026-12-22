@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
@@ -43,6 +44,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(asOrochi) == "1" {
 		os.Exit(orochiMain())
 	}
+	runtimefds.Free()
 	os.Exit(m.Run())
 }
 
@@ -50,6 +52,7 @@ func TestMain(m *testing.M) {
 // command, for the runs of orochi main.py that the binary's runs are
 // compared with.
 func orochiMain() int {
+	vm.UseCFileDescriptors(runtimefds.Free)
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
 	if os.Getenv("GOGC") == "" {
@@ -403,8 +406,8 @@ func TestBinary(t *testing.T) {
 		t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
 	}
 	t.Logf("orochi-compile -o:\n%s", stderr.String())
-	if !strings.Contains(stderr.String(), "orochi-compile: embedded 17 .py files under "+src+", 5496 bytes") {
-		t.Errorf("orochi-compile did not embed the 17 files of the corpus:\n%s", stderr.String())
+	if !strings.Contains(stderr.String(), "orochi-compile: embedded 20 .py files under "+src+", 6381 bytes") {
+		t.Errorf("orochi-compile did not embed the 20 files of the program:\n%s", stderr.String())
 	}
 	checkNoBuildPaths(t, app, repo, root)
 	checkProfile(t, app)
@@ -669,7 +672,7 @@ print('@deep', pkg.sub.deep.__file__)
 print('@loader', type(__loader__).__name__)
 print('@arith_loader', type(arith.__loader__).__name__)
 print('argv', sys.argv[1:])
-print('main', __name__, __spec__, __cached__, __package__)
+print('main', __name__, __spec__, '__cached__' in globals(), __package__)
 print('flags', sys.flags.isolated, sys.flags.dev_mode, sys.flags.safe_path)
 print('origin', arith.__spec__.origin.replace(sys.path[0], '<path0>'))
 import pkgutil, pkg.sub

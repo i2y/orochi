@@ -301,7 +301,7 @@ func TestSmallProgram(t *testing.T) {
 	}
 	// stdlib.FS built with the library's bytecode has the same pyc files;
 	// otherwise they are compiled.
-	_, err = fs.Stat(stdlib.FS, "json/__pycache__/__init__.orochi-314.pyc")
+	_, err = fs.Stat(stdlib.FS, "json/__pycache__/__init__.orochi-315.pyc")
 	stdlibPycs := err == nil
 	var gotFiles []string
 	for _, f := range r.File {
@@ -320,7 +320,7 @@ func TestSmallProgram(t *testing.T) {
 				}
 				continue
 			}
-			source := path.Join(path.Dir(path.Dir(f.Name)), strings.TrimSuffix(path.Base(f.Name), ".orochi-314.pyc")+".py")
+			source := path.Join(path.Dir(path.Dir(f.Name)), strings.TrimSuffix(path.Base(f.Name), ".orochi-315.pyc")+".py")
 			want, err := fs.ReadFile(stdlib.FS, source)
 			if err != nil {
 				t.Fatal(err)
@@ -341,7 +341,7 @@ func TestSmallProgram(t *testing.T) {
 	if !slices.Equal(gotFiles, wantFiles) {
 		t.Errorf("stdlib.zip holds\n%q\nwant\n%q", gotFiles, wantFiles)
 	}
-	if err := fstest.TestFS(r, "LICENSE", "json/__init__.py", "json/__pycache__/__init__.orochi-314.pyc"); err != nil {
+	if err := fstest.TestFS(r, "LICENSE", "json/__init__.py", "json/__pycache__/__init__.orochi-315.pyc"); err != nil {
 		t.Error(err)
 	}
 
@@ -415,7 +415,7 @@ func TestWrongMagic(t *testing.T) {
 		}
 		data := slices.Clone(pyc)
 		binary.LittleEndian.PutUint16(data, tc.magic)
-		library["json/__pycache__/__init__.orochi-314.pyc"] = &fstest.MapFile{Data: data}
+		library["json/__pycache__/__init__.orochi-315.pyc"] = &fstest.MapFile{Data: data}
 		interp, err := orochi.New(orochi.Options{Stdlib: library})
 		if err != nil {
 			t.Fatal(err)

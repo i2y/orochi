@@ -89,15 +89,35 @@ func entityTrackingOnClose(p *Parser, e *entity) {
 	}
 }
 
-func accountingGetCurrentAmplification(root *Parser) float32 {
-	const lenOfShortestInclude = uint64(len("<!ENTITY a SYSTEM 'b'>"))
-	out := root.accounting.countBytesDirect + root.accounting.countBytesIndirect
-	// C divides two floats, each converted from the counter: float32
-	// arithmetic, which loses the low bits of large counters.
+func accountingGetCurrentAmplification(root *Parser, extraIndirectBytes uint64) float32 {
+	const lenOfShortestInclude = float32(len("<!ENTITY a SYSTEM 'b'>"))
+	// Add as floats: u64 counts (max ~1.8e19) are far below FLT_MAX, so the
+	// sum is always finite and cannot wrap the way an unsigned integer add
+	// could.
+	indirect := float32(root.accounting.countBytesIndirect) + float32(extraIndirectBytes)
+	direct := float32(root.accounting.countBytesDirect)
 	if root.accounting.countBytesDirect != 0 {
-		return float32(out) / float32(root.accounting.countBytesDirect)
+		return (direct + indirect) / direct
 	}
-	return float32(lenOfShortestInclude+root.accounting.countBytesIndirect) / float32(lenOfShortestInclude)
+	return (lenOfShortestInclude + indirect) / lenOfShortestInclude
+}
+
+func accountingCurrentAmplificationTolerated(root *Parser, extraIndirectBytes uint64) bool {
+	countBytesOutput := root.accounting.countBytesDirect + root.accounting.countBytesIndirect
+	// Overflow check: extraIndirectBytes can be the maximum, which would
+	// otherwise wrap the unsigned total around to a small value and wrongly
+	// report the output as tolerated.
+	countBytesOutputWithExtra := countBytesOutput + extraIndirectBytes
+	if extraIndirectBytes > ^uint64(0)-countBytesOutput {
+		countBytesOutputWithExtra = ^uint64(0)
+	}
+	// orochi: C computes the amplification factor before the comparison with
+	// the threshold; it has no side effect, so it is computed only when the
+	// threshold is reached (the common case for a document is below it).
+	if countBytesOutputWithExtra < root.accounting.activationThresholdBytes {
+		return true
+	}
+	return accountingGetCurrentAmplification(root, extraIndirectBytes) <= root.accounting.maximumAmplificationFactor
 }
 
 func accountingDiffTolerated(p *Parser, tok int, bytesMore int, account xmlAccount) bool {
@@ -118,9 +138,13 @@ func accountingDiffTolerated(p *Parser, tok int, bytesMore int, account xmlAccou
 		return false
 	}
 	*target += uint64(bytesMore)
-	out := root.accounting.countBytesDirect + root.accounting.countBytesIndirect
-	amp := accountingGetCurrentAmplification(root)
-	return out < root.accounting.activationThresholdBytes || amp <= root.accounting.maximumAmplificationFactor
+	// orochi: the first test of accountingCurrentAmplificationTolerated(root,
+	// 0), here because this runs for every token and that function is too big
+	// to be inlined; below the activation threshold nothing else is computed.
+	if root.accounting.countBytesDirect+root.accounting.countBytesIndirect < root.accounting.activationThresholdBytes {
+		return true
+	}
+	return accountingCurrentAmplificationTolerated(root, 0)
 }
 
 func (p *Parser) eventIsMain(enc *encoding) bool { return enc == p.encoding }
@@ -217,7 +241,9 @@ func (p *Parser) reportProcessingInstruction(enc *encoding, data []byte, start, 
 		return false
 	}
 	d = normalizeLinesResult(d)
+	p.beforeHandler()
 	p.processingInstructionHandler(p.handlerArg, target, d)
+	p.afterHandler()
 	p.tempPool.clear()
 	return true
 }
@@ -234,7 +260,9 @@ func (p *Parser) reportComment(enc *encoding, data []byte, start, end int) bool 
 		return false
 	}
 	d = normalizeLinesResult(d)
+	p.beforeHandler()
 	p.commentHandler(p.handlerArg, d)
+	p.afterHandler()
 	p.tempPool.clear()
 	return true
 }
@@ -246,21 +274,53 @@ func (p *Parser) reportDefault(enc *encoding, data []byte, start, end int) {
 	if !enc.isUtf8 {
 		// C's do-while: the handler is called at least once, and the
 		// event's start moves to the end of what it was given even after
-		// the last piece, unlike the character data handler's loops.
+		// the last piece, unlike the character data handler's loops. The
+		// loop ends early when the handler removes itself.
 		for {
 			from, to, res := enc.utf8Convert(data, start, end, p.dataBuf, 0)
 			p.setEventEndPtr(enc, from)
-			p.defaultHandler(p.handlerArg, p.dataBuf[:to])
+			p.callDefaultHandler(p.dataBuf[:to])
 			start = from
 			p.setEventPtr(enc, start)
-			if res == XML_CONVERT_COMPLETED || res == XML_CONVERT_INPUT_INCOMPLETE {
+			if p.defaultHandler == nil || res == XML_CONVERT_COMPLETED || res == XML_CONVERT_INPUT_INCOMPLETE {
 				break
 			}
 		}
 	} else {
-		p.defaultHandler(p.handlerArg, data[start:end])
+		p.callDefaultHandler(data[start:end])
 	}
 }
+
+// callDefaultHandler is callDefaultHandler. C splits the text into pieces of
+// at most INT_MAX characters; the length argument of the Go handler is the
+// slice length, so no splitting is needed. The handler may have been removed
+// by an earlier callback.
+func (p *Parser) callDefaultHandler(s []byte) {
+	p.beforeHandler()
+	if p.defaultHandler != nil {
+		p.defaultHandler(p.handlerArg, s)
+	}
+	p.afterHandler()
+}
+
+// reportCharacterData is reportCharacterData (see callDefaultHandler on the
+// INT_MAX splitting).
+func (p *Parser) reportCharacterData(s []byte) {
+	p.beforeHandler()
+	if p.characterDataHandler != nil {
+		p.characterDataHandler(p.handlerArg, s)
+	}
+	p.afterHandler()
+}
+
+// beforeHandler and afterHandler bracket every call of an application
+// handler, as in C, so that the public entry points that must not run from
+// inside a handler can tell.
+func (p *Parser) beforeHandler() { p.handlerCallDepth++ }
+
+func (p *Parser) afterHandler() { p.handlerCallDepth-- }
+
+func (p *Parser) isCalledFromInsideHandler() bool { return p.handlerCallDepth > 0 }
 
 func processEntity(p *Parser, ent *entity, betweenDecl bool, typ entityType) XMLError {
 	var openEntityList **openInternalEntity
@@ -279,6 +339,27 @@ func processEntity(p *Parser, ent *entity, betweenDecl bool, typ entityType) XML
 	default:
 		return XML_ERROR_UNEXPECTED_STATE
 	}
+	// Compute entity size assuming immediate access.
+	if ent.textLen > 0 && ent.expandedSize == 0 {
+		table := p.dtd.generalEntities
+		if ent.isParam {
+			table = p.dtd.paramEntities
+		}
+		if result := resolveEntityClosureExpandedSize(p, table, ent); result != XML_ERROR_NONE {
+			return result
+		}
+	}
+
+	// Reject an amplification attack before acquiring openEntity, so a
+	// rejected entity leaks nothing and leaves entity state untouched.
+	if ent.expandedSize > 0 {
+		// Overflow of expandedSize aborts parsing during resolution (on first
+		// expansion), so the stored value here is always exact.
+		if !accountingCurrentAmplificationTolerated(p.root(), ent.expandedSize) {
+			return XML_ERROR_AMPLIFICATION_LIMIT_BREACH
+		}
+	}
+
 	var openEntity *openInternalEntity
 	if *freeEntityList != nil {
 		openEntity = *freeEntityList
@@ -306,17 +387,26 @@ func processEntity(p *Parser, ent *entity, betweenDecl bool, typ entityType) XML
 }
 
 // callExternalEntityRefHandler calls the external entity reference handler
-// and releases the memory of the parsers that it made; it returns the
-// handler's status.
+// as a handler (see beforeHandler); it returns the handler's status.
 func (p *Parser) callExternalEntityRefHandler(context, base, systemID, publicID xmlString) int {
 	outer := p.entityParsers
 	p.entityParsers = nil
 	p.inEntityRefHandler++
+	p.beforeHandler()
 	status := p.externalEntityRefHandler(p.externalEntityRefHandlerArg, context, base, systemID, publicID)
+	p.afterHandler()
 	p.inEntityRefHandler--
 	for _, parser := range p.entityParsers {
 		parser.releaseAllocs()
 	}
 	p.entityParsers = outer
+	return status
+}
+
+// callNotStandaloneHandler calls the not standalone handler as a handler.
+func (p *Parser) callNotStandaloneHandler() int {
+	p.beforeHandler()
+	status := p.notStandaloneHandler(p.handlerArg)
+	p.afterHandler()
 	return status
 }

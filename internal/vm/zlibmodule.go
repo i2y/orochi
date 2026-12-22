@@ -1,4 +1,4 @@
-// Translates Modules/zlibmodule.c of CPython 3.14.6 with
+// Translates Modules/zlibmodule.c of CPython 3.15.3 with
 // Modules/clinic/zlibmodule.c.h (where zlibmodule.c includes it) and the
 // blocks output buffer of Include/internal/pycore_blocks_output_buffer.h:
 // the built-in module zlib (compress, decompress, compressobj,
@@ -39,19 +39,16 @@
 //     allocates with new and make, which do not fail as C's allocation
 //     does with Z_MEM_ERROR; the branches of Z_MEM_ERROR stay.
 //   - The types (zlib.Compress, zlib.Decompress and zlib._ZlibDecompressor)
-//     are static types (registerStaticType), shared by all interpreters,
-//     with CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE),
-//     sizes and docstrings. CPython 3.14 makes them heap types per module
-//     object with PyType_FromModuleAndSpec, which orochi does not have
-//     yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE and have
-//     _Py_TPFLAGS_STATIC_BUILTIN and Py_TPFLAGS_IMMUTABLETYPE, which
-//     PyType_Ready gives every static type (Compress and Decompress are
-//     mutable in CPython: setting an attribute of theirs raises TypeError
-//     here), their __dict__ has no __module__, and every zlib module object
-//     of every interpreter has the same types. The Go names of Compress and
-//     Decompress are those of the static types that CPython had before
-//     they became heap types (Comptype, Decomptype); _ZlibDecompressor's
-//     is the one its clinic class names (ZlibDecompressorType).
+//     are static types (registerStaticType), shared by all interpreters, with
+//     CPython's names, slots, flags, sizes and docstrings. CPython makes them
+//     heap types per module object with PyType_FromModuleAndSpec. They stand
+//     for those heap types (see specSlots of TypeObject): Python code sees
+//     the __flags__ and the __module__ of heap types, but every zlib module
+//     object of every interpreter has the same types. The Go names of
+//     Compress and Decompress are those of the static types that CPython had
+//     before they became heap types (Comptype, Decomptype);
+//     _ZlibDecompressor's is the one its clinic class names
+//     (ZlibDecompressorType).
 //   - The module state (zlibstate: the types and zlib.error) is one per
 //     interpreter, made when it is first needed (zlib_get_state, by
 //     zlib_exec, which makes zlib.error in C, or by a method, whose static
@@ -256,10 +253,26 @@ func _BlocksOutputBuffer_InitWithSize(ts *ThreadState, buffer *_BlocksOutputBuff
 
 	// ensure .list was set to NULL
 
-	// the first block
+	// the first block. orochi: of at most initBlockMax bytes. The system
+	// gives C only the pages that the output fills, but Go can clear the
+	// whole block, so a large size (bufsize and length, which the program
+	// chooses) would take that memory for a small output. The buffer grows
+	// when the output is larger. A size that C cannot allocate is still an
+	// error.
+	const initBlockMax = 16 * 1024 * 1024
+	if init_size > initBlockMax {
+		if uint(init_size) > uint(maxSsize)-PyBytesObject_SIZE {
+			PyErr_SetString(ts, PyExc_OverflowError, "byte string is too large")
+			return -1
+		}
+		if allocTooLarge(init_size) {
+			PyErr_NoMemory(ts)
+			return -1
+		}
+		init_size = initBlockMax
+	}
 	b = PyBytes_FromStringAndSizeNULL(ts, init_size)
 	if b.IsNULL() {
-		PyErr_SetString(ts, PyExc_MemoryError, unable_allocate_msg)
 		return -1
 	}
 
@@ -363,7 +376,6 @@ func _BlocksOutputBuffer_Finish(ts *ThreadState, buffer *_BlocksOutputBuffer, av
 	// final bytes object
 	result = PyBytes_FromStringAndSizeNULL(ts, buffer.allocated-avail_out)
 	if result.IsNULL() {
-		PyErr_SetString(ts, PyExc_MemoryError, unable_allocate_msg)
 		return NULL
 	}
 
@@ -937,10 +949,7 @@ func zlib_decompress_impl(ts *ThreadState, module Value, data *Py_buffer, wbits 
 
 	state := get_zlib_state(module)
 
-	if bufsize < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "bufsize must be non-negative")
-		return NULL
-	} else if bufsize == 0 {
+	if bufsize == 0 {
 		bufsize = 1
 	}
 
@@ -1308,8 +1317,9 @@ func save_unconsumed_input(ts *ThreadState, self *compobject, data *Py_buffer, e
 				PyBytes_AS_STRING(self.unused_data)[:old_size])
 			copy(bytesData(new_data)[old_size:],
 				self.zst.In[:left_size])
-			self.unused_data = new_data   // Py_SETREF
-			self.zst.In = self.zst.In[:0] // self->zst.avail_in = 0
+			self.unused_data = new_data // Py_SETREF
+			// self->zst.next_in += left_size; self->zst.avail_in = 0
+			self.zst.In = self.zst.In[:cap(self.zst.In)][left_size:]
 		}
 	}
 
@@ -1360,10 +1370,7 @@ func zlib_Decompress_decompress_impl(ts *ThreadState, self *compobject, cls *Typ
 	if state == nil {
 		return NULL
 	}
-	if max_length < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "max_length must be non-negative")
-		return NULL
-	} else if max_length == 0 {
+	if max_length == 0 {
 		max_length = -1
 	}
 
@@ -1746,6 +1753,13 @@ func zlib_Decompress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObje
 		return NULL
 	}
 
+	/* A previous flush() already reached the end of the stream and freed the
+	   decompression state, so there is nothing left to process. */
+	if !self.is_initialised {
+		LEAVE_ZLIB(self.lock)
+		return bytes_get_empty()
+	}
+
 	if PyObject_GetBuffer(ts, self.unconsumed_tail, &data, PyBUF_SIMPLE) == -1 {
 		LEAVE_ZLIB(self.lock)
 		return NULL
@@ -1809,6 +1823,9 @@ save:
 			zlib_error(ts, state, self.zst, err, "while finishing decompression")
 			goto abort
 		}
+	} else if err != Z_OK && err != Z_BUF_ERROR {
+		zlib_error(ts, state, self.zst, err, "while decompressing data")
+		goto abort
 	}
 
 	return_value = OutputBuffer_WindowFinish(ts, &buffer, &window, len(self.zst.Out))
@@ -2178,28 +2195,22 @@ func zlib_ZlibDecompressor_decompress_impl(ts *ThreadState, self *ZlibDecompress
 	return result
 }
 
-const ZlibDecompressor__new____doc__ = "_ZlibDecompressor(wbits=15, zdict=b'')\n" +
+const zlib__ZlibDecompressor__doc__ = "_ZlibDecompressor(wbits=MAX_WBITS, zdict=b'')\n" +
 	"--\n" +
 	"\n" +
 	"Create a decompressor object for decompressing data incrementally.\n" +
 	"\n" +
-	"  wbits = 15\n" +
 	"  zdict\n" +
-	"     The predefined compression dictionary. This is a sequence of bytes\n" +
-	"     (such as a bytes object) containing subsequences that are expected\n" +
-	"     to occur frequently in the data that is to be compressed. Those\n" +
-	"     subsequences that are expected to be most common should come at the\n" +
-	"     end of the dictionary. This must be the same dictionary as used by the\n" +
-	"     compressor that produced the input data.\n" +
-	"\n"
+	"    The predefined compression dictionary. This is a sequence of bytes\n" +
+	"    (such as a bytes object) containing subsequences that are expected\n" +
+	"    to occur frequently in the data that is to be compressed. Those\n" +
+	"    subsequences that are expected to be most common should come at the\n" +
+	"    end of the dictionary. This must be the same dictionary as used by the\n" +
+	"    compressor that produced the input data."
 
-func ZlibDecompressor__new__(ts *ThreadState, cls *TypeObject,
-	args *TupleObject,
-	kwargs *DictObject) Value {
-	keywords := []string{"wbits", "zdict"}
-	const format = "|iO:_ZlibDecompressor"
-	wbits := MAX_WBITS
-	zdict := NULL
+// zlib__ZlibDecompressor_impl makes a decompressor object for decompressing
+// data incrementally.
+func zlib__ZlibDecompressor_impl(ts *ThreadState, type_ *TypeObject, wbits int, zdict Value) Value {
 	// orochi: PyType_GetModuleState(cls) is the interpreter's state (see
 	// the header).
 	state := zlib_get_state(ts)
@@ -2207,13 +2218,8 @@ func ZlibDecompressor__new__(ts *ThreadState, cls *TypeObject,
 		return NULL
 	}
 
-	if !PyArg_ParseTupleAndKeywords(ts,
-		args, kwargs, format, keywords, &wbits, &zdict) {
-		return NULL
-	}
-
 	// orochi: PyType_GenericAlloc is every type's tp_alloc.
-	op := PyType_GenericAlloc(ts, cls, 0)
+	op := PyType_GenericAlloc(ts, type_, 0)
 	if op.IsNULL() {
 		return NULL
 	}
@@ -2225,8 +2231,8 @@ func ZlibDecompressor__new__(ts *ThreadState, cls *TypeObject,
 	self.input_buffer_size = 0
 	self.zdict = zdict // Py_XNewRef(zdict)
 	// orochi: zst.opaque, zst.zalloc and zst.zfree: see the header.
-	self.zst.In = nil // self->zst.next_in = NULL; self->zst.avail_in = 0
-	self.unused_data = PyBytes_FromStringAndSizeNULL(ts, 0)
+	self.zst.In = nil                    // self->zst.next_in = NULL; self->zst.avail_in = 0
+	self.unused_data = bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
 	if self.unused_data.IsNULL() {
 		return NULL
 	}
@@ -2256,6 +2262,52 @@ func ZlibDecompressor__new__(ts *ThreadState, cls *TypeObject,
 		zlib_error(ts, state, self.zst, err, "while creating decompression object")
 		return NULL
 	}
+}
+
+// zlib__ZlibDecompressor__parser describes the parameters of
+// zlib._ZlibDecompressor.
+var zlib__ZlibDecompressor__parser = _PyArg_Parser{
+	keywords: []string{"wbits", "zdict"},
+	fname:    "_ZlibDecompressor",
+}
+
+// zlib__ZlibDecompressor is the tp_new of zlib._ZlibDecompressor: the
+// parsing of its arguments that Argument Clinic generates.
+func zlib__ZlibDecompressor(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
+	return_value := NULL
+	var argsbuf [2]Value
+	nargs := len(args.ObItem)
+	noptargs := nargs
+	if kwargs != nil {
+		noptargs += PyDict_GET_SIZE(kwargs)
+	}
+	wbits := MAX_WBITS
+	zdict := NULL
+
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, nargs, kwargs, nil, &zlib__ZlibDecompressor__parser,
+		0 /*minpos*/, 2 /*maxpos*/, 0 /*minkw*/, false /*varpos*/, argsbuf[:])
+	if fastargs == nil {
+		goto exit
+	}
+	if noptargs == 0 {
+		goto skip_optional_pos
+	}
+	if !fastargs[0].IsNULL() {
+		wbits = PyLong_AsInt(ts, fastargs[0])
+		if wbits == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	zdict = fastargs[1]
+skip_optional_pos:
+	return_value = zlib__ZlibDecompressor_impl(ts, type_, wbits, zdict)
+
+exit:
+	return return_value
 }
 
 /* --- Modules/clinic/zlibmodule.c.h ------------------------------------- */
@@ -2382,6 +2434,10 @@ func zlib_decompress(ts *ThreadState, module Value, args []Value, kwnames *Tuple
 			goto exit
 		}
 		bufsize = ival
+		if bufsize < 0 {
+			PyErr_SetString(ts, PyExc_ValueError, "bufsize cannot be negative")
+			goto exit
+		}
 	}
 skip_optional_pos:
 	return_value = zlib_decompress_impl(ts, module, &data, wbits, bufsize)
@@ -2663,6 +2719,10 @@ func zlib_Decompress_decompress(ts *ThreadState, self Value, cls *TypeObject, ar
 			goto exit
 		}
 		max_length = ival
+		if max_length < 0 {
+			PyErr_SetString(ts, PyExc_ValueError, "max_length cannot be negative")
+			goto exit
+		}
 	}
 skip_optional_pos:
 	return_value = zlib_Decompress_decompress_impl(ts, _compobject_CAST(self), cls, &data, max_length)
@@ -2973,8 +3033,7 @@ func zlib_adler32(ts *ThreadState, module Value, args []Value) Value {
 	if nargs < 2 {
 		goto skip_optional
 	}
-	value = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if value == math.MaxUint32 && PyErr_Occurred(ts) != nil { // (unsigned int)-1
+	if !zlibUint32BitwiseConverter(ts, args[1], &value) {
 		goto exit
 	}
 skip_optional:
@@ -3015,8 +3074,7 @@ func zlib_crc32(ts *ThreadState, module Value, args []Value) Value {
 	if nargs < 2 {
 		goto skip_optional
 	}
-	value = uint32(PyLong_AsUnsignedLongMask(ts, args[1]))
-	if value == math.MaxUint32 && PyErr_Occurred(ts) != nil { // (unsigned int)-1
+	if !zlibUint32BitwiseConverter(ts, args[1], &value) {
 		goto exit
 	}
 skip_optional:
@@ -3057,12 +3115,32 @@ var ZlibDecompressor_methods = []PyMethodDef{
 	{MlName: "decompress", MlMeth: methFastcallKw(zlib_ZlibDecompressor_decompress), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: zlib_ZlibDecompressor_decompress__doc__},
 }
 
+// Decomp_unused_data_get and Decomp_unconsumed_tail_get are the getters
+// of zlib.Decompress's unused_data and unconsumed_tail.
+func Decomp_unused_data_get(ts *ThreadState, op Value, closure any) Value {
+	self := _compobject_CAST(op)
+	PyMutex_Lock(ts, &self.lock.mu)
+	result := self.unused_data
+	PyMutex_Unlock(&self.lock.mu)
+	return result
+}
+
+func Decomp_unconsumed_tail_get(ts *ThreadState, op Value, closure any) Value {
+	self := _compobject_CAST(op)
+	PyMutex_Lock(ts, &self.lock.mu)
+	result := self.unconsumed_tail
+	PyMutex_Unlock(&self.lock.mu)
+	return result
+}
+
+var Decomp_getset = []PyGetSetDef{
+	{Name: "unused_data", Get: Decomp_unused_data_get},
+	{Name: "unconsumed_tail", Get: Decomp_unconsumed_tail_get},
+}
+
 // Decomp_members are the members of zlib.Decompress (COMP_OFF(x) is
-// offsetof(compobject, x)): unused_data and unconsumed_tail (_Py_T_OBJECT)
-// and eof (Py_T_BOOL).
+// offsetof(compobject, x)): eof (Py_T_BOOL).
 var Decomp_members = []PyMemberDef{
-	readonlyMember(objectMember[compobject]("unused_data", func(s *compobject) *Value { return &s.unused_data }, "")),
-	readonlyMember(objectMember[compobject]("unconsumed_tail", func(s *compobject) *Value { return &s.unconsumed_tail }, "")),
 	{Name: "eof", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(_compobject_CAST(obj).eof != 0)
 	}, Flags: Py_READONLY, ReadOnly: true},
@@ -3081,19 +3159,23 @@ var ZlibDecompressor_members = []PyMemberDef{
 	{Name: "eof", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(ZlibDecompressor_CAST(obj).eof != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: ZlibDecompressor_eof__doc__},
-	{Name: "unused_data", Get: func(ts *ThreadState, obj Value) Value {
-		v := ZlibDecompressor_CAST(obj).unused_data
-		if v.IsNULL() {
-			PyErr_Format(ts, PyExc_AttributeError,
-				"'%.200s' object has no attribute '%s'",
-				Py_TYPE(obj).TpName, "unused_data")
-			return NULL
-		}
-		return v
-	}, Flags: Py_READONLY, ReadOnly: true, Doc: ZlibDecompressor_unused_data__doc__},
 	{Name: "needs_input", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(ZlibDecompressor_CAST(obj).needs_input != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: ZlibDecompressor_needs_input_doc},
+}
+
+// ZlibDecompressor_unused_data_get is the getter of
+// zlib._ZlibDecompressor's unused_data.
+func ZlibDecompressor_unused_data_get(ts *ThreadState, op Value, closure any) Value {
+	self := ZlibDecompressor_CAST(op)
+	PyMutex_Lock(ts, &self.lock.mu)
+	result := self.unused_data
+	PyMutex_Unlock(&self.lock.mu)
+	return result
+}
+
+var ZlibDecompressor_getset = []PyGetSetDef{
+	{Name: "unused_data", Get: ZlibDecompressor_unused_data_get, Doc: ZlibDecompressor_unused_data__doc__},
 }
 
 /*[clinic input]
@@ -3172,13 +3254,158 @@ func zlib_crc32_impl(ts *ThreadState, module Value, data *Py_buffer, value uint3
 	return value
 }
 
+// zlibUint32BitwiseConverter is Argument Clinic's unsigned_int(bitwise=True)
+// conversion of 3.15: the low 32 bits of an int-like object, with the
+// deprecation warning that values needing more bytes now get.
+func zlibUint32BitwiseConverter(ts *ThreadState, arg Value, out *uint32) bool {
+	var buf [4]byte
+	bytes := PyLong_AsNativeBytes(ts, arg, buf[:],
+		Py_ASNATIVEBYTES_NATIVE_ENDIAN|
+			Py_ASNATIVEBYTES_ALLOW_INDEX|
+			Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+	if bytes < 0 {
+		return false
+	}
+	*out = uint32(nativeUint(buf[:]))
+	if bytes > len(buf) {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"integer value out of range", 1) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// adler32Combine is zlib's adler32_combine.
+func adler32Combine(adler1, adler2 uint32, len2 int) uint32 {
+	const BASE = 65521
+	len2 %= BASE
+	rem := uint32(len2)
+	sum1 := adler1 & 0xffff
+	sum2 := rem * sum1
+	sum2 %= BASE
+	sum1 += (adler2 & 0xffff) + BASE - 1
+	sum2 += ((adler1 >> 16) & 0xffff) + ((adler2 >> 16) & 0xffff) + BASE - rem
+	if sum1 >= BASE {
+		sum1 -= BASE
+	}
+	if sum1 >= BASE {
+		sum1 -= BASE
+	}
+	if sum2 >= BASE {
+		sum2 -= BASE
+	}
+	if sum2 >= BASE {
+		sum2 -= BASE
+	}
+	if sum2 >= BASE {
+		sum2 -= BASE
+	}
+	return sum1 | (sum2 << 16)
+}
+
+// gf2MatrixTimes is zlib's gf2_matrix_times.
+func gf2MatrixTimes(mat *[32]uint32, vec uint32) uint32 {
+	sum := uint32(0)
+	n := 0
+	for vec != 0 {
+		if vec&1 != 0 {
+			sum ^= mat[n]
+		}
+		vec >>= 1
+		n++
+	}
+	return sum
+}
+
+// gf2MatrixSquare is zlib's gf2_matrix_square.
+func gf2MatrixSquare(square, mat *[32]uint32) {
+	for n := 0; n < 32; n++ {
+		square[n] = gf2MatrixTimes(mat, mat[n])
+	}
+}
+
+// crc32Combine is zlib's crc32_combine.
+func crc32Combine(crc1, crc2 uint32, len2 int) uint32 {
+	var even, odd [32]uint32
+	odd[0] = 0xedb88320
+	row := uint32(1)
+	for n := 1; n < 32; n++ {
+		odd[n] = row
+		row <<= 1
+	}
+	gf2MatrixSquare(&even, &odd)
+	gf2MatrixSquare(&odd, &even)
+	for len2 != 0 {
+		gf2MatrixSquare(&even, &odd)
+		if len2&1 != 0 {
+			crc1 = gf2MatrixTimes(&even, crc1)
+		}
+		len2 >>= 1
+		if len2 == 0 {
+			break
+		}
+		gf2MatrixSquare(&odd, &even)
+		if len2&1 != 0 {
+			crc1 = gf2MatrixTimes(&odd, crc1)
+		}
+		len2 >>= 1
+	}
+	return crc1 ^ crc2
+}
+
+// zlib_adler32_combine_impl combines two Adler-32 checksums into one.
+func zlib_adler32_combine_impl(ts *ThreadState, module Value, adler1, adler2 uint32, len2obj Value) uint32 {
+	len2 := PyLong_AsSsize_t(ts, len2obj)
+	if len2 < 0 {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetString(ts, PyExc_ValueError, "len2 must be non-negative")
+		}
+		return math.MaxUint32
+	}
+	return adler32Combine(adler1, adler2, len2)
+}
+
+// zlib_crc32_combine_impl combines two CRC-32 checksums into one.
+func zlib_crc32_combine_impl(ts *ThreadState, module Value, crc1, crc2 uint32, len2obj Value) uint32 {
+	len2 := PyLong_AsSsize_t(ts, len2obj)
+	if len2 < 0 {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_SetString(ts, PyExc_ValueError, "len2 must be non-negative")
+		}
+		return math.MaxUint32
+	}
+	return crc32Combine(crc1, crc2, len2)
+}
+
+// zlib_getattr is the module __getattr__: the deprecated __version__,
+// and the AttributeError of every other missing attribute.
+func zlib_getattr(ts *ThreadState, self Value, args *TupleObject) Value {
+	var name Value
+	if !PyArg_UnpackTuple(ts, args, "__getattr__", 1, 1, &name) {
+		return NULL
+	}
+	if PyUnicode_Check(name) && PyUnicode_EqualToUTF8(name, "__version__") {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"'__version__' is deprecated and slated for removal in Python 3.20", 1) < 0 {
+			return NULL
+		}
+		return PyUnicode_FromString("1.0")
+	}
+	PyErr_Format(ts, PyExc_AttributeError, "module 'zlib' has no attribute %R", name)
+	return NULL
+}
+
 var zlib_methods = []PyMethodDef{
 	{MlName: "adler32", MlMeth: methFastcall(zlib_adler32), MlFlags: METH_FASTCALL, MlDoc: zlib_adler32__doc__},
+	{MlName: "adler32_combine", MlMeth: methFastcall(zlib_adler32_combine), MlFlags: METH_FASTCALL, MlDoc: zlib_adler32_combine__doc__},
 	{MlName: "compress", MlMeth: methFastcallKw(zlib_compress), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: zlib_compress__doc__},
 	{MlName: "compressobj", MlMeth: methFastcallKw(zlib_compressobj), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: zlib_compressobj__doc__},
 	{MlName: "crc32", MlMeth: methFastcall(zlib_crc32), MlFlags: METH_FASTCALL, MlDoc: zlib_crc32__doc__},
+	{MlName: "crc32_combine", MlMeth: methFastcall(zlib_crc32_combine), MlFlags: METH_FASTCALL, MlDoc: zlib_crc32_combine__doc__},
 	{MlName: "decompress", MlMeth: methFastcallKw(zlib_decompress), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: zlib_decompress__doc__},
 	{MlName: "decompressobj", MlMeth: methFastcallKw(zlib_decompressobj), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: zlib_decompressobj__doc__},
+	{MlName: "__getattr__", MlMeth: methVarargs(zlib_getattr), MlFlags: METH_VARARGS, MlDoc: "Module __getattr__"},
 }
 
 // Comptype is zlib.Compress, Decomptype zlib.Decompress and
@@ -3190,9 +3417,11 @@ const zlib_module_documentation = "The functions in this module allow compressio
 	"zlib library, which is based on GNU zip.\n" +
 	"\n" +
 	"adler32(string[, start]) -- Compute an Adler-32 checksum.\n" +
+	"adler32_combine(adler1, adler2, len2, /) -- Combine two Adler-32 checksums.\n" +
 	"compress(data[, level]) -- Compress data, with compression level 0-9 or -1.\n" +
 	"compressobj([level[, ...]]) -- Return a compressor object.\n" +
 	"crc32(string[, start]) -- Compute a CRC-32 checksum.\n" +
+	"crc32_combine(crc1, crc2, len2, /) -- Combine two CRC-32 checksums.\n" +
 	"decompress(string,[wbits],[bufsize]) -- Decompresses a compressed string.\n" +
 	"decompressobj([wbits[, zdict]]) -- Return a decompressor object.\n" +
 	"\n" +
@@ -3264,9 +3493,6 @@ func zlib_exec(ts *ThreadState, mod Value) int {
 		return -1
 	}
 	// ZLIBNG_VERSION: orochi: left out (see the header).
-	if PyModule_AddStringConstant(ts, mod, "__version__", "1.0") < 0 {
-		return -1
-	}
 	return 0
 }
 
@@ -3290,6 +3516,7 @@ func init() {
 	// Comptype_slots and Comptype_spec.
 	Comptype = TypeObject{
 		TpName:      "zlib.Compress",
+		specSlots:   true,
 		TpBasicsize: 168, // sizeof(compobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: comp_methods,
@@ -3302,10 +3529,12 @@ func init() {
 	// Decomptype_slots and Decomptype_spec.
 	Decomptype = TypeObject{
 		TpName:      "zlib.Decompress",
+		specSlots:   true,
 		TpBasicsize: 168, // sizeof(compobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: Decomp_methods,
 		TpMembers: Decomp_members,
+		TpGetset:  Decomp_getset,
 		TpFlags: Py_TPFLAGS_DEFAULT |
 			Py_TPFLAGS_DISALLOW_INSTANTIATION |
 			Py_TPFLAGS_HAVE_GC,
@@ -3315,11 +3544,13 @@ func init() {
 	// ZlibDecompressor_type_slots and ZlibDecompressor_type_spec.
 	ZlibDecompressorType = TypeObject{
 		TpName:      "zlib._ZlibDecompressor",
+		specSlots:   true,
 		TpBasicsize: 184, // sizeof(ZlibDecompressor)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMembers: ZlibDecompressor_members,
-		TpNew:     ZlibDecompressor__new__,
-		TpDoc:     ZlibDecompressor__new____doc__,
+		TpGetset:  ZlibDecompressor_getset,
+		TpNew:     zlib__ZlibDecompressor,
+		TpDoc:     zlib__ZlibDecompressor__doc__,
 		TpMethods: ZlibDecompressor_methods,
 		// Calling PyType_GetModuleState() on a subclass is not safe.
 		// ZlibDecompressor_type_spec does not have Py_TPFLAGS_BASETYPE flag
@@ -3336,4 +3567,98 @@ func init() {
 	registerStaticType(&ZlibDecompressorType)
 
 	PyImport_AppendInittab("zlib", PyInit_zlib)
+}
+
+const zlib_adler32_combine__doc__ = "adler32_combine($module, adler1, adler2, len2, /)\n" +
+	"--\n" +
+	"\n" +
+	"Combine two Adler-32 checksums into one.\n" +
+	"\n" +
+	"  adler1\n" +
+	"    Adler-32 checksum for sequence A\n" +
+	"  adler2\n" +
+	"    Adler-32 checksum for sequence B\n" +
+	"  len2\n" +
+	"    Length of sequence B\n" +
+	"\n" +
+	"Given the Adler-32 checksum 'adler1' of a sequence A and the\n" +
+	"Adler-32 checksum 'adler2' of a sequence B of length 'len2',\n" +
+	"return the Adler-32 checksum of A and B concatenated."
+
+// zlib_adler32_combine is the parsing of zlib.adler32_combine's arguments
+// that Argument Clinic generates.
+func zlib_adler32_combine(ts *ThreadState, module Value, args []Value) Value {
+	return_value := NULL
+	nargs := len(args)
+	var adler1, adler2 uint32
+	var _return_value uint32
+
+	if !_PyArg_CheckPositional(ts, "adler32_combine", nargs, 3, 3) {
+		goto exit
+	}
+	if !zlibUint32BitwiseConverter(ts, args[0], &adler1) {
+		goto exit
+	}
+	if !zlibUint32BitwiseConverter(ts, args[1], &adler2) {
+		goto exit
+	}
+	if !PyLong_Check(args[2]) {
+		_PyArg_BadArgument(ts, "adler32_combine", "argument 3", "int", args[2])
+		goto exit
+	}
+	_return_value = zlib_adler32_combine_impl(ts, module, adler1, adler2, args[2])
+	if _return_value == math.MaxUint32 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	return_value = PyLong_FromUnsignedLong(uint64(_return_value))
+
+exit:
+	return return_value
+}
+
+const zlib_crc32_combine__doc__ = "crc32_combine($module, crc1, crc2, len2, /)\n" +
+	"--\n" +
+	"\n" +
+	"Combine two CRC-32 checksums into one.\n" +
+	"\n" +
+	"  crc1\n" +
+	"    CRC-32 checksum for sequence A\n" +
+	"  crc2\n" +
+	"    CRC-32 checksum for sequence B\n" +
+	"  len2\n" +
+	"    Length of sequence B\n" +
+	"\n" +
+	"Given the CRC-32 checksum 'crc1' of a sequence A and the\n" +
+	"CRC-32 checksum 'crc2' of a sequence B of length 'len2',\n" +
+	"return the CRC-32 checksum of A and B concatenated."
+
+// zlib_crc32_combine is the parsing of zlib.crc32_combine's arguments
+// that Argument Clinic generates.
+func zlib_crc32_combine(ts *ThreadState, module Value, args []Value) Value {
+	return_value := NULL
+	nargs := len(args)
+	var crc1, crc2 uint32
+	var _return_value uint32
+
+	if !_PyArg_CheckPositional(ts, "crc32_combine", nargs, 3, 3) {
+		goto exit
+	}
+	if !zlibUint32BitwiseConverter(ts, args[0], &crc1) {
+		goto exit
+	}
+	if !zlibUint32BitwiseConverter(ts, args[1], &crc2) {
+		goto exit
+	}
+	if !PyLong_Check(args[2]) {
+		_PyArg_BadArgument(ts, "crc32_combine", "argument 3", "int", args[2])
+		goto exit
+	}
+	_return_value = zlib_crc32_combine_impl(ts, module, crc1, crc2, args[2])
+	if _return_value == math.MaxUint32 && PyErr_Occurred(ts) != nil {
+		goto exit
+	}
+	return_value = PyLong_FromUnsignedLong(uint64(_return_value))
+
+exit:
+	return return_value
 }

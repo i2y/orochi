@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/fcntlmodule.c and Modules/clinic/fcntlmodule.c.h of
-// CPython 3.14.6: the fcntl module. fcntlmodule_darwin.go and
+// CPython 3.15.3: the fcntl module. fcntlmodule_darwin.go and
 // fcntlmodule_linux.go hold what the platforms' headers and C libraries
 // give it: the constants of all_ins and the C library's fcntl and ioctl.
 //
@@ -21,15 +21,15 @@
 //     PyArg_Parse(arg, "i", &int_arg) do (convertitem and vgetargs1's
 //     error for its one argument); the "s*" unit of PyArg_Parse is
 //     getargs.go's own.
+//   - The calls that can wait, for a lock (fcntl with F_SETLKW, flock,
+//     lockf) or for a device (ioctl, such as TIOCDRAIN of a terminal), are
+//     made with intr_call (signalmodule_eintr.go), so that a signal
+//     interrupts them as EINTR does in C.
 //   - all_ins adds the constants of fcntl_all_ins_constants, the macros of
 //     the #ifdef blocks of all_ins that the platform's headers define, in
 //     their order (PyModule_AddIntMacro is PyModule_AddIntConstant). C's
 //     guard and all_ins are fcntl_guard and fcntl_all_ins, module_doc is
 //     fcntl_module_doc: other files of the package use those names.
-//   - The calls that can wait, for a lock (fcntl with F_SETLKW, flock,
-//     lockf) or for a device (ioctl, such as TIOCDRAIN of a terminal), are
-//     made with intr_call (signalmodule_eintr.go), so that a signal
-//     interrupts them as EINTR does in C.
 //   - The module is built on darwin and linux only (the build constraint
 //     above): CPython has no fcntl module on Windows.
 
@@ -37,6 +37,7 @@ package vm
 
 import (
 	"bytes"
+	"encoding/binary"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -113,9 +114,11 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 		}
 		var int_arg uint32 = 0
 		if !arg.IsNULL() {
-			if !fcntl_PyArg_Parse(ts, arg, "I", &int_arg) {
+			var buf [4]byte
+			if !pyLong_AsNativeBytesUnsigned(ts, arg, buf[:]) {
 				return NULL
 			}
+			int_arg = binary.NativeEndian.Uint32(buf[:])
 		}
 
 		for {
@@ -158,18 +161,51 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 			PyBuffer_Release(ts, &view)
 			return NULL
 		}
-		if len_ > FCNTL_BUFSZ {
-			PyErr_SetString(ts, PyExc_ValueError,
-				"fcntl argument 3 is too long")
+		if len_ <= FCNTL_BUFSZ {
+			copyBuffer(buf[:len_], view.Buf[:len_])
+			copy(buf[len_:], fcntl_guard[:])
 			PyBuffer_Release(ts, &view)
-			return NULL
-		}
-		copyBuffer(buf[:len_], view.Buf[:len_])
-		copy(buf[len_:], fcntl_guard[:])
-		PyBuffer_Release(ts, &view)
 
+			for {
+				e := eintr_start_restartable(ts)
+				_save := PyEval_SaveThread(ts)
+				ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, code, unsafe.Pointer(&buf[0])) })
+				PyEval_RestoreThread(_save)
+				if !(ret == -1 && ts.errno == EINTR) {
+					break
+				}
+				if async_err = PyErr_CheckSignals(ts); async_err != 0 {
+					break
+				}
+			}
+			if ret < 0 {
+				if async_err == 0 {
+					return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+				}
+				return NULL
+			}
+			if !bytes.Equal(buf[len_:len_+GUARDSZ], fcntl_guard[:]) {
+				PyErr_SetString(ts, PyExc_SystemError,
+					"Possible stack corruption in fcntl() due to "+
+						"buffer overflow. "+
+						"Provide an argument of sufficient size as "+
+						"determined by the operation.")
+				return NULL
+			}
+			return PyBytes_FromStringAndSize(string(buf[:len_]))
+		}
+
+		// CPython 3.15 uses a PyBytesWriter for an argument larger than
+		// FCNTL_BUFSZ: no length limit, with the writer's trailing NUL as
+		// the overflow check.
+		large := make([]byte, len_+1)
+		copyBuffer(large[:len_], view.Buf[:len_])
+		PyBuffer_Release(ts, &view)
 		for {
-			ret = fcntl_ptr_wait(ts, fd, code, unsafe.Pointer(&buf[0]))
+			e := eintr_start_restartable(ts)
+			_save := PyEval_SaveThread(ts)
+			ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, code, unsafe.Pointer(&large[0])) })
+			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}
@@ -183,11 +219,15 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 			}
 			return NULL
 		}
-		if !bytes.Equal(buf[len_:len_+GUARDSZ], fcntl_guard[:]) {
-			PyErr_SetString(ts, PyExc_SystemError, "buffer overflow")
+		if large[len_] != 0 {
+			PyErr_SetString(ts, PyExc_SystemError,
+				"Memory corruption in fcntl() due to "+
+					"buffer overflow. "+
+					"Provide an argument of sufficient size as "+
+					"determined by the operation.")
 			return NULL
 		}
-		return PyBytes_FromStringAndSize(string(buf[:len_]))
+		return PyBytes_FromStringAndSize(string(large[:len_]))
 	}
 	return PyErr_Format(ts, PyExc_TypeError,
 		"fcntl() argument 3 must be an integer, "+
@@ -326,7 +366,12 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 				}
 				PyBuffer_Release(ts, &view)
 				if copied && !bytes.Equal(buf[len_:len_+GUARDSZ], fcntl_guard[:]) {
-					PyErr_SetString(ts, PyExc_SystemError, "buffer overflow")
+					PyErr_SetString(ts, PyExc_SystemError,
+						"Possible stack corruption in ioctl() due to "+
+							"buffer overflow. "+
+							"Provide a writable buffer argument of "+
+							"sufficient size as determined by "+
+							"the operation.")
 					return NULL
 				}
 				return PyLong_FromLong(int64(ret))
@@ -345,20 +390,49 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 			PyBuffer_Release(ts, &view)
 			return NULL
 		}
-		if len_ > IOCTL_BUFSZ {
-			PyErr_SetString(ts, PyExc_ValueError,
-				"ioctl argument 3 is too long")
+		if len_ <= IOCTL_BUFSZ {
+			copyBuffer(buf[:len_], view.Buf[:len_])
+			copy(buf[len_:], fcntl_guard[:])
 			PyBuffer_Release(ts, &view)
-			return NULL
-		}
-		copyBuffer(buf[:len_], view.Buf[:len_])
-		copy(buf[len_:], fcntl_guard[:])
-		PyBuffer_Release(ts, &view)
 
+			for {
+				e := eintr_start_restartable(ts)
+				_save := PyEval_SaveThread(ts)
+				ret = intr_call(ts, e, intr_again, func() int { return ioctl_ptr(ts, fd, code, unsafe.Pointer(&buf[0])) })
+				PyEval_RestoreThread(_save)
+				if !(ret == -1 && ts.errno == EINTR) {
+					break
+				}
+				if async_err = PyErr_CheckSignals(ts); async_err != 0 {
+					break
+				}
+			}
+			if ret < 0 {
+				if async_err == 0 {
+					return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+				}
+				return NULL
+			}
+			if !bytes.Equal(buf[len_:len_+GUARDSZ], fcntl_guard[:]) {
+				PyErr_SetString(ts, PyExc_SystemError,
+					"Possible stack corruption in ioctl() due to "+
+						"buffer overflow. "+
+						"Provide an argument of sufficient size as "+
+						"determined by the operation.")
+				return NULL
+			}
+			return PyBytes_FromStringAndSize(string(buf[:len_]))
+		}
+
+		// As in fcntl_fcntl_impl: CPython 3.15 uses a PyBytesWriter for
+		// an argument larger than IOCTL_BUFSZ, with no length limit.
+		large := make([]byte, len_+1)
+		copyBuffer(large[:len_], view.Buf[:len_])
+		PyBuffer_Release(ts, &view)
 		for {
 			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)
-			ret = intr_call(ts, e, intr_again, func() int { return ioctl_ptr(ts, fd, code, unsafe.Pointer(&buf[0])) })
+			ret = intr_call(ts, e, intr_again, func() int { return ioctl_ptr(ts, fd, code, unsafe.Pointer(&large[0])) })
 			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
@@ -373,25 +447,20 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 			}
 			return NULL
 		}
-		if !bytes.Equal(buf[len_:len_+GUARDSZ], fcntl_guard[:]) {
-			PyErr_SetString(ts, PyExc_SystemError, "buffer overflow")
+		if large[len_] != 0 {
+			PyErr_SetString(ts, PyExc_SystemError,
+				"Memory corruption in ioctl() due to "+
+					"buffer overflow. "+
+					"Provide an argument of sufficient size as "+
+					"determined by the operation.")
 			return NULL
 		}
-		return PyBytes_FromStringAndSize(string(buf[:len_]))
+		return PyBytes_FromStringAndSize(string(large[:len_]))
 	}
 	return PyErr_Format(ts, PyExc_TypeError,
 		"ioctl() argument 3 must be an integer, "+
 			"a bytes-like object, or a string, not %T",
 		arg)
-}
-
-// fcntl_ptr_wait is fcntl_ptr with the GIL released, whose wait for a file
-// lock (F_SETLKW) a signal and the cancellation of the Run of ts interrupt.
-func fcntl_ptr_wait(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
-	e := eintr_start_restartable(ts)
-	_save := PyEval_SaveThread(ts)
-	defer PyEval_RestoreThread(_save)
-	return intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, cmd, arg) })
 }
 
 // fcntl.flock
@@ -451,8 +520,9 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 			cmd = F_SETLK
 		}
 		for {
+			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)
-			ret = fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l))
+			ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l)) })
 			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
@@ -548,7 +618,10 @@ func fcntl_lockf_impl(ts *ThreadState, module Value, fd int, code int, lenobj Va
 			cmd = F_SETLK
 		}
 		for {
-			ret = fcntl_ptr_wait(ts, fd, cmd, unsafe.Pointer(&l))
+			e := eintr_start_restartable(ts)
+			_save := PyEval_SaveThread(ts)
+			ret = intr_call(ts, e, intr_again, func() int { return fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l)) })
+			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}
@@ -586,8 +659,7 @@ const fcntl_fcntl__doc__ = "fcntl($module, fd, cmd, arg=0, /)\n" +
 	"\n" +
 	"If arg is given as a bytes-like object, the return value of fcntl() is a\n" +
 	"bytes object of that length, containing the resulting value put in the\n" +
-	"arg buffer by the operating system.  The length of the arg buffer is not\n" +
-	"allowed to exceed 1024 bytes."
+	"arg buffer by the operating system."
 
 // fcntl_fcntl is the clinic wrapper of fcntl.fcntl.
 func fcntl_fcntl(ts *ThreadState, module Value, args []Value) Value {
@@ -597,12 +669,7 @@ func fcntl_fcntl(ts *ThreadState, module Value, args []Value) Value {
 	var arg Value
 	nargs := len(args)
 
-	if nargs < 2 {
-		PyErr_Format(ts, PyExc_TypeError, "fcntl expected at least 2 arguments, got %zd", nargs)
-		goto exit
-	}
-	if nargs > 3 {
-		PyErr_Format(ts, PyExc_TypeError, "fcntl expected at most 3 arguments, got %zd", nargs)
+	if !_PyArg_CheckPositional(ts, "fcntl", nargs, 2, 3) {
 		goto exit
 	}
 	fd = PyObject_AsFileDescriptor(ts, args[0])
@@ -653,8 +720,7 @@ const fcntl_ioctl__doc__ = "ioctl($module, fd, request, arg=0, mutate_flag=True,
 	"If the argument is an immutable buffer then a copy of the buffer is\n" +
 	"passed to the operating system and the return value is a bytes object of\n" +
 	"the same length containing whatever the operating system put in the\n" +
-	"buffer.  The length of the arg buffer in this case is not allowed to\n" +
-	"exceed 1024 bytes."
+	"buffer."
 
 // fcntl_ioctl is the clinic wrapper of fcntl.ioctl.
 func fcntl_ioctl(ts *ThreadState, module Value, args []Value) Value {
@@ -665,12 +731,7 @@ func fcntl_ioctl(ts *ThreadState, module Value, args []Value) Value {
 	mutate_arg := 1
 	nargs := len(args)
 
-	if nargs < 2 {
-		PyErr_Format(ts, PyExc_TypeError, "ioctl expected at least 2 arguments, got %zd", nargs)
-		goto exit
-	}
-	if nargs > 4 {
-		PyErr_Format(ts, PyExc_TypeError, "ioctl expected at most 4 arguments, got %zd", nargs)
+	if !_PyArg_CheckPositional(ts, "ioctl", nargs, 2, 4) {
 		goto exit
 	}
 	fd = PyObject_AsFileDescriptor(ts, args[0])
@@ -678,10 +739,16 @@ func fcntl_ioctl(ts *ThreadState, module Value, args []Value) Value {
 		goto exit
 	}
 	if !PyIndex_Check(args[1]) {
-		PyErr_Format(ts, PyExc_TypeError, "ioctl() argument 2 must be int, not %T", args[1])
+		_PyArg_BadArgument(ts, "ioctl", "argument 2", "int", args[1])
 		goto exit
 	}
-	code = PyLong_AsUnsignedLongMask(ts, args[1])
+	{
+		var buf [8]byte
+		if !pyLong_AsNativeBytesUnsigned(ts, args[1], buf[:]) {
+			goto exit
+		}
+		code = binary.NativeEndian.Uint64(buf[:])
+	}
 	if nargs < 3 {
 		goto skip_optional
 	}
@@ -715,8 +782,7 @@ func fcntl_flock(ts *ThreadState, module Value, args []Value) Value {
 	var code int
 	nargs := len(args)
 
-	if nargs != 2 {
-		PyErr_Format(ts, PyExc_TypeError, "flock expected 2 arguments, got %zd", nargs)
+	if !_PyArg_CheckPositional(ts, "flock", nargs, 2, 2) {
 		goto exit
 	}
 	fd = PyObject_AsFileDescriptor(ts, args[0])
@@ -769,12 +835,7 @@ func fcntl_lockf(ts *ThreadState, module Value, args []Value) Value {
 	whence := 0
 	nargs := len(args)
 
-	if nargs < 2 {
-		PyErr_Format(ts, PyExc_TypeError, "lockf expected at least 2 arguments, got %zd", nargs)
-		goto exit
-	}
-	if nargs > 5 {
-		PyErr_Format(ts, PyExc_TypeError, "lockf expected at most 5 arguments, got %zd", nargs)
+	if !_PyArg_CheckPositional(ts, "lockf", nargs, 2, 5) {
 		goto exit
 	}
 	fd = PyObject_AsFileDescriptor(ts, args[0])

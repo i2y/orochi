@@ -1,7 +1,7 @@
-// Translates the parts of Objects/unicodeobject.c of CPython 3.14.6 that
-// build strings: _PyUnicodeWriter (the PyUnicodeWriter API),
-// PyUnicode_FromFormat, PyUnicode_Join, PyUnicode_IsIdentifier and
-// PyObject_ASCII.
+// Translates the parts of CPython 3.15.3 that build strings: the
+// PyUnicodeWriter API (Objects/unicode_writer.c), PyUnicode_FromFormat,
+// PyUnicode_Join and PyUnicode_IsIdentifier (Objects/unicodeobject.c) and
+// PyObject_ASCII (Objects/object.c).
 //
 // orochi: PyUnicode_FromFormat takes Go values (see its comment).
 
@@ -566,16 +566,6 @@ func (w *PyUnicodeWriter) WriteASCII(ts *ThreadState, s string) int {
 	return _PyUnicodeWriter_WriteASCIIString(ts, w, s)
 }
 
-// WriteUTF8 writes the generalized UTF-8 string s (lone surrogates encoded
-// on their own). orochi: unlike PyUnicodeWriter_WriteUTF8, it does not check
-// s; Go code uses it for strings it made.
-func (w *PyUnicodeWriter) WriteUTF8(ts *ThreadState, s string) int {
-	if isASCIIString(s) {
-		return w.WriteASCII(ts, s)
-	}
-	return w.WriteStr(ts, unicodeFromString(s))
-}
-
 // WriteStr writes the str s (_PyUnicodeWriter_WriteStr).
 func (w *PyUnicodeWriter) WriteStr(ts *ThreadState, s *StrObject) int {
 	return _PyUnicodeWriter_WriteStr(ts, w, s)
@@ -584,16 +574,6 @@ func (w *PyUnicodeWriter) WriteStr(ts *ThreadState, s *StrObject) int {
 // WriteSubstring writes s[start:end] (_PyUnicodeWriter_WriteSubstring).
 func (w *PyUnicodeWriter) WriteSubstring(ts *ThreadState, s *StrObject, start, end int) int {
 	return _PyUnicodeWriter_WriteSubstring(ts, w, s, start, end)
-}
-
-// WriteObjStr writes str(obj) (PyUnicodeWriter_WriteStr).
-func (w *PyUnicodeWriter) WriteObjStr(ts *ThreadState, obj Value) int {
-	return PyUnicodeWriter_WriteStr(ts, w, obj)
-}
-
-// WriteRepr writes repr(obj) (PyUnicodeWriter_WriteRepr).
-func (w *PyUnicodeWriter) WriteRepr(ts *ThreadState, obj Value) int {
-	return PyUnicodeWriter_WriteRepr(ts, w, obj)
 }
 
 // fill writes n copies of ch.
@@ -614,16 +594,6 @@ func (w *PyUnicodeWriter) Finish(ts *ThreadState) Value { return _PyUnicodeWrite
 
 // Discard drops what was written (_PyUnicodeWriter_Dealloc).
 func (w *PyUnicodeWriter) Discard() { _PyUnicodeWriter_Dealloc(w) }
-
-// isASCIIString reports whether every byte of s is ASCII.
-func isASCIIString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
 
 // The flags of a printf-style conversion (Include/internal/pycore_format.h),
 // for PyUnicode_FromFormat and the % operator of str and bytes.
@@ -722,7 +692,7 @@ func unicode_fromformat_write_utf8(ts *ThreadState, w *PyUnicodeWriter, str stri
 	if i := strings.IndexByte(str, 0); i >= 0 {
 		length = i // C stops at the NUL
 	}
-	stateful := false
+	var consumed *int
 	if precision != -1 && precision <= length {
 		length = precision
 		// The input string is not NUL-terminated. If it ends with an
@@ -730,95 +700,13 @@ func unicode_fromformat_write_utf8(ts *ThreadState, w *PyUnicodeWriter, str stri
 		// Incomplete sequences in the middle and sequences which cannot be
 		// valid prefixes are still treated as errors and replaced with
 		// \xfffd.
-		stateful = true
+		consumed = new(int)
 	}
-	unicode := decodeUTF8Replace(ts, str[:length], stateful)
-	if unicode == nil {
+	unicode := unicode_decode_utf8(ts, str[:length], _Py_ERROR_REPLACE, cstr("replace"), consumed)
+	if unicode.IsNULL() {
 		return -1
 	}
-	return unicode_fromformat_write_str(ts, w, unicode, width, -1, flags)
-}
-
-// decodeUTF8Replace decodes the UTF-8 s with the "replace" error handler:
-// each maximal invalid subpart becomes U+FFFD. When stateful, an
-// incomplete sequence at the end is dropped. It returns nil with an
-// exception set when there is no memory. orochi: the part of
-// PyUnicode_DecodeUTF8Stateful that PyUnicode_FromFormat uses; the codec
-// comes with the codecs.
-func decodeUTF8Replace(ts *ThreadState, s string, stateful bool) *StrObject {
-	if utf8.ValidString(s) {
-		return unicodeFromString(s)
-	}
-	var w PyUnicodeWriter
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r != utf8.RuneError || size > 1 {
-			if w.WriteChar(ts, r) < 0 {
-				return nil
-			}
-			i += size
-			continue
-		}
-		// The length of the maximal subpart of an ill-formed sequence.
-		n := maximalSubpart(s[i:])
-		if stateful && i+n == len(s) && n < utf8SeqLen(s[i]) && n > 0 {
-			break
-		}
-		if w.WriteChar(ts, 0xfffd) < 0 {
-			return nil
-		}
-		i += max(n, 1)
-	}
-	return asStr(w.Finish(ts))
-}
-
-// utf8SeqLen returns the length of the sequence the lead byte b starts, or
-// 0 when it starts none.
-func utf8SeqLen(b byte) int {
-	switch {
-	case b < 0x80:
-		return 1
-	case 0xc2 <= b && b <= 0xdf:
-		return 2
-	case 0xe0 <= b && b <= 0xef:
-		return 3
-	case 0xf0 <= b && b <= 0xf4:
-		return 4
-	}
-	return 0
-}
-
-// maximalSubpart returns the length of the maximal subpart of the
-// ill-formed sequence at the start of s (at least 1 byte).
-func maximalSubpart(s string) int {
-	b := s[0]
-	n := utf8SeqLen(b)
-	if n == 0 {
-		return 1
-	}
-	lo, hi := byte(0x80), byte(0xbf)
-	switch b {
-	case 0xe0:
-		lo = 0xa0
-	case 0xed:
-		hi = 0x9f
-	case 0xf0:
-		lo = 0x90
-	case 0xf4:
-		hi = 0x8f
-	}
-	i := 1
-	for ; i < n && i < len(s); i++ {
-		c := s[i]
-		if i == 1 {
-			if c < lo || c > hi {
-				break
-			}
-		} else if c < 0x80 || c > 0xbf {
-			break
-		}
-	}
-	return i
+	return unicode_fromformat_write_str(ts, w, asStr(unicode), width, -1, flags)
 }
 
 // formatInt returns the integer v (any Go integer type) as a C integer

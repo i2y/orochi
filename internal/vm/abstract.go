@@ -1,4 +1,4 @@
-// Translates Objects/abstract.c of CPython 3.14.6: the abstract object
+// Translates Objects/abstract.c of CPython 3.15.3: the abstract object
 // interface (the number, sequence, mapping and iterator protocols,
 // isinstance and issubclass).
 //
@@ -92,8 +92,8 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 		return defaultvalue
 	}
 	if !PyLong_Check(result) {
-		PyErr_Format(ts, PyExc_TypeError, "__length_hint__ must be an integer, not %.100s",
-			Py_TYPE(result).TpName)
+		PyErr_Format(ts, PyExc_TypeError, "%T.__length_hint__() must return an int, not %T",
+			o, result)
 		return -1
 	}
 	res := PyLong_AsSsize_t(ts, result)
@@ -101,7 +101,7 @@ func PyObject_LengthHint(ts *ThreadState, o Value, defaultvalue int) int {
 		return -1
 	}
 	if res < 0 {
-		PyErr_Format(ts, PyExc_ValueError, "__length_hint__() should return >= 0")
+		PyErr_Format(ts, PyExc_ValueError, "%T.__length_hint__() must return a non-negative int", o)
 		return -1
 	}
 	return res
@@ -148,7 +148,7 @@ func PyObject_GetItem(ts *ThreadState, o, key Value) Value {
 // *result when obj has the key, 0 and sets *result to NULL when it has not
 // (KeyError), and -1 with an exception set on any other error.
 func PyMapping_GetOptionalItem(ts *ThreadState, obj, key Value, result *Value) int {
-	if PyDict_CheckExact(obj) {
+	if PyAnyDict_CheckExact(obj) {
 		return PyDict_GetItemRef(ts, obj, key, result)
 	}
 	*result = PyObject_GetItem(ts, obj, key)
@@ -225,9 +225,14 @@ func PyObject_DelItemString(ts *ThreadState, o Value, key string) int {
 
 // hasSequenceMethods reports whether t has any slot of the sequence suite:
 // whether C's tp_as_sequence is set. orochi: every type here has the
-// suite; a type has it in C when any of its slots is filled (a static type
-// that lacks one gets its base's, which this also answers).
+// suite; a static type has it in C when any of its slots is filled (one that
+// lacks it gets its base's, which this also answers), and a heap type
+// always (type_new_alloc, type_from_slots_or_spec), so a static type that
+// stands for one too (specSlots).
 func hasSequenceMethods(t *TypeObject) bool {
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 || t.specSlots {
+		return true
+	}
 	s := &t.PySequenceMethods
 	return s.SqLength != nil || s.SqConcat != nil || s.SqRepeat != nil || s.SqItem != nil ||
 		s.SqAssItem != nil || s.SqContains != nil || s.SqInplaceConcat != nil || s.SqInplaceRepeat != nil
@@ -263,8 +268,8 @@ func PyObject_Format(ts *ThreadState, obj, formatSpec Value) Value {
 	// And call it.
 	result := PyObject_CallOneArg(ts, meth, formatSpec)
 	if !result.IsNULL() && !PyUnicode_Check(result) {
-		return PyErr_Format(ts, PyExc_TypeError, "__format__ must return a str, not %.200s",
-			Py_TYPE(result).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__format__() must return a str, not %T",
+			obj, result)
 	}
 	return result
 }
@@ -612,7 +617,8 @@ func PyNumber_InPlaceMultiply(ts *ThreadState, v, w Value) Value {
 			if f != nil {
 				return sequence_repeat(ts, f, v, w)
 			}
-		} else if hasSequenceMethods(tw) {
+		}
+		if hasSequenceMethods(tw) {
 			// Note that the right hand operand should not be mutated in
 			// this case so sq_inplace_repeat is not used.
 			if tw.SqRepeat != nil {
@@ -636,34 +642,47 @@ func _PyNumber_InPlacePowerNoMod(ts *ThreadState, lhs, rhs Value) Value {
 
 // Unary operators and functions
 
-// unaryOp calls the unary slot op of o's type.
+// unaryOp calls the unary slot op of the type of o, which is not NULL.
 func unaryOp(ts *ThreadState, o Value, op unaryfunc, descr string) Value {
-	if o.IsNULL() {
-		return null_error(ts)
-	}
 	if op != nil {
 		return op(ts, o)
 	}
 	return type_error(ts, "bad operand type for "+descr+": '%.200s'", o)
 }
 
+// orochi: C's checks of o for NULL are in the testcapi build only: only a C
+// function passes it, and with them the evaluation loop does not inline
+// these functions.
+
 // PyNumber_Negative returns -o.
 func PyNumber_Negative(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbNegative, "unary -")
 }
 
 // PyNumber_Positive returns +o.
 func PyNumber_Positive(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbPositive, "unary +")
 }
 
 // PyNumber_Invert returns ~o.
 func PyNumber_Invert(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbInvert, "unary ~")
 }
 
 // PyNumber_Absolute returns abs(o).
 func PyNumber_Absolute(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbAbsolute, "abs()")
 }
 
@@ -692,15 +711,15 @@ func _PyNumber_Index(ts *ThreadState, item Value) Value {
 		return result
 	}
 	if !PyLong_Check(result) {
-		return PyErr_Format(ts, PyExc_TypeError, "__index__ returned non-int (type %.200s)",
-			Py_TYPE(result).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__index__() must return an int, not %T",
+			item, result)
 	}
 	// Issue #17576: warn if 'result' not of exact type int.
 	if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-		"__index__ returned non-int (type %.200s).  "+
+		"%T.__index__() must return an int, not %T.  "+
 			"The ability to return an instance of a strict subclass of int "+
 			"is deprecated, and may be removed in a future version of Python.",
-		Py_TYPE(result).TpName) != 0 {
+		item, result) != 0 {
 		return NULL
 	}
 	return result
@@ -773,15 +792,15 @@ func PyNumber_Long(ts *ThreadState, o Value) Value {
 			return result
 		}
 		if !PyLong_Check(result) {
-			return PyErr_Format(ts, PyExc_TypeError, "__int__ returned non-int (type %.200s)",
-				Py_TYPE(result).TpName)
+			return PyErr_Format(ts, PyExc_TypeError, "%T.__int__() must return an int, not %T",
+				o, result)
 		}
 		// Issue #17576: warn if 'result' not of exact type int.
 		if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-			"__int__ returned non-int (type %.200s).  "+
+			"%T.__int__() must return an int, not %T.  "+
 				"The ability to return an instance of a strict subclass of int "+
 				"is deprecated, and may be removed in a future version of Python.",
-			Py_TYPE(result).TpName) != 0 {
+			o, result) != 0 {
 			return NULL
 		}
 		return _PyLong_Copy(result)
@@ -835,15 +854,15 @@ func PyNumber_Float(ts *ThreadState, o Value) Value {
 			return res
 		}
 		if !PyFloat_Check(res) {
-			return PyErr_Format(ts, PyExc_TypeError, "%.50s.__float__ returned non-float (type %.50s)",
-				t.TpName, Py_TYPE(res).TpName)
+			return PyErr_Format(ts, PyExc_TypeError, "%T.__float__() must return a float, not %T",
+				o, res)
 		}
 		// Issue #26983: warn if 'res' not of exact type float.
 		if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-			"%.50s.__float__ returned non-float (type %.50s).  "+
+			"%T.__float__() must return a float, not %T.  "+
 				"The ability to return an instance of a strict subclass of float "+
 				"is deprecated, and may be removed in a future version of Python.",
-			t.TpName, Py_TYPE(res).TpName) != 0 {
+			o, res) != 0 {
 			return NULL
 		}
 		return PyFloat_FromDouble(PyFloat_AS_DOUBLE(res))
@@ -1362,8 +1381,8 @@ func method_output_as_list(ts *ThreadState, o Value, meth *StrObject) Value {
 	it := PyObject_GetIter(ts, methOutput)
 	if it.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-			PyErr_Format(ts, PyExc_TypeError, "%.200s.%U() returned a non-iterable (type %.200s)",
-				Py_TYPE(o).TpName, meth.value(), Py_TYPE(methOutput).TpName)
+			PyErr_Format(ts, PyExc_TypeError, "%T.%U() must return an iterable, not %T",
+				o, meth.value(), methOutput)
 		}
 		return NULL
 	}
@@ -1375,8 +1394,8 @@ func PyMapping_Keys(ts *ThreadState, o Value) Value {
 	if o.IsNULL() {
 		return null_error(ts)
 	}
-	if PyDict_CheckExact(o) {
-		return PyDict_Keys(o)
+	if PyAnyDict_CheckExact(o) {
+		return PyDict_Keys(ts, o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.keys)
 }
@@ -1386,8 +1405,8 @@ func PyMapping_Items(ts *ThreadState, o Value) Value {
 	if o.IsNULL() {
 		return null_error(ts)
 	}
-	if PyDict_CheckExact(o) {
-		return PyDict_Items(o)
+	if PyAnyDict_CheckExact(o) {
+		return PyDict_Items(ts, o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.items)
 }
@@ -1397,8 +1416,8 @@ func PyMapping_Values(ts *ThreadState, o Value) Value {
 	if o.IsNULL() {
 		return null_error(ts)
 	}
-	if PyDict_CheckExact(o) {
-		return PyDict_Values(o)
+	if PyAnyDict_CheckExact(o) {
+		return PyDict_Values(ts, o)
 	}
 	return method_output_as_list(ts, o, _Py_ID.values)
 }
@@ -1678,8 +1697,8 @@ func PyObject_GetIter(ts *ThreadState, o Value) Value {
 	}
 	res := f(ts, o)
 	if !res.IsNULL() && !PyIter_Check(res) {
-		return PyErr_Format(ts, PyExc_TypeError, "iter() returned non-iterator of type '%.100s'",
-			Py_TYPE(res).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__iter__() must return an iterator, not %T",
+			o, res)
 	}
 	return res
 }
@@ -1692,8 +1711,8 @@ func PyObject_GetAIter(ts *ThreadState, o Value) Value {
 	}
 	it := t.AmAiter(ts, o)
 	if !it.IsNULL() && !PyAIter_Check(it) {
-		return PyErr_Format(ts, PyExc_TypeError, "aiter() returned not an async iterator of type '%.100s'",
-			Py_TYPE(it).TpName)
+		return PyErr_Format(ts, PyExc_TypeError, "%T.__aiter__() must return an async iterator, not %T",
+			o, it)
 	}
 	return it
 }
@@ -1710,9 +1729,17 @@ func PyAIter_Check(obj Value) bool {
 	return tp.AmAnext != nil && !isFunc(tp.AmAnext, unaryfunc(_PyObject_NextNotImplemented))
 }
 
-// iternext calls the tp_iternext of iter.
+// iternext calls the tp_iternext of iter. orochi: the check of
+// PyIter_NextItem is made here, so that PyIter_NextItem is small enough to
+// inline.
 func iternext(ts *ThreadState, iter Value, item *Value) int {
-	*item = Py_TYPE(iter).TpIternext(ts, iter)
+	tp_iternext := Py_TYPE(iter).TpIternext
+	if tp_iternext == nil {
+		*item = NULL
+		PyErr_Format(ts, PyExc_TypeError, "expected an iterator, got '%T'", iter)
+		return -1
+	}
+	*item = tp_iternext(ts, iter)
 	if !item.IsNULL() {
 		return 1
 	}
@@ -1733,11 +1760,6 @@ func iternext(ts *ThreadState, iter Value, item *Value) int {
 // success. Return 0 and set 'item' to NULL when there are no remaining
 // values. Return -1, set 'item' to NULL and set an exception on error.
 func PyIter_NextItem(ts *ThreadState, iter Value, item *Value) int {
-	if Py_TYPE(iter).TpIternext == nil {
-		*item = NULL
-		PyErr_Format(ts, PyExc_TypeError, "expected an iterator, got '%T'", iter)
-		return -1
-	}
 	return iternext(ts, iter, item)
 }
 

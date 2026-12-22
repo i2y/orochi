@@ -10,7 +10,7 @@ import (
 )
 
 // The tests of weakrefobject.go, weakrefmodule.go and gcmodule.go run
-// Python sources with orochi and with CPython 3.14 and compare what each
+// Python sources with orochi and with CPython 3.15 and compare what each
 // appends to the list out. CPython frees an object as soon as nothing refers
 // to it, orochi when Go's collector finds it unreachable: the sources drop
 // referents in functions that return (so that no variable of a running
@@ -72,11 +72,18 @@ func runWeakrefTest(t *testing.T, src string) (got string) {
 	return weakrefTestAddr.ReplaceAllString(strings.Join(lines, "\n"), "0xADDR")
 }
 
-// weakrefTestCPython runs src with CPython 3.14 as runWeakrefTest runs it
+// weakrefTestCPython runs src with CPython 3.15 as runWeakrefTest runs it
 // with orochi.
 func weakrefTestCPython(t *testing.T, src string) string {
 	t.Helper()
-	got := runCPython(t, "import _weakref, gc, sys\nout = []\n"+src+"\nprint('\\n'.join(map(str, out)))\n")
+	return weakrefTestReference(t, src, runCPython)
+}
+
+// weakrefTestReference runs src as weakrefTestCPython does, with the
+// CPython that run starts.
+func weakrefTestReference(t *testing.T, src string, run func(testing.TB, string) string) string {
+	t.Helper()
+	got := run(t, "import _weakref, gc, sys\nout = []\n"+src+"\nprint('\\n'.join(map(str, out)))\n")
 	return weakrefTestAddr.ReplaceAllString(strings.TrimSuffix(got, "\n"), "0xADDR")
 }
 
@@ -112,6 +119,10 @@ func checkWeakrefTests(t *testing.T, cases []weakrefTestCase) {
 }
 
 func TestWeakrefDifferential(t *testing.T) {
+	// The case "breaker" waits for Go's collector while it makes objects. When
+	// the tests before it left a big heap, that would take more objects than
+	// it makes.
+	defer debug.SetGCPercent(debug.SetGCPercent(10))
 	checkWeakrefTests(t, weakrefTestCases)
 }
 
@@ -335,7 +346,7 @@ out.append(log)
 out.append(refs[2]())
 out.append(refs[0].key)
 `},
-	// importlib._bootstrap's _WeakValueDictionary (of CPython 3.14.6),
+	// importlib._bootstrap's _WeakValueDictionary (of CPython 3.15.3),
 	// whose KeyedRef callbacks remove dead entries with
 	// _remove_dead_weakref, with ref's __new__ and __init__ called by name
 	// and remove set after the class statement (the next case is the

@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/stringio.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/stringio.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/stringio.c.h before each function it parses
 // for: _io.StringIO, the text stream over an in-memory buffer.
 //
@@ -171,21 +171,27 @@ overflow:
 }
 
 func make_intermediate(ts *ThreadState, self *stringio) Value {
-	intermediate := PyUnicodeWriter_Finish(ts, self.writer)
-	self.writer = nil
-	self.state = STATE_REALIZED
-	if intermediate.IsNULL() {
+	/* Create the new writer first: if this fails, the object keeps its
+	   contents. orochi: C also shrinks the old writer here so that its
+	   PyUnicodeWriter_Finish() cannot fail, and writes to the new one
+	   without overallocation so that it shares the string; the writer of
+	   orochi allocates in Finish and has no such state. */
+	writer := PyUnicodeWriter_Create(ts, 0)
+	if writer == nil {
 		return NULL
 	}
 
-	self.writer = PyUnicodeWriter_Create(ts, 0)
-	if self.writer == nil {
+	intermediate := PyUnicodeWriter_Finish(ts, self.writer)
+	self.writer = writer
+	if intermediate.IsNULL() {
+		/* The contents are lost, the new writer is empty. */
+		self.string_size = 0
 		return NULL
 	}
-	if PyUnicodeWriter_WriteStr(ts, self.writer, intermediate) != 0 {
+	if PyUnicodeWriter_WriteStr(ts, writer, intermediate) != 0 {
+		self.string_size = 0
 		return NULL
 	}
-	self.state = STATE_ACCUMULATING
 	return intermediate
 }
 
@@ -196,22 +202,27 @@ func realize(ts *ThreadState, self *stringio) int {
 	if self.state == STATE_REALIZED {
 		return 0
 	}
+
+	/* Allocate the internal buffer first: if this fails, the object stays
+	   in the accumulating state and keeps its contents. orochi: C also
+	   shrinks the writer here (shrink_writer); see make_intermediate. */
+	if stringio_resize_buffer(ts, self, uint(self.string_size)) < 0 {
+		return -1
+	}
 	self.state = STATE_REALIZED
 
 	intermediate = PyUnicodeWriter_Finish(ts, self.writer)
 	self.writer = nil
 	if intermediate.IsNULL() {
+		/* The contents are lost, the internal buffer contains nothing. */
+		self.string_size = 0
 		return -1
 	}
 
-	/* Append the intermediate string to the internal buffer.
-	   The length should be equal to the current cursor position.
-	*/
+	/* Copy the intermediate string to the internal buffer. */
 	len = PyUnicode_GET_LENGTH(asStr(intermediate))
-	if stringio_resize_buffer(ts, self, uint(len)) < 0 {
-		return -1
-	}
 	if PyUnicode_AsUCS4(ts, intermediate, self.buf[:len], 0) == nil {
+		self.string_size = 0
 		return -1
 	}
 
@@ -233,7 +244,7 @@ func write_str(ts *ThreadState, self *stringio, obj Value) int {
 	}
 	if !self.writenl.IsNULL() {
 		translated := PyUnicode_Replace(ts,
-			decoded, unicode_char('\n').value(), self.writenl, -1) // _Py_LATIN1_CHR('\n')
+			decoded, latin1['\n'].value(), self.writenl, -1) // _Py_LATIN1_CHR('\n')
 		decoded = translated
 	}
 	if decoded.IsNULL() {
@@ -397,7 +408,9 @@ func _io_StringIO_read_impl(ts *ThreadState, self *stringio, size int) Value {
 	/* Optimization for seek(0); read() */
 	if self.state == STATE_ACCUMULATING && self.pos == 0 && size == n {
 		result := make_intermediate(ts, self)
-		self.pos = self.string_size
+		if !result.IsNULL() {
+			self.pos = self.string_size
+		}
 		return result
 	}
 
@@ -538,7 +551,7 @@ func stringio_iternext(ts *ThreadState, op Value) Value {
 }
 
 func _io_StringIO_truncate(ts *ThreadState, self Value, args []Value) Value {
-	size := stringio_CAST(self).pos
+	pos := Py_None
 
 	if !_PyArg_CheckPositional(ts, "truncate", len(args), 0, 1) {
 		return NULL
@@ -546,17 +559,15 @@ func _io_StringIO_truncate(ts *ThreadState, self Value, args []Value) Value {
 	if len(args) < 1 {
 		goto skip_optional
 	}
-	if _Py_convert_optional_to_ssize_t(ts, args[0], &size) == 0 {
-		return NULL
-	}
+	pos = args[0]
 skip_optional:
-	return _io_StringIO_truncate_impl(ts, stringio_CAST(self), size)
+	return _io_StringIO_truncate_impl(ts, stringio_CAST(self), pos)
 }
 
 /*[clinic input]
 @critical_section
 _io.StringIO.truncate
-    pos as size: Py_ssize_t(accept={int, NoneType}, c_default="((stringio *)self)->pos") = None
+    pos: object = None
     /
 
 Truncate size to pos.
@@ -566,7 +577,7 @@ returned by tell().  The current file position is unchanged.
 Returns the new absolute position.
 [clinic start generated code]*/
 
-func _io_StringIO_truncate_impl(ts *ThreadState, self *stringio, size int) Value {
+func _io_StringIO_truncate_impl(ts *ThreadState, self *stringio, pos Value) Value {
 	if !stringio_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -574,10 +585,26 @@ func _io_StringIO_truncate_impl(ts *ThreadState, self *stringio, size int) Value
 		return NULL
 	}
 
-	if size < 0 {
-		PyErr_Format(ts, PyExc_ValueError,
-			"Negative size value %zd", size)
-		return NULL
+	var size int
+	if Is(pos, Py_None) {
+		size = self.pos
+	} else {
+		size = PyNumber_AsSsize_t(ts, pos, PyExc_OverflowError)
+		if size == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		if size < 0 {
+			PyErr_Format(ts, PyExc_ValueError,
+				"negative pos value %zd", size)
+			return NULL
+		}
+		/* __index__ may have closed or reinitialized the stream. */
+		if !stringio_CHECK_INITIALIZED(ts, self) {
+			return NULL
+		}
+		if !stringio_CHECK_CLOSED(ts, self) {
+			return NULL
+		}
 	}
 
 	if size < self.string_size {
@@ -1249,6 +1276,7 @@ var PyStringIO_Type TypeObject
 func init() {
 	PyStringIO_Type = TypeObject{
 		TpName:      "_io.StringIO",
+		specSlots:   true,
 		TpBasicsize: 120, // sizeof(stringio)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,

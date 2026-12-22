@@ -68,10 +68,6 @@ func checkStop(t *testing.T, res *Result, stop StopReason, excType string) {
 	}
 }
 
-// TestExecutorSession checks that the Executes of a session share their
-// names, as a notebook's cells do, and what each returns: the value of a
-// last expression, the output, the exceptions as the traceback module
-// formats them, and the exits.
 // TestExecutorImportsTraceback checks that a session starts with the
 // traceback module imported, so that describing its first exception does
 // not have to import it within the grace of the description.
@@ -83,6 +79,10 @@ func TestExecutorImportsTraceback(t *testing.T) {
 	}
 }
 
+// TestExecutorSession checks that the Executes of a session share their
+// names, as a notebook's cells do, and what each returns: the value of a
+// last expression, the output, the exceptions as the traceback module
+// formats them, and the exits.
 func TestExecutorSession(t *testing.T) {
 	e := newTestExecutor(t, ExecOptions{})
 	for _, c := range []struct {
@@ -647,5 +647,32 @@ func TestExecutorModules(t *testing.T) {
 	code.WriteString("failed")
 	if res := execute(t, e, code.String()); res.Stop != StopFinished || res.Value != "[]" {
 		t.Errorf("%s", resultJSON(res))
+	}
+}
+
+// TestExecutorCloseInterruptsFlush checks that Close returns no error when the
+// end of its grace interrupts the flush of sys.stdout or sys.stderr at the end
+// of the interpreter: the output is dropped then.
+func TestExecutorCloseInterruptsFlush(t *testing.T) {
+	for _, name := range []string{"stdout", "stderr"} {
+		e, err := NewExecutor(ExecOptions{Stdlib: stdlib.FS, CancelGrace: 50 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := execute(t, e, `
+import sys
+class Stream:
+    closed = False
+    def write(self, s):
+        return len(s)
+    def flush(self):
+        while True:
+            pass
+sys.`+name+` = sys.__`+name+`__ = Stream()
+`)
+		checkStop(t, res, StopFinished, "")
+		if err := e.Close(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"weak"
 
 	"golang.org/x/sys/unix"
 
@@ -42,7 +41,7 @@ func fileutilsExc(t *testing.T, ts *ThreadState) string {
 	return _PyType_Name(Py_TYPE(exc)) + ": " + asStr(s).goString()
 }
 
-// fileutilsPython returns CPython 3.14 when there is one, else the
+// fileutilsPython returns CPython 3.15 when there is one, else the
 // python3 of PATH, for probes of the C library that only need ctypes.
 func fileutilsPython(t *testing.T) string {
 	t.Helper()
@@ -190,7 +189,7 @@ print(os.get_blocking(r2))
 print(os.sysconf("SC_CLK_TCK"))
 `
 
-// fileutilsHaveCPython reports whether cpython(t) finds CPython 3.14,
+// fileutilsHaveCPython reports whether cpython(t) finds CPython 3.15,
 // without skipping the test.
 func fileutilsHaveCPython(t *testing.T) bool {
 	_, ok := cpytest.Lookup()
@@ -198,7 +197,7 @@ func fileutilsHaveCPython(t *testing.T) bool {
 }
 
 func TestFileutilsErrors(t *testing.T) {
-	// The comparison with CPython needs CPython 3.14; the rest does not.
+	// The comparison with CPython needs CPython 3.15; the rest does not.
 	want := ""
 	haveCPython := fileutilsHaveCPython(t)
 	if haveCPython {
@@ -544,19 +543,32 @@ func TestFileutilsDeviceEncoding(t *testing.T) {
 		t.Skip(err)
 	}
 	defer unix.Close(m)
+	// The UTF-8 mode is on by default (PEP 686), where device_encoding is
+	// "utf-8" in every locale; -X utf8=0 turns it off, where it is the
+	// codeset of the locale ("US-ASCII" in C, "UTF-8" in en_US.UTF-8).
+	// Both are compared with CPython, so that the locale path stays tested.
 	for _, name := range []string{"C", "en_US.UTF-8"} {
-		env := []string{"LC_ALL=" + name}
-		want := strings.Fields(fileutilsRun(t, python, env, fileutilsDeviceEncodingPy))[0]
-		var preconfig PyPreConfig
-		_PyPreConfig_InitCompatConfig(&preconfig)
-		// CPython's UTF-8 mode in the C locale.
-		if name == "C" {
-			preconfig.Utf8Mode = 1
-		}
-		ts := fileutilsLocaleTS(t, env, preconfig)
-		v := _Py_device_encoding(ts, m)
-		if got := asStr(mustOK(t, ts, PyObject_Str(ts, v))).goString(); got != want {
-			t.Errorf("LC_ALL=%s: %s, want %s", name, got, want)
+		for _, utf8off := range []bool{false, true} {
+			env := []string{"LC_ALL=" + name}
+			flags := []string{"-I"}
+			var preconfig PyPreConfig
+			_PyPreConfig_InitCompatConfig(&preconfig) // UTF-8 mode, as in CPython 3.15
+			if utf8off {
+				flags = append(flags, "-X", "utf8=0")
+				preconfig.Utf8Mode = 0
+			}
+			cmd := exec.Command(python, append(flags, "-c", fileutilsDeviceEncodingPy)...)
+			cmd.Env = env
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", python, err, out)
+			}
+			want := strings.Fields(string(out))[0]
+			ts := fileutilsLocaleTS(t, env, preconfig)
+			v := _Py_device_encoding(ts, m)
+			if got := asStr(mustOK(t, ts, PyObject_Str(ts, v))).goString(); got != want {
+				t.Errorf("LC_ALL=%s utf8off=%v: %s, want %s", name, utf8off, got, want)
+			}
 		}
 	}
 }
@@ -766,12 +778,7 @@ func fileutilsCheckLibc(t *testing.T, env []string, names []string) {
 
 	ts := newTestThreadState(t)
 	setCtype := func(ctype *libc_ctype) {
-		libc_ctypes.Lock()
-		if libc_ctypes.m == nil {
-			libc_ctypes.m = make(map[weak.Pointer[Interpreter]]*libc_ctype)
-		}
-		libc_ctypes.m[weak.Make(ts.interp)] = ctype
-		libc_ctypes.Unlock()
+		ts.libcCtype = ctype
 	}
 	compared, convs := 0, 0
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {

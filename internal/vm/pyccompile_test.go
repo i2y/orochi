@@ -18,7 +18,7 @@ import (
 // Run it with -race to check that the parser and the compiler share no
 // state between goroutines.
 func TestPycCompilerParallel(t *testing.T) {
-	lib := filepath.Join("..", "..", "third_party", "cpython-src", "Lib")
+	lib := testLibDir()
 	var paths []string
 	for _, dir := range []string{"", "json", "email", "asyncio", "importlib", "test/test_grammar.py"} {
 		matches, _ := filepath.Glob(filepath.Join(lib, dir, "*.py"))

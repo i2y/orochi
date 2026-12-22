@@ -11,8 +11,9 @@
 // (sqliteRetry), a statement that would read an old snapshot, or miss what a
 // Blob wrote, collects first (sqliteSettleReads), as starting a process does,
 // and closing a connection releases what is left of it
-// (sqliteStmtsRelease). A dropped connection keeps its transaction in
-// CPython too, where it is part of a reference cycle.
+// (sqliteConnectionReleaseBlobs, sqliteConnectionDropUsedStatements). A
+// dropped connection keeps its transaction in CPython too, where it is part of
+// a reference cycle.
 
 package vm
 
@@ -74,7 +75,7 @@ func (l *sqliteHandles) add(ts *ThreadState, state *sqliteState, h sqliteHandle)
 		h.cursor.listed = true
 	}
 	*l = append(*l, h)
-	ts.interp.fin.idle.opened(ts.interp)
+	idle_watch(ts.interp)
 }
 
 // state says whether there is an object with a lock that the program may have
@@ -185,18 +186,17 @@ func sqliteSettleClose(ts *ThreadState, self *sqliteConnection) {
 // such an object: the lock may be this process's own. A finalizer may close
 // self: then there is an exception, and the result is an error. The result is
 // sqliteRefused, with an exception, when self is the target of a backup.
-func sqliteRetry(ts *ThreadState, self *sqliteConnection, sql uintptr, call func(tls *libc.TLS) int32) int32 {
-	return sqliteRetryEntered(ts, self, sql, true, call)
+//
+// db is the handle of sqliteUseDB, which the caller still uses.
+func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call func(tls *libc.TLS) int32) int32 {
+	return sqliteRetryEntered(ts, self, db, sql, true, call)
 }
 
 // sqliteRetryEntered is sqliteRetry. enter is false for a statement in
 // progress, which needs no sqliteEnter.
-func sqliteRetryEntered(ts *ThreadState, self *sqliteConnection, sql uintptr, enter bool, call func(tls *libc.TLS) int32) int32 {
+func sqliteRetryEntered(ts *ThreadState, self *sqliteConnection, db, sql uintptr, enter bool, call func(tls *libc.TLS) int32) int32 {
 	tls := sqliteThreadTLS(ts)
-	db := self.db
-	if db == 0 || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
-		// (db is 0 when an adapter closed self: call has a handle that is in
-		// use, see sqliteUseDB.)
+	if self.db != db || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
 		if enter && !sqliteEnter(ts, self) {
 			return sqliteRefused
 		}
@@ -283,7 +283,7 @@ func sqliteIsLockError(tls *libc.TLS, db uintptr, rc int32) bool {
 // an error. It returns false with an exception when a finalizer closed self.
 func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	db := self.db
-	if db == 0 {
+	if db == 0 { // closed by another thread, while the caller waited for its mutex
 		return sqliteStillOpen(ts, self, db)
 	}
 	if len(self.state.blobs) > 0 {
@@ -345,23 +345,41 @@ func sqliteSnapshotIsOld(tls *libc.TLS, db uintptr) bool {
 	return false
 }
 
-// sqliteStmtsRelease finalizes the statements that cursors of a connection
-// still have, and closes its Blobs: its handle is about to be closed, and no
-// cursor can fetch (those that are alive when a connection is initialized
-// again can, and keep their statements). In CPython the statements go with the
-// cursors, which the program may have dropped long ago. If one were left,
-// SQLite would keep the database open, with its locks, and with the last
-// commits of a database in WAL mode in the -wal file, where a copy of the
-// database file does not have them. A statement that a call uses
-// goes at its end.
-func sqliteStmtsRelease(ts *ThreadState, state *sqliteState, stmts *sqliteStmtSet) {
-	if stmts == nil {
+// sqliteConnectionReleaseBlobs closes the Blobs of self that the program
+// dropped: self is about to be closed. If one were left, SQLite would keep the
+// database open, with its locks, and with the last commits of a database in
+// WAL mode in the -wal file, where a copy of the database file does not have
+// them. sqliteConnectionDropUsedStatements does this for the statements.
+func sqliteConnectionReleaseBlobs(ts *ThreadState, self *sqliteConnection) {
+	if self.stmts == nil {
 		return
 	}
-	for _, h := range slices.Clone(state.blobs) {
-		if h.blob.stmts == stmts {
+	for _, h := range slices.Clone(self.state.blobs) {
+		if h.blob.stmts == self.stmts {
 			sqliteCloseBlob(ts, h.blob)
 		}
 	}
-	stmts.finalize(ts, func(s *sqliteStmtState) bool { return true })
+}
+
+// sqliteSetErrorOfCall is sqliteSetErrorFromCall for a failed call with db, the
+// handle that con had when the call began. C goes on with it when a callback
+// has closed con, and SQLite answers that it is not that of an open database.
+// A finalizer that closed con has left an exception (sqliteRetry).
+func sqliteSetErrorOfCall(ts *ThreadState, con *sqliteConnection, tls *libc.TLS, db uintptr, rc int32) {
+	switch {
+	case rc == sqliteRefused:
+	case con.db != db && PyErr_Occurred(ts) != nil:
+	case sqliteClosedInCall(ts, con, db):
+		sqliteSetErrorFromCode(ts, con.state, tls, sqlite3.SQLITE_MISUSE)
+	default:
+		sqliteSetErrorFromCall(ts, con.state, tls, db, rc)
+	}
+}
+
+// sqliteClosedInCall reports whether a callback, or a finalizer, closed con in
+// a call of ts that began when con had the handle db. When another thread
+// closed it, C goes on with a handle that is freed or NULL and may crash. Here
+// the call has the result that it would have had without that.
+func sqliteClosedInCall(ts *ThreadState, con *sqliteConnection, db uintptr) bool {
+	return con.db != db && con.closedBy == ts.id
 }

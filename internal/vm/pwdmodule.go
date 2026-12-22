@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Modules/pwdmodule.c: the pwd module of CPython 3.14.6, translated
+// Modules/pwdmodule.c: the pwd module of CPython 3.15.3, translated
 // function by function. orochi: the password database itself comes from
 // pwdmodule_darwin.go (libSystem's getpw*_r) or pwdmodule_linux.go
 // (/etc/passwd), each of which has the note of its differences.

@@ -1,4 +1,4 @@
-// Translates Python/intrinsics.c of CPython 3.14.6 (the functions of
+// Translates Python/intrinsics.c of CPython 3.15.3 (the functions of
 // CALL_INTRINSIC_1 and CALL_INTRINSIC_2, with the INTRINSIC_* numbers of
 // Include/internal/pycore_intrinsics.h). The except* machinery that its
 // prep_reraise_star calls (_PyExc_PrepReraiseStar) is in exceptions.go.
@@ -9,8 +9,8 @@
 // INTRINSIC_TYPEVAR_WITH_CONSTRAINTS, INTRINSIC_SET_TYPEPARAM_DEFAULT) call
 // the functions of Objects/typevarobject.c (typevarobject.go).
 //
-// orochi: PyUnstable_Exc_PrepReraiseStar, the checked C API entry of
-// _PyExc_PrepReraiseStar, is left out: nothing calls it.
+// PyUnstable_Exc_PrepReraiseStar, the checked C API entry of
+// _PyExc_PrepReraiseStar, is in capi_exceptions_testcapi.go.
 
 package vm
 

@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Tests of the _csv module (csvmodule.go), whose programs run with
-// orochi and with CPython 3.14 (checkSameAsCPython), which must print
+// orochi and with CPython 3.15 (checkSameAsCPython), which must print
 // the same.
 
 package vm

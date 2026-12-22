@@ -1,4 +1,4 @@
-// Translates the parts of Python/pystrtod.c of CPython 3.14.6 that float
+// Translates the parts of Python/pystrtod.c of CPython 3.15.3 that float
 // and complex use (its _PY_SHORT_FLOAT_REPR == 1 branch):
 // PyOS_string_to_double, _Py_parse_inf_or_nan,
 // _Py_string_to_number_with_underscores and PyOS_double_to_string, with
@@ -616,6 +616,13 @@ func _Py_dg_dtoa(dd float64, mode, ndigits int) (digits string, decpt int, sign 
 		}
 		digits, decpt = dtoaExpDigits(strconv.AppendFloat(buf[:0], dd, 'e', ndigits-1, 64))
 	case 3:
+		// -330 < k < 330 for any finite nonzero double: clamp ndigits so
+		// that ndigits + k + 1 stays within the int range; no double has
+		// anywhere near this many decimal digits, so the digits are
+		// unaffected (decpt saturates in the no digits case).
+		if uint(ndigits+DOUBLE_TO_STRING_PRECISION_MAX) > 2*DOUBLE_TO_STRING_PRECISION_MAX {
+			ndigits = max(-DOUBLE_TO_STRING_PRECISION_MAX, min(ndigits, DOUBLE_TO_STRING_PRECISION_MAX))
+		}
 		if ndigits >= 0 {
 			digits, decpt = dtoaFixedDigits(strconv.AppendFloat(buf[:0], dd, 'f', ndigits, 64))
 		} else {
@@ -932,6 +939,22 @@ func appendZeros(p []byte, n int) []byte {
 	return p
 }
 
+// DOUBLE_TO_STRING_PRECISION_MAX is the largest precision magnitude that
+// PyOS_double_to_string accepts: it keeps the sums of the output buffer
+// sizes inside the int range. _Py_dg_dtoa applies the same bound to its
+// ndigits argument.
+const DOUBLE_TO_STRING_PRECISION_MAX = math.MaxInt32 - 1024
+
+// doubleToStringTooBig raises the ValueError of a precision past the bound;
+// orochi: out of line so that the common path of PyOS_double_to_string keeps
+// its frame small.
+//
+//go:noinline
+func doubleToStringTooBig(ts *ThreadState) (string, bool) {
+	PyErr_SetString(ts, PyExc_ValueError, "precision too big")
+	return "", false
+}
+
 // PyOS_double_to_string converts val to a string as format_code ('e',
 // 'f', 'g', their upper-case forms, or 'r' for repr) and precision say,
 // with the Py_DTSF_* flags; typ, if not nil, is set to one of the
@@ -939,6 +962,11 @@ func appendZeros(p []byte, n int) []byte {
 func PyOS_double_to_string(ts *ThreadState, val float64, format_code byte, precision, flags int, typ *int) (string, bool) {
 	float_strings := &lc_float_strings
 	var mode int
+
+	// orochi: one unsigned comparison for both bounds.
+	if uint(precision+DOUBLE_TO_STRING_PRECISION_MAX) > 2*DOUBLE_TO_STRING_PRECISION_MAX {
+		return doubleToStringTooBig(ts)
+	}
 
 	// Validate format_code, and map upper and lower case. Compute the mode
 	// and make any adjustments as needed.

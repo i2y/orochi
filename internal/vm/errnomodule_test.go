@@ -1,6 +1,6 @@
 package vm
 
-// Tests of errnomodule.go: the errno module of orochi and of CPython 3.14
+// Tests of errnomodule.go: the errno module of orochi and of CPython 3.15
 // must define the same names, values and errorcode, in the same order
 // (the runner is timemodule_test.go's).
 

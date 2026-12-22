@@ -1,5 +1,5 @@
 // Translates Python/pyhash.c and the hash secret of Python/bootstrap_hash.c
-// of CPython 3.14.6: SipHash-1-3 over the bytes of str and bytes, and the
+// of CPython 3.15.3: SipHash-1-3 over the bytes of str and bytes, and the
 // hashes of numbers.
 
 package vm
@@ -228,8 +228,11 @@ func _Py_HashDouble(inst Value, v float64) Py_hash_t {
 
 // _Py_HashPointer hashes an address as CPython does: rotated by 4 bits, as
 // the low bits of an aligned pointer are zero.
-func _Py_HashPointer(p unsafe.Pointer) Py_hash_t {
-	y := uint64(uintptr(p))
+func _Py_HashPointer(p unsafe.Pointer) Py_hash_t { return hashPointerBits(uintptr(p)) }
+
+// hashPointerBits is _Py_HashPointer for the bits of an address.
+func hashPointerBits(p uintptr) Py_hash_t {
+	y := uint64(p)
 	// bottom 3 or 4 bits are likely to be 0; rotate y by 4 to avoid
 	// excessive hash collisions for dicts and sets
 	y = bits.RotateLeft64(y, -4)
@@ -239,6 +242,20 @@ func _Py_HashPointer(p unsafe.Pointer) Py_hash_t {
 	}
 	return x
 }
+
+// PyHash_FuncDef is the definition of a hash function. orochi: the function
+// itself is Py_HashBuffer.
+type PyHash_FuncDef struct {
+	name      string
+	hash_bits int
+	seed_bits int
+}
+
+// PyHash_Func is the definition of SipHash-1-3, the hash of this file.
+var PyHash_Func = PyHash_FuncDef{"siphash13", 64, 128}
+
+// PyHash_GetFuncDef returns the hash function definition.
+func PyHash_GetFuncDef() *PyHash_FuncDef { return &PyHash_Func }
 
 // PyObject_GenericHash returns the identity hash of obj (object.__hash__).
 func PyObject_GenericHash(ts *ThreadState, obj Value) Py_hash_t { return genericHash(obj) }

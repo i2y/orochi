@@ -78,6 +78,9 @@ def more():
     while True: h.update(bytes(5000))
 for _ in range(3): threading.Thread(target=more).start()
 race(h.update)`},
+		{"zstd workers", `
+from compression import zstd
+race(lambda m: zstd.compress(m, options={zstd.CompressionParameter.nb_workers: 4}))`},
 		{"compile", `race(lambda m: compile(memoryview(m)[:6 * P], 'x', 'exec'), b'x = 1\n' * P)`},
 		{"send", `
 import socket; a, b = socket.socketpair()
@@ -131,7 +134,7 @@ c.backup(sqlite3.connect(os.path.join(RW, 'db2')), pages=1, progress=lambda *a: 
 shake(); c.write(b'x' * 100)
 race(lambda m: (c.write(memoryview(m)[:16000]), s.read(5000, memoryview(m)[:5000]), s.read(16000)))`},
 		{"tls callback", tlsPair + `
-sctx.sni_callback = lambda *a: cut()[0]; s = sctx.wrap_bio(o, i, server_side=True)
+sctx.sni_callback = lambda *a: cut()[0]
 shake()`},
 		{"tls sockets", tlsPair + `
 import socket; a, b = socket.socketpair()

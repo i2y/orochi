@@ -1,11 +1,11 @@
-// Translated from CPython 3.14.6 Parser/action_helpers.c.
+// Translated from CPython 3.15.3 Parser/action_helpers.c.
 
 package parser
 
 import (
 	"strings"
 
-	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/pyunicode"
 	"github.com/i2y/orochi/internal/tokenizer"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -299,10 +299,13 @@ func decodeFStringPart(p *Parser, isRaw int, expr ast.ExprTy, b *Token) ast.Expr
 	if !ok {
 		return expr
 	}
+	if isRaw == 0 && !strings.Contains(string(s), "\\") {
+		isRaw = 1
+	}
 	v, exc := _PyPegen_decode_string(p, isRaw, string(s), b)
 	if exc != nil {
 		p.Tok.Err = exc
-		_Pypegen_raise_decode_error(p)
+		_Pypegen_raise_decode_error_known_location(p, expr)
 		p.ErrorIndicator = 1
 		return nil
 	}
@@ -390,17 +393,6 @@ func interpolationConversion(debug *Token, conversion *ResultTokenWithMetadata, 
 	return -1
 }
 
-func stripInterpolationExpression(s string) string {
-	start, end := 0, len(s)
-	for start < end && (s[start] == ' ' || s[start] == '\t' || s[start] == '\n' || s[start] == '\r') {
-		start++
-	}
-	for end > start && (s[end-1] == ' ' || s[end-1] == '\t' || s[end-1] == '\n' || s[end-1] == '\r' || s[end-1] == '=') {
-		end--
-	}
-	return s[start:end]
-}
-
 func metadataString(m *string) string {
 	if m == nil {
 		return ""
@@ -424,25 +416,44 @@ func debugEndpoints(expression ast.ExprTy, conversion, format *ResultTokenWithMe
 	return endLineno, endCol, closing.Metadata
 }
 
-func stripInterpolationExpressionCorrect(s string) string {
+// stripInterpolationDebugExpr is _strip_interpolation_debug_expr. It
+// discards whitespace and explicit line continuations after the debug "="
+// but preserves whitespace before it. Unexpected metadata is preserved
+// rather than dropping source text.
+func stripInterpolationDebugExpr(s string) string {
 	r := []rune(s)
-	end := len(r)
-	for end > 0 {
-		c := r[end-1]
-		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' || c == '=' {
-			end--
-		} else {
+	length := len(r)
+	for length > 0 {
+		hasNewline := false
+		for length > 0 {
+			c := r[length-1]
+			if !pyunicode.IsWhitespace(c) {
+				break
+			}
+			if c == '\r' || c == '\n' {
+				hasNewline = true
+			}
+			length--
+		}
+		if !hasNewline || length == 0 || r[length-1] != '\\' {
 			break
 		}
+		length--
 	}
-	return string(r[:end])
+	if length == 0 || r[length-1] != '=' {
+		return s
+	}
+	return string(r[:length-1])
 }
 
 func _PyPegen_interpolation(p *Parser, expression ast.ExprTy, debug *Token, conversion, format *ResultTokenWithMetadata, closingBrace *Token, lineno, colOffset, endLineno, endColOffset int) ast.ExprTy {
 	conv := interpolationConversion(debug, conversion, format)
 	endLine, endOff, meta := debugEndpoints(expression, conversion, format, closingBrace, endLineno, endColOffset)
 	ms := metadataString(meta)
-	exprstr := ast.Str(stripInterpolationExpressionCorrect(ms))
+	exprstr := ast.Str(ms)
+	if debug != nil {
+		exprstr = ast.Str(stripInterpolationDebugExpr(ms))
+	}
 	node := ast.PyAST_Interpolation(expression, exprstr, conv, formatResult(format), lineno, colOffset, endLineno, endColOffset)
 	if debug == nil {
 		return node
@@ -566,14 +577,6 @@ func _PyPegen_constant_from_string(p *Parser, tok *Token) ast.ExprTy {
 	return ast.PyAST_Constant(v, kind, tok.Lineno, tok.ColOffset, tok.EndLineno, tok.EndColOffset)
 }
 
-func constantString(c ast.ExprTy) (ast.Str, *string, bool) {
-	x, ok := c.(*ast.Constant)
-	if !ok {
-		return "", nil, false
-	}
-	s, ok := x.Value.(ast.Str)
-	return s, x.Kind, ok
-}
 func buildConcatenatedStr(stringsSeq ast.AsdlExprSeq) ast.AsdlExprSeq {
 	flat := make(ast.AsdlExprSeq, 0)
 	for _, e := range stringsSeq {
@@ -856,30 +859,100 @@ func _PyPegen_nonparen_genexp_in_call(p *Parser, args ast.ExprTy, comprehensions
 	return RAISE_SYNTAX_ERROR_KNOWN_RANGE(p, c.Args[len(c.Args)-1], _PyPegen_get_last_comprehension_item(last), "Generator expression must be parenthesized")
 }
 
-func _PyPegen_checked_future_import(p *Parser, module ast.Identifier, names ast.AsdlAliasSeq, level int, lineno, colOffset, endLineno, endColOffset int) ast.StmtTy {
+func _PyPegen_raise_error_for_missing_comma(p *Parser, a, b ast.ExprTy) any {
+	// Don't raise for legacy statements like "print x" or "exec x".
+	if _PyPegen_check_legacy_stmt(p, a) != 0 {
+		return nil
+	}
+	// Only raise inside parentheses/brackets (level > 0).
+	if p.Mark == 0 || p.Tokens[p.Mark-1].Level == 0 {
+		return nil
+	}
+	// For multi-line expressions (like string concatenations), point to the
+	// last line instead of the first for a more helpful error message. Use
+	// a's col_offset as the starting column since all strings in the
+	// concatenation typically share the same indentation.
+	la, lb := exprLoc(a), exprLoc(b)
+	if la.EndLineno > la.Lineno {
+		return RAISE_ERROR_KNOWN_LOCATION(p, PyExc_SyntaxError, la.EndLineno, la.ColOffset,
+			la.EndLineno, la.EndColOffset, "invalid syntax. Perhaps you forgot a comma?")
+	}
+	return RAISE_ERROR_KNOWN_LOCATION(p, PyExc_SyntaxError, la.Lineno, la.ColOffset,
+		lb.EndLineno, lb.EndColOffset, "invalid syntax. Perhaps you forgot a comma?")
+}
+
+func emitImportSyntaxWarning(p *Parser, msg string, lineno, colOffset, endLineno, endColOffset int) int {
+	warn := p.Tok.Warn
+	if warn == nil {
+		return 0
+	}
+	if werr := warn(PyExc_SyntaxWarning, msg, p.Tok.Filename, lineno, p.Tok.Module); werr != nil {
+		if werr.Type == PyExc_SyntaxWarning {
+			PyErr_Clear(p)
+			RAISE_ERROR_KNOWN_LOCATION(p, PyExc_SyntaxError, lineno, colOffset, endLineno, endColOffset, "%s", msg)
+		} else {
+			p.Tok.Err = werr
+			p.ErrorIndicator = 1
+		}
+		return -1
+	}
+	return 0
+}
+
+func warnRelativeImportOfLazy(p *Parser, dots ast.AsdlSeq, module ast.ExprTy) int {
+	// Warn about `from . lazy import x`: the whitespace between the dots and
+	// the module name is insignificant, so this is parsed exactly like
+	// `from .lazy import x` (an import of the relative module "lazy"), but it
+	// is most likely a transposition of `lazy from . import x` (PEP 810).
+	if p.CallInvalidRules != 0 || len(dots) == 0 {
+		return 0
+	}
+	lastDot, ok := dots[len(dots)-1].(*Token)
+	if !ok {
+		return 0
+	}
+	// Only fire if there is whitespace between the last dot and the name,
+	// i.e. not for the common `from .lazy import x` spelling.
+	ml := exprLoc(module)
+	if lastDot.EndLineno == ml.Lineno && lastDot.EndColOffset == ml.ColOffset {
+		return 0
+	}
+	count := _PyPegen_seq_count_dots(dots)
+	buf := strings.Repeat(".", count)
+	msg := "'from " + buf + " lazy import' is the same as 'from " + buf + "lazy import'; did you mean 'lazy from " + buf + " import'?"
+	return emitImportSyntaxWarning(p, msg, ml.Lineno, ml.ColOffset, ml.EndLineno, ml.EndColOffset)
+}
+
+func _PyPegen_checked_from_import(p *Parser, dots ast.AsdlSeq, moduleName ast.ExprTy, names ast.AsdlAliasSeq, lazyToken ast.ExprTy, lineno, colOffset, endLineno, endColOffset int) ast.StmtTy {
+	name, _ := moduleName.(*ast.Name)
+	module := ast.Identifier("")
+	if name != nil {
+		module = name.Id
+	}
+	level := _PyPegen_seq_count_dots(dots)
 	if level == 0 && module == "__future__" {
-		valid := map[string]bool{"nested_scopes": true, "generators": true, "division": true, "absolute_import": true, "with_statement": true, "print_function": true, "unicode_literals": true, "barry_as_FLUFL": true, "generator_stop": true, "annotations": true}
+		if lazyToken != nil {
+			RAISE_SYNTAX_ERROR_KNOWN_LOCATION(p, lazyToken, "lazy from __future__ import is not allowed")
+			return nil
+		}
+		// The names of the features are checked after the parser, by
+		// symtable.PyFutureFromAST.
 		for _, a := range names {
 			if a.Name == "barry_as_FLUFL" {
 				p.Flags |= PyPARSE_BARRY_AS_BDFL
-			}
-			if !valid[string(a.Name)] {
-				msg := "future feature " + string(a.Name) + " is not defined"
-				if a.Name == "braces" {
-					msg = "not a chance"
-				}
-				// orochi: CPython reports this while validating the future
-				// statement after parsing, even with PyCF_ONLY_AST. It is
-				// raised here because ParseString/ParseFile are the compiler's
-				// parser entry points and have no later validation pass.
-				// future.c sets the location with PyErr_RangedSyntaxLocationObject.
-				p.Tok.Err = &pyerr.Exception{Type: PyExc_SyntaxError, Msg: msg, Located: true, AttrsOnly: true, Filename: p.Tok.Filename, Lineno: a.Lineno, Offset: a.ColOffset + 1, Text: nil, EndLineno: a.EndLineno, EndOffset: a.EndColOffset + 1, EndLinenoSet: true, EndOffsetSet: true}
-				p.ErrorIndicator = 1
-				return nil
+				p.Tok.BarryAsBdfl = 1
 			}
 		}
+	} else if level > 0 && lazyToken == nil && module == "lazy" {
+		if warnRelativeImportOfLazy(p, dots, moduleName) < 0 {
+			return nil
+		}
 	}
-	return ast.PyAST_ImportFrom(module, names, level, lineno, colOffset, endLineno, endColOffset)
+	isLazy := 0
+	if lazyToken != nil {
+		isLazy = 1
+	}
+	return ast.PyAST_ImportFrom(module, names, level, isLazy, lineno, colOffset, endLineno, endColOffset)
 }
 
 func _PyPegen_register_stmts(p *Parser, stmts ast.AsdlStmtSeq) ast.AsdlStmtSeq {

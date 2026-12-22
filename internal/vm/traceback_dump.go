@@ -1,4 +1,4 @@
-// Translates the second half of Python/traceback.c of CPython 3.14.6, the
+// Translates the second half of Python/traceback.c of CPython 3.15.3, the
 // dumping of tracebacks that faulthandler and the fatal errors use
 // (_Py_DumpDecimal, _Py_DumpHexadecimal, _Py_DumpASCII, dump_frame,
 // dump_traceback, _Py_DumpTraceback, write_thread_name, write_thread_id,
@@ -46,9 +46,9 @@ const MAX_STRING_LENGTH = 500
 // writes for a thread.
 const MAX_FRAME_DEPTH = 100
 
-// MAX_NTHREADS is the greatest number of threads that
-// _Py_DumpTracebackThreads writes.
-const MAX_NTHREADS = 100
+// DEFAULT_MAX_NTHREADS is the greatest number of threads that
+// PyUnstable_DumpTracebackThreads writes when its caller gives no limit.
+const DEFAULT_MAX_NTHREADS = 100
 
 // _Py_DumpDecimal writes value, in decimal, to fd.
 func _Py_DumpDecimal(fd io.Writer, value uint64) {
@@ -165,10 +165,10 @@ func dump_frame(fd io.Writer, frame *_PyInterpreterFrame) int {
 	}
 
 	putsNoraise(fd, ", line ")
-	lasti := _PyInterpreterFrame_LASTI(frame) * 2 // sizeof(_Py_CODEUNIT)
+	lasti := _PyInterpreterFrame_LASTI(frame)
 	lineno := -1
 	if lasti >= 0 {
-		lineno = PyCode_Addr2Line(code, lasti)
+		lineno = codeLine(code, lasti)
 	}
 	if lineno >= 0 {
 		_Py_DumpDecimal(fd, uint64(lineno))
@@ -195,7 +195,9 @@ func dump_traceback(fd io.Writer, tstate *ThreadState, write_header bool) {
 
 	frame := tstate.currentFrame
 	if frame == nil {
-		putsNoraise(fd, "  <no Python frame>\n")
+		// orochi: C writes "  <no Python frame>" for a NULL current_frame, which
+		// a thread state never has: the chain of its frames ends with base_frame,
+		// for which dump_frame writes nothing. Here the chain ends with nil.
 		return
 	}
 
@@ -273,6 +275,16 @@ func write_thread_id(fd io.Writer, tstate *ThreadState, is_current bool) {
 // (PyGILState_GetThisThreadState); a goroutine cannot, so such a dump has
 // no current thread, and needs interp.
 func _Py_DumpTracebackThreads(fd io.Writer, interp *Interpreter, current_tstate *ThreadState) string {
+	return PyUnstable_DumpTracebackThreads(fd, interp, current_tstate, 0)
+}
+
+// PyUnstable_DumpTracebackThreads is _Py_DumpTracebackThreads with a limit
+// of max_threads threads (DEFAULT_MAX_NTHREADS where it is 0): past it, the
+// dump ends with "...".
+func PyUnstable_DumpTracebackThreads(fd io.Writer, interp *Interpreter, current_tstate *ThreadState, max_threads int) string {
+	if max_threads == 0 {
+		max_threads = DEFAULT_MAX_NTHREADS
+	}
 	if interp == nil {
 		if current_tstate == nil {
 			/* We need the interpreter state to get Python threads */
@@ -288,12 +300,12 @@ func _Py_DumpTracebackThreads(fd io.Writer, interp *Interpreter, current_tstate 
 	}
 
 	/* Dump the traceback of each thread */
-	nthreads := uint(0)
+	nthreads := 0
 	for {
 		if nthreads != 0 {
 			putsNoraise(fd, "\n")
 		}
-		if nthreads >= MAX_NTHREADS {
+		if nthreads >= max_threads {
 			putsNoraise(fd, "...\n")
 			break
 		}
@@ -394,10 +406,24 @@ func _Py_DumpExtensionModules(fd io.Writer, interp *Interpreter) {
 			var hash Py_hash_t
 			// if stdlib_module_names is not NULL, it is always a frozenset.
 			for _PySet_NextEntry(stdlib_module_names, &i, &item, &hash) {
-				if PyUnicode_Check(item) &&
-					dump_str_equal(asStr(key), asStr(item)) {
-					is_stdlib_ext = true
-					break
+				if !PyUnicode_Check(item) {
+					continue
+				}
+				length := PyUnicode_GET_LENGTH(asStr(item))
+				if dump_str_startswith(asStr(key), asStr(item)) {
+					key_len := PyUnicode_GET_LENGTH(asStr(key))
+					if key_len == length {
+						is_stdlib_ext = true
+						break
+					}
+
+					// Ignore sub-modules of stdlib packages. For example,
+					// ignore "math.integer" if key starts with "math.".
+					ch := PyUnicode_READ_CHAR(asStr(key), length)
+					if ch == '.' {
+						is_stdlib_ext = true
+						break
+					}
 				}
 			}
 			if is_stdlib_ext {
@@ -425,11 +451,11 @@ func _Py_DumpExtensionModules(fd io.Writer, interp *Interpreter) {
 	}
 }
 
-// dump_str_equal reports whether the strs a and b are equal, as
-// PyUnicode_Compare(a, b) == 0 does, without a thread state.
-func dump_str_equal(a, b *StrObject) bool {
-	n := PyUnicode_GET_LENGTH(a)
-	if n != PyUnicode_GET_LENGTH(b) {
+// dump_str_startswith reports whether the str a starts with b, as
+// PyUnicode_Tailmatch(a, b, 0, len(b), -1) == 1 does, without a thread state.
+func dump_str_startswith(a, b *StrObject) bool {
+	n := PyUnicode_GET_LENGTH(b)
+	if n > PyUnicode_GET_LENGTH(a) {
 		return false
 	}
 	for i := 0; i < n; i++ {

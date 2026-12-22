@@ -204,13 +204,19 @@ func resultLine(t *testing.T, ts *ThreadState, v Value) string {
 // its result.
 func cpythonResultLines(t *testing.T, setup string, exprs []string) []string {
 	t.Helper()
+	return cpythonResultLinesRun(t, setup, exprs, runCPython)
+}
+
+// cpythonResultLinesRun is cpythonResultLines with the oracle oracle.
+func cpythonResultLinesRun(t *testing.T, setup string, exprs []string, oracle func(testing.TB, string) string) []string {
+	t.Helper()
 	var src strings.Builder
 	src.WriteString("import sys\n" + setup + "\n")
 	for _, e := range exprs {
 		src.WriteString("try:\n    print(repr(" + e + "))\n" +
 			"except BaseException as e:\n    print(type(e).__name__, repr(e.args))\n")
 	}
-	out := runCPython(t, src.String())
+	out := oracle(t, src.String())
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(lines) != len(exprs) {
 		t.Fatalf("CPython printed %d lines for %d expressions:\n%s", len(lines), len(exprs), out)
@@ -229,11 +235,17 @@ type exprCase struct {
 // (after setup) and reports those whose results differ.
 func compareWithCPython(t *testing.T, ts *ThreadState, setup string, cases []exprCase) {
 	t.Helper()
+	compareWithCPythonRun(t, ts, setup, cases, runCPython)
+}
+
+// compareWithCPythonRun is compareWithCPython with the oracle oracle.
+func compareWithCPythonRun(t *testing.T, ts *ThreadState, setup string, cases []exprCase, oracle func(testing.TB, string) string) {
+	t.Helper()
 	exprs := make([]string, len(cases))
 	for i, c := range cases {
 		exprs[i] = c.py
 	}
-	want := cpythonResultLines(t, setup, exprs)
+	want := cpythonResultLinesRun(t, setup, exprs, oracle)
 	for i, c := range cases {
 		if got := resultLine(t, ts, c.eval()); got != want[i] {
 			t.Errorf("%s:\n got  %s\n want %s", c.py, got, want[i])
@@ -337,7 +349,6 @@ func TestSysAttributes(t *testing.T) {
 		{"sys._is_interned(sys.intern('xyzxyz'))", func() Value {
 			return sysCall(ts, "_is_interned", []Value{sysCall(ts, "intern", []Value{ustr("xyzxyz")})})
 		}},
-		{"sys.flags.n_fields", get(attr("flags"), "n_fields")},
 		{"sys.flags.n_sequence_fields", get(attr("flags"), "n_sequence_fields")},
 		{"sys.flags.gil", get(attr("flags"), "gil")},
 		{"sys.flags.thread_inherit_context", get(attr("flags"), "thread_inherit_context")},
@@ -370,6 +381,12 @@ func TestSysAttributes(t *testing.T) {
 		{"sys._jit.is_active()", jit("is_active")},
 		{"sys._jit.__name__", get(attr("_jit"), "__name__")},
 		{"sys.modules['sys._jit'] is sys._jit", same(item(attr("modules"), "sys._jit"), attr("_jit"))},
+	})
+
+	// 3.15 counts lazy_imports in sys.flags.n_fields (PEP 810); the rest
+	// of the flags is as above.
+	compareWithCPython(t, ts, "", []exprCase{
+		{"sys.flags.n_fields", get(attr("flags"), "n_fields")},
 	})
 }
 
@@ -428,6 +445,15 @@ func TestSysErrors(t *testing.T) {
 	callKwArgs := func(name string, args []Value, kwnames ...string) func() Value {
 		return func() Value { return sysCall(ts, name, args, kwnames...) }
 	}
+	// callAttr calls sys.<name>(*args), reading the attribute as Python
+	// code does (sysCall's reads a required attribute, which says "lost").
+	callAttr := func(name string, args ...Value) Value {
+		fn := attrOf(ts, PyImport_ImportModule(ts, "sys"), name)
+		if fn.IsNULL() {
+			return NULL
+		}
+		return callKw(ts, fn, args)
+	}
 	big70 := PyLong_FromBig(new(big.Int).Lsh(big.NewInt(1), 70))
 	rangeOf := func(n int64) Value { return st.call(t, typeValue(&PyRange_Type), MakeInt(n)) }
 	compareWithCPython(t, ts, "import warnings; warnings.simplefilter('ignore')", []exprCase{
@@ -481,8 +507,13 @@ func TestSysErrors(t *testing.T) {
 		{"sys.unraisablehook(1)", call("unraisablehook", MakeInt(1))},
 		{"sys.displayhook()", call("displayhook")},
 		{"sys.displayhook(None)", call("displayhook", Py_None)},
-		{"sys._clear_type_descriptors(int)", call("_clear_type_descriptors", typeValue(&PyLong_Type))},
-		{"sys._clear_type_descriptors(1)", call("_clear_type_descriptors", MakeInt(1))},
+		// 3.15 has no sys._clear_type_descriptors: the attribute access fails.
+		{"sys._clear_type_descriptors(int)", func() Value {
+			return callAttr("_clear_type_descriptors", typeValue(&PyLong_Type))
+		}},
+		{"sys._clear_type_descriptors(1)", func() Value {
+			return callAttr("_clear_type_descriptors", MakeInt(1))
+		}},
 		{"sys._getframemodulename(depth='x')", callKwArgs("_getframemodulename", []Value{ustr("x")}, "depth")},
 		{"sys._getframemodulename(1, 2)", call("_getframemodulename", MakeInt(1), MakeInt(2))},
 		{"sys.exc_info(1)", call("exc_info", MakeInt(1))},

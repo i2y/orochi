@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Objects/bytesobject.c: _PyBytes_DecodeEscape2
+// Translated from CPython 3.15.3 Objects/bytesobject.c: _PyBytes_DecodeEscape2
 // (strict errors).
 
 package parser

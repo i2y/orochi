@@ -7,6 +7,42 @@ import "testing"
 // closures, methods, shadowing), the recursion limit at every call shape,
 // generators, coroutines and the lifetime of what the caches reach.
 
+// TestPythonCallStarRecursionLimit checks the recursion limit of
+// recursion through calls with *args and **kwargs, against the output of
+// CPython 3.14.6 (see checkRecursionLimitProgram).
+func TestPythonCallStarRecursionLimit(t *testing.T) {
+	checkRecursionLimitProgram(t, `
+import sys
+
+def t_recursion():
+    depth = [0]
+    def rex(*a):
+        depth[0] += 1
+        return rex(*a)
+    def rexp(a, b):
+        depth[0] += 1
+        return rexp(*(a, b))
+    def rexk(a, b=0):
+        depth[0] += 1
+        return rexk(a, **{'b': 1})
+    for name, fn, args in [('rex', rex, (1, 2)), ('rexp', rexp, (1, 2)), ('rexk', rexk, (1,))]:
+        for lim in (100, 1000):
+            sys.setrecursionlimit(lim)
+            depth[0] = 0
+            try:
+                fn(*args)
+            except RecursionError as e:
+                print(name, lim, 'RecursionError', str(e), depth[0])
+    sys.setrecursionlimit(1000)
+t_recursion()
+`, "rex 100 RecursionError maximum recursion depth exceeded 98\n"+
+		"rex 1000 RecursionError maximum recursion depth exceeded 998\n"+
+		"rexp 100 RecursionError maximum recursion depth exceeded 98\n"+
+		"rexp 1000 RecursionError maximum recursion depth exceeded 998\n"+
+		"rexk 100 RecursionError maximum recursion depth exceeded 98\n"+
+		"rexk 1000 RecursionError maximum recursion depth exceeded 998\n")
+}
+
 // TestPythonCallMutationsSameAsCPython changes the callee under hot call sites.
 func TestPythonCallMutationsSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
@@ -192,16 +228,9 @@ def t_recursion():
         z = a
         def g(): return z
         return rcell(a)
-    def rex(*a):
-        depth[0] += 1
-        return rex(*a)
-    def rexp(a, b):
-        depth[0] += 1
-        return rexp(*(a, b))
-    def rexk(a, b=0):
-        depth[0] += 1
-        return rexk(a, **{'b': 1})
-    for name, fn, args in [('r3', r3, (1, 2, 3)), ('r1', r1, (1,)), ('rd', rd, (1,)), ('m', R().m, (1, 2)), ('rcell', rcell, (1,)), ('rex', rex, (1, 2)), ('rexp', rexp, (1, 2)), ('rexk', rexk, (1,))]:
+    # TestPythonCallStarRecursionLimit has the recursion through *args and
+    # **kwargs.
+    for name, fn, args in [('r3', r3, (1, 2, 3)), ('r1', r1, (1,)), ('rd', rd, (1,)), ('m', R().m, (1, 2)), ('rcell', rcell, (1,))]:
         for lim in (100, 1000):
             sys.setrecursionlimit(lim)
             depth[0] = 0

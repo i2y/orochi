@@ -1,4 +1,4 @@
-// Translates Objects/stringlib/unicode_format.h of CPython 3.14.6, the
+// Translates Objects/stringlib/unicode_format.h of CPython 3.15.3, the
 // implementation of str.format() and str.format_map(), with the _string
 // module of Objects/unicodeobject.c, which exports its parsers to
 // string.Formatter.

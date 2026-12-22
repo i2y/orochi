@@ -1,4 +1,4 @@
-// Translates Objects/setobject.c of CPython 3.14.6, with the argument
+// Translates Objects/setobject.c of CPython 3.15.3, with the argument
 // handling of Objects/clinic/setobject.c.h and the set API of
 // Include/setobject.h, Include/cpython/setobject.h and
 // Include/internal/pycore_setobject.h: set, frozenset, their iterator and
@@ -74,7 +74,23 @@ type PySetObject struct {
 	// entries (set_table_resize clears it), so that it keeps no keys alive.
 	smalltable  [PySet_MINSIZE]setentry
 	weakreflist *weakrefList // List of weak references
+
+	// orochi: gcTracking says whether the collector tracks an exact
+	// frozenset; there are no lists of tracked objects (see
+	// _PyObject_GC_IS_TRACKED).
+	gcTracking setTracking
 }
+
+// setTracking is the answer to gc.is_tracked for a set.
+type setTracking uint8
+
+const (
+	setIsTracked   setTracking = iota // every set but the frozensets below
+	setIsUntracked                    // _PyObject_GC_UNTRACK
+	// setMaybeUntracked: _PyFrozenSet_MaybeUntrack left the answer to the
+	// elements, which do not change (frozensetIsTracked).
+	setMaybeUntracked
+)
 
 // PySet_Type is set.
 var PySet_Type TypeObject
@@ -976,7 +992,8 @@ func set_iter(ts *ThreadState, so Value) Value {
 	return valueOf(si)
 }
 
-// set_update_dict_lock_held adds the keys of the exact dict other to so.
+// set_update_dict_lock_held adds the keys of the exact dict or frozendict
+// other to so.
 func set_update_dict_lock_held(ts *ThreadState, so *PySetObject, other Value) int {
 	// Do one big resize at the start, rather than
 	// incrementally resizing as we insert new keys.  Expect
@@ -1024,7 +1041,7 @@ func set_update_iterable_lock_held(ts *ThreadState, so *PySetObject, other Value
 func set_update_lock_held(ts *ThreadState, so *PySetObject, other Value) int {
 	if PyAnySet_Check(other) {
 		return set_merge_lock_held(ts, so, other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		return set_update_dict_lock_held(ts, so, other)
 	}
 	return set_update_iterable_lock_held(ts, so, other)
@@ -1035,7 +1052,7 @@ func set_update_lock_held(ts *ThreadState, so *PySetObject, other Value) int {
 func set_update_local(ts *ThreadState, so *PySetObject, other Value) int {
 	if PyAnySet_Check(other) {
 		return set_merge_lock_held(ts, so, other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		return set_update_dict_lock_held(ts, so, other)
 	}
 	return set_update_iterable_lock_held(ts, so, other)
@@ -1048,7 +1065,7 @@ func set_update_internal(ts *ThreadState, so *PySetObject, other Value) int {
 			return 0
 		}
 		return set_merge_lock_held(ts, so, other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		return set_update_dict_lock_held(ts, so, other)
 	} else {
 		return set_update_iterable_lock_held(ts, so, other)
@@ -1119,6 +1136,35 @@ func make_new_set_basetype(ts *ThreadState, t *TypeObject, iterable Value) Value
 	return make_new_set(ts, t, iterable)
 }
 
+// _PyFrozenSet_MaybeUntrack untracks op from the collector when none of
+// its elements may be tracked (gh-140232).
+func _PyFrozenSet_MaybeUntrack(op Value) {
+	// subclasses of a frozenset can generate reference cycles, so do not untrack
+	if !PyFrozenSet_CheckExact(op) {
+		return
+	}
+	// if no elements of a frozenset are tracked by the GC, we untrack the object
+	// orochi: frozensetIsTracked looks at the elements, when it is asked:
+	// what C finds here cannot change before that.
+	asSet(op).gcTracking = setMaybeUntracked
+}
+
+// frozensetIsTracked reports whether the collector tracks the exact
+// frozenset so, with the loop of _PyFrozenSet_MaybeUntrack.
+func frozensetIsTracked(so *PySetObject) bool {
+	if so.gcTracking != setMaybeUntracked {
+		return so.gcTracking == setIsTracked
+	}
+	pos := 0
+	var entry *setentry
+	for set_next(so, &pos, &entry) {
+		if _PyObject_GC_MAY_BE_TRACKED(entry.key) {
+			return true
+		}
+	}
+	return false
+}
+
 // make_new_frozenset is make_new_set for frozenset or a subclass of it;
 // frozenset(f) of an exact frozenset f is f.
 func make_new_frozenset(ts *ThreadState, t *TypeObject, iterable Value) Value {
@@ -1130,7 +1176,11 @@ func make_new_frozenset(ts *ThreadState, t *TypeObject, iterable Value) Value {
 		// frozenset(f) is idempotent
 		return iterable
 	}
-	return make_new_set(ts, t, iterable)
+	obj := make_new_set(ts, t, iterable)
+	if !obj.IsNULL() {
+		_PyFrozenSet_MaybeUntrack(obj)
+	}
+	return obj
 }
 
 // frozenset_new is frozenset.__new__.
@@ -1645,7 +1695,7 @@ func set_difference(ts *ThreadState, so *PySetObject, other Value) Value {
 
 	if PyAnySet_Check(other) {
 		otherSize = PySet_GET_SIZE(other)
-	} else if PyDict_CheckExact(other) {
+	} else if PyAnyDict_CheckExact(other) {
 		otherSize = PyDict_GET_SIZE(asDict(other))
 	} else {
 		return set_copy_and_difference(ts, so, other)
@@ -1662,7 +1712,7 @@ func set_difference(ts *ThreadState, so *PySetObject, other Value) Value {
 		return NULL
 	}
 
-	if PyDict_CheckExact(other) {
+	if PyAnyDict_CheckExact(other) {
 		for set_next(so, &pos, &entry) {
 			key = entry.key
 			hash = entry.hash
@@ -1811,7 +1861,7 @@ func set_symmetric_difference_update_impl(ts *ThreadState, so *PySetObject, othe
 	}
 
 	var rv int
-	if PyDict_CheckExact(other) {
+	if PyAnyDict_CheckExact(other) {
 		rv = set_symmetric_difference_update_dict(ts, so, other)
 	} else if PyAnySet_Check(other) {
 		rv = set_symmetric_difference_update_set(ts, so, asSet(other))
@@ -2013,28 +2063,22 @@ func set_add_impl(ts *ThreadState, so *PySetObject, key Value) Value {
 	return Py_None
 }
 
-// set_contains_lock_held reports whether key is in so: 1, 0, or -1 on
-// error. A set, which is unhashable, is looked up as the frozenset equal
-// to it.
-func set_contains_lock_held(ts *ThreadState, so *PySetObject, key Value) int {
-	var rv int
-
-	rv = set_contains_key(ts, so, key)
-	if rv < 0 {
-		if !PySet_Check(key) || !PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-			return -1
-		}
-		PyErr_Clear(ts)
-		hash := frozenset_hash_impl(key)
-		rv = set_contains_entry(ts, so, key, hash)
-	}
-	return rv
-}
-
 // _PySet_Contains reports whether key is in the set or frozenset so: 1, 0,
 // or -1 on error.
 func _PySet_Contains(ts *ThreadState, so *PySetObject, key Value) int {
-	return set_contains_lock_held(ts, so, key)
+	hash := setHashFast(ts, key)
+	if hash == -1 {
+		if !PySet_Check(key) || !PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+			set_unhashable_type(ts, key)
+			return -1
+		}
+		PyErr_Clear(ts)
+		// Note that 'key' could be a set() or frozenset() object.  Unlike most
+		// container types, set allows membership testing with a set key, even
+		// though it is not hashable.
+		hash = frozenset_hash_impl(key)
+	}
+	return set_contains_entry(ts, so, key, hash)
 }
 
 // set_contains is the in operator of sets.
@@ -2053,7 +2097,7 @@ func set___contains__(ts *ThreadState, so, key Value) Value {
 func set___contains___impl(ts *ThreadState, so *PySetObject, key Value) Value {
 	var result int
 
-	result = set_contains_lock_held(ts, so, key)
+	result = _PySet_Contains(ts, so, key)
 	if result < 0 {
 		return NULL
 	}
@@ -2070,7 +2114,7 @@ func frozenset___contains__(ts *ThreadState, so, key Value) Value {
 func frozenset___contains___impl(ts *ThreadState, so *PySetObject, key Value) Value {
 	var result int
 
-	result = set_contains_lock_held(ts, so, key)
+	result = _PySet_Contains(ts, so, key)
 	if result < 0 {
 		return NULL
 	}
@@ -2352,7 +2396,11 @@ func PySet_New(ts *ThreadState, iterable Value) Value {
 // PyFrozenSet_New returns a new frozenset of the elements of iterable
 // (none when it is NULL).
 func PyFrozenSet_New(ts *ThreadState, iterable Value) Value {
-	return make_new_set(ts, &PyFrozenSet_Type, iterable)
+	result := make_new_set(ts, &PyFrozenSet_Type, iterable)
+	if !result.IsNULL() {
+		_PyFrozenSet_MaybeUntrack(result)
+	}
+	return result
 }
 
 // PySet_Size returns len(anyset), or -1 with SystemError when anyset is not
@@ -2409,12 +2457,25 @@ func PySet_Add(ts *ThreadState, anyset, key Value) int {
 	// be filled (_PyObject_IsUniquelyReferenced); without reference counts
 	// that cannot be known, so any frozenset is filled, and the callers
 	// fill only the frozensets they have just made.
-	if !PySet_Check(anyset) && !PyFrozenSet_Check(anyset) {
-		PyErr_BadInternalCall(ts)
-		return -1
+	if PySet_Check(anyset) {
+		return set_add_key(ts, asSet(anyset), key)
 	}
 
-	return set_add_key(ts, asSet(anyset), key)
+	if PyFrozenSet_Check(anyset) {
+		// Since another key is added to the set, we must track the
+		// frozenset if needed.
+		if PyFrozenSet_CheckExact(anyset) {
+			if PyObject_GC_IsTracked(anyset) != 0 || PyObject_GC_IsTracked(key) != 0 {
+				asSet(anyset).gcTracking = setIsTracked // _PyObject_GC_TRACK(anyset)
+			} else {
+				asSet(anyset).gcTracking = setIsUntracked
+			}
+		}
+		return set_add_key(ts, asSet(anyset), key)
+	}
+
+	PyErr_BadInternalCall(ts)
+	return -1
 }
 
 // _PySet_NextEntry stores the next element of the set or frozenset set

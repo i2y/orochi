@@ -778,7 +778,7 @@ for interrupt in (None, True, False):
 func TestSignalWaitWrongEnd(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", `
-import fcntl, os, pty
+import os, pty
 signal.signal(signal.SIGUSR1, lambda *args: None)
 signal.alarm(20)
 r, w = os.pipe()
@@ -788,10 +788,7 @@ os.write(w, b'x' * 10)
 show('write to the read end', os.write, r, b'x')
 show('read of the write end', os.read, w, 1)
 master, slave = pty.openpty()
-if sys.platform == 'darwin':
-    name = fcntl.fcntl(slave, fcntl.F_GETPATH, bytes(1024)).rstrip(b'\0')
-else:
-    name = os.readlink('/proc/self/fd/%d' % slave)
+name = os.ttyname(slave)
 for flags in os.O_RDONLY, os.O_WRONLY:
     fd = os.open(name, flags | os.O_NOCTTY)
     show('terminal', os.write if flags == os.O_RDONLY else os.read, fd, b'x' if flags == os.O_RDONLY else 1)

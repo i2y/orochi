@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates the module functions and initialization of
-// Modules/socketmodule.c of CPython 3.14.6 with
+// Modules/socketmodule.c of CPython 3.15.3 with
 // Modules/clinic/socketmodule.c.h (see socketmodule.go).
 //
 // orochi: the module state is the interpreter state of socketmodule.go
@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"unsafe"
 
@@ -632,6 +633,11 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 			"getaddrinfo() argument 1 must be string or None")
 		return NULL
 	}
+	if !hptr.isNULL() && strings.IndexByte(hptr.s, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"getaddrinfo() host must not contain null characters")
+		goto err
+	}
 	if PyIndex_Check(pobj) {
 		pstr = PyNumber_Index(ts, pobj)
 		if pstr.IsNULL() {
@@ -660,6 +666,11 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 		PyErr_SetString(ts, PyExc_OSError, "Int or String expected")
 		goto err
 	}
+	if !pptr.isNULL() && strings.IndexByte(pptr.s, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"getaddrinfo() port must not contain null characters")
+		goto err
+	}
 	if runtime.GOOS == "darwin" && flags&AI_NUMERICSERV != 0 &&
 		(pptr.isNULL() || pptr.s == "0") {
 		/* On OSX up to at least OSX 10.8 getaddrinfo crashes
@@ -672,11 +683,6 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 	if PySys_Audit(ts, "socket.getaddrinfo",
 		hobj, pobj, family, socktype, protocol) < 0 {
 		goto err
-	}
-	if !hptr.isNULL() {
-		// orochi: a C string ends at the first NUL. The sandbox must see the
-		// name that is resolved, not one with more behind a NUL.
-		hptr = cstr(cstringAt([]byte(hptr.s)))
 	}
 	if sb := ts.interp.sandbox; sb != nil && !hptr.isNULL() && flags&AI_NUMERICHOST == 0 && !sb.AllowsName(hptr.s) {
 		// orochi: the resolution reaches the network (sandbox_net.go).

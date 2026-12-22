@@ -34,6 +34,10 @@
 // meanwhile, and after one that made the heap little smaller no other one starts
 // for a while (unwindCost).
 //
+// The young objects of finalize_asyncio.go are alive in the first collection
+// that finds them, with all they refer to, and count in the same way
+// (afterCollection).
+//
 // This holds in every process, the ones that embed orochi too: it starts
 // collections, but it does not change the percentage of the host. With GOGC=off
 // an unwinding starts after a collection of gc.collect(), of a memory limit or of
@@ -42,13 +46,14 @@
 // finalizers its last collection queued has run them, or without those that have
 // run none for unwindIdle: an interpreter that waits in a call, or that nobody
 // runs, keeps its garbage until it runs again, and the base then stays as it is.
-// It ends when none has found an object that is older than the start.
+// It ends when none has found an object that is older than the start. The
+// collection of an idle run (idlegc.go) waits while one of an unwinding runs; the
+// timer of the idle run then wakes the main thread for what it queued.
 
 package vm
 
 import (
 	"math"
-	"runtime/metrics"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -131,6 +136,14 @@ type unwindRound struct {
 	ran     uint64
 }
 
+// unwindCollecting reports whether a collection of an unwinding runs.
+func unwindCollecting() bool {
+	gcUnwind.Lock()
+	defer gcUnwind.Unlock()
+	run := gcUnwind.run.Load()
+	return run != nil && run.round.collecting
+}
+
 // unwindQueued records that a collection has queued a finalizer of interp.
 func unwindQueued(interp *Interpreter) {
 	run := gcUnwind.run.Load()
@@ -191,9 +204,10 @@ func (fs *finalizerState) unwindIfGrown(ts *ThreadState) {
 }
 
 // unwindSweep does what precedes each collection of gc.collect(): the frames of
-// the finalizers do not hold their objects.
+// the finalizers do not hold their objects, nor the lists the young ones.
 func (fs *finalizerState) unwindSweep(ts *ThreadState) {
 	python_sweep_all_frames(ts)
+	fs.demote(ts)
 }
 
 // unwindFinalized notes that the finalizer of the object with the number seq
@@ -347,15 +361,4 @@ func (fs *finalizerState) unwindNext(ts *ThreadState, r *unwindRound) bool {
 	wait := liveHeap() > r.run.start
 	r.run.collect(wait)
 	return wait
-}
-
-// liveHeap returns the size of the objects that Go's last collection found
-// alive.
-func liveHeap() uint64 {
-	sample := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
-	metrics.Read(sample)
-	if sample[0].Value.Kind() != metrics.KindUint64 {
-		return 0
-	}
-	return sample[0].Value.Uint64()
 }

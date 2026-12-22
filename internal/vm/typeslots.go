@@ -1,4 +1,4 @@
-// Translates the slot machinery of Objects/typeobject.c of CPython 3.14.6:
+// Translates the slot machinery of Objects/typeobject.c of CPython 3.15.3:
 // the slotdefs table, the slot_* functions that call special methods of
 // classes, the wrap_* functions behind slot wrappers (int.__add__, ...),
 // the buffer wrapper of PEP 688 (_PyBufferWrapper_Type), add_operators,
@@ -389,14 +389,21 @@ func hackcheck(ts *ThreadState, self Value, fn setattrofunc, what string) bool {
 	return true
 }
 
-// attrName checks that name is a str, as PyObject_SetAttr does for the
-// setattro slots that the wrappers call.
-func attrName(ts *ThreadState, name Value) *StrObject {
-	if !PyUnicode_Check(name) {
-		PyErr_Format(ts, PyExc_TypeError, "attribute name must be string, not '%.200s'", Py_TYPE(name).TpName)
-		return nil
+// attrNameError raises the TypeError of PyObject_SetAttr for a name that
+// is not a str, for the slots that the wrappers call, which take a str.
+func attrNameError(ts *ThreadState, name Value) Value {
+	return PyErr_Format(ts, PyExc_TypeError, "attribute name must be string, not '%.200s'", Py_TYPE(name).TpName)
+}
+
+// setattrNameError is attrNameError for the name of an attribute to set or
+// delete. orochi: tp_setattro takes the name as a *StrObject, so the refusal
+// of an immutable type, which type_setattro raises before it looks at the
+// name, is here for a name that is not a str.
+func setattrNameError(ts *ThreadState, self, name Value) Value {
+	if PyType_Check(self) && asType(self).TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
+		return PyErr_Format(ts, PyExc_TypeError, "cannot set %R attribute of immutable type '%s'", name, asType(self).TpName)
 	}
-	return asStr(name)
+	return attrNameError(ts, name)
 }
 
 func wrap_setattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {
@@ -408,11 +415,15 @@ func wrap_setattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe
 	if !hackcheck(ts, self, fn, "__setattr__") {
 		return NULL
 	}
-	n := attrName(ts, name)
-	if n == nil {
+	if !PyUnicode_Check(name) {
+		if isFunc(fn, setattrofunc(local_setattro)) {
+			local_setattro_name(ts, self, name)
+		} else {
+			setattrNameError(ts, self, name)
+		}
 		return NULL
 	}
-	if fn(ts, self, n, value) < 0 {
+	if fn(ts, self, asStr(name), value) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -426,11 +437,16 @@ func wrap_delattr(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe
 	if !hackcheck(ts, self, fn, "__delattr__") {
 		return NULL
 	}
-	n := attrName(ts, args.ObItem[0])
-	if n == nil {
+	name := args.ObItem[0]
+	if !PyUnicode_Check(name) {
+		if isFunc(fn, setattrofunc(local_setattro)) {
+			local_setattro_name(ts, self, name)
+		} else {
+			setattrNameError(ts, self, name)
+		}
 		return NULL
 	}
-	if fn(ts, self, n, NULL) < 0 {
+	if fn(ts, self, asStr(name), NULL) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -442,11 +458,15 @@ func wrap_getattro(ts *ThreadState, self Value, args *TupleObject, wrapped unsaf
 	if !check_num_args(ts, args, 1) {
 		return NULL
 	}
-	n := attrName(ts, args.ObItem[0])
-	if n == nil {
-		return NULL
+	name := args.ObItem[0]
+	fn := asFunc[getattrofunc](wrapped)
+	if !PyUnicode_Check(name) {
+		if isFunc(fn, getattrofunc(local_getattro)) {
+			return local_getattro_name(ts, self, name)
+		}
+		return attrNameError(ts, name)
 	}
-	return asFunc[getattrofunc](wrapped)(ts, self, n)
+	return fn(ts, self, asStr(name))
 }
 
 func wrap_hashfunc(ts *ThreadState, self Value, args *TupleObject, wrapped unsafe.Pointer) Value {
@@ -679,11 +699,9 @@ func slot1binfull(ts *ThreadState, self, other Value, slot uintptr, testfunc uns
 	return Py_NotImplemented
 }
 
-func slot_sq_length(ts *ThreadState, self Value) int {
-	res := vectorcall_method(ts, _Py_ID.__len__, []Value{self})
-	if res.IsNULL() {
-		return -1
-	}
+// len_result_as_ssize_t converts the result of a __len__ call to a
+// Py_ssize_t, checking it as len() does (CPython's len_result_as_ssize_t).
+func len_result_as_ssize_t(ts *ThreadState, res Value) int {
 	res = _PyNumber_Index(ts, res)
 	if res.IsNULL() {
 		return -1
@@ -693,6 +711,14 @@ func slot_sq_length(ts *ThreadState, self Value) int {
 		return -1
 	}
 	return PyNumber_AsSsize_t(ts, res, PyExc_OverflowError)
+}
+
+func slot_sq_length(ts *ThreadState, self Value) int {
+	res := vectorcall_method(ts, _Py_ID.__len__, []Value{self})
+	if res.IsNULL() {
+		return -1
+	}
+	return len_result_as_ssize_t(ts, res)
 }
 
 func slot_sq_item(ts *ThreadState, self Value, i int) Value {
@@ -805,7 +831,6 @@ func slot_nb_positive(ts *ThreadState, self Value) Value { return slot0(ts, self
 func slot_nb_absolute(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__abs__) }
 
 func slot_nb_bool(ts *ThreadState, self Value) int {
-	usingLen := false
 	attrIsNone := false
 	value := maybe_call_special_no_args(ts, self, _Py_ID.__bool__, &attrIsNone)
 	if attrIsNone {
@@ -813,21 +838,28 @@ func slot_nb_bool(ts *ThreadState, self Value) int {
 		return -1
 	} else if value.IsNULL() && PyErr_Occurred(ts) == nil {
 		value = _PyObject_MaybeCallSpecialNoArgs(ts, self, _Py_ID.__len__)
-		if value.IsNULL() && PyErr_Occurred(ts) == nil {
+		if value.IsNULL() {
+			if PyErr_Occurred(ts) != nil {
+				return -1
+			}
 			return 1
 		}
-		usingLen = true
+		len := len_result_as_ssize_t(ts, value)
+		if len < 0 {
+			return -1
+		}
+		if len > 0 {
+			return 1
+		}
+		return 0
 	}
 	if value.IsNULL() {
 		return -1
 	}
-	if usingLen {
-		// bool type enforced by slot_nb_len
-		return PyObject_IsTrue(ts, value)
-	} else if PyBool_Check(value) {
+	if PyBool_Check(value) {
 		return PyObject_IsTrue(ts, value)
 	}
-	PyErr_Format(ts, PyExc_TypeError, "__bool__ should return bool, returned %s", Py_TYPE(value).TpName)
+	PyErr_Format(ts, PyExc_TypeError, "%T.__bool__() must return a bool, not %T", self, value)
 	return -1
 }
 
@@ -1223,6 +1255,18 @@ func bufferwrapper_releasebuf(ts *ThreadState, self Value, view *Py_buffer) {
 
 	bw.mv = NULL
 	bw.obj = NULL
+
+	// orochi: C's Py_CLEAR(bw->mv) frees the memoryview unless __buffer__
+	// kept it, and with it goes the buffer of obj that super().__buffer__()
+	// exported: the exports of other memoryviews wait until something needs
+	// them back (memoryview_exports.go), but this one may have to call the
+	// method __release_buffer__ of obj.
+	if Is(_PyMemoryView_CAST(mv).view.Obj, obj) &&
+		funcPtr(Py_TYPE(obj).BfReleasebuffer) == funcPtr(slot_bf_releasebuffer) {
+		// The shape and strides may be the memoryview's own.
+		view.Shape, view.Strides, view.Suboffsets = nil, nil, nil
+		memoryview_release_dropped(ts, _PyMemoryView_CAST(mv), obj)
+	}
 }
 
 // _PyBufferWrapper_Type is the type of the objects of the buffers that
@@ -1252,7 +1296,7 @@ func slot_bf_getbuffer(ts *ThreadState, self Value, buffer *Py_buffer, flags int
 	}
 	if !PyMemoryView_Check(ret) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"__buffer__ returned non-memoryview object")
+			"%T.__buffer__() must return a memoryview, not %T", self, ret)
 		goto fail
 	}
 

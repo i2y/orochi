@@ -71,9 +71,10 @@ type oracleReply struct {
 	CompileError *oracleError    `json:"compile_error"`
 }
 
-// runOracle starts one CPython process, sends every case to it, stores its
-// JSON lines in .cache/cacheName, and calls f for each decoded reply.
-func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *oracleReply)) {
+// runOracleWithPython starts one CPython process, sends every case to it,
+// stores its JSON lines in .cache/cacheName, and calls f for each decoded
+// reply.
+func runOracleWithPython(t *testing.T, python string, cacheName string, cases []oracleCase, f func(int, *oracleReply)) {
 	t.Helper()
 	script, err := filepath.Abs("symtable_oracle.py")
 	if err != nil {
@@ -83,7 +84,7 @@ func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *
 	// PYTHONHASHSEED. The order of CPython's sets is observable in the raw
 	// symbol tables, so the oracle must run non-isolated with the seed that
 	// symtable.go's translated set implementation uses.
-	cmd := exec.Command(cpytest.Path(t), "-B", script)
+	cmd := exec.Command(python, "-B", script)
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "PYTHONHASHSEED=") {
@@ -159,6 +160,12 @@ func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *
 	if seen != len(cases) {
 		t.Fatalf("oracle wrote %d replies for %d cases", seen, len(cases))
 	}
+}
+
+// runOracle runs the cases with CPython 3.15 and calls f for each reply.
+func runOracle(t *testing.T, cacheName string, cases []oracleCase, f func(int, *oracleReply)) {
+	t.Helper()
+	runOracleWithPython(t, cpytest.Path(t), cacheName, cases, f)
 }
 
 func compareError(where string, got *pyerr.Exception, want *oracleError) string {
@@ -279,8 +286,8 @@ func oracleChildNames(children []*oracleEntry) []string {
 	return names
 }
 
-// buildAndCompare runs orochi's future and symtable stages on CPython's tree
-// and compares both the table and the error with the oracle.
+// buildAndCompare runs orochi's future and symtable stages on one
+// CPython tree and compares both the table and the error with that oracle.
 func buildAndCompare(t *testing.T, c oracleCase, r *oracleReply) (built bool, diff string) {
 	t.Helper()
 	if r.ParseError != nil {

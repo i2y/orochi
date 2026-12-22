@@ -3,7 +3,7 @@
 package vm
 
 // Tests of the faulthandler module (faulthandlermodule.go) that run a
-// program with orochi and with CPython 3.14 (checkSameAsCPython) and
+// program with orochi and with CPython 3.15 (checkSameAsCPython) and
 // compare what they print: the dumps of the traceback of the threads
 // (_Py_DumpTracebackThreads, dump_traceback of traceback_dump.go), the
 // errors of the arguments, the watchdog thread of dump_traceback_later and
@@ -156,7 +156,7 @@ with warnings.catch_warnings():
 
 for fn in ("enable", "disable", "is_enabled", "dump_traceback", "dump_c_stack",
            "dump_traceback_later", "cancel_dump_traceback_later", "register",
-           "unregister", "_read_null", "_sigsegv", "_fatal_error_c_thread",
+           "unregister", "_sigsegv", "_fatal_error_c_thread",
            "_sigabrt", "_sigfpe", "_stack_overflow"):
     o = getattr(faulthandler, fn)
     print(fn, repr(o.__doc__), o.__text_signature__, o.__module__, type(o).__name__)
@@ -351,8 +351,13 @@ var faulthandlerCrashPrograms = []struct {
 		signal: syscall.SIGSEGV},
 	{name: "no_c_stack", src: "import faulthandler\nfaulthandler.enable(c_stack=False)\nfaulthandler._sigsegv()\n",
 		signal: syscall.SIGSEGV},
-	{name: "read_null", src: "import faulthandler\nfaulthandler.enable()\nfaulthandler._read_null()\n",
-		signal: syscall.SIGSEGV, goPanic: true},
+	{name: "extension_modules", src: "import faulthandler, math, signal, sys\nfaulthandler.enable(c_stack=False)\n" +
+		"for n in 'math.foo', 'mathx', 'q.r', '', 'time.':\n    sys.modules[n] = math\nsignal.raise_signal(signal.SIGABRT)\n",
+		signal: syscall.SIGABRT, noCStack: true},
+	{name: "extension_modules_names", src: "import faulthandler, math, signal, sys\nfaulthandler.enable(c_stack=False)\n" +
+		"sys.stdlib_module_names = frozenset(['ma', 'math.f', 3, 'sys', 'builtins'])\n" +
+		"for n in 'math.f', 'math.f.g', 'math.fg', 'ma.':\n    sys.modules[n] = math\nsignal.raise_signal(signal.SIGABRT)\n",
+		signal: syscall.SIGABRT, noCStack: true},
 	{name: "fatal_error_c_thread", src: "import faulthandler\nfaulthandler.enable()\nfaulthandler._fatal_error_c_thread()\n",
 		signal: syscall.SIGABRT, noCStack: true, anySig: true},
 	// The collection runs the callbacks of importlib for the locks of the

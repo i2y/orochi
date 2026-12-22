@@ -1,4 +1,4 @@
-// Package cpytest finds the CPython 3.14 interpreter that differential tests
+// Package cpytest finds the CPython 3.15 interpreter that differential tests
 // compare orochi with: $OROCHI_CPYTHON, else /opt/homebrew/bin/python3, else
 // python3 on PATH.
 package cpytest
@@ -32,8 +32,8 @@ func find() {
 		if err != nil {
 			continue
 		}
-		if v := strings.TrimSpace(string(out)); v != "3.14" {
-			whyNone = c + " is Python " + v + ", not 3.14"
+		if v := strings.TrimSpace(string(out)); v != "3.15" {
+			whyNone = c + " is Python " + v + ", not 3.15"
 			continue
 		}
 		path = c
@@ -44,21 +44,30 @@ func find() {
 	}
 }
 
-// Lookup returns the CPython 3.14 interpreter and true, or "" and false
+// Lookup returns the CPython 3.15 interpreter and true, or "" and false
 // when there is none.
 func Lookup() (string, bool) {
 	once.Do(find)
 	return path, path != ""
 }
 
-// Path returns the CPython 3.14 interpreter, or skips t when there is none.
+// Path returns the CPython 3.15 interpreter, or skips t when there is none.
 func Path(t testing.TB) string {
 	t.Helper()
 	once.Do(find)
 	if path == "" {
-		t.Skip("CPython 3.14 is needed for this test: " + whyNone)
+		t.Skip("CPython 3.15 is needed for this test: " + whyNone)
 	}
 	return path
+}
+
+// Needs skips t when the program src fails in CPython, whose build or
+// libraries then lack what the test compares: what says it.
+func Needs(t testing.TB, src, what string) {
+	t.Helper()
+	if err := Command(t, "-c", src).Run(); err != nil {
+		t.Skipf("the reference CPython has no %s: %v", what, err)
+	}
 }
 
 // Command returns a command that runs CPython isolated from the user's

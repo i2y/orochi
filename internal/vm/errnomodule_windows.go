@@ -1,5 +1,5 @@
 // The errno macros of the Windows headers that Modules/errnomodule.c of
-// CPython 3.14.6 tests (see errnomodule.go): the C runtime's <errno.h>,
+// CPython 3.15.3 tests (see errnomodule.go): the C runtime's <errno.h>,
 // without the ones that errnomodule.c #undefs for their WinSock
 // equivalents, and the WinSock codes of <winerror.h>.
 

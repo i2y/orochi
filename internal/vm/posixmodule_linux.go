@@ -1,5 +1,5 @@
 // The linux parts of posixmodule.go and bootstrap_hash.go: what CPython
-// 3.14.6's Modules/posixmodule.c and Python/bootstrap_hash.c get from the
+// 3.15.3's Modules/posixmodule.c and Python/bootstrap_hash.c get from the
 // configuration (pyconfig.h) and the headers of linux, and the C library
 // functions they call that golang.org/x/sys/unix does not provide (or
 // provides differently). The latter are written here from the documented
@@ -38,7 +38,9 @@ const (
 	// orochi: HAVE_OPENPTY only says that os.openpty exists; the pair
 	// comes from /dev/ptmx, as CPython's fallback opens it (posixOpenpty
 	// below), libutil's openpty being a libc call.
-	HAVE_OPENPTY = true
+	HAVE_OPENPTY  = true
+	HAVE_CLEARENV = true
+	HAVE_STATX    = true
 )
 
 // The random functions of the C library (pyconfig.h), for
@@ -93,11 +95,7 @@ func dev_makedev(major, minor dev_t) dev_t { return unix.Mkdev(uint32(major), ui
 // device number of the system call has 32 bits: a bigger one is an invalid
 // argument.
 func posix_mknod(ts *ThreadState, path string, mode uint32, dev dev_t) int {
-	if dev>>32 != 0 {
-		ts.errno = int(unix.EINVAL)
-		return -1
-	}
-	return posix_result(ts, unix.Mknod(path, mode, int(dev)))
+	return posix_mknodat(ts, unix.AT_FDCWD, path, mode, dev)
 }
 
 // posix_mkfifoat is the C library's mkfifoat: 0, or -1 with ts.errno set.
@@ -106,7 +104,7 @@ func posix_mkfifoat(ts *ThreadState, dirfd int, path string, mode uint32) int {
 }
 
 // posix_mknodat is the C library's mknodat: 0, or -1 with ts.errno set
-// (EINVAL for a device number of more than 32 bits, as was observed).
+// (see posix_mknod).
 func posix_mknodat(ts *ThreadState, dirfd int, path string, mode uint32, dev dev_t) int {
 	if dev>>32 != 0 {
 		ts.errno = int(unix.EINVAL)
@@ -476,14 +474,6 @@ func ttyname_r(fd int) (string, int) {
 	return "", int(unix.ENODEV)
 }
 
-// charbuf_bytes returns the bytes of a char array up to its first NUL.
-func charbuf_bytes(b []byte) []byte {
-	if i := bytes.IndexByte(b, 0); i >= 0 {
-		return b[:i]
-	}
-	return b
-}
-
 // dup2 behaves as the C function dup2: fd2, or -1 with ts.errno set. The
 // system call dup3 refuses fd == fd2, where dup2 must succeed with fd2 if
 // fd is open, so that case only checks that fd is open (EBADF if not).
@@ -739,16 +729,36 @@ var all_ins_constants = []posix_int_constant{
 	{"EFD_CLOEXEC", unix.EFD_CLOEXEC},
 	{"EFD_NONBLOCK", unix.EFD_NONBLOCK},
 	{"EFD_SEMAPHORE", unix.EFD_SEMAPHORE},
+	{"NODEV", -1},
+	{"AT_NO_AUTOMOUNT", unix.AT_NO_AUTOMOUNT},
+	{"STATX_TYPE", unix.STATX_TYPE},
+	{"STATX_MODE", unix.STATX_MODE},
+	{"STATX_NLINK", unix.STATX_NLINK},
+	{"STATX_UID", unix.STATX_UID},
+	{"STATX_GID", unix.STATX_GID},
+	{"STATX_ATIME", unix.STATX_ATIME},
+	{"STATX_MTIME", unix.STATX_MTIME},
+	{"STATX_CTIME", unix.STATX_CTIME},
+	{"STATX_INO", unix.STATX_INO},
+	{"STATX_SIZE", unix.STATX_SIZE},
+	{"STATX_BLOCKS", unix.STATX_BLOCKS},
+	{"STATX_BASIC_STATS", unix.STATX_BASIC_STATS},
+	{"STATX_BTIME", unix.STATX_BTIME},
+	{"STATX_MNT_ID", unix.STATX_MNT_ID},
+	{"STATX_DIOALIGN", unix.STATX_DIOALIGN},
+	{"STATX_MNT_ID_UNIQUE", unix.STATX_MNT_ID_UNIQUE},
+	{"AT_STATX_SYNC_AS_STAT", unix.AT_STATX_SYNC_AS_STAT},
+	{"AT_STATX_FORCE_SYNC", unix.AT_STATX_FORCE_SYNC},
+	{"AT_STATX_DONT_SYNC", unix.AT_STATX_DONT_SYNC},
 }
 
 // have_functions are the HAVE_* names of linux that _have_functions
-// lists. orochi: CPython also lists HAVE_EVENTFD, HAVE_TIMERFD_CREATE,
-// HAVE_FPATHCONF, HAVE_FSTATVFS, HAVE_MEMFD_CREATE
-// and HAVE_PTSNAME_R, whose functions are left
-// out (see the header). HAVE_FUTIMES, HAVE_FUTIMESAT and HAVE_LUTIMES
+// lists. HAVE_FUTIMES, HAVE_FUTIMESAT and HAVE_LUTIMES
 // stand for os.utime with a file descriptor, with dir_fd and with
 // follow_symlinks=False, which futimens and utimensat provide.
 var have_functions = []have_function{
+	{"HAVE_EVENTFD"},
+	{"HAVE_TIMERFD_CREATE"},
 	{"HAVE_FACCESSAT"},
 	{"HAVE_FCHDIR"},
 	{"HAVE_FCHMOD"},
@@ -757,7 +767,9 @@ var have_functions = []have_function{
 	{"HAVE_FCHOWNAT"},
 	{"HAVE_FEXECVE"},
 	{"HAVE_FDOPENDIR"},
+	{"HAVE_FPATHCONF"},
 	{"HAVE_FSTATAT"},
+	{"HAVE_FSTATVFS"},
 	{"HAVE_FTRUNCATE"},
 	{"HAVE_FUTIMENS"},
 	{"HAVE_FUTIMES"},
@@ -766,6 +778,7 @@ var have_functions = []have_function{
 	{"HAVE_LCHOWN"},
 	{"HAVE_LSTAT"},
 	{"HAVE_LUTIMES"},
+	{"HAVE_MEMFD_CREATE"},
 	{"HAVE_MKDIRAT"},
 	{"HAVE_MKFIFOAT"},
 	{"HAVE_MKNODAT"},
@@ -775,6 +788,7 @@ var have_functions = []have_function{
 	{"HAVE_SYMLINKAT"},
 	{"HAVE_UNLINKAT"},
 	{"HAVE_UTIMENSAT"},
+	{"HAVE_PTSNAME_R"},
 }
 
 // posixOpenpty opens a pseudo-terminal pair as CPython's os.openpty does
@@ -845,3 +859,432 @@ func waitid(idtype int, id int, options int) int {
 	}
 	return 0
 }
+
+/* --- os.statx and os.statx_result (HAVE_STATX) ------------------------- */
+
+// _Py_STATX_KNOWN is the mask of the STATX_* bits that the struct statx
+// of the kernel headers has, which os.statx masks its argument with so
+// that future bits cannot name memory beyond the struct. The headers are
+// those of Linux 6.8, as in the other linux files (fcntlmodule_linux.go),
+// so STATX_SUBVOL (Linux 6.10), STATX_WRITE_ATOMIC (6.11) and
+// STATX_DIO_READ_ALIGN (6.14) are not among them, nor are the members of
+// os.statx_result that they fill; RWF_ATOMIC (6.11) and RWF_DONTCACHE
+// (6.14) are not among the constants above.
+const _Py_STATX_KNOWN = uint32(unix.STATX_BASIC_STATS | unix.STATX_BTIME |
+	unix.STATX_MNT_ID | unix.STATX_DIOALIGN | unix.STATX_MNT_ID_UNIQUE)
+
+// Py_statx_result is the object of os.statx_result.
+type Py_statx_result struct {
+	Object
+	rdev, dev uint64
+	stx       unix.Statx_t
+}
+
+// statxResultCAST is Py_statx_result_CAST.
+func statxResultCAST(op Value) *Py_statx_result { return cast[Py_statx_result](op.O) }
+
+// statxMember returns the read-only member of the statx_result members.
+func statxMember(name string, get func(*Py_statx_result) Value, doc string) PyMemberDef {
+	return PyMemberDef{
+		Name:     name,
+		Get:      func(ts *ThreadState, obj Value) Value { return get(statxResultCAST(obj)) },
+		Flags:    Py_READONLY,
+		ReadOnly: true,
+		Doc:      doc,
+	}
+}
+
+// pystatx_result_members is pystatx_result_members.
+var pystatx_result_members = []PyMemberDef{
+	statxMember("stx_mask", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLong(uint64(self.stx.Mask)) }, "member validity mask"),
+	statxMember("stx_blksize", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLong(uint64(self.stx.Blksize)) }, "blocksize for filesystem I/O"),
+	statxMember("stx_attributes", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLongLong(self.stx.Attributes) }, "Linux inode attribute bits"),
+	statxMember("stx_attributes_mask", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLongLong(self.stx.Attributes_mask) }, "Mask of supported bits in stx_attributes"),
+	statxMember("stx_rdev_major", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLong(uint64(self.stx.Rdev_major)) }, "represented device major number"),
+	statxMember("stx_rdev_minor", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLong(uint64(self.stx.Rdev_minor)) }, "represented device minor number"),
+	statxMember("stx_rdev", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLongLong(self.rdev) }, "device type (if inode device)"),
+	statxMember("stx_dev_major", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLong(uint64(self.stx.Dev_major)) }, "containing device major number"),
+	statxMember("stx_dev_minor", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLong(uint64(self.stx.Dev_minor)) }, "containing device minor number"),
+	statxMember("stx_dev", func(self *Py_statx_result) Value { return PyLong_FromUnsignedLongLong(self.dev) }, "device"),
+}
+
+// statxGetUint returns the getter of a uint32 field of stx that is None
+// unless its bit of stx_mask is set (STATX_GET_UINT).
+func statxGetUint(mask uint32, field func(*unix.Statx_t) uint32) func(ts *ThreadState, obj Value) Value {
+	return func(ts *ThreadState, obj Value) Value {
+		self := statxResultCAST(obj)
+		if self.stx.Mask&mask == 0 {
+			return Py_None
+		}
+		return PyLong_FromUnsignedLong(uint64(field(&self.stx)))
+	}
+}
+
+// statxGetUlonglong is statxGetUint for a uint64 field (STATX_GET_ULONGLONG).
+func statxGetUlonglong(mask uint32, field func(*unix.Statx_t) uint64) func(ts *ThreadState, obj Value) Value {
+	return func(ts *ThreadState, obj Value) Value {
+		self := statxResultCAST(obj)
+		if self.stx.Mask&mask == 0 {
+			return Py_None
+		}
+		return PyLong_FromUnsignedLongLong(field(&self.stx))
+	}
+}
+
+// statxGetDouble is statxGetUint for the float of a timestamp
+// (STATX_GET_DOUBLE).
+func statxGetDouble(mask uint32, field func(*unix.Statx_t) *unix.StatxTimestamp) func(ts *ThreadState, obj Value) Value {
+	return func(ts *ThreadState, obj Value) Value {
+		self := statxResultCAST(obj)
+		if self.stx.Mask&mask == 0 {
+			return Py_None
+		}
+		t := field(&self.stx)
+		// orochi: gcc does not fuse the multiplication and the addition
+		// (see fill_time).
+		return PyFloat_FromDouble(float64(t.Sec) + float64(float64(t.Nsec)*1e-9))
+	}
+}
+
+// statxGetNsec is statxGetUint for the nanoseconds of a timestamp
+// (STATX_GET_NSEC).
+func statxGetNsec(mask uint32, field func(*unix.Statx_t) *unix.StatxTimestamp) func(ts *ThreadState, obj Value) Value {
+	return func(ts *ThreadState, obj Value) Value {
+		self := statxResultCAST(obj)
+		if self.stx.Mask&mask == 0 {
+			return Py_None
+		}
+		t := field(&self.stx)
+		return stat_nanosecond_timestamp(ts, get_posix_state(ts, NULL), t.Sec, uint64(t.Nsec))
+	}
+}
+
+// pystatx_result_get_stx_mode is the getter of stx_mode, which is valid
+// when either STATX_TYPE or STATX_MODE is set.
+func pystatx_result_get_stx_mode(ts *ThreadState, obj Value) Value {
+	self := statxResultCAST(obj)
+	if self.stx.Mask&(unix.STATX_TYPE|unix.STATX_MODE) == 0 {
+		return Py_None
+	}
+	return PyLong_FromUnsignedLong(uint64(self.stx.Mode))
+}
+
+// statxGetset returns the getset of name with the getter get.
+func statxGetset(name string, get func(ts *ThreadState, obj Value) Value, doc string) PyGetSetDef {
+	return PyGetSetDef{Name: name, Get: func(ts *ThreadState, obj Value, closure any) Value {
+		return get(ts, obj)
+	}, Doc: doc}
+}
+
+// pystatx_result_getset is pystatx_result_getset.
+var pystatx_result_getset = []PyGetSetDef{
+	statxGetset("stx_mode", pystatx_result_get_stx_mode, "protection bits"),
+	statxGetset("stx_nlink", statxGetUint(unix.STATX_NLINK, func(stx *unix.Statx_t) uint32 { return stx.Nlink }), "number of hard links"),
+	statxGetset("stx_uid", statxGetUint(unix.STATX_UID, func(stx *unix.Statx_t) uint32 { return stx.Uid }), "user ID of owner"),
+	statxGetset("stx_gid", statxGetUint(unix.STATX_GID, func(stx *unix.Statx_t) uint32 { return stx.Gid }), "group ID of owner"),
+	statxGetset("stx_ino", statxGetUlonglong(unix.STATX_INO, func(stx *unix.Statx_t) uint64 { return stx.Ino }), "inode"),
+	statxGetset("stx_size", statxGetUlonglong(unix.STATX_SIZE, func(stx *unix.Statx_t) uint64 { return stx.Size }), "total size, in bytes"),
+	statxGetset("stx_blocks", statxGetUlonglong(unix.STATX_BLOCKS, func(stx *unix.Statx_t) uint64 { return stx.Blocks }), "number of blocks allocated"),
+	statxGetset("stx_atime", statxGetDouble(unix.STATX_ATIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Atime }), "time of last access"),
+	statxGetset("stx_atime_ns", statxGetNsec(unix.STATX_ATIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Atime }), "time of last access in nanoseconds"),
+	statxGetset("stx_btime", statxGetDouble(unix.STATX_BTIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Btime }), "time of creation"),
+	statxGetset("stx_btime_ns", statxGetNsec(unix.STATX_BTIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Btime }), "time of creation in nanoseconds"),
+	statxGetset("stx_ctime", statxGetDouble(unix.STATX_CTIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Ctime }), "time of last change"),
+	statxGetset("stx_ctime_ns", statxGetNsec(unix.STATX_CTIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Ctime }), "time of last change in nanoseconds"),
+	statxGetset("stx_mtime", statxGetDouble(unix.STATX_MTIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Mtime }), "time of last modification"),
+	statxGetset("stx_mtime_ns", statxGetNsec(unix.STATX_MTIME, func(stx *unix.Statx_t) *unix.StatxTimestamp { return &stx.Mtime }), "time of last modification in nanoseconds"),
+	statxGetset("stx_mnt_id", statxGetUlonglong(unix.STATX_MNT_ID, func(stx *unix.Statx_t) uint64 { return stx.Mnt_id }), "mount ID"),
+	statxGetset("stx_dio_mem_align", statxGetUint(unix.STATX_DIOALIGN, func(stx *unix.Statx_t) uint32 { return stx.Dio_mem_align }), "direct I/O memory buffer alignment"),
+	statxGetset("stx_dio_offset_align", statxGetUint(unix.STATX_DIOALIGN, func(stx *unix.Statx_t) uint32 { return stx.Dio_offset_align }), "direct I/O file offset alignment"),
+}
+
+// pystatx_result_repr is the tp_repr of os.statx_result.
+func pystatx_result_repr(ts *ThreadState, op Value) Value {
+	writer := PyUnicodeWriter_Create(ts, 0)
+	if writer == nil {
+		return NULL
+	}
+	writeASCII := func(str string) bool {
+		return PyUnicodeWriter_WriteASCII(ts, writer, str) >= 0
+	}
+	writeRepr := func(v Value) bool {
+		return PyUnicodeWriter_WriteRepr(ts, writer, v) >= 0
+	}
+	fail := func() Value {
+		PyUnicodeWriter_Discard(writer)
+		return NULL
+	}
+
+	if !writeASCII("os.statx_result(") {
+		return fail()
+	}
+	for i, d := range pystatx_result_members {
+		if i > 0 && !writeASCII(", ") {
+			return fail()
+		}
+		if !writeASCII(d.Name) || !writeASCII("=") {
+			return fail()
+		}
+		o := d.Get(ts, op)
+		if o.IsNULL() {
+			return fail()
+		}
+		if !writeRepr(o) {
+			return fail()
+		}
+	}
+	for _, d := range pystatx_result_getset {
+		o := d.Get(ts, op, nil)
+		if o.IsNULL() {
+			return fail()
+		}
+		if Is(o, Py_None) {
+			continue
+		}
+		if !writeASCII(", ") || !writeASCII(d.Name) || !writeASCII("=") {
+			return fail()
+		}
+		if !writeRepr(o) {
+			return fail()
+		}
+	}
+	if !writeASCII(")") {
+		return fail()
+	}
+	return PyUnicodeWriter_Finish(ts, writer)
+}
+
+// StatxResult_Type is os.statx_result (pystatx_result_spec). orochi: a
+// static type (see the top of posixmodule.go).
+var StatxResult_Type TypeObject
+
+// os_statx_impl is os.statx (HAVE_STATX).
+func os_statx_impl(ts *ThreadState, module Value, path *path_t, mask uint32, flags int,
+	dir_fd int, follow_symlinks int) Value {
+	if path_and_dir_fd_invalid(ts, "statx", path, dir_fd) != 0 ||
+		dir_fd_and_fd_invalid(ts, "statx", dir_fd, path.fd) != 0 ||
+		fd_and_follow_symlinks_invalid(ts, "statx", path.is_fd, follow_symlinks) != 0 {
+		return NULL
+	}
+
+	/* reject flags covered by kwargs, but allow unknown flags that may be
+	   future AT_STATX_* extensions */
+	if flags&(unix.AT_SYMLINK_NOFOLLOW|unix.AT_SYMLINK_FOLLOW) != 0 {
+		PyErr_Format(ts, PyExc_ValueError,
+			"use follow_symlinks kwarg instead of AT_SYMLINK_* flag")
+		return NULL
+	}
+	if flags&unix.AT_EMPTY_PATH != 0 {
+		PyErr_Format(ts, PyExc_ValueError,
+			"use dir_fd kwarg instead of AT_EMPTY_PATH flag")
+		return NULL
+	}
+	if follow_symlinks == 0 {
+		flags |= unix.AT_SYMLINK_NOFOLLOW
+	}
+
+	// orochi: the flags that the module has names for (sandbox.go).
+	if sandboxDeniesFlags(ts, flags, unix.AT_SYMLINK_NOFOLLOW|unix.AT_NO_AUTOMOUNT|unix.AT_STATX_FORCE_SYNC|unix.AT_STATX_DONT_SYNC) {
+		return NULL
+	}
+
+	/* Future bits may refer to members beyond the current size of struct
+	   statx, so we need to mask them off to prevent memory corruption. */
+	mask &= _Py_STATX_KNOWN
+
+	v := PyType_GenericAlloc(ts, &StatxResult_Type, 0)
+	if v.IsNULL() {
+		return NULL
+	}
+	self := statxResultCAST(v)
+
+	var err error
+	sb := ts.interp.sandbox
+	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
+again:
+	_save := PyEval_SaveThread(ts)
+	if sb != nil && path.is_fd {
+		// orochi: a descriptor of the code (sandbox_fds.go).
+		err = sb.WithFd(path.fd, func() error {
+			return unix.Statx(path.fd, "", flags|unix.AT_EMPTY_PATH, int(mask), &self.stx)
+		})
+	} else if sb != nil {
+		// orochi: a Read entry (sandbox.go).
+		err = sandboxStatx(sb, *path.narrow, follow_symlinks != 0, flags, int(mask), &self.stx)
+	} else if path.is_fd {
+		err = unix.Statx(path.fd, "", flags|unix.AT_EMPTY_PATH, int(mask), &self.stx)
+	} else {
+		err = unix.Statx(dir_fd, *path.narrow, flags, int(mask), &self.stx)
+	}
+	PyEval_RestoreThread(_save)
+
+	if err != nil {
+		posix_result(ts, err)
+		return path_error(ts, path)
+	}
+
+	self.rdev = unix.Mkdev(self.stx.Rdev_major, self.stx.Rdev_minor)
+	self.dev = unix.Mkdev(self.stx.Dev_major, self.stx.Dev_minor)
+
+	st := unix.Stat_t{Dev: self.dev, Ino: self.stx.Ino, Mode: uint32(self.stx.Mode)}
+	if !settled && (settleFile(ts, &st, nil) || written != ts.interp.fin.written) {
+		// orochi: the program dropped a file object with data for the file.
+		settled = true
+		goto again
+	}
+
+	return v
+}
+
+// sandboxStatx is statx(2) of path in the sandbox, as Sandbox.Stat is
+// stat(2): a Read entry, the last component not followed by the call
+// itself.
+func sandboxStatx(sb *Sandbox, path string, follow bool, flags, mask int, stx *unix.Statx_t) error {
+	if path == sandboxDevNull {
+		return sbRetry(func() error { return unix.Statx(unix.AT_FDCWD, path, flags, mask, stx) })
+	}
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbRead); err != nil {
+			return err
+		}
+		if follow {
+			var probe unix.Statx_t
+			if err := sbRetry(func() error {
+				return unix.Statx(at.dirfd, at.name, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_TYPE, &probe)
+			}); err != nil {
+				return err
+			}
+			if probe.Mode&unix.S_IFMT == unix.S_IFLNK {
+				return sbCheckSymlink(at.dirfd, at.name, unix.ELOOP)
+			}
+		}
+		return sbRetry(func() error {
+			return unix.Statx(at.dirfd, at.name, flags|unix.AT_SYMLINK_NOFOLLOW, mask, stx)
+		})
+	})
+}
+
+const os_statx__doc__ = "statx($module, /, path, mask, *, flags=0, dir_fd=None,\n" +
+	"      follow_symlinks=True)\n" +
+	"--\n" +
+	"\n" +
+	"Perform a statx system call on the given path.\n" +
+	"\n" +
+	"  path\n" +
+	"    Path to be examined; can be string, bytes, a path-like object or\n" +
+	"    open-file-descriptor int.\n" +
+	"  mask\n" +
+	"    A bitmask of STATX_* constants defining the requested information.\n" +
+	"  flags\n" +
+	"    A bitmask of AT_NO_AUTOMOUNT and/or AT_STATX_* flags.\n" +
+	"  dir_fd\n" +
+	"    If not None, it should be a file descriptor open to a directory,\n" +
+	"    and path should be a relative string; path will then be relative to\n" +
+	"    that directory.\n" +
+	"  follow_symlinks\n" +
+	"    If False, and the last element of the path is a symbolic link,\n" +
+	"    statx will examine the symbolic link itself instead of the file\n" +
+	"    the link points to.\n" +
+	"\n" +
+	"It's an error to use dir_fd or follow_symlinks when specifying path as\n" +
+	"  an open file descriptor."
+
+var os_statx_parser = _PyArg_Parser{keywords: []string{"path", "mask", "flags", "dir_fd", "follow_symlinks"}, fname: "statx"}
+
+// os_statx parses the arguments of statx (Argument Clinic).
+func os_statx(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := builtinNargs(args, kwnames)
+	var return_value Value
+
+	var argsbuf [5]Value
+	noptargs := len(args) - 2 // nargs + len(kwnames) - 2
+	path := PATH_T_INITIALIZE_P("statx", "path", false, false, false, true)
+	var mask uint32
+	flags := 0
+	dir_fd := DEFAULT_DIR_FD
+	follow_symlinks := 1
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &os_statx_parser,
+		/*minpos*/ 2 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		goto exit
+	}
+	if path_converter(ts, args[0], &path) == 0 {
+		goto exit
+	}
+	{
+		var buf [4]byte
+		if !pyLong_AsNativeBytesUnsigned(ts, args[1], buf[:]) {
+			goto exit
+		}
+		mask = binary.NativeEndian.Uint32(buf[:])
+	}
+	if noptargs == 0 {
+		goto skip_optional_kwonly
+	}
+	if !args[2].IsNULL() {
+		flags = PyLong_AsInt(ts, args[2])
+		if flags == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !args[3].IsNULL() {
+		if dir_fd_converter(ts, args[3], &dir_fd) == 0 {
+			goto exit
+		}
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	follow_symlinks = PyObject_IsTrue(ts, args[4])
+	if follow_symlinks < 0 {
+		goto exit
+	}
+skip_optional_kwonly:
+	return_value = os_statx_impl(ts, module, &path, mask, flags, dir_fd, follow_symlinks)
+
+exit:
+	return return_value
+}
+
+// OS_STATX_METHODDEF is the method definition of os.statx.
+var OS_STATX_METHODDEF = PyMethodDef{MlName: "statx", MlMeth: methFastcallKw(os_statx), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_statx__doc__}
+
+// posix_add_statx adds os.statx_result to the module (HAVE_STATX).
+// orochi: the type is static (see the top of posixmodule.go), and Go's
+// statx is the system call itself where CPython's is a glibc wrapper
+// that old libraries lack, so os.statx is always present here.
+func posix_add_statx(ts *ThreadState, m Value, state *_posixstate, newState bool) int {
+	state.StatxResultType = typeValue(&StatxResult_Type)
+	if PyModule_AddObjectRef(ts, m, "statx_result", state.StatxResultType) < 0 {
+		return -1
+	}
+	return 0
+}
+
+func init() {
+	StatxResult_Type = TypeObject{
+		TpName:      "os.statx_result",
+		TpBasicsize: int(unsafe.Sizeof(Py_statx_result{})),
+		TpRepr:      pystatx_result_repr,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpMembers:   pystatx_result_members,
+		TpGetset:    pystatx_result_getset,
+		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE |
+			Py_TPFLAGS_DISALLOW_INSTANTIATION,
+		layout: layoutOf[Py_statx_result](0),
+	}
+	registerStaticType(&StatxResult_Type)
+}
+
+// The functions that darwin has and linux does not: their definitions are
+// empty.
+var (
+	OS_CHFLAGS_METHODDEF  PyMethodDef
+	OS_LCHFLAGS_METHODDEF PyMethodDef
+)

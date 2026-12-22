@@ -1,5 +1,5 @@
 // Translates Python/sysmodule.c and Python/clinic/sysmodule.c.h of
-// CPython 3.14.6: the sys module. With it is what other C files give the
+// CPython 3.15.3: the sys module. With it is what other C files give the
 // sys module: PyFloat_GetInfo of Objects/floatobject.c, PyLong_GetInfo of
 // Objects/longobject.c, PyThread_GetInfo of Python/thread.c, Py_GetVersion
 // of Python/getversion.c, Py_GetBuildInfo (Modules/getbuildinfo.c),
@@ -8,26 +8,15 @@
 // list of Python/stdlib_module_names.h.
 //
 // orochi: left out are
-//   - the calling of trace and profile functions: sys.settrace and
-//     sys.setprofile audit and keep the function, which sys.gettrace and
-//     sys.getprofile return, but the interpreter loop does not call it
-//     (call_trampoline, profile_trampoline, trace_trampoline and the
-//     callbacks of Python/legacy_tracing.c are left out);
-//   - sys._settraceallthreads and sys._setprofileallthreads, which set the
-//     trace and profile functions of every thread state: orochi keeps
-//     one of each for the interpreter (see sysState);
-//   - what reads the memory allocator or reference counts, which orochi
-//     does not have: sys._debugmallocstats, getallocatedblocks,
-//     gettotalrefcount (a Py_REF_DEBUG build's), getunicodeinternedsize and
-//     _is_immortal (sys.getrefcount stays: see sys_getrefcount_impl);
-//   - the functions of other platforms and builds: getwindowsversion,
-//     _enablelegacywindowsfsencoding, getandroidapilevel,
-//     _emscripten_info, getdlopenflags and setdlopenflags, mdebug, the
-//     perf trampolines (activate_stack_trampoline,
-//     deactivate_stack_trampoline, is_stack_trampoline_active and
-//     PyUnstable_PerfMapState_*), the remote debugger
-//     (is_remote_debug_enabled, remote_exec), _dump_tracelets, the
-//     Py_STATS functions, and sys.dllhandle, winver and _vpath;
+//   - call_trampoline, profile_trampoline and trace_trampoline, which are
+//     in legacy_tracing.go;
+//   - the functions of other platforms and builds: gettotalrefcount,
+//     getwindowsversion, _enablelegacywindowsfsencoding,
+//     getandroidapilevel, _emscripten_info, mdebug, the Py_STATS
+//     functions, and sys.dllhandle, winver and _vpath. What a build
+//     without pymalloc, the perf trampoline, the remote debugger and the
+//     JIT does is what sys._debugmallocstats, getallocatedblocks,
+//     activate_stack_trampoline, remote_exec and _dump_tracelets do here;
 //   - the legacy embedding API: PySys_AddWarnOption(Unicode),
 //     PySys_ResetWarnOptions, PySys_HasWarnOptions, PySys_AddXOption,
 //     PySys_GetXOptions and their lists from before the initialization,
@@ -43,14 +32,17 @@ package vm
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"unsafe"
 
 	"github.com/i2y/orochi/internal/version"
@@ -60,24 +52,20 @@ import (
 // PyInterpreterState and PyThreadState and Interpreter and ThreadState do
 // not have.
 //
-// orochi: sysStateOf makes it when it is first needed. CPython keeps the
-// trace and profile functions per thread state (tstate->c_traceobj,
-// c_profileobj); orochi keeps one of each for the interpreter, which the
-// interpreter loop does not call (see the top of the file), so a thread's
-// sys.gettrace() and sys.getprofile() return what any thread set last.
+// orochi: sysStateOf makes it when it is first needed.
 type sysState struct {
 	// auditHooks is interp->audit_hooks: the list of the hooks that
 	// sys.addaudithook added, or NULL.
 	auditHooks Value
 
-	// traceObj and profileObj are the functions of sys.settrace() and
-	// sys.setprofile(), or NULL.
-	traceObj   Value
-	profileObj Value
-
 	// unsupportedOperation is the io.UnsupportedOperation of the
 	// standard streams of stdio.go, made when first needed.
 	unsupportedOperation Value
+
+	// dlopenflags is interp->imports.dlopenflags: the flags of
+	// sys.setdlopenflags(), which orochi keeps and does not use, as there
+	// is no dynamic loading.
+	dlopenflags int
 }
 
 // DEFAULT_INTERVAL is the default switch interval in microseconds
@@ -89,7 +77,7 @@ func sysStateOf(interp *Interpreter) *sysState {
 	if st := interp.sysState.Load(); st != nil {
 		return st
 	}
-	interp.sysState.CompareAndSwap(nil, &sysState{})
+	interp.sysState.CompareAndSwap(nil, &sysState{dlopenflags: _Py_DLOPEN_FLAGS})
 	return interp.sysState.Load()
 }
 
@@ -290,8 +278,8 @@ func should_audit(interp *Interpreter) int {
 // orochi: it stands in for Py_VaBuildValue with the format of the C
 // caller, the arguments being Go values of the units of the format: a
 // Value is "O" (a NULL one is an error, as Py_BuildValue's "O" with NULL),
-// a Go string "s", a []byte "y", a cstring "s" or "z" (None when it is
-// NULL), a Go integer "i" or "n", a bool "p", a float64 "d", a *TypeObject, a
+// a Go string "s", a []byte "y", a cstring "s" or "z" (None when it is NULL), a Go
+// integer "i" or "n", a bool "p", a float64 "d", a *TypeObject, a
 // *StrObject or a *TupleObject "O", and nil "z" with NULL (None). One
 // argument gives that object, which sys_audit_tstate uses as the tuple of
 // arguments when it is a tuple, as C's format "O" does; to pass a tuple as
@@ -423,8 +411,7 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 		}
 
 		/* Disallow tracing in hooks unless explicitly enabled */
-		// orochi: PyThreadState_EnterTracing and PyThreadState_LeaveTracing
-		// disappear here and below: no trace function is called.
+		PyThreadState_EnterTracing(ts)
 		for {
 			hook = PyIter_Next(ts, hooks)
 			if hook.IsNULL() {
@@ -438,13 +425,20 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 			if canTrace < 0 {
 				break
 			}
+			if canTrace != 0 {
+				PyThreadState_LeaveTracing(ts)
+			}
 			args := []Value{eventName, eventArgs}
 			o = PyObject_Vectorcall(ts, hook, args, nil)
+			if canTrace != 0 {
+				PyThreadState_EnterTracing(ts)
+			}
 			if o.IsNULL() {
 				break
 			}
 			hook = NULL
 		}
+		PyThreadState_LeaveTracing(ts)
 		if PyErr_Occurred(ts) != nil {
 			goto exit
 		}
@@ -1008,13 +1002,10 @@ func sys__is_interned_impl(ts *ThreadState, module, string Value) int {
 // sys_settrace is sys.settrace(function): sets the debug tracing function
 // of the current thread.
 func sys_settrace(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.settrace") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetTrace(ts, function) < 0 {
+	if _PyEval_SetTrace(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -1032,13 +1023,10 @@ func sys_gettrace_impl(ts *ThreadState, module Value) Value {
 
 // sys__settraceallthreads is sys._settraceallthreads(function).
 func sys__settraceallthreads(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.settrace") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetTraceAllThreads(ts, function) < 0 {
+	if _PyEval_SetTraceAllThreads(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -1047,13 +1035,10 @@ func sys__settraceallthreads(ts *ThreadState, module, function Value) Value {
 // sys_setprofile is sys.setprofile(function): sets the profiling function of
 // the current thread.
 func sys_setprofile(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.setprofile") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetProfile(ts, function) < 0 {
+	if _PyEval_SetProfile(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -1071,13 +1056,10 @@ func sys_getprofile_impl(ts *ThreadState, module Value) Value {
 
 // sys__setprofileallthreads is sys._setprofileallthreads(function).
 func sys__setprofileallthreads(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.setprofile") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetProfileAllThreads(ts, function) < 0 {
+	if _PyEval_SetProfileAllThreads(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -1372,12 +1354,7 @@ func get_hash_info(ts *ThreadState) Value {
 	if hash_info.IsNULL() {
 		return NULL
 	}
-	// orochi: PyHash_GetFuncDef() returns the definition of SipHash-1-3,
-	// the hash of pyhash.go: {"siphash13", 64, 128}; Py_HASH_CUTOFF is 0.
-	hashfunc := struct {
-		name                 string
-		hash_bits, seed_bits int
-	}{"siphash13", 64, 128}
+	hashfunc := PyHash_GetFuncDef()
 	const Py_HASH_CUTOFF = 0
 
 	SET_HASH_INFO_ITEM := func(item Value) {
@@ -1473,7 +1450,7 @@ func _PySys_GetSizeOf(ts *ThreadState, o Value) int {
 	}
 
 	presize := 0
-	if !Py_IS_TYPE(o, &PyType_Type) || PyType_HasFeature(asType(o), Py_TPFLAGS_HEAPTYPE) {
+	if !Py_IS_TYPE(o, &PyType_Type) || _PyType_IsHeapType(asType(o)) {
 		/* Add the size of the pre-header if "o" is not a static type */
 		// orochi: _PyType_PreHeaderSize of Include/internal/pycore_object.h:
 		// sizeof(PyGC_Head) for a type with GC, and two pointers for one
@@ -1536,43 +1513,255 @@ const _Py_IMMORTAL_INITIAL_REFCNT = 3 << 30
 // The range of CPython's cache of small ints, which are immortal
 // (Include/internal/pycore_runtime_structs.h).
 const (
-	_PY_NSMALLPOSINTS = 257
+	_PY_NSMALLPOSINTS = 1025
 	_PY_NSMALLNEGINTS = 5
 )
 
-// sys_getrefcount_impl returns the reference count of object.
+// _Py_IsImmortal reports whether CPython makes op immortal.
 //
 // orochi: objects have no reference counts here (Go's collector frees
-// them). This gives _Py_IMMORTAL_INITIAL_REFCNT for the objects that
-// CPython makes immortal and orochi can tell: None, True, False,
-// Ellipsis, NotImplemented, the ints of CPython's small int cache
-// (-5..256), the empty tuple, the static types and the strings interned
-// for good; and 2 for any other object, the count that the docstring
-// describes for an object one name refers to (its own reference and the
-// argument's). Code that compares counts sees no change.
-func sys_getrefcount_impl(ts *ThreadState, module, object Value) int {
+// them). These are the objects that CPython makes immortal and orochi can
+// tell: None, True, False, Ellipsis, NotImplemented, the ints of CPython's
+// small int cache (-5..1024), the empty tuple, the empty str and bytes, the
+// str of one Latin-1 character and the bytes of one byte, the static types
+// and the strings interned for good.
+func _Py_IsImmortal(op Value) bool {
 	switch {
-	case Is(object, Py_None), Is(object, Py_True), Is(object, Py_False),
-		Is(object, Py_Ellipsis), Is(object, Py_NotImplemented):
+	case Is(op, Py_None), Is(op, Py_True), Is(op, Py_False),
+		Is(op, Py_Ellipsis), Is(op, Py_NotImplemented):
+		return true
+	case PyLong_CheckExact(op):
+		i, big := longValue(op)
+		return big == nil && -_PY_NSMALLNEGINTS <= i && i < _PY_NSMALLPOSINTS
+	case PyTuple_CheckExact(op):
+		return len(asTuple(op).ObItem) == 0
+	case PyType_Check(op):
+		return !_PyType_IsHeapType(asType(op))
+	case PyBytes_CheckExact(op):
+		return PyBytes_GET_SIZE(op) <= 1
+	case PyUnicode_CheckExact(op):
+		s := asStr(op)
+		if s.interned >= SSTATE_INTERNED_IMMORTAL {
+			return true
+		}
+		n := PyUnicode_GET_LENGTH(s)
+		return n == 0 || n == 1 && PyUnicode_READ(int(s.kind), s.data, 0) < 256
+	}
+	return false
+}
+
+// sys_getrefcount_impl returns the reference count of object.
+//
+// orochi: _Py_IMMORTAL_INITIAL_REFCNT for an immortal object (see
+// _Py_IsImmortal), and 2 for any other object, the count that the
+// docstring describes for an object one name refers to (its own reference
+// and the argument's). Code that compares counts sees no change.
+func sys_getrefcount_impl(ts *ThreadState, module, object Value) int {
+	if _Py_IsImmortal(object) {
 		return _Py_IMMORTAL_INITIAL_REFCNT
-	case PyLong_CheckExact(object):
-		if i, big := longValue(object); big == nil && -_PY_NSMALLNEGINTS <= i && i < _PY_NSMALLPOSINTS {
-			return _Py_IMMORTAL_INITIAL_REFCNT
-		}
-	case PyTuple_CheckExact(object):
-		if len(asTuple(object).ObItem) == 0 {
-			return _Py_IMMORTAL_INITIAL_REFCNT
-		}
-	case PyType_Check(object):
-		if !PyType_HasFeature(asType(object), Py_TPFLAGS_HEAPTYPE) {
-			return _Py_IMMORTAL_INITIAL_REFCNT
-		}
-	case PyUnicode_CheckExact(object):
-		if asStr(object).interned == SSTATE_INTERNED_IMMORTAL {
-			return _Py_IMMORTAL_INITIAL_REFCNT
-		}
 	}
 	return 2
+}
+
+// sys__is_immortal is sys._is_immortal(op).
+func sys__is_immortal(ts *ThreadState, module, op Value) Value {
+	return PyBool_FromLong(_Py_IsImmortal(op))
+}
+
+// _Py_DLOPEN_FLAGS is <dlfcn.h>'s RTLD_NOW, the start value of
+// sys.getdlopenflags().
+const _Py_DLOPEN_FLAGS = 2
+
+// sys_getdlopenflags_impl is sys.getdlopenflags().
+func sys_getdlopenflags_impl(ts *ThreadState, module Value) Value {
+	return PyLong_FromLong(int64(sysStateOf(ts.interp).dlopenflags))
+}
+
+// sys_setdlopenflags is sys.setdlopenflags(flags) with the parsing of its
+// argument that Argument Clinic generates.
+func sys_setdlopenflags(ts *ThreadState, module, arg Value) Value {
+	new_val := PyLong_AsInt(ts, arg)
+	if new_val == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	sysStateOf(ts.interp).dlopenflags = new_val
+	return Py_None
+}
+
+var sys_getunicodeinternedsize_parser = _PyArg_Parser{keywords: []string{"_only_immortal"}, fname: "getunicodeinternedsize"}
+
+// sys_getunicodeinternedsize is
+// sys.getunicodeinternedsize(*, _only_immortal=False) with the parsing of
+// its arguments that Argument Clinic generates.
+func sys_getunicodeinternedsize(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	var arg Value
+	if !_PyArg_UnpackKeywordsTo(ts, &sys_getunicodeinternedsize_parser, args, builtinNargs(args, kwnames), nil, kwnames,
+		0 /*minpos*/, 0 /*maxpos*/, 0 /*minkw*/, &arg) {
+		return NULL
+	}
+	_only_immortal := 0
+	if !arg.IsNULL() {
+		_only_immortal = PyObject_IsTrue(ts, arg)
+		if _only_immortal < 0 {
+			return NULL
+		}
+	}
+	// _PyUnicode_InternedSize, _PyUnicode_InternedSize_Immortal
+	size := len(staticInterned)
+	if _only_immortal == 0 {
+		size += internedSize(ts.interp)
+	}
+	return PyLong_FromLong(int64(size))
+}
+
+// sys_getallocatedblocks is sys.getallocatedblocks().
+//
+// orochi: it is 0, as in CPython's builds without pymalloc: Go's allocator
+// has no blocks to count, and the number of its objects includes the
+// interpreter's own.
+func sys_getallocatedblocks(ts *ThreadState, module Value) Value {
+	return PyLong_FromLong(0)
+}
+
+// printone writes msg and value (with commas) to out as a line of a
+// table of statistics (Objects/obmalloc.c).
+func printone(out io.Writer, msg string, value int) {
+	s := strconv.Itoa(value)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	fmt.Fprintf(out, "%-35s=%21s\n", msg, s)
+}
+
+// _PyDebugAllocatorStats writes the line of num_blocks blocks of
+// sizeof_block bytes each (Objects/obmalloc.c).
+func _PyDebugAllocatorStats(out io.Writer, block_name string, num_blocks, sizeof_block int) {
+	buf1 := fmt.Sprintf("%d %ss * %d bytes each", num_blocks, block_name, sizeof_block)
+	printone(out, fmt.Sprintf("%48s ", buf1), num_blocks*sizeof_block)
+}
+
+// sys__debugmallocstats_impl is sys._debugmallocstats().
+//
+// orochi: this is what CPython writes in a build without pymalloc, the
+// free lists of _PyObject_DebugTypeStats, which are empty here: Go's
+// allocator keeps the free objects.
+func sys__debugmallocstats_impl(ts *ThreadState, module Value) Value {
+	const gc_head, var_object = 16, 24 // sizeof(PyGC_Head), sizeof(PyVarObject)
+	out := sysConfigStderr(ts.interp)
+	_PyDebugAllocatorStats(out, "free PyDictObject", 0, gc_head+PyDict_Type.TpBasicsize)
+	_PyDebugAllocatorStats(out, "free PyDictKeysObject", 0, 32)
+	_PyDebugAllocatorStats(out, "free PyFloatObject", 0, PyFloat_Type.TpBasicsize)
+	_PyDebugAllocatorStats(out, "free PyListObject", 0, gc_head+PyList_Type.TpBasicsize)
+	for i := range 20 { // PyTuple_MAXSAVESIZE
+		_PyDebugAllocatorStats(out, fmt.Sprintf("free %d-sized PyTupleObject", i+1), 0,
+			gc_head+PyTuple_Type.TpBasicsize+(i+1)*PyTuple_Type.TpItemsize)
+	}
+	return Py_None
+}
+
+// sys_activate_stack_trampoline is sys.activate_stack_trampoline(backend).
+//
+// orochi: a build without PY_HAVE_PERF_TRAMPOLINE.
+func sys_activate_stack_trampoline(ts *ThreadState, module, arg Value) Value {
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "activate_stack_trampoline", "argument", "str", arg)
+		return NULL
+	}
+	backend, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(arg))
+	if !ok {
+		return NULL
+	}
+	if strings.IndexByte(backend, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
+		return NULL
+	}
+	PyErr_SetString(ts, PyExc_ValueError, "perf trampoline not available")
+	return NULL
+}
+
+// sys_deactivate_stack_trampoline_impl is sys.deactivate_stack_trampoline().
+func sys_deactivate_stack_trampoline_impl(ts *ThreadState, module Value) Value {
+	return Py_None
+}
+
+// sys_is_stack_trampoline_active_impl is sys.is_stack_trampoline_active().
+func sys_is_stack_trampoline_active_impl(ts *ThreadState, module Value) Value {
+	return Py_False
+}
+
+// sys_is_remote_debug_enabled_impl is sys.is_remote_debug_enabled().
+//
+// orochi: a build without Py_REMOTE_DEBUG (configure
+// --without-remote-debug): no debugger writes into the memory of a
+// process of orochi.
+func sys_is_remote_debug_enabled_impl(ts *ThreadState, module Value) Value {
+	return Py_False
+}
+
+var sys_remote_exec_parser = _PyArg_Parser{keywords: []string{"pid", "script"}, fname: "remote_exec"}
+
+// sys_remote_exec is sys.remote_exec(pid, script) with the parsing of its
+// arguments that Argument Clinic generates.
+func sys_remote_exec(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	var pid_obj, script Value
+	if !_PyArg_UnpackKeywordsTo(ts, &sys_remote_exec_parser, args, builtinNargs(args, kwnames), nil, kwnames,
+		2 /*minpos*/, 2 /*maxpos*/, 0 /*minkw*/, &pid_obj, &script) {
+		return NULL
+	}
+	pid := PyLong_AsInt(ts, pid_obj)
+	if pid == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return sys_remote_exec_impl(ts, module, pid, script)
+}
+
+func sys_remote_exec_impl(ts *ThreadState, module Value, pid int, script Value) Value {
+	var path Value
+
+	if PyUnicode_FSConverter(ts, script, &path) == 0 {
+		return NULL
+	}
+
+	if PySys_Audit(ts, "sys.remote_exec", PyLong_FromLong(int64(pid)), script) < 0 {
+		return NULL
+	}
+
+	if err := sysRemoteExecAccess(ts, PyBytes_AS_STRING(path)); err != nil {
+		_, denied := sandboxErrno(err)
+		switch {
+		case errors.Is(err, syscall.ENOENT):
+			PyErr_SetString(ts, PyExc_FileNotFoundError, "Script file does not exist")
+		case denied, errors.Is(err, syscall.EACCES):
+			PyErr_SetString(ts, PyExc_PermissionError, "Script file cannot be read")
+		default:
+			return sandboxRaise(ts, err, NULL)
+		}
+		return NULL
+	}
+	// _PySysRemoteDebug_SendExec
+	PyErr_SetString(ts, PyExc_RuntimeError, "Remote debugging support has not been compiled in")
+	return NULL
+}
+
+var sys__dump_tracelets_parser = _PyArg_Parser{keywords: []string{"outpath"}, fname: "_dump_tracelets"}
+
+// sys__dump_tracelets is sys._dump_tracelets(outpath).
+//
+// orochi: a build without the JIT (_Py_TIER2): _PyDumpExecutors raises
+// after the file is opened.
+func sys__dump_tracelets(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	var outpath Value
+	if !_PyArg_UnpackKeywordsTo(ts, &sys__dump_tracelets_parser, args, builtinNargs(args, kwnames), nil, kwnames,
+		1 /*minpos*/, 1 /*maxpos*/, 0 /*minkw*/, &outpath) {
+		return NULL
+	}
+	out, _ := Py_fopen(ts, outpath, "wb")
+	if out == nil {
+		return NULL
+	}
+	out.Close()
+	PyErr_SetString(ts, PyExc_NotImplementedError, "No JIT available")
+	return NULL
 }
 
 // sys__getframe is the parsing of sys._getframe's arguments that Argument
@@ -1650,14 +1839,9 @@ func sys_call_tracing(ts *ThreadState, module Value, args []Value) Value {
 }
 
 // sys_call_tracing_impl is sys.call_tracing(func, args): calls
-// func(*args), while tracing is enabled. _PyEval_CallTracing saves and
-// clears the thread's tracing flag around the call.
+// func(*args), while tracing is enabled.
 func sys_call_tracing_impl(ts *ThreadState, module, fn, funcargs Value) Value {
-	saveTracing := ts.tracing
-	ts.tracing = 0
-	result := PyObject_Call(ts, fn, asTuple(funcargs), nil)
-	ts.tracing = saveTracing
-	return result
+	return _PyEval_CallTracing(ts, fn, funcargs)
 }
 
 // sys__clear_type_cache_impl is sys._clear_type_cache().
@@ -1777,43 +1961,6 @@ func sys__get_cpu_count_config(ts *ThreadState, module Value) Value {
 	return PyLong_FromLong(int64(_return_value))
 }
 
-// sys__clear_type_descriptors is the parsing of
-// sys._clear_type_descriptors's argument that Argument Clinic generates.
-func sys__clear_type_descriptors(ts *ThreadState, module, arg Value) Value {
-	if !PyObject_TypeCheck(arg, &PyType_Type) {
-		_PyArg_BadArgument(ts, "_clear_type_descriptors", "argument", PyType_Type.TpName, arg)
-		return NULL
-	}
-	typ := arg
-	return sys__clear_type_descriptors_impl(ts, module, typ)
-}
-
-// sys__clear_type_descriptors_impl is sys._clear_type_descriptors(type):
-// removes __dict__ and __weakref__ from the dict of the type.
-func sys__clear_type_descriptors_impl(ts *ThreadState, module, typ Value) Value {
-	typeobj := asType(typ)
-	if _PyType_HasFeature(typeobj, Py_TPFLAGS_IMMUTABLETYPE) {
-		PyErr_SetString(ts, PyExc_TypeError, "argument is immutable")
-		return NULL
-	}
-	dict := _PyType_GetDict(ts, typeobj).value()
-	var dunder_dict Value
-	if PyDict_Pop(ts, dict, _Py_ID.__dict__.value(), &dunder_dict) < 0 {
-		return NULL
-	}
-	var dunder_weakref Value
-	if PyDict_Pop(ts, dict, _Py_ID.__weakref__.value(), &dunder_weakref) < 0 {
-		PyType_Modified(ts, typeobj)
-		return NULL
-	}
-	PyType_Modified(ts, typeobj)
-	// We try to hold onto a reference to these until after we call
-	// PyType_Modified(), in case their deallocation triggers somer user code
-	// that tries to do something to the type.
-	_, _ = dunder_dict, dunder_weakref
-	return Py_None
-}
-
 // sys__is_gil_enabled is sys._is_gil_enabled(): returns True if the GIL
 // is currently enabled. orochi: the answer of CPython's default build,
 // which has a GIL: True.
@@ -1822,7 +1969,105 @@ func sys__is_gil_enabled(ts *ThreadState, module Value) Value {
 	return PyBool_FromLong(_return_value != 0)
 }
 
-var sys_methods = []PyMethodDef{
+var sys_set_lazy_imports_filter_parser = _PyArg_Parser{
+	keywords: []string{"filter"},
+	fname:    "set_lazy_imports_filter",
+}
+
+// sys_set_lazy_imports_filter is the parsing of sys.set_lazy_imports_filter's
+// arguments that Argument Clinic generates.
+func sys_set_lazy_imports_filter(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := len(args)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	var filter Value
+	if !_PyArg_UnpackKeywordsTo(ts, &sys_set_lazy_imports_filter_parser, args, nargs, nil, kwnames,
+		1 /*minpos*/, 1 /*maxpos*/, 0 /*minkw*/, &filter) {
+		return NULL
+	}
+	return sys_set_lazy_imports_filter_impl(ts, module, filter)
+}
+
+// sys_set_lazy_imports_filter_impl is sys.set_lazy_imports_filter(filter):
+// installs the lazy imports filter callback.
+func sys_set_lazy_imports_filter_impl(ts *ThreadState, module, filter Value) Value {
+	if PyImport_SetLazyImportsFilter(ts, filter) < 0 {
+		return NULL
+	}
+	return Py_None
+}
+
+// sys_get_lazy_imports_filter_impl is sys.get_lazy_imports_filter():
+// returns the filter callable or None if no filter is set.
+func sys_get_lazy_imports_filter_impl(ts *ThreadState, module Value) Value {
+	filter := PyImport_GetLazyImportsFilter(ts)
+	if filter.IsNULL() {
+		return Py_None
+	}
+	return filter
+}
+
+var sys_set_lazy_imports_parser = _PyArg_Parser{
+	keywords: []string{"mode"},
+	fname:    "set_lazy_imports",
+}
+
+// sys_set_lazy_imports is the parsing of sys.set_lazy_imports's
+// arguments that Argument Clinic generates.
+func sys_set_lazy_imports(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := len(args)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	var mode Value
+	if !_PyArg_UnpackKeywordsTo(ts, &sys_set_lazy_imports_parser, args, nargs, nil, kwnames,
+		1 /*minpos*/, 1 /*maxpos*/, 0 /*minkw*/, &mode) {
+		return NULL
+	}
+	return sys_set_lazy_imports_impl(ts, module, mode)
+}
+
+// sys_set_lazy_imports_impl is sys.set_lazy_imports(mode): sets the lazy
+// import mode of the interpreter.
+func sys_set_lazy_imports_impl(ts *ThreadState, module, mode Value) Value {
+	var lazy_mode int
+	if !PyUnicode_Check(mode) {
+		PyErr_SetString(ts, PyExc_TypeError,
+			"mode must be a string: 'normal' or 'all'")
+		return NULL
+	}
+	if PyUnicode_CompareWithASCIIString(asStr(mode), "normal") == 0 {
+		lazy_mode = PyImport_LAZY_NORMAL
+	} else if PyUnicode_CompareWithASCIIString(asStr(mode), "all") == 0 {
+		lazy_mode = PyImport_LAZY_ALL
+	} else {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"mode must be 'normal' or 'all'")
+		return NULL
+	}
+
+	if PyImport_SetLazyImportsMode(ts, lazy_mode) != 0 {
+		return NULL
+	}
+	return Py_None
+}
+
+// sys_get_lazy_imports_impl is sys.get_lazy_imports(): returns the lazy
+// import mode of the interpreter.
+func sys_get_lazy_imports_impl(ts *ThreadState, module Value) Value {
+	switch PyImport_GetLazyImportsMode(ts) {
+	case PyImport_LAZY_NORMAL:
+		return PyUnicode_FromString("normal")
+	case PyImport_LAZY_ALL:
+		return PyUnicode_FromString("all")
+	default:
+		PyErr_SetString(ts, PyExc_RuntimeError, "unknown lazy imports mode")
+		return NULL
+	}
+}
+
+var sys_methods = append(sys_dlopenflags_methods(), []PyMethodDef{
 	/* Might as well keep this in alphabetic order */
 	{MlName: "addaudithook", MlMeth: methFastcallKw(sys_addaudithook), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: "addaudithook($module, /, hook)\n--\n\nAdds a new audit hook callback."},
@@ -1910,7 +2155,11 @@ var sys_methods = []PyMethodDef{
 			"A typical value is 0.005 (5 milliseconds)."},
 	{MlName: "getswitchinterval", MlMeth: methNoargs(sys_getswitchinterval), MlFlags: METH_NOARGS,
 		MlDoc: "getswitchinterval($module, /)\n--\n\nReturn the current thread switch interval; see sys.setswitchinterval()."},
-	{MlName: "_setprofileallthreads", MlMeth: methO(sys__setprofileallthreads), MlFlags: METH_O},
+	{MlName: "_setprofileallthreads", MlMeth: methO(sys__setprofileallthreads), MlFlags: METH_O,
+		MlDoc: "_setprofileallthreads($module, function, /)\n--\n\n" +
+			"Set the profiling function in all running threads belonging to the current interpreter.\n\n" +
+			"It will be called on each function call and return.  See the profiler\n" +
+			"chapter in the library manual."},
 	{MlName: "setprofile", MlMeth: methO(sys_setprofile), MlFlags: METH_O,
 		MlDoc: "setprofile($module, function, /)\n--\n\nSet the profiling function.\n\n" +
 			"It will be called on each function call and return.  See the profiler\n" +
@@ -1923,7 +2172,11 @@ var sys_methods = []PyMethodDef{
 			"This limit prevents infinite recursion from causing an overflow of the C\n" +
 			"stack and crashing Python.  The highest possible limit is platform-\n" +
 			"dependent."},
-	{MlName: "_settraceallthreads", MlMeth: methO(sys__settraceallthreads), MlFlags: METH_O},
+	{MlName: "_settraceallthreads", MlMeth: methO(sys__settraceallthreads), MlFlags: METH_O,
+		MlDoc: "_settraceallthreads($module, function, /)\n--\n\n" +
+			"Set the global debug tracing function in all running threads belonging to the current interpreter.\n\n" +
+			"It will be called on each function call. See the debugger chapter\n" +
+			"in the library manual."},
 	{MlName: "settrace", MlMeth: methO(sys_settrace), MlFlags: METH_O,
 		MlDoc: "settrace($module, function, /)\n--\n\nSet the global debug tracing function.\n\n" +
 			"It will be called on each function call.  See the debugger chapter\n" +
@@ -1966,16 +2219,142 @@ var sys_methods = []PyMethodDef{
 	{MlName: "set_int_max_str_digits", MlMeth: methFastcallKw(sys_set_int_max_str_digits), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 		MlDoc: "set_int_max_str_digits($module, /, maxdigits)\n--\n\n" +
 			"Set the maximum string digits limit for non-binary int<->str conversions."},
+	{MlName: "get_lazy_imports", MlMeth: methNoargs(sys_get_lazy_imports_impl), MlFlags: METH_NOARGS,
+		MlDoc: "get_lazy_imports($module, /)\n--\n\n" +
+			"Return the lazy import mode for the current interpreter.\n\n" +
+			"The mode is \"all\" if eligible module-scope imports are potentially lazy.\n" +
+			"The default mode, \"normal\", respects the 'lazy' keyword and\n" +
+			"__lazy_modules__."},
+	{MlName: "set_lazy_imports", MlMeth: methFastcallKw(sys_set_lazy_imports), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: "set_lazy_imports($module, /, mode)\n--\n\n" +
+			"Set the lazy import mode for the current interpreter.\n\n" +
+			"The mode parameter must be one of these strings:\n" +
+			"- \"all\": Make eligible module-scope imports potentially lazy.\n" +
+			"- \"normal\": Respect the 'lazy' keyword and __lazy_modules__.\n\n" +
+			"The filter from sys.set_lazy_imports_filter can force an eager import."},
+	{MlName: "get_lazy_imports_filter", MlMeth: methNoargs(sys_get_lazy_imports_filter_impl), MlFlags: METH_NOARGS,
+		MlDoc: "get_lazy_imports_filter($module, /)\n--\n\n" +
+			"Get the current lazy imports filter callback.\n\n" +
+			"Returns the filter callable or None if no filter is set."},
+	{MlName: "set_lazy_imports_filter", MlMeth: methFastcallKw(sys_set_lazy_imports_filter), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: "set_lazy_imports_filter($module, /, filter)\n--\n\n" +
+			"Set the lazy imports filter callback.\n\n" +
+			"The filter receives three positional arguments:\n\n" +
+			"(importing_module_name, resolved_imported_module_name, fromlist)\n\n" +
+			"The filter returns True to allow a lazy import, or False to force an\n" +
+			"eager import.\n" +
+			"The filter runs when the import statement executes.\n\n" +
+			"Pass None to clear the filter."},
+	{MlName: "getallocatedblocks", MlMeth: methNoargs(sys_getallocatedblocks), MlFlags: METH_NOARGS,
+		MlDoc: "getallocatedblocks($module, /)\n" +
+			"--\n" +
+			"\n" +
+			"Return the number of memory blocks currently allocated."},
+	{MlName: "getunicodeinternedsize", MlMeth: methFastcallKw(sys_getunicodeinternedsize), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: "getunicodeinternedsize($module, /, *, _only_immortal=False)\n" +
+			"--\n" +
+			"\n" +
+			"Return the number of elements of the unicode interned dictionary"},
+	{MlName: "_is_immortal", MlMeth: methO(sys__is_immortal), MlFlags: METH_O,
+		MlDoc: "_is_immortal($module, op, /)\n" +
+			"--\n" +
+			"\n" +
+			"Return True if the given object is \"immortal\" per PEP 683.\n" +
+			"\n" +
+			"This function should be used for specialized purposes only."},
+	{MlName: "_debugmallocstats", MlMeth: methNoargs(sys__debugmallocstats_impl), MlFlags: METH_NOARGS,
+		MlDoc: "_debugmallocstats($module, /)\n" +
+			"--\n" +
+			"\n" +
+			"Print summary info to stderr about the state of pymalloc's structures.\n" +
+			"\n" +
+			"In Py_DEBUG mode, also perform some expensive internal consistency\n" +
+			"checks."},
+	{MlName: "activate_stack_trampoline", MlMeth: methO(sys_activate_stack_trampoline), MlFlags: METH_O,
+		MlDoc: "activate_stack_trampoline($module, backend, /)\n" +
+			"--\n" +
+			"\n" +
+			"Activate stack profiler trampoline *backend*."},
+	{MlName: "deactivate_stack_trampoline", MlMeth: methNoargs(sys_deactivate_stack_trampoline_impl), MlFlags: METH_NOARGS,
+		MlDoc: "deactivate_stack_trampoline($module, /)\n" +
+			"--\n" +
+			"\n" +
+			"Deactivate the current stack profiler trampoline backend.\n" +
+			"\n" +
+			"If no stack profiler is activated, this function has no effect."},
+	{MlName: "is_stack_trampoline_active", MlMeth: methNoargs(sys_is_stack_trampoline_active_impl), MlFlags: METH_NOARGS,
+		MlDoc: "is_stack_trampoline_active($module, /)\n" +
+			"--\n" +
+			"\n" +
+			"Return *True* if a stack profiler trampoline is active."},
+	{MlName: "is_remote_debug_enabled", MlMeth: methNoargs(sys_is_remote_debug_enabled_impl), MlFlags: METH_NOARGS,
+		MlDoc: "is_remote_debug_enabled($module, /)\n" +
+			"--\n" +
+			"\n" +
+			"Return True if remote debugging is enabled, False otherwise."},
+	{MlName: "remote_exec", MlMeth: methFastcallKw(sys_remote_exec), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: "remote_exec($module, /, pid, script)\n" +
+			"--\n" +
+			"\n" +
+			"Executes a file containing Python code in a given remote Python process.\n" +
+			"\n" +
+			"This function returns immediately, and the code will be executed by the\n" +
+			"target process's main thread at the next available opportunity,\n" +
+			"similarly to how signals are handled.  There is no interface to\n" +
+			"determine when the code has been executed.  The caller is responsible\n" +
+			"for making sure that the file still exists whenever the remote process\n" +
+			"tries to read it and that it hasn't been overwritten.\n" +
+			"\n" +
+			"The remote process must be running a CPython interpreter of the same\n" +
+			"major and minor version as the local process.  If either the local or\n" +
+			"remote interpreter is pre-release (alpha, beta, or release candidate)\n" +
+			"then the local and remote interpreters must be the same exact version.\n" +
+			"\n" +
+			"Args:\n" +
+			"     pid (int): The process ID of the target Python process.\n" +
+			"     script (str|bytes): The path to a file containing\n" +
+			"         the Python code to be executed."},
+	{MlName: "_dump_tracelets", MlMeth: methFastcallKw(sys__dump_tracelets), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: "_dump_tracelets($module, /, outpath)\n" +
+			"--\n" +
+			"\n" +
+			"Dump the graph of tracelets in graphviz format"},
 	{MlName: "_baserepl", MlMeth: methNoargs(sys__baserepl_impl), MlFlags: METH_NOARGS,
 		MlDoc: "_baserepl($module, /)\n--\n\nPrivate function for getting the base REPL"},
 	{MlName: "_get_cpu_count_config", MlMeth: methNoargs(sys__get_cpu_count_config), MlFlags: METH_NOARGS,
 		MlDoc: "_get_cpu_count_config($module, /)\n--\n\nPrivate function for getting PyConfig.cpu_count"},
-	{MlName: "_clear_type_descriptors", MlMeth: methO(sys__clear_type_descriptors), MlFlags: METH_O,
-		MlDoc: "_clear_type_descriptors($module, type, /)\n--\n\n" +
-			"Private function for clearing certain descriptors from a type's dictionary.\n\n" +
-			"See gh-135228 for context."},
 	{MlName: "_is_gil_enabled", MlMeth: methNoargs(sys__is_gil_enabled), MlFlags: METH_NOARGS,
 		MlDoc: "_is_gil_enabled($module, /)\n--\n\nReturn True if the GIL is currently enabled and False otherwise."},
+}...)
+
+// sys_dlopenflags_methods returns the functions that sys has where C
+// defines HAVE_DLOPEN.
+func sys_dlopenflags_methods() []PyMethodDef {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	return []PyMethodDef{
+		{MlName: "getdlopenflags", MlMeth: methNoargs(sys_getdlopenflags_impl), MlFlags: METH_NOARGS,
+			MlDoc: "getdlopenflags($module, /)\n" +
+				"--\n" +
+				"\n" +
+				"Return the current value of the flags that are used for dlopen calls.\n" +
+				"\n" +
+				"The flag constants are defined in the os module."},
+		{MlName: "setdlopenflags", MlMeth: methO(sys_setdlopenflags), MlFlags: METH_O,
+			MlDoc: "setdlopenflags($module, flags, /)\n" +
+				"--\n" +
+				"\n" +
+				"Set the flags used by the interpreter for dlopen calls.\n" +
+				"\n" +
+				"This is used, for example, when the interpreter loads extension\n" +
+				"modules. Among other things, this will enable a lazy resolving of\n" +
+				"symbols when importing a module, if called as sys.setdlopenflags(0).\n" +
+				"To share symbols across extension modules, call as\n" +
+				"sys.setdlopenflags(os.RTLD_GLOBAL).  Symbolic names for the flag\n" +
+				"modules can be found in the os module (RTLD_xxx constants, e.g.\n" +
+				"os.RTLD_LAZY)."},
+	}
 }
 
 // list_builtin_module_names returns the sorted tuple of the names of the
@@ -2054,6 +2433,7 @@ const sys_doc = "This module provides access to some objects used or maintained 
 	"\n" +
 	"Static objects:\n" +
 	"\n" +
+	"abi_info -- Python ABI information.\n" +
 	"builtin_module_names -- tuple of module names built into this interpreter\n" +
 	"copyright -- copyright notice pertaining to this interpreter\n" +
 	"exec_prefix -- prefix used to find the machine-specific Python library\n" +
@@ -2124,6 +2504,7 @@ var flags_fields = []PyStructSequence_Field{
 	{"gil", "-X gil"},
 	{"thread_inherit_context", "-X thread_inherit_context"},
 	{"context_aware_warnings", "-X context_aware_warnings"},
+	{"lazy_imports", "-X lazy_imports"},
 }
 
 // SYS_FLAGS_INT_MAX_STR_DIGITS is the index of int_max_str_digits in
@@ -2138,26 +2519,44 @@ var flags_desc = PyStructSequence_Desc{
 }
 
 // sys_set_flag sets the field pos of flags to value.
-//
-// orochi: C writes into whatever object sys.flags is; here only an
-// instance of sys.flags's type is written (another object would be
-// another Go struct).
 func sys_set_flag(flags Value, pos int, value Value) {
-	if !Py_IS_TYPE(flags, &FlagsType) {
-		return
-	}
 	PyStructSequence_SET_ITEM(flags, pos, value)
 }
 
-// _PySys_SetFlagObj sets the field pos of sys.flags to value.
+// _PySys_SetFlagObj sets sys.flags to a copy with value in the field pos.
 func _PySys_SetFlagObj(ts *ThreadState, pos int, value Value) int {
-	flags := _PySys_GetRequiredAttrString(ts, "flags")
-	if flags.IsNULL() {
+	flags_str := _Py_ID.flags.value()
+
+	old_flags := _PySys_GetRequiredAttr(ts, flags_str)
+	if old_flags.IsNULL() {
 		return -1
 	}
 
-	sys_set_flag(flags, pos, value)
-	return 0
+	new_flags := PyStructSequence_New(ts, &FlagsType)
+	if new_flags.IsNULL() {
+		return -1
+	}
+
+	// orochi: C copies the items of whatever object sys.flags is. The items
+	// of an object that is not a sys.flags cannot be read here, so then the
+	// values of the configuration stand for them.
+	if !Py_IS_TYPE(old_flags, &FlagsType) {
+		if set_flags_from_config(ts, ts.interp, new_flags) < 0 {
+			return -1
+		}
+		sys_set_flag(new_flags, pos, value)
+		return _PySys_SetAttr(ts, flags_str, new_flags)
+	}
+
+	for i := range flags_fields {
+		if i != pos {
+			sys_set_flag(new_flags, i, PyStructSequence_GET_ITEM(old_flags, i))
+		} else {
+			sys_set_flag(new_flags, pos, value)
+		}
+	}
+
+	return _PySys_SetAttr(ts, flags_str, new_flags)
 }
 
 // _PySys_SetFlagInt sets the field pos of sys.flags to the int value.
@@ -2179,8 +2578,6 @@ func set_flags_from_config(ts *ThreadState, interp *Interpreter, flags Value) in
 	}
 	config := _PyInterpreterState_GetConfig(interp)
 
-	// _PySys_UpdateConfig() modifies sys.flags in-place:
-	// Py_XDECREF() is needed in this case.
 	pos := 0
 	SetFlagObj := func(value Value) {
 		sys_set_flag(flags, pos, value)
@@ -2210,6 +2607,7 @@ func set_flags_from_config(ts *ThreadState, interp *Interpreter, flags Value) in
 	SetFlagObj(PyLong_FromLong(1))
 	SetFlag(config.ThreadInheritContext)
 	SetFlag(config.ContextAwareWarnings)
+	SetFlag(config.LazyImports)
 	return 0
 }
 
@@ -2251,8 +2649,8 @@ var version_info_desc = PyStructSequence_Desc{
 // The version of Python that orochi is (Include/patchlevel.h).
 const (
 	PY_MAJOR_VERSION  = 3
-	PY_MINOR_VERSION  = 14
-	PY_MICRO_VERSION  = 6
+	PY_MINOR_VERSION  = 15
+	PY_MICRO_VERSION  = 3
 	PY_RELEASE_LEVEL  = PY_RELEASE_LEVEL_FINAL
 	PY_RELEASE_SERIAL = 0
 
@@ -2261,7 +2659,7 @@ const (
 	PY_RELEASE_LEVEL_GAMMA = 0xC
 	PY_RELEASE_LEVEL_FINAL = 0xF
 
-	PY_VERSION     = "3.14.6"
+	PY_VERSION     = "3.15.3"
 	PY_VERSION_HEX = PY_MAJOR_VERSION<<24 | PY_MINOR_VERSION<<16 | PY_MICRO_VERSION<<8 |
 		PY_RELEASE_LEVEL<<4 | PY_RELEASE_SERIAL
 
@@ -2322,10 +2720,10 @@ func make_version_info(ts *ThreadState) Value {
 const _PySys_ImplName = "orochi"
 
 // _PySys_ImplCacheTag is sys.implementation.cache_tag, which names the
-// files of __pycache__: NAME "-" MAJOR MINOR. orochi: "orochi-314",
-// where CPython has "cpython-314": orochi's pyc files hold orochi's
+// files of __pycache__: NAME "-" MAJOR MINOR. orochi: "orochi-315",
+// where CPython has "cpython-315": orochi's pyc files hold orochi's
 // bytecode (see import.go).
-const _PySys_ImplCacheTag = _PySys_ImplName + "-" + "3" + "14"
+const _PySys_ImplCacheTag = _PySys_ImplName + "-" + "3" + "15"
 
 // sysImplementationMultiarch is sys.implementation._multiarch, the
 // platform triplet that CPython's configure substitutes for
@@ -2402,6 +2800,32 @@ func make_impl_info(ts *ThreadState, version_info Value) Value {
 
 	ns = _PyNamespace_New(ts, impl_info)
 	return ns
+}
+
+// make_abi_info returns sys.abi_info of CPython 3.15.3, a
+// types.SimpleNamespace. orochi is not free-threaded (the GIL is never
+// disabled) and is not a debug build.
+func make_abi_info(ts *ThreadState) Value {
+	abi_info := PyDict_New()
+	// sizeof(void *) * 8 of the platform.
+	pointerBits := int64(32 << (^uintptr(0) >> 63))
+	if PyDict_SetItemString(ts, abi_info, "pointer_bits", PyLong_FromLong(pointerBits)) < 0 {
+		return NULL
+	}
+	if PyDict_SetItemString(ts, abi_info, "free_threaded", Py_False) < 0 {
+		return NULL
+	}
+	if PyDict_SetItemString(ts, abi_info, "debug", Py_False) < 0 {
+		return NULL
+	}
+	byteorder := "little"
+	if binary.NativeEndian.Uint16([]byte{1, 0}) != 1 {
+		byteorder = "big"
+	}
+	if PyDict_SetItemString(ts, abi_info, "byteorder", PyUnicode_FromString(byteorder)) < 0 {
+		return NULL
+	}
+	return _PyNamespace_New(ts, abi_info)
 }
 
 // sysmodule is the definition of the sys module.
@@ -2525,6 +2949,10 @@ func _PySys_InitCore(ts *ThreadState, sysdict *DictObject) PyStatus {
 		goto err_occurred
 	}
 
+	if !SET_SYS("abi_info", make_abi_info(ts)) {
+		goto err_occurred
+	}
+
 	/* initialize asyncgen_hooks */
 	if _PyStructSequence_InitBuiltin(ts, &AsyncGenHooksType, &asyncgen_hooks_desc) < 0 {
 		goto type_init_failed
@@ -2534,6 +2962,10 @@ func _PySys_InitCore(ts *ThreadState, sysdict *DictObject) PyStatus {
 	if !SET_SYS("meta_path", PyList_New(0).value()) ||
 		!SET_SYS("path_importer_cache", PyDict_New()) ||
 		!SET_SYS("path_hooks", PyList_New(0).value()) {
+		goto err_occurred
+	}
+
+	if !SET_SYS("_path0", Py_None) {
 		goto err_occurred
 	}
 
@@ -2634,12 +3066,15 @@ func _PySys_UpdateConfig(ts *ThreadState) int {
 		}
 	}
 
-	// sys.flags
-	flags = _PySys_GetRequiredAttrString(ts, "flags")
+	// replace sys.flags
+	flags = PyStructSequence_New(ts, &FlagsType)
 	if flags.IsNULL() {
 		return -1
 	}
 	if set_flags_from_config(ts, interp, flags) < 0 {
+		return -1
+	}
+	if _PySys_SetAttr(ts, _Py_ID.flags.value(), flags) < 0 {
 		return -1
 	}
 
@@ -2662,8 +3097,8 @@ err_occurred:
 
    Use UTF-8/backslashreplace and ignore EAGAIN errors. */
 //
-// orochi: the stdprinter of PyFile_NewStdPrinter is not translated; the
-// preliminary stderr is a standard stream of stdio.go over the
+// orochi: the stdprinter of PyFile_NewStdPrinter is only in the build with
+// the _test modules; the preliminary stderr is a standard stream of stdio.go over the
 // interpreter's standard error, with the stdprinter's encoding and error
 // handler, which writes each text at once, as the stdprinter does.
 func _PySys_SetPreliminaryStderr(ts *ThreadState, sysdict *DictObject) PyStatus {
@@ -2756,7 +3191,7 @@ var _jit_module = PyModuleDef{
 // sys.modules, sets interp.modules and interp.sysdict, and stores the
 // module in *sysmod_p.
 func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
-	var modules, sysmod, sysdict, monitoring, _jit Value
+	var modules, sysmod, sysdict, monitoring, _jit, lazyModules Value
 	var err int
 	var status PyStatus
 
@@ -2785,6 +3220,15 @@ func _PySys_Create(ts *ThreadState, sysmod_p *Value) PyStatus {
 	}
 
 	if PyDict_SetItemString(ts, sysdict, "modules", modules) < 0 {
+		goto error
+	}
+
+	lazyModules = _PyImport_InitLazyModules(interp) // borrowed reference
+	if lazyModules.IsNULL() {
+		goto error
+	}
+
+	if PyDict_SetItemString(ts, sysdict, "lazy_modules", lazyModules) < 0 {
 		goto error
 	}
 
@@ -3222,14 +3666,9 @@ func PyThread_GetInfo(ts *ThreadState) Value {
 	PyStructSequence_SET_ITEM(threadinfo, pos, value)
 	pos++
 
-	switch runtime.GOOS {
-	case "windows":
-		value = Py_None
-	case "linux": // USE_SEMAPHORES
-		value = PyUnicode_FromString("semaphore")
-	default: // _POSIX_THREADS
-		value = PyUnicode_FromString("mutex+cond")
-	}
+	// 3.15's locks are PyMutex everywhere, whatever the thread library
+	// (HAVE_PTHREAD_STUBS is not defined here).
+	value = PyUnicode_FromString("pymutex")
 	PyStructSequence_SET_ITEM(threadinfo, pos, value)
 	pos++
 
@@ -3263,47 +3702,49 @@ var _Py_stdlib_module_names = []string{
 	"_collections", "_collections_abc", "_colorize", "_compat_pickle",
 	"_contextvars", "_csv", "_ctypes", "_curses", "_curses_panel",
 	"_datetime", "_dbm", "_decimal", "_elementtree", "_frozen_importlib",
-	"_frozen_importlib_external", "_functools", "_gdbm", "_hashlib", "_heapq",
-	"_hmac", "_imp", "_interpchannels", "_interpqueues", "_interpreters",
-	"_io", "_ios_support", "_json", "_locale", "_lsprof", "_lzma",
-	"_markupbase", "_md5", "_multibytecodec", "_multiprocessing", "_opcode",
-	"_opcode_metadata", "_operator", "_osx_support", "_overlapped", "_pickle",
-	"_posixshmem", "_posixsubprocess", "_py_abc", "_py_warnings",
-	"_pydatetime", "_pydecimal", "_pyio", "_pylong", "_pyrepl", "_queue",
-	"_random", "_remote_debugging", "_scproxy", "_sha1", "_sha2", "_sha3",
-	"_signal", "_sitebuiltins", "_socket", "_sqlite3", "_sre", "_ssl",
-	"_stat", "_statistics", "_string", "_strptime", "_struct", "_suggestions",
+	"_frozen_importlib_external", "_functools", "_gdbm", "_hashlib",
+	"_heapq", "_hmac", "_imp", "_interpchannels", "_interpqueues",
+	"_interpreters", "_io", "_ios_support", "_json", "_locale", "_lsprof",
+	"_lzma", "_markupbase", "_math_integer", "_md5", "_multibytecodec",
+	"_multiprocessing", "_opcode", "_opcode_metadata", "_operator",
+	"_osx_support", "_overlapped", "_pickle", "_posixshmem",
+	"_posixsubprocess", "_py_abc", "_py_warnings", "_pydatetime",
+	"_pydecimal", "_pyio", "_pylong", "_pyrepl", "_queue", "_random",
+	"_remote_debugging", "_scproxy", "_sha1", "_sha2", "_sha3", "_signal",
+	"_sitebuiltins", "_socket", "_sqlite3", "_sre", "_ssl", "_stat",
+	"_statistics", "_string", "_strptime", "_struct", "_suggestions",
 	"_symtable", "_sysconfig", "_thread", "_threading_local", "_tkinter",
 	"_tokenize", "_tracemalloc", "_types", "_typing", "_uuid", "_warnings",
-	"_weakref", "_weakrefset", "_winapi", "_wmi", "_zoneinfo", "_zstd", "abc",
-	"annotationlib", "antigravity", "argparse", "array", "ast", "asyncio",
-	"atexit", "base64", "bdb", "binascii", "bisect", "builtins", "bz2",
-	"cProfile", "calendar", "cmath", "cmd", "code", "codecs", "codeop",
-	"collections", "colorsys", "compileall", "compression", "concurrent",
-	"configparser", "contextlib", "contextvars", "copy", "copyreg", "csv",
-	"ctypes", "curses", "dataclasses", "datetime", "dbm", "decimal",
-	"difflib", "dis", "doctest", "email", "encodings", "ensurepip", "enum",
-	"errno", "faulthandler", "fcntl", "filecmp", "fileinput", "fnmatch",
-	"fractions", "ftplib", "functools", "gc", "genericpath", "getopt",
-	"getpass", "gettext", "glob", "graphlib", "grp", "gzip", "hashlib",
-	"heapq", "hmac", "html", "http", "idlelib", "imaplib", "importlib",
-	"inspect", "io", "ipaddress", "itertools", "json", "keyword", "linecache",
-	"locale", "logging", "lzma", "mailbox", "marshal", "math", "mimetypes",
-	"mmap", "modulefinder", "msvcrt", "multiprocessing", "netrc", "nt",
-	"ntpath", "nturl2path", "numbers", "opcode", "operator", "optparse", "os",
-	"pathlib", "pdb", "pickle", "pickletools", "pkgutil", "platform",
-	"plistlib", "poplib", "posix", "posixpath", "pprint", "profile", "pstats",
-	"pty", "pwd", "py_compile", "pyclbr", "pydoc", "pydoc_data", "pyexpat",
-	"queue", "quopri", "random", "re", "readline", "reprlib", "resource",
+	"_weakref", "_weakrefset", "_winapi", "_wmi", "_zoneinfo", "_zstd",
+	"abc", "annotationlib", "antigravity", "argparse", "array", "ast",
+	"asyncio", "atexit", "base64", "bdb", "binascii", "bisect", "builtins",
+	"bz2", "cProfile", "calendar", "cmath", "cmd", "code", "codecs",
+	"codeop", "collections", "colorsys", "compileall", "compression",
+	"concurrent", "configparser", "contextlib", "contextvars", "copy",
+	"copyreg", "csv", "ctypes", "curses", "dataclasses", "datetime", "dbm",
+	"decimal", "difflib", "dis", "doctest", "email", "encodings",
+	"ensurepip", "enum", "errno", "faulthandler", "fcntl", "filecmp",
+	"fileinput", "fnmatch", "fractions", "ftplib", "functools", "gc",
+	"genericpath", "getopt", "getpass", "gettext", "glob", "graphlib",
+	"grp", "gzip", "hashlib", "heapq", "hmac", "html", "http", "idlelib",
+	"imaplib", "importlib", "inspect", "io", "ipaddress", "itertools",
+	"json", "keyword", "linecache", "locale", "logging", "lzma", "mailbox",
+	"marshal", "math", "mimetypes", "mmap", "modulefinder", "msvcrt",
+	"multiprocessing", "netrc", "nt", "ntpath", "nturl2path", "numbers",
+	"opcode", "operator", "optparse", "os", "pathlib", "pdb", "pickle",
+	"pickletools", "pkgutil", "platform", "plistlib", "poplib", "posix",
+	"posixpath", "pprint", "profile", "profiling", "pstats", "pty", "pwd",
+	"py_compile", "pyclbr", "pydoc", "pydoc_data", "pyexpat", "queue",
+	"quopri", "random", "re", "readline", "reprlib", "resource",
 	"rlcompleter", "runpy", "sched", "secrets", "select", "selectors",
 	"shelve", "shlex", "shutil", "signal", "site", "smtplib", "socket",
-	"socketserver", "sqlite3", "sre_compile", "sre_constants", "sre_parse",
-	"ssl", "stat", "statistics", "string", "stringprep", "struct",
-	"subprocess", "symtable", "sys", "sysconfig", "syslog", "tabnanny",
-	"tarfile", "tempfile", "termios", "textwrap", "this", "threading", "time",
-	"timeit", "tkinter", "token", "tokenize", "tomllib", "trace", "traceback",
-	"tracemalloc", "tty", "turtle", "turtledemo", "types", "typing",
-	"unicodedata", "unittest", "urllib", "uuid", "venv", "warnings", "wave",
-	"weakref", "webbrowser", "winreg", "winsound", "wsgiref", "xml", "xmlrpc",
-	"zipapp", "zipfile", "zipimport", "zlib", "zoneinfo",
+	"socketserver", "sqlite3", "ssl", "stat", "statistics", "string",
+	"stringprep", "struct", "subprocess", "symtable", "sys", "sysconfig",
+	"syslog", "tabnanny", "tarfile", "tempfile", "termios", "textwrap",
+	"this", "threading", "time", "timeit", "tkinter", "token", "tokenize",
+	"tomllib", "trace", "traceback", "tracemalloc", "tty", "turtle",
+	"turtledemo", "types", "typing", "unicodedata", "unittest", "urllib",
+	"uuid", "venv", "warnings", "wave", "weakref", "webbrowser", "winreg",
+	"winsound", "wsgiref", "xml", "xmlrpc", "zipapp", "zipfile",
+	"zipimport", "zlib", "zoneinfo",
 }

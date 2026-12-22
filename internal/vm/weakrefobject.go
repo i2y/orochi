@@ -1,4 +1,4 @@
-// Translates Objects/weakrefobject.c of CPython 3.14.6 with the inline
+// Translates Objects/weakrefobject.c of CPython 3.15.3 with the inline
 // functions of Include/weakrefobject.h, Include/cpython/weakrefobject.h and
 // Include/internal/pycore_weakref.h, and the weak reference list access of
 // Include/internal/pycore_object.h: weak references (weakref.ref, which is
@@ -355,6 +355,9 @@ func weakref_repr(ts *ThreadState, self Value) Value {
 	}
 
 	name := _PyObject_LookupSpecial(ts, obj, _Py_ID.__name__)
+	if name.IsNULL() && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
 	var repr Value
 	if name.IsNULL() || !PyUnicode_Check(name) {
 		repr = PyUnicode_FromFormat(ts, "<weakref at %p; to '%T' at %p>",
@@ -1073,16 +1076,6 @@ func PyWeakref_GetObject(ts *ThreadState, ref Value) Value {
 	return obj // borrowed reference
 }
 
-// PyWeakref_GET_OBJECT returns the referent of ref_obj, or None when it is
-// dead (deprecated since 3.13).
-func PyWeakref_GET_OBJECT(ref_obj Value) Value {
-	obj := _PyWeakref_GET_REF(ref_obj)
-	if obj.IsNULL() {
-		return Py_None
-	}
-	return obj
-}
-
 // _PyWeakref_GET_REF returns the referent of the weak reference ref_obj,
 // or NULL when it is dead.
 func _PyWeakref_GET_REF(ref_obj Value) Value {
@@ -1192,7 +1185,8 @@ func handle_callbacks(ts *ThreadState, list *weakrefList) {
 
 	for i := 0; i < len(tuple); i += 2 {
 		callback := tuple[i+1]
-		if !callback.IsNULL() {
+		// orochi: see dropInterrupted (finalize.go).
+		if !callback.IsNULL() && (PyCFunction_Check(callback) || !PyThreadState_CancelPending(ts)) {
 			weakref := tuple[i]
 			handle_callback(ts, _PyWeakref_CAST(weakref), callback)
 		}
@@ -1361,6 +1355,24 @@ func runWeakrefQueue(ts *ThreadState, yield bool) {
 				return
 			}
 			handle_callbacks(ts, list)
+		}
+	}
+}
+
+// dropPendingWeakrefCallbacks drops the callbacks in Python code that wait for
+// runWeakrefQueue (dropInterrupted in finalize.go).
+func dropPendingWeakrefCallbacks(interp *Interpreter) {
+	gcstate := &interp.gc
+	gcstate.weakrefMu.Lock()
+	defer gcstate.weakrefMu.Unlock()
+	if gcstate.weakrefRunning {
+		return
+	}
+	for _, list := range gcstate.weakrefPending {
+		for _, ref := range list.refs {
+			if wr := ref.Value(); wr != nil && !wr.wrCallback.IsNULL() && !PyCFunction_Check(wr.wrCallback) {
+				wr.wrCallback = NULL
+			}
 		}
 	}
 }

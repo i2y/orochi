@@ -42,7 +42,7 @@ func TestStaticStrings(t *testing.T) {
 			t.Fatalf("%q: no string", g.s)
 		case PyUnicode_AsUTF8(s) != g.s:
 			t.Fatalf("%q: the string is %q", g.s, PyUnicode_AsUTF8(s))
-		case s.interned != SSTATE_INTERNED_IMMORTAL:
+		case s.interned != SSTATE_INTERNED_IMMORTAL_STATIC:
 			t.Fatalf("%q: interned state %d", g.s, s.interned)
 		case PyUnicode_InternFromString(ts, g.s) != s:
 			t.Fatalf("%q: interning gives another string", g.s)

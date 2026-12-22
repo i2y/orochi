@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Parser/pegen.h: the parser's types, and its
+// Translated from CPython 3.15.3 Parser/pegen.h: the parser's types, and its
 // macros and inline functions as functions.
 
 package parser
@@ -138,10 +138,13 @@ type Parser struct {
 	// because parsenumber reads it in CPython.
 	IntMaxStrDigits int
 	// ParseInt: see ParserOptions.
-	ParseInt func(digits string) (*big.Int, *pyerr.Exception)
-	Check    func() *pyerr.Exception // see ParserOptions
+	ParseInt    func(digits string) (*big.Int, *pyerr.Exception)
+	UcnhashCAPI func() *pyerr.Exception // see ParserOptions
+	Check       func() *pyerr.Exception // see ParserOptions
 	// ProgramText: see ParserOptions.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
+	// Normalize is C's normalize: see ParserOptions.
+	Normalize func(id string) (string, *pyerr.Exception)
 }
 
 // PyErr_Occurred returns the exception being raised, or nil.
@@ -227,6 +230,13 @@ const (
 // orochi: the RAISE_* macros of C read the fields of either.
 type located interface {
 	GetLoc() *ast.Loc
+}
+
+func _PyPegen_tokens_are_adjacent(a, b *Token) int {
+	if a.EndLineno == b.Lineno && a.EndColOffset == b.ColOffset {
+		return 1
+	}
+	return 0
 }
 
 // RAISE_ERROR_KNOWN_LOCATION raises errtype at a location with 0-based

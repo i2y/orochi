@@ -1,5 +1,5 @@
 // Translates the methods of str of Objects/unicodeobject.c of CPython
-// 3.14.6 (from "Helpers" to the iterators), with their Argument Clinic
+// 3.15.3 (from "Helpers" to the iterators), with their Argument Clinic
 // parsing of Objects/clinic/unicodeobject.c.h: search, case operations,
 // join, padding, split, replace, strip, the predicates, the sequence and
 // mapping slots, str() and the str type, and the str iterators.
@@ -1915,7 +1915,11 @@ func unicode_getitem(ts *ThreadState, self Value, index int) Value {
 	kind = PyUnicode_KIND(s)
 	data = s.data
 	ch = PyUnicode_READ(kind, data, index)
-	return unicode_char(ch).value()
+	char := unicode_char(ts, ch)
+	if char == nil {
+		return NULL
+	}
+	return char.value()
 }
 
 // Believe it or not, this produces the same value for ASCII strings
@@ -3216,7 +3220,7 @@ func unicode_maketrans_impl(ts *ThreadState, x, y, z Value) Value {
 		}
 	} else {
 		// x must be a dict
-		if !PyDict_CheckExact(x) {
+		if !PyAnyDict_CheckExact(x) {
 			PyErr_SetString(ts, PyExc_TypeError, "if you give only one argument "+
 				"to maketrans it must be a dict")
 			return NULL // goto err
@@ -4196,7 +4200,11 @@ func unicodeiter_next(ts *ThreadState, op Value) Value {
 		data := seq.data
 		chr := PyUnicode_READ(kind, data, it.it_index)
 		it.it_index++
-		return unicode_char(chr).value()
+		char := unicode_char(ts, chr)
+		if char == nil {
+			return NULL
+		}
+		return char.value()
 	}
 
 	it.it_seq = nil
@@ -4587,8 +4595,8 @@ const unicode_replace__doc__ = "replace($self, old, new, /, count=-1)\n" +
 	"    Maximum number of occurrences to replace.\n" +
 	"    -1 (the default value) means replace all occurrences.\n" +
 	"\n" +
-	"If the optional argument count is given, only the first count occurrences are\n" +
-	"replaced."
+	"If count is given, only the first count occurrences are replaced.\n" +
+	"If count is not specified or -1, then all occurrences are replaced."
 
 const unicode_removeprefix__doc__ = "removeprefix($self, prefix, /)\n" +
 	"--\n" +

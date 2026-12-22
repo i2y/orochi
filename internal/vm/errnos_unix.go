@@ -1,7 +1,7 @@
 //go:build unix
 
 // The errno values of the platform that Objects/exceptions.c of CPython
-// 3.14.6 maps to subclasses of OSError.
+// 3.15.3 maps to subclasses of OSError.
 
 package vm
 

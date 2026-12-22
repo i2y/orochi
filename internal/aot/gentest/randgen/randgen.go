@@ -220,6 +220,7 @@ type funcGen struct {
 	scope       *scope
 	loopSerial  int
 	whileSerial int
+	seqTerm     func(t pyType) string // another terminal, or "" (seq.go)
 }
 
 // Module returns the source of a module of n functions made from seed.
@@ -516,6 +517,11 @@ func (g *funcGen) expr(t pyType, depth int) string {
 }
 
 func (g *funcGen) terminal(t pyType) string {
+	if g.seqTerm != nil {
+		if e := g.seqTerm(t); e != "" {
+			return e
+		}
+	}
 	vars := g.scope.ofType(t)
 	if len(vars) > 0 && g.r.chance(68) {
 		return vars[g.r.intn(len(vars))].name
@@ -928,8 +934,8 @@ func safeMathArg(fn, e string) string {
 func (g *funcGen) mathFloat(depth int) string {
 	r := g.r
 	// math.hypot is in the grammar but outside the picker's v1 set. Its few
-	// occurrences are the intended rejections of the corpus.
-	if r.chance(6) {
+	// occurrences are the intended rejections of the corpus of Module.
+	if r.chance(6) && g.seqTerm == nil {
 		return "math.hypot(" + g.expr(g.numericType(), depth-1) + ", " + g.expr(g.numericType(), depth-1) + ")"
 	}
 	if r.chance(32) {

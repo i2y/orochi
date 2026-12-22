@@ -11,14 +11,8 @@ package vm
 // key's holds a key that only a rich comparison can compare with it.
 const dictProbeSlow = DKIX_ERROR
 
-// dictProbeKey reports whether dictProbe handles key: an exact str, or an
-// int held in the value.
-func dictProbeKey(key Value) bool {
-	return key.O == smallIntObject || key.O.ObType == &PyUnicode_Type
-}
-
 // dictProbe looks key up in dk. key is an int held in a value or an exact
-// str (see dictProbeKey) and hash is its hash. The result is the index of
+// str and hash is its hash. The result is the index of
 // the entry of key, DKIX_EMPTY when dk has none, or dictProbeSlow when the
 // full lookup (do_lookup) must decide because some entry of the same hash
 // holds a key that is neither identical to key nor a str or an int.
@@ -182,6 +176,12 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 			}
 			if found {
 				if !Is(ep.meValue, value) {
+					if dictLazyStoreMustInvalidate(mp, value) {
+						// insertdict writes it: the replacement of an
+						// existing entry by a lazy import object can
+						// invalidate the dict's inline caches.
+						return false
+					}
 					ep.meValue = value
 				}
 				return true

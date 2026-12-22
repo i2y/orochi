@@ -1,4 +1,4 @@
-// Translates the parts of CPython 3.14.6 that marshal uses to read and
+// Translates the parts of CPython 3.15.3 that marshal uses to read and
 // write code objects (Python/marshal.c's TYPE_CODE, with _PyCode_Validate
 // of Objects/codeobject.c, whose _PyCode_New is codeobject.go's), with
 // orochi's encoding of its bytecode and the validation of what it reads.
@@ -33,7 +33,7 @@
 // The format has no version number of its own. The pyc files that hold it
 // start with PYC_MAGIC_NUMBER (import.go), which is orochi's and changes
 // whenever this format or the meaning of the instructions does, as
-// CPython's magic number changes with its bytecode; marshal.version (5)
+// CPython's magic number changes with its bytecode; marshal.version (6)
 // says nothing about code objects in CPython either.
 //
 // Reading validates a code object completely before it makes one
@@ -118,7 +118,7 @@ type marshalCodeConstructor struct {
 // encoding.
 func marshal_code_bytes(co *PyCodeObject) Value {
 	buf := make([]byte, 0, 5*len(co.code))
-	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co)) {
+	for _, in := range genericInstructions(co) {
 		buf = append(buf, byte(in.Op), in.Flags)
 		buf = binary.AppendVarint(buf, int64(in.A))
 		buf = binary.AppendVarint(buf, int64(in.B))
@@ -127,12 +127,14 @@ func marshal_code_bytes(co *PyCodeObject) Value {
 	return PyBytes_FromString(string(buf))
 }
 
-// marshal_linetable returns the co_linetable that marshal writes of co:
+// marshal_linetable returns the linetable that marshal writes of co:
 // the positions of its instructions in orochi's encoding. orochi: the
 // positions of a code object that marshal read may not be decoded yet
 // (PyCodeObject.coLinetable); their encoding is then written again number
 // by number, which gives the bytes that encoding the decoded positions
-// would, without decoding them.
+// would, without decoding them. A line table of another code object's
+// (PyCodeObject.coRawLinetable) is written as the positions it gives, as a
+// file holds a position for each instruction.
 func marshal_linetable(co *PyCodeObject) Value {
 	p := co.coPositions.Load()
 	if p == nil {
@@ -145,9 +147,14 @@ func marshal_linetable(co *PyCodeObject) Value {
 		}
 		return PyBytes_FromString(string(buf))
 	}
-	positions := *p
+	return marshal_positions(*p, co.coFirstlineno)
+}
+
+// marshal_positions returns positions in orochi's encoding, relative to
+// firstlineno.
+func marshal_positions(positions []bytecode.Position, firstlineno int) Value {
 	buf := make([]byte, 0, 4*len(positions))
-	prev := int64(co.coFirstlineno)
+	prev := int64(firstlineno)
 	for _, p := range positions {
 		buf = binary.AppendVarint(buf, int64(p.Line)-prev)
 		buf = binary.AppendVarint(buf, int64(p.EndLine)-int64(p.Line))
@@ -158,12 +165,17 @@ func marshal_linetable(co *PyCodeObject) Value {
 	return PyBytes_FromString(string(buf))
 }
 
-// marshal_exceptiontable returns the co_exceptiontable that marshal
-// writes of co: its exception table in orochi's encoding.
+// marshal_exceptiontable returns the exceptiontable that marshal writes of
+// co: its exception table in orochi's encoding.
 func marshal_exceptiontable(co *PyCodeObject) Value {
-	buf := make([]byte, 0, 4*len(co.coExceptiontable))
+	return marshal_handlers(co.coExceptiontable)
+}
+
+// marshal_handlers returns handlers in orochi's encoding.
+func marshal_handlers(handlers []bytecode.Handler) Value {
+	buf := make([]byte, 0, 4*len(handlers))
 	prevEnd := int64(0)
-	for _, h := range co.coExceptiontable {
+	for _, h := range handlers {
 		lasti := int64(0)
 		if h.Lasti {
 			lasti = 1
@@ -1227,10 +1239,15 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	in := &v.instrs[pc]
 	v.pc = pc
 	v.steps++
-	if pc == 0 && v.codeYields() {
+	if v.codeYields() {
 		// throw() into a generator that has not started raises at its
-		// first instruction (gen_send_ex2).
-		v.raises()
+		// RETURN_GENERATOR, and an exception of the work that RESUME does (a
+		// signal handler, the callback of a tool) is raised at the
+		// instruction after it. The compiler's handlers do not cover
+		// RETURN_GENERATOR, but those of other marshal data may.
+		if first := bytecode.FirstTraceable(v.instrs, true); pc == first || pc == first-1 {
+			v.raises()
+		}
 	}
 	obj := avObj
 	effects := v.mode == vmEffects
@@ -1256,8 +1273,21 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 		v.wr(in.C>>16, v.constKinds(v.consts[in.C&0xffff]))
 		v.wr(in.A, obj)
 
-	case bytecode.OpLoadInt, bytecode.OpLoadCommonConstant:
+	case bytecode.OpLoadInt:
 		v.wr(in.A, avOf(mkOther))
+
+	case bytecode.OpLoadCommonConstant:
+		// What constKinds gives for the value: None and the empty str have
+		// kinds of their own; True, False, -1, the exception types and the
+		// built-in functions and types are other objects.
+		switch in.B {
+		case CONSTANT_NONE:
+			v.wr(in.A, avOf(mkNone))
+		case CONSTANT_EMPTY_STR:
+			v.wr(in.A, avOf(mkStr))
+		default:
+			v.wr(in.A, avOf(mkOther))
+		}
 
 	case bytecode.OpLoadNone:
 		v.wr(in.A, avOf(mkNone))
@@ -1850,6 +1880,19 @@ func (v *marshalVerifier) precheck() error {
 			// on. Flag 2 is the loader's move-chain specialization, which
 			// generic marshal data must not contain.
 			maxFlags = 1
+		case bytecode.OpNop:
+			if pc == bytecode.FirstTraceable(v.instrs, true)-1 {
+				maxFlags, ok = bytecode.InstrFlagReturnGenerator, in.Flags == bytecode.InstrFlagReturnGenerator
+			}
+		case bytecode.OpEndAsyncFor:
+			maxFlags = bytecode.InstrFlagNotTaken
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			maxFlags = bytecode.InstrFlagJumpAfterTaken | bytecode.InstrFlagJumpAfterNotTaken
+			ok = in.Flags&1 == 0
+		case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
+			bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn:
+			maxFlags = bytecode.InstrFlagJumpAfter
+			ok = in.Flags&^bytecode.InstrFlagJumpAfter == 0
 		case bytecode.OpLoadCommonConstant:
 			ok = b >= 0 && b < int64(v.ncommon)
 		case bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpDeleteDeref:
@@ -1913,7 +1956,8 @@ func (v *marshalVerifier) precheck() error {
 			count = 4
 			ok = reg(b + 1)
 		case bytecode.OpImportName:
-			ok = reg(c + 1)
+			maxFlags = 2
+			ok = reg(c+1) && in.Flags <= 2
 		case bytecode.OpMatchClass:
 			ok = c >= 0 && run(b, 3)
 		}

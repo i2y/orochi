@@ -27,7 +27,6 @@ holders = {
 }
 def run(new):
     for name, hold in holders.items():
-        if 'finditer' in name: continue # CPython 3.14 does not collect these
         if new is map and ' of a ' in name: continue # orochi keeps an mmap that refers to a view of itself
         refs = [cycle(new, hold) for i in range(20)]
         for i in range(3): gc.collect()

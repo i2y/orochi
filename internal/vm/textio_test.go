@@ -4,20 +4,16 @@ package vm
 
 // Differential tests of textio.go: _TextIOBase and TextIOWrapper (the
 // IncrementalNewlineDecoder's are in stringio_test.go). Each program runs
-// with orochi and with CPython 3.14, which must print the same.
+// with orochi and with CPython 3.15, which must print the same.
 //
-// TextIOWrapper needs codecs, and orochi cannot import the encodings
-// package yet, so the programs bring their own: textioPrelude defines test
-// codecs in Python (over str(bytes, encoding, errors) and str.encode,
+// The programs bring their own codecs, which log nothing and need no
+// imports: textioPrelude defines test codecs in Python (over str(bytes, encoding, errors) and str.encode,
 // whose UTF-8, Latin-1, ASCII and UTF-16 paths need no codec registry) and
 // registers their search function with _codecs.register. Their codec
 // infos carry the names of CPython's codecs ('utf-8', 'iso8859-1',
 // 'ascii', 'utf-16', 'utf-16-le'), so that TextIOWrapper takes its
 // specialized encoders for them as it does for the real codecs; test-slow
-// has no such name, so write() calls its encoder's encode(). orochi has
-// no _codecs module yet: for orochi the program runs as ioRunProgram
-// runs it, with a _codecs module next to _io in sys.modules whose
-// register() is PyCodec_Register (textioRunProgram).
+// has no such name, so write() calls its encoder's encode().
 //
 // The buffers are LogIO objects, BytesIO subclasses that log the calls
 // TextIOWrapper makes, which tshow() prints after each result with the
@@ -30,14 +26,7 @@ package vm
 // iomodule_test.go's), and the finalization of a wrapper, which orochi
 // does not do (close() with _finalizing set is tested).
 
-import (
-	"bytes"
-	"fmt"
-	"runtime/debug"
-	"strings"
-	"sync"
-	"testing"
-)
+import "testing"
 
 // textioPrelude follows ioPrelude in the programs of this file.
 const textioPrelude = `
@@ -234,8 +223,10 @@ test_codecs = {
     'test_list': [None, None, None, None],
 }
 
+# The registry passes the name lowercased, with its hyphens in CPython 3.15
+# ('test-utf8') and with underscores for them in 3.14 ('test_utf8').
 def test_search(name):
-    return test_codecs.get(name)
+    return test_codecs.get(name.replace('-', '_'))
 
 _codecs.register(test_search)
 
@@ -330,114 +321,10 @@ T = _io.TextIOWrapper
 `
 
 // textioCheckProgram runs ioPrelude, textioPrelude, src and finish() with
-// orochi (textioRunProgram) and with CPython 3.14 and fails the test when
-// their standard output, standard error or exit status differ.
+// orochi and with CPython 3.15 (checkSameAsCPython).
 func textioCheckProgram(t *testing.T, src string) {
 	t.Helper()
-	prog := ioPrelude + textioPrelude + src + "\nfinish()\n"
-	wantOut, wantErr, wantStatus := runCPythonFull(t, prog)
-	gotOut, gotErr, gotStatus := textioRunProgram(t, prog)
-	if gotStatus != wantStatus {
-		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
-	}
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// textioRunProgram runs src with orochi as ioRunProgram does, with a
-// _codecs module (textioCodecsModule) next to _io in sys.modules.
-func textioRunProgram(t *testing.T, src string) (string, string, int) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	exitcode := 0
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s", status.Func, status.ErrMsg)
-			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{{"_io", PyInit__io}, {"_codecs", textioCodecsModule}} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = "module " + m.name + ": " + formatExceptionForPanic(ts)
-				return
-			}
-		}
-		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
-			exitcode = 1
-		}
-		if Py_FinalizeEx(ts) < 0 {
-			exitcode = 120
-		}
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String(), exitcode
-}
-
-// textioCodecsModule returns a module _codecs with the one function of
-// Modules/_codecsmodule.c that the tests call, register(), which is
-// PyCodec_Register as in _codecs_register_impl, until orochi has the
-// module.
-func textioCodecsModule(ts *ThreadState) Value {
-	m := PyModule_New(ts, "_codecs")
-	if m.IsNULL() {
-		return NULL
-	}
-	if PyModule_AddFunctions(ts, m, []PyMethodDef{{
-		MlName: "register",
-		MlMeth: func(ts *ThreadState, module, search_function Value) Value {
-			if PyCodec_Register(ts, search_function) != 0 {
-				return NULL
-			}
-			return Py_None
-		},
-		MlFlags: METH_O,
-	}}) < 0 {
-		return NULL
-	}
-	return m
-}
-
-// textioK caches whether PyArg_ParseTuple has the 'K' format unit.
-var textioK struct {
-	once sync.Once
-	ok   bool
-}
-
-// textioRequireK skips the test unless PyArg_ParseTuple has the 'K'
-// format unit (getargs.go), which IncrementalNewlineDecoder's getstate()
-// and setstate() use, and so TextIOWrapper's tell() and seek() with
-// universal newlines; without it they raise SystemError.
-func textioRequireK(t *testing.T) {
-	t.Helper()
-	textioK.once.Do(func() {
-		out, _, _ := ioRunProgram(t, "import _io\nprint(_io.IncrementalNewlineDecoder(None, False).setstate((b'', 2)))\n")
-		textioK.ok = out == "None\n"
-	})
-	if !textioK.ok {
-		t.Skip("PyArg_ParseTuple has no 'K' format unit yet (getargs.go): IncrementalNewlineDecoder.setstate() raises SystemError")
-	}
+	checkSameAsCPython(t, ioPrelude+textioPrelude+src+"\nfinish()\n")
 }
 
 // TestTextIOBase compares _TextIOBase, whose methods raise
@@ -471,7 +358,7 @@ for name in ['detach', 'read', 'readline', 'write']:
     show(name, lambda: (m.__doc__, m.__text_signature__))
 for name in ['encoding', 'newlines', 'errors']:
     show(name + ' doc', lambda: B.__dict__[name].__doc__)
-show('names', lambda: sorted(k for k in B.__dict__ if k != '__module__'))
+show('names', lambda: sorted(B.__dict__))
 show('mro', lambda: B.__mro__)
 class Sub(B):
     pass
@@ -788,7 +675,6 @@ tshow('readline returns empty', lambda: next(t))
 // getstate(), which needs the 'K' format unit), and iteration, which
 // disables tell().
 func TestTextIOWrapperReadSeekable(t *testing.T) {
-	textioRequireK(t)
 	textioCheckProgram(t, "RW = W\n"+textioReadBody+`
 t = W(b'a\nb\nc')
 tshow('next', lambda: next(t))
@@ -888,7 +774,6 @@ for state in [[b'', 0], (b'',), ('s', 0), (b'', 'x'), (b'', 2**40), (b'', -3), (
 // universal newlines, whose IncrementalNewlineDecoder keeps a pending CR
 // in the cookies' flags.
 func TestTextIOWrapperSeekTellUniversal(t *testing.T) {
-	textioRequireK(t)
 	textioCheckProgram(t, `
 def cookies(t):
     r = []
@@ -1176,4 +1061,44 @@ tshow('dict', lambda: (setattr(t, 'x', 1), t.__dict__)[1])
 tshow('iter', lambda: iter(t) is t)
 tshow('enter', lambda: t.__enter__() is t)
 `)
+}
+
+// TestTextInitInsideRead runs __init__ of a TextIOWrapper with a stream that
+// cannot be read inside the read of its buffer.
+func TestTextInitInsideRead(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io
+class Raw(io.BytesIO):
+    todo = None
+    def _run(self):
+        f, self.todo = self.todo, None
+        if f:
+            f()
+    def read(self, *a):
+        self._run()
+        return super().read(*a)
+    def read1(self, *a):
+        self._run()
+        return super().read1(*a)
+class WriteOnly(io.BytesIO):
+    def readable(self):
+        return False
+for name, args in ('read', ()), ('read', (3,)), ('readline', ()), ('__next__', ()):
+    raw = Raw(b'abc\ndef')
+    f = io.TextIOWrapper(raw, 'utf-8')
+    raw.todo = lambda: f.__init__(WriteOnly(), 'utf-8')
+    try:
+        r = getattr(f, name)(*args)
+    except Exception as e:
+        r = type(e).__name__, str(e)
+    print(name, r)
+`)
+	want := `read ('UnsupportedOperation', 'not readable')
+read ('UnsupportedOperation', 'not readable')
+readline ('UnsupportedOperation', 'not readable')
+__next__ ('UnsupportedOperation', 'not readable')
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
 }

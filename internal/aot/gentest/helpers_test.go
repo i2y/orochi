@@ -22,12 +22,14 @@ import (
 	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
+	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 )
 
 // TestMain fixes the hash secret, as the tests of internal/vm do, and
 // gives the programs the standard library.
 func TestMain(m *testing.M) {
+	runtimefds.Free() // which package aotrt links
 	os.Setenv("PYTHONHASHSEED", "0")
 	lib, err := filepath.Abs(gentest.LibDir)
 	if err != nil {

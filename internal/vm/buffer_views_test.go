@@ -9,6 +9,7 @@ func TestViewsAsArguments(t *testing.T) {
 	checkSameAsCPython(t, `
 import array, mmap, io, sys, struct, binascii, base64, zlib, bz2, lzma, hashlib, hmac, marshal, pickle, re, codecs, os, socket, sqlite3, ssl, operator, random, uuid, gzip
 import xml.etree.ElementTree as ET, _codecs, quopri, tempfile, encodings.aliases, _operator, _hashlib
+from compression import zstd
 def views(data):
     # Each view has the bytes of data, with others before and after them in memory.
     pad = b'41'
@@ -144,7 +145,9 @@ for name, f in {
     'zdict': same(lambda v: (lambda c: c.compress(v) + c.flush())(zlib.compressobj(zdict=v)), lambda z: zlib.decompressobj(zdict=D).decompress(z)),
     'bz2': same(bz2.compress, bz2.decompress),
     'lzma': same(lambda v: lzma.compress(v, preset=0), lzma.decompress),
+    'zstd': same(zstd.compress, zstd.decompress),
     'gzip': same(gzip.compress, gzip.decompress),
+    'zstd dict': lambda v: zstd.ZstdDict(v, is_raw=True).dict_content,
     'md5': lambda v: hashlib.md5(v).hexdigest(),
     'sha512 update': lambda v: (lambda h: (h.update(v), h.hexdigest()))(hashlib.sha512()),
     'sha3': lambda v: hashlib.sha3_256(v).hexdigest(),
@@ -184,6 +187,9 @@ for name, f, data in (
     ('BZ2Decompressor', lambda v: (lambda d: (d.decompress(v, 5), d.decompress(b''), d.unused_data))(bz2.BZ2Decompressor()), bz2.compress(b'hello' * 9)),
     ('lzma.decompress', lzma.decompress, lzma.compress(b'hello' * 9)),
     ('LZMADecompressor', lambda v: (lambda d: (d.decompress(v, 5), d.decompress(b''), d.unused_data))(lzma.LZMADecompressor()), lzma.compress(b'hello' * 9)),
+    ('zstd.decompress', zstd.decompress, zstd.compress(b'hello' * 9)),
+    ('ZstdDecompressor', lambda v: (lambda d: (d.decompress(v, 5), d.decompress(b''), d.unused_data))(zstd.ZstdDecompressor()), zstd.compress(b'hello' * 9)),
+    ('zstd frame', lambda v: zstd.get_frame_info(v), zstd.compress(b'hello' * 9)),
     ('compile', lambda v: eval(compile(v, 'f', 'eval')), b'1 + 2 #'),
     ('eval', eval, b'7 * 6'),
     ('exec', lambda v: (lambda d: (exec(v, d), d['x']))({}), b'x = 5\n'),
@@ -205,6 +211,7 @@ for name, f, data in (
 func TestViewsAsTargets(t *testing.T) {
 	checkSameAsCPython(t, `
 import array, io, os, socket, struct, mmap, sqlite3, tempfile, zlib, ssl, hashlib, sys, random
+from compression import zstd
 def show(f, *a):
     try: return repr(f(*a))
     except Exception as e: return type(e).__name__ + ': ' + str(e)
@@ -231,6 +238,10 @@ def targets():
     yield b, memoryview(b)[8:3:-1]
     m = mmap.mmap(-1, 16); m[:10] = b'0123456789'
     yield m, memoryview(m)[2:6]
+def pipe_read(v):
+    r, w = os.pipe()
+    try: os.write(w, b'P' * 9); return os.readv(r, [v, v[:1]]) if v.contiguous and v.nbytes else None
+    finally: os.close(r); os.close(w)
 def file(f):
     def call(v):
         with tempfile.TemporaryFile() as t:
@@ -250,10 +261,12 @@ for name, f in {
     'BufferedRandom': lambda v: io.BufferedRandom(io.BytesIO(b'B' * 20)).readinto(v),
     'BufferedRWPair': lambda v: io.BufferedRWPair(Raw(), Raw()).readinto(v),
     'FileIO': file(lambda t, v: t.raw.readinto(v)),
+    'readv': pipe_read,
     'recv_into': pair(lambda s, v: s.recv_into(v)),
     'recv_into n': pair(lambda s, v: s.recv_into(v, 2)),
     'recvfrom_into': pair(lambda s, v: s.recvfrom_into(v)[0]),
     'recvmsg_into': pair(lambda s, v: s.recvmsg_into([v])[0]),
+    'preadv': file(lambda t, v: (t.flush(), os.preadv(t.fileno(), [v], 1))[1]),
     'pack_into': lambda v: struct.pack_into('4s', v, 0, b'pack'),
     'pack_into neg': lambda v: struct.pack_into('2s', v, -2, b'pk'),
     'pack_into past': lambda v: struct.pack_into('4s', v, 1, b'pack'),
@@ -300,8 +313,11 @@ for name, f in {
     'sendall': sent(lambda s, v: s.sendall(v)),
     'sendmsg': sent(lambda s, v: s.sendmsg([v, b'-', v])),
     'os.write': piped(os.write),
+    'writev': piped(lambda w, v: os.writev(w, [v, b'-', v])),
     'file.write': written(lambda t, v: t.write(v)),
     'raw.write': written(lambda t, v: t.raw.write(v)),
+    'pwrite': written(lambda t, v: os.pwrite(t.fileno(), v, 1)),
+    'pwritev': written(lambda t, v: os.pwritev(t.fileno(), [v, v], 1)),
     'buffered 1': buffered(1),
     'buffered 5': buffered(5),
     'buffered 100': buffered(100),

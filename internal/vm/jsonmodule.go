@@ -1,24 +1,18 @@
-// Translates Modules/_json.c of CPython 3.14.6: the built-in module _json,
+// Translates Modules/_json.c of CPython 3.15.3: the built-in module _json,
 // the accelerator of the json package: scanstring (json.decoder's
 // c_scanstring), encode_basestring and encode_basestring_ascii
 // (json.encoder's c_encode_basestring and c_encode_basestring_ascii), and
 // the types _json.Scanner (make_scanner, json.scanner's c_make_scanner)
 // and _json.Encoder (make_encoder, json.encoder's c_make_encoder). _json.c
-// has no Argument Clinic file in 3.14.6: it parses its arguments with
-// PyArg_ParseTuple and PyArg_ParseTupleAndKeywords.
+// has an Argument Clinic file (Modules/clinic/_json.c.h) for scanstring,
+// encode_basestring_ascii and encode_basestring in 3.15.3; the other
+// functions and the types parse their arguments with PyArg_ParseTuple and
+// PyArg_ParseTupleAndKeywords.
 //
 // orochi: how this differs from CPython:
-//   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromSpec, which orochi does
-//     not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__
-//     is not in their __dict__, and every _json module object of every
-//     interpreter has the same types. PyType_Ready makes a static type
-//     immutable (Py_TPFLAGS_IMMUTABLETYPE), so setting or deleting an
-//     attribute of _json.make_scanner or _json.make_encoder raises
-//     TypeError ("cannot set 'x' attribute of immutable type
-//     '_json.Scanner'"), which CPython's mutable heap types allow.
+//   - The types of the module are heap types per module object, made with
+//     PyType_FromModuleAndSpec from their specs, as in CPython, which makes
+//     them with PyType_FromSpec: Python code can set their attributes.
 //   - encoder_new compares the C function of a builtin function encoder
 //     (PyCFunction_GetFunction) with py_encode_basestring_ascii and
 //     py_encode_basestring to find its fast_encode. Go functions cannot be
@@ -27,15 +21,9 @@
 //     _json.encode_basestring_ascii and _json.encode_basestring points to
 //     (PyModule_FromDef keeps a pointer to the entry) and which are the
 //     only PyMethodDefs of those functions.
-//   - fast_encode and encoder_write_string are those of CPython's main
-//     branch, commit dec624e0afe6 (gh-135336), with the change of commit
-//     b7e1d51e6b07 (gh-148241) for subclasses of str: write_escaped_ascii
-//     and write_escaped_unicode write a string that needs no escape to the
-//     writer between its quotes, where 3.14 makes the escaped str and then
-//     writes it, which writes the same text. The text is the same in every
-//     case, no Python code is called (the characters of a subclass of str
-//     are read directly, as 3.14's ascii_escape_unicode and escape_unicode
-//     read them), and the errors are the same.
+//   - The characters of a subclass of str are read directly by
+//     write_escaped_ascii, write_escaped_unicode, ascii_escape_unicode and
+//     escape_unicode, as in C: no Python code is called for them.
 //   - PyLong_FromVoidPtr(obj), the key of obj in markers, is
 //     builtin_id_of(obj), the id() of obj, which is its address in orochi
 //     as in CPython (see bltinmodule.go).
@@ -44,13 +32,8 @@
 //     PyErr_SetObject takes the exception as a *TypeObject in orochi, so
 //     raise_errmsg raises _PyErr_SetObject's SystemError itself for a
 //     JSONDecodeError that is not a type (as _PyErr_SetNoneValue does in
-//     ceval_gil.go). Like C, raise_errmsg imports json.decoder: while
-//     orochi cannot import Lib/json (it has no importer of source files
-//     yet), the import fails unless sys.modules has json and json.decoder
-//     (PyImport_Import imports the package json too), and the error of the
-//     import (ModuleNotFoundError: No module named 'json') is raised in
-//     place of JSONDecodeError, which is what C does when the import fails.
-//   - _Py_EnterRecursiveCall counts calls (ceval.go), where CPython 3.14
+//     ceval_gil.go).
+//   - _Py_EnterRecursiveCall counts calls (ceval.go), where CPython
 //     measures the C stack: a document or an object nested too deep raises
 //     RecursionError at another depth, with the message "maximum recursion
 //     depth exceeded while decoding a JSON array from a unicode string"
@@ -81,6 +64,8 @@
 //     (callTupleDict).
 package vm
 
+import "unsafe"
+
 /* JSON accelerator C extensor: _json module.
  *
  * It is built as a built-in module (Py_BUILD_CORE_BUILTIN define) on Windows
@@ -94,6 +79,7 @@ type PyScannerObject struct {
 	strict            int8 // signed char
 	object_hook       Value
 	object_pairs_hook Value
+	array_hook        Value
 	parse_float       Value
 	parse_int         Value
 	parse_constant    Value
@@ -119,6 +105,7 @@ var json_scanner_members = []PyMemberDef{
 	jsonCharBoolMember("strict", func(s *PyScannerObject) *int8 { return &s.strict }, "strict"),
 	readonlyMember(objectMember("object_hook", func(s *PyScannerObject) *Value { return &s.object_hook }, "object_hook")),
 	readonlyMember(objectMember("object_pairs_hook", func(s *PyScannerObject) *Value { return &s.object_pairs_hook }, "")),
+	readonlyMember(objectMember("array_hook", func(s *PyScannerObject) *Value { return &s.array_hook }, "")),
 	readonlyMember(objectMember("parse_float", func(s *PyScannerObject) *Value { return &s.parse_float }, "parse_float")),
 	readonlyMember(objectMember("parse_int", func(s *PyScannerObject) *Value { return &s.parse_int }, "parse_int")),
 	readonlyMember(objectMember("parse_constant", func(s *PyScannerObject) *Value { return &s.parse_constant }, "parse_constant")),
@@ -160,6 +147,26 @@ func S_CHAR(c rune) bool { return c >= ' ' && c <= '~' && c != '\\' && c != '"' 
 
 // IS_WHITESPACE reports whether c is whitespace in JSON.
 func IS_WHITESPACE(c rune) bool { return (c == ' ') || (c == '\t') || (c == '\n') || (c == '\r') }
+
+// jsonPlainRun returns the index of the first of the 1-byte characters of
+// input, from i on in steps of eight, where the next eight are not all
+// ASCII characters that a JSON string has as they are.
+//
+// orochi: it is S_CHAR for eight characters at once, which the loops below
+// use to skip or copy a run of them.
+func jsonPlainRun(input string, i int) int {
+	const ones = 0x0101010101010101
+	for ; i+8 <= len(input); i += 8 {
+		w := *(*uint64)(unsafe.Add(unsafe.Pointer(unsafe.StringData(input)), i))
+		// The top bit of a byte of these is set for a character over 127,
+		// below ' ', '"', '\\' and 127, and in no other case for the lowest
+		// of them.
+		if (w|(w-' '*ones)|((w^'"'*ones)-ones)|((w^'\\'*ones)-ones)|(w+ones))&(0x80*ones) != 0 {
+			break
+		}
+	}
+	return i
+}
 
 // ascii_escape_unichar writes the escape of c into output from chars on and
 // returns the index after it.
@@ -217,6 +224,14 @@ func ascii_escape_size(ts *ThreadState, input string, kind int, input_chars int)
 
 	/* Compute the output size */
 	for i, output_size = 0, 2; i < input_chars; i++ {
+		if kind == PyUnicode_1BYTE_KIND && i&7 == 0 {
+			run := jsonPlainRun(input, i)
+			output_size += run - i
+			i = run
+			if i == input_chars {
+				break
+			}
+		}
 		c := PyUnicode_READ(kind, input, i)
 		var d int
 		if S_CHAR(c) {
@@ -262,6 +277,14 @@ func ascii_escape_unicode_and_size(ts *ThreadState, input string, kind int, inpu
 	output[chars] = '"'
 	chars++
 	for i = 0; i < input_chars; i++ {
+		if kind == PyUnicode_1BYTE_KIND && i&7 == 0 {
+			run := jsonPlainRun(input, i)
+			chars += copy(output[chars:], input[i:run])
+			i = run
+			if i == input_chars {
+				break
+			}
+		}
 		c := PyUnicode_READ(kind, input, i)
 		if S_CHAR(c) {
 			output[chars] = byte(c)
@@ -334,22 +357,41 @@ func write_escaped_ascii(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) 
 // code points of input, of kind kind, in double quotes, or -1 with an
 // exception set.
 func escape_size(ts *ThreadState, input string, kind int, input_chars int) int {
+	switch kind {
+	case PyUnicode_1BYTE_KIND:
+		return escape_size_ucs(ts, input, ucsSlice[uint8](input))
+	case PyUnicode_2BYTE_KIND:
+		return escape_size_ucs(ts, input, ucsSlice[uint16](input))
+	}
+	return escape_size_ucs(ts, input, ucsSlice[uint32](input))
+}
+
+// escape_size_ucs is escape_size for the code units chars of input.
+func escape_size_ucs[T ucs](ts *ThreadState, input string, chars []T) int {
 	var i int
 	var output_size int
 
 	/* Compute the output size */
-	for i, output_size = 0, 2; i < input_chars; i++ {
-		c := PyUnicode_READ(kind, input, i)
-		var d int
-		switch c {
-		case '\\', '"', '\b', '\f',
-			'\n', '\r', '\t':
-			d = 2
-		default:
-			if c <= 0x1f {
-				d = 6
-			} else {
-				d = 1
+	for i, output_size = 0, 2; i < len(chars); i++ {
+		if unsafe.Sizeof(chars[0]) == 1 && i&7 == 0 {
+			run := jsonPlainRun(input, i)
+			output_size += run - i
+			i = run
+			if i == len(chars) {
+				break
+			}
+		}
+		c := rune(chars[i])
+		d := 1
+		if c <= '\\' {
+			switch c {
+			case '\\', '"', '\b', '\f',
+				'\n', '\r', '\t':
+				d = 2
+			default:
+				if c <= 0x1f {
+					d = 6
+				}
 			}
 		}
 		if output_size > maxSsize-d {
@@ -377,13 +419,13 @@ func escape_unicode_and_size(ts *ThreadState, input string, kind int, maxchar ru
 
 	if kind == PyUnicode_1BYTE_KIND {
 		output := PyUnicode_1BYTE_DATA(rval)
-		ENCODE_OUTPUT(output, kind, input, input_chars)
+		ENCODE_OUTPUT(output, input)
 	} else if kind == PyUnicode_2BYTE_KIND {
 		output := PyUnicode_2BYTE_DATA(rval)
-		ENCODE_OUTPUT(output, kind, input, input_chars)
+		ENCODE_OUTPUT(output, input)
 	} else {
 		output := PyUnicode_4BYTE_DATA(rval)
-		ENCODE_OUTPUT(output, kind, input, input_chars)
+		ENCODE_OUTPUT(output, input)
 	}
 
 	return rval.value()
@@ -442,17 +484,30 @@ func write_escaped_unicode(ts *ThreadState, writer *PyUnicodeWriter, pystr Value
 }
 
 // ENCODE_OUTPUT is the macro of escape_unicode: it writes the JSON string
-// of the input_chars code points of input, of kind kind, into output.
-func ENCODE_OUTPUT[T ucs](output []T, kind int, input string, input_chars int) {
-	var i, chars int
+// of the code points of input, which has the kind of output, into output.
+func ENCODE_OUTPUT[T ucs](output []T, input string) {
+	var chars int
+	in := ucsSlice[T](input)
+	if len(output) == len(in)+2 {
+		// orochi: no character needs an escape.
+		output[0] = '"'
+		copy(output[1:], in)
+		output[len(in)+1] = '"'
+		return
+	}
 	put := func(c rune) { // output[chars++] = c
 		output[chars] = T(c)
 		chars++
 	}
 	chars = 0
 	put('"')
-	for i = 0; i < input_chars; i++ {
-		c := PyUnicode_READ(kind, input, i)
+	for _, u := range in {
+		c := rune(u)
+		if c > '\\' {
+			output[chars] = u
+			chars++
+			continue
+		}
 		switch c {
 		case '\\':
 			put('\\')
@@ -697,7 +752,7 @@ func scanstring_unicode(ts *ThreadState, pystr Value, end int, strict int, next_
 			c = 0
 			next++
 			end = next + 4
-			if end >= len {
+			if end > len {
 				raise_errmsg(ts, "Invalid \\uXXXX escape", pystr, next-1)
 				goto bail
 			}
@@ -767,76 +822,129 @@ bail:
 	return NULL
 }
 
-const pydoc_scanstring = "scanstring(string, end, strict=True) -> (string, end)\n" +
-	"\n" +
-	"Scan the string s for a JSON string. End is the index of the\n" +
-	"character in s after the quote that started the JSON string.\n" +
-	"Unescapes all valid JSON string escape sequences and raises ValueError\n" +
-	"on attempt to decode an invalid string. If strict is False then literal\n" +
-	"control characters are allowed in the string.\n" +
-	"\n" +
-	"Returns a tuple of the decoded string and the index of the character in s\n" +
-	"after the end quote."
+/*[clinic input]
+_json.scanstring as py_scanstring
+    pystr: unicode
+    end: Py_ssize_t
+    strict: bool = True
+    /
+*/
 
-// py_scanstring is _json.scanstring(string, end, strict=True).
-func py_scanstring(ts *ThreadState, self Value, args *TupleObject) Value {
+const py_scanstring__doc__ = "scanstring($module, pystr, end, strict=True, /)\n" +
+	"--\n" +
+	"\n" +
+	"Scan the string s for a JSON string.\n" +
+	"\n" +
+	"End is the index of the character in s after the quote that started the\n" +
+	"JSON string. Unescapes all valid JSON string escape sequences and raises\n" +
+	"ValueError on attempt to decode an invalid string. If strict is False\n" +
+	"then literal control characters are allowed in the string.\n" +
+	"\n" +
+	"Returns a tuple of the decoded string and the index of the character in\n" +
+	"s after the end quote."
+
+// py_scanstring is the parsing of _json.scanstring's arguments that
+// Argument Clinic generates.
+func py_scanstring(ts *ThreadState, module Value, args []Value) Value {
+	return_value := NULL
+	nargs := len(args)
 	var pystr Value
-	var rval Value
 	var end int
-	next_end := -1
 	strict := 1
-	if !PyArg_ParseTuple(ts, args, "On|p:scanstring", &pystr, &end, &strict) {
-		return NULL
+
+	if !_PyArg_CheckPositional(ts, "scanstring", nargs, 2, 3) {
+		goto exit
 	}
-	if PyUnicode_Check(pystr) {
-		rval = scanstring_unicode(ts, pystr, end, strict, &next_end)
-	} else {
-		PyErr_Format(ts, PyExc_TypeError,
-			"first argument must be a string, not %.80s",
-			Py_TYPE(pystr).TpName)
-		return NULL
+	if !PyUnicode_Check(args[0]) {
+		_PyArg_BadArgument(ts, "scanstring", "argument 1", "str", args[0])
+		goto exit
 	}
+	pystr = args[0]
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[1])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		end = ival
+	}
+	if nargs < 3 {
+		goto skip_optional
+	}
+	strict = PyObject_IsTrue(ts, args[2])
+	if strict < 0 {
+		goto exit
+	}
+skip_optional:
+	return_value = py_scanstring_impl(ts, module, pystr, end, strict)
+
+exit:
+	return return_value
+}
+
+// py_scanstring_impl is _json.scanstring's implementation.
+func py_scanstring_impl(ts *ThreadState, module, pystr Value, end int, strict int) Value {
+	next_end := -1
+	rval := scanstring_unicode(ts, pystr, end, strict, &next_end)
 	return _build_rval_index_tuple(rval, next_end)
 }
 
-const pydoc_encode_basestring_ascii = "encode_basestring_ascii(string) -> string\n" +
+const py_encode_basestring_ascii__doc__ = "encode_basestring_ascii($module, pystr, /)\n" +
+	"--\n" +
 	"\n" +
 	"Return an ASCII-only JSON representation of a Python string"
 
-// py_encode_basestring_ascii is _json.encode_basestring_ascii(string).
-func py_encode_basestring_ascii(ts *ThreadState, self Value, pystr Value) Value {
-	var rval Value
-	/* Return an ASCII-only JSON representation of a Python string */
-	/* METH_O */
-	if PyUnicode_Check(pystr) {
-		rval = ascii_escape_unicode(ts, pystr)
-	} else {
-		PyErr_Format(ts, PyExc_TypeError,
-			"first argument must be a string, not %.80s",
-			Py_TYPE(pystr).TpName)
-		return NULL
+// py_encode_basestring_ascii is the parsing of
+// _json.encode_basestring_ascii's argument that Argument Clinic generates.
+func py_encode_basestring_ascii(ts *ThreadState, module Value, arg Value) Value {
+	return_value := NULL
+	var pystr Value
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "encode_basestring_ascii", "argument", "str", arg)
+		goto exit
 	}
-	return rval
+	pystr = arg
+	return_value = py_encode_basestring_ascii_impl(ts, module, pystr)
+
+exit:
+	return return_value
 }
 
-const pydoc_encode_basestring = "encode_basestring(string) -> string\n" +
+// py_encode_basestring_ascii_impl is _json.encode_basestring_ascii's
+// implementation.
+func py_encode_basestring_ascii_impl(ts *ThreadState, module, pystr Value) Value {
+	return ascii_escape_unicode(ts, pystr)
+}
+
+const py_encode_basestring__doc__ = "encode_basestring($module, pystr, /)\n" +
+	"--\n" +
 	"\n" +
 	"Return a JSON representation of a Python string"
 
-// py_encode_basestring is _json.encode_basestring(string).
-func py_encode_basestring(ts *ThreadState, self Value, pystr Value) Value {
-	var rval Value
-	/* Return a JSON representation of a Python string */
-	/* METH_O */
-	if PyUnicode_Check(pystr) {
-		rval = escape_unicode(ts, pystr)
-	} else {
-		PyErr_Format(ts, PyExc_TypeError,
-			"first argument must be a string, not %.80s",
-			Py_TYPE(pystr).TpName)
-		return NULL
+// py_encode_basestring is the parsing of _json.encode_basestring's
+// argument that Argument Clinic generates.
+func py_encode_basestring(ts *ThreadState, module Value, arg Value) Value {
+	return_value := NULL
+	var pystr Value
+
+	if !PyUnicode_Check(arg) {
+		_PyArg_BadArgument(ts, "encode_basestring", "argument", "str", arg)
+		goto exit
 	}
-	return rval
+	pystr = arg
+	return_value = py_encode_basestring_impl(ts, module, pystr)
+
+exit:
+	return return_value
+}
+
+// py_encode_basestring_impl is _json.encode_basestring's implementation.
+func py_encode_basestring_impl(ts *ThreadState, module, pystr Value) Value {
+	return escape_unicode(ts, pystr)
 }
 
 // _parse_object_unicode returns the JSON object of pystr whose opening
@@ -1063,6 +1171,11 @@ func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo Value, pystr
 		goto bail
 	}
 	*next_idx_ptr = idx + 1
+	/* if array_hook is not None: return array_hook(rval) */
+	if !Is(s.array_hook, Py_None) {
+		val = PyObject_CallOneArg(ts, s.array_hook, rval)
+		return val
+	}
 	return rval
 bail:
 	return NULL
@@ -1404,6 +1517,10 @@ func scanner_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Di
 	if s.object_pairs_hook.IsNULL() {
 		goto bail
 	}
+	s.array_hook = PyObject_GetAttrString(ts, ctx, "array_hook")
+	if s.array_hook.IsNULL() {
+		goto bail
+	}
 	s.parse_float = PyObject_GetAttrString(ts, ctx, "parse_float")
 	if s.parse_float.IsNULL() {
 		goto bail
@@ -1425,9 +1542,19 @@ bail:
 
 const scanner_doc = "JSON scanner object"
 
-// PyScannerType is _json.Scanner (C's PyScannerType_slots and
-// PyScannerType_spec; orochi: a static type, see the header and init).
-var PyScannerType TypeObject
+// PyScannerType_spec is the spec of _json.Scanner.
+var PyScannerType_spec = PyType_Spec{
+	name:      "_json.Scanner",
+	basicsize: 72, // sizeof(PyScannerObject)
+	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+	slots: func(t *TypeObject) {
+		t.TpDoc = scanner_doc
+		t.TpCall = scanner_tp_call
+		t.TpMembers = json_scanner_members
+		t.TpNew = scanner_new
+	},
+	layout: layoutOf[PyScannerObject](0),
+}
 
 // encoder_new is make_encoder(markers, default, encoder, indent,
 // key_separator, item_separator, sort_keys, skipkeys, allow_nan).
@@ -1668,8 +1795,10 @@ func encoder_write_string(ts *ThreadState, s *PyEncoderObject, writer *PyUnicode
 
 // _steal_accumulate writes stolen to writer.
 func _steal_accumulate(ts *ThreadState, writer *PyUnicodeWriter, stolen Value) int {
-	/* Append stolen and then decrement its reference count */
-	rval := PyUnicodeWriter_WriteStr(ts, writer, stolen)
+	/* Append stolen and then decrement its reference count.
+	   gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
+	   on str subclasses. */
+	rval := _PyUnicodeWriter_WriteStr(ts, writer, asStr(stolen))
 	return rval
 }
 
@@ -1712,7 +1841,7 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 		rv = encoder_listencode_list(ts, s, writer, obj, indent_level, indent_cache)
 		_Py_LeaveRecursiveCall(ts)
 		return rv
-	} else if PyDict_Check(obj) {
+	} else if PyAnyDict_Check(obj) {
 		if _Py_CheckVisit(ts) || _Py_EnterRecursiveCallTstate(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
@@ -1802,7 +1931,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 			}
 		}
 	} else {
-		if PyUnicodeWriter_WriteStr(ts, writer, item_separator) < 0 {
+		if _PyUnicodeWriter_WriteStr(ts, writer, asStr(item_separator)) < 0 {
 			return -1
 		}
 	}
@@ -1812,7 +1941,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 	if rv < 0 {
 		return -1
 	}
-	if PyUnicodeWriter_WriteStr(ts, writer, s.key_separator) < 0 {
+	if _PyUnicodeWriter_WriteStr(ts, writer, asStr(s.key_separator)) < 0 {
 		return -1
 	}
 	if encoder_listencode_obj(ts, s, writer, value, indent_level, indent_cache) < 0 {
@@ -1833,7 +1962,10 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 	first := true
 	var separator Value
 
-	if PyDict_GET_SIZE(asDict(dct)) == 0 {
+	// Only take the fast path for exact dicts: a subclass may keep its
+	// contents outside the dict storage, so PyDict_GET_SIZE could be 0 while
+	// the mapping is non-empty (gh-110941).
+	if PyAnyDict_CheckExact(dct) && PyDict_GET_SIZE(asDict(dct)) == 0 {
 		/* Fast path */
 		return PyUnicodeWriter_WriteASCII(ts, writer, "{}")
 	}
@@ -1869,7 +2001,7 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		}
 	}
 
-	if s.sort_keys != 0 || !PyDict_CheckExact(dct) {
+	if s.sort_keys != 0 || !PyAnyDict_CheckExact(dct) {
 		items = PyMapping_Items(ts, dct)
 		if items.IsNULL() || (s.sort_keys != 0 && PyList_Sort(ts, items) < 0) {
 			goto bail
@@ -1940,7 +2072,7 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 	var separator Value
 
 	ident = NULL
-	s_fast = PySequence_Fast(ts, seq, "_iterencode_list needs a sequence")
+	s_fast = PySequence_Fast(ts, seq, "encoder_listencode_list needs a sequence")
 	if s_fast.IsNULL() {
 		return -1
 	}
@@ -1986,7 +2118,7 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		// gh-142831: encoder_listencode_obj() can invoke user code
 		// that mutates the sequence, invalidating this borrowed ref.
 		if i != 0 {
-			if PyUnicodeWriter_WriteStr(ts, writer, separator) < 0 {
+			if _PyUnicodeWriter_WriteStr(ts, writer, asStr(separator)) < 0 {
 				goto bail
 			}
 		}
@@ -2020,24 +2152,34 @@ bail:
 
 const encoder_doc = "Encoder(markers, default, encoder, indent, key_separator, item_separator, sort_keys, skipkeys, allow_nan)"
 
-// PyEncoderType is _json.Encoder (C's PyEncoderType_slots and
-// PyEncoderType_spec; orochi: a static type, see the header and init).
-var PyEncoderType TypeObject
+// PyEncoderType_spec is the spec of _json.Encoder.
+var PyEncoderType_spec = PyType_Spec{
+	name:      "_json.Encoder",
+	basicsize: 80, // sizeof(PyEncoderObject)
+	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+	slots: func(t *TypeObject) {
+		t.TpDoc = encoder_doc
+		t.TpCall = encoder_tp_call
+		t.TpMembers = encoder_members
+		t.TpNew = encoder_new
+	},
+	layout: layoutOf[PyEncoderObject](0),
+}
 
 // speedups_methods are the functions of the _json module.
 var speedups_methods = []PyMethodDef{
 	{MlName: "encode_basestring_ascii",
 		MlMeth:  methO(py_encode_basestring_ascii),
 		MlFlags: METH_O,
-		MlDoc:   pydoc_encode_basestring_ascii},
+		MlDoc:   py_encode_basestring_ascii__doc__},
 	{MlName: "encode_basestring",
 		MlMeth:  methO(py_encode_basestring),
 		MlFlags: METH_O,
-		MlDoc:   pydoc_encode_basestring},
+		MlDoc:   py_encode_basestring__doc__},
 	{MlName: "scanstring",
-		MlMeth:  methVarargs(py_scanstring),
-		MlFlags: METH_VARARGS,
-		MlDoc:   pydoc_scanstring},
+		MlMeth:  methFastcall(py_scanstring),
+		MlFlags: METH_FASTCALL,
+		MlDoc:   py_scanstring__doc__},
 }
 
 // json_module_doc is C's module_doc (orochi: see the header).
@@ -2045,14 +2187,13 @@ const json_module_doc = "json speedups\n"
 
 // _json_exec adds the types make_scanner and make_encoder to the module.
 func _json_exec(ts *ThreadState, module Value) int {
-	// orochi: PyType_FromSpec(&PyScannerType_spec) and
-	// PyType_FromSpec(&PyEncoderType_spec) are the static types (see the
-	// header).
-	if PyModule_Add(ts, module, "make_scanner", typeValue(&PyScannerType)) < 0 {
+	PyScannerType := PyType_FromModuleAndSpec(ts, NULL, &PyScannerType_spec, nil)
+	if PyScannerType == nil || PyModule_Add(ts, module, "make_scanner", typeValue(PyScannerType)) < 0 {
 		return -1
 	}
 
-	if PyModule_Add(ts, module, "make_encoder", typeValue(&PyEncoderType)) < 0 {
+	PyEncoderType := PyType_FromModuleAndSpec(ts, NULL, &PyEncoderType_spec, nil)
+	if PyEncoderType == nil || PyModule_Add(ts, module, "make_encoder", typeValue(PyEncoderType)) < 0 {
 		return -1
 	}
 
@@ -2075,34 +2216,6 @@ func PyInit__json(ts *ThreadState) Value {
 }
 
 func init() {
-	// PyScannerType_slots and PyScannerType_spec.
-	PyScannerType = TypeObject{
-		TpName:      "_json.Scanner",
-		TpBasicsize: 64, // sizeof(PyScannerObject)
-		TpDoc:       scanner_doc,
-		// Py_tp_dealloc, Py_tp_traverse and Py_tp_clear: see the header.
-		TpCall:    scanner_tp_call,
-		TpMembers: json_scanner_members,
-		TpNew:     scanner_new,
-		TpFlags:   Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		layout:    layoutOf[PyScannerObject](0),
-	}
-
-	// PyEncoderType_slots and PyEncoderType_spec.
-	PyEncoderType = TypeObject{
-		TpName:      "_json.Encoder",
-		TpBasicsize: 80, // sizeof(PyEncoderObject)
-		TpDoc:       encoder_doc,
-		// Py_tp_dealloc, Py_tp_traverse and Py_tp_clear: see the header.
-		TpCall:    encoder_tp_call,
-		TpMembers: encoder_members,
-		TpNew:     encoder_new,
-		TpFlags:   Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		layout:    layoutOf[PyEncoderObject](0),
-	}
-
-	registerStaticType(&PyScannerType)
-	registerStaticType(&PyEncoderType)
 
 	PyImport_AppendInittab("_json", PyInit__json)
 }

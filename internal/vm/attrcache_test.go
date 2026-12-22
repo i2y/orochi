@@ -377,6 +377,8 @@ print('code replaced', read_m())
 def complex_code(self, key, extra=None):
     return ('complex', key, extra)
 MutCode.__dict__['__getitem__'].__code__ = complex_code.__code__
+show('without the default', read_m)
+MutCode.__dict__['__getitem__'].__defaults__ = (None,)
 print('complex code still correct', read_m())
 
 class Raises:
@@ -490,8 +492,8 @@ warm(read_x)
 print('initial', read_x())
 p.hidden = 8
 print('state visible', read_x())
-p.x = 20
-print('setter still works', read_x())
+show('no setter', lambda: setattr(p, 'x', 20))
+print('after the error', read_x())
 class Sub(P):
     pass
 sub = Sub()
@@ -522,6 +524,8 @@ print('code replaced', read_cm())
 def complex_code(self, extra=None):
     return 'complex'
 CodeMut.__dict__['x'].fget.__code__ = complex_code.__code__
+show('without the default', read_cm)
+CodeMut.__dict__['x'].fget.__defaults__ = (None,)
 print('complex code still correct', read_cm())
 
 class Raises:

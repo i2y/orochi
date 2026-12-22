@@ -27,7 +27,7 @@ print(platform.python_version())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "3.14.6 (orochi " + v + ") [Go " + runtime.Version() + "]\norochi " + v + "\n3.14.6\n"
+	want := "3.15.3 (orochi " + v + ") [Go " + runtime.Version() + "]\norochi " + v + "\n3.15.3\n"
 	if got := strings.ReplaceAll(res.Stdout, "\r\n", "\n"); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

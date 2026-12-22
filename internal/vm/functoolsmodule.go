@@ -1,4 +1,4 @@
-// Translates Modules/_functoolsmodule.c of CPython 3.14.6 with
+// Translates Modules/_functoolsmodule.c of CPython 3.15.3 with
 // Modules/clinic/_functoolsmodule.c.h: the built-in module _functools,
 // which the functools module builds on: partial and the Placeholder
 // singleton, reduce, cmp_to_key (functools.KeyWrapper) and
@@ -6,20 +6,14 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE
-//     (and have the flags that PyType_Ready gives static types), their
-//     __dict__ has neither __module__ nor the __getattribute__,
-//     __setattr__ and __delattr__ wrappers of the Py_tp_getattro and
-//     Py_tp_setattro slots of partial and KeyWrapper (add_operators skips
-//     the slots of a static built-in type that equal its base's, as
-//     PyObject_GenericGetAttr and PyObject_GenericSetAttr equal object's),
-//     and every _functools module object of every interpreter has the same
-//     types. The Go names of the types are those that CPython gave its
-//     static types before they became heap types (partial_type,
-//     keyobject_type, lru_list_elem_type, lru_cache_type), and
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _functools module object of every
+//     interpreter has the same types. The Go names of the types are those
+//     that CPython gave its static types before they became heap types
+//     (partial_type, keyobject_type, lru_list_elem_type, lru_cache_type), and
 //     placeholder_type for _PlaceholderType, which came later.
 //   - The members __dictoffset__ and __weaklistoffset__ of partial and
 //     _lru_cache_wrapper, which PyType_FromMetaclass takes as tp_dictoffset
@@ -396,26 +390,17 @@ func partial_descr_get(ts *ThreadState, self, obj, type_ Value) Value {
 	return PyMethod_New(ts, self, obj)
 }
 
-/* Merging keyword arguments using the vectorcall convention is messy, so
- * if we would need to do that, we stop using vectorcall and fall back
- * to using partial_call() instead. */
-func partial_vectorcall_fallback(ts *ThreadState, pto *partialobject, args []Value, kwnames *TupleObject) Value {
-	pto.vectorcall = nil
-	// _PyObject_MakeTpCall(tstate, (PyObject *)pto, args, nargs, kwnames)
-	return callTupleDict(ts, partial_call, valueOf(pto), args, kwnames)
-}
-
 // partial_vectorcall is the vectorcall of a partial: pto.fn called with
 // the arguments of the partial, those of the call in its placeholders and
-// after them, and the keyword arguments of the call.
+// after them, and the keyword arguments of the partial merged with those
+// of the call. It works on the function, the arguments and the keywords
+// the partial holds when the call starts, as code run by a hash or an
+// equality of a keyword can change the partial (partial.__setstate__).
 func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	pto := partialobject_CAST(self)
 	nargs := builtinNargs(args, kwnames) // PyVectorcall_NARGS(nargsf)
 
-	/* pto->kw is mutable, so need to check every time */
-	if PyDict_GET_SIZE(asDict(pto.kw)) != 0 {
-		return partial_vectorcall_fallback(ts, pto, args, kwnames)
-	}
+	/* Placeholder check */
 	pto_phcount := pto.phcount
 	if nargs < pto_phcount {
 		PyErr_Format(ts, PyExc_TypeError,
@@ -424,69 +409,223 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 		return NULL
 	}
 
-	nargskw := nargs
-	if kwnames != nil {
-		nargskw += PyTuple_GET_SIZE(kwnames)
+	// orochi: a partial with keywords is called by a function of its own,
+	// whose stack is twice as large and whose variables the merge takes the
+	// addresses of: Go sets them all to zero in every call.
+	if PyDict_GET_SIZE(asDict(pto.kw)) != 0 {
+		return partial_vectorcall_merge(ts, pto, args, nargs, kwnames)
 	}
 
-	pto_args := asTuple(pto.args).ObItem // _PyTuple_ITEMS(pto->args)
-	pto_nargs := PyTuple_GET_SIZE(asTuple(pto.args))
-
-	// orochi: __setstate__ can make a partial object that calls itself. C
-	// has no check here and runs out of its stack; so would Go, which ends
-	// the process.
-	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
-		return NULL
-	}
+	partial_function := pto.fn
+	pto_args := asTuple(pto.args).ObItem // _PyTuple_ITEMS(partial_args)
+	pto_nargs := len(pto_args)
 
 	/* Fast path if we're called without arguments */
-	if nargskw == 0 {
-		ret := PyObject_Vectorcall(ts, pto.fn, pto_args, nil) // _PyObject_VectorcallTstate
+	if len(args) == 0 {
+		if partial_callee_recurses(partial_function) {
+			return PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
+		}
+		if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+			return NULL
+		}
+		ret := PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
 		_Py_LeaveRecursiveCall(ts)
 		return ret
 	}
 
-	/* Fast path using PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
-	 * positional argument */
+	/* Use PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
+	 * positional argument. */
 	// orochi: no counterpart (see the header): the general path below
 	// makes that call.
 
+	/* Allocate Stack */
 	// small_stack stays on the stack, as map_next's does: vectorcallStack
 	// copies it for a callee that might keep it.
 	var small_stack [_PY_FASTCALL_SMALL_STACK]Value
 	var stack []Value
-
-	tot_nargskw := pto_nargs + nargskw - pto_phcount
+	tot_nargskw := pto_nargs + len(args) - pto_phcount
 	if tot_nargskw <= len(small_stack) {
 		stack = small_stack[:tot_nargskw]
 	} else {
 		stack = make([]Value, tot_nargskw)
 	}
 
+	/* Copy Positionals to stack; if !pto_nkwds & nkwds, then simply append kw */
+	if pto_phcount != 0 {
+		partial_fill_placeholders(stack, pto_args, pto.placeholder, args)
+	} else {
+		copy(stack, pto_args)
+		copy(stack[pto_nargs:], args)
+	}
+
 	// tot_nargs, the number of positional arguments of the call, is
 	// len(stack) - len(kwnames) here (orochi: a vectorcall takes no
 	// count).
-	if pto_phcount != 0 {
-		j := 0 // New args index
-		for i := 0; i < pto_nargs; i++ {
-			if Is(pto_args[i], pto.placeholder) {
-				stack[i] = args[j]
-				j += 1
-			} else {
-				stack[i] = pto_args[i]
-			}
-		}
-		if nargskw > pto_phcount {
-			copy(stack[pto_nargs:], args[j:nargskw])
-		}
-	} else {
-		/* Copy to new stack, using borrowed references */
-		copy(stack, pto_args)
-		copy(stack[pto_nargs:], args[:nargskw])
+	if partial_callee_recurses(partial_function) {
+		return vectorcallStack(ts, partial_function, stack, kwnames) // _PyObject_VectorcallTstate
 	}
-	ret := vectorcallStack(ts, pto.fn, stack, kwnames) // _PyObject_VectorcallTstate
+	return partial_vectorcall_recursive(ts, partial_function, stack, kwnames)
+}
+
+// partial_callee_recurses reports whether a call of fn, the function of a
+// partial object, counts as a recursive call by itself, as a call of a Python
+// function or a builtin function does.
+//
+// orochi: __setstate__ can make a partial object that calls itself, through
+// other objects or not. C has no check in the calls of a partial object and
+// runs out of its stack; so would Go, which ends the process. The calls of
+// other functions than these two therefore count.
+func partial_callee_recurses(fn Value) bool {
+	return Py_IS_TYPE(fn, &PyFunction_Type) || Py_IS_TYPE(fn, &PyCFunction_Type)
+}
+
+// partial_vectorcall_recursive is vectorcallStack for a function that does
+// not count as a recursive call by itself.
+//
+//go:noinline
+func partial_vectorcall_recursive(ts *ThreadState, fn Value, stack []Value, kwnames *TupleObject) Value {
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+	ret := vectorcallStack(ts, fn, stack, kwnames) // _PyObject_VectorcallTstate
 	_Py_LeaveRecursiveCall(ts)
 	return ret
+}
+
+// partial_fill_placeholders copies pto_args to stack, with the first
+// arguments of args in the place of the placeholders, and the rest of args
+// after them.
+func partial_fill_placeholders(stack, pto_args []Value, placeholder Value, args []Value) {
+	j := 0 // New args index
+	for i := range pto_args {
+		if Is(pto_args[i], placeholder) {
+			stack[i] = args[j]
+			j += 1
+		} else {
+			stack[i] = pto_args[i]
+		}
+	}
+	/* Add remaining args from new_args */
+	copy(stack[len(pto_args):], args[j:])
+}
+
+// partial_vectorcall_merge is the part of partial_vectorcall for a partial
+// that has keywords, which it merges with those of the call. nargs is the
+// number of positional arguments in args.
+func partial_vectorcall_merge(ts *ThreadState, pto *partialobject, args []Value, nargs int, kwnames *TupleObject) Value {
+	partial_function := pto.fn
+	partial_args := pto.args
+	partial_keywords := pto.kw
+
+	pto_args := asTuple(partial_args).ObItem // _PyTuple_ITEMS(partial_args)
+	pto_nargs := PyTuple_GET_SIZE(asTuple(partial_args))
+	pto_nkwds := PyDict_GET_SIZE(asDict(partial_keywords))
+	pto_phcount := pto.phcount
+	nkwds := len(args) - nargs
+
+	/* Total sizes */
+	tot_nargs := pto_nargs + nargs - pto_phcount
+	tot_nkwds := pto_nkwds + nkwds
+	tot_nargskw := tot_nargs + tot_nkwds
+
+	var pto_kw_merged Value // pto_kw with duplicates merged (if any)
+	var tot_kwnames *TupleObject
+
+	/* Allocate Stack
+	 * Note, _PY_FASTCALL_SMALL_STACK is optimal for positional only
+	 * This case might have keyword arguments
+	 *  furthermore, it might use extra stack space for temporary key storage
+	 *  thus, double small_stack size is used. */
+	var small_stack [_PY_FASTCALL_SMALL_STACK * 2]Value
+	var stack []Value
+	// allocate additional space for temporary new keys
+	init_stack_size := tot_nargskw + nkwds
+	if init_stack_size <= len(small_stack) {
+		stack = small_stack[:init_stack_size]
+	} else {
+		stack = make([]Value, init_stack_size)
+	}
+
+	/* Copy keywords to stack */
+	/* stack is now         [<positionals>, <pto_kwds>, <kwds>, <kwds_keys>]
+	 * Will resize later to [<positionals>, <merged_kwds>] */
+	var key, val Value
+
+	/* Merge kw to pto_kw or add to tail (if not duplicate) */
+	n_tail := 0
+	for i := 0; i < nkwds; i++ {
+		key = PyTuple_GET_ITEM(kwnames, i)
+		val = args[nargs+i]
+		contains := PyDict_Contains(ts, partial_keywords, key)
+		if contains < 0 {
+			return NULL
+		} else if contains == 1 {
+			if pto_kw_merged.IsNULL() {
+				pto_kw_merged = PyDict_Copy(ts, partial_keywords)
+				if pto_kw_merged.IsNULL() {
+					return NULL
+				}
+			}
+			if PyDict_SetItem(ts, pto_kw_merged, key, val) < 0 {
+				return NULL
+			}
+		} else {
+			/* Copy keyword tail to stack */
+			stack[tot_nargs+pto_nkwds+n_tail] = val
+			stack[tot_nargskw+n_tail] = key
+			n_tail++
+		}
+	}
+	n_merges := nkwds - n_tail
+
+	/* Create total kwnames */
+	tot_kwnames = PyTuple_New(tot_nkwds - n_merges)
+	for i := 0; i < n_tail; i++ {
+		key = stack[tot_nargskw+i]
+		PyTuple_SET_ITEM(tot_kwnames, pto_nkwds+i, key)
+	}
+
+	/* Copy pto_keywords with overlapping call keywords merged
+	 * Note, tail is already coppied. */
+	pos, i := 0, 0
+	keyword_dict := partial_keywords
+	if n_merges != 0 {
+		keyword_dict = pto_kw_merged
+	}
+	for PyDict_Next(keyword_dict, &pos, &key, &val) {
+		// orochi: a hash or an equality of a keyword can have changed
+		// the keywords of the partial, and C writes past the stack
+		// then.
+		if i >= pto_nkwds {
+			break
+		}
+		PyTuple_SET_ITEM(tot_kwnames, i, key)
+		stack[tot_nargs+i] = val
+		i++
+	}
+	if i != pto_nkwds {
+		PyErr_SetString(ts, PyExc_RuntimeError, "dictionary changed size during iteration")
+		return NULL
+	}
+
+	/* orochi: the stack loses its keys here, as C's resize does. */
+	stack = stack[:tot_nargskw-n_merges]
+
+	/* Copy Positionals to stack */
+	if pto_phcount != 0 {
+		partial_fill_placeholders(stack, pto_args, pto.placeholder, args[:nargs])
+	} else {
+		copy(stack, pto_args)
+		copy(stack[pto_nargs:], args[:nargs])
+	}
+
+	// tot_nargs, the number of positional arguments of the call, is
+	// len(stack) - len(tot_kwnames) here (orochi: a vectorcall takes no
+	// count).
+	if partial_callee_recurses(partial_function) {
+		return vectorcallStack(ts, partial_function, stack, tot_kwnames) // _PyObject_VectorcallTstate
+	}
+	return partial_vectorcall_recursive(ts, partial_function, stack, tot_kwnames)
 }
 
 /* Set pto->vectorcall depending on the parameters of the partial object */
@@ -983,7 +1122,8 @@ Fail:
 	return NULL
 }
 
-const _functools_reduce__doc__ = "reduce($module, function, iterable, /, initial=<unrepresentable>)\n" +
+const _functools_reduce__doc__ = "reduce($module, function, iterable, /,\n" +
+	"       initial=functools._initial_missing)\n" +
 	"--\n" +
 	"\n" +
 	"Apply a function of two arguments cumulatively to the items of an iterable, from left to right.\n" +
@@ -1763,6 +1903,7 @@ func init() {
 	// placeholder_type_slots and placeholder_type_spec.
 	placeholder_type = TypeObject{
 		TpName:      "functools._PlaceholderType",
+		specSlots:   true,
 		TpBasicsize: 16, // sizeof(placeholderobject)
 		TpRepr:      placeholder_repr,
 		TpDoc:       placeholder_doc,
@@ -1775,6 +1916,7 @@ func init() {
 	// partial_type_slots and partial_type_spec.
 	partial_type = TypeObject{
 		TpName:           "functools.partial",
+		specSlots:        true,
 		TpBasicsize:      80, // sizeof(partialobject)
 		TpRepr:           partial_repr,
 		TpCall:           partial_tp_call,
@@ -1798,6 +1940,7 @@ func init() {
 	// keyobject_type_slots and keyobject_type_spec.
 	keyobject_type = TypeObject{
 		TpName:        "functools.KeyWrapper",
+		specSlots:     true,
 		TpBasicsize:   32, // sizeof(keyobject)
 		TpCall:        keyobject_tp_call,
 		TpGetattro:    PyObject_GenericGetAttr,
@@ -1812,6 +1955,7 @@ func init() {
 	// lru_list_elem_type_slots and lru_list_elem_type_spec.
 	lru_list_elem_type = TypeObject{
 		TpName:      "functools._lru_list_elem",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(lru_list_elem)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -1821,6 +1965,7 @@ func init() {
 	// lru_cache_type_slots and lru_cache_type_spec.
 	lru_cache_type = TypeObject{
 		TpName:           "functools._lru_cache_wrapper",
+		specSlots:        true,
 		TpBasicsize:      152, // sizeof(lru_cache_object)
 		TpCall:           lru_cache_tp_call,
 		TpDoc:            lru_cache_doc,

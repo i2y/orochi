@@ -273,3 +273,6 @@ func libc_codeset(name string) string {
 // platforms (pyport.h), where _Py_DecodeLocaleEx and encode_locale_ex with
 // current_locale 0 are UTF-8.
 func fs_encoding_is_utf8(ts *ThreadState) bool { return true }
+
+// run_locale_ctype is nil: the start-up decodes from UTF-8 too.
+func run_locale_ctype(runtime *_PyRuntimeState) *libc_ctype { return nil }

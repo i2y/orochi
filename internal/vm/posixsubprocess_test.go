@@ -110,9 +110,47 @@ for label, kw in [
 
 // TestPosixsubprocessDifferential compares subprocess, including its
 // error-pipe failures, timeouts, large pipes and asyncio's use of it,
-// with CPython 3.14.
+// with CPython 3.15.
 func TestPosixsubprocessDifferential(t *testing.T) {
 	checkSameAsCPython(t, subprocessTestProgram(cpython(t)))
+}
+
+// TestPosixsubprocessArgumentsBeforePreexec checks that wrong arguments of
+// fork_exec raise as in CPython when a preexec_fn is given too.
+func TestPosixsubprocessArgumentsBeforePreexec(t *testing.T) {
+	checkSameAsCPython(t, `import _posixsubprocess, sys
+class Z1:
+    def __len__(self):
+        return 1
+class Z2:
+    def __len__(self):
+        return sys.maxsize
+    def __getitem__(self, i):
+        return b'x'
+class Z3:
+    def __len__(self):
+        return 2**22
+    def __getitem__(self, i):
+        raise IndexError('no items')
+def t(args, execs, close=True, keep=(1, 2), cwd=5, env=6, gid=18, groups=19, uid=20):
+    try:
+        _posixsubprocess.fork_exec(args, execs, close, keep, cwd, env, 7, 8, 9, 10, 11, 12, 13, 14,
+                                   True, True, 17, gid, groups, uid, 21, lambda: None)
+    except Exception as e:
+        print(type(e).__name__, e)
+t(1, Z1())
+t(1, Z2())
+t([b'x'], [b'1'], env=Z2())
+t([b'x'], [b'1'], env=Z3())
+t(Z1(), [b'1'])
+t(1, [b'1'])
+t([b'x'], [b'1'], keep=(2, 1))
+t([b'x'], [b'1'])
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None)
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None, groups=['a'])
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None, groups=None, gid='a')
+t([b'x'], [b'1'], env=[b'a=b'], cwd=None, groups=None, gid=None, uid='a')
+`)
 }
 
 // TestPosixsubprocessLongSequence checks fork_exec with a sequence whose
@@ -189,4 +227,25 @@ except TypeError as e:
 `
 	// Every call here fails in the parent before a child is forked.
 	checkSameAsCPython(t, src)
+}
+
+// TestPosixsubprocessSignals compares the signal state of the programs
+// that subprocess starts: the actions and the mask of the caller, and no
+// pending signals.
+func TestPosixsubprocessSignals(t *testing.T) {
+	signalChildCheck()
+	perl := posixExecPerl(t)
+	checkSignalProgram(t, "program", posixExecSignalSetup+fmt.Sprintf(`
+import subprocess
+def probe(**kw):
+    print(subprocess.run([%q, '-e', %q], stdout=subprocess.PIPE, text=True, **kw).stdout)
+probe()
+probe(restore_signals=False)
+S.pthread_sigmask(S.SIG_SETMASK, [S.SIGINT, S.SIGTERM, S.SIGHUP])
+S.signal(S.SIGUSR2, S.SIG_DFL)
+probe()
+S.pthread_sigmask(S.SIG_SETMASK, [])
+S.signal(S.SIGHUP, S.SIG_DFL)
+probe()
+`, perl, posixExecSigprobe))
 }

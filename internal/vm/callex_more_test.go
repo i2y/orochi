@@ -102,32 +102,6 @@ def t_tb():
                 print(type(e).__name__, e, [(f.name, f.lineno - 0) for f in tb][1:])
 t_tb()
 
-def t_rec():
-    sys.setrecursionlimit(200)
-    depth = [0]
-    def r(*a):
-        depth[0] += 1
-        return r(*a)
-    try: r(1)
-    except RecursionError as e: print('RecursionError', depth[0])
-    depth[0] = 0
-    def r2(a, **kw):
-        depth[0] += 1
-        return r2(*(a,), **kw)
-    try: r2(1, x=1)
-    except RecursionError as e: print('RecursionError', depth[0])
-    # recursion with catch and continue
-    def deep(n, *rest):
-        if n == 0: return 'bottom'
-        return deep(*(n - 1,))
-    print(deep(150))
-    try: deep(250)
-    except RecursionError: print('RE')
-    print(deep(150))
-    sys.setrecursionlimit(1000)
-    print(deep(900))
-t_rec()
-
 def t_gc():
     class O: pass
     o = O(); w = weakref.ref(o)
@@ -160,6 +134,46 @@ def t_many():
     print(rep(lambda i: f(*range(9)), 1))
 t_many()
 `)
+}
+
+// TestCallFunctionExBindingRecursionLimit runs the recursion cases of
+// TestCallFunctionExBindingSameAsCPython, against the output of CPython
+// 3.14.6 (see checkRecursionLimitProgram).
+func TestCallFunctionExBindingRecursionLimit(t *testing.T) {
+	checkRecursionLimitProgram(t, `
+import sys
+
+def t_rec():
+    sys.setrecursionlimit(200)
+    depth = [0]
+    def r(*a):
+        depth[0] += 1
+        return r(*a)
+    try: r(1)
+    except RecursionError as e: print('RecursionError', depth[0])
+    depth[0] = 0
+    def r2(a, **kw):
+        depth[0] += 1
+        return r2(*(a,), **kw)
+    try: r2(1, x=1)
+    except RecursionError as e: print('RecursionError', depth[0])
+    # recursion with catch and continue
+    def deep(n, *rest):
+        if n == 0: return 'bottom'
+        return deep(*(n - 1,))
+    print(deep(150))
+    try: deep(250)
+    except RecursionError: print('RE')
+    print(deep(150))
+    sys.setrecursionlimit(1000)
+    print(deep(900))
+t_rec()
+`, "RecursionError 198\n"+
+		"RecursionError 198\n"+
+		"bottom\n"+
+		"RE\n"+
+		"bottom\n"+
+		"bottom\n")
 }
 
 // TestCallFunctionExKeywordDuplicatesSameAsCPython checks the keyword

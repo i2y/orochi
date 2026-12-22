@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// TestSandboxMmapFlags checks which flags of mmap.mmap and madvise a sandbox
-// lets through. A recorder takes the place of the system calls: no
+// TestSandboxMmapFlags checks which flags of mmap.mmap, madvise and flush a
+// sandbox lets through. A recorder takes the place of the system calls: no
 // value of the test reaches the kernel.
 func TestSandboxMmapFlags(t *testing.T) {
 	sb, err := NewSandbox(SandboxConfig{Read: []string{testStdlibDir, PREFIX}})
@@ -78,5 +78,7 @@ def call(f):
 		if flag := 1 << bit; flag > unix.PROT_READ|unix.PROT_WRITE|unix.PROT_EXEC {
 			check("mmap.mmap(-1, 4096, "+fmt.Sprint(private)+", prot=%d)", flag, false)
 		}
+		flag := 1 << bit
+		check("m.flush(flags=%d)", flag, flag&(unix.MS_SYNC|unix.MS_ASYNC|unix.MS_INVALIDATE) != 0)
 	}
 }

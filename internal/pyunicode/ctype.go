@@ -65,15 +65,3 @@ func ToUpperFull(r rune, res []rune) int { return _PyUnicode_ToUpperFull(r, res)
 // ToFoldedFull stores the full case folding of r in res
 // (_PyUnicode_ToFoldedFull).
 func ToFoldedFull(r rune, res []rune) int { return _PyUnicode_ToFoldedFull(r, res) }
-
-// GetName returns the name of the code point code, the getname of the
-// _PyUnicode_Name_CAPI (capi_getucname of Modules/unicodedata.c): with
-// withAliasAndSeq, the code points of the private use area that stand for
-// the aliases and the named sequences have their names too.
-func GetName(code rune, withAliasAndSeq bool) (string, bool) {
-	buffer := make([]byte, 256) // the char buffer[256] of PyCodec_NameReplaceErrors (NAME_MAXLEN)
-	if !capi_getucname(code, buffer, withAliasAndSeq) {
-		return "", false
-	}
-	return cString(buffer), true
-}

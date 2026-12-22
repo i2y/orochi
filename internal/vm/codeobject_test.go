@@ -5,7 +5,9 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"unsafe"
 
 	"github.com/i2y/orochi/internal/cpytest"
 )
@@ -379,7 +381,7 @@ func checkSameAsCPythonExcept(t *testing.T, differences map[string]struct{ got, 
 }
 
 // runWithArgs runs src as the -c command, with the command line options
-// args before it, with orochi and with CPython 3.14, and fails the test
+// args before it, with orochi and with CPython 3.15, and fails the test
 // when their output or exit status differ.
 func runWithArgs(t *testing.T, args []string, src string) {
 	t.Helper()
@@ -505,5 +507,176 @@ show('badnames', lambda: types.CodeType(*base[:8], ('x', 1), *base[9:]))
 show('badconsts', lambda: types.CodeType(*base[:7], [], *base[8:]))
 show('nlocals', lambda: types.CodeType(*base[:3], base[3] + 1, *base[4:]))
 show('keyword', lambda: types.CodeType(*base, x=1))
+`)
+}
+
+// TestCodeNoLnotabSameAsCPython checks that 3.15 has no co_lnotab (it is
+// removed from the getsets of code objects), and that the scripts that
+// _interpreters accepts, those whose code returns only None, are the same:
+// a "return", a "return None", a bare end, and the returns of a value.
+func TestCodeNoLnotabSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import warnings
+warnings.simplefilter("error")
+def f(): pass
+co = f.__code__
+print(hasattr(co, "co_lnotab"), "co_lnotab" in dir(co), "co_lnotab" in type(co).__dict__)
+try:
+    co.co_lnotab
+except AttributeError as e:
+    print(e)
+try:
+    co.replace(co_lnotab=b"")
+except TypeError as e:
+    print(e)
+
+from concurrent import interpreters
+interp = interpreters.create()
+def none0(): pass
+def none1(): return
+def none2(): return None
+def none3():
+    if len("a") > 5:
+        return None
+def val1(): return 1
+def val2():
+    if len("a") > 5:
+        return
+    return 2
+def val3(): return ()
+def raises(): raise ValueError
+for fn in (none0, none1, none2, none3, val1, val2, val3, raises):
+    try:
+        interp.exec(fn)
+    except BaseException as e:
+        print(fn.__name__, type(e).__name__, str(e).split("\n")[0])
+    else:
+        print(fn.__name__, "ok")
+`)
+}
+
+// TestCodeObjectSizeClass pins the size of PyCodeObject in a normal build to
+// the 384-byte size class of Go's allocator: a field that calls and
+// attribute reads do not use belongs behind a pointer (coLazy), not here.
+func TestCodeObjectSizeClass(t *testing.T) {
+	if framestressBuild {
+		t.Skip("the framestress build has more fields")
+	}
+	if n := unsafe.Sizeof(PyCodeObject{}); n > 384 {
+		t.Fatalf("PyCodeObject is %d bytes, want at most 384", n)
+	} else {
+		t.Logf("PyCodeObject is %d bytes", n)
+	}
+}
+
+// TestCodeLiveInFirstUseRace reaches the first use of the register liveness
+// of fresh code objects from many goroutines at once (under -race it fails
+// on an unsynchronized publish) and checks that all of them get the same
+// slice, so the computation ran once.
+func TestCodeLiveInFirstUseRace(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	co := marshalTestCompile(t, ts, "def f(a):\n    b = a + 1\n    return [b for _ in range(a)]\nx = f(2)\n", "<livein>")
+	var codes []*PyCodeObject
+	codePositionsWalk(co, func(c *PyCodeObject) { codes = append(codes, c) })
+	const workers = 16
+	for _, c := range codes {
+		if c.coLazy.Load() != nil {
+			t.Fatalf("%s: liveness made before its first use", c.coQualname.goString())
+		}
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		got := make([][][]uint64, workers)
+		for i := range got {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				got[i] = c.liveInRegisters()
+			}()
+		}
+		close(start)
+		wg.Wait()
+		for i := 1; i < workers; i++ {
+			if len(got[i]) != len(got[0]) || (len(got[0]) > 0 && &got[i][0] != &got[0][0]) {
+				t.Fatalf("%s: goroutine %d got another slice", c.coQualname.goString(), i)
+			}
+		}
+	}
+}
+
+// TestCodeTypeAttributes checks the kinds, the docstrings and the errors of the
+// attributes of code.
+func TestCodeTypeAttributes(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(f, *a, **k):
+    try:
+        print('ok', repr(f(*a, **k)))
+    except BaseException as e:
+        print(type(e).__name__, e)
+
+import types
+C = types.CodeType
+print(C.__text_signature__)
+print(repr(C.__doc__))
+print(sorted(C.__dict__))
+
+def f(a, b=1, *c):
+    d = 1
+    def g(): return a, d
+    return g
+c = f.__code__
+meth = C._varname_from_oparg
+print(meth.__text_signature__, repr(meth.__doc__))
+for k in ((0,), (1,), (), (1, 2), ('x',), (-1,), (99,), (2**31,), (2**70,), (1.5,), (True,)):
+    show(c._varname_from_oparg, *k)
+show(c._varname_from_oparg, oparg=1)
+show(c._varname_from_oparg, 1, oparg=1)
+show(c._varname_from_oparg, x=1)
+for n in ('co_code', 'co_varnames', 'co_cellvars', 'co_freevars', '_co_code_adaptive', 'co_consts', 'co_name'):
+    d = C.__dict__[n]
+    print(d, type(d).__name__, d.__doc__, d.__objclass__, d.__qualname__)
+    show(setattr, c, n, 1)
+    show(delattr, c, n)
+    show(lambda: type(d.__get__(c)))
+    show(d.__get__, 3)
+show(lambda: type(c.__sizeof__()))
+show(c.__sizeof__, 1)
+for co in (c, show.__code__, (lambda: 0).__code__, (lambda a: a + 1).__code__, (lambda a, b: a[b:1]).__code__):
+    print(co.__sizeof__() % 8, 0 <= co.__sizeof__() - object.__sizeof__(co) < 8)
+print(c.co_varnames, c.co_cellvars, c.co_freevars)
+`)
+}
+
+// TestCodeBranchesIterator checks the type of the iterator of
+// code.co_branches(). The offsets are orochi's own, so only their kinds and
+// number are compared.
+func TestCodeBranchesIterator(t *testing.T) {
+	checkSameAsCPython(t, `
+def f(a, b):
+    for x in a:
+        if x is None:
+            return b
+    if b:
+        return 1
+def g(): pass
+
+def show(f, *a):
+    try:
+        print('ok', f(*a))
+    except BaseException as e:
+        print(type(e).__name__, e)
+
+it = f.__code__.co_branches()
+T = type(it)
+print(T, T.__name__, T.__module__, T.__doc__, T.__bases__, iter(it) is it)
+print(sorted(T.__dict__), T.__basicsize__, hasattr(it, '__length_hint__'))
+print([(type(x), [type(y) for y in x]) for x in it])
+show(next, it)
+show(next, it)
+show(next, g.__code__.co_branches())
+show(T)
+show(T, f.__code__)
+show(lambda: type('S', (T,), {}).__mro__[1] is T)
+show(f.__code__.co_branches, 1)
 `)
 }

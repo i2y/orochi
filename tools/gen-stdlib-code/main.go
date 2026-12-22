@@ -6,8 +6,8 @@
 //     committed.
 //   - stdlib/bytecode/lib-pyc.zip holds their unchecked hash-based pyc files
 //     (PEP 552), named as the importer looks for them at optimization level
-//     0, such as json/__pycache__/__init__.orochi-314.pyc. The bytecode is
-//     orochi's, so the cache tag is orochi-314 rather than CPython's. git
+//     0, such as json/__pycache__/__init__.orochi-315.pyc. The bytecode is
+//     orochi's, so the cache tag is orochi-315 rather than CPython's. git
 //     ignores the file: only a release commit adds it (docs/go-api.md,
 //     "Making a release").
 //

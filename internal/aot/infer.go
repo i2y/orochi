@@ -2,10 +2,13 @@ package aot
 
 import (
 	"fmt"
+	"math/big"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
@@ -379,7 +382,6 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonCallShape, "a call with keyword arguments", bytecode.OpCallKw)
 	add(ReasonCallShape, "a call with * or ** arguments", bytecode.OpCallEx)
 	add(ReasonUnsupportedOp, "raise or assert", bytecode.OpRaise)
-	add(ReasonUnsupportedOp, "assert or a builtin constant", bytecode.OpLoadCommonConstant)
 	add(ReasonUnsupportedOp, "del of a local", bytecode.OpDeleteFast)
 	add(ReasonUnsupportedOp, "import", bytecode.OpImportName, bytecode.OpImportFrom)
 	add(ReasonUnsupportedOp, "@", bytecode.OpMatrixMultiply, bytecode.OpInplaceMatrixMultiply)
@@ -445,13 +447,28 @@ func (a *analysis) checkOpOnly(pc int) *rejection {
 			}
 			return a.reject(pc, ReasonNested, "the nested def %s (MakeFunction)", name)
 		}
+		for i := pc; i <= pc+2 && i < len(co.Instrs); i++ {
+			// The level and the names of an import are loaded before it.
+			if co.Instrs[i].Op == bytecode.OpImportName {
+				return a.reject(pc, ReasonUnsupportedOp, "an import statement (%s)", co.Instrs[i].Op)
+			}
+		}
 		r, ok := opRejection[ins.Op]
 		if !ok {
 			r = rejectedOp{ReasonUnsupportedOp, "an operation outside the supported set"}
 		}
 		return a.reject(pc, r.reason, "%s (%s)", r.what, ins.Op)
 	}
-	if ins.Flags != 0 {
+	flags := ins.Flags
+	switch ins.Op {
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		// These are for monitoring only.
+		flags &^= bytecode.InstrFlagJumpAfterTaken | bytecode.InstrFlagJumpAfterNotTaken
+	case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
+		bytecode.OpIs, bytecode.OpIsNot:
+		flags &^= bytecode.InstrFlagJumpAfter
+	}
+	if flags != 0 {
 		return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
 	}
 	if ins.Op == bytecode.OpIntrinsic1 && ins.C != intrinsicUnaryPositive {
@@ -460,14 +477,38 @@ func (a *analysis) checkOpOnly(pc int) *rejection {
 	return nil
 }
 
-// checkConst checks the constant of a LoadConst at pc.
+// loadedConst returns the constant that the instruction ins loads, when it
+// is a LoadConst or the LoadCommonConstant of a value (None, the empty
+// str, True, False or -1).
+func loadedConst(co *bytecode.Code, ins bytecode.Instr) (bytecode.Const, bool) {
+	switch ins.Op {
+	case bytecode.OpLoadConst:
+		return co.Consts[ins.B], true
+	case bytecode.OpLoadInt:
+		return bytecode.Const{Kind: bytecode.ConstInt, Int: int64(ins.B)}, true
+	case bytecode.OpLoadCommonConstant:
+		return bytecode.CommonConstantValue(ins.B)
+	}
+	return bytecode.Const{}, false
+}
+
+// checkConst checks the constant of a LoadConst or a LoadCommonConstant at
+// pc.
 func (a *analysis) checkConst(pc int) *rejection {
 	co := a.co
 	ins := co.Instrs[pc]
-	if ins.Op == bytecode.OpLoadConst {
-		switch c := co.Consts[ins.B]; {
+	if ins.Op == bytecode.OpLoadCommonConstant {
+		if _, ok := bytecode.CommonConstantValue(ins.B); !ok {
+			return a.reject(pc, ReasonUnsupportedOp, "assert or a builtin constant (%s)", ins.Op)
+		}
+	}
+	if c, ok := loadedConst(co, ins); ok {
+		switch {
 		case c.Kind == bytecode.ConstInt && c.Big == nil, c.Kind == bytecode.ConstFloat,
 			c.Kind == bytecode.ConstBool, c.Kind == bytecode.ConstNone:
+		case c.Kind == bytecode.ConstInt && !hasIntLiteral(reflect.ValueOf(a.cand.def.node), c.Big):
+			// The result of an operation of constants that the compiler
+			// folded: the load stops, as the operation would.
 		case c.Kind == bytecode.ConstStr, c.Kind == bytecode.ConstBytes:
 			return a.reject(pc, ReasonString, "the constant %s", constText(c))
 		case c.Kind == bytecode.ConstTuple, c.Kind == bytecode.ConstFrozenset:
@@ -477,6 +518,34 @@ func (a *analysis) checkConst(pc int) *rejection {
 		}
 	}
 	return nil
+}
+
+// hasIntLiteral reports whether the literal x is in the syntax tree node.
+func hasIntLiteral(node reflect.Value, x *big.Int) bool {
+	switch node.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if node.IsNil() {
+			return false
+		}
+		if k, ok := node.Interface().(*ast.Constant); ok {
+			v, ok := k.Value.(*big.Int)
+			return ok && v.Cmp(x) == 0
+		}
+		return hasIntLiteral(node.Elem(), x)
+	case reflect.Slice:
+		for i := range node.Len() {
+			if hasIntLiteral(node.Index(i), x) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range node.NumField() {
+			if hasIntLiteral(node.Field(i), x) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // cfgReachable marks the instructions that the control flow of co reaches
@@ -555,11 +624,19 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		res.result = t
 		next(out)
 
-	case bytecode.OpLoadConst:
+	case bytecode.OpLoadConst, bytecode.OpLoadInt, bytecode.OpLoadCommonConstant:
 		var t Type
-		switch c := co.Consts[ins.B]; c.Kind {
+		c, _ := loadedConst(co, ins)
+		switch c.Kind {
 		case bytecode.ConstInt:
 			t = TypeInt
+			if c.Big != nil {
+				// The compiled code always stops here, as the operation that
+				// the compiler folded into the constant would (checkConst). The code after
+				// it is typed as if it went on, so that the function and its
+				// callers have their types.
+				res.stops = []StopKind{StopIntOverflow}
+			}
 		case bytecode.ConstFloat:
 			t = TypeFloat
 		case bytecode.ConstBool:

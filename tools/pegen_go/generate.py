@@ -932,7 +932,7 @@ class GoParserGenerator(ParserGenerator, GrammarVisitor):
         self.print(f"func {node.name}_raw(p *Parser) {result_type} {{")
 
     def _should_memoize(self, node):
-        return node.memo and not node.left_recursive
+        return "memo" in node.flags and not node.left_recursive
 
     def _done(self, node, result_type, memoize):
         if memoize:

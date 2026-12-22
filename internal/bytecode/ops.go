@@ -19,7 +19,7 @@ package bytecode
 //     OpCheckFast where CPython emits LOAD_FAST_CHECK.
 //   - The CPython instruction that an operation corresponds to is named in
 //     brackets; its semantics, error messages included, are that
-//     instruction's in Python/bytecodes.c of CPython 3.14.6.
+//     instruction's in Python/bytecodes.c of CPython 3.15.3.
 const (
 	OpNop Op = iota // do nothing [NOP]
 
@@ -29,7 +29,7 @@ const (
 	OpLoadInt            // A = the int B [LOAD_SMALL_INT]
 	OpLoadNone           // A = None
 	OpLoadNull           // A = NULL [PUSH_NULL]
-	OpLoadCommonConstant // A = the constant B: 0 AssertionError, 1 NotImplementedError, 2 builtins.tuple, 3 builtins.all, 4 builtins.any [LOAD_COMMON_CONSTANT]
+	OpLoadCommonConstant // A = the common constant B (CommonConstantNone and the others) [LOAD_COMMON_CONSTANT]
 
 	// Fast locals.
 	OpCheckFast  // raise UnboundLocalError for the local A when it is NULL [LOAD_FAST_CHECK]
@@ -214,7 +214,7 @@ const (
 	OpWithExceptStart
 
 	// Imports.
-	OpImportName // A = the module Names[B] imported with the level C and the fromlist C+1 [IMPORT_NAME]
+	OpImportName // A = the module Names[B] imported with the level C and the fromlist C+1; Flags is the lazy state (0 default, 1 lazy, 2 forced eager) [IMPORT_NAME]
 	OpImportFrom // A = the attribute Names[C] of the module B, or its submodule [IMPORT_FROM]
 
 	// Pattern matching.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translate CPython 3.14.6's generated Unicode tables to Go.
+"""Translate CPython 3.15.3's generated Unicode tables to Go.
 
 This script parses Objects/unicodetype_db.h, Modules/unicodedata_db.h and
 Modules/unicodename_db.h. It does not use Python's own unicodedata tables.
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "third_party" / "cpython-src"
 OUT = ROOT / "internal" / "pyunicode"
-CPYTHON = "3.14.6"
+CPYTHON = "3.15.3"
 
 INT_RE = re.compile(r"0x[0-9a-fA-F]+|[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
 
@@ -112,6 +112,20 @@ def parse_int(token: str) -> int:
     if not re.fullmatch(r"[-+]?(?:0x[0-9a-fA-F]+|\d+)", token):
         fail(f"bad integer token {token!r}")
     return int(token, 0)
+
+
+def parse_define(text: str, name: str) -> int:
+    m = re.search(r'^#define\s+' + re.escape(name) + r'\s+(.+)$', text, flags=re.M)
+    if not m:
+        fail(f"constant {name} not found")
+    return parse_int(m.group(1).strip())
+
+
+def parse_string_define(text: str, name: str) -> str:
+    m = re.search(r'^#define\s+' + re.escape(name) + r'\s+"([^"]*)"', text, flags=re.M)
+    if not m:
+        fail(f"string constant {name} not found")
+    return m.group(1)
 
 
 def numeric_tokens(text: str) -> list[str]:
@@ -339,12 +353,13 @@ def write_unicodetype() -> None:
     numeric = parse_numeric_switch(text, "_PyUnicode_ToNumeric")
     whitespace = parse_case_list(text, "_PyUnicode_IsWhitespace")
     linebreak = parse_case_list(text, "_PyUnicode_IsLinebreak")
+    shift = parse_define(text, "SHIFT")
 
     with (OUT / "zunicodetype_db.go").open("w", encoding="utf-8", newline="\n") as f:
         f.write(generated_comment(rel))
         f.write("package pyunicode\n\n")
         f.write('import "math"\n\n')
-        f.write("const unicodetype_SHIFT = 6\n\n")
+        f.write(f"const unicodetype_SHIFT = {shift}\n\n")
 
         emit_rows(
             f,
@@ -395,12 +410,16 @@ def write_unicodedata() -> None:
     rel = "Modules/unicodedata_db.h"
     text = strip_comments(read_header(rel))
 
-    records = parse_rows(text, "_PyUnicode_Database_Records", 6)
+    records = parse_rows(text, "_PyUnicode_Database_Records", 9)
     nfc_first = parse_rows(text, "nfc_first", 3)
     nfc_last = parse_rows(text, "nfc_last", 3)
     categories = parse_string_array(text, "_PyUnicode_CategoryNames")
     bidirectional = parse_string_array(text, "_PyUnicode_BidirectionalNames")
     widths = parse_string_array(text, "_PyUnicode_EastAsianWidthNames")
+    grapheme_names = parse_string_array(text, "_PyUnicode_GraphemeBreakNames")
+    indic_names = parse_string_array(text, "_PyUnicode_IndicConjunctBreakNames")
+    block_names = parse_string_array(text, "_PyUnicode_BlockNames")
+    blocks = parse_rows(text, "_PyUnicode_Blocks", 3)
     prefixes = parse_string_array(text, "decomp_prefix")
     index1 = parse_numeric_array(text, "index1")
     index2 = parse_numeric_array(text, "index2")
@@ -413,29 +432,81 @@ def write_unicodedata() -> None:
     changes_index = parse_numeric_array(text, "changes_3_2_0_index")
     changes_data = parse_numeric_array(text, "changes_3_2_0_data")
     normalization = parse_normalization_3_2_0(text)
+    version = parse_string_define(text, "UNIDATA_VERSION")
+    shift = parse_define(text, "SHIFT")
+    total_first = parse_define(text, "TOTAL_FIRST")
+    total_last = parse_define(text, "TOTAL_LAST")
+    decomp_shift = parse_define(text, "DECOMP_SHIFT")
+    comp_shift = parse_define(text, "COMP_SHIFT")
+    block_count = parse_define(text, "BLOCK_COUNT")
+    if len(blocks) != block_count:
+        fail(f"_PyUnicode_Blocks has {len(blocks)} rows, BLOCK_COUNT is {block_count}")
+    gcb_constants = {
+        name: parse_define(text, name)
+        for name in [
+            "GCB_Other",
+            "GCB_Prepend",
+            "GCB_CR",
+            "GCB_LF",
+            "GCB_Control",
+            "GCB_Extend",
+            "GCB_Regional_Indicator",
+            "GCB_SpacingMark",
+            "GCB_L",
+            "GCB_V",
+            "GCB_T",
+            "GCB_LV",
+            "GCB_LVT",
+            "GCB_ZWJ",
+        ]
+    }
+    incb_constants = {
+        name: parse_define(text, name)
+        for name in ["InCB_None", "InCB_Linker", "InCB_Consonant", "InCB_Extend"]
+    }
 
     with (OUT / "zunicodedata_db.go").open("w", encoding="utf-8", newline="\n") as f:
         f.write(generated_comment(rel))
         f.write("package pyunicode\n\n")
-        f.write('const UNIDATA_VERSION = "16.0.0"\n\n')
-        f.write("const unicodedata_SHIFT = 7\n")
-        f.write("const TOTAL_FIRST = 391\n")
-        f.write("const TOTAL_LAST = 72\n")
-        f.write("const DECOMP_SHIFT = 7\n")
-        f.write("const COMP_SHIFT = 2\n\n")
+        f.write(f'const UNIDATA_VERSION = "{version}"\n\n')
+        f.write(f"const unicodedata_SHIFT = {shift}\n")
+        f.write(f"const TOTAL_FIRST = {total_first}\n")
+        f.write(f"const TOTAL_LAST = {total_last}\n")
+        f.write(f"const DECOMP_SHIFT = {decomp_shift}\n")
+        f.write(f"const COMP_SHIFT = {comp_shift}\n")
+        f.write(f"const BLOCK_COUNT = {block_count}\n")
+        for name, value in gcb_constants.items():
+            f.write(f"const {name} = {value}\n")
+        for name, value in incb_constants.items():
+            f.write(f"const {name} = {value}\n")
+        f.write("\n")
 
         emit_rows(
             f,
             "_PyUnicode_DatabaseRecord",
             "_PyUnicode_Database_Records",
             records,
-            ["Category", "Combining", "Bidirectional", "Mirrored", "EastAsianWidth", "NormalizationQuickCheck"],
+            [
+                "Category",
+                "Combining",
+                "Bidirectional",
+                "Mirrored",
+                "EastAsianWidth",
+                "NormalizationQuickCheck",
+                "GraphemeClusterBreak",
+                "Incb",
+                "ExtPict",
+            ],
         )
         emit_rows(f, "reindex", "nfc_first", nfc_first, ["Start", "Count", "Index"])
         emit_rows(f, "reindex", "nfc_last", nfc_last, ["Start", "Count", "Index"])
         emit_string_list(f, "_PyUnicode_CategoryNames", categories)
         emit_string_list(f, "_PyUnicode_BidirectionalNames", bidirectional)
         emit_string_list(f, "_PyUnicode_EastAsianWidthNames", widths)
+        emit_string_list(f, "_PyUnicode_GraphemeBreakNames", grapheme_names)
+        emit_string_list(f, "_PyUnicode_IndicConjunctBreakNames", indic_names)
+        emit_string_list(f, "_PyUnicode_BlockNames", block_names)
+        emit_rows(f, "_PyUnicode_Block", "_PyUnicode_Blocks", blocks, ["Start", "End", "Name"])
         emit_string_list(f, "decomp_prefix", prefixes)
 
         emit_packed(f, "unicodedata_index1", pack_unsigned(index1, 2, "index1"), len(index1))

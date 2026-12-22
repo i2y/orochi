@@ -61,7 +61,7 @@ func fileWriterOpened(ts *ThreadState, self *fileio) {
 	w.holderSeq, w.rawHolders.seq = w.seq, w.seq
 	set.list = append(set.list, w)
 	self.writer = w
-	fs.idle.opened(ts.interp)
+	idle_watch(ts.interp)
 	if !self.closefd {
 		fs.sharedFds = true
 	}
@@ -137,9 +137,9 @@ func fileWriterText(self *textio) {
 // idleDropped reports whether there is an object that somebody may wait for
 // and that the program may have dropped: a socket or a file object of a pipe
 // that is open, a file object with data for a file, or a lock of sqlite3. A
-// file object that a collection of idleCollector found alive does not count
-// again: a program may keep it for its log.
-func idleDropped(ts *ThreadState) bool {
+// file object that a collection of idleCollector found alive, whose number is
+// not above seen, does not count again: a program may keep it for its log.
+func idleDropped(ts *ThreadState, seen uint64) bool {
 	fs := &ts.interp.fin
 	if set := fs.writers[pipeKey]; set != nil && len(set.list) > 0 {
 		return true
@@ -150,7 +150,7 @@ func idleDropped(ts *ThreadState) bool {
 	}
 	for _, set := range fs.writers {
 		for _, w := range set.list {
-			if w.seq > fs.idle.seq && w.state(ts) != dropNone {
+			if w.seq > seen && w.state(ts) != dropNone {
 				return true
 			}
 		}
@@ -172,7 +172,7 @@ func (d *droppedState) noteSocket(ts *ThreadState, s *Object) {
 		d.compactSockets()
 	}
 	d.sockets = append(d.sockets, weak.Make(s))
-	d.idle.opened(ts.interp)
+	idle_watch(ts.interp)
 }
 
 // nativeFinalizer reports whether the finalizer of o runs no Python code: o is
@@ -222,6 +222,43 @@ func nativeOnceUnused(o *Object) bool {
 			return false
 		}
 		o = under.O
+	}
+	return false
+}
+
+// usesBusyFile reports whether the finalizer of o may ask for the lock of a
+// buffered file that a thread has: o is a file object over it, or an object
+// with one as an attribute.
+func usesBusyFile(o *Object) bool {
+	busy := func(o *Object) bool {
+		if o != nil && PyObject_TypeCheck(Value{O: o}, &PyTextIOWrapper_Type) {
+			o = cast[textio](o).buffer.O
+		}
+		if o == nil {
+			return false
+		}
+		v := Value{O: o}
+		return (PyObject_TypeCheck(v, &PyBufferedReader_Type) || PyObject_TypeCheck(v, &PyBufferedWriter_Type) ||
+			PyObject_TypeCheck(v, &PyBufferedRandom_Type)) && buffered_CAST(v).owner != 0
+	}
+	if o == nil { // sys.stderr when the program has deleted it
+		return false
+	}
+	if busy(o) {
+		return true
+	}
+	if dictptr := _PyObject_ComputedDictPointer(Value{O: o}); dictptr != nil && *dictptr != nil {
+		pos := 0
+		var key, value Value
+		for n := 0; n < 4096 && PyDict_Next((*dictptr).value(), &pos, &key, &value); n++ {
+			if busy(value.O) {
+				return true
+			}
+		}
+		return false
+	}
+	if ext, ok := instanceShapeStorage(Value{O: o}); ok {
+		return slices.ContainsFunc(ext.shapeValues, func(x Value) bool { return busy(x.O) })
 	}
 	return false
 }

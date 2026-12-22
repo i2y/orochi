@@ -9,11 +9,12 @@ import (
 // The differential tests of typevarobject.go and typingmodule.go evaluate
 // Python expressions in orochi and print the same expressions with
 // CPython, and TestTypeParamsSource runs programs with the syntax of type
-// parameters in both. orochi cannot import the typing module
-// (Lib/typing.py) yet, as it needs the import system, so in both
-// interpreters sys.modules['typing'] is the module of typevarFakeTyping,
-// which has the helpers that typevarobject.c calls. TestTypevarIntrinsics
-// makes with the intrinsics, from Go, what CPython makes with the syntax.
+// parameters in both. In both interpreters of the first ones
+// sys.modules['typing'] is the module of typevarFakeTyping, whose versions
+// of the helpers that typevarobject.c calls return their arguments;
+// TestTypeParamsSource runs its programs with that module and with
+// Lib/typing.py. TestTypevarIntrinsics makes with the intrinsics, from Go,
+// what CPython makes with the syntax.
 
 // typevarFakeTyping is the source of the module that stands for typing in
 // both interpreters. Its _type_check returns its argument as typing's does
@@ -122,20 +123,25 @@ TF, = h.__type_params__
 // the intrinsics that CPython's compiler emits for it, through the tables
 // of intrinsics.go, and functions that return what the compiler's
 // evaluation functions return. Like those, they take the format with the
-// default 1 (VALUE): typevarobject.c calls them with no arguments.
+// default 1 (VALUE): typevarobject.c calls them with no arguments. The
+// value function of a type alias has the alias's name, as the compiler
+// names it, since 3.15 takes the alias's __qualname__ from its code.
 const typevarIntrinsics = `T1 = intrinsic2(INTRINSIC_TYPEVAR_WITH_BOUND, 'T1', lambda format=1: int)
 T2 = intrinsic2(INTRINSIC_TYPEVAR_WITH_CONSTRAINTS, 'T2', lambda format=1: (int, str))
 T3 = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_TYPEVAR, 'T3'), lambda format=1: int)
 Ts1 = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_TYPEVARTUPLE, 'Ts1'), lambda format=1: (int,))
 P1 = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_PARAMSPEC, 'P1'), lambda format=1: [int])
 X1 = intrinsic1(INTRINSIC_TYPEVAR, 'X1')
-A1 = intrinsic1(INTRINSIC_TYPEALIAS, ('A1', (X1,), lambda format=1: list[X1]))
-A2 = intrinsic1(INTRINSIC_TYPEALIAS, ('A2', None, lambda format=1: int))
+def A1(format=1): return list[X1]
+A1 = intrinsic1(INTRINSIC_TYPEALIAS, ('A1', (X1,), A1))
+def A2(format=1): return int
+A2 = intrinsic1(INTRINSIC_TYPEALIAS, ('A2', None, A2))
 Y1 = intrinsic1(INTRINSIC_TYPEVAR, 'Y1')
 Ys1 = intrinsic1(INTRINSIC_TYPEVARTUPLE, 'Ys1')
 G1 = intrinsic1(INTRINSIC_SUBSCRIPT_GENERIC, (Y1, Ys1))
 TE = intrinsic2(INTRINSIC_TYPEVAR_WITH_BOUND, 'TE', lambda format=1: undefined_name)
-AE = intrinsic1(INTRINSIC_TYPEALIAS, ('AE', None, lambda format=1: undefined2))
+def AE(format=1): return undefined2
+AE = intrinsic1(INTRINSIC_TYPEALIAS, ('AE', None, AE))
 TF = intrinsic2(INTRINSIC_SET_TYPEPARAM_DEFAULT, intrinsic1(INTRINSIC_TYPEVAR, 'TF'), lambda format=1: undefined3)
 `
 
@@ -601,7 +607,7 @@ func TestTypevarIntrinsics(t *testing.T) {
 }
 
 // typevarSourcePrelude installs the module of typevarFakeTyping as typing
-// in a program (orochi cannot import modules yet) and defines report(),
+// in a program and defines report(),
 // which prints the outcome of a function as r() does.
 const typevarSourcePrelude = `import sys
 typing = type(sys)('typing')
@@ -618,6 +624,12 @@ def report(f):
 // and type aliases in orochi and CPython and compares what they print.
 func TestTypeParamsSource(t *testing.T) {
 	prelude := fmt.Sprintf(typevarSourcePrelude, typevarFakeTyping)
+	t.Run("helpers", func(t *testing.T) { testTypeParamsSource(t, prelude) })
+	_, report, _ := strings.Cut(prelude, "sys.modules['typing'] = typing\n")
+	t.Run("typing", func(t *testing.T) { testTypeParamsSource(t, "import sys, typing\n"+report) })
+}
+
+func testTypeParamsSource(t *testing.T, prelude string) {
 	t.Run("functions", func(t *testing.T) {
 		checkSameAsCPython(t, prelude+`def f[T: int, U: (int, str), V = int, *Ts = (int,), **P = [int]](): pass
 T, U, V, Ts, P = f.__type_params__
@@ -630,7 +642,9 @@ print(T.has_default(), V.has_default(), Ts.has_default(), P.has_default())
 print(T.evaluate_bound(1), U.evaluate_constraints(1), V.evaluate_default(1))
 print(Ts.evaluate_default(1), P.evaluate_default(1), T.evaluate_default, U.evaluate_bound)
 print(T.__reduce__(), Ts.__reduce__(), P.__reduce__())
-print(list(Ts), T.__typing_subst__(int), P.__typing_subst__(int))
+print(list(Ts), T.__typing_subst__(int))
+report(lambda: P.__typing_subst__(int))
+report(lambda: P.__typing_subst__([int, str]))
 report(lambda: Ts.__typing_subst__(int))
 report(lambda: T.__typing_prepare_subst__(list[T], ()))
 report(lambda: V.__typing_prepare_subst__(dict[T, V], (str,)))
@@ -692,11 +706,13 @@ report(lambda: setattr(A, 'x', 1))
 	t.Run("generic classes", func(t *testing.T) {
 		checkSameAsCPython(t, prelude+`class C[T, *Ts]: pass
 class D[T = int](C): pass
-print(C.__type_params__, C.__orig_bases__, C.__mro__, C.init_subclass_args)
+print(C.__type_params__, C.__orig_bases__, C.__mro__, getattr(C, 'init_subclass_args', None))
 print(D.__type_params__, D.__type_params__[0].__default__, D.__orig_bases__, D.__mro__)
 print(C[int], C[int, str])
-class F[T](dict, x=1): pass
-print(F.__orig_bases__, F.__mro__, F.init_subclass_args)
+try:
+    class F[T](dict, x=1): pass
+    print(F.__orig_bases__, F.__mro__, getattr(F, 'init_subclass_args', None))
+except TypeError as e: print(e)
 `)
 	})
 }
@@ -744,7 +760,9 @@ func TestGenericTypesPerInterpreter(t *testing.T) {
 		}
 	}
 	_Py_clear_generic_types(ts2.interp)
-	if *c2 != (_Py_interp_cached_objects{}) {
+	if c2.genericType != nil || c2.typevarType != nil || c2.typevartupleType != nil ||
+		c2.paramspecType != nil || c2.paramspecargsType != nil || c2.paramspeckwargsType != nil ||
+		c2.constevaluatorType != nil {
 		t.Errorf("_Py_clear_generic_types left %+v", *c2)
 	}
 }

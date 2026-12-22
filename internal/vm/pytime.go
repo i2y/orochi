@@ -1,4 +1,4 @@
-// Translates Python/pytime.c of CPython 3.14.6 with the declarations of
+// Translates Python/pytime.c of CPython 3.15.3 with the declarations of
 // Include/cpython/pytime.h and Include/internal/pycore_time.h: PyTime_t, a
 // time in nanoseconds, and its conversions with their rounding modes and
 // overflow checks; the conversions of Python objects to time_t, timespec
@@ -188,7 +188,7 @@ func pytime_time_t_overflow(ts *ThreadState) {
 // pytime_overflow raises the OverflowError of a PyTime_t overflow.
 func pytime_overflow(ts *ThreadState) {
 	PyErr_SetString(ts, PyExc_OverflowError,
-		"timestamp too large to convert to C PyTime_t")
+		"timestamp out of range for C PyTime_t")
 }
 
 // Compute t1 + t2. Clamp to [PyTime_MIN; PyTime_MAX] on overflow.
@@ -410,8 +410,19 @@ func pytime_double_to_denominator(ts *ThreadState, d float64, sec *time_t, numer
 // a float, into *sec and *numerator/denominator.
 func pytime_object_to_denominator(ts *ThreadState, obj Value, sec *time_t, numerator *int64,
 	denominator int64, round _PyTime_round_t) int {
-	if PyFloat_Check(obj) {
+	if PyIndex_Check(obj) {
+		*sec = _PyLong_AsTime_t(ts, obj)
+		*numerator = 0
+		if *sec == -1 && PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		return 0
+	} else {
 		d := PyFloat_AsDouble(ts, obj)
+		if d == -1 && PyErr_Occurred(ts) != nil {
+			*numerator = 0
+			return -1
+		}
 		if math.IsNaN(d) {
 			*numerator = 0
 			PyErr_SetString(ts, PyExc_ValueError, "Invalid value NaN (not a number)")
@@ -419,29 +430,27 @@ func pytime_object_to_denominator(ts *ThreadState, obj Value, sec *time_t, numer
 		}
 		return pytime_double_to_denominator(ts, d, sec, numerator,
 			denominator, round)
-	} else {
-		*sec = _PyLong_AsTime_t(ts, obj)
-		*numerator = 0
-		if *sec == -1 && PyErr_Occurred(ts) != nil {
-			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_Format(ts, PyExc_TypeError,
-					"argument must be int or float, not %T", obj)
-			}
-			return -1
-		}
-		return 0
 	}
 }
 
 // _PyTime_ObjectToTime_t converts a number of seconds, int or float, to
 // time_t.
 func _PyTime_ObjectToTime_t(ts *ThreadState, obj Value, sec *time_t, round _PyTime_round_t) int {
-	if PyFloat_Check(obj) {
+	if PyIndex_Check(obj) {
+		*sec = _PyLong_AsTime_t(ts, obj)
+		if *sec == -1 && PyErr_Occurred(ts) != nil {
+			return -1
+		}
+		return 0
+	} else {
 		var intpart float64
 		/* volatile avoids optimization changing how numbers are rounded */
 		var d float64
 
 		d = PyFloat_AsDouble(ts, obj)
+		if d == -1 && PyErr_Occurred(ts) != nil {
+			return -1
+		}
 		if math.IsNaN(d) {
 			PyErr_SetString(ts, PyExc_ValueError, "Invalid value NaN (not a number)")
 			return -1
@@ -456,12 +465,6 @@ func _PyTime_ObjectToTime_t(ts *ThreadState, obj Value, sec *time_t, round _PyTi
 			return -1
 		}
 		*sec = time_t(intpart)
-		return 0
-	} else {
-		*sec = _PyLong_AsTime_t(ts, obj)
-		if *sec == -1 && PyErr_Occurred(ts) != nil {
-			return -1
-		}
 		return 0
 	}
 }
@@ -497,28 +500,6 @@ func _PyTime_FromSeconds(seconds int32) PyTime_t {
 func _PyTime_FromMicrosecondsClamp(us PyTime_t) PyTime_t {
 	ns := _PyTime_Mul(us, US_TO_NS)
 	return ns
-}
-
-// _PyTime_FromLong creates a timestamp from a Python int object (number of
-// nanoseconds).
-func _PyTime_FromLong(ts *ThreadState, tp *PyTime_t, obj Value) int {
-	if !PyLong_Check(obj) {
-		PyErr_Format(ts, PyExc_TypeError, "expect int, got %s",
-			Py_TYPE(obj).TpName)
-		return -1
-	}
-
-	nsec := PyLong_AsLongLong(ts, obj)
-	if nsec == -1 && PyErr_Occurred(ts) != nil {
-		if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
-			pytime_overflow(ts)
-		}
-		return -1
-	}
-
-	t := PyTime_t(nsec)
-	*tp = t
-	return 0
 }
 
 // pytime_fromtimespec converts *tsp to a timestamp in *tp, raising the
@@ -585,7 +566,7 @@ func pytime_from_double(ts *ThreadState, tp *PyTime_t, value float64, round _PyT
 
 	/* See comments in pytime_double_to_denominator */
 	if !(float64(PyTime_MIN) <= d && d < -float64(PyTime_MIN)) {
-		pytime_time_t_overflow(ts)
+		pytime_overflow(ts)
 		*tp = 0
 		return -1
 	}
@@ -599,36 +580,35 @@ func pytime_from_double(ts *ThreadState, tp *PyTime_t, value float64, round _PyT
 // float, to a timestamp in *tp.
 func pytime_from_object(ts *ThreadState, tp *PyTime_t, obj Value, round _PyTime_round_t,
 	unit_to_ns int64) int {
-	if PyFloat_Check(obj) {
+	if PyIndex_Check(obj) {
+		sec := PyLong_AsLongLong(ts, obj)
+		if sec == -1 && PyErr_Occurred(ts) != nil {
+			if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
+				pytime_overflow(ts)
+			}
+			return -1
+		}
+
+		ns := PyTime_t(sec)
+		if pytime_mul(&ns, unit_to_ns) < 0 {
+			pytime_overflow(ts)
+			return -1
+		}
+
+		*tp = ns
+		return 0
+	} else {
 		var d float64
 		d = PyFloat_AsDouble(ts, obj)
+		if d == -1 && PyErr_Occurred(ts) != nil {
+			return -1
+		}
 		if math.IsNaN(d) {
 			PyErr_SetString(ts, PyExc_ValueError, "Invalid value NaN (not a number)")
 			return -1
 		}
 		return pytime_from_double(ts, tp, d, round, unit_to_ns)
 	}
-
-	sec := PyLong_AsLongLong(ts, obj)
-	if sec == -1 && PyErr_Occurred(ts) != nil {
-		if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
-			pytime_overflow(ts)
-		} else if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-			PyErr_Format(ts, PyExc_TypeError,
-				"'%T' object cannot be interpreted as an integer or float",
-				obj)
-		}
-		return -1
-	}
-
-	ns := PyTime_t(sec)
-	if pytime_mul(&ns, unit_to_ns) < 0 {
-		pytime_overflow(ts)
-		return -1
-	}
-
-	*tp = ns
-	return 0
 }
 
 // _PyTime_FromSecondsObject converts a number of seconds (Python float or

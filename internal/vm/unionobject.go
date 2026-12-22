@@ -1,4 +1,4 @@
-// Translates Objects/unionobject.c of CPython 3.14.6: typing.Union, the
+// Translates Objects/unionobject.c of CPython 3.15.3: typing.Union, the
 // union of types that int | str and Union[int, str] make
 // (_Py_union_type_or, _Py_union_from_tuple), and _Py_union_args, which
 // isinstance() and issubclass() use.
@@ -199,10 +199,11 @@ func unionbuilder_add_tuple(ts *ThreadState, ub *unionbuilder, tuple Value) bool
 }
 
 // is_unionable reports whether obj can be an operand of the | of types:
-// None, a type, a GenericAlias, a union or a TypeAliasType.
+// None, a type, a sentinel, a GenericAlias, a union or a TypeAliasType.
 func is_unionable(obj Value) int {
 	if Is(obj, Py_None) ||
 		PyType_Check(obj) ||
+		PySentinel_Check(obj) ||
 		_PyGenericAlias_Check(obj) ||
 		_PyUnion_Check(obj) ||
 		Py_IS_TYPE(obj, &_PyTypeAlias_Type) {

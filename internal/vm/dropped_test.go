@@ -67,6 +67,7 @@ def w(name): open(P(name), "w").write("hello world")
 w("a"); show("getsize", lambda: os.path.getsize(P("a")))
 w("b"); show("stat", lambda: os.stat(P("b")).st_size)
 w("c"); show("lstat", lambda: os.lstat(P("c")).st_size)
+w("c2"); show("statx", lambda: os.statx(P("c2"), 0xfff).stx_size if hasattr(os, "statx") else None)
 w("d"); show("scandir", lambda: [e.stat().st_size for e in os.scandir(D) if e.name == "d"])
 w("e"); shutil.copy(P("e"), P("e2")); show("copy", lambda: read("e2"))
 w("f"); os.rename(P("f"), P("f2")); show("rename", lambda: read("f2"))
@@ -171,6 +172,9 @@ def cat(name): return subprocess.run(["/bin/cat", P(name)], capture_output=True)
 open(P("a"), "w").write("hello"); show("run", lambda: cat("a"))
 open(P("b"), "w").write("#!/bin/sh\necho script\n"); show("script", lambda: subprocess.check_output(["/bin/sh", P("b")]))
 open(P("c"), "w").write("hello"); show("system", lambda: os.system("test -s '%s'" % P("c")))
+def has_text(name): return ["sh", "-c", "test -s '%s'" % P(name)]
+open(P("d"), "w").write("hello"); show("posix_spawn", lambda: os.waitpid(os.posix_spawn("/bin/sh", has_text("d"), {}), 0)[1])
+open(P("e"), "w").write("hello"); show("spawnv", lambda: os.spawnv(os.P_WAIT, "/bin/sh", has_text("e")))
 p = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 r, w = os.pipe(); os.fdopen(w, "w").write("through a pipe"); show("pipe", lambda: os.read(r, 100))
 show("end of pipe", lambda: os.read(r, 100)); os.close(r)
@@ -214,6 +218,10 @@ with tempfile.TemporaryDirectory() as d:
     show("temporary", tempfile.TemporaryFile)
     show("dup", lambda: os.fdopen(os.dup(0), closefd=True))
     show("process", lambda: subprocess.Popen(["/usr/bin/true"], stdout=subprocess.PIPE).wait(), 60)
+    def spawn():
+        for name in "abc": open(os.path.join(d, name), "w")
+        os.waitpid(os.posix_spawn("/usr/bin/true", ["true"], {}), 0)
+    show("posix_spawn", spawn, 60)
     kept = []
     show("kept", lambda: kept.append(open(p)))
     kept.clear()
@@ -463,10 +471,10 @@ func TestDroppedBudget(t *testing.T) {
 
 	last, sum := time.Duration(0), time.Duration(0)
 	for range 7 {
-		last = idlePause(last, 10*ms)
+		last = idle_pause(last, 10*ms)
 		sum += last
 	}
-	if sum != 12700*ms || idlePause(last, 10*ms) != 10*time.Second || idlePause(10*time.Second, 130*ms) != 20*time.Second || idlePause(time.Minute, 130*ms) != 26*time.Second {
+	if sum != 12700*ms || idle_pause(last, 10*ms) != 10*time.Second || idle_pause(10*time.Second, 130*ms) != 20*time.Second || idle_pause(time.Minute, 130*ms) != 26*time.Second {
 		t.Errorf("the pauses of an idle program: %v, the last one %v", sum, last)
 	}
 }
@@ -585,7 +593,7 @@ shutil.rmtree(D)
 // idleCollector may take a hundredth of the CPU time, so with the heap that the
 // tests before this one leave, each of the waits would last many seconds.
 func TestDroppedWhileWaiting(t *testing.T) {
-	src := droppedPrelude + `
+	checkChildSameAsCPython(t, droppedPrelude+`
 import socket, subprocess, threading, time
 def server(use):
     s = socket.create_server(("127.0.0.1", 0))
@@ -616,9 +624,7 @@ def other():
     t = threading.Thread(target=write); t.start()
     with p.stdout: return p.stdout.read(), p.wait(), t.join()
 show("other process", other)
-`
-	want, _, _ := runCPythonFull(t, src)
-	checkChildProgram(t, src, want)
+`)
 }
 
 // TestDroppedIdleServer counts the collections for a program with an open socket
@@ -626,7 +632,8 @@ show("other process", other)
 // socket is looked for at once.
 func TestDroppedIdleServer(t *testing.T) {
 	g := newGILTest(t)
-	idle := &g.ts.interp.fin.idle
+	gil := g.ts.interp.ceval.gil
+	idle := gil.idle
 	run := func(src string) uint64 {
 		t.Helper()
 		// What the collections of the tests before this one, and of the last
@@ -653,7 +660,9 @@ threading.Thread(target=s.accept, daemon=True).start()
 time.sleep(1)
 `)
 	run("for i in range(150): time.sleep(0.02)")
-	idle.next, idle.quiet = time.Now().Add(time.Hour), time.Hour
+	MUTEX_LOCK(&gil.mutex)
+	idle.next, idle.backoff = time.Now().Add(time.Hour), time.Hour
+	MUTEX_UNLOCK(&gil.mutex)
 	if n := run(`
 def dropped():
     a, b = socket.socketpair(); b.settimeout(30); return b

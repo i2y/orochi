@@ -1,4 +1,4 @@
-// Translates Python/codecs.c of CPython 3.14.6: the codec registry (the
+// Translates Python/codecs.c of CPython 3.15.3: the codec registry (the
 // search functions, the cache of what they return, the lookup of a codec,
 // and encoding and decoding through it), the registry of error handlers,
 // and the built-in error handlers strict, ignore, replace,
@@ -11,9 +11,8 @@
 //     start-up of the interpreter (_PyUnicode_InitEncodings calls
 //     _PyCodec_InitRegistry), and the functions that use it assert that it
 //     is made. orochi also has interpreters without the start-up
-//     (newInterpreter alone, as the tests make them), and its start-up does
-//     not call _PyUnicode_InitEncodings yet (see pylifecycle.go): so those
-//     functions make the state first if nothing has (codecs_lazy_init),
+//     (newInterpreter alone, as the tests make them), so those functions
+//     make the state first if nothing has (codecs_lazy_init),
 //     with the built-in error handlers and without importing encodings,
 //     which registers the search function of the standard codecs.
 //   - The C strings that may be NULL (the encoding and errors arguments)
@@ -29,6 +28,7 @@ package vm
 
 import (
 	"bytes"
+	"strings"
 )
 
 // codecs_state is the codec state of an interpreter (CPython's struct
@@ -112,32 +112,40 @@ func PyCodec_Unregister(ts *ThreadState, search_function Value) int {
 	return 0
 }
 
-// normalizestring converts a string to a normalized Python string
-// (decoded from UTF-8): all characters are converted to lower case,
-// spaces and hyphens are replaced with underscores.
+// normalizestring converts a string to a normalized Python string: all
+// ASCII letters are converted to lower case, spaces are replaced with
+// hyphens.
 func normalizestring(ts *ThreadState, str string) Value {
-	len_ := len(str) // strlen(string)
+	if i := strings.IndexByte(str, 0); i >= 0 { // strlen(string)
+		str = str[:i]
+	}
+	len_ := len(str)
 
 	if len_ > maxSsize {
 		PyErr_SetString(ts, PyExc_OverflowError, "string is too large")
 		return NULL
 	}
 
-	encoding, ok := _Py_normalize_encoding(str, len_)
-	if !ok {
-		PyErr_SetString(ts, PyExc_RuntimeError, "_Py_normalize_encoding() failed")
-		return NULL
+	p := make([]byte, len_)
+	for i := 0; i < len_; i++ {
+		ch := str[i]
+		if ch == ' ' {
+			ch = '-'
+		} else {
+			ch = Py_TOLOWER(ch)
+		}
+		p[i] = ch
 	}
-
-	return PyUnicode_FromString(encoding)
+	return PyUnicode_FromString(string(p))
 }
 
 // _PyCodec_Lookup looks up the given encoding and returns a tuple
 // providing the codec facilities.
 //
-// The encoding string is looked up converted to all lower-case
-// characters. This makes encodings looked up through this mechanism
-// effectively case-insensitive.
+// ASCII letters in the encoding string are looked up converted to all
+// lower case. This makes encodings looked up through this mechanism
+// effectively case-insensitive. Spaces are replaced with hyphens for names
+// like "US ASCII" and "ISO 8859-1".
 //
 // If no codec is found, a LookupError is set and NULL returned.
 //
@@ -155,8 +163,8 @@ func _PyCodec_Lookup(ts *ThreadState, encoding cstring) Value {
 	}
 
 	/* Convert the encoding to a normalized Python string: all
-	   characters are converted to lower case, spaces and hyphens are
-	   replaced with underscores. */
+	   ASCII letters are converted to lower case, spaces are
+	   replaced with hyphens. */
 	v := normalizestring(ts, encoding.s)
 	if v.IsNULL() {
 		return NULL

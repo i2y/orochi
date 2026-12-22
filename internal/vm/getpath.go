@@ -1,4 +1,4 @@
-// Translates Modules/getpath.c of CPython 3.14.6: the helper functions
+// Translates Modules/getpath.c of CPython 3.15.3: the helper functions
 // and the glue that evaluates the frozen Modules/getpath.py to compute
 // the path configuration. getpath.py itself is internal/frozen/lib's
 // unmodified copy. The build constants are the string variables of
@@ -56,7 +56,7 @@ func getpath_abspath(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 	path := PyUnicode_AsUTF8(asStr(pathobj))
-	abs, ok := _Py_abspath(_Py_normpath(path))
+	abs, ok := _Py_abspath(ts.interp.config.runtime, _Py_normpath(path))
 	if !ok {
 		PyErr_SetString(ts, PyExc_OSError, "failed to make path absolute")
 		return NULL
@@ -130,8 +130,8 @@ func getpath_hassuffix(ts *ThreadState, self Value, args *TupleObject) Value {
 
 // getpathStat stats the path of pathobj, encoded as the file system
 // encoding encodes it.
-func getpathStat(pathobj Value) (os.FileInfo, bool) {
-	path := Py_EncodeLocale(PyUnicode_AsUTF8(asStr(pathobj)), nil)
+func getpathStat(ts *ThreadState, pathobj Value) (os.FileInfo, bool) {
+	path := Py_EncodeLocale(ts.interp.config.runtime, PyUnicode_AsUTF8(asStr(pathobj)), nil)
 	if path == nil {
 		return nil, false
 	}
@@ -145,7 +145,7 @@ func getpath_isdir(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	st, ok := getpathStat(pathobj)
+	st, ok := getpathStat(ts, pathobj)
 	if ok {
 		return PyBool_FromLong(st.IsDir())
 	}
@@ -159,7 +159,7 @@ func getpath_isfile(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	st, ok := getpathStat(pathobj)
+	st, ok := getpathStat(ts, pathobj)
 	if ok {
 		if MS_WINDOWS {
 			return PyBool_FromLong(!st.IsDir())
@@ -176,7 +176,7 @@ func getpath_isxfile(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	st, ok := getpathStat(pathobj)
+	st, ok := getpathStat(ts, pathobj)
 	if !ok {
 		return Py_False
 	}
@@ -255,7 +255,7 @@ func getpath_readlines(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
-	path := Py_EncodeLocale(PyUnicode_AsUTF8(asStr(pathobj)), nil)
+	path := Py_EncodeLocale(ts.interp.config.runtime, PyUnicode_AsUTF8(asStr(pathobj)), nil)
 	if path == nil {
 		PyErr_NoMemory(ts)
 		return NULL
@@ -338,7 +338,7 @@ func getpath_realpath(ts *ThreadState, self Value, args *TupleObject) Value {
 	path := PyUnicode_AsUTF8(asStr(pathobj))
 	nlink := 0
 	for {
-		cpath := Py_EncodeLocale(path, nil)
+		cpath := Py_EncodeLocale(ts.interp.config.runtime, path, nil)
 		if cpath == nil {
 			PyErr_NoMemory(ts)
 			return NULL
@@ -347,7 +347,7 @@ func getpath_realpath(ts *ThreadState, self Value, args *TupleObject) Value {
 		if err != nil {
 			return PyUnicode_FromString(path)
 		}
-		resolved := Py_DecodeLocale(link)
+		resolved := Py_DecodeLocale(ts.interp.config.runtime, link)
 		if _Py_isabs(resolved) {
 			path = resolved
 		} else {
@@ -389,8 +389,12 @@ func getpath_warn(ts *ThreadState, self Value, args *TupleObject) Value {
 	if !ok {
 		return NULL
 	}
+	msg, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(msgobj))
+	if !ok {
+		return NULL
+	}
 	if runtime := ts.interp.config.runtime; runtime != nil && runtime.stderr != nil {
-		fmt.Fprintln(cStdioWriter(runtime, runtime.stderr), PyUnicode_AsUTF8(asStr(msgobj)))
+		fmt.Fprintln(cStdioWriter(runtime, runtime.stderr), msg)
 	}
 	return Py_None
 }
@@ -497,7 +501,21 @@ func getpath_real_executable() string {
 	if err != nil {
 		return ""
 	}
-	return Py_DecodeLocale(exe)
+	return Py_DecodeLocale(nil, exe)
+}
+
+// _Py_Get_Getpath_CodeObject returns the code object of getpath.py.
+func _Py_Get_Getpath_CodeObject(ts *ThreadState) Value {
+	if data, ok := embeddedMarshaledFrozenCode("getpath"); ok {
+		return PyMarshal_ReadTrustedObjectFromString(ts, data)
+	}
+	source, ok := frozen.Source("getpath.py")
+	if !ok {
+		PyErr_SetString(ts, PyExc_SystemError, "missing frozen getpath.py")
+		return NULL
+	}
+	noteFrozenSourceCompilation()
+	return Py_CompileStringObject(ts, source, PyUnicode_FromString("<frozen getpath>"), Py_file_input, nil, 0)
 }
 
 // calculate_path_impl calculates the path configuration.
@@ -527,8 +545,8 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 		!decode_to_dict(ts, dict, "VPATH", &VPATH) ||
 		!decode_to_dict_str(ts, dict, "PLATLIBDIR", PLATLIBDIR) ||
 		!decode_to_dict(ts, dict, "PYDEBUGEXT", &PYDEBUGEXT) ||
-		!decode_to_dict_int(ts, dict, "VERSION_MAJOR", 3) ||
-		!decode_to_dict_int(ts, dict, "VERSION_MINOR", 14) ||
+		!decode_to_dict_int(ts, dict, "VERSION_MAJOR", PY_MAJOR_VERSION) ||
+		!decode_to_dict_int(ts, dict, "VERSION_MINOR", PY_MINOR_VERSION) ||
 		!decode_to_dict(ts, dict, "PYWINVER", &PYWINVER) ||
 		!decode_to_dict(ts, dict, "EXE_SUFFIX", &EXE_SUFFIX) ||
 		!env_to_dict(ts, dict, config, "ENV_PATH") ||
@@ -557,18 +575,7 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 		return -1
 	}
 
-	var co Value
-	if data, ok := embeddedMarshaledFrozenCode("getpath"); ok {
-		co = PyMarshal_ReadTrustedObjectFromString(ts, data)
-	} else {
-		source, ok := frozen.Source("getpath.py")
-		if !ok {
-			PyErr_SetString(ts, PyExc_SystemError, "missing frozen getpath.py")
-			return -1
-		}
-		noteFrozenSourceCompilation()
-		co = Py_CompileStringObject(ts, source, PyUnicode_FromString("<frozen getpath>"), Py_file_input, nil, 0)
-	}
+	co := _Py_Get_Getpath_CodeObject(ts)
 	if co.IsNULL() {
 		return -1
 	}

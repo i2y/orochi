@@ -1,6 +1,6 @@
 // Translates Objects/structseq.c, Objects/clinic/structseq.c.h,
 // Include/structseq.h and Include/internal/pycore_structseq.h of CPython
-// 3.14.6: struct sequences, the named tuples that C code makes
+// 3.15.3: struct sequences, the named tuples that C code makes
 // (sys.flags, sys.version_info, time.struct_time, ...).
 //
 // orochi: a struct sequence is a PyStructSequence, whose obItem holds all
@@ -11,8 +11,9 @@
 // process). The static struct sequence types of the runtime are readied
 // with the other static types, once per process (see
 // _PyStructSequence_InitBuiltinWithFlags). PyType_FromSpecWithBases is
-// not translated yet, so _PyStructSequence_NewType makes its heap type
-// itself (structseq_type_from_spec).
+// only in the build with the _test modules (typeslots_testcapi.go), so
+// _PyStructSequence_NewType makes its heap type itself
+// (structseq_type_from_spec).
 
 package vm
 
@@ -452,7 +453,7 @@ func structseq_replace(ts *ThreadState, op Value, args *TupleObject, kwargs *Dic
 		}
 		// Check if there are any unexpected fields.
 		if PyDict_GET_SIZE(kwargs) > 0 {
-			names := PyDict_Keys(kwargs.value())
+			names := PyDict_Keys(ts, kwargs.value())
 			if !names.IsNULL() {
 				PyErr_Format(ts, PyExc_TypeError, "Got unexpected field name(s): %R", names)
 			}
@@ -745,10 +746,9 @@ func PyStructSequence_NewType(ts *ThreadState, desc *PyStructSequence_Desc) *Typ
 // Py_tp_members (members).
 //
 // orochi: PyType_FromSpecWithBases (PyType_FromMetaclass of
-// Objects/typeobject.c) is not translated, and orochi has no PyType_Spec;
-// this follows PyType_FromMetaclass's steps for this spec, in its order,
-// and should become a call of PyType_FromSpecWithBases once typeobject.go
-// has it. Left out are the steps that this spec never takes: the
+// Objects/typeobject.c) is translated for the build with the tag testcapi
+// only (typeslots_testcapi.go); this follows PyType_FromMetaclass's steps
+// for this spec, in its order. Left out are the steps that this spec never takes: the
 // __weaklistoffset__, __dictoffset__ and __vectorcalloffset__ members
 // (no field of a struct sequence has those names), Py_RELATIVE_OFFSET,
 // the Py_tp_base(s) and Py_tp_token slots, metaclasses (the bases are
@@ -778,7 +778,7 @@ func structseq_type_from_spec(ts *ThreadState, specName, specDoc string, specBas
 	}
 
 	// Calculate best base, and check that all bases are type objects
-	base := best_base(ts, bases)
+	base := find_best_base(ts, bases)
 	if base == nil {
 		return nil
 	}

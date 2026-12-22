@@ -1,4 +1,4 @@
-// Translates Objects/rangeobject.c of CPython 3.14.6: range,
+// Translates Objects/rangeobject.c of CPython 3.15.3: range,
 // range_iterator and longrange_iterator.
 //
 // orochi: the freelists of ranges and range iterators and the deallocators
@@ -663,20 +663,49 @@ func rangeiter_next(ts *ThreadState, op Value) Value {
 	return NULL
 }
 
-// rangeiter_len is the iterator's __length_hint__().
-func rangeiter_len(ts *ThreadState, op Value) Value {
-	r := cast[_PyRangeIterObject](op.O)
+/*[clinic input]
+@critical_section
+range_iterator.__length_hint__
+    self as r: self(type="_PyRangeIterObject *")
+
+Private method returning an estimate of len(list(it)).
+[clinic start generated code]*/
+
+const range_iterator___length_hint____doc__ = "__length_hint__($self, /)\n" +
+	"--\n" +
+	"\n" +
+	"Private method returning an estimate of len(list(it))."
+
+// range_iterator___length_hint__ is the clinic wrapper of
+// range_iterator___length_hint___impl.
+func range_iterator___length_hint__(ts *ThreadState, self Value) Value {
+	return range_iterator___length_hint___impl(ts, cast[_PyRangeIterObject](self.O))
+}
+
+func range_iterator___length_hint___impl(ts *ThreadState, r *_PyRangeIterObject) Value {
 	return PyLong_FromLong(r.len)
 }
 
-// orochi: length_hint_doc, "Private method returning an estimate of
-// len(list(it)).", is setobject.go's: Go's package shares the static
-// PyDoc_STRVARs of the same name and text that the C files each have.
+/*[clinic input]
+@critical_section
+range_iterator.__reduce__
+    self as r: self(type="_PyRangeIterObject *")
 
-// rangeiter_reduce is the iterator's __reduce__().
-func rangeiter_reduce(ts *ThreadState, op Value) Value {
-	r := cast[_PyRangeIterObject](op.O)
+Return state information for pickling.
+[clinic start generated code]*/
 
+const range_iterator___reduce____doc__ = "__reduce__($self, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return state information for pickling."
+
+// range_iterator___reduce__ is the clinic wrapper of
+// range_iterator___reduce___impl.
+func range_iterator___reduce__(ts *ThreadState, self Value) Value {
+	return range_iterator___reduce___impl(ts, cast[_PyRangeIterObject](self.O))
+}
+
+func range_iterator___reduce___impl(ts *ThreadState, r *_PyRangeIterObject) Value {
 	/* create a range object for pickling */
 	start := PyLong_FromLong(r.start)
 	stop := PyLong_FromLong(r.start + r.len*r.step)
@@ -693,9 +722,28 @@ func rangeiter_reduce(ts *ThreadState, op Value) Value {
 	return PyTuple_Pack(iter, PyTuple_Pack(valueOf(rng)), Py_None)
 }
 
-// rangeiter_setstate is the iterator's __setstate__().
-func rangeiter_setstate(ts *ThreadState, op, state Value) Value {
-	r := cast[_PyRangeIterObject](op.O)
+/*[clinic input]
+@critical_section
+range_iterator.__setstate__
+    self as r: self(type="_PyRangeIterObject *")
+    state: object
+    /
+
+Set state information for unpickling.
+[clinic start generated code]*/
+
+const range_iterator___setstate____doc__ = "__setstate__($self, state, /)\n" +
+	"--\n" +
+	"\n" +
+	"Set state information for unpickling."
+
+// range_iterator___setstate__ is the clinic wrapper of
+// range_iterator___setstate___impl.
+func range_iterator___setstate__(ts *ThreadState, self, state Value) Value {
+	return range_iterator___setstate___impl(ts, cast[_PyRangeIterObject](self.O), state)
+}
+
+func range_iterator___setstate___impl(ts *ThreadState, r *_PyRangeIterObject, state Value) Value {
 	index := PyLong_AsLong(ts, state)
 	if index == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
@@ -711,8 +759,10 @@ func rangeiter_setstate(ts *ThreadState, op, state Value) Value {
 	return Py_None
 }
 
-// orochi: reduce_doc, "Return state information for pickling.", is
-// setobject.go's (see length_hint_doc).
+// orochi: length_hint_doc, "Private method returning an estimate of
+// len(list(it)).", and reduce_doc, "Return state information for
+// pickling.", are setobject.go's: Go's package shares the static
+// PyDoc_STRVARs of the same name and text that the C files each have.
 const setstate_doc = "Set state information for unpickling."
 
 /* Return number of items in range (lo, hi, step).  step != 0
@@ -763,16 +813,49 @@ type longrangeiterobject struct {
 // PyLongRangeIter_Type is longrange_iterator.
 var PyLongRangeIter_Type TypeObject
 
-// longrangeiter_len is the iterator's __length_hint__().
-func longrangeiter_len(ts *ThreadState, op Value) Value {
-	r := cast[longrangeiterobject](op.O)
+/*[clinic input]
+@critical_section
+longrange_iterator.__length_hint__
+    self as r: self(type="longrangeiterobject *")
+
+Private method returning an estimate of len(list(it)).
+[clinic start generated code]*/
+
+const longrange_iterator___length_hint____doc__ = "__length_hint__($self, /)\n" +
+	"--\n" +
+	"\n" +
+	"Private method returning an estimate of len(list(it))."
+
+// longrange_iterator___length_hint__ is the clinic wrapper of
+// longrange_iterator___length_hint___impl.
+func longrange_iterator___length_hint__(ts *ThreadState, self Value) Value {
+	return longrange_iterator___length_hint___impl(ts, cast[longrangeiterobject](self.O))
+}
+
+func longrange_iterator___length_hint___impl(ts *ThreadState, r *longrangeiterobject) Value {
 	return r.len
 }
 
-// longrangeiter_reduce is the iterator's __reduce__().
-func longrangeiter_reduce(ts *ThreadState, op Value) Value {
-	r := cast[longrangeiterobject](op.O)
+/*[clinic input]
+@critical_section
+longrange_iterator.__reduce__
+    self as r: self(type="longrangeiterobject *")
 
+Return state information for pickling.
+[clinic start generated code]*/
+
+const longrange_iterator___reduce____doc__ = "__reduce__($self, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return state information for pickling."
+
+// longrange_iterator___reduce__ is the clinic wrapper of
+// longrange_iterator___reduce___impl.
+func longrange_iterator___reduce__(ts *ThreadState, self Value) Value {
+	return longrange_iterator___reduce___impl(ts, cast[longrangeiterobject](self.O))
+}
+
+func longrange_iterator___reduce___impl(ts *ThreadState, r *longrangeiterobject) Value {
 	/* create a range object for pickling.  Must calculate the "stop" value */
 	product := PyNumber_Multiply(ts, r.len, r.step)
 	if product.IsNULL() {
@@ -795,14 +878,33 @@ func longrangeiter_reduce(ts *ThreadState, op Value) Value {
 	return PyTuple_Pack(iter, PyTuple_Pack(valueOf(rng)), Py_None)
 }
 
-// longrangeiter_setstate is the iterator's __setstate__().
-func longrangeiter_setstate(ts *ThreadState, op, state Value) Value {
+/*[clinic input]
+@critical_section
+longrange_iterator.__setstate__
+    self as r: self(type="longrangeiterobject *")
+    state: object
+    /
+
+Set state information for unpickling.
+[clinic start generated code]*/
+
+const longrange_iterator___setstate____doc__ = "__setstate__($self, state, /)\n" +
+	"--\n" +
+	"\n" +
+	"Set state information for unpickling."
+
+// longrange_iterator___setstate__ is the clinic wrapper of
+// longrange_iterator___setstate___impl.
+func longrange_iterator___setstate__(ts *ThreadState, self, state Value) Value {
+	return longrange_iterator___setstate___impl(ts, cast[longrangeiterobject](self.O), state)
+}
+
+func longrange_iterator___setstate___impl(ts *ThreadState, r *longrangeiterobject, state Value) Value {
 	if !PyLong_CheckExact(state) {
 		PyErr_Format(ts, PyExc_TypeError, "state must be an int, not %T", state)
 		return NULL
 	}
 
-	r := cast[longrangeiterobject](op.O)
 	zero := _PyLong_GetZero() // borrowed reference
 
 	/* clip the value */
@@ -1085,9 +1187,9 @@ func init() {
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  rangeiter_next,
 		TpMethods: []PyMethodDef{
-			{MlName: "__length_hint__", MlMeth: methNoargs(rangeiter_len), MlFlags: METH_NOARGS, MlDoc: length_hint_doc},
-			{MlName: "__reduce__", MlMeth: methNoargs(rangeiter_reduce), MlFlags: METH_NOARGS, MlDoc: reduce_doc},
-			{MlName: "__setstate__", MlMeth: methO(rangeiter_setstate), MlFlags: METH_O, MlDoc: setstate_doc},
+			{MlName: "__length_hint__", MlMeth: methNoargs(range_iterator___length_hint__), MlFlags: METH_NOARGS, MlDoc: range_iterator___length_hint____doc__},
+			{MlName: "__reduce__", MlMeth: methNoargs(range_iterator___reduce__), MlFlags: METH_NOARGS, MlDoc: range_iterator___reduce____doc__},
+			{MlName: "__setstate__", MlMeth: methO(range_iterator___setstate__), MlFlags: METH_O, MlDoc: range_iterator___setstate____doc__},
 		},
 		layout: layoutOf[_PyRangeIterObject](0),
 	}
@@ -1099,9 +1201,9 @@ func init() {
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  longrangeiter_next,
 		TpMethods: []PyMethodDef{
-			{MlName: "__length_hint__", MlMeth: methNoargs(longrangeiter_len), MlFlags: METH_NOARGS, MlDoc: length_hint_doc},
-			{MlName: "__reduce__", MlMeth: methNoargs(longrangeiter_reduce), MlFlags: METH_NOARGS, MlDoc: reduce_doc},
-			{MlName: "__setstate__", MlMeth: methO(longrangeiter_setstate), MlFlags: METH_O, MlDoc: setstate_doc},
+			{MlName: "__length_hint__", MlMeth: methNoargs(longrange_iterator___length_hint__), MlFlags: METH_NOARGS, MlDoc: longrange_iterator___length_hint____doc__},
+			{MlName: "__reduce__", MlMeth: methNoargs(longrange_iterator___reduce__), MlFlags: METH_NOARGS, MlDoc: longrange_iterator___reduce____doc__},
+			{MlName: "__setstate__", MlMeth: methO(longrange_iterator___setstate__), MlFlags: METH_O, MlDoc: longrange_iterator___setstate____doc__},
 		},
 		layout: layoutOf[longrangeiterobject](0),
 	}

@@ -14,6 +14,7 @@ package vm
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,8 +25,8 @@ import (
 // sources_of returns the sources of a database (database_sources), and
 // remembers them until nsswitch.conf changes. A change within the resolution
 // of the file's times would go unseen, so a file that changed in the last
-// seconds is read again. ok is false when the line or the file is not valid.
-func (l *name_lookup) sources_of(database string) (sources []name_source, ok bool) {
+// seconds is read again. ok is false when the file is not valid.
+func (l *name_lookup) sources_of(database string, defaults ...string) (sources []name_source, ok bool) {
 	r := l.r
 	id := identify_file(r.nsswitchPath)
 	r.mu.Lock()
@@ -37,7 +38,7 @@ func (l *name_lookup) sources_of(database string) (sources []name_source, ok boo
 	if ok {
 		return sources, true
 	}
-	sources, errno := l.database_sources(database, "files")
+	sources, errno := l.database_sources(database, defaults...)
 	age := time.Since(time.Unix(id.ctime.Unix()))
 	if errno == 0 && age > 2*time.Second && !l.stop.interrupted() && identify_file(r.nsswitchPath) == id {
 		r.mu.Lock()
@@ -58,7 +59,7 @@ func (l *name_lookup) sources_of(database string) (sources []name_source, ok boo
 // sources for the action merge; it is nil for a database that has none, in
 // which such a lookup fails.
 func find_entry[E any](l *name_lookup, database string, merge func(a, b *E) *E, ask func(source string) (*E, service_status, bool)) *E {
-	sources, ok := l.sources_of(database)
+	sources, ok := l.sources_of(database, "files")
 	if !ok {
 		return nil
 	}
@@ -104,7 +105,7 @@ func find_entry[E any](l *name_lookup, database string, merge func(a, b *E) *E, 
 // says whether its entries count: with [SUCCESS=continue] the list goes on
 // with the next source, if there is one.
 func list_entries(l *name_lookup, database string, exists func(source string) bool, list func(source string) service_status) {
-	sources, ok := l.sources_of(database)
+	sources, ok := l.sources_of(database, "files")
 	if !ok {
 		return
 	}
@@ -405,6 +406,12 @@ func (d *account_database[E]) by_id(l *name_lookup, id uint32) *E {
 	})
 }
 
+// ends_list reports whether a line for NIS ends the list of the source
+// compat.
+func (d *account_database[E]) ends_list(a account) bool {
+	return a.name[0] == '+' && (d.netgroupStops || !strings.HasPrefix(a.name, "+@"))
+}
+
 // all returns the entries in the order of the sources and of the files,
 // duplicates included.
 func (d *account_database[E]) all(l *name_lookup) (out []*E) {
@@ -413,7 +420,7 @@ func (d *account_database[E]) all(l *name_lookup) (out []*E) {
 			switch {
 			case !a.nis || source == "files":
 				out = append(out, e)
-			case a.name[0] == '+' && (d.netgroupStops || !strings.HasPrefix(a.name, "+@")):
+			case d.ends_list(a):
 				return verdictUnavailable
 			}
 			return verdictSkip
@@ -421,6 +428,55 @@ func (d *account_database[E]) all(l *name_lookup) (out []*E) {
 		return status
 	})
 	return out
+}
+
+// group_list is getgrouplist(3) and the list of initgroups(3): base, then the
+// numbers of the groups that have the user as a member, in the order of the
+// file. Lines with the same number each count, but a source adds nothing that
+// base or the sources before it have.
+//
+// The sources are those of the line initgroups of nsswitch.conf(5). Without
+// one they are those of group, and then a source that succeeds does not end
+// the list. Observed: a source succeeds also for a user who is in none of its
+// groups, and unlike the other lookups this one reads the files when
+// nsswitch.conf is not valid.
+func (l *name_lookup) group_list(user string, base uint32) []uint32 {
+	d := &group_database
+	groups := []uint32{base}
+	sources, ok := l.sources_of("initgroups")
+	own := sources != nil
+	if ok && !own {
+		sources, ok = l.sources_of(d.name, "files")
+	}
+	if !ok {
+		sources = []name_source{new_name_source("files")}
+	}
+	may := func(line []byte) bool { return bytes.IndexByte(line, '+') >= 0 || bytes.Contains(line, []byte(user)) }
+	for _, s := range sources {
+		if !d.exists(s.name) {
+			if s.actions[statusUnavailable] == actionReturn {
+				break
+			}
+			continue
+		}
+		known := len(groups)
+		d.scan(l, may, func(g *grpEntry, a account) account_verdict {
+			if s.name == "compat" && a.nis {
+				if d.ends_list(a) {
+					return verdictUnavailable
+				}
+				return verdictSkip
+			}
+			if slices.Contains(g.grMem, user) && !slices.Contains(groups[:known], g.grGid) {
+				groups = append(groups, g.grGid)
+			}
+			return verdictSkip
+		})
+		if own && s.actions[statusSuccess] == actionReturn {
+			break
+		}
+	}
+	return groups
 }
 
 /* --- services and protocols --------------------------------------------------------- */

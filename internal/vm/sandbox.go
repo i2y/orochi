@@ -139,14 +139,6 @@ func (sb *Sandbox) Release() {
 	}
 }
 
-// SetSandbox makes sb the sandbox of the interpreter of ts. orochi: the
-// sandbox is the interpreter's, so a subinterpreter inherits its
-// creator's with this one assignment (and a Retain).
-func (interp *Interpreter) SetSandbox(sb *Sandbox) { interp.sandbox = sb }
-
-// GetSandbox returns the sandbox of interp, or nil.
-func (interp *Interpreter) GetSandbox() *Sandbox { return interp.sandbox }
-
 // sandboxErrnoFlag marks an errno that the sandbox set (ts.errno): the
 // OSError that PyErr_SetFromErrnoWithFilenameObjects raises for it has
 // the errno without the flag and says that the sandbox refused. No
@@ -269,12 +261,6 @@ func sandboxRecordsValue(ts *ThreadState, value int) bool {
 	return true
 }
 
-// sandboxForbidExec raises the PermissionError of a subprocess or an exec
-// when the sandbox does not allow them, and returns NULL.
-func sandboxForbidExec(ts *ThreadState, filename Value) Value {
-	return sandboxRaise(ts, errSandboxDenied, filename)
-}
-
 // posix_COPYFILE_DATA is <copyfile.h>'s COPYFILE_DATA (posix._COPYFILE_DATA):
 // a copy of the data only, which _fcopyfile makes without the metadata.
 const posix_COPYFILE_DATA = 1 << 3
@@ -321,10 +307,10 @@ func sandboxReadFile(ts *ThreadState, path string) ([]byte, error) {
 	return sb.readFile(path)
 }
 
-// readSourceFile is sandboxReadFile for the source lines of tracebacks and
-// SyntaxErrors, which name any file. On the thread of a Run that can be
-// cancelled it reads regular files only: the traceback is made after the
-// cancellation too, when nothing interrupts a wait at once.
+// readSourceFile is sandboxReadFile for the source lines of SyntaxErrors,
+// which name any file. On the thread of a Run that can be cancelled it reads
+// regular files only: the exception is made after the cancellation too, when
+// nothing interrupts a wait at once.
 func readSourceFile(ts *ThreadState, path string) ([]byte, error) {
 	if ts.cancel == nil {
 		return sandboxReadFile(ts, path)
@@ -356,9 +342,9 @@ const (
 )
 
 // sandboxRecords reports whether a test records the command of fcntl or
-// ioctl, the flags or the advice for mmap or madvise, or the flags or the
-// option of another call, instead of the system call, which no unknown one
-// must reach.
+// ioctl, the flags or the advice for mmap, msync or madvise, or the flags or
+// the option of another call, instead of the system call, which no unknown
+// one must reach.
 func sandboxRecords(ts *ThreadState, command uint64) bool {
 	sb := ts.interp.sandbox
 	if sb == nil || sb.record == nil {
@@ -405,9 +391,6 @@ func SandboxRefuses(ts *ThreadState) bool {
 	sandboxForbid(ts)
 	return true
 }
-
-// AllowsExec reports whether the sandbox allows subprocesses and exec.
-func (sb *Sandbox) AllowsExec() bool { return sb.exec }
 
 // sandboxDeniesExec raises the PermissionError of a subprocess, an exec or
 // a wait for a child when the interpreter of ts has a sandbox without

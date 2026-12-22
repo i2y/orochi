@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// create_stdio of Python/pylifecycle.c of CPython 3.14.6 for the
+// create_stdio of Python/pylifecycle.c of CPython 3.15.3 for the
 // platforms whose _io module is built: the standard streams are
 // _io.TextIOWrapper over _io.open (or, for an embedded Go stream, over
 // the buffered _io stream of stdioRawIO).

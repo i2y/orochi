@@ -1,4 +1,4 @@
-// The linux parts of Python/pytime.c of CPython 3.14.6 (see pytime.go):
+// The linux parts of Python/pytime.c of CPython 3.15.3 (see pytime.go):
 // the monotonic clock, clock_gettime(CLOCK_MONOTONIC).
 
 package vm

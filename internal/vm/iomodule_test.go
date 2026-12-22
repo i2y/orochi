@@ -6,26 +6,21 @@ package vm
 // open(), text_encoding(), open_code()).
 //
 // The tests are differential: a Python program runs with orochi and with
-// CPython 3.14, which must print the same (ioCheckProgram). Its prelude
+// CPython 3.15, which must print the same (ioCheckProgram). Its prelude
 // (ioPrelude) imports _io and defines show(label, f), which prints the
 // repr of f() or the type and message of the exception it raises, with
 // the addresses masked.
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
-	"sync"
 	"testing"
 )
 
-// ioPrelude starts every test program. orochi: its builtins do not have
-// bytearray yet, so the prelude takes the type from _RawIOBase.read, which
-// reads into a bytearray (in CPython, the builtin itself).
+// ioPrelude starts every test program.
 const ioPrelude = `import _io
 
 def mask(s):
@@ -48,25 +43,10 @@ def show(label, f):
     except Exception as e:
         r = type(e).__name__ + ': ' + mask(str(e))
     print(label, '->', r)
-
-class _Grab(_io._RawIOBase):
-    def readinto(self, b):
-        global bytearray
-        bytearray = type(b)
-        return 0
-_Grab().read(1)
-del _Grab
 `
 
-// ioStartupImports reports whether the start-up installs the import
-// system, so that a program that runOrochi runs imports _io.
-var ioStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _io\n")
-	return status == 0
-})
-
 // ioCheckProgram runs ioPrelude followed by src with orochi and with
-// CPython 3.14 and fails the test when their standard output, standard
+// CPython 3.15 and fails the test when their standard output, standard
 // error or exit status differ.
 func ioCheckProgram(t *testing.T, src string) {
 	t.Helper()
@@ -92,13 +72,7 @@ func ioCheckProgramDir(t *testing.T, src func(dir string) string) {
 func ioCheckPrograms(t *testing.T, got, want string, mask func(got, want string) (string, string)) {
 	t.Helper()
 	wantOut, wantErr, wantStatus := runCPythonFull(t, want)
-	var gotOut, gotErr string
-	var gotStatus int
-	if ioStartupImports() {
-		gotOut, gotErr, gotStatus = runOrochi(got)
-	} else {
-		gotOut, gotErr, gotStatus = ioRunProgram(t, got)
-	}
+	gotOut, gotErr, gotStatus := runOrochi(got)
 	if mask != nil {
 		gotOut, wantOut = mask(gotOut, wantOut)
 		gotErr, wantErr = mask(gotErr, wantErr)
@@ -115,57 +89,6 @@ func ioCheckPrograms(t *testing.T, got, want string, mask func(got, want string)
 	if gotErr != wantErr {
 		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
 	}
-}
-
-// ioRunProgram runs src in the __main__ module of a new interpreter whose
-// sys.modules has a new _io module, and returns what it wrote to the
-// standard output and error and its exit status: 1 when src raised an
-// exception, 120 when the finalization failed. A panic of the interpreter
-// fails the test.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules; until it does, this puts _io there itself and runs src as
-// the -c command does. Once the start-up imports _io, ioCheckPrograms
-// runs the programs with runOrochi instead.
-func ioRunProgram(t *testing.T, src string) (string, string, int) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	exitcode := 0
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s", status.Func, status.ErrMsg)
-			return
-		}
-		mod := PyInit__io(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "_io", mod) < 0 {
-			failure = "module _io: " + formatExceptionForPanic(ts)
-			return
-		}
-		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
-			exitcode = 1
-		}
-		if Py_FinalizeEx(ts) < 0 {
-			exitcode = 120
-		}
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String(), exitcode
 }
 
 // ioTempPath returns the path of a file named name in a new temporary
@@ -200,10 +123,7 @@ func ioPyStr(s string) string {
 
 // TestIOModule compares the module: its names, DEFAULT_BUFFER_SIZE,
 // UnsupportedOperation and BlockingIOError, the types' names, bases,
-// sizes, flags and docstrings. orochi: the flags leave out
-// Py_TPFLAGS_HEAPTYPE (1 << 9), which CPython's types have and orochi's
-// static types lack, and _Py_TPFLAGS_STATIC_BUILTIN (1 << 1), which
-// orochi's have (see iomodule.go's header).
+// sizes, flags (without Py_TPFLAGS_VALID_VERSION_TAG) and docstrings.
 func TestIOModule(t *testing.T) {
 	ioCheckProgram(t, `
 print(sorted(n for n in dir(_io) if n not in ('__loader__', '__spec__')))
@@ -219,13 +139,12 @@ for name in ['_IOBase', '_RawIOBase', '_BufferedIOBase', '_TextIOBase', 'FileIO'
              'IncrementalNewlineDecoder']:
     tp = getattr(_io, name)
     print(name, tp.__module__, tp.__qualname__, [b.__name__ for b in tp.__mro__],
-          tp.__flags__ & ~((1 << 9) | (1 << 1)), tp.__basicsize__, tp.__dictoffset__, tp.__weakrefoffset__)
+          tp.__flags__ & ~(1 << 19), tp.__basicsize__, tp.__dictoffset__, tp.__weakrefoffset__)
 for name in ['_IOBase', '_RawIOBase', 'FileIO', 'BytesIO']:
     tp = getattr(_io, name)
     print(name, repr(tp.__doc__))
     for k in sorted(tp.__dict__):
-        if k not in ('__module__', '__new__'):
-            print('   ', k, repr(getattr(tp.__dict__[k], '__doc__', None)))
+        print('   ', k, repr(getattr(tp.__dict__[k], '__doc__', None)))
 show('BytesIOBuffer()', lambda: _io._BytesIOBuffer())
 show('open.__doc__', lambda: _io.open.__doc__[:40])
 print(_io.open.__text_signature__, _io.open_code.__text_signature__, _io.text_encoding.__text_signature__)

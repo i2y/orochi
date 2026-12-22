@@ -125,7 +125,7 @@ show('subclass-close', m.close)
 
 # resize needs a file, and a platform with mremap: where there is none,
 # CPython's SystemError follows the export check.
-path = 'orochi-memview-%%%%d' %%%% os.getpid()
+path = 'orochi-memview-%%d' %% os.getpid()
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
 try:
     os.ftruncate(fd, 4096)

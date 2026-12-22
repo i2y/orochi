@@ -21,6 +21,9 @@ const sbOpenNoFollowFlags = unix.O_NOFOLLOW
 // sbOpenPathFlag is O_PATH: with O_NOFOLLOW it opens a link itself.
 const sbOpenPathFlag = unix.O_PATH
 
+// sbOpenLinkFlags are the flags of open that open a symbolic link itself.
+const sbOpenLinkFlags = unix.O_PATH | unix.O_NOFOLLOW
+
 // sandbox_open_flags are the flags of os.open that a sandbox allows, those of
 // open(2): Sandbox.openWith decides about each.
 const sandbox_open_flags = unix.O_ACCMODE | unix.O_APPEND | unix.O_CLOEXEC | unix.O_CREAT | unix.O_DIRECT |

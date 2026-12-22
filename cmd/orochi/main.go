@@ -1,23 +1,26 @@
 // Command orochi runs Python programs as the python3 command does
-// (Programs/python.c of CPython 3.14.6).
+// (Programs/python.c of CPython 3.15.3).
 package main
 
 import (
 	"fmt"
 	"os"
 	"runtime"
-	"runtime/debug"
 	"runtime/pprof"
 	"strconv"
 
 	"github.com/i2y/orochi"
 	// The built-in module _orochi_install, of python -m orochi.install.
 	_ "github.com/i2y/orochi/internal/installer"
+	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
 func main() {
+	// python3 starts with no descriptors but those it inherits; Go's runtime
+	// has some, which go out of the way.
+	vm.UseCFileDescriptors(runtimefds.Free)
 	// When an Executor with the ChildProcess backend started this process,
 	// ChildMain serves it and exits; otherwise it returns at once.
 	orochi.ChildMain(stdlib.FS)
@@ -28,9 +31,6 @@ func main() {
 		os.Exit(runMCP(os.Args[2:]))
 	}
 
-	// python3 starts with no descriptors but those it inherits; Go's runtime
-	// has some, which go out of the way.
-	vm.UseCFileDescriptors()
 	// python3 is a C program, which starts with the default action of
 	// every signal; Go's runtime ignores SIGALRM, SIGUSR1 and others that
 	// end a C program.
@@ -43,9 +43,10 @@ func main() {
 	// chosen over memory. The heap may grow to about 6 times the live data
 	// instead of about 2 times, and the geometric mean of the 21 benchmarks
 	// is 0.961 of CPython's time against 1.015 under Go's default of 100.
-	// A GOGC in the environment overrides it.
+	// A GOGC in the environment overrides it. The large tables of the
+	// compressors do not count (internal/vm/gcpace.go).
 	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(500)
+		vm.PyMem_SetGCPercent(500)
 	}
 	// OROCHI_CPUPROFILE names a file to write a Go CPU profile to. This is
 	// an implementation facility, not a Python or CPython command-line flag.

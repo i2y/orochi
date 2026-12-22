@@ -1,6 +1,6 @@
 //go:build darwin
 
-// The darwin parts of Modules/signalmodule.c of CPython 3.14.6 (see
+// The darwin parts of Modules/signalmodule.c of CPython 3.15.3 (see
 // signalmodule.go): the constants of <sys/signal.h> and <sys/time.h>, and
 // the C library functions the module calls: sigaction, alarm, setitimer,
 // getitimer and strsignal, which golang.org/x/sys/unix does not have, are
@@ -369,6 +369,46 @@ func intr_thread_self() uintptr {
 // intr_thread_kill sends sig to thread, which has not ended.
 func intr_thread_kill(thread uintptr, sig int) {
 	posix_syscall(posix_exec_pthread_kill_trampoline_addr, thread, uintptr(sig), 0)
+}
+
+// sighub_watch_sigprof gives the hub the process's SIGPROFs until the
+// function that it returns is called; it returns nil when it cannot. A
+// kqueue tells of every signal sent to the process, whatever its action
+// (EVFILT_SIGNAL in kqueue(2)), so Go's handler stays. The caller holds
+// sighub.mu.
+func sighub_watch_sigprof() func() {
+	kq, err := unix.Kqueue()
+	if err != nil {
+		return nil
+	}
+	kq = own_fd_keep(kq)
+	events := make([]unix.Kevent_t, 2)
+	unix.SetKevent(&events[0], int(unix.SIGPROF), unix.EVFILT_SIGNAL, unix.EV_ADD|unix.EV_CLEAR)
+	unix.SetKevent(&events[1], 0, unix.EVFILT_USER, unix.EV_ADD|unix.EV_CLEAR)
+	if _, err := unix.Kevent(kq, events, nil, nil); err != nil {
+		own_fd_close(kq)
+		return nil
+	}
+	go func() {
+		defer own_fd_close(kq)
+		event := make([]unix.Kevent_t, 1)
+		for {
+			n, err := unix.Kevent(kq, nil, event, nil)
+			if err == unix.EINTR {
+				continue
+			}
+			if err != nil || n == 1 && event[0].Filter == unix.EVFILT_USER {
+				return
+			}
+			sighub_deliver(int(unix.SIGPROF), nil, false, siginfo_t{si_signo: int(unix.SIGPROF), si_code: SI_USER})
+		}
+	}()
+	return func() {
+		end := make([]unix.Kevent_t, 1)
+		unix.SetKevent(&end[0], 0, unix.EVFILT_USER, 0)
+		end[0].Fflags = unix.NOTE_TRIGGER
+		unix.Kevent(kq, end, nil, nil)
+	}
 }
 
 // open_restarts says whether an open that waits for the other end of a FIFO

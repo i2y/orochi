@@ -6,7 +6,7 @@ import (
 )
 
 // The differential tests of enumobject.go: enumerate and reversed,
-// compared with CPython 3.14 through bltinT.diff (bltinmodule_test.go).
+// compared with CPython 3.15 through bltinT.diff (bltinmodule_test.go).
 // Their subclasses and the sequences written in Python are in
 // TestBuiltinIterators.
 

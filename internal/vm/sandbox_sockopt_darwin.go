@@ -55,5 +55,8 @@ func sandbox_sys_getsockopt(fd, level, opt int, value unsafe.Pointer, optlen *so
 // sandbox_sys_setsockopt is setsockopt(2), for a descriptor that the code
 // does not have.
 func sandbox_sys_setsockopt(fd, level, opt int, value []byte) error {
+	if level == unix.SOL_SOCKET && (opt == unix.SO_LINGER || opt == unix.SO_LINGER_SEC) {
+		sock_linger_used.Store(true)
+	}
 	return unix.SetsockoptString(fd, level, opt, string(value))
 }

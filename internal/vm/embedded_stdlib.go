@@ -16,7 +16,7 @@ import (
 )
 
 // embeddedStdlibRel returns the relative standard-library path of the
-// platform ("lib/python3.14" on POSIX, "Lib" on Windows), with the path
+// platform ("lib/python3.15" on POSIX, "Lib" on Windows), with the path
 // separator of the platform.
 func embeddedStdlibRel(config *PyConfig) string {
 	if MS_WINDOWS {
@@ -26,12 +26,12 @@ func embeddedStdlibRel(config *PyConfig) string {
 	if config != nil && config.Platlibdir != nil && *config.Platlibdir != "" {
 		platlibdir = *config.Platlibdir
 	}
-	return platlibdir + string(SEP) + "python3.14" + ABI_THREAD
+	return platlibdir + string(SEP) + "python3.15" + ABI_THREAD
 }
 
 // embeddedStdlibSplit splits path into the installation prefix and the
 // path inside its standard-library directory when path is under a
-// standard <prefix>/lib/python3.14 layout.
+// standard <prefix>/lib/python3.15 layout.
 func embeddedStdlibSplit(config *PyConfig, path string) (prefix, inner string, ok bool) {
 	rel := embeddedStdlibRel(config)
 	sep := string(SEP)
@@ -123,7 +123,8 @@ func embeddedVirtualIsFile(config *PyConfig, path string) bool {
 // embeddedVirtualIsDir answers getpath.py's isdir for the embedded
 // standard-library directory and its platform-dependent lib-dynload
 // landmark. lib-dynload is virtual even though the fs.FS has no such
-// directory: orochi's extension modules are built in.
+// directory: orochi's extension modules are built in. The testcapi build
+// has extension modules, in a real lib-dynload (testcapi.go).
 func embeddedVirtualIsDir(config *PyConfig, path string) bool {
 	prefix, inner, ok := embeddedStdlibSplit(config, path)
 	if ok {
@@ -134,7 +135,7 @@ func embeddedVirtualIsDir(config *PyConfig, path string) bool {
 			st, err := fs.Stat(config.EmbeddedStdlib, ".")
 			return err == nil && st.IsDir()
 		}
-		if !MS_WINDOWS && inner == "lib-dynload" {
+		if !MS_WINDOWS && !testcapiBuild && inner == "lib-dynload" {
 			// A real but incomplete installation keeps CPython's exec_prefix
 			// warning when the embedded library is only a fallback.
 			if config.EmbeddedStdlibIsFallback && embeddedRealStdlibAt(config, prefix) {
@@ -195,7 +196,7 @@ type embeddedPycRead struct {
 }
 
 // isEmbeddedPycName reports whether name is a file of a __pycache__
-// directory of the library, such as json/__pycache__/__init__.orochi-314.pyc.
+// directory of the library, such as json/__pycache__/__init__.orochi-315.pyc.
 func isEmbeddedPycName(name string) bool {
 	return strings.HasSuffix(name, ".pyc") && path.Base(path.Dir(name)) == "__pycache__"
 }
@@ -384,7 +385,7 @@ func embeddedStdlibRoot(config *PyConfig) string {
 	if config.StdlibDir != nil && *config.StdlibDir != "" {
 		return *config.StdlibDir
 	}
-	return filepath.Join(PREFIX, "lib", "python3.14")
+	return filepath.Join(PREFIX, "lib", "python3.15")
 }
 
 // installEmbeddedStdlib installs the fs.FS importer before the encodings
@@ -450,7 +451,12 @@ func runEmbeddedBootstrap(ts *ThreadState, methods []PyMethodDef, root, cacheDir
 			return NULL
 		}
 	}
+	// The name belongs to importlib, as those of importlib._bootstrap and
+	// importlib._bootstrap_external do, whose place this importer takes for the
+	// embedded files: debuggers that skip the modules "importlib*" (pdb and bdb)
+	// skip its frames too.
 	vals := map[string]Value{
+		"__name__":            PyUnicode_FromString("importlib._embedded"),
 		"_embedded_root":      PyUnicode_FromString(root),
 		"_embedded_cache_dir": PyUnicode_FromString(cacheDir),
 		"_embedded_sep":       PyUnicode_FromString(string(os.PathSeparator)),

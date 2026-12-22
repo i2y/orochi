@@ -1,6 +1,9 @@
 package bytecode
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // Register compaction. The compiler emits a fresh temporary for every
 // value of an expression. The width of that temporary area is part of the
@@ -162,9 +165,22 @@ func clearBit(bs []uint64, r int32) { bs[uint(r)/64] &^= 1 << (uint(r) % 64) }
 // before every instruction it protects: when the instruction raises before
 // its write, the handler sees the old value. The edge into a handler
 // writes the handler's entry registers; CompactRegisters keeps them apart
-// from what is live at the handler's target.
+// from what is live at the handler's target. The bit sets start with the
+// first temporary: a function can have so many parameters that a bit for each
+// local at each instruction would take gigabytes.
 func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
-	return liveness(co, locals, false)
+	return liveness(co, locals, locals, false)
+}
+
+// bitsets returns n bit sets for regs registers, in one piece of memory.
+func bitsets(n, regs int) [][]uint64 {
+	words := (regs + 63) / 64
+	all := make([]uint64, n*words)
+	sets := make([][]uint64, n)
+	for i := range sets {
+		sets[i] = all[i*words : (i+1)*words : (i+1)*words]
+	}
+	return sets
 }
 
 // liveness is compactLiveness, which is also what an observer of the
@@ -187,68 +203,31 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 // no value that anything reads before it; the edge would make it live in the
 // whole try body, where its memory can have a value of an earlier call. The
 // compactor keeps the edge.
-func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
+//
+// The bit of the register r is r - first.
+func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	n := len(co.Instrs)
 	total := locals + co.NRegs
-	uses := make([][]uint64, n)
-	defs := make([][]uint64, n)
-	in = make([][]uint64, n)
-	out = make([][]uint64, n)
-	for i := range uses {
-		uses[i] = bitset(total)
-		defs[i] = bitset(total)
-		in[i] = bitset(total)
-		out[i] = bitset(total)
-	}
+	uses := bitsets(n, total-first)
+	defs := bitsets(n, total-first)
+	in = bitsets(n, total-first)
+	out = bitsets(n, total-first)
 	keepTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
+	set := func(bs []uint64, r int32) { setBit(bs, r-int32(first)) }
 	for pc, ins := range co.Instrs {
 		ef := regEffectsOf(co, ins)
 		for _, r := range ef.read {
 			if keepTemp(r) {
-				setBit(uses[pc], r)
+				set(uses[pc], r)
 			}
 		}
 		for _, r := range ef.write {
 			if keepTemp(r) {
-				setBit(defs[pc], r)
+				set(defs[pc], r)
 			}
 		}
 	}
-	// CPython keeps a for loop's iterator on the evaluation stack for the
-	// whole body, whether or not control can come back to the FOR_ITER:
-	// an iterator that holds a buffer, or an object a weak reference watches,
-	// is still referenced while a body that ends in break or return runs.
-	// The registers have no stack to say so, and a body that cannot reach
-	// the next FOR_ITER or GET_ANEXT does not read the iterator again, so the
-	// iterator counts as used by every instruction of the body, which ends
-	// where FOR_ITER goes on exhaustion, and in an async for loop at
-	// END_ASYNC_FOR, the handler of the exception of GET_ANEXT. The register is
-	// then neither reused by the compactor nor treated as dead by an observer
-	// of the frame.
-	for pc, ins := range co.Instrs {
-		end := 0
-		switch ins.Op {
-		case OpForIter:
-			end = min(int(ins.C), n)
-		case OpGetANext:
-			for _, h := range co.Handlers {
-				if t := int(h.Target); int(h.Start) <= pc && pc < int(h.End) && t < n &&
-					co.Instrs[t].Op == OpEndAsyncFor && co.Instrs[t].B == ins.B {
-					end = t
-				}
-			}
-		}
-		if end == 0 || !keepTemp(ins.B) {
-			continue
-		}
-		for q := pc + 1; q < end; q++ {
-			setBit(uses[q], ins.B)
-		}
-	}
-	handlerDefs := make([][]uint64, n)
-	for i := range handlerDefs {
-		handlerDefs[i] = bitset(total)
-	}
+	handlerDefs := bitsets(n, total-first)
 	for _, h := range co.Handlers {
 		// The exception value (and lasti when present) is written on the
 		// edge into the handler, so they are not live on the edge's input:
@@ -257,10 +236,10 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 		// keeps these registers apart from what is live at the handler's
 		// target (CompactRegisters), which the edge must not clobber.
 		if keepTemp(h.Reg) {
-			setBit(handlerDefs[int(h.Target)], h.Reg)
+			set(handlerDefs[int(h.Target)], h.Reg)
 		}
 		if h.Lasti && keepTemp(h.Reg+1) {
-			setBit(handlerDefs[int(h.Target)], h.Reg+1)
+			set(handlerDefs[int(h.Target)], h.Reg+1)
 		}
 	}
 
@@ -300,12 +279,28 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 		}
 	}
 
+	// CPython keeps a for loop's iterator on the evaluation stack for the
+	// whole body, whether or not control can come back to the FOR_ITER:
+	// an iterator that holds a buffer, or an object a weak reference watches,
+	// is still referenced while a body that ends in break or return runs.
+	// The registers have no stack to say so, and a body that cannot reach
+	// the next FOR_ITER or GET_ANEXT does not read the iterator again, so it
+	// counts as used by every instruction of the body. The register is then
+	// neither reused by the compactor nor treated as dead by an observer of
+	// the frame.
+	bodies := loopBodies{co: co, succ: succ, hsucc: hsucc}
+	for pc, ins := range co.Instrs {
+		if (ins.Op == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
+			bodies.each(pc, func(q int) { set(uses[q], ins.B) })
+		}
+	}
+
 	unionHandler := func(dst []uint64, target int) {
 		for i, x := range in[target] {
 			dst[i] |= x &^ handlerDefs[target][i]
 		}
 	}
-	nextIn := bitset(total)
+	nextIn := bitset(total - first)
 	changed := true
 	for changed {
 		changed = false
@@ -333,6 +328,104 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 	return in, out
 }
 
+// loopBodies finds the instructions of the bodies of for loops: those that run
+// while CPython has the iterator on its stack. Most of them lie between the
+// FOR_ITER and the instruction where it goes on exhaustion, but the order of
+// the blocks, which is CPython's, is not that of the source. Blocks of an outer
+// loop can lie between the two (in while True: if done: break; more() the rest
+// comes last), and the blocks that only an exception leads to, such as an except
+// clause of the body, are at the end of the code.
+//
+// Such a block can also be what follows the loop: when only an except clause
+// has a break, and the else clause leaves the function. The compiler writes
+// over the iterator where a block of this kind leaves the loop, as POP_ITER
+// does, and wherever a break or return leaves an async for loop, whose body has
+// no FOR_ITER to show its end (basicblock.removeStackOps in internal/compiler).
+type loopBodies struct {
+	co          *Code
+	succ, hsucc [][]int
+	normal      []bool  // reached from the start without an exception
+	seen        []int32 // the last loop whose search came here: its head, plus one
+	todo        []int
+}
+
+// each calls use for the instructions of the body of the loop with the FOR_ITER
+// or GET_ANEXT at head.
+func (l *loopBodies) each(head int, use func(int)) {
+	n := len(l.co.Instrs)
+	if head+1 >= n {
+		return
+	}
+	in := &l.co.Instrs[head]
+	iter, async := in.B, in.Op == OpGetANext
+	end := min(int(in.C), n) // of a for loop
+	around := l.hsucc[head]  // the handlers that are not a part of the loop
+	if async {
+		i := slices.IndexFunc(around, func(x int) bool { return l.co.Instrs[x].Op == OpEndAsyncFor && l.co.Instrs[x].B == iter })
+		if i < 0 {
+			return
+		}
+		end = around[i]
+		around = l.hsucc[end]
+	} else if head+1 >= end {
+		return
+	}
+	if l.seen == nil {
+		l.seen = make([]int32, n)
+		l.findNormal()
+	}
+	visit := func(x int) {
+		if x != head && x != end && l.seen[x] != int32(head+1) {
+			l.seen[x] = int32(head + 1)
+			l.todo = append(l.todo, x)
+		}
+	}
+	visit(head + 1)
+	for len(l.todo) != 0 {
+		pc := l.pop()
+		use(pc)
+		if in := &l.co.Instrs[pc]; in.Op == OpLoadNull && in.A == iter {
+			continue // POP_ITER
+		}
+		inside := head < pc && pc < end
+		for _, x := range l.succ[pc] {
+			// A jump out of the range leaves a for loop, but for one between
+			// blocks that are at the end of the code.
+			if async || head < x && x < end || x > end && !l.normal[x] && !inside {
+				visit(x)
+			}
+		}
+		for _, x := range l.hsucc[pc] {
+			if !slices.Contains(around, x) {
+				visit(x)
+			}
+		}
+	}
+}
+
+// findNormal finds the instructions that are not at the end of the code (the
+// warm blocks of the compiler). What follows an async for loop is no part of
+// them, as an exception ends the loop.
+func (l *loopBodies) findNormal() {
+	l.normal = make([]bool, len(l.co.Instrs))
+	l.normal[0] = true
+	l.todo = append(l.todo, 0)
+	for len(l.todo) != 0 {
+		for _, x := range l.succ[l.pop()] {
+			if !l.normal[x] {
+				l.normal[x] = true
+				l.todo = append(l.todo, x)
+			}
+		}
+	}
+}
+
+func (l *loopBodies) pop() int {
+	pc := l.todo[len(l.todo)-1]
+	l.todo = l.todo[:len(l.todo)-1]
+	return pc
+}
+
 // LiveInRegisters computes the temporary registers live before every
 // instruction of co, as bit sets indexed by the register's absolute index
 // (locals included in the indexes, though only temporary registers are set).
@@ -340,7 +433,7 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 // instruction kills its register on the paths that leave the instruction
 // normally. The bit sets must not be changed.
 func LiveInRegisters(co *Code, locals int) [][]uint64 {
-	in, _ := liveness(co, locals, false)
+	in, _ := liveness(co, locals, 0, false)
 	return in
 }
 
@@ -354,7 +447,7 @@ func LiveInRegisters(co *Code, locals int) [][]uint64 {
 // has a value that nothing reads, which can be one that an earlier call left
 // in the memory of the frame.
 func LiveInOrWrittenRegisters(co *Code, locals int) (in [][]uint64, stale []int32) {
-	in, _ = liveness(co, locals, true)
+	in, _ = liveness(co, locals, 0, true)
 	stale = make([]int32, len(co.Instrs))
 	total := locals + co.NRegs
 	for pc, ins := range co.Instrs {
@@ -426,27 +519,20 @@ func CompactRegisters(co *Code) {
 	// live set often repeats from one instruction to the next; a repeat
 	// adds nothing.
 	var members []int32
-	mask := bitset(nvirt)
-	last := bitset(total)
+	last := bitset(nvirt)
 	addClique := func(bs []uint64) {
 		if bitsEqual(bs, last) {
 			return
 		}
 		copy(last, bs)
 		members = members[:0]
-		clear(mask)
-		eachBit(bs, func(r int32) {
-			if v, ok := temp(r); ok {
-				members = append(members, v)
-				setBit(mask, v)
-			}
-		})
+		eachBit(bs, func(v int32) { members = append(members, v) })
 		if len(members) < 2 {
 			return
 		}
 		for _, a := range members {
 			row := inter[a]
-			for i, w := range mask {
+			for i, w := range bs {
 				row[i] |= w
 			}
 			clearBit(row, a)
@@ -468,11 +554,7 @@ func CompactRegisters(co *Code) {
 			if !ok || int(h.Target) >= len(liveIn) {
 				continue
 			}
-			eachBit(liveIn[h.Target], func(x int32) {
-				if vx, ok := temp(x); ok {
-					addInter(ve, vx)
-				}
-			})
+			eachBit(liveIn[h.Target], func(vx int32) { addInter(ve, vx) })
 		}
 	}
 	for pc, ins := range co.Instrs {
@@ -488,11 +570,7 @@ func CompactRegisters(co *Code) {
 			if !ok {
 				continue
 			}
-			eachBit(liveOut[pc], func(r int32) {
-				if vr, ok := temp(r); ok {
-					addInter(vw, vr)
-				}
-			})
+			eachBit(liveOut[pc], func(vr int32) { addInter(vw, vr) })
 		}
 	}
 

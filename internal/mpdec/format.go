@@ -66,8 +66,10 @@ var CHAR_MAX = func() byte {
 }()
 
 // ParseFmtStr is mpd_parse_fmt_str(). caps selects the default type
-// ('G' vs 'g'). The second return value reports a valid parse.
-func ParseFmtStr(fmt string, caps int) (Spec, bool) {
+// ('G' vs 'g'), and dot, sep and grouping are those of localeconv(), for
+// the type 'n'; 127 is the CHAR_MAX of grouping on every platform. The
+// second return value reports a valid parse.
+func ParseFmtStr(fmt string, caps int, dot, sep, grouping string) (Spec, bool) {
 	spec := Spec{
 		Prec:  -1,
 		Align: '>',
@@ -184,10 +186,12 @@ func ParseFmtStr(fmt string, caps int) (Spec, bool) {
 			} else {
 				spec.Type = 'g'
 			}
-			// orochi: the embedded interpreter runs in the C locale.
-			spec.Dot = "."
-			spec.Sep = ""
-			spec.Grouping = ""
+			spec.Dot = dot
+			spec.Sep = sep
+			spec.Grouping = strings.ReplaceAll(grouping, "\x7f", string([]byte{CHAR_MAX}))
+			if !ValidateLconv(&spec) {
+				return Spec{}, false
+			}
 		}
 	}
 
@@ -195,6 +199,22 @@ func ParseFmtStr(fmt string, caps int) (Spec, bool) {
 		return Spec{}, false
 	}
 	return spec, true
+}
+
+// ValidateLconv is mpd_validate_lconv(): it reports whether the decimal
+// point, the thousands separator and the grouping of spec are valid.
+func ValidateLconv(spec *Spec) bool {
+	if CHAR_MAX == 127 { // CHAR_MAX == SCHAR_MAX
+		for i := 0; i < len(spec.Grouping); i++ {
+			if spec.Grouping[i] >= 0x80 { // a negative char
+				return false
+			}
+		}
+	}
+	if n := len(spec.Dot); n == 0 || n > 4 {
+		return false
+	}
+	return len(spec.Sep) <= 4
 }
 
 // mbstr accumulates a multibyte string written in reverse order.

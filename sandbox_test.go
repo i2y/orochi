@@ -253,17 +253,30 @@ t('rmdir entry', os.rmdir, RW)
 t('rename entry', os.rename, RW, RW + '2')
 t('dir_fd', os.stat, 'a.txt', dir_fd=os.open(RO, os.O_RDONLY))
 # os.py puts lstat in supports_dir_fd for HAVE_LSTAT, as CPython's does on
-# a platform without fstatat, where lstat(dir_fd=) is not available either.
+# a platform without fstatat, where lstat(dir_fd=) is not available either;
+# and statx wherever posix has it (linux).
 t('supports_dir_fd', lambda: sorted(f.__name__ for f in os.supports_dir_fd))
 t('lstat dir_fd', os.lstat, 'a.txt', dir_fd=os.open(RO, os.O_RDONLY))
+t('statx dir_fd', getattr(os, 'statx', None), 'a.txt', 0, dir_fd=os.open(RO, os.O_RDONLY))
 t('supports_follow', lambda: os.stat in os.supports_follow_symlinks)
 t('chdir', os.chdir, RW)
 t('fchdir', lambda: os.fchdir(os.open(RW, os.O_RDONLY)))
 t('umask', os.umask, 0o22)
 t('cwd', lambda: os.getcwd() == os.path.realpath('.'))
+t('remote_exec ro', sys.remote_exec, 1, RO + '/a.txt')
+t('remote_exec missing', sys.remote_exec, 1, RO + '/missing')
+t('remote_exec out', sys.remote_exec, 1, OUT + '/secret')
+t('remote_exec out missing', sys.remote_exec, 1, OUT + '/missing')
+t('dump_tracelets rw', sys._dump_tracelets, RW + '/t')
+t('dump_tracelets ro', sys._dump_tracelets, RO + '/t')
+t('dump_tracelets out', sys._dump_tracelets, OUT + '/t')
 `)
 	errno := func(e syscall.Errno) string { return fmt.Sprint(int(e)) }
 	acc, perm := "PermissionError "+errno(syscall.EACCES), "PermissionError "+errno(syscall.EPERM)
+	withStatx, statxDirFd := "['lstat']", "TypeError" // no os.statx: None is called
+	if runtime.GOOS == "linux" {
+		withStatx, statxDirFd = "['lstat', 'statx']", "NotImplementedError"
+	}
 	checkLines(t, got, `
 		read: ok 'hello'
 		read missing: FileNotFoundError 2
@@ -346,13 +359,21 @@ t('cwd', lambda: os.getcwd() == os.path.realpath('.'))
 		rmdir entry: OSError `+errno(syscall.ENOTEMPTY)+`
 		rename entry: `+acc+`
 		dir_fd: NotImplementedError
-		supports_dir_fd: ok ['lstat']
+		supports_dir_fd: ok `+withStatx+`
 		lstat dir_fd: NotImplementedError
+		statx dir_fd: `+statxDirFd+`
 		supports_follow: ok True
 		chdir: `+perm+`
 		fchdir: `+perm+`
 		umask: `+perm+`
 		cwd: ok True
+		remote_exec ro: RuntimeError
+		remote_exec missing: FileNotFoundError
+		remote_exec out: PermissionError
+		remote_exec out missing: PermissionError
+		dump_tracelets rw: NotImplementedError
+		dump_tracelets ro: `+acc+`
+		dump_tracelets out: `+acc+`
 	`)
 }
 
@@ -423,41 +444,46 @@ t('mkdir in ro', os.mkdir, D + '/l/new')
 	`)
 }
 
-// TestSandboxMmapReadPermission checks that a mapping made without read
-// access in a sandbox is mapped readable instead, so that reading it does
-// not raise a SIGBUS fault that Go would turn into a fatal error of the
-// whole host process.
-func TestSandboxMmapReadPermission(t *testing.T) {
-	checkLines(t, runSandboxed(t, Sandbox{}, nil, nil, `
-import mmap
-t('prot0', lambda: mmap.mmap(-1, 4096, prot=0)[0])
-t('prot-write', lambda: mmap.mmap(-1, 4096, prot=mmap.PROT_WRITE)[0])
-`), `
-		prot0: ok 0
-		prot-write: ok 0
-	`)
-}
-
-// TestSandboxPrlimitOtherProcess checks that a sandboxed interpreter reads
-// the resource limits of its own process only (Linux's resource.prlimit),
-// where it could read another process's before, telling that it runs.
-func TestSandboxPrlimitOtherProcess(t *testing.T) {
+// TestSandboxOtherProcesses checks that the code learns nothing about the
+// other processes of the machine without Exec: the answer is the same
+// error for a process that exists and for one that does not.
+func TestSandboxOtherProcesses(t *testing.T) {
 	code := `
-import resource, os
+import os, resource
+asks = [(n, getattr(os, n)) for n in ('getpgid', 'getsid', 'sched_getscheduler', 'sched_getparam',
+        'sched_rr_get_interval', 'sched_getaffinity') if hasattr(os, n)]
+asks.append(('getpriority', lambda pid: os.getpriority(os.PRIO_PROCESS, pid)))
 if hasattr(resource, 'prlimit'):
-    t('own', lambda: type(resource.prlimit(0, resource.RLIMIT_NOFILE)))
-    for pid in (1, 2, 2 ** 31 - 1):
-        t('other', resource.prlimit, pid, resource.RLIMIT_NOFILE)
-else:
-    print("own: ok <class 'tuple'>")
-    for _ in range(3):
-        print('other: PermissionError 1')
+    asks.append(('prlimit', lambda pid: resource.prlimit(pid, resource.RLIMIT_NOFILE)))
+for name, ask in asks:
+    for pid in {os.getppid(), 1, 2 ** 31 - 1} - {os.getpid()}:
+        try:
+            print(name, pid, ask(pid))
+        except PermissionError as e:
+            if e.errno != 1:
+                print(name, pid, e)
+        except OSError as e:
+            print(name, pid, e)
+    for pid in (0, os.getpid()):
+        try:
+            ask(pid)
+        except OSError as e:
+            # The policy of the process may have no interval.
+            if name != 'sched_rr_get_interval' or e.errno == 1:
+                print(name, 'own', e)
+t('own group', lambda: os.getpriority(os.PRIO_PGRP, 0) == os.getpriority(os.PRIO_PGRP, os.getpgrp()))
+for which, who in ((os.PRIO_PGRP, 2 ** 31 - 2), (os.PRIO_PGRP, 2 ** 31 - 1), (os.PRIO_USER, 0),
+                   (os.PRIO_USER, os.getuid()), (os.PRIO_USER, 12345)):
+    t('getpriority', os.getpriority, which, who)
 `
-	checkLines(t, runSandboxed(t, Sandbox{}, nil, nil, code), `
-		own: ok <class 'tuple'>
-		other: PermissionError 1
-		other: PermissionError 1
-		other: PermissionError 1
+	refused := strings.Repeat("getpriority: PermissionError 1\n", 5)
+	checkLines(t, runSandboxed(t, Sandbox{}, nil, nil, code), "own group: ok True\n"+refused)
+	checkLines(t, runSandboxed(t, Sandbox{Exec: true}, nil, nil, `
+t('getpgid', lambda: os.getpgid(os.getppid()) > 0)
+t('getpriority', lambda: type(os.getpriority(os.PRIO_USER, os.getuid())))
+`), `
+		getpgid: ok True
+		getpriority: ok <class 'int'>
 	`)
 }
 
@@ -483,6 +509,14 @@ t('setrlimit', resource.setrlimit, resource.RLIMIT_NOFILE, resource.getrlimit(re
 t('getrlimit', lambda: len(resource.getrlimit(resource.RLIMIT_NOFILE)))
 t('setreuid', os.setreuid, -1, -1)
 t('setgroups', os.setgroups, [])
+t('posix_spawn', os.posix_spawn, '/usr/bin/true', ['true'], {})
+t('spawnlp', os.spawnlp, os.P_WAIT, 'true', 'true')
+t('killpg', os.killpg, os.getpgrp(), 0)
+t('setsid', os.setsid)
+t('setuid', os.setuid, os.getuid())
+t('nice', os.nice, 0)
+t('getpgid', lambda: os.getpgid(0) == os.getpgrp())
+t('getsid', lambda: os.getsid(0) > 0)
 t('faulthandler enable', faulthandler.enable)
 t('faulthandler later exit', faulthandler.dump_traceback_later, 60, exit=True)
 t('faulthandler later', lambda: (faulthandler.dump_traceback_later(60, file=open(os.devnull, 'w')), faulthandler.cancel_dump_traceback_later()))
@@ -512,6 +546,14 @@ t('environ', lambda: 'SANDBOX_TEST' in os.environ)
 		getrlimit: ok 2
 		setreuid: PermissionError 1
 		setgroups: PermissionError 1
+		posix_spawn: PermissionError 13
+		spawnlp: PermissionError 13
+		killpg: PermissionError 1
+		setsid: PermissionError 1
+		setuid: PermissionError 1
+		nice: PermissionError 1
+		getpgid: ok True
+		getsid: ok True
 		faulthandler enable: PermissionError 1
 		faulthandler later exit: PermissionError 1
 		faulthandler later: ok (None, None)
@@ -587,6 +629,19 @@ def tb():
     except ValueError:
         return traceback.format_exc().count('raise ValueError')
 t('traceback lines', tb)
+def fallback(f, word):
+    # the interpreter's own traceback, which it writes when the traceback module cannot
+    import io
+    old, sys.stderr, sys.modules['traceback'] = sys.stderr, io.StringIO(), None
+    try:
+        try:
+            f()
+        except Exception as e:
+            sys.__excepthook__(type(e), e, e.__traceback__)
+        return word in sys.stderr.getvalue()
+    finally:
+        sys.stderr, sys.modules['traceback'] = old, traceback
+t('fallback traceback lines', lambda: fallback(__import__('pkg').f, 'raise ValueError'))
 `)
 	checkLines(t, got, `
 		tempdir: ok True
@@ -600,6 +655,7 @@ t('traceback lines', tb)
 		import site: ok 'pkg'
 		import out: ModuleNotFoundError
 		traceback lines: ok 1
+		fallback traceback lines: ok True
 	`)
 }
 
@@ -621,6 +677,19 @@ def src_line():
     except ZeroDivisionError:
         return 'SECRET' in traceback.format_exc()
 t('traceback line', src_line)
+def fallback(f, word):
+    # the interpreter's own traceback, which it writes when the traceback module cannot
+    import io
+    old, sys.stderr, sys.modules['traceback'] = sys.stderr, io.StringIO(), None
+    try:
+        try:
+            f()
+        except Exception as e:
+            sys.__excepthook__(type(e), e, e.__traceback__)
+        return word in sys.stderr.getvalue()
+    finally:
+        sys.stderr, sys.modules['traceback'] = old, traceback
+t('fallback traceback line', lambda: fallback(lambda: exec(compile('1/0', OUT + '/src.py', 'exec')), 'SECRET'))
 def syntax():
     try:
         compile('return 1', OUT + '/src.py', 'exec')
@@ -634,6 +703,7 @@ t('tz name', lambda: (time.tzset(), time.tzname)[1])
 `)
 	checkLines(t, got, `
 		traceback line: ok False
+		fallback traceback line: ok False
 		syntax text: ok None
 		tz: ok ('UTC', 'UTC')
 		tz name: ok ('UTC', 'UTC')
@@ -883,19 +953,19 @@ t('gethostname', lambda: bool(socket.gethostname()))
 }
 
 // TestSandboxNetNUL checks that a name with a NUL, which ends a C string, is
-// not taken for one that a wildcard entry allows.
+// not taken for one that a wildcard entry allows: getaddrinfo takes none.
 func TestSandboxNetNUL(t *testing.T) {
 	got := runSandboxed(t, Sandbox{Net: []string{"*.example.com", "localhost"}}, nil, nil, `
 import socket
 for name in b'other.invalid\0.example.com', 'other.invalid\0.example.com', b'\0.example.com':
     t('getaddrinfo', socket.getaddrinfo, name, 80)
-t('allowed', lambda: bool(socket.getaddrinfo(b'localhost\0.other.invalid', 80)))
+t('allowed', socket.getaddrinfo, b'localhost\0.other.invalid', 80)
 `)
 	checkLines(t, got, `
-		getaddrinfo: PermissionError 13
-		getaddrinfo: PermissionError 13
-		getaddrinfo: PermissionError 13
-		allowed: ok True
+		getaddrinfo: ValueError
+		getaddrinfo: ValueError
+		getaddrinfo: ValueError
+		allowed: ValueError
 	`)
 }
 
@@ -1512,6 +1582,31 @@ else:
 	if b, err := os.ReadFile(filepath.Join(out, "d", "f")); err != nil || string(b) != "SECRET" {
 		t.Errorf("the file outside changed: %q, %v", b, err)
 	}
+}
+
+// TestSandboxNamedEscape checks that a \N{...} escape, whose decoder imports
+// unicodedata, works in an interpreter that may read nothing but the
+// standard library.
+func TestSandboxNamedEscape(t *testing.T) {
+	out := runSandboxed(t, Sandbox{}, nil, nil, `
+print(eval(r"'\N{BULLET}'") == chr(8226), 'unicodedata' in sys.modules)
+`)
+	checkLines(t, out, "True True")
+}
+
+// TestSandboxSchedSetaffinity checks that os.sched_setaffinity is refused
+// before it reads the CPU numbers, whose set takes up to 256 MB.
+func TestSandboxSchedSetaffinity(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("os.sched_setaffinity is linux only")
+	}
+	got := runSandboxed(t, Sandbox{}, nil, nil, `
+def cpus():
+    print('read')
+    yield 2**31 - 2
+t('sched_setaffinity', os.sched_setaffinity, 0, cpus())
+`)
+	checkLines(t, got, `sched_setaffinity: PermissionError 1`)
 }
 
 // TestSandboxSourceLineFIFO checks that a SyntaxError in a source that Python

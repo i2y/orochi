@@ -1,6 +1,6 @@
 // Tests of bytesobject.go: the bytes type, its iterator, bytes % args and
 // the PyBytes_* C API. The Python programs run with orochi and with
-// CPython 3.14 (checkSameAsCPython), which must print the same; the C API
+// CPython 3.15 (checkSameAsCPython), which must print the same; the C API
 // tests compare with the results of CPython's own tests or of the
 // functions of CPython that call the same C code.
 
@@ -580,9 +580,7 @@ show(bytes.fromhex.__self__)
 // TestBytesWarning checks the BytesWarning of comparisons with str and
 // int and of str(bytes) when bytes_warning is set (-b), with an "error"
 // filter, as -bb makes it: what CPython's -bb prints for these
-// expressions. (orochi's -bb itself needs the warnings module, which the
-// import system cannot import yet.) Without -b nothing warns
-// (TestBytesBasics).
+// expressions. Without -b nothing warns (TestBytesBasics).
 func TestBytesWarning(t *testing.T) {
 	w := newWarnTest(t)
 	ts := w.ts
@@ -855,6 +853,7 @@ func TestBytesCAPI(t *testing.T) {
 		{"abc", 0, "b''"},
 		{"abc", -1, "SystemError"},
 		{"abc", 1 << 40, "MemoryError: "},
+		{"abc", math.MaxInt, "OverflowError: byte string is too large"},
 	} {
 		v := b(c.s)
 		rc := _PyBytes_Resize(ts, &v, c.size)

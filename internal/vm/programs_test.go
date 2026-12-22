@@ -1066,7 +1066,7 @@ func runOrochi(src string) (string, string, int) {
 	return stdout.String(), stderr.String(), processExitStatus(status)
 }
 
-// runCPythonFull runs the Python source src with CPython 3.14 as
+// runCPythonFull runs the Python source src with CPython 3.15 as
 // `python3 -P -s -B -c src` and returns its standard output, standard error
 // and exit status.
 func runCPythonFull(t testing.TB, src string) (string, string, int) {
@@ -1093,14 +1093,17 @@ func checkSameAsCPython(t *testing.T, src string) {
 	t.Helper()
 	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
 	gotOut, gotErr, gotStatus := runOrochi(src)
+	if gotStatus == wantStatus && gotOut == wantOut && gotErr == wantErr {
+		return
+	}
 	if gotStatus != wantStatus {
-		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
+		t.Errorf("exit status %d, want %d\nsource:\n%s", gotStatus, wantStatus, src)
 	}
 	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
+		t.Errorf("stdout differs:\n%s\nsource:\n%s", lineDiff(gotOut, wantOut), src)
 	}
 	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
+		t.Errorf("stderr differs:\n%s\nsource:\n%s", lineDiff(gotErr, wantErr), src)
 	}
 }
 

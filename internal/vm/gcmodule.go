@@ -1,5 +1,5 @@
 // Translates Modules/gcmodule.c and Modules/clinic/gcmodule.c.h of CPython
-// 3.14.6, the gc module, with the parts of Python/gc.c that it calls (the
+// 3.15.3, the gc module, with the parts of Python/gc.c that it calls (the
 // state of the collector, invoke_gc_callback, gc_select_generation,
 // gc_collect_main, show_stats_each_generations, _PyGC_GetReferrers,
 // _PyGC_GetObjects, the freeze family, PyGC_Enable and its siblings,
@@ -20,7 +20,11 @@
 //     long as finalizers ran, so that the objects they released are
 //     finalized and their weak references' callbacks run; otherwise it
 //     collects once: an object that a callback drops dies at the next
-//     collection, where CPython frees it at once. It returns 0, and
+//     collection, where CPython frees it at once. Go clears the weak
+//     references to the dead objects before the finalizers run, those
+//     without a callback too, which CPython clears after the finalizers:
+//     a finalizer sees None in a weak reference to another object that
+//     died in the same collection. It returns 0, and
 //     get_stats() counts 0 collected and 0 uncollectable objects: Go does
 //     not tell which objects it freed. The callbacks of gc.callbacks run,
 //     with those counts.
@@ -49,10 +53,9 @@
 //     (finalize.go keeps the set; CPython has a flag in the object's GC
 //     header) and False for any other.
 //   - The state of an interpreter's collector is set up on its first use
-//     (get_gc_state) where the interpreter's creation has not: nothing
-//     calls _PyGC_InitState yet (CPython's init_interpreter does), and an
+//     (get_gc_state) where the interpreter's creation has not: an
 //     interpreter that pylifecycle.go does not initialize misses
-//     _PyGC_Init too.
+//     _PyGC_Init.
 
 package vm
 
@@ -117,6 +120,10 @@ type gc_generation_stats struct {
 	collected int
 	/* total number of uncollectable objects (put into gc.garbage) */
 	uncollectable int
+	/* total number of objects examined (the candidates of a collection) */
+	candidates int
+	/* total duration of the collections in seconds */
+	duration float64
 }
 
 // _gc_runtime_state is the state of the collector of an interpreter
@@ -225,6 +232,7 @@ type frameSweepSentinel struct {
 // cycle. The finalizer runs on a runtime goroutine, so it only sets eval
 // breaker bits; Python threads sweep when they next hold the GIL.
 func startFrameSweepSentinel(interp *Interpreter) {
+	mem_add_interp(interp)
 	sentinel := &frameSweepSentinel{interp: weak.Make(interp)}
 	runtime.SetFinalizer(sentinel, frameSweepCycle)
 }
@@ -278,8 +286,7 @@ func show_stats_each_generations(ts *ThreadState, gcstate *GCState) {
  * is starting or stopping
  */
 func invoke_gc_callback(ts *ThreadState, phase string,
-	generation int, collected int,
-	uncollectable int) {
+	generation int, stats *gc_generation_stats) {
 	/* we may get called very early */
 	gcstate := &ts.interp.gc
 	if gcstate.callbacks.IsNULL() {
@@ -290,11 +297,13 @@ func invoke_gc_callback(ts *ThreadState, phase string,
 	callbacks := asList(gcstate.callbacks)
 	info := NULL
 	if PyList_GET_SIZE(callbacks) != 0 {
-		// Py_BuildValue("{sisnsn}", ...)
+		// Py_BuildValue("{sisnsnsnsd}", ...)
 		info = PyDict_New()
 		if PyDict_SetItemString(ts, info, "generation", PyLong_FromLong(int64(generation))) < 0 ||
-			PyDict_SetItemString(ts, info, "collected", PyLong_FromSsize_t(collected)) < 0 ||
-			PyDict_SetItemString(ts, info, "uncollectable", PyLong_FromSsize_t(uncollectable)) < 0 {
+			PyDict_SetItemString(ts, info, "collected", PyLong_FromSsize_t(stats.collected)) < 0 ||
+			PyDict_SetItemString(ts, info, "uncollectable", PyLong_FromSsize_t(stats.uncollectable)) < 0 ||
+			PyDict_SetItemString(ts, info, "candidates", PyLong_FromSsize_t(stats.candidates)) < 0 ||
+			PyDict_SetItemString(ts, info, "duration", PyFloat_FromDouble(stats.duration)) < 0 {
 			PyErr_FormatUnraisable(ts, "Exception ignored on invoking gc callbacks")
 			return
 		}
@@ -368,13 +377,15 @@ func gc_select_generation(gcstate *GCState) int {
 /* This is the main function.  Read this to understand how the
  * collection process works. */
 // orochi: Go's collector does the work of deduce_unreachable,
-// handle_weakrefs, finalize_garbage and delete_garbage (collectGoGarbage),
+// handle_weakref_callbacks, finalize_garbage, clear_weakrefs and
+// delete_garbage (collectGoGarbage),
 // and the callbacks of the weak references to what it collected run
 // (runPendingWeakrefCallbacks); m and n stay 0 (see the file's comment).
 func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	m := 0 /* # objects collected */
 	n := 0 /* # unreachable objects that couldn't be collected */
 	var t1 time.Time
+	var stats gc_generation_stats
 	gcstate := get_gc_state(ts)
 
 	if gcstate.collecting != 0 {
@@ -395,15 +406,16 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	}
 
 	if reason != _Py_GC_REASON_SHUTDOWN {
-		invoke_gc_callback(ts, "start", generation, 0, 0)
+		var start_stats gc_generation_stats
+		invoke_gc_callback(ts, "start", generation, &start_stats)
 	}
 
 	if gcstate.debug&_PyGC_DEBUG_STATS != 0 {
 		PySys_WriteStderr(ts, "gc: collecting generation %d...\n", generation)
 		show_stats_each_generations(ts, gcstate)
-		// orochi: PyTime_PerfCounterRaw is Go's monotonic clock.
-		t1 = time.Now()
 	}
+	// orochi: PyTime_PerfCounterRaw is Go's monotonic clock.
+	t1 = time.Now()
 
 	/* update collection and allocation counters */
 	if generation+1 < NUM_GENERATIONS {
@@ -430,13 +442,17 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 		if shutdown {
 			shutdownGoCollections.Add(1)
 		}
+		ts.interp.fin.demote(ts)
 		collectGoGarbage()
 	}
 	finalizeCollected(ts, shutdown)
 	runPendingWeakrefCallbacks(ts)
 
+	// orochi: stats.candidates stays 0 like m and n: Go does not tell
+	// how many objects its collector examined.
+	stats.duration = time.Since(t1).Seconds()
 	if gcstate.debug&_PyGC_DEBUG_STATS != 0 {
-		d := time.Since(t1).Seconds()
+		d := stats.duration
 		// orochi: PySys_WriteStderr formats with Go's fmt, where %zd is
 		// %d.
 		PySys_WriteStderr(ts,
@@ -453,13 +469,17 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	}
 
 	/* Update stats */
-	stats := &gcstate.generationStats[generation]
-	stats.collections++
-	stats.collected += m
-	stats.uncollectable += n
+	stats.collected = m
+	stats.uncollectable = n
+	cur_stats := &gcstate.generationStats[generation]
+	cur_stats.collections++
+	cur_stats.collected += stats.collected
+	cur_stats.uncollectable += stats.uncollectable
+	cur_stats.candidates += stats.candidates
+	cur_stats.duration += stats.duration
 
 	if reason != _Py_GC_REASON_SHUTDOWN {
-		invoke_gc_callback(ts, "stop", generation, m, n)
+		invoke_gc_callback(ts, "stop", generation, &stats)
 	}
 
 	gcstate.collecting = 0
@@ -483,6 +503,7 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 // orochi's gc.garbage is not filled by it.
 func shutdownCollectionFinds(ts *ThreadState) bool {
 	interp := ts.interp
+	interp.fin.demote(ts) // registers the generators that have a finalizer
 	if interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 ||
 		should_audit(interp) != 0 || _PyInterpreterState_GetConfig(interp).Verbose != 0 {
 		return true
@@ -714,14 +735,19 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 // callback's RESUME; PyErr_CheckSignals calls this before the handlers),
 // and a handler's exception, a KeyboardInterrupt, would end the callback,
 // reported as unraisable (handle_callback), and not reach the code that
-// the signal interrupted, as it does in CPython. It stays scheduled too while
-// the thread has the lock of a buffered file (dropped.go).
+// the signal interrupted, as it does in CPython. While the thread has the
+// lock of a buffered file only some of them run (runInFileCall in dropped.go).
 func _Py_RunGC(tstate *ThreadState) {
-	if !signalHandlersPending(tstate) && tstate.rawFile == 0 {
-		runFinalizerQueue(tstate, true)
-		runWeakrefQueue(tstate, true)
+	if !signalHandlersPending(tstate) {
+		if tstate.rawFile == 0 {
+			tstate.interp.fin.idleWake.Store(false)
+			runFinalizerQueue(tstate, true)
+			runWeakrefQueue(tstate, true)
+		} else {
+			tstate.interp.fin.runInFileCall(tstate)
+		}
 	}
-	if signalHandlersPending(tstate) || tstate.rawFile > 0 {
+	if signalHandlersPending(tstate) || tstate.rawFile > 0 && idle_queued(tstate.interp) {
 		_Py_ScheduleGC(tstate)
 	}
 }
@@ -738,7 +764,7 @@ func _PyObject_IS_GC(obj Value) bool {
 	// subclasses inherit), is the check of the types: those of the
 	// collector are the heap types.
 	return _PyType_IS_GC(typ) &&
-		(!PyType_Check(obj) || asType(obj).TpFlags&Py_TPFLAGS_HEAPTYPE != 0)
+		(!PyType_Check(obj) || _PyType_IsHeapType(asType(obj)))
 }
 
 // _PyObject_GC_IS_TRACKED reports whether the collector tracks obj, an
@@ -748,6 +774,8 @@ func _PyObject_IS_GC(obj Value) bool {
 // tracked (maybe_tracked in tupleobject.c: its type has
 // Py_TPFLAGS_HAVE_GC), and the empty tuple, the untracked singleton. A
 // tuple of NULL items, being made, is tracked, as PyTuple_New makes it.
+// frozensetIsTracked knows it of an exact frozenset
+// (_PyFrozenSet_MaybeUntrack).
 func _PyObject_GC_IS_TRACKED(obj Value) bool {
 	if PyTuple_CheckExact(obj) {
 		for _, item := range asTuple(obj).ObItem {
@@ -756,6 +784,21 @@ func _PyObject_GC_IS_TRACKED(obj Value) bool {
 			}
 		}
 		return false
+	}
+	if PyFrozenSet_CheckExact(obj) {
+		return frozensetIsTracked(asSet(obj))
+	}
+	return true
+}
+
+// _PyObject_GC_MAY_BE_TRACKED reports whether obj may be tracked by the
+// collector: an object of the collector that is not an untracked tuple.
+func _PyObject_GC_MAY_BE_TRACKED(obj Value) bool {
+	if !_PyObject_IS_GC(obj) {
+		return false
+	}
+	if PyTuple_CheckExact(obj) {
+		return _PyObject_GC_IS_TRACKED(obj)
 	}
 	return true
 }
@@ -1316,11 +1359,13 @@ func gc_get_stats_impl(ts *ThreadState, module Value) Value {
 
 	for i := 0; i < NUM_GENERATIONS; i++ {
 		st := &stats[i]
-		// Py_BuildValue("{snsnsn}", ...)
+		// Py_BuildValue("{snsnsnsnsd}", ...)
 		dict := PyDict_New()
 		if PyDict_SetItemString(ts, dict, "collections", PyLong_FromSsize_t(st.collections)) < 0 ||
 			PyDict_SetItemString(ts, dict, "collected", PyLong_FromSsize_t(st.collected)) < 0 ||
-			PyDict_SetItemString(ts, dict, "uncollectable", PyLong_FromSsize_t(st.uncollectable)) < 0 {
+			PyDict_SetItemString(ts, dict, "uncollectable", PyLong_FromSsize_t(st.uncollectable)) < 0 ||
+			PyDict_SetItemString(ts, dict, "candidates", PyLong_FromSsize_t(st.candidates)) < 0 ||
+			PyDict_SetItemString(ts, dict, "duration", PyFloat_FromDouble(st.duration)) < 0 {
 			return NULL
 		}
 		if PyList_Append(ts, result, dict) != 0 {

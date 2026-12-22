@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/selectmodule.c and Modules/clinic/selectmodule.c.h of
-// CPython 3.14.6: the select module, with select() and poll objects here,
+// CPython 3.15.3: the select module, with select() and poll objects here,
 // kqueue and kevent objects (HAVE_KQUEUE) in selectmodule_darwin.go, epoll
 // objects (HAVE_EPOLL) in selectmodule_linux.go. Those files also hold
 // what the platforms' headers and C libraries give the module: the
@@ -29,24 +29,19 @@
 //     kevent_intr, which watch the run's interrupt fd too and fail with
 //     EINTR when a signal tripped and no descriptor is ready. The code of
 //     CPython then handles EINTR.
-//   - The types (select.poll, select.epoll, select.kqueue, select.kevent)
-//     are static types, shared by all interpreters (registerStaticType), as
-//     posix's are (posixmodule.go). CPython 3.14 makes them heap types per
-//     module object with PyType_FromModuleAndSpec, which orochi does not
-//     have. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is not
-//     in their __dict__, and they are immutable, where CPython's (without
-//     Py_TPFLAGS_IMMUTABLETYPE) take new attributes.
-//   - The module state (_selectstate) is one per interpreter, made by the
-//     first _select_exec of the interpreter, not one per module object:
-//     get_select_state and _selectstate_by_type return it. It also holds
-//     the module whose exec made it, where C calls PyType_GetModule
-//     (kqueue_tracking_add, kqueue_tracking_remove).
+//   - The types select.kqueue and select.kevent are heap types per module
+//     object (PyType_FromModuleAndSpec), as in CPython. select.poll and
+//     select.epoll, which are immutable in CPython too, are static types
+//     shared by all interpreters (registerStaticType) that stand for its heap
+//     types (see specSlots of TypeObject), as posix's are (posixmodule.go):
+//     no module state leads from them to the module, so epoll.__exit__ does
+//     not take the interned "close" from it.
 //   - The objects that own a file descriptor (epoll and kqueue objects)
 //     keep it in a struct of its own (pyEpoll_fds, kqueue_queue_fds), so
 //     that a Go cleanup (runtime.AddCleanup) can close it when the object
-//     is collected: orochi has no deallocators, and finalizers are not
-//     called (DESIGN.md, "Finalization"). pyepoll_dealloc and
-//     kqueue_queue_finalize close the descriptor in C.
+//     is collected: orochi has no deallocators (DESIGN.md,
+//     "Finalization"). pyepoll_dealloc and kqueue_queue_finalize close the
+//     descriptor in C.
 //   - fd_set is golang.org/x/sys/unix's FdSet, whose Set, IsSet and Zero
 //     are FD_SET, FD_ISSET and FD_ZERO; struct pollfd is its PollFd.
 //   - PyObject_DelAttrString(m, "poll") is PyObject_DelAttr with the str.
@@ -67,44 +62,21 @@ type fd_set = unix.FdSet
 
 // _selectstate is the state of the select module.
 type _selectstate struct {
-	close               Value
 	poll_Type           *TypeObject
 	devpoll_Type        *TypeObject
 	pyEpoll_Type        *TypeObject
 	_selectstate_kqueue // HAVE_KQUEUE: the fields of selectmodule_darwin.go
-
-	// orochi: module is the select module whose exec made the state (see
-	// the header).
-	module Value
 }
 
-// selectStates holds the select state of each interpreter. orochi: see
-// the header.
-var selectStates = NewInterpSlot[_selectstate]()
-
-// get_select_state returns the state of the select module of the
-// interpreter of ts (orochi: see the header), or nil before the module
-// is made.
-func get_select_state(ts *ThreadState, module Value) *_selectstate {
-	return selectStates.Get(ts)
+// get_select_state returns the state of the select module module.
+func get_select_state(module Value) *_selectstate {
+	return asModule(module).mdState.(*_selectstate) // PyModule_GetState(module)
 }
 
-// _selectstate_by_type returns the state of the select module that
-// defines type_: C's get_select_state(PyType_GetModule(type)). orochi:
-// the state of the interpreter of ts (see the header).
-func _selectstate_by_type(ts *ThreadState, type_ *TypeObject) *_selectstate {
-	return get_select_state(ts, NULL)
-}
-
-// set_select_state makes state the state of the select module of the
-// interpreter of ts, unless it has one, and returns the one it has.
-// orochi: see the header.
-func set_select_state(ts *ThreadState, state *_selectstate) *_selectstate {
-	if prev := selectStates.Get(ts); prev != nil {
-		return prev
-	}
-	selectStates.Set(ts, state)
-	return state
+// _selectstate_by_type returns the state of the select module that defines
+// the heap type type_.
+func _selectstate_by_type(type_ *TypeObject) *_selectstate {
+	return get_select_state(type_.HtModule) // PyType_GetModule(type)
 }
 
 /*[clinic input]
@@ -292,8 +264,9 @@ func select_lists(ts *ThreadState, rlist, wlist, xlist, timeout_obj Value,
 		if _PyTime_FromSecondsObject(ts, &timeout, timeout_obj,
 			_PyTime_ROUND_TIMEOUT) < 0 {
 			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_SetString(ts, PyExc_TypeError,
-					"timeout must be a float or None")
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					timeout_obj)
 			}
 			return NULL
 		}
@@ -589,23 +562,30 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 	var poll_result, i, j int
 	var value *TupleObject
 	var num Value
-	var timeout, ms, deadline PyTime_t = -1, -1, 0
+	var timeout, wait, deadline PyTime_t = -1, -1, 0
 	async_err := 0
 
 	if !Is(timeout_obj, Py_None) {
 		if _PyTime_FromMillisecondsObject(ts, &timeout, timeout_obj,
 			_PyTime_ROUND_TIMEOUT) < 0 {
 			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-				PyErr_SetString(ts, PyExc_TypeError,
-					"timeout must be an integer or None")
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					timeout_obj)
 			}
 			return NULL
 		}
 
-		ms = _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_TIMEOUT)
-		if ms < INT_MIN || ms > INT_MAX {
-			PyErr_SetString(ts, PyExc_OverflowError, "timeout is too large")
-			return NULL
+		// orochi: wait is what ppoll_intr waits for, in nanoseconds: the
+		// timeout itself for ppoll, whole milliseconds for poll.
+		wait = timeout
+		if !HAVE_PPOLL {
+			ms := _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_TIMEOUT)
+			if ms < INT_MIN || ms > INT_MAX {
+				PyErr_SetString(ts, PyExc_OverflowError, "timeout is too large")
+				return NULL
+			}
+			wait = ms * 1000000
 		}
 
 		if timeout >= 0 {
@@ -616,9 +596,7 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 	/* On some OSes, typically BSD-based ones, the timeout parameter of the
 	   poll() syscall, when negative, must be exactly INFTIM, where defined,
 	   or -1. See issue 31334. */
-	if ms < 0 {
-		ms = INFTIM
-	}
+	// orochi: poll_time does that.
 
 	/* Avoid concurrent poll() invocation, issue 8865 */
 	if self.poll_running != 0 {
@@ -645,9 +623,9 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 		ts.errno = 0
 		if ts.interp.sandbox != nil {
 			// orochi: sandbox_fds.go.
-			poll_result = sandbox_poll(ts, e, self.ufds[:self.ufd_len], int(ms))
+			poll_result = sandbox_poll(ts, e, self.ufds[:self.ufd_len], wait)
 		} else {
-			poll_result = poll_intr(ts, e, self.ufds[:self.ufd_len], int(ms))
+			poll_result = ppoll_intr(ts, e, self.ufds[:self.ufd_len], wait)
 		}
 		PyEval_RestoreThread(_save)
 
@@ -667,8 +645,8 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 				poll_result = 0
 				break
 			}
-			ms = _PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING)
-			/* retry poll() with the recomputed timeout */
+			wait = timeout
+			/* retry poll()/ppoll() with the recomputed timeout */
 		}
 	}
 
@@ -712,7 +690,7 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 // newPollObject makes a polling object.
 func newPollObject(ts *ThreadState, module Value) *pollObject {
 	var self *pollObject
-	self = &pollObject{Object: Object{ObType: get_select_state(ts, module).poll_Type}} // PyObject_New
+	self = &pollObject{Object: Object{ObType: get_select_state(module).poll_Type}} // PyObject_New
 	/* ufd_uptodate is a Boolean, denoting whether the
 	   array pointed to by ufds matches the contents of the dictionary. */
 	self.ufd_uptodate = 0
@@ -755,7 +733,7 @@ const select_select__doc__ = "select($module, rlist, wlist, xlist, timeout=None,
 	"gotten from a fileno() method call on one of those.\n" +
 	"\n" +
 	"The optional 4th argument specifies a timeout in seconds; it may be\n" +
-	"a floating-point number to specify fractions of seconds.  If it is absent\n" +
+	"a non-integer to specify fractions of seconds.  If it is absent\n" +
 	"or None, the call will never time out.\n" +
 	"\n" +
 	"The return value is a tuple of three lists corresponding to the first\n" +
@@ -960,9 +938,9 @@ const select_module_doc = "This module supports asynchronous I/O on multiple fil
 // _select_exec_platform, of selectmodule_linux.go and
 // selectmodule_darwin.go.
 func _select_exec(ts *ThreadState, m Value) int {
-	state := set_select_state(ts, &_selectstate{module: m})
+	state := &_selectstate{}
+	PyModule_SetState(m, state)
 
-	state.close = PyUnicode_InternFromString(ts, "close").value()
 	if PyModule_AddObjectRef(ts, m, "error", typeValue(PyExc_OSError)) < 0 {
 		return -1
 	}
@@ -1022,6 +1000,7 @@ func init() {
 	// only frees memory.
 	poll_Type = TypeObject{
 		TpName:      "select.poll",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(pollObject)
 		TpMethods:   poll_methods,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,
@@ -1032,11 +1011,11 @@ func init() {
 	PyImport_AppendInittab("select", PyInit_select)
 }
 
-// sandbox_poll is poll_intr for the code of a sandbox (sandbox_fds.go): a
+// sandbox_poll is ppoll_intr for the code of a sandbox (sandbox_fds.go): a
 // number that is not the code's is not polled and has the event POLLNVAL,
 // as the kernel reports a descriptor that is not open (and poll then does
 // not wait); the code's descriptors are held during the wait.
-func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int {
+func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout PyTime_t) int {
 	sb := ts.interp.sandbox
 	var held, bad []int
 	numbers := make([]int32, len(fds))
@@ -1056,7 +1035,7 @@ func sandbox_poll(ts *ThreadState, e eintr, fds []unix.PollFd, timeout int) int 
 	if len(bad) > 0 {
 		timeout = 0
 	}
-	n := poll_intr(ts, e, fds, timeout)
+	n := ppoll_intr(ts, e, fds, timeout)
 	for _, fd := range held {
 		sb.fds.done(fd)
 	}

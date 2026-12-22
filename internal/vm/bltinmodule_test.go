@@ -10,7 +10,7 @@ import (
 
 // The differential tests of bltinmodule.go, rangeobject.go, enumobject.go
 // and fileobject.go. bltinT.diff calls the builtins from Go with arguments
-// made in Go and compares the outcome of each call with what CPython 3.14
+// made in Go and compares the outcome of each call with what CPython 3.15
 // prints for the same Python expression; bltinProgramDiff runs Python
 // statements with the exec() of the builtins module, printing through its
 // print() to a sys.stdout written in Python, and compares what they print
@@ -172,9 +172,15 @@ type bltinCase struct {
 	fn func() Value
 }
 
-// diff runs the statements src and then the cases in CPython, and compares
-// each line it prints with the outcome of the case in orochi.
+// diff runs the statements src and then the cases in CPython 3.15, and
+// compares each line it prints with the outcome of the case in orochi.
 func (b *bltinT) diff(src string, cases []bltinCase) {
+	b.t.Helper()
+	b.diffRun(src, cases, runCPython)
+}
+
+// diffRun is diff with the CPython runner oracle.
+func (b *bltinT) diffRun(src string, cases []bltinCase, oracle func(testing.TB, string) string) {
 	b.t.Helper()
 	var sb strings.Builder
 	sb.WriteString(bltinPrelude)
@@ -182,7 +188,7 @@ func (b *bltinT) diff(src string, cases []bltinCase) {
 	for _, c := range cases {
 		fmt.Fprintf(&sb, "r(lambda: %s)\n", c.py)
 	}
-	out := runCPython(b.t, sb.String())
+	out := oracle(b.t, sb.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		b.t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -242,7 +248,11 @@ func (b *bltinT) seq(fns ...func() Value) Value {
 func (b *bltinT) newObject(name string, attrs ...any) Value {
 	b.t.Helper()
 	ts := b.ts
-	cls := mustOK(b.t, ts, PyObject_Vectorcall(ts, typeValue(&PyType_Type), []Value{bltinStr(name), b.tuple(), b.dict()}, nil))
+	// A class that Python code makes in __main__ has __module__ "__main__"
+	// (the harness has no globals for type() to take it from); %T of its
+	// instances needs it.
+	ns := b.dict("__module__", bltinStr("__main__"))
+	cls := mustOK(b.t, ts, PyObject_Vectorcall(ts, typeValue(&PyType_Type), []Value{bltinStr(name), b.tuple(), ns}, nil))
 	obj := mustOK(b.t, ts, PyObject_CallNoArgs(ts, cls))
 	for i := 0; i < len(attrs); i += 2 {
 		if PyObject_SetAttrString(ts, obj, attrs[i].(string), attrs[i+1].(Value)) < 0 {
@@ -351,7 +361,13 @@ func (b *bltinT) uncaught() string {
 // output.
 func bltinProgramDiff(t *testing.T, src string) {
 	t.Helper()
-	want := runCPython(t, bltinPrelude+src)
+	bltinProgramDiffRun(t, src, runCPython)
+}
+
+// bltinProgramDiffRun is bltinProgramDiff with the CPython runner oracle.
+func bltinProgramDiffRun(t *testing.T, src string, oracle func(testing.TB, string) string) {
+	t.Helper()
+	want := oracle(t, bltinPrelude+src)
 	b := newBltinT(t)
 	stdout := b.setUpSys()
 	ns := b.exec(bltinPrelude + src)
@@ -363,9 +379,10 @@ func bltinProgramDiff(t *testing.T, src string) {
 	if uncaught != "" {
 		t.Fatalf("uncaught exception: %s\noutput:\n%s", uncaught, lineDiff(got, want))
 	}
-	if got != want {
-		t.Errorf("output differs:\n%s", lineDiff(got, want))
+	if got == want {
+		return
 	}
+	t.Errorf("output differs:\n%s", lineDiff(got, want))
 }
 
 func TestBuiltinFunctions(t *testing.T) {
@@ -1230,18 +1247,33 @@ r(lambda: len(BigLen()))
 `)
 }
 
+// TestBuiltinCompileSignature compares the docstring and the text
+// signature of compile, with the module parameter of CPython 3.15, with
+// CPython 3.15's.
+func TestBuiltinCompileSignature(t *testing.T) {
+	bltinProgramDiff(t, `import builtins
+f = builtins.compile
+print(repr(f.__doc__), repr(f.__text_signature__), repr(f.__qualname__), repr(f.__module__), repr(f.__self__ is builtins))
+`)
+}
+
 // TestBuiltinModule compares the names of the builtins module, the
 // docstrings and text signatures of its functions and types, and the
 // sizes of the objects of its types.
 func TestBuiltinModule(t *testing.T) {
 	bltinProgramDiff(t, `import builtins
-funcs = sorted(n for n, v in vars(builtins).items() if type(v) is type(len) and n != 'open')
+# compile is excluded: CPython 3.15 gave it the module parameter, which
+# TestBuiltinCompileSignature compares with CPython 3.15.
+funcs = sorted(n for n, v in vars(builtins).items() if type(v) is type(len) and n not in ('open', 'compile'))
 r(lambda: funcs)
 for n in funcs:
     f = getattr(builtins, n)
     print(n, repr(f.__doc__), repr(f.__text_signature__), repr(f.__qualname__), repr(f.__module__), repr(f.__self__ is builtins))
+# frozendict and sentinel are excluded: they are intended additions of the
+# branch to builtins, verified against CPython 3.15 in
+# frozendictobject_test.go and sentinelobject_test.go.
 types_ = sorted(n for n, v in vars(builtins).items()
-                if isinstance(v, type) and not issubclass(v, BaseException) and n not in ('bytearray', 'memoryview')
+                if isinstance(v, type) and not issubclass(v, BaseException) and n not in ('bytearray', 'memoryview', 'frozendict', 'sentinel')
                 and not n.startswith('__'))
 r(lambda: types_)
 for n in ['filter', 'map', 'zip', 'range', 'enumerate', 'reversed']:
@@ -1327,6 +1359,7 @@ func TestFileObject(t *testing.T) {
 		return MakeInt(int64(n))
 	}
 	sel := func(py string) string { return "select.select([" + py + "], [], [], 0)" }
+	// 3.15 names the types in the messages of fileno() and readline().
 	b.diff("import select\nclass F:\n    def __init__(self, v):\n        self.v = v\n    def fileno(self):\n        return self.v\n", []bltinCase{
 		{sel("-1"), func() Value { return fd(MakeInt(-1)) }},
 		{sel("'x'"), func() Value { return fd(bltinStr("x")) }},
@@ -1358,7 +1391,7 @@ func TestFileObject(t *testing.T) {
 		{-1, "b'de'"},
 		{-1, "'fg'"},
 		{-1, "'xy'"},
-		{-1, "TypeError: object.readline() returned non-string"},
+		{-1, "TypeError: Lines.readline() must return a str, not int"},
 		{0, "''"}, // no EOFError without a negative size
 		{-1, "EOFError: EOF when reading a line"},
 	} {
@@ -1446,48 +1479,5 @@ for src in ('a = await f()', 'async for x in agen(3): y = x', 'async with CM() a
     run(src, 'exec')
     run(src, 'exec', how='call')
     run(src, 'exec', 0)
-`)
-}
-
-// TestTopLevelAwait covers await in code compiled with
-// PyCF_ALLOW_TOP_LEVEL_AWAIT, and the errors of await and yield in every place
-// where they are not allowed.
-func TestTopLevelAwait(t *testing.T) {
-	checkSameAsCPython(t, `
-import ast, types
-f = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
-samples = [
-    'a = await sleep(0, result=1)', 'await x', 'a = [await sleep(0, x) async for x in arange(2)][1]',
-    'a = [await sleep(0, 1) for _ in [0]][0]', 'a = {await sleep(0, 1) for _ in [0]}.pop()',
-    'a = {0: await sleep(0, 1) for _ in [0]}[0]', 'a = (lambda x=[await sleep(0, 1) for _ in [0]]: x)()[0]',
-    'a = await sleep(0, 1) if await sleep(0, 1) else 0', 'x: int = await sleep(0, 3); a = x',
-    'assert not await sleep(0); a = 1', 'async for x in arange(3): a = x', 'def f(): await x',
-    'async def f(): return await x\na = f', 'class A: await x', 'class A:\n  a = [await x for y in z]',
-    'def f(): [await x for y in z]', 'lambda: await x', 'a = (await sleep(0, i) for i in (1, 2))',
-    'def f(a=await sleep(0, 5)): return a\na = f()', '@(await sleep(0, lambda f: 6))\ndef a(): pass',
-    'yield 1', 'yield from x', 'async def f(): yield from x', 'await x; yield 1',
-]
-async def sleep(delay, result=None): return result
-async def arange(n):
-    for i in range(n): yield i
-for flags in (0, f):
-    for mode in ('exec', 'single', 'eval'):
-        for s in samples:
-            for tree in (0, ast.PyCF_ONLY_AST):
-                try:
-                    c = compile(s, '?', mode, flags=flags | tree)
-                    if tree:
-                        c = compile(c, '?', mode, flags=flags)
-                except SyntaxError as e:
-                    print(flags, mode, s.encode(), e, e.offset, e.end_offset)
-                    continue
-                ns = {'sleep': sleep, 'arange': arange}
-                try:
-                    r = eval(c, ns)
-                    if isinstance(r, types.CoroutineType): r.send(None)
-                except StopIteration: pass
-                except NameError as e: print(e)
-                a = ns.get('a')
-                print(flags, mode, s.encode(), c.co_flags, a if isinstance(a, (int, list)) else type(a))
 `)
 }

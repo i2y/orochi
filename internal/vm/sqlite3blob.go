@@ -1,6 +1,6 @@
 //go:build !orochi_nosqlite
 
-// Translates Modules/_sqlite/blob.c of CPython 3.14.6: sqlite3.Blob.
+// Translates Modules/_sqlite/blob.c of CPython 3.15.3: sqlite3.Blob.
 // See sqlite3module.go for the translation notes.
 
 package vm
@@ -29,13 +29,13 @@ type sqliteBlobHandle struct {
 	// con is its connection, whose database stays open while the handle
 	// closes. It is weak, as a handle outlives its Blob.
 	con weak.Pointer[sqliteConnection]
-	// stmts is that of its connection.
-	stmts *sqliteStmtSet
 	// users counts the calls that use the handle without the GIL, and closing
 	// is the handle that a close has left to the last of them.
 	users   int
 	closing uintptr
-	db      uintptr // the connection of blob, which lives as long as blob
+	// stmts is that of its connection.
+	stmts *sqliteStmtSet
+	db    uintptr // the connection of blob, which lives as long as blob
 }
 
 var sqliteBlobType TypeObject
@@ -119,10 +119,8 @@ func sqliteCheckBlob(ts *ThreadState, self *sqliteBlob) bool {
 	return true
 }
 
-// sqliteBlobSetError sets the exception for the error rc of a call with a
-// Blob of the database db.
-func sqliteBlobSetError(ts *ThreadState, self *sqliteBlob, db uintptr, rc int32) {
-	sqliteSetErrorFromCall(ts, self.connection.state, sqliteThreadTLS(ts), db, rc)
+func sqliteBlobSetError(ts *ThreadState, self *sqliteBlob, rc int32) {
+	sqliteSetErrorFromCode(ts, self.connection.state, sqliteThreadTLS(ts), rc)
 }
 
 func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset int) Value {
@@ -130,9 +128,8 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	if length == 0 {
 		return PyBytes_FromStringAndSize("")
 	}
-	if length < 0 { // PyBytes_FromStringAndSize(NULL, length)
-		PyErr_SetString(ts, PyExc_SystemError,
-			"Negative size passed to PyBytes_FromStringAndSize")
+	if length < 0 { // PyBytesWriter_Create
+		PyErr_SetString(ts, PyExc_ValueError, "size must be >= 0")
 		return NULL
 	}
 	p := libc.Xmalloc(tls, typesSizeT(length))
@@ -141,7 +138,7 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	}
 	defer libc.Xfree(tls, p)
 	// (A Blob whose row changed does not keep the database open.)
-	db := sqliteUseDB(self.connection)
+	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
 	blob := sqliteUseBlob(self.sqliteBlobHandle)
 	save := PyEval_SaveThread(ts)
@@ -149,7 +146,7 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	PyEval_RestoreThread(save)
 	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteBlobSetError(ts, self, db, rc)
+		sqliteBlobSetError(ts, self, rc)
 		return NULL
 	}
 	s := sqliteGoStringN(p, int32(length))
@@ -212,17 +209,17 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 	}
 	defer libc.Xfree(tls, p)
 	// (A Blob whose row changed does not keep the database open.)
-	db := sqliteUseDB(self.connection)
+	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
 	blob := sqliteUseBlob(self.sqliteBlobHandle)
-	call := sqliteBlock(ts, db)
+	call := sqliteBlock(ts, self.db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_blob_write(tls, blob, p, int32(len(data)), int32(offset))
 	call.end()
 	PyEval_RestoreThread(save)
 	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteBlobSetError(ts, self, db, rc)
+		sqliteBlobSetError(ts, self, rc)
 		return -1
 	}
 	return 0
@@ -363,12 +360,13 @@ func sqliteBlobSubscriptSlice(ts *ThreadState, self *sqliteBlob, item Value) Val
 	if length == 0 {
 		return PyBytes_FromStringAndSize("")
 	}
+	if step < 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"Blob doesn't support slices with a negative step")
+		return NULL
+	}
 	if step == 1 {
 		return sqliteBlobReadMultiple(ts, self, length, start)
-	}
-	if stop-start < 0 {
-		PyErr_SetString(ts, PyExc_SystemError, "Negative size passed to PyBytes_FromStringAndSize")
-		return NULL
 	}
 	blob := sqliteBlobReadMultiple(ts, self, stop-start, start)
 	if blob.IsNULL() {
@@ -449,14 +447,22 @@ func sqliteBlobAssSubscriptSlice(ts *ThreadState, self *sqliteBlob, item, value 
 	if length == 0 {
 		return 0
 	}
+	if step < 0 {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"Blob doesn't support slices with a negative step")
+		return -1
+	}
 	if step == 1 {
 		return sqliteBlobInnerWrite(ts, self, data, start)
 	}
-	if stop-start < 0 {
-		PyErr_SetString(ts, PyExc_SystemError, "Negative size passed to PyBytes_FromStringAndSize")
+	/* Read the affected region, patch it and write it back. */
+	size := stop - start
+	if size <= 0 {
+		/* start > stop for a negative step; see gh-150449. */
+		PyErr_SetString(ts, PyExc_ValueError, "size must be >= 0")
 		return -1
 	}
-	blob := sqliteBlobReadMultiple(ts, self, stop-start, start)
+	blob := sqliteBlobReadMultiple(ts, self, size, start)
 	if blob.IsNULL() {
 		return -1
 	}
@@ -506,8 +512,6 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		!sqliteCheckNoTarget(ts, self) { // orochi: sqlite3guard.go
 		return NULL
 	}
-	db := sqliteUseDB(self)
-	defer sqliteUnuseDB(ts, self)
 	if !sqliteSettleReads(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
@@ -520,7 +524,9 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		wr = 0
 	}
 	out := tls.Alloc(sqlitePtrBytes)
-	rc := sqliteRetry(ts, self, 0, func(tls *libc.TLS) int32 {
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
+	rc := sqliteRetry(ts, self, db, 0, func(tls *libc.TLS) int32 {
 		return sqlite3.Xsqlite3_blob_open(tls, db, zdb, ztable, zcol, rowid, wr, out)
 	})
 	blob := sqliteLoadPtr(out)
@@ -642,6 +648,7 @@ func sqliteConnectionBlobopen(ts *ThreadState, selfV Value, args []Value, kwname
 func init() {
 	sqliteBlobType = TypeObject{
 		TpName:           "sqlite3.Blob",
+		specSlots:        true,
 		TpBasicsize:      48,
 		TpMethods:        sqliteBlobMethods,
 		TpWeaklistoffset: 40,

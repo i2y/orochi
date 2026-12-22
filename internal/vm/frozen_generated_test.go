@@ -25,7 +25,9 @@ func newGeneratorThreadState(t *testing.T) *ThreadState {
 	config.UseHashSeed = 1
 	config.HashSeed = 0
 	config.ModuleSearchPathsSet = 1
-	config.ModuleSearchPaths = []string{filepath.Join("..", "..", "third_party", "cpython-src", "Lib")}
+	// The tree of third_party/cpython-src is the one being ported to, which
+	// the runtime does not yet start with; boot with the embedded library.
+	config.ModuleSearchPaths = []string{filepath.Join("..", "..", "stdlib", "lib")}
 	ts, status := Py_InitializeFromConfig(&config)
 	if _PyStatus_EXCEPTION(status) {
 		t.Fatalf("start-up: %s: %s\nstderr:\n%s", status.Func, status.ErrMsg, stderr.String())

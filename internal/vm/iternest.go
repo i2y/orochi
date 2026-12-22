@@ -28,7 +28,7 @@
 // instances of classes with a __next__ method, generators, iter(f, x)) have
 // no depth: these calls are counted, and check the stack.
 //
-// The calls of list, tuple, set, frozenset, dict and bytes are
+// The calls of list, tuple, set, frozenset, dict, frozendict and bytes are
 // not counted, and they run over their argument, which can be an iterator
 // that makes such a call again: x = map(list, [x]). So an iterator that calls
 // one of these types for its items checks the stack before each call
@@ -234,7 +234,7 @@ func call_iterates(fn Value) bool {
 	}
 	switch asType(fn) {
 	case &PyList_Type, &PyTuple_Type, &PySet_Type, &PyFrozenSet_Type,
-		&PyDict_Type, &PyBytes_Type:
+		&PyDict_Type, &PyFrozenDict_Type, &PyBytes_Type:
 		return true
 	}
 	return false

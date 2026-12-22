@@ -185,10 +185,117 @@ func TestMemoryviewExportScanHeld(t *testing.T) {
 	checkSameAsCPython(t, memoryviewExportScanHeldPrograms)
 }
 
-const memoryviewExportScanDifferenceProgram = `class Holder:
+// TestMemoryviewExportScanNear puts a view into the objects near the running
+// code: containers, instances, suspended generators and closures.
+func TestMemoryviewExportScanNear(t *testing.T) {
+	checkSameAsCPython(t, `import array, io
+
+class Holder:
     pass
 
-def use(label, view):
+class Slots:
+    __slots__ = ('view',)
+
+class ListHolder(list):
+    pass
+
+def show(label, fn):
+    try:
+        r = fn()
+    except BaseException as e:
+        print(label, type(e).__name__, e)
+    else:
+        print(label, 'ok', r)
+
+def use(view):
+    return view[0]
+
+b = bytearray(b'abcdef')
+views = [memoryview(b)]
+show('list', lambda: b.append(1))
+show('list-use', lambda: use(views[0]))
+views.clear()
+show('list-cleared', lambda: b.append(1))
+
+views = (1, [memoryview(b)])
+show('nested', lambda: b.append(1))
+del views
+show('nested-deleted', lambda: b.append(1))
+
+d = {'view': memoryview(b)}
+show('dict', lambda: b.append(2))
+d['view'] = None
+show('dict-replaced', lambda: b.append(2))
+
+for cls in Holder, Slots, ListHolder:
+    h = cls()
+    h.view = memoryview(b)
+    show(cls.__name__, lambda: b.append(3))
+    del h.view
+    show(cls.__name__ + ' deleted', lambda: b.append(3))
+h = Holder()
+h.__dict__['view'] = memoryview(b)
+show('instance-dict', lambda: b.append(3))
+h.h = Holder()
+h.h.view = h.__dict__.pop('view')
+show('attribute-of-attribute', lambda: b.append(3))
+del h
+show('instance-deleted', lambda: b.append(3))
+
+def maker():
+    v = memoryview(b)
+    return lambda: v
+f = maker()
+show('closure', lambda: b.append(5))
+show('closure-use', lambda: use(f()))
+del f
+show('closure-deleted', lambda: b.append(5))
+
+def gen():
+    v = memoryview(b)
+    yield 'ready'
+    v[0]
+g = gen()
+print('generator-start', next(g))
+show('generator', lambda: b.append(4))
+print('generator-end', next(g, 'end'))
+show('generator-ended', lambda: b.append(4))
+
+def in_function(arg):
+    class Keep:
+        def __init__(self):
+            self.view = memoryview(arg)
+    k = Keep()
+    return arg.append(1)
+a = array.array('i', [1, 2])
+show('array-in-function', lambda: in_function(a))
+show('array-after-function', lambda: a.append(4))
+
+class Keep:
+    view = None
+    def __buffer__(self, flags):
+        self.view = stream.getbuffer()
+        return memoryview(b'A')
+stream = io.BytesIO()
+for name, arg in ('write', Keep()), ('writelines', [Keep()]):
+    show(name, lambda: getattr(stream, name)(arg))
+del arg
+show('write-after', lambda: stream.write(b'xyz'))
+
+class Raw(io.RawIOBase):
+    def readinto(self, buf):
+        self.buf = memoryview(buf)
+        buf[0:3] = b'abc'
+        return 2
+raw = Raw()
+show('raw-read', lambda: raw.read(4))
+print(len(b), a, stream.getvalue())
+`)
+}
+
+// memoryviewExportScanDifferenceProgram puts the views where the scan does
+// not look.
+const memoryviewExportScanDifferenceProgram = `def use(label, view):
     try:
         view[0]
     except BaseException as e:
@@ -196,63 +303,28 @@ def use(label, view):
     else:
         print(label, 'no error')
 
-# A list.
+# Deep in a structure.
 b = bytearray(b'abcdef')
-views = [memoryview(b)]
+views = [[[[[memoryview(b)]]]]]
 b.append(1)
-print('list-append', len(b))
-use('list-use', views[0])
+print('deep-append', len(b))
+use('deep-use', views[0][0][0][0][0])
 
-# A dict.
+# At the end of a long list.
 b = bytearray(b'abcdef')
-d = {'view': memoryview(b)}
+views = [None] * 1000 + [memoryview(b)]
 b.append(2)
-print('dict-append', len(b))
-use('dict-use', d['view'])
-
-# An attribute.
-b = bytearray(b'abcdef')
-h = Holder()
-h.view = memoryview(b)
-b.append(3)
-print('attribute-append', len(b))
-use('attribute-use', h.view)
-
-# A closure of a frame that is not running.
-b = bytearray(b'abcdef')
-def maker():
-    v = memoryview(b)
-    return lambda: v
-f = maker()
-b.append(5)
-print('closure-append', len(b))
-use('closure-use', f())
+print('long-append', len(b))
+use('long-use', views[-1])
 
 # Dropping the object afterwards changes nothing: the export is already
 # released, and using or dropping the view must not release it twice.
 b = bytearray(b'abcdef')
-views = [memoryview(b)]
+views = [[[[[memoryview(b)]]]]]
 b.append(6)
 views.clear()
 b.append(7)
 print('cleared-append', len(b))
-
-# A suspended generator.
-b = bytearray(b'abcdef')
-def gen():
-    v = memoryview(b)
-    yield 'ready'
-    try:
-        v[0]
-    except BaseException as e:
-        yield type(e).__name__ + ': ' + str(e)
-    else:
-        yield 'no error'
-g = gen()
-print('generator-start', next(g))
-b.append(4)
-print('generator-append', len(b))
-print('generator-use', next(g))
 `
 
 func TestMemoryviewExportScanDeliberateDifference(t *testing.T) {
@@ -262,18 +334,11 @@ func TestMemoryviewExportScanDeliberateDifference(t *testing.T) {
 		"(orochi: the " + typeName + " was resized while this memoryview was held outside the running code; " +
 		"CPython raises BufferError at that resize, so the resize is the line to change; " +
 		"run with -X dev for CPython's behavior)"
-	want := "list-append 7\n" +
-		"list-use ValueError " + message + "\n" +
-		"dict-append 7\n" +
-		"dict-use ValueError " + message + "\n" +
-		"attribute-append 7\n" +
-		"attribute-use ValueError " + message + "\n" +
-		"closure-append 7\n" +
-		"closure-use ValueError " + message + "\n" +
-		"cleared-append 8\n" +
-		"generator-start ready\n" +
-		"generator-append 7\n" +
-		"generator-use ValueError: " + message + "\n"
+	want := "deep-append 7\n" +
+		"deep-use ValueError " + message + "\n" +
+		"long-append 7\n" +
+		"long-use ValueError " + message + "\n" +
+		"cleared-append 8\n"
 	if gotStatus != 0 || gotOut != want || gotErr != "" {
 		t.Errorf("status %d\nstdout differs:\n%s\nstderr:\n%s", gotStatus, lineDiff(gotOut, want), gotErr)
 	}
@@ -313,10 +378,10 @@ print('length', len(b))
 // view that the deliberate difference released.
 func TestMemoryviewExportScanReleasedMessage(t *testing.T) {
 	gotOut, gotErr, gotStatus := runOrochi(`b = bytearray(b'abc')
-views = [memoryview(b)]
+views = [[[[[memoryview(b)]]]]]
 b.append(1)
 try:
-    views[0].tolist()
+    views[0][0][0][0][0].tolist()
 except ValueError as e:
     print(e)
 `)
@@ -351,6 +416,30 @@ func runCPythonDevMode(t *testing.T, src string) (string, string, int) {
 		status = exitErr.ExitCode()
 	}
 	return stdout.String(), stderr.String(), status
+}
+
+// TestMemoryviewExportScanMovedGeneratorFrame holds a view in a generator
+// whose frame has left it (detachGenFrame).
+func TestMemoryviewExportScanMovedGeneratorFrame(t *testing.T) {
+	checkSameAsCPython(t, `def gen(b):
+    v = memoryview(b)
+    try:
+        yield 1
+        yield 2
+    finally:
+        pass
+
+b = bytearray(b'abc')
+g = gen(b)
+next(g)
+print(g.gi_frame.f_lineno)
+next(g)
+try:
+    b.append(1)
+except BufferError as e:
+    print(e)
+print(g.gi_frame.f_locals['v'].tobytes())
+`)
 }
 
 // TestMemoryviewExportScanDevMode checks that -X dev keeps CPython's exact
@@ -391,7 +480,7 @@ show('generator', lambda: b.append(2))
 // the views the scan released.
 func TestMemoryviewExportScanExplicitMessage(t *testing.T) {
 	stdout, stderr, status := runOrochi(`b = bytearray(b'abcdef')
-views = [memoryview(b)]
+views = [[[[[memoryview(b)]]]]]
 b.append(1)
 v2 = memoryview(b)
 v2.release()
@@ -400,7 +489,7 @@ try:
 except ValueError as e:
     print('explicit:', e)
 try:
-    views[0][0]
+    views[0][0][0][0][0][0]
 except ValueError as e:
     print('scan:', e)
 `)

@@ -19,7 +19,7 @@ func finalizerMessage(ts *ThreadState, show func(ts *ThreadState)) {
 		show(ts) // at exit (finalizeLiveObjects), or a call of the program
 		return
 	}
-	ts.interp.fin.enqueue(ts.interp, finQueued{action: show})
+	ts.interp.fin.enqueue(ts.interp, finQueued{action: show, runs: actionReport})
 }
 
 // finalizerWarn is what C's finalizers do about an object that is not closed: the
@@ -74,14 +74,11 @@ func resource_warning_ignored(ts *ThreadState, message Value) bool {
 	if Is(module, Py_None) {
 		return true // as in warn_explicit
 	}
-	if module.IsNULL() {
-		module = normalize_module(ts, filename)
-	}
 	if warnings_lock(ts, ts.interp) < 0 {
 		PyErr_Clear(ts)
 		return false
 	}
-	action := get_filter(ts, ts.interp, typeValue(PyExc_ResourceWarning), message, lineno, module, &item)
+	action := get_filter(ts, ts.interp, typeValue(PyExc_ResourceWarning), message, lineno, module, filename, &item)
 	warnings_unlock(ts, ts.interp)
 	if action.IsNULL() {
 		PyErr_Clear(ts)

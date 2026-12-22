@@ -59,7 +59,7 @@ The description of `run_python` tells the model what its code can use:
 
 ```go
 // runPythonDescription tells the model what run_python does.
-const runPythonDescription = "Runs Python 3.14 code with the standard library. `from tools import lookup_order` " +
+const runPythonDescription = "Runs Python 3.15 code with the standard library. `from tools import lookup_order` " +
 	"gives lookup_order(order_id), which returns a dict with id, customer, total and status. " +
 	"Names stay between calls. The value of the last expression is returned, " +
 	"with the output and the exception, if any."
@@ -103,7 +103,7 @@ Error checks are left out here. The examples have them.
 
     ```go
     type runPythonInput struct {
-    	Code string `json:"code" jsonschema:"description=Python 3.14 code to run"`
+    	Code string `json:"code" jsonschema:"description=Python 3.15 code to run"`
     }
 
     func newRunPython(e *orochi.Executor) (tool.InvokableTool, error) {
@@ -149,7 +149,7 @@ Error checks are left out here. The examples have them.
 
     ```go
     type runPythonInput struct {
-    	Code string `json:"code" jsonschema:"Python 3.14 code to run"`
+    	Code string `json:"code" jsonschema:"Python 3.15 code to run"`
     }
 
     func newRunPython(e *orochi.Executor) (tool.Tool, error) {
@@ -205,7 +205,7 @@ Error checks are left out here. The examples have them.
 
     ```go
     type runPythonInput struct {
-    	Code string `json:"code" jsonschema_description:"Python 3.14 code to run"`
+    	Code string `json:"code" jsonschema_description:"Python 3.15 code to run"`
     }
 
     func defineRunPython(g *genkit.Genkit, e *orochi.Executor) *ai.ToolAction[runPythonInput, orochi.Result] {

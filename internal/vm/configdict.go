@@ -1,10 +1,12 @@
 // Translates the _PyConfig_AsDict and _PyConfig_FromDict parts of
-// Python/initconfig.c of CPython 3.14.6: the conversion of PyConfig to and
+// Python/initconfig.c of CPython 3.15.3: the conversion of PyConfig to and
 // from a dict, which Modules/getpath.c uses to run Modules/getpath.py.
 //
-// orochi: the public PyConfig_Get and PyConfig_Set APIs are still left
-// out (see initconfig.go); the spec table is here for the two internal
-// conversions. Reflection reaches the fields of PyConfig, whose Go names
+// orochi: PyConfig_Get and PyConfig_Set, which only extension modules call,
+// are in capi_config_testcapi.go; the spec table is here for the two internal
+// conversions. The global_var column of the table, which ties a member to
+// a legacy process-wide variable such as Py_BytesWarningFlag, is left out:
+// orochi has no such variables. Reflection reaches the fields of PyConfig, whose Go names
 // are CamelCase, by the names in the table. The members of builds that
 // orochi is not (Py_STATS, Py_DEBUG and the free-threaded build) have no
 // entries, as in initconfig.go. xoptions converts between the -X strings
@@ -56,8 +58,8 @@ func SPEC(member, field string, typ PyConfigMemberType, visibility PyConfigMembe
 	return PyConfigSpec{name: member, field: field, typ: typ, visibility: visibility}
 }
 
-// PYCONFIG_SPEC is CPython's table. orochi: the sys attribute is not
-// here (config_get with use_sys is not translated).
+// PYCONFIG_SPEC is CPython's table. orochi: the sys attributes are in
+// pyconfig_sys.
 var PYCONFIG_SPEC = []PyConfigSpec{
 	// --- Public options -----------
 
@@ -67,6 +69,7 @@ var PYCONFIG_SPEC = []PyConfigSpec{
 	SPEC("base_prefix", "BasePrefix", PyConfig_MEMBER_WSTR_OPT, PyConfig_MEMBER_PUBLIC),
 	SPEC("bytes_warning", "BytesWarning", PyConfig_MEMBER_UINT, PyConfig_MEMBER_PUBLIC),
 	SPEC("cpu_count", "CpuCount", PyConfig_MEMBER_INT, PyConfig_MEMBER_PUBLIC),
+	SPEC("lazy_imports", "LazyImports", PyConfig_MEMBER_INT, PyConfig_MEMBER_PUBLIC),
 	SPEC("exec_prefix", "ExecPrefix", PyConfig_MEMBER_WSTR_OPT, PyConfig_MEMBER_PUBLIC),
 	SPEC("executable", "Executable", PyConfig_MEMBER_WSTR_OPT, PyConfig_MEMBER_PUBLIC),
 	SPEC("inspect", "Inspect", PyConfig_MEMBER_BOOL, PyConfig_MEMBER_PUBLIC),
@@ -109,6 +112,7 @@ var PYCONFIG_SPEC = []PyConfigSpec{
 	// PyConfig does (initconfig.go).
 	SPEC("legacy_windows_stdio", "LegacyWindowsStdio", PyConfig_MEMBER_BOOL, PyConfig_MEMBER_READ_ONLY),
 	SPEC("malloc_stats", "MallocStats", PyConfig_MEMBER_BOOL, PyConfig_MEMBER_READ_ONLY),
+	SPEC("pymalloc_hugepages", "PymallocHugepages", PyConfig_MEMBER_BOOL, PyConfig_MEMBER_READ_ONLY),
 	SPEC("orig_argv", "OrigArgv", PyConfig_MEMBER_WSTR_LIST, PyConfig_MEMBER_READ_ONLY),
 	SPEC("parse_argv", "ParseArgv", PyConfig_MEMBER_BOOL, PyConfig_MEMBER_READ_ONLY),
 	SPEC("pathconfig_warnings", "PathconfigWarnings", PyConfig_MEMBER_BOOL, PyConfig_MEMBER_READ_ONLY),

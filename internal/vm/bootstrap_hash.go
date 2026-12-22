@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates the random bytes of the operating system of
-// Python/bootstrap_hash.c of CPython 3.14.6 for darwin and linux:
+// Python/bootstrap_hash.c of CPython 3.15.3 for darwin and linux:
 // _PyOS_URandom and _PyOS_URandomNonblock (os.urandom), which read them
 // with getrandom() on linux, getentropy() on darwin, or from the
 // /dev/urandom device.

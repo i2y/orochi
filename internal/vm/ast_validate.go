@@ -1,4 +1,4 @@
-// Translates Python/ast.c of CPython 3.14.6: _PyAST_Validate, which checks
+// Translates Python/ast.c of CPython 3.15.3: _PyAST_Validate, which checks
 // the integrity of a syntax tree that compile() gets as an AST object
 // (potentially constructed manually).
 //
@@ -15,7 +15,7 @@
 //   - ENTER_RECURSIVE() and LEAVE_RECURSIVE() bracket validate_constant,
 //     validate_expr, validate_pattern and validate_stmt, and their early
 //     returns (return 0 after ENTER_RECURSIVE()) skip LEAVE_RECURSIVE():
-//     Py_LeaveRecursiveCall does nothing in 3.14, whose recursion checks
+//     Py_LeaveRecursiveCall does nothing in CPython, whose recursion checks
 //     compare the stack pointer with the stack's limit. orochi counts the
 //     calls (ceval.go), so LEAVE_RECURSIVE() is deferred right after
 //     ENTER_RECURSIVE() and runs on every return; and the message of the
@@ -345,8 +345,10 @@ func validate_expr(ts *ThreadState, exp ast.ExprTy, ctx ast.ExprContextTy) int {
 	case ast.DictComp_kind:
 		v := exp.(*ast.DictComp)
 		ret = b2i(validate_comprehension(ts, v.Generators) != 0 &&
-			validate_expr(ts, v.Key, ast.Load) != 0 &&
-			validate_expr(ts, v.Value, ast.Load) != 0)
+			validate_expr(ts, v.Key, ast.Load) != 0)
+		if ret != 0 && v.Value != nil {
+			ret = validate_expr(ts, v.Value, ast.Load)
+		}
 	case ast.Yield_kind:
 		v := exp.(*ast.Yield)
 		ret = b2i(v.Value == nil || validate_expr(ts, v.Value, ast.Load) != 0)
@@ -453,10 +455,10 @@ func ensure_literal_number(exp ast.ExprTy, allow_real bool, allow_imaginary bool
 		(allow_imaginary && isComplex))
 }
 
-func ensure_literal_negative(exp ast.ExprTy, allow_real bool, allow_imaginary bool) int {
+func ensure_literal_signed(exp ast.ExprTy, allow_real bool, allow_imaginary bool) int {
 	v := exp.(*ast.UnaryOp)
-	// Must be negation ...
-	if v.Op != ast.USub {
+	// Must be negation or positive ...
+	if v.Op != ast.USub && v.Op != ast.UAdd {
 		return 0
 	}
 	// ... of a constant ...
@@ -483,7 +485,7 @@ func ensure_literal_complex(exp ast.ExprTy) int {
 			return 0
 		}
 	case ast.UnaryOp_kind:
-		if ensure_literal_negative(left /*real=*/, true /*imaginary=*/, false) == 0 {
+		if ensure_literal_signed(left /*real=*/, true /*imaginary=*/, false) == 0 {
 			return 0
 		}
 	default:
@@ -526,9 +528,9 @@ func validate_pattern_match_value(ts *ThreadState, exp ast.ExprTy) int {
 		// Constants and attribute lookups are always permitted
 		return 1
 	case ast.UnaryOp_kind:
-		// Negated numbers are permitted (whether real or imaginary)
+		// Signed numbers are permitted (whether real or imaginary)
 		// Compiler will complain if AST folding doesn't create a constant
-		if ensure_literal_negative(exp /*real=*/, true /*imaginary=*/, true) != 0 {
+		if ensure_literal_signed(exp /*real=*/, true /*imaginary=*/, true) != 0 {
 			return 1
 		}
 	case ast.BinOp_kind:
@@ -597,9 +599,8 @@ func validate_pattern(ts *ThreadState, p ast.PatternTy, star_ok int) int {
 		keys := v.Keys
 		for i := 0; i < len(keys); i++ {
 			key := keys[i]
-			if none_in_list(ts, key == nil, "expression") {
-				ret = 0
-				break
+			if key == nil {
+				return none_disallowed(ts, "expression")
 			}
 			if key.NodeKind() == ast.Constant_kind {
 				switch key.(*ast.Constant).Value.(type) {
@@ -728,6 +729,19 @@ func validate_nonempty_seq[T any](ts *ThreadState, seq []T, what string, owner s
 	return _validate_nonempty_seq(ts, len(seq), what, owner)
 }
 
+func validate_import_names(ts *ThreadState, seq []ast.AliasTy, what string, owner string) int {
+	if validate_nonempty_seq(ts, seq, what, owner) == 0 {
+		return 0
+	}
+	for _, alias := range seq {
+		if validate_name(ts, alias.Name) == 0 ||
+			(alias.Asname != "" && validate_name(ts, alias.Asname) == 0) {
+			return 0
+		}
+	}
+	return 1
+}
+
 func validate_assignlist(ts *ThreadState, targets []ast.ExprTy, ctx ast.ExprContextTy) int {
 	owner := "Assign"
 	if ctx == ast.Del {
@@ -754,6 +768,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 	case ast.FunctionDef_kind:
 		v := stmt.(*ast.FunctionDef)
 		ret = b2i(validate_body(ts, v.Body, "FunctionDef") != 0 &&
+			validate_name(ts, v.Name) != 0 &&
 			validate_type_params(ts, v.TypeParams) != 0 &&
 			validate_arguments(ts, v.Args) != 0 &&
 			validate_exprs(ts, v.DecoratorList, ast.Load, 0) != 0 &&
@@ -762,6 +777,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 	case ast.ClassDef_kind:
 		v := stmt.(*ast.ClassDef)
 		ret = b2i(validate_body(ts, v.Body, "ClassDef") != 0 &&
+			validate_name(ts, v.Name) != 0 &&
 			validate_type_params(ts, v.TypeParams) != 0 &&
 			validate_exprs(ts, v.Bases, ast.Load, 0) != 0 &&
 			validate_keywords(ts, v.Keywords) != 0 &&
@@ -892,8 +908,8 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			return 0
 		}
 		for i := 0; i < len(v.Handlers); i++ {
-			if none_in_list(ts, v.Handlers[i] == nil, "except handler") {
-				return 0
+			if v.Handlers[i] == nil {
+				return none_disallowed(ts, "except handler")
 			}
 			handler := v.Handlers[i].(*ast.ExceptHandler)
 			if VALIDATE_POSITIONS(ts, handler.GetLoc()) == 0 {
@@ -901,6 +917,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			}
 			if (handler.Type != nil &&
 				validate_expr(ts, handler.Type, ast.Load) == 0) ||
+				(handler.Name != "" && validate_name(ts, handler.Name) == 0) ||
 				validate_body(ts, handler.Body, "ExceptHandler") == 0 {
 				return 0
 			}
@@ -924,9 +941,10 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			PyErr_SetString(ts, PyExc_ValueError, "TryStar has orelse but no except handlers")
 			return 0
 		}
+		// Unlike Try, C does not check the names of these handlers.
 		for i := 0; i < len(v.Handlers); i++ {
-			if none_in_list(ts, v.Handlers[i] == nil, "except handler") {
-				return 0
+			if v.Handlers[i] == nil {
+				return none_disallowed(ts, "except handler")
 			}
 			handler := v.Handlers[i].(*ast.ExceptHandler)
 			if (handler.Type != nil &&
@@ -944,14 +962,14 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 		ret = b2i(validate_expr(ts, v.Test, ast.Load) != 0 &&
 			(v.Msg == nil || validate_expr(ts, v.Msg, ast.Load) != 0))
 	case ast.Import_kind:
-		ret = validate_nonempty_seq(ts, stmt.(*ast.Import).Names, "names", "Import")
+		ret = validate_import_names(ts, stmt.(*ast.Import).Names, "names", "Import")
 	case ast.ImportFrom_kind:
 		v := stmt.(*ast.ImportFrom)
 		if v.Level < 0 {
 			PyErr_SetString(ts, PyExc_ValueError, "Negative ImportFrom level")
 			return 0
 		}
-		ret = validate_nonempty_seq(ts, v.Names, "names", "ImportFrom")
+		ret = validate_import_names(ts, v.Names, "names", "ImportFrom")
 	case ast.Global_kind:
 		ret = validate_nonempty_seq(ts, stmt.(*ast.Global).Names, "names", "Global")
 	case ast.Nonlocal_kind:
@@ -961,6 +979,7 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 	case ast.AsyncFunctionDef_kind:
 		v := stmt.(*ast.AsyncFunctionDef)
 		ret = b2i(validate_body(ts, v.Body, "AsyncFunctionDef") != 0 &&
+			validate_name(ts, v.Name) != 0 &&
 			validate_type_params(ts, v.TypeParams) != 0 &&
 			validate_arguments(ts, v.Args) != 0 &&
 			validate_exprs(ts, v.DecoratorList, ast.Load, 0) != 0 &&
@@ -1011,23 +1030,20 @@ func validate_exprs(ts *ThreadState, exprs []ast.ExprTy, ctx ast.ExprContextTy, 
 	return 1
 }
 
-// none_in_list raises ValueError if an item of a list of nodes was None.
-//
-// orochi: validate_stmts and validate_exprs do this in C. The other lists
-// (the patterns, the keys of a mapping pattern, the except handlers and the
-// type parameters) are not checked there, and CPython crashes.
-func none_in_list(ts *ThreadState, none bool, what string) bool {
-	if none {
-		PyErr_Format(ts, PyExc_ValueError, "None disallowed in %s list", what)
-	}
-	return none
+// none_disallowed raises the ValueError of a None in the list of what.
+// orochi: for the lists of except handlers, patterns, mapping keys and type
+// parameters, where C reads through the NULL and crashes. The message is
+// that of the lists of statements and expressions.
+func none_disallowed(ts *ThreadState, what string) int {
+	PyErr_Format(ts, PyExc_ValueError, "None disallowed in %s list", what)
+	return 0
 }
 
 func validate_patterns(ts *ThreadState, patterns []ast.PatternTy, star_ok int) int {
 	for i := 0; i < len(patterns); i++ {
 		pattern := patterns[i]
-		if none_in_list(ts, pattern == nil, "pattern") {
-			return 0
+		if pattern == nil {
+			return none_disallowed(ts, "pattern")
 		}
 		if validate_pattern(ts, pattern, star_ok) == 0 {
 			return 0
@@ -1067,8 +1083,8 @@ func validate_type_params(ts *ThreadState, tps []ast.TypeParamTy) int {
 	var i int
 	for i = 0; i < len(tps); i++ {
 		tp := tps[i]
-		if none_in_list(ts, tp == nil, "type parameter") {
-			return 0
+		if tp == nil {
+			return none_disallowed(ts, "type parameter")
 		}
 		if validate_typeparam(ts, tp) == 0 {
 			return 0

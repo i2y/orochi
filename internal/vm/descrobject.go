@@ -1,4 +1,4 @@
-// Translates Objects/descrobject.c of CPython 3.14.6, with its Argument
+// Translates Objects/descrobject.c of CPython 3.15.3, with its Argument
 // Clinic code (Objects/clinic/descrobject.c.h), the descriptor structs of
 // Include/descrobject.h, Include/cpython/descrobject.h and
 // Include/internal/pycore_descrobject.h, and the part of PyMember_GetOne
@@ -47,6 +47,10 @@ type PyMemberDef struct {
 	Flags    int
 	Doc      string
 	ReadOnly bool
+	EmptyDoc bool // C's doc is "", not NULL: __doc__ is '', not None
+
+	// The type and the offset, in the test modules (structmember_testcapi.go).
+	memberDefTestcapi
 
 	// ObjectSlot marks a member whose storage is one object slot of the
 	// instance (CPython's Py_T_OBJECT_EX or _Py_T_OBJECT). SlotIndex is its
@@ -54,6 +58,12 @@ type PyMemberDef struct {
 	// or -1 otherwise.
 	ObjectSlot bool
 	SlotIndex  int
+}
+
+// memberDoc returns m with the docstring doc.
+func memberDoc(m PyMemberDef, doc string) PyMemberDef {
+	m.Doc = doc
+	return m
 }
 
 // Flags of PyMemberDef.
@@ -123,33 +133,36 @@ func descr_name(descr *PyDescrObject) Value {
 	return NULL
 }
 
-// descr_repr formats the repr of descr with format, which takes its name
-// (%V) and the name of its type.
-func descr_repr(ts *ThreadState, descr *PyDescrObject, format string) Value {
+// descr_repr formats the repr of descr: "<kind 'name'>" when its type is
+// object, "<kind 'name' of 'type' objects>" otherwise.
+func descr_repr(ts *ThreadState, descr *PyDescrObject, kind string) Value {
 	var name Value
 	if descr.dName != nil && PyUnicode_Check(descr.dName.value()) {
 		name = descr.dName.value()
 	}
-	return PyUnicode_FromFormat(ts, format, name, "?", descr.dType.TpName)
+	if descr.dType == &PyBaseObject_Type {
+		return PyUnicode_FromFormat(ts, "<%s '%V'>", kind, name, "?")
+	}
+	return PyUnicode_FromFormat(ts, "<%s '%V' of '%s' objects>", kind, name, "?", descr.dType.TpName)
 }
 
 // methoddescr_repr is repr(method_descriptor). orochi: the static
 // functions of descrobject.c whose names classobject.c also has take the
 // prefix methoddescr_ (method_repr, method_get_doc).
 func methoddescr_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<method '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "method")
 }
 
 func member_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<member '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "member")
 }
 
 func getset_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<attribute '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "attribute")
 }
 
 func wrapperdescr_repr(ts *ThreadState, descr Value) Value {
-	return descr_repr(ts, asDescr(descr), "<slot wrapper '%V' of '%s' objects>")
+	return descr_repr(ts, asDescr(descr), "slot wrapper")
 }
 
 // descr_check raises the TypeError of a descriptor used on an object that
@@ -766,10 +779,10 @@ var method_getset = []PyGetSetDef{
 }
 
 // member_get_doc is __doc__ of a member descriptor. orochi: an empty Doc
-// is C's NULL doc.
+// is C's NULL doc, unless EmptyDoc is set.
 func member_get_doc(ts *ThreadState, _descr Value, closure any) Value {
 	descr := cast[PyMemberDescrObject](_descr.O)
-	if descr.dMember.Doc == "" {
+	if descr.dMember.Doc == "" && !descr.dMember.EmptyDoc {
 		return Py_None
 	}
 	return PyUnicode_FromString(descr.dMember.Doc)
@@ -1154,8 +1167,28 @@ func mappingproxy_repr(ts *ThreadState, self Value) Value {
 }
 
 func mappingproxy_richcompare(ts *ThreadState, self, w Value, op int) Value {
-	v := cast[mappingproxyobject](self.O)
-	return PyObject_RichCompare(ts, v.mapping, w, op)
+	if op == Py_EQ || op == Py_NE {
+		v := cast[mappingproxyobject](self.O)
+		// We have to guard the mutable `dict` instances, because it can
+		// otherwise mutate the type's `__dict__` entries and cause crashes.
+		// But, do not create copies on known types like `OrderedDict`
+		// or immutable types like `frozendict`
+		// for memory optimization. See gh-152405 for the details.
+		if PyDict_CheckExact(v.mapping) &&
+			!(PyAnyDict_CheckExact(w) ||
+				Py_IS_TYPE(w, &PyDictProxy_Type) ||
+				PyODict_CheckExact(w)) {
+			// So, instead we send a copy:
+			copy := PyDict_Copy(ts, v.mapping)
+			if copy.IsNULL() {
+				return NULL
+			}
+			return PyObject_RichCompare(ts, copy, w, op)
+		}
+		// Otherwise we are free to share the mapping directly:
+		return PyObject_RichCompare(ts, v.mapping, w, op)
+	}
+	return Py_NotImplemented
 }
 
 // mappingproxy_check_mapping raises the TypeError of a mappingproxy of

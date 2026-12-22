@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Tests of the _symtable module (symtablemodule.go), whose programs run
-// with orochi and with CPython 3.14 (checkSameAsCPython), which must
+// with orochi and with CPython 3.15 (checkSameAsCPython), which must
 // print the same. The ids of the entries are pointers in CPython and
 // synthetic keys in orochi, both arbitrary integers: they are printed
 // only in relation to one another.
@@ -143,7 +143,17 @@ print([m for m in dir(top) if not m.startswith('_')])
 f = [c for c in top.get_children() if c.get_name() == 'f'][0]
 print(f.is_nested() if hasattr(f, 'is_nested') else '-', f.get_parameters() if hasattr(f, 'get_parameters') else '-')
 print(f.get_locals(), f.get_globals(), f.get_frees(), f.get_nonlocals())
-print(top.get_locals(), top.get_globals())
+print(sorted(top.get_identifiers()), sorted(s.get_name() for s in top.get_symbols()))
 print(symtable.SymbolTableType.MODULE, symtable.SymbolTableType.FUNCTION, symtable.SymbolTableType.CLASS)
+`)
+}
+
+// The start symbol of _symtable.symtable is converted to UTF-8 and may not have a null character.
+func TestSymtableStartArgument(t *testing.T) {
+	checkSameAsCPython(t, `import _symtable
+for start in ('exec', 'eval', 'single', 'x', '', 'ex\0ec', 'exec\0', '\ud800', 'exec\udfff\0', '\u00e9', '\U0001f600', b'exec', None):
+    for source in ('1', 'def', 3, 'x\0'):
+        try: print(ascii(start), ascii(source), type(_symtable.symtable(source, '?', start)).__name__)
+        except Exception as e: print(ascii(start), ascii(source), type(e).__name__, ascii(e.args))
 `)
 }

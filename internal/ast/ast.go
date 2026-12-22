@@ -1,4 +1,4 @@
-// Package ast holds the abstract syntax tree of Python 3.14: the node types of
+// Package ast holds the abstract syntax tree of Python 3.15: the node types of
 // Parser/Python.asdl (generated in zast.go by tools/asdlgen) and the values of
 // ASDL's built-in types.
 package ast

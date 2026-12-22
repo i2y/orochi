@@ -1,5 +1,5 @@
 // The darwin parts of posixmodule.go and bootstrap_hash.go: what CPython
-// 3.14.6's Modules/posixmodule.c and Python/bootstrap_hash.c get from the
+// 3.15.3's Modules/posixmodule.c and Python/bootstrap_hash.c get from the
 // configuration (pyconfig.h) and the headers of darwin, and the C library
 // functions they call that golang.org/x/sys/unix does not provide (or
 // provides differently), called through trampolines (posixmodule_darwin.s)
@@ -27,6 +27,8 @@ const (
 	HAVE_PIPE2    = false
 	HAVE_GETLOGIN = true // with HAVE_GETLOGIN_R and HAVE_MAXLOGNAME
 	HAVE_OPENPTY  = true
+	HAVE_CLEARENV = false
+	HAVE_STATX    = false
 )
 
 // The random functions of the C library (pyconfig.h), for
@@ -516,6 +518,7 @@ var all_ins_constants = []posix_int_constant{
 	{"RTLD_LOCAL", 4},
 	{"RTLD_NODELETE", 128},
 	{"RTLD_NOLOAD", 16},
+	{"NODEV", -1},
 	{"_COPYFILE_DATA", 8},
 	{"_COPYFILE_STAT", 2},
 	{"_COPYFILE_ACL", 1},
@@ -523,9 +526,7 @@ var all_ins_constants = []posix_int_constant{
 }
 
 // have_functions are the HAVE_* names of darwin that _have_functions
-// lists. orochi: CPython also lists HAVE_FPATHCONF, HAVE_FSTATVFS,
-// HAVE_LCHFLAGS and HAVE_PTSNAME_R, whose
-// functions are left out (see the header). HAVE_FUTIMES and
+// lists. HAVE_FUTIMES and
 // HAVE_LUTIMES stand for os.utime with a file descriptor and with
 // follow_symlinks=False, which futimens and utimensat provide.
 var have_functions = []have_function{
@@ -536,11 +537,14 @@ var have_functions = []have_function{
 	{"HAVE_FCHOWN"},
 	{"HAVE_FCHOWNAT"},
 	{"HAVE_FDOPENDIR"},
+	{"HAVE_FPATHCONF"},
 	{"HAVE_FSTATAT"},
+	{"HAVE_FSTATVFS"},
 	{"HAVE_FTRUNCATE"},
 	{"HAVE_FUTIMENS"},
 	{"HAVE_FUTIMES"},
 	{"HAVE_LINKAT"},
+	{"HAVE_LCHFLAGS"},
 	{"HAVE_LCHMOD"},
 	{"HAVE_LCHOWN"},
 	{"HAVE_LSTAT"},
@@ -554,6 +558,7 @@ var have_functions = []have_function{
 	{"HAVE_SYMLINKAT"},
 	{"HAVE_UNLINKAT"},
 	{"HAVE_UTIMENSAT"},
+	{"HAVE_PTSNAME_R"},
 }
 
 var posix_openpty_trampoline_addr uintptr
@@ -604,3 +609,33 @@ func waitid(idtype int, id int, options int) int {
 		uintptr(unsafe.Pointer(&info[0])), uintptr(options), 0, 0)
 	return int(e)
 }
+
+// posix_add_statx is without effect where HAVE_STATX is false.
+func posix_add_statx(ts *ThreadState, m Value, state *_posixstate, newState bool) int { return 0 }
+
+// OS_STATX_METHODDEF is empty where HAVE_STATX is false.
+var OS_STATX_METHODDEF PyMethodDef
+
+// The functions that linux has and darwin does not: their definitions are
+// empty.
+var (
+	OS_COPY_FILE_RANGE_METHODDEF    PyMethodDef
+	OS_EVENTFD_METHODDEF            PyMethodDef
+	OS_EVENTFD_READ_METHODDEF       PyMethodDef
+	OS_EVENTFD_WRITE_METHODDEF      PyMethodDef
+	OS_FDATASYNC_METHODDEF          PyMethodDef
+	OS_GETRANDOM_METHODDEF          PyMethodDef
+	OS_GETXATTR_METHODDEF           PyMethodDef
+	OS_LISTXATTR_METHODDEF          PyMethodDef
+	OS_MEMFD_CREATE_METHODDEF       PyMethodDef
+	OS_POSIX_FADVISE_METHODDEF      PyMethodDef
+	OS_POSIX_FALLOCATE_METHODDEF    PyMethodDef
+	OS_REMOVEXATTR_METHODDEF        PyMethodDef
+	OS_SETXATTR_METHODDEF           PyMethodDef
+	OS_SPLICE_METHODDEF             PyMethodDef
+	OS_TIMERFD_CREATE_METHODDEF     PyMethodDef
+	OS_TIMERFD_GETTIME_METHODDEF    PyMethodDef
+	OS_TIMERFD_GETTIME_NS_METHODDEF PyMethodDef
+	OS_TIMERFD_SETTIME_METHODDEF    PyMethodDef
+	OS_TIMERFD_SETTIME_NS_METHODDEF PyMethodDef
+)

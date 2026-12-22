@@ -390,6 +390,70 @@ a, b = A(1), A(2)
 	}
 }
 
+// TestFinalizeStartsAgainSameAsCPython checks that the finalization waits
+// for the threads, calls the exit functions and ends the subinterpreters
+// again until none of them starts another one.
+func TestFinalizeStartsAgainSameAsCPython(t *testing.T) {
+	for _, src := range []string{`
+import atexit, threading, time
+def b():
+    print("b")
+    threading.Thread(target=lambda: (time.sleep(.05), print("t"), atexit.register(c))).start()
+def c():
+    print("c")
+    threading.Thread(target=lambda: (time.sleep(.05), print("t2"), atexit.register(print, "d"))).start()
+atexit.register(b)
+`, `
+import _interpreters, atexit
+i = _interpreters.create()
+_interpreters.exec(i, """if 1:
+    import atexit, threading, time
+    def c():
+        print('c')
+        atexit.register(print, 'e')
+    def b():
+        threading.Thread(target=lambda: (time.sleep(.05), print('t'), atexit.register(c))).start()
+    atexit.register(b)
+""")
+_interpreters.destroy(i)
+print("main")
+`, `
+import _interpreters, atexit
+def f():
+    i = _interpreters.create()
+    _interpreters.exec(i, "import atexit; atexit.register(print, 'e')")
+    print("f")
+atexit.register(f)
+`, `
+import atexit, threading, time
+threading._shutdown = lambda: None
+threading.Thread(target=lambda: (time.sleep(.05), print("t"))).start()
+`, `
+import atexit, threading
+def s():
+    raise SystemExit(5)
+threading._shutdown = s
+atexit.register(print, "end")
+threading.Thread(target=print, args=("t",)).start()
+`} {
+		checkSameAsCPython(t, src)
+	}
+}
+
+// TestFinalizeThreadWithoutThreading checks that a program that removes
+// threading from sys.modules ends when its thread does, where CPython 3.15
+// waits for ever with the GIL that the thread needs.
+func TestFinalizeThreadWithoutThreading(t *testing.T) {
+	out, _, status := runOrochi(`
+import sys, threading, time
+threading.Thread(target=lambda: (time.sleep(.05), print("t"))).start()
+del sys.modules["threading"]
+`)
+	if out != "t\n" || status != 0 {
+		t.Errorf("got %q and exit status %d, want \"t\\n\" and 0", out, status)
+	}
+}
+
 // TestFinalizerActionRank: of the releases that wait together those with a
 // lower rank run first, whatever the order in which Go queued them, and after
 // the finalizers.
@@ -405,7 +469,7 @@ log, a = [], A()
 	wi := interpreterWeakPointer(g.ts.interp)
 	var log []string
 	for _, rank := range []uint8{1, 0, 1, 0} {
-		finalizerEnqueueAction(wi, rank, true, func(ts *ThreadState) {
+		finalizerEnqueueAction(wi, rank, actionNative, func(ts *ThreadState) {
 			log = append(log, fmt.Sprint(rank, reprOf(t, ts, g.get("log"))))
 		})
 	}

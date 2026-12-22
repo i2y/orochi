@@ -1,4 +1,4 @@
-// Translates the part of Objects/typeobject.c of CPython 3.14.6 that
+// Translates the part of Objects/typeobject.c of CPython 3.15.3 that
 // readies types (PyType_Ready): the dict of descriptors, inheritance of
 // slots and flags, __hash__ and __new__; and the docstring signatures.
 
@@ -113,7 +113,17 @@ func type_add_method(ts *ThreadState, t *TypeObject, meth *PyMethodDef) int {
 		}
 		descr = PyDescr_NewClassMethod(ts, t, meth)
 	} else if meth.MlFlags&METH_STATIC != 0 {
-		cfunc := PyCFunction_NewEx(meth, typeValue(t), NULL)
+		mod := type_module(ts, t)
+		if mod.IsNULL() {
+			if !PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
+				return -1
+			}
+			PyErr_Clear(ts)
+		}
+		cfunc := PyCFunction_NewEx(meth, typeValue(t), mod)
+		if cfunc.IsNULL() {
+			return -1
+		}
 		descr = PyStaticMethod_New(ts, cfunc)
 		isdescr = false // PyStaticMethod is not PyDescrObject
 	} else {
@@ -308,10 +318,13 @@ func inherit_slots(ts *ThreadState, t, base *TypeObject) int {
 
 const COLLECTION_FLAGS = Py_TPFLAGS_SEQUENCE | Py_TPFLAGS_MAPPING
 
+// tp_name_is_null reports whether C's t->tp_name would be NULL. orochi: a Go
+// string has no NULL, and type("", (), {}) makes a type whose name is empty;
+// such a heap type has its ht_name.
+func tp_name_is_null(t *TypeObject) bool { return t.TpName == "" && t.HtName == nil }
+
 func type_ready_pre_checks(ts *ThreadState, t *TypeObject) int {
-	// orochi: C's test is for a NULL tp_name; the name of a class can be
-	// empty.
-	if t.TpName == "" && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+	if tp_name_is_null(t) {
 		PyErr_Format(ts, PyExc_SystemError, "Type does not define the tp_name field.")
 		return -1
 	}
@@ -521,7 +534,10 @@ func type_ready_set_new(ts *ThreadState, t *TypeObject) int {
 	// Heap types, of course, are under our control, so they do inherit
 	// tp_new; static extension types that specify some other built-in type
 	// as the default also inherit object.__new__.
-	if t.TpNew == nil && base == &PyBaseObject_Type && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+	//
+	// orochi: a static type that stands for a heap type of a spec
+	// (specSlots) inherits tp_new as that heap type does.
+	if t.TpNew == nil && base == &PyBaseObject_Type && !_PyType_IsHeapType(t) {
 		t.TpFlags |= Py_TPFLAGS_DISALLOW_INSTANTIATION
 	}
 	if t.TpFlags&Py_TPFLAGS_DISALLOW_INSTANTIATION == 0 {
@@ -617,7 +633,28 @@ func PyType_Ready(ts *ThreadState, t *TypeObject) int {
 		}
 		t.TpFlags |= Py_TPFLAGS_IMMUTABLETYPE | _Py_TPFLAGS_STATIC_BUILTIN
 	}
-	return type_ready(ts, t)
+	if type_ready(ts, t) < 0 {
+		return -1
+	}
+	if t.specSlots {
+		return type_set_spec_module(ts, t)
+	}
+	return 0
+}
+
+// type_set_spec_module sets type.__module__ of a static type that stands
+// for a heap type of a spec, as type_from_slots_or_spec does for the heap
+// type once it is ready.
+func type_set_spec_module(ts *ThreadState, t *TypeObject) int {
+	dict := t.TpDict.value()
+	r := PyDict_Contains(ts, dict, _Py_ID.__module__.value())
+	if r != 0 {
+		return min(r, 0)
+	}
+	if i := strings.LastIndexByte(t.TpName, '.'); i >= 0 {
+		return PyDict_SetItem(ts, dict, _Py_ID.__module__.value(), PyUnicode_InternFromString(ts, t.TpName[:i]).value())
+	}
+	return 0
 }
 
 // tp_new_wrapper is the __new__ of types whose tp_new is Go: it checks

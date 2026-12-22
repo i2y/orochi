@@ -47,7 +47,7 @@ for i in range(200):
     if i % 3 == 0:
         l.pop()
     sizes.append(sys.getsizeof(l))
-for i in range(150):
+while l:
     l.pop()
     sizes.append(sys.getsizeof(l))
 print(sizes, l)

@@ -496,6 +496,7 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 		_PyThreadState_Attach(t)
 		idle_end(t)
 		run_release_objects(t)
+		dbm_fini(t)
 		if interp == ts.interp {
 			_PySignal_Fini(t)
 			_PyFaulthandler_Fini(interp)
@@ -559,6 +560,21 @@ func run_release_objects(ts *ThreadState) {
 		part(func() { run_close_descriptor(ts, Value{O: o}) })
 	}
 	fs.registry = nil
+	// The coroutines of tasks that wait (settleCoroutines).
+	part(func() {
+		fs.forTaskLists(ts, func(head *asyncioTaskNode) {
+			for node := head.next; node != nil && node != head; node = node.next {
+				o := node.object()
+				if o == nil {
+					continue
+				}
+				for coro := castTask(objectValue(o)).TaskCoro; !coro.IsNULL() && (PyCoro_CheckExact(coro) || PyGen_CheckExact(coro)); {
+					runtime.SetFinalizer(coro.O, nil)
+					coro = _PyGen_yf(_PyGen_CAST(coro))
+				}
+			}
+		})
+	})
 	modules := ts.interp.modules
 	if modules == nil {
 		return

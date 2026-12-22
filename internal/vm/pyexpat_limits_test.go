@@ -115,6 +115,7 @@ for ns in (2, 3):
     case('buffer_text', lambda p: setattr(p, 'buffer_text', True), ns)
     case('buffer_size', lambda p: setattr(p, 'buffer_size', 100), ns)
     case('SetBase', lambda p: p.SetBase('x'), ns)
+    case('Parse', lambda p: p.Parse(b'x'), ns)
     case('nothing', lambda p: None, ns)
 # ParseFile with a read() during which another thread sets a handler
 class F:

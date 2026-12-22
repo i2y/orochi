@@ -369,6 +369,20 @@ func TestTupleCAPI(t *testing.T) {
 	if got := reprOf(t, ts, emptyTuple.value()); got != "()" {
 		t.Errorf("() = %s", got)
 	}
+	for _, c := range []struct {
+		v    Value
+		size int
+		want string
+	}{
+		{PyTuple_Pack(i(1), i(2)), -1, "SystemError"},
+		{PyTuple_Pack(i(1), i(2)), maxSsize, "MemoryError"},
+		{emptyTuple.value(), -1, "SystemError"},
+		{emptyTuple.value(), maxSsize, "MemoryError"},
+	} {
+		if _PyTuple_Resize(ts, &c.v, c.size) != -1 || !c.v.IsNULL() || !strings.Contains(exc(), c.want) {
+			t.Errorf("_PyTuple_Resize to %d does not raise %s", c.size, c.want)
+		}
+	}
 	w := l
 	if _PyTuple_Resize(ts, &w, 1) != -1 || !w.IsNULL() || !strings.Contains(exc(), "SystemError") {
 		t.Errorf("_PyTuple_Resize(list)")

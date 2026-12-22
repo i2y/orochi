@@ -300,12 +300,18 @@ func (i *Interpreter) cacheBuiltinTypes() error {
 	return nil
 }
 
+// closeRounds is how often Close repeats the wait for the threads and the
+// atexit handlers when these start or register new ones.
+const closeRounds = 100
+
 // Close finalizes the interpreter. It runs atexit handlers and waits for
-// non-daemon Python threads, as Py_FinalizeEx does. Nothing bounds them:
-// Close does not return while a handler, a finalizer or such a thread runs
-// on. An Executor, whose Close interrupts them, is the way to run code that
-// is not trusted. Close is idempotent. It returns an error if a Run is
-// still active in another goroutine.
+// non-daemon Python threads, as Py_FinalizeEx does, and again for the ones
+// that these start or register, up to 100 times: handlers and threads that
+// start one another without an end do not keep Close from returning. Nothing
+// else bounds them: Close does not return while a handler, a finalizer or such
+// a thread runs on. An Executor, whose Close interrupts them, is the way to
+// run code that is not trusted. Close is idempotent. It returns an error if a
+// Run is still active in another goroutine.
 func (i *Interpreter) Close() error {
 	return i.closeContext(nil, 0)
 }
@@ -341,6 +347,7 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 		}
 		vm.PyThreadState_InsistOnGIL(i.mainTS)
 		vm.PyEval_RestoreThread(i.mainTS)
+		vm.PyThreadState_LimitFinalization(i.mainTS, closeRounds)
 		rc = vm.Py_FinalizeEx(i.mainTS)
 		if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {
 			cancel.Release()
@@ -364,7 +371,10 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 	i.closedAtomic.Store(true)
 	i.stateMu.Unlock()
 
-	if rc != 0 {
+	// rc tells that sys.stdout or sys.stderr was not flushed. The end of ctx
+	// interrupts the flush like the other code of the finalization, which is no
+	// failure.
+	if rc != 0 && (ctx == nil || ctx.Err() == nil) {
 		return fmt.Errorf("orochi: interpreter finalization failed")
 	}
 	return nil
@@ -498,8 +508,11 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 // flushing files. The other interpreters and the rest of the program are
 // unaffected. When the Go code of a Run, or of a host function that it calls,
 // panics by itself meanwhile, its panic goes on, as it does without the end
-// of the interpreter. The orochi command ends instead, with Go's report of the
-// fault and the status 2, where python ends with the signal SIGBUS.
+// of the interpreter. A panic of a deferred function that the end itself runs,
+// or of a Reader or Writer that is a standard stream of the interpreter, is
+// lost: the Run returns ErrInterpreterEnded. The orochi command ends instead,
+// with Go's report of the fault and the status 2, where python ends with the
+// signal SIGBUS.
 var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended: its code read or wrote memory of a mapped file that is no longer there")
 
 // guardRun calls fn, and then done, if it is not nil, to end the use of ts:

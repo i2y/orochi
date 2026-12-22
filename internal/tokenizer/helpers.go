@@ -1,4 +1,4 @@
-// Translates Parser/tokenizer/helpers.c and Parser/tokenizer/helpers.h from CPython 3.14.6.
+// Translates Parser/tokenizer/helpers.c and Parser/tokenizer/helpers.h from CPython 3.15.3.
 package tokenizer
 
 import (
@@ -16,6 +16,19 @@ func ADVANCE_LINENO(tok *State) {
 }
 
 /* ############## ERRORS ############## */
+
+// byteColToCharCol converts a 1-based column in bytes into a 1-based
+// column in characters. The line is UTF-8 encoded, so it is enough to
+// skip continuation bytes.
+func byteColToCharCol(line []byte, byteCol int) int {
+	charCol := 1
+	for i := 0; i < byteCol-1 && i < len(line); i++ {
+		if line[i]&0xC0 != 0x80 {
+			charCol++
+		}
+	}
+	return charCol
+}
 
 func syntaxErrorMessage(format string, args ...any) string {
 	return fmt.Sprintf(format, args...)
@@ -45,11 +58,16 @@ func _syntaxerror_range(tok *State, format string, colOffset, endColOffset int, 
 	initial := tok.Buf[lineStart:cur]
 	errtext, errlen := decodeUTF8Replace(initial)
 
+	lineBytes := tok.Buf[lineStart:]
 	if colOffset == -1 {
 		colOffset = errlen
+	} else if colOffset > 0 {
+		colOffset = byteColToCharCol(lineBytes, colOffset)
 	}
 	if endColOffset == -1 {
 		endColOffset = colOffset
+	} else if endColOffset > 0 {
+		endColOffset = byteColToCharCol(lineBytes, endColOffset)
 	}
 
 	lineLen := len(initial)
@@ -75,6 +93,7 @@ func _syntaxerror_range(tok *State, format string, colOffset, endColOffset int, 
 		Msg:          errmsg,
 		Located:      true,
 		Filename:     tok.Filename,
+		FilenameNone: !tok.FilenameSet,
 		Lineno:       tok.Lineno,
 		Offset:       colOffset,
 		Text:         &text,
@@ -117,6 +136,44 @@ func _PyTokenizer_error_ret(tok *State) int {
 	return -1 // as if it were EOF
 }
 
+// _PyTokenizer_raise_init_error converts a tokenizer initialization
+// failure to the located SyntaxError that compile() exposes, as CPython
+// 3.15's Parser/tokenizer/helpers.c does. A LookupError, ValueError or
+// UnicodeDecodeError, or an exception of a subclass of one of them, such
+// as the UnicodeEncodeError of a decoded lone surrogate, becomes
+// SyntaxError(msg) at line zero/offset -1; an existing SyntaxError only
+// gains the filename attribute.
+func _PyTokenizer_raise_init_error(tok *State, filename string) {
+	exc := tok.Err
+	if !(exc.Matches("LookupError") || exc.Matches("SyntaxError") ||
+		exc.Matches("ValueError") || exc.Matches("UnicodeDecodeError")) {
+		return
+	}
+	if exc.Matches("SyntaxError") {
+		// PyObject_SetAttr(value, filename, filename): the arguments of
+		// the exception keep the filename that they have.
+		exc.FilenameAttr = filename
+		exc.FilenameAttrSet = true
+		return
+	}
+	// SyntaxError((errstr, (filename, 0, -1, None)))
+	tok.Err = &pyerr.Exception{
+		Type:      "SyntaxError",
+		Msg:       exc.Msg,
+		Located:   true,
+		ShortArgs: true,
+		Filename:  filename,
+		Lineno:    0,
+		Offset:    -1,
+	}
+}
+
+// RaiseInitError is _PyTokenizer_raise_init_error for the parser, whose
+// constructor entry points perform the same conversion in CPython.
+func RaiseInitError(tok *State, filename string) {
+	_PyTokenizer_raise_init_error(tok, filename)
+}
+
 func invalidEscapeMessageLong(c int) string {
 	return fmt.Sprintf("\"\\%c\" is an invalid escape sequence. "+
 		"Such sequences will not work in the future. "+
@@ -134,7 +191,7 @@ func _PyTokenizer_warn_invalid_escape_sequence(tok *State, firstInvalidEscapeCha
 	}
 
 	msg := invalidEscapeMessageLong(firstInvalidEscapeChar)
-	if exc := tok.Warn("SyntaxWarning", msg, tok.Filename, tok.Lineno); exc != nil {
+	if exc := tok.Warn("SyntaxWarning", msg, tok.Filename, tok.Lineno, tok.Module); exc != nil {
 		if exc.Type == "SyntaxWarning" {
 			/* Replace the SyntaxWarning exception with a SyntaxError
 			   to get a more accurate error report */
@@ -153,7 +210,7 @@ func _PyTokenizer_parser_warn(tok *State, category, format string, args ...any) 
 	}
 
 	errmsg := fmt.Sprintf(format, args...)
-	if exc := tok.Warn(category, errmsg, tok.Filename, tok.Lineno); exc != nil {
+	if exc := tok.Warn(category, errmsg, tok.Filename, tok.Lineno, tok.Module); exc != nil {
 		if exc.Type == category {
 			/* Replace the warning exception with a SyntaxError
 			   to get a more accurate error report */
@@ -171,13 +228,6 @@ func _PyTokenizer_parser_warn(tok *State, category, format string, args ...any) 
 
 func cstringLenBytes(s []byte) int {
 	if i := bytes.IndexByte(s, 0); i >= 0 {
-		return i
-	}
-	return len(s)
-}
-
-func cstringLenString(s string) int {
-	if i := strings.IndexByte(s, 0); i >= 0 {
 		return i
 	}
 	return len(s)
@@ -242,12 +292,11 @@ type Codecs interface {
 // DecodeSource and for the "unknown encoding" message.
 //
 // orochi: the tokenizer has no codec registry. This resolves the name as
-// _PyCodec_Lookup does (normalizestring, that is _Py_normalize_encoding),
-// followed by search_function of Lib/encodings/__init__.py
-// (normalize_encoding, then the aliases of Lib/encodings/aliases.py), for
-// those three codecs only.
+// _PyCodec_Lookup does (normalizestring), followed by search_function of
+// Lib/encodings/__init__.py (normalize_encoding, then the aliases of
+// Lib/encodings/aliases.py), for those three codecs only.
 func canonicalEncoding(enc string) string {
-	norm := _Py_normalize_encoding(enc)
+	norm := _Py_normalize_encoding(normalizestring(enc), false)
 	modnames := []string{norm}
 	aliased, ok := encodingAliases[norm]
 	if !ok {
@@ -272,11 +321,32 @@ func canonicalEncoding(enc string) string {
 	return enc
 }
 
+// normalizestring converts a name as Python/codecs.c does before it asks the
+// search functions: ASCII letters are converted to lower case, spaces are
+// replaced with hyphens.
+func normalizestring(s string) string {
+	if i := strings.IndexByte(s, 0); i >= 0 { // strlen(string)
+		s = s[:i]
+	}
+	p := make([]byte, len(s))
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch == ' ' {
+			ch = '-'
+		} else {
+			ch = lowerASCII(ch)
+		}
+		p[i] = ch
+	}
+	return string(p)
+}
+
 // _Py_normalize_encoding normalizes an encoding name as
-// Objects/unicodeobject.c does for the codec registry: ASCII letters and
-// digits, lowercased, and dots are kept; every run of other characters
-// between two kept ones becomes one underscore.
-func _Py_normalize_encoding(encoding string) string {
+// Objects/unicodeobject.c does for encodings.normalize_encoding: ASCII
+// letters and digits and dots are kept, lowercased when toLower is true;
+// every run of other characters between two kept ones becomes one
+// underscore.
+func _Py_normalize_encoding(encoding string, toLower bool) string {
 	var l []byte
 	punct := false
 	for i := 0; i < len(encoding); i++ {
@@ -289,7 +359,10 @@ func _Py_normalize_encoding(encoding string) string {
 				l = append(l, '_')
 			}
 			punct = false
-			l = append(l, lowerASCII(c))
+			if toLower {
+				c = lowerASCII(c)
+			}
+			l = append(l, c)
 		} else {
 			punct = true
 		}
@@ -315,7 +388,7 @@ var encodingAliases = map[string]string{
 
 	// utf_8 codec
 	"cp65001": "utf_8", "u8": "utf_8", "utf": "utf_8", "utf8": "utf_8",
-	"utf8_ucs2": "utf_8", "utf8_ucs4": "utf_8",
+	"utf8_ucs2": "utf_8", "utf8_ucs4": "utf_8", "csutf8": "utf_8",
 }
 
 func unicodeDecodeError(codec string, object []byte, start, end int, reason string) *pyerr.Exception {
@@ -493,11 +566,6 @@ func utf8Decode(data []byte, errors string) (string, *pyerr.Exception) {
 	return out.String(), nil
 }
 
-// decodeBytesWithErrors is PyUnicode_Decode(data, len(data), enc, errors),
-// followed by PyUnicode_AsUTF8String of the result when utf8 is set. The
-// codecs of UTF-8, latin-1 and ASCII are decoded here, as PyUnicode_Decode
-// short-cuts them; any other goes through tok's Codecs.
-
 // DecodeUTF8 is PyUnicode_DecodeUTF8(s, len(s), NULL): the UnicodeDecodeError
 // of s, or nil for valid UTF-8.
 func DecodeUTF8(s string) *pyerr.Exception {
@@ -515,6 +583,10 @@ func DecodeUTF8Replace(data []byte) string {
 	return s
 }
 
+// decodeBytesWithErrors is PyUnicode_Decode(data, len(data), enc, errors),
+// followed by PyUnicode_AsUTF8String of the result when utf8 is set. The
+// codecs of UTF-8, latin-1 and ASCII are decoded here, as PyUnicode_Decode
+// short-cuts them; any other goes through tok's Codecs.
 func decodeBytesWithErrors(tok *State, enc string, data []byte, errors string, utf8 bool) (string, *pyerr.Exception) {
 	switch canonicalEncoding(enc) {
 	case "utf-8":
@@ -742,8 +814,8 @@ func _PyTokenizer_check_coding_spec(linePos, size int, tok *State,
 	tok.DecodingState = STATE_NORMAL
 	if tok.Encoding == "" {
 		if cs != "utf-8" && setReadline(tok, cs) == 0 {
+			_PyTokenizer_raise_init_error(tok, tok.Filename)
 			_PyTokenizer_error_ret(tok)
-			tok.Err = pyerr.Newf("SyntaxError", "encoding problem: %s", cs)
 			return false
 		}
 		tok.Encoding = cs
@@ -808,7 +880,6 @@ func valid_utf8(buf []byte, pos int) int {
 
 func _PyTokenizer_ensure_utf8(line int, tok *State, lineno int) bool {
 	badchar := -1
-	colOffset := 0
 	lineStart := line
 	c := line
 	for {
@@ -821,10 +892,8 @@ func _PyTokenizer_ensure_utf8(line int, tok *State, lineno int) bool {
 			badchar = c
 			break
 		}
-		colOffset++
 		if ch == '\n' {
 			lineno++
-			colOffset = 0
 			lineStart = c + 1
 		}
 		c += length
@@ -837,8 +906,9 @@ func _PyTokenizer_ensure_utf8(line int, tok *State, lineno int) bool {
 		if tok.Filename != "" {
 			where = " in file " + tok.Filename
 		}
+		colOffset := badchar - lineStart + 1
 		_PyTokenizer_syntaxerror_known_range(tok,
-			colOffset+1, colOffset+1,
+			colOffset, colOffset,
 			"Non-UTF-8 code starting with '\\x%02x'"+
 				"%s on line %d, "+
 				"but no encoding declared; "+

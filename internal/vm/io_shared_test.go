@@ -1,7 +1,7 @@
 package vm
 
 // Tests of the objects of io that another thread, or Python code that an operation calls, closes, detaches or initializes again in the middle of the
-// operation (bufferedio.go, textio.go). CPython 3.14.6 crashes in all three programs, so they run with orochi only: an exception is as good as a
+// operation (bufferedio.go, textio.go). CPython 3.15.3 crashes in all three programs, so they run with orochi only: an exception is as good as a
 // result, and a Go panic is the failure.
 
 import (
@@ -53,7 +53,7 @@ def call(f, *args):
 
 operations = [('read', 3), ('read', 100), ('read1', 3), ('readinto', bytearray(3)), ('readinto1', bytearray(100)), ('readline', 3),
               ('peek',), ('seek', 5), ('flush',), ('write', b'x'), ('write', b'x' * 100), ('truncate', 3), ('tell',)]
-allowed = {('ValueError', m) for m in ('I/O operation on closed file', 'write to closed file', 'read of closed file', 'peek of closed file',
+allowed = {('ValueError', m) for m in ('I/O operation on closed file', 'I/O operation on closed file.', 'write to closed file', 'read of closed file', 'peek of closed file',
            'raw stream has been detached', 'I/O operation on uninitialized object')}
 for cls in io.BufferedReader, io.BufferedRandom, io.BufferedWriter:
     for end in 'close', 'detach':
@@ -192,7 +192,7 @@ print('done')
 `)
 }
 
-// Threads that share a BufferedReader get each line once, also when one waits for the lock while another reads. (In CPython 3.14.6 a thread that waited
+// Threads that share a BufferedReader get each line once, also when one waits for the lock while another reads. (In CPython 3.15.3 a thread that waited
 // goes on with the position from before the wait, and lines come twice or in parts, so the program checks itself.)
 func TestBufferedReadlineShared(t *testing.T) {
 	stdout, stderr, status := runOrochi(`import io, os, sys, tempfile, threading, collections

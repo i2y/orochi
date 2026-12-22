@@ -16,11 +16,11 @@ import (
 )
 
 // TestMain makes the layout of an installed Python whose standard library
-// is CPython's source tree, as the vm's tests do, so that the isolated
-// interpreters of the tests find it.
+// is stdlib/lib, the sources of the library that orochi embeds, as the
+// vm's tests do, so that the isolated interpreters of the tests find it.
 func TestMain(m *testing.M) {
 	root := ""
-	if lib, err := filepath.Abs("../../../third_party/cpython-src/Lib"); err == nil {
+	if lib, err := filepath.Abs("../../../stdlib/lib"); err == nil {
 		if r, err := os.MkdirTemp("", "orochi-pythonhome-"); err == nil {
 			if makeTestPythonhome(r, lib) == nil {
 				root = r
@@ -38,10 +38,10 @@ func TestMain(m *testing.M) {
 	os.Exit(status)
 }
 
-// makeTestPythonhome makes root/lib/python3.14 with a symlink to each
+// makeTestPythonhome makes root/lib/python3.15 with a symlink to each
 // entry of lib and a real lib-dynload directory.
 func makeTestPythonhome(root, lib string) error {
-	stdlib := filepath.Join(root, "lib", "python3.14")
+	stdlib := filepath.Join(root, "lib", "python3.15")
 	if err := os.MkdirAll(filepath.Join(stdlib, "lib-dynload"), 0o755); err != nil {
 		return err
 	}

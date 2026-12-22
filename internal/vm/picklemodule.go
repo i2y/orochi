@@ -1,4 +1,4 @@
-// Translates Modules/_pickle.c of CPython 3.14.6 with Modules/clinic/_pickle.c.h:
+// Translates Modules/_pickle.c of CPython 3.15.3 with Modules/clinic/_pickle.c.h:
 // the built-in module _pickle, the C accelerator of the pickle module: the
 // Pickler and Unpickler types, the memo proxies, dump, dumps, load, loads,
 // and the PickleError, PicklingError and UnpicklingError exceptions.
@@ -6,17 +6,15 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromMetaclass, which orochi
-//     does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, their
-//     __dict__ has neither __module__ nor the wrappers of their
-//     Py_tp_getattro and Py_tp_setattro slots (add_operators skips the slots
-//     of a static built-in type that equal its base's), and every _pickle
-//     module object of every interpreter has the same types. The Go names of
-//     the types are those that CPython gave its static types before they
-//     became heap types, where it had them. Pdata is not a type at all: it
-//     is never exposed to Python code, so it is a Go struct.
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromMetaclass. They stand for those heap types (see specSlots of
+//     TypeObject): Python code sees the __flags__ and the __module__ of heap
+//     types, but every _pickle module object of every interpreter has the
+//     same types. The Go names of the types are those that CPython gave its
+//     static types before they became heap types, where it had them. Pdata is
+//     not a type at all: it is never exposed to Python code, so it is a Go
+//     struct.
 //   - The module state (PickleState) is one per interpreter, made when it is
 //     first needed (_pickle_get_state, by _pickle_exec, which makes the
 //     exceptions in C, or by a method of a type, whose static type cannot
@@ -44,6 +42,7 @@
 package vm
 
 import (
+	"math"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -167,6 +166,10 @@ const (
 
 	/* Prefetch size when unpickling (disabled on unpeekable streams) */
 	PREFETCH = 8192 * 16
+
+	/* Size of the first chunk of a large file read; chunks double
+	   geometrically (gh-102153). */
+	MIN_READ_BUF_SIZE = 1 << 20
 
 	FRAME_SIZE_MIN    = 4
 	FRAME_SIZE_TARGET = 64 * 1024
@@ -383,13 +386,6 @@ func _pickle_get_state(ts *ThreadState) *PickleState {
 	}
 	interp.pickleState = state
 	return state
-}
-
-// get_pickle_state returns the state of the module object module (C's
-// _PyModule_GetState).
-func get_pickle_state(module Value) *PickleState {
-	state := asModule(module).mdState
-	return state.(*PickleState)
 }
 
 /* Helper for calling a function with a single argument quickly.
@@ -784,10 +780,11 @@ type UnpicklerObject struct {
 	stack *Pdata /* Pickle data stack, store unpickled objects. */
 
 	/* The unpickler memo is just an array of Values. Using a dict
-	   is unnecessary, since the keys are contiguous ints. */
+	   is unnecessary, since the keys usually are contiguous ints. */
 	memo     []Value
-	memoSize int /* Capacity of the memo array */
-	memoLen  int /* Number of objects in the memo */
+	memoSize int   /* Capacity of the memo array */
+	memoLen  int   /* Number of objects in the memo */
+	memoDict Value /* The backup memo dict for non-continuous keys. */
 
 	persistentLoad     Value /* persistent_load() method, can be NULL. */
 	persistentLoadAttr Value /* instance attribute, can be NULL. */
@@ -797,6 +794,13 @@ type UnpicklerObject struct {
 	inputLen      int
 	nextReadIdx   int
 	prefetchedIdx int /* index of first prefetched byte */
+
+	/* PEP 3154 frame enforcement: while a frame is being read, frameEnd
+	   is its end offset in the input and inputLen is capped at it;
+	   savedInputLen holds the real inputLen, which EndFrame restores.
+	   frameEnd is -1 outside a frame. */
+	frameEnd      int
+	savedInputLen int
 
 	read     Value /* read() method of the input stream. */
 	readinto Value /* readinto() method of the input stream. */
@@ -814,11 +818,15 @@ type UnpicklerObject struct {
 	   objects. */
 	// spare is the unpicklerSpare whose memory the unpickler of load or
 	// loads took.
-	spare      *unpicklerSpare
-	numMarks   int  /* Number of marks in the mark stack. */
-	marksSize  int  /* Current allocated size of the mark stack. */
-	proto      int  /* Protocol of the pickle loaded. */
-	fixImports bool /* Indicate whether Unpickler should fix
+	spare     *unpicklerSpare
+	numMarks  int /* Number of marks in the mark stack. */
+	marksSize int /* Current allocated size of the mark stack. */
+	// inputLineSize is the size of the copy of the last line that C keeps in
+	// input_line, for __sizeof__, or 0. orochi: C takes its strlen, which is
+	// less when the line has a null character.
+	inputLineSize int
+	proto         int  /* Protocol of the pickle loaded. */
+	fixImports    bool /* Indicate whether Unpickler should fix
 	   the name of globals pickled by Python 2.x. */
 	running bool /* True when a method of Unpickler is executing. */
 }
@@ -1144,6 +1152,7 @@ func _Unpickler_SetStringInput(ts *ThreadState, self *UnpicklerObject, input Val
 	self.inputLen = self.buffer.Len
 	self.nextReadIdx = 0
 	self.prefetchedIdx = self.inputLen
+	self.frameEnd = -1
 	return self.inputLen
 }
 
@@ -1153,7 +1162,8 @@ func _Unpickler_SetStringInput(ts *ThreadState, self *UnpicklerObject, input Val
 // so that a bytearray that file.read() returned could never change its size
 // again.
 func _Unpickler_ReleaseInput(ts *ThreadState, self *UnpicklerObject) {
-	if self.buffer.Obj.IsNULL() || PyBytes_CheckExact(self.buffer.Obj) || self.nextReadIdx != self.inputLen {
+	if self.buffer.Obj.IsNULL() || PyBytes_CheckExact(self.buffer.Obj) || self.nextReadIdx != self.inputLen ||
+		self.frameEnd >= 0 && self.savedInputLen != self.inputLen {
 		return
 	}
 	if self.prefetchedIdx < self.nextReadIdx {
@@ -1170,12 +1180,38 @@ func _Unpickler_DropInput(self *UnpicklerObject) {
 	self.inputLen = 0
 	self.nextReadIdx = 0
 	self.prefetchedIdx = 0
+	self.frameEnd = -1
+	self.savedInputLen = 0
 }
 
 // bad_readline raises the UnpicklingError of a truncated input.
 func bad_readline(ts *ThreadState, st *PickleState) int {
 	PyErr_SetString(ts, st.UnpicklingError, "pickle data was truncated")
 	return -1
+}
+
+// _Unpickler_EndFrame ends the current frame of self: inputLen is
+// restored to what it was before the frame capped it.
+func _Unpickler_EndFrame(self *UnpicklerObject) {
+	// assert(self.frameEnd >= 0)
+	// assert(self.nextReadIdx == self.frameEnd)
+	self.inputLen = self.savedInputLen
+	self.frameEnd = -1
+}
+
+/* Reached the end of the current frame.  If straddle, the read crosses the
+   frame boundary (PEP 3154) and fails; otherwise end the frame. */
+
+// _Unpickler_LeaveFrame ends the frame of self, or raises
+// "pickle exhausted before end of frame" when straddle.
+func _Unpickler_LeaveFrame(ts *ThreadState, st *PickleState, self *UnpicklerObject, straddle bool) int {
+	if straddle {
+		PyErr_SetString(ts, st.UnpicklingError,
+			"pickle exhausted before end of frame")
+		return -1
+	}
+	_Unpickler_EndFrame(self)
+	return 0
 }
 
 /* Skip any consumed data that was only prefetched using peek() */
@@ -1217,7 +1253,7 @@ const READ_WHOLE_LINE = -1
 
 // _Unpickler_ReadFromFile reads n bytes (or a whole line) from the file
 // of self into its input buffer.
-func _Unpickler_ReadFromFile(ts *ThreadState, self *UnpicklerObject, n int) int {
+func _Unpickler_ReadFromFile(ts *ThreadState, st *PickleState, self *UnpicklerObject, n int) int {
 	var data Value
 
 	// assert(self.read != NULL)
@@ -1256,7 +1292,26 @@ func _Unpickler_ReadFromFile(ts *ThreadState, self *UnpicklerObject, n int) int 
 				}
 			}
 		}
-		data = _Pickle_FastCall(ts, self.read, PyLong_FromSsize_t(n))
+		cursize := min(n, MIN_READ_BUF_SIZE)
+		data = _Pickle_FastCall(ts, self.read, PyLong_FromSsize_t(cursize))
+		if data.IsNULL() {
+			return -1
+		}
+		// orochi: the bytes check of C's _PyBytes_Resize happens in
+		// SetStringInput when there is no resize; a non-bytes here skips
+		// to the same error there.
+		for cursize < n && PyBytes_Check(data) {
+			prevsize := cursize
+			// geometrically double the chunk size to avoid CPU DoS
+			cursize += min(cursize, n-cursize)
+			if _PyBytes_Resize(ts, &data, cursize) < 0 {
+				return -1
+			}
+			if _Unpickler_ReadIntoFromFile(ts, st, self,
+				bytesData(data)[prevsize:cursize], cursize-prevsize) < 0 {
+				return -1
+			}
+		}
 	}
 	if data.IsNULL() {
 		return -1
@@ -1277,6 +1332,19 @@ func _Unpickler_ReadImpl(ts *ThreadState, self *UnpicklerObject, st *PickleState
 		return nil, -1
 	}
 
+	if self.frameEnd >= 0 {
+		if _Unpickler_LeaveFrame(ts, st, self,
+			self.nextReadIdx < self.frameEnd) < 0 {
+			return nil, -1
+		}
+		/* Frame ended; the read may now be satisfied from the buffer. */
+		if n <= self.inputLen-self.nextReadIdx {
+			s := self.inputBuffer[self.nextReadIdx:]
+			self.nextReadIdx += n
+			return s[:n], n
+		}
+	}
+
 	/* This case is handled by the _Unpickler_Read() macro for efficiency */
 	// assert(self.nextReadIdx + n > self.inputLen)
 
@@ -1285,7 +1353,7 @@ func _Unpickler_ReadImpl(ts *ThreadState, self *UnpicklerObject, st *PickleState
 	}
 
 	/* Extend the buffer to satisfy desired size */
-	numRead := _Unpickler_ReadFromFile(ts, self, n)
+	numRead := _Unpickler_ReadFromFile(ts, st, self, n)
 	if numRead < 0 {
 		return nil, -1
 	}
@@ -1335,6 +1403,25 @@ func _Unpickler_ReadInto(ts *ThreadState, st *PickleState, self *UnpicklerObject
 		}
 	}
 
+	if self.frameEnd >= 0 {
+		/* inBuffer > 0 is nextReadIdx < frameEnd on entry: frame data was
+		   consumed above, so the read crosses the frame boundary. */
+		if _Unpickler_LeaveFrame(ts, st, self, inBuffer > 0) < 0 {
+			return -1
+		}
+		inBuffer = self.inputLen - self.nextReadIdx
+		if inBuffer > 0 {
+			toRead := min(inBuffer, n)
+			copy(buf, self.inputBuffer[self.nextReadIdx:self.nextReadIdx+toRead])
+			self.nextReadIdx += toRead
+			buf = buf[toRead:]
+			n -= toRead
+			if n == 0 {
+				return n
+			}
+		}
+	}
+
 	/* Read from file */
 	if self.read.IsNULL() {
 		/* We're unpickling memory, this means the input is truncated */
@@ -1344,6 +1431,14 @@ func _Unpickler_ReadInto(ts *ThreadState, st *PickleState, self *UnpicklerObject
 		return -1
 	}
 
+	return _Unpickler_ReadIntoFromFile(ts, st, self, buf, n)
+}
+
+/* Don't call it directly: use _Unpickler_ReadInto() */
+
+// _Unpickler_ReadIntoFromFile reads n bytes from the file of self into
+// buf, through its read or readinto method.
+func _Unpickler_ReadIntoFromFile(ts *ThreadState, st *PickleState, self *UnpicklerObject, buf []byte, n int) int {
 	if self.readinto.IsNULL() {
 		/* readinto() not supported on file-like object, fall back to read()
 		 * and copy into destination buffer (bpo-39681) */
@@ -1399,19 +1494,29 @@ func _Unpickler_ReadInto(ts *ThreadState, st *PickleState, self *UnpicklerObject
 // _Unpickler_CopyLine disappears, see the header), and its length, or nil
 // and -1 with an exception set.
 func _Unpickler_Readline(ts *ThreadState, st *PickleState, self *UnpicklerObject) ([]byte, int) {
+rescan:
 	for i := self.nextReadIdx; i < self.inputLen; i++ {
 		if self.inputBuffer[i] == '\n' {
 			lineStart := self.inputBuffer[self.nextReadIdx:]
 			numRead := i - self.nextReadIdx + 1
 			self.nextReadIdx = i + 1
+			self.inputLineSize = numRead + 1
 			return lineStart[:numRead], numRead
 		}
+	}
+	if self.frameEnd >= 0 {
+		if _Unpickler_LeaveFrame(ts, st, self,
+			self.nextReadIdx < self.frameEnd) < 0 {
+			return nil, -1
+		}
+		/* Frame ended; continue the line past its end. */
+		goto rescan
 	}
 	if self.read.IsNULL() {
 		return nil, bad_readline(ts, st)
 	}
 
-	numRead := _Unpickler_ReadFromFile(ts, self, READ_WHOLE_LINE)
+	numRead := _Unpickler_ReadFromFile(ts, st, self, READ_WHOLE_LINE)
 	if numRead < 0 {
 		return nil, -1
 	}
@@ -1419,6 +1524,7 @@ func _Unpickler_Readline(ts *ThreadState, st *PickleState, self *UnpicklerObject
 		return nil, bad_readline(ts, st)
 	}
 	self.nextReadIdx = numRead
+	self.inputLineSize = numRead + 1
 	return self.inputBuffer[:numRead], numRead
 }
 
@@ -1444,13 +1550,39 @@ func _Unpickler_ResizeMemoList(self *UnpicklerObject, newSize int) {
 
 /* Returns NULL if idx is out of bounds. */
 
-// _Unpickler_MemoGet returns the memo entry idx of self, or NULL.
-func _Unpickler_MemoGet(self *UnpicklerObject, idx int) Value {
-	if idx < 0 || idx >= self.memoSize {
-		return NULL
+// _Unpickler_MemoGet returns the memo entry idx of self, with an
+// "Memo value not found at index" UnpicklingError when there is none, or
+// NULL with another exception. orochi: C's idx is a size_t, so a negative
+// idx misses the array and the dict both, and its %zd error prints it
+// signed; here idx stays signed, which is the same.
+func _Unpickler_MemoGet(ts *ThreadState, st *PickleState, self *UnpicklerObject, idx int) Value {
+	var value Value
+	if idx >= 0 && idx < self.memoSize {
+		value = self.memo[idx]
+		if !value.IsNULL() {
+			return value
+		}
 	}
-
-	return self.memo[idx]
+	if !self.memoDict.IsNULL() {
+		key := PyLong_FromSize_t(uint(idx))
+		if key.IsNULL() {
+			return NULL
+		}
+		if idx >= 0 && idx < self.memoSize {
+			if PyDict_Pop(ts, self.memoDict, key, &value) < 0 {
+				return NULL
+			}
+			// Migrate dict entry to array for faster future access
+			self.memo[idx] = value
+		} else {
+			value = PyDict_GetItemWithError(ts, self.memoDict, key)
+		}
+		if !value.IsNULL() || PyErr_Occurred(ts) != nil {
+			return value
+		}
+	}
+	PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %zd", idx)
+	return NULL
 }
 
 /* Returns -1 (with an exception set) on failure, 0 on success.
@@ -1459,6 +1591,24 @@ func _Unpickler_MemoGet(self *UnpicklerObject, idx int) Value {
 // _Unpickler_MemoPut stores value at the memo index idx of self.
 func _Unpickler_MemoPut(ts *ThreadState, self *UnpicklerObject, idx int, value Value) int {
 	if idx >= self.memoSize {
+		if idx > self.memoLen*2 {
+			/* The memo keys are too sparse. Use a dict instead of
+			 * a continuous array for the memo. */
+			if self.memoDict.IsNULL() {
+				self.memoDict = PyDict_New()
+				if self.memoDict.IsNULL() {
+					return -1
+				}
+			}
+			key := PyLong_FromSize_t(uint(idx))
+			if key.IsNULL() {
+				return -1
+			}
+			if PyDict_SetItem(ts, self.memoDict, key, value) < 0 {
+				return -1
+			}
+			return 0
+		}
 		// C: PyMem_RESIZE returns NULL (MemoryError) when idx*2 wraps or
 		// idx*2*sizeof(PyObject *) overflows.
 		const valueSize = int(unsafe.Sizeof(Value{}))
@@ -1487,10 +1637,10 @@ func _Unpickler_NewMemo(newSize int) []Value {
 	return make([]Value, newSize)
 }
 
-// _Unpickler_MemoCleanup drops the memo of self (C frees it; orochi
-// leaves it to the GC).
-func _Unpickler_MemoCleanup(self *UnpicklerObject) {
-	self.memo = nil
+// _Unpickler_MemoCleanup replaces the memo of self with replacement,
+// dropping the old entries (C decrefs them; orochi leaves them to the GC).
+func _Unpickler_MemoCleanup(self *UnpicklerObject, replacement []Value) {
+	self.memo = replacement
 }
 
 // unpicklerSpare holds the memory of the stack, the memo and the mark
@@ -1756,6 +1906,36 @@ func get_dotted_path(ts *ThreadState, name Value) Value {
 	return PyUnicode_Split(ts, name, latin1['.'].value(), -1)
 }
 
+// join_dotted_path joins the list of names with dots.
+func join_dotted_path(ts *ThreadState, dottedPath Value) Value {
+	return PyUnicode_Join(ts, latin1['.'].value(), dottedPath)
+}
+
+/* Returns -1 (with an exception set) on error, 0 if there were no changes,
+ * 1 if some names were mangled. */
+
+// mangle_dotted_path mangles each private name of the list with its
+// parent, as the compiler would.
+func mangle_dotted_path(ts *ThreadState, dottedPath Value) int {
+	rc := 0
+	n := PyList_GET_SIZE(asList(dottedPath))
+	for i := n - 1; i > 0; i-- {
+		subpath := PyList_GET_ITEM(asList(dottedPath), i)
+		if _Py_IsPrivateName(subpath) {
+			parent := PyList_GET_ITEM(asList(dottedPath), i-1)
+			mangled := _Py_Mangle(ts, parent, subpath)
+			if mangled.IsNULL() {
+				return -1
+			}
+			if !Is(mangled, subpath) {
+				rc = 1
+			}
+			PyList_SET_ITEM(asList(dottedPath), i, mangled)
+		}
+	}
+	return rc
+}
+
 // check_dotted_path raises PicklingError for a local object.
 func check_dotted_path(ts *ThreadState, st *PickleState, obj, dottedPath Value) int {
 	n := PyList_GET_SIZE(asList(dottedPath))
@@ -1800,6 +1980,10 @@ func _checkmodule(ts *ThreadState, moduleName, module, global, dottedPath Value)
 	}
 	if PyUnicode_Check(moduleName) &&
 		_PyUnicode_EqualToASCIIString(asStr(moduleName), "__main__") {
+		return -1
+	}
+	if PyUnicode_Check(moduleName) &&
+		_PyUnicode_EqualToASCIIString(asStr(moduleName), "__mp_main__") {
 		return -1
 	}
 
@@ -2847,28 +3031,37 @@ func batch_list_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 	// assert(self.proto > 0)
 	// assert(PyList_CheckExact(obj))
 
-	if PyList_GET_SIZE(asList(obj)) == 1 {
-		item = PyList_GET_ITEM(asList(obj), 0)
-		if err := save(ts, st, self, item, false); err < 0 {
-			_PyErr_FormatNote(ts, "when serializing %T item 0", obj)
-			return -1
-		}
-		if _Pickler_Write(ts, self, appendOp) < 0 {
-			return -1
-		}
-		return 0
-	}
+	listSize := PyList_GET_SIZE(asList(obj))
 
 	/* Write in batches of BATCHSIZE. */
 	total = 0
 	for {
+		if listSize-total == 1 {
+			item = PyList_GetItemRef(ts, obj, total)
+			if item.IsNULL() {
+				_PyErr_FormatNote(ts, "when serializing %T item %zd", obj, total)
+				return -1
+			}
+			err := save(ts, st, self, item, false)
+			if err < 0 {
+				_PyErr_FormatNote(ts, "when serializing %T item %zd", obj, total)
+				return -1
+			}
+			if _Pickler_Write(ts, self, appendOp) < 0 {
+				return -1
+			}
+			return 0
+		}
 		thisBatch = 0
 		if _Pickler_Write(ts, self, markOp) < 0 {
 			return -1
 		}
 		for total < PyList_GET_SIZE(asList(obj)) {
+			// orochi: PyList_GetItemRef, which finds the item, as no other
+			// thread runs between the check of the size and this line.
 			item = PyList_GET_ITEM(asList(obj), total)
-			if err := save(ts, st, self, item, false); err < 0 {
+			err := save(ts, st, self, item, false)
+			if err < 0 {
 				_PyErr_FormatNote(ts, "when serializing %T item %zd", obj, total)
 				return -1
 			}
@@ -2881,8 +3074,12 @@ func batch_list_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 		if _Pickler_Write(ts, self, appendsOp) < 0 {
 			return -1
 		}
-
-		if total >= PyList_GET_SIZE(asList(obj)) {
+		if PyList_GET_SIZE(asList(obj)) != listSize {
+			PyErr_Format(ts, PyExc_RuntimeError,
+				"list changed size during iteration")
+			return -1
+		}
+		if total >= listSize {
 			break
 		}
 	}
@@ -3143,25 +3340,33 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 	// assert(self.proto > 0)
 
 	dictSize := PyDict_GET_SIZE(asDict(obj))
-
-	/* Special-case len(d) == 1 to save space. */
-	if dictSize == 1 {
-		PyDict_Next(obj, &ppos, &key, &value)
-		if save(ts, st, self, key, false) < 0 {
-			return -1
-		}
-		if save(ts, st, self, value, false) < 0 {
-			_PyErr_FormatNote(ts, "when serializing %T item %R", obj, key)
-			return -1
-		}
-		if _Pickler_Write(ts, self, setitemOp) < 0 {
-			return -1
-		}
-		return 0
-	}
+	// assert(dictSize)
 
 	/* Write in batches of BATCHSIZE. */
+	total := 0
 	for {
+		if dictSize-total == 1 {
+			if !PyDict_Next(obj, &ppos, &key, &value) {
+				// orochi: C does not look whether the dict has an item left
+				// (see below), and crashes.
+				PyErr_Format(ts,
+					PyExc_RuntimeError,
+					"dictionary changed size during iteration")
+				return -1
+			}
+			if save(ts, st, self, key, false) < 0 {
+				return -1
+			}
+			if save(ts, st, self, value, false) < 0 {
+				_PyErr_FormatNote(ts, "when serializing %T item %R", obj, key)
+				return -1
+			}
+			if _Pickler_Write(ts, self, setitemOp) < 0 {
+				return -1
+			}
+			return 0
+		}
+
 		i = 0
 		if _Pickler_Write(ts, self, markOp) < 0 {
 			return -1
@@ -3174,6 +3379,7 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 				_PyErr_FormatNote(ts, "when serializing %T item %R", obj, key)
 				return -1
 			}
+			total++
 			i++
 			if i == BATCHSIZE {
 				break
@@ -3182,14 +3388,17 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 		if _Pickler_Write(ts, self, setitemsOp) < 0 {
 			return -1
 		}
-		if PyDict_GET_SIZE(asDict(obj)) != dictSize {
+		// orochi: a pass that found no item means that the dict was emptied
+		// and filled again to its old size while its items were saved. C
+		// goes on for ever then, and writes to the output all the time.
+		if PyDict_GET_SIZE(asDict(obj)) != dictSize || i == 0 {
 			PyErr_Format(ts,
 				PyExc_RuntimeError,
 				"dictionary changed size during iteration")
 			return -1
 		}
 
-		if i != BATCHSIZE {
+		if total >= dictSize {
 			break
 		}
 	}
@@ -3302,6 +3511,7 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 	}
 
 	/* Write in batches of BATCHSIZE. */
+	total := 0
 	for {
 		i = 0
 		if _Pickler_Write(ts, self, markOp) < 0 {
@@ -3315,6 +3525,7 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 				_PyErr_FormatNote(ts, "when serializing %T element", obj)
 				break
 			}
+			total++
 			i++
 			if i == BATCHSIZE {
 				break
@@ -3326,13 +3537,14 @@ func save_set(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 		if _Pickler_Write(ts, self, additemsOp) < 0 {
 			return -1
 		}
-		if PySet_GET_SIZE(obj) != setSize {
+		// orochi: a pass without an item: see batch_dict_exact.
+		if PySet_GET_SIZE(obj) != setSize || i == 0 {
 			PyErr_Format(ts,
 				PyExc_RuntimeError,
 				"set changed size during iteration")
 			return -1
 		}
-		if i != BATCHSIZE {
+		if total >= setSize {
 			break
 		}
 	}
@@ -3494,6 +3706,15 @@ func save_global(ts *ThreadState, st *PickleState, self *PicklerObject, obj, nam
 	dottedPath = get_dotted_path(ts, globalName)
 	if dottedPath.IsNULL() {
 		return -1
+	}
+	switch mangle_dotted_path(ts, dottedPath) {
+	case -1:
+		return -1
+	case 1:
+		globalName = join_dotted_path(ts, dottedPath)
+		if globalName.IsNULL() {
+			return -1
+		}
 	}
 	moduleName = whichmodule(ts, st, obj, globalName, dottedPath)
 	if moduleName.IsNULL() {
@@ -4418,7 +4639,7 @@ func load_int(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 			return -1
 		}
 	} else {
-		if length == 3 && (x == 0 || x == 1) {
+		if length == 3 && s[0] == '0' && (s[1] == '0' || s[1] == '1') {
 			value = PyBool_FromLong(x != 0)
 		} else {
 			value = PyLong_FromLong(x)
@@ -4613,6 +4834,7 @@ func load_long(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		/* C writes a NUL over the 'L'; orochi: s is the input itself, which
 		   it must not change, so the NUL is the end of the slice. */
 		line = s[:length-2]
+		self.inputLineSize = len(line) + 1
 	}
 	value, _ := PyLong_FromString(ts, string(cstringOf(line)), 10)
 	if value.IsNULL() {
@@ -4790,24 +5012,6 @@ func load_counted_binstring(ts *ThreadState, st *PickleState, self *UnpicklerObj
 	return 0
 }
 
-// _Unpickler_TruncatedMemory reports whether a read of size bytes from the
-// in-memory input of self (no read callable) can only end in "pickle data
-// was truncated"; it then consumes the input and sets the error, as
-// _Unpickler_ReadInto would after C's allocation. C allocates the
-// destination first, and its malloc of untouched pages is lazy; Go's
-// allocation of the declared size is not free and past about 8 GiB raises
-// MemoryError, so the truncated input is detected before the allocation.
-func _Unpickler_TruncatedMemory(ts *ThreadState, st *PickleState, self *UnpicklerObject, size int) bool {
-	if !self.read.IsNULL() || size <= self.inputLen-self.nextReadIdx {
-		return false
-	}
-	if self.inputLen > self.nextReadIdx {
-		self.nextReadIdx = self.inputLen
-	}
-	bad_readline(ts, st)
-	return true
-}
-
 // load_counted_binbytes pushes the bytes of a BINBYTES, SHORT_BINBYTES or
 // BINBYTES8 opcode.
 func load_counted_binbytes(ts *ThreadState, st *PickleState, self *UnpicklerObject, nbytes int) int {
@@ -4824,15 +5028,25 @@ func load_counted_binbytes(ts *ThreadState, st *PickleState, self *UnpicklerObje
 		return -1
 	}
 
-	if _Unpickler_TruncatedMemory(ts, st, self, size) {
-		return -1
-	}
-	bytes_ := PyBytes_FromStringAndSizeNULL(ts, size)
+	cursize := min(size, MIN_READ_BUF_SIZE)
+	prevsize := 0
+	bytes_ := PyBytes_FromStringAndSizeNULL(ts, cursize)
 	if bytes_.IsNULL() {
 		return -1
 	}
-	if _Unpickler_ReadInto(ts, st, self, bytesData(bytes_)[:size], size) < 0 {
-		return -1
+	for {
+		if _Unpickler_ReadInto(ts, st, self,
+			bytesData(bytes_)[prevsize:cursize], cursize-prevsize) < 0 {
+			return -1
+		}
+		if cursize >= size {
+			break
+		}
+		prevsize = cursize
+		cursize += min(cursize, size-cursize)
+		if _PyBytes_Resize(ts, &bytes_, cursize) < 0 {
+			return -1
+		}
 	}
 
 	Pdata_push(self.stack, bytes_)
@@ -4854,16 +5068,26 @@ func load_counted_bytearray(ts *ThreadState, st *PickleState, self *UnpicklerObj
 		return -1
 	}
 
-	if _Unpickler_TruncatedMemory(ts, st, self, size) {
-		return -1
-	}
-	bytearray := PyByteArray_FromStringAndSize(ts, nil, size)
+	cursize := min(size, MIN_READ_BUF_SIZE)
+	prevsize := 0
+	bytearray := PyByteArray_FromStringAndSize(ts, nil, cursize)
 	if bytearray.IsNULL() {
 		return -1
 	}
-	str := PyByteArray_AS_STRING(bytearray)
-	if _Unpickler_ReadInto(ts, st, self, str[:size], size) < 0 {
-		return -1
+	for {
+		str := PyByteArray_AS_STRING(bytearray)
+		if _Unpickler_ReadInto(ts, st, self,
+			str[prevsize:cursize], cursize-prevsize) < 0 {
+			return -1
+		}
+		if cursize >= size {
+			break
+		}
+		prevsize = cursize
+		cursize += min(cursize, size-cursize)
+		if PyByteArray_Resize(ts, bytearray, cursize) < 0 {
+			return -1
+		}
 	}
 
 	Pdata_push(self.stack, bytearray)
@@ -5427,11 +5651,8 @@ func load_get(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		return -1
 	}
 
-	value := _Unpickler_MemoGet(self, idx)
+	value := _Unpickler_MemoGet(ts, st, self, idx)
 	if value.IsNULL() {
-		if PyErr_Occurred(ts) == nil {
-			PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %ld", idx)
-		}
 		return -1
 	}
 
@@ -5448,9 +5669,8 @@ func load_binget(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 	idx := int(s[0])
 
-	value := _Unpickler_MemoGet(self, idx)
+	value := _Unpickler_MemoGet(ts, st, self, idx)
 	if value.IsNULL() {
-		PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %ld", idx)
 		return -1
 	}
 
@@ -5467,9 +5687,8 @@ func load_long_binget(ts *ThreadState, st *PickleState, self *UnpicklerObject) i
 
 	idx := calc_binsize(s, 4)
 
-	value := _Unpickler_MemoGet(self, idx)
+	value := _Unpickler_MemoGet(ts, st, self, idx)
 	if value.IsNULL() {
-		PyErr_Format(ts, st.UnpicklingError, "Memo value not found at index %ld", idx)
 		return -1
 	}
 
@@ -5643,9 +5862,6 @@ func do_append(ts *ThreadState, st *PickleState, self *UnpicklerObject, x int) i
 	if x > length || x <= self.stack.fence {
 		return Pdata_stack_underflow(ts, st, self.stack)
 	}
-	if length == x { /* nothing to do */
-		return 0
-	}
 
 	list := self.stack.data[x-1]
 
@@ -5732,9 +5948,6 @@ func load_additems(ts *ThreadState, st *PickleState, self *UnpicklerObject) int 
 	if mark > length || mark <= self.stack.fence {
 		return Pdata_stack_underflow(ts, st, self.stack)
 	}
-	if length == mark { /* nothing to do */
-		return 0
-	}
 
 	set := self.stack.data[mark-1]
 
@@ -5773,9 +5986,6 @@ func do_setitems(ts *ThreadState, st *PickleState, self *UnpicklerObject, x int)
 	length := len(self.stack.data)
 	if x > length || x <= self.stack.fence {
 		return Pdata_stack_underflow(ts, st, self.stack)
-	}
-	if length == x { /* nothing to do */
-		return 0
 	}
 	if (length-x)%2 != 0 {
 		/* Corrupt or hostile pickle -- we never write one like this. */
@@ -5863,6 +6073,17 @@ func load_frame(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		return -1
 	}
 
+	/* A new frame must not begin before the current one ends (PEP 3154).  Its
+	   header may lie at the tail of the current frame if it drains it. */
+	if self.frameEnd >= 0 {
+		if self.nextReadIdx < self.frameEnd {
+			PyErr_SetString(ts, st.UnpicklingError,
+				"beginning of a new frame before end of current frame")
+			return -1
+		}
+		_Unpickler_EndFrame(self)
+	}
+
 	frameLen := calc_binsize(s, 8)
 	if frameLen < 0 {
 		PyErr_Format(ts, PyExc_OverflowError,
@@ -5877,6 +6098,12 @@ func load_frame(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 	/* Rewind to start of frame */
 	self.nextReadIdx -= frameLen
+
+	/* Cap inputLen at the frame end so reads can't cross it (PEP 3154);
+	   _Unpickler_EndFrame() restores it when the frame is fully read. */
+	self.frameEnd = self.nextReadIdx + frameLen
+	self.savedInputLen = self.inputLen
+	self.inputLen = self.frameEnd
 	return 0
 }
 
@@ -6462,14 +6689,15 @@ Returns size in memory, in bytes.
 
 // _pickle_Pickler___sizeof___impl is Pickler.__sizeof__().
 func _pickle_Pickler___sizeof___impl(ts *ThreadState, self *PicklerObject) int64 {
-	res := int64(unsafe.Sizeof(PicklerObject{}))
+	res := int64(self.ObType.TpBasicsize) // _PyObject_SIZE(Py_TYPE(self))
 	if self.memo != nil {
-		res += int64(unsafe.Sizeof(PyMemoTable{}))
-		res += int64(self.memo.mtAllocated) * int64(unsafe.Sizeof(PyMemoEntry{}))
+		res += 32                                // sizeof(PyMemoTable)
+		res += int64(self.memo.mtAllocated) * 16 // sizeof(PyMemoEntry)
 	}
 	if self.outputBuffer != nil {
-		// orochi: the output buffer is a []byte, not a bytes object.
-		res += int64(cap(self.outputBuffer))
+		// orochi: the output buffer is a []byte, not a bytes object, whose
+		// size sys.getsizeof gives as 33 bytes and its length.
+		res += 33 + int64(self.maxOutputLen)
 	}
 	return res
 }
@@ -6524,9 +6752,19 @@ _pickle.PicklerMemoProxy.clear
 Remove all items from memo.
 [clinic start generated code]*/
 
+// owner returns the Pickler whose memo self shows. orochi: a proxy that a
+// call of the type made has none, where C dereferences NULL: it shows the memo
+// of a Pickler of its own, which is empty.
+func (self *PicklerMemoProxyObject) owner() *PicklerObject {
+	if self.pickler.IsNULL() {
+		return &PicklerObject{}
+	}
+	return PicklerObject_CAST(self.pickler)
+}
+
 // _pickle_PicklerMemoProxy_clear_impl is PicklerMemoProxy.clear().
 func _pickle_PicklerMemoProxy_clear_impl(self *PicklerMemoProxyObject) Value {
-	if pickler := PicklerObject_CAST(self.pickler); pickler.memo != nil {
+	if pickler := self.owner(); pickler.memo != nil {
 		PyMemoTable_Clear(pickler.memo)
 	}
 	return Py_None
@@ -6546,7 +6784,7 @@ Copy the memo to a new object.
 
 // _pickle_PicklerMemoProxy_copy_impl is PicklerMemoProxy.copy().
 func _pickle_PicklerMemoProxy_copy_impl(ts *ThreadState, self *PicklerMemoProxyObject) Value {
-	memo := PicklerObject_CAST(self.pickler).memo
+	memo := self.owner().memo
 
 	newMemo := PyDict_New()
 	if memo == nil {
@@ -6651,7 +6889,7 @@ func Pickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 	}
 
 	if Py_IS_TYPE(obj, &PyPicklerMemoProxy_Type) {
-		pickler := PicklerObject_CAST(PicklerMemoProxyObject_CAST(obj).pickler)
+		pickler := PicklerMemoProxyObject_CAST(obj).owner()
 
 		newMemo = PyMemoTable_Copy(pickler.memo)
 	} else if PyDict_Check(obj) {
@@ -6718,8 +6956,8 @@ func Pickler_setattr(ts *ThreadState, self Value, name *StrObject, value Value) 
 	return PyObject_GenericSetAttr(ts, self, name, value)
 }
 
-// picklerBinMember is the member bin of a Pickler (Py_T_INT), and
-// picklerFastMember its member fast.
+// picklerIntMember is a member of a Pickler of the type Py_T_INT: bin or
+// fast.
 func picklerIntMember(name string, field func(*PicklerObject) *int) PyMemberDef {
 	return PyMemberDef{
 		Name: name,
@@ -6735,7 +6973,10 @@ func picklerIntMember(name string, field func(*PicklerObject) *int) PyMemberDef 
 			if v == -1 && PyErr_Occurred(ts) != nil {
 				return -1
 			}
-			*field(PicklerObject_CAST(obj)) = int(v)
+			*field(PicklerObject_CAST(obj)) = int(int32(v))
+			if v > math.MaxInt32 || v < math.MinInt32 {
+				return PyErr_WarnEx(ts, PyExc_RuntimeWarning, "Truncation of value to int", 1)
+			}
 			return 0
 		},
 	}
@@ -6765,7 +7006,13 @@ func objectExMember[T any](name string, field func(*T) *Value, doc string) PyMem
 			return v
 		},
 		Set: func(ts *ThreadState, obj, value Value) int {
-			*field(cast[T](obj.O)) = value
+			p := field(cast[T](obj.O))
+			if value.IsNULL() && p.IsNULL() {
+				/* Check if the attribute is set. */
+				PyErr_SetString(ts, PyExc_AttributeError, name)
+				return -1
+			}
+			*p = value
 			return 0
 		},
 		Doc: doc,
@@ -6783,14 +7030,25 @@ _pickle.UnpicklerMemoProxy.clear
 Remove all items from memo.
 [clinic start generated code]*/
 
+// owner returns the Unpickler whose memo self shows, as
+// PicklerMemoProxyObject.owner does.
+func (self *UnpicklerMemoProxyObject) owner() *UnpicklerObject {
+	if self.unpickler.IsNULL() {
+		return &UnpicklerObject{}
+	}
+	return UnpicklerObject_CAST(self.unpickler)
+}
+
 // _pickle_UnpicklerMemoProxy_clear_impl is UnpicklerMemoProxy.clear().
 func _pickle_UnpicklerMemoProxy_clear_impl(ts *ThreadState, self *UnpicklerMemoProxyObject) Value {
-	unpickler := UnpicklerObject_CAST(self.unpickler)
-	_Unpickler_MemoCleanup(unpickler)
-	unpickler.memo = _Unpickler_NewMemo(unpickler.memoSize)
-	if unpickler.memo == nil {
+	unpickler := self.owner()
+	memo := _Unpickler_NewMemo(unpickler.memoSize)
+	if memo == nil {
 		return NULL
 	}
+	unpickler.memoDict = NULL
+	unpickler.memoLen = 0
+	_Unpickler_MemoCleanup(unpickler, memo)
 	return Py_None
 }
 
@@ -6808,7 +7066,7 @@ Copy the memo to a new object.
 
 // _pickle_UnpicklerMemoProxy_copy_impl is UnpicklerMemoProxy.copy().
 func _pickle_UnpicklerMemoProxy_copy_impl(ts *ThreadState, self *UnpicklerMemoProxyObject) Value {
-	unpickler := UnpicklerObject_CAST(self.unpickler)
+	unpickler := self.owner()
 
 	newMemo := PyDict_New()
 
@@ -6910,7 +7168,7 @@ func Unpickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 	}
 
 	if Py_IS_TYPE(obj, &PyUnpicklerMemoProxy_Type) {
-		unpickler := UnpicklerObject_CAST(UnpicklerMemoProxyObject_CAST(obj).unpickler)
+		unpickler := UnpicklerMemoProxyObject_CAST(obj).owner()
 
 		newMemoSize = unpickler.memoSize
 		newMemo = _Unpickler_NewMemo(newMemoSize)
@@ -6953,7 +7211,7 @@ func Unpickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 		return -1
 	}
 
-	_Unpickler_MemoCleanup(self)
+	_Unpickler_MemoCleanup(self, nil)
 	self.memoSize = newMemoSize
 	self.memo = newMemo
 
@@ -7205,15 +7463,15 @@ Returns size in memory, in bytes.
 
 // _pickle_Unpickler___sizeof___impl is Unpickler.__sizeof__().
 func _pickle_Unpickler___sizeof___impl(ts *ThreadState, self *UnpicklerObject) int64 {
-	res := int64(unsafe.Sizeof(UnpicklerObject{}))
+	res := int64(self.ObType.TpBasicsize) // _PyObject_SIZE(Py_TYPE(self))
 	if self.memo != nil {
-		res += int64(self.memoSize) * int64(unsafe.Sizeof(NULL))
+		res += int64(self.memoSize) * 8 // sizeof(PyObject *)
 	}
 	if self.marks != nil {
-		res += int64(len(self.marks)) * int64(unsafe.Sizeof(int(0)))
+		res += int64(len(self.marks)) * 8 // sizeof(Py_ssize_t)
 	}
-	// orochi: there is no input_line buffer; count its NUL terminator.
-	res += 1
+	// orochi: there is no input_line buffer; its size is kept.
+	res += int64(self.inputLineSize)
 	res += int64(len(self.encoding) + 1)
 	res += int64(len(self.errors) + 1)
 	return res
@@ -7231,8 +7489,8 @@ func _pickle_Unpickler___sizeof__(ts *ThreadState, self Value) Value {
 
 var (
 	_PICKLE_UNPICKLER_PERSISTENT_LOAD_METHODDEF = PyMethodDef{MlName: "persistent_load", MlMeth: methMethod(_pickle_Unpickler_persistent_load), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "persistent_load($self, pid, /)\n--\n\n"}
-	_PICKLE_UNPICKLER_LOAD_METHODDEF            = PyMethodDef{MlName: "load", MlMeth: methMethod(_pickle_Unpickler_load), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "load($self, /)\n--\n\nLoad a pickle."}
-	_PICKLE_UNPICKLER_FIND_CLASS_METHODDEF      = PyMethodDef{MlName: "find_class", MlMeth: methMethod(_pickle_Unpickler_find_class), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: "find_class($self, module_name, global_name, /)\n--\n\nReturn an object from a specified module."}
+	_PICKLE_UNPICKLER_LOAD_METHODDEF            = PyMethodDef{MlName: "load", MlMeth: methMethod(_pickle_Unpickler_load), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _pickle_Unpickler_load__doc__}
+	_PICKLE_UNPICKLER_FIND_CLASS_METHODDEF      = PyMethodDef{MlName: "find_class", MlMeth: methMethod(_pickle_Unpickler_find_class), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _pickle_Unpickler_find_class__doc__}
 	_PICKLE_UNPICKLER___SIZEOF___METHODDEF      = PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(_pickle_Unpickler___sizeof__), MlFlags: METH_NOARGS, MlDoc: "__sizeof__($self, /)\n--\n\nReturns size in memory, in bytes."}
 )
 
@@ -7461,6 +7719,8 @@ func _pickle_Unpickler___init___impl(ts *ThreadState, self *UnpicklerObject, fil
 	}
 	self.fixImports = fixImports
 
+	self.frameEnd = -1
+	self.savedInputLen = 0
 	self.proto = 0
 
 	self.running = false // END_USING_UNPICKLER
@@ -7484,8 +7744,11 @@ func Unpickler_clear(ts *ThreadState, self *UnpicklerObject) {
 	self.inputLen = 0
 	self.nextReadIdx = 0
 	self.prefetchedIdx = 0
+	self.frameEnd = -1
+	self.savedInputLen = 0
 	self.memo = nil
 	self.memoSize = 0 // orochi: C keeps the size of the memo that it frees
+	self.memoDict = NULL
 	if !self.buffer.Obj.IsNULL() {
 		PyBuffer_Release(ts, &self.buffer)
 	}
@@ -7892,7 +8155,7 @@ error:
 }
 
 var _pickle_loads_parser = _PyArg_Parser{
-	keywords: []string{"data", "fix_imports", "encoding", "errors", "buffers"},
+	keywords: []string{"", "fix_imports", "encoding", "errors", "buffers"},
 	fname:    "loads",
 }
 
@@ -7938,10 +8201,10 @@ func _pickle_loads(ts *ThreadState, module Value, args []Value, kwnames *TupleOb
 }
 
 var (
-	_PICKLE_DUMP_METHODDEF  = PyMethodDef{MlName: "dump", MlMeth: methFastcallKw(_pickle_dump), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "dump(obj, file, protocol=None, *, fix_imports=True, buffer_callback=None)\n--\n\nWrite a pickled representation of obj to the open file object file."}
-	_PICKLE_DUMPS_METHODDEF = PyMethodDef{MlName: "dumps", MlMeth: methFastcallKw(_pickle_dumps), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "dumps(obj, protocol=None, *, fix_imports=True, buffer_callback=None)\n--\n\nReturn the pickled representation of the object as a bytes object."}
-	_PICKLE_LOAD_METHODDEF  = PyMethodDef{MlName: "load", MlMeth: methFastcallKw(_pickle_load), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "load(file, *, fix_imports=True, encoding='ASCII', errors='strict', buffers=())\n--\n\nRead a pickled object representation from the open file."}
-	_PICKLE_LOADS_METHODDEF = PyMethodDef{MlName: "loads", MlMeth: methFastcallKw(_pickle_loads), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "loads(data, *, fix_imports=True, encoding='ASCII', errors='strict', buffers=())\n--\n\nRead a pickled object representation from the given bytes object."}
+	_PICKLE_DUMP_METHODDEF  = PyMethodDef{MlName: "dump", MlMeth: methFastcallKw(_pickle_dump), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _pickle_dump__doc__}
+	_PICKLE_DUMPS_METHODDEF = PyMethodDef{MlName: "dumps", MlMeth: methFastcallKw(_pickle_dumps), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _pickle_dumps__doc__}
+	_PICKLE_LOAD_METHODDEF  = PyMethodDef{MlName: "load", MlMeth: methFastcallKw(_pickle_load), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _pickle_load__doc__}
+	_PICKLE_LOADS_METHODDEF = PyMethodDef{MlName: "loads", MlMeth: methFastcallKw(_pickle_loads), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _pickle_loads__doc__}
 )
 
 // pickle_methods are the module functions of _pickle.
@@ -8005,7 +8268,8 @@ func init() {
 	// pickler_type_slots and pickler_type_spec.
 	PyPickler_Type = TypeObject{
 		TpName:      "_pickle.Pickler",
-		TpBasicsize: int(unsafe.Sizeof(PicklerObject{})),
+		specSlots:   true,
+		TpBasicsize: 152, // sizeof(PicklerObject)
 		// Py_tp_dealloc, Py_tp_clear, Py_tp_traverse, Py_tp_alloc and
 		// Py_tp_free: see the header.
 		TpGetattro: Pickler_getattr,
@@ -8024,7 +8288,8 @@ func init() {
 	// unpickler_type_slots and unpickler_type_spec.
 	PyUnpickler_Type = TypeObject{
 		TpName:      "_pickle.Unpickler",
-		TpBasicsize: int(unsafe.Sizeof(UnpicklerObject{})),
+		specSlots:   true,
+		TpBasicsize: 304, // sizeof(UnpicklerObject)
 		TpGetattro:  Unpickler_getattr,
 		TpSetattro:  Unpickler_setattr,
 		TpMethods:   Unpickler_methods,
@@ -8040,6 +8305,7 @@ func init() {
 	// memoproxy_slots and memoproxy_spec.
 	PyPicklerMemoProxy_Type = TypeObject{
 		TpName:      "_pickle.PicklerMemoProxy",
+		specSlots:   true,
 		TpBasicsize: int(unsafe.Sizeof(PicklerMemoProxyObject{})),
 		TpMethods:   picklerproxy_methods,
 		TpHash:      PyObject_HashNotImplemented,
@@ -8051,6 +8317,7 @@ func init() {
 	// unpickler_memoproxy_slots and unpickler_memoproxy_spec.
 	PyUnpicklerMemoProxy_Type = TypeObject{
 		TpName:      "_pickle.UnpicklerMemoProxy",
+		specSlots:   true,
 		TpBasicsize: int(unsafe.Sizeof(UnpicklerMemoProxyObject{})),
 		TpMethods:   unpicklerproxy_methods,
 		TpHash:      PyObject_HashNotImplemented,
@@ -8101,7 +8368,130 @@ const _pickle_Pickler___init____doc__ = "Pickler(file, protocol=None, fix_import
 	"It is an error if *buffer_callback* is not None and *protocol*\n" +
 	"is None or smaller than 5."
 
-const _pickle_Unpickler___init____doc__ = "Unpickler(file, fix_imports=True, encoding='ASCII', errors='strict', buffers=())\n" +
+const _pickle_Unpickler_load__doc__ = "load($self, /)\n" +
+	"--\n" +
+	"\n" +
+	"Load a pickle.\n" +
+	"\n" +
+	"Read a pickled object representation from the open file object given\n" +
+	"in the constructor, and return the reconstituted object hierarchy\n" +
+	"specified therein."
+
+const _pickle_Unpickler_find_class__doc__ = "find_class($self, module_name, global_name, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return an object from a specified module.\n" +
+	"\n" +
+	"If necessary, the module will be imported. Subclasses may override\n" +
+	"this method (e.g. to restrict unpickling of arbitrary classes and\n" +
+	"functions).\n" +
+	"\n" +
+	"This method is called whenever a class or a function object is\n" +
+	"needed.  Both arguments passed are str objects."
+
+const _pickle_dump__doc__ = "dump($module, /, obj, file, protocol=None, *, fix_imports=True,\n" +
+	"     buffer_callback=None)\n" +
+	"--\n" +
+	"\n" +
+	"Write a pickled representation of obj to the open file object file.\n" +
+	"\n" +
+	"This is equivalent to ``Pickler(file, protocol).dump(obj)``, but may\n" +
+	"be more efficient.\n" +
+	"\n" +
+	"The optional *protocol* argument tells the pickler to use the given\n" +
+	"protocol; supported protocols are 0, 1, 2, 3, 4 and 5.  The default\n" +
+	"protocol is 5. It was introduced in Python 3.8, and is incompatible\n" +
+	"with previous versions.\n" +
+	"\n" +
+	"Specifying a negative protocol version selects the highest protocol\n" +
+	"version supported.  The higher the protocol used, the more recent the\n" +
+	"version of Python needed to read the pickle produced.\n" +
+	"\n" +
+	"The *file* argument must have a write() method that accepts a single\n" +
+	"bytes argument.  It can thus be a file object opened for binary\n" +
+	"writing, an io.BytesIO instance, or any other custom object that meets\n" +
+	"this interface.\n" +
+	"\n" +
+	"If *fix_imports* is True and protocol is less than 3, pickle will try\n" +
+	"to map the new Python 3 names to the old module names used in Python\n" +
+	"2, so that the pickle data stream is readable with Python 2.\n" +
+	"\n" +
+	"If *buffer_callback* is None (the default), buffer views are serialized\n" +
+	"into *file* as part of the pickle stream.  It is an error if\n" +
+	"*buffer_callback* is not None and *protocol* is None or smaller than 5."
+
+const _pickle_dumps__doc__ = "dumps($module, /, obj, protocol=None, *, fix_imports=True,\n" +
+	"      buffer_callback=None)\n" +
+	"--\n" +
+	"\n" +
+	"Return the pickled representation of the object as a bytes object.\n" +
+	"\n" +
+	"The optional *protocol* argument tells the pickler to use the given\n" +
+	"protocol; supported protocols are 0, 1, 2, 3, 4 and 5.  The default\n" +
+	"protocol is 5. It was introduced in Python 3.8, and is incompatible\n" +
+	"with previous versions.\n" +
+	"\n" +
+	"Specifying a negative protocol version selects the highest protocol\n" +
+	"version supported.  The higher the protocol used, the more recent the\n" +
+	"version of Python needed to read the pickle produced.\n" +
+	"\n" +
+	"If *fix_imports* is True and *protocol* is less than 3, pickle will\n" +
+	"try to map the new Python 3 names to the old module names used in\n" +
+	"Python 2, so that the pickle data stream is readable with Python 2.\n" +
+	"\n" +
+	"If *buffer_callback* is None (the default), buffer views are serialized\n" +
+	"into *file* as part of the pickle stream.  It is an error if\n" +
+	"*buffer_callback* is not None and *protocol* is None or smaller than 5."
+
+const _pickle_load__doc__ = "load($module, /, file, *, fix_imports=True, encoding='ASCII',\n" +
+	"     errors='strict', buffers=())\n" +
+	"--\n" +
+	"\n" +
+	"Read and return an object from the pickle data stored in a file.\n" +
+	"\n" +
+	"This is equivalent to ``Unpickler(file).load()``, but may be more\n" +
+	"efficient.\n" +
+	"\n" +
+	"The protocol version of the pickle is detected automatically, so no\n" +
+	"protocol argument is needed.  Bytes past the pickled object's\n" +
+	"representation are ignored.\n" +
+	"\n" +
+	"The argument *file* must have two methods, a read() method that takes\n" +
+	"an integer argument, and a readline() method that requires no\n" +
+	"arguments.  Both methods should return bytes.  Thus *file* can be a\n" +
+	"binary file object opened for reading, an io.BytesIO object, or any\n" +
+	"other custom object that meets this interface.\n" +
+	"\n" +
+	"Optional keyword arguments are *fix_imports*, *encoding* and *errors*,\n" +
+	"which are used to control compatibility support for pickle stream\n" +
+	"generated by Python 2.  If *fix_imports* is True, pickle will try to\n" +
+	"map the old Python 2 names to the new names used in Python 3.  The\n" +
+	"*encoding* and *errors* tell pickle how to decode 8-bit string\n" +
+	"instances pickled by Python 2; these default to 'ASCII' and 'strict',\n" +
+	"respectively.  The *encoding* can be 'bytes' to read these 8-bit\n" +
+	"string instances as bytes objects."
+
+const _pickle_loads__doc__ = "loads($module, data, /, *, fix_imports=True, encoding='ASCII',\n" +
+	"      errors='strict', buffers=())\n" +
+	"--\n" +
+	"\n" +
+	"Read and return an object from the given pickle data.\n" +
+	"\n" +
+	"The protocol version of the pickle is detected automatically, so no\n" +
+	"protocol argument is needed.  Bytes past the pickled object's\n" +
+	"representation are ignored.\n" +
+	"\n" +
+	"Optional keyword arguments are *fix_imports*, *encoding* and *errors*,\n" +
+	"which are used to control compatibility support for pickle stream\n" +
+	"generated by Python 2.  If *fix_imports* is True, pickle will try to\n" +
+	"map the old Python 2 names to the new names used in Python 3.  The\n" +
+	"*encoding* and *errors* tell pickle how to decode 8-bit string\n" +
+	"instances pickled by Python 2; these default to 'ASCII' and 'strict',\n" +
+	"respectively.  The *encoding* can be 'bytes' to read these 8-bit\n" +
+	"string instances as bytes objects."
+
+const _pickle_Unpickler___init____doc__ = "Unpickler(file, *, fix_imports=True, encoding='ASCII', errors='strict',\n" +
+	"          buffers=())\n" +
 	"--\n" +
 	"\n" +
 	"This takes a binary file for reading a pickle data stream.\n" +
@@ -8118,8 +8508,8 @@ const _pickle_Unpickler___init____doc__ = "Unpickler(file, fix_imports=True, enc
 	"\n" +
 	"Optional keyword arguments are *fix_imports*, *encoding* and *errors*,\n" +
 	"which are used to control compatibility support for pickle stream\n" +
-	"generated by Python 2.  If *fix_imports* is True, pickle will try\n" +
-	"to map the old Python 2 names to the new names used in Python 3.  The\n" +
+	"generated by Python 2.  If *fix_imports* is True, pickle will try to\n" +
+	"map the old Python 2 names to the new names used in Python 3.  The\n" +
 	"*encoding* and *errors* tell pickle how to decode 8-bit string\n" +
 	"instances pickled by Python 2; these default to 'ASCII' and 'strict',\n" +
 	"respectively.  The *encoding* can be 'bytes' to read these 8-bit\n" +

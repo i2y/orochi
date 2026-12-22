@@ -1,4 +1,4 @@
-// Translates Modules/cjkcodecs/_codecs_jp.c of CPython 3.14.6: the
+// Translates Modules/cjkcodecs/_codecs_jp.c of CPython 3.15.3: the
 // Japanese codecs shift_jis, cp932, euc_jp, shift_jis_2004, euc_jis_2004,
 // euc_jisx0213 and shift_jisx0213. orochi: CPython is built without
 // STRICT_BUILD, so the non-strict branches are compiled in here.
@@ -232,7 +232,7 @@ func euc_jis_2004_encode(state *MultibyteCodec_State, codec *MultibyteCodec, kin
 							}
 						} else {
 							c2 := cjk_inchar2(kind, data, *inpos)
-							code = find_pairencmap(ucs2_t(c), ucs2_t(c2), jisx0213_pair_encmap[:])
+							code = find_pairencmap(ucs2_t(c), c2, jisx0213_pair_encmap[:])
 							if code == DBCINV {
 								code = find_pairencmap(ucs2_t(c), 0, jisx0213_pair_encmap[:])
 								if code == DBCINV {
@@ -737,7 +737,7 @@ func shift_jis_2004_encode(state *MultibyteCodec_State, codec *MultibyteCodec, k
 								}
 							} else {
 								ch2 := cjk_inchar2(kind, data, *inpos)
-								code = find_pairencmap(ucs2_t(c), ucs2_t(ch2), jisx0213_pair_encmap[:])
+								code = find_pairencmap(ucs2_t(c), ch2, jisx0213_pair_encmap[:])
 								if code == DBCINV {
 									code = find_pairencmap(ucs2_t(c), 0, jisx0213_pair_encmap[:])
 									if code == DBCINV {

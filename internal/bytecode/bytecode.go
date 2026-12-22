@@ -34,10 +34,49 @@ const (
 	InstrFlagFusedBranch = 0x02 // the conditional branch after a comparison has its fusible shape
 	InstrFlagMoveChain   = 0x02 // on Move, the next instruction is another non-entry Move
 	InstrFlagFusedCall   = 0x04 // on LoadMethod, the next instruction is its non-entry positional Call
+	// On a conditional jump, CPython has a JUMP after it, on the path of the
+	// jump or on the one of the next instruction, over or after the POP_TOP that
+	// ends a chain of comparisons. orochi goes to its target directly, and
+	// monitoring fires the JUMP event.
+	InstrFlagJumpAfterTaken    = 0x02
+	InstrFlagJumpAfterNotTaken = 0x04
+	// On a comparison, the last one of a chain whose value is used: the same
+	// JUMP comes after it.
+	InstrFlagJumpAfter = 0x08
+	// On EndAsyncFor, the loop is a statement: CPython has a NOT_TAKEN after
+	// its SEND, and monitoring fires the BRANCH_LEFT event of it.
+	InstrFlagNotTaken = 0x01
 	// On ForIter, the next instruction is a non-entry UnpackSequence of the
 	// iterated value into registers that include the value's own.
 	InstrFlagForIterUnpack = 0x01
+	// On Nop, the place of RETURN_GENERATOR (FirstTraceable). The low bits are
+	// left to the passes of the compiler.
+	InstrFlagReturnGenerator = 0x80
 )
+
+// FirstTraceable returns the index of the instruction at which a frame of a
+// code object with the instructions instrs starts: CPython's
+// _co_firsttraceable, the first RESUME that is not RESUME_AT_GEN_EXPR_START.
+// It is 0 but for the code of a generator, coroutine or async generator
+// (generator says whether the code has one of their flags), where the
+// instructions before it are those that CPython runs before a frame belongs
+// to the generator: the GET_ITER or GET_AITER of a generator expression and
+// RETURN_GENERATOR, which is a Nop here (InstrFlagReturnGenerator).
+func FirstTraceable(instrs []Instr, generator bool) int {
+	if !generator {
+		return 0
+	}
+	for pc := 0; pc < 2 && pc+1 < len(instrs); pc++ {
+		in := instrs[pc]
+		if in.Op == OpNop && in.Flags&InstrFlagReturnGenerator != 0 {
+			return pc + 1
+		}
+		if in.Op != OpGetIter && in.Op != OpGetAIter {
+			break
+		}
+	}
+	return 0
+}
 
 // Position is the source span of an instruction: lines from 1, columns as
 // UTF-8 byte offsets from 0, as CPython's co_positions(). A line of -1
@@ -103,8 +142,9 @@ type Const struct {
 // registers of the free variables: what CPython's MAKE_CELL and
 // COPY_FREE_VARS do at the start of the code. Calling a generator,
 // coroutine or async generator function makes the generator object without
-// running the code (CPython's RETURN_GENERATOR); the first instruction runs
-// when it is first resumed.
+// running the code (CPython's RETURN_GENERATOR), but for the instruction
+// that makes the iterator of a generator expression; the instructions from
+// FirstTraceable on run when it is first resumed.
 type Code struct {
 	Name, QualName, Filename string
 

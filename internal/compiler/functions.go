@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: function and class scopes.
+// Translated from CPython 3.15.3 Python/codegen.c: function and class scopes.
 
 package compiler
 
@@ -55,18 +55,18 @@ func (c *compiler) compileFunctionBody(key any, name string, args ast.ArgumentsT
 		return nil, ex
 	}
 	if addStop {
-		c.popFBlock(fblockStopIteration, noLabel)
+		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 		// codegen_wrap_in_stopiteration_handler. SETUP_CLEANUP is the handler
-		// interval itself in orochi; it starts at instruction zero and ends at
-		// the implicit fall-through return.
+		// interval itself in orochi; it starts after RETURN_GENERATOR and ends
+		// at the implicit fall-through return.
 		start, end, handler := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 		exc := c.u.regs.allocRun(2)
-		c.u.seq.labels[start.id] = 0
+		c.u.seq.labels[start.id] = int32(c.u.seq.firstTraceable())
 		c.u.seq.protect(start, end, handler, exc, true)
-		c.u.seq.useLabel(end)
 		r := c.u.regs.alloc()
 		c.emitLoadNone(noLocation, r)
 		c.u.seq.emit(noLocation, bytecode.OpReturn, 0, r, 0, 0)
+		c.u.seq.useLabel(end)
 		c.u.seq.useLabel(handler)
 		out := c.u.regs.alloc()
 		c.u.seq.emit(noLocation, bytecode.OpIntrinsic1, 0, out, exc, INTRINSIC_STOPITERATION_ERROR)
@@ -251,20 +251,6 @@ func (c *compiler) codegenFunctionDef(x *ast.FunctionDef, async bool, ax ...*ast
 // defaults, into a new register.
 func (c *compiler) codegenDefaults(args ast.ArgumentsTy, loc location) (int32, *pyerr.Exception) {
 	n := len(args.Defaults)
-	if allConstants(args.Defaults) {
-		// flowgraph.c's fold_tuple_of_constants turns the LOAD_CONSTs and
-		// the BUILD_TUPLE into one LOAD_CONST of the tuple, at the
-		// BUILD_TUPLE's location (the def's), so the defaults' own lines
-		// leave no line events.
-		vals := make([]bytecode.Const, n)
-		for i, d := range args.Defaults {
-			vals[i], _ = constantValue(d)
-		}
-		dst := c.u.regs.alloc()
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: vals})
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
-		return dst, nil
-	}
 	base := c.u.regs.allocRun(n)
 	for i, d := range args.Defaults { // VISIT_SEQ(c, expr, args->defaults)
 		if ex := c.visitExpr(d, base+int32(i)); ex != nil {
@@ -410,82 +396,6 @@ func (c *compiler) makeClosure(loc location, co *bytecode.Code, funcflags int, d
 	return nil
 }
 
-// collectStaticAttributes implements the visible part of compiler's
-// u_static_attributes set: assignments to attributes of the first positional
-// argument of methods directly in the class body. orochi: the scan is
-// currently shallow inside control-flow statements.
-func collectStaticAttributes(body []ast.StmtTy) []string {
-	seen := map[string]bool{}
-	var out []string
-	add := func(name string) {
-		if !seen[name] {
-			seen[name] = true
-			out = append(out, name)
-		}
-	}
-	var scanAssign func(ast.ExprTy, string)
-	scanAssign = func(e ast.ExprTy, self string) {
-		switch x := e.(type) {
-		case *ast.Attribute:
-			if n, ok := x.Value.(*ast.Name); ok && string(n.Id) == self {
-				add(string(x.Attr))
-			}
-		case *ast.Tuple:
-			for _, it := range x.Elts {
-				scanAssign(it, self)
-			}
-		case *ast.List:
-			for _, it := range x.Elts {
-				scanAssign(it, self)
-			}
-		}
-	}
-	var scanStmts func([]ast.StmtTy, string)
-	scanStmts = func(sts []ast.StmtTy, self string) {
-		for _, st := range sts {
-			switch x := st.(type) {
-			case *ast.Assign:
-				for _, t := range x.Targets {
-					scanAssign(t, self)
-				}
-			case *ast.AnnAssign:
-				scanAssign(x.Target, self)
-			case *ast.AugAssign:
-				scanAssign(x.Target, self)
-			case *ast.If:
-				scanStmts(x.Body, self)
-				scanStmts(x.Orelse, self)
-			case *ast.For:
-				scanStmts(x.Body, self)
-				scanStmts(x.Orelse, self)
-			case *ast.While:
-				scanStmts(x.Body, self)
-				scanStmts(x.Orelse, self)
-			}
-		}
-	}
-	for _, st := range body {
-		var fn *ast.FunctionDef
-		switch x := st.(type) {
-		case *ast.FunctionDef:
-			fn = x
-		case *ast.AsyncFunctionDef:
-			fn = &ast.FunctionDef{Args: x.Args, Body: x.Body}
-		}
-		if fn == nil || fn.Args == nil || len(fn.Args.Posonlyargs)+len(fn.Args.Args) == 0 {
-			continue
-		}
-		var self string
-		if len(fn.Args.Posonlyargs) != 0 {
-			self = string(fn.Args.Posonlyargs[0].Arg)
-		} else {
-			self = string(fn.Args.Args[0].Arg)
-		}
-		scanStmts(fn.Body, self)
-	}
-	return out
-}
-
 // emitCallRun calls callable with positional argument registers. It is the
 // shared register form of CALL used by class construction and wrappers.
 func (c *compiler) emitCallRun(loc location, dst, callable int32, args ...int32) {
@@ -619,86 +529,42 @@ func (c *compiler) codegenClass(x *ast.ClassDef) *pyerr.Exception {
 	} else {
 		c.u.seq.emit(loc, bytecode.OpMakeFunction, 0, fn, int32(ci), -1)
 	}
-	namereg := c.u.regs.alloc()
-	idx = c.addConst(bytecode.Const{Kind: bytecode.ConstStr, Str: string(x.Name)})
-	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, namereg, int32(idx), 0)
-	build := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadBuildClass, 0, build, 0, 0)
-	// __build_class__(func, name, *bases, **keywords). Use the same
-	// CALL_FUNCTION_EX shape as an ordinary call so starred bases and
-	// keyword unpacking retain Python's evaluation and duplicate-key rules.
-	call := c.u.regs.allocRun(4)
-	c.u.seq.emit(loc, bytecode.OpMove, 0, call, build, 0)
-	c.u.seq.emit(loc, bytecode.OpLoadNull, 0, call+1, 0, 0)
+	// __build_class__(func, name, *bases, **keywords): codegen_call_helper
+	// with two arguments that are pushed before the bases.
 	if ex := c.validateKeywords(x.Keywords); ex != nil {
 		return ex
 	}
-	star := false
-	for _, xb := range x.Bases {
-		if _, ok := xb.(*ast.Starred); ok {
-			star = true
-			break
-		}
-	}
-	if !star {
-		nbases := len(x.Bases)
-		if isGeneric {
-			nbases++
-		}
-		run := c.u.regs.allocRun(2 + nbases)
-		c.u.seq.emit(loc, bytecode.OpMove, 0, run, fn, 0)
-		c.u.seq.emit(loc, bytecode.OpMove, 0, run+1, namereg, 0)
-		for i, xb := range x.Bases {
-			if ex := c.visitExpr(xb, run+2+int32(i)); ex != nil {
-				return ex
-			}
-		}
-		if isGeneric {
-			tp := c.u.regs.alloc()
-			c.loadName(loc, ".type_params", tp)
-			gb := c.u.regs.alloc()
-			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, gb, tp, INTRINSIC_SUBSCRIPT_GENERIC)
-			c.storeName(loc, ".generic_base", gb)
-			c.u.seq.emit(loc, bytecode.OpMove, 0, run+1+int32(nbases), gb, 0)
-		}
-		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, call+2, run, int32(2+nbases))
+	cls := c.u.regs.alloc()
+	needsEx := needsExCall(x.Bases, x.Keywords)
+	call, name := int32(0), int32(0)
+	if needsEx {
+		call, name = c.u.regs.allocRun(4), c.u.regs.alloc()
 	} else {
-		c.u.seq.emit(loc, bytecode.OpBuildList, 0, call+2, call+2, 0)
-		c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, fn, 0)
-		c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, namereg, 0)
-		for _, xb := range x.Bases {
-			v := c.u.regs.alloc()
-			if st, ok := xb.(*ast.Starred); ok {
-				if ex := c.visitExpr(st.Value, v); ex != nil {
-					return ex
-				}
-				c.u.seq.emit(LOC(xb), bytecode.OpListExtend, 0, call+2, v, 0)
-			} else {
-				if ex := c.visitExpr(xb, v); ex != nil {
-					return ex
-				}
-				c.u.seq.emit(LOC(xb), bytecode.OpListAppend, 0, call+2, v, 0)
-			}
-		}
-		if isGeneric {
-			tp := c.u.regs.alloc()
-			c.loadName(loc, ".type_params", tp)
-			gb := c.u.regs.alloc()
-			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, gb, tp, INTRINSIC_SUBSCRIPT_GENERIC)
-			c.storeName(loc, ".generic_base", gb)
-			c.u.seq.emit(loc, bytecode.OpListAppend, 0, call+2, gb, 0)
-		}
-		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, call+2, call+2, INTRINSIC_LIST_TO_TUPLE)
+		call = c.u.regs.allocRun(4 + len(x.Bases) + len(x.Keywords) + boolInt(isGeneric) + boolInt(len(x.Keywords) != 0))
+		name = call + 3
 	}
-	if len(x.Keywords) != 0 {
-		if ex := c.codegenCallExKeywords(loc, x.Keywords, call+3, call); ex != nil {
+	c.u.seq.emit(loc, bytecode.OpLoadBuildClass, 0, call, 0, 0)
+	c.u.seq.emit(loc, bytecode.OpLoadNull, 0, call+1, 0, 0)
+	if !needsEx {
+		c.u.seq.emit(loc, bytecode.OpMove, 0, call+2, fn, 0)
+	}
+	c.emitLoadConst(loc, name, ast.Str(x.Name))
+	injectedArg := ""
+	if isGeneric {
+		tp := c.u.regs.alloc()
+		c.loadName(loc, ".type_params", tp)
+		gb := c.u.regs.alloc()
+		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, gb, tp, INTRINSIC_SUBSCRIPT_GENERIC)
+		injectedArg = ".generic_base"
+		c.storeName(loc, injectedArg, gb)
+	}
+	if needsEx {
+		if ex := c.callHelperEx(loc, cls, call, []int32{fn, name}, x.Bases, injectedArg, x.Keywords); ex != nil {
 			return ex
 		}
-	} else {
-		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, call+3, 0, 0)
+	} else if ex := c.callHelper(loc, loc, cls, call, call+4, x.Bases, injectedArg, x.Keywords); ex != nil {
+		return ex
 	}
-	cls := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpCallEx, 0, cls, call, 0)
 	if isGeneric {
 		out, ex := c.finishTypeParametersScope(loc, cls)
 		if ex != nil {

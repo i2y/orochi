@@ -25,11 +25,14 @@ import (
 // together, and every run writes the same pyc files. Under -race it finds
 // state that the runs share.
 func TestInstallInInterpreters(t *testing.T) {
-	lib, err := filepath.Abs(filepath.Join("..", "..", "third_party", "cpython-src", "Lib"))
+	// The tree of third_party/cpython-src is the one being ported to, which
+	// the runtime does not yet start with; boot with the embedded library.
+	// The email sources the wheel packs are read from the tree itself.
+	lib, err := filepath.Abs(filepath.Join("..", "..", "stdlib", "lib"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources, _ := filepath.Glob(filepath.Join(lib, "email", "*.py"))
+	sources, _ := filepath.Glob(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "email", "*.py"))
 	if len(sources) < 10 {
 		t.Skip("third_party/cpython-src is not fetched")
 	}

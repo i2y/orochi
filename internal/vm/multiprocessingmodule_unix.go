@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The _multiprocessing module (Modules/_multiprocessing/multiprocessing.c
-// of CPython 3.14.6, with Modules/_multiprocessing/clinic/multiprocessing.c.h).
+// of CPython 3.15.3, with Modules/_multiprocessing/clinic/multiprocessing.c.h).
 // Its semaphore type is in multiprocessing_semaphore_unix.go
 // (Modules/_multiprocessing/semaphore.c).
 //
@@ -67,7 +67,7 @@ func multiprocessing_sem_unlink(ts *ThreadState, module Value, arg Value) Value 
 	return multiprocessing_sem_unlink_impl(ts, module, arg)
 }
 
-const multiprocessing_sem_unlink__doc__ = "sem_unlink(name, /)\n" +
+const multiprocessing_sem_unlink__doc__ = "sem_unlink($module, name, /)\n" +
 	"--\n" +
 	"\n"
 
@@ -104,7 +104,6 @@ type multiprocessingConfigureFlag struct {
 
 var multiprocessingmodule = PyModuleDef{
 	MName:    "_multiprocessing",
-	MDoc:     "Multiprocessing support module",
 	MMethods: multiprocessing_methods,
 	MExec:    multiprocessing_exec,
 	MSlots:   perInterpreterGILModuleSlots,

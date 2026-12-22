@@ -46,18 +46,6 @@ func decFlagsAsList(ts *ThreadState, state *decimalState, flags uint32) Value {
 	return valueOf(list)
 }
 
-func decSignalsAsList(ts *ThreadState, state *decimalState, flags uint32) Value {
-	list := PyList_New(0)
-	for i := range state.signalMap {
-		if flags&state.signalMap[i].flag != 0 {
-			if PyList_Append(ts, valueOf(list), state.signalMap[i].ex) < 0 {
-				return NULL
-			}
-		}
-	}
-	return valueOf(list)
-}
-
 func decListAsFlags(ts *ThreadState, state *decimalState, list Value) uint32 {
 	flags := uint32(0)
 	l := asList(list)
@@ -86,7 +74,7 @@ func decFlagsAsDict(ts *ThreadState, state *decimalState, flags uint32) Value {
 }
 
 func decDictAsFlags(ts *ThreadState, state *decimalState, val Value) uint32 {
-	if !PyDict_Check(val) {
+	if !PyAnyDict_Check(val) {
 		PyErr_SetString(ts, PyExc_TypeError, "argument must be a signal dict")
 		return decInvalidSignals
 	}
@@ -209,7 +197,7 @@ func signaldictRichcompare(ts *ThreadState, v, w Value, op int) Value {
 		PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
 		return NULL
 	}
-	if op != Py_EQ && op != Py_NE || !PyDecSignalDict_Check(w) && !PyDict_Check(w) {
+	if op != Py_EQ && op != Py_NE || !PyDecSignalDict_Check(w) && !PyAnyDict_Check(w) {
 		return Py_NotImplemented
 	}
 	var eq bool
@@ -257,17 +245,20 @@ func signaldictCopy(ts *ThreadState, self Value) Value {
 func init() {
 	_init_global_state()
 	PyDecSignalDictMixin_Type = TypeObject{
-		TpName:        "decimal.SignalDictMixin",
+		TpName: "decimal.SignalDictMixin",
+		// The spec of the type in C sets its slots, so the heap type has
+		// the wrapper of each of them in its dict, those that equal the
+		// slots of the base too (see specSlots).
+		specSlots:     true,
 		TpBasicsize:   24,
 		TpRepr:        signaldictRepr,
 		TpHash:        PyObject_HashNotImplemented,
 		TpGetattro:    PyObject_GenericGetAttr,
-		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
 		TpRichcompare: signaldictRichcompare,
 		TpIter:        signaldictIter,
 		TpMethods:     []PyMethodDef{{MlName: "copy", MlMeth: methNoargs(signaldictCopy), MlFlags: METH_NOARGS}},
 		TpInit:        signaldictInit,
-		TpNew:         PyType_GenericNew,
 		PyMappingMethods: PyMappingMethods{
 			MpLength:       signaldictLen,
 			MpSubscript:    signaldictGetitem,

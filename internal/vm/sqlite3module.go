@@ -2,7 +2,7 @@
 
 // Translates Modules/_sqlite/module.c, microprotocols.c, prepare_protocol.c,
 // util.c and the generated argument parsing of Modules/_sqlite/clinic/module.c.h
-// of CPython 3.14.6: the built-in module _sqlite3, over the C API of
+// of CPython 3.15.3: the built-in module _sqlite3, over the C API of
 // modernc.org/sqlite/lib (a Go translation of SQLite 3.54.1).
 //
 // orochi: how this differs from CPython:
@@ -13,11 +13,11 @@
 //     built with SQLITE_OMIT_LOAD_EXTENSION.
 //   - The types (sqlite3.Connection, sqlite3.Cursor, sqlite3.Row,
 //     sqlite3.Blob and sqlite3.PrepareProtocol) are static types shared by
-//     all interpreters, as zlib's are (zlibmodule.go). CPython 3.14 makes
-//     them heap types per module object with PyType_FromModuleAndSpec,
-//     which orochi does not have. So their __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__, and every
-//     _sqlite3 module object of every interpreter has the same types.
+//     all interpreters, as zlib's are (zlibmodule.go). CPython makes
+//     them heap types per module object with PyType_FromModuleAndSpec. They
+//     stand for those heap types (see specSlots of TypeObject): Python code
+//     sees the __flags__ and the __module__ of heap types, but every _sqlite3
+//     module object of every interpreter has the same types.
 //     sqlite3.Statement is not in the module namespace, as in CPython.
 //   - The module state is one per interpreter, made by sqlite_get_state
 //     (see zlibmodule.go for the pattern), so a second _sqlite3 module
@@ -414,8 +414,11 @@ func sqliteOnCollect[T any](ts *ThreadState, obj Value, rank uint8, aggregates *
 	wi := interpreterWeakPointer(ts.interp)
 	finalizerReleaseRegistered(ts)
 	runtime.AddCleanup(obj.O, func(arg T) {
-		native := aggregates == nil || !aggregates.Load()
-		finalizerEnqueueAction(wi, rank, native, func(ts *ThreadState) { release(ts, arg) })
+		runs := actionNative
+		if aggregates != nil && aggregates.Load() {
+			runs = actionPython
+		}
+		finalizerEnqueueAction(wi, rank, runs, func(ts *ThreadState) { release(ts, arg) })
 	}, arg)
 }
 
@@ -678,8 +681,10 @@ func sqliteRaiseException(ts *ThreadState, typ Value, errcode int32, errmsg stri
 	PyErr_SetObject(ts, asType(typ), exc)
 }
 
-func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) {
-	sqliteReadDBError(tls, db).set(ts, state)
+// sqliteSetErrorFromDB is set_error_from_db: it returns the error code of
+// db, or SQLITE_OK where no exception is to be raised.
+func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) int32 {
+	return sqliteReadDBError(tls, db).set(ts, state)
 }
 
 // sqliteDBError is a copy of the error of a database. orochi: a caller that
@@ -703,22 +708,24 @@ func sqliteReadDBError(tls *libc.TLS, db uintptr) sqliteDBError {
 		sqliteGoString(sqlite3.Xsqlite3_errmsg(tls, db))}
 }
 
-func (e sqliteDBError) set(ts *ThreadState, state *sqliteState) {
+func (e sqliteDBError) set(ts *ThreadState, state *sqliteState) int32 {
 	errorcode := e.code
 	if ts.sandboxSQLite.err != nil && sqliteSandboxRaise(ts, errorcode) {
 		// orochi: the sandbox's authorizer refused (sqlite3sandbox.go).
-		return
+		return errorcode
 	}
 	if code := errorcode & 0xff; (code == sqlite3.SQLITE_INTERRUPT || code == sqlite3.SQLITE_BUSY) &&
 		_PyThreadState_CheckCancel(ts) != 0 {
 		// orochi: the cancellation of the Run ended the call (sqliteBlock).
-		return
+		return errorcode
 	}
 	excClass := sqliteExceptionClass(ts, state, errorcode)
 	if excClass.IsNULL() {
-		return
+		// No new exception need be raised.
+		return sqlite3.SQLITE_OK
 	}
 	sqliteRaiseException(ts, excClass, e.extended, e.message)
+	return errorcode
 }
 
 // sqliteSetErrorFromCall is sqliteSetErrorFromDB after a call that returned
@@ -726,8 +733,7 @@ func (e sqliteDBError) set(ts *ThreadState, state *sqliteState) {
 // that db has no error any more. C returns NULL without an exception then,
 // which is a SystemError; here the exception is that of rc.
 func sqliteSetErrorFromCall(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr, rc int32) {
-	sqliteSetErrorFromDB(ts, state, tls, db)
-	if PyErr_Occurred(ts) == nil {
+	if sqliteSetErrorFromDB(ts, state, tls, db) == sqlite3.SQLITE_OK && PyErr_Occurred(ts) == nil {
 		sqliteSetErrorFromCode(ts, state, tls, rc)
 	}
 }
@@ -739,6 +745,33 @@ func sqliteSetErrorFromCode(ts *ThreadState, state *sqliteState, tls *libc.TLS, 
 	}
 	errmsg := sqliteGoString(sqlite3.Xsqlite3_errstr(tls, code))
 	sqliteRaiseException(ts, excClass, code, errmsg)
+}
+
+// sqliteAddKeywordTuple is add_keyword_tuple: SQLITE_KEYWORDS, the tuple of
+// the keywords of SQLite's SQL.
+func sqliteAddKeywordTuple(ts *ThreadState, module Value, state *sqliteState, tls *libc.TLS) int {
+	count := int(sqlite3.Xsqlite3_keyword_count(tls))
+	keywords := PyTuple_New(count)
+	if keywords == nil {
+		return -1
+	}
+	out := tls.Alloc(2 * sqlitePtrBytes)
+	defer tls.Free(2 * sqlitePtrBytes)
+	for i := 0; i < count; i++ {
+		result := sqlite3.Xsqlite3_keyword_name(tls, int32(i), out, out+uintptr(sqlitePtrBytes))
+		if result != sqlite3.SQLITE_OK {
+			sqliteSetErrorFromCode(ts, state, tls, result)
+			return -1
+		}
+		keyword := sqliteLoadPtr(out)
+		size := libc.AtomicLoadNInt32(out+uintptr(sqlitePtrBytes), 0)
+		kwd := PyUnicode_FromString(sqliteGoStringN(keyword, size))
+		if kwd.IsNULL() {
+			return -1
+		}
+		keywords.ObItem[i] = kwd
+	}
+	return PyModule_AddObjectRef(ts, module, "SQLITE_KEYWORDS", keywords.value())
 }
 
 func sqliteLongAsInt64(ts *ThreadState, v Value) int64 {
@@ -856,23 +889,19 @@ func sqlite_register_converter(ts *ThreadState, module Value, args []Value) Valu
 }
 
 // sqlite_connect calls the factory (Connection by default) with the
-// arguments unchanged, warning about deprecated positional parameters.
+// arguments unchanged.
 func sqlite_connect(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
 	state := get_sqlite_state(module)
 	factory := typeValue(state.ConnectionType)
 	nargs := builtinNargs(args, kwnames)
-	if nargs > 1 && nargs <= 8 {
-		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
-			"Passing more than 1 positional argument to sqlite3.connect() is deprecated. Parameters 'timeout', 'detect_types', 'isolation_level', 'check_same_thread', 'factory', 'cached_statements' and 'uri' will become keyword-only parameters in Python 3.15.", 1) != 0 {
-			return NULL
-		}
+	if nargs > 1 {
+		PyErr_Format(ts, PyExc_TypeError,
+			"connect() takes at most 1 positional arguments (%zd given)", nargs)
+		return NULL
 	}
-	const factoryPos = 5
-	if nargs > factoryPos {
-		factory = args[factoryPos]
-	} else if kwnames != nil {
+	if kwnames != nil {
 		for i, item := range kwnames.ObItem {
-			if _PyUnicode_EqualToASCIIString(asStr(item), "factory") {
+			if PyUnicode_EqualToUTF8(item, "factory") {
 				factory = args[nargs+i]
 				break
 			}
@@ -884,7 +913,7 @@ func sqlite_connect(ts *ThreadState, module Value, args []Value, kwnames *TupleO
 var sqliteModuleMethods = []PyMethodDef{
 	{MlName: "adapt", MlMeth: methFastcall(sqlite_adapt), MlFlags: METH_FASTCALL, MlDoc: "adapt($module, obj, proto=PrepareProtocolType, alt=<unrepresentable>, /)\n--\n\nAdapt given object to given protocol."},
 	{MlName: "complete_statement", MlMeth: methFastcallKw(sqlite_complete_statement), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "complete_statement($module, /, statement)\n--\n\nChecks if a string contains a complete SQL statement."},
-	{MlName: "connect", MlMeth: methFastcallKw(sqlite_connect), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "connect($module, /, database, timeout=5.0, detect_types=0,\n        isolation_level='', check_same_thread=True,\n        factory=ConnectionType, cached_statements=128, uri=False, *,\n        autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)\n--\n\nOpen a connection to the SQLite database file 'database'.\n\nYou can use \":memory:\" to open a database connection to a database that\nresides in RAM instead of on disk.\n\nNote: Passing more than 1 positional argument to _sqlite3.connect() is\ndeprecated. Parameters 'timeout', 'detect_types', 'isolation_level',\n'check_same_thread', 'factory', 'cached_statements' and 'uri' will\nbecome keyword-only parameters in Python 3.15.\n"},
+	{MlName: "connect", MlMeth: methFastcallKw(sqlite_connect), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "connect($module, /, database, *, timeout=5.0, detect_types=0,\n        isolation_level='', check_same_thread=True,\n        factory=ConnectionType, cached_statements=128, uri=False,\n        autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)\n--\n\nOpen a connection to the SQLite database file 'database'.\n\nYou can use \":memory:\" to open a database connection to a database that\nresides in RAM instead of on disk."},
 	{MlName: "enable_callback_tracebacks", MlMeth: methO(sqlite_enable_callback_tracebacks), MlFlags: METH_O, MlDoc: "enable_callback_tracebacks($module, enable, /)\n--\n\nEnable or disable callback functions throwing errors to stderr."},
 	{MlName: "register_adapter", MlMeth: methFastcall(sqlite_register_adapter), MlFlags: METH_FASTCALL, MlDoc: "register_adapter($module, type, adapter, /)\n--\n\nRegister a function to adapt Python objects to SQLite values."},
 	{MlName: "register_converter", MlMeth: methFastcall(sqlite_register_converter), MlFlags: METH_FASTCALL, MlDoc: "register_converter($module, typename, converter, /)\n--\n\nRegister a function to convert SQLite values to Python objects."},
@@ -1029,6 +1058,10 @@ func sqlite_exec(ts *ThreadState, module Value) int {
 		}
 	}
 
+	if sqliteAddKeywordTuple(ts, module, state, tls) < 0 {
+		return -1
+	}
+
 	if PyModule_AddStringConstant(ts, module, "sqlite_version",
 		sqliteGoString(sqlite3.Xsqlite3_libversion(tls))) < 0 {
 		return -1
@@ -1074,7 +1107,7 @@ func PyInit__sqlite3(ts *ThreadState) Value {
 }
 
 func init() {
-	gcPrivateFields[reflect.TypeOf(sqliteConnection{})] = []string{"blobs", "cursors"}
+	gcPrivateFields[reflect.TypeOf(sqliteConnection{})] = []string{"blobs"}
 	gcPrivateFields[reflect.TypeOf(sqliteCursor{})] = []string{"rowCastMap"}
 	// Its state, of the connection, is not entered.
 	gcReflectFollow[reflect.TypeOf(sqliteCallbackContext{})] = true
@@ -1087,7 +1120,7 @@ func init() {
 	PyImport_AppendInittab("_sqlite3", PyInit__sqlite3)
 }
 
-// cFuncPointer converts a function defined by a function declaration to a
+// sqliteCFuncPointer converts a function defined by a function declaration to a
 // C pointer, exactly as modernc.org/sqlite's own trampoline support does.
 // The result of using it on closures is undefined.
 func sqliteCFuncPointer[T any](f T) uintptr {

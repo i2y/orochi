@@ -1,5 +1,5 @@
 // Translates from Objects/unicodeobject.c and Objects/stringlib/codecs.h of
-// CPython 3.14.6: PyUnicode_AsEncodedString, PyUnicode_FromEncodedObject
+// CPython 3.15.3: PyUnicode_AsEncodedString, PyUnicode_FromEncodedObject
 // and PyUnicode_Decode, which run UTF-8, UTF-16, UTF-32, ASCII and Latin-1
 // directly and the other codecs through the codec registry (codecs.go);
 // the UTF-8, ASCII and Latin-1 codecs; the error handling of the codecs
@@ -16,7 +16,6 @@
 package vm
 
 import (
-	"runtime"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -64,15 +63,20 @@ func _Py_GetErrorHandler(errors cstring) _Py_error_handler {
 	return _Py_ERROR_OTHER
 }
 
-// _Py_normalize_encoding lowercases encoding and turns each run of
-// characters other than letters, digits and dots into one underscore,
-// dropping leading ones. It returns false when the result has more than
-// maxLen bytes.
-func _Py_normalize_encoding(encoding string, maxLen int) (string, bool) {
+// _Py_normalize_encoding normalizes an encoding name like
+// encodings.normalize_encoding(): each run of characters other than ASCII
+// letters, digits and dots becomes one underscore, leading ones dropped,
+// and it lowercases the letters when to_lower is true. As C's loop, it
+// stops at a NUL. It returns false when the result has more than maxLen
+// bytes.
+func _Py_normalize_encoding(encoding string, maxLen int, to_lower bool) (string, bool) {
 	lower := make([]byte, 0, maxLen)
 	punct := false
 	for i := 0; i < len(encoding); i++ {
 		c := encoding[i]
+		if c == 0 {
+			break
+		}
 		if Py_ISALNUM(c) || c == '.' {
 			if punct && len(lower) != 0 {
 				if len(lower) == maxLen {
@@ -84,7 +88,10 @@ func _Py_normalize_encoding(encoding string, maxLen int) (string, bool) {
 			if len(lower) == maxLen {
 				return "", false
 			}
-			lower = append(lower, Py_TOLOWER(c))
+			if to_lower {
+				c = Py_TOLOWER(c)
+			}
+			lower = append(lower, c)
 		} else {
 			punct = true
 		}
@@ -135,7 +142,7 @@ func PyUnicode_AsEncodedString(ts *ThreadState, unicode Value, encoding, errors 
 
 	/* Shortcuts for common default encodings */
 	// (strlen("iso_8859_1\0") == 11, longest shortcut)
-	if lower, ok := _Py_normalize_encoding(encoding.s, 10); ok {
+	if lower, ok := _Py_normalize_encoding(encoding.s, 10, true); ok {
 		/* Fast paths */
 		if strings.HasPrefix(lower, "utf") {
 			lower = lower[3:]
@@ -633,7 +640,7 @@ func PyUnicode_Decode(ts *ThreadState, s string, encoding, errors cstring) Value
 
 	/* Shortcuts for common default encodings */
 	// (strlen("iso-8859-1\0") == 11, longest shortcut)
-	if lower, ok := _Py_normalize_encoding(encoding.s, 10); ok {
+	if lower, ok := _Py_normalize_encoding(encoding.s, 10, true); ok {
 		/* Fast paths */
 		if strings.HasPrefix(lower, "utf") {
 			lower = lower[3:]
@@ -1484,17 +1491,13 @@ func PyUnicode_DecodeASCII(ts *ThreadState, s string, errors cstring) Value {
 
 // --- File system encoding -------------------------------------------------
 
-// fs_codec is the codec of file names of the interpreter
-// (interp->unicode.fs_codec). orochi: it is always UTF-8
-// (_Py_FORCE_UTF8_FS_ENCODING, as initconfig.go's config_get_fs_encoding
-// says) with the error handler of config->filesystem_errors, CPython's
-// default: surrogateescape, or surrogatepass on Windows (see
-// sysmodule.go's sys_getfilesystemencodeerrors_impl).
-func fs_codec() (error_handler _Py_error_handler, errors cstring) {
-	if runtime.GOOS == "windows" {
-		return _Py_ERROR_SURROGATEPASS, cstr("surrogatepass")
-	}
-	return _Py_ERROR_SURROGATEESCAPE, cstr("surrogateescape")
+// _Py_unicode_fs_codec is the codec of file names of an interpreter
+// (Include/internal/pycore_interp_structs.h), which init_fs_codec sets.
+type _Py_unicode_fs_codec struct {
+	encoding      string // Filesystem encoding (encoded to UTF-8)
+	utf8          bool   // encoding=="utf-8"?
+	errors        cstring
+	error_handler _Py_error_handler
 }
 
 // PyUnicode_DecodeFSDefault decodes the file name s.
@@ -1505,22 +1508,61 @@ func PyUnicode_DecodeFSDefault(ts *ThreadState, s string) Value {
 // PyUnicode_DecodeFSDefaultAndSize decodes the file name s with the file
 // system codec.
 func PyUnicode_DecodeFSDefaultAndSize(ts *ThreadState, s string) Value {
-	// fs_codec->utf8
-	error_handler, errors := fs_codec()
-	return unicode_decode_utf8(ts, s,
-		error_handler,
-		errors,
-		nil)
+	fs_codec := &ts.interp.fs_codec
+	if fs_codec.utf8 {
+		return unicode_decode_utf8(ts, s,
+			fs_codec.error_handler,
+			fs_codec.errors,
+			nil)
+	} else if fs_codec.encoding != "" {
+		return PyUnicode_Decode(ts, s,
+			cstr(fs_codec.encoding),
+			fs_codec.errors)
+	}
+	/* Before _PyUnicode_InitEncodings() is called, the Python codec
+	   machinery is not ready and so cannot be used:
+	   use mbstowcs() in this case. */
+	errors := early_fs_errors(ts)
+	if fs_encoding_is_utf8(ts) {
+		return unicode_decode_utf8(ts, s, _Py_GetErrorHandler(errors), errors, nil)
+	}
+	return unicode_decode_locale(ts, s, _Py_GetErrorHandler(errors), 0)
 }
 
 // PyUnicode_EncodeFSDefault encodes the str unicode with the file system
 // codec.
 func PyUnicode_EncodeFSDefault(ts *ThreadState, unicode Value) Value {
-	// fs_codec->utf8
-	error_handler, errors := fs_codec()
-	return unicode_encode_utf8(ts, unicode,
-		error_handler,
-		errors)
+	fs_codec := &ts.interp.fs_codec
+	if fs_codec.utf8 {
+		return unicode_encode_utf8(ts, unicode,
+			fs_codec.error_handler,
+			fs_codec.errors)
+	} else if fs_codec.encoding != "" {
+		return PyUnicode_AsEncodedString(ts, unicode,
+			cstr(fs_codec.encoding),
+			fs_codec.errors)
+	}
+	/* Before _PyUnicode_InitEncodings() is called, the Python codec
+	   machinery is not ready and so cannot be used:
+	   use wcstombs() in this case. */
+	errors := early_fs_errors(ts)
+	if fs_encoding_is_utf8(ts) {
+		return unicode_encode_utf8(ts, unicode, _Py_GetErrorHandler(errors), errors)
+	}
+	return unicode_encode_locale(ts, unicode, _Py_GetErrorHandler(errors), 0)
+}
+
+// early_fs_errors is config->filesystem_errors, for the file names before
+// the codec is set. orochi: an interpreter made without a configuration has
+// CPython's default.
+func early_fs_errors(ts *ThreadState) cstring {
+	if errors := ts.interp.config.FilesystemErrors; errors != nil {
+		return cstr(*errors)
+	}
+	if MS_WINDOWS {
+		return cstr("surrogatepass")
+	}
+	return cstr("surrogateescape")
 }
 
 // Py_CLEANUP_SUPPORTED is the result of a converter of PyArg_Parse* that

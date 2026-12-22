@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/signalmodule.c and Modules/clinic/signalmodule.c.h of
-// CPython 3.14.6, with the state of Include/internal/pycore_signal.h and
+// CPython 3.15.3, with the state of Include/internal/pycore_signal.h and
 // _Py_Sigset_Converter of Modules/posixmodule.c: the _signal module, the
 // table of Python handlers, the tripping of signals and their handling in
 // the main thread (PyErr_CheckSignals), PyErr_SetInterruptEx and the
@@ -97,12 +97,15 @@ type _signals_runtime_state struct {
 	// the count of its trips and the event that wakes its waits. The hub's
 	// mutex guards pend and threads. eintrs counts the trips of the signals
 	// whose action has no SA_RESTART (sighub.restart), which interrupt the
-	// calls that C restarts under SA_RESTART (signalmodule_eintr.go).
+	// calls that C restarts under SA_RESTART (signalmodule_eintr.go). wakes
+	// counts the times that finalizers woke the main thread's wait
+	// (signal_wake).
 	interp  weak.Pointer[Interpreter]
 	pend    sigpend
 	threads sigthreads
 	trips   atomic.Uint64
 	eintrs  atomic.Uint64
+	wakes   atomic.Uint64
 	eventMu sync.Mutex
 	event   atomic.Pointer[chan struct{}]
 
@@ -1109,6 +1112,7 @@ func _PySignal_Fini(tstate *ThreadState) {
 	if state == nil {
 		return
 	}
+	idle_stop(tstate)
 	sighub_unregister(state)
 	// orochi: the run's interrupt fd (signalmodule_eintr.go).
 	state.intr_close()
@@ -1162,6 +1166,15 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)
+	}
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_ASYNC_EXCEPTION_BIT) {
+		// _PyEval_RaiseAsyncExc: the asynchronous exception that
+		// PyThreadState_SetAsyncExc set is raised here too.
+		_Py_unset_eval_breaker_bit(tstate, _PY_ASYNC_EXCEPTION_BIT)
+		if exc := tstate.asyncExc.Swap(nil); exc != nil {
+			_PyErr_SetNoneValue(tstate, *exc)
+			return -1
+		}
 	}
 
 	// orochi: the memory limit (memlimit.go), a step of the budget of the
@@ -1364,6 +1377,8 @@ func _PySignal_Init(tstate *ThreadState, install_signal_handlers int) int {
 		if signal_install_handlers(tstate) < 0 {
 			return -1
 		}
+		// orochi: what the program drops is finalized while it waits.
+		idle_start(tstate, state.signal_wake)
 	}
 
 	return 0
@@ -1881,7 +1896,7 @@ const signal_sigtimedwait__doc__ = "sigtimedwait($module, sigset, timeout, /)\n"
 	"\n" +
 	"Like sigwaitinfo(), but with a timeout.\n" +
 	"\n" +
-	"The timeout is specified in seconds, with floating-point numbers allowed."
+	"The timeout is specified in seconds, rounded up to nanoseconds."
 
 // SIGNAL_SIGTIMEDWAIT_METHODDEF is empty where there is no sigtimedwait
 // (HAVE_SIGTIMEDWAIT, which is HAVE_SIGWAITINFO here).
@@ -1926,7 +1941,23 @@ func signal_pthread_kill(ts *ThreadState, module Value, args []Value) Value {
 		_PyArg_BadArgument(ts, "pthread_kill", "argument 1", "int", args[0])
 		goto exit
 	}
-	thread_id = PyLong_AsUnsignedLongMask(ts, args[0])
+	{
+		var buf [8]byte // sizeof(unsigned long)
+		_bytes := PyLong_AsNativeBytes(ts, args[0], buf[:],
+			Py_ASNATIVEBYTES_NATIVE_ENDIAN|
+				Py_ASNATIVEBYTES_ALLOW_INDEX|
+				Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+		if _bytes < 0 {
+			goto exit
+		}
+		thread_id = nativeUint(buf[:])
+		if _bytes > len(buf) {
+			if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+				"integer value out of range", 1) < 0 {
+				goto exit
+			}
+		}
+	}
 	signalnum = PyLong_AsInt(ts, args[1])
 	if signalnum == -1 && PyErr_Occurred(ts) != nil {
 		goto exit

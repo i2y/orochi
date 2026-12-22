@@ -1,4 +1,4 @@
-// Translates Modules/_collectionsmodule.c of CPython 3.14.6 with
+// Translates Modules/_collectionsmodule.c of CPython 3.15.3 with
 // Modules/clinic/_collectionsmodule.c.h: the built-in module _collections,
 // which the collections module builds on: deque and its iterators,
 // defaultdict, _count_elements (for Counter) and _tuplegetter (for
@@ -6,18 +6,14 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromMetaclass, which orochi
-//     does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, their
-//     __dict__ has neither __module__ nor the __getattribute__ wrapper of
-//     their Py_tp_getattro slot (add_operators skips the slots of a static
-//     built-in type that equal its base's, as PyObject_GenericGetAttr equals
-//     object's), and every _collections module object of every interpreter
-//     has the same types.
-//     The Go names of the types are those that CPython gave its static types
-//     before they became heap types (deque_type, defdict_type,
-//     dequeiter_type, dequereviter_type, tuplegetter_type).
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromMetaclass. They stand for those heap types (see specSlots of
+//     TypeObject): Python code sees the __flags__ and the __module__ of heap
+//     types, but every _collections module object of every interpreter has
+//     the same types. The Go names of the types are those that CPython gave
+//     its static types before they became heap types (deque_type,
+//     defdict_type, dequeiter_type, dequereviter_type, tuplegetter_type).
 //   - The module state (collections_state) holds those static types. Each
 //     module object has one (PyModule_SetState in collections_exec, where C
 //     allocates m_size bytes with the module); get_module_state_by_cls and
@@ -626,11 +622,9 @@ func deque_copy_impl(ts *ThreadState, deque *dequeobject) Value {
 		result = PyObject_CallOneArg(ts, typeValue(Py_TYPE(deque.value())),
 			deque.value())
 	} else {
-		// orochi: PyObject_CallFunction(type, "Oi", deque, maxlen): the
-		// format unit i reads the Py_ssize_t maxlen as a C int, which keeps
-		// its low 32 bits; so does the Go code.
+		// orochi: PyObject_CallFunction(type, "On", deque, maxlen).
 		result = PyObject_CallFunctionObjArgs(ts, typeValue(Py_TYPE(deque.value())),
-			deque.value(), MakeInt(int64(int32(old_deque.maxlen))))
+			deque.value(), MakeInt(int64(old_deque.maxlen)))
 	}
 	if !result.IsNULL() && !PyObject_TypeCheck(result, state.dequeType) {
 		PyErr_Format(ts, PyExc_TypeError,
@@ -2160,7 +2154,7 @@ func defdict_or(ts *ThreadState, left, right Value) Value {
 		self = right
 		other = left
 	}
-	if !PyDict_Check(other) {
+	if !PyAnyDict_Check(other) {
 		return Py_NotImplemented
 	}
 	// Like copy(), this calls the object's class.
@@ -2978,6 +2972,7 @@ func init() {
 	// deque_slots and deque_spec.
 	deque_type = TypeObject{
 		TpName:      "collections.deque",
+		specSlots:   true,
 		TpBasicsize: 216, // sizeof(dequeobject)
 		TpRepr:      deque_repr,
 		TpHash:      PyObject_HashNotImplemented,
@@ -3013,6 +3008,7 @@ func init() {
 	// dequeiter_slots and dequeiter_spec.
 	dequeiter_type = TypeObject{
 		TpName:      "collections._deque_iterator",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(dequeiterobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpIter:      PyObject_SelfIter,
@@ -3027,6 +3023,7 @@ func init() {
 	// dequereviter_slots and dequereviter_spec.
 	dequereviter_type = TypeObject{
 		TpName:      "collections._deque_reverse_iterator",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(dequeiterobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpIter:      PyObject_SelfIter,
@@ -3042,6 +3039,7 @@ func init() {
 	// ADD_TYPE. orochi: Py_tp_token has no counterpart (see the header).
 	defdict_type = TypeObject{
 		TpName:      "collections.defaultdict",
+		specSlots:   true,
 		TpBasicsize: sizeofPyDictObject + 8, // sizeof(defdictobject)
 		TpRepr:      defdict_repr,
 		PyNumberMethods: PyNumberMethods{
@@ -3061,6 +3059,7 @@ func init() {
 	// tuplegetter_slots and tuplegetter_spec.
 	tuplegetter_type = TypeObject{
 		TpName:      "collections._tuplegetter",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(_tuplegetterobject)
 		TpRepr:      tuplegetter_repr,
 		TpMethods:   tuplegetter_methods,

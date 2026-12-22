@@ -1,4 +1,4 @@
-// Translates Parser/tokenizer/file_tokenizer.c from CPython 3.14.6.
+// Translates Parser/tokenizer/file_tokenizer.c from CPython 3.15.3.
 package tokenizer
 
 import (
@@ -333,7 +333,7 @@ func tok_underflow_interactive(tok *State) int {
 		tok.Done = E_INTR
 	} else if len(newtok) == 0 {
 		tok.Done = E_EOF
-	} else if tok.Start != -1 {
+	} else if tok.Start != -1 || INSIDE_FSTRING(tok) {
 		curMultiLineStart := tok.MultiLineStart - tok.BufPos
 		_PyLexer_remember_fstring_buffers(tok)
 		size := len(newtok)
@@ -369,9 +369,6 @@ func tok_underflow_interactive(tok *State) int {
 		return 0
 	}
 
-	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
-		return 0
-	}
 	return 1
 }
 
@@ -416,10 +413,6 @@ func tok_underflow_file(tok *State) int {
 		tok.Inp++
 		tok.Buf[tok.Inp] = 0
 		tok.ImplicitNewline = 1
-	}
-
-	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
-		return 0
 	}
 
 	ADVANCE_LINENO(tok)
@@ -501,6 +494,7 @@ func _PyTokenizer_FindEncodingFilename(r io.Reader, filename string, codecs Code
 	} else {
 		tok.Filename = "<string>"
 	}
+	tok.FilenameSet = true
 	// Warnings are disabled here as in C to avoid recursion while the warning
 	// machinery itself tries to determine a source encoding.
 	tok.ReportWarnings = 0

@@ -49,8 +49,8 @@ import (
 	"sync"
 )
 
-// MPD_MAXTRANSFORM_2N is the largest power-of-two transform length (all three
-// moduli are 1 mod 2**32).
+// maxTransform2N is MPD_MAXTRANSFORM_2N, the largest power-of-two transform
+// length (all three moduli are 1 mod 2**32).
 const maxTransform2N = 1 << 32
 
 var fntModuli = [3]uint64{18446744069414584321, 18446744056529682433, 18446742974197923841}
@@ -134,7 +134,7 @@ func init() {
 	}
 }
 
-// fntTables caches the twiddle tables (Montgomery form) per modulus and
+// fntTable has the twiddle tables (Montgomery form) per modulus and
 // transform length: w[k] = omega**k and wi[k] = omega**-k for k < n/2.
 type fntTable struct {
 	w, wi []uint64
@@ -259,7 +259,7 @@ func initCrt() {
 	crtConst.invP1P2ModP3 = m3.powMont(m3.toMont(p12), p3-2)
 }
 
-// fntMulWords multiplies two non-empty word vectors through the transform
+// mulWordsFNT multiplies two non-empty word vectors through the transform
 // (_mpd_fntmul); the result has len(u)+len(v) words.
 func mulWordsFNT(u, v []uint64) []uint64 {
 	rsize := len(u) + len(v)

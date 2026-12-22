@@ -45,7 +45,7 @@ func TestInterpQueuesDeepTupleNoHang(t *testing.T) {
 import _interpqueues as Q
 x = ()
 for _ in range(20000): x = (x,)
-q = Q.create(0)
+q = Q.create(5, 3)
 try:
     Q.put(q, x)
     print('shared')

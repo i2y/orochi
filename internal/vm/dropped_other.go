@@ -17,10 +17,13 @@ func collectDescriptors(ts *ThreadState) bool { return false }
 func settleAccept(ts *ThreadState, fd int) {}
 
 // idleDropped is dropped_files.go's.
-func idleDropped(ts *ThreadState) bool { return false }
+func idleDropped(ts *ThreadState, seen uint64) bool { return false }
 
 // noteSocket is dropped_files.go's.
 func (d *droppedState) noteSocket(ts *ThreadState, s *Object) {}
+
+// usesBusyFile is dropped_files.go's.
+func usesBusyFile(o *Object) bool { return false }
 
 // nativeFinalizer is dropped_files.go's.
 func nativeFinalizer(o *Object) bool { return false }

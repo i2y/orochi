@@ -6,7 +6,7 @@ import "testing"
 
 // TestMmapDifferential exercises the Unix mmap type as a file mapping,
 // anonymous mapping, sequence and buffer, including its error paths, and
-// compares every printed result with CPython 3.14.
+// compares every printed result with CPython 3.15.
 func TestMmapDifferential(t *testing.T) {
 	checkSameAsCPython(t, `import mmap, os, sys
 print('constants', mmap.ACCESS_READ, mmap.ACCESS_WRITE, mmap.ACCESS_COPY, mmap.PROT_READ, mmap.PROT_WRITE, mmap.MAP_SHARED, mmap.MAP_PRIVATE, hasattr(mmap, 'MAP_ANON'), hasattr(mmap, 'MADV_NORMAL'))
@@ -99,6 +99,22 @@ try:
     os.unlink('orochi-mmap-empty-%d' % os.getpid())
 except OSError:
     pass
+`)
+}
+
+// mmap.flush of no bytes, at the start of a page, inside one and at the end of the map.
+func TestMmapFlushNoBytes(t *testing.T) {
+	checkSameAsCPython(t, `import mmap, tempfile
+page = mmap.PAGESIZE
+with tempfile.TemporaryFile() as f:
+    f.truncate(3 * page)
+    for args in ((-1, 3 * page), (f.fileno(), 3 * page), (f.fileno(), 2 * page - 5)):
+        with mmap.mmap(*args) as m:
+            m[1] = 65
+            for offset in (0, 1, 100, page, page + 1, len(m) - 1, len(m)):
+                for kwargs in ({}, {'flags': mmap.MS_SYNC}, {'flags': mmap.MS_ASYNC}, {'flags': mmap.MS_INVALIDATE}, {'flags': 1 << 20}):
+                    try: print(offset, kwargs, m.flush(offset, 0, **kwargs))
+                    except Exception as e: print(offset, kwargs, type(e).__name__, e)
 `)
 }
 

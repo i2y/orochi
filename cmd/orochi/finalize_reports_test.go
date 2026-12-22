@@ -16,7 +16,7 @@ import (
 // when it goes, and collects them all at once. argv[1] says which objects, argv[2]
 // where the messages go, and argv[3] is the name of a file.
 const reportsProgram = `
-import gc, io, logging, socket, sqlite3, struct, sys, warnings
+import asyncio, gc, io, logging, socket, sqlite3, struct, sys, warnings
 kind, where, path = sys.argv[1:]
 warnings.simplefilter("always")
 if where == "logfile":
@@ -39,6 +39,11 @@ elif where == "raw":
         def write(self, data): return sys.__stderr__.buffer.raw.write(data)
     sys.stderr = io.TextIOWrapper(io.BufferedWriter(Raw()), write_through=True)
 
+async def fails(i): raise ValueError(f"number {i}.")
+async def waits(): await asyncio.get_running_loop().create_future()
+class Never:
+    def __init__(self, i): self.coro = self.run(); self.coro.__qualname__ = f"number {i}."
+    async def run(self): pass
 class Window:
     def step(self, x): self.x = x
     def inverse(self, x): pass
@@ -49,16 +54,24 @@ class Buffer:
     def __buffer__(self, flags): return memoryview(bytes(4))
     def __release_buffer__(self, view): sys.stderr.write(f"number {self.i}.\n")
 
-db = sqlite3.connect(":memory:")
-db.create_window_function("w", 1, Window)
-for i in range(300):
-    if kind == "window": db.execute("select w(x) over (order by y) from (select ? x, 1 y union all select ?1, 2)", (i,)).fetchone()
-    elif kind == "buffer": next(struct.iter_unpack("2s", Buffer(i)))
-    elif kind == "file": open(f"{path} number {i}.", "w").write("text")
-    elif kind == "socket": socket.socket()
-if kind == "file": # each open() and read() looks for files that were dropped
-    for i in range(300): assert open(f"{path} number {i}.").read() == "text"
-gc.collect()
+async def main():
+    loop = asyncio.get_running_loop()
+    db = sqlite3.connect(":memory:")
+    db.create_window_function("w", 1, Window)
+    for i in range(300):
+        if kind == "task": loop.create_task(fails(i))
+        elif kind == "future": loop.create_future().set_exception(ValueError(f"number {i}."))
+        elif kind == "pending": loop.create_task(waits(), name=f"number {i}.")
+        elif kind == "coroutine": Never(i)
+        elif kind == "window": db.execute("select w(x) over (order by y) from (select ? x, 1 y union all select ?1, 2)", (i,)).fetchone()
+        elif kind == "buffer": next(struct.iter_unpack("2s", Buffer(i)))
+        elif kind == "file": open(f"{path} number {i}.", "w").write("text")
+        elif kind == "socket": socket.socket()
+        await asyncio.sleep(0)
+    if kind == "file": # each open() and read() looks for files that were dropped
+        for i in range(300): assert open(f"{path} number {i}.").read() == "text"
+    gc.collect()
+asyncio.run(main())
 `
 
 // TestReportsOfDroppedObjects: each of many objects that a collection finds
@@ -66,12 +79,20 @@ gc.collect()
 // them is Python code, which must not run while another one is being written.
 func TestReportsOfDroppedObjects(t *testing.T) {
 	message := map[string]string{
-		"window": `(?m)^number (\d+)\.$`,
-		"buffer": `(?m)^number (\d+)\.$`,
-		"file":   `ResourceWarning: unclosed file <_io\.TextIOWrapper name='[^']* number (\d+)\.' mode='w'`,
-		"socket": `ResourceWarning: unclosed <socket\.socket fd=()`,
+		"task":      `(?m)^ValueError: number (\d+)\.$`,
+		"future":    `(?m)^ValueError: number (\d+)\.$`,
+		"pending":   `(?m)^task: <Task pending name='number (\d+)\.'`,
+		"coroutine": `RuntimeWarning: coroutine 'number (\d+)\.' was never awaited`,
+		"window":    `(?m)^number (\d+)\.$`,
+		"buffer":    `(?m)^number (\d+)\.$`,
+		"file":      `ResourceWarning: unclosed file <_io\.TextIOWrapper name='[^']* number (\d+)\.' mode='w'`,
+		"socket":    `ResourceWarning: unclosed <socket\.socket fd=()`,
 	}
 	for _, c := range []struct{ kind, where string }{
+		{"task", "stderr"}, {"task", "slow"}, {"task", "logfile"}, {"task", "object"}, {"task", "raw"},
+		{"future", "stderr"}, {"future", "object"},
+		{"pending", "stderr"}, {"pending", "logfile"}, {"pending", "object"},
+		{"coroutine", "stderr"}, {"coroutine", "logfile"}, {"coroutine", "object"},
 		{"window", "stderr"}, {"window", "object"},
 		{"buffer", "stderr"}, {"buffer", "object"},
 		{"file", "stderr"}, {"file", "slow"}, {"file", "logfile"}, {"file", "object"}, {"file", "raw"},

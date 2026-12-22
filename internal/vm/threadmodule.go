@@ -1,4 +1,4 @@
-// Translates Modules/_threadmodule.c of CPython 3.14.6 with
+// Translates Modules/_threadmodule.c of CPython 3.15.3 with
 // Modules/clinic/_threadmodule.c.h: the built-in module _thread, which the
 // threading module builds on: threads (start_new_thread,
 // start_joinable_thread and _ThreadHandle), lock, RLock, thread-local data
@@ -12,15 +12,14 @@
 //     PyThread_start_joinable_thread (CPython's bind_tstate asks the OS).
 //   - The types lock, RLock, _local, _localdummy and _ThreadHandle are static
 //     types, shared by all interpreters (registerStaticType), with CPython's
-//     names, slots, flags (without Py_TPFLAGS_HEAPTYPE), sizes and docs.
-//     CPython 3.14 makes them heap types per module object with
-//     PyType_FromSpec and PyType_FromModuleAndSpec, which orochi does not
-//     have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is
-//     not in their __dict__, and every _thread module object of every
-//     interpreter has the same types. The Go names of the types are
-//     lock_type, rlock_type, local_type, local_dummy_type and
-//     ThreadHandle_Type, after the specs (C's statics lock_type_spec and so
-//     on). The weak references of lock and RLock
+//     names, slots, flags, sizes and docs. CPython makes them heap types
+//     per module object with PyType_FromSpec and PyType_FromModuleAndSpec.
+//     They stand for those heap types (see specSlots of TypeObject): Python
+//     code sees the __flags__ and the __module__ of heap types, but every
+//     _thread module object of every interpreter has the same types. The Go
+//     names of the types are lock_type, rlock_type, local_type,
+//     local_dummy_type and ThreadHandle_Type, after the specs (C's statics
+//     lock_type_spec and so on). The weak references of lock and RLock
 //     (Py_TPFLAGS_MANAGED_WEAKREF), which CPython keeps before the object,
 //     are a field of their structs; the __weaklistoffset__ members of _local
 //     and _localdummy, which PyType_FromSpec turns into tp_weaklistoffset,
@@ -428,7 +427,7 @@ func force_done(ts *ThreadState, arg any) int {
 }
 
 func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *TupleObject,
-	kwargs *DictObject) int {
+	kwargs *DictObject, daemon int) int {
 	var boot *bootstate
 	var interp *Interpreter
 	var ident PyThread_ident_t
@@ -453,7 +452,11 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	// orochi: Go's allocator does not fail.
 	boot = &bootstate{}
 	interp = ts.interp
-	boot.tstate = _PyThreadState_New(interp, _PyThreadState_WHENCE_THREADING)
+	whence := _PyThreadState_WHENCE_THREADING
+	if daemon != 0 {
+		whence = _PyThreadState_WHENCE_THREADING_DAEMON
+	}
+	boot.tstate = _PyThreadState_New(interp, whence)
 	if boot.tstate == nil {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_NoMemory(ts)
@@ -726,16 +729,45 @@ type lockobject struct {
 
 func lockobject_CAST(op Value) *lockobject { return cast[lockobject](op.O) }
 
-func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObject,
-	timeout *PyTime_t) int {
-	kwlist := []string{"blocking", "timeout"}
-	blocking := 1
-	timeout_obj := NULL
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwds, "|pO:acquire", kwlist,
-		&blocking, &timeout_obj) {
+// lock_acquire_parse_args is the parsing of blocking and timeout that the
+// clinic wrappers of lock.acquire, lock.acquire_lock and RLock.acquire do,
+// with the lock_acquire_parse_timeout of their impls.
+// orochi: C passes blocking and timeoutobj on to the impl; Go passes the
+// converted timeout, the impls differ only in the lock they take.
+func lock_acquire_parse_args(ts *ThreadState, args []Value, kwnames *TupleObject,
+	parser *_PyArg_Parser, timeout *PyTime_t) int {
+	noptargs := len(args)
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [2]Value
+	blocking := true
+	timeoutobj := NULL
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, parser,
+		/*minpos*/ 0 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
 		return -1
 	}
+	if noptargs == 0 {
+		goto skip_optional_pos
+	}
+	if !args[0].IsNULL() {
+		b := PyObject_IsTrue(ts, args[0])
+		if b < 0 {
+			return -1
+		}
+		blocking = b != 0
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	timeoutobj = args[1]
+skip_optional_pos:
+	return lock_acquire_parse_timeout(ts, timeoutobj, blocking, timeout)
+}
 
+func lock_acquire_parse_timeout(ts *ThreadState, timeout_obj Value, blocking bool,
+	timeout *PyTime_t) int {
 	// XXX Use PyThread_ParseTimeoutArg().
 
 	unset_timeout := _PyTime_FromSeconds(-1)
@@ -747,7 +779,7 @@ func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObjec
 		return -1
 	}
 
-	if blocking == 0 && *timeout != unset_timeout {
+	if !blocking && *timeout != unset_timeout {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"can't specify a timeout for a non-blocking call")
 		return -1
@@ -757,7 +789,7 @@ func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObjec
 			"timeout value must be a non-negative number")
 		return -1
 	}
-	if blocking == 0 {
+	if !blocking {
 		*timeout = 0
 	} else if *timeout != unset_timeout {
 		var microseconds PyTime_t
@@ -772,17 +804,45 @@ func lock_acquire_parse_args(ts *ThreadState, args *TupleObject, kwds *DictObjec
 	return 0
 }
 
-func lock_PyThread_acquire_lock(ts *ThreadState, op Value, args *TupleObject, kwds *DictObject) Value {
-	self := lockobject_CAST(op)
+// _thread_lock_acquire_parser is the parser of lock.acquire and RLock.acquire,
+// whose names in the messages are the same.
+var _thread_lock_acquire_parser = _PyArg_Parser{
+	keywords: []string{"blocking", "timeout"},
+	fname:    "acquire",
+}
 
+var _thread_lock_acquire_lock_parser = _PyArg_Parser{
+	keywords: []string{"blocking", "timeout"},
+	fname:    "acquire_lock",
+}
+
+func _thread_lock_acquire(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
 	var timeout PyTime_t
-	if lock_acquire_parse_args(ts, args, kwds, &timeout) < 0 {
+	if lock_acquire_parse_args(ts, args, kwnames, &_thread_lock_acquire_parser, &timeout) < 0 {
 		return NULL
 	}
+	return lock_acquire_impl(ts, op, timeout)
+}
+
+func _thread_lock_acquire_lock(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
+	var timeout PyTime_t
+	if lock_acquire_parse_args(ts, args, kwnames, &_thread_lock_acquire_lock_parser, &timeout) < 0 {
+		return NULL
+	}
+	return lock_acquire_impl(ts, op, timeout)
+}
+
+// lock_acquire_impl is _thread_lock_acquire_impl after the parsing of the
+// timeout.
+func lock_acquire_impl(ts *ThreadState, op Value, timeout PyTime_t) Value {
+	self := lockobject_CAST(op)
 
 	r := _PyMutex_LockTimed(ts, &self.lock, timeout,
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
 	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 
@@ -792,8 +852,10 @@ func lock_PyThread_acquire_lock(ts *ThreadState, op Value, args *TupleObject, kw
 const acquire_doc = "acquire($self, /, blocking=True, timeout=-1)\n" +
 	"--\n" +
 	"\n" +
-	"Lock the lock.  Without argument, this blocks if the lock is already\n" +
-	"locked (even by the same thread), waiting for another thread to release\n" +
+	"Lock the lock.\n" +
+	"\n" +
+	"Without argument, this blocks if the lock is already locked\n" +
+	"(even by the same thread), waiting for another thread to release\n" +
 	"the lock, and return True once the lock is acquired.\n" +
 	"With an argument, this will only block if the argument is true,\n" +
 	"and the return value reflects whether the lock is acquired.\n" +
@@ -820,17 +882,27 @@ func lock_PyThread_release_lock(ts *ThreadState, op Value) Value {
 	return Py_None
 }
 
-// lock_PyThread_release_lock_varargs is lock_PyThread_release_lock as
-// __exit__ (METH_VARARGS), which ignores its arguments. orochi: C calls
-// the same function with the tuple as its unused second argument.
-func lock_PyThread_release_lock_varargs(ts *ThreadState, op Value, args *TupleObject) Value {
+// lock___enter__ is _thread_lock___enter___impl (3.15): acquire with no
+// argument conversion, as a METH_NOARGS method.
+func lock___enter__(ts *ThreadState, op Value) Value {
+	return lock_acquire_impl(ts, op, _PyTime_FromSeconds(-1))
+}
+
+// lock___exit__ is _thread_lock___exit___impl (3.15): exactly three
+// positional arguments, checked before the release.
+func lock___exit__(ts *ThreadState, op Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "__exit__", len(args), 3, 3) {
+		return NULL
+	}
 	return lock_PyThread_release_lock(ts, op)
 }
 
 const release_doc = "release($self, /)\n" +
 	"--\n" +
 	"\n" +
-	"Release the lock, allowing another thread that is blocked waiting for\n" +
+	"Release the lock.\n" +
+	"\n" +
+	"Allows another thread that is blocked waiting for\n" +
 	"the lock to acquire the lock.  The lock must be in the locked state,\n" +
 	"but it needn't be locked by the same thread that unlocks it."
 
@@ -839,7 +911,7 @@ const release_lock_doc = "release_lock($self, /)\n" +
 	"\n" +
 	"An obsolete synonym of release()."
 
-const lock_exit_doc = "__exit__($self, /, *exc_info)\n" +
+const lock_exit_doc = "__exit__($self, exc_type, exc_value, exc_tb, /)\n" +
 	"--\n" +
 	"\n" +
 	"Release the lock."
@@ -877,28 +949,26 @@ func lock__at_fork_reinit(ts *ThreadState, op Value) Value {
 }
 
 func lock_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
-	// convert to AC?
-	if !_PyArg_NoKeywords(ts, "lock", kwargs) {
-		goto error
-	}
-	if !_PyArg_CheckPositional(ts, "lock", len(args.ObItem), 0, 0) {
-		goto error
-	}
+	base_tp := &lock_type
 
-	// orochi: PyType_GetModuleByDef(type, &thread_module) cannot find the
-	// module of a static type: newlockobject takes its state (see the top of
-	// the file).
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoPositional(ts, "lock", args) {
+		return NULL
+	}
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoKeywords(ts, "lock", kwargs) {
+		return NULL
+	}
+	// orochi: lock_new_impl allocates with type->tp_alloc; lock is not a
+	// base type, so newlockobject makes the same object.
 	return newlockobject(ts, thread_state_by_type(type_))
-
-error:
-	return NULL
 }
 
 var lock_methods = []PyMethodDef{
-	{MlName: "acquire_lock", MlMeth: methVarargsKw(lock_PyThread_acquire_lock),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: acquire_lock_doc},
-	{MlName: "acquire", MlMeth: methVarargsKw(lock_PyThread_acquire_lock),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: acquire_doc},
+	{MlName: "acquire_lock", MlMeth: methFastcallKw(_thread_lock_acquire_lock),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: acquire_lock_doc},
+	{MlName: "acquire", MlMeth: methFastcallKw(_thread_lock_acquire),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: acquire_doc},
 	{MlName: "release_lock", MlMeth: methNoargs(lock_PyThread_release_lock),
 		MlFlags: METH_NOARGS, MlDoc: release_lock_doc},
 	{MlName: "release", MlMeth: methNoargs(lock_PyThread_release_lock),
@@ -907,10 +977,10 @@ var lock_methods = []PyMethodDef{
 		MlFlags: METH_NOARGS, MlDoc: locked_lock_doc},
 	{MlName: "locked", MlMeth: methNoargs(lock_locked_lock),
 		MlFlags: METH_NOARGS, MlDoc: locked_doc},
-	{MlName: "__enter__", MlMeth: methVarargsKw(lock_PyThread_acquire_lock),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: enter_doc},
-	{MlName: "__exit__", MlMeth: methVarargs(lock_PyThread_release_lock_varargs),
-		MlFlags: METH_VARARGS, MlDoc: lock_exit_doc},
+	{MlName: "__enter__", MlMeth: methNoargs(lock___enter__),
+		MlFlags: METH_NOARGS, MlDoc: enter_doc},
+	{MlName: "__exit__", MlMeth: methFastcall(lock___exit__),
+		MlFlags: METH_FASTCALL, MlDoc: lock_exit_doc},
 	// HAVE_FORK (the last entry, which init drops on Windows)
 	{MlName: "_at_fork_reinit", MlMeth: methNoargs(lock__at_fork_reinit),
 		MlFlags: METH_NOARGS},
@@ -951,17 +1021,20 @@ func rlock_locked_impl(self *rlockobject) bool {
 	return PyMutex_IsLocked(&self.lock.mutex)
 }
 
-func rlock_acquire(ts *ThreadState, op Value, args *TupleObject, kwds *DictObject) Value {
+func rlock_acquire(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
 	self := rlockobject_CAST(op)
 	var timeout PyTime_t
 
-	if lock_acquire_parse_args(ts, args, kwds, &timeout) < 0 {
+	if lock_acquire_parse_args(ts, args, kwnames, &_thread_lock_acquire_parser, &timeout) < 0 {
 		return NULL
 	}
 
 	r := _PyRecursiveMutex_LockTimed(ts, &self.lock, timeout,
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
 	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 
@@ -971,7 +1044,9 @@ func rlock_acquire(ts *ThreadState, op Value, args *TupleObject, kwds *DictObjec
 const rlock_acquire_doc = "acquire($self, /, blocking=True, timeout=-1)\n" +
 	"--\n" +
 	"\n" +
-	"Lock the lock.  `blocking` indicates whether we should wait\n" +
+	"Lock the lock.\n" +
+	"\n" +
+	"`blocking` indicates whether we should wait\n" +
 	"for the lock to be available or not.  If `blocking` is False\n" +
 	"and another thread holds the lock, the method will return False\n" +
 	"immediately.  If `blocking` is True and another thread holds\n" +
@@ -999,26 +1074,45 @@ func rlock_release(ts *ThreadState, op Value) Value {
 	return Py_None
 }
 
-// rlock_release_varargs is rlock_release as __exit__ (METH_VARARGS), which
-// ignores its arguments. orochi: C calls the same function with the tuple
-// as its unused second argument.
-func rlock_release_varargs(ts *ThreadState, op Value, args *TupleObject) Value {
+// rlock___enter__ is _thread_RLock___enter___impl (3.15): acquire with no
+// argument conversion, as a METH_NOARGS method.
+func rlock___enter__(ts *ThreadState, op Value) Value {
+	self := rlockobject_CAST(op)
+	r := _PyRecursiveMutex_LockTimed(ts, &self.lock, _PyTime_FromSeconds(-1),
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+	if r == PY_LOCK_INTR {
+		return NULL
+	}
+	if r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+	return PyBool_FromLong(r == PY_LOCK_ACQUIRED)
+}
+
+// rlock___exit__ is _thread_RLock___exit___impl (3.15): exactly three
+// positional arguments, checked before the release.
+func rlock___exit__(ts *ThreadState, op Value, args []Value) Value {
+	if !_PyArg_CheckPositional(ts, "__exit__", len(args), 3, 3) {
+		return NULL
+	}
 	return rlock_release(ts, op)
 }
 
 const rlock_release_doc = "release($self, /)\n" +
 	"--\n" +
 	"\n" +
-	"Release the lock, allowing another thread that is blocked waiting for\n" +
-	"the lock to acquire the lock.  The lock must be in the locked state,\n" +
+	"Release the lock.\n" +
+	"\n" +
+	"Allows another thread that is blocked waiting for the lock\n" +
+	"to acquire the lock.  The lock must be in the locked state,\n" +
 	"and must be locked by the same thread that unlocks it; otherwise a\n" +
 	"`RuntimeError` is raised.\n" +
 	"\n" +
-	"Do note that if the lock was acquire()d several times in a row by the\n" +
-	"current thread, release() needs to be called as many times for the lock\n" +
-	"to be available for other threads."
+	"Do note that if the lock was acquire()d several times in a row by\n" +
+	"the current thread, release() needs to be called as many times for\n" +
+	"the lock to be available for other threads."
 
-const rlock_exit_doc = "__exit__($self, /, *exc_info)\n" +
+const rlock_exit_doc = "__exit__($self, exc_type, exc_value, exc_tb, /)\n" +
 	"--\n" +
 	"\n" +
 	"Release the lock."
@@ -1029,7 +1123,8 @@ func rlock_locked(ts *ThreadState, op Value) Value {
 	return PyBool_FromLong(is_locked)
 }
 
-const rlock_locked_doc = "locked()\n" +
+const rlock_locked_doc = "locked($self, /)\n" +
+	"--\n" +
 	"\n" +
 	"Return a boolean indicating whether this object is locked right now."
 
@@ -1074,12 +1169,14 @@ func rlock_owner_tstate(ts *ThreadState, owner PyThread_ident_t) *ThreadState {
 	return found
 }
 
-func rlock_acquire_restore(ts *ThreadState, op Value, args *TupleObject) Value {
+// rlock_acquire_restore is _thread_RLock__acquire_restore_impl (3.15):
+// a METH_O method whose state argument it parses itself.
+func rlock_acquire_restore(ts *ThreadState, op Value, state Value) Value {
 	self := rlockobject_CAST(op)
 	var owner PyThread_ident_t
 	var count int
 
-	if !PyArg_ParseTuple(ts, args, "(n"+Py_PARSE_THREAD_IDENT_T+"):_acquire_restore",
+	if !PyArg_Parse(ts, state, "(n"+Py_PARSE_THREAD_IDENT_T+"):_acquire_restore",
 		&count, &owner) {
 		return NULL
 	}
@@ -1145,6 +1242,17 @@ const rlock_is_owned_doc = "_is_owned($self, /)\n" +
 	"For internal use by `threading.Condition`."
 
 func rlock_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	base_tp := &rlock_type
+
+	// A subclass with an __init__ of its own takes any arguments.
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoPositional(ts, "RLock", args) {
+		return NULL
+	}
+	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
+		!_PyArg_NoKeywords(ts, "RLock", kwds) {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	if op.IsNULL() {
 		return NULL
@@ -1185,24 +1293,24 @@ func rlock__at_fork_reinit(ts *ThreadState, op Value) Value {
 }
 
 var rlock_methods = []PyMethodDef{
-	{MlName: "acquire", MlMeth: methVarargsKw(rlock_acquire),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: rlock_acquire_doc},
+	{MlName: "acquire", MlMeth: methFastcallKw(rlock_acquire),
+		MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: rlock_acquire_doc},
 	{MlName: "release", MlMeth: methNoargs(rlock_release),
 		MlFlags: METH_NOARGS, MlDoc: rlock_release_doc},
 	{MlName: "locked", MlMeth: methNoargs(rlock_locked),
 		MlFlags: METH_NOARGS, MlDoc: rlock_locked_doc},
 	{MlName: "_is_owned", MlMeth: methNoargs(rlock_is_owned),
 		MlFlags: METH_NOARGS, MlDoc: rlock_is_owned_doc},
-	{MlName: "_acquire_restore", MlMeth: methVarargs(rlock_acquire_restore),
-		MlFlags: METH_VARARGS, MlDoc: rlock_acquire_restore_doc},
+	{MlName: "_acquire_restore", MlMeth: methO(rlock_acquire_restore),
+		MlFlags: METH_O, MlDoc: rlock_acquire_restore_doc},
 	{MlName: "_release_save", MlMeth: methNoargs(rlock_release_save),
 		MlFlags: METH_NOARGS, MlDoc: rlock_release_save_doc},
 	{MlName: "_recursion_count", MlMeth: methNoargs(rlock_recursion_count),
 		MlFlags: METH_NOARGS, MlDoc: rlock_recursion_count_doc},
-	{MlName: "__enter__", MlMeth: methVarargsKw(rlock_acquire),
-		MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: rlock_enter_doc},
-	{MlName: "__exit__", MlMeth: methVarargs(rlock_release_varargs),
-		MlFlags: METH_VARARGS, MlDoc: rlock_exit_doc},
+	{MlName: "__enter__", MlMeth: methNoargs(rlock___enter__),
+		MlFlags: METH_NOARGS, MlDoc: rlock_enter_doc},
+	{MlName: "__exit__", MlMeth: methFastcall(rlock___exit__),
+		MlFlags: METH_FASTCALL, MlDoc: rlock_exit_doc},
 	// HAVE_FORK (the last entry, which init drops on Windows)
 	{MlName: "_at_fork_reinit", MlMeth: methNoargs(rlock__at_fork_reinit),
 		MlFlags: METH_NOARGS},
@@ -1526,6 +1634,49 @@ func _ldict(ts *ThreadState, self *localobject, state *thread_module_state) Valu
 	return ldict
 }
 
+// local_setattro_name and local_getattro_name are local_setattro and
+// local_getattro for a name that is not a str: they return with the exception
+// set, or with the value of local_getattro.
+// orochi: tp_getattro and tp_setattro take a str, so the wrappers of
+// __getattribute__, __setattr__ and __delattr__ call these for a name of
+// another type. The generic functions that C goes on to raise the TypeError.
+func local_setattro_name(ts *ThreadState, op, name Value) {
+	if _ldict(ts, localobject_CAST(op), thread_state_by_type(Py_TYPE(op))).IsNULL() {
+		return
+	}
+	switch PyObject_RichCompareBool(ts, name, _Py_ID.__dict__.value(), Py_EQ) {
+	case 0:
+		attrNameError(ts, name)
+	case 1:
+		PyErr_Format(ts, PyExc_AttributeError,
+			"'%.100s' object attribute %R is read-only",
+			Py_TYPE(op).TpName, name)
+	}
+}
+
+func local_getattro_name(ts *ThreadState, op, name Value) Value {
+	state := thread_state_by_type(Py_TYPE(op))
+	ldict := _ldict(ts, localobject_CAST(op), state)
+	if ldict.IsNULL() {
+		return NULL
+	}
+	switch PyObject_RichCompareBool(ts, name, _Py_ID.__dict__.value(), Py_EQ) {
+	case 1:
+		return ldict
+	case -1:
+		return NULL
+	}
+	if Py_IS_TYPE(op, state.local_type) {
+		/* Optimization: just look in dict ourselves */
+		var value Value
+		if PyDict_GetItemRef(ts, ldict, name, &value) != 0 {
+			// found or error
+			return value
+		}
+	}
+	return attrNameError(ts, name)
+}
+
 func local_setattro(ts *ThreadState, op Value, name *StrObject, v Value) int {
 	self := localobject_CAST(op)
 	// orochi: PyType_GetModuleByDef (see the top of the file).
@@ -1665,7 +1816,7 @@ func do_start_new_thread(ts *ThreadState, state *thread_module_state, func_ Valu
 		add_to_shutdown_handles(interp, state, handle)
 	}
 
-	if ThreadHandle_start(ts, handle, func_, args, kwargs) < 0 {
+	if ThreadHandle_start(ts, handle, func_, args, kwargs, daemon) < 0 {
 		if daemon == 0 {
 			remove_from_shutdown_handles(interp, handle)
 		}
@@ -2122,9 +2273,7 @@ func thread_shutdown(ts *ThreadState, self Value) Value {
 		// Wait for the thread to finish. If we're interrupted, such
 		// as by a ctrl-c we print the error and exit early.
 		if ThreadHandle_join(ts, handle, -1) < 0 {
-			PyErr_FormatUnraisable(ts, "Exception ignored while joining a thread "+
-				"in _thread._shutdown()")
-			return Py_None
+			return NULL
 		}
 	}
 
@@ -2220,9 +2369,11 @@ Set the name of the current thread.
 func _thread_set_name_impl(ts *ThreadState, module, name_obj Value) Value {
 	// Encode the thread name to the filesystem encoding using the "replace"
 	// error handler
-	// orochi: interp->unicode.fs_codec.encoding is always "utf-8" (see
-	// fs_codec in unicode_codecs.go).
-	encoding := "utf-8"
+	encoding := ts.interp.fs_codec.encoding
+	if encoding == "" {
+		// orochi: an interpreter made without a configuration.
+		encoding = "utf-8"
+	}
 	name_encoded := PyUnicode_AsEncodedString(ts, name_obj, cstr(encoding), cstr("replace"))
 	if name_encoded.IsNULL() {
 		return NULL
@@ -2465,6 +2616,7 @@ func init() {
 	// ThreadHandle_Type_slots and ThreadHandle_Type_spec.
 	ThreadHandle_Type = TypeObject{
 		TpName:      "_thread._ThreadHandle",
+		specSlots:   true,
 		TpBasicsize: 24, // sizeof(PyThreadHandleObject)
 		TpRepr:      PyThreadHandleObject_repr,
 		TpGetset:    ThreadHandle_getsetlist,
@@ -2477,6 +2629,7 @@ func init() {
 	// lock_type_slots and lock_type_spec.
 	lock_type = TypeObject{
 		TpName:      "_thread.lock",
+		specSlots:   true,
 		TpBasicsize: 24, // sizeof(lockobject)
 		TpRepr:      lock_repr,
 		TpDoc:       lock_doc,
@@ -2490,6 +2643,7 @@ func init() {
 	// rlock_type_slots and rlock_type_spec.
 	rlock_type = TypeObject{
 		TpName:      "_thread.RLock",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(rlockobject)
 		TpRepr:      rlock_repr,
 		TpMethods:   rlock_methods,
@@ -2503,6 +2657,7 @@ func init() {
 	// local_dummy_type_slots and local_dummy_type_spec.
 	local_dummy_type = TypeObject{
 		TpName:           "_thread._localdummy",
+		specSlots:        true,
 		TpBasicsize:      24, // sizeof(localdummyobject)
 		TpDoc:            "Thread-local dummy",
 		TpWeaklistoffset: 16, // offsetof(localdummyobject, weakreflist): local_dummy_type_members
@@ -2514,6 +2669,7 @@ func init() {
 	// local_type_slots and local_type_spec.
 	local_type = TypeObject{
 		TpName:           "_thread._local",
+		specSlots:        true,
 		TpBasicsize:      56, // sizeof(localobject)
 		TpGetattro:       local_getattro,
 		TpSetattro:       local_setattro,

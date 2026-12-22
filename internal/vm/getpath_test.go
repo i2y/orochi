@@ -228,9 +228,9 @@ print(json.dumps({
 	}
 	baseExe := filepath.Join(base, "bin", "python")
 	wantPath := []any{
-		filepath.Join(base, "lib", "python314.zip"),
-		filepath.Join(base, "lib", "python3.14"),
-		filepath.Join(base, "lib", "python3.14", "lib-dynload"),
+		filepath.Join(base, "lib", "python315.zip"),
+		filepath.Join(base, "lib", "python3.15"),
+		filepath.Join(base, "lib", "python3.15", "lib-dynload"),
 	}
 	want := map[string]any{
 		"prefix":           venv,
@@ -302,7 +302,7 @@ func TestGetpathWarnings(t *testing.T) {
 	// A valid independent library whose platform-dependent library is
 	// absent warns only about the latter.
 	incomplete := filepath.Join(t.TempDir(), "incomplete")
-	stdlib := filepath.Join(incomplete, "lib", "python3.14")
+	stdlib := filepath.Join(incomplete, "lib", "python3.15")
 	if err := os.MkdirAll(stdlib, 0o755); err != nil {
 		t.Fatal(err)
 	}

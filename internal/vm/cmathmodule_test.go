@@ -13,7 +13,7 @@ import (
 // The tests of cmathmodule.go. TestCmathTestCases runs the test data of
 // CPython's Lib/test/mathdata/cmath_testcases.txt as test_cmath.py's
 // test_specific_values does. TestCmathDifferential runs Python programs in
-// orochi and in CPython 3.14 and compares what they print.
+// orochi and in CPython 3.15 and compares what they print.
 
 // cmathTestCase is one line of cmath_testcases.txt.
 type cmathTestCase struct {
@@ -174,7 +174,7 @@ func cmathAlmostEqual(expected, actual, absErr float64) string {
 // ignore-real-sign and ignore-imag-sign flags drop the sign of that part,
 // and finite parts are close with the same relative and absolute errors.
 func TestCmathTestCases(t *testing.T) {
-	cases := parseCmathTestFile(t, filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "test", "mathdata", "cmath_testcases.txt"))
+	cases := parseCmathTestFile(t, filepath.Join(testLibDir(), "test", "mathdata", "cmath_testcases.txt"))
 	if len(cases) < 1000 {
 		t.Fatalf("%d cases in cmath_testcases.txt", len(cases))
 	}
@@ -518,7 +518,7 @@ func cmathNearLine(got, want string, ulps int) bool {
 	return true
 }
 
-// checkCmathDifferential runs src in CPython and in orochi and compares
+// checkCmathDifferential runs src in CPython 3.15 and in orochi and compares
 // their output line by line. Lines in cmathDifferentialExceptions may
 // differ only within their documented libm tolerance.
 func checkCmathDifferential(t *testing.T, src string) {

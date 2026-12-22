@@ -1,5 +1,5 @@
 // The dicts of the static types, per interpreter, and the objects that the
-// interpreters share: the parts of CPython 3.14.6's Objects/typeobject.c
+// interpreters share: the parts of CPython 3.15.3's Objects/typeobject.c
 // (managed_static_type_state's tp_dict, lookup_tp_dict,
 // _PyStaticType_InitBuiltin for an interpreter other than the main one)
 // that orochi needs for interpreters that run at once.

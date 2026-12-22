@@ -1,4 +1,4 @@
-// Translates Objects/bytearrayobject.c of CPython 3.14.6, with the
+// Translates Objects/bytearrayobject.c of CPython 3.15.3, with the
 // Argument Clinic code of Objects/clinic/bytearrayobject.c.h before the
 // functions it parses for, and the bytearray API of Include/bytearrayobject.h
 // and Include/cpython/bytearrayobject.h: the bytearray type with its buffer
@@ -7,11 +7,14 @@
 // templates, compiled here with bytearrayStringlib) are in bytes_methods.go,
 // bytearray % args is bytesobject.go's _PyBytes_FormatEx and its writer.
 //
-// orochi: the memory of a bytearray is a Go slice, ob_bytes, of ob_alloc
-// bytes (nil where C's ob_bytes is NULL), and ob_start, C's pointer to the
-// logical start inside it, is an offset into it; ob_size is C's Py_SIZE.
-// The allocation strategy is C's, with the trailing NUL after the size
-// bytes, so that __alloc__ and __sizeof__ report C's sizes. C's
+// orochi: the memory of a bytearray is a Go slice, ob_bytes, of ob_alloc+1
+// bytes (nil where C's backing bytes object is the empty one), and ob_start,
+// C's pointer to the logical start inside it, is an offset into it; ob_size
+// is C's Py_SIZE. CPython 3.15 keeps the data in a bytes object, whose
+// length is ob_alloc; orochi keeps its Go-slice storage, but ob_alloc
+// follows the 3.15 payload accounting, without the trailing NUL byte (the
+// +1 of the Go slice holds it), so that __alloc__ and __sizeof__ report C's
+// sizes. C's
 // PyMem_Malloc and PyMem_Realloc are a new slice (with a copy of the old
 // one's bytes for realloc); they fail with MemoryError past allocTooLarge
 // (unicodeobject.go), as C's do when the memory is not there. Go zeroes
@@ -83,6 +86,15 @@ func PyByteArray_CheckExact(self Value) bool { return Py_IS_TYPE(self, &PyByteAr
 // _PyByteArray_CAST returns the bytearray op.
 func _PyByteArray_CAST(op Value) *PyByteArrayObject { return cast[PyByteArrayObject](op.O) }
 
+// pyByteArraySizeMax is CPython 3.15's PyByteArray_SIZE_MAX,
+// PY_SSIZE_T_MAX - _PyBytesObject_SIZE, where the 64-bit
+// _PyBytesObject_SIZE is 33.
+const pyByteArraySizeMax = maxSsize - 33
+
+// pyBytesObjectSize is the 64-bit _PyBytesObject_SIZE, the fixed part of a
+// bytes object allocation including one byte of ob_sval.
+const pyBytesObjectSize = 33
+
 // PyByteArray_AS_STRING returns the bytes of the bytearray op, which the
 // caller may write into: a slice of Py_SIZE(op) bytes whose capacity runs
 // to the end of its buffer (the trailing NUL lies past the length), or an
@@ -92,7 +104,7 @@ func PyByteArray_AS_STRING(op Value) []byte {
 	if self.ob_size != 0 {
 		return self.ob_bytes[self.ob_start : self.ob_start+self.ob_size]
 	}
-	return _PyByteArray_empty_string[:0]
+	return _PyByteArray_empty_string.b[:0]
 }
 
 // PyByteArray_GET_SIZE returns the number of bytes of the bytearray op.
@@ -102,7 +114,21 @@ func PyByteArray_GET_SIZE(op Value) int {
 }
 
 /* For PyByteArray_AS_STRING(). */
-var _PyByteArray_empty_string [1]byte
+var _PyByteArray_empty_string alignedByte
+
+// alignedByte is the memory of the buffer of an empty object: one byte at
+// an address that is a multiple of 8.
+type alignedByte struct {
+	_ [0]uint64
+	b [1]byte
+}
+
+// makeAlignedBytes is make([]byte, n) at an address that is a multiple of
+// 8, as C's allocators give (gh-140557: aligned at least to size_t). Go
+// aligns a small object by its size, so the capacity is a multiple of 8.
+func makeAlignedBytes(n int) []byte {
+	return make([]byte, n, (n+7)&^7)
+}
 
 // byteAllocSizeClasses are Go's small allocation sizes. A bytearray slice
 // gets the capacity of its size class while its length stays CPython's
@@ -301,9 +327,12 @@ func PyByteArray_FromStringAndSize(ts *ThreadState, bytes []byte, size int) Valu
 		return NULL
 	}
 
-	/* Prevent buffer overflow when setting alloc to size+1. */
-	if size == maxSsize {
-		return PyErr_NoMemory(ts)
+	// The check of PyBytes_FromStringAndSize, which makes the memory of
+	// CPython 3.15's bytearray.
+	if size > pyByteArraySizeMax {
+		PyErr_SetString(ts, PyExc_OverflowError,
+			"byte string is too large")
+		return NULL
 	}
 
 	new = &PyByteArrayObject{Object: Object{ObType: &PyByteArray_Type}} // PyObject_New
@@ -312,12 +341,14 @@ func PyByteArray_FromStringAndSize(ts *ThreadState, bytes []byte, size int) Valu
 		new.ob_bytes = nil
 		alloc = 0
 	} else {
-		alloc = size + 1
+		// CPython 3.15 allocates a bytes object of size bytes; the Go slice
+		// gets one more byte for the trailing NUL.
+		alloc = size
 		// orochi: PyMem_Malloc fails past allocTooLarge.
-		if allocTooLarge(alloc) {
+		if allocTooLarge(alloc + 1) {
 			return PyErr_NoMemory(ts)
 		}
-		new.ob_bytes = make([]byte, alloc)
+		new.ob_bytes = makeAlignedBytes(alloc + 1)
 		if bytes != nil && size > 0 {
 			copy(new.ob_bytes, bytes[:size])
 		}
@@ -342,38 +373,39 @@ func PyByteArray_AsString(self Value) []byte {
 	return PyByteArray_AS_STRING(self)
 }
 
-func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int) int {
+// bytearray_resize_unchecked resizes without the checks of
+// bytearray_resize_lock_held: the caller must have checked that the
+// bytearray can be resized. Unlike the checked resize, this does not return
+// early if requested_size is already the size of the bytearray: a caller
+// which removed bytes by advancing ob_start and reducing the size uses it
+// to release the memory.
+func bytearray_resize_unchecked(ts *ThreadState, obj *PyByteArrayObject, requested_size int) int {
 	var sval []byte
-	obj := _PyByteArray_CAST(self)
 	/* All computations are done unsigned to avoid integer overflows
 	   (see issue #22335). */
 	alloc := uint(obj.ob_alloc)
 	logical_offset := uint(obj.ob_start)
 	size := uint(requested_size)
 
-	if requested_size < 0 {
-		PyErr_Format(ts, PyExc_ValueError,
-			"Can only resize to positive sizes, got %zd", requested_size)
-		return -1
-	}
-
-	if requested_size == obj.ob_size {
+	/* Resize to 0 resets to empty bytes (see issue #153419). */
+	if requested_size == 0 {
+		obj.ob_bytes = nil
+		obj.ob_start = 0
+		obj.ob_size = 0
+		obj.ob_alloc = 0
 		return 0
 	}
-	if !_canresize(ts, obj) {
-		return -1
-	}
 
-	if size+logical_offset+1 <= alloc {
+	if size+logical_offset <= alloc {
 		/* Current buffer is large enough to host the requested size,
 		   decide on a strategy. */
 		if size < alloc/2 {
 			/* Major downsize; resize down to exact size */
-			alloc = size + 1
+			alloc = size
 		} else {
 			/* Minor downsize; quick exit */
 			obj.ob_size = int(size)
-			PyByteArray_AS_STRING(self)[:size+1][size] = '\x00' /* Trailing null */
+			obj.ob_bytes[obj.ob_start+int(size)] = '\x00' /* Trailing null */
 			return 0
 		}
 	} else {
@@ -388,16 +420,17 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 			}
 		} else {
 			/* Major upsize; resize up to exact size */
-			alloc = size + 1
+			alloc = size
 		}
 	}
-	if alloc > uint(maxSsize) {
+	if alloc > uint(pyByteArraySizeMax) {
 		PyErr_NoMemory(ts)
 		return -1
 	}
 
-	// orochi: PyMem_Malloc and PyMem_Realloc fail past allocTooLarge.
-	if allocTooLarge(int(alloc)) {
+	// orochi: PyMem_Malloc and PyMem_Realloc fail past allocTooLarge. The
+	// Go slice is one byte longer than the payload, for the trailing NUL.
+	if allocTooLarge(int(alloc) + 1) {
 		PyErr_NoMemory(ts)
 		return -1
 	}
@@ -405,17 +438,18 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 	// C reallocates, while at least half of that capacity stays in use. A
 	// buffer that drops below half, as in the major downsize above, gets a
 	// fresh one, which lets the old memory go as C's realloc does.
-	reuse := int(alloc) <= cap(obj.ob_bytes) && cap(obj.ob_bytes)/2 <= int(alloc)
+	need := int(alloc) + 1
+	reuse := need <= cap(obj.ob_bytes) && cap(obj.ob_bytes)/2 <= need
 	reused := false
 	if logical_offset == 0 && reuse {
-		sval = obj.ob_bytes[:alloc]
+		sval = obj.ob_bytes[:need]
 		reused = true
 	} else if logical_offset > 0 && reuse {
-		sval = obj.ob_bytes[:alloc]
+		sval = obj.ob_bytes[:need]
 		copy(sval, obj.ob_bytes[obj.ob_start:obj.ob_start+int(min(uint(requested_size), uint(obj.ob_size)))])
 		reused = true
 	} else if logical_offset > 0 {
-		sval = makeByteSliceGrowth(int(alloc)) // PyMem_Malloc(alloc)
+		sval = makeByteSliceGrowth(need) // PyMem_Malloc
 		// orochi: C copies from PyByteArray_AS_STRING(self); here from
 		// ob_bytes at ob_start, as bytearray_setslice_linear calls this
 		// after advancing ob_start but before changing the size, when
@@ -423,8 +457,11 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 		// the requested bytes from there).
 		copy(sval, obj.ob_bytes[obj.ob_start:obj.ob_start+int(min(uint(requested_size), uint(obj.ob_size)))])
 	} else {
-		sval = makeByteSliceGrowth(int(alloc)) // PyMem_Realloc(obj->ob_bytes, alloc)
-		copy(sval, obj.ob_bytes)
+		sval = makeByteSliceGrowth(need) // PyMem_Realloc
+		// orochi copies only the logical bytes, as the offset path does, so
+		// that the memory past them is Go's zeroed memory, not the stale
+		// bytes of a shrunken buffer.
+		copy(sval, obj.ob_bytes[:min(requested_size, obj.ob_size)])
 	}
 
 	if reused && requested_size > obj.ob_size {
@@ -437,6 +474,46 @@ func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int)
 	obj.ob_bytes[size] = '\x00' /* Trailing null byte */
 
 	return 0
+}
+
+func bytearray_resize_lock_held(ts *ThreadState, self Value, requested_size int) int {
+	obj := _PyByteArray_CAST(self)
+
+	if requested_size < 0 {
+		PyErr_Format(ts, PyExc_ValueError,
+			"Can only resize to positive sizes, got %zd", requested_size)
+		return -1
+	}
+
+	if requested_size == obj.ob_size {
+		return 0
+	}
+	if !_canresize(ts, obj) {
+		return -1
+	}
+
+	// orochi: the quick exit of bytearray_resize_unchecked, which every
+	// append and extend that fits takes, here, where Go inlines it.
+	if bytearray_resize_quick(obj, requested_size) {
+		return 0
+	}
+	return bytearray_resize_unchecked(ts, obj, requested_size)
+}
+
+// bytearray_resize_quick takes the "minor downsize; quick exit" of
+// bytearray_resize_unchecked when requested_size, not 0, fits in the
+// buffer past ob_start and is at least half of it: it sets the size and
+// the trailing NUL and reports true. It reports false, changing nothing,
+// for every other size.
+func bytearray_resize_quick(obj *PyByteArrayObject, requested_size int) bool {
+	alloc := uint(obj.ob_alloc)
+	size := uint(requested_size)
+	if requested_size == 0 || size+uint(obj.ob_start) > alloc || size < alloc/2 {
+		return false
+	}
+	obj.ob_size = requested_size
+	obj.ob_bytes[obj.ob_start+requested_size] = '\x00' /* Trailing null */
+	return true
 }
 
 // PyByteArray_Resize makes the bytearray self requested_size bytes long. It
@@ -462,7 +539,7 @@ func PyByteArray_Concat(ts *ThreadState, a, b Value) Value {
 		goto done
 	}
 
-	if va.Len > maxSsize-vb.Len {
+	if va.Len > pyByteArraySizeMax-vb.Len {
 		PyErr_NoMemory(ts)
 		goto done
 	}
@@ -506,7 +583,7 @@ func bytearray_iconcat_lock_held(ts *ThreadState, op Value, other Value) Value {
 			}
 			size = self.ob_size
 		}
-		if size > maxSsize-len(bs) {
+		if size > pyByteArraySizeMax-len(bs) {
 			return PyErr_NoMemory(ts)
 		}
 		if bytearray_resize_lock_held(ts, op, size+len(bs)) < 0 {
@@ -533,7 +610,7 @@ func bytearray_iconcat_slow(ts *ThreadState, op Value, other Value) Value {
 	}
 
 	size := self.ob_size
-	if size > maxSsize-vo.Len {
+	if size > pyByteArraySizeMax-vo.Len {
 		PyBuffer_Release(ts, &vo)
 		return PyErr_NoMemory(ts)
 	}
@@ -559,7 +636,7 @@ func bytearray_repeat_lock_held(ts *ThreadState, op Value, count int) Value {
 		count = 0
 	}
 	mysize := PyByteArray_GET_SIZE(op)
-	if count > 0 && mysize > maxSsize/count {
+	if count > 0 && mysize > pyByteArraySizeMax/count {
 		return PyErr_NoMemory(ts)
 	}
 	size := mysize * count
@@ -586,7 +663,7 @@ func bytearray_irepeat_lock_held(ts *ThreadState, op Value, count int) Value {
 	}
 
 	mysize := PyByteArray_GET_SIZE(op)
-	if count > 0 && mysize > maxSsize/count {
+	if count > 0 && mysize > pyByteArraySizeMax/count {
 		return PyErr_NoMemory(ts)
 	}
 	size := mysize * count
@@ -699,14 +776,22 @@ func bytearray_setslice_linear(ts *ThreadState, self *PyByteArrayObject,
 		}
 
 		if lo == 0 {
-			/* Shrink the buffer by advancing its logical start */
+			/* Shrink the buffer by advancing its logical start.  The bytes
+			   are removed at this point; the resize below only releases
+			   memory. */
 			self.ob_start -= growth
+			self.ob_size += growth // Py_SET_SIZE(self, Py_SIZE(self) + growth)
 			/*
 			  0   lo               hi             old_size
 			  |   |<----avail----->|<-----tail------>|
 			  |      |<-bytes_len->|<-----tail------>|
 			  0    new_lo         new_hi          new_size
 			*/
+			if bytearray_resize_unchecked(ts, self, self.ob_size) < 0 {
+				/* The operation is completed, but a MemoryError is still
+				   raised and the memory block is not shrunk. */
+				res = -1
+			}
 		} else {
 			/*
 			  0   lo               hi               old_size
@@ -715,30 +800,21 @@ func bytearray_setslice_linear(ts *ThreadState, self *PyByteArrayObject,
 			  0   lo         new_hi              new_size
 			*/
 			copy(buf[lo+bytes_len:], buf[hi:self.ob_size]) // memmove
-		}
-		if bytearray_resize_lock_held(ts, self.value(),
-			self.ob_size+growth) < 0 {
-			/* Issue #19578: Handling the memory allocation failure here is
-			   tricky here because the bytearray object has already been
-			   modified. Depending on growth and lo, the behaviour is
-			   different.
+			if bytearray_resize_lock_held(ts, self.value(),
+				self.ob_size+growth) < 0 {
+				/* Issue #19578: memmove() removed bytes, the bytearray
+				   object cannot be restored in its previous state.
 
-			   If growth < 0 and lo != 0, the operation is completed, but a
-			   MemoryError is still raised and the memory block is not
-			   shrunk. Otherwise, the bytearray is restored in its previous
-			   state and a MemoryError is raised. */
-			if lo == 0 {
-				self.ob_start += growth
-				return -1
+				   The operation is completed, but a MemoryError is still
+				   raised and the memory block is not shrunk. */
+				self.ob_size += growth
+				PyByteArray_AS_STRING(self.value())[:self.ob_size+1][self.ob_size] = '\x00'
+				res = -1
 			}
-			/* memmove() removed bytes, the bytearray object cannot be
-			   restored in its previous state. */
-			self.ob_size += growth
-			res = -1
 		}
 		buf = PyByteArray_AS_STRING(self.value())
 	} else if growth > 0 {
-		if self.ob_size > maxSsize-growth {
+		if self.ob_size > pyByteArraySizeMax-growth {
 			PyErr_NoMemory(ts)
 			return -1
 		}
@@ -800,8 +876,11 @@ func bytearray_setslice(ts *ThreadState, self *PyByteArrayObject, lo int, hi int
 		bytes = vbytes.Buf
 	}
 
+	// gh-153578: __buffer__() may have resized self; re-clamp both bounds.
 	if lo < 0 {
 		lo = 0
+	} else if lo > self.ob_size {
+		lo = self.ob_size
 	}
 	if hi < lo {
 		hi = lo
@@ -1066,11 +1145,15 @@ func bytearray___init___impl(ts *ThreadState, self Value, arg Value,
 	var it Value
 	var iternext iternextfunc
 
-	if obj.ob_size != 0 {
-		/* Empty previous contents (yes, do this first of all!) */
-		if PyByteArray_Resize(ts, self, 0) < 0 {
-			return -1
-		}
+	/* Disallow any __init__ call if the object is not resizable (has exports)
+	   to make the handling of non-null source init values simpler. */
+	if !_canresize(ts, obj) {
+		return -1
+	}
+
+	/* Empty any previous contents (do this first of all!). */
+	if PyByteArray_Resize(ts, self, 0) < 0 {
+		return -1
 	}
 
 	/* Make a quick exit if no first argument */
@@ -1151,6 +1234,8 @@ func bytearray___init___impl(ts *ThreadState, self Value, arg Value,
 		}
 		if PyBuffer_ToContiguous(ts, PyByteArray_AS_STRING(self),
 			&view, size, 'C') < 0 {
+			/* Don't expose the uninitialized bytes: reset to empty */
+			PyByteArray_Resize(ts, self, 0)
 			goto fail
 		}
 		PyBuffer_Release(ts, &view)
@@ -1180,6 +1265,8 @@ func bytearray___init___impl(ts *ThreadState, self Value, arg Value,
 			}
 			rc := _getbytevalue(ts, items[i], &value)
 			if rc == 0 {
+				/* Don't expose the uninitialized bytes: reset to empty */
+				PyByteArray_Resize(ts, self, 0)
 				return -1
 			}
 			s[i] = byte(value)
@@ -1222,8 +1309,12 @@ slowpath:
 			goto error
 		}
 
-		/* Append the byte */
-		if obj.ob_size+1 < obj.ob_alloc {
+		/* Append the byte.
+
+		   gh-158928: Iterators are arbitrary code which could modify the
+		   bytearray so this must re-calculate if there is enough space. */
+		needed := obj.ob_start + obj.ob_size + 1
+		if needed < obj.ob_alloc {
 			obj.ob_size++
 			PyByteArray_AS_STRING(self)[:obj.ob_size+1][obj.ob_size] = '\x00'
 		} else if PyByteArray_Resize(ts, self, obj.ob_size+1) < 0 {
@@ -1240,99 +1331,16 @@ error:
 	return -1
 }
 
-// Mostly copied from string_repr, but without the
-// "smart quote" functionality.
+// bytearray_repr_lock_held is the repr of a bytearray: the bytes repr
+// (with its smart quotes) inside the type name.
 func bytearray_repr_lock_held(ts *ThreadState, op Value) Value {
 	className := _PyType_Name(Py_TYPE(op))
-	quote_prefix := "(b"
-	quote_postfix := ")"
-	length := PyByteArray_GET_SIZE(op)
-	/* 6 == strlen(quote_prefix) + 2 + strlen(quote_postfix) + 1 */
-	var newsize int
-	var v Value
-	var i int
-	var bytes []byte
-	var c byte
-	var p int
-	var quote byte
-	var start []byte
-	var buffer []byte
-
-	newsize = len(className)
-	if length > (maxSsize-6-newsize)/4 {
-		PyErr_SetString(ts, PyExc_OverflowError,
-			"bytearray object is too large to make repr")
+	data := PyByteArray_AS_STRING(op)
+	bytesRepr := _Py_bytes_repr(ts, data, len(data), 1, "bytearray")
+	if bytesRepr.IsNULL() {
 		return NULL
 	}
-
-	newsize += 6 + length*4
-	// orochi: PyMem_Malloc fails past allocTooLarge.
-	if allocTooLarge(newsize) {
-		PyErr_NoMemory(ts)
-		return NULL
-	}
-	buffer = make([]byte, newsize)
-
-	/* Figure out which quote to use; single is preferred */
-	quote = '\''
-	start = PyByteArray_AS_STRING(op)
-	for test := 0; test < length; test++ {
-		if start[test] == '"' {
-			quote = '\'' /* back to single */
-			break
-		} else if start[test] == '\'' {
-			quote = '"'
-		}
-	}
-
-	p = 0
-	p += copy(buffer[p:], className)
-	p += copy(buffer[p:], quote_prefix)
-	buffer[p] = quote
-	p++
-
-	bytes = PyByteArray_AS_STRING(op)
-	for i = 0; i < length; i++ {
-		/* There's at least enough room for a hex escape
-		   and a closing quote. */
-		c = bytes[i]
-		if c == '\'' || c == '\\' {
-			buffer[p], buffer[p+1] = '\\', c
-			p += 2
-		} else if c == '\t' {
-			buffer[p], buffer[p+1] = '\\', 't'
-			p += 2
-		} else if c == '\n' {
-			buffer[p], buffer[p+1] = '\\', 'n'
-			p += 2
-		} else if c == '\r' {
-			buffer[p], buffer[p+1] = '\\', 'r'
-			p += 2
-		} else if c == 0 {
-			buffer[p], buffer[p+1], buffer[p+2], buffer[p+3] = '\\', 'x', '0', '0'
-			p += 4
-		} else if c < ' ' || c >= 0x7f {
-			// orochi: c is unsigned here; C's char c, signed on
-			// CPython's platforms, takes this branch for the bytes from
-			// 0x80 up through c < ' ', which comes to the same.
-			buffer[p] = '\\'
-			buffer[p+1] = 'x'
-			buffer[p+2] = Py_hexdigits[(c&0xf0)>>4]
-			buffer[p+3] = Py_hexdigits[c&0xf]
-			p += 4
-		} else {
-			buffer[p] = c
-			p++
-		}
-	}
-	buffer[p] = quote
-	p++
-	p += copy(buffer[p:], quote_postfix)
-
-	// orochi: PyUnicode_FromStringAndSize decodes strict UTF-8 in C, as
-	// PyUnicode_DecodeUTF8 with NULL errors does.
-	v = PyUnicode_DecodeUTF8(ts, string(buffer[:p]), cstring{})
-	return v
+	return PyUnicode_FromFormat(ts, "%s(%U)", className, bytesRepr)
 }
 
 func bytearray_repr(ts *ThreadState, op Value) Value {
@@ -1954,7 +1962,7 @@ func bytearray_maketrans_impl(ts *ThreadState, frm *Py_buffer, to *Py_buffer) Va
 	return _Py_bytes_maketrans(ts, frm, to)
 }
 
-const bytearray_replace__doc__ = "replace($self, old, new, count=-1, /)\n" +
+const bytearray_replace__doc__ = "replace($self, old, new, /, count=-1)\n" +
 	"--\n" +
 	"\n" +
 	"Return a copy with all occurrences of substring old replaced by new.\n" +
@@ -1963,30 +1971,37 @@ const bytearray_replace__doc__ = "replace($self, old, new, count=-1, /)\n" +
 	"    Maximum number of occurrences to replace.\n" +
 	"    -1 (the default value) means replace all occurrences.\n" +
 	"\n" +
-	"If the optional argument count is given, only the first count occurrences are\n" +
-	"replaced."
+	"If count is given, only the first count occurrences are replaced.\n" +
+	"If count is not specified or -1, then all occurrences are replaced."
 
-func bytearray_replace(ts *ThreadState, self Value, args []Value) Value {
+var bytearray_replace_parser = _PyArg_Parser{keywords: []string{"", "", "count"}, fname: "replace"}
+
+func bytearray_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	var return_value Value
 	var old, new Py_buffer
 	count := -1
 	nargs := len(args)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	noptargs := len(args) - 2
+	var argsbuf [3]Value
 
-	if !_PyArg_CheckPositional(ts, "replace", nargs, 2, 3) {
+	if kwnames == nil && len(args) >= 2 && len(args) <= 3 {
+		copy(argsbuf[:], args)
+	} else if !_PyArg_UnpackKeywordsTo(ts, &bytearray_replace_parser, args, nargs, nil, kwnames,
+		2, 3, 0, &argsbuf[0], &argsbuf[1], &argsbuf[2]) {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[0], &old, PyBUF_SIMPLE) != 0 {
+	if PyObject_GetBuffer(ts, argsbuf[0], &old, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	if PyObject_GetBuffer(ts, args[1], &new, PyBUF_SIMPLE) != 0 {
+	if PyObject_GetBuffer(ts, argsbuf[1], &new, PyBUF_SIMPLE) != 0 {
 		goto exit
 	}
-	if nargs < 3 {
-		goto skip_optional
-	}
-	{
+	if noptargs != 0 {
 		ival := -1
-		iobj := _PyNumber_Index(ts, args[2])
+		iobj := _PyNumber_Index(ts, argsbuf[2])
 		if !iobj.IsNULL() {
 			ival = PyLong_AsSsize_t(ts, iobj)
 		}
@@ -1995,7 +2010,6 @@ func bytearray_replace(ts *ThreadState, self Value, args []Value) Value {
 		}
 		count = ival
 	}
-skip_optional:
 	return_value = bytearray_replace_impl(ts, self, &old, &new, count)
 
 exit:
@@ -2294,11 +2308,6 @@ func bytearray_insert_impl(ts *ThreadState, self Value, index int, item int) Val
 	n := PyByteArray_GET_SIZE(self)
 	var buf []byte
 
-	if n == maxSsize {
-		PyErr_SetString(ts, PyExc_OverflowError,
-			"cannot add more objects to bytearray")
-		return NULL
-	}
 	if bytearray_resize_lock_held(ts, self, n+1) < 0 {
 		return NULL
 	}
@@ -2367,6 +2376,103 @@ func bytearray_isupper(ts *ThreadState, self Value) Value {
 	return ret
 }
 
+const bytearray_take_bytes__doc__ = "take_bytes($self, n=None, /)\n" +
+	"--\n" +
+	"\n" +
+	"Take *n* bytes from the bytearray and return them as a bytes object.\n" +
+	"\n" +
+	"  n\n" +
+	"    Bytes to take, negative indexes from end. None indicates all bytes."
+
+// bytearray_take_bytes implements take_bytes: when fewer bytes are taken
+// than left, the taken ones are copied out and the logical start advances;
+// otherwise the taken ones keep the old backing (exactly sized) and the
+// remaining ones move to a fresh, exact allocation.
+func bytearray_take_bytes(ts *ThreadState, self Value, args []Value) Value {
+	obj := _PyByteArray_CAST(self)
+	if !_PyArg_CheckPositional(ts, "take_bytes", len(args), 0, 1) {
+		return NULL
+	}
+	n := Py_None
+	if len(args) != 0 {
+		n = args[0]
+	}
+
+	var to_take int
+	size := obj.ob_size
+	if Is(n, Py_None) {
+		to_take = size
+	} else if _PyIndex_Check(n) {
+		// Integer index, from start (zero, positive) or end (negative).
+		to_take = PyNumber_AsSsize_t(ts, n, PyExc_IndexError)
+		if to_take == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		// n.__index__() may have resized self; use the current size.
+		size = obj.ob_size
+		if to_take < 0 {
+			to_take += size
+		}
+	} else {
+		PyErr_SetString(ts, PyExc_TypeError, "n must be an integer or None")
+		return NULL
+	}
+
+	if to_take < 0 || to_take > size {
+		PyErr_Format(ts, PyExc_IndexError,
+			"can't take %zd bytes outside size %zd",
+			to_take, size)
+		return NULL
+	}
+
+	// Exports may change the contents. No mutable bytes allowed.
+	if !_canresize(ts, obj) {
+		return NULL
+	}
+
+	if to_take == 0 || size == 0 {
+		return bytes_get_empty()
+	}
+
+	remaining_length := size - to_take
+	data := obj.ob_bytes[obj.ob_start : obj.ob_start+size]
+
+	// optimization: If taking less than leaving, just copy the small to_take
+	// portion out and move ob_start.
+	if to_take < remaining_length {
+		ret := bytesCopy(data[:to_take])
+		obj.ob_start += to_take
+		obj.ob_size = remaining_length
+		return ret
+	}
+
+	// Copy the taken bytes to a new bytes. Allocate and then copy so we
+	// don't get a shared immortal one-character singleton!
+	result := bytesCopyNew(data[:to_take])
+
+	// Move the remaining bytes to a fresh backing of the exact size.
+	if remaining_length == 0 {
+		obj.ob_bytes = nil
+		obj.ob_start = 0
+		obj.ob_size = 0
+		obj.ob_alloc = 0
+	} else {
+		// orochi: PyMem_Malloc fails past allocTooLarge. The Go slice is one
+		// byte longer than the payload, for the trailing NUL.
+		if allocTooLarge(remaining_length + 1) {
+			return NULL
+		}
+		backing := makeAlignedBytes(remaining_length + 1)
+		copy(backing, data[to_take:])
+		obj.ob_bytes = backing
+		obj.ob_start = 0
+		obj.ob_size = remaining_length
+		obj.ob_alloc = remaining_length
+		obj.ob_bytes[remaining_length] = '\x00' /* Trailing null byte */
+	}
+	return result
+}
+
 const bytearray_append__doc__ = "append($self, item, /)\n" +
 	"--\n" +
 	"\n" +
@@ -2394,11 +2500,6 @@ func bytearray_append_impl(ts *ThreadState, self Value, item int) Value {
 	}
 	n := PyByteArray_GET_SIZE(self)
 
-	if n == maxSsize {
-		PyErr_SetString(ts, PyExc_OverflowError,
-			"cannot add more objects to bytearray")
-		return NULL
-	}
 	if bytearray_resize_lock_held(ts, self, n+1) < 0 {
 		return NULL
 	}
@@ -2457,7 +2558,7 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 				}
 				size = obj.ob_size
 			}
-			if size > maxSsize-len(bs) {
+			if size > pyByteArraySizeMax-len(bs) {
 				return PyErr_NoMemory(ts)
 			}
 			if bytearray_resize_lock_held(ts, self, size+len(bs)) < 0 {
@@ -2473,6 +2574,7 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 	buf_size, len := 0, 0
 	var value int
 	var buf []byte
+	stray, strayValue := -1, byte(0)
 
 	/* bytearray_setslice code only accepts something supporting PEP 3118. */
 	if PyObject_CheckBuffer(iterable_of_ints) {
@@ -2520,17 +2622,17 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 
 		if len >= buf_size {
 			var addition int
-			if len == maxSsize {
+			if len == pyByteArraySizeMax {
 				return PyErr_NoMemory(ts)
 			}
 			addition = 1
 			if len != 0 {
 				addition = len >> 1
 			}
-			if addition > maxSsize-len-1 {
-				buf_size = maxSsize
+			if addition > pyByteArraySizeMax-len {
+				buf_size = pyByteArraySizeMax
 			} else {
-				buf_size = len + addition + 1
+				buf_size = len + addition
 			}
 			if bytearray_resize_lock_held(ts, bytearray_obj, buf_size) < 0 {
 				return NULL
@@ -2538,8 +2640,20 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 			/* Recompute the `buf' pointer, since the resizing operation may
 			   have invalidated it. */
 			buf = PyByteArray_AS_STRING(bytearray_obj)
+			if stray >= 0 && stray < len {
+				buf[stray] = strayValue
+				stray = -1
+			}
 		}
-		buf[len] = byte(value)
+		// orochi: with C 3.15.3's growth (no +1), a growth of 0 at len == 1
+		// leaves buf_size at len, so C writes this byte over the trailing
+		// NUL, which lies in the capacity of buf, and the realloc of the
+		// next resize carries it along. A resize here copies only the
+		// logical bytes, so the byte is written again after it.
+		if len == PyByteArray_GET_SIZE(bytearray_obj) {
+			stray, strayValue = len, byte(value)
+		}
+		buf[:len+1][len] = byte(value)
 		len++
 	}
 
@@ -2550,6 +2664,9 @@ func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) 
 	/* Resize down to exact size. */
 	if bytearray_resize_lock_held(ts, bytearray_obj, len) < 0 {
 		return NULL
+	}
+	if stray >= 0 && stray < len {
+		PyByteArray_AS_STRING(bytearray_obj)[stray] = strayValue
 	}
 
 	if bytearray_setslice(ts, obj, obj.ob_size, obj.ob_size, bytearray_obj) == -1 {
@@ -2885,7 +3002,11 @@ const alloc_doc = "B.__alloc__() -> int\n" +
 
 func bytearray_alloc(ts *ThreadState, op Value) Value {
 	self := _PyByteArray_CAST(op)
-	return PyLong_FromSsize_t(self.ob_alloc)
+	alloc := self.ob_alloc
+	if alloc > 0 {
+		alloc += pyBytesObjectSize
+	}
+	return PyLong_FromSsize_t(alloc)
 }
 
 const bytearray_join__doc__ = "join($self, iterable_of_bytes, /)\n" +
@@ -3052,9 +3173,16 @@ func bytearray_hex(ts *ThreadState, self Value, args []Value, kwnames *TupleObje
 			goto skip_optional_pos
 		}
 	}
-	bytes_per_sep = PyLong_AsInt(ts, args[1])
-	if bytes_per_sep == -1 && PyErr_Occurred(ts) != nil {
-		goto exit
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, args[1])
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			goto exit
+		}
+		bytes_per_sep = ival
 	}
 skip_optional_pos:
 	return_value = bytearray_hex_impl(ts, self, sep, bytes_per_sep)
@@ -3168,9 +3296,12 @@ func bytearray_sizeof(ts *ThreadState, self Value) Value {
 }
 
 func bytearray_sizeof_impl(ts *ThreadState, self Value) Value {
-	res := uint(Py_TYPE(self).TpBasicsize)            // _PyObject_SIZE(Py_TYPE(self))
-	res += uint(_PyByteArray_CAST(self).ob_alloc) * 1 // sizeof(char)
-	return PyLong_FromSize_t(res)
+	res := Py_TYPE(self).TpBasicsize // _PyObject_SIZE(Py_TYPE(self))
+	alloc := _PyByteArray_CAST(self).ob_alloc
+	if alloc > 0 {
+		res += pyBytesObjectSize + alloc
+	}
+	return PyLong_FromSsize_t(res)
 }
 
 // bytearray_methods are the methods of bytearray, in C's order.
@@ -3213,7 +3344,7 @@ var bytearray_methods = []PyMethodDef{
 	{MlName: "partition", MlMeth: methO(bytearray_partition), MlFlags: METH_O, MlDoc: bytearray_partition__doc__},
 	{MlName: "pop", MlMeth: methFastcall(bytearray_pop), MlFlags: METH_FASTCALL, MlDoc: bytearray_pop__doc__},
 	{MlName: "remove", MlMeth: methO(bytearray_remove), MlFlags: METH_O, MlDoc: bytearray_remove__doc__},
-	{MlName: "replace", MlMeth: methFastcall(bytearray_replace), MlFlags: METH_FASTCALL, MlDoc: bytearray_replace__doc__},
+	{MlName: "replace", MlMeth: methFastcallKw(bytearray_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: bytearray_replace__doc__},
 	{MlName: "removeprefix", MlMeth: methO(bytearray_removeprefix), MlFlags: METH_O, MlDoc: bytearray_removeprefix__doc__},
 	{MlName: "removesuffix", MlMeth: methO(bytearray_removesuffix), MlFlags: METH_O, MlDoc: bytearray_removesuffix__doc__},
 	{MlName: "resize", MlMeth: methO(bytearray_resize), MlFlags: METH_O, MlDoc: bytearray_resize__doc__},
@@ -3225,6 +3356,7 @@ var bytearray_methods = []PyMethodDef{
 	{MlName: "rpartition", MlMeth: methO(bytearray_rpartition), MlFlags: METH_O, MlDoc: bytearray_rpartition__doc__},
 	{MlName: "rsplit", MlMeth: methFastcallKw(bytearray_rsplit), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: bytearray_rsplit__doc__},
 	{MlName: "rstrip", MlMeth: methFastcall(bytearray_rstrip), MlFlags: METH_FASTCALL, MlDoc: bytearray_rstrip__doc__},
+	{MlName: "take_bytes", MlMeth: methFastcall(bytearray_take_bytes), MlFlags: METH_FASTCALL, MlDoc: bytearray_take_bytes__doc__},
 	{MlName: "split", MlMeth: methFastcallKw(bytearray_split), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: bytearray_split__doc__},
 	{MlName: "splitlines", MlMeth: methFastcallKw(bytearray_splitlines), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: bytearray_splitlines__doc__},
 	{MlName: "startswith", MlMeth: methFastcall(bytearray_startswith), MlFlags: METH_FASTCALL, MlDoc: bytearray_startswith__doc__},
@@ -3388,7 +3520,7 @@ func bytearray_iter(ts *ThreadState, seq Value) Value {
 func init() {
 	PyByteArray_Type = TypeObject{
 		TpName:      "bytearray",
-		TpBasicsize: 56, // sizeof(PyByteArrayObject)
+		TpBasicsize: 64, // sizeof(PyByteArrayObject)
 		TpItemsize:  0,
 		TpRepr:      bytearray_repr,
 		PyNumberMethods: PyNumberMethods{

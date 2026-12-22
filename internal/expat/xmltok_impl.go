@@ -1,4 +1,4 @@
-// Go translation of CPython 3.14.6 Modules/expat/xmltok_impl.c.
+// Go translation of CPython 3.15.3 Modules/expat/xmltok_impl.c.
 // C pointers into the input are offsets in data; nextTokPtr is the returned
 // next offset (-1 when C does not set it). See COPYING.
 
@@ -43,6 +43,8 @@
 //    USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 package expat
+
+import "bytes"
 
 func hasChars(dataLen, ptr, end, count, minbpc int) bool {
 	return end-ptr >= count*minbpc
@@ -1626,6 +1628,86 @@ func skipS(enc *encoding, data []byte, ptr int) int {
 }
 
 func updatePosition(enc *encoding, data []byte, ptr, end int, pos *position) {
+	switch enc.kind {
+	case encKindUTF8, encKindLatin1, encKindASCII:
+		updatePositionText(data, ptr, end, enc.kind == encKindUTF8, pos)
+		return
+	}
+	if enc.minBytesPerChar == 1 {
+		// The same walk over a one-byte unit, which keeps the position in
+		// locals: a whole document is walked after it was parsed in place.
+		line, col := pos.lineNumber, pos.columnNumber
+		for ptr < end {
+			bt := byteType(enc.types[data[ptr]])
+			switch bt {
+			case BT_LEAD2, BT_LEAD3, BT_LEAD4:
+				ptr += int(bt - BT_LEAD2 + 2)
+				col++
+			case BT_LF:
+				col = 0
+				line++
+				ptr++
+			case BT_CR:
+				line++
+				ptr++
+				if ptr < end && byteType(enc.types[data[ptr]]) == BT_LF {
+					ptr++
+				}
+				col = 0
+			default:
+				ptr++
+				col++
+			}
+		}
+		pos.lineNumber, pos.columnNumber = line, col
+		return
+	}
+	updatePositionWalk(enc, data, ptr, end, pos)
+}
+
+// updatePositionText is updatePosition for the encodings whose line breaks
+// are the bytes 10 and 13 and whose characters are one byte (Latin-1,
+// ASCII) or one lead byte and its trail bytes (UTF-8), the input being
+// valid as the parser has accepted it. The line breaks are counted by the
+// vectorized bytes functions, a carriage return followed by a line feed
+// counting once, and the column is the number of characters after the last
+// one.
+func updatePositionText(data []byte, ptr, end int, utf8 bool, pos *position) {
+	if ptr >= end {
+		return
+	}
+	seg := data[ptr:end]
+	lastLF, lastCR := bytes.LastIndexByte(seg, '\n'), bytes.LastIndexByte(seg, '\r')
+	if i := max(lastLF, lastCR); i >= 0 {
+		lines := bytes.Count(seg, lfByte)
+		if lastCR >= 0 {
+			lines += bytes.Count(seg, crByte) - bytes.Count(seg, crlfBytes)
+		}
+		pos.lineNumber += uint64(lines)
+		pos.columnNumber = 0
+		seg = seg[i+1:]
+	}
+	if utf8 {
+		n := 0
+		for _, b := range seg {
+			if b&0xC0 != 0x80 {
+				n++
+			}
+		}
+		pos.columnNumber += uint64(n)
+	} else {
+		pos.columnNumber += uint64(len(seg))
+	}
+}
+
+var (
+	lfByte    = []byte{'\n'}
+	crByte    = []byte{'\r'}
+	crlfBytes = []byte{'\r', '\n'}
+)
+
+// updatePositionWalk is XmlUpdatePosition as C writes it.
+func updatePositionWalk(enc *encoding, data []byte, ptr, end int, pos *position) {
 	for hasChar(enc, ptr, end) {
 		bt := enc.byteTypeAt(data, ptr)
 		switch bt {

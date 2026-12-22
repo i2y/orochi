@@ -4,7 +4,7 @@ import "testing"
 
 // TestTokenizerIterRunning checks a readline, a warning and another thread
 // that take a token of a TokenizerIter while it is at work. It checks orochi's
-// own result: CPython 3.14.6 crashes in some of these programs.
+// own result: CPython 3.15.3 crashes in some of these programs.
 func TestTokenizerIterRunning(t *testing.T) {
 	stdout, stderr, status := runOrochi(`
 import _tokenize, threading, warnings

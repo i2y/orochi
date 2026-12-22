@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translate CPython 3.14.6's CJK codec mapping tables to Go.
+"""Translate CPython 3.15.3's CJK codec mapping tables to Go.
 
 This script parses the generated headers of Modules/cjkcodecs
 (mappings_jp.h, mappings_jisx0213_pair.h, mappings_kr.h, mappings_cn.h,
@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "third_party" / "cpython-src"
 CJK = "Modules/cjkcodecs"
 OUT = ROOT / "internal" / "vm"
-CPYTHON = "3.14.6"
+CPYTHON = "3.15.3"
 
 HEADERS = [
     "mappings_jp.h",

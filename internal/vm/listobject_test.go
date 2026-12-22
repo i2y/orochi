@@ -8,7 +8,7 @@ import (
 )
 
 // The differential tests of listobject.go run the same operations in
-// CPython 3.14 (runCPython) and in orochi, through setDiff of
+// CPython 3.15 (runCPython) and in orochi, through setDiff of
 // setobject_test.go, and compare what they print: the repr of each result,
 // or the type and message of the exception it raises. The sorts log every
 // comparison their keys make, so that the tests check timsort's order of

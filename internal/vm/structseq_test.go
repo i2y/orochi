@@ -73,7 +73,6 @@ func TestStructSeq(t *testing.T) {
 		}},
 		{"hash(sys.int_info) == hash(tuple(sys.int_info))", func() Value { return hashEq(attr("int_info"), tuple(attr("int_info"))) }},
 		{"sys.version_info.__reduce__()", func() Value { return callMethod(ts, attr("version_info"), "__reduce__", nil) }},
-		{"sys.flags.__reduce__()", func() Value { return callMethod(ts, attr("flags"), "__reduce__", nil) }},
 		{"sys.flags[17]", func() Value { return item(attr("flags"), MakeInt(17)) }},
 		{"sys.flags[18]", func() Value { return item(attr("flags"), MakeInt(18)) }},
 		{"sys.flags.gil", func() Value { return attrOf(ts, attr("flags"), "gil") }},
@@ -121,7 +120,6 @@ func TestStructSeq(t *testing.T) {
 		{"type(sys.flags)", func() Value { return typ("flags") }},
 		{"sorted(type(sys.version_info).__dict__)", func() Value { return sorted(attrOf(ts, typ("version_info"), "__dict__")) }},
 		{"sorted(type(sys.hash_info).__dict__)", func() Value { return sorted(attrOf(ts, typ("hash_info"), "__dict__")) }},
-		{"sorted(type(sys.flags).__dict__)", func() Value { return sorted(attrOf(ts, typ("flags"), "__dict__")) }},
 		{"type(sys.hash_info).__new__.__doc__", func() Value { return attrOf(ts, attrOf(ts, typ("hash_info"), "__new__"), "__doc__") }},
 		{"type(sys.flags).__flags__ & (1 << 9)", func() Value { // Py_TPFLAGS_BASETYPE
 			return PyNumber_And(ts, attrOf(ts, typ("flags"), "__flags__"), MakeInt(1<<9))
@@ -134,6 +132,16 @@ func TestStructSeq(t *testing.T) {
 		{"sys.int_info.str_digits_check_threshold", func() Value { return attrOf(ts, attr("int_info"), "str_digits_check_threshold") }},
 		{"sys.hash_info.modulus", func() Value { return attrOf(ts, attr("hash_info"), "modulus") }},
 		{"sys.thread_info.version", func() Value { return attrOf(ts, attr("thread_info"), "version") }},
+	})
+
+	// sys.flags of 3.15 has lazy_imports as a name-only field, which its
+	// reduce and type dictionary show. The reduce embeds the runtime's
+	// flag values, among them utf8_mode, which is on by default in both.
+	compareWithCPython(t, ts, "", []exprCase{
+		{"sys.flags.__reduce__()", func() Value { return callMethod(ts, attr("flags"), "__reduce__", nil) }},
+	})
+	compareWithCPython(t, ts, "", []exprCase{
+		{"sorted(type(sys.flags).__dict__)", func() Value { return sorted(attrOf(ts, typ("flags"), "__dict__")) }},
 	})
 }
 
@@ -156,7 +164,7 @@ s = S((1, 2)); s.__class__ = R; print(type(s).__name__, s)
 import datetime
 class Z(datetime.tzinfo): __slots__ = ()
 class Y: __slots__ = ()
-show(setattr, Z(), '__class__', Y)
+z = Z(); z.__class__ = Y; print(type(z).__name__)
 time.struct_time.__new__ = os.terminal_size.__new__ = lambda cls, *args: None
 show(tuple.__new__, os.terminal_size, (1,)); show(tuple.__new__, time.struct_time, (1,))
 `, `__class__ assignment: 'os.terminal_size' object layout differs from 'S'
@@ -165,7 +173,7 @@ __class__ assignment: 'os.terminal_size' object layout differs from 'posix.uname
 __class__ assignment: 'posix.uname_result' object layout differs from 'os.terminal_size'
 __class__ assignment: 'S' object layout differs from 'os.terminal_size'
 R (1, 2)
-__class__ assignment: 'Y' object layout differs from 'Z'
+Y
 tuple.__new__(os.terminal_size) is not safe, use os.terminal_size.__new__()
 tuple.__new__(time.struct_time) is not safe, use time.struct_time.__new__()
 `)

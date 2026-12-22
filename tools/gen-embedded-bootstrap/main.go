@@ -69,7 +69,9 @@ func main() {
 	config.UseHashSeed = 1
 	config.HashSeed = 0
 	config.ModuleSearchPathsSet = 1
-	config.ModuleSearchPaths = []string{filepath.Join(root, "third_party", "cpython-src", "Lib")}
+	// The tree of third_party/cpython-src is the one being ported to, which the
+	// runtime does not yet start with; boot with the embedded library instead.
+	config.ModuleSearchPaths = []string{filepath.Join(root, "stdlib", "lib")}
 	ts, status := vm.Py_InitializeFromConfig(&config)
 	if status.ErrMsg != "" {
 		fmt.Fprintf(os.Stderr, "gen-embedded-bootstrap: initialization: %s: %s\n", status.Func, status.ErrMsg)

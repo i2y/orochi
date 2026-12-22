@@ -11,8 +11,9 @@ import re
 import sys
 from pathlib import Path
 
-CPYTHON = "3.14.6"
+CPYTHON = "3.15.3"
 OPCODE_COUNT = 267
+VALID_COUNT = 245
 DEOPT_COUNT = 256
 PSEUDO_COUNT = 11
 
@@ -105,9 +106,30 @@ def parse_metadata(text, opcode_ids):
         if op not in opcode_ids:
             fail(f"opcode metadata: unknown opcode {op}")
         entries.append((op, valid, fmt.strip(), flags.strip()))
-    if len(entries) != 238:
-        fail(f"opcode metadata: got {len(entries)} entries, want 238")
+    if len(entries) != VALID_COUNT:
+        fail(f"opcode metadata: got {len(entries)} entries, want {VALID_COUNT}")
     return entries
+
+
+def parse_formats(text):
+    """Return the names and values of enum InstructionFormat."""
+    body = section(text, "enum InstructionFormat")
+    formats = [(name, int(value)) for name, value in
+               re.findall(r"^\s*(INSTR_FMT_\w+)\s*=\s*(\d+),?\s*$", body, re.M)]
+    if len(formats) != len(body.strip().splitlines()):
+        fail("cannot read every instruction format")
+    return formats
+
+
+def parse_flags(text):
+    """Return the names and values of the HAS_*_FLAG macros."""
+    flags = [(name, int(value)) for name, value in
+             re.findall(r"^#define (HAS_\w+_FLAG) \((\d+)\)\s*$", text, re.M)]
+    if [value for _, value in flags] != [1 << i for i in range(len(flags))]:
+        fail("the flags are not consecutive bits")
+    if len(flags) > 32:
+        fail(f"{len(flags)} flags do not fit in a uint32")
+    return flags
 
 
 def parse_simple_array(text, marker, want, what):
@@ -121,7 +143,7 @@ def parse_simple_array(text, marker, want, what):
 
 
 def parse_opnames(text, opcode_ids):
-    entries = parse_simple_array(text, "_PyOpcode_OpName[267] =", 238, "opcode names")
+    entries = parse_simple_array(text, "_PyOpcode_OpName[267] =", VALID_COUNT, "opcode names")
     out = []
     for op, value in entries:
         if op not in opcode_ids:
@@ -174,7 +196,7 @@ def generate(cpython_src):
     pushed = parse_returns(metadata_text, "_PyOpcode_num_pushed", opcode_ids)
     metadata = parse_metadata(metadata_text, opcode_ids)
     opnames = parse_opnames(metadata_text, opcode_ids)
-    caches = parse_simple_array(metadata_text, "_PyOpcode_Caches[256] =", 19, "caches")
+    caches = parse_simple_array(metadata_text, "_PyOpcode_Caches[256] =", 22, "caches")
     deopt = parse_simple_array(metadata_text, "_PyOpcode_Deopt[256] =", 256, "deopt")
     pseudos = parse_pseudo_targets(metadata_text, opcode_ids)
 
@@ -202,25 +224,13 @@ def generate(cpython_src):
 
     w("// The instruction formats of pycore_opcode_metadata.h.\n")
     w("const (\n")
-    for name, value in [
-        ("INSTR_FMT_IB", 1), ("INSTR_FMT_IBC", 2), ("INSTR_FMT_IBC00", 3),
-        ("INSTR_FMT_IBC000", 4), ("INSTR_FMT_IBC0000", 5), ("INSTR_FMT_IBC00000000", 6),
-        ("INSTR_FMT_IX", 7), ("INSTR_FMT_IXC", 8), ("INSTR_FMT_IXC00", 9),
-        ("INSTR_FMT_IXC000", 10), ("INSTR_FMT_IXC0000", 11),
-    ]:
+    for name, value in parse_formats(metadata_text):
         w(f"\t{name} = {value}\n")
     w(")\n\n")
 
     w("// The flags of struct opcode_metadata.\n")
     w("const (\n")
-    for name, value in [
-        ("HAS_ARG_FLAG", 1), ("HAS_CONST_FLAG", 2), ("HAS_NAME_FLAG", 4),
-        ("HAS_JUMP_FLAG", 8), ("HAS_FREE_FLAG", 16), ("HAS_LOCAL_FLAG", 32),
-        ("HAS_EVAL_BREAK_FLAG", 64), ("HAS_DEOPT_FLAG", 128), ("HAS_ERROR_FLAG", 256),
-        ("HAS_ESCAPES_FLAG", 512), ("HAS_EXIT_FLAG", 1024), ("HAS_PURE_FLAG", 2048),
-        ("HAS_PASSTHROUGH_FLAG", 4096), ("HAS_OPARG_AND_1_FLAG", 8192),
-        ("HAS_ERROR_NO_POP_FLAG", 16384), ("HAS_NO_SAVE_IP_FLAG", 32768),
-    ]:
+    for name, value in parse_flags(metadata_text):
         w(f"\t{name} = {value}\n")
     w(")\n\n")
 
@@ -228,7 +238,7 @@ def generate(cpython_src):
     w("type opcode_metadata struct {\n")
     w("\tvalidEntry  bool\n")
     w("\tinstrFormat int\n")
-    w("\tflags       uint16\n")
+    w("\tflags       uint32\n")
     w("}\n\n")
 
     w("// _PyOpcode_opcode_metadata is the metadata of every valid opcode.\n")

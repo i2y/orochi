@@ -1,7 +1,7 @@
 package vm
 
 // Tests of heapqmodule.go: Python programs that use the _heapq module run
-// with orochi and with CPython 3.14 (checkRandBisectHeapqProgram, in
+// with orochi and with CPython 3.15 (checkRandBisectHeapqProgram, in
 // randommodule_test.go), whose outputs must be the same.
 
 import "testing"

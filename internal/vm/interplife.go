@@ -1,5 +1,5 @@
 // The order between the threads that use an interpreter and the one that
-// ends it (orochi's). CPython 3.14.6 has none: it crashes when a thread ends
+// ends it (orochi's). CPython 3.15.3 has none: it crashes when a thread ends
 // an interpreter that another one is about to run code in (the conversion of
 // the arguments of concurrent.interpreters.Interpreter.call() can run Python
 // code that does so), when two threads end the same one, and when the

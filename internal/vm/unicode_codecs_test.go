@@ -111,7 +111,14 @@ func (ci *codecsInterp) run(t *testing.T, src string) (string, string, int) {
 // differences of their output and exit status.
 func checkCodecsProgramIn(t *testing.T, ci *codecsInterp, src string) {
 	t.Helper()
-	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
+	checkCodecsProgramInAs(t, ci, src, runCPythonFull)
+}
+
+// checkCodecsProgramInAs runs src in ci and with the CPython of run, and
+// reports the differences of their output and exit status.
+func checkCodecsProgramInAs(t *testing.T, ci *codecsInterp, src string, run func(testing.TB, string) (string, string, int)) {
+	t.Helper()
+	wantOut, wantErr, wantStatus := run(t, src)
 	gotOut, gotErr, gotStatus := ci.run(t, src)
 	if gotStatus != wantStatus {
 		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)

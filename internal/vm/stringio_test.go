@@ -3,7 +3,7 @@
 package vm
 
 // Differential tests of stringio.go and of the IncrementalNewlineDecoder
-// of textio.go: each program runs with orochi and with CPython 3.14
+// of textio.go: each program runs with orochi and with CPython 3.15
 // (ioCheckProgram), which must print the same. stringioPrelude adds
 // ashow(label, f), show() with ascii() in place of repr(), for text that
 // is not ASCII.
@@ -461,7 +461,7 @@ for name in ['getvalue', 'tell', 'read', 'readline', 'truncate', 'seek', 'write'
     show(name, lambda: (m.__doc__, m.__text_signature__))
 for name in ['closed', 'newlines', 'line_buffering']:
     show(name, lambda: (type(S.__dict__[name]).__name__, S.__dict__[name].__doc__))
-show('names', lambda: sorted(k for k in S.__dict__ if k != '__module__'))
+show('names', lambda: sorted(S.__dict__))
 show('mro', lambda: S.__mro__)
 show('sizes', lambda: (S.__basicsize__, S.__dictoffset__, S.__weakrefoffset__))
 show('init text signature', lambda: S.__init__.__text_signature__)
@@ -586,7 +586,6 @@ show('sizes', lambda: (D.__basicsize__, D.__dictoffset__, D.__weakrefoffset__))
 // which pack the pending CR into the flags of the state (parsed with the
 // 'K' format unit of PyArg_ParseTuple, which masks the flags to 64 bits).
 func TestIncrementalNewlineDecoderState(t *testing.T) {
-	textioRequireK(t)
 	checkStringIOProgram(t, stringioDecoderPrelude+`
 for translate in [True, False]:
     d = D(None, translate)

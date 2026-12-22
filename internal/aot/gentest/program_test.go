@@ -227,7 +227,8 @@ func TestProgramPicked(t *testing.T) {
 	}
 	want := []string{"__main__|main=main.py", "back=back.py", "cyc_a=cyc_a.py", "geom=geom.py", "geom2=geom2.py", "kern=kern.py",
 		"rejects=rejects.py", "twin_a=twin_a.py", "twin_b=twin_b.py", "pkg=pkg/__init__.py", "pkg.sub=pkg/sub/__init__.py",
-		"pkg.sub.deep=pkg/sub/deep.py", "arith=arith.py", "cyc_b=cyc_b.py", "pkg.impl=pkg/impl.py"}
+		"pkg.sub.deep=pkg/sub/deep.py", "arith=arith.py", "lzy=lzy.py", "cyc_b=cyc_b.py", "pkg.impl=pkg/impl.py",
+		"lzy_mod=lzy_mod.py", "lzy_bad=lzy_bad.py"}
 	if !slices.Equal(names, want) {
 		t.Errorf("modules %v, want %v", names, want)
 	}
@@ -275,6 +276,9 @@ func TestProgramDifferential(t *testing.T) {
 	var driver strings.Builder
 	driver.WriteString(diffPrelude)
 	for _, m := range prog.Modules {
+		if m.Path == "lzy_bad.py" {
+			continue // its import raises
+		}
 		for _, name := range m.Names {
 			fmt.Fprintf(&driver, "mod = sys.modules[%q]\nprint('module', %q)\n", name, name)
 			for _, fn := range m.Report.Accepted() {
@@ -284,17 +288,23 @@ func TestProgramDifferential(t *testing.T) {
 	}
 	out, c := progCompare(t, driver.String())
 	for _, m := range prog.Modules {
+		if m.Path == "lzy_bad.py" {
+			continue
+		}
 		for _, fn := range m.Report.Accepted() {
 			if i := progFuncIndex(t, m.Names[0]+"."+fn.QualName); c.entries[i] == 0 {
 				t.Errorf("the compiled code of %s.%s did not run", m.Names[0], fn.QualName)
 			}
 		}
 	}
-	// Nothing rebinds a name: no identity test of a global, an attribute
-	// or a callee stops. Nor does the work that a collection of Go's leaves
+	// Nothing rebinds a name, but for the lazy imports of lzy: no identity
+	// test of a global, an attribute or a callee stops. Nor does the work that a collection of Go's leaves
 	// to the eval breaker, such as the sweep of stale references in frames:
 	// compiled code does it at its checks and goes on.
 	for i, name := range c.names {
+		if strings.HasPrefix(name, "lzy.") {
+			continue
+		}
 		for _, k := range []aot.StopKind{aot.StopGlobal, aot.StopMathAttr, aot.StopModuleAttr, aot.StopCallee} {
 			if n := c.kinds[i][k]; n != 0 {
 				t.Errorf("%s stopped %d times with %s", name, n, k)
@@ -309,6 +319,56 @@ func TestProgramDifferential(t *testing.T) {
 		"  File \"<dir>/main.py\", line 58, in raises_across\n    return idiv(a, b) + 1\n",
 		"  File \"<dir>/arith.py\", line 13, in idiv\n    return a // b\n")
 	t.Logf("%d lines; %v", strings.Count(out, "\n"), c.total())
+}
+
+// TestProgramLazyImports checks compiled functions that read lazily
+// imported modules and names: the module runs at the first read of its
+// name, not before, in the call that reads it, which goes on in the
+// interpreter (StopGlobal); the next calls stay in compiled code; and an
+// import that fails raises at each call, with the interpreter's traceback.
+func TestProgramLazyImports(t *testing.T) {
+	out, c := progCompare(t, showPrelude+`
+import lzy
+
+def state(name):
+    print(name, type(vars(lzy)[name]).__name__, 'lzy_mod' in sys.modules, 'lzy_bad' in sys.modules)
+
+state('lzy_mod')
+state('lazy_twice')
+show('from', lambda: lzy.by_from(1))
+state('lazy_twice')
+state('lzy_mod')
+show('outer', lambda: lzy.outer(3))
+state('lzy_mod')
+show('attr', lambda: [lzy.by_attr(i) for i in range(20)][-1])
+show('from', lambda: [lzy.by_from(i) for i in range(20)][-1])
+show('loop', lambda: lzy.loop(100))
+state('math')
+show('math', lambda: lzy.by_math(4.0))
+state('math')
+show('math error', lambda: lzy.by_math(-1.0))
+show('fails', lambda: lzy.fails(1))
+state('lzy_bad')
+show('fails again', lambda: lzy.fails(1))
+`)
+	aotCheckOutput(t, out,
+		"lzy_mod lazy_import False False\nlazy_twice lazy_import False False\nlzy_mod runs\nfrom int 3\nlazy_twice function True False\n",
+		"lzy_mod lazy_import True False\nouter int 15\nlzy_mod module True False\nattr int 40\nfrom int 39\nloop int 5050\n",
+		"math lazy_import True False\nmath float 3.0\nmath module True False\n",
+		"lzy_bad runs\nfails raises ZeroDivisionError division by zero\n", "line 34, in fails\n    return lzy_bad.f(x) + 1\n           ^^^^^^^\n",
+		"lzy_bad lazy_import True False\nlzy_bad runs\nfails again raises ZeroDivisionError")
+	for _, tc := range []struct {
+		name          string
+		entries, stop int64
+	}{
+		{"lzy.by_from", 22, 1}, {"lzy.outer", 1, 0}, {"lzy.by_attr", 21, 1},
+		{"lzy.loop", 1, 0}, {"lzy.by_math", 2, 1}, {"lzy.fails", 2, 2},
+	} {
+		i := progFuncIndex(t, tc.name)
+		if c.entries[i] != tc.entries || c.kinds[i][aot.StopGlobal] != tc.stop {
+			t.Errorf("%s: %d entries, %d stops for a global, want %d and %d", tc.name, c.entries[i], c.kinds[i][aot.StopGlobal], tc.entries, tc.stop)
+		}
+	}
 }
 
 // TestProgramStops checks the stops of the attributes of modules: another

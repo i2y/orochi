@@ -10,7 +10,7 @@ import (
 )
 
 // close() of the connection or of the cursor in a callback of the call that uses it. The insert, executemany, executescript and parameters lines are those of
-// CPython 3.14.6 with an SQLite that checks its arguments. CPython crashes in some of the others, so the output is checked here: each call ends with the
+// CPython 3.15.3 with an SQLite that checks its arguments. CPython crashes in some of the others, so the output is checked here: each call ends with the
 // result it would have had, or says that the database is closed.
 func TestSQLiteCloseInsideCall(t *testing.T) {
 	stdout, stderr, status := runOrochi(`import sqlite3, threading, sys
@@ -114,6 +114,30 @@ print('done', unexpected)
 `)
 	if stdout != "done []\n" || status != 0 {
 		t.Errorf("status %d\n%s\n%s", status, stdout, stderr)
+	}
+}
+
+// TestSQLiteSettleClosedConnection: commit() waits for the mutex of the handle, and another thread can close the connection
+// meanwhile, while a cursor of it that the program dropped still has rows left.
+func TestSQLiteSettleClosedConnection(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `import sqlite3
+con = sqlite3.connect(":memory:")
+next(con.execute("select 1 union all select 2"))
+`); err != "" {
+		t.Fatal(err)
+	}
+	con := cast[sqliteConnection](g.get("con").O)
+	db := con.db
+	con.db = 0
+	open := sqliteSettleReads(g.ts, con)
+	con.db = db
+	if open || PyErr_Occurred(g.ts) == nil {
+		t.Error("a closed connection counts as open")
+	}
+	PyErr_Clear(g.ts)
+	if err := g.run(g.ts, "con.close()"); err != "" {
+		t.Error(err)
 	}
 }
 
@@ -247,7 +271,7 @@ func TestSQLiteWaitingCallsHoldDatabase(t *testing.T) {
 			{MlName: "users", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, con Value) Value {
 				return MakeInt(int64(sqliteConnectionCAST(con).users))
 			})},
-			{MlName: "uses", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, cur Value) Value {
+			{MlName: "stepping", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, cur Value) Value {
 				s := sqliteCursorCAST(cur).statement
 				return MakeInt(int64(s.users))
 			})},
@@ -285,7 +309,7 @@ check('autocommit', lambda con, blob, cur: setattr(con, 'autocommit', True))
 check('read', lambda con, blob, cur: blob.read(1))
 check('write', lambda con, blob, cur: blob.write(b'a'))
 check('blob close', lambda con, blob, cur: blob.close())
-check('reset', lambda con, blob, cur: cur.close(), uses)
+check('reset', lambda con, blob, cur: cur.close(), stepping)
 `, setup)
 	want := `in_transaction 1 [] 0 (2,)
 total_changes 1 [] 0 (2,)

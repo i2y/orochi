@@ -1,9 +1,10 @@
-// Translated from CPython 3.14.6 Python/codegen.c: statement code generation.
+// Translated from CPython 3.15.3 Python/codegen.c: statement code generation.
 
 package compiler
 
 import (
 	"math"
+	"slices"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
@@ -131,7 +132,11 @@ func (c *compiler) codegenStmtExpr(loc location, value ast.ExprTy) *pyerr.Except
 	}
 
 	r := c.u.regs.alloc()
-	return c.visitExpr(value, r)
+	if ex := c.visitExpr(value, r); ex != nil {
+		return ex
+	}
+	c.stackOps(noLocation, 1) // POP_TOP
+	return nil
 }
 
 // isInteractiveTopLevel is IS_INTERACTIVE_TOP_LEVEL: interactive input,
@@ -165,7 +170,10 @@ func (c *compiler) codegenStmt1(st ast.StmtTy) *pyerr.Exception {
 		if ex := c.visitExpr(x.Value, v); ex != nil {
 			return ex
 		}
-		for _, t := range x.Targets {
+		for i, t := range x.Targets {
+			if i < len(x.Targets)-1 {
+				c.stackOps(loc, 1) // COPY 1
+			}
 			if ex := c.codegenStoreTarget(t, v); ex != nil {
 				return ex
 			}
@@ -298,6 +306,14 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 	if !ok || len(tuple.Elts) != len(targets) {
 		return false, nil
 	}
+	if len(targets) > 3 && !slices.ContainsFunc(tuple.Elts, func(e ast.ExprTy) bool {
+		_, ok := e.(*ast.Constant)
+		return !ok
+	}) {
+		// optimize_basic_block leaves out the tuple for up to three
+		// targets; for more, the constants are folded into one.
+		return false, nil
+	}
 	for _, e := range tuple.Elts {
 		if _, starred := e.(*ast.Starred); starred {
 			return false, nil
@@ -323,42 +339,49 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 	if LOC(x.Targets[0]).EndLineno != assignLine {
 		fast = false
 	}
-	targetRegs := make([]int32, len(targets))
-	seenTargets := make(map[int32]bool)
-	for i, t := range targets {
+	seenTargets := make(map[string]bool)
+	for _, t := range targets {
 		n, ok := t.(*ast.Name)
 		if !ok {
 			fast = false
 			break
 		}
 		mangled := c.maybeMangle(string(n.Id))
-		var r int32
-		if c.inlineCompVar(mangled) {
-			r = c.hiddenFastReg(mangled)
-		} else {
-			optype, arg := c.nameScope(string(n.Id))
-			if optype != 0 {
-				fast = false
-				break
-			}
-			r = arg
-		}
-		if seenTargets[r] {
+		if seenTargets[mangled] || !c.inlineCompVar(mangled) && !c.fastLocal(mangled) {
 			fast = false
 			break
 		}
-		seenTargets[r] = true
-		targetRegs[i] = r
+		seenTargets[mangled] = true
+	}
+	// The registers of the targets are looked up after the elements that can
+	// bind names (assignment expressions and inlined comprehensions):
+	// co_varnames has the names in the order of their first use.
+	var targetRegs []int32
+	resolveTargets := func() {
+		if targetRegs != nil {
+			return
+		}
+		targetRegs = make([]int32, len(targets))
+		for i, t := range targets {
+			mangled := c.maybeMangle(string(t.(*ast.Name).Id))
+			if c.inlineCompVar(mangled) {
+				targetRegs[i] = c.hiddenFastReg(mangled)
+			} else {
+				targetRegs[i] = c.fastReg(mangled)
+			}
+		}
 	}
 
 	sourceRegs := make([]int32, len(targets))
 	direct := make([]bool, len(targets))
 	if fast {
 		for i, e := range tuple.Elts {
-			if _, ok := e.(*ast.Constant); ok {
+			if k, ok := e.(*ast.Constant); ok {
+				c.addConst(constFromPython(k.Value)) // in the order of C's LOAD_CONSTs
 				continue
 			}
-			if _, ok := e.(*ast.Name); ok {
+			if n, ok := e.(*ast.Name); ok {
+				c.nameScope(string(n.Id)) // its first use comes before those of the targets
 				laterConstants := true
 				for _, later := range tuple.Elts[i+1:] {
 					if _, ok := later.(*ast.Constant); !ok {
@@ -367,6 +390,7 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 					}
 				}
 				if laterConstants {
+					resolveTargets()
 					if ex := c.visitExpr(e, targetRegs[i]); ex != nil {
 						return true, ex
 					}
@@ -380,6 +404,7 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 			}
 			sourceRegs[i] = r
 		}
+		resolveTargets()
 	} else {
 		base := c.u.regs.allocRun(len(targets))
 		for i, e := range tuple.Elts {
@@ -422,6 +447,7 @@ func (c *compiler) codegenStoreTarget(t ast.ExprTy, value int32) *pyerr.Exceptio
 		c.storeName(loc, string(x.Id), value)
 		return nil
 	case *ast.Attribute:
+		c.maybeAddStaticAttributeToClass(x)
 		obj := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Value, obj); ex != nil {
 			return ex
@@ -466,7 +492,7 @@ func (c *compiler) codegenUnpack(elts []ast.ExprTy, loc location, value int32) *
 	for i, e := range elts {
 		if _, ok := e.(*ast.Starred); ok {
 			if star >= 0 {
-				return c.error(LOC(e), "multiple starred expressions in assignment")
+				return c.error(loc, "multiple starred expressions in assignment")
 			}
 			star = i
 		}
@@ -510,7 +536,7 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 	switch t := x.Target.(type) {
 	case *ast.Name:
 		loadTarget = func(r int32) *pyerr.Exception { c.loadName(LOC(t), string(t.Id), r); return nil }
-		storeTarget = func(r int32) *pyerr.Exception { c.storeName(loc, string(t.Id), r); return nil }
+		storeTarget = func(r int32) *pyerr.Exception { c.storeName(LOC(t), string(t.Id), r); return nil }
 	case *ast.Attribute:
 		obj := c.u.regs.alloc()
 		if ex := c.visitExpr(t.Value, obj); ex != nil {
@@ -538,7 +564,7 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 				return nil
 			}
 			storeTarget = func(r int32) *pyerr.Exception {
-				c.u.seq.emit(loc, bytecode.OpStoreSlice, 0, obj, base, r)
+				c.u.seq.emit(LOC(t), bytecode.OpStoreSlice, 0, obj, base, r)
 				return nil
 			}
 			break
@@ -550,8 +576,14 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 		if ex := c.visitExpr(t.Slice, sl); ex != nil {
 			return ex
 		}
-		loadTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(LOC(t), bytecode.OpGetItem, 0, r, obj, sl); return nil }
-		storeTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(loc, bytecode.OpStoreItem, 0, obj, sl, r); return nil }
+		loadTarget = func(r int32) *pyerr.Exception {
+			c.u.seq.emit(LOC(t), bytecode.OpGetItem, operandsReadAgain, r, obj, sl)
+			return nil
+		}
+		storeTarget = func(r int32) *pyerr.Exception {
+			c.u.seq.emit(LOC(t), bytecode.OpStoreItem, 0, obj, sl, r)
+			return nil
+		}
 	default:
 		return c.error(LOC(x.Target), "illegal expression for augmented assignment")
 	}
@@ -583,7 +615,7 @@ func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
 	// The else clause is outside the loop, so that break and continue there
 	// belong to an enclosing loop: codegen_while pops the block before it.
-	c.popFBlock(fblockWhileLoop, loop)
+	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	c.u.seq.useLabel(orelse)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
@@ -594,20 +626,29 @@ func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 
 func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	loc := LOC(x)
-	iter := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Iter, iter); ex != nil {
-		return ex
-	}
-	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
 	loop, end, elseStart := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 	if ex := c.pushFBlock(loc, fblockForLoop, loop, end, nil); ex != nil {
 		return ex
 	}
+	iter := c.u.regs.alloc()
 	c.currentFBlock().iterReg = iter
+	if ex := c.visitExpr(x.Iter, iter); ex != nil {
+		return ex
+	}
+
+	loc = LOC(x.Iter)
+	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
+
 	c.u.seq.useLabel(loop)
 	val := c.u.regs.alloc()
 	// Exhaustion enters the else clause; break jumps directly to end.
 	c.u.seq.emitJump(loc, bytecode.OpForIter, elseStart, val, iter)
+
+	/* Add NOP to ensure correct line tracing of multiline for statements.
+	 * It will be removed later if redundant.
+	 */
+	c.emitNop(LOC(x.Target))
+
 	if ex := c.codegenStoreTarget(x.Target, val); ex != nil {
 		return ex
 	}
@@ -615,10 +656,11 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
+	c.u.seq.useLabel(elseStart)
+	c.stackOps(noLocation, 2) // END_FOR, POP_ITER
 	// The else clause is outside the loop, so that break and continue there
 	// belong to an enclosing loop: codegen_for pops the block before it.
-	c.popFBlock(fblockForLoop, loop)
-	c.u.seq.useLabel(elseStart)
+	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
@@ -668,23 +710,33 @@ func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 		return c.error(LOC(x), "'return' outside function")
 	}
 	if x.Value != nil && c.u.ste.SteGenerator && c.u.ste.SteCoroutine {
-		return c.error(LOC(x.Value), "'return' with value in async generator")
+		return c.error(LOC(x), "'return' with value in async generator")
 	}
 	loc := LOC(x)
 	r := c.u.regs.alloc()
-	if x.Value != nil {
+	constant, isConstant := x.Value.(*ast.Constant)
+	preserveTos := x.Value != nil && !isConstant
+	if preserveTos {
 		if ex := c.visitExpr(x.Value, r); ex != nil {
 			return ex
 		}
-	} else {
-		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
-		c.emitLoadNone(loc, r)
+	} else if x.Value != nil {
+		/* Emit instruction with line number for return value */
+		loc = LOC(x.Value)
+		c.emitNop(loc)
+	}
+	if x.Value == nil || LOC(x.Value).Lineno != LOC(x).Lineno {
+		loc = LOC(x)
+		c.emitNop(loc)
 	}
 	end := c.u.seq.newLabel()
-	// A constant is loaded after the unwinding in C, which keeps no value.
-	_, isConst := x.Value.(*ast.Constant)
-	if ex := c.codegenUnwindFblockStack(&loc, x.Value != nil && !isConst, nil, end); ex != nil {
+	if ex := c.codegenUnwindFblockStack(&loc, preserveTos, nil, end); ex != nil {
 		return ex
+	}
+	if x.Value == nil {
+		c.emitLoadNone(loc, r)
+	} else if !preserveTos {
+		c.emitLoadConst(loc, r, constant.Value)
 	}
 	c.u.seq.emit(loc, bytecode.OpReturn, 0, r, 0, 0)
 	c.u.seq.useLabel(end)
@@ -734,22 +786,16 @@ func (c *compiler) codegenAssert(x *ast.Assert) *pyerr.Exception {
 		return ex
 	}
 	loc := LOC(x)
-	err := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, err, 0, 0)
-	base := c.u.regs.allocRun(3)
-	if err != base {
-		c.u.seq.emit(loc, bytecode.OpMove, 0, base, err, 0)
-	}
-	c.u.seq.emit(loc, bytecode.OpLoadNull, 0, base+1, 0, 0)
+	exc := c.u.regs.allocRun(3)
+	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, exc, 0, 0)
 	if x.Msg != nil {
-		if ex := c.visitExpr(x.Msg, base+2); ex != nil {
+		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, exc+1, 0, 0)
+		if ex := c.visitExpr(x.Msg, exc+2); ex != nil {
 			return ex
 		}
-		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 1)
-	} else {
-		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 0)
+		c.u.seq.emit(loc, bytecode.OpCall, 0, exc, exc, 1)
 	}
-	c.u.seq.emit(LOC(x.Test), bytecode.OpRaise, 0, base, -1, 0)
+	c.u.seq.emit(LOC(x.Test), bytecode.OpRaise, 0, exc, -1, 0)
 	c.u.seq.useLabel(end)
 	return nil
 }

@@ -25,5 +25,7 @@ for n in 2, 0, -1, 2**62:
     for args in L(['a']), T(['a']):
         step(os.execv, '/nonexistent', args)
         step(os.execve, '/nonexistent', args, {})
+        step(os.posix_spawn, '/nonexistent', args, {})
+        step(os.spawnv, os.P_WAIT, '/nonexistent', args)
 `)
 }

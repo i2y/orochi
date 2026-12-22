@@ -385,7 +385,7 @@ func sslX509GetExt(exts []sslX509Ext, oid string) (*sslX509Ext, int) {
 	return found, 0
 }
 
-// sslX509GetExtByOID is X509_get_ext_by_NID(x, nid, -1) >= 0.
+// sslX509HasExt is X509_get_ext_by_NID(x, nid, -1) >= 0.
 func sslX509HasExt(exts []sslX509Ext, oid string) bool {
 	for _, e := range exts {
 		if e.oid == oid {
@@ -2297,14 +2297,6 @@ func (x *sslX509) checkPurposeCRLSign(nonLeaf bool) int {
 		return 0
 	}
 	return 1
-}
-
-// sslX509CheckIssued is X509_check_issued.
-func sslX509CheckIssued(issuer, subject *sslX509) int {
-	if ret := sslX509LikelyIssued(issuer, subject); ret != X509_V_OK {
-		return ret
-	}
-	return sslX509SigningAllowed(issuer, subject)
 }
 
 // sslX509LikelyIssued is ossl_x509_likely_issued.

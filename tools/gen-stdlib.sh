@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy CPython 3.14.6's pure-Python standard library (the .py files of Lib/,
+# Copy CPython 3.15.3's pure-Python standard library (the .py files of Lib/,
 # without the test suites, idlelib, tkinter and turtledemo, and with the one
 # data file that ensurepip reads, its bundled pip wheel) from
 # third_party/cpython-src into stdlib/lib, with CPython's license, and write
@@ -14,7 +14,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=$root/third_party/cpython-src
 dest=$root/stdlib/lib
-if ! grep -Eq 'PY_VERSION[[:space:]]+"3\.14\.6"' "$src/Include/patchlevel.h"; then
+if ! grep -Eq 'PY_VERSION[[:space:]]+"3\.15\.3"' "$src/Include/patchlevel.h"; then
   echo "run tools/fetch-cpython.sh first" >&2; exit 1
 fi
 rm -rf "$dest"

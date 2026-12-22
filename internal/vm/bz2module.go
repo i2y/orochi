@@ -1,4 +1,4 @@
-// Translates Modules/_bz2module.c of CPython 3.14.6 with
+// Translates Modules/_bz2module.c of CPython 3.15.3 with
 // Modules/clinic/_bz2module.c.h: the built-in module _bz2 (BZ2Compressor
 // and BZ2Decompressor, which Lib/bz2.py uses), over internal/bzip2, a Go
 // translation of bzip2 1.0.8. The blocks output buffer of
@@ -20,12 +20,9 @@
 //     the chunks are formal only: they are the whole remaining input
 //     every time (and keep C's loop structure).
 //   - The types (_bz2.BZ2Compressor and _bz2.BZ2Decompressor) are static
-//     types (registerStaticType), shared by all interpreters, with
-//     CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE), sizes
-//     and docstrings, as zlibmodule.go's are; see its header. Their
-//     __flags__ lack Py_TPFLAGS_HEAPTYPE and have the static-builtin
-//     bits, and their __dict__ has no __module__ where CPython's heap
-//     types have one.
+//     types (registerStaticType), shared by all interpreters, with CPython's
+//     names, slots, flags, sizes and docstrings, as zlibmodule.go's are; see
+//     its header.
 //   - The lock of a compressor or decompressor object is a zlibLock
 //     (zlibmodule.go's translation of PyThread_type_lock). ACQUIRE_LOCK
 //     and RELEASE_LOCK are like zlibmodule.go's ENTER_ZLIB and
@@ -788,19 +785,24 @@ var BZ2Decompressor_members = []PyMemberDef{
 	{Name: "eof", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(_BZ2Decompressor_CAST(obj).eof != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: BZ2Decompressor_eof__doc__},
-	{Name: "unused_data", Get: func(ts *ThreadState, obj Value) Value {
-		v := _BZ2Decompressor_CAST(obj).unused_data
-		if v.IsNULL() {
-			PyErr_Format(ts, PyExc_AttributeError,
-				"'%.200s' object has no attribute '%s'",
-				Py_TYPE(obj).TpName, "unused_data")
-			return NULL
-		}
-		return v
-	}, Flags: Py_READONLY, ReadOnly: true, Doc: BZ2Decompressor_unused_data__doc__},
 	{Name: "needs_input", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(_BZ2Decompressor_CAST(obj).needs_input != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: BZ2Decompressor_needs_input_doc},
+}
+
+// BZ2Decompressor_unused_data_get is BZ2Decompressor_unused_data_get of
+// 3.15: empty bytes before the stream ends, the data after it once it does.
+func BZ2Decompressor_unused_data_get(ts *ThreadState, obj Value, closure any) Value {
+	self := _BZ2Decompressor_CAST(obj)
+	if self.eof == 0 {
+		return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
+	}
+	return self.unused_data
+}
+
+var BZ2Decompressor_getset = []PyGetSetDef{
+	{Name: "unused_data", Get: BZ2Decompressor_unused_data_get,
+		Doc: BZ2Decompressor_unused_data__doc__},
 }
 
 var BZ2Decompressor_methods = []PyMethodDef{
@@ -823,7 +825,7 @@ func _bz2_exec(ts *ThreadState, module Value) int {
 	return 0
 }
 
-// _bz2module is the definition of the _bz2 module. _bz2_traverse,
+// _bz2moduleDef is the definition of the _bz2 module. _bz2_traverse,
 // _bz2_clear and _bz2_free: orochi: left out (see the header).
 var _bz2moduleDef = PyModuleDef{
 	MName:  "_bz2",
@@ -840,7 +842,8 @@ func init() {
 	// bz2_compressor_type_slots and bz2_compressor_type_spec.
 	BZ2CompressorType = TypeObject{
 		TpName:      "_bz2.BZ2Compressor",
-		TpBasicsize: 112, // sizeof(BZ2Compressor)
+		specSlots:   true,
+		TpBasicsize: 104, // sizeof(BZ2Compressor)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: BZ2Compressor_methods,
 		TpNew:     _bz2_BZ2Compressor,
@@ -850,23 +853,23 @@ func init() {
 		// which prevents to create a subclass.
 		// So calling PyType_GetModuleState() in this file is always safe.
 		TpFlags: Py_TPFLAGS_DEFAULT |
-			Py_TPFLAGS_IMMUTABLETYPE |
-			Py_TPFLAGS_HAVE_GC,
+			Py_TPFLAGS_IMMUTABLETYPE,
 		layout: layoutOf[BZ2Compressor](0),
 	}
 
 	// bz2_decompressor_type_slots and bz2_decompressor_type_spec.
 	BZ2DecompressorType = TypeObject{
 		TpName:      "_bz2.BZ2Decompressor",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(BZ2Decompressor)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: BZ2Decompressor_methods,
 		TpMembers: BZ2Decompressor_members,
+		TpGetset:  BZ2Decompressor_getset,
 		TpNew:     _bz2_BZ2Decompressor,
 		TpDoc:     _bz2_BZ2Decompressor__doc__,
 		TpFlags: Py_TPFLAGS_DEFAULT |
-			Py_TPFLAGS_IMMUTABLETYPE |
-			Py_TPFLAGS_HAVE_GC,
+			Py_TPFLAGS_IMMUTABLETYPE,
 		layout: layoutOf[BZ2Decompressor](0),
 	}
 

@@ -1,4 +1,4 @@
-// Translates Python/hamt.c of CPython 3.14.6 with
+// Translates Python/hamt.c of CPython 3.15.3 with
 // Include/internal/pycore_hamt.h and the HAMT structs of
 // Include/internal/pycore_structs.h: the hash array mapped trie, the
 // immutable mapping that a context (context.go) keeps its variables in, its

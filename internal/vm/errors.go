@@ -1,4 +1,4 @@
-// Translates Python/errors.c of CPython 3.14.6: setting, testing and
+// Translates Python/errors.c of CPython 3.15.3: setting, testing and
 // clearing the exception of the thread state.
 
 package vm
@@ -196,13 +196,30 @@ func PyErr_GivenExceptionMatches(ts *ThreadState, err, exc Value) bool {
 		return false
 	}
 	if PyTuple_Check(exc) {
+		// orochi: _Py_ReachedRecursionLimitWithMargin(tstate, 2); the
+		// count stands in for the C stack depth (see
+		// _Py_EnterRecursiveCallTstate), so it goes down with each tuple.
+		if ts.cRecursionRemaining <= 2 {
+			excValue := PyErr_GetRaisedException(ts)
+			PyErr_SetString(ts, PyExc_RecursionError,
+				"maximum recursion depth exceeded while "+
+					"checking exception tuple")
+			PyErr_FormatUnraisable(ts, "Exception ignored while "+
+				"checking exception tuple")
+			PyErr_SetRaisedException(ts, excValue)
+			return false
+		}
+		res := false
+		ts.cRecursionRemaining--
 		for _, item := range asTuple(exc).ObItem {
 			// Note that this function is recursive.
 			if PyErr_GivenExceptionMatches(ts, err, item) {
-				return true
+				res = true
+				break
 			}
 		}
-		return false
+		ts.cRecursionRemaining++
+		return res
 	}
 	// err might be an instance, so check its class.
 	if PyExceptionInstance_Check(err) {
@@ -255,6 +272,11 @@ func _PyErr_ChainExceptions1(ts *ThreadState, exc Value) {
 // _PyErr_SetKeyError raises KeyError(arg), avoiding the interpretation of a
 // tuple as the arguments.
 func _PyErr_SetKeyError(ts *ThreadState, arg Value) {
+	// PyObject_CallOneArg() must not be called with an exception set,
+	// otherwise _Py_CheckFunctionResult() can fail if the function returned
+	// a result with an exception set.
+	PyErr_Clear(ts)
+
 	exc := PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), arg)
 	if exc.IsNULL() {
 		// caller will expect error to be set anyway
@@ -840,12 +862,12 @@ func PyErr_SetFromErrnoWithFilenameObject(ts *ThreadState, exc *TypeObject, errn
 }
 
 // PyErr_SetFromErrnoWithFilename raises exc for errno with the file name
-// filename ("" for none: C's NULL). It returns NULL. orochi: the name is
-// generalized UTF-8, as the file system's names decode to str.
+// filename ("" for none: C's NULL), which it decodes as os.fsdecode does. It
+// returns NULL.
 func PyErr_SetFromErrnoWithFilename(ts *ThreadState, exc *TypeObject, errno int, filename string) Value {
 	var name Value
 	if filename != "" {
-		name = PyUnicode_FromString(filename)
+		name = PyUnicode_DecodeFSDefault(ts, filename)
 		if name.IsNULL() {
 			return NULL
 		}

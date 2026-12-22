@@ -241,7 +241,7 @@ func TestImpFrozenCode(t *testing.T) {
 }
 
 // TestImpBuiltin compares is_builtin, create_builtin and exec_builtin with
-// CPython's.
+// CPython 3.15's.
 func TestImpBuiltin(t *testing.T) {
 	ts, imp := newImpTestState(t)
 	var cases []exprCase
@@ -293,6 +293,8 @@ func TestImpBuiltin(t *testing.T) {
 			return impCall(ts, imp, "_override_multi_interp_extensions_check", []Value{ustr("x")})
 		}},
 	)
+	// 3.15 raises ModuleNotFoundError for a name that is not a built-in
+	// module, where 3.14 gave None: compare with 3.15.
 	compareWithCPython(t, ts, impSetup, cases)
 }
 
@@ -366,6 +368,7 @@ var impMethodNames = []string{
 	"get_frozen_object", "is_frozen_package", "create_builtin", "init_frozen", "is_builtin",
 	"is_frozen", "_frozen_module_names", "_override_frozen_modules_for_tests",
 	"_override_multi_interp_extensions_check", "exec_builtin", "_fix_co_filename", "source_hash",
+	"_set_lazy_attributes",
 }
 
 // TestImpModuleAttributes compares the attributes of _imp and the docs and
@@ -389,6 +392,8 @@ func TestImpModuleAttributes(t *testing.T) {
 			}})
 		}
 	}
+	// The oracle is CPython 3.15, whose _imp._set_lazy_attributes is in the
+	// surface.
 	compareWithCPython(t, ts, impSetup, cases)
 
 	// orochi: there is no dynamic loading (see impmodule.go).
@@ -411,14 +416,14 @@ func TestImpMagicNumber(t *testing.T) {
 	n := PyLong_AsLong(ts, tok)
 	var b [4]byte
 	binary.LittleEndian.PutUint32(b[:], uint32(n))
-	if string(b[:]) != "\x8bw\r\n" {
-		t.Errorf("the magic number's bytes are %q, want %q", b[:], "\x8bw\r\n")
+	if string(b[:]) != "\x8cw\r\n" {
+		t.Errorf("the magic number's bytes are %q, want %q", b[:], "\x8cw\r\n")
 	}
 	if PyImport_GetMagicNumber() != n {
 		t.Errorf("PyImport_GetMagicNumber() = %#x, want %#x", PyImport_GetMagicNumber(), n)
 	}
-	if got := PyImport_GetMagicTag(); got != "orochi-314" {
-		t.Errorf("PyImport_GetMagicTag() = %q, want orochi-314", got)
+	if got := PyImport_GetMagicTag(); got != "orochi-315" {
+		t.Errorf("PyImport_GetMagicTag() = %q, want orochi-315", got)
 	}
 	out := strings.Fields(runCPython(t, "import _imp, sys\nprint(_imp.pyc_magic_number_token & 0xffff, sys.implementation.cache_tag)"))
 	cpy, err := strconv.Atoi(out[0])
@@ -426,7 +431,7 @@ func TestImpMagicNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	// CPython 3.n's numbers start with 2900+50n.
-	if cpy < 3600 || cpy >= 3650 || PYC_MAGIC_NUMBER < 30464 || PYC_MAGIC_NUMBER > 30719 {
+	if cpy < 3650 || cpy >= 3700 || PYC_MAGIC_NUMBER < 30464 || PYC_MAGIC_NUMBER > 30719 {
 		t.Errorf("magic numbers: CPython's %d, orochi's %d", cpy, PYC_MAGIC_NUMBER)
 	}
 	if out[1] == PyImport_GetMagicTag() {
@@ -698,7 +703,10 @@ func TestInittab(t *testing.T) {
 	// library (lib-dynload: math on macOS), which orochi links in. The one
 	// exception is the platform's sysconfig data module: CPython generates
 	// it as a Python file while building, but orochi has no CPython build
-	// tree and deliberately builds the same module in (sysconfigdata_unix.go).
+	// tree and deliberately builds the same module in (sysconfigdata_unix.go),
+	// and _missing_stdlib_info, which CPython's build also writes as a Python
+	// file (missing_stdlib_info.go).
+	// The comparison is with CPython 3.15, which orochi's table follows.
 	cpy := runCPython(t, "import sys, importlib.machinery, importlib.util\n"+
 		"for n in "+pyStrList(got)+":\n"+
 		"    spec = n not in sys.builtin_module_names and importlib.util.find_spec(n)\n"+
@@ -712,6 +720,9 @@ func TestInittab(t *testing.T) {
 	for _, n := range got {
 		if n == sysconfigdataName {
 			sysconfigdataSeen = true
+			continue
+		}
+		if n == "_missing_stdlib_info" {
 			continue
 		}
 		if !cmodule[n] {
@@ -880,53 +891,6 @@ func impPyList(names []string) string {
 
 /* The import system, end to end. */
 
-// importTestThread is the source of a stand-in for the _thread module,
-// which importlib._bootstrap needs and orochi does not have yet: locks
-// for one thread.
-const importTestThread = `
-class LockType:
-    def __init__(self):
-        self._locked = False
-    def acquire(self, blocking=True, timeout=-1):
-        if self._locked:
-            if not blocking:
-                return False
-            raise RuntimeError('the stand-in lock would block')
-        self._locked = True
-        return True
-    def release(self):
-        if not self._locked:
-            raise RuntimeError('release unlocked lock')
-        self._locked = False
-    def locked(self):
-        return self._locked
-    def __enter__(self):
-        return self.acquire()
-    def __exit__(self, *args):
-        self.release()
-
-class RLock:
-    def __init__(self):
-        self._count = 0
-    def acquire(self, blocking=True, timeout=-1):
-        self._count += 1
-        return True
-    def release(self):
-        if not self._count:
-            raise RuntimeError('cannot release un-acquired lock')
-        self._count -= 1
-    def __enter__(self):
-        return self.acquire()
-    def __exit__(self, *args):
-        self.release()
-
-def allocate_lock():
-    return LockType()
-
-def get_ident():
-    return 1
-`
-
 // impEndToEnd is an interpreter set up for the end-to-end import tests and
 // its standard streams.
 type impEndToEnd struct {
@@ -949,7 +913,7 @@ func impStartInterpreter(t *testing.T) *impEndToEnd {
 	// The importers of files need the standard library on sys.path: the
 	// importlib package is a source file of Lib/ (CPython freezes only
 	// importlib._bootstrap, _bootstrap_external, util and machinery).
-	lib, err := filepath.Abs(filepath.Join("..", "..", "third_party", "cpython-src", "Lib"))
+	lib, err := filepath.Abs(filepath.Join("..", "..", "stdlib", "lib"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -967,59 +931,9 @@ func impStartInterpreter(t *testing.T) *impEndToEnd {
 	return it
 }
 
-// newImportTest starts an interpreter as the start-up does and installs
-// importlib's importers of built-in and frozen modules in it
-// (_PyImport_InitCore), and with external those of the file system
-// (_PyImport_InitExternal). It skips the test when the import system
-// cannot be set up yet, saying why.
-// orochi: the start-up (pylifecycle.go) does not install importlib yet,
-// and the _thread module that importlib._bootstrap needs does not exist:
-// sys.modules gets a stand-in written in Python (importTestThread).
-func newImportTest(t *testing.T, external bool) *impEndToEnd {
-	t.Helper()
-	it := impStartInterpreter(t)
-	ts := it.ts
-	if _PyImport_IsInitialized(ts.interp) && ts.interp.importlib.IsNULL() {
-		var have bool
-		for _, e := range INITTAB(ts) {
-			have = have || e.name == "_thread"
-		}
-		if !have {
-			mod := PyImport_AddModuleRef(ts, "_thread")
-			d := PyModule_GetDict(ts, mod)
-			if mod.IsNULL() || PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
-				PyRun_StringFlags(ts, []byte(importTestThread), Py_file_input, d, d, nil).IsNULL() {
-				t.Fatalf("the _thread stand-in: %s", formatExceptionForPanic(ts))
-			}
-		}
-		sysmod := mustOK(t, ts, PyImport_GetModule(ts, ustr("sys")))
-		var status PyStatus
-		if p := impCatchPanic(func() { status = _PyImport_InitCore(ts, sysmod, 1) }); p != "" {
-			t.Skipf("importlib cannot be installed yet: %s", p)
-		}
-		if _PyStatus_EXCEPTION(status) {
-			t.Skipf("importlib cannot be installed yet (%s): %s", status.ErrMsg, formatExceptionForPanic(ts))
-		}
-	}
-	if external {
-		var v Value
-		if PyObject_GetOptionalAttrString(ts, impExternalModule(ts), "PathFinder", &v) <= 0 {
-			var status PyStatus
-			if p := impCatchPanic(func() { status = _PyImport_InitExternal(ts) }); p != "" {
-				t.Skipf("the external importers cannot be installed yet: %s", p)
-			}
-			if _PyStatus_EXCEPTION(status) {
-				it.flush()
-				t.Skipf("the external importers cannot be installed yet (%s):\n%s", status.ErrMsg, it.stderr.String())
-			}
-		}
-	}
-	return it
-}
-
 // impCatchPanic runs f and returns "" or, when f panics, the panic and the
 // function of orochi where it happened, so that a fault of the
-// interpreter fails or skips one test instead of ending the test binary.
+// interpreter fails one test instead of ending the test binary.
 func impCatchPanic(f func()) (p string) {
 	defer func() {
 		r := recover()
@@ -1043,59 +957,10 @@ func impCatchPanic(f func()) (p string) {
 	return ""
 }
 
-// impExternalModule returns importlib._bootstrap_external if it is
-// imported, else None.
-func impExternalModule(ts *ThreadState) Value {
-	var m Value
-	if PyMapping_GetOptionalItem(ts, _PyImport_GetModules(ts.interp), ustr("_frozen_importlib_external"), &m) <= 0 {
-		PyErr_Clear(ts)
-		return Py_None
-	}
-	return m
-}
-
-// flush flushes sys.stdout and sys.stderr.
-func (it *impEndToEnd) flush() {
-	PyErr_Clear(it.ts)
-	PyRun_SimpleStringFlags(it.ts, []byte("import sys\nsys.stdout.flush()\nsys.stderr.flush()\n"), nil)
-}
-
-// run runs src in __main__ and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test and stops
-// it.
-func (it *impEndToEnd) run(t *testing.T, src string) (string, string) {
-	t.Helper()
-	it.stdout.Reset()
-	it.stderr.Reset()
-	if p := impCatchPanic(func() { PyRun_SimpleStringFlags(it.ts, []byte(src), nil) }); p != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", p, it.stdout.String(), it.stderr.String())
-	}
-	it.flush()
-	return it.stdout.String(), it.stderr.String()
-}
-
-// checkImportProgram runs src in a new interpreter of newImportTest (with
-// the external importers when external is true) and with CPython, and
-// reports the differences of their output.
-func checkImportProgram(t *testing.T, external bool, src string) {
-	t.Helper()
-	it := newImportTest(t, external)
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := it.run(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
 // importShow is the start of the import programs: the functions they
 // print errors and tracebacks with.
-// orochi: sys._stdlib_dir is None (there is no standard library
-// directory yet), so that FrozenImporter gives the frozen modules no
-// __file__ (CPython's _resolve_filename); the programs set it to None for
-// CPython too, which then has none either.
+// sys._stdlib_dir is None, so that FrozenImporter gives the frozen modules
+// no __file__ (_resolve_filename), whose directory differs.
 const importShow = `import sys
 sys._stdlib_dir = None
 def show(f):
@@ -1118,7 +983,7 @@ def frames(e):
 // TestImportBuiltinAndFrozen compares imports of built-in and frozen
 // modules with CPython's.
 func TestImportBuiltinAndFrozen(t *testing.T) {
-	checkImportProgram(t, false, importShow+`
+	checkSameAsCPython(t, importShow+`
 import _imp, gc, _weakref, _warnings, builtins
 for m in (_imp, gc, _weakref, _warnings, sys, builtins):
     s = m.__spec__
@@ -1129,7 +994,7 @@ import gc as b
 print(a is b, a is gc)
 print([type(f).__name__ if not isinstance(f, type) else f.__name__ for f in sys.meta_path[:2]])
 `)
-	checkImportProgram(t, false, importShow+`
+	checkSameAsCPython(t, importShow+`
 import __hello__
 __hello__.main()
 import __phello__.spam, __phello__.ham.eggs
@@ -1150,7 +1015,7 @@ for name in ('__hello__', '__phello__', '__phello__.spam', '__phello__.ham', '__
 // TestImportErrors compares the errors of imports with CPython's: their
 // types, messages and attributes, and the frames left in their tracebacks.
 func TestImportErrors(t *testing.T) {
-	checkImportProgram(t, false, importShow+`
+	checkSameAsCPython(t, importShow+`
 show(lambda: __import__('nonexistent'))
 show(lambda: __import__('__phello__.nonexistent'))
 show(lambda: __import__('__hello__.x'))
@@ -1171,7 +1036,7 @@ show(lambda: exec('from .. import x', {'__name__': 'a.b', '__package__': 'a'}))
 show(lambda: exec('from .x import y', {'__name__': '__main__'}))
 show(lambda: exec('import __phello__.nonexistent.deeper', {}))
 `)
-	checkImportProgram(t, false, importShow+`
+	checkSameAsCPython(t, importShow+`
 try:
     import __phello__.nonexistent
 except ImportError as e:
@@ -1245,7 +1110,7 @@ except ZeroDivisionError as e:
 import os
 print(sorted(n for n in os.listdir(` + impQuote(dir) + `) if n == '__pycache__'))
 `
-	checkImportProgram(t, true, src)
+	checkSameAsCPython(t, src)
 }
 
 // pyStrList returns the Python list display of the strings names.
@@ -1305,4 +1170,22 @@ func TestImpFrozenOrochi(t *testing.T) {
 			t.Errorf("override %d: _frozen_module_names() lacks orochi.install: %s", override, names)
 		}
 	}
+}
+
+// TestPyImport_ImportNull checks that PyImport_Import(NULL) raises the
+// SystemError of Py_BuildValue, and keeps an exception that is set already.
+func TestPyImport_ImportNull(t *testing.T) {
+	ts, _ := newImpTestState(t)
+	if r := PyImport_Import(ts, NULL); !r.IsNULL() {
+		t.Fatal("PyImport_Import(NULL) returned a value")
+	}
+	if !PyErr_ExceptionMatches(ts, PyExc_SystemError) {
+		t.Error("PyImport_Import(NULL) did not raise SystemError")
+	}
+	PyErr_Clear(ts)
+	PyErr_SetString(ts, PyExc_KeyError, "first")
+	if r := PyImport_Import(ts, NULL); !r.IsNULL() || !PyErr_ExceptionMatches(ts, PyExc_KeyError) {
+		t.Error("PyImport_Import(NULL) replaced the exception that was set")
+	}
+	PyErr_Clear(ts)
 }

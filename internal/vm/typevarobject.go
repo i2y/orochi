@@ -1,5 +1,5 @@
 // Translates Objects/typevarobject.c and Objects/clinic/typevarobject.c.h
-// of CPython 3.14.6: TypeVar, ParamSpec, ParamSpecArgs, ParamSpecKwargs,
+// of CPython 3.15.3: TypeVar, ParamSpec, ParamSpecArgs, ParamSpecKwargs,
 // TypeVarTuple, TypeAliasType and Generic of the typing module, the
 // NoDefault marker, the _ConstEvaluator of the evaluate_* attributes,
 // _Py_typing_type_repr (which the reprs of GenericAlias and Union use), and
@@ -12,26 +12,23 @@
 // PyObject_GC_New is PyType_GenericAlloc. The types that CPython makes for
 // each interpreter with PyType_FromSpec (Generic, TypeVar, TypeVarTuple,
 // ParamSpec, ParamSpecArgs, ParamSpecKwargs and _ConstEvaluator, which
-// Interpreter.cachedObjects holds) are made by
-// typevarobject_type_from_spec, a translation of the steps of
-// PyType_FromMetaclass that their specs take; a spec's slots are a
-// function that sets them on the new type. The managed dict and the
-// managed list of weak references of TypeVar, ParamSpec and TypeVarTuple
-// (Py_TPFLAGS_MANAGED_DICT, Py_TPFLAGS_MANAGED_WEAKREF), which CPython keeps
-// before the object, are fields of their structs, and the weak references
-// of ParamSpecArgs and ParamSpecKwargs too. The docs that Argument Clinic
-// generates for the __new__ of the types (typevar_new__doc__ and the like)
-// are left out: CPython does not use them either (the types have docs of
-// their own). call_typing_func_object is unionobject.go's (unionobject.c
-// has the same function); type_check and make_union are
-// typevarobject_type_check and typevarobject_make_union here, as
-// unionobject.go has different functions of these names.
+// Interpreter.cachedObjects holds) are made by PyType_FromModuleAndSpec.
+// The managed dict and the managed list of weak references of TypeVar,
+// ParamSpec and TypeVarTuple (Py_TPFLAGS_MANAGED_DICT,
+// Py_TPFLAGS_MANAGED_WEAKREF), which CPython keeps before the object, are
+// fields of their structs, and the weak references of ParamSpecArgs and
+// ParamSpecKwargs too. The docs that Argument Clinic generates for the
+// __new__ of the types (typevar_new__doc__ and the like) are left out:
+// CPython does not use them either (the types have docs of their own).
+// call_typing_func_object is unionobject.go's (unionobject.c has the same
+// function); type_check and make_union are typevarobject_type_check and
+// typevarobject_make_union here, as unionobject.go has different functions
+// of these names.
 
 package vm
 
 import (
 	"math"
-	"strings"
 	"unsafe"
 )
 
@@ -68,8 +65,12 @@ type typevarobject struct {
 type typevartupleobject struct {
 	Object
 	name            Value
+	bound           Value
 	defaultValue    Value
 	evaluateDefault Value
+	covariant       bool
+	contravariant   bool
+	inferVariance   bool
 
 	// orochi: the managed dict and the managed list of weak references.
 	dict        *DictObject
@@ -96,6 +97,7 @@ type paramspecobject struct {
 type typealiasobject struct {
 	Object
 	name         Value
+	qualname     Value
 	typeParams   Value
 	computeValue Value
 	value        Value
@@ -126,6 +128,13 @@ type _Py_interp_cached_objects struct {
 	paramspecargsType   *TypeObject
 	paramspeckwargsType *TypeObject
 	constevaluatorType  *TypeObject
+
+	// dictDescriptor and weakrefDescriptor are the shared __dict__ and
+	// __weakref__ descriptors of the classes of the interpreter
+	// (CPython's interp->cached_objects.dict_descriptor and
+	// .weakref_descriptor).
+	dictDescriptor    Value
+	weakrefDescriptor Value
 }
 
 /* The parsing of the arguments that Argument Clinic generates
@@ -453,14 +462,14 @@ func paramspec_has_default(ts *ThreadState, self Value) Value {
 }
 
 var typevartuple_parser = _PyArg_Parser{
-	keywords: []string{"name", "default"},
+	keywords: []string{"name", "bound", "covariant", "contravariant", "infer_variance", "default"},
 	fname:    "typevartuple",
 }
 
 // typevartuple is TypeVarTuple.__new__: the parsing of its arguments.
 func typevartuple(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
 	return_value := NULL
-	var argsbuf [2]Value
+	var argsbuf [6]Value
 	var fastargs []Value
 	nargs := PyTuple_GET_SIZE(args)
 	nkwargs := 0
@@ -469,6 +478,10 @@ func typevartuple(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *D
 	}
 	noptargs := nargs + nkwargs - 1
 	var name Value
+	bound := Py_None
+	covariant := 0
+	contravariant := 0
+	infer_variance := 0
 	default_value := Py_NoDefault
 
 	fastargs = _PyArg_UnpackKeywords(ts, args.ObItem, nargs, kwargs, nil, &typevartuple_parser,
@@ -484,9 +497,46 @@ func typevartuple(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *D
 	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	default_value = fastargs[1]
+	if !fastargs[1].IsNULL() {
+		bound = fastargs[1]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !fastargs[2].IsNULL() {
+		covariant = PyObject_IsTrue(ts, fastargs[2])
+		if covariant < 0 {
+			goto exit
+		}
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !fastargs[3].IsNULL() {
+		contravariant = PyObject_IsTrue(ts, fastargs[3])
+		if contravariant < 0 {
+			goto exit
+		}
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !fastargs[4].IsNULL() {
+		infer_variance = PyObject_IsTrue(ts, fastargs[4])
+		if infer_variance < 0 {
+			goto exit
+		}
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	default_value = fastargs[5]
 skip_optional_kwonly:
-	return_value = typevartuple_impl(ts, typ, name, default_value)
+	return_value = typevartuple_impl(ts, typ, name, bound, covariant, contravariant, infer_variance, default_value)
 
 exit:
 	return return_value
@@ -553,14 +603,14 @@ func typealias_reduce(ts *ThreadState, self Value) Value {
 }
 
 var typealias_new_parser = _PyArg_Parser{
-	keywords: []string{"name", "value", "type_params"},
+	keywords: []string{"name", "value", "type_params", "qualname"},
 	fname:    "typealias",
 }
 
 // typealias_new is TypeAliasType.__new__: the parsing of its arguments.
 func typealias_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
 	return_value := NULL
-	var argsbuf [3]Value
+	var argsbuf [4]Value
 	var fastargs []Value
 	nargs := PyTuple_GET_SIZE(args)
 	nkwargs := 0
@@ -571,6 +621,7 @@ func typealias_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *
 	var name Value
 	var value Value
 	type_params := NULL
+	qualname := NULL
 
 	fastargs = _PyArg_UnpackKeywords(ts, args.ObItem, nargs, kwargs, nil, &typealias_new_parser,
 		/*minpos*/ 2 /*maxpos*/, 2 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
@@ -586,9 +637,16 @@ func typealias_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwargs *
 	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	type_params = fastargs[2]
+	if !fastargs[2].IsNULL() {
+		type_params = fastargs[2]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	qualname = fastargs[3]
 skip_optional_kwonly:
-	return_value = typealias_new_impl(ts, typ, name, value, type_params)
+	return_value = typealias_new_impl(ts, typ, name, value, type_params, qualname)
 
 exit:
 	return return_value
@@ -726,10 +784,10 @@ const constevaluator_doc = "_ConstEvaluator()\n" +
 	"\n" +
 	"Internal type for implementing evaluation functions."
 
-var constevaluator_spec typevarobject_type_spec
+var constevaluator_spec PyType_Spec
 
 func init() {
-	constevaluator_spec = typevarobject_type_spec{
+	constevaluator_spec = PyType_Spec{
 		name:      "_typing._ConstEvaluator",
 		basicsize: 24, // sizeof(constevaluatorobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1283,10 +1341,10 @@ const typevar_doc = "Type variable.\n" +
 	"created type variables are invariant. See PEP 484 and PEP 695 for more\n" +
 	"details.\n"
 
-var typevar_spec typevarobject_type_spec
+var typevar_spec PyType_Spec
 
 func init() {
-	typevar_spec = typevarobject_type_spec{
+	typevar_spec = PyType_Spec{
 		name:      "typing.TypeVar",
 		basicsize: 80, // sizeof(typevarobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1386,10 +1444,10 @@ const paramspecargs_doc = "The args for a ParamSpec object.\n" +
 	"This type is meant for runtime introspection and has no special meaning\n" +
 	"to static type checkers.\n"
 
-var paramspecargs_spec typevarobject_type_spec
+var paramspecargs_spec PyType_Spec
 
 func init() {
-	paramspecargs_spec = typevarobject_type_spec{
+	paramspecargs_spec = PyType_Spec{
 		name:      "typing.ParamSpecArgs",
 		basicsize: 24, // sizeof(paramspecattrobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1453,10 +1511,10 @@ const paramspeckwargs_doc = "The kwargs for a ParamSpec object.\n" +
 	"This type is meant for runtime introspection and has no special meaning\n" +
 	"to static type checkers.\n"
 
-var paramspeckwargs_spec typevarobject_type_spec
+var paramspeckwargs_spec PyType_Spec
 
 func init() {
-	paramspeckwargs_spec = typevarobject_type_spec{
+	paramspeckwargs_spec = PyType_Spec{
 		name:      "typing.ParamSpecKwargs",
 		basicsize: 24, // sizeof(paramspecattrobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1605,12 +1663,6 @@ func paramspec_new_impl(ts *ThreadState, typ *TypeObject, name, bound,
 		PyErr_SetString(ts, PyExc_ValueError, "Variance cannot be specified with infer_variance.")
 		return NULL
 	}
-	if !bound.IsNULL() {
-		bound = typevarobject_type_check(ts, bound, "Bound must be a type.")
-		if bound.IsNULL() {
-			return NULL
-		}
-	}
 	module := caller(ts)
 	if module.IsNULL() {
 		return NULL
@@ -1746,10 +1798,10 @@ const paramspec_doc = "Parameter specification variable.\n" +
 	"Note that only parameter specification variables defined in the global\n" +
 	"scope can be pickled.\n"
 
-var paramspec_spec typevarobject_type_spec
+var paramspec_spec PyType_Spec
 
 func init() {
-	paramspec_spec = typevarobject_type_spec{
+	paramspec_spec = PyType_Spec{
 		name:      "typing.ParamSpec",
 		basicsize: 56, // sizeof(paramspecobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1782,14 +1834,50 @@ func unpack_iter(ts *ThreadState, self Value) Value {
 
 func typevartuple_repr(ts *ThreadState, self Value) Value {
 	tvt := cast[typevartupleobject](self.O)
-	return tvt.name
+
+	if tvt.inferVariance {
+		return tvt.name
+	}
+
+	var variance byte
+	if tvt.covariant {
+		variance = '+'
+	} else if tvt.contravariant {
+		variance = '-'
+	} else {
+		variance = '~'
+	}
+	return PyUnicode_FromFormat(ts, "%c%U", variance, tvt.name)
 }
 
 var typevartuple_members = []PyMemberDef{
 	readonlyMember(objectMember[typevartupleobject]("__name__", func(tvt *typevartupleobject) *Value { return &tvt.name }, "")),
+	readonlyMember(objectMember[typevartupleobject]("__bound__", func(tvt *typevartupleobject) *Value { return &tvt.bound }, "")),
+	// Py_T_BOOL
+	{Name: "__covariant__",
+		Get: func(ts *ThreadState, obj Value) Value {
+			return PyBool_FromLong(cast[typevartupleobject](obj.O).covariant)
+		},
+		Flags:    Py_READONLY,
+		ReadOnly: true},
+	// Py_T_BOOL
+	{Name: "__contravariant__",
+		Get: func(ts *ThreadState, obj Value) Value {
+			return PyBool_FromLong(cast[typevartupleobject](obj.O).contravariant)
+		},
+		Flags:    Py_READONLY,
+		ReadOnly: true},
+	// Py_T_BOOL
+	{Name: "__infer_variance__",
+		Get: func(ts *ThreadState, obj Value) Value {
+			return PyBool_FromLong(cast[typevartupleobject](obj.O).inferVariance)
+		},
+		Flags:    Py_READONLY,
+		ReadOnly: true},
 }
 
-func typevartuple_alloc(ts *ThreadState, name, module, default_value Value) *typevartupleobject {
+func typevartuple_alloc(ts *ThreadState, name, bound, default_value Value,
+	covariant, contravariant, infer_variance bool, module Value) *typevartupleobject {
 	tp := ts.interp.cachedObjects.typevartupleType
 	o := PyType_GenericAlloc(ts, tp, 0)
 	if o.IsNULL() {
@@ -1797,6 +1885,10 @@ func typevartuple_alloc(ts *ThreadState, name, module, default_value Value) *typ
 	}
 	tvt := cast[typevartupleobject](o.O)
 	tvt.name = name
+	tvt.bound = bound
+	tvt.covariant = covariant
+	tvt.contravariant = contravariant
+	tvt.inferVariance = infer_variance
 	tvt.defaultValue = default_value
 	tvt.evaluateDefault = NULL
 	if !module.IsNULL() {
@@ -1813,18 +1905,31 @@ typevartuple.__new__
 
     name: object(subclass_of="&PyUnicode_Type")
     *
+    bound: object = None
+    covariant: bool = False
+    contravariant: bool = False
+    infer_variance: bool = False
     default as default_value: object(c_default="&_Py_NoDefaultStruct") = typing.NoDefault
 
 Create a new TypeVarTuple with the given name.
 [clinic start generated code]*/
 
-func typevartuple_impl(ts *ThreadState, typ *TypeObject, name,
-	default_value Value) Value {
+func typevartuple_impl(ts *ThreadState, typ *TypeObject, name, bound Value,
+	covariant, contravariant, infer_variance int, default_value Value) Value {
+	if covariant != 0 && contravariant != 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "Bivariant types are not supported.")
+		return NULL
+	}
+	if infer_variance != 0 && (covariant != 0 || contravariant != 0) {
+		PyErr_SetString(ts, PyExc_ValueError, "Variance cannot be specified with infer_variance.")
+		return NULL
+	}
 	module := caller(ts)
 	if module.IsNULL() {
 		return NULL
 	}
-	result := valueOf(typevartuple_alloc(ts, name, module, default_value))
+	result := valueOf(typevartuple_alloc(ts, name, bound, default_value,
+		covariant != 0, contravariant != 0, infer_variance != 0, module))
 	return result
 }
 
@@ -1969,12 +2074,12 @@ const typevartuple_doc = "Type variable tuple. A specialized form of type variab
 	"Note that only TypeVarTuples defined in the global scope can be\n" +
 	"pickled.\n"
 
-var typevartuple_spec typevarobject_type_spec
+var typevartuple_spec PyType_Spec
 
 func init() {
-	typevartuple_spec = typevarobject_type_spec{
+	typevartuple_spec = PyType_Spec{
 		name:      "typing.TypeVarTuple",
-		basicsize: 40, // sizeof(typevartupleobject)
+		basicsize: 56, // sizeof(typevartupleobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_DICT |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_MANAGED_WEAKREF,
 		slots: func(t *TypeObject) {
@@ -2008,7 +2113,7 @@ func _Py_make_paramspec(ts *ThreadState, v Value) Value {
 // _Py_make_typevartuple makes the TypeVarTuple of a type parameter (the
 // intrinsic INTRINSIC_TYPEVARTUPLE).
 func _Py_make_typevartuple(ts *ThreadState, v Value) Value {
-	return valueOf(typevartuple_alloc(ts, v, NULL, NULL))
+	return valueOf(typevartuple_alloc(ts, v, NULL, NULL, false, false, true, NULL))
 }
 
 func get_type_param_default(ts *ThreadState, typeparam Value) Value {
@@ -2039,11 +2144,12 @@ func typealias_get_value(ts *ThreadState, ta *typealiasobject) Value {
 
 func typealias_repr(ts *ThreadState, self Value) Value {
 	ta := cast[typealiasobject](self.O)
-	return ta.name
+	return ta.qualname
 }
 
 var typealias_members = []PyMemberDef{
 	readonlyMember(objectMember[typealiasobject]("__name__", func(ta *typealiasobject) *Value { return &ta.name }, "")),
+	readonlyMember(objectMember[typealiasobject]("__qualname__", func(ta *typealiasobject) *Value { return &ta.qualname }, "")),
 }
 
 func typealias_value(ts *ThreadState, self Value, closure any) Value {
@@ -2092,12 +2198,20 @@ func typealias_module(ts *ThreadState, self Value, closure any) Value {
 	return Py_None
 }
 
+// typealias_set_module is the setter of __module__ (typealias_set_module
+// of typevarobject.c); deletion stores NULL.
+func typealias_set_module(ts *ThreadState, self, value Value, closure any) int {
+	ta := cast[typealiasobject](self.O)
+	ta.module = value
+	return 0
+}
+
 var typealias_getset = []PyGetSetDef{
 	{Name: "__parameters__", Get: typealias_parameters},
 	{Name: "__type_params__", Get: typealias_type_params},
 	{Name: "__value__", Get: typealias_value},
 	{Name: "evaluate_value", Get: typealias_evaluate_value},
-	{Name: "__module__", Get: typealias_module},
+	{Name: "__module__", Get: typealias_module, Set: typealias_set_module},
 }
 
 func typealias_check_type_params(ts *ThreadState, type_params Value, err *int) Value {
@@ -2140,7 +2254,7 @@ func typealias_check_type_params(ts *ThreadState, type_params Value, err *int) V
 	return type_params
 }
 
-func typelias_convert_type_params(type_params Value) Value {
+func typealias_convert_type_params(type_params Value) Value {
 	if type_params.IsNULL() ||
 		Is(type_params, Py_None) ||
 		(PyTuple_Check(type_params) && PyTuple_GET_SIZE(asTuple(type_params)) == 0) {
@@ -2150,7 +2264,7 @@ func typelias_convert_type_params(type_params Value) Value {
 	}
 }
 
-func typealias_alloc(ts *ThreadState, name, type_params, compute_value,
+func typealias_alloc(ts *ThreadState, name, qualname, type_params, compute_value,
 	value, module Value) *typealiasobject {
 	o := PyType_GenericAlloc(ts, &_PyTypeAlias_Type, 0)
 	if o.IsNULL() {
@@ -2158,6 +2272,7 @@ func typealias_alloc(ts *ThreadState, name, type_params, compute_value,
 	}
 	ta := cast[typealiasobject](o.O)
 	ta.name = name
+	ta.qualname = qualname
 	ta.typeParams = type_params
 	ta.computeValue = compute_value
 	ta.value = value
@@ -2197,13 +2312,14 @@ typealias.__new__ as typealias_new
     name: object(subclass_of="&PyUnicode_Type")
     value: object
     *
-    type_params: object = NULL
+    type_params: object(c_default="NULL") = ()
+    qualname: object(c_default="NULL") = None
 
 Create a TypeAliasType.
 [clinic start generated code]*/
 
 func typealias_new_impl(ts *ThreadState, typ *TypeObject, name, value,
-	type_params Value) Value {
+	type_params, qualname Value) Value {
 	if !type_params.IsNULL() && !PyTuple_Check(type_params) {
 		PyErr_SetString(ts, PyExc_TypeError, "type_params must be a tuple")
 		return NULL
@@ -2215,11 +2331,21 @@ func typealias_new_impl(ts *ThreadState, typ *TypeObject, name, value,
 		return NULL
 	}
 
+	if qualname.IsNULL() || Is(qualname, Py_None) {
+		// If qualname was not set directly, we use name instead.
+		qualname = name
+	} else {
+		if !PyUnicode_Check(qualname) {
+			PyErr_SetString(ts, PyExc_TypeError, "qualname must be a string")
+			return NULL
+		}
+	}
+
 	module := caller(ts)
 	if module.IsNULL() {
 		return NULL
 	}
-	ta := valueOf(typealias_alloc(ts, name, checked_params, NULL, value,
+	ta := valueOf(typealias_alloc(ts, name, qualname, checked_params, NULL, value,
 		module))
 	return ta
 }
@@ -2236,7 +2362,9 @@ const typealias_doc = "Type alias.\n" +
 	"At runtime, Alias is an instance of TypeAliasType. The __name__\n" +
 	"attribute holds the name of the type alias. The value of the type alias\n" +
 	"is stored in the __value__ attribute. It is evaluated lazily, so the\n" +
-	"value is computed only if the attribute is accessed.\n" +
+	"value is computed only if the attribute is accessed. The __module__\n" +
+	"attribute holds the name of the module in which the type alias was\n" +
+	"defined; it can be assigned to.\n" +
 	"\n" +
 	"Type aliases can also be generic::\n" +
 	"\n" +
@@ -2253,7 +2381,7 @@ var _PyTypeAlias_Type TypeObject
 func init() {
 	_PyTypeAlias_Type = TypeObject{
 		TpName:      "typing.TypeAliasType",
-		TpBasicsize: 56, // sizeof(typealiasobject)
+		TpBasicsize: 64, // sizeof(typealiasobject)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC,
 		TpDoc:       typealias_doc,
 		TpMembers:   typealias_members,
@@ -2280,9 +2408,10 @@ func init() {
 // INTRINSIC_TYPEALIAS).
 func _Py_make_typealias(ts *ThreadState, args Value) Value {
 	name := PyTuple_GET_ITEM(asTuple(args), 0)
-	type_params := typelias_convert_type_params(PyTuple_GET_ITEM(asTuple(args), 1))
+	type_params := typealias_convert_type_params(PyTuple_GET_ITEM(asTuple(args), 1))
 	compute_value := PyTuple_GET_ITEM(asTuple(args), 2)
-	return valueOf(typealias_alloc(ts, name, type_params, compute_value, NULL, NULL))
+	qualname := asFunction(compute_value).funcCode.coQualname.value()
+	return valueOf(typealias_alloc(ts, name, qualname, type_params, compute_value, NULL, NULL))
 }
 
 const generic_doc = "Abstract base class for generic types.\n" +
@@ -2310,8 +2439,9 @@ const generic_doc = "Abstract base class for generic types.\n" +
 const generic_class_getitem_doc = "Parameterizes a generic class.\n" +
 	"\n" +
 	"At least, parameterizing a generic class is the *main* thing this\n" +
-	"method does. For example, for some generic class `Foo`, this is called\n" +
-	"when we do `Foo[int]` - there, with `cls=Foo` and `params=int`.\n" +
+	"method does.  For example, for some generic class `Foo`, this is\n" +
+	"called when we do `Foo[int]` - there, with `cls=Foo` and\n" +
+	"`params=int`.\n" +
 	"\n" +
 	"However, note that this method is also called when defining generic\n" +
 	"classes in the first place with `class Foo[T]: ...`.\n"
@@ -2384,10 +2514,10 @@ var generic_methods = []PyMethodDef{
 		MlDoc:   "Function to initialize subclasses."},
 }
 
-var generic_spec typevarobject_type_spec
+var generic_spec PyType_Spec
 
 func init() {
-	generic_spec = typevarobject_type_spec{
+	generic_spec = PyType_Spec{
 		name:      "typing.Generic",
 		basicsize: 16, // sizeof(PyObject)
 		flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
@@ -2400,142 +2530,10 @@ func init() {
 	}
 }
 
-// typevarobject_type_spec is the PyType_Spec of a type that
-// _Py_initialize_generic makes. orochi: slots sets the slots of the spec
-// (C's PyType_Slot array, without Py_tp_dealloc, Py_tp_alloc, Py_tp_free,
-// Py_tp_traverse and Py_tp_clear) on the new type, and layout says how
-// Go lays out its instances (nil: as its base's); no spec has an itemsize.
-type typevarobject_type_spec struct {
-	name      string
-	basicsize int
-	flags     uint64
-	slots     func(t *TypeObject)
-	layout    *layout
-}
-
-// typevarobject_type_from_spec returns the heap type of spec, as
-// PyType_FromSpec(spec) does. orochi: it translates the steps of
-// PyType_FromMetaclass (Objects/typeobject.c) that the specs of this file
-// take: no metaclass, module or bases are given, no slot gives the bases
-// (so the only base is object), and no member sets a special offset
-// (__weaklistoffset__, __dictoffset__, __vectorcalloffset__).
-// check_basicsize_includes_size_and_offsets is left out: the layout, not
-// the basicsize, says how Go lays out the instances.
-func typevarobject_type_from_spec(ts *ThreadState, spec *typevarobject_type_spec) *TypeObject {
-	// Prepare the type name and qualname
-	s := spec.name
-	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-		s = spec.name[i+1:]
-	}
-	ht_name := asStr(PyUnicode_FromString(s))
-
-	// Get a tuple of bases.
-	// orochi: get_bases_tuple(NULL, spec): (object,).
-	bases := asTuple(PyTuple_Pack(typeValue(&PyBaseObject_Type)))
-
-	// If this is an immutable type, check if all bases are also immutable,
-	// and (for now) fire a deprecation warning if not.
-	// orochi: object, the only base, is immutable.
-
-	// Calculate the metaclass
-	// orochi: type, which is a subclass of type with type's tp_new.
-	metaclass := _PyType_CalculateMetaclass(ts, &PyType_Type, bases)
-	if metaclass == nil {
-		return nil
-	}
-
-	// Calculate best base, and check that all bases are type objects
-	base := best_base(ts, bases)
-	if base == nil {
-		return nil
-	}
-
-	// Calculate sizes
-	basicsize := spec.basicsize
-	if basicsize == 0 {
-		// Inherit
-		basicsize = base.TpBasicsize
-	}
-	itemsize := 0
-
-	// Allocate the new type
-	//
-	// orochi: with no room for the members, which the type holds in
-	// TpMembers.
-	resValue := PyType_GenericAlloc(ts, metaclass, 0)
-	if resValue.IsNULL() {
-		return nil
-	}
-	typ := asType(resValue)
-
-	// The flags must be initialized early, before the GC traverses us
-	typ.TpFlags = spec.flags | Py_TPFLAGS_HEAPTYPE
-	typ.HtModule = NULL
-
-	// Set slots we have prepared
-	typ.TpBase = base
-	typ.TpBases = bases
-	typ.HtQualname = ht_name
-	typ.HtName = ht_name
-	typ.TpName = spec.name
-
-	// Copy the sizes
-	typ.TpBasicsize = basicsize
-	typ.TpItemsize = itemsize
-
-	// Copy all the ordinary slots
-	//
-	// orochi: the members are not copied: the PyMemberDefs of orochi's
-	// types are never written to.
-	spec.slots(typ)
-	typ.layout = spec.layout
-
-	// Set up offsets
-	typ.TpWeaklistoffset = 0
-	typ.TpDictoffset = 0
-
-	// Ready the type (which includes inheritance).
-	//
-	// After this call we should generally only touch up what's
-	// accessible to Python code, like __dict__.
-	if PyType_Ready(ts, typ) < 0 {
-		return nil
-	}
-
-	dict := lookup_tp_dict(ts, typ)
-	if typ.TpDoc != "" {
-		__doc__ := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
-		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), __doc__) < 0 {
-			return nil
-		}
-	}
-
-	// Set type.__module__
-	r := PyDict_Contains(ts, dict.value(), _Py_ID.__module__.value())
-	if r < 0 {
-		return nil
-	}
-	if r == 0 {
-		if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-			modname := PyUnicode_FromString(spec.name[:i])
-			if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), modname) != 0 {
-				return nil
-			}
-		} else {
-			if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-				"builtin type %.200s has no __module__ attribute", spec.name) != 0 {
-				return nil
-			}
-		}
-	}
-
-	return typ
-}
-
 // _Py_initialize_generic makes the types of interp's cachedObjects.
 func _Py_initialize_generic(ts *ThreadState, interp *Interpreter) int {
-	MAKE_TYPE := func(spec *typevarobject_type_spec, type_ **TypeObject) int {
-		t := typevarobject_type_from_spec(ts, spec)
+	MAKE_TYPE := func(spec *PyType_Spec, type_ **TypeObject) int {
+		t := PyType_FromModuleAndSpec(ts, NULL, spec, nil)
 		if t == nil {
 			return -1
 		}

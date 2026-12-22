@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Parser/peg_api.c and the compiler-flag
+// Translated from CPython 3.15.3 Parser/peg_api.c and the compiler-flag
 // definitions of Include/cpython/compile.h.
 
 package parser
@@ -35,8 +35,8 @@ type PyCompilerFlags struct {
 }
 
 // PY_MINOR_VERSION is the minor version of the Python whose grammar the
-// parser translates, 3.14.
-const PY_MINOR_VERSION = 14
+// parser translates, 3.15.
+const PY_MINOR_VERSION = 15
 
 // ParserOptions carries what CPython reads from the interpreter state.
 type ParserOptions struct {
@@ -61,6 +61,11 @@ type ParserOptions struct {
 	// text comes from the tokenizer's buffers.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
 
+	// Normalize is a call of unicodedata.normalize("NFKC", id), of the
+	// attribute that the module has then: C imports it for the first
+	// identifier of a parse that is not ASCII. nil: the function itself.
+	Normalize func(id string) (string, *pyerr.Exception)
+
 	// Check is called once in 256 tokens. It returns the exception that ends
 	// the parse of a long source, which nothing else stops: the interrupt of
 	// the program or MemoryError. nil: no check.
@@ -77,6 +82,16 @@ type ParserOptions struct {
 	// interactive input of a file reads its lines (tokenizer.State
 	// PyOSReadline); PromptWriter is then not used.
 	PyOSReadline func(fp *bufio.Reader, prompt *string) ([]byte, bool)
+
+	// UcnhashCAPI is _PyUnicode_GetNameCAPI as the \N escape of a string
+	// calls it: it imports the unicodedata module the first time, and
+	// returns the UnicodeError that the decoder raises when that fails. The
+	// names themselves are read from pyunicode. nil: no import.
+	UcnhashCAPI func() *pyerr.Exception
+
+	// Module is tok->module of CPython 3.15: the module object that warning
+	// attribution receives. It is opaque to this package.
+	Module any
 }
 
 func applyParserOptions(p *Parser, opts *ParserOptions) {
@@ -84,10 +99,15 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 		return
 	}
 	p.Tok.Warn = opts.Warn
+	if opts.Module != nil {
+		p.Tok.Module = opts.Module
+	}
 	p.Tok.Codecs = opts.Codecs
 	p.ProgramText = opts.ProgramText
 	p.ParseInt = opts.ParseInt
 	p.Check = opts.Check
+	p.UcnhashCAPI = opts.UcnhashCAPI
+	p.Normalize = opts.Normalize
 	if opts.PromptWriter != nil {
 		p.Tok.PromptWriter = opts.PromptWriter
 	}
@@ -102,8 +122,7 @@ func tokenizerInitFailed(tok *tokenizer.State, filename string) *pyerr.Exception
 	if tok.Err == nil {
 		return nil
 	}
-	p := &Parser{Tok: tok}
-	_PyPegen_raise_tokenizer_init_error(p, filename)
+	tokenizer.RaiseInitError(tok, filename)
 	return tok.Err
 }
 
@@ -130,6 +149,7 @@ func _PyPegen_run_parser_from_string(str []byte, startRule int, filename string,
 		tok = tokenizer.FromString(str, execInput != 0, false, codecs)
 	}
 	tok.Filename = filename
+	tok.FilenameSet = true
 	if exc := tokenizerInitFailed(tok, filename); exc != nil {
 		return nil, exc
 	}
@@ -167,6 +187,8 @@ func _PyPegen_run_parser_from_file_pointer(fp io.Reader, startRule int, filename
 		tok.FpInteractive = 1
 	}
 	tok.Filename = filename
+	tok.FilenameSet = true
+	tok.Module = "__main__"
 	if exc := tokenizerInitFailed(tok, filename); exc != nil {
 		return nil, exc
 	}

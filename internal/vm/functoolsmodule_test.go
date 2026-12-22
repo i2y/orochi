@@ -1,103 +1,18 @@
 package vm
 
 // Tests of functoolsmodule.go: Python programs that use the _functools
-// module run with orochi and with CPython 3.14, whose outputs must be the
+// module run with orochi and with CPython 3.15, whose outputs must be the
 // same. The runner (checkFunctoolsProgram) and the prelude
 // (functoolsPrelude) also serve the tests of operatormodule.go and
 // abcmodule.go.
 
-import (
-	"bytes"
-	"fmt"
-	"runtime/debug"
-	"strings"
-	"sync"
-	"testing"
-)
+import "testing"
 
-// functoolsStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports the modules that the
-// programs of these tests import.
-var functoolsStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _functools, _operator, _abc, _weakref, gc\n")
-	return status == 0
-})
-
-// checkFunctoolsProgram runs src, which imports _functools, _operator or
-// _abc, with orochi and with CPython 3.14 and fails the test when their
-// standard output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts the built-in modules _functools, _operator and _abc
-// in sys.modules itself, with _weakref and gc, which the programs use to
-// check weak references, and runs src as the -c command runs it; once the
-// start-up imports them, the test is checkSameAsCPython's.
+// checkFunctoolsProgram runs src, which imports _functools, _operator or _abc,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkFunctoolsProgram(t *testing.T, src string) {
 	t.Helper()
-	if functoolsStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runFunctoolsProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// runFunctoolsProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _functools, _operator, _abc, _weakref and gc (see
-// checkFunctoolsProgram), and returns what it wrote to the standard output
-// and error. A panic of the interpreter fails the test.
-func runFunctoolsProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{
-			{"_functools", PyInit__functools},
-			{"_operator", PyInit__operator},
-			{"_abc", PyInit__abc},
-			{"_weakref", PyInit__weakref},
-			{"gc", PyInit_gc},
-		} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // functoolsPrelude starts each program: mask(s) masks the addresses in
@@ -147,10 +62,7 @@ for tp in (partial, _PlaceholderType, _lru_cache_wrapper, KeyWrapper):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types (see functoolsmodule.go), whose
-    # dicts lack the __module__ of CPython's heap types and the slot
-    # wrappers of their Py_tp_getattro and Py_tp_setattro slots.
-    print(sorted(k for k in tp.__dict__ if k not in ('__doc__', '__module__', '__getattribute__', '__setattr__', '__delattr__')))
+    print(sorted(tp.__dict__))
 describe(_functools, ['reduce', 'cmp_to_key'])
 describe(partial, ['__reduce__', '__setstate__', '__class_getitem__', '__get__', '__call__', '__repr__', '__new__'])
 describe(_PlaceholderType, ['__reduce__', '__repr__', '__new__'])
@@ -596,6 +508,50 @@ for maxsize in (None, 1, 2):
     show('first', lambda: we(BadEq()) is not None)
     show('second', lambda: we(BadEq()))
     print(we.cache_info())
+`)
+}
+
+// TestFunctoolsPartialReentrantMutation compares calls of a partial whose
+// keyword merge runs Python code (the hash of a keyword) that changes the
+// partial: the call goes on with the function, arguments and keywords the
+// partial had when the call started, in the vectorcall path and in the
+// merge of duplicate keywords.
+func TestFunctoolsPartialReentrantMutation(t *testing.T) {
+	checkFunctoolsProgram(t, functoolsPrelude+`
+from _functools import partial, Placeholder as PH
+
+def old_function(*args, **kwargs):
+    return "old_function", args, kwargs
+
+def new_function(*args, **kwargs):
+    return "new_function", args, kwargs
+
+class EvilKey(str):
+    armed = False
+    target = None
+    def __hash__(self):
+        if EvilKey.armed:
+            EvilKey.armed = False
+            EvilKey.target.__setstate__((new_function, ("new_arg",), {"new_keyword": None}, None))
+        return str.__hash__(self)
+
+for extra in ({}, {"old_keyword": 1}):
+    g = EvilKey.target = partial(old_function, "old_arg", old_keyword=None)
+    kwargs = {EvilKey("evil_key"): None, **extra}
+    EvilKey.armed = True
+    print(g(**kwargs))
+    print(g())
+
+    g = EvilKey.target = partial(old_function, PH, "old_arg", old_keyword=None)
+    kwargs = {EvilKey("evil_key"): None, **extra}
+    EvilKey.armed = True
+    print(g("first", **kwargs))
+    show('missing', lambda: g())
+
+# keywords of the call and of the partial, merged and in order
+p = partial(old_function, 1, a=1, b=2)
+print(p(b=3, c=4), p(7, c=5, a=6))
+print(partial(old_function, a=1)(*range(20), **{"k%d" % i: i for i in range(20)}))
 `)
 }
 

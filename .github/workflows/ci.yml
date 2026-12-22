@@ -37,6 +37,12 @@ jobs:
             echo "GOOS=$goos"
             GOOS=$goos go vet ./...
           done
+      # The Go translations of CPython's test extension modules, which only a
+      # build with this tag has (docs/project/development.md).
+      - name: go vet and test of the testcapi build
+        run: |
+          go vet -tags testcapi ./internal/compiler ./internal/vm ./cmd/orochi
+          go test -tags testcapi -run 'Testcapi' ./internal/vm
       - name: Build the command for the targets the tests do not run on
         run: |
           for target in linux/arm64 darwin/amd64 windows/amd64; do
@@ -72,41 +78,35 @@ jobs:
           tools/fetch-bzip2-xz.sh
           tools/fetch-numpy.sh
       # The differential tests compare orochi with the CPython release it
-      # follows: on Linux, setup-python's build for Ubuntu 24.04; on macOS,
-      # one built as Homebrew's python@3.14 is, with the libraries whose
-      # results orochi's follow (tools/build-cpython.sh).
-      - if: runner.os == 'Linux'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        id: setup-python
-        with:
-          python-version: '3.14.6'
-      - if: runner.os == 'macOS'
-        name: Install the libraries of the CPython build
-        id: brew
+      # follows, built from its sources (tools/build-cpython.sh): on macOS as
+      # Homebrew's python@3.15 is, with the libraries whose results orochi's
+      # follow; on Linux with those of Ubuntu 24.04. setup-python's build for
+      # Ubuntu has no _decimal.
+      - name: Install the libraries of the CPython build
+        id: libraries
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
-          brew install mpdecimal openssl@3 pkgconf sqlite xz zstd
-          echo "versions=$(brew list --versions mpdecimal openssl@3 sqlite xz zstd | tr ' \n' '-_')" >> "$GITHUB_OUTPUT"
-      - if: runner.os == 'macOS'
-        name: Cache the CPython build
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install mpdecimal openssl@3 pkgconf sqlite xz zstd
+            echo "versions=$(brew list --versions mpdecimal openssl@3 sqlite xz zstd | tr ' \n' '-_')" >> "$GITHUB_OUTPUT"
+          else
+            packages="libbz2-dev libffi-dev liblzma-dev libncurses-dev libreadline-dev libsqlite3-dev libssl-dev libzstd-dev uuid-dev zlib1g-dev"
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential pkg-config $packages
+            echo "versions=$(dpkg-query -W $packages | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache the CPython build
         id: cpython-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cpython
-          key: cpython-${{ matrix.os }}-${{ hashFiles('tools/fetch-cpython.sh', 'tools/build-cpython.sh') }}-${{ steps.brew.outputs.versions }}
-      - if: runner.os == 'macOS' && steps.cpython-cache.outputs.cache-hit != 'true'
+          key: cpython-${{ matrix.os }}-${{ hashFiles('tools/fetch-cpython.sh', 'tools/build-cpython.sh') }}-${{ steps.libraries.outputs.versions }}
+      - if: steps.cpython-cache.outputs.cache-hit != 'true'
         name: Build CPython
         run: tools/build-cpython.sh "$RUNNER_TEMP/cpython"
       - name: Choose the reference CPython
-        env:
-          SETUP_PYTHON: ${{ steps.setup-python.outputs.python-path }}
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            echo "OROCHI_CPYTHON=$RUNNER_TEMP/cpython/bin/python3" >> "$GITHUB_ENV"
-          else
-            echo "OROCHI_CPYTHON=$SETUP_PYTHON" >> "$GITHUB_ENV"
-          fi
+        run: echo "OROCHI_CPYTHON=$RUNNER_TEMP/cpython/bin/python3" >> "$GITHUB_ENV"
       - name: go test
         run: go test -timeout 170m ./...

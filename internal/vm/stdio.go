@@ -4,7 +4,7 @@
 // over an io.BufferedReader or io.BufferedWriter over an io.FileIO that
 // create_stdio of Python/pylifecycle.c makes, as one object over a Go
 // io.Reader or io.Writer. Its methods translate those of
-// Modules/_io/textio.c of CPython 3.14.6 that the standard streams use,
+// Modules/_io/textio.c of CPython 3.15.3 that the standard streams use,
 // with what the buffered and raw layers below them do folded in.
 //
 // orochi: how the stand-in differs from CPython's streams:
@@ -29,10 +29,9 @@
 //     than os.DevNull (CPython asks the terminal driver with isatty(3),
 //     which other character devices answer no).
 //   - Lines are read with the encodings that PyUnicode_Decode knows
-//     (UTF-8, ASCII and Latin-1): the decoder of the stream's encoding is
-//     not an incremental decoder of the codec registry, which is not
-//     translated, but the stream decodes whole lines (or all that is
-//     left), so no character is split.
+//     (UTF-8, ASCII and Latin-1) rather than with an incremental decoder of
+//     the codec registry, which needs the import system: the stream decodes
+//     whole lines (or all that is left), so no character is split.
 
 package vm
 
@@ -959,6 +958,7 @@ func stdio_errors_get(ts *ThreadState, op Value, closure any) Value {
 func init() {
 	stdioTextStream_Type = TypeObject{
 		TpName:      "_io.TextIOWrapper",
+		specSlots:   true,
 		TpBasicsize: int(unsafe.Sizeof(stdioTextStream{})),
 		TpRepr:      stdio_repr,
 		TpGetattro:  PyObject_GenericGetAttr,

@@ -1204,6 +1204,44 @@ func (sb *Sandbox) Truncate(path string, length int64) error {
 	return sbRetry(func() error { return unix.Ftruncate(fd, length) })
 }
 
+// WithFile calls fn with a descriptor of the file of path in the sandbox,
+// for a function of os that has no form with a directory descriptor
+// (statvfs, pathconf, the extended attributes): follow is false
+// for a symbolic link itself. It is a Write entry when write is true, and
+// a Read entry when not. The descriptor is one that only names the file
+// where the system has such descriptors (O_PATH on linux); on darwin the
+// file is opened for reading, so one that the user cannot read is refused
+// (EACCES) here, and a socket too (EOPNOTSUPP), where the functions take
+// them by path.
+func (sb *Sandbox) WithFile(path string, follow, write bool, fn func(fd int) error) error {
+	const flags = unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOCTTY | unix.O_CLOEXEC | sbOpenLinkFlags
+	need := sbRead
+	if write {
+		need = sbWrite
+	} else if path == sandboxDevNull {
+		fd, err := sbOpenDevNull(unix.O_RDONLY|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return err
+		}
+		defer unix.Close(fd)
+		return fn(fd)
+	}
+	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, need); err != nil {
+			return err
+		}
+		if err := sbResolveLast(at, follow); err != nil {
+			return err
+		}
+		fd, err := sbOpenat(at.dirfd, at.name, flags, 0)
+		if err != nil {
+			return err
+		}
+		defer unix.Close(fd)
+		return fn(fd)
+	})
+}
+
 // CheckFdChange is the check of a change to the file of the descriptor fd
 // (fchmod, fchown, futimens, ftruncate): the file's current path must be
 // in a Write entry and name that file still. It fails when the path

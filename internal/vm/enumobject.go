@@ -1,5 +1,5 @@
 // Translates Objects/enumobject.c and Objects/clinic/enumobject.c.h of
-// CPython 3.14.6: enumerate and reversed.
+// CPython 3.15.3: enumerate and reversed.
 //
 // orochi: enumerate's en_result, the result tuple CPython reuses while
 // nothing else refers to it (_PyObject_IsUniquelyReferenced), is gone:
@@ -260,7 +260,7 @@ func _reversedobject_CAST(op Value) *reversedobject { return cast[reversedobject
 @classmethod
 reversed.__new__ as reversed_new
 
-    sequence as seq: object
+    object as seq: object
     /
 
 Return a reverse iterator over the values of the given sequence.
@@ -409,7 +409,7 @@ func reversed_setstate(ts *ThreadState, op, state Value) Value {
 
 // orochi: setstate_doc is rangeobject.go's (see reduce_doc above).
 
-const reversed_new__doc__ = "reversed(sequence, /)\n" +
+const reversed_new__doc__ = "reversed(object, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return a reverse iterator over the values of the given sequence."

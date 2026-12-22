@@ -8,7 +8,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=$root/third_party/cpython-src
 dest=$root/internal/frozen/lib
-if ! grep -Eq 'PY_VERSION[[:space:]]+"3\.14\.6"' "$src/Include/patchlevel.h"; then
+if ! grep -Eq 'PY_VERSION[[:space:]]+"3\.15\.3"' "$src/Include/patchlevel.h"; then
   echo "run tools/fetch-cpython.sh first" >&2; exit 1
 fi
 rm -rf "$dest"
@@ -31,6 +31,8 @@ files=(
   os.py
   site.py
   stat.py
+  # pythonrun - interactive
+  linecache.py
   # runpy - run module with -m
   importlib/util.py
   importlib/machinery.py

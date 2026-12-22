@@ -79,6 +79,7 @@ func TestInlinedComprehensionLocalsStayChecked(t *testing.T) {
 		name, src, fn string
 		local         string // the local whose load is checked
 		op            bytecode.Op
+		loads, bound  int // the loads of the local, and those that CPython 3.15.3 makes LOAD_FAST
 	}{
 		{"restored unbound", `
 def f(c):
@@ -88,12 +89,24 @@ def f(c):
         pairs = [(scale, u) for u, scale in c.items()]
         for scale, u in pairs:
             break
+    return 1 / scale, c, c
+`, "f", "scale", bytecode.OpTrueDivide, 1, 0},
+		// The return is short: each of the three paths to it has its own, and
+		// the local may be unbound on that from the end of the for loop.
+		{"restored unbound on one path", `
+def f(c):
+    if c:
+        scale = 1
+    else:
+        pairs = [(scale, u) for u, scale in c.items()]
+        for scale, u in pairs:
+            break
     return 1 / scale
-`, "f", "scale", bytecode.OpTrueDivide},
+`, "f", "scale", bytecode.OpTrueDivide, 3, 2},
 		{"argument cleared", `
 def f(x, w, v):
     return [z for z in w for q in x + w for x in v]
-`, "f", "x", bytecode.OpAdd},
+`, "f", "x", bytecode.OpAdd, 1, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,19 +120,19 @@ def f(x, w, v):
 			if reg < 0 {
 				t.Fatalf("local %s not found", tc.local)
 			}
-			found := false
+			loads, bound := 0, 0
 			for pc, in := range fn.Instrs {
 				reads, _ := bytecode.RegEffects(fn, in)
 				if in.Op != tc.op || !slices.Contains(reads, reg) {
 					continue
 				}
-				found = true
+				loads++
 				if !checkedBefore(fn, pc, reg) {
-					t.Errorf("instruction %d reads %s without a check:\n%s", pc, tc.local, fn.Disassemble())
+					bound++
 				}
 			}
-			if !found {
-				t.Fatalf("no %s reads %s:\n%s", tc.op, tc.local, fn.Disassemble())
+			if loads != tc.loads || bound != tc.bound {
+				t.Errorf("%d instructions %s read %s, %d of them without a check, want %d and %d:\n%s", loads, tc.op, tc.local, bound, tc.loads, tc.bound, fn.Disassemble())
 			}
 			if err := bytecode.Validate(fn); err != nil {
 				t.Fatal(err)

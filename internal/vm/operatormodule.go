@@ -1,4 +1,4 @@
-// Translates Modules/_operator.c of CPython 3.14.6 with
+// Translates Modules/_operator.c of CPython 3.15.3 with
 // Modules/clinic/_operator.c.h: the built-in module _operator, which the
 // operator module builds on: the functions of Python's operators, call,
 // length_hint, _compare_digest, and the types itemgetter, attrgetter and
@@ -6,15 +6,11 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE
-//     (and have the flags that PyType_Ready gives static types), their
-//     __dict__ has neither __module__ nor the __getattribute__ wrapper of
-//     their Py_tp_getattro slot (add_operators skips the slots of a static
-//     built-in type that equal its base's, as PyObject_GenericGetAttr
-//     equals object's), and every _operator module object of every
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _operator module object of every
 //     interpreter has the same types. The Go names of the types are those of
 //     the fields of the module state that hold them (itemgetter_type,
 //     attrgetter_type, methodcaller_type).
@@ -2266,7 +2262,7 @@ func _methodcaller_initialize_vectorcall(ts *ThreadState, mc *methodcallerobject
 	kwds := mc.kwds
 
 	if kwds != nil && PyDict_Size(ts, kwds.value()) != 0 {
-		values := PyDict_Values(kwds.value())
+		values := PyDict_Values(ts, kwds.value())
 		if values.IsNULL() {
 			return -1
 		}
@@ -2540,6 +2536,7 @@ func init() {
 	// itemgetter_type_slots and itemgetter_type_spec.
 	itemgetter_type = TypeObject{
 		TpName:      "operator.itemgetter",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(itemgetterobject)
 		TpDoc:       itemgetter_doc,
 		TpCall:      itemgetter_tp_call,
@@ -2557,6 +2554,7 @@ func init() {
 	// attrgetter_type_slots and attrgetter_type_spec.
 	attrgetter_type = TypeObject{
 		TpName:      "operator.attrgetter",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(attrgetterobject)
 		TpDoc:       attrgetter_doc,
 		TpCall:      attrgetter_tp_call,
@@ -2574,6 +2572,7 @@ func init() {
 	// methodcaller_type_slots and methodcaller_type_spec.
 	methodcaller_type = TypeObject{
 		TpName:      "operator.methodcaller",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(methodcallerobject)
 		TpDoc:       methodcaller_doc,
 		TpCall:      methodcaller_tp_call,

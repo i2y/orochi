@@ -1,7 +1,7 @@
 package vm
 
 // Tests of bz2module.go: Python programs that use the bz2 module run
-// with orochi and with CPython 3.14, whose outputs must be the same.
+// with orochi and with CPython 3.15, whose outputs must be the same.
 // (After zlibmodule_test.go, whose harness is the same without the
 // start-up fallback: the start-up imports bz2.)
 
@@ -85,7 +85,7 @@ for tp in (type(c), type(d)):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    print(sorted(k for k in tp.__dict__ if k != '__module__'))
+    print(sorted(tp.__dict__))
     for name in sorted(tp.__dict__):
         if name in ('__module__', '__doc__', '__new__'):
             continue

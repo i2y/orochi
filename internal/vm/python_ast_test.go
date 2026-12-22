@@ -2,121 +2,48 @@ package vm
 
 // Tests of python_ast.go and zpython_ast.go (the _ast module), of
 // ast_validate.go and of compile()'s AST objects: Python programs that use
-// _ast run with orochi and with CPython 3.14, whose outputs must be the
+// _ast run with orochi and with CPython 3.15, whose outputs must be the
 // same.
 
 import (
 	"bytes"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 )
 
-// astStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports _ast.
-var astStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _ast\n")
-	return status == 0
-})
-
-// astStartupOpen reports whether a program run by runOrochi also has
-// open() (which needs _io), with which the corpus programs read their
-// files.
-var astStartupOpen = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _ast\nopen\n")
-	return status == 0
-})
-
 // checkASTProgram runs src, which imports _ast, with orochi and with
-// CPython 3.14 and fails the test when their standard output or error
-// differ.
-//
-// orochi: the test is checkSameAsCPython's when the start-up installs the
-// import system, so that src imports _ast. When it does not (as before the
-// start-up installed the import system's core), the orochi run starts an
-// interpreter as the start-up does, puts _ast in sys.modules itself and
-// runs src as the -c command runs it.
+// CPython 3.15 (checkSameAsCPython).
 func checkASTProgram(t *testing.T, src string) {
 	t.Helper()
-	if astStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runASTProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
+	checkSameAsCPython(t, src)
 }
 
-// runASTProgram runs src in the __main__ module of a new interpreter whose
-// sys.modules has _ast (see checkASTProgram), and returns what it wrote to
-// the standard output and error. A panic of the interpreter fails the
-// test.
-func runASTProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	if astStartupImports() {
-		out, err, _ := runOrochi(src)
-		return out, err
-	}
-	return runASTProgramSetup(t, src, nil)
-}
-
-// runASTProgramSetup is runASTProgram, with setup run on the dict of
-// __main__ before src: it gives the program what it cannot get itself in
-// orochi yet (the files that open() would read). setup returns "", or
-// why it failed.
+// runASTProgramSetup runs src with orochi, with setup run on the dict of
+// __main__ before it, and returns its standard output and error. setup
+// returns "", or why it failed.
 func runASTProgramSetup(t *testing.T, src string, setup func(ts *ThreadState, main Value) string) (string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		mod := PyInit__ast(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "_ast", mod) < 0 {
-			failure = "module _ast: " + formatExceptionForPanic(ts)
-			return
-		}
-		if setup != nil {
-			main := PyImport_AddModuleRef(ts, "__main__")
-			if main.IsNULL() {
-				failure = "__main__: " + formatExceptionForPanic(ts)
-				return
-			}
-			if failure = setup(ts, PyModule_GetDict(ts, main)); failure != "" {
-				return
-			}
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
+	var config PyConfig
+	PyConfig_InitIsolatedConfig(&config)
+	config.Stdin = strings.NewReader("")
+	config.Stdout = &stdout
+	config.Stderr = &stderr
+	config.WriteBytecode = 0
+	ts, status := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
 	}
+	main := mustOK(t, ts, PyImport_AddModuleRef(ts, "__main__"))
+	if failure := setup(ts, PyModule_GetDict(ts, main)); failure != "" {
+		t.Fatal(failure)
+	}
+	PyRun_SimpleStringFlags(ts, []byte(src), nil)
+	Py_FinalizeEx(ts)
 	return stdout.String(), stderr.String()
 }
 
@@ -237,10 +164,8 @@ print(repr(t))
 // whose name does not start with "bad"; the first 100 with -short.
 func astCorpusFiles(t *testing.T) []string {
 	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", "third_party", "cpython-src", "Lib"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testLibDir()
+
 	if _, err := os.Stat(root); err != nil {
 		t.Skip("CPython source not present")
 	}
@@ -257,26 +182,6 @@ func astCorpusFiles(t *testing.T) []string {
 	return files
 }
 
-// astCorpusSetup gives a corpus program the files of PATHS as SOURCES, a
-// list of (path, bytes), which the program reads itself with open() where
-// orochi has open() (see astStartupOpen).
-func astCorpusSetup(files []string) func(ts *ThreadState, main Value) string {
-	return func(ts *ThreadState, main Value) string {
-		list := PyList_New(len(files))
-		for i, f := range files {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				return err.Error()
-			}
-			PyList_SET_ITEM(list, i, tupleFromSlice([]Value{PyUnicode_FromString(f), PyBytes_FromStringAndSize(string(b))}).value())
-		}
-		if PyDict_SetItemString(ts, main, "SOURCES", list.value()) < 0 {
-			return "SOURCES: " + formatExceptionForPanic(ts)
-		}
-		return ""
-	}
-}
-
 // astCorpusProgram returns a program that runs body for each file of
 // files, with p, its path, and src, its bytes, after printing "=== p".
 // The warnings that body causes are dropped.
@@ -288,13 +193,10 @@ func astCorpusProgram(files []string, body string) string {
 		b.WriteString("    " + strconv.Quote(f) + ",\n")
 	}
 	b.WriteString(`]
-try:
-    SOURCES
-except NameError:
-    SOURCES = []
-    for p in PATHS:
-        with open(p, 'rb') as f:
-            SOURCES.append((p, f.read()))
+SOURCES = []
+for p in PATHS:
+    with open(p, 'rb') as f:
+        SOURCES.append((p, f.read()))
 
 def each(p, src):
 `)
@@ -352,12 +254,7 @@ func runASTCorpus(t *testing.T, body string, check func(file, got, want string))
 		if wantErr != "" {
 			t.Fatalf("CPython: %s", wantErr)
 		}
-		var gotOut, gotErr string
-		if astStartupImports() && astStartupOpen() {
-			gotOut, gotErr, _ = runOrochi(src)
-		} else {
-			gotOut, gotErr = runASTProgramSetup(t, src, astCorpusSetup(chunk))
-		}
+		gotOut, gotErr, _ := runOrochi(src)
 		if gotErr != "" {
 			t.Errorf("orochi, files %d to %d: %s", i, i+len(chunk), gotErr)
 		}
@@ -474,14 +371,8 @@ print(PyCF_ONLY_AST, PyCF_TYPE_COMMENTS, PyCF_ALLOW_TOP_LEVEL_AWAIT, PyCF_OPTIMI
 print(AST.__name__, AST.__qualname__, AST.__module__, AST.__doc__, AST.__base__)
 print(AST._fields, AST._attributes, AST.__match_args__)
 print(AST.__dictoffset__, AST.__basicsize__, AST.__weakrefoffset__)
-# orochi: ast.AST is a static type (see python_ast.go): its flags lack
-# Py_TPFLAGS_HEAPTYPE and have Py_TPFLAGS_IMMUTABLETYPE and
-# _Py_TPFLAGS_STATIC_BUILTIN, its __module__ is not in its __dict__, and
-# neither are the wrappers of the slots it inherits from object
-# (add_operators leaves them out for a static type).
-static = {'__module__', '__getattribute__', '__setattr__', '__delattr__'}
-print(sorted(k for k in AST.__dict__ if k not in static))
-print(AST.__flags__ & ~(1 << 12 | 1 << 9 | 1 << 8 | 1 << 1))
+print(sorted(AST.__dict__))
+print(AST.__flags__ & ~(1 << 12))
 print(AST.__replace__.__doc__)
 print(AST.__reduce__.__doc__, AST.__init__.__doc__)
 for name in names:
@@ -740,7 +631,9 @@ c('FunctionDef(name=None)', Mod(FunctionDef(None, arguments(), [Pass()], [], Non
 c('FunctionDef(args=None)', Mod(FunctionDef('f', None, [Pass()], [], None, None, [])))
 c('arg without arg', Mod(FunctionDef('f', arguments(args=[arg.__new__(arg)]), [Pass()], [], None, None, [])))
 c('alias(name=None)', Mod(Import([alias(None)])))
-c('comprehension without is_async', Mod(Expr(ListComp(x(), [comprehension(st(), x(), [])]))))
+comp = comprehension.__new__(comprehension)
+comp.target, comp.iter, comp.ifs = st(), x(), []
+c('comprehension without is_async', Mod(Expr(ListComp(x(), [comp]))))
 c('TypeIgnore(tag=None)', fix(Module(body=[], type_ignores=[TypeIgnore(1, None)])))
 c('TypeIgnore without lineno', fix(Module(body=[], type_ignores=[TypeIgnore.__new__(TypeIgnore)])))
 fv = FormattedValue.__new__(FormattedValue)
@@ -822,9 +715,6 @@ print(eval(compile(Expression(Constant(t, lineno=1, col_offset=0)), '<t>', 'eval
 // messages have (" while traversing 'expr' node" from obj2ast_expr,
 // " during compilation" from the validator).
 func TestASTRecursion(t *testing.T) {
-	if !astStartupImports() {
-		t.Skip("import _ast does not work yet")
-	}
 	out, errOut, status := runOrochi(`import _ast
 from _ast import *
 e = Constant(1, lineno=1, col_offset=0)
@@ -1205,9 +1095,6 @@ exec(compile(t2, '<s>', 'exec'))
 // docstrings even from the trees of PyCF_ONLY_AST (C's astfold_body does
 // not look at syntax_check_only).
 func TestASTOptimize(t *testing.T) {
-	if !astStartupImports() {
-		t.Skip("the start-up does not import _ast")
-	}
 	checkASTProgram(t, astTreePrelude+`
 def p(label, src, mode='exec', flags=PyCF_ONLY_AST, **kw):
     try:
@@ -1356,10 +1243,6 @@ for name, src in srcs.items():
 // block, and the SyntaxError that replaces a warning that a filter makes an
 // error. A class body is no function there, and the else of a loop is
 // outside it.
-//
-// orochi: the program uses _warnings, as orochi cannot import warnings
-// yet; and no break or continue is outside every loop, which orochi's
-// codegen does not reject yet in the else of a loop.
 func TestASTOptimizeFinallyWarnings(t *testing.T) {
 	checkSameAsCPython(t, `
 import _warnings
@@ -1759,9 +1642,6 @@ for s in ([], H(), {1: 2}, 1, 1.5, (1, (2,)), frozenset({1}), None, ..., b'x', '
     if type(s) in (list, H, dict):
         print('    the same object:', r is s)
 `)
-	if !astStartupImports() {
-		return
-	}
 	out, errOut, status := runOrochi(prelude + `
 for s in ([], H()):
     try:
@@ -1783,9 +1663,6 @@ for s in ([], H()):
 // (_PyPegen_run_parser_from_string): with 0 it rejects what came after
 // Python 3.0.
 func TestASTFeatureVersionZero(t *testing.T) {
-	if !astStartupImports() {
-		t.Skip("the start-up does not import _ast")
-	}
 	checkASTProgram(t, astPrelude+`
 for v in (0, 1, 2, 3):
     for src in ('(a := 1)', 'async def f(): await x', 'f"{x=}"', 'x = 1_000', 'def f(a, /): pass', 'print(1)'):

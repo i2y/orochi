@@ -637,14 +637,15 @@ func TestToolsInDescription(t *testing.T) {
 			return `{"id": 1001, "total": 1200}`, nil
 		},
 	}
-	c := initializedConn(t, Options{Exec: orochi.ExecOptions{Tools: []orochi.Tool{lookup}}}, "2025-11-25")
+	cancel := orochi.Tool{Name: "cancel", Description: "Cancels an order.", Params: []string{"order_id"}, Call: lookup.Call}
+	c := initializedConn(t, Options{Exec: orochi.ExecOptions{Tools: []orochi.Tool{lookup, cancel}}}, "2025-11-25")
 	response := call(t, c, 2, "tools/list", map[string]any{})
 	tools, _ := response.Result["tools"].([]any)
 	if len(tools) == 0 {
 		t.Fatalf("tools/list: %#v", response.Result)
 	}
 	description, _ := tools[0].(map[string]any)["description"].(string)
-	for _, want := range []string{"The module tools has functions of the host", "lookup_order(order_id): lookup_order(order_id) returns the order as a dict.", "tools.ToolError", "tool calls"} {
+	for _, want := range []string{"The module tools has functions of the host", "lookup_order(order_id): lookup_order(order_id) returns the order as a dict; cancel(order_id): Cancels an order. A failure of one raises tools.ToolError. ", "tool calls"} {
 		if !strings.Contains(description, want) {
 			t.Errorf("description has no %q: %s", want, description)
 		}

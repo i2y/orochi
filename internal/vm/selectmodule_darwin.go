@@ -1,6 +1,6 @@
 // The darwin parts of selectmodule.go: the kqueue and kevent objects
 // (HAVE_KQUEUE) and the check of poll (__APPLE__) of Modules/selectmodule.c
-// and Modules/clinic/selectmodule.c.h of CPython 3.14.6; the constants
+// and Modules/clinic/selectmodule.c.h of CPython 3.15.3; the constants
 // that _select_exec adds, from the headers of darwin (<sys/syslimits.h>,
 // <poll.h>, <sys/event.h> of the macOS SDK); and the C library's select
 // and kevent, called through trampolines (selectmodule_darwin.s), as
@@ -48,6 +48,18 @@ const PIPE_BUF = 512
 
 // INFTIM is <poll.h>'s: an infinite timeout of poll().
 const INFTIM = -1
+
+// HAVE_PPOLL: macOS has no ppoll(2); select.poll.poll keeps the poll path.
+const HAVE_PPOLL = false
+
+// poll_time is poll with the timeout in nanoseconds, rounded up to the
+// milliseconds of poll, negative for none.
+func poll_time(ts *ThreadState, fds []unix.PollFd, timeout PyTime_t) int {
+	if timeout < 0 {
+		return poll(ts, fds, INFTIM)
+	}
+	return poll(ts, fds, int(min(_PyTime_AsMilliseconds(timeout, _PyTime_ROUND_CEILING), INT_MAX)))
+}
 
 // The macros of <poll.h>.
 const (
@@ -190,6 +202,13 @@ func kevent_intr(ts *ThreadState, e eintr, kq int, changelist []struct_kevent, n
 	eventlist []struct_kevent, nevents int, timeout *timespec) int {
 	if e.none() || nevents == 0 || (timeout != nil && timeout.tv_sec == 0 && timeout.tv_nsec == 0) {
 		return kevent(ts, kq, changelist, nchanges, eventlist, nevents, timeout)
+	}
+	if timeout != nil && timeout.tv_sec > 1000000000 {
+		// The kernel refuses a very long timeout (EINVAL) before it makes
+		// the changes. A call that asks for no events does not wait.
+		if n := kevent(ts, kq, nil, 0, nil, 0, timeout); n < 0 {
+			return n
+		}
 	}
 	var zero timespec
 	n := kevent(ts, kq, changelist, nchanges, eventlist, nevents, &zero)
@@ -667,7 +686,7 @@ func kqueue_event_CMP[T int16 | uint16 | uint32 | int64 | uint64](a, b T) int {
 func kqueue_event_richcompare(ts *ThreadState, lhs, rhs Value, op int) Value {
 	var result int
 	s := kqueue_event_Object_CAST(lhs)
-	state := _selectstate_by_type(ts, Py_TYPE(lhs))
+	state := _selectstate_by_type(Py_TYPE(lhs))
 
 	if !kqueue_event_Check(rhs, state) {
 		return Py_NotImplemented
@@ -694,9 +713,21 @@ func kqueue_event_richcompare(ts *ThreadState, lhs, rhs Value, op int) Value {
 	return Py_RETURN_RICHCOMPARE(result, 0, op)
 }
 
-// kqueue_event_Type is select.kevent (C's kqueue_event_Type_spec;
-// orochi: a static type, see selectmodule.go's header).
-var kqueue_event_Type TypeObject
+// kqueue_event_Type_spec is the spec of select.kevent.
+var kqueue_event_Type_spec = PyType_Spec{
+	name:      "select.kevent",
+	basicsize: 48, // sizeof(kqueue_event_Object)
+	flags:     Py_TPFLAGS_DEFAULT,
+	slots: func(t *TypeObject) {
+		t.TpDoc = kqueue_event_doc
+		t.TpInit = kqueue_event_init
+		t.TpMembers = kqueue_event_members
+		t.TpNew = PyType_GenericNew
+		t.TpRepr = kqueue_event_repr
+		t.TpRichcompare = kqueue_event_richcompare
+	},
+	layout: layoutOf[kqueue_event_Object](0),
+}
 
 func kqueue_queue_err_closed(ts *ThreadState) Value {
 	PyErr_SetString(ts, PyExc_ValueError, "I/O operation on closed kqueue object")
@@ -704,7 +735,7 @@ func kqueue_queue_err_closed(ts *ThreadState) Value {
 }
 
 func kqueue_tracking_after_fork(ts *ThreadState, module Value) Value {
-	state := get_select_state(ts, module)
+	state := get_select_state(module)
 	state.kqueue_open_list_mutex.Lock() // orochi: see the header
 	item := state.kqueue_open_list
 	state.kqueue_open_list = nil
@@ -726,7 +757,7 @@ var kqueue_tracking_after_fork_def = PyMethodDef{
 }
 
 func kqueue_tracking_init(ts *ThreadState, module Value) {
-	state := get_select_state(ts, module)
+	state := get_select_state(module)
 	// Register a callback to invalidate kqueues with open fds after fork.
 	register_at_fork, cb, kwargs, result := NULL, NULL, NULL, NULL
 	var args *TupleObject
@@ -773,7 +804,7 @@ func kqueue_tracking_add_lock_held(state *_selectstate, self *kqueue_queue_Objec
 
 func kqueue_tracking_add(ts *ThreadState, state *_selectstate, self *kqueue_queue_Object) int {
 	var ret int
-	module := state.module // PyType_GetModule(Py_TYPE(self))
+	module := Py_TYPE(valueOf(self)).HtModule // PyType_GetModule(Py_TYPE(self))
 	if !state.kqueue_tracking_initialized {
 		kqueue_tracking_init(ts, module)
 	}
@@ -810,7 +841,7 @@ func kqueue_queue_internal_close(ts *ThreadState, self *kqueue_queue_Object) int
 	if self.kqfd >= 0 {
 		kqfd := self.kqfd
 		self.kqfd = -1
-		state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
+		state := _selectstate_by_type(Py_TYPE(valueOf(self)))
 		kqueue_tracking_remove(state, self)
 		_save := PyEval_SaveThread(ts)
 		if sandboxClose(ts, kqfd) < 0 { // orochi: libc_close (sandbox_fds.go)
@@ -887,7 +918,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		}
 	}
 
-	state := _selectstate_by_type(ts, type_)
+	state := _selectstate_by_type(type_)
 	if kqueue_tracking_add(ts, state, self) < 0 {
 		kqueue_queue_finalize(ts, valueOf(self)) // Py_DECREF(self)
 		return NULL
@@ -940,8 +971,9 @@ Further operations on the kqueue object will raise an exception.
 [clinic start generated code]*/
 
 func select_kqueue_close_impl(ts *ThreadState, self *kqueue_queue_Object) Value {
-	ts.errno = kqueue_queue_internal_close(ts, self)
-	if ts.errno < 0 {
+	err := kqueue_queue_internal_close(ts, self)
+	if err != 0 {
+		ts.errno = err
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return NULL
 	}
@@ -995,7 +1027,7 @@ select.kqueue.control
         The maximum number of events that the kernel will return.
     timeout as otimeout: object = None
         The maximum time to wait in seconds, or else None to wait forever.
-        This accepts floats for smaller timeouts, too.
+        This accepts non-integers for smaller timeouts, too.
     /
 
 Calls the kernel kevent function.
@@ -1013,7 +1045,7 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 	var timeoutspec timespec
 	var ptimeoutspec *timespec
 	var timeout, deadline PyTime_t = 0, 0
-	state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
+	state := _selectstate_by_type(Py_TYPE(valueOf(self)))
 
 	if self.kqfd < 0 {
 		return kqueue_queue_err_closed(ts)
@@ -1031,10 +1063,11 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 	} else {
 		if _PyTime_FromSecondsObject(ts, &timeout,
 			otimeout, _PyTime_ROUND_TIMEOUT) < 0 {
-			PyErr_Format(ts, PyExc_TypeError,
-				"timeout argument must be a number "+
-					"or None, got %.200s",
-				_PyType_Name(Py_TYPE(otimeout)))
+			if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
+				PyErr_Format(ts, PyExc_TypeError,
+					"timeout must be a real number or None, not %T",
+					otimeout)
+			}
 			return NULL
 		}
 
@@ -1063,7 +1096,7 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 		nchanges = len(PySequence_Fast_ITEMS(seq))
 
 		chl = make([]struct_kevent, nchanges) // PyMem_New(struct kevent, nchanges)
-		state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
+		state := _selectstate_by_type(Py_TYPE(valueOf(self)))
 		for i = 0; i < nchanges; i++ {
 			ei = PySequence_Fast_ITEMS(seq)[i]
 			if !kqueue_event_Check(ei, state) {
@@ -1180,7 +1213,7 @@ const select_kqueue__doc__ = "kqueue()\n" +
 // select.kqueue.__new__.
 func select_kqueue(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
 	return_value := NULL
-	base_tp := _selectstate_by_type(ts, type_).kqueue_queue_Type
+	base_tp := _selectstate_by_type(type_).kqueue_queue_Type
 
 	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
 		!_PyArg_NoPositional(ts, "kqueue", args) {
@@ -1251,7 +1284,7 @@ const select_kqueue_control__doc__ = "control($self, changelist, maxevents, time
 	"    The maximum number of events that the kernel will return.\n" +
 	"  timeout\n" +
 	"    The maximum time to wait in seconds, or else None to wait forever.\n" +
-	"    This accepts floats for smaller timeouts, too."
+	"    This accepts non-integers for smaller timeouts, too."
 
 func select_kqueue_control(ts *ThreadState, self Value, args []Value) Value {
 	return_value := NULL
@@ -1288,21 +1321,32 @@ var kqueue_queue_methods = []PyMethodDef{
 	{MlName: "control", MlMeth: methFastcall(select_kqueue_control), MlFlags: METH_FASTCALL, MlDoc: select_kqueue_control__doc__},
 }
 
-// kqueue_queue_Type is select.kqueue (C's kqueue_queue_Type_spec;
-// orochi: a static type, see selectmodule.go's header).
-var kqueue_queue_Type TypeObject
+// kqueue_queue_Type_spec is the spec of select.kqueue.
+var kqueue_queue_Type_spec = PyType_Spec{
+	name:      "select.kqueue",
+	basicsize: 24, // sizeof(kqueue_queue_Object)
+	flags:     Py_TPFLAGS_DEFAULT,
+	slots: func(t *TypeObject) {
+		t.TpDoc = select_kqueue__doc__
+		t.TpGetset = kqueue_queue_getsetlist
+		t.TpMethods = kqueue_queue_methods
+		t.TpNew = select_kqueue
+		t.TpFinalize = kqueue_queue_finalize
+	},
+	layout: layoutOf[kqueue_queue_Object](0),
+}
 
 // _select_exec_platform is the #ifdef HAVE_KQUEUE block of _select_exec.
 func _select_exec_platform(ts *ThreadState, m Value, state *_selectstate) int {
 	state.kqueue_open_list = nil
 
-	state.kqueue_event_Type = &kqueue_event_Type
-	if PyModule_AddType(ts, m, state.kqueue_event_Type) < 0 {
+	state.kqueue_event_Type = PyType_FromModuleAndSpec(ts, m, &kqueue_event_Type_spec, nil)
+	if state.kqueue_event_Type == nil || PyModule_AddType(ts, m, state.kqueue_event_Type) < 0 {
 		return -1
 	}
 
-	state.kqueue_queue_Type = &kqueue_queue_Type
-	if PyModule_AddType(ts, m, state.kqueue_queue_Type) < 0 {
+	state.kqueue_queue_Type = PyType_FromModuleAndSpec(ts, m, &kqueue_queue_Type_spec, nil)
+	if state.kqueue_queue_Type == nil || PyModule_AddType(ts, m, state.kqueue_queue_Type) < 0 {
 		return -1
 	}
 
@@ -1366,34 +1410,6 @@ var select_kqueue_constants = []select_constant{
 }
 
 func init() {
-	// kqueue_event_Type_slots and kqueue_event_Type_spec.
-	kqueue_event_Type = TypeObject{
-		TpName:        "select.kevent",
-		TpBasicsize:   48, // sizeof(kqueue_event_Object)
-		TpFlags:       Py_TPFLAGS_DEFAULT,
-		TpDoc:         kqueue_event_doc,
-		TpInit:        kqueue_event_init,
-		TpMembers:     kqueue_event_members,
-		TpNew:         PyType_GenericNew,
-		TpRepr:        kqueue_event_repr,
-		TpRichcompare: kqueue_event_richcompare,
-		layout:        layoutOf[kqueue_event_Object](0),
-	}
-	registerStaticType(&kqueue_event_Type)
-
-	// kqueue_queue_Type_slots and kqueue_queue_Type_spec.
-	kqueue_queue_Type = TypeObject{
-		TpName:      "select.kqueue",
-		TpBasicsize: 24, // sizeof(kqueue_queue_Object)
-		TpFlags:     Py_TPFLAGS_DEFAULT,
-		TpDoc:       select_kqueue__doc__,
-		TpGetset:    kqueue_queue_getsetlist,
-		TpMethods:   kqueue_queue_methods,
-		TpNew:       select_kqueue,
-		TpFinalize:  kqueue_queue_finalize,
-		layout:      layoutOf[kqueue_queue_Object](0),
-	}
-	registerStaticType(&kqueue_queue_Type)
 	registerFinalizerKind(kqueue_queue_finalize, finOther)
 }
 

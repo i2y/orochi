@@ -1,4 +1,4 @@
-// Translates Parser/tokenizer/readline_tokenizer.c from CPython 3.14.6.
+// Translates Parser/tokenizer/readline_tokenizer.c from CPython 3.15.3.
 package tokenizer
 
 import (
@@ -77,10 +77,6 @@ func tok_underflow_readline(tok *State) int {
 		tok.Inp++
 		tok.Buf[tok.Inp] = 0
 		tok.ImplicitNewline = 1
-	}
-
-	if tok.TokModeStackIndex != 0 && _PyLexer_update_ftstring_expr(tok, 0) == 0 {
-		return 0
 	}
 
 	ADVANCE_LINENO(tok)

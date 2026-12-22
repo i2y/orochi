@@ -1,4 +1,4 @@
-// Translates Objects/genericaliasobject.c of CPython 3.14.6: types.GenericAlias
+// Translates Objects/genericaliasobject.c of CPython 3.15.3: types.GenericAlias
 // (list[int] and the like), the generic alias iterator (which makes the
 // starred alias *tuple[int]), Py_GenericAlias, _Py_make_parameters and
 // _Py_subs_parameters. The reprs of GenericAlias and Union use
@@ -177,20 +177,21 @@ func tuple_extend(dst *[]Value, dstindex int, src []Value) int {
 // list: the items that have __typing_subst__ and the __parameters__ of the
 // others, without duplicates, in order.
 //
-// orochi: CPython descends into the arguments here (through their
-// __parameters__, a getset that calls _Py_make_parameters again, or
-// directly into a list or tuple) with no check of its own. Its stack check
-// stops a descent through aliases at a call made at the deepest level,
-// with the message " while calling a Python object", and only the end of
-// its stack stops a descent through lists. orochi's count stands in for
-// the stack depth (see _Py_EnterRecursiveCallTstate), so each descent is
-// counted, with that message; the classes and the type variables among the
-// arguments, which need none, are not. _Py_subs_parameters counts its
-// descents in the same way.
+// orochi: CPython 3.15 checks its C stack depth at the entry of
+// _Py_make_parameters (" in __parameter__ calculation"); the count of
+// orochi stands in for it (see _Py_EnterRecursiveCallTstate). The descent
+// through __parameters__, a getset that calls _Py_make_parameters again,
+// is counted once more around the attribute access, with the message
+// " while calling a Python object", as it was before 3.15; the classes
+// and the type variables among the arguments, which need none, are not.
+// _Py_subs_parameters counts its descents in the same way.
 func _Py_make_parameters(ts *ThreadState, args Value) Value {
-	if _Py_CheckVisit(ts) {
+	// orochi: Py_EnterRecursiveCall of CPython 3.15, whose check is the
+	// C stack depth; here the count stands in for it, as below.
+	if _Py_EnterRecursiveVisit(ts, " in __parameter__ calculation") != 0 {
 		return NULL
 	}
+	defer _Py_LeaveRecursiveCall(ts) // orochi: see above
 	isArgsList := PyList_Check(args)
 	if isArgsList {
 		args = PySequence_Tuple(ts, args)
@@ -479,11 +480,12 @@ func _Py_subs_parameters(ts *ThreadState, self, args, parameters, item Value) Va
 		if !subst.IsNULL() {
 			iparam := ga_tuple_index(asTuple(parameters).ObItem, nparams, arg)
 			if iparam < 0 {
-				// orochi: C asserts iparam >= 0 and reads argitems[-1]
-				// when an object gained __typing_subst__ after the
-				// parameters were computed (CPython 3.14.6 crashes);
-				// here that raises SystemError.
-				PyErr_BadInternalCall(ts)
+				// __parameters__ may be stale if an argument gained
+				// __typing_subst__ after the tuple was computed.
+				PyErr_Format(ts, PyExc_TypeError,
+					"argument %R with __typing_subst__ was not found "+
+						"in __parameters__",
+					arg)
 				return NULL
 			}
 			arg = PyObject_CallOneArg(ts, subst, argitems[iparam])
@@ -525,7 +527,8 @@ const genericalias__doc__ = "GenericAlias(origin, args, /)\n" +
 	"--\n\n" +
 	"Represent a PEP 585 generic type\n" +
 	"\n" +
-	"E.g. for t = list[int], t.__origin__ is list and t.__args__ is (int,)."
+	"For example, for t = list[int], t.__origin__ is list and t.__args__\n" +
+	"is (int,)."
 
 // ga_getitem is alias[item]: the alias with its type variables
 // substituted.

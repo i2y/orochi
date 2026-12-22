@@ -18,7 +18,7 @@ func TestWrite(t *testing.T) {
 		{Name: "json/decoder.py", Data: []byte(strings.Repeat("decoder = 1\n", 100))},
 		{Name: "LICENSE", Data: []byte("license")},
 		{Name: "json/__init__.py", Data: []byte("from .decoder import decoder\n"), Stored: true},
-		{Name: "json/__pycache__/__init__.orochi-314.pyc", Data: []byte("pyc")},
+		{Name: "json/__pycache__/__init__.orochi-315.pyc", Data: []byte("pyc")},
 		{Name: "encodings/__init__.py", Data: nil},
 	}
 	var first, second bytes.Buffer
@@ -50,12 +50,12 @@ func TestWrite(t *testing.T) {
 			t.Errorf("%s: method %d, want %d", f.Name, f.Method, want)
 		}
 	}
-	want := "LICENSE encodings/ json/ os.py encodings/__init__.py json/__init__.py json/__pycache__/ json/decoder.py json/__pycache__/__init__.orochi-314.pyc"
+	want := "LICENSE encodings/ json/ os.py encodings/__init__.py json/__init__.py json/__pycache__/ json/decoder.py json/__pycache__/__init__.orochi-315.pyc"
 	if got := strings.Join(names, " "); got != want {
 		t.Errorf("entries\n%s\nwant\n%s", got, want)
 	}
 	if err := fstest.TestFS(r, "LICENSE", "os.py", "json/__init__.py", "json/decoder.py", "encodings/__init__.py",
-		"json/__pycache__/__init__.orochi-314.pyc"); err != nil {
+		"json/__pycache__/__init__.orochi-315.pyc"); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range files {
@@ -78,9 +78,9 @@ func TestWrite(t *testing.T) {
 
 func TestPycName(t *testing.T) {
 	for name, want := range map[string]string{
-		"os.py":              "__pycache__/os.orochi-314.pyc",
-		"json/__init__.py":   "json/__pycache__/__init__.orochi-314.pyc",
-		"email/mime/text.py": "email/mime/__pycache__/text.orochi-314.pyc",
+		"os.py":              "__pycache__/os.orochi-315.pyc",
+		"json/__init__.py":   "json/__pycache__/__init__.orochi-315.pyc",
+		"email/mime/text.py": "email/mime/__pycache__/text.orochi-315.pyc",
 	} {
 		if got := PycName(name); got != want {
 			t.Errorf("PycName(%q) = %q, want %q", name, got, want)

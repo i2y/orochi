@@ -1,5 +1,5 @@
 // Translates Python/marshal.c and Python/clinic/marshal.c.h of CPython
-// 3.14.6: the marshal module, which writes values to a binary format and
+// 3.15.3: the marshal module, which writes values to a binary format and
 // reads them back, and the PyMarshal_* functions of the C API.
 //
 // orochi:
@@ -11,10 +11,6 @@
 //     above 1, which orochi cannot know: see w_uniquely_referenced.
 //   - C's FILE * is an io.Writer for writing and an io.Reader for reading;
 //     the readers take from it the bytes they need and no more.
-//   - marshal.load() calls the file's read() where CPython calls its
-//     readinto() with a memoryview, which orochi does not have yet (see
-//     r_string); marshal.loads() takes bytes, the only bytes-like objects
-//     of orochi yet.
 //   - MAX_MARSHAL_STACK_DEPTH is CPython's value for the platforms that
 //     are not Windows, WASI or iOS, on every platform.
 
@@ -30,7 +26,7 @@ import (
 
 // Py_MARSHAL_VERSION is the current version of the format
 // (Include/marshal.h).
-const Py_MARSHAL_VERSION = 5
+const Py_MARSHAL_VERSION = 6
 
 /* High water mark to determine when the marshalled object is dangerously deep
  * and risks coring the interpreter.  When the object stack gets this deep,
@@ -61,6 +57,7 @@ const (
 	TYPE_TUPLE          = '(' // See also TYPE_SMALL_TUPLE.
 	TYPE_LIST           = '['
 	TYPE_DICT           = '{'
+	TYPE_FROZENDICT     = '}'
 	TYPE_CODE           = 'c'
 	TYPE_UNICODE        = 'u'
 	TYPE_UNKNOWN        = '?'
@@ -99,10 +96,9 @@ const (
 	WFERR_NESTEDTOODEEP    = 2
 	WFERR_NOMEMORY         = 3
 	WFERR_CODE_NOT_ALLOWED = 4
+	WFERR_SET_CHANGED_SIZE = 5
 	// orochi: the interrupt of the cancelled Run is raised (_Py_CheckVisit).
-	WFERR_INTERRUPTED = 5
-	// orochi: CPython 3.15's. 3.14's C writes past the end of its list.
-	WFERR_SET_CHANGED_SIZE = 6
+	WFERR_INTERRUPTED = 6
 	// orochi: a list became shorter while its items were written.
 	WFERR_LIST_CHANGED_SIZE = 7
 )
@@ -378,7 +374,7 @@ func w_float_str(ts *ThreadState, v float64, p *WFILE) {
 //     operator, so that an int or float held in a Value is the same object
 //     as an equal one (for floats, one with the same bits);
 //   - it is one of the objects that CPython makes immortal, whose count
-//     is never 1: the small ints (-5 to 256), the empty tuple, the empty
+//     is never 1: the small ints (-5 to 1024), the empty tuple, the empty
 //     bytes and the bytes of one byte, the empty str and the strs of one
 //     Latin-1 character;
 //   - it is an element of a set or frozenset, which the list of pairs of
@@ -447,7 +443,7 @@ func w_count_refs(v Value, p *WFILE, depth int) {
 		for _, item := range asList(v).ObItem {
 			w_count_refs(item, p, depth+1)
 		}
-	case PyDict_CheckExact(v):
+	case PyAnyDict_CheckExact(v):
 		pos := 0
 		var key, value Value
 		for PyDict_Next(v, &pos, &key, &value) {
@@ -518,7 +514,7 @@ func w_ref(ts *ThreadState, v Value, flag *byte, p *WFILE) int {
 		}
 		// Corresponding code should call w_complete() after
 		// writing the object.
-		if PyCode_Check(v) || PySlice_Check(v) {
+		if PyCode_Check(v) || PySlice_Check(v) || PyFrozenDict_CheckExact(v) {
 			w |= 0x80000000
 		}
 		p.hashtable[key] = w
@@ -530,8 +526,8 @@ err:
 	return 1
 }
 
-// w_complete marks v, a code object or slice that w_ref registered, as
-// written, so that it may be referenced.
+// w_complete marks v, a code object, slice or frozendict that w_ref
+// registered, as written, so that it may be referenced.
 func w_complete(v Value, p *WFILE) {
 	if p.version < 3 || p.hashtable == nil {
 		return
@@ -695,13 +691,22 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			}
 			w_object(ts, PyList_GET_ITEM(l, i), p)
 		}
-	} else if PyDict_CheckExact(v) {
+	} else if PyAnyDict_CheckExact(v) {
 		if _Py_CheckVisit(ts) {
 			p.error = WFERR_INTERRUPTED
 			return
 		}
 		var key, value Value
-		w_byte(TYPE_DICT|flag, p)
+		if PyFrozenDict_CheckExact(v) {
+			if p.version < 6 {
+				w_byte(TYPE_UNKNOWN, p)
+				p.error = WFERR_UNMARSHALLABLE
+				return
+			}
+			w_byte(TYPE_FROZENDICT|flag, p)
+		} else {
+			w_byte(TYPE_DICT|flag, p)
+		}
 		/* This one is NULL object terminated! */
 		pos := 0
 		for PyDict_Next(v, &pos, &key, &value) {
@@ -709,6 +714,9 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			w_object(ts, value, p)
 		}
 		w_object(ts, NULL, p)
+		if PyFrozenDict_CheckExact(v) {
+			w_complete(v, p)
+		}
 	} else if PyAnySet_CheckExact(v) {
 		if _Py_CheckVisit(ts) {
 			p.error = WFERR_INTERRUPTED
@@ -730,12 +738,16 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		// bpo-37596: To support reproducible builds, sets and frozensets need
 		// to have their elements serialized in a consistent order (even when
 		// they have been scrambled by hash randomization). To ensure this, we
-		// use an order equivalent to sorted(v, key=marshal.dumps):
-		pairs := PyList_New(n)
-		// orochi: marshalling an element can run Python code (an audit hook,
-		// or the __buffer__() method of the element), which can add elements
-		// to the set or remove some, so n is not trusted to still be the size
-		// of the set, as in CPython 3.15.
+		// use an order equivalent to sorted(v, key=marshal.dumps).
+		// The list has a (dump, index, element) tuple for each element.
+		// The indexes are all different, so that sorting never compares
+		// two elements: elements with the same dump (NaNs which are
+		// distinct objects) may not be orderable.
+		items := PyList_New(n)
+		// Marshalling an element can run arbitrary code (an audit hook, or
+		// the __buffer__() method of the element), which can add elements
+		// to the set or remove some: n is not trusted to still be the size
+		// of the set.
 		i := 0
 		changed := false
 		for _PySet_NextEntryRef(v, &pos, &value, &hash) {
@@ -753,8 +765,8 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 				}
 				break
 			}
-			pair := PyTuple_Pack(dump, value)
-			PyList_SET_ITEM(pairs, i, pair)
+			item := PyTuple_Pack(dump, PyLong_FromLong(int64(i)), value)
+			PyList_SET_ITEM(items, i, item)
 			i++
 		}
 		if p.error == WFERR_UNMARSHALLABLE || p.error == WFERR_NOMEMORY || p.error == WFERR_INTERRUPTED {
@@ -764,13 +776,13 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			p.error = WFERR_SET_CHANGED_SIZE
 			return
 		}
-		if PyList_Sort(ts, pairs.value()) != 0 {
+		if PyList_Sort(ts, items.value()) != 0 {
 			p.error = WFERR_NOMEMORY
 			return
 		}
 		for i := 0; i < n; i++ {
-			pair := PyList_GET_ITEM(pairs, i)
-			value = asTuple(pair).ObItem[1]
+			item := PyList_GET_ITEM(items, i)
+			value = asTuple(item).ObItem[2]
 			w_object(ts, value, p)
 		}
 	} else if PyCode_Check(v) {
@@ -906,9 +918,9 @@ type RFILE struct {
 	readable Value /* Stream-like object being read from */
 	// orochi: C's ptr and end point into the data read from: here data,
 	// with ptr and end offsets into it; ptr is -1 for C's NULL, when
-	// reading from fp or readable. C's buf and buf_size are not needed (see
-	// r_string).
+	// reading from fp or readable.
 	data       string
+	buf        []byte
 	ptr        int
 	end        int
 	refs       *ListObject /* a list */
@@ -923,8 +935,6 @@ type RFILE struct {
 // returns NULL. In the fast path they are part of p.data, which the
 // callers copy when they keep them, as C's copy them.
 func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
-	read := -1
-
 	if p.ptr >= 0 {
 		/* Fast path for loads() */
 		res := p.ptr
@@ -937,23 +947,44 @@ func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		return p.data[res:p.ptr], true
 	}
 
-	// orochi: C reads into p->buf, which it grows to n bytes; here the
-	// bytes become the result, which the caller may keep.
+	return r_string_file(ts, n, p)
+}
+
+// r_string_file is r_string for load(): Go makes the Py_buffer of the
+// readinto() on the heap and sets the variables of a function to zero in every
+// call, which loads() need not pay for.
+//
+//go:noinline
+func r_string_file(ts *ThreadState, n int, p *RFILE) (string, bool) {
+	read := -1
+
+	// orochi: C reads into p->buf, which it grows to n bytes. The callers
+	// may keep the bytes, so they are copied out of the buffer that a
+	// readable's readinto() wrote to and may still refer to.
 	var buf string
 	if p.readable.IsNULL() {
 		buf, read = r_fread(p.fp, n)
 	} else {
-		// orochi: C calls p->readable.readinto() with a memoryview of
-		// its buffer, which orochi does not have yet: here
-		// p->readable.read(n), whose result must be bytes (the TypeError
-		// is the one of marshal_load_impl's check of read(0)).
-		res := PyObject_CallMethodOneArg(ts, p.readable, _Py_ID.read.value(), MakeInt(int64(n)))
+		if cap(p.buf) < n {
+			if allocTooLarge(n) {
+				PyErr_NoMemory(ts)
+				return "", false
+			}
+			p.buf = make([]byte, n)
+		}
+		var view Py_buffer
+		if PyBuffer_FillInfo(ts, &view, NULL, p.buf[:n:n], 0, PyBUF_CONTIG) == -1 {
+			return "", false
+		}
+		mview := PyMemoryView_FromBuffer(ts, &view)
+		if mview.IsNULL() {
+			return "", false
+		}
+		res := r_callmethod(ts, p.readable, _Py_ID.readinto.value(), mview)
 		if !res.IsNULL() {
-			if !PyBytes_Check(res) {
-				PyErr_Format(ts, PyExc_TypeError, "file.read() returned not bytes but %.100s", Py_TYPE(res).TpName)
-			} else {
-				buf = PyBytes_AS_STRING(res)
-				read = len(buf)
+			read = PyNumber_AsSsize_t(ts, res, PyExc_ValueError)
+			if read == n {
+				buf = string(p.buf[:n])
 			}
 		}
 	}
@@ -972,6 +1003,23 @@ func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		return "", false
 	}
 	return buf, true
+}
+
+// r_callmethod is _PyObject_CallMethod(obj, name, format, arg) of a format
+// with one item: unlike PyObject_CallMethodOneArg, it has an error of its own
+// for an attribute that is not callable (callmethod of Objects/call.c).
+func r_callmethod(ts *ThreadState, obj, name, arg Value) Value {
+	callable := PyObject_GetAttr(ts, obj, name)
+	if callable.IsNULL() {
+		return NULL
+	}
+	if !PyCallable_Check(callable) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"attribute of type '%.200s' is not callable",
+			Py_TYPE(callable).TpName)
+		return NULL
+	}
+	return PyObject_CallOneArg(ts, callable, arg)
 }
 
 // r_fread reads up to n bytes from fp, as C's fread(p->buf, 1, n, fp),
@@ -1398,19 +1446,13 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 				}
 				break
 			}
-			// orochi: the bytes are read before the object is made, which
-			// C makes first, so that a size past the end of the data does
-			// not make an object of that size.
 			ptr, ok := r_string(ts, int(n), p)
 			if !ok {
 				break
 			}
-			v = PyBytes_FromStringAndSizeNULL(ts, int(n))
-			if v.IsNULL() {
-				break
-			}
-			copy(bytesData(v), ptr)
-			retval = v
+			// Get a singleton for 1-byte string. orochi: as above, the
+			// bytes are read before the object is made.
+			retval = PyBytes_FromStringAndSize(ptr)
 			if flag != 0 {
 				retval = r_ref(ts, retval, flag, p)
 			}
@@ -1534,13 +1576,23 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 			retval = v
 		}
 
-	case TYPE_DICT:
+	case TYPE_DICT, TYPE_FROZENDICT:
 		v = PyDict_New()
-		if flag != 0 {
-			v = r_ref(ts, v, flag, p)
-		}
 		if v.IsNULL() {
 			break
+		}
+		if typ == TYPE_DICT {
+			if flag != 0 {
+				v = r_ref(ts, v, flag, p)
+			}
+			if v.IsNULL() {
+				break
+			}
+		} else {
+			idx = r_ref_reserve(ts, flag, p)
+			if idx < 0 {
+				break
+			}
 		}
 		for {
 			var key, val Value
@@ -1558,6 +1610,10 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 		}
 		if PyErr_Occurred(ts) != nil {
 			v = NULL
+		}
+		if typ == TYPE_FROZENDICT && !v.IsNULL() {
+			v = PyFrozenDict_New(ts, v)
+			v = r_ref_insert(v, idx, flag, p)
 		}
 		retval = v
 
@@ -2053,9 +2109,6 @@ func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow
 	if wf.error != WFERR_OK {
 		switch wf.error {
 		case WFERR_INTERRUPTED:
-		case WFERR_SET_CHANGED_SIZE:
-			PyErr_SetString(ts, PyExc_RuntimeError,
-				"set changed size during iteration")
 		case WFERR_NOMEMORY:
 			PyErr_NoMemory(ts)
 		case WFERR_NESTEDTOODEEP:
@@ -2064,6 +2117,9 @@ func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow
 		case WFERR_CODE_NOT_ALLOWED:
 			PyErr_SetString(ts, PyExc_ValueError,
 				"marshalling code objects is disallowed")
+		case WFERR_SET_CHANGED_SIZE:
+			PyErr_SetString(ts, PyExc_RuntimeError,
+				"set changed size during iteration")
 		case WFERR_LIST_CHANGED_SIZE:
 			PyErr_SetString(ts, PyExc_RuntimeError,
 				"list changed size during iteration")
@@ -2145,7 +2201,7 @@ func marshal_load_impl(ts *ThreadState, module, file Value, allow_code int) Valu
 	 * This can be removed if we guarantee good error handling
 	 * for r_string()
 	 */
-	data := PyObject_CallMethodOneArg(ts, file, _Py_ID.read.value(), MakeInt(0))
+	data := r_callmethod(ts, file, _Py_ID.read.value(), MakeInt(0))
 	if data.IsNULL() {
 		return NULL
 	}

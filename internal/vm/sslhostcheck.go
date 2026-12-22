@@ -217,7 +217,7 @@ const (
 	sslLabelIDNA   = 1 << 3
 )
 
-// valid_star returns the index of the legal wildcard in p, or -1 where the C
+// sslValidStar returns the index of the legal wildcard in p, or -1 where the C
 // code returns NULL (an invalid pattern, or one without a wildcard).
 func sslValidStar(p []byte, flags uint32) int {
 	star := -1
@@ -478,7 +478,7 @@ func sslStrlen(s string) int {
 	return len(s)
 }
 
-// cAt is s[i] with the C string's terminating NUL at the end.
+// sslCAt is s[i] with the C string's terminating NUL at the end.
 func sslCAt(s string, i int) byte {
 	if i >= len(s) {
 		return 0

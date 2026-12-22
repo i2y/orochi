@@ -1,5 +1,5 @@
 // Translates Modules/symtablemodule.c and Modules/clinic/symtablemodule.c.h
-// of CPython 3.14.6, with the PySTEntry_Type of Python/symtable.c: the
+// of CPython 3.15.3, with the PySTEntry_Type of Python/symtable.c: the
 // built-in module _symtable, whose symtable() parses and analyzes source
 // with the compiler's symbol table (internal/symtable) and returns its top
 // entry.
@@ -21,7 +21,7 @@
 package vm
 
 import (
-	"unsafe"
+	"strings"
 
 	"github.com/i2y/orochi/internal/symtable"
 )
@@ -127,7 +127,7 @@ _symtable.symtable
 Return symbol and scope dictionaries used internally by compiler.
 [clinic start generated code]*/
 
-func _symtable_symtable_impl(ts *ThreadState, module, source, filename Value, startstr string) Value {
+func _symtable_symtable_impl(ts *ThreadState, module, source, filename Value, startstr string, modname Value) Value {
 	cf := PyCompilerFlags{CfFlags: PyCF_SOURCE_IS_UTF8}
 	var source_copy Value
 
@@ -150,8 +150,17 @@ func _symtable_symtable_impl(ts *ThreadState, module, source, filename Value, st
 		return NULL
 	}
 
+	if Is(modname, Py_None) {
+		modname = NULL
+	} else if !PyUnicode_Check(modname) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"symtable() argument 'module' must be str or None, not %T",
+			modname)
+		return NULL
+	}
+
 	// _Py_SymtableStringObjectFlags (Python/symtable.c).
-	mod := _PyParser_ASTFromString(ts, str, filename, start, &cf)
+	mod := _PyParser_ASTFromString(ts, str, filename, start, &cf, modname)
 	if mod == nil {
 		return NULL
 	}
@@ -171,16 +180,30 @@ func _symtable_symtable_impl(ts *ThreadState, module, source, filename Value, st
 	return newSTEntry(ts, st.StTop)
 }
 
-const _symtable_symtable__doc__ = "symtable($module, source, filename, startstr, /)\n" +
+const _symtable_symtable__doc__ = "symtable($module, source, filename, startstr, /, *, module=None)\n" +
 	"--\n" +
 	"\n" +
 	"Return symbol and scope dictionaries used internally by compiler."
 
+// _symtable_symtable_parser is the keyword parser that Argument Clinic
+// generates for symtable.
+var _symtable_symtable_parser = _PyArg_Parser{
+	keywords: []string{"", "", "", "module"},
+	fname:    "symtable",
+}
+
 // _symtable_symtable parses the arguments of symtable (Argument Clinic).
-func _symtable_symtable(ts *ThreadState, module Value, args []Value) Value {
+func _symtable_symtable(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [4]Value
+	noptargs := len(args) - 3 // nargs + len(kwnames) - 3
 	var source, filename Value
 	var startstr string
-	if !_PyArg_CheckPositional(ts, "symtable", len(args), 3, 3) {
+	modname := Py_None
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &_symtable_symtable_parser,
+		/*minpos*/ 3 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
 		return NULL
 	}
 	source = args[0]
@@ -191,14 +214,21 @@ func _symtable_symtable(ts *ThreadState, module Value, args []Value) Value {
 		_PyArg_BadArgument(ts, "symtable", "argument 3", "str", args[2])
 		return NULL
 	}
-	startstr = asStr(args[2]).goString()
-	for i := 0; i < len(startstr); i++ {
-		if startstr[i] == 0 {
+	{
+		var ok bool
+		startstr, ok = PyUnicode_AsUTF8AndCheck(ts, asStr(args[2]))
+		if !ok {
+			return NULL
+		}
+		if strings.IndexByte(startstr, 0) >= 0 {
 			PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
 			return NULL
 		}
 	}
-	return _symtable_symtable_impl(ts, module, source, filename, startstr)
+	if noptargs != 0 {
+		modname = args[3]
+	}
+	return _symtable_symtable_impl(ts, module, source, filename, startstr, modname)
 }
 
 // symtable_init_constants adds the scope and type constants of the
@@ -247,7 +277,7 @@ func symtable_exec(ts *ThreadState, m Value) int {
 var symtablemodule = PyModuleDef{
 	MName: "_symtable",
 	MMethods: []PyMethodDef{
-		{MlName: "symtable", MlMeth: methFastcall(_symtable_symtable), MlFlags: METH_FASTCALL, MlDoc: _symtable_symtable__doc__},
+		{MlName: "symtable", MlMeth: methFastcallKw(_symtable_symtable), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _symtable_symtable__doc__},
 	},
 	MExec:  symtable_exec,
 	MSlots: perInterpreterGILModuleSlots,
@@ -261,7 +291,7 @@ func PyInit__symtable(ts *ThreadState) Value {
 func init() {
 	PySTEntry_Type = TypeObject{
 		TpName:      "symtable entry",
-		TpBasicsize: int(unsafe.Sizeof(stEntry{})),
+		TpBasicsize: 152, // sizeof(PySTEntryObject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpRepr:      ste_repr,
 		TpFlags:     Py_TPFLAGS_DEFAULT,

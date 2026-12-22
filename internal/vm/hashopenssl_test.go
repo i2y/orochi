@@ -1,7 +1,7 @@
 package vm
 
 // Tests of hashopenssl.go (_hashlib) and scrypt.go: Python programs that use
-// _hashlib run with orochi and with CPython 3.14 (built with OpenSSL 3),
+// _hashlib run with orochi and with CPython 3.15 (built with OpenSSL 3),
 // whose outputs must be the same. The programs use only the digests that
 // both have (the digests of CPython's OpenSSL that Go lacks are not
 // compared).
@@ -11,14 +11,11 @@ import (
 	"testing"
 )
 
-// checkHashopensslProgram runs src with orochi and with CPython 3.14 and
+// checkHashopensslProgram runs src with orochi and with CPython 3.15 and
 // fails the test when their standard output or error differ. src may use
 // REF_OPENSSL, the version of the reference's OpenSSL (refLibsPrelude).
 func checkHashopensslProgram(t *testing.T, src string) {
 	t.Helper()
-	if !hashlibStartupImports() {
-		t.Skip("the start-up does not install the import system")
-	}
 	checkSameAsCPython(t, refLibsPrelude(t)+src)
 }
 
@@ -81,11 +78,8 @@ for tp in (H.HASH, H.HASHXOF, H.HMAC):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(tp.__text_signature__))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types: their flags lack
-    # Py_TPFLAGS_HEAPTYPE (1 << 9) and have _Py_TPFLAGS_STATIC_BUILTIN
-    # (1 << 1), and their dicts lack the __module__ of CPython's heap types.
-    print(hex(tp.__flags__ & ~(1 << 9 | 1 << 1)), tp.__flags__ & (1 << 10) != 0, tp.__hash__ is object.__hash__)
-    print(sorted(k for k in tp.__dict__ if k != '__module__'))
+    print(hex(tp.__flags__ & ~(1 << 19)), tp.__flags__ & (1 << 10) != 0, tp.__hash__ is object.__hash__)
+    print(sorted(tp.__dict__))
     for name in sorted(tp.__dict__):
         if name.startswith('__'):
             continue
@@ -128,8 +122,9 @@ show('copy.deepcopy HMAC', lambda: copy.deepcopy(H.hmac_new(b'k', b'', 'md5')).h
 // results of update, digest, hexdigest and copy for many lengths.
 func TestHashopensslDigests(t *testing.T) {
 	checkHashopensslProgram(t, hashopensslPrelude+`
+from functools import partial
 for name in NAMES:
-    f = getattr(H, 'openssl_' + name)
+    f = getattr(H, 'openssl_' + name, None) or partial(H.new, name)
     h = f()
     print(name, h.name, h.digest_size, h.block_size, type(h) is H.HASH, mask(repr(h)))
     for n in SIZES:
@@ -334,7 +329,7 @@ KEYS = [b'', b'k', b'key', bytes(range(63)), bytes(range(64)), bytes(range(65)),
         bytes(range(128)), bytes(range(129)), bytes(range(143)), bytes(range(144)), bytes(range(145)),
         DATA[:200], DATA[:1000]]
 for name in NAMES:
-    f = getattr(H, 'openssl_' + name)
+    f = getattr(H, 'openssl_' + name, name)
     for key in KEYS:
         for msg in (b'', b'abc', DATA[:100], DATA[:5000]):
             for dm in (name, f):
@@ -583,7 +578,7 @@ for name in ('sha256', 'sha3_256', 'md5'):
 `)
 }
 
-// TestHashopensslSkipped makes sure that the digests Go lacks are
+// TestHashopensslUnsupportedDigests makes sure that the digests Go lacks are
 // unsupported, as in an OpenSSL without them (see hashopenssl.go).
 func TestHashopensslUnsupportedDigests(t *testing.T) {
 	out, _, status := runOrochi(`

@@ -172,7 +172,11 @@ func contextSetClamp(ts *ThreadState, self, value Value) int {
 func contextSetTrapsDict(ts *ThreadState, self, value Value) int {
 	c := asDecContext(self)
 	var flags uint32
-	if PyDecSignalDict_Check(value) && asSignalDict(value).flags != nil {
+	if PyDecSignalDict_Check(value) {
+		if asSignalDict(value).flags == nil {
+			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
+			return -1
+		}
 		flags = *asSignalDict(value).flags
 	} else {
 		flags = decDictAsFlags(ts, c.state, value)
@@ -190,7 +194,11 @@ func contextSetTrapsDict(ts *ThreadState, self, value Value) int {
 func contextSetStatusDict(ts *ThreadState, self, value Value) int {
 	c := asDecContext(self)
 	var flags uint32
-	if PyDecSignalDict_Check(value) && asSignalDict(value).flags != nil {
+	if PyDecSignalDict_Check(value) {
+		if asSignalDict(value).flags == nil {
+			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
+			return -1
+		}
 		flags = *asSignalDict(value).flags
 	} else {
 		flags = decDictAsFlags(ts, c.state, value)
@@ -269,13 +277,21 @@ func contextSetattrs(ts *ThreadState, self Value, prec, rounding, emin, emax, ca
 	return 0
 }
 
+var contextInitParser = decParser("Context", "prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps")
+
 func contextInit(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
-	kwlist := []string{"prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps"}
 	prec, rounding, emin, emax := Py_None, Py_None, Py_None, Py_None
 	capitals, clamp, status, traps := Py_None, Py_None, Py_None, Py_None
-	if !parseObjectArgs(ts, args, kwds, "|OOOOOOOO", kwlist,
+	if !decUnpack(ts, contextInitParser, args, kwds, 0, 8,
 		&prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps) {
 		return -1
+	}
+	// The clinic wrapper leaves unset optional parameters at their
+	// defaults; decUnpack stores NULL for them instead.
+	for _, p := range []*Value{&prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps} {
+		if p.IsNULL() {
+			*p = Py_None
+		}
 	}
 	return contextSetattrs(ts, self, prec, rounding, emin, emax, capitals, clamp, status, traps)
 }
@@ -412,254 +428,110 @@ func contextRadix(ts *ThreadState, self Value) Value {
 func init() {
 	_init_global_state()
 	PyDecContext_Type = TypeObject{
-		TpName:      "decimal.Context",
-		TpDoc:       doc_context,
+		TpName: "decimal.Context",
+		// The spec of the type in C sets its slots, so the heap type has
+		// the wrapper of each of them in its dict, those that equal the
+		// slots of the base too (see specSlots).
+		specSlots:   true,
+		TpDoc:       context_init__doc__,
 		TpBasicsize: 104,
 		TpRepr:      contextRepr,
 		TpGetattro:  contextGetAttr,
 		TpSetattro:  contextSetAttr,
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
 		TpMethods: []PyMethodDef{
-			{MlName: "clear_flags", MlMeth: methNoargs(contextClearFlags), MlFlags: METH_NOARGS, MlDoc: doc_ctx_clear_flags},
-			{MlName: "clear_traps", MlMeth: methNoargs(contextClearTraps), MlFlags: METH_NOARGS, MlDoc: doc_ctx_clear_traps},
-			{MlName: "copy", MlMeth: methNoargs(contextCopy), MlFlags: METH_NOARGS, MlDoc: doc_ctx_copy},
-			{MlName: "__copy__", MlMeth: methNoargs(contextCopy), MlFlags: METH_NOARGS},
-			{MlName: "Etiny", MlMeth: methNoargs(contextGetEtiny), MlFlags: METH_NOARGS, MlDoc: doc_ctx_Etiny},
-			{MlName: "Etop", MlMeth: methNoargs(contextGetEtop), MlFlags: METH_NOARGS, MlDoc: doc_ctx_Etop},
-			{MlName: "radix", MlMeth: methNoargs(contextRadix), MlFlags: METH_NOARGS, MlDoc: doc_ctx_radix},
-			{MlName: "add", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qadd)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_add},
-			{MlName: "subtract", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qsub)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_subtract},
-			{MlName: "multiply", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qmul)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_multiply},
-			{MlName: "divide", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qdiv)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_divide},
-			{MlName: "divide_int", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qdivint)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_divide_int},
-			{MlName: "remainder", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qrem)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_remainder},
-			{MlName: "remainder_near", MlMeth: methVarargs(ctxBinaryMethod(mpdec.QremNear)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_remainder_near},
-			{MlName: "max", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qmax)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_max},
-			{MlName: "min", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qmin)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_min},
-			{MlName: "max_mag", MlMeth: methVarargs(ctxBinaryMethod(mpdec.QmaxMag)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_max_mag},
-			{MlName: "min_mag", MlMeth: methVarargs(ctxBinaryMethod(mpdec.QminMag)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_min_mag},
-			{MlName: "next_toward", MlMeth: methVarargs(ctxBinaryMethod(mpdec.QnextToward)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_next_toward},
-			{MlName: "logical_and", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qand)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_logical_and},
-			{MlName: "logical_or", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qor)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_logical_or},
-			{MlName: "logical_xor", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qxor)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_logical_xor},
-			{MlName: "rotate", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qrotate)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_rotate},
-			{MlName: "shift", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qshift)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_shift},
-			{MlName: "scaleb", MlMeth: methVarargs(ctxBinaryMethod(mpdec.Qscaleb)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_scaleb},
-			{MlName: "fma", MlMeth: methVarargs(ctxTernaryMethod(mpdec.Qfma)), MlFlags: METH_VARARGS, MlDoc: doc_ctx_fma},
-			{MlName: "plus", MlMeth: methO(ctxUnaryMethod(mpdec.Qplus)), MlFlags: METH_O, MlDoc: doc_ctx_plus},
-			{MlName: "minus", MlMeth: methO(ctxUnaryMethod(mpdec.Qminus)), MlFlags: METH_O, MlDoc: doc_ctx_minus},
-			{MlName: "abs", MlMeth: methO(ctxUnaryMethod(mpdec.Qabs)), MlFlags: METH_O, MlDoc: doc_ctx_abs},
-			{MlName: "sqrt", MlMeth: methO(ctxUnaryMethod(mpdec.Qsqrt)), MlFlags: METH_O, MlDoc: doc_ctx_sqrt},
-			{MlName: "next_plus", MlMeth: methO(ctxUnaryMethod(mpdec.QnextPlus)), MlFlags: METH_O, MlDoc: doc_ctx_next_plus},
-			{MlName: "next_minus", MlMeth: methO(ctxUnaryMethod(mpdec.QnextMinus)), MlFlags: METH_O, MlDoc: doc_ctx_next_minus},
-			{MlName: "normalize", MlMeth: methO(ctxUnaryMethod(mpdec.Qreduce)), MlFlags: METH_O, MlDoc: doc_ctx_normalize},
-			{MlName: "exp", MlMeth: methO(ctxUnaryMethod(mpdec.Qexp)), MlFlags: METH_O, MlDoc: doc_ctx_exp},
-			{MlName: "ln", MlMeth: methO(ctxUnaryMethod(mpdec.Qln)), MlFlags: METH_O, MlDoc: doc_ctx_ln},
-			{MlName: "log10", MlMeth: methO(ctxUnaryMethod(mpdec.Qlog10)), MlFlags: METH_O, MlDoc: doc_ctx_log10},
-			{MlName: "power", MlMeth: methVarargsKw(ctxPower), MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: doc_ctx_power},
-			{MlName: "logical_invert", MlMeth: methO(ctxUnaryMethod(mpdec.Qinvert)), MlFlags: METH_O, MlDoc: doc_ctx_logical_invert},
-			{MlName: "logb", MlMeth: methO(ctxUnaryMethod(mpdec.Qlogb)), MlFlags: METH_O, MlDoc: doc_ctx_logb},
-			{MlName: "to_integral", MlMeth: methO(ctxUnaryMethod(mpdec.QroundToInt)), MlFlags: METH_O, MlDoc: doc_ctx_to_integral},
-			{MlName: "to_integral_value", MlMeth: methO(ctxUnaryMethod(mpdec.QroundToInt)), MlFlags: METH_O, MlDoc: doc_ctx_to_integral_value},
-			{MlName: "to_integral_exact", MlMeth: methO(ctxUnaryMethod(mpdec.QroundToIntx)), MlFlags: METH_O, MlDoc: doc_ctx_to_integral_exact},
-			{MlName: "to_sci_string", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				a := decConvertOp(ts, v, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				return PyUnicode_FromString(mpdec.ToSci(&asDecimal(a).dec, asDecContext(self).capitals != 0))
-			}), MlFlags: METH_O, MlDoc: doc_ctx_to_sci_string},
-			{MlName: "compare", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
-				var av, bv Value
-				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-					return NULL
-				}
-				a := decConvertOp(ts, av, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				b := decConvertOp(ts, bv, self, true)
-				if b.IsNULL() {
-					return NULL
-				}
-				status := uint32(0)
-				r, _ := mpdec.Qcompare(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx, &status)
-				return decFinishUnary(ts, r, self, status)
-			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_compare},
-			{MlName: "compare_signal", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
-				var av, bv Value
-				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-					return NULL
-				}
-				a := decConvertOp(ts, av, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				b := decConvertOp(ts, bv, self, true)
-				if b.IsNULL() {
-					return NULL
-				}
-				status := uint32(0)
-				r, _ := mpdec.QcompareSignal(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx, &status)
-				return decFinishUnary(ts, r, self, status)
-			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_compare_signal},
-			{MlName: "divmod", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
-				var av, bv Value
-				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-					return NULL
-				}
-				a := decConvertOp(ts, av, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				b := decConvertOp(ts, bv, self, true)
-				if b.IsNULL() {
-					return NULL
-				}
-				status := uint32(0)
-				q, r := mpdec.Qdivmod(&asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx, &status)
-				if decAddstatus(ts, self, status) != 0 {
-					return NULL
-				}
-				return PyTuple_Pack(PyDec_FromMpd(ts, q, nil), PyDec_FromMpd(ts, r, nil))
-			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_divmod},
-			{MlName: "number_class", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				a := decConvertOp(ts, v, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				return PyUnicode_FromString(mpdec.Class(&asDecimal(a).dec, &asDecContext(self).ctx))
-			}), MlFlags: METH_O, MlDoc: doc_ctx_number_class},
-			{MlName: "same_quantum", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
-				var av, bv Value
-				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-					return NULL
-				}
-				a := decConvertOp(ts, av, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				b := decConvertOp(ts, bv, self, true)
-				if b.IsNULL() {
-					return NULL
-				}
-				return PyBool_FromLong(mpdec.SameQuantum(&asDecimal(a).dec, &asDecimal(b).dec))
-			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_same_quantum},
-			{MlName: "is_finite", MlMeth: methO(ctxUnaryPred(func(d *mpdec.Mpd) bool { return d.Isfinite() })), MlFlags: METH_O, MlDoc: doc_ctx_is_finite},
-			{MlName: "is_infinite", MlMeth: methO(ctxUnaryPred(func(d *mpdec.Mpd) bool { return d.Isinfinite() })), MlFlags: METH_O, MlDoc: doc_ctx_is_infinite},
-			{MlName: "is_nan", MlMeth: methO(ctxUnaryPred(func(d *mpdec.Mpd) bool { return d.Isnan() })), MlFlags: METH_O, MlDoc: doc_ctx_is_nan},
-			{MlName: "is_qnan", MlMeth: methO(ctxUnaryPred(func(d *mpdec.Mpd) bool { return d.Isqnan() })), MlFlags: METH_O, MlDoc: doc_ctx_is_qnan},
-			{MlName: "is_snan", MlMeth: methO(ctxUnaryPred(func(d *mpdec.Mpd) bool { return d.Issnan() })), MlFlags: METH_O, MlDoc: doc_ctx_is_snan},
-			{MlName: "is_signed", MlMeth: methO(ctxUnaryPred(func(d *mpdec.Mpd) bool { return d.Isnegative() })), MlFlags: METH_O, MlDoc: doc_ctx_is_signed},
-			{MlName: "is_zero", MlMeth: methO(ctxUnaryPred(func(d *mpdec.Mpd) bool { return d.Iszero() })), MlFlags: METH_O, MlDoc: doc_ctx_is_zero},
-			{MlName: "is_canonical", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				if !PyDec_Check(v) {
-					PyErr_SetString(ts, PyExc_TypeError, "argument must be a Decimal")
-					return NULL
-				}
-				return Py_True
-			}), MlFlags: METH_O, MlDoc: doc_ctx_is_canonical},
-			{MlName: "canonical", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				// ctx_canonical: no conversion, the argument must be a Decimal.
-				if !PyDec_Check(v) {
-					PyErr_SetString(ts, PyExc_TypeError, "argument must be a Decimal")
-					return NULL
-				}
-				return v
-			}), MlFlags: METH_O, MlDoc: doc_ctx_canonical},
-			{MlName: "copy_abs", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				a := decConvertOp(ts, v, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				st := uint32(0)
-				return PyDec_FromMpd(ts, mpdec.QcopyAbs(&asDecimal(a).dec, &st), nil)
-			}), MlFlags: METH_O, MlDoc: doc_ctx_copy_abs},
-			{MlName: "copy_negate", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				a := decConvertOp(ts, v, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				st := uint32(0)
-				return PyDec_FromMpd(ts, mpdec.QcopyNegate(&asDecimal(a).dec, &st), nil)
-			}), MlFlags: METH_O, MlDoc: doc_ctx_copy_negate},
-			{MlName: "copy_sign", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
-				var av, bv Value
-				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-					return NULL
-				}
-				a := decConvertOp(ts, av, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				b := decConvertOp(ts, bv, self, true)
-				if b.IsNULL() {
-					return NULL
-				}
-				st := uint32(0)
-				return PyDec_FromMpd(ts, mpdec.QcopySign(&asDecimal(a).dec, &asDecimal(b).dec, &st), nil)
-			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_copy_sign},
-			{MlName: "_apply", MlMeth: methO(ctxApply), MlFlags: METH_O},
-			{MlName: "copy_decimal", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				return decConvertOp(ts, v, self, true)
-			}), MlFlags: METH_O, MlDoc: doc_ctx_copy_decimal},
-			{MlName: "to_eng_string", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				a := decConvertOp(ts, v, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				return PyUnicode_FromString(mpdec.ToEng(&asDecimal(a).dec, asDecContext(self).capitals != 0))
-			}), MlFlags: METH_O, MlDoc: doc_ctx_to_eng_string},
-			{MlName: "compare_total", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
-				var av, bv Value
-				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-					return NULL
-				}
-				a := decConvertOp(ts, av, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				b := decConvertOp(ts, bv, self, true)
-				if b.IsNULL() {
-					return NULL
-				}
-				r, _ := mpdec.CompareTotal(&asDecimal(a).dec, &asDecimal(b).dec)
-				return PyDec_FromMpd(ts, r, nil)
-			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_compare_total},
-			{MlName: "compare_total_mag", MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value {
-				var av, bv Value
-				if !parseObjectArgs(ts, args, nil, "OO", nil, &av, &bv) {
-					return NULL
-				}
-				a := decConvertOp(ts, av, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				b := decConvertOp(ts, bv, self, true)
-				if b.IsNULL() {
-					return NULL
-				}
-				r, _ := mpdec.CompareTotalMag(&asDecimal(a).dec, &asDecimal(b).dec)
-				return PyDec_FromMpd(ts, r, nil)
-			}), MlFlags: METH_VARARGS, MlDoc: doc_ctx_compare_total_mag},
-			{MlName: "create_decimal_from_float", MlMeth: methO(ctxFromFloat), MlFlags: METH_O, MlDoc: doc_ctx_create_decimal_from_float},
-			{MlName: "is_normal", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				a := decConvertOp(ts, v, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				return PyBool_FromLong(asDecimal(a).dec.Isfinite() && !asDecimal(a).dec.Iszero() && asDecimal(a).dec.Isnormal(&asDecContext(self).ctx))
-			}), MlFlags: METH_O, MlDoc: doc_ctx_is_normal},
-			{MlName: "is_subnormal", MlMeth: methO(func(ts *ThreadState, self, v Value) Value {
-				a := decConvertOp(ts, v, self, true)
-				if a.IsNULL() {
-					return NULL
-				}
-				return PyBool_FromLong(asDecimal(a).dec.Issubnormal(&asDecContext(self).ctx))
-			}), MlFlags: METH_O, MlDoc: doc_ctx_is_subnormal},
-			{MlName: "quantize", MlMeth: methVarargs(ctxQuantize), MlFlags: METH_VARARGS, MlDoc: doc_ctx_quantize},
-			{MlName: "create_decimal", MlMeth: methVarargs(ctxCreateDecimal), MlFlags: METH_VARARGS, MlDoc: doc_ctx_create_decimal},
-			{MlName: "__reduce__", MlMeth: methNoargs(contextReduce), MlFlags: METH_NOARGS},
+			// Unary arithmetic functions
+			{MlName: "abs", MlMeth: ctxUnaryMethod("abs", mpdec.Qabs), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_abs__doc__},
+			{MlName: "exp", MlMeth: ctxUnaryMethod("exp", mpdec.Qexp), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_exp__doc__},
+			{MlName: "ln", MlMeth: ctxUnaryMethod("ln", mpdec.Qln), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_ln__doc__},
+			{MlName: "log10", MlMeth: ctxUnaryMethod("log10", mpdec.Qlog10), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_log10__doc__},
+			{MlName: "minus", MlMeth: ctxUnaryMethod("minus", mpdec.Qminus), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_minus__doc__},
+			{MlName: "next_minus", MlMeth: ctxUnaryMethod("next_minus", mpdec.QnextMinus), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_next_minus__doc__},
+			{MlName: "next_plus", MlMeth: ctxUnaryMethod("next_plus", mpdec.QnextPlus), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_next_plus__doc__},
+			{MlName: "normalize", MlMeth: ctxUnaryMethod("normalize", mpdec.Qreduce), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_normalize__doc__},
+			{MlName: "plus", MlMeth: ctxUnaryMethod("plus", mpdec.Qplus), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_plus__doc__},
+			{MlName: "to_integral", MlMeth: ctxUnaryMethod("to_integral", mpdec.QroundToInt), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_to_integral__doc__},
+			{MlName: "to_integral_exact", MlMeth: ctxUnaryMethod("to_integral_exact", mpdec.QroundToIntx), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_to_integral_exact__doc__},
+			{MlName: "to_integral_value", MlMeth: ctxUnaryMethod("to_integral_value", mpdec.QroundToInt), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_to_integral_value__doc__},
+			{MlName: "sqrt", MlMeth: ctxUnaryMethod("sqrt", mpdec.Qsqrt), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_sqrt__doc__},
+
+			// Binary arithmetic functions
+			{MlName: "add", MlMeth: ctxBinaryMethod("add", mpdec.Qadd), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_add__doc__},
+			{MlName: "compare", MlMeth: ctxBinaryMethod("compare", decCompare), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_compare__doc__},
+			{MlName: "compare_signal", MlMeth: ctxBinaryMethod("compare_signal", decCompareSignal), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_compare_signal__doc__},
+			{MlName: "divide", MlMeth: ctxBinaryMethod("divide", mpdec.Qdiv), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_divide__doc__},
+			{MlName: "divide_int", MlMeth: ctxBinaryMethod("divide_int", mpdec.Qdivint), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_divide_int__doc__},
+			{MlName: "divmod", MlMeth: methFastcall(ctxDivmod), MlFlags: METH_FASTCALL, MlDoc: _decimal_Context_divmod__doc__},
+			{MlName: "max", MlMeth: ctxBinaryMethod("max", mpdec.Qmax), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_max__doc__},
+			{MlName: "max_mag", MlMeth: ctxBinaryMethod("max_mag", mpdec.QmaxMag), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_max_mag__doc__},
+			{MlName: "min", MlMeth: ctxBinaryMethod("min", mpdec.Qmin), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_min__doc__},
+			{MlName: "min_mag", MlMeth: ctxBinaryMethod("min_mag", mpdec.QminMag), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_min_mag__doc__},
+			{MlName: "multiply", MlMeth: ctxBinaryMethod("multiply", mpdec.Qmul), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_multiply__doc__},
+			{MlName: "next_toward", MlMeth: ctxBinaryMethod("next_toward", mpdec.QnextToward), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_next_toward__doc__},
+			{MlName: "quantize", MlMeth: ctxBinaryMethod("quantize", mpdec.Qquantize), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_quantize__doc__},
+			{MlName: "remainder", MlMeth: ctxBinaryMethod("remainder", mpdec.Qrem), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_remainder__doc__},
+			{MlName: "remainder_near", MlMeth: ctxBinaryMethod("remainder_near", mpdec.QremNear), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_remainder_near__doc__},
+			{MlName: "subtract", MlMeth: ctxBinaryMethod("subtract", mpdec.Qsub), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_subtract__doc__},
+
+			// Binary or ternary arithmetic functions
+			{MlName: "power", MlMeth: methMethod(ctxPower), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_power__doc__},
+
+			// Ternary arithmetic functions
+			{MlName: "fma", MlMeth: ctxTernaryMethod("fma", mpdec.Qfma), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_fma__doc__},
+
+			// No argument
+			{MlName: "Etiny", MlMeth: methNoargs(contextGetEtiny), MlFlags: METH_NOARGS, MlDoc: _decimal_Context_Etiny__doc__},
+			{MlName: "Etop", MlMeth: methNoargs(contextGetEtop), MlFlags: METH_NOARGS, MlDoc: _decimal_Context_Etop__doc__},
+			{MlName: "radix", MlMeth: decNoArgs("radix", contextRadix), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_radix__doc__},
+
+			// Boolean functions
+			{MlName: "is_canonical", MlMeth: decPosonly1("is_canonical", ctxIsCanonical), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_canonical__doc__},
+			{MlName: "is_finite", MlMeth: ctxBoolFuncNoCtx("is_finite", func(d *mpdec.Mpd) bool { return d.Isfinite() }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_finite__doc__},
+			{MlName: "is_infinite", MlMeth: ctxBoolFuncNoCtx("is_infinite", func(d *mpdec.Mpd) bool { return d.Isinfinite() }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_infinite__doc__},
+			{MlName: "is_nan", MlMeth: ctxBoolFuncNoCtx("is_nan", func(d *mpdec.Mpd) bool { return d.Isnan() }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_nan__doc__},
+			{MlName: "is_normal", MlMeth: ctxBoolFunc("is_normal", func(d *mpdec.Mpd, c *mpdec.Context) bool {
+				return d.Isfinite() && !d.Iszero() && d.Isnormal(c)
+			}), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_normal__doc__},
+			{MlName: "is_qnan", MlMeth: ctxBoolFuncNoCtx("is_qnan", func(d *mpdec.Mpd) bool { return d.Isqnan() }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_qnan__doc__},
+			{MlName: "is_signed", MlMeth: ctxBoolFuncNoCtx("is_signed", func(d *mpdec.Mpd) bool { return d.Isnegative() }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_signed__doc__},
+			{MlName: "is_snan", MlMeth: ctxBoolFuncNoCtx("is_snan", func(d *mpdec.Mpd) bool { return d.Issnan() }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_snan__doc__},
+			{MlName: "is_subnormal", MlMeth: ctxBoolFunc("is_subnormal", func(d *mpdec.Mpd, c *mpdec.Context) bool { return d.Issubnormal(c) }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_subnormal__doc__},
+			{MlName: "is_zero", MlMeth: ctxBoolFuncNoCtx("is_zero", func(d *mpdec.Mpd) bool { return d.Iszero() }), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_is_zero__doc__},
+
+			// Functions with a single decimal argument
+			{MlName: "_apply", MlMeth: decPosonly1("_apply", ctxApply), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context__apply__doc__},
+			{MlName: "canonical", MlMeth: decPosonly1("canonical", ctxCanonical), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_canonical__doc__},
+			{MlName: "copy_abs", MlMeth: decPosonly1("copy_abs", ctxCopyAbs), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_copy_abs__doc__},
+			{MlName: "copy_decimal", MlMeth: decPosonly1("copy_decimal", ctxCopyDecimal), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_copy_decimal__doc__},
+			{MlName: "copy_negate", MlMeth: decPosonly1("copy_negate", ctxCopyNegate), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_copy_negate__doc__},
+			{MlName: "logb", MlMeth: ctxUnaryMethod("logb", mpdec.Qlogb), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_logb__doc__},
+			{MlName: "logical_invert", MlMeth: ctxUnaryMethod("logical_invert", mpdec.Qinvert), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_logical_invert__doc__},
+			{MlName: "number_class", MlMeth: decPosonly1("number_class", ctxNumberClass), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_number_class__doc__},
+			{MlName: "to_sci_string", MlMeth: decPosonly1("to_sci_string", ctxToSciString), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_to_sci_string__doc__},
+			{MlName: "to_eng_string", MlMeth: decPosonly1("to_eng_string", ctxToEngString), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_to_eng_string__doc__},
+
+			// Functions with two decimal arguments
+			{MlName: "compare_total", MlMeth: ctxBinaryMethodNoCtx("compare_total", decCompareTotal), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_compare_total__doc__},
+			{MlName: "compare_total_mag", MlMeth: ctxBinaryMethodNoCtx("compare_total_mag", decCompareTotalMag), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_compare_total_mag__doc__},
+			{MlName: "copy_sign", MlMeth: decPosonly2("copy_sign", ctxCopySign), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_copy_sign__doc__},
+			{MlName: "logical_and", MlMeth: ctxBinaryMethod("logical_and", mpdec.Qand), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_logical_and__doc__},
+			{MlName: "logical_or", MlMeth: ctxBinaryMethod("logical_or", mpdec.Qor), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_logical_or__doc__},
+			{MlName: "logical_xor", MlMeth: ctxBinaryMethod("logical_xor", mpdec.Qxor), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_logical_xor__doc__},
+			{MlName: "rotate", MlMeth: ctxBinaryMethod("rotate", mpdec.Qrotate), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_rotate__doc__},
+			{MlName: "same_quantum", MlMeth: decPosonly2("same_quantum", ctxSameQuantum), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_same_quantum__doc__},
+			{MlName: "scaleb", MlMeth: ctxBinaryMethod("scaleb", mpdec.Qscaleb), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_scaleb__doc__},
+			{MlName: "shift", MlMeth: ctxBinaryMethod("shift", mpdec.Qshift), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_shift__doc__},
+
+			// Set context values
+			{MlName: "clear_flags", MlMeth: methNoargs(contextClearFlags), MlFlags: METH_NOARGS, MlDoc: _decimal_Context_clear_flags__doc__},
+			{MlName: "clear_traps", MlMeth: methNoargs(contextClearTraps), MlFlags: METH_NOARGS, MlDoc: _decimal_Context_clear_traps__doc__},
+
+			// Miscellaneous
+			{MlName: "__copy__", MlMeth: decNoArgs("__copy__", contextCopy), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context___copy____doc__},
+			{MlName: "__reduce__", MlMeth: decNoArgs("__reduce__", contextReduce), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context___reduce____doc__},
+			{MlName: "copy", MlMeth: decNoArgs("copy", contextCopy), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_copy__doc__},
+			{MlName: "create_decimal", MlMeth: methFastcall(ctxCreateDecimal), MlFlags: METH_FASTCALL, MlDoc: _decimal_Context_create_decimal__doc__},
+			{MlName: "create_decimal_from_float", MlMeth: decPosonly1("create_decimal_from_float", ctxCreateDecimalFromFloat), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_create_decimal_from_float__doc__},
 		},
 		TpGetset: []PyGetSetDef{
 			{Name: "prec", Get: contextGetPrec, Set: func(ts *ThreadState, obj, value Value, closure any) int {

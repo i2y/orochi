@@ -19,7 +19,7 @@ import (
 // may make any number of them, one after the other.
 func TestInterpretersAreFreed(t *testing.T) {
 	const modules = `
-import abc, array, csv, functools, io, logging, lzma, os, pyexpat, queue, random, select, signal, socket
+import _lsprof, abc, array, compression.zstd, csv, functools, io, logging, lzma, os, pyexpat, queue, random, select, signal, socket
 import sqlite3, ssl, struct, sys, threading, time, traceback, xml.etree.ElementTree, zlib
 class Base(abc.ABC): pass
 class Mine(Base): held = (socket.error, sqlite3.Error, struct.error, zlib.error)

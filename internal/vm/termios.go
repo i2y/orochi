@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Modules/termios.c: the termios module of CPython 3.14.6, translated
+// Modules/termios.c: the termios module of CPython 3.15.3, translated
 // function by function. orochi: the terminal operations are the ioctls
 // of golang.org/x/sys/unix, as the task specifies; termios_darwin.go and
 // termios_linux.go have what the C library's tc* functions of each
@@ -263,7 +263,7 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 	}
 
 	// orochi: TCSADRAIN and TCSAFLUSH wait until the output is read, which
-	// the cancellation of the Run of ts interrupts (cancel_call_unix.go).
+	// the cancellation of the Run of ts interrupts.
 	errno = termios_wait(ts, when != tcTCSANOW, func() int { return termiosTcsetattr(fd, when, mode) })
 	if errno == EINTR && PyErr_CheckSignals(ts) != 0 {
 		return NULL
@@ -618,11 +618,17 @@ func termios_tcsetwinsize_impl(ts *ThreadState, module Value, fd int, winsz Valu
 
 	var winsz0, winsz1 int64
 	tmpItem := PySequence_GetItem(ts, winsz, 0)
+	if tmpItem.IsNULL() {
+		return NULL
+	}
 	winsz0 = PyLong_AsLong(ts, tmpItem)
 	if winsz0 == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 	tmpItem = PySequence_GetItem(ts, winsz, 1)
+	if tmpItem.IsNULL() {
+		return NULL
+	}
 	winsz1 = PyLong_AsLong(ts, tmpItem)
 	if winsz1 == -1 && PyErr_Occurred(ts) != nil {
 		return NULL

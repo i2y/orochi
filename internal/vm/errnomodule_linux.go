@@ -1,6 +1,6 @@
 // The errno macros of <errno.h> on linux (the kernel's
 // <asm-generic/errno-base.h> and <asm-generic/errno.h>, the same on amd64
-// and arm64) that Modules/errnomodule.c of CPython 3.14.6 tests (see
+// and arm64) that Modules/errnomodule.c of CPython 3.15.3 tests (see
 // errnomodule.go), as the headers of glibc 2.39 and Linux 6.8 (Ubuntu
 // 24.04), which orochi's linux modules follow, define them: Linux 6.8 has
 // no EFTYPE, which later kernels define as 134.

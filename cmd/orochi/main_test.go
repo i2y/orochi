@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -17,6 +18,7 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
+	runtimefds.Free()
 	os.Exit(m.Run())
 }
 

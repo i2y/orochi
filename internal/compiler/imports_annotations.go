@@ -1,10 +1,11 @@
-// Translated from CPython 3.14.6 Python/codegen.c: import statements and the
+// Translated from CPython 3.15.3 Python/codegen.c: import statements and the
 // simple statement part of annotation handling. PEP 649 deferred annotation
 // functions are incomplete; see .cache/report.md when produced.
 
 package compiler
 
 import (
+	"math/big"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -12,12 +13,6 @@ import (
 	"github.com/i2y/orochi/internal/pyerr"
 )
 
-func identifierLastPart(s string) string {
-	if i := strings.LastIndexByte(s, '.'); i >= 0 {
-		return s[i+1:]
-	}
-	return s
-}
 func identifierFirstPart(s string) string {
 	if i := strings.IndexByte(s, '.'); i >= 0 {
 		return s[:i]
@@ -25,15 +20,60 @@ func identifierFirstPart(s string) string {
 	return s
 }
 
+// inExceptionHandler is _PyCompile_InExceptionHandler: whether any open
+// compiler block belongs to a try statement or an exception handler.
+func (c *compiler) inExceptionHandler() bool {
+	for _, block := range c.u.fblocks {
+		switch block.typ {
+		case fblockTryExcept, fblockFinallyTry, fblockFinallyEnd,
+			fblockExceptionHandler, fblockExceptionGroupHandler, fblockHandlerCleanup:
+			return true
+		}
+	}
+	return false
+}
+
+// validateLazyImport is codegen_validate_lazy_import. The symtable rejects
+// the function, class and try/except contexts first; this is the compiler's
+// module-scope check of CPython 3.15.
+func (c *compiler) validateLazyImport(loc location) *pyerr.Exception {
+	if c.u.scopeType != COMPILE_SCOPE_MODULE {
+		return c.error(loc, "lazy imports only allowed in module scope")
+	}
+	return nil
+}
+
+// importNameFlags is the low-bit lazy state of CPython 3.15's IMPORT_NAME:
+// 0 is the default, 1 an explicit lazy import and 2 a forced eager import.
+func (c *compiler) importNameFlags(isLazy bool, starImport bool, loc location) (uint8, *pyerr.Exception) {
+	if isLazy {
+		if starImport {
+			return 0, c.error(loc, "cannot lazy import *")
+		}
+		if ex := c.validateLazyImport(loc); ex != nil {
+			return 0, ex
+		}
+		return 1, nil
+	}
+	if c.inExceptionHandler() || c.u.scopeType != COMPILE_SCOPE_MODULE || starImport {
+		return 2, nil
+	}
+	return 0, nil
+}
+
 func (c *compiler) codegenImport(x *ast.Import) *pyerr.Exception {
 	loc := LOC(x)
 	for _, a := range x.Names {
 		levelrun := c.u.regs.allocRun(2)
-		c.u.seq.emit(loc, bytecode.OpLoadInt, 0, levelrun, 0, 0)
+		c.emitLoadConst(loc, levelrun, big.NewInt(0))
 		c.emitLoadNone(loc, levelrun+1)
 		ni := c.addopName(string(a.Name))
+		flags, ex := c.importNameFlags(x.IsLazy != 0, false, loc)
+		if ex != nil {
+			return ex
+		}
 		res := c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, ni, levelrun)
+		c.u.seq.emit(loc, bytecode.OpImportName, flags, res, ni, levelrun)
 		if a.Asname != "" {
 			// A dotted as-import imports the tail attributes one at a time
 			// (codegen_import_as: ADDOP_N, so they are not mangled).
@@ -59,7 +99,7 @@ func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 	n := len(x.Names)
 
 	run := c.u.regs.allocRun(2)
-	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, run, int32(x.Level), 0)
+	c.emitLoadConst(loc, run, big.NewInt(int64(x.Level)))
 
 	/* build up the names */
 	names := make([]string, n)
@@ -70,14 +110,19 @@ func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 	idx := c.addConst(tupleConstStrings(names))
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, run+1, int32(idx), 0)
 
+	starImport := len(x.Names) != 0 && strings.HasPrefix(string(x.Names[0].Name), "*")
+	flags, ex := c.importNameFlags(x.IsLazy != 0, starImport, loc)
+	if ex != nil {
+		return ex
+	}
 	res := c.u.regs.alloc()
 	if x.Module != "" {
-		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, c.addopName(string(x.Module)), run)
+		c.u.seq.emit(loc, bytecode.OpImportName, flags, res, c.addopName(string(x.Module)), run)
 	} else {
-		c.u.seq.emit(loc, bytecode.OpImportName, 0, res, c.addopName(""), run)
+		c.u.seq.emit(loc, bytecode.OpImportName, flags, res, c.addopName(""), run)
 	}
 	for i, alias := range x.Names {
-		if i == 0 && strings.HasPrefix(string(alias.Name), "*") {
+		if i == 0 && starImport {
 			c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, res, res, INTRINSIC_IMPORT_STAR)
 			return nil
 		}
@@ -90,16 +135,6 @@ func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 		}
 
 		c.storeName(loc, storeName, v)
-	}
-	return nil
-}
-
-func (c *compiler) codegenAnnotationStatement(x *ast.AnnAssign) *pyerr.Exception {
-	// With no future/PEP649 implementation yet, annotations still need evaluation
-	// for non-simple module and class annotations. Simple module annotations are
-	// entered into __annotations__ by the VM's SETUP_ANNOTATIONS machinery.
-	if x.Value != nil {
-		return nil
 	}
 	return nil
 }
@@ -142,7 +177,7 @@ func (c *compiler) codegenTypeAlias(x *ast.TypeAlias) *pyerr.Exception {
 	}
 	format := int32(0)
 	limit := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, limit, 2, 0)
+	c.emitLoadConst(loc, limit, big.NewInt(2))
 	cmp := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpGt, 0, cmp, format, limit)
 	body := c.u.seq.newLabel()

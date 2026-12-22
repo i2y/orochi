@@ -61,7 +61,9 @@
 package vm
 
 import (
+	"crypto/sha256"
 	"crypto/x509"
+	"slices"
 	"time"
 )
 
@@ -143,8 +145,11 @@ type sslX509StoreCtx struct {
 	cert         *sslX509
 	untrusted    []*sslX509
 	hasUntrusted bool
-	chain        []*sslX509
-	numUntrusted int
+	// rejectDistrusted installs _ssl_verify_callback, which the context's
+	// SSL_CTX_set_verify gives every handshake.
+	rejectDistrusted bool
+	chain            []*sslX509
+	numUntrusted     int
 
 	err             int
 	errorDepth      int
@@ -169,8 +174,18 @@ func sslX509StoreCtxInit(store *sslX509Store, x *sslX509, chain []*sslX509, para
 	}
 }
 
-// verifyCB is null_callback, the verify callback _ssl leaves in place.
+// verifyCB is null_callback, or _ssl_verify_callback in a handshake: a
+// certificate whose public key is on the distrusted list fails the chain
+// with X509_V_ERR_CERT_REJECTED.
 func (ctx *sslX509StoreCtx) verifyCB(ok int) int {
+	if !ctx.rejectDistrusted || ok == 0 || ctx.currentCert == nil {
+		return ok
+	}
+	digest := sha256.Sum256(ctx.currentCert.spki)
+	if slices.Contains(sslDistrustedSPKI, digest) {
+		ctx.err = X509_V_ERR_CERT_REJECTED
+		return 0
+	}
 	return ok
 }
 
@@ -2769,6 +2784,7 @@ func sslVerifyPeerChain(store *sslX509Store, peer []*sslX509, param *sslVerifyPa
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	ctx := sslX509StoreCtxInit(store, peer[0], peer, param)
+	ctx.rejectDistrusted = true
 	i := ctx.X509VerifyCert()
 	/* We treat an error in the same way as a failure to verify */
 	return sslVerifyResult{ok: i > 0, code: ctx.err, chain: ctx.chain}

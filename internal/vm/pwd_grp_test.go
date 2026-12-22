@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Differential tests of the pwd and grp modules against CPython 3.14.6.
+// Differential tests of the pwd and grp modules against CPython 3.15.3.
 
 package vm
 
@@ -72,8 +72,11 @@ try:
 except IndexError as e:
     print('idx7', type(e).__name__, str(e))
 print('ctor', repr(pwd.struct_passwd(('n', 'p', 1, 2, 'g', 'd', 's'))))
-print('ctorkw', repr(pwd.struct_passwd(('n', 'p', 1, 2, 'g', 'd', 's'), {'pw_shell': 'x'}).pw_shell)
-)
+for args in (('n', 'p', 1, 2, 'g', 'd', 's'), {'pw_shell': 'x'}), (('n', 'p', 1, 2, 'g', 'd'), {'pw_shell': 'x'}), (('n', 'p'), {'pw_shell': 'x'}):
+    try:
+        print('ctorkw', repr(pwd.struct_passwd(*args)))
+    except TypeError as e:
+        print('ctorkw', type(e).__name__, e)
 print('grctor', repr(grp.struct_group(('n', 'p', 1, ['a', 'b']))))
 try:
     pwd.getpwuid()

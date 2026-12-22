@@ -170,7 +170,7 @@ func quietRichCompare(ts *ThreadState, lhs, rhs Value, op int) (res Value, handl
 	if PyTuple_CheckExact(lhs) && PyTuple_CheckExact(rhs) {
 		return tuple_richcompare(ts, lhs, rhs, op), true
 	}
-	if PyDict_CheckExact(lhs) && PyDict_CheckExact(rhs) && (op == Py_EQ || op == Py_NE) {
+	if PyAnyDict_CheckExact(lhs) && PyAnyDict_CheckExact(rhs) && (op == Py_EQ || op == Py_NE) {
 		return dict_richcompare(ts, lhs, rhs, op), true
 	}
 	return NULL, false
@@ -268,7 +268,7 @@ func quietGetItem(ts *ThreadState, container, key Value) (res Value, handled boo
 		return tuple_subscript(ts, container, key), true
 	case &PyUnicode_Type:
 		return unicode_subscript(ts, container, key), true
-	case &PyDict_Type:
+	case &PyDict_Type, &PyFrozenDict_Type:
 		return dict_subscript(ts, container, key), true
 	}
 	return NULL, false
@@ -288,10 +288,18 @@ func quietSetItem(ts *ThreadState, container, key, value Value) (res int, handle
 			}
 			if uint(i) < uint(len(lst.ObItem)) {
 				if value.IsNULL() {
+					// list_ass_item_lock_held's deletion: list_resize
+					// shrinks the allocation as 3.15's does.
 					copy(lst.ObItem[i:], lst.ObItem[i+1:])
 					last := len(lst.ObItem) - 1
-					lst.ObItem[last] = NULL
-					lst.ObItem = lst.ObItem[:last]
+					if allocated := lst.allocated; last >= allocated>>1 || allocated <= LIST_SMALL_ALLOCATED {
+						// list_resize's fast path, inline: the
+						// allocation stays.
+						lst.ObItem[last] = NULL
+						lst.ObItem = lst.ObItem[:last]
+						return 0, true
+					}
+					list_resize(ts, lst, last)
 					return 0, true
 				}
 				lst.ObItem[i] = value
@@ -314,8 +322,10 @@ func quietContains(ts *ThreadState, item, container Value) (res int, handled boo
 		return tuple_contains(ts, container, item), true
 	case &PyUnicode_Type:
 		return PyUnicode_Contains(ts, container, item), true
-	case &PyDict_Type:
+	case &PyDict_Type, &PyFrozenDict_Type:
 		return PyDict_Contains(ts, container, item), true
+	case &PySet_Type, &PyFrozenSet_Type:
+		return _PySet_Contains(ts, asSet(container), item), true
 	}
 	return 0, false
 }

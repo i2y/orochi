@@ -2,7 +2,7 @@
 
 // The argument parsing of the Python-visible surface of _ssl: a translation
 // of Modules/clinic/_ssl.c.h and Modules/_ssl/clinic/cert.c.h of CPython
-// 3.14.6, and of the hand-written getters and setters of Modules/_ssl.c and
+// 3.15.3, and of the hand-written getters and setters of Modules/_ssl.c and
 // Modules/_ssl/debughelpers.c that parse their value themselves.
 //
 // Every function here parses its arguments exactly as the generated C does,
@@ -332,10 +332,13 @@ func _ssl__SSLContext_set_psk_server_callback(ts *ThreadState, self Value, args 
 /* --- _SSLContext getters and setters ---------------------------------------- */
 
 // The setters that clinic generates call PyArg_Parse(value, "i", ...) and
-// the like; CPython 3.14.6 passes the NULL value of a deletion through to
-// them, so deleting such an attribute raises PyArg_Parse's TypeError.
+// the like; since 3.15 each starts with a check that raises AttributeError
+// for the NULL value of a deletion (sslCannotDelete).
 
 func _ssl__SSLContext_verify_mode_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "verify_mode") {
+		return -1
+	}
 	var n int
 	if !PyArg_Parse(ts, value, "i", &n) {
 		return -1
@@ -344,6 +347,9 @@ func _ssl__SSLContext_verify_mode_set(ts *ThreadState, obj, value Value, closure
 }
 
 func _ssl__SSLContext_verify_flags_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "verify_flags") {
+		return -1
+	}
 	var newFlags uint64
 	if !PyArg_Parse(ts, value, "k", &newFlags) {
 		return -1
@@ -352,14 +358,23 @@ func _ssl__SSLContext_verify_flags_set(ts *ThreadState, obj, value Value, closur
 }
 
 func _ssl__SSLContext_minimum_version_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "minimum_version") {
+		return -1
+	}
 	return sslSetMinMaxProtoVersion(ts, obj, value, 0)
 }
 
 func _ssl__SSLContext_maximum_version_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "maximum_version") {
+		return -1
+	}
 	return sslSetMinMaxProtoVersion(ts, obj, value, 1)
 }
 
 func _ssl__SSLContext_num_tickets_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "num_tickets") {
+		return -1
+	}
 	var num int64
 	if !PyArg_Parse(ts, value, "l", &num) {
 		return -1
@@ -368,6 +383,9 @@ func _ssl__SSLContext_num_tickets_set(ts *ThreadState, obj, value Value, closure
 }
 
 func _ssl__SSLContext_options_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "options") {
+		return -1
+	}
 	var newOpts uint64
 	if !PyArg_Parse(ts, value, "O&", func(ts *ThreadState, arg Value, addr any) int {
 		return _PyLong_UnsignedLongLong_Converter(ts, arg, addr.(*uint64))
@@ -378,6 +396,9 @@ func _ssl__SSLContext_options_set(ts *ThreadState, obj, value Value, closure any
 }
 
 func _ssl__SSLContext__host_flags_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "_host_flags") {
+		return -1
+	}
 	var newFlags uint32
 	if !PyArg_Parse(ts, value, "I", &newFlags) {
 		return -1
@@ -387,6 +408,9 @@ func _ssl__SSLContext__host_flags_set(ts *ThreadState, obj, value Value, closure
 }
 
 func _ssl__SSLContext_check_hostname_set(ts *ThreadState, obj, value Value, closure any) int {
+	if value.IsNULL() && sslCannotDelete(ts, obj, "check_hostname") {
+		return -1
+	}
 	var checkHostname int
 	if !PyArg_Parse(ts, value, "p", &checkHostname) {
 		return -1
@@ -519,4 +543,68 @@ func _ssl__SSLSocket_get_channel_binding(ts *ThreadState, self Value, args []Val
 		}
 	}
 	return sslSocketGetChannelBinding(ts, self, cbType)
+}
+
+/* --- groups --------------------------------------------------------------- */
+
+// _ssl__SSLContext_set_groups is the METH_O method set_groups (grouplist: str).
+func _ssl__SSLContext_set_groups(ts *ThreadState, self, arg Value) Value {
+	grouplist, ok := sslClinicStr(ts, "set_groups", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_groups_impl(ts, self, grouplist)
+}
+
+var _ssl__SSLContext_get_groups_parser = _PyArg_Parser{keywords: []string{"include_aliases"}, fname: "get_groups"}
+
+// _ssl__SSLContext_get_groups is the METH_FASTCALL|METH_KEYWORDS method
+// get_groups (*, include_aliases: bool = False).
+func _ssl__SSLContext_get_groups(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+	var buf [1]Value
+	unpacked := sslUnpackKeywords(ts, args, kwnames, &_ssl__SSLContext_get_groups_parser, 0, 0, 0, buf[:])
+	if unpacked == nil {
+		return NULL
+	}
+	includeAliases := false
+	if !unpacked[0].IsNULL() {
+		truth := PyObject_IsTrue(ts, unpacked[0])
+		if truth < 0 {
+			return NULL
+		}
+		includeAliases = truth != 0
+	}
+	return _ssl__SSLContext_get_groups_impl(ts, self, includeAliases)
+}
+
+/* --- signature algorithms --------------------------------------------------- */
+
+// _ssl__SSLContext_set_client_sigalgs is the METH_O method set_client_sigalgs
+// (sigalgslist: str).
+func _ssl__SSLContext_set_client_sigalgs(ts *ThreadState, self, arg Value) Value {
+	sigalgslist, ok := sslClinicStr(ts, "set_client_sigalgs", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_client_sigalgs_impl(ts, self, sigalgslist)
+}
+
+// _ssl__SSLContext_set_server_sigalgs is the METH_O method set_server_sigalgs
+// (sigalgslist: str).
+func _ssl__SSLContext_set_server_sigalgs(ts *ThreadState, self, arg Value) Value {
+	sigalgslist, ok := sslClinicStr(ts, "set_server_sigalgs", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_server_sigalgs_impl(ts, self, sigalgslist)
+}
+
+// _ssl__SSLContext_set_ciphersuites is the METH_O method set_ciphersuites
+// (ciphersuites: str).
+func _ssl__SSLContext_set_ciphersuites(ts *ThreadState, self, arg Value) Value {
+	ciphersuites, ok := sslClinicStr(ts, "set_ciphersuites", "argument", arg)
+	if !ok {
+		return NULL
+	}
+	return _ssl__SSLContext_set_ciphersuites_impl(ts, self, ciphersuites)
 }

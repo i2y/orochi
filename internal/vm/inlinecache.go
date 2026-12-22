@@ -394,6 +394,8 @@ func cacheBuiltins(c *inlineCache) *DictObject {
 
 // cacheDictEntry is the dict entry of a cacheGlobal, cacheBuiltin or
 // cacheModuleAttr entry, which keep holds.
+// orochi: an entry that has a key has a value, since no table is split and
+// a deletion clears both: a hit compares the key alone.
 func cacheDictEntry(c *inlineCache) *PyDictKeyEntry { return (*PyDictKeyEntry)(c.entry.pointer()) }
 
 // attrCacheTypeValid reports whether c's exact-type and type-version guard
@@ -1202,6 +1204,14 @@ func fillModuleAttrCache(ts *ThreadState, obj Value, name *StrObject, c *inlineC
 	if !ok {
 		return false
 	}
+	if PyLazyImport_CheckExact(entry.meValue) {
+		// CPython's SPEC_FAIL_ATTR_MODULE_LAZY_VALUE: no cache holds a
+		// lazy value. Reification has replaced it in every writable exact
+		// module dict before the fill; a read-only namespace can still
+		// hold it.
+		return false
+	}
+	dictWatchLazy(dict)
 	startAttrCacheFill(c)
 	c.publishStrong(unsafe.Pointer(obj.O), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(dict.maKeys)
@@ -1399,6 +1409,11 @@ func storeAttrCacheHit(obj Value, value Value, c *inlineCache, name *StrObject) 
 		if ep == nil || value.IsNULL() {
 			return false
 		}
+		if PyLazyImport_CheckExact(value) {
+			// A lazy value takes the generic store, whose dict writes
+			// invalidate the caches of a watched dict.
+			return false
+		}
 		ep.meValue = value
 		return true
 	}
@@ -1524,7 +1539,7 @@ func planStoreShapeCache(obj Value, name *StrObject, before *instanceShape) attr
 // full dict path; the hit path is only the value store and version mutation
 // that PyDict_SetItem performs for the same state.
 func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *inlineCache) int {
-	if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) {
+	if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) {
 		if unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 			entry := cacheDictEntry(c)
 			if entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
@@ -1621,7 +1636,7 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 
 	value := _PyEval_LoadGlobal(ts, globals, builtins, name)
 	if value.IsNULL() ||
-		!Py_IS_TYPE(globals.value(), &PyDict_Type) || !Py_IS_TYPE(builtins.value(), &PyDict_Type) {
+		!PyAnyDict_CheckExact(globals.value()) || !PyAnyDict_CheckExact(builtins.value()) {
 		return value
 	}
 
@@ -1629,6 +1644,12 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		return NULL
 	}
 	if entry, ok := dictEntryForStr(ts, globals, name); ok {
+		if PyLazyImport_CheckExact(entry.meValue) {
+			// No cache is filled from a lazy value: the read-only
+			// namespace of an exec can still hold one after reification.
+			return value
+		}
+		dictWatchLazy(globals)
 		c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 		c.shapeOrBuiltins = unsafe.Pointer(globals.maKeys)
 		c.version = 0
@@ -1645,6 +1666,10 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 		*c = inlineCache{}
 		return value
 	}
+	if PyLazyImport_CheckExact(entry.meValue) {
+		return value
+	}
+	dictWatchLazy(builtins)
 	c.publishStrong(unsafe.Pointer(globals), unsafe.Pointer(entry), NULL)
 	c.shapeOrBuiltins = unsafe.Pointer(builtins)
 	c.version = globals.maVersion
@@ -1852,9 +1877,9 @@ func fillLenCallCache(ts *ThreadState, ownerCode *PyCodeObject, pc int, callable
 // function of one or two positional parameters, for the instruction that
 // frame.instrPtr names (CPython's _PUSH_FRAME of LOAD_ATTR_PROPERTY and
 // BINARY_OP_SUBSCR_GETITEM). It is OpCallPySimple's push. When the call
-// needs the generic protocol's calls (a full stack chunk, pending work or
-// recursion) it has no effect and returns false; otherwise ts.currentFrame
-// is the new frame.
+// needs the generic protocol's calls (a full stack chunk, pending work,
+// recursion, or the events of a tool of sys.monitoring) it has no effect and
+// returns false; otherwise ts.currentFrame is the new frame.
 //
 // The slow loop makes this push, not evalFast: a call or an inlined push in
 // evalFast grows its stack frame and register spills, which slowed every
@@ -1865,7 +1890,7 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	if framestressBuild {
 		framestressBeforeCall(ts)
 	}
-	if ts.pyRecursionRemaining <= 0 || ts.evalBreaker() {
+	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() {
 		return false
 	}
 	var simpleFrame *_PyInterpreterFrame

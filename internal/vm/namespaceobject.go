@@ -1,10 +1,8 @@
-// Translates Objects/namespaceobject.c of CPython 3.14.6: the namespace
+// Translates Objects/namespaceobject.c of CPython 3.15.3: the namespace
 // object, types.SimpleNamespace, which sys.implementation is, and
 // _PyNamespace_New.
 //
 // orochi: deallocation, GC traversal and clearing disappear.
-// PyArg_ValidateKeywordArguments of Python/getargs.c is here until that
-// part of getargs.c is translated.
 
 package vm
 
@@ -99,7 +97,7 @@ func namespace_repr(ts *ThreadState, ns Value) Value {
 
 	d = _PyNamespace_CAST(ns).nsDict.value()
 
-	keys = PyDict_Keys(d)
+	keys = PyDict_Keys(ts, d)
 	if keys.IsNULL() {
 		goto error
 	}
@@ -156,7 +154,8 @@ error:
 
 // namespace_richcompare compares the dicts of two namespaces.
 func namespace_richcompare(ts *ThreadState, self, other Value, op int) Value {
-	if PyObject_TypeCheck(self, &_PyNamespace_Type) &&
+	if (op == Py_EQ || op == Py_NE) &&
+		PyObject_TypeCheck(self, &_PyNamespace_Type) &&
 		PyObject_TypeCheck(other, &_PyNamespace_Type) {
 		return PyObject_RichCompare(ts, _PyNamespace_CAST(self).nsDict.value(),
 			_PyNamespace_CAST(other).nsDict.value(), op)
@@ -263,20 +262,4 @@ func _PyNamespace_New(ts *ThreadState, kwds Value) Value {
 	}
 
 	return ns
-}
-
-// PyArg_ValidateKeywordArguments checks that the keys of the dict kwargs
-// are all strings, raising TypeError when they are not. orochi:
-// Python/getargs.c's, here until that part of getargs.c is translated.
-func PyArg_ValidateKeywordArguments(ts *ThreadState, kwargs Value) bool {
-	if !PyDict_Check(kwargs) {
-		PyErr_BadInternalCall(ts)
-		return false
-	}
-	if !_PyDict_HasOnlyStringKeys(asDict(kwargs)) {
-		PyErr_SetString(ts, PyExc_TypeError,
-			"keywords must be strings")
-		return false
-	}
-	return true
 }

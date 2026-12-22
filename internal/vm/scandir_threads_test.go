@@ -4,7 +4,7 @@ import "testing"
 
 // Threads share an iterator of os.scandir: each entry goes to one of them, and
 // close() in one thread while another reads ends the iteration there.
-// CPython 3.14.6 has no lock here and can crash, so the program checks itself.
+// CPython 3.15.3 has no lock here and can crash, so the program checks itself.
 func TestScandirThreads(t *testing.T) {
 	out, stderr, status := runOrochi(`import os, sys, tempfile, threading
 interval = sys.getswitchinterval()

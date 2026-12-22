@@ -1,4 +1,4 @@
-// Translates the core of Objects/unicodeobject.c of CPython 3.14.6: the
+// Translates the core of Objects/unicodeobject.c of CPython 3.15.3: the
 // PEP 393 representation of str, creation, access, hashing, comparison,
 // concatenation and interning.
 
@@ -74,7 +74,7 @@ type StrObject struct {
 
 	ascii bool
 
-	// interned is SSTATE_NOT_INTERNED or SSTATE_INTERNED_MORTAL.
+	// interned is one of the SSTATE_ states.
 	interned uint8
 
 	// cat is catNone, catResult, catSpent or catShared (unicode_concat.go):
@@ -96,11 +96,14 @@ const (
 	PyUnicode_4BYTE_KIND = 4
 )
 
-// Interning states.
+// Interning states. orochi: the strings interned at start-up, which all
+// interpreters share, are SSTATE_INTERNED_IMMORTAL_STATIC; no string is
+// SSTATE_INTERNED_IMMORTAL.
 const (
-	SSTATE_NOT_INTERNED      = 0
-	SSTATE_INTERNED_IMMORTAL = 1
-	SSTATE_INTERNED_MORTAL   = 2
+	SSTATE_NOT_INTERNED             = 0
+	SSTATE_INTERNED_MORTAL          = 1
+	SSTATE_INTERNED_IMMORTAL        = 2
+	SSTATE_INTERNED_IMMORTAL_STATIC = 3
 )
 
 // PyUnicode_Check reports whether v is a str.
@@ -450,8 +453,7 @@ func init() {
 func ensure_unicode(ts *ThreadState, obj Value) int {
 	if !PyUnicode_Check(obj) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"must be str, not %.100s",
-			Py_TYPE(obj).TpName)
+			"must be str, not %T", obj)
 		return -1
 	}
 	return 0
@@ -857,7 +859,7 @@ func _PyUnicode_FromUCS2(u []uint16) *StrObject {
 		return unicode_empty
 	}
 	if size == 1 {
-		return unicode_char(rune(u[0]))
+		return unicode_char(nil, rune(u[0]))
 	}
 	max_char := ucslib_find_max_char(u)
 	res := newStrAlloc(size, kindOfMax(max_char), max_char < 128)
@@ -879,7 +881,10 @@ func _PyUnicode_FromUCS4(u []uint32) *StrObject {
 		return unicode_empty
 	}
 	if size == 1 {
-		return unicode_char(rune(u[0]))
+		// orochi: there is no thread state to raise SystemError for an
+		// invalid character, which PyUnicode_FromKindAndData does; a slice
+		// of a str that holds one is a str of it.
+		return unicode_char(nil, rune(u[0]))
 	}
 	max_char := ucslib_find_max_char(u)
 	kind := kindOfMax(max_char)
@@ -916,7 +921,16 @@ func PyUnicode_FromKindAndData(ts *ThreadState, kind int, buffer any) Value {
 	case PyUnicode_2BYTE_KIND:
 		return _PyUnicode_FromUCS2(buffer.([]uint16)).value()
 	case PyUnicode_4BYTE_KIND:
-		return _PyUnicode_FromUCS4(buffer.([]uint32)).value()
+		u := buffer.([]uint32)
+		if len(u) == 1 {
+			// Raise SystemError if the character is invalid
+			char := unicode_char(ts, rune(u[0]))
+			if char == nil {
+				return NULL
+			}
+			return char.value()
+		}
+		return _PyUnicode_FromUCS4(u).value()
 	}
 	PyErr_SetString(ts, PyExc_SystemError, "invalid kind")
 	return NULL
@@ -1098,15 +1112,35 @@ func PyUnicode_FromOrdinal(ts *ThreadState, ordinal rune) Value {
 		PyErr_SetString(ts, PyExc_ValueError, "chr() arg not in range(0x110000)")
 		return NULL
 	}
-	return unicode_char(ordinal).value()
+	return unicode_char(ts, ordinal).value()
 }
 
-// unicode_char returns the one-character string of ch.
-func unicode_char(ch rune) *StrObject {
-	if ch < 256 {
+// unicode_char returns the one-character string of ch, or nil with
+// SystemError set when ch is no character, which a str that an extension
+// module made can hold. orochi: with a nil ts it does not check ch.
+func unicode_char(ts *ThreadState, ch rune) *StrObject {
+	if uint32(ch) < 256 {
 		return latin1[ch]
 	}
-	return newStrFromRunes([]rune{ch}, ch)
+	return unicode_char_new(ts, ch)
+}
+
+// unicode_char_new is unicode_char for the characters that are not Latin-1
+// (orochi: a function of its own, so that unicode_char is inlined).
+func unicode_char_new(ts *ThreadState, ch rune) *StrObject {
+	// Raise SystemError if the character is not in range [U+0000; MAX_UNICODE]
+	if uint32(ch) > MAX_UNICODE && ts != nil {
+		PyErr_SetString(ts, PyExc_SystemError, "invalid maximum character passed to PyUnicode_New")
+		return nil
+	}
+	if uint32(ch) < 0x10000 {
+		unicode := newStrAlloc(1, PyUnicode_2BYTE_KIND, false)
+		PyUnicode_2BYTE_DATA(unicode)[0] = uint16(ch)
+		return unicode
+	}
+	unicode := newStrAlloc(1, PyUnicode_4BYTE_KIND, false)
+	PyUnicode_4BYTE_DATA(unicode)[0] = uint32(ch)
+	return unicode
 }
 
 // PyUnicode_FromRunes returns the str of the code points cps.
@@ -1309,6 +1343,18 @@ func internedAge(interp *Interpreter) {
 		old[strings.Clone(key)] = weak.Make(s)
 	}
 	interp.interned, interp.internedOld = make(map[string]*StrObject), old
+}
+
+// internedSize is the number of the interned strings of interp that are not
+// static.
+func internedSize(interp *Interpreter) int {
+	n := len(interp.interned)
+	for key, p := range interp.internedOld {
+		if _, young := interp.interned[key]; !young && p.Value() != nil {
+			n++
+		}
+	}
+	return n
 }
 
 // PyUnicode_InternFromString returns the interned str of the generalized

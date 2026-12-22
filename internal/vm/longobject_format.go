@@ -1,5 +1,5 @@
 // Translates the conversions between ints and strings of
-// Objects/longobject.c of CPython 3.14.6: long_to_decimal_string_internal,
+// Objects/longobject.c of CPython 3.15.3: long_to_decimal_string_internal,
 // long_format_binary, _PyLong_Format, _PyLong_FormatWriter,
 // _PyLong_FormatBytesWriter, long_from_binary_base,
 // long_from_non_binary_base, long_from_string_base, PyLong_FromString,

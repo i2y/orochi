@@ -1,4 +1,4 @@
-// Translates Objects/funcobject.c of CPython 3.14.6: functions,
+// Translates Objects/funcobject.c of CPython 3.15.3: functions,
 // classmethod and staticmethod. orochi: function watchers and the
 // function versions of the specializing interpreter are left out; a
 // function is called through _PyFunction_Vectorcall, which runs the
@@ -72,7 +72,7 @@ func builtinsValue(d *DictObject) Value {
 // builtinsField returns what the fields fBuiltins and funcBuiltins hold for
 // builtins.
 func builtinsField(builtins Value) *DictObject {
-	if PyDict_Check(builtins) {
+	if PyAnyDict_Check(builtins) {
 		return asDict(builtins)
 	}
 	b := &nonDictBuiltins{builtins: builtins}
@@ -97,6 +97,9 @@ func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *Dict
 	builtins := ref
 	if PyModule_Check(builtins) {
 		builtins = _PyModule_GetDict(builtins).value()
+	}
+	if PyDict_Check(builtins) { // written out: each new function comes here
+		return asDict(builtins)
 	}
 	return builtinsField(builtins)
 }
@@ -316,8 +319,12 @@ func func_get_annotation_dict(ts *ThreadState, op *PyFunctionObject) Value {
 			return NULL
 		}
 		if !PyDict_Check(annDict) {
-			return PyErr_Format(ts, PyExc_TypeError, "__annotate__ returned non-dict of type '%.100s'",
-				Py_TYPE(annDict).TpName)
+			return PyErr_Format(ts, PyExc_TypeError, "__annotate__() must return a dict, not %T",
+				annDict)
+		}
+		if !op.funcAnnotations.IsNULL() {
+			// Annotations were set during the call, keep them.
+			return op.funcAnnotations
 		}
 		op.funcAnnotations = annDict
 		return annDict
@@ -406,6 +413,39 @@ func func_set_code(ts *ThreadState, self, value Value, closure any) int {
 		}
 	}
 	op.funcCode = asCode(value)
+	return 0
+}
+
+// func_get_doc is function.__doc__: None when it was deleted.
+func func_get_doc(ts *ThreadState, self Value, closure any) Value {
+	doc := asFunction(self).funcDoc
+	if doc.IsNULL() {
+		doc = Py_None
+	}
+	return doc
+}
+
+// func_set_doc sets function.__doc__: anything, or NULL to delete it.
+func func_set_doc(ts *ThreadState, self, value Value, closure any) int {
+	// Legal to del f.__doc__ or to set it to any object.
+	asFunction(self).funcDoc = value
+	return 0
+}
+
+// func_get_module is function.__module__: None when it was deleted.
+func func_get_module(ts *ThreadState, self Value, closure any) Value {
+	module := asFunction(self).funcModule
+	if module.IsNULL() {
+		module = Py_None
+	}
+	return module
+}
+
+// func_set_module sets function.__module__: anything, or NULL to delete
+// it.
+func func_set_module(ts *ThreadState, self, value Value, closure any) int {
+	// Legal to del f.__module__ or to set it to any object.
+	asFunction(self).funcModule = value
 	return 0
 }
 
@@ -720,8 +760,7 @@ func func_vectorcall(ts *ThreadState, fn Value, args []Value, kwnames *TupleObje
 
 // _PyFunction_VerifyStateless raises unless the function func is
 // stateless: no defaults, closure or globals (but builtins), as its code
-// verifies (_PyCode_VerifyStateless). orochi: the globals and builtins of
-// a function are always dicts, so their checks always pass.
+// verifies (_PyCode_VerifyStateless).
 func _PyFunction_VerifyStateless(ts *ThreadState, fn Value) int {
 	op := asFunction(fn)
 	// Check the globals.
@@ -858,43 +897,54 @@ var PyClassMethod_Type TypeObject
 // cm_descr_get binds the callable to the class of obj (or to type).
 func cm_descr_get(ts *ThreadState, self, obj, t Value) Value {
 	cm := cast[classmethod](self.O)
-	if cm.cmCallable.IsNULL() {
-		PyErr_SetString(ts, PyExc_RuntimeError, "uninitialized classmethod object")
-		return NULL
-	}
 	if t.IsNULL() {
 		t = typeValue(Py_TYPE(obj))
 	}
 	return PyMethod_New(ts, cm.cmCallable, t)
 }
 
+// cm_set_callable sets the callable of cm and functools_wraps it, unless
+// it already is the callable (cm_init sets what cm_new set).
+func cm_set_callable(ts *ThreadState, cm *classmethod, self, callable Value) int {
+	if Is(cm.cmCallable, callable) {
+		// cm_init() sets the same callable than cm_new()
+		return 0
+	}
+	cm.cmCallable = callable
+	return functools_wraps(ts, self, cm.cmCallable)
+}
+
 // cm_new is classmethod.__new__.
 func cm_new(ts *ThreadState, t *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	if !_PyArg_NoKeywords(ts, "classmethod", kwds) {
+		return NULL
+	}
+	var callable Value
+	if !PyArg_UnpackTuple(ts, args, "classmethod", 1, 1, &callable) {
+		return NULL
+	}
 	cmv := PyType_GenericAlloc(ts, t, 0)
 	if cmv.IsNULL() {
 		return NULL
 	}
 	cm := cast[classmethod](cmv.O)
-	cm.cmCallable = Py_None
-	cm.cmDict = nil
+	if cm_set_callable(ts, cm, cmv, callable) < 0 {
+		return NULL
+	}
 	return cmv
 }
 
 // cm_init is classmethod.__init__(function).
 func cm_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
-	cm := cast[classmethod](self.O)
-	var callable Value
 	if !_PyArg_NoKeywords(ts, "classmethod", kwds) {
 		return -1
 	}
+	var callable Value
 	if !PyArg_UnpackTuple(ts, args, "classmethod", 1, 1, &callable) {
 		return -1
 	}
-	cm.cmCallable = callable
-	if functools_wraps(ts, self, cm.cmCallable) < 0 {
-		return -1
-	}
-	return 0
+	cm := cast[classmethod](self.O)
+	return cm_set_callable(ts, cm, self, callable)
 }
 
 // cm_get___isabstractmethod__ is classmethod.__isabstractmethod__.
@@ -930,8 +980,11 @@ func cm_repr(ts *ThreadState, self Value) Value {
 // PyClassMethod_New returns classmethod(callable).
 func PyClassMethod_New(ts *ThreadState, callable Value) Value {
 	cmv := PyType_GenericAlloc(ts, &PyClassMethod_Type, 0)
-	if !cmv.IsNULL() {
-		cast[classmethod](cmv.O).cmCallable = callable
+	if cmv.IsNULL() {
+		return NULL
+	}
+	if cm_set_callable(ts, cast[classmethod](cmv.O), cmv, callable) < 0 {
+		return NULL
 	}
 	return cmv
 }
@@ -949,40 +1002,51 @@ var PyStaticMethod_Type TypeObject
 // sm_descr_get returns the callable.
 func sm_descr_get(ts *ThreadState, self, obj, t Value) Value {
 	sm := cast[staticmethod](self.O)
-	if sm.smCallable.IsNULL() {
-		PyErr_SetString(ts, PyExc_RuntimeError, "uninitialized staticmethod object")
-		return NULL
-	}
 	return sm.smCallable
+}
+
+// sm_set_callable sets the callable of sm and functools_wraps it, unless
+// it already is the callable (sm_init sets what sm_new set).
+func sm_set_callable(ts *ThreadState, sm *staticmethod, self, callable Value) int {
+	if Is(sm.smCallable, callable) {
+		// sm_init() sets the same callable than sm_new()
+		return 0
+	}
+	sm.smCallable = callable
+	return functools_wraps(ts, self, sm.smCallable)
 }
 
 // sm_new is staticmethod.__new__.
 func sm_new(ts *ThreadState, t *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	if !_PyArg_NoKeywords(ts, "staticmethod", kwds) {
+		return NULL
+	}
+	var callable Value
+	if !PyArg_UnpackTuple(ts, args, "staticmethod", 1, 1, &callable) {
+		return NULL
+	}
 	smv := PyType_GenericAlloc(ts, t, 0)
 	if smv.IsNULL() {
 		return NULL
 	}
 	sm := cast[staticmethod](smv.O)
-	sm.smCallable = Py_None
-	sm.smDict = nil
+	if sm_set_callable(ts, sm, smv, callable) < 0 {
+		return NULL
+	}
 	return smv
 }
 
 // sm_init is staticmethod.__init__(function).
 func sm_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int {
-	sm := cast[staticmethod](self.O)
-	var callable Value
 	if !_PyArg_NoKeywords(ts, "staticmethod", kwds) {
 		return -1
 	}
+	var callable Value
 	if !PyArg_UnpackTuple(ts, args, "staticmethod", 1, 1, &callable) {
 		return -1
 	}
-	sm.smCallable = callable
-	if functools_wraps(ts, self, sm.smCallable) < 0 {
-		return -1
-	}
-	return 0
+	sm := cast[staticmethod](self.O)
+	return sm_set_callable(ts, sm, self, callable)
 }
 
 // sm_call calls the callable.
@@ -1027,11 +1091,44 @@ func sm_repr(ts *ThreadState, self Value) Value {
 	return PyUnicode_FromFormat(ts, "<staticmethod(%R)>", cast[staticmethod](self.O).smCallable)
 }
 
-// PyStaticMethod_New returns staticmethod(callable).
+// pendingStaticMethodWraps are the (staticmethod, callable) pairs made
+// while the static types were being readied, whose functools_wraps
+// sm_set_callable of 3.15 runs once they all are: the attribute
+// machinery the copy needs does not work during type_ready (orochi: see
+// the copy in PyStaticMethod_New).
+var pendingStaticMethodWraps [][2]Value
+
+// wrapStaticMethods functools_wraps every pending staticmethod of a
+// static type (registerStaticTypeInit).
+func wrapStaticMethods(ts *ThreadState) int {
+	for _, pair := range pendingStaticMethodWraps {
+		if functools_wraps(ts, pair[0], pair[1]) < 0 {
+			return -1
+		}
+	}
+	pendingStaticMethodWraps = nil
+	return 0
+}
+
+// PyStaticMethod_New returns staticmethod(callable). CPython 3.15's
+// sm_set_callable functools_wraps it, copying __module__, __name__,
+// __qualname__ and __doc__ of the callable; orochi defers the copies
+// made before the static types are ready (orochi: see the type).
 func PyStaticMethod_New(ts *ThreadState, callable Value) Value {
 	smv := PyType_GenericAlloc(ts, &PyStaticMethod_Type, 0)
 	if !smv.IsNULL() {
-		cast[staticmethod](smv.O).smCallable = callable
+		if !staticTypesReady {
+			cast[staticmethod](smv.O).smCallable = callable
+			if pendingStaticMethodWraps == nil {
+				registerStaticTypeInit(wrapStaticMethods)
+				pendingStaticMethodWraps = [][2]Value{}
+			}
+			pendingStaticMethodWraps = append(pendingStaticMethodWraps, [2]Value{smv, callable})
+		} else {
+			if sm_set_callable(ts, cast[staticmethod](smv.O), smv, callable) < 0 {
+				return NULL
+			}
+		}
 	}
 	return smv
 }
@@ -1045,7 +1142,7 @@ func _PyStaticMethod_GetFunc(self Value) Value { return cast[staticmethod](self.
 func init() {
 	PyFunction_Type = TypeObject{
 		TpName:      "function",
-		TpBasicsize: 160,
+		TpBasicsize: 152, // sizeof(PyFunctionObject)
 		TpRepr:      func_repr,
 		TpCall:      func_vectorcall,
 		TpGetattro:  PyObject_GenericGetAttr,
@@ -1068,9 +1165,7 @@ func init() {
 				}
 				return Py_None
 			}},
-			objectMember[PyFunctionObject]("__doc__", func(f *PyFunctionObject) *Value { return &f.funcDoc }, ""),
 			readonlyValueMember("__globals__", func(f *PyFunctionObject) Value { return f.funcGlobals.value() }),
-			objectMember[PyFunctionObject]("__module__", func(f *PyFunctionObject) *Value { return &f.funcModule }, ""),
 			readonlyValueMember("__builtins__", func(f *PyFunctionObject) Value { return builtinsValue(f.funcBuiltins) }),
 		},
 		TpGetset: []PyGetSetDef{
@@ -1082,13 +1177,15 @@ func init() {
 			{Name: "__annotate__", Get: function___annotate___get, Set: function___annotate___set,
 				Doc: "Get the code object for a function."},
 			{Name: "__dict__", Get: PyObject_GenericGetDict, Set: PyObject_GenericSetDict},
+			{Name: "__doc__", Get: func_get_doc, Set: func_set_doc},
+			{Name: "__module__", Get: func_get_module, Set: func_set_module},
 			{Name: "__name__", Get: func_get_name, Set: func_set_name},
 			{Name: "__qualname__", Get: func_get_qualname, Set: func_set_qualname},
 			{Name: "__type_params__", Get: function___type_params___get, Set: function___type_params___set,
 				Doc: "Get the declared type parameters for a function."},
 		},
 		TpDescrGet:   func_descr_get,
-		TpDictoffset: 80,
+		TpDictoffset: 88,
 		TpNew:        func_new,
 		layout:       layoutOfWeak(unsafeOffsetofFuncDict, func(o *PyFunctionObject) **weakrefList { return &o.funcWeakreflist }),
 	}

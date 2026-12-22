@@ -1,4 +1,4 @@
-// Translates Modules/cjkcodecs/_codecs_kr.c of CPython 3.14.6: the
+// Translates Modules/cjkcodecs/_codecs_kr.c of CPython 3.15.3: the
 // Korean codecs euc_kr, cp949 and johab.
 
 package vm

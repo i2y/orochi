@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Python/codegen.c: PEP 634 structural
+// Translated from CPython 3.15.3 Python/codegen.c: PEP 634 structural
 // pattern matching (codegen_pattern_* and codegen_match).
 //
 // orochi: C's pattern code works on the value stack; here the subject of
@@ -21,6 +21,7 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 // patternContext is codegen.c's pattern_context.
@@ -81,7 +82,7 @@ func (c *compiler) emitLoadSsize(loc location, dst int32, n int) {
 // emitStackOp stands for C's COPY, SWAP and POP_TOP in pattern code: a NOP
 // at loc (see the comment at the top of the file).
 func (c *compiler) emitStackOp(loc location) {
-	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	c.stackOps(loc, 1)
 }
 
 // reprName is %R of an identifier: its repr.
@@ -374,13 +375,9 @@ func (c *compiler) codegenPatternClass(p *ast.MatchClass, subject int32, pc *pat
 }
 
 // codegenPatternMappingKey is codegen_pattern_mapping_key: it checks the
-// key i of p and, unless fold is set, evaluates it into dst. seen holds
+// key i of p and evaluates it into dst. seen holds
 // the constant keys checked before it (C's set).
-//
-// orochi: fold is set when every key is a constant, whose LOAD_CONSTs and
-// BUILD_TUPLE flowgraph.c's fold_tuple_of_constants makes one LOAD_CONST of
-// the tuple of keys (see codegenPatternMapping).
-func (c *compiler) codegenPatternMappingKey(seen *[]ast.ConstantValue, p *ast.MatchMapping, i int, dst int32, fold bool) *pyerr.Exception {
+func (c *compiler) codegenPatternMappingKey(seen *[]ast.ConstantValue, p *ast.MatchMapping, i int, dst int32) *pyerr.Exception {
 	keys := p.Keys
 	patterns := p.Patterns
 	key := keys[i]
@@ -400,9 +397,6 @@ func (c *compiler) codegenPatternMappingKey(seen *[]ast.ConstantValue, p *ast.Ma
 		*seen = append(*seen, k.Value)
 	} else if _, ok := key.(*ast.Attribute); !ok {
 		return c.error(LOC(p), "mapping pattern keys may only match literals and attribute lookups")
-	}
-	if fold {
-		return nil
 	}
 	return c.visitExpr(key, dst)
 }
@@ -449,16 +443,10 @@ func (c *compiler) codegenPatternMapping(p *ast.MatchMapping, subject int32, pc 
 
 	// Maintaining a set of Constant_kind kind keys allows us to raise a
 	// SyntaxError in the case of duplicates.
-	fold := size <= _PY_STACK_USE_GUIDELINE
-	for _, key := range keys {
-		if _, ok := key.(*ast.Constant); !ok {
-			fold = false
-		}
-	}
 	var seen []ast.ConstantValue
 	run := c.u.regs.allocRun(max(size, 1))
 	for i := 0; i < size; i++ {
-		if ex := c.codegenPatternMappingKey(&seen, p, i, run+int32(i), fold); ex != nil {
+		if ex := c.codegenPatternMappingKey(&seen, p, i, run+int32(i)); ex != nil {
 			return ex
 		}
 	}
@@ -466,16 +454,7 @@ func (c *compiler) codegenPatternMapping(p *ast.MatchMapping, subject int32, pc 
 	// all keys have been checked; there are no duplicates
 
 	keysTuple := c.u.regs.alloc()
-	if fold {
-		items := make([]bytecode.Const, size)
-		for i, key := range keys {
-			items[i] = constFromPython(key.(*ast.Constant).Value)
-		}
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: items})
-		c.u.seq.emit(LOC(p), bytecode.OpLoadConst, 0, keysTuple, int32(idx), 0)
-	} else {
-		c.u.seq.emit(LOC(p), bytecode.OpBuildTuple, 0, keysTuple, run, int32(size))
-	}
+	c.u.seq.emit(LOC(p), bytecode.OpBuildTuple, 0, keysTuple, run, int32(size))
 	values := c.u.regs.alloc()
 	c.u.seq.emit(LOC(p), bytecode.OpMatchKeys, 0, values, subject, keysTuple)
 	// There's now a tuple of keys and a tuple of values on top of the subject:
@@ -797,9 +776,10 @@ func (c *compiler) codegenMatchInner(s *ast.Match, pc *patternContext) *pyerr.Ex
 			}
 		}
 		// Success! Pop the subject off, we're done with it:
-		// orochi: C's POP_TOP here has NEXT_LOCATION, the location of the
-		// instruction after it, so it leaves no line of its own; nothing
-		// stands for it.
+		if i != cases-hasDefault-1 {
+			/* Use the next location to give better locations for branch events */
+			c.emitStackOp(symtable.NEXT_LOCATION)
+		}
 		if ex := c.codegenStmtSeq(m.Body); ex != nil {
 			return ex
 		}

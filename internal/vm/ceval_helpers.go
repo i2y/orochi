@@ -1,4 +1,4 @@
-// Translates the helper functions of Python/ceval.c of CPython 3.14.6 that
+// Translates the helper functions of Python/ceval.c of CPython 3.15.3 that
 // the interpreter loop calls: the binding of arguments to parameters
 // (initialize_locals) with its error messages, raise, except and except*,
 // unpacking, imports, the name lookups of non-optimized code, the pattern
@@ -14,11 +14,9 @@
 // their exception table as bytecode.Handler values); _Py_LoadAttr_StackRefSteal,
 // _PyObjectArray_FromStackRefArray, _PyObjectArray_Free and
 // _Py_FunctionAttributeOffsets (stack references and offsetof of the
-// specializing interpreter); PyEval_GetLocals and _PyEval_GetFrameLocals,
-// which need the FrameLocalsProxy of Objects/frameobject.c; the setters and
-// getters of the coroutine origin tracking depth and of the async generator
-// hooks, which need fields of the thread state that do not exist yet;
-// PyEval_EvalCode, PyEval_EvalCodeEx, PyEval_EvalFrame(Ex), PyEval_GetFrame
+// specializing interpreter); PyEval_GetLocals and _PyEval_GetFrameLocals
+// (frameobject.go); the setters and getters of the coroutine origin tracking
+// depth and of the async generator hooks (sysmodule.go); PyEval_EvalCode, PyEval_EvalCodeEx, PyEval_EvalFrame(Ex), PyEval_GetFrame
 // and the globals and builtins helpers (ceval.go); PyEval_MergeCompilerFlags
 // and PyUnstable_Eval_RequestCodeExtraIndex (C API without users here).
 
@@ -199,14 +197,17 @@ func _PyEval_MatchKeys(ts *ThreadState, mapping, keys Value) Value {
 // failure, return NULL (with no error set). Use PyErr_Occurred(ts) to
 // disambiguate.
 func match_class_attr(ts *ThreadState, subject, typ, name, seen Value) Value {
-	if PySet_Contains(ts, seen, name) != 0 || PySet_Add(ts, seen, name) != 0 {
-		if PyErr_Occurred(ts) == nil {
-			// Seen it before!
-			PyErr_Format(ts, PyExc_TypeError,
-				"%s() got multiple sub-patterns for attribute %R",
-				asType(typ).TpName, name)
+	// Only check for duplicates if seen is not NULL.
+	if !seen.IsNULL() {
+		if PySet_Contains(ts, seen, name) != 0 || PySet_Add(ts, seen, name) != 0 {
+			if PyErr_Occurred(ts) == nil {
+				// Seen it before!
+				PyErr_Format(ts, PyExc_TypeError,
+					"%s() got multiple sub-patterns for attribute %R",
+					asType(typ).TpName, name)
+			}
+			return NULL
 		}
-		return NULL
 	}
 	var attr Value
 	PyObject_GetOptionalAttr(ts, subject, name, &attr)
@@ -222,7 +223,7 @@ func match_class_attr(ts *ThreadState, subject, typ, name, seen Value) Value {
 // not... that's our caller's problem. All we know is that the match failed.
 func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs Value) Value {
 	if !PyType_Check(typ) {
-		e := "called match pattern must be a class"
+		e := "class pattern must refer to a class"
 		PyErr_Format(ts, PyExc_TypeError, e)
 		return NULL
 	}
@@ -230,12 +231,24 @@ func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs V
 	if PyObject_IsInstance(ts, subject, typ) <= 0 {
 		return NULL
 	}
-	// So far so good:
-	seen := PySet_New(ts, NULL)
-	if seen.IsNULL() {
-		return NULL
+	// Short circuit if there aren't any arguments:
+	nkwargs := PyTuple_GET_SIZE(asTuple(kwargs))
+	nattrs := nargs + nkwargs
+	if nattrs == 0 {
+		return PyTuple_New(0).value()
 	}
-	attrs := PyList_New(0)
+	// So far so good:
+	var seen Value
+	// Only check for duplicates if there is at least one positional attribute
+	// and two or more attributes in total. Duplicate keyword attributes are
+	// detected during the compile stage and raise a SyntaxError.
+	if nargs > 0 && nattrs > 1 {
+		seen = PySet_New(ts, NULL)
+		if seen.IsNULL() {
+			return NULL
+		}
+	}
+	attrs := PyTuple_New(nattrs)
 	// NOTE: From this point on, goto fail on failure:
 	var matchArgs Value
 	// First, the positional subpatterns:
@@ -277,9 +290,7 @@ func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs V
 		}
 		if matchSelf {
 			// Easy. Copy the subject itself, and move on to kwargs.
-			if PyList_Append(ts, attrs.value(), subject) < 0 {
-				return NULL
-			}
+			PyTuple_SET_ITEM(attrs, 0, subject)
 		} else {
 			for i := 0; i < nargs; i++ {
 				name := asTuple(matchArgs).ObItem[i]
@@ -293,25 +304,21 @@ func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs V
 				if attr.IsNULL() {
 					return NULL
 				}
-				if PyList_Append(ts, attrs.value(), attr) < 0 {
-					return NULL
-				}
+				PyTuple_SET_ITEM(attrs, i, attr)
 			}
 		}
 		matchArgs = NULL
 	}
 	// Finally, the keyword subpatterns:
-	for i := 0; i < PyTuple_GET_SIZE(asTuple(kwargs)); i++ {
+	for i := 0; i < nkwargs; i++ {
 		name := asTuple(kwargs).ObItem[i]
 		attr := match_class_attr(ts, subject, typ, name, seen)
 		if attr.IsNULL() {
 			return NULL
 		}
-		if PyList_Append(ts, attrs.value(), attr) < 0 {
-			return NULL
-		}
+		PyTuple_SET_ITEM(attrs, nargs+i, attr)
 	}
-	return PyList_AsTuple(ts, attrs.value())
+	return attrs.value()
 }
 
 // format_missing raises the TypeError of missing arguments, whose names
@@ -474,7 +481,7 @@ func too_many_positional(ts *ThreadState, co *PyCodeObject, given int, defaults 
 // passes positional-only parameters as keywords and returns 1; it returns 0
 // when the keywords name none. orochi: the gotos to fail, which only
 // released posonly_names, return 1.
-func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcount int, kwnames *TupleObject, qualname Value) int {
+func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcount int, kwnames *TupleObject, fn *PyFunctionObject) int {
 	posonlyConflicts := 0
 	posonlyNames := PyList_New(0)
 	for k := 0; k < co.coPosonlyargcount; k++ {
@@ -513,7 +520,7 @@ func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcoun
 		PyErr_Format(ts, PyExc_TypeError,
 			"%U() got some positional-only arguments passed"+
 				" as keyword arguments: '%U'",
-			qualname, errorNames)
+			fn.funcQualname, errorNames)
 		return 1
 	}
 
@@ -646,8 +653,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 
 				if co.coPosonlyargcount != 0 &&
 					positional_only_passed_as_keyword(ts, co,
-						kwcount, kwnames,
-						fn.funcQualname) != 0 {
+						kwcount, kwnames, fn) != 0 {
 					goto kw_fail
 				}
 
@@ -1081,30 +1087,155 @@ func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, froml
 		PyErr_SetString(ts, PyExc_ImportError, "__import__ not found")
 		return NULL
 	}
+	// orochi: the fast path of _PyEval_ImportNameWithImport, for the
+	// default __import__, here, where it saves a call that passes seven
+	// values.
+	if _PyImport_IsDefaultImportFunc(ts.interp, importFunc) {
+		locals := frame.fLocals
+		if locals.IsNULL() {
+			locals = Py_None
+		}
+		ilevel := PyLong_AsInt(ts, level)
+		if ilevel == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		return PyImport_ImportModuleLevelObject(ts, name, frame.fGlobals.value(), locals, fromlist, ilevel)
+	}
+	return _PyEval_ImportNameWithImport(ts, importFunc,
+		frame.fGlobals.value(), frame.fLocals, name, fromlist, level)
+}
 
-	locals := frame.fLocals
+// _PyEval_ImportNameWithImport calls importFunc as __import__, with the
+// direct C implementation when it is the default one.
+func _PyEval_ImportNameWithImport(ts *ThreadState, importFunc, globals, locals,
+	name, fromlist, level Value) Value {
 	if locals.IsNULL() {
 		locals = Py_None
 	}
 
 	/* Fast path for not overloaded __import__. */
-	// orochi: _PyImport_IsDefaultImportFunc of Python/import.c inlined
-	// (import.go does not have it yet).
-	if Is(importFunc, ts.interp.importFunc) {
+	if _PyImport_IsDefaultImportFunc(ts.interp, importFunc) {
 		ilevel := PyLong_AsInt(ts, level)
 		if ilevel == -1 && PyErr_Occurred(ts) != nil {
 			return NULL
 		}
 		return PyImport_ImportModuleLevelObject(ts,
 			name,
-			frame.fGlobals.value(),
+			globals,
 			locals,
 			fromlist,
 			ilevel)
 	}
 
-	args := []Value{name, frame.fGlobals.value(), locals, fromlist, level}
-	res := vectorcallStack(ts, importFunc, args, nil)
+	args := []Value{name, globals, locals, fromlist, level}
+	return vectorcallStack(ts, importFunc, args, nil)
+}
+
+// check_lazy_import_compatibility reports whether the module __lazy_modules__
+// of globals forces the import of name to be lazy.
+func check_lazy_import_compatibility(ts *ThreadState, globals *DictObject,
+	name, level Value) int {
+	// Check if this module should be imported lazily due to
+	// the compatibility mode support via __lazy_modules__.
+	var lazyModules, absName Value
+	res := -1
+
+	if globals != nil &&
+		PyMapping_GetOptionalItem(ts, globals.value(), _Py_ID.__lazy_modules__.value(), &lazyModules) < 0 {
+		return -1
+	}
+	if lazyModules.IsNULL() {
+		return 0
+	}
+
+	ilevel := PyLong_AsInt(ts, level)
+	if ilevel == -1 && PyErr_Occurred(ts) != nil {
+		goto error
+	}
+
+	absName = _PyImport_GetAbsName(ts, name, globals.value(), ilevel)
+	if absName.IsNULL() {
+		goto error
+	}
+
+	res = PySequence_Contains(ts, lazyModules, absName)
+error:
+	return res
+}
+
+// is_lazy_import_module_level reports whether the current frame executes at
+// module level.
+func is_lazy_import_module_level(ts *ThreadState) bool {
+	frame := _PyEval_GetFrame(ts)
+	return frame != nil && frame.fGlobals != nil && Is(frame.fLocals, frame.fGlobals.value())
+}
+
+// _PyEval_LazyImportName is IMPORT_NAME when the import may be lazy: the
+// global policy, __lazy_modules__ and the lazy bit of the oparg decide, and
+// the import goes through builtins' __lazy_import__.
+func _PyEval_LazyImportName(ts *ThreadState, frame *_PyInterpreterFrame,
+	name, fromlist, level Value, lazy int) Value {
+	builtins := builtinsValue(frame.fBuiltins)
+	globals := frame.fGlobals.value()
+	locals := frame.fLocals
+
+	res := NULL
+	var lazyImportFunc Value
+
+	// Check if global policy overrides the local syntax
+	switch PyImport_GetLazyImportsMode(ts) {
+	case PyImport_LAZY_ALL:
+		if lazy == 0 {
+			if is_lazy_import_module_level(ts) {
+				lazy = 1
+			}
+		}
+	case PyImport_LAZY_NORMAL:
+	}
+
+	if lazy == 0 {
+		// See if __lazy_modules__ forces this to be lazy.
+		// __lazy_modules__ only applies at module level; exec() inside
+		// functions or classes should remain eager.
+		if is_lazy_import_module_level(ts) {
+			lazy = check_lazy_import_compatibility(ts, frame.fGlobals, name, level)
+			if lazy < 0 {
+				return NULL
+			}
+		}
+	}
+
+	if lazy == 0 {
+		// Not a lazy import or lazy imports are disabled, fallback to the
+		// regular import.
+		return _PyEval_ImportName(ts, frame, name, fromlist, level)
+	}
+
+	if PyMapping_GetOptionalItem(ts, builtins, _Py_ID.__lazy_import__.value(), &lazyImportFunc) < 0 {
+		goto error
+	}
+	if lazyImportFunc.IsNULL() {
+		PyErr_SetString(ts, PyExc_ImportError, "__lazy_import__ not found")
+		goto error
+	}
+
+	if locals.IsNULL() {
+		locals = Py_None
+	}
+
+	if _PyImport_IsDefaultLazyImportFunc(ts.interp, lazyImportFunc) {
+		ilevel := PyLong_AsInt(ts, level)
+		if ilevel == -1 && PyErr_Occurred(ts) != nil {
+			goto error
+		}
+
+		res = _PyImport_LazyImportModuleLevelObject(
+			ts, name, builtins, globals, locals, fromlist, ilevel)
+		goto error
+	}
+
+	res = vectorcallStack(ts, lazyImportFunc, []Value{name, globals, locals, fromlist, level}, nil)
+error:
 	return res
 }
 
@@ -1316,52 +1447,40 @@ func _PyEval_CheckExceptStarTypeValid(ts *ThreadState, right Value) int {
 // not iterable, and returns -1; it returns 0 otherwise.
 func _Py_Check_ArgsIterable(ts *ThreadState, fn, args Value) int {
 	if Py_TYPE(args).TpIter == nil && !PySequence_Check(args) {
-		/* _Py_Check_ArgsIterable() may be called with a live exception:
-		 * clear it to prevent calling _PyObject_FunctionStr() with an
-		 * exception set. */
-		PyErr_Clear(ts)
-		funcstr := _PyObject_FunctionStr(ts, fn)
-		if !funcstr.IsNULL() {
-			PyErr_Format(ts, PyExc_TypeError,
-				"%U argument after * must be an iterable, not %.200s",
-				funcstr, Py_TYPE(args).TpName)
-		}
+		PyErr_Format(ts, PyExc_TypeError,
+			"Value after * must be an iterable, not %.200s",
+			Py_TYPE(args).TpName)
 		return -1
 	}
 	return 0
 }
 
 // _PyEval_FormatKwargsError turns the exception of merging the mapping
-// kwargs of f(**kwargs) into the TypeError of the call.
-func _PyEval_FormatKwargsError(ts *ThreadState, fn, kwargs Value) {
-	/* _PyDict_MergeEx raises attribute
+// kwargs of f(**kwargs) into the TypeError of the call; dupkey is the key
+// of a duplicated keyword argument, when _PyDict_MergeUniq found one.
+func _PyEval_FormatKwargsError(ts *ThreadState, fn, kwargs, dupkey Value) {
+	if !dupkey.IsNULL() {
+		funcstr := _PyObject_FunctionStr(ts, fn)
+		PyErr_Format(ts, PyExc_TypeError,
+			"%V got multiple values for keyword argument '%S'",
+			funcstr, "function", dupkey)
+		return
+	}
+	/* _PyDict_MergeUniq raises attribute
 	 * error (percolated from an attempt
 	 * to get 'keys' attribute) instead of
 	 * a type error if its second argument
 	 * is not a mapping.
 	 */
 	if PyErr_ExceptionMatches(ts, PyExc_AttributeError) {
-		PyErr_Clear(ts)
-		funcstr := _PyObject_FunctionStr(ts, fn)
-		if !funcstr.IsNULL() {
-			PyErr_Format(ts, PyExc_TypeError,
-				"%U argument after ** must be a mapping, not %.200s",
-				funcstr, Py_TYPE(kwargs).TpName)
-		}
-	} else if PyErr_ExceptionMatches(ts, PyExc_KeyError) {
 		exc := PyErr_GetRaisedException(ts)
-		args := PyException_GetArgs(exc)
-		if !exc.IsNULL() && PyTuple_Check(args) && PyTuple_GET_SIZE(asTuple(args)) == 1 {
-			PyErr_Clear(ts)
-			funcstr := _PyObject_FunctionStr(ts, fn)
-			if !funcstr.IsNULL() {
-				key := asTuple(args).ObItem[0]
-				PyErr_Format(ts, PyExc_TypeError,
-					"%U got multiple values for keyword argument '%S'",
-					funcstr, key)
-			}
+		hasKeys := PyObject_HasAttrWithError(ts, kwargs, _Py_ID.keys.value())
+		if hasKeys == 0 {
+			PyErr_Format(ts, PyExc_TypeError,
+				"Value after ** must be a mapping, not %T",
+				kwargs)
 		} else {
-			PyErr_SetRaisedException(ts, exc)
+			_PyErr_ChainExceptions1(ts, exc)
 		}
 	}
 }
@@ -1434,13 +1553,46 @@ func _PyEval_FormatAwaitableError(ts *ThreadState, typ *TypeObject, oparg int) {
 	}
 }
 
+// _PyEval_GetAIter is GET_AITER: the asynchronous iterator of obj, or NULL
+// with an exception set. orochi: C has the code in the instruction; here the
+// call that makes an asynchronous generator expression runs it too.
+func _PyEval_GetAIter(ts *ThreadState, obj Value) Value {
+	typ := Py_TYPE(obj)
+	getter := typ.AmAiter
+	if getter == nil {
+		PyErr_Format(ts, PyExc_TypeError,
+			"'async for' requires an object with "+
+				"__aiter__ method, got %.100s",
+			typ.TpName)
+		return NULL
+	}
+	iter := getter(ts, obj)
+	if iter.IsNULL() {
+		return NULL
+	}
+	if Py_TYPE(iter).AmAnext == nil {
+		PyErr_Format(ts, PyExc_TypeError,
+			"'async for' received an object from __aiter__ "+
+				"that does not implement __anext__: %.100s",
+			Py_TYPE(iter).TpName)
+		return NULL
+	}
+	return iter
+}
+
 // _PyEval_GetANext is GET_ANEXT: the awaitable of aiter.__anext__().
 func _PyEval_GetANext(ts *ThreadState, aiter Value) Value {
 	var getter unaryfunc
 	var nextIter Value
 	typ := Py_TYPE(aiter)
 	if PyAsyncGen_CheckExact(aiter) {
-		return typ.AmAnext(ts, aiter)
+		// orochi: async_gen_anext without its tracking: the SEND that
+		// follows awaits the result.
+		ag := _PyGen_CAST(aiter)
+		if async_gen_init_hooks(ts, ag) != 0 {
+			return NULL
+		}
+		return async_gen_asend_new(ag, NULL)
 	}
 	// orochi: tp_as_async is part of the type object.
 	getter = typ.AmAnext
@@ -1494,23 +1646,27 @@ func _PyEval_GetAwaitable(ts *ThreadState, iterable Value, oparg int) Value {
 // builtins of frame.
 func _PyEval_LoadName(ts *ThreadState, frame *_PyInterpreterFrame, name *StrObject) Value {
 	var value Value
+	var namespace Value
 	if frame.fLocals.IsNULL() {
 		PyErr_SetString(ts, PyExc_SystemError,
 			"no locals found")
 		return NULL
 	}
+	namespace = frame.fLocals
 	if PyMapping_GetOptionalItem(ts, frame.fLocals, name.value(), &value) < 0 {
 		return NULL
 	}
 	if !value.IsNULL() {
-		return value
+		goto found
 	}
+	namespace = frame.fGlobals.value()
 	if PyDict_GetItemRef(ts, frame.fGlobals.value(), name.value(), &value) < 0 {
 		return NULL
 	}
 	if !value.IsNULL() {
-		return value
+		goto found
 	}
+	namespace = builtinsValue(frame.fBuiltins)
 	if PyMapping_GetOptionalItem(ts, builtinsValue(frame.fBuiltins), name.value(), &value) < 0 {
 		return NULL
 	}
@@ -1518,6 +1674,11 @@ func _PyEval_LoadName(ts *ThreadState, frame *_PyInterpreterFrame, name *StrObje
 		_PyEval_FormatExcCheckArg(
 			ts, PyExc_NameError,
 			NAME_ERROR_MSG, name.value())
+		return NULL
+	}
+found:
+	if PyLazyImport_CheckExact(value) {
+		value = _PyLazyImport_Reify(ts, value, name.value(), namespace)
 	}
 	return value
 }

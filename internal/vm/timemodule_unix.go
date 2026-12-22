@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // The parts of Modules/timemodule.c and Modules/clinic/timemodule.c.h of
-// CPython 3.14.6 (see timemodule.go) that darwin and linux share: the
+// CPython 3.15.3 (see timemodule.go) that darwin and linux share: the
 // clock_* functions (HAVE_CLOCK_GETTIME, HAVE_CLOCK_SETTIME,
 // HAVE_CLOCK_GETRES), tzset (HAVE_WORKING_TZSET), and the process and
 // thread clocks of clock_gettime, getrusage and times.
@@ -198,7 +198,7 @@ func time_clock_settime_ns(ts *ThreadState, self Value, args *TupleObject) Value
 		return sandboxForbid(ts)
 	}
 
-	if _PyTime_FromLong(ts, &t, obj) < 0 {
+	if PyLong_AsInt64(ts, obj, (*int64)(&t)) < 0 {
 		return NULL
 	}
 	if _PyTime_AsTimespec(ts, t, &tsp) == -1 {
@@ -494,7 +494,8 @@ func pysleep(ts *ThreadState, timeout PyTime_t) int {
 
 // pysleepWait sleeps for timeout nanoseconds, with the GIL released. It
 // returns true when the time passed, and false when the hub tripped a
-// signal of the run of ts, or kept one pending, first, or when the
+// signal of the run of ts, kept one pending, or tripped one that was sent
+// to the thread of ts (signal.pthread_kill), first, or when the
 // cancellation of the Run of ts interrupts the sleep (cancel.go).
 func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 	var ev, cev <-chan struct{}
@@ -503,6 +504,9 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 	if state = sighub_state(ts.interp); state != nil {
 		n = state.trips.Load()
 	}
+	intrs := ts.sigIntrs.Load()
+	// The finalizers of an idle run wake the main thread (idlegc.go).
+	e := eintr_start(ts)
 	c, stage, pre := cancel_wait(ts)
 	if pre {
 		return false
@@ -516,7 +520,7 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 	for {
 		if state != nil {
 			ev = state.signal_event()
-			if state.trips.Load() != n {
+			if state.trips.Load() != n || ts.sigIntrs.Load() != intrs || e.interrupted() {
 				return false
 			}
 		}

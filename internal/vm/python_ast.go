@@ -1,4 +1,4 @@
-// Translates the fixed part of Python/Python-ast.c of CPython 3.14.6, the C
+// Translates the fixed part of Python/Python-ast.c of CPython 3.15.3, the C
 // text that Parser/asdl_c.py prints as it is: get_ast_state, the AST type
 // (ast_type_init, ast_type_reduce, ast_type_replace, ast_repr), make_type,
 // add_attributes, the conversions of ASDL's built-in types (ast2obj_* and
@@ -9,16 +9,10 @@
 // of Python/compile.c, which compile() runs on trees.
 //
 // orochi: how this differs from CPython:
-//   - ast.AST is a static type (AST_Type), shared by the interpreters and
-//     immutable once ready: CPython makes it per interpreter with
-//     PyType_FromSpec, which orochi does not have. So its __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE and have Py_TPFLAGS_IMMUTABLETYPE (setting an
-//     attribute of ast.AST raises TypeError), its __module__ is not in its
-//     __dict__, and its _fields, __match_args__ and _attributes go into its
-//     dict once per process, when the static types are ready
-//     (ast_init_type_dict), before any interpreter copies the dict. The
-//     node classes are heap types that each interpreter makes by calling
-//     type, as in CPython.
+//   - ast.AST is a heap type per interpreter, made with
+//     PyType_FromModuleAndSpec without a module, as CPython's is with
+//     PyType_FromSpec (AST_type_spec), and so are the node classes, which
+//     each interpreter makes by calling type.
 //   - ast_dealloc, ast_traverse and ast_clear are Go's collector's.
 //   - The tree is internal/ast's, not arena-allocated C structs (see
 //     tools/asdlgen/asdl_vm.py). Its identifiers and strings are Go strings
@@ -82,6 +76,56 @@ type AST_object struct {
 // ast_dealloc, ast_traverse and ast_clear: Go's collector frees the
 // instances and their dicts.
 
+// ast_format_missing formats the names of the set missing into a natural
+// language list, sorted in the order in which they appear in fields (the
+// node's _fields), as format_missing of Python/ceval.c does.
+func ast_format_missing(ts *ThreadState, missing Value, fields Value) Value {
+	numFields := PySequence_Size(ts, fields)
+	if numFields == -1 {
+		return NULL
+	}
+	numTotal := PySet_GET_SIZE(missing)
+	numLeft := numTotal
+	writer := PyUnicodeWriter_Create(ts, 0)
+	if writer == nil {
+		goto error
+	}
+	// Iterate all AST node fields in order so that the missing positional
+	// arguments are rendered in the order in which __init__ expects them.
+	for i := 0; i < numFields; i++ {
+		name := PySequence_GetItem(ts, fields, i)
+		if name.IsNULL() {
+			goto error
+		}
+		contains := PySet_Contains(ts, missing, name)
+		if contains == -1 {
+			goto error
+		} else if contains == 1 {
+			if PyUnicodeWriter_WriteChar(ts, writer, '\'') < 0 ||
+				PyUnicodeWriter_WriteStr(ts, writer, name) < 0 ||
+				PyUnicodeWriter_WriteChar(ts, writer, '\'') < 0 {
+				goto error
+			}
+			if numLeft != 1 {
+				sep := ", "
+				if numTotal == 2 {
+					sep = " and "
+				} else if numLeft == 2 {
+					sep = ", and "
+				}
+				if PyUnicodeWriter_WriteASCII(ts, writer, sep) < 0 {
+					goto error
+				}
+			}
+			numLeft--
+		}
+	}
+	return PyUnicodeWriter_Finish(ts, writer)
+error:
+	PyUnicodeWriter_Discard(writer)
+	return NULL
+}
+
 // ast_type_init is AST.__init__: it sets the fields given by position and
 // by keyword, and gives the missing fields their defaults.
 // orochi: the variables that C declares further down are declared at the
@@ -92,11 +136,24 @@ func ast_type_init(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 		return -1
 	}
 
+	contains := PySet_Contains(ts, state.abstract_types, typeValue(Py_TYPE(self)))
+	if contains == -1 {
+		return -1
+	} else if contains == 1 {
+		if PyErr_WarnFormat(ts,
+			PyExc_DeprecationWarning, 1,
+			"Instantiating abstract AST node class %T is deprecated. "+
+				"This will become an error in Python 3.20", self,
+		) < 0 {
+			return -1
+		}
+	}
+
 	var i, numfields int
 	res := -1
 	var key, value, fields, attributes, remaining_fields Value
 	var size int
-	var field_types, remaining_list Value
+	var field_types, remaining_list, missing_names Value
 
 	fields = PyObject_GetAttr(ts, typeValue(Py_TYPE(self)), state._fields)
 	if fields.IsNULL() {
@@ -156,8 +213,8 @@ func ast_type_init(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 				}
 				if p == 0 {
 					PyErr_Format(ts, PyExc_TypeError,
-						"%.400s got multiple values for argument %R",
-						Py_TYPE(self).TpName, key)
+						"%T got multiple values for argument %R",
+						self, key)
 					res = -1
 					goto cleanup
 				}
@@ -175,16 +232,11 @@ func ast_type_init(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 					res = -1
 					goto cleanup
 				} else if contains == 0 {
-					if PyErr_WarnFormat(ts,
-						PyExc_DeprecationWarning, 1,
-						"%.400s.__init__ got an unexpected keyword argument %R. "+
-							"Support for arbitrary keyword arguments is deprecated "+
-							"and will be removed in Python 3.15.",
-						Py_TYPE(self).TpName, key,
-					) < 0 {
-						res = -1
-						goto cleanup
-					}
+					PyErr_Format(ts, PyExc_TypeError,
+						"%T.__init__ got an unexpected keyword argument %R",
+						self, key)
+					res = -1
+					goto cleanup
 				}
 			}
 			res = PyObject_SetAttr(ts, self, key, value)
@@ -210,6 +262,10 @@ func ast_type_init(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 		if remaining_list.IsNULL() {
 			goto set_remaining_cleanup
 		}
+		missing_names = PySet_New(ts, NULL)
+		if missing_names.IsNULL() {
+			goto set_remaining_cleanup
+		}
 		for i := 0; i < size; i++ {
 			name := PyList_GET_ITEM(asList(remaining_list), i)
 			type_ := PyDict_GetItemWithError(ts, field_types, name)
@@ -217,14 +273,10 @@ func ast_type_init(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 				if PyErr_Occurred(ts) != nil {
 					goto set_remaining_cleanup
 				} else {
-					if PyErr_WarnFormat(ts,
-						PyExc_DeprecationWarning, 1,
-						"Field %R is missing from %.400s._field_types. "+
-							"This will become an error in Python 3.15.",
-						name, Py_TYPE(self).TpName,
-					) < 0 {
-						goto set_remaining_cleanup
-					}
+					PyErr_Format(ts, PyExc_TypeError,
+						"Field %R is missing from %T._field_types",
+						name, self)
+					goto set_remaining_cleanup
 				}
 			} else if _PyUnion_Check(type_) {
 				// optional field
@@ -244,15 +296,26 @@ func ast_type_init(ts *ThreadState, self Value, args *TupleObject, kw *DictObjec
 				}
 			} else {
 				// simple field (e.g., identifier)
-				if PyErr_WarnFormat(ts,
-					PyExc_DeprecationWarning, 1,
-					"%.400s.__init__ missing 1 required positional argument: %R. "+
-						"This will become an error in Python 3.15.",
-					Py_TYPE(self).TpName, name,
-				) < 0 {
+				res = PySet_Add(ts, missing_names, name)
+				if res < 0 {
 					goto set_remaining_cleanup
 				}
 			}
+		}
+		numMissing := PySet_GET_SIZE(missing_names)
+		if numMissing > 0 {
+			nameStr := ast_format_missing(ts, missing_names, fields)
+			if nameStr.IsNULL() {
+				goto set_remaining_cleanup
+			}
+			plural := "s"
+			if numMissing == 1 {
+				plural = ""
+			}
+			PyErr_Format(ts, PyExc_TypeError,
+				"%T.__init__ missing %d required positional argument%s: %U",
+				self, numMissing, plural, nameStr)
+			goto set_remaining_cleanup
 		}
 	}
 cleanup:
@@ -330,157 +393,6 @@ func ast_type_reduce(ts *ThreadState, self Value) Value {
 	}
 cleanup:
 	return result
-}
-
-/*
- * Perform the following validations:
- *
- *   - All keyword arguments are known 'fields' or 'attributes'.
- *   - No field or attribute would be left unfilled after copy.replace().
- *
- * On success, this returns 1. Otherwise, set a TypeError
- * exception and returns -1 (no exception is set if some
- * other internal errors occur).
- *
- * Parameters
- *
- *      self          The AST node instance.
- *      dict          The AST node instance dictionary (self.__dict__).
- *      fields        The list of fields (self._fields).
- *      attributes    The list of attributes (self._attributes).
- *      kwargs        Keyword arguments passed to ast_type_replace().
- *
- * The 'dict', 'fields', 'attributes' and 'kwargs' arguments can be NULL.
- *
- * Note: this function can be removed in 3.15 since the verification
- *       will be done inside the constructor.
- */
-func ast_type_replace_check(ts *ThreadState, self Value,
-	dict Value,
-	fields Value,
-	attributes Value,
-	kwargs *DictObject) int {
-	// While it is possible to make some fast paths that would avoid
-	// allocating objects on the stack, this would cost us readability.
-	// For instance, if 'fields' and 'attributes' are both empty, and
-	// 'kwargs' is not empty, we could raise a TypeError immediately.
-	expecting := PySet_New(ts, fields)
-	if expecting.IsNULL() {
-		return -1
-	}
-	if !attributes.IsNULL() {
-		if _PySet_Update(ts, expecting, attributes) < 0 {
-			return -1
-		}
-	}
-	// Any keyword argument that is neither a field nor attribute is rejected.
-	// We first need to check whether a keyword argument is accepted or not.
-	// If all keyword arguments are accepted, we compute the required fields
-	// and attributes. A field or attribute is not needed if:
-	//
-	//  1) it is given in 'kwargs', or
-	//  2) it already exists on 'self'.
-	if kwargs != nil {
-		pos := 0
-		var key, value Value
-		for PyDict_Next(kwargs.value(), &pos, &key, &value) {
-			rc := PySet_Discard(ts, expecting, key)
-			if rc < 0 {
-				return -1
-			}
-			if rc == 0 {
-				PyErr_Format(ts, PyExc_TypeError,
-					"%.400s.__replace__ got an unexpected keyword "+
-						"argument %R.", Py_TYPE(self).TpName, key)
-				return -1
-			}
-		}
-	}
-	// check that the remaining fields or attributes would be filled
-	if !dict.IsNULL() {
-		pos := 0
-		var key, value Value
-		for PyDict_Next(dict, &pos, &key, &value) {
-			// Mark fields or attributes that are found on the instance
-			// as non-mandatory. If they are not given in 'kwargs', they
-			// will be shallow-coied; otherwise, they would be replaced
-			// (not in this function).
-			if PySet_Discard(ts, expecting, key) < 0 {
-				return -1
-			}
-		}
-		if !attributes.IsNULL() {
-			// Some attributes may or may not be present at runtime.
-			// In particular, now that we checked whether 'kwargs'
-			// is correct or not, we allow any attribute to be missing.
-			//
-			// Note that fields must still be entirely determined when
-			// calling the constructor later.
-			unused := PyObject_CallMethodOneArg(ts, expecting,
-				_Py_ID.difference_update.value(),
-				attributes)
-			if unused.IsNULL() {
-				return -1
-			}
-		}
-	}
-
-	// Discard fields from 'expecting' that default to None
-	var field_types Value
-	if PyObject_GetOptionalAttr(ts, typeValue(Py_TYPE(self)),
-		_Py_ID._field_types.value(),
-		&field_types) < 0 {
-		return -1
-	}
-	if !field_types.IsNULL() {
-		pos := 0
-		var field_name, field_type Value
-		for PyDict_Next(field_types, &pos, &field_name, &field_type) {
-			if _PyUnion_Check(field_type) {
-				// optional field
-				if PySet_Discard(ts, expecting, field_name) < 0 {
-					return -1
-				}
-			}
-		}
-	}
-
-	// Now 'expecting' contains the fields or attributes
-	// that would not be filled inside ast_type_replace().
-	m := PySet_GET_SIZE(expecting)
-	if m > 0 {
-		names := PyList_New(m)
-		i, pos := 0, 0
-		var item Value
-		var hash Py_hash_t
-		for _PySet_NextEntry(expecting, &pos, &item, &hash) {
-			name := PyObject_Repr(ts, item)
-			if name.IsNULL() {
-				return -1
-			}
-			// steal the reference 'name'
-			PyList_SET_ITEM(names, i, name)
-			i++
-		}
-		if PyList_Sort(ts, names.value()) < 0 {
-			return -1
-		}
-		sep := PyUnicode_FromString(", ")
-		str_names := PyUnicode_Join(ts, sep, names.value())
-		if str_names.IsNULL() {
-			return -1
-		}
-		plural := "s"
-		if m == 1 {
-			plural = ""
-		}
-		PyErr_Format(ts, PyExc_TypeError,
-			"%.400s.__replace__ missing %ld keyword argument%s: %U.",
-			Py_TYPE(self).TpName, m, plural, str_names)
-		return -1
-	} else {
-		return 1
-	}
 }
 
 /*
@@ -566,9 +478,6 @@ func ast_type_replace(ts *ThreadState, self Value, args *TupleObject, kwargs *Di
 	if PyObject_GetOptionalAttr(ts, self, state.__dict__, &dict) < 0 {
 		goto cleanup
 	}
-	if ast_type_replace_check(ts, self, dict, fields, attributes, kwargs) < 0 {
-		goto cleanup
-	}
 	empty_tuple = PyTuple_New(0)
 	payload = PyDict_New()
 	if !dict.IsNULL() { // in case __dict__ is missing (for some obscure reason)
@@ -591,7 +500,7 @@ cleanup:
 
 // ast_type_members: its one member, __dictoffset__, is how a type made by
 // PyType_FromSpec gives its tp_dictoffset (PyType_FromMetaclass deletes the
-// member from the type's dict); AST_Type has TpDictoffset.
+// member from the type's dict); AST_type_spec has the offset.
 
 var ast_type_methods = []PyMethodDef{
 	{MlName: "__reduce__", MlMeth: methNoargs(ast_type_reduce), MlFlags: METH_NOARGS},
@@ -712,8 +621,8 @@ func ast_repr_max_depth(ts *ThreadState, self Value, depth int) Value {
 		return PyUnicode_FromFormat(ts, "%s(...)", Py_TYPE(self).TpName)
 	}
 
-	var fields Value
-	if PyObject_GetOptionalAttr(ts, typeValue(Py_TYPE(self)), state._fields, &fields) < 0 {
+	fields := PyObject_GetAttr(ts, typeValue(Py_TYPE(self)), state._fields)
+	if fields.IsNULL() {
 		Py_ReprLeave(ts, self)
 		return NULL
 	}
@@ -800,31 +709,26 @@ func ast_repr(ts *ThreadState, self Value) Value {
 	return ast_repr_max_depth(ts, self, 3)
 }
 
-// AST_Type is ast.AST: the type that CPython makes from AST_type_spec, with
-// the slots of AST_type_slots (Py_tp_dealloc, Py_tp_traverse, Py_tp_clear,
-// Py_tp_alloc and Py_tp_free are the defaults here).
-// orochi: a static type (see the top of the file).
-var AST_Type TypeObject
+// AST_type_spec is the spec of ast.AST.
+var AST_type_spec PyType_Spec
 
 func init() {
-	AST_Type = TypeObject{
-		TpName:      "ast.AST",
-		TpBasicsize: 24, // sizeof(AST_object)
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
-		TpRepr:      ast_repr,
-		TpGetattro:  PyObject_GenericGetAttr,
-		TpSetattro:  PyObject_GenericSetAttr,
-		TpMethods:   ast_type_methods,
-		TpGetset:    ast_type_getsets,
-		// ast_type_members: {"__dictoffset__", Py_T_PYSSIZET,
-		// offsetof(AST_object, dict), Py_READONLY}
-		TpDictoffset: 16,
-		TpInit:       ast_type_init,
-		TpNew:        PyType_GenericNew,
-		layout:       layoutOf[AST_object](unsafe.Offsetof(AST_object{}.dict)),
+	AST_type_spec = PyType_Spec{
+		name:      "ast.AST",
+		basicsize: 24, // sizeof(AST_object)
+		flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
+		slots: func(t *TypeObject) {
+			t.TpRepr = ast_repr
+			t.TpGetattro = PyObject_GenericGetAttr
+			t.TpSetattro = PyObject_GenericSetAttr
+			t.TpMethods = ast_type_methods
+			t.TpGetset = ast_type_getsets
+			t.TpInit = ast_type_init
+			t.TpNew = PyType_GenericNew
+		},
+		dictoffset: 16,
+		layout:     layoutOf[AST_object](unsafe.Offsetof(AST_object{}.dict)),
 	}
-	registerStaticType(&AST_Type)
-	registerStaticTypeInit(ast_init_type_dict)
 }
 
 // make_type returns a new node class named type, a subclass of base with
@@ -1164,25 +1068,33 @@ func astOptionalString(v Value) *string {
 	return &s
 }
 
-// ast_init_type_dict gives ast.AST its _fields, __match_args__ and
-// _attributes, all (), which add_ast_fields sets in C (see the top of the
-// file).
-func ast_init_type_dict(ts *ThreadState) int {
+// add_ast_fields gives ast.AST its _fields, __match_args__ and _attributes.
+func add_ast_fields(ts *ThreadState, state *ast_state) int {
 	empty_tuple := PyTuple_New(0).value()
-	dict := _PyType_GetDict(ts, &AST_Type).value()
-	for _, name := range []string{"_fields", "__match_args__", "_attributes"} {
-		if PyDict_SetItem(ts, dict, PyUnicode_InternFromString(ts, name).value(), empty_tuple) < 0 {
-			return -1
-		}
+	if PyObject_SetAttrString(ts, state.AST_type, "_fields", empty_tuple) < 0 ||
+		PyObject_SetAttrString(ts, state.AST_type, "__match_args__", empty_tuple) < 0 ||
+		PyObject_SetAttrString(ts, state.AST_type, "_attributes", empty_tuple) < 0 {
+		return -1
 	}
 	return 0
 }
 
-// add_ast_fields gives ast.AST its _fields, __match_args__ and
-// _attributes. orochi: ast_init_type_dict has done it once for all
-// interpreters.
-func add_ast_fields(ts *ThreadState, state *ast_state) int {
-	return 0
+// ast_is_abstract is _ast._is_abstract, a helper for the tests: whether
+// cls is one of the abstract node classes.
+func ast_is_abstract(ts *ThreadState, module Value, cls Value) Value {
+	state := get_ast_state(ts)
+	if state == nil {
+		return NULL
+	}
+	contains := PySet_Contains(ts, state.abstract_types, cls)
+	if contains == -1 {
+		return NULL
+	}
+	return PyBool_FromLong(contains == 1)
+}
+
+var astmodule_methods = []PyMethodDef{
+	{MlName: "_is_abstract", MlMeth: methO(ast_is_abstract), MlFlags: METH_O},
 }
 
 // _astmodule is the definition of the _ast module.
@@ -1190,8 +1102,9 @@ func add_ast_fields(ts *ThreadState, state *ast_state) int {
 var _astmodule = PyModuleDef{
 	MName: "_ast",
 	// The _ast module uses a per-interpreter state (PyInterpreterState.ast)
-	MExec:  astmodule_exec,
-	MSlots: perInterpreterGILModuleSlots,
+	MMethods: astmodule_methods,
+	MExec:    astmodule_exec,
+	MSlots:   perInterpreterGILModuleSlots,
 }
 
 // PyInit__ast makes the _ast module.
@@ -1216,26 +1129,24 @@ func PyAST_mod2obj(ts *ThreadState, t ast.ModTy) Value {
 	return result
 }
 
-/* mode is 0 for "exec", 1 for "eval" and 2 for "single" input */
+/* mode is 0 for "exec", 1 for "eval", 2 for "single" and 3 for
+   "func_type" input */
 
 // PyAst_CheckMode checks that ast_ is a node of the class of mode. It
 // returns 0, or -1 with an exception set.
-// orochi: builtin_compile_impl passes mode 3 for 'func_type', which is
-// past the end of req_type; CPython 3.14.6 reads past the array (and
-// crashes, as compile(tree, name, 'func_type', PyCF_ONLY_AST) does), Go's
-// index check panics.
 func PyAst_CheckMode(ts *ThreadState, ast_ Value, mode int) int {
-	req_name := [...]string{"Module", "Expression", "Interactive"}
+	req_name := [...]string{"Module", "Expression", "Interactive", "FunctionType"}
 
 	state := get_ast_state(ts)
 	if state == nil {
 		return -1
 	}
 
-	var req_type [3]Value
+	var req_type [4]Value
 	req_type[0] = state.Module_type
 	req_type[1] = state.Expression_type
 	req_type[2] = state.Interactive_type
+	req_type[3] = state.FunctionType_type
 
 	isinstance := PyObject_IsInstance(ts, ast_, req_type[mode])
 	if isinstance == -1 {
@@ -1358,11 +1269,11 @@ func astCompilableConstants(ts *ThreadState, mod ast.ModTy) int {
 // not have, and raises the exception of the compiler as _PyAST_Compile
 // does.
 func _PyCompile_AstPreprocess(ts *ThreadState, mod ast.ModTy, filename Value, cf *PyCompilerFlags,
-	optimize int, no_const_folding bool) int {
+	optimize int, no_const_folding bool, module Value) int {
 	if optimize == -1 {
 		optimize = ts.interp.config.OptimizationLevel // _Py_GetConfig()->optimization_level
 	}
-	exc := compiler.PyCompileAstPreprocess(mod, asStr(filename).goString(), cf.CfFlags, optimize, no_const_folding)
+	exc := compiler.PyCompileAstPreprocess(mod, asStr(filename).goString(), cf.CfFlags, optimize, no_const_folding, opaqueWarningModule(module))
 	if exc != nil {
 		// The SyntaxErrors of the future checks take their text from the
 		// file, as PyErr_SyntaxLocationObject does.

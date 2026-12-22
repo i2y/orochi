@@ -1,16 +1,14 @@
-// Translates Python/formatter_unicode.c of CPython 3.14.6, the built-in
-// formatters of str, int, float and complex that format(), str.format and
-// f-strings reach through __format__, with
-// _PyUnicode_InsertThousandsGrouping of Objects/unicodeobject.c and its
-// helpers of Objects/stringlib/localeutil.h, and the __format__ methods of
+// Translates Objects/unicode_formatter.c of CPython 3.15.3 (Python/
+// formatter_unicode.c of 3.14.6), the built-in formatters of str, int,
+// float and complex that format(), str.format and f-strings reach through
+// __format__, with _PyUnicode_InsertThousandsGrouping, which is in the same
+// file, and its helpers of Objects/stringlib/localeutil.h, and the __format__ methods of
 // int (Objects/longobject.c), float (Objects/floatobject.c) and complex
 // (Objects/complexobject.c) with their Argument Clinic code
 // (Objects/clinic/{longobject,floatobject,complexobject}.c.h).
 //
-// orochi: there is no C locale machinery. The 'n' presentation type
-// (LT_CURRENT_LOCALE) formats as in the C locale, the locale CPython runs
-// in unless a program sets LC_NUMERIC with locale.setlocale: decimal point
-// ".", no thousands separator, no grouping (see get_locale_info).
+// orochi: the 'n' presentation type (LT_CURRENT_LOCALE) formats with the
+// LC_NUMERIC locale of the run (libc_locale.go).
 
 package vm
 
@@ -773,12 +771,25 @@ func get_locale_info(ts *ThreadState, typ LocaleType, frac_type LocaleType,
 	locale_info *LocaleInfo) int {
 	switch typ {
 	case LT_CURRENT_LOCALE:
-		// orochi: what C's localeconv() and _Py_GetLocaleconvNumeric give
-		// in the C locale: decimal_point ".", thousands_sep "" and
-		// grouping "" (see the file's comment).
-		locale_info.decimal_point = unicode_char('.')
-		locale_info.thousands_sep = unicode_empty
-		locale_info.grouping = ""
+		// orochi: lc is nil in the C locale, whose decimal_point is ".",
+		// and whose thousands_sep and grouping are "".
+		lc := libc_localeconv_numeric(ts)
+		if lc == nil {
+			locale_info.decimal_point = unicode_char(ts, '.')
+			locale_info.thousands_sep = unicode_empty
+			locale_info.grouping = ""
+			break
+		}
+		var decimal_point, thousands_sep Value
+		if _Py_GetLocaleconvNumeric(ts, lc, &decimal_point, &thousands_sep) < 0 {
+			return -1
+		}
+		locale_info.decimal_point = asStr(decimal_point)
+		locale_info.thousands_sep = asStr(thousands_sep)
+		/* localeconv() grouping can become a dangling pointer or point
+		   to a different string if another thread calls localeconv() during
+		   the string formatting. Copy the string to avoid this risk. */
+		locale_info.grouping = lc.grouping
 	case LT_DEFAULT_LOCALE, LT_UNDERSCORE_LOCALE, LT_UNDER_FOUR_LOCALE:
 		decimal_point := PyUnicode_FromOrdinal(ts, '.')
 		sep := rune('_')
@@ -993,6 +1004,9 @@ func format_long_internal(ts *ThreadState, value Value, format *InternalFormatSp
 			goto done
 		}
 		tmp = asStr(PyUnicode_FromOrdinal(ts, rune(x)))
+		if tmp == nil {
+			goto done
+		}
 		inumeric_chars = 0
 		n_digits = 1
 		maxchar = max(maxchar, rune(x))

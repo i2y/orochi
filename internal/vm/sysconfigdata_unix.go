@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// The sysconfig data module of a POSIX build of CPython 3.14.6
+// The sysconfig data module of a POSIX build of CPython 3.15.3
 // (Lib/sysconfig/__init__.py's _get_sysconfigdata_name and the
 // _sysconfigdata_*.py file generated from the build's Makefile). orochi:
 // there is no CPython configure or Makefile run, so the module is built
@@ -52,7 +52,7 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 	}
 
 	multiarch := sysImplementationMultiarch()
-	version := "3.14"
+	version := "3.15"
 	soabi := _PySys_ImplCacheTag + "-" + multiarch
 	libdir := EXEC_PREFIX + "/" + PLATLIBDIR
 	binpythonlibdir := libdir + "/python" + version
@@ -106,10 +106,21 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 		"SOABI":              soabi,
 		"TZPATH":             "/usr/share/zoneinfo:/usr/lib/zoneinfo:/usr/share/lib/zoneinfo:/etc/zoneinfo",
 		"VERSION":            version,
+
+		// configure's --with-builtin-hashlib-hashes: the hashes of the
+		// built-in modules, which hashlib has without _hashlib.
+		"PY_BUILTIN_HASHLIB_HASHES": "md5,sha1,sha2,sha3,blake2",
 	}
 	longDoubleSize := int64(8) // darwin/arm64
 	if runtime.GOOS == "linux" || runtime.GOARCH == "amd64" {
 		longDoubleSize = 16
+	}
+
+	// os.urandom has no descriptor of a random device: it uses getentropy()
+	// on macOS and the getrandom() system call on Linux.
+	getrandom := int64(0)
+	if runtime.GOOS == "linux" {
+		getrandom = 1
 	}
 
 	ints := map[string]int64{
@@ -117,10 +128,16 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 		"ALIGNOF_SIZE_T":                  8,
 		"DOUBLE_IS_LITTLE_ENDIAN_IEEE754": 1,
 		"ENABLE_IPV6":                     1,
+		"HAVE_GETENTROPY":                 1,
+		"HAVE_GETRANDOM":                  getrandom,
+		"HAVE_GETRANDOM_SYSCALL":          getrandom,
 		"HAVE_LONG_DOUBLE":                1,
+		"PY_COERCE_C_LOCALE":              1,
+		"PY_SSL_DEFAULT_CIPHERS":          1,
 		"Py_DEBUG":                        0,
 		"Py_ENABLE_SHARED":                0,
 		"Py_GIL_DISABLED":                 0,
+		"Py_HASH_ALGORITHM":               0,
 		"SIZEOF_DOUBLE":                   8,
 		"SIZEOF_FLOAT":                    4,
 		"SIZEOF_INT":                      4,

@@ -9,7 +9,7 @@ import (
 
 // The differential tests of str (unicodeobject.go, unicode_methods.go,
 // stringlib.go, unicode_codecs.go, unicode_format.go). Each case is a
-// Python expression, which CPython 3.14 evaluates (runCPython), and the
+// Python expression, which CPython 3.15 evaluates (runCPython), and the
 // same computation in orochi through the slots and the methods of
 // PyUnicode_Type (see ucTest.callMethod). What they give must print the
 // same: the result, with its type and the code points of each str escaped
@@ -110,6 +110,12 @@ func newUCTest(t *testing.T) *ucTest {
 // diff runs the cases in CPython and compares each line it prints with
 // the outcome of the case in orochi.
 func (u *ucTest) diff(cases []ucCase) {
+	u.diffAs(cases, runCPython)
+}
+
+// diffAs runs the cases with the CPython of run and compares each line it
+// prints with the outcome of the case in orochi.
+func (u *ucTest) diffAs(cases []ucCase, run func(testing.TB, string) string) {
 	t := u.t
 	t.Helper()
 	var b strings.Builder
@@ -117,7 +123,7 @@ func (u *ucTest) diff(cases []ucCase) {
 	for _, c := range cases {
 		fmt.Fprintf(&b, "r(lambda: %s)\n", c.py)
 	}
-	out := runCPython(t, b.String())
+	out := run(t, b.String())
 	want := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(want) != len(cases) {
 		t.Fatalf("CPython printed %d lines for %d cases:\n%s", len(want), len(cases), out)
@@ -1229,4 +1235,27 @@ func TestUnicodeMemoryGuard(t *testing.T) {
 // interpreter runs (static_shared.go).
 func init() {
 	registerStaticType(&ucSubType)
+}
+
+// TestMustBeStrNamesType checks that a str method names the wrong type of its
+// argument by the fully qualified name where C has %T, and by the plain name
+// elsewhere.
+func TestMustBeStrNamesType(t *testing.T) {
+	checkSameAsCPython(t, `
+def show(f, *a, **k):
+    try:
+        print('ok', repr(f(*a, **k)))
+    except BaseException as e:
+        print(type(e).__name__, e)
+
+Z = type('Z', (), {})
+Z.__module__ = 'm.n'
+Z.__qualname__ = 'A.Z'
+for n in ('partition', 'rpartition', 'split', 'rsplit', 'count', 'find', 'index',
+          'rfind', 'rindex', 'strip', 'lstrip', 'rstrip', 'removeprefix', 'removesuffix',
+          'join', '__contains__', '__add__', 'replace', 'translate', 'startswith', 'endswith'):
+    print(n)
+    for v in (Z(), Z, 1, None, b'b'):
+        show(getattr('abc', n), v)
+`)
 }

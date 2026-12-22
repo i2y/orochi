@@ -1,16 +1,32 @@
-// Translates the traceback object of Python/traceback.c of CPython 3.14.6.
-// orochi: the printing of tracebacks in C (PyTraceBack_Print and the
-// faulthandler dumps) is left out; the traceback module prints them.
+// Translates the traceback object of Python/traceback.c of CPython 3.15.3.
+// The printing of tracebacks (PyTraceBack_Print) is in pythonrun_display.go,
+// the dumps of faulthandler and of fatal errors are in traceback_dump.go.
 
 package vm
 
 // PyTracebackObject is a traceback entry.
 type PyTracebackObject struct {
 	Object
-	tbNext   *PyTracebackObject
-	tbFrame  *PyFrameObject
+	tbNext  *PyTracebackObject
+	tbFrame *PyFrameObject
+	// tbLasti is tb_lasti when it was given to traceback(). orochi: in a
+	// traceback that the interpreter made it is tbInstruction and the index of
+	// orochi's instruction, whose offset is found when a program asks for it
+	// (tb_lasti).
 	tbLasti  int
 	tbLineno int
+}
+
+// tbInstruction is past every value that a C int has.
+const tbInstruction = 1 << 40
+
+// tb_lasti returns the tb_lasti of tb.
+func tb_lasti(tb *PyTracebackObject) int {
+	if tb.tbLasti < tbInstruction {
+		return tb.tbLasti
+	}
+	// throw() raises where the generator goes on.
+	return suspendedOffset(_PyFrame_GetCode(tb.tbFrame.fFrame), tb.tbLasti-tbInstruction)
 }
 
 // PyTraceBack_Type is the type of tracebacks.
@@ -80,8 +96,11 @@ func traceback_tb_next_get(ts *ThreadState, self Value, closure any) Value {
 
 // tb_get_lineno returns the line of the traceback entry op.
 func tb_get_lineno(op *PyTracebackObject) int {
-	frame := op.tbFrame.fFrame
-	return PyCode_Addr2Line(_PyFrame_GetCode(frame), op.tbLasti)
+	code := _PyFrame_GetCode(op.tbFrame.fFrame)
+	if op.tbLasti >= tbInstruction {
+		return codeLine(code, op.tbLasti-tbInstruction)
+	}
+	return PyCode_Addr2Line(code, op.tbLasti)
 }
 
 // tb_lineno_get is traceback.tb_lineno.
@@ -129,7 +148,10 @@ func traceback_tb_next_set(ts *ThreadState, op, value Value, closure any) int {
 // _PyTraceBack_FromFrame returns a traceback entry for frame on top of
 // tbNext (NULL or a traceback).
 func _PyTraceBack_FromFrame(ts *ThreadState, tbNext Value, frame *PyFrameObject) Value {
-	addr := _PyInterpreterFrame_LASTI(frame.fFrame) * 2
+	addr := _PyInterpreterFrame_LASTI(frame.fFrame)
+	if addr >= 0 {
+		addr += tbInstruction
+	}
 	var next *PyTracebackObject
 	if !tbNext.IsNULL() {
 		next = asTraceback(tbNext)
@@ -191,7 +213,7 @@ func init() {
 		},
 		TpMembers: []PyMemberDef{
 			readonlyValueMember("tb_frame", func(tb *PyTracebackObject) Value { return valueOf(tb.tbFrame) }),
-			readonlyIntMember("tb_lasti", func(tb *PyTracebackObject) int { return tb.tbLasti }),
+			readonlyIntMember("tb_lasti", tb_lasti),
 		},
 		TpGetset: []PyGetSetDef{
 			{Name: "tb_next", Get: traceback_tb_next_get, Set: traceback_tb_next_set},

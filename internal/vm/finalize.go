@@ -1,4 +1,4 @@
-// Finalization (PEP 442) of orochi's objects: the parts of CPython 3.14.6's
+// Finalization (PEP 442) of orochi's objects: the parts of CPython 3.15.3's
 // Objects/object.c (PyObject_CallFinalizer, PyObject_CallFinalizerFromDealloc),
 // Python/gc.c (finalize_garbage, PyObject_GC_IsFinalized, _PyGC_FINALIZED) and
 // Python/pylifecycle.c (the module teardown of finalize_modules, which drops
@@ -70,11 +70,13 @@
 //     itself still returns it; CPython's returns None.
 //   - An object whose type gets a finalizer after the object was made
 //     (`C.__del__ = f`) is not registered, so its finalizer never runs.
-//   - Futures and tasks of asyncio (FutureObj_finalize, TaskObj_finalize)
-//     are not registered.
 //
-// What bounds the memory that dead objects hold until their finalizers have run
-// is in finalize_unwind.go.
+// The reports about coroutines that were never awaited, pending tasks and
+// exceptions that nobody retrieved are in finalize_asyncio.go. Futures and
+// tasks (FutureObj_finalize, TaskObj_finalize) have no Go finalizer, and
+// generators and coroutines get theirs at the first collection they are
+// alive at. What bounds the memory that dead objects hold until their
+// finalizers have run is in finalize_unwind.go.
 
 package vm
 
@@ -97,8 +99,8 @@ import (
 type finKind uint8
 
 const (
-	// finNone is an object whose finalizer is not run (the asyncio futures
-	// and tasks, whose reports orochi does not make).
+	// finNone is an object that is not registered (the asyncio futures and
+	// tasks, which finalize_asyncio.go tracks).
 	finNone finKind = iota
 	// finDel is an object of a type with a `__del__` (slot_tp_finalize).
 	finDel
@@ -155,6 +157,24 @@ type finEntry struct {
 	goFinalizer bool
 }
 
+// actionKind is what an action of the queue (finQueued.action) runs. The zero value
+// is right for any action: it waits until Python code may run, and it does run.
+type actionKind uint8
+
+const (
+	// actionPython gives something back and may run Python code: the
+	// __release_buffer__ of a class, or the finalize of a window function when a
+	// statement of sqlite3 ends.
+	actionPython actionKind = iota
+	// actionNative runs no Python code, so it may run in a call of a file.
+	actionNative
+	// actionReport only shows a message, about a coroutine, a task or a future
+	// (finalize_asyncio.go), or about a file or a socket (finalize_messages.go).
+	// That is Python code: the exception handler of the loop, showwarning, or the
+	// write method of sys.stderr. A cancelled Run drops it (dropInterrupted).
+	actionReport
+)
+
 // finQueued is an object whose Go finalizer has run, with the sequence
 // number it was registered with, which orders the objects that Go found in
 // one collection (Go's order is arbitrary; creation order is the nearest to
@@ -168,10 +188,11 @@ type finQueued struct {
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
-	// nativeAction says that action runs no Python code, so that it may run in
-	// a call of a file. One that does not say so waits until the call is over:
-	// a __release_buffer__ may use the same file.
-	nativeAction bool
+	// runs says what kind of code action runs.
+	runs actionKind
+	// collected is set, and the rest empty, for the note that a collection
+	// of Go's has ended (gcSentinel).
+	collected bool
 	// unwound is set, with the highest seq, for the note that a collection of
 	// an unwinding has queued what it found (unwindRun.collect).
 	unwound *unwindRound
@@ -207,9 +228,10 @@ type finalizerState struct {
 	active  int
 	started uint64
 
-	// walks counts the calls of runQueueNative that went through the queue, for
-	// tests.
+	// walks counts the calls of runQueueWhere, for tests.
 	walks uint64
+	// waiting says that runQueueWhere left one that waits for a writer.
+	waiting bool
 
 	// droppedState is what the search for dropped objects keeps
 	// (dropped.go).
@@ -221,10 +243,12 @@ type finalizerState struct {
 	daemons *ThreadState
 
 	// registry holds a weak pointer to each object that has a finalizer,
-	// oldest first. Dead entries are dropped when it grows.
+	// oldest first unless unsorted is set. Dead entries are dropped when it
+	// grows.
 	registry []finEntry
 	// registryPass says when to drop its entries of freed objects.
 	registryPass tablePass
+	unsorted     bool
 	nextSeq      uint64
 	// stdioSeq is the last sequence number made before the standard
 	// streams were made: finalizeLiveObjects leaves what has a number up
@@ -244,8 +268,10 @@ type finalizerState struct {
 	// Go's read it.
 	unwindRan atomic.Uint64
 	// unwindDue is set when a finalizer has run since the queue was last
-	// empty: runFinalizerQueue can return before it is.
+	// empty: runQueue can return before it is.
 	unwindDue bool
+
+	asyncReports
 }
 
 // objectSet is a set of objects that does not keep them alive (the keys are
@@ -376,15 +402,16 @@ func finalizerAllocated(ts *ThreadState, t *TypeObject, obj Value) {
 // is called; it is registered when its hooks are initialized, at its first
 // __anext__, asend, athrow or aclose (async_gen_init_hooks). (CPython
 // finalizes every generator, but closing one that is not inside a handler
-// only frees it, and a coroutine that was never awaited is not found: see
-// DESIGN.md.)
+// only frees it. A coroutine that was never awaited is found apart from this:
+// see coroutineCreated.)
 func codeGenFinalizable(code *PyCodeObject) bool {
-	switch code.coGenFinalize.Load() {
-	case 1:
-		return false
-	case 2:
-		return true
-	}
+	known := code.coGenFinalize.Load()
+	return known != 1 && (known == 2 || codeGenFinalizableSlow(code))
+}
+
+// codeGenFinalizableSlow finds the result of codeGenFinalizable and keeps it
+// in code.
+func codeGenFinalizableSlow(code *PyCodeObject) bool {
 	yes := code.coFlags&CO_ASYNC_GENERATOR != 0
 	for pc := range code.code {
 		if yes {
@@ -402,9 +429,10 @@ func codeGenFinalizable(code *PyCodeObject) bool {
 	return yes
 }
 
-// finalizerRelease takes the Go finalizer off obj, an io object or a socket
-// that has just been closed, if its type's tp_finalize is f (iobase_finalize
-// or sock_finalize, which do nothing to a closed object): the object is then
+// finalizerRelease takes the Go finalizer off obj, an io object, a socket or
+// a scandir iterator that has just been closed, if its type's tp_finalize is
+// f (iobase_finalize, sock_finalize or ScandirIterator_finalize, which do
+// nothing to a closed object): the object is then
 // freed by the next collection, without a trip through the finalizer queue.
 // A type that has its own `__del__` keeps its finalizer. The registry's
 // entry stays until its object is freed; the finalization at exit finds
@@ -482,19 +510,58 @@ func genFinishedForFinalizer(o *Object) bool {
 // interpreter's exit, if it is then alive.
 func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer bool) {
 	fs := &ts.interp.fin
+	fs.nextSeq++
+	fs.register(ts, obj, kind, goFinalizer, fs.nextSeq)
+}
+
+// register is registerFinalizer for an object with the number seq in the
+// order of creation, which the generators and coroutines got when they were
+// made (trackYoung).
+func (fs *finalizerState) register(ts *ThreadState, obj Value, kind finKind, goFinalizer bool, seq uint64) {
 	if len(fs.registry) == cap(fs.registry) && fs.registryPass.full(len(fs.registry), 64) {
 		fs.compactRegistry()
 	}
-	fs.nextSeq++
+	if n := len(fs.registry); n > 0 && fs.registry[n-1].seq > seq {
+		fs.unsorted = true
+	}
 	fs.registry = append(fs.registry, finEntry{
-		wp: weak.Make(obj.O), seq: fs.nextSeq, kind: kind, goFinalizer: goFinalizer,
+		wp: weak.Make(obj.O), seq: seq, kind: kind, goFinalizer: goFinalizer,
 	})
 	fs.noteHolder(obj, kind, fs.nextSeq)
 	if goFinalizer {
-		wi := interpreterWeakPointer(ts.interp)
-		seq := fs.nextSeq
-		runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueue(wi, o, seq) })
+		setGoFinalizer(ts, obj, seq)
 	}
+}
+
+// finalizerSwap gives the Go finalizers of a and b, two objects that were
+// just made and have one each, the place of the other in the order in which the
+// finalizers of one collection run: C drops a, the newer one, before b.
+func finalizerSwap(ts *ThreadState, a, b Value) {
+	fs := &ts.interp.fin
+	var ea, eb *finEntry
+	for i := len(fs.registry) - 1; i >= 0 && (ea == nil || eb == nil); i-- {
+		switch e := &fs.registry[i]; e.wp.Value() {
+		case a.O:
+			ea = e
+		case b.O:
+			eb = e
+		}
+	}
+	if ea == nil || eb == nil || !ea.goFinalizer || !eb.goFinalizer {
+		return
+	}
+	wi := interpreterWeakPointer(ts.interp)
+	aSeq, bSeq := ea.seq, eb.seq
+	runtime.SetFinalizer(a.O, nil)
+	runtime.SetFinalizer(b.O, nil)
+	runtime.SetFinalizer(a.O, func(o *Object) { finalizerEnqueue(wi, o, bSeq) })
+	runtime.SetFinalizer(b.O, func(o *Object) { finalizerEnqueue(wi, o, aSeq) })
+}
+
+// setGoFinalizer gives obj, an object of the registry, its Go finalizer.
+func setGoFinalizer(ts *ThreadState, obj Value, seq uint64) {
+	wi := interpreterWeakPointer(ts.interp)
+	runtime.SetFinalizer(obj.O, func(o *Object) { finalizerEnqueue(wi, o, seq) })
 }
 
 // armed reports whether e's object is alive and still has a Go finalizer
@@ -510,6 +577,12 @@ func (e *finEntry) armed() bool {
 	o := e.wp.Value()
 	if o == nil || genFinishedForFinalizer(o) {
 		return false
+	}
+	switch o.ObType {
+	case &PyGen_Type, &PyCoro_Type:
+		if gen := cast[PyGenObject](o); !gen.giHooksInited || !genNeedsFinalizer(gen) {
+			return false // it has started since, or is a task's (settleCoroutines)
+		}
 	}
 	v := Value{O: o}
 	return !isFinalizedObject(v) && !releasedObjects.has(v)
@@ -578,14 +651,13 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 // statements, cursors and blobs of _sqlite3). gc.collect() runs the actions
 // of the objects it finds, as it runs their finalizers. The cleanup that
 // calls it was counted by finalizerReleaseRegistered when it was registered.
-// Those with a lower rank run first. native says that action runs no Python
-// code (finQueued.nativeAction).
-func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, native bool, action func(ts *ThreadState)) {
+// Those with a lower rank run first. runs says what action runs.
+func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, runs actionKind, action func(ts *ThreadState)) {
 	interp := wi.Value()
 	if interp == nil {
 		return
 	}
-	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action, nativeAction: native})
+	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action, runs: runs})
 	interp.fin.releases.Add(-1)
 }
 
@@ -608,7 +680,7 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 			_Py_ScheduleGC(t)
 		}
 		HEAD_UNLOCK(interp)
-		fs.idle.arm(interp, idleDelay)
+		idle_queue(interp)
 	}
 }
 
@@ -647,9 +719,9 @@ func sortBySeq(list []finQueued) {
 }
 
 // runQueue calls the finalizers of the queue, one after the other, until
-// none is left, or with yield until a signal has arrived whose handler ts is
-// to run or ts has waited for a collection (unwindNext). A thread that needs one
-// done meanwhile takes from the same batch.
+// none is left, or with yield until a handler is to run (runFinalizerQueue) or
+// ts has waited for a collection. A thread that needs one done meanwhile takes
+// from the same batch.
 func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
 	for {
@@ -683,20 +755,70 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		fs.batch = fs.batch[1:]
 		fs.nqueued.Add(-1)
 		fs.mu.Unlock()
-		if q.unwound != nil {
-			if fs.unwindNext(ts, q.unwound) && yield {
-				// The thread has waited with the GIL: other threads, a signal
-				// and the end of a Run have their turn first.
-				if fs.finalizerQueueLen() != 0 {
-					_Py_ScheduleGC(ts)
-				}
-				return n
-			}
-			continue
+		if PyThreadState_CancelPending(ts) && q.dropPython() {
+			n++
+			continue // see dropInterrupted
 		}
-		q.run(ts)
-		n++
+		waited := q.run(ts)
+		if waited && yield {
+			// Other threads, a signal and the end of a Run have their turn
+			// before what the collection queued.
+			if fs.finalizerQueueLen() != 0 {
+				_Py_ScheduleGC(ts)
+			}
+			return n
+		}
+		if !q.collected && q.unwound == nil {
+			n++
+		}
 	}
+}
+
+// dropInterrupted takes the finalizers in Python code and the callbacks of
+// weak references off the queues when ts is about to raise the interrupt of its
+// cancelled Run. Each of them would raise it where it starts, and the except
+// and finally blocks of the program would wait for them within their grace. The
+// objects count as finalized. A weakref.finalize object whose callback does not
+// run stays registered: weakref calls it at the exit of the interpreter.
+//
+// runQueue and handle_callbacks do the same for what they come to while the
+// interrupt is due.
+func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
+	if fs.finalizerQueueLen() != 0 {
+		fs.mu.Lock()
+		if !fs.running {
+			for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
+				n := len(*list)
+				*list = slices.DeleteFunc(*list, func(q finQueued) bool { return q.dropPython() })
+				fs.nqueued.Add(int32(len(*list) - n))
+			}
+		}
+		fs.mu.Unlock()
+	}
+	dropPendingWeakrefCallbacks(ts.interp)
+}
+
+// dropPython reports whether the finalizer of q is Python code or ends in Python
+// code: a __del__ method, a generator, or a report. If so, it does not run any
+// more.
+func (q *finQueued) dropPython() bool {
+	if q.o == nil {
+		return q.runs == actionReport
+	}
+	if !pythonFinalizer(q.o) {
+		return false
+	}
+	markFinalized(Value{O: q.o})
+	return true
+}
+
+// pythonFinalizer reports whether the finalizer of o is a __del__ method or
+// that of a generator, a task or a future. Those of file objects, sockets and
+// other handles are not Python code, though they call some for some objects.
+func pythonFinalizer(o *Object) bool {
+	f := o.ObType.TpFinalize
+	return isFunc(f, slot_tp_finalize) || isFunc(f, _PyGen_Finalize) ||
+		isFunc(f, TaskObj_finalize) || isFunc(f, FutureObj_finalize)
 }
 
 // runQueueNative is runQueue for the objects whose finalizers run no Python
@@ -707,16 +829,25 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 	if ts.noNative == added {
 		return 0
 	}
+	n := fs.runQueueWhere(ts, (*finQueued).native)
+	if n == 0 && !fs.waiting {
+		ts.noNative = added
+	}
+	return n
+}
+
+// runQueueWhere is runQueue for the objects for which may reports true.
+func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) bool) int {
 	fs.walks++
 	var found []finQueued
 	waiting := false
-	waits := fs.waitsForWriter(ts, (*finQueued).native)
+	waits := fs.waitsForWriter(ts, may)
 	fs.mu.Lock()
 	for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
 		left := (*list)[:0]
 		for _, q := range *list {
 			switch {
-			case !q.native():
+			case !may(&q):
 				// Such a file can become native with nothing added to the queue.
 				waiting = waiting || q.o != nil && nativeOnceUnused(q.o)
 				left = append(left, q)
@@ -732,12 +863,7 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 	}
 	fs.nqueued.Add(-int32(len(found)))
 	fs.mu.Unlock()
-	if len(found) == 0 {
-		if !waiting {
-			ts.noNative = added
-		}
-		return 0
-	}
+	fs.waiting = waiting
 	sortQueued(ts, found)
 	for i, q := range found {
 		found[i] = finQueued{}
@@ -746,10 +872,18 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 	return len(found)
 }
 
+// nativeQueued reports whether runQueueNative would run something.
+func (fs *finalizerState) nativeQueued() bool {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	native := func(q finQueued) bool { return q.native() }
+	return slices.ContainsFunc(fs.batch, native) || slices.ContainsFunc(fs.queue, native)
+}
+
 // native reports whether the finalizer of q runs no Python code: a release
 // of a handle that says so, a socket, or a file object of C all the way down.
 func (q *finQueued) native() bool {
-	return q.unwound == nil && (q.action != nil && q.nativeAction || q.o != nil && nativeFinalizer(q.o))
+	return q.action != nil && q.runs == actionNative || q.o != nil && nativeFinalizer(q.o)
 }
 
 // finalizerCall is a finalizer that a thread runs: its object (nil for a
@@ -761,8 +895,9 @@ type finalizerCall struct {
 	n     uint64
 }
 
-// run calls the finalizer of q.
-func (q *finQueued) run(ts *ThreadState) {
+// run calls the finalizer of q. It returns whether ts has waited for a
+// collection with the GIL (unwindNext).
+func (q *finQueued) run(ts *ThreadState) (waited bool) {
 	fs := &ts.interp.fin
 	// orochi: their steps are counted apart (steps.go).
 	steps_enter_collector(ts)
@@ -777,12 +912,18 @@ func (q *finQueued) run(ts *ThreadState) {
 		fs.active--
 		steps_leave_collector(ts)
 	}()
-	if q.action != nil {
+	switch {
+	case q.collected:
+		fs.afterCollection(ts)
+	case q.unwound != nil:
+		waited = fs.unwindNext(ts, q.unwound)
+	case q.action != nil:
 		q.action(ts)
-	} else {
+	default:
 		fs.unwindFinalized(q.seq)
 		finalizeObject(ts, Value{O: q.o})
 	}
+	return waited
 }
 
 // finalizeObject calls tp_finalize of obj unless it has been called
@@ -793,8 +934,10 @@ func finalizeObject(ts *ThreadState, obj Value) {
 		return
 	}
 	finalizerRestoreWeakrefs(ts, obj)
-	tp.TpFinalize(ts, obj)
+	// The flag is set before tp_finalize runs, as CPython 3.15 does, so
+	// that gc.is_finalized(obj) is true inside __del__.
 	markFinalized(obj)
+	tp.TpFinalize(ts, obj)
 }
 
 // finalizerRestoreWeakrefs points the weak references to obj, which Go
@@ -858,6 +1001,11 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 	done := after
 	for round := 0; round < 100; round++ {
 		runPendingFinalizers(ts)
+		fs.finalizeAsyncObjects(ts)
+		if fs.unsorted {
+			slices.SortStableFunc(fs.registry, func(a, b finEntry) int { return cmp.Compare(a.seq, b.seq) })
+			fs.unsorted = false
+		}
 		var others, ios []Value
 		last := done
 		for i := range fs.registry {
@@ -902,6 +1050,9 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 				flush_std_files(ts)
 				ran = false
 			}
+			if PyThreadState_CancelPending(ts) && pythonFinalizer(v.O) {
+				continue // see dropInterrupted
+			}
 			finalizeObject(ts, v)
 			ran = ran || !isFileObject(v)
 		}
@@ -920,7 +1071,9 @@ func (fs *finalizerState) finalizerQueueLen() int { return int(fs.nqueued.Load()
 // At the finalization of the interpreter (shutdown), a round collects again
 // only when the collection can find something (shutdownCollectionFinds).
 func finalizeCollected(ts *ThreadState, shutdown bool) {
+	fs := &ts.interp.fin
 	for round := 0; round < 50; round++ {
+		fs.queueDeadReports(ts)
 		if runPendingFinalizers(ts) == 0 {
 			return
 		}
@@ -931,6 +1084,7 @@ func finalizeCollected(ts *ThreadState, shutdown bool) {
 			shutdownGoCollections.Add(1)
 		}
 		python_sweep_all_frames(ts)
+		fs.demote(ts)
 		collectGoGarbage()
 	}
 }

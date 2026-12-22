@@ -1,4 +1,4 @@
-// Modules/unicodedata.c of CPython 3.14.6.
+// Modules/unicodedata.c of CPython 3.15.3.
 
 package pyunicode
 
@@ -18,6 +18,9 @@ type _PyUnicode_DatabaseRecord struct {
 	Mirrored                uint8 // true if mirrored in bidir mode
 	EastAsianWidth          uint8 // index into _PyUnicode_EastAsianWidth
 	NormalizationQuickCheck uint8 // see is_normalized()
+	GraphemeClusterBreak    uint8 // index into _PyUnicode_GraphemeBreakNames
+	Incb                    uint8 // index into _PyUnicode_IndicConjunctBreakNames
+	ExtPict                 uint8 // true if Extended_Pictographic
 }
 
 type changeRecord struct {
@@ -45,6 +48,12 @@ type derivedNameRange struct {
 	First    rune
 	Last     rune
 	PrefixID int
+}
+
+type _PyUnicode_Block struct {
+	Start rune
+	End   rune
+	Name  int
 }
 
 // UCD selects a Unicode database version, as the self parameter of
@@ -1007,9 +1016,7 @@ func _getucname(self *UCD, code rune, buffer []byte, withAliasAndSeq bool) bool 
 		return true
 	}
 
-	/* Only support CJK unified ideographs.
-	 * Support for Tangut ideographs is a new feature in 3.15. */
-	if prefixid == 1 {
+	if prefixid > 0 {
 		prefix := derived_name_prefixes[prefixid]
 		name := fmt.Sprintf("%s%04X", prefix, code)
 		if len(name) >= buflen {

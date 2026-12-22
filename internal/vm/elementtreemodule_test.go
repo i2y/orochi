@@ -59,7 +59,6 @@ show(lambda: root['x'])
 show(lambda: root.insert('a', root))
 e = ET.Element('x', {'k': 'v'}, z='1')
 print(ET.tostring(e), e.attrib)
-show(lambda: ET.Element('x', 5))
 show(lambda: ET.Element())
 show(lambda: ET.SubElement(e, 'y', attrib={'a': 'b'}, c='d'))
 show(lambda: ET.SubElement(5, 'y'))
@@ -94,7 +93,6 @@ with warnings.catch_warnings(record=True) as w:
 e.clear(); print(ET.tostring(e), e.attrib)
 e.tag = 'ntag'; e.text = 'txt'; e.tail = 'tl'; e.attrib = {'a': 'b'}
 print(ET.tostring(e))
-show(lambda: setattr(e, 'attrib', 3))
 show(lambda: delattr(e, 'tag'))
 show(lambda: e.set('q', 'r'))
 print(e.get('q'))
@@ -347,8 +345,6 @@ e2 = ET.Element('e', e.attrib); e2.set('z', 1); print(e.attrib, e2.attrib)
 print(ET.Element('a', None) if False else '')
 show(lambda: ET.Element('a', attrib={'x': 1}))
 show(lambda: ET.Element('a', {'x': 1}, attrib={'y': 2}))
-show(lambda: ET.SubElement(ET.Element('p'), 'c', {'a': 1}, attrib='no'))
-show(lambda: ET.SubElement(ET.Element('p'), 'c', attrib='no'))
 show(lambda: ET.SubElement(ET.Element('p')))
 show(lambda: ET.SubElement(ET.Element('p'), 'c', {}, {}))
 class MyD(dict): pass
@@ -401,5 +397,44 @@ for trial in range(3000):
     print(trial, op, tags(e))
     n += len(e)
 print('ok', n)
+`)
+}
+
+// TestElementTreeFrozenDictAttrib is the acceptance of frozendict for
+// attrib of 3.15 (PyAnyDict_Check of _elementtree.c): the constructor and
+// its attrib keyword copy it into a dict, the setter keeps it.
+func TestElementTreeFrozenDictAttrib(t *testing.T) {
+	checkSameAsCPython(t, `
+import xml.etree.ElementTree as ET
+e = ET.Element("a")
+fd = frozendict(x="1")
+e.attrib = fd
+print(e.attrib, type(e.attrib).__name__)
+try:
+    e.attrib = 42
+except TypeError as ex:
+    print("setter err:", ex)
+try:
+    ET.Element("b", 42)
+except TypeError as ex:
+    print("ctor err:", ex)
+e2 = ET.Element("c", frozendict(y="2"))
+print(e2.attrib, type(e2.attrib).__name__)
+e3 = ET.Element("d", attrib=frozendict(z="3"))
+print(e3.attrib, type(e3.attrib).__name__)
+e4 = ET.SubElement(e2, "sub", attrib=frozendict(w="4"))
+print(e4.attrib, type(e4.attrib).__name__)
+def show(f):
+    try:
+        r = f()
+        print(repr(r) if not isinstance(r, ET.Element) else ET.tostring(r))
+    except BaseException as e:
+        print(type(e).__name__, e, getattr(e, 'code', None), getattr(e, 'position', None))
+show(lambda: ET.Element('x', 5))
+e5 = ET.Element('q')
+show(lambda: setattr(e5, 'attrib', 3))
+show(lambda: ET.SubElement(ET.Element('p'), 'c', {'a': 1}, attrib='no'))
+show(lambda: ET.SubElement(ET.Element('p'), 'c', attrib='no'))
+show(lambda: ET.Element('a', 'str'))
 `)
 }

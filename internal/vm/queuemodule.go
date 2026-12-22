@@ -1,4 +1,4 @@
-// Modules/_queuemodule.c: the _queue module of CPython 3.14.6,
+// Modules/_queuemodule.c: the _queue module of CPython 3.15.3,
 // translated function by function. orochi:
 //
 //   - C creates SimpleQueueType per module with PyType_FromModuleAndSpec
@@ -184,7 +184,7 @@ func castSimpleQueue(v Value) *simplequeueobject { return cast[simplequeueobject
 // the header).
 var SimpleQueueType TypeObject
 
-const simplequeue_new__doc__ = "Simple, unbounded, reentrant FIFO queue."
+const simplequeue_new__doc__ = "SimpleQueue()\n--\n\nSimple, unbounded, reentrant FIFO queue."
 
 // simplequeue_new_impl is the implementation of _queue.SimpleQueue.
 func simplequeue_new_impl(ts *ThreadState, typ *TypeObject) Value {
@@ -534,6 +534,24 @@ func _queue_SimpleQueue_qsize_impl(self *simplequeueobject) int {
 	return self.buf.RingBuf_Len()
 }
 
+const _queue_SimpleQueue___sizeof____doc__ = "__sizeof__($self, /)\n" +
+	"--\n" +
+	"\n" +
+	"Returns size in memory, in bytes."
+
+// _queue_SimpleQueue___sizeof___impl is the implementation of
+// SimpleQueue.__sizeof__. orochi: the sizes are CPython's on a 64-bit
+// POSIX system: sizeof(simplequeueobject) is 72 and a PyObject* is 8.
+func _queue_SimpleQueue___sizeof___impl(self *simplequeueobject) int {
+	return 72 + self.buf.itemsCap()*8
+}
+
+// _queue_SimpleQueue___sizeof__ is the clinic wrapper of
+// SimpleQueue.__sizeof__ (METH_NOARGS).
+func _queue_SimpleQueue___sizeof__(ts *ThreadState, self Value) Value {
+	return PyLong_FromSsize_t(_queue_SimpleQueue___sizeof___impl(castSimpleQueue(self)))
+}
+
 // _queue_SimpleQueue_qsize is the clinic wrapper of SimpleQueue.qsize
 // (METH_NOARGS).
 func _queue_SimpleQueue_qsize(ts *ThreadState, self Value) Value {
@@ -551,6 +569,7 @@ var (
 	_QUEUE_SIMPLEQUEUE_PUT_METHODDEF        = PyMethodDef{MlName: "put", MlMeth: methFastcallKw(_queue_SimpleQueue_put), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _queue_SimpleQueue_put__doc__}
 	_QUEUE_SIMPLEQUEUE_PUT_NOWAIT_METHODDEF = PyMethodDef{MlName: "put_nowait", MlMeth: methFastcallKw(_queue_SimpleQueue_put_nowait), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _queue_SimpleQueue_put_nowait__doc__}
 	_QUEUE_SIMPLEQUEUE_QSIZE_METHODDEF      = PyMethodDef{MlName: "qsize", MlMeth: methNoargs(_queue_SimpleQueue_qsize), MlFlags: METH_NOARGS, MlDoc: _queue_SimpleQueue_qsize__doc__}
+	_QUEUE_SIMPLEQUEUE___SIZEOF___METHODDEF = PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(_queue_SimpleQueue___sizeof__), MlFlags: METH_NOARGS, MlDoc: _queue_SimpleQueue___sizeof____doc__}
 )
 
 var simplequeue_methods = []PyMethodDef{
@@ -560,6 +579,7 @@ var simplequeue_methods = []PyMethodDef{
 	_QUEUE_SIMPLEQUEUE_PUT_METHODDEF,
 	_QUEUE_SIMPLEQUEUE_PUT_NOWAIT_METHODDEF,
 	_QUEUE_SIMPLEQUEUE_QSIZE_METHODDEF,
+	_QUEUE_SIMPLEQUEUE___SIZEOF___METHODDEF,
 	{MlName: "__class_getitem__", MlMeth: methO(Py_GenericAlias), MlFlags: METH_O | METH_CLASS, MlDoc: "SimpleQueues are generic over the type of their contents"},
 }
 
@@ -568,13 +588,15 @@ func init() {
 	// the __weaklistoffset__ member is the weakreflist of the layout.
 	SimpleQueueType = TypeObject{
 		TpName:      "_queue.SimpleQueue",
-		TpBasicsize: int(unsafe.Sizeof(simplequeueobject{})),
+		specSlots:   true,
+		TpBasicsize: 72, // sizeof(simplequeueobject)
 		TpDoc:       simplequeue_new__doc__,
 		TpMethods:   simplequeue_methods,
 		TpNew:       simplequeue_new,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
-			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_WEAKREF,
-		layout: layoutOfWeak(0, func(o *simplequeueobject) **weakrefList { return &o.weakreflist }),
+			Py_TPFLAGS_IMMUTABLETYPE,
+		TpWeaklistoffset: 64, // offsetof(simplequeueobject, weakreflist)
+		layout:           layoutOfWeak(0, func(o *simplequeueobject) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&SimpleQueueType)
 

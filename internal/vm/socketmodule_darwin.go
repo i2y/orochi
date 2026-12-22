@@ -4,7 +4,7 @@
 // functions of libSystem, called through the trampolines of
 // socketmodule_darwin.s as golang.org/x/sys/unix calls the C library; the
 // platform's address families (PF_SYSTEM/SYSPROTO_CONTROL); and the
-// configuration of Modules/socketmodule.c of CPython 3.14.6 on macOS.
+// configuration of Modules/socketmodule.c of CPython 3.15.3 on macOS.
 //
 // orochi: the memory that libSystem returns (the addrinfo list, the
 // hostent, servent and protoent structures and the if_nameindex array) is
@@ -315,12 +315,6 @@ var socket_memcpy_trampoline_addr uintptr
 
 //go:cgo_import_dynamic socket_libc_memcpy memcpy "/usr/lib/libSystem.B.dylib"
 
-// socket_call0 calls the libSystem function fn with no argument.
-func socket_call0(fn uintptr) (uintptr, syscall.Errno) {
-	r1, _, e := posix_syscall(fn, 0, 0, 0)
-	return r1, e
-}
-
 // socket_memcpy copies n bytes of the C library's memory at src into dst.
 func socket_memcpy(dst unsafe.Pointer, src uintptr, n uintptr) {
 	if n != 0 {
@@ -342,14 +336,7 @@ func socket_cstring(ptr uintptr) string {
 	return string(buf)
 }
 
-// socket_copy copies n bytes of the C memory at src into dst.
-func socket_copy(dst unsafe.Pointer, src uintptr, n uintptr) {
-	if n != 0 {
-		socket_memcpy(dst, src, n)
-	}
-}
-
-// cString makes the NUL-terminated memory of s. A cstring that is NULL
+// socket_cstr makes the NUL-terminated memory of s. A cstring that is NULL
 // is a nil pointer.
 func socket_cstr(s cstring) (*byte, error) {
 	if s.isNULL() {
@@ -695,7 +682,7 @@ func socket_read_c_struct[T any](dst *T, src uintptr) {
 	socket_memcpy(unsafe.Pointer(dst), src, unsafe.Sizeof(*dst))
 }
 
-// socket_ptr_array_next copies pointer i of a C pointer array.
+// socket_ptr_array_at copies pointer i of a C pointer array.
 func socket_ptr_array_at(array uintptr, i int) uintptr {
 	var p uintptr
 	socket_memcpy(unsafe.Pointer(&p), array+uintptr(i)*8, 8)
@@ -955,8 +942,9 @@ func libc_if_nametoindex(ts *ThreadState, name string) uint32 {
 		ts.errno = int(unix.ENODEV)
 		return 0
 	}
-	r, _, e := posix_syscall(socket_if_nametoindex_trampoline_addr, uintptr(unsafe.Pointer(p)), 0, 0)
-	if uint32(r) == 0 {
+	// posix_syscallPtr, as the function fails with 0, not -1.
+	r, _, e := posix_syscallPtr(socket_if_nametoindex_trampoline_addr, uintptr(unsafe.Pointer(p)), 0, 0)
+	if uint32(r) == 0 && e != 0 {
 		ts.errno = int(e)
 	}
 	return uint32(r)

@@ -1,7 +1,7 @@
 //go:build !darwin && !windows
 
 // The macros of <sys/stat.h> (linux) that Modules/_stat.c of CPython
-// 3.14.6 reads (see statmodule.go). The C library defines the file types
+// 3.15.3 reads (see statmodule.go). The C library defines the file types
 // and the permission bits; the others are _stat.c's defaults: S_IFDOOR,
 // S_IFPORT and S_IFWHT, S_ISDOOR, S_ISPORT and S_ISWHT, S_ENFMT, and the
 // UF_* and SF_* flags, which linux does not have.

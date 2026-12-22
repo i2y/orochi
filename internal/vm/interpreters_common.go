@@ -1,4 +1,4 @@
-// The helpers that CPython 3.14.6's Modules/_interpreters_common.h gives
+// The helpers that CPython 3.15.3's Modules/_interpreters_common.h gives
 // the _interpreters, _interpqueues and _interpchannels modules
 // (interpretersmodule.go, interpqueuesmodule.go, interpchannelsmodule.go).
 //

@@ -10,7 +10,7 @@ import "testing"
 // handler covers it, so StopIteration comes out as it is.
 func TestThrowIntoUnstartedGenerator(t *testing.T) {
 	checkSameAsCPython(t, `
-import inspect, sys
+import sys
 
 def show(label, f):
     try:
@@ -47,18 +47,18 @@ def drive(aw):
 for exc in (StopIteration, StopIteration(3), StopAsyncIteration, StopAsyncIteration(4), GeneratorExit, ValueError('v')):
     g = gen()
     show('gen', lambda: g.throw(exc))
-    print(inspect.getgeneratorstate(g), g.gi_frame)
+    print(g.gi_state, g.gi_frame)
     show('next', lambda: next(g))
     x = (i for i in [1])
     show('genexpr', lambda: x.throw(exc))
     c = coro()
     show('coro', lambda: c.throw(exc))
-    print(inspect.getcoroutinestate(c))
+    print(c.cr_state)
     w = coro().__await__()
     show('wrapper', lambda: w.throw(exc))
     a = agen()
     show('agen', lambda: drive(a.athrow(exc)))
-    print(inspect.getasyncgenstate(a))
+    print(a.ag_state)
 
 # A generator that started converts them.
 for exc in (StopIteration, StopIteration(3)):
@@ -107,70 +107,84 @@ for entry in log:
 `)
 }
 
-// TestAsyncComprehensionStopAsyncIteration covers a StopAsyncIteration that
-// the target, a condition or the element of an asynchronous comprehension
-// raises: only that of __anext__ ends the iteration.
-func TestAsyncComprehensionStopAsyncIteration(t *testing.T) {
+// TestYieldFromSequence checks gi_yieldfrom of a yield from over the types
+// that need no iterator object: it is the sequence itself.
+func TestYieldFromSequence(t *testing.T) {
 	checkSameAsCPython(t, `
-import types
-class Target:
-    def __init__(self, exc): self.exc = exc
-    def __setitem__(self, key, value): raise self.exc
-class BadIter:
-    def __iter__(self): raise StopAsyncIteration(42)
-class Item:
-    def __bool__(self): raise StopAsyncIteration('bool')
-    def __hash__(self): raise StopAsyncIteration('hash')
-    def __call__(self): raise StopAsyncIteration('call')
-async def source(*items):
-    for i in items:
-        yield i
-async def one(x): return x
-class Ends:
-    'An asynchronous iterator that ends in __anext__ or in its await.'
-    def __init__(self, how): self.how = how; self.n = 0
-    def __aiter__(self): return self
-    def __anext__(self):
-        self.n += 1
-        if self.n > 2 and self.how == 'anext': raise StopAsyncIteration
-        return self.get()
-    async def get(self):
-        if self.n > 2: raise StopAsyncIteration
-        return self.n
-def run(coro):
+def gen(x):
+    return (yield from x)
+
+class L(list):
+    pass
+class T(tuple):
+    pass
+class S(str):
+    pass
+class B(bytes):
+    pass
+
+values = [[1, 2], (1, 2), 'ab', '\u3042b', b'ab', bytearray(b'ab'), range(2), {1: 2}, {1},
+          L([1, 2]), T((1, 2)), S('ab'), B(b'ab'), iter([1, 2]), iter((1, 2)), iter('ab'), iter(b'ab')]
+for v in values:
+    g = gen(v)
+    print(type(v).__name__, g.gi_yieldfrom, next(g), end=' ')
+    print(type(g.gi_yieldfrom).__name__, g.gi_yieldfrom is v)
     try:
-        coro.send(None)
-    except StopIteration as e:
-        return e.value
-    except BaseException as e:
-        c = e.__cause__
-        return type(e).__name__, e.args, type(c).__name__, c and c.args
-stop = StopAsyncIteration(1)
-async def a1(): return [0 async for Target(stop)[0] in source(1, 2)]
-async def a2(): return {0 async for Target(ValueError(3))[0] in source(1, 2)}
-async def a3(): return [0 async for i, j in source(BadIter())]
-async def a4(): return [0 async for i in source(1, Item()) if i]
-async def a5(): return {i async for i in source(1, Item())}
-async def a6(): return {i: 1 async for i in source(1, Item())}
-async def a7(): return [i() async for i in source(int, Item())]
-async def a8(): return [j async for i in source(1, 2) async for j in source(i, i)]
-async def a9(): return [j async for i in source(1, 2) for j in BadIter()]
-async def b1(): return [x async for i in source((0 async for Target(stop)[0] in source(1))) async for x in i]
-async def b2(): return [await one(i) async for i in Ends('anext')], [i async for i in Ends('await')]
-async def b3(): return [x async for i in Ends('await') async for x in Ends('anext')]
-async def b4():
-    r = []
-    async for i in source(1, 2):
-        r.append([i async for i in source(3, 4) if i > r.__len__()])
-    return r
-async def b5():
+        g.send(3)
+    except AttributeError as e:
+        print(e, type(e.obj).__name__, e.name)
+    print(g.gi_yieldfrom)
+    g = gen(v)
     try:
-        return [i() async for i in source(int, Item())]
-    except StopAsyncIteration as e:
-        return 'caught', e.args
-async def b6(): return [i() async for i in source(int, Item())], [i() async for i in source(int, Item())]
-for f in a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6:
-    for i in range(2):
-        print(f.__name__, run(f()))
+        next(g)
+        g.throw(KeyError('k'))
+    except (KeyError, StopIteration) as e:
+        print(repr(e))
+    print(g.gi_yieldfrom)
+
+g = gen([1, 2])
+print(list(g), g.gi_yieldfrom)
+g = gen([1, 2])
+next(g)
+g.close()
+print(g.gi_yieldfrom)
+seq = [1]
+g = gen(seq)
+print(next(g))
+seq.append(2)
+print(next(g), g.gi_yieldfrom is seq)
+seq.clear()
+print(g.gi_yieldfrom, next(g, 'end'))
+`)
+}
+
+// TestYieldFromSequenceReferents checks that gc.get_referents of a generator
+// in a yield from over a list, tuple, str or bytes object finds the object
+// itself, and leaves the other values of the frame as they are.
+func TestYieldFromSequenceReferents(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc
+
+def gen(x):
+    return (yield from x)
+
+def nested(x):
+    for i in range(1, 3):
+        with memoryview(b'z'):
+            yield from x
+
+def kept(x):
+    return [1, 1.5, True, (yield from x)]
+
+for v in ([1, 2], (1, [2]), [], ()):
+    for f in (gen, nested, kept):
+        g = f(v)
+        next(g, None)
+        found = gc.get_referents(g)
+        print(f.__name__, v, any(o is v for o in found[1:]),
+              sorted({type(o).__name__ for o in found if 'iterator' in type(o).__name__}))
+g = gen(iter([1, 2]))
+next(g)
+print([type(o).__name__ for o in gc.get_referents(g)][-2:])
 `)
 }

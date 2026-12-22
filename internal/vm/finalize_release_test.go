@@ -97,6 +97,11 @@ def sock(): socket.socket()
 				python_sweep_all_frames(g.ts)
 				collectGoGarbage()
 			}
+			for i := range fs.queue {
+				if q := &fs.queue[i]; q.action != nil && q.dropPython() {
+					t.Error("a cancelled Run drops the release")
+				}
+			}
 			ran := func() int { return PyList_GET_SIZE(asList(g.get("ran"))) }
 			if n := fs.runQueueNative(g.ts); (n != 0) != c.native || ran() != 0 {
 				t.Errorf("%d native releases, %d in Python", n, ran())
@@ -106,5 +111,20 @@ def sock(): socket.socket()
 				t.Errorf("%d releases in Python", ran())
 			}
 		})
+	}
+}
+
+// TestFileCallWithoutStderr: a call of a file that the idle run has woken looks
+// whether a thread is using sys.stderr, which the program may have deleted.
+func TestFileCallWithoutStderr(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, "import sys; del sys.stderr"); err != "" {
+		t.Fatal(err)
+	}
+	fs := &g.ts.interp.fin
+	fs.idleWake.Store(true)
+	fs.runInFileCall(g.ts)
+	if fs.idleWake.Load() {
+		t.Error("the call has not looked")
 	}
 }

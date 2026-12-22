@@ -10,7 +10,7 @@ import (
 )
 
 // The differential tests of floatobject.go, complexobject.go and
-// pystrtod.go evaluate Python expressions in CPython 3.14 (runCPython) and
+// pystrtod.go evaluate Python expressions in CPython 3.15 (runCPython) and
 // do the same through the C API in orochi, and compare what r() prints:
 // the repr of the result, or the type and message of the exception. A
 // float's repr is the shortest string that reads back as it, so comparing

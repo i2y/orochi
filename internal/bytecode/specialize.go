@@ -195,37 +195,70 @@ var specializationRules = []specializationRule{
 // Specialize rewrites the generic instructions of a code object into their
 // specific forms, in place and without changing their indices. entry marks
 // the instructions at which control may enter other than by falling
-// through; pass the code object's exception handlers.
-func Specialize(instrs []Instr, handlers []Handler) {
+// through; pass the code object's exception handlers. nconsts is the
+// length of the code object's constants: the rules of constants apply to
+// an OpLoadInt and to an OpLoadCommonConstant of a value as to the
+// OpLoadConst of an index from nconsts on, and Specialize returns the
+// constants of those indices that a combined form loads, which the
+// interpreter then keeps after the constants. A load that no rule combines
+// stays as it is.
+func Specialize(instrs []Instr, handlers []Handler, nconsts int) (pool []PoolConst) {
 	if len(instrs) == 0 {
-		return
+		return nil
 	}
 	s := &specializationState{instrs: instrs, entry: fusionEntries(instrs, handlers)}
 	for pc := range instrs {
+		// The rules look at the instructions from pc on, and those of
+		// constants match at the load: it is rewritten first.
+		in := &instrs[pc]
+		p, pooled := poolConstOf(in)
+		index := 0
+		if pooled {
+			if index = slices.Index(pool, p); index < 0 {
+				index = len(pool)
+			}
+			in.Op, in.B = OpLoadConst, int32(nconsts+index)
+		}
 		for i := range specializationRules {
 			if specializationRules[i].match(s, pc) {
 				specializationRules[i].rewrite(s, pc)
 			}
 		}
+		if pooled {
+			if in.Op == OpLoadConst && in.Flags == 0 {
+				*in = p.load(in.A)
+			} else if index == len(pool) {
+				pool = append(pool, p)
+			}
+		}
 	}
+	return pool
 }
 
 // GeneralizeInPlace applies the inverse of every specialization rule to
-// instrs. It is the exact inverse of Specialize for valid generic input.
-func GeneralizeInPlace(instrs []Instr) {
+// instrs, those of a code object with nconsts constants for which
+// Specialize returned pool. It is the exact inverse of Specialize for valid
+// generic input.
+func GeneralizeInPlace(instrs []Instr, nconsts int, pool []PoolConst) {
 	for pc := range instrs {
-		if instrs[pc].Op == OpCallPySimple || instrs[pc].Op == OpCallLen || instrs[pc].Op == OpCallNative {
-			instrs[pc].Op = OpCall
+		in := &instrs[pc]
+		if in.Op == OpCallPySimple || in.Op == OpCallLen || in.Op == OpCallNative {
+			in.Op = OpCall
 		}
 		for i := range specializationRules {
-			specializationRules[i].inverse(&instrs[pc])
+			specializationRules[i].inverse(in)
+		}
+		if in.Op == OpLoadConst && int(in.B) >= nconsts && int(in.B) < nconsts+len(pool) {
+			*in = pool[int(in.B)-nconsts].load(in.A)
 		}
 	}
 }
 
-// Generalize returns the generic instructions of the specialized instrs.
-func Generalize(instrs []Instr) []Instr {
+// Generalize returns the generic instructions of the specialized instrs,
+// those of a code object with nconsts constants for which Specialize
+// returned pool.
+func Generalize(instrs []Instr, nconsts int, pool []PoolConst) []Instr {
 	out := slices.Clone(instrs)
-	GeneralizeInPlace(out)
+	GeneralizeInPlace(out, nconsts, pool)
 	return out
 }

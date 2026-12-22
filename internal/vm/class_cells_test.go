@@ -51,3 +51,20 @@ class D:
 print(D.__annotations__)
 `)
 }
+
+// TestModuleConditionalAnnotationsRebound checks a module that rebinds
+// __conditional_annotations__ before a conditional annotation: SET_ADD
+// raises TypeError for an object that is not a set (gh-154902), where
+// CPython 3.14 crashed.
+func TestModuleConditionalAnnotationsRebound(t *testing.T) {
+	checkSameAsCPython(t, `
+for src in ("__conditional_annotations__ = 1\nif True:\n    z: int\n",
+            "__conditional_annotations__ = [0]\nif True:\n    z: int\n",
+            "__conditional_annotations__ = 1\ndel __conditional_annotations__\nif True:\n    z: int\n",
+            "__conditional_annotations__ = {5}\nif True:\n    z: int\nprint(sorted(__conditional_annotations__))\n"):
+    try:
+        exec(src, {})
+    except Exception as e:
+        print(type(e).__name__, e)
+`)
+}

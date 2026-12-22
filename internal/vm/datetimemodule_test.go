@@ -1,7 +1,7 @@
 package vm
 
 // Tests of datetimemodule.go: Python programs that use the _datetime module
-// (through Lib/datetime.py) run with orochi and with CPython 3.14, whose
+// (through Lib/datetime.py) run with orochi and with CPython 3.15, whose
 // outputs must be the same.
 
 import "testing"
@@ -42,13 +42,13 @@ print(hash(td(1, 2, 3)), hash(td(-5)))
 print(td(1) == 1, td(1) != "x")
 for expr in ["td(1) < 1", "td(1) + 1", "1 - td(1)", "td(1) * td(1)", "td(1) / 'x'", "td(1) // 0", "td(1) / 0", "td(1) % 0",
              "td(1) // td()", "td(days=1e10)", "td(days=999999999) + td(1)", "td(days='1')", "td(1, 2, 3, 4, 5, 6, 7, 8)",
-             "td(foo=1)", "td(days=float('nan'))", "td(days=float('inf'))", "td(days=1000000000)", "td(2**100)",
+             "td(foo=1)", "td(days=float('nan'))", "td(days=float('inf'))", "td(days=1000000000)", "td(2**100)", "td(hours=2**40)",
              "td(1) * 1e300", "divmod(td(1), 1)", "td(1) % 1", "td(seconds=float('nan'))", "td(1).seconds = 3",
              "td(1) / 1e-300", "td(1) * (2**70)"]:
     try:
-        print(expr, '->', eval(expr))
+        print(ascii(expr), '->', eval(expr))
     except Exception as e:
-        print(expr, '->', type(e).__name__, e)
+        print(ascii(expr), '->', type(e).__name__, e)
 class T(td):
     pass
 x = T(days=2, hours=3)
@@ -65,7 +65,7 @@ print(td(3, 4, 5).__reduce__(), copy.copy(td(3)), copy.deepcopy(td(3, 4)))
 print(td.__new__(td, 1, 2), td.__doc__)
 print(td.__dict__['days'], td.days.__doc__)
 print(td(1, 1, 1).__hash__() == hash(td(1, 1, 1)))
-print(td(milliseconds=1e-300), td(microseconds=2**62), td(hours=2**40))
+print(td(milliseconds=1e-300), td(microseconds=2**62), td(hours=2**34))
 print(td(days=-999999999), td(seconds=-1), td(microseconds=-1), td(microseconds=-1000001))
 print(str(td(days=1, microseconds=1)), str(td(days=-1)), str(td(days=2, hours=1)), str(td(hours=100)))
 print(repr(td(days=0, microseconds=-1)), td(seconds=1e-7), td(seconds=-1e-7), td(seconds=1.9999995))
@@ -104,9 +104,9 @@ for expr in ["date(0, 1, 1)", "date(10000, 1, 1)", "date(2000, 13, 1)", "date(20
              "d.__format__(1)", "d.year = 3", "date.fromtimestamp('x')", "date.fromtimestamp(1e100)", "date.fromtimestamp(float('nan'))",
              "date.today().year > 2000", "date(2000, 1, 1).isoweekday(1)"]:
     try:
-        print(expr, '->', eval(expr))
+        print(ascii(expr), '->', eval(expr))
     except Exception as e:
-        print(expr, '->', type(e).__name__, e)
+        print(ascii(expr), '->', type(e).__name__, e)
 os.environ['TZ'] = 'UTC'
 time.tzset()
 print(date.fromtimestamp(0), date.fromtimestamp(86400 * 365.25 * 40), date.fromtimestamp(-1), date.fromtimestamp(1e10))
@@ -177,29 +177,29 @@ for expr in ["time(24)", "time(-1)", "time(0, 60)", "time(0, 0, 60)", "time(0, 0
              "t.replace(foo=1)", "t.hour.real", "time(tzinfo=tzinfo()).utcoffset()", "time(tzinfo=tzinfo()).tzname()", "time(tzinfo=tzinfo()).dst()",
              "time(tzinfo=Tz(None)).isoformat()", "time(tzinfo=Tz(td(seconds=5, microseconds=5))).isoformat()", "time(tzinfo=Tz(td(seconds=-5))).isoformat()", "time(tzinfo=Tz(td(hours=-3, microseconds=-5))).isoformat('hours')"]:
     try:
-        print(expr, '->', eval(expr))
+        print(ascii(expr), '->', eval(expr))
     except Exception as e:
-        print(expr, '->', type(e).__name__, e)
+        print(ascii(expr), '->', type(e).__name__, e)
 tt = time(1, 2, 3, 4, tzinfo=Tz(td(hours=3), 'a%b'))
 print(tt.strftime('%Z %z %:z %f %%Z'), tt.isoformat(), repr(tt))
 print(utc, repr(utc), timezone(td(hours=1)), repr(timezone(td(hours=1))), timezone(td(hours=-1, minutes=-30), 'X'), repr(timezone(td(hours=-1, minutes=-30), 'X')), timezone(td(seconds=1, microseconds=2)),
       repr(timezone(td(0), 'n')), timezone(td(0)) is utc, timezone(td(0), 'UTC') is utc, timezone.min, timezone.max, timezone(td(seconds=-1)), timezone(td(hours=-23, minutes=-59, seconds=-59, microseconds=-999999)))
 print(utc.utcoffset(None), utc.tzname(None), utc.dst(None), utc.tzname(datetime(2000, 1, 1)), timezone(td(hours=3)).tzname(None), timezone(td(hours=3), 'name').tzname(None))
 print(utc == timezone(td(0)), utc == timezone(td(0), 'x'), timezone(td(1, 0) - td(0, 1)) != utc, utc == 5, hash(utc) == hash(timezone(td(0), 'x')), utc < utc if False else 'skip')
-print(utc.fromutc(datetime(2000, 1, 1, tzinfo=utc)), timezone(td(hours=5)).fromutc(datetime(2000, 1, 1, tzinfo=(z := timezone(td(hours=5))))) , z.__getinitargs__(), utc.__getinitargs__())
+print(utc.fromutc(datetime(2000, 1, 1, tzinfo=utc)), (z := timezone(td(hours=5))).fromutc(datetime(2000, 1, 1, tzinfo=z)), z.__getinitargs__(), utc.__getinitargs__())
 for expr in ["timezone()", "timezone(1)", "timezone(td(1))", "timezone(td(hours=-24))", "timezone(td(hours=24))", "timezone(td(hours=1), 5)", "timezone(td(hours=1), name=5)", "timezone(td(hours=1), 'a', 'b')", "timezone(offset=td(hours=1), name='x')",
              "utc.fromutc(5)", "utc.fromutc(datetime(2000, 1, 1))", "utc.fromutc(datetime(2000, 1, 1, tzinfo=timezone(td(hours=1))))", "utc.utcoffset(5)", "utc.tzname(5)", "utc.dst(5)", "utc.x", "timezone.x = 1", "class X(timezone): pass",
              "tzinfo().utcoffset(None)", "tzinfo().tzname(None)", "tzinfo().dst(None)", "tzinfo().fromutc(5)", "tzinfo().fromutc(datetime(2000, 1, 1))", "tzinfo().fromutc(datetime(2000, 1, 1, tzinfo=Tz(None)))",
              "Tz(td(hours=1), None, td(0)).fromutc(datetime(2000, 1, 1, tzinfo=Tz(td(hours=1), None, td(0))))"]:
     try:
-        print(expr, '->', eval(expr))
+        print(ascii(expr), '->', eval(expr))
     except Exception as e:
-        print(expr, '->', type(e).__name__, e)
+        print(ascii(expr), '->', type(e).__name__, e)
 for p in range(pickle.HIGHEST_PROTOCOL + 1):
     for o in [t, at, time(1, fold=1), time(2, tzinfo=timezone(td(hours=2), 'x')), utc, timezone(td(hours=-2)), tzinfo()]:
         s = pickle.dumps(o, p)
         r = pickle.loads(s)
-        print(p, s, repr(r), getattr(r, 'fold', None))
+        print(p, s, repr(r).split(' at 0x')[0], getattr(r, 'fold', None))
 print(t.__reduce__(), t.__reduce_ex__(4), time(1, fold=1).__reduce_ex__(3), time(1, fold=1).__reduce_ex__(4), at.__reduce__())
 print(copy.copy(t), copy.deepcopy(at), copy.copy(utc) is utc, repr(copy.deepcopy(time(1, fold=1))))
 print(time(b'\x0d\x05\x07\x01\xe2\x40'), time(b'\x8d\x05\x07\x01\xe2\x40'), time('\x0d\x05\x07\x01\xe2\x40'), time(b'\x0d\x05\x07\x01\xe2\x40', utc))
@@ -222,6 +222,9 @@ print(time.strptime('10:20', '%H:%M'), time.strptime('10:20:30.5 +0100', '%H:%M:
 }
 
 func TestDatetimeDatetime(t *testing.T) {
+	// orochi: compares with CPython 3.15: the messages of the argument
+	// errors of fromisoformat and of its timezone field range checks are
+	// its clinic's.
 	checkSameAsCPython(t, `
 from datetime import datetime, date, time, timedelta as td, timezone, tzinfo
 import pickle, copy, os, time as _time
@@ -273,11 +276,11 @@ for expr in ["datetime(2000, 1)", "datetime(0, 1, 1)", "datetime(2000, 1, 1, 24)
              "datetime(2000, 1, 1, 12, tzinfo=Tz(td(hours=-1))).strftime('%Z|%z')", "datetime(2000, 1, 1, 12, tzinfo=Tz(td(hours=-1, minutes=-30, seconds=-15, microseconds=-5))).strftime('%z %:z')",
              "datetime(2000, 1, 1, tzinfo=tzinfo()).utcoffset()", "datetime(2000, 1, 1).dst()", "datetime(2000, 1, 1).tzname()"]:
     try:
-        print(expr, '->', eval(expr))
+        print(ascii(expr), '->', eval(expr))
     except Exception as e:
-        print(expr, '->', type(e).__name__, e)
+        print(ascii(expr), '->', type(e).__name__, e)
 x = datetime(2000, 1, 1, 12, tzinfo=Tz(td(hours=-1), 'E', td(hours=1)))
-print(x.timetuple(), x.utctimetuple(), x.astimezone(utc), x.astimezone(Tz(td(hours=2), 'Z')), x.timestamp(), x.dst(), x.tzname())
+print(x.timetuple(), x.utctimetuple(), x.astimezone(utc), x.astimezone(Tz(td(hours=2), 'Z', td(0))), x.timestamp(), x.dst(), x.tzname())
 print(datetime(2000, 1, 1, fold=1).timestamp(), datetime(2000, 1, 1).astimezone().tzinfo, datetime(2000, 1, 1, tzinfo=utc).astimezone().tzinfo)
 class Dt(datetime):
     def __new__(cls, *a, **k):
@@ -286,7 +289,7 @@ class Dt(datetime):
         return r
 y = Dt(2000, 1, 31, 5, tzinfo=utc)
 print(repr(y), type(y + td(1)), type(y.replace(day=1)), type(y.astimezone(utc)), type(y - td(1)), type(Dt.fromisoformat('2000-01-01')), type(Dt.fromtimestamp(0)), type(Dt.combine(date(2000, 1, 1), time())),
-      type(Dt.fromordinal(5)), type(Dt.now()), type(Dt.strptime('2000', '%Y')), type(y.date()), type(y.time()), y == datetime(2000, 1, 31, 5, tzinfo=utc), type(Dt.utcfromtimestamp(0)) if False else '')
+      type(Dt.fromordinal(5)), type(Dt.now()), type(Dt.strptime('2000', '%Y')), type(y.date()), type(y.time()), y == datetime(2000, 1, 31, 5, tzinfo=utc), type(Dt.utcfromtimestamp(0)))
 for p in range(pickle.HIGHEST_PROTOCOL + 1):
     for o in [d, ad, datetime(2000, 1, 1, fold=1), datetime(2000, 1, 1, tzinfo=Tz(td(hours=2), 'x')), y]:
         s = pickle.dumps(o, p)
@@ -313,14 +316,15 @@ func TestDatetimeValuesOfTypesBeforeImport(t *testing.T) {
 	checkSameAsCPython(t, `
 import sys
 assert 'datetime' not in sys.modules and '_datetime' not in sys.modules
-def sub(name):
-    return [c for c in object.__subclasses__() if c.__name__ == name and c.__module__ == 'datetime'][0]
-date, time, td, tz = sub('date'), sub('time'), sub('timedelta'), sub('timezone')
+def sub(name, base=object):
+    return [c for c in base.__subclasses__() if c.__name__ == name and c.__module__ == 'datetime'][0]
+date, time, td, tz = sub('date'), sub('time'), sub('timedelta'), sub('timezone', sub('tzinfo'))
 print(repr(date.min), repr(date.max), repr(date.resolution))
 print(repr(time.min), repr(time.max), repr(time.resolution))
 print(repr(td.min), repr(td.max), repr(td.resolution))
 print(repr(tz.utc), repr(tz.min), repr(tz.max))
-print(repr(sub('datetime').min), repr(sub('datetime').max), repr(sub('datetime').resolution))
+dt = sub('datetime', date)
+print(repr(dt.min), repr(dt.max), repr(dt.resolution))
 import datetime
 print(datetime.timezone.utc is datetime.UTC, datetime.date is date, datetime.date.min is date.min)
 `)

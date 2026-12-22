@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// The resource module (Modules/resource.c of CPython 3.14.6, with
+// The resource module (Modules/resource.c of CPython 3.15.3, with
 // Modules/clinic/resource.c.h). orochi:
 //
 //   - getrlimit, setrlimit, getrusage and prlimit are the raw syscalls
@@ -167,7 +167,12 @@ func py2rlim(ts *ThreadState, obj Value, out *uint64) int {
 	*out = uint64(buf[0]) | uint64(buf[1])<<8 | uint64(buf[2])<<16 |
 		uint64(buf[3])<<24 | uint64(buf[4])<<32 | uint64(buf[5])<<40 |
 		uint64(buf[6])<<48 | uint64(buf[7])<<56
-	if neg != 0 && (*out != RLIM_INFINITY_u64 || bytes_ > 8) {
+	if neg != 0 && *out == RLIM_INFINITY_u64 && bytes_ <= 8 {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"Use RLIM_INFINITY instead of negative limit value.", 1) != 0 {
+			return -1
+		}
+	} else if neg != 0 {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"Cannot convert negative int")
 		return -1
@@ -203,15 +208,12 @@ func py2rlimit(ts *ThreadState, limits Value, rl_out *unix.Rlimit) int {
 	return 0
 }
 
-// rlim2py is resource.c's rlim2py: the int of value, signed for
-// RLIM_INFINITY (which makes it -1 where rlim_t is all ones).
+// rlim2py is resource.c's rlim2py: the unsigned int of value, so that
+// RLIM_INFINITY is 2**64-1 where rlim_t is all ones.
 func rlim2py(ts *ThreadState, value uint64) Value {
 	var buf [8]byte
 	for i := 0; i < 8; i++ {
 		buf[i] = byte(value >> (8 * i))
-	}
-	if value == RLIM_INFINITY_u64 {
-		return PyLong_FromNativeBytes(ts, buf[:], Py_ASNATIVEBYTES_NATIVE_ENDIAN)
 	}
 	return PyLong_FromUnsignedNativeBytes(ts, buf[:], Py_ASNATIVEBYTES_NATIVE_ENDIAN)
 }
@@ -396,6 +398,17 @@ func resource_exec(ts *ThreadState, module Value) int {
 	if PyModule_Add(ts, module, "RLIM_INFINITY", rlim2py(ts, RLIM_INFINITY_u64)) < 0 {
 		return -1
 	}
+
+	// RLIM_SAVED_CUR and RLIM_SAVED_MAX are RLIM_INFINITY on darwin and
+	// linux.
+	if PyModule_Add(ts, module, "RLIM_SAVED_CUR", rlim2py(ts, RLIM_INFINITY_u64)) < 0 {
+		return -1
+	}
+
+	if PyModule_Add(ts, module, "RLIM_SAVED_MAX", rlim2py(ts, RLIM_INFINITY_u64)) < 0 {
+		return -1
+	}
+
 	return 0
 }
 

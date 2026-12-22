@@ -19,8 +19,11 @@ func TestEmbeddedSignalMask(t *testing.T) {
 	src := fmt.Sprintf(`
 import os, signal, subprocess
 python, probe = %q, 'import signal; print(sorted(signal.pthread_sigmask(signal.SIG_BLOCK, [])), flush=True)'
+def spawn(f):
+    print(os.waitstatus_to_exitcode(os.waitpid(f(python, [python, '-c', probe], os.environ), 0)[1]), flush=True)
 for i in range(2):
     subprocess.run([python, '-c', probe], cwd='/')
+    spawn(os.posix_spawn)
     os.system(python + " -c '" + probe + "'")
     signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR2])
 os.execv(python, [python, '-c', probe])

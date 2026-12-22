@@ -13,17 +13,19 @@ import (
 // interpStatesUse is code that makes the states of the modules that keep one
 // per interpreter, and changes what some of them hold.
 const interpStatesUse = `
-import array, csv, functools, io, lzma, os, queue, select, socket, sqlite3, ssl, struct, sys, time, zlib
-import xml.etree.ElementTree as ET, xml.parsers.expat as expat
+import array, csv, functools, io, lzma, os, queue, socket, sqlite3, ssl, struct, sys, time, zlib
+import cProfile, compression.zstd as zstd, xml.etree.ElementTree as ET, xml.parsers.expat as expat
 errors = (struct.error, zlib.error, csv.Error, lzma.LZMAError, queue.Empty, sqlite3.Error, ssl.SSLEOFError,
-    ET.ParseError, expat.ExpatError, io.UnsupportedOperation)
+    ET.ParseError, expat.ExpatError, zstd.ZstdError, io.UnsupportedOperation)
 def held():
     return (csv.field_size_limit(), csv.list_dialects(), socket.getdefaulttimeout(), len(sqlite3.adapters),
-        sys.gettrace() is None)
+        sys.getdlopenflags() == flags, sys.gettrace() is None)
+flags = sys.getdlopenflags()
 before = held()
 csv.field_size_limit(77)
 csv.register_dialect('mine', delimiter=';')
 socket.setdefaulttimeout(2.5)
+sys.setdlopenflags(flags + 1)
 sqlite3.register_adapter(complex, lambda c, errors=errors: str(c))
 sys.settrace(lambda *args, errors=errors: None)
 after = held()
@@ -33,14 +35,14 @@ assert Partial(int, base=2)('11') == 3
 assert array.array('i', [1, 2])[1:] == array.array('i', [2])
 assert list(csv.reader(['a;b'], 'mine')) == [['a', 'b']]
 assert zlib.decompress(zlib.compress(b'x' * 99)) == b'x' * 99
+assert zstd.decompress(zstd.compress(b'x' * 99)) == b'x' * 99
 assert lzma.decompress(lzma.compress(b'x' * 99)) == b'x' * 99
 assert struct.unpack('<i', struct.pack('<i', -5)) == (-5,)
 assert ET.fromstring('<a><b/></a>')[0].tag == 'b'
 assert os.stat('/').st_mode and time.localtime(0).tm_year in (1969, 1970)
 q = queue.SimpleQueue(); q.put(errors); q.get()
 con = sqlite3.connect(':memory:'); assert con.execute('select ?', (1j,)).fetchone() == ('1j',); con.close()
-assert select.select([], [], [], 0) == ([], [], [])
-os.register_at_fork(after_in_child=lambda errors=errors: None)
+profile = cProfile.Profile(); profile.runcall(held); assert profile.getstats()
 `
 
 // TestInterpreterModuleStates checks that each interpreter has its own states
@@ -57,8 +59,8 @@ func TestInterpreterModuleStates(t *testing.T) {
 				t.Fatalf("subinterpreter %d: %s", i, e)
 			}
 			for _, c := range [][2]string{
-				{"before", "(131072, ['excel', 'excel-tab', 'unix'], None, 2, True)"},
-				{"after", "(77, ['excel', 'excel-tab', 'unix', 'mine'], 2.5, 3, False)"},
+				{"before", "(131072, ['excel', 'excel-tab', 'unix'], None, 2, True, True)"},
+				{"after", "(77, ['excel', 'excel-tab', 'unix', 'mine'], 2.5, 3, False, False)"},
 			} {
 				if got := subinterpEval(t, sub, c[0]); got != c[1] {
 					t.Errorf("subinterpreter %d: the states %s the change: %s, want %s", i, c[0], got, c[1])

@@ -1,8 +1,10 @@
-// Modules/_sysconfig.c of CPython 3.14.6: the _sysconfig module, which
+// Modules/_sysconfig.c of CPython 3.15.3: the _sysconfig module, which
 // provides data for sysconfig. orochi: the suffixes of extension modules are
 // not in config_vars() on Windows, as orochi loads none.
 
 package vm
+
+import "runtime"
 
 const _sysconfig_config_vars__doc__ = "config_vars($module, /)\n" +
 	"--\n" +
@@ -21,14 +23,39 @@ func _sysconfig_config_vars(ts *ThreadState, module Value) Value {
 	return config
 }
 
-var sysconfig_methods = []PyMethodDef{
-	{MlName: "config_vars", MlMeth: methNoargs(_sysconfig_config_vars), MlFlags: METH_NOARGS, MlDoc: _sysconfig_config_vars__doc__},
+const _sysconfig_get_platform__doc__ = "get_platform($module, /)\n" +
+	"--\n" +
+	"\n" +
+	"Return a string that identifies the current platform."
+
+// _sysconfig_get_platform is _sysconfig.get_platform, which only Windows has.
+func _sysconfig_get_platform(ts *ThreadState, module Value) Value {
+	switch runtime.GOARCH {
+	case "amd64":
+		return PyUnicode_FromString("win-amd64")
+	case "arm64":
+		return PyUnicode_FromString("win-arm64")
+	case "386":
+		return PyUnicode_FromString("win32")
+	}
+	return Py_None
+}
+
+func sysconfig_methods() []PyMethodDef {
+	methods := []PyMethodDef{
+		{MlName: "config_vars", MlMeth: methNoargs(_sysconfig_config_vars), MlFlags: METH_NOARGS, MlDoc: _sysconfig_config_vars__doc__},
+	}
+	if MS_WINDOWS {
+		methods = append(methods, PyMethodDef{MlName: "get_platform", MlMeth: methNoargs(_sysconfig_get_platform),
+			MlFlags: METH_NOARGS, MlDoc: _sysconfig_get_platform__doc__})
+	}
+	return methods
 }
 
 var sysconfig_module = PyModuleDef{
 	MName:    "_sysconfig",
 	MDoc:     "A helper for the sysconfig module.",
-	MMethods: sysconfig_methods,
+	MMethods: sysconfig_methods(),
 	MSlots:   perInterpreterGILModuleSlots,
 }
 

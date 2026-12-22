@@ -2,7 +2,7 @@
 // bytearray % args, the bytearray branches of other files (bytes %
 // formatting, the stringlib padding, ord, sum, compile, int, float) and
 // the PyByteArray_* C API. The Python programs run with orochi and with
-// CPython 3.14 (checkSameAsCPython), which must print the same; the C API
+// CPython 3.15 (checkSameAsCPython), which must print the same; the C API
 // tests compare with the results of the C functions.
 
 package vm
@@ -695,15 +695,10 @@ print(f'{bytearray(b"f")}', '%s %r' % (bytearray(b's'), bytearray(b'r')), ascii(
 
 // TestByteArrayReduce checks __reduce__ and __reduce_ex__ of every
 // protocol: latin-1 str arguments below protocol 3, bytes from 3 on, the
-// empty bytearray, and the state of an instance with attributes. The
-// bytearrays are of a subclass that caches __slotnames__: object's
-// __getstate__ asks copyreg for the slot names of a class that does not
-// cache them, and orochi's start-up cannot import copyreg yet (it does
-// not install the import system).
+// empty bytearray, and the state of an instance with attributes.
 func TestByteArrayReduce(t *testing.T) {
 	checkSameAsCPython(t, byteArrayTestPrelude+`
-class R(bytearray):
-    __slotnames__ = []
+class R(bytearray): pass
 for v in (R(b'abc\xe9\x00'), R(), R(b'\xff' * 3)):
     print(v.__reduce__())
     for proto in range(6):
@@ -724,7 +719,6 @@ cls, args, state = v.__reduce_ex__(0)
 w = cls(*args)
 print(w)
 class R2(bytearray):
-    __slotnames__ = []
     def __getstate__(self): return ('custom', bytes(self))
 print(R2(b'z').__reduce_ex__(2), R2(b'z').__reduce_ex__(3))
 `)
@@ -877,13 +871,17 @@ func TestByteArrayWarning(t *testing.T) {
 // bytes.
 func byteArrayInvariant(v Value) string {
 	o := _PyByteArray_CAST(v)
+	wantLen := 0
+	if o.ob_alloc > 0 {
+		wantLen = o.ob_alloc + 1 // the payload, plus the trailing NUL byte
+	}
 	switch {
-	case len(o.ob_bytes) != o.ob_alloc:
-		return fmt.Sprintf("len(ob_bytes) %d != ob_alloc %d", len(o.ob_bytes), o.ob_alloc)
+	case len(o.ob_bytes) != wantLen:
+		return fmt.Sprintf("len(ob_bytes) %d != ob_alloc %d + 1", len(o.ob_bytes), o.ob_alloc)
 	case o.ob_alloc == 0 && (o.ob_size != 0 || o.ob_start != 0):
 		return fmt.Sprintf("nothing allocated for size %d, start %d", o.ob_size, o.ob_start)
-	case o.ob_alloc > 0 && o.ob_start+o.ob_size+1 > o.ob_alloc:
-		return fmt.Sprintf("start %d + size %d + 1 > alloc %d", o.ob_start, o.ob_size, o.ob_alloc)
+	case o.ob_alloc > 0 && o.ob_start+o.ob_size > o.ob_alloc:
+		return fmt.Sprintf("start %d + size %d > alloc %d", o.ob_start, o.ob_size, o.ob_alloc)
 	case o.ob_alloc > 0 && o.ob_bytes[o.ob_start+o.ob_size] != 0:
 		return "no trailing NUL"
 	}
@@ -915,7 +913,7 @@ func TestByteArrayCAPI(t *testing.T) {
 	v := PyByteArray_FromStringAndSize(ts, []byte("abcdef"), 3)
 	check("PyByteArray_FromStringAndSize(\"abcdef\", 3)", bytesResult(t, ts, v), "bytearray(b'abc')")
 	inv("PyByteArray_FromStringAndSize", v)
-	check("__alloc__", fmt.Sprint(_PyByteArray_CAST(v).ob_alloc), "4")
+	check("__alloc__", fmt.Sprint(_PyByteArray_CAST(v).ob_alloc), "3")
 	v = PyByteArray_FromStringAndSize(ts, nil, 4)
 	check("PyByteArray_FromStringAndSize(NULL, 4)", bytesResult(t, ts, v), "bytearray(b'\\x00\\x00\\x00\\x00')")
 	inv("PyByteArray_FromStringAndSize(NULL, 4)", v)
@@ -924,7 +922,7 @@ func TestByteArrayCAPI(t *testing.T) {
 		t.Errorf("PyByteArray_FromStringAndSize(NULL, 0): ob_bytes %v, ob_alloc %d", o.ob_bytes, o.ob_alloc)
 	}
 	check("PyByteArray_FromStringAndSize(NULL, -1)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, -1)), "SystemError: Negative size passed to PyByteArray_FromStringAndSize")
-	check("PyByteArray_FromStringAndSize(NULL, PY_SSIZE_T_MAX)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, math.MaxInt)), "MemoryError: ")
+	check("PyByteArray_FromStringAndSize(NULL, PY_SSIZE_T_MAX)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, math.MaxInt)), "OverflowError: byte string is too large")
 	check("PyByteArray_FromStringAndSize(NULL, 1 << 40)", bytesResult(t, ts, PyByteArray_FromStringAndSize(ts, nil, 1<<40)), "MemoryError: ")
 
 	v = PyByteArray_FromStringAndSize(ts, []byte("hello"), 5)
@@ -936,15 +934,15 @@ func TestByteArrayCAPI(t *testing.T) {
 		want  string
 		alloc int
 	}{
-		{5, "bytearray(b'hello')", 6},
-		{3, "bytearray(b'hel')", 6},
-		{2, "bytearray(b'he')", 3},
-		{10, "bytearray(b'he\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00')", 11},
+		{5, "bytearray(b'hello')", 5},
+		{3, "bytearray(b'hel')", 5},
+		{2, "bytearray(b'he')", 5},
+		{10, "bytearray(b'he\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00')", 10},
 		{11, "bytearray(b'he\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00')", 18},
-		{0, "bytearray(b'')", 1},
-		{-1, "ValueError: Can only resize to positive sizes, got -1", 1},
-		{math.MaxInt, "MemoryError: ", 1},
-		{1 << 40, "MemoryError: ", 1},
+		{0, "bytearray(b'')", 0},
+		{-1, "ValueError: Can only resize to positive sizes, got -1", 0},
+		{math.MaxInt, "MemoryError: ", 0},
+		{1 << 40, "MemoryError: ", 0},
 	} {
 		got := "ok"
 		if PyByteArray_Resize(ts, v, c.size) < 0 {
@@ -1059,6 +1057,33 @@ func TestByteArrayWriter(t *testing.T) {
 		got = _PyBytesWriter_Finish(ts, &w, str)
 		if got.IsNULL() || !PyByteArray_CheckExact(got) || string(PyByteArray_AS_STRING(got)) != s {
 			t.Errorf("_PyBytesWriter_Finish of %q in the small buffer = %s", s, bytesResult(t, ts, got))
+		}
+	}
+}
+
+// TestBufferAlignment checks that the buffers of bytearray and array.array
+// objects start at a multiple of 8, empty ones too, as those of C's
+// allocators do (gh-140557).
+func TestBufferAlignment(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	d := PyDict_New()
+	PyDict_SetItemString(ts, d, "__builtins__", mustOK(t, ts, PyImport_ImportModule(ts, "builtins")))
+	for _, expr := range []string{
+		"[bytearray(n) for n in range(40)]",
+		"[bytearray(b'x' * n) for n in range(40)]",
+		"[bytearray(range(n)) for n in range(40)]",
+		"[__import__('array').array(c, [1] * n) for c in 'bBhHiIlLqQfd' for n in range(12)]",
+	} {
+		list := mustOK(t, ts, PyRun_StringFlags(ts, []byte(expr), Py_eval_input, d, d, nil))
+		for i, v := range asList(list).ObItem {
+			var view Py_buffer
+			if PyObject_GetBuffer(ts, v, &view, PyBUF_SIMPLE) < 0 {
+				t.Fatalf("%s: item %d has no buffer", expr, i)
+			}
+			if p := uintptr(bufStart(&view)); p == 0 || p%8 != 0 {
+				t.Errorf("%s: the buffer of item %d, of %d bytes, is at %#x", expr, i, view.Len, p)
+			}
+			PyBuffer_Release(ts, &view)
 		}
 	}
 }

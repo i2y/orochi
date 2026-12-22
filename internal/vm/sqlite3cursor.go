@@ -1,6 +1,6 @@
 //go:build !orochi_nosqlite
 
-// Translates Modules/_sqlite/cursor.c of CPython 3.14.6: the
+// Translates Modules/_sqlite/cursor.c of CPython 3.15.3: the
 // sqlite3.Cursor type, statement binding, type conversion and the execution
 // engine. See sqlite3module.go for the translation notes.
 
@@ -199,7 +199,13 @@ func sqliteCursorCollected(ts *ThreadState, rel *sqliteCursorRelease) {
 		return
 	}
 	s.ownerToken = 0
-	sqliteStmtReset(ts, s)
+	if sqliteStmtReset(ts, s) != sqlite3.SQLITE_OK {
+		// orochi: the cursor is gone, so the state of the interpreter
+		// stands for get_module_state_by_cursor.
+		state := sqlite_get_state(ts)
+		PyErr_SetString(ts, asType(state.InternalError), "cannot reset statement")
+		PyErr_FormatUnraisable(ts, "Exception ignored in cursor_clear()")
+	}
 }
 
 var sqliteCursorType TypeObject
@@ -246,6 +252,31 @@ func sqliteCursorKeepStatement(ts *ThreadState, self *sqliteCursor) {
 
 func sqliteCursorCAST(op Value) *sqliteCursor { return cast[sqliteCursor](op.O) }
 
+// get_module_state_by_cursor.
+func sqliteModuleStateByCursor(ts *ThreadState, cursor *sqliteCursor) *sqliteState {
+	if cursor.connection != nil && cursor.connection.state != nil {
+		return cursor.connection.state
+	}
+	return sqlite_get_state(ts)
+}
+
+// cursor_sqlite3_internal_error raises InternalError with error_message,
+// chaining the exception that is set when chain_exceptions.
+func sqliteCursorInternalError(ts *ThreadState, cursor *sqliteCursor, errorMessage string, chainExceptions bool) {
+	state := sqliteModuleStateByCursor(ts, cursor)
+	if chainExceptions {
+		exc := PyErr_GetRaisedException(ts)
+		PyErr_SetString(ts, asType(state.InternalError), errorMessage)
+		_PyErr_ChainExceptions1(ts, exc)
+	} else {
+		PyErr_SetString(ts, asType(state.InternalError), errorMessage)
+	}
+}
+
+func sqliteCursorCannotResetStmtError(ts *ThreadState, cursor *sqliteCursor, chainExceptions bool) {
+	sqliteCursorInternalError(ts, cursor, "cannot reset statement", chainExceptions)
+}
+
 func sqliteCheckCursorLocked(ts *ThreadState, cur *sqliteCursor) bool {
 	if cur.locked != 0 {
 		PyErr_SetString(ts, asType(cur.connection.state.ProgrammingError),
@@ -253,21 +284,6 @@ func sqliteCheckCursorLocked(ts *ThreadState, cur *sqliteCursor) bool {
 		return false
 	}
 	return true
-}
-
-func sqliteRegisterCursor(ts *ThreadState, connection *sqliteConnection, cursor Value) bool {
-	if connection.cursors.IsNULL() {
-		// orochi: C appends to the list NULL of a connection whose __init__
-		// never ran.
-		PyErr_SetString(ts, asType(sqliteStateOfConnection(ts, connection).ProgrammingError),
-			"Base Connection.__init__ not called.")
-		return false
-	}
-	weakref := PyWeakref_NewRef(ts, cursor, NULL)
-	if weakref.IsNULL() {
-		return false
-	}
-	return PyList_Append(ts, connection.cursors, weakref) == 0
 }
 
 func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *DictObject) int {
@@ -307,9 +323,6 @@ func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *Dic
 	self.rowcount = -1
 	self.rowFactory = Py_None
 	if !sqliteCheckThread(ts, connection) {
-		return -1
-	}
-	if !sqliteRegisterCursor(ts, connection, selfV) {
 		return -1
 	}
 	self.initialized = 1
@@ -851,14 +864,12 @@ func sqliteConvertText(ts *ThreadState, self *sqliteCursor, text string, colname
 // have the lock (sqlite3dropped.go). SQLite has undone the statement then, and
 // it runs again from its start.
 //
-// It returns -1 with an exception set.
-func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
+// db is the handle of sqliteUseDB. It returns -1 with an exception set.
+func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor, db uintptr) int {
 	tls := sqliteThreadTLS(ts)
 	con, s := self.connection, self.statement.sqliteStmtState
-	st := s.st
-	// Not con.db, which is NULL when a callback of the first step has closed
-	// con: the statement keeps its database.
-	db := sqlite3.Xsqlite3_db_handle(tls, st)
+	st := sqliteStmtUse(s)
+	defer sqliteStmtUnuse(ts, s)
 	pending := &sqlitePendingRows{isDML: self.statement.isDML != 0}
 	ncols := sqlite3.Xsqlite3_data_count(tls, st)
 	converters := make([]bool, ncols)
@@ -899,7 +910,7 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
 	}
 	var rc int32
 	if con.db == db && pending.isDML && sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
-		rc = sqliteRetryEntered(ts, con, sqlite3.Xsqlite3_sql(tls, st), false, run)
+		rc = sqliteRetryEntered(ts, con, db, sqlite3.Xsqlite3_sql(tls, st), false, run)
 	} else {
 		call := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
@@ -1015,20 +1026,21 @@ func sqliteCursorNextPending(ts *ThreadState, self *sqliteCursor) Value {
 
 func sqliteStmtStep(ts *ThreadState, s *sqliteStmtState) int32 {
 	tls := sqliteThreadTLS(ts)
-	st := s.st
+	st := sqliteStmtUse(s)
 	call := sqliteBlock(ts, sqlite3.Xsqlite3_db_handle(tls, st))
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_step(tls, st)
 	call.end()
 	PyEval_RestoreThread(save)
+	sqliteStmtUnuse(ts, s)
 	return rc
 }
 
 // sqliteStmtFirstStep is sqliteStmtStep for the first step of s, a statement
-// of con, which takes the locks: a dropped object may have them
-// (sqlite3dropped.go).
-func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, s *sqliteStmtState) int32 {
-	if len(con.state.cursors) == 0 && len(con.state.blobs) == 0 || con.db == 0 {
+// of con with the handle db, which takes the locks: a dropped object may have
+// them (sqlite3dropped.go). The result is that of sqliteRetry.
+func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, db uintptr, s *sqliteStmtState) int32 {
+	if len(con.state.cursors) == 0 && len(con.state.blobs) == 0 || con.db != db {
 		// A callback of the statement can have closed con for executemany.
 		if !sqliteEnter(ts, con) {
 			return sqliteRefused
@@ -1037,8 +1049,9 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, s *sqliteStmtSt
 		sqliteLeave(con)
 		return rc
 	}
-	st := s.st
-	rc := sqliteRetry(ts, con, sqlite3.Xsqlite3_sql(sqliteThreadTLS(ts), st), func(tls *libc.TLS) int32 {
+	st := sqliteStmtUse(s)
+	defer sqliteStmtUnuse(ts, s)
+	return sqliteRetry(ts, con, db, sqlite3.Xsqlite3_sql(sqliteThreadTLS(ts), st), func(tls *libc.TLS) int32 {
 		rc := sqlite3.Xsqlite3_step(tls, st)
 		if rc != sqlite3.SQLITE_ROW && rc != sqlite3.SQLITE_DONE {
 			// For the next step; it returns the same error.
@@ -1046,7 +1059,6 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, s *sqliteStmtSt
 		}
 		return rc
 	})
-	return rc
 }
 
 // sqliteCall is a call of SQLite that can run for as long as the program
@@ -1167,6 +1179,16 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		defer sqliteUnuseDB(ts, self.connection)
 	}
 	var parametersIter, parametersList Value
+	// resetFailure is C's reset_failure: stmt_reset failed and no exception
+	// is set.
+	resetFailure := func() Value {
+		self.locked = 0
+		self.rowcount = -1
+		self.pending = nil
+		sqliteReleaseStatement(self)
+		sqliteCursorCannotResetStmtError(ts, self, false)
+		return NULL
+	}
 	retErr := func() Value {
 		// orochi: C unlocks the cursor here, and stmt_reset() releases the GIL
 		// after it: another thread can use the cursor before this one drops
@@ -1176,8 +1198,14 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			// The unread rows go with the statement that C resets.
 			self.pending = nil
 			if self.statement != nil {
-				sqliteStatementReset(ts, self.statement)
+				sqlite3State := sqlite3.Xsqlite3_errcode(sqliteThreadTLS(ts), db)
+				// stmt_reset() may return a previously set exception,
+				// either triggered because of Python or sqlite3.
+				rc := sqliteStatementReset(ts, self.statement)
 				sqliteReleaseStatement(self)
+				if sqlite3State == sqlite3.SQLITE_OK && rc != sqlite3.SQLITE_OK {
+					sqliteCursorCannotResetStmtError(ts, self, true)
+				}
 			}
 			self.rowcount = -1
 			return NULL
@@ -1207,9 +1235,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			parametersIter = secondArgument
 		} else {
 			parametersIter = PyObject_GetIter(ts, secondArgument)
-			// orochi: __iter__ can have closed the connection, for which C
-			// crashes.
-			if parametersIter.IsNULL() || !sqliteCheckConnection(ts, self.connection) {
+			if parametersIter.IsNULL() {
 				return retErr()
 			}
 		}
@@ -1230,7 +1256,10 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	self.description = Py_None
 	self.pending = nil
 	if self.statement != nil {
-		sqliteStatementReset(ts, self.statement)
+		// Reset pending statements on this cursor.
+		if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
+			return resetFailure()
+		}
 		sqliteReleaseStatement(self)
 	}
 	if PyUnicode_Check(operation) && !sqliteCheckStatement(ts, self.connection, db, func() string { return PyUnicode_AsUTF8(asStr(operation)) }) {
@@ -1252,16 +1281,15 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	} else {
 		sqliteAdoptStatement(self, cached)
 	}
-	used := self.statement.sqliteStmtState
-	sqliteStmtUse(used)
-	defer sqliteStmtUnuse(ts, used)
 	if multiple && sqlite3.Xsqlite3_stmt_readonly(tls, self.statement.st) != 0 {
 		PyErr_SetString(ts, asType(state.ProgrammingError),
 			"executemany() can only execute DML statements.")
 		return retErr()
 	}
-	sqliteStatementReset(ts, self.statement)
-	if !sqliteSettleReads(ts, self.connection) { // orochi: sqlite3dropped.go
+	if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
+		return resetFailure()
+	}
+	if self.connection.db == db && !sqliteSettleReads(ts, self.connection) { // orochi: sqlite3dropped.go
 		return retErr()
 	}
 	if sqliteUsesSchema(ts, db) && sqliteChangesSchema(tls, self.statement.st) { // orochi: sqlite3guard.go
@@ -1276,8 +1304,8 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 
 	if self.connection.autocommit == sqliteAUTOCOMMIT_LEGACY &&
 		!self.connection.isolationLevelIsNone &&
-		self.statement.isDML != 0 && self.connection.db != 0 &&
-		sqlite3.Xsqlite3_get_autocommit(tls, self.connection.db) != 0 {
+		self.statement.isDML != 0 &&
+		sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
 		if sqliteBeginTransaction(ts, self.connection) < 0 {
 			return retErr()
 		}
@@ -1292,7 +1320,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		if PyErr_Occurred(ts) != nil {
 			return retErr()
 		}
-		rc := sqliteStmtFirstStep(ts, self.connection, self.statement.sqliteStmtState)
+		rc := sqliteStmtFirstStep(ts, self.connection, db, self.statement.sqliteStmtState)
 		if rc != sqlite3.SQLITE_DONE && rc != sqlite3.SQLITE_ROW {
 			if rc == sqliteRefused {
 				return retErr()
@@ -1349,7 +1377,9 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			if self.statement.isDML != 0 {
 				self.rowcount += sqliteChanges(ts, tls, self.connection, db)
 			}
-			sqliteStatementReset(ts, self.statement)
+			if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
+				return resetFailure()
+			}
 		}
 	}
 
@@ -1364,10 +1394,12 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	}
 	if self.statement != nil && sqlite3.Xsqlite3_stmt_busy(tls, self.statement.st) != 0 &&
 		sqlite3.Xsqlite3_stmt_readonly(tls, self.statement.st) == 0 {
-		if sqliteCursorBufferRows(ts, self) < 0 {
+		if sqliteCursorBufferRows(ts, self, db) < 0 {
 			return retErr()
 		}
-		sqliteStatementReset(ts, self.statement)
+		if sqliteStatementReset(ts, self.statement) != sqlite3.SQLITE_OK {
+			return resetFailure()
+		}
 	}
 	return retErr()
 }
@@ -1435,7 +1467,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	// Commit if needed
 	if self.connection.autocommit == sqliteAUTOCOMMIT_LEGACY && sqlite3.Xsqlite3_get_autocommit(tls, db) == 0 {
 		commit := sqliteCString(tls, "COMMIT")
-		rc := sqliteRetry(ts, self.connection, commit, func(tls *libc.TLS) int32 {
+		rc := sqliteRetry(ts, self.connection, db, commit, func(tls *libc.TLS) int32 {
 			return sqlite3.Xsqlite3_exec(tls, db, commit, 0, 0, 0)
 		})
 		libc.Xfree(tls, commit)
@@ -1452,9 +1484,8 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	out := tls.Alloc(2 * sqlitePtrBytes)
 	sql := cscript
 	rc := int32(sqlite3.SQLITE_OK)
-	var stmt uintptr
 	for {
-		if !sqliteSettleReads(ts, self.connection) { // orochi: sqlite3dropped.go
+		if self.connection.db == db && !sqliteSettleReads(ts, self.connection) { // orochi: sqlite3dropped.go
 			rc = sqlite3.SQLITE_MISUSE
 			break
 		}
@@ -1464,30 +1495,25 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 			return NULL
 		}
 		inUse, refused := sqliteUsesSchema(ts, db), false
-		rc = sqliteRetry(ts, self.connection, sql, func(tls *libc.TLS) int32 {
-			if inUse && stmt == 0 {
-				rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
-				if rc != sqlite3.SQLITE_OK {
-					return rc
+		rc = sqliteRetry(ts, self.connection, db, sql, func(tls *libc.TLS) int32 {
+			rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
+			if rc == sqlite3.SQLITE_OK {
+				stmt := sqliteLoadPtr(out)
+				refused = inUse && sqliteChangesSchema(tls, stmt)
+				for !refused && sqlite3.Xsqlite3_step(tls, stmt) == sqlite3.SQLITE_ROW {
 				}
-				stmt = sqliteLoadPtr(out)
-				if refused = sqliteChangesSchema(tls, stmt); refused {
-					return rc
-				}
+				rc = sqlite3.Xsqlite3_finalize(tls, stmt)
 			}
-			return sqliteRunOnce(tls, db, sql, sqlLen, out, out+sqlitePtrSize, &stmt)
+			return rc
 		})
 		if refused {
 			tls.Free(2 * sqlitePtrBytes)
-			sqliteFinalizeOnce(ts, stmt)
 			sqliteSchemaLockedError(ts, self.connection)
 			return NULL
 		}
 		if rc != sqlite3.SQLITE_OK {
 			break
 		}
-		sqliteFinalizeOnce(ts, stmt)
-		stmt = 0
 		tail := sqliteLoadPtr(out + sqlitePtrSize)
 		if libc.AtomicLoadNUint8(tail, 0) == 0 {
 			break
@@ -1502,7 +1528,6 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	tls.Free(2 * sqlitePtrBytes)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorOfCall(ts, self.connection, tls, db, rc)
-		sqliteFinalizeOnce(ts, stmt)
 		return NULL
 	}
 	return selfV
@@ -1523,15 +1548,13 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	if self.statement == nil {
 		return NULL
 	}
-	stmt := self.statement.st
+	s := self.statement.sqliteStmtState
+	stmt := s.st
 	if stmt == 0 || sqlite3.Xsqlite3_data_count(sqliteThreadTLS(ts), stmt) == 0 {
 		return NULL
 	}
 	db := sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
-	used := self.statement.sqliteStmtState
-	sqliteStmtUse(used)
-	defer sqliteStmtUnuse(ts, used)
 	self.locked = 1
 	row := sqliteFetchOneRow(ts, self)
 	if row.IsNULL() {
@@ -1541,24 +1564,30 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	// orochi: the cursor stays locked during the step, and the reset after
 	// it. In C another thread, or a callback of the step, can drop the
 	// statement there, and the process crashes.
-	rc := sqliteStmtStep(ts, self.statement.sqliteStmtState)
+	rc := sqliteStmtStep(ts, s)
 	tls := sqliteThreadTLS(ts)
 	if rc == sqlite3.SQLITE_DONE {
 		if self.statement.isDML != 0 {
 			self.rowcount = sqliteChanges(ts, tls, self.connection, db)
 		}
-		sqliteStatementReset(ts, self.statement)
-		sqliteReleaseStatement(self)
-	} else if rc != sqlite3.SQLITE_ROW {
-		if !sqliteClosedInCall(ts, self.connection, db) {
-			sqliteSetErrorFromCall(ts, self.connection.state, tls, db, rc)
-		} else {
-			// A callback has closed the connection, whose db is NULL for C.
-			sqliteSetErrorFromDB(ts, self.connection.state, tls, self.connection.db)
-		}
-		sqliteStatementReset(ts, self.statement)
+		rc = sqliteStatementReset(ts, self.statement)
 		sqliteReleaseStatement(self)
 		self.locked = 0
+		if rc != sqlite3.SQLITE_OK {
+			sqliteCursorCannotResetStmtError(ts, self, false)
+			return NULL
+		}
+	} else if rc != sqlite3.SQLITE_ROW {
+		if sqliteClosedInCall(ts, self.connection, db) {
+			db = self.connection.db // NULL
+		}
+		rc = sqliteSetErrorFromDB(ts, self.connection.state, tls, db)
+		resetRc := sqliteStatementReset(ts, self.statement)
+		sqliteReleaseStatement(self)
+		self.locked = 0
+		if rc == sqlite3.SQLITE_OK && resetRc != sqlite3.SQLITE_OK {
+			sqliteCursorCannotResetStmtError(ts, self, false)
+		}
 		return NULL
 	}
 	self.locked = 0
@@ -1657,11 +1686,16 @@ func sqliteCursorClose(ts *ThreadState, selfV Value) Value {
 	}
 	if self.statement != nil {
 		self.locked = 1 // orochi: as in sqliteCursorIternext
-		sqliteUseDB(self.connection)
-		sqliteStatementReset(ts, self.statement)
-		sqliteUnuseDB(ts, self.connection)
+		rc := sqliteStatementReset(ts, self.statement)
 		self.locked = 0
+		// Force self->statement to be NULL even if stmt_reset() may have
+		// failed to avoid a possible double-free if someone calls close()
+		// twice as a leak here would be better than a double-free.
 		sqliteReleaseStatement(self)
+		if rc != sqlite3.SQLITE_OK {
+			sqliteCursorCannotResetStmtError(ts, self, false)
+			return NULL
+		}
 	}
 	self.pending = nil
 	self.closed = 1
@@ -1673,7 +1707,18 @@ func sqliteCursorGetArraysize(ts *ThreadState, obj Value, closure any) Value {
 }
 
 func sqliteCursorSetArraysize(ts *ThreadState, obj, value Value, closure any) int {
-	return PyLong_AsUInt32(ts, value, &sqliteCursorCAST(obj).arraysize)
+	if value.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError,
+			"attribute 'arraysize' of '%.100s' objects cannot be deleted",
+			Py_TYPE(obj).TpName)
+		return -1
+	}
+	var arraysize uint32
+	if PyLong_AsUInt32(ts, value, &arraysize) < 0 {
+		return -1
+	}
+	sqliteCursorCAST(obj).arraysize = arraysize
+	return 0
 }
 
 var sqliteCursorMethods = []PyMethodDef{
@@ -1704,14 +1749,12 @@ var sqliteCursorMembers = []PyMemberDef{
 func sqliteCursorGetRowFactory(ts *ThreadState, obj Value, closure any) Value {
 	self := sqliteCursorCAST(obj)
 	if self.rowFactory.IsNULL() {
-		return Py_None // a cursor whose __init__ has not run
+		// orochi: a cursor whose __init__ has not run; C reads NULL.
+		return Py_None
 	}
 	return self.rowFactory
 }
 
-// sqliteCursorSetRowFactory: orochi: a member of the cursor in C 3.14, which
-// stores NULL when it is deleted and calls it for the next row. It is a
-// getter and a setter from 3.15 on.
 func sqliteCursorSetRowFactory(ts *ThreadState, obj, value Value, closure any) int {
 	if value.IsNULL() {
 		PyErr_SetString(ts, PyExc_AttributeError,
@@ -1730,6 +1773,7 @@ var sqliteCursorGetsets = []PyGetSetDef{
 func init() {
 	sqliteCursorType = TypeObject{
 		TpName:           "sqlite3.Cursor",
+		specSlots:        true,
 		TpBasicsize:      104,
 		TpDoc:            "SQLite database cursor class.",
 		TpIter:           PyObject_SelfIter,
@@ -1738,7 +1782,6 @@ func init() {
 		TpMembers:        sqliteCursorMembers,
 		TpGetset:         sqliteCursorGetsets,
 		TpInit:           sqliteCursorInit,
-		TpNew:            PyType_GenericNew,
 		TpWeaklistoffset: 96,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,

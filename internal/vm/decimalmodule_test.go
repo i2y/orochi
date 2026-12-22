@@ -1,85 +1,16 @@
 package vm
 
 // Tests of the _decimal module: Python programs that use decimal run
-// with orochi and with CPython 3.14, whose outputs must be the same.
+// with orochi and with CPython 3.15, whose outputs must be the same.
 // (A copy of zlibmodule_test.go's harness.)
 
-import (
-	"bytes"
-	"fmt"
-	"runtime/debug"
-	"strings"
-	"sync"
-	"testing"
-)
+import "testing"
 
-// decimalStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports decimal.
-var decimalStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import decimal\n")
-	return status == 0
-})
-
-// checkDecimalProgram runs src, which imports decimal, with orochi and
-// with CPython 3.14 and fails the test when their standard output or
-// error differ.
+// checkDecimalProgram runs src, which imports decimal,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkDecimalProgram(t *testing.T, src string) {
 	t.Helper()
-	if decimalStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runDecimalProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// runDecimalProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _decimal and _thread (see checkDecimalProgram),
-// and returns what it wrote to the standard output and error.
-func runDecimalProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{{"_decimal", PyInit__decimal}, {"_thread", PyInit__thread}} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = "module " + m.name + ": " + formatExceptionForPanic(ts)
-				return
-			}
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // decimalPrelude defines show(label, f), which prints the label and the

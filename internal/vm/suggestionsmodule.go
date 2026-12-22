@@ -1,5 +1,5 @@
 // Translates Modules/_suggestions.c and Modules/clinic/_suggestions.c.h
-// of CPython 3.14.6: the built-in module _suggestions, over the edit
+// of CPython 3.15.3: the built-in module _suggestions, over the edit
 // distance of Python/suggestions.c (suggestions.go).
 
 package vm

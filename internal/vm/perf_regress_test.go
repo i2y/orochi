@@ -9,7 +9,7 @@ import (
 
 // Regression tests of the performance work (inline caches, shapes,
 // quiet exact-type paths, fused instructions). Each program is differential:
-// it runs in CPython 3.14 and in orochi and the outputs must match. The
+// it runs in CPython 3.15 and in orochi and the outputs must match. The
 // expected output is also written out, so the test checks the same thing
 // where CPython is not installed.
 
@@ -136,7 +136,7 @@ get slice(1, 3, None)
 [1, 8, 4] [1, 8, 4] [0] el (2, 3)
 [0, 0, 1, 2, 3, 4]
 must assign iterable to extended slice
-slice indices must be integers or None or have an __index__ method
+slice indices must be integers or have an __index__ method
 [0, 1, 8, 4] [0, 1, 8, 4]
 ('L', slice(1, 3, None))
 L set slice(1, 3, None) [0]

@@ -1,13 +1,10 @@
 // Translates _PyUnicode_InitEncodings and its helpers of
-// Objects/unicodeobject.c of CPython 3.14.6: the initialization of the
+// Objects/unicodeobject.c of CPython 3.15.3: the initialization of the
 // codec registry, and the normalization of the filesystem and standard
 // stream encodings to the names of their Python codecs.
 //
-// orochi: interp->unicode.fs_codec is fixed to UTF-8 with the configured
-// filesystem error handler (unicode_codecs.go's fs_codec), so
-// init_fs_codec only validates what the configuration gives and does not
-// install a codec that is not UTF-8. The global Py_FileSystemDefaultEncoding
-// and Py_FileSystemDefaultEncodeErrors, and _Py_DumpPathConfig, are not
+// orochi: the global Py_FileSystemDefaultEncoding and
+// Py_FileSystemDefaultEncodeErrors, and _Py_DumpPathConfig, are not
 // translated.
 
 package vm
@@ -66,19 +63,37 @@ func init_stdio_encoding(ts *ThreadState, interp *Interpreter) PyStatus {
 	return _PyStatus_OK()
 }
 
-// init_fs_codec validates the filesystem codec of interp. orochi: see
-// the header; there is no codec state to install.
+// init_fs_codec sets the codec of the file names of interp
+// (interp->unicode.fs_codec) from its configuration.
 func init_fs_codec(ts *ThreadState, interp *Interpreter) int {
 	config := _PyInterpreterState_GetConfig(interp)
 	if config.FilesystemEncoding == nil || config.FilesystemErrors == nil {
 		PyErr_SetString(ts, PyExc_RuntimeError, "filesystem encoding or errors is not set")
 		return -1
 	}
-	if _, ok := encode_wstr_utf8(ts, *config.FilesystemEncoding, "filesystem_encoding"); !ok {
+
+	error_handler := _Py_GetErrorHandler(cstr(*config.FilesystemErrors))
+	if error_handler == _Py_ERROR_UNKNOWN {
+		PyErr_SetString(ts, PyExc_RuntimeError, "unknown filesystem error handler")
 		return -1
 	}
-	if _, ok := encode_wstr_utf8(ts, *config.FilesystemErrors, "filesystem_errors"); !ok {
+
+	encoding, ok := encode_wstr_utf8(ts, *config.FilesystemEncoding, "filesystem_encoding")
+	if !ok {
 		return -1
+	}
+
+	errors, ok := encode_wstr_utf8(ts, *config.FilesystemErrors, "filesystem_errors")
+	if !ok {
+		return -1
+	}
+
+	interp.fs_codec = _Py_unicode_fs_codec{
+		encoding: encoding,
+		/* encoding has been normalized by init_fs_encoding() */
+		utf8:          encoding == "utf-8",
+		errors:        cstr(errors),
+		error_handler: error_handler,
 	}
 	return 0
 }

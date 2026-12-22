@@ -287,7 +287,8 @@ func sqliteSandboxRmdir(tls *libc.TLS, path uintptr) int32 {
 	return (*(*func(*libc.TLS, uintptr) int32)(unsafe.Pointer(&struct{ uintptr }{sqliteSyscalls.rmdir})))(tls, path)
 }
 
-// sqliteStoreStat copies whole words.
+// The size of a Stat_t is a multiple of 8: sqliteStoreStat copies whole
+// words.
 var _ = [1]struct{}{}[unsafe.Sizeof(unix.Stat_t{})%8]
 
 // sqliteMmap is SQLite's mmap.

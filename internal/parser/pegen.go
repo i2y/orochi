@@ -1,8 +1,9 @@
-// Translated from CPython 3.14.6 Parser/pegen.c.
+// Translated from CPython 3.15.3 Parser/pegen.c.
 
 package parser
 
 import (
+	"bytes"
 	"math/big"
 	"reflect"
 	"strconv"
@@ -265,7 +266,15 @@ func _PyPegen_get_last_nonnwhitespace_token(p *Parser) *Token {
 
 func _PyPegen_new_identifier(p *Parser, n string) ast.Identifier {
 	id := n
-	if !isASCIIString(id) {
+	if !isASCIIString(id) && p.Normalize != nil {
+		id2, exc := p.Normalize(id)
+		if exc != nil {
+			p.Tok.Err = exc
+			p.ErrorIndicator = 1
+			return ""
+		}
+		id = id2
+	} else if !isASCIIString(id) {
 		norm, err := pyunicode.NormalizeString("NFKC", id)
 		if err != nil {
 			p.Tok.Err = pyerr.New(PyExc_ValueError, err.Error())
@@ -364,6 +373,10 @@ func parsePythonInt(p *Parser, s string) (*big.Int, *pyerr.Exception) {
 		}
 	}
 	if base == 10 {
+		if strings.Trim(digits, "0") == "" {
+			// PyOS_strtoul skips the zeros, whatever their number.
+			return new(big.Int), nil
+		}
 		ndigits := countPythonIntDigits(orig)
 		if limit > 0 && ndigits > limit && ndigits > 640 {
 			return nil, pyerr.Newf(PyExc_ValueError, "Exceeds the limit (%d digits) for integer string conversion: value has %d digits; use sys.set_int_max_str_digits() to increase the limit", limit, ndigits)
@@ -490,6 +503,10 @@ func _PyPegen_Parser_New(tok *tokenizer.State, startRule int, flags int, feature
 	if flags&PyPARSE_TYPE_COMMENTS != 0 {
 		tok.TypeComments = 1
 	}
+	tok.BarryAsBdfl = 0
+	if flags&PyPARSE_BARRY_AS_BDFL != 0 {
+		tok.BarryAsBdfl = 1
+	}
 	return &Parser{Tok: tok, Tokens: []*Token{{}}, Mark: 0, Fill: 0, Errcode: errcode, StartRule: startRule, Flags: flags, FeatureVersion: featureVersion, IntMaxStrDigits: 4300}
 }
 
@@ -508,8 +525,39 @@ func _is_end_of_source(p *Parser) bool {
 	return err == tokenizer.E_EOF || err == tokenizer.E_EOFS || err == tokenizer.E_EOLS
 }
 
+func _PyPegen_set_syntax_error_metadata(p *Parser) {
+	exc := PyErr_Occurred(p)
+	if exc == nil || !pyErrExceptionMatches(exc, PyExc_SyntaxError) {
+		return
+	}
+	metadata := &pyerr.SyntaxMetadata{Lineno: p.LastStmtLocation.Lineno, ColOffset: p.LastStmtLocation.ColOffset, Encoding: p.Tok.Encoding}
+	// orochi: tok->str, which is NULL for a file, is offset Str of Input.
+	if p.Tok.Input != nil {
+		metadata.Source = cString(p.Tok.Input[p.Tok.Str:])
+		metadata.SourceSet = true
+	}
+	if !metadata.SourceSet && p.Tok.FpInteractive != 0 && p.Tok.InteractiveSrcStart != -1 {
+		metadata.Source = cString(p.Tok.InteractiveSrc[p.Tok.InteractiveSrcStart:])
+		metadata.SourceSet = true
+	}
+	// orochi: the runtime decodes the source and makes the tuple.
+	exc.Metadata = metadata
+}
+
+// cString returns b up to its first NUL byte.
+func cString(b []byte) string {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		b = b[:i]
+	}
+	return string(b)
+}
+
 func _PyPegen_run_parser(p *Parser) any {
 	res := _PyPegen_parse(p)
+	if res != nil && PyErr_Occurred(p) != nil {
+		// Discard a result returned with an exception still pending.
+		return nil
+	}
 	if res == nil {
 		if p.Flags&PyPARSE_ALLOW_INCOMPLETE_INPUT != 0 && _is_end_of_source(p) {
 			PyErr_Clear(p)
@@ -527,6 +575,9 @@ func _PyPegen_run_parser(p *Parser) any {
 		reset_parser_state_for_error_pass(p)
 		_PyPegen_parse(p)
 		_Pypegen_set_syntax_error(p, lastToken)
+
+		// Set the metadata in the exception from p->last_stmt_location
+		_PyPegen_set_syntax_error_metadata(p)
 		return nil
 	}
 	if p.StartRule == Py_single_input && bad_single_statement(p) != 0 {

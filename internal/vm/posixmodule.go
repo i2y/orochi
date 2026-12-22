@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates the parts of Modules/posixmodule.c and
-// Modules/clinic/posixmodule.c.h of CPython 3.14.6 that the import system
+// Modules/clinic/posixmodule.c.h of CPython 3.15.3 that the import system
 // (importlib._bootstrap_external), os, posixpath, genericpath, stat,
 // shutil, tempfile, pathlib, glob, fnmatch and site use on darwin and
 // linux, as the built-in module posix; with _PyLong_FileDescriptor_Converter
@@ -14,23 +14,27 @@
 //
 // orochi: how this differs from CPython, and what is left out:
 //   - Left out, and their HAVE_* names with them from _have_functions:
-//     process creation (fork, fork1, forkpty, the spawn* functions,
-//     posix_spawn, posix_spawnp), so register_at_fork only keeps the
-//     callables it is given (orochi does not fork, so they are never
-//     called); pidfd_open (execv, execve, system and the wait functions
-//     are in posixmodule_exec_unix.go); scheduling (the sched_*
-//     functions and sched_param, nice, getpriority, setpriority); extended
-//     attributes (getxattr, setxattr, removexattr, listxattr); sendfile,
-//     copy_file_range and splice; memfd_create, eventfd and
-//     the timerfd functions; login_tty, posix_openpt, grantpt,
-//     unlockpt, ptsname, ttyname and ctermid; getrandom (urandom is
-//     here); statvfs and fstatvfs (the statvfs_result type is made, as
-//     CPython makes it); confstr, fpathconf and pathconf and their name tables; chflags, lchflags and chroot; readv, writev, pwrite, preadv
-//     and pwritev (the modules above do not use them); lockf,
-//     posix_fallocate, posix_fadvise, sync and fdatasync; the other set*id
-//     functions, getresuid, getresgid, getgrouplist, initgroups, getpgid,
-//     getpgrp, setpgrp, getsid, setsid, setpgid, tcgetpgrp, tcsetpgrp,
-//     killpg, plock and abort; setns and unshare; the Windows functions.
+//     fork, fork1 and forkpty, so register_at_fork only keeps the
+//     callables it is given (no Python code runs in a forked child, so they
+//     are never called); plock, which the C libraries of darwin and linux do
+//     not have; the Windows functions.
+//   - In other files: execv, execve, system and the wait functions
+//     (posixmodule_exec_unix.go); posix_spawn, posix_spawnp and the spawn*
+//     functions, which CPython has in Lib/os.py
+//     (posixmodule_spawn_unix.go); processes, sessions, priorities and ids
+//     (posixmodule_process_unix.go, posixmodule_setids_unix.go);
+//     terminals (posixmodule_tty_unix.go); sched_param and the functions of
+//     linux alone (posixmodule_sched_linux.go).
+//   - The functions for files that the modules above do not use are in
+//     files of their own: posixmodule_vectorio_unix.go (readv, writev,
+//     pwrite, preadv, pwritev), posixmodule_sendfile_darwin.go and
+//     posixmodule_sendfile_linux.go (sendfile, copy_file_range, splice),
+//     posixmodule_statvfs_unix.go, posixmodule_pathconf_unix.go (pathconf,
+//     fpathconf, confstr), posixmodule_sync_unix.go (chroot, sync, lockf),
+//     posixmodule_sync_linux.go (fdatasync, posix_fallocate,
+//     posix_fadvise), posixmodule_chflags_darwin.go, posixmodule_mknod.go,
+//     posixmodule_xattr_linux.go and posixmodule_linuxfds_linux.go
+//     (memfd_create, eventfd, timerfd, getrandom).
 //   - errno is the field errno of the thread state, ts.errno, as in
 //     fileutils.go: the C library functions set it (posix_result and
 //     posix_result_n for those that golang.org/x/sys/unix gives, and
@@ -39,15 +43,12 @@
 //     where C sets and reads errno.
 //   - Py_BEGIN_ALLOW_THREADS and Py_END_ALLOW_THREADS are
 //     PyEval_SaveThread and PyEval_RestoreThread (ceval_gil.go).
-//   - An unclosed scandir iterator cannot raise its ResourceWarning when
-//     it is collected: orochi has no finalizers. A Go cleanup closes its
-//     directory instead (ScandirIterator_cleanup).
 //   - DirEntry and ScandirIterator are static types, shared by all
 //     interpreters (registerStaticType), as _io's types are (iomodule.go).
 //     CPython makes them heap types per module object with
-//     PyType_FromModuleAndSpec, which orochi does not have. So their
-//     __flags__ lack Py_TPFLAGS_HEAPTYPE and __module__ is not in their
-//     __dict__.
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types.
 //   - The module state (_posixstate) is one per interpreter, made by the
 //     first posixmodule_exec of the interpreter, not one per module
 //     object: get_posix_state returns it, also where C reaches the module
@@ -68,8 +69,8 @@ package vm
 
 import (
 	"errors"
+	"math"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -448,6 +449,8 @@ type _posixstate struct {
 	statresult_new_orig newfunc
 	StatResultType      Value
 	StatVFSResultType   Value
+	StatxResultType     Value
+	SchedParamType      Value
 	TerminalSizeType    Value
 	TimesResultType     Value
 	UnameResultType     Value
@@ -606,13 +609,6 @@ type path_t struct {
 	length      int
 	object      Value
 	cleanup     Value
-}
-
-// nullC reports that C would pass a NULL path to the system call: the
-// argument was an int that is -1, which gives neither a descriptor nor a
-// string.
-func (path *path_t) nullC() bool {
-	return path.fd == -1 && path.narrow == nil
 }
 
 // PATH_T_INITIALIZE returns a path_t with the input fields given.
@@ -906,9 +902,9 @@ func dir_fd_and_fd_invalid(ts *ThreadState, function_name string, dir_fd, fd int
 // fd_and_follow_symlinks_invalid raises the ValueError of
 // follow_symlinks=False given with a file descriptor, returning 1, or
 // returns 0.
-func fd_and_follow_symlinks_invalid(ts *ThreadState, function_name string, fd int,
+func fd_and_follow_symlinks_invalid(ts *ThreadState, function_name string, is_fd bool,
 	follow_symlinks int) int {
-	if (fd >= 0) && (follow_symlinks == 0) {
+	if is_fd && (follow_symlinks == 0) {
 		PyErr_Format(ts, PyExc_ValueError,
 			"%s: cannot use fd and follow_symlinks together",
 			function_name)
@@ -1029,6 +1025,25 @@ func posix_unsetenv(ts *ThreadState, name string) int {
 		return 0
 	}
 	return posix_result(ts, os.Unsetenv(name))
+}
+
+// posix_clearenv is clearenv() on the environment of the interpreter of
+// ts (see posix_environ): 0, or -1 with ts.errno set. orochi: see
+// posix_setenv.
+func posix_clearenv(ts *ThreadState) int {
+	if ts.interp.config.Environ == nil && ts.interp.sandbox != nil {
+		// orochi: see posix_setenv.
+		ts.interp.config.Environ = os.Environ()
+	}
+	if ts.interp.config.Environ != nil {
+		// orochi: see posix_setenv.
+		ts.interp.configMu.Lock()
+		ts.interp.config.Environ = ts.interp.config.Environ[:0]
+		ts.interp.configMu.Unlock()
+		return 0
+	}
+	os.Clearenv()
+	return 0
 }
 
 /* Set a POSIX-specific error from errno, and return NULL */
@@ -1258,59 +1273,67 @@ func statresult_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *D
 // orochi: _posix_clear, _posix_traverse and _posix_free are left out:
 // the garbage collector of Go frees the module state.
 
+// stat_nanosecond_timestamp returns the int of sec seconds and nsec
+// nanoseconds in nanoseconds.
+func stat_nanosecond_timestamp(ts *ThreadState, state *_posixstate, sec time_t, nsec uint64) Value {
+	const SEC_TO_NS = 1000000000
+	// orochi: time_t is 64 bits where orochi runs (SIZEOF_TIME_T != 4).
+	/* 1677-09-21 00:12:44 to 2262-04-11 23:47:15 UTC inclusive */
+	if math.MinInt64/SEC_TO_NS <= sec && sec <= math.MaxInt64/SEC_TO_NS-1 {
+		return PyLong_FromLongLong(int64(sec)*SEC_TO_NS + int64(nsec))
+	}
+	s := _PyLong_FromTime_t(sec)
+	ns_fractional := PyLong_FromUnsignedLong(nsec)
+	if s.IsNULL() || ns_fractional.IsNULL() {
+		return NULL
+	}
+	s_in_ns := PyNumber_Multiply(ts, s, state.billion)
+	if s_in_ns.IsNULL() {
+		return NULL
+	}
+	return PyNumber_Add(ts, s_in_ns, ns_fractional)
+}
+
 // fill_time stores the time sec + nsec nanoseconds in the fields of v at
 // s_index (the int), f_index (the float) and ns_index (the int of
 // nanoseconds), each when it is not negative, returning 0, or -1 with an
 // exception.
-func fill_time(ts *ThreadState, module Value, v Value, s_index, f_index, ns_index int, sec time_t, nsec uint64) int {
-	res := -1
-	var s_in_ns, ns_total, float_s Value
-
-	s := _PyLong_FromTime_t(sec)
-	ns_fractional := PyLong_FromUnsignedLong(nsec)
-	if !(!s.IsNULL() && !ns_fractional.IsNULL()) {
-		goto exit
-	}
-
-	s_in_ns = PyNumber_Multiply(ts, s, get_posix_state(ts, module).billion)
-	if s_in_ns.IsNULL() {
-		goto exit
-	}
-
-	ns_total = PyNumber_Add(ts, s_in_ns, ns_fractional)
-	if ns_total.IsNULL() {
-		goto exit
-	}
-
-	// orochi: Go fuses the multiplication and the addition of
-	// sec + 1e-9*nsec into one instruction where the processor has one
-	// (arm64), as clang fuses C's by default, so that darwin's results are
-	// CPython's; gcc does not fuse them in the -std=c11 that CPython's
-	// configure gives it, so on linux the conversion of the product rounds
-	// it first, as C's multiplication does.
-	if __APPLE__ {
-		float_s = PyFloat_FromDouble(float64(sec) + 1e-9*float64(nsec))
-	} else {
-		float_s = PyFloat_FromDouble(float64(sec) + float64(1e-9*float64(nsec)))
-	}
-	if float_s.IsNULL() {
-		goto exit
-	}
-
+func fill_time(ts *ThreadState, state *_posixstate, v Value, s_index, f_index, ns_index int, sec time_t, nsec uint64) int {
 	if s_index >= 0 {
+		s := _PyLong_FromTime_t(sec)
+		if s.IsNULL() {
+			return -1
+		}
 		PyStructSequence_SET_ITEM(v, s_index, s)
 	}
+
 	if f_index >= 0 {
+		var float_s Value
+		// orochi: Go fuses the multiplication and the addition of
+		// sec + 1e-9*nsec into one instruction where the processor has one
+		// (arm64), as clang fuses C's by default, so that darwin's results
+		// are CPython's; gcc does not fuse them in the -std=c11 that
+		// CPython's configure gives it, so on linux the conversion of the
+		// product rounds it first, as C's multiplication does.
+		if __APPLE__ {
+			float_s = PyFloat_FromDouble(float64(sec) + 1e-9*float64(nsec))
+		} else {
+			float_s = PyFloat_FromDouble(float64(sec) + float64(1e-9*float64(nsec)))
+		}
+		if float_s.IsNULL() {
+			return -1
+		}
 		PyStructSequence_SET_ITEM(v, f_index, float_s)
 	}
+
 	if ns_index >= 0 {
+		ns_total := stat_nanosecond_timestamp(ts, state, sec, nsec)
+		if ns_total.IsNULL() {
+			return -1
+		}
 		PyStructSequence_SET_ITEM(v, ns_index, ns_total)
 	}
-
-	res = 0
-
-exit:
-	return res
+	return 0
 }
 
 /* pack a system stat C structure into the Python stat tuple
@@ -1319,7 +1342,8 @@ exit:
 // _pystat_fromstructstat returns the stat_result of st, or NULL with an
 // exception.
 func _pystat_fromstructstat(ts *ThreadState, module Value, st *STRUCT_STAT) Value {
-	StatResultType := get_posix_state(ts, module).StatResultType
+	state := get_posix_state(ts, module)
+	StatResultType := state.StatResultType
 	v := PyStructSequence_New(ts, asType(StatResultType))
 	if v.IsNULL() {
 		return NULL
@@ -1353,13 +1377,13 @@ func _pystat_fromstructstat(ts *ThreadState, module Value, st *STRUCT_STAT) Valu
 	ansec = uint64(st.Atim.Nsec)
 	mnsec = uint64(st.Mtim.Nsec)
 	cnsec = uint64(st.Ctim.Nsec)
-	if fill_time(ts, module, v, 7, 10, 13, time_t(st.Atim.Sec), ansec) < 0 {
+	if fill_time(ts, state, v, 7, 10, 13, time_t(st.Atim.Sec), ansec) < 0 {
 		goto error
 	}
-	if fill_time(ts, module, v, 8, 11, 14, time_t(st.Mtim.Sec), mnsec) < 0 {
+	if fill_time(ts, state, v, 8, 11, 14, time_t(st.Mtim.Sec), mnsec) < 0 {
 		goto error
 	}
-	if fill_time(ts, module, v, 9, 12, 15, time_t(st.Ctim.Sec), cnsec) < 0 {
+	if fill_time(ts, state, v, 9, 12, 15, time_t(st.Ctim.Sec), cnsec) < 0 {
 		goto error
 	}
 
@@ -1408,7 +1432,7 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 
 	if path_and_dir_fd_invalid(ts, "stat", path, dir_fd) != 0 ||
 		dir_fd_and_fd_invalid(ts, "stat", dir_fd, path.fd) != 0 ||
-		fd_and_follow_symlinks_invalid(ts, "stat", path.fd, follow_symlinks) != 0 {
+		fd_and_follow_symlinks_invalid(ts, "stat", path.is_fd, follow_symlinks) != 0 {
 		return NULL
 	}
 
@@ -1416,14 +1440,10 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
 again:
 	_save := PyEval_SaveThread(ts)
-	if path.nullC() {
-		// C passes a NULL path to the system call (an int of -1 is no
-		// descriptor and no string), which the kernel refuses.
-		result = posix_result(ts, unix.EFAULT)
-	} else if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a descriptor of the code (sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error { return unix.Fstat(path.fd, &st) }))
-	} else if path.fd != -1 {
+	} else if path.is_fd {
 		result = posix_result(ts, unix.Fstat(path.fd, &st)) // FSTAT
 	} else if sb != nil {
 		// orochi: a Read entry (sandbox.go).
@@ -1511,18 +1531,14 @@ func os_chdir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	}
 	if ts.interp.sandbox != nil {
 		// orochi: the working directory is the whole process's.
-		if path.fd != -1 {
+		if path.is_fd {
 			return sandboxForbid(ts)
 		}
 		return sandboxRaise(ts, errSandboxForbidden, path.object)
 	}
 
 	_save := PyEval_SaveThread(ts)
-	if path.nullC() {
-		// C passes a NULL path to the system call (an int of -1 is no
-		// descriptor and no string), which the kernel refuses.
-		result = posix_result(ts, unix.EFAULT)
-	} else if path.fd != -1 { // HAVE_FCHDIR
+	if path.is_fd { // HAVE_FCHDIR
 		result = posix_result(ts, unix.Fchdir(path.fd))
 	} else {
 		result = posix_result(ts, unix.Chdir(*path.narrow))
@@ -1568,11 +1584,7 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.nullC() {
-		// C passes a NULL path to the system call (an int of -1 is no
-		// descriptor and no string), which the kernel refuses.
-		result = posix_result(ts, unix.EFAULT)
-	} else if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error {
@@ -1584,7 +1596,7 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 		fchmodat_nofollow_unsupported = result != 0 &&
 			((ts.errno == int(unix.ENOTSUP)) || (ts.errno == int(unix.EOPNOTSUPP))) &&
 			follow_symlinks == 0
-	} else if path.fd != -1 { // HAVE_FCHMOD
+	} else if path.is_fd { // HAVE_FCHMOD
 		result = posix_result(ts, unix.Fchmod(path.fd, uint32(mode)))
 	} else if HAVE_LCHMOD && (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) {
 		result = lchmod(ts, *path.narrow, uint32(mode))
@@ -1714,7 +1726,7 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 	var result int
 
 	if dir_fd_and_fd_invalid(ts, "chown", dir_fd, path.fd) != 0 ||
-		fd_and_follow_symlinks_invalid(ts, "chown", path.fd, follow_symlinks) != 0 {
+		fd_and_follow_symlinks_invalid(ts, "chown", path.is_fd, follow_symlinks) != 0 {
 		return NULL
 	}
 
@@ -1728,11 +1740,7 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.nullC() {
-		// C passes a NULL path to the system call (an int of -1 is no
-		// descriptor and no string), which the kernel refuses.
-		result = posix_result(ts, unix.EFAULT)
-	} else if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		result = posix_result(ts, sb.WithFd(path.fd, func() error {
@@ -1744,7 +1752,7 @@ func os_chown_impl(ts *ThreadState, module Value, path *path_t, uid uint32, gid 
 	} else if sb != nil {
 		// orochi: a Write entry (sandbox.go).
 		result = posix_result(ts, sb.Chown(*path.narrow, int(int32(uid)), int(int32(gid)), follow_symlinks != 0))
-	} else if path.fd != -1 { // HAVE_FCHOWN
+	} else if path.is_fd { // HAVE_FCHOWN
 		result = posix_result(ts, unix.Fchown(path.fd, int(int32(uid)), int(int32(gid))))
 	} else if (follow_symlinks == 0) && (dir_fd == DEFAULT_DIR_FD) { // HAVE_LCHOWN
 		result = posix_result(ts, unix.Lchown(*path.narrow, int(int32(uid)), int(int32(gid))))
@@ -1942,9 +1950,6 @@ type posix_DIR struct {
 	buf      []byte
 	pos, end int
 	basep    uintptr // getdirentries64's position (darwin)
-	// closed is set by closedir. orochi: ScandirIterator_cleanup reads
-	// it, on the goroutine of Go's cleanups.
-	closed atomic.Bool
 }
 
 // posix_dirent is the part of the C library's struct dirent that
@@ -2042,7 +2047,6 @@ func rewinddir(dirp *posix_DIR) {
 // closedir is the C library's closedir: it closes dirp and its
 // descriptor, returning 0, or -1 with ts.errno set.
 func closedir(ts *ThreadState, dirp *posix_DIR) int {
-	dirp.closed.Store(true)
 	return posix_result(ts, unix.Close(dirp.fd))
 }
 
@@ -2064,7 +2068,7 @@ func _posix_listdir(ts *ThreadState, path *path_t, list Value) Value {
 	}()
 
 	ts.errno = 0
-	if path.fd != -1 { // HAVE_FDOPENDIR
+	if path.is_fd { // HAVE_FDOPENDIR
 		/* closedir() closes the FD, so we duplicate it */
 		fd = sandboxDupFd(ts, path.fd) // orochi: _Py_dup (sandbox_fds.go)
 		if fd == -1 {
@@ -2568,7 +2572,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 		if !PyTuple_CheckExact(times) || (PyTuple_Size(ts, times) != 2) {
 			PyErr_SetString(ts, PyExc_TypeError,
 				"utime: 'times' must be either"+
-					" a tuple of two ints or None")
+					" a tuple of two numbers or None")
 			return NULL
 		}
 		utime.now = 0
@@ -2602,7 +2606,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 
 	if path_and_dir_fd_invalid(ts, "utime", path, dir_fd) != 0 ||
 		dir_fd_and_fd_invalid(ts, "utime", dir_fd, path.fd) != 0 ||
-		fd_and_follow_symlinks_invalid(ts, "utime", path.fd, follow_symlinks) != 0 {
+		fd_and_follow_symlinks_invalid(ts, "utime", path.is_fd, follow_symlinks) != 0 {
 		return NULL
 	}
 
@@ -2621,17 +2625,12 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 
 	// orochi: a dropped file object that writes later would change the time
 	// again (dropped_files.go).
-	if path.fd == -1 && !path.nullC() && dir_fd == DEFAULT_DIR_FD {
+	if !path.is_fd && dir_fd == DEFAULT_DIR_FD {
 		settlePath(ts, *path.narrow)
 	}
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.nullC() {
-		// C passes a NULL path to utimensat (an int of -1 is no
-		// descriptor and no string), which refuses it. The C library of
-		// some Linux systems says EINVAL before it asks the system.
-		result = posix_result(ts, unix.EFAULT)
-	} else if sb != nil && path.fd != -1 {
+	if sb != nil && path.is_fd {
 		// orochi: a change through a descriptor of the code (sandbox.go,
 		// sandbox_fds.go).
 		if !sb.fds.use(path.fd) {
@@ -2650,7 +2649,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 		result = utime_nofollow_symlinks(ts, &utime, *path.narrow)
 	} else if (dir_fd != DEFAULT_DIR_FD) || (follow_symlinks == 0) { // HAVE_UTIMENSAT
 		result = utime_dir_fd(ts, &utime, dir_fd, *path.narrow, follow_symlinks)
-	} else if path.fd != -1 { // HAVE_FUTIMENS
+	} else if path.is_fd { // HAVE_FUTIMENS
 		result = utime_fd(ts, &utime, path.fd)
 	} else {
 		result = utime_default(ts, &utime, *path.narrow)
@@ -2793,7 +2792,7 @@ func os_getlogin_impl(ts *ThreadState, module Value) Value {
 	err := getlogin_r(name)
 	if err != 0 {
 		old_errno := ts.errno
-		ts.errno = -err
+		ts.errno = err
 		posix_error(ts)
 		ts.errno = old_errno
 	} else {
@@ -2917,6 +2916,9 @@ func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, opti
 			if e.interrupted() {
 				ts.errno = EINTR
 				return -1
+			}
+			if e.finalize(ts) {
+				continue
 			}
 			select {
 			case <-done:
@@ -3130,6 +3132,8 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 	if flags&unix.O_TRUNC != 0 && dir_fd == DEFAULT_DIR_FD && path.narrow != nil {
 		settlePath(ts, *path.narrow)
 	}
+
+	sb := ts.interp.sandbox
 	if sandboxDeniesFlags(ts, flags, sandbox_open_flags) { // orochi: sandbox.go
 		return -1
 	}
@@ -3138,9 +3142,24 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 	}
 	collected := false
 	for {
-		// orochi: in a sandbox, a Read entry, or a Write entry for the flags
-		// that write or create (sandbox.go).
-		fd = posix_result_n[int](ts)(open_file(ts, dir_fd, *path.narrow, flags, uint32(mode)))
+		// orochi: a signal interrupts the open of a FIFO (intr_call), as
+		// EINTR does in C.
+		e := eintr_start_open(ts)
+		_save := PyEval_SaveThread(ts)
+		if sb != nil {
+			// orochi: a Read entry, or a Write entry for the flags that
+			// write or create (sandbox.go).
+			fd = posix_result_n[int](ts)(sandbox_open_intr(ts, e, sb, *path.narrow, flags, uint32(mode)))
+		} else if dir_fd != DEFAULT_DIR_FD { // HAVE_OPENAT
+			fd = intr_call(ts, e, intr_again, func() int {
+				return posix_result_n[int](ts)(unix.Openat(dir_fd, *path.narrow, flags, uint32(mode)))
+			})
+		} else {
+			fd = intr_call(ts, e, intr_again, func() int {
+				return posix_result_n[int](ts)(unix.Open(*path.narrow, flags, uint32(mode)))
+			})
+		}
+		restore_or_close(_save, fd)
 		if fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
 			collected = true
 			continue
@@ -3380,16 +3399,15 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 	// orochi: C reads into the memory of a new bytes object of length
 	// bytes and shrinks it (_PyBytes_Resize); the bytes object is made
 	// from the bytes read.
-	buffer := bufferedNewBytes(ts, length)
-	if buffer == nil {
-		return NULL
-	}
-
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
 	settleReadFd(ts, fd) // orochi: dropped_files.go
+	buffer := bufferedNewBytes(ts, read_size(fd, length))
+	if buffer == nil {
+		return NULL
+	}
 	n = _Py_read(ts, fd, buffer)
 	if n == -1 {
 		return NULL
@@ -3658,7 +3676,7 @@ func os_ftruncate_impl(ts *ThreadState, module Value, fd int, length int64) Valu
 func os_truncate_impl(ts *ThreadState, module Value, path *path_t, length int64) Value {
 	var result int
 
-	if path.fd != -1 {
+	if path.is_fd {
 		return os_ftruncate_impl(ts, module, path.fd, length)
 	}
 
@@ -3666,16 +3684,10 @@ func os_truncate_impl(ts *ThreadState, module Value, path *path_t, length int64)
 		return NULL
 	}
 
-	if !path.nullC() {
-		settlePath(ts, *path.narrow) // orochi: dropped_files.go
-	}
+	settlePath(ts, *path.narrow) // orochi: dropped_files.go
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
-	if path.nullC() {
-		// C passes a NULL path to the system call (an int of -1 is no
-		// descriptor and no string), which the kernel refuses.
-		result = posix_result(ts, unix.EFAULT)
-	} else if sb != nil {
+	if sb != nil {
 		// orochi: a Write entry (sandbox.go).
 		result = posix_result(ts, sb.Truncate(*path.narrow, length))
 	} else {
@@ -3722,6 +3734,25 @@ func os_unsetenv_impl(ts *ThreadState, module Value, name Value) Value {
 
 	return Py_None
 }
+
+// os__clearenv_impl is os._clearenv (HAVE_CLEARENV).
+func os__clearenv_impl(ts *ThreadState, module Value) Value {
+	if PySys_Audit(ts, "os._clearenv") < 0 {
+		return NULL
+	}
+	if posix_clearenv(ts) != 0 {
+		return posix_error(ts)
+	}
+	return Py_None
+}
+
+const os__clearenv__doc__ = "_clearenv($module, /)\n--\n\n"
+
+func os__clearenv(ts *ThreadState, module Value) Value {
+	return os__clearenv_impl(ts, module)
+}
+
+var OS__CLEARENV_METHODDEF = PyMethodDef{MlName: "_clearenv", MlMeth: methNoargs(os__clearenv), MlFlags: METH_NOARGS, MlDoc: os__clearenv__doc__}
 
 // os_strerror_impl is os.strerror.
 func os_strerror_impl(ts *ThreadState, module Value, code int) Value {
@@ -3856,7 +3887,12 @@ func os_get_terminal_size_impl(ts *ThreadState, module Value, fd int) Value {
 		if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 			return NULL
 		}
-
+		/* The ioctl of some devices that are no terminals fails with
+		 * another error or succeeds. */
+		if isatty(ts, fd) == 0 {
+			sandboxFdDone(ts, fd)
+			return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+		}
 		w, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
 		sandboxFdDone(ts, fd)
 		if posix_result(ts, err) != 0 {
@@ -4755,27 +4791,18 @@ exit:
 	return return_value
 }
 
-var os__path_splitroot_ex_parser = _PyArg_Parser{keywords: []string{"p"}, fname: "_path_splitroot_ex"}
-
-// os__path_splitroot_ex parses the arguments of _path_splitroot_ex (Argument Clinic).
-func os__path_splitroot_ex(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
-	nargs := builtinNargs(args, kwnames)
+// os__path_splitroot_ex parses the argument of _path_splitroot_ex (Argument Clinic).
+func os__path_splitroot_ex(ts *ThreadState, module Value, arg Value) Value {
 	var return_value Value
-
-	var argsbuf [1]Value
 	path := PATH_T_INITIALIZE("_path_splitroot_ex", "path", false, true, true, false, false)
 
-	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &os__path_splitroot_ex_parser,
-		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
-	if args == nil {
-		goto exit
-	}
-	if path_converter(ts, args[0], &path) == 0 {
+	if path_converter(ts, arg, &path) == 0 {
 		goto exit
 	}
 	return_value = os__path_splitroot_ex_impl(ts, module, &path)
 
 exit:
+	path_cleanup(&path)
 	return return_value
 }
 
@@ -6245,6 +6272,11 @@ func os_urandom(ts *ThreadState, module Value, arg Value) Value {
 			goto exit
 		}
 		size = ival
+		if size < 0 {
+			PyErr_SetString(ts, PyExc_ValueError,
+				"size cannot be negative")
+			goto exit
+		}
 	}
 	return_value = os_urandom_impl(ts, module, size)
 
@@ -6620,7 +6652,7 @@ var OS_GETCWD_METHODDEF = PyMethodDef{MlName: "getcwd", MlMeth: methNoargs(os_ge
 var OS_GETCWDB_METHODDEF = PyMethodDef{MlName: "getcwdb", MlMeth: methNoargs(os_getcwdb), MlFlags: METH_NOARGS, MlDoc: os_getcwdb__doc__}
 var OS_LINK_METHODDEF = PyMethodDef{MlName: "link", MlMeth: methFastcallKw(os_link), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_link__doc__}
 var OS_LISTDIR_METHODDEF = PyMethodDef{MlName: "listdir", MlMeth: methFastcallKw(os_listdir), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_listdir__doc__}
-var OS__PATH_SPLITROOT_EX_METHODDEF = PyMethodDef{MlName: "_path_splitroot_ex", MlMeth: methFastcallKw(os__path_splitroot_ex), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os__path_splitroot_ex__doc__}
+var OS__PATH_SPLITROOT_EX_METHODDEF = PyMethodDef{MlName: "_path_splitroot_ex", MlMeth: methO(os__path_splitroot_ex), MlFlags: METH_O, MlDoc: os__path_splitroot_ex__doc__}
 var OS__PATH_NORMPATH_METHODDEF = PyMethodDef{MlName: "_path_normpath", MlMeth: methFastcallKw(os__path_normpath), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os__path_normpath__doc__}
 var OS_MKDIR_METHODDEF = PyMethodDef{MlName: "mkdir", MlMeth: methFastcallKw(os_mkdir), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_mkdir__doc__}
 var OS_RENAME_METHODDEF = PyMethodDef{MlName: "rename", MlMeth: methFastcallKw(os_rename), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: os_rename__doc__}
@@ -6743,7 +6775,7 @@ func DirEntry_from_posix_info(ts *ThreadState, module Value, path *path_t, name 
 	entry.stat = NULL
 	entry.lstat = NULL
 
-	if path.fd != -1 {
+	if path.is_fd {
 		entry.dir_fd = path.fd
 	} else {
 		entry.dir_fd = DEFAULT_DIR_FD
@@ -6766,7 +6798,7 @@ func DirEntry_from_posix_info(ts *ThreadState, module Value, path *path_t, name 
 		goto error
 	}
 
-	if path.fd != -1 {
+	if path.is_fd {
 		entry.path = entry.name
 	} else if entry.path.IsNULL() {
 		goto error
@@ -6827,11 +6859,12 @@ func ScandirIterator_closedir(ts *ThreadState, iterator *ScandirIterator) {
 
 	if dirp != nil {
 		_save := PyEval_SaveThread(ts)
-		if iterator.path.fd != -1 { // HAVE_FDOPENDIR
+		if iterator.path.is_fd { // HAVE_FDOPENDIR
 			rewinddir(dirp)
 		}
 		closedir(ts, dirp)
 		PyEval_RestoreThread(_save)
+		finalizerRelease(valueOf(iterator), ScandirIterator_finalize)
 	}
 }
 
@@ -6843,7 +6876,6 @@ func ScandirIterator_release(iterator *ScandirIterator) {
 		iterator.dirp = nil
 		PyMutex_Unlock(&iterator.read_mutex)
 		if dirp != nil {
-			dirp.closed.Store(true)
 			unix.Close(dirp.fd)
 		}
 	}
@@ -6936,27 +6968,32 @@ func ScandirIterator_exit(ts *ThreadState, op Value, args *TupleObject) Value {
 	return Py_None
 }
 
-// ScandirIterator_cleanup stands for ScandirIterator_finalize: it closes
-// the directory stream dirp of a scandir iterator that was collected
-// while open. orochi: orochi has no finalizers (see the header), so a
-// Go cleanup (runtime.AddCleanup) runs this, outside Python: it cannot
-// raise the ResourceWarning "unclosed scandir iterator %R" that
-// ScandirIterator_finalize raises.
-func ScandirIterator_cleanup(c scandir_cleanup) {
-	if c.dirp.closed.Load() {
-		return
-	}
-	var ts ThreadState // a closedir that fails only sets errno
-	if c.rewind {      // HAVE_FDOPENDIR
-		rewinddir(c.dirp)
-	}
-	closedir(&ts, c.dirp)
-}
+// ScandirIterator_finalize is the tp_finalize of ScandirIterator: it closes
+// the directory, with a ResourceWarning when it was open.
+func ScandirIterator_finalize(ts *ThreadState, op Value) {
+	iterator := ScandirIterator_CAST(op)
+	/* Save the current exception, if any. */
+	exc := PyErr_GetRaisedException(ts)
 
-// scandir_cleanup is what ScandirIterator_cleanup needs of an iterator.
-type scandir_cleanup struct {
-	dirp   *posix_DIR
-	rewind bool
+	was_closed := ScandirIterator_is_closed(iterator)
+
+	ScandirIterator_closedir(ts, iterator)
+
+	if !was_closed {
+		if PyErr_ResourceWarning(ts, op, 1,
+			"unclosed scandir iterator %R", op) != 0 {
+			/* Spurious errors can appear at shutdown */
+			if PyErr_ExceptionMatches(ts, PyExc_Warning) {
+				PyErr_FormatUnraisable(ts, "Exception ignored while finalizing "+
+					"scandir iterator %R", op)
+			}
+		}
+	}
+
+	path_cleanup(&iterator.path)
+
+	/* Restore the saved exception. */
+	PyErr_SetRaisedException(ts, exc)
 }
 
 var ScandirIterator_methods = []PyMethodDef{
@@ -6992,7 +7029,7 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 
 	/* POSIX */
 	ts.errno = 0
-	if iterator.path.fd != -1 { // HAVE_FDOPENDIR
+	if iterator.path.is_fd { // HAVE_FDOPENDIR
 		// HAVE_FDOPENDIR_RUNTIME
 		/* closedir() closes the FD, so we duplicate it */
 		fd = sandboxDupFd(ts, iterator.path.fd) // orochi: _Py_dup (sandbox_fds.go)
@@ -7028,9 +7065,8 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 		goto error
 	}
 
-	// orochi: see ScandirIterator_cleanup.
-	runtime.AddCleanup(iterator, ScandirIterator_cleanup,
-		scandir_cleanup{dirp: iterator.dirp, rewind: iterator.path.fd != -1})
+	// orochi: the iterator has a finalizer from here on (PyObject_New).
+	finalizerAllocated(ts, asType(ScandirIteratorType), valueOf(iterator))
 
 	iterator.closed.Store(false)
 
@@ -7135,12 +7171,22 @@ func ifdef(defined bool, def PyMethodDef) PyMethodDef {
 }
 
 // posix_methods_of returns defs without the empty definitions.
-func posix_methods_of(defs ...PyMethodDef) []PyMethodDef {
+func posix_methods_of(defs ...PyMethodDef) posix_method_list {
 	methods := defs[:0]
 	for _, def := range defs {
 		if def.MlName != "" {
 			methods = append(methods, def)
 		}
+	}
+	return methods
+}
+
+type posix_method_list []PyMethodDef
+
+// with returns the list with the methods of the module's other files.
+func (methods posix_method_list) with(files ...[]PyMethodDef) []PyMethodDef {
+	for _, defs := range files {
+		methods = append(methods, defs...)
 	}
 	return methods
 }
@@ -7198,29 +7244,31 @@ func os_openpty(ts *ThreadState, module Value) Value {
 var OS_OPENPTY_METHODDEF = PyMethodDef{MlName: "openpty", MlMeth: methNoargs(os_openpty), MlFlags: METH_NOARGS, MlDoc: os_openpty__doc__}
 
 // posix_methods are the functions of the module, in C's order (the ones
-// left out are listed in the header).
+// left out are listed in the header). The definition of a function that
+// only the other platform has is empty.
 var posix_methods = posix_methods_of(
 	OS_STAT_METHODDEF,
+	ifdef(HAVE_STATX, OS_STATX_METHODDEF),
 	OS_ACCESS_METHODDEF,
 	OS_CHDIR_METHODDEF,
+	OS_CHFLAGS_METHODDEF,
 	OS_CHMOD_METHODDEF,
 	OS_FCHMOD_METHODDEF,
 	ifdef(HAVE_LCHMOD, OS_LCHMOD_METHODDEF),
 	OS_CHOWN_METHODDEF,
 	OS_FCHOWN_METHODDEF,
 	OS_LCHOWN_METHODDEF,
+	OS_LCHFLAGS_METHODDEF,
+	OS_CHROOT_METHODDEF,
 	OS_GETCWD_METHODDEF,
 	OS_GETCWDB_METHODDEF,
 	OS_LINK_METHODDEF,
 	OS_LISTDIR_METHODDEF,
 	OS_LSTAT_METHODDEF,
 	OS_MKDIR_METHODDEF,
-	OS_MKFIFO_METHODDEF,
-	OS_MKNOD_METHODDEF,
-	OS_MAJOR_METHODDEF,
-	OS_MINOR_METHODDEF,
-	OS_MAKEDEV_METHODDEF,
 	OS_READLINK_METHODDEF,
+	OS_COPY_FILE_RANGE_METHODDEF,
+	OS_SPLICE_METHODDEF,
 	OS_RENAME_METHODDEF,
 	OS_REPLACE_METHODDEF,
 	OS_RMDIR_METHODDEF,
@@ -7247,6 +7295,9 @@ var posix_methods = posix_methods_of(
 	OS_GETUID_METHODDEF,
 	ifdef(HAVE_GETLOGIN, OS_GETLOGIN_METHODDEF),
 	OS_KILL_METHODDEF,
+	OS_SETREUID_METHODDEF,
+	OS_SETREGID_METHODDEF,
+	OS_SETGROUPS_METHODDEF,
 	OS_WAIT_METHODDEF,
 	OS_WAIT3_METHODDEF,
 	OS_WAIT4_METHODDEF,
@@ -7258,22 +7309,39 @@ var posix_methods = posix_methods_of(
 	OS_DEVICE_ENCODING_METHODDEF,
 	OS_DUP_METHODDEF,
 	OS_DUP2_METHODDEF,
+	OS_LOCKF_METHODDEF,
 	OS_LSEEK_METHODDEF,
 	OS_READ_METHODDEF,
 	OS_READINTO_METHODDEF,
+	OS_READV_METHODDEF,
 	OS_PREAD_METHODDEF,
+	OS_PREADV_METHODDEF,
 	OS_WRITE_METHODDEF,
+	OS_WRITEV_METHODDEF,
+	OS_PWRITE_METHODDEF,
+	OS_PWRITEV_METHODDEF,
+	OS_SENDFILE_METHODDEF,
 	OS_FSTAT_METHODDEF,
 	OS_ISATTY_METHODDEF,
 	OS_PIPE_METHODDEF,
 	ifdef(HAVE_PIPE2, OS_PIPE2_METHODDEF),
+	OS_MKFIFO_METHODDEF,
+	OS_MKNOD_METHODDEF,
+	OS_MAJOR_METHODDEF,
+	OS_MINOR_METHODDEF,
+	OS_MAKEDEV_METHODDEF,
 	OS_FTRUNCATE_METHODDEF,
 	OS_TRUNCATE_METHODDEF,
+	OS_POSIX_FALLOCATE_METHODDEF,
+	OS_POSIX_FADVISE_METHODDEF,
 	OS_PUTENV_METHODDEF,
 	OS_UNSETENV_METHODDEF,
+	ifdef(HAVE_CLEARENV, OS__CLEARENV_METHODDEF),
 	OS_STRERROR_METHODDEF,
 	OS_FCHDIR_METHODDEF,
 	OS_FSYNC_METHODDEF,
+	OS_SYNC_METHODDEF,
+	OS_FDATASYNC_METHODDEF,
 	OS_WCOREDUMP_METHODDEF,
 	OS_WIFCONTINUED_METHODDEF,
 	OS_WIFSTOPPED_METHODDEF,
@@ -7282,14 +7350,20 @@ var posix_methods = posix_methods_of(
 	OS_WEXITSTATUS_METHODDEF,
 	OS_WTERMSIG_METHODDEF,
 	OS_WSTOPSIG_METHODDEF,
-	OS_SETREUID_METHODDEF,
-	OS_SETREGID_METHODDEF,
-	OS_SETGROUPS_METHODDEF,
+	OS_FSTATVFS_METHODDEF,
+	OS_STATVFS_METHODDEF,
+	OS_CONFSTR_METHODDEF,
 	OS_SYSCONF_METHODDEF,
+	OS_FPATHCONF_METHODDEF,
+	OS_PATHCONF_METHODDEF,
 	OS__PATH_SPLITROOT_EX_METHODDEF,
 	OS__PATH_NORMPATH_METHODDEF,
 	OS_GETLOADAVG_METHODDEF,
 	OS_URANDOM_METHODDEF,
+	OS_GETXATTR_METHODDEF,
+	OS_SETXATTR_METHODDEF,
+	OS_REMOVEXATTR_METHODDEF,
+	OS_LISTXATTR_METHODDEF,
 	OS_GET_TERMINAL_SIZE_METHODDEF,
 	OS_CPU_COUNT_METHODDEF,
 	OS_GET_INHERITABLE_METHODDEF,
@@ -7298,11 +7372,21 @@ var posix_methods = posix_methods_of(
 	OS_SET_BLOCKING_METHODDEF,
 	OS_SCANDIR_METHODDEF,
 	OS_FSPATH_METHODDEF,
+	OS_GETRANDOM_METHODDEF,
+	OS_MEMFD_CREATE_METHODDEF,
+	OS_EVENTFD_METHODDEF,
+	OS_EVENTFD_READ_METHODDEF,
+	OS_EVENTFD_WRITE_METHODDEF,
 	OS_WAITSTATUS_TO_EXITCODE_METHODDEF,
+	OS_TIMERFD_CREATE_METHODDEF,
+	OS_TIMERFD_SETTIME_METHODDEF,
+	OS_TIMERFD_SETTIME_NS_METHODDEF,
+	OS_TIMERFD_GETTIME_METHODDEF,
+	OS_TIMERFD_GETTIME_NS_METHODDEF,
 	OS__INPUTHOOK_METHODDEF,
 	OS__IS_INPUTHOOK_INSTALLED_METHODDEF,
 	OS__CREATE_ENVIRON_METHODDEF,
-)
+).with(posix_process_methods, posix_tty_methods, posix_spawn_methods, posix_platform_methods)
 
 // posix_int_constant is a constant of all_ins.
 type posix_int_constant struct {
@@ -7357,8 +7441,13 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	// orochi: setup_confname_tables has only sysconf's table; confstr,
-	// fpathconf and pathconf are left out (see the header).
+	// setup_confname_tables
+	if setup_confname_table(ts, posix_constants_pathconf, "pathconf_names", m) != 0 {
+		return -1
+	}
+	if setup_confname_table(ts, confstr_names(), "confstr_names", m) != 0 {
+		return -1
+	}
 	if setup_confname_table(ts, posix_constants_sysconf, "sysconf_names", m) != 0 {
 		return -1
 	}
@@ -7397,7 +7486,19 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		return -1
 	}
 
-	// orochi: sched_param is left out with the sched_* functions.
+	if posix_add_statx(ts, m, state, new_state) < 0 {
+		return -1
+	}
+
+	/* initialize sched_param_info */
+	if posix_add_sched_param(ts, m, state, new_state) < 0 {
+		return -1
+	}
+
+	// orochi: the modes of the spawn functions, which os.py takes from here.
+	if posix_add_spawn(ts, m) < 0 {
+		return -1
+	}
 
 	/* initialize TerminalSize_info */
 	if new_state {
@@ -7451,7 +7552,8 @@ func posixmodule_exec(ts *ThreadState, m Value) int {
 		if ts.interp.sandbox != nil && sandbox_at_functions[trace.label] {
 			// orochi: an interpreter with a sandbox has no *at
 			// functions (sandbox.go), so os.supports_dir_fd holds only
-			// lstat, which os.py adds for HAVE_LSTAT.
+			// lstat, which os.py adds for HAVE_LSTAT, and on linux
+			// statx, which it adds where the function exists.
 			continue
 		}
 		unicode := PyUnicode_DecodeASCII(ts, trace.label, cstring{})
@@ -7506,9 +7608,9 @@ func init() {
 	// DirEntryType_slots and DirEntryType_spec.
 	DirEntry_Type = TypeObject{
 		TpName:      MODNAME + ".DirEntry",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(DirEntry)
 		TpRepr:      DirEntry_repr,
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods:   DirEntry_methods,
 		TpMembers:   DirEntry_members,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,
@@ -7519,11 +7621,12 @@ func init() {
 	// ScandirIteratorType_slots and ScandirIteratorType_spec.
 	ScandirIterator_Type = TypeObject{
 		TpName:      MODNAME + ".ScandirIterator",
+		specSlots:   true,
 		TpBasicsize: 128, // sizeof(ScandirIterator)
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  ScandirIterator_iternext,
 		TpMethods:   ScandirIterator_methods,
+		TpFinalize:  ScandirIterator_finalize,
 		// bpo-40549: Py_TPFLAGS_BASETYPE should not be used, since
 		// PyType_GetModule(Py_TYPE(self)) doesn't work on a subclass instance.
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_FINALIZE |
@@ -7531,6 +7634,7 @@ func init() {
 		layout: layoutOf[ScandirIterator](0),
 	}
 	registerStaticType(&ScandirIterator_Type)
+	registerFinalizerKind(ScandirIterator_finalize, finOther)
 
 	PyImport_AppendInittab(MODNAME, PyInit_posix)
 }
@@ -7597,8 +7701,8 @@ const os_access__doc__ = "access($module, /, path, mode, *, dir_fd=None, effecti
 	"  NotImplementedError.\n" +
 	"\n" +
 	"Note that most operations will use the effective uid/gid, therefore this\n" +
-	"  routine can be used in a suid/sgid environment to test if the invoking user\n" +
-	"  has the specified access to the path."
+	"  routine can be used in a suid/sgid environment to test if the invoking\n" +
+	"  user has the specified access to the path."
 
 const os_chdir__doc__ = "chdir($module, /, path)\n" +
 	"--\n" +
@@ -7769,7 +7873,7 @@ const os_listdir__doc__ = "listdir($module, /, path=None)\n" +
 	"The list is in arbitrary order.  It does not include the special\n" +
 	"entries '.' and '..' even if they are present in the directory."
 
-const os__path_splitroot_ex__doc__ = "_path_splitroot_ex($module, /, p)\n" +
+const os__path_splitroot_ex__doc__ = "_path_splitroot_ex($module, path, /)\n" +
 	"--\n" +
 	"\n" +
 	"Split a pathname into drive, root and tail.\n" +
@@ -7947,7 +8051,7 @@ const os_getppid__doc__ = "getppid($module, /)\n" +
 	"Return the parent's process id.\n" +
 	"\n" +
 	"If the parent process has already exited, Windows machines will still\n" +
-	"return its id; others systems will return the id of the 'init' proces\n" +
+	"return its id; other systems will return the id of the 'init' process\n" +
 	"(1)."
 
 const os_getlogin__doc__ = "getlogin($module, /)\n" +
@@ -8347,12 +8451,12 @@ const os_waitstatus_to_exitcode__doc__ = "waitstatus_to_exitcode($module, /, sta
 const os__inputhook__doc__ = "_inputhook($module, /)\n" +
 	"--\n" +
 	"\n" +
-	"Calls PyOS_CallInputHook droppong the GIL first"
+	"Calls PyOS_InputHook dropping the GIL first"
 
 const os__is_inputhook_installed__doc__ = "_is_inputhook_installed($module, /)\n" +
 	"--\n" +
 	"\n" +
-	"Checks if PyOS_CallInputHook is set"
+	"Checks if PyOS_InputHook is set"
 
 const os__create_environ__doc__ = "_create_environ($module, /)\n" +
 	"--\n" +

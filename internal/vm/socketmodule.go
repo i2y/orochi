@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // Translates Modules/socketmodule.c and Modules/socketmodule.h of CPython
-// 3.14.6 with Modules/clinic/socketmodule.c.h: the built-in module
+// 3.15.3 with Modules/clinic/socketmodule.c.h: the built-in module
 // _socket, which the socket module wraps: the socket type, socket
 // addresses, the timeouts (sock_call_ex), the module functions (name
 // resolution, conversions of addresses and byte orders, interface names,
@@ -48,15 +48,14 @@
 //     AF_INET branch of getsockaddrarg is getsockaddrarg_inet, which
 //     linux's AF_RDS calls (C falls through).
 //   - The socket type is a static type, shared by all interpreters
-//     (registerStaticType), with CPython's name, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), size and docstring, as for the types of
-//     _struct (see structmodule.go). The module state (the type, herror,
-//     gaierror and the default timeout) is one per interpreter, made when
-//     it is first needed (socket_get_state): a socket object's methods,
-//     whose static type cannot lead to its module (find_module_state_by_def),
-//     find the state of its interpreter. So a second _socket module object
-//     of an interpreter has the same exceptions and the same default
-//     timeout, where CPython makes new ones.
+//     (registerStaticType), with CPython's name, slots, flags, size and
+//     docstring, as for the types of _struct (see structmodule.go). The
+//     module state (the type, herror, gaierror and the default timeout) is
+//     one per interpreter, made when it is first needed (socket_get_state): a
+//     socket object's methods, whose static type cannot lead to its module
+//     (find_module_state_by_def), find the state of its interpreter. So a
+//     second _socket module object of an interpreter has the same exceptions
+//     and the same default timeout, where CPython makes new ones.
 //   - Py_BEGIN_ALLOW_THREADS and Py_END_ALLOW_THREADS are PyEval_SaveThread
 //     and PyEval_RestoreThread. The thread state is the goroutine's, so the
 //     C library wrappers set ts.errno with the GIL released.
@@ -337,7 +336,7 @@ func set_error(ts *ThreadState) Value {
 
 // set_herror raises socket.herror for the h_errno h_error.
 func set_herror(ts *ThreadState, state *socket_state, h_error int) Value {
-	v := PyTuple_Pack(PyLong_FromLong(int64(h_error)), PyUnicode_FromString(hstrerror(h_error)))
+	v := PyTuple_Pack(PyLong_FromLong(int64(h_error)), PyUnicode_DecodeLocale(ts, hstrerror(h_error), cstr("surrogateescape")))
 	if !v.IsNULL() {
 		PyErr_SetObject(ts, asType(state.socket_herror), v)
 	}
@@ -351,7 +350,7 @@ func set_gaierror(ts *ThreadState, state *socket_state, error int) Value {
 		return set_error(ts)
 	}
 
-	v := PyTuple_Pack(PyLong_FromLong(int64(error)), PyUnicode_FromString(gai_strerror(error)))
+	v := PyTuple_Pack(PyLong_FromLong(int64(error)), PyUnicode_DecodeLocale(ts, gai_strerror(error), cstr("surrogateescape")))
 	if !v.IsNULL() {
 		PyErr_SetObject(ts, asType(state.socket_gaierror), v)
 	}

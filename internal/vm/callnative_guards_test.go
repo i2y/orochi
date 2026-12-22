@@ -291,6 +291,9 @@ func nativeGuardRun(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 			r = -1
 		}
 	}()
+	current := ts.currentFrame
+	ts.currentFrame = frame
+	defer func() { ts.currentFrame = current }()
 	r, _ = callNativeRun(ts, frame, 0, in, c)
 	return r
 }

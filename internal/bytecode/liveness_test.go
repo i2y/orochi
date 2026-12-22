@@ -210,3 +210,95 @@ func TestForIterIteratorLiveThroughBody(t *testing.T) {
 		t.Errorf("FOR_ITER writes its item into r%d, the register of the iterator", co.Instrs[2].A)
 	}
 }
+
+// TestForIterIteratorOnlyInBody checks that a for loop's iterator is live in
+// the instructions of the body only: the blocks of an outer loop can lie
+// between the FOR_ITER and its exit, and a part of the body can be reached from
+// an exception handler only.
+func TestForIterIteratorOnlyInBody(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		co   *Code
+		want []bool
+	}{
+		{"a block of the loop around it", &Code{
+			NRegs: 6,
+			Instrs: []Instr{
+				{Op: OpLoadNone, A: 5},
+				{Op: OpToBool, A: 1, B: 5},
+				{Op: OpJumpIfFalse, A: 1, B: 8},
+				{Op: OpLoadNone, A: 0},
+				{Op: OpGetIter, A: 0, B: 0},
+				{Op: OpForIter, A: 2, B: 0, C: 10},
+				{Op: OpToBool, A: 3, B: 2},
+				{Op: OpJumpBackward, A: 5},
+				{Op: OpToBool, A: 4, B: 5}, // the rest of the outer loop
+				{Op: OpJumpBackward, A: 1},
+				{Op: OpJumpBackward, A: 1},
+			},
+		}, []bool{false, false, false, false, true, true, true, true, false, false, false}},
+		{"a handler in the body", &Code{
+			NRegs: 6,
+			Instrs: []Instr{
+				{Op: OpLoadNone, A: 0},
+				{Op: OpGetIter, A: 0, B: 0},
+				{Op: OpForIter, A: 1, B: 0, C: 7},
+				{Op: OpToBool, A: 2, B: 1},
+				{Op: OpReturn, A: 2},
+				{Op: OpToBool, A: 3, B: 1}, // after the handler
+				{Op: OpReturn, A: 3},
+				{Op: OpLoadNone, A: 2},
+				{Op: OpReturn, A: 2},
+				{Op: OpPushExcInfo, A: 4, B: 5},
+				{Op: OpPopExcept, A: 4},
+				{Op: OpJumpBackward, A: 5},
+			},
+			Handlers: []Handler{{Start: 3, End: 4, Target: 9, Reg: 5}},
+		}, []bool{false, true, true, true, true, true, true, false, false, true, true, true}},
+		{"an except clause at the end of the code that leaves the loop", &Code{
+			NRegs: 7,
+			Instrs: []Instr{
+				{Op: OpLoadNone, A: 0},
+				{Op: OpGetIter, A: 0, B: 0},
+				{Op: OpForIter, A: 1, B: 0, C: 5},
+				{Op: OpToBool, A: 2, B: 1},
+				{Op: OpJumpBackward, A: 2},
+				{Op: OpLoadNone, A: 2},
+				{Op: OpReturn, A: 2},
+				{Op: OpPushExcInfo, A: 4, B: 5},
+				{Op: OpLoadNone, A: 3},
+				{Op: OpPopExcept, A: 4},
+				{Op: OpLoadNull, A: 0},
+				{Op: OpLoadNone, A: 3}, // after the loop
+				{Op: OpReturn, A: 3},
+				{Op: OpPopExcept, A: 4},
+				{Op: OpReraise, A: 5, B: -1},
+			},
+			Handlers: []Handler{{Start: 3, End: 4, Target: 7, Reg: 5}, {Start: 7, End: 9, Target: 13, Reg: 5}},
+		}, []bool{false, true, true, true, true, false, false, true, true, true, true, false, false, true, true}},
+		{"a handler around the loop", &Code{
+			NRegs: 7,
+			Instrs: []Instr{
+				{Op: OpLoadNone, A: 0},
+				{Op: OpGetIter, A: 0, B: 0},
+				{Op: OpForIter, A: 1, B: 0, C: 5},
+				{Op: OpToBool, A: 2, B: 1},
+				{Op: OpJumpBackward, A: 2},
+				{Op: OpLoadNone, A: 2},
+				{Op: OpReturn, A: 2},
+				{Op: OpPushExcInfo, A: 4, B: 5},
+				{Op: OpLoadNone, A: 3},
+				{Op: OpPopExcept, A: 4},
+				{Op: OpReturn, A: 3},
+			},
+			Handlers: []Handler{{Start: 2, End: 5, Target: 7, Reg: 5}},
+		}, []bool{false, true, true, true, true, false, false, false, false, false, false}},
+	} {
+		live := LiveInRegisters(tc.co, 0)
+		for pc, want := range tc.want {
+			if got := liveAt(live, pc, 0); got != want {
+				t.Errorf("%s: the iterator r0 is live before %d: %v, want %v", tc.name, pc, got, want)
+			}
+		}
+	}
+}

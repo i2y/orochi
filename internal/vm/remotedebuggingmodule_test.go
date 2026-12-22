@@ -13,15 +13,18 @@ func TestRemoteDebuggingModuleSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
 import _remote_debugging as r
 
-print([n for n in dir(r) if n[0] != '_'])
-f = r.RemoteUnwinder
-print(f, f.__doc__, f.__text_signature__, f.__module__)
+for n in ('RemoteUnwinder', 'GCMonitor', 'zstd_available', 'get_child_pids', 'is_python_process', 'get_gc_stats'):
+    f = getattr(r, n)
+    print(n, f.__doc__, f.__text_signature__, f.__module__)
 for n in dir(r):
     v = getattr(r, n)
+    if n.startswith('THREAD_STATUS'):
+        print(n, v)
     if hasattr(v, 'n_fields'):
         print(n, v, v.__doc__, v.n_fields, v.n_sequence_fields, v.n_unnamed_fields, v.__match_args__, v.__flags__)
         print([getattr(v, f).__doc__ for f in v.__match_args__])
         print(v(range(v.n_fields)))
+print(r.TaskInfo((1, 'n', [], [])).is_future)
 
 def bad(f, *args, **kwds):
     try:
@@ -33,16 +36,31 @@ class B:
     def __bool__(self):
         raise ValueError('bool')
 
-bad(f)
-bad(f, 1, 2)
-bad(f, 'a')
-bad(f, 1 << 40)
-bad(f, 1.5)
-bad(f, 1, nothing=1)
-bad(f, pid='x')
-for n in ('all_threads', 'only_active_thread', 'debug'):
-    bad(f, 1, **{n: B()})
-bad(f, 1, all_threads=True, only_active_thread=True)
+for f in (r.RemoteUnwinder, r.GCMonitor, r.get_child_pids, r.is_python_process, r.get_gc_stats):
+    bad(f)
+    bad(f, 1, 2)
+    bad(f, 'a')
+    bad(f, 1 << 40)
+    bad(f, 1.5)
+    bad(f, 1, nothing=1)
+    bad(f, pid='x')
+bad(r.zstd_available, 1)
+bad(r.RemoteUnwinder, 1, debug=B())
+bad(r.RemoteUnwinder, 1, mode='a')
+bad(r.RemoteUnwinder, 1, stats=B())
+bad(r.RemoteUnwinder, 1, all_threads=True, only_active_thread=True)
+bad(r.GCMonitor, 1, debug=B())
+bad(r.get_child_pids, 1, recursive=B())
+bad(r.get_gc_stats, 1, all_interpreters=B())
+for t in (r.RemoteUnwinder, r.GCMonitor):
+    try:
+        t.x = 1
+    except TypeError as e:
+        print(e)
+    try:
+        class C(t): pass
+    except TypeError as e:
+        print(e)
 
 # What imports it.
 import asyncio.__main__ as m, asyncio.tools
@@ -50,21 +68,32 @@ print(asyncio.tools._index([]))
 `)
 }
 
-// orochi cannot read another process.
+// orochi is a system on which CPython cannot read another process.
 func TestRemoteDebuggingUnsupported(t *testing.T) {
 	const want = `RuntimeError Reading the PyRuntime section is not supported on this platform
-RuntimeError Failed to get Python runtime address
+RuntimeError Failed to read debug offsets
 RuntimeError Reading the PyRuntime section is not supported on this platform
+RuntimeError Reading the PyRuntime section is not supported on this platform
+RuntimeError Failed to read debug offsets
+RuntimeError Reading the PyRuntime section is not supported on this platform
+NotImplementedError Subprocess enumeration not supported on this platform
+False False
 `
 	got, stderr, status := runOrochi(`
 import os, _remote_debugging as r
-for debug in (False, True):
+def chain(f, *args, **kwds):
     try:
-        r.RemoteUnwinder(os.getpid(), debug=debug)
+        print(f(*args, **kwds))
     except Exception as e:
         while e:
             print(type(e).__name__, e)
             e = e.__cause__
+chain(r.RemoteUnwinder, os.getpid())
+chain(r.RemoteUnwinder, os.getpid(), debug=True)
+chain(r.GCMonitor, os.getpid())
+chain(r.get_gc_stats, os.getpid())
+chain(r.get_child_pids, os.getpid())
+print(r.is_python_process(os.getpid()), r.zstd_available())
 `)
 	if got != want || stderr != "" || status != 0 {
 		t.Errorf("exit status %d, stderr %q, stdout:\n%s", status, stderr, lineDiff(got, want))

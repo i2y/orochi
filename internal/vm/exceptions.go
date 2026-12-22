@@ -1,9 +1,8 @@
-// Translates Objects/exceptions.c of CPython 3.14.6: BaseException and the
+// Translates Objects/exceptions.c of CPython 3.15.3: BaseException and the
 // built-in exception hierarchy.
 //
-// orochi: not yet translated are BaseExceptionGroup.split and .subgroup
-// and _PyExc_PrepReraiseStar (except*), and MemoryError's preallocated
-// instances (Go cannot recover from running out of memory).
+// orochi: MemoryError's preallocated instances are left out (Go cannot
+// recover from running out of memory).
 
 package vm
 
@@ -328,7 +327,7 @@ var (
 
 	PyExc_Exception, PyExc_TypeError, PyExc_StopAsyncIteration, PyExc_StopIteration,
 	PyExc_GeneratorExit, PyExc_SystemExit, PyExc_BaseExceptionGroup, PyExc_KeyboardInterrupt,
-	PyExc_ImportError, PyExc_ModuleNotFoundError, PyExc_OSError, PyExc_BlockingIOError,
+	PyExc_ImportError, PyExc_ModuleNotFoundError, PyExc_ImportCycleError, PyExc_OSError, PyExc_BlockingIOError,
 	PyExc_ConnectionError, PyExc_ChildProcessError, PyExc_BrokenPipeError,
 	PyExc_ConnectionAbortedError, PyExc_ConnectionRefusedError, PyExc_ConnectionResetError,
 	PyExc_FileExistsError, PyExc_FileNotFoundError, PyExc_IsADirectoryError,
@@ -546,8 +545,6 @@ func BaseExceptionGroup_repr(ts *ThreadState, op Value) Value {
 		// out-of-sync with self.exceptions. Instead, use self.exceptions
 		// for accuracy, making it look like self.args[1] for backwards
 		// compatibility.
-		// orochi: self.args can be set to a tuple of another length. C checks
-		// the length from 3.15 on.
 		if len(self.args.ObItem) == 2 && PyList_Check(self.args.ObItem[1]) {
 			exceptionsList := PySequence_List(ts, self.excs)
 			if exceptionsList.IsNULL() {
@@ -604,6 +601,61 @@ func ImportError_str(ts *ThreadState, op Value) Value {
 		return self.msg
 	}
 	return BaseException_str(ts, op)
+}
+
+// ImportError_repr is repr(ImportError): the repr of BaseException, with
+// name=%R and path=%R of the attributes that are set inside the
+// parentheses.
+func ImportError_repr(ts *ThreadState, self Value) Value {
+	exc := cast[PyImportErrorObject](self.O)
+	hasargs := len(asBaseException(self).args.ObItem) != 0
+	if exc.name.IsNULL() && exc.path.IsNULL() {
+		return BaseException_repr(ts, self)
+	}
+	writer := PyUnicodeWriter_Create(ts, 0)
+	if writer == nil {
+		return NULL
+	}
+	r := BaseException_repr(ts, self)
+	if r.IsNULL() {
+		goto error
+	}
+	if PyUnicodeWriter_WriteSubstring(ts, writer, r, 0, PyUnicode_GET_LENGTH(asStr(r))-1) < 0 {
+		goto error
+	}
+	if !exc.name.IsNULL() {
+		if hasargs {
+			if PyUnicodeWriter_WriteASCII(ts, writer, ", ") < 0 {
+				goto error
+			}
+		}
+		if PyUnicodeWriter_WriteASCII(ts, writer, "name=") < 0 ||
+			PyUnicodeWriter_WriteRepr(ts, writer, exc.name) < 0 {
+			goto error
+		}
+		hasargs = true
+	}
+	if !exc.path.IsNULL() {
+		if hasargs {
+			if PyUnicodeWriter_WriteASCII(ts, writer, ", ") < 0 {
+				goto error
+			}
+		}
+		if PyUnicodeWriter_WriteASCII(ts, writer, "path=") < 0 ||
+			PyUnicodeWriter_WriteRepr(ts, writer, exc.path) < 0 {
+			goto error
+		}
+	}
+
+	if PyUnicodeWriter_WriteChar(ts, writer, ')') < 0 {
+		goto error
+	}
+
+	return PyUnicodeWriter_Finish(ts, writer)
+
+error:
+	PyUnicodeWriter_Discard(writer)
+	return NULL
 }
 
 func ImportError_getstate(ts *ThreadState, op Value) Value {
@@ -2083,7 +2135,8 @@ func init() {
 		TpDoc:       "Common base class for all exceptions",
 		TpMethods: []PyMethodDef{
 			{MlName: "__reduce__", MlMeth: methNoargs(BaseException___reduce__), MlFlags: METH_NOARGS},
-			{MlName: "__setstate__", MlMeth: methO(BaseException___setstate__), MlFlags: METH_O},
+			{MlName: "__setstate__", MlMeth: methO(BaseException___setstate__), MlFlags: METH_O,
+				MlDoc: "__setstate__($self, state, /)\n--\n\n"},
 			{MlName: "with_traceback", MlMeth: methO(BaseException_with_traceback), MlFlags: METH_O,
 				MlDoc: "with_traceback($self, tb, /)\n--\n\nSet self.__traceback__ to tb and return self."},
 			{MlName: "add_note", MlMeth: methO(BaseException_add_note), MlFlags: METH_O,
@@ -2110,10 +2163,8 @@ func init() {
 			{Name: "__dict__", Get: PyObject_GenericGetDict, Set: PyObject_GenericSetDict},
 			{Name: "args", Get: BaseException_args_get, Set: BaseException_args_set},
 			{Name: "__traceback__", Get: BaseException___traceback___get, Set: BaseException___traceback___set},
-			{Name: "__context__", Get: BaseException___context___get, Set: BaseException___context___set,
-				Doc: "exception context"},
-			{Name: "__cause__", Get: BaseException___cause___get, Set: BaseException___cause___set,
-				Doc: "exception cause"},
+			{Name: "__context__", Get: BaseException___context___get, Set: BaseException___context___set},
+			{Name: "__cause__", Get: BaseException___cause___get, Set: BaseException___cause___set},
 		},
 		TpDictoffset: 16,
 		TpInit:       BaseException_init,
@@ -2166,9 +2217,10 @@ func init() {
 			objectMember("path", func(e *PyImportErrorObject) *Value { return &e.path }, "module path"),
 			objectMember("name_from", func(e *PyImportErrorObject) *Value { return &e.nameFrom }, "name imported from module"),
 		},
-		nil, ImportError_str, nil, "Import can't find module, or can't find name in module.")
+		nil, ImportError_str, ImportError_repr, "Import can't find module, or can't find name in module.")
 	PyExc_ModuleNotFoundError = exceptionType(PyExc_ImportError, "ModuleNotFoundError", "Module not found.")
 	PyExc_ModuleNotFoundError.TpNew = nil
+	PyExc_ImportCycleError = exceptionType(PyExc_ImportError, "ImportCycleError", "Import produces a cycle.")
 
 	PyExc_OSError = complexException(PyExc_Exception, "OSError", 112, exceptionLayout[PyOSErrorObject](),
 		OSError_init, OSError_new,
@@ -2329,7 +2381,7 @@ func init() {
 		PyExc_PermissionError, PyExc_ProcessLookupError, PyExc_TimeoutError,
 		// Level 4: Other subclasses
 		PyExc_IndentationError, PyExc_IncompleteInputError, PyExc_IndexError, PyExc_KeyError,
-		PyExc_ModuleNotFoundError, PyExc_NotImplementedError, PyExc_PythonFinalizationError,
+		PyExc_ImportCycleError, PyExc_ModuleNotFoundError, PyExc_NotImplementedError, PyExc_PythonFinalizationError,
 		PyExc_RecursionError, PyExc_UnboundLocalError, PyExc_UnicodeError,
 		// Level 5: ConnectionError(OSError) subclasses
 		PyExc_BrokenPipeError, PyExc_ConnectionAbortedError, PyExc_ConnectionRefusedError,

@@ -1,4 +1,4 @@
-// Translates Modules/_elementtree.c of CPython 3.14.6 with
+// Translates Modules/_elementtree.c of CPython 3.15.3 with
 // Modules/clinic/_elementtree.c.h: the built-in module _elementtree, the
 // accelerator of xml.etree.ElementTree (the Element type with its sequence
 // and mapping behaviour, its iterators, SubElement, TreeBuilder and
@@ -7,15 +7,14 @@
 //
 // orochi: how this differs from CPython:
 //   - The types (Element, TreeBuilder, XMLParser and the element iterator)
-//     are static types (registerStaticType), shared by all interpreters,
-//     with CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE),
-//     sizes and docstrings; see zlibmodule.go's header for what static
-//     types mean here. CPython 3.14 makes them heap types of the module
-//     with PyType_FromModuleAndSpec. So Element_Type and the others are
-//     fixed, and Element_Check, Element_CheckExact and
-//     TreeBuilder_CheckExact take no module state, where C reaches it
-//     through get_elementtree_state_by_type and friends only to find the
-//     type.
+//     are static types (registerStaticType), shared by all interpreters, with
+//     CPython's names, slots, flags, sizes and docstrings; see
+//     zlibmodule.go's header for what static types mean here. CPython makes
+//     them heap types of the module with PyType_FromModuleAndSpec. So
+//     Element_Type and the others are fixed, and Element_Check,
+//     Element_CheckExact and TreeBuilder_CheckExact take no module state,
+//     where C reaches it through get_elementtree_state_by_type and friends
+//     only to find the type.
 //   - The module state (elementtreestate) is one per interpreter, made
 //     when it is first needed (elementtree_get_state), with ParseError,
 //     the interned strings and the modules that module_exec imports in C.
@@ -314,12 +313,13 @@ func get_attrib_from_keywords(ts *ThreadState, kwds *DictObject) Value {
 		/* If attrib was found in kwds, copy its value and remove it from
 		 * kwds
 		 */
-		if !PyDict_Check(attrib) {
-			PyErr_Format(ts, PyExc_TypeError, "attrib must be dict, not %.100s",
-				Py_TYPE(attrib).TpName)
+		if !PyAnyDict_Check(attrib) {
+			PyErr_Format(ts, PyExc_TypeError,
+				"attrib must be dict or frozendict, not %T",
+				attrib)
 			return NULL
 		}
-		attrib = PyDict_Copy(ts, attrib)
+		attrib = _PyDict_CopyAsDict(ts, attrib)
 	} else {
 		attrib = PyDict_New()
 	}
@@ -341,13 +341,19 @@ func element_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 	var tag Value
 	attrib := NULL
 
-	if !PyArg_ParseTuple(ts, args, "O|O!:Element", &tag, &PyDict_Type, &attrib) {
+	if !PyArg_ParseTuple(ts, args, "O|O:Element", &tag, &attrib) {
+		return -1
+	}
+	if !attrib.IsNULL() && !PyAnyDict_Check(attrib) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"Element() argument 2 must be dict or frozendict, not %T",
+			attrib)
 		return -1
 	}
 
 	if !attrib.IsNULL() {
 		/* attrib passed as positional arg */
-		attrib = PyDict_Copy(ts, attrib)
+		attrib = _PyDict_CopyAsDict(ts, attrib)
 		if attrib.IsNULL() {
 			return -1
 		}
@@ -1549,7 +1555,7 @@ func _elementtree_Element_items_impl(ts *ThreadState, self *ElementObject) Value
 		return PyList_New(0).value()
 	}
 
-	return PyDict_Items(self.extra.attrib)
+	return PyDict_Items(ts, self.extra.attrib)
 }
 
 /*[clinic input]
@@ -1570,7 +1576,7 @@ func _elementtree_Element_keys_impl(ts *ThreadState, self *ElementObject) Value 
 		return PyList_New(0).value()
 	}
 
-	return PyDict_Keys(self.extra.attrib)
+	return PyDict_Keys(ts, self.extra.attrib)
 }
 
 func element_length(ts *ThreadState, op Value) int {
@@ -1666,8 +1672,7 @@ func _elementtree_Element_remove_impl(ts *ThreadState, self *ElementObject, sube
 	}
 
 	if rc == 0 {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"Element.remove(x): element not found")
+		PyErr_Format(ts, PyExc_ValueError, "%R not in %R", subelement, self.value())
 		return NULL
 	}
 
@@ -2057,10 +2062,10 @@ func element_attrib_setter(ts *ThreadState, op, value Value, closure any) int {
 	if !_VALIDATE_ATTR_VALUE(ts, value) {
 		return -1
 	}
-	if !PyDict_Check(value) {
+	if !PyAnyDict_Check(value) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"attrib must be dict, not %.200s",
-			Py_TYPE(value).TpName)
+			"attrib must be dict or frozendict, not %T",
+			value)
 		return -1
 	}
 	self := _Element_CAST(op)
@@ -3544,6 +3549,22 @@ func _check_xmlparser(ts *ThreadState, self *XMLParserObject) bool {
 	return true
 }
 
+/* Expat takes the length as an int, feed larger data in chunks. */
+const MAX_CHUNK_SIZE = 1 << 20
+
+// expat_parse_large feeds data to the parser in chunks of at most
+// MAX_CHUNK_SIZE bytes, the last one with final.
+func expat_parse_large(ts *ThreadState, st *elementtreestate, self *XMLParserObject, data []byte, final bool) Value {
+	for len(data) > MAX_CHUNK_SIZE {
+		res := expat_parse(ts, st, self, data[:MAX_CHUNK_SIZE], false)
+		if res.IsNULL() {
+			return NULL
+		}
+		data = data[MAX_CHUNK_SIZE:]
+	}
+	return expat_parse(ts, st, self, data, final)
+}
+
 func expat_parse(ts *ThreadState, st *elementtreestate, self *XMLParserObject, data []byte, final bool) Value {
 	ok := st.expat_capi.Parse(self.parser, data, final) == expat.XML_STATUS_OK
 
@@ -3670,25 +3691,16 @@ func _elementtree_XMLParser_feed_impl(ts *ThreadState, self *XMLParserObject, da
 		if !ok {
 			return NULL
 		}
-		if len(data_ptr) > math.MaxInt32 {
-			PyErr_SetString(ts, PyExc_OverflowError, "size does not fit in an int")
-			return NULL
-		}
 		/* Explicitly set UTF-8 encoding. Return code ignored. */
 		_ = st.expat_capi.SetEncoding(self.parser, expat.XMLString("utf-8"))
 
-		return expat_parse(ts, st, self, stringBytes(data_ptr), false)
+		return expat_parse_large(ts, st, self, stringBytes(data_ptr), false)
 	}
 	var view Py_buffer
 	if PyObject_GetBuffer(ts, data, &view, PyBUF_SIMPLE) < 0 {
 		return NULL
 	}
-	if view.Len > math.MaxInt32 {
-		PyBuffer_Release(ts, &view)
-		PyErr_SetString(ts, PyExc_OverflowError, "size does not fit in an int")
-		return NULL
-	}
-	res := expat_parse(ts, st, self, view.Buf[:view.Len], false)
+	res := expat_parse_large(ts, st, self, view.Buf[:view.Len], false)
 	PyBuffer_Release(ts, &view)
 	return res
 }
@@ -3724,6 +3736,7 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 
 	/* read from open file object */
 	st := self.state
+	first := true
 	for {
 		// orochi: as in RawIOBase.readall.
 		if _PyIter_CheckBounds(ts, 1) != 0 {
@@ -3742,6 +3755,11 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 			if PyUnicode_GET_LENGTH(asStr(buffer)) == 0 {
 				break
 			}
+			if first {
+				/* The text is already decoded, the encoding declared in the
+				   document does not apply to it.  Return code ignored. */
+				_ = st.expat_capi.SetEncoding(self.parser, expat.XMLString("utf-8"))
+			}
 			temp := PyUnicode_AsEncodedString(ts, buffer, cstr("utf-8"), cstr("surrogatepass"))
 			if temp.IsNULL() {
 				/* Propagate exception from PyUnicode_AsEncodedString */
@@ -3752,13 +3770,10 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 			break
 		}
 
-		if PyBytes_GET_SIZE(buffer) > math.MaxInt32 {
-			PyErr_SetString(ts, PyExc_OverflowError, "size does not fit in an int")
-			return NULL
-		}
-		res = expat_parse(ts,
+		res = expat_parse_large(ts,
 			st, self, stringBytes(PyBytes_AS_STRING(buffer)),
 			false)
+		first = false
 
 		if res.IsNULL() {
 			return NULL
@@ -4092,7 +4107,8 @@ func init() {
 		/* Using the module's name since the pure-Python implementation does not
 		   have such a type. */
 		TpName:      "_elementtree._element_iterator",
-		TpBasicsize: 56, // sizeof(ElementIterObject)
+		specSlots:   true,
+		TpBasicsize: 64, // sizeof(ElementIterObject)
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  elementiter_next,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
@@ -4103,6 +4119,7 @@ func init() {
 	// element_spec and element_slots.
 	ElementType = TypeObject{
 		TpName:           "xml.etree.ElementTree.Element",
+		specSlots:        true,
 		TpBasicsize:      sizeofElementObject,
 		TpRepr:           element_repr,
 		TpGetattro:       PyObject_GenericGetAttr,
@@ -4132,6 +4149,7 @@ func init() {
 	// treebuilder_spec and treebuilder_slots.
 	TreeBuilderType = TypeObject{
 		TpName:      "xml.etree.ElementTree.TreeBuilder",
+		specSlots:   true,
 		TpBasicsize: 168, // sizeof(TreeBuilderObject)
 		TpMethods:   treebuilder_methods,
 		TpInit:      _elementtree_TreeBuilder___init__,
@@ -4143,7 +4161,8 @@ func init() {
 	// xmlparser_spec and xmlparser_slots.
 	XMLParserType = TypeObject{
 		TpName:      "xml.etree.ElementTree.XMLParser",
-		TpBasicsize: 152, // sizeof(XMLParserObject)
+		specSlots:   true,
+		TpBasicsize: 136, // sizeof(XMLParserObject)
 		TpMethods:   xmlparser_methods,
 		TpMembers:   xmlparser_members,
 		TpGetset:    xmlparser_getsetlist,

@@ -1,10 +1,21 @@
 # The Linux image of `make test-linux` (tools/linux/run.sh): Ubuntu 24.04 with
-# Go, the CPython 3.14.6 that CI's setup-python installs (the reference of the
-# differential tests, OROCHI_CPYTHON), and the sources that the tests read,
-# which tools/fetch-cpython.sh and tools/fetch-bzip2-xz.sh fetch. The source
-# tree is not in the image: run.sh copies it in for each run.
+# Go, a CPython 3.15.3 built from the source tree that the build context
+# "cpython" names (the reference of the differential tests, OROCHI_CPYTHON),
+# and the sources that the tests read, which tools/fetch-cpython.sh and
+# tools/fetch-bzip2-xz.sh fetch. The source tree of orochi is not in the
+# image: run.sh copies it in for each run.
 #
-#   docker build --platform linux/arm64 -f tools/linux/Dockerfile -t orochi-linuxci:ci-arm64 .
+# CPython is built here and not taken from CI's setup-python, whose build
+# lacks _decimal (its build machine had no libmpdec); this build uses the
+# bundled libmpdec, as the macOS reference does. It leaves out
+# --enable-optimizations and --with-lto, which change speed and not behavior.
+#
+#   make linux-image
+#
+# which runs
+#
+#   docker build --platform linux/arm64 --build-context cpython=third_party/cpython-src \
+#     -f tools/linux/Dockerfile -t orochi-linuxci:ci315-arm64 .
 #
 # --platform linux/amd64 builds the x86-64 image (on Apple silicon, Rosetta
 # runs it). Dockerfile.dockerignore keeps the context to the files it copies.
@@ -16,14 +27,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl perl ca-ce
       libgdbm-compat4t64 libuuid1 libbz2-1.0 liblzma5 libssl3t64 libexpat1 zlib1g \
  && locale-gen en_US.UTF-8 && rm -rf /var/lib/apt/lists/*
 COPY --from=go /usr/local/go /usr/local/go
-# setup-python's build of CPython 3.14.6 for Ubuntu 24.04, where setup-python
-# puts it (actions/python-versions names x86-64 x64).
-RUN arch=$([ "$TARGETARCH" = amd64 ] && echo x64 || echo "$TARGETARCH") \
- && curl -fsSL -o /tmp/py.tgz "https://github.com/actions/python-versions/releases/download/3.14.6-27283001424/python-3.14.6-linux-24.04-$arch.tar.gz" \
- && mkdir -p "/opt/hostedtoolcache/Python/3.14.6/$arch" \
- && tar -C "/opt/hostedtoolcache/Python/3.14.6/$arch" -xzf /tmp/py.tgz && rm /tmp/py.tgz \
- && ln -s python3.14 "/opt/hostedtoolcache/Python/3.14.6/$arch/bin/python" \
- && ln -s "/opt/hostedtoolcache/Python/3.14.6/$arch" /opt/python
+# CPython 3.15.3, installed where setup-python puts it (actions/python-versions
+# names x86-64 x64). The build tree and the build packages leave the layer.
+RUN --mount=type=bind,from=cpython,target=/cpython-src,readonly \
+    arch=$([ "$TARGETARCH" = amd64 ] && echo x64 || echo "$TARGETARCH") \
+ && prefix="/opt/hostedtoolcache/Python/3.15.3/$arch" \
+ && apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config libssl-dev libsqlite3-dev libffi-dev libbz2-dev liblzma-dev \
+      zlib1g-dev libreadline-dev libncurses-dev libgdbm-dev libgdbm-compat-dev uuid-dev libzstd-dev libexpat1-dev \
+ && mkdir /tmp/build && cd /tmp/build \
+ && /cpython-src/configure --prefix="$prefix" --enable-shared --enable-loadable-sqlite-extensions \
+      --with-system-libmpdec=no LDFLAGS="-Wl,--rpath=$prefix/lib" > configure.log \
+ && make -j"$(nproc)" > make.log 2>&1 && make install > install.log 2>&1 \
+ && cd / && rm -rf /tmp/build \
+ && ln -s python3.15 "$prefix/bin/python" && ln -s "$prefix" /opt/python \
+ && apt-get purge -y --auto-remove build-essential pkg-config libssl-dev libsqlite3-dev libffi-dev \
+      libbz2-dev liblzma-dev zlib1g-dev libreadline-dev libncurses-dev libgdbm-dev libgdbm-compat-dev uuid-dev \
+      libzstd-dev libexpat1-dev \
+ && rm -rf /var/lib/apt/lists/*
 ENV PATH=/opt/python/bin:/usr/local/go/bin:$PATH \
     LD_LIBRARY_PATH=/opt/python/lib \
     OROCHI_CPYTHON=/opt/python/bin/python \

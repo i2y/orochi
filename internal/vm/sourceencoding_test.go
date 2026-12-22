@@ -159,6 +159,9 @@ func TestSourceEncodingScriptsSameAsCPython(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			wantOut, wantErr, wantStatus := runProgramCPython(t, python, file)
 			gotOut, gotErr, gotStatus := runProgramOrochi(file)
+			if gotOut == wantOut && gotErr == wantErr && gotStatus == wantStatus {
+				return
+			}
 			if gotStatus != wantStatus {
 				t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
 			}

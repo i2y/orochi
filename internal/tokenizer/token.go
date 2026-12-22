@@ -1,4 +1,4 @@
-// Translates Parser/token.c and Include/internal/pycore_token.h from CPython 3.14.6.
+// Translates Parser/token.c and Include/internal/pycore_token.h from CPython 3.15.3.
 package tokenizer
 
 /* Token types */
@@ -160,9 +160,6 @@ var _PyParser_TokenNames = []string{
 	"<ENCODING>",
 	"<N_TOKENS>",
 }
-
-// TokenNames is the exported spelling of _PyParser_TokenNames.
-var TokenNames = _PyParser_TokenNames
 
 /* Return the token corresponding to a single character */
 func _PyToken_OneChar(c1 int) int {

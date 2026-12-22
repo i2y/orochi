@@ -9,13 +9,43 @@ import (
 )
 
 // TestSignalInterruptsBusyCalls checks the calls that wait in the kernel
-// although their descriptor was ready, as another process took what there
-// was (intr_call).
+// although their descriptor was ready: another process took what there was,
+// or there was less room than the call needs (intr_call).
 func TestSignalInterruptsBusyCalls(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+"python = "+pyStr(cpytest.Command(t).Path)+`
-import os, socket, subprocess
+import os, socket, subprocess, tempfile
+def drain(fd):
+    n = 0
+    os.set_blocking(fd, False)
+    try:
+        while data := os.read(fd, 1 << 16):
+            n += len(data)
+    except BlockingIOError:
+        pass
+    os.set_blocking(fd, True)
+    return n
+
 r, w = os.pipe()
+big = [b'x' * 1000, b'y' * (1 << 20)]
+size = sum(map(len, big))
+raising('writev', os.writev, w, big)
+print(0 < drain(r) < size)
+counting('writev', lambda: 0 < os.writev(w, big) < size)
+print(0 < drain(r) < size)
+
+one, two = socket.socketpair()
+with tempfile.TemporaryFile() as f:
+    f.write(b'z' * (1 << 22))
+    f.flush()
+    def sendfile():
+        # Sends until a call does not end by itself.
+        sent = 0
+        while sent < 1 << 22:
+            sent += os.sendfile(one.fileno(), f.fileno(), sent, (1 << 22) - sent)
+    raising('sendfile', sendfile)
+print(0 < drain(two.fileno()) < 1 << 22)
+
 # Two more readers of a pipe, and two more servers of a socket, which take
 # what the main thread waits for.
 other = '''
@@ -50,16 +80,21 @@ def contended(label, send, f, *args, times=200):
         th.start()
         signal.signal(signal.SIGALRM, boom)
         armed[0] = 0
-        signal.setitimer(signal.ITIMER_REAL, 0.5)
+        # Again and again: a finalizer or a callback that runs as the alarm
+        # comes loses its exception.
+        signal.setitimer(signal.ITIMER_REAL, 0.5, 1)
         try:
             forever(f, *args)
         except Alarm as e:
+            signal.signal(signal.SIGALRM, signal.SIG_IGN)
             results.add(str(e))
+        signal.setitimer(signal.ITIMER_REAL, 0)
         th.join()
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     print(label, results, flush=True)
 procs = others(r, 'read')
 contended('read', lambda b: os.write(w, b), os.read, r, 1)
+contended('readv', lambda b: os.write(w, b), os.readv, r, [bytearray(1)])
 stop(procs, lambda b: os.write(w, b))
 server = socket.create_server(('127.0.0.1', 0), backlog=128)
 def connect(b):
@@ -69,5 +104,50 @@ procs = others(server.fileno(), 'accept')
 # Each connection takes a port of the machine for a while.
 contended('accept', connect, lambda: server.accept()[0].close(), times=100)
 stop(procs, connect)
+
+if hasattr(os, 'eventfd'):
+    # Ready for writing, with room for 3.
+    e = os.eventfd(5)
+    os.eventfd_write(e, 2**64 - 2 - 5 - 3)
+    raising('eventfd_write', os.eventfd_write, e, 10)
+    print(os.eventfd_read(e))
+`)
+}
+
+// TestSignalLockfDeadlock checks that the kernel knows that os.lockf waits:
+// of two processes that wait for each other's locks, the second fails with
+// EDEADLK.
+func TestSignalLockfDeadlock(t *testing.T) {
+	checkSameAsCPython(t, "python = "+pyStr(cpytest.Command(t).Path)+`
+import os, subprocess, tempfile
+other = '''
+import errno, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR)
+os.lseek(fd, 1, 0)
+os.lockf(fd, os.F_LOCK, 1)
+print('ready', flush=True)
+sys.stdin.readline()
+time.sleep(0.3)
+os.lseek(fd, 0, 0)
+try:
+    os.lockf(fd, os.F_LOCK, 1)
+    print('locked')
+except OSError as e:
+    print(errno.errorcode[e.errno])
+'''
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'lock')
+    with open(path, 'wb') as f:
+        f.write(b'ab')
+    fd = os.open(path, os.O_RDWR)
+    os.lockf(fd, os.F_LOCK, 1)
+    p = subprocess.Popen([python, '-S', '-c', other, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    print(p.stdout.readline())
+    os.lseek(fd, 1, 0)
+    p.stdin.write('go\n')
+    p.stdin.flush()
+    os.lockf(fd, os.F_LOCK, 1)
+    print(p.communicate()[0])
+    os.close(fd)
 `)
 }

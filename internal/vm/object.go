@@ -1,4 +1,4 @@
-// Translates Objects/object.c of CPython 3.14.6: the generic object
+// Translates Objects/object.c of CPython 3.15.3: the generic object
 // operations (repr, str, comparison, hashing, truth, attributes) and the
 // None and NotImplemented singletons.
 
@@ -41,7 +41,7 @@ func PyObject_Repr(ts *ThreadState, v Value) Value {
 	}
 	if !PyUnicode_Check(res) {
 		return PyErr_Format(ts, PyExc_TypeError,
-			"__repr__ returned non-string (type %.200s)", Py_TYPE(res).TpName)
+			"%T.__repr__() must return a str, not %T", v, res)
 	}
 	return res
 }
@@ -69,7 +69,7 @@ func PyObject_Str(ts *ThreadState, v Value) Value {
 	}
 	if !PyUnicode_Check(res) {
 		return PyErr_Format(ts, PyExc_TypeError,
-			"__str__ returned non-string (type %.200s)", Py_TYPE(res).TpName)
+			"%T.__str__() must return a str, not %T", v, res)
 	}
 	return res
 }
@@ -121,6 +121,14 @@ func do_richcompare(ts *ThreadState, v, w Value, op int) Value {
 
 // PyObject_RichCompare compares v and w with the operator op (Py_LT, ...).
 func PyObject_RichCompare(ts *ThreadState, v, w Value, op int) Value {
+	// orochi: only the testcapi build has C's check, which costs a clock
+	// cycle on a hot path; no caller in Go passes NULL.
+	if testcapiBuild && (v.IsNULL() || w.IsNULL()) {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_BadInternalCall(ts)
+		}
+		return NULL
+	}
 	if _Py_EnterRecursiveCallTstate(ts, " in comparison") != 0 {
 		return NULL
 	}
@@ -301,12 +309,6 @@ func pyObjectGetAttr(ts *ThreadState, tp *TypeObject, v Value, name *StrObject) 
 	return NULL
 }
 
-// PyObject_GetAttrStr returns getattr(v, name) for a name that is a str
-// object.
-func PyObject_GetAttrStr(ts *ThreadState, v Value, name *StrObject) Value {
-	return pyObjectGetAttr(ts, Py_TYPE(v), v, name)
-}
-
 // PyObject_GetAttrString returns getattr(v, name).
 func PyObject_GetAttrString(ts *ThreadState, v Value, name string) Value {
 	return pyObjectGetAttr(ts, Py_TYPE(v), v, PyUnicode_InternFromString(ts, name))
@@ -384,6 +386,14 @@ func PyObject_HasAttrWithError(ts *ThreadState, v Value, name Value) int {
 // PyObject_SetAttr sets (or, when value is NULL, deletes) the attribute
 // name of v.
 func PyObject_SetAttr(ts *ThreadState, v Value, name Value, value Value) int {
+	if value.IsNULL() && PyErr_Occurred(ts) != nil {
+		exc := PyErr_GetRaisedException(ts)
+		PyErr_SetString(ts, PyExc_SystemError,
+			"PyObject_SetAttr() must not be called with NULL value "+
+				"and an exception set")
+		_PyErr_ChainExceptions1(ts, exc)
+		return -1
+	}
 	tp := Py_TYPE(v)
 	if !PyUnicode_Check(name) {
 		PyErr_Format(ts, PyExc_TypeError,
@@ -418,6 +428,14 @@ func PyObject_SetAttr(ts *ThreadState, v Value, name Value, value Value) int {
 // PyObject_SetAttrString is PyObject_SetAttr with a name given as a Go
 // string.
 func PyObject_SetAttrString(ts *ThreadState, v Value, name string, value Value) int {
+	if value.IsNULL() && PyErr_Occurred(ts) != nil {
+		exc := PyErr_GetRaisedException(ts)
+		PyErr_SetString(ts, PyExc_SystemError,
+			"PyObject_SetAttrString() must not be called with NULL value "+
+				"and an exception set")
+		_PyErr_ChainExceptions1(ts, exc)
+		return -1
+	}
 	return PyObject_SetAttr(ts, v, PyUnicode_InternFromString(ts, name).value(), value)
 }
 
@@ -796,12 +814,13 @@ var (
 
 func init() {
 	_PyNone_Type = TypeObject{
-		TpName:  "NoneType",
-		TpRepr:  none_repr,
-		TpHash:  none_hash,
-		TpFlags: Py_TPFLAGS_DEFAULT | _Py_TPFLAGS_MATCH_SELF,
-		TpDoc:   "The type of the None singleton.",
-		TpNew:   none_new,
+		TpName:        "NoneType",
+		TpRepr:        none_repr,
+		TpHash:        none_hash,
+		TpFlags:       Py_TPFLAGS_DEFAULT,
+		TpRichcompare: _Py_BaseObject_RichCompare,
+		TpDoc:         "NoneType()\n--\n\nThe type of the None singleton.",
+		TpNew:         none_new,
 		PyNumberMethods: PyNumberMethods{
 			NbBool: none_bool,
 		},
@@ -810,7 +829,7 @@ func init() {
 		TpName:  "NotImplementedType",
 		TpRepr:  notimplemented_repr,
 		TpFlags: Py_TPFLAGS_DEFAULT,
-		TpDoc:   "The type of the NotImplemented singleton.",
+		TpDoc:   "NotImplementedType()\n--\n\nThe type of the NotImplemented singleton.",
 		TpMethods: []PyMethodDef{
 			{MlName: "__reduce__", MlMeth: notimplemented_reduce, MlFlags: METH_NOARGS},
 		},

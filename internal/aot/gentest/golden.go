@@ -26,12 +26,13 @@ import (
 	"github.com/i2y/orochi/internal/vm"
 )
 
-// The paths of the corpus and of the standard library, relative to this
-// package's directory, and of the generated file.
+// The paths of the corpus and of the standard library (stdlib/lib, the
+// sources of the library that orochi embeds), relative to this package's
+// directory, and of the generated file.
 const (
 	RootDir   = "../testdata"
 	CorpusDir = "gen"
-	LibDir    = "../../../third_party/cpython-src/Lib"
+	LibDir    = "../../../stdlib/lib"
 	Generated = "compiled/zz_generated.go"
 
 	// ProgramDir is the directory of the program corpus in RootDir, and
@@ -46,6 +47,10 @@ const (
 	// RandomModule is the module of the seeded random corpus, which may
 	// have rejected functions; the hand-written corpus is accepted in full.
 	RandomModule = "rand"
+
+	// SequencesModule is the module of the seeded random functions of lists
+	// and tuples.
+	SequencesModule = "randseq"
 )
 
 // Module is a module of the corpus.

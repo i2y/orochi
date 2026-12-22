@@ -60,6 +60,86 @@ for f in (lambda: eval('1'), lambda: exec('1'), lambda: compile('1', 'f', 'eval'
 `)
 }
 
+// TestSysAuditHookTracing compares which audit hooks a trace function and a
+// profile function see: those with a true __cantrace__.
+func TestSysAuditHookTracing(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+seen = []
+def tracer(frame, event, arg):
+    # Not the weakref callbacks of the import system, which run when a
+    # collection finds their locks.
+    if frame.f_globals is not globals():
+        return tracer
+    name = frame.f_code.co_name
+    if name != 'getter':
+        seen.append((event, name))
+    return tracer
+def profiler(frame, event, arg):
+    if frame.f_globals is globals() and not event.startswith('c_'):
+        seen.append((event, frame.f_code.co_name))
+class Hook:
+    __cantrace__ = True
+    def __call__(self, event, args):
+        inner(event)
+def inner(event):
+    if event == 'boom':
+        raise RuntimeError(event)
+def plain(event, args):
+    inner(event)
+def yes(event, args):
+    pass
+yes.__cantrace__ = True
+def no(event, args):
+    pass
+no.__cantrace__ = 0
+class BadBool:
+    def __bool__(self):
+        raise ValueError('no truth')
+class Bad:
+    on = False
+    @property
+    def __cantrace__(self):
+        return BadBool() if self.on else False
+    def __call__(self, event, args):
+        pass
+bad = Bad()
+hook = Hook()
+def arm(event, args):
+    # The trace function raises audit events itself (frame.f_code).
+    if event == 'break':
+        bad.on = True
+for h in (plain, yes, no, hook, arm, bad):
+    sys.addaudithook(h)
+def run(setter, function, event):
+    seen.clear()
+    setter(function)
+    try:
+        sys.audit(event, 1)
+    except Exception as e:
+        bad.on = False
+        setter(None)
+        print(type(e).__name__, e)
+    setter(None)
+    print(event, seen)
+for value in (True, False, 1, 0):
+    Hook.__cantrace__ = value
+    run(sys.settrace, tracer, 'event')
+    run(sys.setprofile, profiler, 'event')
+Hook.__cantrace__ = True
+run(sys.settrace, tracer, 'boom')
+run(sys.settrace, tracer, 'break')
+# Tracing goes on after a hook that raised.
+def f():
+    pass
+seen.clear()
+sys.settrace(tracer)
+f()
+sys.settrace(None)
+print(seen)
+`)
+}
+
 // TestSysAuditSourceLine compares the audit event of reading the line of the
 // source that a SyntaxError shows from the file that the caller names, and
 // what a hook that refuses it hides.

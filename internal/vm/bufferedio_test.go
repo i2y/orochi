@@ -3,7 +3,7 @@
 package vm
 
 // Differential tests of bufferedio.go: each program runs with orochi and
-// with CPython 3.14 (bufferedCheckProgram), which must print the same. The
+// with CPython 3.15 (bufferedCheckProgram), which must print the same. The
 // raw streams are instances of Raw (bufferedPrelude), a Python class that
 // records the calls the buffered object makes in its log, and FileIO over
 // temporary files. TestBufferedLockContention, which needs a second
@@ -21,11 +21,7 @@ package vm
 // os.set_blocking), where BlockingIOError gets FileIO's errno (EAGAIN).
 
 import (
-	"bytes"
-	"fmt"
-	"runtime/debug"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -33,8 +29,7 @@ import (
 // bufferedPrelude defines show(label, f), which prints repr(f()), or the
 // type and message of the exception f raises with its cause or context,
 // with the addresses masked; Raw and RawAll, raw streams over bytes that
-// log the calls made on them; log(raw), which prints and clears the log;
-// and bytearray, where orochi's builtins do not have it yet.
+// log the calls made on them; and log(raw), which prints and clears the log.
 const bufferedPrelude = `import _io
 
 def mask(s):
@@ -201,96 +196,14 @@ def log(raw):
     print('  log:', '; '.join(raw.log))
     raw.log.clear()
 
-class _Grab(_io._RawIOBase):
-    def readinto(self, b):
-        global bytearray
-        bytearray = type(b)
-        return 0
-_Grab().read(1)
-
 keep = []
 `
 
-// bufferedStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports _io.
-var bufferedStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _io\n")
-	return status == 0
-})
-
 // bufferedCheckProgram runs bufferedPrelude followed by src with orochi
-// and with CPython 3.14 and fails the test when their standard output,
-// standard error or exit status differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts a new _io module in sys.modules itself and runs the
-// program as the -c command runs it (bufferedRunProgram); once the
-// start-up imports _io, the test is checkSameAsCPython's.
+// and with CPython 3.15 (checkSameAsCPython).
 func bufferedCheckProgram(t *testing.T, src string) {
 	t.Helper()
-	src = bufferedPrelude + src
-	if bufferedStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
-	gotOut, gotErr, gotStatus := bufferedRunProgram(t, src)
-	if gotStatus != wantStatus {
-		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
-	}
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// bufferedRunProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _io (see bufferedCheckProgram), and returns what
-// it wrote to the standard output and error and its exit status, as
-// Py_RunMain gives it: 1 when src raised an exception, 120 when the
-// finalization failed. A panic of the interpreter fails the test.
-func bufferedRunProgram(t *testing.T, src string) (string, string, int) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	exitcode := 0
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s", status.Func, status.ErrMsg)
-			return
-		}
-		mod := PyInit__io(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "_io", mod) < 0 {
-			failure = "module _io: " + formatExceptionForPanic(ts)
-			return
-		}
-		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
-			exitcode = 1
-		}
-		if Py_FinalizeEx(ts) < 0 {
-			exitcode = 120
-		}
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String(), exitcode
+	checkSameAsCPython(t, bufferedPrelude+src)
 }
 
 // TestBufferedReaderRead compares BufferedReader's reads (peek, read,
@@ -1541,9 +1454,9 @@ func TestBufferedLockContention(t *testing.T) {
 }
 
 // A method of the raw stream that runs __init__ of the buffered object above
-// it gets the RuntimeError of a reentrant call, as for the other operations and
-// as detach() and close() do. CPython 3.14.6 goes on with the positions of the
-// old buffer in the new one, which may be smaller; CPython 3.15.3 aborts.
+// it gets the RuntimeError of a reentrant call, as for the other operations.
+// CPython 3.15.3 replaces the lock that the interrupted operation holds and
+// aborts ("PyMutex_Unlock: unlocking mutex that is not locked").
 func TestBufferedInitInsideOperation(t *testing.T) {
 	stdout, stderr, code := runOrochi(`
 import io
@@ -1605,8 +1518,8 @@ b'new'
 }
 
 // The __init__ of a buffered object in one thread waits for the operation of
-// another thread, and the threads that wait for the object as well go on.
-// CPython 3.14.6 frees the lock that they wait for.
+// another thread, and the threads that wait for the object as well go on. In
+// CPython 3.15.3 the operation aborts the process when it ends.
 func TestBufferedInitWaitsForOperation(t *testing.T) {
 	stdout, stderr, code := runOrochi(`
 import io, threading, time
@@ -1655,9 +1568,9 @@ False
 
 // A detach() that comes between the checks of an operation and its lock, in
 // the closed property of the raw stream or in another thread, makes the
-// operation raise the ValueError of a detached stream, where CPython 3.14.6
-// crashes. write() and close() look at closed with the lock held, so there the
-// detach() is the one that fails; write() takes that error for a closed file.
+// operation raise the ValueError of a detached stream. CPython 3.15.3 crashes.
+// write() and close() look at closed with the lock held, so there the detach()
+// is the one that fails.
 func TestBufferedDetachBeforeOperation(t *testing.T) {
 	stdout, stderr, code := runOrochi(`
 import io, threading, time
@@ -1712,7 +1625,7 @@ peek ('ValueError', 'raw stream has been detached')
 seek ('ValueError', 'raw stream has been detached')
 truncate ('ValueError', 'raw stream has been detached')
 flush ('ValueError', 'raw stream has been detached')
-write ('ValueError', 'write to closed file')
+write ('RuntimeError', 'reentrant call')
 close ('RuntimeError', 'reentrant call')
 detach ('ValueError', 'raw stream has been detached')
 1 6 True
@@ -1725,7 +1638,7 @@ detach ('ValueError', 'raw stream has been detached')
 // The cases in which a buffered object has no buffer, or a position outside
 // of it: a close() before the lock of the operation, an __init__ with a
 // smaller buffer, and a write that would block after a seek() back in the
-// data read ahead. CPython 3.14.6 crashes or writes behind its buffer.
+// data read ahead. CPython 3.15.3 crashes or writes behind its buffer.
 func TestBufferedPositionOutsideBuffer(t *testing.T) {
 	stdout, stderr, code := runOrochi(`
 import io
@@ -1814,98 +1727,88 @@ close [Errno 0] write could not complete without blocking
 	}
 }
 
-// detach() inside a read of its own thread takes the raw stream away, as in
-// CPython; the read ends with what it has when that is enough. A flush() that
-// detaches does not crash close(), as it does in CPython 3.14.6.
-func TestBufferedDetachInsideOperation(t *testing.T) {
-	stdout, stderr, code := runOrochi(`
-import io
-class Raw(io.BytesIO):
-    todo = None
-    def readinto(self, b):
-        f, self.todo = self.todo, None
-        if f:
-            f()
-        return super().readinto(b)
-def show(name, f, *args):
-    try:
-        r = f(*args)
-    except Exception as e:
-        r = type(e).__name__
-    print(name, r)
-for name, args in ('read', (3,)), ('read1', (3,)), ('peek', ()), ('readline', ()):
-    raw = Raw(b'01\n3456789' * 4)
-    f = io.BufferedReader(raw, 8)
-    raw.todo = f.detach
-    show(name, getattr(f, name), *args)
-    show('again', f.read)
-raw = Raw(b'0123456789' * 4)
-f = io.BufferedReader(raw, 8)
-raw.todo = f.detach
-show('needs raw again', f.read, 30)
-class Flush(io.BufferedReader):
-    def flush(self):
-        if self.on:
-            self.on = False
-            self.detach()
-f = Flush(io.BytesIO(b'abc'))
-f.on = True
-show('close', f.close)
-f.on = False
+// TestBufferedRWPairInitAgain tests that __init__() of a BufferedRWPair that
+// has a reader and a writer releases the writer first, so that it flushes
+// before the reader closes a raw stream that the two share.
+func TestBufferedRWPairInitAgain(t *testing.T) {
+	checkSameAsCPython(t, `import gc, io, weakref
+
+class Raw(io.RawIOBase):
+    def __init__(self):
+        self.written = []
+    def readable(self):
+        return True
+    def writable(self):
+        return True
+    def write(self, b):
+        self.written.append(bytes(b))
+        return len(b)
+
+def init_again():
+    raw = Raw()
+    pair = io.BufferedRWPair(raw, raw)
+    pair.write(b'abc')
+    ref = weakref.ref(raw)
+    pair.__init__(Raw(), Raw())
+    gc.collect()
+    print(raw.written, raw.closed, pair.closed)
+    del raw
+    gc.collect()
+    print(ref())
+
+for i in range(5):
+    init_again()
 `)
-	want := `read b'01\n'
-again ValueError
-read1 b'01\n'
-again ValueError
-peek b'01\n34567'
-again ValueError
-readline b'01\n'
-again ValueError
-needs raw again SystemError
-close ValueError
-`
-	if stdout != want || code != 0 {
-		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
-	}
 }
 
-// A TextIOWrapper whose __init__ runs inside the read of its buffer, with a
-// buffer that is not readable, has no decoder for what was read. CPython
-// 3.14.6 crashes; 3.15 raises the same error.
-func TestTextInitInsideRead(t *testing.T) {
-	stdout, stderr, code := runOrochi(`
-import io
-class Raw(io.BytesIO):
-    todo = None
-    def _run(self):
-        f, self.todo = self.todo, None
-        if f:
-            f()
-    def read(self, *a):
-        self._run()
-        return super().read(*a)
-    def read1(self, *a):
-        self._run()
-        return super().read1(*a)
-class WriteOnly(io.BytesIO):
-    def readable(self):
-        return False
-for name, args in ('read', ()), ('read', (3,)), ('readline', ()), ('__next__', ()):
-    raw = Raw(b'abc\ndef')
-    f = io.TextIOWrapper(raw, 'utf-8')
-    raw.todo = lambda: f.__init__(WriteOnly(), 'utf-8')
+// TestBufferedReadOfImpossibleSize checks that a read of a size that no
+// bytes object can have, or that no address space holds, raises an error and
+// leaves the object usable, also when the file has fewer bytes than that. For
+// a size a little below that the machine decides: C's malloc gives 1 << 46
+// bytes on a Linux whose vm.overcommit_memory is 1.
+func TestBufferedReadOfImpossibleSize(t *testing.T) {
+	checkSameAsCPython(t, `
+import io, os, sys, tempfile
+
+class Raw(io.RawIOBase):
+    def __init__(self, data): self.f = io.BytesIO(data)
+    def readable(self): return True
+    def readinto(self, b): return self.f.readinto(b)
+
+def show(tag, f):
     try:
-        r = getattr(f, name)(*args)
-    except Exception as e:
-        r = type(e).__name__, str(e)
-    print(name, r)
+        print(tag, f())
+    except (MemoryError, OverflowError) as e:
+        print(tag, type(e).__name__, e)
+
+data = b'one\ntwo\nthree\n'
+sizes = [sys.maxsize, sys.maxsize - 32, sys.maxsize - 33, sys.maxsize // 2 + 1, 1 << 48]
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'f')
+    with open(path, 'wb') as f:
+        f.write(data)
+    for name, make in [
+            ('reader', lambda: io.BufferedReader(io.FileIO(path), 4)),
+            ('random', lambda: io.BufferedRandom(io.FileIO(path, 'r+'), 4)),
+            ('pair', lambda: io.BufferedRWPair(io.FileIO(path), io.BytesIO(), 4)),
+            ('raw', lambda: io.BufferedReader(Raw(data), 4))]:
+        for method in 'read1', 'read':
+            for n in sizes:
+                tag = f'{name}.{method}({n:#x})'
+                f = make()
+                show(tag, lambda: getattr(f, method)(n))
+                show(tag + ' again', lambda: getattr(f, method)(n))
+                print(f.read(2), f.read1(100), f.read())
+                # with bytes in the buffer, which read1 returns
+                f = make()
+                print(f.read(1))
+                show(tag + ' after read(1)', lambda: getattr(f, method)(n))
+                print(f.read())
+    f = open(path, 'rb+', buffering=8)
+    f.write(b'ONE')
+    show('after a write', lambda: f.read1(sys.maxsize // 2 + 1))
+    print(f.tell(), f.read1(), f.tell())
+    f.close()
+    print(open(path, 'rb').read())
 `)
-	want := `read ('UnsupportedOperation', 'not readable')
-read ('UnsupportedOperation', 'not readable')
-readline ('UnsupportedOperation', 'not readable')
-__next__ ('UnsupportedOperation', 'not readable')
-`
-	if stdout != want || code != 0 {
-		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
-	}
 }

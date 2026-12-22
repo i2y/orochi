@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// decodeAll feeds input in pieces of the given size and drains with an output
+// decodeNoPanic feeds input in pieces of the given size and drains with an output
 // buffer of the given size. It reports a panic as a test failure.
 func decodeNoPanic(t *testing.T, what string, init func(*Stream) Ret, input []byte, inStep, outSize int) (out []byte, ret Ret) {
 	t.Helper()

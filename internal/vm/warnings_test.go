@@ -1,19 +1,18 @@
 package vm
 
 // Tests of warnings.go: the warnings C API and the _warnings module,
-// compared with CPython 3.14.
+// compared with CPython 3.15.
 //
 // CPython shows a warning with the warnings module of the standard library
-// (warnings._showwarnmsg), which orochi cannot import yet (there is no
-// importlib): orochi shows warnings with show_warning, the fallback in C
-// that CPython takes when the warnings module cannot be imported. So the
-// CPython side of these tests runs with sys.modules['warnings'] = None,
-// which makes CPython take the same fallback, and calls _warnings, the
-// module in C, directly. Its calls run in Python frames, while the orochi
-// side calls from Go, where no Python code runs: so the CPython side passes
-// stack levels that go past all of its frames (100), and on both sides a
-// warning raised that way is attributed to "<sys>" line 0, in the module
-// sys, with the registry sys.__warningregistry__ (setup_context).
+// (warnings._showwarnmsg), and with show_warning, in C, when that cannot be
+// imported. These tests are of show_warning: their thread states have no
+// importlib, the CPython side runs with sys.modules['warnings'] = None, and
+// both call _warnings, the module in C, directly. The calls of CPython run
+// in Python frames, while the orochi side calls from Go, where no Python
+// code runs: so the CPython side passes stack levels that go past all of its
+// frames (100), and on both sides a warning raised that way is attributed to
+// "<sys>" line 0, in the module sys, with the registry
+// sys.__warningregistry__ (setup_context).
 
 import (
 	"encoding/hex"
@@ -306,28 +305,40 @@ def step(f):
 // test where their results or what they wrote to sys.stderr differ.
 func runWarnSteps(t *testing.T, steps []warnStep) {
 	t.Helper()
+	runWarnStepsAs(t, steps, runCPython)
+}
+
+// runWarnStepsAs is runWarnSteps with the oracle of run, for the steps
+// whose behavior 3.15 changed.
+func runWarnStepsAs(t *testing.T, steps []warnStep, run func(testing.TB, string) string) {
+	t.Helper()
 	var src strings.Builder
 	src.WriteString(warnPrelude)
 	for _, s := range steps {
 		src.WriteString("step(lambda: (" + s.py + "))\n")
 	}
-	out := runCPython(t, src.String())
+	out := run(t, src.String())
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if len(lines) != len(steps) {
 		t.Fatalf("CPython printed %d lines for %d steps:\n%s", len(lines), len(steps), out)
 	}
+	decode := func(line string) (string, string, bool) {
+		fields := strings.Split(line, " ")
+		if len(fields) != 2 {
+			return "", "", false
+		}
+		r, err1 := hex.DecodeString(fields[0])
+		e, err2 := hex.DecodeString(fields[1])
+		if err1 != nil || err2 != nil {
+			return "", "", false
+		}
+		return string(r), string(e), true
+	}
 
 	w := newWarnTest(t)
 	for i, s := range steps {
-		var wantRes, wantErr string
-		if fields := strings.Split(lines[i], " "); len(fields) == 2 {
-			r, err1 := hex.DecodeString(fields[0])
-			e, err2 := hex.DecodeString(fields[1])
-			if err1 != nil || err2 != nil {
-				t.Fatalf("step %d: bad line from CPython: %q", i, lines[i])
-			}
-			wantRes, wantErr = string(r), string(e)
-		} else {
+		wantRes, wantErr, ok := decode(lines[i])
+		if !ok {
 			t.Fatalf("step %d: bad line from CPython: %q", i, lines[i])
 		}
 
@@ -612,7 +623,7 @@ func TestWarningsModule(t *testing.T) {
 			func(w *warnTest) string {
 				var names []string
 				d := PyModule_GetDict(w.ts, w.mod)
-				for _, k := range asList(PyDict_Keys(d)).ObItem {
+				for _, k := range asList(PyDict_Keys(w.ts, d)).ObItem {
 					if name := asStr(k).goString(); !strings.HasPrefix(name, "__") {
 						names = append(names, name)
 					}
@@ -674,8 +685,6 @@ func TestWarningsModule(t *testing.T) {
 			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1 << 31)})},
 		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, registry=5)",
 			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1)}, warnKwarg{"registry", MakeInt(5)})},
-		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, module_globals=5)",
-			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1)}, warnKwarg{"module_globals", MakeInt(5)})},
 		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, None)",
 			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1), none})},
 		{"_warnings.warn_explicit('dep', DeprecationWarning, 'f.py', 1, '__main__')",
@@ -704,6 +713,14 @@ func TestWarningsModule(t *testing.T) {
 		{"_warnings._acquire_lock(1)", call("_acquire_lock", []arg{i(1)})},
 	}
 	runWarnSteps(t, steps)
+
+	// The module_globals validation of 3.15: the type error names "a dict
+	// or a frozendict".
+	steps315 := []warnStep{
+		{"_warnings.warn_explicit('m', UserWarning, 'f.py', 1, module_globals=5)",
+			call("warn_explicit", []arg{s("m"), c(&PyExc_UserWarning), s("f.py"), i(1)}, warnKwarg{"module_globals", MakeInt(5)})},
+	}
+	runWarnStepsAs(t, steps315, runCPython)
 }
 
 // TestWarningsShowwarnmsg puts a module named warnings in sys.modules, as
@@ -1001,7 +1018,8 @@ func TestWarningsContext(t *testing.T) {
 // TestWarningsSourceLine checks the line of the source file that
 // show_warning writes under a warning (with _Py_DisplaySourceLine): without
 // its indentation, from a file with a coding cookie, and none for lines that
-// the file does not have or for a directory.
+// the file does not have or for a directory. show_warning reads the file with
+// the module io, so the program runs in an interpreter with the import system.
 func TestWarningsSourceLine(t *testing.T) {
 	dir := t.TempDir()
 	mod := filepath.Join(dir, "mod.py")
@@ -1012,31 +1030,25 @@ func TestWarningsSourceLine(t *testing.T) {
 	if err := os.WriteFile(latin, []byte("# -*- coding: latin-1 -*-\nx = \"\xe9t\xe9\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var steps []warnStep
+	var src strings.Builder
+	src.WriteString(warnPrelude)
 	add := func(text, filename string, lineno int) {
-		steps = append(steps, warnStep{
-			fmt.Sprintf("_warnings.warn_explicit(%q, UserWarning, %q, %d)", text, filename, lineno),
-			func(w *warnTest) string {
-				return w.result(w.warnExplicit(text, PyExc_UserWarning, filename, lineno))
-			},
-		})
+		fmt.Fprintf(&src, "step(lambda: _warnings.warn_explicit(%q, UserWarning, %q, %d))\n", text, filename, lineno)
 	}
 	for _, n := range []int{1, 2, 3, 4, 5, 6, 0, -1} {
 		add(fmt.Sprintf("m%d", n), mod, n)
 	}
 	add("lat", latin, 2)
 	add("dir", dir, 1)
-	runWarnSteps(t, steps)
+	checkSameAsCPython(t, src.String())
 }
 
 // TestWarningsLoaderSource checks the source lines that warn_explicit
 // gets from the loader of module_globals (get_source_line, through
 // importlib._bootstrap_external._bless_my_loader), and its errors, against
-// CPython's. It runs in an interpreter whose import system has the
-// importers of the file system (newImportTest), as get_source_line needs
-// importlib; it is skipped while that cannot be set up.
+// CPython's.
 func TestWarningsLoaderSource(t *testing.T) {
-	checkImportProgram(t, true, `import sys
+	checkSameAsCPython(t, `import sys
 sys.modules['warnings'] = None
 import _warnings
 class Loader:
@@ -1068,7 +1080,6 @@ show(lambda: _warnings.warn_explicit('no get_source', UserWarning, 'fake.py', 1,
                                      module_globals={'__name__': 'n', '__loader__': n, '__spec__': Spec(n)}))
 show(lambda: _warnings.warn_explicit('spec None', UserWarning, 'fake.py', 1,
                                      module_globals={'__name__': 'n', '__spec__': None}))
-show(lambda: _warnings.warn_explicit('not a dict', UserWarning, 'fake.py', 1, module_globals=5))
 `)
 }
 
@@ -1236,11 +1247,9 @@ for action in 'always', 'error':
 // levels go through frames (internal frames of importlib, frames skipped by
 // skip_file_prefixes, levels past all frames), with registries and modules
 // from the globals of frames, and compares what the program writes with
-// CPython's. It runs in an interpreter whose import system has the
-// importers of built-in modules (newImportTest), so that the program can
-// import _warnings; it is skipped while that cannot be set up.
+// CPython's.
 func TestWarningsFrames(t *testing.T) {
-	checkImportProgram(t, false, `import sys
+	checkSameAsCPython(t, `import sys
 sys.modules['warnings'] = None
 import _warnings
 def f(level):
@@ -1348,5 +1357,33 @@ t('for (' + 'a,' * 256 + ' *d) in x: pass')
 t('[0 for (' + 'a,' * 256 + ' *d) in x]')
 for src in ["'\\N{}'", "'\\N{'", "'\\N'", "'\\N{zz}'", "'\\Nx'", "'ab\\N{}cd'", "u'''\\N{}'''", "'\\N{LATIN SMALL LETTER A}'"]:
     t(src)
+`)
+}
+
+// TestWarningsLoaderSource315 is the module_globals validation of
+// warn_explicit of 3.15 in the loader-source setting: the type error names
+// "a dict or a frozendict", and a frozendict is a valid module_globals.
+func TestWarningsLoaderSource315(t *testing.T) {
+	checkSameAsCPython(t, `import sys
+sys.modules['warnings'] = None
+import _warnings
+class Loader:
+    def get_source(self, name):
+        print('get_source', name)
+        return 'line one\n \t  line two  \nline three\n'
+class Spec:
+    def __init__(self, loader):
+        self.loader = loader
+def show(f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(type(e).__name__, e)
+    else:
+        print('->', r)
+g = {'__name__': 'fake', '__loader__': Loader(), '__spec__': None}
+g['__spec__'] = Spec(g['__loader__'])
+show(lambda: _warnings.warn_explicit('not a dict', UserWarning, 'fake.py', 1, module_globals=5))
+show(lambda: _warnings.warn_explicit('with source', UserWarning, 'fake.py', 2, module_globals=frozendict(g)))
 `)
 }

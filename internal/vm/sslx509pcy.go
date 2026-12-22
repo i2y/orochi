@@ -410,7 +410,7 @@ func sslPolicyDataNew(policy *sslPolicyInfo, cid []byte, crit bool) *sslPolicyDa
 	return ret
 }
 
-// policyCacheCreate is policy_cache_create.
+// sslPolicyCacheCreate is policy_cache_create.
 func sslPolicyCacheCreate(x *sslX509, policies []sslPolicyInfo, crit bool) int {
 	cache := x.policyCache
 	ret := 0

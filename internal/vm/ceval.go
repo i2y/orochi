@@ -1,5 +1,5 @@
 // Translates parts of Python/ceval.c and Include/internal/pycore_ceval.h
-// of CPython 3.14.6: the recursion checks and the evaluation helpers that
+// of CPython 3.15.3: the recursion checks and the evaluation helpers that
 // the object model uses.
 
 package vm
@@ -7,7 +7,7 @@ package vm
 // _Py_EnterRecursiveCallTstate counts a call of Go code that can recurse
 // (repr of nested containers, comparisons, calls through slots) and raises
 // RecursionError when too many are running; _Py_LeaveRecursiveCallTstate
-// undoes the count. orochi: CPython 3.14 compares the machine stack
+// undoes the count. orochi: CPython compares the machine stack
 // pointer with the stack's limits; goroutine stacks grow until Go aborts
 // the program, so a count of the recursing calls stands in for the stack
 // depth, as CPython 3.12's c_recursion_remaining did (with its message).
@@ -135,29 +135,45 @@ func Py_FatalError(msg string) {
 	panic("Fatal Python error: " + msg)
 }
 
+// PyThreadState_EnterTracing suspends the events of the thread (the trace and
+// profile functions and the callbacks of sys.monitoring) until
+// PyThreadState_LeaveTracing.
+func PyThreadState_EnterTracing(ts *ThreadState) { ts.tracing++ }
+
+// PyThreadState_LeaveTracing ends what PyThreadState_EnterTracing began.
+func PyThreadState_LeaveTracing(ts *ThreadState) { ts.tracing-- }
+
+// _PyEval_CallTracing calls fn(*args) with the events of the thread enabled.
+func _PyEval_CallTracing(ts *ThreadState, fn, args Value) Value {
+	// Save and disable tracing
+	saveTracing := ts.tracing
+	ts.tracing = 0
+	// Call the tracing function...
+	result := PyObject_Call(ts, fn, asTuple(args), nil)
+	// Restore tracing
+	ts.tracing = saveTracing
+	return result
+}
+
 // _PyEval_SliceIndex stores the index v (None leaves *pi as it is) in *pi,
 // clipped to the int range. It returns false with an exception set when v
-// is not an index.
+// is not an index. CPython 3.15 shares _PyEval_SliceIndexNotNone's error,
+// without "or None".
 func _PyEval_SliceIndex(ts *ThreadState, v Value, pi *int) bool {
-	if !Is(v, Py_None) {
-		var x int
-		if v.isSmallInt() {
-			*pi = int(v.smallInt())
-			return true
-		}
-		if _PyIndex_Check(v) {
-			x = PyNumber_AsSsize_t(ts, v, nil)
-			if x == -1 && PyErr_Occurred(ts) != nil {
-				return false
-			}
-		} else {
-			PyErr_SetString(ts, PyExc_TypeError,
-				"slice indices must be integers or None or have an __index__ method")
-			return false
-		}
-		*pi = x
+	// orochi: an int held in a value is taken here, small enough to inline.
+	if v.O == smallIntObject {
+		*pi = int(v.N)
+		return true
 	}
-	return true
+	return sliceIndexOrNone(ts, v, pi)
+}
+
+// sliceIndexOrNone is _PyEval_SliceIndex without its shortcut.
+func sliceIndexOrNone(ts *ThreadState, v Value, pi *int) bool {
+	if Is(v, Py_None) {
+		return true
+	}
+	return _PyEval_SliceIndexNotNone(ts, v, pi)
 }
 
 // _PyEval_SliceIndexNotNone is _PyEval_SliceIndex for a v that may not be
@@ -273,7 +289,7 @@ func _PyEval_GetBuiltin(ts *ThreadState, name *StrObject) Value {
 // exception only on error).
 func get_globals_builtins(ts *ThreadState, globals Value) Value {
 	var builtins Value
-	if PyDict_Check(globals) {
+	if PyAnyDict_Check(globals) {
 		if PyDict_GetItemRef(ts, globals, _Py_ID.__builtins__.value(), &builtins) < 0 {
 			return NULL
 		}
@@ -293,6 +309,10 @@ func set_globals_builtins(ts *ThreadState, globals, builtins Value) int {
 		}
 	} else {
 		if PyObject_SetItem(ts, globals, _Py_ID.__builtins__.value(), builtins) < 0 {
+			if PyFrozenDict_Check(globals) {
+				PyErr_SetString(ts, PyExc_TypeError,
+					"cannot assign __builtins__ to frozendict globals")
+			}
 			return -1
 		}
 	}

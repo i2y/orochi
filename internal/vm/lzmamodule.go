@@ -1,4 +1,4 @@
-// Translates Modules/_lzmamodule.c of CPython 3.14.6 with
+// Translates Modules/_lzmamodule.c of CPython 3.15.3 with
 // Modules/clinic/_lzmamodule.c.h: the built-in module _lzma
 // (LZMACompressor, LZMADecompressor, is_check_supported,
 // _encode_filter_properties, _decode_filter_properties, LZMAError and the
@@ -884,8 +884,13 @@ const lzmaDecompressor_doc = "LZMADecompressor(format=FORMAT_AUTO, memlimit=None
 	"\n" +
 	"For one-shot decompression, use the decompress() function instead."
 
+var lzmaDecompressor_parser = _PyArg_Parser{
+	keywords: []string{"format", "memlimit", "filters"},
+	fname:    "LZMADecompressor",
+}
+
 func lzmaDecompressorNew(ts *ThreadState, cls *TypeObject, args *TupleObject, kwargs *DictObject) Value {
-	argNames := []string{"format", "memlimit", "filters"}
+	var argsbuf [3]Value
 	format := LZMA_FORMAT_AUTO
 	memlimitObj := Py_None
 	filterspecs := Py_None
@@ -896,10 +901,28 @@ func lzmaDecompressorNew(ts *ThreadState, cls *TypeObject, args *TupleObject, kw
 		return NULL
 	}
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"|iOO:LZMADecompressor", argNames,
-		&format, &memlimitObj, &filterspecs) {
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil, &lzmaDecompressor_parser,
+		/*minpos*/ 0 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
 		return NULL
+	}
+	arg := func(i int) Value {
+		if i < len(fastargs) {
+			return fastargs[i]
+		}
+		return NULL
+	}
+	if a := arg(0); !a.IsNULL() {
+		format = PyLong_AsInt(ts, a)
+		if format == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+	}
+	if a := arg(1); !a.IsNULL() {
+		memlimitObj = a
+	}
+	if a := arg(2); !a.IsNULL() {
+		filterspecs = a
 	}
 
 	if !Is(memlimitObj, Py_None) {
@@ -979,16 +1002,21 @@ var lzmaDecompressorMembers = []PyMemberDef{
 	{Name: "needs_input", Get: func(ts *ThreadState, obj Value) Value {
 		return PyBool_FromLong(lzmaDecompressor_CAST(obj).needsInput != 0)
 	}, Flags: Py_READONLY, ReadOnly: true, Doc: "True if more input is needed before more decompressed data can be produced."},
-	{Name: "unused_data", Get: func(ts *ThreadState, obj Value) Value {
-		v := lzmaDecompressor_CAST(obj).unusedData
-		if v.IsNULL() {
-			PyErr_Format(ts, PyExc_AttributeError,
-				"'%.200s' object has no attribute '%s'",
-				Py_TYPE(obj).TpName, "unused_data")
-			return NULL
-		}
-		return v
-	}, Flags: Py_READONLY, ReadOnly: true, Doc: "Data found after the end of the compressed stream."},
+}
+
+// lzmaDecompressor_unused_data_get is Decompressor_unused_data_get of 3.15:
+// empty bytes before the stream ends, the data after it once it does.
+func lzmaDecompressor_unused_data_get(ts *ThreadState, obj Value, closure any) Value {
+	self := lzmaDecompressor_CAST(obj)
+	if self.eof == 0 {
+		return bytes_get_empty() // Py_GetConstant(Py_CONSTANT_EMPTY_BYTES)
+	}
+	return self.unusedData
+}
+
+var lzmaDecompressorGetset = []PyGetSetDef{
+	{Name: "unused_data", Get: lzmaDecompressor_unused_data_get,
+		Doc: "Data found after the end of the compressed stream."},
 }
 
 /* Filter specifier construction. */
@@ -1224,7 +1252,8 @@ var lzmaCompressorType, lzmaDecompressorType TypeObject
 func init() {
 	lzmaCompressorType = TypeObject{
 		TpName:      "_lzma.LZMACompressor",
-		TpBasicsize: 192,
+		specSlots:   true,
+		TpBasicsize: 184, // sizeof(LZMACompressor)
 		TpMethods:   lzmaCompressorMethods,
 		TpNew:       lzmaCompressorNew,
 		TpDoc:       lzmaCompressor_doc,
@@ -1233,9 +1262,11 @@ func init() {
 	}
 	lzmaDecompressorType = TypeObject{
 		TpName:      "_lzma.LZMADecompressor",
+		specSlots:   true,
 		TpBasicsize: 224,
 		TpMethods:   lzmaDecompressorMethods,
 		TpMembers:   lzmaDecompressorMembers,
+		TpGetset:    lzmaDecompressorGetset,
 		TpNew:       lzmaDecompressorNew,
 		TpDoc:       lzmaDecompressor_doc,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE,

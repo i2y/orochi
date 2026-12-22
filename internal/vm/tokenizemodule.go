@@ -1,22 +1,20 @@
 // Translates Python/Python-tokenize.c and
-// Python/clinic/Python-tokenize.c.h of CPython 3.14.6: the _tokenize
+// Python/clinic/Python-tokenize.c.h of CPython 3.15.3: the _tokenize
 // module, whose TokenizerIter the tokenize module of the standard library
 // runs over the readline of a source.
 //
 // orochi: how this differs from CPython:
 //   - TokenizerIter is a static type, shared by all interpreters
-//     (registerStaticType), with CPython's name, slots and flags (without
-//     Py_TPFLAGS_HEAPTYPE) and its size for __basicsize__. CPython 3.14
-//     makes it a heap type per module object with PyType_FromModuleAndSpec,
-//     which orochi does not have yet. So its __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE (and have the flags that PyType_Ready gives
-//     static types), __module__ is not in its __dict__, and every _tokenize
-//     module object has the same type. The module state (tokenize_state)
-//     holds the type, which is the same for every module object, so every
-//     module object holds the package's state, tokenize_static_state, as in
-//     itertoolsmodule.go. The module's traverse, clear and free functions
-//     and tokenizeriter_dealloc, which release references, are not
-//     translated.
+//     (registerStaticType), with CPython's name, slots and flags and its size
+//     for __basicsize__. CPython makes it a heap type per module object
+//     with PyType_FromModuleAndSpec. It stands for that heap type (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of a heap type, but every _tokenize module object has the
+//     same type. The module state (tokenize_state) holds the type, which is
+//     the same for every module object, so every module object holds the
+//     package's state, tokenize_static_state, as in itertoolsmodule.go. The
+//     module's traverse, clear and free functions and tokenizeriter_dealloc,
+//     which release references, are not translated.
 //   - The tokenizer half of the iterator is internal/tokenizer's Iter
 //     (iter.go): the tok_state of tokenizeriterobject, its fields done,
 //     last_lineno, last_end_lineno and byte_col_offset_diff, and the part of
@@ -483,6 +481,7 @@ exit:
 func init() {
 	tokenizeriter_type = TypeObject{
 		TpName:      "_tokenize.TokenizerIter",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(tokenizeriterobject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE,

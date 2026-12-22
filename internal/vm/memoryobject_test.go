@@ -1,7 +1,7 @@
 package vm
 
 // Tests of memoryobject.go: Python programs that use memoryview run with
-// orochi and with CPython 3.14, whose outputs must be the same, and tests
+// orochi and with CPython 3.15, whose outputs must be the same, and tests
 // of the C API that no Python code reaches.
 
 import (
@@ -9,29 +9,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"testing"
 	"unsafe"
 )
-
-// memoryviewtest_writable is _memoryviewtest.writable(n): a writable
-// memoryview of n zero bytes (PyMemoryView_FromMemory). The programs run
-// with CPython use memoryview(bytearray(n)), which orochi cannot make
-// before it has bytearray.
-func memoryviewtest_writable(ts *ThreadState, module Value, arg Value) Value {
-	n := PyLong_AsSsize_t(ts, arg)
-	if n == -1 && PyErr_Occurred(ts) != nil {
-		return NULL
-	}
-	if n < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "negative size")
-		return NULL
-	}
-	return PyMemoryView_FromMemory(ts, make([]byte, n), PyBUF_WRITE)
-}
 
 // memoryviewtest_get_contiguous is _testbuffer.get_contiguous(obj,
 // buffertype, order) of CPython's Modules/_testbuffer.c, with its checks
@@ -110,7 +92,6 @@ func memoryviewtest_from_format(ts *ThreadState, module Value, args []Value) Val
 var memoryviewtestmodule = PyModuleDef{
 	MName: "_memoryviewtest",
 	MMethods: []PyMethodDef{
-		{MlName: "writable", MlMeth: methO(memoryviewtest_writable), MlFlags: METH_O},
 		{MlName: "get_contiguous", MlMeth: methFastcall(memoryviewtest_get_contiguous), MlFlags: METH_FASTCALL},
 		{MlName: "from_format", MlMeth: methFastcall(memoryviewtest_from_format), MlFlags: METH_FASTCALL},
 	},
@@ -124,25 +105,12 @@ var memoryviewtestmodule = PyModuleDef{
 }
 
 // runMemoryviewProgram runs src in the __main__ module of a new
-// interpreter and returns what it wrote to the standard output and error.
-// A panic of the interpreter fails the test.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. The interpreter is started as the start-up does, and the
-// modules that the programs import are put in sys.modules: _weakref,
-// copyreg (which object.__reduce_ex__ imports, run from CPython's
-// Lib/copyreg.py) and _memoryviewtest, which only these tests have. The
-// struct module, which memoryview's comparisons of different formats
-// import, is left out: those comparisons are known differences until the
-// start-up imports it.
+// interpreter, whose sys.modules has _memoryviewtest, and returns what it
+// wrote to the standard output and error. A panic of the interpreter fails
+// the test.
 func runMemoryviewProgram(t *testing.T, src string) (string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	copyreg, err := os.ReadFile(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "copyreg.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var failure string
 	func() {
 		defer func() {
@@ -161,31 +129,16 @@ func runMemoryviewProgram(t *testing.T, src string) (string, string) {
 			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
 			return
 		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{
-			{"_weakref", PyInit__weakref},
-			{"_memoryviewtest", func(ts *ThreadState) Value { return PyModule_FromDef(ts, &memoryviewtestmodule) }},
-		} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
-		}
-		mod := PyImport_AddModuleRef(ts, "copyreg")
-		if mod.IsNULL() {
-			failure = "copyreg: " + formatExceptionForPanic(ts)
+		mod := PyModule_FromDef(ts, &memoryviewtestmodule)
+		if mod.IsNULL() || _PyImport_SetModuleString(ts, "_memoryviewtest", mod) < 0 {
+			failure = "_memoryviewtest: " + formatExceptionForPanic(ts)
 			return
 		}
-		d := PyModule_GetDict(ts, mod)
-		if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
-			PyRun_StringFlags(ts, copyreg, Py_file_input, d, d, nil).IsNULL() {
-			failure = "copyreg: " + formatExceptionForPanic(ts)
-			return
+		// As the -c command runs it: named <string>, with its source in
+		// linecache for the tracebacks.
+		if res := _PyRun_SimpleString(ts, []byte(src), PyUnicode_FromString("<string>"), nil); res.IsNULL() {
+			PyErr_Print(ts)
 		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
 		Py_FinalizeEx(ts)
 	}()
 	if failure != "" {
@@ -194,29 +147,30 @@ func runMemoryviewProgram(t *testing.T, src string) (string, string) {
 	return stdout.String(), stderr.String()
 }
 
-// memoryviewPrelude defines what the programs use: writable(n),
-// get_contiguous(obj, buffertype, order) and from_format(data, fmt,
-// itemsize[, writable]) (see the functions of _memoryviewtest; CPython's
-// runs make them with bytearray and _testbuffer), getbuffer(obj, flags),
+// memoryviewPrelude defines what the programs use: writable(n), a writable
+// memoryview of n zero bytes, get_contiguous(obj, buffertype, order) and
+// from_format(data, fmt, itemsize[, writable]) (see the functions of
+// _memoryviewtest; CPython's runs make them with _testbuffer), getbuffer(obj, flags),
 // which is obj.__buffer__(flags), show(label, f), which prints repr(f()) or the type and
 // message of the exception f raises with the addresses in reprs masked
 // (" at 0x?"), info(label, m), which shows the attributes of the
 // memoryview m, and Idx, whose __index__ returns 7.
 const memoryviewPrelude = `try:
-    from _memoryviewtest import writable, get_contiguous, from_format
+    from _memoryviewtest import get_contiguous, from_format
     from _memoryviewtest import PyBUF_READ, PyBUF_WRITE
 except ImportError:
     import struct
     from _testbuffer import get_contiguous, ndarray, ND_WRITABLE
     from _testbuffer import PyBUF_READ, PyBUF_WRITE
-    def writable(n):
-        return memoryview(bytearray(n))
     def from_format(data, fmt, itemsize, writable=False):
         items = [struct.unpack(fmt, data[i:i + itemsize])
                  for i in range(0, len(data), itemsize)]
         items = [x[0] if len(x) == 1 else x for x in items]
         return memoryview(ndarray(items, shape=[len(items)], format=fmt,
                                   flags=ND_WRITABLE if writable else 0))
+
+def writable(n):
+    return memoryview(bytearray(n))
 
 def getbuffer(obj, flags):
     return obj.__buffer__(flags)
@@ -1297,15 +1251,6 @@ class E:
         raise KeyError('k')
 show('raises', lambda: memoryview(E()))
 show('raises bytes', lambda: bytes(E()))
-class W:
-    def __buffer__(self, flags):
-        return memoryview(b'w')
-    def __release_buffer__(self, view):
-        raise KeyError('release')
-mw = memoryview(W())
-print(mw.tolist())
-mw.release()
-print('after release error', mask(repr(mw)))
 class F:
     def __buffer__(self, flags):
         return memoryview(b'abc').cast('c')
@@ -1315,6 +1260,20 @@ mf = memoryview(F())
 print(mf.format, mf.tolist())
 show('writable', lambda: memoryview._from_flags(F(), 1))
 mf.release()
+`},
+	// A __release_buffer__ that raises: the unraisable hook reports the
+	// error. 3.15's hook prints through traceback._print_exception_bltin,
+	// and the C printer it falls back to shows no source lines of -c code.
+	{name: "pep688_release_error", src: `
+class W:
+    def __buffer__(self, flags):
+        return memoryview(b'w')
+    def __release_buffer__(self, view):
+        raise KeyError('release')
+mw = memoryview(W())
+print(mw.tolist())
+mw.release()
+print('after release error', mask(repr(mw)))
 `},
 	// The view that __release_buffer__ gets when the buffer comes from a C
 	// bf_getbuffer (a bytes subclass): a restricted memoryview, released

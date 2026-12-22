@@ -60,7 +60,7 @@ print("sysconfig", sysconfig.get_path("stdlib"))
 	if stderr != "" {
 		t.Errorf("stderr %q, want empty", stderr)
 	}
-	root := filepath.Join(virtualPrefix, "lib", "python3.14")
+	root := filepath.Join(virtualPrefix, "lib", "python3.15")
 	for _, want := range []string{
 		"prefix " + virtualPrefix,
 		"exec_prefix " + virtualPrefix,
@@ -89,7 +89,7 @@ print(json.__file__)
 	if result != 0 {
 		t.Fatalf("run failed: %d\nstdout:\n%s\nstderr:\n%s", result, stdout, stderr)
 	}
-	wantFile := filepath.Join(prefix, "lib", "python3.14", "json", "__init__.py")
+	wantFile := filepath.Join(prefix, "lib", "python3.15", "json", "__init__.py")
 	want := "SourceFileLoader\n" + wantFile + "\n"
 	if stdout != want {
 		t.Errorf("stdout %q, want %q; stderr %q", stdout, want, stderr)

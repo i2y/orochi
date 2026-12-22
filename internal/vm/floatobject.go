@@ -1,5 +1,5 @@
 // Translates Objects/floatobject.c and Objects/clinic/floatobject.c.h of
-// CPython 3.14.6: float.
+// CPython 3.15.3: float.
 //
 // orochi: an exact float is held in a Value (floatObject); FloatObject is
 // an instance of a subclass of float. PyFloat_GetInfo and its
@@ -240,15 +240,15 @@ func PyFloat_AsDouble(ts *ThreadState, op Value) float64 {
 	if !PyFloat_CheckExact(res) {
 		if !PyFloat_Check(res) {
 			PyErr_Format(ts, PyExc_TypeError,
-				"%.50s.__float__ returned non-float (type %.50s)",
-				Py_TYPE(op).TpName, Py_TYPE(res).TpName)
+				"%T.__float__() must return a float, not %T",
+				op, res)
 			return -1
 		}
 		if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-			"%.50s.__float__ returned non-float (type %.50s).  "+
+			"%T.__float__() must return a float, not %T.  "+
 				"The ability to return an instance of a strict subclass of float "+
 				"is deprecated, and may be removed in a future version of Python.",
-			Py_TYPE(op).TpName, Py_TYPE(res).TpName) != 0 {
+			op, res) != 0 {
 			return -1
 		}
 	}
@@ -2083,9 +2083,9 @@ func init() {
 					"You probably don't want to use this function.\n\n" +
 					"  typestr\n    Must be 'double' or 'float'.\n\n" +
 					"It exists mainly to be used in Python's test suite.\n\n" +
-					"This function returns whichever of 'unknown', 'IEEE, big-endian' or\n" +
-					"'IEEE, little-endian' best describes the format of floating-point\n" +
-					"numbers used by the C type named by typestr."},
+					"This function returns whichever of 'IEEE, big-endian' or 'IEEE,\n" +
+					"little-endian' best describes the format of floating-point numbers\n" +
+					"used by the C type named by typestr."},
 			FLOAT___FORMAT___METHODDEF,
 		},
 		TpGetset: []PyGetSetDef{

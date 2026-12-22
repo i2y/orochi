@@ -560,7 +560,8 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		}
 		for pc, in := range code.Instrs {
 			switch in.Op {
-			case bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd:
+			case bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd,
+				bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate:
 				return rej(ReasonComp, int(code.Positions[pc].Line), "a comprehension (the code has an exception table)")
 			}
 		}

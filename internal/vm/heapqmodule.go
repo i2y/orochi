@@ -1,4 +1,4 @@
-// Translates Modules/_heapqmodule.c of CPython 3.14.6 with
+// Translates Modules/_heapqmodule.c of CPython 3.15.3 with
 // Modules/clinic/_heapqmodule.c.h: the built-in module _heapq, the C
 // implementation of the heap functions of the heapq module, with the
 // max-heap functions that 3.14 made public (heappush_max, heappop_max,

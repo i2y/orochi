@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/runtimefds"
 )
 
 // newInterpreter returns a new interpreter and its thread state, which
@@ -75,16 +76,17 @@ func newInitializedThreadState(t testing.TB) *ThreadState {
 	return ts
 }
 
-// testStdlibDir is the absolute path of the Python 3.14 standard
-// library's source tree, which the start-up tests put on PYTHONPATH.
+// testStdlibDir is the absolute path of the Python 3.15 standard
+// library's source tree that the start-up tests put on PYTHONPATH:
+// stdlib/lib, the sources of the library that orochi embeds.
 var testStdlibDir string
 
 // makeTestPythonhome makes the layout of an installed Python whose
-// standard library is lib at root's platlibdir/python3.14: the directory
+// standard library is lib at root's platlibdir/python3.15: the directory
 // has a symlink to each entry of the source tree and a real lib-dynload
 // directory (the source tree has none).
 func makeTestPythonhome(root, lib, platlibdir string) error {
-	stdlib := filepath.Join(root, platlibdir, "python3.14")
+	stdlib := filepath.Join(root, platlibdir, "python3.15")
 	if err := os.MkdirAll(filepath.Join(stdlib, "lib-dynload"), 0o755); err != nil {
 		return err
 	}
@@ -103,18 +105,43 @@ func makeTestPythonhome(root, lib, platlibdir string) error {
 	return nil
 }
 
-// setupTestPythonhome makes the layout of an installed Python whose
-// standard library is testStdlibDir. It points the getpath build
-// constants at the layout, as -ldflags -X would for an installed orochi,
-// so that even isolated runs, which ignore PYTHONPATH and PYTHONHOME,
-// find the standard library. It returns the layout's root.
-func setupTestPythonhome() string {
+// testLibDir returns CPython's Lib for the tests that read its files,
+// such as the data of Lib/test: third_party/cpython-src/Lib, the CPython
+// 3.15 tree.
+func testLibDir() string {
 	wd, err := os.Getwd()
 	if err != nil {
 		return ""
 	}
 	lib, err := filepath.Abs(filepath.Join(wd, "..", "..", "third_party", "cpython-src", "Lib"))
 	if err != nil {
+		return ""
+	}
+	return lib
+}
+
+// testEmbeddedLibDir returns stdlib/lib, the sources of the standard
+// library that orochi embeds, with which the tests start interpreters.
+func testEmbeddedLibDir() string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	lib, err := filepath.Abs(filepath.Join(wd, "..", "..", "stdlib", "lib"))
+	if err != nil {
+		return ""
+	}
+	return lib
+}
+
+// setupTestPythonhome makes the layout of an installed Python whose
+// standard library is testStdlibDir. It points the getpath build
+// constants at the layout, as -ldflags -X would for an installed orochi,
+// so that even isolated runs, which ignore PYTHONPATH and PYTHONHOME,
+// find the standard library. It returns the layout's root.
+func setupTestPythonhome() string {
+	lib := testEmbeddedLibDir()
+	if lib == "" {
 		return ""
 	}
 	root, err := os.MkdirTemp("", "orochi-pythonhome-")
@@ -137,14 +164,14 @@ func testPythonpathEnv() string {
 	return "PYTHONPATH=" + testStdlibDir
 }
 
-// cpython returns the path of CPython 3.14 (see package cpytest),
+// cpython returns the path of CPython 3.15 (see package cpytest),
 // skipping the test when there is none.
 func cpython(t testing.TB) string {
 	t.Helper()
 	return cpytest.Path(t)
 }
 
-// runCPython runs the Python source src with CPython 3.14 and returns its
+// runCPython runs the Python source src with CPython 3.15 and returns its
 // standard output.
 func runCPython(t testing.TB, src string) string {
 	t.Helper()
@@ -163,7 +190,7 @@ func runCPython(t testing.TB, src string) string {
 // 128 KiB with its NUL), and macOS all of them together to ARG_MAX (1 MiB).
 const cpythonArgMax = 120 << 10
 
-// runCPythonChunked runs with CPython 3.14 the programs that program makes
+// runCPythonChunked runs with CPython 3.15 the programs that program makes
 // of the cases lo to hi-1, for consecutive runs of the n cases that keep each
 // program within cpythonArgMax bytes, and returns the lines of their
 // standard outputs in order. The cases must not depend on one another.
@@ -234,6 +261,7 @@ func runCPythonProcess(t testing.TB, env []string, args ...string) string {
 // TestMain fixes the hash secret as PYTHONHASHSEED=0 does, so that the
 // iteration order of sets matches CPython run with PYTHONHASHSEED=0.
 func TestMain(m *testing.M) {
+	runtimefds.Free() // which the tests of compiled code (package aotrt) link
 	if args, ok := os.LookupEnv(orochiProcessArgs); ok {
 		os.Unsetenv(orochiProcessArgs)
 		pythonhome := setupTestPythonhome()

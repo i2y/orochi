@@ -133,7 +133,7 @@ func TestMarshalCPythonLibCorpus(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the corpus of CPython's Lib is long")
 	}
-	root := filepath.Join("..", "..", "third_party", "cpython-src", "Lib")
+	root := testLibDir()
 	if _, err := os.Stat(root); err != nil {
 		t.Skip("CPython source not present")
 	}
@@ -141,7 +141,8 @@ func TestMarshalCPythonLibCorpus(t *testing.T) {
 	marshalCorpus(t, files, func(path string) string {
 		// Sources that CPython rejects, as the other tests of the corpus
 		// leave them out: bad_coding.py, badsyntax_3131.py, ...
-		if strings.HasPrefix(filepath.Base(path), "bad") {
+		if strings.HasPrefix(filepath.Base(path), "bad") ||
+			strings.HasSuffix(filepath.Dir(path), "badsyntax") {
 			return "CPython rejects it"
 		}
 		return ""

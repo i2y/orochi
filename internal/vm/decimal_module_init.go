@@ -2,6 +2,8 @@
 package vm
 
 import (
+	"math"
+
 	"github.com/i2y/orochi/internal/mpdec"
 )
 
@@ -48,17 +50,103 @@ func ctxManagerNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Di
 	return v
 }
 
-func decimalLocalcontext(ts *ThreadState, module Value, args *TupleObject, kwargs *DictObject) Value {
-	// ctxmanager_new(): capture the global context at construction time,
-	// copy it and apply the optional attribute overrides.
-	kwlist := []string{"ctx", "prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps"}
+var localcontextParser = decParser("localcontext",
+	"ctx", "prec", "rounding", "Emin", "Emax", "capitals", "clamp", "flags", "traps")
+
+// decimalLocalcontext is _decimal_localcontext, whose parameters are
+// ctx=None and the keyword-only prec, rounding, Emin, Emax, capitals,
+// clamp, flags and traps, all None by default.
+func decimalLocalcontext(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [9]Value
+	noptargs := len(args) // nargs + len(kwnames) - 0
 	local := Py_None
-	prec, rounding, emin, emax := Py_None, Py_None, Py_None, Py_None
-	capitals, clamp, status, traps := Py_None, Py_None, Py_None, Py_None
-	if !parseObjectArgs(ts, args, kwargs, "|OOOOOOOOO", kwlist,
-		&local, &prec, &rounding, &emin, &emax, &capitals, &clamp, &status, &traps) {
+	prec := Py_None
+	rounding := Py_None
+	Emin := Py_None
+	Emax := Py_None
+	capitals := Py_None
+	clamp := Py_None
+	flags := Py_None
+	traps := Py_None
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, localcontextParser,
+		/*minpos*/ 0 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
 		return NULL
 	}
+	if noptargs == 0 {
+		goto skip_optional_pos
+	}
+	if !args[0].IsNULL() {
+		local = args[0]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+skip_optional_pos:
+	if noptargs == 0 {
+		goto skip_optional_kwonly
+	}
+	if !args[1].IsNULL() {
+		prec = args[1]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !args[2].IsNULL() {
+		rounding = args[2]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !args[3].IsNULL() {
+		Emin = args[3]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !args[4].IsNULL() {
+		Emax = args[4]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !args[5].IsNULL() {
+		capitals = args[5]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !args[6].IsNULL() {
+		clamp = args[6]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	if !args[7].IsNULL() {
+		flags = args[7]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	traps = args[8]
+skip_optional_kwonly:
+	return decimalLocalcontextImpl(ts, module, local, prec, rounding, Emin, Emax, capitals, clamp, flags, traps)
+}
+
+// decimalLocalcontextImpl is _decimal_localcontext_impl: it captures the
+// global context at construction time, copies the context given and
+// applies the optional attribute overrides.
+func decimalLocalcontextImpl(ts *ThreadState, module, local, prec, rounding, emin, emax, capitals, clamp, status, traps Value) Value {
 	global := decimalCurrentContext(ts)
 	if global.IsNULL() {
 		return NULL
@@ -89,15 +177,18 @@ func decimalLocalcontext(ts *ThreadState, module Value, args *TupleObject, kwarg
 func init() {
 	_init_global_state()
 	PyDecContextManager_Type = TypeObject{
-		TpName:      "decimal.ContextManager",
+		TpName: "decimal.ContextManager",
+		// The spec of the type in C sets its slots, so the heap type has
+		// the wrapper of each of them in its dict, those that equal the
+		// slots of the base too (see specSlots).
+		specSlots:   true,
 		TpBasicsize: 32,
-		TpFlags:     Py_TPFLAGS_DEFAULT,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_HAVE_GC,
 		TpMethods: []PyMethodDef{
 			{MlName: "__enter__", MlMeth: methNoargs(ctxManagerEnter), MlFlags: METH_NOARGS},
 			{MlName: "__exit__", MlMeth: methVarargs(ctxManagerExit), MlFlags: METH_VARARGS},
 		},
-		// orochi: no TpNew/TpInit — the type cannot be instantiated
-		// from Python, as in CPython.
 		layout: layoutOf[PyDecContextManagerObject](0),
 	}
 	registerStaticType(&PyDecContextManager_Type)
@@ -180,7 +271,7 @@ func decimal_exec(ts *ThreadState, mod Value) int {
 	if PyModule_AddObjectRef(ts, mod, "HAVE_THREADS", Py_True) < 0 {
 		return -1
 	}
-	if PyModule_AddStringConstant(ts, mod, "__version__", "1.70") < 0 {
+	if PyModule_AddStringConstant(ts, mod, "SPEC_VERSION", mpdSpecVersion) < 0 {
 		return -1
 	}
 	if PyModule_AddStringConstant(ts, mod, "__libmpdec_version__", mpdec.Version()) < 0 {
@@ -215,34 +306,82 @@ func decimal_exec(ts *ThreadState, mod Value) int {
 	return 0
 }
 
-func decimalIEEEContext(ts *ThreadState, module Value, v Value) Value {
-	bits := PyLong_AsSsize_t(ts, v)
-	if bits == -1 && PyErr_Occurred(ts) != nil {
+// decimalIEEEContext is _decimal_IEEEContext, whose parameter bits is
+// converted as Argument Clinic's Py_ssize_t converter does.
+func decimalIEEEContext(ts *ThreadState, module Value, arg Value) Value {
+	var bits int
+
+	{
+		ival := -1
+		iobj := _PyNumber_Index(ts, arg)
+		if !iobj.IsNULL() {
+			ival = PyLong_AsSsize_t(ts, iobj)
+		}
+		if ival == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+		bits = ival
+	}
+	return decimalIEEEContextImpl(ts, module, bits)
+}
+
+// decimalIEEEContextImpl is _decimal_IEEEContext_impl.
+func decimalIEEEContextImpl(ts *ThreadState, module Value, bits int) Value {
+	if bits <= 0 || bits > math.MaxInt32 {
+		goto error
+	}
+	{
+		ctx, ok := mpdec.IEEEContext(bits)
+		if !ok {
+			goto error
+		}
+		state := decimal_get_state(ts)
+		if state == nil {
+			return NULL
+		}
+		context := newDecimalContext(ts, state, &PyDecContext_Type)
+		if context.IsNULL() {
+			return NULL
+		}
+		asDecContext(context).ctx = ctx
+		return context
+	}
+
+error:
+	PyErr_Format(ts, PyExc_ValueError,
+		"argument must be a multiple of 32, with a maximum of %d",
+		mpdec.MPD_IEEE_CONTEXT_MAX_BITS)
+	return NULL
+}
+
+// mpdSpecVersion is the highest version of the specification the module
+// complies with (C's MPD_SPEC_VERSION).
+const mpdSpecVersion = "1.70"
+
+// decimalGetattr is the __getattr__ of the _decimal module: it serves
+// the deprecated __version__ with a DeprecationWarning.
+func decimalGetattr(ts *ThreadState, module Value, args *TupleObject) Value {
+	var name Value
+	if !PyArg_UnpackTuple(ts, args, "__getattr__", 1, 1, &name) {
 		return NULL
 	}
-	state := decimal_get_state(ts)
-	if state == nil {
-		return NULL
+	if PyUnicode_Check(name) && PyUnicode_EqualToUTF8(name, "__version__") {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"'__version__' is deprecated and slated for removal in Python 3.20", 1) < 0 {
+			return NULL
+		}
+		return PyUnicode_FromString(mpdSpecVersion)
 	}
-	context := newDecimalContext(ts, state, &PyDecContext_Type)
-	if context.IsNULL() {
-		return NULL
-	}
-	ctx, ok := mpdec.IEEEContext(int(bits))
-	if !ok {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"argument must be a multiple of 32, with a maximum of 512")
-		return NULL
-	}
-	asDecContext(context).ctx = ctx
-	return context
+	PyErr_Format(ts, PyExc_AttributeError, "module 'decimal' has no attribute %R", name)
+	return NULL
 }
 
 var decimal_methods = []PyMethodDef{
-	{MlName: "getcontext", MlMeth: methNoargs(decimalGetContext), MlFlags: METH_NOARGS, MlDoc: doc_getcontext},
-	{MlName: "setcontext", MlMeth: methO(decimalSetContext), MlFlags: METH_O, MlDoc: doc_setcontext},
-	{MlName: "localcontext", MlMeth: methVarargsKw(decimalLocalcontext), MlFlags: METH_VARARGS | METH_KEYWORDS, MlDoc: doc_localcontext},
-	{MlName: "IEEEContext", MlMeth: methO(decimalIEEEContext), MlFlags: METH_O, MlDoc: doc_ieee_context},
+	{MlName: "getcontext", MlMeth: methNoargs(decimalGetContext), MlFlags: METH_NOARGS, MlDoc: _decimal_getcontext__doc__},
+	{MlName: "setcontext", MlMeth: methO(decimalSetContext), MlFlags: METH_O, MlDoc: _decimal_setcontext__doc__},
+	{MlName: "localcontext", MlMeth: methFastcallKw(decimalLocalcontext), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_localcontext__doc__},
+	{MlName: "IEEEContext", MlMeth: methO(decimalIEEEContext), MlFlags: METH_O, MlDoc: _decimal_IEEEContext__doc__},
+	{MlName: "__getattr__", MlMeth: methVarargs(decimalGetattr), MlFlags: METH_VARARGS, MlDoc: "Module __getattr__"},
 }
 
 var decimalmoduledef = PyModuleDef{

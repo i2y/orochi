@@ -16,7 +16,7 @@ flowchart LR
 ```
 
 - **The front end is CPython's.** The tokenizer, the PEG parser (generated from CPython's grammar), the AST and the symbol table are translations, so syntax errors and their messages match CPython's.
-- **The bytecode is orochi's own.** Its compiler emits *register* bytecode: instructions name their operands directly, instead of pushing and popping a stack. That means fewer instructions for the same work.
+- **The bytecode is orochi's own.** Its compiler emits *register* bytecode: instructions name their operands directly, instead of pushing and popping a stack. That means fewer instructions for the same work. Programs that read `co_code`, such as `dis`, get a program for the stack machine of CPython 3.15 instead, which orochi makes from the register code when they ask for it.
 - **The loop has two parts.** A fast loop runs the common instructions, and a general loop handles the rest. Python-to-Python calls run on an interpreter stack of their own.
 - **Inline caches** remember, at each attribute access and call, what the lookup found last time, keyed on the type's version. A repeated lookup costs a comparison.
 - **There is no JIT.** Go cannot safely run generated machine code that calls back into Go, and the costs that matter most lie elsewhere.
@@ -34,7 +34,7 @@ A global interpreter lock (GIL) serializes the Python threads of an interpreter,
 
 ## Built-in modules
 
-The modules that CPython writes in C are Go translations of that C: `_json`, `_pickle`, `_sre` (regular expressions), `_decimal`, `_datetime`, `_elementtree`, `_sqlite3`, `_lzma`, `_bz2`, `pyexpat` and others. `_ssl` is built on Go's `crypto/tls`. The C libraries behind them are Go code too: orochi translates mpdecimal, expat, bzip2, xz and zlib itself, and uses [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite), a Go translation of SQLite. That is why there is no cgo.
+The modules that CPython writes in C are Go translations of that C: `_json`, `_pickle`, `_sre` (regular expressions), `_decimal`, `_datetime`, `_elementtree`, `_sqlite3`, `_lzma`, `_bz2`, `_zstd`, `pyexpat` and others. `_ssl` is built on Go's `crypto/tls`. The C libraries behind them are Go code too: orochi translates mpdecimal, expat, bzip2, xz, zstd and zlib itself, and uses [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite), a Go translation of SQLite. That is why there is no cgo.
 
 The pure-Python standard library is embedded in the binary, with its compiled bytecode in release builds.
 

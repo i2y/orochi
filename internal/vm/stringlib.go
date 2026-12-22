@@ -1,5 +1,5 @@
 // Translates the search and split algorithms of Objects/stringlib of
-// CPython 3.14.6 as str uses them: fastsearch.h, find.h, count.h, split.h,
+// CPython 3.15.3 as str uses them: fastsearch.h, find.h, count.h, split.h,
 // partition.h and replace.h.
 //
 // orochi: C compiles each header once per string kind (asciilib_,

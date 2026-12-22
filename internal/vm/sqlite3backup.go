@@ -286,7 +286,7 @@ func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, tar
 		if rc == sqlite3.SQLITE_DONE {
 			return Py_None
 		}
-		if failed.set(ts, self.state); PyErr_Occurred(ts) == nil {
+		if failed.set(ts, self.state) == sqlite3.SQLITE_OK && PyErr_Occurred(ts) == nil {
 			sqliteSetErrorFromCode(ts, self.state, tls, rc)
 		}
 		return NULL

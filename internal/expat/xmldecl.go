@@ -1,4 +1,4 @@
-// Go translation of CPython 3.14.6 Modules/expat/xmltok.c and xmltok_ns.c
+// Go translation of CPython 3.15.3 Modules/expat/xmltok.c and xmltok_ns.c
 // (XML declaration parsing and initial encoding detection). See COPYING.
 
 // The notice of Modules/expat/xmltok.c:
@@ -340,6 +340,27 @@ func findEncoding(ns bool, enc *encoding, data []byte, ptr, end int) *encoding {
 	return encodingsForNS(ns)[i]
 }
 
+// checkXmlDeclVersionNum checks a version pseudo-attribute value against the
+// VersionNum production: "1." followed by one or more digits. val and valEnd
+// bound the value itself.
+func checkXmlDeclVersionNum(enc *encoding, data []byte, val, valEnd int) bool {
+	if valEnd-val < 2*enc.minBytesPerChar ||
+		!nameMatchesASCII(enc, data, val, val+2*enc.minBytesPerChar, "1.") {
+		return false
+	}
+	val += 2 * enc.minBytesPerChar
+	if val == valEnd {
+		return false
+	}
+	for ; val != valEnd; val += enc.minBytesPerChar {
+		c := toASCII(enc, data, val, valEnd)
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // xmlParseXmlDecl is XmlParseXmlDecl. All positions are offsets in data;
 // absent positions are -1. standalone is unchanged when the pseudo-attribute
 // is absent.
@@ -364,6 +385,16 @@ func xmlParseXmlDecl(ns bool, isGeneralTextEntity bool, enc *encoding, data []by
 	} else {
 		versionPtr = val
 		versionEndPtr = ptr
+		// The version number must not be empty; VersionNum requires at
+		// least one character.
+		if val == ptr-enc.minBytesPerChar {
+			return false, val, versionPtr, versionEndPtr, encodingName, encoding, standalone
+		}
+		// Expat implements XML 1.0 only, so any version outside the
+		// "1.0"/"1.x" family is rejected (the Fifth Edition's VersionNum).
+		if !checkXmlDeclVersionNum(enc, data, val, ptr-enc.minBytesPerChar) {
+			return false, val, versionPtr, versionEndPtr, encodingName, encoding, standalone
+		}
 		ok, name, nameEnd, val, next = parsePseudoAttribute(enc, data, ptr, end)
 		ptr = next
 		if !ok {

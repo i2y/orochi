@@ -3,12 +3,16 @@
 # (tools/fetch-cpython.sh), into a prefix, as the reference of the
 # differential tests: OROCHI_CPYTHON=<prefix>/bin/python3.
 #   tools/build-cpython.sh <prefix>
-# On macOS it is built as Homebrew's python@3.14 is, without its framework
+# On macOS it is built as Homebrew's python@3.15 is, without its framework
 # and optimizations: with Homebrew's OpenSSL 3, SQLite, xz, zstd and
-# mpdecimal and the system's expat and editline, which orochi's libraries
-# follow. orochi's os follows macOS 26, which has no pipe2 or dup3: on a
+# mpdecimal and the system's editline, which orochi's libraries follow.
+# expat is the copy that the release bundles, as orochi's internal/expat
+# follows that copy, not the system's. orochi's os follows macOS 26, which has no pipe2 or dup3: on a
 # newer macOS, build with SDKROOT set to a macOS 26 SDK and
-# MACOSX_DEPLOYMENT_TARGET=26. Elsewhere it links the system's libraries.
+# MACOSX_DEPLOYMENT_TARGET=26.
+# Elsewhere it links the system's libraries, but the release's own libmpdec,
+# and leaves out gdbm and Tk, whose modules orochi does not have. On Ubuntu
+# 24.04 it needs the packages that .github/workflows/ci.yml installs.
 set -euo pipefail
 prefix=${1:?usage: tools/build-cpython.sh <prefix>}
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,12 +28,14 @@ Darwin)
   # Homebrew builds without gettext, which an Intel Mac's compiler would find.
   "$src/configure" --prefix="$prefix" --enable-ipv6 --without-ensurepip \
     --enable-loadable-sqlite-extensions --with-openssl="$(brew --prefix openssl@3)" \
-    --with-system-expat --with-system-libmpdec --with-readline=editline \
+    --with-system-libmpdec --with-readline=editline \
     --with-dtrace --with-dbmliborder=ndbm PKG_CONFIG_PATH="${pc#:}" \
     py_cv_module__tkinter=n/a ac_cv_header_libintl_h=no >configure.log
   ;;
 *)
-  "$src/configure" --prefix="$prefix" --without-ensurepip >configure.log
+  "$src/configure" --prefix="$prefix" --without-ensurepip \
+    --enable-loadable-sqlite-extensions --with-system-libmpdec=no \
+    --with-dbmliborder=ndbm py_cv_module__tkinter=n/a >configure.log
   ;;
 esac
 make -j"$(getconf _NPROCESSORS_ONLN)" >make.log 2>&1 || { tail -50 make.log >&2; exit 1; }

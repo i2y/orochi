@@ -66,7 +66,9 @@ func pytimeFloats(vals ...float64) []pytimeArg {
 }
 
 // TestPyTimeConversions compares the conversions of pytime.go with
-// CPython's, through the functions of _testinternalcapi that call them.
+// CPython 3.15's, through the functions of _testinternalcapi that call
+// them. 3.15 reordered the type checks of _PyTime_ObjectToTime_t and
+// pytime_object_to_denominator and reworded the overflow error.
 func TestPyTimeConversions(t *testing.T) {
 	ns := pytimeInts("0", "1", "-1", "499", "500", "501", "-499", "-500",
 		"-501", "999", "1000", "1001", "-999", "-1000", "-1001", "1499",
@@ -177,8 +179,10 @@ func pytimeRun(t *testing.T, ts *ThreadState, c pytimeCase) string {
 		}
 		return Py_TYPE(exc).TpName + ": " + asStr(mustOK(t, ts, PyObject_Str(ts, exc))).goString()
 	}
+	// 3.15's _testinternalcapi converts with PyLong_AsInt64 where
+	// 3.14's used _PyTime_FromLong.
 	fromLong := func(tp *PyTime_t) bool {
-		return _PyTime_FromLong(ts, tp, obj) == 0
+		return PyLong_AsInt64(ts, obj, (*int64)(tp)) == 0
 	}
 	floatRepr := func(f float64) string {
 		return asStr(mustOK(t, ts, PyObject_Repr(ts, PyFloat_FromDouble(f)))).goString()

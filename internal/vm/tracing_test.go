@@ -517,6 +517,52 @@ record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))
 record(branches, 6, names=('BRANCH_LEFT', 'BRANCH_RIGHT'))`)
 }
 
+// TestMonitoringInlinedCallEventsMatchCPython checks the PY_START and
+// PY_RETURN events of the functions that an instruction other than a call
+// runs: a property getter and __getitem__, whose frames the interpreter
+// pushes itself once their caches are filled.
+func TestMonitoringInlinedCallEventsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+M = sys.monitoring
+E = M.events
+M.use_tool_id(2, 'x')
+log = []
+names = 'PY_START', 'PY_RETURN', 'PY_UNWIND'
+for n in names:
+    M.register_callback(2, getattr(E, n), lambda code, *args, n=n: log.append((n, code.co_name, args[1:])))
+
+class S:
+    @property
+    def p(self): return 1
+    @property
+    def bad(self): return 1 // 0
+    def __getitem__(self, i): return -i
+class B:
+    def __getitem__(self, i): raise KeyError(i)
+
+def prop(s): return s.p
+def getitem(s): return s[2]
+def nested(s): return s[s[s.p]]
+def raises(s):
+    try: s.bad
+    except ZeroDivisionError: pass
+    try: B()[1]
+    except KeyError: pass
+
+s = S()
+for f in prop, getitem, nested, raises:
+    for i in range(20): f(s)
+    M.set_events(2, E.PY_START | E.PY_RETURN | E.PY_UNWIND)
+    for i in range(3): f(s)
+    M.set_events(2, 0)
+    f(s)
+    print(f.__name__)
+    for l in log: print('  ', l[0], l[1], [repr(a) for a in l[2]])
+    log.clear()
+`)
+}
+
 // TestMonitoringCachedCallEventsMatchCPython checks the events of functions
 // with defaults, keywords, cells and free variables, which a call whose cache
 // is filled runs in a frame that it pushes itself. The caller has no event of
@@ -568,6 +614,56 @@ for i in 1, 2:
     show('trace')
     sys.setprofile(trace); calls(); sys.setprofile(None)
     show('profile')
+`)
+}
+
+// TestMonitoringResumeInYieldFromMatchCPython checks the PY_RESUME events of
+// a chain of coroutines and generators: every frame of the chain is resumed,
+// the ones that wait in an await or a yield from too.
+func TestMonitoringResumeInYieldFromMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, types
+M = sys.monitoring
+E = M.events
+M.use_tool_id(2, 'x')
+log = []
+names = 'PY_START', 'PY_RESUME', 'PY_RETURN', 'PY_YIELD', 'PY_UNWIND', 'PY_THROW'
+for n in names:
+    M.register_callback(2, getattr(E, n), lambda code, *args, n=n: log.append((n, code.co_name)))
+
+@types.coroutine
+def leaf():
+    yield 1
+    yield 2
+async def a(): await leaf()
+async def b(): await a()
+async def c():
+    await b()
+    return await b()
+def g0():
+    yield 1
+    yield 2
+def g1(): yield from g0()
+def g2():
+    r = yield from g1()
+    return r
+
+def drive(it):
+    try:
+        while True: it.send(None)
+    except StopIteration: pass
+def loop(it):
+    for x in it: pass
+def awaiting(it): drive(it)
+for make, run in (a, drive), (b, drive), (c, drive), (g1, drive), (g2, drive), (g1, loop), (g2, loop), (g2, list):
+    for i in range(20): run(make())
+    M.set_events(2, sum(getattr(E, n) for n in names))
+    run(make())
+    M.set_events(2, 0)
+    run(make())
+    print(make.__name__, run.__name__)
+    for l in log: print('  ', *l)
+    log.clear()
 `)
 }
 
@@ -895,99 +991,814 @@ print(lines)
 `)
 }
 
+// sys_audit_tstate suspends tracing while a hook runs, unless the hook has a
+// true __cantrace__.
+func TestAuditHooksAreNotTraced(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+log = []
+enabled = False
+
+def helper():
+    return 1
+
+def hook(event, args):
+    if enabled and event.startswith('probe'):
+        helper()
+        if event == 'probe.raise':
+            raise ValueError(event)
+
+def traced(event, args):
+    if enabled and event.startswith('probe'):
+        helper()
+
+def tracer(frame, event, arg):
+    if frame.f_code.co_filename == '<string>':
+        log.append((frame.f_code.co_name, frame.f_lineno, event))
+    return tracer
+
+def fire(event):
+    sys.audit(event, 1)
+
+def run(kind, install, event):
+    global enabled
+    log.clear()
+    enabled = True
+    install(tracer)
+    try:
+        try:
+            fire(event)
+        except ValueError as e:
+            log.append(repr(e))
+        log.append('after')
+        helper()
+    finally:
+        install(None)
+        enabled = False
+    for e in log:
+        print(kind, event, e)
+
+def monitored(event):
+    global enabled
+    mon = sys.monitoring
+    def start(code, offset):
+        if code.co_filename == '<string>':
+            log.append((code.co_name, 'start'))
+    log.clear()
+    enabled = True
+    mon.use_tool_id(1, 'probe')
+    mon.register_callback(1, mon.events.PY_START, start)
+    mon.set_events(1, mon.events.PY_START)
+    try:
+        fire(event)
+        helper()
+    except ValueError as e:
+        log.append(repr(e))
+    finally:
+        mon.set_events(1, 0)
+        mon.free_tool_id(1)
+        enabled = False
+    for e in log:
+        print('monitoring', event, e)
+
+def all_kinds(event):
+    run('trace', sys.settrace, event)
+    run('profile', sys.setprofile, event)
+    monitored(event)
+
+sys.addaudithook(hook)
+all_kinds('probe')
+all_kinds('probe.raise')
+
+class Traced:
+    __cantrace__ = True
+    def __call__(self, event, args):
+        traced(event, args)
+class Untraced(Traced):
+    __cantrace__ = 0
+class BadCantrace(Traced):
+    @property
+    def __cantrace__(self):
+        if enabled:
+            raise RuntimeError('cantrace')
+        return False
+
+sys.addaudithook(Untraced())
+all_kinds('probe')
+sys.addaudithook(Traced())
+all_kinds('probe')
+sys.addaudithook(BadCantrace())
+try:
+    all_kinds('probe')
+except RuntimeError as e:
+    enabled = False
+    sys.settrace(None)
+    print('RuntimeError', e)
+
+# call_tracing enables tracing in a trace function, and restores the state.
+def inner():
+    return 2
+def nested(frame, event, arg):
+    if frame.f_code is helper.__code__ and event == 'call':
+        log.append('nested call')
+        log.append(sys.call_tracing(inner, ()))
+        inner()
+        try:
+            sys.call_tracing(inner, (1,))
+        except TypeError as e:
+            log.append(str(e))
+        inner()
+    elif frame.f_code is inner.__code__:
+        log.append(('inner', event))
+    return nested
+log.clear()
+sys.settrace(nested)
+helper()
+sys.settrace(None)
+print(log)
+`)
+}
+
+// A jump out of nested loops with a finally keeps the iterator of the loop that
+// it goes to, whatever its register holds elsewhere in the function.
+func TestTraceJumpOutOfNestedLoopsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def nested(out):
+    out.append(1)
+    for i in [1, 2]:
+        out.append(3)
+        for j in [1, 2]:
+            out.append(5)
+            try:
+                for k in [1, 2]:
+                    out.append(8)
+            finally:
+                out.append(10)
+        out.append(11)
+    out.append(12)
+
+def run(f, source, target):
+    out = []
+    done = []
+    first = f.__code__.co_firstlineno
+    def trace(frame, event, arg):
+        if frame.f_code is not f.__code__:
+            return None
+        if event == "line" and frame.f_lineno == first + source and not done:
+            done.append(1)
+            try:
+                frame.f_lineno = first + target
+            except ValueError as e:
+                out.append(str(e))
+        return trace
+    sys.settrace(trace)
+    try:
+        f(out)
+    finally:
+        sys.settrace(None)
+    print(source, target, out)
+
+for source in 3, 5, 8, 10:
+    for target in 11, 12:
+        run(nested, source, target)
+`)
+}
+
+// The frames of the importer of the embedded standard library belong to
+// importlib, so that a debugger that skips importlib* steps over an import.
+func TestTraceImportFramesMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import fnmatch, importlib, sys
+
+names = set()
+def trace(frame, event, arg):
+    names.add(str(frame.f_globals.get("__name__")))
+    return None
+
+sys.path_importer_cache.clear()
+sys.settrace(trace)
+import colorsys
+sys.settrace(None)
+skip = "importlib*", "zipimport", "encodings.*"
+print(sorted(n for n in names if not any(fnmatch.fnmatch(n, s) for s in skip)))
+print(sorted(type(colorsys.__spec__.loader).__module__.split(".")[:1]))
+`)
+}
+
+// Every line of these functions as the source and as the target of a jump:
+// which jumps are allowed, the message of the others, and what the function
+// does after it. frame_lineno_set_impl decides by the evaluation stacks that
+// mark_stacks finds, so jumpStacks has to find the same ones.
+func TestTraceJumpsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, warnings
+warnings.simplefilter("ignore")
+
+class CM:
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        pass
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *exc):
+        pass
+
+class AIter:
+    def __init__(self):
+        self.n = 0
+    def __aiter__(self):
+        return self
+    async def __anext__(self):
+        self.n += 1
+        if self.n > 2:
+            raise StopAsyncIteration
+        return self.n
+
+def nested(out):
+    out.append(1)
+    for i in [1, 2]:
+        out.append(3)
+        for j in [1, 2]:
+            out.append(5)
+            try:
+                for k in [1, 2]:
+                    out.append(8)
+            finally:
+                out.append(10)
+        out.append(11)
+    out.append(12)
+
+def withs(out):
+    for i in [1, 2]:
+        with CM() as a:
+            for j in [1, 2]:
+                with CM():
+                    out.append(5)
+                out.append(6)
+            out.append(7)
+        out.append(8)
+        try:
+            out.append(10)
+            for k in [1, 2]:
+                out.append(12)
+        except ValueError:
+            out.append(14)
+        else:
+            out.append(16)
+        finally:
+            out.append(18)
+    out.append(19)
+
+def handlers(out):
+    for i in [1, 2]:
+        try:
+            out.append(3)
+            raise ValueError(i)
+        except TypeError:
+            out.append(6)
+        except ValueError as e:
+            out.append(8)
+            try:
+                out.append(repr(sys.exception()))
+                1 / 0
+            except ZeroDivisionError:
+                out.append(repr(sys.exception()))
+                continue
+            finally:
+                out.append(15)
+                out.append(16)
+        out.append(17)
+    out.append(18)
+
+def cases(out):
+    for x in 1, [2, 3], {"k": 4}:
+        match x:
+            case int():
+                out.append(4)
+            case [a, b]:
+                out.append(6)
+                while a < 4:
+                    a += 1
+            case {"k": v} if v > 9:
+                out.append(10)
+            case _:
+                out.append(12)
+        out.append(13)
+    else:
+        out.append(15)
+    out.append(16)
+
+def star(out):
+    try:
+        out.append(2)
+        raise ExceptionGroup("g", [ValueError(1), TypeError(2)])
+    except* ValueError as e:
+        out.append(5)
+        out.append(6)
+    except* TypeError:
+        out.append(8)
+    else:
+        out.append(10)
+    out.append(11)
+
+async def waits(out):
+    async for i in AIter():
+        out.append(2)
+        async with CM() as c:
+            out.append(4)
+            for j in 1, 2:
+                out.append(6)
+        out.append(7)
+    else:
+        out.append(9)
+    out.append(10)
+
+def values(out):
+    j = x = 3
+    for i in [1, 2]:
+        if (0 < i < x and
+                x < 9):
+            out.append(5)
+        out.append(sum([
+            j for j in [1, 2]
+            if j > 1],
+            5))
+        while x:
+            if x > 2:
+                break
+            x -= 1
+        with CM() as y, CM():
+            match x:
+                case [a, b]:
+                    out.append(17)
+                case 5 | 6:
+                    out.append(19)
+                case [a]:
+                    return out.append(21)
+        try:
+            return
+        finally:
+            for x in {4}:
+                out.append(26)
+            else:
+                out.append(28)
+    out.append(29)
+
+# A generator, so that an exception that a jump leaves as the handled one does
+# not stay for the next run.
+def run(f, source, target):
+    out = []
+    done = []
+    first = f.__code__.co_firstlineno
+    def trace(frame, event, arg):
+        if frame.f_code is not f.__code__:
+            return None
+        if len(out) > 60:
+            raise RuntimeError("endless")
+        if done and event != "line":
+            out.append(event)
+        if event == "line" and frame.f_lineno == first + source and not done:
+            done.append(1)
+            try:
+                frame.f_lineno = first + target
+            except ValueError as e:
+                out.append(str(e))
+        return trace
+    sys.settrace(trace)
+    try:
+        r = f(out)
+        if r is not None:
+            try:
+                r.send(None)
+            except StopIteration:
+                pass
+    except Exception as e:
+        # The iterator of a list is the list itself on CPython's stack.
+        out.append((type(e).__name__, str(e).replace("_iterator", "")))
+    finally:
+        sys.settrace(None)
+    print(f.__name__, source, target, *out, repr(sys.exception()))
+    yield
+
+for f, n in (nested, 13), (withs, 20), (handlers, 19), (cases, 17), (star, 12), (waits, 11), (values, 30):
+    for source in range(1, n):
+        # Line 0 is the RESUME, and in a coroutine what makes it.
+        for target in range(f is waits, n):
+            next(run(f, source, target))
+`)
+}
+
 // A local variable that a debugger sets between two statements, or that a jump
 // goes back to, is read from the variable, however it was bound: the compiler
 // must not read the register that the value came from.
 func TestDebuggerSetsLocalsMatchCPython(t *testing.T) {
 	checkSameAsCPython(t, `
-import sys
+import sys, warnings, contextlib
+warnings.simplefilter('ignore')
 class CM:
-    def __init__(self, v): self.v = v
-    def __enter__(self): return self.v
-    def __exit__(self, *a): return False
-def run(f, line, to=None, **sets):
-    first = f.__code__.co_firstlineno
-    done = False
+    def __init__(s, v): s.v = v
+    def __enter__(s): return s.v
+    def __exit__(s, *a): return False
+def run(f, frm, to=None, **sets):
+    b = f.__code__.co_firstlineno; n = 0
     def trace(frame, event, arg):
-        nonlocal done
-        if frame.f_code is not f.__code__:
-            return None
-        if event == 'line' and frame.f_lineno == first + line and not done:
-            done = True
-            frame.f_locals.update(sets)
-            if to is not None:
-                frame.f_lineno = first + to
+        nonlocal n
+        if frame.f_code is not f.__code__: return None
+        if event == 'line' and frame.f_lineno == b + frm and not n:
+            n = 1
+            for k, v in sets.items(): frame.f_locals[k] = v
+            if to is not None: frame.f_lineno = b + to
         return trace
     sys.settrace(trace)
-    try:
-        return f()
-    except Exception as e:
-        return repr(e)
-    finally:
-        sys.settrace(None)
-def constant():
+    try: r = f()
+    except Exception as e: r = repr(e)
+    finally: sys.settrace(None)
+    return r
+def a1():
     x = 2
     y = x
     if y:
-        return 'then', x, y
-    return 'else', x, y
-def call():
-    x = len('ab')
-    if x:
-        return 'then', x
-    return 'else', x
-def two():
-    x = y = len('ab')
-    if x:
-        return 'then', x, y
-    return 'else', x, y
-def with_as():
-    with CM(3) as x:
-        if x:
-            return 'then', x
-        return 'else', x
-def for_in():
-    for x in 3, 4:
-        if x:
-            return 'then', x
-        return 'else', x
-def import_as():
-    import sys as x
-    if x:
-        return 'then', x
-    return 'else', x
-def annotated():
-    x: int = len('abc')
-    if x:
-        return 'then', x
-    return 'else', x
-def walrus():
-    y = (x := len('abc'))
-    if x:
-        return 'then', x, y
-    return 'else', x, y
-def unpacked():
-    x, y = 3, 4
-    if x:
-        return 'then', x, y
-    return 'else', x, y
-def function():
-    def x(): pass
-    if x:
-        return 'then', x
-    return 'else', x
-def back():
+        r = y
+    else: return 'else', x, y
+    y = 0
+    return r, x, y
+def a2():
     x = len('ab')
     if x:
         r = x
-    else:
-        return 'else', x
+    else: return 'else', x
     x = 0
     return r, x
-print(run(constant, 2, x=0), run(constant, 3, y=0))
-for f in call, two, with_as, for_in, import_as, annotated, walrus, unpacked, function:
-    print(f.__name__, run(f, 2, x=0))
-print(run(back, 2, x=0), run(back, 6, 2), run(back, 6, 3))
+def a3():
+    x = y = len('ab')
+    if x:
+        r = x, y
+    else: return 'else', x, y
+    x = 0
+    return r, x, y
+def a4():
+    with CM(3) as x:
+        if x:
+            r = x
+        else: return 'else', x
+        x = 0
+        return r, x
+def a5():
+    for x in 3, 4:
+        if x:
+            r = x
+        else: return 'else', x
+        x = 0
+        return r, x
+def a6():
+    import sys as x
+    if x:
+        r = 'sys'
+    else: return 'else', x
+    x = 0
+    return r, x
+def a7():
+    x: int = 3
+    if x:
+        r = x
+    else: return 'else', x
+    x = 0
+    return r, x
+def a8():
+    y = (x := len('abc'))
+    if x:
+        r = x, y
+    else: return 'else', x, y
+    x = 0
+    return r, x, y
+def a9():
+    if x := len('abc'):
+        r = x
+        q = x
+    x = 0
+    return r, x, q
+def b1():
+    x, y = 3, 4
+    if x:
+        r = x, y
+    else: return 'else', x, y
+    x = 0
+    return r, x, y
+def b2():
+    def x(): pass
+    if x:
+        r = 'fn'
+    else: return 'else', x
+    x = 0
+    return r, x
+def b3():
+    match len('abc'):
+        case x:
+            if x:
+                r = x
+            else: return 'else', x
+            x = 0
+            return r, x
+def b4():
+    try: raise ValueError(1)
+    except ValueError as x:
+        if x:
+            r = str(x)
+        else: return 'else', x
+        x = 0
+        return r, x
+def b5():
+    x = 5; x += 1
+    if x:
+        r = x
+    else: return 'else', x
+    x = 0
+    return r, x
+def b6(x):
+    y = x
+    z = y
+    r = z + 1
+    return r, x, y, z
+def b7():
+    x = [1]
+    y = x
+    y += [2]
+    return x, y
+print('jump')
+for f, frm, to in ((a1, 7, 3), (a2, 6, 2), (a3, 6, 2), (a4, 6, 2), (a5, 6, 2), (a6, 6, 2), (a7, 6, 2), (a8, 6, 2), (a9, 5, 2), (b1, 6, 2), (b2, 6, 2), (b3, 7, 3), (b4, 7, 3), (b5, 6, 2)):
+    print(f.__name__, run(f, frm, to))
+print('set')
+for f, at in ((a1, 3), (a1, 4), (a2, 2), (a2, 3), (a3, 2), (a3, 3), (a4, 2), (a4, 3), (a5, 2), (a5, 3), (a6, 2), (a7, 2), (a7, 3), (a8, 2), (a8, 3), (a9, 2), (a9, 3), (b1, 2), (b1, 3), (b2, 2), (b3, 3), (b3, 4), (b4, 3), (b5, 2), (b5, 3)):
+    print(f.__name__, at, run(f, at, x=0), run(f, at, y=0) if 'y' in f.__code__.co_varnames else '')
+g = lambda: b6(1)
+for v in 'xyz':
+  for at in 1, 2, 3, 4:
+    b = b6.__code__.co_firstlineno
+    def tr(fr, e, a):
+        if fr.f_code is b6.__code__:
+            if e == 'line' and fr.f_lineno == b + at: fr.f_locals[v] = 50
+            return tr
+    sys.settrace(tr); r = b6(1); sys.settrace(None); print(v, at, r)
+`)
+}
+
+// The truth of a condition of a comprehension is asked at the condition: a
+// __bool__ sees its line, and the traceback of its error has its position, also
+// where the jump of the condition has the line of the element.
+func TestComprehensionConditionLocation(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, traceback
+class B:
+    def __init__(self, v): self.v = v
+    def __bool__(self):
+        f = sys._getframe(1)
+        log.append(('bool', f.f_lineno - f.f_code.co_firstlineno))
+        if self.v is None: raise ValueError
+        return self.v
+    def __eq__(self, other): return self
+    def __contains__(self, item): return self
+    __hash__ = None
+def one(x): return [y for y in x if y]
+def lines(x):
+    return [
+        y
+        for y in x
+        if y
+    ]
+def compared(x):
+    return {
+        1
+        for y in x
+        if y == 1
+        if not y
+    }
+def nested(x, b):
+    return {
+        1: 2
+        for y in x
+        if (y and
+            b
+            or not b)
+    }
+def contained(x):
+    return list(
+        1
+        for y in x
+        if 1 in
+           y
+    )
+async def waited(x):
+    return [
+        1
+        for y in x
+        if await
+           ident(y)
+    ]
+async def ident(y): return y
+def run(co):
+    if not hasattr(co, 'send'): return co
+    try: co.send(None)
+    except StopIteration as e: return e.value
+def trace(frame, event, arg):
+    if frame.f_code.co_name in ('__bool__', 'ident', '__eq__', '__contains__'): return None
+    if event == 'line': log.append(('line', frame.f_lineno - frame.f_code.co_firstlineno))
+    return trace
+t, f, bad = B(True), B(False), B(None)
+for traced in False, True:
+    for func, *args in ((one, [t, f, bad]), (lines, [t, f, bad]), (compared, [f, t, bad]), (nested, [t, f], f), (nested, [t], bad), (nested, [f], bad),
+                        (contained, [t, f, bad]), (waited, [t, f, bad])):
+        log = []
+        if traced: sys.settrace(trace)
+        try: print(func.__name__, repr(run(func(*args))).split(' ')[0])
+        except ValueError as e:
+            sys.settrace(None)
+            first = func.__code__.co_firstlineno
+            print(func.__name__, [(p.lineno - first, p.end_lineno - first, p.colno, p.end_colno) for p in traceback.extract_tb(e.__traceback__)[1:-1]])
+        finally: sys.settrace(None)
+        print(log)
+`)
+}
+
+// The RESUME of a function has the line of the function and no columns, also
+// where the body is on the same line: an exception that is raised as the
+// function starts (by a signal handler) has a traceback line without carets.
+func TestResumePositionMatchesCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, types
+def codes(c):
+    yield c
+    for k in c.co_consts:
+        if isinstance(k, types.CodeType): yield from codes(k)
+for src in ('f = lambda *a: None', 'def f(x): return x', 'def f(): pass', 'def f(): "doc"',
+            'class C: x = 1', 'class C:\n    x = 1', 'f = lambda: [x for x in y]', 'def f():\n    return 1',
+            '@d\ndef f(): 1', 'def f(x):\n while 1: pass', '\n\nx = 1', ''):
+    for c in codes(compile(src, 's', 'exec')):
+        print(repr(src), c.co_name, next(c.co_positions()), c.co_firstlineno, next(c.co_lines())[2])
+def events(src, *args):
+    env = {}
+    exec(compile(src, 'one', 'exec'), env)
+    log = []
+    def trace(frame, event, arg):
+        if frame.f_code.co_filename != 'one': return None
+        log.append((event, frame.f_lineno, frame.f_code.co_name))
+        return trace
+    sys.settrace(trace)
+    try: env['f'](*args)
+    finally: sys.settrace(None)
+    m = sys.monitoring; e = m.events
+    m.use_tool_id(3, 'test')
+    for name in 'PY_START', 'LINE', 'JUMP', 'BRANCH_LEFT', 'BRANCH_RIGHT', 'PY_RETURN', 'PY_YIELD':
+        def callback(code, arg, *rest, name=name):
+            if code.co_filename == 'one': log.append((name, arg if name == 'LINE' else code.co_name))
+        m.register_callback(3, getattr(e, name), callback)
+        m.set_events(3, m.get_events(3) | getattr(e, name))
+    try: env['f'](*args)
+    finally:
+        m.set_events(3, 0)
+        m.free_tool_id(3)
+    print(repr(src), log)
+events('f = lambda *a: None')
+events('def f(x): return x', 1)
+events('def f(x): return sorted(x, key=lambda y: -y)', [1, 2])
+events('def f(x): return list(y for y in x)', [1, 2])
+events('def f(x): return [y for y in x]', [1, 2])
+events('def f(x):\n while x: x -= 1', 2)
+events('def f(x):\n  return x', 2)
+`)
+}
+
+// A jump into a with statement keeps the __exit__ and the object of the one
+// that it leaves, also where the code of a for loop lies around the target.
+func TestTraceJumpIntoWithBesideForLoop(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class CM:
+    def __init__(self, name): self.name = name
+    def __enter__(self): return self
+    def __exit__(self, *args): print('exit', self.name, args[0]); return True
+def fail(x): raise ValueError
+def f(n):
+    done = 0
+    while n < 3:
+        n += 1
+        if n:
+            with CM(1) as b, CM(2):
+                break
+        with CM(3) as b:
+            i = 0
+            while True:
+                if i > 2: break
+                fail(sum(x for x in range(2)))
+            for b in range(3):
+                c = fail(len(str(1)))
+    return n
+first = f.__code__.co_firstlineno
+def run(line, count, target):
+    def trace(frame, event, arg):
+        nonlocal count
+        if frame.f_code is not f.__code__: return None
+        if event == 'line' and frame.f_lineno == first + line:
+            count -= 1
+            if not count:
+                try: frame.f_lineno = first + target
+                except ValueError as e: print(e)
+        return trace
+    sys.settrace(trace)
+    try: print(f(0))
+    except Exception as e: print(repr(e))
+    finally: sys.settrace(None)
+for line in 5, 6, 7:
+    for count in 1, 2, 3:
+        for target in range(1, 15):
+            print(line, count, target)
+            run(line, count, target)
+`)
+}
+
+// A jump from an except clause to a line with an await or a yield from goes to
+// its start: the part of it that handles throw() has more on CPython's stack.
+func TestTraceJumpFromExceptToAwait(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class Aw:
+    def __await__(s):
+        yield 1
+        return 2
+async def f(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    x = 1
+    await Aw()
+    return x
+def g(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    x = 1
+    yield 5
+    return x
+def h(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    x = 1
+    x = len('abc')
+    return x
+def k(b, d=5):
+    try:
+        assert d is None
+    except ValueError as e:
+        a = 1
+    finally:
+        x = 1
+    yield 5
+    return x
+def y(b, d=5):
+    for i in range(3):
+        try:
+            assert d is None
+        except AssertionError as e:
+            a = 1
+        x = 1
+        x = yield from (4, 5)
+    return x
+def drive(co):
+    if not hasattr(co, 'send'): return co
+    r = []
+    try:
+        while True: r.append(co.send(None))
+    except StopIteration as e: return r, e.value
+fs = f, g, h, k, y
+def go(f, src, dst):
+    first = f.__code__.co_firstlineno
+    log = []
+    done = False
+    def tr(fr, ev, arg):
+        nonlocal done
+        if fr.f_code is not f.__code__: return None
+        log.append((ev, fr.f_lineno and fr.f_lineno - first))
+        if ev == 'line' and fr.f_lineno == first + src and not done:
+            done = True
+            try: fr.f_lineno = first + dst
+            except ValueError as e: log.append(str(e))
+        return tr
+    sys.settrace(tr)
+    try: r = drive(f(0))
+    except BaseException as e: r = repr(e)
+    finally: sys.settrace(None)
+    print(f.__name__, src, dst, r, repr(sys.exception()), log)
+for f in fs:
+    for src in range(1, 9):
+        for dst in range(1, 10):
+            go(f, src, dst)
 `)
 }
 
@@ -1068,6 +1879,6 @@ def gen(src, dst):
     finally: sys.settrace(None)
     print(src, dst, r, log)
 for src in 3, 5, 7: # when it goes on
-    for dst in 1, 3, 4, 7, 8: gen(src, dst)
+    for dst in 1, 2, 3, 4, 7, 8: gen(src, dst)
 `)
 }

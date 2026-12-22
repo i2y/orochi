@@ -1,4 +1,4 @@
-// Package stdlib embeds CPython 3.14.6's pure-Python standard library for
+// Package stdlib embeds CPython 3.15.3's pure-Python standard library for
 // orochi embedders. The files under lib/ are copies of CPython's Lib/ made by
 // tools/gen-stdlib.sh, committed so that go get users need neither CPython's
 // source tree nor a network fetch; lib/LICENSE is CPython's license, under
@@ -7,7 +7,7 @@
 //
 // FS may also carry orochi's compiled bytecode, stored uncompressed in
 // bytecode/lib-pyc.zip, whose files have the names of the __pycache__
-// directories (NAME.orochi-314.pyc). go generate makes it, but it is
+// directories (NAME.orochi-315.pyc). go generate makes it, but it is
 // ignored by git and committed only in a release commit: during
 // development the importer compiles the embedded sources on first import
 // and, when the embedder gives a cache directory, keeps the result there.
@@ -37,7 +37,7 @@ var libZip string
 //go:embed all:bytecode
 var bytecode embed.FS
 
-// FS is CPython 3.14.6's pure-Python standard library, rooted as Lib is:
+// FS is CPython 3.15.3's pure-Python standard library, rooted as Lib is:
 // "os.py", "encodings/__init__.py" and so on. It does not include the test
 // suites, idlelib, tkinter or turtledemo. Its one file that is not Python
 // is ensurepip's bundled pip wheel, which ensurepip reads as a resource.

@@ -2,10 +2,10 @@
 // their marshaled code objects (frozen_code.go), the counterpart of CPython's
 // Python/frozen_modules/. The frozen modules are the import system's
 // bootstrap (importlib._bootstrap, importlib._bootstrap_external,
-// zipimport), the modules of start-up and of -m, and the test modules of
-// Tools/build/freeze_modules.py. The files under lib/ are CPython 3.14.6's,
-// copied by tools/gen-frozen.sh; lib/LICENSE is CPython's license, under
-// which they are distributed.
+// zipimport), the modules of start-up, of the interactive loop and of -m,
+// and the test modules of Tools/build/freeze_modules.py. The files under
+// lib/ are CPython 3.15.3's, copied by tools/gen-frozen.sh; lib/LICENSE is
+// CPython's license, under which they are distributed.
 //
 // The files under orochi/ are the package orochi, which exists only frozen
 // (as __pypy__ exists only in PyPy): orochi.install, the installer of

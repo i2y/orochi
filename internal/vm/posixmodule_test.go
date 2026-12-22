@@ -3,52 +3,20 @@
 package vm
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// runPosixProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has posix, and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
+// runPosixProgram runs src with orochi and returns what it wrote to the
+// standard output and error.
 func runPosixProgram(t *testing.T, src string) (string, string) {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		mod := PyInit_posix(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "posix", mod) < 0 {
-			failure = "module posix: " + formatExceptionForPanic(ts)
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	out, errOut, _ := runOrochi(src)
+	return out, errOut
 }
 
 // posixPrelude is the start of the programs of the posix tests: D is a
@@ -87,35 +55,18 @@ def show(label, f, *args, **kw):
 // posixKnownMissing are the names of CPython's posix module on darwin and
 // linux that orochi leaves out (see the top of posixmodule.go).
 var posixKnownMissing = []string{
-	"abort", "chflags", "chroot", "confstr", "confstr_names", "copy_file_range",
-	"ctermid", "eventfd", "eventfd_read", "eventfd_write",
-	"fchflags", "fdatasync", "fexecve", "fork", "forkpty", "fpathconf",
-	"fstatvfs", "getgrouplist", "getpgid", "getpgrp", "getpriority",
-	"getrandom", "getresgid", "getresuid", "getsid", "getxattr", "grantpt",
-	"initgroups", "killpg", "lchflags", "listxattr", "lockf", "login_tty",
-	"memfd_create", "nice",
-	"pathconf", "pathconf_names", "pidfd_open", "posix_fadvise",
-	"posix_fallocate", "posix_openpt", "posix_spawn", "posix_spawnp",
-	"preadv", "ptsname", "pwrite", "pwritev", "readv",
-	"removexattr", "sched_get_priority_max", "sched_get_priority_min",
-	"sched_getaffinity", "sched_getparam", "sched_getscheduler",
-	"sched_param", "sched_rr_get_interval", "sched_setaffinity",
-	"sched_setparam", "sched_setscheduler", "sched_yield", "sendfile",
-	"setegid", "seteuid", "setgid", "setns", "setpgid",
-	"setpgrp", "setpriority", "setresgid", "setresuid",
-	"setsid", "setuid", "setxattr", "splice", "statvfs", "sync",
-	"tcgetpgrp", "tcsetpgrp",
-	"timerfd_create", "timerfd_gettime", "timerfd_gettime_ns",
-	"timerfd_settime", "timerfd_settime_ns", "ttyname", "unlockpt",
-	"unshare", "writev",
+	"fork", "forkpty",
 }
 
 // posixKnownMissingFunctions are the HAVE_* names of CPython's
 // _have_functions that orochi's leaves out.
-var posixKnownMissingFunctions = []string{
-	"HAVE_EVENTFD", "HAVE_FPATHCONF", "HAVE_FSTATVFS",
-	"HAVE_LCHFLAGS", "HAVE_MEMFD_CREATE",
-	"HAVE_PTSNAME_R", "HAVE_TIMERFD_CREATE",
+var posixKnownMissingFunctions = []string{}
+
+// posixKnownExtra are the names of orochi's posix module that CPython's lacks:
+// the spawn functions, which CPython's os.py makes from os.fork (see the top
+// of posixmodule_spawn_unix.go).
+var posixKnownExtra = []string{
+	"P_NOWAIT", "P_NOWAITO", "P_WAIT", "spawnv", "spawnve", "spawnvp", "spawnvpe",
 }
 
 // posixProgram returns the program src after posixPrelude, for the new
@@ -209,7 +160,7 @@ names = sorted(dir(posix))
 print('NAMES', *names)
 for n in names:
     v = getattr(posix, n)
-    if type(v) is int:
+    if type(v) is int and n not in ('P_NOWAIT', 'P_NOWAITO', 'P_WAIT'):
         print('const', n, v)
 print('HAVE', *posix._have_functions)
 print(posix.__name__, posix.__doc__[:40], posix.error is OSError)
@@ -225,7 +176,16 @@ for T in (posix.DirEntry, type(posix.scandir(D))):
 print(repr(posix.DirEntry[int]))
 `, map[string]func(t *testing.T, got, want string){
 		"NAMES": func(t *testing.T, got, want string) {
-			posixCompareSets(t, "the names of posix", got, want, posixKnownMissing)
+			var common []string
+			for _, name := range strings.Fields(got) {
+				if !slices.Contains(posixKnownExtra, name) {
+					common = append(common, name)
+				}
+			}
+			if extra := len(strings.Fields(got)) - len(common); extra != len(posixKnownExtra) {
+				t.Errorf("%d names of posixKnownExtra, want %d", extra, len(posixKnownExtra))
+			}
+			posixCompareSets(t, "the names of posix", strings.Join(common, " "), want, posixKnownMissing)
 		},
 		"HAVE": func(t *testing.T, got, want string) {
 			posixCompareSets(t, "_have_functions", got, want, posixKnownMissingFunctions)
@@ -753,6 +713,45 @@ show('splitroot keyword', posix._path_splitroot_ex, p='/a')
 `, nil)
 }
 
+// os.stat, os.lstat, os.fstat and DirEntry.stat of times before 1970 and of times whose nanoseconds need more than 64 bits.
+func TestPosixStatTimesRange(t *testing.T) {
+	checkSameAsCPython(t, `import os, tempfile, sys
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, 'f')
+    open(p, 'w').close()
+    fd = os.open(p, os.O_RDONLY)
+    G = 10**9
+    for ns in (0, 1, -1, G - 1, G, -G, -G + 1, 1700000000123456789, -1700000000123456789, 2**63 - 1, 2**63, -2**63, -2**63 - 1, 9223372036 * G, 9223372035 * G + 999999999,
+               9223372036854775807 - G, -9223372036 * G, -9223372037 * G, -9223372037 * G + 1, 2**33 * G, 2**34 * G + 5, 2**40 * G + 123456789, -2**40 * G, 2**63 * G - 1, 2**62 * G):
+        try: os.utime(p, ns=(ns, ns))
+        except (OSError, OverflowError) as e: print(ns, type(e).__name__, e.args[0]); continue
+        with os.scandir(d) as it: entry = next(it)
+        for st in (os.stat(p), os.lstat(p), os.fstat(fd), entry.stat(), entry.stat(follow_symlinks=False)):
+            print(ns, st.st_mtime_ns, st.st_atime_ns, st.st_mtime, st.st_atime, st[7], st[8], type(st.st_mtime_ns).__name__, st.st_ctime_ns // G == st[9] == int(st.st_ctime), len(st), st.n_fields == len(os.stat_result.__match_args__) + st.n_fields - st.n_sequence_fields)
+        if hasattr(st, 'st_birthtime'): print(st.st_birthtime if ns < 0 else st.st_birthtime > 1.7e9)
+    os.close(fd)
+`)
+}
+
+// os.get_terminal_size checks that the descriptor is a terminal before it asks for the size.
+func TestPosixTerminalSizeOfOtherFiles(t *testing.T) {
+	checkSameAsCPython(t, `import os
+for dev in ('/dev/null', '/dev/zero', '/dev/random', '/', '/etc/hosts'):
+    fd = os.open(dev, os.O_RDONLY)
+    try: print(dev, os.get_terminal_size(fd))
+    except OSError as e: print(dev, e)
+    os.close(fd)
+for fd in -1, 9999:
+    try: print(os.get_terminal_size(fd))
+    except OSError as e: print(e)
+r, w = os.pipe()
+try: print(os.get_terminal_size(w))
+except OSError as e: print(e)
+a, b = os.openpty()
+print(os.get_terminal_size(a), os.get_terminal_size(b))
+`)
+}
+
 // Reads of more bytes than any allocation can have.
 func TestPosixHugeSizes(t *testing.T) {
 	checkSameAsCPython(t, `import os, sys, socket, mmap, select, random, io, zlib, tempfile, _random
@@ -788,4 +787,54 @@ if sys.platform == 'linux':
     show('os.read', lambda n: os.read(fd, n))
     show('os.pread', lambda n: os.pread(os.open('/etc/passwd', os.O_RDONLY), n, 10**6))
 `)
+}
+
+// A negative descriptor for os.execve, where the C library checks it.
+func TestPosixExecveNegativeFd(t *testing.T) {
+	checkSameAsCPython(t, `import os
+if os.execve in os.supports_fd:
+    for fd in -1, -5, 9999:
+        try: os.execve(fd, ['a'], {})
+        except OSError as e: print(fd, e)
+`)
+}
+
+// TestPosixNegativePath calls the functions that take a path or a descriptor
+// with the int -1, which path_converter takes as a descriptor (path_t.is_fd):
+// with dir_fd or without follow_symlinks it is refused, and alone it is not
+// open. The functions with a nullable path are called with None.
+func TestPosixNegativePath(t *testing.T) {
+	checkPosixProgram(t, `
+posix.chdir(D)
+posix.close(posix.open('f', posix.O_WRONLY | posix.O_CREAT, 0o644))
+posix.mkdir('d')
+show('stat', posix.stat, -1)
+show('stat follow', posix.stat, -1, follow_symlinks=True)
+show('stat nofollow', posix.stat, -1, follow_symlinks=False)
+show('stat dir_fd', posix.stat, -1, dir_fd=3)
+show('stat keyword', lambda: posix.stat(path=-1))
+show('chdir', posix.chdir, -1)
+show('chmod', posix.chmod, -1, 0o700)
+show('chmod nofollow', posix.chmod, -1, 0o700, follow_symlinks=False)
+show('chmod dir_fd', posix.chmod, -1, 0o700, dir_fd=3)
+show('chown', posix.chown, -1, -1, -1)
+show('chown nofollow', posix.chown, -1, -1, -1, follow_symlinks=False)
+show('chown dir_fd', posix.chown, -1, -1, -1, dir_fd=3)
+show('utime', posix.utime, -1)
+show('utime None', posix.utime, -1, None)
+show('utime times', posix.utime, -1, (1, 2))
+show('utime ns', posix.utime, -1, ns=(1, 2))
+show('utime nofollow', posix.utime, -1, None, follow_symlinks=False)
+show('utime dir_fd', posix.utime, -1, None, dir_fd=3)
+show('truncate', posix.truncate, -1, 0)
+show('truncate big', posix.truncate, -1, 2**40)
+show('listdir', lambda: sorted(posix.listdir(-1)))
+show('listdir None', lambda: sorted(posix.listdir(None)))
+show('listdir default', lambda: sorted(posix.listdir()))
+show('scandir', lambda: sorted(e.name for e in posix.scandir(-1)))
+show('scandir None', lambda: sorted(e.name for e in posix.scandir(None)))
+show('scandir path', lambda: sorted((e.path, e.is_dir()) for e in posix.scandir(-1)))
+show('scandir None path', lambda: sorted((e.path, e.is_dir()) for e in posix.scandir(None)))
+show('stat after', lambda: oct(posix.stat('f').st_mode & 0o777))
+`, nil)
 }

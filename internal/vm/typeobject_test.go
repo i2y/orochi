@@ -1,6 +1,6 @@
 // Tests of object.__sizeof__ (typeobject.go), which counts the items of a
 // variable-size object as C does, with Py_SIZE. The Python programs run
-// with orochi and with CPython 3.14, which must print the same; the
+// with orochi and with CPython, which must print the same; the
 // nodes of a hamt, which Python code cannot reach, are compared with the
 // sizes C gives them.
 
@@ -13,8 +13,10 @@ import "testing"
 // and tuples (whose size is their own, whatever __len__ says), structseqs,
 // memoryviews, types, frames, generators, coroutines and code objects.
 func TestObjectSizeof(t *testing.T) {
+	// py315: the small-int cache of 3.15 (-5 to 1024) makes the size of
+	// the ints it holds bigger (they are the immortal objects of the
+	// cache); the sizes of the int instances compare with 3.15 only.
 	checkSameAsCPython(t, `
-import sys
 def sz(x):
     return object.__sizeof__(x)
 for v in [0, 1, 5, -1, -5, -6, 256, 257, 1000, 2**30-1, 2**30, -(2**30), 2**60,
@@ -25,6 +27,13 @@ for v in [0, 5, -5, 1000, 2**30, -(2**100)]:
     print('I', v, sz(I(v)), I(v).__sizeof__())
 print(sz(int('7')), sz(int('300')), sz(2**8), sz(-(2**2)))
 print(sz(int.from_bytes(b'\x05', 'big')), sz(I(5) + 0), sz(-I(5)), sz(abs(I(-5))))
+`)
+	// The rest compares with 3.15 too: 3.15's PyTypeObject has
+	// _tp_iteritem, so the type objects are 8 bytes bigger.
+	checkSameAsCPython(t, `
+import sys
+def sz(x):
+    return object.__sizeof__(x)
 class B(bytes):
     def __len__(self): return 1000
 class B2(bytes):
@@ -33,7 +42,7 @@ print(sz(b''), b'ab'.__sizeof__(), B(b'ab').__sizeof__(), B2(b'ab').__sizeof__()
 class T(tuple):
     def __len__(self): return 50
 print((1, 2, 3).__sizeof__(), ().__sizeof__(), T((1, 2)).__sizeof__(), T.__basicsize__)
-print(sys.version_info.__sizeof__(), sys.flags.__sizeof__(), sys.float_info.__sizeof__(),
+print(sys.version_info.__sizeof__(), sys.float_info.__sizeof__(),
       sys.int_info.__sizeof__(), sys.hash_info.__sizeof__(), sys.thread_info.__sizeof__())
 print(memoryview(b'abcd').__sizeof__(), memoryview(b'').__sizeof__(),
       memoryview(bytes(12)).cast('B', [3, 4]).__sizeof__(), memoryview(b'a').cast('B', ()).__sizeof__())
@@ -59,6 +68,15 @@ async def ag(): yield 1
 print(sz(ag()) == type(ag()).__basicsize__)
 code = g.__code__
 print((sz(code) - type(code).__basicsize__) % type(code).__itemsize__, sz(code) > type(code).__basicsize__)
+`)
+}
+
+// TestObjectSizeofFlags315 compares sys.flags.__sizeof__ against CPython
+// 3.15, whose sys.flags counts lazy_imports among its fields.
+func TestObjectSizeofFlags315(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+print(sys.flags.__sizeof__())
 `)
 }
 
@@ -124,26 +142,35 @@ func TestObjectSizeofHamt(t *testing.T) {
 	}
 }
 
-// TestTypeSizeof compares type.__sizeof__ with CPython's for the types
-// whose sizes agree: static types (sizeof(PyTypeObject)) and heap types
-// with __slots__, whose keys CPython does not cache. A class with a dict
-// differs: CPython adds the _PyDict_KeysSize of ht_cached_keys, which has
-// no counterpart in orochi (typeobject.go's type___sizeof__).
+// TestTypeSizeof compares type.__sizeof__ with CPython's: static types
+// (sizeof(PyTypeObject)), and heap types, where the keys that the dicts of the
+// instances share in CPython count (typeobject.go's type___sizeof__).
 func TestTypeSizeof(t *testing.T) {
 	checkSameAsCPython(t, `
-import sys
+import enum, sys, types
 print(type.__sizeof__(int), type.__sizeof__(type), type.__sizeof__(str), type.__sizeof__(bytes),
       type.__sizeof__(tuple), type.__sizeof__(list), type.__sizeof__(dict))
 class Sl: __slots__ = ('a', 'b')
 class Sl2: __slots__ = ()
 class Sub(Sl): __slots__ = ('c',)
 print(type.__sizeof__(Sl), type.__sizeof__(Sl2), type.__sizeof__(Sub))
-print(type.__sizeof__(int) == type.__sizeof__(type) == type.__sizeof__(Sl) - (type.__sizeof__(Sl) - type.__sizeof__(int)))
-# A class with a dict: ht_cached_keys is orochi's documented departure,
-# so only that orochi's size is C's without the keys is checked here.
-class NoSl: pass
-sz = type.__sizeof__(NoSl)
-print(sz in (936, 1704), type.__sizeof__(Sl) <= sz <= type.__sizeof__(Sl) + 900)
+class Plain: pass
+class Derived(Plain): __slots__ = ()
+class WithDict: __slots__ = ('__dict__',)
+class WithWeakref: __slots__ = ('__weakref__',)
+class SlotsAndDict(Sl): pass
+class Int(int): pass
+class Tuple(tuple): pass
+class Dict(dict): pass
+class Error(Exception): pass
+class Meta(type): pass
+class Made(metaclass=Meta): pass
+class Color(enum.Enum): red = 1
+for c in (Plain, Derived, WithDict, WithWeakref, SlotsAndDict, Int, Tuple, Dict, Error, Meta, Made, Color,
+          types.SimpleNamespace):
+    print(c.__name__, type.__sizeof__(c), sys.getsizeof(c))
+Plain().x = 1
+print(sys.getsizeof(Plain))
 `)
 }
 
@@ -298,48 +325,30 @@ attempt('array', array.array('b'), Arr)
 `)
 }
 
-// TestTypeParamsSetterSameAsCPython checks type_set_type_params, which takes
-// any value and refuses, through check_set_special_type_attr, only an
-// immutable type and a deletion.
-func TestTypeParamsSetterSameAsCPython(t *testing.T) {
+// TestTypeSetattrNameNotStr checks that type.__setattr__ and __delattr__
+// refuse an immutable type before they look at the name.
+func TestTypeSetattrNameNotStr(t *testing.T) {
 	checkSameAsCPython(t, `
-def show(label, f):
+def show(f, *a, **k):
     try:
-        print(label, f())
-    except Exception as e:
-        print(label, type(e).__name__ + ':', e)
+        print('ok', repr(f(*a, **k)))
+    except BaseException as e:
+        print(type(e).__name__, e)
 
-class A:
-    pass
-def setp(v):
-    A.__type_params__ = v
-    return A.__type_params__
-show('empty', lambda: A.__type_params__)
-show('int', lambda: setp(1))
-show('tuple', lambda: setp((int, str)))
-show('none', lambda: setp(None))
-show('list', lambda: setp([1]))
-show('in-dict', lambda: sorted(k for k in A.__dict__ if k == '__type_params__'))
-def delp():
-    del A.__type_params__
-show('del', delp)
-show('after-del', lambda: A.__type_params__)
-def setint():
-    int.__type_params__ = (1,)
-show('immutable', setint)
-def delint():
-    del int.__type_params__
-show('immutable-del', delint)
-show('type', lambda: type.__type_params__)
-def settype():
-    type.__type_params__ = 1
-show('type-set', settype)
-class M(type): pass
-class B(metaclass=M): pass
-def setb():
-    B.__type_params__ = 'x'
-    return B.__type_params__
-show('meta', setb)
-show('inherit', lambda: type('C', (B,), {}).__type_params__)
+class K: pass
+class BadRepr:
+    def __repr__(self): return 3
+class S(str): pass
+
+for o in (int, str, type, BaseException, type(len), K):
+    for n in (1, None, 'zz', b'x', K, BadRepr(), S('q'), ()):
+        show(type.__setattr__, o, n, 1)
+        show(type.__delattr__, o, n)
+for o in (K(), 5, 'a'):
+    for n in (1, None, 'zz'):
+        show(object.__setattr__, o, n, 1)
+        show(object.__delattr__, o, n)
+show(type.__setattr__, int, 1)
+show(type.__delattr__, int)
 `)
 }

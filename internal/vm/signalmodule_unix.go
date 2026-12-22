@@ -36,9 +36,16 @@
 //     starts (UseCSignalDefaults), as python3, a C program, has it; a
 //     program that embeds orochi keeps its runtime's actions.
 //   - What the runtime keeps is not taken over: the action of SIGILL,
-//     SIGTRAP, SIGFPE, SIGBUS, SIGSEGV and SIGPROF stays the runtime's
+//     SIGTRAP, SIGFPE, SIGBUS and SIGSEGV stays the runtime's
 //     (their Python handlers are recorded and called only for raise_signal
-//     and pthread_kill); os/signal cannot catch SIGEMT, SIGSYS, SIGSTKFLT
+//     and pthread_kill). It keeps SIGPROF from os/signal, for its profiler,
+//     so while a run handles or blocks SIGPROF (signal.setitimer with
+//     ITIMER_PROF sends it), the hub gets it in a way of its own
+//     (sighub_watch_sigprof): on darwin from a kqueue, beside the runtime's
+//     handler, and on linux from a handler that takes its place, so that a
+//     profile of the Go program has no samples meanwhile. SIG_DFL and
+//     SIG_IGN of SIGPROF are the runtime's action, which ignores it.
+//     os/signal cannot catch SIGEMT, SIGSYS, SIGSTKFLT
 //     and linux's 34 (SIGRTMIN, which Go keeps for musl), so their handlers
 //     are called only so too, though SIG_DFL and SIG_IGN are theirs; a
 //     handler of SIGURG is also called for each of Go's preemption signals,
@@ -239,22 +246,6 @@ type sighub_sigaction struct {
 	restart bool
 }
 
-// sighub_getaction returns the action of sig as C's sigaction reads it, or
-// false with ts.errno set.
-func sighub_getaction(ts *ThreadState, sig int) (sighub_sigaction, bool) {
-	var context sigaction_t
-	if sigaction(sig, nil, &context, &ts.errno) == -1 {
-		return sighub_sigaction{disp: SIG_ERR}, false
-	}
-	sighub.mu.Lock()
-	defer sighub.mu.Unlock()
-	a := sighub_sigaction{disp: sighub_c_disp(sig, &context), restart: sighub.restart[sig]}
-	if a.disp == sig_chandler {
-		a.fn = sighub.chandler[sig]
-	}
-	return a, true
-}
-
 // sighub_setaction sets the action of sig to a and returns its previous
 // action, or false with ts.errno set (C's errno): C's sigaction(sig, &a,
 // &old).
@@ -426,6 +417,10 @@ var sighub struct {
 	savedOK    [Py_NSIG]bool
 
 	alarm sighub_alarm
+
+	// unwatchProf ends the watch of SIGPROF (sighub_watch_sigprof), when
+	// there is one.
+	unwatchProf func()
 
 	// runs maps each run whose signals are initialized to its signal
 	// state. Changing it takes mu, then runsMu; sighub_state reads it
@@ -692,6 +687,18 @@ func sighub_apply(sig int) {
 	held := sighub_held(sig) && sig != int(unix.SIGURG) &&
 		!sig_discarded_when_blocked(sig, disp)
 	handler := set && (disp == signal_handler || disp == sig_chandler)
+	if sig == int(unix.SIGPROF) {
+		sighub.forHandler[sig] = handler
+		if !handler && !held {
+			if sighub.unwatchProf != nil {
+				sighub.unwatchProf()
+				sighub.unwatchProf = nil
+			}
+		} else if sighub.unwatchProf == nil {
+			sighub.unwatchProf = sighub_watch_sigprof()
+		}
+		return
+	}
 	if sighub_runtime_needs(sig) {
 		return
 	}
@@ -891,7 +898,7 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 				continue
 			}
 			main := info.ts == nil || info.ts.interp == nil || _Py_ThreadCanHandleSignals(info.ts, info.ts.interp)
-			acting = append(acting, sighub_acting{state, main})
+			acting = append(acting, sighub_acting{state, main, info.ts})
 			continue
 		}
 		to, waiter := state.threads.receiver(sig)
@@ -902,7 +909,7 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 			}
 			continue
 		}
-		acting = append(acting, sighub_acting{state, to == sig_to_main})
+		acting = append(acting, sighub_acting{state, to == sig_to_main, nil})
 	}
 	if len(states) > 0 && len(acting) == 0 {
 		if chandler && !directed {
@@ -932,14 +939,15 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 	if handled {
 		for _, a := range acting {
 			if directed || a.state.has_python_handler(sig) {
-				signal_handler_trip(a.state, sig, a.main)
+				signal_handler_trip(a.state, sig, a.main, a.to)
 			}
 		}
 		sighub.mu.Unlock()
 		return
 	}
 	sighub.mu.Unlock()
-	if disp == SIG_IGN {
+	if disp == SIG_IGN || !directed && sig == int(unix.SIGPROF) {
+		// The runtime took a SIGPROF that no run handles any more.
 		return
 	}
 	sig_default_action(sig)
@@ -950,6 +958,7 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 type sighub_acting struct {
 	state *_signals_runtime_state
 	main  bool
+	to    *ThreadState // the thread that the signal was sent to, or nil
 }
 
 // sighub_received counts a signal that os/signal handed to the hub and
@@ -1015,10 +1024,12 @@ func sig_default_action(sig int) {
 // EINTR does in C (signalmodule_eintr.go): it counts a trip of the run
 // (and one of eintrs when its action has no SA_RESTART), closes the run's
 // event and writes to the interrupt fd. In C, a signal that another thread
-// takes interrupts the call of that thread, which orochi does not
-// interrupt (signalmodule_eintr.go). PyErr_SetInterruptEx calls
+// takes interrupts the call of that thread: orochi interrupts the
+// time.sleep of the thread that the signal was sent to, to (nil: it was
+// sent to the process), which watches the count of the thread (sigIntrs),
+// and no other call (signalmodule_eintr.go). PyErr_SetInterruptEx calls
 // trip_signal alone, which interrupts nothing. The caller holds sighub.mu.
-func signal_handler_trip(state *_signals_runtime_state, sig_num int, main bool) {
+func signal_handler_trip(state *_signals_runtime_state, sig_num int, main bool, to *ThreadState) {
 	// orochi: errno is the thread state's, which a goroutine of the hub
 	// does not touch.
 	trip_signal(state, sig_num)
@@ -1029,6 +1040,9 @@ func signal_handler_trip(state *_signals_runtime_state, sig_num int, main bool) 
 		state.trips.Add(1)
 		state.fire_event()
 		state.intr_write()
+	} else if to != nil {
+		to.sigIntrs.Add(1)
+		state.fire_event()
 	}
 }
 
@@ -1171,6 +1185,9 @@ func pause(ts *ThreadState, state *_signals_runtime_state, e eintr) {
 		cev := e.cancel_event()
 		if e.cancelled() {
 			return
+		}
+		if e.finalize(ts) { // the finalizers of an idle run
+			continue
 		}
 		select {
 		case <-ch:
@@ -1388,7 +1405,8 @@ func sighub_kill(sig int, self bool, send func() error) error {
 // sighub_caught reports whether the hub catches sig. The caller holds
 // sighub.mu.
 func sighub_caught(sig int) bool {
-	return sighub.chans[sig] != nil && !sighub.systemIgnored[sig]
+	return sighub.chans[sig] != nil && !sighub.systemIgnored[sig] ||
+		sig == int(unix.SIGPROF) && sighub.unwatchProf != nil
 }
 
 // sighub_wait waits until the hub has received sig, which it had received n

@@ -1,7 +1,7 @@
 //go:build darwin || linux
 
 // os.mkfifo, os.mknod, os.major, os.minor and os.makedev of
-// Modules/posixmodule.c and Modules/clinic/posixmodule.c.h (3.14.6). The
+// Modules/posixmodule.c and Modules/clinic/posixmodule.c.h (3.15.3). The
 // platform parts (dev_t, the device macros, mkfifoat and mknodat) are in
 // posixmodule_darwin.go and posixmodule_linux.go.
 //

@@ -1,14 +1,13 @@
 // Translates parts of Objects/codeobject.c and Include/cpython/code.h of
-// CPython 3.14.6: code objects; and the constant cache of Python/compile.c
+// CPython 3.15.3: code objects; and the constant cache of Python/compile.c
 // (const_cache_insert, _PyCompile_ConstCacheMergeOne) with the merging of
 // Python/assemble.c's makecode, which orochi applies where it makes the
 // objects of the compiler's code (_PyCode_FromBytecode).
 //
 // orochi: a code object holds orochi's register bytecode
-// (internal/bytecode), not CPython's, so co_code and co_linetable differ
-// from CPython's; the line and position tables come from the
-// instructions' positions. Its co_code, co_linetable and co_exceptiontable
-// are the bytes of orochi's encoding that marshal writes
+// (internal/bytecode), not CPython's. co_code, co_linetable and
+// co_exceptiontable are made from it when a program asks for them, in
+// CPython's code units (codeunits.go). marshal writes orochi's instructions
 // (marshal_code.go).
 
 package vm
@@ -62,7 +61,12 @@ const (
 type PyCodeObject struct {
 	Object
 
-	coConsts         *TupleObject
+	coConsts *TupleObject
+	// consts are the constants that the specialized instructions load by
+	// their index: those of coConsts, followed by the small ints and the
+	// common constants that combined forms of the instructions read
+	// (bytecode.PoolConst). They are set when co is quickened.
+	consts           []Value
 	coNames          *TupleObject
 	coExceptiontable []bytecode.Handler
 	coFlags          int
@@ -84,6 +88,17 @@ type PyCodeObject struct {
 	// optimized, and without cell or free variables. The properties are
 	// immutable, so the eval loop need not re-test each one per call.
 	coSimpleCall bool
+	// coFirsttraceable is the index of the instruction that a frame of the
+	// code starts at (_co_firsttraceable, bytecode.FirstTraceable).
+	coFirsttraceable uint8
+	// coEntry is the index of the instruction that a call of a function that
+	// makes no generator goes on at when no work is pending: the one after the
+	// NOP that has the position of RESUME, which does nothing.
+	coEntry uint8
+	// coRawLinetable is whether coLinetable holds, in CPython's format, the
+	// line table that code() or code.replace() was given, which coPositions
+	// alone would not give back (linetable.go).
+	coRawLinetable bool
 
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
@@ -111,17 +126,18 @@ type PyCodeObject struct {
 	code     []bytecode.Instr
 	coCaches []inlineCache
 
-	// orochi: coLiveIn is the per-instruction register liveness of
-	// bytecode.LiveInRegisters, computed once on first use
-	// (frame_liveness.go) because the export conflict scan reads it.
-	// The pointer and the Once in what it points to make the lazy
-	// computation safe when threads race: the scan of one thread reads
-	// another thread's code objects while that thread may be computing its
-	// own.
-	coLiveIn atomic.Pointer[codeLiveIn]
+	// orochi: coLazy is what the code object computes of itself when it is
+	// needed: the per-instruction register liveness, which the export
+	// conflict scan reads (frame_liveness.go), and CPython's code units
+	// (codeunits.go). It is behind a pointer that stays nil until then:
+	// calls and attribute reads never touch it, and its fields would take
+	// the code object past the 384-byte size class. Threads race to publish
+	// it, and the scan of one thread reads another thread's code objects
+	// while that thread may be making its own.
+	coLazy atomic.Pointer[codeLazy]
 
 	// codeStress is the framestress build's state of the code object,
-	// which is empty in a normal build (framestress_off.go).
+	// which a normal build has no fields of (framestress_off.go).
 	codeStress
 
 	// coYieldLiveness is the atomically published suspended-Yield register
@@ -141,6 +157,13 @@ type PyCodeObject struct {
 	// coAOT is the compiled function of the code (orochi's; aot.go), or nil.
 	// It is set when the code object is made and does not change.
 	coAOT *AOTFunc
+}
+
+// codeLiveIn is the liveness of a code object, computed once under once.
+type codeLiveIn struct {
+	once  sync.Once
+	regs  [][]uint64
+	stale []int32 // the output of each instruction (bytecode.LiveInOrWrittenRegisters)
 }
 
 // PyCode_Type is the type of code objects.
@@ -187,7 +210,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	cp = asCode(other)
 
 	eq = PyObject_RichCompareBool(ts, co.coName.value(), cp.coName.value(), Py_EQ)
-	if eq == 0 {
+	if eq <= 0 {
 		goto unequal
 	}
 	eq = boolToInt(co.coArgcount == cp.coArgcount)
@@ -219,7 +242,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	// their inline caches. The load-time forms of orochi's instructions
 	// likewise disappear here: their generic inverse is compared whole,
 	// operation, flags and operands.
-	coGeneric, cpGeneric = bytecode.Generalize(monitoringBaseInstructions(co)), bytecode.Generalize(monitoringBaseInstructions(cp))
+	coGeneric, cpGeneric = genericInstructions(co), genericInstructions(cp)
 	for i := range coGeneric {
 		if coGeneric[i] != cpGeneric[i] {
 			goto unequal
@@ -253,7 +276,8 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	// here the positions and the exception tables that they encode, which
 	// is the same: their encoding is one-to-one (marshal_code.go), the
 	// positions' relative to co_firstlineno, compared above.
-	eq = boolToInt(slices.Equal(co.positions(), cp.positions()))
+	eq = boolToInt(slices.Equal(co.positions(), cp.positions()) &&
+		(!co.coRawLinetable && !cp.coRawLinetable || code_linetable(co) == code_linetable(cp)))
 	if eq <= 0 {
 		goto unequal
 	}
@@ -302,13 +326,14 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 		return true
 	}
 
-	// orochi: co_linetable and co_exceptiontable are the bytes of
-	// orochi's encoding (see the top of the file).
+	// orochi: the instructions, the lines and the exception table are hashed
+	// as marshal writes them, not as CPython's code units.
 	if !SCRAMBLE_IN_HASH(co.coName.value()) ||
 		!SCRAMBLE_IN_HASH(co.coConsts.value()) ||
 		!SCRAMBLE_IN_HASH(co.coNames.value()) ||
 		!SCRAMBLE_IN_HASH(co.coLocalsplusnames.value()) ||
 		!SCRAMBLE_IN_HASH(marshal_linetable(co)) ||
+		co.coRawLinetable && !SCRAMBLE_IN_HASH(PyBytes_FromString(co.coLinetable)) ||
 		!SCRAMBLE_IN_HASH(marshal_exceptiontable(co)) {
 		return -1
 	}
@@ -321,7 +346,7 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 	// orochi: C scrambles in the operation and the argument of each
 	// instruction (see code_richcompare); here the generic inverse's
 	// operation, flags and operands.
-	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co)) {
+	for _, in := range genericInstructions(co) {
 		SCRAMBLE_IN(uint64(in.Op))
 		SCRAMBLE_IN(uint64(in.Flags))
 		SCRAMBLE_IN(uint64(int64(in.A)))
@@ -343,7 +368,7 @@ func init() {
 		TpHash:        code_hash,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT,
-		TpDoc:         "Create a code object.  Not for the faint of heart.",
+		TpDoc:         code_new__doc__,
 		TpRichcompare: code_richcompare,
 		TpNew:         code_new,
 		// offsetof(PyCodeObject, co_weakreflist)
@@ -361,10 +386,8 @@ func init() {
 			readonlyValueMember("co_filename", func(c *PyCodeObject) Value { return c.coFilename.value() }),
 			readonlyValueMember("co_name", func(c *PyCodeObject) Value { return c.coName.value() }),
 			readonlyValueMember("co_qualname", func(c *PyCodeObject) Value { return c.coQualname.value() }),
-			readonlyValueMember("co_code", func(c *PyCodeObject) Value { return marshal_code_bytes(c) }),
-			readonlyValueMember("_co_code_adaptive", func(c *PyCodeObject) Value { return marshal_code_bytes(c) }),
-			readonlyValueMember("co_linetable", func(c *PyCodeObject) Value { return marshal_linetable(c) }),
-			readonlyValueMember("co_exceptiontable", func(c *PyCodeObject) Value { return marshal_exceptiontable(c) }),
+			readonlyValueMember("co_linetable", func(c *PyCodeObject) Value { return PyBytes_FromString(code_linetable(c)) }),
+			readonlyValueMember("co_exceptiontable", func(c *PyCodeObject) Value { return code_exceptiontable(c) }),
 		},
 		layout: layoutOfWeak(0, func(c *PyCodeObject) **weakrefList { return &c.coWeakreflist }),
 	}
@@ -526,7 +549,7 @@ func identify_unbound_names(ts *ThreadState, co *PyCodeObject,
 	// but for co_names.
 	var unbound co_unbound_counts
 	numdupes := 0
-	for _, inst := range bytecode.Generalize(monitoringBaseInstructions(co)) {
+	for _, inst := range genericInstructions(co) {
 		if inst.Op == bytecode.OpLoadAttr || inst.Op == bytecode.OpLoadMethod {
 			name := PyTuple_GET_ITEM(co.coNames, int(inst.C))
 			if r := PySet_Contains(ts, attrnames, name); r != 0 {
@@ -807,20 +830,19 @@ func _PyCode_CheckPureFunction(co *PyCodeObject, p_errmsg *string) bool {
  * to returning None explicitly.  Likewise a missing return statement
  * at the end of the function is turned into "return None". */
 // orochi: C's RETURN_VALUE returns what the instruction before it pushed,
-// and it ignores the returns whose instruction before is a LOAD_CONST of
-// None (C first looks for None in co_consts: without it, no instruction
-// loads None, and so any return returns a value). orochi's OpReturn
+// and it ignores the returns whose instruction before is a
+// LOAD_COMMON_CONSTANT of None or a LOAD_CONST of None. orochi's OpReturn
 // returns its register A: it ignores the returns whose instruction
-// before loads None into that register (OpLoadNone, or an OpLoadConst of
-// None), when it is a temporary register (past the localsplus), as C's
-// value stack is; a local that is set to None and then returned is a
-// LOAD_FAST in C. The instructions are the generic ones (see
-// identify_unbound_names).
+// before loads None into that register (OpLoadNone, an OpLoadCommonConstant
+// of None or an OpLoadConst of None), when it is a temporary register
+// (past the localsplus), as C's value stack is; a local that is set to
+// None and then returned is a LOAD_FAST in C. The instructions are the
+// generic ones (see identify_unbound_names).
 func code_returns_only_none(co *PyCodeObject) bool {
 	if !_PyCode_CheckPureFunction(co, nil) {
 		return false
 	}
-	instrs := bytecode.Generalize(monitoringBaseInstructions(co))
+	instrs := genericInstructions(co)
 	for i, inst := range instrs {
 		if inst.Op != bytecode.OpReturn {
 			continue
@@ -829,6 +851,7 @@ func code_returns_only_none(co *PyCodeObject) bool {
 		if i > 0 && int(inst.A) >= co.coNlocalsplus {
 			prev := instrs[i-1]
 			if prev.A == inst.A && (prev.Op == bytecode.OpLoadNone ||
+				prev.Op == bytecode.OpLoadCommonConstant && prev.B == CONSTANT_NONE ||
 				prev.Op == bytecode.OpLoadConst &&
 					Is(PyTuple_GET_ITEM(co.coConsts, int(prev.B)), Py_None)) {
 				continue
@@ -953,11 +976,60 @@ func codeReady(co *PyCodeObject) {
 // co's interpreter, or before instrumentation changes co's instructions,
 // so that code that never runs (most of what the start-up unmarshals)
 // costs neither the rewriting nor an inline cache per instruction.
-// co_code, marshal and code comparison see the generic instructions
-// either way (bytecode.Generalize).
+// Code units, marshal and code comparison see the generic instructions
+// either way (bytecode.Generalize). It is not inlined: with its body, codeReady
+// would not be inlined where frames are set up, and each would call it.
+//
+//go:noinline
 func codeQuicken(co *PyCodeObject) {
-	bytecode.Specialize(co.code, co.coExceptiontable)
+	co.consts = co.coConsts.ObItem
+	if pool := bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)); len(pool) != 0 {
+		consts := make([]Value, len(co.consts), len(co.consts)+len(pool))
+		copy(consts, co.consts)
+		common := commonConstantValues()
+		for _, p := range pool {
+			if b, ok := p.Common(); ok {
+				consts = append(consts, common[b-CONSTANT_NONE])
+			} else {
+				consts = append(consts, MakeInt(int64(p)))
+			}
+		}
+		co.consts = consts
+	}
 	co.coCaches = make([]inlineCache, len(co.code))
+}
+
+// codeConstantPool returns what bytecode.Specialize returned for co: the
+// constants of co.consts after those of co_consts.
+func codeConstantPool(co *PyCodeObject) []bytecode.PoolConst {
+	n := len(co.coConsts.ObItem)
+	if len(co.consts) <= n {
+		return nil
+	}
+	common := commonConstantValues()
+	pool := make([]bytecode.PoolConst, 0, len(co.consts)-n)
+	for _, v := range co.consts[n:] {
+		if i := slices.IndexFunc(common[:], func(c Value) bool { return Is(c, v) }); i >= 0 {
+			pool = append(pool, bytecode.PoolConst(^(CONSTANT_NONE + i)))
+		} else {
+			pool = append(pool, bytecode.PoolConst(v.smallInt()))
+		}
+	}
+	return pool
+}
+
+// genericInstructions returns the generic instructions of co, which the code
+// units, marshal and code comparison are made from, without its specializations and
+// instrumentation.
+func genericInstructions(co *PyCodeObject) []bytecode.Instr {
+	return bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem), codeConstantPool(co))
+}
+
+// commonConstantValues returns the values of the common constants from
+// CONSTANT_NONE to CONSTANT_MINUS_ONE, in that order. orochi: they are
+// objects of the process, as C's are immortal ones.
+func commonConstantValues() [bytecode.NumCommonConstantValues]Value {
+	return [...]Value{Py_None, unicode_empty.value(), Py_True, Py_False, MakeInt(-1)}
 }
 
 // _PyCode_FromBytecode returns the code object of the compiled code c, or
@@ -1262,6 +1334,10 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	} else {
 		co.code = slices.Clone(con.code)
 	}
+	co.coFirsttraceable = uint8(bytecode.FirstTraceable(co.code, co.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0))
+	if co.coFirsttraceable == 0 && len(co.code) > 1 && co.code[0].Op == bytecode.OpNop {
+		co.coEntry = 1
+	}
 	// orochi: the instructions are specialized and the inline caches made
 	// when a frame first runs the code (codeReady), not here.
 }
@@ -1397,10 +1473,9 @@ func validateAndCopyCodeTuple(ts *ThreadState, tup Value) Value {
 	return tupleFromSlice(items).value()
 }
 
-// code_new is types.CodeType's constructor. Its codestring, linetable and
-// exceptiontable arguments are orochi's generic encoding, as co_code and
-// marshal's are; _PyCode_New specializes the decoded instructions when it
-// creates the object.
+// code_new is types.CodeType's constructor. orochi: its codestring is the
+// co_code of a code object, whose instructions are read from the
+// co_exceptiontable that comes with it (codeFromTables).
 func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
 	if kwds != nil && kwds.maUsed != 0 {
 		PyErr_SetString(ts, PyExc_TypeError, "code() takes no keyword arguments")
@@ -1525,100 +1600,99 @@ func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObj
 		stacksize:       stacksize,
 		exceptiontable:  args.ObItem[15],
 	}
-	if r_code_validate(ts, con) < 0 {
-		return NULL
-	}
-	if nlocals != PyTuple_GET_SIZE(asTuple(varnames)) {
-		PyErr_SetString(ts, PyExc_ValueError, "code: co_nlocals != len(co_varnames)")
-		return NULL
-	}
-	return r_code_new(ts, con)
+	return codeFromTables(ts, con, nlocals, varnames, nil)
+}
+
+const code_new__doc__ = "code(argcount, posonlyargcount, kwonlyargcount, nlocals, stacksize,\n" +
+	"     flags, codestring, constants, names, varnames, filename, name,\n" +
+	"     qualname, firstlineno, linetable, exceptiontable, freevars=(),\n" +
+	"     cellvars=(), /)\n--\n\nCreate a code object.  Not for the faint of heart."
+
+const code__varname_from_oparg__doc__ = "_varname_from_oparg($self, /, oparg)\n--\n\n" +
+	"(internal-only) Return the local variable name for the given oparg.\n\n" +
+	"WARNING: this method is for internal use only and may change or go\naway."
+
+var code__varname_from_oparg_parser = &_PyArg_Parser{keywords: []string{"oparg"}, fname: "_varname_from_oparg"}
+
+// code_sizeof is code.__sizeof__. orochi: there is no co_extra, and the
+// size is that of orochi's instructions.
+func code_sizeof(ts *ThreadState, self Value) Value {
+	typ := Py_TYPE(self)
+	// _PyObject_VAR_SIZE rounds up to the size of a pointer.
+	return PyLong_FromSsize_t((typ.TpBasicsize + Py_SIZE(self)*typ.TpItemsize + 7) &^ 7)
 }
 
 // code__varname_from_oparg is code._varname_from_oparg: the internal helper
 // dis uses to resolve a localsplus operand.
-func code__varname_from_oparg(ts *ThreadState, self, arg Value) Value {
+func code__varname_from_oparg(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	co := asCode(self)
-	index := PyLong_AsLong(ts, arg)
+	var argsbuf [1]Value
+	args = _PyArg_UnpackKeywords(ts, args, builtinNargs(args, kwnames), nil, kwnames,
+		code__varname_from_oparg_parser, 1, 1, 0, false, argsbuf[:])
+	if args == nil {
+		return NULL
+	}
+	index := PyLong_AsInt(ts, args[0])
 	if index == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	if index < 0 || index >= int64(len(co.coLocalsplusnames.ObItem)) {
+	if index < 0 || index >= len(co.coLocalsplusnames.ObItem) {
 		PyErr_SetString(ts, PyExc_IndexError, "tuple index out of range")
 		return NULL
 	}
 	return co.coLocalsplusnames.ObItem[index]
 }
 
-// code_positions is code.co_positions(): an iterator of the (line,
-// end_line, column, end_column) of each instruction, with None where it
-// has none. orochi: one entry per instruction, which tb_lasti and f_lasti
-// count in units of two, as CPython's code units.
-func code_positions(ts *ThreadState, self Value) Value {
-	co := asCode(self)
-	positions := co.positions()
-	items := make([]Value, len(positions))
-	opt := func(v int32) Value {
-		if v < 0 {
-			return Py_None
-		}
-		return MakeInt(int64(v))
-	}
-	for i, p := range positions {
-		if p.Line < 0 {
-			items[i] = tupleFromSlice([]Value{Py_None, Py_None, Py_None, Py_None}).value()
-			continue
-		}
-		items[i] = tupleFromSlice([]Value{opt(p.Line), opt(p.EndLine), opt(p.Col), opt(p.EndCol)}).value()
-	}
-	return PyObject_GetIter(ts, listFromSlice(items).value())
+// branchesiterator is the iterator that code.co_branches() returns
+// (branchesiterator of Python/instrumentation.c, whose type is named
+// line_iterator too).
+type branchesiterator struct {
+	Object
+	bi_code   *PyCodeObject
+	bi_offset int // orochi: the index of an instruction of orochi's
 }
 
-// code_lines is code.co_lines(): an iterator of (start, end, line) for the
-// runs of instructions on one line, in bytes (two per instruction).
-func code_lines(ts *ThreadState, self Value) Value {
-	co := asCode(self)
-	positions := co.positions()
-	var items []Value
-	start := 0
-	for i := 1; i <= len(positions); i++ {
-		if i < len(positions) && positions[i].Line == positions[start].Line {
-			continue
+// branchesiter_next returns the (src, left, right) byte offsets of the next
+// branch.
+func branchesiter_next(ts *ThreadState, self Value) Value {
+	bi := cast[branchesiterator](self.O)
+	u := bi.bi_code.units()
+	for bi.bi_offset < len(u.main) {
+		pc := bi.bi_offset
+		bi.bi_offset++
+		if pc > 0 && u.jumpUnit(pc) == u.jumpUnit(pc-1) {
+			continue // an instruction of the same branch (branchAtOffset)
 		}
-		line := Py_None
-		if l := positions[start].Line; l >= 0 {
-			line = MakeInt(int64(l))
+		if src, left, right, ok := u.branchUnits(pc); ok {
+			return tupleFromSlice([]Value{
+				MakeInt(int64(2 * src)),
+				MakeInt(int64(2 * left)),
+				MakeInt(int64(2 * right)),
+			}).value()
 		}
-		items = append(items, tupleFromSlice([]Value{MakeInt(int64(2 * start)), MakeInt(int64(2 * i)), line}).value())
-		start = i
 	}
-	return PyObject_GetIter(ts, listFromSlice(items).value())
+	return NULL
 }
 
-// code_branches is code.co_branches(): an iterator of the (src, left, right)
-// byte offsets of every conditional jump, the fall-through edge first, as
-// CPython's branch events number them. orochi's offsets are its own
-// instruction indexes times two, the same units as co_lines and f_lasti.
-func code_branches(ts *ThreadState, self Value) Value {
-	co := asCode(self)
-	var items []Value
-	for pc, in := range co.code {
-		var target int32
-		switch in.Op {
-		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-			target = in.B
-		case bytecode.OpForIter:
-			target = in.C
-		default:
-			continue
-		}
-		items = append(items, tupleFromSlice([]Value{
-			MakeInt(int64(2 * pc)),
-			MakeInt(int64(2 * (pc + 1))),
-			MakeInt(int64(2 * target)),
-		}).value())
+// _PyBranchesIterator is the type of the iterators of co_branches().
+var _PyBranchesIterator TypeObject
+
+func init() {
+	_PyBranchesIterator = TypeObject{
+		TpName:      "line_iterator",
+		TpBasicsize: 32, // sizeof(branchesiterator)
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  branchesiter_next,
+		layout:      layoutOf[branchesiterator](0),
 	}
-	return PyObject_GetIter(ts, listFromSlice(items).value())
+	registerStaticType(&_PyBranchesIterator)
+}
+
+// code_branchesiterator is code.co_branches().
+func code_branchesiterator(ts *ThreadState, self Value) Value {
+	bi := &branchesiterator{Object: Object{ObType: &_PyBranchesIterator}, bi_code: asCode(self)}
+	return Value{O: &bi.Object}
 }
 
 // code_replace_parser is the parser of code.replace's keyword-only
@@ -1800,20 +1874,13 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		return NULL
 	}
 
-	// orochi: the bytes of co_code, co_linetable and co_exceptiontable are
-	// orochi's encoding (see the top of the file), so the defaults are the
-	// encodings of this code object.
-	if coCode.IsNULL() {
-		coCode = marshal_code_bytes(co)
+	// orochi: codeFromTables takes the co_code and the tables that are not
+	// given from co. An audit hook sees co_code.
+	auditCode := coCode
+	if auditCode.IsNULL() && should_audit(ts.interp) != 0 {
+		auditCode = _PyCode_GetCode(co)
 	}
-	if coLinetable.IsNULL() {
-		coLinetable = marshal_linetable(co)
-	}
-	if coExceptiontable.IsNULL() {
-		coExceptiontable = marshal_exceptiontable(co)
-	}
-
-	if PySys_Audit(ts, "code.__new__", coCode, coFilename, coName,
+	if PySys_Audit(ts, "code.__new__", auditCode, coFilename, coName,
 		coArgcount, coPosonlyargcount, coKwonlyargcount, coNlocals,
 		coStacksize, coFlags) < 0 {
 		return NULL
@@ -1862,28 +1929,29 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		stacksize:       coStacksize,
 		exceptiontable:  coExceptiontable,
 	}
-	if r_code_validate(ts, con) < 0 {
-		return NULL
-	}
-	if coNlocals != PyTuple_GET_SIZE(asTuple(coVarnames)) {
-		PyErr_SetString(ts, PyExc_ValueError,
-			"code: co_nlocals != len(co_varnames)")
-		return NULL
-	}
-	return r_code_new(ts, con)
+	return codeFromTables(ts, con, coNlocals, coVarnames, co)
 }
 
 func init() {
-	PyCode_Type.TpMembers = append(PyCode_Type.TpMembers,
-		readonlyValueMember("co_varnames", _PyCode_GetVarnames),
-		readonlyValueMember("co_cellvars", _PyCode_GetCellvars),
-		readonlyValueMember("co_freevars", _PyCode_GetFreevars),
-	)
+	// code_getsetlist
+	getset := func(name string, get func(*PyCodeObject) Value) PyGetSetDef {
+		return PyGetSetDef{Name: name, Get: func(ts *ThreadState, self Value, closure any) Value { return get(asCode(self)) }}
+	}
+	PyCode_Type.TpGetset = []PyGetSetDef{
+		getset("_co_code_adaptive", _PyCode_GetCode),
+		// The following old names are kept for backward compatibility.
+		getset("co_varnames", _PyCode_GetVarnames),
+		getset("co_cellvars", _PyCode_GetCellvars),
+		getset("co_freevars", _PyCode_GetFreevars),
+		getset("co_code", _PyCode_GetCode),
+	}
 	PyCode_Type.TpMethods = append(PyCode_Type.TpMethods,
+		PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(code_sizeof), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positions), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_lines), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "co_branches", MlMeth: methNoargs(code_branches), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "_varname_from_oparg", MlMeth: methO(code__varname_from_oparg), MlFlags: METH_O},
+		PyMethodDef{MlName: "co_branches", MlMeth: methNoargs(code_branchesiterator), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "_varname_from_oparg", MlMeth: methFastcallKw(code__varname_from_oparg), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+			MlDoc: code__varname_from_oparg__doc__},
 		PyMethodDef{MlName: "replace", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: code_replace__doc__},
 		PyMethodDef{MlName: "__replace__", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 			MlDoc: "__replace__($self, /, **changes)\n--\n\nThe same as replace()."},

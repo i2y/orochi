@@ -13,6 +13,14 @@ type socket_state struct{ sock_type *TypeObject }
 
 func socket_get_state(ts *ThreadState) *socket_state { return nil }
 
+// INVALID_SOCKET, get_sock_fd and socketObject answer sslengine.go, which
+// asks for the socket of a connection: no connection has one here.
+const INVALID_SOCKET = -1
+
+func get_sock_fd(s *PySocketSockObject) int { return INVALID_SOCKET }
+
+func (e *sslEngine) socketObject() (*PySocketSockObject, bool) { return nil, false }
+
 var errSSLPumpRaised = errors.New("SSL socket pump error already raised")
 
 // sslTestHookPumpWrite has no hook to call: no pump runs here.

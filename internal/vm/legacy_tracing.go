@@ -1,4 +1,4 @@
-// Translates Python/legacy_tracing.c of CPython 3.14.6: sys.settrace and
+// Translates Python/legacy_tracing.c of CPython 3.15.3: sys.settrace and
 // sys.setprofile as legacy events layered on sys.monitoring. CPython puts
 // small vectorcall objects in the monitoring callback table; orochi calls
 // the equivalent handlers directly for the two reserved tool ids.
@@ -58,7 +58,7 @@ func legacyProfileHook(ts *ThreadState, frame *PyFrameObject, what int, arg Valu
 	}
 	result := callLegacyHook(ts, profile, frame, what, arg)
 	if result.IsNULL() {
-		legacySetProfile(ts, NULL)
+		_PyEval_SetProfile(ts, NULL)
 		return -1
 	}
 	return 0
@@ -68,7 +68,7 @@ func legacyProfileHook(ts *ThreadState, frame *PyFrameObject, what int, arg Valu
 // local trace function; None leaves the existing one unchanged.
 func legacyTraceHook(ts *ThreadState, frame *PyFrameObject, what int, arg Value) int {
 	if what != PyTrace_LINE && what != PyTrace_OPCODE && frame.fTraceOpcodes {
-		if legacySetOpcodeTrace(ts, frame, true) != 0 {
+		if _PyEval_SetOpcodeTrace(ts, frame, true) != 0 {
 			return -1
 		}
 	}
@@ -81,7 +81,7 @@ func legacyTraceHook(ts *ThreadState, frame *PyFrameObject, what int, arg Value)
 	}
 	result := callLegacyHook(ts, callback, frame, what, arg)
 	if result.IsNULL() {
-		legacySetTrace(ts, NULL)
+		_PyEval_SetTrace(ts, NULL)
 		frame.fTrace = NULL
 		return -1
 	}
@@ -109,38 +109,6 @@ func legacyExceptionTuple(ts *ThreadState, exc Value) Value {
 	return PyTuple_Pack(typ, exc, tb)
 }
 
-// legacyExitLine returns the line exposed for a return, yield or unwind
-// event. CPython's duplicate_exits_without_lineno gives every exit
-// instruction a line. When orochi's shared exit block still has no position,
-// the line of the path that reached it is the nearest preceding instruction
-// with one.
-func legacyExitLine(frame *PyFrameObject) int {
-	line := PyFrame_GetLineNumber(frame)
-	if line >= 0 {
-		return line
-	}
-	iframe := frame.fFrame
-	co := _PyFrame_GetCode(iframe)
-	for pc := iframe.instrPtr - 1; pc >= 0; pc-- {
-		if l := monitoringLine(co, pc); l >= 0 {
-			return int(l)
-		}
-	}
-	return -1
-}
-
-func legacySetExitLine(frame *PyFrameObject, call func() int) int {
-	line := legacyExitLine(frame)
-	if line < 0 {
-		return call()
-	}
-	old := frame.fLineno
-	frame.fLineno = line
-	err := call()
-	frame.fLineno = old
-	return err
-}
-
 // legacyTraceLine is trace_line: suppress line events when f_trace_lines is
 // false and expose the event line through f_lineno only for the callback.
 func legacyTraceLine(ts *ThreadState, frame *PyFrameObject, line int) int {
@@ -153,8 +121,9 @@ func legacyTraceLine(ts *ThreadState, frame *PyFrameObject, line int) int {
 	return err
 }
 
-// legacySetOpcodeTrace is _PyEval_SetOpcodeTrace.
-func legacySetOpcodeTrace(ts *ThreadState, frame *PyFrameObject, enable bool) int {
+// _PyEval_SetOpcodeTrace turns the INSTRUCTION event of sys.settrace's tool
+// on or off for the code of frame.
+func _PyEval_SetOpcodeTrace(ts *ThreadState, frame *PyFrameObject, enable bool) int {
 	co := _PyFrame_GetCode(frame.fFrame)
 	md := co.monitoring()
 	events := md.localEvents[PY_MONITORING_SYS_TRACE_ID]
@@ -188,9 +157,9 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 		case PY_MONITORING_EVENT_PY_START, PY_MONITORING_EVENT_PY_RESUME, PY_MONITORING_EVENT_PY_THROW:
 			return legacyProfileCall(ts, frame, PyTrace_CALL, Py_None)
 		case PY_MONITORING_EVENT_PY_RETURN, PY_MONITORING_EVENT_PY_YIELD:
-			return legacySetExitLine(frame, func() int { return legacyProfileCall(ts, frame, PyTrace_RETURN, args[2]) })
+			return legacyProfileCall(ts, frame, PyTrace_RETURN, args[2])
 		case PY_MONITORING_EVENT_PY_UNWIND:
-			return legacySetExitLine(frame, func() int { return legacyProfileCall(ts, frame, PyTrace_RETURN, NULL) })
+			return legacyProfileCall(ts, frame, PyTrace_RETURN, NULL)
 		case PY_MONITORING_EVENT_CALL:
 			return legacyProfileCEvent(ts, frame, PyTrace_C_CALL, args)
 		case PY_MONITORING_EVENT_C_RETURN:
@@ -205,9 +174,9 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 	case PY_MONITORING_EVENT_PY_START, PY_MONITORING_EVENT_PY_RESUME, PY_MONITORING_EVENT_PY_THROW:
 		return legacyTraceHook(ts, frame, PyTrace_CALL, Py_None)
 	case PY_MONITORING_EVENT_PY_RETURN, PY_MONITORING_EVENT_PY_YIELD:
-		return legacySetExitLine(frame, func() int { return legacyTraceHook(ts, frame, PyTrace_RETURN, args[2]) })
+		return legacyTraceHook(ts, frame, PyTrace_RETURN, args[2])
 	case PY_MONITORING_EVENT_PY_UNWIND:
-		return legacySetExitLine(frame, func() int { return legacyTraceHook(ts, frame, PyTrace_RETURN, NULL) })
+		return legacyTraceHook(ts, frame, PyTrace_RETURN, NULL)
 	case PY_MONITORING_EVENT_RAISE, PY_MONITORING_EVENT_STOP_ITERATION:
 		tuple := legacyExceptionTuple(ts, args[2])
 		if tuple.IsNULL() {
@@ -222,7 +191,7 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 		return legacyTraceLine(ts, frame, int(line64))
 	case PY_MONITORING_EVENT_INSTRUCTION:
 		if ts.traceObj.IsNULL() || !frame.fTraceOpcodes {
-			return legacySetOpcodeTrace(ts, frame, false)
+			return _PyEval_SetOpcodeTrace(ts, frame, false)
 		}
 		return legacyTraceHook(ts, frame, PyTrace_OPCODE, Py_None)
 	case PY_MONITORING_EVENT_JUMP:
@@ -231,7 +200,7 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 		}
 		from64, _ := longValue(args[1])
 		to64, _ := longValue(args[2])
-		from, to := int(from64/2), int(to64/2)
+		from, to := int(from64), int(to64) // the indices of instructions
 		if to > from {
 			return 1
 		}
@@ -250,8 +219,9 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 }
 
 // legacyProfileCEvent implements sys_profile_call_or_return. Only built-in
-// functions produce c_call/c_return/c_exception; method descriptors are
-// converted to their bound builtin method for compatibility.
+// functions produce c_call/c_return/c_exception. For backwards compatibility
+// a method descriptor is converted to the builtin method, and skipped if it has
+// no argument.
 func legacyProfileCEvent(ts *ThreadState, frame *PyFrameObject, what int, args []Value) int {
 	callable := args[2]
 	if PyCFunction_Check(callable) {
@@ -262,10 +232,11 @@ func legacyProfileCEvent(ts *ThreadState, frame *PyFrameObject, what int, args [
 		if Is(selfArg, monitoringMISSING) {
 			return 0
 		}
-		// orochi's method descriptors do not expose tp_descr_get separately;
-		// the vectorcall profile sees the descriptor itself when no bound
-		// method object exists. This preserves the event and its receiver arg.
-		return legacyProfileCall(ts, frame, what, callable)
+		meth := Py_TYPE(callable).TpDescrGet(ts, callable, selfArg, typeValue(Py_TYPE(selfArg)))
+		if meth.IsNULL() {
+			return -1
+		}
+		return legacyProfileCall(ts, frame, what, meth)
 	}
 	return 0
 }
@@ -285,9 +256,12 @@ func legacyEventsForProfiling() int {
 		(1 << PY_MONITORING_EVENT_PY_THROW)
 }
 
-// legacySetTrace is _PyEval_SetTrace's state update after sys.settrace's
-// audit event. function NULL disables tracing for this thread.
-func legacySetTrace(ts *ThreadState, function Value) int {
+// _PyEval_SetTrace makes function the trace function of the thread; NULL
+// turns tracing off.
+func _PyEval_SetTrace(ts *ThreadState, function Value) int {
+	if _PySys_Audit(ts, "sys.settrace") < 0 {
+		return -1
+	}
 	had := !ts.traceObj.IsNULL()
 	has := !function.IsNULL()
 	ts.traceObj = function
@@ -305,14 +279,18 @@ func legacySetTrace(ts *ThreadState, function Value) int {
 	monitoringSetEvents(ts, PY_MONITORING_SYS_TRACE_ID, events)
 	if ts.interp.sysTracingThreads != 0 {
 		if iframe := ts.currentFrame; iframe != nil && iframe.frameObj != nil && iframe.frameObj.fTraceOpcodes {
-			return legacySetOpcodeTrace(ts, iframe.frameObj, true)
+			return _PyEval_SetOpcodeTrace(ts, iframe.frameObj, true)
 		}
 	}
 	return 0
 }
 
-// legacySetProfile is _PyEval_SetProfile's state update after the audit event.
-func legacySetProfile(ts *ThreadState, function Value) int {
+// _PyEval_SetProfile makes function the profile function of the thread; NULL
+// turns profiling off.
+func _PyEval_SetProfile(ts *ThreadState, function Value) int {
+	if _PySys_Audit(ts, "sys.setprofile") < 0 {
+		return -1
+	}
 	had := !ts.profileObj.IsNULL()
 	has := !function.IsNULL()
 	ts.profileObj = function
@@ -335,7 +313,12 @@ func init() {
 	callLegacyMonitoring = callLegacyMonitoringImpl
 }
 
-func legacySetTraceAllThreads(ts *ThreadState, function Value) int {
+// _PyEval_SetTraceAllThreads is _PyEval_SetTrace for every thread of the
+// interpreter.
+func _PyEval_SetTraceAllThreads(ts *ThreadState, function Value) int {
+	if _PySys_Audit(ts, "sys.settrace") < 0 {
+		return -1
+	}
 	interp := ts.interp
 	HEAD_LOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {
@@ -366,7 +349,7 @@ func legacySetTraceAllThreads(ts *ThreadState, function Value) int {
 		}
 		HEAD_UNLOCK(interp)
 		for _, frame := range frames {
-			if legacySetOpcodeTrace(ts, frame, true) != 0 {
+			if _PyEval_SetOpcodeTrace(ts, frame, true) != 0 {
 				return -1
 			}
 		}
@@ -374,7 +357,12 @@ func legacySetTraceAllThreads(ts *ThreadState, function Value) int {
 	return 0
 }
 
-func legacySetProfileAllThreads(ts *ThreadState, function Value) int {
+// _PyEval_SetProfileAllThreads is _PyEval_SetProfile for every thread of the
+// interpreter.
+func _PyEval_SetProfileAllThreads(ts *ThreadState, function Value) int {
+	if _PySys_Audit(ts, "sys.setprofile") < 0 {
+		return -1
+	}
 	interp := ts.interp
 	HEAD_LOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {

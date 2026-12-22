@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Modules/_io/bufferedio.c of CPython 3.14.6, with the argument
+// Translates Modules/_io/bufferedio.c of CPython 3.15.3, with the argument
 // parsing of Modules/_io/clinic/bufferedio.c.h before each function it
 // parses for: _io._BufferedIOBase, BufferedReader, BufferedWriter,
 // BufferedRWPair and BufferedRandom, and _PyIO_trap_eintr.
@@ -617,11 +617,17 @@ func (self *buffered) bufferData() []byte {
 	return self.bufferMem
 }
 
-// buffered_check_initialized is buffered_check_initialized of 3.15's C: 0, or
-// -1 with an exception set.
+// buffered_check_initialized is C's buffered_check_initialized: 0, or -1
+// with an exception set.
 func buffered_check_initialized(ts *ThreadState, self *buffered) int {
-	if buffered_CHECK_INITIALIZED(ts, self) {
+	if self.ok > 0 {
 		return 0
+	}
+	if self.detached != 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "raw stream has been detached")
+	} else {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"I/O operation on uninitialized object")
 	}
 	return -1
 }
@@ -644,6 +650,9 @@ func buffered_CHECK_CLOSED(ts *ThreadState, self *buffered, error_msg string) bo
 		return buffered_CHECK_INITIALIZED(ts, self)
 	}
 	closed := IS_CLOSED(ts, self)
+	if closed < 0 {
+		return false
+	}
 	// orochi: the "closed" property of the raw stream may have detached it,
 	// where C crashes.
 	if self.ok <= 0 {
@@ -820,7 +829,8 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 		return NULL
 	}
 
-	r = buffered_closed(ts, self)
+	/* gh-138720: Use IS_CLOSED to match flush CHECK_CLOSED. */
+	r = IS_CLOSED(ts, self)
 	if r < 0 {
 		goto end
 	}
@@ -844,9 +854,7 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 	if r < 0 {
 		exc = PyErr_GetRaisedException(ts)
 	}
-
-	// orochi: flush() ran without the lock and may have detached raw, where C
-	// crashes; this is the check of 3.15.
+	/* flush() ran without the lock and may have detached raw. */
 	if buffered_check_initialized(ts, self) < 0 {
 		_PyErr_ChainExceptions1(ts, exc)
 		goto end
@@ -889,36 +897,27 @@ func _io__Buffered_detach(ts *ThreadState, self Value) Value {
 
 func _io__Buffered_detach_impl(ts *ThreadState, self *buffered) Value {
 	var raw Value
-	var inside bool
-
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
 	if _PyFile_Flush(ts, valueOf(self)) < 0 {
 		return NULL
 	}
-	// orochi: C takes raw away without the lock, and an operation of another
-	// thread that uses it crashes; as in 3.15, detach() waits for it. Inside
-	// an operation of its own thread it goes on, as in C: the operation ends
-	// if it needs raw no more, and raises SystemError where C crashes.
-	inside = self.owner == PyThread_get_thread_ident(ts)
-	if !inside && !bufferedEnterInitialized(ts, self) {
+	/* Operations on raw hold the lock, so a reentrant detach() raises
+	   instead of clearing self->raw under them. */
+	if !bufferedEnterInitialized(ts, self) {
 		return NULL
 	}
 	/* flush() may have detached raw. */
 	if buffered_check_initialized(ts, self) < 0 {
-		if !inside {
-			LEAVE_BUFFERED(self)
-		}
+		LEAVE_BUFFERED(self)
 		return NULL
 	}
 	raw = self.raw
 	self.raw = NULL
 	self.detached = 1
 	self.ok = 0
-	if !inside {
-		LEAVE_BUFFERED(self)
-	}
+	LEAVE_BUFFERED(self)
 	return raw
 }
 
@@ -1487,10 +1486,7 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 		n = min(have, n)
 		return _bufferedreader_read_fast(ts, self, n)
 	}
-	res = bufferedNewBytes(ts, n)
-	if res == nil {
-		return NULL
-	}
+
 	if !ENTER_BUFFERED(ts, self) {
 		return NULL
 	}
@@ -1503,6 +1499,12 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 		}
 	}
 	_bufferedreader_reset_buf(self)
+	res = _bufferedreader_new_bytes(ts, self, n, 0)
+	if res == nil {
+		LEAVE_BUFFERED(self)
+		return NULL
+	}
+	n = len(res) // see _bufferedreader_new_bytes
 	r = _bufferedreader_raw_read(ts, self, res, n)
 	LEAVE_BUFFERED(self)
 	if r == -1 {
@@ -1511,10 +1513,7 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 	if r == -2 {
 		r = 0
 	}
-	if n > r {
-		res = res[:r] // _PyBytes_Resize(&res, r)
-	}
-	return bytesFromSlice(res)
+	return bytesFromPart(res, r) // _PyBytes_Resize(&res, r)
 }
 
 func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buffer, readinto1 bool) Value {
@@ -2445,7 +2444,9 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		return _bufferedreader_read_fast(ts, self, n)
 	}
 
-	res = bufferedNewBytes(ts, n)
+	// orochi: the memory for what a large n finds in the file, which grows
+	// when there is more (see read_size).
+	res = _bufferedreader_new_bytes(ts, self, n, current_size)
 	if res == nil {
 		goto error
 	}
@@ -2473,6 +2474,15 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		if r == 0 {
 			break
 		}
+		if len(out) < n {
+			if written == len(out) {
+				if out = growBytes(ts, out, n); out == nil {
+					goto error
+				}
+				res = out
+			}
+			r = min(r, len(out)-written)
+		}
 		r = _bufferedreader_raw_read(ts, self, out[written:], r)
 		if r == -1 {
 			goto error
@@ -2480,12 +2490,20 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		if r == 0 || r == -2 {
 			/* EOF occurred or read() would block. */
 			if r == 0 || written > 0 {
-				return bytesFromSlice(res[:written]) // _PyBytes_Resize(&res, written)
+				return bytesFromPart(res, written) // _PyBytes_Resize(&res, written)
 			}
 			return Py_None
 		}
 		remaining -= r
 		written += r
+	}
+	if len(out) < n {
+		out = bufferedNewBytes(ts, n)
+		if out == nil {
+			goto error
+		}
+		copy(out, res[:written])
+		res = out
 	}
 	self.pos = 0
 	self.rawPos = 0
@@ -2501,7 +2519,7 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		if r == 0 || r == -2 {
 			/* EOF occurred or read() would block. */
 			if r == 0 || written > 0 {
-				return bytesFromSlice(res[:written]) // _PyBytes_Resize(&res, written)
+				return bytesFromPart(res, written) // _PyBytes_Resize(&res, written)
 			}
 			return Py_None
 		}
@@ -2525,6 +2543,35 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 
 error:
 	return NULL
+}
+
+// _bufferedreader_new_bytes is C's PyBytesWriter_Create(n) for a read of n
+// bytes, of which the buffer holds current_size: the memory, or nil with an
+// exception set.
+//
+// orochi: for a large n of an exact FileIO, whose read makes one read of the
+// system, it is what that read can return (read_size), so that such a read
+// succeeds where bufferedNewBytes would not allocate n bytes. But a size
+// that is no size of a bytes object raises OverflowError, and one that no
+// address space holds raises MemoryError, as C's malloc fails for it.
+func _bufferedreader_new_bytes(ts *ThreadState, self *buffered, n, current_size int) []byte {
+	if n > read_size_first && uint64(n) < 1<<46 && self.fastClosedChecks != 0 {
+		if raw := PyFileIO_CAST(self.raw); raw.fd >= 0 {
+			n = min(n, current_size+read_size(raw.fd, n))
+		}
+	}
+	return bufferedNewBytes(ts, n)
+}
+
+// growBytes returns more memory for the bytes b, at most size, or nil with
+// MemoryError.
+func growBytes(ts *ThreadState, b []byte, size int) []byte {
+	grown := bufferedNewBytes(ts, min(size, max(2*len(b), read_size_first)))
+	if grown == nil {
+		return nil
+	}
+	copy(grown, b)
+	return grown
 }
 
 func _bufferedreader_peek_unlocked(ts *ThreadState, self *buffered) Value {
@@ -2789,6 +2836,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 	var written, avail, remaining int
 	var offset Py_off_t
 	var w *int
+	var r int
 
 	settleHolders(ts, self) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
@@ -2801,7 +2849,11 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 
 	/* Issue #31976: Check for closed file after acquiring the lock. Another
 	   thread could be holding the lock while closing the file. */
-	if IS_CLOSED(ts, self) != 0 || !self.hasBuffer {
+	r = IS_CLOSED(ts, self)
+	if r < 0 {
+		goto error
+	}
+	if r > 0 || !self.hasBuffer {
 		// orochi: close() freed the buffer, but the raw stream may say that
 		// it is not closed. C writes to NULL then.
 		PyErr_SetString(ts, PyExc_ValueError, "write to closed file")
@@ -3024,21 +3076,28 @@ func _io_BufferedRWPair___init___impl(ts *ThreadState, self *rwpair, reader, wri
 
 	// orochi: C's format "On" of PyObject_CallFunction: the object and a
 	// Py_ssize_t.
-	self.reader = PyObject_CallFunctionObjArgs(ts,
+	new_reader := PyObject_CallFunctionObjArgs(ts,
 		typeValue(state.PyBufferedReader_Type),
 		reader, PyLong_FromSsize_t(buffer_size))
-	if self.reader.IsNULL() {
+	if new_reader.IsNULL() {
 		return -1
 	}
 
-	self.writer = PyObject_CallFunctionObjArgs(ts,
+	new_writer := PyObject_CallFunctionObjArgs(ts,
 		typeValue(state.PyBufferedWriter_Type),
 		writer, PyLong_FromSsize_t(buffer_size))
-	if self.writer.IsNULL() {
-		self.reader = NULL
+	if new_writer.IsNULL() {
 		return -1
 	}
 
+	/* Release a previous writer before a previous reader, see
+	   bufferedrwpair_clear(). */
+	self.writer = new_writer
+	self.reader = new_reader
+	// orochi: one collection finds a dropped writer and reader together, and
+	// runs the older one's finalizer first: the reader's would close a shared
+	// raw stream before the writer flushes.
+	finalizerSwap(ts, new_writer, new_reader)
 	return 0
 }
 
@@ -3432,7 +3491,8 @@ func bufferedLayout() *layout {
 func init() {
 	/* Do not set Py_TPFLAGS_HAVE_GC so that tp_traverse and tp_clear are inherited */
 	PyBufferedIOBase_Type = TypeObject{
-		TpName: "_io._BufferedIOBase",
+		TpName:    "_io._BufferedIOBase",
+		specSlots: true,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_IMMUTABLETYPE,
 		TpDoc:     bufferediobase_doc,
@@ -3443,6 +3503,7 @@ func init() {
 
 	PyBufferedReader_Type = TypeObject{
 		TpName:      "_io.BufferedReader",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(buffered)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -3462,6 +3523,7 @@ func init() {
 
 	PyBufferedWriter_Type = TypeObject{
 		TpName:      "_io.BufferedWriter",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(buffered)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -3480,6 +3542,7 @@ func init() {
 
 	PyBufferedRWPair_Type = TypeObject{
 		TpName:      "_io.BufferedRWPair",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(rwpair)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -3496,6 +3559,7 @@ func init() {
 
 	PyBufferedRandom_Type = TypeObject{
 		TpName:      "_io.BufferedRandom",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(buffered)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,

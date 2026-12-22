@@ -2,10 +2,12 @@ package tokenizer
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/pyerr"
 )
 
@@ -104,7 +106,7 @@ func TestCodecsDecodeAnEncodingOfItsOwn(t *testing.T) {
 	t.Run("file with an unknown encoding", func(t *testing.T) {
 		st := FromFile(strings.NewReader("# coding: nope\nx = 1\n"), "", nil, nil, &fakeCodecs{})
 		collectRawTokens(st)
-		if st.Err == nil || st.Err.Type != "SyntaxError" || st.Err.Msg != "encoding problem: nope" {
+		if st.Err == nil || st.Err.Type != "SyntaxError" || st.Err.Msg != "unknown encoding: nope" {
 			t.Fatalf("Err=%v", st.Err)
 		}
 	})
@@ -114,4 +116,67 @@ func TestCodecsDecodeAnEncodingOfItsOwn(t *testing.T) {
 			t.Fatalf("Err=%v", st.Err)
 		}
 	})
+}
+
+// TestCanonicalEncodingFollowsCodecLookup compares the codecs that the
+// tokenizer decodes itself with the ones that the codec registry of CPython
+// finds for the same names.
+func TestCanonicalEncodingFollowsCodecLookup(t *testing.T) {
+	names := []string{
+		"utf-8", "UTF-8", "utf_8", "utf8", "UTF8", "u8", "utf", "csutf8", "CSUTF8", "CsUtf8", "cp65001",
+		"utf-8-sig", "utf-8-unix", "utf--8", "-utf-8", "utf-8-", "Utf 8", "utf 8",
+		"latin-1", "Latin-1", "latin_1", "latin1", "Latin 1", "l1", "latin", "iso-8859-1", "ISO-8859-1",
+		"iso_8859_1", "iso8859-1", "iso 8859 1", "8859", "cp819", "ibm819", "csisolatin1", "iso-ir-100",
+		"ascii", "ASCII", "us-ascii", "US ASCII", "us_ascii", "646", "ansi_x3.4-1968", "ansi_x3.4_1968",
+		"cp367", "csascii", "iso646-us", "iso-ir-6", "latin-10", "cp1252", "nope", "", "a.b", "x\ty",
+	}
+	var script strings.Builder
+	script.WriteString("import codecs, json, sys\nout = []\nfor n in json.loads(sys.stdin.read()):\n" +
+		"    try:\n        out.append(codecs.lookup(n).name)\n    except LookupError:\n        out.append(None)\n" +
+		"print(json.dumps(out))\n")
+	in, _ := json.Marshal(names)
+	cmd := cpytest.Command(t, "-I", "-B", "-c", script.String())
+	cmd.Stdin = bytes.NewReader(in)
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []*string
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range names {
+		got := canonicalEncoding(name)
+		native := map[string]bool{"utf-8": true, "ascii": true, "iso-8859-1": true}
+		w := ""
+		if want[i] != nil {
+			w = *want[i]
+		}
+		switch w {
+		case "utf-8", "ascii", "iso8859-1":
+			if w == "iso8859-1" {
+				w = "iso-8859-1"
+			}
+			if got != w {
+				t.Errorf("canonicalEncoding(%q) = %q, want %q", name, got, w)
+			}
+		default:
+			if native[got] {
+				t.Errorf("canonicalEncoding(%q) = %q, but CPython finds %v", name, got, want[i])
+			}
+		}
+	}
+}
+
+// TestCodingCookieOfTheCodecsTheTokenizerKnows is a source with a cookie
+// that names UTF-8 in a way that only the codec registry resolves; with no
+// Codecs the tokenizer must decode it itself.
+func TestCodingCookieOfTheCodecsTheTokenizerKnows(t *testing.T) {
+	for _, name := range []string{"csutf8", "CSUTF8", "utf8", "U8"} {
+		src := "# coding: " + name + "\nx = 1\n"
+		st := FromString([]byte(src), true, false, nil)
+		if st.Err != nil {
+			t.Errorf("%q: %v", name, st.Err)
+		}
+	}
 }

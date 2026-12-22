@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
+	"os/exec"
 	"runtime/debug"
 	"runtime/metrics"
 	"sync"
@@ -104,6 +106,8 @@ func TestMemoryLimit(t *testing.T) {
 		{"dict", "dict.fromkeys(range(1 << 27))"},
 		{"set", "set(range(1 << 27))"},
 		{"join", "b''.join([b'x' * (1 << 20)] * 1024)"},
+		{"strcoll", "import _locale\n_locale.strcoll('x' * (150 << 20), 'x')"},
+		{"strxfrm", "import _locale\n_locale.strxfrm('x' * (40 << 20))"},
 		{"small", `
 def grow():
     l = []
@@ -153,6 +157,58 @@ grow()
 			}
 			if got := evalString(t, it, "str(sum(range(10)))"); got != "45" {
 				t.Fatalf("after the MemoryError, sum(range(10)) is %s", got)
+			}
+		})
+	}
+}
+
+// TestMemoryLimitLZMA checks that the dictionaries of LZMA, which grow with
+// the data, raise MemoryError at the limit, and that streams whose data fits
+// work under it, whatever size their dictionaries may get.
+func TestMemoryLimitLZMA(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import lzma
+def filters(size):
+    return [{'id': lzma.FILTER_LZMA2, 'preset': 0, 'dict_size': size}]
+def compress(filters, mib):
+    c = lzma.LZMACompressor(lzma.FORMAT_RAW, filters=filters)
+    return b''.join([c.compress(bytes(1 << 20)) for i in range(mib)]) + c.flush()
+def decompress(data, size):
+    d = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=filters(size))
+    n = len(d.decompress(data, 1 << 20))
+    while not d.eof and not d.needs_input:
+        n += len(d.decompress(b'', 1 << 20))
+    return n
+long = compress(filters(1 << 16), 600)
+`); err != nil {
+		t.Fatal(err)
+	}
+	const headroom = 256 << 20
+	limit := setTestMemoryLimit(t, headroom)
+	for _, tc := range []struct{ name, src, want string }{
+		{"small", "str(len(compress([{'id': lzma.FILTER_LZMA2, 'preset': 9}], 1)) < 1000)", "True"},
+		{"decompress small", "str(decompress(compress(filters(1 << 30), 3), 1 << 30))", "3145728"},
+		{"decompress with a small dictionary", "str(decompress(long, 1 << 16))", "629145600"},
+		{"compress", "str(len(compress([{'id': lzma.FILTER_LZMA2, 'preset': 9}], 200)))", ""},
+		{"compress with a delta filter", "str(len(compress([{'id': lzma.FILTER_DELTA}, {'id': lzma.FILTER_LZMA2, 'preset': 9}], 200)))", ""},
+		{"hash", "str(len(compress([{'id': lzma.FILTER_LZMA2, 'dict_size': 1 << 30, 'mf': lzma.MF_BT4}], 1)))", ""},
+		{"decompress", "str(decompress(long, 1 << 30))", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := startPeakSampler()
+			err := it.Exec(context.Background(), "result = "+tc.src)
+			peak := p.end()
+			if tc.want == "" {
+				checkMemoryError(t, err)
+			} else if err != nil {
+				t.Fatal(err)
+			} else if got := evalString(t, it, "result"); got != tc.want {
+				t.Errorf("got %s, want %s", got, tc.want)
+			}
+			if peak > limit+headroom {
+				t.Errorf("the memory peaked %d MiB over the limit", (peak-limit)>>20)
 			}
 		})
 	}
@@ -217,5 +273,152 @@ n = grow()
 	}
 	if got := evalString(t, it, "str(n)"); got != "67308864" {
 		t.Fatalf("n is %s", got)
+	}
+}
+
+// TestMemoryLimitUnfinishedObjects: coroutines, tasks, generators and futures
+// that a program drops unfinished do not count as memory in use, though
+// orochi keeps account of them to report them.
+func TestMemoryLimitUnfinishedObjects(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import asyncio, warnings
+warnings.simplefilter("ignore")
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(lambda loop, context: None)
+def run(): loop.run_until_complete(asyncio.sleep(0))
+async def waits(block): await loop.create_future()
+async def fails(block): raise ValueError
+def coroutine(): c = waits(bytes(20 << 20))
+def task(): loop.create_task(waits(bytes(20 << 20))); run()
+def failed(): loop.create_task(fails(bytes(20 << 20))); run(); run()
+def retrieved():
+    a, b = (loop.create_task(fails(bytes(20 << 20))) for i in range(2)); run(); run()
+    a.exception(); b.exception()
+`); err != nil {
+		t.Fatal(err)
+	}
+	setTestMemoryLimit(t, 100<<20)
+	for _, name := range []string{"coroutine", "task", "failed", "retrieved"} {
+		if err := it.Exec(context.Background(), "for i in range(30): "+name+"()"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := it.Exec(context.Background(), "loop.close()"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMemoryLimitDroppedObjects: a program near the limit that drops objects
+// with a finalizer, or unfinished ones, gets no MemoryError for the memory that
+// these hold, also when Go starts no collection before the limit.
+func TestMemoryLimitDroppedObjects(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import asyncio, warnings
+warnings.simplefilter("ignore")
+loop = asyncio.new_event_loop()
+loop.set_exception_handler(lambda loop, context: None)
+def run(): loop.run_until_complete(asyncio.sleep(0))
+async def waits(block): await loop.create_future()
+async def fails(block): raise ValueError
+def pauses(block):
+    try: yield
+    finally: len(block)
+class Finalized:
+    def __init__(self, held): self.held = held
+    def __del__(self): self.held
+def coroutine(): c = waits(bytes(20 << 20))
+def task(): loop.create_task(waits(bytes(20 << 20))); run()
+def failed(): loop.create_task(fails(bytes(20 << 20))); run(); run()
+def generator(): g = pauses(bytes(20 << 20)); next(g)
+def deleted(): f = Finalized(bytes(20 << 20))
+def chain(): f = Finalized(Finalized(bytes(20 << 20)))
+def small(): f = Finalized([bytes(20 << 10) for i in range(1 << 10)])
+`); err != nil {
+		t.Fatal(err)
+	}
+	limit := setTestMemoryLimit(t, 100<<20)
+	for _, name := range []string{"coroutine", "task", "failed", "generator", "deleted", "chain", "small"} {
+		p := startPeakSampler()
+		if err := it.Exec(context.Background(), "for i in range(30): "+name+"()"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if peak := p.end(); peak > limit+(100<<20) {
+			t.Errorf("%s: the memory peaked %d MiB over the limit", name, (peak-limit)>>20)
+		}
+	}
+	if err := it.Exec(context.Background(), "loop.close()"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUnfinishedObjectsHeapGrowth: the heap of a program that drops much data
+// with failed and unfinished tasks and unawaited coroutines stays far below
+// all that it drops, at the GC percent of cmd/orochi. The account of these
+// objects keeps them alive in the first collection that finds them, from
+// which Go computes the heap of the next.
+func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
+	const env = "OROCHI_TEST_HEAP_GROWTH"
+	if os.Getenv(env) == "" {
+		// It runs in a process of its own: what other tests have left in
+		// this one makes every heap larger.
+		cmd := exec.Command(os.Args[0], "-test.run=^TestUnfinishedObjectsHeapGrowth$", "-test.v", "-test.timeout=2m")
+		cmd.Env = append(os.Environ(), env+"=1")
+		out, err := cmd.CombinedOutput()
+		t.Logf("%s", out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	defer debug.SetGCPercent(debug.SetGCPercent(500))
+	peakOf := func(t *testing.T, name string) int64 {
+		it := startTestInterpreter(t, nil)
+		defer closeTestInterpreter(t, it)
+		debug.FreeOSMemory()
+		p := startPeakSampler()
+		err := it.Exec(context.Background(), `
+import asyncio, warnings
+warnings.simplefilter("ignore")
+async def fails(data): await asyncio.sleep(0); raise ValueError
+async def waits(data): await asyncio.get_running_loop().create_future()
+class Never:
+    def __init__(self, data): self.data = data; self.coro = self.run()
+    async def run(self): pass
+async def main(name):
+    loop = asyncio.get_running_loop()
+    loop.set_exception_handler(lambda loop, context: None)
+    for i in range(8000):
+        data = bytes(200000)
+        if name == "never": Never(data)
+        else: loop.create_task(globals()[name](data))
+        await asyncio.sleep(0)
+asyncio.run(main("`+name+`"))
+`)
+		peak := p.end()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return peak
+	}
+	for _, name := range []string{"fails", "waits", "never"} {
+		t.Run(name, func(t *testing.T) {
+			// On a busy machine the program can make garbage for a while
+			// before the collections get their turn.
+			for try := 1; ; try++ {
+				peak := peakOf(t, name)
+				t.Logf("the memory peaked at %d MiB", peak>>20)
+				if peak <= 1000<<20 {
+					return
+				}
+				if try == 3 {
+					t.Fatalf("the memory peaked at %d MiB, of 1600 MB dropped", peak>>20)
+				}
+			}
+		})
 	}
 }

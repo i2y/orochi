@@ -1,4 +1,4 @@
-// Translates Include/errcode.h from CPython 3.14.6.
+// Translates Include/errcode.h from CPython 3.15.3.
 package tokenizer
 
 // Error codes passed around between file input, tokenizer, parser and

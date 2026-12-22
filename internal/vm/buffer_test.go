@@ -517,8 +517,7 @@ def calcsize(fmt):
 
 // TestBufferSizeFromFormat checks PyBuffer_SizeFromFormat against
 // CPython's, which the CPython side calls through ctypes, both with a
-// module "struct" of the test's own in sys.modules (orochi cannot import
-// struct yet). Its calcsize returns sizes, a negative number (which C
+// module "struct" of the test's own in sys.modules. Its calcsize returns sizes, a negative number (which C
 // returns with no exception), a str and a huge int (the errors of
 // PyLong_AsSsize_t), or raises KeyError; one format is not UTF-8.
 func TestBufferSizeFromFormat(t *testing.T) {
@@ -575,4 +574,151 @@ print(calls)
 // interpreter runs (static_shared.go).
 func init() {
 	registerStaticType(&bufferTestExporterType)
+}
+
+// TestReleaseBufferOfBuiltinSubclass tests when a class that derives from a
+// type with a buffer of its own, and passes __buffer__ on to it, gets
+// __release_buffer__ called: with the end of the last view of the buffer.
+func TestReleaseBufferOfBuiltinSubclass(t *testing.T) {
+	checkSameAsCPython(t, `import mmap
+
+def show(label, fn):
+    try:
+        r = fn()
+    except BaseException as e:
+        print(label, type(e).__name__, e)
+    else:
+        print(label, 'ok', r)
+
+class B(bytearray):
+    def __buffer__(self, flags):
+        print('buffer', flags)
+        return super().__buffer__(flags)
+    def __release_buffer__(self, view):
+        print('release', view.tobytes())
+        super().__release_buffer__(view)
+
+b = B(b'hello')
+with memoryview(b) as mv:
+    print(mv.tobytes())
+print('after with')
+bytes(b)
+b.append(33)
+print(bytes(mv := memoryview(b)))
+show('append', lambda: b.append(34))
+mv.release()
+show('append', lambda: b.append(34))
+v = memoryview(b)
+s = v[1:3]
+v.release()
+print('slice', s.tobytes())
+s.release()
+print('slice released')
+show('append', lambda: b.append(35))
+
+class Releaser:
+    def __release_buffer__(self, buffer):
+        self.buffer = buffer
+
+class C(Releaser, bytearray):
+    def __buffer__(self, flags):
+        return super().__buffer__(flags)
+
+c = C(b'hello C')
+with memoryview(c) as mv:
+    print(mv.tobytes())
+show('clear', c.clear)
+show('buffer', lambda: c.buffer.tobytes())
+
+class Cached(bytearray):
+    view = None
+    def __buffer__(self, flags):
+        if self.view is None:
+            self.view = super().__buffer__(flags)
+        return self.view
+    def __release_buffer__(self, view):
+        print('release', view is self.view, view.tobytes())
+        super().__release_buffer__(view)
+
+k = Cached(b'cached')
+for i in range(2):
+    with memoryview(k) as mv:
+        print(mv.tobytes())
+show('cached view', lambda: k.view.tobytes())
+show('cached append', lambda: k.append(1))
+
+show('cached release', lambda: k.view.release())
+show('cached append', lambda: k.append(1))
+
+ba = bytearray(b'hello')
+class D:
+    def __buffer__(self, flags):
+        return memoryview(ba)
+    def __release_buffer__(self, buffer):
+        self.buffer = buffer
+d = D()
+with memoryview(d) as mv:
+    print(mv.tobytes())
+show('saved', lambda: d.buffer.tobytes())
+show('clear', ba.clear)
+d.buffer.release()
+show('clear', ba.clear)
+
+class M(mmap.mmap):
+    def __buffer__(self, flags):
+        return super().__buffer__(flags)
+    def __release_buffer__(self, view):
+        print('mmap release', view[:2].tobytes())
+        super().__release_buffer__(view)
+m = M(-1, 10)
+m.write(b'0123456789')
+with memoryview(m) as mv:
+    print(mv.tobytes())
+show('close', m.close)
+`)
+}
+
+// TestReleaseBufferViewKept checks that a memoryview that __buffer__ returned
+// and kept, wherever it is, stays valid when the last buffer that was made
+// from it is released, with and without a method __release_buffer__.
+func TestReleaseBufferViewKept(t *testing.T) {
+	checkSameAsCPython(t, `import collections, json, types
+
+box = types.SimpleNamespace()
+queue = collections.deque()
+cache = {}
+class Holder: pass
+def default(v=[]): return v
+
+def plain(store):
+    class B(bytearray):
+        def __buffer__(self, flags):
+            v = super().__buffer__(flags)
+            store(v)
+            return v
+    return B
+def releasing(store):
+    class B(plain(store)):
+        def __release_buffer__(self, view):
+            print('release')
+            super().__release_buffer__(view)
+    return B
+
+for label, store, get in [
+        ('namespace', lambda v: setattr(box, 'v', v), lambda: box.v),
+        ('deque', queue.append, lambda: queue[-1]),
+        ('class', lambda v: setattr(Holder, 'v', v), lambda: Holder.v),
+        ('module', lambda v: setattr(json, 'v', v), lambda: json.v),
+        ('default', lambda v: default().append(v), lambda: default()[-1]),
+        ('deep', lambda v: cache.update(a={'b': {'c': {'d': [v]}}}), lambda: cache['a']['b']['c']['d'][0]),
+        ('late', lambda v: cache.update(late=[None] * 100 + [v]), lambda: cache['late'][-1])]:
+    for make in plain, releasing:
+        x = make(store)(b'hello')
+        with memoryview(x) as m:
+            m[0]
+        print(label, get().tobytes())
+        get().release()
+        x.append(1)
+        print(label, x)
+`)
 }

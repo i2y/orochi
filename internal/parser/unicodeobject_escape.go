@@ -1,4 +1,4 @@
-// Translated from CPython 3.14.6 Objects/unicodeobject.c:
+// Translated from CPython 3.15.3 Objects/unicodeobject.c:
 // _PyUnicode_DecodeUnicodeEscapeInternal2 (strict errors, consumed=NULL).
 
 package parser
@@ -28,6 +28,35 @@ func unicodeDecodeErrorMessage(start, end int, message string) string {
 	return fmt.Sprintf("'unicodeescape' codec can't decode bytes in position %d-%d: %s", start, end-1, message)
 }
 
+// escapedOffset returns the position in the buffer that CPython's
+// decode_unicode_with_escapes makes of s, and decodes, of the position pos
+// of s: it writes each character that is not ASCII as \UXXXXXXXX, and the
+// backslash before one, or at the end, as \u005c.
+func escapedOffset(s string, pos int) int {
+	off := 0
+	for i := 0; i < pos; {
+		if s[i] == '\\' {
+			i++
+			off++
+			if i >= len(s) || s[i] >= 0x80 {
+				off += len("u005c")
+			}
+			if i >= pos {
+				break
+			}
+		}
+		if s[i] < 0x80 {
+			i++
+			off++
+			continue
+		}
+		_, size := gutf8.DecodeRuneInString(s[i:])
+		i += size
+		off += len(`\UXXXXXXXX`)
+	}
+	return off
+}
+
 func hexval(c byte) int {
 	switch {
 	case '0' <= c && c <= '9':
@@ -42,7 +71,7 @@ func hexval(c byte) int {
 
 func appendGUTF8(out []byte, r rune) []byte { return gutf8.AppendRune(out, r) }
 
-func _PyUnicode_DecodeUnicodeEscapeInternal2(s string) unicodeEscapeResult {
+func _PyUnicode_DecodeUnicodeEscapeInternal2(s string, ucnhashCAPI func() *pyerr.Exception) unicodeEscapeResult {
 	res := unicodeEscapeResult{firstInvalidEscapeChar: -1, firstInvalidEscapePos: -1}
 	out := make([]byte, 0, len(s))
 	pos, end := 0, len(s)
@@ -122,15 +151,20 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(s string) unicodeEscapeResult {
 				count--
 			}
 			if bad {
-				res.err = pyerr.New(PyExc_UnicodeDecodeError, unicodeDecodeErrorMessage(startinpos, pos, message))
+				res.err = pyerr.New(PyExc_UnicodeDecodeError, unicodeDecodeErrorMessage(escapedOffset(s, startinpos), escapedOffset(s, pos), message))
 				return res
 			}
 			if ch > 0x10ffff {
-				res.err = pyerr.New(PyExc_UnicodeDecodeError, unicodeDecodeErrorMessage(startinpos, pos, "illegal Unicode character"))
+				res.err = pyerr.New(PyExc_UnicodeDecodeError, unicodeDecodeErrorMessage(escapedOffset(s, startinpos), escapedOffset(s, pos), "illegal Unicode character"))
 				return res
 			}
 			one(rune(ch))
 		case 'N':
+			if ucnhashCAPI != nil {
+				if res.err = ucnhashCAPI(); res.err != nil {
+					return res
+				}
+			}
 			message := "malformed \\N character escape"
 			if pos < end && s[pos] == '{' {
 				pos++
@@ -150,7 +184,7 @@ func _PyUnicode_DecodeUnicodeEscapeInternal2(s string) unicodeEscapeResult {
 					}
 				}
 			}
-			res.err = pyerr.New(PyExc_UnicodeDecodeError, unicodeDecodeErrorMessage(startinpos, pos, message))
+			res.err = pyerr.New(PyExc_UnicodeDecodeError, unicodeDecodeErrorMessage(escapedOffset(s, startinpos), escapedOffset(s, pos), message))
 			return res
 		default:
 			// CPython first rewrites non-ASCII input characters as \UXXXXXXXX,

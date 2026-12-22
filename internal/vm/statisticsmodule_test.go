@@ -1,7 +1,7 @@
 package vm
 
 // Tests of statisticsmodule.go: Python programs that use the _statistics
-// module run with orochi and with CPython 3.14, whose outputs must be the
+// module run with orochi and with CPython 3.15, whose outputs must be the
 // same.
 
 import "testing"

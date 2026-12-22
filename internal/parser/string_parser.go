@@ -1,27 +1,15 @@
-// Translated from CPython 3.14.6 Parser/string_parser.c and string_parser.h.
+// Translated from CPython 3.15.3 Parser/string_parser.c and string_parser.h.
 
 package parser
 
 import (
+	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/pyerr"
 	"github.com/i2y/orochi/internal/tokenizer"
 )
-
-type parsedString struct {
-	value      ast.ConstantValue
-	isBytes    bool
-	err        error
-	exception  *pyerr.Exception
-	knownToken *Token
-	lineno     int
-	colOffset  int
-	endCol     int
-	msg        string
-}
 
 func warn_invalid_escape_sequence(p *Parser, buffer string, firstInvalidEscape int, t *Token) int {
 	if p.CallInvalidRules != 0 {
@@ -78,7 +66,7 @@ func warn_invalid_escape_sequence(p *Parser, buffer string, firstInvalidEscape i
 	}
 	warn := p.Tok.Warn
 	if warn != nil {
-		if werr := warn(category, msg, p.Tok.Filename, lineno); werr != nil {
+		if werr := warn(category, msg, p.Tok.Filename, lineno, p.Tok.Module); werr != nil {
 			if werr.Type != category {
 				// Not the warning as an error: what the warnings
 				// machinery raised.
@@ -107,25 +95,55 @@ func _PyPegen_decode_string(p *Parser, raw int, s string, t *Token) (ast.Str, *p
 		}
 		return ast.Str(s), nil
 	}
-	// orochi: C rewrites each run of non-ASCII bytes as \U escapes, for which
-	// it decodes the run (decode_unicode_with_escapes); here the unescaping
-	// takes UTF-8, and only the runs are checked.
-	if !utf8.ValidString(s) {
+	return decode_unicode_with_escapes(p, s, t)
+}
+
+// decode_unicode_with_escapes decodes the escapes of s. Like C, it first
+// writes the characters that are not ASCII as \UXXXXXXXX, so the positions
+// of an error and of a warning count ten bytes for each. orochi: only when
+// there are any.
+func decode_unicode_with_escapes(p *Parser, s string, t *Token) (ast.Str, *pyerr.Exception) {
+	nonASCII := false
+	for i := 0; i < len(s) && !nonASCII; i++ {
+		nonASCII = s[i]&0x80 != 0
+	}
+	if nonASCII {
+		// "ä" (2 bytes) may become "\U000000E4" (10 bytes), or 1:5
+		// "\ä" (3 bytes) may become "\u005c\U000000E4" (16 bytes), or ~1:6
+		buf := make([]byte, 0, len(s)*6)
 		for i := 0; i < len(s); {
-			if s[i] < 0x80 {
+			if s[i] == '\\' {
+				buf = append(buf, s[i])
 				i++
-				continue
+				if i >= len(s) || s[i]&0x80 != 0 {
+					buf = append(buf, "u005c"...)
+					if i >= len(s) {
+						break
+					}
+				}
 			}
-			start := i
-			for i < len(s) && s[i] >= 0x80 {
+			if s[i]&0x80 != 0 {
+				// decode_utf8
+				end := i
+				for end < len(s) && s[end]&0x80 != 0 {
+					end++
+				}
+				w := s[i:end]
+				if exc := tokenizer.DecodeUTF8(w); exc != nil {
+					return "", exc
+				}
+				for _, chr := range w {
+					buf = fmt.Appendf(buf, "\\U%08x", chr)
+				}
+				i = end
+			} else {
+				buf = append(buf, s[i])
 				i++
-			}
-			if exc := tokenizer.DecodeUTF8(s[start:i]); exc != nil {
-				return "", exc
 			}
 		}
+		s = string(buf)
 	}
-	r := _PyUnicode_DecodeUnicodeEscapeInternal2(s)
+	r := _PyUnicode_DecodeUnicodeEscapeInternal2(s, p.UcnhashCAPI)
 	if r.err != nil {
 		return "", r.err
 	}

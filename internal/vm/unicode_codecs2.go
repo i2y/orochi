@@ -1,4 +1,4 @@
-// Translates the codecs of Objects/unicodeobject.c of CPython 3.14.6 that
+// Translates the codecs of Objects/unicodeobject.c of CPython 3.15.3 that
 // unicode_codecs.go does not have: UTF-7, UTF-32, UTF-16 (with the
 // UTF-16 and UTF-32 functions of Objects/stringlib/codecs.h),
 // unicode-escape, raw-unicode-escape and charmap (with the EncodingMap
@@ -17,8 +17,9 @@
 //   - The UTF-16 and UTF-32 encoders build the bytes in a []byte whose code
 //     units are stored in the machine's byte order (binary.NativeEndian), as
 //     C stores them through unsigned short and uint32_t pointers.
-//   - The MBCS and code page codecs (MS_WINDOWS) are left out, as are the
-//     locale codecs (PyUnicode_DecodeLocale, PyUnicode_EncodeLocale).
+//   - The MBCS and code page codecs (MS_WINDOWS) are left out. The locale
+//     codecs (PyUnicode_DecodeLocale, PyUnicode_EncodeLocale) are in
+//     fileutils.go.
 
 package vm
 

@@ -1,6 +1,6 @@
 // The C strings that may be NULL: the const char *encoding and errors
 // arguments of the codec functions of Python/codecs.c,
-// Objects/unicodeobject.c and Modules/_codecsmodule.c of CPython 3.14.6,
+// Objects/unicodeobject.c and Modules/_codecsmodule.c of CPython 3.15.3,
 // where NULL (the default codec or error handler) differs from the empty
 // string (a name that no codec or error handler has).
 

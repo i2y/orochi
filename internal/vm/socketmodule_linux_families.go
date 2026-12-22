@@ -2,12 +2,13 @@
 
 // The linux address families of socketmodule.go other than AF_UNIX,
 // AF_INET and AF_INET6 (AF_NETLINK, AF_QIPCRTR, AF_VSOCK, AF_RDS,
-// AF_PACKET, AF_TIPC, AF_CAN and AF_ALG).
-// The structures are those of the kernel's uapi headers.
+// AF_PACKET, AF_TIPC, AF_CAN and AF_ALG), and socket.sendmsg_afalg. The
+// structures are those of the kernel's uapi headers.
 
 package vm
 
 import (
+	"encoding/binary"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -558,5 +559,168 @@ func getsockaddrlen_platform(ts *ThreadState, s *PySocketSockObject, len_ret *so
 	return getsockaddrlen_default(ts)
 }
 
+var sock_sendmsg_afalg_keywords = []string{"msg", "op", "iv", "assoclen", "flags"}
+
+func sock_sendmsg_afalg(ts *ThreadState, s Value, args *TupleObject, kwds *DictObject) Value {
+	self := _PySocketSockObject_CAST(s)
+
+	retval := NULL
+
+	var i, ndatabufs int
+	var databufs []Py_buffer
+	data_arg := NULL
+
+	var iv Py_buffer
+
+	opobj := NULL
+	op := -1
+
+	assoclenobj := NULL
+	assoclen := -1
+
+	flags := 0
+
+	var msg msghdr
+	header := -1
+	var ctx sock_sendmsg_ctx
+	var controllen uint64
+	var controlbuf []byte
+	has_iv := false
+
+	if self.sock_family != AF_ALG {
+		PyErr_SetString(ts, PyExc_OSError,
+			"algset is only supported for AF_ALG")
+		return NULL
+	}
+
+	if !PyArg_ParseTupleAndKeywords(ts, args, kwds,
+		"|O$O!y*O!i:sendmsg_afalg", sock_sendmsg_afalg_keywords,
+		&data_arg,
+		&PyLong_Type, &opobj, &iv,
+		&PyLong_Type, &assoclenobj, &flags) {
+		return NULL
+	}
+	// orochi: C tests iv.buf, which is not NULL for an empty buffer.
+	has_iv = !iv.Obj.IsNULL()
+
+	/* op is a required, keyword-only argument >= 0 */
+	if !opobj.IsNULL() {
+		op = PyLong_AsInt(ts, opobj)
+	}
+	if op < 0 {
+		/* override exception from PyLong_AsInt() */
+		PyErr_SetString(ts, PyExc_TypeError,
+			"Invalid or missing argument 'op'")
+		goto finally
+	}
+	/* assoclen is optional but must be >= 0 */
+	if !assoclenobj.IsNULL() {
+		assoclen = PyLong_AsInt(ts, assoclenobj)
+		if assoclen == -1 && PyErr_Occurred(ts) != nil {
+			goto finally
+		}
+		if assoclen < 0 {
+			PyErr_SetString(ts, PyExc_TypeError,
+				"assoclen must be positive")
+			goto finally
+		}
+	}
+
+	controllen = CMSG_SPACE(4)
+	if has_iv {
+		controllen += CMSG_SPACE(sizeof_af_alg_iv + uint64(iv.Len))
+	}
+	if assoclen >= 0 {
+		controllen += CMSG_SPACE(4)
+	}
+
+	controlbuf = make([]byte, controllen)
+
+	msg.SetControllen(int(controllen))
+	msg.control = controlbuf
+	msg.Control = &controlbuf[0]
+
+	/* Fill in an iovec for each message part, and save the Py_buffer
+	   structs to release afterwards. */
+	if !data_arg.IsNULL() {
+		if sock_sendmsg_iovec(ts, self, data_arg, &msg, &databufs, &ndatabufs) == -1 {
+			goto finally
+		}
+	}
+
+	/* set operation to encrypt or decrypt */
+	header = CMSG_FIRSTHDR(&msg)
+	if header == -1 {
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"unexpected NULL result from CMSG_FIRSTHDR")
+		goto finally
+	}
+	msg.cmsg(header).Level = unix.SOL_ALG
+	msg.cmsg(header).Type = unix.ALG_SET_OP
+	msg.cmsg(header).SetLen(int(CMSG_LEN(4)))
+	binary.NativeEndian.PutUint32(msg.control[CMSG_DATA(header):], uint32(op))
+
+	/* set initialization vector */
+	if has_iv {
+		header = CMSG_NXTHDR(&msg, header)
+		if header == -1 {
+			PyErr_SetString(ts, PyExc_RuntimeError,
+				"unexpected NULL result from CMSG_NXTHDR(iv)")
+			goto finally
+		}
+		msg.cmsg(header).Level = unix.SOL_ALG
+		msg.cmsg(header).Type = unix.ALG_SET_IV
+		msg.cmsg(header).SetLen(int(CMSG_SPACE(sizeof_af_alg_iv + uint64(iv.Len))))
+		// The struct af_alg_iv: ivlen and iv.
+		alg_iv := msg.control[CMSG_DATA(header):]
+		binary.NativeEndian.PutUint32(alg_iv, uint32(iv.Len))
+		copy(alg_iv[sizeof_af_alg_iv:], iv.Buf[:iv.Len])
+	}
+
+	/* set length of associated data for AEAD */
+	if assoclen >= 0 {
+		header = CMSG_NXTHDR(&msg, header)
+		if header == -1 {
+			PyErr_SetString(ts, PyExc_RuntimeError,
+				"unexpected NULL result from CMSG_NXTHDR(assoc)")
+			goto finally
+		}
+		msg.cmsg(header).Level = unix.SOL_ALG
+		msg.cmsg(header).Type = unix.ALG_SET_AEAD_ASSOCLEN
+		msg.cmsg(header).SetLen(int(CMSG_LEN(4)))
+		binary.NativeEndian.PutUint32(msg.control[CMSG_DATA(header):], uint32(assoclen))
+	}
+
+	ctx.msg = &msg
+	ctx.flags = flags
+	if sock_call(ts, self, 1, sock_sendmsg_impl, &ctx) < 0 {
+		goto finally
+	}
+
+	retval = PyLong_FromSsize_t(ctx.result)
+
+finally:
+	if has_iv {
+		PyBuffer_Release(ts, &iv)
+	}
+	for i = 0; i < ndatabufs; i++ {
+		PyBuffer_Release(ts, &databufs[i])
+	}
+	return retval
+}
+
+// sizeof_af_alg_iv is the size of <linux/if_alg.h>'s struct af_alg_iv, whose
+// iv is a flexible array.
+const sizeof_af_alg_iv = 4
+
+const sendmsg_afalg_doc = "sendmsg_afalg([msg], *, op[, iv[, assoclen[, flags=MSG_MORE]]])\n\nSet operation mode, IV and length of associated data for an AF_ALG\noperation socket."
+
 // sock_methods_platform is the platform's methods of the socket type.
-var sock_methods_platform []PyMethodDef
+var sock_methods_platform = []PyMethodDef{
+	{
+		MlName:  "sendmsg_afalg",
+		MlMeth:  methVarargsKw(sock_sendmsg_afalg),
+		MlFlags: METH_VARARGS | METH_KEYWORDS,
+		MlDoc:   sendmsg_afalg_doc,
+	},
+}

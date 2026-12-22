@@ -1,4 +1,4 @@
-// Translates Python/crossinterp_data_lookup.h of CPython 3.14.6 with the
+// Translates Python/crossinterp_data_lookup.h of CPython 3.15.3 with the
 // declarations of Include/internal/pycore_crossinterp_data_registry.h: the
 // registry of the types whose objects make cross-interpreter data, and the
 // data of the builtin types it registers (None, int, bytes, str, bool,
@@ -347,8 +347,8 @@ type _PyBytes_data_t struct {
 	bytes string
 }
 
-// bytesData returns the _PyBytes_data_t at the start of the data of a
-// wrapped bytes object (_PyBytes_GetXIDataWrapped).
+// bytesDataHolder is the data of a wrapped bytes object
+// (_PyBytes_GetXIDataWrapped), which starts with a _PyBytes_data_t.
 type bytesDataHolder interface {
 	bytesData() *_PyBytes_data_t
 }

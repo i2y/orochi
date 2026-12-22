@@ -423,9 +423,8 @@ for _ in range(7):
     except Exception as e:
         print(type(e).__name__ + ':', e)
 print(len(f.written), g.pos == len(g.data))
-# A bytes object read is a new one, but for the empty one, as
-# PyBytes_FromStringAndSize(NULL, n) makes it; a str of one Latin-1
-# character is the singleton.
+# Bytes objects of zero or one byte are the singletons of
+# PyBytes_FromStringAndSize; a str of one Latin-1 character is a singleton.
 data = [bytes.fromhex(h) for h in ('7301000000ff', '7302000000abcd', '7300000000',
                                    '7a0161', 'da0162', '7502000000c3a9', '7a00')]
 print([marshal.loads(d) is marshal.loads(d) for d in data])
@@ -1003,6 +1002,18 @@ func marshalTestConstDiff(ts *ThreadState, x, y Value) string {
 			}
 		}
 		return ""
+	case PyTuple_CheckExact(x):
+		// A folded tuple may have slices, which version 2 does not write.
+		ix, iy := asTuple(x).ObItem, asTuple(y).ObItem
+		if len(ix) != len(iy) {
+			return fmt.Sprintf("%d items, %d items", len(ix), len(iy))
+		}
+		for i := range ix {
+			if d := marshalTestConstDiff(ts, ix[i], iy[i]); d != "" {
+				return fmt.Sprintf("tuple item %d: %s", i, d)
+			}
+		}
+		return ""
 	}
 	dx := PyMarshal_WriteObjectToString(ts, x, 2)
 	dy := PyMarshal_WriteObjectToString(ts, y, 2)
@@ -1152,7 +1163,7 @@ func TestMarshalCodeDifferences(t *testing.T) {
 const marshalMutationSource = `def f1(a):
     return a
 def f2():
-    x = 1
+    x = 1000
     return x
 def f3():
     x = 1
@@ -1240,9 +1251,13 @@ func TestMarshalCodeRejected(t *testing.T) {
 			return in != nil
 		}, "(Return): operand A"},
 		{"constant out of range", "f2", func(co *PyCodeObject) bool {
+			// The constants of the quickened code are co_consts and then
+			// those that marshal writes as LOAD_SMALL_INT and
+			// LOAD_COMMON_CONSTANT: the index past them is past co_consts in
+			// the marshal data.
 			in := at(co, bytecode.OpLoadConst)
 			if in != nil {
-				in.B = int32(len(co.coConsts.ObItem))
+				in.B = int32(max(len(co.coConsts.ObItem), len(co.consts)))
 			}
 			return in != nil
 		}, "(LoadConst): operand B"},
@@ -1492,7 +1507,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 			t.Fatalf("%s: the code before the change does not load: %s", c.name, msg)
 		}
 		// The changes below are of the generic instructions that marshal writes, not of the code object's load-time specialized forms.
-		co.code = bytecode.Generalize(co.code)
+		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 		if !c.mutate(co) {
 			t.Errorf("%s: the compiler's code of %s changed, so the change does not apply", c.name, c.qualname)
 			continue

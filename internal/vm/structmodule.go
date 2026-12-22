@@ -1,4 +1,4 @@
-// Translates Modules/_struct.c of CPython 3.14.6 with
+// Translates Modules/_struct.c of CPython 3.15.3 with
 // Modules/clinic/_struct.c.h: the built-in module _struct, which the
 // struct module re-exports: the format parser and its native, big-endian
 // and little-endian tables, the Struct type and its unpack iterator, the
@@ -6,19 +6,17 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE,
-//     their __dict__ has neither __module__ nor the wrappers of their
-//     Py_tp_getattro and Py_tp_setattro slots (add_operators skips the slots
-//     of a static built-in type that equal its base's), and every _struct
-//     module object of every interpreter has the same types. The Go names of
-//     the types are those that CPython gave its static types before they
-//     became heap types (PyStructType, unpackiter_type). The member
-//     __weaklistoffset__ of Struct (s_members), which PyType_FromMetaclass
-//     takes as tp_weaklistoffset, is the TpWeaklistoffset of the static type
-//     (C's offset; the layout has Go's).
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _struct module object of every
+//     interpreter has the same types. The Go names of the types are those
+//     that CPython gave its static types before they became heap types
+//     (PyStructType, unpackiter_type). The member __weaklistoffset__ of
+//     Struct (s_members), which PyType_FromMetaclass takes as
+//     tp_weaklistoffset, is the TpWeaklistoffset of the static type (C's
+//     offset; the layout has Go's).
 //   - The module state (_structmodulestate: the format cache, the types and
 //     struct.error) is one per interpreter, made when it is first needed
 //     (_struct_get_state, by _structmodule_exec, which makes the cache and
@@ -54,10 +52,7 @@
 //     s_pack_internal gets the rest of the buffer from the offset on and
 //     writes the byte only when it lies inside it, which leaves the same
 //     bytes as CPython where it can be seen.
-//   - getargs.go has no "w*" format unit yet: s_pack_into does what
-//     PyArg_Parse(args[0], "w*", &buffer) does (convertsimple's 'w' case
-//     and vgetargs1's error for a single argument). PyLong_FromVoidPtr and
-//     PyLong_AsVoidPtr (Objects/longobject.c, not in the tree yet) are
+//   - PyLong_FromVoidPtr and PyLong_AsVoidPtr of Objects/longobject.c are
 //     inlined into nu_void_p and np_void_p, the pointer being a uintptr.
 //     PyUnicode_FromStringAndSize of the format's bytes is
 //     PyUnicode_DecodeUTF8, which it calls in C.
@@ -171,7 +166,7 @@ func get_struct_state_iterinst(ts *ThreadState, self Value) *_structmodulestate 
 // formatdef is the translation of a format character (C's struct
 // _formatdef): its size, its alignment and its routines.
 type formatdef struct {
-	format    byte
+	format    string
 	size      int
 	alignment int
 	unpack    func(ts *ThreadState, state *_structmodulestate, p []byte, f *formatdef) Value
@@ -202,6 +197,7 @@ type PyStructObject struct {
 	s_codes     []formatcode
 	s_format    Value
 	weakreflist *weakrefList /* List of weak references */
+	init_called bool
 }
 
 // PyStructObject_CAST returns the Struct that op refers to.
@@ -468,13 +464,13 @@ func _range_error(ts *ThreadState, state *_structmodulestate, f *formatdef, is_u
 	ulargest := ^uint(0) >> ((struct_SIZEOF_SIZE_T - f.size) * 8)
 	if is_unsigned != 0 {
 		PyErr_Format(ts, asType(state.StructError),
-			"'%c' format requires 0 <= number <= %zu",
+			"'%s' format requires 0 <= number <= %zu",
 			f.format,
 			ulargest)
 	} else {
 		largest := int(ulargest >> 1)
 		PyErr_Format(ts, asType(state.StructError),
-			"'%c' format requires %zd <= number <= %zd",
+			"'%s' format requires %zd <= number <= %zd",
 			f.format,
 			^largest,
 			largest)
@@ -814,7 +810,7 @@ func np_longlong(ts *ThreadState, state *_structmodulestate, p []byte, v Value, 
 	if get_longlong(ts, state, v, &x) < 0 {
 		if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
 			PyErr_Format(ts, asType(state.StructError),
-				"'%c' format requires %lld <= number <= %lld",
+				"'%s' format requires %lld <= number <= %lld",
 				f.format,
 				int64(math.MinInt64), // LLONG_MIN
 				int64(math.MaxInt64)) // LLONG_MAX
@@ -830,7 +826,7 @@ func np_ulonglong(ts *ThreadState, state *_structmodulestate, p []byte, v Value,
 	if get_ulonglong(ts, state, v, &x) < 0 {
 		if PyErr_ExceptionMatches(ts, PyExc_OverflowError) {
 			PyErr_Format(ts, asType(state.StructError),
-				"'%c' format requires 0 <= number <= %llu",
+				"'%s' format requires 0 <= number <= %llu",
 				f.format,
 				uint64(math.MaxUint64)) // ULLONG_MAX
 		}
@@ -948,30 +944,32 @@ func np_void_p(ts *ThreadState, state *_structmodulestate, p []byte, v Value, f 
 }
 
 var native_table = []formatdef{
-	{'x', int(unsafe.Sizeof(int8(0))), 0, nil, nil},
-	{'b', int(unsafe.Sizeof(int8(0))), 0, nu_byte, np_byte},
-	{'B', int(unsafe.Sizeof(int8(0))), 0, nu_ubyte, np_ubyte},
-	{'c', int(unsafe.Sizeof(int8(0))), 0, nu_char, np_char},
-	{'s', int(unsafe.Sizeof(int8(0))), 0, nil, nil},
-	{'p', int(unsafe.Sizeof(int8(0))), 0, nil, nil},
-	{'h', int(unsafe.Sizeof(int16(0))), int(unsafe.Alignof(int16(0))), nu_short, np_short},
-	{'H', int(unsafe.Sizeof(int16(0))), int(unsafe.Alignof(int16(0))), nu_ushort, np_ushort},
-	{'i', int(unsafe.Sizeof(int32(0))), int(unsafe.Alignof(int32(0))), nu_int, np_int},
-	{'I', int(unsafe.Sizeof(int32(0))), int(unsafe.Alignof(int32(0))), nu_uint, np_uint},
-	{'l', struct_SIZEOF_LONG, struct_SIZEOF_LONG, nu_long, np_long},
-	{'L', struct_SIZEOF_LONG, struct_SIZEOF_LONG, nu_ulong, np_ulong},
-	{'n', int(unsafe.Sizeof(uintptr(0))), int(unsafe.Alignof(uintptr(0))), nu_ssize_t, np_ssize_t},
-	{'N', int(unsafe.Sizeof(uintptr(0))), int(unsafe.Alignof(uintptr(0))), nu_size_t, np_size_t},
-	{'q', int(unsafe.Sizeof(int64(0))), int(unsafe.Alignof(int64(0))), nu_longlong, np_longlong},
-	{'Q', int(unsafe.Sizeof(int64(0))), int(unsafe.Alignof(int64(0))), nu_ulonglong, np_ulonglong},
-	{'?', int(unsafe.Sizeof(false)), int(unsafe.Alignof(false)), nu_bool, np_bool},
-	{'e', int(unsafe.Sizeof(int16(0))), int(unsafe.Alignof(int16(0))), nu_halffloat, np_halffloat},
-	{'f', int(unsafe.Sizeof(float32(0))), int(unsafe.Alignof(float32(0))), nu_float, np_float},
-	{'d', int(unsafe.Sizeof(float64(0))), int(unsafe.Alignof(float64(0))), nu_double, np_double},
-	{'F', 2 * int(unsafe.Sizeof(float32(0))), int(unsafe.Alignof(float32(0))), nu_float_complex, np_float_complex},
-	{'D', 2 * int(unsafe.Sizeof(float64(0))), int(unsafe.Alignof(float64(0))), nu_double_complex, np_double_complex},
-	{'P', int(unsafe.Sizeof(unsafe.Pointer(nil))), int(unsafe.Alignof(unsafe.Pointer(nil))), nu_void_p, np_void_p},
-	{0, 0, 0, nil, nil},
+	{"x", int(unsafe.Sizeof(int8(0))), 0, nil, nil},
+	{"b", int(unsafe.Sizeof(int8(0))), 0, nu_byte, np_byte},
+	{"B", int(unsafe.Sizeof(int8(0))), 0, nu_ubyte, np_ubyte},
+	{"c", int(unsafe.Sizeof(int8(0))), 0, nu_char, np_char},
+	{"s", int(unsafe.Sizeof(int8(0))), 0, nil, nil},
+	{"p", int(unsafe.Sizeof(int8(0))), 0, nil, nil},
+	{"h", int(unsafe.Sizeof(int16(0))), int(unsafe.Alignof(int16(0))), nu_short, np_short},
+	{"H", int(unsafe.Sizeof(int16(0))), int(unsafe.Alignof(int16(0))), nu_ushort, np_ushort},
+	{"i", int(unsafe.Sizeof(int32(0))), int(unsafe.Alignof(int32(0))), nu_int, np_int},
+	{"I", int(unsafe.Sizeof(int32(0))), int(unsafe.Alignof(int32(0))), nu_uint, np_uint},
+	{"l", struct_SIZEOF_LONG, struct_SIZEOF_LONG, nu_long, np_long},
+	{"L", struct_SIZEOF_LONG, struct_SIZEOF_LONG, nu_ulong, np_ulong},
+	{"n", int(unsafe.Sizeof(uintptr(0))), int(unsafe.Alignof(uintptr(0))), nu_ssize_t, np_ssize_t},
+	{"N", int(unsafe.Sizeof(uintptr(0))), int(unsafe.Alignof(uintptr(0))), nu_size_t, np_size_t},
+	{"q", int(unsafe.Sizeof(int64(0))), int(unsafe.Alignof(int64(0))), nu_longlong, np_longlong},
+	{"Q", int(unsafe.Sizeof(int64(0))), int(unsafe.Alignof(int64(0))), nu_ulonglong, np_ulonglong},
+	{"?", int(unsafe.Sizeof(false)), int(unsafe.Alignof(false)), nu_bool, np_bool},
+	{"e", int(unsafe.Sizeof(int16(0))), int(unsafe.Alignof(int16(0))), nu_halffloat, np_halffloat},
+	{"f", int(unsafe.Sizeof(float32(0))), int(unsafe.Alignof(float32(0))), nu_float, np_float},
+	{"d", int(unsafe.Sizeof(float64(0))), int(unsafe.Alignof(float64(0))), nu_double, np_double},
+	{"F", 2 * int(unsafe.Sizeof(float32(0))), int(unsafe.Alignof(float32(0))), nu_float_complex, np_float_complex},
+	{"D", 2 * int(unsafe.Sizeof(float64(0))), int(unsafe.Alignof(float64(0))), nu_double_complex, np_double_complex},
+	{"Zf", 2 * int(unsafe.Sizeof(float32(0))), int(unsafe.Alignof(float32(0))), nu_float_complex, np_float_complex},
+	{"Zd", 2 * int(unsafe.Sizeof(float64(0))), int(unsafe.Alignof(float64(0))), nu_double_complex, np_double_complex},
+	{"P", int(unsafe.Sizeof(unsafe.Pointer(nil))), int(unsafe.Alignof(unsafe.Pointer(nil))), nu_void_p, np_void_p},
+	{"", 0, 0, nil, nil},
 }
 
 /* Big-endian routines. *****************************************************/
@@ -1186,7 +1184,7 @@ func bp_longlong(ts *ThreadState, state *_structmodulestate, p []byte, v Value, 
 		false /* !with_exceptions */)
 	if res < 0 {
 		PyErr_Format(ts, asType(state.StructError),
-			"'%c' format requires %lld <= number <= %lld",
+			"'%s' format requires %lld <= number <= %lld",
 			f.format,
 			int64(math.MinInt64), // LLONG_MIN
 			int64(math.MaxInt64)) // LLONG_MAX
@@ -1208,7 +1206,7 @@ func bp_ulonglong(ts *ThreadState, state *_structmodulestate, p []byte, v Value,
 		false /* !with_exceptions */)
 	if res < 0 {
 		PyErr_Format(ts, asType(state.StructError),
-			"'%c' format requires 0 <= number <= %llu",
+			"'%s' format requires 0 <= number <= %llu",
 			f.format,
 			uint64(math.MaxUint64)) // ULLONG_MAX
 		return -1
@@ -1277,27 +1275,29 @@ func bp_bool(ts *ThreadState, state *_structmodulestate, p []byte, v Value, f *f
 }
 
 var bigendian_table = []formatdef{
-	{'x', 1, 0, nil, nil},
-	{'b', 1, 0, nu_byte, np_byte},
-	{'B', 1, 0, nu_ubyte, np_ubyte},
-	{'c', 1, 0, nu_char, np_char},
-	{'s', 1, 0, nil, nil},
-	{'p', 1, 0, nil, nil},
-	{'h', 2, 0, bu_short, bp_int},
-	{'H', 2, 0, bu_uint, bp_uint},
-	{'i', 4, 0, bu_int, bp_int},
-	{'I', 4, 0, bu_uint, bp_uint},
-	{'l', 4, 0, bu_int, bp_int},
-	{'L', 4, 0, bu_uint, bp_uint},
-	{'q', 8, 0, bu_longlong, bp_longlong},
-	{'Q', 8, 0, bu_ulonglong, bp_ulonglong},
-	{'?', 1, 0, bu_bool, bp_bool},
-	{'e', 2, 0, bu_halffloat, bp_halffloat},
-	{'f', 4, 0, bu_float, bp_float},
-	{'d', 8, 0, bu_double, bp_double},
-	{'F', 8, 0, bu_float_complex, bp_float_complex},
-	{'D', 16, 0, bu_double_complex, bp_double_complex},
-	{0, 0, 0, nil, nil},
+	{"x", 1, 0, nil, nil},
+	{"b", 1, 0, nu_byte, np_byte},
+	{"B", 1, 0, nu_ubyte, np_ubyte},
+	{"c", 1, 0, nu_char, np_char},
+	{"s", 1, 0, nil, nil},
+	{"p", 1, 0, nil, nil},
+	{"h", 2, 0, bu_short, bp_int},
+	{"H", 2, 0, bu_uint, bp_uint},
+	{"i", 4, 0, bu_int, bp_int},
+	{"I", 4, 0, bu_uint, bp_uint},
+	{"l", 4, 0, bu_int, bp_int},
+	{"L", 4, 0, bu_uint, bp_uint},
+	{"q", 8, 0, bu_longlong, bp_longlong},
+	{"Q", 8, 0, bu_ulonglong, bp_ulonglong},
+	{"?", 1, 0, bu_bool, bp_bool},
+	{"e", 2, 0, bu_halffloat, bp_halffloat},
+	{"f", 4, 0, bu_float, bp_float},
+	{"d", 8, 0, bu_double, bp_double},
+	{"F", 8, 0, bu_float_complex, bp_float_complex},
+	{"D", 16, 0, bu_double_complex, bp_double_complex},
+	{"Zf", 8, 0, bu_float_complex, bp_float_complex},
+	{"Zd", 16, 0, bu_double_complex, bp_double_complex},
+	{"", 0, 0, nil, nil},
 }
 
 /* Little-endian routines. *****************************************************/
@@ -1505,7 +1505,7 @@ func lp_longlong(ts *ThreadState, state *_structmodulestate, p []byte, v Value, 
 		false /* !with_exceptions */)
 	if res < 0 {
 		PyErr_Format(ts, asType(state.StructError),
-			"'%c' format requires %lld <= number <= %lld",
+			"'%s' format requires %lld <= number <= %lld",
 			f.format,
 			int64(math.MinInt64), // LLONG_MIN
 			int64(math.MaxInt64)) // LLONG_MAX
@@ -1527,7 +1527,7 @@ func lp_ulonglong(ts *ThreadState, state *_structmodulestate, p []byte, v Value,
 		false /* !with_exceptions */)
 	if res < 0 {
 		PyErr_Format(ts, asType(state.StructError),
-			"'%c' format requires 0 <= number <= %llu",
+			"'%s' format requires 0 <= number <= %llu",
 			f.format,
 			uint64(math.MaxUint64)) // ULLONG_MAX
 		return -1
@@ -1587,28 +1587,30 @@ func lp_double_complex(ts *ThreadState, state *_structmodulestate, p []byte, v V
 }
 
 var lilendian_table = []formatdef{
-	{'x', 1, 0, nil, nil},
-	{'b', 1, 0, nu_byte, np_byte},
-	{'B', 1, 0, nu_ubyte, np_ubyte},
-	{'c', 1, 0, nu_char, np_char},
-	{'s', 1, 0, nil, nil},
-	{'p', 1, 0, nil, nil},
-	{'h', 2, 0, lu_short, lp_int},
-	{'H', 2, 0, lu_uint, lp_uint},
-	{'i', 4, 0, lu_int, lp_int},
-	{'I', 4, 0, lu_uint, lp_uint},
-	{'l', 4, 0, lu_int, lp_int},
-	{'L', 4, 0, lu_uint, lp_uint},
-	{'q', 8, 0, lu_longlong, lp_longlong},
-	{'Q', 8, 0, lu_ulonglong, lp_ulonglong},
-	{'?', 1, 0, bu_bool, bp_bool}, /* Std rep not endian dep,
+	{"x", 1, 0, nil, nil},
+	{"b", 1, 0, nu_byte, np_byte},
+	{"B", 1, 0, nu_ubyte, np_ubyte},
+	{"c", 1, 0, nu_char, np_char},
+	{"s", 1, 0, nil, nil},
+	{"p", 1, 0, nil, nil},
+	{"h", 2, 0, lu_short, lp_int},
+	{"H", 2, 0, lu_uint, lp_uint},
+	{"i", 4, 0, lu_int, lp_int},
+	{"I", 4, 0, lu_uint, lp_uint},
+	{"l", 4, 0, lu_int, lp_int},
+	{"L", 4, 0, lu_uint, lp_uint},
+	{"q", 8, 0, lu_longlong, lp_longlong},
+	{"Q", 8, 0, lu_ulonglong, lp_ulonglong},
+	{"?", 1, 0, bu_bool, bp_bool}, /* Std rep not endian dep,
 	   but potentially different from native rep -- reuse bx_bool funcs. */
-	{'e', 2, 0, lu_halffloat, lp_halffloat},
-	{'f', 4, 0, lu_float, lp_float},
-	{'d', 8, 0, lu_double, lp_double},
-	{'F', 8, 0, lu_float_complex, lp_float_complex},
-	{'D', 16, 0, lu_double_complex, lp_double_complex},
-	{0, 0, 0, nil, nil},
+	{"e", 2, 0, lu_halffloat, lp_halffloat},
+	{"f", 4, 0, lu_float, lp_float},
+	{"d", 8, 0, lu_double, lp_double},
+	{"F", 8, 0, lu_float_complex, lp_float_complex},
+	{"D", 16, 0, lu_double_complex, lp_double_complex},
+	{"Zf", 8, 0, lu_float_complex, lp_float_complex},
+	{"Zd", 16, 0, lu_double_complex, lp_double_complex},
+	{"", 0, 0, nil, nil},
 }
 
 /* Ensure endian table optimization happens exactly once across all interpreters */
@@ -1629,9 +1631,9 @@ func init_endian_tables(ts *ThreadState, _ any) int {
 	   entry in the endian table and swap in the
 	   native implementations whenever possible
 	   (64-bit platforms may not have "standard" sizes) */
-	for native[n].format != 0 && other[o].format != 0 {
+	for native[n].format != "" && other[o].format != "" {
 		ptr := o
-		for other[ptr].format != 0 {
+		for other[ptr].format != "" {
 			if other[ptr].format == native[n].format {
 				/* Match faster when formats are
 				   listed in the same order */
@@ -1643,13 +1645,8 @@ func init_endian_tables(ts *ThreadState, _ any) int {
 				if other[ptr].size != native[n].size {
 					break
 				}
-				/* Skip float and double, could be
-				   "unknown" float format */
-				if other[ptr].format == 'd' || other[ptr].format == 'f' {
-					break
-				}
 				/* Skip _Bool, semantics are different for standard size */
-				if other[ptr].format == '?' {
+				if other[ptr].format == "?" {
 					break
 				}
 				other[ptr].pack = native[n].pack
@@ -1689,11 +1686,25 @@ func whichtable(pfmt *string) []formatdef {
 	}
 }
 
+// format_equal reports whether the format e has the same format code as
+// the one at the start of s.
+func format_equal(e *formatdef, s string) bool {
+	format := e.format
+	i := 0
+	for cstrAt(format, i) == cstrAt(s, i) {
+		i++
+		if cstrAt(format, i) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 /* Get the table entry for a format code */
 
-func getentry(ts *ThreadState, state *_structmodulestate, c byte, f []formatdef) *formatdef {
-	for i := 0; f[i].format != 0; i++ {
-		if f[i].format == c {
+func getentry(ts *ThreadState, state *_structmodulestate, s string, f []formatdef) *formatdef {
+	for i := 0; f[i].format != ""; i++ {
+		if format_equal(&f[i], s) {
 			return &f[i]
 		}
 	}
@@ -1703,10 +1714,10 @@ func getentry(ts *ThreadState, state *_structmodulestate, c byte, f []formatdef)
 
 /* Align a size according to a format code.  Return -1 on overflow. */
 
-func align(size int, c byte, e *formatdef) int {
+func align(size int, s string, e *formatdef) int {
 	var extra int
 
-	if e.format == c {
+	if format_equal(e, s) {
 		if e.alignment != 0 && size > 0 {
 			extra = (e.alignment - 1) - (size-1)%(e.alignment)
 			if extra > math.MaxInt-size { // PY_SSIZE_T_MAX
@@ -1749,8 +1760,12 @@ func prepare_s(ts *ThreadState, self *PyStructObject, format Value) int {
 		return c
 	}
 
-	fmt = PyBytes_AS_STRING(format)
-	if strings.IndexByte(fmt, 0) >= 0 { // strlen(fmt) != (size_t)PyBytes_GET_SIZE(format)
+	if !PyUnicode_IS_ASCII(asStr(format)) {
+		PyErr_SetString(ts, PyExc_ValueError, "non-ASCII character in struct format")
+		return -1
+	}
+	fmt = asStr(format).data            // PyUnicode_1BYTE_DATA(format)
+	if strings.IndexByte(fmt, 0) >= 0 { // strlen(fmt) != (size_t)PyUnicode_GET_LENGTH(format)
 		PyErr_SetString(ts, asType(state.StructError),
 			"embedded null character")
 		return -1
@@ -1786,7 +1801,8 @@ func prepare_s(ts *ThreadState, self *PyStructObject, format Value) int {
 			num = 1
 		}
 
-		e = getentry(ts, state, c, f)
+		s--
+		e = getentry(ts, state, fmt[s:], f)
 		if e == nil {
 			return -1
 		}
@@ -1810,10 +1826,11 @@ func prepare_s(ts *ThreadState, self *PyStructObject, format Value) int {
 		}
 
 		itemsize = e.size
-		size = align(size, c, e)
+		size = align(size, fmt[s:], e)
 		if size == -1 {
 			goto overflow
 		}
+		s += len(e.format)
 
 		/* if (size + num * itemsize > PY_SSIZE_T_MAX) { ... } */
 		if num > (math.MaxInt-size)/itemsize {
@@ -1846,9 +1863,11 @@ func prepare_s(ts *ThreadState, self *PyStructObject, format Value) int {
 			num = 1
 		}
 
-		e = getentry(ts, state, c, f)
+		s--
+		e = getentry(ts, state, fmt[s:], f)
 
-		size = align(size, c, e)
+		size = align(size, fmt[s:], e)
+		s += len(e.format)
 		if c == 's' || c == 'p' {
 			codes[0].offset = size
 			codes[0].size = num
@@ -1886,18 +1905,130 @@ overflow:
 	return -1
 }
 
-func s_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
-	var self Value
+// set_format validates format, a str or bytes object, and prepares self
+// with it (C's set_format, to be moved to Struct_impl when
+// Struct___init__ and s_new are removed).
+func set_format(ts *ThreadState, self *PyStructObject, format Value) int {
+	if PyUnicode_Check(format) {
+		// PyUnicode_FromObject coerces a subclass of str to str.
+		format = PyUnicode_FromObject(ts, format)
+		if format.IsNULL() {
+			return -1
+		}
+	} else if PyBytes_Check(format) {
+		format = PyUnicode_DecodeASCII(ts, PyBytes_AS_STRING(format), cstr("surrogateescape"))
+		if format.IsNULL() {
+			return -1
+		}
+	} else {
+		PyErr_Format(ts, PyExc_TypeError,
+			"Struct() argument 1 must be a str or bytes object, "+
+				"not %T",
+			format)
+		return -1
+	}
+	if prepare_s(ts, self, format) != 0 {
+		return -1
+	}
+	return 0
+}
 
-	// orochi: PyType_GetSlot(type, Py_tp_alloc) is PyType_GenericAlloc
-	// (see the header).
-	self = PyType_GenericAlloc(ts, type_, 0)
+// structAlloc is the allocation of a Struct of type, half initialized
+// (the tp_alloc and the field initialization of Struct_impl and s_new).
+func structAlloc(ts *ThreadState, type_ *TypeObject) Value {
+	self := PyType_GenericAlloc(ts, type_, 0)
 	if !self.IsNULL() {
 		s := PyStructObject_CAST(self)
-		s.s_format = Py_None
+		s.s_format = NULL
 		s.s_codes = nil
 		s.s_size = -1
 		s.s_len = -1
+		s.init_called = false
+	}
+	return self
+}
+
+// Struct_impl is the Struct.__new__ of Argument Clinic.
+func Struct_impl(ts *ThreadState, type_ *TypeObject, format Value) Value {
+	self := structAlloc(ts, type_)
+	if self.IsNULL() {
+		return NULL
+	}
+	if set_format(ts, PyStructObject_CAST(self), format) < 0 {
+		return NULL
+	}
+	return self
+}
+
+// Struct_new_wrapper is the Argument Clinic wrapper of Struct.__new__,
+// C's Struct.
+func Struct_new_wrapper(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
+	return_value := NULL
+	var argsbuf [1]Value
+	var fastargs []Value
+	nargs := PyTuple_GET_SIZE(args)
+	var format Value
+
+	fastargs = _PyArg_UnpackKeywords(ts, args.ObItem, nargs, kwargs, nil, &Struct___init___parser,
+		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
+		goto exit
+	}
+	format = fastargs[0]
+	return_value = Struct_impl(ts, type_, format)
+
+exit:
+	return return_value
+}
+
+func s_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
+	if !isFunc(type_.TpNew, s_new) {
+		/* Struct.__new__() was called explicitly in a subclass' __new__(). */
+		return Struct_new_wrapper(ts, type_, args, kwds)
+	}
+
+	format := NULL
+	if PyTuple_GET_SIZE(args) == 1 && (kwds == nil || PyDict_GET_SIZE(kwds) == 0) {
+		format = asTuple(args.value()).ObItem[0]
+	} else if PyTuple_GET_SIZE(args) == 0 && kwds != nil && PyDict_GET_SIZE(kwds) == 1 {
+		if PyDict_GetItemStringRef(ts, kwds.value(), "format", &format) < 0 {
+			return NULL
+		}
+	}
+	if format.IsNULL() && !isFunc(type_.TpInit, s_init) {
+		nargs := PyTuple_GET_SIZE(args)
+		if kwds != nil {
+			nargs += PyDict_GET_SIZE(kwds)
+		}
+		if nargs > 1 {
+			if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
+				"Struct() takes at most 1 argument (%zd given)", nargs) != 0 {
+				return NULL
+			}
+		} else {
+			if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+				"Struct() missing required argument 'format' (pos 1)", 1) != 0 {
+				return NULL
+			}
+		}
+	}
+
+	self := structAlloc(ts, type_)
+	if self.IsNULL() {
+		return NULL
+	}
+	if !format.IsNULL() && set_format(ts, PyStructObject_CAST(self), format) < 0 {
+		if isFunc(type_.TpInit, s_init) {
+			/* No custom __init__() method, so __new__() should do
+			 * all the work. */
+			return NULL
+		}
+		exc := PyErr_GetRaisedException(ts)
+		PyStructObject_CAST(self).s_format = NULL // Py_CLEAR(self->s_format)
+		if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
+			"Invalid 'format' argument for Struct.__new__(): %S", exc) != 0 {
+			return NULL
+		}
 	}
 	return self
 }
@@ -1916,25 +2047,55 @@ See help(struct) for more on format strings.
 [clinic start generated code]*/
 
 func Struct___init___impl(ts *ThreadState, self *PyStructObject, format Value) int {
-	ret := 0
-
-	if PyUnicode_Check(format) {
-		format = PyUnicode_AsASCIIString(ts, format)
-		if format.IsNULL() {
+	if self.s_format.IsNULL() {
+		if set_format(ts, self, format) < 0 {
+			return -1
+		}
+	} else if !same_format(self, format) {
+		msg := "Different format arguments for __new__() and __init__() " +
+			"methods of Struct"
+		if self.init_called {
+			msg = "Re-initialization of Struct by calling the __init__() method " +
+				"will not work in future Python versions"
+		}
+		if PyErr_WarnEx(ts, PyExc_FutureWarning, msg, 1) != 0 {
+			return -1
+		}
+		if set_format(ts, self, format) < 0 {
 			return -1
 		}
 	}
+	self.init_called = true
+	return 0
+}
 
-	if !PyBytes_Check(format) {
-		PyErr_Format(ts, PyExc_TypeError,
-			"Struct() argument 1 must be a str or bytes object, "+
-				"not %.200s",
-			_PyType_Name(Py_TYPE(format)))
-		return -1
+// same_format reports whether the str or bytes format is the format self
+// was prepared with.
+func same_format(self *PyStructObject, format Value) bool {
+	s := asStr(self.s_format)
+	size := len(s.data) // PyUnicode_GET_LENGTH, which IS_ASCII makes len
+	data := s.data      // PyUnicode_1BYTE_DATA
+	if PyUnicode_Check(format) && PyUnicode_IS_ASCII(asStr(format)) {
+		f := asStr(format)
+		return len(f.data) == size && f.data == data
 	}
+	if PyBytes_Check(format) {
+		return PyBytes_GET_SIZE(format) == size && PyBytes_AS_STRING(format) == data
+	}
+	return false
+}
 
-	ret = prepare_s(ts, self, format)
-	return ret
+func s_init(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) int {
+	if !PyStructObject_CAST(self).init_called &&
+		isFunc(Py_TYPE(self).TpInit, s_init) &&
+		!PyStructObject_CAST(self).s_format.IsNULL() {
+		/* Struct.__init__() was called implicitly.
+		 * __new__() already did all the work. */
+		PyStructObject_CAST(self).init_called = true
+		return 0
+	}
+	/* Struct.__init__() was called explicitly. */
+	return Struct___init__(ts, self, args, kwargs)
 }
 
 func s_unpack_internal(ts *ThreadState, soself *PyStructObject, startfrom []byte,
@@ -1949,9 +2110,9 @@ func s_unpack_internal(ts *ThreadState, soself *PyStructObject, startfrom []byte
 		j := code.repeat
 		for ; j > 0; j-- {
 			var v Value
-			if e.format == 's' {
+			if e.format == "s" {
 				v = bytesCopy(res[:code.size])
-			} else if e.format == 'p' {
+			} else if e.format == "p" {
 				var n int
 				if code.size == 0 {
 					n = 0
@@ -2308,7 +2469,7 @@ func s_pack_internal(ts *ThreadState, soself *PyStructObject, args []Value, offs
 		for ; j > 0; j-- {
 			v := args[i]
 			i++
-			if e.format == 's' {
+			if e.format == "s" {
 				var n int
 				var isstring bool
 				var p []byte
@@ -2331,7 +2492,7 @@ func s_pack_internal(ts *ThreadState, soself *PyStructObject, args []Value, offs
 				if n > 0 {
 					copy(res[:n], p)
 				}
-			} else if e.format == 'p' {
+			} else if e.format == "p" {
 				var n int
 				var isstring bool
 				var p []byte
@@ -2359,9 +2520,9 @@ func s_pack_internal(ts *ThreadState, soself *PyStructObject, args []Value, offs
 				if n > 255 {
 					n = 255
 				}
-				// orochi: *res lies past buf when the field of size 0 is
-				// at its end (see the header).
-				if len(res) > 0 {
+				// orochi: n is 0 whenever the field's size is 0, so *res
+				// is in bounds here.
+				if n > 0 {
 					res[0] = byte(n) // Py_SAFE_DOWNCAST(n, Py_ssize_t, unsigned char)
 				}
 			} else {
@@ -2381,11 +2542,14 @@ func s_pack_internal(ts *ThreadState, soself *PyStructObject, args []Value, offs
 	return 0
 }
 
-const s_pack__doc__ = "S.pack(v1, v2, ...) -> bytes\n" +
+const s_pack__doc__ = "pack($self, /, *values)\n" +
+	"--\n" +
 	"\n" +
-	"Return a bytes object containing values v1, v2, ... packed according\n" +
-	"to the format string S.format.  See help(struct) for more on format\n" +
-	"strings."
+	"Pack values and return the packed bytes.\n" +
+	"\n" +
+	"Return a bytes object containing the provided values packed\n" +
+	"according to the struct format string.  See help(struct) for more on\n" +
+	"format strings."
 
 func s_pack(ts *ThreadState, self Value, args []Value) Value {
 	var soself *PyStructObject
@@ -2407,7 +2571,16 @@ func s_pack(ts *ThreadState, self Value, args []Value) Value {
 
 	/* Allocate a new string. The size is exact and known before any
 	 * packing, so the result is written in place rather than through a
-	 * bytes writer. */
+	 * bytes writer, except for a size of one byte: C finishes its writer
+	 * from the writer's small buffer, so that result is the cached
+	 * character. */
+	if soself.s_size == 1 {
+		var small [1]byte
+		if s_pack_internal(ts, soself, args, 0, small[:], state) != 0 {
+			return NULL
+		}
+		return bytesCopy(small[:])
+	}
 	result := PyBytes_FromStringAndSizeNULL(ts, soself.s_size)
 	if result.IsNULL() {
 		return NULL
@@ -2421,15 +2594,21 @@ func s_pack(ts *ThreadState, self Value, args []Value) Value {
 	return result
 }
 
-const s_pack_into__doc__ = "S.pack_into(buffer, offset, v1, v2, ...)\n" +
+const s_pack_into__doc__ = "pack_into($self, buffer, offset, /, *values)\n" +
+	"--\n" +
 	"\n" +
-	"Pack the values v1, v2, ... according to the format string S.format\n" +
-	"and write the packed bytes into the writable buffer buf starting at\n" +
-	"offset.  Note that the offset is a required argument.  See\n" +
-	"help(struct) for more on format strings."
+	"Pack values and write the packed bytes into the buffer.\n" +
+	"\n" +
+	"Pack the provided values according to the struct format string\n" +
+	"and write the packed bytes into the writable buffer starting at\n" +
+	"offset.  Note that the offset is a required argument.  A negative\n" +
+	"offset counts from the end of the buffer.  See help(struct) for\n" +
+	"more on format strings."
 
+// s_pack_into is Struct.pack_into, C's Struct_pack_into and
+// Struct_pack_into_impl together: the fastcall wrapper parses the buffer
+// and the offset before the implementation validates the count.
 func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
-	var soself *PyStructObject
 	var buffer Py_buffer
 	var offset int
 	nargs := len(args)
@@ -2437,36 +2616,42 @@ func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
 	if state == nil {
 		return NULL
 	}
+	soself := PyStructObject_CAST(self)
 
-	/* Validate arguments.  +1 is for the first arg as buffer. */
-	soself = PyStructObject_CAST(self)
-	if !ENSURE_STRUCT_IS_READY(ts, soself) {
+	if !_PyArg_CheckPositional(ts, "pack_into", nargs, 2, math.MaxInt) { // PY_SSIZE_T_MAX
 		return NULL
 	}
-	if nargs != (soself.s_len + 2) {
-		if nargs == 0 {
-			PyErr_Format(ts, asType(state.StructError),
-				"pack_into expected buffer argument")
-		} else if nargs == 1 {
-			PyErr_Format(ts, asType(state.StructError),
-				"pack_into expected offset argument")
-		} else {
-			PyErr_Format(ts, asType(state.StructError),
-				"pack_into expected %zd items for packing (got %zd)",
-				soself.s_len, (nargs - 2))
-		}
+	if PyObject_GetBuffer(ts, args[0], &buffer, PyBUF_WRITABLE) < 0 {
+		_PyArg_BadArgument(ts, "pack_into", "argument 1", "read-write bytes-like object", args[0])
 		return NULL
 	}
-
-	/* Extract a writable memory buffer from the first argument */
-	if !PyArg_Parse(ts, args[0], "w*", &buffer) {
-		return NULL
+	ival := -1
+	if iobj := _PyNumber_Index(ts, args[1]); !iobj.IsNULL() {
+		ival = PyLong_AsSsize_t(ts, iobj)
 	}
-
-	/* Extract the offset from the first argument */
-	offset = PyNumber_AsSsize_t(ts, args[1], PyExc_IndexError)
-	if offset == -1 && PyErr_Occurred(ts) != nil {
+	if ival == -1 && PyErr_Occurred(ts) != nil {
 		PyBuffer_Release(ts, &buffer)
+		return NULL
+	}
+	offset = ival
+
+	return struct_pack_into_impl(ts, state, soself, &buffer, offset, args[2:])
+}
+
+// struct_pack_into_impl is C's Struct_pack_into_impl, shared by the
+// method and the module function: it validates the count and the offset
+// and packs.
+func struct_pack_into_impl(ts *ThreadState, state *_structmodulestate, soself *PyStructObject,
+	buffer *Py_buffer, offset int, values []Value) Value {
+	if !ENSURE_STRUCT_IS_READY(ts, soself) {
+		PyBuffer_Release(ts, buffer)
+		return NULL
+	}
+	if len(values) != soself.s_len {
+		PyErr_Format(ts, asType(state.StructError),
+			"pack_into expected %zd items for packing (got %zd)",
+			soself.s_len, len(values))
+		PyBuffer_Release(ts, buffer)
 		return NULL
 	}
 
@@ -2478,7 +2663,7 @@ func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
 				"no space to pack %zd bytes at offset %zd",
 				soself.s_size,
 				offset)
-			PyBuffer_Release(ts, &buffer)
+			PyBuffer_Release(ts, buffer)
 			return NULL
 		}
 
@@ -2488,7 +2673,7 @@ func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
 				"offset %zd out of range for %zd-byte buffer",
 				offset,
 				buffer.Len)
-			PyBuffer_Release(ts, &buffer)
+			PyBuffer_Release(ts, buffer)
 			return NULL
 		}
 
@@ -2505,36 +2690,24 @@ func s_pack_into(ts *ThreadState, self Value, args []Value) Value {
 			soself.s_size,
 			offset,
 			buffer.Len)
-		PyBuffer_Release(ts, &buffer)
+		PyBuffer_Release(ts, buffer)
 		return NULL
 	}
 
 	/* Call the guts */
-	if s_pack_internal(ts, soself, args, 2, buffer.Buf[offset:buffer.Len], state) != 0 {
-		PyBuffer_Release(ts, &buffer)
+	if s_pack_internal(ts, soself, values, 0, buffer.Buf[offset:buffer.Len], state) != 0 {
+		PyBuffer_Release(ts, buffer)
 		return NULL
 	}
 
-	PyBuffer_Release(ts, &buffer)
+	PyBuffer_Release(ts, buffer)
 	return Py_None
 }
 
-func s_get_format(ts *ThreadState, op Value, _ any) Value {
-	self := PyStructObject_CAST(op)
-	if !ENSURE_STRUCT_IS_READY(ts, self) {
-		return NULL
-	}
-	// PyUnicode_FromStringAndSize(PyBytes_AS_STRING(self->s_format),
-	// PyBytes_GET_SIZE(self->s_format)) (orochi: see the header)
-	return PyUnicode_DecodeUTF8(ts, PyBytes_AS_STRING(self.s_format), cstring{})
-}
-
-func s_get_size(ts *ThreadState, op Value, _ any) Value {
-	self := PyStructObject_CAST(op)
-	return PyLong_FromSsize_t(self.s_size)
-}
-
-const s_sizeof__doc__ = "S.__sizeof__() -> size of S in memory, in bytes"
+const s_sizeof__doc__ = "__sizeof__($self, /)\n" +
+	"--\n" +
+	"\n" +
+	""
 
 func s_sizeof(ts *ThreadState, op Value) Value {
 	self := PyStructObject_CAST(op)
@@ -2553,13 +2726,7 @@ func s_repr(ts *ThreadState, op Value) Value {
 	if !ENSURE_STRUCT_IS_READY(ts, self) {
 		return NULL
 	}
-	// PyUnicode_FromStringAndSize (orochi: see the header)
-	fmt := PyUnicode_DecodeUTF8(ts, PyBytes_AS_STRING(self.s_format), cstring{})
-	if fmt.IsNULL() {
-		return NULL
-	}
-	s := PyUnicode_FromFormat(ts, "%s(%R)", _PyType_Name(Py_TYPE(op)), fmt)
-	return s
+	return PyUnicode_FromFormat(ts, "%s(%R)", _PyType_Name(Py_TYPE(op)), self.s_format)
 }
 
 /* List of functions */
@@ -2577,13 +2744,55 @@ var s_methods = []PyMethodDef{
 // PyStructType's TpWeaklistoffset and the weak reference list of its
 // layout.
 
-var s_getsetlist = []PyGetSetDef{
-	{Name: "format", Get: s_get_format, Doc: "struct format string"},
-	{Name: "size", Get: s_get_size, Doc: "struct size in bytes"},
+// s_members has the format and size members of 3.15: format is
+// Py_T_OBJECT_EX of s_format, read-only, and size Py_T_PYSSIZET of
+// s_size, read-only (orochi: their Get functions read the fields).
+var s_members = []PyMemberDef{
+	{
+		Name:     "format",
+		Get:      struct_format_member,
+		Flags:    Py_READONLY,
+		ReadOnly: true,
+		Doc:      "struct format string",
+	},
+	{
+		Name:     "size",
+		Get:      struct_size_member,
+		Flags:    Py_READONLY,
+		ReadOnly: true,
+		Doc:      "struct size in bytes",
+	},
 }
 
-const s__doc__ = "Struct(fmt) --> compiled struct object\n" +
-	"\n"
+// struct_format_member is the read of the format member (PyMember_GetOne
+// for Py_T_OBJECT_EX of s_format): the str of the format, or
+// AttributeError for a half-initialized Struct, whose s_format is NULL.
+func struct_format_member(ts *ThreadState, op Value) Value {
+	self := PyStructObject_CAST(op)
+	if self.s_format.IsNULL() {
+		PyErr_Format(ts, PyExc_AttributeError,
+			"'%T' object has no attribute 'format'",
+			op)
+		return NULL
+	}
+	return self.s_format
+}
+
+// struct_size_member is the read of the size member (PyMember_GetOne for
+// Py_T_PYSSIZET of s_size).
+func struct_size_member(ts *ThreadState, op Value) Value {
+	return PyLong_FromSsize_t(PyStructObject_CAST(op).s_size)
+}
+
+// s__doc__ is C's Struct__doc__ (orochi: the type's TpDoc carries the
+// clinic text, whose signature line __doc__ splits off).
+const s__doc__ = "Struct(format)\n" +
+	"--\n" +
+	"\n" +
+	"Create a compiled struct object.\n" +
+	"\n" +
+	"Return a new Struct object which writes and reads binary data according\n" +
+	"to the format string.  See help(struct) for more on format strings."
 
 // PyStructType is _struct.Struct (CPython's PyStructType_slots and
 // PyStructType_spec; orochi: a static type, see the header).
@@ -2602,7 +2811,17 @@ func cache_struct_converter(ts *ThreadState, module, fmt Value, ptr **PyStructOb
 		return 1
 	}
 
-	if PyDict_GetItemRef(ts, state.cache, fmt, &s_object) < 0 {
+	/* Use a str cache key: an equal str and bytes would collide and be
+	   compared, raising BytesWarning under -bb. */
+	key := fmt
+	if PyBytes_Check(fmt) {
+		key = PyUnicode_DecodeASCII(ts, PyBytes_AS_STRING(fmt), cstr("surrogateescape"))
+		if key.IsNULL() {
+			return 0
+		}
+	}
+
+	if PyDict_GetItemRef(ts, state.cache, key, &s_object) < 0 {
 		return 0
 	}
 	if !s_object.IsNULL() {
@@ -2610,13 +2829,13 @@ func cache_struct_converter(ts *ThreadState, module, fmt Value, ptr **PyStructOb
 		return Py_CLEANUP_SUPPORTED
 	}
 
-	s_object = PyObject_CallOneArg(ts, state.PyStructType, fmt)
+	s_object = PyObject_CallOneArg(ts, state.PyStructType, key)
 	if !s_object.IsNULL() {
 		if PyDict_GET_SIZE(asDict(state.cache)) >= MAXCACHE {
 			PyDict_Clear(state.cache)
 		}
 		/* Attempt to cache the result */
-		if PyDict_SetItem(ts, state.cache, fmt, s_object) == -1 {
+		if PyDict_SetItem(ts, state.cache, key, s_object) == -1 {
 			PyErr_Clear(ts)
 		}
 		*ptr = PyStructObject_CAST(s_object)
@@ -2651,10 +2870,13 @@ func struct_calcsize_impl(ts *ThreadState, module Value, s_object *PyStructObjec
 	return s_object.s_size
 }
 
-// struct_pack_doc is C's pack_doc.
-const struct_pack_doc = "pack(format, v1, v2, ...) -> bytes\n" +
+// struct_pack_doc is C's pack__doc__.
+const struct_pack_doc = "pack($module, format, /, *values)\n" +
+	"--\n" +
 	"\n" +
-	"Return a bytes object containing the values v1, v2, ... packed according\n" +
+	"Pack values and return the packed bytes.\n" +
+	"\n" +
+	"Return a bytes object containing the provided values packed according\n" +
 	"to the format string.  See help(struct) for more on format strings."
 
 // struct_pack is C's pack (orochi: see the header for the name).
@@ -2663,8 +2885,7 @@ func struct_pack(ts *ThreadState, module Value, args []Value) Value {
 	var format, result Value
 	nargs := len(args)
 
-	if nargs == 0 {
-		PyErr_SetString(ts, PyExc_TypeError, "missing format argument")
+	if !_PyArg_CheckPositional(ts, "pack", nargs, 1, math.MaxInt) { // PY_SSIZE_T_MAX
 		return NULL
 	}
 	format = args[0]
@@ -2676,31 +2897,47 @@ func struct_pack(ts *ThreadState, module Value, args []Value) Value {
 	return result
 }
 
-// struct_pack_into_doc is C's pack_into_doc.
-const struct_pack_into_doc = "pack_into(format, buffer, offset, v1, v2, ...)\n" +
+// struct_pack_into_doc is C's pack_into__doc__.
+const struct_pack_into_doc = "pack_into($module, format, buffer, offset, /, *values)\n" +
+	"--\n" +
 	"\n" +
-	"Pack the values v1, v2, ... according to the format string and write\n" +
-	"the packed bytes into the writable buffer buf starting at offset.  Note\n" +
-	"that the offset is a required argument.  See help(struct) for more\n" +
-	"on format strings."
+	"Pack values and write the packed bytes into the buffer.\n" +
+	"\n" +
+	"Pack the provided values according to the format string and write the\n" +
+	"packed bytes into the writable buffer starting at offset.  Note that the\n" +
+	"offset is a required argument.  A negative offset counts from the end of\n" +
+	"the buffer.  See help(struct) for more on format strings."
 
 // struct_pack_into is C's pack_into (orochi: see the header for the
 // name).
 func struct_pack_into(ts *ThreadState, module Value, args []Value) Value {
 	var s_object *PyStructObject
-	var format, result Value
+	var result Value
 	nargs := len(args)
 
-	if nargs == 0 {
-		PyErr_SetString(ts, PyExc_TypeError, "missing format argument")
+	if !_PyArg_CheckPositional(ts, "pack_into", nargs, 3, math.MaxInt) { // PY_SSIZE_T_MAX
 		return NULL
 	}
-	format = args[0]
-
-	if cache_struct_converter(ts, module, format, &s_object) == 0 {
+	if cache_struct_converter(ts, module, args[0], &s_object) == 0 {
 		return NULL
 	}
-	result = s_pack_into(ts, valueOf(s_object), args[1:])
+	// the module wrapper converts the buffer and the offset before
+	// pack_into_impl, C's Struct_pack_into_impl, validates the count.
+	var buffer Py_buffer
+	if PyObject_GetBuffer(ts, args[1], &buffer, PyBUF_WRITABLE) < 0 {
+		_PyArg_BadArgument(ts, "pack_into", "argument 2", "read-write bytes-like object", args[1])
+		return NULL
+	}
+	ival := -1
+	if iobj := _PyNumber_Index(ts, args[2]); !iobj.IsNULL() {
+		ival = PyLong_AsSsize_t(ts, iobj)
+	}
+	if ival == -1 && PyErr_Occurred(ts) != nil {
+		PyBuffer_Release(ts, &buffer)
+		return NULL
+	}
+	state := get_struct_state(module)
+	result = struct_pack_into_impl(ts, state, s_object, &buffer, ival, args[3:])
 	return result
 }
 
@@ -2894,10 +3131,9 @@ const Struct_unpack__doc__ = "unpack($self, buffer, /)\n" +
 	"\n" +
 	"Return a tuple containing unpacked values.\n" +
 	"\n" +
-	"Unpack according to the format string Struct.format. The buffer's size\n" +
-	"in bytes must be Struct.size.\n" +
-	"\n" +
-	"See help(struct) for more on format strings."
+	"Unpack according to the struct format string.  The buffer's\n" +
+	"size in bytes must be the struct size.  See help(struct) for more on\n" +
+	"format strings."
 
 // Struct_unpack is the parsing of Struct.unpack's argument that Argument
 // Clinic generates.
@@ -2924,12 +3160,10 @@ const Struct_unpack_from__doc__ = "unpack_from($self, /, buffer, offset=0)\n" +
 	"\n" +
 	"Return a tuple containing unpacked values.\n" +
 	"\n" +
-	"Values are unpacked according to the format string Struct.format.\n" +
-	"\n" +
-	"The buffer's size in bytes, starting at position offset, must be\n" +
-	"at least Struct.size.\n" +
-	"\n" +
-	"See help(struct) for more on format strings."
+	"Values are unpacked according to the struct format string.  The\n" +
+	"buffer's size in bytes, starting at position offset, must be at\n" +
+	"least the struct size.  A negative offset counts from the end of\n" +
+	"the buffer.  See help(struct) for more on format strings."
 
 // Struct_unpack_from_parser describes the parameters of Struct.unpack_from.
 var Struct_unpack_from_parser = _PyArg_Parser{
@@ -2937,8 +3171,6 @@ var Struct_unpack_from_parser = _PyArg_Parser{
 	fname:    "unpack_from",
 }
 
-// Struct_unpack_from is the parsing of Struct.unpack_from's arguments that
-// Argument Clinic generates.
 // struct_unpack_from_fast is Struct_unpack_from for an exact bytes or
 // bytearray buffer: their memory is contiguous without a Py_buffer, but
 // a bytearray's exports still pin it while the offset conversion may run
@@ -2981,6 +3213,8 @@ func struct_unpack_from_fast(ts *ThreadState, self *PyStructObject, args []Value
 	return res
 }
 
+// Struct_unpack_from is the parsing of Struct.unpack_from's arguments that
+// Argument Clinic generates.
 func Struct_unpack_from(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	return_value := NULL
 	nargs := builtinNargs(args, kwnames)
@@ -3033,9 +3267,8 @@ const Struct_iter_unpack__doc__ = "iter_unpack($self, buffer, /)\n" +
 	"Return an iterator yielding tuples.\n" +
 	"\n" +
 	"Tuples are unpacked from the given bytes source, like a repeated\n" +
-	"invocation of unpack_from().\n" +
-	"\n" +
-	"Requires that the bytes length be a multiple of the struct size."
+	"invocation of unpack_from().  Requires that the bytes length be\n" +
+	"a multiple of the struct size."
 
 // Struct_iter_unpack is Struct.iter_unpack(buffer) as Argument Clinic
 // generates it.
@@ -3091,9 +3324,8 @@ const struct_unpack__doc__ = "unpack($module, format, buffer, /)\n" +
 	"\n" +
 	"Return a tuple containing values unpacked according to the format string.\n" +
 	"\n" +
-	"The buffer's size in bytes must be calcsize(format).\n" +
-	"\n" +
-	"See help(struct) for more on format strings."
+	"The buffer's size in bytes must be calcsize(format).  See help(struct)\n" +
+	"for more on format strings."
 
 // struct_unpack is the parsing of unpack's arguments that Argument Clinic
 // generates (C's unpack; orochi: see the header for the name).
@@ -3130,9 +3362,9 @@ const struct_unpack_from__doc__ = "unpack_from($module, format, /, buffer, offse
 	"\n" +
 	"Return a tuple containing values unpacked according to the format string.\n" +
 	"\n" +
-	"The buffer's size, minus offset, must be at least calcsize(format).\n" +
-	"\n" +
-	"See help(struct) for more on format strings."
+	"The buffer must contain at least calcsize(format) bytes starting at\n" +
+	"offset.  A negative offset counts from the end of the buffer.  See\n" +
+	"help(struct) for more on format strings."
 
 // struct_unpack_from_parser describes the parameters of unpack_from.
 var struct_unpack_from_parser = _PyArg_Parser{
@@ -3196,10 +3428,9 @@ const struct_iter_unpack__doc__ = "iter_unpack($module, format, buffer, /)\n" +
 	"\n" +
 	"Return an iterator yielding tuples unpacked from the given bytes.\n" +
 	"\n" +
-	"The bytes are unpacked according to the format string, like\n" +
-	"a repeated invocation of unpack_from().\n" +
-	"\n" +
-	"Requires that the bytes length be a multiple of the format struct size."
+	"The bytes are unpacked according to the format string, like a repeated\n" +
+	"invocation of unpack_from().  Requires that the bytes length be\n" +
+	"a multiple of calcsize(format)."
 
 // struct_iter_unpack is the parsing of iter_unpack's arguments that
 // Argument Clinic generates (C's iter_unpack; orochi: see the header for
@@ -3248,7 +3479,8 @@ func init() {
 	// PyStructType_slots and PyStructType_spec.
 	PyStructType = TypeObject{
 		TpName:      "_struct.Struct",
-		TpBasicsize: 56, // sizeof(PyStructObject)
+		specSlots:   true,
+		TpBasicsize: 64, // sizeof(PyStructObject)
 		// Py_tp_dealloc, Py_tp_traverse, Py_tp_clear and Py_tp_free: see
 		// the header.
 		TpGetattro:       PyObject_GenericGetAttr,
@@ -3257,8 +3489,8 @@ func init() {
 		TpDoc:            s__doc__,
 		TpMethods:        s_methods,
 		TpWeaklistoffset: 48, // offsetof(PyStructObject, weakreflist): s_members
-		TpGetset:         s_getsetlist,
-		TpInit:           Struct___init__,
+		TpMembers:        s_members,
+		TpInit:           s_init,
 		// Py_tp_alloc: PyType_GenericAlloc (see s_new).
 		TpNew: s_new,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
@@ -3269,6 +3501,7 @@ func init() {
 	// unpackiter_type_slots and unpackiter_type_spec.
 	unpackiter_type = TypeObject{
 		TpName:      "_struct.unpack_iterator",
+		specSlots:   true,
 		TpBasicsize: 112, // sizeof(unpackiterobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpGetattro: PyObject_GenericGetAttr,

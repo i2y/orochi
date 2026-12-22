@@ -1,5 +1,5 @@
 // Translates Objects/longobject.c and Objects/clinic/longobject.c.h of
-// CPython 3.14.6: int. The conversions between ints and strings
+// CPython 3.15.3: int. The conversions between ints and strings
 // (long_to_decimal_string_internal, long_format_binary, PyLong_FromString
 // and their callers) are in longobject_format.go.
 //
@@ -16,14 +16,13 @@
 // algorithms of the _pylong module for huge ints (WITH_PYLONG_MODULE),
 // which only make CPython faster, are math/big's too.
 //
-// orochi: left out are int.__format__ (Python/formatter_unicode.c
-// translates it), sys.int_info (PyLong_GetInfo, _PyLong_InitTypes and
-// _PyLong_FiniTypes: struct sequences come with the sys module),
-// PyLong_Export, PyLong_FreeExport, PyLong_GetNativeLayout, the
-// PyLongWriter functions, PyUnstable_Long_IsCompact and
-// PyUnstable_Long_CompactValue (C's access to the digits),
-// PyLong_FromVoidPtr and PyLong_AsVoidPtr (there are no C pointers), the
-// small int cache, the freelist and long_dealloc. PyLong_FromDouble is in
+// orochi: elsewhere are int.__format__ (formatter_unicode.go), sys.int_info
+// (PyLong_GetInfo, in sysmodule.go) and what only extension modules call:
+// PyLong_Export, PyLong_FreeExport, PyLong_GetNativeLayout and the
+// PyLongWriter functions (C's access to the digits: capi_long_testcapi.go),
+// PyLong_FromVoidPtr and PyLong_AsVoidPtr (typeslots_testcapi.go). Left out
+// are PyUnstable_Long_IsCompact and PyUnstable_Long_CompactValue, the small
+// int cache, the freelist and long_dealloc. PyLong_FromDouble is in
 // floatobject.go.
 
 package vm
@@ -914,6 +913,24 @@ func PyLong_AsNativeBytes(ts *ThreadState, vv Value, buffer []byte, flags int) i
 		}
 	}
 	return res
+}
+
+// pyLong_AsNativeBytesUnsigned converts obj to the unsigned C integer of
+// len(buf) bytes as PyLong_AsNativeBytes with Py_ASNATIVEBYTES_UNSIGNED_BUFFER
+// does, warning as CPython 3.15's converters do when its value does not fit.
+func pyLong_AsNativeBytesUnsigned(ts *ThreadState, obj Value, buf []byte) bool {
+	bytes_ := PyLong_AsNativeBytes(ts, obj, buf,
+		Py_ASNATIVEBYTES_NATIVE_ENDIAN|Py_ASNATIVEBYTES_ALLOW_INDEX|Py_ASNATIVEBYTES_UNSIGNED_BUFFER)
+	if bytes_ < 0 {
+		return false
+	}
+	if bytes_ > len(buf) {
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"integer value out of range", 1) < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // PyLong_FromNativeBytes returns the int that buffer holds as a C integer,
@@ -2501,6 +2518,11 @@ func int_to_bytes(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 			if ival == -1 && PyErr_Occurred(ts) != nil {
 				return NULL
 			}
+			if ival < 0 {
+				PyErr_SetString(ts, PyExc_ValueError,
+					"length cannot be negative")
+				return NULL
+			}
 			length = ival
 			noptargs--
 		}
@@ -2533,11 +2555,6 @@ func int_to_bytes_impl(ts *ThreadState, self Value, length int, byteorder Value,
 		little_endian = false
 	} else {
 		PyErr_SetString(ts, PyExc_ValueError, "byteorder must be either 'little' or 'big'")
-		return NULL
-	}
-
-	if length < 0 {
-		PyErr_SetString(ts, PyExc_ValueError, "length argument must be non-negative")
 		return NULL
 	}
 
@@ -2610,13 +2627,27 @@ func int_from_bytes_impl(ts *ThreadState, typ *TypeObject, bytes_obj, byteorder 
 		return NULL
 	}
 
-	bytes := PyObject_Bytes(ts, bytes_obj)
-	if bytes.IsNULL() {
-		return NULL
+	var long_obj Value
+	if PyBytes_CheckExact(bytes_obj) {
+		/* Fast-path exact bytes. obSval is immutable, and
+		   _PyLong_FromByteArray only reads it. */
+		long_obj = _PyLong_FromByteArray(ts, ucsSlice[uint8](asBytes(bytes_obj).obSval), little_endian, is_signed)
+	} else if PyObject_CheckBuffer(bytes_obj) {
+		/* Use buffer protocol to avoid copies. */
+		var view Py_buffer
+		if PyObject_GetBuffer(ts, bytes_obj, &view, PyBUF_SIMPLE) != 0 {
+			return NULL
+		}
+		long_obj = _PyLong_FromByteArray(ts, view.Buf[:view.Len], little_endian, is_signed)
+		PyBuffer_Release(ts, &view)
+	} else {
+		/* fallback: Construct a bytes then convert. */
+		bytes := PyObject_Bytes(ts, bytes_obj)
+		if bytes.IsNULL() {
+			return NULL
+		}
+		long_obj = _PyLong_FromByteArray(ts, ucsSlice[uint8](asBytes(bytes).obSval), little_endian, is_signed)
 	}
-
-	// obSval is immutable, and _PyLong_FromByteArray only reads it.
-	long_obj := _PyLong_FromByteArray(ts, ucsSlice[uint8](asBytes(bytes).obSval), little_endian, is_signed)
 
 	if !long_obj.IsNULL() && typ != &PyLong_Type {
 		long_obj = PyObject_CallOneArg(ts, typeValue(typ), long_obj)
@@ -2694,9 +2725,11 @@ func LONG_TO_INT(ts *ThreadState, obj Value, buf []byte, type_name string) int {
 // exception.
 func PyLong_AsInt32(ts *ThreadState, obj Value, value *int32) int {
 	var buf [4]byte
-	r := LONG_TO_INT(ts, obj, buf[:], "C int32_t")
+	if LONG_TO_INT(ts, obj, buf[:], "C int32_t") < 0 {
+		return -1
+	}
 	*value = int32(binary.NativeEndian.Uint32(buf[:]))
-	return r
+	return 0
 }
 
 // PyLong_AsInt64 stores the int-like obj in *value, or returns -1 with an
@@ -2711,9 +2744,11 @@ func PyLong_AsInt64(ts *ThreadState, obj Value, value *int64) int {
 		}
 	}
 	var buf [8]byte
-	r := LONG_TO_INT(ts, obj, buf[:], "C int64_t")
+	if LONG_TO_INT(ts, obj, buf[:], "C int64_t") < 0 {
+		return -1
+	}
 	*value = int64(binary.NativeEndian.Uint64(buf[:]))
-	return r
+	return 0
 }
 
 // LONG_TO_UINT is the body of PyLong_AsUInt32 and PyLong_AsUInt64, which
@@ -2738,18 +2773,22 @@ func LONG_TO_UINT(ts *ThreadState, obj Value, buf []byte, type_name string) int 
 // exception.
 func PyLong_AsUInt32(ts *ThreadState, obj Value, value *uint32) int {
 	var buf [4]byte
-	r := LONG_TO_UINT(ts, obj, buf[:], "C uint32_t")
+	if LONG_TO_UINT(ts, obj, buf[:], "C uint32_t") < 0 {
+		return -1
+	}
 	*value = binary.NativeEndian.Uint32(buf[:])
-	return r
+	return 0
 }
 
 // PyLong_AsUInt64 stores the int-like obj in *value, or returns -1 with an
 // exception.
 func PyLong_AsUInt64(ts *ThreadState, obj Value, value *uint64) int {
 	var buf [8]byte
-	r := LONG_TO_UINT(ts, obj, buf[:], "C uint64_t")
+	if LONG_TO_UINT(ts, obj, buf[:], "C uint64_t") < 0 {
+		return -1
+	}
 	*value = binary.NativeEndian.Uint64(buf[:])
-	return r
+	return 0
 }
 
 const long_doc = "int([x]) -> integer\n" +

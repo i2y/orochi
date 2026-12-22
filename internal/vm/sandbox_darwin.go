@@ -19,6 +19,9 @@ const sbOpenNoFollowFlags = unix.O_NOFOLLOW | unix.O_SYMLINK
 // sbOpenPathFlag is linux's O_PATH; darwin has none.
 const sbOpenPathFlag = 0
 
+// sbOpenLinkFlags are the flags of open that open a symbolic link itself.
+const sbOpenLinkFlags = unix.O_SYMLINK
+
 // sandbox_open_flags are the flags of os.open that a sandbox allows, those of
 // open(2): Sandbox.openWith decides about each.
 const sandbox_open_flags = unix.O_ACCMODE | unix.O_APPEND | unix.O_CLOEXEC | unix.O_CREAT | unix.O_DIRECTORY |

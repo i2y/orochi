@@ -6,18 +6,24 @@
 
 package lzma
 
+import "github.com/i2y/orochi/internal/bigarray"
+
 const lzDictExtra = 0
 const lzDictRepeatMax = 288
 const lzDictInitPos = 2 * lzDictRepeatMax
 
 // Decoder windows use uninitialized malloc memory in liblzma: dictionary
 // positions are read only after the stream has written them, so a recycled
-// buffer does not have to be cleared.
+// buffer does not have to be cleared. It returns nil for memory that the
+// limit of the process refuses, where malloc returns NULL.
 func lzDictionaryAlloc(size int) []byte {
 	if data := recycledArrays.getBytes(size); data != nil {
 		return data
 	}
-	return make([]byte, size)
+	if bigarray.Refused(size) {
+		return nil
+	}
+	return bigarray.Make[byte](size)
 }
 
 func lzDictionaryRelease(buf []byte) {
@@ -43,18 +49,22 @@ const lzDictFirstSize = 1 << 20
 // array can be cleared when it is made, and it counts for the pace of the
 // collector, so the array starts small and grows with the data. Up to the
 // first wrap only the bytes before d.pos are read, and a wrap needs the
-// whole array.
-func (d *dict) grow(limit int) {
+// whole array. It reports false when there is no memory.
+func (d *dict) grow(limit int) bool {
 	size := max(len(d.buf), lzDictFirstSize)
 	for size < limit {
 		size *= 2
 	}
 	buf := lzDictionaryAlloc(min(size, d.size+lzDictExtra))
+	if buf == nil {
+		return false
+	}
 	copy(buf, d.buf[:d.pos])
 	if d.buf != nil {
 		lzDictionaryRelease(d.buf)
 	}
 	d.buf = buf
+	return true
 }
 
 type lzOptions struct {
@@ -182,8 +192,8 @@ func decodeLZBuffer(coder *lzCoder, in []byte, inPos *int, inSize int, out []byt
 
 		dictStart := coder.dict.pos
 		coder.dict.limit = coder.dict.pos + min(outSize-*outPos, coder.dict.size-coder.dict.pos)
-		if coder.dict.limit > len(coder.dict.buf) {
-			coder.dict.grow(coder.dict.limit)
+		if coder.dict.limit > len(coder.dict.buf) && !coder.dict.grow(coder.dict.limit) {
+			return MemError
 		}
 		ret := coder.lz.code(coder.lz.coder, &coder.dict, in, inPos, inSize)
 
@@ -286,14 +296,18 @@ func lzDecoderInit(next *nextCoder, filters []filterInfo,
 	if coder.dict.size != allocSize {
 		coder.dict.size = allocSize
 		coder.dict.buf = lzDictionaryAlloc(min(allocSize+lzDictExtra, lzDictFirstSize))
+		if coder.dict.buf == nil {
+			coder.dict.size = 0
+			return MemError
+		}
 	}
 
 	lzDecoderReset(coder)
 
 	if len(options.presetDict) > 0 && options.presetDictSize > 0 {
 		copySize := min(int(options.presetDictSize), options.dictSize)
-		if lzDictInitPos+copySize > len(coder.dict.buf) {
-			coder.dict.grow(lzDictInitPos + copySize)
+		if lzDictInitPos+copySize > len(coder.dict.buf) && !coder.dict.grow(lzDictInitPos+copySize) {
+			return MemError
 		}
 		offset := int(options.presetDictSize) - copySize
 		copy(coder.dict.buf[coder.dict.pos:coder.dict.pos+copySize],

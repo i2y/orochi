@@ -1,117 +1,19 @@
 package vm
 
 // Tests of collectionsmodule.go: Python programs that use the _collections
-// module run with orochi and with CPython 3.14, whose outputs must be the
+// module run with orochi and with CPython 3.15, whose outputs must be the
 // same.
 
 import (
-	"bytes"
-	"fmt"
-	"os"
-	"path/filepath"
-	"runtime/debug"
 	"strings"
-	"sync"
 	"testing"
 )
 
-// collectionsStartupImports reports whether the start-up installs the
-// import system, so that a program run by runOrochi imports what the
-// programs of these tests import.
-var collectionsStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _collections, _weakref, gc, copyreg\n")
-	return status == 0
-})
-
-// checkCollectionsProgram runs src, which imports _collections, with
-// orochi and with CPython 3.14 and fails the test when their standard
-// output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts the modules that the programs import in sys.modules
-// itself (the built-in modules _collections, _weakref and gc, and copyreg,
-// which object.__getstate__ imports, run from CPython's Lib/copyreg.py),
-// and runs src as the -c command runs it; once the start-up imports them,
-// the test is checkSameAsCPython's.
+// checkCollectionsProgram runs src, which imports _collections,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkCollectionsProgram(t *testing.T, src string) {
 	t.Helper()
-	if collectionsStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runCollectionsProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// runCollectionsProgram runs src in the __main__ module of a new
-// interpreter whose sys.modules has _collections, _weakref, gc and copyreg
-// (see checkCollectionsProgram), and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
-func runCollectionsProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	copyreg, err := os.ReadFile(filepath.Join("..", "..", "third_party", "cpython-src", "Lib", "copyreg.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{
-			{"_collections", PyInit__collections},
-			{"_weakref", PyInit__weakref},
-			{"gc", PyInit_gc},
-		} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
-		}
-		mod := PyImport_AddModuleRef(ts, "copyreg")
-		if mod.IsNULL() {
-			failure = "copyreg: " + formatExceptionForPanic(ts)
-			return
-		}
-		d := PyModule_GetDict(ts, mod)
-		if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
-			PyRun_StringFlags(ts, copyreg, Py_file_input, d, d, nil).IsNULL() {
-			failure = "copyreg: " + formatExceptionForPanic(ts)
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // collectionsPrelude imports the module and defines show(label, f), which
@@ -158,10 +60,7 @@ for tp in (deque, defaultdict, it_type, rit_type, _tuplegetter):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types (see collectionsmodule.go), whose
-    # dicts lack the __module__ and the __getattribute__ (of the
-    # Py_tp_getattro slot) of CPython's heap types.
-    print(sorted(k for k in tp.__dict__ if k not in ('__doc__', '__module__', '__getattribute__')))
+    print(sorted(tp.__dict__))
 print(deque.__hash__, defaultdict.__hash__)
 for name in sorted(k for k in deque.__dict__ if not k.startswith('__') or k in ('__copy__', '__reduce__', '__sizeof__', '__reversed__', '__class_getitem__')):
     m = getattr(deque, name)

@@ -20,7 +20,7 @@ Which parts apply to which distribution:
 
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
-3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL
+3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd
 4. Notices that the embedded standard library carries, packaging and pip
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
@@ -30,18 +30,18 @@ Which parts apply to which distribution:
 
 ---
 
-## 1. CPython 3.14.6
+## 1. CPython 3.15.3
 
 Python Software Foundation License Version 2 (SPDX: PSF-2.0). Copyright (c) 2001 Python Software Foundation;
 All Rights Reserved. The Python license also covers files of CPython under the CNRI, BeOpen and CWI
 agreements that its LICENSE reproduces, and Zero-Clause BSD for the code in the documentation.
 
-What orochi takes from CPython 3.14.6 (https://www.python.org/ftp/python/3.14.6/Python-3.14.6.tar.xz):
+What orochi takes from CPython 3.15.3 (https://www.python.org/ftp/python/3.15.3/Python-3.15.3.tar.xz):
 
 - Go translations of CPython's C sources (internal/vm, internal/tokenizer, internal/parser, internal/symtable,
   internal/ast, internal/pyunicode, internal/compiler in part) and of its generators (tools/, scripts/); the file
   header of a translated Go file names the C files it translates.
-- The pure-Python standard library, unmodified, in `stdlib/lib` (561 files, and the pip wheel of ensurepip: section
+- The pure-Python standard library, unmodified, in `stdlib/lib` (599 files, and the pip wheel of ensurepip: section
   4.6) and `internal/frozen/lib` (the frozen modules, Modules/getpath.py and Tools/freeze/flag.py), each with
   CPython's LICENSE (`stdlib/lib/LICENSE`, `internal/frozen/lib/LICENSE`), and their compiled bytecode
   (`frozen_code.go`, `embedded_stdlib_code.go`, and the pyc files of `stdlib/bytecode/lib-pyc.zip` that a release
@@ -51,17 +51,17 @@ What orochi takes from CPython 3.14.6 (https://www.python.org/ftp/python/3.14.6/
 
 ### 1.1 Summary of the changes made to Python (PSF License Version 2, section 3)
 
-orochi is a reimplementation of Python 3.14.6 in Go, not a modified copy of CPython's C code. The C sources
+orochi is a reimplementation of Python 3.15.3 in Go, not a modified copy of CPython's C code. The C sources
 named in the header of each translated file are translated, function by function and keeping CPython's names and
 structure, into Go (no C code and no C API), with these systematic changes: reference counting, arenas and
 memory-error paths are gone (Go's garbage collector and weak pointers replace them); the bytecode is orochi's own
-register bytecode, not CPython's (dis shows orochi's instructions); modules that CPython builds as C extensions are built in; CPython's
+register bytecode, not CPython's (`co_code` is made from it for the programs that read it); modules that CPython builds as C extensions are built in; CPython's
 C API and C extension modules are not supported; some modules are not translated yet. Each deviation is marked
 in the source with a comment starting `orochi:` and is described in DESIGN.md ("Translating CPython"). The pure-Python standard library is unmodified.
 
 ### 1.2 License text
 
-Source: third_party/cpython-src/LICENSE of CPython 3.14.6, which is identical to stdlib/lib/LICENSE and
+Source: third_party/cpython-src/LICENSE of CPython 3.15.3, which is identical to stdlib/lib/LICENSE and
 internal/frozen/lib/LICENSE.
 
 ```text
@@ -348,12 +348,12 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## 2. Code of CPython's source files under other licenses, translated by orochi
 
-CPython 3.14.6 states these in Doc/license.rst ("Licenses and Acknowledgements for Incorporated Software") and in
+CPython 3.15.3 states these in Doc/license.rst ("Licenses and Acknowledgements for Incorporated Software") and in
 the headers of its source files. Each applies to the Go file that translates the C file named.
 
 ### 2.1 Mersenne Twister (Modules/_randommodule.c, translated in internal/vm/randommodule.go)
 
-Source: Doc/license.rst of CPython 3.14.6, section "Mersenne Twister". SPDX: BSD-3-Clause.
+Source: Doc/license.rst of CPython 3.15.3, section "Mersenne Twister". SPDX: BSD-3-Clause.
 
 ```text
 A C-program for MT19937, with initialization improved 2002/1/26.
@@ -400,7 +400,7 @@ email: m-mat @ math.sci.hiroshima-u.ac.jp (remove space)
 
 ### 2.2 SipHash (Python/pyhash.c, translated in internal/vm/pyhash.go; also internal/symtable/pyset.go)
 
-Source: Python/pyhash.c of CPython 3.14.6. SPDX: MIT.
+Source: Python/pyhash.c of CPython 3.15.3. SPDX: MIT.
 
 ```text
  <MIT License>
@@ -436,7 +436,7 @@ Source: Python/pyhash.c of CPython 3.14.6. SPDX: MIT.
 
 ### 2.3 strtod and dtoa (Python/dtoa.c and Python/pystrtod.c, translated in internal/vm/pystrtod.go, floatobject.go, internal/pyfmt)
 
-Source: Python/dtoa.c of CPython 3.14.6 (David M. Gay's notice). The license requires that this entire notice is
+Source: Python/dtoa.c of CPython 3.15.3 (David M. Gay's notice). The license requires that this entire notice is
 included in all copies of any software which is or includes a copy or modification of the software.
 
 ```text
@@ -458,7 +458,7 @@ included in all copies of any software which is or includes a copy or modificati
 
 ### 2.4 kqueue interface (Modules/selectmodule.c, translated in internal/vm/selectmodule_darwin.go)
 
-Source: Doc/license.rst of CPython 3.14.6, section "Select kqueue". SPDX: BSD-2-Clause.
+Source: Doc/license.rst of CPython 3.15.3, section "Select kqueue". SPDX: BSD-2-Clause.
 
 ```text
 Copyright (c) 2000 Doug White, 2006 James Knight, 2007 Christian Heimes
@@ -488,7 +488,7 @@ SUCH DAMAGE.
 
 ### 2.5 Command line option parser (Python/getopt.c, translated in internal/vm/getopt.go)
 
-Source: Python/getopt.c of CPython 3.14.6.
+Source: Python/getopt.c of CPython 3.15.3.
 
 ```text
  * Copyright 1992-1994, David Gottner
@@ -511,8 +511,8 @@ Source: Python/getopt.c of CPython 3.14.6.
 ### 2.6 pysqlite and psycopg (Modules/_sqlite/*.c, translated in internal/vm/sqlite3*.go)
 
 Source: Modules/_sqlite/cursor.c (the same text heads connection.c, module.c, statement.c, util.c, row.c and
-prepare_protocol.c; the copyright lines name Gerhard Haering, 2004-2010) and Modules/_sqlite/microprotocols.c of
-CPython 3.14.6. SPDX: Zlib.
+prepare_protocol.c; the copyright lines name Gerhard Haering, 2004-2010 or 2005-2010) and
+Modules/_sqlite/microprotocols.c of CPython 3.15.3. SPDX: Zlib.
 
 ```text
  * Copyright (C) 2004-2010 Gerhard Häring <gh@ghaering.de>
@@ -560,10 +560,11 @@ CPython 3.14.6. SPDX: Zlib.
  * 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 2.7 Secret Labs AB, Fredrik Lundh (Modules/_sre/sre.c and Objects/unicodeobject.c, translated in internal/vm/sre.go and unicodeobject*.go)
+### 2.7 Secret Labs AB, Fredrik Lundh (Modules/_sre/*.c and *.h and Objects/unicode*.c, translated in internal/vm/sre*.go, unicodeobject.go and unicode_*.go)
 
-Source: Objects/unicodeobject.c and Modules/_sre/sre.c of CPython 3.14.6. The SRE regular expression engine
-"can be redistributed under CNRI's Python 1.6 license" (the CNRI text is in section 1.2).
+Source: Objects/unicodeobject.c (the same text heads Objects/unicode_format.c and Objects/unicode_writer.c, which
+CPython 3.15 split off it) and Modules/_sre/sre.c of CPython 3.15.3. The SRE regular expression engine "can be
+redistributed under CNRI's Python 1.6 license" (the CNRI text is in section 1.2).
 
 ```text
 Unicode implementation based on original code by Fredrik Lundh,
@@ -616,7 +617,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### 2.8 CRC-32 table (Modules/binascii.c, translated in internal/vm/binasciimodule.go)
 
-Source: Modules/binascii.c of CPython 3.14.6.
+Source: Modules/binascii.c of CPython 3.15.3.
 
 ```text
  Copyright (C) 1986 Gary S. Brown.  You may use this program, or
@@ -625,13 +626,14 @@ Source: Modules/binascii.c of CPython 3.14.6.
 
 ### 2.9 BLAKE2 (Modules/blake2module.c, translated in internal/vm/blake2module.go)
 
-Source: the header that CPython 3.14.6's Modules/blake2module.c carries and internal/vm/blake2module.go keeps.
+Source: the header that CPython 3.15.3's Modules/blake2module.c carries and internal/vm/blake2module.go keeps.
 SPDX: CC0-1.0.
 
 ```text
  * Written in 2013 by Dmitry Chestnykh <dmitry@codingrobots.com>
  * Modified for CPython by Christian Heimes <christian@python.org>
  * Updated to use HACL* by Jonathan Protzenko <jonathan@protzenko.fr>
+ * Additional work by Bénédikt Tran <10796600+picnixz@users.noreply.github.com>
  *
  * To the extent possible under law, the author have dedicated all
  * copyright and related and neighboring rights to this software to
@@ -652,6 +654,33 @@ translated in internal/vm/elementtreemodule.go). Modules/_functoolsmodule.c (Cop
 Software Foundation), Modules/_codecsmodule.c, Modules/unicodedata.c, Objects/unicodectype.c and Python/codecs.c
 (Copyright (c) Corporation for National Research Initiatives) are covered by section 1.2.
 
+
+### 2.11 syslog (Modules/syslogmodule.c, translated in internal/vm/syslogmodule.go)
+
+Source: Modules/syslogmodule.c of CPython 3.15.3.
+
+```text
+Copyright 1994 by Lance Ellinghouse,
+Cathedral City, California Republic, United States of America.
+
+                        All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation, and that the name of Lance Ellinghouse
+not be used in advertising or publicity pertaining to distribution
+of the software without specific, written prior permission.
+
+LANCE ELLINGHOUSE DISCLAIMS ALL WARRANTIES WITH REGARD TO
+THIS SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS, IN NO EVENT SHALL LANCE ELLINGHOUSE BE LIABLE FOR ANY SPECIAL,
+INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING
+FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION
+WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
 
 ---
 
@@ -757,10 +786,11 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 3.4 Expat 2.8.1 (internal/expat, used by internal/vm/pyexpatmodule.go)
+### 3.4 Expat 2.11.0 (internal/expat, used by internal/vm/pyexpatmodule.go)
 
-Go translation of xmlparse.c, xmltok*.c and xmlrole.c, as vendored by CPython 3.14.6 (Modules/expat).
-SPDX: MIT. Source: internal/expat/COPYING, identical to Modules/expat/COPYING of CPython 3.14.6.
+Go translation of xmlparse.c, xmltok*.c, xmlrole.c, xcs.c and entities.h, as vendored by CPython 3.15.3
+(Modules/expat). The Go files name the copyright holders of the C files they translate.
+SPDX: MIT. Source: internal/expat/COPYING, identical to Modules/expat/COPYING of CPython 3.15.3.
 
 ```text
 Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper
@@ -788,7 +818,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### 3.5 libmpdec 2.5.1 and _decimal (internal/mpdec, used by internal/vm/decimal*.go)
 
-Go translation of libmpdec as vendored by CPython 3.14.6 (Modules/_decimal/libmpdec), and of
+Go translation of libmpdec as vendored by CPython 3.15.3 (Modules/_decimal/libmpdec), and of
 Modules/_decimal/_decimal.c (whose header carries the same text with Copyright (c) 2008-2012 Stefan Krah).
 SPDX: BSD-2-Clause. Source: internal/mpdec/COPYING, identical to the header of Modules/_decimal/libmpdec/mpdecimal.c.
 
@@ -822,12 +852,12 @@ SUCH DAMAGE.
 ### 3.6 HACL* (BLAKE2b and BLAKE2s: internal/vm/blake2_hacl.go)
 
 Go translation of Modules/_hacl/Hacl_Hash_Blake2b.c and Hacl_Hash_Blake2s.c with the headers they use, as vendored
-by CPython 3.14.6 (HACL* revision 8ba599b2f6c9701b3dc961db895b0856a2210f76). SPDX: MIT. The files
+by CPython 3.15.3 (HACL* revision 8ba599b2f6c9701b3dc961db895b0856a2210f76). SPDX: MIT. The files
 Hacl_Hash_SHA1/SHA2/SHA3/MD5 are not translated (orochi uses Go's crypto packages). The KaRaMeL helper headers
 (include/krml/lowstar_endianness.h, FStar_UInt128_Verified.h), which blake2_hacl.go also translates, state:
 "Copyright (c) INRIA and Microsoft Corporation. All rights reserved. Licensed under the Apache 2.0 and MIT
 Licenses."; the MIT License below is the one that orochi takes them under. Source: the header of
-Modules/_hacl/Hacl_Hash_Blake2b.c of CPython 3.14.6.
+Modules/_hacl/Hacl_Hash_Blake2b.c of CPython 3.15.3.
 
 ```text
 /* MIT License
@@ -1258,9 +1288,11 @@ accept, refuse and report what they do with OpenSSL:
   sslx509vfy.go and sslhostcheck.go: the certificate verification of crypto/x509, with what it uses of crypto/asn1 and
   of other directories; sslcert.go: the reading of ASN.1 headers and object identifiers of crypto/asn1 and
   crypto/objects; sslnameprint.go: the printing of names of crypto/asn1/a_strex.c;
-- sslcipherlist.go: the cipher list language of ssl/ssl_ciph.c and the cipher table of ssl/s3_lib.c; sslcontext.go: the
-  loading of a certificate chain of ssl/ssl_rsa.c, with its security level checks; sslengine.go: the group numbers of
-  ssl/t1_lib.c, the strings of the alerts in ssl/ssl_err.c and the check of a record header;
+- sslcipherlist.go: the cipher list language of ssl/ssl_ciph.c and the cipher table of ssl/s3_lib.c; sslgroups.go: the
+  tables of groups and signature algorithms of ssl/t1_lib.c; sslcontext.go: the loading of a certificate chain of
+  ssl/ssl_rsa.c, with its security level checks; sslengine.go: the group numbers of ssl/t1_lib.c, the strings of the
+  alerts in ssl/ssl_err.c and the check of a record header; sslalert.go: the choice and the numbers of the alerts of
+  ssl/statem/statem_lib.c, ssl/t1_enc.c and ssl/tls13_enc.c;
 - sslx509verify_strings.go (generated by tools/opensslgen), ssl_oid_table.go and sslx509pemcipher.go: error strings,
   object identifiers and cipher names;
 - scrypt.go: the parameter checks of crypto/evp/pbe_scrypt.c and providers/implementations/kdfs/scrypt.c.
@@ -1463,21 +1495,65 @@ Source of the license text: LICENSE.txt of OpenSSL 3.6.4.
    END OF TERMS AND CONDITIONS
 ```
 
+### 3.10 zstd 1.6.0 (internal/zstd, used by internal/vm/zstdmodule*.go)
+
+Go translation of the parts of zstd 1.6.0's lib/common, lib/compress, lib/decompress and lib/dictBuilder that
+CPython's module uses (not lib/dictBuilder/divsufsort.c, which has another license); the header of each Go file names
+the C files it translates. zstd is dual-licensed; orochi selects the BSD license. SPDX: BSD-3-Clause.
+Source: internal/zstd/LICENSE, identical to LICENSE of the release.
+The XXH64 functions of xxHash (internal/zstd/xxhash.go, from lib/common/xxhash.h, Copyright (c) Yann Collet - Meta
+Platforms, Inc) are under the same license there.
+
+```text
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ---
 
 ## 4. Notices that the embedded standard library carries, packaging and pip
 
-The files of `stdlib/lib` and `internal/frozen/lib` are unmodified copies of CPython 3.14.6's Lib and are embedded
+The files of `stdlib/lib` and `internal/frozen/lib` are unmodified copies of CPython 3.15.3's Lib and are embedded
 as source in the binary (go:embed), so the notice that each file carries travels with it. They include, besides
-files "Licensed to PSF under a Contributor Agreement": `tomllib` (MIT, Copyright 2021 Taneli Hukkinen, SPDX lines in
-each file), `_pyrepl` (Copyright 2000-2010 Michael Hudson-Doyle and others, permission notice in the file headers),
-`multiprocessing` (Copyright (c) 2006-2008, R Oudkerk), `xml.etree` and `xmlrpc.client` (Fredrik Lundh, Secret Labs AB),
-`re` (Secret Labs AB; CNRI's Python 1.6 license, as in section 2.7), `optparse` and `textwrap` (Gregory P. Ward),
-`unittest` (Steve Purcell), `tarfile` (Lars Gustaebel), `wsgiref.validate` (Ian Bicking, MIT and Apache-2.0), `profile`
-and `pstats` (Disney Enterprises, Apache-2.0), `logging` and `venv` (Vinay Sajip), `trace`, `http.cookies`, `platform`
+files "Licensed to PSF under a Contributor Agreement": `tomllib` (MIT, Copyright 2021 Taneli Hukkinen, SPDX lines
+in each file), `_pyrepl` (Copyright 2000-2010 Michael Hudson-Doyle and others, permission notice in the file
+headers; `_pyrepl.fancycompleter` is Copyright 2010-2025 Antonio Cuni and Daniel Hahler), `multiprocessing`
+(Copyright (c) 2006-2008, R Oudkerk), `xml.etree` and `xmlrpc.client` (Fredrik Lundh, Secret Labs AB), `re` (Secret
+Labs AB; CNRI's Python 1.6 license, as in section 2.7), `optparse` and `textwrap` (Gregory P. Ward), `unittest`
+(Steve Purcell), `tarfile` (Lars Gustaebel), `wsgiref.validate` (Ian Bicking, MIT and Apache-2.0), `profile` and
+`pstats` (Disney Enterprises, Apache-2.0), `logging` and `venv` (Vinay Sajip), `trace`, `http.cookies`, `platform`
 (Marc-Andre Lemburg), `subprocess` (Peter Astrand), `sqlite3` (Gerhard Haering), `turtle` (Gregor Lingl),
 `urllib.robotparser`, `socketserver`, `ipaddress`, `numbers`, `abc`, `_collections_abc` and `concurrent.futures`.
-CPython's Doc/license.rst reproduces the following:
+The third-party files that `profiling.sampling` has in CPython (`Lib/profiling/sampling/_vendor`: d3.js and
+d3-flamegraph) are not embedded. CPython's Doc/license.rst reproduces the following:
 
 ### 4.1 http.cookies
 
@@ -1632,24 +1708,24 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### 4.6 pip 26.1.2 (MIT) and the packages it vendors
+### 4.6 pip 26.3 (MIT) and the packages it vendors
 
-`stdlib/lib/ensurepip/_bundled/pip-26.1.2-py3-none-any.whl` is the unmodified wheel that CPython 3.14.6 bundles; the
+`stdlib/lib/ensurepip/_bundled/pip-26.3-py3-none-any.whl` is the unmodified wheel that CPython 3.15.3 bundles; the
 binary embeds it for `ensurepip`. The wheel carries the license file of pip and of each package, in
-`pip-26.1.2.dist-info/licenses`. These are the packages (versions from `pip/_vendor/vendor.txt`):
+`pip-26.3.dist-info/licenses`. These are the packages (versions from `pip/_vendor/vendor.txt`):
 
-- Apache-2.0: CacheControl 0.14.4 (Copyright 2012-2021 Eric Larson), distro 1.9.0, msgpack 1.1.2 (Copyright (C)
-  2008-2011 INADA Naoki), requests 2.33.1;
-- Apache-2.0 OR BSD-2-Clause: packaging 26.2 (Donald Stufft and individual contributors);
-- MIT: platformdirs 4.5.1, pyproject-hooks 1.2.0 (Thomas Kluyver), rich 14.2.0 (Will McGugan), setuptools 70.3.0
-  (its pkg_resources), tomli 2.3.1 and tomli-w 1.2.0 (Taneli Hukkinen), truststore 0.10.4 (Seth Michael Larson),
-  urllib3 2.6.3 (Andrey Petrov and contributors);
-- BSD-3-Clause: idna 3.11 (Kim Davies and contributors); BSD-2-Clause: pygments 2.19.2 (its authors);
+- Apache-2.0: CacheControl 0.14.4 (Copyright 2012-2021 Eric Larson), distro 1.9.0, msgpack 1.2.4 (Copyright (C)
+  2008-2011 INADA Naoki), requests 2.34.2;
+- Apache-2.0 OR BSD-2-Clause: packaging 26.3 (Donald Stufft and individual contributors);
+- MIT: platformdirs 4.12.4, pyproject-hooks 1.3.3 (Thomas Kluyver), rich 15.0.0 (Will McGugan), setuptools 70.3.0
+  (its pkg_resources), tomli 2.3.2 and tomli-w 1.2.0 (Taneli Hukkinen), truststore 0.10.5 (Seth Michael Larson),
+  urllib3 2.8.0 (Andrey Petrov and contributors);
+- BSD-3-Clause: idna 3.20 (Kim Davies and contributors); BSD-2-Clause: pygments 2.21.0 (its authors);
 - ISC: resolvelib 1.2.1 (Tzu-ping Chung);
-- the Python license: distlib 0.4.0;
-- MPL-2.0: certifi 2026.2.25 (Mozilla's root certificates, `pip/_vendor/certifi/cacert.pem`, in source form).
+- the Python license: distlib 0.4.4;
+- MPL-2.0: certifi 2026.10.23 (Mozilla's root certificates, `pip/_vendor/certifi/cacert.pem`, in source form).
 
-pip's own license, from `pip-26.1.2.dist-info/licenses/LICENSE.txt` of the wheel:
+pip's own license, from `pip-26.3.dist-info/licenses/LICENSE.txt` of the wheel:
 
 ```text
 Copyright (c) 2008-present The pip developers (see AUTHORS.txt file)
@@ -1709,11 +1785,12 @@ Modified by Jack Jansen, CWI, July 1995:
 
 ## 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 
-internal/vm/timemodule_tz.go and timemodule_strftime.go (built on darwin and linux) translate the time functions
-of Apple's Libc (https://github.com/apple-oss-distributions/Libc, directories stdtime/FreeBSD and locale/FreeBSD),
-which are FreeBSD's tzcode and strftime (sections 5.1 to 5.4). internal/vm/fileutils.go (built on darwin and linux)
-and fileutils_darwin.go translate the UTF-8 decoder, the fopen mode parser and the lookup of an LC_CTYPE locale
-(sections 5.6 to 5.9). The texts below are those of the files in that repository.
+internal/vm/timemodule_tz.go and timemodule_timelocal.go (built on darwin and linux) and timemodule_strftime.go (built
+on darwin) translate the time functions of Apple's Libc (https://github.com/apple-oss-distributions/Libc, directories
+stdtime/FreeBSD and locale/FreeBSD), which are FreeBSD's tzcode and strftime (sections 5.1 to 5.4).
+internal/vm/fileutils.go (built on darwin and linux), fileutils_darwin.go and libc_locale_darwin.go translate the UTF-8
+decoder, the fopen mode parser and the lookup of locales (sections 5.6 to 5.9). The texts below are those of the files
+in that repository.
 
 ### 5.1 localtime.c, private.h, tzfile.h (tzcode)
 
@@ -1777,6 +1854,7 @@ Source: locale/FreeBSD/wcsftime.c of Apple's Libc. SPDX: BSD-2-Clause.
 
 ### 5.4 timelocal.c (the C locale's LC_TIME names; Alexey Zelkin, FreeBSD Inc.)
 
+internal/vm/timemodule_timelocal.go has the data of this file.
 Source: stdtime/FreeBSD/timelocal.c of Apple's Libc. SPDX: BSD-2-Clause.
 
 ```text
@@ -2408,7 +2486,8 @@ SPDX: BSD-3-Clause.
 
 ### 5.8 setlocale.c (FreeBSD Project, University of California)
 
-libc_setlocale_ctype of internal/vm/fileutils_darwin.go translates the parts of this file that set LC_CTYPE.
+libc_setlocale_ctype of internal/vm/fileutils_darwin.go translates the parts of this file that set LC_CTYPE, and
+internal/vm/libc_locale_darwin.go its setlocale() for all categories and its search for the files of a locale.
 Source: locale/FreeBSD/setlocale.c of Apple's Libc at commit 71bbe350ab79eef58113991d817ccc6165061a64.
 SPDX: BSD-3-Clause.
 
@@ -2487,10 +2566,11 @@ SPDX: BSD-3-Clause.
 ## 6. Unicode data
 
 internal/pyunicode/zunicodedata_db.go, zunicodename_db.go and zunicodetype_db.go, internal/vm/zcjk_*.go and the
-generated tables of the standard library (encodings) contain data of the Unicode Character Database 16.0.0 (the
-version of CPython 3.14.6; UNIDATA_VERSION "16.0.0"), in the form in which CPython's generated headers
-(unicodedata_db.h, unicodename_db.h, unicodetype_db.h) hold it. SPDX: Unicode-3.0. The text of the Unicode
-License v3 follows.
+generated tables of the standard library (encodings) contain data of the Unicode Character Database 17.0.0 (the
+version of CPython 3.15.3; UNIDATA_VERSION "17.0.0"), in the form in which CPython's generated headers
+(unicodedata_db.h, unicodename_db.h, unicodetype_db.h) hold it, with the differences of version 3.2.0 (for
+unicodedata.ucd_3_2_0). SPDX: Unicode-3.0. The text of the Unicode License v3 follows; CPython 3.15.3 has it in
+Doc/license.rst, section "Unicode Character Database".
 
 ```text
 UNICODE LICENSE V3

@@ -1095,12 +1095,12 @@ func (st *sslX509Store) addLocked(obj *sslX509Object) {
 	st.sorted = false
 }
 
-// AddCert is X509_STORE_add_cert.
+// addCertLocked is X509_STORE_add_cert.
 func (st *sslX509Store) addCertLocked(x *sslX509) {
 	st.addLocked(&sslX509Object{typ: x509LUX509, x509: x})
 }
 
-// AddCRL is X509_STORE_add_crl.
+// addCRLLocked is X509_STORE_add_crl.
 func (st *sslX509Store) addCRLLocked(crl *sslX509CRL) {
 	st.addLocked(&sslX509Object{typ: x509LUCRL, crl: crl})
 }

@@ -1,4 +1,4 @@
-// Go translation of CPython 3.14.6 Modules/expat/xmltok.c and xmltok_ns.c
+// Go translation of CPython 3.15.3 Modules/expat/xmltok.c and xmltok_ns.c
 // (encodings and their primitive operations). See COPYING.
 
 // The notice of Modules/expat/xmltok.c:
@@ -246,6 +246,43 @@ func utf8Invalid4(p []byte, pos int) bool {
 		}())
 }
 
+// utf8IsNmstrt4 is utf8_isNmstrt4 (also utf8_isName4): a four-byte UTF-8
+// character is a name character when its code point is in U+10000..U+EFFFF.
+func utf8IsNmstrt4(p []byte, pos int) bool {
+	// This is a four-byte-unit UTF-8 decoder but only the two upper bytes
+	// are needed; malformed continuation bytes have been rejected before.
+	codepoint := (uint32(p[pos]&0x07) << 18) | (uint32(p[pos+1]&0x3f) << 12)
+	return codepoint >= 0x10000 && codepoint <= 0xEFFFF
+}
+
+// little2IsNmstrtChar is LITTLE2_IS_NMSTRT_CHAR (also LITTLE2_IS_NAME_CHAR),
+// called for a surrogate pair.
+func little2IsNmstrtChar(p []byte, pos int) bool {
+	high := int32(p[pos+1])<<8 | int32(p[pos])
+	low := int32(p[pos+3])<<8 | int32(p[pos+2])
+	codepoint := uint32((high-0xD800)*0x400 + (low - 0xDC00) + 0x10000)
+	return codepoint >= 0x10000 && codepoint <= 0xEFFFF
+}
+
+// big2IsNmstrtChar is BIG2_IS_NMSTRT_CHAR (also BIG2_IS_NAME_CHAR).
+func big2IsNmstrtChar(p []byte, pos int) bool {
+	high := int32(p[pos])<<8 | int32(p[pos+1])
+	low := int32(p[pos+2])<<8 | int32(p[pos+3])
+	codepoint := uint32((high-0xD800)*0x400 + (low - 0xDC00) + 0x10000)
+	return codepoint >= 0x10000 && codepoint <= 0xEFFFF
+}
+
+// little2IsInvalidChar is LITTLE2_IS_INVALID_CHAR: a 4-byte UTF-16 character
+// is a surrogate pair, invalid unless the second unit is a low surrogate.
+func little2IsInvalidChar(p []byte, pos, n int) bool {
+	return n == 4 && p[pos+3]&0xFC != 0xDC
+}
+
+// big2IsInvalidChar is BIG2_IS_INVALID_CHAR.
+func big2IsInvalidChar(p []byte, pos, n int) bool {
+	return n == 4 && p[pos+2]&0xFC != 0xDC
+}
+
 func unicodeByteType(hi, lo byte) byteType {
 	switch hi {
 	case 0xd8, 0xd9, 0xda, 0xdb:
@@ -340,11 +377,18 @@ func (e *encoding) isNameChar(p []byte, pos, n int) bool {
 			return utf8GetNaming2(&namePages, p, pos)
 		case 3:
 			return utf8GetNaming3(&namePages, p, pos)
+		case 4:
+			return utf8IsNmstrt4(p, pos)
 		default:
 			return false
 		}
 	}
-	if e.kind == encKindUnknown {
+	switch e.kind {
+	case encKindUTF16LE:
+		return little2IsNmstrtChar(p, pos)
+	case encKindUTF16BE:
+		return big2IsNmstrtChar(p, pos)
+	case encKindUnknown:
 		return e.unknownIsName(p, pos)
 	}
 	return false
@@ -357,11 +401,18 @@ func (e *encoding) isNmstrtChar(p []byte, pos, n int) bool {
 			return utf8GetNaming2(&nmstrtPages, p, pos)
 		case 3:
 			return utf8GetNaming3(&nmstrtPages, p, pos)
+		case 4:
+			return utf8IsNmstrt4(p, pos)
 		default:
 			return false
 		}
 	}
-	if e.kind == encKindUnknown {
+	switch e.kind {
+	case encKindUTF16LE:
+		return little2IsNmstrtChar(p, pos)
+	case encKindUTF16BE:
+		return big2IsNmstrtChar(p, pos)
+	case encKindUnknown:
 		return e.unknownIsNmstrt(p, pos)
 	}
 	return false
@@ -379,7 +430,12 @@ func (e *encoding) isInvalidChar(p []byte, pos, n int) bool {
 		}
 		return false
 	}
-	if e.kind == encKindUnknown {
+	switch e.kind {
+	case encKindUTF16LE:
+		return little2IsInvalidChar(p, pos, n)
+	case encKindUTF16BE:
+		return big2IsInvalidChar(p, pos, n)
+	case encKindUnknown:
 		return e.unknownIsInvalid(p, pos)
 	}
 	return false

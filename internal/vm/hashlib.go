@@ -1,4 +1,4 @@
-// Translates Modules/hashlib.h of CPython 3.14.6: the code that the built-in
+// Translates Modules/hashlib.h of CPython 3.15.3: the code that the built-in
 // hash modules (md5module.go, sha1module.go, sha2module.go, sha3module.go,
 // blake2module.go) share: the buffer checks of their update methods and
 // constructors, the lock of a hash object, HASHLIB_GIL_MINSIZE and the
@@ -128,7 +128,7 @@ var hashlib_UINT32_MAX uint64 = math.MaxUint32
 // _Py_hashlib_data_argument sets *res to the data argument of a hash
 // constructor, given as data or as string. It returns 1 when there is one, 0
 // when there is none (*res is NULL), and -1 with an exception set when both
-// are given.
+// are given, or when the DeprecationWarning of string is an error.
 func _Py_hashlib_data_argument(ts *ThreadState, res *Value, data, string Value) int {
 	if !data.IsNULL() && string.IsNULL() {
 		// called as H(data) or H(data=...)
@@ -136,6 +136,14 @@ func _Py_hashlib_data_argument(ts *ThreadState, res *Value, data, string Value) 
 		return 1
 	} else if data.IsNULL() && !string.IsNULL() {
 		// called as H(string=...)
+		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
+			"the 'string' keyword parameter is deprecated since "+
+				"Python 3.15 and slated for removal in Python 3.19; "+
+				"use the 'data' keyword parameter or pass the data "+
+				"to hash as a positional argument instead", 1) < 0 {
+			*res = NULL
+			return -1
+		}
 		*res = string
 		return 1
 	} else if data.IsNULL() && string.IsNULL() {

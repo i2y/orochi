@@ -241,6 +241,35 @@ class _EmbeddedImporter(_bootstrap_external._LoaderBasics):
                 yielded[modname] = 1
                 yield prefix + modname, ispkg
 
+    def _find_children(self):
+        # As FileFinder._find_children, for the files of this directory.
+        rel = self.prefix.rstrip('/') or '.'
+        try:
+            names = _embedded_listdir(rel)
+        except OSError:
+            return
+        for name in names:
+            if name == '__pycache__':
+                continue
+            kind = _embedded_stat(self.prefix + name)
+            if kind == 2 and '.' not in name:
+                yield name
+            elif kind == 1 and name.endswith('.py'):
+                yield name[:-3]
+
+    def discover(self, parent=None):
+        # The specs of the modules of this directory, as FileFinder.discover
+        # yields them: PathFinder.discover asks each finder of a path for
+        # them, and traceback looks among them for a module with a name like
+        # the one that was not found.
+        if parent and parent.submodule_search_locations is None:
+            raise ValueError(f'{parent} is not a package module')
+
+        module_prefix = f'{parent.name}.' if parent else ''
+        for child_name in self._find_children():
+            if spec := self.find_spec(module_prefix + child_name):
+                yield spec
+
     def _embedded_pycache_path(self, rel):
         directory, sep, tail = rel.rpartition('/')
         if not tail.endswith('.py'):

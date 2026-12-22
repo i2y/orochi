@@ -1,10 +1,10 @@
 package vm
 
 // Tests of the UnicodeError section of exceptions.go (Objects/exceptions.c
-// of CPython 3.14.6: UnicodeEncodeError, UnicodeDecodeError,
+// of CPython 3.15.3: UnicodeEncodeError, UnicodeDecodeError,
 // UnicodeTranslateError and their C API) and of the error handlers of
 // codecs.go that use it: Python programs run with orochi and with CPython
-// 3.14, whose outputs must be the same. The programs reach the C API
+// 3.15, whose outputs must be the same. The programs reach the C API
 // through _testcapi: CPython's, and for orochi a translation of the
 // functions of CPython's _testcapi that test the UnicodeError C API.
 
@@ -51,6 +51,9 @@ func checkUnicodeErrorProgram(t *testing.T, src string) {
 		t.Fatalf("CPython: exit status %d\n%s", wantStatus, wantErr)
 	}
 	gotOut, gotErr, gotStatus := ci.run(t, src)
+	if gotStatus == wantStatus && gotOut == wantOut && gotErr == wantErr {
+		return
+	}
 	if gotStatus != wantStatus {
 		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
 	}

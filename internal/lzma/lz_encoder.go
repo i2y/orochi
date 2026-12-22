@@ -8,6 +8,8 @@ import (
 	"math"
 	"math/bits"
 	"unsafe"
+
+	"github.com/i2y/orochi/internal/bigarray"
 )
 
 const (
@@ -167,12 +169,16 @@ func movePending(mf *matchFinder) {
 // as decoder windows: their initial bytes are never read before the match
 // finder has initialized the positions they describe. The hash is different:
 // zero is its empty mark, so reused hashes are still cleared, exactly as
-// liblzma memzeroes them.
+// liblzma memzeroes them. The three functions return nil for memory that the
+// limit of the process refuses, where malloc returns NULL.
 func lzEncoderBufferAlloc(size int) []byte {
 	if data := recycledArrays.getBytes(size); data != nil {
 		return data
 	}
-	return make([]byte, size)
+	if bigarray.Refused(size) {
+		return nil
+	}
+	return bigarray.Make[byte](size)
 }
 
 // mfFirstSize is the size of the first window and the first count of sons
@@ -185,67 +191,83 @@ const mfFirstSize = 1 << 16
 // the system gives the pages only when the encoder writes them. In Go a
 // large array can be cleared when it is made, and it counts for the pace of
 // the collector, so the window and the sons start small and grow with the
-// data, and the hash is made with the first data (startHash).
-func growWindow(mf *matchFinder, end int) {
+// data, and the hash is made with the first data (startHash). The three
+// functions report false when there is no memory.
+func growWindow(mf *matchFinder, end int) bool {
 	if end+lzExtraSize <= len(mf.buffer) {
-		return
+		return true
 	}
 	size := max(len(mf.buffer), mfFirstSize)
 	for size < end+lzExtraSize {
 		size *= 2
 	}
 	buffer := lzEncoderBufferAlloc(min(size, int(mf.size)+lzExtraSize))
+	if buffer == nil {
+		return false
+	}
 	if mf.buffer != nil {
 		copy(buffer, mf.buffer[:mf.writePos])
 		recycledArrays.putBytes(mf.buffer)
 	}
 	mf.buffer = buffer
+	return true
 }
 
 // growSons makes room for the sons of every position before mf.writePos. Up
 // to the first wrap of mf.cyclicPos only the sons of the positions before
 // it are read.
-func growSons(mf *matchFinder) {
+func growSons(mf *matchFinder) bool {
 	end := min(mf.cyclicPos+mf.writePos-(mf.readPos-mf.pending)+1, mf.cyclicSize)
 	perPos := int(mf.sonsCount / mf.cyclicSize)
 	if int(end)*perPos <= len(mf.son) {
-		return
+		return true
 	}
 	size := max(len(mf.son), mfFirstSize)
 	for size < int(end)*perPos {
 		size *= 2
 	}
 	son := lzEncoderSonAlloc(min(size, int(mf.sonsCount)))
+	if son == nil {
+		return false
+	}
 	if mf.son != nil {
 		copy(son, mf.son)
 		recycledArrays.putUint32s(mf.son)
 	}
 	mf.son = son
+	return true
 }
 
 // startHash makes the hash, empty.
-func startHash(mf *matchFinder) {
+func startHash(mf *matchFinder) bool {
 	if len(mf.hash) == int(mf.hashCount) {
-		return
+		return true
 	}
 	var reused bool
 	if mf.hash, reused = lzEncoderHashAlloc(int(mf.hashCount)); reused {
 		clear(mf.hash)
 	}
+	return mf.hash != nil
 }
 
 func lzEncoderHashAlloc(size int) ([]uint32, bool) {
 	if data := recycledArrays.getUint32s(size); data != nil {
 		return data, true
 	}
-	return make([]uint32, size), false
+	if bigarray.Refused(4 * size) {
+		return nil, false
+	}
+	return bigarray.Make[uint32](size), false
 }
 
 func lzEncoderSonAlloc(size int) []uint32 {
 	if data := recycledArrays.getUint32s(size); data != nil {
 		return data
 	}
-	return make([]uint32, size)
+	if bigarray.Refused(4 * size) {
+		return nil
+	}
+	return bigarray.Make[uint32](size)
 }
 
 type lzEncoderCoder struct {
@@ -271,9 +293,13 @@ func fillWindow(coder *lzEncoderCoder, in []byte, inPos *int, inSize int, action
 	}
 	writePos := int(mf.writePos)
 	var ret Ret
-	startHash(mf)
+	if !startHash(mf) {
+		return MemError
+	}
 	if coder.next.code == nil {
-		growWindow(mf, min(int(mf.size), writePos+inSize-*inPos))
+		if !growWindow(mf, min(int(mf.size), writePos+inSize-*inPos)) {
+			return MemError
+		}
 		bufcpy(in, inPos, inSize, mf.buffer, &writePos, int(mf.size))
 		if action != Run && *inPos == inSize {
 			ret = StreamEnd
@@ -282,12 +308,16 @@ func fillWindow(coder *lzEncoderCoder, in []byte, inPos *int, inSize int, action
 		}
 	} else {
 		// A filter can hold some bytes back, and gives them later.
-		growWindow(mf, min(int(mf.size), writePos+inSize-*inPos+bufferSize))
+		if !growWindow(mf, min(int(mf.size), writePos+inSize-*inPos+bufferSize)) {
+			return MemError
+		}
 		ret = coder.next.code(coder.next.coder, in, inPos, inSize,
 			mf.buffer, &writePos, min(int(mf.size), len(mf.buffer)-lzExtraSize), action)
 	}
 	mf.writePos = uint32(writePos)
-	growSons(mf)
+	if !growSons(mf) {
+		return MemError
+	}
 	for i := writePos; i < writePos+lzExtraSize && i < len(mf.buffer); i++ {
 		mf.buffer[i] = 0
 	}
@@ -437,10 +467,13 @@ func lzEncoderInitMF(mf *matchFinder, lzOptions *lzOptions) bool {
 	mf.cyclicPos = 0
 	if len(lzOptions.presetDict) != 0 && lzOptions.presetDictSize > 0 {
 		size := min(int(lzOptions.presetDictSize), int(mf.size))
-		startHash(mf)
-		growWindow(mf, size)
+		if !startHash(mf) || !growWindow(mf, size) {
+			return true
+		}
 		mf.writePos = uint32(size)
-		growSons(mf)
+		if !growSons(mf) {
+			return true
+		}
 		copy(mf.buffer, lzOptions.presetDict[len(lzOptions.presetDict)-size:])
 		mf.action = SyncFlush
 		mf.skip(mf, mf.writePos)

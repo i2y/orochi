@@ -1,5 +1,5 @@
 // Tests of itertoolsmodule.go: each program runs with orochi and with
-// CPython 3.14, whose output, errors and exit status must be the same.
+// CPython 3.15, whose output, errors and exit status must be the same.
 
 package vm
 
@@ -99,16 +99,12 @@ for name in names:
     t = getattr(itertools, name)
     print(name, t.__name__, t.__qualname__, t.__module__, repr(t), type(t).__name__)
     print('  sizes', t.__basicsize__, t.__itemsize__, t.__weakrefoffset__, t.__dictoffset__)
-    # Without Py_TPFLAGS_HEAPTYPE, _Py_TPFLAGS_STATIC_BUILTIN and
-    # Py_TPFLAGS_VALID_VERSION_TAG: orochi's types are static.
-    print('  flags', hex(t.__flags__ & ~(0x200 | 0x2 | (1 << 19))))
+    # Without Py_TPFLAGS_VALID_VERSION_TAG.
+    print('  flags', hex(t.__flags__ & ~(1 << 19)))
     print('  mro', t.__mro__, t.__base__)
     print('  sig', t.__text_signature__)
     print('  doc', repr(t.__doc__))
-    # Without __module__, which CPython's heap types have in their dict, and
-    # __getattribute__, whose slot wrapper a static type does not get when
-    # it has object's slot (add_operators).
-    print('  dict', sorted(k for k in vars(t) if k not in ('__module__', '__getattribute__')))
+    print('  dict', sorted(vars(t)))
 print(itertools.tee.__name__, itertools.tee.__qualname__, itertools.tee.__module__,
       itertools.tee.__text_signature__, repr(itertools.tee), type(itertools.tee).__name__)
 print(repr(itertools.tee.__doc__))

@@ -1,6 +1,6 @@
 //go:build darwin || linux
 
-// Translates Python/fileutils.c of CPython 3.14.6 for darwin and linux (with
+// Translates Python/fileutils.c of CPython 3.15.3 for darwin and linux (with
 // the declarations of Include/internal/pycore_fileutils.h and
 // Include/cpython/fileutils.h): the file descriptors (_Py_read, _Py_write,
 // _Py_fstat, _Py_open, _Py_dup, the inheritable and blocking flags,
@@ -40,18 +40,16 @@
 //     raw_malloc arguments, which choose between PyMem_RawMalloc and
 //     PyMem_Malloc, are left out, and the paths of failed allocations are
 //     kept only where a function can also fail otherwise.
-//   - The file system encoding: orochi decodes and encodes file names,
-//     the command line and the environment as UTF-8 on every platform
-//     (initconfig.go; unicode_codecs.go's fs_codec), as CPython does on
-//     macOS. So the functions of this file that take a thread state
-//     (_Py_DecodeLocaleEx, encode_locale_ex with current_locale 0) are
-//     UTF-8 on darwin, as _Py_FORCE_UTF8_FS_ENCODING (pyport.h: Apple's
-//     platforms) makes them, and on linux where the UTF-8 Mode is on; else
-//     they decode and encode with the locale, as CPython does there
-//     (fs_encoding_is_utf8 in the platform files). The functions that
-//     take no thread state (Py_DecodeLocale, Py_EncodeLocale) are UTF-8
-//     on linux too. USE_FORCE_ASCII is not defined: check_force_ascii,
-//     encode_ascii, decode_ascii and _PyRuntime.fileutils.force_ascii are
+//   - The file system encoding: _Py_DecodeLocaleEx and encode_locale_ex
+//     with current_locale 0 are UTF-8 on darwin, as
+//     _Py_FORCE_UTF8_FS_ENCODING (pyport.h: Apple's platforms) makes them,
+//     and on linux where the UTF-8 Mode is on; else they decode and encode
+//     with the locale, as CPython does there (fs_encoding_is_utf8 in the
+//     platform files). Py_DecodeLocale and Py_EncodeLocale, which the
+//     start-up calls before there is a thread state, take the state of the
+//     run instead (initconfig.go, initconfig_unix.go).
+//     USE_FORCE_ASCII is not defined: check_force_ascii, encode_ascii,
+//     decode_ascii and _PyRuntime.fileutils.force_ascii are
 //     left out (see fs_encoding_is_utf8 for glibc, where it is 0).
 //     _Py_FORCE_UTF8_LOCALE (Android, VxWorks) is not defined.
 //   - The C library: CPython calls the platform's C library for isatty(),
@@ -64,34 +62,28 @@
 //   - FILE * is *os.File, as in pymain.go's Py_fopen (which returns the
 //     errno of a failed fopen() with the file);
 //     _Py_fopen_obj, the deprecated alias of the header, calls it.
-//   - Not here: Py_DecodeLocale is initconfig.go's, which decodes UTF-8
-//     with the surrogateescape error handler (_Py_DecodeLocaleEx with
-//     current_locale 0), and so are _Py_wreadlink, _Py_wrealpath,
-//     _Py_isabs, _Py_abspath, _Py_skiproot, _Py_normpath (with
-//     _Py_normpath_and_size) and _Py_wgetcwd. Py_EncodeLocale is
-//     initconfig_unix.go's (encode_locale with current_locale 0;
-//     initconfig_other.go's elsewhere). Py_fopen is pymain.go's.
+//   - Not here: Py_DecodeLocale is initconfig.go's (_Py_DecodeLocaleEx with
+//     current_locale 0 and the surrogateescape error handler), and so are
+//     _Py_wreadlink, _Py_wrealpath, _Py_isabs, _Py_abspath, _Py_skiproot,
+//     _Py_normpath (with _Py_normpath_and_size) and _Py_wgetcwd.
+//     Py_EncodeLocale is initconfig_unix.go's (encode_locale with
+//     current_locale 0; initconfig_other.go's elsewhere). Py_fopen is
+//     pymain.go's.
 //   - Left out: the MS_WINDOWS parts (the Windows functions
 //     _Py_attribute_data_to_stat, _Py_stat_basic_info_to_stat,
 //     _Py_get_osfhandle, _Py_open_osfhandle and the time conversions,
 //     and the Windows branches; struct _Py_stat_struct is struct stat on
 //     darwin and linux), HAVE_NON_UNICODE_WCHAR_T_REPRESENTATION (Solaris:
 //     _Py_LocaleUsesNonUnicodeWchar, _Py_DecodeNonUnicodeWchar,
-//     _Py_EncodeNonUnicodeWchar_InPlace), and _Py_GetLocaleconvNumeric,
-//     which reads localeconv() of the LC_NUMERIC locale and switches the
-//     LC_CTYPE locale: orochi has no LC_NUMERIC locale until the _locale
-//     module is translated, and formatter_unicode.go formats numbers in
-//     the C locale.
+//     _Py_EncodeNonUnicodeWchar_InPlace). _Py_GetLocaleconvNumeric is
+//     libc_locale.go's.
 
 package vm
 
 import (
 	"os"
-	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
-	"weak"
 
 	"golang.org/x/sys/unix"
 
@@ -103,27 +95,17 @@ import (
 // orochi: the C library's LC_CTYPE locale. A C program starts in the "C"
 // locale; CPython's start-up sets LC_CTYPE with setlocale(LC_CTYPE, "")
 // from LC_ALL, LC_CTYPE and LANG (_PyPreConfig_Write, when the
-// pre-configuration's configure_locale is set), and the C library's
-// conversions (mbstowcs(), mbrtowc(), wcstombs()) and nl_langinfo(CODESET)
-// follow it. The C library's locale is the process's; orochi's is the
-// run's (a run has one interpreter, pylifecycle.go): libc_current_ctype
-// makes it the first time it is needed, as setlocale(LC_CTYPE, "") would
-// have set it from the run's environment, when the run's
-// pre-configuration has configure_locale set, and "C" otherwise (an
-// interpreter made without a configuration has no pre-configuration and
-// reads a zero one, as iomodule.go does). The run's environment is the
-// one that the start-up leaves: where it coerces the legacy C locale (PEP
-// 538, _Py_CoerceLegacyLocale in pylifecycle.go), it sets LC_CTYPE there,
-// so the locale made here is the coerced one, as the C library's is after
-// CPython's coercion (and as the start-up's own, the run's
-// _PyRuntimeState.lc_ctype, is). The platform files translate how their C
-// library finds a locale and names its codeset (libc_setlocale_ctype).
+// pre-configuration's configure_locale is set), locale.setlocale() sets it
+// later, and the C library's conversions (mbstowcs(), mbrtowc(),
+// wcstombs()) and nl_langinfo(CODESET) follow it. The C library's locale is
+// the process's; orochi's is the run's (libc_locale.go), which starts as
+// the start-up set it. The platform files translate how their C library
+// finds a locale and names its codeset (libc_setlocale_ctype).
 // The conversions below are those of the C libraries for the encodings
 // that their locales use, except the multibyte encodings other than UTF-8
-// (EUC, GB 18030, GBK, Big5, Shift JIS), which orochi does not
-// translate: in a locale of one of those, the conversions here handle
-// ASCII only (libc_enc_unsupported). Nothing sets the locale again:
-// setlocale() has no caller until the _locale module is translated.
+// (EUC, GB 18030, GBK, Big5, Shift JIS), which orochi does not translate:
+// on darwin libSystem converts them (libc_multibyte_mbrtowc), and on linux
+// the conversions here handle ASCII only (libc_enc_unsupported).
 
 // libc_encoding says how the C library converts between the multibyte
 // characters of a locale and wide characters.
@@ -151,50 +133,9 @@ type libc_ctype struct {
 	name    string        // its name: setlocale(LC_CTYPE, NULL)
 	codeset string        // nl_langinfo(CODESET)
 	enc     libc_encoding // how mbrtowc() and wcrtomb() convert
-}
-
-// libc_ctypes maps each interpreter to its C library's LC_CTYPE locale.
-var libc_ctypes struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*libc_ctype
-}
-
-// libc_current_ctype returns the C library's LC_CTYPE locale of the run of
-// ts (see above).
-func libc_current_ctype(ts *ThreadState) *libc_ctype {
-	interp := ts.interp
-	key := weak.Make(interp)
-	libc_ctypes.Lock()
-	defer libc_ctypes.Unlock()
-	if ctype := libc_ctypes.m[key]; ctype != nil {
-		return ctype
-	}
-
-	ctype := libc_C_ctype()
-	preconfig := &PyPreConfig{}
-	var environ []string
-	if rt := interp.config.runtime; rt != nil {
-		preconfig = &rt.preconfig
-		environ = rt.environ
-	}
-	if preconfig.ConfigureLocale != 0 {
-		/* Set LC_CTYPE to the user preferred locale */
-		// _Py_SetLocaleFromEnv(LC_CTYPE): setlocale(LC_CTYPE, "").
-		if loaded := libc_setlocale_ctype(environ, ""); loaded != nil {
-			ctype = loaded
-		}
-	}
-
-	if libc_ctypes.m == nil {
-		libc_ctypes.m = make(map[weak.Pointer[Interpreter]]*libc_ctype)
-	}
-	libc_ctypes.m[key] = ctype
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		libc_ctypes.Lock()
-		delete(libc_ctypes.m, key)
-		libc_ctypes.Unlock()
-	}, key)
-	return ctype
+	// classes are the classes and case maps of the bytes from 0x80 up, nil
+	// in the locales that have none (see sre_ctype.go).
+	classes *libc_ctype_classes
 }
 
 // nl_langinfo_CODESET is nl_langinfo(CODESET): the name of the codeset of
@@ -223,6 +164,11 @@ func libc_mbrtowc(ts *ThreadState, ctype *libc_ctype, pwc *rune, s string) int {
 	case libc_enc_utf8:
 		return libc_utf8_mbrtowc(ts, pwc, s)
 	default: // libc_enc_ascii, libc_enc_unsupported
+		if ctype.enc == libc_enc_unsupported {
+			if n, ok := libc_multibyte_mbrtowc(ts, ctype, pwc, s); ok {
+				return n
+			}
+		}
 		if ch&0x80 != 0 {
 			ts.errno = int(unix.EILSEQ)
 			return DECODE_ERROR
@@ -341,6 +287,11 @@ func libc_wcrtomb(ts *ThreadState, ctype *libc_ctype, b []byte, wc rune) (_ []by
 		return append(b, byte(0xfc|wc>>30), byte(0x80|(wc>>24)&0x3f), byte(0x80|(wc>>18)&0x3f),
 			byte(0x80|(wc>>12)&0x3f), byte(0x80|(wc>>6)&0x3f), byte(0x80|wc&0x3f)), true
 	default: // libc_enc_ascii, libc_enc_unsupported
+		if ctype.enc == libc_enc_unsupported {
+			if mb, valid, found := libc_multibyte_wcrtomb(ts, ctype, b, wc); found {
+				return mb, valid
+			}
+		}
 		if wc < 0 || wc > 0x7f {
 			ts.errno = int(unix.EILSEQ)
 			return b, false
@@ -997,8 +948,7 @@ func _Py_stat(ts *ThreadState, path Value, statbuf *unix.Stat_t) int {
 	}
 
 	/* check for embedded null bytes */
-	// orochi: the check of PyBytes_AsStringAndSize(bytes, &cpath, NULL),
-	// which bytesobject.go does not have yet.
+	// PyBytes_AsStringAndSize(bytes, &cpath, NULL)
 	cpath = PyBytes_AS_STRING(bytes)
 	if strings.IndexByte(cpath, 0) >= 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "embedded null byte")
@@ -1727,6 +1677,22 @@ func _Py_IsValidFD(ts *ThreadState, fd int) int {
 		return 1
 	}
 	return 0
+}
+
+// Call strerror_r(code) if available, or use strerror() otherwise. Decode the
+// result from the locale encoding using surrogateescape error handler.
+//
+// On success, return a Unicode string. On error, set an exception and return
+// NULL.
+//
+// orochi: strerror (strerror_unix.go) is a table lookup that cannot fail, is
+// safe for threads and has no buffer to grow, so the strerror_r() flavors
+// (GNU and XSI, with the ERANGE loop) and the strerror() one with its
+// "strerror() argument out of range" error are not needed.
+func _Py_strerror(ts *ThreadState, code int) Value {
+	errors := cstr("surrogateescape")
+	message := strerror(code)
+	return PyUnicode_DecodeLocale(ts, message, errors)
 }
 
 /* --- Include/internal/pycore_fileutils.h ----------------------------- */

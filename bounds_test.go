@@ -613,7 +613,11 @@ func TestTracebackWithoutPython(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if usual = carets.ReplaceAllString(usual, ""); without != usual {
+		usual = carets.ReplaceAllString(usual, "")
+		// The hints of the traceback module are not in the text.
+		usual = strings.Replace(usual, ". Site initialization is disabled, did you forget to add the site-packages "+
+			"directory to sys.path or to enable your virtual environment?", "", 1)
+		if without != usual {
 			t.Errorf("%q:\n%s\nwant\n%s", src, without, usual)
 		}
 	}

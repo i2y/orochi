@@ -1,7 +1,7 @@
 package vm
 
 // Tests of operatormodule.go: Python programs that use the _operator
-// module run with orochi and with CPython 3.14, whose outputs must be the
+// module run with orochi and with CPython 3.15, whose outputs must be the
 // same (checkFunctoolsProgram, in functoolsmodule_test.go).
 
 import (
@@ -70,10 +70,7 @@ for name in names:
         print(name, f, f.__name__, f.__qualname__, f.__module__, f.__mro__)
         print(repr(f.__doc__), repr(f.__text_signature__))
         print(f.__basicsize__, f.__itemsize__, f.__weakrefoffset__, f.__dictoffset__)
-        # orochi: the types are static types (see operatormodule.go),
-        # whose dicts lack the __module__ of CPython's heap types and the
-        # slot wrapper of their Py_tp_getattro slot.
-        print(sorted(k for k in f.__dict__ if k not in ('__doc__', '__module__', '__getattribute__')))
+        print(sorted(f.__dict__))
         describe(f, ['__reduce__', '__call__', '__repr__', '__new__'])
         d = f.__dict__['__vectorcalloffset__']
         print(type(d).__name__, repr(d.__doc__))
@@ -165,13 +162,12 @@ for name in BINARY + INPLACE + UNARY + ['setitem', 'delitem']:
 func TestOperatorMisc(t *testing.T) {
 	checkFunctoolsProgram(t, functoolsPrelude+operatorPrelude+`
 cd = op._compare_digest
-# orochi: bytearray and memoryview (Objects/bytearrayobject.c,
-# Objects/memoryobject.c) are not translated yet: the buffers are bytes.
 for a, b in [('abc', 'abc'), ('abc', 'abd'), ('a', 'ab'), ('', ''), ('ab', 'a'),
              (b'abc', b'abc'), (b'abc', b'abd'), (b'', b'x'), (b'\xff' * 100, b'\xff' * 100),
              ('abc', b'abc'), (b'abc', 'abc'), ('é', 'é'), ('a', 'é'), ('é', 1), (1, 1),
-             ('abc', 1), (1, b'a'), (None, None), ([1], [1])]:
-    show('_compare_digest(%r, %r)' % (a, b), lambda: cd(a, b))
+             ('abc', 1), (1, b'a'), (None, None), ([1], [1]), (bytearray(b'abc'), b'abc'),
+             (b'abd', memoryview(b'abc')), (memoryview(b'abcdef')[::2], b'ace'), (bytearray(b'a'), 'a')]:
+    show('_compare_digest(%s, %s)' % (mask(repr(a)), mask(repr(b))), lambda: cd(a, b))
 class S(str):
     pass
 show('_compare_digest(S, str)', lambda: cd(S('ab'), 'ab'))

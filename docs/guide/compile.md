@@ -2,7 +2,7 @@
 
 `orochi-compile` translates the numeric functions of a Python program to Go ahead of time, and builds one binary of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. The rest of the program runs in the interpreter as before. A function compiles when its parameters are annotated `int`, `float` or `bool`, or lists and tuples of them, and its body does arithmetic, comparisons, loops, reads and stores of items, and calls of other such functions or of `math`.
 
-On loops of float and int arithmetic, compiled functions run 11 to 24 times as fast as in the interpreter, and 18 to 44 times as fast as in CPython 3.14. Code that is mostly calls gains less ([Speed](#speed)).
+On loops of float and int arithmetic, compiled functions run 10 to 20 times as fast as in the interpreter, and 14 to 44 times as fast as in CPython 3.15. Code that is mostly calls gains less ([Speed](#speed)).
 
 ## Build a binary
 
@@ -50,10 +50,12 @@ A function compiles when everything in it is proven to behave as in the interpre
 - It is a function at the top level of a module of the program, not nested, not a method, and without decorators.
 - Its parameters are positional and annotated `int`, `float` or `bool`, or `list[T]` or `tuple[T, ...]` of one of them, without defaults, `*args` or `**kwargs`. The annotations choose the types that the code is compiled for. Python does not enforce them, so each call checks the arguments' real types; a call with other types, or with an instance of a subclass of `list` or `tuple`, runs in the interpreter. The code checks each item of a list or a tuple where it reads it.
 - Every local variable keeps one type, which orochi infers from the annotations. The return type is inferred as well.
-- The body uses int, float and bool constants and variables; the arithmetic, bitwise and comparison operators; `and`, `or` and `not`; `if`, `while`, `for i in range(...)`, `break`, `continue` and `return`. It can also make lists and tuples of int, float or bool with a display (`[x, y]`, `(x, y)`), read and store their items by an int index (`xs[i]`, `xs[i] = x`), loop over them (`for x in xs`), unpack them (`a, b = t`), take their `len`, and pass and return them.
-- Its calls are of other compiled functions of the program, of the functions of the `math` module but `hypot`, `fma`, `ldexp` and `nextafter`, of `abs`, `int`, `float`, `bool` and `len`, and of `min` and `max` with two arguments. Calls between modules count: `from geom import norm`, then `norm(x, y)`, or `import geom`, then `geom.norm(x, y)`.
+- The body uses int, float and bool constants and variables; the arithmetic, bitwise and comparison operators; `and`, `or` and `not`; `if`, `while`, `for i in range(...)`, `break`, `continue` and `return`. It can also make lists and tuples of int, float or bool with a display that has a variable or an operation in it (`[x, y]`, `(x, 0.0)`; not yet `(1, 2, 3)`), read and store their items by an int index (`xs[i]`, `xs[i] = x`), loop over them (`for x in xs`), unpack them (`a, b = t`), take their `len`, and pass and return them.
+- Its calls are of other compiled functions of the program, of most functions of the `math` module (the list is below), of `abs`, `int`, `float`, `bool` and `len`, and of `min` and `max` with two arguments. Calls between modules count: `from geom import norm`, then `norm(x, y)`, or `import geom`, then `geom.norm(x, y)`.
 
-Everything else runs in the interpreter: dicts, strings, sets, empty or nested lists, slices, `in`, `==` and the truth of a list or a tuple, list methods such as `append`, classes and methods, `try` and `with`, closures, generators, comprehensions and async code. A function that calls a function that runs in the interpreter runs there too.
+The functions of `math` that compile, when they are called as `math.sqrt(x)` after `import math`, are `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `cbrt`, `ceil`, `copysign`, `cos`, `cosh`, `erf`, `erfc`, `exp`, `exp2`, `expm1`, `fabs`, `floor`, `fmod`, `isfinite`, `isinf`, `isnan`, `log` (with one argument), `log10`, `log1p`, `log2`, `pow`, `sin`, `sinh`, `sqrt`, `tan` and `tanh`.
+
+Everything else runs in the interpreter: dicts (`frozendict` too), strings, sets, `sentinel` objects, empty or nested lists, slices, `in`, `==` and the truth of a list or a tuple, list methods such as `append`, classes and methods, `try` and `with`, closures, generators, comprehensions (also those that unpack, `[*xs for xs in rows]`) and async code. A function that calls a function that runs in the interpreter runs there too.
 
 `-report` prints the verdict of each function and builds nothing:
 
@@ -64,7 +66,7 @@ mandelbrot.py:2: mandel_point: accepted (cr: float, ci: float, limit: int) -> in
 mandelbrot.py:14: mandelbrot: accepted (w: int, h: int, limit: int) -> int; reads mandel_point range; stops: int64 overflow 1, zero divisor 2, range beyond the int64 iterator 2, two NaN operands 2, global changed 3, callee code replaced 1, callee raised 1, callee result of another type 1, frame locals changed during the call 1, eval breaker after the call 1, frame locals changed by pending work 5, eval breaker after pending work 5
 ```
 
-A rejected function has its reason and line, such as `rejected [missing-annotation] line 2: the parameter n has no annotation`. orochi-compile finds the program's modules by following the import statements of the script and of each module it finds, without running any of the program's code. It does not follow imports of the standard library, or imports whose module names are computed (`importlib.import_module(name)`). Their modules run in the interpreter. A module of the program that has a syntax error does not stop the build: `orochi-compile` names it, and the program raises the `SyntaxError` when it imports the module.
+A rejected function has its reason and line, such as `rejected [missing-annotation] line 2: the parameter n has no annotation`. orochi-compile finds the program's modules by following the import statements of the script and of each module it finds, without running any of the program's code. Lazy imports are followed as other imports are. It does not follow imports of the standard library, or imports whose module names are computed (`importlib.import_module(name)`). Their modules run in the interpreter. A module with a syntax error does not stop the build: `orochi-compile` names it, and the program raises the `SyntaxError` when it imports the module.
 
 ## The interpreter's results, always
 
@@ -74,6 +76,7 @@ Compiled code computes what the interpreter computes. When it meets a case that 
 - An operation that raises, such as a division by zero or `math.sqrt(-1.0)`. The interpreter raises the exception, with the same traceback.
 - A global or a callee that changed since the code was compiled. If the program assigns another function to `mandel_point`, the calls of the new one run in the interpreter.
 - An index outside a list or a tuple, an item of another type (Python does not enforce `list[int]`), or an unpacking of another length.
+- The first read of a name that `lazy import` or `lazy from` bound. The interpreter imports the module at that point, as CPython does, and runs the rest of that call. The next calls stay in compiled code. So do not read such a name for the first time in a long loop that runs only once.
 - Periodic work of the interpreter, such as a signal handler, that assigns to a local variable of the function through `frame.f_locals`, or turns on `sys.settrace` or `sys.monitoring`.
 
 Compiled code does the interpreter's periodic work itself, where the interpreter does it: when a function starts, at the end of each pass of a loop, and after each call of a builtin or `math` function (after a call of `len` only the first time, as in CPython). Signal handlers run there, with the frame and the line that the interpreter gives them, other threads take their turn, and the function goes on in compiled code.
@@ -84,18 +87,18 @@ Compiled code starts at every call of the function with positional arguments, fr
 
 ## Speed
 
-The programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) time their own work in the interpreter, as the binary that `orochi-compile` builds of them, and in CPython 3.14.6. Each time is the median of three runs of the benchmark runner, each the best of nine, on an Apple M4 Max with Go 1.27.0. The last two columns say how many times as fast the compiled code is.
+The programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) time their own work in the interpreter, as the binary that `orochi-compile` builds of them, and in CPython 3.15.3. Each time is the median of three runs of the benchmark runner, each the best of nine, on an Apple M4 Max with Go 1.27.0. The last two columns say how many times as fast the compiled code is.
 
 | program | interpreter (ms) | compiled (ms) | CPython (ms) | vs interpreter | vs CPython |
 |---|---:|---:|---:|---:|---:|
-| `01_fib` | 27.5 | 19.1 | 34.6 | 1.4× | 1.8× |
-| `02_loop_arithmetic` | 55.9 | 2.35 | 103.1 | 23.8× | 43.9× |
-| `03_leibniz` | 45.9 | 3.37 | 100.5 | 13.6× | 29.8× |
-| `04_mandelbrot` | 61.8 | 5.02 | 89.2 | 12.3× | 17.8× |
-| `05_integrate` | 40.6 | 15.0 | 56.5 | 2.7× | 3.8× |
-| `06_collatz` | 219.3 | 20.0 | 392.3 | 10.9× | 19.6× |
+| `01_fib` | 26.6 | 19.6 | 23.8 | 1.4× | 1.2× |
+| `02_loop_arithmetic` | 44.2 | 2.21 | 96.4 | 20.0× | 43.7× |
+| `03_leibniz` | 46.4 | 3.34 | 80.7 | 13.9× | 24.2× |
+| `04_mandelbrot` | 60.1 | 5.01 | 69.0 | 12.0× | 13.8× |
+| `05_integrate` | 36.9 | 15.8 | 41.1 | 2.3× | 2.6× |
+| `06_collatz` | 195.0 | 19.8 | 368.6 | 9.8× | 18.6× |
 
-Loops of arithmetic gain the most. Calls gain less: `01_fib` is almost only calls, and `05_integrate` calls `math.sin` at each step. The code that runs in the interpreter keeps its speed, because the binary is built with the profile that the orochi command is built with. A binary of `bench/21_richards.py`, in which no function compiles, takes the time of the orochi command (158 ms each). [Benchmarks](../benchmarks.md#compiled-functions) gives the commands that measure them.
+Loops of arithmetic gain the most. Calls gain less: `01_fib` is almost only calls, and `05_integrate` calls `math.sin` at each step. The code that runs in the interpreter keeps its speed, because the binary is built with the profile that the orochi command is built with. A binary of `bench/21_richards.py`, in which no function compiles, takes the time of the orochi command. [Benchmarks](../benchmarks.md#compiled-functions) gives the commands that measure them.
 
 ## In a Go program
 

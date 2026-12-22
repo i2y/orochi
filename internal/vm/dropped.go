@@ -44,6 +44,7 @@ package vm
 import (
 	"slices"
 	"sort"
+	"sync/atomic"
 	"time"
 	"unsafe"
 	"weak"
@@ -107,12 +108,12 @@ type droppedState struct {
 	// settleLocks releases the locks that dropped cursors of sqlite3 have, if
 	// there was a cursor (sqlite3dropped.go).
 	settleLocks func(ts *ThreadState)
+	// idleWake is set when the idle run wakes the main thread (idlegc.go).
+	idleWake atomic.Bool
 	// locksHeld reports whether a cursor or a Blob of sqlite3 has a lock.
 	locksHeld func() bool
 	// sockets are the sockets, some of them closed.
 	sockets []weak.Pointer[Object]
-	// idle collects while the threads of the program wait (dropped_idle.go).
-	idle idleCollector
 
 	// written counts the file objects that wrote what they held as they were
 	// closed, or that fileWriter.flush wrote. Another thread may do that
@@ -332,6 +333,7 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 	}
 	var spent time.Duration
 	for range 10 {
+		fs.demote(ts) // before, the new generators are never found
 		python_sweep_all_frames(ts)
 		fs.keepFresh()
 		start := startCollection()
@@ -376,9 +378,34 @@ func (fs *finalizerState) runQueued(ts *ThreadState) int {
 	}
 	n := fs.runQueue(ts, true)
 	for fs.finalizerQueueLen() != 0 && !signalHandlersPending(ts) {
-		n += fs.runQueue(ts, true) // it has waited for a collection (unwindNext)
+		n += fs.runQueue(ts, true) // it had waited for a collection
+	}
+	if signalHandlersPending(ts) {
+		n += fs.runQueueNative(ts)
 	}
 	return n
+}
+
+// runInFileCall runs what is queued while ts has the lock of a buffered file
+// and calls its FileIO, which may wait for the other end of a pipe: the
+// finalizers that run no Python code, and when the whole run waits
+// (idlegc.go), what the call may wait for, also those that do and the
+// callbacks of the weak references. Those that would ask for the lock of a
+// buffered file that a thread has stay queued: it would refuse them. An action in
+// Python code may write to sys.stderr, as the reports about tasks do.
+func (fs *finalizerState) runInFileCall(ts *ThreadState) {
+	if !fs.idleWake.Swap(false) {
+		fs.runQueueNative(ts)
+		return
+	}
+	stderrBusy := usesBusyFile(PySys_GetObject(ts, "stderr").O)
+	fs.runQueueWhere(ts, func(q *finQueued) bool {
+		if q.action != nil {
+			return q.runs == actionNative || !stderrBusy
+		}
+		return q.o == nil || !usesBusyFile(q.o)
+	})
+	runWeakrefQueue(ts, true)
 }
 
 // settleQueue runs the finalizers that are queued before a call that looks
@@ -500,11 +527,18 @@ func generatorHolds(ts *ThreadState, addr uintptr) dropState {
 		switch g.ObType {
 		case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
 			gen := cast[PyGenObject](g)
-			if FRAME_STATE_SUSPENDED(gen.giFrameState) && frameFind(&gen.giIframe, addr) != nil && !framesHold(ts, g) {
+			if FRAME_STATE_SUSPENDED(gen.giFrameState) && frameFind(gen.iframe(), addr) != nil && !framesHold(ts, g) {
 				return fs.maybe(seq)
 			}
 		}
 		return dropNone
+	}
+	for i := len(fs.young) - 1; i >= 0; i-- {
+		if state := look(valueOf(fs.young[i].gen).O, fs.young[i].seq); state != dropNone {
+			if found = state; fs.enough() {
+				return found
+			}
+		}
 	}
 	dead := false
 	for i := len(fs.registry) - 1; i >= max(0, len(fs.registry)-1024); i-- {

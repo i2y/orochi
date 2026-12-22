@@ -1,4 +1,4 @@
-// Translates the buffer protocol of CPython 3.14.6: Include/pybuffer.h
+// Translates the buffer protocol of CPython 3.15.3: Include/pybuffer.h
 // (Py_buffer, getbufferproc, releasebufferproc and the PyBUF_* flags), the
 // buffer functions of Objects/abstract.c (PyObject_CheckBuffer through
 // PyBuffer_Release, in their order) and PyBuffer_ToContiguous of

@@ -1,5 +1,5 @@
 // Translates Python/bltinmodule.c and Python/clinic/bltinmodule.c.h of
-// CPython 3.14.6: the builtins module (its functions, the filter, map and
+// CPython 3.15.3: the builtins module (its functions, the filter, map and
 // zip types, and _PyBuiltin_Init), with _Py_SourceAsString of
 // Python/pythonrun.c, which compile(), eval() and exec() use, and
 // _PyObject_SupportedAsScript, which comes before it there.
@@ -329,6 +329,124 @@ skip_optional_pos:
 }
 
 /*[clinic input]
+__lazy_import__ as builtin___lazy_import__
+
+    name: object
+    globals: object(c_default="NULL") = None
+    locals: object(c_default="NULL") = None
+    fromlist: object(c_default="NULL") = ()
+    level: int = 0
+
+Lazily imports a module.
+[clinic start generated code]*/
+
+func builtin___lazy_import___impl(ts *ThreadState, module, name, globals, locals, fromlist Value, level int) Value {
+	if globals.IsNULL() || Is(globals, Py_None) {
+		globalsDict := PyEval_GetGlobals(ts)
+		if globalsDict == nil {
+			PyErr_SetString(ts, PyExc_TypeError,
+				"__lazy_import__() missing globals when called without a frame")
+			return NULL
+		}
+		globals = globalsDict.value()
+	}
+	if locals.IsNULL() || Is(locals, Py_None) {
+		locals = globals
+	}
+
+	if !PyDict_Check(globals) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"expect dict for globals, got %T", globals)
+		return NULL
+	}
+
+	var builtins Value
+	if PyDict_GetItemRef(ts, globals, _Py_ID.__builtins__.value(), &builtins) < 0 {
+		return NULL
+	}
+	if builtins.IsNULL() {
+		PyErr_SetString(ts, PyExc_ValueError,
+			"unable to get builtins for lazy import")
+		return NULL
+	}
+	if PyModule_Check(builtins) {
+		builtins = PyModule_GetDict(ts, builtins)
+		if builtins.IsNULL() {
+			PyErr_SetString(ts, PyExc_AttributeError,
+				"builtins module has no dict")
+			return NULL
+		}
+	}
+
+	return _PyImport_LazyImportModuleLevelObject(
+		ts, name, builtins, globals, locals, fromlist, level)
+}
+
+const builtin___lazy_import____doc__ = "__lazy_import__($module, /, name, globals=None, locals=None,\n" +
+	"                fromlist=(), level=0)\n" +
+	"--\n" +
+	"\n" +
+	"Lazily imports a module.\n" +
+	"\n" +
+	"Returns either the module to be imported or a imp.lazy_module object\n" +
+	"which indicates the module to be lazily imported."
+
+var builtin___lazy_import___parser = _PyArg_Parser{
+	keywords: []string{"name", "globals", "locals", "fromlist", "level"},
+	fname:    "__lazy_import__",
+}
+
+// builtin___lazy_import__ is the parsing of __lazy_import__'s arguments
+// that Argument Clinic generates.
+func builtin___lazy_import__(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := builtinNargs(args, kwnames)
+	var argsbuf [5]Value
+	noptargs := len(args) - 1
+	var name Value
+	globals := NULL
+	locals := NULL
+	fromlist := NULL
+	level := 0
+
+	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &builtin___lazy_import___parser,
+		/*minpos*/ 1 /*maxpos*/, 5 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
+		return NULL
+	}
+	name = args[0]
+	if noptargs == 0 {
+		goto skip_optional_pos
+	}
+	if !args[1].IsNULL() {
+		globals = args[1]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	if !args[2].IsNULL() {
+		locals = args[2]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	if !args[3].IsNULL() {
+		fromlist = args[3]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_pos
+		}
+	}
+	level = PyLong_AsInt(ts, args[4])
+	if level == -1 && PyErr_Occurred(ts) != nil {
+		return NULL
+	}
+skip_optional_pos:
+	return builtin___lazy_import___impl(ts, module, name, globals, locals, fromlist, level)
+}
+
+/*[clinic input]
 abs as builtin_abs
 
     x: object
@@ -341,7 +459,7 @@ func builtin_abs(ts *ThreadState, module, x Value) Value {
 	return PyNumber_Absolute(ts, x)
 }
 
-const builtin_abs__doc__ = "abs($module, x, /)\n" +
+const builtin_abs__doc__ = "abs($module, number, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the absolute value of the argument."
@@ -486,7 +604,7 @@ func builtin_bin(ts *ThreadState, module, number Value) Value {
 	return PyNumber_ToBase(ts, number, 2)
 }
 
-const builtin_bin__doc__ = "bin($module, number, /)\n" +
+const builtin_bin__doc__ = "bin($module, integer, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the binary representation of an integer.\n" +
@@ -811,7 +929,7 @@ compile; if absent or false these statements do influence the
 compilation, in addition to any features explicitly specified.
 [clinic start generated code]*/
 
-func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode string, flags, dont_inherit, optimize, feature_version int) Value {
+func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode string, flags, dont_inherit, optimize int, modname Value, feature_version int) Value {
 	var source_copy Value
 	var str []byte
 	var ok bool
@@ -834,6 +952,14 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 
 	if optimize < -1 || optimize > 2 {
 		PyErr_SetString(ts, PyExc_ValueError, "compile(): invalid optimize value")
+		goto error
+	}
+	if Is(modname, Py_None) {
+		modname = NULL
+	} else if !PyUnicode_Check(modname) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"compile() argument 'module' must be str or None, not %T",
+			modname)
 		goto error
 	}
 
@@ -877,7 +1003,7 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 			}
 			syntax_check_only := flags&PyCF_OPTIMIZED_AST == PyCF_ONLY_AST /* unoptiomized AST */
 			if _PyCompile_AstPreprocess(ts, mod, filename, &cf, optimize,
-				syntax_check_only) < 0 {
+				syntax_check_only, modname) < 0 {
 				goto error
 			}
 			result = PyAST_mod2obj(ts, mod)
@@ -893,7 +1019,7 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 			}
 			result = NULL
 			if co := _PyAST_Compile(ts, mod, filename,
-				&cf, optimize); co != nil {
+				&cf, optimize, modname); co != nil {
 				result = co.value()
 			}
 		}
@@ -905,7 +1031,7 @@ func builtin_compile_impl(ts *ThreadState, module, source, filename Value, mode 
 		goto error
 	}
 
-	result = Py_CompileStringObject(ts, str, filename, start[compile_mode], &cf, optimize)
+	result = Py_CompileStringObjectWithModule(ts, str, filename, start[compile_mode], &cf, optimize, modname)
 
 	goto finally
 
@@ -916,7 +1042,8 @@ finally:
 }
 
 const builtin_compile__doc__ = "compile($module, /, source, filename, mode, flags=0,\n" +
-	"        dont_inherit=False, optimize=-1, *, _feature_version=-1)\n" +
+	"        dont_inherit=False, optimize=-1, *, module=None,\n" +
+	"        _feature_version=-1)\n" +
 	"--\n" +
 	"\n" +
 	"Compile source into a code object that can be executed by exec() or eval().\n" +
@@ -934,7 +1061,7 @@ const builtin_compile__doc__ = "compile($module, /, source, filename, mode, flag
 	"compilation, in addition to any features explicitly specified."
 
 var builtin_compile_parser = _PyArg_Parser{
-	keywords: []string{"source", "filename", "mode", "flags", "dont_inherit", "optimize", "_feature_version"},
+	keywords: []string{"source", "filename", "mode", "flags", "dont_inherit", "optimize", "module", "_feature_version"},
 	fname:    "compile",
 }
 
@@ -942,7 +1069,7 @@ var builtin_compile_parser = _PyArg_Parser{
 // Clinic generates.
 func builtin_compile(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
 	nargs := builtinNargs(args, kwnames)
-	var argsbuf [7]Value
+	var argsbuf [8]Value
 	noptargs := len(args) - 3 // nargs + len(kwnames) - 3
 	var source Value
 	filename := NULL
@@ -951,6 +1078,7 @@ func builtin_compile(ts *ThreadState, module Value, args []Value, kwnames *Tuple
 	flags := 0
 	dont_inherit := 0
 	optimize := -1
+	modname := Py_None
 	feature_version := -1
 
 	args = _PyArg_UnpackKeywords(ts, args, nargs, nil, kwnames, &builtin_compile_parser,
@@ -1011,12 +1139,19 @@ skip_optional_pos:
 	if noptargs == 0 {
 		goto skip_optional_kwonly
 	}
-	feature_version = PyLong_AsInt(ts, args[6])
+	if !args[6].IsNULL() {
+		modname = args[6]
+		noptargs--
+		if noptargs == 0 {
+			goto skip_optional_kwonly
+		}
+	}
+	feature_version = PyLong_AsInt(ts, args[7])
 	if feature_version == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 skip_optional_kwonly:
-	return builtin_compile_impl(ts, module, source, filename, mode, flags, dont_inherit, optimize, feature_version)
+	return builtin_compile_impl(ts, module, source, filename, mode, flags, dont_inherit, optimize, modname, feature_version)
 }
 
 /* AC: cannot convert yet, as needs PEP 457 group support in inspect */
@@ -1099,11 +1234,12 @@ func builtin_eval_impl(ts *ThreadState, module, source, globals, locals Value) V
 		PyErr_SetString(ts, PyExc_TypeError, "locals must be a mapping")
 		return NULL
 	}
-	if !Is(globals, Py_None) && !PyDict_Check(globals) {
+	if !Is(globals, Py_None) && !PyAnyDict_Check(globals) {
 		if PyMapping_Check(globals) {
-			PyErr_SetString(ts, PyExc_TypeError, "globals must be a real dict; try eval(expr, {}, mapping)")
+			PyErr_SetString(ts, PyExc_TypeError, "globals must be a real dict or a frozendict; "+
+				"try eval(expr, {}, mapping)")
 		} else {
-			PyErr_SetString(ts, PyExc_TypeError, "globals must be a dict")
+			PyErr_SetString(ts, PyExc_TypeError, "globals must be a dict or a frozendict")
 		}
 		return NULL
 	}
@@ -1272,8 +1408,10 @@ func builtin_exec_impl(ts *ThreadState, module, source, globals, locals, closure
 		locals = globals
 	}
 
-	if !PyDict_Check(globals) {
-		PyErr_Format(ts, PyExc_TypeError, "exec() globals must be a dict, not %.100s", Py_TYPE(globals).TpName)
+	if !PyAnyDict_Check(globals) {
+		PyErr_Format(ts, PyExc_TypeError,
+			"exec() globals must be a dict or a frozendict, not %T",
+			globals)
 		goto error
 	}
 	if !PyMapping_Check(locals) {
@@ -2003,7 +2141,7 @@ func builtin_hex(ts *ThreadState, module, number Value) Value {
 	return PyNumber_ToBase(ts, number, 16)
 }
 
-const builtin_hex__doc__ = "hex($module, number, /)\n" +
+const builtin_hex__doc__ = "hex($module, integer, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the hexadecimal representation of an integer.\n" +
@@ -2090,7 +2228,7 @@ func builtin_anext_impl(ts *ThreadState, module, aiterator, default_value Value)
 	return new_awaitable
 }
 
-const builtin_anext__doc__ = "anext($module, aiterator, default=<unrepresentable>, /)\n" +
+const builtin_anext__doc__ = "anext($module, async_iterator, default=<unrepresentable>, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the next item from the async iterator.\n" +
@@ -2330,7 +2468,7 @@ func builtin_oct(ts *ThreadState, module, number Value) Value {
 	return PyNumber_ToBase(ts, number, 8)
 }
 
-const builtin_oct__doc__ = "oct($module, number, /)\n" +
+const builtin_oct__doc__ = "oct($module, integer, /)\n" +
 	"--\n" +
 	"\n" +
 	"Return the octal representation of an integer.\n" +
@@ -2529,7 +2667,7 @@ func builtin_print_impl(ts *ThreadState, module Value, args []Value, sep, end, f
 	return Py_None
 }
 
-const builtin_print__doc__ = "print($module, /, *args, sep=' ', end='\\n', file=None, flush=False)\n" +
+const builtin_print__doc__ = "print($module, /, *objects, sep=' ', end='\\n', file=None, flush=False)\n" +
 	"--\n" +
 	"\n" +
 	"Prints the values to a stream, or to sys.stdout by default.\n" +
@@ -3168,7 +3306,7 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 				re_sum = cs_add(re_sum, PyFloat_AS_DOUBLE(item))
 				continue
 			}
-			if PyLong_Check(item) {
+			if PyLong_CheckExact(item) {
 				value := PyLong_AsDouble(ts, item)
 				if value != -1.0 || PyErr_Occurred(ts) == nil {
 					re_sum = cs_add(re_sum, value)
@@ -3205,7 +3343,7 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 				im_sum = cs_add(im_sum, z.imag)
 				continue
 			}
-			if PyLong_Check(item) {
+			if PyLong_CheckExact(item) {
 				value := PyLong_AsDouble(ts, item)
 				if value != -1.0 || PyErr_Occurred(ts) == nil {
 					re_sum = cs_add(re_sum, value)
@@ -3214,7 +3352,7 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 					return NULL
 				}
 			}
-			if PyFloat_Check(item) {
+			if PyFloat_CheckExact(item) {
 				value := PyFloat_AS_DOUBLE(item)
 				re_sum = cs_add(re_sum, value)
 				continue
@@ -3612,6 +3750,7 @@ func init() {
 		{MlName: "__build_class__", MlMeth: methFastcallKw(builtin___build_class__),
 			MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: build_class_doc},
 		{MlName: "__import__", MlMeth: methFastcallKw(builtin___import__), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: builtin___import____doc__},
+		{MlName: "__lazy_import__", MlMeth: methFastcallKw(builtin___lazy_import__), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: builtin___lazy_import____doc__},
 		{MlName: "abs", MlMeth: methO(builtin_abs), MlFlags: METH_O, MlDoc: builtin_abs__doc__},
 		{MlName: "all", MlMeth: methO(builtin_all), MlFlags: METH_O, MlDoc: builtin_all__doc__},
 		{MlName: "any", MlMeth: methO(builtin_any), MlFlags: METH_O, MlDoc: builtin_any__doc__},
@@ -3717,6 +3856,7 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 		!SETBUILTIN("enumerate", typeValue(&PyEnum_Type)) ||
 		!SETBUILTIN("filter", typeValue(&PyFilter_Type)) ||
 		!SETBUILTIN("float", typeValue(&PyFloat_Type)) ||
+		!SETBUILTIN("frozendict", typeValue(&PyFrozenDict_Type)) ||
 		!SETBUILTIN("frozenset", typeValue(&PyFrozenSet_Type)) ||
 		!SETBUILTIN("property", typeValue(&PyProperty_Type)) ||
 		!SETBUILTIN("int", typeValue(&PyLong_Type)) ||
@@ -3725,6 +3865,7 @@ func _PyBuiltin_Init(ts *ThreadState) Value {
 		!SETBUILTIN("object", typeValue(&PyBaseObject_Type)) ||
 		!SETBUILTIN("range", typeValue(&PyRange_Type)) ||
 		!SETBUILTIN("reversed", typeValue(&PyReversed_Type)) ||
+		!SETBUILTIN("sentinel", typeValue(&PySentinel_Type)) ||
 		!SETBUILTIN("set", typeValue(&PySet_Type)) ||
 		!SETBUILTIN("slice", typeValue(&PySlice_Type)) ||
 		!SETBUILTIN("staticmethod", typeValue(&PyStaticMethod_Type)) ||
