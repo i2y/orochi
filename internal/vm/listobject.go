@@ -86,6 +86,21 @@ func _PyList_ITEMS(l *ListObject) []Value { return l.ObItem }
 // list_err is the message of the IndexError of reading past the end.
 const list_err = "list index out of range"
 
+// growthCheckSize is the size from which on container_check_growth checks.
+const growthCheckSize = 2048
+
+// container_check_growth is the check of the bounds of the Run, without
+// steps, for a method that makes a container of size items longer, which
+// calls it before it reads the container: another thread can run in it.
+// orochi: any(map(l.append, l)) and l.extend(map(abs, l)) are loops of Go
+// code without end and without another check.
+func container_check_growth(ts *ThreadState, size int) int {
+	if size < growthCheckSize {
+		return 0
+	}
+	return _PyIter_CheckBounds(ts, 0)
+}
+
 /* Ensure ob_item has room for at least newsize elements, and set
  * ob_size to newsize.  If newsize > ob_size on entry, the content
  * of the new slots at exit is undefined heap trash; it's the caller's
@@ -831,6 +846,9 @@ Insert object before index.
 [clinic start generated code]*/
 
 func list_insert_impl(ts *ThreadState, self *ListObject, index int, object Value) Value {
+	if container_check_growth(ts, len(self.ObItem)) != 0 {
+		return NULL
+	}
 	if ins1(ts, self, index, object) == 0 {
 		return Py_None
 	}
@@ -871,6 +889,9 @@ Append object to the end of the list.
 [clinic start generated code]*/
 
 func list_append_impl(ts *ThreadState, self *ListObject, object Value) Value {
+	if len(self.ObItem) == self.allocated && container_check_growth(ts, len(self.ObItem)) != 0 {
+		return NULL
+	}
 	if _PyList_AppendTakeRef(ts, self, object) < 0 {
 		return NULL
 	}
@@ -967,6 +988,9 @@ func list_extend_iter_lock_held(ts *ThreadState, self *ListObject, iterable Valu
 			self.ObItem = self.ObItem[:length+1] // Py_SET_SIZE(self, len + 1)
 			self.ObItem[length] = item
 		} else {
+			if container_check_growth(ts, len(self.ObItem)) != 0 {
+				goto error
+			}
 			if _PyList_AppendTakeRef(ts, self, item) < 0 {
 				goto error
 			}
@@ -1082,6 +1106,9 @@ func list_extend_dictitems(ts *ThreadState, self *ListObject, dict *DictObject) 
 
 // _list_extend appends the items of iterable to self.
 func _list_extend(ts *ThreadState, self *ListObject, iterable Value) int {
+	if container_check_growth(ts, len(self.ObItem)) != 0 {
+		return -1
+	}
 	// Special case:
 	// lists and tuples which can use PySequence_Fast ops
 	res := -1
@@ -3205,6 +3232,9 @@ func list_ass_subscript_lock_held(ts *ThreadState, _self, item, value Value) int
 		}
 		return list_ass_item_lock_held(ts, self, i, value)
 	} else if PySlice_Check(item) {
+		if container_check_growth(ts, len(self.ObItem)) != 0 {
+			return -1
+		}
 		var start, stop, step int
 
 		if PySlice_Unpack(ts, item, &start, &stop, &step) < 0 {

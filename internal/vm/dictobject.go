@@ -1011,7 +1011,7 @@ start:
 		} else {
 			ix = unicodekeys_lookup_generic(ts, mp, dk, key, hash)
 			if ix == DKIX_KEY_CHANGED {
-				goto start
+				goto changed
 			}
 		}
 
@@ -1023,7 +1023,7 @@ start:
 	} else {
 		ix = dictkeys_generic_lookup(ts, mp, dk, key, hash)
 		if ix == DKIX_KEY_CHANGED {
-			goto start
+			goto changed
 		}
 		if ix >= 0 {
 			*value_addr = DK_ENTRIES(dk)[ix].meValue
@@ -1033,6 +1033,15 @@ start:
 	}
 
 	return ix
+
+changed:
+	// orochi: an __eq__ that is a builtin function can change the dict each
+	// time, a loop with no other check.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		*value_addr = NULL
+		return DKIX_ERROR
+	}
+	goto start
 }
 
 // _Py_dict_lookup_threadsafe is _Py_dict_lookup: the build without the GIL

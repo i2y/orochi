@@ -145,6 +145,21 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"isinstance", "class A: pass\na, b, c = A(), A(), A()\na.__bases__, b.__bases__, c.__bases__ = (b,), (a,), ()\nclass I: __class__ = a\nisinstance(I(), c)\n", false},
 		{"elements", "import _elementtree\ne = _elementtree.Element('a')\nfor i in range(60):\n    p = _elementtree.Element('a')\n    p.append(e)\n    p.append(e)\n    e = p\nnext(e.iter('b'))\n", false},
 		{"elementtext", "import _elementtree\ne = _elementtree.Element('a')\nfor i in range(60):\n    p = _elementtree.Element('a')\n    p.append(e)\n    p.append(e)\n    e = p\nnext(e.itertext())\n", false},
+		{"seqiter", "class S:\n    __getitem__ = staticmethod(abs)\nsum(S())\n", false},
+		{"reversed", "class S:\n    __getitem__ = staticmethod(abs)\n    def __len__(self):\n        return 1 << 62\nmin(reversed(S()))\n", false},
+		// Loops of Go code over a list that they make longer.
+		{"extend", "l = [0]\nl.extend(map(abs, l))\n", false},
+		{"append", "l = [0]\nany(map(l.append, l))\n", false},
+		{"insert", "import functools\nl = [0]\nany(map(functools.partial(l.insert, 0), l))\n", false},
+		{"setslice", "import functools\nx = []\nx.append(x)\nl = [x]\nany(map(functools.partial(l.__setitem__, slice(0, 0)), l))\n", false},
+		// Lookups that start again as an __eq__ of Go code changed the table.
+		{"setlookup", "import functools, operator\np = functools.partial\nclass K(int):\n    __hash__ = int.__hash__\n    __eq__ = operator.methodcaller('change')\n" +
+			"class I:\n    __iter__ = staticmethod(p(map, K, (0,)))\ns = {K(0)}\nK.change = staticmethod(p(s.__init__, I()))\nK(0) in s\n", false},
+		{"setadd", "import functools, operator\np = functools.partial\nclass K(int):\n    __hash__ = int.__hash__\n    __eq__ = operator.methodcaller('change')\n" +
+			"class I:\n    __iter__ = staticmethod(p(map, K, (0,)))\ns = {K(0)}\nK.change = staticmethod(p(s.__init__, I()))\ns.add(K(0))\n", false},
+		{"dictlookup", "import functools, operator\np = functools.partial\nclass K(int):\n    __hash__ = int.__hash__\n    __eq__ = operator.methodcaller('change')\n" +
+			"class I:\n    __iter__ = staticmethod(p(map, K, (0,)))\nclass J:\n    __iter__ = staticmethod(p(zip, I(), (0,)))\n" +
+			"d = {K(0): 0}\nclass L:\n    __iter__ = staticmethod(p(map, operator.call, (d.clear, p(d.update, J()))))\nK.change = staticmethod(p(list, L()))\nK(0) in d\n", false},
 		{"asyncio", "import asyncio\nasync def main():\n    await asyncio.sleep(60)\nasyncio.run(main())\n", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
