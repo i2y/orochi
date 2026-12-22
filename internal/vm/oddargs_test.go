@@ -5,6 +5,7 @@
 package vm
 
 import (
+	"runtime"
 	"testing"
 )
 
@@ -507,5 +508,53 @@ for fd in r, w, 25, 26, 100, 200, 1000, 1023, 1024, 5000, 2**31 - 1, -1:
 f = open(os.open(os.devnull, os.O_RDONLY), 'rb', 0)
 t(os.write, f.fileno(), b'x')
 t(f.read, 5)
+`)
+}
+
+// TestOddArgsNames checks the names that C converts to UTF-8: those with a
+// lone surrogate or a null character, and the empty one.
+func TestOddArgsNames(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import _symtable, _socket, _imp
+class C: pass
+class D: pass
+for s in '\ud800', 'a\ud800b', 'a\0b', '\0', '', '\xe9', 5:
+    print(ascii(s))
+    t(type, s, (), {})
+    t(type, 'x', (), {'__doc__': s})
+    t(type, 'x', (), {'__qualname__': s})
+    t(setattr, C, '__name__', s)
+    t(setattr, C, '__qualname__', s)
+    t(setattr, C, '__doc__', s)
+    t(_symtable.symtable, 'a', 'b', s)
+    t(_symtable.symtable, 'a', s, 'exec')
+    t(_socket.if_nametoindex, s)
+    t(_imp._set_lazy_attributes, 5, s)
+    t('a'.__add__, s)
+    t('a'.partition, s)
+    t('a'.__contains__, s)
+t(_socket.if_nametoindex, 'no such')
+print(ascii(C.__name__), ascii(type('', (), {})), ascii(type('', (), {}).__name__))
+print(ascii(type('X', (), {'__doc__': 'a\0b'}).__doc__))
+C.__name__ = ''
+C.__qualname__ = 'Q.C'
+t(type, 'E', (C, D, C), {})
+t(type, 'E', (object, C, D), {})
+t('a'.partition, C())
+t('a'.split, C())
+t('a'.removeprefix, C())
+class M(type):
+    __name__ = '\ud800'
+class O(metaclass=M): pass
+t(type, 'E', (object, O), {})
+class Deep:
+    class C: pass
+for v in C(), Deep.C(), 5, b'':
+    t('a'.partition, v)
+    t('a'.rpartition, v)
+    t('a'.split, v)
+    t('a'.count, v)
+    t('a'.find, v)
+    t('a'.replace, v, 'b')
 `)
 }

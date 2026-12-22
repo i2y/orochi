@@ -945,8 +945,9 @@ func libc_if_nametoindex(ts *ThreadState, name string) uint32 {
 		ts.errno = int(unix.ENODEV)
 		return 0
 	}
-	r, _, e := posix_syscall(socket_if_nametoindex_trampoline_addr, uintptr(unsafe.Pointer(p)), 0, 0)
-	if uint32(r) == 0 {
+	// posix_syscallPtr, as the function fails with 0, not -1.
+	r, _, e := posix_syscallPtr(socket_if_nametoindex_trampoline_addr, uintptr(unsafe.Pointer(p)), 0, 0)
+	if uint32(r) == 0 && e != 0 {
 		ts.errno = int(e)
 	}
 	return uint32(r)

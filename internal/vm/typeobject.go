@@ -1703,7 +1703,10 @@ func set_mro_error(ts *ThreadState, toMerge []*TupleObject, remain []int) {
 		var nameStr string
 		if !name.IsNULL() {
 			if PyUnicode_Check(name) {
-				nameStr = PyUnicode_AsUTF8(asStr(name))
+				var ok bool
+				if nameStr, ok = PyUnicode_AsUTF8AndCheck(ts, asStr(name)); !ok {
+					return
+				}
 			} else {
 				nameStr = "?"
 			}
