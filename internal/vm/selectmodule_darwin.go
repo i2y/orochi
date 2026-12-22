@@ -1112,6 +1112,10 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 
 	/* event list */
 	if maxevents != 0 {
+		if allocTooLarge(maxevents * int(unsafe.Sizeof(struct_kevent{}))) { // orochi: memlimit.go
+			PyErr_NoMemory(ts)
+			goto error
+		}
 		evl = make([]struct_kevent, maxevents) // PyMem_New(struct kevent, maxevents)
 	}
 
