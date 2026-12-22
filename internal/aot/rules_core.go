@@ -560,6 +560,13 @@ func passes(arg, p Type) bool {
 	return arg.Kind == p.Kind || p.Kind.IsAny() && arg.Kind.IsData()
 }
 
+// tested reports whether the code of a call tests that the argument, of type
+// arg, is one for the parameter, of type p (StopArgument): all that is known of
+// it is that it may be one.
+func tested(arg, p Type) bool {
+	return !passes(arg, p) && layouts[p.Kind].as != "" && (arg.Kind == KindObject || arg.Kind == KindOptional && arg.Elem.Kind == p.Kind)
+}
+
 // inferCallMath is the rule of the call of a function of math.
 func inferCallMath(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if st.typ(in.B).Kind != KindMathFunc {

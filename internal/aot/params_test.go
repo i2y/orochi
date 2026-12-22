@@ -239,12 +239,12 @@ func TestInferredParams(t *testing.T) {
 		{"list", "def f(xs):\n    return xs[0]\nf([1, 2])\n", "f(xs: list[int]) -> int"},
 		{"mutual-recursion", "def even(n):\n    return True if n == 0 else odd(n - 1)\ndef odd(n):\n    return False if n == 0 else even(n - 1)\neven(10)\n", "even(n: int) -> bool; odd(n: int) -> bool"},
 		{"only-each-other", "def f(n):\n    return g(n)\ndef g(n):\n    return f(n)\n", "f(n: object) -> never; g(n: object) -> never"},
-		{"call-with-an-unknown-from-compiled-code", "def g(x):\n    return x + 1\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f"},
+		{"call-with-an-unknown-from-compiled-code", "def g(x):\n    return x + 1\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f(y: object) -> int"},
 		// f does not compile, with its guess or without. What the others are
 		// called with follows from the guess all the same.
 		{"what-follows-from-a-guess-that-does-not-help", "class V:\n    def __init__(self, x):\n        self.x = x\ndef scale(v, k):\n    return V(v.x * k)\ndef f(t):\n    import os\n    return t\ndef g(v, t):\n    return scale(v, f(t))\ng(scale(V(1.5), 0.5), 2.5)\n",
 			"V.__init__(self: __main__:V, x: float) -> None; scale(v: __main__:V, k: float) -> __main__:V; f; g"},
-		{"any-object-does", "def g(x):\n    return x\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: object) -> object; f(y: object) -> object"},
+		{"call-with-an-unknown-of-a-function-for-any-object", "def g(x):\n    return x\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f(y: object) -> int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -100,12 +100,33 @@ func sameTypes(ts, us []Type) bool { return slices.EqualFunc(ts, us, Type.Equal)
 
 var callStops = []StopKind{StopCallee, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker}
 
+// takes reports whether a parameter of type p takes an argument of type arg,
+// perhaps after a test.
+func takes(arg, p Type) bool { return passes(arg, p) || tested(arg, p) }
+
+// testsArgument reports whether the call tests the type of an argument.
+func testsArgument(call *Call) bool {
+	for i, p := range call.Func.Params {
+		arg := i
+		if call.Params != nil {
+			if call.Params[i].Kind != SourceArg {
+				continue
+			}
+			arg = call.Params[i].Arg
+		}
+		if tested(call.Args[arg], p) {
+			return true
+		}
+	}
+	return false
+}
+
 // checkArgs reports whether the arguments of the call of a function fit the
 // parameters: each argument goes to one, and has a type that it takes.
 func checkArgs(t *testing.T, call *Call) bool {
 	t.Helper()
 	if call.Params == nil {
-		return slices.EqualFunc(call.Args, call.Func.Params, passes)
+		return slices.EqualFunc(call.Args, call.Func.Params, takes)
 	}
 	used := make([]int, len(call.Args))
 	made := 0
@@ -119,7 +140,7 @@ func checkArgs(t *testing.T, call *Call) bool {
 			}
 		case SourceArg:
 			used[s.Arg]++
-			if !passes(call.Args[s.Arg], p) {
+			if !takes(call.Args[s.Arg], p) {
 				t.Errorf("the argument %d is %s for the parameter %d: %s", s.Arg, call.Args[s.Arg], i, p)
 			}
 		case SourceRest, SourceKwRest:
@@ -254,6 +275,9 @@ func checkTyped(t *testing.T, f *Function) {
 				stops := callStops
 				if slices.ContainsFunc(ti.Call.Params, func(s ArgSource) bool { return s.Kind == SourceDefault || s.Kind == SourceKwDefault }) {
 					stops = slices.Insert(slices.Clone(callStops), 1, StopDefault)
+				}
+				if testsArgument(ti.Call) {
+					stops = slices.Insert(slices.Clone(stops), len(stops)-len(callStops)+1, StopArgument)
 				}
 				if !slices.Equal(ti.Stops, stops) {
 					t.Errorf("%s: %d: call stops %v, want %v", f.QualName, pc, ti.Stops, stops)

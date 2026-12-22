@@ -243,8 +243,8 @@ func (fg *funcGen) defaultOf(callee calledFunc, i int, kwonly bool) string {
 
 // callArgs writes what the arguments of the call at pc of callee need, and
 // returns the Go expressions of the parameters. It is after beforeCall, and
-// nothing of the call has happened: a default of another type than
-// the parameter's (StopDefault) stops before the call.
+// nothing of the call has happened: a default or an argument of another type
+// than the parameter's (StopDefault, StopArgument) stops before the call.
 func (fg *funcGen) callArgs(pc int, in bytecode.Instr, call *Call, callee calledFunc) ([]string, error) {
 	params := callee.gf.fn.Params
 	first := int(in.B) + 2
@@ -270,6 +270,8 @@ func (fg *funcGen) callArgs(pc int, in bytecode.Instr, call *Call, callee called
 		switch s.Kind {
 		case SourceArg:
 			switch t := fg.slot(pc, first+s.Arg).Type; {
+			case tested(t, p):
+				exprs[i] = fg.unbox(StopArgument, pc, p, fg.box(pc, first+s.Arg))
 			case !passes(t, p):
 				return nil, fmt.Errorf("argument %d is %s for a parameter %s", s.Arg, t, p)
 			case p.Kind.IsAny():

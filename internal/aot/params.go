@@ -214,7 +214,7 @@ func (a *analysis) called(c *candidate, args []Type) {
 		return // quiet: the types can still grow
 	}
 	for i, t := range args {
-		if !passes(t, c.params[i]) {
+		if !passes(t, c.params[i]) && !tested(t, c.params[i]) {
 			if c.other == nil {
 				c.other = make([]bool, len(c.params))
 			}

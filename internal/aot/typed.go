@@ -666,6 +666,10 @@ const (
 	// call has no argument has no default now, or one of another type than
 	// the parameter was compiled for. The interpreter makes the call.
 	StopDefault
+	// StopArgument (the same, before the call): an argument of which nothing
+	// is known is not of the type that the parameter was compiled for. The
+	// interpreter makes the call.
+	StopArgument
 	// StopCRecursion: an operation that the interpreter performs through a
 	// call that counts the C recursion (_Py_EnterRecursiveCallTstate) and
 	// raises RecursionError when too little of it is left. The C count of
@@ -897,6 +901,7 @@ var stopNames = [...]string{
 	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
 	StopDefault:          "default of another type",
+	StopArgument:         "argument of another type",
 	StopCRecursion:       "C recursion near the limit",
 	StopCallCache:        "call cache not the hit",
 	StopCallError:        "callee raised",

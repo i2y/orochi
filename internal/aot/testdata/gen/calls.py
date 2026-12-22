@@ -120,3 +120,33 @@ def loop_tries(n: int) -> int:
         except ZeroDivisionError:
             n -= 1
     return -n
+
+
+# Arguments of which nothing is known, for parameters with a type: the call
+# tests them, and the interpreter makes it for others.
+def any_int(a):
+    return inv(a)
+
+
+def any_two(a, b):
+    return norm(a, b), twice(b)
+
+
+def any_left(a, b: float):
+    x = b * 2.0
+    return x + norm(a, x)
+
+
+def maybe_int(a: int | None):
+    return quad(a)
+
+
+def any_items(xs: list):
+    n = 0
+    for x in xs:
+        n += twice(x)
+    return n
+
+
+def any_keyword(a, b):
+    return norm(y=b, x=a)
