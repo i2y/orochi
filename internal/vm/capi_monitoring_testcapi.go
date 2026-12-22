@@ -35,10 +35,14 @@ func capi_call_instrumentation(ts *ThreadState, state *PyMonitoringState, codeli
 		args = append(args, PyLong_FromLong(int64(offset)))
 	}
 	args = append(args, extra...)
+	pc := -1 // of a code object only, for the handler of the BRANCH event
+	if PyCode_Check(codelike) {
+		pc = branchAtOffset(asCode(codelike), offset)
+	}
 	for tools != 0 {
 		tool := bits.Len8(tools) - 1
 		tools ^= (1 << tool)
-		res := callOneMonitoring(ts, tool, event, args)
+		res := callOneMonitoring(ts, tool, event, pc, args)
 		if res == 0 {
 			/* Nothing to do */
 		} else if res < 0 {
