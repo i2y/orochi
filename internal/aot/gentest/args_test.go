@@ -312,6 +312,8 @@ calls = [
     ('grow', lambda: [mod.grow(n) for n in range(8, -1, -1)]),
     ('swap', lambda: mod.swap(5)),
     ('new_name', lambda: mod.new_name(3)),
+    ('imported', lambda: (mod.imported(2.5, 3), mod.imported(-1.0, 2))),
+    ('imported_floor', lambda: (mod.imported_floor(-2.5), mod.imported_floor(1e300))),
 ]
 
 def everything(when):
@@ -330,7 +332,7 @@ class I(int):
         return ('radd', other)
 
 names = ['LIMIT', 'EPS', 'SCALE', 'NEG', 'FLAG', 'NAME', 'TABLE', 'PAIR', 'NOTHING', 'counter', 'total', 'last', 'big', 'created',
-         'PI', 'tau']
+         'PI', 'tau', 'sqrt', 'down', 'm']
 saved = {n: getattr(mod, n) for n in names}
 for value in (7, 2**70, 0.5, False, None, 'text', [9, 8.5], (3,), I(4), 1j, print):
     for n in names:

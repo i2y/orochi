@@ -1132,6 +1132,9 @@ const (
 	GlobalClass
 	// GlobalVar: a variable, whose value the code tests where it reads it.
 	GlobalVar
+	// GlobalMathFunc: a function of math, bound by `from math import f` at the
+	// module level, the only binding of the name in the module.
+	GlobalMathFunc
 )
 
 func (k GlobalKind) String() string {
@@ -1148,6 +1151,8 @@ func (k GlobalKind) String() string {
 		return "class"
 	case GlobalVar:
 		return "variable"
+	case GlobalMathFunc:
+		return "function of math"
 	}
 	return fmt.Sprintf("GlobalKind(%d)", k)
 }
@@ -1164,7 +1169,8 @@ type Global struct {
 	// Module is the module of the program (GlobalModule only).
 	Module *ProgramModule
 	// Attrs are the functions of math that the function reads (GlobalMath),
-	// or the attributes of Module that it reads (GlobalModule), sorted.
+	// the one of math that it is (GlobalMathFunc), or the attributes of Module
+	// that it reads (GlobalModule), sorted.
 	Attrs []string
 	// AttrFuncs are the typed forms of the attributes of Module, parallel
 	// to Attrs (GlobalModule only). Each belongs to the Report of Module.

@@ -894,6 +894,12 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 		}
 		return Type{}, nil, a.reject(pc, ReasonGlobalRebound, "the global %s is not bound by its def", name)
 	}
+	if fn := mi.mathImport(name); fn != "" {
+		return Type{Kind: KindMathFunc, Name: fn}, &Global{Name: name, Kind: GlobalMathFunc, Attrs: []string{fn}}, nil
+	}
+	if name != "math" && mi.isMath(name) {
+		return Type{Kind: KindMathModule}, &Global{Name: name, Kind: GlobalMath}, nil
+	}
 	// A live import binding can refer to a function or module of the
 	// program. It must be the name's only binding. External imports are not
 	// resolved here: they fall through, so that plain `import math` keeps
@@ -937,6 +943,22 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 		return Type{}, nil, a.reject(pc, ReasonGlobal, "the global %s is a variable of the module, not an accepted function", name)
 	}
 	return Type{}, nil, a.reject(pc, ReasonGlobal, "the global %s is not an accepted function, math or a supported builtin", name)
+}
+
+// mathImport returns the function of math that `from math import f` binds to
+// name, whose only binding it is, or "".
+func (mi *moduleInfo) mathImport(name string) string {
+	bs := mi.imports[name]
+	if len(bs) != 1 || len(mi.writes[name]) != 1 || mi.otherWrites[name] || bs[0].kind != bindAttr || bs[0].module != "math" || mathFuncs[bs[0].attr] == nil {
+		return ""
+	}
+	return bs[0].attr
+}
+
+// isMath reports whether `import math as m` is the only binding of the name m.
+func (mi *moduleInfo) isMath(name string) bool {
+	bs := mi.imports[name]
+	return len(bs) == 1 && len(mi.writes[name]) == 1 && !mi.otherWrites[name] && bs[0].kind == bindModule && bs[0].module == "math"
 }
 
 func boolCount(b bool) int {

@@ -139,6 +139,9 @@ func (r *Report) Format(w io.Writer) {
 				if (g.Kind == GlobalMath || g.Kind == GlobalModule) && len(g.Attrs) > 0 {
 					names[i] += "." + strings.Join(g.Attrs, ",")
 				}
+				if g.Kind == GlobalMathFunc {
+					names[i] = "math." + g.Attrs[0]
+				}
 			}
 			fmt.Fprintf(w, "; reads %s", strings.Join(names, " "))
 		}

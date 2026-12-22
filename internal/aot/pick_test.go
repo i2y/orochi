@@ -1134,6 +1134,34 @@ def two_ways(n: int, x: float) -> int:
 	wantRaises(accepted(t, rep, "two_ways", "(n: int, x: float) -> int"), 55, 57)
 }
 
+// TestMathImports checks the names that import functions of math.
+func TestMathImports(t *testing.T) {
+	rep := mustPick(t, `import math as m
+from math import sqrt, floor as down
+
+def f(x: float) -> float:
+    return sqrt(x) + m.sin(x)
+
+def g(x: float) -> int:
+    return down(x)
+`)
+	f, g := accepted(t, rep, "f", "(x: float) -> float"), accepted(t, rep, "g", "(x: float) -> int")
+	if s := rep.String(); !strings.Contains(s, "reads m.sin math.sqrt;") || !strings.Contains(s, "reads math.floor;") {
+		t.Errorf("the report:\n%s", s)
+	}
+	for _, x := range []struct {
+		f    *Function
+		name string
+		attr string
+	}{{f, "sqrt", "sqrt"}, {g, "down", "floor"}} {
+		if !slices.ContainsFunc(x.f.Globals, func(g Global) bool {
+			return g.Name == x.name && g.Kind == GlobalMathFunc && slices.Equal(g.Attrs, []string{x.attr})
+		}) {
+			t.Errorf("%s: %s is not math.%s: %+v", x.f.Name, x.name, x.attr, x.f.Globals)
+		}
+	}
+}
+
 // TestAnyOperands checks the operations on values of which nothing is known.
 func TestAnyOperands(t *testing.T) {
 	rep := mustPick(t, `import math
@@ -1340,8 +1368,11 @@ func TestRejected(t *testing.T) {
 		{"math-other-module", "import cmath as math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 3},
 		{"math-not-imported", "def f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 2},
 		{"math-global-write", "import math\ndef g() -> None:\n    global math\n    math = None\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 6},
-		{"math-alias", "import math as m\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 3},
-		{"from-math", "from math import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 3},
+		{"math-alias-rebound", "import math as m\nm = None\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 4},
+		{"math-alias-other", "import cmath as m\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 3},
+		{"from-math-twice", "from math import sqrt\nfrom math import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 4},
+		{"from-math-other", "from math import perm\ndef f(x: int) -> int:\n    return perm(x)\n", "f", ReasonGlobal, 3},
+		{"from-cmath", "from cmath import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 3},
 		{"module-variable-of-two-types", "K = 3\nK = 'a'\ndef f(n: int) -> int:\n    return n * K\n", "f", ReasonOperandTypes, 4},
 		{"def-rebound", "def g(x: int) -> int:\n    return x\ng = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 5},
 		{"def-twice", "def g(x: int) -> int:\n    return x\ndef g(x: int) -> int:\n    return -x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 6},

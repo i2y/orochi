@@ -46,7 +46,7 @@ func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	switch g := ti.Global; {
 	case g == nil:
 		return fmt.Errorf("a global with no resolution")
-	case g.Kind != GlobalFunc && g.Kind != GlobalMath && g.Kind != GlobalModule && g.Kind != GlobalBuiltin && g.Kind != GlobalClass:
+	case g.Kind != GlobalFunc && g.Kind != GlobalMath && g.Kind != GlobalMathFunc && g.Kind != GlobalModule && g.Kind != GlobalBuiltin && g.Kind != GlobalClass:
 		return fmt.Errorf("the global %s of kind %s", g.Name, g.Kind)
 	case g.Kind == GlobalModule && (g.Module == nil || ti.Result.Kind != KindModule):
 		return fmt.Errorf("the global %s of a module with no module", g.Name)

@@ -358,7 +358,7 @@ func emitAnyJump(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		fg.anyTruth(pc, A)
 		return nil
 	}
-	truth, isT := "", func() {}
+	truth, isT := "", func() { fg.narrow(pc, slices.Concat(info.NextIs, info.TakenIs)) }
 	switch t := fg.slot(pc, A).Type; {
 	case t.Kind == KindOptional && (t.Elem.Kind.IsItem() || isSized(t.Elem.Kind)):
 		v, k := fg.box(pc, A), t.Elem.Kind
@@ -369,9 +369,6 @@ func emitAnyJump(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		truth = "ok && " + fg.truth(pc, A)
 		fg.expects = nil
 		isT = func() { fg.assign(A, k, x) }
-	case t.Kind == KindOptional && !t.Elem.Kind.IsAny():
-		truth = fg.anyTruth(pc, A)
-		isT = func() { fg.assign(A, t.Elem.Kind, fg.unbox(StopOperand, pc, *t.Elem, fg.box(pc, A))) }
 	default:
 		truth = fg.anyTruth(pc, A)
 	}

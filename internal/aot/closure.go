@@ -268,6 +268,8 @@ func (g *generator) staticVar(gf *genFunc, s static) (*globalVar, error) {
 			return nil, fmt.Errorf("%s is not a function of the program", strings.TrimSuffix(x.Name+"."+s.attr, "."))
 		}
 		return global("GlobalFunc", "Func: &"+callee.funcVar())
+	case x.Kind == GlobalMathFunc:
+		return global("GlobalMath", "Math: "+mathConst(x.Attrs[0]))
 	case x.Kind == GlobalMath || x.Kind == GlobalModule:
 		return global("GlobalModule")
 	case x.Kind == GlobalClass:
