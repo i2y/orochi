@@ -189,3 +189,89 @@ func TestReflectFollow(t *testing.T) {
 		}
 	}
 }
+
+// TestGetReferentsPrivateContainers checks that gc.get_referents gives the
+// items of the lists, dicts and sets that builtin objects keep for
+// themselves, and not the containers: a program that put another object into
+// one of them made the interpreter read that object as one of another type.
+// CPython gives the containers. The dict of a _thread._local is its __dict__.
+func TestGetReferentsPrivateContainers(t *testing.T) {
+	stdout, stderr, _ := runOrochi(`
+import _abc, _csv, _functools, _pickle, _sqlite3, _thread, asyncio, gc, io, itertools, re
+import xml.etree.ElementTree as E
+def f(*args, **kwargs): return args
+def show(o, *want):
+    refs = gc.get_referents(o)
+    private = [r for r in refs if type(r) in (list, dict, set, bytes)]
+    print(type(o).__name__, private, [any(r is w for r in refs) for w in want])
+class K: pass
+k = K()
+c = _functools._lru_cache_wrapper(f, 3, False, tuple); r = c(k); c(1)
+show(c, r, f)
+print([type(x).__name__ for x in gc.get_referents(c) if type(x).__name__ == '_lru_list_elem'])
+c = _functools._lru_cache_wrapper(f, None, False, tuple); r = c(k)
+show(c, r, f)
+c.k = k
+print([x for x in gc.get_referents(c) if type(x) is dict] == [c.__dict__])
+t = io.TextIOWrapper(io.BytesIO()); t.write('ab'); show(t); t.write('cd'); show(t)
+b = io.BytesIO(); b.write(b'abc'); show(b)
+t = E.TreeBuilder(); e = t.start('a', {}); d = t.start('b', {}); t.data('x'); t.data('y')
+show(t, e, d)
+c = _sqlite3.connect(':memory:', detect_types=1); c.execute('create table t(a blob, b integer)'); c.execute('insert into t values(zeroblob(3), 1)')
+b = c.blobopen('t', 'a', 1); show(c); show(c.execute('select * from t'), c)
+i = itertools.cycle([k, 1]); next(i); show(i, k)
+l = _thread._local(); l.x = 1; show(l)
+r = _csv.reader(['a,"b', 'c"']); next(r); show(r)
+show(re.compile('(?P<name>a)'))
+class A: pass
+data = _abc._abc_init(type('T', (), {'__abstractmethods__': frozenset()}))
+from abc import ABCMeta
+class B(metaclass=ABCMeta): pass
+B.register(int); isinstance(1, B); isinstance('', B); show(B._abc_impl)
+loop = asyncio.new_event_loop()
+fut = loop.create_future(); fut.add_done_callback(f); fut.add_done_callback(f); fut.add_done_callback(k.__init__)
+show(fut, loop, f)
+fut.cancel(); loop.close()
+class P(_pickle.Pickler):
+    def reducer_override(self, x):
+        if type(x) is K: show(self)
+        return NotImplemented
+p = P(io.BytesIO()); p.fast = True
+x = k
+for _ in range(60): x = [x]
+p.dump(x)
+`)
+	want := `_lru_cache_wrapper [] [True, True]
+[]
+_lru_cache_wrapper [] [True, True]
+True
+TextIOWrapper [] []
+TextIOWrapper [] []
+BytesIO [] []
+TreeBuilder [] [True, True]
+Connection [] []
+Cursor [] [True]
+cycle [] [True]
+_local [{'x': 1}] []
+reader [] []
+Pattern [] []
+_abc_data [] []
+Future [] [True, True]
+P [] []
+`
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%s", stdout, stderr)
+	}
+}
+
+// TestPrivateFields checks that the fields that gcPrivateFields names exist
+// and are Values.
+func TestPrivateFields(t *testing.T) {
+	for typ, names := range gcPrivateFields {
+		for _, name := range names {
+			if f, ok := typ.FieldByName(name); !ok || f.Type != gcReflectValueType {
+				t.Errorf("%v.%s is a %v", typ, name, f.Type)
+			}
+		}
+	}
+}

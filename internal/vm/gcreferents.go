@@ -16,12 +16,18 @@
 // names of a type or of a descriptor, say), the scan can return more. The
 // central types above are translated exactly so that the containers, the
 // instances of classes, functions, modules and types match CPython.
+//
+// orochi: a list, dict or set that a builtin object has made for itself
+// (gcPrivateFields) is not a referent, but its items are. CPython gives
+// the container, and a program that changes it can make the builtin take an
+// object for one of another type.
 
 package vm
 
 import (
 	"github.com/i2y/orochi/internal/bytecode"
 	"reflect"
+	"slices"
 	"unsafe"
 )
 
@@ -363,6 +369,16 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		for ; index <= deque.rightindex; index++ {
 			s.visit(deque.rightblock.data[index])
 		}
+	case typ == &lru_cache_type:
+		// lru_cache_tp_traverse, with the items of the cache (see
+		// gcPrivateFields): the keys and the results, not the links.
+		self := lru_cache_object_CAST(obj)
+		s.visitStaticHeapType(obj, typ)
+		s.visitItems(self.cache)
+		s.visit(self.func_)
+		s.visit(self.kwd_mark)
+		s.visit(self.cache_info_type)
+		visitPointer(s, self.dict)
 	case typ == &PyFrame_Type:
 		// frame_traverse, without f_overwritten_fast_locals (frame.go).
 		f := asFrame(obj)
@@ -444,14 +460,68 @@ var (
 
 // gcReflectFollow are the structs, other than those of Python objects, that
 // reflectScan enters through a pointer: parts of one object, which hold
-// nothing but its referents.
+// nothing but its referents. Files that not every build has add theirs.
 var gcReflectFollow = map[reflect.Type]bool{
 	reflect.TypeOf(ElementObjectExtra{}): true,
 	reflect.TypeOf(PyMemoTable{}):        true,
 	reflect.TypeOf(Pdata{}):              true,
 	reflect.TypeOf(mbErrorCallback{}):    true,
-	// Its state, of the connection, is not entered.
-	reflect.TypeOf(sqliteCallbackContext{}): true,
+}
+
+// gcPrivateFields are the fields of builtin objects that hold a list, a dict
+// or a set which the object has made for itself and which no attribute gives
+// to Python code: the functions of the object rely on the types and the
+// number of the items. The scan visits the items. The buffer of a BytesIO,
+// a bytes object that write() changes, is left out. Files that not every
+// build has add theirs.
+var gcPrivateFields = map[reflect.Type][]string{
+	reflect.TypeOf(_abc_data{}):         {"_abc_registry", "_abc_cache", "_abc_negative_cache"},
+	reflect.TypeOf(cycleobject{}):       {"saved"},
+	reflect.TypeOf(FutureObj{}):         {"FutCallbacks", "FutAwaitedBy"},
+	reflect.TypeOf(localobject{}):       {"localdicts", "thread_watchdogs"},
+	reflect.TypeOf(PatternObject{}):     {"groupindex"},
+	reflect.TypeOf(PicklerObject{}):     {"fastMemo"},
+	reflect.TypeOf(ReaderObj{}):         {"fields"},
+	reflect.TypeOf(TreeBuilderObject{}): {"data", "stack"},
+	reflect.TypeOf(UnpicklerObject{}):   {"memoDict"},
+}
+
+// visitItems visits the items of v, a container of gcPrivateFields, or v
+// itself when it is another object, such as the first of the items, which
+// some of the fields hold without a list.
+func (s *gcReferentScanner) visitItems(v Value) {
+	switch {
+	case v.IsNULL(), PyBytes_CheckExact(v):
+	case PyList_CheckExact(v):
+		for _, item := range asList(v).ObItem {
+			s.visit(item)
+		}
+	case PyDict_CheckExact(v):
+		d := asDict(v)
+		entries := DK_ENTRIES(d.maKeys)
+		for i := 0; i < d.maKeys.dkNentries; i++ {
+			e := &entries[i]
+			if e.meValue.IsNULL() {
+				continue
+			}
+			if Py_IS_TYPE(e.meValue, &lru_list_elem_type) {
+				link := lru_list_elem_CAST(e.meValue)
+				s.visit(link.key)
+				s.visit(link.result)
+				continue
+			}
+			s.visit(e.meKey)
+			s.visit(e.meValue)
+		}
+	case PySet_CheckExact(v):
+		pos := 0
+		var entry *setentry
+		for set_next(asSet(v), &pos, &entry) {
+			s.visit(entry.key)
+		}
+	default:
+		s.visit(v)
+	}
 }
 
 // gcReflectTraverse scans obj, laid out as typ's layout, for the object
@@ -483,6 +553,16 @@ func pythonObjectPointer(t reflect.Type, ptr unsafe.Pointer) (Value, bool) {
 	return NULL, false
 }
 
+// reflectedValue returns the Value that v is.
+func reflectedValue(v reflect.Value) Value {
+	of := v.FieldByName("O")
+	var o *Object
+	if !of.IsNil() {
+		o = (*Object)(unsafe.Pointer(of.Pointer()))
+	}
+	return Value{N: v.FieldByName("N").Uint(), O: o}
+}
+
 // reflectScan scans v for Python object references.
 func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 	if s.err != 0 || !v.IsValid() {
@@ -490,13 +570,7 @@ func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 	}
 	t := v.Type()
 	if t == gcReflectValueType {
-		n := v.FieldByName("N").Uint()
-		of := v.FieldByName("O")
-		var o *Object
-		if !of.IsNil() {
-			o = (*Object)(unsafe.Pointer(of.Pointer()))
-		}
-		s.visit(Value{N: n, O: o})
+		s.visit(reflectedValue(v))
 		return
 	}
 
@@ -508,9 +582,14 @@ func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 			// their type explicitly in gcTraverseObject.
 			return
 		}
+		private := gcPrivateFields[t]
 		for i := 0; i < v.NumField(); i++ {
 			field := t.Field(i)
 			if i == 0 && field.Type == gcReflectObjectType {
+				continue
+			}
+			if private != nil && slices.Contains(private, field.Name) {
+				s.visitItems(reflectedValue(v.Field(i)))
 				continue
 			}
 			s.reflectScan(v.Field(i))

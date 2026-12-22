@@ -40,6 +40,7 @@ package vm
 
 import (
 	"bytes"
+	"reflect"
 	"sync/atomic"
 	"unsafe"
 )
@@ -1459,6 +1460,7 @@ func bytesiobuf_releasebuffer(ts *ThreadState, op Value, view *Py_buffer) {
 var PyBytesIOBuffer_Type TypeObject
 
 func init() {
+	gcPrivateFields[reflect.TypeOf(bytesio{})] = []string{"buf"}
 	PyBytesIO_Type = TypeObject{
 		TpName:      "_io.BytesIO",
 		specSlots:   true,
