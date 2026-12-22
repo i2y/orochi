@@ -139,3 +139,41 @@ sys.settrace(None)
 print(seen)
 `)
 }
+
+// TestSysAuditSourceLine compares the audit event of reading the line of the
+// source that a SyntaxError shows from the file that the caller names, and
+// what a hook that refuses it hides.
+func TestSysAuditSourceLine(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, sys, tempfile
+events, refuse = [], False
+def hook(event, args):
+    if on and event in ('compile', 'open'):
+        events.append((event, args))
+        if refuse and event == 'open':
+            raise PermissionError('refused')
+on = False
+sys.addaudithook(hook)
+with tempfile.TemporaryDirectory() as d:
+    d = os.path.realpath(d)
+    name = os.path.join(d, 'text')
+    with open(name, 'wb') as f:
+        f.write(b'first line\nsecond \xc3\xa9\n')
+    os.mkdir(os.path.join(d, 'dir'))
+    latin = os.path.join(d, 'latin')
+    with open(latin, 'wb') as f:
+        f.write(b'# coding: latin-1\nsecond \xe9')
+    for refuse in False, True:
+        for path in name, latin, name + 'x', os.path.join(d, 'dir'), '/dev/null', 'a\0b', '<string>':
+            for source in 'a b', '\n(', '\n\n\n)':
+                events.clear()
+                on = True
+                try:
+                    compile(source, path, 'exec')
+                except (SyntaxError, ValueError) as e:
+                    on = False
+                    print(type(e).__name__, repr(str(e).replace(d, 'D')), ascii(getattr(e, 'text', None)))
+                on = False
+                print([(name, [a.replace(d, 'D') if isinstance(a, str) else a for a in args]) for name, args in events])
+`)
+}

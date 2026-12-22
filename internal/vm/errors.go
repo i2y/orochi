@@ -5,7 +5,7 @@ package vm
 
 import (
 	"bufio"
-	"bytes"
+	"io"
 	"os"
 
 	"github.com/i2y/orochi/internal/tokenizer"
@@ -548,17 +548,23 @@ func _PyErr_ProgramDecodedTextObject(ts *ThreadState, filename Value, lineno int
 		return NULL
 	}
 
-	data, err := sandboxReadFile(ts, asStr(filename).goString())
-	if err != nil {
+	fp, _ := Py_fopen(ts, filename, "rb")
+	if fp == nil {
+		PyErr_Clear(ts)
 		return NULL
 	}
+	defer fp.Close()
 	if encoding == "" {
-		encoding = tokenizer.FindEncodingFilename(bytes.NewReader(data), asStr(filename).goString(), newFrontEnd(ts))
+		encoding = tokenizer.FindEncodingFilename(fp, asStr(filename).goString(), newFrontEnd(ts))
 		if encoding == "" {
 			encoding = "utf-8"
 		}
+		/* Rewind */
+		if _, err := fp.Seek(0, io.SeekStart); err != nil {
+			return NULL
+		}
 	}
-	return err_programtext(ts, bufio.NewReader(bytes.NewReader(data)), lineno, encoding)
+	return err_programtext(ts, bufio.NewReader(fp), lineno, encoding)
 }
 
 // PyErr_ProgramTextObject returns line lineno of the file filename, or

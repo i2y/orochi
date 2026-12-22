@@ -30,8 +30,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/i2y/orochi/internal/tokenizer"
 )
@@ -687,12 +689,28 @@ var MAXPATHLEN = func() int {
 	return 4096
 }()
 
+// display_read_file returns the contents of the file filename, whose name in
+// the file system encoding is path, or ok false.
+//
+// orochi: it stands for io.open(filename, "rb") and the reads of the file,
+// and raises the audit event of io.open: a hook that refuses it hides the
+// source line.
+func display_read_file(ts *ThreadState, filename Value, path string) (result []byte, ok bool) {
+	if filename.IsNULL() ||
+		PySys_Audit(ts, "open", filename, PyUnicode_FromString("r"), MakeInt(int64(os.O_RDONLY|syscall.O_CLOEXEC))) < 0 {
+		PyErr_Clear(ts)
+		return nil, false
+	}
+	result, err := sandboxReadFile(ts, path)
+	return result, err == nil
+}
+
 // _Py_FindSourceFile looks for the file named by the last component of
 // filename in the directories of sys.path, and returns its contents, or
 // ok false.
 //
-// orochi: it returns the bytes of the file, which os.ReadFile reads,
-// where CPython returns the file opened with io.open(namebuf, "rb"): see
+// orochi: it returns the bytes of the file (display_read_file), where
+// CPython returns the file opened with io.open(namebuf, "rb"): see
 // display_source_line.
 func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int) (result []byte, ok bool) {
 	var npath int
@@ -751,8 +769,8 @@ func _Py_FindSourceFile(ts *ThreadState, filename Value, namelen int) (result []
 		}
 		namebuf += tail
 
-		binary, err := sandboxReadFile(ts, namebuf)
-		if err == nil {
+		// io.open(namebuf, "rb")
+		if binary, ok := display_read_file(ts, PyUnicode_DecodeFSDefaultAndSize(ts, namebuf), namebuf); ok {
 			return binary, true
 		}
 	}
@@ -822,9 +840,7 @@ func display_source_line(ts *ThreadState, f, filename Value, lineno int, indent 
 	if filebytes := PyUnicode_EncodeFSDefault(ts, filename); filebytes.IsNULL() {
 		PyErr_Clear(ts)
 	} else {
-		var err error
-		binary, err = sandboxReadFile(ts, PyBytes_AS_STRING(filebytes))
-		ok = err == nil
+		binary, ok = display_read_file(ts, filename, PyBytes_AS_STRING(filebytes))
 	}
 	if !ok {
 		binary, ok = _Py_FindSourceFile(ts, filename, MAXPATHLEN+1)
