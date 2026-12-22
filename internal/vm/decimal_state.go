@@ -86,6 +86,7 @@ func makeDecimalState(ts *ThreadState) *decimalState {
 		return nil
 	}
 	if !PyType_Check(sigdict) {
+		PyErr_Format(ts, PyExc_TypeError, "SignalDict must be a type, not %.200s", Py_TYPE(sigdict).TpName)
 		return nil
 	}
 	state.signalDictType = asType(sigdict)
@@ -95,12 +96,21 @@ func makeDecimalState(ts *ThreadState) *decimalState {
 	if collections.IsNULL() {
 		return nil
 	}
-	nt := PyObject_CallMethodObjArgs(ts, collections, PyUnicode_FromString("namedtuple"),
+	namedtuple := PyObject_GetAttrString(ts, collections, "namedtuple")
+	if namedtuple.IsNULL() {
+		return nil
+	}
+	if !PyCallable_Check(namedtuple) { // PyObject_CallMethod's error
+		PyErr_Format(ts, PyExc_TypeError, "attribute of type '%.200s' is not callable", Py_TYPE(namedtuple).TpName)
+		return nil
+	}
+	nt := PyObject_CallFunctionObjArgs(ts, namedtuple,
 		PyUnicode_FromString("DecimalTuple"), PyUnicode_FromString("sign digits exponent"))
 	if nt.IsNULL() {
 		return nil
 	}
 	if !PyType_Check(nt) {
+		PyErr_Format(ts, PyExc_TypeError, "collections.namedtuple() must return a type, not %.200s", Py_TYPE(nt).TpName)
 		return nil
 	}
 	state.decimalTuple = asType(nt)

@@ -152,6 +152,12 @@ func signaldictSetitem(ts *ThreadState, self, key, value Value) int {
 	if x < 0 {
 		return -1
 	}
+	if sd.flags == nil {
+		// orochi: the value's __bool__ called __init__ of the dict, which
+		// drops the flags. C dereferences NULL.
+		PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
+		return -1
+	}
 	if x == 1 {
 		*sd.flags |= flag
 	} else {
@@ -212,6 +218,12 @@ func signaldictRichcompare(ts *ThreadState, v, w Value, op int) Value {
 				PyErr_Clear(ts)
 				return Py_NotImplemented
 			}
+			return NULL
+		}
+		if sv.flags == nil {
+			// orochi: a value's __bool__ called __init__ of the dict: see
+			// signaldictSetitem.
+			PyErr_SetString(ts, PyExc_ValueError, invalidSignaldictErrorMsg)
 			return NULL
 		}
 		eq = *sv.flags == flags
