@@ -442,3 +442,80 @@ func TestMemoryviewExportScanGoHeldExport(t *testing.T) {
 		t.Errorf("after the Go release: %s", formatExceptionForPanic(ts))
 	}
 }
+
+// TestMemoryviewExportScanStaleOutput resizes a buffer in a call whose result
+// goes to a register that has the memory of a temporary of the previous call,
+// which held a view: nothing refers to that view any more.
+func TestMemoryviewExportScanStaleOutput(t *testing.T) {
+	checkSameAsCPython(t, `import array, io
+
+def view(x):
+    return x.getbuffer() if isinstance(x, io.BytesIO) else memoryview(x)
+
+def dropped(x):
+    view(x)
+    return 1
+
+def popped(x):
+    d = {'a': view(x), 'b': 1}
+    d.popitem()
+    d.pop('a')
+    return d
+
+def unpacked(x):
+    a, *b = view(x)[:3], 1
+    del a, b
+
+def caught(x):
+    try:
+        view(x)[100]
+    except IndexError:
+        return 1
+
+def sorted_(x):
+    sorted([view(x)], key=len)
+
+def closed(x):
+    v = view(x)
+    def f():
+        return v
+    del v
+    return f
+
+def generator(x):
+    def g():
+        for i in view(x):
+            yield i
+            break
+        yield 2
+    i = g()
+    next(i)
+    next(i)
+    return i
+
+def resize(x):
+    try:
+        if isinstance(x, io.BytesIO):
+            x.seek(0, 2)
+            x.write(b'12345678')
+        elif isinstance(x, array.array):
+            x.extend(x[:1])
+        else:
+            x.append(1)
+        return 'resized'
+    except BufferError as e:
+        return 'BufferError', str(e)
+
+for f in dropped, popped, unpacked, caught, sorted_, closed, generator:
+    for x in bytearray(b'abcdefgh'), array.array('B', b'abcdefgh'), io.BytesIO(b'abcdefgh'):
+        kept = f(x)
+        print(f.__name__, type(x).__name__, resize(x))
+
+# An argument and a temporary that the call uses still count.
+def hold(v, x):
+    return resize(x)
+for x in bytearray(b'abcdefgh'), array.array('B', b'abcdefgh'), io.BytesIO(b'abcdefgh'):
+    print(hold(view(x), x), [view(x), resize(x)][1], (lambda *a: a[1])(view(x), resize(x)))
+    print(resize(x))
+`)
+}

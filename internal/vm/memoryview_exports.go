@@ -512,16 +512,10 @@ func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_coun
 		}
 	}
 
-	liveIn := code.liveInRegisters()
-	pc := frame.instrPtr
-	if pc >= 0 && pc < len(liveIn) {
-		live := liveIn[pc]
-		for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
-			word := uint(r) / 64
-			if int(word) < len(live) && live[word]&(uint64(1)<<(uint(r)%64)) != 0 &&
-				memoryview_scan_value(frame.localsplus[r], counters, l) {
-				return true
-			}
+	liveness := code.liveness()
+	for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
+		if liveness.frameRegisterHeld(frame.instrPtr, r) && memoryview_scan_value(frame.localsplus[r], counters, l) {
+			return true
 		}
 	}
 

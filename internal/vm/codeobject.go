@@ -114,11 +114,11 @@ type PyCodeObject struct {
 	// orochi: coLiveIn is the per-instruction register liveness of
 	// bytecode.LiveInRegisters, computed once on first use
 	// (frame_liveness.go) because the export conflict scan reads it.
-	// coLiveInOnce makes the lazy computation safe when threads race:
-	// the scan of one thread reads another thread's code objects while
-	// that thread may be computing its own.
-	coLiveIn     [][]uint64
-	coLiveInOnce sync.Once
+	// The pointer and the Once in what it points to make the lazy
+	// computation safe when threads race: the scan of one thread reads
+	// another thread's code objects while that thread may be computing its
+	// own.
+	coLiveIn atomic.Pointer[codeLiveIn]
 
 	// codeStress is the framestress build's state of the code object,
 	// which is empty in a normal build (framestress_off.go).
