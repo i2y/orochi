@@ -1397,3 +1397,97 @@ func TestBuiltinPrintNoArgs(t *testing.T) {
 		t.Errorf("print() wrote %q, want a newline", got)
 	}
 }
+
+// compile() with PyCF_ALLOW_TOP_LEVEL_AWAIT makes the code of a coroutine of a
+// module that awaits, as python -m asyncio runs what is typed.
+func TestCompileTopLevelAwaitSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast, asyncio, inspect, re, sys, types
+F = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+def show(v):
+    return re.sub(' at 0x[0-9a-f]+', '', repr(v))
+sys.displayhook = lambda v: print('shown', show(v))
+
+async def f(x=5):
+    await asyncio.sleep(0)
+    return x
+async def agen(n):
+    for i in range(n):
+        yield i
+class CM:
+    async def __aenter__(self): print('enter'); return self
+    async def __aexit__(self, *exc): print('exit', exc[0])
+
+def run(src, mode, flags=F, how='eval'):
+    ns = {'f': f, 'agen': agen, 'CM': CM}
+    try:
+        code = compile(src, '<top>', mode, flags)
+        r = eval(code, ns) if how == 'eval' else types.FunctionType(code, ns)()
+        print(mode, hex(code.co_flags), type(r).__name__, end=' ')
+        if inspect.iscoroutine(r):
+            r = asyncio.run(r)
+        print(show(r), {k: v for k, v in ns.items() if k in 'abxy'})
+    except BaseException as e:
+        print(mode, type(e).__name__, e, getattr(e, 'text', None))
+
+for src in ('await f()', 'f', '[await f(i) for i in range(2)]', '[i async for i in agen(3)]',
+            '{i: await f(i) async for i in agen(2)}', '(i async for i in agen(3))',
+            'await f(await f(2)) + 1', 'lambda: await f()', 'yield 1'):
+    for mode in ('eval', 'exec', 'single'):
+        run(src, mode)
+        run(src, mode, how='call')
+    run(src, 'eval', 0)
+for src in ('a = await f()', 'async for x in agen(3): y = x', 'async with CM() as c: b = 1; await f()',
+            'async with CM(): 1/0', 'assert not await f(0); a = 1', 'def g(): await f()',
+            'class C: await f()', 'if 0: await f()\na = 1', 'raise StopIteration(3)',
+            'await f(); raise StopIteration(3)', 'return await f()',
+            'import asyncio\nx = await asyncio.gather(f(1), f(2))', 'x: int = await f()',
+            'async def h(): yield 1\na = [i async for i in h()]', 'try:\n  await f()\nfinally:\n  a = 2'):
+    run(src, 'exec')
+    run(src, 'exec', how='call')
+    run(src, 'exec', 0)
+`)
+}
+
+// TestTopLevelAwait covers await in code compiled with
+// PyCF_ALLOW_TOP_LEVEL_AWAIT, and the errors of await and yield in every place
+// where they are not allowed.
+func TestTopLevelAwait(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast, types
+f = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
+samples = [
+    'a = await sleep(0, result=1)', 'await x', 'a = [await sleep(0, x) async for x in arange(2)][1]',
+    'a = [await sleep(0, 1) for _ in [0]][0]', 'a = {await sleep(0, 1) for _ in [0]}.pop()',
+    'a = {0: await sleep(0, 1) for _ in [0]}[0]', 'a = (lambda x=[await sleep(0, 1) for _ in [0]]: x)()[0]',
+    'a = await sleep(0, 1) if await sleep(0, 1) else 0', 'x: int = await sleep(0, 3); a = x',
+    'assert not await sleep(0); a = 1', 'async for x in arange(3): a = x', 'def f(): await x',
+    'async def f(): return await x\na = f', 'class A: await x', 'class A:\n  a = [await x for y in z]',
+    'def f(): [await x for y in z]', 'lambda: await x', 'a = (await sleep(0, i) for i in (1, 2))',
+    'def f(a=await sleep(0, 5)): return a\na = f()', '@(await sleep(0, lambda f: 6))\ndef a(): pass',
+    'yield 1', 'yield from x', 'async def f(): yield from x', 'await x; yield 1',
+]
+async def sleep(delay, result=None): return result
+async def arange(n):
+    for i in range(n): yield i
+for flags in (0, f):
+    for mode in ('exec', 'single', 'eval'):
+        for s in samples:
+            for tree in (0, ast.PyCF_ONLY_AST):
+                try:
+                    c = compile(s, '?', mode, flags=flags | tree)
+                    if tree:
+                        c = compile(c, '?', mode, flags=flags)
+                except SyntaxError as e:
+                    print(flags, mode, s.encode(), e, e.offset, e.end_offset)
+                    continue
+                ns = {'sleep': sleep, 'arange': arange}
+                try:
+                    r = eval(c, ns)
+                    if isinstance(r, types.CoroutineType): r.send(None)
+                except StopIteration: pass
+                except NameError as e: print(e)
+                a = ns.get('a')
+                print(flags, mode, s.encode(), c.co_flags, a if isinstance(a, (int, list)) else type(a))
+`)
+}
