@@ -384,26 +384,34 @@ done:
 	return ret
 }
 
+// embeddedProgramSource returns the contents of the file of the program of
+// an orochi-compile binary at the path name, or false when name is no path
+// of such a file.
+func embeddedProgramSource(ts *ThreadState, name string) ([]byte, bool) {
+	config := &ts.interp.config.PyConfig
+	if config.EmbeddedProgram == nil {
+		return nil, false
+	}
+	root := embeddedProgramRootIn(config, name)
+	if root == "" || name == root {
+		return nil, false
+	}
+	data, err := fs.ReadFile(config.EmbeddedProgram, filepath.ToSlash(name[len(root)+1:]))
+	return data, err == nil
+}
+
 // embeddedProgramOpenCode returns a stream of the file of the program at
 // path, a str, or NULL without an exception when there is none:
 // PyFile_OpenCodeObject opens the program's files with it, so that
 // runpy.run_path runs the entry script in a process that the spawn method
 // of multiprocessing started.
 func embeddedProgramOpenCode(ts *ThreadState, path Value) Value {
-	config := &ts.interp.config.PyConfig
-	if config.EmbeddedProgram == nil {
-		return NULL
-	}
 	name, ok := PyUnicode_AsGoString(path)
 	if !ok {
 		return NULL
 	}
-	root := embeddedProgramRootIn(config, name)
-	if root == "" || name == root {
-		return NULL
-	}
-	data, err := fs.ReadFile(config.EmbeddedProgram, filepath.ToSlash(name[len(root)+1:]))
-	if err != nil {
+	data, ok := embeddedProgramSource(ts, name)
+	if !ok {
 		return NULL
 	}
 	bytesIO := PyImport_ImportModuleAttrString(ts, "_io", "BytesIO")

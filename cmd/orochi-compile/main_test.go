@@ -391,6 +391,7 @@ func TestBinary(t *testing.T) {
 	repo := repoRoot(t)
 	root := tempDir(t)
 	src := copyProgram(t, root, "src")
+	writeFile(t, src, "brk.py", "x = 1\nreturn x\n")
 	bin := filepath.Join(root, "bin")
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -402,8 +403,8 @@ func TestBinary(t *testing.T) {
 		t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
 	}
 	t.Logf("orochi-compile -o:\n%s", stderr.String())
-	if !strings.Contains(stderr.String(), "orochi-compile: embedded 16 .py files under "+src+", 5481 bytes") {
-		t.Errorf("orochi-compile did not embed the 16 files of the corpus:\n%s", stderr.String())
+	if !strings.Contains(stderr.String(), "orochi-compile: embedded 17 .py files under "+src+", 5496 bytes") {
+		t.Errorf("orochi-compile did not embed the 17 files of the corpus:\n%s", stderr.String())
 	}
 	checkNoBuildPaths(t, app, repo, root)
 	checkProfile(t, app)
@@ -679,6 +680,10 @@ print('calls', twice(21), by_from(3, 4), by_alias(1, 2), by_attr(3.0, 4.0), by_d
       raises_across(7, 2))
 print(inspect.getsource(raises_across), end='')
 print(inspect.getsource(arith.idiv), end='')
+try:
+    import brk
+except SyntaxError as e:
+    print(e.text, e.lineno, e.offset, e.end_offset)
 sys.stdout.flush()
 `
 
