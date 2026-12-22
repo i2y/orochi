@@ -150,6 +150,11 @@ func (r *sandboxNetRule) matchName(name string) bool {
 	if r.host == "" {
 		return false
 	}
+	if strings.ContainsAny(name, ":%") {
+		// An IPv6 address whose zone ends as the entry does: a resolver may
+		// take it although netip.ParseAddr does not.
+		return false
+	}
 	if r.wild {
 		return strings.HasSuffix(name, r.host) && len(name) > len(r.host)
 	}
