@@ -285,6 +285,12 @@ func super_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 		return PyObject_CallFunctionObjArgs(ts, typeValue(Py_TYPE(self)), typeOrNone(su.typ), obj)
 	}
 	// Inline the common case
+	if su.typ == nil {
+		// orochi: super.__new__(super) without __init__, where C reads
+		// through a null pointer.
+		PyErr_SetString(ts, PyExc_RuntimeError, "super.__get__(): the super object is not initialized")
+		return NULL
+	}
 	objType := supercheck(ts, su.typ, obj)
 	if objType == nil {
 		return NULL
