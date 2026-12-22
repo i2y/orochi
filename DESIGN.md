@@ -721,6 +721,33 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
 - Nowhere else: an object's `tp_finalize` runs at most once (`gc.is_finalized(obj)` is true
   after it; the flag is a weak-keyed set, as `Object` has no header bits), and an object that
   its finalizer resurrects is not finalized again when it dies a second time.
+
+Memory that waits for finalizers (`internal/vm/finalize_unwind.go`): Go frees an object with a
+finalizer, and all that it refers to, only after the finalizer has run, so a payload under `k` such
+objects that refer to each other survives `k` collections. If it is the share `f` of what the
+program allocates, and the heap may grow by `g` (GOGC / 100) times its live part between
+collections, the live heap multiplies with each collection when `f*g*k > 1`: with GOGC=500 one
+object with a `__del__` and a large attribute is enough, and so are the streams of asyncio over TLS.
+So when the finalizers that a collection queued have run and the live heap is 64 MB or more and
+twice the base (what the last unwinding left, or the smaller heap that a collection found since),
+orochi starts the next collection at once, and goes on as long as a collection still finds objects
+that are older than the start (50 times at most, as `gc.collect()`). The program goes on meanwhile,
+unless it makes garbage faster than these collections free it: then the thread waits for one with
+the GIL, and signals, other threads and the end of a `Run` have their turn before the next.
+
+A program pays about `k + 1` markings each time its live heap doubles, and nothing when its
+collections queue no finalizers. Two rules keep it so when the heap is in use and not garbage. An
+object that the program drops during the unwinding looks like part of a chain, so after 8
+collections that made the heap less than a quarter smaller, it goes on only while each finds many
+objects (a quarter of what the collection before the unwinding found). And after an unwinding that
+freed less than an eighth of the heap, no other one starts for 50 times as long as it took, unless
+the heap gets a quarter larger than what it left.
+
+An embedded interpreter does the same, one unwinding at a time for all interpreters of the process.
+It goes on when the interpreters whose finalizers a collection queued have run them, or without
+those that have run none for 100 ms, whose garbage then does not count in the base. The host's GOGC
+is never changed.
+
 Registered: instances of a class that defines `__del__` (a type's `tp_finalize` is
 `slot_tp_finalize`; the instance is registered when it is made, so a `__del__` added to a
 class later does not apply to instances that already exist); io objects (FileIO, Buffered*,

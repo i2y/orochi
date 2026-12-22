@@ -72,6 +72,9 @@
 //     (`C.__del__ = f`) is not registered, so its finalizer never runs.
 //   - Futures and tasks of asyncio (FutureObj_finalize, TaskObj_finalize)
 //     are not registered.
+//
+// What bounds the memory that dead objects hold until their finalizers have run
+// is in finalize_unwind.go.
 
 package vm
 
@@ -161,6 +164,9 @@ type finQueued struct {
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
+	// unwound is set, with the highest seq, for the note that a collection of
+	// an unwinding has queued what it found (unwindRun.collect).
+	unwound *unwindRound
 }
 
 // finalizerState is the state of the finalizers of an interpreter
@@ -211,6 +217,17 @@ type finalizerState struct {
 	// (finalizerReleaseRegistered) that their objects' cleanups have not
 	// queued yet. A cleanup may decrement it on a goroutine of Go's.
 	releases atomic.Int64
+
+	// unwind is the last unwinding during which a finalizer ran, and unwindSeq
+	// the number of the newest object when that began (finalize_unwind.go).
+	unwind    *unwindRun
+	unwindSeq uint64
+	// unwindRan counts the finalizers that ran during unwindings. Goroutines of
+	// Go's read it.
+	unwindRan atomic.Uint64
+	// unwindDue is set when a finalizer has run since the queue was last
+	// empty: runFinalizerQueue can return before it is.
+	unwindDue bool
 }
 
 // objectSet is a set of objects that does not keep them alive (the keys are
@@ -460,6 +477,7 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 		return
 	}
 	interp.fin.enqueue(interp, finQueued{o: o, seq: seq})
+	unwindQueued(interp)
 }
 
 // finalizerEnqueueAction queues action to run with the GIL on a thread of
@@ -533,7 +551,8 @@ func runFinalizerQueue(ts *ThreadState, yield bool) int {
 
 // runQueue calls the finalizers of the queue, one after the other, until
 // none is left, or with yield until a signal has arrived whose handler ts is
-// to run. A thread that needs one done meanwhile takes from the same batch.
+// to run or ts has waited for a collection (unwindNext). A thread that needs one
+// done meanwhile takes from the same batch.
 func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
 	for {
@@ -549,6 +568,10 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		if len(fs.batch) == 0 {
 			fs.batch = nil
 			fs.mu.Unlock()
+			if fs.unwindDue {
+				fs.unwindDue = false
+				fs.unwindIfGrown(ts)
+			}
 			return n
 		}
 		q := fs.batch[0]
@@ -556,6 +579,17 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		fs.batch = fs.batch[1:]
 		fs.nqueued.Add(-1)
 		fs.mu.Unlock()
+		if q.unwound != nil {
+			if fs.unwindNext(ts, q.unwound) && yield {
+				// The thread has waited with the GIL: other threads, a signal
+				// and the end of a Run have their turn first.
+				if fs.finalizerQueueLen() != 0 {
+					_Py_ScheduleGC(ts)
+				}
+				return n
+			}
+			continue
+		}
 		q.run(ts)
 		n++
 	}
@@ -591,7 +625,7 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 // native reports whether the finalizer of q runs no Python code: a release
 // of a handle, a socket, or a file object of C all the way down.
 func (q *finQueued) native() bool {
-	return q.action != nil || nativeFinalizer(q.o)
+	return q.unwound == nil && (q.action != nil || nativeFinalizer(q.o))
 }
 
 // finalizerCall is a finalizer that a thread runs: its object (nil for a
@@ -619,6 +653,7 @@ func (q *finQueued) run(ts *ThreadState) {
 	if q.action != nil {
 		q.action(ts)
 	} else {
+		fs.unwindFinalized(q.seq)
 		finalizeObject(ts, Value{O: q.o})
 	}
 }

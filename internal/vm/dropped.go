@@ -312,7 +312,11 @@ func (fs *finalizerState) runQueued(ts *ThreadState) int {
 	if ts.finalizers > 0 || ts.rawFile > 0 || signalHandlersPending(ts) {
 		return fs.runQueueNative(ts)
 	}
-	return fs.runQueue(ts, true)
+	n := fs.runQueue(ts, true)
+	for fs.finalizerQueueLen() != 0 && !signalHandlersPending(ts) {
+		n += fs.runQueue(ts, true) // it has waited for a collection (unwindNext)
+	}
+	return n
 }
 
 // settleQueue runs the finalizers that are queued before a call that looks
