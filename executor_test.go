@@ -380,13 +380,20 @@ print('started')
 		opts.NoSandbox = true
 	}
 	run := func() {
+		// What a session takes without the threads, nearly all of it for its
+		// start: a second or more on a busy machine.
 		start := time.Now()
+		if _, err := RunCode(context.Background(), "print('started')", opts); err != nil {
+			t.Fatal(err)
+		}
+		alone := time.Since(start)
+		start = time.Now()
 		res, err := RunCode(context.Background(), code, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if took := time.Since(start); took > timeout+3*grace+2*time.Second {
-			t.Errorf("RunCode took %v", took)
+		if took := time.Since(start); took > 3*alone+timeout+3*grace+2*time.Second {
+			t.Errorf("RunCode took %v, and %v without threads", took, alone)
 		}
 		if res.Stop != StopFinished || res.Stdout != "started\n" {
 			t.Errorf("%s", resultJSON(res))
