@@ -35,7 +35,8 @@
 // The finalization of the main interpreter ends the interpreters that are
 // left, whether a daemon thread has a session in them or not, and waits for
 // those that another thread makes or ends (interp_next_to_finalize), unless
-// the context of the finalization is done (cancel.go).
+// the context of the finalization is done (cancel.go) or a memory fault ends the
+// run (runtime_end.go).
 
 package vm
 
@@ -214,6 +215,12 @@ func interp_next_to_finalize(final_tstate *ThreadState) *Interpreter {
 			return nil
 		}
 		if c := final_tstate.cancel; c != nil && c.stage.Load() != cancelNone {
+			return nil
+		}
+		if run_has_ended(final_tstate) {
+			// The other threads have ended with the run, perhaps before
+			// they were done; the caller ends when it wants the GIL
+			// (runtime_end.go).
 			return nil
 		}
 		time.Sleep(pause)
