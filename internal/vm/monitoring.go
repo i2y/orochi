@@ -621,7 +621,7 @@ func callOneMonitoring(ts *ThreadState, tool, event int, args []Value) int {
 		ts.whatEvent = oldWhat
 		return 0
 	}
-	res := vectorcallStack(ts, callable, args, nil)
+	res := PyObject_Vectorcall(ts, callable, args, nil)
 	ts.tracing--
 	ts.whatEvent = oldWhat
 	if res.IsNULL() {
@@ -645,17 +645,35 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 	if tools == 0 {
 		return 0
 	}
-	var args []Value
-	if event == PY_MONITORING_EVENT_LINE {
-		args = make([]Value, 1, 2)
-		args[0] = co.value()
-		args = append(args, eventArgs...)
-	} else {
-		args = make([]Value, 2, 2+len(eventArgs))
-		args[0] = co.value()
-		args[1] = monitoringOffset(pc)
-		args = append(args, eventArgs...)
+	// The arguments are in an array of the thread: a callee does not keep them
+	// (call.go). An event of a callback (under sys.call_tracing) finds the
+	// array in use, and makes one of its own.
+	buf := ts.monitoringArgs
+	ts.monitoringArgs = nil
+	if buf == nil {
+		buf = new([monitoringMaxArgs]Value)
 	}
+	buf[0] = co.value()
+	n := 1
+	if event != PY_MONITORING_EVENT_LINE {
+		buf[1] = monitoringOffset(pc)
+		n = 2
+	}
+	n += copy(buf[n:], eventArgs)
+	args := buf[:n:n]
+	res := monitoringCallTools(ts, frame, co, event, pc, tools, args)
+	clear(args)
+	ts.monitoringArgs = buf
+	return res
+}
+
+// monitoringMaxArgs is the largest number of arguments of a callback: the
+// code object, the offset, the callable and its first argument.
+const monitoringMaxArgs = 4
+
+// monitoringCallTools calls the callbacks of the tools, from the highest.
+func monitoringCallTools(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeObject, event, pc int, tools uint8,
+	args []Value) int {
 	oldFrame := ts.whatFrame
 	ts.whatFrame = frame
 	defer func() { ts.whatFrame = oldFrame }()

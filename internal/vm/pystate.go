@@ -510,6 +510,10 @@ type ThreadState struct {
 	// has seen, the lines it fired (monitoring.go).
 	monLinesFired map[*_PyInterpreterFrame]map[int32]struct{}
 
+	// monitoringArgs is the array for the arguments of a callback, nil while
+	// one runs (monitoringFire).
+	monitoringArgs *[monitoringMaxArgs]Value
+
 	// embeddedPyc is the pyc file of the embedded standard library that
 	// _embedded_read returned last on this thread (embedded_stdlib.go).
 	embeddedPyc embeddedPycRead
