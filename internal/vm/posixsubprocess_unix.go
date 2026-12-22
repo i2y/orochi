@@ -139,7 +139,13 @@ func _PySequence_BytesToCharpArray(ts *ThreadState, self Value) ([]*byte, bool) 
 	if argc < 0 {
 		return nil, false
 	}
-	array := make([]*byte, argc+1)
+	if argc > (math.MaxInt-8)/8 {
+		PyErr_NoMemory(ts)
+		return nil, false
+	}
+	// orochi: the array grows with the items, as a length may be much more
+	// than the items there are.
+	array := make([]*byte, 0, min(argc, 1024)+1)
 	for i := 0; i < argc; i++ {
 		item := PySequence_GetItem(ts, self, i)
 		if item.IsNULL() {
@@ -149,9 +155,9 @@ func _PySequence_BytesToCharpArray(ts *ThreadState, self Value) ([]*byte, bool) 
 		if PyBytes_AsStringAndSize(ts, item, &data, nil) < 0 {
 			return nil, false
 		}
-		array[i] = posixsubprocess_nul(data)
+		array = append(array, posixsubprocess_nul(data))
 	}
-	return array, true
+	return append(array, nil), true
 }
 
 // convert_fds_to_keep_to_c converts the Python pass_fds tuple to ints.

@@ -108,6 +108,27 @@ func TestPosixsubprocessDifferential(t *testing.T) {
 	checkSameAsCPython(t, subprocessTestProgram(cpython(t)))
 }
 
+// TestPosixsubprocessLongSequence checks fork_exec with a sequence whose
+// length is more than the items that it has.
+func TestPosixsubprocessLongSequence(t *testing.T) {
+	checkSameAsCPython(t, `import _posixsubprocess, sys
+class Z:
+    def __init__(self, n):
+        self.n = n
+    def __len__(self):
+        return self.n
+    def __getitem__(self, i):
+        raise IndexError('no items')
+for n in sys.maxsize, 2**60, 2**60 - 1, 2**22, 1:
+    for execs, env in (Z(n), None), ([b'1'], Z(n)):
+        try:
+            _posixsubprocess.fork_exec([b'x'], execs, True, (1, 2), None, env, 7, 8, 9, 10, 11, 12, 13, 14,
+                                       True, True, 17, None, None, None, 21, None)
+        except Exception as e:
+            print(type(e).__name__, e)
+`)
+}
+
 // TestPosixsubprocessPreexecRejected documents orochi's necessary
 // deviation: a Python preexec_fn cannot run between fork and exec in a
 // child of the multithreaded Go runtime, so it is rejected before forking
