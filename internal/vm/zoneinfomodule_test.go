@@ -90,7 +90,7 @@ for tz in good:
                 else:
                     h.append((tri(a.utcoffset), tri(a.dst), tri(a.tzname), u, u.fold))
         print(tz, len(trans), tri(datetime.time(1, tzinfo=z).utcoffset))
-        for x in h: print(*x)
+        for x in h: print(*x[:3], tri(str, x[3]), *x[4:])
 for tz in bad:
     print(tz, tri(Z.from_file, tzif(tz)).startswith('zone') or tri(Z.from_file, tzif(tz)))
 `)

@@ -706,11 +706,13 @@ report(lambda: setattr(A, 'x', 1))
 	t.Run("generic classes", func(t *testing.T) {
 		checkSameAsCPython(t, prelude+`class C[T, *Ts]: pass
 class D[T = int](C): pass
-print(C.__type_params__, C.__orig_bases__, C.__mro__, C.init_subclass_args)
+print(C.__type_params__, C.__orig_bases__, C.__mro__, getattr(C, 'init_subclass_args', None))
 print(D.__type_params__, D.__type_params__[0].__default__, D.__orig_bases__, D.__mro__)
 print(C[int], C[int, str])
-class F[T](dict, x=1): pass
-print(F.__orig_bases__, F.__mro__, F.init_subclass_args)
+try:
+    class F[T](dict, x=1): pass
+    print(F.__orig_bases__, F.__mro__, getattr(F, 'init_subclass_args', None))
+except TypeError as e: print(e)
 `)
 	})
 }
