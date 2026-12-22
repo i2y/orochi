@@ -387,7 +387,7 @@ func TestAOTViewClassValueBecomesDescriptor(t *testing.T) {
 func (a *attrTest) bind(f *AOTFunc, fn Value) {
 	env := aotEnvOf(a.ts)
 	env.funcs = growTo(env.funcs, f.slot+1)
-	env.funcs[f.slot] = aotFuncState{epoch: env.epoch, fn: asFunction(fn)}
+	env.funcs[f.slot] = aotFuncState{epoch: env.epoch, ready: env.epoch, fn: asFunction(fn)}
 	asFunction(fn).funcCode.coAOT = f
 }
 
@@ -396,7 +396,6 @@ func (a *attrTest) class(g *AOTGlobal, cls Value) {
 	env := aotEnvOf(a.ts)
 	env.globals = growTo(env.globals, g.slot+1)
 	env.globals[g.slot] = aotGlobalState{epoch: env.epoch, value: cls}
-	asType(cls).aotWatch = env
 }
 
 func TestAOTViewMethods(t *testing.T) {
@@ -532,13 +531,14 @@ class Meta(type):
 		at["c"] = "- - 0 1 - 1 1"
 		check("after the cell __class__ of C.m holds C again", at)
 	}
-	change("del B.m\n")
+	// No check looked a name up in the classes: their versions tell.
+	a.run("del B.m\n")
 	at["b"], at["c"], at["dicted"] = "- - 0 - - 1 1", "- - 0 - - 1 1", "- - 0 - - 1 1"
 	check("after del B.m", at)
-	a.run("C.__bases__ = (A,)\n") // no check looked at C: its version tells
+	a.run("C.__bases__ = (A,)\n")
 	at["c"] = "- - 0 - - 1 0"
 	check("after C.__bases__ = (A,)", at)
-	change("A.__dict__['p'].__init__(lambda self: 1)\n")
+	a.run("A.__dict__['p'].__init__(lambda self: 1)\n")
 	noGetter := func() {
 		for _, expr := range []string{"a", "b", "c", "s", "shadow", "dicted"} {
 			at[expr] = at[expr][:4] + "-" + at[expr][5:]
@@ -546,7 +546,7 @@ class Meta(type):
 	}
 	noGetter()
 	check("after A.p.__init__(...)", at)
-	change("A.p = property(lambda self: 1)\n")
+	a.run("A.p = property(lambda self: 1)\n")
 	noGetter()
 	check("after A.p = ...", at)
 }
