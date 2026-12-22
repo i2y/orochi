@@ -184,7 +184,7 @@ func cjk_nextIn(in *cjkIn, inleft *int, n int) {
 }
 
 func cjk_outchar(writer *PyUnicodeWriter, c rune) int {
-	if writer.WriteChar(c) < 0 {
+	if writer.WriteChar(writer.ts, c) < 0 {
 		return MBERR_EXCEPTION
 	}
 	return 0
@@ -382,7 +382,7 @@ func cjkUnicodeWriterPrepare2(writer *PyUnicodeWriter, c1, c2 rune) bool {
 	if c2 > maxc {
 		maxc = c2
 	}
-	return _PyUnicodeWriter_Prepare(nil, writer, 2, maxc) >= 0
+	return _PyUnicodeWriter_Prepare(writer.ts, writer, 2, maxc) >= 0
 }
 
 // cjkUnsafeSizeof is unsafe.Sizeof, named where the translation speaks of

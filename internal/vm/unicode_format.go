@@ -22,9 +22,9 @@ import (
 //
 // orochi: min_char is always 127, the value _PyUnicodeWriter_Init gives it
 // and that nothing changes. The functions take the thread state for their
-// errors; the methods without one (WriteChar, WriteASCII, ...), which
-// other files use, pass nil: their errors (a size past PY_SSIZE_T_MAX, a
-// code point past MAX_UNICODE) cannot happen for what they are given.
+// errors: every write can fail, as the buffer can pass the memory limit of
+// the Run. The decoders of the CJK codecs have no thread state: they write
+// with that of the field ts.
 type PyUnicodeWriter struct {
 	// buffer is the str being written, of size code points, or, in
 	// readonly mode, the str written as is; nil until something is
@@ -53,6 +53,10 @@ type PyUnicodeWriter struct {
 	// capacity is the number of code points the memory of buffer holds
 	// (orochi: see _PyUnicodeWriter_PrepareInternal).
 	capacity int
+
+	// ts is the thread state of a writer that the CJK codecs write to
+	// (orochi).
+	ts *ThreadState
 }
 
 // _PyUnicodeWriter_Update loads the fields that describe writer.buffer.
@@ -547,36 +551,39 @@ func _PyUnicodeWriter_Dealloc(writer *PyUnicodeWriter) {
 }
 
 // The methods below are the writer API that the other files of the
-// package use: each is the function of its comment, without the thread
-// state (see PyUnicodeWriter).
+// package use: each is the function of its comment.
 
 // Len returns the number of code points written.
 func (w *PyUnicodeWriter) Len() int { return w.pos }
 
 // WriteChar writes the code point ch (_PyUnicodeWriter_WriteChar).
-func (w *PyUnicodeWriter) WriteChar(ch rune) int { return _PyUnicodeWriter_WriteChar(nil, w, ch) }
+func (w *PyUnicodeWriter) WriteChar(ts *ThreadState, ch rune) int {
+	return _PyUnicodeWriter_WriteChar(ts, w, ch)
+}
 
 // WriteASCII writes the ASCII string s (_PyUnicodeWriter_WriteASCIIString).
-func (w *PyUnicodeWriter) WriteASCII(s string) int {
-	return _PyUnicodeWriter_WriteASCIIString(nil, w, s)
+func (w *PyUnicodeWriter) WriteASCII(ts *ThreadState, s string) int {
+	return _PyUnicodeWriter_WriteASCIIString(ts, w, s)
 }
 
 // WriteUTF8 writes the generalized UTF-8 string s (lone surrogates encoded
-// on their own). orochi: unlike PyUnicodeWriter_WriteUTF8, it never
-// fails; Go code uses it for strings it made.
-func (w *PyUnicodeWriter) WriteUTF8(s string) int {
+// on their own). orochi: unlike PyUnicodeWriter_WriteUTF8, it does not check
+// s; Go code uses it for strings it made.
+func (w *PyUnicodeWriter) WriteUTF8(ts *ThreadState, s string) int {
 	if isASCIIString(s) {
-		return w.WriteASCII(s)
+		return w.WriteASCII(ts, s)
 	}
-	return w.WriteStr(unicodeFromString(s))
+	return w.WriteStr(ts, unicodeFromString(s))
 }
 
 // WriteStr writes the str s (_PyUnicodeWriter_WriteStr).
-func (w *PyUnicodeWriter) WriteStr(s *StrObject) int { return _PyUnicodeWriter_WriteStr(nil, w, s) }
+func (w *PyUnicodeWriter) WriteStr(ts *ThreadState, s *StrObject) int {
+	return _PyUnicodeWriter_WriteStr(ts, w, s)
+}
 
 // WriteSubstring writes s[start:end] (_PyUnicodeWriter_WriteSubstring).
-func (w *PyUnicodeWriter) WriteSubstring(s *StrObject, start, end int) int {
-	return _PyUnicodeWriter_WriteSubstring(nil, w, s, start, end)
+func (w *PyUnicodeWriter) WriteSubstring(ts *ThreadState, s *StrObject, start, end int) int {
+	return _PyUnicodeWriter_WriteSubstring(ts, w, s, start, end)
 }
 
 // WriteObjStr writes str(obj) (PyUnicodeWriter_WriteStr).
@@ -590,17 +597,20 @@ func (w *PyUnicodeWriter) WriteRepr(ts *ThreadState, obj Value) int {
 }
 
 // fill writes n copies of ch.
-func (w *PyUnicodeWriter) fill(n int, ch rune) {
+func (w *PyUnicodeWriter) fill(ts *ThreadState, n int, ch rune) int {
 	if n <= 0 {
-		return
+		return 0
 	}
-	_PyUnicodeWriter_Prepare(nil, w, n, ch)
+	if _PyUnicodeWriter_Prepare(ts, w, n, ch) < 0 {
+		return -1
+	}
 	_PyUnicode_FastFill(w.buffer, w.pos, n, ch)
 	w.pos += n
+	return 0
 }
 
 // Finish returns the str written (_PyUnicodeWriter_Finish).
-func (w *PyUnicodeWriter) Finish() Value { return _PyUnicodeWriter_Finish(nil, w) }
+func (w *PyUnicodeWriter) Finish(ts *ThreadState) Value { return _PyUnicodeWriter_Finish(ts, w) }
 
 // Discard drops what was written (_PyUnicodeWriter_Dealloc).
 func (w *PyUnicodeWriter) Discard() { _PyUnicodeWriter_Dealloc(w) }
@@ -645,7 +655,7 @@ func PyUnicode_FromFormat(ts *ThreadState, format string, args ...any) Value {
 	if unicode_from_format(ts, &w, format, args) < 0 {
 		return NULL
 	}
-	return w.Finish()
+	return w.Finish(ts)
 }
 
 // unicode_from_format writes what format makes of args to w.
@@ -672,7 +682,9 @@ func unicode_from_format(ts *ThreadState, w *PyUnicodeWriter, format string, arg
 			if n < 0 {
 				n = len(format) - f
 			}
-			w.WriteASCII(format[f : f+n])
+			if w.WriteASCII(ts, format[f:f+n]) < 0 {
+				return -1
+			}
 			f += n
 		}
 	}
@@ -681,27 +693,31 @@ func unicode_from_format(ts *ThreadState, w *PyUnicodeWriter, format string, arg
 
 // unicode_fromformat_write_str writes str padded to width and cut to
 // precision (-1 for neither).
-func unicode_fromformat_write_str(w *PyUnicodeWriter, str *StrObject, width, precision, flags int) int {
+func unicode_fromformat_write_str(ts *ThreadState, w *PyUnicodeWriter, str *StrObject, width, precision, flags int) int {
 	length := PyUnicode_GET_LENGTH(str)
 	if (precision == -1 || precision >= length) && width <= length {
-		return w.WriteStr(str)
+		return w.WriteStr(ts, str)
 	}
 	if precision != -1 {
 		length = min(precision, length)
 	}
 	fill := max(width-length, 0)
 	if fill != 0 && flags&F_LJUST == 0 {
-		w.fill(fill, ' ')
+		if w.fill(ts, fill, ' ') < 0 {
+			return -1
+		}
 	}
-	w.WriteSubstring(str, 0, length)
+	if w.WriteSubstring(ts, str, 0, length) < 0 {
+		return -1
+	}
 	if fill != 0 && flags&F_LJUST != 0 {
-		w.fill(fill, ' ')
+		return w.fill(ts, fill, ' ')
 	}
 	return 0
 }
 
 // unicode_fromformat_write_utf8 writes the UTF-8 string str as %s does.
-func unicode_fromformat_write_utf8(w *PyUnicodeWriter, str string, width, precision, flags int) int {
+func unicode_fromformat_write_utf8(ts *ThreadState, w *PyUnicodeWriter, str string, width, precision, flags int) int {
 	length := len(str)
 	if i := strings.IndexByte(str, 0); i >= 0 {
 		length = i // C stops at the NUL
@@ -716,16 +732,20 @@ func unicode_fromformat_write_utf8(w *PyUnicodeWriter, str string, width, precis
 		// \xfffd.
 		stateful = true
 	}
-	unicode := decodeUTF8Replace(str[:length], stateful)
-	return unicode_fromformat_write_str(w, unicode, width, -1, flags)
+	unicode := decodeUTF8Replace(ts, str[:length], stateful)
+	if unicode == nil {
+		return -1
+	}
+	return unicode_fromformat_write_str(ts, w, unicode, width, -1, flags)
 }
 
 // decodeUTF8Replace decodes the UTF-8 s with the "replace" error handler:
 // each maximal invalid subpart becomes U+FFFD. When stateful, an
-// incomplete sequence at the end is dropped. orochi: the part of
+// incomplete sequence at the end is dropped. It returns nil with an
+// exception set when there is no memory. orochi: the part of
 // PyUnicode_DecodeUTF8Stateful that PyUnicode_FromFormat uses; the codec
 // comes with the codecs.
-func decodeUTF8Replace(s string, stateful bool) *StrObject {
+func decodeUTF8Replace(ts *ThreadState, s string, stateful bool) *StrObject {
 	if utf8.ValidString(s) {
 		return unicodeFromString(s)
 	}
@@ -733,7 +753,9 @@ func decodeUTF8Replace(s string, stateful bool) *StrObject {
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if r != utf8.RuneError || size > 1 {
-			w.WriteChar(r)
+			if w.WriteChar(ts, r) < 0 {
+				return nil
+			}
 			i += size
 			continue
 		}
@@ -742,10 +764,12 @@ func decodeUTF8Replace(s string, stateful bool) *StrObject {
 		if stateful && i+n == len(s) && n < utf8SeqLen(s[i]) && n > 0 {
 			break
 		}
-		w.WriteChar(0xfffd)
+		if w.WriteChar(ts, 0xfffd) < 0 {
+			return nil
+		}
 		i += max(n, 1)
 	}
-	return asStr(w.Finish())
+	return asStr(w.Finish(ts))
 }
 
 // utf8SeqLen returns the length of the sequence the lead byte b starts, or
@@ -893,7 +917,9 @@ func unicode_fromformat_arg(ts *ThreadState, w *PyUnicodeWriter, format string, 
 	p := f
 	f++
 	if formatAt(format, f) == '%' {
-		w.WriteChar('%')
+		if w.WriteChar(ts, '%') < 0 {
+			return -1
+		}
 		return f + 1
 	}
 
@@ -1007,7 +1033,9 @@ flagsLoop:
 			PyErr_SetString(ts, PyExc_OverflowError, "character argument not in range(0x110000)")
 			return -1
 		}
-		w.WriteChar(rune(ordinal))
+		if w.WriteChar(ts, rune(ordinal)) < 0 {
+			return -1
+		}
 
 	case 'd', 'i', 'o', 'u', 'x', 'X':
 		buffer := formatInt(va.next(), conv, sizemod)
@@ -1024,17 +1052,27 @@ flagsLoop:
 		spacepad := max(width-precision-sign, 0)
 		zeropad := max(precision-l, 0)
 		if spacepad != 0 && flags&F_LJUST == 0 {
-			w.fill(spacepad, ' ')
+			if w.fill(ts, spacepad, ' ') < 0 {
+				return -1
+			}
 		}
 		if sign != 0 {
-			w.WriteChar('-')
+			if w.WriteChar(ts, '-') < 0 {
+				return -1
+			}
 		}
 		if zeropad != 0 {
-			w.fill(zeropad, '0')
+			if w.fill(ts, zeropad, '0') < 0 {
+				return -1
+			}
 		}
-		w.WriteASCII(buffer[sign:])
+		if w.WriteASCII(ts, buffer[sign:]) < 0 {
+			return -1
+		}
 		if spacepad != 0 && flags&F_LJUST != 0 {
-			w.fill(spacepad, ' ')
+			if w.fill(ts, spacepad, ' ') < 0 {
+				return -1
+			}
 		}
 
 	case 'p':
@@ -1043,16 +1081,18 @@ flagsLoop:
 		if !strings.HasPrefix(number, "0x") {
 			number = "0x" + number
 		}
-		w.WriteASCII(number)
+		if w.WriteASCII(ts, number) < 0 {
+			return -1
+		}
 
 	case 's':
 		s := va.next().(string)
-		if unicode_fromformat_write_utf8(w, s, width, precision, flags) < 0 {
+		if unicode_fromformat_write_utf8(ts, w, s, width, precision, flags) < 0 {
 			return -1
 		}
 
 	case 'U':
-		if unicode_fromformat_write_str(w, strArg(va.next()), width, precision, flags) == -1 {
+		if unicode_fromformat_write_str(ts, w, strArg(va.next()), width, precision, flags) == -1 {
 			return -1
 		}
 
@@ -1060,10 +1100,10 @@ flagsLoop:
 		obj := va.next().(Value)
 		str := va.next().(string)
 		if !obj.IsNULL() {
-			if unicode_fromformat_write_str(w, asStr(obj), width, precision, flags) == -1 {
+			if unicode_fromformat_write_str(ts, w, asStr(obj), width, precision, flags) == -1 {
 				return -1
 			}
-		} else if unicode_fromformat_write_utf8(w, str, width, precision, flags) < 0 {
+		} else if unicode_fromformat_write_utf8(ts, w, str, width, precision, flags) < 0 {
 			return -1
 		}
 
@@ -1081,7 +1121,7 @@ flagsLoop:
 		if str.IsNULL() {
 			return -1
 		}
-		if unicode_fromformat_write_str(w, asStr(str), width, precision, flags) == -1 {
+		if unicode_fromformat_write_str(ts, w, asStr(str), width, precision, flags) == -1 {
 			return -1
 		}
 
@@ -1110,7 +1150,7 @@ flagsLoop:
 		if typeName.IsNULL() {
 			return -1
 		}
-		if unicode_fromformat_write_str(w, asStr(typeName), width, precision, flags) == -1 {
+		if unicode_fromformat_write_str(ts, w, asStr(typeName), width, precision, flags) == -1 {
 			return -1
 		}
 

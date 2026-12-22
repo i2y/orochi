@@ -63,7 +63,7 @@ func long_to_decimal_string_internal(ts *ThreadState, aa Value, p_output *Value,
 			buf[i] = '-'
 		}
 		if writer != nil {
-			writer.WriteASCII(unsafe.String(&buf[i], len(buf)-i))
+			return writer.WriteASCII(ts, unsafe.String(&buf[i], len(buf)-i))
 		} else if bytes_str != nil {
 			*bytes_str = append(*bytes_str, buf[i:]...)
 		} else {
@@ -121,20 +121,21 @@ func long_to_decimal_string_internal(ts *ThreadState, aa Value, p_output *Value,
 			return -1
 		}
 	}
-	long_write_string(str, p_output, writer, bytes_str)
-	return 0
+	return long_write_string(ts, str, p_output, writer, bytes_str)
 }
 
 // long_write_string delivers the ASCII string str of an int as
-// long_to_decimal_string_internal and long_format_binary do.
-func long_write_string(str string, p_output *Value, writer *PyUnicodeWriter, bytes_str *[]byte) {
+// long_to_decimal_string_internal and long_format_binary do. It returns 0, or
+// -1 with an exception.
+func long_write_string(ts *ThreadState, str string, p_output *Value, writer *PyUnicodeWriter, bytes_str *[]byte) int {
 	if writer != nil {
-		writer.WriteASCII(str)
+		return writer.WriteASCII(ts, str)
 	} else if bytes_str != nil {
 		*bytes_str = append(*bytes_str, str...)
 	} else {
 		*p_output = PyUnicode_FromString(str)
 	}
+	return 0
 }
 
 // long_to_decimal_string is repr(int).
@@ -200,8 +201,7 @@ func long_format_binary(ts *ThreadState, aa Value, base int, alternate bool, p_o
 		}
 	}
 	sb.WriteString(digits)
-	long_write_string(sb.String(), p_output, writer, bytes_str)
-	return 0
+	return long_write_string(ts, sb.String(), p_output, writer, bytes_str)
 }
 
 // _PyLong_Format returns the string of the int obj in base 2, 8, 10 or 16,
