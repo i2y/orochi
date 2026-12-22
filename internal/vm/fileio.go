@@ -460,7 +460,14 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 				sb := ts.interp.sandbox
 				intr := eintr_start_open(ts)
 				_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-				if sb != nil {
+				if pfd, err, ours := programOpen(ts, name, flags); ours {
+					// orochi: a file of the program in the binary
+					// (program_files.go).
+					if nfd, e = pfd, err; sb != nil && e == nil {
+						sb.fds.addHeld(nfd)
+						defer sb.fds.done(nfd)
+					}
+				} else if sb != nil {
 					// orochi: a Read entry, or a Write entry for the modes
 					// that write (sandbox.go).
 					nfd, e = sandbox_open_intr(ts, intr, sb, name, flags, 0666)
@@ -562,6 +569,9 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 	PyEval_RestoreThread(_save)                               // Py_END_ALLOW_THREADS
 	if fstat_result == 0 && settleFile(ts, statAtopen, nil) { // orochi: dropped_files.go
 		fstat_result = _Py_fstat_noraise(ts, fd, statAtopen)
+	}
+	if fstat_result == 0 {
+		programFstat(ts, fd, statAtopen) // orochi: program_files.go
 	}
 	self.statAtopen = statAtopen
 	if fstat_result < 0 {

@@ -111,6 +111,18 @@ func os_getxattr_impl(ts *ThreadState, module Value, path *path_t, attribute *pa
 		return NULL
 	}
 
+	if !path.is_fd {
+		// orochi: the program's files have no attributes (program_files.go).
+		var st unix.Stat_t
+		if err, ours := programStat(ts, path_narrow(path, ""), &st); ours {
+			if err == nil {
+				err = unix.ENODATA
+			}
+			posix_result(ts, err)
+			return path_error(ts, path)
+		}
+	}
+
 	attr := *attribute.narrow
 	for _, buffer_size := range [...]int{128, XATTR_SIZE_MAX} {
 		buffer := make([]byte, buffer_size)
@@ -199,6 +211,16 @@ func os_listxattr_impl(ts *ThreadState, module Value, path *path_t, follow_symli
 	}
 
 	name := path_narrow(path, ".")
+	if !path.is_fd {
+		// orochi: the program's files have no attributes (program_files.go).
+		var st unix.Stat_t
+		if err, ours := programStat(ts, name, &st); ours {
+			if posix_result(ts, err) != 0 {
+				return path_error(ts, path)
+			}
+			return PyList_New(0).value()
+		}
+	}
 
 	for _, buffer_size := range [...]int{256, XATTR_LIST_MAX} {
 		buffer := make([]byte, buffer_size)

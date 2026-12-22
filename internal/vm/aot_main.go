@@ -292,6 +292,7 @@ func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
 	config.EmbeddedProgramRoot = root
 	config.EmbeddedProgramEntry = program.entry
 	config.EmbeddedProgramPackages = program.packages
+	config.programFiles = newProgramFiles(program.files, program.root)
 	if program.helper != mpNone {
 		return
 	}

@@ -109,6 +109,10 @@ type Interpreter struct {
 	// loader; NULL in other runs.
 	embeddedProgramGlobals Value
 
+	// programFiles are the files of that program for open, stat and their
+	// like (program_files.go), or nil.
+	programFiles *programFiles
+
 	// interactiveSrcCount numbers the sources of interactive runs that go
 	// to linecache (CPython's _interactive_src_count).
 	interactiveSrcCount int

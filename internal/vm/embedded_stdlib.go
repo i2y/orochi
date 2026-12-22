@@ -611,6 +611,7 @@ func installEmbeddedProgram(ts *ThreadState) int {
 		return -1
 	}
 	ts.interp.embeddedProgramGlobals = dict
+	ts.interp.programFiles = config.programFiles
 	if len(config.EmbeddedProgramPackages) == 0 {
 		return 0
 	}

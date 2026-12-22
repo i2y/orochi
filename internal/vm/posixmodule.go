@@ -1436,6 +1436,16 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 		return NULL
 	}
 
+	if ts.interp.programFiles != nil && !path.is_fd && path.narrow != nil {
+		// orochi: a file of the program in the binary (program_files.go).
+		if err, ours := programStat(ts, *path.narrow, &st); ours {
+			if posix_result(ts, err) != 0 {
+				return path_error(ts, path)
+			}
+			return _pystat_fromstructstat(ts, module, &st)
+		}
+	}
+
 	sb := ts.interp.sandbox
 	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
 again:
@@ -1470,6 +1480,9 @@ again:
 		settled = true
 		goto again
 	}
+	if path.is_fd {
+		programFstat(ts, path.fd, &st) // orochi: program_files.go
+	}
 	return _pystat_fromstructstat(ts, module, &st)
 }
 
@@ -1493,6 +1506,12 @@ func os_access_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_f
 	sb := ts.interp.sandbox
 	if sb != nil && mode&^(unix.R_OK|unix.W_OK|unix.X_OK) != 0 {
 		return 0 // orochi: as for a mode that the system does not know
+	}
+	if ts.interp.programFiles != nil {
+		// orochi: a file of the program in the binary (program_files.go).
+		if err, ours := programAccess(ts, *path.narrow, uint32(mode)); ours {
+			return b2i(err == nil)
+		}
 	}
 	_save := PyEval_SaveThread(ts)
 	if sb != nil {
@@ -1950,6 +1969,11 @@ type posix_DIR struct {
 	buf      []byte
 	pos, end int
 	basep    uintptr // getdirentries64's position (darwin)
+
+	// orochi: of a directory of the program in the binary, which has no
+	// descriptor (fd is -1), the entries that readdir has not returned
+	// (program_files.go).
+	program []posix_dirent
 }
 
 // posix_dirent is the part of the C library's struct dirent that
@@ -1963,6 +1987,13 @@ type posix_dirent struct {
 // opendir is the C library's opendir: the directory stream of the
 // directory name, or nil with ts.errno set.
 func opendir(ts *ThreadState, name string) *posix_DIR {
+	if entries, err, ours := programReadDir(ts, name); ours { // orochi: program_files.go
+		if err != nil {
+			ts.errno = posix_errno(err)
+			return nil
+		}
+		return &posix_DIR{fd: -1, program: entries}
+	}
 	var fd int
 	var err error
 	if sb := ts.interp.sandbox; sb != nil {
@@ -2013,6 +2044,14 @@ func fdopendir(ts *ThreadState, fd int) *posix_DIR {
 // readdir is the C library's readdir: the next entry of dirp, or nil at
 // its end (leaving ts.errno as it is) or with ts.errno set on an error.
 func readdir(ts *ThreadState, dirp *posix_DIR) *posix_dirent {
+	if dirp.fd < 0 { // orochi: program_files.go
+		if len(dirp.program) == 0 {
+			return nil
+		}
+		ep := &dirp.program[0]
+		dirp.program = dirp.program[1:]
+		return ep
+	}
 	for {
 		if dirp.pos >= dirp.end {
 			n := posix_getdents(ts, dirp.fd, dirp.buf, &dirp.basep)
@@ -2047,7 +2086,15 @@ func rewinddir(dirp *posix_DIR) {
 // closedir is the C library's closedir: it closes dirp and its
 // descriptor, returning 0, or -1 with ts.errno set.
 func closedir(ts *ThreadState, dirp *posix_DIR) int {
-	return posix_result(ts, unix.Close(dirp.fd))
+	return posix_result(ts, dirp.close())
+}
+
+// close closes the descriptor of dirp, if it has one.
+func (dirp *posix_DIR) close() error {
+	if dirp.fd < 0 {
+		return nil
+	}
+	return unix.Close(dirp.fd)
 }
 
 // _posix_listdir returns the names of the entries of the directory path
@@ -2063,7 +2110,7 @@ func _posix_listdir(ts *ThreadState, path *path_t, list Value) Value {
 	closed := false
 	defer func() {
 		if dirp != nil && !closed {
-			unix.Close(dirp.fd)
+			dirp.close()
 		}
 	}()
 
@@ -2985,6 +3032,14 @@ func os_readlink_impl(ts *ThreadState, module Value, path *path_t, dir_fd int) V
 	buffer := make([]byte, MAXPATHLEN+1) // char buffer[MAXPATHLEN+1]
 	var length int
 
+	if ts.interp.programFiles != nil {
+		// orochi: the program in the binary has no links (program_files.go).
+		if err, ours := programNoLink(ts, *path.narrow); ours {
+			posix_result(ts, err)
+			return path_error(ts, path)
+		}
+	}
+
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if sb != nil {
@@ -3147,7 +3202,9 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 		// EINTR does in C.
 		e := eintr_start_open(ts)
 		_save := PyEval_SaveThread(ts)
-		if sb != nil {
+		if pfd, err, ours := programOpen(ts, *path.narrow, flags); ours {
+			fd = posix_result_n[int](ts)(pfd, err) // orochi: program_files.go
+		} else if sb != nil {
 			// orochi: a Read entry, or a Write entry for the flags that
 			// write or create (sandbox.go).
 			fd = posix_result_n[int](ts)(sandbox_open_intr(ts, e, sb, *path.narrow, flags, uint32(mode)))
@@ -3528,6 +3585,7 @@ func os_fstat_impl(ts *ThreadState, module Value, fd int) Value {
 			return posix_error(ts)
 		}
 	}
+	programFstat(ts, fd, &st) // orochi: program_files.go
 	return _pystat_fromstructstat(ts, module, &st)
 }
 
@@ -4045,6 +4103,16 @@ func DirEntry_fetch_stat(ts *ThreadState, module Value, self *DirEntry, follow_s
 		return NULL
 	}
 	path := PyBytes_AS_STRING(ub)
+	if self.dir_fd == DEFAULT_DIR_FD {
+		// orochi: a file of the program in the binary (program_files.go).
+		if err, ours := programStat(ts, path, &st); ours {
+			if posix_result(ts, err) != 0 {
+				path_object_error(ts, self.path)
+				return NULL
+			}
+			return _pystat_fromstructstat(ts, module, &st)
+		}
+	}
 	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
 again:
 	if sb := ts.interp.sandbox; sb != nil {
@@ -6877,7 +6945,7 @@ func ScandirIterator_release(iterator *ScandirIterator) {
 		iterator.dirp = nil
 		PyMutex_Unlock(&iterator.read_mutex)
 		if dirp != nil {
-			unix.Close(dirp.fd)
+			dirp.close()
 		}
 	}
 }

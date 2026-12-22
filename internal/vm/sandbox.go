@@ -298,6 +298,9 @@ var sandbox_at_functions = map[string]bool{
 // sandbox of the interpreter of ts when it has one (a Read entry): only a
 // regular file then. It releases the GIL while it reads.
 func sandboxReadFile(ts *ThreadState, path string) ([]byte, error) {
+	if data, err, ours := programReadFile(ts, path); ours { // program_files.go
+		return data, err
+	}
 	sb := ts.interp.sandbox
 	if sb == nil {
 		return read_file(ts, path)
