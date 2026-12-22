@@ -558,6 +558,12 @@ func _odict_popkey_hash(ts *ThreadState, od, key, failobj Value, hash Py_hash_t)
 		}
 		// Now delete the value from the dict.
 		if _PyDict_Pop_KnownHash(ts, &odp.odDict, key, hash, &value) == 0 {
+			// orochi: the dict lost the key that the list still had, by
+			// dict.clear(od) or in code that an __eq__ ran. C has no check of
+			// a failobj of NULL here and crashes.
+			if failobj.IsNULL() {
+				PyErr_SetObject(ts, PyExc_KeyError, key)
+			}
 			value = failobj
 		}
 	} else if value.IsNULL() && PyErr_Occurred(ts) == nil {
@@ -1058,6 +1064,10 @@ func odictiter_nextkey(ts *ThreadState, di *odictiterobject) Value {
 
 func odictiter_iternext(ts *ThreadState, op Value) Value {
 	di := cast[odictiterobject](op.O)
+	// orochi: di.diOdict is read before odictiter_nextkey, which can run an
+	// __eq__ that uses the iterator up; C reads it afterwards, NULL then, and
+	// crashes.
+	od := di.diOdict
 	key := odictiter_nextkey(ts, di)
 	if key.IsNULL() {
 		return NULL
@@ -1069,7 +1079,7 @@ func odictiter_iternext(ts *ThreadState, op Value) Value {
 	}
 
 	var value Value
-	if PyDict_GetItemRef(ts, di.diOdict.value(), key, &value) != 1 {
+	if PyDict_GetItemRef(ts, od.value(), key, &value) != 1 {
 		if PyErr_Occurred(ts) == nil {
 			PyErr_SetObject(ts, PyExc_KeyError, key)
 		}

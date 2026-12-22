@@ -38,3 +38,66 @@ print(type(iter(od)).__reduce__.__doc__)
 print(bool(O.__flags__ & (1 << 29)), bool(O.__flags__ & (1 << 10)), bool(O.__flags__ & (1 << 14)))
 `)
 }
+
+// TestODictReentrant runs operations of an OrderedDict whose keys change it
+// or its iterators in their __eq__, and an OrderedDict that lost keys by a
+// method of dict. CPython crashes in all of them.
+func TestODictReentrant(t *testing.T) {
+	checkChildProgram(t, `
+from collections import OrderedDict
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+class E:
+    armed = None
+    def __init__(self, v): self.v = v
+    def __repr__(self): return 'E%d' % self.v
+    def __hash__(self): return 1
+    def __eq__(self, other):
+        f, E.armed = E.armed, None
+        if f: f()
+        return self.v == other.v
+
+# An __eq__ that ends the iterator in the lookup of its next key.
+def end(it):
+    od[5] = 5
+    t(next, it)
+for name in 'items', 'values', 'keys':
+    od = OrderedDict((E(i), i) for i in range(4))
+    it = iter(getattr(od, name)())
+    print(next(it))
+    E.armed = lambda: end(it)
+    t(next, it)
+    t(next, it)
+
+# Keys that the list still has and the dict has not.
+od = OrderedDict(a=1, b=2)
+dict.clear(od)
+t(od.popitem)
+t(od.popitem, False)
+t(od.pop, 'a')
+t(od.pop, 'b', 3)
+print(len(od))
+od = OrderedDict((E(i), i) for i in range(3))
+E.armed = lambda: dict.clear(od)
+t(od.popitem)
+`, `(E0, 0)
+RuntimeError OrderedDict mutated during iteration
+(E1, 1)
+StopIteration 
+0
+RuntimeError OrderedDict mutated during iteration
+1
+StopIteration 
+E0
+RuntimeError OrderedDict mutated during iteration
+E1
+StopIteration 
+KeyError 'b'
+KeyError 'a'
+KeyError 'a'
+3
+0
+KeyError E2
+`)
+}
