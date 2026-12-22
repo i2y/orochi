@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -46,7 +47,7 @@ type Options struct {
 	Control   bool              // apply Env to a second interpreted run in place of the compiled one
 	Embed     string            // one of EmbedModes, to run the programs as a Go program that embeds orochi, or ""
 	Python    string            // CPython, to run the programs a third time, or ""
-	Timeout   time.Duration     // of one program
+	Timeout   time.Duration     // of one program; 0: 20 seconds, or 200 in a build with tags or the race detector
 	Processes int               // that run programs at the same time
 	Every     bool              // compile every function that can be (aot.ProgramOptions.Every)
 	Log       io.Writer         // progress, or nil
@@ -140,6 +141,9 @@ func Run(programs []Program, opts Options) ([]Result, error) {
 func Build(programs []Program, opts Options) (*Built, error) {
 	if opts.Timeout == 0 {
 		opts.Timeout = 20 * time.Second
+		if len(buildFlags()) != 0 {
+			opts.Timeout *= 10
+		}
 	}
 	if opts.Log == nil {
 		opts.Log = io.Discard
@@ -319,7 +323,8 @@ func goBuild(opts Options, work, binary, pkgDir string, overlay map[string]strin
 		return nil, err
 	}
 	start := time.Now()
-	cmd := exec.Command("go", "build", "-overlay", name, "-o", binary, "./"+pkgDir+"/main")
+	args := append([]string{"build", "-overlay", name, "-o", binary}, buildFlags()...)
+	cmd := exec.Command("go", append(args, "./"+pkgDir+"/main")...)
 	cmd.Dir = opts.Root
 	out, err := cmd.CombinedOutput()
 	fmt.Fprintf(opts.Log, "go build: %.1f s\n", time.Since(start).Seconds())
@@ -341,6 +346,19 @@ func goBuild(opts Options, work, binary, pkgDir string, overlay map[string]strin
 		return nil, fmt.Errorf("go build: %v\n%s", err, out)
 	}
 	return failed, nil
+}
+
+// buildFlags returns the tags and the race detector that this program was built
+// with: the binary is built with them too.
+func buildFlags() (flags []string) {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "-tags" || s.Key == "-race" {
+				flags = append(flags, s.Key+"="+s.Value)
+			}
+		}
+	}
+	return flags
 }
 
 // runChild runs every step-th program from index first and returns the index
