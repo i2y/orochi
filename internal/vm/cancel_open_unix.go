@@ -2,7 +2,11 @@
 
 package vm
 
-import "golang.org/x/sys/unix"
+import (
+	"sync/atomic"
+
+	"golang.org/x/sys/unix"
+)
 
 // interruptibleOpen is an open(2) under way: that of a FIFO waits until
 // another open has the other end, which nothing but a signal interrupts.
@@ -22,7 +26,10 @@ type interruptibleOpen struct {
 func open_file(ts *ThreadState, dir_fd int, name string, flags int, mode uint32) (int, error) {
 	var call *cancelBlocked
 	o := &interruptibleOpen{ts: ts, dirFd: dir_fd, name: name}
-	if flags&(unix.O_NONBLOCK|unix.O_RDWR) == 0 {
+	if flags&(unix.O_NONBLOCK|unix.O_RDWR) == 0 && ts.cancel != nil {
+		if !cancel_alone(ts) {
+			return o.openDetached(flags, mode)
+		}
 		call = cancel_block(ts, o)
 	}
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
@@ -38,6 +45,45 @@ func open_file(ts *ThreadState, dir_fd int, name string, flags int, mode uint32)
 	}
 	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	return fd, err
+}
+
+// openDetached is open_file where another thread can remove or rename the
+// FIFO in the meantime, so that unblock does not find it: the open runs on a
+// goroutine of its own, and the cancellation gives it up.
+func (o *interruptibleOpen) openDetached(flags int, mode uint32) (int, error) {
+	const (
+		taken = iota + 1
+		given_up
+	)
+	var (
+		state    atomic.Int32
+		fd       int
+		err      error
+		finished = make(chan struct{})
+	)
+	var e eintr
+	e.cancel, e.stage, e.pre = cancel_wait(o.ts)
+	_save := PyEval_SaveThread(o.ts) // Py_BEGIN_ALLOW_THREADS
+	defer PyEval_RestoreThread(_save)
+	_, ok := cancel_call(o.ts, e, func() bool {
+		defer close(finished)
+		fd, err = o.open(flags, mode)
+		if !state.CompareAndSwap(0, taken) && err == nil {
+			unix.Close(fd)
+		}
+		return true
+	})
+	if ok || !state.CompareAndSwap(0, given_up) {
+		return fd, err
+	}
+	// The open ends now if the name still leads to the FIFO.
+	if o.unblock(); len(o.peers) != 0 {
+		go func() {
+			<-finished
+			unix.Close(o.peers[0])
+		}()
+	}
+	return -1, unix.EINTR
 }
 
 func (o *interruptibleOpen) open(flags int, mode uint32) (int, error) {

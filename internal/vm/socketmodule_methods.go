@@ -39,6 +39,22 @@ func sock_accept_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 		ctx.result = INVALID_SOCKET
 		return 0
 	}
+	if ctx.e.cancel != nil {
+		// Another thread may take the connection first: the cancellation
+		// ends the wait of accept in the kernel (cancel_call_unix.go).
+		peer, own := sock_own_fd(ts, get_sock_fd(s))
+		b := ctx.e.block(&sock_connect_peer{fd: peer})
+		defer func() {
+			errno := ts.errno
+			if own {
+				defer unix.Close(peer)
+			}
+			if b.end() && ctx.result == INVALID_SOCKET {
+				errno = EINTR
+			}
+			ts.errno = errno
+		}()
+	}
 	if HAVE_ACCEPT4 {
 		if atomic.LoadInt32(&accept4_works) != 0 {
 			ctx.result = libc_accept4(ts, get_sock_fd(s), addr, paddrlen,
@@ -529,8 +545,18 @@ func internal_connect(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t,
 	var res, err int
 	var wait_connect bool
 
+	// orochi: the cancellation of the Run of ts interrupts the connect of a
+	// blocking socket (socketmodule_eintr.go), which then goes on, as after
+	// a signal.
+	started := false
+	var e eintr
+	e.cancel, e.stage, e.pre = cancel_wait(ts)
 	_save := PyEval_SaveThread(ts)
-	res = libc_connect(ts, get_sock_fd(s), addr, socklen_t(addrlen))
+	if ts.cancel != nil {
+		res, started = sock_connect_start(ts, e, s, addr, socklen_t(addrlen))
+	} else {
+		res = libc_connect(ts, get_sock_fd(s), addr, socklen_t(addrlen))
+	}
 	PyEval_RestoreThread(_save)
 
 	if res == 0 {
@@ -542,7 +568,9 @@ func internal_connect(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t,
 
 	/* save error, PyErr_CheckSignals() can replace it */
 	err = GET_SOCK_ERROR(ts)
-	if CHECK_ERRNO(ts, EINTR) {
+	if started && err == SOCK_INPROGRESS_ERR {
+		wait_connect = s.sock_timeout != 0
+	} else if CHECK_ERRNO(ts, EINTR) {
 		if PyErr_CheckSignals(ts) != 0 {
 			return -1
 		}
@@ -586,6 +614,9 @@ func internal_connect(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t,
 			1, &err, s.sock_timeout) < 0 {
 			return err
 		}
+	}
+	if started {
+		sock_connect_finish(ts, s, addr, socklen_t(addrlen))
 	}
 	return 0
 }

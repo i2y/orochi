@@ -95,19 +95,21 @@ func sslBIOWriteEOF(bio *PySSLMemoryBIO) {
 	bio.mu.Unlock()
 }
 
-// sslEintr returns the interruption of a send or a recv of the pump: that of
-// the calls of a blocking socket (sock_call_impl), which a signal of the
-// thread that handles signals, or the cancellation of its run, interrupts.
-// The sockets with a timeout and the non-blocking ones do not wait in them.
-func sslEintr(ts *ThreadState, sock *PySocketSockObject) eintr {
+// sslBlockingCall returns the interruption of a send or a receive on sock,
+// as sock_call_ex takes it for those of the socket module: that of a
+// blocking socket waits in the call (socketmodule_eintr.go).
+func sslBlockingCall(ts *ThreadState, sock *PySocketSockObject) eintr {
+	var e eintr
 	if sock.sock_timeout < 0 {
-		return eintr_start_restartable(ts)
+		e = eintr_start_restartable(ts)
+	} else if sock_made_blocking(ts, sock) {
+		e.cancel, e.stage, e.pre = cancel_wait(ts)
 	}
-	return eintr{}
+	return e
 }
 
 func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
-	e := sslEintr(ts, sock)
+	e := sslBlockingCall(ts, sock)
 	save := PyEval_SaveThread(ts)
 	if sslInterrupted("send", sock) {
 		PyEval_RestoreThread(save)
@@ -122,7 +124,7 @@ func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, in
 }
 
 func sslRawRecv(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
-	e := sslEintr(ts, sock)
+	e := sslBlockingCall(ts, sock)
 	save := PyEval_SaveThread(ts)
 	if sslInterrupted("recv", sock) {
 		PyEval_RestoreThread(save)
@@ -263,9 +265,18 @@ flush:
 			if !writer {
 				return false, true, 0
 			}
+			// The other thread sends for as long as the peer does not
+			// read: the cancellation of the Run of ts interrupts the
+			// wait (cancel.go).
+			var wait eintr
+			wait.cancel, wait.stage, wait.pre = cancel_wait(ts)
 			save := PyEval_SaveThread(ts)
-			e.sendMu.Lock()
+			locked := cancel_lock(ts, wait, &e.sendMu)
 			PyEval_RestoreThread(save)
+			if !locked {
+				PyErr_CheckSignals(ts)
+				return false, false, -1
+			}
 		}
 		for sslBIOLen(e.transport.outbio) != 0 {
 			data := sslBIOPeek(e.transport.outbio, 16384)
@@ -487,8 +498,14 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		// The engine is computing, consuming freshly fed input, or about to
 		// produce output. Wait for one of its state transitions. Python
 		// callbacks still run on this thread, as in the memory-BIO path.
+		cancelled, raised := sslCancelEvent(ts)
+		if raised {
+			return sslOpResult{err: errSSLPumpRaised}, true
+		}
 		save := PyEval_SaveThread(ts)
 		select {
+		case <-cancelled:
+			PyEval_RestoreThread(save)
 		case <-op.done:
 			PyEval_RestoreThread(save)
 		case <-e.inputWaitCh:

@@ -1516,6 +1516,23 @@ func (e *sslEngine) inputUnchanged() bool {
 	return e.inputWaiting.Load() && e.inputWaitGen.Load() == e.transport.inputGeneration()
 }
 
+// sslCancelEvent returns the event that wakes a wait of ts for the engine
+// when the cancellation of its Run moves on (nil without one), or raised
+// true when the cancellation interrupts the wait at once (cancel.go). The
+// engine itself needs no input for long, but an operation can wait for
+// another thread that reads the socket, or that runs the SNI callback.
+func sslCancelEvent(ts *ThreadState) (event <-chan struct{}, raised bool) {
+	c, stage, pre := cancel_wait(ts)
+	if c == nil {
+		return nil, false
+	}
+	event = c.hub.event()
+	if (pre || cancel_moved(c, stage)) && _PyThreadState_CheckCancel(ts) != 0 {
+		return nil, true
+	}
+	return event, false
+}
+
 func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
 	if e.hasSocket {
 		return e.waitForSocketOp(ts, op, watchInput, sends)
@@ -1529,8 +1546,14 @@ func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sen
 		if watchInput && e.inputUnchanged() {
 			return sslOpResult{}, false
 		}
+		cancelled, raised := sslCancelEvent(ts)
+		if raised {
+			return sslOpResult{err: errSSLPumpRaised}, true
+		}
 		save := PyEval_SaveThread(ts)
 		select {
+		case <-cancelled:
+			PyEval_RestoreThread(save)
 		case <-op.done:
 			PyEval_RestoreThread(save)
 			return op.result, true

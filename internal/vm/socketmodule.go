@@ -584,6 +584,8 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 				var e eintr
 				if !has_timeout && connect == 0 && s.sock_timeout < 0 {
 					e = eintr_start_restartable(ts)
+				} else if sock_made_blocking(ts, s) {
+					e.cancel, e.stage, e.pre = cancel_wait(ts)
 				}
 				c.set_eintr(e)
 			}
@@ -711,6 +713,67 @@ Lock to allow python interpreter to continue, but only allow one
 */
 var netdb_lock sync.Mutex
 
+// sock_made_blocking reports whether the calls of s, a socket with a timeout
+// or in non-blocking mode, wait in the kernel all the same on the thread of
+// a Run that can be cancelled: another object of the same socket can put the
+// open file in blocking mode.
+func sock_made_blocking(ts *ThreadState, s *PySocketSockObject) bool {
+	return ts.cancel != nil && s.sock_timeout >= 0 && fd_blocks(get_sock_fd(s))
+}
+
+// sock_lookup makes call, a lookup of a name, which waits until the
+// resolver answers or gives up, with the GIL released. orochi: the
+// cancellation of the Run of ts interrupts it, while the lookup goes on by
+// itself (cancel_call); then it returns false with the exception set. call
+// takes the thread state to use: one with the interpreter of ts and an errno
+// of its own when the lookup can outlive this call.
+func sock_lookup[T any](ts *ThreadState, call func(ts *ThreadState) T) (T, bool) {
+	var e eintr
+	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	own := ts
+	if e.cancel != nil {
+		own = &ThreadState{interp: ts.interp}
+	}
+	_save := PyEval_SaveThread(ts)
+	r, ok := cancel_call(ts, e, func() T { return call(own) })
+	PyEval_RestoreThread(_save)
+	if !ok {
+		PyErr_CheckSignals(ts)
+		return r, false
+	}
+	ts.errno = own.errno
+	return r, true
+}
+
+// sock_getaddrinfo is libc_getaddrinfo as a sock_lookup.
+func sock_getaddrinfo(ts *ThreadState, node, service cstring, hints addrinfo) ([]addrinfo, int, bool) {
+	type result struct {
+		res   []addrinfo
+		error int
+	}
+	r, ok := sock_lookup(ts, func(ts *ThreadState) result {
+		res, error := libc_getaddrinfo(ts, node, service, &hints)
+		return result{res, error}
+	})
+	return r.res, r.error, ok
+}
+
+// sock_gethost makes call, a lookup of the netdb library, one at a time
+// (netdb_lock), as a sock_lookup.
+func sock_gethost(ts *ThreadState, call func(ts *ThreadState) (hostent, int)) (hostent, int, bool) {
+	type result struct {
+		h     hostent
+		error int
+	}
+	r, ok := sock_lookup(ts, func(ts *ThreadState) result {
+		netdb_lock.Lock()
+		defer netdb_lock.Unlock()
+		h, error := call(ts)
+		return result{h, error}
+	})
+	return r.h, r.error, ok
+}
+
 /* Convert a string specifying a host name or one of a few symbolic
    names to a numeric IP address.  This usually calls gethostbyname()
    to do the work; the names "" and "<broadcast>" are special.
@@ -732,9 +795,10 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 		hints.ai_family = af
 		hints.ai_socktype = unix.SOCK_DGRAM /*dummy*/
 		hints.ai_flags = AI_PASSIVE
-		_save := PyEval_SaveThread(ts)
-		res, error = libc_getaddrinfo(ts, cstring{}, cstr("0"), &hints)
-		PyEval_RestoreThread(_save)
+		var ok bool
+		if res, error, ok = sock_getaddrinfo(ts, cstring{}, cstr("0"), hints); !ok {
+			return -1
+		}
 		/* We assume that those thread-unsafe getaddrinfo() versions
 		   *are* safe regarding their return value, ie. that a
 		   subsequent call to getaddrinfo() does not destroy the
@@ -815,9 +879,10 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 	}
 	hints = addrinfo{}
 	hints.ai_family = af
-	_save := PyEval_SaveThread(ts)
-	res, error = libc_getaddrinfo(ts, cstr(name), cstring{}, &hints)
-	PyEval_RestoreThread(_save)
+	var ok bool
+	if res, error, ok = sock_getaddrinfo(ts, cstr(name), cstring{}, hints); !ok {
+		return -1
+	}
 	if error != 0 {
 		res = nil // no-op, remind us that it is invalid; gh-100795
 		set_gaierror(ts, state, error)

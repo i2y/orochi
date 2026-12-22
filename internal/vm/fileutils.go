@@ -1445,7 +1445,7 @@ func read_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
 	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLIN) < 0 {
 		return -1
 	}
-	if len(buf) > 0 && cancel_blocks(e, fd) {
+	if len(buf) > 0 && cancel_blocks(ts, e, fd, 0) {
 		return cancel_read(ts, e, fd, buf)
 	}
 	return libc_read(ts, fd, buf)
@@ -1461,7 +1461,7 @@ func write_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
 	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
 		return -1
 	}
-	if len(buf) > 0 && cancel_blocks(e, fd) {
+	if len(buf) > 0 && cancel_blocks(ts, e, fd, len(buf)) {
 		return cancel_write(ts, e, fd, buf)
 	}
 	return libc_write(ts, fd, buf)

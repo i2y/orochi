@@ -40,8 +40,10 @@
 //     the kernel when it has too little room, uninterrupted. A stream
 //     socket that is not connected is never writable, and its send is made
 //     at once, which fails with ENOTCONN (sock_send_fails_now).
-//   - connect is not interrupted: a blocking socket connects in the
-//     kernel.
+//   - connect is not interrupted by the signals: a blocking socket connects
+//     in the kernel. On the thread of a Run that can be cancelled it starts
+//     the connection in non-blocking mode and then waits for it
+//     (sock_connect_start).
 //   - SO_RCVTIMEO and SO_SNDTIMEO bound the waits as they bound the calls:
 //     when the time is up, the call fails with EAGAIN, or returns the bytes
 //     it sent. Each wait of a send has the whole of SO_SNDTIMEO where the
@@ -52,12 +54,18 @@
 //     linux's accept follows SO_RCVTIMEO, darwin's does not
 //     (sock_accept_rcvtimeo).
 //
+// The cancellation of a Run (cancel.go) interrupts these waits too, and ends
+// the calls that block in the kernel, which no signal interrupts, by a
+// shutdown of the socket (sock_kernel_call).
+//
 // The waits of the sockets with a timeout poll (internal_select), which C
 // never restarts: every signal interrupts them (poll_intr).
 
 package vm
 
 import (
+	"runtime"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -168,7 +176,7 @@ func sock_recv_intr(ts *ThreadState, e eintr, fd int, flags int, call func(flags
 		if !fd_ready_now(ts, fd, unix.POLLIN) && w.blocks() && w.wait() < 0 {
 			return -1
 		}
-		return call(flags)
+		return sock_kernel_call(ts, e, fd, func() int { return call(flags) })
 	}
 	for {
 		n := call(flags | unix.MSG_DONTWAIT)
@@ -177,6 +185,70 @@ func sock_recv_intr(ts *ThreadState, e eintr, fd int, flags int, call func(flags
 		}
 		if w.wait() < 0 {
 			return -1
+		}
+	}
+}
+
+// sock_connect_start starts the connection of the blocking socket s without
+// waiting for it, for the thread of a Run that can be cancelled: it returns
+// what connect returns, and started true when that is the result of a
+// connect in non-blocking mode, for whose EINPROGRESS the caller waits. A
+// socket with SO_SNDTIMEO, which bounds its connect, connects in the
+// kernel, where a shutdown ends it. The mode is that of the open file, which
+// other descriptors may share: it is non-blocking for the time of the call.
+// A socket in non-blocking mode connects as it does in C. The connect to an
+// AF_UNIX socket whose queue is full does not start (EAGAIN): it is tried
+// again until e interrupts the wait.
+func sock_connect_start(ts *ThreadState, e eintr, s *PySocketSockObject, addr *sock_addr_t, addrlen socklen_t) (res int, started bool) {
+	fd := get_sock_fd(s)
+	if !sandboxFdHold(ts, fd) {
+		return -1, false
+	}
+	defer sandboxFdDone(ts, fd)
+	mode, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	if err != nil || mode&unix.O_NONBLOCK != 0 {
+		return libc_connect(ts, fd, addr, addrlen), false
+	}
+	if sock_timeo(fd, unix.SO_SNDTIMEO) >= 0 {
+		return sock_kernel_call(ts, e, fd, func() int { return libc_connect(ts, fd, addr, addrlen) }), false
+	}
+	for delay := time.Millisecond; ; delay = min(2*delay, 50*time.Millisecond) {
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFL, mode|unix.O_NONBLOCK); err != nil {
+			return libc_connect(ts, fd, addr, addrlen), false
+		}
+		res = libc_connect(ts, fd, addr, addrlen)
+		errno := ts.errno
+		unix.FcntlInt(uintptr(fd), unix.F_SETFL, mode)
+		ts.errno = errno
+		if res == 0 || s.sock_family != unix.AF_UNIX || errno != EAGAIN {
+			return res, true
+		}
+		event := e.event()
+		if e.interrupted() {
+			ts.errno = EINTR
+			return -1, false
+		}
+		select {
+		case <-time.After(delay):
+		case <-event:
+		}
+	}
+}
+
+// sock_connect_finish ends the connect that sock_connect_start started and
+// that has succeeded. On Linux the next connect of the socket returns 0 then,
+// and only the one after it fails with EISCONN, as every connect does after a
+// blocking one: this is that next connect. It does not wait.
+func sock_connect_finish(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t, addrlen socklen_t) {
+	fd := get_sock_fd(s)
+	if runtime.GOOS != "linux" || !sandboxFdHold(ts, fd) {
+		return
+	}
+	defer sandboxFdDone(ts, fd)
+	if mode, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0); err == nil {
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFL, mode|unix.O_NONBLOCK); err == nil {
+			libc_connect(ts, fd, addr, addrlen)
+			unix.FcntlInt(uintptr(fd), unix.F_SETFL, mode)
 		}
 	}
 }
@@ -263,6 +335,11 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 			return -1
 		}
 	}
+	// kernel makes the send of n bytes from off, which waits in the kernel
+	// when the socket has less room.
+	kernel := func(off, n int) int {
+		return sock_kernel_call(ts, e, fd, func() int { return call(off, n, flags) })
+	}
 	lowat := 0
 	if sock_send_chunks(s, flags, ancillary) && size > 0 {
 		lowat = sock_send_lowat(s, fd)
@@ -271,7 +348,7 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 		if !fd_ready_now(ts, fd, unix.POLLOUT) && !sock_send_fails_now(fd) && w.blocks() && w.wait() < 0 {
 			return -1
 		}
-		return call(0, size, flags)
+		return kernel(0, size)
 	}
 	// A writable socket has room for SO_SNDLOWAT bytes, so that a send of
 	// no more does not block; a larger one is capped at the room of the
@@ -301,7 +378,7 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 				// In non-blocking mode, the call sends what fits or fails
 				// with EAGAIN, and ends the send; a socket that is not
 				// connected fails it at once.
-				k := call(sent, n, flags)
+				k := kernel(sent, n)
 				room.close()
 				if k < 0 {
 					return sock_send_partial(ts, sent)
@@ -320,7 +397,7 @@ func sock_send_intr(ts *ThreadState, e eintr, s *PySocketSockObject, size int, f
 		if capped && space > 0 {
 			n = min(n, space)
 		}
-		k := call(sent, n, flags)
+		k := kernel(sent, n)
 		if k < 0 {
 			room.close()
 			return sock_send_partial(ts, sent)

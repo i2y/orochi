@@ -209,11 +209,10 @@ func socket_gethostbyname_ex(ts *ThreadState, self Value, args *TupleObject) Val
 		if setipaddr(ts, state, name, &addr, int(unsafe.Sizeof(addr)), unix.AF_INET) < 0 {
 			goto finally
 		}
-		_save := PyEval_SaveThread(ts)
-		netdb_lock.Lock()
-		h, herr = libc_gethostbyname(ts, name)
-		netdb_lock.Unlock()
-		PyEval_RestoreThread(_save)
+		var ok bool
+		if h, herr, ok = sock_gethost(ts, func(ts *ThreadState) (hostent, int) { return libc_gethostbyname(ts, name) }); !ok {
+			goto finally
+		}
 		if sb := ts.interp.sandbox; sb != nil && herr == 0 {
 			sb.Learn(name, sandbox_hostent_addrs(h))
 		}
@@ -262,11 +261,10 @@ func socket_gethostbyaddr(ts *ThreadState, self Value, args *TupleObject) Value 
 		}
 	}
 	{
-		_save := PyEval_SaveThread(ts)
-		netdb_lock.Lock()
-		h, herr = libc_gethostbyaddr(ts, ap, af)
-		netdb_lock.Unlock()
-		PyEval_RestoreThread(_save)
+		var ok bool
+		if h, herr, ok = sock_gethost(ts, func(ts *ThreadState) (hostent, int) { return libc_gethostbyaddr(ts, ap, af) }); !ok {
+			goto finally
+		}
 		ret = gethost_common(ts, state, h, herr, &addr, int(unsafe.Sizeof(addr)), af)
 	}
 finally:
@@ -671,9 +669,10 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 	hints.ai_protocol = protocol
 	hints.ai_flags = flags
 	{
-		_save := PyEval_SaveThread(ts)
-		res0, error = libc_getaddrinfo(ts, hptr, pptr, &hints)
-		PyEval_RestoreThread(_save)
+		var ok bool
+		if res0, error, ok = sock_getaddrinfo(ts, hptr, pptr, hints); !ok {
+			goto err
+		}
 	}
 	if error != 0 {
 		res0 = nil
@@ -746,9 +745,10 @@ func socket_getnameinfo(ts *ThreadState, self Value, args *TupleObject) Value {
 	pbuf := strconv.Itoa(port)
 	hints := addrinfo{ai_family: unix.AF_UNSPEC, ai_socktype: unix.SOCK_DGRAM, ai_flags: AI_NUMERICHOST}
 	{
-		_save := PyEval_SaveThread(ts)
-		res, error = libc_getaddrinfo(ts, cstr(hostp), cstr(pbuf), &hints)
-		PyEval_RestoreThread(_save)
+		var ok bool
+		if res, error, ok = sock_getaddrinfo(ts, cstr(hostp), cstr(pbuf), hints); !ok {
+			goto fail
+		}
 	}
 	if error != 0 {
 		state := get_module_state(self)
@@ -794,10 +794,19 @@ func socket_getnameinfo(ts *ThreadState, self Value, args *TupleObject) Value {
 		}
 	}
 	{
-		_save := PyEval_SaveThread(ts)
-		host, serv, err := libc_getnameinfo(ts, res[0].ai_addr, res[0].ai_addrlen,
-			NI_MAXHOST, NI_MAXSERV, flags)
-		PyEval_RestoreThread(_save)
+		type result struct {
+			host, serv string
+			error      int
+		}
+		addr, addrlen := res[0].ai_addr, res[0].ai_addrlen
+		r, ok := sock_lookup(ts, func(ts *ThreadState) result {
+			host, serv, error := libc_getnameinfo(ts, addr, addrlen, NI_MAXHOST, NI_MAXSERV, flags)
+			return result{host, serv, error}
+		})
+		if !ok {
+			goto fail
+		}
+		host, serv, err := r.host, r.serv, r.error
 		if err != 0 {
 			state := get_module_state(self)
 			set_gaierror(ts, state, err)

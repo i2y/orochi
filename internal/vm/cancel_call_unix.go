@@ -7,13 +7,13 @@
 // A read or a write of a pipe, a terminal or a socket waits until the
 // descriptor is ready first (fd_wait_intr), but can block all the same: a
 // write larger than the room of the pipe does, and so does a read whose
-// bytes another thread takes after the wait. The drain of a terminal, the
-// close of a socket with SO_LINGER and the lookup of a host name wait in
-// the kernel or the C library. cancel_call makes such a call on a goroutine
-// of its own, and gives it up when the cancellation interrupts the wait for
-// it. The call goes on then until the kernel ends it, with memory of its
-// own: a write still writes what the pipe takes, and what a read gets is
-// lost.
+// bytes another thread takes after the wait (cancel_blocks). The drain of a
+// terminal, the close of a socket with SO_LINGER and the lookup of a host
+// name wait in the kernel or the C library. cancel_call makes such a call on
+// a goroutine of its own, and gives it up when the cancellation interrupts
+// the wait for it. The call goes on then until the kernel ends it, with
+// memory of its own: a write still writes what the pipe takes, and what a
+// read gets is lost.
 //
 // The calls on sockets that wait in the kernel are made by the thread
 // itself, and the cancellation shuts the socket down, which ends them
@@ -116,10 +116,14 @@ func cancel_fd_call(ts *ThreadState, e eintr, fd int, call func() (int, error)) 
 	return r.n
 }
 
-// cancel_blocks reports whether a read or a write of fd can block for good
-// on the thread of a Run that can be cancelled: that of a pipe, a terminal
-// or another device, or a socket, in blocking mode.
-func cancel_blocks(e eintr, fd int) bool {
+// cancel_blocks reports whether a read of fd, or a write of n bytes to it (n
+// is 0 for a read), can block for good on the thread of a Run that can be
+// cancelled, although fd was ready: in blocking mode, that of a terminal or
+// another device or a socket, whose settings say how much it waits for, and
+// that of a pipe when the write is larger than the room that a pipe has at
+// least when it is ready, or when another thread can take the bytes or the
+// room first.
+func cancel_blocks(ts *ThreadState, e eintr, fd, n int) bool {
 	if e.cancel == nil {
 		return false
 	}
@@ -128,10 +132,35 @@ func cancel_blocks(e eintr, fd int) bool {
 		return false
 	}
 	switch st.Mode & unix.S_IFMT {
-	case unix.S_IFIFO, unix.S_IFCHR, unix.S_IFSOCK:
+	case unix.S_IFIFO:
+		return (n > PIPE_BUF || !cancel_alone(ts)) && fd_blocks(fd)
+	case unix.S_IFCHR, unix.S_IFSOCK:
 		return fd_blocks(fd)
 	}
 	return false
+}
+
+// cancel_alone reports whether ts is the only thread that runs Python code
+// of its runtime. The other processes that may have the pipe do not count: a
+// program that may start them has other ways to hold its host.
+func cancel_alone(ts *ThreadState) bool {
+	interp := ts.interp
+	HEAD_LOCK(interp.runtime)
+	alone := interp.runtime.interpreters.head.next == nil
+	HEAD_UNLOCK(interp.runtime)
+	if !alone || ts.whence == _PyThreadState_WHENCE_THREADING {
+		return false
+	}
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		// The interpreter's first thread state rests while a Run has one
+		// of its own.
+		if t != ts && t.whence != _PyThreadState_WHENCE_INIT {
+			return false
+		}
+	}
+	return true
 }
 
 // cancel_read is libc_read for fd, which cancel_blocks tells can block.
@@ -191,6 +220,19 @@ func cancel_wait_detached(ts *ThreadState) eintr {
 	return eintr{cancel: ts.cancel, stage: stage, pre: stage == cancelHard}
 }
 
+// sock_own_fd returns a descriptor for the socket of fd that no other thread
+// can replace (os.dup2) while a call on the socket waits, which own tells
+// the caller to close: fd itself when no other thread runs, or when the
+// process has no descriptor left.
+func sock_own_fd(ts *ThreadState, fd int) (n int, own bool) {
+	if !cancel_alone(ts) {
+		if n, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0); err == nil {
+			return n, true
+		}
+	}
+	return fd, false
+}
+
 // sock_shut_peer ends a call that waits in the kernel on the socket fd: a
 // shutdown of the socket wakes it.
 type sock_shut_peer struct {
@@ -244,11 +286,18 @@ func (s *sock_connect_peer) unblock() {
 	}
 }
 
-// sock_kernel_call makes call, a call on a socket that can wait in the
-// kernel where no signal reaches it, and which by ends once the
-// cancellation of e interrupts it: it fails with EINTR then.
-func sock_kernel_call(ts *ThreadState, e eintr, by cancelUnblocker, call func() int) int {
-	b := e.block(by)
+// sock_kernel_call makes call, a call on the socket fd that can wait in the
+// kernel where no signal reaches it, and which a shutdown of the socket ends
+// once the cancellation of e interrupts it: it fails with EINTR then.
+func sock_kernel_call(ts *ThreadState, e eintr, fd int, call func() int) int {
+	if e.cancel == nil {
+		return call()
+	}
+	peer, own := sock_own_fd(ts, fd)
+	if own {
+		defer unix.Close(peer)
+	}
+	b := e.block(&sock_shut_peer{fd: peer})
 	n := call()
 	errno := ts.errno
 	if b.end() && n < 0 {
