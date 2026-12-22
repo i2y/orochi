@@ -460,12 +460,14 @@ func (c *ThreadCancel) end() {
 // fd. It leaves ts alone, which the finalization of its interpreter
 // deletes meanwhile.
 func cancel_abandon(ts *ThreadState) {
-	c := ts.cancel
-	if c == nil {
-		return
+	if c := ts.cancel; c != nil && c.ts == ts {
+		c.abandon()
 	}
+}
+
+func (c *ThreadCancel) abandon() {
 	c.mu.Lock()
-	if c.released || c.ts != ts {
+	if c.released {
 		c.mu.Unlock()
 		return
 	}
