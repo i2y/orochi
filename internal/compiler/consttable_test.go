@@ -2,6 +2,9 @@ package compiler
 
 import (
 	"math"
+	"math/big"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -113,5 +116,89 @@ func TestConstTableMergesInLargeTable(t *testing.T) {
 	}
 	if len(tab.index) != len(tab.order) {
 		t.Errorf("the table has %d keys for %d constants", len(tab.index), len(tab.order))
+	}
+}
+
+// TestCodeEqualComparesEveryField changes each field of a code object and of
+// its constants in turn: codeEqual must see the change, also in a field that
+// is added to bytecode.Code or bytecode.Const later.
+func TestCodeEqualComparesEveryField(t *testing.T) {
+	mk := func() *bytecode.Code {
+		return &bytecode.Code{
+			Name: "f", QualName: "a.f", Filename: "x", FirstLineNo: 3,
+			LocalsPlusNames: []string{"x"},
+			LocalsPlusKinds: []byte{1},
+			Consts: []bytecode.Const{{
+				Kind: bytecode.ConstTuple, Big: big.NewInt(5), Str: "s",
+				Items: []bytecode.Const{{Kind: bytecode.ConstInt, Int: 1}},
+				Code:  &bytecode.Code{Name: "g"},
+			}},
+			Names:     []string{"y"},
+			Instrs:    []bytecode.Instr{{Op: bytecode.OpReturn}},
+			Positions: []bytecode.Position{{Line: 3}},
+			Handlers:  []bytecode.Handler{{End: 1}},
+		}
+	}
+	a, b := mk(), mk()
+	if !codeEqual(a, b) {
+		t.Fatal("equal code objects differ")
+	}
+	changes := 0
+	differ := func(path string) {
+		changes++
+		if codeEqual(a, b) || codeEqual(b, a) {
+			t.Errorf("codeEqual does not compare %s", path)
+		}
+	}
+	var change func(v reflect.Value, path string, nested bool)
+	change = func(v reflect.Value, path string, nested bool) {
+		old := reflect.New(v.Type()).Elem()
+		old.Set(v)
+		defer v.Set(old)
+		switch v.Kind() {
+		case reflect.Struct:
+			for i := range v.NumField() {
+				change(v.Field(i), path+"."+v.Type().Field(i).Name, nested)
+			}
+			return
+		case reflect.Slice:
+			if v.Len() != 0 {
+				change(v.Index(0), path+"[0]", nested || strings.HasSuffix(path, ".Items"))
+			} else if !nested {
+				t.Errorf("%s is empty in this test: give it an element", path)
+			}
+			v.Set(reflect.Append(v, reflect.Zero(v.Type().Elem())))
+		case reflect.Pointer:
+			if v.IsNil() {
+				return // the constant around it has one
+			}
+			if v.Type() == reflect.TypeFor[*big.Int]() {
+				v.Set(reflect.ValueOf(big.NewInt(6)))
+				differ(path)
+			} else {
+				change(v.Elem(), path, true)
+			}
+			v.SetZero()
+		case reflect.String:
+			v.SetString(v.String() + "z")
+		case reflect.Bool:
+			v.SetBool(!v.Bool())
+		case reflect.Float64:
+			v.SetFloat(v.Float() + 1)
+		case reflect.Int, reflect.Int32, reflect.Int64:
+			v.SetInt(v.Int() + 1)
+		case reflect.Uint8, reflect.Uint16:
+			v.SetUint(v.Uint() + 1)
+		default:
+			t.Fatalf("%s: a field of kind %s: add it to this test", path, v.Kind())
+		}
+		differ(path)
+	}
+	change(reflect.ValueOf(b).Elem(), "Code", false)
+	if !codeEqual(a, b) {
+		t.Error("the changes were not taken back")
+	}
+	if changes < 40 {
+		t.Errorf("only %d changes", changes)
 	}
 }
