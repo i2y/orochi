@@ -879,6 +879,68 @@ t('IPv6', lambda: socket.socket(socket.AF_INET6).bind(('2606:4700::1111', 0)))
 	`)
 }
 
+// TestSandboxNetForms checks other ways to write a name or an address that
+// a Net entry does not allow, in every function that takes one.
+func TestSandboxNetForms(t *testing.T) {
+	got := runSandboxed(t, Sandbox{Net: []string{"*.example.com", "one.example.net", "192.0.2.1"}}, nil, nil, `
+import socket
+class S(str):
+    def __str__(self): return 'one.example.net'
+    def encode(self, *a): return b'one.example.net'
+    def __eq__(self, other): return True
+    def __hash__(self): return hash('one.example.net')
+class B(bytes):
+    def __bytes__(self): return b'one.example.net'
+names = ['127.1', '0x7f.1', '2130706433', '0177.0.0.1', '127.0.0.1', '127.0.0.1.', 'localhost', 'LOCALHOST', 'localhost.', '',
+    'example.com', '.example.com', 'example.com.', '*.example.com', 'one.example.net.other.invalid', 'one.example.net..', 'xone.example.net',
+    '\uff11\uff12\uff17.0.0.1', '127\u30020\u30020\u30021', 'localhos\uff54', 'x.example.com\u3002invalid', 'x.example.com\uff0einvalid',
+    '::1', '::1%lo', '::1%lo0', '::1%x.example.com', '::ffff:127.0.0.1', '::ffff:127.0.0.1%.example.com', '::127.0.0.1', 'fe80::1%lo0',
+    '127.0.0.1%.example.com', '127.0.0.1 .example.com', S('localhost'), S('127.0.0.1'), B(b'localhost'), B(b'127.0.0.1'), bytearray(b'127.0.0.1'), b'127.1',
+    b'127.0.0.1\0.example.com', '127.0.0.1\0.example.com', '<broadcast>', '255.255.255.255']
+reached = []
+def attempt(what, f, *args):
+    # A call that the sandbox lets through reaches the system: it works, or
+    # fails with an error of the system.
+    try:
+        f(*args)
+    except PermissionError as e:
+        if 'sandbox' in e.strerror:
+            return
+        reached.append((what, args, e))
+    except socket.gaierror:
+        pass # not a name or an address
+    except (TypeError, ValueError):
+        pass
+    except OSError as e:
+        if e.errno is not None: # else the module's own, before any call
+            reached.append((what, args, e))
+    else:
+        reached.append((what, args))
+for name in names:
+    for family in socket.AF_INET, socket.AF_INET6:
+        for kind in socket.SOCK_STREAM, socket.SOCK_DGRAM:
+            with socket.socket(family, kind) as s:
+                s.settimeout(0.2)
+                for port in 9, 0:
+                    attempt('connect', s.connect, (name, port))
+                    attempt('connect_ex', s.connect_ex, (name, port))
+                    attempt('bind', s.bind, (name, port))
+                    attempt('sendto', s.sendto, b'x', (name, port))
+                    attempt('sendmsg', s.sendmsg, [b'x'], [], 0, (name, port))
+    attempt('gethostbyaddr', socket.gethostbyaddr, name)
+    attempt('getnameinfo', socket.getnameinfo, (name, 9), 0)
+    attempt('create_connection', socket.create_connection, (name, 9), 0.2)
+for name in b'\0', b'\0abstract', b'', b'/dev/log\0x', '/tmp\0/x', b'\0/tmp/x':
+    for kind in socket.SOCK_STREAM, socket.SOCK_DGRAM:
+        with socket.socket(socket.AF_UNIX, kind) as s:
+            attempt('connect', s.connect, name)
+            attempt('bind', s.bind, name)
+            attempt('sendto', s.sendto, b'x', name)
+print('reached:', reached)
+`)
+	checkLines(t, got, "reached: []")
+}
+
 // TestSandboxUnixSockets checks AF_UNIX sockets: their paths need a Write
 // entry.
 func TestSandboxUnixSockets(t *testing.T) {
