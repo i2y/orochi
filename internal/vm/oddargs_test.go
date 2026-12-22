@@ -259,3 +259,51 @@ for n in 'use_tool_id', 'clear_tool_id', 'free_tool_id', 'get_tool', 'register_c
         t(f, 1, code, -1)
 `)
 }
+
+// TestOddArgsMultibyteCodec checks the arguments of the methods of the
+// multibyte codecs, and the order in which they are converted.
+func TestOddArgsMultibyteCodec(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import codecs, io, _codecs_jp, _multibytecodec
+c = _codecs_jp.getcodec('shift_jis')
+class Str:
+    def __str__(self):
+        print('str')
+        return 'a'
+for f in c.encode, c.decode:
+    t(f)
+    t(f, 1, 2, 3)
+    t(f, Str(), 5)
+    t(f, Str(), errors=5)
+    t(f, Str(), 'a\0b')
+    t(f, Str(), None)
+    t(f, b'\xff', 'nosuch')
+    t(f, '\xff', 'nosuch')
+    t(f, '', '\udc80')
+e = codecs.getincrementalencoder('shift_jis')()
+d = codecs.getincrementaldecoder('shift_jis')()
+for f in e.encode, d.decode:
+    t(f)
+    t(f, 5, Bool())
+    t(f, 'a', final=Bool())
+    t(f, b'a', final=Bool())
+    t(f, b'a', x=1)
+r = codecs.getreader('shift_jis')(io.BytesIO(b'ab\ncd\nef\n'))
+for f in r.read, r.readline, r.readlines:
+    t(f, 1, 2)
+    t(f, 1, 2, 3)
+    t(f, size=1)
+    t(f, 'a')
+    t(f, 2**70)
+    t(f, Index(2))
+    t(f, 2)
+t(r.reset, 1)
+w = codecs.getwriter('shift_jis')(io.BytesIO())
+for f in w.write, w.writelines, w.reset:
+    t(f, 1, 2, 3)
+    t(f, x=1)
+    t(f)
+    t(f, 5)
+t(w.writelines, ['a', 5])
+`)
+}

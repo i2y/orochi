@@ -11,7 +11,10 @@
 
 package vm
 
-import "unsafe"
+import (
+	"strings"
+	"unsafe"
+)
 
 // mbErrorKind is which of the ERROR_* sentinels of multibytecodec.h an
 // error callback is, or mbErrorCustom for a registered handler name.
@@ -47,16 +50,32 @@ func mbInternalErrorCallback(ts *ThreadState, errors string, noneOK bool) *mbErr
 	return &mbErrorCallback{kind: mbErrorCustom, custom: PyUnicode_FromString(errors)}
 }
 
-// mbErrorsFromArg converts the errors argument object, where clinic
-// accepts str or None, to the callback. orochi: the converted cstring of
-// C is the str's UTF-8.
-func mbErrorsFromArg(ts *ThreadState, errors Value, fname string) *mbErrorCallback {
+// mbErrorsArg is the clinic conversion of the errors argument, str or None,
+// of the method fname (accept={str, NoneType}): NULL for None.
+func mbErrorsArg(ts *ThreadState, errors Value, fname string) (Value, bool) {
 	if errors.IsNULL() || Is(errors, Py_None) {
-		return &mbErrorCallback{kind: mbErrorStrict}
+		return NULL, true
 	}
 	if !PyUnicode_Check(errors) {
-		PyErr_Format(ts, PyExc_TypeError, "%s() argument 'errors' must be str or None, not %.50s", fname, Py_TYPE(errors).TpName)
-		return nil
+		_PyArg_BadArgument(ts, fname, "argument 'errors'", "str or None", errors)
+		return NULL, false
+	}
+	s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(errors))
+	if !ok {
+		return NULL, false
+	}
+	if strings.IndexByte(s, 0) >= 0 {
+		PyErr_SetString(ts, PyExc_ValueError, "embedded null character")
+		return NULL, false
+	}
+	return errors, true
+}
+
+// mbErrorsFromArg is internal_error_callback of the errors that mbErrorsArg
+// returned.
+func mbErrorsFromArg(ts *ThreadState, errors Value) *mbErrorCallback {
+	if errors.IsNULL() {
+		return &mbErrorCallback{kind: mbErrorStrict}
 	}
 	s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(errors))
 	if !ok {
@@ -476,9 +495,13 @@ func multibytecodec_encode_method(ts *ThreadState, self Value, args []Value, kwn
 		return NULL
 	}
 	input := args[0]
-	errors := Py_None
-	if len(args) > 1 && !args[1].IsNULL() {
+	errors := NULL
+	if len(args) > 1 {
 		errors = args[1]
+	}
+	errors, ok := mbErrorsArg(ts, errors, "encode")
+	if !ok {
+		return NULL
 	}
 	return multibytecodec_Encode_impl(ts, self, input, errors)
 }
@@ -502,7 +525,7 @@ func multibytecodec_Encode_impl(ts *ThreadState, selfV Value, input Value, error
 
 	datalen := PyUnicode_GET_LENGTH(asStr(input))
 
-	errorcb := mbErrorsFromArg(ts, errorsV, "encode")
+	errorcb := mbErrorsFromArg(ts, errorsV)
 	if errorcb == nil {
 		return NULL
 	}
@@ -527,27 +550,29 @@ func multibytecodec_decode_method(ts *ThreadState, self Value, args []Value, kwn
 	if args == nil {
 		return NULL
 	}
-	input := args[0]
-	errors := Py_None
-	if len(args) > 1 && !args[1].IsNULL() {
+	var input Py_buffer
+	if PyObject_GetBuffer(ts, args[0], &input, PyBUF_SIMPLE) != 0 {
+		return NULL
+	}
+	defer PyBuffer_Release(ts, &input)
+	errors := NULL
+	if len(args) > 1 {
 		errors = args[1]
 	}
-	return multibytecodec_Decode_impl(ts, self, input, errors)
+	errors, ok := mbErrorsArg(ts, errors, "decode")
+	if !ok {
+		return NULL
+	}
+	return multibytecodec_Decode_impl(ts, self, &input, errors)
 }
 
 // multibytecodec_Decode_impl is _multibytecodec_MultibyteCodec_decode_impl.
-func multibytecodec_Decode_impl(ts *ThreadState, selfV Value, input Value, errorsV Value) Value {
+func multibytecodec_Decode_impl(ts *ThreadState, selfV Value, input *Py_buffer, errorsV Value) Value {
 	self := (*MultibyteCodecObject)(mbObj(selfV))
-	var view Py_buffer
-	if PyObject_GetBuffer(ts, input, &view, PyBUF_SIMPLE) != 0 {
-		return NULL
-	}
-	defer PyBuffer_Release(ts, &view)
-
-	data := view.Buf
+	data := input.Buf
 	datalen := len(data)
 
-	errorcb := mbErrorsFromArg(ts, errorsV, "decode")
+	errorcb := mbErrorsFromArg(ts, errorsV)
 	if errorcb == nil {
 		return NULL
 	}
@@ -946,6 +971,11 @@ func mbidecoder_decode_method(ts *ThreadState, self Value, args []Value, kwnames
 	if args == nil {
 		return NULL
 	}
+	var input Py_buffer
+	if PyObject_GetBuffer(ts, args[0], &input, PyBUF_SIMPLE) != 0 {
+		return NULL
+	}
+	defer PyBuffer_Release(ts, &input)
 	final := 0
 	if len(args) > 1 && !args[1].IsNULL() {
 		final = PyObject_IsTrue(ts, args[1])
@@ -953,19 +983,13 @@ func mbidecoder_decode_method(ts *ThreadState, self Value, args []Value, kwnames
 			return NULL
 		}
 	}
-	return mbidecoder_decode_impl(ts, self, args[0], final != 0)
+	return mbidecoder_decode_impl(ts, self, &input, final != 0)
 }
 
 // mbidecoder_decode_impl is _multibytecodec_MultibyteIncrementalDecoder_decode_impl.
-func mbidecoder_decode_impl(ts *ThreadState, selfV Value, input Value, final bool) Value {
+func mbidecoder_decode_impl(ts *ThreadState, selfV Value, input *Py_buffer, final bool) Value {
 	selfo := (*MultibyteIncrementalDecoderObject)(mbObj(selfV))
-	var view Py_buffer
-	if PyObject_GetBuffer(ts, input, &view, PyBUF_SIMPLE) != 0 {
-		return NULL
-	}
-	defer PyBuffer_Release(ts, &view)
-
-	data := view.Buf
+	data := input.Buf
 	size := len(data)
 
 	writer := PyUnicodeWriter_Create(ts, 0)
@@ -1223,26 +1247,24 @@ func mbstreamreader_readimpl(ts *ThreadState, self Value, sizeobj Value) Value {
 	return mbstreamreader_iread(ts, self, "read", size)
 }
 
-func mbstreamreader_read(ts *ThreadState, self Value, args *TupleObject) Value {
+func mbstreamreader_read(ts *ThreadState, self Value, args []Value) Value {
 	sizeobj := Py_None
-	if len(args.ObItem) > 1 {
-		PyErr_Format(ts, PyExc_TypeError, "read() takes at most 1 argument (%d given)", len(args.ObItem))
+	if !_PyArg_CheckPositional(ts, "read", len(args), 0, 1) {
 		return NULL
 	}
-	if len(args.ObItem) > 0 {
-		sizeobj = args.ObItem[0]
+	if len(args) > 0 {
+		sizeobj = args[0]
 	}
 	return mbstreamreader_readimpl(ts, self, sizeobj)
 }
 
-func mbstreamreader_readline(ts *ThreadState, self Value, args *TupleObject) Value {
+func mbstreamreader_readline(ts *ThreadState, self Value, args []Value) Value {
 	sizeobj := Py_None
-	if len(args.ObItem) > 1 {
-		PyErr_Format(ts, PyExc_TypeError, "readline() takes at most 1 argument (%d given)", len(args.ObItem))
+	if !_PyArg_CheckPositional(ts, "readline", len(args), 0, 1) {
 		return NULL
 	}
-	if len(args.ObItem) > 0 {
-		sizeobj = args.ObItem[0]
+	if len(args) > 0 {
+		sizeobj = args[0]
 	}
 	var size int
 	if Is(sizeobj, Py_None) {
@@ -1259,14 +1281,13 @@ func mbstreamreader_readline(ts *ThreadState, self Value, args *TupleObject) Val
 	return mbstreamreader_iread(ts, self, "readline", size)
 }
 
-func mbstreamreader_readlines(ts *ThreadState, self Value, args *TupleObject) Value {
+func mbstreamreader_readlines(ts *ThreadState, self Value, args []Value) Value {
 	sizehintobj := Py_None
-	if len(args.ObItem) > 1 {
-		PyErr_Format(ts, PyExc_TypeError, "readlines() takes at most 1 argument (%d given)", len(args.ObItem))
+	if !_PyArg_CheckPositional(ts, "readlines", len(args), 0, 1) {
 		return NULL
 	}
-	if len(args.ObItem) > 0 {
-		sizehintobj = args.ObItem[0]
+	if len(args) > 0 {
+		sizehintobj = args[0]
 	}
 	var sizehint int
 	if Is(sizehintobj, Py_None) {
@@ -1297,11 +1318,11 @@ func mbstreamreader_reset(ts *ThreadState, self Value) Value {
 }
 
 var mbstreamreader_methods = []PyMethodDef{
-	{MlName: "read", MlMeth: methVarargs(mbstreamreader_read), MlFlags: METH_VARARGS,
+	{MlName: "read", MlMeth: methFastcall(mbstreamreader_read), MlFlags: METH_FASTCALL,
 		MlDoc: "read($self, sizeobj=None, /)\n--\n\n"},
-	{MlName: "readline", MlMeth: methVarargs(mbstreamreader_readline), MlFlags: METH_VARARGS,
+	{MlName: "readline", MlMeth: methFastcall(mbstreamreader_readline), MlFlags: METH_FASTCALL,
 		MlDoc: "readline($self, sizeobj=None, /)\n--\n\n"},
-	{MlName: "readlines", MlMeth: methVarargs(mbstreamreader_readlines), MlFlags: METH_VARARGS,
+	{MlName: "readlines", MlMeth: methFastcall(mbstreamreader_readlines), MlFlags: METH_FASTCALL,
 		MlDoc: "readlines($self, sizehintobj=None, /)\n--\n\n"},
 	{MlName: "reset", MlMeth: methNoargs(mbstreamreader_reset), MlFlags: METH_NOARGS,
 		MlDoc: "reset($self, /)\n--\n\n"},
@@ -1376,9 +1397,13 @@ func mbstreamwriter_iwrite(ts *ThreadState, selfV Value, unistr Value) int {
 	return 0
 }
 
+var mbstreamwriter_write_parser = _PyArg_Parser{keywords: []string{""}, fname: "write"}
+
 func mbstreamwriter_write(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
-	if len(args) != 1 {
-		PyErr_Format(ts, PyExc_TypeError, "write() takes exactly one argument (%d given)", len(args))
+	var argsbuf [1]Value
+	args = _PyArg_UnpackKeywords(ts, args, builtinNargs(args, kwnames), nil, kwnames, &mbstreamwriter_write_parser,
+		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
 		return NULL
 	}
 	if mbstreamwriter_iwrite(ts, self, args[0]) != 0 {
@@ -1387,9 +1412,13 @@ func mbstreamwriter_write(ts *ThreadState, self Value, cls *TypeObject, args []V
 	return Py_None
 }
 
+var mbstreamwriter_writelines_parser = _PyArg_Parser{keywords: []string{""}, fname: "writelines"}
+
 func mbstreamwriter_writelines(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
-	if len(args) != 1 {
-		PyErr_Format(ts, PyExc_TypeError, "writelines() takes exactly one argument (%d given)", len(args))
+	var argsbuf [1]Value
+	args = _PyArg_UnpackKeywords(ts, args, builtinNargs(args, kwnames), nil, kwnames, &mbstreamwriter_writelines_parser,
+		/*minpos*/ 1 /*maxpos*/, 1 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if args == nil {
 		return NULL
 	}
 	lines := args[0]
@@ -1415,6 +1444,10 @@ func mbstreamwriter_writelines(ts *ThreadState, self Value, cls *TypeObject, arg
 }
 
 func mbstreamwriter_reset_method(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
+	if len(args) != 0 {
+		PyErr_SetString(ts, PyExc_TypeError, "reset() takes no arguments")
+		return NULL
+	}
 	selfo := (*MultibyteStreamWriterObject)(mbObj(self))
 	pending := selfo.pending
 	if pending.IsNULL() {
