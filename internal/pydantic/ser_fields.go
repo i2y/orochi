@@ -129,9 +129,11 @@ type fieldsSerializer struct {
 	fields   []serField
 	byName   map[string]int
 	computed []computedField
-	mode     fieldsMode
-	extra    typeSerializer // of the extra items, or nil
-	required int
+	// hasComputed is set also when the list of the computed fields is empty.
+	hasComputed bool
+	mode        fieldsMode
+	extra       typeSerializer // of the extra items, or nil
+	required    int
 }
 
 // insert adds a field, or replaces the one with the same name.
@@ -445,6 +447,7 @@ func (s *fieldsSerializer) addComputed(ts *TS, schema, config Value, defs *serDe
 	if v, ok = asList(ts, v); !ok {
 		return false
 	}
+	s.hasComputed = true
 	list := vm.ObjectOf[vm.ListObject](v)
 	for i := 0; i < len(list.ObItem); i++ {
 		schema, ok := asDict(ts, list.ObItem[i])

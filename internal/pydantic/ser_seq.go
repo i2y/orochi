@@ -707,8 +707,9 @@ func init() {
 		return vm.PyUnicode_FromString(fmt.Sprintf("SerializationIterator(index=%d, iterator=%s)", o.index, displayObject(ts, r)))
 	}
 	registerClass(classSerializationIterator, &classSpec{
-		name:   "SerializationIterator",
-		layout: vm.LayoutOf[serializationIteratorObject](0),
+		name:      "SerializationIterator",
+		basicsize: 488,
+		layout:    vm.LayoutOf[serializationIteratorObject](0),
 		slots: func(t *vm.TypeObject) {
 			t.TpIter = func(ts *TS, v Value) Value {
 				if _, ok := borrow(ts, v); !ok {

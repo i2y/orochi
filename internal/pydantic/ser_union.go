@@ -21,6 +21,13 @@ type unionSerializer struct {
 
 	discriminator *discriminator
 	lookup        Value // the dict of the tags and the indexes of the choices
+	tags          []unionTag
+}
+
+// unionTag is a tag of a tagged union, for its Debug.
+type unionTag struct {
+	key  Value
+	hash int64
 }
 
 func buildUnionSerializer(ts *TS, schema, config Value, defs *serDefinitionsBuilder) typeSerializer {
@@ -90,8 +97,15 @@ func buildTaggedUnionSerializer(ts *TS, schema, config Value, defs *serDefinitio
 		return nil
 	}
 	ok = forEachEntry(ts, choices, func(tag, choice Value) bool {
-		return s.addChoice(ts, choice, config, defs) &&
-			vm.PyDict_SetItem(ts, s.lookup, tag, vm.MakeInt(int64(len(s.choices)-1))) >= 0
+		if !s.addChoice(ts, choice, config, defs) {
+			return false
+		}
+		hash := vm.PyObject_Hash(ts, tag)
+		if hash == -1 {
+			return false
+		}
+		s.tags = append(s.tags, unionTag{tag, int64(hash)})
+		return vm.PyDict_SetItem(ts, s.lookup, tag, vm.MakeInt(int64(len(s.choices)-1))) >= 0
 	})
 	switch {
 	case !ok:
@@ -225,6 +239,10 @@ func (s *unionSerializer) choiceOf(ts *TS, value Value) (int, bool) {
 	tag := s.tagOf(ts, value)
 	if tag.IsNULL() {
 		return -1, true
+	}
+	// PyHashTable asks for the hash itself, so the error is not that of a dict.
+	if vm.PyObject_Hash(ts, tag) == -1 {
+		return -1, false
 	}
 	var index Value
 	switch vm.PyDict_GetItemRef(ts, s.lookup, tag, &index) {

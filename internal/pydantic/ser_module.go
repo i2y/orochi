@@ -4,8 +4,6 @@
 package pydantic
 
 import (
-	"strings"
-
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -388,11 +386,7 @@ func init() {
 }
 
 func (o *schemaSerializerObject) repr() string {
-	var b strings.Builder
-	b.WriteString("SchemaSerializer(serializer=")
-	b.WriteString(o.serializer.getName())
-	b.WriteString(", definitions=[])")
-	return b.String()
+	return "SchemaSerializer(serializer=" + debugText(o.serializer, true) + ", definitions=" + o.definitions.debugText() + ")"
 }
 
 /* ----- to_json and to_jsonable_python */
