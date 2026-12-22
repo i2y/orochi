@@ -290,10 +290,24 @@ func sqliteConnectionReleaseBlobs(ts *ThreadState, self *sqliteConnection) {
 	}
 }
 
-// sqliteSetErrorOfCall is sqliteSetErrorFromCall for a call of sqliteRetry. A
-// finalizer that closed con has left an exception.
+// sqliteSetErrorOfCall is sqliteSetErrorFromCall for a failed call with db, the
+// handle that con had when the call began. C goes on with it when a callback
+// has closed con, and SQLite answers that it is not that of an open database.
+// A finalizer that closed con has left an exception (sqliteRetry).
 func sqliteSetErrorOfCall(ts *ThreadState, con *sqliteConnection, tls *libc.TLS, db uintptr, rc int32) {
-	if con.db == db || PyErr_Occurred(ts) == nil {
+	switch {
+	case con.db != db && PyErr_Occurred(ts) != nil:
+	case sqliteClosedInCall(ts, con, db):
+		sqliteSetErrorFromCode(ts, con.state, tls, sqlite3.SQLITE_MISUSE)
+	default:
 		sqliteSetErrorFromCall(ts, con.state, tls, db, rc)
 	}
+}
+
+// sqliteClosedInCall reports whether a callback, or a finalizer, closed con in
+// a call of ts that began when con had the handle db. When another thread
+// closed it, C goes on with a handle that is freed or NULL and may crash. Here
+// the call has the result that it would have had without that.
+func sqliteClosedInCall(ts *ThreadState, con *sqliteConnection, db uintptr) bool {
+	return con.db != db && con.closedBy == ts.id
 }

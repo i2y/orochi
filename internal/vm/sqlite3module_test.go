@@ -1146,3 +1146,148 @@ for sql in "update b set d = x'00'", "update b set d = x''", "delete from b":
     b.close()
 `)
 }
+
+// TestSQLiteCallbackClosesConnection checks a function that closes the
+// connection of the statement that calls it. The results are those of CPython
+// 3.15.3 with an SQLite that checks its arguments; with another one C calls
+// SQLite with NULL or with freed memory.
+func TestSQLiteCallbackClosesConnection(t *testing.T) {
+	got, errout, _ := runOrochi(`
+import os, shutil, sqlite3, tempfile
+def show(f):
+    try: return f()
+    except BaseException as e: return type(e).__name__
+path = os.path.join(tempfile.mkdtemp(), 'db')
+def prog(name, how, live, bad):
+    con = sqlite3.connect(path, timeout=0)
+    con.executescript('drop table if exists t; create table t(a); insert into t values(1),(2),(3)')
+    cur = con.execute('select a from t') if live else None
+    if live: cur.fetchone()
+    n = 0
+    def f(*a):
+        nonlocal n; n += 1
+        if a and a[0] != 2: return 0
+        con.close()
+        if bad: raise ValueError
+        return 1
+    con.create_function('f', -1, f)
+    cu = con.cursor()
+    print(name, live, bad, show(lambda: how(cu)), show(lambda: con.total_changes), show(lambda: cur and cur.fetchall()), cu.rowcount, cu.lastrowid, n)
+for bad in 0, 1:
+    for live in 0, 1:
+        prog('script', lambda c: c.executescript('select f()') is c, live, bad)
+        prog('scripts', lambda c: c.executescript('select f(); select 1'), live, bad)
+        prog('insert', lambda c: c.execute('insert into t values(f())') is c, live, bad)
+        prog('many', lambda c: c.executemany('insert into t values(f())', [(), ()]) is c, live, bad)
+        prog('returning', lambda c: c.execute('insert into t values(f()) returning a').fetchall(), live, bad)
+        prog('rows', lambda c: next(c.execute('select f(a) from t')), live, bad)
+shutil.rmtree(os.path.dirname(path))
+`)
+	want := `
+script 0 0 True ProgrammingError None -1 None 1
+scripts 0 0 InterfaceError ProgrammingError None -1 None 1
+insert 0 0 True ProgrammingError None 0 0 1
+many 0 0 True ProgrammingError None 0 None 2
+returning 0 0 ProgrammingError ProgrammingError None 0 0 1
+rows 0 0 (0,) ProgrammingError None -1 3 2
+script 1 0 True ProgrammingError ProgrammingError -1 None 1
+scripts 1 0 InterfaceError ProgrammingError ProgrammingError -1 None 1
+insert 1 0 True ProgrammingError ProgrammingError 0 0 1
+many 1 0 True ProgrammingError ProgrammingError 0 None 2
+returning 1 0 ProgrammingError ProgrammingError ProgrammingError 0 0 1
+rows 1 0 (0,) ProgrammingError ProgrammingError -1 3 2
+script 0 1 InterfaceError ProgrammingError None -1 None 1
+scripts 0 1 InterfaceError ProgrammingError None -1 None 1
+insert 0 1 MemoryError ProgrammingError None -1 None 1
+many 0 1 MemoryError ProgrammingError None -1 None 1
+returning 0 1 MemoryError ProgrammingError None -1 None 1
+rows 0 1 InternalError ProgrammingError None -1 3 2
+script 1 1 InterfaceError ProgrammingError ProgrammingError -1 None 1
+scripts 1 1 InterfaceError ProgrammingError ProgrammingError -1 None 1
+insert 1 1 MemoryError ProgrammingError ProgrammingError -1 None 1
+many 1 1 MemoryError ProgrammingError ProgrammingError -1 None 1
+returning 1 1 MemoryError ProgrammingError ProgrammingError -1 None 1
+rows 1 1 InternalError ProgrammingError ProgrammingError -1 3 2
+`[1:]
+	if got != want || errout != "" {
+		t.Errorf("got:\n%s\nwant:\n%s\nstderr: %s", got, want, errout)
+	}
+}
+
+// TestSQLiteArgumentClosesConnection checks an adapter, a sequence or an
+// iterator of parameters, and a factory, that close the connection of the call
+// that uses them. The results are those of CPython 3.15.3 with an SQLite that
+// checks its arguments, but for "iter", where C calls sqlite3_limit with NULL.
+func TestSQLiteArgumentClosesConnection(t *testing.T) {
+	got, errout, _ := runOrochi(`
+import sqlite3
+class Closes:
+    def __conform__(self, p): con.close(); return 5
+    def __len__(self): return 1
+    def __getitem__(self, i): con.close(); return 3
+    def __iter__(self): con.close(); return iter([(1,)])
+def rows(): yield (1,); con.close(); yield (2,)
+def factory(*args): con.close(); return args[-1]
+def text(sql): con.text_factory = factory; return con.execute(sql).fetchall()
+insert = 'insert into t values (?)'
+for name, f in {
+    'adapter': lambda: cur.execute(insert, (Closes(),)).rowcount,
+    'adapter many': lambda: cur.executemany(insert, [(1,), (Closes(),), (2,)]).rowcount,
+    'sequence': lambda: cur.execute(insert, Closes()).rowcount,
+    'iterator': lambda: cur.executemany(insert, rows()).rowcount,
+    'iter': lambda: cur.executemany(insert, Closes()).rowcount,
+    'iter new': lambda: cur.executemany(insert + ' ', Closes()).rowcount,
+    'text': lambda: text("select 'a' union select 'b'"),
+    'text returning': lambda: text("insert into t values ('a'), ('b') returning a"),
+}.items():
+    for live in 0, 1:
+        con = sqlite3.connect(':memory:')
+        con.execute('create table t(a)'); con.executemany(insert, [(1,), (2,)])
+        if live: other = con.execute('select a from t'); next(other); del other
+        cur = con.cursor()
+        try: result = f()
+        except Exception as e: result = type(e).__name__, str(e)
+        try: con.total_changes; result = 'open'
+        except sqlite3.ProgrammingError: pass
+        print(name, live, result)
+`)
+	closed := "('ProgrammingError', 'Cannot operate on a closed database.')"
+	want := ""
+	for _, w := range [][2]string{{"adapter", "0"}, {"adapter many", "1"}, {"sequence", "0"}, {"iterator", "1"},
+		{"iter", closed}, {"iter new", closed}, {"text", closed}, {"text returning", closed}} {
+		want += w[0] + " 0 " + w[1] + "\n" + w[0] + " 1 " + w[1] + "\n"
+	}
+	if got != want || errout != "" {
+		t.Errorf("got:\n%s\nwant:\n%s\nstderr: %s", got, want, errout)
+	}
+}
+
+// TestSQLiteFailedExecuteSameAsCPython checks that execute() and
+// executemany() that fail before they run anything leave the cursor without
+// rows, also those of a RETURNING, and with a rowcount of -1.
+func TestSQLiteFailedExecuteSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3, threading
+def show(f, *args):
+    try: return f(*args)
+    except Exception as e: return type(e).__name__, str(e)
+def con():
+    cn = sqlite3.connect(':memory:')
+    cn.executescript("create table t(x); insert into t values(1),(2),(3)")
+    return cn
+
+cn = con(); cu = cn.execute('insert into t values(4)'); print(cu.rowcount); cu.close()
+print(show(cu.execute, 'select 1'), cu.rowcount)
+def in_thread(f):
+    res = []
+    th = threading.Thread(target=lambda: res.append(show(f)[0])); th.start(); th.join()
+    return res
+for q in 'insert into t values(7),(8) returning x', 'select x from t':
+    cu = cn.cursor()
+    for f in (lambda: cu.executemany('insert into t values(?)', 5), lambda: cu.execute('select ?', 5), lambda: cu.execute('nonsense'),
+              lambda: in_thread(lambda: cu.execute('select 9')), lambda: in_thread(lambda: cu.executemany('select 9', []))):
+        cu.execute(q); print(cu.fetchone(), show(f), show(cu.fetchall), cu.rowcount)
+cu = cn.execute('insert into t values(4)'); cu2 = cn.execute('select x from t'); cn.close()
+print(show(cu.execute, 'select 1'), cu.rowcount, show(cu2.execute, 'select 1'), cu2.rowcount, show(cu2.fetchone))
+`)
+}

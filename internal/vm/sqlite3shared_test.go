@@ -9,8 +9,9 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// close() of the connection or of the cursor in a callback of the call that uses it. CPython 3.15.3 crashes in some of these (sqlite3_last_insert_rowid
-// and others of a NULL handle), so the output is checked here: each call ends with the result it would have had, or says that the database is closed.
+// close() of the connection or of the cursor in a callback of the call that uses it. The insert, executemany, executescript and parameters lines are those of
+// CPython 3.15.3 with an SQLite that checks its arguments. CPython crashes in some of the others, so the output is checked here: each call ends with the
+// result it would have had, or says that the database is closed.
 func TestSQLiteCloseInsideCall(t *testing.T) {
 	stdout, stderr, status := runOrochi(`import sqlite3, threading, sys
 # close() of the connection, and of the cursor, inside the calls that use them.
@@ -66,18 +67,18 @@ con = new()
 show('parameters', lambda: con.executemany('insert into t values(?, ?)', Params()).rowcount)
 `)
 	want := `execute Cursor
-insert 1
-executemany 2
+insert 0
+executemany 0
 next (0,)
 next again ('ProgrammingError', 'Cannot operate on a closed database.')
-executescript Cursor
+executescript ('InterfaceError', 'bad parameter or other API misuse')
 commit None
 backup None
 backup target None
 text_factory (b'x', 0)
 cursor [(None,)]
 own cursor ('OperationalError', 'user-defined function raised exception')
-parameters 3
+parameters 0
 `
 	if stdout != want || status != 0 {
 		t.Errorf("status %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", status, stdout, want, stderr)

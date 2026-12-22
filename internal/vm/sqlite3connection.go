@@ -84,6 +84,8 @@ type sqliteConnection struct {
 	// __init__ has left to them.
 	users   int
 	closing []uintptr
+	// closedBy is the id of the thread state that closed the connection.
+	closedBy uint64
 }
 
 // sqliteUseDB returns the database handle of self for a call that releases
@@ -524,6 +526,7 @@ func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection) int {
 	}
 
 	self.db = 0
+	self.closedBy = ts.id
 	// orochi: C frees the callbacks after sqlite3_close_v2(), which releases
 	// the GIL: they can be those of an __init__ in another thread then.
 	callbacks := sqliteConnection{traceCtx: self.traceCtx, progressCtx: self.progressCtx,
