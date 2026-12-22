@@ -77,6 +77,7 @@ type Pool struct {
 	closing chan struct{} // closed by Shutdown
 	closed  bool
 	all     map[*Worker]struct{} // those whose interpreter runs
+	open    int                  // the interpreters that are not closed
 	waiting []chan *Worker       // the requests that wait for a worker, the oldest first
 
 	slots  sync.WaitGroup // the goroutines of the slots
@@ -102,7 +103,8 @@ type Worker struct {
 
 // Start starts the interpreters, all at once, and returns when all of them
 // are ready, or with the error of one that failed, or of ctx, after it
-// stopped the others.
+// stopped and closed the others. When one of them could not be stopped
+// (Shutdown), the error says so.
 func Start(ctx context.Context, cfg Config) (*Pool, error) {
 	if cfg.Interpreters < 0 || cfg.MaxRequests < 0 {
 		return nil, fmt.Errorf("%s: negative Interpreters or MaxRequests", cfg.Name)
@@ -137,7 +139,9 @@ func Start(ctx context.Context, cfg Config) (*Pool, error) {
 		// The others have not served a request: they get no time.
 		done, cancel := context.WithCancel(context.Background())
 		cancel()
-		p.Shutdown(done)
+		if p.Shutdown(done); p.Interpreters() > 0 {
+			err = fmt.Errorf("%w (and %d interpreters could not be stopped)", err, p.Interpreters())
+		}
 		return nil, err
 	}
 	return p, nil
@@ -204,8 +208,10 @@ func (p *Pool) run(w *Worker) error {
 		p.mu.Unlock()
 	}()
 
+	p.count(1)
 	interp, err := p.cfg.New()
 	if err != nil {
+		p.count(-1)
 		return err
 	}
 	err = interp.Main(p.ctx, func(ts *vm.ThreadState) error { return p.cfg.Serve(ts, w) })
@@ -216,8 +222,24 @@ func (p *Pool) run(w *Worker) error {
 	go func() {
 		defer p.closes.Done()
 		interp.Close()
+		p.count(-1)
 	}()
 	return err
+}
+
+func (p *Pool) count(n int) {
+	p.mu.Lock()
+	p.open += n
+	p.mu.Unlock()
+}
+
+// Interpreters returns the number of the interpreters that are not closed.
+// After Shutdown it is not 0 when code of the application could not be
+// interrupted: Go code that it called did not return.
+func (p *Pool) Interpreters() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.open
 }
 
 // Ready says that w takes requests. Serve calls it, once and on its own

@@ -19,7 +19,11 @@ type fake struct {
 	mu     sync.Mutex
 	starts int
 	log    []string
+	made   atomic.Int32 // interpreters
 	closed atomic.Int32
+	// hang is the interpreter, from 0, whose code nothing ends but release.
+	hang    int
+	release chan struct{}
 	// startErr is the error of the start with that number, from 0.
 	startErr map[int]error
 	slow     bool // Serve ends only by the end of its context
@@ -36,10 +40,14 @@ func (f *fake) config(n int) Config {
 		Interpreters: n,
 		Init:         func(w *Worker) { w.Data = &fakeServer{stop: make(chan bool, 10), end: make(chan error, 1)} },
 		New: func() (*Interp, error) {
+			number := int(f.made.Add(1)) - 1
 			var ctx context.Context
 			return &Interp{
 				Main: func(c context.Context, fn func(ts *vm.ThreadState) error) error {
 					ctx = c
+					if f.release != nil && number == f.hang {
+						<-f.release
+					}
 					err := fn(nil)
 					if f.slow {
 						<-ctx.Done()
@@ -170,9 +178,33 @@ func TestPoolStartFails(t *testing.T) {
 	if _, err := Start(context.Background(), f.config(3)); err == nil || err.Error() != "no application" {
 		t.Errorf("got %v", err)
 	}
-	if n := f.closed.Load(); n != 3 {
-		t.Errorf("%d of 3 interpreters were closed", n)
+	// The third may not have been made any more; what was made is closed when
+	// Start returns.
+	if made, closed := f.made.Load(), f.closed.Load(); made < 2 || closed != made {
+		t.Errorf("%d interpreters were made and %d closed", made, closed)
 	}
+}
+
+// TestPoolStartHangs has a start that fails while another one cannot be
+// stopped: the error says that it still runs.
+func TestPoolStartHangs(t *testing.T) {
+	f := &fake{startErr: map[int]error{0: errors.New("no application")}, hang: 0, release: make(chan struct{})}
+	p := make(chan error)
+	go func() {
+		_, err := Start(context.Background(), f.config(2))
+		p <- err
+	}()
+	if err := <-p; err == nil || err.Error() != "no application (and 1 interpreters could not be stopped)" {
+		t.Errorf("got %v", err)
+	}
+	close(f.release)
+	for range 1000 {
+		if f.closed.Load() == 2 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Error("the interpreter was not closed at its end")
 }
 
 func TestPoolReplaces(t *testing.T) {
@@ -186,6 +218,7 @@ func TestPoolReplaces(t *testing.T) {
 		t.Error("got the worker that has ended")
 	}
 	other.Data.(*fakeServer).end <- nil
+	<-other.Dead()        // until then a request can still get it
 	other = acquire(t, p) // after a start that fails
 	other.Release()
 	f.mu.Lock()
