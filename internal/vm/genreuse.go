@@ -111,7 +111,7 @@ func coroMarkAwaited(ts *ThreadState, code *PyCodeObject, pc int, callable, res 
 		callable = _PyType_Lookup(ts, tp, _Py_ID.__call__)
 	}
 	if !callable.IsNULL() && Is(callable, fn) {
-		gen.giOnlyAwaited = true
+		gen.giIframe.owner = FRAME_OWNED_BY_AWAIT
 	}
 }
 
@@ -121,7 +121,8 @@ func coroMarkAwaited(ts *ThreadState, code *PyCodeObject, pc int, callable, res 
 // the return is one for the interpreter loop.
 func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyInterpreterFrame {
 	gen, parent := frame.gen, frame.previous
-	if frame.isEntry || frame.frameObj != nil || frame.owner != FRAME_OWNED_BY_GENERATOR || ts.monitoringActive ||
+	frame.owner = FRAME_OWNED_BY_GENERATOR
+	if gen == nil || frame.isEntry || frame.frameObj != nil || ts.monitoringActive ||
 		gen.giDetached || gen.giWeakreflist != nil || parent == nil {
 		return nil
 	}
@@ -164,6 +165,8 @@ func coroReturn(ts *ThreadState, frame *_PyInterpreterFrame, retval Value) *_PyI
 // gets from the registers of a frame or generator.
 func genShown(v Value) {
 	if Py_IS_TYPE(v, &PyCoro_Type) {
-		_PyGen_CAST(v).giOnlyAwaited = false
+		if frame := &_PyGen_CAST(v).giIframe; frame.owner == FRAME_OWNED_BY_AWAIT {
+			frame.owner = FRAME_OWNED_BY_GENERATOR
+		}
 	}
 }

@@ -158,7 +158,7 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 	code := _PyFrame_GetCode(frame)
 	var live []uint64
 	liveIn := code.liveInRegisters()
-	if frame.owner == FRAME_OWNED_BY_GENERATOR && frame.instrPtr >= 0 && frame.instrPtr < len(code.code) &&
+	if frame.ofGenerator() && frame.instrPtr >= 0 && frame.instrPtr < len(code.code) &&
 		monitoringBaseOp(code, frame.instrPtr) == bytecode.OpYield {
 		live = python_suspended_yield_live_registers(code, frame.instrPtr)
 	} else if frame.instrPtr >= 0 && frame.instrPtr < len(liveIn) {

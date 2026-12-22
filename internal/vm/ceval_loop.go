@@ -2884,7 +2884,7 @@ resume:
 
 			case bytecode.OpReturn: // RETURN_VALUE
 				retval := regs[in.A]
-				if frame.gen != nil && frame.gen.giOnlyAwaited {
+				if frame.owner == FRAME_OWNED_BY_AWAIT {
 					if parent := coroReturn(ts, frame, retval); parent != nil {
 						frame = parent
 						code, instrs, regs, pc = loadFrame(frame)

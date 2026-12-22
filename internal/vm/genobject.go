@@ -64,10 +64,7 @@ type PyGenObject struct {
 	// giTracked is set when finalizerState.young lists the generator, and
 	// stays set.
 	giTracked bool
-	// giOnlyAwaited says that only the frame that awaits this coroutine
-	// refers to it (genreuse.go).
-	giOnlyAwaited bool
-	giIframe      _PyInterpreterFrame
+	giIframe  _PyInterpreterFrame
 }
 
 // iframe returns the frame of gen.
@@ -975,11 +972,10 @@ type pyGenObjectSlots65 struct {
 
 // make_gen returns a generator, coroutine or async generator of type t for
 // a call of func, with a cleared frame.
-func make_gen(ts *ThreadState, t *TypeObject, fn *PyFunctionObject) *PyGenObject {
+func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
 	framesize := fn.funcCode.coFramesize
-	gen := genTake(ts, framesize)
+	var gen *PyGenObject
 	switch {
-	case gen != nil:
 	case framesize <= 3:
 		x := &pyGenObjectSlots3{}
 		gen = &x.PyGenObject
@@ -1028,13 +1024,18 @@ func make_gen(ts *ThreadState, t *TypeObject, fn *PyFunctionObject) *PyGenObject
 		gen = &PyGenObject{}
 		gen.giIframe.localsplus = make([]Value, framesize)
 	}
+	gen.init(t, fn)
+	return gen
+}
+
+// init fills the fields of gen that its frame does not have.
+func (gen *PyGenObject) init(t *TypeObject, fn *PyFunctionObject) {
 	// orochi: C fills the fields that its deallocator needs if binding the
 	// arguments fails; the others are zero here.
 	gen.Object = Object{ObType: t}
 	gen.giFrameState = FRAME_CLEARED
 	gen.giName = fn.funcName
 	gen.giQualname = fn.funcQualname
-	return gen
 }
 
 // _Py_MakeCoro returns the generator, coroutine or async generator of a
@@ -1042,13 +1043,18 @@ func make_gen(ts *ThreadState, t *TypeObject, fn *PyFunctionObject) *PyGenObject
 func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject) Value {
 	coroFlags := fn.funcCode.coFlags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR)
 	if coroFlags == CO_GENERATOR {
-		return valueOf(make_gen(ts, &PyGen_Type, fn))
+		return valueOf(make_gen(&PyGen_Type, fn))
 	}
 	if coroFlags == CO_ASYNC_GENERATOR {
-		return valueOf(make_gen(ts, &PyAsyncGen_Type, fn))
+		return valueOf(make_gen(&PyAsyncGen_Type, fn))
 	}
 
-	coro := make_gen(ts, &PyCoro_Type, fn)
+	coro := genTake(ts, fn.funcCode.coFramesize)
+	if coro != nil {
+		coro.init(&PyCoro_Type, fn)
+	} else {
+		coro = make_gen(&PyCoro_Type, fn)
+	}
 	originDepth := ts.coroutineOriginTrackingDepth
 	if originDepth != 0 {
 		// orochi: the call makes the coroutine before its frame exists,

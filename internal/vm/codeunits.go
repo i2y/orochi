@@ -342,7 +342,7 @@ func frameOffset(ts *ThreadState, frame *_PyInterpreterFrame) int {
 	case frame.owner == FRAME_OWNED_BY_FRAME_OBJECT:
 		// The frame has ended: an exception left it if it was at a yield.
 		return suspendedOffset(co, pc)
-	case frame.owner == FRAME_OWNED_BY_GENERATOR && _PyGen_GetGeneratorFromFrame(frame).giFrameState != FRAME_EXECUTING:
+	case frame.ofGenerator() && _PyGen_GetGeneratorFromFrame(frame).giFrameState != FRAME_EXECUTING:
 		return suspendedOffset(co, pc)
 	}
 	if frame == ts.whatFrame {
