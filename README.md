@@ -595,8 +595,14 @@ available.
   the text, and so do the archives and databases of the standard library
   (`gzip`, `zipfile`, `wave`, `shelve` and so on). Another process that was
   running before, or a crash, may find the file without its last data until
-  the next collection. Use `with` or `close()` where that matters, and where
-  the order of `__del__` calls does.
+  the next collection. A program that runs out of file descriptors closes the
+  files, sockets and pipes that it dropped and goes on, and `fcntl.flock()`
+  takes the lock of a dropped file. Use `with` or `close()` where that
+  matters, and where the order of `__del__` calls does.
+- **What a dropped object holds.** A peer of a dropped socket or pipe sees its
+  end only after the next collection. The same goes for a lock or a
+  transaction in the `with` statement of a generator that a program leaves
+  before its end, and for a dropped `TemporaryDirectory`: close them.
 - **sqlite3 cursors with rows left.** A cursor that the program drops before
   it has fetched all rows of a query keeps its lock on the database until the
   next collection. orochi collects when a call of the same program meets the

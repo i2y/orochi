@@ -758,7 +758,8 @@ their modules. The collections that find nothing are limited to 20 ms and a fift
 time after that, so a program that keeps asking for the size of a file while it writes it does not
 slow down; it can then miss a dropped file object, as it did before. In a program that closes its
 files the cost is a map entry for each file opened for writing and, for the other calls, a look at
-an empty map. Not covered: a process that runs already and waits for the file, a program that is
+an empty map. A call that finds no file descriptor left (`EMFILE`, `ENFILE`) and an `flock` that
+would wait collect too, and try once more. Not covered: a process that runs already and waits for the file, a program that is
 killed, a `ZipFile` whose `open(name, 'w')` was dropped before the `ZipFile` is closed (a
 `ValueError`), and the end of a pipe or socket that another process waits for.
 The same for `_sqlite3` (`internal/vm/sqlite3dropped.go`): a cursor that the program dropped with

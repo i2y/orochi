@@ -858,6 +858,9 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		_save := PyEval_SaveThread(ts)
 		self.kqfd = kqueue(ts)
 		PyEval_RestoreThread(_save)
+		if self.kqfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
+			self.kqfd = kqueue(ts)
+		}
 		// orochi: the code's, held until the object is made
 		// (sandbox_fds.go).
 		sandboxFdAddHeld(ts, self.kqfd)

@@ -2101,6 +2101,9 @@ func _posix_listdir(ts *ThreadState, path *path_t, list Value) Value {
 		_save := PyEval_SaveThread(ts)
 		dirp = opendir(ts, name)
 		PyEval_RestoreThread(_save)
+		if dirp == nil && collectDescriptors(ts) { // orochi: dropped_files.go
+			dirp = opendir(ts, name)
+		}
 	}
 
 	if dirp == nil {
@@ -3125,10 +3128,15 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 	if flags&unix.O_TRUNC != 0 && dir_fd == DEFAULT_DIR_FD && path.narrow != nil {
 		settlePath(ts, *path.narrow)
 	}
+	collected := false
 	for {
 		// orochi: in a sandbox, a Read entry, or a Write entry for the flags
 		// that write or create (sandbox.go).
 		fd = posix_result_n[int](ts)(open_file(ts, dir_fd, *path.narrow, flags, uint32(mode)))
+		if fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+			collected = true
+			continue
+		}
 		if !(fd < 0 && ts.errno == EINTR) {
 			break
 		}
@@ -3513,6 +3521,7 @@ func os_isatty_impl(ts *ThreadState, module Value, fd int) int {
 func os_pipe_impl(ts *ThreadState, module Value) Value {
 	var fds [2]int
 	var res int
+	collected := false
 
 	pipe := func() {
 		_save := PyEval_SaveThread(ts)
@@ -3535,6 +3544,7 @@ func os_pipe_impl(ts *ThreadState, module Value) Value {
 		}
 	}
 
+again:
 	if HAVE_PIPE2 {
 		_save := PyEval_SaveThread(ts)
 		res = pipe2(ts, fds[:], unix.O_CLOEXEC)
@@ -3545,6 +3555,10 @@ func os_pipe_impl(ts *ThreadState, module Value) Value {
 		}
 	} else {
 		pipe()
+	}
+	if res == -1 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+		collected = true
+		goto again
 	}
 	// orochi: -2 stands for the return NULL of C's failed
 	// _Py_set_inheritable, which happens inside the conditional code.
@@ -6937,6 +6951,9 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 		_save := PyEval_SaveThread(ts)
 		iterator.dirp = opendir(ts, path_str)
 		PyEval_RestoreThread(_save)
+		if iterator.dirp == nil && collectDescriptors(ts) { // orochi: dropped_files.go
+			iterator.dirp = opendir(ts, path_str)
+		}
 	}
 
 	if iterator.dirp == nil {

@@ -453,6 +453,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 
 		ts.errno = 0
 		if Is(opener, Py_None) {
+			collected := false
 			for {
 				// orochi: in a sandbox, a Read entry, or a Write entry for
 				// the modes that write (sandbox.go).
@@ -467,6 +468,10 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 					defer sb.fds.done(nfd)
 				}
 				self.fd = nfd
+				if self.fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+					collected = true
+					continue
+				}
 				if !(self.fd < 0 && ts.errno == int(unix.EINTR)) {
 					break
 				}

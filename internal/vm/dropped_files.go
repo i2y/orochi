@@ -1,7 +1,9 @@
 //go:build darwin || linux
 
 // The files of dropped.go: the file objects that are open for writing, and
-// the calls that look first whether the program dropped one.
+// the calls that look first whether the program dropped one. A call that finds
+// no file descriptor left closes the dropped files and tries again
+// (collectDescriptors).
 
 package vm
 
@@ -295,6 +297,41 @@ func settleReadFd(ts *ThreadState, fd int) {
 	} else {
 		settleFile(ts, &st, nil)
 	}
+}
+
+// collectDescriptors is called with the error of a call that makes a file
+// descriptor, in ts.errno. When there is none left it closes the files,
+// sockets, pipes and directories that the program dropped, and reports whether
+// the caller should try again.
+func collectDescriptors(ts *ThreadState) bool {
+	if ts.errno != int(unix.EMFILE) && ts.errno != int(unix.ENFILE) {
+		return false
+	}
+	return collectDropped(ts, func() bool {
+		// Two are free, which is what a caller needs at most.
+		var fds [2]int
+		if unix.Pipe(fds[:]) != nil {
+			return false
+		}
+		unix.Close(fds[0])
+		unix.Close(fds[1])
+		return true
+	})
+}
+
+// flockDropped takes the flock lock code for fd when that needs no waiting,
+// and reports whether it did. A file object that the program dropped may have
+// the lock: a function that locks a file and returns without closing it would
+// otherwise wait for itself the next time.
+func flockDropped(ts *ThreadState, fd, code int) bool {
+	if code&(LOCK_SH|LOCK_EX) == 0 {
+		return false
+	}
+	try := func() bool { return flock(ts, fd, code|LOCK_NB) == 0 }
+	if try() {
+		return true
+	}
+	return ts.errno == int(unix.EWOULDBLOCK) && collectDropped(ts, try)
 }
 
 // settleSharedFd is settleFd before a call that moves the position of fd or

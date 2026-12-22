@@ -180,3 +180,56 @@ open("/dev/stdout", "w").write("last words\n")
 os._exit(3)
 `, 1)
 }
+
+// TestDroppedDescriptors checks that a program that drops files, sockets,
+// pipes and directories without closing them does not run out of file
+// descriptors, and that one that keeps them does.
+func TestDroppedDescriptors(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the orochi binary")
+	}
+	checkProgramSameAsCPython(t, newOrochiExecutable(t), `
+import os, resource, socket, subprocess, tempfile
+resource.setrlimit(resource.RLIMIT_NOFILE, (64, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+def show(name, f, times=200):
+    try:
+        for i in range(times): f()
+    except Exception as e: print(name, type(e).__name__, e.errno)
+    else: print(name, "done")
+def pipe():
+    r, w = os.pipe(); os.fdopen(r); os.fdopen(w, "w")
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, "a")
+    show("open", lambda: open(p, "w").write("x"))
+    show("read", lambda: open(p).read())
+    show("socket", socket.socket)
+    show("socketpair", socket.socketpair)
+    show("pipe", pipe)
+    show("scandir", lambda: next(os.scandir(d)))
+    show("temporary", tempfile.TemporaryFile)
+    show("dup", lambda: os.fdopen(os.dup(0), closefd=True))
+    show("process", lambda: subprocess.Popen(["/usr/bin/true"], stdout=subprocess.PIPE).wait(), 60)
+    kept = []
+    show("kept", lambda: kept.append(open(p)))
+    kept.clear()
+    show("again", lambda: open(p).read())
+`, 1)
+}
+
+// TestDroppedFileLock checks that a lock that the program took with flock is
+// free after it dropped the file object, so that the same function can take it
+// again, and that a live file object keeps it.
+func TestDroppedFileLock(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import fcntl
+def locked(flags=0):
+    f = open(P("lock"), "w"); fcntl.flock(f, fcntl.LOCK_EX | flags); return "locked"
+for i in range(3): show("wait", locked)
+for i in range(3): show("try", lambda: locked(fcntl.LOCK_NB))
+def shared():
+    f = open(P("lock")); fcntl.flock(f, fcntl.LOCK_SH); return "shared"
+show("shared", shared); show("then", locked)
+live = open(P("lock"), "w"); fcntl.flock(live, fcntl.LOCK_EX)
+show("live", lambda: locked(fcntl.LOCK_NB)); fcntl.flock(live, fcntl.LOCK_UN); show("unlocked", locked)
+`)
+}
