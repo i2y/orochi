@@ -1,5 +1,4 @@
-# The schema type json: which inputs hold a text, the errors, the strs of the
-# cache, partial mode, and a validator for the value.
+# The schema type json with a validator for the value, and in unions.
 from pydantic_core import SchemaValidator, ValidationError, core_schema as cs
 
 
@@ -24,8 +23,8 @@ VALUES = [
     '', ' ', '[', '[1,\n x]', b'"\xff"', '"\ud800"', 1, 1.5, None, True, [1], {'a': '1'}, memoryview(b'1').tobytes(), object,
 ]
 SCHEMAS = [
-    cs.json_schema(), cs.json_schema(cs.any_schema()), cs.json_schema(cs.int_schema()), cs.json_schema(cs.int_schema(strict=True)),
-    cs.json_schema(cs.list_schema(cs.int_schema())), cs.json_schema(cs.json_schema()), cs.json_schema(cs.json_schema(cs.int_schema())),
+    cs.json_schema(cs.int_schema()), cs.json_schema(cs.int_schema(strict=True)),
+    cs.json_schema(cs.list_schema(cs.int_schema())), cs.json_schema(cs.json_schema(cs.int_schema())),
 ]
 for schema in SCHEMAS:
     v = SchemaValidator(schema)
@@ -35,17 +34,11 @@ for schema in SCHEMAS:
         show(v, value, strict=True)
 
 print('partial')
-for schema in SCHEMAS[0], SCHEMAS[4]:
+for schema in SCHEMAS[0], SCHEMAS[2]:
     v = SchemaValidator(schema)
     for value in '[1, 2', '[1, "a', '[1, 2,', b'[1, 2, 3', '[1, x':
         for mode in False, True, 'trailing-strings':
             show(v, value, allow_partial=mode)
-
-print('cache')
-for mode in True, 'all', 'keys', 'none', False:
-    v = SchemaValidator(cs.json_schema(), {'cache_strings': mode})
-    a, b = v.validate_python('[{"key": "value"}, {"key": "value"}]')
-    print(mode, list(a)[0] is list(b)[0], a['key'] is b['key'])
 
 print('unions')
 for choices in [cs.json_schema(cs.int_schema()), cs.str_schema()], [cs.str_schema(), cs.json_schema(cs.int_schema())], [cs.json_schema(), cs.bytes_schema()]:
@@ -53,9 +46,3 @@ for choices in [cs.json_schema(cs.int_schema()), cs.str_schema()], [cs.str_schem
     print(v.title)
     for value in '1', b'1', bytearray(b'1'), 'x', b'x':
         show(v, value)
-
-for schema in {'type': 'json', 'schema': 1}, {'type': 'json', 'schema': {}}, {'type': 'json', 'schema': {'type': 'nothing'}}:
-    try:
-        SchemaValidator(schema)
-    except Exception as e:
-        print(type(e).__name__, ascii(str(e))[:300])

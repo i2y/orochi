@@ -325,13 +325,31 @@ func decodeFraction(data []byte, start, digitStart, index int, mantissa uint64) 
 		}
 		return floatNumber(f), index, nil
 	}
-	text := viewString(data[start:index])
+	return floatNumber(convertFloat(viewString(data[start:index]), expDigits)), index, nil
+}
+
+// convertFloat converts the decimal float text, whose exponent has expDigits
+// digits.
+func convertFloat(text string, expDigits int) float64 {
 	if expDigits >= 5 {
-		return floatNumber(parseLongExponent(text)), index, nil
+		return parseLongExponent(text)
 	}
 	// The only error is the one of a number out of range, with ±Inf as value.
 	f, _ := strconv.ParseFloat(text, 64)
-	return floatNumber(f), index, nil
+	return f
+}
+
+// FloatFromText converts a decimal float in the way Go and Rust have it: with
+// an optional sign, and digits on one side of the point at least.
+func FloatFromText(text string) float64 {
+	expDigits := 0
+	for i := len(text) - 1; i > 0 && isDigit(text[i]); i-- {
+		expDigits++
+	}
+	if e := len(text) - expDigits - 1; e < 0 || text[e]|0x20 != 'e' && (e < 1 || text[e-1]|0x20 != 'e') {
+		expDigits = 0
+	}
+	return convertFloat(text, expDigits)
 }
 
 // uint64pow10 holds the powers of ten that a uint64 holds.
@@ -367,7 +385,7 @@ func divPow10(m uint64, k int) float64 {
 // point.
 func parseLongExponent(text string) float64 {
 	negative := text[0] == '-'
-	if negative {
+	if negative || text[0] == '+' {
 		text = text[1:]
 	}
 	e := len(text) - 1

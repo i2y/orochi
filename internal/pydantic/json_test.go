@@ -11,11 +11,16 @@ import (
 )
 
 func TestJSON(t *testing.T) {
-	runPrograms(t, "json_from")
+	runPrograms(t, "json_from", "json_any")
+}
+
+func TestJSONSchema(t *testing.T) {
+	needSchemaTypes(t, "bytes", "int", "list", "str", "union")
+	runPrograms(t, "json_schema")
 }
 
 // TestJSONValidator calls the schema type json without a SchemaValidator. The
-// values and errors are what the original gives, as in testdata/json_schema.out;
+// values and errors are what the original gives, as in testdata/json_any.out;
 // the exactness is that of validate_bytes in the crate's source, as no program
 // can see it but through a union.
 func TestJSONValidator(t *testing.T) {

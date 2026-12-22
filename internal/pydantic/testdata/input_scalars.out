@@ -1,0 +1,2526 @@
+json 'true'
+  bool: 'bool True' =
+  int: 'int 1' 'int_type () True'
+  float: 'float 1.0' 'float_type () True'
+  str: 'string_type () True' =
+  str of numbers: 'string_type () True' =
+json 'false'
+  bool: 'bool False' =
+  int: 'int 0' 'int_type () False'
+  float: 'float 0.0' 'float_type () False'
+  str: 'string_type () False' =
+  str of numbers: 'string_type () False' =
+json 'null'
+  bool: 'bool_type () None' =
+  int: 'int_type () None' =
+  float: 'float_type () None' =
+  str: 'string_type () None' =
+  str of numbers: 'string_type () None' =
+json '[]'
+  bool: 'bool_type () []' =
+  int: 'int_type () []' =
+  float: 'float_type () []' =
+  str: 'string_type () []' =
+  str of numbers: 'string_type () []' =
+json '{}'
+  bool: 'bool_type () {}' =
+  int: 'int_type () {}' =
+  float: 'float_type () {}' =
+  str: 'string_type () {}' =
+  str of numbers: 'string_type () {}' =
+json '[1]'
+  bool: 'bool_type () [1]' =
+  int: 'int_type () [1]' =
+  float: 'float_type () [1]' =
+  str: 'string_type () [1]' =
+  str of numbers: 'string_type () [1]' =
+json '{"a": 1}'
+  bool: "bool_type () {'a': 1}" =
+  int: "int_type () {'a': 1}" =
+  float: "float_type () {'a': 1}" =
+  str: "string_type () {'a': 1}" =
+  str of numbers: "string_type () {'a': 1}" =
+json '0'
+  bool: 'bool False' 'bool_type () 0'
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: 'string_type () 0' =
+  str of numbers: "str '0'" 'string_type () 0'
+json '1'
+  bool: 'bool True' 'bool_type () 1'
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: 'string_type () 1' =
+  str of numbers: "str '1'" 'string_type () 1'
+json '2'
+  bool: 'bool_parsing () 2' 'bool_type () 2'
+  int: 'int 2' =
+  float: 'float 2.0' =
+  str: 'string_type () 2' =
+  str of numbers: "str '2'" 'string_type () 2'
+json '-0'
+  bool: 'bool False' 'bool_type () 0'
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: 'string_type () 0' =
+  str of numbers: "str '0'" 'string_type () 0'
+json '-1'
+  bool: 'bool_parsing () -1' 'bool_type () -1'
+  int: 'int -1' =
+  float: 'float -1.0' =
+  str: 'string_type () -1' =
+  str of numbers: "str '-1'" 'string_type () -1'
+json '9223372036854775807'
+  bool: 'bool_parsing () 9223372036854775807' 'bool_type () 9223372036854775807'
+  int: 'int 9223372036854775807' =
+  float: 'float 9.223372036854776e+18' =
+  str: 'string_type () 9223372036854775807' =
+  str of numbers: "str '9223372036854775807'" 'string_type () 9223372036854775807'
+json '-9223372036854775808'
+  bool: 'bool_parsing () -9223372036854775808' 'bool_type () -9223372036854775808'
+  int: 'int -9223372036854775808' =
+  float: 'float -9.223372036854776e+18' =
+  str: 'string_type () -9223372036854775808' =
+  str of numbers: "str '-9223372036854775808'" 'string_type () -9223372036854775808'
+json '9223372036854775808'
+  bool: 'bool_type () 9223372036854775808' =
+  int: 'int 9223372036854775808' =
+  float: 'float 9.223372036854776e+18' =
+  str: 'string_type () 9223372036854775808' =
+  str of numbers: "str '9223372036854775808'" 'string_type () 9223372036854775808'
+json '-9223372036854775809'
+  bool: 'bool_type () -9223372036854775809' =
+  int: 'int -9223372036854775809' =
+  float: 'float -9.223372036854776e+18' =
+  str: 'string_type () -9223372036854775809' =
+  str of numbers: "str '-9223372036854775809'" 'string_type () -9223372036854775809'
+json '9007199254740993'
+  bool: 'bool_parsing () 9007199254740993' 'bool_type () 9007199254740993'
+  int: 'int 9007199254740993' =
+  float: 'float 9007199254740992.0' =
+  str: 'string_type () 9007199254740993' =
+  str of numbers: "str '9007199254740993'" 'string_type () 9007199254740993'
+json '18014398509481985'
+  bool: 'bool_parsing () 18014398509481985' 'bool_type () 18014398509481985'
+  int: 'int 18014398509481985' =
+  float: 'float 1.8014398509481984e+16' =
+  str: 'string_type () 18014398509481985' =
+  str of numbers: "str '18014398509481985'" 'string_type () 18014398509481985'
+json '123456789012345678901234567890'
+  bool: 'bool_type () 123456789012345678901234567890' =
+  int: 'int 123456789012345678901234567890' =
+  float: 'float 1.2345678901234568e+29' =
+  str: 'string_type () 123456789012345678901234567890' =
+  str of numbers: "str '123456789012345678901234567890'" 'string_type () 123456789012345678901234567890'
+json '36893488147419107329'
+  bool: 'bool_type () 36893488147419107329' =
+  int: 'int 36893488147419107329' =
+  float: 'float 3.689348814741911e+19' =
+  str: 'string_type () 36893488147419107329' =
+  str of numbers: "str '36893488147419107329'" 'string_type () 36893488147419107329'
+json '10000000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (311)
+  bool: 'bool_type () 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  int: 'int 1000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (315) =
+  float: 'float 1e+308' =
+  str: 'string_type () 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  str of numbers: "str '100000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (317) 'string_type () 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+json '20000000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (311)
+  bool: 'bool_type () 20000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  int: 'int 2000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (315) =
+  float: 'float inf' =
+  str: 'string_type () 200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  str of numbers: "str '200000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (317) 'string_type () 200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+json '10000000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (312)
+  bool: 'bool_type () 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  int: 'int 1000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (316) =
+  float: 'float inf' =
+  str: 'string_type () 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  str of numbers: "str '100000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (318) 'string_type () 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+json '-1000000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (404)
+  bool: 'bool_type () -1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  int: 'int -100000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (408) =
+  float: 'float -inf' =
+  str: 'string_type () -10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000' =
+  str of numbers: "str '-10000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (410) 'string_type () -10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'
+json '77777777777777777777777777777777777777777777777777777777777...77777777777777777777777777777777777777777777777777777777777' (4302)
+  bool: 'bool_type () 77777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777' =
+  int: 'int 7777777777777777777777777777777777777777777777777777777...77777777777777777777777777777777777777777777777777777777777' (4306) =
+  float: 'float inf' =
+  str: 'string_type () 777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777' =
+  str of numbers: "str '777777777777777777777777777777777777777777777777777777...7777777777777777777777777777777777777777777777777777777777'" (4308) 'string_type () 777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777'
+json '0.0'
+  bool: 'bool False' 'bool_type () 0.0'
+  int: 'int 0' 'int_type () 0.0'
+  float: 'float 0.0' =
+  str: 'string_type () 0.0' =
+  str of numbers: "str '0'" 'string_type () 0.0'
+json '-0.0'
+  bool: 'bool False' 'bool_type () -0.0'
+  int: 'int 0' 'int_type () -0.0'
+  float: 'float -0.0' =
+  str: 'string_type () -0.0' =
+  str of numbers: "str '-0'" 'string_type () -0.0'
+json '1.0'
+  bool: 'bool True' 'bool_type () 1.0'
+  int: 'int 1' 'int_type () 1.0'
+  float: 'float 1.0' =
+  str: 'string_type () 1.0' =
+  str of numbers: "str '1'" 'string_type () 1.0'
+json '-1.0'
+  bool: 'bool_parsing () -1.0' 'bool_type () -1.0'
+  int: 'int -1' 'int_type () -1.0'
+  float: 'float -1.0' =
+  str: 'string_type () -1.0' =
+  str of numbers: "str '-1'" 'string_type () -1.0'
+json '1.5'
+  bool: 'bool_type () 1.5' =
+  int: 'int_from_float () 1.5' 'int_type () 1.5'
+  float: 'float 1.5' =
+  str: 'string_type () 1.5' =
+  str of numbers: "str '1.5'" 'string_type () 1.5'
+json '2.0'
+  bool: 'bool_parsing () 2.0' 'bool_type () 2.0'
+  int: 'int 2' 'int_type () 2.0'
+  float: 'float 2.0' =
+  str: 'string_type () 2.0' =
+  str of numbers: "str '2'" 'string_type () 2.0'
+json '1e18'
+  bool: 'bool_parsing () 1e+18' 'bool_type () 1e+18'
+  int: 'int 1000000000000000000' 'int_type () 1e+18'
+  float: 'float 1e+18' =
+  str: 'string_type () 1e+18' =
+  str of numbers: "str '1000000000000000000'" 'string_type () 1e+18'
+json '1e19'
+  bool: 'bool_type () 1e+19' =
+  int: 'int_parsing_size () 1e+19' 'int_type () 1e+19'
+  float: 'float 1e+19' =
+  str: 'string_type () 1e+19' =
+  str of numbers: "str '10000000000000000000'" 'string_type () 1e+19'
+json '9223372036854775807.0'
+  bool: 'bool_type () 9.223372036854776e+18' =
+  int: 'int_parsing_size () 9.223372036854776e+18' 'int_type () 9.223372036854776e+18'
+  float: 'float 9.223372036854776e+18' =
+  str: 'string_type () 9.223372036854776e+18' =
+  str of numbers: "str '9223372036854776000'" 'string_type () 9.223372036854776e+18'
+json '-9223372036854775808.0'
+  bool: 'bool_type () -9.223372036854776e+18' =
+  int: 'int_parsing_size () -9.223372036854776e+18' 'int_type () -9.223372036854776e+18'
+  float: 'float -9.223372036854776e+18' =
+  str: 'string_type () -9.223372036854776e+18' =
+  str of numbers: "str '-9223372036854776000'" 'string_type () -9.223372036854776e+18'
+json '9.3e18'
+  bool: 'bool_type () 9.3e+18' =
+  int: 'int_parsing_size () 9.3e+18' 'int_type () 9.3e+18'
+  float: 'float 9.3e+18' =
+  str: 'string_type () 9.3e+18' =
+  str of numbers: "str '9300000000000000000'" 'string_type () 9.3e+18'
+json '1e22'
+  bool: 'bool_type () 1e+22' =
+  int: 'int_parsing_size () 1e+22' 'int_type () 1e+22'
+  float: 'float 1e+22' =
+  str: 'string_type () 1e+22' =
+  str of numbers: "str '10000000000000000000000'" 'string_type () 1e+22'
+json '1e300'
+  bool: 'bool_type () 1e+300' =
+  int: 'int_parsing_size () 1e+300' 'int_type () 1e+300'
+  float: 'float 1e+300' =
+  str: 'string_type () 1e+300' =
+  str of numbers: "str '100000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (309) 'string_type () 1e+300'
+json '1e-7'
+  bool: 'bool_type () 1e-07' =
+  int: 'int_from_float () 1e-07' 'int_type () 1e-07'
+  float: 'float 1e-07' =
+  str: 'string_type () 1e-07' =
+  str of numbers: "str '0.0000001'" 'string_type () 1e-07'
+json '5e-324'
+  bool: 'bool_type () 5e-324' =
+  int: 'int_from_float () 5e-324' 'int_type () 5e-324'
+  float: 'float 5e-324' =
+  str: 'string_type () 5e-324' =
+  str of numbers: "str '0.0000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000005'" (334) 'string_type () 5e-324'
+json '1.7976931348623157e308'
+  bool: 'bool_type () 1.7976931348623157e+308' =
+  int: 'int_parsing_size () 1.7976931348623157e+308' 'int_type () 1.7976931348623157e+308'
+  float: 'float 1.7976931348623157e+308' =
+  str: 'string_type () 1.7976931348623157e+308' =
+  str of numbers: "str '179769313486231570000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (317) 'string_type () 1.7976931348623157e+308'
+json '1e400'
+  bool: 'bool_type () inf' =
+  int: 'finite_number () inf' 'int_type () inf'
+  float: 'float inf' =
+  str: 'string_type () inf' =
+  str of numbers: "str 'inf'" 'string_type () inf'
+json 'NaN'
+  bool: 'bool_type () nan' =
+  int: 'finite_number () nan' 'int_type () nan'
+  float: 'float nan' =
+  str: 'string_type () nan' =
+  str of numbers: "str 'NaN'" 'string_type () nan'
+json 'Infinity'
+  bool: 'bool_type () inf' =
+  int: 'finite_number () inf' 'int_type () inf'
+  float: 'float inf' =
+  str: 'string_type () inf' =
+  str of numbers: "str 'inf'" 'string_type () inf'
+json '-Infinity'
+  bool: 'bool_type () -inf' =
+  int: 'finite_number () -inf' 'int_type () -inf'
+  float: 'float -inf' =
+  str: 'string_type () -inf' =
+  str of numbers: "str '-inf'" 'string_type () -inf'
+json '0.1'
+  bool: 'bool_type () 0.1' =
+  int: 'int_from_float () 0.1' 'int_type () 0.1'
+  float: 'float 0.1' =
+  str: 'string_type () 0.1' =
+  str of numbers: "str '0.1'" 'string_type () 0.1'
+json '123456789.125'
+  bool: 'bool_type () 123456789.125' =
+  int: 'int_from_float () 123456789.125' 'int_type () 123456789.125'
+  float: 'float 123456789.125' =
+  str: 'string_type () 123456789.125' =
+  str of numbers: "str '123456789.125'" 'string_type () 123456789.125'
+json '100000000000000000000.5'
+  bool: 'bool_type () 1e+20' =
+  int: 'int_parsing_size () 1e+20' 'int_type () 1e+20'
+  float: 'float 1e+20' =
+  str: 'string_type () 1e+20' =
+  str of numbers: "str '100000000000000000000'" 'string_type () 1e+20'
+json '""'
+  bool: "bool_parsing () ''" "bool_type () ''"
+  int: "int_parsing () ''" "int_type () ''"
+  float: "float_parsing () ''" "float_type () ''"
+  str: "str ''" =
+  str of numbers: "str ''" =
+json '" "'
+  bool: "bool_parsing () ' '" "bool_type () ' '"
+  int: "int_parsing () ' '" "int_type () ' '"
+  float: "float_parsing () ' '" "float_type () ' '"
+  str: "str ' '" =
+  str of numbers: "str ' '" =
+json '"0"'
+  bool: 'bool False' "bool_type () '0'"
+  int: 'int 0' "int_type () '0'"
+  float: 'float 0.0' "float_type () '0'"
+  str: "str '0'" =
+  str of numbers: "str '0'" =
+json '"1"'
+  bool: 'bool True' "bool_type () '1'"
+  int: 'int 1' "int_type () '1'"
+  float: 'float 1.0' "float_type () '1'"
+  str: "str '1'" =
+  str of numbers: "str '1'" =
+json '"2"'
+  bool: "bool_parsing () '2'" "bool_type () '2'"
+  int: 'int 2' "int_type () '2'"
+  float: 'float 2.0' "float_type () '2'"
+  str: "str '2'" =
+  str of numbers: "str '2'" =
+json '"-0"'
+  bool: "bool_parsing () '-0'" "bool_type () '-0'"
+  int: 'int 0' "int_type () '-0'"
+  float: 'float -0.0' "float_type () '-0'"
+  str: "str '-0'" =
+  str of numbers: "str '-0'" =
+json '"+0"'
+  bool: "bool_parsing () '+0'" "bool_type () '+0'"
+  int: 'int 0' "int_type () '+0'"
+  float: 'float 0.0' "float_type () '+0'"
+  str: "str '+0'" =
+  str of numbers: "str '+0'" =
+json '"+1"'
+  bool: "bool_parsing () '+1'" "bool_type () '+1'"
+  int: 'int 1' "int_type () '+1'"
+  float: 'float 1.0' "float_type () '+1'"
+  str: "str '+1'" =
+  str of numbers: "str '+1'" =
+json '"-1"'
+  bool: "bool_parsing () '-1'" "bool_type () '-1'"
+  int: 'int -1' "int_type () '-1'"
+  float: 'float -1.0' "float_type () '-1'"
+  str: "str '-1'" =
+  str of numbers: "str '-1'" =
+json '"+-1"'
+  bool: "bool_parsing () '+-1'" "bool_type () '+-1'"
+  int: "int_parsing () '+-1'" "int_type () '+-1'"
+  float: "float_parsing () '+-1'" "float_type () '+-1'"
+  str: "str '+-1'" =
+  str of numbers: "str '+-1'" =
+json '"-+1"'
+  bool: "bool_parsing () '-+1'" "bool_type () '-+1'"
+  int: "int_parsing () '-+1'" "int_type () '-+1'"
+  float: "float_parsing () '-+1'" "float_type () '-+1'"
+  str: "str '-+1'" =
+  str of numbers: "str '-+1'" =
+json '"--1"'
+  bool: "bool_parsing () '--1'" "bool_type () '--1'"
+  int: "int_parsing () '--1'" "int_type () '--1'"
+  float: "float_parsing () '--1'" "float_type () '--1'"
+  str: "str '--1'" =
+  str of numbers: "str '--1'" =
+json '"++1"'
+  bool: "bool_parsing () '++1'" "bool_type () '++1'"
+  int: "int_parsing () '++1'" "int_type () '++1'"
+  float: "float_parsing () '++1'" "float_type () '++1'"
+  str: "str '++1'" =
+  str of numbers: "str '++1'" =
+json '"- 1"'
+  bool: "bool_parsing () '- 1'" "bool_type () '- 1'"
+  int: "int_parsing () '- 1'" "int_type () '- 1'"
+  float: "float_parsing () '- 1'" "float_type () '- 1'"
+  str: "str '- 1'" =
+  str of numbers: "str '- 1'" =
+json '"+"'
+  bool: "bool_parsing () '+'" "bool_type () '+'"
+  int: "int_parsing () '+'" "int_type () '+'"
+  float: "float_parsing () '+'" "float_type () '+'"
+  str: "str '+'" =
+  str of numbers: "str '+'" =
+json '"-"'
+  bool: "bool_parsing () '-'" "bool_type () '-'"
+  int: "int_parsing () '-'" "int_type () '-'"
+  float: "float_parsing () '-'" "float_type () '-'"
+  str: "str '-'" =
+  str of numbers: "str '-'" =
+json '"_"'
+  bool: "bool_parsing () '_'" "bool_type () '_'"
+  int: "int_parsing () '_'" "int_type () '_'"
+  float: "float_parsing () '_'" "float_type () '_'"
+  str: "str '_'" =
+  str of numbers: "str '_'" =
+json '"__"'
+  bool: "bool_parsing () '__'" "bool_type () '__'"
+  int: "int_parsing () '__'" "int_type () '__'"
+  float: "float_parsing () '__'" "float_type () '__'"
+  str: "str '__'" =
+  str of numbers: "str '__'" =
+json '"1_000"'
+  bool: "bool_parsing () '1_000'" "bool_type () '1_000'"
+  int: 'int 1000' "int_type () '1_000'"
+  float: 'float 1000.0' "float_type () '1_000'"
+  str: "str '1_000'" =
+  str of numbers: "str '1_000'" =
+json '"1__000"'
+  bool: "bool_parsing () '1__000'" "bool_type () '1__000'"
+  int: "int_parsing () '1__000'" "int_type () '1__000'"
+  float: "float_parsing () '1__000'" "float_type () '1__000'"
+  str: "str '1__000'" =
+  str of numbers: "str '1__000'" =
+json '"_1"'
+  bool: "bool_parsing () '_1'" "bool_type () '_1'"
+  int: "int_parsing () '_1'" "int_type () '_1'"
+  float: "float_parsing () '_1'" "float_type () '_1'"
+  str: "str '_1'" =
+  str of numbers: "str '_1'" =
+json '"1_"'
+  bool: "bool_parsing () '1_'" "bool_type () '1_'"
+  int: "int_parsing () '1_'" "int_type () '1_'"
+  float: "float_parsing () '1_'" "float_type () '1_'"
+  str: "str '1_'" =
+  str of numbers: "str '1_'" =
+json '"-_1"'
+  bool: "bool_parsing () '-_1'" "bool_type () '-_1'"
+  int: "int_parsing () '-_1'" "int_type () '-_1'"
+  float: 'float -1.0' "float_type () '-_1'"
+  str: "str '-_1'" =
+  str of numbers: "str '-_1'" =
+json '"-1_000"'
+  bool: "bool_parsing () '-1_000'" "bool_type () '-1_000'"
+  int: 'int -1000' "int_type () '-1_000'"
+  float: 'float -1000.0' "float_type () '-1_000'"
+  str: "str '-1_000'" =
+  str of numbers: "str '-1_000'" =
+json '"+1_000"'
+  bool: "bool_parsing () '+1_000'" "bool_type () '+1_000'"
+  int: 'int 1000' "int_type () '+1_000'"
+  float: 'float 1000.0' "float_type () '+1_000'"
+  str: "str '+1_000'" =
+  str of numbers: "str '+1_000'" =
+json '"0_1"'
+  bool: "bool_parsing () '0_1'" "bool_type () '0_1'"
+  int: 'int 1' "int_type () '0_1'"
+  float: 'float 1.0' "float_type () '0_1'"
+  str: "str '0_1'" =
+  str of numbers: "str '0_1'" =
+json '"0_"'
+  bool: "bool_parsing () '0_'" "bool_type () '0_'"
+  int: "int_parsing () '0_'" "int_type () '0_'"
+  float: "float_parsing () '0_'" "float_type () '0_'"
+  str: "str '0_'" =
+  str of numbers: "str '0_'" =
+json '"00"'
+  bool: "bool_parsing () '00'" "bool_type () '00'"
+  int: 'int 0' "int_type () '00'"
+  float: 'float 0.0' "float_type () '00'"
+  str: "str '00'" =
+  str of numbers: "str '00'" =
+json '"000"'
+  bool: "bool_parsing () '000'" "bool_type () '000'"
+  int: 'int 0' "int_type () '000'"
+  float: 'float 0.0' "float_type () '000'"
+  str: "str '000'" =
+  str of numbers: "str '000'" =
+json '"0_0"'
+  bool: "bool_parsing () '0_0'" "bool_type () '0_0'"
+  int: 'int 0' "int_type () '0_0'"
+  float: 'float 0.0' "float_type () '0_0'"
+  str: "str '0_0'" =
+  str of numbers: "str '0_0'" =
+json '"0_00"'
+  bool: "bool_parsing () '0_00'" "bool_type () '0_00'"
+  int: 'int 0' "int_type () '0_00'"
+  float: 'float 0.0' "float_type () '0_00'"
+  str: "str '0_00'" =
+  str of numbers: "str '0_00'" =
+json '"0__1"'
+  bool: "bool_parsing () '0__1'" "bool_type () '0__1'"
+  int: 'int 1' "int_type () '0__1'"
+  float: "float_parsing () '0__1'" "float_type () '0__1'"
+  str: "str '0__1'" =
+  str of numbers: "str '0__1'" =
+json '"007"'
+  bool: "bool_parsing () '007'" "bool_type () '007'"
+  int: 'int 7' "int_type () '007'"
+  float: 'float 7.0' "float_type () '007'"
+  str: "str '007'" =
+  str of numbers: "str '007'" =
+json '"-007"'
+  bool: "bool_parsing () '-007'" "bool_type () '-007'"
+  int: 'int -7' "int_type () '-007'"
+  float: 'float -7.0' "float_type () '-007'"
+  str: "str '-007'" =
+  str of numbers: "str '-007'" =
+json '"+007"'
+  bool: "bool_parsing () '+007'" "bool_type () '+007'"
+  int: 'int 7' "int_type () '+007'"
+  float: 'float 7.0' "float_type () '+007'"
+  str: "str '+007'" =
+  str of numbers: "str '+007'" =
+json '"-0_07"'
+  bool: "bool_parsing () '-0_07'" "bool_type () '-0_07'"
+  int: 'int -7' "int_type () '-0_07'"
+  float: 'float -7.0' "float_type () '-0_07'"
+  str: "str '-0_07'" =
+  str of numbers: "str '-0_07'" =
+json '"00_1.0"'
+  bool: "bool_parsing () '00_1.0'" "bool_type () '00_1.0'"
+  int: 'int 1' "int_type () '00_1.0'"
+  float: 'float 1.0' "float_type () '00_1.0'"
+  str: "str '00_1.0'" =
+  str of numbers: "str '00_1.0'" =
+json '"0.0"'
+  bool: "bool_parsing () '0.0'" "bool_type () '0.0'"
+  int: 'int 0' "int_type () '0.0'"
+  float: 'float 0.0' "float_type () '0.0'"
+  str: "str '0.0'" =
+  str of numbers: "str '0.0'" =
+json '"00.0"'
+  bool: "bool_parsing () '00.0'" "bool_type () '00.0'"
+  int: 'int 0' "int_type () '00.0'"
+  float: 'float 0.0' "float_type () '00.0'"
+  str: "str '00.0'" =
+  str of numbers: "str '00.0'" =
+json '"0_.0"'
+  bool: "bool_parsing () '0_.0'" "bool_type () '0_.0'"
+  int: "int_parsing () '0_.0'" "int_type () '0_.0'"
+  float: 'float 0.0' "float_type () '0_.0'"
+  str: "str '0_.0'" =
+  str of numbers: "str '0_.0'" =
+json '"1."'
+  bool: "bool_parsing () '1.'" "bool_type () '1.'"
+  int: "int_parsing () '1.'" "int_type () '1.'"
+  float: 'float 1.0' "float_type () '1.'"
+  str: "str '1.'" =
+  str of numbers: "str '1.'" =
+json '"1.0"'
+  bool: "bool_parsing () '1.0'" "bool_type () '1.0'"
+  int: 'int 1' "int_type () '1.0'"
+  float: 'float 1.0' "float_type () '1.0'"
+  str: "str '1.0'" =
+  str of numbers: "str '1.0'" =
+json '"1.00"'
+  bool: "bool_parsing () '1.00'" "bool_type () '1.00'"
+  int: 'int 1' "int_type () '1.00'"
+  float: 'float 1.0' "float_type () '1.00'"
+  str: "str '1.00'" =
+  str of numbers: "str '1.00'" =
+json '"1.50"'
+  bool: "bool_parsing () '1.50'" "bool_type () '1.50'"
+  int: "int_parsing () '1.50'" "int_type () '1.50'"
+  float: 'float 1.5' "float_type () '1.50'"
+  str: "str '1.50'" =
+  str of numbers: "str '1.50'" =
+json '"1_0.0"'
+  bool: "bool_parsing () '1_0.0'" "bool_type () '1_0.0'"
+  int: 'int 10' "int_type () '1_0.0'"
+  float: 'float 10.0' "float_type () '1_0.0'"
+  str: "str '1_0.0'" =
+  str of numbers: "str '1_0.0'" =
+json '"1.0_0"'
+  bool: "bool_parsing () '1.0_0'" "bool_type () '1.0_0'"
+  int: "int_parsing () '1.0_0'" "int_type () '1.0_0'"
+  float: 'float 1.0' "float_type () '1.0_0'"
+  str: "str '1.0_0'" =
+  str of numbers: "str '1.0_0'" =
+json '"-1.0"'
+  bool: "bool_parsing () '-1.0'" "bool_type () '-1.0'"
+  int: 'int -1' "int_type () '-1.0'"
+  float: 'float -1.0' "float_type () '-1.0'"
+  str: "str '-1.0'" =
+  str of numbers: "str '-1.0'" =
+json '"+1.0"'
+  bool: "bool_parsing () '+1.0'" "bool_type () '+1.0'"
+  int: 'int 1' "int_type () '+1.0'"
+  float: 'float 1.0' "float_type () '+1.0'"
+  str: "str '+1.0'" =
+  str of numbers: "str '+1.0'" =
+json '".0"'
+  bool: "bool_parsing () '.0'" "bool_type () '.0'"
+  int: "int_parsing () '.0'" "int_type () '.0'"
+  float: 'float 0.0' "float_type () '.0'"
+  str: "str '.0'" =
+  str of numbers: "str '.0'" =
+json '".5"'
+  bool: "bool_parsing () '.5'" "bool_type () '.5'"
+  int: "int_parsing () '.5'" "int_type () '.5'"
+  float: 'float 0.5' "float_type () '.5'"
+  str: "str '.5'" =
+  str of numbers: "str '.5'" =
+json '"."'
+  bool: "bool_parsing () '.'" "bool_type () '.'"
+  int: "int_parsing () '.'" "int_type () '.'"
+  float: "float_parsing () '.'" "float_type () '.'"
+  str: "str '.'" =
+  str of numbers: "str '.'" =
+json '"-."'
+  bool: "bool_parsing () '-.'" "bool_type () '-.'"
+  int: "int_parsing () '-.'" "int_type () '-.'"
+  float: "float_parsing () '-.'" "float_type () '-.'"
+  str: "str '-.'" =
+  str of numbers: "str '-.'" =
+json '"-.5"'
+  bool: "bool_parsing () '-.5'" "bool_type () '-.5'"
+  int: "int_parsing () '-.5'" "int_type () '-.5'"
+  float: 'float -0.5' "float_type () '-.5'"
+  str: "str '-.5'" =
+  str of numbers: "str '-.5'" =
+json '"+.5"'
+  bool: "bool_parsing () '+.5'" "bool_type () '+.5'"
+  int: "int_parsing () '+.5'" "int_type () '+.5'"
+  float: 'float 0.5' "float_type () '+.5'"
+  str: "str '+.5'" =
+  str of numbers: "str '+.5'" =
+json '"5."'
+  bool: "bool_parsing () '5.'" "bool_type () '5.'"
+  int: "int_parsing () '5.'" "int_type () '5.'"
+  float: 'float 5.0' "float_type () '5.'"
+  str: "str '5.'" =
+  str of numbers: "str '5.'" =
+json '"-5."'
+  bool: "bool_parsing () '-5.'" "bool_type () '-5.'"
+  int: "int_parsing () '-5.'" "int_type () '-5.'"
+  float: 'float -5.0' "float_type () '-5.'"
+  str: "str '-5.'" =
+  str of numbers: "str '-5.'" =
+json '"1..0"'
+  bool: "bool_parsing () '1..0'" "bool_type () '1..0'"
+  int: "int_parsing () '1..0'" "int_type () '1..0'"
+  float: "float_parsing () '1..0'" "float_type () '1..0'"
+  str: "str '1..0'" =
+  str of numbers: "str '1..0'" =
+json '"1.0.0"'
+  bool: "bool_parsing () '1.0.0'" "bool_type () '1.0.0'"
+  int: "int_parsing () '1.0.0'" "int_type () '1.0.0'"
+  float: "float_parsing () '1.0.0'" "float_type () '1.0.0'"
+  str: "str '1.0.0'" =
+  str of numbers: "str '1.0.0'" =
+json '"1.0."'
+  bool: "bool_parsing () '1.0.'" "bool_type () '1.0.'"
+  int: "int_parsing () '1.0.'" "int_type () '1.0.'"
+  float: "float_parsing () '1.0.'" "float_type () '1.0.'"
+  str: "str '1.0.'" =
+  str of numbers: "str '1.0.'" =
+json '" 1 "'
+  bool: "bool_parsing () ' 1 '" "bool_type () ' 1 '"
+  int: 'int 1' "int_type () ' 1 '"
+  float: 'float 1.0' "float_type () ' 1 '"
+  str: "str ' 1 '" =
+  str of numbers: "str ' 1 '" =
+json '"\\t1\\n"'
+  bool: "bool_parsing () '\\t1\\n'" "bool_type () '\\t1\\n'"
+  int: 'int 1' "int_type () '\\t1\\n'"
+  float: 'float 1.0' "float_type () '\\t1\\n'"
+  str: "str '\\t1\\n'" =
+  str of numbers: "str '\\t1\\n'" =
+json '"\\u00a01\\u2003"'
+  bool: "bool_parsing () '\\xa01\\u2003'" "bool_type () '\\xa01\\u2003'"
+  int: 'int 1' "int_type () '\\xa01\\u2003'"
+  float: 'float 1.0' "float_type () '\\xa01\\u2003'"
+  str: "str '\\xa01\\u2003'" =
+  str of numbers: "str '\\xa01\\u2003'" =
+json '"\\u30001\\u0085"'
+  bool: "bool_parsing () '\\u30001\\x85'" "bool_type () '\\u30001\\x85'"
+  int: 'int 1' "int_type () '\\u30001\\x85'"
+  float: 'float 1.0' "float_type () '\\u30001\\x85'"
+  str: "str '\\u30001\\x85'" =
+  str of numbers: "str '\\u30001\\x85'" =
+json '"\\u001f1"'
+  bool: "bool_parsing () '\\x1f1'" "bool_type () '\\x1f1'"
+  int: "int_parsing () '\\x1f1'" "int_type () '\\x1f1'"
+  float: "float_parsing () '\\x1f1'" "float_type () '\\x1f1'"
+  str: "str '\\x1f1'" =
+  str of numbers: "str '\\x1f1'" =
+json '"\\u200b1"'
+  bool: "bool_parsing () '\\u200b1'" "bool_type () '\\u200b1'"
+  int: "int_parsing () '\\u200b1'" "int_type () '\\u200b1'"
+  float: "float_parsing () '\\u200b1'" "float_type () '\\u200b1'"
+  str: "str '\\u200b1'" =
+  str of numbers: "str '\\u200b1'" =
+json '" 1_000 "'
+  bool: "bool_parsing () ' 1_000 '" "bool_type () ' 1_000 '"
+  int: 'int 1000' "int_type () ' 1_000 '"
+  float: "float_parsing () ' 1_000 '" "float_type () ' 1_000 '"
+  str: "str ' 1_000 '" =
+  str of numbers: "str ' 1_000 '" =
+json '"1 000"'
+  bool: "bool_parsing () '1 000'" "bool_type () '1 000'"
+  int: "int_parsing () '1 000'" "int_type () '1 000'"
+  float: "float_parsing () '1 000'" "float_type () '1 000'"
+  str: "str '1 000'" =
+  str of numbers: "str '1 000'" =
+json '"0x10"'
+  bool: "bool_parsing () '0x10'" "bool_type () '0x10'"
+  int: "int_parsing () '0x10'" "int_type () '0x10'"
+  float: "float_parsing () '0x10'" "float_type () '0x10'"
+  str: "str '0x10'" =
+  str of numbers: "str '0x10'" =
+json '"0b1"'
+  bool: "bool_parsing () '0b1'" "bool_type () '0b1'"
+  int: "int_parsing () '0b1'" "int_type () '0b1'"
+  float: "float_parsing () '0b1'" "float_type () '0b1'"
+  str: "str '0b1'" =
+  str of numbers: "str '0b1'" =
+json '"1e5"'
+  bool: "bool_parsing () '1e5'" "bool_type () '1e5'"
+  int: "int_parsing () '1e5'" "int_type () '1e5'"
+  float: 'float 100000.0' "float_type () '1e5'"
+  str: "str '1e5'" =
+  str of numbers: "str '1e5'" =
+json '"1E5"'
+  bool: "bool_parsing () '1E5'" "bool_type () '1E5'"
+  int: "int_parsing () '1E5'" "int_type () '1E5'"
+  float: 'float 100000.0' "float_type () '1E5'"
+  str: "str '1E5'" =
+  str of numbers: "str '1E5'" =
+json '"1e+5"'
+  bool: "bool_parsing () '1e+5'" "bool_type () '1e+5'"
+  int: "int_parsing () '1e+5'" "int_type () '1e+5'"
+  float: 'float 100000.0' "float_type () '1e+5'"
+  str: "str '1e+5'" =
+  str of numbers: "str '1e+5'" =
+json '"1e-5"'
+  bool: "bool_parsing () '1e-5'" "bool_type () '1e-5'"
+  int: "int_parsing () '1e-5'" "int_type () '1e-5'"
+  float: 'float 1e-05' "float_type () '1e-5'"
+  str: "str '1e-5'" =
+  str of numbers: "str '1e-5'" =
+json '"1e"'
+  bool: "bool_parsing () '1e'" "bool_type () '1e'"
+  int: "int_parsing () '1e'" "int_type () '1e'"
+  float: "float_parsing () '1e'" "float_type () '1e'"
+  str: "str '1e'" =
+  str of numbers: "str '1e'" =
+json '"1e+"'
+  bool: "bool_parsing () '1e+'" "bool_type () '1e+'"
+  int: "int_parsing () '1e+'" "int_type () '1e+'"
+  float: "float_parsing () '1e+'" "float_type () '1e+'"
+  str: "str '1e+'" =
+  str of numbers: "str '1e+'" =
+json '"e5"'
+  bool: "bool_parsing () 'e5'" "bool_type () 'e5'"
+  int: "int_parsing () 'e5'" "int_type () 'e5'"
+  float: "float_parsing () 'e5'" "float_type () 'e5'"
+  str: "str 'e5'" =
+  str of numbers: "str 'e5'" =
+json '".e5"'
+  bool: "bool_parsing () '.e5'" "bool_type () '.e5'"
+  int: "int_parsing () '.e5'" "int_type () '.e5'"
+  float: "float_parsing () '.e5'" "float_type () '.e5'"
+  str: "str '.e5'" =
+  str of numbers: "str '.e5'" =
+json '"1.e5"'
+  bool: "bool_parsing () '1.e5'" "bool_type () '1.e5'"
+  int: "int_parsing () '1.e5'" "int_type () '1.e5'"
+  float: 'float 100000.0' "float_type () '1.e5'"
+  str: "str '1.e5'" =
+  str of numbers: "str '1.e5'" =
+json '".1e5"'
+  bool: "bool_parsing () '.1e5'" "bool_type () '.1e5'"
+  int: "int_parsing () '.1e5'" "int_type () '.1e5'"
+  float: 'float 10000.0' "float_type () '.1e5'"
+  str: "str '.1e5'" =
+  str of numbers: "str '.1e5'" =
+json '"1e5.0"'
+  bool: "bool_parsing () '1e5.0'" "bool_type () '1e5.0'"
+  int: "int_parsing () '1e5.0'" "int_type () '1e5.0'"
+  float: "float_parsing () '1e5.0'" "float_type () '1e5.0'"
+  str: "str '1e5.0'" =
+  str of numbers: "str '1e5.0'" =
+json '"1e_5"'
+  bool: "bool_parsing () '1e_5'" "bool_type () '1e_5'"
+  int: "int_parsing () '1e_5'" "int_type () '1e_5'"
+  float: 'float 100000.0' "float_type () '1e_5'"
+  str: "str '1e_5'" =
+  str of numbers: "str '1e_5'" =
+json '"1_0e1_0"'
+  bool: "bool_parsing () '1_0e1_0'" "bool_type () '1_0e1_0'"
+  int: "int_parsing () '1_0e1_0'" "int_type () '1_0e1_0'"
+  float: 'float 100000000000.0' "float_type () '1_0e1_0'"
+  str: "str '1_0e1_0'" =
+  str of numbers: "str '1_0e1_0'" =
+json '"1e400"'
+  bool: "bool_parsing () '1e400'" "bool_type () '1e400'"
+  int: "int_parsing () '1e400'" "int_type () '1e400'"
+  float: 'float inf' "float_type () '1e400'"
+  str: "str '1e400'" =
+  str of numbers: "str '1e400'" =
+json '"-1e400"'
+  bool: "bool_parsing () '-1e400'" "bool_type () '-1e400'"
+  int: "int_parsing () '-1e400'" "int_type () '-1e400'"
+  float: 'float -inf' "float_type () '-1e400'"
+  str: "str '-1e400'" =
+  str of numbers: "str '-1e400'" =
+json '"1e-400"'
+  bool: "bool_parsing () '1e-400'" "bool_type () '1e-400'"
+  int: "int_parsing () '1e-400'" "int_type () '1e-400'"
+  float: 'float 0.0' "float_type () '1e-400'"
+  str: "str '1e-400'" =
+  str of numbers: "str '1e-400'" =
+json '"1e99999"'
+  bool: "bool_parsing () '1e99999'" "bool_type () '1e99999'"
+  int: "int_parsing () '1e99999'" "int_type () '1e99999'"
+  float: 'float inf' "float_type () '1e99999'"
+  str: "str '1e99999'" =
+  str of numbers: "str '1e99999'" =
+json '"1e100000"'
+  bool: "bool_parsing () '1e100000'" "bool_type () '1e100000'"
+  int: "int_parsing () '1e100000'" "int_type () '1e100000'"
+  float: 'float inf' "float_type () '1e100000'"
+  str: "str '1e100000'" =
+  str of numbers: "str '1e100000'" =
+json '"-1e100000"'
+  bool: "bool_parsing () '-1e100000'" "bool_type () '-1e100000'"
+  int: "int_parsing () '-1e100000'" "int_type () '-1e100000'"
+  float: 'float -inf' "float_type () '-1e100000'"
+  str: "str '-1e100000'" =
+  str of numbers: "str '-1e100000'" =
+json '"0e100000"'
+  bool: "bool_parsing () '0e100000'" "bool_type () '0e100000'"
+  int: "int_parsing () '0e100000'" "int_type () '0e100000'"
+  float: 'float 0.0' "float_type () '0e100000'"
+  str: "str '0e100000'" =
+  str of numbers: "str '0e100000'" =
+json '"1e-100000"'
+  bool: "bool_parsing () '1e-100000'" "bool_type () '1e-100000'"
+  int: "int_parsing () '1e-100000'" "int_type () '1e-100000'"
+  float: 'float 0.0' "float_type () '1e-100000'"
+  str: "str '1e-100000'" =
+  str of numbers: "str '1e-100000'" =
+json '"1e00000000000000000001"'
+  bool: "bool_parsing () '1e00000000000000000001'" "bool_type () '1e00000000000000000001'"
+  int: "int_parsing () '1e00000000000000000001'" "int_type () '1e00000000000000000001'"
+  float: 'float 10.0' "float_type () '1e00000000000000000001'"
+  str: "str '1e00000000000000000001'" =
+  str of numbers: "str '1e00000000000000000001'" =
+json '"0.00000000000000000000000000000000000000000000000000000000...000000000000000000000000000000000000000000000000000001e201"' (211)
+  bool: "bool_parsing () '0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" "bool_type () '0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  int: "int_parsing () '0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" "int_type () '0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  float: 'float 1.0' "float_type () '0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  str: "str '0.0000000000000000000000000000000000000000000000000000...000000000000000000000000000000000000000000000000000001e201'" (215) =
+  str of numbers: "str '0.0000000000000000000000000000000000000000000000000000...000000000000000000000000000000000000000000000000000001e201'" (215) =
+json '"1000000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000e-200"' (210)
+  bool: "bool_parsing () '1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" "bool_type () '1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  int: "int_parsing () '10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" "int_type () '10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  float: 'float 1.0' "float_type () '100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  str: "str '100000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000e-200'" (214) =
+  str of numbers: "str '100000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000e-200'" (214) =
+json '"nan"'
+  bool: "bool_parsing () 'nan'" "bool_type () 'nan'"
+  int: "int_parsing () 'nan'" "int_type () 'nan'"
+  float: 'float nan' "float_type () 'nan'"
+  str: "str 'nan'" =
+  str of numbers: "str 'nan'" =
+json '"NaN"'
+  bool: "bool_parsing () 'NaN'" "bool_type () 'NaN'"
+  int: "int_parsing () 'NaN'" "int_type () 'NaN'"
+  float: 'float nan' "float_type () 'NaN'"
+  str: "str 'NaN'" =
+  str of numbers: "str 'NaN'" =
+json '"NAN"'
+  bool: "bool_parsing () 'NAN'" "bool_type () 'NAN'"
+  int: "int_parsing () 'NAN'" "int_type () 'NAN'"
+  float: 'float nan' "float_type () 'NAN'"
+  str: "str 'NAN'" =
+  str of numbers: "str 'NAN'" =
+json '"-nan"'
+  bool: "bool_parsing () '-nan'" "bool_type () '-nan'"
+  int: "int_parsing () '-nan'" "int_type () '-nan'"
+  float: 'float nan' "float_type () '-nan'"
+  str: "str '-nan'" =
+  str of numbers: "str '-nan'" =
+json '"+nan"'
+  bool: "bool_parsing () '+nan'" "bool_type () '+nan'"
+  int: "int_parsing () '+nan'" "int_type () '+nan'"
+  float: 'float nan' "float_type () '+nan'"
+  str: "str '+nan'" =
+  str of numbers: "str '+nan'" =
+json '"inf"'
+  bool: "bool_parsing () 'inf'" "bool_type () 'inf'"
+  int: "int_parsing () 'inf'" "int_type () 'inf'"
+  float: 'float inf' "float_type () 'inf'"
+  str: "str 'inf'" =
+  str of numbers: "str 'inf'" =
+json '"Inf"'
+  bool: "bool_parsing () 'Inf'" "bool_type () 'Inf'"
+  int: "int_parsing () 'Inf'" "int_type () 'Inf'"
+  float: 'float inf' "float_type () 'Inf'"
+  str: "str 'Inf'" =
+  str of numbers: "str 'Inf'" =
+json '"-inf"'
+  bool: "bool_parsing () '-inf'" "bool_type () '-inf'"
+  int: "int_parsing () '-inf'" "int_type () '-inf'"
+  float: 'float -inf' "float_type () '-inf'"
+  str: "str '-inf'" =
+  str of numbers: "str '-inf'" =
+json '"+inf"'
+  bool: "bool_parsing () '+inf'" "bool_type () '+inf'"
+  int: "int_parsing () '+inf'" "int_type () '+inf'"
+  float: 'float inf' "float_type () '+inf'"
+  str: "str '+inf'" =
+  str of numbers: "str '+inf'" =
+json '"infinity"'
+  bool: "bool_parsing () 'infinity'" "bool_type () 'infinity'"
+  int: "int_parsing () 'infinity'" "int_type () 'infinity'"
+  float: 'float inf' "float_type () 'infinity'"
+  str: "str 'infinity'" =
+  str of numbers: "str 'infinity'" =
+json '"INFINITY"'
+  bool: "bool_parsing () 'INFINITY'" "bool_type () 'INFINITY'"
+  int: "int_parsing () 'INFINITY'" "int_type () 'INFINITY'"
+  float: 'float inf' "float_type () 'INFINITY'"
+  str: "str 'INFINITY'" =
+  str of numbers: "str 'INFINITY'" =
+json '"-Infinity"'
+  bool: "bool_parsing () '-Infinity'" "bool_type () '-Infinity'"
+  int: "int_parsing () '-Infinity'" "int_type () '-Infinity'"
+  float: 'float -inf' "float_type () '-Infinity'"
+  str: "str '-Infinity'" =
+  str of numbers: "str '-Infinity'" =
+json '"infinit"'
+  bool: "bool_parsing () 'infinit'" "bool_type () 'infinit'"
+  int: "int_parsing () 'infinit'" "int_type () 'infinit'"
+  float: "float_parsing () 'infinit'" "float_type () 'infinit'"
+  str: "str 'infinit'" =
+  str of numbers: "str 'infinit'" =
+json '"nano"'
+  bool: "bool_parsing () 'nano'" "bool_type () 'nano'"
+  int: "int_parsing () 'nano'" "int_type () 'nano'"
+  float: "float_parsing () 'nano'" "float_type () 'nano'"
+  str: "str 'nano'" =
+  str of numbers: "str 'nano'" =
+json '" nan "'
+  bool: "bool_parsing () ' nan '" "bool_type () ' nan '"
+  int: "int_parsing () ' nan '" "int_type () ' nan '"
+  float: 'float nan' "float_type () ' nan '"
+  str: "str ' nan '" =
+  str of numbers: "str ' nan '" =
+json '"in_f"'
+  bool: "bool_parsing () 'in_f'" "bool_type () 'in_f'"
+  int: "int_parsing () 'in_f'" "int_type () 'in_f'"
+  float: 'float inf' "float_type () 'in_f'"
+  str: "str 'in_f'" =
+  str of numbers: "str 'in_f'" =
+json '"i"'
+  bool: "bool_parsing () 'i'" "bool_type () 'i'"
+  int: "int_parsing () 'i'" "int_type () 'i'"
+  float: "float_parsing () 'i'" "float_type () 'i'"
+  str: "str 'i'" =
+  str of numbers: "str 'i'" =
+json '"n"'
+  bool: 'bool False' "bool_type () 'n'"
+  int: "int_parsing () 'n'" "int_type () 'n'"
+  float: "float_parsing () 'n'" "float_type () 'n'"
+  str: "str 'n'" =
+  str of numbers: "str 'n'" =
+json '"0x1p4"'
+  bool: "bool_parsing () '0x1p4'" "bool_type () '0x1p4'"
+  int: "int_parsing () '0x1p4'" "int_type () '0x1p4'"
+  float: "float_parsing () '0x1p4'" "float_type () '0x1p4'"
+  str: "str '0x1p4'" =
+  str of numbers: "str '0x1p4'" =
+json '"1p4"'
+  bool: "bool_parsing () '1p4'" "bool_type () '1p4'"
+  int: "int_parsing () '1p4'" "int_type () '1p4'"
+  float: "float_parsing () '1p4'" "float_type () '1p4'"
+  str: "str '1p4'" =
+  str of numbers: "str '1p4'" =
+json '"1f"'
+  bool: "bool_parsing () '1f'" "bool_type () '1f'"
+  int: "int_parsing () '1f'" "int_type () '1f'"
+  float: "float_parsing () '1f'" "float_type () '1f'"
+  str: "str '1f'" =
+  str of numbers: "str '1f'" =
+json '"1d"'
+  bool: "bool_parsing () '1d'" "bool_type () '1d'"
+  int: "int_parsing () '1d'" "int_type () '1d'"
+  float: "float_parsing () '1d'" "float_type () '1d'"
+  str: "str '1d'" =
+  str of numbers: "str '1d'" =
+json '"1j"'
+  bool: "bool_parsing () '1j'" "bool_type () '1j'"
+  int: "int_parsing () '1j'" "int_type () '1j'"
+  float: "float_parsing () '1j'" "float_type () '1j'"
+  str: "str '1j'" =
+  str of numbers: "str '1j'" =
+json '"\\u0661"'
+  bool: "bool_parsing () '\u0661'" "bool_type () '\u0661'"
+  int: "int_parsing () '\u0661'" "int_type () '\u0661'"
+  float: "float_parsing () '\u0661'" "float_type () '\u0661'"
+  str: "str '\u0661'" =
+  str of numbers: "str '\u0661'" =
+json '"\\uff11"'
+  bool: "bool_parsing () '\uff11'" "bool_type () '\uff11'"
+  int: "int_parsing () '\uff11'" "int_type () '\uff11'"
+  float: "float_parsing () '\uff11'" "float_type () '\uff11'"
+  str: "str '\uff11'" =
+  str of numbers: "str '\uff11'" =
+json '"1\\u0660"'
+  bool: "bool_parsing () '1\u0660'" "bool_type () '1\u0660'"
+  int: "int_parsing () '1\u0660'" "int_type () '1\u0660'"
+  float: "float_parsing () '1\u0660'" "float_type () '1\u0660'"
+  str: "str '1\u0660'" =
+  str of numbers: "str '1\u0660'" =
+json '"\\u00b2"'
+  bool: "bool_parsing () '\xb2'" "bool_type () '\xb2'"
+  int: "int_parsing () '\xb2'" "int_type () '\xb2'"
+  float: "float_parsing () '\xb2'" "float_type () '\xb2'"
+  str: "str '\xb2'" =
+  str of numbers: "str '\xb2'" =
+json '"\\u00e9"'
+  bool: "bool_parsing () '\xe9'" "bool_type () '\xe9'"
+  int: "int_parsing () '\xe9'" "int_type () '\xe9'"
+  float: "float_parsing () '\xe9'" "float_type () '\xe9'"
+  str: "str '\xe9'" =
+  str of numbers: "str '\xe9'" =
+json '"\\u65e5\\u672c"'
+  bool: "bool_parsing () '\u65e5\u672c'" "bool_type () '\u65e5\u672c'"
+  int: "int_parsing () '\u65e5\u672c'" "int_type () '\u65e5\u672c'"
+  float: "float_parsing () '\u65e5\u672c'" "float_type () '\u65e5\u672c'"
+  str: "str '\u65e5\u672c'" =
+  str of numbers: "str '\u65e5\u672c'" =
+json '"1\\u0000"'
+  bool: "bool_parsing () '1\\x00'" "bool_type () '1\\x00'"
+  int: "int_parsing () '1\\x00'" "int_type () '1\\x00'"
+  float: "float_parsing () '1\\x00'" "float_type () '1\\x00'"
+  str: "str '1\\x00'" =
+  str of numbers: "str '1\\x00'" =
+json '"\\u00001"'
+  bool: "bool_parsing () '\\x001'" "bool_type () '\\x001'"
+  int: "int_parsing () '\\x001'" "int_type () '\\x001'"
+  float: "float_parsing () '\\x001'" "float_type () '\\x001'"
+  str: "str '\\x001'" =
+  str of numbers: "str '\\x001'" =
+json '"9223372036854775807"'
+  bool: "bool_parsing () '9223372036854775807'" "bool_type () '9223372036854775807'"
+  int: 'int 9223372036854775807' "int_type () '9223372036854775807'"
+  float: 'float 9.223372036854776e+18' "float_type () '9223372036854775807'"
+  str: "str '9223372036854775807'" =
+  str of numbers: "str '9223372036854775807'" =
+json '"9223372036854775808"'
+  bool: "bool_parsing () '9223372036854775808'" "bool_type () '9223372036854775808'"
+  int: 'int 9223372036854775808' "int_type () '9223372036854775808'"
+  float: 'float 9.223372036854776e+18' "float_type () '9223372036854775808'"
+  str: "str '9223372036854775808'" =
+  str of numbers: "str '9223372036854775808'" =
+json '"-9223372036854775808"'
+  bool: "bool_parsing () '-9223372036854775808'" "bool_type () '-9223372036854775808'"
+  int: 'int -9223372036854775808' "int_type () '-9223372036854775808'"
+  float: 'float -9.223372036854776e+18' "float_type () '-9223372036854775808'"
+  str: "str '-9223372036854775808'" =
+  str of numbers: "str '-9223372036854775808'" =
+json '"-9223372036854775809"'
+  bool: "bool_parsing () '-9223372036854775809'" "bool_type () '-9223372036854775809'"
+  int: 'int -9223372036854775809' "int_type () '-9223372036854775809'"
+  float: 'float -9.223372036854776e+18' "float_type () '-9223372036854775809'"
+  str: "str '-9223372036854775809'" =
+  str of numbers: "str '-9223372036854775809'" =
+json '"0009223372036854775808"'
+  bool: "bool_parsing () '0009223372036854775808'" "bool_type () '0009223372036854775808'"
+  int: 'int 9223372036854775808' "int_type () '0009223372036854775808'"
+  float: 'float 9.223372036854776e+18' "float_type () '0009223372036854775808'"
+  str: "str '0009223372036854775808'" =
+  str of numbers: "str '0009223372036854775808'" =
+json '"9223372036854775808.0"'
+  bool: "bool_parsing () '9223372036854775808.0'" "bool_type () '9223372036854775808.0'"
+  int: 'int 9223372036854775808' "int_type () '9223372036854775808.0'"
+  float: 'float 9.223372036854776e+18' "float_type () '9223372036854775808.0'"
+  str: "str '9223372036854775808.0'" =
+  str of numbers: "str '9223372036854775808.0'" =
+json '"1111111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4304)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) "int_type () '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4308) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4308) =
+json '"1111111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4305)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: "int_parsing_size () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "int_type () '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+json '"0111111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4305)
+  bool: "bool_parsing () '0111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '0111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) "int_type () '01111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+json '"0111111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4306)
+  bool: "bool_parsing () '0111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '0111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: "int_parsing () '01111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "int_type () '01111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+  str of numbers: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+json '"-111111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4305)
+  bool: "bool_parsing () '-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: 'int -111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4307) "int_type () '-1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float -inf' "float_type () '-11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+json '"-111111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4306)
+  bool: "bool_parsing () '-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: "int_parsing_size () '-11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "int_type () '-1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float -inf' "float_type () '-11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+  str of numbers: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+json '"+111111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4305)
+  bool: "bool_parsing () '+111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '+111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) "int_type () '+1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '+11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '+11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '+11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+json '"1_11111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4305)
+  bool: "bool_parsing () '1_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '1_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) "int_type () '1_111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '1_1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+json '"1_11111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111"' (4306)
+  bool: "bool_parsing () '1_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '1_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: "int_parsing () '1_111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "int_type () '1_111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '1_1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+  str of numbers: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+json '"1111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0"' (4306)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) "int_type () '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4310) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4310) =
+json '"1111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0"' (4307)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "bool_type () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  int: "int_parsing_size () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" "int_type () '11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  float: 'float inf' "float_type () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  str: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4311) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4311) =
+json '"0000000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000"' (5004)
+  bool: "bool_parsing () '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" "bool_type () '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  int: 'int 0' "int_type () '00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  float: 'float 0.0' "float_type () '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  str: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (5008) =
+  str of numbers: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (5008) =
+json '"0000000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000001"' (5005)
+  bool: "bool_parsing () '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" "bool_type () '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  int: 'int 1' "int_type () '00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  float: 'float 1.0' "float_type () '000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  str: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000001'" (5009) =
+  str of numbers: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000001'" (5009) =
+json '"9007199254740993"'
+  bool: "bool_parsing () '9007199254740993'" "bool_type () '9007199254740993'"
+  int: 'int 9007199254740993' "int_type () '9007199254740993'"
+  float: 'float 9007199254740992.0' "float_type () '9007199254740993'"
+  str: "str '9007199254740993'" =
+  str of numbers: "str '9007199254740993'" =
+json '"0.1"'
+  bool: "bool_parsing () '0.1'" "bool_type () '0.1'"
+  int: "int_parsing () '0.1'" "int_type () '0.1'"
+  float: 'float 0.1' "float_type () '0.1'"
+  str: "str '0.1'" =
+  str of numbers: "str '0.1'" =
+json '"2.5e-324"'
+  bool: "bool_parsing () '2.5e-324'" "bool_type () '2.5e-324'"
+  int: "int_parsing () '2.5e-324'" "int_type () '2.5e-324'"
+  float: 'float 5e-324' "float_type () '2.5e-324'"
+  str: "str '2.5e-324'" =
+  str of numbers: "str '2.5e-324'" =
+json '"2.4703282292062328e-324"'
+  bool: "bool_parsing () '2.4703282292062328e-324'" "bool_type () '2.4703282292062328e-324'"
+  int: "int_parsing () '2.4703282292062328e-324'" "int_type () '2.4703282292062328e-324'"
+  float: 'float 5e-324' "float_type () '2.4703282292062328e-324'"
+  str: "str '2.4703282292062328e-324'" =
+  str of numbers: "str '2.4703282292062328e-324'" =
+json '"1.7976931348623158e308"'
+  bool: "bool_parsing () '1.7976931348623158e308'" "bool_type () '1.7976931348623158e308'"
+  int: "int_parsing () '1.7976931348623158e308'" "int_type () '1.7976931348623158e308'"
+  float: 'float 1.7976931348623157e+308' "float_type () '1.7976931348623158e308'"
+  str: "str '1.7976931348623158e308'" =
+  str of numbers: "str '1.7976931348623158e308'" =
+json '"1.7976931348623159e308"'
+  bool: "bool_parsing () '1.7976931348623159e308'" "bool_type () '1.7976931348623159e308'"
+  int: "int_parsing () '1.7976931348623159e308'" "int_type () '1.7976931348623159e308'"
+  float: 'float inf' "float_type () '1.7976931348623159e308'"
+  str: "str '1.7976931348623159e308'" =
+  str of numbers: "str '1.7976931348623159e308'" =
+json '"9007199254740992.5"'
+  bool: "bool_parsing () '9007199254740992.5'" "bool_type () '9007199254740992.5'"
+  int: "int_parsing () '9007199254740992.5'" "int_type () '9007199254740992.5'"
+  float: 'float 9007199254740992.0' "float_type () '9007199254740992.5'"
+  str: "str '9007199254740992.5'" =
+  str of numbers: "str '9007199254740992.5'" =
+json '"9007199254740993.0000000000000000000001"'
+  bool: "bool_parsing () '9007199254740993.0000000000000000000001'" "bool_type () '9007199254740993.0000000000000000000001'"
+  int: "int_parsing () '9007199254740993.0000000000000000000001'" "int_type () '9007199254740993.0000000000000000000001'"
+  float: 'float 9007199254740994.0' "float_type () '9007199254740993.0000000000000000000001'"
+  str: "str '9007199254740993.0000000000000000000001'" =
+  str of numbers: "str '9007199254740993.0000000000000000000001'" =
+json '"true"'
+  bool: 'bool True' "bool_type () 'true'"
+  int: "int_parsing () 'true'" "int_type () 'true'"
+  float: "float_parsing () 'true'" "float_type () 'true'"
+  str: "str 'true'" =
+  str of numbers: "str 'true'" =
+json '"True"'
+  bool: 'bool True' "bool_type () 'True'"
+  int: "int_parsing () 'True'" "int_type () 'True'"
+  float: "float_parsing () 'True'" "float_type () 'True'"
+  str: "str 'True'" =
+  str of numbers: "str 'True'" =
+json '"TRUE"'
+  bool: 'bool True' "bool_type () 'TRUE'"
+  int: "int_parsing () 'TRUE'" "int_type () 'TRUE'"
+  float: "float_parsing () 'TRUE'" "float_type () 'TRUE'"
+  str: "str 'TRUE'" =
+  str of numbers: "str 'TRUE'" =
+json '"tRuE"'
+  bool: 'bool True' "bool_type () 'tRuE'"
+  int: "int_parsing () 'tRuE'" "int_type () 'tRuE'"
+  float: "float_parsing () 'tRuE'" "float_type () 'tRuE'"
+  str: "str 'tRuE'" =
+  str of numbers: "str 'tRuE'" =
+json '"t"'
+  bool: 'bool True' "bool_type () 't'"
+  int: "int_parsing () 't'" "int_type () 't'"
+  float: "float_parsing () 't'" "float_type () 't'"
+  str: "str 't'" =
+  str of numbers: "str 't'" =
+json '"T"'
+  bool: 'bool True' "bool_type () 'T'"
+  int: "int_parsing () 'T'" "int_type () 'T'"
+  float: "float_parsing () 'T'" "float_type () 'T'"
+  str: "str 'T'" =
+  str of numbers: "str 'T'" =
+json '"y"'
+  bool: 'bool True' "bool_type () 'y'"
+  int: "int_parsing () 'y'" "int_type () 'y'"
+  float: "float_parsing () 'y'" "float_type () 'y'"
+  str: "str 'y'" =
+  str of numbers: "str 'y'" =
+json '"Y"'
+  bool: 'bool True' "bool_type () 'Y'"
+  int: "int_parsing () 'Y'" "int_type () 'Y'"
+  float: "float_parsing () 'Y'" "float_type () 'Y'"
+  str: "str 'Y'" =
+  str of numbers: "str 'Y'" =
+json '"yes"'
+  bool: 'bool True' "bool_type () 'yes'"
+  int: "int_parsing () 'yes'" "int_type () 'yes'"
+  float: "float_parsing () 'yes'" "float_type () 'yes'"
+  str: "str 'yes'" =
+  str of numbers: "str 'yes'" =
+json '"YES"'
+  bool: 'bool True' "bool_type () 'YES'"
+  int: "int_parsing () 'YES'" "int_type () 'YES'"
+  float: "float_parsing () 'YES'" "float_type () 'YES'"
+  str: "str 'YES'" =
+  str of numbers: "str 'YES'" =
+json '"on"'
+  bool: 'bool True' "bool_type () 'on'"
+  int: "int_parsing () 'on'" "int_type () 'on'"
+  float: "float_parsing () 'on'" "float_type () 'on'"
+  str: "str 'on'" =
+  str of numbers: "str 'on'" =
+json '"On"'
+  bool: 'bool True' "bool_type () 'On'"
+  int: "int_parsing () 'On'" "int_type () 'On'"
+  float: "float_parsing () 'On'" "float_type () 'On'"
+  str: "str 'On'" =
+  str of numbers: "str 'On'" =
+json '"off"'
+  bool: 'bool False' "bool_type () 'off'"
+  int: "int_parsing () 'off'" "int_type () 'off'"
+  float: "float_parsing () 'off'" "float_type () 'off'"
+  str: "str 'off'" =
+  str of numbers: "str 'off'" =
+json '"oFF"'
+  bool: 'bool False' "bool_type () 'oFF'"
+  int: "int_parsing () 'oFF'" "int_type () 'oFF'"
+  float: "float_parsing () 'oFF'" "float_type () 'oFF'"
+  str: "str 'oFF'" =
+  str of numbers: "str 'oFF'" =
+json '"no"'
+  bool: 'bool False' "bool_type () 'no'"
+  int: "int_parsing () 'no'" "int_type () 'no'"
+  float: "float_parsing () 'no'" "float_type () 'no'"
+  str: "str 'no'" =
+  str of numbers: "str 'no'" =
+json '"NO"'
+  bool: 'bool False' "bool_type () 'NO'"
+  int: "int_parsing () 'NO'" "int_type () 'NO'"
+  float: "float_parsing () 'NO'" "float_type () 'NO'"
+  str: "str 'NO'" =
+  str of numbers: "str 'NO'" =
+json '"n"'
+  bool: 'bool False' "bool_type () 'n'"
+  int: "int_parsing () 'n'" "int_type () 'n'"
+  float: "float_parsing () 'n'" "float_type () 'n'"
+  str: "str 'n'" =
+  str of numbers: "str 'n'" =
+json '"f"'
+  bool: 'bool False' "bool_type () 'f'"
+  int: "int_parsing () 'f'" "int_type () 'f'"
+  float: "float_parsing () 'f'" "float_type () 'f'"
+  str: "str 'f'" =
+  str of numbers: "str 'f'" =
+json '"F"'
+  bool: 'bool False' "bool_type () 'F'"
+  int: "int_parsing () 'F'" "int_type () 'F'"
+  float: "float_parsing () 'F'" "float_type () 'F'"
+  str: "str 'F'" =
+  str of numbers: "str 'F'" =
+json '"false"'
+  bool: 'bool False' "bool_type () 'false'"
+  int: "int_parsing () 'false'" "int_type () 'false'"
+  float: "float_parsing () 'false'" "float_type () 'false'"
+  str: "str 'false'" =
+  str of numbers: "str 'false'" =
+json '"False"'
+  bool: 'bool False' "bool_type () 'False'"
+  int: "int_parsing () 'False'" "int_type () 'False'"
+  float: "float_parsing () 'False'" "float_type () 'False'"
+  str: "str 'False'" =
+  str of numbers: "str 'False'" =
+json '" true"'
+  bool: "bool_parsing () ' true'" "bool_type () ' true'"
+  int: "int_parsing () ' true'" "int_type () ' true'"
+  float: "float_parsing () ' true'" "float_type () ' true'"
+  str: "str ' true'" =
+  str of numbers: "str ' true'" =
+json '"true "'
+  bool: "bool_parsing () 'true '" "bool_type () 'true '"
+  int: "int_parsing () 'true '" "int_type () 'true '"
+  float: "float_parsing () 'true '" "float_type () 'true '"
+  str: "str 'true '" =
+  str of numbers: "str 'true '" =
+json '"yess"'
+  bool: "bool_parsing () 'yess'" "bool_type () 'yess'"
+  int: "int_parsing () 'yess'" "int_type () 'yess'"
+  float: "float_parsing () 'yess'" "float_type () 'yess'"
+  str: "str 'yess'" =
+  str of numbers: "str 'yess'" =
+json '"o"'
+  bool: "bool_parsing () 'o'" "bool_type () 'o'"
+  int: "int_parsing () 'o'" "int_type () 'o'"
+  float: "float_parsing () 'o'" "float_type () 'o'"
+  str: "str 'o'" =
+  str of numbers: "str 'o'" =
+json '"of"'
+  bool: "bool_parsing () 'of'" "bool_type () 'of'"
+  int: "int_parsing () 'of'" "int_type () 'of'"
+  float: "float_parsing () 'of'" "float_type () 'of'"
+  str: "str 'of'" =
+  str of numbers: "str 'of'" =
+json '"01"'
+  bool: "bool_parsing () '01'" "bool_type () '01'"
+  int: 'int 1' "int_type () '01'"
+  float: 'float 1.0' "float_type () '01'"
+  str: "str '01'" =
+  str of numbers: "str '01'" =
+json '"\\u0131"'
+  bool: "bool_parsing () '\u0131'" "bool_type () '\u0131'"
+  int: "int_parsing () '\u0131'" "int_type () '\u0131'"
+  float: "float_parsing () '\u0131'" "float_type () '\u0131'"
+  str: "str '\u0131'" =
+  str of numbers: "str '\u0131'" =
+json '"\\u212a"'
+  bool: "bool_parsing () '\u212a'" "bool_type () '\u212a'"
+  int: "int_parsing () '\u212a'" "int_type () '\u212a'"
+  float: "float_parsing () '\u212a'" "float_type () '\u212a'"
+  str: "str '\u212a'" =
+  str of numbers: "str '\u212a'" =
+json '"\\u017f"'
+  bool: "bool_parsing () '\u017f'" "bool_type () '\u017f'"
+  int: "int_parsing () '\u017f'" "int_type () '\u017f'"
+  float: "float_parsing () '\u017f'" "float_type () '\u017f'"
+  str: "str '\u017f'" =
+  str of numbers: "str '\u017f'" =
+json '"fal\\u017fe"'
+  bool: "bool_parsing () 'fal\u017fe'" "bool_type () 'fal\u017fe'"
+  int: "int_parsing () 'fal\u017fe'" "int_type () 'fal\u017fe'"
+  float: "float_parsing () 'fal\u017fe'" "float_type () 'fal\u017fe'"
+  str: "str 'fal\u017fe'" =
+  str of numbers: "str 'fal\u017fe'" =
+strings ''
+  bool: "bool_parsing () ''" =
+  int: "int_parsing () ''" =
+  float: "float_parsing () ''" =
+  str: "str ''" =
+  str of numbers: "str ''" =
+strings ' '
+  bool: "bool_parsing () ' '" =
+  int: "int_parsing () ' '" =
+  float: "float_parsing () ' '" =
+  str: "str ' '" =
+  str of numbers: "str ' '" =
+strings '0'
+  bool: 'bool False' =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '0'" =
+  str of numbers: "str '0'" =
+strings '1'
+  bool: 'bool True' =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '1'" =
+  str of numbers: "str '1'" =
+strings '2'
+  bool: "bool_parsing () '2'" =
+  int: 'int 2' =
+  float: 'float 2.0' =
+  str: "str '2'" =
+  str of numbers: "str '2'" =
+strings '-0'
+  bool: "bool_parsing () '-0'" =
+  int: 'int 0' =
+  float: 'float -0.0' =
+  str: "str '-0'" =
+  str of numbers: "str '-0'" =
+strings '+0'
+  bool: "bool_parsing () '+0'" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '+0'" =
+  str of numbers: "str '+0'" =
+strings '+1'
+  bool: "bool_parsing () '+1'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '+1'" =
+  str of numbers: "str '+1'" =
+strings '-1'
+  bool: "bool_parsing () '-1'" =
+  int: 'int -1' =
+  float: 'float -1.0' =
+  str: "str '-1'" =
+  str of numbers: "str '-1'" =
+strings '+-1'
+  bool: "bool_parsing () '+-1'" =
+  int: "int_parsing () '+-1'" =
+  float: "float_parsing () '+-1'" =
+  str: "str '+-1'" =
+  str of numbers: "str '+-1'" =
+strings '-+1'
+  bool: "bool_parsing () '-+1'" =
+  int: "int_parsing () '-+1'" =
+  float: "float_parsing () '-+1'" =
+  str: "str '-+1'" =
+  str of numbers: "str '-+1'" =
+strings '--1'
+  bool: "bool_parsing () '--1'" =
+  int: "int_parsing () '--1'" =
+  float: "float_parsing () '--1'" =
+  str: "str '--1'" =
+  str of numbers: "str '--1'" =
+strings '++1'
+  bool: "bool_parsing () '++1'" =
+  int: "int_parsing () '++1'" =
+  float: "float_parsing () '++1'" =
+  str: "str '++1'" =
+  str of numbers: "str '++1'" =
+strings '- 1'
+  bool: "bool_parsing () '- 1'" =
+  int: "int_parsing () '- 1'" =
+  float: "float_parsing () '- 1'" =
+  str: "str '- 1'" =
+  str of numbers: "str '- 1'" =
+strings '+'
+  bool: "bool_parsing () '+'" =
+  int: "int_parsing () '+'" =
+  float: "float_parsing () '+'" =
+  str: "str '+'" =
+  str of numbers: "str '+'" =
+strings '-'
+  bool: "bool_parsing () '-'" =
+  int: "int_parsing () '-'" =
+  float: "float_parsing () '-'" =
+  str: "str '-'" =
+  str of numbers: "str '-'" =
+strings '_'
+  bool: "bool_parsing () '_'" =
+  int: "int_parsing () '_'" =
+  float: "float_parsing () '_'" =
+  str: "str '_'" =
+  str of numbers: "str '_'" =
+strings '__'
+  bool: "bool_parsing () '__'" =
+  int: "int_parsing () '__'" =
+  float: "float_parsing () '__'" =
+  str: "str '__'" =
+  str of numbers: "str '__'" =
+strings '1_000'
+  bool: "bool_parsing () '1_000'" =
+  int: 'int 1000' =
+  float: 'float 1000.0' =
+  str: "str '1_000'" =
+  str of numbers: "str '1_000'" =
+strings '1__000'
+  bool: "bool_parsing () '1__000'" =
+  int: "int_parsing () '1__000'" =
+  float: "float_parsing () '1__000'" =
+  str: "str '1__000'" =
+  str of numbers: "str '1__000'" =
+strings '_1'
+  bool: "bool_parsing () '_1'" =
+  int: "int_parsing () '_1'" =
+  float: "float_parsing () '_1'" =
+  str: "str '_1'" =
+  str of numbers: "str '_1'" =
+strings '1_'
+  bool: "bool_parsing () '1_'" =
+  int: "int_parsing () '1_'" =
+  float: "float_parsing () '1_'" =
+  str: "str '1_'" =
+  str of numbers: "str '1_'" =
+strings '-_1'
+  bool: "bool_parsing () '-_1'" =
+  int: "int_parsing () '-_1'" =
+  float: 'float -1.0' =
+  str: "str '-_1'" =
+  str of numbers: "str '-_1'" =
+strings '-1_000'
+  bool: "bool_parsing () '-1_000'" =
+  int: 'int -1000' =
+  float: 'float -1000.0' =
+  str: "str '-1_000'" =
+  str of numbers: "str '-1_000'" =
+strings '+1_000'
+  bool: "bool_parsing () '+1_000'" =
+  int: 'int 1000' =
+  float: 'float 1000.0' =
+  str: "str '+1_000'" =
+  str of numbers: "str '+1_000'" =
+strings '0_1'
+  bool: "bool_parsing () '0_1'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '0_1'" =
+  str of numbers: "str '0_1'" =
+strings '0_'
+  bool: "bool_parsing () '0_'" =
+  int: "int_parsing () '0_'" =
+  float: "float_parsing () '0_'" =
+  str: "str '0_'" =
+  str of numbers: "str '0_'" =
+strings '00'
+  bool: "bool_parsing () '00'" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '00'" =
+  str of numbers: "str '00'" =
+strings '000'
+  bool: "bool_parsing () '000'" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '000'" =
+  str of numbers: "str '000'" =
+strings '0_0'
+  bool: "bool_parsing () '0_0'" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '0_0'" =
+  str of numbers: "str '0_0'" =
+strings '0_00'
+  bool: "bool_parsing () '0_00'" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '0_00'" =
+  str of numbers: "str '0_00'" =
+strings '0__1'
+  bool: "bool_parsing () '0__1'" =
+  int: 'int 1' =
+  float: "float_parsing () '0__1'" =
+  str: "str '0__1'" =
+  str of numbers: "str '0__1'" =
+strings '007'
+  bool: "bool_parsing () '007'" =
+  int: 'int 7' =
+  float: 'float 7.0' =
+  str: "str '007'" =
+  str of numbers: "str '007'" =
+strings '-007'
+  bool: "bool_parsing () '-007'" =
+  int: 'int -7' =
+  float: 'float -7.0' =
+  str: "str '-007'" =
+  str of numbers: "str '-007'" =
+strings '+007'
+  bool: "bool_parsing () '+007'" =
+  int: 'int 7' =
+  float: 'float 7.0' =
+  str: "str '+007'" =
+  str of numbers: "str '+007'" =
+strings '-0_07'
+  bool: "bool_parsing () '-0_07'" =
+  int: 'int -7' =
+  float: 'float -7.0' =
+  str: "str '-0_07'" =
+  str of numbers: "str '-0_07'" =
+strings '00_1.0'
+  bool: "bool_parsing () '00_1.0'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '00_1.0'" =
+  str of numbers: "str '00_1.0'" =
+strings '0.0'
+  bool: "bool_parsing () '0.0'" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '0.0'" =
+  str of numbers: "str '0.0'" =
+strings '00.0'
+  bool: "bool_parsing () '00.0'" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '00.0'" =
+  str of numbers: "str '00.0'" =
+strings '0_.0'
+  bool: "bool_parsing () '0_.0'" =
+  int: "int_parsing () '0_.0'" =
+  float: 'float 0.0' =
+  str: "str '0_.0'" =
+  str of numbers: "str '0_.0'" =
+strings '1.'
+  bool: "bool_parsing () '1.'" =
+  int: "int_parsing () '1.'" =
+  float: 'float 1.0' =
+  str: "str '1.'" =
+  str of numbers: "str '1.'" =
+strings '1.0'
+  bool: "bool_parsing () '1.0'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '1.0'" =
+  str of numbers: "str '1.0'" =
+strings '1.00'
+  bool: "bool_parsing () '1.00'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '1.00'" =
+  str of numbers: "str '1.00'" =
+strings '1.50'
+  bool: "bool_parsing () '1.50'" =
+  int: "int_parsing () '1.50'" =
+  float: 'float 1.5' =
+  str: "str '1.50'" =
+  str of numbers: "str '1.50'" =
+strings '1_0.0'
+  bool: "bool_parsing () '1_0.0'" =
+  int: 'int 10' =
+  float: 'float 10.0' =
+  str: "str '1_0.0'" =
+  str of numbers: "str '1_0.0'" =
+strings '1.0_0'
+  bool: "bool_parsing () '1.0_0'" =
+  int: "int_parsing () '1.0_0'" =
+  float: 'float 1.0' =
+  str: "str '1.0_0'" =
+  str of numbers: "str '1.0_0'" =
+strings '-1.0'
+  bool: "bool_parsing () '-1.0'" =
+  int: 'int -1' =
+  float: 'float -1.0' =
+  str: "str '-1.0'" =
+  str of numbers: "str '-1.0'" =
+strings '+1.0'
+  bool: "bool_parsing () '+1.0'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '+1.0'" =
+  str of numbers: "str '+1.0'" =
+strings '.0'
+  bool: "bool_parsing () '.0'" =
+  int: "int_parsing () '.0'" =
+  float: 'float 0.0' =
+  str: "str '.0'" =
+  str of numbers: "str '.0'" =
+strings '.5'
+  bool: "bool_parsing () '.5'" =
+  int: "int_parsing () '.5'" =
+  float: 'float 0.5' =
+  str: "str '.5'" =
+  str of numbers: "str '.5'" =
+strings '.'
+  bool: "bool_parsing () '.'" =
+  int: "int_parsing () '.'" =
+  float: "float_parsing () '.'" =
+  str: "str '.'" =
+  str of numbers: "str '.'" =
+strings '-.'
+  bool: "bool_parsing () '-.'" =
+  int: "int_parsing () '-.'" =
+  float: "float_parsing () '-.'" =
+  str: "str '-.'" =
+  str of numbers: "str '-.'" =
+strings '-.5'
+  bool: "bool_parsing () '-.5'" =
+  int: "int_parsing () '-.5'" =
+  float: 'float -0.5' =
+  str: "str '-.5'" =
+  str of numbers: "str '-.5'" =
+strings '+.5'
+  bool: "bool_parsing () '+.5'" =
+  int: "int_parsing () '+.5'" =
+  float: 'float 0.5' =
+  str: "str '+.5'" =
+  str of numbers: "str '+.5'" =
+strings '5.'
+  bool: "bool_parsing () '5.'" =
+  int: "int_parsing () '5.'" =
+  float: 'float 5.0' =
+  str: "str '5.'" =
+  str of numbers: "str '5.'" =
+strings '-5.'
+  bool: "bool_parsing () '-5.'" =
+  int: "int_parsing () '-5.'" =
+  float: 'float -5.0' =
+  str: "str '-5.'" =
+  str of numbers: "str '-5.'" =
+strings '1..0'
+  bool: "bool_parsing () '1..0'" =
+  int: "int_parsing () '1..0'" =
+  float: "float_parsing () '1..0'" =
+  str: "str '1..0'" =
+  str of numbers: "str '1..0'" =
+strings '1.0.0'
+  bool: "bool_parsing () '1.0.0'" =
+  int: "int_parsing () '1.0.0'" =
+  float: "float_parsing () '1.0.0'" =
+  str: "str '1.0.0'" =
+  str of numbers: "str '1.0.0'" =
+strings '1.0.'
+  bool: "bool_parsing () '1.0.'" =
+  int: "int_parsing () '1.0.'" =
+  float: "float_parsing () '1.0.'" =
+  str: "str '1.0.'" =
+  str of numbers: "str '1.0.'" =
+strings ' 1 '
+  bool: "bool_parsing () ' 1 '" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str ' 1 '" =
+  str of numbers: "str ' 1 '" =
+strings '\t1\n'
+  bool: "bool_parsing () '\\t1\\n'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '\\t1\\n'" =
+  str of numbers: "str '\\t1\\n'" =
+strings '\xa01\u2003'
+  bool: "bool_parsing () '\\xa01\\u2003'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '\\xa01\\u2003'" =
+  str of numbers: "str '\\xa01\\u2003'" =
+strings '\u30001\x85'
+  bool: "bool_parsing () '\\u30001\\x85'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '\\u30001\\x85'" =
+  str of numbers: "str '\\u30001\\x85'" =
+strings '\x1f1'
+  bool: "bool_parsing () '\\x1f1'" =
+  int: "int_parsing () '\\x1f1'" =
+  float: "float_parsing () '\\x1f1'" =
+  str: "str '\\x1f1'" =
+  str of numbers: "str '\\x1f1'" =
+strings '\u200b1'
+  bool: "bool_parsing () '\\u200b1'" =
+  int: "int_parsing () '\\u200b1'" =
+  float: "float_parsing () '\\u200b1'" =
+  str: "str '\\u200b1'" =
+  str of numbers: "str '\\u200b1'" =
+strings ' 1_000 '
+  bool: "bool_parsing () ' 1_000 '" =
+  int: 'int 1000' =
+  float: "float_parsing () ' 1_000 '" =
+  str: "str ' 1_000 '" =
+  str of numbers: "str ' 1_000 '" =
+strings '1 000'
+  bool: "bool_parsing () '1 000'" =
+  int: "int_parsing () '1 000'" =
+  float: "float_parsing () '1 000'" =
+  str: "str '1 000'" =
+  str of numbers: "str '1 000'" =
+strings '0x10'
+  bool: "bool_parsing () '0x10'" =
+  int: "int_parsing () '0x10'" =
+  float: "float_parsing () '0x10'" =
+  str: "str '0x10'" =
+  str of numbers: "str '0x10'" =
+strings '0b1'
+  bool: "bool_parsing () '0b1'" =
+  int: "int_parsing () '0b1'" =
+  float: "float_parsing () '0b1'" =
+  str: "str '0b1'" =
+  str of numbers: "str '0b1'" =
+strings '1e5'
+  bool: "bool_parsing () '1e5'" =
+  int: "int_parsing () '1e5'" =
+  float: 'float 100000.0' =
+  str: "str '1e5'" =
+  str of numbers: "str '1e5'" =
+strings '1E5'
+  bool: "bool_parsing () '1E5'" =
+  int: "int_parsing () '1E5'" =
+  float: 'float 100000.0' =
+  str: "str '1E5'" =
+  str of numbers: "str '1E5'" =
+strings '1e+5'
+  bool: "bool_parsing () '1e+5'" =
+  int: "int_parsing () '1e+5'" =
+  float: 'float 100000.0' =
+  str: "str '1e+5'" =
+  str of numbers: "str '1e+5'" =
+strings '1e-5'
+  bool: "bool_parsing () '1e-5'" =
+  int: "int_parsing () '1e-5'" =
+  float: 'float 1e-05' =
+  str: "str '1e-5'" =
+  str of numbers: "str '1e-5'" =
+strings '1e'
+  bool: "bool_parsing () '1e'" =
+  int: "int_parsing () '1e'" =
+  float: "float_parsing () '1e'" =
+  str: "str '1e'" =
+  str of numbers: "str '1e'" =
+strings '1e+'
+  bool: "bool_parsing () '1e+'" =
+  int: "int_parsing () '1e+'" =
+  float: "float_parsing () '1e+'" =
+  str: "str '1e+'" =
+  str of numbers: "str '1e+'" =
+strings 'e5'
+  bool: "bool_parsing () 'e5'" =
+  int: "int_parsing () 'e5'" =
+  float: "float_parsing () 'e5'" =
+  str: "str 'e5'" =
+  str of numbers: "str 'e5'" =
+strings '.e5'
+  bool: "bool_parsing () '.e5'" =
+  int: "int_parsing () '.e5'" =
+  float: "float_parsing () '.e5'" =
+  str: "str '.e5'" =
+  str of numbers: "str '.e5'" =
+strings '1.e5'
+  bool: "bool_parsing () '1.e5'" =
+  int: "int_parsing () '1.e5'" =
+  float: 'float 100000.0' =
+  str: "str '1.e5'" =
+  str of numbers: "str '1.e5'" =
+strings '.1e5'
+  bool: "bool_parsing () '.1e5'" =
+  int: "int_parsing () '.1e5'" =
+  float: 'float 10000.0' =
+  str: "str '.1e5'" =
+  str of numbers: "str '.1e5'" =
+strings '1e5.0'
+  bool: "bool_parsing () '1e5.0'" =
+  int: "int_parsing () '1e5.0'" =
+  float: "float_parsing () '1e5.0'" =
+  str: "str '1e5.0'" =
+  str of numbers: "str '1e5.0'" =
+strings '1e_5'
+  bool: "bool_parsing () '1e_5'" =
+  int: "int_parsing () '1e_5'" =
+  float: 'float 100000.0' =
+  str: "str '1e_5'" =
+  str of numbers: "str '1e_5'" =
+strings '1_0e1_0'
+  bool: "bool_parsing () '1_0e1_0'" =
+  int: "int_parsing () '1_0e1_0'" =
+  float: 'float 100000000000.0' =
+  str: "str '1_0e1_0'" =
+  str of numbers: "str '1_0e1_0'" =
+strings '1e400'
+  bool: "bool_parsing () '1e400'" =
+  int: "int_parsing () '1e400'" =
+  float: 'float inf' =
+  str: "str '1e400'" =
+  str of numbers: "str '1e400'" =
+strings '-1e400'
+  bool: "bool_parsing () '-1e400'" =
+  int: "int_parsing () '-1e400'" =
+  float: 'float -inf' =
+  str: "str '-1e400'" =
+  str of numbers: "str '-1e400'" =
+strings '1e-400'
+  bool: "bool_parsing () '1e-400'" =
+  int: "int_parsing () '1e-400'" =
+  float: 'float 0.0' =
+  str: "str '1e-400'" =
+  str of numbers: "str '1e-400'" =
+strings '1e99999'
+  bool: "bool_parsing () '1e99999'" =
+  int: "int_parsing () '1e99999'" =
+  float: 'float inf' =
+  str: "str '1e99999'" =
+  str of numbers: "str '1e99999'" =
+strings '1e100000'
+  bool: "bool_parsing () '1e100000'" =
+  int: "int_parsing () '1e100000'" =
+  float: 'float inf' =
+  str: "str '1e100000'" =
+  str of numbers: "str '1e100000'" =
+strings '-1e100000'
+  bool: "bool_parsing () '-1e100000'" =
+  int: "int_parsing () '-1e100000'" =
+  float: 'float -inf' =
+  str: "str '-1e100000'" =
+  str of numbers: "str '-1e100000'" =
+strings '0e100000'
+  bool: "bool_parsing () '0e100000'" =
+  int: "int_parsing () '0e100000'" =
+  float: 'float 0.0' =
+  str: "str '0e100000'" =
+  str of numbers: "str '0e100000'" =
+strings '1e-100000'
+  bool: "bool_parsing () '1e-100000'" =
+  int: "int_parsing () '1e-100000'" =
+  float: 'float 0.0' =
+  str: "str '1e-100000'" =
+  str of numbers: "str '1e-100000'" =
+strings '1e00000000000000000001'
+  bool: "bool_parsing () '1e00000000000000000001'" =
+  int: "int_parsing () '1e00000000000000000001'" =
+  float: 'float 10.0' =
+  str: "str '1e00000000000000000001'" =
+  str of numbers: "str '1e00000000000000000001'" =
+strings '0.000000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000001e201' (209)
+  bool: "bool_parsing () '0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" =
+  int: "int_parsing () '0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" =
+  float: 'float 1.0' =
+  str: "str '0.0000000000000000000000000000000000000000000000000000...000000000000000000000000000000000000000000000000000001e201'" (215) =
+  str of numbers: "str '0.0000000000000000000000000000000000000000000000000000...000000000000000000000000000000000000000000000000000001e201'" (215) =
+strings '10000000000000000000000000000000000000000000000000000000000...000000000000000000000000000000000000000000000000000000e-200' (208)
+  bool: "bool_parsing () '1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" =
+  int: "int_parsing () '10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" =
+  float: 'float 1.0' =
+  str: "str '100000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000e-200'" (214) =
+  str of numbers: "str '100000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000e-200'" (214) =
+strings 'nan'
+  bool: "bool_parsing () 'nan'" =
+  int: "int_parsing () 'nan'" =
+  float: 'float nan' =
+  str: "str 'nan'" =
+  str of numbers: "str 'nan'" =
+strings 'NaN'
+  bool: "bool_parsing () 'NaN'" =
+  int: "int_parsing () 'NaN'" =
+  float: 'float nan' =
+  str: "str 'NaN'" =
+  str of numbers: "str 'NaN'" =
+strings 'NAN'
+  bool: "bool_parsing () 'NAN'" =
+  int: "int_parsing () 'NAN'" =
+  float: 'float nan' =
+  str: "str 'NAN'" =
+  str of numbers: "str 'NAN'" =
+strings '-nan'
+  bool: "bool_parsing () '-nan'" =
+  int: "int_parsing () '-nan'" =
+  float: 'float nan' =
+  str: "str '-nan'" =
+  str of numbers: "str '-nan'" =
+strings '+nan'
+  bool: "bool_parsing () '+nan'" =
+  int: "int_parsing () '+nan'" =
+  float: 'float nan' =
+  str: "str '+nan'" =
+  str of numbers: "str '+nan'" =
+strings 'inf'
+  bool: "bool_parsing () 'inf'" =
+  int: "int_parsing () 'inf'" =
+  float: 'float inf' =
+  str: "str 'inf'" =
+  str of numbers: "str 'inf'" =
+strings 'Inf'
+  bool: "bool_parsing () 'Inf'" =
+  int: "int_parsing () 'Inf'" =
+  float: 'float inf' =
+  str: "str 'Inf'" =
+  str of numbers: "str 'Inf'" =
+strings '-inf'
+  bool: "bool_parsing () '-inf'" =
+  int: "int_parsing () '-inf'" =
+  float: 'float -inf' =
+  str: "str '-inf'" =
+  str of numbers: "str '-inf'" =
+strings '+inf'
+  bool: "bool_parsing () '+inf'" =
+  int: "int_parsing () '+inf'" =
+  float: 'float inf' =
+  str: "str '+inf'" =
+  str of numbers: "str '+inf'" =
+strings 'infinity'
+  bool: "bool_parsing () 'infinity'" =
+  int: "int_parsing () 'infinity'" =
+  float: 'float inf' =
+  str: "str 'infinity'" =
+  str of numbers: "str 'infinity'" =
+strings 'INFINITY'
+  bool: "bool_parsing () 'INFINITY'" =
+  int: "int_parsing () 'INFINITY'" =
+  float: 'float inf' =
+  str: "str 'INFINITY'" =
+  str of numbers: "str 'INFINITY'" =
+strings '-Infinity'
+  bool: "bool_parsing () '-Infinity'" =
+  int: "int_parsing () '-Infinity'" =
+  float: 'float -inf' =
+  str: "str '-Infinity'" =
+  str of numbers: "str '-Infinity'" =
+strings 'infinit'
+  bool: "bool_parsing () 'infinit'" =
+  int: "int_parsing () 'infinit'" =
+  float: "float_parsing () 'infinit'" =
+  str: "str 'infinit'" =
+  str of numbers: "str 'infinit'" =
+strings 'nano'
+  bool: "bool_parsing () 'nano'" =
+  int: "int_parsing () 'nano'" =
+  float: "float_parsing () 'nano'" =
+  str: "str 'nano'" =
+  str of numbers: "str 'nano'" =
+strings ' nan '
+  bool: "bool_parsing () ' nan '" =
+  int: "int_parsing () ' nan '" =
+  float: 'float nan' =
+  str: "str ' nan '" =
+  str of numbers: "str ' nan '" =
+strings 'in_f'
+  bool: "bool_parsing () 'in_f'" =
+  int: "int_parsing () 'in_f'" =
+  float: 'float inf' =
+  str: "str 'in_f'" =
+  str of numbers: "str 'in_f'" =
+strings 'i'
+  bool: "bool_parsing () 'i'" =
+  int: "int_parsing () 'i'" =
+  float: "float_parsing () 'i'" =
+  str: "str 'i'" =
+  str of numbers: "str 'i'" =
+strings 'n'
+  bool: 'bool False' =
+  int: "int_parsing () 'n'" =
+  float: "float_parsing () 'n'" =
+  str: "str 'n'" =
+  str of numbers: "str 'n'" =
+strings '0x1p4'
+  bool: "bool_parsing () '0x1p4'" =
+  int: "int_parsing () '0x1p4'" =
+  float: "float_parsing () '0x1p4'" =
+  str: "str '0x1p4'" =
+  str of numbers: "str '0x1p4'" =
+strings '1p4'
+  bool: "bool_parsing () '1p4'" =
+  int: "int_parsing () '1p4'" =
+  float: "float_parsing () '1p4'" =
+  str: "str '1p4'" =
+  str of numbers: "str '1p4'" =
+strings '1f'
+  bool: "bool_parsing () '1f'" =
+  int: "int_parsing () '1f'" =
+  float: "float_parsing () '1f'" =
+  str: "str '1f'" =
+  str of numbers: "str '1f'" =
+strings '1d'
+  bool: "bool_parsing () '1d'" =
+  int: "int_parsing () '1d'" =
+  float: "float_parsing () '1d'" =
+  str: "str '1d'" =
+  str of numbers: "str '1d'" =
+strings '1j'
+  bool: "bool_parsing () '1j'" =
+  int: "int_parsing () '1j'" =
+  float: "float_parsing () '1j'" =
+  str: "str '1j'" =
+  str of numbers: "str '1j'" =
+strings '\u0661'
+  bool: "bool_parsing () '\u0661'" =
+  int: "int_parsing () '\u0661'" =
+  float: "float_parsing () '\u0661'" =
+  str: "str '\u0661'" =
+  str of numbers: "str '\u0661'" =
+strings '\uff11'
+  bool: "bool_parsing () '\uff11'" =
+  int: "int_parsing () '\uff11'" =
+  float: "float_parsing () '\uff11'" =
+  str: "str '\uff11'" =
+  str of numbers: "str '\uff11'" =
+strings '1\u0660'
+  bool: "bool_parsing () '1\u0660'" =
+  int: "int_parsing () '1\u0660'" =
+  float: "float_parsing () '1\u0660'" =
+  str: "str '1\u0660'" =
+  str of numbers: "str '1\u0660'" =
+strings '\xb2'
+  bool: "bool_parsing () '\xb2'" =
+  int: "int_parsing () '\xb2'" =
+  float: "float_parsing () '\xb2'" =
+  str: "str '\xb2'" =
+  str of numbers: "str '\xb2'" =
+strings '\xe9'
+  bool: "bool_parsing () '\xe9'" =
+  int: "int_parsing () '\xe9'" =
+  float: "float_parsing () '\xe9'" =
+  str: "str '\xe9'" =
+  str of numbers: "str '\xe9'" =
+strings '\u65e5\u672c'
+  bool: "bool_parsing () '\u65e5\u672c'" =
+  int: "int_parsing () '\u65e5\u672c'" =
+  float: "float_parsing () '\u65e5\u672c'" =
+  str: "str '\u65e5\u672c'" =
+  str of numbers: "str '\u65e5\u672c'" =
+strings '1\x00'
+  bool: "bool_parsing () '1\\x00'" =
+  int: "int_parsing () '1\\x00'" =
+  float: "float_parsing () '1\\x00'" =
+  str: "str '1\\x00'" =
+  str of numbers: "str '1\\x00'" =
+strings '\x001'
+  bool: "bool_parsing () '\\x001'" =
+  int: "int_parsing () '\\x001'" =
+  float: "float_parsing () '\\x001'" =
+  str: "str '\\x001'" =
+  str of numbers: "str '\\x001'" =
+strings '9223372036854775807'
+  bool: "bool_parsing () '9223372036854775807'" =
+  int: 'int 9223372036854775807' =
+  float: 'float 9.223372036854776e+18' =
+  str: "str '9223372036854775807'" =
+  str of numbers: "str '9223372036854775807'" =
+strings '9223372036854775808'
+  bool: "bool_parsing () '9223372036854775808'" =
+  int: 'int 9223372036854775808' =
+  float: 'float 9.223372036854776e+18' =
+  str: "str '9223372036854775808'" =
+  str of numbers: "str '9223372036854775808'" =
+strings '-9223372036854775808'
+  bool: "bool_parsing () '-9223372036854775808'" =
+  int: 'int -9223372036854775808' =
+  float: 'float -9.223372036854776e+18' =
+  str: "str '-9223372036854775808'" =
+  str of numbers: "str '-9223372036854775808'" =
+strings '-9223372036854775809'
+  bool: "bool_parsing () '-9223372036854775809'" =
+  int: 'int -9223372036854775809' =
+  float: 'float -9.223372036854776e+18' =
+  str: "str '-9223372036854775809'" =
+  str of numbers: "str '-9223372036854775809'" =
+strings '0009223372036854775808'
+  bool: "bool_parsing () '0009223372036854775808'" =
+  int: 'int 9223372036854775808' =
+  float: 'float 9.223372036854776e+18' =
+  str: "str '0009223372036854775808'" =
+  str of numbers: "str '0009223372036854775808'" =
+strings '9223372036854775808.0'
+  bool: "bool_parsing () '9223372036854775808.0'" =
+  int: 'int 9223372036854775808' =
+  float: 'float 9.223372036854776e+18' =
+  str: "str '9223372036854775808.0'" =
+  str of numbers: "str '9223372036854775808.0'" =
+strings '11111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4302)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) =
+  float: 'float inf' =
+  str: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4308) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4308) =
+strings '11111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4303)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: "int_parsing_size () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  float: 'float inf' =
+  str: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+strings '01111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4303)
+  bool: "bool_parsing () '0111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) =
+  float: 'float inf' =
+  str: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+strings '01111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4304)
+  bool: "bool_parsing () '0111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: "int_parsing () '01111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  float: 'float inf' =
+  str: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+  str of numbers: "str '011111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+strings '-1111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4303)
+  bool: "bool_parsing () '-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: 'int -111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4307) =
+  float: 'float -inf' =
+  str: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+strings '-1111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4304)
+  bool: "bool_parsing () '-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: "int_parsing_size () '-11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  float: 'float -inf' =
+  str: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+  str of numbers: "str '-11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+strings '+1111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4303)
+  bool: "bool_parsing () '+111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) =
+  float: 'float inf' =
+  str: "str '+11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '+11111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+strings '1_111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4303)
+  bool: "bool_parsing () '1_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) =
+  float: 'float inf' =
+  str: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+  str of numbers: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4309) =
+strings '1_111111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4304)
+  bool: "bool_parsing () '1_11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: "int_parsing () '1_111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  float: 'float inf' =
+  str: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+  str of numbers: "str '1_1111111111111111111111111111111111111111111111111111...1111111111111111111111111111111111111111111111111111111111'" (4310) =
+strings '11111111111111111111111111111111111111111111111111111111111...111111111111111111111111111111111111111111111111111111111.0' (4304)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: 'int 1111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111111' (4306) =
+  float: 'float inf' =
+  str: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4310) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4310) =
+strings '11111111111111111111111111111111111111111111111111111111111...111111111111111111111111111111111111111111111111111111111.0' (4305)
+  bool: "bool_parsing () '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  int: "int_parsing_size () '111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111" =
+  float: 'float inf' =
+  str: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4311) =
+  str of numbers: "str '111111111111111111111111111111111111111111111111111111...11111111111111111111111111111111111111111111111111111111.0'" (4311) =
+strings '00000000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000000' (5002)
+  bool: "bool_parsing () '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" =
+  int: 'int 0' =
+  float: 'float 0.0' =
+  str: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (5008) =
+  str of numbers: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000000'" (5008) =
+strings '00000000000000000000000000000000000000000000000000000000000...00000000000000000000000000000000000000000000000000000000001' (5003)
+  bool: "bool_parsing () '0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000001'" (5009) =
+  str of numbers: "str '000000000000000000000000000000000000000000000000000000...0000000000000000000000000000000000000000000000000000000001'" (5009) =
+strings '9007199254740993'
+  bool: "bool_parsing () '9007199254740993'" =
+  int: 'int 9007199254740993' =
+  float: 'float 9007199254740992.0' =
+  str: "str '9007199254740993'" =
+  str of numbers: "str '9007199254740993'" =
+strings '0.1'
+  bool: "bool_parsing () '0.1'" =
+  int: "int_parsing () '0.1'" =
+  float: 'float 0.1' =
+  str: "str '0.1'" =
+  str of numbers: "str '0.1'" =
+strings '2.5e-324'
+  bool: "bool_parsing () '2.5e-324'" =
+  int: "int_parsing () '2.5e-324'" =
+  float: 'float 5e-324' =
+  str: "str '2.5e-324'" =
+  str of numbers: "str '2.5e-324'" =
+strings '2.4703282292062328e-324'
+  bool: "bool_parsing () '2.4703282292062328e-324'" =
+  int: "int_parsing () '2.4703282292062328e-324'" =
+  float: 'float 5e-324' =
+  str: "str '2.4703282292062328e-324'" =
+  str of numbers: "str '2.4703282292062328e-324'" =
+strings '1.7976931348623158e308'
+  bool: "bool_parsing () '1.7976931348623158e308'" =
+  int: "int_parsing () '1.7976931348623158e308'" =
+  float: 'float 1.7976931348623157e+308' =
+  str: "str '1.7976931348623158e308'" =
+  str of numbers: "str '1.7976931348623158e308'" =
+strings '1.7976931348623159e308'
+  bool: "bool_parsing () '1.7976931348623159e308'" =
+  int: "int_parsing () '1.7976931348623159e308'" =
+  float: 'float inf' =
+  str: "str '1.7976931348623159e308'" =
+  str of numbers: "str '1.7976931348623159e308'" =
+strings '9007199254740992.5'
+  bool: "bool_parsing () '9007199254740992.5'" =
+  int: "int_parsing () '9007199254740992.5'" =
+  float: 'float 9007199254740992.0' =
+  str: "str '9007199254740992.5'" =
+  str of numbers: "str '9007199254740992.5'" =
+strings '9007199254740993.0000000000000000000001'
+  bool: "bool_parsing () '9007199254740993.0000000000000000000001'" =
+  int: "int_parsing () '9007199254740993.0000000000000000000001'" =
+  float: 'float 9007199254740994.0' =
+  str: "str '9007199254740993.0000000000000000000001'" =
+  str of numbers: "str '9007199254740993.0000000000000000000001'" =
+strings 'true'
+  bool: 'bool True' =
+  int: "int_parsing () 'true'" =
+  float: "float_parsing () 'true'" =
+  str: "str 'true'" =
+  str of numbers: "str 'true'" =
+strings 'True'
+  bool: 'bool True' =
+  int: "int_parsing () 'True'" =
+  float: "float_parsing () 'True'" =
+  str: "str 'True'" =
+  str of numbers: "str 'True'" =
+strings 'TRUE'
+  bool: 'bool True' =
+  int: "int_parsing () 'TRUE'" =
+  float: "float_parsing () 'TRUE'" =
+  str: "str 'TRUE'" =
+  str of numbers: "str 'TRUE'" =
+strings 'tRuE'
+  bool: 'bool True' =
+  int: "int_parsing () 'tRuE'" =
+  float: "float_parsing () 'tRuE'" =
+  str: "str 'tRuE'" =
+  str of numbers: "str 'tRuE'" =
+strings 't'
+  bool: 'bool True' =
+  int: "int_parsing () 't'" =
+  float: "float_parsing () 't'" =
+  str: "str 't'" =
+  str of numbers: "str 't'" =
+strings 'T'
+  bool: 'bool True' =
+  int: "int_parsing () 'T'" =
+  float: "float_parsing () 'T'" =
+  str: "str 'T'" =
+  str of numbers: "str 'T'" =
+strings 'y'
+  bool: 'bool True' =
+  int: "int_parsing () 'y'" =
+  float: "float_parsing () 'y'" =
+  str: "str 'y'" =
+  str of numbers: "str 'y'" =
+strings 'Y'
+  bool: 'bool True' =
+  int: "int_parsing () 'Y'" =
+  float: "float_parsing () 'Y'" =
+  str: "str 'Y'" =
+  str of numbers: "str 'Y'" =
+strings 'yes'
+  bool: 'bool True' =
+  int: "int_parsing () 'yes'" =
+  float: "float_parsing () 'yes'" =
+  str: "str 'yes'" =
+  str of numbers: "str 'yes'" =
+strings 'YES'
+  bool: 'bool True' =
+  int: "int_parsing () 'YES'" =
+  float: "float_parsing () 'YES'" =
+  str: "str 'YES'" =
+  str of numbers: "str 'YES'" =
+strings 'on'
+  bool: 'bool True' =
+  int: "int_parsing () 'on'" =
+  float: "float_parsing () 'on'" =
+  str: "str 'on'" =
+  str of numbers: "str 'on'" =
+strings 'On'
+  bool: 'bool True' =
+  int: "int_parsing () 'On'" =
+  float: "float_parsing () 'On'" =
+  str: "str 'On'" =
+  str of numbers: "str 'On'" =
+strings 'off'
+  bool: 'bool False' =
+  int: "int_parsing () 'off'" =
+  float: "float_parsing () 'off'" =
+  str: "str 'off'" =
+  str of numbers: "str 'off'" =
+strings 'oFF'
+  bool: 'bool False' =
+  int: "int_parsing () 'oFF'" =
+  float: "float_parsing () 'oFF'" =
+  str: "str 'oFF'" =
+  str of numbers: "str 'oFF'" =
+strings 'no'
+  bool: 'bool False' =
+  int: "int_parsing () 'no'" =
+  float: "float_parsing () 'no'" =
+  str: "str 'no'" =
+  str of numbers: "str 'no'" =
+strings 'NO'
+  bool: 'bool False' =
+  int: "int_parsing () 'NO'" =
+  float: "float_parsing () 'NO'" =
+  str: "str 'NO'" =
+  str of numbers: "str 'NO'" =
+strings 'n'
+  bool: 'bool False' =
+  int: "int_parsing () 'n'" =
+  float: "float_parsing () 'n'" =
+  str: "str 'n'" =
+  str of numbers: "str 'n'" =
+strings 'f'
+  bool: 'bool False' =
+  int: "int_parsing () 'f'" =
+  float: "float_parsing () 'f'" =
+  str: "str 'f'" =
+  str of numbers: "str 'f'" =
+strings 'F'
+  bool: 'bool False' =
+  int: "int_parsing () 'F'" =
+  float: "float_parsing () 'F'" =
+  str: "str 'F'" =
+  str of numbers: "str 'F'" =
+strings 'false'
+  bool: 'bool False' =
+  int: "int_parsing () 'false'" =
+  float: "float_parsing () 'false'" =
+  str: "str 'false'" =
+  str of numbers: "str 'false'" =
+strings 'False'
+  bool: 'bool False' =
+  int: "int_parsing () 'False'" =
+  float: "float_parsing () 'False'" =
+  str: "str 'False'" =
+  str of numbers: "str 'False'" =
+strings ' true'
+  bool: "bool_parsing () ' true'" =
+  int: "int_parsing () ' true'" =
+  float: "float_parsing () ' true'" =
+  str: "str ' true'" =
+  str of numbers: "str ' true'" =
+strings 'true '
+  bool: "bool_parsing () 'true '" =
+  int: "int_parsing () 'true '" =
+  float: "float_parsing () 'true '" =
+  str: "str 'true '" =
+  str of numbers: "str 'true '" =
+strings 'yess'
+  bool: "bool_parsing () 'yess'" =
+  int: "int_parsing () 'yess'" =
+  float: "float_parsing () 'yess'" =
+  str: "str 'yess'" =
+  str of numbers: "str 'yess'" =
+strings 'o'
+  bool: "bool_parsing () 'o'" =
+  int: "int_parsing () 'o'" =
+  float: "float_parsing () 'o'" =
+  str: "str 'o'" =
+  str of numbers: "str 'o'" =
+strings 'of'
+  bool: "bool_parsing () 'of'" =
+  int: "int_parsing () 'of'" =
+  float: "float_parsing () 'of'" =
+  str: "str 'of'" =
+  str of numbers: "str 'of'" =
+strings '01'
+  bool: "bool_parsing () '01'" =
+  int: 'int 1' =
+  float: 'float 1.0' =
+  str: "str '01'" =
+  str of numbers: "str '01'" =
+strings '\u0131'
+  bool: "bool_parsing () '\u0131'" =
+  int: "int_parsing () '\u0131'" =
+  float: "float_parsing () '\u0131'" =
+  str: "str '\u0131'" =
+  str of numbers: "str '\u0131'" =
+strings '\u212a'
+  bool: "bool_parsing () '\u212a'" =
+  int: "int_parsing () '\u212a'" =
+  float: "float_parsing () '\u212a'" =
+  str: "str '\u212a'" =
+  str of numbers: "str '\u212a'" =
+strings '\u017f'
+  bool: "bool_parsing () '\u017f'" =
+  int: "int_parsing () '\u017f'" =
+  float: "float_parsing () '\u017f'" =
+  str: "str '\u017f'" =
+  str of numbers: "str '\u017f'" =
+strings 'fal\u017fe'
+  bool: "bool_parsing () 'fal\u017fe'" =
+  int: "int_parsing () 'fal\u017fe'" =
+  float: "float_parsing () 'fal\u017fe'" =
+  str: "str 'fal\u017fe'" =
+  str of numbers: "str 'fal\u017fe'" =
+strings '\ud800'
+  bool: "string_unicode () '\\ud800'" =
+  int: "string_unicode () '\\ud800'" =
+  float: "string_unicode () '\\ud800'" =
+  str: "str '\\ud800'" =
+  str of numbers: "str '\\ud800'" =
+strings '1\udc00'
+  bool: "string_unicode () '1\\udc00'" =
+  int: "string_unicode () '1\\udc00'" =
+  float: "string_unicode () '1\\udc00'" =
+  str: "str '1\\udc00'" =
+  str of numbers: "str '1\\udc00'" =
+strings {}
+  bool: 'bool_type () {}' =
+  int: 'int_type () {}' =
+  float: 'float_type () {}' =
+  str: 'string_type () {}' =
+  str of numbers: 'string_type () {}' =
+strings {'a': '1'}
+  bool: "bool_type () {'a': '1'}" =
+  int: "int_type () {'a': '1'}" =
+  float: "float_type () {'a': '1'}" =
+  str: "string_type () {'a': '1'}" =
+  str of numbers: "string_type () {'a': '1'}" =
+strings 1
+  bool: 'string_type () 1' =
+  int: 'string_type () 1' =
+  float: 'string_type () 1' =
+  str: 'string_type () 1' =
+  str of numbers: 'string_type () 1' =
+strings None
+  bool: 'string_type () None' =
+  int: 'string_type () None' =
+  float: 'string_type () None' =
+  str: 'string_type () None' =
+  str of numbers: 'string_type () None' =
+strings True
+  bool: 'string_type () True' =
+  int: 'string_type () True' =
+  float: 'string_type () True' =
+  str: 'string_type () True' =
+  str of numbers: 'string_type () True' =
+strings b'1'
+  bool: "string_type () b'1'" =
+  int: "string_type () b'1'" =
+  float: "string_type () b'1'" =
+  str: "string_type () b'1'" =
+  str of numbers: "string_type () b'1'" =
+strings [1]
+  bool: 'string_type () [1]' =
+  int: 'string_type () [1]' =
+  float: 'string_type () [1]' =
+  str: 'string_type () [1]' =
+  str of numbers: 'string_type () [1]' =

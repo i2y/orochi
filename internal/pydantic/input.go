@@ -119,37 +119,10 @@ func (in input) validateBool(ts *TS, strict bool) (bool, exactness, *valError) {
 	switch in.kind {
 	case inputPython:
 		return in.pythonBool(ts, strict)
-	case inputJSON:
-		switch in.js.Kind() {
-		case jiter.Bool:
-			return in.js.Bool(), exactnessExact, nil
-		case jiter.Str:
-			if !strict {
-				return in.strAsBool(in.js.Str(), exactnessLax)
-			}
-		case jiter.Int:
-			if !strict {
-				return in.intAsBool(in.js.Int())
-			}
-		case jiter.Float:
-			if !strict {
-				if i, err := in.floatAsInt(in.js.Float()); err == nil {
-					return in.intAsBool(i)
-				}
-			}
-		}
-	case inputJSONKey:
-		return in.strAsBool(in.js.Str(), exactnessLax)
 	case inputStrings:
-		if vm.PyUnicode_Check(in.py) {
-			s, err := strText(ts, in.py)
-			if err != nil {
-				return false, 0, err
-			}
-			return in.strAsBool(s, exactnessStrict)
-		}
+		return in.validateBoolStrings(ts)
 	}
-	return false, 0, newValError(errBoolType(), in)
+	return in.validateBoolJSON(strict)
 }
 
 func (in input) pythonBool(ts *TS, strict bool) (bool, exactness, *valError) {

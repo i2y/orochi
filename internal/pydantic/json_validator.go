@@ -38,6 +38,14 @@ func buildJSONValidator(ts *TS, schema, config Value, defs *definitionsBuilder) 
 
 func (v *jsonValidator) getName() string { return v.name }
 
+func (v *jsonValidator) debugNode() any {
+	inner := any(debugNone)
+	if v.validator != nil {
+		inner = debugSome{v.validator}
+	}
+	return debugVariant("Json", "JsonValidator", debugField{"validator", inner}, debugField{"name", v.name})
+}
+
 func (v *jsonValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
 	data, match, verr := jsonBytes(ts, in)
 	if verr != nil {

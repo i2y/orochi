@@ -1,0 +1,1044 @@
+union[bool,int]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 bool True
+  1.5 [('bool_type', ('bool',)), ('int_from_float', ('int',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('bool_type', ('bool',)), ('finite_number', ('int',))]
+  "1" bool True
+  "true" bool True
+  "1.0" int 1
+  "1.5" [('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  "x" [('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  null [('bool_type', ('bool',)), ('int_type', ('int',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 int 2
+  1.0 int 1
+  1.5 [('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  1 bool True
+  true bool True
+  1.0 int 1
+  1.5 [('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  x [('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  null [('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+union[bool,float]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" bool True
+  "true" bool True
+  "1.0" float 1.0
+  "1.5" float 1.5
+  "x" [('bool_parsing', ('bool',)), ('float_parsing', ('float',))]
+  null [('bool_type', ('bool',)), ('float_type', ('float',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 bool True
+  true bool True
+  1.0 float 1.0
+  1.5 float 1.5
+  x [('bool_parsing', ('bool',)), ('float_parsing', ('float',))]
+  null [('bool_parsing', ('bool',)), ('float_parsing', ('float',))]
+union[bool,str]
+  true bool True
+  0 bool False
+  1 bool True
+  2 [('bool_parsing', ('bool',)), ('string_type', ('str',))]
+  1.0 bool True
+  1.5 [('bool_type', ('bool',)), ('string_type', ('str',))]
+  123456789012345678901234567890 [('bool_type', ('bool',)), ('string_type', ('str',))]
+  NaN [('bool_type', ('bool',)), ('string_type', ('str',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('bool_type', ('bool',)), ('string_type', ('str',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 bool True
+  true bool True
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[int,bool]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 [('int_from_float', ('int',)), ('bool_type', ('bool',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('finite_number', ('int',)), ('bool_type', ('bool',))]
+  "1" int 1
+  "true" bool True
+  "1.0" int 1
+  "1.5" [('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  "x" [('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  null [('int_type', ('int',)), ('bool_type', ('bool',))]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 [('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  1 int 1
+  true bool True
+  1.0 int 1
+  1.5 [('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  x [('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  null [('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+union[int,float]
+  true int 1
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" int 1
+  "true" [('int_parsing', ('int',)), ('float_parsing', ('float',))]
+  "1.0" int 1
+  "1.5" float 1.5
+  "x" [('int_parsing', ('int',)), ('float_parsing', ('float',))]
+  null [('int_type', ('int',)), ('float_type', ('float',))]
+  true [('int_parsing', ('int',)), ('float_parsing', ('float',))]
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  1 int 1
+  true [('int_parsing', ('int',)), ('float_parsing', ('float',))]
+  1.0 int 1
+  1.5 float 1.5
+  x [('int_parsing', ('int',)), ('float_parsing', ('float',))]
+  null [('int_parsing', ('int',)), ('float_parsing', ('float',))]
+union[int,str]
+  true int 1
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 [('int_from_float', ('int',)), ('string_type', ('str',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('finite_number', ('int',)), ('string_type', ('str',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('int_type', ('int',)), ('string_type', ('str',))]
+  true str true
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 str 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN str NaN
+  1 int 1
+  true str true
+  1.0 int 1
+  1.5 str 1.5
+  x str x
+  null str null
+union[float,bool]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" float 1.0
+  "true" bool True
+  "1.0" float 1.0
+  "1.5" float 1.5
+  "x" [('float_parsing', ('float',)), ('bool_parsing', ('bool',))]
+  null [('float_type', ('float',)), ('bool_type', ('bool',))]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true bool True
+  1.0 float 1.0
+  1.5 float 1.5
+  x [('float_parsing', ('float',)), ('bool_parsing', ('bool',))]
+  null [('float_parsing', ('float',)), ('bool_parsing', ('bool',))]
+union[float,int]
+  true float 1.0
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" float 1.0
+  "true" [('float_parsing', ('float',)), ('int_parsing', ('int',))]
+  "1.0" float 1.0
+  "1.5" float 1.5
+  "x" [('float_parsing', ('float',)), ('int_parsing', ('int',))]
+  null [('float_type', ('float',)), ('int_type', ('int',))]
+  true [('float_parsing', ('float',)), ('int_parsing', ('int',))]
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true [('float_parsing', ('float',)), ('int_parsing', ('int',))]
+  1.0 float 1.0
+  1.5 float 1.5
+  x [('float_parsing', ('float',)), ('int_parsing', ('int',))]
+  null [('float_parsing', ('float',)), ('int_parsing', ('int',))]
+union[float,str]
+  true float 1.0
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('float_type', ('float',)), ('string_type', ('str',))]
+  true str true
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true str true
+  1.0 float 1.0
+  1.5 float 1.5
+  x str x
+  null str null
+union[str,bool]
+  true bool True
+  0 bool False
+  1 bool True
+  2 [('string_type', ('str',)), ('bool_parsing', ('bool',))]
+  1.0 bool True
+  1.5 [('string_type', ('str',)), ('bool_type', ('bool',))]
+  123456789012345678901234567890 [('string_type', ('str',)), ('bool_type', ('bool',))]
+  NaN [('string_type', ('str',)), ('bool_type', ('bool',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('bool_type', ('bool',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[str,int]
+  true int 1
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 [('string_type', ('str',)), ('int_from_float', ('int',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('string_type', ('str',)), ('finite_number', ('int',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('int_type', ('int',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[str,float]
+  true float 1.0
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('float_type', ('float',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[bool,int,float]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" bool True
+  "true" bool True
+  "1.0" int 1
+  "1.5" float 1.5
+  "x" [('bool_parsing', ('bool',)), ('int_parsing', ('int',)), ('float_parsing', ('float',))]
+  null [('bool_type', ('bool',)), ('int_type', ('int',)), ('float_type', ('float',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 int 2
+  1.0 int 1
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  1 bool True
+  true bool True
+  1.0 int 1
+  1.5 float 1.5
+  x [('bool_parsing', ('bool',)), ('int_parsing', ('int',)), ('float_parsing', ('float',))]
+  null [('bool_parsing', ('bool',)), ('int_parsing', ('int',)), ('float_parsing', ('float',))]
+union[bool,int,str]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 bool True
+  1.5 [('bool_type', ('bool',)), ('int_from_float', ('int',)), ('string_type', ('str',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('bool_type', ('bool',)), ('finite_number', ('int',)), ('string_type', ('str',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('bool_type', ('bool',)), ('int_type', ('int',)), ('string_type', ('str',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 int 2
+  1.0 int 1
+  1.5 str 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN str NaN
+  1 bool True
+  true bool True
+  1.0 int 1
+  1.5 str 1.5
+  x str x
+  null str null
+union[bool,float,int]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" bool True
+  "true" bool True
+  "1.0" float 1.0
+  "1.5" float 1.5
+  "x" [('bool_parsing', ('bool',)), ('float_parsing', ('float',)), ('int_parsing', ('int',))]
+  null [('bool_type', ('bool',)), ('float_type', ('float',)), ('int_type', ('int',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 bool True
+  true bool True
+  1.0 float 1.0
+  1.5 float 1.5
+  x [('bool_parsing', ('bool',)), ('float_parsing', ('float',)), ('int_parsing', ('int',))]
+  null [('bool_parsing', ('bool',)), ('float_parsing', ('float',)), ('int_parsing', ('int',))]
+union[bool,float,str]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('bool_type', ('bool',)), ('float_type', ('float',)), ('string_type', ('str',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 bool True
+  true bool True
+  1.0 float 1.0
+  1.5 float 1.5
+  x str x
+  null str null
+union[bool,str,int]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 bool True
+  1.5 [('bool_type', ('bool',)), ('string_type', ('str',)), ('int_from_float', ('int',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('bool_type', ('bool',)), ('string_type', ('str',)), ('finite_number', ('int',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('bool_type', ('bool',)), ('string_type', ('str',)), ('int_type', ('int',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 bool True
+  true bool True
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[bool,str,float]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('bool_type', ('bool',)), ('string_type', ('str',)), ('float_type', ('float',))]
+  true bool True
+  0 bool False
+  1 bool True
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 bool True
+  true bool True
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[int,bool,float]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" int 1
+  "true" bool True
+  "1.0" int 1
+  "1.5" float 1.5
+  "x" [('int_parsing', ('int',)), ('bool_parsing', ('bool',)), ('float_parsing', ('float',))]
+  null [('int_type', ('int',)), ('bool_type', ('bool',)), ('float_type', ('float',))]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  1 int 1
+  true bool True
+  1.0 int 1
+  1.5 float 1.5
+  x [('int_parsing', ('int',)), ('bool_parsing', ('bool',)), ('float_parsing', ('float',))]
+  null [('int_parsing', ('int',)), ('bool_parsing', ('bool',)), ('float_parsing', ('float',))]
+union[int,bool,str]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 [('int_from_float', ('int',)), ('bool_type', ('bool',)), ('string_type', ('str',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('finite_number', ('int',)), ('bool_type', ('bool',)), ('string_type', ('str',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('int_type', ('int',)), ('bool_type', ('bool',)), ('string_type', ('str',))]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 str 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN str NaN
+  1 int 1
+  true bool True
+  1.0 int 1
+  1.5 str 1.5
+  x str x
+  null str null
+union[int,float,bool]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" int 1
+  "true" bool True
+  "1.0" int 1
+  "1.5" float 1.5
+  "x" [('int_parsing', ('int',)), ('float_parsing', ('float',)), ('bool_parsing', ('bool',))]
+  null [('int_type', ('int',)), ('float_type', ('float',)), ('bool_type', ('bool',))]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  1 int 1
+  true bool True
+  1.0 int 1
+  1.5 float 1.5
+  x [('int_parsing', ('int',)), ('float_parsing', ('float',)), ('bool_parsing', ('bool',))]
+  null [('int_parsing', ('int',)), ('float_parsing', ('float',)), ('bool_parsing', ('bool',))]
+union[int,float,str]
+  true int 1
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('int_type', ('int',)), ('float_type', ('float',)), ('string_type', ('str',))]
+  true str true
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  1 int 1
+  true str true
+  1.0 int 1
+  1.5 float 1.5
+  x str x
+  null str null
+union[int,str,bool]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 [('int_from_float', ('int',)), ('string_type', ('str',)), ('bool_type', ('bool',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('finite_number', ('int',)), ('string_type', ('str',)), ('bool_type', ('bool',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('int_type', ('int',)), ('string_type', ('str',)), ('bool_type', ('bool',))]
+  true str true
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 str 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN str NaN
+  1 int 1
+  true str true
+  1.0 int 1
+  1.5 str 1.5
+  x str x
+  null str null
+union[int,str,float]
+  true int 1
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('int_type', ('int',)), ('string_type', ('str',)), ('float_type', ('float',))]
+  true str true
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 str 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN str NaN
+  1 int 1
+  true str true
+  1.0 int 1
+  1.5 str 1.5
+  x str x
+  null str null
+union[float,bool,int]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" float 1.0
+  "true" bool True
+  "1.0" float 1.0
+  "1.5" float 1.5
+  "x" [('float_parsing', ('float',)), ('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  null [('float_type', ('float',)), ('bool_type', ('bool',)), ('int_type', ('int',))]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true bool True
+  1.0 float 1.0
+  1.5 float 1.5
+  x [('float_parsing', ('float',)), ('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+  null [('float_parsing', ('float',)), ('bool_parsing', ('bool',)), ('int_parsing', ('int',))]
+union[float,bool,str]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('float_type', ('float',)), ('bool_type', ('bool',)), ('string_type', ('str',))]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true bool True
+  1.0 float 1.0
+  1.5 float 1.5
+  x str x
+  null str null
+union[float,int,bool]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" float 1.0
+  "true" bool True
+  "1.0" float 1.0
+  "1.5" float 1.5
+  "x" [('float_parsing', ('float',)), ('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  null [('float_type', ('float',)), ('int_type', ('int',)), ('bool_type', ('bool',))]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true bool True
+  1.0 float 1.0
+  1.5 float 1.5
+  x [('float_parsing', ('float',)), ('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+  null [('float_parsing', ('float',)), ('int_parsing', ('int',)), ('bool_parsing', ('bool',))]
+union[float,int,str]
+  true float 1.0
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('float_type', ('float',)), ('int_type', ('int',)), ('string_type', ('str',))]
+  true str true
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true str true
+  1.0 float 1.0
+  1.5 float 1.5
+  x str x
+  null str null
+union[float,str,bool]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('float_type', ('float',)), ('string_type', ('str',)), ('bool_type', ('bool',))]
+  true str true
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true str true
+  1.0 float 1.0
+  1.5 float 1.5
+  x str x
+  null str null
+union[float,str,int]
+  true float 1.0
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('float_type', ('float',)), ('string_type', ('str',)), ('int_type', ('int',))]
+  true str true
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  1 float 1.0
+  true str true
+  1.0 float 1.0
+  1.5 float 1.5
+  x str x
+  null str null
+union[str,bool,int]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 bool True
+  1.5 [('string_type', ('str',)), ('bool_type', ('bool',)), ('int_from_float', ('int',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('string_type', ('str',)), ('bool_type', ('bool',)), ('finite_number', ('int',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('bool_type', ('bool',)), ('int_type', ('int',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[str,bool,float]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('bool_type', ('bool',)), ('float_type', ('float',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[str,int,bool]
+  true bool True
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 int 1
+  1.5 [('string_type', ('str',)), ('int_from_float', ('int',)), ('bool_type', ('bool',))]
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN [('string_type', ('str',)), ('finite_number', ('int',)), ('bool_type', ('bool',))]
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('int_type', ('int',)), ('bool_type', ('bool',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[str,int,float]
+  true int 1
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('int_type', ('int',)), ('float_type', ('float',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[str,float,bool]
+  true bool True
+  0 float 0.0
+  1 float 1.0
+  2 float 2.0
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 float 1.2345678901234568e+29
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('float_type', ('float',)), ('bool_type', ('bool',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
+union[str,float,int]
+  true float 1.0
+  0 int 0
+  1 int 1
+  2 int 2
+  1.0 float 1.0
+  1.5 float 1.5
+  123456789012345678901234567890 int 123456789012345678901234567890
+  NaN float nan
+  "1" str 1
+  "true" str true
+  "1.0" str 1.0
+  "1.5" str 1.5
+  "x" str x
+  null [('string_type', ('str',)), ('float_type', ('float',)), ('int_type', ('int',))]
+  true str true
+  0 str 0
+  1 str 1
+  2 str 2
+  1.0 str 1.0
+  1.5 str 1.5
+  123456789012345678901234567890 str 123456789012345678901234567890
+  NaN str NaN
+  1 str 1
+  true str true
+  1.0 str 1.0
+  1.5 str 1.5
+  x str x
+  null str null
