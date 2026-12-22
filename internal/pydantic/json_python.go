@@ -347,7 +347,7 @@ func bytesOf(s string) []byte { return unsafe.Slice(unsafe.StringData(s), len(s)
 // is. When Python raised an exception, it is that.
 func mapJSONErr(in input, err *jiter.Error, data []byte) *valError {
 	if err.Type == jiter.Interrupted {
-		return &valError{kind: internalErr}
+		return errInternal
 	}
 	return newValError(errJsonInvalid(err.Description(data)), in)
 }

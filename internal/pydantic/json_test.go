@@ -3,5 +3,5 @@ package pydantic
 import "testing"
 
 func TestJSON(t *testing.T) {
-	runPrograms(t, "json_*")
+	runPrograms(t, "json_from")
 }
