@@ -168,8 +168,10 @@ for alert in b'\x15\x03\x03\0\2\2\0', b'\x15\x03\x03\0\2\2\x28', b'\x15\x03\x03\
 func TestSSLFirstAlertLength(t *testing.T) {
 	checkSameAsCPython(t, sslAlertPrelude+`
 import socket
-for body in b'', b'\2', b'\2\x28\0', b'\2\x28\2\x28', b'\2\x28', b'\1\0', b'\2\0':
-    record = b'\x15\x03\x03\0' + bytes([len(body)]) + body
+records = [b'\x15\x03\x03\0' + bytes([len(body)]) + body
+           for body in (b'', b'\2', b'\2\x28\0', b'\2\x28\2\x28', b'\2\x28', b'\1\0', b'\2\0')]
+# One of two bytes that is not complete is waited for, by a server too.
+for record in records + [b'\x15\x03\x03\0\2', b'\x15\x03\x03\0\2\2']:
     for version in V2, V3:
         for server_side in False, True:
             cc, sc = contexts(version)

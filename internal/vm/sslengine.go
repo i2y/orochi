@@ -339,12 +339,14 @@ func sslCheckFirstRecordHeader(hdr []byte, serverSide bool) (err error, alert []
 		// Longer than a record that is not encrypted can be.
 		return &sslRecordHeaderError{"RECORD_LAYER_FAILURE", "record layer failure"}, []byte{21, 3, version, 0, 2, 2, 22}
 	}
-	if hdr[0] != 22 && (serverSide || hdr[0] != 21) {
-		// Neither a handshake nor, from a server, an alert, which
-		// ssl3_read_bytes rejects with an unexpected_message alert.
+	alertLength := hdr[3] == 0 && hdr[4] == 2
+	if hdr[0] != 22 && (hdr[0] != 21 || serverSide && !alertLength) {
+		// Neither a handshake nor an alert, which ssl3_read_bytes rejects
+		// with an unexpected_message alert. A server rejects an alert too,
+		// once it is complete (sslMemoryTransport.Read).
 		return &sslRecordHeaderError{"UNEXPECTED_MESSAGE", "unexpected message"}, []byte{21, 3, version, 0, 2, 2, 10}
 	}
-	if hdr[0] == 21 && (hdr[3] != 0 || hdr[4] != 2) {
+	if hdr[0] == 21 && !alertLength {
 		// Not the two bytes of an alert. No more of it is waited for: the
 		// peer may have sent all it has.
 		return &sslRecordHeaderError{"INVALID_ALERT", "invalid alert"}, []byte{21, 3, version, 0, 2, 2, 10}
@@ -380,10 +382,10 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 					return 0, err
 				}
 				// An alert, of two bytes as checked, is held until it is
-				// complete, for sslCloseNotifyFatal. The bytes leave the
-				// BIO, because the engine reads the body only once the
-				// header was consumed.
-				t.holding = !serverSide && hdr[0] == 21
+				// complete, for sslCloseNotifyFatal or for a server to
+				// reject it. The bytes leave the BIO, because the engine
+				// reads the body only once the header was consumed.
+				t.holding = hdr[0] == 21
 			} else if !t.inbio.eofWritten {
 				// Wait for the whole header of the first record.
 				pending = 0
@@ -396,7 +398,14 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 			pending = 0
 			if len(t.held) == sslAlertRecordSize || t.inbio.eofWritten {
 				t.holding = false
-				if err := sslCloseNotifyFatal(t.held); err != nil {
+				if t.engine != nil && t.engine.serverSide {
+					if len(t.held) == sslAlertRecordSize {
+						t.inbio.mu.Unlock()
+						t.headerErr = &sslRecordHeaderError{"UNEXPECTED_MESSAGE", "unexpected message"}
+						t.Write([]byte{21, 3, 3, 0, 2, 2, 10})
+						return 0, t.headerErr
+					}
+				} else if err := sslCloseNotifyFatal(t.held); err != nil {
 					t.inbio.mu.Unlock()
 					t.headerErr = err
 					return 0, err
