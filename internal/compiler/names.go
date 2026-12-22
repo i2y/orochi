@@ -30,6 +30,13 @@ func (c *compiler) loadClassdictFreevar() int32 {
 	return c.addFreevar("__classdict__")
 }
 
+// fastLocal reports whether the mangled name is a fast local, as
+// _PyCompile_ResolveNameop decides it.
+func (c *compiler) fastLocal(mangled string) bool {
+	return symtable.PySTGetScope(c.u.ste, mangled) == symtable.LOCAL &&
+		(symtable.PySTIsFunctionLike(c.u.ste) || c.u.metadata.fasthidden[mangled])
+}
+
 func (c *compiler) nameScope(name string) (optype int, arg int32) {
 	mangled := c.maybeMangle(name)
 	// codegen_nameop: the scope of the name in the symbol table. The
@@ -46,7 +53,7 @@ func (c *compiler) nameScope(name string) (optype int, arg int32) {
 	case symtable.CELL:
 		return 2, c.addCellvar(mangled)
 	case symtable.LOCAL:
-		if symtable.PySTIsFunctionLike(c.u.ste) || c.u.metadata.fasthidden[mangled] {
+		if c.fastLocal(mangled) {
 			return 0, c.fastReg(mangled)
 		}
 	case symtable.GLOBAL_IMPLICIT:

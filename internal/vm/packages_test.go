@@ -77,3 +77,46 @@ print(types.__all__)
 print([n for n in vars(_types) if n[0] != '_'])
 `)
 }
+
+// co_varnames has the names in the order in which the code first uses them:
+// those that the right-hand side of an unpacking assignment binds come
+// before its targets.
+func TestVarnamesOfTupleAssignment(t *testing.T) {
+	checkSameAsCPython(t, `
+def f(p, k):
+    e = 1
+    r, s = [e for _ in range(k)], 1
+    w = [z for z in p]; [q, *m] = [n := 1, 2]; (a.b, c) = (lambda: d), (x := 2)
+    for i, j in [y for y in p]: pass
+    g, h = h2, g2 = (o for o in p), {t: u for t, u in p}
+    a1, b1 = p[0], (c1 := 3)
+    with (d1 := p) as (e1, f1): pass
+def g(a):
+    b, c = c1(d := 1), (e := 2)
+    l, m, n = (o := 1), 2, (p := 3)
+    q, r, s = (t := 1), a, 5
+    u, v = a, 5
+    return [(w, x) for w, x in a]
+def h(p):
+    a, b = [x for x in p], p
+    b, a = a, b
+    c, d = (y := 1), y
+    e, e = (z := 1), 2
+    return locals()
+def k():
+    a, b = c, 1
+    d, e, a = 1, f, 2
+    c = f = 0
+def i(p):
+    return [(a, b, c, d) for a in p for b, c in [((d := 1), a)]]
+class C:
+    def j(self, __p):
+        __a, __b = (__c := 1), [__d for __d in __p]
+        return locals()
+for fn in f, g, h, i, k, C.j: print(fn.__code__.co_varnames)
+print(h([1, 2])); print(i([1, 2])); print(C().j([3])['_C__b'])
+a, b = [v for v in range(3)], (vv := 3); print(a, b, vv)
+class D: a, b = [v for v in range(3)], (vv := 3); print(a, b, vv)
+print([k for k in vars(D) if k[0] != '_'])
+`)
+}

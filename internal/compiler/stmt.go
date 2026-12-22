@@ -339,32 +339,37 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 	if LOC(x.Targets[0]).EndLineno != assignLine {
 		fast = false
 	}
-	targetRegs := make([]int32, len(targets))
-	seenTargets := make(map[int32]bool)
-	for i, t := range targets {
+	seenTargets := make(map[string]bool)
+	for _, t := range targets {
 		n, ok := t.(*ast.Name)
 		if !ok {
 			fast = false
 			break
 		}
 		mangled := c.maybeMangle(string(n.Id))
-		var r int32
-		if c.inlineCompVar(mangled) {
-			r = c.hiddenFastReg(mangled)
-		} else {
-			optype, arg := c.nameScope(string(n.Id))
-			if optype != 0 {
-				fast = false
-				break
-			}
-			r = arg
-		}
-		if seenTargets[r] {
+		if seenTargets[mangled] || !c.inlineCompVar(mangled) && !c.fastLocal(mangled) {
 			fast = false
 			break
 		}
-		seenTargets[r] = true
-		targetRegs[i] = r
+		seenTargets[mangled] = true
+	}
+	// The registers of the targets are looked up after the elements that can
+	// bind names (assignment expressions and inlined comprehensions):
+	// co_varnames has the names in the order of their first use.
+	var targetRegs []int32
+	resolveTargets := func() {
+		if targetRegs != nil {
+			return
+		}
+		targetRegs = make([]int32, len(targets))
+		for i, t := range targets {
+			mangled := c.maybeMangle(string(t.(*ast.Name).Id))
+			if c.inlineCompVar(mangled) {
+				targetRegs[i] = c.hiddenFastReg(mangled)
+			} else {
+				targetRegs[i] = c.fastReg(mangled)
+			}
+		}
 	}
 
 	sourceRegs := make([]int32, len(targets))
@@ -375,7 +380,8 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 				c.addConst(constFromPython(k.Value)) // in the order of C's LOAD_CONSTs
 				continue
 			}
-			if _, ok := e.(*ast.Name); ok {
+			if n, ok := e.(*ast.Name); ok {
+				c.nameScope(string(n.Id)) // its first use comes before those of the targets
 				laterConstants := true
 				for _, later := range tuple.Elts[i+1:] {
 					if _, ok := later.(*ast.Constant); !ok {
@@ -384,6 +390,7 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 					}
 				}
 				if laterConstants {
+					resolveTargets()
 					if ex := c.visitExpr(e, targetRegs[i]); ex != nil {
 						return true, ex
 					}
@@ -397,6 +404,7 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 			}
 			sourceRegs[i] = r
 		}
+		resolveTargets()
 	} else {
 		base := c.u.regs.allocRun(len(targets))
 		for i, e := range tuple.Elts {
