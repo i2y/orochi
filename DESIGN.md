@@ -765,8 +765,10 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
 - At the end of the run (`Py_FinalizeEx`, so the `orochi` command's exit and
   `Interpreter.Close`): every object that is registered and still alive is finalized, as
   CPython's module teardown finalizes the objects it drops. A registry of weak pointers holds
-  them. The objects made while the modules are alive are finalized before the modules are
-  destroyed (oldest first, then the io objects, newest first, but a file object always before
+  them. The objects made while the modules are alive are finalized in `finalize_modules`, after
+  `sys.path`, `sys.meta_path`, `sys.argv` and the like were set to None and `sys.stdout` to the
+  stream of the start-up, as in CPython, so a finalizer cannot import a module that is not loaded,
+  and before the modules are destroyed, so it can use those that are (oldest first, then the io objects, newest first, but a file object always before
   the ones it holds: a BZ2File before the file that it compresses into, whichever is older), and
   what is left once the interpreter is cleared (the standard streams, objects that finalizers
   made) after it. A file that was written and never closed is flushed, and with `-X dev` or `-W`
