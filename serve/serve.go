@@ -12,5 +12,8 @@
 package serve
 
 import (
+	// It makes the interpreters of the server (internal/hostapi), and a
+	// program that orochi-compile builds does not have it otherwise.
+	_ "github.com/i2y/orochi"
 	_ "github.com/i2y/orochi/internal/web/serve"
 )
