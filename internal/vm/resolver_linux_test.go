@@ -40,6 +40,7 @@ func new_test_resolver(t testing.TB) *test_resolver {
 	r.resolver = &resolver{
 		nsswitchPath: path("nsswitch.conf"), hostsPath: path("hosts"), hostConfPath: path("host.conf"),
 		resolvPath: path("resolv.conf"), gaiPath: path("gai.conf"), servicesPath: path("services"),
+		protocolsPath: path("protocols"), passwdPath: path("passwd"), groupPath: path("group"),
 		getenv:   func(name string) (string, bool) { v, ok := r.env[name]; return v, ok },
 		hostname: func() (string, error) { return "me.own.test", nil },
 	}
