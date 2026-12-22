@@ -3966,7 +3966,12 @@ func zip_longest_next(ts *ThreadState, op Value) Value {
 		} else {
 			item = PyIter_Next(ts, it)
 			if item.IsNULL() {
-				lz.numactive -= 1
+				// orochi: the iterator can have run this function for the same
+				// zip_longest, which counted its end already. C counts it once
+				// more and goes on without end after the last iterator.
+				if lz.numactive > 0 && !PyTuple_GET_ITEM(asTuple(lz.ittuple), i).IsNULL() {
+					lz.numactive -= 1
+				}
 				if lz.numactive == 0 || PyErr_Occurred(ts) != nil {
 					lz.numactive = 0
 					return NULL
