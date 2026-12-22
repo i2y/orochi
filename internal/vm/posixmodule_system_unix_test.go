@@ -1,0 +1,111 @@
+//go:build darwin || linux
+
+package vm
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// TestPosixSystemStatus checks the wait statuses of posix_system, as a C
+// program saw system(3) return them on both systems.
+func TestPosixSystemStatus(t *testing.T) {
+	ts := newTestThreadState(t)
+	for _, c := range []struct {
+		command string
+		want    int
+	}{
+		{"", 0}, {"exit 3", 0x300}, {"exit 255", 0xff00}, {"kill -TERM $$", 15}, {"kill -INT $$", 2},
+		{"kill -INT $PPID; sleep 0.1; kill -QUIT $PPID; exit 4", 0x400},
+		{strings.Repeat("x", 3000000), 0x7f00}, // execve: E2BIG
+	} {
+		if got := posix_system(ts, c.command); got != c.want {
+			t.Errorf("%.40q: status %#x errno %d, want %#x", c.command, got, ts.errno, c.want)
+		}
+	}
+}
+
+// TestPosixSystemThreads runs several calls at once, which end in another
+// order than they began: SIGINT stays ignored until the last ends, then the
+// process has the actions it had.
+func TestPosixSystemThreads(t *testing.T) {
+	actions := func() (acts [2]uintptr) {
+		for i, sig := range []unix.Signal{unix.SIGINT, unix.SIGQUIT} {
+			var act sigaction_t
+			var errno int
+			sigaction(int(sig), nil, &act, &errno)
+			acts[i] = sigaction_handler(&act)
+		}
+		return acts
+	}
+	before := actions()
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		ts := newTestThreadState(t)
+		go func() {
+			defer wg.Done()
+			command := fmt.Sprintf(": > %s/%d; sleep 0.%d; kill -INT $PPID; exit %d", dir, i, 1+i%4, i)
+			if got := posix_system(ts, command); got != i<<8 {
+				t.Errorf("call %d: status %#x errno %d", i, got, ts.errno)
+			}
+		}()
+	}
+	for {
+		if names, _ := filepath.Glob(dir + "/*"); len(names) > 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if got, ign := actions(), uintptr(SIG_IGN); got != [2]uintptr{ign, ign} {
+		t.Errorf("actions while system runs: %#x", got)
+	}
+	// os.kill does not wait for a signal that nobody gets.
+	start := time.Now()
+	if err := _PyOS_Kill(unix.Getpid(), int(unix.SIGINT)); err != nil || time.Since(start) > 500*time.Millisecond {
+		t.Errorf("kill: %v after %v", err, time.Since(start))
+	}
+	wg.Wait()
+	if got := actions(); got != before {
+		t.Errorf("actions after system: %#x, before: %#x", got, before)
+	}
+}
+
+// TestPosixSystemChildSignals checks that the shell starts with no blocked
+// signals and ignores those that the process does, and not SIGINT and
+// SIGQUIT, which the process ignores for the call only.
+func TestPosixSystemChildSignals(t *testing.T) {
+	status := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Skip("no /proc: ", err)
+		}
+		var s []string
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "SigIgn:") {
+				s = append(s, line)
+			}
+		}
+		return strings.Join(append(s, "SigBlk:\t0000000000000000"), "\n")
+	}
+	want := status("/proc/self/status")
+	path := filepath.Join(t.TempDir(), "status")
+	ts := newTestThreadState(t)
+	if got := posix_system(ts, "exec cat /proc/self/status > '"+path+"'"); got != 0 {
+		t.Fatalf("status %#x", got)
+	}
+	data, _ := os.ReadFile(path)
+	for _, line := range strings.Split(want, "\n") {
+		if !strings.Contains(string(data), line) {
+			t.Errorf("the shell does not have %q:\n%s", line, data)
+		}
+	}
+}

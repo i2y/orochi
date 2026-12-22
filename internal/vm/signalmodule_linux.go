@@ -134,10 +134,10 @@ func is_internal_signal(sig int) bool {
 // a while. The action in effect when a signal is delivered is what
 // counts, so a SIG_DFL set meanwhile would end the process by a signal
 // that came under a handler; CPython's main thread is the one that sets
-// the action, and takes the signal before it can. Unblocking sig on this
-// thread makes the kernel look at the process's pending signals again
-// (recalc_sigpending) and deliver sig here before the call returns. The
-// caller holds sighub.mu.
+// the action, and takes the signal before it can. When a change of the mask
+// unblocks a pending signal, that is delivered before the call returns
+// (POSIX, pthread_sigmask): here, by blocking sig on this thread and
+// unblocking it. The caller holds sighub.mu.
 func sighub_drain(sig int) {
 	if sig <= 0 || sig > 64 {
 		return
@@ -258,29 +258,6 @@ func sighub_runtime_needs(sig int) bool {
 	return false
 }
 
-// alarm behaves as the C function alarm (alarm(2)): it arms the real-time
-// timer to expire in seconds (0 cancels it) and returns the seconds that
-// were left on the previous one, rounded to the nearest second but at least
-// 1 while that timer was still running.
-func alarm(seconds uint32) uint32 {
-	prev, err := unix.Setitimer(unix.ITIMER_REAL, unix.Itimerval{
-		Value: unix.Timeval{Sec: int64(seconds)},
-	})
-	if err != nil {
-		return 0
-	}
-
-	left := uint32(prev.Value.Sec)
-	if prev.Value.Usec > 0 {
-		if left == 0 {
-			left = 1 // running, with under a second to go
-		} else if prev.Value.Usec >= 500000 && left != ^uint32(0) {
-			left++ // round up from half a second
-		}
-	}
-	return left
-}
-
 // setitimer is setitimer(2): it returns 0, or -1 with *errno set.
 func setitimer(which int, new_ *itimerval, old *itimerval, errno *int) int {
 	o, err := unix.Setitimer(unix.ItimerWhich(which), unix.Itimerval{
@@ -310,6 +287,22 @@ func getitimer(which int, old *itimerval, errno *int) int {
 		it_value:    timeval{o.Value.Sec, o.Value.Usec},
 	}
 	return 0
+}
+
+// alarm is alarm(2), with the timer of setitimer(2), which it shares: not
+// every architecture has a system call alarm. The seconds left of the timer
+// before are rounded to the nearest, but for less than one second, which is
+// 1 as 0 says that there was none (observed).
+func alarm(seconds uint32) uint32 {
+	old, err := unix.Setitimer(unix.ITIMER_REAL, unix.Itimerval{Value: unix.Timeval{Sec: int64(seconds)}})
+	if err != nil {
+		return 0
+	}
+	left := uint32(old.Value.Sec)
+	if old.Value.Usec >= 500000 || left == 0 && old.Value.Usec > 0 {
+		left++
+	}
+	return left
 }
 
 // sigdescr returns the description of a signal that has one ("" for the

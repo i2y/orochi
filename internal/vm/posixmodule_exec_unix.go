@@ -54,25 +54,17 @@
 //     Other goroutines may run Go code meanwhile, as other threads of
 //     CPython run C code: they see the actions that posix_exec gives for
 //     as long as execve takes.
-//   - System. CPython calls the C library's system(3), which ignores
-//     SIGINT and SIGQUIT (through sigaction, for the process) and blocks
-//     SIGCHLD (in the calling thread) while it waits for /bin/sh -c
-//     command, whose actions of SIGINT and SIGQUIT are the ones before the
-//     call and whose mask is the caller's. orochi is pure Go on linux,
-//     without a C library, so posix_system is system(3) as darwin's Libc
-//     and glibc write it, on the hub: SIGINT and SIGQUIT are ignored as
-//     PyOS_setsig ignores them, and given back after; the shell is forked
-//     as _posixsubprocess forks its children (posixsubprocess_unix.go) and
-//     starts with the state that posix_exec gives a new program, with the
-//     run's mask. SIGCHLD is not blocked: orochi's masks are the run's,
-//     shared by its threads, where C blocks it in the calling thread only,
-//     which runs no Python code until system returns; a Python handler of
-//     SIGCHLD runs after system returns either way. The shell gets the
-//     soft RLIMIT_NOFILE that the process started with, as the children
-//     of _posixsubprocess get it (fdlimit_unix.go). darwin's Libc
-//     serializes calls of system; glibc runs them together and gives
-//     SIGINT and SIGQUIT back when the last one ends, and passes "--"
-//     before the command.
+//   - System. CPython calls the C library's system(3); orochi calls
+//     posix_system, written from POSIX and the manual pages. The process
+//     ignores SIGINT and SIGQUIT while a call waits (sighub_system_ignore).
+//     SIGCHLD is not blocked for the calling thread, as Go's runtime takes
+//     the signals on any thread: its Python handler runs once for the shell
+//     at the end of the call, as with the C library of linux; on darwin,
+//     CPython's main thread does not see the SIGCHLD of the shell. The
+//     shell starts as a program of os.execv does (above), without pending
+//     signals. The cancellation of the Run, which C does not have, kills
+//     the shell (not what it started), as subprocess.run does when an
+//     exception ends its wait.
 //   - The waits that a signal interrupts in C (EINTR) are those of
 //     waitpid_intr (posixmodule.go), which wait4_intr and waitid_intr
 //     extend to wait3, wait4 and waitid.
@@ -81,7 +73,6 @@ package vm
 
 import (
 	"runtime"
-	"sync"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -470,178 +461,155 @@ func os_system_impl(ts *ThreadState, module Value, command Value) int {
 	return result
 }
 
-// posix_system_state is the state that calls of posix_system share:
-// darwin's Libc serializes them (mu, held for the whole call); glibc
-// counts them (refs, under mu) and saves the actions of SIGINT and SIGQUIT
-// of the first (intr, quit), which the last gives back.
-var posix_system_state struct {
-	mu         sync.Mutex
-	refs       int
-	intr, quit sighub_sigaction
-	intrOK     bool
-	quitOK     bool
+// posix_system_params is what the child of posix_system uses, made before
+// fork.
+type posix_system_params struct {
+	path          *byte
+	argv, envp    []*byte
+	ignore        sigset_t // the signals that the shell ignores
+	mask          exec_child_mask
+	maskSet       bool
+	nofile        unix.Rlimit // RLIMIT_NOFILE (fdlimit_unix.go)
+	restoreNofile bool
 }
 
-// posix_system is the C library's system(3) for command, with the
-// interpreter of ts (its environment and its run's signals): the wait
-// status of /bin/sh -c command, 127 << 8 when the shell cannot run, or -1
-// (see the top of the file). It runs without the GIL.
+// posix_system is system(3): it runs command with /bin/sh and returns its
+// wait status, that of exit(127) when the shell cannot be run, or -1 with
+// ts.errno set when there is no child or its status is not to be had. The
+// caller does not hold the GIL.
 func posix_system(ts *ThreadState, command string) int {
-	st := &posix_system_state
-	status := -1
-
-	// Ignore SIGINT and SIGQUIT, saving their actions.
-	ign := sighub_sigaction{disp: SIG_IGN}
-	st.mu.Lock()
-	if posix_system_serializes {
-		st.intr, st.intrOK = sighub_setaction(ts, int(unix.SIGINT), ign)
-		st.quit, st.quitOK = sighub_setaction(ts, int(unix.SIGQUIT), ign)
-	} else {
-		if st.refs == 0 {
-			st.intr, st.intrOK = sighub_setaction(ts, int(unix.SIGINT), ign)
-			st.quit, st.quitOK = sighub_setaction(ts, int(unix.SIGQUIT), ign)
-		}
-		st.refs++
-	}
-	intr, intrOK, quit, quitOK := st.intr, st.intrOK, st.quit, st.quitOK
-	if !posix_system_serializes {
-		st.mu.Unlock()
+	// Only the cancellation interrupts the wait: C's goes on after a signal.
+	var e eintr
+	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	if e.interrupted() {
+		ts.errno = EINTR
+		return -1
 	}
 
-	// The shell: the state of a new program, with the actions of SIGINT
-	// and SIGQUIT before the call (SIG_DFL unless they were SIG_IGN, as
-	// POSIX_SPAWN_SETSIGDEF gives them) and the run's mask.
-	child := &posix_system_child{
-		path: posixsubprocess_nul("/bin/sh"),
+	p := &posix_system_params{path: posixsubprocess_nul("/bin/sh")}
+	for _, arg := range append(posix_system_argv[:len(posix_system_argv):len(posix_system_argv)], command) {
+		p.argv = append(p.argv, posixsubprocess_nul(arg))
 	}
-	child.argv = append(child.argv, posixsubprocess_nul("sh"), posixsubprocess_nul("-c"))
-	if posix_system_dashdash {
-		child.argv = append(child.argv, posixsubprocess_nul("--"))
+	p.argv = append(p.argv, nil)
+	for _, entry := range posix_environ(ts) {
+		p.envp = append(p.envp, posixsubprocess_nul(entry))
 	}
-	child.argv = append(child.argv, posixsubprocess_nul(command), nil)
-	environ := posix_environ(ts)
-	child.envp = make([]*byte, len(environ)+1)
-	for i, entry := range environ {
-		child.envp[i] = posixsubprocess_nul(entry)
-	}
+	p.envp = append(p.envp, nil)
+	p.nofile, p.restoreNofile = nofile_restore()
+
+	state := sighub_state(ts.interp)
 	sighub.mu.Lock()
-	child.ign, child.dfl = exec_signal_actions()
-	if intrOK && intr.disp != SIG_IGN {
-		child.dfl = append(child.dfl, int(unix.SIGINT))
+	for sig := 1; sig < Py_NSIG; sig++ {
+		var context sigaction_t
+		var errno int
+		if sigaction(sig, nil, &context, &errno) < 0 {
+			continue
+		}
+		if sighub.systemIgnored[sig] {
+			context = sighub.systemSaved[sig]
+		}
+		if sighub_c_disp(sig, &context) == SIG_IGN {
+			p.ignore.add(sig)
+		}
 	}
-	if quitOK && quit.disp != SIG_IGN {
-		child.dfl = append(child.dfl, int(unix.SIGQUIT))
+	if state != nil {
+		mask := state.mask
+		mask.del(int(unix.SIGURG))
+		p.mask, p.maskSet = exec_child_sigset(mask), true
 	}
+	sighub.systems++
+	sighub_system_ignore(int(unix.SIGINT))
+	sighub_system_ignore(int(unix.SIGQUIT))
 	sighub.mu.Unlock()
-	child.mask = sighub_child_mask(ts)
-	child.nofile, child.restoreNofile = nofile_restore()
+	defer func() {
+		sighub.mu.Lock()
+		if sighub.systems--; sighub.systems == 0 {
+			sighub_system_restore(int(unix.SIGINT))
+			sighub_system_restore(int(unix.SIGQUIT))
+		}
+		sighub.mu.Unlock()
+	}()
 
-	pid, errno := posix_system_fork(child)
-	if errno == 0 {
-		var wstatus unix.WaitStatus
-		var res int
-		var err error
-		for {
-			res, err = unix.Wait4(pid, &wstatus, 0, nil)
-			if err != unix.EINTR {
-				break
-			}
+	status := -1
+	// The hub has had the SIGCHLD of the shell when this returns, as C's
+	// system unblocks it before it returns.
+	if err := sighub_kill(int(unix.SIGCHLD), true, func() error {
+		pid, errno := posix_system_fork(p)
+		if errno != 0 {
+			return syscall.Errno(errno)
 		}
-		if err != nil || res != pid {
-			status = -1
-		} else {
-			status = int(int32(wstatus))
+		status = posix_system_wait(ts, e, pid)
+		if status == -1 {
+			return syscall.Errno(ts.errno)
 		}
-	} else if posix_system_serializes && (errno == int(unix.ENOMEM) || errno == int(unix.EAGAIN)) {
-		status = -1 /* as if fork failed */
-	} else {
-		/* POSIX states that failure to execute the shell should return
-		   as if the shell had terminated using _exit(127).  */
-		status = 127 << 8 // W_EXITCODE(127, 0)
+		return nil
+	}); err != nil {
+		ts.errno = posix_errno(err)
 	}
-
-	// Give SIGINT and SIGQUIT their actions back.
-	if !posix_system_serializes {
-		st.mu.Lock()
-		st.refs--
-	}
-	if posix_system_serializes || st.refs == 0 {
-		var scratch ThreadState
-		if intrOK {
-			sighub_setaction(&scratch, int(unix.SIGINT), intr)
-		}
-		if quitOK {
-			sighub_setaction(&scratch, int(unix.SIGQUIT), quit)
-		}
-	}
-	st.mu.Unlock()
-
 	return status
 }
 
-// posix_system_child is what the child of posix_system reads after fork,
-// all of it allocated in the parent.
-type posix_system_child struct {
-	path *byte
-	argv []*byte
-	envp []*byte
-	ign  []int
-	dfl  []int
-	mask exec_child_mask
-	// The RLIMIT_NOFILE to set, if restoreNofile (fdlimit_unix.go).
-	restoreNofile bool
-	nofile        unix.Rlimit
+// posix_system_wait returns the wait status of the shell pid, or -1 with
+// ts.errno set: ECHILD when something else reaped it, or EINTR when the
+// cancellation interrupted the wait of e, which kills it.
+func posix_system_wait(ts *ThreadState, e eintr, pid int) int {
+	var status unix.WaitStatus
+	cancelled := false
+	for wait4_intr(ts, e, pid, &status, 0, nil) < 0 {
+		if ts.errno != EINTR {
+			return -1
+		}
+		if e.interrupted() {
+			unix.Kill(pid, unix.SIGKILL)
+			e, cancelled = eintr{}, true
+		}
+	}
+	if cancelled {
+		ts.errno = EINTR
+		return -1
+	}
+	return int(status)
 }
 
-// posix_system_fork forks and runs posix_system_child_exec in the child,
-// as do_fork_exec does (posixsubprocess_unix.go). It returns the child's
-// pid, or -1 and errno.
+// posix_system_fork forks and runs posix_system_child in the child: the
+// pid, or an errno value (see do_fork_exec).
 //
 //go:norace
-func posix_system_fork(child *posix_system_child) (int, int) {
+func posix_system_fork(p *posix_system_params) (pid int, errno int) {
 	syscall.ForkLock.Lock()
 	posixsubprocess_runtime_BeforeFork()
-	pid, errno := posixsubprocess_child_fork()
-	if errno != 0 {
-		posixsubprocess_runtime_AfterFork()
-		syscall.ForkLock.Unlock()
-		return -1, errno
+	pid, errno = posixsubprocess_child_fork()
+	if errno == 0 && pid == 0 {
+		posix_system_child(p)
 	}
-	if pid != 0 {
-		posixsubprocess_runtime_AfterFork()
-		syscall.ForkLock.Unlock()
-		return pid, 0
-	}
-
-	posix_system_child_exec(child)
-	return -1, 0 // unreachable: the child execs or exits
+	posixsubprocess_runtime_AfterFork()
+	syscall.ForkLock.Unlock()
+	return pid, errno
 }
 
-// posix_system_child_exec gives the child of posix_system its actions,
-// mask and RLIMIT_NOFILE, and runs the shell; it exits with 127 when the
-// shell cannot run. As child_exec, it must not allocate, take a lock or
-// schedule.
+// posix_system_child gives the child the state of a new program and runs
+// the shell. It must not allocate, take a lock or grow its stack (see the
+// top of posixsubprocess_unix.go).
 //
 //go:norace
 //go:noinline
 //go:nosplit
-func posix_system_child_exec(child *posix_system_child) {
-	// Go's runtime blocked the signals in BeforeFork: clear its handlers
-	// and give the thread its mask back, as child_exec does.
+func posix_system_child(p *posix_system_params) {
 	posixsubprocess_runtime_AfterForkInChild()
-	for _, sig := range child.ign {
-		act := sigaction_t{sa_handler: uintptr(SIG_IGN)}
+	for sig := 1; sig < Py_NSIG; sig++ {
+		act := sigaction_t{} // SIG_DFL
+		if p.ignore>>(sig-1)&1 != 0 {
+			act.sa_handler = uintptr(SIG_IGN)
+		}
 		posixsubprocess_child_sigaction(sig, &act)
 	}
-	for _, sig := range child.dfl {
-		act := sigaction_t{sa_handler: uintptr(SIG_DFL)}
-		posixsubprocess_child_sigaction(sig, &act)
+	if p.maskSet {
+		exec_child_setmask(&p.mask)
 	}
-	exec_child_setmask(&child.mask)
-	if child.restoreNofile {
-		posixsubprocess_child_setrlimit_nofile(&child.nofile)
+	if p.restoreNofile {
+		posixsubprocess_child_setrlimit_nofile(&p.nofile)
 	}
-	posixsubprocess_child_execve(child.path, &child.argv[0], &child.envp[0])
+	posixsubprocess_child_execve(p.path, &p.argv[0], &p.envp[0])
 	for {
 		posixsubprocess_child_exit(127)
 	}

@@ -123,61 +123,6 @@ const (
 	EPOLL_CTL_MOD = 3 // change the events of a descriptor
 )
 
-// The time units that the timeout of select is converted with.
-const (
-	select_USEC_PER_SEC  = 1000000
-	select_NSEC_PER_USEC = 1000
-	select_NSEC_PER_SEC  = 1000000000
-)
-
-// libc_select behaves as the C function select on linux (select(2)): how
-// many descriptors are ready, or -1 with ts.errno set. The timeout, a timeval, is
-// refused when negative; a tv_usec of a second or more is carried over to
-// the seconds (saturating at the largest time); the system call pselect6 is
-// made with the result as a timespec and with no signal mask; and the time
-// left, which linux reports there, is stored back to timeout. orochi: select
-// is a cancellation point in C, but orochi does not cancel threads.
-func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set, timeout *timeval) int {
-	var sec int64
-	var usec int32
-	if timeout != nil {
-		sec = timeout.tv_sec
-		usec = int32(timeout.tv_usec)
-	}
-	if sec < 0 || usec < 0 {
-		ts.errno = int(unix.EINVAL)
-		return -1
-	}
-
-	var limit unix.Timespec
-	var plimit *unix.Timespec
-	if timeout != nil {
-		carry := int64(usec / select_USEC_PER_SEC)
-		if sec > math.MaxInt64-carry {
-			limit.Sec = math.MaxInt64
-			limit.Nsec = select_NSEC_PER_SEC - 1
-		} else {
-			limit.Sec = sec + carry
-			limit.Nsec = int64(usec%select_USEC_PER_SEC) * select_NSEC_PER_USEC
-		}
-		plimit = &limit
-	}
-
-	r, _, errno := unix.Syscall6(unix.SYS_PSELECT6, uintptr(nfds),
-		uintptr(unsafe.Pointer(readfds)), uintptr(unsafe.Pointer(writefds)),
-		uintptr(unsafe.Pointer(exceptfds)), uintptr(unsafe.Pointer(plimit)), 0)
-	if timeout != nil {
-		// the time left, back as a timeval
-		timeout.tv_sec = limit.Sec
-		timeout.tv_usec = limit.Nsec / select_NSEC_PER_USEC
-	}
-	if errno != 0 {
-		ts.errno = int(errno)
-		return -1
-	}
-	return int(int32(r))
-}
-
 // epoll_create1 behaves as the C function epoll_create1: a new epoll
 // instance, or -1 with ts.errno set.
 func epoll_create1(ts *ThreadState, flags int) int {
@@ -1095,4 +1040,33 @@ func init() {
 		specSlots: true,
 	}
 	registerStaticType(&pyEpoll_Type)
+}
+
+// libc_select is select(2) by the system call pselect6 without a signal
+// mask: the number of ready descriptors, or -1 with ts.errno set, which
+// leaves the sets as they were. A tv_usec of a second or more counts as
+// observed with the C library's; a negative field, or a tv_usec whose
+// nanoseconds overflow, is EINVAL. orochi: timeout keeps its value, where
+// linux's select stores the time left: the callers know their deadline.
+func libc_select(ts *ThreadState, nfds int, readfds, writefds, exceptfds *fd_set, timeout *timeval) int {
+	var t unix.Timespec
+	var tp *unix.Timespec
+	if timeout != nil {
+		sec, usec := timeout.tv_sec, timeout.tv_usec
+		if sec < 0 || usec < 0 || usec > math.MaxInt64/1000 {
+			ts.errno = int(unix.EINVAL)
+			return -1
+		}
+		t.Sec = min(sec, math.MaxInt64-usec/1000000) + usec/1000000
+		t.Nsec = usec % 1000000 * 1000
+		tp = &t
+	}
+	n, _, errno := unix.Syscall6(unix.SYS_PSELECT6, uintptr(nfds),
+		uintptr(unsafe.Pointer(readfds)), uintptr(unsafe.Pointer(writefds)),
+		uintptr(unsafe.Pointer(exceptfds)), uintptr(unsafe.Pointer(tp)), 0)
+	if errno != 0 {
+		ts.errno = int(errno)
+		return -1
+	}
+	return int(n)
 }

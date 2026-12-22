@@ -84,3 +84,28 @@ print('child', child.wait() == -signal.SIGTERM, flush=True)
 	}
 	Py_FinalizeEx(ts)
 }
+
+// TestSignalAlarmLeft checks what alarm returns of a timer with a part of a
+// second left, as observed with the C library's.
+func TestSignalAlarmLeft(t *testing.T) {
+	defer alarm(0)
+	for _, c := range []struct {
+		sec, usec int64
+		want      uint32
+	}{{0, 0, 0}, {0, 100000, 1}, {0, 400000, 1}, {0, 900000, 1}, {1, 200000, 1}, {1, 700000, 2},
+		{2, 0, 2}, {2, 300000, 2}, {2, 700000, 3}, {100, 999999, 101}} {
+		unix.Setitimer(unix.ITIMER_REAL, unix.Itimerval{Interval: unix.Timeval{Sec: 3}, Value: unix.Timeval{Sec: c.sec, Usec: c.usec}})
+		if got := alarm(5); got != c.want {
+			t.Errorf("alarm with %d.%06d s left = %d, want %d", c.sec, c.usec, got, c.want)
+		}
+		if it, err := unix.Getitimer(unix.ITIMER_REAL); err != nil || it.Interval != (unix.Timeval{}) {
+			t.Errorf("the interval stays: %v %v", it, err)
+		}
+	}
+	for _, sec := range []uint32{1, 1<<31 - 1, 1 << 31, 1<<32 - 1} {
+		alarm(sec)
+		if got := alarm(0); got != sec {
+			t.Errorf("alarm(0) after alarm(%d) = %d", sec, got)
+		}
+	}
+}

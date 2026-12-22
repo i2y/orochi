@@ -2,7 +2,7 @@
 
 // The linux parts of posixmodule_exec_unix.go: the calling thread's mask
 // and signals for posix_exec, fexecve, the mask of the child of
-// posix_system, waitid's siginfo_t, and what glibc's system(3) does.
+// posix_system, and waitid's siginfo_t.
 
 package vm
 
@@ -13,17 +13,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// PATH_HAVE_FEXECVE: glibc has fexecve (HAVE_FEXECVE), so execve takes a
+// PATH_HAVE_FEXECVE: linux has fexecve (HAVE_FEXECVE), so execve takes a
 // file descriptor as its path.
 const PATH_HAVE_FEXECVE = true
-
-// glibc's system(3) (sysdeps/posix/system.c) runs its calls together,
-// giving SIGINT and SIGQUIT their actions back when the last one ends, and
-// runs sh -c -- command.
-const (
-	posix_system_serializes = false
-	posix_system_dashdash   = true
-)
 
 // exec_thread_sigset is the kernel's signal set of a thread, as
 // pthread_sigmask reads and sets it.
@@ -91,6 +83,11 @@ func exec_fexecve(fd int, argv, envp []string) int {
 	exec_runtime_AfterExec()
 	return int(errno)
 }
+
+// posix_system_argv are the arguments of the shell of posix_system before
+// the command; observed: "--" keeps a command that starts with "-" from being
+// an option.
+var posix_system_argv = []string{"sh", "-c", "--"}
 
 // exec_child_mask is the kernel's signal set that the child of
 // posix_system gives itself.

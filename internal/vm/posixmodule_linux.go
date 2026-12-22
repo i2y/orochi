@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -128,6 +129,164 @@ const UT_NAMESIZE = 32
 // (HAVE_UT_NAMESIZE).
 const getlogin_name_size = UT_NAMESIZE + 1
 
+// The files that getlogin_r reads.
+const (
+	loginuid_path = "/proc/self/loginuid" // proc(5)
+	utmp_path     = "/var/run/utmp"       // <utmp.h>'s _PATH_UTMP
+)
+
+// getlogin_r is getlogin_r(3): 0 with the login name and a NUL in name, or
+// an error number (ERANGE when it does not fit). The name is that of the
+// user whose login the kernel recorded for the process (loginuid,
+// credentials(7)), ENOENT when the user database lacks it; without such a
+// record, that of the login on the terminal of the standard input, and of no
+// other descriptor (observed). orochi: a standard input that was closed when
+// the program started is ENOTTY, not EBADF: Go's runtime has opened
+// /dev/null there, which looks the same as a /dev/null from the parent.
+func getlogin_r(name []byte) int {
+	var login string
+	if uid, ok := loginuid(loginuid_path); ok {
+		pw, found := posix_getpwuid_r(uid)
+		if !found {
+			return ENOENT
+		}
+		login = pw.pwName
+	} else {
+		var e int
+		if login, e = tty_login(0, utmp_path); e != 0 {
+			return e
+		}
+	}
+	if len(login) >= len(name) {
+		return int(unix.ERANGE)
+	}
+	name[copy(name, login)] = 0
+	return 0
+}
+
+// tty_login returns the user logged in on the terminal fd, from the utmp file
+// path (utmp(5)), or an error number: EBADF when fd is closed, ENOTTY when it
+// is no terminal, ENOENT when nobody is logged in there.
+func tty_login(fd int, path string) (string, int) {
+	tty, e := ttyname_r(fd)
+	if e != 0 {
+		return "", e
+	}
+	data, _ := os.ReadFile(path)
+	login, ok := utmp_user(data, strings.TrimPrefix(tty, "/dev/"))
+	if !ok {
+		return "", ENOENT
+	}
+	return login, 0
+}
+
+// loginuid reads the login uid of the process from path, or returns false
+// when it has none: the file is missing, or holds 4294967295 (-1).
+func loginuid(path string) (uint32, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	uid, err := strconv.ParseUint(string(data), 10, 32)
+	return uint32(uid), err == nil && uint32(uid) != ^uint32(0)
+}
+
+// utmp_user returns the user logged in on the terminal line, from the
+// records of a utmp file (utmp(5)): the first of the type USER_PROCESS, or
+// LOGIN_PROCESS, on line. The fields used have the same places on every
+// architecture; the size of a record depends on those of ut_session and
+// ut_tv, which are 32-bit where the C library shares the file with 32-bit
+// programs.
+func utmp_user(data []byte, line string) (string, bool) {
+	const (
+		LOGIN_PROCESS = 6
+		USER_PROCESS  = 7
+	)
+	size := 384
+	switch runtime.GOARCH {
+	case "arm64", "riscv64", "loong64":
+		size = 400
+	}
+	for ; len(data) >= size; data = data[size:] {
+		ut_type := int16(binary.NativeEndian.Uint16(data))
+		ut_line, ut_user := charbuf_str(data[8:40]), charbuf_str(data[44:76])
+		if (ut_type == USER_PROCESS || ut_type == LOGIN_PROCESS) && ut_line == line {
+			return ut_user, true
+		}
+	}
+	return "", false
+}
+
+// getloadavg is getloadavg(3): the number of samples stored in loadavg, at
+// most nelem and 3, or -1. They are those of sysinfo(2), fixed-point numbers
+// with SI_LOAD_SHIFT (16) bits after the point (<linux/sysinfo.h>).
+func getloadavg(loadavg []float64, nelem int) int {
+	const SI_LOAD_SHIFT = 16
+	var info unix.Sysinfo_t
+	if err := unix.Sysinfo(&info); err != nil {
+		return -1
+	}
+	nelem = max(0, min(nelem, len(info.Loads)))
+	for i := range nelem {
+		loadavg[i] = float64(info.Loads[i]) / (1 << SI_LOAD_SHIFT)
+	}
+	return nelem
+}
+
+// sysconf_SC_NPROCESSORS_ONLN is sysconf(_SC_NPROCESSORS_ONLN), the number
+// of processors online whatever the affinity of the process: from sysfs
+// (the kernel's cputopology.rst), else from the "cpuN" lines of /proc/stat
+// (proc(5)), else, without both file systems, the number of processors that
+// the process may run on (sched_getaffinity(2)). It is at least 1.
+func sysconf_SC_NPROCESSORS_ONLN() int {
+	if data, err := os.ReadFile("/sys/devices/system/cpu/online"); err == nil {
+		if n := count_cpulist(string(data)); n > 0 {
+			return n
+		}
+	}
+	if data, err := os.ReadFile("/proc/stat"); err == nil {
+		if n := count_stat_cpus(string(data)); n > 0 {
+			return n
+		}
+	}
+	var set unix.CPUSet
+	if err := unix.SchedGetaffinity(0, &set); err != nil {
+		return max(runtime.NumCPU(), 1)
+	}
+	return max(set.Count(), 1)
+}
+
+// count_cpulist returns the number of processors of a list such as
+// "0-3,5\n" (cpuset(7), "List format"), or 0 when it is not one.
+func count_cpulist(list string) int {
+	n := 0
+	for _, r := range strings.Split(strings.TrimSpace(list), ",") {
+		first, last, isRange := strings.Cut(r, "-")
+		if !isRange {
+			last = first
+		}
+		a, err1 := strconv.ParseUint(first, 10, 31)
+		b, err2 := strconv.ParseUint(last, 10, 31)
+		if err1 != nil || err2 != nil || b < a {
+			return 0
+		}
+		n += int(b-a) + 1
+	}
+	return n
+}
+
+// count_stat_cpus returns the number of the "cpuN" lines of /proc/stat; the
+// line "cpu" is their sum.
+func count_stat_cpus(stat string) int {
+	n := 0
+	for _, line := range strings.Split(stat, "\n") {
+		if num, ok := strings.CutPrefix(line, "cpu"); ok && num != "" && num[0] >= '0' && num[0] <= '9' {
+			n++
+		}
+	}
+	return n
+}
+
 // posix_DIRBLKSIZ is the size of the buffer of a directory stream (the C
 // library sizes it from the directory's st_blksize, within limits).
 // orochi: the size does not change the entries read.
@@ -174,48 +333,42 @@ func fchmodat(ts *ThreadState, fd int, file string, mode uint32, flag int) int {
 	return fchmodat_fallback(ts, fd, file, mode, flag)
 }
 
-// fchmodat_fallback is fchmodat for AT_SYMLINK_NOFOLLOW on a kernel without
-// the system call fchmodat2, as fchmodat(2) describes it: the file is
-// opened with O_PATH and, unless it is a symbolic link (whose mode cannot
-// be changed: EOPNOTSUPP), its mode is changed through the descriptor's
-// entry in /proc/self/fd. Any other flag is EINVAL.
+// fchmodat_fallback is fchmodat with flags on a kernel without fchmodat2: 0,
+// or -1 with ts.errno set. As observed there, a flag other than
+// AT_SYMLINK_NOFOLLOW is EINVAL.
 func fchmodat_fallback(ts *ThreadState, fd int, file string, mode uint32, flag int) int {
 	if flag != unix.AT_SYMLINK_NOFOLLOW {
 		ts.errno = int(unix.EINVAL)
 		return -1
 	}
+	return posix_result(ts, chmod_nofollow(fd, file, mode))
+}
 
-	// An O_PATH descriptor of the file itself, not of what a link points to.
-	pathfd, err := unix.Openat(fd, file, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+// chmod_nofollow changes the mode of file, relative to dirfd, and fails with
+// EOPNOTSUPP when it is a symbolic link (fchmodat(2)). It needs no system
+// call newer than O_PATH: the descriptor, which open(2) gives for a link
+// itself with O_NOFOLLOW, holds the file that was checked, and its link in
+// /proc/self/fd leads to that file whatever the name is by then (proc(5)),
+// so no link is followed at any moment. Without /proc the mode cannot be
+// changed so: EOPNOTSUPP too.
+func chmod_nofollow(dirfd int, file string, mode uint32) error {
+	fd, err := unix.Openat(dirfd, file, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		ts.errno = posix_errno(err)
-		return -1
+		return err
 	}
-	defer unix.Close(pathfd)
-
-	// fstatat with an empty path: an O_PATH descriptor is not accepted by
-	// fstat on older kernels.
+	defer unix.Close(fd)
 	var st unix.Stat_t
-	if err := unix.Fstatat(pathfd, "", &st, unix.AT_EMPTY_PATH); err != nil {
-		ts.errno = posix_errno(err)
-		return -1
+	if err := unix.Fstat(fd, &st); err != nil {
+		return err
 	}
 	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
-		// Some file systems would let /proc change a link's mode with odd
-		// results; a link's mode is not changeable, so refuse.
-		ts.errno = int(unix.EOPNOTSUPP)
-		return -1
+		return unix.EOPNOTSUPP
 	}
-
-	if err := unix.Chmod("/proc/self/fd/"+strconv.Itoa(pathfd), mode); err != nil {
-		ts.errno = posix_errno(err)
-		if ts.errno == ENOENT {
-			// no /proc: the O_PATH descriptor cannot be used for the change
-			ts.errno = int(unix.EOPNOTSUPP)
-		}
-		return -1
+	err = unix.Chmod(sandbox_proc_fd_path(fd), mode)
+	if err == unix.ENOENT || err == unix.ENOTDIR {
+		return unix.EOPNOTSUPP
 	}
-	return 0
+	return err
 }
 
 // futimens behaves as the C function futimens (times nil is now): the
@@ -332,149 +485,6 @@ func getgroups(ts *ThreadState, gidsetsize int, grouplist []uint32) int {
 	return int(r1)
 }
 
-// getlogin_r behaves as the C function getlogin_r: 0 with the login name in
-// name, or an error number. It is the name of the login uid of the process
-// (/proc/self/loginuid) when the kernel keeps one, else the user that utmp
-// gives for the terminal of standard input.
-func getlogin_r(name []byte) int {
-	res := getlogin_r_loginuid(name)
-	if res >= 0 {
-		return res
-	}
-	return getlogin_r_fd0(name)
-}
-
-// getlogin_r_loginuid answers getlogin_r from /proc/self/loginuid: 0 with
-// the name in name; -1 when that file cannot be used (unreadable, not a
-// number, the uid of a process that has no login uid, or the user not in
-// the passwd file), so that the caller goes on to utmp; otherwise an error
-// number (ERANGE for a name that does not fit in name).
-// orochi: the passwd entry of the uid is the first with that uid in
-// /etc/passwd (the "files" source of NSS); the other sources of
-// nsswitch.conf are left out.
-func getlogin_r_loginuid(name []byte) int {
-	data, err := os.ReadFile("/proc/self/loginuid")
-	if err != nil {
-		return -1
-	}
-
-	// The file holds a 32-bit decimal number; anything longer is not that.
-	if len(data) == 0 || len(data) >= 12 {
-		return -1
-	}
-	uid, err := strconv.ParseUint(string(data), 10, 64)
-	if err != nil {
-		return -1
-	}
-
-	// A process without a login uid has the largest uid_t there; no user
-	// is looked up for it, and utmp is asked instead (glibc 2.38 and
-	// later, bug 30235).
-	if uint32(uid) == ^uint32(0) {
-		return -1
-	}
-
-	pw_name, ok := getpwuid_files(uint32(uid))
-	if !ok {
-		return -1
-	}
-	if len(pw_name)+1 > len(name) {
-		return int(unix.ERANGE)
-	}
-	n := copy(name, pw_name)
-	name[n] = 0
-	return 0
-}
-
-// getpwuid_files returns the name of the first entry of /etc/passwd whose
-// uid is uid, as the files source of NSS reads /etc/passwd.
-func getpwuid_files(uid uint32) (string, bool) {
-	data, err := os.ReadFile("/etc/passwd")
-	if err != nil {
-		return "", false
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		// blank lines and comments carry no entry
-		line = strings.TrimLeft(line, " \t\v\f\r")
-		if line == "" || line[0] == '#' {
-			continue
-		}
-		fields := strings.SplitN(line, ":", 4)
-		if len(fields) < 4 {
-			continue
-		}
-		u, err := strconv.ParseUint(fields[2], 10, 32)
-		if err != nil || uint32(u) != uid {
-			continue
-		}
-		return fields[0], true
-	}
-	return "", false
-}
-
-// The utmp records (<bits/utmp.h> of linux): struct utmp is 384 bytes,
-// ut_type at 0, ut_line (UT_LINESIZE bytes) at 8, ut_user (UT_NAMESIZE
-// bytes) at 44.
-const (
-	UT_LINESIZE    = 32
-	LOGIN_PROCESS  = 6
-	USER_PROCESS   = 7
-	sizeof_utmp    = 384
-	utmp_ut_line   = 8
-	utmp_ut_user   = 44
-	_PATH_UTMP     = "/var/run/utmp"
-	ttyname_prefix = "/dev/"
-)
-
-// getlogin_r_fd0 answers getlogin_r from utmp: the user of the first login
-// or user record whose line is the terminal that standard input is
-// connected to. The result is an error number when standard input is not a
-// terminal (that of ttyname_r), when utmp cannot be read, when no record
-// matches (ENOENT) and when the name does not fit in name (ERANGE).
-// "The terminal of standard input", not the controlling terminal, is what
-// getlogin has always meant.
-func getlogin_r_fd0(name []byte) int {
-	tty_path, result := ttyname_r(0)
-	if result != 0 {
-		return result
-	}
-
-	// utmp names a line without the /dev/ prefix.
-	var line [UT_LINESIZE]byte
-	copy(line[:], tty_path[len(ttyname_prefix):])
-
-	data, err := os.ReadFile(_PATH_UTMP)
-	if err != nil {
-		return posix_errno(err)
-	}
-	for off := 0; off+sizeof_utmp <= len(data); off += sizeof_utmp {
-		rec := data[off : off+sizeof_utmp]
-		ut_type := int16(uint16(rec[0]) | uint16(rec[1])<<8)
-		if ut_type != USER_PROCESS && ut_type != LOGIN_PROCESS {
-			continue
-		}
-		if !bytes.Equal(charbuf_bytes(line[:]), charbuf_bytes(rec[utmp_ut_line:utmp_ut_line+UT_LINESIZE])) {
-			continue
-		}
-		ut_user := charbuf_bytes(rec[utmp_ut_user : utmp_ut_user+UT_NAMESIZE])
-		if len(ut_user)+1 > len(name) {
-			return int(unix.ERANGE)
-		}
-		n := copy(name, ut_user)
-		name[n] = 0
-		return 0
-	}
-	return ENOENT
-}
-
-// charbuf_bytes returns the bytes of a char array up to its first NUL.
-func charbuf_bytes(b []byte) []byte {
-	if i := bytes.IndexByte(b, 0); i >= 0 {
-		return b[:i]
-	}
-	return b
-}
-
 // ttyname_r is ttyname_r(3) for a descriptor: the path of its terminal, or
 // an error number: EBADF, ENOTTY for a file that is not a terminal, and
 // ENODEV for a terminal without a path here, such as a pseudo-terminal of
@@ -503,14 +513,14 @@ func ttyname_r(fd int) (string, int) {
 	} else if data, err := os.ReadFile(fmt.Sprintf("/sys/dev/char/%d:%d/uevent", major, minor)); err == nil {
 		for _, line := range strings.Split(string(data), "\n") {
 			if name, ok := strings.CutPrefix(line, "DEVNAME="); ok {
-				names = append(names, ttyname_prefix+name)
+				names = append(names, "/dev/"+name)
 			}
 		}
 	}
 
 	for _, name := range names {
 		var st unix.Stat_t
-		if strings.HasPrefix(name, ttyname_prefix) && unix.Stat(name, &st) == nil &&
+		if strings.HasPrefix(name, "/dev/") && unix.Stat(name, &st) == nil &&
 			st.Dev == tty.Dev && st.Ino == tty.Ino {
 			return name, 0
 		}
@@ -518,132 +528,12 @@ func ttyname_r(fd int) (string, int) {
 	return "", int(unix.ENODEV)
 }
 
-// getloadavg behaves as the C function getloadavg, which reads
-// /proc/loadavg: the number of samples stored in loadavg (at most nelem and
-// 3), or -1 when the file cannot be read or does not hold numbers.
-func getloadavg(loadavg []float64, nelem int) int {
-	f, err := os.Open("/proc/loadavg")
-	if err != nil {
-		return -1
+// charbuf_bytes returns the bytes of a char array up to its first NUL.
+func charbuf_bytes(b []byte) []byte {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		return b[:i]
 	}
-	var buf [65]byte
-	nread, _ := f.Read(buf[:len(buf)-1])
-	f.Close()
-	if nread <= 0 {
-		return -1
-	}
-	// The last byte read (the newline) is not part of the text.
-	fields := strings.Fields(string(buf[:nread-1]))
-
-	if nelem > 3 {
-		nelem = 3
-	}
-	if nelem < 0 {
-		nelem = 0
-	}
-	for i := 0; i < nelem; i++ {
-		// A format other than the three leading numbers is an error: no
-		// partial result is returned.
-		if i >= len(fields) {
-			return -1
-		}
-		v, err := strconv.ParseFloat(fields[i], 64)
-		if err != nil {
-			return -1
-		}
-		loadavg[i] = v
-	}
-	return nelem
-}
-
-// sysconf_SC_NPROCESSORS_ONLN behaves as the C function
-// sysconf(_SC_NPROCESSORS_ONLN) (get_nprocs): the number of processors
-// online, from /sys/devices/system/cpu/online, else from the cpu lines of
-// /proc/stat, else from the process's affinity mask. 0 when none of them
-// tells.
-func sysconf_SC_NPROCESSORS_ONLN() int {
-	if n := count_cpus_in_list_file("/sys/devices/system/cpu/online"); n != 0 {
-		return n
-	}
-	if n := count_cpus_in_proc_stat(); n != 0 {
-		return n
-	}
-	return count_cpus_in_affinity()
-}
-
-// count_cpus_in_list_file counts the processors in the CPU list that the
-// first line of the file holds: comma-separated numbers and ranges "a-b"
-// (the format of cpulist in sysfs, e.g. "0-3,5"). 0 when the file cannot
-// be read or does not hold such a list.
-func count_cpus_in_list_file(fname string) int {
-	data, err := os.ReadFile(fname)
-	if err != nil {
-		return 0
-	}
-	line, _, _ := strings.Cut(string(data), "\n")
-	line = strings.TrimSuffix(line, ",") // one comma at the end is tolerated
-	total := 0
-	for _, item := range strings.Split(line, ",") {
-		first, last, isRange := strings.Cut(item, "-")
-		lo, err := strconv.ParseUint(strings.TrimLeft(first, " \t"), 10, 64)
-		if err != nil {
-			return 0
-		}
-		hi := lo
-		if isRange {
-			hi, err = strconv.ParseUint(strings.TrimLeft(last, " \t"), 10, 64)
-			if err != nil {
-				return 0
-			}
-		}
-		if hi >= lo {
-			total += int(hi - lo + 1)
-		}
-	}
-	return total
-}
-
-// count_cpus_in_proc_stat counts the lines "cpu<N>" at the start of
-// /proc/stat (the aggregate line "cpu" is not one of them). The counting
-// stops at the first line that does not start with "cpu".
-func count_cpus_in_proc_stat() int {
-	data, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return 0
-	}
-	total := 0
-	for _, l := range strings.Split(string(data), "\n") {
-		if !strings.HasPrefix(l, "cpu") {
-			break
-		}
-		if len(l) > 3 && '0' <= l[3] && l[3] <= '9' {
-			total++
-		}
-	}
-	return total
-}
-
-// count_cpus_in_affinity counts the processors in the affinity mask of the
-// process (sched_getaffinity). A mask that does not fit the buffer (EINVAL)
-// is taken to be the size of the buffer, in processors, and any other
-// error is 0.
-func count_cpus_in_affinity() int {
-	const max_num_cpus = 32768
-	var mask [max_num_cpus / 64]uint64
-	n, _, e1 := unix.RawSyscall(unix.SYS_SCHED_GETAFFINITY, 0, unsafe.Sizeof(mask), uintptr(unsafe.Pointer(&mask[0])))
-	if e1 == unix.EINVAL {
-		return max_num_cpus
-	}
-	if e1 != 0 || n == 0 {
-		return 0
-	}
-	total := 0
-	for _, w := range mask[:(n+7)/8] {
-		for ; w != 0; w &= w - 1 {
-			total++
-		}
-	}
-	return total
+	return b
 }
 
 // dup2 behaves as the C function dup2: fd2, or -1 with ts.errno set. The

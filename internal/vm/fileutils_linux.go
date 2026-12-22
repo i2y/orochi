@@ -6,8 +6,9 @@
 package vm
 
 import (
+	"bytes"
 	"encoding/binary"
-	"math/bits"
+	"io"
 	"os"
 	"runtime"
 	"strconv"
@@ -108,79 +109,6 @@ func close_range(first uint32, last uint32, flags int) int {
 	return 0
 }
 
-// closefrom behaves as closefrom(3): it closes every open descriptor that
-// is lowfd or above (a negative lowfd is 0). It asks the kernel to close
-// the range with close_range, else closes what /proc/self/fd lists.
-// orochi: when neither works the C library aborts the process; this panics,
-// as ceval.go's Py_FatalError does.
-func closefrom(lowfd int) {
-	l := max(0, lowfd)
-
-	if close_range(uint32(l), ^uint32(0), 0) == 0 {
-		return
-	}
-
-	if !closefrom_fallback(l, true) {
-		panic("*** closefrom failed to close a file descriptor ***: terminated")
-	}
-}
-
-// closefrom_fallback closes the descriptors from and above that
-// /proc/self/fd lists, and reports whether it could list them. It fails
-// when /proc is not mounted or the listing fails. When the directory cannot
-// be opened for another reason and dirfd_fallback is set (most likely
-// because no descriptor is free), it first closes one open descriptor from
-// the range, which the closing is to take anyway, and opens again.
-func closefrom_fallback(from int, dirfd_fallback bool) bool {
-	dirfd, err := unix.Open("/proc/self/fd", unix.O_RDONLY|unix.O_DIRECTORY, 0)
-	if err != nil {
-		if err == unix.ENOENT || !dirfd_fallback {
-			return false
-		}
-		for fd := from; fd < INT_MAX; fd++ {
-			if unix.Close(fd) != unix.EBADF {
-				break
-			}
-		}
-		dirfd, err = unix.Open("/proc/self/fd", unix.O_RDONLY|unix.O_DIRECTORY, 0)
-		if err != nil {
-			return false
-		}
-	}
-	defer unix.Close(dirfd)
-
-	// Read the whole list before closing anything: closing while reading
-	// the directory could make it skip entries.
-	var todo []int
-	buf := make([]byte, 4096)
-	for {
-		n, err := unix.Getdents(dirfd, buf)
-		if err != nil {
-			return false
-		}
-		if n == 0 {
-			break
-		}
-		for rest := buf[:n]; len(rest) > 0; {
-			reclen, ent := posix_parse_dirent(rest)
-			if reclen == 0 {
-				return false
-			}
-			rest = rest[reclen:]
-			if fd, err := strconv.Atoi(ent.d_name); err == nil && fd >= from && fd != dirfd {
-				todo = append(todo, fd)
-			}
-		}
-	}
-
-	// The errors of closing do not matter: whatever they are, the
-	// descriptor is released.
-	for _, fd := range todo {
-		unix.Close(fd)
-	}
-	return true
-}
-
 /* Closes all file descriptors in [first, last], ignoring errors. */
 // HAVE_CLOSE_RANGE and HAVE_CLOSEFROM (USE_CLOSEFROM) are defined, not
 // HAVE_FDWALK.
@@ -202,50 +130,376 @@ func _Py_closerange(first int, last int) {
 	}
 }
 
-// fopen_mode returns the flags of open() for the mode of fopen(3): the
-// first letter is r, w or a (anything else is invalid, ok false: EINVAL),
-// and the letters after it may add '+' (read and write), 'x' (exclusive
-// creation) and 'e' (close on exec); the scan ends at a ',' (the start of
-// "ccs=") or after six letters, and other letters are ignored. orochi: the
-// flags that change the FILE only (m, c, and the ccs= of a wide stream) are
-// left out.
+// closefrom closes every descriptor from lowfd on, ignoring errors
+// (closefrom(3)). orochi: its caller has tried close_range(2), so this is
+// for a kernel or a seccomp filter without it: it closes the descriptors
+// that /proc/self/fd lists (proc(5)), or without /proc every number up to
+// the hard limit.
+func closefrom(lowfd int) {
+	lowfd = max(lowfd, 0)
+	// lowfd is to be closed anyway; first, so that there is a descriptor for
+	// the directory when the process has none left.
+	unix.Close(lowfd)
+	if closefrom_proc(lowfd) {
+		return
+	}
+	for fd, end := lowfd, posixsubprocess_max_fd(); fd < end; fd++ {
+		unix.Close(fd)
+	}
+}
+
+// closefrom_proc closes the descriptors from lowfd on that /proc/self/fd
+// lists, and returns false when it cannot be read. The directory's entries
+// that are not closed yet stay in the listing (POSIX, readdir).
+func closefrom_proc(lowfd int) bool {
+	dir, err := unix.Open("/proc/self/fd", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(dir)
+	buf := make([]byte, 8192)
+	for {
+		n, err := unix.Getdents(dir, buf)
+		if err != nil {
+			return false
+		}
+		if n == 0 {
+			return true
+		}
+		for b := buf[:n]; len(b) > 0; {
+			reclen, entry := posix_parse_dirent(b)
+			if reclen == 0 {
+				return false
+			}
+			b = b[reclen:]
+			// "." and ".." are no numbers.
+			if fd, err := strconv.Atoi(entry.d_name); err == nil && fd >= lowfd && fd != dir {
+				unix.Close(fd)
+			}
+		}
+	}
+}
+
+// fopen_mode returns the flags of open(2) for the mode of fopen(3), with
+// its extensions "e" (O_CLOEXEC) and "x" (O_EXCL); ok is false (EINVAL) when
+// it does not start with r, w or a. As observed, other characters are
+// ignored, and all but the first seven, and what follows a comma (",ccs=").
+// orochi: a coded character set that the C library does not know is not an
+// error here.
 func fopen_mode(mode string) (oflags int, ok bool) {
 	if mode == "" {
 		return 0, false
 	}
-	var access, extra int
 	switch mode[0] {
 	case 'r':
-		access = unix.O_RDONLY
+		oflags = unix.O_RDONLY
 	case 'w':
-		access = unix.O_WRONLY
-		extra = unix.O_CREAT | unix.O_TRUNC
+		oflags = unix.O_WRONLY | unix.O_CREAT | unix.O_TRUNC
 	case 'a':
-		access = unix.O_WRONLY
-		extra = unix.O_CREAT | unix.O_APPEND
+		oflags = unix.O_WRONLY | unix.O_CREAT | unix.O_APPEND
 	default:
 		return 0, false
 	}
-	flags := mode[1:]
-	if len(flags) > 6 {
-		flags = flags[:6]
-	}
-	if i := strings.IndexByte(flags, ','); i >= 0 {
-		flags = flags[:i]
-	}
-	for _, c := range []byte(flags) {
+	mode, _, _ = strings.Cut(mode[1:min(len(mode), 7)], ",")
+	for _, c := range mode {
 		switch c {
-		case 0:
-			return access | extra, true
 		case '+':
-			access = unix.O_RDWR
-		case 'x':
-			extra |= unix.O_EXCL
+			oflags = oflags&^unix.O_ACCMODE | unix.O_RDWR
 		case 'e':
-			extra |= unix.O_CLOEXEC
+			oflags |= unix.O_CLOEXEC
+		case 'x':
+			oflags |= unix.O_EXCL
 		}
 	}
-	return access | extra, true
+	return oflags, true
+}
+
+// The files of the locales: the directory that has one per locale, or the
+// archive of localedef(1), and the file of the aliases.
+const (
+	libc_locale_dir     = "/usr/lib/locale"
+	libc_locale_archive = libc_locale_dir + "/locale-archive"
+	libc_locale_alias   = "/usr/share/locale/locale.alias"
+)
+
+// libc_setlocale_ctype is setlocale(LC_CTYPE, locale) with the environment
+// environ (nil: the process's): the locale, or nil when it cannot be set.
+// The rules are setlocale(3)'s and locale(7)'s; the details were observed
+// with the C library on many names and sets of installed locales.
+func libc_setlocale_ctype(environ []string, locale string) *libc_ctype {
+	name := locale
+	for _, variable := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if name != "" {
+			break
+		}
+		name, _ = getenv(environ, variable)
+	}
+	if name == "" || name == "C" || name == "POSIX" {
+		return libc_C_ctype()
+	}
+	if len(name) > 255 || name == ".." || strings.Contains(name, "/") {
+		return nil
+	}
+	codeset, ok := libc_find_ctype(environ, name)
+	if !ok {
+		return nil
+	}
+	return &libc_ctype{name: name, codeset: codeset, enc: libc_codeset_enc(codeset)}
+}
+
+// libc_find_ctype returns the codeset of the LC_CTYPE data installed for
+// the locale name. The directories of LOCPATH come before the system's and
+// keep the archive out; ld.so(8) lists LOCPATH among the variables that a
+// setuid program ignores.
+func libc_find_ctype(environ []string, name string) (codeset string, ok bool) {
+	locpath, _ := getenv(environ, "LOCPATH")
+	if secure, _ := libc_getauxval(AT_SECURE); secure != 0 {
+		locpath = ""
+	}
+	if locpath == "" {
+		if codeset, ok = libc_archive_ctype(libc_locale_archive, name); ok {
+			return codeset, true
+		}
+	}
+	if alias := libc_expand_alias(libc_locale_alias, name); alias != "" {
+		name = alias
+		if locpath == "" {
+			if codeset, ok = libc_archive_ctype(libc_locale_archive, name); ok {
+				return codeset, true
+			}
+		}
+	}
+
+	want, candidates := libc_locale_candidates(name)
+	dirs := append(strings.Split(locpath, ":"), libc_locale_dir)
+	for _, candidate := range candidates {
+		for _, dir := range dirs {
+			if dir == "" {
+				continue
+			}
+			f, err := os.Open(dir + "/" + candidate + "/LC_CTYPE")
+			if err != nil {
+				continue
+			}
+			var size int64
+			if st, err := f.Stat(); err == nil {
+				size = st.Size()
+			}
+			codeset, ok = libc_ctype_codeset(io.NewSectionReader(f, 0, size))
+			f.Close()
+			if ok {
+				// The first data found counts, even with another codeset than
+				// the one that the name asks for.
+				return codeset, want == "" || libc_codeset_key(want) == libc_codeset_key(codeset)
+			}
+		}
+	}
+	return "", false
+}
+
+// libc_locale_candidates returns the codeset that the locale name
+// language[_territory][.codeset][@modifier] asks for ("" for none), and the
+// names of the directories that can have it, the best first: a modifier
+// counts more than a territory, and that more than how the codeset is
+// written, where a directory without the codeset comes last. A name with an
+// empty codeset has none.
+func libc_locale_candidates(name string) (codeset string, candidates []string) {
+	i := strings.IndexAny(name, "_.@")
+	if i <= 0 {
+		return "", []string{name}
+	}
+	language, rest := name[:i], name[i:]
+	rest, modifier, _ := strings.Cut(rest, "@")
+	territory, codeset, hasCodeset := strings.Cut(rest, ".")
+	if hasCodeset && codeset == "" {
+		return "", nil
+	}
+
+	modifiers, territories, codesets := []string{""}, []string{""}, []string{""}
+	if modifier != "" {
+		modifiers = []string{"@" + modifier, ""}
+	}
+	if len(territory) > 1 { // with its "_"
+		territories = []string{territory, ""}
+	}
+	if hasCodeset {
+		codesets = []string{"." + codeset, "." + libc_normalize_codeset(codeset), ""}
+	}
+	for _, m := range modifiers {
+		for _, t := range territories {
+			for _, c := range codesets {
+				candidates = append(candidates, language+t+c+m)
+			}
+		}
+	}
+	return codeset, candidates
+}
+
+// libc_normalize_codeset returns the spelling of codeset in the names that
+// localedef(1) gives installed locales: its letters, in lower case, and its
+// digits, after "iso" when there are only digits.
+func libc_normalize_codeset(codeset string) string {
+	var b []byte
+	letters := false
+	for _, c := range []byte(codeset) {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			c += 'a' - 'A'
+			fallthrough
+		case c >= 'a' && c <= 'z':
+			letters = true
+			fallthrough
+		case c >= '0' && c <= '9':
+			b = append(b, c)
+		}
+	}
+	if !letters && len(b) > 0 {
+		return "iso" + string(b)
+	}
+	return string(b)
+}
+
+// libc_codeset_key returns what the spellings of a codeset have in common
+// that name the same one to the C library: "UTF-8" and "utf8", "ISO-8859-1",
+// "ISO_8859-1" and "iso88591", but not "UTF_8". orochi: the C library also
+// knows the other names that iconv -l lists ("latin1", "ujis").
+func libc_codeset_key(codeset string) string {
+	key := strings.ReplaceAll(strings.ToUpper(codeset), "-", "")
+	if rest, ok := strings.CutPrefix(key, "ISO_"); ok {
+		key = "ISO" + rest
+	}
+	return key
+}
+
+// libc_expand_alias returns the locale that the alias file path gives for
+// name, or "": the file has lines of an alias, whose case does not count, and
+// its locale, and of comments, which start with "#". orochi: the first line
+// of an alias counts, where the C library takes any of them.
+func libc_expand_alias(path string, name string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0][0] != '#' && strings.EqualFold(f[0], name) {
+			return f[1]
+		}
+	}
+	return ""
+}
+
+// The formats of the locale files were derived from files that localedef(1)
+// wrote for small locales. All numbers are 32-bit, in the byte order of the
+// machine, and the offsets are from the start of the file.
+//
+// An LC_CTYPE file is a magic number, the number of its items, and the
+// offset of each; the string of nl_langinfo(CODESET) is item 14, as the
+// CODESET of <langinfo.h> says.
+//
+// An archive starts with a magic number; its words 2 and 4 are the offset
+// and the number of the slots of a hash table, 5 and 6 the offset and the
+// size of the names. A slot is the hash of a name, the offset of the name
+// and that of its record, which is 0 when the locale was deleted; a slot
+// without a name is free. A record is a number and the offset and the size
+// of each category's data, LC_CTYPE's first, which is the file LC_CTYPE.
+const (
+	libc_ctype_magic   = 0x20090720
+	libc_ctype_CODESET = 14
+	libc_archive_magic = 0xde020109
+	libc_file_max      = 1 << 24 // of what is read of a table at most
+)
+
+// libc_locale_read reads n bytes at off of r, or returns nil when r does
+// not have them.
+func libc_locale_read(r *io.SectionReader, off, n int64) []byte {
+	if n > libc_file_max || off > r.Size() || n > r.Size()-off {
+		return nil
+	}
+	b := make([]byte, n)
+	if _, err := r.ReadAt(b, off); err != nil && err != io.EOF {
+		return nil
+	}
+	return b
+}
+
+// libc_locale_word returns the 32-bit word i of b.
+func libc_locale_word(b []byte, i int) int64 {
+	return int64(binary.NativeEndian.Uint32(b[4*i:]))
+}
+
+// libc_ctype_codeset returns the codeset of the LC_CTYPE data r, or false
+// when they are not such data.
+func libc_ctype_codeset(r *io.SectionReader) (string, bool) {
+	head := libc_locale_read(r, 0, 8)
+	if head == nil || libc_locale_word(head, 0) != libc_ctype_magic {
+		return "", false
+	}
+	n := libc_locale_word(head, 1)
+	items := libc_locale_read(r, 8, 4*n)
+	if items == nil || n <= libc_ctype_CODESET {
+		return "", false
+	}
+	for i := range int(n) {
+		if libc_locale_word(items, i) > r.Size() {
+			return "", false // a truncated file
+		}
+	}
+	off := libc_locale_word(items, libc_ctype_CODESET)
+	name := libc_locale_read(r, off, min(r.Size()-off, 256))
+	end := bytes.IndexByte(name, 0)
+	if end < 0 {
+		return "", false
+	}
+	return string(name[:end]), true
+}
+
+// libc_archive_ctype returns the codeset of the locale name in the archive
+// path, or false when the archive does not have it, or is not one that this
+// understands. The archive has whole names, with the codeset normalized.
+func libc_archive_ctype(path string, name string) (string, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", false
+	}
+	r := io.NewSectionReader(f, 0, st.Size())
+	head := libc_locale_read(r, 0, 56)
+	if head == nil || libc_locale_word(head, 0) != libc_archive_magic {
+		return "", false
+	}
+	slots := libc_locale_read(r, libc_locale_word(head, 2), 12*libc_locale_word(head, 4))
+	names_off := libc_locale_word(head, 5)
+	names := libc_locale_read(r, names_off, libc_locale_word(head, 6))
+
+	if base, rest, ok := strings.Cut(name, "."); ok {
+		codeset, modifier, at := strings.Cut(rest, "@")
+		name = base + "." + libc_normalize_codeset(codeset)
+		if at {
+			name += "@" + modifier
+		}
+	}
+	want := []byte(name + "\x00")
+	for ; len(slots) > 0; slots = slots[12:] {
+		off, rec := libc_locale_word(slots, 1)-names_off, libc_locale_word(slots, 2)
+		if rec == 0 || off < 0 || off > int64(len(names)) || !bytes.HasPrefix(names[off:], want) {
+			continue
+		}
+		data := libc_locale_read(r, rec, 12)
+		if data == nil {
+			return "", false
+		}
+		off, size := libc_locale_word(data, 1), libc_locale_word(data, 2)
+		if off > r.Size() || size > r.Size()-off {
+			return "", false
+		}
+		return libc_ctype_codeset(io.NewSectionReader(f, off, size))
+	}
+	return "", false
 }
 
 // libc_C_ctype returns the LC_CTYPE of the C locale of the C library (the
@@ -269,491 +523,9 @@ func libc_codeset_enc(codeset string) libc_encoding {
 	return libc_enc_unsupported
 }
 
-// Where the locales of linux are: the directory of the locale
-// directories, the archive that holds the locales installed in one file,
-// and the directory of locale.alias (locale(7), localedef(1)).
-const (
-	libc_locale_path  = "/usr/lib/locale"
-	libc_archive_path = "/usr/lib/locale/locale-archive"
-	libc_alias_path   = "/usr/share/locale"
-)
-
-// The parts of a locale name, language[_territory][.codeset][@modifier],
-// as bits of the mask that says which parts a name has. XPG_NORM_CODESET
-// stands for the codeset in its normalized form, a spelling that differs
-// from the one in the name.
-const (
-	XPG_NORM_CODESET = 1
-	XPG_CODESET      = 2
-	XPG_TERRITORY    = 4
-	XPG_MODIFIER     = 8
-)
-
-// libc_setlocale_ctype behaves as setlocale(LC_CTYPE, locale) of the C
-// library (setlocale(3), locale(7)), environ being the environment: it
-// returns the locale, or nil when the locale cannot be loaded (setlocale()
-// fails, and the locale stays as it was).
-//
-// The name is locale, or, when that is empty, the first of LC_ALL,
-// LC_CTYPE and LANG that is set and not empty, else "C". "C" and "POSIX"
-// are built in. Any other name must be a plausible name (see
-// libc_valid_locale_name); an alias of locale.alias is replaced by its
-// value; and the locale is looked up in the locale archive (only when
-// LOCPATH is not in use) and then in the directories of LOCPATH followed by
-// the default one: see libc_l10nflist for the files tried, and the codeset
-// of the one found must agree with the codeset of the name when it has one.
-//
-// orochi: the comparison of the codeset of the name with that of a
-// locale's data compares the normalized names, where the C library looks
-// both names up in the list of aliases of its conversion modules.
-func libc_setlocale_ctype(environ []string, locale string) *libc_ctype {
-	dirs := libc_locpath_dirs(environ)
-
-	name := locale
-	if name == "" {
-		for _, variable := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
-			if v, ok := getenv(environ, variable); ok && v != "" {
-				name = v
-				break
-			}
-		}
-		if name == "" {
-			name = "C"
-		}
-	}
-	if name == "C" || name == "POSIX" {
-		return libc_C_ctype()
-	}
-	if !libc_valid_locale_name(name) {
-		return nil
-	}
-	found := func(codeset string) *libc_ctype {
-		return &libc_ctype{name: name, codeset: codeset, enc: libc_codeset_enc(codeset)}
-	}
-
-	// The name that the files are looked up with: the value of the alias,
-	// if the name is one.
-	target := name
-	if dirs == nil {
-		// Without LOCPATH, the archive comes first, by name and then by
-		// the alias's value; then the default directory.
-		if codeset, ok := libc_load_locale_from_archive(name); ok {
-			return found(codeset)
-		}
-		if alias, ok := libc_expand_alias(name); ok {
-			target = alias
-			if codeset, ok := libc_load_locale_from_archive(alias); ok {
-				return found(codeset)
-			}
-		}
-		dirs = []string{libc_locale_path}
-	} else if alias, ok := libc_expand_alias(name); ok {
-		target = alias
-	}
-
-	mask, language, territory, codeset, hasCodeset, normalized_codeset, modifier :=
-		libc_explode_name(target)
-
-	var locale_codeset string
-	loaded := false
-	for _, file := range libc_l10nflist(dirs, mask, language, territory, codeset,
-		normalized_codeset, modifier) {
-		if locale_codeset, loaded = libc_load_locale(file); loaded {
-			break
-		}
-	}
-	if !loaded {
-		return nil
-	}
-
-	// A locale with a codeset in its name must use that codeset.
-	if hasCodeset && _nl_normalize_codeset(codeset) != _nl_normalize_codeset(locale_codeset) {
-		return nil
-	}
-	return found(locale_codeset)
-}
-
-// libc_locpath_dirs returns the directories to search for locale files when
-// LOCPATH names some (the ones of the colon-separated list, then the
-// default directory), or nil when the default search applies. The C
-// library ignores LOCPATH in a program that runs with raised privileges
-// (AT_SECURE in the auxiliary vector).
-func libc_locpath_dirs(environ []string) []string {
-	locpath, ok := getenv(environ, "LOCPATH")
-	if !ok || locpath == "" {
-		return nil
-	}
-	if secure, _ := libc_getauxval(AT_SECURE); secure != 0 {
-		return nil
-	}
-	var dirs []string
-	for _, dir := range strings.Split(locpath, ":") {
-		if dir != "" {
-			dirs = append(dirs, dir)
-		}
-	}
-	return append(dirs, libc_locale_path)
-}
-
-// libc_valid_locale_name reports whether name can be a locale name: at most
-// 255 bytes, no ".." component, and, when it has a slash, an absolute path.
-func libc_valid_locale_name(name string) bool {
-	if len(name) > 255 {
-		return false
-	}
-	if strings.Contains(name, "/") && name[0] != '/' {
-		return false
-	}
-	for _, part := range strings.Split(name, "/") {
-		if part == ".." {
-			return false
-		}
-	}
-	return true
-}
-
-// libc_explode_name splits a locale name into its parts, language
-// [_territory][.codeset][@modifier] (locale(7)), and returns them with the
-// mask of the parts the name has (an empty part is not one). The codeset is
-// returned as written and normalized, and hasCodeset says whether there was
-// a '.' (even with nothing after it). XPG_NORM_CODESET is in the mask when
-// the normalized codeset differs from what follows the '.' in the name,
-// the modifier included. A name that starts with '_', '.' or '@' has no
-// language to speak of and is returned whole as the language: it may be an
-// alias.
-func libc_explode_name(name string) (mask int, language, territory, codeset string,
-	hasCodeset bool, normalized_codeset, modifier string) {
-	pos := strings.IndexAny(name, "_.@")
-	if pos < 0 {
-		pos = len(name)
-	}
-	if pos == 0 {
-		return 0, name, "", "", false, "", ""
-	}
-	language = name[:pos]
-
-	// at reports whether the name continues with the separator c at pos.
-	at := func(c byte) bool { return pos < len(name) && name[pos] == c }
-	// field takes the text after the separator at pos up to one of the
-	// bytes of stop, and moves pos there.
-	field := func(stop string) string {
-		start := pos + 1
-		pos = start
-		for pos < len(name) && !strings.ContainsRune(stop, rune(name[pos])) {
-			pos++
-		}
-		return name[start:pos]
-	}
-
-	if at('_') {
-		territory = field(".@")
-		if territory != "" {
-			mask |= XPG_TERRITORY
-		}
-	}
-	if at('.') {
-		codeset = field("@")
-		hasCodeset = true
-		if codeset != "" {
-			mask |= XPG_CODESET
-			normalized_codeset = _nl_normalize_codeset(codeset)
-			// compared with the rest of the name, the modifier included
-			if name[pos-len(codeset):] != normalized_codeset {
-				mask |= XPG_NORM_CODESET
-			}
-		}
-	}
-	if at('@') {
-		modifier = name[pos+1:]
-		if modifier != "" {
-			mask |= XPG_MODIFIER
-		}
-	}
-	return
-}
-
-// _nl_normalize_codeset returns the normalized spelling of a codeset: its
-// letters in lower case and its digits, without the other characters
-// ("UTF-8" is "utf8"), with "iso" in front when there are no letters
-// ("88591" is "iso88591").
-func _nl_normalize_codeset(codeset string) string {
-	var out strings.Builder
-	hasLetter := false
-	for i := 0; i < len(codeset); i++ {
-		c := codeset[i]
-		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if 'a' <= c && c <= 'z' {
-			hasLetter = true
-			out.WriteByte(c)
-		} else if '0' <= c && c <= '9' {
-			out.WriteByte(c)
-		}
-	}
-	if !hasLetter {
-		return "iso" + out.String()
-	}
-	return out.String()
-}
-
-// libc_l10nflist returns the LC_CTYPE files that the search for a locale
-// tries, in order, for the parts of a locale name (as libc_explode_name
-// returns them) in the directories dirs. The names are tried from the most
-// to the least specific: with the modifier, then without; within those with
-// the territory, then without; and within those with the codeset as written,
-// then normalized, then none. The parts the mask lacks do not take part.
-func libc_l10nflist(dirs []string, mask int, language, territory, codeset,
-	normalized_codeset, modifier string) []string {
-	// choices returns the alternatives for a part: present then absent
-	// when the mask has it, only absent when it does not.
-	choices := func(bit int) []bool {
-		if mask&bit != 0 {
-			return []bool{true, false}
-		}
-		return []bool{false}
-	}
-	var codesets []string
-	if mask&XPG_CODESET != 0 {
-		codesets = append(codesets, "."+codeset)
-	}
-	if mask&XPG_NORM_CODESET != 0 {
-		codesets = append(codesets, "."+normalized_codeset)
-	}
-	codesets = append(codesets, "")
-
-	var files []string
-	for _, withModifier := range choices(XPG_MODIFIER) {
-		for _, withTerritory := range choices(XPG_TERRITORY) {
-			for _, cs := range codesets {
-				name := language
-				if withTerritory {
-					name += "_" + territory
-				}
-				name += cs
-				if withModifier {
-					name += "@" + modifier
-				}
-				for _, dir := range dirs {
-					files = append(files, dir+"/"+name+"/LC_CTYPE")
-				}
-			}
-		}
-	}
-	return files
-}
-
-// libc_load_locale reads the LC_CTYPE data of a locale from file, which is
-// the data itself or a directory that holds it as SYS_LC_CTYPE, and returns
-// its codeset.
-func libc_load_locale(file string) (string, bool) {
-	st, err := os.Stat(file)
-	if err != nil {
-		return "", false
-	}
-	if st.IsDir() {
-		file += "/SYS_LC_CTYPE"
-	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return "", false
-	}
-	return libc_intern_locale_data(data)
-}
-
-// The layout of the data of the LC_CTYPE category of a locale, as
-// localedef writes it: a magic number, the number of strings, a table of
-// offsets of the strings in the data, and the strings; the name of the
-// codeset is the string of item 14 of the category (CODESET).
-const (
-	libc_ctype_magic       = 0x20090720
-	libc_ctype_codeset_idx = 14
-)
-
-// libc_intern_locale_data checks the data of the LC_CTYPE category of a
-// locale and returns its codeset. orochi: the C library also requires the
-// whole table of strings of the version it was made with; this requires the
-// strings up to the codeset only, since the number changes with its
-// versions.
-func libc_intern_locale_data(data []byte) (string, bool) {
-	if len(data) < 8 || libc_uint32(data, 0) != libc_ctype_magic {
-		return "", false
-	}
-	nstrings := int(libc_uint32(data, 4))
-	if nstrings <= libc_ctype_codeset_idx || 8+nstrings*4 >= len(data) {
-		return "", false
-	}
-	start := int(libc_uint32(data, 8+libc_ctype_codeset_idx*4))
-	if start > len(data) {
-		return "", false
-	}
-	codeset := string(data[start:])
-	return codeset[:strlen(codeset)], true
-}
-
-// libc_uint32 reads the uint32 at off of data in the machine's byte
-// order.
-func libc_uint32(data []byte, off int) uint32 {
-	return binary.NativeEndian.Uint32(data[off:])
-}
-
-// libc_load_locale_from_archive looks the locale name up in the locale
-// archive of the system and returns the codeset of its LC_CTYPE.
-func libc_load_locale_from_archive(name string) (string, bool) {
-	return libc_archive_lookup(libc_archive_path, libc_archive_name(name))
-}
-
-// libc_archive_name returns the name that the archive keeps a locale under:
-// the same with the codeset (what follows a '.' up to a '@') normalized.
-func libc_archive_name(name string) string {
-	head, tail, found := strings.Cut(name, ".")
-	if !found || tail == "" || tail[0] == '@' {
-		return name
-	}
-	codeset, modifier, hasModifier := strings.Cut(tail, "@")
-	out := head + "." + _nl_normalize_codeset(codeset)
-	if hasModifier {
-		out += "@" + modifier
-	}
-	return out
-}
-
-// libc_archive_lookup looks the (normalized) locale name up in the locale
-// archive archfname, a file that localedef writes: a header, a hash table
-// of the names of the locales, and the data of the locales. It returns the
-// codeset of the LC_CTYPE of the locale.
-//
-// The words of the header that matter here are 32 bits each: the offset of
-// the hash table at byte 8, and its size (the number of slots) at byte 16.
-// A slot has 12 bytes: the hash of the name, the offset of the name (0 for a
-// free slot) and the offset of the record of the locale (0 for a locale
-// that was removed). The record has the number of references, then for
-// each category the offset and size of its data; the one of LC_CTYPE, the
-// first category, is at bytes 4 and 8.
-func libc_archive_lookup(archfname string, name string) (string, bool) {
-	fd, err := unix.Open(archfname, unix.O_RDONLY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return "", false
-	}
-	defer unix.Close(fd)
-	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Size < 56 || st.Size > int64(maxSsize) {
-		return "", false
-	}
-	archive, err := unix.Mmap(fd, 0, int(st.Size), unix.PROT_READ, unix.MAP_PRIVATE)
-	if err != nil {
-		return "", false
-	}
-	defer unix.Munmap(archive)
-
-	// word reads the 32-bit word at off of the archive, if it is in it.
-	word := func(off uint64) (uint64, bool) {
-		if off+4 > uint64(len(archive)) {
-			return 0, false
-		}
-		return uint64(libc_uint32(archive, int(off))), true
-	}
-	// nameAt reports whether the archive has name, then a NUL, at off.
-	nameAt := func(off uint64) bool {
-		end := off + uint64(len(name))
-		return end < uint64(len(archive)) && string(archive[off:end]) == name && archive[end] == 0
-	}
-
-	table, _ := word(8)
-	slots, _ := word(16)
-	if slots < 3 {
-		return "", false
-	}
-
-	// Open addressing with double hashing: the first slot and the step
-	// come from the hash. A free slot ends the search (a table has them,
-	// but stop after the table's size in any case).
-	hash := libc_compute_hashval(name)
-	slot := uint64(hash) % slots
-	step := 1 + uint64(hash)%(slots-2)
-	for tries := uint64(0); tries < slots; tries++ {
-		base := table + slot*12
-		slotHash, ok1 := word(base)
-		nameOff, ok2 := word(base + 4)
-		record, ok3 := word(base + 8)
-		if !ok1 || !ok2 || !ok3 || nameOff == 0 {
-			return "", false
-		}
-		if slotHash == uint64(hash) && nameOff < uint64(len(archive)) && nameAt(nameOff) {
-			if record == 0 {
-				return "", false // the entry of a removed locale
-			}
-			offset, ok1 := word(record + 4)
-			size, ok2 := word(record + 8)
-			if !ok1 || !ok2 || offset+size > uint64(len(archive)) {
-				return "", false
-			}
-			return libc_intern_locale_data(archive[offset : offset+size])
-		}
-		slot = (slot + step) % slots
-	}
-	return "", false
-}
-
-// libc_compute_hashval is the hash of the name of a locale in the archive:
-// the length, then for each byte a rotation of the value left by 9 bits and
-// the addition of the byte (the all-ones value stands for a result of 0).
-func libc_compute_hashval(key string) uint32 {
-	hash := uint32(len(key))
-	for i := 0; i < len(key); i++ {
-		hash = bits.RotateLeft32(hash, 9) + uint32(key[i])
-	}
-	if hash == 0 {
-		return ^uint32(0)
-	}
-	return hash
-}
-
-// libc_expand_alias returns the value of the alias name in locale.alias
-// (lines of a name and a value, the names compared without regard to case;
-// lines that start with '#' are comments). orochi: the C library reads a
-// line into a buffer of 400 bytes and ignores the rest; this reads whole
-// lines.
-func libc_expand_alias(name string) (string, bool) {
-	data, err := os.ReadFile(libc_alias_path + "/locale.alias")
-	if err != nil {
-		return "", false
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.FieldsFunc(line, isspace_C)
-		if len(fields) < 2 || fields[0][0] == '#' {
-			continue
-		}
-		if libc_strcasecmp(fields[0], name) {
-			return fields[1], true
-		}
-	}
-	return "", false
-}
-
 // isspace_C is isspace() in the C locale.
 func isspace_C(c rune) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
-}
-
-// libc_strcasecmp reports whether strcasecmp() in the C locale finds a
-// and b equal (only the ASCII letters have cases there).
-func libc_strcasecmp(a, b string) bool {
-	lower := func(c byte) byte {
-		if 'A' <= c && c <= 'Z' {
-			return c + 'a' - 'A'
-		}
-		return c
-	}
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		if lower(a[i]) != lower(b[i]) {
-			return false
-		}
-	}
-	return true
 }
 
 // fs_encoding_is_utf8 says whether _Py_DecodeLocaleEx and encode_locale_ex

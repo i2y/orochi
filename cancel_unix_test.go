@@ -73,6 +73,32 @@ func TestRunCancelSubprocess(t *testing.T) {
 	}
 }
 
+// TestRunCancelSystem checks that the cancellation ends os.system: it kills
+// the shell and reaps it.
+func TestRunCancelSystem(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	src := "import os\nos.system('echo $$ > " + pidFile + "; exec /bin/sleep 60')\n"
+	var pid int
+	err, after := runInterruptedWhen(t, it, src, func() bool {
+		data, _ := os.ReadFile(pidFile)
+		if !strings.HasSuffix(string(data), "\n") {
+			return false
+		}
+		var err error
+		pid, err = strconv.Atoi(strings.TrimSpace(string(data)))
+		return err == nil
+	})
+	checkInterrupted(t, err, context.Canceled)
+	if after > 2*time.Second {
+		t.Errorf("Run returned %v after the cancel", after)
+	}
+	if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+		t.Errorf("the shell is still there: %v", err)
+	}
+}
+
 // TestRunCancelHandlerWaits checks that the waits of the handlers of the
 // interrupt wait, within the grace, until they end, without spinning: the
 // cancellation woke the waits of the thread once, when the context ended.
