@@ -380,6 +380,11 @@ read:
 				if (len(opts.Env) != 0 || opts.Embed != "") && strings.Contains(c.Want, "RecursionError") {
 					continue // what disturbs it needs room as well
 				}
+				if len(opts.Env) != 0 {
+					// The interpreter's traced instructions are other machine
+					// code, which can take the other of two NaN operands.
+					c.Got, c.Want = nanBits.ReplaceAllString(c.Got, "nan"), nanBits.ReplaceAllString(c.Want, "nan")
+				}
 				if c.Got != c.Want {
 					r.Failure = Differs
 				}
@@ -420,6 +425,9 @@ read:
 	}
 	return index + step, nil
 }
+
+// nanBits are the bits of a NaN, as the module rt prints a float.
+var nanBits = regexp.MustCompile(`\bf[7f]ff8[0-9a-f]{12}\b`)
 
 // disturbedLine is the line that the module disturb prints at the end.
 var disturbedLine = regexp.MustCompile(`(?m)^#disturbed (.*)\n`)

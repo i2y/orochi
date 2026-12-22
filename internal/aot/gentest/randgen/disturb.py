@@ -198,11 +198,12 @@ def handler(modes):
     def handle(number, frame):
         global armed, busy
         armed = False
+        begin = time.perf_counter()
         counts["signals"] += 1
         if busy or stopping:
             return
         if frame is None:
-            arm()
+            arm(0)
             return
         busy = True
         try:
@@ -229,18 +230,19 @@ def handler(modes):
             pass
         finally:
             busy = False
-            arm()
+            arm(time.perf_counter() - begin)
 
     return handle
 
 
-def arm():
-    """Asks for the next call of the handler, after this one has ended, so
-    that the program goes on in between."""
+def arm(took):
+    """Asks for the next call of the handler, after this one has ended and
+    not before it took as long again, so that the program goes on in
+    between."""
     global armed
     if _disturb is not None and not stopping:
         armed = True
-        _disturb.interrupt(SIGNAL, 5 << counts["signals"] % 7)
+        _disturb.interrupt(SIGNAL, (5 << counts["signals"] % 7) + int(took * 1e6))
 
 
 def thread(f):
@@ -252,6 +254,8 @@ def thread(f):
     def run():
         try:
             f()
+        except BaseException as error:
+            broken.append(f"{f.__name__}: {error!r} line {error.__traceback__.tb_next.tb_lineno}")
         finally:
             lock.release()
 
@@ -292,15 +296,18 @@ def stop():
     sys.setprofile(None)
     if sys.monitoring.get_tool(TOOL) is not None:
         sys.monitoring.set_events(TOOL, 0)
-        sys.monitoring.free_tool_id(TOOL)
     for lock in threads:
         lock.acquire(timeout=5)
     end = time.monotonic() + 5
     while armed and time.monotonic() < end:
         time.sleep(0.0001)
+    if sys.monitoring.get_tool(TOOL) is not None:
+        # Now that no thread runs a callback that uses it.
+        sys.monitoring.set_events(TOOL, 0)
+        sys.monitoring.free_tool_id(TOOL)
     time.sleep(0.001)  # the end of the threads
     for line in broken:
-        print("broken invariant:", line)
+        print("broken:", line)
     # For the one who runs the program: this line is not compared.
     print("#disturbed", " ".join([f"{k}={v}" for k, v in counts.items() if v]))
 
@@ -320,6 +327,6 @@ def start(names):
     if handled:
         signal.signal(SIGNAL, handler(handled))
         if _disturb is not None:
-            arm()
+            arm(0)
         else:
             thread(interrupts)
