@@ -7,11 +7,13 @@
 //     Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
 //     Copyright 2005 Nokia. All rights reserved.
 //   ssl/s3_lib.c
-//     Copyright 1995-2025 The OpenSSL Project Authors. All Rights Reserved.
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
 //     Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
 //     Copyright 2005 Nokia. All rights reserved.
 //   ssl/ssl_local.h
-//     Copyright The OpenSSL Project Authors
+//     Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
+//     Copyright (c) 2002, Oracle and/or its affiliates. All rights reserved
+//     Copyright 2005 Nokia. All rights reserved.
 // Licensed under the Apache License 2.0; its text is in section 3.9 of
 // THIRD_PARTY_NOTICES.md.
 

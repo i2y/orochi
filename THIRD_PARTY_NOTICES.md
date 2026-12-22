@@ -1300,8 +1300,8 @@ accept, refuse and report what they do with OpenSSL:
 They are changed from the originals: C became Go. Each file names at its top the C files it takes code or data from,
 with their copyright lines, and its comments name the functions and describe the differences. The build tag
 `orochi_nossl` leaves out all of them but scrypt.go. SPDX: Apache-2.0. The notice that heads the C files (this one is
-that of ssl/ssl_ciph.c; ssl/s3_lib.c names the same holders, ssl/ssl_cert.c the first two, and the others The OpenSSL
-Project Authors only, each with its own years):
+that of ssl/ssl_ciph.c, ssl/s3_lib.c and ssl/ssl_local.h; ssl/ssl_cert.c names the first two holders, and the others
+The OpenSSL Project Authors only, each with its own years):
 
 ```text
  * Copyright 1995-2026 The OpenSSL Project Authors. All Rights Reserved.
