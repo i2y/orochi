@@ -331,6 +331,15 @@ func (e eintr) pipe() (*intrPipe, uint64) {
 	return nil, 0
 }
 
+// shared_pipe returns the interrupt fd that the wait of e watches in place of
+// the one of pipe, or nil (cancel_daemon).
+func (e eintr) shared_pipe() *endingPipe {
+	if e.state != nil || e.cancel == nil {
+		return nil
+	}
+	return e.cancel.hub.shared
+}
+
 // signal_wake has the thread that handles the signals of the run of state
 // run the finalizers that wait (_Py_RunGC) when it waits (see the top of
 // the file). The idle run calls it (idlegc.go). A system call that
@@ -403,8 +412,17 @@ func (e eintr) intr_fd() int {
 	if p == nil {
 		return -1
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	if shared := e.shared_pipe(); shared != nil {
+		p = &shared.intrPipe
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if shared.ended {
+			return -1 // the wait is interrupted
+		}
+	} else {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+	}
 	if p.fd[0] >= 0 && !(p.id[0].is(p.fd[0]) && p.id[1].is(p.fd[1])) {
 		p.forget()
 	}
@@ -441,6 +459,9 @@ func (e eintr) intr_drain_stale() {
 	p, _ := e.pipe()
 	if p == nil {
 		return
+	}
+	if shared := e.shared_pipe(); shared != nil {
+		p = &shared.intrPipe
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -513,17 +534,22 @@ func (p *intrPipe) close() {
 // CPython forgets the fd of /dev/urandom that the program closed. The
 // caller holds p.mu.
 func (p *intrPipe) forget() {
-	for i, fd := range p.fd {
-		if fd < 0 {
-			continue
-		}
-		ours := p.id[i].is(fd)
-		own_fds_remove(fd, p)
-		if ours {
-			unix.Close(fd)
-		}
+	p.forget_end(0)
+	p.forget_end(1)
+}
+
+// forget_end is forget for the end i. The caller holds p.mu.
+func (p *intrPipe) forget_end(i int) {
+	fd := p.fd[i]
+	if fd < 0 {
+		return
 	}
-	p.fd = [2]int{-1, -1}
+	ours := p.id[i].is(fd)
+	own_fds_remove(fd, p)
+	if ours {
+		unix.Close(fd)
+	}
+	p.fd[i] = -1
 }
 
 // intr_fd_yield gives up the number fd when an end of an interrupt fd has

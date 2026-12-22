@@ -17,6 +17,20 @@ type cancelHub struct {
 	eventMu sync.Mutex
 	ev      atomic.Pointer[chan struct{}]
 	pipe    intrPipe
+	// shared is the interrupt fd that the thread watches in place of the one of
+	// pipe, or nil (cancel_daemon).
+	shared *endingPipe
+}
+
+// endingPipe is the interrupt fd that the waits of the daemon threads of an
+// interpreter watch. Nothing is written to it, which one of the threads would
+// read: the finalization of the interpreter closes the write end, and the read
+// end is readable for all from then on. The last thread closes it.
+type endingPipe struct {
+	intrPipe
+	// mu of intrPipe guards users, the number of the threads, and ended.
+	users int
+	ended bool
 }
 
 func (h *cancelHub) init(ts *ThreadState) {
@@ -59,4 +73,42 @@ func (h *cancelHub) wake() {
 // close closes the cancellation's interrupt fd.
 func (h *cancelHub) close() {
 	h.pipe.close()
+	if h.shared != nil {
+		h.shared.leave()
+	}
+}
+
+// share makes the thread of h watch the interrupt fd of the daemon threads of
+// interp.
+func (h *cancelHub) share(interp *Interpreter) {
+	p := &interp.endingPipe
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.users == 0 && p.fd == [2]int{} {
+		p.fd = [2]int{-1, -1}
+	}
+	p.users++
+	h.shared = p
+}
+
+// leave ends the use of p by a thread.
+func (p *endingPipe) leave() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.users--; p.users == 0 && p.ended {
+		p.forget()
+	}
+}
+
+// finish wakes the waits that watch p, whose cancellations have ended.
+func (p *endingPipe) finish() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ended = true; p.users == 0 {
+		if p.fd != [2]int{} {
+			p.forget()
+		}
+		return
+	}
+	p.forget_end(1)
 }

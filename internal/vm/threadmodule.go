@@ -331,6 +331,7 @@ func thread_run(boot_raw any) {
 		// Py_DECREF() cannot be called because the GIL is not held: leak
 		// references on purpose. Python is being finalized anyway.
 		thread_bootstate_free(boot, 0)
+		cancel_abandon(tstate) // orochi: cancel.go
 		goto exit
 	}
 
@@ -394,6 +395,9 @@ func thread_run(boot_raw any) {
 	// orochi: see above.
 	if c := PyThreadState_Cancellation(tstate); c != nil {
 		c.Release()
+	}
+	if c := tstate.ending.Load(); c != nil {
+		c.abandon()
 	}
 	PyThreadState_Clear(tstate)
 	_PyThreadState_DeleteCurrent(tstate)
@@ -473,8 +477,12 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	boot.handle_ready = PyEvent{}
 	// orochi: see bootstate.
 	boot.ctx, boot.grace = interp.threadsCtx, interp.threadsGrace
+	if daemon != 0 && boot.ctx == nil {
+		cancel_daemon(boot.tstate)
+	}
 
 	if PyThread_start_joinable_thread(thread_run, boot, &ident, &os_handle) != 0 {
+		cancel_abandon(boot.tstate)
 		PyThreadState_Clear(boot.tstate)
 		PyThreadState_Delete(boot.tstate)
 		thread_bootstate_free(boot, 1)

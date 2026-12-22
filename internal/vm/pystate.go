@@ -289,6 +289,8 @@ type Interpreter struct {
 	// (orochi's; PyInterpreterState_WatchThreads in cancel.go).
 	threadsCtx   context.Context
 	threadsGrace time.Duration
+	// endingPipe is the interrupt fd of its daemon threads (cancel_daemon).
+	endingPipe endingPipe
 
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
@@ -359,6 +361,9 @@ type ThreadState struct {
 	ownThread    runThread
 	closesEnded  bool
 	cancelShared atomic.Pointer[ThreadCancel]
+	// ending wakes the waits of a daemon thread that has no cancellation when
+	// the interpreter is finalized, or nil (orochi's: cancel_daemon).
+	ending atomic.Pointer[ThreadCancel]
 
 	// sqliteTLS is the modernc.org/libc TLS of this thread when _sqlite3 is
 	// in use (orochi's; sqlite3module.go). It is an unsafe.Pointer so the
