@@ -340,7 +340,14 @@ type Type struct {
 	// the code stores somewhere is None as far as the analysis sees. Equal
 	// does not look at it either.
 	none bool
+	// num says of any object that the program is seen to have ints for it in
+	// some places and floats in others, so that neither is a guess. Equal does
+	// not look at it either.
+	num bool
 }
+
+// isNumber reports whether what is seen of a t are numbers.
+func (t Type) isNumber() bool { return isNum(t.Kind) || t.num }
 
 // The data types.
 var (
@@ -497,7 +504,7 @@ func Join(t, u Type) Type {
 		key := Join(*t.Key, *u.Key)
 		return typeOf(t.Kind, &elem, &key).sameSite(t).sameSite(u)
 	}
-	return TypeObject
+	return Type{Kind: KindObject, num: t.isNumber() && u.isNumber()}
 }
 
 // sameSite returns t, which is equal to u or a join with it, with the site of
@@ -506,7 +513,7 @@ func (t Type) sameSite(u Type) Type {
 	if t.site == nil {
 		t.site = u.site
 	}
-	t.none = t.none && u.none
+	t.none, t.num = t.none && u.none, t.num || u.num
 	return t
 }
 

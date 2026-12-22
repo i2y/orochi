@@ -90,6 +90,39 @@ func aotFindTruth(ts *ThreadState, v Value, want bool) (found, ok bool) {
 	return false, true
 }
 
+// AOTSumRange is sum(range(lo, hi, step), start). ok is false where that, or
+// the sum of the first and the last item, is no int64.
+func AOTSumRange(lo, hi, step, start int64) (int64, bool) {
+	if step == 0 {
+		return 0, false
+	}
+	n, ok := range_iter_length(lo, hi, step)
+	if !ok || n == 0 {
+		return start, ok
+	}
+	ends, ok := aotAddInt(lo, lo+(n-1)*step)
+	if !ok {
+		return 0, false
+	}
+	// One of n and ends is even.
+	if n%2 == 0 {
+		n /= 2
+	} else {
+		ends /= 2
+	}
+	sum, ok := mulInt64(n, ends)
+	if !ok {
+		return 0, false
+	}
+	return aotAddInt(sum, start)
+}
+
+// aotAddInt is a + b, when it fits in an int64.
+func aotAddInt(a, b int64) (int64, bool) {
+	c := a + b
+	return c, (c > a) == (b > 0)
+}
+
 // AOTRound is round(x) of a float: the nearest int, of two the even one. ok is
 // false where that is no int64.
 func AOTRound(x float64) (int64, bool) { return AOTFloatToInt(math.RoundToEven(x)) }

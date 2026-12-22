@@ -212,27 +212,12 @@ type loopScope struct {
 func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 	ins := a.co.Instrs[pc]
 	typed := f.rule != nil && f.rule.emit != nil
-	// The functions that it needs, one of which has to compile.
-	var refs []*funcRef
-	if f.Call != nil {
-		refs = f.Call.refs()
-	}
-	switch load := f.Data.(type) {
-	case *attrLoad:
-		if load.ref != nil {
-			refs = append(refs, load.ref)
-		}
-	case *classFunc:
-		refs = append(refs, load.ref)
-	case *boundMethod:
-		refs = append(refs, load.refs...)
-	}
 	if slices.Contains(f.Stops, StopOperand) {
 		if _, ok := f.Data.(*expected); !ok && f.rule != nil && quickOp(ins.Op) {
 			typed = false // the generic form goes on in the loop, whatever the operands are
 		}
 	}
-	if len(refs) > 0 && !slices.ContainsFunc(refs, func(ref *funcRef) bool { return ref != nil && ref.cand != nil && ref.cand.fn != nil }) {
+	if !callsAll(f.needs(), func(c *candidate) bool { return c.fn != nil }) {
 		typed = false
 	}
 	if ins.Op == bytecode.OpLoadSuperAttr || ins.Op == bytecode.OpLoadDeref && slices.ContainsFunc(f.Writes, func(w regType) bool { return w.Type.Kind == KindClass }) {
@@ -285,11 +270,13 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 func makeLoop(whole *analysis, header int, back []int, state []aval, names []nameReg) *Loop {
 	code := whole.co
 	inside, size := loopBody(code, header, back)
-	if size > maxLoopInstrs {
+	if size > maxLoopInstrs || size*whole.nregs > maxSlots {
 		return nil
 	}
 	// The registers that the loop reads before it writes them have to hold
-	// their types at the entry, and the Go does not know the others.
+	// their types at the entry, and the Go does not know the others. A container
+	// there is none that the loop makes (sites.go): with its site, the analysis
+	// waited for ever for an item of one into which nothing is stored.
 	reads := readFirst(code, header, whole.nregs, func(pc int) []int {
 		if !inside[pc] {
 			return nil
@@ -307,7 +294,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 			case KindZip:
 				t = iterOf(KindIter, "zip", *t.Elem)
 			}
-			entry[r] = avalOf(t)
+			entry[r] = avalOf(t.bare())
 		}
 	}
 	a := newAnalysis(whole.mod, whole.cand)

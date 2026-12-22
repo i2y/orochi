@@ -175,6 +175,9 @@ type analysis struct {
 	// starts from, the registers from firstName on are those of names (loop.go).
 	loop      *loopScope
 	firstName int
+	// mixed is set in the analysis of a function in which the interpreter's code
+	// does some of the instructions (mixed.go).
+	mixed *mixedScope
 }
 
 // result is the typed form of a code object.
@@ -189,6 +192,12 @@ type result struct {
 	globals   []Global
 	callees   []string
 }
+
+// maxSlots is the largest number of the instructions of a function times its
+// registers: check makes a state of all registers, of 100 bytes each, before
+// each instruction. Code that a program has written can have thousands of
+// locals.
+const maxSlots = 2_000_000
 
 func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
 	a := &analysis{mod: mi, cand: c, co: c.code, nlocal: len(c.code.LocalsPlusNames)}
@@ -479,6 +488,8 @@ func dataType(t Type) Type {
 // normal path of the code (normalPath) is not typed code throughout: an
 // operation that no rule compiles, then a constant, and then the first
 // instruction, by its index, that is not.
+//
+// It is a rejection where the states would take more than maxSlots.
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
@@ -496,16 +507,22 @@ func (a *analysis) check() *result {
 	// rather than a type that follows from it.
 	normal, ends := a.normalPath()
 	for pc := range co.Instrs {
-		if normal[a.graph.at[pc]] {
+		if normal[a.graph.at[pc]] && a.mixed == nil {
 			reject(a.checkOp(pc))
 		}
 	}
 	for pc := range co.Instrs {
+		if a.mixed != nil {
+			break
+		}
 		if _, isConst := loadedConst(co, co.Instrs[pc]); normal[a.graph.at[pc]] && (isConst || co.Instrs[pc].Op == bytecode.OpLoadCommonConstant) {
 			reject(a.apply(pc, nil).why)
 		}
 	}
 	res.construct = res.err != nil
+	if a.loop == nil && n*a.nregs > maxSlots {
+		reject(a.reject(-1, ReasonUnsupportedOp, "the function has %d instructions and %d registers", n, a.nregs))
+	}
 	live := bytecode.LiveInFrame(co, a.nlocal)
 	liveRegs := func(pc int) []int32 {
 		var out []int32
@@ -554,10 +571,14 @@ func (a *analysis) check() *result {
 			}
 		}
 		ti.Stops = info.Stops
-		if a.loop != nil && info.Class == opGeneric {
-			// After it, the loop takes the names, the iterators and the results
-			// again, which have to be of their types.
+		generic := info.Class == opGeneric && f.rule == nil
+		if generic && (a.loop != nil || a.mixed != nil) {
+			// After it, the code takes the names, the iterators, the locals and
+			// the results again, which have to be of their types.
 			ti.Stops = append(slices.Clone(info.Stops), StopCallResult, StopCallLocals)
+			if a.mixed != nil {
+				ti.Stops = append(ti.Stops, StopCallBreaker)
+			}
 		}
 		if pc == 0 {
 			// The function's entry: RESUME's check of the eval breaker,
@@ -622,7 +643,7 @@ func (a *analysis) check() *result {
 		// A stop writes the live temporaries back from their types here
 		// (after a call: those live after it, with the result as it is), and
 		// an exception those of its handler.
-		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 {
+		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 || a.mixed != nil && generic {
 			for _, regs := range [][]int32{ti.Live, ti.LiveAfter} {
 				for _, r := range regs {
 					if s := slotOf(in[r]); s.Binding == Unset && !in[r].null() {

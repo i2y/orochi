@@ -5,6 +5,11 @@ import "github.com/i2y/orochi/internal/vm"
 // Builtins over the items of an iterable, and some of numbers. ok is false,
 // with nothing done, where the builtin would run Python code or raise.
 
+// SumRange is sum(range(lo, hi, step), start), an int64.
+func SumRange(lo, hi, step, start int64) (r int64, ok bool) {
+	return vm.AOTSumRange(lo, hi, step, start)
+}
+
 // MinOf is min(v, default=other), without a default when other is the zero
 // Value.
 func MinOf(ts *Thread, v, other Value) (r Value, ok bool) { return vm.AOTMinOf(ts, v, other) }

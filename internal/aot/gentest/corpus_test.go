@@ -14,13 +14,20 @@ import (
 // each.
 func pickCorpus(t testing.TB) ([]gentest.Module, []*aot.Report) {
 	t.Helper()
+	return pickCorpusWith(t, aot.Pick)
+}
+
+// pickCorpusWith is pickCorpus with the picker pick: aot.PickEvery for the
+// functions of the package mixed.
+func pickCorpusWith(t testing.TB, pick func(path string, src []byte) (*aot.Report, error)) ([]gentest.Module, []*aot.Report) {
+	t.Helper()
 	mods, err := gentest.Corpus(gentest.RootDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reports := make([]*aot.Report, len(mods))
 	for i, m := range mods {
-		r, err := aot.Pick(m.Path, m.Src)
+		r, err := pick(m.Path, m.Src)
 		if err != nil {
 			t.Fatalf("picking %s: %v", m.Path, err)
 		}

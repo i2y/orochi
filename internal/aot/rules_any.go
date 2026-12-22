@@ -237,11 +237,18 @@ func inferAnyBinary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	switch binaryBase(in.Op) {
 	case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpFloorDivide, bytecode.OpRemainder, bytecode.OpPower:
-		return gives(in, TypeObject, StopOperand)
+		return gives(in, st.numberOf(in.B, in.C), StopOperand)
 	case bytecode.OpTrueDivide:
 		return gives(in, TypeFloat, StopOperand)
 	}
 	return opInfo{}, false
+}
+
+// numberOf returns the type of what an operation on the numbers in regs gives, of
+// which one can be any object: any object, and an int or a float where one is
+// seen to be that.
+func (st *state) numberOf(regs ...int32) Type {
+	return Type{Kind: KindObject, num: slices.ContainsFunc(regs, func(r int32) bool { return st.typ(r).num })}
 }
 
 func emitAnyBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
@@ -312,7 +319,7 @@ func inferAnyNegative(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if st.typ(in.B).Kind != KindObject {
 		return opInfo{}, false
 	}
-	return gives(in, TypeObject, StopOperand)
+	return gives(in, st.numberOf(in.B), StopOperand)
 }
 
 func emitAnyNegative(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {

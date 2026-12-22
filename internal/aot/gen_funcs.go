@@ -20,9 +20,10 @@ func (f *Function) callsDef(pc int) bool {
 // as a parameter (genFunc.takesFunc): those that read their cells or need
 // their globals, to make functions or to call one by its value, those that are
 // called by their values, and those in functions, of which each run of the
-// function makes one, so that nothing else says which one runs.
-func (g *generator) setTakesFunc() {
-	for _, gf := range g.funcs {
+// function makes one, so that nothing else says which one runs. all has the
+// loops too, which call functions as well.
+func (g *generator) setTakesFunc(all []*genFunc) {
+	for _, gf := range all {
 		if strings.Contains(gf.fn.QualName, "<") {
 			gf.takesFunc = true
 		}

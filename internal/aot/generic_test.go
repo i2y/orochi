@@ -1,0 +1,263 @@
+package aot
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// TestGenericInstructions accepts functions in whose compiled code the
+// interpreter's code does some instructions, where the rest is worth it.
+func TestGenericInstructions(t *testing.T) {
+	// Typed code that takes time, and a loop, which has Go of its own.
+	const (
+		work = "    s = n * 3 + n * 5 - n * 7\n    s += n * 11 - n * 13 + n * 17\n    s -= n * 19 - n * 23 + n * 29\n"
+		loop = "    s = 0\n    for i in range(n):\n        s += i * n\n"
+	)
+	tests := []struct {
+		name, src string
+		generic   int    // the instructions of f that the interpreter's code does, or -1 when f is rejected
+		reason    Reason // of the first of them
+		line      int
+	}{
+		{"import", "def f(n: int):\n    import sys\n" + work + "    return s\n", 1, ReasonUnsupportedOp, 2},
+		{"import-before-a-loop", "def f(n: int):\n    import sys, os\n" + loop + "    return s\n", -1, ReasonUnsupportedOp, 2},
+		{"from-import", "def f(n: int):\n    from sys import path, argv\n" + work + "    return s, argv\n", 3, ReasonUnsupportedOp, 2},
+		{"unreachable", "def f(n: int):\n    import sys\n    if n is None:\n        return n.bit_length()\n" + work + "    return s\n", 1, ReasonUnsupportedOp, 2},
+		{"print", "def f(n: int):\n" + work + "    print(s)\n    return s\n", 1, ReasonGlobal, 5},
+		{"print-in-the-loop", "def f(n: int):\n    s = 0\n    for i in range(n):\n        s += i\n        print(s)\n    return s\n", 1, ReasonGlobal, 5},
+		{"nothing-else", "def f(n: int):\n    print(n)\n", -1, ReasonGlobal, 2},
+		{"builtins", "def f(a, b, n: int):\n    c = id(a) + hash(b)\n    d = next(iter(b), c)\n    print(callable(a), n * 2)\n    return d, hex(n)\n", -1, ReasonGlobal, 2},
+		{"builtins-in-a-loop", "def f(a, n: int):\n    out = []\n    for x in a:\n        out.append(repr(x))\n        n += 1\n    return out, n\n", -1, ReasonBuiltinCall, 4},
+		{"calls-in-a-loop", "def f(a, n: int):\n    for x in a:\n        print(x)\n        x.go(n)\n    return n\n", -1, ReasonGlobal, 3},
+		{"call", "def g(n):\n    yield n\ndef f(n: int):\n" + work + "    return g(s)\n", 1, ReasonCalleeRejected, 7},
+		{"with", "def f(n: int, c):\n    with c:\n" + strings.ReplaceAll(work, "    s", "        s") + "    return s\n", 4, ReasonWith, 2},
+		{"delete", "def f(n: int):\n" + work + "    k = s\n    del k\n    return s\n", 1, ReasonUnsupportedOp, 6},
+		{"big-constant", "def f(n: int):\n" + work + "    return s + 1208925819614629174706176\n", 1, ReasonConst, 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rep := mustPick(t, tt.src)
+			v := rep.Verdict("f")
+			if tt.generic < 0 {
+				if v.Accepted {
+					t.Fatalf("accepted:\n%s", v.Func.Dump())
+				}
+			} else if !v.Accepted {
+				t.Fatalf("rejected: %s: %s (line %d)", v.Reason, v.Message, v.At)
+			} else {
+				if v.Func.Frameless {
+					t.Error("the interpreter's code has no frame to work on")
+				}
+				if v.Interpreted != tt.generic {
+					t.Errorf("%d generic instructions, want %d\n%s", v.Interpreted, tt.generic, v.Func.Dump())
+				}
+			}
+			if v.Reason != tt.reason || v.At != tt.line {
+				t.Errorf("[%s] line %d: %s; want [%s] line %d", v.Reason, v.At, v.Message, tt.reason, tt.line)
+			}
+		})
+	}
+}
+
+// TestGenericCallees has a function that calls one with generic instructions
+// call its compiled code, and one that calls one without compiled code have the
+// interpreter's code make the call, with the type of its result.
+func TestGenericCallees(t *testing.T) {
+	const src = `
+def slow(n: int):
+    exec("pass")
+    return n + 1
+def some(n: int):
+    import sys
+    return (n + 1) * (n - 1) + (n + 2) * (n - 2) + (n + 3) * (n - 3)
+def calls(n: int):
+    return some(n) + 1
+def both(n: int):
+    return (n + 1) * (n - 1) + (n + 2) * (n - 2) + (n + 3) * (n - 3) + some(n) + slow(n)
+def only(n: int):
+    return slow(n)
+`
+	rep := mustPick(t, src)
+	for name, want := range map[string]int{"slow": -1, "some": 1, "calls": 0, "both": 1, "only": -1} {
+		v := rep.Verdict(name)
+		if v.Accepted != (want >= 0) || v.Accepted && v.Interpreted != want {
+			t.Errorf("%s: accepted %t with %d generic instructions, want %d: %s %s", name, v.Accepted, v.Interpreted, want, v.Reason, v.Message)
+		}
+	}
+	both := accepted(t, rep, "both", "(n: int) -> int")
+	calls := instrs(both, bytecode.OpCall, 11)
+	if len(calls) != 2 {
+		t.Fatalf("%d calls", len(calls))
+	}
+	if ti := both.Instrs[calls[0]]; ti.Call == nil || ti.Call.Func != rep.Verdict("some").Func || ti.Result.Kind != KindInt {
+		t.Errorf("the call of some is %+v", ti)
+	}
+	if ti := both.Instrs[calls[1]]; ti.Call != nil || ti.info.Class != opGeneric || ti.Result.Kind != KindInt {
+		t.Errorf("the call of slow is %+v", ti)
+	}
+
+	every, err := PickEvery("t.py", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range every.Verdicts {
+		if !v.Accepted {
+			t.Errorf("%s: PickEvery rejects it: %s %s", v.QualName, v.Reason, v.Message)
+		} else {
+			checkTyped(t, v.Func)
+		}
+	}
+	want := "t.py:2: slow: accepted (n: int) -> int; reads exec; stops: "
+	if s := every.String(); !strings.Contains(s, want) || !strings.Contains(s, "; interpreted: 1, [global] line 3: ") {
+		t.Errorf("the report of slow is not %s...:\n%s", want, s)
+	}
+}
+
+// overrides has two methods in several classes: those of area compile, but
+// for one that only raises, and one of those of name does not.
+const overrides = `
+class Shape:
+    def __init__(self, x: int):
+        self.x = x
+    def area(self) -> int:
+        raise NotImplementedError("area")
+    def name(self) -> int:
+        raise NotImplementedError("name")
+class Square(Shape):
+    def area(self) -> int:
+        return self.x * self.x
+    def name(self) -> int:
+        return self.x
+class Other(Shape):
+    def area(self) -> int:
+        return self.x * 3
+    def name(self) -> int:
+        exec("pass")
+        return self.x
+`
+
+// checkOverrides checks the calls of area and name on the line of f: that of
+// area is typed, and what the interpreter's code finds is called for name.
+func checkOverrides(t *testing.T, f *Function, line int) {
+	t.Helper()
+	calls := instrs(f, bytecode.OpCall, line)
+	if len(calls) != 2 {
+		t.Fatalf("%d calls\n%s", len(calls), f.Dump())
+	}
+	if ti := f.Instrs[calls[0]]; ti.Call == nil || len(ti.Call.Callees()) != 2 {
+		t.Errorf("the call of area is %+v", ti)
+	}
+	if ti := f.Instrs[calls[1]]; ti.Call != nil || ti.info.Class != opGeneric {
+		t.Errorf("the call of name is %+v", ti)
+	}
+}
+
+// TestGenericOverrides has a function with generic instructions call a method
+// that several classes have: its compiled code, where all of them compile but
+// those that only raise, and else what the interpreter's code finds.
+func TestGenericOverrides(t *testing.T) {
+	const src = overrides + `
+def f(a: Shape, n: int):
+    import sys
+    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17
+    return s + a.area() + a.name()
+`
+	rep := mustPick(t, src)
+	f := accepted(t, rep, "f", "(a: Shape, n: int) -> int")
+	checkOverrides(t, f, 24)
+	if v := rep.Verdict("f"); v.Interpreted != 3 { // the import, the method and its call
+		t.Errorf("%d generic instructions\n%s", v.Interpreted, f.Dump())
+	}
+}
+
+// TestLoopOverrides is TestGenericOverrides for a loop.
+func TestLoopOverrides(t *testing.T) {
+	const src = overrides + `
+def f(shapes: list[Shape], n: int):
+    s = 0
+    for a in shapes:
+        s += a.area() * n - a.name()
+    return s
+`
+	rep := mustPick(t, src)
+	if len(rep.Loops) != 1 {
+		t.Fatalf("%d loops", len(rep.Loops))
+	}
+	checkOverrides(t, rep.Loops[0].Func, 24)
+}
+
+// TestGenericBranches rejects a function with a generic instruction whose typed
+// ones are enough for all its branches together, but not for those that one
+// call runs.
+func TestGenericBranches(t *testing.T) {
+	const branches = `
+def f(n: int, c: int):
+    print(n)
+    if c == 1:
+        return n * 3 + 1
+    if c == 2:
+        return n * 5 + 2
+    if c == 3:
+        return n * 7 + 3
+    return 0
+`
+	if v := mustPick(t, branches).Verdict("f"); v.Accepted {
+		t.Errorf("accepted:\n%s", v.Func.Dump())
+	}
+	straight := strings.NewReplacer("    if c == 1:\n        return", "    x =", "    if c == 2:\n        return", "    y =", "    if c == 3:\n        return", "    z =", "return 0", "return x + y + z").Replace(branches)
+	if v := mustPick(t, straight).Verdict("f"); !v.Accepted || v.Interpreted != 1 {
+		t.Errorf("rejected: %s: %s\n%s", v.Reason, v.Message, straight)
+	}
+}
+
+// TestLoopOfEmptyList has an inner loop read the items of a list into which
+// nothing is stored: its analysis ends.
+func TestLoopOfEmptyList(t *testing.T) {
+	const src = `
+def f(n: int, g):
+    a = []
+    s = set()
+    for i, p in enumerate(a):
+        for j in range(i + 1, n):
+            if g(p, a[j]):
+                s.add(j)
+    return s
+`
+	done := make(chan error)
+	go func() {
+		_, err := Pick("t.py", []byte(src))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the analysis of the loop does not end")
+	}
+}
+
+// TestManyRegisters refuses a function for whose states the analysis would take
+// hundreds of megabytes, as one with thousands of locals.
+func TestManyRegisters(t *testing.T) {
+	for _, tt := range []struct {
+		locals   int
+		accepted bool
+	}{{300, true}, {1200, false}} {
+		var src strings.Builder
+		src.WriteString("def f(n: int):\n")
+		for i := range tt.locals {
+			fmt.Fprintf(&src, "    x%d = n * %d\n", i, i)
+		}
+		src.WriteString("    return x0\n")
+		v := mustPick(t, src.String()).Verdict("f")
+		if v.Accepted != tt.accepted || !tt.accepted && !strings.Contains(v.Message, "registers") {
+			t.Errorf("%d locals: accepted %t: %s", tt.locals, v.Accepted, v.Message)
+		}
+	}
+}

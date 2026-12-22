@@ -329,8 +329,11 @@ func init() {
 // it: what the first rule that compiles it says, or else its generic form.
 func (a *analysis) apply(pc int, in []aval) form {
 	f := a.applyRules(pc, in)
-	if a.loop != nil {
+	switch {
+	case a.loop != nil:
 		a.loop.adapt(a, pc, in, &f)
+	case a.mixed != nil:
+		a.mixed.adapt(a, pc, in, &f)
 	}
 	return f
 }

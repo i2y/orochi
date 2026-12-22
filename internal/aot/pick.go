@@ -40,7 +40,18 @@ func Pick(filename string, src []byte) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pick(filename, m, code), nil
+	return pick(filename, m, code, func(units []*pickUnit) { acceptMixed(units, false) }), nil
+}
+
+// PickEvery is Pick that accepts every function that has compiled code, also
+// where the interpreter's own code does so much of it that the interpreter is
+// faster. For tests.
+func PickEvery(filename string, src []byte) (*Report, error) {
+	m, code, err := compileModuleSource(filename, src, nil)
+	if err != nil {
+		return nil, err
+	}
+	return pick(filename, m, code, func(units []*pickUnit) { acceptMixed(units, true) }), nil
 }
 
 // defInfo is a def of the module, at any depth.
@@ -98,7 +109,10 @@ type candidate struct {
 	// byCallee says that the def is rejected for a function that it calls.
 	byCallee bool
 	res      *result
-	fn       *Function
+	// mixed is set for a function that is accepted with instructions that the
+	// interpreter's code does (acceptMixed).
+	mixed *mixedForm
+	fn    *Function
 
 	queued bool
 	facts  map[any]bool // what its analyses read (analysis.uses)
@@ -191,9 +205,14 @@ type moduleInfo struct {
 	moduleRefs map[string]*moduleRef
 }
 
-func pick(filename string, m *ast.Module, code *bytecode.Code) *Report {
+// pick picks the functions of one module; accept, if any, accepts some of those
+// that have no typed form throughout.
+func pick(filename string, m *ast.Module, code *bytecode.Code, accept func([]*pickUnit)) *Report {
 	unit := preparePickUnit(filename, m, code, nil, nil)
 	analyzePickUnits([]*pickUnit{unit})
+	if accept != nil {
+		accept([]*pickUnit{unit})
+	}
 	finishPickUnits([]*pickUnit{unit})
 	return unit.rep
 }
@@ -324,6 +343,11 @@ func finishPickUnits(units []*pickUnit) {
 		}
 	}
 	chooseFrameless(fns)
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			c.explain()
+		}
+	}
 }
 
 // link sets the typed forms of the functions that f names, which are all made.

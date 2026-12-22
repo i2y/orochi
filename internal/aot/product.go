@@ -256,13 +256,16 @@ func (f *Function) successors(pc int) []int {
 const (
 	savedMove    = 0   // of a register, a constant or a name that is known
 	savedTyped   = 4   // arithmetic, a comparison, an item, an attribute, a jump
+	savedUnknown = 2   // one of these with a test of operands of which nothing is known
+	savedIter    = -1  // a step of an iterator of which nothing is known
 	savedCall    = 10  // of a compiled function
 	savedQuick   = 1   // an instruction in its generic form that first tries the part without Python code
+	savedGuess   = -1  // one with an operand of which nothing is known: it saves 5 to 10, or costs 8 where both parts run
 	savedGeneric = -3  // any other instruction in its generic form
 	savedAnyIter = -6  // a step of an iterator in its generic form
 	savedAnyCall = -10 // a call in its generic form
 	savedLeave   = -40 // the interpreter goes on, and enters the loop again
-	leastSaved   = 6   // in a turn, below which the code is not worth its size
+	leastSaved   = 6   // in a turn, below which the code is not worth its entry, 12 to 15, and its size
 	loopTurns    = 10  // the turns that a loop is taken to have
 )
 
@@ -300,6 +303,12 @@ func (l *Loop) saves() int {
 			saved = savedLeave
 		case f.quick(pc):
 			saved = savedQuick
+			if op != bytecode.OpLoadAttr && op != bytecode.OpLoadMethod && op != bytecode.OpJumpIfTrue && op != bytecode.OpJumpIfFalse && op != bytecode.OpNot {
+				reads, _ := bytecode.RegEffects(f.Code, f.Code.Instrs[pc])
+				if slices.ContainsFunc(reads, func(r int32) bool { return r >= 0 && ti.In[r].Type.Kind.IsAny() }) {
+					saved = savedGuess
+				}
+			}
 		case ti.info.Class == opGeneric && ti.rule == nil:
 			saved = savedGeneric
 			switch op {
@@ -310,6 +319,10 @@ func (l *Loop) saves() int {
 			}
 		case ti.info.Call != nil:
 			saved = savedCall
+		case slices.Contains(ti.info.Stops, StopOperand):
+			saved = savedUnknown
+		case op == bytecode.OpForIter && ti.In[f.Code.Instrs[pc].B].Type.Name == "object":
+			saved = savedIter
 		case op == bytecode.OpMove || op == bytecode.OpLoadConst || op == bytecode.OpLoadInt || op == bytecode.OpLoadGlobal || op == bytecode.OpLoadNull || op == bytecode.OpJump:
 			saved = savedMove
 		}

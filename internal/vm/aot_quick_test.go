@@ -1,7 +1,9 @@
 package vm
 
 import (
+	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -65,8 +67,10 @@ Meta('A', (), {}); Meta('A', (), {})(); (x for x in ()); NotImplemented is None;
 		r, ok = AOTQuickAbs(x)
 		check("abs of "+name, r, ok, number(x), PyNumber_Absolute(ts, x))
 		i, ok := AOTQuickInt(ts, x)
+		aotQuiet(t, ts, "int of "+name)
 		check("int of "+name, MakeInt(i), ok, x.O == smallIntObject, PyObject_CallOneArg(ts, a.eval("int"), x))
 		f, ok := AOTQuickFloat(ts, x)
+		aotQuiet(t, ts, "float of "+name)
 		check("float of "+name, MakeFloat(f), ok, number(x), PyObject_CallOneArg(ts, a.eval("float"), x))
 		if f, ok := AOTAsNumber(x); ok != (x.O == floatObject || x.O == smallIntObject && aotExactInt(x)) || ok && f == f && PyObject_RichCompareBool(ts, x, MakeFloat(f), Py_EQ) != 1 {
 			t.Errorf("%s as a number: %v, %t", name, f, ok)
@@ -95,8 +99,10 @@ Meta('A', (), {}); Meta('A', (), {})(); (x for x in ()); NotImplemented is None;
 				check(name+" "+op.String()+" "+reprOf(t, ts, y), got, ok, number(x) && number(y) && !nans && !wide, binaryOps[op-bytecode.OpAdd](ts, x, y))
 			}
 			got, ok := AOTQuickItem(ts, x, y)
+			aotQuiet(t, ts, name+"["+reprOf(t, ts, y)+"]")
 			check(name+"["+reprOf(t, ts, y)+"]", got, ok, false, PyObject_GetItem(ts, x, y))
 			has, ok := AOTQuickHas(ts, x, y)
+			aotQuiet(t, ts, reprOf(t, ts, y)+" in "+name)
 			if want := PySequence_Contains(ts, x, y); ok && b2i(has) != want {
 				t.Errorf("%s in %s: %t, want %d", reprOf(t, ts, y), name, has, want)
 			}
@@ -112,7 +118,9 @@ Meta('A', (), {}); Meta('A', (), {})(); (x for x in ()); NotImplemented is None;
 	for _, src := range []string{"[1, 2]", "{1: 2}", "{}", "(1, 2)", "bytearray(b'ab')", "'ab'", "5", "object"} {
 		for _, k := range pool {
 			o, p, name := a.eval(src), a.eval(src), src+"["+reprOf(t, ts, k)+"] = None"
-			ok, err := AOTQuickStore(ts, o, k, Py_None), PyObject_SetItem(ts, p, k, Py_None)
+			ok := AOTQuickStore(ts, o, k, Py_None)
+			aotQuiet(t, ts, name)
+			err := PyObject_SetItem(ts, p, k, Py_None)
 			PyErr_Clear(ts)
 			switch want := reprOf(t, ts, p); {
 			case ok && err < 0:
@@ -134,6 +142,70 @@ Meta('A', (), {}); Meta('A', (), {})(); (x for x in ()); NotImplemented is None;
 		if r, ok := AOTQuickTruth(a.eval(src)); r != want || ok != want {
 			t.Errorf("the truth of %s: %t, %t", src, r, ok)
 		}
+	}
+}
+
+// TestAOTQuickArray takes and stores the items of arrays of every type next to
+// the interpreter: where it is done, the array is the same, and where it is not,
+// nothing has happened, and there is no exception.
+func TestAOTQuickArray(t *testing.T) {
+	a := newAttrTest(t)
+	ts := a.ts
+	a.run(`
+from array import array
+class IntOf(int): pass
+none = array("w")
+none.frombytes(b"\xff\xff\xff\x7f")
+`)
+	values := strings.Split("0; 1; -1; 127; 128; -129; 65536; 2**31 - 1; 2**31; -2**31; -2**31 - 1; 2**32; 2**63 - 1; -2**63; 2**63; 0.0; -0.0; 1.5; 1e300; float('nan'); True; None; 'a'; 'ab'; IntOf(5)", "; ")
+	for _, code := range "bBhHiIlLqQfduw" {
+		items := "[1, 2]"
+		if code == 'u' || code == 'w' {
+			items = "'xy'"
+		}
+		src := fmt.Sprintf("array('%c', %s)", code, items)
+		for k := int64(-3); k < 3; k++ {
+			o, name := a.eval(src), fmt.Sprintf("%s[%d]", src, k)
+			got, ok := AOTQuickItem(ts, o, MakeInt(k))
+			aotQuiet(t, ts, name)
+			want := PyObject_GetItem(ts, o, MakeInt(k))
+			PyErr_Clear(ts)
+			if ok == want.IsNULL() || ok && !aotSameValue(got, want) {
+				t.Errorf("%s: another item, or none", name)
+			}
+			for _, value := range values {
+				o, p, v, name := a.eval(src), a.eval(src), a.eval(value), name+" = "+value
+				ok := AOTQuickStore(ts, o, MakeInt(k), v)
+				aotQuiet(t, ts, name)
+				err := PyObject_SetItem(ts, p, MakeInt(k), v)
+				PyErr_Clear(ts)
+				covered := strings.ContainsRune("ilq", code) && v.O == smallIntObject || code == 'd' && v.O == floatObject
+				switch {
+				case ok && err < 0:
+					t.Errorf("%s: done, and the interpreter raises", name)
+				case ok && reprOf(t, ts, o) != reprOf(t, ts, p):
+					t.Errorf("%s: %s, want %s", name, reprOf(t, ts, o), reprOf(t, ts, p))
+				case !ok && reprOf(t, ts, o) != reprOf(t, ts, a.eval(src)):
+					t.Errorf("%s: not done, and there is %s", name, reprOf(t, ts, o))
+				case !ok && err == 0 && covered && (code != 'l' || runtime.GOOS != "windows"):
+					t.Errorf("%s: not covered", name)
+				}
+			}
+		}
+	}
+	if _, ok := AOTQuickItem(ts, a.eval("none"), MakeInt(0)); ok {
+		t.Error("an item that is no character is covered")
+	}
+	aotQuiet(t, ts, "an item that is no character")
+}
+
+// aotQuiet fails the test when an exception is set after what name says, which
+// compiled code did or left to the interpreter.
+func aotQuiet(t *testing.T, ts *ThreadState, name string) {
+	t.Helper()
+	if PyErr_Occurred(ts) != nil {
+		t.Errorf("%s leaves an exception", name)
+		PyErr_Clear(ts)
 	}
 }
 

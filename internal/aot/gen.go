@@ -287,7 +287,6 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 			g.byFunc[fn] = gf
 		}
 	}
-	g.setTakesFunc()
 	ids := make(map[string]*genFunc)
 	for _, gf := range g.funcs {
 		if other := ids[gf.id]; other != nil {
@@ -315,6 +314,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		}
 	}
 	all := append(slices.Clone(g.funcs), g.loops...)
+	g.setTakesFunc(all)
 	fgs := make([]*funcGen, len(all))
 	for i, gf := range all {
 		fg := newFuncGen(g, gf)
@@ -1399,6 +1399,14 @@ func (fg *funcGen) generate() error {
 			fg.stopNow(StopRaise, pc)
 			continue
 		}
+		if fg.loop == nil && ti.info.Class == opGeneric && ti.rule == nil {
+			if err := fg.emitMixed(pc); err != nil {
+				return fmt.Errorf("instruction %d: %w", pc, err)
+			}
+			fg.dropViews()
+			fg.body.WriteString(fg.moves(pc, pc+1))
+			continue
+		}
 		if fg.loop != nil {
 			fg.leaveGlobals(pc)
 		}
@@ -1595,6 +1603,9 @@ func (fg *funcGen) dirtyOut(pc, s int) []bool {
 		// are the truth after it. (Before a call of a frameless function
 		// they are written only when it stops.)
 		clear(out)
+	}
+	if info.Class == opGeneric && fg.fn.Instrs[pc].rule == nil {
+		return out // the frame has the results (emitMixed)
 	}
 	written := [][]regType{info.Writes}
 	if s == pc+1 {
@@ -1829,15 +1840,15 @@ func (fg *funcGen) liveTemps(pc int) []int {
 }
 
 // reloadLocals returns the code that reloads from the frame the locals of
-// the state before the call at pc, except register skip, the call's
-// result, after code that ran during the call may have written them through
+// the state before the call at pc, except the registers skip, the call's
+// results, after code that ran during the call may have written them through
 // a frame object's f_locals: a local whose value does not have the
 // representation of its type, or that is bound where the compiled code has
 // it unbound or the other way, stops (StopCallLocals), at the label c.
-func (fg *funcGen) reloadLocals(pc, skip int, c string) string {
+func (fg *funcGen) reloadLocals(pc int, skip []int, c string) string {
 	var reload bytes.Buffer
 	for r := 0; r < fg.nloc; r++ {
-		if r == skip || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
+		if slices.Contains(skip, r) || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
 			continue // the code reads what is in a cell each time
 		}
 		s := fg.slot(pc, r)

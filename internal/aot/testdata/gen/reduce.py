@@ -24,6 +24,27 @@ def sum_keys(d: dict[int, int]) -> int:
     return sum(d)
 
 
+def sum_values(d: dict[int, int]) -> int:
+    return sum(d.values()) + sum(d.keys(), 3)
+
+
+def sum_range(a: int, b: int, c: int) -> int:
+    return sum(range(a % 50 - 20, b % 50, c % 7 - 3), a) + sum(range(b % 100)) + sum(range(3, 9), start=1)
+
+
+def of_items(d: dict[int, int]):
+    pairs = sorted(d.items(), reverse=True)
+    if not d:
+        return pairs, any(d.items()), all(d.items())
+    return pairs, max(d.items()), min(d.items())[1], any(d.values()), all(d.keys())
+
+
+def of_values(d: dict[int, int], k: int):
+    n = max(d.values(), default=0)
+    d[k] = n
+    return sorted(d.values()), min(d.values()), max(d.keys()), n, sum(d.values())
+
+
 def sum_any(xs: list[object]):
     return sum(xs)
 

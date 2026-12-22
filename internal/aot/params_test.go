@@ -230,7 +230,7 @@ func TestInferredParams(t *testing.T) {
 		{"none-and-a-type", "def f(x):\n    return x is None\nf(None)\nf(1)\n", "f(x: int | None) -> bool"},
 		{"none-alone", "def f(x):\n    return x is None\nf(None)\n", "f(x: object) -> bool"},
 		{"unknown-and-a-type", "def f(x):\n    return x + 1\nf(int(input()))\nf(2)\n", "f(x: int) -> int"},
-		{"after-a-call-of-an-unknown", "def g(x):\n    return x + 1\ndef f():\n    g(int(input()))\n    return g(2)\nf()\n", "g(x: int) -> int; f"},
+		{"after-a-call-of-an-unknown", "def g(x):\n    return x + 1\ndef f():\n    g(int(input()))\n    return g(2)\nf()\n", "g(x: int) -> int; f() -> int"},
 		{"no-call", "def f(x):\n    return x\n", "f(x: object) -> object"},
 		{"no-call-and-a-default", "def f(x, n=2, m=None):\n    return n\n", "f(x: object, n: int, m: object) -> int"},
 		{"default-of-a-call", "def f(x, n=2):\n    return x * n\nf(1.5)\n", "f(x: float, n: int) -> float"},
@@ -248,6 +248,9 @@ func TestInferredParams(t *testing.T) {
 		// called with follows from the guess all the same.
 		{"what-follows-from-a-guess-that-does-not-help", "class V:\n    def __init__(self, x):\n        self.x = x\ndef scale(v, k):\n    return V(v.x * k)\ndef f(t):\n    import os\n    return t\ndef g(v, t):\n    return scale(v, f(t))\ng(scale(V(1.5), 0.5), 2.5)\n",
 			"V.__init__(self: __main__:V, x: float) -> None; scale(v: __main__:V, k: float) -> __main__:V; f; g"},
+		// scale gets ints and floats, so that what it passes to V can be both.
+		{"ints-and-floats-through-another-function", "class V:\n    def __init__(self, x):\n        self.x = x\n    def scale(self, k):\n        return V(-(k * self.x))\ndef f():\n    return V(1).scale(2).scale(0.5)\nf()\n",
+			"V.__init__(self: __main__:V, x: object) -> None; V.scale(self: __main__:V, k: object) -> __main__:V; f() -> __main__:V"},
 		// What a container holds follows from the stores of all the code that
 		// finds it in one place.
 		{"items-of-an-attribute", "class T:\n    def __init__(self, n):\n        self.n = n\nclass P:\n    def __init__(self):\n        self.ts = []\n    def add(self, t):\n        for u in self.ts:\n            if u is t:\n                return\n        self.ts.append(t)\n    def total(self):\n        n = 0\n        for t in self.ts:\n            n += t.n\n        return n\np = P()\np.add(T(1))\np.total()\n",

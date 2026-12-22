@@ -148,6 +148,32 @@ const (
 
 var fastNames = [fastNum]string{"fib", "even", "odd", "step", "total", "fill", "chain", "guarded", "tick", "norm", "bump", "bump2", "far", "scale", "scale2"}
 
+// fastForms are the codes that the Go below is written for.
+var fastForms = [fastNum]aotForm{
+	fastFib: {ops: "Nop 1:LoadInt Lt JumpIfFalse Move Return" +
+		" 6:LoadGlobal LoadNull LoadInt Subtract 10:Call 11:LoadGlobal LoadNull LoadInt Subtract 15:Call 16:Add Return"},
+	fastEven: {ops: "Nop 1:LoadInt Eq JumpIfFalse LoadCommonConstant Return 6:LoadGlobal LoadNull LoadInt Subtract 10:Call Return"},
+	fastOdd:  {ops: "Nop 1:LoadInt Eq JumpIfFalse LoadCommonConstant Return 6:LoadGlobal LoadNull LoadInt Subtract 10:Call Return"},
+	fastStep: {ops: "Nop 1:Move LoadGlobal Multiply Return"},
+	fastTotal: {ops: "Nop 1:LoadInt Move LoadGlobal LoadNull Move Call GetIter" +
+		" 8:ForIter Move 10:Move LoadGlobal LoadNull Move 14:Call 15:InplaceAdd Move 17:JumpBackward Return"},
+	fastFill: {ops: "Nop 1:LoadGlobal LoadNull Move Call GetIter" +
+		" 6:ForIter Move 8:LoadInt Add Move StoreItem 12:JumpBackward 13:FloorDivide Return"},
+	fastChain: {ops: "Nop 1:GetItem LoadInt Add Move StoreItem 6:LoadInt Eq JumpIfFalse 9:LoadInt FloorDivide Return" +
+		" 12:LoadGlobal LoadNull Move LoadInt Subtract Move 18:Call Move 20:GetItem Add Move StoreItem 24:LoadInt Add Return"},
+	fastGuarded: {ops: "Nop 1:LoadInt Eq JumpIfFalse 4:LoadInt FloorDivide Return Eq JumpIfFalse Nop" +
+		" 10:LoadGlobal LoadNull LoadInt Subtract Move Move 16:Call 17:LoadInt Add Return" +
+		" 20:LoadGlobal LoadNull LoadInt Subtract Move Move 26:Call 27:LoadInt Add Return" +
+		" PushExcInfo LoadGlobal CheckExcMatch JumpIfFalse Negative PopExcept Return Reraise PopExcept Reraise"},
+	fastTick:   {ops: "Nop 1:LoadGlobal Add StoreGlobal 4:LoadGlobal Return"},
+	fastNorm:   {ops: "Nop 1:LoadGlobal LoadMethod Multiply Multiply Add Call LoadGlobal Multiply Return"},
+	fastBump:   {ops: "Nop 1:Add Return"},
+	fastBump2:  {ops: "Nop 1:LoadGlobal LoadNull Move 4:Call Return"},
+	fastFar:    {ops: "Nop 1:LoadGlobal LoadMethod Move 4:Call 5:LoadGlobal LoadNull Move 8:Call 9:Add Return"},
+	fastScale:  {ops: "Nop 1:Move LoadGlobal Multiply Return"},
+	fastScale2: {ops: "Nop 1:LoadGlobal LoadNull Move 4:Call 5:LoadInt Multiply Return"},
+}
+
 // fastF are the compiled functions.
 var fastF [fastNum]aotrt.Func
 
@@ -258,6 +284,7 @@ func materialize(ts *aotrt.Thread, fn *aotrt.Function) aotrt.Value {
 func goFib(ts *aotrt.Thread, room int, n int64) (r int64, st aotrt.Status) {
 	var a, x, y int64
 	var ok bool
+	in := &fastForms[fastFib]
 	if fastLook() {
 		goto stop1
 	}
@@ -298,22 +325,22 @@ stop11:
 	{
 		rec := before(ts, fastFib, 11)
 		rec.Int(0, n)
-		rec.Int(4, x)
+		rec.Int(in.a(10), x)
 	}
 	return 0, aotrt.Deopt
 call15:
 	{
 		rec := atCall(ts, fastFib, 15)
 		rec.Int(0, n)
-		rec.Int(4, x)
+		rec.Int(in.a(10), x)
 	}
 	return 0, aotrt.Deopt
 stop16:
 	{
 		rec := before(ts, fastFib, 16)
 		rec.Int(0, n)
-		rec.Int(4, x)
-		rec.Int(1, y)
+		rec.Int(in.b(16), x)
+		rec.Int(in.c(16), y)
 	}
 	return 0, aotrt.Deopt
 }
@@ -436,6 +463,7 @@ func stepEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.V
 func goTotal(ts *aotrt.Thread, room int, n int64) (r int64, st aotrt.Status) {
 	var t, i, k, left, x, sum int64
 	var ok, bound bool
+	in := &fastForms[fastTotal]
 	if fastLook() {
 		goto stop1
 	}
@@ -477,7 +505,7 @@ stop8:
 		if bound {
 			rec.Int(2, i)
 		}
-		rec.RangeIter(6, k, 1, left)
+		rec.RangeIter(in.b(8), k, 1, left)
 	}
 	return 0, aotrt.Deopt
 stop10:
@@ -486,7 +514,7 @@ stop10:
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
-		rec.RangeIter(6, k, 1, left)
+		rec.RangeIter(in.b(8), k, 1, left)
 	}
 	return 0, aotrt.Deopt
 call14:
@@ -495,8 +523,8 @@ call14:
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
-		rec.RangeIter(6, k, 1, left)
-		rec.Int(7, t)
+		rec.RangeIter(in.b(8), k, 1, left)
+		rec.Int(in.b(15), t)
 	}
 	return 0, aotrt.Deopt
 stop15:
@@ -505,9 +533,9 @@ stop15:
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
-		rec.RangeIter(6, k, 1, left)
-		rec.Int(7, t)
-		rec.Int(3, x)
+		rec.RangeIter(in.b(8), k, 1, left)
+		rec.Int(in.b(15), t)
+		rec.Int(in.c(15), x)
 	}
 	return 0, aotrt.Deopt
 stop17:
@@ -516,7 +544,7 @@ stop17:
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
-		rec.RangeIter(6, k, 1, left)
+		rec.RangeIter(in.b(8), k, 1, left)
 	}
 	return 0, aotrt.Deopt
 }
@@ -536,6 +564,7 @@ func totalEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.
 func goFill(ts *aotrt.Thread, xs aotrt.Value, n, d int64) (r int64, st aotrt.Status) {
 	var i, k, left int64
 	var ok, bound bool
+	in := &fastForms[fastFill]
 	if fastLook() {
 		goto stop1
 	}
@@ -584,7 +613,7 @@ stop6:
 		if bound {
 			rec.Int(3, i)
 		}
-		rec.RangeIter(4, k, 1, left)
+		rec.RangeIter(in.b(6), k, 1, left)
 	}
 	return 0, aotrt.Deopt
 stop8:
@@ -594,7 +623,7 @@ stop8:
 		rec.Int(1, n)
 		rec.Int(2, d)
 		rec.Int(3, i)
-		rec.RangeIter(4, k, 1, left)
+		rec.RangeIter(in.b(6), k, 1, left)
 	}
 	return 0, aotrt.Deopt
 stop12:
@@ -604,7 +633,7 @@ stop12:
 		rec.Int(1, n)
 		rec.Int(2, d)
 		rec.Int(3, i)
-		rec.RangeIter(4, k, 1, left)
+		rec.RangeIter(in.b(6), k, 1, left)
 	}
 	return 0, aotrt.Deopt
 stop13:
@@ -765,6 +794,7 @@ func chainEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.
 func goGuarded(ts *aotrt.Thread, room int, n, k, d int64) (r int64, st aotrt.Status) {
 	var a, x int64
 	var ok bool
+	in := &fastForms[fastGuarded]
 	if fastLook() {
 		goto stop1
 	}
@@ -843,7 +873,7 @@ stop17:
 		rec.Int(0, n)
 		rec.Int(1, k)
 		rec.Int(2, d)
-		rec.Int(4, x)
+		rec.Int(in.a(16), x)
 	}
 	return 0, aotrt.Deopt
 stop20:
@@ -868,7 +898,7 @@ stop27:
 		rec.Int(0, n)
 		rec.Int(1, k)
 		rec.Int(2, d)
-		rec.Int(4, x)
+		rec.Int(in.a(26), x)
 	}
 	return 0, aotrt.Deopt
 }
@@ -1009,14 +1039,10 @@ func scaleEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.
 	return aotrt.Int(r)
 }
 
-// goScale2: the code of scale2 is that of bump2 up to its call, then
-//
-//	5 LoadInt r2 = 2
-//	6 Multiply r1 = r1 * r2
-//	7 Return r1
 func goScale2(ts *aotrt.Thread, room int, n int64) (r int64, st aotrt.Status) {
 	var x int64
 	var ok bool
+	in := &fastForms[fastScale2]
 	if fastLook() || !aotrt.MayCall(ts, room) {
 		before(ts, fastScale2, 1).Int(0, n)
 		return 0, aotrt.Deopt
@@ -1030,7 +1056,7 @@ func goScale2(ts *aotrt.Thread, room int, n int64) (r int64, st aotrt.Status) {
 	if !ok || fastLook() {
 		rec := before(ts, fastScale2, 5)
 		rec.Int(0, n)
-		rec.Int(1, x)
+		rec.Int(in.a(4), x)
 		return 0, aotrt.Deopt
 	}
 	return r, aotrt.Returned
@@ -1051,6 +1077,7 @@ func scale2Entry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt
 func goFar(ts *aotrt.Thread, room int, n int64) (r int64, st aotrt.Status) {
 	var x, y int64
 	var ok bool
+	in := &fastForms[fastFar]
 	if fastLook() || !aotrt.MayCall(ts, room) {
 		before(ts, fastFar, 1).Int(0, n)
 		return 0, aotrt.Deopt
@@ -1063,22 +1090,22 @@ func goFar(ts *aotrt.Thread, room int, n int64) (r int64, st aotrt.Status) {
 	if fastLook() || !aotrt.MayCall(ts, room) {
 		rec := before(ts, fastFar, 5)
 		rec.Int(0, n)
-		rec.Int(4, x)
+		rec.Int(in.a(4), x)
 		return 0, aotrt.Deopt
 	}
 	y, st = goScale2(ts, room-1, n)
 	if st != aotrt.Returned {
 		rec := atCall(ts, fastFar, 8)
 		rec.Int(0, n)
-		rec.Int(4, x)
+		rec.Int(in.a(4), x)
 		return 0, aotrt.Deopt
 	}
 	r, ok = aotrt.AddInt(x, y)
 	if !ok || fastLook() {
 		rec := before(ts, fastFar, 9)
 		rec.Int(0, n)
-		rec.Int(4, x)
-		rec.Int(1, y)
+		rec.Int(in.b(9), x)
+		rec.Int(in.c(9), y)
 		return 0, aotrt.Deopt
 	}
 	return r, aotrt.Returned
@@ -1134,6 +1161,7 @@ func registerFast(t testing.TB) {
 			if !ok || code.Argcount != len(fn.args) {
 				t.Fatalf("the test modules have no function %s of %d parameters", fastNames[n], len(fn.args))
 			}
+			fastForms[n].of(t, fastNames[n], code.Code)
 			fastF[n] = aotrt.Func{
 				Path:        path,
 				Qualname:    fastNames[n],

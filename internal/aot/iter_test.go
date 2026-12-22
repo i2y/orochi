@@ -45,6 +45,6 @@ func TestRejectedIterators(t *testing.T) {
 		{"reversed-tuple", "def f(t: tuple[int, ...]):\n    for x in reversed(t):\n        pass\n    return 1\n", ReasonBuiltinCall, 2},
 		{"rebound", "list = 1\ndef f(xs: list[int]):\n    return list(xs)\n", ReasonCallShape, 3},
 	} {
-		t.Run(tt.name, func(t *testing.T) { rejected(t, mustPick(t, tt.src), "f", tt.reason, tt.line) })
+		t.Run(tt.name, func(t *testing.T) { rejected(t, mustPickTyped(t, tt.src), "f", tt.reason, tt.line) })
 	}
 }

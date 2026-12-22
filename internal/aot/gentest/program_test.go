@@ -36,7 +36,7 @@ import (
 // Generate.
 func theProgram(t testing.TB) (*aot.Program, []aot.GenModule) {
 	t.Helper()
-	prog, gen, err := gentest.TheProgram(gentest.RootDir, gentest.LibDir)
+	prog, gen, err := gentest.TheProgram(gentest.RootDir, gentest.LibDir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -652,8 +652,6 @@ for label, call in [
 // returns, the code under a test of a None constant, or StopWideDivide for two
 // bools.) Every kind has a stop in the generated code.
 func TestProgramSites(t *testing.T) {
-	mods, reports := pickCorpus(t)
-	corpus := map[string]*aot.Report{}
 	byName := map[string]*aot.Function{}
 	// Several functions can have one name, as the lambdas of a function have:
 	// the lists of the functions have them in one order.
@@ -662,52 +660,55 @@ func TestProgramSites(t *testing.T) {
 		return fmt.Sprintf("%s #%d", name, seen[name])
 	}
 	added := map[string]int{}
-	// The packages of the loops have the functions in the form that the
-	// compiler chooses, before FramelessLoops.
-	chosen := func(name string, r *aot.Report) {
+	add := func(pkg, name string, fn *aot.Function) { byName[key(added, pkg+" "+name)] = fn }
+	loops := func(pkg, name string, r *aot.Report) {
+		for _, l := range r.Loops {
+			add(pkg, fmt.Sprintf("%s.%s loop %d", name, l.Func.QualName, l.Header), l.Func)
+		}
+	}
+	// chosen adds the functions of r to those of the package framed, where each
+	// has a frame, and with the loops to those of looped, in the form that the
+	// compiler chooses.
+	chosen := func(framed, looped, name string, r *aot.Report) {
 		for _, fn := range r.Accepted() {
 			f := *fn
-			byName[key(added, name+"."+fn.QualName)] = &f
+			f.Frameless = false
+			add(framed, name+"."+fn.QualName, &f)
+			add(looped, name+"."+fn.QualName, fn)
+		}
+		loops(looped, name, r)
+	}
+	// mixed has every function that can have compiled code, and FramelessLoops.
+	mixedIn := func(pkg string, corpus map[string]*aot.Report) {
+		gentest.FramelessLoops(corpus)
+		for name, r := range corpus {
+			for _, fn := range r.Accepted() {
+				add(pkg, name+"."+fn.QualName, fn)
+			}
+			loops(pkg, name, r)
 		}
 	}
+	mods, reports := pickCorpus(t)
+	_, every := pickCorpusWith(t, aot.PickEvery)
+	corpus := map[string]*aot.Report{}
 	for i, r := range reports {
-		corpus[mods[i].Name] = r
-		chosen("looped "+mods[i].Name, r)
+		chosen("compiled", "looped", mods[i].Name, r)
+		corpus[mods[i].Name] = every[i]
 	}
-	gentest.FramelessLoops(corpus)
-	// add adds fn to the functions of the package framed, where it has a frame,
-	// and to those of mixed.
-	add := func(framed, mixed, name string, fn *aot.Function) {
-		byName[key(added, mixed+" "+name)] = fn
-		f := *fn
-		f.Frameless = false
-		byName[key(added, framed+" "+name)] = &f
-	}
-	loops := func(mixed, looped, name string, r *aot.Report) {
-		for _, l := range r.Loops {
-			name := fmt.Sprintf(" %s.%s loop %d", name, l.Func.QualName, l.Header)
-			byName[key(added, mixed+name)], byName[key(added, looped+name)] = l.Func, l.Func
-		}
-	}
-	for i, r := range reports {
-		loops("mixed", "looped", mods[i].Name, r)
-		for _, fn := range r.Accepted() {
-			add("compiled", "mixed", mods[i].Name+"."+fn.QualName, fn)
-		}
-	}
+	mixedIn("mixed", corpus)
 	prog, _ := theProgram(t)
+	for _, m := range prog.Modules {
+		chosen("progcompiled", "proglooped", m.Names[0], m.Report)
+	}
+	prog, _, err := gentest.TheProgram(gentest.RootDir, gentest.LibDir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	corpus = map[string]*aot.Report{}
 	for _, m := range prog.Modules {
 		corpus[m.Names[0]] = m.Report
-		chosen("proglooped "+m.Names[0], m.Report)
 	}
-	gentest.FramelessLoops(corpus)
-	for _, m := range prog.Modules {
-		loops("progmixed", "proglooped", m.Names[0], m.Report)
-		for _, fn := range m.Report.Accepted() {
-			add("progcompiled", "progmixed", m.Names[0]+"."+fn.QualName, fn)
-		}
-	}
+	mixedIn("progmixed", corpus)
 	emitted := map[aot.StopKind]bool{}
 	check := func(pkg string, names []string, sites func(int) [][2]int) {
 		seen := map[string]int{}

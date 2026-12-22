@@ -1,7 +1,9 @@
 package vm
 
 import (
+	"cmp"
 	"math"
+	"math/big"
 	"math/rand/v2"
 	"testing"
 )
@@ -79,6 +81,44 @@ func TestAOTReduce(t *testing.T) {
 		if covered[name] < 1000 {
 			t.Errorf("only %d calls of %s are covered", covered[name], name)
 		}
+	}
+}
+
+func TestAOTSumRange(t *testing.T) {
+	ends := []int64{0, 1, 2, 3, 7, -1, -2, -9, 100, 1 << 31, 1<<32 + 1, 1 << 62, math.MaxInt64 - 1, math.MaxInt64, math.MinInt64, math.MinInt64 + 1}
+	small := func(x int64) bool { return x > -1<<20 && x < 1<<20 }
+	covered := 0
+	for _, lo := range ends {
+		for _, hi := range ends {
+			for _, step := range ends {
+				for _, start := range ends {
+					// n*(2*lo + (n-1)*step)/2 + start, in ints of any size.
+					n := new(big.Int)
+					if step > 0 && lo < hi || step < 0 && lo > hi {
+						n.Sub(big.NewInt(hi), big.NewInt(lo))
+						n.Quo(n.Sub(n, big.NewInt(int64(cmp.Compare(step, 0)))), big.NewInt(step))
+						n.Add(n, big.NewInt(1))
+					}
+					want := new(big.Int).Sub(n, big.NewInt(1))
+					want.Mul(want, big.NewInt(step))
+					want.Add(want, new(big.Int).Lsh(big.NewInt(lo), 1))
+					want.Rsh(want.Mul(want, n), 1)
+					want.Add(want, big.NewInt(start))
+					r, ok := AOTSumRange(lo, hi, step, start)
+					if ok && (step == 0 || want.Cmp(big.NewInt(r)) != 0) {
+						t.Errorf("sum(range(%d, %d, %d), %d): %d, want %s", lo, hi, step, start, r, want)
+					}
+					if ok {
+						covered++
+					} else if step != 0 && small(lo) && small(hi) && small(step) && small(start) {
+						t.Errorf("sum(range(%d, %d, %d), %d): not covered", lo, hi, step, start)
+					}
+				}
+			}
+		}
+	}
+	if covered < 10000 {
+		t.Errorf("only %d sums are covered", covered)
 	}
 }
 

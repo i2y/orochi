@@ -3,7 +3,6 @@ package vm
 import (
 	"math"
 	"slices"
-	"time"
 	"weak"
 )
 
@@ -136,13 +135,13 @@ type aotEnv struct {
 	// moves are the dicts whose tables the running check has to move
 	// (watch).
 	moves []*DictObject
-	// off are the ways into compiled code that are off, timed is the number
-	// of functions whose calls by compiled code are timed, and resumed when,
-	// while that is not 0, compiled code went on after the last call that
-	// stopped, or 0 (aot_use.go).
-	off     []aotOff
-	timed   int
-	resumed time.Duration
+	// off are the ways into compiled code that are off, and timed is the number
+	// of ways whose entries are timed now, for which meter runs; direct are those
+	// of them that are calls by compiled code (aot_use.go).
+	off    []aotOff
+	timed  int
+	direct []*aotUse
+	meter  aotMeter
 }
 
 // aotClosureState is the last check of a closure: of the globals and builtins

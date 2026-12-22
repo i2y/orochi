@@ -22,6 +22,21 @@ func mustPick(t *testing.T, src string) *Report {
 	return rep
 }
 
+// mustPickTyped is mustPick that accepts only functions of which the rules
+// compile every instruction, to say what they do not.
+func mustPickTyped(t *testing.T, src string) *Report {
+	t.Helper()
+	m, code, err := compileModuleSource("t.py", []byte(src), nil)
+	if err != nil {
+		t.Fatalf("Pick: %v", err)
+	}
+	rep := pick("t.py", m, code, nil)
+	for _, f := range rep.Accepted() {
+		checkTyped(t, f)
+	}
+	return rep
+}
+
 // accepted returns the typed form of qual, which must be accepted with the
 // signature sig.
 func accepted(t *testing.T, rep *Report, qual, sig string) *Function {
@@ -217,6 +232,14 @@ func checkTyped(t *testing.T, f *Function) {
 			}
 			continue
 		}
+		if ti.info.Class == opGeneric && ti.rule == nil {
+			if n := len(ti.Stops); n < 3 || !slices.Equal(ti.Stops[n-3:], []StopKind{StopCallResult, StopCallLocals, StopCallBreaker}) {
+				t.Errorf("%s: %d: stops %v of an instruction that the interpreter's code does", f.QualName, pc, ti.Stops)
+			}
+			if ti.Call != nil || f.Frameless {
+				t.Errorf("%s: %d: call %v, frameless %t of an instruction that the interpreter's code does", f.QualName, pc, ti.Call, f.Frameless)
+			}
+		}
 		reads, _ := bytecode.RegEffects(co, in)
 		for _, r := range reads {
 			s := ti.In[r]
@@ -253,6 +276,9 @@ func checkTyped(t *testing.T, f *Function) {
 		}
 		switch in.Op {
 		case bytecode.OpCall, bytecode.OpCallKw:
+			if ti.info.Class == opGeneric && ti.rule == nil {
+				break
+			}
 			if ti.Call == nil {
 				t.Fatalf("%s: %d: Call without a target", f.QualName, pc)
 			}
@@ -315,7 +341,7 @@ func checkTyped(t *testing.T, f *Function) {
 // outside int64 stops where the folded constant is loaded, and the types go
 // on after it. The literal itself is not accepted (TestRejected).
 func TestAcceptedFoldedConstants(t *testing.T) {
-	rep := mustPick(t, `
+	rep := mustPickTyped(t, `
 def f(a: int) -> int:
     if a > 5:
         return a & ((1 << 64) - 1)
@@ -1405,7 +1431,7 @@ func TestRejected(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rep := mustPick(t, tt.src)
+			rep := mustPickTyped(t, tt.src)
 			rejected(t, rep, tt.qual, tt.reason, tt.line)
 		})
 	}
@@ -1414,7 +1440,7 @@ func TestRejected(t *testing.T) {
 // TestRejectedNested checks the verdicts of every def of a module with
 // defs at several depths.
 func TestRejectedNested(t *testing.T) {
-	rep := mustPick(t, `
+	rep := mustPickTyped(t, `
 def outer(n: int) -> int:
     def inner(m: int) -> int:
         return m + n

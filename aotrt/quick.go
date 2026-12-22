@@ -40,8 +40,9 @@ func QuickTruth(v Value) (r, ok bool) { return vm.AOTQuickTruth(v) }
 // frozenset.
 func QuickLen(v Value) (n int64, ok bool) { return vm.AOTQuickLen(v) }
 
-// QuickItem is o[k], and QuickStore o[k] = v, of an exact list with an int as
-// the index and of an exact dict, QuickItem of an exact tuple and a str too.
+// QuickItem is o[k], and QuickStore o[k] = v, of an exact list or array with an
+// int as the index and of an exact dict, QuickItem of an exact tuple and a str
+// too.
 func QuickItem(ts *Thread, o, k Value) (r Value, ok bool) { return vm.AOTQuickItem(ts, o, k) }
 func QuickStore(ts *Thread, o, k, v Value) bool           { return vm.AOTQuickStore(ts, o, k, v) }
 

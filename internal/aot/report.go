@@ -69,8 +69,11 @@ type Verdict struct {
 	// Line is the line of the def statement.
 	Line     int
 	Accepted bool
+	// Interpreted is the number of instructions of an accepted function that
+	// the interpreter's own code does in the compiled function.
+	Interpreted int
 	// Reason, Message and At (the line of the construct that the reason
-	// is about) explain a rejection.
+	// is about) explain a rejection, or why there are Interpreted ones.
 	Reason  Reason
 	Message string
 	At      int
@@ -181,6 +184,9 @@ func (r *Report) Format(w io.Writer) {
 				parts[i] = fmt.Sprintf("%s %d", k, stops[k])
 			}
 			fmt.Fprintf(w, "; stops: %s", strings.Join(parts, ", "))
+		}
+		if v.Interpreted > 0 {
+			fmt.Fprintf(w, "; interpreted: %d, [%s] line %d: %s", v.Interpreted, v.Reason, v.At, v.Message)
 		}
 		fmt.Fprintln(w)
 		loops(v.QualName)

@@ -112,15 +112,16 @@ func (c *candidate) ready() bool {
 // learns reports whether an argument of the type t says something of the
 // parameter i of c.
 func (c *candidate) learns(i int, t Type) bool {
-	if c.open == nil || !c.open[i] || t.Kind == KindNever || t.Kind == KindObject {
+	if c.open == nil || !c.open[i] || t.Kind == KindNever || t.Kind == KindObject && !t.num {
 		return false
 	}
-	return t.Kind == KindNone || layouts[t.Kind].arg != ""
+	return t.num || t.Kind == KindNone || layouts[t.Kind].arg != ""
 }
 
 // learn joins the types args of the arguments of a call into the types of the
 // open parameters of c, in the fixed point. An argument of which nothing is
-// known says nothing, and one that no guard can test makes no guess.
+// known says nothing, and one that no guard can test makes no guess. One that is
+// an int or a float says that the ints of the other calls are no guess.
 func (p *picker) learn(c *candidate, args []Type) {
 	if changed := p.learnTypes(c, args); changed || !c.called {
 		c.called = true

@@ -280,7 +280,7 @@ func diffKinds(fn *aot.Function) string {
 		case bytecode.OpJumpBackward:
 			small = true
 		case bytecode.OpCall:
-			small = small || in.Call.Kind == aot.CallFunc
+			small = small || in.Call == nil || in.Call.Kind == aot.CallFunc
 		case bytecode.OpMultiply, bytecode.OpInplaceMultiply:
 			small = small || in.In[ins.B].Type.Elem != nil || in.In[ins.C].Type.Elem != nil
 		}
