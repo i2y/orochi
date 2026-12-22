@@ -595,16 +595,17 @@ func settleRead(ts *ThreadState, self *fileio) {
 	}
 }
 
-// settleBufferedRead is settleRead before a read of n bytes of self (-1: more
-// than it has) that will read its raw file with the lock of self, where a
-// finalizer of Python code cannot run.
-func settleBufferedRead(ts *ThreadState, self *buffered, n int) {
-	if len(ts.interp.fin.writers) == 0 || n >= 0 && n <= int(READAHEAD(self)) {
-		return
+// settleBufferedRead is settleRead before self reads its raw file with its
+// lock, where a finalizer of Python code cannot run. Here one may run, and use
+// close or detach self: then it returns false with the exception of C's checks
+// at the start of the method, where closed is the message for a closed file.
+func settleBufferedRead(ts *ThreadState, self *buffered, closed string) bool {
+	raw := self.raw.O
+	if len(ts.interp.fin.writers) == 0 || raw == nil || raw.ObType != &PyFileIO_Type {
+		return true
 	}
-	if raw := self.raw.O; raw != nil && raw.ObType == &PyFileIO_Type {
-		settleRead(ts, cast[fileio](raw))
-	}
+	settleRead(ts, cast[fileio](raw))
+	return buffered_CHECK_INITIALIZED(ts, self) && buffered_CHECK_CLOSED(ts, self, closed)
 }
 
 // settleWrite is settleFile before a write of self: another file object of
