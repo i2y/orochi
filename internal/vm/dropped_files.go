@@ -8,6 +8,7 @@
 package vm
 
 import (
+	"slices"
 	"weak"
 
 	"golang.org/x/sys/unix"
@@ -49,6 +50,7 @@ func fileWriterOpened(ts *ThreadState, self *fileio) {
 	w.holderSeq, w.rawHolders.seq = w.seq, w.seq
 	set.list = append(set.list, w)
 	self.writer = w
+	fs.idle.arm(ts.interp, idleDelay)
 	if !self.closefd {
 		fs.sharedFds = true
 	}
@@ -116,6 +118,47 @@ func fileWriterText(self *textio) {
 	if w := writerOf(buffered_CAST(b).raw); w != nil {
 		w.text, w.hasText = weak.Make(&self.Object), true
 	}
+}
+
+// idleDropped reports whether there is an object that somebody may wait for
+// and that the program may have dropped: a socket or a file object of a pipe
+// that is open, a file object with data for a file, or a lock of sqlite3. A
+// file object that a collection of idleCollector found alive does not count
+// again: a program may keep it for its log.
+func idleDropped(ts *ThreadState) bool {
+	fs := &ts.interp.fin
+	if set := fs.writers[pipeKey]; set != nil && len(set.list) > 0 {
+		return true
+	}
+	fs.compactSockets()
+	if len(fs.sockets) > 0 || fs.locksHeld != nil && fs.locksHeld() {
+		return true
+	}
+	for _, set := range fs.writers {
+		for _, w := range set.list {
+			if w.seq > fs.idle.seq && w.state(ts) != dropNone {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// compactSockets drops the entries of the sockets that are closed.
+func (d *droppedState) compactSockets() {
+	d.sockets = slices.DeleteFunc(d.sockets, func(p weak.Pointer[Object]) bool {
+		o := p.Value()
+		return o == nil || get_sock_fd(cast[PySocketSockObject](o)) == INVALID_SOCKET
+	})
+}
+
+// noteSocket records the socket s for idleDropped.
+func (d *droppedState) noteSocket(ts *ThreadState, s *Object) {
+	if len(d.sockets) == cap(d.sockets) {
+		d.compactSockets()
+	}
+	d.sockets = append(d.sockets, weak.Make(s))
+	d.idle.arm(ts.interp, idleDelay)
 }
 
 // nativeFinalizer reports whether the finalizer of o runs no Python code: o is

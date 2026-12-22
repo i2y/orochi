@@ -384,3 +384,41 @@ shutil.rmtree(D)
 		t.Errorf("%d collections, want none", fs.collections-before)
 	}
 }
+
+// TestDroppedWhileWaiting checks that what waits for the end of a socket or a
+// pipe goes on after the program dropped the other end, also when all threads
+// of the program wait.
+func TestDroppedWhileWaiting(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import socket, subprocess, threading, time
+def server(use):
+    s = socket.create_server(("127.0.0.1", 0))
+    def serve(): c, _ = s.accept(); c.sendall(b"hello"); use(c)
+    threading.Thread(target=serve).start(); return s
+def everything(use):
+    with server(use) as s, socket.create_connection(s.getsockname(), timeout=30) as c:
+        data = b""
+        while x := c.recv(100): data += x
+        return data
+show("socket", lambda: everything(lambda c: None))
+show("socket late", lambda: everything(lambda c: time.sleep(0.1)))
+def pipe():
+    r, w = os.pipe(); f = [os.fdopen(w, "w")]
+    def write(): time.sleep(0.2); f.pop().write("through a pipe")
+    t = threading.Thread(target=write); t.start()
+    with os.fdopen(r) as r: return r.read(), t.join()
+show("pipe", pipe)
+def child():
+    p = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def write(): time.sleep(0.2); f, p.stdin = p.stdin, None; f.write(b"to a child")
+    t = threading.Thread(target=write); t.start()
+    with p.stdout: return p.stdout.read(), p.wait(), t.join()
+show("child", child)
+def other():
+    p = subprocess.Popen(["/bin/sh", "-c", 'while ! test -s "$0"; do sleep 0.1; done; cat "$0"', P("late")], stdout=subprocess.PIPE)
+    def write(): time.sleep(0.2); open(P("late"), "w").write("for another process")
+    t = threading.Thread(target=write); t.start()
+    with p.stdout: return p.stdout.read(), p.wait(), t.join()
+show("other process", other)
+`)
+}

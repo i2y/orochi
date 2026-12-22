@@ -527,6 +527,8 @@ type ThreadState struct {
 	finalizers int
 	finalizing *finalizerCall
 	rawFile    int
+	// idleCollector says that the thread state is one of dropped_idle.go.
+	idleCollector bool
 
 	// sandboxPins are the descriptors that the AF_UNIX address of a
 	// socket call names while it runs, in a sandbox (sandbox_unix.go's

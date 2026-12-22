@@ -499,6 +499,7 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 			_Py_ScheduleGC(t)
 		}
 		HEAD_UNLOCK(interp)
+		fs.idle.arm(interp, idleDelay)
 	}
 }
 

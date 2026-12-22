@@ -100,6 +100,12 @@ type droppedState struct {
 	// settleLocks releases the locks that dropped cursors of sqlite3 have, if
 	// there was a cursor (sqlite3dropped.go).
 	settleLocks func(ts *ThreadState)
+	// locksHeld reports whether a cursor or a Blob of sqlite3 has a lock.
+	locksHeld func() bool
+	// sockets are the sockets, some of them closed.
+	sockets []weak.Pointer[Object]
+	// idle collects while the threads of the program wait (dropped_idle.go).
+	idle idleCollector
 
 	// written counts the file objects that wrote what they held as they were
 	// closed, or that fileWriter.flush wrote. Another thread may do that

@@ -65,11 +65,16 @@ func (l *sqliteHandles) add(ts *ThreadState, state *sqliteState, h sqliteHandle)
 			state.cursors.settle(ts, collectLookup, nil)
 			state.blobs.settle(ts, collectLookup, nil)
 		}
+		ts.interp.fin.locksHeld = func() bool {
+			holds := func(h sqliteHandle) bool { return h.holds() }
+			return slices.ContainsFunc(state.cursors, holds) || slices.ContainsFunc(state.blobs, holds)
+		}
 	}
 	if h.cursor != nil {
 		h.cursor.listed = true
 	}
 	*l = append(*l, h)
+	ts.interp.fin.idle.arm(ts.interp, idleDelay)
 }
 
 // state says whether there is an object with a lock that the program may have

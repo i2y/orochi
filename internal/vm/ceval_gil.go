@@ -660,6 +660,7 @@ func take_gil(tstate *ThreadState) {
 	update_eval_breaker_for_thread(interp, tstate)
 
 	MUTEX_UNLOCK(&gil.mutex)
+	interp.fin.idle.active(tstate) // orochi: dropped_idle.go
 }
 
 // _PyEval_SetSwitchInterval sets the switch interval of the GIL of the

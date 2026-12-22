@@ -1848,6 +1848,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	 */
 
 	_PyAtExit_Call(tstate, tstate.interp)
+	tstate.interp.fin.idle.stop(tstate) // orochi: dropped_idle.go
 
 	/* Clean up any lingering subinterpreters.
 
@@ -2413,6 +2414,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	_Py_FinishPendingCalls(tstate)
 
 	_PyAtExit_Call(tstate, tstate.interp)
+	tstate.interp.fin.idle.stop(tstate) // orochi: dropped_idle.go
 	// orochi: _PyEval_StopTheWorldAll, and _PyEval_StartTheWorldAll
 	// below, do nothing with the GIL: they stop the world of the
 	// free-threaded build.
