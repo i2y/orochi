@@ -188,7 +188,7 @@ func (c *idleCollector) arm() {
 func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	interp := c.tstate.interp
 	MUTEX_LOCK(&gil.mutex)
-	if gil.idle != c || gil.locked.Load() != 0 {
+	if gil.idle != c || gil.locked.Load() != 0 || run_has_ended(c.tstate) {
 		// The run is over, or a thread runs: it releases the GIL before
 		// the run is idle, which starts the timer.
 		c.armed = false
@@ -298,19 +298,37 @@ func (c *idleCollector) closeNative(gil *_gil_runtime_state) {
 	closing := make(chan struct{})
 	c.closing = closing
 	MUTEX_UNLOCK(&gil.mutex)
+	// Deferred, as the end of the run can end this goroutine.
+	defer func() {
+		MUTEX_LOCK(&gil.mutex)
+		c.closing = nil
+		MUTEX_UNLOCK(&gil.mutex)
+		close(closing)
+	}()
 
 	if ts := PyThreadState_New(c.tstate.interp); ts != nil {
 		ts.idleCollector = true
-		PyEval_AcquireThread(ts)
-		ts.interp.fin.runQueueNative(ts)
-		PyThreadState_Clear(ts)
-		_PyThreadState_DeleteCurrent(ts)
+		run_thread(ts, func() {
+			PyEval_AcquireThread(ts)
+			ts.interp.fin.runQueueNative(ts)
+			PyThreadState_Clear(ts)
+			_PyThreadState_DeleteCurrent(ts)
+		})
 	}
+}
 
+// idle_end stops the collections of the interpreter of ts, whose run a memory
+// fault has ended (runtime_end.go). It does not wait for one that is under
+// way, which ends when it wants the GIL.
+func idle_end(ts *ThreadState) {
+	gil := ts.interp.ceval.gil
 	MUTEX_LOCK(&gil.mutex)
-	c.closing = nil
+	c := gil.idle
+	if c != nil && c.tstate.interp == ts.interp {
+		gil.idle = nil
+		c.timer.Stop()
+	}
 	MUTEX_UNLOCK(&gil.mutex)
-	close(closing)
 }
 
 // idle_queued reports whether finalizers or callbacks of weak references

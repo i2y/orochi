@@ -236,6 +236,26 @@ func PyThreadState_LeaveRun(ts *ThreadState, panicOnFault bool) {
 	debug.SetPanicOnFault(panicOnFault)
 }
 
+// run_thread calls f on a goroutine of orochi's own, one that neither the host
+// nor Python code started, with ts, a thread state that f attaches and
+// deletes. A memory fault of f ends the run, as one of a thread does, and the
+// end of the run ends f.
+func run_thread(ts *ThreadState, f func()) {
+	if ts.interp.runtime.end.ch != nil {
+		returned := false
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+		defer func() {
+			if r := recover(); !returned && !PyThreadState_RunEnded(ts, r) && r != nil {
+				panic(r)
+			}
+		}()
+		f()
+		returned = true
+		return
+	}
+	f()
+}
+
 // run_thread_gone ends the thread of ts, which its goroutine no longer runs,
 // in a run that has ended: it drops the GIL that the thread holds.
 func run_thread_gone(ts *ThreadState) {
@@ -335,6 +355,7 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 		// what follows reads objects that the last of them may still use.
 		t.closesEnded = true
 		_PyThreadState_Attach(t)
+		idle_end(t)
 		run_release_objects(t)
 		dbm_fini(t)
 		if interp == ts.interp {
