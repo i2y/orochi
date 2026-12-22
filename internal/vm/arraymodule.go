@@ -1959,7 +1959,7 @@ func array_iter_extend(ts *ThreadState, self *arrayobject, bb Value) int {
 	}
 
 	for v = PyIter_Next(ts, it); !v.IsNULL(); v = PyIter_Next(ts, it) {
-		if container_check_growth(ts, self.ob_size) != 0 {
+		if self.ob_size&1023 == 0 && container_check_growth(ts, self.ob_size) != 0 {
 			return -1
 		}
 		if array_ins1(ts, self, self.ob_size, v) != 0 {
@@ -2282,7 +2282,7 @@ Append new value v to the end of the array.
 [clinic start generated code]*/
 
 func array_array_append_impl(ts *ThreadState, self *arrayobject, v Value) Value {
-	if container_check_growth(ts, self.ob_size) != 0 {
+	if self.ob_size&1023 == 0 && container_check_growth(ts, self.ob_size) != 0 {
 		return NULL
 	}
 	return ins(ts, self, self.ob_size, v)
