@@ -217,7 +217,6 @@ def handler_shape(co):
 
 
 OP = opcode.opmap
-GEN_EXPR_START = OP["GET_ITER"], OP["GET_AITER"]
 BRANCHES = {OP[x] for x in OP if x.startswith("POP_JUMP_IF_")}
 STACK_OPS = {OP[x] for x in ("POP_TOP", "SWAP", "COPY")}
 NEVER_RAISE = STACK_OPS | {OP["PUSH_EXC_INFO"], OP["NOP"]}
@@ -249,23 +248,20 @@ def jump_targets(code):
 def line_steps(co, lines):
     # The lines (-1: none) of every two instructions of different lines that can
     # run one after the other, and [-2, line] for every exception handler: what
-    # the LINE events follow from. The code before RESUME has no events. Code
-    # that starts with GET_ITER is a generator expression's, whose iterator
-    # orochi makes in the caller. The operations on the stack without a line
-    # are no instructions in orochi.
+    # the LINE events follow from. The code before RESUME has no events (4 is
+    # RESUME_AT_GEN_EXPR_START). The operations on the stack without a line are
+    # no instructions in orochi, but for the POP_TOP that both paths of
+    # `a and b()` jump or go to.
     code = co.co_code
     line = [-1 if x is None else x for x in lines]
-    start = OP["RESUME"],
-    if co.co_name == "<genexpr>" and any(code[i] in GEN_EXPR_START for i in range(0, len(code), 2)):
-        start = GEN_EXPR_START
     first = 0
-    while code[2 * first] not in start:
+    while code[2 * first] != OP["RESUME"] or code[2 * first + 1] == 4:
         first += 1
-    if code[2 * first] != OP["RESUME"]:
-        first += 1
+    cold = min((e["target"] for e in exception_entries(co.co_exceptiontable)), default=len(line))
+    joined = {x // 2 for x in jump_targets(code).values() if x // 2 < cold}
 
     def passed(at):
-        while code[2 * at] in STACK_OPS and line[at] == -1:
+        while code[2 * at] in STACK_OPS and line[at] == -1 and at not in joined:
             at += 1
         return at
     steps = set()

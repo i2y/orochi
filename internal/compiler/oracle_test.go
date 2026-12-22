@@ -179,7 +179,11 @@ func orochiLineSteps(co *bytecode.Code) [][2]int {
 			steps[[2]int{a, b}] = true
 		}
 	}
+	first := bytecode.FirstTraceable(co.Instrs, co.Flags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0)
 	for pc := range co.Instrs {
+		if pc < first {
+			continue
+		}
 		in := &co.Instrs[pc]
 		switch {
 		case isUnconditionalJump(in.Op):

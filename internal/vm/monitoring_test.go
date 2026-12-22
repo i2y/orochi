@@ -1096,6 +1096,94 @@ print(raising(None))
 `)
 }
 
+// The POP_TOP that both paths of a statement like `a and f()` go to has no
+// line: the statement after it on the same line gets a line event, and a trace
+// function that f sets sees its opcode event without a line, so pdb.set_trace()
+// in such a statement stops at the next one.
+func TestStatementValueOfTwoPaths(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def show(f, *args):
+    log = []
+    first = f.__code__.co_firstlineno
+    def trace(frame, event, arg):
+        if frame.f_code is f.__code__:
+            log.append((event, frame.f_lineno and frame.f_lineno - first))
+            if event == "opcode" and len(log) > 1 and log[-1] == log[-2]: log.pop()
+        return trace
+    def start():
+        frame = sys._getframe(1)
+        while frame.f_code is not f.__code__: frame = frame.f_back
+        frame.f_trace = trace
+        frame.f_trace_opcodes = True
+        sys.settrace(trace)
+    for first_call in int, start:
+        log.clear()
+        if first_call is int: sys.settrace(trace)
+        try: r = f(first_call, *args)
+        except Exception as e: r = repr(e)
+        sys.settrace(None)
+        print(f.__name__, *args, r, *log)
+def a1(start, c):
+    [1, 2] and start()
+    a = 1
+    return a
+def a2(start, c):
+    x = c and start()
+    a = 1
+    return a
+def a3(start, c):
+    start() if c else 0
+    a = 1
+def a4(start, c):
+    x = (start() if c else
+        0)
+    a = 1
+def a5(start, c):
+    if c:
+        start()
+    a = 1
+def a6(start, c):
+    if c:
+        start()
+    else: start()
+def a7(start, c):
+    while c:
+        c -= 1
+        if c: start()
+    return 3
+def a8(start, c):
+    (c or
+     start())
+    a = 1
+def b1(start, c):
+    c and start(); d = 1
+    return d
+def b2(start, c):
+    c or start(); return 1
+def b3(start, c):
+    start() if c else 0; start()
+def b4(start, c):
+    while c:
+        c -= 1; c and start()
+def b5(start, c):
+    1 < c < 3; start()
+def b6(start, c):
+    while c: c -= 1; c and start()
+def b7(start, c):
+    with memoryview(b""):
+        c and start(); c or start()
+    try: c and start()
+    finally: c or start()
+def b8(start, c):
+    for i in range(c + 1): i or c and start()
+    else: c and start(); c or start()
+for f in a1, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8:
+    for c in 0, 1, 2:
+        show(f, c)
+`)
+}
+
 // A callback at the start of a frame that turns LINE on gets the event of the
 // first line, also when the whole code is on the line of its RESUME: pdb, which
 // does so, ran a program of no lines again and again without a prompt.

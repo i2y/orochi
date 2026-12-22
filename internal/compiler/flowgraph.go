@@ -1319,7 +1319,10 @@ func (g *cfgBuilder) normalizeJumps() {
 }
 
 // removeStackOps takes the operations on the stack out of the finished block.
-// One that is all there is of its line stays as a NOP, for the LINE event.
+// One that is all there is of its line stays as a NOP, for the LINE event. So
+// does the POP_TOP without a line that both paths of a statement like
+// `a and f()` go to: after it the line begins again, and a trace function that
+// f has set sees its opcode event with no line.
 // prevLineno is the line of the instruction that runs before the block, or -1
 // when it can have different lines. It returns the line of the last instruction.
 func (b *basicblock) removeStackOps(prevLineno int32) int32 {
@@ -1334,7 +1337,8 @@ func (b *basicblock) removeStackOps(prevLineno int32) int32 {
 			} else if next := nextNonemptyBlock(b.next); next != nil {
 				nextLineno = next.instr[0].loc.Line
 			}
-			if lineno < 0 || lineno == prevLineno || lineno == nextLineno {
+			joined := src == 0 && lineno == int32(noLocation.Lineno) && !b.cold
+			if !joined && (lineno < 0 || lineno == prevLineno || lineno == nextLineno) {
 				b.popped = true
 				continue
 			}

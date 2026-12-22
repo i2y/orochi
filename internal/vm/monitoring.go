@@ -465,7 +465,10 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		}
 		if instructionActive {
 			wrap[pc] |= monWrapInstruction
-			if pc != 0 && monitoringDropsResult(co, &md.generic[pc-1], liveIn[pc]) {
+			// A NOP without a line is CPython's POP_TOP itself, where more
+			// than one path drops a value (a and f()).
+			if pc != 0 && !(in.Op == bytecode.OpNop && monitoringLine(co, pc) < 0) &&
+				monitoringDropsResult(co, &md.generic[pc-1], liveIn[pc]) {
 				wrap[pc] |= monWrapAfterCall
 			}
 		}
