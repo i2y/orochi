@@ -4,7 +4,10 @@
 
 package pydantic
 
-import "github.com/i2y/orochi/internal/vm"
+import (
+	"github.com/i2y/orochi/internal/pydantic/jiter"
+	"github.com/i2y/orochi/internal/vm"
+)
 
 func init() {
 	for i := range dictClasses {
@@ -121,8 +124,22 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 	allowPartial := st.allowPartial
 	it.enumerateLastPartial(allowPartial)
 	for {
-		item, isLast := it.step(ts)
-		if !item.ok && item.err == nil {
+		var item dictItem
+		var isLast bool
+		if it.kind == dictJSON {
+			// As step does, which costs more than a short key.
+			if it.pos >= len(it.js) {
+				break
+			}
+			if vm.X_Py_CheckVisit(ts) {
+				return vm.NULL, errInternal
+			}
+			m := &it.js[it.pos]
+			it.pos++
+			*it.jsonKey = jiter.StrValue(m.Key)
+			item.key, item.value = jsonKeyInput(it.jsonKey), jsonInput(&m.Value)
+			isLast = it.partial && it.pos == len(it.js)
+		} else if item, isLast = it.step(ts); !item.ok && item.err == nil {
 			break
 		}
 		st.allowPartial = partialOff

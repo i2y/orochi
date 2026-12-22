@@ -133,18 +133,36 @@ func validateToVec(ts *TS, in input, seq *validatedSeq, actualLength int, fieldT
 	allowPartial := st.allowPartial
 	it.enumerateLastPartial(allowPartial)
 	for index := 0; ; index++ {
-		item, isLast := it.step(ts)
-		if item.status == iterEnd {
-			break
+		var item input
+		var isLast bool
+		if it.kind == seqJSON {
+			// As step does, which costs more than an int or a short str.
+			if index >= len(it.js) {
+				break
+			}
+			if vm.X_Py_CheckVisit(ts) {
+				return nil, errInternal
+			}
+			item, isLast = jsonInput(&it.js[index]), it.partial && index == len(it.js)-1
+		} else {
+			next, last := it.step(ts)
+			if next.status == iterEnd {
+				break
+			}
+			if next.status != iterItem {
+				st.allowPartial = partialOff
+				if last {
+					st.allowPartial = allowPartial
+				}
+				return nil, next.stepError(ts, in, index)
+			}
+			item, isLast = next.in, last
 		}
 		st.allowPartial = partialOff
 		if isLast {
 			st.allowPartial = allowPartial
 		}
-		if item.status != iterItem {
-			return nil, item.stepError(ts, in, index)
-		}
-		validated, err := v.validate(ts, item.in, st)
+		validated, err := v.validate(ts, item, st)
 		switch {
 		case err == nil:
 			if err := check.incr(); err != nil {
