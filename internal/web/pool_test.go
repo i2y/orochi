@@ -1,0 +1,253 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/i2y/orochi/internal/vm"
+)
+
+// fake is what a test pool runs: servers without interpreters, which end
+// when they are told to, or when the test ends them.
+type fake struct {
+	mu     sync.Mutex
+	starts int
+	log    []string
+	closed atomic.Int32
+	// startErr is the error of the start with that number, from 0.
+	startErr map[int]error
+	slow     bool // Serve ends only by the end of its context
+}
+
+type fakeServer struct {
+	stop chan bool
+	end  chan error
+}
+
+func (f *fake) config(n int) Config {
+	return Config{
+		Name:         "test",
+		Interpreters: n,
+		Init:         func(w *Worker) { w.Data = &fakeServer{stop: make(chan bool, 10), end: make(chan error, 1)} },
+		New: func() (*Interp, error) {
+			var ctx context.Context
+			return &Interp{
+				Main: func(c context.Context, fn func(ts *vm.ThreadState) error) error {
+					ctx = c
+					err := fn(nil)
+					if f.slow {
+						<-ctx.Done()
+					}
+					return err
+				},
+				Close: func() error { f.closed.Add(1); return nil },
+			}, nil
+		},
+		Serve: func(_ *vm.ThreadState, w *Worker) error {
+			f.mu.Lock()
+			start := f.starts
+			f.starts++
+			f.mu.Unlock()
+			if err := f.startErr[start]; err != nil {
+				return err
+			}
+			w.Ready()
+			s := w.Data.(*fakeServer)
+			for {
+				select {
+				case force := <-s.stop:
+					for !force && w.Running() > 0 {
+						select {
+						case force = <-s.stop:
+						case <-time.After(time.Millisecond):
+						}
+					}
+					return nil
+				case err := <-s.end:
+					return err
+				}
+			}
+		},
+		Stop: func(w *Worker, force bool) { w.Data.(*fakeServer).stop <- force },
+		Logf: func(format string, args ...any) {
+			f.mu.Lock()
+			f.log = append(f.log, fmt.Sprintf(format, args...))
+			f.mu.Unlock()
+		},
+	}
+}
+
+func startPool(t *testing.T, cfg Config) *Pool {
+	t.Helper()
+	p, err := Start(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Shutdown(context.Background()) })
+	return p
+}
+
+func acquire(t *testing.T, p *Pool) *Worker {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	w, err := p.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func TestPoolLeastBusy(t *testing.T) {
+	f := new(fake)
+	p := startPool(t, f.config(3))
+	var got []*Worker
+	for range 9 {
+		got = append(got, acquire(t, p))
+	}
+	for _, w := range got {
+		if w.Running() != 3 {
+			t.Errorf("worker %d runs %d of 9 requests", w.Slot, w.Running())
+		}
+	}
+	free := got[4]
+	for _, w := range got {
+		if w == free {
+			w.Release()
+		}
+	}
+	for range 3 {
+		if w := acquire(t, p); w != free {
+			t.Errorf("got worker %d, want %d, which has the fewest requests", w.Slot, free.Slot)
+		}
+	}
+	for _, w := range got {
+		w.Release()
+	}
+}
+
+func TestPoolMaxRequests(t *testing.T) {
+	f := new(fake)
+	cfg := f.config(2)
+	cfg.MaxRequests = 2
+	p := startPool(t, cfg)
+	var held []*Worker
+	for range 4 {
+		held = append(held, acquire(t, p))
+	}
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := p.Acquire(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a fifth request: %v", err)
+	}
+	next := make(chan *Worker)
+	go func() {
+		w, _ := p.Acquire(context.Background())
+		next <- w
+	}()
+	select {
+	case <-next:
+		t.Fatal("a fifth request runs")
+	case <-time.After(20 * time.Millisecond):
+	}
+	held[0].Release()
+	if w := <-next; w != held[0] {
+		t.Error("the waiting request did not get the worker that became free")
+	}
+	for _, w := range append(held[1:], held[0]) {
+		w.Release()
+	}
+}
+
+func TestPoolStartFails(t *testing.T) {
+	f := &fake{startErr: map[int]error{1: errors.New("no application")}}
+	if _, err := Start(context.Background(), f.config(3)); err == nil || err.Error() != "no application" {
+		t.Errorf("got %v", err)
+	}
+	if n := f.closed.Load(); n != 3 {
+		t.Errorf("%d of 3 interpreters were closed", n)
+	}
+}
+
+func TestPoolReplaces(t *testing.T) {
+	f := &fake{startErr: map[int]error{2: errors.New("not yet")}}
+	p := startPool(t, f.config(1))
+	w := acquire(t, p)
+	w.Data.(*fakeServer).end <- errors.New("broken")
+	<-w.Dead()
+	other := acquire(t, p) // waits for the new one
+	if other == w {
+		t.Error("got the worker that has ended")
+	}
+	other.Data.(*fakeServer).end <- nil
+	other = acquire(t, p) // after a start that fails
+	other.Release()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	log := strings.Join(f.log, "\n")
+	want := "test: interpreter 0 ended: broken; a new one starts\n" +
+		"test: interpreter 0 ended: its event loop stopped; a new one starts\n" +
+		"test: interpreter 0 ended: not yet; a new one starts"
+	if log != want {
+		t.Errorf("log:\n%s\nwant:\n%s", log, want)
+	}
+}
+
+func TestPoolShutdown(t *testing.T) {
+	f := new(fake)
+	cfg := f.config(2)
+	cfg.MaxRequests = 1
+	p := startPool(t, cfg)
+	a, _ := acquire(t, p), acquire(t, p)
+	waiting := make(chan error)
+	go func() {
+		_, err := p.Acquire(context.Background())
+		waiting <- err
+	}()
+	time.Sleep(10 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		a.Release()
+	}()
+	if err := p.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("with a request that does not end: %v", err)
+	}
+	if err := <-waiting; err != ErrClosed {
+		t.Errorf("a request that waited: %v", err)
+	}
+	if _, err := p.Acquire(context.Background()); err != ErrClosed {
+		t.Errorf("a request after the shutdown: %v", err)
+	}
+	if n := f.closed.Load(); n != 2 {
+		t.Errorf("%d of 2 interpreters were closed", n)
+	}
+	if err := p.Shutdown(context.Background()); err != nil {
+		t.Errorf("a second shutdown: %v", err)
+	}
+}
+
+// TestPoolShutdownInterrupts ends a server that does not hear.
+func TestPoolShutdownInterrupts(t *testing.T) {
+	f := &fake{slow: true}
+	p, err := Start(context.Background(), f.config(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	if err := p.Shutdown(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if d := time.Since(start); d < 900*time.Millisecond || d > 4*time.Second {
+		t.Errorf("it took %v, want a second", d)
+	}
+}
