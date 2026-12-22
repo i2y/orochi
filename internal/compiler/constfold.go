@@ -12,10 +12,8 @@
 // orochi: C evaluates the operations with the objects of the interpreter.
 // The compiler also runs without one (compileall in goroutines, compiled
 // programs), so evalConstBinop and evalConstUnaryop work on the constants.
-// They leave the few operations unfolded that need the C library's complex
-// functions or special cases (complex powers but by a small integer, complex
-// numbers with an infinite or NaN part); those run when the code does, with
-// the same result.
+// They leave complex powers unfolded but those of a small integer exponent;
+// those run when the code does, with the same result.
 
 package compiler
 
@@ -26,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/complexarith"
 	"github.com/i2y/orochi/internal/coremath"
 	"github.com/i2y/orochi/internal/gutf8"
 )
@@ -242,7 +241,7 @@ func frozensetConst(items []bytecode.Const) bytecode.Const {
 	seen := make(map[string]bool, len(items))
 	out := make([]bytecode.Const, 0, len(items))
 	for _, it := range items {
-		if key := constKey(it); !seen[key] {
+		if key := constKey(it); !seen[key] || hasNaN(it) {
 			seen[key] = true
 			out = append(out, it)
 		}
@@ -767,105 +766,72 @@ func constFloatPow(iv, iw float64) (c bytecode.Const, ok bool) {
 	return floatConst(ix), true
 }
 
+// constComplexBinop is complex_add, complex_sub, complex_mul, complex_div
+// and complex_pow, of a complex and a complex or a real number.
 func constComplexBinop(left bytecode.Const, op bytecode.Op, right bytecode.Const) (c bytecode.Const, ok bool) {
-	finite := func(x float64) bool { return !math.IsInf(x, 0) && !math.IsNaN(x) }
-	parts := func(x bytecode.Const) (re, im float64, isComplex, ok bool) {
+	parts := func(x bytecode.Const) (z complexarith.Complex, isComplex, ok bool) {
 		if x.Kind == bytecode.ConstComplex {
-			return x.Float, x.Imag, true, finite(x.Float) && finite(x.Imag)
+			return complexarith.Complex{Real: x.Float, Imag: x.Imag}, true, true
 		}
-		re, ok = constAsDouble(x)
-		return re, 0, false, ok && finite(re)
+		z.Real, ok = constAsDouble(x)
+		return z, false, ok
 	}
-	ar, ai, ac, ok1 := parts(left)
-	br, bi, bc, ok2 := parts(right)
+	a, ac, ok1 := parts(left)
+	b, bc, ok2 := parts(right)
 	if !ok1 || !ok2 {
 		return c, false
 	}
-	var r, i float64
+	var r complexarith.Complex
+	ok = true
 	switch op {
 	case bytecode.OpAdd:
-		r, i = ar+br, ai+bi
+		r = complexarith.Complex{Real: a.Real + b.Real, Imag: a.Imag + b.Imag}
 		if !ac { // _Py_rc_sum
-			i = bi
+			r.Imag = b.Imag
 		} else if !bc { // _Py_cr_sum
-			i = ai
+			r.Imag = a.Imag
 		}
 	case bytecode.OpSubtract:
-		r, i = ar-br, ai-bi
+		r = complexarith.Complex{Real: a.Real - b.Real, Imag: a.Imag - b.Imag}
 		if !ac { // _Py_rc_diff
-			i = -bi
+			r.Imag = -b.Imag
 		} else if !bc { // _Py_cr_diff
-			i = ai
+			r.Imag = a.Imag
 		}
 	case bytecode.OpMultiply:
 		switch {
 		case !ac: // _Py_rc_prod
-			r, i = br*ar, bi*ar
+			r = complexarith.Complex{Real: b.Real * a.Real, Imag: b.Imag * a.Real}
 		case !bc: // _Py_cr_prod
-			r, i = ar*br, ai*br
-		default: // _Py_c_prod
-			p, q, s, t := float64(ar*br), float64(ai*bi), float64(ar*bi), float64(ai*br)
-			r, i = p-q, s+t
+			r = complexarith.Complex{Real: a.Real * b.Real, Imag: a.Imag * b.Real}
+		default:
+			r = complexarith.Prod(a, b)
 		}
 	case bytecode.OpTrueDivide:
 		switch {
-		case br == 0 && bi == 0: // ZeroDivisionError
-			return c, false
-		case !bc: // _Py_cr_quot
-			r, i = ar/br, ai/br
-		case math.Abs(br) >= math.Abs(bi):
-			ratio := bi / br
-			denom := br + bi*ratio
-			if ac { // _Py_c_quot
-				r, i = (ar+ai*ratio)/denom, (ai-ar*ratio)/denom
-			} else { // _Py_rc_quot
-				r, i = ar/denom, (-ar*ratio)/denom
-			}
-		default:
-			ratio := br / bi
-			denom := br*ratio + bi
-			if ac {
-				r, i = (ar*ratio+ai)/denom, (ai*ratio-ar)/denom
-			} else {
-				r, i = (ar*ratio)/denom, (-ar)/denom
-			}
+		case bc && ac:
+			r, ok = complexarith.Quot(a, b)
+		case bc:
+			r, ok = complexarith.RealQuot(a.Real, b)
+		case b.Real == 0:
+			ok = false
+		default: // _Py_cr_quot
+			r = complexarith.Complex{Real: a.Real / b.Real, Imag: a.Imag / b.Real}
 		}
 	case bytecode.OpPower:
-		// complex_pow: c_powi, for a small integer exponent
-		if bi != 0 || br != math.Floor(br) || math.Abs(br) > 100 {
-			return c, false
+		// Check whether the exponent has a small integer value, and if so use
+		// a faster and more accurate algorithm.
+		if b.Imag != 0 || b.Real != math.Floor(b.Real) || math.Abs(b.Real) > 100 {
+			return c, false // _Py_c_pow
 		}
-		x := bytecode.Const{Kind: bytecode.ConstComplex, Float: ar, Imag: ai}
-		p := bytecode.Const{Kind: bytecode.ConstComplex, Float: 1}
-		for n, mask := int(math.Abs(br)), 1; n >= mask; mask <<= 1 { // c_powu
-			ok = true
-			if n&mask != 0 {
-				p, ok = constComplexBinop(p, bytecode.OpMultiply, x)
-			}
-			if ok && n >= mask<<1 {
-				x, ok = constComplexBinop(x, bytecode.OpMultiply, x)
-			}
-			if !ok {
-				return c, false
-			}
+		r, ok = complexarith.Powi(a, int64(b.Real))
+		if math.IsInf(r.Real, 0) || math.IsInf(r.Imag, 0) {
+			ok = false // OverflowError
 		}
-		if br <= 0 {
-			p, ok = constComplexBinop(bytecode.Const{Kind: bytecode.ConstComplex, Float: 1}, bytecode.OpTrueDivide, p)
-			if !ok {
-				return c, false
-			}
-		}
-		if !finite(p.Float) || !finite(p.Imag) { // OverflowError
-			return c, false
-		}
-		return p, true
 	default:
-		return c, false
+		ok = false
 	}
-	if math.IsNaN(r) || math.IsNaN(i) {
-		return c, false
-	}
-	return bytecode.Const{Kind: bytecode.ConstComplex, Float: r, Imag: i}, true
+	return bytecode.Const{Kind: bytecode.ConstComplex, Float: r.Real, Imag: r.Imag}, ok
 }
 
 // constGetItem is PyObject_GetItem of a str, bytes or tuple with an int or

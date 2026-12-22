@@ -19,6 +19,8 @@ package vm
 
 import (
 	"math"
+
+	"github.com/i2y/orochi/internal/complexarith"
 )
 
 // Py_complex is a complex number as two C doubles.
@@ -100,70 +102,8 @@ func _Py_c_neg(a Py_complex) Py_complex {
 }
 
 func _Py_c_prod(z, w Py_complex) Py_complex {
-	a, b, c, d := z.real, z.imag, w.real, w.imag
-	ac, bd, ad, bc := float64(a*c), float64(b*d), float64(a*d), float64(b*c)
-	r := Py_complex{ac - bd, ad + bc}
-
-	// Recover infinities that computed as nan+nanj. See e.g. the C11,
-	// Annex G.5.1, routine _Cmultd().
-	if math.IsNaN(r.real) && math.IsNaN(r.imag) {
-		recalc := false
-
-		if math.IsInf(a, 0) || math.IsInf(b, 0) { // z is infinite
-			// "Box" the infinity and change nans in the other factor to 0
-			a = math.Copysign(boxInf(a), a)
-			b = math.Copysign(boxInf(b), b)
-			if math.IsNaN(c) {
-				c = math.Copysign(0.0, c)
-			}
-			if math.IsNaN(d) {
-				d = math.Copysign(0.0, d)
-			}
-			recalc = true
-		}
-		if math.IsInf(c, 0) || math.IsInf(d, 0) { // w is infinite
-			// "Box" the infinity and change nans in the other factor to 0
-			c = math.Copysign(boxInf(c), c)
-			d = math.Copysign(boxInf(d), d)
-			if math.IsNaN(a) {
-				a = math.Copysign(0.0, a)
-			}
-			if math.IsNaN(b) {
-				b = math.Copysign(0.0, b)
-			}
-			recalc = true
-		}
-		if !recalc && (math.IsInf(ac, 0) || math.IsInf(bd, 0) || math.IsInf(ad, 0) || math.IsInf(bc, 0)) {
-			// Recover infinities from overflow by changing nans to 0
-			if math.IsNaN(a) {
-				a = math.Copysign(0.0, a)
-			}
-			if math.IsNaN(b) {
-				b = math.Copysign(0.0, b)
-			}
-			if math.IsNaN(c) {
-				c = math.Copysign(0.0, c)
-			}
-			if math.IsNaN(d) {
-				d = math.Copysign(0.0, d)
-			}
-			recalc = true
-		}
-		if recalc {
-			r.real = math.Inf(1) * (a*c - b*d)
-			r.imag = math.Inf(1) * (a*d + b*c)
-		}
-	}
-
-	return r
-}
-
-// boxInf is C's "isinf(x) ? 1.0 : 0.0".
-func boxInf(x float64) float64 {
-	if math.IsInf(x, 0) {
-		return 1.0
-	}
-	return 0.0
+	r := complexarith.Prod(complexarith.Complex{Real: z.real, Imag: z.imag}, complexarith.Complex{Real: w.real, Imag: w.imag})
+	return Py_complex{r.Real, r.Imag}
 }
 
 func _Py_cr_prod(a Py_complex, b float64) Py_complex {
@@ -178,76 +118,16 @@ func _Py_rc_prod(a float64, b Py_complex) Py_complex {
 }
 
 // _Py_c_quot is a / b; errno is EDOM on a division by zero.
-func _Py_c_quot(a, b Py_complex) (r Py_complex, errno int) {
-	// This was the original algorithm. It's grossly prone to spurious
-	// overflow and underflow errors. It also merrily divides by 0 despite
-	// checking for that(!). The code still serves a doc purpose here, as
-	// the algorithm following is a simple by-cases transformation of this
-	// one:
-	//
-	// Py_complex r;
-	// double d = b.real*b.real + b.imag*b.imag;
-	// if (d == 0.)
-	//     errno = EDOM;
-	// r.real = (a.real*b.real + a.imag*b.imag)/d;
-	// r.imag = (a.imag*b.real - a.real*b.imag)/d;
-	// return r;
+func _Py_c_quot(a, b Py_complex) (Py_complex, int) {
+	r, ok := complexarith.Quot(complexarith.Complex{Real: a.real, Imag: a.imag}, complexarith.Complex{Real: b.real, Imag: b.imag})
+	return Py_complex{r.Real, r.Imag}, quotErrno(ok)
+}
 
-	// This algorithm is better, and is pretty obvious: first divide the
-	// numerators and denominator by whichever of {b.real, b.imag} has
-	// larger magnitude. The earliest reference I found was to CACM
-	// Algorithm 116 (Complex Division, Robert L. Smith, Stanford
-	// University).
-	abs_breal := b.real
-	if b.real < 0 {
-		abs_breal = -b.real
+func quotErrno(ok bool) int {
+	if ok {
+		return 0
 	}
-	abs_bimag := b.imag
-	if b.imag < 0 {
-		abs_bimag = -b.imag
-	}
-
-	if abs_breal >= abs_bimag {
-		// divide tops and bottom by b.real
-		if abs_breal == 0.0 {
-			errno = EDOM
-			r.real, r.imag = 0.0, 0.0
-		} else {
-			ratio := b.imag / b.real
-			denom := b.real + b.imag*ratio
-			r.real = (a.real + a.imag*ratio) / denom
-			r.imag = (a.imag - a.real*ratio) / denom
-		}
-	} else if abs_bimag >= abs_breal {
-		// divide tops and bottom by b.imag
-		ratio := b.real / b.imag
-		denom := b.real*ratio + b.imag
-		r.real = (a.real*ratio + a.imag) / denom
-		r.imag = (a.imag*ratio - a.real) / denom
-	} else {
-		// At least one of b.real or b.imag is a NaN
-		r.real, r.imag = Py_NAN, Py_NAN
-	}
-
-	// Recover infinities and zeros that computed as nan+nanj. See e.g.
-	// the C11, Annex G.5.2, routine _Cdivd().
-	if math.IsNaN(r.real) && math.IsNaN(r.imag) {
-		if (math.IsInf(a.real, 0) || math.IsInf(a.imag, 0)) &&
-			isfinite(b.real) && isfinite(b.imag) {
-			x := math.Copysign(boxInf(a.real), a.real)
-			y := math.Copysign(boxInf(a.imag), a.imag)
-			r.real = math.Inf(1) * (x*b.real + y*b.imag)
-			r.imag = math.Inf(1) * (y*b.real - x*b.imag)
-		} else if (math.IsInf(abs_breal, 0) || math.IsInf(abs_bimag, 0)) &&
-			isfinite(a.real) && isfinite(a.imag) {
-			x := math.Copysign(boxInf(b.real), b.real)
-			y := math.Copysign(boxInf(b.imag), b.imag)
-			r.real = 0.0 * (a.real*x + a.imag*y)
-			r.imag = 0.0 * (a.imag*x - a.real*y)
-		}
-	}
-
-	return r, errno
+	return EDOM
 }
 
 // isfinite is C's isfinite(x).
@@ -269,44 +149,9 @@ func _Py_cr_quot(a Py_complex, b float64) (Py_complex, int) {
 
 // _Py_rc_quot is an equivalent of _Py_c_quot() function, when 1st argument
 // is real.
-func _Py_rc_quot(a float64, b Py_complex) (r Py_complex, errno int) {
-	abs_breal := b.real
-	if b.real < 0 {
-		abs_breal = -b.real
-	}
-	abs_bimag := b.imag
-	if b.imag < 0 {
-		abs_bimag = -b.imag
-	}
-
-	if abs_breal >= abs_bimag {
-		if abs_breal == 0.0 {
-			errno = EDOM
-			r.real, r.imag = 0.0, 0.0
-		} else {
-			ratio := b.imag / b.real
-			denom := b.real + b.imag*ratio
-			r.real = a / denom
-			r.imag = (-a * ratio) / denom
-		}
-	} else if abs_bimag >= abs_breal {
-		ratio := b.real / b.imag
-		denom := b.real*ratio + b.imag
-		r.real = (a * ratio) / denom
-		r.imag = (-a) / denom
-	} else {
-		r.real, r.imag = Py_NAN, Py_NAN
-	}
-
-	if math.IsNaN(r.real) && math.IsNaN(r.imag) && isfinite(a) &&
-		(math.IsInf(abs_breal, 0) || math.IsInf(abs_bimag, 0)) {
-		x := math.Copysign(boxInf(b.real), b.real)
-		y := math.Copysign(boxInf(b.imag), b.imag)
-		r.real = 0.0 * (a * x)
-		r.imag = 0.0 * (-a * y)
-	}
-
-	return r, errno
+func _Py_rc_quot(a float64, b Py_complex) (Py_complex, int) {
+	r, ok := complexarith.RealQuot(a, complexarith.Complex{Real: b.real, Imag: b.imag})
+	return Py_complex{r.Real, r.Imag}, quotErrno(ok)
 }
 
 // _Py_c_pow is a ** b; errno is EDOM for zero to a negative or complex
@@ -338,25 +183,9 @@ func _Py_c_pow(a, b Py_complex) (r Py_complex, errno int) {
 	return r, errno
 }
 
-func c_powu(x Py_complex, n int64) Py_complex {
-	var mask int64 = 1
-	r := c_1
-	p := x
-	for mask > 0 && n >= mask {
-		if n&mask != 0 {
-			r = _Py_c_prod(r, p)
-		}
-		mask <<= 1
-		p = _Py_c_prod(p, p)
-	}
-	return r
-}
-
 func c_powi(x Py_complex, n int64) (Py_complex, int) {
-	if n > 0 {
-		return c_powu(x, n), 0
-	}
-	return _Py_c_quot(c_1, c_powu(x, -n))
+	r, ok := complexarith.Powi(complexarith.Complex{Real: x.real, Imag: x.imag}, n)
+	return Py_complex{r.Real, r.Imag}, quotErrno(ok)
 }
 
 // _Py_c_abs is abs(z); errno is ERANGE on overflow, otherwise 0.

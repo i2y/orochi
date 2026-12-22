@@ -47,7 +47,8 @@ for op in '+', '-', '*', '/', '//', '%', '**', '<<', '>>', '&', '|', '^':
 // TestConstfoldComplex folds the operations of complex constants.
 func TestConstfoldComplex(t *testing.T) {
 	checkSameAsCPython(t, constfoldShow+`
-values = ['1j', '0j', '(-0j)', '(1+2j)', '(-1.5-0.5j)', '(1e200+1j)', '(3e-200j)']
+values = ['1j', '0j', '(-0j)', '(1+2j)', '(-1.5-0.5j)', '(1e200+1j)', '(3e-200j)',
+          '1e999j', '((1e999-1e999)*1j)', '(-1e999+1e999j)', '(1e999+0j)']
 others = ['0', '2', '(-3)', '1.5', '(-0.0)', 'True', '10**400', "'a'", 'None']
 for op in '+', '-', '*', '/', '//', '%', '@':
     for a in values:
@@ -56,8 +57,6 @@ for op in '+', '-', '*', '/', '//', '%', '@':
             result(f'{b} {op} {a}')
 for a in values:
     for n in 0, 1, 2, 3, 5, 10, 99, 100, -1, -2, -7, -100:
-        if n < -1 and '1e200' in a:
-            continue # the powers that c_powi divides by are infinite: not folded
         result(f'{a} ** ({n})')
         result(f'{a} ** ({n}.0)')
         result(f'{a} ** ({n}+0j)')
@@ -100,7 +99,7 @@ func TestConstfoldDisplays(t *testing.T) {
 	checkSameAsCPython(t, constfoldShow+`
 elements = ['', '1,', '1, 2', '1, 2, 3', '1, "a", None', '1, 1.0, True', '1, x', '(1, 2), 3', '1+1, 2, -1', '300, 300.0, 301',
             '1, 2, *(3, 4)', '*(), 1, 2, 3', ', '.join(map(str, range(300, 330))), ', '.join(map(str, range(300, 331))), '0.0, -0.0, 0j, -0j',
-            '"a", b"a", ...', '[1], 2, 3', '(1, 2, (3, (4, 5)))']
+            '"a", b"a", ...', '[1], 2, 3', '(1e999-1e999)*1j, (1e999-1e999)*2j, 1.5', '(1, 2, (3, (4, 5)))']
 for e in elements:
     for form in ('y in ({})', 'y not in [{}]', 'y in {{{}}}', '[{}]', '{{{}}}', '({})', 'f(({}))', 'f(*({}))', '[k for k in ({})]', '[k for k in [{}]]',
                 '[k for k in {{{}}}]', 'f(k for k in [{}])', '({})[0]', '[{}][0]', 'lambda a=({}): 0'):
