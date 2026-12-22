@@ -712,8 +712,16 @@ func TestChildToolContext(t *testing.T) {
 		<-ctx.Done()
 		ended <- ctx.Err()
 		return "", ctx.Err()
+	}}, {Name: "began", Call: func(ctx context.Context, args string) (string, error) {
+		select { // until a call of wait runs
+		case <-started:
+			return "", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}}}
-	e := newChildExecutor(t, ExecOptions{Tools: tools, Limits: Limits{Timeout: 500 * time.Millisecond}, CancelGrace: 200 * time.Millisecond})
+	// The time limit is long enough for the call to begin on a busy machine.
+	e := newChildExecutor(t, ExecOptions{Tools: tools, Limits: Limits{Timeout: 2 * time.Second}, CancelGrace: 200 * time.Millisecond})
 	res := execute(t, e, "import tools\ntools.wait()")
 	if res.Stop != StopTime && res.Stop != StopException || res.SessionLost {
 		t.Errorf("%s", resultJSON(res))
@@ -728,9 +736,10 @@ func TestChildToolContext(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("the call of the tool was not cancelled")
 	}
-	// A thread's call that is still running when the Execute ends.
-	execute(t, e, "import threading\nth = threading.Thread(target=tools.wait, daemon=True)\nth.start()")
-	<-started
+	// A thread's call that is still running when the Execute ends: the code
+	// waits until it runs, as a call that comes after the end is refused.
+	res = execute(t, e, "import threading\nth = threading.Thread(target=tools.wait, daemon=True)\nth.start()\ntools.began()")
+	checkStop(t, res, StopFinished, "")
 	select {
 	case <-ended:
 	case <-time.After(5 * time.Second):
