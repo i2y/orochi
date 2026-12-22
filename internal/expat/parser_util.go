@@ -218,6 +218,7 @@ func (p *Parser) reportProcessingInstruction(enc *encoding, data []byte, start, 
 	}
 	d = normalizeLinesResult(d)
 	p.processingInstructionHandler(p.handlerArg, target, d)
+	p.tempPool.clear()
 	return true
 }
 
@@ -234,6 +235,7 @@ func (p *Parser) reportComment(enc *encoding, data []byte, start, end int) bool 
 	}
 	d = normalizeLinesResult(d)
 	p.commentHandler(p.handlerArg, d)
+	p.tempPool.clear()
 	return true
 }
 
@@ -301,4 +303,20 @@ func processEntity(p *Parser, ent *entity, betweenDecl bool, typ entityType) XML
 		p.reenter = true
 	}
 	return XML_ERROR_NONE
+}
+
+// callExternalEntityRefHandler calls the external entity reference handler
+// and releases the memory of the parsers that it made; it returns the
+// handler's status.
+func (p *Parser) callExternalEntityRefHandler(context, base, systemID, publicID xmlString) int {
+	outer := p.entityParsers
+	p.entityParsers = nil
+	p.inEntityRefHandler++
+	status := p.externalEntityRefHandler(p.externalEntityRefHandlerArg, context, base, systemID, publicID)
+	p.inEntityRefHandler--
+	for _, parser := range p.entityParsers {
+		parser.releaseAllocs()
+	}
+	p.entityParsers = outer
+	return status
 }

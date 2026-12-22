@@ -185,7 +185,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 			if p.startDoctypeDeclHandler != nil {
 				p.startDoctypeDeclHandler(p.handlerArg, p.doctypeName, p.doctypeSysid, p.doctypePubid, 1)
 				p.doctypeName = nil
-				p.tempPool.discard()
+				p.tempPool.clear()
 				handleDefault = false
 			}
 
@@ -246,7 +246,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 			}
 			if p.doctypeName != nil {
 				p.startDoctypeDeclHandler(p.handlerArg, p.doctypeName, p.doctypeSysid, p.doctypePubid, 0)
-				p.tempPool.discard()
+				p.tempPool.clear()
 				handleDefault = false
 			}
 			// doctypeSysid non-NULL indicates an external subset even without handler
@@ -262,7 +262,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 						ent.base = p.curBase
 					}
 					dtd.paramEntityRead = false
-					if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, nil, ent.base, ent.systemID, ent.publicID) == 0 {
+					if p.callExternalEntityRefHandler(nil, ent.base, ent.systemID, ent.publicID) == 0 {
 						return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING
 					}
 					if dtd.paramEntityRead {
@@ -294,7 +294,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					}
 					ent.base = p.curBase
 					dtd.paramEntityRead = false
-					if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, nil, ent.base, ent.systemID, ent.publicID) == 0 {
+					if p.callExternalEntityRefHandler(nil, ent.base, ent.systemID, ent.publicID) == 0 {
 						return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING
 					}
 					if dtd.paramEntityRead {
@@ -405,7 +405,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					handleDefault = false
 				}
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 
 		case XML_ROLE_DEFAULT_ATTRIBUTE_VALUE, XML_ROLE_FIXED_ATTRIBUTE_VALUE:
 			if dtd.keepProcessing {
@@ -431,7 +431,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 						isreq = 1
 					}
 					p.attlistDeclHandler(p.handlerArg, p.declElementType.name, p.declAttributeID.name, p.declAttributeType, attVal, isreq)
-					p.tempPool.discard()
+					p.tempPool.clear()
 					handleDefault = false
 				}
 			}
@@ -557,7 +557,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					return next, XML_ERROR_NO_MEMORY
 				}
 				if existed {
-					dtd.pool.discard()
+					dtd.pool.undoFinish()
 					p.declEntity = nil
 				} else {
 					dtd.pool.finish()
@@ -613,7 +613,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				p.notationDeclHandler(p.handlerArg, p.declNotationName, p.curBase, systemID, p.declNotationPublicID)
 				handleDefault = false
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 
 		case XML_ROLE_NOTATION_NO_SYSTEM_ID:
 			if p.declNotationPublicID != nil && p.notationDeclHandler != nil {
@@ -621,7 +621,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				p.notationDeclHandler(p.handlerArg, p.declNotationName, p.curBase, nil, p.declNotationPublicID)
 				handleDefault = false
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 
 		case XML_ROLE_ERROR:
 			switch tok {
@@ -714,7 +714,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					return next, XML_ERROR_NO_MEMORY
 				}
 				ent := dtd.paramEntities[xkey(name)]
-				dtd.pool.discard()
+				dtd.pool.undoFinish()
 				// first, determine if a check for an existing declaration is needed;
 				// if yes, check that the entity exists, and that it is internal,
 				// otherwise call the skipped entity handler
@@ -749,7 +749,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					dtd.paramEntityRead = false
 					ent.open = true
 					entityTrackingOnOpen(p, ent)
-					if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, nil, ent.base, ent.systemID, ent.publicID) == 0 {
+					if p.callExternalEntityRefHandler(nil, ent.base, ent.systemID, ent.publicID) == 0 {
 						entityTrackingOnClose(p, ent)
 						ent.open = false
 						return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING

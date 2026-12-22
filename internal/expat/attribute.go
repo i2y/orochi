@@ -73,7 +73,11 @@
 
 package expat
 
-import "strings"
+import (
+	"bytes"
+	"hash/maphash"
+	"strings"
+)
 
 func lookupPrefix(p *Parser, name xmlString) *prefixT {
 	if name == nil {
@@ -82,6 +86,9 @@ func lookupPrefix(p *Parser, name xmlString) *prefixT {
 	key := xkey(name)
 	if pre := p.dtd.prefixes[key]; pre != nil {
 		return pre
+	}
+	if !p.dtd.owner.trackAlloc(prefixAllocSize + mallocHeader) {
+		return nil
 	}
 	pre := &prefixT{name: xdup(name)}
 	p.dtd.prefixes[key] = pre
@@ -106,7 +113,11 @@ func getAttributeID(p *Parser, enc *encoding, data []byte, start, end int) *attr
 	}
 	key := xkey(name)
 	if id := p.dtd.attributeIDs[key]; id != nil {
+		p.dtd.pool.undoFinish()
 		return id
+	}
+	if !p.dtd.owner.trackAlloc(attributeIDAllocSize + mallocHeader) {
+		return nil
 	}
 	id := &attributeID{name: xdup(name)}
 	p.dtd.attributeIDs[key] = id
@@ -176,21 +187,23 @@ func (p *Parser) addBinding(prefix *prefixT, attID *attributeID, uri xmlString, 
 	var b *binding
 	if p.freeBindingList != nil {
 		b = p.freeBindingList
+		if l > b.uriAlloc {
+			if !p.trackAlloc(l + expandSpare - b.uriAlloc) {
+				return XML_ERROR_NO_MEMORY
+			}
+			b.uriAlloc = l + expandSpare
+			b.uri = make([]byte, l, b.uriAlloc)
+		}
 		p.freeBindingList = b.nextTagBinding
 	} else {
-		if !p.trackAlloc(48 + l + 24) {
+		if !p.trackAlloc(bindingAllocSize + l + expandSpare + 2*mallocHeader) {
 			return XML_ERROR_NO_MEMORY
 		}
-		b = &binding{}
+		b = &binding{uri: make([]byte, l, l+expandSpare), uriAlloc: l + expandSpare}
 	}
-	if cap(b.uri) < l {
-		b.uri = make([]byte, l, l+24)
-	} else {
-		b.uri = b.uri[:l]
-	}
+	b.uri = b.uri[:l]
 	copy(b.uri, uri)
 	b.uriLen = l
-	b.uriAlloc = cap(b.uri)
 	if p.namespaceSeparator != 0 {
 		b.uri[l-1] = p.namespaceSeparator
 	}
@@ -328,9 +341,14 @@ func (p *Parser) appendAttributeValue(enc *encoding, isCdata bool, data []byte, 
 				return next, XML_ERROR_NO_MEMORY
 			}
 			ent := dtd.generalEntities[xkey(name)]
+			p.temp2Pool.undoFinish()
+			// First, determine if a check for an existing declaration is needed;
+			// if yes, check that the entity exists, and that it is internal.
 			checkEntityDecl := false
 			if pool == &dtd.pool {
-				if dtd.standalone {
+				if !p.prologState.documentEntity {
+					checkEntityDecl = false
+				} else if dtd.standalone {
 					checkEntityDecl = p.openInternalEntities == nil
 				} else {
 					checkEntityDecl = !dtd.hasParamEntityRefs
@@ -387,8 +405,8 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 	dtd := p.dtd
 	elementType := dtd.elementTypes[xkey(tagNamePtr.str)]
 	if elementType == nil {
-		name := xdup(tagNamePtr.str)
-		if name == nil {
+		name := dtd.pool.copyString(tagNamePtr.str)
+		if name == nil || !dtd.owner.trackAlloc(elementTypeAllocSize+mallocHeader) {
 			return XML_ERROR_NO_MEMORY
 		}
 		et := newElementType(name)
@@ -401,8 +419,10 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 	nDefaultAtts := elementType.nDefaultAtts
 	n := getAtts(enc, data, attStr, p.attsSize, p.atts)
 	if n+nDefaultAtts > p.attsSize {
+		oldAttsSize := p.attsSize
 		p.attsSize = n + nDefaultAtts + initAttsSize
-		if !p.trackAlloc(p.attsSize * 32) {
+		if !p.trackAlloc((p.attsSize - oldAttsSize) * attributeAllocSize) {
+			p.attsSize = oldAttsSize
 			return XML_ERROR_NO_MEMORY
 		}
 		p.atts = make([]xmlAttribute, p.attsSize)
@@ -440,7 +460,6 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 					}
 				}
 			}
-			p.tempPool.discard()
 			result := p.storeAttributeValue(enc, isCdata, data, curr.valuePtr, curr.valueEnd, &p.tempPool, account)
 			if result != XML_ERROR_NONE {
 				return result
@@ -511,7 +530,24 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 
 	i := 0
 	if nPrefixes != 0 {
-		seen := make(map[string]bool)
+		// C's m_nsAtts, the hash table of the expanded names.
+		if p.nsAttsPower == 0 || nPrefixes>>(p.nsAttsPower-1) != 0 {
+			oldSize := 0
+			if p.nsAttsPower != 0 {
+				oldSize = 1 << p.nsAttsPower
+			}
+			power := p.nsAttsPower
+			for nPrefixes>>power != 0 {
+				power++
+			}
+			power = max(power+1, 3)
+			if !p.trackAlloc((1<<power - oldSize) * nsAttAllocSize) {
+				return XML_ERROR_NO_MEMORY
+			}
+			p.nsAttsPower = power
+		}
+		seed := maphash.MakeSeed()
+		seen := make(map[uint64]xmlString, nPrefixes)
 		for ; i < attIndex; i += 2 {
 			s := p.appAtts[i]
 			id := dtd.attributeIDs[xkey(s)]
@@ -529,19 +565,31 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 			if b == nil {
 				return XML_ERROR_UNBOUND_PREFIX
 			}
-			full := xkey(s)
-			colon := strings.IndexByte(full, ':')
-			local := full[colon+1:]
-			expandedCore := string(b.uri[:b.uriLen]) + local
-			if seen[expandedCore] {
-				return XML_ERROR_DUPLICATE_ATTRIBUTE
+			local := s[bytes.IndexByte(s, ':')+1:]
+			if !p.tempPool.appendBytes(b.uri) || !p.tempPool.appendBytes(local) {
+				return XML_ERROR_NO_MEMORY
 			}
-			seen[expandedCore] = true
-			expanded := xmlString(expandedCore)
+			// The names in seen can have the prefix behind the name.
+			core := p.tempPool.active
+			hash := maphash.Bytes(seed, core)
+			for {
+				other, found := seen[hash]
+				if !found {
+					break
+				}
+				if bytes.HasPrefix(other, core) && (len(other) == len(core) ||
+					p.nsTriplets && p.namespaceSeparator != 0 && other[len(core)] == p.namespaceSeparator) {
+					return XML_ERROR_DUPLICATE_ATTRIBUTE
+				}
+				hash++
+			}
 			if p.nsTriplets && p.namespaceSeparator != 0 {
-				expanded = append(append(append([]byte(nil), expanded...), p.namespaceSeparator), id.prefix.name...)
+				if !p.tempPool.appendChar(p.namespaceSeparator) || !p.tempPool.appendBytes(id.prefix.name) {
+					return XML_ERROR_NO_MEMORY
+				}
 			}
-			p.appAtts[i] = xdup(expanded)
+			p.appAtts[i] = p.tempPool.finish()
+			seen[hash] = p.appAtts[i]
 			nPrefixes--
 			if nPrefixes == 0 {
 				i += 2
@@ -585,12 +633,32 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 	tagNamePtr.localPart = localPart
 	tagNamePtr.uriLen = binding.uriLen
 	tagNamePtr.prefix = binding.prefix.name
-	tagNamePtr.prefixLen = len(binding.prefix.name)
-	expanded := make([]byte, 0, binding.uriLen+len(localPart)+tagNamePtr.prefixLen+1)
-	expanded = append(expanded, binding.uri[:binding.uriLen]...)
-	expanded = append(expanded, localPart...)
+	tagNamePtr.prefixLen = 0
 	// orochi: after a NUL separator, C's string ends before the prefix.
 	if p.nsTriplets && p.namespaceSeparator != 0 && binding.prefix.name != nil {
+		tagNamePtr.prefixLen = len(binding.prefix.name) + 1
+	}
+	// The name is in the buffer of the namespace URI, which the open elements
+	// of the namespace share: the end tag writes its name again.
+	totalLen := binding.uriLen + len(localPart) + 1 + tagNamePtr.prefixLen
+	if totalLen > binding.uriAlloc {
+		if !p.trackAlloc(totalLen + expandSpare + mallocHeader) {
+			return XML_ERROR_NO_MEMORY
+		}
+		old := binding.uri[:binding.uriAlloc]
+		uri := make([]byte, totalLen+expandSpare)
+		copy(uri, binding.uri)
+		for tg := p.tagStack; tg != nil; tg = tg.parent {
+			if len(tg.name.str) != 0 && &tg.name.str[0] == &old[0] {
+				tg.name.str = uri[:len(tg.name.str)]
+			}
+		}
+		p.trackFree(binding.uriAlloc + mallocHeader)
+		binding.uri = uri[:binding.uriLen]
+		binding.uriAlloc = totalLen + expandSpare
+	}
+	expanded := append(binding.uri, localPart...)
+	if tagNamePtr.prefixLen != 0 {
 		expanded = append(expanded, p.namespaceSeparator)
 		expanded = append(expanded, binding.prefix.name...)
 	}

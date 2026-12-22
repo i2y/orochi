@@ -207,6 +207,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				return next, XML_ERROR_NO_MEMORY
 			}
 			ent := dtd.generalEntities[xkey(name)]
+			p.tempPool.undoFinish()
 			if !dtd.hasParamEntityRefs || dtd.standalone {
 				if ent == nil {
 					return next, XML_ERROR_UNDEFINED_ENTITY
@@ -246,7 +247,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				if context == nil {
 					return next, XML_ERROR_NO_MEMORY
 				}
-				if p.externalEntityRefHandler(p.externalEntityRefHandlerArg, context, ent.base, ent.systemID, ent.publicID) == 0 {
+				if p.callExternalEntityRefHandler(context, ent.base, ent.systemID, ent.publicID) == 0 {
 					return next, XML_ERROR_EXTERNAL_ENTITY_HANDLING
 				}
 				p.tempPool.discard()
@@ -260,10 +261,10 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 				tg = p.freeTagList
 				p.freeTagList = p.freeTagList.parent
 			} else {
-				if !p.trackAlloc(64) {
+				if !p.trackAlloc(tagAllocSize + initTagBufSize + 2*mallocHeader) {
 					return next, XML_ERROR_NO_MEMORY
 				}
-				tg = &tag{}
+				tg = &tag{bufSize: initTagBufSize}
 			}
 			tg.bindings = nil
 			tg.parent = p.tagStack
@@ -275,6 +276,12 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			tg.rawName = append(tg.rawName[:0], data[rawStart:rawStart+rawLen]...)
 			tg.rawNameLength = rawLen
 			p.tagLevel++
+			for tg.bufSize <= rawLen {
+				if !p.trackAlloc(tg.bufSize) {
+					return next, XML_ERROR_NO_MEMORY
+				}
+				tg.bufSize *= 2
+			}
 			tg.name.str = xmlString(convertUTF8All(enc, data, rawStart, rawStart+rawLen))
 			tg.name.strLen = len(tg.name.str)
 			result := p.storeAtts(enc, data, s, &tg.name, &tg.bindings, account)
@@ -286,7 +293,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			} else if p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 
 		case XML_TOK_EMPTY_ELEMENT_NO_ATTS, XML_TOK_EMPTY_ELEMENT_WITH_ATTS:
 			rawName := s + enc.minBytesPerChar
@@ -316,7 +323,7 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			if noElmHandlers && p.defaultHandler != nil {
 				p.reportDefault(enc, data, s, next)
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 			p.freeBindings(bindings)
 			if p.tagLevel == 0 && p.parsingStatus.parsing != XML_FINISHED {
 				if p.parsingStatus.parsing == XML_SUSPENDED || (p.parsingStatus.parsing == XML_PARSING && p.reenter) {
@@ -343,8 +350,10 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 			p.tagLevel--
 			if p.endElementHandler != nil {
 				if p.ns && tg.name.localPart != nil {
-					uri := append([]byte(nil), tg.name.str[:tg.name.uriLen]...)
-					uri = append(uri, tg.name.localPart...)
+					// localPart and prefix may have been overwritten in the
+					// namespace URI's buffer, which this name shares with
+					// the names of the elements inside.
+					uri := append(tg.name.str[:tg.name.uriLen], tg.name.localPart...)
 					if p.nsTriplets && p.namespaceSeparator != 0 && tg.name.prefix != nil {
 						uri = append(uri, p.namespaceSeparator)
 						uri = append(uri, tg.name.prefix...)

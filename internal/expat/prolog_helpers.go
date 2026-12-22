@@ -83,7 +83,7 @@ func lookupEntity(p *Parser, table *map[string]*entity, name xmlString, create b
 	if !create {
 		return nil
 	}
-	if !p.trackAlloc(64) {
+	if !p.dtd.owner.trackAlloc(entityAllocSize + mallocHeader) {
 		return nil
 	}
 	e := &entity{name: xdup(name)}
