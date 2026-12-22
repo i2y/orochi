@@ -303,12 +303,14 @@ reset 1 [] 0 (2,)
 }
 
 // TestSQLiteCloseByOtherThread checks a call whose connection another thread closes during a step of it: the call has the result, or the error of sqlite3,
-// that it would have had without that. CPython goes on with a handle that is NULL or freed.
+// that it would have had without that. In CPython the two threads wait for each other here, and without the join() the call goes on with a handle
+// that is NULL or freed.
 func TestSQLiteCloseByOtherThread(t *testing.T) {
 	stdout, stderr, status := runOrochi(`import sqlite3, threading
 def check(name, call, bad):
     con = sqlite3.connect(':memory:', check_same_thread=False)
-    con.execute('create table t(a)'); con.execute('insert into t values (1), (2)')
+    # Without a statement in the cache, which close() would finalize: that waits for the step.
+    con.executescript('create table t(a); insert into t values (1), (2)')
     def f(a):
         if a == 1: return 0
         t = threading.Thread(target=con.close); t.start(); t.join()
