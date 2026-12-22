@@ -25,6 +25,8 @@ type session struct {
 	// wait for.
 	receivers, senders []vm.Value
 
+	raisedGone bool // a send raised ClientDisconnected
+
 	task       vm.Value
 	prev, next *session // in worker.live
 }
@@ -150,6 +152,18 @@ func sessionEnded(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
 		return vm.NULL
 	}
 	return vm.Py_None
+}
+
+// logFailure logs the exception that the application raised, if it is an
+// error.
+func (s *session) logFailure(ts *vm.ThreadState, exc vm.Value) {
+	if s.raisedGone && s.w.fromGone(ts, exc) {
+		return // the client left: nobody's error
+	}
+	if (s.w.over || s.w.closing) && vm.PyErr_GivenExceptionMatches(ts, exc, s.w.cancelled) {
+		return // the server ended it, and has said so
+	}
+	s.w.logException(ts, "Exception in ASGI application", exc)
 }
 
 // wakeAll makes the calls that wait for the futures in list go on.

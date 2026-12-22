@@ -34,11 +34,12 @@ type request struct {
 
 	// io is held, without the GIL, while rw or the body is used. over ends
 	// that: the request has ended, or its interpreter.
-	io      sync.Mutex
-	over    bool
-	sent    bool // the headers were sent
-	body    *bufio.Reader
-	bodyErr error // of a body that could not be read
+	io       sync.Mutex
+	over     bool
+	sent     bool // the headers were sent
+	body     *bufio.Reader
+	bodyRead int64 // the bytes of the body that came
+	bodyErr  error // of a body that could not be read
 
 	// Of the threads that have the GIL.
 	started bool // start_response was called
@@ -270,6 +271,7 @@ func (q *request) writeOut(data string, flush bool) error {
 	if !q.sent {
 		q.sent = true
 		web.SetHeaders(q.rw.Header(), q.headers)
+		web.CloseUnread(q.rw.Header(), q.r, q.bodyRead)
 		q.rw.WriteHeader(q.status)
 	}
 	if data != "" {

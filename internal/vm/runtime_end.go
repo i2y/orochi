@@ -194,6 +194,9 @@ func run_end(rt *_PyRuntimeState) {
 		if c := t.cancelShared.Load(); c != nil {
 			c.end()
 		}
+		if c := t.ending.Load(); c != nil {
+			c.end()
+		}
 	})
 	if sqliteEndInterrupt != nil {
 		sqliteEndInterrupt(rt)

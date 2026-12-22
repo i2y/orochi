@@ -1,0 +1,54 @@
+UUID -1 python UUID -1 python OverflowError can't convert negative int to unsigned
+UUID -1 mode json ValueError can't convert negative int to unsigned
+UUID -1 json PydanticSerializationError Error serializing to JSON: ValueError: can't convert negative int to unsigned
+UUID -1 any python UUID -1 any python OverflowError can't convert negative int to unsigned
+UUID -1 any mode json ValueError can't convert negative int to unsigned
+UUID -1 any json PydanticSerializationError Error serializing to JSON: ValueError: can't convert negative int to unsigned
+UUID -1 key python UUID -1 key python OverflowError can't convert negative int to unsigned
+UUID -1 key mode json ValueError can't convert negative int to unsigned
+UUID -1 key json PydanticSerializationError Error serializing to JSON: ValueError: can't convert negative int to unsigned
+UUID 340282366920938463463374607431768211456 python UUID 340282366920938463463374607431768211456 python OverflowError int too big to convert
+UUID 340282366920938463463374607431768211456 mode json OverflowError Python int larger than 128 bits
+UUID 340282366920938463463374607431768211456 json PydanticSerializationError Error serializing to JSON: OverflowError: Python int larger than 128 bits
+UUID 340282366920938463463374607431768211456 any python UUID 340282366920938463463374607431768211456 any python OverflowError int too big to convert
+UUID 340282366920938463463374607431768211456 any mode json OverflowError Python int larger than 128 bits
+UUID 340282366920938463463374607431768211456 any json PydanticSerializationError Error serializing to JSON: OverflowError: Python int larger than 128 bits
+UUID 340282366920938463463374607431768211456 key python UUID 340282366920938463463374607431768211456 key python OverflowError int too big to convert
+UUID 340282366920938463463374607431768211456 key mode json OverflowError Python int larger than 128 bits
+UUID 340282366920938463463374607431768211456 key json PydanticSerializationError Error serializing to JSON: OverflowError: Python int larger than 128 bits
+UUID 340282366920938463463374607431768211455 python ffffffff-ffff-ffff-ffff-ffffffffffff
+UUID 340282366920938463463374607431768211455 mode json ffffffff-ffff-ffff-ffff-ffffffffffff
+UUID 340282366920938463463374607431768211455 json b'"ffffffff-ffff-ffff-ffff-ffffffffffff"'
+UUID 340282366920938463463374607431768211455 any python ffffffff-ffff-ffff-ffff-ffffffffffff
+UUID 340282366920938463463374607431768211455 any mode json ffffffff-ffff-ffff-ffff-ffffffffffff
+UUID 340282366920938463463374607431768211455 any json b'"ffffffff-ffff-ffff-ffff-ffffffffffff"'
+UUID 340282366920938463463374607431768211455 key python {U('ffffffff-ffff-ffff-ffff-ffffffffffff'): 1}
+UUID 340282366920938463463374607431768211455 key mode json {'ffffffff-ffff-ffff-ffff-ffffffffffff': 1}
+UUID 340282366920938463463374607431768211455 key json b'{"ffffffff-ffff-ffff-ffff-ffffffffffff":1}'
+UUID x python UUID x python AttributeError 'str' object has no attribute 'to_bytes'
+UUID x mode json TypeError 'str' object cannot be interpreted as an integer
+UUID x json PydanticSerializationError Error serializing to JSON: TypeError: 'str' object cannot be interpreted as an integer
+UUID x any python UUID x any python AttributeError 'str' object has no attribute 'to_bytes'
+UUID x any mode json TypeError 'str' object cannot be interpreted as an integer
+UUID x any json PydanticSerializationError Error serializing to JSON: TypeError: 'str' object cannot be interpreted as an integer
+UUID x key python UUID x key python AttributeError 'str' object has no attribute 'to_bytes'
+UUID x key mode json TypeError 'str' object cannot be interpreted as an integer
+UUID x key json PydanticSerializationError Error serializing to JSON: TypeError: 'str' object cannot be interpreted as an integer
+UUID 1.5 python UUID 1.5 python AttributeError 'float' object has no attribute 'to_bytes'
+UUID 1.5 mode json TypeError 'float' object cannot be interpreted as an integer
+UUID 1.5 json PydanticSerializationError Error serializing to JSON: TypeError: 'float' object cannot be interpreted as an integer
+UUID 1.5 any python UUID 1.5 any python AttributeError 'float' object has no attribute 'to_bytes'
+UUID 1.5 any mode json TypeError 'float' object cannot be interpreted as an integer
+UUID 1.5 any json PydanticSerializationError Error serializing to JSON: TypeError: 'float' object cannot be interpreted as an integer
+UUID 1.5 key python UUID 1.5 key python AttributeError 'float' object has no attribute 'to_bytes'
+UUID 1.5 key mode json TypeError 'float' object cannot be interpreted as an integer
+UUID 1.5 key json PydanticSerializationError Error serializing to JSON: TypeError: 'float' object cannot be interpreted as an integer
+UUID True python 00000000-0000-0000-0000-000000000001
+UUID True mode json 00000000-0000-0000-0000-000000000001
+UUID True json b'"00000000-0000-0000-0000-000000000001"'
+UUID True any python 00000000-0000-0000-0000-000000000001
+UUID True any mode json 00000000-0000-0000-0000-000000000001
+UUID True any json b'"00000000-0000-0000-0000-000000000001"'
+UUID True key python {U('00000000-0000-0000-0000-000000000001'): 1}
+UUID True key mode json {'00000000-0000-0000-0000-000000000001': 1}
+UUID True key json b'{"00000000-0000-0000-0000-000000000001":1}'

@@ -2154,7 +2154,9 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 
 	// orochi: Go's collector frees the interpreter and its thread state,
 	// which this detaches and removes, once nothing refers to them.
-	finalize_interp_delete(tstate, tstate.interp)
+	interp := tstate.interp
+	finalize_interp_delete(tstate, interp)
+	cancel_end_waits(interp, list) // orochi: cancel.go
 
 	call_ll_exitfuncs(runtime)
 
@@ -2615,7 +2617,8 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	// orochi: see above.
 	finalizeLiveObjects(tstate, 0)
 	dbm_fini(tstate)
-	finalize_interp_delete(tstate, tstate.interp)
+	finalize_interp_delete(tstate, interp)
+	cancel_end_waits(interp, list) // orochi: cancel.go
 }
 
 // _Py_IsInterpreterFinalizing reports whether the finalization of interp

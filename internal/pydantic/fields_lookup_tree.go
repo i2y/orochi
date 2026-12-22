@@ -48,9 +48,6 @@ func lookupFieldByName(fieldIndex int) lookupFieldInfo {
 // matchesLookup is matches_lookup.
 func (i lookupFieldInfo) matchesLookup(t lookupType) bool { return i.lookupType.matches(t) }
 
-// aliasIndex is alias_index: false for the name of the field.
-func (i lookupFieldInfo) aliasIndex() (int, bool) { return i.alias, i.lookupType == lookupAlias }
-
 // pathIn returns the path of c, the paths of the field, that i is.
 func (i lookupFieldInfo) pathIn(c *lookupPathCollection) *lookupPath {
 	if i.lookupType == lookupAlias {

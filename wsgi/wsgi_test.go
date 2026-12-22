@@ -132,6 +132,43 @@ func postBody(t testing.TB, url string, body io.Reader) (int, string) {
 	return resp.StatusCode, string(got)
 }
 
+// postUnread is postBody for an application that does not read all of body:
+// the server can answer and close the connection while the client still
+// writes, which http.Client can report as the error of its write instead of
+// the response. This client takes the response, which must be whole, and
+// checks that the server closes the connection exactly when it says so.
+func postUnread(t testing.TB, srv *httptest.Server, path, body string) string {
+	t.Helper()
+	conn := dial(t, srv, fmt.Sprintf("POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n", path, len(body)))
+	defer conn.Close()
+	written := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(conn, body)
+		written <- err
+	}()
+	r := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(r, nil)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("%s: %s, %v (after %q)", path, resp.Status, err, got)
+	}
+	if resp.Close {
+		return string(got)
+	}
+	if err := <-written; err != nil {
+		t.Errorf("%s: %d bytes: the connection closes, but the response does not say so: %v", path, len(body), err)
+		return string(got)
+	}
+	io.WriteString(conn, "GET /some HTTP/1.1\r\nHost: x\r\n\r\n")
+	if resp, err = http.ReadResponse(r, nil); err != nil || resp.StatusCode != 200 {
+		t.Errorf("%s: %d bytes: the next request on the connection: %v", path, len(body), err)
+	}
+	return string(got)
+}
+
 // waitEvents returns the events of the application once there is one.
 func waitEvents(t testing.TB, url string) string {
 	t.Helper()
@@ -216,8 +253,20 @@ func TestInput(t *testing.T) {
 			}
 		}
 		// The application reads some of it only.
-		if _, got := postBody(t, srv.URL+"/some", strings.NewReader(body)); got != body[:min(3, len(body))] {
+		if got := postUnread(t, srv, "/some", body); got != body[:min(3, len(body))] {
 			t.Errorf("%.20q: read(3) gave %q", body, got)
+		}
+	}
+}
+
+// TestUnread has bodies that the application does not read: net/http takes the
+// rest of a small one, and closes the connection of a large one.
+func TestUnread(t *testing.T) {
+	cfg, _ := testConfig(t, "more:reads")
+	_, srv := serve(t, cfg)
+	for _, size := range []int{10, 100_000, 250_000, 300_000, 5_000_000} {
+		if got := postUnread(t, srv, "/some", strings.Repeat("a", size)); got != "aaa" {
+			t.Errorf("%d bytes: got %q", size, got)
 		}
 	}
 }

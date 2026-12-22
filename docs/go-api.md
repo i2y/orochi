@@ -100,6 +100,11 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     ones, as CPython 3.15 does, but at most 100 times. The waits themselves have no bounds: it
     waits for the non-daemon threads and for the code of the handlers, whatever they do (see
     "Cancellation and budgets").
+  - The daemon threads end without running any more code. `Close` wakes those that wait, for a
+    lock, a queue, a sleep, a socket, a pipe or `select`, and does not wait for their goroutines
+    to end. A thread in a host function, in a wait for a child process, which `Close` leaves
+    alone, or in a system call that nothing interrupts ends when that returns, and keeps the interpreter in memory until then. On Windows a waiting thread
+    ends when its wait does.
   - Close every interpreter: one that is not closed stays in memory, also when the program no
     longer refers to it.
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
@@ -1103,9 +1108,9 @@ The threads of the code:
 - `Close` interrupts them, as a limit interrupts an Execute's code: `KeyboardInterrupt`, in their
   waits too, with the grace for their handlers. It then closes the interpreter, whose
   finalization waits for the threads that are not daemons and runs the `atexit` functions, within
-  one more grace. A thread that runs or waits still then ends when it next wants the interpreter,
-  as a daemon thread does at the end of CPython, and its goroutine with it. Their output then is
-  dropped.
+  one more grace. A thread that runs still then ends when it next wants the interpreter, as a
+  daemon thread does at the end of CPython, and one that waits is woken for it; their goroutines
+  end with them. Their output then is dropped.
 - `RunCode` closes its interpreter as the python command ends: it waits for the threads that are
   not daemons, and its time limit interrupts them; what they and the `atexit` functions write is
   in the `Result`.

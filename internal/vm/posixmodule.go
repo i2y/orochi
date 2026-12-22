@@ -2893,6 +2893,7 @@ func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, opti
 		return -1
 	}
 	options &^= wait_thread_options
+	e = e.without_end()
 	for !e.none() && options&unix.WNOHANG == 0 {
 		idtype, id := waitid_P_PID, pid
 		switch {

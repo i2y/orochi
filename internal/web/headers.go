@@ -127,6 +127,22 @@ func SetHeaders(h http.Header, pairs []string) {
 	}
 }
 
+// maxUnread is how much of a request's body net/http reads after the handler,
+// to use the connection again; with more left, it closes the connection.
+const maxUnread = 256 << 10
+
+// CloseUnread says in header, that of a response to r, that the connection
+// closes, when net/http is going to close it because of what is left of the
+// body, of which n bytes were read. net/http says so itself only without
+// EnableFullDuplex: a client that does not know it can send its next request
+// to a connection that is closing. Nobody knows what is left of a body
+// without a Content-Length.
+func CloseUnread(header http.Header, r *http.Request, n int64) {
+	if r.ProtoMajor == 1 && r.ContentLength-n > maxUnread {
+		header["Connection"] = []string{"close"}
+	}
+}
+
 // Addr returns the tuple (host, port) of a network address of net/http, or
 // None for one that is no host and port.
 func Addr(addr string) vm.Value {

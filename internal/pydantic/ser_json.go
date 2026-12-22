@@ -59,6 +59,16 @@ func (w *jsonWriter) fail(msg string) bool {
 	return false
 }
 
+// castFailed is the failure of a cast of v to the class name: a message, which
+// is the text of the CastError alone, or a TypeError when w is nil.
+func (w *jsonWriter) castFailed(ts *TS, v Value, name string) bool {
+	if w != nil {
+		return w.fail(castErrorText(ts, v, name))
+	}
+	notInstance(ts, v, name)
+	return false
+}
+
 const jsonSpaces = "                                                                "
 
 // newline begins a line of the current level.

@@ -470,14 +470,6 @@ func errBytesInvalidEncoding(encoding, encodingError string) errorType {
 	return newErrorType2(kindBytesInvalidEncoding, textValue(encoding), textValue(encodingError))
 }
 
-func errValueError(err Value) errorType {
-	return newErrorType1(kindValueError, objectValue(err))
-}
-
-func errAssertionError(err Value) errorType {
-	return newErrorType1(kindAssertionError, objectValue(err))
-}
-
 func errLiteralError(expected string) errorType {
 	return newErrorType1(kindLiteralError, textValue(expected))
 }

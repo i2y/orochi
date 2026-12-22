@@ -101,7 +101,6 @@ const (
 	classMissingDefinitionError
 	// Not in a module.
 	classAssignmentValidatorCallable
-	classPythonSerializerError
 	classSerializationCallable
 	classSerializationInfo
 	classSerializationIterator
@@ -140,8 +139,7 @@ type classSpec struct {
 	ready func(ts *TS, t *vm.TypeObject) bool
 }
 
-// classSpecs are the classes. notTranslated stands for those that no file has
-// registered yet.
+// classSpecs are the classes. The files register them.
 var classSpecs [numClasses]*classSpec
 
 // registerClass gives the class id its spec. Call it from an init function in
@@ -195,9 +193,6 @@ func moduleExec(ts *TS, m Value) int {
 	byName := map[string]Value{}
 	for id := range classSpecs {
 		spec := classSpecs[id]
-		if spec == nil {
-			spec = notTranslated(classID(id))
-		}
 		t := makeClass(ts, spec)
 		if t == nil {
 			return -1
@@ -239,14 +234,7 @@ func addNames(ts *TS, m Value, functionModule string, names []string, values map
 	for i, name := range names {
 		v, ok := values[name]
 		if !ok {
-			def := functionDefs[name]
-			if def == nil {
-				def = &vm.PyMethodDef{MlName: name, MlFlags: vm.METH_VARARGS | vm.METH_KEYWORDS,
-					MlMeth: vm.MethVarargsKw(func(ts *TS, _ Value, _ *vm.TupleObject, _ *vm.DictObject) Value {
-						return notImplemented(ts, name)
-					})}
-			}
-			v = vm.PyCFunction_NewEx(def, m, vm.PyUnicode_FromString(functionModule))
+			v = vm.PyCFunction_NewEx(functionDefs[name], m, vm.PyUnicode_FromString(functionModule))
 			if v.IsNULL() {
 				return false
 			}
@@ -311,60 +299,4 @@ func makeClass(ts *TS, spec *classSpec) *vm.TypeObject {
 	return t
 }
 
-// notImplemented raises NotImplementedError for a part of the crate that is
-// not translated yet.
-func notImplemented(ts *TS, name string) Value {
-	vm.PyErr_SetString(ts, vm.PyExc_NotImplementedError, "pydantic_core of orochi: "+name+" is not there yet")
-	return vm.NULL
-}
-
 // tzinfoClass returns datetime.tzinfo.
-func tzinfoClass(ts *TS) *vm.TypeObject {
-	t := vm.PyImport_ImportModuleAttrString(ts, "datetime", "tzinfo")
-	if t.IsNULL() {
-		return nil
-	}
-	return vm.AsType(t)
-}
-
-// notTranslated returns the spec of a class that no file has registered: a
-// class with the right name and base whose calls raise NotImplementedError.
-func notTranslated(id classID) *classSpec {
-	exc := func(t **vm.TypeObject) func(ts *TS) *vm.TypeObject {
-		return func(*TS) *vm.TypeObject { return *t }
-	}
-	specs := map[classID]classSpec{
-		classArgsKwargs:                           {name: "ArgsKwargs"},
-		classMultiHostUrl:                         {name: "MultiHostUrl", subclass: true},
-		classPydanticCustomError:                  {name: "PydanticCustomError", base: exc(&vm.PyExc_ValueError), subclass: true},
-		classPydanticKnownError:                   {name: "PydanticKnownError", base: exc(&vm.PyExc_ValueError)},
-		classPydanticOmit:                         {name: "PydanticOmit", base: exc(&vm.PyExc_Exception)},
-		classPydanticSerializationError:           {name: "PydanticSerializationError", base: exc(&vm.PyExc_ValueError)},
-		classPydanticSerializationUnexpectedValue: {name: "PydanticSerializationUnexpectedValue", base: exc(&vm.PyExc_ValueError)},
-		classPydanticUndefinedType:                {name: "PydanticUndefinedType"},
-		classPydanticUseDefault:                   {name: "PydanticUseDefault", base: exc(&vm.PyExc_Exception)},
-		classSchemaError:                          {name: "SchemaError", base: exc(&vm.PyExc_Exception)},
-		classSchemaSerializer:                     {name: "SchemaSerializer"},
-		classSchemaValidator:                      {name: "SchemaValidator"},
-		classSome:                                 {name: "Some"},
-		classTzInfo:                               {name: "TzInfo", base: tzinfoClass},
-		classUrl:                                  {name: "Url", subclass: true},
-		classValidationError:                      {name: "ValidationError", base: exc(&vm.PyExc_ValueError), subclass: true},
-		classMissingDefinitionError:               {name: "MissingDefinitionError", module: gatherModuleName, base: exc(&vm.PyExc_LookupError)},
-		classAssignmentValidatorCallable:          {name: "AssignmentValidatorCallable"},
-		classPythonSerializerError:                {name: "PythonSerializerError", base: exc(&vm.PyExc_ValueError)},
-		classSerializationCallable:                {name: "SerializationCallable"},
-		classSerializationInfo:                    {name: "SerializationInfo"},
-		classSerializationIterator:                {name: "SerializationIterator"},
-		classValidationInfo:                       {name: "ValidationInfo"},
-		classValidatorCallable:                    {name: "ValidatorCallable"},
-		classValidatorIterator:                    {name: "ValidatorIterator"},
-	}
-	spec := specs[id]
-	spec.slots = func(t *vm.TypeObject) {
-		t.TpNew = func(ts *TS, _ *vm.TypeObject, _ *vm.TupleObject, _ *vm.DictObject) Value {
-			return notImplemented(ts, spec.name)
-		}
-	}
-	return &spec
-}

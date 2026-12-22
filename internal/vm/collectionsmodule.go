@@ -220,6 +220,17 @@ func newblock(deque *dequeobject) *block {
 	return new(block)
 }
 
+// firstBlock gives deque, which is empty, its first block. orochi: C makes it
+// with the deque, from the free list. Many deques stay empty, such as the
+// callbacks of a contextlib.AsyncExitStack, and a block is 1 KB, so leftblock
+// and rightblock are nil until the first item comes. Everything else looks at
+// the blocks of a deque with items only.
+func (deque *dequeobject) firstBlock() {
+	b := newblock(deque)
+	deque.leftblock = b
+	deque.rightblock = b
+}
+
 // freeblock releases the block b of deque. orochi: without the free list,
 // the collector frees it (see the header).
 func freeblock(deque *dequeobject, b *block) {}
@@ -227,7 +238,6 @@ func freeblock(deque *dequeobject, b *block) {}
 // deque_new is deque.__new__: an empty deque.
 func deque_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
 	var deque *dequeobject
-	var b *block
 
 	/* create dequeobject structure */
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
@@ -236,13 +246,9 @@ func deque_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dict
 	}
 	deque = dequeobject_CAST(op)
 
-	b = newblock(deque)
-	b.leftlink = nil  // MARK_END(b->leftlink)
-	b.rightlink = nil // MARK_END(b->rightlink)
-
 	deque.obSize = 0 // Py_SET_SIZE(deque, 0)
-	deque.leftblock = b
-	deque.rightblock = b
+	deque.leftblock = nil
+	deque.rightblock = nil
 	deque.leftindex = CENTER + 1
 	deque.rightindex = CENTER
 	deque.state = 0
@@ -349,6 +355,9 @@ func NEEDS_TRIM(deque *dequeobject, maxlen int) bool {
 
 // deque_append_lock_held appends item to deque, trimming it to maxlen.
 func deque_append_lock_held(ts *ThreadState, deque *dequeobject, item Value, maxlen int) int {
+	if deque.rightblock == nil {
+		deque.firstBlock()
+	}
 	if deque.rightindex == BLOCKLEN-1 {
 		b := newblock(deque)
 		b.leftlink = deque.rightblock
@@ -389,6 +398,9 @@ func deque_append_impl(ts *ThreadState, deque *dequeobject, item Value) Value {
 // deque_appendleft_lock_held prepends item to deque, trimming it to maxlen.
 func deque_appendleft_lock_held(ts *ThreadState, deque *dequeobject, item Value,
 	maxlen int) int {
+	if deque.leftblock == nil {
+		deque.firstBlock()
+	}
 	if deque.leftindex == 0 {
 		b := newblock(deque)
 		b.rightlink = deque.leftblock
@@ -687,7 +699,6 @@ func deque_concat(ts *ThreadState, self, other Value) Value {
 
 // deque_clear empties the deque self (C's tp_clear of deque).
 func deque_clear(ts *ThreadState, self Value) int {
-	var b *block
 	var prevblock *block
 	var leftblock *block
 	var leftindex int
@@ -713,8 +724,7 @@ func deque_clear(ts *ThreadState, self Value) int {
 	*/
 
 	// orochi: newblock cannot fail, so the alternate method is left out
-	// (see the header).
-	b = newblock(deque)
+	// (see the header), and the empty deque has no block (firstBlock).
 
 	/* Remember the old size, leftblock, and leftindex */
 	n = deque.obSize
@@ -722,11 +732,9 @@ func deque_clear(ts *ThreadState, self Value) int {
 	leftindex = deque.leftindex
 
 	/* Set the deque to be empty using the newly allocated block */
-	b.leftlink = nil  // MARK_END(b->leftlink)
-	b.rightlink = nil // MARK_END(b->rightlink)
-	deque.obSize = 0  // Py_SET_SIZE(deque, 0)
-	deque.leftblock = b
-	deque.rightblock = b
+	deque.obSize = 0 // Py_SET_SIZE(deque, 0)
+	deque.leftblock = nil
+	deque.rightblock = nil
 	deque.leftindex = CENTER + 1
 	deque.rightindex = CENTER
 	deque.state++

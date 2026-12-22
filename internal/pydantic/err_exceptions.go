@@ -379,12 +379,11 @@ func convertErr(ts *TS, value inputValue) *valError {
 
 /* ----- SchemaError */
 
-// schemaErrorObject is SchemaError: a message, or the errors of a schema that
-// was validated.
+// schemaErrorObject is SchemaError. The errors that the original can hold too
+// are those of a validated schema, which it no longer makes.
 type schemaErrorObject struct {
 	vm.BaseExceptionObject
 	message string
-	errors  *errorReport
 }
 
 var schemaErrorNew = signature{
@@ -403,33 +402,17 @@ func init() {
 		slots: func(t *vm.TypeObject) {
 			t.TpNew = newSchemaErrorObject
 			t.TpRepr = func(ts *TS, self Value) Value {
-				e := vm.ObjectOf[schemaErrorObject](self)
-				if e.errors != nil {
-					return e.errors.display(ts, "Invalid Schema:", false)
-				}
-				return vm.PyUnicode_FromString("SchemaError(" + rustDebugString(e.message) + ")")
+				return vm.PyUnicode_FromString("SchemaError(" + rustDebugString(vm.ObjectOf[schemaErrorObject](self).message) + ")")
 			}
 			t.TpStr = func(ts *TS, self Value) Value {
-				e := vm.ObjectOf[schemaErrorObject](self)
-				if e.errors != nil {
-					return e.errors.display(ts, "Invalid Schema:", false)
-				}
-				return vm.PyUnicode_FromString(e.message)
+				return vm.PyUnicode_FromString(vm.ObjectOf[schemaErrorObject](self).message)
 			}
 			t.TpMethods = []vm.PyMethodDef{
-				noargs("error_count", func(_ *TS, self Value) Value {
-					e := vm.ObjectOf[schemaErrorObject](self)
-					if e.errors == nil {
-						return vm.PyLong_FromLong(0)
-					}
-					return vm.PyLong_FromLong(int64(len(e.errors.lines)))
+				noargs("error_count", func(*TS, Value) Value {
+					return vm.PyLong_FromLong(0)
 				}),
-				noargs("errors", func(ts *TS, self Value) Value {
-					e := vm.ObjectOf[schemaErrorObject](self)
-					if e.errors == nil {
-						return vm.ValueOf(vm.PyList_New(0))
-					}
-					return e.errors.list(ts, false, false, true)
+				noargs("errors", func(*TS, Value) Value {
+					return vm.ValueOf(vm.PyList_New(0))
 				}),
 			}
 		},
@@ -450,26 +433,4 @@ func newSchemaErrorObject(ts *TS, t *vm.TypeObject, args *vm.TupleObject, kwds *
 		vm.ObjectOf[schemaErrorObject](self).message = message
 	}
 	return self
-}
-
-// raiseSchemaValError is SchemaError::from_val_error: it raises the
-// SchemaError for the errors that a schema has. It returns false.
-func raiseSchemaValError(ts *TS, e *valError) bool {
-	switch e.kind {
-	case omitErr:
-		return raiseSchemaError(ts, "Unexpected Omit error.")
-	case useDefaultErr:
-		return raiseSchemaError(ts, "Unexpected UseDefault error.")
-	case lineErrors:
-		report := newErrorReport(ts, vm.PyUnicode_FromString("Schema"), inputPython, e, nil, false)
-		if report == nil {
-			return false
-		}
-		self := newException(ts, class(ts, classSchemaError))
-		if !self.IsNULL() {
-			vm.ObjectOf[schemaErrorObject](self).errors = report
-			vm.PyErr_SetRaisedException(ts, self)
-		}
-	}
-	return false
 }

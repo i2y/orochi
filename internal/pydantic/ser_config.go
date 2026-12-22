@@ -165,9 +165,12 @@ func (m bytesMode) text(ts *TS, b string) (string, bool) {
 	if utf8.ValidString(b) {
 		return b, true
 	}
-	pos, _ := utf8ErrorAt(b)
+	pos, length := utf8ErrorAt(b)
+	if length == 0 {
+		length = len(b) - pos
+	}
 	args := []Value{vm.PyUnicode_FromString("utf-8"), vm.PyBytes_FromStringAndSize(b), vm.MakeInt(int64(pos)),
-		vm.MakeInt(int64(pos + 1)), vm.PyUnicode_FromString("invalid utf-8")}
+		vm.MakeInt(int64(pos + length)), vm.PyUnicode_FromString("invalid utf-8")}
 	exc := vm.PyObject_Vectorcall(ts, vm.TypeValue(vm.PyExc_UnicodeDecodeError), args, nil)
 	if !exc.IsNULL() {
 		vm.PyErr_SetRaisedException(ts, exc)

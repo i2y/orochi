@@ -88,6 +88,8 @@ const (
 	// evStop and evForce: the pool's Stop.
 	evStop
 	evForce
+	// evSockets: CloseWebSockets.
+	evSockets
 )
 
 // event is news for the loop from another goroutine.
@@ -170,8 +172,12 @@ func (w *worker) serve(ts *vm.ThreadState) error {
 		return web.PythonError(ts)
 	}
 	c := &w.app.cfg
+	app := c.Object
+	if app.IsNULL() {
+		app = vm.PyUnicode_FromString(c.App)
+	}
 	r := vm.PyObject_Vectorcall(ts, serve, []vm.Value{
-		vm.ValueOf(w), vm.PyUnicode_FromString(c.App), vm.PyBool_FromLong(c.Factory), vm.PyUnicode_FromString(c.Lifespan),
+		vm.ValueOf(w), app, vm.PyBool_FromLong(c.Factory), vm.PyUnicode_FromString(c.Lifespan),
 		vm.PyBool_FromLong(w.base.Slot == 0),
 	}, nil)
 	if r.IsNULL() {
@@ -321,6 +327,8 @@ func (w *worker) handle(ts *vm.ThreadState, events []event) bool {
 			ok = e.s.wakeAll(ts, &e.s.senders)
 		case evStop, evForce:
 			ok = w.stop(ts, e.kind == evForce)
+		case evSockets:
+			w.goingAway(true)
 		}
 		if !ok {
 			return false
@@ -336,11 +344,19 @@ func (w *worker) stop(ts *vm.ThreadState, force bool) bool {
 	w.stopping = true
 	w.forced = w.forced || force
 	if first {
-		for s := w.live.next; s != &w.live; s = s.next {
+		w.goingAway(false)
+	}
+	return w.checkStopped(ts)
+}
+
+// goingAway tells the sessions, or only the websockets, that the server
+// shuts down.
+func (w *worker) goingAway(sockets bool) {
+	for s := w.live.next; s != &w.live; s = s.next {
+		if _, is := s.proto.(*wsSession); is || !sockets {
 			s.proto.goingAway()
 		}
 	}
-	return w.checkStopped(ts)
 }
 
 // checkStopped gives the driver's future its result when the serving has

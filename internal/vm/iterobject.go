@@ -127,6 +127,10 @@ type calliterobject struct {
 	Object
 	itCallable Value // set to NULL when iterator is exhausted
 	itSentinel Value // set to NULL when iterator is exhausted
+	// scanner is set for the iterator of re.Pattern.finditer(), whose
+	// callable is the search method of the scanner and whose sentinel is
+	// None.
+	scanner *ScannerObject
 }
 
 // PyCallIter_Type is the type of iter(callable, sentinel).
@@ -147,7 +151,15 @@ func calliter_iternext(ts *ThreadState, op Value) Value {
 	if it.itCallable.IsNULL() {
 		return NULL
 	}
-	result := _PyObject_CallNoArgs(ts, it.itCallable)
+	var result Value
+	if it.scanner != nil {
+		result = _sre_SRE_Scanner_search_impl(ts, it.scanner, it.scanner.ObType)
+		if !result.IsNULL() && !Is(result, Py_None) {
+			return result
+		}
+	} else {
+		result = _PyObject_CallNoArgs(ts, it.itCallable)
+	}
 	if !result.IsNULL() && !it.itSentinel.IsNULL() {
 		ok := PyObject_RichCompareBool(ts, it.itSentinel, result, Py_EQ)
 		if ok == 0 {
@@ -156,11 +168,13 @@ func calliter_iternext(ts *ThreadState, op Value) Value {
 		if ok > 0 {
 			it.itCallable = NULL
 			it.itSentinel = NULL
+			it.scanner = nil
 		}
 	} else if PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
 		PyErr_Clear(ts)
 		it.itCallable = NULL
 		it.itSentinel = NULL
+		it.scanner = nil
 	}
 	return NULL
 }

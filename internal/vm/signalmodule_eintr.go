@@ -331,6 +331,32 @@ func (e eintr) pipe() (*intrPipe, uint64) {
 	return nil, 0
 }
 
+// shared_pipe returns the interrupt fd that the wait of e watches in place of
+// the one of pipe, or nil (cancel_at_end).
+func (e eintr) shared_pipe() *endingPipe {
+	if e.state != nil || e.cancel == nil {
+		return nil
+	}
+	return e.cancel.hub.shared
+}
+
+// only_ends reports whether nothing but the end of the interpreter interrupts
+// the wait of e, that of a started thread (cancel_at_end). It happens once, so a
+// call that intr_call makes needs no wait before it, which would cost every
+// call a poll.
+func (e eintr) only_ends() bool { return e.shared_pipe() != nil }
+
+// without_end returns e, or for the wait of such a thread the zero eintr: that
+// of a wait for a child process, which goes on after the end of the interpreter
+// as after the end of CPython. The thread takes its status then, which would
+// stay in the process otherwise.
+func (e eintr) without_end() eintr {
+	if e.only_ends() {
+		return eintr{}
+	}
+	return e
+}
+
 // signal_wake has the thread that handles the signals of the run of state
 // run the finalizers that wait (_Py_RunGC) when it waits (see the top of
 // the file). The idle run calls it (idlegc.go). A system call that
@@ -403,8 +429,17 @@ func (e eintr) intr_fd() int {
 	if p == nil {
 		return -1
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	if shared := e.shared_pipe(); shared != nil {
+		p = &shared.intrPipe
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if shared.ended {
+			return -1 // the wait is interrupted
+		}
+	} else {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+	}
 	if p.fd[0] >= 0 && !(p.id[0].is(p.fd[0]) && p.id[1].is(p.fd[1])) {
 		p.forget()
 	}
@@ -441,6 +476,9 @@ func (e eintr) intr_drain_stale() {
 	p, _ := e.pipe()
 	if p == nil {
 		return
+	}
+	if shared := e.shared_pipe(); shared != nil {
+		p = &shared.intrPipe
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -513,17 +551,22 @@ func (p *intrPipe) close() {
 // CPython forgets the fd of /dev/urandom that the program closed. The
 // caller holds p.mu.
 func (p *intrPipe) forget() {
-	for i, fd := range p.fd {
-		if fd < 0 {
-			continue
-		}
-		ours := p.id[i].is(fd)
-		own_fds_remove(fd, p)
-		if ours {
-			unix.Close(fd)
-		}
+	p.forget_end(0)
+	p.forget_end(1)
+}
+
+// forget_end is forget for the end i. The caller holds p.mu.
+func (p *intrPipe) forget_end(i int) {
+	fd := p.fd[i]
+	if fd < 0 {
+		return
 	}
-	p.fd = [2]int{-1, -1}
+	ours := p.id[i].is(fd)
+	own_fds_remove(fd, p)
+	if ours {
+		unix.Close(fd)
+	}
+	p.fd[i] = -1
 }
 
 // intr_fd_yield gives up the number fd when an end of an interrupt fd has
@@ -680,7 +723,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 // socket took what there was. It returns what call returns, or -1 with
 // ts.errno EINTR.
 func fd_call_intr(ts *ThreadState, e eintr, fd int, events int16, call func() int) int {
-	if fd_wait_intr(ts, e, fd, events) < 0 {
+	if !e.only_ends() && fd_wait_intr(ts, e, fd, events) < 0 {
 		return -1
 	}
 	return intr_call(ts, e, intr_again, call)

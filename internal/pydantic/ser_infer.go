@@ -170,7 +170,8 @@ func inferToObject(ts *TS, ob obType, value Value, st *serState) Value {
 	case obDataclass:
 		return inferDataclass(ts, value, nil, st)
 	case obGenerator:
-		if !castIterator(ts, value) {
+		if !vm.PyIter_Check(value) {
+			notInstance(ts, value, "Iterator")
 			return vm.NULL
 		}
 		return newSerializationIterator(ts, value, anySerializer{}, nil, st)
@@ -206,39 +207,26 @@ func temporalKindOf(ob obType) temporalKind {
 	return kindDatetime
 }
 
-// castIterator is cast::<PyIterator>: it raises TypeError unless v is one.
-func castIterator(ts *TS, v Value) bool {
-	if !vm.PyIter_Check(v) {
-		notInstance(ts, v, "Iterator")
-		return false
-	}
-	return true
-}
-
 // inferSequence serializes the items of value, which has one of the types with
 // items but no keys, to out.
 func inferSequence(ts *TS, ob obType, value Value, out *seqOut, st *serState) bool {
 	switch ob {
 	case obList:
 		if !vm.PyList_Check(value) {
-			notInstance(ts, value, "list")
-			return false
+			return out.w.castFailed(ts, value, "list")
 		}
 		return serSequence(ts, value, anySerializer{}, nil, out, st)
 	case obTuple:
 		if !vm.PyTuple_Check(value) {
-			notInstance(ts, value, "tuple")
-			return false
+			return out.w.castFailed(ts, value, "tuple")
 		}
 		return serSequence(ts, value, anySerializer{}, nil, out, st)
 	case obSet, obFrozenset:
 		if ob == obSet && !vm.PySet_Check(value) {
-			notInstance(ts, value, "set")
-			return false
+			return out.w.castFailed(ts, value, "set")
 		}
 		if ob == obFrozenset && !vm.PyFrozenSet_Check(value) {
-			notInstance(ts, value, "frozenset")
-			return false
+			return out.w.castFailed(ts, value, "frozenset")
 		}
 		old := st.incEx
 		st.incEx = incEx{}
@@ -254,8 +242,8 @@ func inferSequence(ts *TS, ob obType, value Value, out *seqOut, st *serState) bo
 		return !it.IsNULL() && serIterator(ts, it, length, length, anySerializer{}, nil, out, st)
 	}
 	// Generator
-	if !castIterator(ts, value) {
-		return false
+	if !vm.PyIter_Check(value) {
+		return out.w.castFailed(ts, value, "Iterator")
 	}
 	it := vm.PyObject_GetIter(ts, value)
 	return !it.IsNULL() && serIterator(ts, it, -1, -1, anySerializer{}, nil, out, st)
@@ -338,8 +326,7 @@ func inferSerializeUnguarded(ts *TS, ob obType, value Value, w *jsonWriter, st *
 		return true
 	case obStrSubclass:
 		if !vm.PyUnicode_Check(value) {
-			notInstance(ts, value, "str")
-			return false
+			return w.castFailed(ts, value, "str")
 		}
 		return w.pyStr(ts, value)
 	case obBytes, obBytearray:
@@ -631,14 +618,14 @@ func inferPairs(ts *TS, ob obType, value Value, w *jsonWriter, st *serState) Val
 	var pairs serPairs
 	switch {
 	case ob == obOrderedDict:
-		if !castMapping(ts, value) || !pairs.fromItems(ts, value) {
+		if !castMapping(ts, value, w) || !pairs.fromItems(ts, value) {
 			return vm.NULL
 		}
 	case ob == obFrozendict && !vm.PyFrozenDict_Check(value):
-		notInstance(ts, value, "frozendict")
+		w.castFailed(ts, value, "frozendict")
 		return vm.NULL
 	case ob != obFrozendict && !vm.PyDict_Check(value):
-		notInstance(ts, value, "dict")
+		w.castFailed(ts, value, "dict")
 		return vm.NULL
 	default:
 		pairs.dict = newSerDictIter(ts, value)

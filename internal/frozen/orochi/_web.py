@@ -5,7 +5,10 @@ import traceback
 
 
 def load(name, factory):
-    """Import the application "module:attribute"."""
+    """Import the application "module:attribute"; one that is there already
+    stays as it is."""
+    if not isinstance(name, str):
+        return name
     module_name, _, attributes = name.partition(":")
     if not module_name or not attributes:
         raise ValueError(

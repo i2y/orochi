@@ -283,6 +283,42 @@ func cancel_new(ts *ThreadState) *ThreadCancel {
 	return c
 }
 
+// cancel_at_end gives ts, the thread state of a thread that Python code is about
+// to start and that has no cancellation, one for its waits only: nothing starts
+// it but the end of the thread's interpreter (cancel_end_waits). The threads of
+// an interpreter share one interrupt fd.
+//
+// CPython leaves a daemon thread that waits for ever to the end of the process,
+// and Close does so with a thread that is no daemon when nothing waits for it. In
+// a program that goes on after it closed the interpreter, the goroutine would
+// keep all of the interpreter.
+func cancel_at_end(ts *ThreadState) {
+	c := &ThreadCancel{ts: ts, home: ts}
+	c.hub.init(ts)
+	c.hub.share(ts.interp)
+	ts.ending.Store(c)
+}
+
+// cancel_end_waits wakes the waits of the threads of the thread states list for
+// good, as c.end does in a run that has ended. The finalization of interp has
+// marked them (_PyThreadState_SetShuttingDown): each thread ends when it wants
+// the GIL back, and runs no Python code. It is the last step of the
+// finalization, so that the deferred calls of the threads, which can release the
+// lock of a buffered file, find nothing that still uses it. A thread in a
+// system call that nothing interrupts, in a wait for a child process
+// (without_end) or in a function of the host ends when that returns.
+func cancel_end_waits(interp *Interpreter, list *ThreadState) {
+	for ts := list; ts != nil; ts = ts.next {
+		if c := ts.cancelShared.Load(); c != nil {
+			c.end()
+		}
+		if c := ts.ending.Load(); c != nil {
+			c.end()
+		}
+	}
+	interp.endingPipe.finish()
+}
+
 // watch makes the end of the context start the cancellation.
 func (c *ThreadCancel) watch() {
 	if c.ctx.Done() == nil {
@@ -486,6 +522,9 @@ func (c *ThreadCancel) end() {
 // deletes meanwhile.
 func cancel_abandon(ts *ThreadState) {
 	if c := ts.cancel; c != nil && c.ts == ts {
+		c.abandon()
+	}
+	if c := ts.ending.Load(); c != nil {
 		c.abandon()
 	}
 }
@@ -770,6 +809,9 @@ func cancel_handover(from, to *ThreadState) {
 			to.runHome = home
 		}
 	}
+	if to.ending.Load() == nil {
+		to.ending.Store(from.ending.Load())
+	}
 	c := from.cancel
 	if c == nil || to.cancel != nil {
 		return
@@ -828,10 +870,14 @@ func cancel_caused(v, exc Value) bool {
 // interrupted at once. The caller of the wait checks the signals when it is
 // interrupted (_PyThreadState_CheckCancel, which raises then).
 func cancel_wait(ts *ThreadState) (c *ThreadCancel, stage uint32, pre bool) {
-	if ts == nil || ts.cancel == nil {
+	if ts == nil {
 		return nil, 0, false
 	}
-	c = ts.cancel
+	if c = ts.cancel; c == nil {
+		if c = ts.ending.Load(); c == nil {
+			return nil, 0, false
+		}
+	}
 	stage = c.stage.Load()
 	switch stage {
 	case cancelSoft:

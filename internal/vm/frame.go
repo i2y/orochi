@@ -22,6 +22,11 @@ const (
 	FRAME_OWNED_BY_GENERATOR    = 1
 	FRAME_OWNED_BY_FRAME_OBJECT = 2
 	FRAME_OWNED_BY_INTERPRETER  = 3
+	// FRAME_OWNED_BY_AWAIT is FRAME_OWNED_BY_GENERATOR for a coroutine that only
+	// the frame that awaits it refers to (genreuse.go). A frame with a frame
+	// object never has it. evalFast leaves the return from such a frame to the
+	// driver, as that of any owner that it does not know.
+	FRAME_OWNED_BY_AWAIT = -1
 )
 
 // _PyInterpreterFrame is the state of a running Python function: its code,
@@ -93,6 +98,12 @@ type _PyInterpreterFrame struct {
 // frame runs. orochi: an index into orochi's instructions (CPython's is
 // one into its code units).
 func _PyInterpreterFrame_LASTI(frame *_PyInterpreterFrame) int { return frame.instrPtr }
+
+// ofGenerator reports whether frame is that of a generator that has not
+// finished.
+func (frame *_PyInterpreterFrame) ofGenerator() bool {
+	return frame.owner == FRAME_OWNED_BY_GENERATOR || frame.owner == FRAME_OWNED_BY_AWAIT
+}
 
 // _PyFrame_GetCode returns the code object that frame runs.
 func _PyFrame_GetCode(frame *_PyInterpreterFrame) *PyCodeObject { return asCode(frame.fExecutable) }
@@ -425,6 +436,9 @@ func _PyFrame_MakeAndSetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
 	// here.
 	f.fFrame = frame
 	frame.frameObj = f
+	if frame.owner == FRAME_OWNED_BY_AWAIT {
+		frame.owner = FRAME_OWNED_BY_GENERATOR
+	}
 	if frame.owner == FRAME_OWNED_BY_GENERATOR && !frame.detached && codeGenFinalizable(_PyFrame_GetCode(frame)) {
 		frame.gen = nil // see the field
 	}

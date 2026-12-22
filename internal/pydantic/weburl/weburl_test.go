@@ -105,7 +105,7 @@ func setHostname(u *URL, host string) {
 	if st == fileScheme {
 		return // the original has a parser of its own for it, which this package does not need
 	}
-	h, rest, err := parseURLHost(urlInput{host}, st)
+	h, rest, err := (&parser{}).parseURLHost(urlInput{host}, st)
 	if err != 0 || rest.startsWith(':') {
 		return
 	}

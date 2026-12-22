@@ -61,10 +61,11 @@ def f():
 }
 
 // TestCloseEnds checks that Interpreter.Close returns whatever the exit
-// functions and the threads of the code start.
+// functions and the threads of the code start, and that no thread is left.
 func TestCloseEnds(t *testing.T) {
 	for name, code := range endlessExit {
 		t.Run(name, func(t *testing.T) {
+			threads := interpreterThreads()
 			var out bytes.Buffer
 			i, err := New(Options{Stdlib: stdlib.FS, Stdout: &out, Stderr: &out})
 			if err != nil {
@@ -76,6 +77,9 @@ func TestCloseEnds(t *testing.T) {
 				t.Fatal(err)
 			}
 			closeWithin(t, i.Close)
+			if left := threadsLeft(threads); left != "" {
+				t.Errorf("a thread is left:\n%s", left)
+			}
 		})
 	}
 }

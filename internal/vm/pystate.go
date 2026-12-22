@@ -100,6 +100,8 @@ type Interpreter struct {
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.
 	importlib Value
+	// importlibFns are functions of it (import_present.go).
+	importlibFns importlibFunctions
 
 	// embeddedProgramGlobals are the globals of the bootstrap of the
 	// importer of the program of an orochi-compile binary
@@ -291,6 +293,8 @@ type Interpreter struct {
 	// (orochi's; PyInterpreterState_WatchThreads in cancel.go).
 	threadsCtx   context.Context
 	threadsGrace time.Duration
+	// endingPipe is the interrupt fd of its threads (cancel_at_end).
+	endingPipe endingPipe
 
 	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
 	dbm dbm_interp_state
@@ -336,6 +340,9 @@ type ThreadState struct {
 
 	interp *Interpreter
 
+	// genFree are finished coroutines to make generators in (genreuse.go).
+	genFree [genSizes]genFreeList
+
 	// errno is C's errno, which is per thread as a thread state is: the
 	// functions that set errno in C set it, and their callers read it
 	// (see the top of fileutils.go).
@@ -358,6 +365,12 @@ type ThreadState struct {
 	ownThread    runThread
 	closesEnded  bool
 	cancelShared atomic.Pointer[ThreadCancel]
+	// ending wakes the waits of a started thread that has no cancellation when
+	// the interpreter is finalized, or nil (orochi's: cancel_at_end).
+	ending atomic.Pointer[ThreadCancel]
+	// lockFd is 1 more than the descriptor whose lock the thread waits for in
+	// the kernel, or 0 (orochi's: ioInUse).
+	lockFd int
 
 	// sqliteTLS is the modernc.org/libc TLS of this thread when _sqlite3 is
 	// in use (orochi's; sqlite3module.go). It is an unsafe.Pointer so the

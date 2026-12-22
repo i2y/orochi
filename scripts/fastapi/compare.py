@@ -20,7 +20,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-PROGRAMS = ['params', 'bodies', 'deps', 'server']
+PROGRAMS = ['params', 'bodies', 'deps', 'server']  # and orm, which needs sqlalchemy and jinja2 on a --path
 
 
 def run(python, program, paths, home, seconds):

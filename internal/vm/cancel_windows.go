@@ -14,6 +14,12 @@ import (
 // returns.
 type cancelHub struct{}
 
+type endingPipe struct{}
+
+func (p *endingPipe) finish() {}
+
+func (h *cancelHub) share(interp *Interpreter) {}
+
 func (h *cancelHub) init(ts *ThreadState) {}
 
 // event returns nil, a channel that is never ready.

@@ -24,11 +24,6 @@ func (in input) validateStrStrings(*TS) (eitherStr, exactness, *valError) {
 	return eitherStr{py: in.py}, exactnessStrict, nil
 }
 
-// exactStrStrings is exact_str: a str is only "strict" here.
-func (in input) exactStrStrings(*TS) (eitherStr, *valError) {
-	return eitherStr{}, newValError(errStringType(), in)
-}
-
 // validateBoolStrings is validate_bool.
 func (in input) validateBoolStrings(ts *TS) (bool, exactness, *valError) {
 	s, ok, err := in.stringsText(ts)

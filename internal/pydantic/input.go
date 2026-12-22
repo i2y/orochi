@@ -128,18 +128,6 @@ func (in input) validateStr(ts *TS, strict, coerceNumbersToStr bool) (eitherStr,
 	return in.validateStrJSON(strict, coerceNumbersToStr)
 }
 
-// exactStr is exact_str: the text of an input that is a str, not of one that
-// becomes a str.
-func (in input) exactStr(ts *TS) (eitherStr, *valError) {
-	switch in.kind {
-	case inputPython:
-		return in.exactStrPython()
-	case inputStrings:
-		return in.exactStrStrings(ts)
-	}
-	return in.exactStrJSON()
-}
-
 // validateBool is validate_bool.
 func (in input) validateBool(ts *TS, strict bool) (bool, exactness, *valError) {
 	switch in.kind {
@@ -199,17 +187,6 @@ func tryF64(ts *TS, v Value) (float64, bool) {
 		return 0, false
 	}
 	return f, true
-}
-
-/* ----- StringMapping */
-
-// newStringsKey is StringMapping::new_key: the input for a key of a dict of
-// strings, or string_type.
-func newStringsKey(key Value) (input, *valError) {
-	if !vm.PyUnicode_Check(key) {
-		return input{}, newValErrorValue(errStringType(), inputValue{py: key})
-	}
-	return stringsInput(key), nil
 }
 
 // newStringsValue is StringMapping::new_value: the input for a str or a dict.

@@ -175,7 +175,7 @@ func (v *urlValidator) validate(ts *TS, in input, st *validationState) (Value, *
 	if !object.IsNULL() {
 		url = vm.ObjectOf[urlObject](object).url
 	}
-	changed, err := v.checkURL(&url.lib, in)
+	changed, err := v.checkURL(ts, &url.lib, in)
 	if err != nil {
 		return vm.NULL, err
 	}
@@ -198,7 +198,7 @@ func (v *multiHostURLValidator) validate(ts *TS, in input, st *validationState) 
 	if !object.IsNULL() {
 		url = vm.ObjectOf[multiHostUrlObject](object).url
 	}
-	changed, err := v.checkURL(&url.ref.lib, in)
+	changed, err := v.checkURL(ts, &url.ref.lib, in)
 	if err != nil {
 		return vm.NULL, err
 	}
@@ -231,7 +231,7 @@ func (v *urlValidator) getURL(ts *TS, in input, strict bool) (pyURL, Value, *val
 	if err := v.checkLength(s, in); err != nil {
 		return pyURL{}, vm.NULL, err
 	}
-	u, err := parseURL(s, in, strict)
+	u, err := parseURL(ts, s, in, strict)
 	if err != nil {
 		return pyURL{}, vm.NULL, err
 	}
@@ -286,10 +286,17 @@ func (v *urlValidator) checkLength(s string, in input) *valError {
 // checkURL checks the scheme, and does what check_sub_defaults does: it checks
 // host_required and puts the default host, port and path in where u has none.
 // It reports whether it changed u.
-func (v *urlValidator) checkURL(u *weburl.URL, in input) (changed bool, _ *valError) {
+func (v *urlValidator) checkURL(ts *TS, u *weburl.URL, in input) (changed bool, _ *valError) {
 	if v.allowedSchemes != nil {
 		if _, ok := v.allowedSchemes[u.Scheme()]; !ok {
 			return false, newValError(errUrlScheme(v.expectedSchemes), in)
+		}
+	}
+	if v.defaultHost.set || v.defaultPort.set || v.defaultPath.set {
+		// Each default that u needs copies it.
+		if n := len(u.String()); !vm.X_PyMem_Fits(3 * n) {
+			vm.PyErr_NoMemory(ts)
+			return false, errInternal
 		}
 	}
 	if !u.HasHost() {
@@ -322,7 +329,7 @@ func (v *urlValidator) checkURL(u *weburl.URL, in input) (changed bool, _ *valEr
 const emptyInput = "input is empty"
 
 // parseURL is parse_url. With strict, a syntax violation is an error.
-func parseURL(s string, in input, strict bool) (*weburl.URL, *valError) {
+func parseURL(ts *TS, s string, in input, strict bool) (*weburl.URL, *valError) {
 	if s == "" {
 		return nil, newValError(errUrlParsing(emptyInput), in)
 	}
@@ -336,7 +343,11 @@ func parseURL(s string, in input, strict bool) (*weburl.URL, *valError) {
 			}
 		}
 	}
-	u, err := weburl.ParseWith(s, nil, violation)
+	u, err := weburl.ParseWithin(s, nil, violation, vm.X_PyMem_Fits)
+	if err == weburl.OutOfMemory {
+		vm.PyErr_NoMemory(ts)
+		return nil, errInternal
+	}
 	if err != nil {
 		return nil, newValError(errUrlParsing(err.Error()), in)
 	}
@@ -401,9 +412,13 @@ hosts:
 
 	last := s
 	if hosts != nil {
+		if !vm.X_PyMem_Fits(len(s)) {
+			vm.PyErr_NoMemory(ts)
+			return multiHostURL{}, errInternal
+		}
 		last = prefix + s[start:]
 	}
-	ref, err := parseURL(last, in, strict)
+	ref, err := parseURL(ts, last, in, strict)
 	if err != nil {
 		return multiHostURL{}, err
 	}
@@ -427,7 +442,11 @@ hosts:
 		if vm.X_Py_CheckVisit(ts) {
 			return multiHostURL{}, errInternal
 		}
-		extra, err := parseURL(extraPrefix+host, in, strict)
+		if !vm.X_PyMem_Fits(len(host)) {
+			vm.PyErr_NoMemory(ts)
+			return multiHostURL{}, errInternal
+		}
+		extra, err := parseURL(ts, extraPrefix+host, in, strict)
 		if err != nil {
 			return multiHostURL{}, err
 		}

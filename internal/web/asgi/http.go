@@ -33,17 +33,16 @@ type httpSession struct {
 	session
 
 	// Of the thread of the loop.
-	hasStart   bool  // http.response.start came
-	head       *head // the start, until it is handed on with the first body
-	started    bool  // the start was handed on
-	complete   bool  // the last body, or the last trailers, came
-	bodyDone   bool  // the last body came, and trailers follow
-	trailers   bool  // the start announced trailers
-	lastPart   bool  // receive gave the end of the request's body
-	raisedGone bool  // send told the application that the client is gone
-	noBody     bool  // a response to HEAD, or one whose status has no body
-	length     int64 // what is left of the Content-Length, or -1
-	inHeads    bool  // in worker.heads
+	hasStart bool  // http.response.start came
+	head     *head // the start, until it is handed on with the first body
+	started  bool  // the start was handed on
+	complete bool  // the last body, or the last trailers, came
+	bodyDone bool  // the last body came, and trailers follow
+	trailers bool  // the start announced trailers
+	lastPart bool  // receive gave the end of the request's body
+	noBody   bool  // a response to HEAD, or one whose status has no body
+	length   int64 // what is left of the Content-Length, or -1
+	inHeads  bool  // in worker.heads
 
 	// notify wakes serve: there are parts, or the end.
 	notify chan struct{}
@@ -63,6 +62,7 @@ type httpSession struct {
 	// The request's body: what receive did not take yet, whether that is all,
 	// or an error ended it.
 	body         []byte
+	bodyRead     int64 // the bytes that came
 	bodyEOF      bool
 	bodyErr      error
 	readDone     chan struct{} // readBody has returned; nil: it did not begin
@@ -164,7 +164,8 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 				if p.last && h.sized(p, header) {
 					header["Content-Length"] = []string{strconv.Itoa(len(p.body))}
 				}
-				if begun, all := h.bodyState(); h.r.ProtoMajor == 1 && !all {
+				if begun, all, n := h.bodyState(); h.r.ProtoMajor == 1 && !all {
+					web.CloseUnread(header, h.r, n)
 					if h.wrapped {
 						header["Connection"] = []string{"close"}
 					}
@@ -234,12 +235,12 @@ func (h *httpSession) sized(p *part, header http.Header) bool {
 	return p.head.status != http.StatusNoContent && p.head.status != http.StatusNotModified
 }
 
-// bodyState reports whether the reading of the request's body has begun, and
-// whether all of it has come.
-func (h *httpSession) bodyState() (begun, all bool) {
+// bodyState reports whether the reading of the request's body has begun,
+// whether all of it has come, and how many bytes have.
+func (h *httpSession) bodyState() (begun, all bool, n int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.readDone != nil, h.bodyEOF
+	return h.readDone != nil, h.bodyEOF, h.bodyRead
 }
 
 // endBody ends readBody, which must not read any more when ServeHTTP has
@@ -316,6 +317,7 @@ func (h *httpSession) readBody(done chan<- struct{}) {
 			size *= 2
 		}
 		h.mu.Lock()
+		h.bodyRead += int64(n)
 		if h.body == nil {
 			h.body = buf[:n]
 		} else {
@@ -446,32 +448,15 @@ func unexpected(ts *vm.ThreadState, want, typ string) step {
 // an error of the application can still become a 500.
 func (h *httpSession) sendStart(ts *vm.ThreadState, message vm.Value) step {
 	n := &h.w.names
-	statusValue := messageItem(ts, message, n.status)
-	if statusValue.IsNULL() {
-		return stepError
-	}
-	status := vm.PyLong_AsInt(ts, statusValue)
-	if status == -1 && vm.PyErr_Occurred(ts) != nil {
-		return stepError
-	}
-	if status < 200 || status > 999 {
-		vm.PyErr_SetString(ts, vm.PyExc_ValueError, "the status of a response must be from 200 to 999, not "+strconv.Itoa(status))
-		return stepError
-	}
-	hd := &head{status: status}
-	var ok bool
-	if hd.headers, ok = messageHeaders(ts, n, message); !ok {
+	hd, length, ok := responseHead(ts, n, message)
+	if !ok {
 		return stepError
 	}
 	trailers, st := messageFlag(ts, message, n.trailers)
 	if st != stepDone {
 		return st
 	}
-	h.noBody = h.r.Method == http.MethodHead || status == http.StatusNoContent || status == http.StatusNotModified
-	var length int64
-	if hd.headers, length, ok = web.Framing(ts, hd.headers); !ok {
-		return stepError
-	}
+	h.noBody = h.r.Method == http.MethodHead || hd.status == http.StatusNoContent || hd.status == http.StatusNotModified
 	if !h.noBody {
 		h.length = length
 	}
@@ -483,6 +468,29 @@ func (h *httpSession) sendStart(ts *vm.ThreadState, message vm.Value) step {
 		h.w.heads = append(h.w.heads, h)
 	}
 	return stepDone
+}
+
+// responseHead returns the start of a response that is in message, and its
+// Content-Length, or -1.
+func responseHead(ts *vm.ThreadState, n *names, message vm.Value) (hd *head, length int64, ok bool) {
+	v := messageItem(ts, message, n.status)
+	if v.IsNULL() {
+		return nil, 0, false
+	}
+	status := vm.PyLong_AsInt(ts, v)
+	if status == -1 && vm.PyErr_Occurred(ts) != nil {
+		return nil, 0, false
+	}
+	if status < 200 || status > 999 {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError, "the status of a response must be from 200 to 999, not "+strconv.Itoa(status))
+		return nil, 0, false
+	}
+	headers, ok := messageHeaders(ts, n, message)
+	if !ok {
+		return nil, 0, false
+	}
+	headers, length, ok = web.Framing(ts, headers)
+	return &head{status, headers}, length, ok
 }
 
 func (h *httpSession) sendBody(ts *vm.ThreadState, message vm.Value) step {
@@ -604,13 +612,7 @@ func (h *httpSession) ended(ts *vm.ThreadState, result, exc vm.Value) {
 	h.mu.Unlock()
 	switch {
 	case !exc.IsNULL():
-		if h.raisedGone && h.w.fromGone(ts, exc) {
-			break // the client left: nobody's error
-		}
-		if (h.w.over || h.w.closing) && vm.PyErr_GivenExceptionMatches(ts, exc, h.w.cancelled) {
-			break // the server ended it, and has said so
-		}
-		h.w.logException(ts, "Exception in ASGI application", exc)
+		h.logFailure(ts, exc)
 	case !vm.Is(result, vm.Py_None):
 		h.w.log("ASGI callable should return None, but returned '" + web.Str(ts, result) + "'.")
 	case lost || h.complete:
