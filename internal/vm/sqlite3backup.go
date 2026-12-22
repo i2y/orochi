@@ -169,6 +169,14 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 				save = PyEval_SaveThread(ts)
 				sqlite3.Xsqlite3_sleep(tls, ms)
 				PyEval_RestoreThread(save)
+				if PyErr_CheckSignals(ts) < 0 {
+					// orochi: without a progress callback C runs no
+					// signal handler, and tries again for ever.
+					save = PyEval_SaveThread(ts)
+					sqlite3.Xsqlite3_backup_finish(tls, backup)
+					PyEval_RestoreThread(save)
+					return NULL
+				}
 			}
 		}
 		if rc != sqlite3.SQLITE_OK && rc != sqlite3.SQLITE_BUSY && rc != sqlite3.SQLITE_LOCKED {
