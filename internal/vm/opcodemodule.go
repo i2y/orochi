@@ -4,8 +4,7 @@
 // scripts/opcodemetagen) and the stack-effect functions of Python/flowgraph.c.
 //
 // orochi: orochi has no specializing or tier-2 interpreter, so
-// ENABLE_SPECIALIZATION is 0 and get_executor
-// always raises the RuntimeError of a build without executors. Py_STATS is
+// ENABLE_SPECIALIZATION is 0 and get_executor always raises the RuntimeError of a build without executors. Py_STATS is
 // off, as in CPython's ordinary builds, so get_specialization_stats() is None.
 
 package vm
@@ -67,8 +66,10 @@ func get_stack_effects(opcode, oparg, jump int, effects *stack_effects) int {
 		// Specialized instructions are not supported.
 		return -1
 	}
-	popped := _PyOpcode_num_popped(opcode, oparg)
-	pushed := _PyOpcode_num_pushed(opcode, oparg)
+	// orochi: the two functions compute with C's int; a Go int is wider, so
+	// oparg * 2 of BUILD_MAP is cut to 32 bits here.
+	popped := int(int32(_PyOpcode_num_popped(opcode, oparg)))
+	pushed := int(int32(_PyOpcode_num_pushed(opcode, oparg)))
 	if popped < 0 || pushed < 0 {
 		return -1
 	}

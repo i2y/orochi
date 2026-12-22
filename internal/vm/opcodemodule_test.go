@@ -8,9 +8,9 @@ import (
 // TestOpcodeModule compares _opcode with CPython's: the module's functions,
 // documentation and descriptors, the opcode metadata predicates, the stack
 // effects of real, specialized, instrumented and pseudo opcodes, the error
-// messages and the argument parsing. orochi: ENABLE_SPECIALIZATION and
-// ENABLE_SPECIALIZATION_FT are not compared: they are 0 because orochi has
-// no specializing interpreter, where CPython's build has them.
+// messages and the argument parsing. orochi: ENABLE_SPECIALIZATION is not
+// compared: it is 0 because orochi has no specializing interpreter, where
+// CPython's build has it.
 func TestOpcodeModule(t *testing.T) {
 	lib := testLibDir()
 
@@ -34,7 +34,7 @@ for k in [k for k in vars(_opcode) if not k.startswith('__')]:
     v = getattr(_opcode, k)
     print('name', k, type(v).__name__, getattr(v, '__name__', ''), getattr(v, '__text_signature__', ''))
 print('module', _opcode.__name__, repr(_opcode.__doc__))
-print('specconst types', type(_opcode.ENABLE_SPECIALIZATION).__name__, type(_opcode.ENABLE_SPECIALIZATION_FT).__name__)
+print('specconst types', type(_opcode.ENABLE_SPECIALIZATION).__name__, hasattr(_opcode, 'ENABLE_SPECIALIZATION_FT'))
 print('nb', _opcode.get_nb_ops())
 print('i1', _opcode.get_intrinsic1_descs())
 print('i2', _opcode.get_intrinsic2_descs())
@@ -42,10 +42,10 @@ print('special', _opcode.get_special_method_names())
 print('stats', _opcode.get_specialization_stats())
 funcs = [_opcode.is_valid, _opcode.has_arg, _opcode.has_const, _opcode.has_name,
          _opcode.has_jump, _opcode.has_free, _opcode.has_local, _opcode.has_exc]
-for op in [-100, -1, 0, 1, 17, 31, 44, 70, 121, 127, 128, 129, 196, 211, 212, 233, 234, 254, 255, 256, 257, 263, 264, 265, 266, 267, 512, 1000]:
+for op in [-100, *range(-2, 301), 512, 1000]:
     print('flags', op, [f(op) for f in funcs])
-for op in [-1, 0, 1, 17, 31, 44, 46, 49, 70, 75, 77, 100, 119, 121, 128, 129, 196, 211, 212, 233, 234, 254, 255, 256, 257, 263, 264, 265, 266, 267, 30000]:
-    for arg in [None, 0, 1, 2, 3, 255, 256, 2**31, 2**32+1, -(2**32+1)]:
+for op in [*range(-2, 301), 30000]:
+    for arg in [None, 0, 1, 2, 3, 4, 7, 255, 256, 2**31, 2**32+1, -(2**32+1)]:
         show('se', _opcode.stack_effect, op, arg)
     for jump in [None, False, True, 0, 1, 'x']:
         show('sej', _opcode.stack_effect, op, 0, jump=jump)
@@ -65,6 +65,10 @@ show('executor-badoff', _opcode.get_executor, (lambda: 0).__code__, 'x')
 print('opmap match', opcode.opmap['POP_TOP'], dis.opmap['POP_TOP'], opcode.opname[31])
 print('lists', len(opcode.hasarg), len(opcode.hasconst), len(opcode.hasname), len(opcode.hasjump), len(opcode.hasfree), len(opcode.haslocal), len(opcode.hasexc))
 print('excs', opcode.hasexc)
+for k, v in sorted(vars(opcode).items()):
+    if not k.startswith('__') and not callable(v):
+        print(k, v)
+print('done')
 `)
 }
 
