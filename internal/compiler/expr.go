@@ -236,7 +236,7 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		return c.codegenCompare(x, dst)
 	case *ast.IfExp:
 		end := c.u.seq.newLabel()
-		if ex := c.codegenIfExp(x, dst, end, end); ex != nil {
+		if ex := c.codegenIfExp(x, dst, end, nil); ex != nil {
 			return ex
 		}
 		c.u.seq.useLabel(end)
@@ -366,45 +366,89 @@ func allConstants(xs []ast.ExprTy) bool {
 
 func (c *compiler) codegenBoolOp(x *ast.BoolOp, dst int32) *pyerr.Exception {
 	end := c.u.seq.newLabel()
-	if ex := c.codegenBoolOpTo(x, dst, end, end); ex != nil {
+	if ex := c.codegenBoolOpTo(x, dst, end, nil); ex != nil {
 		return ex
 	}
 	c.u.seq.useLabel(end)
 	return nil
 }
 
-// codegenBoolOpTo compiles x, whose value goes to dst. An operand that
-// decides the value jumps to isTrue or isFalse, and the last one goes on to
-// the code after x.
+// boolTest is the test that a BoolOp makes of the value of one of its
+// operands, right after the code of that operand.
 //
-// orochi: C's operands jump to the end of x, and jump_thread of flowgraph.c
-// leads a jump that arrives at the test of an outer operation past that
-// test, as the truth is known: (a or b) and c asks the truth of a once.
-func (c *compiler) codegenBoolOpTo(x *ast.BoolOp, dst int32, isTrue, isFalse label) *pyerr.Exception {
+// orochi: C's operands jump to the end of their own expression, and
+// jump_thread of flowgraph.c leads a jump that arrives at such a test past
+// it, as the truth is known there: (a or b) and c asks the truth of a once.
+// Here the jump is made with its last target (emitBoolJump).
+type boolTest struct {
+	loc  location    // of the BoolOp
+	op   bytecode.Op // the test: OpJumpIfFalse (and) or OpJumpIfTrue (or)
+	end  label       // where it jumps to: the end of the BoolOp
+	then *boolTest   // the test that is at end, or nil
+	next label       // after the test, where the next operand starts
+	line bool        // whether a jump from another line arrives at next
+}
+
+// emitBoolJump emits the test op of dst of a BoolOp at loc, which jumps to
+// end, where the test then is (or no test, if it is nil). It returns the
+// location that the test has in the end.
+func (c *compiler) emitBoolJump(loc location, op bytecode.Op, dst int32, end label, then *boolTest) location {
+	for ; then != nil; end, then = then.end, then.then {
+		if then.op != op {
+			if then.loc.Lineno != loc.Lineno {
+				then.line = true
+			}
+			end = then.next
+			break
+		}
+		// jump_thread makes the jump one of the target's line, and leaves
+		// a NOP for the line of the jump that it replaces.
+		if then.loc.Lineno != loc.Lineno {
+			c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		}
+		loc = then.loc
+	}
+	c.u.seq.emitJump(loc, op, end, dst, 0)
+	return loc
+}
+
+// codegenBoolOpTo compiles x, whose value goes to dst. end is the label after
+// x, which the caller places, and then the test that the caller makes there,
+// or nil.
+func (c *compiler) codegenBoolOpTo(x *ast.BoolOp, dst int32, end label, then *boolTest) *pyerr.Exception {
 	loc := LOC(x)
-	jumpOp, decided := bytecode.OpJumpIfFalse, isFalse
+	jumpOp := bytecode.OpJumpIfFalse
 	if x.Op == ast.Or {
-		jumpOp, decided = bytecode.OpJumpIfTrue, isTrue
+		jumpOp = bytecode.OpJumpIfTrue
 	}
 	last := len(x.Values) - 1
 	for _, v := range x.Values[:last] {
-		next := c.u.seq.newLabel()
-		t, f := next, decided
-		if x.Op == ast.Or {
-			t, f = decided, next
-		}
-		if ex := c.visitBoolOperand(v, dst, t, f); ex != nil {
+		test := &boolTest{loc: loc, op: jumpOp, end: end, then: then, next: c.u.seq.newLabel()}
+		after := c.u.seq.newLabel()
+		if ex := c.visitBoolOperand(v, dst, after, test); ex != nil {
 			return ex
 		}
-		c.u.seq.emitJump(loc, jumpOp, decided, dst, 0)
-		c.u.seq.useLabel(next)
+		c.u.seq.useLabel(after)
+		at := then
+		if _, ok := constantValue(v); ok {
+			// The test of a constant is folded before jump_thread runs: it
+			// goes, or becomes a JUMP, which does not pass a test.
+			at = nil
+		}
+		testLoc := c.emitBoolJump(loc, jumpOp, dst, end, at)
+		c.u.seq.useLabel(test.next)
+		if test.line || testLoc.Lineno != loc.Lineno {
+			// C has a POP_TOP of the line of x here, which begins it again
+			// after a test or a jump on another line.
+			c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		}
 	}
-	return c.visitBoolOperand(x.Values[last], dst, isTrue, isFalse)
+	return c.visitBoolOperand(x.Values[last], dst, end, then)
 }
 
-// visitBoolOperand is visitExpr for an operand of a BoolOp, whose jumps with a
-// known truth go to isTrue or isFalse (see codegenBoolOpTo).
-func (c *compiler) visitBoolOperand(e ast.ExprTy, dst int32, isTrue, isFalse label) *pyerr.Exception {
+// visitBoolOperand is visitExpr for an expression whose value is tested by
+// then at the label end, which is right after it (see codegenBoolOpTo).
+func (c *compiler) visitBoolOperand(e ast.ExprTy, dst int32, end label, then *boolTest) *pyerr.Exception {
 	switch e.(type) {
 	case *ast.BoolOp, *ast.IfExp:
 	default:
@@ -416,30 +460,25 @@ func (c *compiler) visitBoolOperand(e ast.ExprTy, dst int32, isTrue, isFalse lab
 	c.depth++
 	defer func() { c.depth-- }()
 	if x, ok := e.(*ast.IfExp); ok {
-		return c.codegenIfExp(x, dst, isTrue, isFalse)
+		return c.codegenIfExp(x, dst, end, then)
 	}
-	return c.codegenBoolOpTo(e.(*ast.BoolOp), dst, isTrue, isFalse)
+	return c.codegenBoolOpTo(e.(*ast.BoolOp), dst, end, then)
 }
 
 // codegenIfExp compiles x, whose value goes to dst (see codegenBoolOpTo for
-// isTrue and isFalse).
-func (c *compiler) codegenIfExp(x *ast.IfExp, dst int32, isTrue, isFalse label) *pyerr.Exception {
-	orelse, end := c.u.seq.newLabel(), c.u.seq.newLabel()
+// end and then).
+func (c *compiler) codegenIfExp(x *ast.IfExp, dst int32, end label, then *boolTest) *pyerr.Exception {
+	orelse := c.u.seq.newLabel()
 	if ex := c.codegenJumpIf(x.Test, orelse, false); ex != nil {
 		return ex
 	}
-	// The jump after the body is a JUMP_NO_INTERRUPT, which jump_thread does
-	// not follow.
-	if ex := c.visitBoolOperand(x.Body, dst, end, end); ex != nil {
+	// jump_thread does not follow the JUMP_NO_INTERRUPT after the body.
+	if ex := c.visitExpr(x.Body, dst); ex != nil {
 		return ex
 	}
 	c.u.seq.emitJumpNoInterrupt(noLocation, end)
 	c.u.seq.useLabel(orelse)
-	if ex := c.visitBoolOperand(x.Orelse, dst, isTrue, isFalse); ex != nil {
-		return ex
-	}
-	c.u.seq.useLabel(end)
-	return nil
+	return c.visitBoolOperand(x.Orelse, dst, end, then)
 }
 
 // codegenJumpIf is codegen_jump_if. orochi: a conditional jump tests a

@@ -852,3 +852,35 @@ print('end')
 		t.Errorf("got:\n%s%s", stdout, stderr)
 	}
 }
+
+// TestBoolOpLines compares the line events and the truth calls of nested
+// boolean operations whose operands are on lines of their own.
+func TestBoolOpLines(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class V:
+    def __init__(s, k, v): s.k = k; s.v = v
+    def __bool__(s):
+        out.append(s.k)
+        if s.v == 2: raise ZeroDivisionError(s.k)
+        return bool(s.v)
+    def __repr__(s): return s.k
+def tr(f, ev, arg):
+    if f.f_code.co_filename == 'f':
+        out.append((ev, f.f_lineno))
+        return tr
+for e in '''(N\n or N) and N@(N\n or N) and (\nN)@(N\n and N) or (\nN)@N or (N\n and N) or (\nN or N)@N\n or (N\n or (N\n or N)\n or N)\n or N@N\n and (N\n and (N\n and N)\n and N)\n and N@((N\n and N)\n or N)\n and (N\n or N)@(N\n or (N\n and (N\n or N)))\n and N@((N\n or 1)\n and (0\n or N))\n or N@(N\n and N\n and ()) or (\nN)@N\n and ('x'\n and N)\n and N@N\n or (None\n or N) or (0 or 1)\n or N@(N\n and (0\n and N))\n or N@(N\n and (5\n or N))\n and N@(N\n or not N)\n and N@(N\n or (N if N else N))\n and N'''.split('@'):
+    p = e.split('N'); m = len(p) - 1
+    s = p[0] + ''.join('v%d' % i + x for i, x in enumerate(p[1:]))
+    c = compile('r = (' + s + ')', 'f', 'exec')
+    for bits in range(1 << m):
+        for bad in (None, *range(m)):
+            out = []
+            g = {'v%d' % i: V('v%d' % i, 2 if i == bad else bits >> i & 1) for i in range(m)}
+            sys.settrace(tr)
+            try: exec(c, g)
+            except ZeroDivisionError: pass
+            sys.settrace(None)
+            print(repr(s), bits, bad, g.get('r'), out)
+`)
+}
