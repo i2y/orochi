@@ -34,7 +34,7 @@ func TestScryptRFC7914(t *testing.T) {
 		}
 		name := fmt.Sprintf("N=%d_r=%d_p=%d", v.N, v.r, v.p)
 		t.Run(name, func(t *testing.T) {
-			got, err := scryptKey([]byte(v.password), []byte(v.salt), v.N, v.r, v.p, v.dkLen)
+			got, err := scryptKey([]byte(v.password), []byte(v.salt), v.N, v.r, v.p, v.dkLen, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -48,12 +48,12 @@ func TestScryptRFC7914(t *testing.T) {
 // TestScryptKeyLengths checks that a shorter key is the prefix of a longer
 // one (PBKDF2 with one iteration is a stream of blocks) and a very short one.
 func TestScryptKeyLengths(t *testing.T) {
-	long, err := scryptKey([]byte("pw"), []byte("salt"), 16, 2, 2, 100)
+	long, err := scryptKey([]byte("pw"), []byte("salt"), 16, 2, 2, 100, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []int{1, 31, 32, 33, 64, 99} {
-		short, err := scryptKey([]byte("pw"), []byte("salt"), 16, 2, 2, n)
+		short, err := scryptKey([]byte("pw"), []byte("salt"), 16, 2, 2, n, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,6 +100,6 @@ func TestScryptCheck(t *testing.T) {
 
 func BenchmarkScrypt(b *testing.B) {
 	for i := 0; i < b.N; i++ {
-		scryptKey([]byte("password"), []byte("NaCl"), 16384, 8, 1, 64)
+		scryptKey([]byte("password"), []byte("NaCl"), 16384, 8, 1, 64, nil)
 	}
 }
