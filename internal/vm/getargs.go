@@ -29,6 +29,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // argsCursor walks the pointers of a parse, as C's va_list does.
@@ -1348,6 +1349,10 @@ func vgetargskeywords_impl(ts *ThreadState, args []Value, nargs int, kwargs *Dic
 			if !match {
 				pykwlist := PyList_New(0)
 				for _, kw := range kwlist[pos:l] {
+					if !utf8.ValidString(kw) {
+						PyUnicode_DecodeUTF8(ts, kw, cstring{}) // new_kwtuple's error
+						return false
+					}
 					pykwlist.ObItem = append(pykwlist.ObItem, internedValue(ts, kw))
 				}
 				suggestionKeyword := _Py_CalculateSuggestions(ts, pykwlist.value(), key)

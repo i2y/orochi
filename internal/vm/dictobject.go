@@ -37,6 +37,7 @@ package vm
 
 import (
 	"math/bits"
+	"unicode/utf8"
 	"unsafe"
 	"weak"
 )
@@ -3726,7 +3727,13 @@ func PyDict_GetItemString(ts *ThreadState, v Value, key string) Value {
 // PyDict_GetItemStringRef is PyDict_GetItemRef for a key given as a Go
 // string.
 func PyDict_GetItemStringRef(ts *ThreadState, v Value, key string, result *Value) int {
-	key_obj := PyUnicode_FromString(key)
+	var key_obj Value
+	if utf8.ValidString(key) {
+		key_obj = PyUnicode_FromString(key)
+	} else {
+		// orochi: PyUnicode_FromString has no error; this raises C's.
+		key_obj = PyUnicode_DecodeUTF8(ts, key, cstring{})
+	}
 	if key_obj.IsNULL() {
 		*result = NULL
 		return -1
