@@ -425,6 +425,11 @@ type definitionRefSerializer struct {
 }
 
 func (s *definitionRefSerializer) enter(ts *TS, value Value, st *serState) bool {
+	// orochi: definitions that have each other twice, and values that do, take
+	// years, without Python code that could end the run.
+	if vm.X_Py_CheckVisit(ts) {
+		return false
+	}
 	if e := st.guard.enter(value, s.definition); e != recursionOK {
 		raiseRecursion(ts, e)
 		return false
@@ -444,7 +449,7 @@ func (s *definitionRefSerializer) toPython(ts *TS, value Value, st *serState) Va
 func (s *definitionRefSerializer) jsonKey(ts *TS, key Value, st *serState) (string, bool) {
 	// orochi: a definition can refer to itself directly, where the crate runs
 	// out of stack.
-	if vm.Py_EnterRecursiveCall(ts, " while serializing a key") != 0 {
+	if vm.X_Py_CheckVisit(ts) || vm.Py_EnterRecursiveCall(ts, " while serializing a key") != 0 {
 		return "", false
 	}
 	defer vm.Py_LeaveRecursiveCall(ts)

@@ -3,7 +3,11 @@
 
 package pydantic
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/i2y/orochi/internal/vm"
+)
 
 // definition is one entry of a definitions table. A definition-ref keeps the
 // pointer (DefinitionRef), which is also the node of the recursion guard.
@@ -62,8 +66,26 @@ type definitionsBuilderOf[T any] struct {
 	// usePrebuilt says whether the validators and serializers that complete
 	// model classes have are used.
 	usePrebuilt bool
-	// tooDeep is set when the build ends because the schema is too deep.
-	tooDeep bool
+	// ended is set when the build ends for another reason than an error in the
+	// schema: it is too deep, or the run is over (see enterBuild).
+	ended bool
+}
+
+// enterBuild begins the build of a validator or a serializer, which the caller
+// ends with vm.Py_LeaveRecursiveCall. It returns false with an exception set,
+// which the builders around it let pass as it is: each level would add its
+// line to the text.
+//
+// orochi: a schema that is too deep, or that is in itself, raises
+// RecursionError, where the crate runs out of stack. A schema that has another
+// one twice, which has a third one twice and so on, takes years to build,
+// without Python code that could end the run.
+func (b *definitionsBuilderOf[T]) enterBuild(ts *TS, where string) bool {
+	if vm.X_Py_CheckVisit(ts) || vm.Py_EnterRecursiveCall(ts, where) < 0 {
+		b.ended = true
+		return false
+	}
+	return true
 }
 
 func newDefinitionsBuilder[T any](usePrebuilt bool) *definitionsBuilderOf[T] {

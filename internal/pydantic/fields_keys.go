@@ -223,8 +223,8 @@ func buildFieldValidator(ts *TS, field, config Value, format, name string, defs 
 	}
 	v, ok := buildValidator(ts, schema, config, defs)
 	if !ok {
-		if vm.PyErr_ExceptionMatches(ts, vm.PyExc_RecursionError) {
-			return nil, false // it comes as it is, as from buildValidator
+		if defs.ended {
+			return nil, false
 		}
 		return nil, raiseSchemaError(ts, format+":\n  %s", name, takeErrorText(ts))
 	}

@@ -96,7 +96,7 @@ func forEachItem(ts *TS, v Value, f func(item Value) bool) bool {
 		case 0:
 			return true
 		}
-		if !f(item) {
+		if vm.X_Py_CheckVisit(ts) || !f(item) {
 			return false
 		}
 	}
@@ -392,8 +392,9 @@ func filterAsDict(ts *TS, v Value) Value {
 }
 
 func mergeFilterDicts(ts *TS, itemDict, all Value) Value {
-	// orochi: arguments can be nested deeper than the stack allows.
-	if vm.Py_EnterRecursiveCall(ts, " while merging include and exclude") != 0 {
+	// orochi: arguments can be nested deeper than the stack allows, or have the
+	// same dict many times.
+	if vm.X_Py_CheckVisit(ts) || vm.Py_EnterRecursiveCall(ts, " while merging include and exclude") != 0 {
 		return vm.NULL
 	}
 	defer vm.Py_LeaveRecursiveCall(ts)
@@ -456,7 +457,7 @@ func forEachEntry(ts *TS, d Value, f func(key, value Value) bool) bool {
 		case 0:
 			return true
 		}
-		if !f(key, value) {
+		if vm.X_Py_CheckVisit(ts) || !f(key, value) {
 			return false
 		}
 	}

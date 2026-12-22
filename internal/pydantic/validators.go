@@ -103,17 +103,13 @@ func buildValidator(ts *TS, schema, config Value, defs *definitionsBuilder) (val
 		}
 		return nil, raiseSchemaError(ts, "Unknown schema type: \"%s\"", typ)
 	}
-	// orochi: a schema that is too deep, or that is in itself, raises
-	// RecursionError, where the crate runs out of stack. The error comes as it
-	// is, because each level would add its line to the text.
-	if vm.Py_EnterRecursiveCall(ts, " while building a validator") < 0 {
-		defs.tooDeep = true
+	if !defs.enterBuild(ts, " while building a validator") {
 		return nil, false
 	}
 	result, ok := build(ts, schema, config, defs)
 	vm.Py_LeaveRecursiveCall(ts)
 	if !ok {
-		if !defs.tooDeep {
+		if !defs.ended {
 			raiseSchemaError(ts, "Error building \"%s\" validator:\n  %s", typ, takeErrorText(ts))
 		}
 		return nil, false
