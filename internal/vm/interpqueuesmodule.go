@@ -855,17 +855,26 @@ func queue_destroy(ts *ThreadState, queues *_queues, qid int64) int {
 func queue_put(tstate *ThreadState, queues *_queues, qid int64, obj Value, unboundop unboundop_t,
 	fallback xidata_fallback_t) int {
 	// Look up the queue.
+	// orochi: twice, as channel_send does with a channel: the object is
+	// converted without the mark of a waiter. The conversion can run Python
+	// code, and C hangs when that destroys the queue, or another thread
+	// does so meanwhile: queue_destroy waits for the waiters with the GIL.
 	var queue *_queue
 	err := _queues_lookup(queues, qid, &queue)
 	if err != 0 {
 		return err
 	}
+	_queue_unmark_waiter(queue, queues.mutex)
 
 	// Convert the object to cross-interpreter data.
 	xidata := _PyXIData_New()
 	if _PyObject_GetXIData(tstate, obj, fallback, xidata) != 0 {
-		_queue_unmark_waiter(queue, queues.mutex)
 		return -1
+	}
+	err = _queues_lookup(queues, qid, &queue)
+	if err != 0 {
+		interpqueues_release_xid_data(tstate, xidata, 0)
+		return err
 	}
 
 	// Add the data to the queue.
