@@ -3428,6 +3428,9 @@ func listiter_reduce(ts *ThreadState, it Value) Value {
 
 // listiter_setstate is the iterator's __setstate__().
 func listiter_setstate(ts *ThreadState, self, state Value) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	it := cast[_PyListIterObject](self.O)
 	index := PyLong_AsSsize_t(ts, state)
 	if index == -1 && PyErr_Occurred(ts) != nil {
@@ -3506,6 +3509,9 @@ func listreviter_reduce(ts *ThreadState, it Value) Value {
 
 // listreviter_setstate is the iterator's __setstate__().
 func listreviter_setstate(ts *ThreadState, self, state Value) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	it := cast[listreviterobject](self.O)
 	index := PyLong_AsSsize_t(ts, state)
 	if index == -1 && PyErr_Occurred(ts) != nil {

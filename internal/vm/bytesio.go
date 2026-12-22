@@ -986,6 +986,9 @@ skip_optional:
 }
 
 func _io_BytesIO_seek_impl(ts *ThreadState, self *bytesio, pos int, whence int) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
@@ -1235,6 +1238,9 @@ func bytesio_setstate_lock_held(ts *ThreadState, op Value, state Value) Value {
 }
 
 func bytesio_setstate(ts *ThreadState, op Value, state Value) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	return bytesio_setstate_lock_held(ts, op, state)
 }
 
