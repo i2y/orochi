@@ -228,6 +228,9 @@ try:
 finally:
     record("outer")
 `
+	// The interrupt is for the loop: the first import of contextlib can
+	// take longer than 100 ms on a loaded machine.
+	evalString(t, it, "repr(__import__('contextlib'))")
 	err, _ := runInterrupted(t, it, src, 100*time.Millisecond)
 	checkInterrupted(t, err, context.Canceled)
 	if s := evalString(t, it, "repr(done)"); s != "['except', 'finally', 'exit', 'outer']" {
