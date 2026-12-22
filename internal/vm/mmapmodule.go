@@ -10,7 +10,7 @@
 //     above): named mappings, handles, __sizeof__ and _protect are
 //     Windows-only.
 //   - mmap.mmap is a static type shared by all interpreters, as array.array
-//     is (arraymodule.go). CPython 3.14 makes it a heap type per module
+//     is (arraymodule.go). CPython makes it a heap type per module
 //     object with PyType_FromModuleAndSpec, which orochi does not have. So
 //     its __flags__ lack Py_TPFLAGS_HEAPTYPE and __module__ is not in its
 //     __dict__.
@@ -238,6 +238,10 @@ func mmap_mmap_read_impl(ts *ThreadState, self *mmap_object, num_bytes int) Valu
 	}
 	if num_bytes < 0 || num_bytes > remaining {
 		num_bytes = remaining
+	}
+	if num_bytes == 0 {
+		// The position can be behind the end after resize().
+		return bytes_get_empty()
 	}
 	result := bytesCopy(mmap_data(self)[self.pos : self.pos+num_bytes])
 	self.pos += num_bytes
@@ -1422,6 +1426,9 @@ func init() {
 		TpWeaklistoffset: 72, // offsetof(mmap_object, weakreflist)
 		TpGetset:         mmap_object_getset,
 		TpNew:            new_mmap_object,
+		// The spec sets Py_tp_getattro, so the heap type has the wrapper
+		// __getattribute__ in its dict.
+		specSlots: true,
 
 		/* as sequence */
 		PySequenceMethods: PySequenceMethods{

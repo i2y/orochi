@@ -101,3 +101,25 @@ except OSError:
     pass
 `)
 }
+
+// read() when resize() has moved the end of the map before the position.
+func TestMmapReadBehindEnd(t *testing.T) {
+	checkSameAsCPython(t, `import mmap, tempfile
+page = mmap.PAGESIZE
+with tempfile.TemporaryFile() as f:
+    f.truncate(2 * page)
+    for args in ((-1, 2 * page, mmap.MAP_PRIVATE), (f.fileno(), 2 * page)):
+        for n in ((), (0,), (5,), (None,), (-1,)):
+            m = mmap.mmap(*args)
+            m.seek(page + 5)
+            if hasattr(m, 'resize'):
+                try: m.resize(100)
+                except (SystemError, OSError, ValueError) as e: print(type(e).__name__)
+            for call in (lambda: len(m.read(*n)), m.tell, lambda: len(m.readline()), lambda: m.find(b'x'), lambda: m.rfind(b'x'), m.read_byte, lambda: m.write(b''), lambda: m.write(b'x')):
+                try: print(n, call())
+                except Exception as e: print(n, type(e).__name__, e)
+            m.close()
+            f.truncate(2 * page)
+print('__getattribute__' in vars(mmap.mmap))
+`)
+}
