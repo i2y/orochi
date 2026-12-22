@@ -353,7 +353,7 @@ func sqliteBeginTransaction(ts *ThreadState, self *sqliteConnection) int {
 	return sqliteConnectionExecStmt(ts, self, "BEGIN "+self.isolationLevel)
 }
 
-func sqliteGetStatementFromCache(ts *ThreadState, self *sqliteCursor, operation Value) *sqliteStatement {
+func sqliteGetStatementFromCache(ts *ThreadState, self *sqliteCursor, operation Value, db uintptr) *sqliteStatement {
 	// orochi: close() drops the cache, in another thread also since the
 	// caller's check of the connection (see sqliteUseDB).
 	if !sqliteCheckConnection(ts, self.connection) {
@@ -376,7 +376,18 @@ func sqliteGetStatementFromCache(ts *ThreadState, self *sqliteCursor, operation 
 			Py_TYPE(valueOf(self.connection)).TpName, Py_TYPE(v).TpName)
 		return nil
 	}
-	return cast[sqliteStatement](v.O)
+	// orochi: such a __call__ can close the connection too, or open it again,
+	// or return a statement of another one, which nothing keeps open for this
+	// call.
+	if !sqliteCheckConnection(ts, self.connection) {
+		return nil
+	}
+	s := cast[sqliteStatement](v.O)
+	if self.connection.db != db || s.set != self.connection.stmts {
+		PyErr_SetString(ts, asType(self.connection.state.ProgrammingError), "The statement is not one of this connection.")
+		return nil
+	}
+	return s
 }
 
 func sqliteLibcBytes(tls *libc.TLS, b []byte) uintptr {
@@ -1241,7 +1252,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	if PyUnicode_Check(operation) && !sqliteCheckStatement(ts, self.connection, db, func() string { return PyUnicode_AsUTF8(asStr(operation)) }) {
 		return retErr() // orochi: sqlite3guard.go
 	}
-	cached := sqliteGetStatementFromCache(ts, self, operation)
+	cached := sqliteGetStatementFromCache(ts, self, operation, db)
 	if cached == nil {
 		return retErr()
 	}
