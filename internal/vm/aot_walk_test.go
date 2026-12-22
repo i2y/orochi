@@ -32,7 +32,16 @@ var (
 	// aotWalkOps counts the instructions that walkers have performed, by
 	// their operation.
 	aotWalkOps [256]atomic.Int64
+	// aotWalkHook is called before each instruction of a walker, unless it
+	// is nil.
+	aotWalkHook func(ts *ThreadState)
 )
+
+// aotWalkLeaves reports whether a walker leaves now.
+func aotWalkLeaves() bool {
+	n := aotWalkEvery.Load()
+	return n != 0 && aotWalkSteps.Add(1)%n == 0
+}
 
 // The programs of all tests run in walkers with OROCHI_AOT_WALK=1, and with
 // OROCHI_AOT_WALK=n for a larger n in walkers that leave before every n-th
@@ -92,6 +101,9 @@ func aotWalk(co *PyCodeObject) *AOTFunc {
 func (w *aotWalker) start(ts *ThreadState, frame *AOTFrame) int { return w.run(ts, frame, w.first) }
 
 func (w *aotWalker) entry(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
+	if aotWalkLeaves() {
+		return AOTRefused
+	}
 	frame := AOTPush(ts, fn)
 	copy(frame.localsplus, args)
 	AOTMakeCells(frame)
@@ -120,8 +132,11 @@ func (w *aotWalker) entry(ts *ThreadState, fn *PyFunctionObject, args []Value) V
 func (w *aotWalker) run(ts *ThreadState, frame *AOTFrame, pc int) int {
 	regs := frame.localsplus
 	for {
-		if n := aotWalkEvery.Load(); n != 0 && aotWalkSteps.Add(1)%n == 0 {
+		if aotWalkLeaves() {
 			return pc
+		}
+		if aotWalkHook != nil {
+			aotWalkHook(ts)
 		}
 		in := &w.instrs[pc]
 		aotWalkOps[in.Op].Add(1)

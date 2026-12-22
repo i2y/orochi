@@ -100,7 +100,7 @@ func AOTReady(ts *ThreadState, v Value, f *AOTFunc) bool {
 //
 //go:noinline
 func AOTMakeReady(ts *ThreadState, frame *AOTFrame, k *AOTClosure, v Value, f *AOTFunc) bool {
-	if !Py_IS_TYPE(v, &PyFunction_Type) || asFunction(v).funcCode.coAOT != f {
+	if !Py_IS_TYPE(v, &PyFunction_Type) || asFunction(v).funcCode.coAOT != f || aotDirectOff(asFunction(v).funcCode) {
 		return false
 	}
 	env := aotEnvOf(ts)

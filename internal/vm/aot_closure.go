@@ -3,6 +3,7 @@ package vm
 import (
 	"math"
 	"slices"
+	"time"
 	"weak"
 )
 
@@ -135,8 +136,13 @@ type aotEnv struct {
 	// moves are the dicts whose tables the running check has to move
 	// (watch).
 	moves []*DictObject
-	// off are the ways into compiled code that are off (aot_use.go).
-	off []aotOff
+	// off are the ways into compiled code that are off, timed is the number
+	// of functions whose calls by compiled code are timed, and resumed when,
+	// while that is not 0, compiled code went on after the last call that
+	// stopped, or 0 (aot_use.go).
+	off     []aotOff
+	timed   int
+	resumed time.Duration
 }
 
 // aotClosureState is the last check of a closure: of the globals and builtins
@@ -481,10 +487,11 @@ func (env *aotEnv) holds(ts *ThreadState, g *AOTGlobal, v Value) bool {
 }
 
 // function reports whether fn is a function of the code of f whose globals
-// and builtins are those of the other functions of its file, and makes it
-// the function that the records of f are for.
+// and builtins are those of the other functions of its file, and whose
+// frameless code may be called, and makes it the function that the records of f
+// are for.
 func (env *aotEnv) function(f *AOTFunc, fn *PyFunctionObject) bool {
-	if fn.funcCode.coAOT != f {
+	if fn.funcCode.coAOT != f || aotDirectOff(fn.funcCode) {
 		return false
 	}
 	if file := env.file(f.Path); file == nil {

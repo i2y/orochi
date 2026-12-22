@@ -187,10 +187,13 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		PyErr_SetString(ts, PyExc_SystemError, "compiled code stopped without the records of its calls")
 		return NULL
 	}
-	if fn != nil {
+	n := len(r.recs)
+	direct := fn == nil
+	if direct {
+		aotStopped(ts, aotRecordFunction(ts, &r.recs[n-1]).funcCode)
+	} else {
 		aotLeft(fn.funcCode)
 	}
-	n := len(r.recs)
 	var calls []aotRecord // set when one is of a class or an operator; the outermost first
 	regs := r.regs
 	for i := n - 1; i >= 0; i-- {
@@ -224,6 +227,9 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		}
 		frame.localsplus[_PyFrame_GetCode(frame).code[pc].A] = res
 		res = aotContinue(ts, frame, pc+1)
+	}
+	if env := ts.aotEnv; direct && env.timed != 0 {
+		env.resumed = aotClock()
 	}
 	return res
 }
