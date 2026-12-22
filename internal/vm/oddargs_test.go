@@ -97,3 +97,32 @@ t(c.__sizeof__, 1)
 print(c.__sizeof__() == object.__sizeof__(c), '__sizeof__' in type(c).__dict__)
 `)
 }
+
+// TestOddArgsLazyImports checks the arguments of sys.set_lazy_imports,
+// sys.set_lazy_imports_filter and _imp._set_lazy_attributes.
+func TestOddArgsLazyImports(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import sys, _imp
+for f, k in (sys.set_lazy_imports, 'mode'), (sys.set_lazy_imports_filter, 'filter'):
+    t(f)
+    t(f, 1, 2)
+    t(f, 1, **{k: 2})
+    t(f, x=2)
+    t(f, 5)
+    t(f, **{k: 5})
+    t(f, **{k: 'nosuchmode'})
+t(sys.set_lazy_imports, mode='all')
+print(sys.get_lazy_imports())
+t(sys.set_lazy_imports, 'normal')
+t(sys.set_lazy_imports_filter, filter=None)
+print(sys.set_lazy_imports.__text_signature__, sys.set_lazy_imports_filter.__text_signature__)
+t(_imp._set_lazy_attributes, sys, 5)
+t(_imp._set_lazy_attributes, sys)
+t(' '.join, [1])
+t('a'.join, 5)
+t('a'.replace, 5, 'a')
+t('a'.split, 5)
+t('a'.count, 5)
+t('a'.find, None)
+`)
+}
