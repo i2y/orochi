@@ -244,6 +244,40 @@ show('fadvise three', posix.posix_fadvise, src, 0, 0)
 `, nil)
 }
 
+// TestWaitForThreadChildren waits with __WNOTHREAD for children that the main
+// thread started, while another thread takes the GIL again and again: the
+// kernel looks at the children of the calling thread only, and Go runs the
+// wait on another one than the start.
+func TestWaitForThreadChildren(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import os, threading, time
+WNOTHREAD = 0x20000000
+waits = {
+    'waitpid': lambda pid: os.waitpid(pid, WNOTHREAD)[1],
+    'wait4': lambda pid: os.wait4(pid, WNOTHREAD)[1],
+    'wait3': lambda pid: os.wait3(WNOTHREAD)[1],
+    'waitid': lambda pid: os.waitid(os.P_PID, pid, os.WEXITED | WNOTHREAD).si_status,
+    'waitid nohang': lambda pid: os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | WNOTHREAD).si_status,
+}
+stop = threading.Event()
+def other():
+    while not stop.is_set():
+        time.sleep(0.0001)
+threads = [threading.Thread(target=other) for _ in range(3)]
+for thread in threads: thread.start()
+for i in range(12):
+    for name, wait in waits.items():
+        pid = os.posix_spawn('/bin/sh', ['sh', '-c', 'exit 3'], {})
+        if 'nohang' in name:
+            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+        try: print(i, name, wait(pid), flush=True)
+        except OSError as e: print(i, name, e, flush=True)
+stop.set()
+for thread in threads: thread.join()
+`)
+}
+
 // TestPosixFallocateWrite checks the emulation of posix_fallocate for file
 // systems without fallocate(2) against posix_fallocate(3): the file grows
 // to the end of the range, and what it holds stays.
