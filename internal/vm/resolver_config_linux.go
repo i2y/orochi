@@ -25,7 +25,7 @@ import (
 /* --- reading lines --------------------------------------------------------- */
 
 // maxConfigLine is the length from which on a line is skipped.
-const maxConfigLine = 1 << 20
+const maxConfigLine = 16 << 20
 
 // config_reader reads a file descriptor for bufio.
 type config_reader struct {
@@ -175,7 +175,7 @@ const (
 	actionMerge
 )
 
-// name_source is a source of names in the "hosts" line.
+// name_source is a source in the line of a database.
 type name_source struct {
 	name    string
 	actions [numServiceStatus]service_action
@@ -187,12 +187,21 @@ func new_name_source(name string) name_source {
 	return s
 }
 
-// host_sources returns the sources of the "hosts" line of nsswitch.conf, the
-// last one when there are several. The errno is not 0 when the file cannot
-// be read although it is there, or when the line is not valid.
+// host_sources returns the sources of host names: the files, then DNS,
+// unless nsswitch.conf says otherwise.
 func (l *name_lookup) host_sources() ([]name_source, int) {
-	// Without the file or the line: the files, then DNS.
-	sources := []name_source{new_name_source("files"), new_name_source("dns")}
+	return l.database_sources("hosts", "files", "dns")
+}
+
+// database_sources returns the sources in the line of a database in
+// nsswitch.conf, the last one when there are several, and defaults without
+// the file or the line. The errno is not 0 when the file cannot be read
+// although it is there, or when the line is not valid.
+func (l *name_lookup) database_sources(database string, defaults ...string) ([]name_source, int) {
+	var sources []name_source
+	for _, name := range defaults {
+		sources = append(sources, new_name_source(name))
+	}
 	valid := true
 	err := l.each_line(l.r.nsswitchPath, func(line []byte, ended bool) bool {
 		// A last line without its newline does not count.
@@ -203,7 +212,7 @@ func (l *name_lookup) host_sources() ([]name_source, int) {
 			line = line[:i]
 		}
 		line = bytes.TrimLeftFunc(line, func(r rune) bool { return r < 0x80 && is_space(byte(r)) })
-		rest, ok := bytes.CutPrefix(line, []byte("hosts"))
+		rest, ok := bytes.CutPrefix(line, []byte(database))
 		if !ok || len(rest) > 0 && rest[0] != ':' && !is_space(rest[0]) {
 			return true
 		}
@@ -447,30 +456,13 @@ func parse_on_off(value []byte) (on, ok bool) {
 
 /* --- services ------------------------------------------------------------------- */
 
-// each_service calls f for the lines of the services file that are valid,
-// until it returns false. names are the name and the aliases.
-func (l *name_lookup) each_service(f func(names []byte, port uint16, protocol []byte) bool) {
-	l.each_line(l.r.servicesPath, func(line []byte, _ bool) bool {
-		line = before_comment(line)
-		name, rest := next_field(line)
-		target, aliases := next_field(rest)
-		number, protocol, ok := bytes.Cut(target, []byte("/"))
-		if len(name) == 0 || !ok || len(protocol) == 0 {
-			return true
-		}
-		port, ok := parse_c_number(string(number))
-		if !ok {
-			return true
-		}
-		names := append(append(append([]byte(nil), name...), ' '), aliases...)
-		return f(names, uint16(port), protocol)
-	})
-}
-
-// parse_c_number parses a number that is written as in C: 80, 0x50, 0120. It
-// may have a plus sign.
+// parse_c_number parses a number of 32 bits that is written as in C: 80,
+// 0x50, 0120. It may have a plus sign, and 0 a minus sign.
 func parse_c_number(s string) (uint64, bool) {
-	s = strings.TrimPrefix(s, "+")
+	s, negative := strings.CutPrefix(s, "-")
+	if !negative {
+		s = strings.TrimPrefix(s, "+")
+	}
 	base := 10
 	switch {
 	case strings.HasPrefix(s, "0x"), strings.HasPrefix(s, "0X"):
@@ -478,44 +470,30 @@ func parse_c_number(s string) (uint64, bool) {
 	case len(s) > 1 && s[0] == '0':
 		base = 8
 	}
-	n, err := strconv.ParseUint(s, base, 64)
-	return n, err == nil
+	n, err := strconv.ParseUint(s, base, 32)
+	return n, err == nil && !(negative && n != 0)
 }
 
 // service_ports returns the port of a service for every protocol that has
 // it, by the first line for each. Names are case-sensitive.
 func (l *name_lookup) service_ports(service string) map[string]uint16 {
 	ports := map[string]uint16{}
-	l.each_service(func(names []byte, port uint16, protocol []byte) bool {
-		if _, known := ports[string(protocol)]; known {
-			return true
+	l.each_service(func(s service_line) bool {
+		if _, known := ports[string(s.protocol)]; !known && has_name(s.names, service) {
+			ports[string(s.protocol)] = s.port
 		}
-		for {
-			var name []byte
-			if name, names = next_field(names); len(name) == 0 {
-				return true
-			}
-			if string(name) == service {
-				ports[string(protocol)] = port
-				return true
-			}
-		}
+		return true
 	})
 	return ports
 }
 
 // service_name returns the name of the service of a port, "" without one.
 func (l *name_lookup) service_name(port uint16, protocol string) string {
-	found := ""
-	l.each_service(func(names []byte, p uint16, proto []byte) bool {
-		if p != port || string(proto) != protocol {
-			return true
-		}
-		name, _ := next_field(names)
-		found = string(name)
-		return false
-	})
-	return found
+	s := l.find_service(cstr(protocol), func(s service_line) bool { return s.port == port })
+	if s == nil {
+		return ""
+	}
+	return s.s_name
 }
 
 /* --- resolv.conf ------------------------------------------------------------------ */

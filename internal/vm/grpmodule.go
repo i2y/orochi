@@ -3,8 +3,7 @@
 // Modules/grpmodule.c: the grp module of CPython 3.14.6, translated
 // function by function. orochi: the group database itself comes from
 // grpmodule_darwin.go (libSystem's getgr*_r) or grpmodule_linux.go
-// (/etc/group, as NSS's files source reads it), each of which has the
-// note of its differences.
+// (/etc/group), each of which has the note of its differences.
 //
 //   - The mutex of the non-reentrant getgr* calls is unneeded: the
 //     reentrant forms are the platform's on both, and the getgrent
@@ -21,6 +20,10 @@ type grpEntry struct {
 	grPasswd string
 	grGid    uint32
 	grMem    []string
+
+	// grNameOnly is set for a line of linux's group(5) that is only a name
+	// ("+" or "-group", for NIS): gr_passwd is NULL in C.
+	grNameOnly bool
 }
 
 var struct_group_type_fields = []PyStructSequence_Field{
@@ -82,11 +85,12 @@ func mkgrent(ts *ThreadState, module Value, p *grpEntry) Value {
 		PyStructSequence_SetItem(v, setIndex, val)
 		setIndex++
 	}
-	// orochi: the fields of the Go entry are never absent, so
-	// PyUnicode_DecodeFSDefault is the only call of SET for the strings
-	// (gr_passwd is never NULL).
 	SET(PyUnicode_DecodeFSDefault(ts, p.grName))
-	SET(PyUnicode_DecodeFSDefault(ts, p.grPasswd))
+	if p.grNameOnly {
+		SET(Py_None)
+	} else {
+		SET(PyUnicode_DecodeFSDefault(ts, p.grPasswd))
+	}
 	SET(_PyLong_FromGid(p.grGid))
 	SET(w)
 
