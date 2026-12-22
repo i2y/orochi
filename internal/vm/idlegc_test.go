@@ -113,11 +113,12 @@ def child():
     return p.wait()
 show('waitpid', child)
 def sleeping():
-    # On a busy machine the collection comes later (idle_cost).
+    # On a busy machine the collection comes later (idle_cost), and may find
+    # the objects of two sleeps then: each has its own list.
     for seconds in 1.5, 6, 25:
         ran = []
         class C:
-            def __del__(self):
+            def __del__(self, ran=ran):
                 ran.append(time.monotonic())
         C()
         t0 = time.monotonic()
