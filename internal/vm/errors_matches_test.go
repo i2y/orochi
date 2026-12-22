@@ -25,3 +25,19 @@ func TestGivenExceptionMatchesNestedTuples(t *testing.T) {
 		}
 	}
 }
+
+// TestSetKeyErrorReplacesException checks that _PyErr_SetKeyError overrides
+// an exception that is set.
+func TestSetKeyErrorReplacesException(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	key := PyUnicode_FromString("key")
+	PyErr_NoMemory(ts)
+	_PyErr_SetKeyError(ts, key)
+	exc := PyErr_GetRaisedException(ts)
+	if exc.IsNULL() || Py_TYPE(exc) != PyExc_KeyError {
+		t.Fatalf("got %v, want a KeyError", exc)
+	}
+	if args := asBaseException(exc).args.ObItem; len(args) != 1 || !Is(args[0], key) {
+		t.Errorf("args are %v, want the key", args)
+	}
+}

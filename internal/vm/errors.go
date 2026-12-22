@@ -268,6 +268,11 @@ func _PyErr_ChainExceptions1(ts *ThreadState, exc Value) {
 // _PyErr_SetKeyError raises KeyError(arg), avoiding the interpretation of a
 // tuple as the arguments.
 func _PyErr_SetKeyError(ts *ThreadState, arg Value) {
+	// PyObject_CallOneArg() must not be called with an exception set,
+	// otherwise _Py_CheckFunctionResult() can fail if the function returned
+	// a result with an exception set.
+	PyErr_Clear(ts)
+
 	exc := PyObject_CallOneArg(ts, typeValue(PyExc_KeyError), arg)
 	if exc.IsNULL() {
 		// caller will expect error to be set anyway
