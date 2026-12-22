@@ -225,3 +225,37 @@ for n in 'destroy', 'get', 'bind', 'release', 'get_maxsize', 'get_queue_defaults
     t(f, 99)
 `)
 }
+
+// TestOddArgsMonitoring checks the arguments of the functions of
+// sys.monitoring, and the order in which they are converted and checked.
+func TestOddArgsMonitoring(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import sys
+M = sys.monitoring
+code = t.__code__
+for n in 'use_tool_id', 'clear_tool_id', 'free_tool_id', 'get_tool', 'register_callback', 'get_events', 'set_events', 'get_local_events', 'set_local_events', 'restart_events', '_all_events':
+    f = getattr(M, n)
+    print(n, f.__doc__, f.__text_signature__)
+    t(f, 1, 2, 3, 4)
+    t(f, tool_id=1)
+    if n not in ('restart_events', '_all_events'):
+        t(f)
+        t(f, 'a')
+        t(f, 9)
+        t(f, 2**40)
+        t(f, 'a', 'b')
+        t(f, 9, 'b')
+        t(f, 9, code)
+        t(f, 9, 2**40)
+        t(f, Index(9), Index(-1))
+        t(f, 'a', 'b', 'c')
+        t(f, 9, 'b', 'c')
+        t(f, Index(9), Index(-1), Index(-1))
+        t(f, 9, code, 'c')
+        t(f, 1, 5, 6)
+        t(f, 1, -2**31, None)
+        t(f, 1, code, 2**40)
+        t(f, 1, code, 1)
+        t(f, 1, code, -1)
+`)
+}

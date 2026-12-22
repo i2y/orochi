@@ -8,6 +8,7 @@
 package vm
 
 import (
+	"math/bits"
 	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -150,23 +151,11 @@ func (co *PyCodeObject) monitoring() *pyCodeMonitoring {
 
 func monitoringBit(v uint32) uint16 { return uint16(1) << v }
 
-func monitoringPopcount(x int) int {
-	n := 0
-	for x != 0 {
-		x &= x - 1
-		n++
-	}
-	return n
-}
+// monitoringPopcount is _Py_popcount32.
+func monitoringPopcount(x int) int { return bits.OnesCount32(uint32(x)) }
 
-func monitoringBitLength(x int) int {
-	n := 0
-	for x != 0 {
-		x >>= 1
-		n++
-	}
-	return n
-}
+// monitoringBitLength is _Py_bit_length, whose parameter is an unsigned long.
+func monitoringBitLength(x int) int { return bits.Len64(uint64(x)) }
 
 // monitoringEventTools returns the tools of an instrumented event at pc,
 // after the per-location DISABLE bits.
@@ -775,16 +764,12 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 
 /* --- sys.monitoring's module object ------------------------------------- */
 
-func monitoringArgError(ts *ThreadState, name string, want, got int) Value {
-	return PyErr_Format(ts, PyExc_TypeError, "%s expected %d arguments, got %d", name, want, got)
-}
-
 func monitoringIntArg(ts *ThreadState, v Value) (int, bool) {
-	x := PyLong_AsLong(ts, v)
+	x := PyLong_AsInt(ts, v)
 	if x == -1 && PyErr_Occurred(ts) != nil {
 		return 0, false
 	}
-	return int(x), true
+	return x, true
 }
 
 func monitoringCheckTool(ts *ThreadState, tool int) bool {
@@ -796,8 +781,8 @@ func monitoringCheckTool(ts *ThreadState, tool int) bool {
 }
 
 func monitoring_use_tool_id(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 2 {
-		return monitoringArgError(ts, "use_tool_id", 2, len(args))
+	if !_PyArg_CheckPositional(ts, "use_tool_id", len(args), 2, 2) {
+		return NULL
 	}
 	tool, ok := monitoringIntArg(ts, args[0])
 	if !ok {
@@ -832,11 +817,8 @@ func monitoringClearTool(ts *ThreadState, tool int) {
 	monitoringVersionChanged(ts)
 }
 
-func monitoring_clear_tool_id(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 1 {
-		return monitoringArgError(ts, "clear_tool_id", 1, len(args))
-	}
-	tool, ok := monitoringIntArg(ts, args[0])
+func monitoring_clear_tool_id(ts *ThreadState, module Value, arg Value) Value {
+	tool, ok := monitoringIntArg(ts, arg)
 	if !ok || !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
@@ -846,11 +828,8 @@ func monitoring_clear_tool_id(ts *ThreadState, module Value, args []Value) Value
 	return Py_None
 }
 
-func monitoring_free_tool_id(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 1 {
-		return monitoringArgError(ts, "free_tool_id", 1, len(args))
-	}
-	tool, ok := monitoringIntArg(ts, args[0])
+func monitoring_free_tool_id(ts *ThreadState, module Value, arg Value) Value {
+	tool, ok := monitoringIntArg(ts, arg)
 	if !ok || !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
@@ -861,11 +840,8 @@ func monitoring_free_tool_id(ts *ThreadState, module Value, args []Value) Value 
 	return Py_None
 }
 
-func monitoring_get_tool(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 1 {
-		return monitoringArgError(ts, "get_tool", 1, len(args))
-	}
-	tool, ok := monitoringIntArg(ts, args[0])
+func monitoring_get_tool(ts *ThreadState, module Value, arg Value) Value {
+	tool, ok := monitoringIntArg(ts, arg)
 	if !ok || !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
@@ -877,15 +853,15 @@ func monitoring_get_tool(ts *ThreadState, module Value, args []Value) Value {
 }
 
 func monitoring_register_callback(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 3 {
-		return monitoringArgError(ts, "register_callback", 3, len(args))
+	if !_PyArg_CheckPositional(ts, "register_callback", len(args), 3, 3) {
+		return NULL
 	}
 	tool, ok := monitoringIntArg(ts, args[0])
-	if !ok || !monitoringCheckTool(ts, tool) {
+	if !ok {
 		return NULL
 	}
 	event, ok := monitoringIntArg(ts, args[1])
-	if !ok {
+	if !ok || !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
 	if monitoringPopcount(event) != 1 {
@@ -922,11 +898,8 @@ func monitoringGetEvents(interp *Interpreter, tool int) int {
 	return events
 }
 
-func monitoring_get_events(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 1 {
-		return monitoringArgError(ts, "get_events", 1, len(args))
-	}
-	tool, ok := monitoringIntArg(ts, args[0])
+func monitoring_get_events(ts *ThreadState, module Value, arg Value) Value {
+	tool, ok := monitoringIntArg(ts, arg)
 	if !ok || !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
@@ -968,15 +941,15 @@ func monitoringSetEvents(ts *ThreadState, tool, eventSet int) {
 }
 
 func monitoring_set_events(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 2 {
-		return monitoringArgError(ts, "set_events", 2, len(args))
+	if !_PyArg_CheckPositional(ts, "set_events", len(args), 2, 2) {
+		return NULL
 	}
 	tool, ok := monitoringIntArg(ts, args[0])
-	if !ok || !monitoringCheckTool(ts, tool) {
+	if !ok {
 		return NULL
 	}
 	eventSet, ok := monitoringIntArg(ts, args[1])
-	if !ok {
+	if !ok || !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
 	eventSet, ok = monitoringCheckEventSet(ts, eventSet, false)
@@ -992,15 +965,18 @@ func monitoring_set_events(ts *ThreadState, module Value, args []Value) Value {
 }
 
 func monitoring_get_local_events(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 2 {
-		return monitoringArgError(ts, "get_local_events", 2, len(args))
+	if !_PyArg_CheckPositional(ts, "get_local_events", len(args), 2, 2) {
+		return NULL
+	}
+	tool, ok := monitoringIntArg(ts, args[0])
+	if !ok {
+		return NULL
 	}
 	if !PyCode_Check(args[1]) {
 		PyErr_SetString(ts, PyExc_TypeError, "code must be a code object")
 		return NULL
 	}
-	tool, ok := monitoringIntArg(ts, args[0])
-	if !ok || !monitoringCheckTool(ts, tool) {
+	if !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
 	co := asCode(args[1])
@@ -1011,19 +987,22 @@ func monitoring_get_local_events(ts *ThreadState, module Value, args []Value) Va
 }
 
 func monitoring_set_local_events(ts *ThreadState, module Value, args []Value) Value {
-	if len(args) != 3 {
-		return monitoringArgError(ts, "set_local_events", 3, len(args))
+	if !_PyArg_CheckPositional(ts, "set_local_events", len(args), 3, 3) {
+		return NULL
+	}
+	tool, ok := monitoringIntArg(ts, args[0])
+	if !ok {
+		return NULL
+	}
+	eventSet, ok := monitoringIntArg(ts, args[2])
+	if !ok {
+		return NULL
 	}
 	if !PyCode_Check(args[1]) {
 		PyErr_SetString(ts, PyExc_TypeError, "code must be a code object")
 		return NULL
 	}
-	tool, ok := monitoringIntArg(ts, args[0])
-	if !ok || !monitoringCheckTool(ts, tool) {
-		return NULL
-	}
-	eventSet, ok := monitoringIntArg(ts, args[2])
-	if !ok {
+	if !monitoringCheckTool(ts, tool) {
 		return NULL
 	}
 	eventSet, ok = monitoringCheckEventSet(ts, eventSet, true)
@@ -1068,28 +1047,17 @@ func monitoring__all_events(ts *ThreadState, module Value) Value {
 }
 
 var monitoringMethods = []PyMethodDef{
-	{MlName: "use_tool_id", MlMeth: methFastcall(monitoring_use_tool_id), MlFlags: METH_FASTCALL,
-		MlDoc: "use_tool_id($module, tool_id, name, /)\n--\n\n"},
-	{MlName: "clear_tool_id", MlMeth: methFastcall(monitoring_clear_tool_id), MlFlags: METH_FASTCALL,
-		MlDoc: "clear_tool_id($module, tool_id, /)\n--\n\n"},
-	{MlName: "free_tool_id", MlMeth: methFastcall(monitoring_free_tool_id), MlFlags: METH_FASTCALL,
-		MlDoc: "free_tool_id($module, tool_id, /)\n--\n\n"},
-	{MlName: "get_tool", MlMeth: methFastcall(monitoring_get_tool), MlFlags: METH_FASTCALL,
-		MlDoc: "get_tool($module, tool_id, /)\n--\n\n"},
-	{MlName: "register_callback", MlMeth: methFastcall(monitoring_register_callback), MlFlags: METH_FASTCALL,
-		MlDoc: "register_callback($module, tool_id, event, func, /)\n--\n\n"},
-	{MlName: "get_events", MlMeth: methFastcall(monitoring_get_events), MlFlags: METH_FASTCALL,
-		MlDoc: "get_events($module, tool_id, /)\n--\n\n"},
-	{MlName: "set_events", MlMeth: methFastcall(monitoring_set_events), MlFlags: METH_FASTCALL,
-		MlDoc: "set_events($module, tool_id, event_set, /)\n--\n\n"},
-	{MlName: "get_local_events", MlMeth: methFastcall(monitoring_get_local_events), MlFlags: METH_FASTCALL,
-		MlDoc: "get_local_events($module, tool_id, code, /)\n--\n\n"},
-	{MlName: "set_local_events", MlMeth: methFastcall(monitoring_set_local_events), MlFlags: METH_FASTCALL,
-		MlDoc: "set_local_events($module, tool_id, code, event_set, /)\n--\n\n"},
-	{MlName: "restart_events", MlMeth: methNoargs(monitoring_restart_events), MlFlags: METH_NOARGS,
-		MlDoc: "restart_events($module, /)\n--\n\n"},
-	{MlName: "_all_events", MlMeth: methNoargs(monitoring__all_events), MlFlags: METH_NOARGS,
-		MlDoc: "_all_events($module, /)\n--\n\n"},
+	{MlName: "use_tool_id", MlMeth: methFastcall(monitoring_use_tool_id), MlFlags: METH_FASTCALL, MlDoc: "use_tool_id($module, tool_id, name, /)\n--\n\n"},
+	{MlName: "clear_tool_id", MlMeth: methO(monitoring_clear_tool_id), MlFlags: METH_O, MlDoc: "clear_tool_id($module, tool_id, /)\n--\n\n"},
+	{MlName: "free_tool_id", MlMeth: methO(monitoring_free_tool_id), MlFlags: METH_O, MlDoc: "free_tool_id($module, tool_id, /)\n--\n\n"},
+	{MlName: "get_tool", MlMeth: methO(monitoring_get_tool), MlFlags: METH_O, MlDoc: "get_tool($module, tool_id, /)\n--\n\n"},
+	{MlName: "register_callback", MlMeth: methFastcall(monitoring_register_callback), MlFlags: METH_FASTCALL, MlDoc: "register_callback($module, tool_id, event, func, /)\n--\n\n"},
+	{MlName: "get_events", MlMeth: methO(monitoring_get_events), MlFlags: METH_O, MlDoc: "get_events($module, tool_id, /)\n--\n\n"},
+	{MlName: "set_events", MlMeth: methFastcall(monitoring_set_events), MlFlags: METH_FASTCALL, MlDoc: "set_events($module, tool_id, event_set, /)\n--\n\n"},
+	{MlName: "get_local_events", MlMeth: methFastcall(monitoring_get_local_events), MlFlags: METH_FASTCALL, MlDoc: "get_local_events($module, tool_id, code, /)\n--\n\n"},
+	{MlName: "set_local_events", MlMeth: methFastcall(monitoring_set_local_events), MlFlags: METH_FASTCALL, MlDoc: "set_local_events($module, tool_id, code, event_set, /)\n--\n\n"},
+	{MlName: "restart_events", MlMeth: methNoargs(monitoring_restart_events), MlFlags: METH_NOARGS, MlDoc: "restart_events($module, /)\n--\n\n"},
+	{MlName: "_all_events", MlMeth: methNoargs(monitoring__all_events), MlFlags: METH_NOARGS, MlDoc: "_all_events($module, /)\n--\n\n"},
 }
 
 func monitoringModuleExec(ts *ThreadState, module Value) int {
