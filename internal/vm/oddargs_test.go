@@ -423,3 +423,28 @@ with tempfile.TemporaryDirectory() as d:
     s.close()
 `)
 }
+
+// TestWrongEndOfPipe checks that a read or a write of a descriptor that is
+// not open for it, or not open at all, fails at once: it does not wait for
+// what never comes.
+func TestWrongEndOfPipe(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import os
+r, w = os.pipe()
+t(os.read, w, 5)
+t(os.write, r, b'x')
+t(os.readinto, w, bytearray(5))
+t(os.write, w, b'abc')
+t(os.read, r, 5)
+t(os.read, w, 0)
+t(os.write, r, b'')
+os.close(r)
+os.close(w)
+for fd in r, w, 25, 26, 100, 200, 1000, 1023, 1024, 5000, 2**31 - 1, -1:
+    t(os.read, fd, 5)
+    t(os.write, fd, b'x')
+f = open(os.open(os.devnull, os.O_RDONLY), 'rb', 0)
+t(os.write, f.fileno(), b'x')
+t(f.read, 5)
+`)
+}
