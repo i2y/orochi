@@ -185,7 +185,7 @@ func cjk_nextIn(in *cjkIn, inleft *int, n int) {
 }
 
 func cjk_outchar(writer *PyUnicodeWriter, c rune) int {
-	if writer.WriteChar(c) < 0 {
+	if writer.WriteChar(writer.ts, c) < 0 {
 		return MBERR_EXCEPTION
 	}
 	return 0

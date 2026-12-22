@@ -361,7 +361,7 @@ func multibytecodec_decerror(ts *ThreadState, codec *MultibyteCodec,
 	}
 
 	if errors.kind == mbErrorReplace {
-		if buf.writer.WriteChar(0xFFFD) < 0 {
+		if buf.writer.WriteChar(ts, 0xFFFD) < 0 {
 			return -1
 		}
 	}
@@ -585,6 +585,7 @@ func multibytecodec_Decode_impl(ts *ThreadState, selfV Value, input *Py_buffer, 
 	if writer == nil {
 		return NULL
 	}
+	writer.ts = ts
 	buf := mbDecodeBuffer{
 		in:     cjkIn{buf: data},
 		writer: writer,
@@ -992,6 +993,7 @@ func mbidecoder_decode_impl(ts *ThreadState, selfV Value, input *Py_buffer, fina
 	if writer == nil {
 		return NULL
 	}
+	writer.ts = ts
 	buf := mbDecodeBuffer{writer: writer}
 	origpending := selfo.pendingsize
 
@@ -1163,6 +1165,7 @@ func mbstreamreader_iread(ts *ThreadState, selfV Value, method string, sizehint 
 	if writer == nil {
 		return NULL
 	}
+	writer.ts = ts
 	buf := mbDecodeBuffer{writer: writer}
 
 	for {

@@ -477,11 +477,11 @@ func TestLongFormatDiff(t *testing.T) {
 		for _, base := range []int{2, 8, 10, 16} {
 			want := asStr(mustOK(t, ts, _PyLong_Format(ts, v, base))).goString()
 			var w PyUnicodeWriter
-			w.WriteASCII("<")
+			w.WriteASCII(ts, "<")
 			if _PyLong_FormatWriter(ts, &w, v, base, true) < 0 {
 				t.Fatal(formatExceptionForPanic(ts))
 			}
-			if got := asStr(w.Finish()).goString(); got != "<"+want {
+			if got := asStr(w.Finish(ts)).goString(); got != "<"+want {
 				t.Errorf("_PyLong_FormatWriter(%s, %d) = %q, want %q", want, base, got, "<"+want)
 			}
 			got := _PyLong_FormatBytesWriter(ts, []byte("<"), v, base, true)
@@ -491,7 +491,7 @@ func TestLongFormatDiff(t *testing.T) {
 			if base != 10 {
 				var w PyUnicodeWriter
 				_PyLong_FormatWriter(ts, &w, v, base, false)
-				if got, want := asStr(w.Finish()).goString(), strings.Replace(want, "0"+string("box"[base/8]), "", 1); got != want {
+				if got, want := asStr(w.Finish(ts)).goString(), strings.Replace(want, "0"+string("box"[base/8]), "", 1); got != want {
 					t.Errorf("_PyLong_FormatWriter(%s, %d, no prefix) = %q, want %q", want, base, got, want)
 				}
 			}
