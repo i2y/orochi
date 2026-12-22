@@ -600,9 +600,31 @@ available.
   the program waits (for input, a lock, a sleep), the `orochi` command
   collects after 100 ms, so a socket that was dropped is closed then. At
   exit, every live object that has a finalizer is finalized, except what a
-  daemon thread still holds. Code that relies
-  on prompt closing of files or on the order of `__del__` calls (for example
-  `open(...).read()` in a loop) should use `with` and explicit `close()`.
+  daemon thread still holds.
+- **Files that are not closed.** CPython writes and closes a file when the
+  program drops the file object. orochi does so before the program, or a
+  process that it starts, looks at the file: after
+  `open(path, 'w').write(text)` a read, `os.stat()`, a rename and a copy see
+  the text, and so do the archives and databases of the standard library
+  (`gzip`, `zipfile`, `wave`, `shelve` and so on). Another process that was
+  running before finds the text once the threads of the program wait, or after
+  the next collection. After a crash it may be missing. A program that runs
+  out of file descriptors closes the files, sockets and pipes that it dropped
+  and goes on, and `fcntl.flock()` takes the lock of a dropped file. Use
+  `with` or `close()` where that matters, and where the order of `__del__`
+  calls does.
+- **What a dropped object holds.** The peer of a dropped socket or pipe sees
+  its end a moment later, when the threads of the program wait, or after the
+  next collection. What only Python code releases waits for that too: a lock
+  or a transaction in the `with` statement of a generator that a program
+  leaves before its end, and a dropped `TemporaryDirectory`. In an embedding
+  program it always waits for the next collection. Close them.
+- **sqlite3 cursors with rows left.** A cursor that the program drops before
+  it has fetched all rows of a query keeps its lock on the database until the
+  next collection. orochi collects when a call of the same program meets the
+  lock, or would read old data in WAL mode, which takes time in a loop.
+  Another process can get `database is locked`. Fetch all rows, or call
+  `cursor.close()`.
 - **Cycles with finalizers.** An object that has a finalizer and is part of a
   reference cycle is never freed by Go. Its finalizer runs at exit and its
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns
