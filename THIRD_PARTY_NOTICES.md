@@ -22,7 +22,7 @@ Which parts apply to which distribution:
 2. Code of CPython's source files under other licenses, translated by orochi
 3. Other C libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd
 4. Notices that the embedded standard library carries, packaging and pip
-5. C library code translated from Apple's Libc (FreeBSD, tzcode) and BIND, and glibc in earlier revisions
+5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
 7. Benchmarks and test material (source distribution only)
 8. Go module dependencies (linked into the binary)
@@ -1783,7 +1783,7 @@ Modified by Jack Jansen, CWI, July 1995:
 
 ---
 
-## 5. C library code translated from Apple's Libc (FreeBSD, tzcode) and BIND, and glibc
+## 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 
 internal/vm/timemodule_tz.go and timemodule_timelocal.go (built on darwin and linux) and timemodule_strftime.go (built
 on darwin) translate the time functions of Apple's Libc (https://github.com/apple-oss-distributions/Libc, directories
@@ -1886,15 +1886,27 @@ Source: stdtime/FreeBSD/timelocal.c of Apple's Libc. SPDX: BSD-2-Clause.
 
 ### 5.5 glibc (earlier revisions only)
 
-Earlier revisions of orochi's Linux files in internal/vm (fcntlmodule_linux.go, selectmodule_linux.go,
-posixmodule_linux.go, signalmodule_linux.go, timemodule_linux.go, fileutils_linux.go and statmodule_other.go)
-contained C library functions translated from the GNU C Library 2.42, with some of its comments:
-fcntl, ioctl, flock, select, fchmodat, getlogin_r, ttyname_r, getloadavg, dup2, the wait status macros, alarm,
-strsignal, clock, closefrom, the fopen mode parser, the count of online processors of sysconf, and the C library's
-lookup of an LC_CTYPE locale (setlocale with the locale archive and the locale files). Those parts of those
-revisions are under the GNU Lesser General Public License version 2.1 or later; the GNU C Library is
-Copyright (C) the Free Software Foundation, Inc. and its contributors. The current versions of these seven
-files implement the documented behavior of these functions independently and contain no glibc code. The text of the LGPL version 2.1 follows.
+Revisions of orochi up to v0.10.4 contained, some of them for a time only, C library functions for Linux that were
+translated from the source of the GNU C Library (versions 2.39 and 2.42) or followed it, with some of its comments.
+They were in these files of internal/vm: fcntlmodule_linux.go, fileutils_linux.go, grpmodule_linux.go,
+posixmodule_exec_linux.go, posixmodule_exec_unix.go, posixmodule_linux.go, posixmodule_sysconf_impl_linux.go,
+posixshmem_linux.go, pwdmodule_linux.go, sandbox_linux.go, selectmodule_linux.go, signalmodule_linux.go,
+socketmodule_linux.go, socketmodule_linux_gai.go, socketmodule_linux_nss.go, statmodule_other.go, termios_linux.go and
+timemodule_linux.go. The functions were:
+
+- files and processes: fcntl, ioctl, flock, select, fchmodat, dup2, closefrom, ttyname_r, getlogin_r, getloadavg,
+  the wait status macros, alarm, strsignal, sigtimedwait, clock, system, sysconf, shm_open and shm_unlink, the
+  attributes and speeds of terminals, the fopen mode parser, and the lookup of an LC_CTYPE locale (setlocale with the
+  locale archive and the locale files);
+- names: getaddrinfo, getnameinfo, the gethostby functions, inet_ntop, and the name service switch with its files and
+  dns sources, for hosts, services, protocols, groups and users.
+
+Those parts of those revisions are under the GNU Lesser General Public License, version 2.1 or later. The GNU C Library
+is Copyright (C) the Free Software Foundation, Inc. and its contributors; its getaddrinfo.c and getnameinfo.c also
+carry the Inner Net License, version 2.00, and its inet_ntop.c the ISC license (Portions Copyright (c) 1996-1999 by
+Internet Software Consortium). The current files were written anew from POSIX, the manual pages, the RFCs, the headers
+and the documentation of the Linux kernel, and the observed behavior of the C library. They contain no glibc code.
+The text of the LGPL version 2.1 follows.
 
 ```
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -2550,30 +2562,6 @@ SPDX: BSD-3-Clause.
  * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
  * SUCH DAMAGE.
 ```
-
-### 5.10 inet_ntop.c of BIND (Internet Software Consortium)
-
-inet_ntop6 of internal/vm/socketmodule_linux.go (built on linux) follows inet_ntop6 of BIND's inet_ntop.c, which glibc
-has as resolv/inet_ntop.c. SPDX: ISC. Source: the notice of the ISC portions in the LICENSES file of glibc.
-
-```text
-Portions Copyright (c) 1996-1999 by Internet Software Consortium.
-
-Permission to use, copy, modify, and distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND INTERNET SOFTWARE CONSORTIUM DISCLAIMS
-ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES
-OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL INTERNET SOFTWARE
-CONSORTIUM BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
-DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
-PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
-ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
-SOFTWARE.
-```
-
----
 
 ## 6. Unicode data
 

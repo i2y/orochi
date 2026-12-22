@@ -58,8 +58,8 @@ func exec_runtime_BeforeExec()
 //go:linkname exec_runtime_AfterExec syscall.runtime_AfterExec
 func exec_runtime_AfterExec()
 
-// exec_fexecve is glibc's fexecve: execveat(fd, "", argv, envp,
-// AT_EMPTY_PATH). It returns the errno value of the failure. posix_exec
+// exec_fexecve is fexecve(3): execveat(2) of fd with an empty path and
+// AT_EMPTY_PATH. It returns the errno value of the failure. posix_exec
 // gave the process its RLIMIT_NOFILE before (posixmodule_exec_unix.go). A
 // negative fd is EINVAL, as POSIX's fexecve checks it before the system call.
 func exec_fexecve(fd int, argv, envp []string) int {

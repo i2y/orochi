@@ -2,8 +2,8 @@
 // 3.15.3's Modules/posixmodule.c and Python/bootstrap_hash.c get from the
 // configuration (pyconfig.h) and the headers of darwin, and the C library
 // functions they call that golang.org/x/sys/unix does not provide (or
-// provides differently), translated from Apple's Libc or called through
-// trampolines (posixmodule_darwin.s) as that package calls the C library.
+// provides differently), called through trampolines (posixmodule_darwin.s)
+// as that package calls the C library.
 
 package vm
 

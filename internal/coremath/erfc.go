@@ -710,10 +710,10 @@ func erfc_exp_accurate(xh, xl float64) (h, l float64, e int) {
 	return h, l, e
 }
 
-// erfc_ldexp is ldexp(x, e) as glibc's does: a result in the subnormal range
-// is made by scaling x into the normal range, which is exact, and then
-// multiplying by 2^-54, which rounds once and raises underflow (the hardware
-// flag) if it is inexact. math.Ldexp raises no flag. The call is not inlined,
+// erfc_ldexp is ldexp(x, e) with the flags that C's raises: a result in the
+// subnormal range is made by scaling x into the normal range, which is exact,
+// and then multiplying by 2^-54, which rounds once and raises underflow (the
+// hardware flag) if it is inexact. math.Ldexp raises no flag. The call is not inlined,
 // so that the multiplication is run-time and stays where it is with respect
 // to the flag reads.
 //
