@@ -2012,6 +2012,7 @@ func init_importlib(ts *ThreadState, sysmod Value) int {
 		return -1
 	}
 	interp.importlib = importlib
+	recordImportlibFunctions(ts)
 
 	// Import the _imp module
 	if verbose != 0 {
@@ -2326,7 +2327,7 @@ func resolve_name(ts *ThreadState, name, globals Value, level int) Value {
 		if !PyUnicode_Check(pkg) {
 			PyErr_SetString(ts, PyExc_TypeError, "package must be a string")
 			return NULL
-		} else if !spec.IsNULL() && !Is(spec, Py_None) {
+		} else if !spec.IsNULL() && !Is(spec, Py_None) && !specParentIs(ts, spec, pkg) {
 			parent := PyObject_GetAttr(ts, spec, _Py_ID.parent.value())
 			if parent.IsNULL() {
 				return NULL
@@ -2615,7 +2616,7 @@ func PyImport_ImportModuleLevelObject(ts *ThreadState, name, globals, locals, fr
 		if has_path < 0 {
 			goto error
 		}
-		if has_path != 0 {
+		if has_path != 0 && !fromlistPresent(ts, mod, fromlist) {
 			final_mod = PyObject_CallMethodObjArgs(ts,
 				interp.importlib, _Py_ID._handle_fromlist.value(),
 				mod, fromlist, interp.importFunc)

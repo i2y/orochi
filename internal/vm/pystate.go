@@ -96,6 +96,8 @@ type Interpreter struct {
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.
 	importlib Value
+	// importlibFns are functions of it (import_present.go).
+	importlibFns importlibFunctions
 
 	// embeddedProgramGlobals are the globals of the bootstrap of the
 	// importer of the program of an orochi-compile binary
