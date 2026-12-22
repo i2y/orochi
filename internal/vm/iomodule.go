@@ -48,11 +48,9 @@ package vm
 
 import (
 	"math"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"weak"
 )
 
 /* --- Modules/_io/_iomodule.h ---------------------------------------- */
@@ -113,26 +111,18 @@ type _PyIO_State struct {
 	PyTextIOWrapper_Type             *TypeObject
 }
 
-// ioStates maps each interpreter to its _PyIO_State (orochi: see the
+// ioStates holds the _PyIO_State of each interpreter (orochi: see the
 // header).
-var ioStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_PyIO_State
-}
+var ioStates = NewInterpSlot[_PyIO_State]()
 
 // _PyIO_GetState returns the state of the io module of the interpreter of
 // ts, making it the first time, as iomodule_exec does in CPython: the
 // class UnsupportedOperation and the types.
 func _PyIO_GetState(ts *ThreadState) *_PyIO_State {
-	interp := ts.interp
-	key := weak.Make(interp)
-	ioStates.Lock()
-	state := ioStates.m[key]
-	ioStates.Unlock()
-	if state != nil {
+	if state := ioStates.Get(ts); state != nil {
 		return state
 	}
-	state = &_PyIO_State{}
+	state := &_PyIO_State{}
 
 	/* UnsupportedOperation inherits from ValueError and OSError */
 	// orochi: PyObject_CallFunction((PyObject *)&PyType_Type, "s(OO){}",
@@ -165,21 +155,11 @@ func _PyIO_GetState(ts *ThreadState) *_PyIO_State {
 	state.PyTextIOWrapper_Type = &PyTextIOWrapper_Type
 	state.initialized = 1
 
-	ioStates.Lock()
-	defer ioStates.Unlock()
-	if prev := ioStates.m[key]; prev != nil {
+	if prev := ioStates.Get(ts); prev != nil {
 		// Making the class ran Python code, which made the state first.
 		return prev
 	}
-	if ioStates.m == nil {
-		ioStates.m = make(map[weak.Pointer[Interpreter]]*_PyIO_State)
-	}
-	ioStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		ioStates.Lock()
-		delete(ioStates.m, key)
-		ioStates.Unlock()
-	}, key)
+	ioStates.Set(ts, state)
 	return state
 }
 

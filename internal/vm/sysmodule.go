@@ -50,7 +50,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"unsafe"
-	"weak"
 
 	"github.com/i2y/orochi/internal/version"
 )
@@ -59,8 +58,7 @@ import (
 // PyInterpreterState and PyThreadState and Interpreter and ThreadState do
 // not have.
 //
-// orochi: sysStateOf finds it in a table keyed by a weak pointer to the
-// interpreter, until these are fields of Interpreter. CPython keeps the
+// orochi: sysStateOf makes it when it is first needed. CPython keeps the
 // trace and profile functions per thread state (tstate->c_traceobj,
 // c_profileobj); orochi keeps one of each for the interpreter, which the
 // interpreter loop does not call (see the top of the file), so a thread's
@@ -89,31 +87,13 @@ type sysState struct {
 // (Python/ceval_gil.c).
 const DEFAULT_INTERVAL = 5000
 
-// sysStates maps each interpreter to its sysState.
-var sysStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*sysState
-}
-
 // sysStateOf returns the sysState of interp, making it the first time.
 func sysStateOf(interp *Interpreter) *sysState {
-	key := weak.Make(interp)
-	sysStates.Lock()
-	defer sysStates.Unlock()
-	st := sysStates.m[key]
-	if st == nil {
-		if sysStates.m == nil {
-			sysStates.m = make(map[weak.Pointer[Interpreter]]*sysState)
-		}
-		st = &sysState{dlopenflags: _Py_DLOPEN_FLAGS}
-		sysStates.m[key] = st
-		runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-			sysStates.Lock()
-			delete(sysStates.m, key)
-			sysStates.Unlock()
-		}, key)
+	if st := interp.sysState.Load(); st != nil {
+		return st
 	}
-	return st
+	interp.sysState.CompareAndSwap(nil, &sysState{dlopenflags: _Py_DLOPEN_FLAGS})
+	return interp.sysState.Load()
 }
 
 // _PySys_GetRequiredAttr returns sys.name, or raises RuntimeError

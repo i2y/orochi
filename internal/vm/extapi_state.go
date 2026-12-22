@@ -1,9 +1,8 @@
-// Per-interpreter state of Go packages outside internal/vm: the slot in
-// which an extension module keeps what C keeps in static variables, for
-// functions that have no module argument (orochi: CPython extensions that
-// support several interpreters keep it in their module state; C code that
-// does not, such as NumPy's, keeps it in globals, which interpreters that
-// run in parallel cannot share).
+// Per-interpreter state of the extension modules, in internal/vm and outside:
+// the slot in which a module keeps what C keeps in its module state or in
+// static variables (orochi: a function has no module argument from which it
+// could find the state, and interpreters that run in parallel cannot share
+// globals). A state is part of its interpreter and is freed with it.
 
 package vm
 
@@ -16,7 +15,7 @@ import (
 var interpSlotCount atomic.Int32
 
 // InterpSlot is a per-interpreter slot that holds a *T, nil until Set.
-// Make one per extension in a package-level variable from an init
+// Make one per extension in a package-level variable or from an init
 // function. Get and Set are called with the interpreter's GIL held.
 type InterpSlot[T any] struct{ index int }
 

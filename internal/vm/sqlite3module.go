@@ -233,26 +233,18 @@ type sqliteState struct {
 	strValue         Value
 }
 
-var sqliteStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*sqliteState
-}
+var sqliteStates = NewInterpSlot[sqliteState]()
 
 // sqlite_get_state returns the state of the _sqlite3 module of the
 // interpreter of ts, making it the first time. orochi: this stands for
 // CPython's PyType_GetModuleState and PyType_GetModule, which static types
 // cannot use (see zlibmodule.go).
 func sqlite_get_state(ts *ThreadState) *sqliteState {
-	interp := ts.interp
-	key := weak.Make(interp)
-	sqliteStates.Lock()
-	state := sqliteStates.m[key]
-	sqliteStates.Unlock()
-	if state != nil {
+	if state := sqliteStates.Get(ts); state != nil {
 		return state
 	}
 
-	state = &sqliteState{
+	state := &sqliteState{
 		BlobType:            &sqliteBlobType,
 		ConnectionType:      &sqliteConnectionType,
 		CursorType:          &sqliteCursorType,
@@ -289,20 +281,10 @@ func sqlite_get_state(ts *ThreadState) *sqliteState {
 	state.strUpper = PyUnicode_FromString("upper")
 	state.strValue = PyUnicode_FromString("value")
 
-	sqliteStates.Lock()
-	defer sqliteStates.Unlock()
-	if prev := sqliteStates.m[key]; prev != nil {
+	if prev := sqliteStates.Get(ts); prev != nil {
 		return prev
 	}
-	if sqliteStates.m == nil {
-		sqliteStates.m = make(map[weak.Pointer[Interpreter]]*sqliteState)
-	}
-	sqliteStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		sqliteStates.Lock()
-		delete(sqliteStates.m, key)
-		sqliteStates.Unlock()
-	}, key)
+	sqliteStates.Set(ts, state)
 	return state
 }
 

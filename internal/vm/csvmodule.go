@@ -53,9 +53,6 @@ package vm
 
 import (
 	"math"
-	"runtime"
-	"sync"
-	"weak"
 )
 
 /* csv module */
@@ -91,12 +88,9 @@ type _csvstate struct {
 	str_write    Value
 }
 
-// _csvStates maps each interpreter to the state of its _csv module
+// _csvStates holds the state of each interpreter's _csv module
 // (orochi: see the header).
-var _csvStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_csvstate
-}
+var _csvStates = NewInterpSlot[_csvstate]()
 
 // _csv_get_state returns the state of the _csv module of the interpreter
 // of ts, making it the first time with what csv_exec makes in C: the
@@ -104,15 +98,10 @@ var _csvStates struct {
 // interned "write". orochi: this stands for C's PyType_GetModuleByDef
 // and PyModule_GetState (see the header).
 func _csv_get_state(ts *ThreadState) *_csvstate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	_csvStates.Lock()
-	module_state := _csvStates.m[key]
-	_csvStates.Unlock()
-	if module_state != nil {
+	if module_state := _csvStates.Get(ts); module_state != nil {
 		return module_state
 	}
-	module_state = &_csvstate{
+	module_state := &_csvstate{
 		dialect_type: &Dialect_Type,
 		reader_type:  &Reader_Type,
 		writer_type:  &Writer_Type,
@@ -137,21 +126,11 @@ func _csv_get_state(ts *ThreadState) *_csvstate {
 
 	module_state.str_write = PyUnicode_InternFromString(ts, "write").value()
 
-	_csvStates.Lock()
-	defer _csvStates.Unlock()
-	if prev := _csvStates.m[key]; prev != nil {
+	if prev := _csvStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if _csvStates.m == nil {
-		_csvStates.m = make(map[weak.Pointer[Interpreter]]*_csvstate)
-	}
-	_csvStates.m[key] = module_state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		_csvStates.Lock()
-		delete(_csvStates.m, key)
-		_csvStates.Unlock()
-	}, key)
+	_csvStates.Set(ts, module_state)
 	return module_state
 }
 

@@ -56,7 +56,6 @@ import (
 	"os"
 	"runtime"
 	"sync"
-	"weak"
 
 	"golang.org/x/sys/unix"
 )
@@ -253,33 +252,18 @@ type libc_time struct {
 	daylight int
 }
 
-// libc_time_states maps each interpreter to its libc_time.
-var libc_time_states struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*libc_time
-}
+// libc_time_states holds the libc_time of each interpreter.
+var libc_time_states = NewInterpSlot[libc_time]()
 
 // get_libc_time returns the C library's local time state of the
 // interpreter of ts, making it the first time: tzname is WILDABBR then,
 // as C's static initialization makes it.
 func get_libc_time(ts *ThreadState) *libc_time {
-	interp := ts.interp
-	key := weak.Make(interp)
-	libc_time_states.Lock()
-	defer libc_time_states.Unlock()
-	if lt := libc_time_states.m[key]; lt != nil {
+	if lt := libc_time_states.Get(ts); lt != nil {
 		return lt
 	}
 	lt := &libc_time{tzname: [2]tzname_ptr{tzname_wildabbr, tzname_wildabbr}}
-	if libc_time_states.m == nil {
-		libc_time_states.m = make(map[weak.Pointer[Interpreter]]*libc_time)
-	}
-	libc_time_states.m[key] = lt
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		libc_time_states.Lock()
-		delete(libc_time_states.m, key)
-		libc_time_states.Unlock()
-	}, key)
+	libc_time_states.Set(ts, lt)
 	return lt
 }
 

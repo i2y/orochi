@@ -70,11 +70,9 @@ package vm
 
 import (
 	"encoding/binary"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
-	"weak"
 
 	"golang.org/x/sys/unix"
 )
@@ -239,26 +237,18 @@ func get_module_state(mod Value) *socket_state {
 	return asModule(mod).mdState.(*socket_state)
 }
 
-// socketStates maps each interpreter to the state of its _socket module
+// socketStates holds the state of each interpreter's _socket module
 // (orochi: see the header).
-var socketStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*socket_state
-}
+var socketStates = NewInterpSlot[socket_state]()
 
 // socket_get_state returns the state of the _socket module of the
 // interpreter of ts, making it the first time with the type and the
 // exceptions, which socket_exec makes in C. orochi: see the header.
 func socket_get_state(ts *ThreadState) *socket_state {
-	interp := ts.interp
-	key := weak.Make(interp)
-	socketStates.Lock()
-	state := socketStates.m[key]
-	socketStates.Unlock()
-	if state != nil {
+	if state := socketStates.Get(ts); state != nil {
 		return state
 	}
-	state = &socket_state{sock_type: &sock_type}
+	state := &socket_state{sock_type: &sock_type}
 	state.defaulttimeout.Store(_PYTIME_FROMSECONDS(-1))
 
 	state.socket_herror = PyErr_NewException(ts, "socket.herror", typeValue(PyExc_OSError), nil)
@@ -272,21 +262,11 @@ func socket_get_state(ts *ThreadState) *socket_state {
 		panic("orochi: cannot make the exceptions of _socket: " + formatExceptionForPanic(ts))
 	}
 
-	socketStates.Lock()
-	defer socketStates.Unlock()
-	if prev := socketStates.m[key]; prev != nil {
+	if prev := socketStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if socketStates.m == nil {
-		socketStates.m = make(map[weak.Pointer[Interpreter]]*socket_state)
-	}
-	socketStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		socketStates.Lock()
-		delete(socketStates.m, key)
-		socketStates.Unlock()
-	}, key)
+	socketStates.Set(ts, state)
 	return state
 }
 

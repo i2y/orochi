@@ -21,11 +21,8 @@
 package vm
 
 import (
-	"runtime"
-	"sync"
 	"time"
 	"unsafe"
-	"weak"
 )
 
 /************************************************************/
@@ -91,35 +88,17 @@ type _lsprof_state struct {
 }
 
 // lsprofStates are the module states by interpreter.
-var lsprofStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_lsprof_state
-}
+var lsprofStates = NewInterpSlot[_lsprof_state]()
 
 // lsprof_get_state returns the state of the module in the interpreter of
 // ts: that of its last execution, or nil before the first.
 func lsprof_get_state(ts *ThreadState) *_lsprof_state {
-	lsprofStates.Lock()
-	defer lsprofStates.Unlock()
-	return lsprofStates.m[weak.Make(ts.interp)]
+	return lsprofStates.Get(ts)
 }
 
 // lsprof_set_state sets the state of the module in the interpreter of ts.
 func lsprof_set_state(ts *ThreadState, state *_lsprof_state) {
-	key := weak.Make(ts.interp)
-	lsprofStates.Lock()
-	defer lsprofStates.Unlock()
-	if lsprofStates.m == nil {
-		lsprofStates.m = make(map[weak.Pointer[Interpreter]]*_lsprof_state)
-	}
-	if lsprofStates.m[key] == nil {
-		runtime.AddCleanup(ts.interp, func(key weak.Pointer[Interpreter]) {
-			lsprofStates.Lock()
-			delete(lsprofStates.m, key)
-			lsprofStates.Unlock()
-		}, key)
-	}
-	lsprofStates.m[key] = state
+	lsprofStates.Set(ts, state)
 }
 
 /*** External Timers ***/

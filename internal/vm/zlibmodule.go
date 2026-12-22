@@ -88,9 +88,6 @@ package vm
 
 import (
 	"math"
-	"runtime"
-	"sync"
-	"weak"
 
 	"github.com/i2y/orochi/internal/zlib"
 )
@@ -636,27 +633,19 @@ type zlibstate struct {
 	ZlibError            Value
 }
 
-// zlibStates maps each interpreter to the state of its zlib module
+// zlibStates holds the state of each interpreter's zlib module
 // (orochi: see the header).
-var zlibStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*zlibstate
-}
+var zlibStates = NewInterpSlot[zlibstate]()
 
 // zlib_get_state returns the state of the zlib module of the interpreter
 // of ts, making it the first time with the types and zlib.error, which
 // zlib_exec makes in C. orochi: this stands for C's PyType_GetModuleState
 // and PyType_GetModule (see the header).
 func zlib_get_state(ts *ThreadState) *zlibstate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	zlibStates.Lock()
-	state := zlibStates.m[key]
-	zlibStates.Unlock()
-	if state != nil {
+	if state := zlibStates.Get(ts); state != nil {
 		return state
 	}
-	state = &zlibstate{
+	state := &zlibstate{
 		Comptype:             &Comptype,
 		Decomptype:           &Decomptype,
 		ZlibDecompressorType: &ZlibDecompressorType,
@@ -670,21 +659,11 @@ func zlib_get_state(ts *ThreadState) *zlibstate {
 		panic("orochi: cannot make zlib.error: " + formatExceptionForPanic(ts))
 	}
 
-	zlibStates.Lock()
-	defer zlibStates.Unlock()
-	if prev := zlibStates.m[key]; prev != nil {
+	if prev := zlibStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if zlibStates.m == nil {
-		zlibStates.m = make(map[weak.Pointer[Interpreter]]*zlibstate)
-	}
-	zlibStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		zlibStates.Lock()
-		delete(zlibStates.m, key)
-		zlibStates.Unlock()
-	}, key)
+	zlibStates.Set(ts, state)
 	return state
 }
 

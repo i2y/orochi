@@ -61,10 +61,7 @@ package vm
 
 import (
 	"reflect"
-	"runtime"
-	"sync"
 	"unsafe"
-	"weak"
 )
 
 /*[clinic input]
@@ -91,12 +88,9 @@ type _functools_state struct {
 	lru_list_elem_type *TypeObject
 }
 
-// functoolsStates maps each interpreter to the state of its _functools
+// functoolsStates holds the state of each interpreter's _functools
 // module (orochi: see the header).
-var functoolsStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_functools_state
-}
+var functoolsStates = NewInterpSlot[_functools_state]()
 
 // _functools_get_state returns the state of the _functools module of the
 // interpreter of ts, making it the first time with what _functools_exec
@@ -104,15 +98,10 @@ var functoolsStates struct {
 // (placeholder_new's, made as placeholder_new makes it). It returns nil
 // with an exception set when it cannot make them. orochi: see the header.
 func _functools_get_state(ts *ThreadState) *_functools_state {
-	interp := ts.interp
-	key := weak.Make(interp)
-	functoolsStates.Lock()
-	state := functoolsStates.m[key]
-	functoolsStates.Unlock()
-	if state != nil {
+	if state := functoolsStates.Get(ts); state != nil {
 		return state
 	}
-	state = &_functools_state{
+	state := &_functools_state{
 		placeholder_type:   &placeholder_type,
 		partial_type:       &partial_type,
 		keyobject_type:     &keyobject_type,
@@ -127,21 +116,11 @@ func _functools_get_state(ts *ThreadState) *_functools_state {
 		return nil
 	}
 
-	functoolsStates.Lock()
-	defer functoolsStates.Unlock()
-	if prev := functoolsStates.m[key]; prev != nil {
+	if prev := functoolsStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if functoolsStates.m == nil {
-		functoolsStates.m = make(map[weak.Pointer[Interpreter]]*_functools_state)
-	}
-	functoolsStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		functoolsStates.Lock()
-		delete(functoolsStates.m, key)
-		functoolsStates.Unlock()
-	}, key)
+	functoolsStates.Set(ts, state)
 	return state
 }
 

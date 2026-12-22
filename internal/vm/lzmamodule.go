@@ -16,10 +16,6 @@
 package vm
 
 import (
-	"runtime"
-	"sync"
-	"weak"
-
 	"github.com/i2y/orochi/internal/lzma"
 )
 
@@ -40,23 +36,15 @@ type lzmaModuleState struct {
 	emptyTuple           Value
 }
 
-var lzmaStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*lzmaModuleState
-}
+var lzmaStates = NewInterpSlot[lzmaModuleState]()
 
 // lzma_get_state returns the interpreter's module state. orochi: this is
 // also PyType_GetModuleState of the static types (see the header).
 func lzma_get_state(ts *ThreadState) *lzmaModuleState {
-	interp := ts.interp
-	key := weak.Make(interp)
-	lzmaStates.Lock()
-	state := lzmaStates.m[key]
-	lzmaStates.Unlock()
-	if state != nil {
+	if state := lzmaStates.Get(ts); state != nil {
 		return state
 	}
-	state = &lzmaModuleState{
+	state := &lzmaModuleState{
 		lzmaCompressorType:   &lzmaCompressorType,
 		lzmaDecompressorType: &lzmaDecompressorType,
 		emptyTuple:           emptyTuple.value(),
@@ -69,20 +57,10 @@ func lzma_get_state(ts *ThreadState) *lzmaModuleState {
 	if state.lzmaError.IsNULL() {
 		panic("orochi: cannot make _lzma.LZMAError: " + formatExceptionForPanic(ts))
 	}
-	lzmaStates.Lock()
-	defer lzmaStates.Unlock()
-	if prev := lzmaStates.m[key]; prev != nil {
+	if prev := lzmaStates.Get(ts); prev != nil {
 		return prev
 	}
-	if lzmaStates.m == nil {
-		lzmaStates.m = make(map[weak.Pointer[Interpreter]]*lzmaModuleState)
-	}
-	lzmaStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		lzmaStates.Lock()
-		delete(lzmaStates.m, key)
-		lzmaStates.Unlock()
-	}, key)
+	lzmaStates.Set(ts, state)
 	return state
 }
 

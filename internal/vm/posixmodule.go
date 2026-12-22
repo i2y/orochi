@@ -71,12 +71,10 @@ import (
 	"errors"
 	"math"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
-	"weak"
 
 	"golang.org/x/sys/unix"
 )
@@ -467,44 +465,25 @@ type _posixstate struct {
 	before_forkers, after_forkers_parent, after_forkers_child Value
 }
 
-// posixStates maps each interpreter to the state of its posix module
+// posixStates holds the state of each interpreter's posix module
 // (orochi: see the header).
-var posixStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_posixstate
-}
+var posixStates = NewInterpSlot[_posixstate]()
 
 // get_posix_state returns the state of the posix module module. orochi:
 // the state of the interpreter of ts (see the header), or nil before
 // posixmodule_exec made it.
 func get_posix_state(ts *ThreadState, module Value) *_posixstate {
-	key := weak.Make(ts.interp)
-	posixStates.Lock()
-	state := posixStates.m[key]
-	posixStates.Unlock()
-	return state
+	return posixStates.Get(ts)
 }
 
 // set_posix_state makes state the state of the posix module of the
 // interpreter of ts, unless it has one, and returns the one it has.
 // orochi: see the header.
 func set_posix_state(ts *ThreadState, state *_posixstate) *_posixstate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	posixStates.Lock()
-	defer posixStates.Unlock()
-	if prev := posixStates.m[key]; prev != nil {
+	if prev := posixStates.Get(ts); prev != nil {
 		return prev
 	}
-	if posixStates.m == nil {
-		posixStates.m = make(map[weak.Pointer[Interpreter]]*_posixstate)
-	}
-	posixStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		posixStates.Lock()
-		delete(posixStates.m, key)
-		posixStates.Unlock()
-	}, key)
+	posixStates.Set(ts, state)
 	return state
 }
 

@@ -13,10 +13,6 @@
 package vm
 
 import (
-	"runtime"
-	"sync"
-	"weak"
-
 	"github.com/i2y/orochi/internal/zstd"
 )
 
@@ -58,23 +54,15 @@ const (
 	DICT_TYPE_PREFIX     = 2
 )
 
-var zstdStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*zstdModuleState
-}
+var zstdStates = NewInterpSlot[zstdModuleState]()
 
 // zstd_get_state returns the interpreter's module state. orochi: this is also
 // PyType_GetModuleState of the static types (see the header).
 func zstd_get_state(ts *ThreadState) *zstdModuleState {
-	interp := ts.interp
-	key := weak.Make(interp)
-	zstdStates.Lock()
-	state := zstdStates.m[key]
-	zstdStates.Unlock()
-	if state != nil {
+	if state := zstdStates.Get(ts); state != nil {
 		return state
 	}
-	state = &zstdModuleState{
+	state := &zstdModuleState{
 		ZstdDict_type:         &zstdDictType,
 		ZstdCompressor_type:   &zstdCompressorType,
 		ZstdDecompressor_type: &zstdDecompressorType,
@@ -86,20 +74,10 @@ func zstd_get_state(ts *ThreadState) *zstdModuleState {
 	if state.ZstdError.IsNULL() {
 		panic("orochi: cannot make compression.zstd.ZstdError: " + formatExceptionForPanic(ts))
 	}
-	zstdStates.Lock()
-	defer zstdStates.Unlock()
-	if prev := zstdStates.m[key]; prev != nil {
+	if prev := zstdStates.Get(ts); prev != nil {
 		return prev
 	}
-	if zstdStates.m == nil {
-		zstdStates.m = make(map[weak.Pointer[Interpreter]]*zstdModuleState)
-	}
-	zstdStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		zstdStates.Lock()
-		delete(zstdStates.m, key)
-		zstdStates.Unlock()
-	}, key)
+	zstdStates.Set(ts, state)
 	return state
 }
 
