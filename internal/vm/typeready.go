@@ -4,7 +4,10 @@
 
 package vm
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // find_signature returns the offset of the introspection signature of doc
 // (its first '('), or -1.
@@ -417,8 +420,15 @@ func type_ready_preheader(ts *ThreadState, t *TypeObject) int {
 
 // type_ready_mro calculates the method resolution order.
 func type_ready_mro(ts *ThreadState, t *TypeObject) int {
-	if mro_internal(ts, t, nil) < 0 {
+	set := mro_internal(ts, t, nil)
+	if set < 0 {
 		return -1
+	}
+	if set == 0 {
+		// The metaclass's mro() has assigned t.__bases__, which adds t to the
+		// subclasses of its bases. orochi: type_ready_add_subclasses adds it
+		// again (C's tp_subclasses is a dict, in which it is only once).
+		remove_all_subclasses(ts, t, t.TpBases)
 	}
 	// All bases of statically allocated type should be statically
 	// allocated, and static builtin types must have static builtin bases.
@@ -487,7 +497,10 @@ func type_ready_set_hash(ts *ThreadState, t *TypeObject) int {
 // type_ready_add_subclasses links type into each base class's list of
 // subclasses.
 func type_ready_add_subclasses(ts *ThreadState, t *TypeObject) int {
-	for _, b := range t.TpBases.ObItem {
+	for i, b := range t.TpBases.ObItem {
+		if slices.ContainsFunc(t.TpBases.ObItem[:i], func(o Value) bool { return Is(o, b) }) {
+			continue // see add_all_subclasses
+		}
 		if PyType_Check(b) && add_subclass(ts, asType(b), t) < 0 {
 			return -1
 		}

@@ -8,6 +8,7 @@ package vm
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -867,11 +868,20 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 }
 
 // add_all_subclasses records type as a subclass of each of bases.
+//
+// orochi: C's tp_subclasses is a dict, in which a type is only once. A list
+// can have it already: a metaclass with an mro() of its own allows a base twice
+// in bases, and mro() or another thread can assign __bases__ in the middle of
+// type_set_bases.
 func add_all_subclasses(ts *ThreadState, t *TypeObject, bases *TupleObject) int {
 	res := 0
 	for _, obj := range bases.ObItem {
 		// bases tuple must only contain types
-		if add_subclass(ts, asType(obj), t) < 0 {
+		base := asType(obj)
+		if slices.Contains(subclassesOf(ts, base), t) {
+			continue
+		}
+		if add_subclass(ts, base, t) < 0 {
 			res = -1
 		}
 	}
