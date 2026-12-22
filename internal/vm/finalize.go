@@ -250,6 +250,10 @@ type finalizerState struct {
 	registryPass tablePass
 	unsorted     bool
 	nextSeq      uint64
+	// sysStreams are the standard streams that the sys module held at a
+	// collection of the finalization (shutdownCollectionFinds).
+	sysStreams []*Object
+
 	// stdioSeq is the last sequence number made before the standard
 	// streams were made: finalizeLiveObjects leaves what has a number up
 	// to it for after the modules are gone.
