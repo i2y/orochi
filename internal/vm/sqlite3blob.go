@@ -54,17 +54,20 @@ func sqliteCloseBlob(ts *ThreadState, self *sqliteBlobHandle) {
 			self.closing = blob
 			return
 		}
-		if con := self.con.Value(); con != nil {
+		con := self.con.Value()
+		if con != nil {
 			sqliteUseDB(con)
 			defer sqliteUnuseDB(ts, con)
 		}
-		sqliteCloseBlobHandle(ts, blob, self.db)
+		sqliteCloseBlobHandle(ts, blob, self.db, con != nil)
 	}
 }
 
-func sqliteCloseBlobHandle(ts *ThreadState, blob, db uintptr) {
+// sqliteCloseBlobHandle closes blob, a handle of the connection db. used says
+// that the caller keeps db open.
+func sqliteCloseBlobHandle(ts *ThreadState, blob, db uintptr, used bool) {
 	tls := sqliteThreadTLS(ts)
-	call := sqliteBlockClose(ts, db)
+	call := sqliteBlockClose(ts, db, used)
 	save := PyEval_SaveThread(ts)
 	sqlite3.Xsqlite3_blob_close(tls, blob)
 	call.end()
@@ -83,7 +86,7 @@ func sqliteUnuseBlob(ts *ThreadState, self *sqliteBlobHandle) {
 	if self.users == 0 && self.closing != 0 {
 		blob := self.closing
 		self.closing = 0
-		sqliteCloseBlobHandle(ts, blob, self.db)
+		sqliteCloseBlobHandle(ts, blob, self.db, true)
 	}
 }
 
@@ -531,7 +534,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	if self.db != db {
 		// orochi: another thread, or a finalizer, closed the connection.
 		if rc == sqlite3.SQLITE_OK {
-			sqliteCloseBlobHandle(ts, blob, db)
+			sqliteCloseBlobHandle(ts, blob, db, true)
 		}
 		sqliteSetErrorOfCall(ts, self, tls, db, rc)
 		return NULL

@@ -1053,11 +1053,12 @@ func sqliteBlock2(ts *ThreadState, db, db2 uintptr) *sqliteCall {
 }
 
 // sqliteBlockClose is sqliteBlock for a call that ends a blob of db, which
-// can commit what was written. The call frees a connection that the program
-// has closed, when the blob was the last to use it: such a connection only
-// loses its timeout.
-func sqliteBlockClose(ts *ThreadState, db uintptr) *sqliteCall {
-	if ts.cancel != nil && libc.AtomicLoadNUint8(db+sqliteOpenState, 0) == sqliteStateZombie {
+// can commit what was written. used says that the caller keeps db open. If
+// not, the program may have closed or dropped the connection, and the call
+// frees it when the blob was the last to use it: such a connection only loses
+// its timeout.
+func sqliteBlockClose(ts *ThreadState, db uintptr, used bool) *sqliteCall {
+	if ts.cancel != nil && (!used || libc.AtomicLoadNUint8(db+sqliteOpenState, 0) == sqliteStateZombie) {
 		libc.AtomicStorePInt32(db+sqliteBusyTimeout, 0)
 		return nil
 	}
