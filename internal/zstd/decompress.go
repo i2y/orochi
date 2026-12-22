@@ -1191,10 +1191,11 @@ func (dctx *DCtx) DecompressStream(output *OutBuffer, input *InBuffer) (int, err
 }
 
 func (dctx *DCtx) decompressStream(output *OutBuffer, input *InBuffer) (int, ErrorCode) {
-	if input.Pos > len(input.Src) {
+	// orochi: a negative position is too large, as C has no sign for it.
+	if uint(input.Pos) > uint(len(input.Src)) {
 		return 0, Error_srcSize_wrong
 	}
-	if output.Pos > len(output.Dst) {
+	if uint(output.Pos) > uint(len(output.Dst)) {
 		return 0, Error_dstSize_tooSmall
 	}
 	src := input.Src

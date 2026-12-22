@@ -85,3 +85,16 @@ func TestFreedContext(t *testing.T) {
 		}
 	}
 }
+
+// Positions below 0 are as wrong as those behind the end: C has no sign for them.
+func TestNegativePosition(t *testing.T) {
+	frame := rawFrame([]byte("content"), false)
+	dctx := CreateDCtx()
+	defer dctx.Free()
+	if _, err := dctx.DecompressStream(&OutBuffer{Dst: make([]byte, 10)}, &InBuffer{Src: frame, Pos: -1}); err != Error_srcSize_wrong {
+		t.Errorf("input position -1: %v", err)
+	}
+	if _, err := dctx.DecompressStream(&OutBuffer{Dst: make([]byte, 10), Pos: -1}, &InBuffer{Src: frame}); err != Error_dstSize_tooSmall {
+		t.Errorf("output position -1: %v", err)
+	}
+}
