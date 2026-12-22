@@ -637,12 +637,12 @@ available.
   list, set or dict takes two NaNs with the same bits for the same one.
 - **Bytecode.** orochi runs its own register bytecode, and the `.pyc` magic
   number is orochi's own (compiled files are not shared with CPython).
-  `co_code` is made from it for the programs that read it, as CPython 3.15
-  code units with CPython's offsets for lines, positions, jumps and
-  exceptions: `dis`, `inspect.getclosurevars`, `modulefinder`, cloudpickle
-  and the branch coverage of `coverage` work. The listing of `dis` is not
-  CPython's: it leaves out the loads and stores of local variables that are
-  operands of an instruction. What runs is not `co_code`: `code()` and
+  `co_code` is made from it for the programs that read it, in the code units
+  of CPython 3.15, which the lines, positions, jumps, exception table and
+  `f_lasti` count too: `dis`, `inspect.getclosurevars`, `modulefinder`,
+  cloudpickle and the branch coverage of `coverage` work. The listing of `dis`
+  is not CPython's: it leaves out the loads and stores of local variables that
+  are operands of an instruction. What runs is not `co_code`: `code()` and
   `code.replace()` take the `co_code` of a code object together with its
   `co_exceptiontable`, which is therefore never empty, and raise `ValueError`
   for one that a program wrote or changed itself.
