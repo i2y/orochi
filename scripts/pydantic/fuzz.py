@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 TESTDATA = HERE.parents[1] / 'internal/pydantic/testdata'
@@ -893,7 +894,9 @@ def main():
     a.add_argument('--seconds', type=float, default=10, help='seconds for a case (default 10)')
     a.add_argument('--trace', help='write the seed of the case that runs to this file')
     a.add_argument('--tries', type=int, default=400, help='steps for reducing one difference (default 400)')
+    a.add_argument('--minutes', type=float, help='start no case after this time')
     o = a.parse_args()
+    end = time.monotonic() + 60 * (o.minutes or 0)
     types = o.types.split(',') if o.types else SCALARS + NESTED
     if wrong := set(types) - set(SCALARS + NESTED):
         sys.exit(f'unknown types {sorted(wrong)}; there are {SCALARS + NESTED}')
@@ -907,6 +910,9 @@ def main():
         bad, shown, valid, flaky, absent, order = 0, collections.Counter(), 0, [], 0, 0
         try:
             for seed in range(o.seed, o.seed + o.cases):
+                if o.minutes and time.monotonic() > end:
+                    o.cases = seed - o.seed
+                    break
                 case = Maker(seed, types, o.only, o.texts).case(seed)
                 t = as_text(case)
                 if 'definition-ref' in t['schema'] and 'twice' in t['schema']:
