@@ -99,6 +99,14 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	if pages == 0 {
 		pages = -1
 	}
+	// orochi: sqlite3guard.go.
+	if !sqliteCheckNoTarget(ts, self) || !sqliteCheckNoTarget(ts, target) {
+		return NULL
+	}
+	if sqliteInCompilation(ts, target.db) {
+		sqliteSchemaLockedError(ts, target)
+		return NULL
+	}
 
 	db, targetDB := sqliteUseDB(self), sqliteUseDB(target)
 	defer sqliteUnuseDB(ts, self)
@@ -112,6 +120,8 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		libc.Xfree(tls, zsource)
 		return NULL
 	}
+	target.backups++
+	defer func() { target.backups-- }()
 	save := PyEval_SaveThread(ts)
 	backup := sqlite3.Xsqlite3_backup_init(tls, targetDB, zdest, db, zsource)
 	PyEval_RestoreThread(save)
@@ -197,7 +207,8 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 		}
 	}
 	self := sqliteConnectionCAST(selfV)
-	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) ||
+		!sqliteCheckNoTarget(ts, self) { // orochi: sqlite3guard.go
 		return NULL
 	}
 	db := sqliteUseDB(self)
@@ -208,14 +219,25 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 	flags := uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY)
 	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
+	// orochi: C copies the memory of the database after the call, when
+	// another thread can have changed or replaced the database. Here the
+	// mutex of the connection is held until the copy is made.
+	mutex := sqlite3.Xsqlite3_db_mutex(tls, db)
+	sqlite3.Xsqlite3_mutex_enter(tls, mutex)
 	data := sqlite3.Xsqlite3_serialize(tls, db, zname, sizep, flags)
 	if data == 0 {
 		flags &^= uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY)
 		data = sqlite3.Xsqlite3_serialize(tls, db, zname, sizep, flags)
 	}
+	size := uint64(libc.AtomicLoadNInt64(sizep, 0))
+	var copied string
+	tooLarge := size > math.MaxInt || allocTooLarge(int(size))
+	if data != 0 && size != 0 && !tooLarge {
+		copied = string(libc.GoBytes(data, int(size)))
+	}
+	sqlite3.Xsqlite3_mutex_leave(tls, mutex)
 	call.end()
 	PyEval_RestoreThread(save)
-	size := uint64(libc.AtomicLoadNInt64(sizep, 0))
 	tls.Free(8)
 	libc.Xfree(tls, zname)
 	if data == 0 {
@@ -226,14 +248,14 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 		PyErr_Format(ts, asType(self.OperationalError), "unable to serialize '%s'", name)
 		return NULL
 	}
-	if size > math.MaxInt {
+	if tooLarge {
 		if flags&uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY) == 0 {
 			sqlite3.Xsqlite3_free(tls, data)
 		}
 		PyErr_NoMemory(ts)
 		return NULL
 	}
-	res := PyBytes_FromStringAndSize(sqliteGoStringN(data, int32(size)))
+	res := PyBytes_FromStringAndSize(copied)
 	if flags&uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY) == 0 {
 		sqlite3.Xsqlite3_free(tls, data)
 	}
@@ -280,10 +302,18 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 
 	self := sqliteConnectionCAST(selfV)
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) ||
+		!sqliteCheckNoTarget(ts, self) || // orochi: sqlite3guard.go
 		!sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		if haveView {
 			PyBuffer_Release(ts, &view)
 		}
+		return NULL
+	}
+	if sqliteInCompilation(ts, self.db) {
+		if haveView {
+			PyBuffer_Release(ts, &view)
+		}
+		sqliteSchemaLockedError(ts, self)
 		return NULL
 	}
 	tls := sqliteThreadTLS(ts)

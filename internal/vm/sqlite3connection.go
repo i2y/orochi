@@ -86,6 +86,9 @@ type sqliteConnection struct {
 	// __init__ has left to them.
 	users   int
 	closing []sqliteClosing
+	// backups counts the backups in progress that write to the database of the
+	// connection (sqliteCheckNoTarget).
+	backups int
 	// closedBy is the id of the thread state that closed the connection.
 	closedBy uint64
 }
@@ -130,6 +133,7 @@ func sqliteGetAutocommit(ts *ThreadState, self *sqliteConnection) int32 {
 }
 
 func sqliteCloseDB(ts *ThreadState, db uintptr) {
+	sqliteCloseExpiredBlobs(ts, db) // orochi: sqlite3guard.go
 	tls := sqliteThreadTLS(ts)
 	save := PyEval_SaveThread(ts)
 	// The v2 close call always returns SQLITE_OK if given a valid database
@@ -227,6 +231,9 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	}
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
+	if !sqliteCheckStatement(ts, self, db, func() string { return sql }) { // orochi: sqlite3guard.go
+		return -1
+	}
 	tls := sqliteThreadTLS(ts)
 	csql := sqliteCString(tls, sql)
 	out := tls.Alloc(sqlitePtrBytes)

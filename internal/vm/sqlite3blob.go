@@ -500,7 +500,8 @@ var sqliteBlobMethods = []PyMethodDef{
 }
 
 func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col string, rowid int64, readonly int, name string) Value {
-	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) ||
+		!sqliteCheckNoTarget(ts, self) { // orochi: sqlite3guard.go
 		return NULL
 	}
 	db := sqliteUseDB(self)
