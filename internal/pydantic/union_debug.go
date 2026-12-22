@@ -93,3 +93,51 @@ func (w *withDefaultValidator) debugNode() any {
 		debugField{"validator", w.validator}, debugField{"validate_default", w.validateDefault},
 		debugField{"copy_default", w.copyDefault}, debugField{"name", w.name}, debugField{"undefined", w.undefined})
 }
+
+func (u *unionValidator) debugNode() any {
+	mode := debugRaw("Smart")
+	if u.leftToRight {
+		mode = "LeftToRight"
+	}
+	choices := make(debugList, len(u.choices))
+	for i, c := range u.choices {
+		label := any(debugNone)
+		if c.hasLabel {
+			label = debugSome{c.label}
+		}
+		choices[i] = debugTuple{"", []any{c.validator, label}}
+	}
+	return debugVariant("Union", "UnionValidator", debugField{"mode", mode}, debugField{"choices", choices},
+		debugField{"custom_error", debugOptionalError(u.customError)}, debugField{"name", u.name})
+}
+
+func (t *taggedUnionValidator) debugNode() any {
+	return debugVariant("TaggedUnion", "TaggedUnionValidator", debugField{"discriminator", t.discriminator},
+		debugField{"lookup", t.lookup}, debugField{"from_attributes", t.fromAttributes},
+		debugField{"custom_error", debugOptionalError(t.customError)}, debugField{"tags_repr", t.tagsRepr},
+		debugField{"discriminator_repr", t.discriminatorRepr}, debugField{"name", t.name})
+}
+
+func (d *discriminator) debugNode() any {
+	if !d.function.IsNULL() {
+		return debugTuple{"Function", []any{d.function}}
+	}
+	text := func(item *pathItem) any { return debugTuple{"PathItemString", []any{item.text}} }
+	paths := make(debugList, len(d.paths))
+	for i := range d.paths {
+		p := &d.paths[i]
+		rest := make(debugList, len(p.rest))
+		for j := range p.rest {
+			switch item := &p.rest[j]; item.kind {
+			case pathStr:
+				rest[j] = debugTuple{"S", []any{text(item)}}
+			case pathPos:
+				rest[j] = debugTuple{"Pos", []any{item.n}}
+			case pathNeg:
+				rest[j] = debugTuple{"Neg", []any{item.n}}
+			}
+		}
+		paths[i] = debugStruct{"LookupPath", []debugField{{"first_item", text(&p.first)}, {"rest", rest}}}
+	}
+	return debugTuple{"LookupPaths", []any{paths}}
+}
