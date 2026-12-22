@@ -3188,9 +3188,10 @@ func os_dup2_impl(ts *ThreadState, module Value, fd int, fd2 int, inheritable in
 			return -1
 		}
 		defer sb.fds.done(fd2)
-	} else if hidden_fd(fd) || runtime_owns_fd(fd2) {
+	} else if hidden_fd(fd) || runtime_owns_fd(fd2) ||
+		own_fd(fd2) && !(_Py_IsValidFD(ts, fd) != 0 && intr_fd_yield(fd2)) {
 		// orochi: not open for the code, or not to be replaced
-		// (runtime_fds.go).
+		// (runtime_fds.go), but an interrupt fd makes way.
 		sandboxSetBadFd(ts)
 		posix_error(ts)
 		return -1

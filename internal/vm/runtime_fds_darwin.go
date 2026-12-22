@@ -16,58 +16,61 @@ func signal_note_fd(fd int) bool {
 	return int32(fd) == signal_note_fds[0].Load() || int32(fd) == signal_note_fds[1].Load()
 }
 
-// signal_note_scan bounds the numbers that signal_notify looks at, and
-// signal_note_free the free ones among them: the pipe gets the two lowest,
-// unless other threads of the process open descriptors meanwhile.
-const (
-	signal_note_scan = 256
-	signal_note_free = 16
-)
+// signal_note_scan is the count of numbers that signal_notify looks at when
+// the pipe of the runtime does not have the numbers that it should have.
+const signal_note_scan = 4096
+
+// signal_note_done is whether signal_notify ran.
+var signal_note_done bool
 
 // signal_notify is signal.Notify, which makes the pipe of the runtime at the
-// first call of the process: the two descriptors that are open after it, not
-// before it, and have the flags that sigNoteSetup gives them. When the
-// program that embeds the interpreter called Notify before, the pipe stays
-// unknown. The caller holds sighub.mu.
+// first call of the process. The pipe gets the two lowest numbers that are
+// free, those of a pipe that is made and closed just before it. When another
+// thread opened a file in between, it is looked for by the flags that
+// sigNoteSetup gives it: the read end is in blocking mode and the write end
+// is not. When the program that embeds the interpreter called Notify before,
+// the pipe stays unknown. The caller holds sighub.mu.
 func signal_notify(c chan<- os.Signal, sig os.Signal) {
 	if signal_note_done {
 		signal.Notify(c, sig)
 		return
 	}
 	signal_note_done = true
-	var free [signal_note_free]int
-	n := 0
-	for fd := 3; fd < signal_note_scan && n < len(free); fd++ {
-		if _, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0); err != nil {
-			free[n] = fd
-			n++
-		}
+	var next [2]int
+	known := unix.Pipe(next[:]) == nil
+	if known {
+		unix.Close(next[0])
+		unix.Close(next[1])
 	}
 	signal.Notify(c, sig)
-	r, w := 0, 0
-	for _, fd := range free[:n] {
-		flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
-		if err != nil || flags&unix.FD_CLOEXEC == 0 {
-			continue
-		}
-		var st unix.Stat_t
-		if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFIFO {
-			continue
-		}
-		mode, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
-		switch {
-		case err != nil:
-		case r == 0 && mode&(unix.O_ACCMODE|unix.O_NONBLOCK) == unix.O_RDONLY:
-			r = fd
-		case r != 0 && w == 0 && mode&(unix.O_ACCMODE|unix.O_NONBLOCK) == unix.O_WRONLY|unix.O_NONBLOCK:
-			w = fd
-		}
+	if known && signal_note_end(next[0], unix.O_RDONLY) && signal_note_end(next[1], unix.O_WRONLY|unix.O_NONBLOCK) {
+		signal_note_fds[0].Store(int32(next[0]))
+		signal_note_fds[1].Store(int32(next[1]))
+		return
 	}
-	if r != 0 && w != 0 {
-		signal_note_fds[0].Store(int32(r))
-		signal_note_fds[1].Store(int32(w))
+	r := 0
+	for fd := 3; fd < signal_note_scan; fd++ {
+		if signal_note_end(fd, unix.O_RDONLY) {
+			r = fd
+		} else if r != 0 && signal_note_end(fd, unix.O_WRONLY|unix.O_NONBLOCK) {
+			signal_note_fds[0].Store(int32(r))
+			signal_note_fds[1].Store(int32(fd))
+			return
+		}
 	}
 }
 
-// signal_note_done is whether signal_notify ran.
-var signal_note_done bool
+// signal_note_end reports whether fd is an end of a pipe that execve closes
+// and that has the access mode and the O_NONBLOCK of mode.
+func signal_note_end(fd int, mode int) bool {
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+	if err != nil || flags&unix.FD_CLOEXEC == 0 {
+		return false
+	}
+	flags, err = unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	if err != nil || flags&(unix.O_ACCMODE|unix.O_NONBLOCK) != mode {
+		return false
+	}
+	var st unix.Stat_t
+	return unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFIFO
+}

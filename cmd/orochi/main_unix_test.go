@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // A signal that the program does not handle takes its default action, as
@@ -150,6 +152,176 @@ print('done')
 		cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
 		if out, err := cmd.CombinedOutput(); err != nil || string(out) != "done\n" {
 			t.Errorf("%s: %v, output:\n%.2000s", mode, err, out)
+		}
+	}
+}
+
+// A program that closes every descriptor that it does not know, as a daemon
+// does, or that gives a file a low number, runs on: the descriptors of Go's
+// runtime are not its own.
+func TestDescriptorsOfCommand(t *testing.T) {
+	src := `import os, select, signal, sys, threading, time
+print(os.open(os.devnull, os.O_RDONLY), os.pipe())
+os.dup2(1, 9)
+def use():
+    # A timer, a signal and a wait: what Go's runtime needs its own for.
+    got = []
+    signal.signal(signal.SIGUSR1, lambda s, f: got.append(s))
+    os.kill(os.getpid(), signal.SIGUSR1)
+    t = threading.Timer(0.01, got.append, ['timer'])
+    t.start()
+    t.join()
+    r, w = os.pipe()
+    print(got, select.select([r], [], [], 0.01), select.select([], [w], [], 5) == ([], [w], []))
+    os.close(r)
+    os.close(w)
+    return r, w
+print(use())
+os.closerange(3, 256)
+print(use())
+for fd in range(3, 256):
+    try:
+        os.close(fd)
+    except OSError as e:
+        if e.errno != 9:
+            raise
+    else:
+        print('closed', fd)
+print(use())
+def is_open(fd):
+    try:
+        os.fstat(fd)
+    except OSError:
+        return False
+    return True
+print([fd for fd in range(256) if is_open(fd)])
+for fd in range(200):
+    if not is_open(fd):
+        try:
+            print(os.dup2(fd, 3))
+        except OSError as e:
+            if e.errno != 9:
+                raise
+time.sleep(0.05)
+print(use())
+`
+	want, err := cpytest.Command(t, "-c", src).CombinedOutput()
+	if err != nil {
+		t.Fatalf("CPython: %v\n%s", err, want)
+	}
+	cmd := exec.Command(os.Args[0], "-P", "-s", "-B", "-c", src)
+	cmd.Env = append(cpytest.Env(), "OROCHI_TEST_MAIN=1")
+	got, err := cmd.CombinedOutput()
+	if err != nil || string(got) != string(want) {
+		t.Errorf("%v, got\n%s\nwant\n%s", err, got, want)
+	}
+}
+
+// A program can give a file every number below its limit with os.dup2, also
+// while signals and waits work on descriptors that orochi opens for itself.
+func TestEveryDescriptorOfCommand(t *testing.T) {
+	src := `import os, resource, select, signal, sys, threading, time
+print(resource.getrlimit(resource.RLIMIT_NOFILE)[0] == int(sys.argv[1]))
+got = []
+signal.signal(signal.SIGUSR1, lambda s, f: got.append(s))
+def wait():
+    # A signal ends the wait of a read, which starts again.
+    r, w = os.pipe()
+    def other():
+        time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGUSR1)
+        time.sleep(0.05)
+        os.write(w, b'x')
+    t = threading.Thread(target=other)
+    t.start()
+    print(os.read(r, 1), select.select([r], [], [], 0.01), len(got))
+    t.join()
+    os.close(r)
+    os.close(w)
+wait()
+def is_open(fd):
+    try:
+        os.fstat(fd)
+    except OSError:
+        return False
+    return True
+try:
+    os.dup2(1000, 255)
+except OSError as e:
+    print(e, is_open(255))
+null = os.open(os.devnull, os.O_RDONLY)
+new = [fd for fd in range(256) if not is_open(fd)]
+print(new == [os.dup2(null, fd) for fd in new], new[0], new[-1])
+print(all(os.path.sameopenfile(null, fd) for fd in new))
+try:
+    print(os.dup2(null, int(sys.argv[1])))
+except OSError as e:
+    print(e)
+for fd in new[-8:]:
+    os.close(fd)
+wait()
+print([fd for fd in new[:-8] if not os.path.sameopenfile(null, fd)])
+`
+	for _, limit := range []string{"256", "300", "1024"} {
+		args := []string{"-c", `ulimit -S -n $0 && exec "$@"`, limit}
+		python := cpytest.Command(t, "-c", src, limit)
+		python.Args = append(append([]string{"sh"}, args...), append([]string{python.Path}, python.Args[1:]...)...)
+		python.Path = "/bin/sh"
+		want, err := python.CombinedOutput()
+		if err != nil {
+			t.Fatalf("limit %s: CPython: %v\n%s", limit, err, want)
+		}
+		cmd := exec.Command("/bin/sh", append(args, os.Args[0], "-P", "-s", "-B", "-c", src, limit)...)
+		cmd.Env = append(cpytest.Env(), "OROCHI_TEST_MAIN=1")
+		got, err := cmd.CombinedOutput()
+		if err != nil || string(got) != string(want) {
+			t.Errorf("limit %s: %v, got\n%s\nwant\n%s", limit, err, got, want)
+		}
+	}
+}
+
+// A standard input in non-blocking mode, which makes Go's runtime start its
+// poller before main, and a limit of open files that leaves no room above the
+// program's numbers: the program runs in both, and has the number 3 in the
+// first.
+func TestDescriptorsOfCommandAtStart(t *testing.T) {
+	src := `import os, resource, sys, threading
+if sys.argv[1] == 'stdin':
+    print(os.get_blocking(0), os.open(os.devnull, os.O_RDONLY), os.pipe(), os.dup2(1, 9))
+else:
+    print(resource.getrlimit(resource.RLIMIT_NOFILE))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+os.closerange(3, 256)
+t = threading.Timer(0.01, print, ['timer'])
+t.start()
+t.join()
+`
+	for _, how := range []string{"stdin", "64", "256"} {
+		run := func(cmd *exec.Cmd) string {
+			if how == "stdin" {
+				outer := cpytest.Command(t, "-c", `import os, sys
+r, w = os.pipe()
+os.set_blocking(r, False)
+os.dup2(r, 0)
+os.close(r)
+os.execv(sys.argv[1], sys.argv[1:])
+`, cmd.Path)
+				cmd.Path, cmd.Args = outer.Path, append(outer.Args, cmd.Args[1:]...)
+			} else {
+				cmd.Args = append([]string{"sh", "-c", `ulimit -n $0 && exec "$@"`, how, cmd.Path}, cmd.Args[1:]...)
+				cmd.Path = "/bin/sh"
+			}
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Errorf("%s: %v\n%.2000s", how, err, out)
+			}
+			return string(out)
+		}
+		want := run(cpytest.Command(t, "-c", src, how))
+		cmd := exec.Command(os.Args[0], "-P", "-s", "-B", "-c", src, how)
+		cmd.Env = append(cpytest.Env(), "OROCHI_TEST_MAIN=1")
+		if got := run(cmd); got != want {
+			t.Errorf("%s: got\n%s\nwant\n%s", how, got, want)
 		}
 	}
 }

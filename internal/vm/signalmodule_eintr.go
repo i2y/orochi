@@ -61,10 +61,11 @@
 //   - os.waitpid waits for a helper goroutine that waits for the change of
 //     state with waitid and WNOWAIT, and on the run's event
 //     (waitpid_intr in posixmodule.go).
-//   - The pipe's descriptors are not open for Python code (intr_owns_fd,
-//     runtime_fds.go), as CPython has none at their numbers. But os.dup2
-//     may put another file on them, and the program that embeds the
-//     interpreter may close them. As CPython keeps the fd of
+//   - The pipe's descriptors are not open for Python code (runtime_fds.go),
+//     as CPython has none at their numbers, and they make way when os.dup2
+//     takes one of them (intr_fd_yield). But the Go program that embeds the
+//     interpreter can close them, and their numbers may be another file's
+//     then. As CPython keeps the fd of
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
 //     of each end (st_dev and st_ino) and checks it before each use: the
 //     wait makes a new pipe when it changed, and signal_handler_trip does
@@ -256,51 +257,6 @@ type intrPipe struct {
 	call *intrCall
 }
 
-// intr_fds are the ends of the interrupt fds of the process, by their
-// numbers.
-var intr_fds struct {
-	mu sync.RWMutex
-	id map[int]fd_identity
-	n  atomic.Int32 // len(id)
-}
-
-// intr_fds_set enters the ends fd of an interrupt fd in intr_fds.
-func intr_fds_set(fd [2]int, id [2]fd_identity) {
-	intr_fds.mu.Lock()
-	defer intr_fds.mu.Unlock()
-	if intr_fds.id == nil {
-		intr_fds.id = map[int]fd_identity{}
-	}
-	for i := range fd {
-		intr_fds.id[fd[i]] = id[i]
-	}
-	intr_fds.n.Store(int32(len(intr_fds.id)))
-}
-
-// intr_fds_delete takes the ends fd out of intr_fds, but not those of
-// another interrupt fd that has their numbers now.
-func intr_fds_delete(fd [2]int, id [2]fd_identity) {
-	intr_fds.mu.Lock()
-	defer intr_fds.mu.Unlock()
-	for i := range fd {
-		if got, ok := intr_fds.id[fd[i]]; ok && got == id[i] {
-			delete(intr_fds.id, fd[i])
-		}
-	}
-	intr_fds.n.Store(int32(len(intr_fds.id)))
-}
-
-// intr_owns_fd reports whether fd is an end of an interrupt fd.
-func intr_owns_fd(fd int) bool {
-	if intr_fds.n.Load() == 0 {
-		return false
-	}
-	intr_fds.mu.RLock()
-	id, ok := intr_fds.id[fd]
-	intr_fds.mu.RUnlock()
-	return ok && id.is(fd)
-}
-
 // intr_fd returns the read end of the run's interrupt fd for the wait of
 // e, or -1: for the zero eintr, or when the pipe cannot be made. It makes
 // the pipe when the run has none, or when the program closed an end of it;
@@ -322,6 +278,9 @@ func (e eintr) intr_fd() int {
 			return -1
 		}
 		for i := range fds {
+			fds[i] = own_fd_high(fds[i])
+		}
+		for i := range fds {
 			id, ok := fd_identity_of(fds[i])
 			if !ok {
 				unix.Close(fds[0])
@@ -331,7 +290,8 @@ func (e eintr) intr_fd() int {
 			p.id[i] = id
 		}
 		p.fd = fds
-		intr_fds_set(fds, p.id)
+		own_fds_add(own_fd_entry{fds[0], p.id[0], p})
+		own_fds_add(own_fd_entry{fds[1], p.id[1], p})
 	} else if p.drained != n {
 		intr_drain(p.fd[0])
 	}
@@ -379,6 +339,12 @@ func (p *intrPipe) write() {
 	if p.call != nil {
 		p.call.interrupt()
 	}
+	p.write_byte()
+}
+
+// write_byte writes a byte to the interrupt fd p, when its write end is
+// still the pipe's. The caller holds p.mu.
+func (p *intrPipe) write_byte() {
 	fd := p.fd[1]
 	if fd < 0 || !p.id[1].is(fd) {
 		return
@@ -404,13 +370,49 @@ func (p *intrPipe) close() {
 // CPython forgets the fd of /dev/urandom that the program closed. The
 // caller holds p.mu.
 func (p *intrPipe) forget() {
-	intr_fds_delete(p.fd, p.id)
 	for i, fd := range p.fd {
-		if fd >= 0 && p.id[i].is(fd) {
+		if fd < 0 {
+			continue
+		}
+		ours := p.id[i].is(fd)
+		own_fds_remove(fd, p)
+		if ours {
 			unix.Close(fd)
 		}
 	}
 	p.fd = [2]int{-1, -1}
+}
+
+// intr_fd_yield gives up the number fd when an end of an interrupt fd has
+// it, for os.dup2, which replaces what fd is, and reports whether it did.
+// The end moves to another number. With no number left, the interrupt fd
+// goes, and the next wait makes one when it can.
+func intr_fd_yield(fd int) bool {
+	p := own_fd_find(fd).pipe
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range p.fd {
+		if p.fd[i] != fd {
+			continue
+		}
+		high, err := -1, error(unix.EBADF)
+		if p.id[i].is(fd) {
+			high, err = own_fd_dup(fd)
+		}
+		if err != nil {
+			p.forget()
+			return true
+		}
+		own_fds_add(own_fd_entry{high, p.id[i], p})
+		own_fds_remove(fd, p)
+		p.fd[i] = high
+		p.write_byte() // a wait that watches the old number goes on with the new one
+		return true
+	}
+	return false
 }
 
 /* --- the calls that block in the kernel --------------------------------- */

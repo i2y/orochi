@@ -921,10 +921,11 @@ with its exception or waits again with the time that remains (PEP 475):
 - The waits of the select module (`select`, `poll`, `epoll` and `kqueue` objects, so the
   selectors and asyncio's loop) watch the run's interrupt fd too: a pipe of the run, made when a
   wait first needs it, to which a trip writes a byte. A wait drains the bytes of older trips
-  first; it fails with `EINTR` when the count moved and no other descriptor is ready. The run
-  keeps the device and inode of both ends and checks them before each use, so that a program
-  that closed them (`os.closerange`) gets a new pipe, and no byte goes to a file that took
-  their numbers. darwin gives a new pipe the inode numbers of one just closed, so there both
+  first; it fails with `EINTR` when the count moved and no other descriptor is ready. The
+  program does not see the pipe (`runtime_fds.go`, below). The run keeps the device and inode of
+  both ends and checks them before each use, so that a wait makes a new pipe when the embedding
+  program closed them, and no byte goes to a file that took their numbers. darwin gives a new pipe
+  the inode numbers of one just closed, so there both
   ends carry the `F_NOSIGPIPE` flag too, which a pipe of the program lacks.
 - A read or a write of `_Py_read` and `_Py_write` (`os.read`, `os.write`, the files of `open()`,
   so `input()`) waits first until its descriptor is ready, watching the interrupt fd too. A
@@ -975,6 +976,20 @@ none, which the waits of these calls watch. `select`, `poll`, `epoll`, `kevent`,
 the parking lot watch every trip, as C never restarts them; darwin's condition variable wakes
 anyway, and on linux, where CPython's semaphore (`sem_clockwait`) is restarted, orochi's lock
 wait ends as on darwin.
+
+Go's runtime also has file descriptors of its own (its poller's, darwin's pipe for the signals and
+linux's file of the cgroup's CPU limit), and the process ends when one of the first two is closed
+under it. python3 has none, and a daemon closes every descriptor from 3 on. So the runtime's
+descriptors, and the interrupt fd, are not open for Python code: every function that takes a
+descriptor fails with `EBADF` for them, and `os.closerange` passes over them
+(`internal/vm/runtime_fds.go`, which asks the runtime for the numbers). Also, the `orochi` command
+and the programs of `orochi-compile` have the runtime open them out of the way
+(`internal/runtimefds`), with numbers from the soft `RLIMIT_NOFILE` on, which no descriptor of
+python3 has. When that limit is above 1024, they have numbers from 256 on (darwin) or from 1024 on
+(linux), and `os.dup2` onto one of these two or three numbers fails. The first file that a program
+opens has the number 3, as in CPython, and the interrupt fd moves when `os.dup2` takes its number.
+On linux the command closes the file of the CPU limit, so that `GOMAXPROCS` follows the limit at
+the start only.
 
 Only the main thread is interrupted, as signals reach it in CPython, and the hub counts a trip
 only for a signal that reaches it: one sent to the process or to the main thread. A signal that

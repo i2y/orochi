@@ -8,6 +8,7 @@ import (
 	"runtime/pprof"
 	"strconv"
 
+	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -26,13 +27,15 @@ import (
 // zipapp: the root is a read-only directory at the executable's path, which
 // is sys.path[0], and the entry script runs as __main__ with the path of
 // its file there as __file__. The process is set up as the orochi
-// command sets up its own: the signals have C's default actions, the
+// command sets up its own: the descriptors of Go's runtime are out of the
+// way of the program, the signals have C's default actions, the
 // limit of open files is the inherited one, GOGC is 500 unless the
 // environment sets it, OROCHI_CPUPROFILE names a file for a CPU profile,
 // and the bytecode cache of the standard library is the command's. When a
 // KeyboardInterrupt ended the program, Main ends the process by SIGINT, as
 // the command does.
 func Main(lib, files fs.FS, entry string) int {
+	vm.UseCFileDescriptors(runtimefds.Free)
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
 	if os.Getenv("GOGC") == "" {

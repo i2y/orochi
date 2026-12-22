@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/runtimefds"
 )
 
 // newInterpreter returns a new interpreter and its thread state, which
@@ -260,6 +261,7 @@ func runCPythonProcess(t testing.TB, env []string, args ...string) string {
 // TestMain fixes the hash secret as PYTHONHASHSEED=0 does, so that the
 // iteration order of sets matches CPython run with PYTHONHASHSEED=0.
 func TestMain(m *testing.M) {
+	runtimefds.Free() // which the tests of compiled code (package aotrt) link
 	if args, ok := os.LookupEnv(orochiProcessArgs); ok {
 		os.Unsetenv(orochiProcessArgs)
 		pythonhome := setupTestPythonhome()

@@ -229,8 +229,8 @@ with asyncio.Runner() as runner:
 // TestSignalInterruptFdClosed checks the interrupt fd of the run
 // (signalmodule_eintr.go): its descriptors are not open for the program,
 // which cannot find, read, write or close them. When os.dup2 puts files on
-// their numbers the wait makes a new pipe, and the signals write nothing to
-// the program's files.
+// their numbers they make way, the signals still end the waits, and they
+// write nothing to the program's files.
 func TestSignalInterruptFdClosed(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+`
@@ -259,7 +259,7 @@ before = fds()
 # The numbers that nothing has now. On Linux Go's runtime may have another
 # descriptor: it keeps the CPU limit of its cgroup open for reading.
 free = []
-for fd in range(3, 64):
+for fd in [*range(3, 64), *range(250, 270)]:
     try:
         os.fstat(fd)
     except OSError:

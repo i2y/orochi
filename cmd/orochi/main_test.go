@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+
+	"github.com/i2y/orochi/internal/runtimefds"
 )
 
 // The test binary runs as the command when OROCHI_TEST_MAIN is set, or when an
@@ -14,6 +16,7 @@ func TestMain(m *testing.M) {
 		main()
 		return
 	}
+	runtimefds.Free()
 	os.Exit(m.Run())
 }
 

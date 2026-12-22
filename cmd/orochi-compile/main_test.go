@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
@@ -43,6 +44,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(asOrochi) == "1" {
 		os.Exit(orochiMain())
 	}
+	runtimefds.Free()
 	os.Exit(m.Run())
 }
 
@@ -50,6 +52,7 @@ func TestMain(m *testing.M) {
 // command, for the runs of orochi main.py that the binary's runs are
 // compared with.
 func orochiMain() int {
+	vm.UseCFileDescriptors(runtimefds.Free)
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
 	if os.Getenv("GOGC") == "" {

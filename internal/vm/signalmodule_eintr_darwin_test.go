@@ -16,8 +16,8 @@ func init() {
 }
 
 // TestSignalInterruptFdReused checks the interrupt fd of the run
-// (signalmodule_eintr.go) when the program closes its pipe and makes a
-// pipe on its numbers, which darwin gives the inode numbers of the pipe
+// (signalmodule_eintr.go) when the program closes its pipe and moves a new
+// pipe to its numbers, which darwin gives the inode numbers of the pipe
 // just closed: a signal writes nothing to the program's pipe, and the next
 // wait makes a new pipe, leaving the program's open.
 func TestSignalInterruptFdReused(t *testing.T) {
@@ -35,7 +35,8 @@ func TestSignalInterruptFdReused(t *testing.T) {
 }
 
 // signalIntrFdChild makes the run's interrupt fd, closes its ends and makes
-// a pipe at once, which takes their numbers and inode numbers; then it
+// a pipe at once, which takes their inode numbers, and which it gives their
+// numbers; then it
 // sends itself SIGUSR1, whose handler appends to got, and makes the run's
 // interrupt fd again, as a wait does.
 func signalIntrFdChild() {
@@ -71,6 +72,17 @@ func signalIntrFdChild() {
 		if err := unix.Pipe(p[:]); err != nil {
 			fmt.Println("pipe:", err)
 			os.Exit(1)
+		}
+		for i := range p {
+			// The run keeps its fd above the numbers that a pipe takes.
+			if p[i] != old[i] {
+				if err := unix.Dup2(p[i], old[i]); err != nil {
+					fmt.Println("dup2:", err)
+					os.Exit(1)
+				}
+				unix.Close(p[i])
+				p[i] = old[i]
+			}
 		}
 		id0, _ := fd_identity_of(p[0])
 		id1, _ := fd_identity_of(p[1])
