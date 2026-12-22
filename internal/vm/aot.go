@@ -894,6 +894,7 @@ const (
 	AOTBuiltinMin
 	AOTBuiltinRange
 	AOTBuiltinLen
+	AOTBuiltinOrd
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -921,6 +922,9 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinLen:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_len)
+	case AOTBuiltinOrd:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ord)
 	case AOTBuiltinMax, AOTBuiltinMin:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
