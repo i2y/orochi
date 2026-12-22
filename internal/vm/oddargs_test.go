@@ -579,3 +579,24 @@ for s in [r"'\N{€}'", r"'\N{BU逳LLET}\x41'", r"'€\N{abc}'", r"'€\x4'", r"
         print(e.msg, e.args[1][:3], e.args[1][4:])
 `)
 }
+
+// TestCompileTreeStarHandlerWithoutType compiles trees whose except*
+// handlers have no type, which the parser never makes.
+func TestCompileTreeStarHandlerWithoutType(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast
+for s in ['try: pass\nexcept* A: pass', 'try: pass\nexcept* A as e: pass', 'try: pass\nexcept* A: pass\nexcept* B: pass',
+          'try: pass\nexcept* B: pass\nexcept* A: pass', 'try: pass\nexcept* A as e: x\nexcept* B as e:\n  y\nelse: z\nfinally: q',
+          'def f():\n try: pass\n except* A: x=1\n finally: y', 'while 1:\n try: pass\n except* A:\n  print(5)\n', 'try: pass\nexcept* A: 1 = 2',
+          'try: pass\nexcept A: pass\nexcept B: pass', 'try: pass\nexcept B: pass\nexcept A as e: pass']:
+    try:
+        t = ast.parse(s)
+        for n in ast.walk(t):
+            if isinstance(n, ast.ExceptHandler) and n.type.id == 'A':
+                n.type = None
+        compile(t, 'f', 'exec')
+        print('ok')
+    except Exception as e:
+        print(type(e), e)
+`)
+}

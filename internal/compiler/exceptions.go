@@ -341,19 +341,21 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 			c.u.seq.emit(loc, bytecode.OpBuildList, 0, res, res, 0)
 			c.u.seq.emit(loc, bytecode.OpMove, 0, rest, orig, 0)
 		}
-		match := rest
-		if handler.Type != nil {
-			t := c.u.regs.alloc()
-			if ex := c.visitExpr(handler.Type, t); ex != nil {
-				return ex
-			}
-			pair := c.u.regs.allocRun(2)
-			// CHECK_EG_MATCH: [orig, res, rest/exc, match?]
-			c.u.seq.emit(loc, bytecode.OpCheckEgMatch, 0, pair, rest, t)
-			c.u.seq.emit(loc, bytecode.OpMove, 0, rest, pair+1, 0)
-			match = pair
-			c.u.seq.emitJump(loc, bytecode.OpJumpIfNone, no_match, match, 0)
+		if handler.Type == nil {
+			// The parser makes no such handler, but a tree can have one. C
+			// generates it, and calculate_stackdepth (Python/flowgraph.c)
+			// then finds that nothing is there for the POP_TOP or the name.
+			return pyerr.New("ValueError", "Invalid CFG, stack underflow at line -1")
 		}
+		t := c.u.regs.alloc()
+		if ex := c.visitExpr(handler.Type, t); ex != nil {
+			return ex
+		}
+		match := c.u.regs.allocRun(2)
+		// CHECK_EG_MATCH: [orig, res, rest/exc, match?]
+		c.u.seq.emit(loc, bytecode.OpCheckEgMatch, 0, match, rest, t)
+		c.u.seq.emit(loc, bytecode.OpMove, 0, rest, match+1, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJumpIfNone, no_match, match, 0)
 
 		cleanup_body, cleanup_bodyEnd := c.u.seq.newLabel(), c.u.seq.newLabel()
 		cleanup_end := c.u.seq.newLabel()
