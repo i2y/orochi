@@ -1,8 +1,8 @@
-"""Runs the tests of pydantic-core or Pydantic under one Python and compares the state of every test with that under the original.
+"""Runs the tests of pydantic-core, Pydantic or FastAPI under one Python and compares the state of every test with that under the original.
 
     python3.14 -I -B scripts/pydantic/suite.py --suite core --src SRC --path DIR --path DIR --work DIR --python BINARY [options] [file ...]
 
-SRC holds the folders pydantic-core and pydantic of the source distributions. The folders --path hold pytest and the packages that the tests
+SRC holds the folders pydantic-core, pydantic and fastapi of the source distributions. The folders --path hold pytest and the packages that the tests
 import; the folder standins of this script stands for the packages dirty_equals, hypothesis, inline_snapshot, pytest_benchmark,
 pytest_examples, pytest_mock and rpds. --record writes the states of the original to WORK/SUITE.json; without it they are compared with that
 file. A file is a part of the path of a test file, such as validators/test_int. Every file runs in a process of its own; when the
@@ -25,6 +25,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 SUITES = {
     'core': ('pydantic-core', 'tests', (), ''),
     'pydantic': ('pydantic', 'tests', ('tests/mypy/', 'tests/typechecking/', 'tests/plugin/', 'tests/test_docs.py'), 'import pydantic; pydantic.TypeAdapter(int)'),
+    'fastapi': ('fastapi', 'tests', (), ''),
 }
 # The third item: files that need a type checker, an installed plugin or the documentation's tools. The fourth: what a process runs before
 # pytest (tests/test_plugins.py expects that a test before it has loaded the plugins).
@@ -34,12 +35,15 @@ filterwarnings =
     error
     ignore:path is deprecated.*:DeprecationWarning:
     ignore:datetime.datetime.utcfromtimestamp:DeprecationWarning:
+    ignore:starlette.middleware.wsgi is deprecated:DeprecationWarning:
+    ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning:
 markers =
     skip_gc_traverse_check: skip the check of the garbage collector's view
     skip_json_schema_validation: do not check the JSON Schema
     thread_unsafe: the test needs a thread of its own
     timeout: seconds that the test may take
     benchmark: options of the package pytest_benchmark
+    anyio: the test is a coroutine
 """
 
 
@@ -65,7 +69,7 @@ def run_file(o, root, name, temp):
     while True:
         started += 1
         out.write_text('')
-        args = [name, '-c', str(ini), f'--rootdir={root}', '-q', '--no-header', '--tb=short', '-p', 'no:cacheprovider', '-p', 'pytest_mock', '-p', 'pytest_benchmark.plugin', '-p', 'pytest_examples', f'--basetemp={temp / (name.replace("/", "_") + ".d")}']
+        args = [name, '-c', str(ini), f'--rootdir={root}', '-q', '--no-header', '--tb=short', '-p', 'no:cacheprovider', '-p', 'pytest_mock', '-p', 'pytest_benchmark.plugin', '-p', 'pytest_examples', '-p', 'anyio.pytest_plugin', f'--basetemp={temp / (name.replace("/", "_") + ".d")}']
         if o.k:
             args += ['-k', o.k]
         paths = [str(HERE / 'standins'), *(str(pathlib.Path(p).resolve()) for p in o.path)]

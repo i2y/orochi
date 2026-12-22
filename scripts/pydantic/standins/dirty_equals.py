@@ -185,6 +185,11 @@ class IsJson(DirtyEquals):
         return not self._args or self._args[0] == value
 
 
+class IsDict(DirtyEquals):
+    def equals(self, other):
+        return isinstance(other, dict) and dict(*self._args, **self._kwargs) == other
+
+
 class IsPartialDict(DirtyEquals):
     def equals(self, other):
         want = dict(*self._args, **self._kwargs)

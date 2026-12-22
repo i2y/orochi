@@ -738,8 +738,9 @@ class Child:
 
 
 def plain(text):
-    """A result without the repr of ValidatorIterator, which shows the structs of the original."""
-    return re.sub(r'ValidatorIterator\(index=.*', 'ValidatorIterator(..', text, flags=re.S)
+    """A result without the repr of ValidatorIterator, which shows the structs of the original, and without the words for too deep recursion."""
+    text = re.sub(r'ValidatorIterator\(index=.*', 'ValidatorIterator(..', text, flags=re.S)
+    return re.sub(r'(RecursionError: )(Stack overflow \(used \d+ kB\)|maximum recursion depth exceeded).*', r'\1..', text)
 
 
 def without_panics(a, b):
