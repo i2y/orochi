@@ -855,12 +855,12 @@ func PyErr_SetFromErrnoWithFilenameObject(ts *ThreadState, exc *TypeObject, errn
 }
 
 // PyErr_SetFromErrnoWithFilename raises exc for errno with the file name
-// filename ("" for none: C's NULL). It returns NULL. orochi: the name is
-// generalized UTF-8, as the file system's names decode to str.
+// filename ("" for none: C's NULL), which it decodes as os.fsdecode does. It
+// returns NULL.
 func PyErr_SetFromErrnoWithFilename(ts *ThreadState, exc *TypeObject, errno int, filename string) Value {
 	var name Value
 	if filename != "" {
-		name = PyUnicode_FromString(filename)
+		name = PyUnicode_DecodeFSDefault(ts, filename)
 		if name.IsNULL() {
 			return NULL
 		}

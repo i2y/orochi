@@ -132,7 +132,7 @@ func sslRaiseGoOSError(ts *ThreadState, err error) {
 }
 
 func sslRaiseGoOSErrorFilename(ts *ThreadState, err error, filename string) {
-	PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, sslGoErrno(err), PyUnicode_FromString(filename))
+	PyErr_SetFromErrnoWithFilename(ts, PyExc_OSError, sslGoErrno(err), filename)
 }
 
 // sslPwinfoSet is _pwinfo_set: the bytes of a str, bytes or bytearray

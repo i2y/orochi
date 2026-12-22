@@ -905,3 +905,17 @@ for e in '''(N\n or N) and N@(N\n or N) and (\nN)@(N\n and N) or (\nN)@N or (N\n
             print(repr(s), bits, bad, g.get('r'), out)
 `)
 }
+
+// TestLoadCertChainFilename checks that the error of load_cert_chain has the
+// name of a missing file as os.fsdecode gives it.
+func TestLoadCertChainFilename(t *testing.T) {
+	checkSameAsCPython(t, `
+import ssl
+c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+for name in b'no\xff\xfe', 'no\udcff', 'no\xe9', b'nofile', 'nofile':
+    try:
+        c.load_cert_chain(name)
+    except OSError as e:
+        print(type(e).__name__, ascii(str(e)), ascii(e.filename), e.errno)
+`)
+}
