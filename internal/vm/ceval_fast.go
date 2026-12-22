@@ -1419,7 +1419,7 @@ eval:
 		case bytecode.OpStoreName:
 			name := code.coNames.ObItem[in.B]
 			ns := frame.fLocals
-			if PyDict_CheckExact(ns) {
+			if !ns.IsNULL() && PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), &code.coCaches[pc], regs[in.A]
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 					if entry := cacheDictEntry(c); entry != nil && !entry.meValue.IsNULL() && Is(entry.meKey, name) {
