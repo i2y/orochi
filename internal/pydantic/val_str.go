@@ -9,6 +9,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/i2y/orochi/internal/pydantic/jiter"
 	"github.com/i2y/orochi/internal/pydantic/rustregex"
 	"github.com/i2y/orochi/internal/pyunicode"
 	"github.com/i2y/orochi/internal/vm"
@@ -33,6 +34,11 @@ type strValidator struct {
 }
 
 func (v *strValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
+	if in.js != nil && in.js.Kind() == jiter.Str {
+		// What follows gives the same with more steps.
+		st.floorExactness(exactnessStrict)
+		return newOrError(jsonStr(ts, in.js, st.extra.cacheStr))
+	}
 	s, e, err := in.validateStr(ts, st.strictOr(v.strict), v.coerceNumbersToStr)
 	if err != nil {
 		return vm.NULL, err
@@ -168,7 +174,7 @@ func (v *strConstrainedValidator) validate(ts *TS, in input, st *validationState
 		// The text is not changed, so the result can be the str of the input.
 		return newOrError(either.object(ts, st.extra.cacheStr))
 	}
-	return newOrError(newPyString(ts, s, st.extra.cacheStr))
+	return newOrError(newPyString(ts, s, false, st.extra.cacheStr))
 }
 
 func (*strConstrainedValidator) getName() string { return "constrained-str" }

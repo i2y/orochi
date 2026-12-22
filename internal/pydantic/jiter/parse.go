@@ -13,9 +13,9 @@ func (p Peek) IsNum() bool {
 	return p >= '0' && p <= '9' || p == '-' || p == 'I' || p == 'N'
 }
 
-// interruptEvery is how many bytes are parsed between two calls of
-// Parser.Interrupt.
-const interruptEvery = 1 << 18
+// InterruptEvery is how many bytes are parsed between two calls of
+// Parser.Interrupt: a text that is not longer never calls it.
+const InterruptEvery = 1 << 18
 
 // Parser has the steps of a parse. The steps after an error are defined
 // (the partial mode goes on in the enclosing array or object), and every
@@ -41,11 +41,11 @@ type Parser struct {
 
 // NewParser returns a parser of data, which must not change before the
 // parser and the strings that it returned are out of use.
-func NewParser(data []byte) *Parser { return &Parser{data: data, nextLook: interruptEvery} }
+func NewParser(data []byte) *Parser { return &Parser{data: data, nextLook: InterruptEvery} }
 
 // Reset makes p a parser of data with the buffers it has.
 func (p *Parser) Reset(data []byte) {
-	*p = Parser{data: data, nextLook: interruptEvery, tape: p.tape[:0]}
+	*p = Parser{data: data, nextLook: InterruptEvery, tape: p.tape[:0]}
 }
 
 // Data returns the text.
@@ -53,7 +53,7 @@ func (p *Parser) Data() []byte { return p.data }
 
 // look calls Interrupt.
 func (p *Parser) look() *Error {
-	p.nextLook = p.Index + interruptEvery
+	p.nextLook = p.Index + InterruptEvery
 	if p.Interrupt != nil && p.Interrupt() {
 		return jsonErr(Interrupted, p.Index)
 	}

@@ -114,7 +114,7 @@ func (k keyText) toObject(ts *TS, st *validationState) Value {
 	if !k.py.IsNULL() {
 		return k.py
 	}
-	return newPyString(ts, k.text, st.extra.cacheStr)
+	return newPyString(ts, k.text, false, st.extra.cacheStr)
 }
 
 // fieldErrors collects the errors of the fields.

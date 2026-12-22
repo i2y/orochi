@@ -20,7 +20,7 @@ import (
 func (in input) validateStrJSON(strict, coerceNumbers bool) (eitherStr, exactness, *valError) {
 	v := in.js
 	if v.Kind() == jiter.Str {
-		return eitherStr{s: v.Str()}, exactnessStrict, nil
+		return eitherStr{s: v.Str(), ascii: v.ASCII()}, exactnessStrict, nil
 	}
 	if !strict && coerceNumbers {
 		switch v.Kind() {
@@ -39,7 +39,7 @@ func (in input) validateStrJSON(strict, coerceNumbers bool) (eitherStr, exactnes
 func (in input) exactStrJSON() (eitherStr, *valError) {
 	// A key is only "strict" as a str, which the default method refuses.
 	if in.kind == inputJSON && in.js.Kind() == jiter.Str {
-		return eitherStr{s: in.js.Str()}, nil
+		return eitherStr{s: in.js.Str(), ascii: in.js.ASCII()}, nil
 	}
 	return eitherStr{}, newValError(errStringType(), in)
 }

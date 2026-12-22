@@ -20,8 +20,12 @@ type pythonParse struct {
 }
 
 // interruptOf returns the function that lets cancel and the memory limit end
-// a parse: it returns true with an exception set.
-func interruptOf(ts *TS) func() bool {
+// the parse of a text of size bytes: it returns true with an exception set. A
+// short text gets none, as the parser would not call it.
+func interruptOf(ts *TS, size int) func() bool {
+	if size <= jiter.InterruptEvery {
+		return nil
+	}
 	return func() bool { return vm.X_Py_CheckVisit(ts) }
 }
 
@@ -37,7 +41,7 @@ func (o pythonParse) parse(ts *TS, data []byte) (Value, *jiter.Error) {
 	p.Reset(data)
 	p.AllowInfNan = o.allowInfNan
 	p.Partial = jiter.PartialMode(o.partialMode)
-	p.Interrupt = interruptOf(ts)
+	p.Interrupt = interruptOf(ts, len(data))
 	p.cacheKeys = o.cacheMode != cacheStringsNone
 	p.cacheValues = o.cacheMode == cacheStringsAll
 
@@ -354,7 +358,7 @@ func mapJSONErr(in input, err *jiter.Error, data []byte) *valError {
 
 // parseJSON parses the JSON text data, which in is, for a validator.
 func parseJSON(ts *TS, in input, data []byte, partial partialMode) (*jiter.Value, *valError) {
-	v, err := jiter.Parse(data, jiter.Config{AllowInfNan: true, Partial: jiter.PartialMode(partial), Interrupt: interruptOf(ts)})
+	v, err := jiter.Parse(data, jiter.Config{AllowInfNan: true, Partial: jiter.PartialMode(partial), Interrupt: interruptOf(ts, len(data))})
 	if err != nil {
 		return nil, mapJSONErr(in, err, data)
 	}

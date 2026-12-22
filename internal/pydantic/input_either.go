@@ -10,10 +10,12 @@ import (
 	"github.com/i2y/orochi/internal/vm"
 )
 
-// eitherStr is EitherString: the str py, or the text s when py is NULL.
+// eitherStr is EitherString: the str py, or the text s when py is NULL. ascii
+// says that all bytes of s are known to be below 0x80.
 type eitherStr struct {
-	py Value
-	s  string
+	py    Value
+	s     string
+	ascii bool
 }
 
 // text is as_cow: the UTF-8 of the str, or string_unicode.
@@ -29,7 +31,7 @@ func (e eitherStr) object(ts *TS, cache stringCacheMode) Value {
 	if !e.py.IsNULL() {
 		return e.py
 	}
-	return newPyString(ts, e.s, cache)
+	return newPyString(ts, e.s, e.ascii, cache)
 }
 
 // eitherInt is EitherInt: the object py, or else big, or else i.

@@ -170,8 +170,10 @@ type builder struct {
 	members stack[Member]
 }
 
-// stackKeep is how many items a stack keeps memory for between two parses.
-const stackKeep = 1 << 10
+// stackKeep is how many items a stack keeps memory for between two parses:
+// 192 KiB of values, 320 KiB of members. The collector takes them back when
+// nothing is parsed for a while.
+const stackKeep = 1 << 13
 
 // chunkMax is the size of the blocks that small arrays and objects are cut
 // from, in items.

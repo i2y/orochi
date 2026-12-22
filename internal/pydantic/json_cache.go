@@ -4,7 +4,9 @@
 package pydantic
 
 import (
-	"hash/maphash"
+	"encoding/binary"
+	"math/bits"
+	"math/rand/v2"
 	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/pydantic/jiter"
@@ -73,7 +75,7 @@ const stringCacheSize = 4096
 // stringCache holds strs of 2 to 63 bytes of UTF-8 by their hash. Only one
 // parse uses it at a time: it holds the GIL, and no Python code runs in it.
 type stringCache struct {
-	seed    maphash.Seed
+	seed    uint64
 	entries [stringCacheSize]stringCacheEntry
 }
 
@@ -95,15 +97,42 @@ var jsonSlot = vm.NewInterpSlot[jsonParseState]()
 func jsonParseStateOf(ts *TS) *jsonParseState {
 	st := jsonSlot.Get(ts)
 	if st == nil {
-		st = &jsonParseState{strings: &stringCache{seed: maphash.MakeSeed()}}
+		st = &jsonParseState{strings: &stringCache{seed: rand.Uint64()}}
 		jsonSlot.Set(ts, st)
 	}
 	return st
 }
 
+// cacheHash returns the hash of u, which has 2 to 63 bytes, for the cache: it
+// takes less time than maphash. Texts with the same hash only take the place
+// of each other, so it need not withstand somebody who looks for them.
+func cacheHash(seed uint64, u string) uint64 {
+	const k = 0x9E3779B97F4A7C15
+	b := bytesOf(u)
+	h := seed ^ uint64(len(b))
+	for len(b) > 8 {
+		hi, lo := bits.Mul64(h^binary.LittleEndian.Uint64(b), k)
+		h = hi ^ lo
+		b = b[8:]
+	}
+	var last uint64
+	switch {
+	case len(b) == 8:
+		last = binary.LittleEndian.Uint64(b)
+	case len(b) >= 4:
+		last = uint64(binary.LittleEndian.Uint32(b)) | uint64(binary.LittleEndian.Uint32(b[len(b)-4:]))<<32
+	case len(b) >= 2:
+		last = uint64(binary.LittleEndian.Uint16(b)) | uint64(b[len(b)-1])<<16
+	case len(b) == 1:
+		last = uint64(b[0])
+	}
+	hi, lo := bits.Mul64(h^last, k)
+	return hi ^ lo
+}
+
 // get returns the str of the UTF-8 u, which has 2 to 63 bytes.
 func (c *stringCache) get(ts *TS, u string, ascii bool) Value {
-	hash := maphash.String(c.seed, u)
+	hash := cacheHash(c.seed, u)
 	first := int(hash % stringCacheSize)
 	slot := first
 	// Up to five slots in a row are looked at for the str or for an empty
@@ -149,26 +178,21 @@ func (c *stringCache) cachedStr(ts *TS, u string, ascii bool) Value {
 }
 
 // newPyString is new_py_string of src/tools.rs: the str of the valid UTF-8 s,
-// from the cache if mode says so.
-func newPyString(ts *TS, s string, mode stringCacheMode) Value {
+// from the cache if mode says so. ascii says that all bytes are known to be
+// below 0x80.
+func newPyString(ts *TS, s string, ascii bool, mode stringCacheMode) Value {
 	if mode == cacheStringsAll {
-		return jsonParseStateOf(ts).strings.cachedStr(ts, s, false)
+		return jsonParseStateOf(ts).strings.cachedStr(ts, s, ascii)
 	}
-	return newStrUTF8(ts, s, false)
+	return newStrUTF8(ts, s, ascii)
 }
 
 // newStrUTF8 returns the str of the valid UTF-8 u, which it copies: NULL only
 // with an exception set. ascii says that all bytes are known to be below 0x80.
 func newStrUTF8(ts *TS, u string, ascii bool) Value {
-	var top byte // the largest byte tells the width of the largest character
-	n := len(u)
+	n, maxchar := len(u), rune(0x7F)
 	if !ascii {
-		for _, c := range []byte(u) {
-			top = max(top, c)
-			if c&0xC0 == 0x80 {
-				n-- // not the first byte of a character
-			}
-		}
+		n, maxchar = measureUTF8(u)
 	}
 	if n <= 1 {
 		if n == 0 {
@@ -177,15 +201,6 @@ func newStrUTF8(ts *TS, u string, ascii bool) Value {
 		var r [1]uint32
 		fillUTF8(r[:], u)
 		return vm.PyUnicode_FromOrdinal(ts, rune(r[0]))
-	}
-	maxchar := rune(utf8.MaxRune)
-	switch {
-	case top < 0x80:
-		maxchar = 0x7F
-	case top < 0xC4:
-		maxchar = 0xFF
-	case top < 0xF0:
-		maxchar = 0xFFFF
 	}
 	s := vm.PyUnicode_New(ts, n, maxchar)
 	if s == nil {
@@ -202,6 +217,41 @@ func newStrUTF8(ts *TS, u string, ascii bool) Value {
 		fillUTF8(vm.PyUnicode_4BYTE_DATA(s), u)
 	}
 	return vm.ValueOf(s)
+}
+
+// measureUTF8 returns how many characters the valid UTF-8 u has, and the
+// largest character of the narrowest str that can hold them.
+func measureUTF8(u string) (int, rune) {
+	const ones = 0x0101010101010101
+	n := len(u)
+	// The highest bit of a byte of these says whether a byte of u is 0x80 or
+	// more, 0xC4 or more, 0xF0 or more.
+	var high, wide, widest uint64
+	i := 0
+	for ; i+8 <= len(u); i += 8 {
+		x := binary.LittleEndian.Uint64(bytesOf(u[i : i+8]))
+		lead := x & (x << 1) & (ones << 7) // 11xxxxxx, the first byte of a character
+		high |= x
+		wide |= lead & (x<<2 | x<<3 | x<<4 | x<<5)
+		widest |= lead & (x << 2) & (x << 3)
+		n -= bits.OnesCount64(x & (ones << 7) &^ lead)
+	}
+	var top byte
+	for ; i < len(u); i++ {
+		top = max(top, u[i])
+		if u[i]&0xC0 == 0x80 {
+			n-- // not the first byte of a character
+		}
+	}
+	switch {
+	case top >= 0xF0 || widest != 0:
+		return n, utf8.MaxRune
+	case top >= 0xC4 || wide != 0:
+		return n, 0xFFFF
+	case top >= 0x80 || high&(ones<<7) != 0:
+		return n, 0xFF
+	}
+	return n, 0x7F
 }
 
 // fillUTF8 decodes the valid UTF-8 u to out, which has room for just that.
