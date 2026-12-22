@@ -41,6 +41,11 @@ func iter_iternext(ts *ThreadState, iterator Value) Value {
 		PyErr_SetString(ts, PyExc_OverflowError, "iter index too large")
 		return NULL
 	}
+	// orochi: a __getitem__ that is a builtin function never raises
+	// IndexError, and a loop of Go code over it has no other check.
+	if index&1023 == 1023 && _PyIter_CheckBounds(ts, 1024) != 0 {
+		return NULL
+	}
 	result := PySequence_GetItem(ts, seq, index)
 	if !result.IsNULL() {
 		/* PySequence_GetItem() can exhaust the iterator re-entrantly.

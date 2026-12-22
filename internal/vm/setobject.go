@@ -240,6 +240,9 @@ restart:
 						// compiler makes a jump. In Go the calls would
 						// add up on the stack while each __eq__ changes
 						// the set.
+						if _PyIter_CheckBounds(ts, 1) != 0 {
+							return nil
+						}
 						goto restart
 					}
 				}
@@ -315,6 +318,11 @@ restart:
 					goto comparison_error
 				}
 				if !sameTable(table, so.table) || !Is(entry.key, startkey) {
+					// orochi: an __eq__ that is a builtin function can change
+					// the set each time, a loop with no other check.
+					if _PyIter_CheckBounds(ts, 1) != 0 {
+						goto comparison_error
+					}
 					goto restart
 				}
 				mask = uint64(so.mask)
@@ -338,6 +346,9 @@ found_unused_or_dummy:
 		goto found_unused
 	}
 	if freeslot.hash != -1 {
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			goto comparison_error
+		}
 		goto restart
 	}
 	so.used++

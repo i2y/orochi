@@ -319,7 +319,13 @@ func reversed_next(ts *ThreadState, op Value) Value {
 	index := ro.index
 
 	if index >= 0 {
-		item := PySequence_GetItem(ts, ro.seq, index)
+		// orochi: as in iter_iternext, for a __len__ that returns much.
+		// Another thread can run in the check, as in a __getitem__.
+		seq := ro.seq
+		if index&1023 == 1023 && _PyIter_CheckBounds(ts, 1024) != 0 {
+			return NULL
+		}
+		item := PySequence_GetItem(ts, seq, index)
 		if !item.IsNULL() {
 			ro.index = index - 1
 			return item
