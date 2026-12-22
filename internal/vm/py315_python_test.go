@@ -1,8 +1,165 @@
 package vm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Behavior that changed in Python/ and Parser/ between CPython 3.14 and 3.15.
+
+// TestSysLazyImportsKeywords checks that sys.set_lazy_imports and
+// sys.set_lazy_imports_filter take their argument by name too.
+func TestSysLazyImportsKeywords(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def t(f, *a, **k):
+    try:
+        print(f(*a, **k))
+    except Exception as e:
+        print(type(e).__name__, e)
+for f in (sys.set_lazy_imports, sys.set_lazy_imports_filter):
+    print(f.__text_signature__)
+    t(f); t(f, 1, 2); t(f, x=1); t(f, None, mode=3); t(f, 3)
+    t(f, mode="all"); t(f, filter=None); t(f, filter=3)
+    print(sys.get_lazy_imports(), sys.get_lazy_imports_filter())
+sys.set_lazy_imports(mode="normal")
+print(sys.get_lazy_imports())
+`)
+}
+
+// TestSysFlagsReplaced checks that sys.set_int_max_str_digits replaces
+// sys.flags and leaves the old object as it was.
+func TestSysFlagsReplaced(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+f = sys.flags
+old = (tuple(f), f.lazy_imports, f.gil)
+sys.set_int_max_str_digits(1000)
+g = sys.flags
+print(f is g, type(f) is type(g), f.int_max_str_digits, g.int_max_str_digits)
+print(old == (tuple(f), f.lazy_imports, f.gil), tuple(f)[:17] == tuple(g)[:17], g.lazy_imports, g.gil)
+del sys.flags
+try:
+    sys.set_int_max_str_digits(2000)
+except Exception as e:
+    print(type(e).__name__, e)
+print(hasattr(sys, 'flags'), sys.get_int_max_str_digits())
+`)
+}
+
+// TestMonitoringDocs checks the docstrings and signatures of sys.monitoring,
+// sys._settraceallthreads and sys._setprofileallthreads.
+func TestMonitoringDocs(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+m = sys.monitoring
+print(m.__doc__)
+for n in sorted(dir(m)):
+    o = getattr(m, n)
+    if callable(o):
+        print(n, o.__doc__, o.__text_signature__)
+for o in (sys._settraceallthreads, sys._setprofileallthreads):
+    print(repr(o.__doc__), o.__text_signature__)
+`)
+}
+
+// TestExceptStarHandlerNameNotValidated checks that compile() refuses the
+// name None of an except handler of a try statement, but not of try-star.
+func TestExceptStarHandlerNameNotValidated(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast
+for src in ("try: pass\nexcept E as e: pass", "try: pass\nexcept* E as e: pass"):
+    for name in ("None", "True", "False", "__debug__", "x"):
+        tree = ast.parse(src)
+        tree.body[0].handlers[0].name = name
+        try:
+            print(compile(tree, "f", "exec").co_names)
+        except Exception as e:
+            print(type(e).__name__, e)
+`)
+}
+
+// TestDictCompStarredKey checks the error of a dict comprehension that an
+// AST object gives a starred key.
+func TestDictCompStarredKey(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast
+for src in ("{**d for d in x}", "{d: 1 for d in x}", "{1: d for d in x}"):
+    for f in ("key", "value"):
+        tree = ast.parse(src)
+        setattr(tree.body[0].value, f, ast.Starred(ast.Name("y", ast.Load()), ast.Load()))
+        ast.fix_missing_locations(tree)
+        try:
+            print(compile(tree, "f", "exec").co_names)
+        except Exception as e:
+            print(type(e).__name__, e)
+`)
+}
+
+// TestASTNoneInLists checks that a None in a list of an AST object, through
+// which CPython reads a NULL pointer, raises ValueError.
+func TestASTNoneInLists(t *testing.T) {
+	out, _, _ := runOrochi(`
+import ast
+for src, path in (
+    ("try: pass\nexcept E: pass", "body[0].handlers"),
+    ("try: pass\nexcept* E: pass", "body[0].handlers"),
+    ("def f[T](): pass", "body[0].type_params"),
+    ("class C[T]: pass", "body[0].type_params"),
+    ("type X[T] = int", "body[0].type_params"),
+    ("match x:\n case [a]: pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case a.b | 1: pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case {1: a}: pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case {1: a}: pass", "body[0].cases[0].pattern.keys"),
+    ("match x:\n case C(a): pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case C(a=b): pass", "body[0].cases[0].pattern.kwd_patterns"),
+):
+    tree = ast.parse(src)
+    eval("tree." + path)[0] = None
+    try:
+        compile(tree, "f", "exec")
+        print("compiled", path)
+    except ValueError as e:
+        print(e)
+`)
+	want := strings.TrimLeft(`
+None disallowed in except handler list
+None disallowed in except handler list
+None disallowed in type parameter list
+None disallowed in type parameter list
+None disallowed in type parameter list
+None disallowed in pattern list
+None disallowed in pattern list
+None disallowed in pattern list
+None disallowed in expression list
+None disallowed in pattern list
+None disallowed in pattern list
+`, "\n")
+	if out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// TestImpArguments checks the errors of the functions of _imp that changed.
+func TestImpArguments(t *testing.T) {
+	checkSameAsCPython(t, `
+import _imp
+from types import SimpleNamespace as NS
+def t(f, *a):
+    try:
+        print(f(*a))
+    except Exception as e:
+        print(type(e).__name__, e)
+t(_imp._set_lazy_attributes)
+t(_imp._set_lazy_attributes, 1, 2)
+t(_imp._set_lazy_attributes, 1, None)
+t(_imp._set_lazy_attributes, 1, "x.y")
+t(_imp.create_builtin, NS(name=""))
+t(_imp.create_builtin, NS(name=3))
+t(_imp.create_builtin, NS(name="no_such_module"))
+t(_imp.create_builtin, NS(name="a\0b"))
+`)
+}
 
 // TestHashSecretFromEnv checks that PYTHONHASHSEED is read as strtoul reads
 // it, and that a bad value, which the configuration reports, does not panic.
@@ -20,4 +177,37 @@ func TestHashSecretFromEnv(t *testing.T) {
 			t.Errorf("PYTHONHASHSEED=%q: got the secret of 7", seed)
 		}
 	}
+}
+
+// TestFrozenDictBuiltins runs code whose __builtins__ is a frozendict.
+func TestFrozenDictBuiltins(t *testing.T) {
+	checkSameAsCPython(t, `
+import types, builtins
+def t(name, f):
+    try:
+        r = f()
+    except BaseException as e:
+        r = type(e).__name__, str(e)
+    print(name, ascii(r)[:100])
+class FD(frozendict): pass
+class FDG(frozendict):
+    def __getitem__(self, k): return "item " + k
+for name, b in [("one", frozendict(y=2)), ("none", frozendict()), ("sub", FD(y=3)),
+                ("getitem", FDG(y=4)), ("all", frozendict(vars(builtins)))]:
+    for g in dict, frozendict:
+        ns = lambda: g({"__builtins__": b})
+        for s in ("y", "len('a')", "__import__('sys').__name__", "[y for i in (1,)]",
+                  "(lambda: y)()", "(lambda: len)()", "(lambda: [len('ab') for i in range(3)])()"):
+            t((name, g.__name__, s), lambda: eval(s, ns()))
+            t((name, g.__name__, s, "locals"), lambda: eval(s, ns(), {}))
+        for s in ("import sys", "class A: pass", "lazy import sys", "assert 0",
+                  "try: raise 1\nexcept* TypeError: pass"):
+            t((name, g.__name__, s), lambda: exec(s, ns(), {}))
+        t((name, "type"), lambda: type(eval("lambda: 1", ns()).__builtins__))
+t("function", lambda: types.FunctionType(compile("y", "", "eval"), {"__builtins__": frozendict(y=5)})())
+def nested():
+    ns = {"__builtins__": frozendict(eval=eval, dict=dict, y=6)}
+    return eval("eval('y', dict())", ns), type(eval("eval('__builtins__', dict())", ns))
+t("nested", nested)
+`)
 }
