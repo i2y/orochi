@@ -616,9 +616,13 @@ func libc_inet_pton(ts *ThreadState, family int, src string, dst []byte) int {
 	return int(int32(r))
 }
 
+// orochi: C code reads a copy of src, the memory of a buffer: a memory fault
+// in C code would end the process (runtime_end.go).
 func libc_inet_ntop(ts *ThreadState, family int, src []byte, size int) (string, bool) {
 	buf := make([]byte, size)
-	r, _, e := posix_syscallPtr(socket_inet_ntop_trampoline_addr, uintptr(family), uintptr(unsafe.Pointer(&src[0])), uintptr(unsafe.Pointer(&buf[0])))
+	addr := make([]byte, len(src))
+	copy(addr, src)
+	r, _, e := posix_syscallPtr(socket_inet_ntop_trampoline_addr, uintptr(family), uintptr(unsafe.Pointer(&addr[0])), uintptr(unsafe.Pointer(&buf[0])))
 	if r == 0 {
 		ts.errno = int(e)
 		return "", false

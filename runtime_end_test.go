@@ -161,6 +161,7 @@ m.close(); f.close(); os.unlink(f.name)
 		{"bz2", "import bz2; bz2.compress(cut())"},
 		{"lzma", "import lzma; lzma.compress(cut())"},
 		{"base64", "import base64; base64.b64encode(cut())"},
+		{"inet_ntop", "import socket; socket.inet_ntop(socket.AF_INET6, memoryview(cut())[:16])"},
 		{"BytesIO", "import io; io.BytesIO().write(cut())"},
 		{"BytesIO readinto", "import io; io.BytesIO(bytes(100)).readinto(cut())"},
 		{"buffered write", "f = open(os.path.join(RW, 'w'), 'wb'); f.write(memoryview(cut())[:100])"},
