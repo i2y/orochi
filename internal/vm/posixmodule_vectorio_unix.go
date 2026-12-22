@@ -61,21 +61,19 @@ func iov_cleanup(ts *ThreadState, buf []Py_buffer) {
 	}
 }
 
-// iov_empty reports whether the buffers of iov have no bytes: a call with
-// them does not wait.
-func iov_empty(iov [][]byte) bool {
+// iov_size returns the number of bytes of the buffers of iov.
+func iov_size(iov [][]byte) int {
+	size := 0
 	for _, b := range iov {
-		if len(b) != 0 {
-			return false
-		}
+		size += len(b)
 	}
-	return true
+	return size
 }
 
 // iov_waits reports whether a call with the buffers of iov, an offset and
 // flags waits for its descriptor: one at the position of the file.
 func iov_waits(iov [][]byte, offset int64, flags int) bool {
-	return HAVE_PREADV2 && offset == -1 && flags&RWF_NOWAIT == 0 && !iov_empty(iov)
+	return HAVE_PREADV2 && offset == -1 && flags&RWF_NOWAIT == 0 && iov_size(iov) != 0
 }
 
 // os_readv_impl is os.readv (HAVE_READV): the number of bytes read, or -1
@@ -105,15 +103,14 @@ func os_readv_impl(ts *ThreadState, module Value, fd int, buffers Value) int {
 		return -1
 	}
 	defer sandboxFdDone(ts, fd)
-	wait := !iov_empty(iov)
+	wait := iov_size(iov) != 0
 	for {
-		e := eintr_start_restartable(ts)
-		_save := PyEval_SaveThread(ts)
-		if wait && fd_wait_intr(ts, e, fd, unix.POLLIN) < 0 {
-			n = -1
-		} else {
-			n = posix_result_n[int](ts)(unix.Readv(fd, iov))
+		var e eintr
+		if wait {
+			e = eintr_start_restartable(ts)
 		}
+		_save := PyEval_SaveThread(ts)
+		n = fd_call_intr(ts, e, fd, unix.POLLIN, func() int { return posix_result_n[int](ts)(unix.Readv(fd, iov)) })
 		PyEval_RestoreThread(_save)
 		if !(n < 0 && ts.errno == EINTR) {
 			break
@@ -167,13 +164,12 @@ func os_preadv_impl(ts *ThreadState, module Value, fd int, buffers Value, offset
 	defer sandboxFdDone(ts, fd)
 	wait := iov_waits(iov, offset, flags)
 	for {
-		e := eintr_start_restartable(ts)
-		_save := PyEval_SaveThread(ts)
-		if wait && fd_wait_intr(ts, e, fd, unix.POLLIN) < 0 {
-			n = -1
-		} else {
-			n = posix_result_n[int](ts)(preadv2(fd, iov, offset, flags))
+		var e eintr
+		if wait {
+			e = eintr_start_restartable(ts)
 		}
+		_save := PyEval_SaveThread(ts)
+		n = fd_call_intr(ts, e, fd, unix.POLLIN, func() int { return posix_result_n[int](ts)(preadv2(fd, iov, offset, flags)) })
 		PyEval_RestoreThread(_save)
 		if !(n < 0 && ts.errno == EINTR) {
 			break
@@ -219,15 +215,15 @@ func os_writev_impl(ts *ThreadState, module Value, fd int, buffers Value) int {
 		return -1
 	}
 	defer sandboxFdDone(ts, fd)
-	wait := !iov_empty(iov)
+	wait := iov_size(iov) != 0
+	size := iov_size(iov)
 	for {
-		e := eintr_start_restartable(ts)
-		_save := PyEval_SaveThread(ts)
-		if wait && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
-			result = -1
-		} else {
-			result = posix_result_n[int](ts)(unix.Writev(fd, iov))
+		var e eintr
+		if wait {
+			e = eintr_start_restartable(ts)
 		}
+		_save := PyEval_SaveThread(ts)
+		result = fd_write_intr(ts, e, fd, size, func() int { return posix_result_n[int](ts)(unix.Writev(fd, iov)) })
 		PyEval_RestoreThread(_save)
 		if !(result < 0 && ts.errno == EINTR) {
 			break
@@ -305,14 +301,14 @@ func os_pwritev_impl(ts *ThreadState, module Value, fd int, buffers Value, offse
 	}
 	defer sandboxFdDone(ts, fd)
 	wait := iov_waits(iov, offset, flags)
+	size := iov_size(iov)
 	for {
-		e := eintr_start_restartable(ts)
-		_save := PyEval_SaveThread(ts)
-		if wait && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
-			result = -1
-		} else {
-			result = posix_result_n[int](ts)(pwritev2(fd, iov, offset, flags))
+		var e eintr
+		if wait {
+			e = eintr_start_restartable(ts)
 		}
+		_save := PyEval_SaveThread(ts)
+		result = fd_write_intr(ts, e, fd, size, func() int { return posix_result_n[int](ts)(pwritev2(fd, iov, offset, flags)) })
 		PyEval_RestoreThread(_save)
 		if !(result < 0 && ts.errno == EINTR) {
 			break

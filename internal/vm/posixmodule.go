@@ -3087,7 +3087,7 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 		if sb != nil {
 			// orochi: a Read entry, or a Write entry for the flags that
 			// write or create (sandbox.go).
-			fd = posix_result_n[int](ts)(sb.Open(*path.narrow, flags, uint32(mode)))
+			fd = posix_result_n[int](ts)(sandbox_open_intr(ts, e, sb, *path.narrow, flags, uint32(mode)))
 		} else if dir_fd != DEFAULT_DIR_FD { // HAVE_OPENAT
 			fd = intr_call(ts, e, intr_again, func() int {
 				return posix_result_n[int](ts)(unix.Openat(dir_fd, *path.narrow, flags, uint32(mode)))

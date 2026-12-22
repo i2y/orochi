@@ -56,12 +56,9 @@ func os_eventfd_read_impl(ts *ThreadState, module Value, fd int) Value {
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
-	n := -1
 	e := eintr_start_restartable(ts)
 	_save := PyEval_SaveThread(ts)
-	if fd_wait_intr(ts, e, fd, unix.POLLIN) == 0 {
-		n = posix_result_n[int](ts)(unix.Read(fd, buf[:]))
-	}
+	n := read_intr(ts, e, fd, buf[:])
 	PyEval_RestoreThread(_save)
 	if n != len(buf) {
 		// orochi: a short read (fd is no eventfd) leaves errno as it was,
@@ -72,9 +69,7 @@ func os_eventfd_read_impl(ts *ThreadState, module Value, fd int) Value {
 }
 
 // os_eventfd_write_impl is os.eventfd_write. orochi: a signal interrupts
-// the wait for a counter that is full. An eventfd that is ready for writing
-// has room for 1 (eventfd(2)): a write of more than the room that is left
-// waits in the system call, where no signal interrupts it.
+// the wait for a counter that is full.
 func os_eventfd_write_impl(ts *ThreadState, module Value, fd int, value uint64) Value {
 	var buf [8]byte
 	binary.NativeEndian.PutUint64(buf[:], value)
@@ -83,14 +78,12 @@ func os_eventfd_write_impl(ts *ThreadState, module Value, fd int, value uint64) 
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
-	n := -1
-	// 0 always has room, and 2**64-1 is an error.
-	wait := value != 0 && value != math.MaxUint64
-	e := eintr_start_restartable(ts)
-	_save := PyEval_SaveThread(ts)
-	if !wait || fd_wait_intr(ts, e, fd, unix.POLLOUT) == 0 {
-		n = posix_result_n[int](ts)(unix.Write(fd, buf[:]))
+	var e eintr
+	if value != 0 && value != math.MaxUint64 { // 0 always has room, and 2**64-1 is an error
+		e = eintr_start_restartable(ts)
 	}
+	_save := PyEval_SaveThread(ts)
+	n := write_intr(ts, e, fd, buf[:])
 	PyEval_RestoreThread(_save)
 	if n != len(buf) {
 		return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)

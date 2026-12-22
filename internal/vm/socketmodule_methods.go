@@ -34,25 +34,31 @@ func sock_accept_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 		}
 	}
 	// orochi: a blocking socket waits until it is readable first, so that
-	// a signal interrupts it (socketmodule_eintr.go).
+	// a signal interrupts it (socketmodule_eintr.go). Another process that
+	// accepts from it may be faster: then the call waits (intr_call).
 	if sock_accept_wait(ts, ctx.e, get_sock_fd(s)) < 0 {
 		ctx.result = INVALID_SOCKET
 		return 0
 	}
 	if HAVE_ACCEPT4 {
 		if atomic.LoadInt32(&accept4_works) != 0 {
-			ctx.result = libc_accept4(ts, get_sock_fd(s), addr, paddrlen,
-				SOCK_CLOEXEC)
+			ctx.result = intr_call(ts, ctx.e, intr_again, func() int {
+				return libc_accept4(ts, get_sock_fd(s), addr, paddrlen, SOCK_CLOEXEC)
+			})
 			if ctx.result == INVALID_SOCKET && atomic.LoadInt32(&accept4_works) == -1 {
 				/* On Linux older than 2.6.28, accept4() fails with ENOSYS */
 				atomic.StoreInt32(&accept4_works, int32(boolToInt(ts.errno != int(unix.ENOSYS))))
 			}
 		}
 		if atomic.LoadInt32(&accept4_works) == 0 {
-			ctx.result = libc_accept(ts, get_sock_fd(s), addr, paddrlen)
+			ctx.result = intr_call(ts, ctx.e, intr_again, func() int {
+				return libc_accept(ts, get_sock_fd(s), addr, paddrlen)
+			})
 		}
 	} else {
-		ctx.result = libc_accept(ts, get_sock_fd(s), addr, paddrlen)
+		ctx.result = intr_call(ts, ctx.e, intr_again, func() int {
+			return libc_accept(ts, get_sock_fd(s), addr, paddrlen)
+		})
 	}
 	return boolToInt(ctx.result >= 0)
 }

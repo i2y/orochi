@@ -1394,29 +1394,20 @@ func libc_write(ts *ThreadState, fd int, buf []byte) int {
 }
 
 // read_intr is libc_read for a read that e interrupts: it waits until fd
-// is readable first (fd_wait_intr), and fails with EINTR when a signal
-// interrupts the wait.
+// is readable first, and fails with EINTR when a signal interrupts it
+// (fd_call_intr).
 func read_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
-	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLIN) < 0 {
-		return -1
+	if len(buf) == 0 {
+		return libc_read(ts, fd, buf)
 	}
-	return libc_read(ts, fd, buf)
+	return fd_call_intr(ts, e, fd, unix.POLLIN, func() int { return libc_read(ts, fd, buf) })
 }
 
-// write_intr is libc_write for a write that e interrupts: it waits until
-// fd is writable first (fd_wait_intr), and fails with EINTR when a signal
-// interrupts the wait. A write of more than PIPE_BUF bytes may block in the
-// kernel though fd is writable, when the pipe or the socket has less room:
-// the signal interrupts the write itself then (intr_call), which returns
-// the count of the bytes written when it wrote some.
+// write_intr is libc_write for a write that e interrupts: it fails with
+// EINTR when a signal interrupts it, or returns the count of the bytes
+// written when it wrote some (fd_write_intr).
 func write_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
-	if len(buf) > PIPE_BUF {
-		return intr_call(ts, e, intr_partial, func() int { return libc_write(ts, fd, buf) })
-	}
-	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
-		return -1
-	}
-	return libc_write(ts, fd, buf)
+	return fd_write_intr(ts, e, fd, len(buf), func() int { return libc_write(ts, fd, buf) })
 }
 
 // orochi: regular says that fd is a regular file, which is always

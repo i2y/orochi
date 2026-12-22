@@ -453,7 +453,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 				if sb != nil {
 					// orochi: a Read entry, or a Write entry for the modes
 					// that write (sandbox.go).
-					nfd, e = sb.Open(name, flags, 0666)
+					nfd, e = sandbox_open_intr(ts, intr, sb, name, flags, 0666)
 					if e == nil {
 						// The code's, held until the end of __init__
 						// (sandbox_fds.go).

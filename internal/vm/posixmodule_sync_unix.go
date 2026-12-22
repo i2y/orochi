@@ -9,11 +9,7 @@
 
 package vm
 
-import (
-	"time"
-
-	"golang.org/x/sys/unix"
-)
+import "golang.org/x/sys/unix"
 
 // The commands of lockf (<unistd.h>).
 const (
@@ -48,45 +44,6 @@ func os_sync_impl(ts *ThreadState, module Value) Value {
 	return Py_None
 }
 
-// lock_intr makes a call that waits for the lock of a file: block is the
-// call and try the one that does not wait. Both return 0, or -1 with
-// ts.errno set. e interrupts the wait, and the result is -1 with EINTR then.
-// orochi: no signal interrupts a system call (signalmodule_eintr.go) and
-// nothing tells when a lock is free, so the wait asks for it again and
-// again. The kernel does not know that the process waits then: two
-// processes that wait for each other's locks go on until they are
-// interrupted, where one of them has EDEADLK in C (fcntl(2)).
-func lock_intr(ts *ThreadState, e eintr, try, block func() int) int {
-	if e.none() {
-		return block()
-	}
-	const longest = 50 * time.Millisecond
-	for delay := time.Millisecond; ; delay = min(2*delay, longest) {
-		if ret := try(); ret == 0 {
-			return ret
-		}
-		switch ts.errno {
-		case EAGAIN:
-		case int(unix.EACCES):
-			// Of some file systems for a lock of another process too.
-			return block()
-		default:
-			return -1
-		}
-		ev := e.event()
-		if e.interrupted() {
-			ts.errno = EINTR
-			return -1
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-timer.C:
-		case <-ev:
-			timer.Stop()
-		}
-	}
-}
-
 // os_lockf_impl is os.lockf (HAVE_LOCKF).
 func os_lockf_impl(ts *ThreadState, module Value, fd int, command int, length int64) Value {
 	if PySys_Audit(ts, "os.lockf", fd, command, length) < 0 {
@@ -99,14 +56,7 @@ func os_lockf_impl(ts *ThreadState, module Value, fd int, command int, length in
 	defer sandboxFdDone(ts, fd)
 	e := eintr_start_restartable(ts)
 	_save := PyEval_SaveThread(ts)
-	call := func() int { return posix_result(ts, lockf(fd, command, length)) }
-	var res int
-	if command == unix_F_LOCK {
-		try := func() int { return posix_result(ts, lockf(fd, unix_F_TLOCK, length)) }
-		res = lock_intr(ts, e, try, call)
-	} else {
-		res = call()
-	}
+	res := intr_call(ts, e, intr_again, func() int { return posix_result(ts, lockf(fd, command, length)) })
 	PyEval_RestoreThread(_save)
 
 	if res < 0 {

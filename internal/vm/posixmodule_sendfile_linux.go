@@ -27,10 +27,13 @@ func posix_transfer(ts *ThreadState, src, dst int, wait func(e eintr) int, fn fu
 	for {
 		e := eintr_start_restartable(ts)
 		_save := PyEval_SaveThread(ts)
-		if wait != nil && !e.none() && wait(e) < 0 {
+		if wait == nil {
+			e = eintr{}
+		}
+		if !e.none() && wait(e) < 0 {
 			ret = -1
 		} else {
-			ret = posix_result_n[int](ts)(fn())
+			ret = intr_call(ts, e, intr_partial, func() int { return posix_result_n[int](ts)(fn()) })
 		}
 		PyEval_RestoreThread(_save)
 		if !(ret < 0 && ts.errno == EINTR) {

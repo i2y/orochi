@@ -50,14 +50,20 @@
 //   - A call that blocks until a descriptor is ready waits so first
 //     (fd_wait_intr), then makes the call: the reads and writes of
 //     _Py_read and _Py_write (fileutils.go: os.read, os.write, FileIO, so
-//     input()). It does not wait for a descriptor that is ready or in
-//     non-blocking mode, nor for a regular file of FileIO, which is always
-//     ready. A write of more than PIPE_BUF bytes may block once it has
-//     begun, so it is made as intr_call makes a call: the trip interrupts
-//     the kernel's call itself, with a signal sent to its thread. The
-//     calls of the blocking sockets wait too
-//     (socketmodule_eintr.go), and the sockets with a timeout poll with
-//     poll_intr (internal_select).
+//     input()), and the other calls of os. It does not wait for a
+//     descriptor that is ready or in non-blocking mode, nor for a regular
+//     file of FileIO, which is always ready. The calls of the blocking
+//     sockets wait too (socketmodule_eintr.go), and the sockets with a
+//     timeout poll with poll_intr (internal_select).
+//   - A call that may block in the kernel all the same is made by
+//     intr_call: the trip, and the cancellation of a Run, interrupt the
+//     system call itself, with a signal sent to its thread. That is the call
+//     after such a wait, as another process may have read what there was, a
+//     write of more than PIPE_BUF bytes, the open of a FIFO, the lock of a
+//     file and connect. So the interruption of every call is an eintr, which
+//     either a wait watches or intr_call acts on, whether a signal or the
+//     cancellation causes it; the exceptions are the few calls that no
+//     signal ends.
 //   - os.waitpid waits for a helper goroutine that waits for the change of
 //     state with waitid and WNOWAIT, and on the run's event
 //     (waitpid_intr in posixmodule.go).
@@ -512,13 +518,23 @@ var intr_call_mask = func() sigset_t {
 	return mask
 }()
 
+// intr_blocked reports whether the threads of the process block intr_signal,
+// as those of a program whose parent blocked every signal do: a call needs a
+// mask of its own then.
+var intr_blocked = sync.OnceValue(func() bool {
+	mask := exec_thread_getmask()
+	return mask.has(int(intr_signal))
+})
+
 // intrCall is a system call that a thread makes and that a trip interrupts
 // (intr_call): whether there is one, its number among those of the pipe, its
 // interruption and mode, the thread, and whether a goroutine interrupts it
-// already.
+// already. returned says that the call has returned: the thread takes the
+// signals that it was sent, and gets no more.
 type intrCall struct {
 	active       bool
 	interrupting bool
+	returned     bool
 	number       uint64
 	mode         intrMode
 	thread       uintptr
@@ -561,7 +577,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		switch {
 		case e.signaled():
 			ts.errno = EINTR
-		case mode == intr_partial:
+		case mode == intr_partial || intr_blocked():
 			var old exec_thread_sigset
 			exec_thread_setmask(intr_call_mask, &old)
 			n = call()
@@ -570,6 +586,12 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 			n = call()
 		}
 		p.mu.Lock()
+		if p.call.interrupting {
+			p.call.returned = true
+			p.mu.Unlock()
+			exec_thread_getmask() // the thread takes its signals at the latest in a system call
+			p.mu.Lock()
+		}
 		p.call.active = false
 		p.call.e = eintr{}
 		p.mu.Unlock()
@@ -578,6 +600,34 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		}
 		return n
 	}
+}
+
+// fd_call_intr makes call, a system call that waits until fd is ready for
+// events and that e interrupts: it waits with fd_wait_intr, which costs no
+// signal and lets the finalizers run, and then makes the call as intr_call
+// does, since it waits all the same when another reader of the pipe or the
+// socket took what there was. It returns what call returns, or -1 with
+// ts.errno EINTR.
+func fd_call_intr(ts *ThreadState, e eintr, fd int, events int16, call func() int) int {
+	if fd_wait_intr(ts, e, fd, events) < 0 {
+		return -1
+	}
+	return intr_call(ts, e, intr_again, call)
+}
+
+// fd_write_intr is fd_call_intr for a call that writes size bytes to fd. A
+// write of more than PIPE_BUF bytes may block though fd is writable, when
+// the pipe or the socket has less room, so there is no wait before it. When
+// a signal interrupts it, it returns the count of the bytes written, if it
+// wrote some.
+func fd_write_intr(ts *ThreadState, e eintr, fd int, size int, call func() int) int {
+	if size > PIPE_BUF {
+		return intr_call(ts, e, intr_partial, call)
+	}
+	if size == 0 {
+		return call()
+	}
+	return fd_call_intr(ts, e, fd, unix.POLLOUT, call)
 }
 
 // interrupt_call starts to interrupt the call of p, if the trip that has
@@ -597,13 +647,11 @@ func (p *intrPipe) interrupt_run(number uint64) {
 	if !sighub_intr_begin() {
 		return
 	}
-	// The signals that the thread was sent are delivered by then: it left
-	// the kernel after the last one.
-	defer sighub_intr_end()
+	defer sighub_intr_end() // the thread has taken its signals by then
 	for wait := 50 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
 		p.mu.Lock()
 		over := !p.call.active || p.call.number != number
-		if !over {
+		if !over && !p.call.returned {
 			intr_thread_kill(p.call.thread, intr_signal)
 		}
 		p.mu.Unlock()

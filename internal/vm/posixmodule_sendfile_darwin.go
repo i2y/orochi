@@ -127,12 +127,17 @@ func os_sendfile_impl(ts *ThreadState, module Value, out_fd int, in_fd int, offs
 		if fd_wait_intr(ts, e, out_fd, unix.POLLOUT) < 0 {
 			ret = -1
 		} else {
-			_, _, errno := posix_syscall6(posix_sendfile_trampoline_addr, uintptr(in_fd), uintptr(out_fd),
-				uintptr(offset), uintptr(unsafe.Pointer(&sbytes)), uintptr(unsafe.Pointer(&sf)), uintptr(flags))
-			ret = 0
-			if errno != 0 {
-				ret = posix_result(ts, errno)
-			}
+			// orochi: it ends with the count of the bytes that it sent when
+			// a signal interrupts it after some, where C calls it again and
+			// sends these twice.
+			ret = intr_call(ts, e, intr_partial, func() int {
+				_, _, errno := posix_syscall6(posix_sendfile_trampoline_addr, uintptr(in_fd), uintptr(out_fd),
+					uintptr(offset), uintptr(unsafe.Pointer(&sbytes)), uintptr(unsafe.Pointer(&sf)), uintptr(flags))
+				if errno != 0 && (errno != unix.EINTR || sbytes == 0) {
+					return posix_result(ts, errno)
+				}
+				return 0
+			})
 		}
 		PyEval_RestoreThread(_save)
 		if !(ret < 0 && ts.errno == EINTR) {

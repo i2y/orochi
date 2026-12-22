@@ -416,8 +416,9 @@ What it does not interrupt:
   is the Run's `ctx`.
 - Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
   only the main thread in CPython.
-- System calls that wait after they have begun: a write of more bytes than a pipe or a socket has
-  room for, `fcntl.fcntl(fd, F_SETLKW, ...)`.
+- The few system calls that no signal ends, such as the close of a socket that lingers. The other
+  ones that wait are interrupted: the interpreter sends the thread of the call a signal that the
+  program does not see (`SIGEMT` on macOS, `SIGSTKFLT` on Linux) and that no other code uses.
 - On Windows, the blocking waits: the interrupt is raised when they return.
 
 `Options.MaxSteps` is a budget of steps for each Run, as Starlark-go's `SetMaxExecutionSteps` is
