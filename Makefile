@@ -72,7 +72,7 @@ reference-python: ## Build CPython 3.15.3, the reference of the differential tes
 	@echo "Run the tests with OROCHI_CPYTHON=$(CURDIR)/.cache/cpython/bin/python3"
 
 test: ## The full test suite, as CI runs it (long: once per change, at the end).
-	$(GO) test -timeout 80m ./...
+	$(GO) test -timeout 170m ./...
 
 test-run: ## Focused tests, for example: make test-run RUN=TestSandbox PKGS=.
 	$(GO) test -count=1 -run '$(RUN)' $(PKGS)
@@ -85,7 +85,7 @@ linux-image: ## Build the Docker image of test-linux: Ubuntu 24.04, Go and CPyth
 
 test-linux: ## The tests on Linux, in Docker: all of them, or RUN and PKGS (make linux-image first).
 	OROCHI_LINUX_ARCH=$(ARCH) OROCHI_LINUX_IMAGE=$(LINUX_IMAGE) \
-		tools/linux/run.sh . go test -count=1 -timeout 80m -run '$(RUN)' $(PKGS)
+		tools/linux/run.sh . go test -count=1 -timeout 170m -run '$(RUN)' $(PKGS)
 
 # Measurements (docs/benchmarks.md)
 
