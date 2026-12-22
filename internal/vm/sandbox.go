@@ -324,6 +324,20 @@ func sandboxDeniesExec(ts *ThreadState, filename Value) bool {
 	return false
 }
 
+// sandboxDeniesPid raises the PermissionError (EPERM) of a question about
+// the process pid when the interpreter of ts has a sandbox without Exec,
+// and returns true; it returns false when it is allowed. Without Exec the
+// code may only ask about its own process, by pid 0 or by number: the
+// answer for another number, or its error, tells which processes the host
+// runs.
+func sandboxDeniesPid(ts *ThreadState, pid int) bool {
+	if sb := ts.interp.sandbox; sb != nil && !sb.exec && pid != 0 && pid != os.Getpid() {
+		sandboxForbid(ts)
+		return true
+	}
+	return false
+}
+
 // sandboxEntryError is the error of an entry that NewSandbox cannot use.
 func sandboxEntryError(kind, entry string, err error) error {
 	return fmt.Errorf("orochi: sandbox %s entry %q: %w", kind, entry, err)

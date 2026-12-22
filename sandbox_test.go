@@ -438,6 +438,29 @@ t('prot-write', lambda: mmap.mmap(-1, 4096, prot=mmap.PROT_WRITE)[0])
 	`)
 }
 
+// TestSandboxPrlimitOtherProcess checks that a sandboxed interpreter reads
+// the resource limits of its own process only (Linux's resource.prlimit),
+// where it could read another process's before, telling that it runs.
+func TestSandboxPrlimitOtherProcess(t *testing.T) {
+	code := `
+import resource, os
+if hasattr(resource, 'prlimit'):
+    t('own', lambda: type(resource.prlimit(0, resource.RLIMIT_NOFILE)))
+    for pid in (1, 2, 2 ** 31 - 1):
+        t('other', resource.prlimit, pid, resource.RLIMIT_NOFILE)
+else:
+    print("own: ok <class 'tuple'>")
+    for _ in range(3):
+        print('other: PermissionError 1')
+`
+	checkLines(t, runSandboxed(t, Sandbox{}, nil, nil, code), `
+		own: ok <class 'tuple'>
+		other: PermissionError 1
+		other: PermissionError 1
+		other: PermissionError 1
+	`)
+}
+
 // TestSandboxProcesses checks the subprocesses and the operations on the
 // whole process.
 func TestSandboxProcesses(t *testing.T) {
