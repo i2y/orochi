@@ -1803,6 +1803,26 @@ func sys__is_gil_enabled(ts *ThreadState, module Value) Value {
 	return PyBool_FromLong(_return_value != 0)
 }
 
+var sys_set_lazy_imports_filter_parser = _PyArg_Parser{
+	keywords: []string{"filter"},
+	fname:    "set_lazy_imports_filter",
+}
+
+// sys_set_lazy_imports_filter is the parsing of sys.set_lazy_imports_filter's arguments that
+// Argument Clinic generates.
+func sys_set_lazy_imports_filter(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := len(args)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	var filter Value
+	if !_PyArg_UnpackKeywordsTo(ts, &sys_set_lazy_imports_filter_parser, args, nargs, nil, kwnames,
+		1 /*minpos*/, 1 /*maxpos*/, 0 /*minkw*/, &filter) {
+		return NULL
+	}
+	return sys_set_lazy_imports_filter_impl(ts, module, filter)
+}
+
 // sys_set_lazy_imports_filter_impl is sys.set_lazy_imports_filter(filter):
 // installs the lazy imports filter callback.
 func sys_set_lazy_imports_filter_impl(ts *ThreadState, module, filter Value) Value {
@@ -1820,6 +1840,26 @@ func sys_get_lazy_imports_filter_impl(ts *ThreadState, module Value) Value {
 		return Py_None
 	}
 	return filter
+}
+
+var sys_set_lazy_imports_parser = _PyArg_Parser{
+	keywords: []string{"mode"},
+	fname:    "set_lazy_imports",
+}
+
+// sys_set_lazy_imports is the parsing of sys.set_lazy_imports's arguments that
+// Argument Clinic generates.
+func sys_set_lazy_imports(ts *ThreadState, module Value, args []Value, kwnames *TupleObject) Value {
+	nargs := len(args)
+	if kwnames != nil {
+		nargs -= len(kwnames.ObItem)
+	}
+	var mode Value
+	if !_PyArg_UnpackKeywordsTo(ts, &sys_set_lazy_imports_parser, args, nargs, nil, kwnames,
+		1 /*minpos*/, 1 /*maxpos*/, 0 /*minkw*/, &mode) {
+		return NULL
+	}
+	return sys_set_lazy_imports_impl(ts, module, mode)
 }
 
 // sys_set_lazy_imports_impl is sys.set_lazy_imports(mode): sets the lazy
@@ -1949,7 +1989,11 @@ var sys_methods = []PyMethodDef{
 			"A typical value is 0.005 (5 milliseconds)."},
 	{MlName: "getswitchinterval", MlMeth: methNoargs(sys_getswitchinterval), MlFlags: METH_NOARGS,
 		MlDoc: "getswitchinterval($module, /)\n--\n\nReturn the current thread switch interval; see sys.setswitchinterval()."},
-	{MlName: "_setprofileallthreads", MlMeth: methO(sys__setprofileallthreads), MlFlags: METH_O},
+	{MlName: "_setprofileallthreads", MlMeth: methO(sys__setprofileallthreads), MlFlags: METH_O,
+		MlDoc: "_setprofileallthreads($module, function, /)\n--\n\n" +
+			"Set the profiling function in all running threads belonging to the current interpreter.\n\n" +
+			"It will be called on each function call and return.  See the profiler\n" +
+			"chapter in the library manual."},
 	{MlName: "setprofile", MlMeth: methO(sys_setprofile), MlFlags: METH_O,
 		MlDoc: "setprofile($module, function, /)\n--\n\nSet the profiling function.\n\n" +
 			"It will be called on each function call and return.  See the profiler\n" +
@@ -1962,7 +2006,11 @@ var sys_methods = []PyMethodDef{
 			"This limit prevents infinite recursion from causing an overflow of the C\n" +
 			"stack and crashing Python.  The highest possible limit is platform-\n" +
 			"dependent."},
-	{MlName: "_settraceallthreads", MlMeth: methO(sys__settraceallthreads), MlFlags: METH_O},
+	{MlName: "_settraceallthreads", MlMeth: methO(sys__settraceallthreads), MlFlags: METH_O,
+		MlDoc: "_settraceallthreads($module, function, /)\n--\n\n" +
+			"Set the global debug tracing function in all running threads belonging to the current interpreter.\n\n" +
+			"It will be called on each function call. See the debugger chapter\n" +
+			"in the library manual."},
 	{MlName: "settrace", MlMeth: methO(sys_settrace), MlFlags: METH_O,
 		MlDoc: "settrace($module, function, /)\n--\n\nSet the global debug tracing function.\n\n" +
 			"It will be called on each function call.  See the debugger chapter\n" +
@@ -2011,8 +2059,8 @@ var sys_methods = []PyMethodDef{
 			"The mode is \"all\" if eligible module-scope imports are potentially lazy.\n" +
 			"The default mode, \"normal\", respects the 'lazy' keyword and\n" +
 			"__lazy_modules__."},
-	{MlName: "set_lazy_imports", MlMeth: methO(sys_set_lazy_imports_impl), MlFlags: METH_O,
-		MlDoc: "set_lazy_imports($module, mode, /)\n--\n\n" +
+	{MlName: "set_lazy_imports", MlMeth: methFastcallKw(sys_set_lazy_imports), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: "set_lazy_imports($module, /, mode)\n--\n\n" +
 			"Set the lazy import mode for the current interpreter.\n\n" +
 			"The mode parameter must be one of these strings:\n" +
 			"- \"all\": Make eligible module-scope imports potentially lazy.\n" +
@@ -2022,8 +2070,8 @@ var sys_methods = []PyMethodDef{
 		MlDoc: "get_lazy_imports_filter($module, /)\n--\n\n" +
 			"Get the current lazy imports filter callback.\n\n" +
 			"Returns the filter callable or None if no filter is set."},
-	{MlName: "set_lazy_imports_filter", MlMeth: methO(sys_set_lazy_imports_filter_impl), MlFlags: METH_O,
-		MlDoc: "set_lazy_imports_filter($module, filter, /)\n--\n\n" +
+	{MlName: "set_lazy_imports_filter", MlMeth: methFastcallKw(sys_set_lazy_imports_filter), MlFlags: METH_FASTCALL | METH_KEYWORDS,
+		MlDoc: "set_lazy_imports_filter($module, /, filter)\n--\n\n" +
 			"Set the lazy imports filter callback.\n\n" +
 			"The filter receives three positional arguments:\n\n" +
 			"(importing_module_name, resolved_imported_module_name, fromlist)\n\n" +
