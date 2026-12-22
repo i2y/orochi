@@ -88,6 +88,7 @@ package vm
 
 import (
 	"math"
+	"sync/atomic"
 
 	"github.com/i2y/orochi/internal/zlib"
 )
@@ -542,7 +543,13 @@ func OutputBuffer_WindowOnError(buffer *_BlocksOutputBuffer, window *_Uint32Wind
 // zlibLock is the lock of a compression or decompression object, C's
 // PyThread_type_lock: a lock that is not recursive. orochi: a PyMutex
 // (see the header).
-type zlibLock struct{ mu PyMutex }
+type zlibLock struct {
+	mu PyMutex
+	// calling is the thread that holds mu while it runs Python code, the
+	// __buffer__ or __release_buffer__ method of a zdict (zlibZdictBuffer),
+	// or nil.
+	calling atomic.Pointer[ThreadState]
+}
 
 // zlibAllocateLock is PyThread_allocate_lock: a new lock, unlocked.
 func zlibAllocateLock() *zlibLock { return &zlibLock{} }
@@ -573,6 +580,35 @@ func ENTER_ZLIB(ts *ThreadState, lock *zlibLock) {
 		zlibAcquireLock(lock, 1)
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	}
+}
+
+// ENTER_ZLIB_Decompress is ENTER_ZLIB for a zlib.Decompress object. It
+// reports false, with RuntimeError set, when the caller is a method of the
+// zdict of that object which ts runs with the lock held: C waits for ever
+// for the lock that its own thread holds.
+func ENTER_ZLIB_Decompress(ts *ThreadState, lock *zlibLock) bool {
+	if lock.calling.Load() == ts {
+		PyErr_SetString(ts, PyExc_RuntimeError, "reentrant call of a decompressor from its zdict")
+		return false
+	}
+	ENTER_ZLIB(ts, lock)
+	return true
+}
+
+// zlibZdictBuffer is PyObject_GetBuffer(zdict, view, PyBUF_SIMPLE), called
+// with lock held.
+func zlibZdictBuffer(ts *ThreadState, lock *zlibLock, zdict Value, view *Py_buffer) int {
+	lock.calling.Store(ts)
+	defer lock.calling.Store(nil)
+	return PyObject_GetBuffer(ts, zdict, view, PyBUF_SIMPLE)
+}
+
+// zlibZdictRelease is PyBuffer_Release(view) of the buffer of
+// zlibZdictBuffer, called with lock held.
+func zlibZdictRelease(ts *ThreadState, lock *zlibLock, view *Py_buffer) {
+	lock.calling.Store(ts)
+	defer lock.calling.Store(nil)
+	PyBuffer_Release(ts, view)
 }
 
 // LEAVE_ZLIB releases the lock of a compression or decompression object.
@@ -1094,18 +1130,18 @@ success:
 // of the decompression object self.
 func set_inflate_zdict(ts *ThreadState, state *zlibstate, self *compobject) int {
 	var zdict_buf Py_buffer
-	if PyObject_GetBuffer(ts, self.zdict, &zdict_buf, PyBUF_SIMPLE) == -1 {
+	if zlibZdictBuffer(ts, self.lock, self.zdict, &zdict_buf) == -1 {
 		return -1
 	}
 	if uint(zdict_buf.Len) > math.MaxUint32 { // UINT_MAX
 		PyErr_SetString(ts, PyExc_OverflowError,
 			"zdict length does not fit in an unsigned int")
-		PyBuffer_Release(ts, &zdict_buf)
+		zlibZdictRelease(ts, self.lock, &zdict_buf)
 		return -1
 	}
 	var err int
 	err = self.zst.InflateSetDictionary(zlibBufferBytes(&zdict_buf))
-	PyBuffer_Release(ts, &zdict_buf)
+	zlibZdictRelease(ts, self.lock, &zdict_buf)
 	if err != Z_OK {
 		zlib_error(ts, state, self.zst, err, "while setting zdict")
 		return -1
@@ -1332,7 +1368,9 @@ func zlib_Decompress_decompress_impl(ts *ThreadState, self *compobject, cls *Typ
 		max_length = -1
 	}
 
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB_Decompress(ts, self.lock) {
+		return NULL
+	}
 
 	self.zst.In = data.Buf[:0:data.Len] // self->zst.next_in = data->buf (orochi: see the header)
 	ibuflen = data.Len
@@ -1614,7 +1652,9 @@ func zlib_Decompress_copy_impl(ts *ThreadState, self *compobject, cls *TypeObjec
 	/* Copy the zstream state
 	 * We use ENTER_ZLIB / LEAVE_ZLIB to make this thread-safe
 	 */
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB_Decompress(ts, self.lock) {
+		return NULL
+	}
 	err = return_value.zst.InflateCopy(&self.zst)
 	switch err {
 	case Z_OK:
@@ -1703,7 +1743,9 @@ func zlib_Decompress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObje
 		return NULL
 	}
 
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB_Decompress(ts, self.lock) {
+		return NULL
+	}
 
 	/* A previous flush() already reached the end of the stream and freed the
 	   decompression state, so there is nothing left to process. */

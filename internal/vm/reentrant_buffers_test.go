@@ -263,6 +263,38 @@ print('closed')
 `)
 }
 
+// TestZlibReentrantZdict calls a decompressor from the __buffer__ and
+// __release_buffer__ of its own zdict, which CPython waits for for ever.
+func TestZlibReentrantZdict(t *testing.T) {
+	inChild(t, func() {
+		checkOutput(t, reentrantPrologue+`
+import zlib, copy
+D = b'dictionary'
+c = zlib.compressobj(zdict=D)
+z = c.compress(b'dictionary ' * 5) + c.flush()
+class Dict:
+    armed = ''
+    def __buffer__(self, flags):
+        if self.armed == 'buffer': self.call()
+        return memoryview(D)
+    def __release_buffer__(self, view):
+        if self.armed == 'release': self.call()
+        view.release()
+    def call(self):
+        self.armed = ''
+        for f in self.calls: t(*f)
+for armed in 'buffer', 'release':
+    zd = Dict()
+    d = zlib.decompressobj(zdict=zd)
+    zd.calls = (d.decompress, z), (d.flush,), (d.copy,), (copy.copy, d)
+    zd.armed = armed
+    t(d.decompress, z)
+    print(d.eof)
+`, strings.Repeat(strings.Repeat("RuntimeError reentrant call of a decompressor from its zdict\n", 4)+
+			"b'dictionary dictionary dictionary dictionary dictionary '\nTrue\n", 2))
+	})
+}
+
 // TestMultibyteDecodeOfView decodes a memoryview of a part of a buffer with
 // the multibyte codecs, which went on to the end of the whole buffer.
 func TestMultibyteDecodeOfView(t *testing.T) {
