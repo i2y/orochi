@@ -842,6 +842,19 @@ class Fuzzer:
         x, y = without_panics(self.a.run(t), self.b.run(t))
         return None if x == y else (x, y)
 
+    def varies(self, t):
+        """Whether the original gives another result in a new process, where the addresses are others."""
+        # The addresses of types and functions of C have the same low bits in each process.
+        if re.search(r'(?<![\w.])(len|int|object|str|type|\.\.\.)(?!\w|\()', ' '.join(v for _, v, _ in t['calls'])):
+            return True
+        seen = set()
+        for _ in range(10):
+            self.a.stop()
+            seen.add(str(without_panics(self.a.run(t), self.a.run(t))[0]))
+            if len(seen) > 1:
+                return True
+        return False
+
     def reduce(self, case):
         """A small case that still differs in the same way."""
         x, y = self.differ(case) or ([], [])
@@ -931,7 +944,7 @@ def main():
                 if missing(x, y):
                     absent += 1
                     continue
-                if ("'set'" in t['schema'] or "'frozenset'" in t['schema']) and order_only(x, y):
+                if ("'set'" in t['schema'] or "'frozenset'" in t['schema']) and (order_only(x, y) or f.varies(t)):
                     order += 1
                     continue
                 bad += 1
@@ -959,7 +972,7 @@ def main():
     if flaky:
         print(f'\nnot the same in a second run: seeds {flaky[:20]}')
     if order:
-        print(f'\n{order} cases differ in the order of a set only')
+        print(f'\n{order} cases differ in the order of a set only, which depends on addresses')
     if absent:
         print(f'\n{absent} cases have a type that orochi does not know yet')
     print(f'\n{bad} of {o.cases} cases differ (seeds {o.seed} to {o.seed + o.cases - 1}; {valid} schemas are valid for the original)')

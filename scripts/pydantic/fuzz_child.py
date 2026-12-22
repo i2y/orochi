@@ -134,6 +134,8 @@ N = namedtuple('N', 'a b c', defaults=[7])
 
 def new(cls, fields_set=None, extra=None, **values):
     m = cls()
+    if not hasattr(m, '__dict__'):
+        return m
     m.__dict__.update(values)
     m.__pydantic_fields_set__ = set(values) if fields_set is None else fields_set
     m.__pydantic_extra__, m.__pydantic_private__ = extra, None
