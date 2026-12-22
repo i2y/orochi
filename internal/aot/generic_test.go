@@ -24,6 +24,7 @@ func TestGenericInstructions(t *testing.T) {
 		{"import", "def f(n: int):\n    import sys\n" + work + "    return s\n", 1, ReasonUnsupportedOp, 2},
 		{"import-before-a-loop", "def f(n: int):\n    import sys, os\n" + loop + "    return s\n", -1, ReasonUnsupportedOp, 2},
 		{"from-import", "def f(n: int):\n    from sys import path, argv\n" + work + "    return s, argv\n", 3, ReasonUnsupportedOp, 2},
+		{"unreachable", "def f(n: int):\n    import sys\n    if n is None:\n        return n.bit_length()\n" + work + "    return s\n", 1, ReasonUnsupportedOp, 2},
 		{"print", "def f(n: int):\n" + work + "    print(s)\n    return s\n", 1, ReasonGlobal, 5},
 		{"print-in-the-loop", "def f(n: int):\n    s = 0\n    for i in range(n):\n        s += i\n        print(s)\n    return s\n", 1, ReasonGlobal, 5},
 		{"nothing-else", "def f(n: int):\n    print(n)\n", -1, ReasonGlobal, 2},
@@ -111,5 +112,74 @@ def only(n: int):
 	want := "t.py:2: slow: accepted (n: int) -> int; reads exec; stops: "
 	if s := every.String(); !strings.Contains(s, want) || !strings.Contains(s, "; interpreted: 1, [global] line 3: ") {
 		t.Errorf("the report of slow is not %s...:\n%s", want, s)
+	}
+}
+
+// TestGenericOverrides has a function with generic instructions call a method
+// that several classes have: its compiled code, where all of them compile but
+// those that only raise, and else what the interpreter's code finds.
+func TestGenericOverrides(t *testing.T) {
+	const src = `
+class Shape:
+    def __init__(self, x: int):
+        self.x = x
+    def area(self) -> int:
+        raise NotImplementedError("area")
+    def name(self) -> int:
+        raise NotImplementedError("name")
+class Square(Shape):
+    def area(self) -> int:
+        return self.x * self.x
+    def name(self) -> int:
+        return self.x
+class Other(Shape):
+    def area(self) -> int:
+        return self.x * 3
+    def name(self) -> int:
+        exec("pass")
+        return self.x
+def f(a: Shape, n: int):
+    import sys
+    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17
+    return s + a.area() + a.name()
+`
+	rep := mustPick(t, src)
+	f := accepted(t, rep, "f", "(a: Shape, n: int) -> int")
+	calls := instrs(f, bytecode.OpCall, 23)
+	if len(calls) != 2 {
+		t.Fatalf("%d calls\n%s", len(calls), f.Dump())
+	}
+	if ti := f.Instrs[calls[0]]; ti.Call == nil || len(ti.Call.Callees()) != 2 {
+		t.Errorf("the call of area is %+v", ti)
+	}
+	if ti := f.Instrs[calls[1]]; ti.Call != nil || ti.info.Class != opGeneric {
+		t.Errorf("the call of name is %+v", ti)
+	}
+	if v := rep.Verdict("f"); v.Interpreted != 3 { // the import, the method and its call
+		t.Errorf("%d generic instructions\n%s", v.Interpreted, f.Dump())
+	}
+}
+
+// TestGenericBranches rejects a function with a generic instruction whose typed
+// ones are enough for all its branches together, but not for those that one
+// call runs.
+func TestGenericBranches(t *testing.T) {
+	const branches = `
+def f(n: int, c: int):
+    print(n)
+    if c == 1:
+        return n * 3 + 1
+    if c == 2:
+        return n * 5 + 2
+    if c == 3:
+        return n * 7 + 3
+    return 0
+`
+	if v := mustPick(t, branches).Verdict("f"); v.Accepted {
+		t.Errorf("accepted:\n%s", v.Func.Dump())
+	}
+	straight := strings.NewReplacer("    if c == 1:\n        return", "    x =", "    if c == 2:\n        return", "    y =", "    if c == 3:\n        return", "    z =", "return 0", "return x + y + z").Replace(branches)
+	if v := mustPick(t, straight).Verdict("f"); !v.Accepted || v.Interpreted != 1 {
+		t.Errorf("rejected: %s: %s\n%s", v.Reason, v.Message, straight)
 	}
 }

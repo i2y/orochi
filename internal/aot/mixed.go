@@ -58,9 +58,7 @@ func (s *mixedScope) adapt(a *analysis, pc int, in []aval, f *form) {
 		return
 	}
 	ins := a.co.Instrs[pc]
-	refs := f.needs()
-	typed := f.rule != nil && f.rule.emit != nil && f.why == nil &&
-		(len(refs) == 0 || slices.ContainsFunc(refs, func(ref *funcRef) bool { return ref != nil && ref.cand != nil && s.compiles(ref.cand) }))
+	typed := f.rule != nil && f.rule.emit != nil && f.why == nil && s.callsAll(f.needs())
 	switch {
 	case ins.Op == bytecode.OpLoadSuperAttr && ins.Flags&2 == 0:
 		s.plainSuper = s.plainSuper || !typed
@@ -98,6 +96,44 @@ func (s *mixedScope) adapt(a *analysis, pc int, in []aval, f *form) {
 		return
 	}
 	*f = raises
+}
+
+// callsAll reports whether all functions that refs are compile: a call of a
+// method that several classes have goes on in the interpreter for good where
+// that of the object does not. One that only raises does not count, as the
+// method of a base class whose subclasses all have their own.
+func (s *mixedScope) callsAll(refs []*funcRef) bool {
+	some := len(refs) == 0
+	for _, ref := range refs {
+		switch {
+		case ref == nil || ref.cand == nil:
+			return false
+		case s.compiles(ref.cand):
+			some = true
+		case returns(ref.cand.code):
+			return false
+		}
+	}
+	return some
+}
+
+// returns reports whether the code can return without an exception that it
+// handles.
+func returns(code *bytecode.Code) bool {
+	seen, work := make([]bool, len(code.Instrs)), []int{0}
+	for len(work) > 0 {
+		pc := work[len(work)-1]
+		work = work[:len(work)-1]
+		if seen[pc] {
+			continue
+		}
+		seen[pc] = true
+		if code.Instrs[pc].Op == bytecode.OpReturn {
+			return true
+		}
+		work = append(work, flowOf(code, pc)...)
+	}
+	return false
 }
 
 // mixedForm is the typed form of a function that has generic instructions.
@@ -265,28 +301,69 @@ const (
 // is taken to have loopTurns turns, but one where it has Go of its own, by its
 // header in own, which has that without the Go of the function too. The
 // instructions in rare do not count.
-func (f *Function) gain(rare []bool, own map[int]bool) int {
-	turns := slices.Repeat([]int{1}, len(f.Instrs))
-	for h, back := range f.loopsBack() {
-		if own[h] {
-			continue
-		}
-		body, _ := loopBody(f.Code, h, back)
-		for pc, ok := range body {
-			if ok {
-				turns[pc] = min(turns[pc]*loopTurns, maxLoopTurns)
-			}
-		}
-	}
-	sum := gainEntry
-	for pc := range f.Instrs {
-		switch ti, in := &f.Instrs[pc], f.Code.Instrs[pc]; {
-		case !ti.Reachable || rare[pc]:
-		default:
-			sum += ti.gain(in) * turns[pc]
+func (f *Function) gain(rare []bool, own map[int]bool) float64 {
+	sum := float64(gainEntry)
+	for pc, times := range f.times(rare, own) {
+		if times > 0 { // reachable, too
+			sum += float64(f.Instrs[pc].gain(f.Code.Instrs[pc])) * times
 		}
 	}
 	return sum
+}
+
+// times returns how often one call of the function runs each instruction, as
+// far as that can be guessed: a condition goes each way in half of the cases,
+// but none that leads to an exception only, and out of a loop once.
+func (f *Function) times(rare []bool, own map[int]bool) []float64 {
+	type loop struct {
+		body  []bool
+		turns float64
+	}
+	loops := map[int]loop{}
+	for h, back := range f.loopsBack() {
+		body, _ := loopBody(f.Code, h, back)
+		l := loop{body, loopTurns}
+		if own[h] {
+			l.turns = 1
+		}
+		loops[h] = l
+	}
+	times := make([]float64, len(f.Instrs))
+	times[0] = 1
+	for pc := range f.Instrs {
+		if l, ok := loops[pc]; ok {
+			times[pc] = min(times[pc]*l.turns, maxLoopTurns)
+		}
+		if times[pc] == 0 || !f.Instrs[pc].Reachable {
+			continue
+		}
+		var stays []int
+		for _, s := range f.successors(pc) {
+			if s <= pc || rare[s] {
+				continue
+			}
+			leaves, turns := false, 1.0
+			for _, l := range loops {
+				if l.body[pc] && !l.body[s] {
+					leaves, turns = true, turns*l.turns
+				}
+			}
+			if leaves {
+				times[s] += times[pc] / turns
+			} else {
+				stays = append(stays, s)
+			}
+		}
+		for _, s := range stays {
+			times[s] += times[pc] / float64(len(stays))
+		}
+	}
+	for pc := range times {
+		if rare[pc] || !f.Instrs[pc].Reachable {
+			times[pc] = 0
+		}
+	}
+	return times
 }
 
 // gain returns what the instruction ti, which is in in the code, gains.
