@@ -1081,6 +1081,18 @@ func (sb *Sandbox) Link(src, dst string, follow bool) error {
 	})
 }
 
+// sandboxDeniesSetID reports whether mode has S_ISUID or S_ISGID, which a
+// sandbox does not give a file: another user who runs the program of the
+// file would run it as the user or the group of the host. It raises the
+// PermissionError then, with the file name filename (NULL for none).
+func sandboxDeniesSetID(ts *ThreadState, mode int, filename Value) bool {
+	if ts.interp.sandbox == nil || mode&(unix.S_ISUID|unix.S_ISGID) == 0 {
+		return false
+	}
+	sandboxRaise(ts, errSandboxForbidden, filename)
+	return true
+}
+
 // Chmod is chmod(2) (follow) or lchmod of path in the sandbox: a Write
 // entry. The change itself never follows a link (sbChmodNoFollow).
 func (sb *Sandbox) Chmod(path string, mode uint32, follow bool) error {

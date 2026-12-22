@@ -1581,6 +1581,9 @@ func os_chmod_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 	if PySys_Audit(ts, "os.chmod", path.object, mode, audit_dir_fd) < 0 {
 		return NULL
 	}
+	if sandboxDeniesSetID(ts, mode, path.object) { // orochi: sandbox_unix.go
+		return NULL
+	}
 
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
@@ -1655,6 +1658,9 @@ func os_fchmod_impl(ts *ThreadState, module Value, fd int, mode int) Value {
 	if PySys_Audit(ts, "os.chmod", fd, mode, -1) < 0 {
 		return NULL
 	}
+	if sandboxDeniesSetID(ts, mode, NULL) { // orochi: sandbox_unix.go
+		return NULL
+	}
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
@@ -1695,6 +1701,9 @@ func os_fchmod_impl(ts *ThreadState, module Value, fd int, mode int) Value {
 func os_lchmod_impl(ts *ThreadState, module Value, path *path_t, mode int) Value {
 	var res int
 	if PySys_Audit(ts, "os.chmod", path.object, mode, -1) < 0 {
+		return NULL
+	}
+	if sandboxDeniesSetID(ts, mode, path.object) { // orochi: sandbox_unix.go
 		return NULL
 	}
 	sb := ts.interp.sandbox
@@ -2219,6 +2228,9 @@ func os_mkdir_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_fd
 		audit_dir_fd = -1
 	}
 	if PySys_Audit(ts, "os.mkdir", path.object, mode, audit_dir_fd) < 0 {
+		return NULL
+	}
+	if sandboxDeniesSetID(ts, mode, path.object) { // orochi: sandbox_unix.go
 		return NULL
 	}
 
@@ -3125,6 +3137,9 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 
 	sb := ts.interp.sandbox
 	if sandboxDeniesFlags(ts, flags, sandbox_open_flags) { // orochi: sandbox.go
+		return -1
+	}
+	if sandboxDeniesSetID(ts, mode, path.object) { // orochi: sandbox_unix.go
 		return -1
 	}
 	collected := false
@@ -5294,15 +5309,34 @@ func os__fcopyfile_impl(ts *ThreadState, module Value, in_fd int, out_fd int, fl
 		}
 		defer sandboxFdDone(ts, out_fd)
 	}
-	_save := PyEval_SaveThread(ts)
 	if sb != nil && flags&^posix_COPYFILE_DATA != 0 {
-		// orochi: copying the metadata of a file changes it, as fchmod
-		// does (sandbox.go).
+		// orochi: copying the metadata of a file changes the other, as
+		// fchmod does (sandbox.go). The descriptors are copies, which other
+		// threads of the code cannot give another file after the checks.
+		if in_fd = sandboxDupFd(ts, in_fd); in_fd < 0 {
+			return NULL
+		}
+		defer cancel_close(ts, in_fd)
+		if out_fd = sandboxDupFd(ts, out_fd); out_fd < 0 {
+			return NULL
+		}
+		defer cancel_close(ts, out_fd)
+		var st unix.Stat_t
+		if posix_result(ts, unix.Fstat(in_fd, &st)) != 0 {
+			return posix_error(ts)
+		}
+		if sandboxDeniesSetID(ts, int(st.Mode), NULL) {
+			return NULL
+		}
+		_save := PyEval_SaveThread(ts)
 		ret = posix_result(ts, sb.CheckFdChange(out_fd))
+		PyEval_RestoreThread(_save)
+		if ret != 0 {
+			return posix_error(ts)
+		}
 	}
-	if ret == 0 {
-		ret = fcopyfile(ts, in_fd, out_fd, flags)
-	}
+	_save := PyEval_SaveThread(ts)
+	ret = fcopyfile(ts, in_fd, out_fd, flags)
 	PyEval_RestoreThread(_save)
 	if ret < 0 {
 		return posix_error(ts)
