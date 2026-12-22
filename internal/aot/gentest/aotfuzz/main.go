@@ -29,6 +29,7 @@ var (
 	disturb   = flag.String("disturb", "", "what disturbs the compiled runs: a list of the names in the module disturb, or all")
 	control   = flag.Bool("control", false, "disturb a second interpreted run, not the compiled one")
 	embed     = flag.String("embed", "", "run the programs as a Go program that embeds orochi: "+strings.Join(progrun.EmbedModes, ", "))
+	campaign  = flag.Bool("campaign", false, "run the programs undisturbed, disturbed (all) and in each way of -embed")
 	keep      = flag.String("keep", "", "write the programs that fail to this directory, before and after their reduction")
 	dump      = flag.Bool("dump", false, "print the programs and run nothing")
 	reduce    = flag.Int("reduce", 3, "how many failing programs to reduce")
@@ -46,7 +47,29 @@ func main() {
 		fatal(err)
 	}
 	os.Setenv("PYTHONPATH", lib)
-	allowed, err := randgen.ParseFeatures(*features)
+	cache, err := os.MkdirTemp("", "aotfuzz-cache-")
+	if err != nil {
+		fatal(err)
+	}
+	failed := false
+	if *campaign {
+		failed = runMode(cache, *features, "", "")
+		failed = runMode(cache, *features, "all", "") || failed
+		for _, mode := range progrun.EmbedModes {
+			failed = runMode(cache, *features, "", mode) || failed
+		}
+	} else {
+		failed = runMode(cache, *features, *disturb, *embed)
+	}
+	os.RemoveAll(cache)
+	if failed {
+		os.Exit(1)
+	}
+}
+
+// runMode runs the programs in one way and reports whether one failed.
+func runMode(cache, features, disturb, embed string) bool {
+	allowed, err := randgen.ParseFeatures(features)
 	if err != nil {
 		fatal(err)
 	}
@@ -54,7 +77,7 @@ func main() {
 		// Their results are not CPython's by design, or not at every depth.
 		allowed &^= randgen.FloatDetails | randgen.Limits
 	}
-	if *disturb != "" || *embed != "" {
+	if disturb != "" || embed != "" {
 		allowed &^= randgen.Limits // what disturbs needs frames as well
 	}
 	var programs []progrun.Program
@@ -74,17 +97,14 @@ func main() {
 		for _, p := range programs {
 			fmt.Print(p.Src)
 		}
-		return
+		return false
 	}
-	opts := progrun.Options{Root: ".", Modules: randgen.Runtime, Python: *python, Embed: *embed, Timeout: *timeout, Processes: *processes, Log: os.Stderr}
-	cache, err := os.MkdirTemp("", "aotfuzz-cache-")
-	if err != nil {
-		fatal(err)
+	if *campaign {
+		fmt.Printf("#### features %s, disturb %q, embed %q\n", features, disturb, embed)
 	}
-	defer os.RemoveAll(cache)
-	opts.Cache = cache
-	if *disturb != "" {
-		opts.Env = []string{"RT_DISTURB=" + *disturb}
+	opts := progrun.Options{Root: ".", Cache: cache, Modules: randgen.Runtime, Python: *python, Embed: embed, Timeout: *timeout, Processes: *processes, Log: os.Stderr}
+	if disturb != "" {
+		opts.Env = []string{"RT_DISTURB=" + disturb}
 		opts.Control = *control
 	}
 	failures := map[string]int{}
@@ -127,10 +147,7 @@ func main() {
 	}
 	fmt.Printf("%d programs, %d of %d functions compiled, compiled code ran in %d programs: %d entries, %d stops; failures: %v\n",
 		len(programs), accepted, functions, ran, entries, stops, failures)
-	if len(failures) != 0 {
-		os.RemoveAll(cache)
-		os.Exit(1)
-	}
+	return len(failures) != 0
 }
 
 func runBatch(programs []progrun.Program, opts progrun.Options) ([]progrun.Result, error) {

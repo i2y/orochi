@@ -32,6 +32,7 @@ const (
 	Limits                             // calls near the recursion limit
 	Emits                              // output in the middle of functions
 	FloatDetails                       // what differs from CPython by design: the last digit of functions of math, the identity of NaNs
+	Idioms                             // statements that belong together: loops over lists of tuples, counting in a dict, closures of one variable, ...
 	numFeatures            = iota
 
 	AllFeatures Feature = 1<<numFeatures - 1
@@ -41,7 +42,7 @@ const (
 
 var featureNames = [numFeatures]string{"calls", "recursion", "moduleloops", "unannotated", "wrongtypes", "lists", "mixeditems",
 	"nested", "exceptions", "globals", "rebinding", "classes", "dicts", "strings", "keywords", "closures", "generators",
-	"comprehensions", "frames", "limits", "emits", "floatdetails"}
+	"comprehensions", "frames", "limits", "emits", "floatdetails", "idioms"}
 
 // String returns the names of the features of f, separated by commas.
 func (f Feature) String() string {
@@ -244,6 +245,8 @@ type programGen struct {
 	classes []*class
 	globals []binding
 	leaves  [][2]*function // two functions that may be exchanged
+	several []*function    // functions whose results have several types
+	holders []*holder
 
 	// Of the function being generated.
 	fn      *function // nil: the module
@@ -301,6 +304,9 @@ func (g *programGen) program(seed uint64) string {
 			g.globals = append(g.globals, binding{name, t, r.chance(40)})
 		}
 	}
+	if g.has(Classes) && g.has(Idioms) {
+		g.context()
+	}
 	if g.has(Classes) {
 		for range 1 + r.intn(3) {
 			g.class()
@@ -308,6 +314,13 @@ func (g *programGen) program(seed uint64) string {
 	}
 	if g.has(Rebinding) {
 		g.leafPair()
+	}
+	if g.has(Idioms) {
+		g.line("LOG = []")
+		g.line("")
+		for range 1 + r.intn(2) {
+			g.severalTypes()
+		}
 	}
 	n := 2 + r.intn(3)
 	if g.has(Calls) {
@@ -334,6 +347,9 @@ func (g *programGen) program(seed uint64) string {
 		g.line("pure(steady)")
 	}
 	g.main()
+	if g.has(Idioms) {
+		g.showLog()
+	}
 	return g.b.String()
 }
 
@@ -665,10 +681,29 @@ func (g *programGen) class() {
 				g.line("super().__init__(%s)", strings.Join(args, ", "))
 			}
 			for _, f := range c.fields[inherited:] {
-				g.line("self.%s = %s", f.name, f.name)
+				if g.has(Idioms) && g.has(Exceptions) && f.t.k <= kFloat && r.chance(25) {
+					g.line("if %s > %s:", f.name, []string{"3", "20", "0.5"}[r.intn(3)])
+					g.line("    raise Boom(%q, %s)", f.name, f.name)
+				}
+				switch {
+				case g.has(Idioms) && f.t.k == kList && r.chance(20):
+					// An empty display, whose items come later.
+					g.line("self.%s = []", f.name)
+					g.line("self.%s.extend(%s)", f.name, f.name)
+				case g.has(Idioms) && f.t.k == kDict && r.chance(20):
+					g.line("self.%s = {}", f.name)
+					g.line("self.%s.update(%s)", f.name, f.name)
+				default:
+					g.line("self.%s = %s", f.name, f.name)
+				}
 			}
 			g.ind--
 		}
+	}
+	if g.has(Idioms) && !c.data && c.base == nil {
+		// Formatted containers show their objects, and no address then.
+		g.line("def __repr__(self) -> str:")
+		g.line("    return '<%s>'", c.name)
 	}
 	g.classes = append(g.classes, c)
 	g.self = c
@@ -781,6 +816,9 @@ func (g *programGen) note(v binding) {
 func (g *programGen) statement(depth int) {
 	r := g.r
 	g.cost += g.mult
+	if g.has(Idioms) && r.chance(20) && g.idiom(depth) {
+		return
+	}
 	for range 8 {
 		switch r.intn(40) {
 		case 0, 1, 2, 3, 4, 5, 6:
@@ -1287,6 +1325,14 @@ func (g *programGen) varOf(k kind) *binding {
 	for _, v := range append(append([]binding(nil), g.vars...), g.globals...) {
 		if v.t.k == k {
 			out = append(out, v)
+		}
+		if g.has(Idioms) && v.t.k == kObj && k >= kList && k <= kSet {
+			// A container that an attribute has.
+			for _, f := range v.t.cls.fields {
+				if f.t.k == k {
+					out = append(out, binding{v.name + "." + f.name, f.t, true})
+				}
+			}
 		}
 	}
 	if len(out) == 0 {
@@ -1810,6 +1856,7 @@ func (g *programGen) strOp(d int) string {
 		return g.leaf(tStr) + []string{".upper()", ".lower()", ".strip()", ".replace('l', 'L')", ".title()"}[r.intn(5)]
 	case 8:
 		if xs := g.varOf(kList); xs != nil && xs.t.elem.k == kStr {
+			g.grew = true
 			return "'" + []string{"", ",", " "}[r.intn(3)] + "'.join(" + xs.name + ")"
 		}
 	case 9:
@@ -1851,6 +1898,7 @@ func (g *programGen) listOp(t *typ, d int) string {
 		g.vars = append(g.vars, binding{v, vt, true})
 		mult := g.mult
 		g.mult *= 12
+		g.loops++ // no recursion there
 		grew := g.grew
 		g.grew = false
 		e := "[" + g.wrapped(t.elem, g.expr(t.elem, min(d, 1))) + " for " + v + " in " + src
@@ -1858,6 +1906,7 @@ func (g *programGen) listOp(t *typ, d int) string {
 			e += " if " + g.expr(tBool, 1)
 		}
 		g.grew = grew
+		g.loops--
 		g.mult = mult
 		g.vars = g.vars[:len(g.vars)-1]
 		return e + "]"
@@ -1971,10 +2020,11 @@ func (g *programGen) main() {
 				for range 1 + r.intn(3) {
 					g.newVar()
 				}
-				names := append([]binding(nil), g.vars...)
-				g.loop(0)
+				if !g.has(Idioms) || !g.idiom(0) {
+					g.loop(0)
+				}
 				g.block(r.intn(3), 0)
-				for _, v := range names {
+				for _, v := range g.vars {
 					g.line("emit(%s)", v.name)
 				}
 			}
