@@ -78,6 +78,7 @@ import (
 	"runtime"
 	"slices"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -182,17 +183,27 @@ func indexByte(s string, c byte) int {
 // to execve's arguments, or returns nil with an exception (and *argc the
 // count converted).
 func parse_arglist(ts *ThreadState, argv Value, argc *int) []string {
-	argvlist := make([]string, *argc)
+	// PyMem_NEW(char *, *argc+1). orochi: the array grows with the items
+	// got, as *argc is what the __len__ of a subclass says.
+	const size = int(unsafe.Sizeof(uintptr(0)))
+	if *argc >= maxSsize/size || allocTooLarge((*argc+1)*size) {
+		*argc = 0
+		PyErr_NoMemory(ts)
+		return nil
+	}
+	var argvlist []string
 	for i := 0; i < *argc; i++ {
 		item := PySequence_GetItem(ts, argv, i) // PySequence_ITEM
 		if item.IsNULL() {
 			*argc = i
 			return nil
 		}
-		if !fsconvert_strdup(ts, item, &argvlist[i]) {
+		var arg string
+		if !fsconvert_strdup(ts, item, &arg) {
 			*argc = i
 			return nil
 		}
+		argvlist = append(argvlist, arg)
 	}
 	return argvlist
 }
