@@ -163,3 +163,29 @@ else:
 		t.Errorf("a.txt: %v, %v", st, err)
 	}
 }
+
+// TestSandboxUnreadableDirectories checks that the code of a sandbox can
+// remove a temporary directory that holds directories that it cannot read:
+// tempfile gives them back the rights first, with os.chflags on darwin and
+// os.chmod, which need none.
+func TestSandboxUnreadableDirectories(t *testing.T) {
+	rw := t.TempDir()
+	got := runSandboxed(t, Sandbox{Write: []string{rw}}, func(o *Options) { o.Env = []string{"TMPDIR=" + rw} }, map[string]string{"RW": rw}, `
+import tempfile
+for mode in 0, 0o100, 0o200, 0o400:
+    d = tempfile.TemporaryDirectory()
+    os.makedirs(d.name + '/a/b')
+    open(d.name + '/a/f', 'w').close()
+    for name in '/a/b', '/a/f', '/a', '':
+        os.chmod(d.name + name, mode)
+    if hasattr(os, 'chflags'):
+        os.chflags(d.name, 0)
+        os.lchflags(d.name, 0)
+    d.cleanup()
+    print(os.path.exists(d.name))
+print(os.listdir(RW))
+`)
+	if want := "False\nFalse\nFalse\nFalse\n[]\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

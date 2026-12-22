@@ -88,6 +88,11 @@ TEXT posix_lchflags_trampoline<>(SB),NOSPLIT,$0-0
 GLOBL	·posix_lchflags_trampoline_addr(SB), RODATA, $8
 DATA	·posix_lchflags_trampoline_addr(SB)/8, $posix_lchflags_trampoline<>(SB)
 
+TEXT posix_setattrlistat_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_setattrlistat(SB)
+GLOBL	·posix_setattrlistat_trampoline_addr(SB), RODATA, $8
+DATA	·posix_setattrlistat_trampoline_addr(SB)/8, $posix_setattrlistat_trampoline<>(SB)
+
 TEXT posix_sendfile_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc_sendfile(SB)
 GLOBL	·posix_sendfile_trampoline_addr(SB), RODATA, $8

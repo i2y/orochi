@@ -1206,7 +1206,7 @@ func (sb *Sandbox) Truncate(path string, length int64) error {
 
 // WithFile calls fn with a descriptor of the file of path in the sandbox,
 // for a function of os that has no form with a directory descriptor
-// (statvfs, pathconf, chflags, the extended attributes): follow is false
+// (statvfs, pathconf, the extended attributes): follow is false
 // for a symbolic link itself. It is a Write entry when write is true, and
 // a Read entry when not. The descriptor is one that only names the file
 // where the system has such descriptors (O_PATH on linux); on darwin the

@@ -15,6 +15,25 @@ const sandbox_file_flags = UF_NODUMP | UF_IMMUTABLE | UF_APPEND | UF_OPAQUE | UF
 // programs may write.
 const SF_RESTRICTED = 0x00080000
 
+// Chflags is chflags(2) (follow) or lchflags of path in the sandbox: a Write
+// entry. It needs no right to read the file, but on a file system without
+// setattrlist.
+func (sb *Sandbox) Chflags(path string, flags uint32, follow bool) error {
+	err := sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+		if err := sbNeed(at.perm, sbWrite); err != nil {
+			return err
+		}
+		if err := sbResolveLast(at, follow); err != nil {
+			return err
+		}
+		return sbRetry(func() error { return lchflagsat(at.dirfd, at.name, flags) })
+	})
+	if err == unix.ENOTSUP {
+		return sb.WithFile(path, follow, true, func(fd int) error { return unix.Fchflags(fd, int(flags)) })
+	}
+	return err
+}
+
 // os_chflags_impl is os.chflags (HAVE_CHFLAGS, HAVE_LCHFLAGS).
 func os_chflags_impl(ts *ThreadState, module Value, path *path_t, flags uint64, follow_symlinks int) Value {
 	var result int
@@ -30,9 +49,7 @@ func os_chflags_impl(ts *ThreadState, module Value, path *path_t, flags uint64, 
 	_save := PyEval_SaveThread(ts)
 	if sb != nil {
 		// orochi: a Write entry (sandbox.go).
-		result = posix_result(ts, sb.WithFile(*path.narrow, follow_symlinks != 0, true, func(fd int) error {
-			return unix.Fchflags(fd, int(flags))
-		}))
+		result = posix_result(ts, sb.Chflags(*path.narrow, uint32(flags), follow_symlinks != 0))
 	} else if follow_symlinks == 0 {
 		result = posix_result(ts, lchflags(*path.narrow, flags))
 	} else {
