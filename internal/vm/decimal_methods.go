@@ -319,6 +319,9 @@ func decAsIntegerRatio(ts *ThreadState, self Value) Value {
 			return NULL
 		}
 		numerator = PyNumber_Multiply(ts, numerator, pow)
+		if numerator.IsNULL() {
+			return NULL
+		}
 		denominator = PyLong_FromInt64(1)
 	} else {
 		ten := PyLong_FromInt64(10)
@@ -332,7 +335,13 @@ func decAsIntegerRatio(ts *ThreadState, self Value) Value {
 			return NULL
 		}
 		numerator = PyNumber_FloorDivide(ts, numerator, g)
+		if numerator.IsNULL() {
+			return NULL
+		}
 		denominator = PyNumber_FloorDivide(ts, denominator, g)
+		if denominator.IsNULL() {
+			return NULL
+		}
 	}
 	return PyTuple_Pack(numerator, denominator)
 }

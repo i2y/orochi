@@ -100,7 +100,11 @@ func long_to_decimal_string_internal(ts *ThreadState, aa Value, p_output *Value,
 	if b == nil {
 		str = strconv.FormatInt(small, 10)
 	} else {
-		str = b.Text(10)
+		w := longWork{ts: ts}
+		str = w.decimal(b)
+		if w.failed {
+			return -1
+		}
 	}
 
 	// calculate exact length of output string
@@ -270,10 +274,11 @@ var _PyLong_DigitValue = [256]uint8{
 }
 
 // digitsValue returns the int whose digits in base are the validated
-// digits and underscores s. orochi: CPython accumulates the digits into
-// its 30-bit digits; here they are parsed by strconv, or by math/big when
-// the value does not fit in an int64.
-func digitsValue(s string, base int) Value {
+// digits and underscores s, or NULL with the exception of a signal handler.
+// orochi: CPython accumulates the digits into its 30-bit digits; here they
+// are parsed by strconv, or by math/big when the value does not fit in an
+// int64.
+func digitsValue(ts *ThreadState, s string, base int) Value {
 	// Up to 18 decimal digits cannot overflow an int64: the common case of
 	// int("12345"), which strconv's general loop makes slow.
 	if base == 10 && len(s) > 0 && len(s) <= 18 {
@@ -298,9 +303,10 @@ func digitsValue(s string, base int) Value {
 			return MakeInt(x)
 		}
 	}
-	z, ok := new(big.Int).SetString(s, base)
-	if !ok {
-		panic("orochi: digitsValue of an invalid string")
+	w := longWork{ts: ts}
+	z := w.parse(s, base)
+	if w.failed {
+		return NULL
 	}
 	return PyLong_FromBig(z)
 }
@@ -339,7 +345,7 @@ func long_from_binary_base(ts *ThreadState, s string, digits int64, base int, re
 		*res = NULL
 		return 0
 	}
-	*res = digitsValue(s, base)
+	*res = digitsValue(ts, s, base)
 	return 0
 }
 
@@ -380,7 +386,7 @@ func long_from_non_binary_base(ts *ThreadState, s string, digits int64, base int
 		*res = NULL
 		return 0
 	}
-	*res = digitsValue(s, base)
+	*res = digitsValue(ts, s, base)
 	return 0
 }
 
