@@ -1103,45 +1103,63 @@ func jumpRegisterState(code *PyCodeObject, frame *_PyInterpreterFrame, liveIn []
 }
 
 // jumpFirstUseSignatures classifies each live register by the operation and
-// read position of its first use after pc. It is a small register analogue
-// of the value kinds of CPython's modeled stack: an iterator is first read
-// by OpForIter, the bound exit of a with by its cleanup Call, an exception
-// by the exception operations, and so on. The scan wraps once for values
-// live around a backward edge.
+// read position of its first use on the paths from pc. It is a small register
+// analogue of the value kinds of CPython's modeled stack: an iterator is first
+// read by OpForIter, the bound exit of a with by its cleanup Call, an exception
+// by the exception operations, and so on. The register compactor gives a
+// register to several values, so the paths end where it is written, and the
+// edges to the handlers count only for a value that no other path reads.
 func jumpFirstUseSignatures(code *PyCodeObject, instrs []bytecode.Instr, pc int, bits []uint64) map[int32]uint32 {
 	view := &bytecode.Code{Instrs: instrs, NRegs: code.coStacksize}
 	sigs := make(map[int32]uint32)
-	n := len(instrs)
-	for step := 1; step <= n; step++ {
-		at := (pc + step) % n
-		reads, _ := bytecode.RegEffects(view, instrs[at])
-		for pos, r := range reads {
-			if r < 0 || !jumpBitSet(bits, int(r)) {
-				continue
-			}
-			if _, ok := sigs[r]; !ok {
-				if pos > 62 {
-					pos = 62
-				}
-				sigs[r] = uint32(instrs[at].Op)<<8 | uint32(pos+1)
-			}
+	for r := code.coNlocalsplus; r < code.coFramesize; r++ {
+		if !jumpBitSet(bits, r) {
+			continue
 		}
-		if len(sigs) == jumpBitCount(bits) {
-			break
+		sig, ok := jumpFirstUse(code, view, pc, int32(r), false)
+		if !ok {
+			sig, ok = jumpFirstUse(code, view, pc, int32(r), true)
+		}
+		if ok {
+			sigs[int32(r)] = sig
 		}
 	}
 	return sigs
 }
 
-func jumpBitCount(bits []uint64) int {
-	n := 0
-	for _, w := range bits {
-		for w != 0 {
-			w &= w - 1
-			n++
+// jumpFirstUse returns the operation and read position of the use of register
+// r that is the fewest instructions after pc, with or without the edges to the
+// exception handlers.
+func jumpFirstUse(code *PyCodeObject, view *bytecode.Code, pc int, r int32, handlers bool) (uint32, bool) {
+	seen := make([]bool, len(view.Instrs))
+	seen[pc] = true
+	queue := []int{pc}
+	for len(queue) != 0 {
+		at := queue[0]
+		queue = queue[1:]
+		reads, writes := bytecode.RegEffects(view, view.Instrs[at])
+		if pos := slices.Index(reads, r); pos >= 0 {
+			return uint32(view.Instrs[at].Op)<<8 | uint32(min(pos, 62)+1), true
+		}
+		var next []int
+		if !slices.Contains(writes, r) {
+			next = jumpNormalSuccessors(view.Instrs, at)
+		}
+		if handlers {
+			for _, h := range code.coExceptiontable {
+				if int(h.Start) <= at && at < int(h.End) && h.Reg != r && !(h.Lasti && h.Reg+1 == r) {
+					next = append(next, int(h.Target))
+				}
+			}
+		}
+		for _, x := range next {
+			if !seen[x] {
+				seen[x] = true
+				queue = append(queue, x)
+			}
 		}
 	}
-	return n
+	return 0, false
 }
 
 // jumpCopyValueCompatible enforces the operand invariants that register

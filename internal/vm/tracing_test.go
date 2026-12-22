@@ -1119,3 +1119,50 @@ sys.settrace(None)
 print(log)
 `)
 }
+
+// A jump out of nested loops with a finally keeps the iterator of the loop that
+// it goes to, whatever its register holds elsewhere in the function.
+func TestTraceJumpOutOfNestedLoopsMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+
+def nested(out):
+    out.append(1)
+    for i in [1, 2]:
+        out.append(3)
+        for j in [1, 2]:
+            out.append(5)
+            try:
+                for k in [1, 2]:
+                    out.append(8)
+            finally:
+                out.append(10)
+        out.append(11)
+    out.append(12)
+
+def run(f, source, target):
+    out = []
+    done = []
+    first = f.__code__.co_firstlineno
+    def trace(frame, event, arg):
+        if frame.f_code is not f.__code__:
+            return None
+        if event == "line" and frame.f_lineno == first + source and not done:
+            done.append(1)
+            try:
+                frame.f_lineno = first + target
+            except ValueError as e:
+                out.append(str(e))
+        return trace
+    sys.settrace(trace)
+    try:
+        f(out)
+    finally:
+        sys.settrace(None)
+    print(source, target, out)
+
+for source in 3, 5, 8, 10:
+    for target in 11, 12:
+        run(nested, source, target)
+`)
+}
