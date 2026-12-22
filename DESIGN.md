@@ -791,6 +791,10 @@ steps:
   that statement, as CPython does: the instructions after the call show that nothing reads its
   result.
 - What is alive at exit is finalized itself, without stand-ins.
+- Young objects are alive in the first collection that finds them, with all they refer to, and
+  that collection sets the size of the heap at the next one. When the live heap has doubled, orochi
+  starts another collection at once (`recollect`), so that dead tasks with much data do not make
+  the heap grow without end.
 The differences that a program sees: the report comes at a collection or at exit; a stand-in has
 another identity, no callbacks, no context, and frames without local variables; and a pending task
 that waits inside a `try` or `with` of the program is reported only at exit, and keeps its memory

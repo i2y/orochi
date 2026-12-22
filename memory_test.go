@@ -248,3 +248,46 @@ def retrieved():
 		t.Fatal(err)
 	}
 }
+
+// TestUnfinishedObjectsHeapGrowth: the heap of a program that drops much data
+// with failed and unfinished tasks and unawaited coroutines stays far below
+// all that it drops, at the GC percent of cmd/orochi. The account of these
+// objects keeps them alive in the first collection that finds them, from
+// which Go computes the heap of the next.
+func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(500))
+	for _, name := range []string{"fails", "waits", "never"} {
+		t.Run(name, func(t *testing.T) {
+			it := startTestInterpreter(t, nil)
+			defer closeTestInterpreter(t, it)
+			runtime.GC()
+			p := startPeakSampler()
+			err := it.Exec(context.Background(), `
+import asyncio, warnings
+warnings.simplefilter("ignore")
+async def fails(data): await asyncio.sleep(0); raise ValueError
+async def waits(data): await asyncio.get_running_loop().create_future()
+class Never:
+    def __init__(self, data): self.data = data; self.coro = self.run()
+    async def run(self): pass
+async def main(name):
+    loop = asyncio.get_running_loop()
+    loop.set_exception_handler(lambda loop, context: None)
+    for i in range(8000):
+        data = bytes(200000)
+        if name == "never": Never(data)
+        else: loop.create_task(globals()[name](data))
+        await asyncio.sleep(0)
+asyncio.run(main("`+name+`"))
+`)
+			peak := p.end()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("the memory peaked at %d MiB", peak>>20)
+			if peak > 1000<<20 {
+				t.Errorf("the memory peaked at %d MiB, of 1600 MB dropped", peak>>20)
+			}
+		})
+	}
+}
