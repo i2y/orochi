@@ -34,6 +34,14 @@ func TestJoin(t *testing.T) {
 		{ListOf(TypeInt), TypeNone, "list[int] | None"},
 		{ListOf(ListOf(TypeInt)), ListOf(ListOf(TypeBool)), "list[list[object]]"},
 		{TupleOf(TypeInt), TupleOf(TypeFloat), "tuple[object, ...]"},
+		{TupleOfItems(TypeInt, TypeStr), TupleOfItems(TypeInt, TypeStr), "tuple[int, str]"},
+		{TupleOfItems(TypeInt, TypeStr), TupleOfItems(TypeInt, TypeNone), "tuple[int, str | None]"},
+		{TupleOfItems(TypeInt, TypeInt), TupleOfItems(TypeInt), "tuple[int, ...]"},
+		{TupleOfItems(TypeInt, TypeStr), TupleOfItems(TypeInt), "tuple[object, ...]"},
+		{TupleOfItems(TypeInt, TypeInt), TupleOf(TypeInt), "tuple[int, ...]"},
+		{TupleOfItems(), TupleOfItems(), "tuple[()]"},
+		{TupleOfItems(), TupleOfItems(TypeFloat), "tuple[float, ...]"},
+		{TupleOfItems(TypeInt, TypeStr), ListOf(TypeInt), "object"},
 		{SetOf(TypeInt), SetOf(TypeStr), "set[object]"},
 		{DictOf(TypeStr, TypeInt), DictOf(TypeStr, TypeFloat), "dict[str, object]"},
 		{DictOf(TypeStr, TypeInt), DictOf(TypeInt, TypeInt), "dict[object, int]"},
@@ -93,5 +101,18 @@ func TestTypeEqual(t *testing.T) {
 		if a.Equal(c) || c.Equal(a) {
 			t.Errorf("%s equals %s", a, c)
 		}
+	}
+	// Tuples of known lengths, and one of any length.
+	tuples := []Type{TupleOfItems(), TupleOfItems(TypeInt), TupleOfItems(TypeInt, TypeInt), TupleOfItems(TypeInt, TypeStr), TupleOf(TypeInt)}
+	for i, x := range tuples {
+		for j, y := range tuples {
+			if x.Equal(y) != (i == j) {
+				t.Errorf("%s equals %s: %t", x, y, x.Equal(y))
+			}
+		}
+	}
+	deep := TupleOfItems(ListOf(ListOf(ListOf(TypeInt))), TypeStr)
+	if want := "tuple[list[list[object]], str]"; deep.String() != want {
+		t.Errorf("a deep tuple is %s, want %s", deep, want)
 	}
 }

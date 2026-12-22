@@ -2,6 +2,7 @@ package aot
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -121,10 +122,16 @@ const (
 	// method fills: the object of the method, or NULL. Only the Call reads
 	// it. Generated code holds its Value, which may be NULL.
 	KindSelf
+	// KindMethod is a method of a builtin type, which LoadMethod loaded from
+	// a value of exactly that type (Type.Name: the type and the method, as in
+	// list.append), with the value in the register after it: the method
+	// descriptor of the type, which nothing can replace. Only the Call reads
+	// it. Generated code holds nothing.
+	KindMethod
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindSelf
+const lastKind = KindMethod
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -151,6 +158,7 @@ var kindNames = [...]string{
 	KindInstance:   "instance",
 	KindOptional:   "optional",
 	KindSelf:       "self slot",
+	KindMethod:     "method",
 }
 
 func (k Kind) String() string {
@@ -197,6 +205,12 @@ func (k Kind) IsItem() bool { return k == KindInt || k == KindFloat || k == Kind
 // type of these, Elem, and for KindDict the type of the keys, Key. Types
 // are compared with Equal, not with ==, which would compare Elem and Key by
 // address (the compiler refuses it).
+//
+// Items are the types of the items of a KindTuple whose length is known, one
+// by one, and Elem is then their join (KindNever for the empty tuple). They
+// are a guess as Elem is: the code tests the length where it relies on it,
+// and each item that it reads. Items is nil for a tuple of any length.
+//
 // For KindFunc in a Program the name is module:qualname, so that functions
 // of one qualname in two modules are different types; for a Report made by
 // Pick it is the qualname alone. For KindModule it is the module name under
@@ -216,11 +230,12 @@ func (k Kind) IsItem() bool { return k == KindInt || k == KindFloat || k == Kind
 // back as the interpreter's list_iterator or tuple_iterator of the same
 // sequence at the same index (aotrt.SetListIter, aotrt.SetTupleIter).
 type Type struct {
-	_    [0]func()
-	Kind Kind
-	Name string
-	Elem *Type
-	Key  *Type
+	_     [0]func()
+	Kind  Kind
+	Name  string
+	Elem  *Type
+	Key   *Type
+	Items []Type
 }
 
 // The data types.
@@ -251,6 +266,16 @@ func ListOf(elem Type) Type      { return typeOf(KindList, &elem, nil) }
 func TupleOf(elem Type) Type     { return typeOf(KindTuple, &elem, nil) }
 func SetOf(elem Type) Type       { return typeOf(KindSet, &elem, nil) }
 func DictOf(key, elem Type) Type { return typeOf(KindDict, &elem, &key) }
+
+// TupleOfItems returns the type of a tuple of as many items as there are
+// types, one for each.
+func TupleOfItems(items ...Type) Type {
+	var elem Type
+	for _, t := range items {
+		elem = Join(elem, t)
+	}
+	return Type{Kind: KindTuple, Elem: &elem, Items: append(make([]Type, 0, len(items)), items...)}.cut(maxTypeDepth)
+}
 
 // InstanceOf returns the type of an instance of the class name of the
 // program.
@@ -284,12 +309,20 @@ func (t Type) cut(n int) Type {
 		k := t.Key.cut(n - 1)
 		t.Key = &k
 	}
+	if t.Items != nil {
+		items := make([]Type, len(t.Items))
+		for i, x := range t.Items {
+			items[i] = x.cut(n - 1)
+		}
+		t.Items = items
+	}
 	return t
 }
 
 // Equal reports whether t and u are one type.
 func (t Type) Equal(u Type) bool {
-	return t.Kind == u.Kind && t.Name == u.Name && equalTypes(t.Elem, u.Elem) && equalTypes(t.Key, u.Key)
+	return t.Kind == u.Kind && t.Name == u.Name && equalTypes(t.Elem, u.Elem) && equalTypes(t.Key, u.Key) &&
+		(t.Items == nil) == (u.Items == nil) && slices.EqualFunc(t.Items, u.Items, Type.Equal)
 }
 
 func equalTypes(t, u *Type) bool {
@@ -300,9 +333,9 @@ func equalTypes(t, u *Type) bool {
 }
 
 // Join returns the type of a value that is a t on some paths and a u on the
-// others: the one type of both, a container of the join of the items, an
-// Optional of a type and None, and any object otherwise. KindNever, no
-// value, adds nothing.
+// others: the one type of both, a container of the join of the items (one by
+// one for two tuples of one known length), an Optional of a type and None,
+// and any object otherwise. KindNever, no value, adds nothing.
 func Join(t, u Type) Type {
 	switch {
 	case t.Kind == KindNever:
@@ -324,6 +357,13 @@ func Join(t, u Type) Type {
 		}
 		return OptionalOf(Join(t, u))
 	case t.Kind == u.Kind && t.Elem != nil && u.Elem != nil:
+		if t.Items != nil && u.Items != nil && len(t.Items) == len(u.Items) {
+			items := make([]Type, len(t.Items))
+			for i := range items {
+				items[i] = Join(t.Items[i], u.Items[i])
+			}
+			return TupleOfItems(items...)
+		}
 		elem := Join(*t.Elem, *u.Elem)
 		if t.Key == nil || u.Key == nil {
 			return typeOf(t.Kind, &elem, nil)
@@ -344,7 +384,7 @@ func (t Type) String() string {
 		return "module " + t.Name
 	case KindBuiltin:
 		return "builtin " + t.Name
-	case KindInstance:
+	case KindInstance, KindMethod:
 		return t.Name
 	}
 	if t.Elem == nil {
@@ -352,7 +392,17 @@ func (t Type) String() string {
 	}
 	switch elem := t.Elem.String(); t.Kind {
 	case KindTuple:
-		return "tuple[" + elem + ", ...]"
+		if t.Items == nil {
+			return "tuple[" + elem + ", ...]"
+		}
+		items := make([]string, len(t.Items))
+		for i, x := range t.Items {
+			items[i] = x.String()
+		}
+		if len(items) == 0 {
+			return "tuple[()]"
+		}
+		return "tuple[" + strings.Join(items, ", ") + "]"
 	case KindDict:
 		return "dict[" + t.Key.String() + ", " + elem + "]"
 	case KindOptional:
