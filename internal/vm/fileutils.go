@@ -1031,7 +1031,7 @@ func libc_fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
 
 // libc_close is close(2): 0, or -1 with errno set.
 func libc_close(ts *ThreadState, fd int) int {
-	if err := unix.Close(fd); err != nil {
+	if err := cancel_close(ts, fd); err != nil {
 		ts.errno = posix_errno(err)
 		return -1
 	}
@@ -1439,10 +1439,14 @@ func libc_write(ts *ThreadState, fd int, buf []byte) int {
 
 // read_intr is libc_read for a read that e interrupts: it waits until fd
 // is readable first (fd_wait_intr), and fails with EINTR when a signal
-// interrupts the wait.
+// interrupts the wait. The cancellation of a Run interrupts the read too,
+// which waits when another thread took the bytes (cancel_read).
 func read_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
 	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLIN) < 0 {
 		return -1
+	}
+	if len(buf) > 0 && cancel_blocks(e, fd) {
+		return cancel_read(ts, e, fd, buf)
 	}
 	return libc_read(ts, fd, buf)
 }
@@ -1450,11 +1454,15 @@ func read_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
 // write_intr is libc_write for a write that e interrupts: it waits until
 // fd is writable first (fd_wait_intr), and fails with EINTR when a signal
 // interrupts the wait. A write that the kernel has begun is not
-// interrupted: one larger than the room of a pipe or a socket blocks there
-// until it is done.
+// interrupted by a signal: one larger than the room of a pipe or a socket
+// blocks there until it is done. The cancellation of a Run interrupts it
+// (cancel_write).
 func write_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
 	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
 		return -1
+	}
+	if len(buf) > 0 && cancel_blocks(e, fd) {
+		return cancel_write(ts, e, fd, buf)
 	}
 	return libc_write(ts, fd, buf)
 }

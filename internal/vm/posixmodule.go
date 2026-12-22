@@ -2875,7 +2875,7 @@ func waitpid_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, op
 // resource usage of the child in *rusage (nil for none), for wait, wait3
 // and wait4 (posixmodule_exec_unix.go).
 func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, options int, rusage *unix.Rusage) int {
-	if !e.none() && options&unix.WNOHANG == 0 {
+	for !e.none() && options&unix.WNOHANG == 0 {
 		idtype, id := waitid_P_PID, pid
 		switch {
 		case pid == -1:
@@ -2905,6 +2905,15 @@ func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, opti
 			case <-ev:
 				ev = e.event()
 			}
+		}
+		if e.cancel == nil {
+			break
+		}
+		// Another thread may have reaped the child, and this call would
+		// wait for the next one in the kernel, where the cancellation does
+		// not reach it.
+		if n, err := unix.Wait4(pid, status, options|unix.WNOHANG, rusage); n != 0 || err != nil {
+			return posix_result_n[int](ts)(n, err)
 		}
 	}
 	return posix_result_n[int](ts)(unix.Wait4(pid, status, options, rusage))
@@ -3133,7 +3142,16 @@ func os_close_impl(ts *ThreadState, module Value, fd int) Value {
 	 * for more details.
 	 */
 	_save := PyEval_SaveThread(ts)
-	res = sandboxClose(ts, fd) // orochi: close (sandbox_fds.go)
+	if ts.interp.sandbox != nil {
+		// orochi: through the table of descriptors, which the number
+		// leaves first (sandbox_fds.go).
+		res = sandboxFdClose(ts, fd)
+	} else if runtime_owns_fd(fd) {
+		sandboxSetBadFd(ts) // orochi: not open (runtime_fds.go)
+		res = -1
+	} else {
+		res = posix_result(ts, cancel_close(ts, fd))
+	}
 	PyEval_RestoreThread(_save)
 	if res < 0 {
 		return posix_error(ts)
@@ -3150,9 +3168,15 @@ func os_closerange_impl(ts *ThreadState, module Value, fd_low int, fd_high int) 
 		for _, fd := range sb.fds.inRange(fd_low, fd_high-1) {
 			sb.fds.close(fd)
 		}
+	} else if ts.cancel != nil {
+		// orochi: but for the Go runtime's (runtime_fds.go). One of them may
+		// be a socket whose close waits (cancel_close).
+		cancel_call(ts, cancel_wait_detached(ts), func() bool {
+			runtime_closerange(fd_low, fd_high-1, _Py_closerange)
+			return true
+		})
 	} else {
-		// orochi: but for the Go runtime's (runtime_fds.go).
-		runtime_closerange(fd_low, fd_high-1, _Py_closerange)
+		runtime_closerange(fd_low, fd_high-1, _Py_closerange) // orochi
 	}
 	PyEval_RestoreThread(_save)
 	return Py_None
@@ -3198,6 +3222,12 @@ func os_dup2_impl(ts *ThreadState, module Value, fd int, fd2 int, inheritable in
 		sandboxSetBadFd(ts)
 		posix_error(ts)
 		return -1
+	}
+
+	if ts.cancel != nil && close_lingers(fd2) {
+		// orochi: dup2 closes fd2, and nothing interrupts the wait of the
+		// close (cancel_close): the kernel sends what is left by itself.
+		_ = unix.SetsockoptLinger(fd2, unix.SOL_SOCKET, unix.SO_LINGER, &unix.Linger{})
 	}
 
 	/* dup2() can fail with EINTR if the target FD is already open, because it

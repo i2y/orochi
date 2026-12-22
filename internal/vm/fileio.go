@@ -138,7 +138,7 @@ func internal_close(ts *ThreadState, self *fileio) int {
 		} else if runtime_owns_fd(fd) {
 			e = unix.EBADF // orochi: not open (runtime_fds.go)
 		} else {
-			e = unix.Close(fd)
+			e = cancel_close(ts, fd)
 		}
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 		if e != nil {

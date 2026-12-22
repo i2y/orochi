@@ -279,7 +279,15 @@ func sbOpenat(dirfd int, name string, flags int, mode uint32) (int, error) {
 }
 
 // sbCloseFd closes fd (the table of descriptors, sandbox_fds.go).
-func sbCloseFd(fd int) error { return unix.Close(fd) }
+// A close that waits (close_lingers) goes on by itself: the last operation
+// that held the descriptor may close it, on any thread.
+func sbCloseFd(fd int) error {
+	if close_lingers(fd) {
+		go unix.Close(fd)
+		return nil
+	}
+	return unix.Close(fd)
+}
 
 // sbValidFd checks that fd, a descriptor that the host grants, is open.
 func sbValidFd(fd int) error {

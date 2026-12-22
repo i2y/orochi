@@ -857,7 +857,7 @@ type waitid_siginfo struct {
 // WNOWAIT for a child of id to change state, then waitid takes the change
 // at once. It returns 0 with *si filled, or -1 with ts.errno set.
 func waitid_intr(ts *ThreadState, e eintr, idtype int, id uint32, si *waitid_siginfo, options int) int {
-	if !e.none() && options&unix.WNOHANG == 0 {
+	for !e.none() && options&unix.WNOHANG == 0 {
 		done := waitid_start(waitid_key{idtype, int(id), options | unix.WNOWAIT})
 		ev := e.event()
 		for waiting := true; waiting; {
@@ -871,6 +871,17 @@ func waitid_intr(ts *ThreadState, e eintr, idtype int, id uint32, si *waitid_sig
 			case <-ev:
 				ev = e.event()
 			}
+		}
+		if e.cancel == nil {
+			break
+		}
+		// As in wait4_intr: another thread may have reaped the child.
+		if errno := waitid_fill(idtype, id, si, options|unix.WNOHANG); errno != 0 {
+			ts.errno = errno
+			return -1
+		}
+		if si.si_pid != 0 {
+			return 0
 		}
 	}
 	if errno := waitid_fill(idtype, id, si, options); errno != 0 {
