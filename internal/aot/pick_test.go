@@ -190,6 +190,14 @@ func checkTyped(t *testing.T, f *Function) {
 	if f.Return.Kind != KindNever && !f.Return.Kind.IsData() {
 		t.Errorf("%s: return type %s", f.QualName, f.Return)
 	}
+	// The temporaries that have the value of a local while a comprehension
+	// binds it, NULL when the local has none.
+	saved := map[int32]bool{}
+	for pc := range f.Instrs {
+		for _, r := range f.Instrs[pc].info.MayNull {
+			saved[r] = true
+		}
+	}
 	for pc, in := range co.Instrs {
 		ti := &f.Instrs[pc]
 		if !ti.Reachable {
@@ -216,10 +224,10 @@ func checkTyped(t *testing.T, f *Function) {
 				if s.Binding != Set && !slices.Equal(ti.Stops, []StopKind{StopUnbound}) {
 					t.Errorf("%s: %d CheckFast of a %s local without StopUnbound", f.QualName, pc, s.Binding)
 				}
-			} else if s.Binding != Set || s.Type.Kind == KindNever {
+			} else if (s.Binding != Set || s.Type.Kind == KindNever) && !slices.Contains(ti.info.MayNull, in.A) {
 				t.Errorf("%s: %d %s reads r%d: %s %s", f.QualName, pc, in.Op, r, s.Binding, s.Type)
 			}
-			if int(r) < nlocal && !sameLocal(s.Type, f.Locals[r]) {
+			if int(r) < nlocal && s.Binding != Unset && !sameLocal(s.Type, f.Locals[r]) {
 				t.Errorf("%s: %d reads local %s as %s, its type is %s", f.QualName, pc, co.LocalsPlusNames[r], s.Type, f.Locals[r])
 			}
 		}
@@ -230,7 +238,7 @@ func checkTyped(t *testing.T, f *Function) {
 		}
 		if len(ti.Stops) > 0 {
 			for _, r := range append(append([]int32(nil), ti.Live...), ti.LiveAfter...) {
-				if ti.In[r].Binding != Set {
+				if ti.In[r].Binding != Set && !saved[r] {
 					t.Errorf("%s: %d: live temporary r%d at a stop is %s", f.QualName, pc, r, ti.In[r].Binding)
 				}
 			}
@@ -1174,10 +1182,6 @@ func TestRejected(t *testing.T) {
 		{"generator", "def f(n: int) -> int:\n    yield n\n", "f", ReasonGenerator, 1},
 		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
 		{"await", "async def f(n: int) -> int:\n    await n\n    return n\n", "f", ReasonAsync, 1},
-		{"list-comprehension", "def f(n: int) -> int:\n    k = 0\n    xs = [i for i in range(n)]\n    return n\n", "f", ReasonUnboundRead, 3},
-		{"star-list-comprehension", "def f(xs: list[int]) -> int:\n    k = 0\n    for x in [*[y] for y in xs]:\n        k += x\n    return k\n", "f", ReasonUnboundRead, 3},
-		{"star-set-comprehension", "def f(n: int) -> int:\n    xs = {*(i, n) for i in range(n)}\n    return n\n", "f", ReasonUnboundRead, 2},
-		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonUnboundRead, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
 		{"class-call", "class K:\n    def __new__(cls): return 1\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonNew, 4},
@@ -1363,6 +1367,7 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpBuildList:          "def f(x: float, y: float):\n    return [x, y]\n",
 	bytecode.OpDeleteItem:         "def f(xs: list[int]):\n    del xs[0]\n",
 	bytecode.OpListAppend:         "def f(xs: list[int], i: int):\n    return [*xs, i]\n",
+	bytecode.OpMapAdd:             "def f(n: int):\n    return {i: n for i in range(n)}\n",
 	bytecode.OpSetAdd:             "def f(xs: list[int], i: int):\n    return {*xs, i}\n",
 	bytecode.OpStoreSlice:         "def f(xs: list[int], i: int):\n    xs[:i] = xs\n",
 	bytecode.OpBuildMap:           "def f(a: int, b: int):\n    return {a: b}\n",

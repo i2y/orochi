@@ -202,7 +202,7 @@ func (fg *funcGen) afterCall(pc, A int, res Kind, c string) {
 func (fg *funcGen) liveAfter(pc int) string {
 	var live bytes.Buffer
 	for _, r := range fg.fn.Instrs[pc].LiveAfter {
-		fg.setReg(&live, pc, int(r), fg.slot(pc, int(r)).Type)
+		fg.setTemp(&live, pc, int(r))
 	}
 	return live.String()
 }

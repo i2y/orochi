@@ -33,7 +33,7 @@ var coreRules = []rule{
 	{ops(bytecode.OpNop), inferNop, emitNop},
 	{ops(bytecode.OpMove), inferMove, emitMove},
 	{constOps, inferConst, emitConst},
-	{ops(bytecode.OpLoadNull), inferLoadNull, emitNop},
+	{ops(bytecode.OpLoadNull), inferLoadNull, emitLoadNull},
 	{ops(bytecode.OpCheckFast), inferCheckFast, emitCheckFast},
 	{ops(bytecode.OpLoadGlobal), inferLoadGlobal, emitLoadGlobal},
 	{ops(bytecode.OpLoadName), inferLoadName, nil},
@@ -59,6 +59,9 @@ var coreRules = []rule{
 func inferNop(st *state, pc int, in bytecode.Instr) (opInfo, bool) { return opInfo{}, true }
 
 func inferMove(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if info, ok := st.moveNull(in); ok {
+		return info, true
+	}
 	info := opInfo{Writes: []regType{{in.A, st.typ(in.B)}}}
 	if v := st.in[in.B]; v.unbound {
 		info.MayNull = []int32{in.A}
@@ -104,7 +107,6 @@ func inferConst(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 
 func inferLoadNull(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if st.isLocal(in.A) {
-		st.not(ReasonUnsupportedOp, "clears %s (an inlined comprehension)", st.a.regName(in.A))
 		return opInfo{Writes: []regType{{in.A, Type{}}}, MayNull: []int32{in.A}}, true
 	}
 	return opInfo{Writes: []regType{{in.A, Type{Kind: KindNull}}}}, true

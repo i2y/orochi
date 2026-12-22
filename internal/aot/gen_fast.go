@@ -176,7 +176,7 @@ func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32,
 	}
 	fg.writeLocals(&regs, pc, fg.dirty[pc])
 	for _, r := range temps {
-		fg.setReg(&regs, pc, int(r), fg.slot(pc, int(r)).Type)
+		fg.setTemp(&regs, pc, int(r))
 	}
 	rec := fmt.Sprintf("aotrt.%s(ts, &%s, %d)", method, fg.gf.funcVar(), pc)
 	if regs.Len() == 0 {

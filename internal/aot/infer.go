@@ -111,6 +111,9 @@ func (v aval) single() (Type, bool) {
 	return v.typ, true
 }
 
+// null reports whether v is NULL on every path.
+func (v aval) null() bool { return v.unbound && v.alts == nil && v.typ.Kind == KindNever }
+
 func (v aval) describe() string {
 	var parts []string
 	for _, t := range v.types() {
@@ -599,7 +602,7 @@ func (a *analysis) check() *result {
 		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 {
 			for _, regs := range [][]int32{ti.Live, ti.LiveAfter} {
 				for _, r := range regs {
-					if _, ok := in[r].single(); !ok {
+					if s := slotOf(in[r]); s.Binding == Unset && !in[r].null() {
 						reject(a.reject(pc, ReasonWriteBack, "the live temporary r%d holds %s where the code may stop", r, in[r].describe()))
 					}
 				}

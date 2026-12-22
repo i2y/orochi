@@ -580,6 +580,9 @@ type funcGen struct {
 	dirty  [][]bool // per instruction: the locals whose variables may differ from the frame
 	labels map[int]bool
 	flags  []bool // per local: it has a bound flag
+	// per local: a comprehension clears it, so that the frame can have an old
+	// value of it
+	cleared []bool
 	// entersFast says that the code has a frame and checks its closure: it calls
 	// frameless functions, or asks views about functions and classes.
 	entersFast bool
@@ -705,7 +708,12 @@ func (fg *funcGen) localName(r int) string {
 }
 
 // flagName is the bound flag of local r.
-func (fg *funcGen) flagName(r int) string { return fg.localName(r) + "ok" }
+func (fg *funcGen) flagName(r int) string {
+	if r >= fg.nloc {
+		return fmt.Sprintf("t%dok", r)
+	}
+	return fg.localName(r) + "ok"
+}
 
 // tempName is the variable of temporary r holding a value of kind k, with
 // the suffix part for the kinds of several variables (layouts).
@@ -918,8 +926,8 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 	fmt.Fprintf(w, "%s, %s)\n", l.set, strings.Join(append([]string{strconv.Itoa(r)}, vars()...), ", "))
 }
 
-// writeLocals writes the code that writes the locals of dirty that are
-// bound before instruction q.
+// writeLocals writes the code that writes the locals of dirty, as they are
+// before instruction q. The frame has NULL for one that was never bound.
 func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 	for r := 0; r < fg.nloc; r++ {
 		t := fg.fn.Locals[r]
@@ -932,7 +940,14 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 		case MaybeSet:
 			fmt.Fprintf(w, "if %s {\n", fg.use(fg.flagName(r), "bool"))
 			fg.setReg(w, q, r, t)
+			if fg.cleared[r] && fg.framed() {
+				fmt.Fprintf(w, "} else {\naotrt.SetNull(f, %d)\n", r)
+			}
 			w.WriteString("}\n")
+		default:
+			if fg.framed() {
+				fmt.Fprintf(w, "aotrt.SetNull(f, %d)\n", r)
+			}
 		}
 	}
 }
@@ -943,7 +958,7 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 func (fg *funcGen) writeState(w *bytes.Buffer, q int) {
 	fg.writeLocals(w, q, fg.dirty[q])
 	for _, r := range fg.fn.Instrs[q].Live {
-		fg.setReg(w, q, int(r), fg.slot(q, int(r)).Type)
+		fg.setTemp(w, q, int(r))
 	}
 }
 
@@ -975,7 +990,7 @@ func (fg *funcGen) afterAt(pc, at int) string {
 func (fg *funcGen) raised(pc int) string {
 	var w bytes.Buffer
 	for _, r := range fg.fn.Instrs[pc].LiveRaised {
-		fg.setReg(&w, pc, int(r), fg.slot(pc, int(r)).Type)
+		fg.setTemp(&w, pc, int(r))
 	}
 	return w.String() + "return " + fg.unwind(pc)
 }
@@ -1061,6 +1076,9 @@ func (fg *funcGen) generate() error {
 	}
 	for i := range fn.Params {
 		fg.params[fg.localName(i)] = true
+		if fg.flags[i] {
+			fmt.Fprintf(&fg.head, "%s = true\n", fg.declare(fg.flagName(i), "bool"))
+		}
 	}
 	// The function's entry: the check of the eval breaker of RESUME, whose
 	// work the interpreter does before it steps over the NOP that stands
@@ -1160,14 +1178,19 @@ func (fg *funcGen) analyze() error {
 		}
 	}
 	// Bound flags: a local that is maybe set where the code is.
-	fg.flags = make([]bool, fg.nloc)
+	fg.flags, fg.cleared = make([]bool, fg.nloc), make([]bool, fg.nloc)
 	for pc := 0; pc < n; pc++ {
 		if !fg.reach[pc] {
 			continue
 		}
-		for r := len(fn.Params); r < fg.nloc; r++ {
+		for r := range fg.nloc {
 			if fn.Instrs[pc].In[r].Binding == MaybeSet {
 				fg.flags[r] = true
+			}
+		}
+		for _, r := range fn.Instrs[pc].info.MayNull {
+			if int(r) < fg.nloc {
+				fg.cleared[r] = true
 			}
 		}
 	}
@@ -1431,7 +1454,7 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 	fmt.Fprintf(&fg.tail, "g%d:\n", pc)
 	for _, r := range fg.liveTemps(pc + 1) {
 		if !slices.ContainsFunc(op.Results, func(res regValue) bool { return res.Reg == r }) {
-			fg.setReg(&fg.tail, pc, r, fg.slot(pc, r).Type)
+			fg.setTemp(&fg.tail, pc, r)
 		}
 	}
 	for _, res := range op.Results {

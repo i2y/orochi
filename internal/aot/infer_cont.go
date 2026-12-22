@@ -26,7 +26,7 @@ var containerRules = []rule{
 	{ops(bytecode.OpGetItem), inferGetItem, emitGetItem},
 	{ops(bytecode.OpStoreItem), inferStoreItem, emitStoreItem},
 	{ops(bytecode.OpDeleteItem), inferDeleteItem, emitDeleteItem},
-	{ops(bytecode.OpListAppend, bytecode.OpSetAdd), inferAppend, emitAppend},
+	{ops(bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd), inferAppend, emitAppend},
 	{ops(bytecode.OpBinarySlice), inferSlice, emitSlice},
 	{ops(bytecode.OpStoreSlice), inferStoreSlice, emitStoreSlice},
 	{ops(bytecode.OpUnpackSequence), inferUnpack, emitUnpack},

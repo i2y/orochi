@@ -16,11 +16,6 @@ import (
 
 func emitNop(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error { return nil }
 
-func emitMove(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	fg.move(pc, int(in.A), int(in.B))
-	return nil
-}
-
 func emitConst(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	c, ok := loadedConst(fg.co, in)
 	if !ok {
