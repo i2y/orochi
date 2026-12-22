@@ -1255,6 +1255,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 	if (breaker & _PY_FRAME_SWEEP_BIT) != 0 {
 		_Py_unset_eval_breaker_bit(tstate, _PY_FRAME_SWEEP_BIT)
 		python_sweep_thread_frames(tstate)
+		tstate.interp.fin.passTables()
 	}
 
 	/* GC scheduled to run */

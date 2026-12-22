@@ -82,6 +82,7 @@ import (
 	"cmp"
 	"math"
 	"runtime"
+	"runtime/metrics"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -207,7 +208,9 @@ type finalizerState struct {
 	// registry holds a weak pointer to each object that has a finalizer,
 	// oldest first. Dead entries are dropped when it grows.
 	registry []finEntry
-	nextSeq  uint64
+	// registryPass says when to drop its entries of freed objects.
+	registryPass tablePass
+	nextSeq      uint64
 	// stdioSeq is the last sequence number made before the standard
 	// streams were made: finalizeLiveObjects leaves what has a number up
 	// to it for after the modules are gone.
@@ -234,8 +237,67 @@ type finalizerState struct {
 // weak; entries of freed objects are dropped as the set grows).
 type objectSet struct {
 	sync.Mutex
-	set     map[weak.Pointer[Object]]struct{}
-	pruneAt int
+	set map[weak.Pointer[Object]]struct{}
+	// pass says when to drop the entries of freed objects.
+	pass tablePass
+}
+
+// tablePass says when to look through a table of weak pointers for the freed
+// objects. weak.Pointer.Value marks the object while a collection marks, so a
+// pass at that time keeps all the garbage of the table alive, with what it refers
+// to, until the next collection. So the table is looked through right after a
+// collection (afterCycle), when it has twice the entries that the last pass left,
+// and then not before the next one has ended. It holds at most those and the
+// entries made between two collections. The table of a program that comes to no
+// safe point after a collection is looked through when an entry is added (full).
+type tablePass struct {
+	at int
+	// cycles is the number of collections that had ended at the last look.
+	cycles uint64
+	// check is the length from which full reads the number of collections.
+	check int
+}
+
+// afterCycle reports whether to look through a table of n entries, of least
+// or more, when cycles collections have ended.
+func (p *tablePass) afterCycle(n, least int, cycles uint64) bool {
+	if cycles == p.cycles {
+		return false
+	}
+	p.cycles = cycles
+	return n >= max(p.at, least)
+}
+
+// full is afterCycle for a table that gets one more entry.
+func (p *tablePass) full(n, least int) bool {
+	if n < max(p.at, p.check, least) {
+		return false
+	}
+	p.check = 2 * n
+	return p.afterCycle(n, least, gcCycles())
+}
+
+// done notes that a pass has left n entries.
+func (p *tablePass) done(n int) { p.at, p.check = 2*n, 0 }
+
+// gcCycles returns the number of Go's collections that have ended.
+func gcCycles() uint64 {
+	sample := []metrics.Sample{{Name: "/gc/cycles/total:gc-cycles"}}
+	metrics.Read(sample)
+	if sample[0].Value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+	return sample[0].Value.Uint64()
+}
+
+// prune drops the entries of freed objects. The caller holds f's mutex.
+func (f *objectSet) prune() {
+	for wp := range f.set {
+		if wp.Value() == nil {
+			delete(f.set, wp)
+		}
+	}
+	f.pass.done(len(f.set))
 }
 
 // add puts obj in the set.
@@ -243,15 +305,9 @@ func (f *objectSet) add(obj Value) {
 	f.Lock()
 	if f.set == nil {
 		f.set = make(map[weak.Pointer[Object]]struct{})
-		f.pruneAt = 1024
 	}
-	if len(f.set) >= f.pruneAt {
-		for wp := range f.set {
-			if wp.Value() == nil {
-				delete(f.set, wp)
-			}
-		}
-		f.pruneAt = max(1024, 2*len(f.set))
+	if f.pass.full(len(f.set), 1024) {
+		f.prune()
 	}
 	f.set[weak.Make(obj.O)] = struct{}{}
 	f.Unlock()
@@ -411,7 +467,7 @@ func genFinishedForFinalizer(o *Object) bool {
 // interpreter's exit, if it is then alive.
 func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer bool) {
 	fs := &ts.interp.fin
-	if len(fs.registry) == cap(fs.registry) && len(fs.registry) >= 64 {
+	if len(fs.registry) == cap(fs.registry) && fs.registryPass.full(len(fs.registry), 64) {
 		fs.compactRegistry()
 	}
 	fs.nextSeq++
@@ -456,6 +512,23 @@ func (fs *finalizerState) armedExcept(held []*Object) bool {
 	return false
 }
 
+// passTables looks through the tables of weak pointers that have grown, once
+// after each collection of Go's: when a thread sweeps the frames or runs the
+// finalizers that it queued, whichever comes first.
+func (fs *finalizerState) passTables() {
+	cycles := gcCycles()
+	if fs.registryPass.afterCycle(len(fs.registry), 64, cycles) {
+		fs.compactRegistry()
+	}
+	for _, f := range []*objectSet{&finalizedObjects, &releasedObjects} {
+		f.Lock()
+		if f.pass.afterCycle(len(f.set), 1024, cycles) {
+			f.prune()
+		}
+		f.Unlock()
+	}
+}
+
 // compactRegistry drops the entries of freed and queued objects.
 func (fs *finalizerState) compactRegistry() {
 	live := fs.registry[:0]
@@ -466,6 +539,7 @@ func (fs *finalizerState) compactRegistry() {
 	}
 	clear(fs.registry[len(live):])
 	fs.registry = live
+	fs.registryPass.done(len(live))
 }
 
 // finalizerEnqueue is what the Go finalizer of an object does: it runs on a
@@ -541,6 +615,7 @@ func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	}
 	fs.running = true
 	fs.mu.Unlock()
+	fs.passTables()
 	defer func() {
 		fs.mu.Lock()
 		fs.running = false
