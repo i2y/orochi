@@ -36,6 +36,8 @@ var objectForms = []formTest{
 		[]string{"LoadMethod(B) -> method B.f, B", "Call(method B.f, B) -> int"}, "int"},
 	{"method-with-overrides", "class A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return 2.5\nclass C(A):\n    def f(self, x): return 'a'\ndef f(a: A):\n    return a.f()\n", "f",
 		[]string{"LoadMethod(A) -> method A.f, A", "Call(method A.f, A) -> object"}, "object"},
+	{"method-of-a-common-base", "class A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return 2\nclass C(B):\n    pass\nclass D(A):\n    def f(self): return 3\ndef f():\n    n = 0\n    for x in [C(), D()]:\n        n += x.f()\n    return n\n", "f",
+		[]string{"Call(class C, NULL) -> C", "Call(class D, NULL) -> D", "BuildTuple(C, D) -> tuple[C, D]", "GetIter(tuple[C, D]) -> tuple iterator[A]", "ForIter(tuple iterator[A]) -> A", "LoadMethod(A) -> method A.f, A", "Call(method A.f, A) -> int"}, "int"},
 	{"method-with-one-type", "class A:\n    def f(self): raise NotImplementedError\nclass B(A):\n    def f(self): return 2\nclass C(A):\n    def f(self): return 3\ndef f(a: A):\n    return a.f()\n", "f",
 		[]string{"LoadMethod(A) -> method A.f, A", "Call(method A.f, A) -> int"}, "int"},
 	{"method-with-many-overrides", "class A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return 1\nclass C(A):\n    def f(self): return 1\nclass D(A):\n    def f(self): return 1\nclass E(A):\n    def f(self): return 1\ndef f(a: A):\n    return a.f()\n", "f",

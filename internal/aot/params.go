@@ -68,6 +68,7 @@ func (c *candidate) begin() {
 	if c.open == nil {
 		return
 	}
+	c.found = make([]Type, len(c.open))
 	c.params = slices.Clone(c.params)
 	for i, open := range c.open {
 		if open {
@@ -102,7 +103,7 @@ func (p *picker) learn(c *candidate, args []Type) {
 			continue
 		}
 		if c.settled != nil && c.settled[i] {
-			c.seed[i] = Join(c.seed[i], t)
+			c.found[i] = Join(c.found[i], t)
 			continue
 		}
 		if t := Join(c.params[i], t); !t.Equal(c.params[i]) {
@@ -152,9 +153,13 @@ func (p *picker) settle(uncalled bool) bool {
 func (c *candidate) late() bool {
 	late := false
 	for i, settled := range c.settled {
-		if settled && c.open[i] && c.params[i].Kind == KindObject && c.seed[i].Kind != KindNever && c.seed[i].Kind != KindObject && c.seed[i].Kind != KindNone {
+		if !settled || !c.open[i] {
+			continue
+		}
+		if t := c.found[i]; c.params[i].Kind == KindObject && t.Kind != KindNever && t.Kind != KindObject && t.Kind != KindNone {
 			late = true
 		}
+		c.seed[i] = Join(c.seed[i], c.found[i])
 	}
 	return late
 }
@@ -191,6 +196,7 @@ func betterType(t, def Type) bool {
 // analyses found with the other types is of no use then.
 func (c *candidate) setParams(step guessStep, params []Type) {
 	c.step, c.params = step, params
+	c.trial = step == guessWide || step == guessLost
 }
 
 // called says that a call in code that may compile has arguments of the types
@@ -204,7 +210,7 @@ func (a *analysis) called(c *candidate, args []Type) {
 		p.learn(c, bare)
 		return
 	}
-	if a.quiet || c.step != guessOpen && c.step != guessWide {
+	if p := a.mod.picker; a.quiet || p != nil && p.trial || c.step != guessOpen && c.step != guessWide {
 		return // quiet: the types can still grow
 	}
 	for i, t := range args {
@@ -271,29 +277,44 @@ func (c *candidate) retry() bool {
 // changeGuesses changes the guesses that the judged defs show to be wrong, and
 // reports whether there are any: first for the calls, whose arguments are what
 // they are, then for the defs that do not compile. One that is rejected only
-// for a function that it calls waits until that has no other types to try.
+// for a function that it calls keeps its own: other types are of no use there.
+//
+// After a change, one fixed point shows whether the defs compile with the
+// other types. It shows nothing else: these say less than the guesses, so what
+// followed from them for the other functions would be worse than what is
+// known of the program. If a def does not compile, its guesses count again.
 func changeGuesses(units []*pickUnit) bool {
-	var wrong, byCallee []*candidate
+	trial := false
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			if !c.trial {
+				continue
+			}
+			trial, c.trial = true, false
+			if c.byCallee || c.res == nil || c.res.err != nil {
+				c.retry()
+			}
+		}
+	}
+	if trial {
+		return true
+	}
+	var wrong []*candidate
 	changed := false
 	for _, unit := range units {
 		for _, c := range unit.cands {
 			changed = c.late() || changed
 			changed = c.widen() || changed
-			switch {
-			case c.byCallee:
-				byCallee = append(byCallee, c)
-			case c.res != nil && c.res.err != nil && !c.res.construct:
+			if !c.byCallee && c.res != nil && c.res.err != nil && !c.res.construct {
 				wrong = append(wrong, c)
 			}
 		}
 	}
-	for _, list := range [][]*candidate{wrong, byCallee} {
-		if changed {
-			return true
-		}
-		for _, c := range list {
-			changed = c.retry() || changed
-		}
+	if changed {
+		return true
+	}
+	for _, c := range wrong {
+		changed = c.retry() || changed
 	}
 	return changed
 }

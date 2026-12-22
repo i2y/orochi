@@ -278,6 +278,10 @@ type Type struct {
 	// site is where the code made the container (sites.go), or nil. It says
 	// nothing of the type: Equal does not look at it.
 	site *site
+	// class is the class that Name names, for a KindInstance: Join finds the
+	// base that two classes have in common by it. It is nil for a type that
+	// was made of the name alone (InstanceOf).
+	class *class
 }
 
 // The data types.
@@ -382,8 +386,9 @@ func equalTypes(t, u *Type) bool {
 
 // Join returns the type of a value that is a t on some paths and a u on the
 // others: the one type of both, a container of the join of the items (one by
-// one for two tuples of one known length), an Optional of a type and None,
-// and any object otherwise. KindNever, no value, adds nothing.
+// one for two tuples of one known length), an instance of the nearest class
+// that two classes derive from, an Optional of a type and None, and any object
+// otherwise. KindNever, no value, adds nothing.
 func Join(t, u Type) Type {
 	switch {
 	case t.Kind == KindNever:
@@ -406,6 +411,10 @@ func Join(t, u Type) Type {
 			u = *u.Elem
 		}
 		return OptionalOf(Join(t, u))
+	case t.Kind == KindInstance && u.Kind == KindInstance:
+		if c := commonBase(t.class, u.class); c != nil {
+			return c.instance()
+		}
 	case t.Kind == u.Kind && t.Elem != nil && u.Elem != nil:
 		if t.Items != nil && u.Items != nil && len(t.Items) == len(u.Items) {
 			items := make([]Type, len(t.Items))

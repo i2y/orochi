@@ -398,7 +398,7 @@ func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []s
 			return st.refuse(ReasonNew, "a call of the class %s, whose __init__ is no def", c.key)
 		}
 	}
-	call := &Call{Kind: CallNew, Name: c.key, Args: args, Keywords: len(kwnames), Result: InstanceOf(c.key)}
+	call := &Call{Kind: CallNew, Name: c.key, Args: args, Keywords: len(kwnames), Result: c.instance()}
 	if init == nil {
 		if len(args) > 0 {
 			return st.refuse(ReasonCallArgs, "calls %s, which has no __init__, with arguments", c.key)
@@ -408,7 +408,7 @@ func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []s
 		return info, true
 	}
 	call.ref = c.ref(init)
-	b := st.bind(call.ref.key, call.ref, append([]Type{InstanceOf(c.key)}, args...), kwnames)
+	b := st.bind(call.ref.key, call.ref, append([]Type{c.instance()}, args...), kwnames)
 	switch {
 	case b.later:
 		return laterCall(in), true

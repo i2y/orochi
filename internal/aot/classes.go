@@ -383,5 +383,8 @@ func (c *class) typ() (Type, bool) {
 			return DictOf(TypeStr, TypeObject), true
 		}
 	}
-	return InstanceOf(c.key), true
+	return c.instance(), true
 }
+
+// instance returns the type of an instance of the class.
+func (c *class) instance() Type { return Type{Kind: KindInstance, Name: c.key, class: c} }

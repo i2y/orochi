@@ -141,6 +141,9 @@ func (mi *moduleInfo) paramType(d *defInfo, i int) Type {
 	case p.kind == paramKwargs:
 		return DictOf(TypeStr, t)
 	case p.annotation == nil && i == 0 && p.kind != paramKwOnly && d.class != "" && !d.takesClass():
+		if c := mi.scope.classes[d.class]; c != nil {
+			return c.instance()
+		}
 		return InstanceOf(functionKey(mi.file, d.class))
 	}
 	return t

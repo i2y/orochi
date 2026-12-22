@@ -20,6 +20,8 @@ type picker struct {
 	users map[any][]*candidate
 	// running says that the types still grow.
 	running bool
+	// trial says that this fixed point is a trial (changeGuesses).
+	trial bool
 }
 
 // uses says that the analysis read the fact what, a pointer that names it:
@@ -57,7 +59,11 @@ func (p *picker) push(c *candidate) {
 // only grows, and what followed from the types before would stay. Each
 // candidate changes a few times at most (guessStep), so this ends.
 func analyzePickUnits(units []*pickUnit) {
-	classes := linkClasses(units)
+	analyzeLinked(units, linkClasses(units))
+}
+
+// analyzeLinked is analyzePickUnits for units whose classes are linked.
+func analyzeLinked(units []*pickUnit, classes *classTable) {
 	inferParams(units)
 	for {
 		fixedPoint(units, classes)
@@ -78,6 +84,7 @@ func fixedPoint(units []*pickUnit, classes *classTable) {
 		for _, c := range unit.cands {
 			c.ret, c.handled, c.retHandled, c.facts = Type{}, Type{}, false, nil
 			c.begin()
+			p.trial = p.trial || c.trial
 			p.push(c)
 		}
 	}
