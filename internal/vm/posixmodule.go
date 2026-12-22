@@ -3140,13 +3140,7 @@ func os_close_impl(ts *ThreadState, module Value, fd int) Value {
 	 * for more details.
 	 */
 	_save := PyEval_SaveThread(ts)
-	if ts.interp.sandbox != nil {
-		// orochi: through the table of descriptors, which the number
-		// leaves first (sandbox_fds.go).
-		res = sandboxFdClose(ts, fd)
-	} else {
-		res = posix_result(ts, unix.Close(fd))
-	}
+	res = sandboxClose(ts, fd) // orochi: close (sandbox_fds.go)
 	PyEval_RestoreThread(_save)
 	if res < 0 {
 		return posix_error(ts)
@@ -3164,7 +3158,8 @@ func os_closerange_impl(ts *ThreadState, module Value, fd_low int, fd_high int) 
 			sb.fds.close(fd)
 		}
 	} else {
-		_Py_closerange(fd_low, fd_high-1)
+		// orochi: but for the Go runtime's (runtime_fds.go).
+		runtime_closerange(fd_low, fd_high-1, _Py_closerange)
 	}
 	PyEval_RestoreThread(_save)
 	return Py_None
@@ -3208,6 +3203,11 @@ func os_dup2_impl(ts *ThreadState, module Value, fd int, fd2 int, inheritable in
 			return -1
 		}
 		defer sb.fds.done(fd2)
+	} else if runtime_owns_fd(fd) || runtime_owns_fd(fd2) {
+		// orochi: the Go runtime's (runtime_fds.go).
+		sandboxSetBadFd(ts)
+		posix_error(ts)
+		return -1
 	}
 
 	/* dup2() can fail with EINTR if the target FD is already open, because it
