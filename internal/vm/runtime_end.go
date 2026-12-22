@@ -198,6 +198,11 @@ func run_end(rt *_PyRuntimeState) {
 			c.end()
 		}
 	})
+	HEAD_LOCK(rt)
+	for interp := rt.interpreters.head; interp != nil; interp = interp.next {
+		interp.endingPipe.finish() // what the threads of ending wait on
+	}
+	HEAD_UNLOCK(rt)
 	if sqliteEndInterrupt != nil {
 		sqliteEndInterrupt(rt)
 	}
