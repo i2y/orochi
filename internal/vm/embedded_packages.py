@@ -27,8 +27,10 @@ def _find_distributions(context=None):
     # A search of given directories finds the packages with the directory of the
     # standard library, in which theirs is. So pip, which asks for one entry of
     # sys.path after the other, sees them installed outside of the environment.
-    if (context is not None and 'path' in vars(context)
-            and _os.path.dirname(_embedded_root) not in context.path):
+    # A package of the same name that an import finds first, because it is on
+    # sys.path, hides the one here.
+    given = context is not None and 'path' in vars(context)
+    if given and _os.path.dirname(_embedded_root) not in context.path:
         return
     name = None if context is None else context.name
     if name is not None:
@@ -36,5 +38,10 @@ def _find_distributions(context=None):
     for entry in _embedded_listdir(''):
         if entry.endswith('.dist-info'):
             dist = _EmbeddedDistribution(entry)
-            if name is None or _metadata.Prepared.normalize(dist.metadata['Name']) == name:
-                yield dist
+            found = _metadata.Prepared.normalize(dist.metadata['Name'])
+            if name is not None and name != found:
+                continue
+            if given and any(_metadata.MetadataPathFinder.find_distributions(
+                    _metadata.DistributionFinder.Context(name=found))):
+                continue
+            yield dist

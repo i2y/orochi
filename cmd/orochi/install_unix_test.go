@@ -41,6 +41,7 @@ type testWheel struct {
 	name, version, tag string
 	files              []wheelFile
 	entryPoints        string
+	metadata           string // more lines of METADATA
 	rootIsPurelib      string // "" for "true"
 	// badRecord makes the RECORD's hash of the first file wrong.
 	badRecord bool
@@ -71,7 +72,7 @@ func (w testWheel) bytes(t *testing.T) []byte {
 		purelib = "true"
 	}
 	files = append(files,
-		wheelFile{name: info + "/METADATA", data: fmt.Sprintf("Metadata-Version: 2.1\nName: %s\nVersion: %s\n\n", w.name, w.version)},
+		wheelFile{name: info + "/METADATA", data: fmt.Sprintf("Metadata-Version: 2.1\nName: %s\nVersion: %s\n%s\n", w.name, w.version, w.metadata)},
 		wheelFile{name: info + "/WHEEL", data: fmt.Sprintf("Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: %s\nTag: %s\n\n", purelib, w.tag)},
 	)
 	if w.entryPoints != "" {
