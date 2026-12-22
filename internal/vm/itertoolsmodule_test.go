@@ -1427,3 +1427,44 @@ in E2 E2
 E1 [E1, E1] []
 `)
 }
+
+// TestItertoolsZipLongestReentrant runs a zip_longest from the __next__ of
+// one of its iterators, which ends both calls. CPython counts the end twice
+// and returns tuples of the fill value without end.
+func TestItertoolsZipLongestReentrant(t *testing.T) {
+	stdout, stderr, _ := runOrochi(`
+from itertools import islice, zip_longest
+class I:
+    armed = None
+    def __init__(self, n, error=None): self.n, self.error = n, error
+    def __iter__(self): return self
+    def __next__(self):
+        z, I.armed = I.armed, I.armed if self.n else None
+        if z and not self.n:
+            try: print('in', next(z, None))
+            except ValueError as e: print('in', e)
+            if self.error: raise StopIteration
+        self.n -= 1
+        if self.n < 0: raise self.error or StopIteration
+        return self.n
+for args in (I(0),), (I(3), I(0), I(5)), (I(0), I(2)), (I(0), I(0)), (I(2), I(0, ValueError('v'))):
+    z = zip_longest(*args, fillvalue='-')
+    I.armed = z
+    print(list(islice(z, 9)), next(z, 'end'))
+`)
+	// The last one: the error of the inner call ended the iterator.
+	want := `in None
+[] end
+in (1, '-', 4)
+[(2, '-', 3), (0, '-', 2), ('-', '-', 1), ('-', '-', 0)] end
+in ('-', 1)
+[('-', 0)] end
+in None
+[] end
+in v
+[] end
+`
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%s", stdout, stderr)
+	}
+}
