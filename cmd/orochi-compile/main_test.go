@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/internal/vm"
@@ -383,6 +384,8 @@ func TestBinary(t *testing.T) {
 	checkNoBuildPaths(t, app, repo, root)
 	checkProfile(t, app)
 
+	t.Run("multiprocessing", func(t *testing.T) { testMultiprocessing(t, root, src, bin) })
+
 	sep := string(os.PathSeparator)
 	// The binary run as ./app from its directory has the root
 	// <bin>/./app, as CPython makes the path of a zipapp absolute: without
@@ -460,6 +463,63 @@ func TestBinary(t *testing.T) {
 	}
 }
 
+// testMultiprocessing checks the helper processes that multiprocessing
+// starts with sys.executable, which is the binary app in bin: they run as
+// the orochi command runs them, and the tasks find the functions of the
+// program.
+func testMultiprocessing(t *testing.T, root, src, bin string) {
+	app := filepath.Join(bin, "app")
+	// A binary that runs its program for the command line of a helper
+	// process starts processes without end: the resource tracker, which
+	// ends at the end of its input, is the check that it does not.
+	driver := writeFile(t, root, "driver-tracker.py", "print('the program ran')\n")
+	command := "from multiprocessing.resource_tracker import main;main(0)"
+	if r := runChild(t, bin, app, app, []string{"-B", "-c", command}); r.stdout != "" || r.stderr != "" || r.status != "exit status 0" {
+		t.Fatalf("the resource tracker: %s\nstdout:\n%sstderr:\n%s", r.status, r.stdout, r.stderr)
+	}
+	// Any other -c is the program's own.
+	if r := runChild(t, bin, app, app, []string{driver, "-c", command}); r.stdout != "the program ran\n" {
+		t.Fatalf("a program with the argument -c: %s\nstdout:\n%sstderr:\n%s", r.status, r.stdout, r.stderr)
+	}
+	command = "import sys; from multiprocessing.forkserver import main; main(3, 4, [], sys_argv=sys.argv[1:], **{})"
+	if r := runChild(t, bin, app, app, []string{"-c", command}); r.stdout != "" || !strings.Contains(r.stderr, "needs os.fork") || r.status != "exit status 1" {
+		t.Fatalf("the fork server: %s\nstdout:\n%sstderr:\n%s", r.status, r.stdout, r.stderr)
+	}
+
+	driver = writeFile(t, root, "driver-spawn.py", spawnDriver)
+	// ./app: the spawn method normalizes the path of the entry script.
+	for _, argv0 := range []string{app, "./app"} {
+		got := runChild(t, bin, app, argv0, []string{driver})
+		want := runChild(t, src, os.Args[0], os.Args[0], []string{"main.py", driver}, asOrochi+"=1")
+		replace := func(s, dir string) string {
+			return strings.ReplaceAll(strings.ReplaceAll(s, bin+"/./app", "<root>"), dir, "<root>")
+		}
+		gotOut, wantOut := replace(got.stdout, app), replace(want.stdout, src)
+		if gotOut != wantOut || !strings.Contains(gotOut, "[0, 2, 4, 6, 8]\n") || !strings.Contains(gotOut, tracebackTail) {
+			t.Errorf("the binary's stdout differs from orochi main.py's:\n%s\n%s", lineDiff(gotOut, wantOut), gotOut)
+		}
+		if got.stderr != want.stderr || got.status != want.status || got.status != "exit status 0" {
+			t.Errorf("the binary ended with %s, orochi main.py with %s\n%s", got.status, want.status, lineDiff(got.stderr, want.stderr))
+		}
+	}
+}
+
+// spawnDriver runs functions of the program in processes that the spawn
+// method started: one of the entry script, one of a module, and one that
+// raises, whose traceback the process formats.
+const spawnDriver = `
+import multiprocessing
+from multiprocessing.pool import RemoteTraceback
+with multiprocessing.get_context('spawn').Pool(1) as pool:
+    print(pool.map(twice, range(5)))
+    print(pool.starmap(idiv, [(7, 2), (-7, 2)]))
+    try:
+        pool.apply(raises_across, (1, 0))
+    except ZeroDivisionError as e:
+        print(type(e.__cause__) is RemoteTraceback, e.__cause__)
+print(twice.__module__, __name__)
+`
+
 // binaryDriver starts the drivers of TestBinary. The lines that start
 // with @ are facts that differ between the binary and orochi main.py,
 // which checkFacts checks; the others must be the same.
@@ -512,12 +572,16 @@ type childRun struct {
 // only (the last value of a variable counts), and returns its run.
 func runChild(t *testing.T, dir, exe, argv0 string, args []string, env ...string) childRun {
 	t.Helper()
-	cmd := &exec.Cmd{Path: exe, Args: append([]string{argv0}, args...), Dir: dir, Env: append(childEnv(), env...)}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Args, cmd.Dir, cmd.Env = append([]string{argv0}, args...), dir, append(childEnv(), env...)
+	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
-	if _, ok := err.(*exec.ExitError); err != nil && !ok {
-		t.Fatalf("%s: %v", exe, err)
+	if _, ok := err.(*exec.ExitError); err != nil && !ok || ctx.Err() != nil {
+		t.Fatalf("%s: %v (%v)\nstdout:\n%s\nstderr:\n%s", exe, err, ctx.Err(), stdout.String(), stderr.String())
 	}
 	r := childRun{stderr: stderr.String(), facts: make(map[string]string), status: cmd.ProcessState.String()}
 	var out strings.Builder

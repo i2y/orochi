@@ -423,10 +423,14 @@ def _embedded_path_hook(path):
     root = _embedded_root
     if path == root:
         return _EmbeddedImporter(root, '')
+    root = _embedded_root_of(path) or root
+    if path == root:
+        return _EmbeddedImporter(root, '')
     prefix = root + ('' if root.endswith(_embedded_sep) else _embedded_sep)
     if path.startswith(prefix):
         rel = path[len(prefix):].replace(_embedded_sep, '/').strip('/')
-        if rel and '..' not in rel.split('/'):
+        # A file is no directory of modules: runpy.run_path runs it as a script.
+        if rel and '..' not in rel.split('/') and _embedded_stat(rel) != 1:
             return _EmbeddedImporter(root, rel + '/')
     raise ImportError('path is not in the embedded standard library')
 

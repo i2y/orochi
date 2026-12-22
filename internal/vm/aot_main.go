@@ -27,6 +27,13 @@
 //     disk. Its code is compiled with the file's path at the root as
 //     co_filename, as the importer compiles the modules' code, so that
 //     the compiled functions of the program bind to it (aotBind).
+//   - sys.executable is the binary, and multiprocessing starts its helper
+//     processes with sys.executable and the options and the -c command of an
+//     interpreter. The binary runs those command lines, and no others, as
+//     the orochi command does (multiprocessingHelper): a process that the
+//     spawn method starts runs the program's entry script again as the
+//     module __mp_main__, from the program's files (embeddedProgramOpenCode),
+//     and then its task.
 
 package vm
 
@@ -37,6 +44,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -57,6 +65,77 @@ type aotProgram struct {
 	// sys.argv but for argv[0], the path of the executable
 	// (aotProgramPath).
 	argv []string
+
+	// helper says that the run is a helper process of multiprocessing,
+	// whose command line is an interpreter's.
+	helper mpHelper
+}
+
+// An mpHelper is a kind of helper process of multiprocessing.
+type mpHelper int
+
+const (
+	mpNone            mpHelper = iota // no helper process: the program's run
+	mpSpawn                           // a process of the spawn method (multiprocessing/spawn.py)
+	mpResourceTracker                 // multiprocessing/resource_tracker.py
+	mpForkserver                      // the server of the forkserver method (multiprocessing/forkserver.py)
+)
+
+// multiprocessingHelper returns the kind of the helper process of
+// multiprocessing that args, a command line, starts: the executable, the
+// options of subprocess._args_from_interpreter_flags, -c and the command
+// that multiprocessing writes. The arguments of its call must be the numbers
+// that it writes (file descriptors, handles, process ids), so that the
+// command line of a binary cannot make it run other Python code.
+func multiprocessingHelper(args []string) mpHelper {
+	i := 1
+	for ; i < len(args) && args[i] != "-c"; i++ {
+		switch arg := args[i]; {
+		case arg == "-X":
+			i++
+		case strings.HasPrefix(arg, "-W"):
+		case len(arg) > 1 && arg[0] == '-' && strings.Trim(arg[1:], "OdBSvbqIEsP") == "":
+		default:
+			return mpNone
+		}
+	}
+	if i+1 >= len(args) {
+		return mpNone
+	}
+	command, rest := args[i+1], args[i+2:]
+	if call, ok := strings.CutPrefix(command, "from multiprocessing.spawn import spawn_main; spawn_main("); ok {
+		call, ok = strings.CutSuffix(call, ")")
+		if !ok || len(rest) != 1 || rest[0] != "--multiprocessing-fork" {
+			return mpNone
+		}
+		for arg := range strings.SplitSeq(call, ", ") {
+			name, value, _ := strings.Cut(arg, "=")
+			switch name {
+			case "tracker_fd", "pipe_handle", "parent_pid":
+			default:
+				return mpNone
+			}
+			if value != "None" && !isDecimal(value) {
+				return mpNone
+			}
+		}
+		return mpSpawn
+	}
+	if call, ok := strings.CutPrefix(command, "from multiprocessing.resource_tracker import main;main("); ok {
+		if fd, ok := strings.CutSuffix(call, ")"); ok && isDecimal(fd) && len(rest) == 0 {
+			return mpResourceTracker
+		}
+		return mpNone
+	}
+	if strings.HasPrefix(command, "import sys; from multiprocessing.forkserver import main; main(") {
+		return mpForkserver
+	}
+	return mpNone
+}
+
+// isDecimal reports whether s is a string of decimal digits.
+func isDecimal(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // AOTMain runs the program of a binary that orochi-compile built, as the
@@ -69,6 +148,14 @@ type aotProgram struct {
 // file for how the run shows the files.
 func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string) int {
 	argv0, root := aotProgramPath(args)
+	helper := multiprocessingHelper(args)
+	if helper == mpForkserver {
+		// The server forks a process for each task: os.fork is missing.
+		if stderr != nil {
+			io.WriteString(stderr, argv0+": the forkserver start method of multiprocessing needs os.fork, which orochi does not have: use the spawn start method\n")
+		}
+		return 1
+	}
 	argv := slices.Clone(args)
 	if len(argv) > 0 {
 		argv[0] = argv0
@@ -78,10 +165,11 @@ func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library f
 		BytesArgv:    argv,
 		WcharArgv:    nil}
 	return pymainMainEmbedded(&_args, stdin, stdout, stderr, nil, library, cacheDir, &aotProgram{
-		files: program,
-		entry: entry,
-		root:  root,
-		argv:  slices.Clone(args),
+		files:  program,
+		entry:  entry,
+		root:   root,
+		argv:   slices.Clone(args),
+		helper: helper,
 	})
 }
 
@@ -143,14 +231,18 @@ func joinEmbeddedProgramPath(root, rel string) string {
 // configureEmbeddedProgram sets config for the run of program: the
 // command line is not parsed (sys.argv is all of it), and the run runs
 // the entry script at the root. The root and the command line are
-// decoded as the command line is (Py_DecodeLocale).
+// decoded as the command line is (Py_DecodeLocale). The command line of a
+// helper process of multiprocessing is parsed, and runs its -c command.
 func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
-	config.ParseArgv = 0
-	_PyArgv_AsWstrList(&_PyArgv{UseBytesArgv: 1, BytesArgv: program.argv}, &config.OrigArgv)
 	root := Py_DecodeLocale(program.root)
 	config.EmbeddedProgram = program.files
 	config.EmbeddedProgramRoot = root
 	config.EmbeddedProgramEntry = program.entry
+	if program.helper != mpNone {
+		return
+	}
+	config.ParseArgv = 0
+	_PyArgv_AsWstrList(&_PyArgv{UseBytesArgv: 1, BytesArgv: program.argv}, &config.OrigArgv)
 	filename := joinEmbeddedProgramPath(root, program.entry)
 	config.RunFilename = &filename
 }
@@ -234,4 +326,56 @@ done:
 		}
 	}
 	return res
+}
+
+// embeddedProgramOpenCode returns a stream of the file of the program at
+// path, a str, or NULL without an exception when there is none:
+// PyFile_OpenCodeObject opens the program's files with it, so that
+// runpy.run_path runs the entry script in a process that the spawn method
+// of multiprocessing started.
+func embeddedProgramOpenCode(ts *ThreadState, path Value) Value {
+	config := &ts.interp.config.PyConfig
+	if config.EmbeddedProgram == nil {
+		return NULL
+	}
+	name, ok := PyUnicode_AsGoString(path)
+	if !ok {
+		return NULL
+	}
+	root := embeddedProgramRootIn(config, name)
+	if root == "" || name == root {
+		return NULL
+	}
+	data, err := fs.ReadFile(config.EmbeddedProgram, filepath.ToSlash(name[len(root)+1:]))
+	if err != nil {
+		return NULL
+	}
+	bytesIO := PyImport_ImportModuleAttrString(ts, "_io", "BytesIO")
+	if bytesIO.IsNULL() {
+		return NULL
+	}
+	return PyObject_CallFunctionObjArgs(ts, bytesIO, PyBytes_FromString(string(data)))
+}
+
+// embeddedProgramSpawnSource lets linecache find the source of the entry
+// script of the program in a process that the spawn method of
+// multiprocessing started, for its tracebacks: there runpy.run_path runs
+// the script, without a __loader__ that has the source. It returns -1 with
+// an exception set on error.
+func embeddedProgramSpawnSource(ts *ThreadState, config *PyConfig) int {
+	globals := PyDict_New()
+	if globals.IsNULL() ||
+		PyDict_SetItemString(ts, globals, "__name__", _Py_ID.__main__.value()) < 0 ||
+		embeddedProgramMainLoader(ts, globals, PyUnicode_FromString(joinEmbeddedProgramPath(config.EmbeddedProgramRoot, config.EmbeddedProgramEntry))) < 0 {
+		return -1
+	}
+	lazycache := PyImport_ImportModuleAttrString(ts, "linecache", "lazycache")
+	if lazycache.IsNULL() {
+		return -1
+	}
+	filename := joinEmbeddedProgramPath(filepath.Clean(config.EmbeddedProgramRoot), config.EmbeddedProgramEntry)
+	if PyObject_CallFunctionObjArgs(ts, lazycache, PyUnicode_FromString(filename), globals).IsNULL() {
+		return -1
+	}
+	return 0
 }
