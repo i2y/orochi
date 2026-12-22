@@ -193,6 +193,8 @@ type finalizerState struct {
 	// nqueued is the length of queue and batch, which a thread that takes
 	// the GIL reads.
 	nqueued atomic.Int32
+	// added changes when something comes to queue or batch.
+	added atomic.Uint64
 
 	// The rest is guarded by the GIL.
 
@@ -200,6 +202,10 @@ type finalizerState struct {
 	// that of all that have begun.
 	active  int
 	started uint64
+
+	// walks counts the calls of runQueueNative that went through the queue, for
+	// tests.
+	walks uint64
 
 	// droppedState is what the search for dropped objects keeps
 	// (dropped.go).
@@ -589,6 +595,7 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 	first := len(fs.queue) == 0
 	fs.queue = append(fs.queue, q)
 	fs.nqueued.Add(1)
+	fs.added.Add(1)
 	fs.mu.Unlock()
 	if first {
 		HEAD_LOCK(interp)
@@ -690,16 +697,27 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 // runQueueNative is runQueue for the objects whose finalizers run no Python
 // code (finQueued.native). The others stay queued.
 func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
+	// Each finalizer that uses a file looks here, and the queue can be long.
+	added := fs.added.Load()
+	if ts.noNative == added {
+		return 0
+	}
+	fs.walks++
 	var found []finQueued
+	waiting := false
 	waits := fs.waitsForWriter(ts, (*finQueued).native)
 	fs.mu.Lock()
 	for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
 		left := (*list)[:0]
 		for _, q := range *list {
-			if q.native() && !q.late && !waits[q.o] {
-				found = append(found, q)
-			} else {
+			switch {
+			case !q.native():
 				left = append(left, q)
+			case q.late || waits[q.o]:
+				waiting = true
+				left = append(left, q)
+			default:
+				found = append(found, q)
 			}
 		}
 		clear((*list)[len(left):])
@@ -707,6 +725,12 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 	}
 	fs.nqueued.Add(-int32(len(found)))
 	fs.mu.Unlock()
+	if len(found) == 0 {
+		if !waiting {
+			ts.noNative = added
+		}
+		return 0
+	}
 	sortQueued(ts, found)
 	for i, q := range found {
 		found[i] = finQueued{}
