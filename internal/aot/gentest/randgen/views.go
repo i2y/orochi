@@ -129,7 +129,8 @@ func (g *programGen) stopLoop() {
 	g.line("s = 0")
 	g.line("for %s in range(%d):", i, 5+r.intn(30))
 	g.ind++
-	g.line("WX = %s", []string{i, i, "WX + 1", i + " * 2"}[r.intn(4)])
+	next := []string{i, i, "WX + 1", i + " * 2"}[r.intn(4)]
+	g.line("WX = %s", next)
 	g.line("kk = %s", i)
 	for range 1 + r.intn(2) {
 		set, call, reset := "SPACE['STEP'] = Writer(%s)", "stepped(%s)", "SPACE['STEP'] = 1"
@@ -140,9 +141,15 @@ func (g *programGen) stopLoop() {
 			set, call, reset = "ONES[1] = Writer(%s)", "itemed(%s, ONES)", "ONES[1] = 1"
 		}
 		if strings.HasPrefix(call, "stepped") && r.chance(50) {
+			// The second call is of the function that the first one put there.
+			// Only a loop that starts with the first function calls it directly.
 			call = []string{"stepped(%s) * 3 - stepped(kk)", "stepped(stepped(%s))"}[r.intn(2)]
+			reset += "; SPACE['stepped'] = first"
 		}
 		value := []string{i + " + 1000", i + " + 1000", "WX * 3", "0.5", "'text'", "2**64", "None", "None", "'s'", "'s'"}[r.intn(10)]
+		if value == "'text'" && next == "WX + 1" {
+			value = "None"
+		}
 		g.line("if %s %% %d == %d:", i, 3+r.intn(5), r.intn(3))
 		g.line("    "+set, value)
 		g.line("n = "+call, []string{i, "WX", "kk", "7"}[r.intn(4)])
