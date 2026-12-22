@@ -658,6 +658,9 @@ type sslEngine struct {
 	outputWaitCh chan struct{}
 	callbackCh   chan *sslSNICallbackRequest
 	hasSocket    bool
+	// callbackThread is the thread state that runs the servername callback
+	// of the handshake, nil while none runs.
+	callbackThread atomic.Pointer[ThreadState]
 	// localSigalg is the signature algorithm this endpoint last signed
 	// its handshake with (sslSigRecorder), 0 before it did.
 	localSigalg atomic.Uint32
@@ -1944,7 +1947,9 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 		name = PyUnicode_FromString(req.serverName)
 	}
 	callargs := PyTuple_Pack(target, name, ctxv)
+	e.callbackThread.Store(ts)
 	result := PyObject_CallObject(ts, cb, callargs)
+	e.callbackThread.Store(nil)
 	if result.IsNULL() {
 		PyErr_FormatUnraisable(ts, "Exception ignored in ssl servername callback while calling set SNI callback %R", cb)
 		res.alert = ssl_AD_HANDSHAKE_FAILURE
@@ -2037,6 +2042,15 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 		return NULL
 	}
 	if e.failedCallError(ts, state, 1148) {
+		return NULL
+	}
+	if e.callbackThread.Load() == ts {
+		// The servername callback calls do_handshake() of its own socket:
+		// OpenSSL reads the ClientHello that it is in the middle of again,
+		// fails, and goes on with the handshake after the callback.
+		// orochi: the handshake waits for the callback here, so a second
+		// one would wait for ever.
+		fillAndSetSSLError(ts, state, NULL, 1, "length mismatch", "SSL", "LENGTH_MISMATCH", -1, "", 1148)
 		return NULL
 	}
 	if sslInitFinished(obj) && e.input.busyWithOther(sslOpHandshake) &&
@@ -2336,6 +2350,15 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 		e.stateMu.Lock()
 		handshakeComplete := e.state.HandshakeComplete
 		e.stateMu.Unlock()
+		if !handshakeComplete && e.callbackThread.Load() == ts {
+			// orochi: the servername callback writes to its own socket.
+			// OpenSSL sends the data before its ServerHello, which
+			// crypto/tls cannot; the handshake waits for the callback, so
+			// the write takes no data, as one that waits for the
+			// handshake.
+			sslRaiseWantRead(ts, state, 2886)
+			return NULL
+		}
 		op, compatible := e.output.getOrStart(sslOpWrite, func() func() sslOpResult {
 			if !handshakeComplete {
 				// SSL_write in init runs the handshake and takes no data
