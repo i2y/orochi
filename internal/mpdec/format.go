@@ -31,6 +31,7 @@
 package mpdec
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -51,9 +52,23 @@ type Spec struct {
 
 const mpdDefaultDotplace = int64(1)
 
+// CHAR_MAX is the CHAR_MAX of the platform's C, which ends a grouping: char
+// has no sign on Linux but for the architectures below.
+var CHAR_MAX = func() byte {
+	if runtime.GOOS != "linux" {
+		return 127
+	}
+	switch runtime.GOARCH {
+	case "386", "amd64", "loong64", "mips", "mipsle", "mips64", "mips64le":
+		return 127
+	}
+	return 255
+}()
+
 // ParseFmtStr is mpd_parse_fmt_str(). caps selects the default type
 // ('G' vs 'g'), and dot, sep and grouping are those of localeconv(), for
-// the type 'n'. The second return value reports a valid parse.
+// the type 'n'; 127 is the CHAR_MAX of grouping on every platform. The
+// second return value reports a valid parse.
 func ParseFmtStr(fmt string, caps int, dot, sep, grouping string) (Spec, bool) {
 	spec := Spec{
 		Prec:  -1,
@@ -173,7 +188,7 @@ func ParseFmtStr(fmt string, caps int, dot, sep, grouping string) (Spec, bool) {
 			}
 			spec.Dot = dot
 			spec.Sep = sep
-			spec.Grouping = grouping
+			spec.Grouping = strings.ReplaceAll(grouping, "\x7f", string([]byte{CHAR_MAX}))
 			if !ValidateLconv(&spec) {
 				return Spec{}, false
 			}
@@ -189,9 +204,11 @@ func ParseFmtStr(fmt string, caps int, dot, sep, grouping string) (Spec, bool) {
 // ValidateLconv is mpd_validate_lconv(): it reports whether the decimal
 // point, the thousands separator and the grouping of spec are valid.
 func ValidateLconv(spec *Spec) bool {
-	for i := 0; i < len(spec.Grouping); i++ {
-		if spec.Grouping[i] >= 0x80 { // a negative char
-			return false
+	if CHAR_MAX == 127 { // CHAR_MAX == SCHAR_MAX
+		for i := 0; i < len(spec.Grouping); i++ {
+			if spec.Grouping[i] >= 0x80 { // a negative char
+				return false
+			}
 		}
 	}
 	if n := len(spec.Dot); n == 0 || n > 4 {
@@ -257,7 +274,7 @@ func (d *mbstr) addSepDot(sign byte, hasSign bool, src string, dot string, rest 
 		consume = int64(spec.Grouping[0])
 	}
 	for {
-		if len(spec.Grouping) == 0 || spec.Grouping[g] == 0 || spec.Grouping[g] == 0xff || consume > nSrc {
+		if len(spec.Grouping) == 0 || spec.Grouping[g] == 0 || spec.Grouping[g] == CHAR_MAX || consume > nSrc {
 			consume = nSrc
 		}
 		nSrc -= consume

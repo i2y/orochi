@@ -567,6 +567,10 @@ for o in [{}, {'decimal_point': ','}, {'decimal_point': ',', 'thousands_sep': '.
     # when it pads.)
     for spec in ['f', ',.2f', 'n', '020,.2f', '\x00^20,.2f', '*^20n', '*>30,.2f', '030n']:
         show('override-%s-%r' % (spec.replace('\x00', 'NUL'), o), lambda spec=spec, o=o: v.__format__(spec, o))
+w = Decimal('123456789' * 40)
+for g in ['\x7f', '\3\x7f', '\x7f\3', '\xff', '\3\xff', '\x80', '\x7e']:
+    for spec in ['n', '0450n', '450n']:
+        show('long-%s-%r' % (spec, g), lambda spec=spec, g=g: w.__format__(spec, {'thousands_sep': ',', 'grouping': g}))
 show('arity', lambda: v.__format__('f', {}, 1))
 show('nostr', lambda: v.__format__(1))
 show('bytes', lambda: v.__format__(b'f'))
