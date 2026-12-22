@@ -790,6 +790,7 @@ def show(code):
     print(code.co_qualname)
     for i in dis.get_instructions(code):
         print('  ', i.offset, i.opname, argument(i), i.line_number)
+    print('  ', *code.co_branches())
     for c in code.co_consts:
         if isinstance(c, types.CodeType): show(c)
 
@@ -852,5 +853,47 @@ for fn in f, g, h, lambda x: list(gen(x)):
     except Exception as e: pass
 M.free_tool_id(3)
 for l in log: print(*l)
+`)
+}
+
+// TestCodeUnitsWithBranch is of the branch in the handler of a with statement,
+// which co_branches() has once, and which the BRANCH event is called for.
+func TestCodeUnitsWithBranch(t *testing.T) {
+	checkSameAsCPython(t, `
+import opcode, sys, warnings
+warnings.simplefilter('ignore')
+M = sys.monitoring
+class C:
+    def __init__(self, result): self.result = result
+    def __enter__(self): return self
+    def __exit__(self, *args): return self.result
+class A(C):
+    async def __aenter__(self): return self
+    async def __aexit__(self, *args): return self.result
+def f(result):
+    with C(result): 1/0
+async def h(result):
+    async with A(result): 1/0
+def g(a):
+    if a: return not a
+    while not a: a = 1
+print(*[list(c.__code__.co_branches()) for c in (f, g, h)])
+log = []
+def callback(code, offset, to):
+    log.append((code.co_name, opcode.opname[code.co_code[offset]], offset, to))
+for event in 'BRANCH', 'BRANCH_LEFT', 'BRANCH_RIGHT':
+    event = getattr(M.events, event)
+    M.use_tool_id(3, 'test')
+    M.register_callback(3, event, callback)
+    for c in f, g, h: M.set_local_events(3, c.__code__, event)
+    f(True)
+    try: f(False)
+    except ZeroDivisionError: log.append('raised')
+    g(0), g(1)
+    for result in True, False:
+        try: h(result).send(None)
+        except Exception as e: log.append(type(e).__name__)
+    M.free_tool_id(3)
+for l in log: print(l)
 `)
 }

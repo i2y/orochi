@@ -1660,6 +1660,9 @@ func branchesiter_next(ts *ThreadState, self Value) Value {
 	for bi.bi_offset < len(u.main) {
 		pc := bi.bi_offset
 		bi.bi_offset++
+		if pc > 0 && u.jumpUnit(pc) == u.jumpUnit(pc-1) {
+			continue // an instruction of the same branch (branchAtOffset)
+		}
 		if src, left, right, ok := u.branchUnits(pc); ok {
 			return tupleFromSlice([]Value{
 				MakeInt(int64(2 * src)),

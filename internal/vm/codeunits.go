@@ -415,17 +415,33 @@ func eventOffset(co *PyCodeObject, event, pc, dest int) (int, int) {
 }
 
 // branchAtOffset returns the instruction of co whose branch has its event at
-// offset, or -1.
+// offset, or -1. Instructions before the one that jumps can have the same units:
+// the OpToBool in the handler of a with statement, and one without a unit.
 func branchAtOffset(co *PyCodeObject, offset int) int {
+	found := -1
+	var instrs []bytecode.Instr
 	for pc := range co.units().main {
-		if _, _, _, ok := co.units().branchUnits(pc); !ok {
+		at := -1
+		if _, _, _, ok := co.units().branchUnits(pc); ok {
+			at, _ = eventOffset(co, PY_MONITORING_EVENT_BRANCH_LEFT, pc, 0)
+		}
+		switch {
+		case at != offset && found >= 0:
+			return found
+		case at != offset:
+			continue
+		case found < 0:
+			found = pc
 			continue
 		}
-		if at, _ := eventOffset(co, PY_MONITORING_EVENT_BRANCH_LEFT, pc, 0); at == offset {
-			return pc
+		if instrs == nil {
+			instrs = genericInstructions(co)
+		}
+		if target, _ := bytecode.ControlFlow(&instrs[pc]); target >= 0 {
+			found = pc
 		}
 	}
-	return -1
+	return found
 }
 
 /* Making the units */
