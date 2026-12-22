@@ -97,7 +97,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
 ### Interpreter
 
 - `New(Options) (*Interpreter, error)` and `Close() error`.
-  - `Close` runs `atexit` handlers and finalizes the interpreter, as `Py_FinalizeEx` does.
+  - `Close` runs `atexit` handlers and finalizes the interpreter, as `Py_FinalizeEx` does. It has
+    no bounds: it waits for the non-daemon threads and for the code of the handlers, whatever they
+    do (see "Cancellation and budgets").
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
   function, and releases the GIL.
   - Several goroutines may call `Run` at once. They take turns on the GIL, as Python threads do,
@@ -146,8 +148,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     type's qualified name and its message, and works with `errors.As`.
   - Its traceback is formatted lazily: an exception handled inside the `Run` does not import or
     use the traceback module. Before `Run` returns an error chain, it formats every exception in
-    the chain while the GIL is still held; inside a `Run`, `Thread.Traceback(e)` formats and
-    caches one on demand.
+    the chain while the GIL is still held, under the bounds of the Run (see "Cancellation and
+    budgets"); inside a `Run`, `Thread.Traceback(e)` formats and caches one on demand.
   - `Raise(excType, msg)` builds one for a host function to return.
 - Blocking: `Detach(fn func())` runs `fn` without the GIL, so that other Python threads run while
   Go code blocks (see "Blocking in Go code: Detach").
@@ -376,8 +378,16 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   iterators, `iter(callable, sentinel)` and those of `range`), so that a loop of builtins over them
   such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in CPython, and a
   blocking wait, which the cancellation wakes as a signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
-  `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes and sockets,
-  `os.waitpid` (so `subprocess`).
+  `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes, terminals and sockets
+  (those of `ssl` too), connects, the lookup of a host name, `os.waitpid` (so `subprocess`) and
+  `os.system`, whose shell is killed, the open of a FIFO, `fcntl.flock` and `lockf`, `signal.pause`
+  and `sigwait`, and the statements of `sqlite3`, with their waits for a locked database. The
+  computations of `hashlib.pbkdf2_hmac` and `hashlib.scrypt` stop too.
+- A few of these calls cannot be stopped where they wait, in the kernel or in the resolver: a write
+  larger than the room of a pipe, `termios.tcdrain`, the close of a socket with `SO_LINGER`, the
+  lookup of a host name. The Run gives them up, and they go on in a goroutine until they end: a
+  pipe that gets a reader later still gets the bytes. A send or receive on a socket that waits in
+  the kernel (`MSG_WAITALL`) ends with a shutdown of the socket.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
@@ -394,7 +404,18 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   where the code was: `errors.Is(err, context.DeadlineExceeded)` and `errors.As(err, &exc)` both
   hold. It returns this error even when the Run's function returned nil, and it returns what the
   function returned when `ctx` was done but the interrupt was never raised.
-- The interpreter stays usable: a later Run with another context runs normally.
+- The formatting of the tracebacks at the end of a Run is Python code, which a program can replace
+  or make slow (`traceback.format_exception`, the `__str__` of its exceptions), so it is part of
+  the Run. When `ctx` is done, before the formatting or during it, the formatting may take one
+  second and 1,000,000 steps more. Then it is interrupted, and the traceback is one that orochi
+  makes without running Python code: the same lines without the `~~~^^^` marks, the notes and the
+  `str()` of the program's own classes. An error that the code raised before it was interrupted is
+  returned as it is: the end of `ctx` during the formatting adds nothing to it.
+- So `Run` returns within `CancelGrace` and one second of the end of `ctx`, whatever the Python
+  code does, apart from the Go code listed below that runs at that time.
+- The interpreter stays usable: a later Run with another context runs normally. What untrusted code
+  left in it stays too: its finalizers, its threads and the functions that it replaced run in the
+  later Runs, so give those a `ctx` that ends as well.
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -415,9 +436,15 @@ What it does not interrupt:
   `Stdin` or a write to an `io.Writer` given as `Stdout` or `Stderr`, and the computations of
   builtins written in Go that do not check the signals, such as the arithmetic of big integers.
   The interrupt is raised when they return. A host function can watch `Thread.Context()`, which
-  is the Run's `ctx`.
+  is the Run's `ctx`. A call on an SQLite connection that another thread uses waits like Go code,
+  as long as the other thread is in a call on it (a function of `create_function` that does not
+  return). Where that is not enough for untrusted code, the `ChildProcess` backend of the Executor
+  kills the process.
 - Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
   only the main thread in CPython.
+- `Interpreter.Close`, which has no `ctx`: an `atexit` function, a non-daemon thread or a `__del__`
+  that does not end keeps it from returning. For untrusted code use an `Executor`, whose `Close`
+  interrupts them, or call `Close` in a goroutine of its own.
 - On Windows, the blocking waits: the interrupt is raised when they return.
 
 `Options.MaxSteps` is a budget of steps for each Run, as Starlark-go's `SetMaxExecutionSteps` is
@@ -439,7 +466,9 @@ and every recursion takes steps. When the code takes more steps than the budget,
 cancelled as when its `ctx` is done: `KeyboardInterrupt` is raised at the check that goes past the
 budget, its handlers run for the grace, and `Run` returns an error that wraps `orochi.ErrMaxSteps`
 and the Python exception. With a budget and a `ctx` that ends, the first to come stops the Run,
-and `Run`'s error wraps its cause, not the other's.
+and `Run`'s error wraps its cause, not the other's. The formatting of the tracebacks takes steps of
+the budget too, and has the allowance described above when it runs out. A budget does not bound
+waits, which take no steps (`time.sleep(1e9)`): only a `ctx` that ends does.
 
 - The count depends only on what the Run's thread runs: its code, its input (with what the
   reads and writes of files, pipes and sockets return: one that a signal interrupts or that the
@@ -857,7 +886,8 @@ The options (`ExecOptions`):
   calls that run at once, 16; the others wait without the GIL; negative for no limit) and
   `MaxResultSize` (the bytes of all the output and of the results of the tools, kept or not, 64
   MiB). A limit stops the code as the `ctx` of a Run does: `KeyboardInterrupt`, with `CancelGrace`
-  for its handlers. The call past `MaxToolCalls` is refused with `ToolError` as well. A session
+  for its handlers. `Timeout` bounds `Modules` too, whose import finders the code can replace. The
+  call past `MaxToolCalls` is refused with `ToolError` as well. A session
   has no totals: the host adds up the `Result`s if it wants a budget for the whole session.
 - **The backend.** `Backend` selects where the code runs: `InProcess`, the zero value, in an
   interpreter of the host's process, or `ChildProcess`, in a child process of its own, with the
