@@ -3175,7 +3175,7 @@ func os_close_impl(ts *ThreadState, module Value, fd int) Value {
 		// orochi: through the table of descriptors, which the number
 		// leaves first (sandbox_fds.go).
 		res = sandboxFdClose(ts, fd)
-	} else if runtime_owns_fd(fd) {
+	} else if hidden_fd(fd) {
 		sandboxSetBadFd(ts) // orochi: not open (runtime_fds.go)
 		res = -1
 	} else {
