@@ -975,7 +975,19 @@ func pyexpatClearHandlers(self *xmlparseobject, initial bool) {
 			self.handlers[i] = NULL
 		} else {
 			self.handlers[i] = NULL
-			pyexpatSetExpatHandler(self, i, false)
+			// This may be called from within a callback, where the default
+			// handler can't be removed: for a document that is not UTF-8,
+			// expat passes a long piece of text to it in several calls and
+			// reads the handler again before each one (reportDefault). The
+			// no-op handler is harmless otherwise. CPython 3.15 does this.
+			switch i {
+			case xhDefault:
+				self.itself.SetDefaultHandler(noopCharacterDataHandler)
+			case xhDefaultHandlerExpand:
+				self.itself.SetDefaultHandlerExpand(noopCharacterDataHandler)
+			default:
+				pyexpatSetExpatHandler(self, i, false)
+			}
 		}
 	}
 }
@@ -1604,11 +1616,19 @@ func xmlparseHandlerSetter(ts *ThreadState, obj, v Value, closure any) int {
 		}
 	}
 	if Is(v, Py_None) {
-		// If this is the character data handler and one is active,
-		// replace the C callback with the no-op (pyexpat.c).
-		if handlernum == xhCharacterData && self.inCallback != 0 {
+		// Within a callback the character data handler and, as in CPython
+		// 3.15, the default handlers can only be replaced: expat may call
+		// them several times for one piece of text (a long comment in a
+		// document that is not UTF-8). The no-op handler serves for the
+		// three.
+		switch {
+		case self.inCallback != 0 && handlernum == xhCharacterData:
 			self.itself.SetCharacterDataHandler(noopCharacterDataHandler)
-		} else {
+		case self.inCallback != 0 && handlernum == xhDefault:
+			self.itself.SetDefaultHandler(noopCharacterDataHandler)
+		case self.inCallback != 0 && handlernum == xhDefaultHandlerExpand:
+			self.itself.SetDefaultHandlerExpand(noopCharacterDataHandler)
+		default:
 			pyexpatSetExpatHandler(self, handlernum, false)
 		}
 		self.handlers[handlernum] = NULL

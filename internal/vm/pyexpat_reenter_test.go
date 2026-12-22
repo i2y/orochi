@@ -98,3 +98,35 @@ for name, act in acts.items():
 print('end')
 `, "end\n", "", 0)
 }
+
+// A default handler that is removed, or raises an exception, while expat passes
+// one piece of text to it in several calls. CPython 3.14 crashes; the output is
+// that of CPython 3.15.
+func TestPyexpatDefaultHandlerRemoved(t *testing.T) {
+	checkChild(t, `
+import pyexpat
+X = b'<?xml version="1.0" encoding="iso-8859-1"?><a><!--' + b'\xe9' * 5000 + b'--></a>'
+for name in 'DefaultHandler', 'DefaultHandlerExpand':
+    for act in 'none', 'raise', 'other':
+        p = pyexpat.ParserCreate()
+        calls = []
+        def h(s):
+            calls.append(len(s))
+            if len(s) > 100: # a part of the comment
+                if act == 'raise':
+                    raise ValueError
+                setattr(p, name, None if act == 'none' else calls.append)
+        setattr(p, name, h)
+        try:
+            r = p.Parse(X, True)
+        except ValueError:
+            r = 'ValueError'
+        print(name, act, r, len(calls), getattr(p, name) is None)
+`, `DefaultHandler none 1 3 True
+DefaultHandler raise ValueError 3 True
+DefaultHandler other 1 13 False
+DefaultHandlerExpand none 1 3 True
+DefaultHandlerExpand raise ValueError 3 True
+DefaultHandlerExpand other 1 13 False
+`, "", 0)
+}
