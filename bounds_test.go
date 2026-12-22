@@ -377,6 +377,39 @@ for r in gc.get_referents(tl):
 	}
 }
 
+// TestSignalsAfterSystem: a thread that is in os.system when its
+// interpreter ends does not leave the handler of that interpreter behind,
+// which would keep later interpreters from handling SIGINT.
+func TestSignalsAfterSystem(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the signals of darwin and linux")
+	}
+	done := filepath.Join(t.TempDir(), "done")
+	it := startTestInterpreter(t, nil)
+	if err := it.Exec(context.Background(), `
+import os, signal, threading, time
+assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+threading.Thread(target=os.system, args=("sleep 1; : > '`+done+`'",), daemon=True).start()
+time.sleep(0.3)
+`); err != nil {
+		t.Fatal(tracebackOf(err))
+	}
+	closeTestInterpreter(t, it)
+	for deadline := time.Now().Add(boundsWatchdog); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(done); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal("the shell did not end")
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	it = startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), "import signal\nassert signal.getsignal(signal.SIGINT) is signal.default_int_handler, signal.getsignal(signal.SIGINT)"); err != nil {
+		t.Error(tracebackOf(err))
+	}
+}
+
 // bufferedLockHeld leaves a buffered file whose lock a daemon thread holds
 // for good, which the end of the interpreter flushes.
 const bufferedLockHeld = `
