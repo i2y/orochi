@@ -1542,6 +1542,9 @@ resume:
 				}
 
 			case bytecode.OpIn, bytecode.OpNotIn: // CONTAINS_OP
+				// Read before the call: __contains__ can set a trace function
+				// or the events of a tool, which put another operation there.
+				negated := in.Op == bytecode.OpNotIn
 				res, handled := quietContains(ts, regs[in.B], regs[in.C])
 				if !handled {
 					res = PySequence_Contains(ts, regs[in.C], regs[in.B])
@@ -1549,7 +1552,7 @@ resume:
 				if res < 0 {
 					goto fail
 				}
-				regs[in.A] = PyBool_FromLong((res != 0) != (in.Op == bytecode.OpNotIn))
+				regs[in.A] = PyBool_FromLong((res != 0) != negated)
 
 			case bytecode.OpJump:
 				// A backward OpJump is JUMP_BACKWARD_NO_INTERRUPT, which has
@@ -1583,6 +1586,7 @@ resume:
 				continue
 
 			case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse: // TO_BOOL, POP_JUMP_IF_TRUE/FALSE
+				ifTrue := in.Op == bytecode.OpJumpIfTrue // before __bool__, as for OpNotIn
 				cond := regs[in.A]
 				var truth bool
 				switch {
@@ -1597,7 +1601,7 @@ resume:
 					}
 					truth = err != 0
 				}
-				if truth == (in.Op == bytecode.OpJumpIfTrue) {
+				if truth == ifTrue {
 					if runsGeneric(code, instrs) {
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
 						if dest < 0 {
