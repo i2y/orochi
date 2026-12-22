@@ -904,8 +904,6 @@ type RFILE struct {
 // returns NULL. In the fast path they are part of p.data, which the
 // callers copy when they keep them, as C's copy them.
 func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
-	read := -1
-
 	if p.ptr >= 0 {
 		/* Fast path for loads() */
 		res := p.ptr
@@ -917,6 +915,17 @@ func r_string(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		p.ptr += n
 		return p.data[res:p.ptr], true
 	}
+
+	return r_string_file(ts, n, p)
+}
+
+// r_string_file is r_string for load(): Go makes the Py_buffer of the
+// readinto() on the heap and sets the variables of a function to zero in every
+// call, which loads() need not pay for.
+//
+//go:noinline
+func r_string_file(ts *ThreadState, n int, p *RFILE) (string, bool) {
+	read := -1
 
 	// orochi: C reads into p->buf, which it grows to n bytes. The callers
 	// may keep the bytes, so they are copied out of the buffer that a
