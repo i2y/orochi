@@ -1166,3 +1166,24 @@ for source in 3, 5, 8, 10:
         run(nested, source, target)
 `)
 }
+
+// The frames of the importer of the embedded standard library belong to
+// importlib, so that a debugger that skips importlib* steps over an import.
+func TestTraceImportFramesMatchCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import fnmatch, importlib, sys
+
+names = set()
+def trace(frame, event, arg):
+    names.add(str(frame.f_globals.get("__name__")))
+    return None
+
+sys.path_importer_cache.clear()
+sys.settrace(trace)
+import colorsys
+sys.settrace(None)
+skip = "importlib*", "zipimport", "encodings.*"
+print(sorted(n for n in names if not any(fnmatch.fnmatch(n, s) for s in skip)))
+print(sorted(type(colorsys.__spec__.loader).__module__.split(".")[:1]))
+`)
+}

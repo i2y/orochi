@@ -451,7 +451,12 @@ func runEmbeddedBootstrap(ts *ThreadState, methods []PyMethodDef, root, cacheDir
 			return NULL
 		}
 	}
+	// The name belongs to importlib, as those of importlib._bootstrap and
+	// importlib._bootstrap_external do, whose place this importer takes for the
+	// embedded files: debuggers that skip the modules "importlib*" (pdb and bdb)
+	// skip its frames too.
 	vals := map[string]Value{
+		"__name__":            PyUnicode_FromString("importlib._embedded"),
 		"_embedded_root":      PyUnicode_FromString(root),
 		"_embedded_cache_dir": PyUnicode_FromString(cacheDir),
 		"_embedded_sep":       PyUnicode_FromString(string(os.PathSeparator)),
