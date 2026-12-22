@@ -41,6 +41,9 @@ const (
 	HAVE_AF_VSOCK      = true
 	HAVE_IF_NAMEINDEX  = true
 	ENABLE_IPV6        = true
+
+	// USE_GETHOSTBYNAME_LOCK: gethostbyname_r and gethostbyaddr_r need none.
+	USE_GETHOSTBYNAME_LOCK = false
 )
 
 const (

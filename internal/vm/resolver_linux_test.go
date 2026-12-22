@@ -1383,6 +1383,47 @@ func TestResolverDNSLate(t *testing.T) {
 	}
 }
 
+// TestResolverPython checks lookups of Python code with files of their own:
+// one does not wait for another, and names that are not UTF-8 raise.
+func TestResolverPython(t *testing.T) {
+	r, _ := new_dns_test_resolver(t, map[string][]string{"1.2.0.192.in-addr.arpa": {"silent"}})
+	r.write("nsswitch.conf", "hosts: files dns\n")
+	r.write("resolv.conf", "nameserver 127.0.0.1\noptions timeout:5 attempts:1\n")
+	r.write("hosts", "10.0.0.1 one.test uno\n10.0.0.2 caf\xe9.test\n10.0.0.3 three.test caf\xe9\n10.0.0.4 caf\u00e9.test\n")
+	saved := system_resolver
+	system_resolver = r.resolver
+	defer func() { system_resolver = saved }()
+	stdout, stderr, status := runOrochi(`
+import threading, time
+from socket import *
+def slow():
+    try:
+        gethostbyaddr('192.0.2.1')
+    except OSError as e:
+        print('slow', e)
+t = threading.Thread(target=slow)
+t.start()
+time.sleep(0.3)
+print(gethostbyaddr('10.0.0.1'), gethostbyname_ex('uno'), 'the slow one waits:', t.is_alive())
+t.join()
+for f, *args in ((gethostbyaddr, '10.0.0.2'), (gethostbyaddr, '10.0.0.3'), (gethostbyaddr, '10.0.0.4'), (getnameinfo, ('10.0.0.2', 0), 0),
+        (gethostbyname_ex, 'three.test'), (getaddrinfo, b'caf\xe9', 1, 0, SOCK_STREAM, 0, AI_CANONNAME)):
+    try:
+        print(f(*args))
+    except UnicodeDecodeError as e:
+        print(e)
+`)
+	const bad = "'utf-8' codec can't decode byte 0xe9 in position 3: "
+	want := `('one.test', ['uno'], ['10.0.0.1']) ('one.test', ['uno'], ['10.0.0.1']) the slow one waits: True
+slow [Errno 2] Host name lookup failure
+` + bad + "invalid continuation byte\n" + bad + "unexpected end of data\n" + `('café.test', [], ['10.0.0.4'])
+` + bad + "invalid continuation byte\n" + bad + "unexpected end of data\n" + `[(<AddressFamily.AF_INET: 2>, <SocketKind.SOCK_STREAM: 1>, 6, 'three.test', ('10.0.0.3', 1))]
+`
+	if stdout != want || stderr != "" || status != 0 {
+		t.Errorf("status %d, stderr %q\n%s", status, stderr, lineDiff(stdout, want))
+	}
+}
+
 func FuzzResolverDNSResponse(f *testing.F) {
 	query, _ := append_dns_name(make([]byte, dnsHeaderSize), "a.test")
 	query = append(query, 0, dnsTypeA, 0, dnsClassIN)

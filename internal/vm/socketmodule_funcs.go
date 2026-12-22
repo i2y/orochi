@@ -211,9 +211,13 @@ func socket_gethostbyname_ex(ts *ThreadState, self Value, args *TupleObject) Val
 			goto finally
 		}
 		_save := PyEval_SaveThread(ts)
-		netdb_lock.Lock()
+		if USE_GETHOSTBYNAME_LOCK {
+			netdb_lock.Lock()
+		}
 		h, herr = libc_gethostbyname(ts, name)
-		netdb_lock.Unlock()
+		if USE_GETHOSTBYNAME_LOCK {
+			netdb_lock.Unlock()
+		}
 		PyEval_RestoreThread(_save)
 		if sb := ts.interp.sandbox; sb != nil && herr == 0 {
 			sb.Learn(name, sandbox_hostent_addrs(h))
@@ -264,9 +268,13 @@ func socket_gethostbyaddr(ts *ThreadState, self Value, args *TupleObject) Value 
 	}
 	{
 		_save := PyEval_SaveThread(ts)
-		netdb_lock.Lock()
+		if USE_GETHOSTBYNAME_LOCK {
+			netdb_lock.Lock()
+		}
 		h, herr = libc_gethostbyaddr(ts, ap, af)
-		netdb_lock.Unlock()
+		if USE_GETHOSTBYNAME_LOCK {
+			netdb_lock.Unlock()
+		}
 		PyEval_RestoreThread(_save)
 		ret = gethost_common(ts, state, h, herr, &addr, int(unsafe.Sizeof(addr)), af)
 	}
