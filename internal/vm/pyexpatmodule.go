@@ -1055,7 +1055,7 @@ func pyexpatParseImpl(ts *ThreadState, self *xmlparseobject, data Value, isfinal
 		if PyObject_GetBuffer(ts, data, &view, PyBUF_SIMPLE) < 0 {
 			return NULL
 		}
-		s = view.Buf
+		s = view.Buf[:view.Len]
 	}
 
 	rc := expat.XML_STATUS_OK
