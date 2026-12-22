@@ -118,6 +118,12 @@ type aotEnv struct {
 	// files are the globals and builtins of the files that the running
 	// check knows.
 	files []aotFileState
+	// views are what the sites know of objects, by AOTSite.slot (aot_attr.go),
+	// and news what the calls of classes know, by AOTNewSite.slot. viewEpoch
+	// is the epoch in which the views that name functions were made.
+	views     []AOTView
+	news      []aotNewState
+	viewEpoch uint64
 	// moves are the dicts whose tables the running check has to move
 	// (watch).
 	moves []*DictObject
@@ -170,6 +176,8 @@ func (env *aotEnv) drop() {
 	}
 	clear(env.funcs)
 	clear(env.files)
+	clear(env.news)
+	env.dropViews(true)
 }
 
 // aotChanged is changed for what no watch sees: the code or the defaults of a
@@ -213,15 +221,7 @@ func AOTCheckFrame(ts *ThreadState, frame *AOTFrame, k *AOTClosure) bool {
 //
 //go:noinline
 func aotCheckSlow(ts *ThreadState, k *AOTClosure, code *PyCodeObject, globals, builtins *DictObject) bool {
-	env := ts.aotEnv
-	if env == nil {
-		env = ts.interp.aotEnv
-		if env == nil {
-			env = &aotEnv{epoch: 1}
-			ts.interp.aotEnv = env
-		}
-		ts.aotEnv = env
-	}
+	env := aotEnvOf(ts)
 	if k.slot == 0 {
 		return false // not registered
 	}
@@ -241,11 +241,26 @@ func aotCheckSlow(ts *ThreadState, k *AOTClosure, code *PyCodeObject, globals, b
 		env.moves = env.moves[:0]
 		clear(env.files)
 		if env.epoch == epoch {
+			if env.viewEpoch != epoch {
+				env.dropViews(false)
+				env.viewEpoch = epoch
+			}
 			*s = aotClosureState{epoch: epoch, globals: globals, builtins: builtins, ok: ok}
 			return ok
 		}
 	}
 	return false
+}
+
+// aotEnvOf returns the aotEnv of the interpreter of ts.
+func aotEnvOf(ts *ThreadState) *aotEnv {
+	if ts.aotEnv == nil {
+		if ts.interp.aotEnv == nil {
+			ts.interp.aotEnv = &aotEnv{epoch: 1}
+		}
+		ts.aotEnv = ts.interp.aotEnv
+	}
+	return ts.aotEnv
 }
 
 // grow makes room for what was registered since the last check.

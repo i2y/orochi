@@ -102,6 +102,9 @@ func cell_get_contents(ts *ThreadState, self Value, closure any) Value {
 // cell_set_contents sets (or, with NULL, deletes) cell.cell_contents.
 func cell_set_contents(ts *ThreadState, self, obj Value, closure any) int {
 	asCell(self).obRef = obj
+	// orochi: compiled code knows the class of super() from the cell
+	// __class__ (aotEnv.super).
+	aotChanged(ts)
 	return 0
 }
 
