@@ -204,3 +204,24 @@ t(D, FORMAT_RAW, None, 5)
 t(D, FORMAT_RAW, None, [])
 `)
 }
+
+// TestOddArgsInterpqueues checks the arguments of the functions of
+// _interpqueues.
+func TestOddArgsInterpqueues(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import _interpqueues as Q
+for n in 'destroy', 'get', 'bind', 'release', 'get_maxsize', 'get_queue_defaults', 'is_full', 'get_count':
+    f = getattr(Q, n)
+    print(n)
+    t(f)
+    t(f, 1, 2)
+    t(f, 1, qid=2)
+    t(f, x=1)
+    t(f, qid=-1)
+    t(f, qid='a')
+    t(f, 1.5)
+    t(f, Index(99))
+    t(f, 2**70)
+    t(f, 99)
+`)
+}
