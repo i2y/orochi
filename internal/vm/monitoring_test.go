@@ -1095,3 +1095,61 @@ def raising(start):
 print(raising(None))
 `)
 }
+
+// A callback at the start of a frame that turns LINE on gets the event of the
+// first line, also when the whole code is on the line of its RESUME: pdb, which
+// does so, ran a program of no lines again and again without a prompt.
+func TestLineEventsTurnedOnInCallback(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+M = sys.monitoring; E = M.events
+out = []
+module = compile("", "module", "exec")
+def one(): return 1
+def two():
+    x = 1
+    return x
+def gen():
+    x = yield 1; x = yield 2
+    yield 3
+codes = {module: "module", one.__code__: "one", two.__code__: "two", gen.__code__: "gen"}
+def on(name):
+    def callback(code, offset, *args):
+        if code in codes:
+            out.append(name)
+            M.set_local_events(3, code, E.LINE)
+    return callback
+def line(code, number):
+    if code in codes:
+        out.append(number - code.co_firstlineno)
+M.use_tool_id(3, "test")
+M.register_callback(3, E.LINE, line)
+for event in "PY_START", "PY_RESUME", "PY_YIELD":
+    M.register_callback(3, getattr(E, event), on(event))
+    for code in codes:
+        for _ in range(2):
+            out.clear()
+            M.set_events(3, getattr(E, event))
+            if codes[code] == "module":
+                exec(code, {})
+            elif codes[code] == "gen":
+                list(gen())
+            else:
+                globals()[codes[code]]()
+            M.set_events(3, 0)
+            print(event, codes[code], *out)
+        M.set_local_events(3, code, 0)
+
+# The first instruction of the code turns them on: it is on the line.
+class X:
+    @property
+    def on(self):
+        M.set_local_events(3, first.__code__, E.LINE)
+def first(x): x.on; x.on
+codes[first.__code__] = "first"
+out.clear()
+first(X())
+print(*out)
+M.free_tool_id(3)
+`)
+}

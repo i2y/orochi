@@ -590,6 +590,10 @@ func instrumentExecutingCode(interp *Interpreter) {
 				co := asCode(frame.fExecutable)
 				if md := co.coMonitoring; md == nil || !md.inPlace || md.active[PY_MONITORING_EVENT_LINE] == 0 {
 					frame.monLine = monitoringLine(co, frame.instrPtr)
+					if frame == t.whatFrame && t.whatEvent == PY_MONITORING_EVENT_PY_START {
+						// The RESUME, in the callback of PY_START, hides no line.
+						frame.monLine = -1
+					}
 					frame.monPending = 0
 				}
 			}
