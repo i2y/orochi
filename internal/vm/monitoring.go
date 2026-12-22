@@ -1857,7 +1857,7 @@ func monitoringBaseInstructions(co *PyCodeObject) []bytecode.Instr {
 	if md := co.coMonitoring; md != nil && md.inPlace {
 		return md.generic
 	}
-	return co.code
+	return co.instructions()
 }
 
 // monitoringLoadSuperAttr is INSTRUMENTED_LOAD_SUPER_ATTR: the instruction

@@ -3679,7 +3679,7 @@ func Py_SIZE(ob Value) int {
 	case PyMemoryView_Check(ob):
 		return len(_PyMemoryView_CAST(ob).obArray)
 	case PyCode_Check(ob):
-		return len(asCode(ob).code)
+		return asCode(ob).ninstrs()
 	case Py_IS_TYPE(ob, &Pattern_Type):
 		return len(_PatternObject_CAST(ob).code)
 	case Py_IS_TYPE(ob, &Match_Type):
