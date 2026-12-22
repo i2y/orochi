@@ -270,6 +270,9 @@ func (sb *Sandbox) AllowsName(name string) bool {
 	if _, err := netip.ParseAddr(name); err == nil {
 		return true
 	}
+	if strings.IndexByte(name, 0) >= 0 {
+		return false // a C string ends there: another name
+	}
 	name = sandboxHostName(name)
 	for i := range sb.net.rules {
 		if sb.net.rules[i].matchName(name) {
