@@ -16,9 +16,9 @@ hide:
     ```console
     $ go install github.com/i2y/orochi/cmd/orochi@latest
     $ orochi -c 'import sys; print(sys.version)'
-    3.14.6 (orochi v0.10.4) [Go go1.27.5]
+    3.14.6 (orochi v0.10.5) [Go go1.27.5]
     $ orochi
-    Python 3.14.6 (orochi v0.10.4) [Go go1.27.5] on darwin
+    Python 3.14.6 (orochi v0.10.5) [Go go1.27.5] on darwin
     Type "help", "copyright", "credits" or "license" for more information.
     >>> 6 * 7
     42
