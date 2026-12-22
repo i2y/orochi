@@ -211,7 +211,7 @@ func prebuiltSerializerOf(ts *TS, typ string, schema Value) (typeSerializer, boo
 	if trampoline, ok := inner.(*polymorphismTrampoline); ok {
 		inner = trampoline.serializer
 	}
-	if _, wraps := inner.(*functionWrapSerializer); wraps {
+	if f, ok := inner.(*functionSerializer); ok && f.wrap {
 		return nil, false // it would wrap twice
 	}
 	return prebuiltSerializer{own}, true

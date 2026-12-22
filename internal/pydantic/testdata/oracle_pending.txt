@@ -1,11 +1,5 @@
 oracle_err_exceptions
 oracle_module
-oracle_ser_combined
-oracle_ser_format
-oracle_ser_function
-oracle_ser_infer
-oracle_ser_misc
-oracle_ser_model
 oracle_val_arguments
 oracle_val_combined
 oracle_val_dataclass
