@@ -291,6 +291,11 @@ func (c *compiler) codegenComprehensionOutput(kind int, elt, val ast.ExprTy, con
 	eltLoc := LOC(elt)
 	starred, isStarred := elt.(*ast.Starred)
 	output := elt
+	if kind == compDictcomp {
+		// Only an AST object made by hand has a starred key here: C visits
+		// it as an expression, which is the SyntaxError.
+		isStarred = false
+	}
 	if isStarred {
 		output = starred.Value
 	}

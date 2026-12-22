@@ -23,6 +23,23 @@ for src in ("try: pass\nexcept E as e: pass", "try: pass\nexcept* E as e: pass")
 `)
 }
 
+// TestDictCompStarredKey checks the error of a dict comprehension that an
+// AST object gives a starred key.
+func TestDictCompStarredKey(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast
+for src in ("{**d for d in x}", "{d: 1 for d in x}", "{1: d for d in x}"):
+    for f in ("key", "value"):
+        tree = ast.parse(src)
+        setattr(tree.body[0].value, f, ast.Starred(ast.Name("y", ast.Load()), ast.Load()))
+        ast.fix_missing_locations(tree)
+        try:
+            print(compile(tree, "f", "exec").co_names)
+        except Exception as e:
+            print(type(e).__name__, e)
+`)
+}
+
 // TestASTNoneInLists checks that a None in a list of an AST object, through
 // which CPython reads a NULL pointer, raises ValueError.
 func TestASTNoneInLists(t *testing.T) {
