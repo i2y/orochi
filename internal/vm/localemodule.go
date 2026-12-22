@@ -203,6 +203,10 @@ func _locale_localeconv(ts *ThreadState, module Value) Value {
 func locale_wide_string(ts *ThreadState, str *StrObject) []rune {
 	n := PyUnicode_GET_LENGTH(str)
 	kind := PyUnicode_KIND(str)
+	if allocTooLarge(4 * (n + 1)) {
+		PyErr_NoMemory(ts)
+		return nil
+	}
 	ws := make([]rune, n+1)
 	for i := 0; i < n; i++ {
 		ch := PyUnicode_READ(kind, str.data, i)
@@ -258,6 +262,9 @@ func _locale_strxfrm(ts *ThreadState, module, arg Value) Value {
 	n2, errno := loc.wcsxfrm(dummy[:], s)
 	if errno != 0 && errno != unix.ERANGE {
 		return PyErr_SetFromErrno(ts, PyExc_OSError, int(errno))
+	}
+	if allocTooLarge(8 * (n2 + 1)) { // buf and buf2
+		return PyErr_NoMemory(ts)
 	}
 	buf := make([]rune, n2+1)
 	n2, errno = loc.wcsxfrm(buf, s)

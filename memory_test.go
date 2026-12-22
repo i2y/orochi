@@ -105,6 +105,8 @@ func TestMemoryLimit(t *testing.T) {
 		{"dict", "dict.fromkeys(range(1 << 27))"},
 		{"set", "set(range(1 << 27))"},
 		{"join", "b''.join([b'x' * (1 << 20)] * 1024)"},
+		{"strcoll", "import _locale\n_locale.strcoll('x' * (150 << 20), 'x')"},
+		{"strxfrm", "import _locale\n_locale.strxfrm('x' * (40 << 20))"},
 		{"small", `
 def grow():
     l = []
