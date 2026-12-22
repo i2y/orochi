@@ -34,5 +34,5 @@ doc = f.co_consts[0]
 	within("a docstring", asStr(g.get("doc")).data)
 	co := cast[PyCodeObject](g.get("f").O)
 	within("the positions", co.coLinetable)
-	within("the kinds of the variables", PyBytes_AS_STRING(co.coLocalspluskindsObject))
+	within("the kinds of the variables", PyBytes_AS_STRING(valueOf(co.coLocalspluskindsObject)))
 }

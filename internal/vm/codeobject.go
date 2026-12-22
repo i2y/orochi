@@ -103,10 +103,22 @@ type PyCodeObject struct {
 	// alone would not give back (linetable.go).
 	coRawLinetable bool
 
+	// coQuickened is whether the instructions are specialized, which they stay
+	// when the caches are dropped, coCacheDrops counts that, and coRunning
+	// marks the code of the running frames meanwhile (codecaches.go).
+	coQuickened  bool
+	coRunning    bool
+	coCacheDrops uint8
+
+	// coGenFinalize says whether closing a generator of this code, when
+	// it is collected suspended, can do anything but free it: 0 is not
+	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
+	coGenFinalize atomic.Uint32
+
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
 	// coLocalspluskinds its bytes, which the frames read.
-	coLocalspluskindsObject Value
+	coLocalspluskindsObject *PyBytesObject
 	coLocalspluskinds       []byte
 	coFilename              *StrObject
 	coName                  *StrObject
@@ -155,18 +167,6 @@ type PyCodeObject struct {
 	// liveness table (frame_liveness.go).
 	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
 	coYieldLiveMu   sync.Mutex
-
-	// coGenFinalize says whether closing a generator of this code, when
-	// it is collected suspended, can do anything but free it: 0 is not
-	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
-	coGenFinalize atomic.Uint32
-
-	// coQuickened is whether the instructions are specialized, which they stay
-	// when the caches are dropped, coCacheDrops counts that, and coRunning
-	// marks the code of the running frames meanwhile (codecaches.go).
-	coQuickened  bool
-	coRunning    bool
-	coCacheDrops uint8
 
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.
@@ -1360,7 +1360,7 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	co.coNames = con.names
 
 	co.coLocalsplusnames = con.localsplusnames
-	co.coLocalspluskindsObject = con.localspluskinds
+	co.coLocalspluskindsObject = asBytes(con.localspluskinds)
 	co.coLocalspluskinds = bytesData(con.localspluskinds)
 
 	co.coArgcount = con.argcount
@@ -1954,7 +1954,7 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		// The unchanged localsplus keeps its kinds exactly, CO_FAST_HIDDEN
 		// included (co_varnames does not expose which names are hidden).
 		localsplusnames = co.coLocalsplusnames.value()
-		localspluskinds = co.coLocalspluskindsObject
+		localspluskinds = valueOf(co.coLocalspluskindsObject)
 		coVarnames = _PyCode_GetVarnames(co)
 	} else {
 		if coVarnames.IsNULL() {
