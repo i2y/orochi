@@ -14,6 +14,28 @@ import "math"
 // result: the checks of math_1 or math_1a, or loghelper's of a float, on
 // libm.go's function.
 func AOTFastMath1(ts *ThreadState, m AOTMath, x float64) (float64, bool) {
+	if x-x == 0 {
+		// The commonest functions of a finite number, which raise nothing but
+		// where they are tested for it, without the calls through the table.
+		switch m {
+		case AOTMathSin:
+			return math_sin_cached(ts, x), true
+		case AOTMathCos:
+			return math_cos_cached(ts, x), true
+		case AOTMathExp:
+			if r := libm_exp(x); r <= math.MaxFloat64 {
+				return r, true
+			}
+		case AOTMathLog:
+			if x > 0 {
+				return libm_log(x), true
+			}
+		case AOTMathAtan:
+			return libm_atan(x), true
+		case AOTMathFabs:
+			return math.Abs(x), true
+		}
+	}
 	e := &aotMathTable[m]
 	switch e.how {
 	case aotMath1, aotMathLog1:
