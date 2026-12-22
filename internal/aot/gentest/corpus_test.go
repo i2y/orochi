@@ -60,6 +60,7 @@ func TestCorpusCovers(t *testing.T) {
 	for _, m := range prog.Modules {
 		reports = append(reports, m.Report)
 	}
+	aot.FramelessLoops(reports...) // Function.Stops has the stops of code without a frame then
 	ops := make(map[bytecode.Op]bool)
 	stops := make(map[aot.StopKind]bool)
 	calls := make(map[string]bool)

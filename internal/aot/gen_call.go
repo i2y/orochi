@@ -166,8 +166,8 @@ func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) err
 // the kind res goes on in the interpreter after the call (StopCallResult), and
 // one of the kind goes to the scratch variable that callResult returns.
 func (fg *funcGen) callResult(w *bytes.Buffer, pc, A int, res Kind) (x string, err error) {
-	failed := fmt.Sprintf("if r.IsNULL() {\n%sreturn %s\n}\n%s%saotrt.SetValue(f, %d, r)\nreturn %s",
-		fg.countKind(StopCallError, pc), fg.unwind(pc), fg.countKind(StopCallResult, pc), fg.liveAfter(pc), A, fg.after(pc))
+	failed := fmt.Sprintf("if r.IsNULL() {\n%s%s\n}\n%s%saotrt.SetValue(f, %d, r)\nreturn %s",
+		fg.countKind(StopCallError, pc), fg.raised(pc), fg.countKind(StopCallResult, pc), fg.liveAfter(pc), A, fg.after(pc))
 	switch l := &layouts[res]; {
 	case res == KindNever:
 		fmt.Fprintf(w, "%s\n", failed)

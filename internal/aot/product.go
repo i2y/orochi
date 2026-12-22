@@ -37,18 +37,49 @@ func chooseFrameless(fns []*Function) {
 }
 
 // framelessCode reports whether the code of f itself can do without a frame:
-// all of it is typed, and it has no loop. The eval breaker ends a frameless
-// loop, whatever is left of it: at the first signal, collection or switch of
-// threads the interpreter goes on with it.
+// all of it is typed, and each loop is compiled on its own as well. The eval
+// breaker ends a frameless loop, whatever is left of it: at the first signal,
+// collection or switch of threads the interpreter goes on with it, and would
+// stay in it.
 func (f *Function) framelessCode() bool {
 	for pc := range f.Instrs {
 		ti := &f.Instrs[pc]
-		if ti.Reachable && (ti.info.Class != opTyped || f.Code.Instrs[pc].Op == bytecode.OpJumpBackward) {
+		if !ti.Reachable {
+			continue
+		}
+		if in := f.Code.Instrs[pc]; ti.info.Class == opGeneric || in.Op == bytecode.OpJumpBackward && !slices.Contains(f.Loops, int(in.A)) {
 			return false
 		}
 	}
 	_, err := f.statics()
 	return err == nil
+}
+
+// FramelessLoops takes every loop of the functions of a program to be compiled
+// on its own as well (Function.Loops), so that a function with loops needs no
+// frame, and chooses the forms of the functions again. For the tests of
+// frameless code: where it stops in a loop, the interpreter runs the rest.
+func FramelessLoops(reports ...*Report) {
+	var fns []*Function
+	for _, r := range reports {
+		fns = append(fns, r.Accepted()...)
+	}
+	for _, f := range fns {
+		f.Loops = f.headers()
+	}
+	chooseFrameless(fns)
+}
+
+// headers returns the headers of the loops of f, sorted.
+func (f *Function) headers() []int {
+	var out []int
+	for pc, in := range f.Code.Instrs {
+		if f.Instrs[pc].Reachable && in.Op == bytecode.OpJumpBackward && !slices.Contains(out, int(in.A)) {
+			out = append(out, int(in.A))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // callsFramed reports whether f calls a function that has a frame.

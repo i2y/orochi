@@ -76,14 +76,31 @@ func fixedPoint(units []*pickUnit, classes *classTable) {
 	for _, unit := range units {
 		unit.mi.picker, unit.mi.vars = p, map[string]*variable{}
 		for _, c := range unit.cands {
-			c.ret, c.facts = Type{}, nil
+			c.ret, c.handled, c.retHandled, c.facts = Type{}, Type{}, false, nil
 			c.begin()
 			p.push(c)
 		}
 	}
-	for p.run(); p.settle(true) || p.settleVariables() || p.unknownFields(classes) || p.settle(false); {
+	for p.run(); p.settle(true) || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleReturns(); {
 		p.run()
 	}
+}
+
+// settleReturns gives the functions that return only after an exception that
+// they handle the type of what they return then. (A function can come to a
+// return without one by its control flow only: its calls never return.) It
+// reports whether there are any.
+func (p *picker) settleReturns() bool {
+	settled := false
+	for _, unit := range p.units {
+		for _, c := range unit.cands {
+			if c.ret.Kind == KindNever && c.handled.Kind != KindNever && !c.retHandled {
+				c.retHandled, settled = true, true
+				p.push(c)
+			}
+		}
+	}
+	return settled
 }
 
 // settleVariables gives the variables without a type that of any object: one
@@ -120,6 +137,7 @@ func (p *picker) run() {
 		}
 		a := newAnalysis(c.unit.mi, c)
 		a.run()
+		c.handled = Join(c.handled, a.handled)
 		if t := Join(c.ret, a.ret); !t.Equal(c.ret) {
 			c.ret = t
 			p.changed(c)

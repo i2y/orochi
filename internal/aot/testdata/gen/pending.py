@@ -80,3 +80,14 @@ def lines(n: int) -> int:
         t += oneline(i)
         i += 1
     return t
+
+
+def retry(n: int) -> int:
+    # A handler raises after the call of abs. The except clause goes on with
+    # the loop, whose iterator nothing reads after the call else.
+    for i in range(n):
+        try:
+            return abs(i - 5)
+        except ValueError:
+            continue
+    return -1

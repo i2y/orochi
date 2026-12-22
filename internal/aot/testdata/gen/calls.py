@@ -97,3 +97,26 @@ def keep_locals(a: int, x: float) -> float:
 
 def live_across(a: int) -> int:
     return twice(a) + rec_fact(a)
+
+
+def never_too(a: int) -> int:
+    return never(a) + 1
+
+
+def even_only(a: int) -> int:
+    if a % 2 != 0:
+        raise ValueError(a)
+    return a
+
+
+def loop_tries(n: int) -> int:
+    # The except clause goes on with the loop, whose iterator nothing reads
+    # after the call else.
+    for i in range(1, n):
+        try:
+            return even_only(i) + inv(i - 2)
+        except ValueError:
+            continue
+        except ZeroDivisionError:
+            n -= 1
+    return -n

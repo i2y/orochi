@@ -811,6 +811,9 @@ const (
 	// value that the operation does not take (a step of 0, a wrong format, no
 	// number in the str); or int makes an int past int64 of the str.
 	StopStr
+	// StopRaise (any instruction): the code comes to a path that leads to an
+	// exception and nowhere else, which the interpreter runs from there.
+	StopRaise
 	// The stops of frameless code (Function.Frameless), which has none of the
 	// kinds that depend on a frame or on a name (StopKind.framed).
 
@@ -823,6 +826,10 @@ const (
 	// call): the callee stopped. The interpreter finishes the callee, and then
 	// this function, from the result of the call.
 	StopCallLeft
+	// StopLoopPending (JumpBackward in frameless code): the eval breaker is
+	// set. The interpreter does the pending work and goes on with the loop, in
+	// the loop's own compiled form (Function.Loops) where it has one.
+	StopLoopPending
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -866,8 +873,10 @@ var stopNames = [...]string{
 	StopMethod:           "method for the interpreter",
 	StopNew:              "object made by the interpreter",
 	StopStr:              "str operation raises",
+	StopRaise:            "path that raises",
 	StopCallRoom:         "recursion limit or pending work at a call",
 	StopCallLeft:         "callee stopped",
+	StopLoopPending:      "pending work at a back edge",
 }
 
 func (k StopKind) String() string {
@@ -1158,7 +1167,7 @@ type Instr struct {
 	// form.)
 	Stops []StopKind
 	// Live are the temporaries live before the instruction (those a later
-	// instruction may read before writing them, bytecode.LiveInRegisters),
+	// instruction may read before writing them, bytecode.LiveInFrame),
 	// in increasing order: the temporaries that a stop at this instruction
 	// writes back. Each is Set in In.
 	Live []int32
@@ -1167,6 +1176,10 @@ type Instr struct {
 	// writes back with their Slots in In (the call writes only A); each is
 	// Set in In.
 	LiveAfter []int32
+	// LiveRaised (an instruction of a try statement) are the temporaries that
+	// the exception handler of the instruction reads, but for the exception:
+	// the iterators of the loops around the statement. They are among Live.
+	LiveRaised []int32
 	// Call is the target of a Call.
 	Call *Call
 	// Global is the resolution of the name of a LoadGlobal.
@@ -1211,6 +1224,9 @@ type Function struct {
 	// Callees are the references of the accepted functions it calls,
 	// sorted: qualnames for Pick, module:qualname in a Program.
 	Callees []string
+	// Loops are the headers (the first instructions) of the loops that are
+	// compiled on their own as well, for the interpreter to enter.
+	Loops []int
 	// Frameless says that the function is compiled without a frame of the
 	// interpreter (product.go).
 	Frameless bool
@@ -1231,6 +1247,9 @@ func (f *Function) Stops(pc int) []StopKind {
 	}
 	if ti.Call != nil && ti.Call.Kind == CallFunc {
 		out = append(out, StopCallRoom, StopCallLeft)
+	}
+	if ti.Reachable && f.Code.Instrs[pc].Op == bytecode.OpJumpBackward {
+		out = append(out, StopLoopPending)
 	}
 	return out
 }

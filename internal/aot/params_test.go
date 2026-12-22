@@ -215,7 +215,12 @@ func TestInferredParams(t *testing.T) {
 	}{
 		{"recursion", "def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\nprint(fib(30))\n", "fib(n: int) -> int"},
 		{"chain", "def h(x):\n    return x * 2\ndef g(x):\n    return h(x)\ndef f():\n    return g(1.5)\nf()\n", "h(x: float) -> float; g(x: float) -> float; f() -> float"},
-		{"through-a-rejected-function", "def g(x):\n    return x + 1\ndef f(n):\n    try:\n        return g(n)\n    except ValueError:\n        pass\nf(3)\n", "g(x: int) -> int; f"},
+		{"through-a-rejected-function", "def g(x):\n    return x + 1\ndef f(n):\n    print(n)\n    return g(n)\nf(3)\n", "g(x: int) -> int; f"},
+		{"through-a-handler", "def g(x):\n    return x + 1\ndef f(n):\n    try:\n        return g(n)\n    except ValueError:\n        pass\nf(3)\n", "g(x: int) -> int; f(n: int) -> int"},
+		// f returns after an exception only, by its control flow and by the
+		// types.
+		{"result-of-a-handler", "def g(x):\n    return x + 1\ndef f(n):\n    while True:\n        try:\n            n = n // 2 + 7 % n\n        except ZeroDivisionError:\n            break\n    return n * 1.5\ng(f(3))\n", "g(x: float) -> float; f(n: int) -> float"},
+		{"result-of-the-handler-of-a-call", "def g(x):\n    return x + 1\ndef h(n):\n    raise ValueError(n)\ndef f(n):\n    try:\n        return h(n)\n    except ValueError:\n        return n * 1.5\ng(f(3))\n", "g(x: float) -> float; h; f"},
 		{"through-a-function-that-does-not-compile", "def g(x):\n    return x + 1\ndef f(n):\n    x = 1\n    if n:\n        x = 1.5\n    return g(n) + x\nf(3)\n", "g(x: int) -> int; f"},
 		{"two-types", "def f(x):\n    return x\nf(1)\nf(1.5)\n", "f(x: object) -> object"},
 		{"none-and-a-type", "def f(x):\n    return x is None\nf(None)\nf(1)\n", "f(x: int | None) -> bool"},

@@ -112,7 +112,7 @@ func TestColdCalls(t *testing.T) {
 		fmt.Fprintf(&prog, "print(%q, repr(cold.%s(1000)))\n", name, name)
 	}
 	prog.WriteString("states()\n")
-	out, c := kernelCompare(t, prog.String())
+	out, c := framedCompare(t, prog.String())
 	for _, name := range loops {
 		i := funcIndex("cold." + name)
 		if c.entries[i] != 1 || c.stops[i] != 0 || c.unwinds[i] != 0 {

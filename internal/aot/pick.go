@@ -80,6 +80,10 @@ type candidate struct {
 	// ret is the type of what the code returns, as far as the analysis has
 	// come: KindNever when it does not return.
 	ret Type
+	// handled is the type of what it returns after an exception that it
+	// handles, which counts where nothing else is returned: retHandled then.
+	handled    Type
+	retHandled bool
 	// refused is why the structure of the def does not allow a compiled
 	// function, and nil when it does.
 	refused *rejection
@@ -615,7 +619,7 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	code := codes[0]
 	c.code = code
 	c.storePC = mi.storeOf(code)
-	args, body := d.parts()
+	args, _ := d.parts()
 	d.sig = signature(args)
 	nparams := code.ArgCount + code.KwOnlyArgCount
 	for _, flag := range []int{coVarargs, coVarkeywords} {
@@ -654,26 +658,6 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 			return rej(ReasonComp, d.line, "the hidden local %s of an inlined comprehension", code.LocalsPlusNames[r])
 		}
 	}
-	if len(code.Handlers) > 0 {
-		// The construct that made the exception table, for the report: a
-		// try or with statement of the body, else an inlined comprehension.
-		if reason, line := handlerStmt(body); reason != "" {
-			return rej(reason, line, "a %s statement (the code has an exception table)", reason)
-		}
-		for pc, in := range code.Instrs {
-			switch in.Op {
-			case bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd,
-				bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate:
-				return rej(ReasonComp, int(code.Positions[pc].Line), "a comprehension (the code has an exception table)")
-			}
-		}
-		h := code.Handlers[0]
-		line := d.line
-		if int(h.Start) < len(code.Positions) {
-			line = int(code.Positions[h.Start].Line)
-		}
-		return rej(ReasonHandlers, line, "the code has an exception table")
-	}
 	return c
 }
 
@@ -696,43 +680,6 @@ func (mi *moduleInfo) storeOf(code *bytecode.Code) int {
 		return -1
 	}
 	return -1
-}
-
-// handlerStmt returns the first try (ReasonTry) or with (ReasonWith)
-// statement of body and its line, looking into compound statements but
-// not into nested defs and classes, which have code objects of their own.
-func handlerStmt(body []ast.StmtTy) (Reason, int) {
-	for _, s := range body {
-		var inner [][]ast.StmtTy
-		switch s := s.(type) {
-		case *ast.Try:
-			return ReasonTry, s.Lineno
-		case *ast.TryStar:
-			return ReasonTry, s.Lineno
-		case *ast.With:
-			return ReasonWith, s.Lineno
-		case *ast.AsyncWith:
-			return ReasonWith, s.Lineno
-		case *ast.If:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.For:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.AsyncFor:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.While:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.Match:
-			for _, mc := range s.Cases {
-				inner = append(inner, mc.Body)
-			}
-		}
-		for _, b := range inner {
-			if reason, line := handlerStmt(b); reason != "" {
-				return reason, line
-			}
-		}
-	}
-	return "", 0
 }
 
 // functionKey is the reference by which the typed form names a function:

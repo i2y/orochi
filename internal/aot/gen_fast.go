@@ -247,7 +247,15 @@ func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
 	x := fg.fastCall(callee, "room-1", args)
 	left := fg.gotoStop(StopCallLeft, pc, callee.at("c", pc))
 	fmt.Fprintf(&fg.tail, "%s:\n", callee.at("c", pc))
-	fg.record(&fg.tail, "AtCall", pc, fg.fn.Instrs[pc].LiveAfter, callee.obj)
+	// The interpreter goes on after the call, or in its handler.
+	ti := &fg.fn.Instrs[pc]
+	temps := slices.Clone(ti.LiveAfter)
+	for _, r := range ti.LiveRaised {
+		if !slices.Contains(temps, r) {
+			temps = append(temps, r)
+		}
+	}
+	fg.record(&fg.tail, "AtCall", pc, temps, callee.obj)
 	res := callee.result()
 	if res == KindNever {
 		fg.line("%s", left)

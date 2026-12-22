@@ -972,6 +972,17 @@ func (fg *funcGen) afterAt(pc, at int) string {
 	return fmt.Sprintf("aotrt.Continue(ts, f, %d)", at)
 }
 
+// raised returns the code that has the interpreter unwind the frame from the
+// instruction pc, which raised. The frame has the locals, and gets the
+// temporaries that the handler of the instruction reads.
+func (fg *funcGen) raised(pc int) string {
+	var w bytes.Buffer
+	for _, r := range fg.fn.Instrs[pc].LiveRaised {
+		fg.setReg(&w, pc, int(r), fg.slot(pc, int(r)).Type)
+	}
+	return w.String() + "return " + fg.unwind(pc)
+}
+
 // unwind is the call that unwinds the frame from the call at pc.
 func (fg *funcGen) unwind(pc int) string {
 	if fg.g.opts.Counters {
@@ -1078,6 +1089,10 @@ func (fg *funcGen) generate() error {
 		}
 		clear(fg.ntemps)
 		ti := &fn.Instrs[pc]
+		if ti.info.Class == opLeave {
+			fg.stopNow(StopRaise, pc)
+			continue
+		}
 		if ti.rule == nil || ti.rule.emit == nil {
 			return fmt.Errorf("instruction %d (%s) has no rule", pc, fg.co.Instrs[pc].Op)
 		}
@@ -1368,8 +1383,8 @@ func (fg *funcGen) pendingWork(pc, state, next int, resume string) {
 		fmt.Fprintf(w, "aotCountPending(%d, %d)\n", fg.gf.index, pc)
 	}
 	fg.writeState(w, state)
-	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\nreturn %s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
-		pc, fg.nloc, fg.unwind(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), fg.ranPython(), resume)
+	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\n%s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
+		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), fg.ranPython(), resume)
 	fmt.Fprintf(w, "%s:\nreturn %s\n", stop, fg.afterAt(pc, next))
 }
 
@@ -1413,7 +1428,7 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 	}
 	fg.line("aotrt.SetPC(f, %d)", pc)
 	fg.line("%s", op.Call)
-	fg.line("if %s {\nreturn %s\n}", op.Raised, fg.unwind(pc))
+	fg.line("if %s {\n%s\n}", op.Raised, fg.raised(pc))
 	fg.line("%sif !aotrt.GoOn(ts, f) {\ngoto g%d\n}", fg.ranPython(), pc)
 	fmt.Fprintf(&fg.tail, "g%d:\n", pc)
 	for _, r := range fg.liveTemps(pc + 1) {
@@ -1431,7 +1446,7 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 // in increasing order.
 func (fg *funcGen) liveTemps(pc int) []int {
 	if fg.live == nil {
-		fg.live = bytecode.LiveInRegisters(fg.co, fg.nloc)
+		fg.live = bytecode.LiveInFrame(fg.co, fg.nloc)
 	}
 	var out []int
 	for r := fg.nloc; pc < len(fg.live) && r < fg.nreg; r++ {

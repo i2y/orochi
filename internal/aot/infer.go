@@ -130,8 +130,9 @@ type analysis struct {
 	nregs  int
 	graph  *graph
 	// ret is the join of the types of the values that the code returns, and
-	// KindNever when it does not return.
-	ret Type
+	// KindNever when it does not return; handled is that of the values that it
+	// returns after an exception that it handles.
+	ret, handled Type
 	// quiet is set while the reasons of rejections do not matter.
 	quiet bool
 	// solved says that the types of the registers no longer grow.
@@ -254,8 +255,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 	if ins.Op == bytecode.OpLoadAttr {
 		// The rejection of a LoadAttr that no rule compiles is made by its
 		// rule, where a module owner can be distinguished: a.b.f without an
-		// alias gets a reason that says so. check still rejects a LoadAttr
-		// that the abstract states do not reach.
+		// alias gets a reason that says so.
 		if ins.Flags != 0 {
 			return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
 		}
@@ -400,9 +400,19 @@ func (a *analysis) run() {
 	a.solved = true
 	a.each(func(pc int, in []aval, f *form) {
 		if ins := a.co.Instrs[pc]; ins.Op == bytecode.OpReturn {
-			a.ret = Join(a.ret, dataType(in[ins.A].typ))
+			ret := &a.ret
+			if a.graph.blocks[a.graph.at[pc]].rare {
+				ret = &a.handled
+			}
+			*ret = Join(*ret, dataType(in[ins.A].typ))
 		}
 	})
+	// What the code returns after an exception is of no interest where it can
+	// return without one: the interpreter returns it, and compiled code tests
+	// what comes from there.
+	if a.cand.retHandled || !a.graph.returns(a.co) {
+		a.ret = Join(a.ret, a.handled)
+	}
 	a.quiet = false
 }
 
@@ -433,8 +443,9 @@ func dataType(t Type) Type {
 }
 
 // check makes the typed form after run, and finds the first reason why the
-// code is not typed code throughout: an operation that no rule compiles, then
-// a constant, and then the first instruction, by its index, that is not.
+// normal path of the code (normalPath) is not typed code throughout: an
+// operation that no rule compiles, then a constant, and then the first
+// instruction, by its index, that is not.
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
@@ -448,22 +459,21 @@ func (a *analysis) check() *result {
 		reject(a.reject(-1, ReasonUnsupportedOp, "the function has no instructions"))
 		return res
 	}
-	// The operations come first, on every instruction that the control flow
-	// reaches whatever the values, so that a rejection names the construct
+	// The operations come first, so that a rejection names the construct
 	// rather than a type that follows from it.
-	reach := a.graph.reachable(co)
-	for pc, ok := range reach {
-		if ok {
+	normal, ends := a.normalPath()
+	for pc := range co.Instrs {
+		if normal[a.graph.at[pc]] {
 			reject(a.checkOp(pc))
 		}
 	}
-	for pc, ok := range reach {
-		if _, isConst := loadedConst(co, co.Instrs[pc]); ok && (isConst || co.Instrs[pc].Op == bytecode.OpLoadCommonConstant) {
+	for pc := range co.Instrs {
+		if _, isConst := loadedConst(co, co.Instrs[pc]); normal[a.graph.at[pc]] && (isConst || co.Instrs[pc].Op == bytecode.OpLoadCommonConstant) {
 			reject(a.apply(pc, nil).why)
 		}
 	}
 	res.construct = res.err != nil
-	live := bytecode.LiveInRegisters(co, a.nlocal)
+	live := bytecode.LiveInFrame(co, a.nlocal)
 	liveRegs := func(pc int) []int32 {
 		var out []int32
 		if pc < 0 || pc >= len(live) {
@@ -489,17 +499,7 @@ func (a *analysis) check() *result {
 	callees := map[string]bool{}
 	mathAttrs := map[string]bool{}
 	moduleAttrs := map[string]map[string]*funcRef{}
-	unreached := func(from, to int) {
-		for pc := from; pc < to; pc++ {
-			if reach[pc] && co.Instrs[pc].Op == bytecode.OpLoadAttr {
-				reject(a.reject(pc, ReasonAttribute, "an attribute"))
-			}
-		}
-	}
-	next := 0
-	a.each(func(pc int, in []aval, f *form) {
-		unreached(next, pc)
-		next = pc + 1
+	visit := func(pc int, in []aval, f *form) {
 		reject(f.why)
 		info := &f.opInfo
 		ins := co.Instrs[pc]
@@ -534,6 +534,13 @@ func (a *analysis) check() *result {
 			}
 		}
 		ti.Live = liveRegs(pc)
+		if h := a.graph.blocks[a.graph.at[pc]].handler; h != nil {
+			for _, r := range liveRegs(int(h.Target)) {
+				if r != h.Reg && !(h.Lasti && r == h.Reg+1) {
+					ti.LiveRaised = append(ti.LiveRaised, r)
+				}
+			}
+		}
 		if info.Global != nil {
 			g := globals[info.Global.Name]
 			if g == nil {
@@ -568,8 +575,9 @@ func (a *analysis) check() *result {
 			}
 		}
 		// A stop writes the live temporaries back from their types here
-		// (after a call: those live after it, with the result as it is).
-		if len(info.Stops) > 0 {
+		// (after a call: those live after it, with the result as it is), and
+		// an exception those of its handler.
+		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 {
 			for _, regs := range [][]int32{ti.Live, ti.LiveAfter} {
 				for _, r := range regs {
 					if _, ok := in[r].single(); !ok {
@@ -582,8 +590,16 @@ func (a *analysis) check() *result {
 		for r, v := range in {
 			ti.In[r] = slotOf(v)
 		}
-	})
-	unreached(next, n)
+	}
+	cur := make([]aval, a.nregs)
+	for i := range a.graph.blocks {
+		b := &a.graph.blocks[i]
+		if normal[i] {
+			a.walk(b, cur, visit)
+		} else if in := ends[int32(i)]; in != nil {
+			visit(b.start, in, &raises)
+		}
+	}
 	// Every local holds one type.
 	for r := 0; r < a.nlocal; r++ {
 		if _, ok := localKinds[r].single(); ok || localKinds[r].typ.Kind == KindNever {

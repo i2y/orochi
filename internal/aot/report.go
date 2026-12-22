@@ -25,9 +25,8 @@ const (
 	ReasonNoCode    Reason = "no-code"   // no single code object of the def was found
 	ReasonGenerator Reason = "generator" // yield in the body
 	ReasonClosure   Reason = "closure"   // cell or free variables
-	ReasonHandlers  Reason = "handlers"  // an exception table of no construct below
-	ReasonTry       Reason = "try"       // try (an exception table)
-	ReasonWith      Reason = "with"      // with (an exception table)
+	ReasonTry       Reason = "try"       // an exception handler in the path of a function that never returns
+	ReasonWith      Reason = "with"
 	ReasonComp      Reason = "comprehension"
 	ReasonClass     Reason = "class" // a class statement in the function
 

@@ -35,9 +35,12 @@ kern.py:27: ab: accepted, frameless (a: int) -> int; reads abs; stops: int64 ove
 kern.py:31: fl: accepted, frameless (a: int) -> int; reads math.floor
 kern.py:35: sq: accepted, frameless (x: float) -> float; reads math.sqrt; stops: math domain or range error 1
 kern.py:39: at2: accepted, frameless (x: float, y: float) -> float; reads math.atan2; stops: math domain or range error 1
-rejects.py: 2 functions, 0 accepted
+rejects.py: 5 functions, 2 accepted
 rejects.py:5: bad: rejected [global] line 6: the global eval is not an accepted function, math or a supported builtin
 rejects.py:9: worse: rejected [callee-rejected] line 10: calls rejects:bad, which is not accepted (global: the global eval is not an accepted function, math or a supported builtin)
+rejects.py:17: fail: rejected [unsupported-op] line 18: raise or assert (Raise)
+rejects.py:21: checked: accepted, frameless (x: int) -> int; stops: path that raises 2
+rejects.py:28: recovers: accepted, frameless (x: int) -> int; reads checked; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 twin_a.py: 2 functions, 2 accepted
 twin_a.py:4: f: accepted, frameless (x: int) -> int; stops: int64 overflow 1
 twin_a.py:8: g: accepted, frameless (x: int) -> int; reads f; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1

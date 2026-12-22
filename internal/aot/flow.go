@@ -76,35 +76,31 @@ func newGraph(co *bytecode.Code) *graph {
 	return g
 }
 
-// reachable marks the instructions that the control flow reaches from the
-// first one, whatever the values, handlers included.
-func (g *graph) reachable(co *bytecode.Code) []bool {
+// returns reports whether control can come to a return without an exception,
+// whatever the values.
+func (g *graph) returns(co *bytecode.Code) bool {
 	seen := make([]bool, len(g.blocks))
-	var stack []int32
-	push := func(pc int) {
-		if pc >= 0 && pc < len(g.at) && !seen[g.at[pc]] {
-			seen[g.at[pc]] = true
-			stack = append(stack, g.at[pc])
+	work := []int32{0}
+	seen[0] = true
+	for len(work) > 0 {
+		b := &g.blocks[work[len(work)-1]]
+		work = work[:len(work)-1]
+		if co.Instrs[b.end-1].Op == bytecode.OpReturn {
+			return true
 		}
-	}
-	push(0)
-	for len(stack) > 0 {
-		b := &g.blocks[stack[len(stack)-1]]
-		stack = stack[:len(stack)-1]
 		target, fall := bytecode.ControlFlow(&co.Instrs[b.end-1])
-		push(target)
+		next := -1
 		if fall {
-			push(b.end)
+			next = b.end
 		}
-		if b.handler != nil {
-			push(int(b.handler.Target))
+		for _, pc := range []int{target, next} {
+			if pc >= 0 && pc < len(g.at) && !seen[g.at[pc]] {
+				seen[g.at[pc]] = true
+				work = append(work, g.at[pc])
+			}
 		}
 	}
-	out := make([]bool, len(g.at))
-	for pc, i := range g.at {
-		out[pc] = seen[i]
-	}
-	return out
+	return false
 }
 
 // solver finds the states before the blocks of the code of an analysis.
@@ -192,21 +188,27 @@ func (s *solver) step(b *block) {
 		if s.rare && b.handler != nil {
 			s.raise(b, pc, in, f)
 		}
-		if pc != b.end-1 {
-			return
-		}
-		target, fall := bytecode.ControlFlow(&s.a.co.Instrs[pc])
-		if target >= 0 && !f.NoJump {
-			copy(s.next, in)
-			write(s.next, f, f.Taken, f.TakenIs)
-			s.flow(target, s.next)
-		}
-		if fall && !f.NoNext {
-			copy(s.next, in)
-			write(s.next, f, f.Next, f.NextIs)
-			s.flow(b.end, s.next)
+		if pc == b.end-1 {
+			s.a.after(pc, in, f, s.next, s.flow)
 		}
 	})
+}
+
+// after calls visit for the instructions to which control goes from pc, the
+// last of its block, which has the form f and before which the state is in,
+// with the state after it. next is memory for that.
+func (a *analysis) after(pc int, in []aval, f *form, next []aval, visit func(to int, state []aval)) {
+	target, fall := bytecode.ControlFlow(&a.co.Instrs[pc])
+	if target >= 0 && !f.NoJump {
+		copy(next, in)
+		write(next, f, f.Taken, f.TakenIs)
+		visit(target, next)
+	}
+	if fall && !f.NoNext {
+		copy(next, in)
+		write(next, f, f.Next, f.NextIs)
+		visit(pc+1, next)
+	}
 }
 
 // raise joins the state in before the instruction pc of b into the one of the
@@ -287,3 +289,103 @@ func (a *analysis) each(visit func(pc int, in []aval, f *form)) {
 		}
 	}
 }
+
+// The paths that lead to an exception and nowhere else, without a loop, and the
+// exception handlers run rarely, as a rule: compiled code leaves them to the
+// interpreter. What stands there (a raise, the call that makes its message, an
+// except clause) keeps no function from being compiled. The compiled code
+// stops before the first instruction of such a path (StopRaise).
+
+// normalPath returns which blocks are on the normal path of the code, after
+// run: those from which it can come to a return or around a loop without an
+// exception. ends has the states before the other blocks that these lead to, as
+// these leave them. Where the code does neither, all of it that is reached
+// without an exception is its normal path.
+func (a *analysis) normalPath() (normal []bool, ends map[int32][]aval) {
+	quiet := a.quiet
+	a.quiet = true // most of what it goes through is judged by others, or never
+	defer func() { a.quiet = quiet }()
+	g := a.graph
+	normal = make([]bool, len(g.blocks))
+	from := make([][]int32, len(g.blocks)) // the blocks that lead to each
+	cur, next := make([]aval, a.nregs), make([]aval, a.nregs)
+	// ways calls visit for the blocks that control goes to from the block i,
+	// with the states before them.
+	ways := func(i int, visit func(to int32, state []aval)) {
+		b := &g.blocks[i]
+		a.walk(b, cur, func(pc int, in []aval, f *form) {
+			if pc == b.end-1 {
+				a.after(pc, in, f, next, func(to int, state []aval) {
+					if to < len(g.at) {
+						visit(g.at[to], state)
+					}
+				})
+			}
+		})
+	}
+	var work []int32
+	for i := range g.blocks {
+		b := &g.blocks[i]
+		if b.in == nil || b.rare {
+			continue
+		}
+		if op := a.co.Instrs[b.end-1].Op; (op == bytecode.OpReturn || op == bytecode.OpJumpBackward) && a.reaches(b, cur) {
+			normal[i] = true
+			work = append(work, int32(i))
+		}
+		ways(i, func(to int32, _ []aval) { from[to] = append(from[to], int32(i)) })
+	}
+	for len(work) > 0 {
+		i := work[len(work)-1]
+		work = work[:len(work)-1]
+		for _, j := range from[i] {
+			if !normal[j] {
+				normal[j] = true
+				work = append(work, j)
+			}
+		}
+	}
+	if !normal[0] {
+		for i := range g.blocks {
+			normal[i] = g.blocks[i].in != nil && !g.blocks[i].rare
+		}
+		return normal, nil
+	}
+	leaves := make([]bool, len(g.blocks))
+	for i, js := range from {
+		for _, j := range js {
+			leaves[j] = leaves[j] || normal[j] && !normal[i]
+		}
+	}
+	ends = map[int32][]aval{}
+	for i, ok := range leaves {
+		if !ok {
+			continue
+		}
+		ways(i, func(to int32, state []aval) {
+			if normal[to] {
+				return
+			}
+			if ends[to] == nil {
+				ends[to] = append([]aval(nil), state...)
+				return
+			}
+			for r, v := range state {
+				ends[to][r] = ends[to][r].join(v)
+			}
+		})
+	}
+	return normal, ends
+}
+
+// reaches reports whether control comes to the last instruction of b, whose
+// states run has found.
+func (a *analysis) reaches(b *block, cur []aval) bool {
+	last := false
+	a.walk(b, cur, func(pc int, _ []aval, _ *form) { last = pc == b.end-1 })
+	return last
+}
+
+// raises is the form of the first instruction of a path that leads to an
+// exception and nowhere else.
+var raises = form{opInfo: opInfo{Class: opLeave, Stops: []StopKind{StopRaise}, NoNext: true, NoJump: true}}

@@ -142,7 +142,9 @@ func emitJump(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func emitJumpBackward(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	if !fg.framed() {
-		return fmt.Errorf("a loop in code without a frame")
+		fg.stopIf(StopLoopPending, "aotrt.Breaker(ts)", pc)
+		fg.line("%s", fg.goTo(pc, int(in.A)))
+		return nil
 	}
 	// The check of the eval breaker of JumpBackward, whose pending
 	// work the compiled code does, then jumps. There is no step budget

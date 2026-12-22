@@ -215,6 +215,72 @@ watch('raise')
 	}
 }
 
+// TestFramelessLoops checks a loop of frameless code whose thread gets signals:
+// it stops at a back edge, where the handler finds the locals of the turn that
+// ends, and goes on in the interpreter to the same result; an exception of the
+// handler has the frame of the loop in its traceback.
+func TestFramelessLoops(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	signalProbe = map[string][]probeCond{"walk": nil, "raise": nil}
+	probeDeadline = time.Now().Add(2 * time.Minute)
+	c := framelessRun(t, `
+import signal
+import _aotprobe
+
+problems = []
+inside = 0
+raising = False
+
+def handler(sig, frame):
+    global inside
+    if frame is None or frame.f_code.co_name != 'floop':
+        return
+    f = frame.f_locals
+    if 'i' in f:
+        inside += 1
+        # The signal comes at the back edge, after s += i * 0.5.
+        if f['s'] != f['i'] * (f['i'] + 1) / 4 or f['n'] != N or frame.f_lineno not in (10, 11):
+            problems.append((dict(f), frame.f_lineno))
+        if raising:
+            raise ValueError(f['i'])
+
+signal.signal(signal.SIGWINCH, handler)
+N = 20000
+
+def watch(probe):
+    global inside
+    inside = raised = 0
+    _aotprobe.ticker(True)
+    try:
+        while True:
+            try:
+                r = aotmod.floop(N)
+                if r != N * (N - 1) / 4:
+                    problems.append(r)
+            except ValueError as e:
+                raised += 1
+                tb = e.__traceback__
+                while tb.tb_next is not None and tb.tb_frame.f_code.co_name != 'floop':
+                    tb = tb.tb_next
+                if tb.tb_frame.f_locals.get('i') != e.args[0] or tb.tb_lineno not in (10, 11):
+                    problems.append((dict(tb.tb_frame.f_locals), tb.tb_lineno, e.args[0]))
+            if _aotprobe.seen(probe, inside > 20 and (raised > 20 or not raising)):
+                break
+    finally:
+        _aotprobe.ticker(False)
+    print(probe, inside > 20, raised > 20, problems[:5])
+
+watch('walk')
+raising = True
+watch('raise')
+`)
+	if c.kinds[c.index("aotmod.floop")][aot.StopLoopPending] == 0 {
+		t.Errorf("floop did not stop for a signal: %v", c)
+	}
+}
+
 // TestFramelessThreads checks that threads whose calls run in frameless code
 // take turns: a thread that waits for the GIL gets it at a call.
 func TestFramelessThreads(t *testing.T) {

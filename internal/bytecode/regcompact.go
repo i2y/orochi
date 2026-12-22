@@ -437,6 +437,15 @@ func LiveInRegisters(co *Code, locals int) [][]uint64 {
 	return in
 }
 
+// LiveInFrame is LiveInRegisters for who has to fill the registers of a frame
+// before an instruction: without the register that the PushExcInfo of a handler
+// writes and only another handler reads, which has no value yet (liveness, with
+// observer).
+func LiveInFrame(co *Code, locals int) [][]uint64 {
+	in, _ := liveness(co, locals, 0, true)
+	return in
+}
+
 // LiveInOrWrittenRegisters is LiveInRegisters with the outputs of each
 // instruction added at that instruction. A sweep may hold a slice of the
 // outputs while Go code of the instruction runs, so those registers are

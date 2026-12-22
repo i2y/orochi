@@ -177,6 +177,17 @@ func checkTyped(t *testing.T, f *Function) {
 		if len(ti.In) != nlocal+co.NRegs {
 			t.Fatalf("%s: %d: %d slots", f.QualName, pc, len(ti.In))
 		}
+		if ti.info.Class == opLeave {
+			if !slices.Equal(ti.Stops, []StopKind{StopRaise}) || len(f.successors(pc)) != 0 {
+				t.Errorf("%s: %d: stops %v and successors %v of an instruction that is left to the interpreter", f.QualName, pc, ti.Stops, f.successors(pc))
+			}
+			for _, r := range ti.Live {
+				if ti.In[r].Binding != Set {
+					t.Errorf("%s: %d: live temporary r%d at a stop is %s", f.QualName, pc, r, ti.In[r].Binding)
+				}
+			}
+			continue
+		}
 		reads, _ := bytecode.RegEffects(co, in)
 		for _, r := range reads {
 			s := ti.In[r]
@@ -811,6 +822,104 @@ def ranges(a: int, b: int, c: int) -> int:
 	wantStops(t, f, bytecode.OpGetIter, 29, StopLongRange)
 }
 
+// TestRaises: what only leads to an exception, and what handles one, is no
+// reason against a function, and the compiled code stops where it begins.
+func TestRaises(t *testing.T) {
+	rep := mustPick(t, `
+def check(n: int, lo: int) -> int:
+    if n < lo:
+        raise ValueError(f"{n} is less than {lo!r}")
+    assert n != 3, "three"
+    return n - lo
+
+def caught(a: int, b: int) -> int:
+    try:
+        q = a // b
+    except ZeroDivisionError as e:
+        print(e)
+        return -1
+    finally:
+        a = 0
+    return q
+
+def other(a: int, b: int):
+    try:
+        return a // b
+    except ZeroDivisionError:
+        return "none"
+
+def in_loop(n: int) -> int:
+    k = 0
+    for i in range(n):
+        try:
+            if i == 5:
+                raise KeyError(i)
+        except KeyError:
+            k = "x"
+        k += i
+    return k
+
+def fail(n: int) -> int:
+    raise ValueError(n)
+
+def calls(n: int) -> int:
+    if n > 5:
+        n = fail(n)
+    return n
+
+def always(n: int) -> int:
+    n = fail(n)
+    return n
+
+def forever(n: int) -> int:
+    while True:
+        n += 1
+        if n > 5:
+            raise StopIteration(n)
+
+def two_ways(n: int, x: float) -> int:
+    if n > 5:
+        k = n
+    elif x > 2.0:
+        k = n + 1
+    else:
+        return n
+    raise ValueError(k)
+`)
+	wantRaises := func(f *Function, lines ...int) {
+		t.Helper()
+		var got []int
+		for pc := range f.Instrs {
+			if slices.Contains(f.Instrs[pc].Stops, StopRaise) {
+				got = append(got, int(f.Code.Positions[pc].Line))
+			}
+		}
+		if !slices.Equal(got, lines) {
+			t.Errorf("%s: stops at paths that raise on the lines %v, want %v\n%s", f.QualName, got, lines, f.Dump())
+		}
+	}
+	f := accepted(t, rep, "check", "(n: int, lo: int) -> int")
+	wantRaises(f, 4, 5)
+	if !f.Frameless {
+		t.Errorf("check has a frame")
+	}
+	// The handler's own types and returns are not the function's.
+	f = accepted(t, rep, "caught", "(a: int, b: int) -> int")
+	wantRaises(f)
+	wantStops(t, f, bytecode.OpFloorDivide, 10, StopZeroDivisor, StopIntOverflow)
+	accepted(t, rep, "other", "(a: int, b: int) -> int")
+	f = accepted(t, rep, "in_loop", "(n: int) -> int")
+	wantRaises(f, 29)
+	wantLocals(t, f, map[string]Type{"k": TypeInt})
+	// A call of a function that never returns is such a path.
+	rejected(t, rep, "fail", ReasonUnsupportedOp, 36)
+	wantRaises(accepted(t, rep, "calls", "(n: int) -> int"), 40)
+	// A function that never returns has no other path, but for its loops.
+	rejected(t, rep, "always", ReasonCalleeRejected, 44)
+	wantRaises(accepted(t, rep, "forever", "(n: int) -> never"), 51)
+	wantRaises(accepted(t, rep, "two_ways", "(n: int, x: float) -> int"), 55, 57)
+}
+
 // TestRejected has one module per reason. Each rejects the function f at
 // the given line.
 func TestRejected(t *testing.T) {
@@ -855,8 +964,6 @@ func TestRejected(t *testing.T) {
 		{"math-constant", "import math\ndef f(x: float) -> float:\n    return math.pi * x\n", "f", ReasonAttribute, 3},
 		{"math-other", "import math\ndef f(x: float) -> float:\n    return math.gamma(x)\n", "f", ReasonMathAttr, 3},
 		{"math-hypot", "import math\ndef f(x: float, y: float) -> float:\n    return math.hypot(x, y)\n", "f", ReasonMathAttr, 3},
-		{"try", "def f(n: int) -> int:\n    try:\n        n += 1\n    except OverflowError:\n        pass\n    return n\n", "f", ReasonTry, 2},
-		{"try-finally", "def f(n: int) -> int:\n    if n:\n        try:\n            n += 1\n        finally:\n            n = 0\n    return n\n", "f", ReasonTry, 3},
 		{"with", "def f(n: int) -> int:\n    with n:\n        pass\n    return n\n", "f", ReasonWith, 2},
 		{"global-write", "G = 0\ndef f(n: int) -> int:\n    global G\n    G = n\n    return n\n", "f", ReasonGlobalWrite, 4},
 		{"global-delete", "G = 0\ndef f(n: int) -> int:\n    global G\n    del G\n    return n\n", "f", ReasonGlobalWrite, 4},
@@ -867,13 +974,13 @@ func TestRejected(t *testing.T) {
 		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
 		{"await", "async def f(n: int) -> int:\n    await n\n    return n\n", "f", ReasonAsync, 1},
 		{"list-comprehension", "def f(n: int) -> int:\n    k = 0\n    xs = [i for i in range(n)]\n    return n\n", "f", ReasonComp, 3},
-		{"star-list-comprehension", "def f(xs: list[int]) -> int:\n    k = 0\n    for x in [*[y] for y in xs]:\n        k += x\n    return k\n", "f", ReasonComp, 3},
-		{"star-set-comprehension", "def f(n: int) -> int:\n    xs = {*(i, n) for i in range(n)}\n    return n\n", "f", ReasonComp, 2},
-		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonComp, 2},
+		{"star-list-comprehension", "def f(xs: list[int]) -> int:\n    k = 0\n    for x in [*[y] for y in xs]:\n        k += x\n    return k\n", "f", ReasonContainer, 3},
+		{"star-set-comprehension", "def f(n: int) -> int:\n    xs = {*(i, n) for i in range(n)}\n    return n\n", "f", ReasonContainer, 2},
+		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonContainer, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
 		{"class-call", "class K:\n    def __new__(cls): return 1\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonNew, 4},
-		{"raise", "def f(n: int) -> int:\n    if n:\n        raise n\n    return n\n", "f", ReasonUnsupportedOp, 3},
+		{"raise", "def f(n: int) -> int:\n    raise n\n", "f", ReasonUnsupportedOp, 2},
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
 		// The signature.
