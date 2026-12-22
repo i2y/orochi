@@ -363,6 +363,13 @@ func sqliteGetStatementFromCache(ts *ThreadState, self *sqliteCursor, operation 
 	if v.IsNULL() {
 		return nil
 	}
+	if !Py_IS_TYPE(v, self.connection.state.StatementType) {
+		// orochi: __call__ of a subclass of Connection made it. C takes any
+		// object for a statement.
+		PyErr_Format(ts, PyExc_TypeError, "%.200s.__call__() must return a statement, not %.200s",
+			Py_TYPE(valueOf(self.connection)).TpName, Py_TYPE(v).TpName)
+		return nil
+	}
 	return cast[sqliteStatement](v.O)
 }
 
@@ -1293,6 +1300,11 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			} else {
 				sqliteSetErrorFromCall(ts, state, tls, db, rc)
 			}
+			return retErr()
+		}
+		if PyErr_Occurred(ts) != nil {
+			// orochi: a collation raised, which SQLite does not know. C goes
+			// on and asks for the next parameters with the exception set.
 			return retErr()
 		}
 		if sqliteBuildRowCastMap(ts, self) != 0 {
