@@ -47,7 +47,7 @@ func sock_accept_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 		defer func() {
 			errno := ts.errno
 			if own {
-				defer unix.Close(peer)
+				defer cancel_fds_end(peer)
 			}
 			if b.end() && ctx.result == INVALID_SOCKET {
 				errno = EINTR

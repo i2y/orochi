@@ -83,10 +83,11 @@
 // (take_gil).
 //
 // A call that no event can wake, a statement of SQLite that runs for long
-// or the open of a FIFO that has no other end, says how the cancellation
-// ends it (cancel_block). One that nothing ends, a write larger than the room
-// of a pipe or the lookup of a host name, runs on a goroutine of its own,
-// and the cancellation gives it up (cancel_call_unix.go). A computation that
+// or a receive with MSG_WAITALL, says how the cancellation ends it
+// (cancel_block). One that nothing ends for certain, a write larger than the
+// room of a pipe, the lookup of a host name or the open of a FIFO that has no
+// other end, runs on a goroutine of its own, and the cancellation gives it up
+// (cancel_call_unix.go). A computation that
 // takes as long as its arguments say, a key derivation, asks in between
 // (kdfStop).
 

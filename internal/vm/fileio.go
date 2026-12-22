@@ -138,7 +138,7 @@ func internal_close(ts *ThreadState, self *fileio) int {
 		if sb != nil {
 			// orochi: through the table of descriptors, which the
 			// number leaves first (sandbox_fds.go).
-			e = sb.fds.close(fd)
+			e = sb.fds.closeWaiting(ts, fd)
 		} else if hidden_fd(fd) {
 			e = unix.EBADF // orochi: not open (runtime_fds.go)
 		} else {

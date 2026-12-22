@@ -805,7 +805,7 @@ func socket_getnameinfo(ts *ThreadState, self Value, args *TupleObject) Value {
 			error      int
 		}
 		addr, addrlen := res[0].ai_addr, res[0].ai_addrlen
-		r, ok := sock_lookup(ts, func(ts *ThreadState) result {
+		r, ok := sock_lookup(ts, nil, func(ts *ThreadState) result {
 			host, serv, error := libc_getnameinfo(ts, addr, addrlen, NI_MAXHOST, NI_MAXSERV, flags)
 			return result{host, serv, error}
 		})

@@ -15,7 +15,9 @@
 // The same holds for the interrupt fds of orochi itself (the pipes of
 // signalmodule_eintr.go), which a C program does not have either. They are
 // not open for Python code (hidden_fd), but os.dup2 may put another file on
-// their numbers: the next wait makes a new pipe then.
+// their numbers: the next wait makes a new pipe then. Nor are the duplicates
+// that a call of a cancelled Run goes on with (cancel_fds,
+// cancel_call_unix.go).
 
 package vm
 
@@ -38,9 +40,10 @@ func runtime_owns_fd(fd int) bool {
 }
 
 // hidden_fd reports whether fd is a descriptor that is not open for Python
-// code: one of the Go runtime or of an interrupt fd.
+// code: one of the Go runtime, of an interrupt fd or of a call that goes on
+// after its Run.
 func hidden_fd(fd int) bool {
-	return runtime_owns_fd(fd) || intr_owns_fd(fd)
+	return runtime_owns_fd(fd) || intr_owns_fd(fd) || cancel_owns_fd(fd)
 }
 
 // runtime_fds_max bounds the numbers that runtime_closerange asks about: the

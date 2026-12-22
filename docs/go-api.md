@@ -384,10 +384,16 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   and `sigwait`, and the statements of `sqlite3`, with their waits for a locked database. The
   computations of `hashlib.pbkdf2_hmac` and `hashlib.scrypt` stop too.
 - A few of these calls cannot be stopped where they wait, in the kernel or in the resolver: a write
-  larger than the room of a pipe, `termios.tcdrain`, the close of a socket with `SO_LINGER`, the
-  lookup of a host name. The Run gives them up, and they go on in a goroutine until they end: a
-  pipe that gets a reader later still gets the bytes. A send or receive on a socket that waits in
-  the kernel (`MSG_WAITALL`) ends with a shutdown of the socket.
+  larger than the room of a pipe, a read whose bytes another thread takes first, `termios.tcdrain`,
+  the open of a FIFO, the close of a socket with `SO_LINGER`, the lookup of a host name. The Run
+  gives them up, and they go on in a goroutine until they end: a pipe that gets a reader later
+  still gets the bytes, and a read that goes on takes the next bytes, which are lost. Such a call
+  keeps the file that it was made for. It never reaches another file that gets the number of the
+  descriptor later, and an `os.dup2` over a terminal that it uses raises `EBUSY`. Each holds a
+  thread of the process, so there are at most 64 of them for an interpreter and 4,096 in the
+  process: past that, a call of this kind first waits until one ends, for as long as its own Run
+  lasts. A send or receive on a socket that waits in the kernel (`MSG_WAITALL`) ends with a
+  shutdown of the socket.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.

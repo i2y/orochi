@@ -8,15 +8,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// interruptibleOpen is an open(2) under way: that of a FIFO waits until
-// another open has the other end, which nothing but a signal interrupts.
-// The cancellation of a Run ends the wait by being the other end
-// (cancel_block).
+// interruptibleOpen is an open(2) that can wait on the thread of a Run that
+// can be cancelled: that of a FIFO waits until another open has the other
+// end, that of a serial line for its carrier. Nothing but a signal
+// interrupts it, so it runs on a goroutine of its own, which the
+// cancellation gives up (cancel_call), and which ends when the name still
+// leads to the FIFO: unblock is the other end then.
 type interruptibleOpen struct {
 	ts    *ThreadState
 	dirFd int
 	name  string
-	peers []int // what unblock opened: at most one
 }
 
 // open_file opens the file name, relative to the directory dir_fd
@@ -24,33 +25,34 @@ type interruptibleOpen struct {
 // allows in a sandbox. It releases the GIL while it does, and fails with
 // EINTR when the cancellation of the Run of ts interrupts it.
 func open_file(ts *ThreadState, dir_fd int, name string, flags int, mode uint32) (int, error) {
-	var call *cancelBlocked
 	o := &interruptibleOpen{ts: ts, dirFd: dir_fd, name: name}
-	if flags&(unix.O_NONBLOCK|unix.O_RDWR) == 0 && ts.cancel != nil {
-		if !cancel_alone(ts) {
-			return o.openDetached(flags, mode)
-		}
-		call = cancel_block(ts, o)
+	var e eintr
+	if flags&unix.O_NONBLOCK == 0 {
+		e.cancel, e.stage, e.pre = cancel_wait(ts)
 	}
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-	fd, err := o.open(flags, mode)
-	if call.end() && len(o.peers) != 0 {
-		if err == nil {
-			unix.Close(fd)
-		}
-		fd, err = -1, unix.EINTR
+	defer PyEval_RestoreThread(_save)
+	if e.cancel != nil && (!cancel_alone(ts) || o.waits()) {
+		return o.openDetached(e, flags, mode)
 	}
-	for _, peer := range o.peers {
-		unix.Close(peer)
-	}
-	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
-	return fd, err
+	return o.open(flags, mode)
 }
 
-// openDetached is open_file where another thread can remove or rename the
-// FIFO in the meantime, so that unblock does not find it: the open runs on a
-// goroutine of its own, and the cancellation gives it up.
-func (o *interruptibleOpen) openDetached(flags int, mode uint32) (int, error) {
+// waits reports whether the open can wait, as that of a regular file, of a
+// directory or of a name that does not exist does not. Another thread can put
+// another file in the place of the one that it saw.
+func (o *interruptibleOpen) waits() bool {
+	var st unix.Stat_t
+	if o.stat(&st) != nil {
+		return false
+	}
+	t := st.Mode & unix.S_IFMT
+	return t != unix.S_IFREG && t != unix.S_IFDIR
+}
+
+// openDetached is open on a goroutine of its own, which the cancellation of
+// e gives up.
+func (o *interruptibleOpen) openDetached(e eintr, flags int, mode uint32) (int, error) {
 	const (
 		taken = iota + 1
 		given_up
@@ -61,26 +63,40 @@ func (o *interruptibleOpen) openDetached(flags int, mode uint32) (int, error) {
 		err      error
 		finished = make(chan struct{})
 	)
-	var e eintr
-	e.cancel, e.stage, e.pre = cancel_wait(o.ts)
-	_save := PyEval_SaveThread(o.ts) // Py_BEGIN_ALLOW_THREADS
-	defer PyEval_RestoreThread(_save)
-	_, ok := cancel_call(o.ts, e, func() bool {
+	call, dir := *o, -1
+	if o.dirFd != DEFAULT_DIR_FD {
+		// The open goes on with a directory of its own, as the calls of
+		// cancel_fd_call do. Without one it fails or needs none, when the
+		// name is absolute.
+		if n, err := unix.FcntlInt(uintptr(o.dirFd), unix.F_DUPFD_CLOEXEC, 0); err == nil {
+			cancel_fds_begin(n, true)
+			call.dirFd, dir = n, n
+		}
+	}
+	_, end := cancel_call(o.ts, e, func() bool {
 		defer close(finished)
-		fd, err = o.open(flags, mode)
+		fd, err = call.open(flags, mode)
+		if dir >= 0 {
+			cancel_fds_end(dir)
+		}
 		if !state.CompareAndSwap(0, taken) && err == nil {
 			unix.Close(fd)
 		}
 		return true
 	})
-	if ok || !state.CompareAndSwap(0, given_up) {
+	switch {
+	case end == cancelCallNotMade:
+		if dir >= 0 {
+			cancel_fds_end(dir)
+		}
+		return -1, unix.EINTR
+	case end == cancelCallMade || !state.CompareAndSwap(0, given_up):
 		return fd, err
 	}
-	// The open ends now if the name still leads to the FIFO.
-	if o.unblock(); len(o.peers) != 0 {
+	if peer, ok := o.unblock(); ok {
 		go func() {
 			<-finished
-			unix.Close(o.peers[0])
+			unix.Close(peer)
 		}()
 	}
 	return -1, unix.EINTR
@@ -96,23 +112,25 @@ func (o *interruptibleOpen) open(flags int, mode uint32) (int, error) {
 	return unix.Open(o.name, flags, mode)
 }
 
-// unblock opens both ends of the FIFO, which does not wait. A file of
-// another type is left alone: its open ends by itself.
-func (o *interruptibleOpen) unblock() {
-	if len(o.peers) != 0 {
-		return
+func (o *interruptibleOpen) stat(st *unix.Stat_t) error {
+	if sb := o.ts.interp.sandbox; sb != nil {
+		return sb.Stat(o.name, true, st)
 	}
+	return unix.Fstatat(o.dirFd, o.name, st, 0)
+}
+
+// unblock opens both ends of the FIFO that the open waits for, which does
+// not wait itself. A file of another type is left alone.
+func (o *interruptibleOpen) unblock() (fd int, ok bool) {
 	var st unix.Stat_t
+	if o.stat(&st) != nil || st.Mode&unix.S_IFMT != unix.S_IFIFO {
+		return -1, false
+	}
 	var err error
 	if sb := o.ts.interp.sandbox; sb != nil {
-		err = sb.Stat(o.name, true, &st)
+		fd, err = sb.openFIFO(o.name)
 	} else {
-		err = unix.Fstatat(o.dirFd, o.name, &st, 0)
+		fd, err = o.open(unix.O_RDWR|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	}
-	if err != nil || st.Mode&unix.S_IFMT != unix.S_IFIFO {
-		return
-	}
-	if fd, err := o.open(unix.O_RDWR|unix.O_NONBLOCK|unix.O_CLOEXEC, 0); err == nil {
-		o.peers = append(o.peers, fd)
-	}
+	return fd, err == nil
 }

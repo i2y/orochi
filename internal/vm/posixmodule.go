@@ -3195,18 +3195,15 @@ func os_closerange_impl(ts *ThreadState, module Value, fd_low int, fd_high int) 
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: only the descriptors of the code (sandbox_fds.go).
 		for _, fd := range sb.fds.inRange(fd_low, fd_high-1) {
-			sb.fds.close(fd)
+			sb.fds.closeWaiting(ts, fd)
 		}
-	} else if ts.cancel != nil {
-		// orochi: but for the Go runtime's (runtime_fds.go). One of them may
-		// be a socket whose close waits (cancel_close).
-		cancel_call(ts, cancel_wait_detached(ts), func() bool {
-			runtime_closerange(fd_low, fd_high-1, _Py_closerange)
-			return true
-		})
 	} else {
+		if ts.cancel != nil {
+			// orochi: one of them may be a socket whose close waits.
+			cancel_close_lingering(ts, fd_low, fd_high-1)
+		}
 		// orochi: but for the Go runtime's and orochi's own (runtime_fds.go).
-		runtime_closerange(fd_low, fd_high-1, _Py_closerange)
+		runtime_closerange(fd_low, fd_high-1, cancel_fds_closerange)
 	}
 	PyEval_RestoreThread(_save)
 	return Py_None
@@ -3255,10 +3252,16 @@ func os_dup2_impl(ts *ThreadState, module Value, fd int, fd2 int, inheritable in
 		return -1
 	}
 
-	if ts.cancel != nil && close_lingers(fd2) {
+	if fd != fd2 && cancel_fds_held(fd2) {
+		// orochi: a call that uses fd2 would reach the file of fd.
+		ts.errno = int(unix.EBUSY)
+		posix_error(ts)
+		return -1
+	}
+	if ts.cancel != nil && fd != fd2 && close_lingers(fd2) {
 		// orochi: dup2 closes fd2, and nothing interrupts the wait of the
-		// close (cancel_close): the kernel sends what is left by itself.
-		_ = unix.SetsockoptLinger(fd2, unix.SOL_SOCKET, unix.SO_LINGER, &unix.Linger{})
+		// close (cancel_close).
+		close_linger_off(fd2)
 	}
 
 	/* dup2() can fail with EINTR if the target FD is already open, because it

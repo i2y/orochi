@@ -264,7 +264,7 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 
 	// orochi: TCSADRAIN and TCSAFLUSH wait until the output is read, which
 	// the cancellation of the Run of ts interrupts (cancel_call_unix.go).
-	errno = termios_wait(ts, fd, when != tcTCSANOW, func() int { return termiosTcsetattr(fd, when, mode) })
+	errno = termios_wait(ts, fd, when != tcTCSANOW, func(fd int) int { return termiosTcsetattr(fd, when, mode) })
 	if errno == EINTR && PyErr_CheckSignals(ts) != 0 {
 		return NULL
 	}
@@ -373,7 +373,7 @@ const termios_tcdrain__doc__ = "tcdrain($module, fd, /)\n" +
 // released, and returns its errno. orochi: a call that waits until the output
 // of the terminal is read (waits) is given up when the cancellation of the
 // Run of ts interrupts it (cancel_call_unix.go): EINTR then.
-func termios_wait(ts *ThreadState, fd int, waits bool, call func() int) int {
+func termios_wait(ts *ThreadState, fd int, waits bool, call func(fd int) int) int {
 	var e eintr
 	if waits {
 		e.cancel, e.stage, e.pre = cancel_wait(ts)
@@ -392,7 +392,7 @@ func termios_tcdrain_impl(ts *ThreadState, module Value, fd int) Value {
 	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
-	errno := termios_wait(ts, fd, true, func() int { return termiosTcdrain(fd) })
+	errno := termios_wait(ts, fd, true, termiosTcdrain)
 	if errno == EINTR && PyErr_CheckSignals(ts) != 0 {
 		return NULL
 	}

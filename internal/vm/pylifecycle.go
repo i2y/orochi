@@ -169,6 +169,10 @@ type _PyRuntimeState struct {
 	// atexit.callbacks).
 	atexitCallbacks []func()
 
+	// cancelGivenUp is the number of the calls under way that the
+	// cancellation of a Run gave up (orochi's, cancel_call).
+	cancelGivenUp atomic.Int32
+
 	// unhandledKeyboardInterrupt is set when a KeyboardInterrupt ended the
 	// program's code (CPython's signals.unhandled_keyboard_interrupt), in
 	// any interpreter of the run: Py_RunMain then exits as SIGINT would.

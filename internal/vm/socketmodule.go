@@ -580,9 +580,14 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 			// handles signals waits so that a signal whose action has no
 			// SA_RESTART interrupts it, as EINTR interrupts it in C
 			// (socketmodule_eintr.go).
+			// orochi: it holds the descriptor meanwhile (sandbox_fds.go); one
+			// that the code may not use has no wait, and the call fails.
+			fd := get_sock_fd(s)
+			held := sandboxFdHold(ts, fd)
 			if c, ok := data.(sock_eintr_setter); ok {
 				var e eintr
-				if !has_timeout && connect == 0 && s.sock_timeout < 0 {
+				if !held {
+				} else if !has_timeout && connect == 0 && s.sock_timeout < 0 {
 					e = eintr_start_restartable(ts)
 				} else if sock_made_blocking(ts, s) {
 					e.cancel, e.stage, e.pre = cancel_wait(ts)
@@ -592,6 +597,9 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 			_save := PyEval_SaveThread(ts)
 			res = sock_func(ts, s, data)
 			PyEval_RestoreThread(_save)
+			if held {
+				sandboxFdDone(ts, fd)
+			}
 
 			if res != 0 {
 				/* sock_func() succeeded */
@@ -727,18 +735,31 @@ func sock_made_blocking(ts *ThreadState, s *PySocketSockObject) bool {
 // cancellation of the Run of ts interrupts it, while the lookup goes on by
 // itself (cancel_call); then it returns false with the exception set. call
 // takes the thread state to use: one with the interpreter of ts and an errno
-// of its own when the lookup can outlive this call.
-func sock_lookup[T any](ts *ThreadState, call func(ts *ThreadState) T) (T, bool) {
+// of its own when the lookup can outlive this call. A lookup that must have
+// mu, which others hold for as long as theirs last, waits for it first.
+func sock_lookup[T any](ts *ThreadState, mu *sync.Mutex, call func(ts *ThreadState) T) (T, bool) {
 	var e eintr
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
 	own := ts
 	if e.cancel != nil {
 		own = &ThreadState{interp: ts.interp}
 	}
+	var r T
+	end := cancelCallNotMade
 	_save := PyEval_SaveThread(ts)
-	r, ok := cancel_call(ts, e, func() T { return call(own) })
+	if mu == nil {
+		r, end = cancel_call(ts, e, func() T { return call(own) })
+	} else if cancel_lock(ts, e, mu) {
+		r, end = cancel_call(ts, e, func() T {
+			defer mu.Unlock()
+			return call(own)
+		})
+		if end == cancelCallNotMade {
+			mu.Unlock()
+		}
+	}
 	PyEval_RestoreThread(_save)
-	if !ok {
+	if end != cancelCallMade {
 		PyErr_CheckSignals(ts)
 		return r, false
 	}
@@ -752,7 +773,7 @@ func sock_getaddrinfo(ts *ThreadState, node, service cstring, hints addrinfo) ([
 		res   []addrinfo
 		error int
 	}
-	r, ok := sock_lookup(ts, func(ts *ThreadState) result {
+	r, ok := sock_lookup(ts, nil, func(ts *ThreadState) result {
 		res, error := libc_getaddrinfo(ts, node, service, &hints)
 		return result{res, error}
 	})
@@ -766,11 +787,11 @@ func sock_gethost(ts *ThreadState, call func(ts *ThreadState) (hostent, int)) (h
 		h     hostent
 		error int
 	}
-	r, ok := sock_lookup(ts, func(ts *ThreadState) result {
-		if USE_GETHOSTBYNAME_LOCK {
-			netdb_lock.Lock()
-			defer netdb_lock.Unlock()
-		}
+	var mu *sync.Mutex
+	if USE_GETHOSTBYNAME_LOCK {
+		mu = &netdb_lock
+	}
+	r, ok := sock_lookup(ts, mu, func(ts *ThreadState) result {
 		h, error := call(ts)
 		return result{h, error}
 	})
