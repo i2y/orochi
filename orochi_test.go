@@ -2146,7 +2146,9 @@ time.sleep(0.1)
 			runtime.GC()
 			before := runtime.NumGoroutine()
 			it := startTestInterpreter(t, nil)
-			code := "import _imp, _warnings, threading, time, warnings\n" + finalizer + c.code
+			// The callbacks of importlib for the locks of the modules take the
+			// import lock: none may be left for the threads.
+			code := "import _imp, _warnings, gc, threading, time, warnings\ngc.collect()\n" + finalizer + c.code
 			if err := it.Exec(context.Background(), code); err != nil {
 				t.Fatal(err)
 			}

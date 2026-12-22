@@ -418,19 +418,27 @@ for thread in threads: thread.start()
 for thread in threads: thread.join()
 print(others, one.execute('pragma integrity_check').fetchall())
 
-# Another thread closes the target while the backup waits for a call.
-started = threading.Event()
-def f():
-    started.set()
-    time.sleep(0.1)
-target.create_function('f', 0, f)
-threads = [threading.Thread(target=lambda: target.execute('select f()')), threading.Timer(0.03, target.close)]
-threads[0].start()
-started.wait()
-threads[1].start()
-try: source.backup(target, pages=1)
-except sqlite3.Error as e: print(type(e).__name__, e)
-for thread in threads: thread.join()
+# Another thread closes the target while the backup waits for a call. On a
+# busy machine the call can end before the backup starts: then it tries again.
+def closed():
+    target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+    started = threading.Event()
+    def f():
+        started.set()
+        time.sleep(0.1)
+    target.create_function('f', 0, f)
+    threads = [threading.Thread(target=lambda: target.execute('select f()')), threading.Timer(0.03, target.close)]
+    threads[0].start()
+    started.wait()
+    threads[1].start()
+    try: source.backup(target, pages=1)
+    except sqlite3.Error as e: return f'{type(e).__name__} {e}'
+    finally:
+        for thread in threads: thread.join()
+for _ in range(20):
+    error = closed()
+    if error: break
+print(error)
 source.backup(one, pages=1)
 `, `True set() [('ok',)]
 set() [('ok',)]
