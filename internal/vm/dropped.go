@@ -46,6 +46,7 @@ import (
 	"slices"
 	"sort"
 	"time"
+	"unsafe"
 	"weak"
 )
 
@@ -391,47 +392,65 @@ func finalizingElsewhere(ts *ThreadState, is func(o *Object) bool) bool {
 // runs in ts, or of the module whose code called it. It looks at the hundred
 // innermost frames.
 func framesHold(ts *ThreadState, o *Object) bool {
-	frame := ts.currentFrame
-	for n := 0; frame != nil && n < 100; n, frame = n+1, frame.previous {
-		if frameHolds(frame, o) {
-			return true
-		}
-	}
-	return false
+	return framesFind(ts, uintptr(unsafe.Pointer(o))) != nil
 }
 
-// frameHolds reports whether o is the value of a variable of frame, or of the
-// module whose code it runs.
-func frameHolds(frame *_PyInterpreterFrame, o *Object) bool {
+// framesFind is framesHold for the address of an object that may be dead, in
+// place of a weak pointer to it: it returns the object with this address,
+// which can be another one then, or nil.
+func framesFind(ts *ThreadState, addr uintptr) *Object {
+	frame := ts.currentFrame
+	for n := 0; frame != nil && n < 100; n, frame = n+1, frame.previous {
+		if o := frameFind(frame, addr); o != nil {
+			return o
+		}
+	}
+	return nil
+}
+
+// frameFind looks among the variables of frame and of the module whose code it
+// runs.
+func frameFind(frame *_PyInterpreterFrame, addr uintptr) *Object {
 	if !PyCode_Check(frame.fExecutable) {
-		return false
+		return nil
 	}
 	// The registers after the variables may still hold what an expression has
 	// used and dropped.
 	vars := frame.localsplus
 	vars = vars[:min(len(vars), _PyFrame_GetCode(frame).coNlocalsplus)]
 	for _, v := range vars {
-		if v.O == o {
-			return true
+		o := v.O
+		if o != nil && o.ObType == &PyCell_Type && uintptr(unsafe.Pointer(o)) != addr {
+			o = cast[PyCellObject](o).obRef.O
 		}
-		if v.O != nil && v.O.ObType == &PyCell_Type && cast[PyCellObject](v.O).obRef.O == o {
-			return true
+		if uintptr(unsafe.Pointer(o)) == addr {
+			return o
 		}
 	}
-	return !frame.fLocals.IsNULL() && PyDict_Check(frame.fLocals) && dictHasValue(frame.fLocals, &fileObjects{o})
+	if frame.fLocals.IsNULL() || !PyDict_Check(frame.fLocals) {
+		return nil
+	}
+	pos := 0
+	var key, value Value
+	for n := 0; n < 4096 && PyDict_Next(frame.fLocals, &pos, &key, &value); n++ {
+		if uintptr(unsafe.Pointer(value.O)) == addr {
+			return value.O
+		}
+	}
+	return nil
 }
 
-// generatorHolds looks for a generator that has o as a variable, waits in a
-// `with` or a `try`, and may be dropped, among the 1024 newest objects with a
-// finalizer: dropMaybe when there is one, and dropGone when Go has found one
-// dead that may be it.
-func generatorHolds(ts *ThreadState, o *Object) dropState {
+// generatorHolds looks for a generator that has the object with the address
+// addr as a variable, waits in a `with` or a `try`, and may be dropped, among
+// the 1024 newest objects with a finalizer: dropMaybe when there is one, and
+// dropGone when Go has found one dead that may be it.
+func generatorHolds(ts *ThreadState, addr uintptr) dropState {
 	fs := &ts.interp.fin
 	look := func(g *Object, seq uint64) dropState {
 		switch g.ObType {
 		case &PyGen_Type, &PyCoro_Type, &PyAsyncGen_Type:
 			gen := cast[PyGenObject](g)
-			if FRAME_STATE_SUSPENDED(gen.giFrameState) && frameHolds(&gen.giIframe, o) && !framesHold(ts, g) {
+			if FRAME_STATE_SUSPENDED(gen.giFrameState) && frameFind(&gen.giIframe, addr) != nil && !framesHold(ts, g) {
 				return fs.maybe(seq)
 			}
 		}

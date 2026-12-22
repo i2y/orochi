@@ -60,7 +60,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"unsafe"
-	"weak"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -176,9 +175,17 @@ func sqliteAppendColumn(tls *libc.TLS, db, st uintptr, i int32, converter bool, 
 type sqliteCursorRelease struct {
 	stmt  *sqliteStmtState
 	token uint64
-	obj   weak.Pointer[Object]
+	// addr is the address of the cursor, for inFrames.
+	addr uintptr
 	// listed says that the cursor is in sqliteState.cursors.
 	listed bool
+}
+
+// inFrames is framesHold for the cursor of rel. A weak pointer to each cursor
+// with rows to fetch would cost a tenth of a small SELECT.
+func (rel *sqliteCursorRelease) inFrames(ts *ThreadState) bool {
+	o := framesFind(ts, rel.addr)
+	return o != nil && PyObject_TypeCheck(Value{O: o}, &sqliteCursorType) && cast[sqliteCursor](o).rel == rel
 }
 
 // sqliteCursorCollected is the stmt_reset of cursor_clear, which
@@ -226,14 +233,14 @@ func sqliteAdoptStatement(self *sqliteCursor, statement *sqliteStatement) {
 // (cursor_clear).
 func sqliteCursorKeepStatement(ts *ThreadState, self *sqliteCursor) {
 	if self.rel == nil {
-		self.rel = &sqliteCursorRelease{token: self.ownerToken, obj: weak.Make(&self.Object)}
+		self.rel = &sqliteCursorRelease{token: self.ownerToken, addr: uintptr(unsafe.Pointer(self))}
 		sqliteOnCollect(ts, valueOf(self), 0, sqliteCursorCollected, self.rel)
 	}
 	self.rel.stmt = self.statement.sqliteStmtState
 	if !self.rel.listed {
 		// orochi: sqlite3dropped.go.
 		state := self.connection.state
-		state.cursors.add(ts, state, sqliteHandle{obj: self.rel.obj, cursor: self.rel})
+		state.cursors.add(ts, state, sqliteHandle{cursor: self.rel})
 	}
 }
 
