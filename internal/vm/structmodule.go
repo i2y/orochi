@@ -2303,7 +2303,9 @@ func unpackiterobject_CAST(op Value) *unpackiterobject { return cast[unpackitero
 func unpackiter_len(ts *ThreadState, op Value) Value {
 	var len_ int
 	self := unpackiterobject_CAST(op)
-	if self.so == nil {
+	if self.so == nil || self.so.s_size == 0 {
+		// orochi: s_size is 0 when Struct.__init__ has given the Struct the
+		// format of no items since; C divides by it.
 		len_ = 0
 	} else {
 		len_ = (self.buf.Len - self.index) / self.so.s_size
@@ -2330,6 +2332,19 @@ func unpackiter_iternext(ts *ThreadState, op Value) Value {
 		self.so = nil
 		unpackiter_release_export(ts, self)
 		return NULL
+	}
+	// orochi: Struct.__init__ may have given the Struct another format since,
+	// for which C reads past the buffer or never ends. iter_unpack's checks
+	// are repeated here.
+	if self.so.s_size == 0 {
+		return PyErr_Format(ts, asType(state.StructError),
+			"cannot iteratively unpack with a struct of length 0")
+	}
+	if self.buf.Len-self.index < self.so.s_size {
+		return PyErr_Format(ts, asType(state.StructError),
+			"iterative unpacking requires a buffer of "+
+				"a multiple of %zd bytes",
+			self.so.s_size)
 	}
 	result = s_unpack_internal(ts, self.so,
 		self.buf.Buf[self.index:],
@@ -2380,6 +2395,13 @@ func Struct_iter_unpack_impl(ts *ThreadState, self *PyStructObject, buffer Value
 
 	if PyObject_GetBuffer(ts, buffer, &iter.buf, PyBUF_SIMPLE) < 0 {
 		return NULL
+	}
+	if self.s_size == 0 {
+		// orochi: the exporter's __buffer__ has called Struct.__init__; C
+		// divides by 0.
+		PyBuffer_Release(ts, &iter.buf)
+		return PyErr_Format(ts, asType(state.StructError),
+			"cannot iteratively unpack with a struct of length 0")
 	}
 	if iter.buf.Len%self.s_size != 0 {
 		PyErr_Format(ts, asType(state.StructError),
@@ -2434,8 +2456,12 @@ func s_pack_internal(ts *ThreadState, soself *PyStructObject, args []Value, offs
 
 	clear(buf[:soself.s_size]) // memset(buf, '\0', soself->s_size)
 	i = offset
-	for ci := 0; soself.s_codes[ci].fmtdef != nil; ci++ {
-		code := &soself.s_codes[ci]
+	// orochi: the codes that the caller has checked args and buf against. An
+	// __index__, __float__ or __bool__ of an argument can call
+	// Struct.__init__, which replaces them; C goes on with freed memory.
+	s_codes := soself.s_codes
+	for ci := 0; s_codes[ci].fmtdef != nil; ci++ {
+		code := &s_codes[ci]
 		e := code.fmtdef
 		res := buf[code.offset:]
 		j := code.repeat
