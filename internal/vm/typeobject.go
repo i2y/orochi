@@ -8,6 +8,7 @@ package vm
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -276,11 +277,25 @@ func add_subclass(ts *ThreadState, base, typ *TypeObject) int {
 			staticTypeSubclasses[base] = append(staticTypeSubclasses[base], typ)
 			return 0
 		}
-		ts.interp.staticSubclasses[base] = append(ts.interp.staticSubclasses[base], weak.Make(typ))
+		ts.interp.staticSubclasses[base] = appendSubclass(ts.interp.staticSubclasses[base], typ)
 		return 0
 	}
-	base.tpSubclasses = append(base.tpSubclasses, weak.Make(typ))
+	base.tpSubclasses = appendSubclass(base.tpSubclasses, typ)
 	return 0
+}
+
+// appendSubclass appends typ to refs, the subclasses of a type. It drops the
+// ones that Go has freed before the list grows (C's type_dealloc_common removes
+// a type from the subclasses of its bases).
+func appendSubclass(refs []weak.Pointer[TypeObject], typ *TypeObject) []weak.Pointer[TypeObject] {
+	if len(refs) == cap(refs) && len(refs) >= 16 {
+		n := len(refs)
+		refs = slices.DeleteFunc(refs, func(r weak.Pointer[TypeObject]) bool { return r.Value() == nil })
+		if len(refs) > n/2 {
+			refs = slices.Grow(refs, len(refs))
+		}
+	}
+	return append(refs, weak.Make(typ))
 }
 
 // subclassesOf returns the live subclasses of t, in the order they were
