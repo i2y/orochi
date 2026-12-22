@@ -898,9 +898,17 @@ type pyGenObjectSlots5 struct {
 	PyGenObject
 	slots [5]Value
 }
+type pyGenObjectSlots7 struct {
+	PyGenObject
+	slots [7]Value
+}
 type pyGenObjectSlots9 struct {
 	PyGenObject
 	slots [9]Value
+}
+type pyGenObjectSlots13 struct {
+	PyGenObject
+	slots [13]Value
 }
 type pyGenObjectSlots17 struct {
 	PyGenObject
@@ -933,8 +941,16 @@ func make_gen(t *TypeObject, fn *PyFunctionObject) *PyGenObject {
 		x := &pyGenObjectSlots5{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 7:
+		x := &pyGenObjectSlots7{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
 	case framesize <= 9:
 		x := &pyGenObjectSlots9{}
+		gen = &x.PyGenObject
+		gen.giIframe.localsplus = x.slots[:framesize]
+	case framesize <= 13:
+		x := &pyGenObjectSlots13{}
 		gen = &x.PyGenObject
 		gen.giIframe.localsplus = x.slots[:framesize]
 	case framesize <= 17:
