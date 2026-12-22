@@ -889,10 +889,16 @@ Append object to the end of the list.
 [clinic start generated code]*/
 
 func list_append_impl(ts *ThreadState, self *ListObject, object Value) Value {
-	if len(self.ObItem) == self.allocated && container_check_growth(ts, len(self.ObItem)) != 0 {
+	// orochi: _PyList_AppendTakeRef, with a check where the list needs room.
+	if length := len(self.ObItem); length < self.allocated {
+		self.ObItem = self.ObItem[:length+1]
+		self.ObItem[length] = object
+		return Py_None
+	}
+	if container_check_growth(ts, len(self.ObItem)) != 0 {
 		return NULL
 	}
-	if _PyList_AppendTakeRef(ts, self, object) < 0 {
+	if _PyList_AppendTakeRefListResize(ts, self, object) < 0 {
 		return NULL
 	}
 	return Py_None

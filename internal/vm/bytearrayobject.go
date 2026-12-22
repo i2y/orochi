@@ -2375,7 +2375,7 @@ exit:
 }
 
 func bytearray_append_impl(ts *ThreadState, self Value, item int) Value {
-	if container_check_growth(ts, PyByteArray_GET_SIZE(self)) != 0 {
+	if n := PyByteArray_GET_SIZE(self); n&1023 == 0 && container_check_growth(ts, n) != 0 {
 		return NULL
 	}
 	n := PyByteArray_GET_SIZE(self)
