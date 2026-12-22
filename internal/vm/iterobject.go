@@ -266,6 +266,11 @@ func anextawaitable_iternext(ts *ThreadState, op Value) Value {
 	if awaitable.IsNULL() {
 		return NULL
 	}
+	// orochi: the awaitable can be another anextawaitable, whose awaitable
+	// can be another, and so on. Nothing counts these calls, in C either.
+	if native_stack_check(ts, " while calling a Python object") < 0 {
+		return NULL
+	}
 	result := Py_TYPE(awaitable).TpIternext(ts, awaitable)
 	if !result.IsNULL() {
 		return result
