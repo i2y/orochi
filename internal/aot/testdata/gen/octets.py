@@ -258,7 +258,7 @@ def b_decode_ascii(b: bytes) -> str:
 
 
 def b_decode_latin(b: bytes) -> str:
-    return b.decode('latin-1') + b.decode('UTF_8')
+    return b.decode('latin-1') + b.decode(encoding='UTF_8', errors='ignore')
 
 
 def b_join(b: bytes, c: bytes) -> bytes:

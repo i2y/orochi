@@ -147,6 +147,7 @@ const (
 	BuiltinBytearray = vm.AOTBuiltinByteArray
 	BuiltinRepr      = vm.AOTBuiltinRepr
 	BuiltinAscii     = vm.AOTBuiltinASCII
+	BuiltinFormat    = vm.AOTBuiltinFormat
 
 	BuiltinIsinstance = vm.AOTBuiltinIsinstance
 	BuiltinSuper      = vm.AOTBuiltinSuper

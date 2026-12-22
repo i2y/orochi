@@ -25,7 +25,7 @@ import (
 
 var methodRules = []rule{
 	{ops(bytecode.OpLoadMethod), inferLoadTypeMethod, emitLoadTypeMethod},
-	{ops(bytecode.OpCall), inferCallMethod, emitCallMethod},
+	{ops(bytecode.OpCall, bytecode.OpCallKw), inferCallMethod, emitCallMethod},
 }
 
 // methodCall is a call of a method of a builtin type.
@@ -88,6 +88,9 @@ func inferCallMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		}
 		c.args[i] = t
 	}
+	if in.Op == bytecode.OpCallKw && !st.inPlace(pc, in, c) {
+		return st.refuse(ReasonCallShape, "a call of %s with keyword arguments", m.Name)
+	}
 	info, ok := methods[m.Name].infer(st, c)
 	switch {
 	case !ok:
@@ -101,6 +104,19 @@ func inferCallMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	info.Call = &Call{Kind: CallTypeMethod, Name: m.Name, Args: c.args, Result: c.result}
 	info.Data = c
 	return info, true
+}
+
+// methodKeywords are the names of the arguments of the methods that take them
+// by keyword too, in their order; "" is one that is taken by position alone.
+var methodKeywords = map[string][]string{}
+
+// inPlace reports whether the keyword arguments of the CallKw in are in the
+// registers in which they would be without their names.
+func (st *state) inPlace(pc int, in bytecode.Instr, c *methodCall) bool {
+	names, ok := st.kwNames(pc, in)
+	first := len(c.args) - len(names)
+	all := methodKeywords[c.name]
+	return ok && first >= 0 && len(c.args) <= len(all) && slices.Equal(names, all[first:len(c.args)])
 }
 
 func emitCallMethod(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {

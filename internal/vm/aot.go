@@ -989,6 +989,7 @@ const (
 	AOTBuiltinASCII
 	AOTBuiltinBytes
 	AOTBuiltinByteArray
+	AOTBuiltinFormat
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -1030,6 +1031,9 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinIsinstance:
 		meth, ok := ml.MlMeth.(methFastcall)
 		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_isinstance)
+	case AOTBuiltinFormat:
+		meth, ok := ml.MlMeth.(methFastcall)
+		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_format)
 	case AOTBuiltinChr:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_chr)

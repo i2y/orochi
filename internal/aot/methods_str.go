@@ -3,6 +3,7 @@ package aot
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,16 @@ import (
 
 func init() {
 	methodOwners[KindStr] = "str"
+	maps.Copy(methodKeywords, map[string][]string{
+		"str.split":        {"sep", "maxsplit"},
+		"str.rsplit":       {"sep", "maxsplit"},
+		"str.splitlines":   {"keepends"},
+		"str.replace":      {"", "", "count"},
+		"str.expandtabs":   {"tabsize"},
+		"str.encode":       {"encoding", "errors"},
+		"bytes.decode":     {"encoding", "errors"},
+		"bytearray.decode": {"encoding", "errors"},
+	})
 	maps.Copy(methods, map[string]*method{
 		"str.isalpha":      strTest("IsAlpha"),
 		"str.isalnum":      strTest("IsAlnum"),
@@ -69,6 +80,19 @@ func init() {
 			},
 		},
 		"str.encode": encodes(TypeBytes, "StrEncode"),
+		"str.format": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				for _, t := range c.args {
+					if !hasText(t.Kind) {
+						return opInfo{}, false
+					}
+				}
+				return c.returns(TypeStr, StopStr)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				return fg.get(StopStr, pc, "aotrt.StrFormat(ts, %s%s)", self, fg.boxes(pc, c.first, int32(len(c.args))))
+			},
+		},
 		"str.join": {
 			func(st *state, c *methodCall) (opInfo, bool) {
 				if len(c.args) != 1 {
@@ -333,17 +357,23 @@ var encodings = map[string]string{
 	"utf-8": "UTF8", "utf8": "UTF8", "ascii": "ASCII", "us-ascii": "ASCII", "latin-1": "Latin1", "latin1": "Latin1", "iso-8859-1": "Latin1", "iso8859-1": "Latin1",
 }
 
-// encodes is str.encode or bytes.decode with a constant encoding, or without
-// one, and without errors.
+// errorNames are what str.encode and bytes.decode can take as errors here. They
+// are the same without an error, and with one the interpreter makes the call.
+var errorNames = []string{"strict", "ignore", "replace", "backslashreplace", "surrogateescape"}
+
+// encodes is str.encode or bytes.decode with constant arguments.
 func encodes(result Type, function string) *method {
 	return &method{
 		func(st *state, c *methodCall) (opInfo, bool) {
-			name, ok := "utf-8", len(c.args) == 0
-			if len(c.args) == 1 {
+			name, errors, ok, known := "utf-8", "strict", true, true
+			if len(c.args) > 0 {
 				name, ok = st.strConstant(c.first)
 			}
+			if len(c.args) > 1 {
+				errors, known = st.strConstant(c.first + 1)
+			}
 			c.extra = encodings[strings.ReplaceAll(strings.ToLower(name), "_", "-")]
-			if !ok || c.extra == "" {
+			if !ok || !known || c.extra == "" || len(c.args) > 2 || !slices.Contains(errorNames, errors) {
 				return opInfo{}, false
 			}
 			return c.returns(result, StopStr)

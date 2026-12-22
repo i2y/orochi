@@ -286,3 +286,27 @@ def num_round_trip(i: int) -> bool:
 
 def num_round_trip_float(x: float) -> bool:
     return float(repr(x)) == x
+
+
+def format_builtin(form: str, i: int) -> str:
+    return format(i) + format(i, '>5') + format('a', '^3') + format(None) + format(i > 0) + form % i
+
+
+def spec_format(spec: str, x: float) -> str:
+    return format(x, spec)
+
+
+def method_format(i: int, s: str) -> str:
+    return '{}: {!r}'.format(i, s) + '{1:>4}{0:03}{{}}'.format(i, s) + '|'.format()
+
+
+def method_format_missing(i: int) -> str:
+    return '{} {}'.format(i)
+
+
+def method_format_attribute(i: int) -> str:
+    return '{0.real}'.format(i)
+
+
+def width_method_format(s: str, n: int) -> str:
+    return '{:>{}}'.format(s, n)

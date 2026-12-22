@@ -922,3 +922,29 @@ func AOTStrTranslate(ts *ThreadState, v, table Value) (Value, bool) {
 	}
 	return aotDone(ts, unicode_translate(ts, v, table))
 }
+
+// AOTStrFormat is format.format(*args) of ints, floats, bools, None and strs.
+// ok is false where the interpreter raises, and for a field with a name, an
+// attribute or an item, which could be any object.
+func AOTStrFormat(ts *ThreadState, format Value, args ...Value) (Value, bool) {
+	s := asStr(format)
+	n := PyUnicode_GET_LENGTH(s)
+	for i := 0; i < n; i++ {
+		if PyUnicode_READ_CHAR(s, i) != '{' {
+			continue
+		}
+		if i++; i < n && PyUnicode_READ_CHAR(s, i) == '{' {
+			continue
+		}
+		for ; i < n; i++ {
+			c := PyUnicode_READ_CHAR(s, i)
+			if c == '}' || c == ':' || c == '!' {
+				break
+			}
+			if c < '0' || c > '9' {
+				return NULL, false
+			}
+		}
+	}
+	return aotDone(ts, do_string_format(ts, format, tupleFromRegs(args), nil))
+}

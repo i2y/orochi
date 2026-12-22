@@ -217,6 +217,7 @@ var mathFuncs = func() map[string]*MathFunc {
 //	float(x)     int, bool, float -> float, str -> float (StopStr)
 //	str(x)       int, float, bool, None, str -> str
 //	repr(x)      as str(x); ascii(x) too
+//	format(x)    as str(x); format(x, s), s a str -> str (StopStr)
 //	bool(x)      int, float, bool, None, str, list, tuple, dict, set, bytes,
 //	             bytearray -> bool
 //	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
@@ -227,7 +228,7 @@ var mathFuncs = func() map[string]*MathFunc {
 //	             bytearray(x) too, and both without an argument
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
 //	super()      without arguments, only for super().method(...)
-var Builtins = []string{"abs", "ascii", "bool", "bytearray", "bytes", "chr", "float", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}
+var Builtins = []string{"abs", "ascii", "bool", "bytearray", "bytes", "chr", "float", "format", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

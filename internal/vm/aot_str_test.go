@@ -522,3 +522,29 @@ func TestAOTStrMethods(t *testing.T) {
 		}
 	}
 }
+
+func TestAOTStrFormat(t *testing.T) {
+	ts := listThreadState(t)
+	formats := []string{"", "x", "{}", "{0}", "{}{}", "{1}{0}", "{:>8}", "{:{}}", "{0:{1}}", "{!r}", "{!s:>5}", "{!a}|", "{!x}", "{{}}", "{{{}}}", "{", "}", "{:", "{!}", "{0}{}", "{:05d}", "{:.2f}|{}",
+		"あ{}", "{}😀", "{99}", "{:q}", "{:{}}{}", "{ }", "{-1}"}
+	values := append(aotScalars(), aotTexts(ts)...)
+	for _, format := range formats {
+		f := PyUnicode_FromString(format)
+		check := func(args ...Value) {
+			got, ok := AOTStrFormat(ts, f, args...)
+			want := PyObject_VectorcallMethod(ts, PyUnicode_InternFromString(ts, "format").value(), append([]Value{f}, args...), nil)
+			aotSameStr(t, ts, fmt.Sprintf("%q.format%s", format, reprOf(t, ts, tupleFromRegs(args).value())), got, ok, want, append(args, f)...)
+		}
+		check()
+		for _, v := range values {
+			check(v)
+			check(v, PyUnicode_FromString("9"))
+			check(v, MakeInt(7))
+		}
+	}
+	for _, format := range []string{"{a}", "{0.real}", "{0[0]}", "{.imag}", "x{:{0.real}}"} {
+		if _, ok := AOTStrFormat(ts, PyUnicode_FromString(format), MakeInt(1)); ok || PyErr_Occurred(ts) != nil {
+			t.Errorf("%q is covered", format)
+		}
+	}
+}
