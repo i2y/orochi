@@ -1,0 +1,202 @@
+//go:build darwin || linux
+
+package orochi
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"weak"
+
+	"github.com/i2y/orochi/internal/vm"
+)
+
+// racePrelude defines race(use), which calls use(m) for a mapping whose file
+// another thread cuts meanwhile, until that ends the interpreter or raises
+// OSError, as the kernel refuses the memory (EFAULT). PRELUDE is
+// faultPrelude, for a subinterpreter.
+const racePrelude = `
+def race(use, data=b'', size=8 << 20):
+    f, m = mapped(max(size, len(data)) // P + 1)
+    m[:len(data)] = data
+    threading.Thread(target=lambda: (time.sleep(0.004), f.truncate(0)), daemon=True).start()
+    try:
+        while True:
+            use(m)
+    except OSError as e:
+        print('OSError', e.errno, flush=True)
+SUB = 'RW = ' + repr(RW) + '\n' + PRELUDE
+`
+
+// tlsPair makes c and s, a client and a server over memory BIOs.
+const tlsPair = `
+import ssl
+sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sctx.load_cert_chain(CERT)
+cctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); cctx.check_hostname = False; cctx.verify_mode = ssl.CERT_NONE
+i, o = ssl.MemoryBIO(), ssl.MemoryBIO()
+c = cctx.wrap_bio(i, o, server_hostname='x'); s = sctx.wrap_bio(o, i, server_side=True)
+def shake():
+    done = set()
+    while len(done) < 2:
+        for x in (c, s):
+            try: x.do_handshake(); done.add(x)
+            except ssl.SSLWantReadError: pass
+`
+
+// TestMappedFileCutLeavesNothing checks that nothing of an interpreter that
+// a memory fault ended is left after Close: no goroutine, no descriptor and
+// not the interpreter itself, whatever its threads were doing.
+func TestMappedFileCutLeavesNothing(t *testing.T) {
+	certs, err := filepath.Abs(filepath.Join("third_party", "cpython-src", "Lib", "test", "certdata"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if real, err := filepath.EvalSymlinks(certs); err == nil {
+		certs = real
+	}
+	// The first use makes the pipe and the goroutine of os/signal.
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, syscall.SIGWINCH)
+	signal.Stop(c)
+
+	for _, tt := range []struct {
+		name, code string
+	}{
+		{"hash of threads", `
+import hashlib; h = hashlib.sha256()
+def more():
+    while True: h.update(bytes(5000))
+for _ in range(3): threading.Thread(target=more).start()
+race(h.update)`},
+		{"compile", `race(lambda m: compile(memoryview(m)[:6 * P], 'x', 'exec'), b'x = 1\n' * P)`},
+		{"send", `
+import socket; a, b = socket.socketpair()
+def drain():
+    while b.recv(1 << 20): pass
+threading.Thread(target=drain).start()
+race(a.sendall)`},
+		{"send with timeout", `
+import socket; a, b = socket.socketpair(); a.settimeout(5)
+def drain():
+    while b.recv(1 << 20): pass
+threading.Thread(target=drain).start()
+race(lambda m: (a.sendall(m), a.sendmsg([m, m])))`},
+		{"receive", `
+import socket; a, b = socket.socketpair()
+def fill():
+    while True: b.sendall(bytes(1 << 16))
+threading.Thread(target=fill).start()
+race(lambda m: (a.recv_into(m), a.recvmsg_into([m]), a.recvfrom_into(memoryview(m)[P:])))`},
+		{"waits", `
+import select, socket, queue
+a, b = socket.socketpair(); r, w = os.pipe()
+for f in (lambda: a.recv(1), lambda: select.select([a, r], [], []), lambda: os.read(r, 1), queue.Queue().get,
+          threading.Barrier(2).wait, threading.Semaphore(0).acquire, lambda: time.sleep(50)):
+    threading.Thread(target=f).start()
+time.sleep(0.2); cut()[0]`},
+		{"sqlite backup", `
+import sqlite3; c = sqlite3.connect(os.path.join(RW, 'db')); c.execute('create table t(x)')
+c.backup(sqlite3.connect(os.path.join(RW, 'db2')), pages=1, progress=lambda *a: cut()[0])`},
+		{"tls", tlsPair + `
+shake(); c.write(b'x' * 100)
+race(lambda m: (c.write(memoryview(m)[:16000]), s.read(5000, memoryview(m)[:5000]), s.read(16000)))`},
+		{"tls callback", tlsPair + `
+sctx.sni_callback = lambda *a: cut()[0]; s = sctx.wrap_bio(o, i, server_side=True)
+shake()`},
+		{"tls sockets", tlsPair + `
+import socket; a, b = socket.socketpair()
+def serve():
+    s = sctx.wrap_socket(b, server_side=True)
+    while True: s.sendall(s.recv(1 << 14))
+threading.Thread(target=serve).start()
+c = cctx.wrap_socket(a)
+race(lambda m: (c.sendall(memoryview(m)[:1 << 14]), c.recv_into(memoryview(m)[1 << 14:1 << 15])))`},
+		{"weakref callback", `
+import gc, weakref
+class A: pass
+a = A(); w = weakref.ref(a, lambda r: cut()[0]); del a
+while True: gc.collect(); time.sleep(0.01)`},
+		{"async generator", `
+import asyncio
+async def g():
+    try: yield 1
+    finally: cut()[0]
+async def main():
+    async for x in g(): break
+asyncio.run(main())`},
+		{"asyncio thread", `
+import asyncio
+async def main(): await asyncio.gather(asyncio.to_thread(lambda: cut()[0]), asyncio.sleep(50))
+asyncio.run(main())`},
+		{"asyncio wait", `
+import asyncio
+threading.Thread(target=lambda: (time.sleep(0.1), cut()[0])).start()
+asyncio.run(asyncio.sleep(50))`},
+		{"pool", `
+from concurrent.futures import ThreadPoolExecutor
+with ThreadPoolExecutor(8) as p: list(p.map(lambda i: cut()[0], range(50)))`},
+		{"pool of interpreters", `
+from concurrent.futures import InterpreterPoolExecutor
+with InterpreterPoolExecutor(3) as p: list(p.map(exec, [SUB + 'cut()[0]'] * 9, [{}] * 9))`},
+		{"subinterpreter waits", `
+from concurrent import interpreters; i = interpreters.create()
+i.call_in_thread(exec, 'import time; time.sleep(50)')
+time.sleep(0.2); cut()[0]`},
+		{"buffer of another interpreter", `
+from concurrent import interpreters; i = interpreters.create(); m = cut()
+i.prepare_main(v=memoryview(m)); i.exec('v[0]')`},
+		{"queue of interpreters", `
+from concurrent import interpreters; q = interpreters.create_queue()
+q.put(memoryview(cut())); q.get()[0]`},
+		{"import", `
+open(os.path.join(RW, 'modx.py'), 'w').write('import sys, time; time.sleep(0.1); sys.cut()[0]')
+sys.cut = cut; sys.path.insert(0, RW)
+for _ in range(5): threading.Thread(target=__import__, args=('modx',)).start()
+__import__('modx'); time.sleep(20)`},
+		{"buffered writer", `
+import io
+class R(io.RawIOBase):
+    def writable(self): return True
+    def write(self, b): return cut()[0]
+w = io.BufferedWriter(R())
+for _ in range(3): threading.Thread(target=w.write, args=(bytes(99999),)).start()
+w.write(bytes(99999)); time.sleep(20)`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fds, goroutines := openFDs(), runtime.NumGoroutine()
+			interp := runUntilFault(t, tt.code, certs)
+			left := func() bool { return interp.Value() != nil }
+			for range 200 {
+				if runtime.GC(); !left() && openFDs() <= fds && runtime.NumGoroutine() <= goroutines {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			buf := make([]byte, 1<<20)
+			t.Errorf("the interpreter is left: %v, %d descriptors, before %d, %d goroutines, before %d\n%s", left(),
+				openFDs(), fds, runtime.NumGoroutine(), goroutines, buf[:runtime.Stack(buf, true)])
+		})
+	}
+}
+
+// runUntilFault runs code, which ends its interpreter or prints OSError, and
+// closes the interpreter.
+func runUntilFault(t *testing.T, code, certs string) weak.Pointer[vm.Interpreter] {
+	it := startFaultInterpreter(t, func(o *Options) { o.Sandbox.Read = append(o.Sandbox.Read, certs) })
+	code = "PRELUDE = " + pyStr(faultPrelude) + "\nCERT = " + pyStr(filepath.Join(certs, "keycert3.pem")) + racePrelude + code
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	err := it.Exec(ctx, code)
+	if ctx.Err() != nil || !errors.Is(err, ErrInterpreterEnded) && !(err == nil && strings.HasPrefix(it.stdout.String(), "OSError ")) {
+		t.Errorf("error %v, stdout %q\nstderr:\n%s", err, it.stdout.String(), it.stderr.String())
+	}
+	closeSoon(t, it)
+	return weak.Make(it.vmInterp)
+}

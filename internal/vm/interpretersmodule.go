@@ -30,6 +30,7 @@ package vm
 import (
 	"runtime"
 	"unsafe"
+	"weak"
 )
 
 const _interpreters_MODULE_NAME_STR = "_interpreters"
@@ -124,9 +125,9 @@ type xibufferview struct {
 // xibufferview_release is what xibufferview_dealloc reads of a view: it
 // does not refer to the view, so that the Go cleanup that calls it runs
 // once the view is unreachable. runtime is the run of the view, among
-// whose interpreters it looks up interpid.
+// whose interpreters it looks up interpid: weak, as they refer to the view.
 type xibufferview_release struct {
-	runtime  *_PyRuntimeState
+	runtime  weak.Pointer[_PyRuntimeState]
 	view     *Py_buffer
 	interpid int64
 }
@@ -142,7 +143,7 @@ func xibufferview_from_buffer(ts *ThreadState, cls *TypeObject, view *Py_buffer,
 		interpid: interpid,
 	}
 	runtime.AddCleanup(self, xibufferview_dealloc, &xibufferview_release{
-		runtime:  ts.interp.runtime,
+		runtime:  weak.Make(ts.interp.runtime),
 		view:     copied,
 		interpid: interpid,
 	})
@@ -154,9 +155,9 @@ func xibufferview_from_buffer(ts *ThreadState, cls *TypeObject, view *Py_buffer,
 // goroutine of Go's runtime (see the header).
 func xibufferview_dealloc(self *xibufferview_release) {
 	if self.view != nil {
-		runtime := self.runtime
+		runtime := self.runtime.Value()
 		var interp *Interpreter
-		if self.interpid >= 0 {
+		if self.interpid >= 0 && runtime != nil {
 			HEAD_LOCK(runtime)
 			interp = interp_look_up_id(nil, runtime, self.interpid)
 			HEAD_UNLOCK(runtime)

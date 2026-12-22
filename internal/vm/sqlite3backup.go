@@ -124,10 +124,14 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		return sqliteBackupAtOnce(ts, self, target, db, targetDB, tls, zdest, zsource, progress, sleep)
 	}
 	target.backups++
-	defer func() { target.backups-- }()
+	defer func() {
+		if _PyThreadState_IsAttached(ts) { // as sqliteUnuseDB
+			target.backups--
+		}
+	}()
 	save := PyEval_SaveThread(ts)
 	backup := sqlite3.Xsqlite3_backup_init(tls, targetDB, zdest, db, zsource)
-	PyEval_RestoreThread(save)
+	restore_or(save, func() { sqlite3.Xsqlite3_backup_finish(tls, backup) })
 	libc.Xfree(tls, zdest)
 	libc.Xfree(tls, zsource)
 	if backup == 0 {
@@ -135,11 +139,22 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		return NULL
 	}
 
+	// orochi: a backup that is left open would keep both databases open when
+	// progress panics or a memory fault ends the run (runtime_end.go). One
+	// that a step left in the middle of a change stays as it is.
+	stepping, finished := false, false
+	defer func() {
+		if !finished && !stepping {
+			sqlite3.Xsqlite3_backup_finish(tls, backup)
+		}
+	}()
 	var rc int32
 	for {
 		call := sqliteBlock2(ts, db, targetDB)
 		save = PyEval_SaveThread(ts)
+		stepping = true
 		rc = sqlite3.Xsqlite3_backup_step(tls, backup, int32(pages))
+		stepping = false
 		call.end()
 		PyEval_RestoreThread(save)
 
@@ -149,6 +164,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 			res := PyObject_Vectorcall(ts, progress,
 				[]Value{MakeInt(int64(rc)), MakeInt(int64(remaining)), MakeInt(int64(pagecount))}, nil)
 			if res.IsNULL() {
+				finished = true
 				save = PyEval_SaveThread(ts)
 				sqlite3.Xsqlite3_backup_finish(tls, backup)
 				PyEval_RestoreThread(save)
@@ -157,6 +173,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		}
 
 		if (rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED) && !sqliteBackupWait(ts, self, tls, sleep) {
+			finished = true
 			save = PyEval_SaveThread(ts)
 			sqlite3.Xsqlite3_backup_finish(tls, backup)
 			PyEval_RestoreThread(save)
@@ -167,6 +184,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		}
 	}
 
+	finished = true
 	save = PyEval_SaveThread(ts)
 	rc = sqlite3.Xsqlite3_backup_finish(tls, backup)
 	PyEval_RestoreThread(save)
@@ -204,6 +222,9 @@ func sqliteBackupWait(ts *ThreadState, self *sqliteConnection, tls *libc.TLS, sl
 // crash. Here one hold of both mutexes covers all calls, so that other threads
 // can use the connections as in C: they wait for the mutex. A step that finds a
 // database locked ends the backup, and the next try begins a new one.
+//
+// When a memory fault ends the run (runtime_end.go), the thread ends where it
+// takes the GIL back: the backup is finished then, and the mutexes are left.
 func sqliteBackupAtOnce(ts *ThreadState, self, target *sqliteConnection, db, targetDB uintptr, tls *libc.TLS, zdest, zsource uintptr, progress Value, sleep float64) Value {
 	defer libc.Xfree(tls, zdest)
 	defer libc.Xfree(tls, zsource)

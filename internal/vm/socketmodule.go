@@ -577,10 +577,11 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 			}
 			_save := PyEval_SaveThread(ts)
 			res = sock_func(ts, s, data)
-			PyEval_RestoreThread(_save)
 			if held {
+				// Before the GIL, at which the thread can end.
 				sandboxFdDone(ts, fd)
 			}
+			PyEval_RestoreThread(_save)
 
 			if res != 0 {
 				/* sock_func() succeeded */
