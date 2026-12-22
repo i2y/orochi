@@ -1047,8 +1047,9 @@ func sm_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject
 	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
 		return NULL
 	}
-	defer _Py_LeaveRecursiveCall(ts)
-	return PyObject_Vectorcall(ts, cast[staticmethod](callable.O).smCallable, args, kwnames)
+	res := PyObject_Vectorcall(ts, cast[staticmethod](callable.O).smCallable, args, kwnames)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 // sm_get___isabstractmethod__ is staticmethod.__isabstractmethod__.

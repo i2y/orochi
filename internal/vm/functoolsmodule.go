@@ -418,13 +418,6 @@ func partial_descr_get(ts *ThreadState, self, obj, type_ Value) Value {
 // the partial holds when the call starts, as code run by a hash or an
 // equality of a keyword can change the partial (partial.__setstate__).
 func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
-	// orochi: __setstate__ can make a partial object that calls itself. C
-	// has no check here and runs out of its stack; so would Go, which ends
-	// the process.
-	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
-		return NULL
-	}
-	defer _Py_LeaveRecursiveCall(ts)
 	pto := partialobject_CAST(self)
 	nargs := builtinNargs(args, kwnames) // PyVectorcall_NARGS(nargsf)
 
@@ -454,7 +447,15 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	if pto_nkwds == 0 {
 		/* Fast path if we're called without arguments */
 		if nargskw == 0 {
-			return PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
+			// orochi: __setstate__ can make a partial object that calls
+			// itself. C has no check here and runs out of its stack; so
+			// would Go, which ends the process.
+			if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+				return NULL
+			}
+			ret := PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
+			_Py_LeaveRecursiveCall(ts)
+			return ret
 		}
 
 		/* Use PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
@@ -587,7 +588,12 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	// tot_nargs, the number of positional arguments of the call, is
 	// len(stack) - len(tot_kwnames) here (orochi: a vectorcall takes no
 	// count).
-	return vectorcallStack(ts, partial_function, stack, tot_kwnames) // _PyObject_VectorcallTstate
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 { // orochi: as above
+		return NULL
+	}
+	ret := vectorcallStack(ts, partial_function, stack, tot_kwnames) // _PyObject_VectorcallTstate
+	_Py_LeaveRecursiveCall(ts)
+	return ret
 }
 
 /* Set pto->vectorcall depending on the parameters of the partial object */

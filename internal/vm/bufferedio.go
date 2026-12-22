@@ -2997,15 +2997,15 @@ func _forward_call(ts *ThreadState, self Value, name Value, args Value) Value {
 	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
 		return NULL
 	}
-	defer _Py_LeaveRecursiveCall(ts)
-
 	func_ = PyObject_GetAttr(ts, self, name)
 	if func_.IsNULL() {
+		_Py_LeaveRecursiveCall(ts)
 		PyErr_SetObject(ts, PyExc_AttributeError, name)
 		return NULL
 	}
 
 	ret = PyObject_CallObject(ts, func_, args)
+	_Py_LeaveRecursiveCall(ts)
 	return ret
 }
 
@@ -3092,8 +3092,9 @@ func bufferedrwpair_closed_get(ts *ThreadState, op Value, _ any) Value {
 	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
 		return NULL
 	}
-	defer _Py_LeaveRecursiveCall(ts)
-	return PyObject_GetAttr(ts, self.writer, _Py_ID.closed.value())
+	res := PyObject_GetAttr(ts, self.writer, _Py_ID.closed.value())
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 /*

@@ -854,9 +854,9 @@ func _PyObject_IsAbstract(ts *ThreadState, obj Value) int {
 	if _Py_EnterRecursiveCall(ts, "") != 0 {
 		return -1
 	}
-	defer _Py_LeaveRecursiveCall(ts)
 	var isabstract Value
 	res := PyObject_GetOptionalAttr(ts, obj, _Py_ID.__isabstractmethod__.value(), &isabstract)
+	_Py_LeaveRecursiveCall(ts)
 	if res > 0 {
 		res = PyObject_IsTrue(ts, isabstract)
 	}
