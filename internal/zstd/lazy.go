@@ -743,18 +743,6 @@ func (h mlsHash) saltedHash(u, salt uint64) uint32 {
 	return uint32(((u<<(h.shift&63))*h.prime ^ salt) >> (h.rsh & 63))
 }
 
-// row_nextIndex returns the next index to insert at within a tagTable row, and
-// updates the "head" value to reflect the update. Essentially cycles backwards
-// from [1, {entries per row})
-func row_nextIndex(tagRow []uint8, rowMask uint32) uint32 {
-	next := (uint32(tagRow[0]) - 1) & rowMask
-	if next == 0 {
-		next = rowMask // skip first position
-	}
-	tagRow[0] = uint8(next)
-	return next
-}
-
 // row_update_internalImpl updates the hash table with positions starting from
 // updateStartIdx until updateEndIdx.
 func row_update_internalImpl(ms *matchState, hash mlsHash, updateStartIdx, updateEndIdx, rowLog uint32) {
@@ -768,7 +756,13 @@ func row_update_internalImpl(ms *matchState, hash mlsHash, updateStartIdx, updat
 	for ; updateStartIdx < updateEndIdx; updateStartIdx++ {
 		h := hash.saltedHash(readLE64(src, int(updateStartIdx)-base), salt)
 		relRow := h >> ROW_HASH_TAG_BITS << rowLog
-		pos := row_nextIndex(tagTable[relRow:], rowMask)
+		// the next index to insert at (C's ZSTD_row_nextIndex): the head moves
+		// backwards, and skips the first position, which holds it
+		pos := (uint32(tagTable[relRow]) - 1) & rowMask
+		if pos == 0 {
+			pos = rowMask
+		}
+		tagTable[relRow] = uint8(pos)
 		tagTable[relRow+pos] = uint8(h)
 		hashTable[relRow+pos] = updateStartIdx
 	}
@@ -876,7 +870,9 @@ func (s *lazySearch) rowFindBestMatch(ip int) (int, uint32) {
 
 	// Update the hashTable and tagTable up to (but not including) ip
 	if !ms.lazySkipping {
-		row_update_internal(ms, s.hash, ip, rowLog, true /* useCache */)
+		if ms.nextToUpdate != curr {
+			row_update_internal(ms, s.hash, ip, rowLog, true /* useCache */)
+		}
 	} else {
 		// Stop inserting every position when in the lazy skipping mode.
 		ms.nextToUpdate = curr
@@ -889,34 +885,37 @@ func (s *lazySearch) rowFindBestMatch(ip int) (int, uint32) {
 
 	// Get the hash for ip, compute the appropriate row
 	relRow := hash >> ROW_HASH_TAG_BITS << rowLog
-	row := s.hashTable[relRow:][:rowEntries]
-	tagRow := s.tagTable[relRow:][:rowEntries]
-	head := uint32(tagRow[0]) & rowMask
+	row, tagTable := s.hashTable[relRow:][:rowEntries], s.tagTable
+	head := uint32(tagTable[relRow]) & rowMask
 
-	// Cycle through the matches, from the nearest one. orochi: C has one loop for
-	// both segments. The first one here has no calls, which keeps its variables
-	// in registers.
-	matches := row_getMatchMask(tagRow, uint8(hash), head)
+	var matches uint64
+	if rowLog == 4 {
+		// orochi: this is row_getMatchMask for 16 entries.
+		splat := uint64(uint8(hash)) * 0x0101010101010101
+		m := row_match8(readLE64(tagTable, int(relRow)), splat) | row_match8(readLE64(tagTable, int(relRow)+8), splat)<<8
+		matches = uint64(bits.RotateLeft16(uint16(m), -int(head)))
+	} else {
+		matches = row_getMatchMask(tagTable[relRow:][:rowEntries], uint8(hash), head)
+	}
+	matches &^= 1 << (-head & rowMask & 63) // position 0 has no match, only the head
+
+	// Cycle through the matches, from the nearest one. orochi: C collects them
+	// first. The first loop here is for those in the prefix; it has no calls,
+	// which keeps its variables in registers.
+	prefixLow := max(lowLimit, dictLimit)
+	lastAt := ml - 3 - base // what to add to an index for the position of the 4 bytes to compare with last
 	for ; matches != 0 && nbAttempts > 0; matches &= matches - 1 {
-		matchPos := (head + uint32(bits.TrailingZeros64(matches))) & rowMask
-		if matchPos == 0 {
-			continue
-		}
-		matchIndex := row[matchPos]
-		if matchIndex < lowLimit {
-			matches = 0
-			break
-		}
-		if matchIndex < dictLimit {
+		matchIndex := row[(head+uint32(bits.TrailingZeros64(matches)))&rowMask]
+		if matchIndex < prefixLow {
 			break
 		}
 		nbAttempts--
-		match := int(matchIndex) - base
 		// read 4B starting from (match + ml + 1 - sizeof(U32))
-		if readLE32(src, match+ml-3) != last {
+		if readLE32(src, int(matchIndex)+lastAt) != last {
 			continue
 		}
 		// potentially better. ip is 8 bytes before iLimit at least.
+		match := int(matchIndex) - base
 		diff := readLE64(src, match) ^ u
 		currentMl := 0
 		for diff == 0 {
@@ -941,15 +940,12 @@ func (s *lazySearch) rowFindBestMatch(ip int) (int, uint32) {
 				matches = 0
 				break // best possible, avoids read overflow on next attempt
 			}
+			lastAt = ml - 3 - base
 			last = readLE32(src, ip+ml-3)
 		}
 	}
 	for ; matches != 0 && nbAttempts > 0; matches &= matches - 1 {
-		matchPos := (head + uint32(bits.TrailingZeros64(matches))) & rowMask
-		if matchPos == 0 {
-			continue
-		}
-		matchIndex := row[matchPos]
+		matchIndex := row[(head+uint32(bits.TrailingZeros64(matches)))&rowMask]
 		if matchIndex < lowLimit {
 			break
 		}
@@ -970,8 +966,12 @@ func (s *lazySearch) rowFindBestMatch(ip int) (int, uint32) {
 
 	// Speed opt: insert current byte into hashtable too. This allows us to avoid one iteration of the loop
 	// in row_update_internal() at the next search.
-	pos := row_nextIndex(tagRow, rowMask)
-	tagRow[pos] = uint8(hash)
+	pos := (head - 1) & rowMask // as in row_update_internalImpl
+	if pos == 0 {
+		pos = rowMask
+	}
+	tagTable[relRow] = uint8(pos)
+	tagTable[relRow+pos] = uint8(hash)
 	row[pos] = curr
 	ms.nextToUpdate = curr + 1
 

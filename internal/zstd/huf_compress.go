@@ -222,7 +222,7 @@ func HUF_setMaxHeight(huffNode []nodeElt, lastNonNull, targetNbBits uint32) uint
 	// Adjust any ranks > targetNbBits to targetNbBits.
 	// Compute totalCost, which is how far the sum of the ranks is
 	// we are over 2^largestBits after adjust the offending ranks.
-	for uint32(huffNode[n].nbBits) > targetNbBits {
+	for n >= 0 && uint32(huffNode[n].nbBits) > targetNbBits {
 		totalCost += int32(baseCost - 1<<(largestBits-uint32(huffNode[n].nbBits)))
 		huffNode[n].nbBits = uint8(targetNbBits)
 		n--
