@@ -445,7 +445,7 @@ app.log.close(); shutil.rmtree(D)
 		t.Fatal(err)
 	}
 	n := fs.collections - before
-	t.Logf("%d collections, %v of the budget left, %d MB alive", n, fs.flushes.left, goHeapAlive()>>20)
+	t.Logf("%d collections, %v of the budget left, %d MB alive", n, fs.flushes.left, liveHeap()>>20)
 	if n > 2 {
 		t.Errorf("%d collections, want one or two", n)
 	}

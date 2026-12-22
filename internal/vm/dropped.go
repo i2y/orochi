@@ -42,7 +42,6 @@
 package vm
 
 import (
-	"runtime/metrics"
 	"slices"
 	"sort"
 	"sync/atomic"
@@ -327,17 +326,7 @@ const bigGoHeap = 64 << 20
 
 // goHeapIsBig reports whether the heap of the process, which the interpreters
 // and the host share, has bigGoHeap bytes alive.
-func goHeapIsBig() bool { return goHeapAlive() > bigGoHeap }
-
-// goHeapAlive returns the size of what the last collection found alive.
-func goHeapAlive() uint64 {
-	sample := [1]metrics.Sample{{Name: "/gc/heap/live:bytes"}}
-	metrics.Read(sample[:])
-	if sample[0].Value.Kind() != metrics.KindUint64 {
-		return 0
-	}
-	return sample[0].Value.Uint64()
-}
+func goHeapIsBig() bool { return liveHeap() > bigGoHeap }
 
 // runQueued runs the finalizers that are queued, those that may run where ts
 // is (see the top of the file), and returns their number.
