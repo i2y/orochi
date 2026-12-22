@@ -3,8 +3,8 @@
 orochi runs **pure-Python packages**: those whose wheels are `py3-none-any`, as many packages on PyPI are. It cannot load C extensions, so NumPy, pandas, lxml, cryptography and the like do not import:
 
 ```pycon
->>> import numpy
-ModuleNotFoundError: No module named 'numpy'
+>>> import pandas
+ModuleNotFoundError: No module named 'pandas'
 ```
 
 ## A virtual environment with pip

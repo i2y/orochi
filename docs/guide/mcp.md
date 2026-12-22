@@ -72,7 +72,7 @@ traceback:
 Traceback (most recent call last):
   File "<cell-3>", line 1, in <module>
     import numpy
-ModuleNotFoundError: No module named 'numpy'
+ModuleNotFoundError: No module named 'numpy'. Site initialization is disabled, did you forget to add the site-packages directory to sys.path or to enable your virtual environment?
 hint:
 numpy is not available: this interpreter runs Python code and the standard library, without packages of C extensions. Rewrite the code with the standard library, such as csv, statistics, math, datetime, collections, json and sqlite3.
 ```

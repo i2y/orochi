@@ -18,7 +18,7 @@ A program that imports a lot and uses a part of it starts faster. You can try th
 
 ```console
 $ orochi -c 'import sys, argparse, asyncio, json, urllib.request; print(len(sys.modules))'
-200
+204
 $ orochi -X lazy_imports=all -c 'import sys, argparse, asyncio, json, urllib.request; print(len(sys.modules))'
 33
 ```

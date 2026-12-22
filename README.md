@@ -697,8 +697,7 @@ available.
   alerts differ: `bad_certificate` where OpenSSL sends `unknown_ca`, and
   `internal_error` for an exception in `sni_callback`.
   `ssl.OPENSSL_VERSION` is `OpenSSL 3.6.4 compatible (Go crypto/tls)`.
-- **Not implemented.** The modules listed above, and some `sys` facilities
-  (for example `sys._settraceallthreads`).
+- **Not implemented.** The modules listed above.
 - **Asyncio.** `coroutine ... was never awaited`,
   `Task was destroyed but it is pending!` and
   `Task exception was never retrieved` are reported at the next garbage

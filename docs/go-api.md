@@ -1112,7 +1112,8 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 - No budget of stack depth and no memory budget for each interpreter, and Go code is neither
   interrupted by a cancellation nor counted by the step budget (see "Cancellation and budgets").
 - No sandbox on Windows: `New` fails there when `Options.Sandbox` is set.
-- No `Bind`, no generic `FuncOf`, and no asyncio event loop that a Go program can drive.
+- No automatic binding of a Go struct (declare a `Class`), no generic `FuncOf`, and no asyncio event
+  loop that a Go program can drive.
 
 ## Design choices
 
@@ -1249,7 +1250,7 @@ does for all.
    35.5 ms, with an empty cache (medians of 100 alternating runs, 2026-12-16).
 3. **`stdlib.FS` carries bytecode for optimization level zero only in release commits.**
    `go generate ./stdlib` compiles every copied `.py` file to an unchecked hash-based PEP 552 pyc
-   named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-314.pyc`.
+   named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-315.pyc`.
    The embedded source is immutable and travels with its pyc, so the unchecked form lets the
    importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
    External cache entries are checked. The pyc files are 12.2 MB and change whenever the
