@@ -1811,6 +1811,19 @@ func itemgetter_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *
 	return callTupleDict(ts, itemgetter_call, callable, args, kwnames)
 }
 
+// operator_enter_call counts a call of an itemgetter, an attrgetter or a
+// methodcaller as a recursive call, as the calls of the builtin functions
+// count: it returns -1 with RecursionError set when there are too many.
+// _Py_LeaveRecursiveCall ends the call.
+//
+// orochi: C counts none of them and runs out of its stack when a class has
+// the getter as the method that the getter calls (A.a = methodcaller('a', x),
+// property(attrgetter('a')), A.__getitem__ = itemgetter(x)). Go would end the
+// process.
+func operator_enter_call(ts *ThreadState) int {
+	return _Py_EnterRecursiveCall(ts, " while calling a Python object")
+}
+
 // itemgetter_call_impl returns the item or the tuple of items of obj.
 func itemgetter_call_impl(ts *ThreadState, ig *itemgetterobject, obj Value) Value {
 	var result Value
@@ -1823,20 +1836,30 @@ func itemgetter_call_impl(ts *ThreadState, ig *itemgetterobject, obj Value) Valu
 			result = PyTuple_GET_ITEM(asTuple(obj), ig.index)
 			return result
 		}
-		return PyObject_GetItem(ts, obj, ig.item)
+		if operator_enter_call(ts) != 0 {
+			return NULL
+		}
+		result = PyObject_GetItem(ts, obj, ig.item)
+		_Py_LeaveRecursiveCall(ts)
+		return result
 	}
 
 	t := PyTuple_New(nitems)
 
+	if operator_enter_call(ts) != 0 {
+		return NULL
+	}
 	for i = 0; i < nitems; i++ {
 		var item, val Value
 		item = PyTuple_GET_ITEM(asTuple(ig.item), i)
 		val = PyObject_GetItem(ts, obj, item)
 		if val.IsNULL() {
+			_Py_LeaveRecursiveCall(ts)
 			return NULL
 		}
 		PyTuple_SET_ITEM(t, i, val)
 	}
+	_Py_LeaveRecursiveCall(ts)
 	return t.value()
 }
 
@@ -2066,9 +2089,14 @@ func attrgetter_call_impl(ts *ThreadState, ag *attrgetterobject, obj Value) Valu
 	var i int
 	nattrs := ag.nattrs
 
+	if operator_enter_call(ts) != 0 {
+		return NULL
+	}
 	if ag.nattrs == 1 {
 		/* ag->attr is always a tuple */
-		return dotted_getattr(ts, obj, PyTuple_GET_ITEM(asTuple(ag.attr), 0))
+		value := dotted_getattr(ts, obj, PyTuple_GET_ITEM(asTuple(ag.attr), 0))
+		_Py_LeaveRecursiveCall(ts)
+		return value
 	}
 
 	result := PyTuple_New(nattrs)
@@ -2078,10 +2106,12 @@ func attrgetter_call_impl(ts *ThreadState, ag *attrgetterobject, obj Value) Valu
 		attr = PyTuple_GET_ITEM(asTuple(ag.attr), i)
 		val = dotted_getattr(ts, obj, attr)
 		if val.IsNULL() {
+			_Py_LeaveRecursiveCall(ts)
 			return NULL
 		}
 		PyTuple_SET_ITEM(result, i, val)
 	}
+	_Py_LeaveRecursiveCall(ts)
 	return result.value()
 }
 
@@ -2211,8 +2241,13 @@ func methodcaller_vectorcall(ts *ThreadState, op Value, args []Value, kwnames *T
 	// 1 + PyTuple_GET_SIZE(mc->args) of the slice, the rest are those of
 	// vectorcall_kwnames; no PY_VECTORCALL_ARGUMENTS_OFFSET (see the file's
 	// comment).
-	return PyObject_VectorcallMethod(ts, mc.name, tmp_args[:1+n],
+	if operator_enter_call(ts) != 0 {
+		return NULL
+	}
+	result := PyObject_VectorcallMethod(ts, mc.name, tmp_args[:1+n],
 		mc.vectorcall_kwnames)
+	_Py_LeaveRecursiveCall(ts)
+	return result
 }
 
 // _methodcaller_initialize_vectorcall sets up the arguments of
