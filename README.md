@@ -554,7 +554,11 @@ These modules of CPython 3.15 are not available:
 - `_interpchannels`, the channels between interpreters that CPython's tests
   use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
 - `compression.zstd` (`_zstd`)
-- `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`, `_remote_debugging`
+- `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`
+- the parts of `_remote_debugging` that look into another process:
+  `RemoteUnwinder` and the rest raise the errors of a platform where CPython
+  does not support it, so `profiling.sampling` and `python -m asyncio ps` and
+  `pstree` only say so. `BinaryReader` and `BinaryWriter` are absent
 - `_locale`: `locale` falls back to its C-locale emulation
 - `idlelib` and `turtledemo` are not embedded
 
