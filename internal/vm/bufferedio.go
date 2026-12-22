@@ -2791,13 +2791,20 @@ func _forward_call(ts *ThreadState, self Value, name Value, args Value) Value {
 		return NULL
 	}
 
+	// orochi: a BufferedRWPair can be made to hold itself. C has no check
+	// here and runs out of its stack.
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
 	func_ = PyObject_GetAttr(ts, self, name)
 	if func_.IsNULL() {
+		_Py_LeaveRecursiveCall(ts)
 		PyErr_SetObject(ts, PyExc_AttributeError, name)
 		return NULL
 	}
 
 	ret = PyObject_CallObject(ts, func_, args)
+	_Py_LeaveRecursiveCall(ts)
 	return ret
 }
 
@@ -2880,7 +2887,13 @@ func bufferedrwpair_closed_get(ts *ThreadState, op Value, _ any) Value {
 			"the BufferedRWPair object is being garbage-collected")
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.writer, _Py_ID.closed.value())
+	// orochi: see _forward_call.
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+	res := PyObject_GetAttr(ts, self.writer, _Py_ID.closed.value())
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 /*

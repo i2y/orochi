@@ -453,9 +453,18 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	pto_args := asTuple(pto.args).ObItem // _PyTuple_ITEMS(pto->args)
 	pto_nargs := PyTuple_GET_SIZE(asTuple(pto.args))
 
+	// orochi: __setstate__ can make a partial object that calls itself. C
+	// has no check here and runs out of its stack; so would Go, which ends
+	// the process.
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+
 	/* Fast path if we're called without arguments */
 	if nargskw == 0 {
-		return PyObject_Vectorcall(ts, pto.fn, pto_args, nil) // _PyObject_VectorcallTstate
+		ret := PyObject_Vectorcall(ts, pto.fn, pto_args, nil) // _PyObject_VectorcallTstate
+		_Py_LeaveRecursiveCall(ts)
+		return ret
 	}
 
 	/* Fast path using PY_VECTORCALL_ARGUMENTS_OFFSET to prepend a single
@@ -497,6 +506,7 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 		copy(stack[pto_nargs:], args[:nargskw])
 	}
 	ret := vectorcallStack(ts, pto.fn, stack, kwnames) // _PyObject_VectorcallTstate
+	_Py_LeaveRecursiveCall(ts)
 	return ret
 }
 
