@@ -250,6 +250,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 			PyCell_SET(asCell(cell), value)
 		} else if !Is(value, oldvalue) {
 			fast[i] = value
+			frame.fLocalsWritten = true
 		}
 		return 0
 	}

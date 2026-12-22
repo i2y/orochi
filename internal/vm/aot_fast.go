@@ -201,6 +201,57 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 	return res
 }
 
+// AOTResume is AOTMaterialize for a chain whose outermost record is for frame,
+// the current frame, which the interpreter goes on to run: it returns the
+// instruction, or AOTLoopRaised.
+func AOTResume(ts *ThreadState, frame *AOTFrame) int {
+	r := ts.aotRec
+	if !r.complete(ts, true) {
+		if r != nil {
+			r.clear()
+		}
+		PyErr_SetString(ts, PyExc_SystemError, "compiled code stopped without the records of its calls")
+		return AOTLoopRaised
+	}
+	last := len(r.recs) - 1
+	rec := r.recs[last]
+	aotWriteRecord(frame, r.regs[rec.first:])
+	frame.instrPtr = rec.pc
+	clear(r.regs[rec.first:])
+	clear(r.recs[last:])
+	r.regs, r.recs = r.regs[:rec.first], r.recs[:last]
+	if last == 0 {
+		return rec.pc
+	}
+	res := aotInitResult(ts, rec.init, AOTMaterialize(ts, nil))
+	if res.IsNULL() {
+		return AOTLoopRaised
+	}
+	frame.localsplus[_PyFrame_GetCode(frame).code[rec.pc].A] = res
+	return rec.pc + 1
+}
+
+// aotWriteRecord writes the registers regs of a record to frame, which has
+// its cells. Those that are not among them become NULL.
+func aotWriteRecord(frame *_PyInterpreterFrame, regs []aotRecReg) {
+	kinds := _PyFrame_GetCode(frame).coLocalspluskinds
+	for i, v := range frame.localsplus {
+		switch {
+		case i >= len(kinds) || kinds[i]&(CO_FAST_CELL|CO_FAST_FREE) == 0:
+			frame.localsplus[i].O = nil
+		case kinds[i]&CO_FAST_CELL != 0:
+			PyCell_SET(asCell(v), NULL)
+		}
+	}
+	for _, r := range regs {
+		if r.reg < len(kinds) && kinds[r.reg]&CO_FAST_CELL != 0 {
+			PyCell_SET(asCell(frame.localsplus[r.reg]), r.v)
+		} else {
+			frame.localsplus[r.reg] = r.v
+		}
+	}
+}
+
 // AOTMaterializeInit is AOTMaterialize for a chain whose outermost record is
 // that of the __init__ of the new object obj, which it returns in place of
 // None.
@@ -276,6 +327,12 @@ func aotPushRecord(ts *ThreadState, fn *PyFunctionObject, pc int, regs []aotRecR
 	frame.instrPtr = pc
 	ts.currentFrame = frame
 	ts.pyRecursionRemaining--
+}
+
+// AOTMakeCells makes the cells of a frame that AOTPush has pushed; see
+// aotrt.MakeCells.
+func AOTMakeCells(frame *AOTFrame) {
+	_PyFrame_MakeCellsAndFreeVars(frame, _PyFrame_GetCode(frame), asFunction(frame.fFuncobj))
 }
 
 // aotRefused is the object of AOTRefused, which no Python code sees.

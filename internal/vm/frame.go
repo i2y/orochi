@@ -392,7 +392,11 @@ type PyFrameObject struct {
 	fLineno       int                  // Current line number. Only valid if non-zero
 	fTraceLines   bool                 // Emit per-line trace events?
 	fTraceOpcodes bool                 // Emit per-opcode trace events?
-	fExtraLocals  Value                // Dict for locals set by users using f_locals, could be NULL
+	// fLocalsWritten is set when f_locals writes a register of the frame
+	// (orochi's; aot_loop.go): compiled code that runs the frame has its own
+	// copy of the variable.
+	fLocalsWritten bool
+	fExtraLocals   Value // Dict for locals set by users using f_locals, could be NULL
 	// This is purely for backwards compatibility for PyEval_GetLocals.
 	// PyEval_GetLocals requires a borrowed reference so the actual reference
 	// is stored here

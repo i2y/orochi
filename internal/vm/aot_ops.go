@@ -12,7 +12,7 @@ import "github.com/i2y/orochi/internal/bytecode"
 // AOTGoOn reports whether framed code may go on after an operation that can
 // have run Python code; see aotrt.GoOn.
 func AOTGoOn(ts *ThreadState, frame *AOTFrame) bool {
-	return frame.frameObj == nil && !AOTNoEntry(ts)
+	return !AOTNoEntry(ts) && !aotLocalsWritten(frame)
 }
 
 // AOTExec runs the straight-line instruction at pc; see aotrt.Exec.

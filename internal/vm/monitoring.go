@@ -405,6 +405,9 @@ func restoreCodeInstructions(co *PyCodeObject, md *pyCodeMonitoring) {
 	md.inPlace = false
 	md.wrappers = nil
 	md.specialized = nil
+	if co.coAOT != nil {
+		aotInstall(co)
+	}
 }
 
 // updateCodeInstrumentation makes or deinstruments co's executable array for
@@ -437,6 +440,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	}
 
 	restoreCodeInstructions(co, md)
+	aotUninstall(co)
 	md.generic = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 	if len(md.lineStarts) != len(md.generic) {
 		md.lineStarts = initializeMonitoringLines(co, md.generic)
@@ -526,6 +530,8 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		}
 		md.inPlace = true
 		md.wrappers = wrap
+	} else if co.coAOT != nil {
+		aotInstall(co)
 	}
 	monitoringRegisterCode(interp, co, md)
 	md.version = interp.monitoring.version
@@ -1869,6 +1875,11 @@ func monitorStopIteration(ts *ThreadState, frame *_PyInterpreterFrame, pc int, v
 func monitoringBaseInstructions(co *PyCodeObject) []bytecode.Instr {
 	if md := co.coMonitoring; md != nil && md.inPlace {
 		return md.generic
+	}
+	if st := co.coAOTState; st != nil {
+		instrs := slices.Clone(co.code)
+		aotBaseInstructions(st, instrs)
+		return instrs
 	}
 	return co.code
 }
