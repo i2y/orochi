@@ -55,7 +55,7 @@ orochi is a reimplementation of Python 3.15.3 in Go, not a modified copy of CPyt
 named in the header of each translated file are translated, function by function and keeping CPython's names and
 structure, into Go (no C code and no C API), with these systematic changes: reference counting, arenas and
 memory-error paths are gone (Go's garbage collector and weak pointers replace them); the bytecode is orochi's own
-register bytecode, not CPython's (dis shows orochi's instructions); modules that CPython builds as C extensions are built in; CPython's
+register bytecode, not CPython's (`co_code` is made from it for the programs that read it); modules that CPython builds as C extensions are built in; CPython's
 C API and C extension modules are not supported; some modules are not translated yet. Each deviation is marked
 in the source with a comment starting `orochi:` and is described in DESIGN.md ("Translating CPython"). The pure-Python standard library is unmodified.
 
