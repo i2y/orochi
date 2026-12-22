@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -24,6 +23,7 @@ import (
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
 	"github.com/i2y/orochi/internal/aot/gentest/counters"
+	"github.com/i2y/orochi/internal/aot/gentest/looped"
 	"github.com/i2y/orochi/internal/aot/gentest/mixed"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
@@ -224,22 +224,6 @@ func runIn(dir, prog string) string {
 	return strings.ReplaceAll(out, dir, "<dir>")
 }
 
-// withoutCollections turns Go's collector off for the rest of the test.
-// After each collection, the frame sweep (python_sweep_thread_frames), the
-// pending work that a collection leaves to the interpreter, drops the
-// caches that the interpreter registers for it, a CALL_LEN's among them, in
-// the interpreted run and in the compiled one. A test that compares the
-// state of such a cache between the two runs, or that requires the compiled
-// code not to stop at it, runs its programs with the collector off: each
-// run makes its interpreter, whose sweep then never comes. Their
-// allocations stay until the end of the test.
-func withoutCollections(t *testing.T) {
-	t.Helper()
-	runtime.GC()
-	old := debug.SetGCPercent(-1)
-	t.Cleanup(func() { debug.SetGCPercent(old) })
-}
-
 // compiledRun is true while kernelCompare runs its program with the
 // compiled corpus.
 var compiledRun atomic.Bool
@@ -300,7 +284,23 @@ func compareMixed(t *testing.T, prog, want string, n int64) counts {
 	if got != want {
 		t.Errorf("the run with frameless code (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
 	}
+	noteFired(compareLooped(t, prog, want, n))
 	return c
+}
+
+// compareLooped is compareMixed for package looped, of whose code the
+// interpreter enters only the loops.
+func compareLooped(t *testing.T, prog, want string, n int64) counts {
+	t.Helper()
+	dir := filepath.Join(corpusDirs(t, gentest.LoopedDir), gentest.LoopedDir)
+	looped.Counters.Reset()
+	looped.Counters.StopEvery.Store(n)
+	got := runIn(dir, prog)
+	looped.Counters.StopEvery.Store(0)
+	if got != want {
+		t.Errorf("the run with compiled loops (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
+	}
+	return mixedCounts(looped.Counters)
 }
 
 // outputDiff shows the first lines where got and want differ.

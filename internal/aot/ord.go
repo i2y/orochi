@@ -34,12 +34,12 @@ func inferOrd(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return st.refuse(ReasonBuiltinCall, "%s: only ord of a str is accepted", callText("ord", args))
 	}
 	call := &Call{Kind: CallBuiltin, Name: "ord", Args: args, Result: TypeInt}
-	return callInfo(in, call, append(styleStops(callO), StopBuiltinError)), true
+	return callInfo(in, call, []StopKind{StopBuiltinError}), true
 }
 
 func emitOrd(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	c := int(in.B) + 2 // the register of the argument
-	fg.builtinCall(pc, in, "Ord", callO, func() {
+	fg.builtinCall(pc, in, "Ord", func() {
 		x := fg.temp("int64")
 		fg.line("%s, %s = aotrt.Ord(%s)", x, fg.scratch("ok"), fg.data(pc, c))
 		fg.stopIf(StopBuiltinError, "!ok", pc)

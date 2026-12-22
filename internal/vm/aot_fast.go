@@ -1,5 +1,7 @@
 package vm
 
+import "github.com/i2y/orochi/internal/bytecode"
+
 // The runtime of frameless compiled code: Go functions made from Python
 // functions whose normal path runs no Python code and raises nothing. They
 // push no frame and write no register. Where the interpreter has to go on,
@@ -62,6 +64,10 @@ type aotRecord struct {
 	mode  int
 	first int   // its first register in AOTRec.regs
 	init  Value // the new object, when the callee is its __init__; else NULL
+	// op, a and b are the operator and its operands when the callee is the
+	// method that does it (aot_operator.go); else 0, which is OpNop.
+	op   bytecode.Op
+	a, b Value
 }
 
 // aotRecReg is a register of a record.
@@ -75,6 +81,9 @@ type aotRecReg struct {
 type AOTRec struct {
 	recs []aotRecord
 	regs []aotRecReg
+	// operatorDone is the operand whose method the slot functions need not call
+	// while they finish an operator of compiled code; see aotOperatorDone.
+	operatorDone Value
 }
 
 // aotAppendRecord appends a record to the deopt buffer of ts.
@@ -178,11 +187,14 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		PyErr_SetString(ts, PyExc_SystemError, "compiled code stopped without the records of its calls")
 		return NULL
 	}
-	if fn != nil {
+	n := len(r.recs)
+	direct := fn == nil
+	if direct {
+		aotStopped(ts, aotRecordFunction(ts, &r.recs[n-1]).funcCode)
+	} else {
 		aotLeft(fn.funcCode)
 	}
-	n := len(r.recs)
-	var inits []Value // of the calls of constructors, the outermost first
+	var calls []aotRecord // set when one is of a class or an operator; the outermost first
 	regs := r.regs
 	for i := n - 1; i >= 0; i-- {
 		rec := &r.recs[i]
@@ -191,11 +203,12 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		}
 		aotPushRecord(ts, fn, rec.pc, regs[rec.first:])
 		regs, fn = regs[:rec.first], nil
-		if !rec.init.IsNULL() && inits == nil {
-			inits = make([]Value, n)
+		if calls == nil && (!rec.init.IsNULL() || rec.op != 0) {
+			calls = make([]aotRecord, n)
 		}
-		if inits != nil {
-			inits[n-1-i] = rec.init
+		if calls != nil {
+			calls[n-1-i] = *rec
+			rec.enter(ts)
 		}
 	}
 	// The code that runs now can use the buffer.
@@ -205,8 +218,8 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 	for i := 1; i < n; i++ {
 		frame = ts.currentFrame
 		pc := frame.instrPtr
-		if inits != nil {
-			res = aotInitResult(ts, inits[n-1-i], res)
+		if calls != nil {
+			res = calls[n-1-i].result(ts, res)
 		}
 		if res.IsNULL() {
 			res = AOTContinueError(ts, frame, pc)
@@ -214,6 +227,9 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		}
 		frame.localsplus[_PyFrame_GetCode(frame).code[pc].A] = res
 		res = aotContinue(ts, frame, pc+1)
+	}
+	if env := ts.aotEnv; direct && env.timed != 0 {
+		env.resumed = aotClock()
 	}
 	return res
 }
@@ -240,7 +256,8 @@ func AOTResume(ts *ThreadState, frame *AOTFrame) int {
 	if last == 0 {
 		return rec.pc
 	}
-	res := aotInitResult(ts, rec.init, AOTMaterialize(ts, nil))
+	rec.enter(ts)
+	res := rec.result(ts, AOTMaterialize(ts, nil))
 	if res.IsNULL() {
 		return AOTLoopRaised
 	}

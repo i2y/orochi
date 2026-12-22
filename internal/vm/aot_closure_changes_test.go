@@ -212,9 +212,14 @@ func aotTestChange(t *testing.T, a *attrTest, change string, warmAfter bool) {
 				vals = append(vals, "-")
 				continue
 			}
+			// All values first: a __repr__ can start a frame sweep, which
+			// drops them.
+			found := make([]Value, len(all[i]))
+			for j, x := range all[i] {
+				found[j] = AOTGlobalValue(a.ts, x.g)
+			}
 			s := ""
-			for _, x := range all[i] {
-				v := AOTGlobalValue(a.ts, x.g)
+			for _, v := range found {
 				s += asStr(PyObject_Repr(a.ts, v)).goString() + ";"
 			}
 			vals = append(vals, s)

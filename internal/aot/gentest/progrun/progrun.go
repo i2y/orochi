@@ -272,7 +272,7 @@ func generate(work, root string, i int, r *Result) (src []byte, err error) {
 	for i := range gen {
 		gen[i].Path = "aotc/" + gen[i].Path
 	}
-	return aot.Generate(gen, aot.GenOptions{Package: fmt.Sprintf("p%d", i), Counters: true})
+	return aot.Generate(gen, aot.GenOptions{Package: fmt.Sprintf("p%d", i), Counters: true, AllLoops: true})
 }
 
 var buildFailure = regexp.MustCompile(`(?m)^# github\.com/i2y/orochi/internal/aot/gentest/progrun/zz/p(\d+)$`)

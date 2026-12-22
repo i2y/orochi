@@ -15,29 +15,33 @@ import (
 // a call returns. Where a guess is wrong every time, entering the code and
 // leaving it again costs more than the code saves. So the interpreter counts
 // how often it enters a loop or a start (aot_loop.go), and how often a call of
-// compiled code was refused or left to the interpreter before its end. Where
-// that takes a part of the time that matters, it times the next ones, and
-// switches off what loses: the interpreter runs the loop or the function then as
-// if it was not compiled. At a later frame sweep, which also makes the call
-// sites look again whom they call, the code gets another try: the kinds may have
-// been those of the program's start only.
+// compiled code, its own or one of other compiled code, was refused or left to
+// the interpreter before its end. Where that takes a part of the time that
+// matters, it times the next ones, and switches off what loses: the interpreter
+// runs the loop or the function then as if it was not compiled. At a later frame
+// sweep, which also makes the call sites look again whom they call, the code
+// gets another try: the kinds may have been those of the program's start only.
 //
 // The counts are a code object's, which belongs to one interpreter: a thread
 // that uses them has its GIL.
 //
 // orochi: none of this is CPython's.
 
-const (
+var (
 	// aotUseCount is the number of counted entries after which the clock is
-	// read for the first time, and aotUseMaxCount the largest: a way that
-	// has paid is counted for twice as long each time.
-	aotUseCount    = 64
+	// read for the first time, and aotUseSamples the number of entries that
+	// are timed then (AOTUseClock).
+	aotUseCount   int32 = 64
+	aotUseSamples int32 = 64
+)
+
+const (
+	// aotUseMaxCount is the largest number of entries after which the clock
+	// is read: a way that has paid is counted for twice as long each time.
 	aotUseMaxCount = 1 << 20
 	// aotUseShare: entries whose costs are less than the time divided by this
 	// are not looked at any further.
 	aotUseShare = 32
-	// aotUseSamples is the number of entries that are timed.
-	aotUseSamples = 64
 	// aotUseSpeed is how many times faster than the interpreter compiled code
 	// is taken to be: what is known is the time that it took.
 	aotUseSpeed = 3
@@ -73,8 +77,9 @@ type aotUse struct {
 // The ways into the compiled code of a code object that are not a loop, whose
 // number is its index.
 const (
-	aotWayEntry = -1
-	aotWayStart = -2
+	aotWayEntry  = -1
+	aotWayStart  = -2
+	aotWayDirect = -3 // the calls that compiled code with a frame makes
 )
 
 // The values of PyCodeObject.coAOTEntry.
@@ -91,9 +96,18 @@ var aotKeep atomic.Bool
 // tests that make it stop often, and returns what held before.
 func AOTKeep(keep bool) (before bool) { return aotKeep.Swap(keep) }
 
+// AOTUseClock has clock say what pays, first after so many entries and then for
+// as many, for tests, until the returned function is called.
+func AOTUseClock(clock func() time.Duration, entries int32) (stop func()) {
+	before, cost, count, samples := aotClock, aotClockCost, aotUseCount, aotUseSamples
+	aotClock, aotClockCost = clock, func() time.Duration { return 0 }
+	aotUseCount, aotUseSamples = entries, entries
+	return func() { aotClock, aotClockCost, aotUseCount, aotUseSamples = before, cost, count, samples }
+}
+
 // aotClock is the time since the start of the program, and aotClockCost the
 // time that one reading of it takes, or -1 when it is too coarse to time a
-// call. Tests set them.
+// call.
 var (
 	aotClock     = func() time.Duration { return time.Since(aotEpoch) }
 	aotClockCost = sync.OnceValue(aotMeasureClock)
@@ -231,6 +245,36 @@ func aotCountEntry(co *PyCodeObject, u *aotUse, cost time.Duration) {
 	}
 }
 
+// aotStopped counts a call of the compiled function co, by compiled code that has
+// a frame, that goes on in the interpreter now. The caller goes on after it, so
+// that its own entry says nothing of what such calls cost. What they save is
+// the time that compiled code took since the last of them ended (aotEnv.resumed).
+func aotStopped(ts *ThreadState, co *PyCodeObject) {
+	env := aotEnvOf(ts)
+	since := env.resumed
+	env.resumed = 0
+	u := &aotCodeStateOf(co).direct
+	switch {
+	case u.off:
+	case !u.timing:
+		if u.count++; u.count >= u.limit && u.look(aotLeaveCost) {
+			env.timed++
+		}
+	case since != 0:
+		lost := u.add((aotUseSpeed-1)*(aotClock()-since-aotClockCost()) - aotLeaveCost)
+		if !u.timing {
+			env.timed--
+		}
+		if lost {
+			aotSwitchOff(ts, co, u, aotWayDirect)
+		}
+	}
+}
+
+// aotDirectOff reports whether no compiled code may call the frameless code of
+// co: the checks of the names of its callers fail.
+func aotDirectOff(co *PyCodeObject) bool { return co.coAOTState != nil && co.coAOTState.direct.off }
+
 // aotEntryTiming is the call of the compiled function fn with args while its
 // calls are timed.
 //
@@ -278,6 +322,8 @@ func (st *aotCodeState) use(way int) *aotUse {
 		return &st.entry
 	case aotWayStart:
 		return &st.start.use
+	case aotWayDirect:
+		return &st.direct
 	}
 	return &st.loops[way].use
 }
@@ -287,6 +333,7 @@ func aotSwitchOff(ts *ThreadState, co *PyCodeObject, u *aotUse, way int) {
 	u.off = true
 	u.wait = max(2*u.wait, aotUseWait)
 	u.due = aotClock() + u.wait
+	env := aotEnvOf(ts)
 	switch way {
 	case aotWayEntry:
 		co.coAOTEntry = aotEntryOff
@@ -295,10 +342,11 @@ func aotSwitchOff(ts *ThreadState, co *PyCodeObject, u *aotUse, way int) {
 			co.code[0].Op = bytecode.OpNop
 			co.coEntry = 1
 		}
+	case aotWayDirect:
+		env.changed()
 	default:
 		co.coAOTState.loops[way].uninstall(co.code)
 	}
-	env := aotEnvOf(ts)
 	env.off = append(env.off, aotOff{weak.Make(co), way})
 }
 
@@ -320,9 +368,13 @@ func (env *aotEnv) retry() {
 		}
 		u.off = false
 		u.time()
-		if o.way == aotWayEntry {
+		switch md := co.coMonitoring; {
+		case o.way == aotWayEntry:
 			co.coAOTEntry = aotEntryTimed
-		} else if md := co.coMonitoring; md == nil || !md.inPlace {
+		case o.way == aotWayDirect:
+			env.timed++
+			env.changed()
+		case md == nil || !md.inPlace:
 			aotInstall(co)
 		}
 	}

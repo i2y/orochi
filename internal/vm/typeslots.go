@@ -688,12 +688,15 @@ func slot1binfull(ts *ThreadState, self, other Value, slot uintptr, testfunc uns
 				doOther = false
 			}
 		}
-		r := vectorcall_maybe(ts, dunder, []Value{self, other})
+		r := Py_NotImplemented
+		if !aotOperatorDone(ts, self) {
+			r = vectorcall_maybe(ts, dunder, []Value{self, other})
+		}
 		if !Is(r, Py_NotImplemented) || Py_IS_TYPE(other, Py_TYPE(self)) {
 			return r
 		}
 	}
-	if doOther {
+	if doOther && !aotOperatorDone(ts, other) {
 		return vectorcall_maybe(ts, rdunder, []Value{other, self})
 	}
 	return Py_NotImplemented
@@ -1091,6 +1094,9 @@ func slot_tp_setattro(ts *ThreadState, self Value, name *StrObject, value Value)
 var name_op = [...]**StrObject{&_Py_ID.__lt__, &_Py_ID.__le__, &_Py_ID.__eq__, &_Py_ID.__ne__, &_Py_ID.__gt__, &_Py_ID.__ge__}
 
 func slot_tp_richcompare(ts *ThreadState, self, other Value, op int) Value {
+	if aotOperatorDone(ts, self) {
+		return Py_NotImplemented
+	}
 	res := _PyObject_MaybeCallSpecialOneArg(ts, self, *name_op[op], other)
 	if res.IsNULL() {
 		if PyErr_Occurred(ts) != nil {

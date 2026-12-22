@@ -48,7 +48,9 @@ const (
 type aotCodeState struct {
 	start aotLoopState
 	loops []aotLoopState // in the order of AOTFunc.Loops
-	entry aotUse
+	// entry is the use of the calls by the interpreter, and direct that of the
+	// calls by compiled code that has a frame.
+	entry, direct aotUse
 }
 
 // aotLoopState is a compiled loop, or a compiled start, of a code object.
@@ -74,7 +76,7 @@ func (l *aotLoopState) uninstall(instrs []bytecode.Instr) {
 func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 	f := co.coAOT
 	st := &aotCodeState{loops: make([]aotLoopState, len(f.Loops))}
-	st.entry.limit, st.start.use.limit = aotUseCount, aotUseCount
+	st.entry.limit, st.direct.limit, st.start.use.limit = aotUseCount, aotUseCount, aotUseCount
 	if co.coEntry == 1 {
 		st.start.enter = f.Start
 	}
@@ -88,6 +90,11 @@ func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 		}
 	}
 	return st
+}
+
+// AOTIsModuleFrame reports whether the locals of frame are its globals.
+func AOTIsModuleFrame(frame *AOTFrame) bool {
+	return frame.fGlobals != nil && frame.fLocals.O == &frame.fGlobals.Object
 }
 
 // aotInstall puts the private operations for the compiled code of co into
@@ -177,4 +184,9 @@ func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject
 		return -1
 	}
 	return at
+}
+
+// AOTIsGlobals reports whether v is the dict of the globals of frame.
+func AOTIsGlobals(frame *AOTFrame, v Value) bool {
+	return frame.fGlobals != nil && v.O == &frame.fGlobals.Object
 }

@@ -34,11 +34,10 @@ func (gf *genFunc) addCall(callee *genFunc) {
 }
 
 // compares reports whether the frameless function gf, or one that it calls,
-// has an instruction for which the interpreter counts the C recursion
-// (countsCompare). The recursion is the same in all calls of frameless code, so
-// what enters it tests the room for them once, that of aotrt.StrRoom, which is
-// enough for each of them. Without the room, the interpreter makes the call and
-// raises.
+// makes an operation for which the interpreter counts the C recursion more than
+// a running frame has room for (StopCRecursion). The recursion is the same in
+// all calls of frameless code, so what enters it tests the room for them once.
+// Without the room, the interpreter makes the call and raises.
 func (g *generator) compares(gf *genFunc) bool {
 	seen := map[*Function]bool{}
 	var compares func(f *Function) bool
@@ -48,30 +47,10 @@ func (g *generator) compares(gf *genFunc) bool {
 		}
 		seen[f] = true
 		return slices.ContainsFunc(f.Instrs, func(ti Instr) bool {
-			return ti.Reachable && (ti.countsCompare() || slices.ContainsFunc(ti.Call.Callees(), compares))
+			return ti.Reachable && (slices.Contains(ti.Stops, StopCRecursion) || slices.ContainsFunc(ti.Call.Callees(), compares))
 		})
 	}
 	return compares(gf.fn)
-}
-
-// countsCompare reports whether the interpreter may count the C recursion
-// twice in the instruction: in a comparison, also that of min and max, in
-// int.__floor__ and int.__ceil__, and where it makes a str of a value. An
-// operation that counts it once (a math function, a builtin of the style callO)
-// needs no more than a running frame leaves, once its inline cache is filled,
-// as frameless code takes it to be.
-func (ti *Instr) countsCompare() bool {
-	if !slices.Contains(ti.Stops, StopCRecursion) {
-		return false
-	}
-	switch call := ti.Call; {
-	case call == nil:
-		return true
-	case call.Kind == CallMath:
-		return (call.Name == "floor" || call.Name == "ceil") && call.Args[0].Kind != KindFloat
-	default:
-		return !slices.Contains([]string{"abs", "chr", "len", "ord"}, call.Name)
-	}
 }
 
 // constant returns the Go of the constant i of the code, an object.
@@ -83,21 +62,6 @@ func (fg *funcGen) constant(i int) string {
 		return fmt.Sprintf("aotrt.ConstOf(fn, %d)", i)
 	}
 	return fg.gf.need(fg.g.constantVar(fg.gf, i)).value()
-}
-
-// needName has the closure check the name whose value the instruction pc puts
-// into register A of frameless code, which has no variable.
-func (fg *funcGen) needName(pc, A int) error {
-	x, ok := fg.fn.staticsAfter(pc, fg.gf.statics[pc])[int32(A)]
-	if !ok {
-		return fmt.Errorf("a global with no resolution")
-	}
-	v, err := fg.g.staticVar(fg.gf, x)
-	if err != nil {
-		return err
-	}
-	fg.gf.need(v)
-	return nil
 }
 
 // nameOf returns the name of the function callee that register r holds before
@@ -168,15 +132,13 @@ func (fg *funcGen) fastZero() string {
 // record writes to w the code that appends the record of the state at the
 // instruction pc and returns: before the instruction (Before), or at a call
 // whose callee stopped (AtCall). It has the bound locals, the registers temps
-// and, for a call of __init__, the new object obj.
-func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32, obj string) {
+// and what of the call is told to the record (calledFunc.record).
+func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32, call string) {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountRecord(%d, %d, %t)\n", fg.gf.index, pc, method == "AtCall")
 	}
 	var regs bytes.Buffer
-	if obj != "" {
-		fmt.Fprintf(&regs, "rec.Init(%s)\n", obj)
-	}
+	regs.WriteString(call)
 	fg.writeLocals(&regs, pc, fg.dirty[pc])
 	for _, r := range temps {
 		fg.setTemp(&regs, pc, int(r))
@@ -263,7 +225,7 @@ func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
 			temps = append(temps, r)
 		}
 	}
-	fg.record(&fg.tail, "AtCall", pc, temps, callee.obj)
+	fg.record(&fg.tail, "AtCall", pc, temps, callee.record())
 	res := callee.result()
 	if res == KindNever {
 		fg.line("%s", left)
@@ -292,16 +254,29 @@ func (fg *funcGen) assignResult(pc, A int, k Kind, x string) {
 // the code goes on with the result at n<pc>.
 func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) error {
 	res := callee.result()
+	dirty := fg.dirty[pc]
+	var stored []bool // the names that the loop takes again after the call
+	if fg.loop != nil {
+		var used, now []bool
+		used, stored = fg.namesOf(fg.fn.Instrs[pc].Call)
+		dirty, now = without(dirty, used)
+		fg.writeLocals(&fg.body, pc, now)
+	}
 	result := fg.fastCall(callee, "room-1", args)
 	w := &fg.tail
 	m, n, c := callee.at("m", pc), callee.at("n", pc), callee.at("c", pc)
 	fmt.Fprintf(w, "%s:\n", m)
-	fg.writeLocals(w, pc, fg.dirty[pc])
-	materialize := "aotrt.Materialize(ts, nil)"
+	fg.writeLocals(w, pc, dirty)
+	fg.writeHeld(w, pc)
+	materialize := callee.returned("aotrt.Materialize(ts, nil)")
 	if callee.obj != "" {
 		materialize = "aotrt.MaterializeInit(ts, nil, " + callee.obj + ")"
 	}
-	fmt.Fprintf(w, "aotrt.SetPC(f, %d)\n%s = %s\nchecked = false\n", pc, fg.scratch("r"), materialize)
+	fmt.Fprintf(w, "aotrt.SetPC(f, %d)\n", pc)
+	if callee.op != nil {
+		fmt.Fprintf(w, "%s\n", callee.op.enter())
+	}
+	fmt.Fprintf(w, "%s = %s\n", fg.scratch("r"), materialize)
 	if _, err := fg.callResult(w, pc, A, res); err != nil {
 		return err
 	}
@@ -311,10 +286,25 @@ func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) 
 	}
 	fg.line("if st != aotrt.Returned {\ngoto %s\n}\n%s:", m, n)
 	// What ran can have written the locals of the frame, when a frame object
-	// gives access to them, or turned monitoring or a step budget on.
-	fmt.Fprintf(w, "if aotrt.HasFrameObject(f) {\n%s\n}\nif aotrt.NoEntry(ts) {\n%s\n}\ngoto %s\n",
-		fg.gotoStop(StopCallLocals, pc, c), fg.gotoStop(StopCallBreaker, pc, c), n)
+	// gives access to them, or turned monitoring or a step budget on, or
+	// changed what a name holds.
+	hold := fg.namesHold(pc, fg.fn.Instrs[pc].LiveAfter, !fg.g.runsPython(&fg.fn.Instrs[pc]), fg.gotoStop(StopCallee, pc, c))
+	if fg.loop != nil {
+		fmt.Fprintf(w, "%s%sgoto %s\n", hold, fg.loopSame(pc, stored, c), n)
+	} else {
+		fmt.Fprintf(w, "if aotrt.HasFrameObject(f) {\n%s\n}\nif aotrt.NoEntry(ts) {\n%s\n}\n%sgoto %s\n",
+			fg.gotoStop(StopCallLocals, pc, c), fg.gotoStop(StopCallBreaker, pc, c), hold, n)
+	}
 	fg.afterCall(pc, A, res, c)
+	if slices.Contains(stored, true) {
+		var changed bytes.Buffer
+		fg.writeLocals(&changed, pc, dirty)
+		for r, ok := range stored {
+			if ok {
+				fg.takeName(pc, r, changed.String()+fg.gotoStop(StopCallLocals, pc, c))
+			}
+		}
+	}
 	fg.assignResult(pc, A, res, result)
 	return nil
 }
@@ -322,7 +312,7 @@ func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) 
 // ranPython returns the code that says that the closure has to be checked again:
 // Python code has run since the last check, or a variable was stored.
 func (fg *funcGen) ranPython() string {
-	if fg.entersFast {
+	if fg.names {
 		return "checked = false\n"
 	}
 	return ""

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/coremath"
 )
 
@@ -204,5 +205,104 @@ func BenchmarkAOTEntry(b *testing.B) {
 			b.ResetTimer()
 			a.eval(fmt.Sprintf("%s(%d)", v.call, b.N))
 		})
+	}
+}
+
+// genericLoop is compiled code for the last loop of a function, "for i in
+// range(n)", whose body has no jumps. It counts the turns itself and runs each instruction
+// of the body as a generic operation. It adds the turns to *turns.
+func genericLoop(b *testing.B, co *PyCodeObject, turns *int64) []AOTLoop {
+	back := len(co.code) - 1
+	for co.code[back].Op != bytecode.OpJumpBackward {
+		back--
+	}
+	header := int(co.code[back].A)
+	next := co.code[header]
+	if next.Op != bytecode.OpForIter {
+		b.Fatalf("the loop begins with %v", next.Op)
+	}
+	return []AOTLoop{{Header: header, Back: []int{back}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
+		regs := frame.localsplus
+		i, step, n, ok := AOTRangeIterFields(regs[next.B])
+		if !ok {
+			return AOTLoopRefused
+		}
+		for ; n > 0; n-- {
+			*turns++
+			regs[next.A] = MakeInt(i)
+			i += step
+			for pc := header + 1; pc < back; pc++ {
+				frame.instrPtr = pc
+				switch co.code[pc].Op {
+				case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative:
+					ok = !AOTCall(ts, frame, pc).IsNULL()
+				default:
+					ok = AOTExec(ts, frame, pc)
+				}
+				if !ok {
+					b.Fatal(formatExceptionForPanic(ts))
+				}
+			}
+			if !AOTGoOn(ts, frame) || AOTBreaker(ts) {
+				AOTSetRangeIterFields(regs[next.B], i, n-1)
+				return back
+			}
+		}
+		AOTSetRangeIterFields(regs[next.B], i, 0)
+		return back + 1
+	}}}
+}
+
+// BenchmarkAOTGeneric measures statements in a loop of the interpreter and as
+// generic operations of a compiled loop, which must not take longer: most of a
+// program whose types nobody knows are such operations.
+func BenchmarkAOTGeneric(b *testing.B) {
+	for _, v := range []struct{ name, stmt string }{
+		{"move", "x = i"}, {"int-add", "x = k + i"}, {"float-mul", "x = a * b"}, {"compare", "x = a < b"}, {"concat", "x = st + st"},
+		{"list-get", "x = li[k]"}, {"list-set", "li[k] = i"}, {"dict-get", "x = di[k]"}, {"dict-set", "di[k] = i"},
+		{"attr-get", "x = ob.x"}, {"attr-set", "ob.x = i"}, {"property", "x = ob.p"}, {"global", "x = G"},
+		{"len", "x = len(li)"}, {"builtin", "x = abs(k)"}, {"append", "li.append(i)"}, {"str-method", "x = st.upper()"},
+		{"function", "x = g(i)"}, {"default", "x = g2(i)"}, {"method", "x = ob.m(i)"}, {"class", "x = C(i)"},
+		{"list", "x = [i]"}, {"tuple", "x = (i, k)"}, {"format", "x = f'{i}'"},
+	} {
+		src := `
+def g(x): return x
+def g2(x, y=1): return x
+class C:
+    def __init__(self, x): self.x = x
+    def m(self, x): return x
+    @property
+    def p(self): return 1
+G = 1
+def loop(n):
+    a, b, k, ob, li, di, st = 1.5, 2.5, 3, C(1), list(range(100)), {i: i for i in range(100)}, 'abc'
+    for i in range(n):
+        ` + v.stmt + "\n"
+		for _, compiled := range []bool{false, true} {
+			name := v.name + "/interpreted"
+			if compiled {
+				name = v.name + "/generic"
+			}
+			b.Run(name, func(b *testing.B) {
+				a := newAttrTest(b)
+				var turns int64
+				before := aotTestCode
+				defer func() { aotTestCode = before; aotRegistry.n.Add(-1) }()
+				aotRegistry.n.Add(1)
+				aotTestCode = func(co *PyCodeObject) *AOTFunc {
+					if !compiled || co.coQualname.goString() != "loop" {
+						return nil
+					}
+					return &AOTFunc{Path: "x", Qualname: "loop", Loops: genericLoop(b, co, &turns)}
+				}
+				a.run(src)
+				a.eval("loop(1000)")
+				b.ResetTimer()
+				a.eval(fmt.Sprintf("loop(%d)", b.N))
+				if compiled != (turns > int64(b.N)/2) {
+					b.Fatalf("%d of %d turns in compiled code", turns, b.N)
+				}
+			})
+		}
 	}
 }

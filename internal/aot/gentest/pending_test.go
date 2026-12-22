@@ -2,6 +2,7 @@ package gentest_test
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,8 +192,9 @@ run('grow', 'grow', 'i += 1', act, lambda: pending.grow(list(range(10**5))))
 // (bytecodes.c), in the interpreter and in compiled code: the handler of
 // the signals of _aotprobe.ticker runs at the call of abs after it and at
 // the back edge, never on the line of len. The handler also collects, and
-// the frame sweep that follows drops the cache of the CALL_LEN: compiled
-// code refills it, as the interpreter does, and does not stop.
+// the frame sweep that follows drops the cache of the CALL_LEN, which compiled
+// code does not read: it does not stop. The first handlers return with the next
+// signal pending, so that the first check after them shows itself.
 func TestPendingLen(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no SIGWINCH on Windows")
@@ -215,9 +217,14 @@ def handler(sig, frame):
     if collects < 20:
         collects += 1
         gc.collect()
+        big * big  # takes longer than a tick, and no check follows it
 
+big = 1 << 1_000_000
 xs = [1, 2, 3]
-# The first run of the call of len, a generic CALL, ends with the check.
+# The first run of the call of len in the interpreter, a generic CALL, ends
+# with the check. Compiled code leaves a tuple to the interpreter, which goes on
+# after frameless code that stops at a back edge because a signal is pending.
+pending.lens((1, 2, 3))
 pending.lens(xs)
 signal.signal(signal.SIGWINCH, handler)
 _aotprobe.ticker(True)
@@ -289,6 +296,75 @@ run('after', 'after', 'abs(', monitor, watch(lambda: pending.after(10**5)))
 		if stopCount(c, p.fn, p.pcs, "after") == 0 || c.kinds[p.fn][aot.StopPendingBreaker] == 0 {
 			t.Errorf("%s did not stop for monitoring at %v: %s", c.names[p.fn], p.pcs, kindsOf(c, p.fn))
 		}
+	}
+}
+
+// TestPendingNames checks pending work that changes what a name says while the
+// code has loaded what it said: held of pending.py calls same with the result of
+// a call of min, after which the handler runs. The call is that of the function
+// that was loaded, with the code that it has then, and the next turn of the loop
+// loads the names again. shown is how many turns after the handler's an
+// exception ends the loop.
+func TestPendingNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	fn, pcs := stopPCs(t, "pending", "held", 0, bytecode.OpCall)
+	held := probeCond{fn: fn, pcs: pcs}
+	for _, tc := range []struct {
+		label, action, shown string
+		stops                bool
+	}{
+		{"code", "pending.same.__code__ = bad.__code__", "ZeroDivisionError 0", true},
+		{"function", "pending.same = bad", "ZeroDivisionError 1", true},
+		{"deleted", "del pending.same", "NameError 1", true},
+		{"hidden builtin", "pending.min = bad", "ZeroDivisionError 1", true},
+		{"nothing", "real = pending.same; pending.same = bad; pending.same = real", "None", false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			where := "pending"
+			if tc.stops {
+				where = "after"
+			}
+			signalProbe = map[string][]probeCond{"held": {held.at(where)}}
+			probeDeadline = time.Now().Add(2 * time.Minute)
+			out, c := kernelCompare(t, pendingPrelude+`
+def bad(*args):
+    return 1 // 0
+
+real, code = pending.same, pending.same.__code__
+xs = [0, 0]
+at = 0
+
+def act(frame):
+    global at
+    at = xs[0]
+    if at == 10**5 - 1:
+        state['done'] = False # no turn follows
+        return
+    `+tc.action+`
+
+def call():
+    try:
+        pending.held(10**5, xs)
+    except Exception as e:
+        return type(e).__name__, xs[0] - at
+    finally:
+        pending.same = real
+        real.__code__ = code
+        vars(pending).pop('min', None)
+
+run('held', 'held', 'same(min(', act, call)
+`)
+			want := "held None\n"
+			if name, turns, ok := strings.Cut(tc.shown, " "); ok {
+				want = "held ('" + name + "', " + turns + ")\n"
+			}
+			aotCheckOutput(t, out, want)
+			if stopped := c.kinds[held.fn][aot.StopPendingLocals] != 0; stopped != tc.stops {
+				t.Errorf("held stopped for what it holds after pending work: %t, want %t: %s", stopped, tc.stops, kindsOf(c, held.fn))
+			}
+		})
 	}
 }
 

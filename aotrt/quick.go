@@ -17,13 +17,42 @@ func QuickBinary(op Op, a, b Value) (r Value, ok bool) { return vm.AOTQuickBinar
 // int and a float, or, with CmpEq and CmpNe, two strs.
 func QuickCompare(op int, a, b Value) (r, ok bool) { return vm.AOTQuickCompare(op, a, b) }
 
-// QuickTruth is bool(v) of a bool, None, an int, a float, a str, and an exact
-// list, tuple, dict, set or frozenset.
+// AsNumber returns the float that v is, or the float that equals the int v, and
+// whether v is one of these: of ints, one of at most 53 bits.
+func AsNumber(v Value) (float64, bool) { return vm.AOTAsNumber(v) }
+
+// QuickNegative is -v, and QuickAbs is abs(v), of an int and of a float.
+func QuickNegative(v Value) (r Value, ok bool) { return vm.AOTQuickNegative(v) }
+func QuickAbs(v Value) (r Value, ok bool)      { return vm.AOTQuickAbs(v) }
+
+// QuickInt is int(v), and QuickFloat is float(v), of an int, a bool, a float
+// and a str; ok is false where the interpreter raises, and for an int past
+// int64.
+func QuickInt(ts *Thread, v Value) (i int64, ok bool)     { return vm.AOTQuickInt(ts, v) }
+func QuickFloat(ts *Thread, v Value) (x float64, ok bool) { return vm.AOTQuickFloat(ts, v) }
+
+// QuickTruth is bool(v) of a bool, None, an int, a float, a str, an exact list,
+// tuple, dict, set or frozenset, and an object whose class has no __bool__ and
+// no __len__.
 func QuickTruth(v Value) (r, ok bool) { return vm.AOTQuickTruth(v) }
 
 // QuickLen is len(v) of a str and of an exact list, tuple, dict, set or
 // frozenset.
 func QuickLen(v Value) (n int64, ok bool) { return vm.AOTQuickLen(v) }
+
+// QuickItem is o[k], and QuickStore o[k] = v, of an exact list with an int as
+// the index and of an exact dict, QuickItem of an exact tuple and a str too.
+func QuickItem(ts *Thread, o, k Value) (r Value, ok bool) { return vm.AOTQuickItem(ts, o, k) }
+func QuickStore(ts *Thread, o, k, v Value) bool           { return vm.AOTQuickStore(ts, o, k, v) }
+
+// QuickHas is x in o of an exact list, tuple, dict, set and frozenset, and of
+// two strs.
+func QuickHas(ts *Thread, o, x Value) (r, ok bool) { return vm.AOTQuickHas(ts, o, x) }
+
+// QuickSeq reports whether o is an exact list or tuple of n items. QuickAt is
+// the item i of such an o.
+func QuickSeq(o Value, n int) bool { return vm.AOTQuickSeq(o, n) }
+func QuickAt(o Value, i int) Value { return vm.AOTQuickAt(o, i) }
 
 // IsNull reports whether v is no object.
 func IsNull(v Value) bool { return v.IsNULL() }

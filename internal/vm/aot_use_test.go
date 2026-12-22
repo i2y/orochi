@@ -2,6 +2,9 @@ package vm
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -22,14 +25,14 @@ type useTest struct {
 
 func newUseTest(t *testing.T, name string, f *AOTFunc) *useTest {
 	u := &useTest{attrTest: newAttrTest(t), tick: 1}
-	clock, cost, keep, code := aotClock, aotClockCost, AOTKeep(false), aotTestCode
+	stop := AOTUseClock(func() time.Duration { u.now += u.tick; return u.now }, aotUseCount)
+	keep, code := AOTKeep(false), aotTestCode
 	t.Cleanup(func() {
-		aotClock, aotClockCost, aotTestCode = clock, cost, code
+		stop()
 		AOTKeep(keep)
+		aotTestCode = code
 		aotRegistry.n.Add(-1)
 	})
-	aotClock = func() time.Duration { u.now += u.tick; return u.now }
-	aotClockCost = func() time.Duration { return 0 }
 	aotRegistry.n.Add(1) // so that _PyCode_New looks for compiled code
 	aotTestCode = func(co *PyCodeObject) *AOTFunc {
 		if co.coQualname.goString() == name {
@@ -78,9 +81,9 @@ func (u *useTest) sweep(d time.Duration) {
 	python_sweep_all_frames(u.ts)
 }
 
-// The entries until a way is off that loses from the start: two looks at the
-// clock, and the timed ones.
-const useOffAfter = 2*aotUseCount - 1 + aotUseSamples
+// useOffAfter is the number of entries until a way is off that loses from the
+// start: two looks at the clock, and the timed ones.
+var useOffAfter = int(2*aotUseCount - 1 + aotUseSamples)
 
 // TestAOTUseLoop checks when a compiled loop that the interpreter enters at each
 // turn goes out of use, and when it comes back.
@@ -134,7 +137,7 @@ func TestAOTUseLoop(t *testing.T) {
 				if !on() {
 					t.Fatalf("off after %v", wait)
 				}
-				if n := u.call("turns(1000)", "1000"); n != aotUseSamples || on() {
+				if n := u.call("turns(1000)", "1000"); n != int(aotUseSamples) || on() {
 					t.Fatalf("%d entries in the try, want %d; on: %v", n, aotUseSamples, on())
 				}
 				wait *= 2
@@ -251,7 +254,7 @@ func TestAOTUseStart(t *testing.T) {
 	if co.code[0].Op != opStartAOT || co.coEntry != 0 {
 		t.Fatalf("the start is not on again")
 	}
-	if n := u.call("calls(1000)", "None"); n != aotUseSamples {
+	if n := u.call("calls(1000)", "None"); n != int(aotUseSamples) {
 		t.Fatalf("%d entries in the try, want %d", n, aotUseSamples)
 	}
 }
@@ -262,7 +265,7 @@ func TestAOTUseSeldom(t *testing.T) {
 	refuse := func(ts *ThreadState, frame *AOTFrame) int { return AOTLoopRefused }
 	t.Run("seldom", func(t *testing.T) {
 		u := newUseTest(t, "turns", &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{8}, Enter: refuse}}})
-		u.tick = aotUseCount*aotEnterCost*aotUseShare + 1
+		u.tick = time.Duration(aotUseCount)*aotEnterCost*aotUseShare + 1
 		if n := u.call("turns(100000)", "100000"); n != 100000 {
 			t.Fatalf("%d entries, want 100000", n)
 		}
@@ -333,5 +336,63 @@ def down(n):
 		if use := u.code("down").coAOTState.loops[0].use; use.off != (tick == 1) {
 			t.Errorf("tick %d: the loop is off: %v", tick, use.off)
 		}
+	}
+}
+
+// TestAOTUseWalked runs programs in walkers (aot_walk_test.go) that go out of
+// use and come back at any place: the clock says that what is timed loses or
+// pays as chance will have it, and every so many instructions there is a frame
+// sweep, later than a way stays off at first.
+func TestAOTUseWalked(t *testing.T) {
+	if os.Getenv("OROCHI_AOT_WALK") != "" {
+		t.Skip("all code runs in walkers")
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	var now time.Duration
+	stop := AOTUseClock(func() time.Duration { now += random.N[time.Duration](8); return now }, 4)
+	keep, hook := AOTKeep(false), aotWalkHook
+	t.Cleanup(func() {
+		stop()
+		AOTKeep(keep)
+		aotWalkHook = hook
+	})
+	var off [3]int // the ways that were off at the sweeps: entries, starts, loops
+	steps := 0
+	aotWalkHook = func(ts *ThreadState) {
+		if steps++; steps%200 != 0 {
+			return
+		}
+		now += aotUseWait
+		for _, o := range aotEnvOf(ts).off {
+			switch o.way {
+			case aotWayEntry:
+				off[0]++
+			case aotWayStart:
+				off[1]++
+			default:
+				off[2]++
+			}
+		}
+		_Py_set_eval_breaker_bit(ts, _PY_FRAME_SWEEP_BIT)
+	}
+	files := []string{"aot_frames.py", "aot_init.py", "aot_signals.py"}
+	for i, name := range files {
+		files[i] = filepath.Join("testdata", name)
+	}
+	programs, err := filepath.Glob(filepath.Join("..", "..", "testdata", "programs", "*.py"))
+	if err != nil || len(programs) == 0 {
+		t.Fatal("no programs in testdata/programs", err)
+	}
+	ran := 0
+	files = append(files, programs...)
+	for _, file := range files {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			checkWalkedProgram(t, file)
+			ran++
+		})
+	}
+	t.Logf("%d sweeps; off at them: %d entries, %d starts, %d loops", steps/200, off[0], off[1], off[2])
+	if ran == len(files) && (off[0] == 0 || off[1] == 0 || off[2] == 0) {
+		t.Error("not every kind of way went out of use")
 	}
 }

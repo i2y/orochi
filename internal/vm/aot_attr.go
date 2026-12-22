@@ -53,6 +53,13 @@ const (
 	// argument is the type of obj.
 	AOTMemberStatic
 	AOTMemberClass
+	// AOTMemberOperator asks which of Funcs an operator calls as the special
+	// method Name of its operand obj, which the interpreter looks for in the
+	// type only. AOTMemberReflected is the same for the right operand after an
+	// object of a builtin type: there is no answer when obj has a builtin base,
+	// as an int, which the type of the left operand can know.
+	AOTMemberOperator
+	AOTMemberReflected
 	// AOTMemberGetter asks which of Funcs is the getter of the property Name.
 	AOTMemberGetter
 	// AOTMemberSuper asks which of Funcs super().Name is in the compiled
@@ -239,7 +246,7 @@ func (v *AOTView) Store(values []Value, k uint8, x Value) bool {
 func (v *AOTView) Which(k uint8) uint16 { return v.index[k%aotMembers] }
 
 // Method returns the function that a call of the method calls which the member
-// k asks for (AOTMemberMethod, AOTMemberStatic or AOTMemberClass), compiled or
+// k asks for (AOTMemberMethod to AOTMemberReflected), compiled or
 // not, or NULL when the call is none of that kind.
 func (v *AOTView) Method(k uint8) Value {
 	if more := v.more(); more != nil {
@@ -455,6 +462,11 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 				more.class[i] = cacheValueOf(f)
 				v.index[i] = aotEnvOf(ts).which(m.Funcs, f)
 			}
+		case AOTMemberOperator, AOTMemberReflected:
+			if !descr.IsNULL() && Py_IS_TYPE(descr, &PyFunction_Type) && (m.Kind == AOTMemberOperator || aotPlainBase(tp)) {
+				more.class[i] = cacheValueOf(descr)
+				v.index[i] = aotEnvOf(ts).which(m.Funcs, descr)
+			}
 		case AOTMemberGetter:
 			if getattr && data && Py_IS_TYPE(descr, &PyProperty_Type) {
 				v.index[i] = aotEnvOf(ts).which(m.Funcs, cast[propertyobject](descr.O).propGet)
@@ -488,6 +500,15 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 	}
 	v.version = uint64(tp.TpVersionTag)
 	return true
+}
+
+// aotPlainBase reports whether object is the only builtin class that decides
+// what the instances of tp are.
+func aotPlainBase(tp *TypeObject) bool {
+	for tp != nil && tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		tp = tp.TpBase
+	}
+	return tp == &PyBaseObject_Type
 }
 
 // which returns the index of the compiled function among funcs that f is, once

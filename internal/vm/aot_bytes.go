@@ -165,18 +165,15 @@ func AOTByteArrayAppend(ts *ThreadState, v Value, i int64) bool {
 	return true
 }
 
-// AOTByteArrayPop is v.pop(index); ok is false where the interpreter raises,
-// or as in aotResize.
-func AOTByteArrayPop(ts *ThreadState, v Value, index int64) (int64, bool) {
+// AOTByteArrayPop is v.pop(index) without its result, which is
+// AOTByteArrayItem before; it is false where the interpreter raises, or as
+// aotResize.
+func AOTByteArrayPop(ts *ThreadState, v Value, index int64) bool {
 	if atomic.LoadInt64(&_PyByteArray_CAST(v).ob_exports) != 0 {
-		return 0, false
+		return false
 	}
-	r, ok := aotDone(ts, bytearray_pop_impl(ts, v, int(index)))
-	if !ok {
-		return 0, false
-	}
-	i, _ := longValue(r)
-	return i, true
+	_, ok := aotDone(ts, bytearray_pop_impl(ts, v, int(index)))
+	return ok
 }
 
 // AOTByteArrayClear is v.clear(); it is false as aotResize.

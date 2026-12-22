@@ -493,8 +493,8 @@ def steps(x: float, n: int) -> int:
 `)
 	f := accepted(t, rep, "hyp", "(x: float, y: float) -> float")
 	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
-	wantStops(t, f, bytecode.OpLoadMethod, 5, StopMathAttr)
-	wantStops(t, f, bytecode.OpCall, 5, StopCallCache, StopCRecursion, StopMathError, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpLoadMethod, 5, StopGlobal)
+	wantStops(t, f, bytecode.OpCall, 5, StopMathError, StopPendingLocals, StopPendingBreaker)
 	wantStops(t, f, bytecode.OpMultiply, 5, StopNaN)
 	wantStops(t, f, bytecode.OpAdd, 5, StopNaN)
 	if len(f.Globals) != 1 || f.Globals[0].Kind != GlobalMath || !slices.Equal(f.Globals[0].Attrs, []string{"sqrt"}) {
@@ -512,8 +512,8 @@ def steps(x: float, n: int) -> int:
 	accepted(t, rep, "root", "(n: int) -> float")
 	f = accepted(t, rep, "steps", "(x: float, n: int) -> int")
 	pcs := instrs(f, bytecode.OpCall, 14)
-	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopCallCache, StopCRecursion, StopIntConversion, StopPendingLocals, StopPendingBreaker}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker}) {
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopIntConversion, StopPendingLocals, StopPendingBreaker}) ||
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopCRecursion, StopPendingLocals, StopPendingBreaker}) {
 		t.Errorf("floor(float), ceil(int) stops:\n%s", f.Dump())
 	}
 }
@@ -628,7 +628,7 @@ def conv(a: int, x: float, b: bool) -> float:
     return float(a) + int(x) + abs(a) + abs(x) + int(b) + bool(x)
 `)
 	f := accepted(t, rep, "clamp", "(a: int, lo: int, hi: int) -> int")
-	wantStops(t, f, bytecode.OpCall, 3, StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 3, StopCRecursion, StopPendingLocals, StopPendingBreaker)
 	f = accepted(t, rep, "conv", "(a: int, x: float, b: bool) -> float")
 	var stops [][]StopKind
 	for _, pc := range instrs(f, bytecode.OpCall, 6) {
@@ -637,8 +637,8 @@ def conv(a: int, x: float, b: bool) -> float:
 	want := [][]StopKind{
 		{StopPendingLocals, StopPendingBreaker},
 		{StopIntConversion, StopPendingLocals, StopPendingBreaker},
-		{StopCallCache, StopCRecursion, StopIntOverflow, StopPendingLocals, StopPendingBreaker},
-		{StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker},
+		{StopIntOverflow, StopPendingLocals, StopPendingBreaker},
+		{StopPendingLocals, StopPendingBreaker},
 		{StopPendingLocals, StopPendingBreaker},
 		{StopPendingLocals, StopPendingBreaker},
 	}
@@ -692,7 +692,7 @@ def other():
 		t.Errorf("globals %+v", f.Globals)
 	}
 	g := accepted(t, rep, "g", "(x: float) -> float")
-	wantStops(t, g, bytecode.OpLoadAttr, 14, StopMathAttr, StopGlobalType)
+	wantStops(t, g, bytecode.OpLoadAttr, 14, StopGlobal, StopGlobalType)
 	h := accepted(t, rep, "h", "(n: int) -> int")
 	wantStops(t, h, bytecode.OpStoreGlobal, 18, StopGlobal)
 	accepted(t, rep, "last", "(n: int) -> int | None")
@@ -738,7 +738,7 @@ def call(a: int) -> float:
 	wantStops(t, f, bytecode.OpGetItem, 3, StopIndex, StopItemType)
 	f = accepted(t, rep, "store", "(xs: list[bool], i: int, x: float) -> int")
 	wantStops(t, f, bytecode.OpStoreItem, 6, StopIndex)
-	wantStops(t, f, bytecode.OpCall, 7, StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 7) // len: CALL_LEN has no check of the eval breaker
 	f = accepted(t, rep, "loop", "(xs: list[float], t: tuple[bool, bool, bool]) -> float")
 	wantStops(t, f, bytecode.OpGetIter, 11)
 	wantStops(t, f, bytecode.OpForIter, 11, StopItemType)
@@ -1000,7 +1000,7 @@ def ranges(a: int, b: int, c: int) -> int:
 	}
 
 	f = accepted(t, rep, "root", "(x: float) -> float")
-	wantStops(t, f, bytecode.OpCall, 14, StopCallCache, StopCRecursion, StopMathError, StopPendingLocals, StopPendingBreaker)
+	wantStops(t, f, bytecode.OpCall, 14, StopMathError, StopPendingLocals, StopPendingBreaker)
 
 	// v is bound only in the loop: read after it, it may be unbound.
 	f = accepted(t, rep, "last", "(n: int) -> int")
@@ -1134,6 +1134,159 @@ def two_ways(n: int, x: float) -> int:
 	wantRaises(accepted(t, rep, "two_ways", "(n: int, x: float) -> int"), 55, 57)
 }
 
+// TestMathImports checks the names that import functions of math.
+func TestMathImports(t *testing.T) {
+	rep := mustPick(t, `import math as m
+from math import sqrt, floor as down
+
+def f(x: float) -> float:
+    return sqrt(x) + m.sin(x)
+
+def g(x: float) -> int:
+    return down(x)
+`)
+	f, g := accepted(t, rep, "f", "(x: float) -> float"), accepted(t, rep, "g", "(x: float) -> int")
+	if s := rep.String(); !strings.Contains(s, "reads m.sin math.sqrt;") || !strings.Contains(s, "reads math.floor;") {
+		t.Errorf("the report:\n%s", s)
+	}
+	for _, x := range []struct {
+		f    *Function
+		name string
+		attr string
+	}{{f, "sqrt", "sqrt"}, {g, "down", "floor"}} {
+		if !slices.ContainsFunc(x.f.Globals, func(g Global) bool {
+			return g.Name == x.name && g.Kind == GlobalMathFunc && slices.Equal(g.Attrs, []string{x.attr})
+		}) {
+			t.Errorf("%s: %s is not math.%s: %+v", x.f.Name, x.name, x.attr, x.f.Globals)
+		}
+	}
+}
+
+// TestAnyOperands checks the operations on values of which nothing is known.
+func TestAnyOperands(t *testing.T) {
+	rep := mustPick(t, `import math
+
+def both(a, b):
+    return a + b
+
+def halves(a, n: int):
+    return a / 2, n / a
+
+def with_float(a, x: float):
+    return a * x
+
+def with_int(a):
+    return a * 2
+
+def mask(a):
+    return a & 255
+
+def shifted(a, b):
+    return a >> b
+
+def less(a, b):
+    return a < b
+
+def is_text(a) -> bool:
+    return a == "x"
+
+def is_none(a) -> bool:
+    return a != None
+
+def truth(a):
+    if a:
+        return not a
+    return -a
+
+def root(a, b):
+    return math.sqrt(a) + math.atan2(b, 1)
+
+def down(a):
+    return math.floor(a)
+
+def first(xs: list[float], i):
+    return xs[i]
+
+def count(n):
+    k = 0
+    for i in range(n):
+        k += i
+    return k
+
+def sizes(a):
+    return len(a) + int(a)
+
+def number(a):
+    return float(a) + abs(a)
+
+def lowest(a, n: int):
+    return min(a, n)
+
+def doubled(x: float | None):
+    if x is None:
+        return 0.0
+    return x * 2
+
+def bits_of_float(x: float | None):
+    return x & 1
+
+def joined(a):
+    return a + "x"
+
+def inside(a):
+    return a in "abc"
+
+def listed(a):
+    return a + [1]
+
+def twice(x: float | None):
+    return x * 2
+
+def either(c: bool, a: int, x: float):
+    return (a if c else x) * 2 * 2 * 2
+
+K = 3
+K = "a"
+
+def times_k(n: int):
+    return n * K
+
+def inverted(a):
+    return ~a
+`)
+	want := func(name, sig string, op bytecode.Op, line int, stops ...StopKind) {
+		t.Helper()
+		wantStops(t, accepted(t, rep, name, sig), op, line, stops...)
+	}
+	want("both", "(a: object, b: object) -> object", bytecode.OpAdd, 4, StopOperand)
+	want("halves", "(a: object, n: int) -> tuple[float, float]", bytecode.OpTrueDivide, 7, StopOperand)
+	want("with_float", "(a: object, x: float) -> float", bytecode.OpMultiply, 10, StopOperand, StopNaN)
+	want("with_int", "(a: object) -> object", bytecode.OpMultiply, 13, StopOperand)
+	want("mask", "(a: object) -> int", bytecode.OpAnd, 16, StopOperand)
+	want("shifted", "(a: object, b: object) -> int", bytecode.OpRshift, 19, StopOperand, StopNegativeShift)
+	want("less", "(a: object, b: object) -> bool", bytecode.OpLt, 22, StopCRecursion, StopOperand)
+	want("is_text", "(a: object) -> bool", bytecode.OpEq, 25, StopCRecursion, StopOperand)
+	want("is_none", "(a: object) -> bool", bytecode.OpNe, 28, StopCRecursion, StopOperand)
+	want("truth", "(a: object) -> object", bytecode.OpNot, 32, StopOperand)
+	want("truth", "(a: object) -> object", bytecode.OpNegative, 33, StopOperand)
+	want("root", "(a: object, b: object) -> float", bytecode.OpAdd, 36, StopNaN)
+	want("down", "(a: object) -> int", bytecode.OpCall, 39, StopOperand, StopCRecursion, StopIntConversion, StopPendingLocals, StopPendingBreaker)
+	want("first", "(xs: list[float], i: object) -> float", bytecode.OpGetItem, 42, StopOperand, StopIndex, StopItemType)
+	want("count", "(n: object) -> int", bytecode.OpCall, 46, StopOperand, StopPendingLocals, StopPendingBreaker)
+	want("sizes", "(a: object) -> int", bytecode.OpAdd, 51, StopIntOverflow)
+	want("number", "(a: object) -> float", bytecode.OpAdd, 54, StopOperand, StopNaN)
+	want("lowest", "(a: object, n: int) -> object", bytecode.OpCall, 57, StopCRecursion, StopOperand, StopPendingLocals, StopPendingBreaker)
+	want("doubled", "(x: float | None) -> float", bytecode.OpMultiply, 62) // where it is no None
+	want("twice", "(x: float | None) -> float", bytecode.OpMultiply, 77, StopOperand)
+	want("either", "(c: bool, a: int, x: float) -> object", bytecode.OpMultiply, 80, StopOperand)
+	want("times_k", "(n: int) -> object", bytecode.OpMultiply, 86, StopOperand)
+	rejected(t, rep, "bits_of_float", ReasonOperandTypes, 65)
+	want("joined", "(a: object) -> str", bytecode.OpAdd, 68, StopOperand, StopStr)
+	want("inside", "(a: object) -> bool", bytecode.OpIn, 71, StopOperand)
+	rejected(t, rep, "listed", ReasonOperandTypes, 74)
+	rejected(t, rep, "inverted", ReasonMissingAnnotation, 88)
+}
+
 // TestRejected has one module per reason. Each rejects the function f at
 // the given line.
 func TestRejected(t *testing.T) {
@@ -1154,6 +1307,9 @@ func TestRejected(t *testing.T) {
 		{"slice-of-dict", "def f(d: dict[int, int], n: int) -> int:\n    return d[1:n]\n", "f", ReasonContainer, 2},
 		{"slice-store-int", "def f(xs: list[int], n: int) -> int:\n    xs[n:] = n\n    return 1\n", "f", ReasonContainer, 2},
 		{"item-delete-tuple", "def f(t: tuple[int, ...]) -> int:\n    del t[0]\n    return 1\n", "f", ReasonContainer, 2},
+		{"split-keyword", "def f(s: str) -> int:\n    return len(s.split(maxsplit=1))\n", "f", ReasonCallShape, 2},
+		{"strip-int", "def f(s: str, n: int) -> str:\n    return s.strip(n)\n", "f", ReasonBuiltinCall, 2},
+		{"encode-other", "def f(s: str) -> bytes:\n    return s.encode('utf-16')\n", "f", ReasonBuiltinCall, 2},
 		{"append-two", "def f(xs: list[int]) -> int:\n    xs.append(1, 2)\n    return 1\n", "f", ReasonBuiltinCall, 2},
 		{"pop-float", "def f(xs: list[int], x: float) -> int:\n    return xs.pop(x)\n", "f", ReasonBuiltinCall, 2},
 		{"set-add-list", "def f(s: set[int], xs: list[int]) -> int:\n    s.add(xs)\n    return 1\n", "f", ReasonBuiltinCall, 2},
@@ -1189,19 +1345,19 @@ func TestRejected(t *testing.T) {
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
 		// The signature.
-		{"missing-annotation", "def f(n) -> int:\n    return n + 1\n", "f", ReasonMissingAnnotation, 1},
-		{"complex-annotation", "def f(n: complex) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"missing-annotation", "def f(n) -> int:\n    return ~n\n", "f", ReasonMissingAnnotation, 1},
+		{"complex-annotation", "def f(n: complex) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
 		{"bytes-and-int", "def f(n: bytes) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"generic-annotation", "def f(n: list[str]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"bare-list-annotation", "def f(n: list) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
-		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
+		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
+		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return ~n\n", "f", ReasonAnnotation, 1},
 		// The types.
-		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return (a if c else x) * 2 * 2 * 2\n", "f", ReasonOperandTypes, 2},
+		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> int:\n    return ~(a if c else x)\n", "f", ReasonOperandTypes, 2},
 		{"is-ints", "def f(a: int, b: int) -> bool:\n    return a is b\n", "f", ReasonOperandTypes, 2},
 		{"invert-bool", "def f(b: bool) -> int:\n    return ~b\n", "f", ReasonOperandTypes, 2},
 		{"shift-float", "def f(x: float) -> float:\n    return x << 1\n", "f", ReasonOperandTypes, 2},
@@ -1234,9 +1390,12 @@ func TestRejected(t *testing.T) {
 		{"math-other-module", "import cmath as math\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 3},
 		{"math-not-imported", "def f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 2},
 		{"math-global-write", "import math\ndef g() -> None:\n    global math\n    math = None\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 6},
-		{"math-alias", "import math as m\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 3},
-		{"from-math", "from math import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 3},
-		{"module-variable-of-two-types", "K = 3\nK = 'a'\ndef f(n: int) -> int:\n    return n * K\n", "f", ReasonOperandTypes, 4},
+		{"math-alias-rebound", "import math as m\nm = None\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 4},
+		{"math-alias-other", "import cmath as m\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 3},
+		{"from-math-twice", "from math import sqrt\nfrom math import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 4},
+		{"from-math-other", "from math import perm\ndef f(x: int) -> int:\n    return perm(x)\n", "f", ReasonGlobal, 3},
+		{"from-cmath", "from cmath import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 3},
+		{"module-variable-of-two-types", "K = 3\nK = 'a'\ndef f(n: int) -> int:\n    return n + ~K\n", "f", ReasonOperandTypes, 4},
 		{"def-rebound", "def g(x: int) -> int:\n    return x\ng = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 5},
 		{"def-twice", "def g(x: int) -> int:\n    return x\ndef g(x: int) -> int:\n    return -x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 6},
 		{"def-written-by-function", "def g(x: int) -> int:\n    return x\ndef h() -> None:\n    global g\n    g = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 7},

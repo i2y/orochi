@@ -181,13 +181,12 @@ func inferLoadMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	load := &attrLoad{name: attr}
 	var t Type
-	var stop StopKind
 	switch owner.Kind {
 	case KindMathModule:
 		if mathFuncs[attr] == nil {
 			return st.refuse(ReasonMathAttr, "math.%s is not an accepted function of math", attr)
 		}
-		t, stop = Type{Kind: KindMathFunc, Name: attr}, StopMathAttr
+		t = Type{Kind: KindMathFunc, Name: attr}
 	case KindModule:
 		mref := a.mod.moduleRefs[owner.Name]
 		if mref == nil || mref.file == nil || mref.file.unit == nil {
@@ -201,12 +200,12 @@ func inferLoadMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 			return st.refuseFor(rejectCallee(a, pc, ref))
 		}
 		a.mod.funcRefs[ref.key] = ref
-		t, stop = Type{Kind: KindFunc, Name: ref.key}, StopModuleAttr
+		t = Type{Kind: KindFunc, Name: ref.key}
 		load.owner, load.ref = mref.key, ref
 	default:
 		return st.refuse(ReasonAttribute, "a method call on %s (.%s)", owner, attr)
 	}
-	return opInfo{Writes: []regType{{in.A, t}, {in.A + 1, Type{Kind: KindNull}}}, Stops: []StopKind{stop}, Data: load}, true
+	return opInfo{Writes: []regType{{in.A, t}, {in.A + 1, Type{Kind: KindNull}}}, Stops: []StopKind{StopGlobal}, Data: load}, true
 }
 
 func inferUnary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -527,7 +526,10 @@ func inferForIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 func inferReturn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	_, ok := st.data(in.A)
+	t, ok := st.data(in.A)
+	if t.Kind.IsAny() && st.a.returnsOperator() {
+		return opInfo{Stops: []StopKind{StopOperator}}, ok
+	}
 	return opInfo{}, ok
 }
 
@@ -536,9 +538,9 @@ func inferReturn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 func callInfo(in bytecode.Instr, call *Call, stops []StopKind) opInfo {
 	compiled := call.Kind == CallFunc || call.Kind == CallNew || call.Kind == CallMethod
 	info := opInfo{Call: call, Stops: stops, Flushes: compiled}
-	if !compiled {
+	if !compiled && (call.Kind != CallBuiltin || call.Name != "len") {
 		// CALL's check of pending work after the C function returned, whose
-		// work the compiled code does.
+		// work the compiled code does. CALL_LEN has none (callLen).
 		info.Stops = append(append([]StopKind(nil), stops...), StopPendingLocals, StopPendingBreaker)
 	}
 	if call.Result.Kind == KindNever {
@@ -599,16 +601,12 @@ func inferCallMath(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 			return st.refuse(ReasonOperandTypes, "math.%s of %s", callee.Name, t)
 		}
 	}
-	// The cache hit and the C recursion of the call (and of int.__floor__
-	// and int.__ceil__), then the function's own stop.
-	stops := []StopKind{StopCallCache, StopCRecursion}
+	var stops []StopKind
 	switch {
-	case mf.Stop == StopIntConversion:
-		if args[0].Kind == KindFloat {
-			stops = append(stops, StopIntConversion)
-		}
+	case mf.Stop == StopIntConversion && args[0].Kind != KindFloat:
+		stops = []StopKind{StopCRecursion} // int.__floor__ and int.__ceil__
 	case mf.Stop != 0:
-		stops = append(stops, mf.Stop)
+		stops = []StopKind{mf.Stop}
 	}
 	return callInfo(in, &Call{Kind: CallMath, Name: callee.Name, Args: args, Result: Type{Kind: mf.Result}}, stops), true
 }
@@ -638,21 +636,20 @@ func builtinType(name string, args []Type) (Type, []StopKind, bool) {
 		if len(args) != 1 {
 			break
 		}
-		// abs is METH_O: its cache hit counts the C recursion.
 		switch args[0].Kind {
 		case KindInt:
-			return TypeInt, []StopKind{StopCallCache, StopCRecursion, StopIntOverflow}, true
+			return TypeInt, []StopKind{StopIntOverflow}, true
 		case KindBool:
-			return TypeInt, []StopKind{StopCallCache, StopCRecursion}, true
+			return TypeInt, nil, true
 		case KindFloat:
-			return TypeFloat, []StopKind{StopCallCache, StopCRecursion}, true
+			return TypeFloat, nil, true
 		}
 	case "min", "max":
 		if len(args) != 2 || !args[0].Equal(args[1]) || !isNum(args[0].Kind) {
 			break
 		}
 		// min_max compares the arguments with PyObject_RichCompareBool.
-		return args[0], []StopKind{StopCallCache, StopCRecursion}, true
+		return args[0], []StopKind{StopCRecursion}, true
 	case "int":
 		if len(args) != 1 {
 			break
@@ -672,10 +669,8 @@ func builtinType(name string, args []Type) (Type, []StopKind, bool) {
 			return TypeBool, nil, true
 		}
 	case "len":
-		// CALL_LEN's hit, which counts no recursion, or the first run of
-		// the Call, whose generic call of builtin_len counts it once.
 		if len(args) == 1 && isSized(args[0].Kind) {
-			return TypeInt, []StopKind{StopCallCache, StopCRecursion}, true
+			return TypeInt, nil, true
 		}
 	case "range":
 		if len(args) < 1 || len(args) > 3 {

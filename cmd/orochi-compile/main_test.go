@@ -377,15 +377,17 @@ func checkCounts(t *testing.T, name string, names []string) {
 	entries := make(map[string]int64)
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
+		// The name of a function, or of one of its loops ("m.f loop 8"), and
+		// three numbers.
 		f := strings.Fields(sc.Text())
-		if len(f) != 4 {
+		if len(f) != 4 && (len(f) != 6 || f[1] != "loop") {
 			t.Fatalf("a line of %s is %q", name, sc.Text())
 		}
-		n, err := strconv.ParseInt(f[1], 10, 64)
+		n, err := strconv.ParseInt(f[len(f)-3], 10, 64)
 		if err != nil {
 			t.Fatal(err)
 		}
-		entries[f[0]] = n
+		entries[strings.Join(f[:len(f)-3], " ")] = n
 	}
 	for _, fn := range names {
 		n, ok := entries[fn]

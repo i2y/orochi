@@ -83,14 +83,18 @@ type formTest struct {
 
 func TestForms(t *testing.T) {
 	tests := []formTest{
-		{"generic", "def f(a, b: int):\n    return a + b\n", "f",
-			[]string{"Add(object, int) -> object generic", "Return(object)"}, "object"},
+		{"generic", "def f(a, b: int):\n    return a @ b\n", "f",
+			[]string{"MatrixMultiply(object, int) -> object generic", "Return(object)"}, "object"},
+		{"any-operand", "def f(a, b: int):\n    return a + b\n", "f",
+			[]string{"Add(object, int) -> object", "Return(object)"}, "object"},
 		{"attribute", "def f(a, b: int):\n    a.x = b\n    return a.x\n", "f",
 			[]string{"StoreAttr(object, int) generic", "LoadAttr(object) -> object generic", "Return(object)"}, "object"},
 		{"method", "def f(a, b: int):\n    return a.m(b)\n", "f",
 			[]string{"LoadMethod(object) -> object, self slot generic", "Move(int) -> int", "Call(object, self slot, int) -> object generic"}, "object"},
-		{"known-results", "def f(a, b):\n    x = not a\n    y = a in b\n    return (x, y)\n", "f",
-			[]string{"Not(object) -> bool generic", "In(object, object) -> bool generic", "BuildTuple(bool, bool) -> tuple[bool, bool]"}, "tuple[bool, bool]"},
+		{"known-results", "def f(a: int, b: int):\n    x = not len\n    y = a in b\n    return (x, y)\n", "f",
+			[]string{"Not(builtin len) -> bool generic", "In(int, int) -> bool generic", "BuildTuple(bool, bool) -> tuple[bool, bool]"}, "tuple[bool, bool]"},
+		{"known-results-of-any", "def f(a, b):\n    x = not a\n    y = a in b\n    return (x, y)\n", "f",
+			[]string{"Not(object) -> bool", "In(object, object) -> bool", "BuildTuple(bool, bool) -> tuple[bool, bool]"}, "tuple[bool, bool]"},
 		{"containers", "def f(a: int, b: str):\n    return [a, b], {a: b}, {b}, (a, b)\n", "f",
 			[]string{"BuildList(int, str) -> list[object]", "BuildMap(int, str) -> dict[int, str]", "BuildSet(str) -> set[str]", "BuildTuple(int, str) -> tuple[int, str]"},
 			"tuple[list[object], dict[int, str], set[str], tuple[int, str]]"},
@@ -104,7 +108,7 @@ func TestForms(t *testing.T) {
 			[]string{"Move(int or str) -> object", "BuildTuple(object, object) -> tuple[object, object]"}, "tuple[object, object]"},
 		{"int-or-none", "def f(a: bool):\n    if a:\n        return 1\n    return None\n", "f", nil, "int | None"},
 		{"loop-widens", "def f(xs):\n    n = 0\n    for x in xs:\n        n = n + x\n    return n\n", "f",
-			[]string{"ForIter(object) -> object generic", "Add(int or object, object) -> object generic", "Return(int or object)"}, "object"},
+			[]string{"ForIter(object) -> object generic", "Add(int or object, object) -> object", "Return(int or object)"}, "object"},
 
 		// Locals that are unbound.
 		{"del", "def f(a: int):\n    x = a\n    del x\n    x = 1.5\n    return x\n", "f",
@@ -115,7 +119,7 @@ func TestForms(t *testing.T) {
 		// Exceptions: what a handler assigns is not joined into the code after
 		// it, unless only handlers lead there.
 		{"try", "def f(d, k):\n    try:\n        x = 1\n        d[k]\n    except KeyError:\n        x = 'a'\n    return x\n", "f",
-			[]string{"GetItem(object, object) -> object generic", "Return(int)", "PushExcInfo(object) -> object leave", "LoadConst -> str", "Return(str)"}, "int"},
+			[]string{"GetItem(object, object) -> object", "Return(int)", "PushExcInfo(object) -> object leave", "LoadConst -> str", "Return(str)"}, "int"},
 		{"only-handler", "def f(d, k):\n    try:\n        return d[k]\n    except KeyError:\n        n = 5\n    n += 1\n    return n\n", "f",
 			[]string{"InplaceAdd(int, int) -> int", "Return(int)"}, "object"},
 		{"raise", "def f(a: int):\n    if a < 0:\n        raise ValueError('a')\n    return a\n", "f",

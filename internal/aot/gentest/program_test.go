@@ -23,8 +23,10 @@ import (
 	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
+	"github.com/i2y/orochi/internal/aot/gentest/looped"
 	"github.com/i2y/orochi/internal/aot/gentest/mixed"
 	"github.com/i2y/orochi/internal/aot/gentest/progcompiled"
+	"github.com/i2y/orochi/internal/aot/gentest/proglooped"
 	"github.com/i2y/orochi/internal/aot/gentest/progmixed"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/vm"
@@ -179,7 +181,22 @@ func compareProgMixed(t *testing.T, driver, want string, n int64) counts {
 	if got != want {
 		t.Errorf("the run with frameless code (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
 	}
+	noteFired(compareProgLooped(t, driver, want, n))
 	return c
+}
+
+// compareProgLooped is to package proglooped what compareLooped is to looped.
+func compareProgLooped(t *testing.T, driver, want string, n int64) counts {
+	t.Helper()
+	dir := filepath.Join(programDirs(t, gentest.ProgramLoopedDir), gentest.ProgramLoopedDir)
+	proglooped.Counters.Reset()
+	proglooped.Counters.StopEvery.Store(n)
+	got := runProgram(t, dir, driver)
+	proglooped.Counters.StopEvery.Store(0)
+	if got != want {
+		t.Errorf("the run with compiled loops (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
+	}
+	return mixedCounts(proglooped.Counters)
 }
 
 // kindCase is a stop kind that the compiled code of a function of the
@@ -232,7 +249,7 @@ func TestProgramPicked(t *testing.T) {
 	for _, m := range prog.Modules {
 		names = append(names, strings.Join(m.Names, "|")+"="+m.Path)
 	}
-	want := []string{"__main__|main=main.py", "back=back.py", "cyc_a=cyc_a.py", "geom=geom.py", "geom2=geom2.py", "kern=kern.py",
+	want := []string{"__main__|main=main.py", "back=back.py", "cyc_a=cyc_a.py", "geom=geom.py", "geom2=geom2.py", "kern=kern.py", "names=names.py",
 		"rejects=rejects.py", "twin_a=twin_a.py", "twin_b=twin_b.py", "pkg=pkg/__init__.py", "pkg.sub=pkg/sub/__init__.py",
 		"pkg.sub.deep=pkg/sub/deep.py", "arith=arith.py", "settings=settings.py", "limits=limits.py", "lzy=lzy.py", "cyc_b=cyc_b.py", "pkg.impl=pkg/impl.py",
 		"lzy_mod=lzy_mod.py", "lzy_bad=lzy_bad.py"}
@@ -290,7 +307,9 @@ func TestProgramDifferential(t *testing.T) {
 		for _, name := range m.Names {
 			fmt.Fprintf(&driver, "mod = sys.modules[%q]\nprint('module', %q)\n", name, name)
 			for _, fn := range m.Report.Accepted() {
-				fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+				if fn.QualName == fn.Name { // the functions call the methods
+					fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+				}
 			}
 		}
 	}
@@ -306,14 +325,15 @@ func TestProgramDifferential(t *testing.T) {
 		}
 	}
 	// Nothing rebinds a name, but for the lazy imports of lzy: no identity
-	// test of a global, an attribute or a callee stops. Nor does the work that a collection of Go's leaves
-	// to the eval breaker, such as the sweep of stale references in frames:
-	// compiled code does it at its checks and goes on.
+	// test of a global, an attribute or a callee stops. Nor does the work that
+	// a collection of Go's leaves to the eval breaker, such as the sweep of
+	// stale references in frames: compiled code does it at its checks and goes
+	// on.
 	for i, name := range c.names {
 		if strings.HasPrefix(name, "lzy.") {
 			continue
 		}
-		for _, k := range []aot.StopKind{aot.StopGlobal, aot.StopMathAttr, aot.StopModuleAttr, aot.StopCallee} {
+		for _, k := range []aot.StopKind{aot.StopGlobal, aot.StopCallee} {
 			if n := c.kinds[i][k]; n != 0 {
 				t.Errorf("%s stopped %d times with %s", name, n, k)
 			}
@@ -380,7 +400,7 @@ show('fails again', lambda: lzy.fails(1))
 }
 
 // TestProgramStops checks the stops of the attributes of modules: another
-// module rebinds and deletes geom.area while loop_attr runs (StopModuleAttr
+// module rebinds and deletes geom.area while loop_attr runs (StopGlobal
 // after the callee poke, which went on in the interpreter, ran the other
 // module's code); geom.norm2 is another compiled function, or a function
 // whose code was replaced; the entry's global geom names another module of
@@ -452,26 +472,25 @@ show('via_back restored', lambda: via_back(3))
 		"geom restored float 6.0\n", "via_back int 8\n", "main.twice rebound int 302\n", "__main__.twice int 6\n",
 		"via_back restored int 8\n")
 	checkKinds(t, c, []kindCase{
-		{"__main__.loop_attr", aot.StopModuleAttr, true},
-		{"geom.poke", aot.StopCallee, true},
-		{"__main__.by_attr", aot.StopModuleAttr, true},
+		{"__main__.loop_attr", aot.StopGlobal, true},
+		{"geom.poke", aot.StopGlobal, true},
 		{"__main__.by_attr", aot.StopGlobal, true},
-		{"back.via_main", aot.StopModuleAttr, true},
+		{"back.via_main", aot.StopGlobal, true},
 	})
-	// The stops of loop_attr are at its LoadMethods of area: the first
-	// call of poke (whose hook rebinds or deletes area) returns to the
-	// compiled loop.
+	// The stops of loop_attr are where it loads geom for the call of area,
+	// as the code checks geom and its attributes together: the first call of
+	// poke (whose hook rebinds or deletes area) returns to the compiled loop.
 	i := progFuncIndex(t, "__main__.loop_attr")
 	prog, _ := theProgram(t)
 	fn := prog.Modules[0].Report.Verdict("loop_attr").Func
 	var at int64
 	for pc, in := range fn.Instrs {
-		if in.Attr == "area" {
-			at += c.stopsAt[i][pc]
+		if in.Attr == "area" && fn.Instrs[pc-1].Global != nil {
+			at += c.stopsAt[i][pc-1]
 		}
 	}
 	if at != 2 {
-		t.Errorf("loop_attr stopped %d times at the LoadMethod of area, want 2: %v", at, c)
+		t.Errorf("loop_attr stopped %d times at the load of geom for area, want 2: %v", at, c)
 	}
 }
 
@@ -518,10 +537,10 @@ everything('restored')
 		"by_variable raises AttributeError module 'settings' has no attribute 'RATE'\n", "by_variable float 14.0\n",
 		"by_constant raises NameError name 'DEPTH' is not defined\n")
 	checkKinds(t, c, []kindCase{
-		{"__main__.by_variable", aot.StopModuleAttr, true},
+		{"__main__.by_variable", aot.StopGlobal, true},
 		{"__main__.by_variable", aot.StopGlobalType, true},
 		{"__main__.by_constant", aot.StopGlobal, true},
-		{"__main__.any_variable", aot.StopModuleAttr, true},
+		{"__main__.any_variable", aot.StopGlobal, true},
 		{"settings.bump", aot.StopGlobalType, true},
 	})
 }
@@ -552,21 +571,18 @@ show('after', lambda: by_attr(3.0, 4.0))
 		"via_back int 8\n", "sys.modules replaced float 6.0\n", "via_back, sys.modules replaced int 8\n", "after float 6.0\n")
 	var cases []kindCase
 	for _, name := range []string{"__main__.by_attr", "__main__.loop_attr", "__main__.via_back", "back.via_main"} {
-		for _, k := range []aot.StopKind{aot.StopGlobal, aot.StopModuleAttr, aot.StopCallee} {
+		for _, k := range []aot.StopKind{aot.StopGlobal, aot.StopCallee} {
 			cases = append(cases, kindCase{name, k, false})
 		}
 	}
 	checkKinds(t, c, cases)
 }
 
-// TestProgramRecursionLimits checks the operations of StopCRecursion and
-// StopCallCache in functions of another module, as TestRecursionLimits
-// does for the corpus of modules: at the depth of calls from Go where the
-// interpreter raises RecursionError, the compiled code stops with
-// StopCRecursion, so that the limits and the exceptions are the
-// interpreter's; the first call of each builtin or math function, whose
-// cache is empty, fills the cache as the interpreter's first run of the
-// call does and goes on, with no StopCallCache.
+// TestProgramRecursionLimits checks the operations of StopCRecursion in
+// functions of another module, as TestRecursionLimits does for the corpus of
+// modules: at the depth of calls from Go where the interpreter raises
+// RecursionError, the compiled code stops with StopCRecursion, so that the
+// limits and the exceptions are the interpreter's.
 func TestProgramRecursionLimits(t *testing.T) {
 	out, c := progCompare(t, `
 import sys
@@ -621,30 +637,16 @@ for label, call in [
 	for _, name := range []string{"kern.eq_none", "kern.lt_bool", "kern.lt_mixed", "kern.lo", "kern.hi", "kern.fl", "__main__.kern_here"} {
 		cases = append(cases, kindCase{name, aot.StopCRecursion, true})
 	}
-	// The room of the hit of a METH_O call (aotrt.CallRoom, aotrt.MathRoom)
-	// is not reached: where it would bind, the Python recursion limit binds
-	// first (report-gen.md, "What I am unsure of" 1).
-	for _, name := range []string{"kern.ab", "kern.sq", "kern.at2", "geom.norm2"} {
-		cases = append(cases, kindCase{name, aot.StopCRecursion, false})
-	}
-	// The first calls fill the caches; the comparisons have no cache.
-	for _, name := range []string{"kern.lo", "kern.hi", "kern.ab", "kern.fl", "kern.sq", "kern.at2", "geom.norm2",
-		"kern.eq_none", "kern.lt_bool", "kern.lt_mixed", "__main__.kern_here"} {
-		cases = append(cases, kindCase{name, aot.StopCallCache, false})
-	}
 	checkKinds(t, c, cases)
 }
 
 // TestProgramSites checks the stops that the generated code of both corpora
 // tests, in code with frames and in code with few of them, against the picker's
 // typed forms: each kind of a stop at an instruction is one of the
-// instruction's Stops, except the identity tests of a builtin and of a math
-// function, which the generated code makes at the Call (StopGlobal,
-// StopMathAttr) for the LoadGlobal and the LoadMethod that loaded the
-// callable; every stop has a kind (none counts under 0). The other way, a
-// StopNaN in the Stops of a reachable instruction, a StopPendingBreaker in those
-// of the entry or of a Call, and the stops of a call and of a back edge in
-// frameless code, are stops of the generated code there: the picker and the
+// instruction's Stops; every stop has a kind (none counts under 0). The other
+// way, a StopNaN in the Stops of a reachable instruction, a StopPendingBreaker
+// in those of the entry or of a Call, and the stops of a call and of a back edge
+// in frameless code, are stops of the generated code there: the picker and the
 // generator decide them alike. (Not so for every kind: the generator leaves out
 // what it knows cannot happen, as the after-call stops of a callee that never
 // returns, the code under a test of a None constant, or StopWideDivide for two
@@ -652,11 +654,20 @@ for label, call in [
 func TestProgramSites(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	corpus := map[string]*aot.Report{}
+	byName := map[string]*aot.Function{}
+	// The packages of the loops have the functions in the form that the
+	// compiler chooses, before FramelessLoops.
+	chosen := func(name string, r *aot.Report) {
+		for _, fn := range r.Accepted() {
+			f := *fn
+			byName[name+"."+fn.QualName] = &f
+		}
+	}
 	for i, r := range reports {
 		corpus[mods[i].Name] = r
+		chosen("looped "+mods[i].Name, r)
 	}
 	gentest.FramelessLoops(corpus)
-	byName := map[string]*aot.Function{}
 	// add adds fn to the functions of the package framed, where it has a frame,
 	// and to those of mixed.
 	add := func(framed, mixed, name string, fn *aot.Function) {
@@ -665,7 +676,14 @@ func TestProgramSites(t *testing.T) {
 		f.Frameless = false
 		byName[framed+" "+name] = &f
 	}
+	loops := func(mixed, looped, name string, r *aot.Report) {
+		for _, l := range r.Loops {
+			name := fmt.Sprintf(" %s.%s loop %d", name, l.Func.QualName, l.Header)
+			byName[mixed+name], byName[looped+name] = l.Func, l.Func
+		}
+	}
 	for i, r := range reports {
+		loops("mixed", "looped", mods[i].Name, r)
 		for _, fn := range r.Accepted() {
 			add("compiled", "mixed", mods[i].Name+"."+fn.QualName, fn)
 		}
@@ -674,9 +692,11 @@ func TestProgramSites(t *testing.T) {
 	corpus = map[string]*aot.Report{}
 	for _, m := range prog.Modules {
 		corpus[m.Names[0]] = m.Report
+		chosen("proglooped "+m.Names[0], m.Report)
 	}
 	gentest.FramelessLoops(corpus)
 	for _, m := range prog.Modules {
+		loops("progmixed", "proglooped", m.Names[0], m.Report)
 		for _, fn := range m.Report.Accepted() {
 			add("progcompiled", "progmixed", m.Names[0]+"."+fn.QualName, fn)
 		}
@@ -693,13 +713,13 @@ func TestProgramSites(t *testing.T) {
 				at[site] = true
 				pc, kind := site[0], aot.StopKind(site[1])
 				emitted[kind] = true
-				in, stops := &fn.Instrs[pc], fn.Stops(pc)
+				stops := fn.Stops(pc)
 				op := fn.Code.Instrs[pc].Op.String()
 				switch {
 				case kind < aot.StopUnbound || int(kind) >= aot.NumStopKinds:
 					t.Errorf("%s: %s stops with kind %d at %d (%s)", pkg, name, kind, pc, op)
 				case slices.Contains(stops, kind):
-				case !fn.Frameless && in.Call != nil && (kind == aot.StopGlobal && in.Call.Kind == aot.CallBuiltin || kind == aot.StopMathAttr && in.Call.Kind == aot.CallMath):
+				case strings.Contains(name, " loop ") && kind == aot.StopGlobal: // the dict of the globals
 				default:
 					t.Errorf("%s: %s stops with %s at %d (%s), whose stops are %v", pkg, name, kind, pc, op, stops)
 				}
@@ -730,6 +750,8 @@ func TestProgramSites(t *testing.T) {
 	check("progcompiled", progcompiled.Names(), progcompiled.Sites)
 	check("mixed", mixed.Counters.Names, mixed.Sites)
 	check("progmixed", progmixed.Counters.Names, progmixed.Sites)
+	check("looped", looped.Counters.Names, looped.Sites)
+	check("proglooped", proglooped.Counters.Names, proglooped.Sites)
 	for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
 		if !emitted[k] {
 			t.Errorf("the generated code has no stop %s", k)

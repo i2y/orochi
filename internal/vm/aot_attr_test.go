@@ -399,6 +399,9 @@ func (a *attrTest) class(g *AOTGlobal, cls Value) {
 }
 
 func TestAOTViewMethods(t *testing.T) {
+	if framestressBuild {
+		t.Skip("the frame sweeps before calls drop what this test binds by hand")
+	}
 	// After a garbage collection the environment forgets what was checked
 	// (aotEnv.drop), which can happen between two steps here.
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))

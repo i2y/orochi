@@ -51,8 +51,9 @@ package aot
 //     a result of another type, the Go stops before the instruction
 //     (stopIf), and the interpreter does it. Such an operation needs nothing
 //     of the frame, so all code can have it; the few parts that a frame has
-//     and frameless code has not (the inline caches, the check of pending
-//     work) are in primitives like builtinCall, or stand under framed().
+//     and frameless code has not (the check of the closure, the check of
+//     pending work) are in primitives like loadName and builtinCall, or stand
+//     under framed().
 //   - opGeneric: the Go calls the function that the interpreter calls for
 //     the instruction (aotrt/ops.go), which can run any Python code and
 //     raise: generic writes that call and all that belongs around it. Only
@@ -123,8 +124,12 @@ package aot
 //	fg.goTo(pc, target)
 //	                 the statement that jumps to the instruction target, which
 //	                 ends an `if` or stands alone
-//	fg.builtinCall(pc, in, name, style, compute)
+//	fg.builtinCall(pc, in, name, compute)
 //	                 the Call of a builtin: compute writes the builtin's work
+//	fg.object(pc, r, kind)
+//	                 the object of a function, a module, a class or a builtin in
+//	                 register r, which has a variable only where Python code can
+//	                 have run since it was loaded (closure.go)
 //	fg.generic(pc, op)
 //	                 a generic operation
 //	fg.framed()      whether the code has the frame f. Without it, a function
@@ -223,6 +228,11 @@ type GenOptions struct {
 	// Framed gives every function a frame, also those that need none
 	// (Function.Frameless). For the tests of framed code.
 	Framed bool
+	// NoLoops leaves out the loops that are compiled on their own, and
+	// AllLoops has also those where the interpreter is as fast (Loop.Worth).
+	// OnlyLoops takes the interpreter into no other code: it runs every
+	// function itself, up to its loops. For tests.
+	NoLoops, AllLoops, OnlyLoops bool
 	// ForceStops adds aotStopEvery: when it is n > 0, the code stops at one of
 	// n tests of a stop, whatever the test says. The interpreter goes on from
 	// any stop to the same result. For tests.
@@ -272,10 +282,6 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				id += "_L" + strconv.Itoa(fn.FirstLineNo)
 			}
 			gf := &genFunc{mod: m, fn: fn, id: id, index: len(g.funcs), hash: hash, fast: fn.Frameless && !opts.Framed}
-			if len(fn.Instrs) == len(fn.Code.Instrs) {
-				// Where a register has not one name, its use says so.
-				gf.statics, _ = fn.statics()
-			}
 			g.funcs = append(g.funcs, gf)
 			g.byFunc[fn] = gf
 		}
@@ -286,14 +292,36 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 			return nil, fmt.Errorf("aot: %s.%s and %s.%s have one Go name", other.mod.Name, other.fn.QualName, gf.mod.Name, gf.fn.QualName)
 		}
 		ids[gf.id] = gf
+		if fn := gf.fn; len(fn.Instrs) == len(fn.Code.Instrs) {
+			// Where a register has not one name, its use says so.
+			gf.statics, _ = fn.statics(func(pc int, out map[int32]static) {
+				switch ti := &fn.Instrs[pc]; {
+				case gf.fast:
+				case g.runsPython(ti):
+					clear(out)
+				case g.asksNames(ti):
+					out[closureHolds] = static{}
+				}
+			})
+		}
 	}
 	// The entries are written when the code of all functions says which names
 	// it depends on.
-	fgs := make([]*funcGen, len(g.funcs))
-	for i, gf := range g.funcs {
+	if !opts.NoLoops {
+		if err := g.addLoops(mods); err != nil {
+			return nil, err
+		}
+	}
+	all := append(slices.Clone(g.funcs), g.loops...)
+	fgs := make([]*funcGen, len(all))
+	for i, gf := range all {
 		fg := newFuncGen(g, gf)
 		if err := fg.generate(); err != nil {
-			return nil, fmt.Errorf("aot: %s.%s: %v", gf.mod.Name, gf.fn.QualName, err)
+			if gf.loop != nil && !opts.AllLoops {
+				g.dropLoop(gf) // the interpreter runs it
+				continue
+			}
+			return nil, fmt.Errorf("aot: %s.%s: %v", gf.mod.Name, gf.countName(), err)
 		}
 		fgs[i] = fg
 		for site := range fg.sites {
@@ -306,9 +334,15 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	}
 	var bodies bytes.Buffer
 	for _, fg := range fgs {
-		if fg.framed() {
+		if fg == nil {
+			continue // a dropped loop
+		}
+		switch {
+		case fg.loop != nil:
+			fg.assembleLoop()
+		case fg.framed():
 			fg.assemble()
-		} else {
+		default:
 			fg.assembleFast()
 		}
 		bodies.Write(fg.out.Bytes())
@@ -335,12 +369,16 @@ func numbered(src []byte) string {
 
 // generator is the state of Generate.
 type generator struct {
-	opts    GenOptions
-	funcs   []*genFunc
-	byFunc  map[*Function]*genFunc
-	useMath bool
-	sites   []*siteGen
-	news    []string // the fields of the aotrt.NewSites
+	opts  GenOptions
+	funcs []*genFunc
+	// loops are the loops, which have indexes after those of funcs, and codes
+	// the code objects that have loops and are no functions of funcs.
+	loops, codes []*genFunc
+	byFunc       map[*Function]*genFunc
+	vars         map[*Function]map[string]bool // varsOf
+	useMath      bool
+	sites        []*siteGen
+	news         []string // the fields of the aotrt.NewSites
 	// decls are declarations of the package that stand before the functions,
 	// and inits lines of init, after the registrations of the functions.
 	decls, inits bytes.Buffer
@@ -360,22 +398,35 @@ type genFunc struct {
 	sites [][2]int // the stops of the generated code: instruction and kind, sorted
 	// nsites is the number of the aotrt.Sites that the code has.
 	nsites int
-	fast   bool // the code is frameless
-	// statics are Function.statics.
+	fast   bool  // the code is frameless
+	loop   *Loop // the loop whose code it is, or nil
+	// code is the function whose variable of the kind aotrt.Func has the
+	// code object: gf itself, or for a loop maybe another one.
+	code *genFunc
+	// statics are the registers whose objects the closure has (Function.statics):
+	// in code with a frame those that they got after Python code ran last, and
+	// closureHolds.
 	statics []map[int32]static
-	// needs are the names that the code depends on, where it is frameless and
-	// where it calls frameless functions, and calls are these functions.
+	// needs are the names that the code depends on, and calls the frameless
+	// functions that it calls, whose names it needs too.
 	needs []*globalVar
 	calls []*genFunc
 	// asks says that the code asks objects for the functions of their methods,
 	// or classes for their __init__, self that it asks super(), and checked that
 	// the closure is written.
 	asks, self, checked bool
+	// loops are the loops of the code object that are compiled on their own.
+	loops []*genFunc
 }
 
-func (gf *genFunc) funcVar() string { return "aotFunc_" + gf.id }
-func (gf *genFunc) entry() string   { return "aotEntry_" + gf.id }
-func (gf *genFunc) body() string    { return "aotBody_" + gf.id }
+func (gf *genFunc) funcVar() string {
+	if gf.code != nil {
+		return gf.code.funcVar()
+	}
+	return "aotFunc_" + gf.id
+}
+func (gf *genFunc) entry() string { return "aotEntry_" + gf.id }
+func (gf *genFunc) body() string  { return "aotBody_" + gf.id }
 
 // identStem returns the part of a Go identifier for the Python name s:
 // letters and digits as they are, '_' as "__", '.' as "_0" and any other
@@ -421,7 +472,7 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 	}
 	fmt.Fprintf(&b, "// Code generated by orochi-compile (internal/aot.Generate) from %s. DO NOT EDIT.\n\n", strings.Join(paths, ", "))
 	fmt.Fprintf(&b, "package %s\n\n", g.opts.Package)
-	if len(g.funcs) > 0 || g.opts.Counters || g.opts.ForceStops {
+	if len(g.funcs)+len(g.codes) > 0 || g.opts.Counters || g.opts.ForceStops {
 		b.WriteString("import (\n")
 		if g.useMath {
 			b.WriteString("\t\"math\"\n")
@@ -431,10 +482,13 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		}
 		b.WriteString("\n\t\"github.com/i2y/orochi/aotrt\"\n)\n\n")
 	}
-	if len(g.funcs) > 0 {
+	if len(g.funcs)+len(g.codes) > 0 {
 		b.WriteString("// The compiled functions, which init registers.\nvar (\n")
 		for _, gf := range g.funcs {
 			fmt.Fprintf(&b, "\t%s aotrt.Func // %s.%s\n", gf.funcVar(), gf.mod.Name, gf.fn.QualName)
+		}
+		for _, gf := range g.codes {
+			fmt.Fprintf(&b, "\t%s aotrt.Func // the loops of %s.%s\n", gf.funcVar(), gf.mod.Name, gf.fn.QualName)
 		}
 		b.WriteString(")\n\n")
 	}
@@ -460,9 +514,14 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		if gf.fast && gf.checked {
 			fmt.Fprintf(&b, "\t\tClosure: &%s,\n", gf.closure())
 		}
-		fmt.Fprintf(&b, "\t\tEntry: %s,\n\t}\n", gf.entry())
+		entry := "Entry: " + gf.entry()
+		if g.opts.OnlyLoops {
+			entry = "Start: func(*aotrt.Thread, *aotrt.Frame) int { return aotrt.LoopRefused }"
+		}
+		fmt.Fprintf(&b, "\t\t%s,\n%s\t}\n", entry, g.loopsOf(gf))
 		fmt.Fprintf(&b, "\taotrt.Register(&%s)\n", gf.funcVar())
 	}
+	g.registerCodes(&b)
 	b.Write(g.inits.Bytes())
 	b.WriteString("}\n\n")
 	if g.opts.ForceStops {
@@ -478,13 +537,14 @@ func aotForced() bool {
 `)
 	}
 	if g.opts.Counters {
-		n := len(g.funcs)
+		all := append(slices.Clone(g.funcs), g.loops...)
+		n := len(all)
 		b.WriteString("// aotCounting turns the counts on and off.\nvar aotCounting = true\n\n")
 		fmt.Fprintf(&b, "// aotCounts are the counts of the runs, stops and unwinds of the compiled\n// code of each function, which aotCountNames names.\nvar aotCounts [%d][3]atomic.Int64\n\n", n)
 		names := make([]string, n)
 		sizes := make([]string, n)
-		for i, gf := range g.funcs {
-			names[i] = strconv.Quote(gf.mod.Name + "." + gf.fn.QualName)
+		for i, gf := range all {
+			names[i] = strconv.Quote(gf.countName())
 			sizes[i] = fmt.Sprintf("make([]atomic.Int64, %d)", len(gf.fn.Code.Instrs))
 		}
 		fmt.Fprintf(&b, "// aotCountNames are module.qualname of the functions.\nvar aotCountNames = [%d]string{%s}\n\n", n, strings.Join(names, ", "))
@@ -492,7 +552,7 @@ func aotForced() bool {
 			n, strings.Join(sizes, ", "), n, strings.Join(sizes, ", "), n, strings.Join(sizes, ", "))
 		fmt.Fprintf(&b, "// aotKinds are the counts of the stops of each function by kind (an\n// internal/aot.StopKind; 0 for the stops that have none).\nvar aotKinds [%d][%d]atomic.Int64\n\n", n, numStopKinds)
 		sites := make([]string, n)
-		for i, gf := range g.funcs {
+		for i, gf := range all {
 			parts := make([]string, len(gf.sites))
 			for j, site := range gf.sites {
 				parts[j] = fmt.Sprintf("{%d, %d}", site[0], site[1])
@@ -557,6 +617,9 @@ func aotCountUnwind(i int, ts *aotrt.Thread, f *aotrt.Frame, pc int) aotrt.Value
 }
 
 `)
+		if len(g.loops) > 0 {
+			b.WriteString(loopCounters)
+		}
 	}
 	b.Write(bodies)
 	return b.Bytes()
@@ -587,9 +650,21 @@ type funcGen struct {
 	// per local: a comprehension clears it, so that the frame can have an old
 	// value of it
 	cleared []bool
-	// entersFast says that the code has a frame and checks its closure: it calls
-	// frameless functions, or asks views about functions and classes.
-	entersFast bool
+	// names says that the code has a frame and checks its closure
+	// (checkNames, ready), callsFast that it calls frameless functions, and
+	// compares that one of these makes a comparison that counts the C recursion.
+	names, callsFast, compares bool
+	// asked says that the instruction has had the closure checked.
+	asked bool
+	// expects are the registers whose values the code of the instruction that
+	// is written has in variables of its own, as numbers (rules_any.go).
+	expects   map[int]operand
+	expectsAt int // the instruction
+	// kept says which registers have a variable for the objects that they get
+	// by a name (keepNames).
+	kept []bool
+
+	loop *loopGen // for a loop
 
 	objects objectViews // what the code knows of the objects in the registers
 
@@ -617,31 +692,64 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 		stops:  make(map[int]bool),
 		sites:  make(map[[2]int]bool),
 	}
+	if gf.loop != nil {
+		fg.loop = &loopGen{Loop: gf.loop}
+	}
 	for pc := range gf.fn.Instrs {
 		ti := &gf.fn.Instrs[pc]
-		fg.entersFast = fg.entersFast || !gf.fast && ti.Reachable && (g.callsFast(ti.Call) || ti.asksClosure())
+		if gf.fast || !ti.Reachable {
+			continue
+		}
+		fg.names = fg.names || g.asksNames(ti)
+		for _, f := range ti.Call.Callees() {
+			if g.isFast(f) {
+				fg.callsFast = true
+				fg.compares = fg.compares || g.compares(g.byFunc[f])
+			}
+		}
 	}
+	fg.keepNames()
 	return fg
 }
 
-// asksClosure reports whether code with a frame checks its closure for the
-// instruction, whatever it calls: for a class or for super().
-func (ti *Instr) asksClosure() bool {
+// asksNames reports whether code with a frame has its closure checked for the
+// instruction ti (checkNames, ready), which generate verifies: where it loads a
+// name, calls a frameless function, and for a class or for super(). Not for a
+// variable of a module, which need not be there yet: it is looked up where it is
+// read.
+func (g *generator) asksNames(ti *Instr) bool {
 	switch x := ti.info.Data.(type) {
 	case *newObject, *classFunc:
 		return true
 	case *boundMethod:
-		return x.super
+		if x.super {
+			return true
+		}
 	}
-	return ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
+	return ti.Global != nil && ti.Global.Kind != GlobalVar && !ti.Global.interpreted() || ti.Attr != "" || g.callsFast(ti.Call) ||
+		ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
 }
 
 // callsFast reports whether call calls a frameless function.
 func (g *generator) callsFast(call *Call) bool {
-	return slices.ContainsFunc(call.Callees(), func(f *Function) bool {
-		callee := g.byFunc[f]
-		return callee != nil && callee.fast
-	})
+	return slices.ContainsFunc(call.Callees(), g.isFast)
+}
+
+// isFast reports whether the function f of the program is frameless.
+func (g *generator) isFast(f *Function) bool {
+	gf := g.byFunc[f]
+	return gf != nil && gf.fast
+}
+
+// runsPython reports whether Python code may run in the instruction ti of code
+// with a frame before the next one: not what runs in pending work, or where a
+// frameless function stopped, after which the code tests what its registers
+// hold (namesHold). An instruction that can add a name to the module counts as
+// one: only another check of the closure finds the names then.
+func (g *generator) runsPython(ti *Instr) bool {
+	callees := ti.Call.Callees()
+	fast := len(callees) > 0 && !slices.ContainsFunc(callees, func(f *Function) bool { return !g.isFast(f) })
+	return ti.info.Class == opGeneric || ti.info.Flushes && !fast || ti.info.NewNames
 }
 
 // line writes a line of the body.
@@ -689,7 +797,7 @@ func (fg *funcGen) temp(typ string) string {
 // closure held (gen_fast.go).
 func (fg *funcGen) scratch(name string) string {
 	typ := map[string]string{"ok": "bool", "v": "aotrt.Value", "r": "aotrt.Value", "callee": "*aotrt.Function",
-		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool"}[name]
+		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool", "which": "uint16", "xv": "aotrt.Value"}[name]
 	return fg.use(name, typ)
 }
 
@@ -744,9 +852,9 @@ func seqName(k Kind) string {
 	switch k {
 	case KindTuple, KindTupleIter:
 		return "Tuple"
-	case KindStr:
+	case KindStr, KindStrIter:
 		return "Str"
-	case KindBytes:
+	case KindBytes, KindBytesIter:
 		return "Bytes"
 	case KindByteArray:
 		return "ByteArray"
@@ -798,18 +906,35 @@ func (fg *funcGen) unboxInto(stop StopKind, pc int, k Kind, v, x string) string 
 // regVar returns the variable of the value of register r, whose kind is k
 // (a data kind, an object kind), read.
 func (fg *funcGen) regVar(r int, k Kind) string {
+	if k.isStatic() && !fg.kept[r] {
+		panic(fmt.Sprintf("aot: r%d has no variable for %s", r, k))
+	}
 	return fg.use(fg.regName(r, k), goType(k))
 }
 
 // slot returns the slot of register r before instruction pc.
-func (fg *funcGen) slot(pc, r int) Slot { return fg.fn.Instrs[pc].In[r] }
+func (fg *funcGen) slot(pc, r int) Slot {
+	if x, ok := fg.expects[r]; ok && pc == fg.expectsAt {
+		return Slot{Type: x.typ, Binding: Set}
+	}
+	return fg.fn.Instrs[pc].In[r]
+}
 
 // kind returns the kind of register r before instruction pc.
 func (fg *funcGen) kind(pc, r int) Kind { return fg.slot(pc, r).Type.Kind }
 
-// data returns the Go expression of the data value of register r before
-// pc (int, float or bool).
-func (fg *funcGen) data(pc, r int) string { return fg.regVar(r, fg.kind(pc, r)) }
+// data returns the Go expression of the value of register r before pc, of a kind
+// that one variable holds.
+func (fg *funcGen) data(pc, r int) string {
+	if x, ok := fg.expects[r]; ok && pc == fg.expectsAt {
+		return x.expr
+	}
+	if k := fg.kind(pc, r); !k.isStatic() {
+		return fg.regVar(r, k)
+	} else {
+		return fg.object(pc, r, k)
+	}
+}
 
 // intOf returns the int64 expression of register r (an int or a bool).
 func (fg *funcGen) intOf(pc, r int) string {
@@ -874,7 +999,12 @@ func (fg *funcGen) assign(r int, k Kind, expr string) {
 	default:
 		panic(fmt.Sprintf("aot: an assignment of %s to r%d", k, r))
 	}
-	if r < fg.nloc && fg.flags[r] {
+	switch {
+	case fg.loop != nil:
+		if fg.flags[r] {
+			fg.line("%s = true", fg.declare(fg.loopFlag(r), "bool"))
+		}
+	case r < fg.nloc && fg.flags[r]:
 		fg.line("%s = true", fg.declare(fg.flagName(r), "bool"))
 	}
 }
@@ -884,6 +1014,9 @@ func (fg *funcGen) assign(r int, k Kind, expr string) {
 func (fg *funcGen) partVar(r int, k Kind, part string) string {
 	for _, v := range layouts[k].vars {
 		if v.suffix == part {
+			if fg.loop != nil {
+				return fg.use(fg.loopVar(r, k, part), v.typ)
+			}
 			return fg.use(tempName(r, k, part), v.typ)
 		}
 	}
@@ -893,6 +1026,9 @@ func (fg *funcGen) partVar(r int, k Kind, part string) string {
 // regName is the variable of register r of kind k (not a range or an
 // iterator, which have several).
 func (fg *funcGen) regName(r int, k Kind) string {
+	if fg.loop != nil {
+		return fg.loopVar(r, k, "")
+	}
 	if r >= fg.nloc {
 		return tempName(r, k, "")
 	}
@@ -927,16 +1063,30 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 		}
 		return vars
 	}
-	if !fg.framed() {
+	switch {
+	case !fg.framed():
 		fg.recordReg(w, pc, r, t, vars)
 		return
+	case fg.loop != nil:
+		fg.setLoopReg(w, r, t)
+		return
+	}
+	if t.Kind.isStatic() {
+		vars = func() []string { return []string{fg.object(pc, r, t.Kind)} }
 	}
 	fmt.Fprintf(w, "%s, %s)\n", l.set, strings.Join(append([]string{strconv.Itoa(r)}, vars()...), ", "))
 }
 
 // writeLocals writes the code that writes the locals of dirty, as they are
 // before instruction q. The frame has NULL for one that was never bound.
+//
+// A loop writes all that other code can see: the names and the iterators that
+// were there at its entry too.
 func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
+	if fg.loop != nil {
+		fg.loopWrite(w, dirty, fg.loop.held[q], func(r int) Slot { return fg.slot(q, r) }, nil)
+		return
+	}
 	for r := 0; r < fg.nloc; r++ {
 		if !dirty[r] || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
 			continue
@@ -964,6 +1114,10 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 // the frame: the locals that may differ from the frame and the live
 // temporaries.
 func (fg *funcGen) writeState(w *bytes.Buffer, q int) {
+	if fg.loop != nil {
+		fg.loopState(w, -1, q, fg.fn.Instrs[q].Live)
+		return
+	}
 	fg.writeLocals(w, q, fg.dirty[q])
 	for _, r := range fg.fn.Instrs[q].Live {
 		fg.setTemp(w, q, int(r))
@@ -972,6 +1126,9 @@ func (fg *funcGen) writeState(w *bytes.Buffer, q int) {
 
 // cont is the call that continues the frame in the interpreter at pc.
 func (fg *funcGen) cont(pc int) string {
+	if fg.loop != nil {
+		return fg.leaves("aotLoopStop", pc, pc)
+	}
 	if fg.g.opts.Counters {
 		return fmt.Sprintf("aotCountStop(%d, ts, f, %d)", fg.gf.index, pc)
 	}
@@ -986,6 +1143,9 @@ func (fg *funcGen) after(pc int) string { return fg.afterAt(pc, pc+1) }
 // instruction at, after the work of the instruction pc: a call, which wrote
 // its result, or the pending work of a check of the eval breaker.
 func (fg *funcGen) afterAt(pc, at int) string {
+	if fg.loop != nil {
+		return fg.leaves("aotLoopAfter", pc, at)
+	}
 	if fg.g.opts.Counters {
 		return fmt.Sprintf("aotCountAfter(%d, ts, f, %d, %d)", fg.gf.index, pc, at)
 	}
@@ -998,13 +1158,23 @@ func (fg *funcGen) afterAt(pc, at int) string {
 func (fg *funcGen) raised(pc int) string {
 	var w bytes.Buffer
 	for _, r := range fg.fn.Instrs[pc].LiveRaised {
-		fg.setTemp(&w, pc, int(r))
+		if fg.loop == nil {
+			fg.setRegAfter(&w, pc, int(r))
+		} else if fg.dirty[pc][r] && fg.loop.temporary(int(r)) { // a name can have a newer value in the dict
+			fg.setReg(&w, pc, int(r), fg.slot(pc, int(r)).Type)
+		}
 	}
 	return w.String() + "return " + fg.unwind(pc)
 }
 
 // unwind is the call that unwinds the frame from the call at pc.
 func (fg *funcGen) unwind(pc int) string {
+	if fg.loop != nil {
+		if fg.g.opts.Counters {
+			return fmt.Sprintf("aotLoopUnwind(%d, f, %d)", fg.gf.index, pc)
+		}
+		return fmt.Sprintf("aotrt.Raised(f, %d)", pc)
+	}
 	if fg.g.opts.Counters {
 		return fmt.Sprintf("aotCountUnwind(%d, ts, f, %d)", fg.gf.index, pc)
 	}
@@ -1036,7 +1206,7 @@ func (fg *funcGen) countKind(kind StopKind, pc int) string {
 // stopIf writes the test of a stop of kind before instruction q: when cond
 // holds, the code jumps to the stop block of q. Frameless code needs no test
 // of the room of the C recursion: what enters it has made the test
-// (countsCompare).
+// (compares).
 func (fg *funcGen) stopIf(kind StopKind, cond string, q int) {
 	if kind == StopCRecursion && !fg.framed() {
 		return
@@ -1065,6 +1235,9 @@ func (fg *funcGen) goTo(pc, target int) string {
 // before, or not at all since it is None, is written to the variable of the
 // Value.
 func (fg *funcGen) moves(pc, s int) string {
+	if fg.loop != nil {
+		return fg.loopWay(pc, s)
+	}
 	if fg.ways[s] < 2 {
 		return ""
 	}
@@ -1081,7 +1254,7 @@ func (fg *funcGen) moves(pc, s int) string {
 		if !to.Type.Kind.IsAny() || r >= fg.nloc && !slices.Contains(live, int32(r)) {
 			continue
 		}
-		t := fg.slot(pc, r).Type
+		t := fg.fn.Instrs[pc].In[r].Type
 		for _, ws := range written {
 			for _, w := range ws {
 				if int(w.Reg) == r {
@@ -1124,7 +1297,11 @@ func (fg *funcGen) generate() error {
 			return fmt.Errorf("instruction %d has %d slots for %d registers", pc, len(fn.Instrs[pc].In), fg.nreg)
 		}
 	}
-	if err := fg.analyze(); err != nil {
+	analyze := fg.analyze
+	if fg.loop != nil {
+		analyze = fg.analyzeLoop
+	}
+	if err := analyze(); err != nil {
 		return err
 	}
 	for i := range fn.Params {
@@ -1139,7 +1316,7 @@ func (fg *funcGen) generate() error {
 	// the def has no NOP: its frame goes on with the first instruction.
 	// Frameless code does no such work: it is short, or tests the breaker
 	// itself.
-	if fg.framed() {
+	if fg.framed() && fg.loop == nil {
 		first := 0
 		if fg.co.Instrs[0].Op == bytecode.OpNop {
 			first = 1
@@ -1157,10 +1334,27 @@ func (fg *funcGen) generate() error {
 			fg.dropViews()
 		}
 		clear(fg.ntemps)
+		fg.asked = false
 		ti := &fn.Instrs[pc]
+		if fg.loop != nil && ti.info.Class == opLeave {
+			fg.emitLeave(pc)
+			fg.dropViews()
+			continue
+		}
+		if fg.loop != nil && ti.info.Class == opGeneric && ti.rule == nil {
+			if err := fg.emitGeneric(pc); err != nil {
+				return fmt.Errorf("instruction %d: %w", pc, err)
+			}
+			fg.dropViews()
+			fg.loopMoves(pc)
+			continue
+		}
 		if ti.info.Class == opLeave {
 			fg.stopNow(StopRaise, pc)
 			continue
+		}
+		if fg.loop != nil {
+			fg.leaveGlobals(pc)
 		}
 		if ti.rule == nil || ti.rule.emit == nil {
 			return fmt.Errorf("instruction %d (%s) has no rule", pc, fg.co.Instrs[pc].Op)
@@ -1168,13 +1362,19 @@ func (fg *funcGen) generate() error {
 		if err := ti.rule.emit(fg, pc, fg.co.Instrs[pc], ti.info); err != nil {
 			return fmt.Errorf("instruction %d (%s): %v", pc, fg.co.Instrs[pc].Op, err)
 		}
-		if slices.Contains(fg.succs[pc], pc+1) && !fg.moved {
+		if fg.framed() && fg.g.asksNames(ti) && !fg.asked && !fg.closureChecked(pc) {
+			return fmt.Errorf("instruction %d (%s) takes the closure to be checked", pc, fg.co.Instrs[pc].Op)
+		}
+		if fg.loop == nil && slices.Contains(fg.succs[pc], pc+1) && !fg.moved {
 			if m := fg.moves(pc, pc+1); m != "" {
 				fg.body.WriteString(m)
 			}
 		}
 		fg.moved = false
 		fg.keepViews(pc)
+		if fg.loop != nil {
+			fg.loopMoves(pc)
+		}
 	}
 	// The stop blocks.
 	states := make([]int, 0, len(fg.stops))
@@ -1402,7 +1602,7 @@ func (fg *funcGen) writeEntry(w *bytes.Buffer) []string {
 func (fg *funcGen) assemble() {
 	gf, fn := fg.gf, fg.fn
 	w := &fg.out
-	if fg.entersFast {
+	if fg.names {
 		fg.g.addClosure(gf)
 	}
 	params := fg.writeEntry(w)
@@ -1468,8 +1668,10 @@ func varOrder(name string) string {
 // builtin at pc (_CHECK_PERIODIC): the work is done with the call's result
 // written, and the code goes on at the next instruction, at q<pc>.
 func (fg *funcGen) pendingAfter(pc int) {
-	fg.body.WriteString(fg.moves(pc, pc+1))
-	fg.moved = true
+	if fg.loop == nil { // loopMoves comes after the work
+		fg.body.WriteString(fg.moves(pc, pc+1))
+		fg.moved = true
+	}
 	fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\nq%d:", pc, pc)
 	fmt.Fprintf(&fg.tail, "p%d:\n", pc)
 	fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
@@ -1480,7 +1682,8 @@ func (fg *funcGen) pendingAfter(pc int) {
 // set: the state before instruction state is written, and aotrt.DoPending
 // does the work as the interpreter does it at pc. An exception unwinds the
 // frame from pc. When the work wrote a local through a frame object's
-// f_locals (StopPendingLocals), or turned monitoring or a step budget on
+// f_locals or changed what a name holds that a register got by the name
+// (StopPendingLocals), or turned monitoring or a step budget on
 // (StopPendingBreaker), the frame continues in the interpreter at the
 // instruction next (the block w<pc>). Otherwise the code goes on at the
 // label resume, with the values it holds: the work assigns none of the
@@ -1494,9 +1697,16 @@ func (fg *funcGen) pendingWork(pc, state, next int, resume string) {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountPending(%d, %d)\n", fg.gf.index, pc)
 	}
-	fg.writeState(w, state)
+	same := ""
+	if fg.loop == nil {
+		fg.writeState(w, state)
+		fg.writeHeld(w, pc)
+	} else {
+		same = fg.loopPending(w, pc, state, stop)
+	}
+	same = fg.namesHold(state, fg.fn.Instrs[state].Live, fg.closureChecked(state), fg.gotoStop(StopPendingLocals, pc, stop)) + same
 	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\n%s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
-		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), fg.ranPython(), resume)
+		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), same, resume)
 	fmt.Fprintf(w, "%s:\nreturn %s\n", stop, fg.afterAt(pc, next))
 }
 
@@ -1545,7 +1755,7 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 	fmt.Fprintf(&fg.tail, "g%d:\n", pc)
 	for _, r := range fg.liveTemps(pc + 1) {
 		if !slices.ContainsFunc(op.Results, func(res regValue) bool { return res.Reg == r }) {
-			fg.setTemp(&fg.tail, pc, r)
+			fg.setRegAfter(&fg.tail, pc, r)
 		}
 	}
 	for _, res := range op.Results {

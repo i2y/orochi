@@ -272,7 +272,7 @@ func emitBytesNext(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func inferBytesBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	callee := st.typ(in.B)
-	if callee.Kind != KindBuiltin || in.C != 1 {
+	if callee.Kind != KindBuiltin || in.C > 1 {
 		return opInfo{}, false
 	}
 	// No refusal: the rules after this one look at the call.
@@ -285,10 +285,12 @@ func inferBytesBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	default:
 		return opInfo{}, false
 	}
-	switch st.typ(in.B + 2).Kind {
-	case KindInt, KindBool, KindBytes, KindByteArray, KindList, KindTuple:
-	default:
-		return opInfo{}, false
+	if in.C == 1 {
+		switch st.typ(in.B + 2).Kind {
+		case KindInt, KindBool, KindBytes, KindByteArray, KindList, KindTuple:
+		default:
+			return opInfo{}, false
+		}
 	}
 	_, args, ok := st.call(in)
 	if !ok {
@@ -298,13 +300,16 @@ func inferBytesBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 func emitBytesBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	A, arg := int(in.A), int(in.B)+2
+	A, arg := int(in.A), "aotrt.Int(0)" // no argument is as many bytes
+	if in.C == 1 {
+		arg = fg.box(pc, int(in.B)+2)
+	}
 	switch name := info.Call.Name; name {
 	case "bytes":
-		fg.builtinCall(pc, in, "Bytes", callType, func() { fg.bytesResult(pc, A, TypeBytes, "aotrt.BytesOf(ts, %s)", fg.box(pc, arg)) })
+		fg.builtinCall(pc, in, "Bytes", func() { fg.bytesResult(pc, A, TypeBytes, "aotrt.BytesOf(ts, %s)", arg) })
 	case "bytearray":
-		fg.builtinCall(pc, in, "Bytearray", callType, func() {
-			fg.bytesResult(pc, A, TypeByteArray, "aotrt.ByteArrayOf(ts, %s)", fg.box(pc, arg))
+		fg.builtinCall(pc, in, "Bytearray", func() {
+			fg.bytesResult(pc, A, TypeByteArray, "aotrt.ByteArrayOf(ts, %s)", arg)
 		})
 	default:
 		return fmt.Errorf("the builtin %s", name)
@@ -370,12 +375,14 @@ func init() {
 				if !c.has(0, KindInt) {
 					return opInfo{}, false
 				}
-				return c.returns(TypeInt, StopStr)
+				return c.returns(TypeInt, StopIndex, StopStr)
 			},
 			func(fg *funcGen, pc int, c *methodCall, self string) string {
-				i := fg.temp("int64")
-				fg.line("%s, %s = aotrt.ByteArrayPop(ts, %s, %s)", i, fg.scratch("ok"), self, c.intOr(fg, pc, 0, "-1"))
-				fg.stopIf(StopStr, "!ok", pc)
+				// The byte first: nothing stops after the bytearray has changed.
+				i, index := fg.temp("int64"), c.intOr(fg, pc, 0, "-1")
+				fg.line("%s, %s = aotrt.ByteArrayItem(%s, %s)", i, fg.scratch("ok"), self, index)
+				fg.stopIf(StopIndex, "!ok", pc)
+				fg.do(StopStr, pc, "aotrt.ByteArrayPop(ts, %s, %s)", self, index)
 				return i
 			},
 		},

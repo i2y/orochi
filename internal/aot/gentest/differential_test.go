@@ -171,13 +171,48 @@ BYTES = [b'ab', b'', b'a', b'\x00', b'abc', b'hello world', BS(b'sub'), b'\xff\x
          '\u3042\xe9'.encode(), b'\xe3\x81', b'a,b,,c', b'xyz' * 30, b' \t', b'12']
 ARRAYS = [bytearray(b) for b in BYTES[:6]] + [AS(b'sub')] + [bytearray(b) for b in BYTES[7:]]
 TUPLES_B = [(), (True,), (False, True), (True, 1), TS((True,)), (False, False), (True, False, True), (None,)]
-POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS,
+# What a parameter of any other type gets.
+ANY = [*INTS[:12], None, 1.5, -0.0, True, 'a', 'bc', (1, 2), [1, 2], {1: 2}, {1}, 2**64, E(1)]
+# What the parameters of functions named any_* and mul_* get that have no type
+# (box_*: BOXES).
+# The objects have a truth and a length of their own, or those of their class.
+class T:
+    def __init__(self, truth):
+        self.truth = truth
+    def __repr__(self):
+        return 'T(%r)' % (self.truth,)
+    def __deepcopy__(self, memo):
+        return self
+    def __bool__(self):
+        LOG.append('bool')
+        return self.truth
+    def __add__(self, other):
+        LOG.append('add')
+        return 1.5
+    def __index__(self):
+        LOG.append('index')
+        return 1
+class FS(float):
+    pass
+class IS(int):
+    pass
+NUMBERS_ALL = [0, 1.5, 3, -2, NAN, True, None, F(0xfff8000000000123), M, 2**53 + 1, INF, -0.0, 2.0, 2**64, T(False), -INF,
+               m, 1, -1, 0.5, 2**53, -2**53 - 1, 5e-324, False, 1e308, FS(2.5), IS(7), 2.0**53, 10, -7.25, -2**70]
+OBJECTS = NUMBERS_ALL[:10] + ['a', '12', [1, 2], (), E(1), T(True)] + NUMBERS_ALL[10:] + ['', ' 3.5 ', '1' * 30, 'nan', [], {}, {1: 2}, (1, 2), SS('q'), LS([1])]
+
+class DS(dict):
+    def __missing__(self, k):
+        return 'missing'
+# The containers and the keys of functions named box_*.
+BOXES = [[0, 1.5, 'a'], (1, 'b'), {1: 2, 'a': 3.5, None: 1}, 'ab', [1, NAN], {1, 'a'}, (), [], {}, '', frozenset((1.5, None)), LS([1, 2]), DS({1: 2}), range(2),
+         b'xy', bytearray(b'ab'), None, 5, E(1), [E(1), 1], {E(1): 1}, ([1], [2]), '\u3042b', TS((1, 2)), {(1, 2): 3}, SS('ab'), {1: 1, 2: 2}, {1.0, 2**70}]
+KEYS = [0, 1, 'a', -1, None, 1.5, 'b', True, 2, 2**70, (1, 2), [1], E(1), IS(1), 1.0, NAN, 5, '', SS('a'), 1j, -3]
+
+POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS, 'any': OBJECTS, 'mul': NUMBERS_ALL, 'box': BOXES, 'key': KEYS,
          'c': STRS, 'S': TEXTS, 'X': SPECS, 'R': FORMATS, 'N': NUMBERS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B,
          'list[str]': LISTS_S, 'list[list[int]]': LISTS_II, 'list[list[float]]': LISTS_FF, 'list[tuple[int, int]]': LISTS_P,
          'dict[int, int]': DICTS_II, 'dict[str, int]': DICTS_SI, 'dict[int, list[int]]': DICTS_IL,
-         'bytes': BYTES, 'bytearray': ARRAYS, 'set[int]': SETS_I, 'set[str]': SETS_S, 'tuple[int, float]': TUPLES_I + TUPLES_F}
-# What a parameter of any other type gets.
-ANY = [*INTS[:12], None, 1.5, -0.0, True, 'a', 'bc', (1, 2), [1, 2], {1: 2}, {1}, 2**64, E(1)]
+         'bytes': BYTES, 'bytearray': ARRAYS, 'set[int]': SETS_I, 'set[str]': SETS_S, 'tuple[int, float]': TUPLES_I + TUPLES_F, 'list[object]': LISTS_F + LISTS_I + LISTS_S}
 
 def fresh(args):
     return copy.deepcopy(args)
@@ -226,7 +261,9 @@ def run(name, kinds):
 // and of other lengths, for the functions of ord; X, format specifications; R,
 // formats of %; N, numbers; S, other strs; L, F and B for lists of
 // ints, floats and bools, T, U and W for tuples of them, and the type itself
-// for others, those of which POOLS does not have get values of any type.
+// for others, those of which POOLS does not have get values of any type; any
+// and mul, objects of all kinds and numbers of all kinds, for the parameters of
+// functions named any_* and mul_* of which nothing is known.
 func diffKinds(fn *aot.Function) string {
 	small := strings.HasPrefix(fn.Name, "width_")
 	for _, p := range fn.Params {
@@ -274,6 +311,15 @@ func diffKinds(fn *aot.Function) string {
 			key = "h"
 		case key == "i" && small:
 			key = "s"
+		case p.Kind.IsAny() && strings.HasPrefix(fn.Name, "any_"):
+			key = "any"
+		case p.Kind.IsAny() && strings.HasPrefix(fn.Name, "box_"):
+			key = "key"
+			if i == 0 {
+				key = "box"
+			}
+		case p.Kind.IsAny() && strings.HasPrefix(fn.Name, "mul_"):
+			key = "mul"
 		}
 		keys[i] = strconv.Quote(key)
 	}
@@ -292,7 +338,7 @@ func diffKinds(fn *aot.Function) string {
 func TestDifferential(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	for i, m := range mods {
-		if m.Name == gentest.RandomModule || m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule || m.Name == gentest.ClosuresModule {
+		if m.Name == gentest.RandomModule || m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule || m.Name == gentest.ClosuresModule || m.Name == gentest.OperatorsModule {
 			continue
 		}
 		t.Run(m.Name, func(t *testing.T) {
@@ -300,7 +346,9 @@ func TestDifferential(t *testing.T) {
 			fmt.Fprintf(&prog, "import %s as mod\n%s\n", m.Name, diffPrelude)
 			accepted := reports[i].Accepted()
 			for _, fn := range accepted {
-				fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+				if fn.QualName == fn.Name { // the functions call the methods
+					fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+				}
 			}
 			out, c := kernelCompare(t, prog.String())
 			for _, fn := range accepted {

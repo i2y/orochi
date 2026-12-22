@@ -104,6 +104,10 @@ def b_constants(b: bytes) -> bytes:
     return b'<' + b + b'>'
 
 
+def b_new() -> bytes:
+    return bytes()
+
+
 def b_copy(b: bytes) -> bool:
     return bytes(b) is b
 
@@ -217,3 +221,113 @@ def a_sieve(n: int) -> int:
         for j in range(i * i, n + 1, i):
             marks[j] = 1
     return count
+
+
+# The methods.
+
+def b_find(b: bytes, c: bytes) -> int:
+    return b.find(c) * 1000 + b.rfind(c)
+
+
+def b_find_at(b: bytes, c: bytearray, i: int) -> int:
+    return b.find(c, i) * 10000 + b.rfind(c, 0, i) * 100 + b.find(c, i, -1)
+
+
+def b_index(b: bytes, c: bytes) -> int:
+    return b.index(c)
+
+
+def b_rindex(b: bytes, c: bytes) -> int:
+    return b.rindex(c, 1)
+
+
+def b_count(b: bytes, c: bytes) -> int:
+    return b.count(c) + 100 * b.count(c, 1)
+
+
+def b_starts(b: bytes, c: bytes, i: int) -> int:
+    return b.startswith(c) + 2 * b.endswith(c) + 4 * b.startswith(c, i) + 8 * b.endswith(c, None, i)
+
+
+def b_decode(b: bytes) -> str:
+    return b.decode()
+
+
+def b_decode_ascii(b: bytes) -> str:
+    return b.decode('ascii')
+
+
+def b_decode_latin(b: bytes) -> str:
+    return b.decode('latin-1') + b.decode('UTF_8')
+
+
+def b_join(b: bytes, c: bytes) -> bytes:
+    return b.join([c, b, c]) + b.join((c, b))
+
+
+def b_join_ints(b: bytes, xs: list[int]) -> bytes:
+    return b.join(xs)
+
+
+def b_hex(b: bytes) -> str:
+    digits = b'0123456789abcdef'
+    out = bytearray()
+    for x in b:
+        out.append(digits[x >> 4])
+        out.append(digits[x & 15])
+    return out.decode('ascii')
+
+
+def a_find(a: bytearray, b: bytes) -> int:
+    return a.find(b) * 1000 + a.rfind(b) + a.count(b) * 1000000
+
+
+def a_index(a: bytearray, b: bytes) -> int:
+    return a.index(b, 0, 9)
+
+
+def a_rindex(a: bytearray, b: bytes) -> int:
+    return a.rindex(b)
+
+
+def a_starts(a: bytearray, b: bytes) -> bool:
+    return a.startswith(b) or a.endswith(b)
+
+
+def a_decode(a: bytearray) -> str:
+    return a.decode()
+
+
+def a_append(a: bytearray, i: int) -> bytearray:
+    a.append(65)
+    a.append(i)
+    return a
+
+
+def a_append_bool(a: bytearray, b: bool) -> int:
+    a.append(b)
+    return len(a)
+
+
+def a_extend(a: bytearray, b: bytes) -> bytearray:
+    a.extend(b)
+    a.extend(a[:2])
+    return a
+
+
+def a_extend_itself(a: bytearray) -> bytearray:
+    a.extend(a)
+    return a
+
+
+def a_pop(a: bytearray) -> int:
+    return a.pop()
+
+
+def a_pop_at(a: bytearray, i: int) -> int:
+    return a.pop(i) * 1000 + a.pop(-1)
+
+
+def a_clear(a: bytearray) -> bytearray:
+    a.clear()
+    return a

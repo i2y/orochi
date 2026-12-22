@@ -1,5 +1,5 @@
-# The operations that have the stops StopCRecursion and StopCallCache,
-# called from another module.
+# The operations that count the C recursion (StopCRecursion), and calls of
+# builtin functions, called from another module.
 
 import math
 

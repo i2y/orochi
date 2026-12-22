@@ -9,16 +9,15 @@ import (
 // TestRecursionLimits checks the compiled operations that the interpreter
 // makes through a call that counts the C recursion (a comparison of a bool
 // or of None, PyObject_RichCompare; the builtins and math functions of
-// METH_O, abs and min and max, whose cache hits need room; floor and ceil
-// of an int, which call int.__floor__): at the depth of calls from Go where
-// the interpreter raises RecursionError, compiled code stops, so that the
-// limits are the interpreter's, with its exceptions. Where the interpreter
-// raises in the operation (a comparison, min and max, floor of an int), the
-// compiled code stops at the limit. The cache hits of the other calls (abs,
-// the math functions of a float, log2 of an int) raise no RecursionError at
-// the count of a running frame, and their first calls, at the top of the
-// search, fill the caches as the interpreter's do: their compiled code does
-// not stop (TestColdRecursion checks a first call at the limit).
+// METH_O, abs and min and max; floor and ceil of an int, which call
+// int.__floor__): at the depth of calls from Go where the interpreter raises
+// RecursionError, compiled code stops, so that the limits are the
+// interpreter's, with its exceptions. Where the interpreter raises in the
+// operation (a comparison, min and max, floor of an int), the compiled code
+// stops at the limit. The other calls (abs, the math functions of a float, log2
+// of an int) raise no RecursionError at the count of a running frame, once
+// their inline caches are filled, at the top of the search: their compiled code
+// does not stop (TestColdRecursion checks a first call at the limit).
 func TestRecursionLimits(t *testing.T) {
 	out, c := kernelCompare(t, `
 import sys

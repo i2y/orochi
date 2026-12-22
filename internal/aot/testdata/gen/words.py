@@ -213,3 +213,31 @@ def m_word_counts(s: str) -> dict[str, int]:
 
 def m_translate(s: str) -> str:
     return s.translate({97: 'A', 98: None, 99: 100})
+
+
+def m_starts_any(s: str, t: str, i: int) -> int:
+    return s.startswith((t, 'a')) + 2 * s.endswith((t, 'c', '')) + 4 * s.startswith(('a', 'he'), i) + 8 * s.endswith(('b', t), 0, i)
+
+
+def m_starts_none(s: str, ts: tuple[str, ...]) -> bool:
+    return s.startswith(ts) and s.endswith(ts)
+
+
+def m_join_tuple(s: str, t: str) -> str:
+    return t.join((s, t, s)) + '-'.join(())
+
+
+def m_join_dict(d: dict[str, int], t: str) -> str:
+    return t.join(d)
+
+
+def m_join_set(xs: set[str]) -> str:
+    return ''.join(xs)
+
+
+def m_lines_int(s: str, n: int) -> list[str]:
+    return s.splitlines(n)
+
+
+def m_flags(s: str, b: bool) -> str:
+    return s.zfill(b) + s.center(b) + s.replace('a', 'b', b) + s.expandtabs(b)

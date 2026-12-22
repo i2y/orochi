@@ -62,6 +62,52 @@ const (
 	LoopRaised  = vm.AOTLoopRaised  // the instruction of SetPC raised
 )
 
+// Raised is what a loop returns where the instruction pc raised.
+func Raised(f *Frame, pc int) int {
+	SetPC(f, pc)
+	return LoopRaised
+}
+
+// IsModuleFrame reports whether the names that the code of f loads and stores
+// are those of its globals, as in the code of a module that is imported or run
+// as a script.
+func IsModuleFrame(f *Frame) bool { return vm.AOTIsModuleFrame(f) }
+
+// IsGlobals reports whether v is the dict of the globals of f.
+func IsGlobals(f *Frame, v Value) bool { return vm.AOTIsGlobals(f, v) }
+
+// RangeIterIs reports whether the next item and the number of items left of
+// the iterator v of a range are still those that the code holds.
+func RangeIterIs(v Value, start, length int64) bool {
+	x, _, n, _ := vm.AOTRangeIterFields(v)
+	return x == start && n == length
+}
+
+// ListIterIs, TupleIterIs and StrIterIs report whether the index of the next
+// item of the iterator v is still the one that the code holds.
+func ListIterIs(v Value, index int64) bool {
+	_, i, ok := vm.AOTListIterFields(v)
+	return ok && i == index
+}
+
+// TupleIterIs is ListIterIs for the iterator of a tuple.
+func TupleIterIs(v Value, index int64) bool {
+	_, i, ok := vm.AOTTupleIterFields(v)
+	return ok && i == index
+}
+
+// StrIterIs is ListIterIs for the iterator of a str.
+func StrIterIs(v Value, index int64) bool {
+	_, i, ok := vm.AOTStrIterFields(v)
+	return ok && i == index
+}
+
+// BytesIterIs is ListIterIs for the iterator of a bytes or a bytearray.
+func BytesIterIs(v Value, index int64) bool {
+	_, i, ok := vm.AOTBytesIterFields(v)
+	return ok && i == index
+}
+
 // A hand-written loop. The code of
 //
 //	total = 0

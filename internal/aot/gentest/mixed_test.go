@@ -66,19 +66,21 @@ func addStops(seen map[[3]int]bool, c counts, sites func(i int) [][2]int) siteSt
 
 // TestForcedStops runs the functions of the corpus with code that stops at
 // tests where nothing is wrong. What the interpreter does from there has to
-// give the same results, exceptions and tracebacks. (TestDefs, TestObjects and
-// TestMethods do this for the modules that it leaves out.)
+// give the same results, exceptions and tracebacks. (TestDefs, TestObjects,
+// TestMethods and TestOperators do this for the modules that it leaves out.)
 func TestForcedStops(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	var prog strings.Builder
 	prog.WriteString(diffPrelude + fewer)
 	for i, m := range mods {
-		if m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule || m.Name == gentest.ClosuresModule {
+		if m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule || m.Name == gentest.ClosuresModule || m.Name == gentest.OperatorsModule {
 			continue
 		}
 		fmt.Fprintf(&prog, "import %s as mod\n", m.Name)
 		for _, fn := range reports[i].Accepted() {
-			fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			if fn.QualName == fn.Name {
+				fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			}
 		}
 	}
 	dir := filepath.Join(corpusDirs(t, "geni"), "geni")
@@ -91,6 +93,9 @@ func TestForcedStops(t *testing.T) {
 		c := compareMixed(t, prog.String(), want, n)
 		s := addStops(seen, c, mixed.Sites)
 		t.Logf("one of %d: %s; %d of %d sites have stopped", n, c.total(), s.stopped, s.all)
+		if n == forced[1] {
+			compareUsed(t, c, func() counts { return compareMixed(t, prog.String(), want, n) })
+		}
 	}
 }
 
@@ -106,7 +111,9 @@ func TestForcedProgramStops(t *testing.T) {
 		}
 		fmt.Fprintf(&driver, "mod = sys.modules[%q]\n", m.Names[0])
 		for _, fn := range m.Report.Accepted() {
-			fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			if fn.QualName == fn.Name {
+				fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
+			}
 		}
 	}
 	dir := filepath.Join(programDirs(t, "progi"), "progi")
@@ -119,6 +126,9 @@ func TestForcedProgramStops(t *testing.T) {
 		c := compareProgMixed(t, driver.String(), want, n)
 		s := addStops(seen, c, progmixed.Sites)
 		t.Logf("one of %d: %s; %d of %d sites have stopped", n, c.total(), s.stopped, s.all)
+		if n == forced[1] {
+			compareUsed(t, c, func() counts { return compareProgMixed(t, driver.String(), want, n) })
+		}
 	}
 }
 

@@ -1,7 +1,8 @@
 # The global variables of a module: constants, counters that functions write,
 # and names that other code writes.
 import math
-from math import pi as PI, tau
+import math as m
+from math import floor as down, pi as PI, sqrt, tau
 
 LIMIT = 100
 EPS: float = 1e-6
@@ -136,3 +137,15 @@ def makes(n: int):
         made_c = i
         put(i + 3)
     return x
+
+
+def imported(x: float, n: int):
+    # Functions of math that the module imports by name.
+    s = sqrt(x) + m.cos(x)
+    for i in range(n % 4):
+        s += sqrt(x + i) * down(s)
+    return s
+
+
+def imported_floor(x: float):
+    return down(x)

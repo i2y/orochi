@@ -97,6 +97,8 @@ type opInfo struct {
 	// before the instruction, since Python code that runs in it can look at
 	// them (generic, the call of a compiled function).
 	Flushes bool
+	// NewNames is set when the instruction can add a name to the module.
+	NewNames bool
 
 	// Call is the target of a call whose callee is known, and Global the
 	// resolution of a global name.
@@ -128,6 +130,8 @@ type state struct {
 	// is typed code throughout although a rule compiles it: a register that
 	// it reads has not one type, or what not says.
 	refusal, mixed *rejection
+	// expected is set where in has what is expected (rules_any.go).
+	expected bool
 }
 
 // refuse returns what a rule returns that does not compile the instruction,
@@ -292,16 +296,19 @@ func init() {
 		// The rules of the features come first, a line for each. A rule here
 		// goes before the ones below it: it can compile an instruction that
 		// they compile otherwise.
-		ordRules,    // ord.go
-		callRules,   // infer_call.go
-		attrRules,   // infer_attr.go
-		objectRules, // infer_object.go
-		bytesRules,  // rules_bytes.go
-		strRules,    // rules_str.go
-		cellRules,   // infer_cells.go
+		ordRules,      // ord.go
+		callRules,     // infer_call.go
+		attrRules,     // infer_attr.go
+		objectRules,   // infer_object.go
+		operatorRules, // infer_operator.go
+		bytesRules,    // rules_bytes.go
+		strRules,      // rules_str.go
+		cellRules,     // infer_cells.go
 		// The operations and the methods of lists, tuples, dicts and sets.
 		methodRules,    // methods.go
 		containerRules, // infer_cont.go
+		// The operations on any object where a number is expected.
+		anyRules, // rules_any.go
 		// The operations on numbers, iteration, and calls.
 		coreRules, // rules_core.go
 		// The global variables, whose names the rules before do not know.
@@ -318,6 +325,14 @@ func init() {
 // apply returns the form of the instruction at pc, given the state in before
 // it: what the first rule that compiles it says, or else its generic form.
 func (a *analysis) apply(pc int, in []aval) form {
+	f := a.applyRules(pc, in)
+	if a.loop != nil {
+		a.loop.adapt(a, pc, in, &f)
+	}
+	return f
+}
+
+func (a *analysis) applyRules(pc int, in []aval) form {
 	ins := a.co.Instrs[pc]
 	st := &state{a: a, pc: pc, in: in}
 	unsupported := a.checkOp(pc)

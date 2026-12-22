@@ -75,6 +75,11 @@ const (
 	// the object.
 	MemberStatic = vm.AOTMemberStatic
 	MemberClass  = vm.AOTMemberClass
+	// MemberOperator: the same for the special method Name of an operator whose
+	// operand the object is, and MemberReflected for that of the right operand
+	// after an object of a builtin type.
+	MemberOperator  = vm.AOTMemberOperator
+	MemberReflected = vm.AOTMemberReflected
 	// MemberGetter: which of Funcs is the getter of the property Name.
 	MemberGetter = vm.AOTMemberGetter
 	// MemberSuper: which of Funcs super().Name(...) calls in the method In
@@ -182,3 +187,37 @@ func NewInit(ts *Thread, s *NewSite) *Function { return vm.AOTNewInit(ts, s) }
 // the new object obj, returned r: obj, or the zero Value with the exception of
 // __init__ or the TypeError for an r that is not None.
 func InitResult(ts *Thread, obj, r Value) Value { return vm.AOTInitResult(ts, obj, r) }
+
+// Operators of instances. Code calls the method of a + b, -a or a == b, which a
+// view found (MemberOperator), as it calls another method, where PlainRight and
+// MayOperate allow it. A frameless method never returns NotImplemented, it stops
+// before the return. For a method with a frame, and where a frameless one has
+// stopped, code with a frame writes
+//
+//	aotrt.EnterOperator(ts, aotrt.OpAdd)
+//	r = aotrt.OperatorResult(ts, aotrt.OpAdd, a, b, body(ts, callee, a, b))
+//
+// and frameless code tells the record of the call (Rec.Operator).
+
+// PlainRight reports whether the method of the left operand a goes first: the
+// class of b is no subclass of that of a.
+func PlainRight(a, b Value) bool { return vm.AOTPlainRight(a, b) }
+
+// MayOperate reports whether code with room for room calls (Room for code with a
+// frame) can call the method of an operator, for which the interpreter counts the
+// C recursion as well.
+func MayOperate(ts *Thread, room int) bool { return vm.AOTMayOperate(ts, room) }
+
+// EnterOperator counts the C recursion that the interpreter counts before the
+// method of the operator op runs.
+func EnterOperator(ts *Thread, op Op) { vm.AOTEnterOperator(ts, op) }
+
+// OperatorResult ends EnterOperator, and returns the result of the operator op of
+// a and b, whose method returned r: r itself, or, when that is NotImplemented,
+// what the interpreter does then. It is NULL when an exception is set.
+func OperatorResult(ts *Thread, op Op, a, b, r Value) Value {
+	return vm.AOTOperatorResult(ts, op, a, b, r)
+}
+
+// IsNotImplemented reports whether v is NotImplemented.
+func IsNotImplemented(v Value) bool { return vm.AOTIsNotImplemented(v) }

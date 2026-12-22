@@ -11,7 +11,7 @@ import back
 import cyc_a
 import geom
 import geom2
-import kern
+import kern, names
 import rejects
 import twin_a
 import twin_b

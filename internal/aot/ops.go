@@ -13,6 +13,10 @@ type OpInfo struct {
 	Types string
 }
 
+// orOperator is said of the operations that call a special method when an operand
+// is an instance of a class of the program (infer_operator.go).
+const orOperator = "; an instance: a call of its special method, or of the reflected one after a builtin value (StopMethod, StopOperator)"
+
 // AcceptedOps is the table of the operations of the supported set, each
 // with the construct that orochi's compiler makes it of (the tests compile
 // one function per row and find the operation in its Disassemble). An
@@ -26,6 +30,11 @@ type OpInfo struct {
 // int operand of an arithmetic operation may also be a bool (True + 1 is
 // the int 2), and "with a float" means that either operand is a float and
 // the other an int, a bool or a float.
+//
+// Where an int or a float is expected, the operand can also be a value of which
+// nothing is known, an "object", or one that may be None: the code tests it
+// (StopOperand, rules_any.go). An operation of an object with a float gives a
+// float, one with an int or another object gives an object.
 var AcceptedOps = []OpInfo{
 	{bytecode.OpNop, "the function's entry (RESUME), a line without code", "-"},
 	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
@@ -44,22 +53,22 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpDeleteDeref, "del a with nonlocal a", "stop if unbound (StopCell)"},
 	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
 	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
-	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float"},
+	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float, object -> object (StopOperand)" + orOperator},
 	{bytecode.OpIntrinsic1, "+x (INTRINSIC_UNARY_POSITIVE only)", "int -> int, bool -> int, float -> float"},
-	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)"},
-	{bytecode.OpNot, "not x", "int, float, bool, None, str, a container -> bool"},
-	{bytecode.OpAdd, "a + b", "int, int -> int; with a float -> float; str, str -> str (StopStr); two lists or two tuples (StopContainer)"},
-	{bytecode.OpSubtract, "a - b", "int, int -> int; with a float -> float"},
-	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float; str, int or int, str -> str (StopStr); a list or a tuple and an int (StopContainer)"},
-	{bytecode.OpTrueDivide, "a / b", "int, int -> float (correctly rounded, StopWideDivide); with a float -> float"},
-	{bytecode.OpFloorDivide, "a // b", "int, int -> int; with a float -> float"},
-	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float; str, one of int, float, bool, None and str -> str (StopStr)"},
+	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)" + orOperator},
+	{bytecode.OpNot, "not x", "int, float, bool, None, str, a container, object (StopOperand) -> bool"},
+	{bytecode.OpAdd, "a + b", "int, int -> int; with a float -> float; object, int -> object (StopOperand); str, str -> str (StopStr), of which one can be any object (StopOperand); two lists or two tuples (StopContainer)" + orOperator},
+	{bytecode.OpSubtract, "a - b", "int, int -> int; with a float -> float" + orOperator},
+	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float; str, int or int, str -> str (StopStr); a list or a tuple and an int (StopContainer)" + orOperator},
+	{bytecode.OpTrueDivide, "a / b", "int, int -> float (correctly rounded, StopWideDivide); with a float -> float" + orOperator},
+	{bytecode.OpFloorDivide, "a // b", "int, int -> int; with a float -> float" + orOperator},
+	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float; str, one of int, float, bool, None and str -> str (StopStr)" + orOperator},
 	{bytecode.OpPower, "a ** b", "int, int -> int; with a float -> float"},
-	{bytecode.OpLshift, "a << b", "int, int -> int"},
-	{bytecode.OpRshift, "a >> b", "int, int -> int"},
-	{bytecode.OpAnd, "a & b", "bool, bool -> bool; int, int -> int"},
-	{bytecode.OpOr, "a | b", "bool, bool -> bool; int, int -> int"},
-	{bytecode.OpXor, "a ^ b", "bool, bool -> bool; int, int -> int"},
+	{bytecode.OpLshift, "a << b", "int, int -> int" + orOperator},
+	{bytecode.OpRshift, "a >> b", "int, int -> int" + orOperator},
+	{bytecode.OpAnd, "a & b", "bool, bool -> bool; int, int -> int" + orOperator},
+	{bytecode.OpOr, "a | b", "bool, bool -> bool; int, int -> int" + orOperator},
+	{bytecode.OpXor, "a ^ b", "bool, bool -> bool; int, int -> int" + orOperator},
 	{bytecode.OpInplaceAdd, "a += b", "as Add; a list and a tuple too"},
 	{bytecode.OpInplaceSubtract, "a -= b", "as Subtract"},
 	{bytecode.OpInplaceMultiply, "a *= b", "as Multiply; a list in place"},
@@ -72,35 +81,35 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpInplaceAnd, "a &= b", "as And"},
 	{bytecode.OpInplaceOr, "a |= b", "as Or"},
 	{bytecode.OpInplaceXor, "a ^= b", "as Xor"},
-	{bytecode.OpLt, "a < b, chained too", "int, float, bool -> bool (an int and a float compare exactly); str, str; two lists or two tuples (StopContainer)"},
-	{bytecode.OpLe, "a <= b", "as Lt"},
-	{bytecode.OpGt, "a > b", "as Lt"},
-	{bytecode.OpGe, "a >= b", "as Lt"},
-	{bytecode.OpEq, "a == b", "int, float, bool, None -> bool (as Lt; None equals only None); str and any of these, a list or a tuple -> bool; of a list or a tuple as of two lists"},
-	{bytecode.OpNe, "a != b", "as Eq"},
+	{bytecode.OpLt, "a < b, chained too", "int, float, bool -> bool (an int and a float compare exactly); str, str; an object with any of these (StopOperand); two lists or two tuples (StopContainer)" + orOperator},
+	{bytecode.OpLe, "a <= b", "as Lt" + orOperator},
+	{bytecode.OpGt, "a > b", "as Lt" + orOperator},
+	{bytecode.OpGe, "a >= b", "as Lt" + orOperator},
+	{bytecode.OpEq, "a == b", "int, float, bool, None -> bool (as Lt; None equals only None); str and any of these, a list or a tuple -> bool; of a list or a tuple as of two lists" + orOperator},
+	{bytecode.OpNe, "a != b", "as Eq" + orOperator},
 	{bytecode.OpIs, "a is b", "None with any data type, two bools or two strs -> bool"},
 	{bytecode.OpIsNot, "a is not b", "None with any data type, two bools or two strs -> bool"},
 	{bytecode.OpJump, "if/else, break, continue, the end of a loop", "-"},
 	{bytecode.OpJumpBackward, "the end of a loop body, continue", "stop on the eval breaker"},
-	{bytecode.OpJumpIfTrue, "if, while, and, or, chained comparisons", "int, float, bool, None, str, a container"},
-	{bytecode.OpJumpIfFalse, "if, while, and, or, chained comparisons", "int, float, bool, None, str, a container"},
+	{bytecode.OpJumpIfTrue, "if, while, and, or, chained comparisons", "int, float, bool, None, str, a container, object (StopOperand); T | None is T where x is true (StopOperand)"},
+	{bytecode.OpJumpIfFalse, "if, while, and, or, chained comparisons", "int, float, bool, None, str, a container, object (StopOperand); T | None is T where x is true (StopOperand)"},
 	{bytecode.OpJumpIfNone, "if x is not None: (over the body when x is None)", "any data type; T | None is T where x is not None (StopOperand)"},
 	{bytecode.OpJumpIfNotNone, "if x is None: (over the body when x is not None)", "any data type; T | None is T where x is not None (StopOperand)"},
 	{bytecode.OpGetIter, "for ... in range(...), for ... in a list or a tuple", "range -> range iterator (StopLongRange); list[T] -> list iterator; tuple[T, ...] -> tuple iterator; str -> str iterator"},
 	{bytecode.OpForIter, "for ... in range(...), for ... in a list or a tuple", "range iterator -> int; list or tuple iterator -> T (StopItemType), the live length read at each item; str iterator -> str"},
-	{bytecode.OpGetItem, "xs[i], xs[1:], xs[i:j:k], d[k]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType), a slice -> list or tuple (StopContainer); str, int or a slice -> str (StopIndex, StopStr); bytes or bytearray, int -> int (StopIndex), a slice -> the same type (StopStr); dict[K, T], K -> T (StopKey, StopItemType)"},
-	{bytecode.OpStoreItem, "xs[i] = x, xs[1:] = ys, d[k] = x", "list, int, any data type (StopIndex); list, a constant slice, a list or a tuple (StopContainer); dict, K, any data type (StopKey); bytearray, int, int (StopIndex)"},
+	{bytecode.OpGetItem, "xs[i], xs[1:], xs[i:j:k], d[k]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType), a slice -> list or tuple (StopContainer); str, int or a slice -> str (StopIndex, StopStr); bytes or bytearray, int -> int (StopIndex), a slice -> the same type (StopStr); dict[K, T], K -> T (StopKey, StopItemType); any object with any data type -> any object (StopOperand)"},
+	{bytecode.OpStoreItem, "xs[i] = x, xs[1:] = ys, d[k] = x", "list, int, any data type (StopIndex); list, a constant slice, a list or a tuple (StopContainer); dict, K, any data type (StopKey); bytearray, int, int (StopIndex); any object, any data type, any data type (StopOperand)"},
 	{bytecode.OpDeleteItem, "del xs[i], del d[k]", "list, int (StopIndex); list, a constant slice (StopContainer); dict, K (StopKey)"},
 	{bytecode.OpBinarySlice, "xs[i:j]", "list or tuple, ints or None -> list or tuple (StopContainer); str, ints or None -> str; bytes or bytearray -> the same type (StopStr)"},
 	{bytecode.OpBuildSlice, "xs[i:j:k], del xs[-1:]", "ints or None -> slice, for a subscript of a list, a tuple, a str, a bytes or a bytearray; without a step for an assignment and a deletion too"},
 	{bytecode.OpStoreSlice, "xs[i:j] = ys", "list, ints or None, a list or a tuple (StopContainer)"},
-	{bytecode.OpIn, "a in b, x in xs", "str, str; any data type in a list or a tuple (StopContainer), K in a dict or a set (StopKey); bytes, bytearray or int (StopStr) in a bytes or a bytearray -> bool"},
+	{bytecode.OpIn, "a in b, x in xs", "str or any object (StopOperand), str; any data type in a list or a tuple (StopContainer), K in a dict or a set (StopKey); bytes, bytearray or int (StopStr) in a bytes or a bytearray -> bool; any data type in any object -> bool (StopOperand)"},
 	{bytecode.OpNotIn, "x not in xs", "as In"},
 	{bytecode.OpFormatSimple, "f'{x}'", "int, float, bool, None, str -> str"},
 	{bytecode.OpFormatWithSpec, "f'{x:.2f}'", "int, float, bool, None or str, and the format -> str (StopStr)"},
 	{bytecode.OpConvertValue, "f'{x!r}'", "int, float, bool, None, str -> str"},
 	{bytecode.OpBuildString, "f'{x}, {y}'", "strs -> str (StopStr)"},
-	{bytecode.OpUnpackSequence, "a, b = xs", "list[T] or tuple[T, ...] -> T in each target (StopUnpackLength, StopItemType)"},
+	{bytecode.OpUnpackSequence, "a, b = xs", "list[T] or tuple[T, ...] -> T in each target (StopUnpackLength, StopItemType); any object -> any object in each target (StopOperand)"},
 	{bytecode.OpBuildTuple, "(a, b), a, b", "any data types -> tuple[T, U]"},
 	{bytecode.OpBuildList, "[a, b]", "any data types -> list[T], T of the items and of what the code stores later"},
 	{bytecode.OpBuildMap, "{}, {a: b}", "any data types, no list, dict or set as a key -> dict[K, T] (StopKey)"},
@@ -215,7 +224,7 @@ var mathFuncs = func() map[string]*MathFunc {
 //	chr(i)       int, bool -> str (StopBuiltinError)
 //	ord(c)       str -> int (StopBuiltinError)
 //	bytes(x)     int, bytes, bytearray, list, tuple -> bytes (StopStr);
-//	             bytearray(x) too
+//	             bytearray(x) too, and both without an argument
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
 //	super()      without arguments, only for super().method(...)
 var Builtins = []string{"abs", "ascii", "bool", "bytearray", "bytes", "chr", "float", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}

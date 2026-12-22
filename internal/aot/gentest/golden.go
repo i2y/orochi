@@ -10,9 +10,10 @@
 // In these two packages every function has a frame of the interpreter
 // (aot.GenOptions.Framed). The packages mixed and progmixed are the same
 // corpora with few frames (FramelessLoops), and can be made to stop at any test
-// (aot.GenOptions.ForceStops).
+// (aot.GenOptions.ForceStops); in looped and proglooped the interpreter enters
+// only the loops.
 //
-// The generated Go is not in the repository: the four packages have a stub in
+// The generated Go is not in the repository: these packages have a stub in
 // its place (Packages). TestMain generates the Go into a temporary directory
 // and runs the tests in a binary built with it; go test ./internal/aot/gentest
 // -args -generated=DIR leaves it in DIR to read.
@@ -21,7 +22,8 @@
 // program from a directory prog), whose code objects bind to the Go, from a
 // directory mix (progm), whose code objects bind to that of the other two
 // packages, and from a directory geni (progi), whose code objects do not
-// bind, and compare what these print.
+// bind, and compare what these print. Every program that runs with mix also runs
+// with loop (progl), for the packages looped and proglooped.
 package gentest
 
 import (
@@ -60,6 +62,11 @@ const (
 	// progcompiled.
 	ProgramMixedDir = "progm"
 
+	// LoopedDir and ProgramLoopedDir are to the packages looped and
+	// proglooped as MixedDir and ProgramMixedDir are to mixed and progmixed.
+	LoopedDir        = "loop"
+	ProgramLoopedDir = "progl"
+
 	// RandomModule is the module of the seeded random corpus, which may
 	// have rejected functions; the hand-written corpus is accepted in full.
 	RandomModule = "rand"
@@ -86,6 +93,10 @@ const (
 	// ClosuresModule is the module of the functions in functions that share
 	// variables, for TestClosures.
 	ClosuresModule = "closures"
+
+	// OperatorsModule is the module of the operators of instances, for
+	// TestOperators.
+	OperatorsModule = "opers"
 
 	// SitesModule is the module of the functions whose parameters have the
 	// types of the calls in the module, which TestCallSites calls with others.
@@ -175,35 +186,48 @@ func Golden(root, lib string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aot.Generate(prog, aot.GenOptions{Package: "compiled", Counters: true, Framed: true})
+	return aot.Generate(prog, aot.GenOptions{Package: "compiled", Counters: true, Framed: true, NoLoops: true})
 }
 
 // Mixed returns the generated Go of the corpus in root with few frames: package
 // mixed, whose functions have the paths mix/<module>.py.
 func Mixed(root, lib string) ([]byte, error) {
+	return corpusIn(MixedDir, root, lib, aot.GenOptions{Package: "mixed", Counters: true, ForceStops: true})
+}
+
+// Looped returns the generated Go of the corpus in root in which the
+// interpreter runs all code but the loops: package looped, whose functions have
+// the paths loop/<module>.py.
+func Looped(root, lib string) ([]byte, error) {
+	return corpusIn(LoopedDir, root, lib, aot.GenOptions{Package: "looped", Counters: true, ForceStops: true, AllLoops: true, OnlyLoops: true})
+}
+
+func corpusIn(dir, root, lib string, opts aot.GenOptions) ([]byte, error) {
 	mods, err := Corpus(root)
 	if err != nil {
 		return nil, err
 	}
 	for i := range mods {
-		mods[i].Path = MixedDir + "/" + mods[i].Name + ".py"
+		mods[i].Path = dir + "/" + mods[i].Name + ".py"
 	}
 	prog, err := Program(mods, lib)
 	if err != nil {
 		return nil, err
 	}
-	framelessLoops(prog)
-	return aot.Generate(prog, aot.GenOptions{Package: "mixed", Counters: true, ForceStops: true})
+	if !opts.OnlyLoops {
+		framelessLoops(prog)
+	}
+	return aot.Generate(prog, opts)
 }
 
 // FramelessLoops chooses the forms of the functions of the packages mixed and
 // progmixed, given the reports of their modules by name: a function with a loop
-// needs no frame (aot.FramelessLoops), but for those of the modules calls and
-// __main__, whose frames call frameless code.
+// needs no frame (aot.FramelessLoops), but for those of the modules calls, names
+// and __main__, whose frames call frameless code.
 func FramelessLoops(reports map[string]*aot.Report) {
 	var taken []*aot.Report
 	for name, r := range reports {
-		if name != "calls" && name != "__main__" {
+		if name != "calls" && name != "names" && name != "__main__" {
 			taken = append(taken, r)
 		}
 	}
@@ -308,21 +332,32 @@ func ProgramGolden(root, lib string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aot.Generate(gen, aot.GenOptions{Package: "progcompiled", Counters: true, Framed: true})
+	return aot.Generate(gen, aot.GenOptions{Package: "progcompiled", Counters: true, Framed: true, NoLoops: true})
 }
 
 // ProgramMixed returns the generated Go of the program corpus in root with few
 // frames: package progmixed.
 func ProgramMixed(root, lib string) ([]byte, error) {
+	return programIn(ProgramMixedDir, root, lib, aot.GenOptions{Package: "progmixed", Counters: true, ForceStops: true})
+}
+
+// ProgramLooped is to ProgramMixed what Looped is to Mixed: package proglooped.
+func ProgramLooped(root, lib string) ([]byte, error) {
+	return programIn(ProgramLoopedDir, root, lib, aot.GenOptions{Package: "proglooped", Counters: true, ForceStops: true, AllLoops: true, OnlyLoops: true})
+}
+
+func programIn(dir, root, lib string, opts aot.GenOptions) ([]byte, error) {
 	_, gen, err := TheProgram(root, lib)
 	if err != nil {
 		return nil, err
 	}
 	for i := range gen {
-		gen[i].Path = ProgramMixedDir + strings.TrimPrefix(gen[i].Path, ProgramDir)
+		gen[i].Path = dir + strings.TrimPrefix(gen[i].Path, ProgramDir)
 	}
-	framelessLoops(gen)
-	return aot.Generate(gen, aot.GenOptions{Package: "progmixed", Counters: true, ForceStops: true})
+	if !opts.OnlyLoops {
+		framelessLoops(gen)
+	}
+	return aot.Generate(gen, opts)
 }
 
 // newThreadState starts an interpreter for the compiler: isolated, with the

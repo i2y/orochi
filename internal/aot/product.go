@@ -51,7 +51,7 @@ func (f *Function) framelessCode() bool {
 			return false
 		}
 	}
-	_, err := f.statics()
+	_, err := f.statics(nil)
 	return err == nil
 }
 
@@ -96,7 +96,8 @@ func (f *Function) callsFramed() bool {
 // A static is an object that a register holds and that a name says: a global
 // of the module, or the attribute attr of one that is a module or a class; or it
 // is the constant konst-1 of the code. Code whose closure was checked needs no
-// variable for it.
+// variable for it, as long as no Python code runs that could change what the
+// name says.
 type static struct {
 	global *Global
 	attr   string
@@ -121,19 +122,27 @@ func (s static) fn() *Function {
 }
 
 // statics returns the statics that the registers hold before each instruction
-// that the code reaches. The error says which live register holds an object
-// that has not one name on all paths.
-func (f *Function) statics() ([]map[int32]static, error) {
+// that the code reaches. after, when it is not nil, changes those after the
+// instruction pc. The error says which live register holds an object that has
+// not one name on all paths.
+func (f *Function) statics(after func(pc int, out map[int32]static)) ([]map[int32]static, error) {
 	n := len(f.Code.Instrs)
 	in := make([]map[int32]static, n)
 	if n == 0 {
 		return in, nil
 	}
-	in[0] = map[int32]static{}
-	for work := []int{0}; len(work) > 0; {
+	start := 0
+	if f.loop != nil {
+		start = f.loop.Header
+	}
+	in[start] = map[int32]static{}
+	for work := []int{start}; len(work) > 0; {
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
 		out := f.staticsAfter(pc, in[pc])
+		if after != nil {
+			after(pc, out)
+		}
 		for _, s := range f.successors(pc) {
 			if s < 0 || s >= n {
 				return in, fmt.Errorf("instruction %d goes to %d, outside the code", pc, s)
@@ -205,7 +214,7 @@ func (f *Function) staticsAfter(pc int, in map[int32]static) map[int32]static {
 	}
 	switch ins.Op {
 	case bytecode.OpLoadGlobal:
-		if ti.Global != nil {
+		if ti.Global != nil && !ti.Global.interpreted() {
 			out[ins.A] = static{global: ti.Global}
 		}
 	case bytecode.OpLoadMethod:
@@ -238,4 +247,66 @@ func (f *Function) successors(pc int) []int {
 		out = append(out, target)
 	}
 	return out
+}
+
+// What an instruction of compiled code saves or costs (negative) against the
+// interpreter, in nanoseconds, as measured. One in its generic form costs more
+// than in the interpreter, since the registers are written to the frame and
+// taken out of it again.
+const (
+	savedMove    = 3   // of a register, a constant or a name that is known
+	savedTyped   = 10  // arithmetic, a comparison, an item, an attribute, a jump
+	savedCall    = 40  // of a compiled function
+	savedGeneric = -5  // any instruction in its generic form
+	savedAnyCall = -20 // a call in its generic form
+	savedLeave   = -80 // the interpreter goes on, and enters the loop again
+	leastSaved   = 20  // in a turn, below which the code is not worth its size
+	loopTurns    = 10  // the turns that a loop is taken to have
+)
+
+// saves returns what a turn of the loop saves against the interpreter. Each
+// loop inside it counts with loopTurns of its own turns.
+func (l *Loop) saves() int {
+	f, sum := l.Func, 0
+	own, _ := loopBody(f.Code, l.Header, l.Back)
+	inner := map[int][]int{} // the jumps back to each header
+	for pc, in := range f.Code.Instrs {
+		if h := int(in.A); in.Op == bytecode.OpJumpBackward && own[pc] && h != l.Header {
+			inner[h] = append(inner[h], pc)
+		}
+	}
+	times := make([]int, len(f.Instrs))
+	for pc := range times {
+		times[pc] = 1
+	}
+	for h, back := range inner {
+		body, _ := loopBody(f.Code, h, back)
+		for pc, ok := range body {
+			if ok {
+				times[pc] = min(times[pc]*loopTurns, loopTurns*loopTurns*loopTurns)
+			}
+		}
+	}
+	for pc := range f.Instrs {
+		ti := &f.Instrs[pc]
+		if !ti.Reachable || !own[pc] {
+			continue
+		}
+		saved := savedTyped
+		switch op := f.Code.Instrs[pc].Op; {
+		case ti.info.Class == opLeave:
+			saved = savedLeave
+		case ti.info.Class == opGeneric && ti.rule == nil:
+			saved = savedGeneric
+			if op == bytecode.OpCall || op == bytecode.OpCallKw || op == bytecode.OpCallEx {
+				saved = savedAnyCall
+			}
+		case ti.info.Call != nil:
+			saved = savedCall
+		case op == bytecode.OpMove || op == bytecode.OpLoadConst || op == bytecode.OpLoadInt || op == bytecode.OpLoadGlobal || op == bytecode.OpLoadNull || op == bytecode.OpJump:
+			saved = savedMove
+		}
+		sum += saved * times[pc]
+	}
+	return sum
 }
