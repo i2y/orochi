@@ -482,6 +482,49 @@ class T:
         return False
 print(f("a", 1), f(None, None), f("", []), f("", T()))
 `,
+	// Items of arrays, and stores of values that they take and refuse.
+	"arrays": `
+from array import array
+class Row(array):
+    def __getitem__(self, i):
+        return "row"
+    def __setitem__(self, i, v):
+        print("set", i, v)
+def fill(a, xs, n):
+    for i in range(n):
+        a[i % len(a)] = xs[i % len(xs)]
+        a[-1] = a[i % len(a)]
+    return a
+def total(a, n):
+    t = 0
+    for i in range(n):
+        t += a[i % len(a)] * 2
+    return t
+def step(a, i, v):
+    x = a[i]
+    a[i] = v
+    return x, a[i]
+for code in "bBhHiIlLqQfd":
+    a = array(code, range(1, 9))
+    print(fill(a, [3, 4, 5], 30), total(a, 30))
+    for v in [7, True, 1.5, 200, 2**31, -2**31 - 1, 2**63, "x", None]:
+        for i in [0, -8, 8, -9, 2**70]:
+            try:
+                print(step(a, i, v), end=" ")
+            except (TypeError, OverflowError, IndexError) as e:
+                print(type(e).__name__, e, end=" ")
+    print(a)
+u = array("w", "text")
+print(step(u, 1, "a"), step(u, -1, "b"), u)
+print(step(Row("d", [1, 2]), 0, 5.5))
+empty = array("d")
+try:
+    print(step(empty, 0, 1.0))
+except IndexError as e:
+    print(e)
+view = memoryview(array("d", [1.0, 2.0]))
+print(step(view.obj, 1, float("nan")), view[1])
+`,
 	// Loops that end in their first turn, whose variables nothing reads.
 	"unread": `
 def first(n: int) -> int:

@@ -399,8 +399,8 @@ func AOTAsDict(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &P
 // AOTAsSet returns v and whether v is an exact set.
 func AOTAsSet(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PySet_Type }
 
-// AOTQuickItem is o[k] of an exact list, tuple or str with an int as the index,
-// and of an exact dict.
+// AOTQuickItem is o[k] of an exact list, tuple, str or array with an int as the
+// index, and of an exact dict.
 func AOTQuickItem(ts *ThreadState, o, k Value) (Value, bool) {
 	if o.O == nil {
 		return NULL, false
@@ -420,12 +420,64 @@ func AOTQuickItem(ts *ThreadState, o, k Value) (Value, bool) {
 		return AOTTupleItem(o, int64(k.N))
 	case &PyUnicode_Type:
 		return AOTStrItem(ts, o, int64(k.N))
+	case &Arraytype:
+		if i, ok := aotArrayIndex(o, k); ok {
+			v := getarrayitem(ts, o, i)
+			return v, !v.IsNULL()
+		}
 	}
 	return NULL, false
 }
 
-// AOTQuickStore is o[k] = v of an exact list with an int as the index, and of
-// an exact dict.
+// aotArrayIndex returns the index of the item of the array o that the int k
+// is the subscript of; ok is false when it has none.
+func aotArrayIndex(o, k Value) (i int, ok bool) {
+	n := int64(cast[arrayobject](o.O).ob_size)
+	x := int64(k.N)
+	if x < 0 {
+		x += n
+	}
+	return int(x), x >= 0 && x < n
+}
+
+// aotArrayStore is the array o[k] = v for an item that is a C double or an int,
+// and a value that fits.
+func aotArrayStore(o, k, v Value) bool {
+	i, ok := aotArrayIndex(o, k)
+	if !ok {
+		return false
+	}
+	a := cast[arrayobject](o.O)
+	if f, ok := AOTAsFloat(v); ok {
+		if a.ob_descr.typecode != "d" {
+			return false
+		}
+		array_items[float64](a.ob_item)[i] = f
+		return true
+	}
+	if v.O != smallIntObject {
+		return false
+	}
+	x := int64(v.N)
+	switch a.ob_descr.typecode {
+	case "i":
+		if x != int64(int32(x)) {
+			return false
+		}
+		array_items[int32](a.ob_item)[i] = int32(x)
+	case "l", "q":
+		if a.ob_descr.itemsize != 8 {
+			return false // the long of Windows
+		}
+		array_items[int64](a.ob_item)[i] = x
+	default:
+		return false
+	}
+	return true
+}
+
+// AOTQuickStore is o[k] = v of an exact list or array with an int as the index,
+// and of an exact dict.
 func AOTQuickStore(ts *ThreadState, o, k, v Value) bool {
 	switch {
 	case o.O == nil:
@@ -433,6 +485,8 @@ func AOTQuickStore(ts *ThreadState, o, k, v Value) bool {
 		return AOTDictStore(ts, o, k, v)
 	case o.O.ObType == &PyList_Type && k.O == smallIntObject:
 		return AOTListSetItem(o, int64(k.N), v)
+	case o.O.ObType == &Arraytype && k.O == smallIntObject:
+		return aotArrayStore(o, k, v)
 	}
 	return false
 }
