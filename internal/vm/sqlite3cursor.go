@@ -1096,7 +1096,13 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			if PyErr_Occurred(ts) != nil {
 				sqlitePrintOrClearCallbackError(ts, state)
 			}
-			sqliteSetErrorFromCall(ts, state, tls, db, rc)
+			if self.statement.st == 0 {
+				// The step of a NULL statement (SQL of only spaces and
+				// comments) fails without an error of db: no exception.
+				sqliteSetErrorFromDB(ts, state, tls, db)
+			} else {
+				sqliteSetErrorFromCall(ts, state, tls, db, rc)
+			}
 			return retErr()
 		}
 		if sqliteBuildRowCastMap(ts, self) != 0 {

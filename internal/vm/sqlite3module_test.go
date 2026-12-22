@@ -1094,3 +1094,29 @@ con.commit()
 print(con.execute('pragma incremental_vacuum(3)').fetchall())
 `)
 }
+
+// TestSQLiteEmptyStatementSameAsCPython checks SQL text without a statement:
+// execute() returns the cursor, and raises the error of an earlier call that
+// the database still has.
+func TestSQLiteEmptyStatementSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3
+c = sqlite3.connect(':memory:')
+def t(what, f, *a):
+    try:
+        cur = f(*a)
+        print(what, a, cur.fetchall(), cur.description, cur.rowcount, cur.lastrowid)
+    except Exception as e:
+        print(what, a, type(e).__name__, e)
+for q in '', ' ', '--', '-- comment', '/* c */', ';', '\0':
+    t('execute', c.execute, q)
+    t('executemany', c.executemany, q, [()])
+    t('executescript', c.executescript, q)
+    t('parameters', c.execute, q, (1,))
+t('error', c.execute, 'select * from missing')
+t('after it', c.execute, '')
+t('again', c.execute, '')
+c.close()
+t('closed', c.execute, '')
+`)
+}
