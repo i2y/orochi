@@ -16,14 +16,16 @@ func TestURLPrograms(t *testing.T) {
 // copies it, so that a run out of memory ends without much garbage.
 func TestURLMemoryLimit(t *testing.T) {
 	const limit = 200 << 20
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
 	goLimit := debug.SetMemoryLimit(-1)
-	prev := orochi.SetMemoryLimit(limit)
+	// What the tests before this one left in use counts for the process.
+	prev := orochi.SetMemoryLimit(limit + int64(before.Sys-before.HeapIdle))
 	defer func() {
 		orochi.SetMemoryLimit(prev)
 		debug.SetMemoryLimit(goLimit)
 	}()
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
 	runChecks(t, `
 n = 10_000_000
 for schema, url in [
