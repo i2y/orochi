@@ -532,7 +532,7 @@ func init() {
 		Path:        "gen/aotmod.py",
 		Qualname:    "floop",
 		Firstlineno: 8,
-		Hash:        [32]byte{0x6b, 0x1a, 0x9a, 0xfc, 0xd2, 0x5e, 0xf9, 0x52, 0x2e, 0xe9, 0x7d, 0x08, 0x33, 0xe1, 0xc6, 0x65, 0x51, 0xc1, 0xf3, 0x88, 0xfa, 0x68, 0xa3, 0x10, 0xdb, 0xa5, 0xbd, 0x2b, 0x59, 0x6c, 0xb8, 0x07},
+		Hash:        [32]byte{0xce, 0x02, 0xba, 0xe4, 0x9c, 0x91, 0x8d, 0xfc, 0x0a, 0xbd, 0x82, 0x20, 0x48, 0xb8, 0x62, 0x2b, 0x19, 0x2c, 0x9f, 0x26, 0x08, 0x12, 0xd1, 0x5c, 0x2e, 0xbf, 0x00, 0xc7, 0x18, 0xad, 0x36, 0xbc},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_aotmod_Sfloop,
 	}
@@ -757,7 +757,7 @@ func init() {
 		Path:        "gen/blt.py",
 		Qualname:    "range_sum",
 		Firstlineno: 77,
-		Hash:        [32]byte{0xb3, 0x62, 0x77, 0x6e, 0x46, 0xf4, 0xbf, 0xb1, 0xf0, 0x1a, 0x40, 0xd0, 0x69, 0xac, 0x09, 0xd4, 0x72, 0xc9, 0x2b, 0xa4, 0xd4, 0xb1, 0xa6, 0x5c, 0x5b, 0xe1, 0xb7, 0x84, 0x6e, 0xc8, 0x3c, 0xd3},
+		Hash:        [32]byte{0x4f, 0x57, 0x23, 0x5f, 0x03, 0x47, 0x7b, 0x26, 0x92, 0xd3, 0xa2, 0xfc, 0x60, 0xf7, 0x2a, 0xcc, 0x67, 0x01, 0x57, 0xe7, 0x4b, 0xa5, 0xf9, 0xc9, 0x62, 0x2e, 0x4f, 0x71, 0x33, 0xa5, 0x6f, 0x37},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_blt_Srange__sum,
 	}
@@ -937,7 +937,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "keep_locals",
 		Firstlineno: 91,
-		Hash:        [32]byte{0x0f, 0x37, 0x46, 0xb5, 0x9c, 0xd7, 0x4c, 0xf0, 0xe0, 0x72, 0xc6, 0x3c, 0xaa, 0x49, 0x39, 0xf3, 0x4b, 0x3b, 0x9f, 0xb3, 0x36, 0x19, 0x74, 0x1b, 0x52, 0xec, 0x48, 0xce, 0x39, 0xe8, 0x8e, 0xb3},
+		Hash:        [32]byte{0x50, 0xba, 0x1d, 0x17, 0xa9, 0x15, 0x31, 0x5e, 0xbd, 0x23, 0xf1, 0x51, 0x9c, 0x07, 0x07, 0xa0, 0x6d, 0x7b, 0x53, 0x6c, 0x20, 0x00, 0xdd, 0x85, 0x49, 0x4e, 0xb5, 0x30, 0xaf, 0x56, 0x15, 0x56},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat},
 		Entry:       aotEntry_calls_Skeep__locals,
 	}
@@ -1135,7 +1135,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_range1",
 		Firstlineno: 15,
-		Hash:        [32]byte{0x30, 0xd8, 0xb3, 0x6e, 0xf7, 0x9c, 0x5d, 0x25, 0xa0, 0xb8, 0xe1, 0x73, 0x50, 0xcc, 0xf9, 0xd5, 0xc8, 0x96, 0x68, 0x96, 0xb7, 0x30, 0x23, 0xd4, 0x01, 0x03, 0xba, 0xb0, 0x90, 0xad, 0x44, 0xa4},
+		Hash:        [32]byte{0x28, 0xb6, 0x5d, 0xeb, 0xd6, 0x7d, 0x56, 0xd6, 0x0b, 0x59, 0xa2, 0x91, 0x45, 0xc9, 0x7f, 0x48, 0x8c, 0xcb, 0x9a, 0x77, 0xf0, 0x4a, 0xff, 0xf4, 0x36, 0xbf, 0x4c, 0x4c, 0xbd, 0x75, 0x66, 0x3f},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__range1,
 	}
@@ -1153,7 +1153,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_range3",
 		Firstlineno: 29,
-		Hash:        [32]byte{0xd4, 0x55, 0xba, 0xbd, 0x63, 0xd9, 0x7d, 0x68, 0x20, 0x45, 0xcd, 0x13, 0x7a, 0x82, 0x59, 0xaa, 0xf1, 0xaf, 0xee, 0x70, 0xe4, 0x7f, 0x8f, 0x69, 0x83, 0x5c, 0x60, 0x84, 0xa7, 0x2f, 0x4c, 0x91},
+		Hash:        [32]byte{0xbb, 0xd9, 0x1f, 0x49, 0x18, 0x9c, 0x09, 0x71, 0x67, 0xe7, 0x09, 0x90, 0x26, 0x7c, 0xf1, 0xd3, 0x70, 0x0c, 0xf1, 0x8c, 0x36, 0xb1, 0x19, 0x96, 0x7a, 0x45, 0xf7, 0x0f, 0x5c, 0x02, 0x0d, 0x6f},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__range3,
 	}
@@ -1171,7 +1171,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_break",
 		Firstlineno: 45,
-		Hash:        [32]byte{0xac, 0x7e, 0x61, 0x7f, 0x9d, 0xfa, 0xdd, 0x22, 0x8e, 0xf1, 0xd0, 0xd0, 0xfa, 0x8c, 0xfb, 0x31, 0xc4, 0x2d, 0x91, 0x64, 0x38, 0x2a, 0x02, 0x9e, 0xcf, 0xc8, 0x00, 0x24, 0xed, 0x6e, 0x76, 0xda},
+		Hash:        [32]byte{0xc3, 0x7f, 0xaf, 0x81, 0x73, 0xe2, 0xfa, 0x26, 0x3c, 0x53, 0x91, 0xc1, 0xc7, 0xf4, 0x51, 0x1b, 0x65, 0x39, 0x71, 0x42, 0x24, 0x1d, 0x06, 0x2a, 0x20, 0xbd, 0x2f, 0x4e, 0x62, 0x20, 0x88, 0x91},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__break,
 	}
@@ -1180,7 +1180,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_nested",
 		Firstlineno: 56,
-		Hash:        [32]byte{0x81, 0xc8, 0x39, 0x25, 0x4a, 0x66, 0x19, 0x4b, 0xec, 0x8d, 0x2f, 0x1d, 0x4b, 0x31, 0xfb, 0x21, 0xd9, 0x99, 0xc8, 0x8e, 0xa4, 0x61, 0x2c, 0x06, 0x6b, 0x1b, 0x23, 0x06, 0x79, 0x36, 0x21, 0xb3},
+		Hash:        [32]byte{0xee, 0x86, 0x23, 0x5a, 0x61, 0x84, 0xe0, 0x3c, 0x4d, 0xe4, 0x4f, 0x7c, 0x8f, 0xfa, 0x56, 0x5a, 0x99, 0xa2, 0xb9, 0xd0, 0x31, 0x99, 0xbc, 0x6f, 0x1d, 0x81, 0x27, 0x5d, 0x1d, 0x31, 0xa4, 0x23},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__nested,
 	}
@@ -1189,7 +1189,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_while_else",
 		Firstlineno: 66,
-		Hash:        [32]byte{0xd8, 0x14, 0xf8, 0xab, 0x68, 0x10, 0xb6, 0xca, 0xb6, 0x3f, 0x0a, 0x78, 0xc0, 0x25, 0x0c, 0x05, 0x42, 0x2b, 0x64, 0x1f, 0xa9, 0x9c, 0x52, 0xa9, 0x02, 0x10, 0x69, 0xa0, 0x37, 0x3a, 0x70, 0xc2},
+		Hash:        [32]byte{0xfc, 0x21, 0x0e, 0x0f, 0xc0, 0xcb, 0xc9, 0x55, 0xdd, 0xe1, 0x54, 0x08, 0x39, 0x4c, 0x15, 0xbc, 0xa1, 0xcd, 0xde, 0x7b, 0x17, 0xc9, 0x1a, 0x45, 0xde, 0x7a, 0x6a, 0x41, 0xb8, 0x77, 0x1d, 0x29},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__while__else,
 	}
@@ -1207,7 +1207,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_long",
 		Firstlineno: 83,
-		Hash:        [32]byte{0x75, 0xb5, 0x6d, 0xbc, 0x34, 0x7c, 0x5c, 0x63, 0x57, 0x7d, 0x28, 0x46, 0x3d, 0x17, 0xf8, 0x3c, 0xcb, 0x81, 0x38, 0x18, 0x58, 0x99, 0xa9, 0x7d, 0x93, 0xba, 0x80, 0xd9, 0x55, 0xa7, 0x89, 0xa4},
+		Hash:        [32]byte{0xf1, 0xeb, 0x6d, 0x04, 0xaa, 0xec, 0x6e, 0xb7, 0x3c, 0x81, 0x13, 0xa3, 0xe5, 0xf3, 0x17, 0x2d, 0x5c, 0xb3, 0x87, 0x5c, 0xee, 0x8f, 0xf2, 0x0b, 0xd6, 0x0f, 0x5a, 0x13, 0x6a, 0xab, 0x59, 0x64},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__long,
 	}
@@ -1216,7 +1216,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_neg_step",
 		Firstlineno: 92,
-		Hash:        [32]byte{0x56, 0x17, 0xe0, 0x39, 0x5c, 0x3d, 0x63, 0x03, 0x5a, 0x66, 0x14, 0x3f, 0x5c, 0xb7, 0xc9, 0x1e, 0x0c, 0x3c, 0xd1, 0xf5, 0xab, 0x9b, 0xef, 0x1a, 0xe1, 0xb2, 0x9c, 0x74, 0xb3, 0xbc, 0x7e, 0x76},
+		Hash:        [32]byte{0x08, 0x47, 0xe7, 0xa8, 0x48, 0x20, 0x25, 0x07, 0xb7, 0x85, 0x33, 0x54, 0x41, 0x54, 0x2b, 0x2f, 0xcc, 0x96, 0xc3, 0xf7, 0x65, 0xbf, 0xa9, 0x79, 0x9d, 0xb2, 0xcd, 0x22, 0x65, 0x88, 0xff, 0x7f},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__neg__step,
 	}
@@ -1279,7 +1279,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "none_tests",
 		Firstlineno: 157,
-		Hash:        [32]byte{0x95, 0xb6, 0x66, 0xa3, 0xcf, 0x2c, 0xac, 0x93, 0xef, 0x0a, 0x51, 0x56, 0x8d, 0x90, 0xad, 0x58, 0xe9, 0xfd, 0x61, 0xc9, 0xf5, 0x21, 0xcd, 0x50, 0x8c, 0xd5, 0xed, 0xe8, 0x5d, 0x04, 0xa0, 0xed},
+		Hash:        [32]byte{0x1d, 0x34, 0xf2, 0xcc, 0x90, 0x5c, 0xb5, 0x16, 0xd5, 0xae, 0x9a, 0xe7, 0xf0, 0x91, 0x79, 0xc2, 0xb4, 0x8a, 0x07, 0xa9, 0x16, 0x3c, 0xbe, 0xfd, 0x0e, 0x9a, 0xb7, 0xe4, 0x68, 0x57, 0x1e, 0xc0},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Snone__tests,
 	}
@@ -1288,7 +1288,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "returns_none",
 		Firstlineno: 177,
-		Hash:        [32]byte{0x53, 0x6b, 0xcb, 0x96, 0x70, 0xc7, 0x3f, 0xf0, 0x70, 0x2e, 0x54, 0x2e, 0xb4, 0x1d, 0xa5, 0xc0, 0x66, 0xdc, 0x31, 0x8c, 0x9b, 0xfb, 0xbb, 0x61, 0xbe, 0xc8, 0x0b, 0x65, 0x6f, 0x75, 0x0d, 0x32},
+		Hash:        [32]byte{0x4f, 0x27, 0x26, 0xb9, 0x42, 0xc6, 0x89, 0xc4, 0x47, 0x03, 0x86, 0xde, 0x85, 0x33, 0x25, 0x4d, 0xab, 0xbc, 0x68, 0xc5, 0x03, 0xbb, 0x4c, 0x85, 0x0d, 0xf0, 0xf7, 0x1e, 0xf5, 0xfe, 0x28, 0x6b},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sreturns__none,
 	}
@@ -1315,7 +1315,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "local_none",
 		Firstlineno: 192,
-		Hash:        [32]byte{0xc3, 0xe3, 0xc8, 0x87, 0x1c, 0xfd, 0x2f, 0xf2, 0x7b, 0x2c, 0x7a, 0xb7, 0xdf, 0x08, 0xfe, 0x84, 0xb3, 0xc1, 0x67, 0x86, 0xcf, 0xc1, 0x86, 0xb9, 0xdf, 0x21, 0x1e, 0xb4, 0xd2, 0x35, 0x25, 0x2b},
+		Hash:        [32]byte{0x70, 0x57, 0x99, 0xa3, 0x01, 0x00, 0xa1, 0xd2, 0xa0, 0x16, 0xf1, 0xa1, 0xe6, 0xf7, 0x1d, 0x84, 0x21, 0xcd, 0xa6, 0xd5, 0x4c, 0xc4, 0x50, 0x30, 0x62, 0x3a, 0xd7, 0x7a, 0x7b, 0xf0, 0xed, 0x3e},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Slocal__none,
 	}
@@ -1360,7 +1360,7 @@ func init() {
 		Path:        "gen/kernels.py",
 		Qualname:    "mandel_point",
 		Firstlineno: 17,
-		Hash:        [32]byte{0xd7, 0x08, 0x4d, 0x6b, 0xd4, 0xe4, 0x7e, 0x28, 0xa8, 0xe4, 0x6c, 0xe1, 0x97, 0xc7, 0x8e, 0x8d, 0x0e, 0x97, 0xf1, 0x62, 0xc1, 0xe2, 0x03, 0x2a, 0x09, 0xd9, 0xed, 0x4a, 0x3f, 0x08, 0x2f, 0x5b},
+		Hash:        [32]byte{0x4d, 0x66, 0x59, 0xee, 0x59, 0xf1, 0xcc, 0xd9, 0x3f, 0x20, 0xa9, 0xa3, 0x41, 0x04, 0x1c, 0x0d, 0x7f, 0xd5, 0xb9, 0x16, 0x8f, 0x25, 0x61, 0x0b, 0x67, 0xc9, 0x8d, 0x75, 0xf2, 0xca, 0xdb, 0xa1},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_kernels_Smandel__point,
 	}
@@ -1495,7 +1495,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "sum_l",
 		Firstlineno: 61,
-		Hash:        [32]byte{0xb9, 0x8f, 0xe0, 0xf7, 0xf1, 0x96, 0xda, 0x4c, 0x4a, 0x4f, 0x9c, 0x1a, 0x69, 0x40, 0x9c, 0xb1, 0x62, 0x54, 0x22, 0x13, 0xe3, 0x76, 0xb5, 0x0c, 0xb8, 0x01, 0xf7, 0xb4, 0x94, 0x16, 0x7d, 0x18},
+		Hash:        [32]byte{0xe1, 0xf7, 0xc7, 0xcc, 0x87, 0xc0, 0x24, 0x05, 0xf8, 0xa1, 0x0f, 0x66, 0xd8, 0x45, 0x53, 0x33, 0x2e, 0xfb, 0x1c, 0x00, 0x48, 0x2e, 0xcb, 0x4c, 0x66, 0xa7, 0x4c, 0x4f, 0xbb, 0xf9, 0x7c, 0x99},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Ssum__l,
 	}
@@ -1504,7 +1504,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "sum_f",
 		Firstlineno: 68,
-		Hash:        [32]byte{0x5b, 0x8a, 0x61, 0x58, 0x3a, 0x78, 0x93, 0x0c, 0x92, 0xff, 0x17, 0x9d, 0xd0, 0x45, 0x8e, 0x72, 0x38, 0x71, 0xe5, 0x71, 0x4d, 0xba, 0x46, 0x19, 0x7e, 0xd0, 0xfe, 0xff, 0xac, 0xdc, 0x76, 0x49},
+		Hash:        [32]byte{0x8f, 0x45, 0x9d, 0x3f, 0x66, 0x21, 0x46, 0xfd, 0x24, 0x0a, 0x96, 0xbe, 0x23, 0xe1, 0x2b, 0x15, 0x62, 0x25, 0x6d, 0x57, 0xe5, 0x07, 0xde, 0x41, 0x49, 0x22, 0xd7, 0x19, 0xc8, 0x71, 0x9e, 0x9c},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Ssum__f,
 	}
@@ -1513,7 +1513,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "count_true",
 		Firstlineno: 75,
-		Hash:        [32]byte{0xe5, 0x89, 0x6e, 0x45, 0x72, 0x8c, 0x1e, 0xc2, 0xbc, 0x54, 0x65, 0xb7, 0x81, 0xb0, 0x37, 0x66, 0x7c, 0xed, 0x6d, 0xb7, 0xf6, 0x19, 0x08, 0x83, 0x37, 0xab, 0x30, 0x15, 0x97, 0x62, 0xcd, 0xc5},
+		Hash:        [32]byte{0x4c, 0xa5, 0x38, 0x5f, 0x1c, 0xc3, 0xc4, 0xd1, 0xd9, 0xef, 0xf5, 0xd1, 0xb8, 0x51, 0xc8, 0x85, 0x08, 0x2f, 0x02, 0xb8, 0xe3, 0x90, 0x55, 0x5e, 0xeb, 0xe6, 0x55, 0x97, 0x23, 0x17, 0x24, 0x15},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Scount__true,
 	}
@@ -1522,7 +1522,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "sum_t",
 		Firstlineno: 83,
-		Hash:        [32]byte{0xc4, 0x2d, 0xaf, 0xd8, 0x16, 0x1d, 0x36, 0xd0, 0x6d, 0xf4, 0x92, 0xa9, 0x63, 0x60, 0x08, 0xa4, 0x64, 0xa8, 0xb6, 0x0d, 0xb0, 0x54, 0x70, 0xe1, 0x38, 0xf8, 0xfd, 0x7c, 0x95, 0xb4, 0x8c, 0xd7},
+		Hash:        [32]byte{0x98, 0x86, 0xbf, 0x4e, 0xe5, 0x0f, 0x68, 0xeb, 0xc5, 0x87, 0x9b, 0xb0, 0x0f, 0x56, 0xa7, 0x30, 0xc0, 0xec, 0xe7, 0x7b, 0x4f, 0x3e, 0x6d, 0xf9, 0x25, 0xf1, 0x7b, 0x2b, 0xea, 0x1c, 0x9e, 0xb9},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Ssum__t,
 	}
@@ -1531,7 +1531,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "any_t",
 		Firstlineno: 90,
-		Hash:        [32]byte{0xb9, 0x3d, 0x7d, 0x94, 0x0a, 0x08, 0xe2, 0x80, 0xfe, 0x88, 0x93, 0x73, 0x72, 0x75, 0xad, 0xe9, 0xd7, 0xda, 0x1c, 0xf4, 0xae, 0x91, 0x06, 0x2c, 0xff, 0x01, 0xe2, 0xef, 0xff, 0x15, 0x07, 0x4f},
+		Hash:        [32]byte{0x5d, 0x35, 0x7a, 0x55, 0x8a, 0x78, 0xfd, 0x69, 0x13, 0xcc, 0x9e, 0x35, 0xdc, 0x0a, 0x67, 0x99, 0x71, 0xda, 0x3a, 0xff, 0x99, 0xdf, 0x42, 0x85, 0x12, 0x4a, 0x9c, 0xa9, 0x46, 0xd9, 0xc5, 0xcc},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Sany__t,
 	}
@@ -1540,7 +1540,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "dot",
 		Firstlineno: 97,
-		Hash:        [32]byte{0xc5, 0x8c, 0xe0, 0xf8, 0x7c, 0x4e, 0xcc, 0xb3, 0xf3, 0xbf, 0x35, 0x1f, 0x42, 0x31, 0x63, 0xc3, 0x6d, 0x9b, 0xe6, 0x8c, 0xf1, 0xd0, 0x45, 0x34, 0x96, 0x29, 0xf1, 0x7a, 0xb6, 0x7a, 0xa7, 0x12},
+		Hash:        [32]byte{0x8a, 0xec, 0xda, 0xbc, 0x6b, 0x70, 0x23, 0xb2, 0x00, 0x54, 0xaa, 0xfd, 0x36, 0xcb, 0x73, 0x62, 0x27, 0xe3, 0x22, 0x50, 0xf0, 0xbb, 0x0f, 0xd5, 0xf1, 0x7d, 0x3a, 0xac, 0x29, 0x70, 0xfd, 0x5e},
 		Args:        []aotrt.Arg{aotrt.ArgList, aotrt.ArgList},
 		Entry:       aotEntry_lists_Sdot,
 	}
@@ -1549,7 +1549,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "scale",
 		Firstlineno: 104,
-		Hash:        [32]byte{0xcd, 0x40, 0xeb, 0x21, 0x3d, 0x4c, 0xd1, 0x7c, 0x90, 0xb5, 0x3f, 0xf6, 0xac, 0xfc, 0x16, 0x43, 0xae, 0xe7, 0x8d, 0x7e, 0x1b, 0x87, 0x7d, 0xad, 0xe3, 0x72, 0xbe, 0x01, 0x8c, 0x58, 0x48, 0xc6},
+		Hash:        [32]byte{0xc4, 0xc7, 0x56, 0x4f, 0x31, 0x30, 0xc5, 0x40, 0x3a, 0xc5, 0xdc, 0x36, 0xe9, 0xd7, 0x2c, 0x92, 0x90, 0xe1, 0x77, 0x78, 0xc8, 0xa6, 0x2e, 0x7f, 0xa2, 0xc5, 0xa5, 0x0d, 0x3c, 0xd2, 0x3d, 0x09},
 		Args:        []aotrt.Arg{aotrt.ArgList, aotrt.ArgFloat},
 		Entry:       aotEntry_lists_Sscale,
 	}
@@ -1558,7 +1558,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "nested_loops",
 		Firstlineno: 110,
-		Hash:        [32]byte{0x5d, 0x29, 0x19, 0x67, 0x8a, 0xb5, 0xdd, 0xe0, 0x2b, 0x87, 0x1a, 0xdb, 0xec, 0xb2, 0x97, 0x25, 0x6e, 0xe0, 0xd8, 0xe5, 0x91, 0xe8, 0xad, 0xfe, 0x82, 0xd4, 0x4c, 0x2c, 0x47, 0xac, 0x0b, 0x42},
+		Hash:        [32]byte{0x04, 0x04, 0x6b, 0xf6, 0x4a, 0xd0, 0x46, 0x74, 0xc7, 0xe7, 0xe9, 0x82, 0x23, 0xf7, 0x0a, 0x99, 0x58, 0x15, 0xc2, 0xb0, 0x64, 0x79, 0x0a, 0x1c, 0x47, 0x31, 0x36, 0xe4, 0xe4, 0xb7, 0x80, 0x12},
 		Args:        []aotrt.Arg{aotrt.ArgList, aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Snested__loops,
 	}
@@ -1567,7 +1567,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "unpack2",
 		Firstlineno: 118,
-		Hash:        [32]byte{0xcc, 0xaa, 0x2b, 0x24, 0x52, 0x2c, 0x0d, 0xf2, 0x02, 0xd5, 0x44, 0xc8, 0x5d, 0x15, 0x74, 0x22, 0xfd, 0xaf, 0x5a, 0x55, 0x0e, 0x66, 0x19, 0x8e, 0xbe, 0x52, 0x7f, 0x31, 0x62, 0xf4, 0x71, 0xea},
+		Hash:        [32]byte{0x4d, 0xd2, 0xf3, 0x59, 0x54, 0x58, 0x6c, 0xf2, 0xbc, 0x06, 0x07, 0xf6, 0x1d, 0x31, 0xd0, 0xec, 0x04, 0xba, 0xaf, 0xa6, 0x50, 0x61, 0xe9, 0xa0, 0x56, 0x3f, 0x8f, 0xc0, 0x23, 0x73, 0xbf, 0x4b},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Sunpack2,
 	}
@@ -1576,7 +1576,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "unpack_t",
 		Firstlineno: 123,
-		Hash:        [32]byte{0x51, 0x1c, 0xa0, 0x1b, 0x4e, 0x0d, 0x3b, 0x5d, 0x1b, 0xc6, 0x82, 0xee, 0x0f, 0x3c, 0x5d, 0x28, 0x12, 0xf2, 0x33, 0xca, 0x9d, 0x9e, 0x51, 0x57, 0x80, 0xd4, 0x16, 0xac, 0xd9, 0x41, 0xc2, 0x42},
+		Hash:        [32]byte{0x87, 0x25, 0x9d, 0x5f, 0x3c, 0xf8, 0x30, 0x62, 0x44, 0x35, 0x7c, 0xa9, 0x1d, 0x95, 0x28, 0xf1, 0x69, 0x44, 0x41, 0x4f, 0x7b, 0x0a, 0x41, 0x25, 0x2a, 0x9b, 0xc2, 0xf9, 0x78, 0x7c, 0xe8, 0x82},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Sunpack__t,
 	}
@@ -1585,7 +1585,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "unpack_b",
 		Firstlineno: 128,
-		Hash:        [32]byte{0x43, 0xb3, 0xa7, 0x58, 0x37, 0xeb, 0xc5, 0x16, 0xec, 0xbd, 0x14, 0xdf, 0xd1, 0x91, 0xe9, 0x3f, 0x44, 0xb7, 0x14, 0xfa, 0x3b, 0xd9, 0x20, 0x6b, 0xcc, 0x43, 0xab, 0x87, 0x1d, 0x29, 0x33, 0x62},
+		Hash:        [32]byte{0xe2, 0xd7, 0xd6, 0xe6, 0x4f, 0xe1, 0xc1, 0xc1, 0x60, 0x92, 0x0c, 0xa3, 0x32, 0x50, 0x53, 0xb3, 0x2a, 0xf4, 0x97, 0xc5, 0x29, 0x2d, 0x22, 0xfe, 0xe8, 0x76, 0x68, 0x91, 0xde, 0x03, 0x8f, 0xe7},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Sunpack__b,
 	}
@@ -1639,7 +1639,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "norm2",
 		Firstlineno: 154,
-		Hash:        [32]byte{0xd8, 0x8e, 0xad, 0x7f, 0x94, 0x26, 0xe9, 0xd4, 0x92, 0x36, 0xaa, 0x19, 0x8b, 0xdd, 0x43, 0x2d, 0x77, 0x62, 0x92, 0xe2, 0x21, 0x5c, 0xaa, 0x71, 0x5b, 0x51, 0x51, 0xe5, 0x34, 0x00, 0x9e, 0xc8},
+		Hash:        [32]byte{0x75, 0x8c, 0xf3, 0x1a, 0xfc, 0x05, 0x09, 0xea, 0xdf, 0x09, 0x11, 0xc7, 0xd3, 0x98, 0x42, 0x57, 0xd5, 0x3d, 0x05, 0x07, 0x3f, 0x1e, 0x73, 0xb5, 0x78, 0xec, 0xd1, 0xac, 0xdf, 0xb7, 0xd0, 0xc9},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Snorm2,
 	}
@@ -1657,7 +1657,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "rotate",
 		Firstlineno: 163,
-		Hash:        [32]byte{0x8e, 0x17, 0xdb, 0x28, 0x17, 0xb7, 0x1a, 0x74, 0x5f, 0x31, 0x11, 0xe5, 0x99, 0x20, 0x59, 0x67, 0x60, 0xa8, 0x3f, 0x5a, 0x2a, 0x92, 0x31, 0xbe, 0xad, 0xeb, 0xcf, 0x0f, 0x4e, 0x07, 0xe3, 0x01},
+		Hash:        [32]byte{0x68, 0xef, 0xd6, 0x24, 0xbb, 0xd7, 0x15, 0xeb, 0xe9, 0x51, 0x7f, 0x6e, 0x4d, 0x5c, 0xb6, 0xe6, 0xef, 0x6a, 0xa1, 0x08, 0x3b, 0xa7, 0xce, 0x22, 0xd4, 0x89, 0xf0, 0x67, 0x4a, 0x9f, 0x5a, 0x11},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Srotate,
 	}
@@ -1666,7 +1666,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "rotate_twice",
 		Firstlineno: 168,
-		Hash:        [32]byte{0x64, 0x49, 0x06, 0xdb, 0x4a, 0xd5, 0x32, 0xe2, 0x2c, 0xd4, 0x7a, 0x03, 0x23, 0x46, 0xeb, 0xf5, 0x39, 0x7c, 0x8c, 0x25, 0x27, 0x2c, 0x9c, 0x72, 0xd4, 0x23, 0x3c, 0x9d, 0x37, 0xea, 0x92, 0xd0},
+		Hash:        [32]byte{0xf0, 0xa5, 0x33, 0x53, 0x15, 0x28, 0xdf, 0x5c, 0x08, 0x8b, 0x5d, 0x35, 0x3b, 0x88, 0xce, 0x08, 0x0c, 0x01, 0x40, 0x44, 0x4e, 0xfb, 0xa1, 0xf3, 0x11, 0x02, 0x1a, 0xd6, 0x18, 0x7b, 0xe2, 0x09},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Srotate__twice,
 	}
@@ -1720,7 +1720,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "triple_last",
 		Firstlineno: 203,
-		Hash:        [32]byte{0xe9, 0xe3, 0x13, 0x81, 0xa9, 0x8c, 0x6d, 0x59, 0x90, 0xa7, 0x7e, 0xc7, 0x62, 0x65, 0x57, 0xdb, 0x07, 0xc1, 0x8b, 0x77, 0x13, 0x41, 0x28, 0xac, 0x95, 0xdb, 0x2c, 0xb7, 0x03, 0x77, 0x74, 0x7e},
+		Hash:        [32]byte{0x6a, 0x6f, 0x95, 0x97, 0x7c, 0xe0, 0x45, 0x88, 0x84, 0xca, 0x6e, 0xb5, 0xb0, 0xc7, 0xcb, 0xff, 0x5b, 0x5c, 0xf3, 0x5a, 0x98, 0x66, 0x9a, 0xbe, 0xa0, 0x58, 0xfc, 0x99, 0x74, 0x37, 0xbc, 0x6b},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_lists_Striple__last,
 	}
@@ -2755,7 +2755,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "iadd_ii",
 		Firstlineno: 258,
-		Hash:        [32]byte{0x3d, 0x69, 0xaf, 0xc0, 0xcf, 0x67, 0xa3, 0x11, 0x95, 0x39, 0x9d, 0x43, 0xbb, 0x50, 0xc5, 0x4d, 0x5b, 0x27, 0xf2, 0x7a, 0xbc, 0xbf, 0x0c, 0xff, 0x25, 0x45, 0x34, 0x04, 0xb1, 0x94, 0x46, 0x9a},
+		Hash:        [32]byte{0x98, 0x8a, 0xb1, 0xd7, 0xa3, 0xd6, 0x24, 0x2e, 0x7e, 0x06, 0x81, 0xfa, 0xcb, 0xb0, 0xc0, 0x06, 0x33, 0x64, 0x3e, 0xa1, 0x2d, 0xb1, 0x6b, 0xd7, 0x2c, 0xd8, 0x98, 0x60, 0x73, 0x3b, 0xea, 0x5b},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Siadd__ii,
 	}
@@ -2764,7 +2764,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "iadd_fi",
 		Firstlineno: 264,
-		Hash:        [32]byte{0x27, 0x1d, 0x16, 0x3b, 0xd7, 0x3f, 0x4a, 0xf4, 0x2e, 0x1e, 0x2d, 0x80, 0x99, 0xb8, 0x49, 0x2a, 0xf7, 0xab, 0x5d, 0x86, 0xed, 0x63, 0x82, 0x47, 0xf5, 0x7c, 0x24, 0x1a, 0x9b, 0x1e, 0xf6, 0xfc},
+		Hash:        [32]byte{0x7d, 0x36, 0xce, 0xfb, 0x48, 0xa1, 0xd3, 0xa6, 0x89, 0x0e, 0xba, 0x17, 0x83, 0xdb, 0xb4, 0xcf, 0x01, 0x7d, 0xd0, 0x73, 0x72, 0xfb, 0x9d, 0xe5, 0xb0, 0xb1, 0x39, 0x13, 0x7d, 0xfe, 0xdf, 0x5b},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Siadd__fi,
 	}
@@ -2773,7 +2773,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "iadd_ff",
 		Firstlineno: 270,
-		Hash:        [32]byte{0x8b, 0x4d, 0x8b, 0x90, 0x68, 0x71, 0x56, 0x63, 0x25, 0xe5, 0xd4, 0x2b, 0x10, 0xe8, 0x09, 0xcb, 0xa6, 0x46, 0xbe, 0x0c, 0x57, 0x9f, 0x73, 0x53, 0xff, 0xf1, 0xb1, 0xfe, 0x94, 0x78, 0x8e, 0x58},
+		Hash:        [32]byte{0x67, 0x59, 0x04, 0x4c, 0x88, 0xf1, 0x19, 0xd3, 0xd2, 0xf8, 0xab, 0xf3, 0x8a, 0x80, 0xdd, 0xe4, 0xea, 0x14, 0xb8, 0xdb, 0x89, 0x4e, 0x14, 0x3f, 0x45, 0x54, 0x89, 0x6d, 0xaf, 0xa0, 0x7d, 0x70},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Siadd__ff,
 	}
@@ -2782,7 +2782,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "iadd_ib",
 		Firstlineno: 276,
-		Hash:        [32]byte{0xcb, 0x70, 0xef, 0xe9, 0x45, 0x2d, 0x1c, 0x8c, 0xe9, 0xe4, 0x67, 0x10, 0x38, 0x3a, 0x46, 0xe1, 0x43, 0x1d, 0x96, 0xdc, 0x94, 0xc0, 0x39, 0x17, 0xfc, 0x12, 0x86, 0x0a, 0xc3, 0x2a, 0xf6, 0x62},
+		Hash:        [32]byte{0xa9, 0xa8, 0xd0, 0x57, 0xdf, 0xb4, 0x10, 0xfa, 0x66, 0x89, 0x5b, 0xd3, 0x9e, 0xc1, 0x71, 0x3f, 0xd2, 0x16, 0xc9, 0xb4, 0xc6, 0x85, 0x61, 0x0f, 0x61, 0xae, 0x69, 0x91, 0x42, 0x80, 0x3f, 0x55},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Siadd__ib,
 	}
@@ -2791,7 +2791,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "iadd_fb",
 		Firstlineno: 282,
-		Hash:        [32]byte{0x09, 0xe5, 0xcd, 0xb9, 0x4c, 0x8f, 0x84, 0x04, 0xeb, 0x0e, 0xee, 0x1c, 0x8b, 0x25, 0x61, 0x18, 0x78, 0x00, 0xb0, 0x5c, 0x9e, 0x8b, 0x32, 0x65, 0xc4, 0x96, 0x00, 0xc6, 0x48, 0xc8, 0xd0, 0x19},
+		Hash:        [32]byte{0x75, 0x76, 0xed, 0x1a, 0x93, 0x6f, 0x19, 0xb2, 0x57, 0xf8, 0x6c, 0xe3, 0xdf, 0xe0, 0xce, 0x19, 0xb5, 0x0d, 0x40, 0xf0, 0x1e, 0xa5, 0x02, 0x67, 0x82, 0x64, 0x9d, 0xf9, 0x32, 0x3b, 0x69, 0xa5},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Siadd__fb,
 	}
@@ -2800,7 +2800,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isub_ii",
 		Firstlineno: 288,
-		Hash:        [32]byte{0x9a, 0x5f, 0x9c, 0x83, 0x36, 0xdf, 0xf3, 0xa0, 0x10, 0x37, 0xa8, 0x56, 0xa8, 0xb1, 0x9c, 0xe9, 0x26, 0xe7, 0x93, 0xcf, 0x8c, 0x49, 0x76, 0xe0, 0x31, 0xc7, 0x0b, 0xf7, 0xa6, 0x59, 0x5e, 0x02},
+		Hash:        [32]byte{0xcf, 0x0a, 0x25, 0xce, 0xdd, 0x06, 0x31, 0x69, 0x96, 0x99, 0x44, 0x36, 0x39, 0x09, 0xa4, 0xc5, 0x6b, 0x8f, 0x50, 0x57, 0x5c, 0x99, 0x1c, 0x96, 0x7f, 0xbb, 0x9a, 0x6f, 0x5f, 0x42, 0xc7, 0xfd},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sisub__ii,
 	}
@@ -2809,7 +2809,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isub_fi",
 		Firstlineno: 294,
-		Hash:        [32]byte{0xf8, 0xa8, 0x14, 0x22, 0x0e, 0xf8, 0x72, 0x3b, 0x72, 0x25, 0xa7, 0xdd, 0x03, 0x05, 0xc3, 0x79, 0x6e, 0x4b, 0x88, 0xe7, 0x42, 0xb8, 0x0b, 0x81, 0x18, 0xfe, 0x32, 0x8d, 0xcd, 0xe7, 0x20, 0xf1},
+		Hash:        [32]byte{0x2d, 0x7e, 0x48, 0x07, 0x70, 0x79, 0x90, 0xe0, 0x09, 0x73, 0x2b, 0x5e, 0x5e, 0x2e, 0x91, 0xa3, 0x02, 0x51, 0xdd, 0x70, 0x8d, 0x58, 0xe6, 0xab, 0x56, 0xe7, 0x0f, 0xb1, 0x09, 0x27, 0xa6, 0xa5},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sisub__fi,
 	}
@@ -2818,7 +2818,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isub_ff",
 		Firstlineno: 300,
-		Hash:        [32]byte{0xc0, 0xb4, 0x5d, 0x45, 0x39, 0x06, 0xc6, 0x4e, 0xf2, 0x93, 0x8f, 0x19, 0x71, 0xe0, 0x78, 0xb7, 0x00, 0xf0, 0x34, 0xdf, 0xa0, 0xe9, 0x68, 0xe3, 0x88, 0x04, 0xfe, 0x49, 0x47, 0x04, 0x05, 0x70},
+		Hash:        [32]byte{0xd6, 0xdd, 0x54, 0xe3, 0x08, 0x0c, 0xb2, 0xeb, 0x9c, 0x93, 0x81, 0x7e, 0x64, 0x6c, 0xb3, 0xdc, 0x87, 0x70, 0x42, 0x3c, 0xef, 0xdd, 0x46, 0x6d, 0xd3, 0x68, 0xc9, 0xfe, 0x80, 0x6d, 0xa3, 0x91},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sisub__ff,
 	}
@@ -2827,7 +2827,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isub_ib",
 		Firstlineno: 306,
-		Hash:        [32]byte{0x14, 0xf5, 0x67, 0x02, 0xea, 0xd4, 0xfd, 0x31, 0x7f, 0xa8, 0x29, 0x9f, 0xd7, 0x2f, 0x1a, 0x65, 0xa6, 0xb7, 0xe3, 0x34, 0xea, 0x22, 0xb4, 0x3e, 0xf2, 0x24, 0xbe, 0x19, 0xc8, 0x7f, 0x1b, 0xba},
+		Hash:        [32]byte{0x70, 0x6d, 0x96, 0xc6, 0x62, 0x79, 0x9d, 0xdb, 0x95, 0xb8, 0x0d, 0x04, 0xf4, 0x59, 0xa8, 0xec, 0x29, 0x88, 0x25, 0xeb, 0x92, 0xb9, 0x2d, 0x65, 0x97, 0x5b, 0xb0, 0xb7, 0xc1, 0xf9, 0x86, 0x14},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sisub__ib,
 	}
@@ -2836,7 +2836,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isub_fb",
 		Firstlineno: 312,
-		Hash:        [32]byte{0xf5, 0xe2, 0xb3, 0xd2, 0xcf, 0x62, 0x4b, 0xa7, 0xe9, 0x5f, 0xae, 0x53, 0x15, 0x9d, 0x44, 0xbf, 0xb5, 0x28, 0xec, 0xb1, 0x69, 0xa5, 0x57, 0xcc, 0x4d, 0x87, 0xdd, 0x4a, 0xb4, 0x5b, 0x5e, 0xa8},
+		Hash:        [32]byte{0x85, 0x56, 0xa6, 0xd2, 0xf5, 0xd8, 0xa6, 0xe9, 0x06, 0xdc, 0x6d, 0x3d, 0x39, 0x98, 0x66, 0xf2, 0x92, 0x4b, 0xe1, 0x93, 0xd8, 0x41, 0xcc, 0xe1, 0xaf, 0xef, 0xdf, 0xa4, 0x3f, 0x23, 0x2e, 0xa0},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sisub__fb,
 	}
@@ -2845,7 +2845,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imul_ii",
 		Firstlineno: 318,
-		Hash:        [32]byte{0x34, 0x20, 0x07, 0xd5, 0xa0, 0x67, 0x82, 0x3b, 0xc1, 0x2f, 0x1f, 0x1f, 0xaf, 0xcc, 0x26, 0x33, 0x8e, 0xd6, 0x58, 0xb7, 0x25, 0x0c, 0xd8, 0xa6, 0x36, 0x6d, 0x97, 0x65, 0x71, 0x1b, 0xd9, 0x99},
+		Hash:        [32]byte{0x98, 0x68, 0x65, 0x69, 0xd2, 0x60, 0xdc, 0x36, 0x40, 0x8a, 0x24, 0xd9, 0x14, 0x42, 0x3e, 0x9f, 0x1d, 0xe4, 0xf7, 0xa1, 0x99, 0x16, 0xf0, 0x9c, 0xe5, 0x3b, 0xcf, 0x87, 0x17, 0xa1, 0x42, 0x7e},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Simul__ii,
 	}
@@ -2854,7 +2854,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imul_fi",
 		Firstlineno: 324,
-		Hash:        [32]byte{0x88, 0x92, 0xa9, 0x13, 0x79, 0xf4, 0xde, 0xab, 0x78, 0xb6, 0x87, 0xf2, 0x90, 0x5f, 0x65, 0x72, 0x51, 0xa0, 0x00, 0x90, 0xe3, 0xe2, 0x1a, 0x6b, 0xa1, 0xaf, 0xb1, 0x84, 0x45, 0xd7, 0x26, 0x53},
+		Hash:        [32]byte{0xa0, 0x55, 0x45, 0x97, 0x81, 0xf5, 0x80, 0x41, 0x99, 0xe0, 0x46, 0x13, 0xc4, 0x30, 0x88, 0x35, 0xaf, 0x31, 0xb2, 0x2e, 0xaa, 0xdf, 0x79, 0x8d, 0x76, 0x86, 0xd8, 0x74, 0xd3, 0x69, 0x89, 0xb3},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Simul__fi,
 	}
@@ -2863,7 +2863,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imul_ff",
 		Firstlineno: 330,
-		Hash:        [32]byte{0xe5, 0xe4, 0xd1, 0x93, 0x80, 0x1c, 0x24, 0xbe, 0xdd, 0xab, 0xd8, 0xdb, 0x48, 0x6a, 0x82, 0xef, 0x14, 0x98, 0x18, 0xe1, 0x8e, 0x87, 0xde, 0x04, 0x70, 0x9b, 0xff, 0x43, 0xaa, 0x14, 0xe5, 0x72},
+		Hash:        [32]byte{0x84, 0xe9, 0xba, 0xd5, 0x9a, 0xcd, 0x3c, 0x49, 0xf8, 0x12, 0x79, 0x8c, 0x26, 0x2b, 0xb0, 0x22, 0x18, 0xb6, 0x28, 0x5b, 0x4e, 0xd8, 0xb8, 0x74, 0xc8, 0x32, 0x45, 0xaa, 0x5e, 0x2c, 0x50, 0xab},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Simul__ff,
 	}
@@ -2872,7 +2872,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imul_ib",
 		Firstlineno: 336,
-		Hash:        [32]byte{0xed, 0x24, 0x5d, 0x6f, 0xf9, 0xee, 0xe1, 0xf9, 0x22, 0x56, 0xff, 0x08, 0xa2, 0xf1, 0x02, 0x53, 0xf9, 0x32, 0x22, 0x82, 0x25, 0x5e, 0xf0, 0x10, 0x7f, 0xf6, 0xa7, 0xbf, 0xb6, 0x6b, 0x7b, 0x96},
+		Hash:        [32]byte{0x37, 0xa9, 0x1e, 0xea, 0x1a, 0xed, 0x18, 0x3b, 0x25, 0x57, 0xa6, 0x18, 0x4c, 0xb9, 0x47, 0xa5, 0x92, 0x60, 0xcb, 0xc1, 0xd2, 0x0d, 0x15, 0x0d, 0x80, 0x2d, 0x4a, 0x05, 0x05, 0x0b, 0x9e, 0x83},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Simul__ib,
 	}
@@ -2881,7 +2881,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imul_fb",
 		Firstlineno: 342,
-		Hash:        [32]byte{0xb7, 0xf7, 0xcb, 0x6f, 0x5b, 0xfe, 0x7b, 0x74, 0xb2, 0x9b, 0x49, 0xb9, 0x57, 0xac, 0x0c, 0x0f, 0x04, 0x51, 0xf1, 0xbc, 0xe8, 0x42, 0x0e, 0x3b, 0x9e, 0x49, 0x5a, 0xbc, 0xc0, 0x23, 0xcf, 0x3e},
+		Hash:        [32]byte{0x6f, 0xe9, 0xa4, 0x15, 0xbf, 0xa8, 0x36, 0xb2, 0xe3, 0xb5, 0x8d, 0xf5, 0x1a, 0x0a, 0xaf, 0xc7, 0x20, 0x17, 0x1d, 0x2c, 0xfb, 0x21, 0x3f, 0x76, 0x18, 0x3d, 0xaa, 0x63, 0x42, 0x0f, 0x00, 0xd7},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Simul__fb,
 	}
@@ -2890,7 +2890,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "itruediv_fi",
 		Firstlineno: 348,
-		Hash:        [32]byte{0x17, 0xe5, 0x93, 0x3f, 0x38, 0x2b, 0xda, 0x66, 0x09, 0x50, 0x3b, 0x72, 0xb1, 0xc5, 0x10, 0xfd, 0x78, 0xfc, 0x6f, 0xb9, 0x77, 0x54, 0x4d, 0x12, 0x1b, 0xcd, 0x2f, 0xe6, 0xa2, 0x0c, 0xe2, 0xe6},
+		Hash:        [32]byte{0x29, 0x2b, 0x8e, 0x6b, 0x73, 0xf0, 0xa2, 0x13, 0x1b, 0x39, 0x4d, 0x54, 0x03, 0xcf, 0xd3, 0x86, 0xbe, 0xa9, 0x0c, 0xde, 0x58, 0xa2, 0x3e, 0x69, 0xc2, 0x82, 0xfb, 0x3a, 0x2c, 0xbf, 0x34, 0xca},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sitruediv__fi,
 	}
@@ -2899,7 +2899,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "itruediv_ff",
 		Firstlineno: 354,
-		Hash:        [32]byte{0x12, 0x80, 0x90, 0xb5, 0xc6, 0x71, 0xbe, 0x61, 0xdb, 0xad, 0x6b, 0xd1, 0xa9, 0x3e, 0x8c, 0x1d, 0xfa, 0xaa, 0x58, 0xd2, 0xa5, 0x99, 0xf4, 0xcc, 0x55, 0x43, 0x4c, 0xb0, 0x54, 0x80, 0x11, 0x2b},
+		Hash:        [32]byte{0xd3, 0x13, 0x50, 0x13, 0x6f, 0x08, 0x15, 0x1f, 0xfd, 0xdc, 0xc5, 0xdc, 0x74, 0x19, 0xcb, 0x3e, 0x51, 0x82, 0x55, 0x3f, 0x4e, 0x6e, 0x7a, 0x83, 0x13, 0x6f, 0x12, 0x92, 0x73, 0x5d, 0xf2, 0xb1},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sitruediv__ff,
 	}
@@ -2908,7 +2908,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "itruediv_fb",
 		Firstlineno: 360,
-		Hash:        [32]byte{0xce, 0x47, 0x00, 0xc2, 0xcb, 0x47, 0xf7, 0x9a, 0x96, 0x87, 0xef, 0x2e, 0x58, 0x53, 0x09, 0xb2, 0xfb, 0xcc, 0x5c, 0x6c, 0xcf, 0x95, 0x82, 0xaf, 0xff, 0xb8, 0x63, 0x5f, 0x15, 0x56, 0x0b, 0x3c},
+		Hash:        [32]byte{0x3c, 0x43, 0xd2, 0xf6, 0x7d, 0xb8, 0x68, 0x5a, 0xca, 0xe3, 0x98, 0x54, 0xc2, 0xc1, 0xf0, 0xba, 0x93, 0x8f, 0x03, 0xf6, 0x75, 0x21, 0xec, 0xb6, 0x96, 0x56, 0xd0, 0x39, 0xdf, 0x53, 0x6a, 0xae},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sitruediv__fb,
 	}
@@ -2917,7 +2917,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ifloordiv_ii",
 		Firstlineno: 366,
-		Hash:        [32]byte{0x6a, 0x46, 0xbb, 0x45, 0x08, 0xe5, 0x22, 0xaf, 0x99, 0x68, 0xb8, 0xf2, 0x75, 0x09, 0x8a, 0xc0, 0x48, 0x89, 0x9f, 0xa9, 0x5a, 0x69, 0xb7, 0x1a, 0xd8, 0xb5, 0xda, 0x8a, 0xd6, 0x84, 0x6e, 0x9f},
+		Hash:        [32]byte{0x80, 0x30, 0x70, 0x2f, 0x28, 0xad, 0x82, 0xd2, 0xb6, 0x58, 0x03, 0x4c, 0xdb, 0xe3, 0x22, 0x32, 0x3f, 0xdf, 0x73, 0x40, 0xbd, 0x6c, 0x22, 0xe2, 0x17, 0x46, 0x7e, 0xd8, 0x5d, 0xb0, 0x00, 0x8f},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sifloordiv__ii,
 	}
@@ -2926,7 +2926,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ifloordiv_fi",
 		Firstlineno: 372,
-		Hash:        [32]byte{0xd4, 0x54, 0x30, 0x76, 0xa2, 0x2f, 0xee, 0x53, 0x1f, 0x9d, 0x1e, 0x79, 0x19, 0xc5, 0x9a, 0x24, 0x36, 0x11, 0x26, 0xc0, 0xc6, 0x38, 0xda, 0x3a, 0xfa, 0xa6, 0x46, 0xb3, 0xd6, 0x0a, 0x46, 0x96},
+		Hash:        [32]byte{0x5a, 0x27, 0x48, 0xb2, 0x5b, 0xc5, 0xc9, 0x44, 0x74, 0xe6, 0x71, 0xc8, 0xe3, 0xda, 0xe8, 0xa2, 0xa2, 0xa5, 0x49, 0xe3, 0x9b, 0x92, 0xa3, 0x5e, 0x1c, 0xc8, 0xd2, 0xcb, 0xbb, 0xf6, 0x12, 0x2a},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sifloordiv__fi,
 	}
@@ -2935,7 +2935,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ifloordiv_ff",
 		Firstlineno: 378,
-		Hash:        [32]byte{0x00, 0x74, 0x0a, 0x25, 0x18, 0x2d, 0x38, 0xb4, 0xf9, 0x42, 0xa9, 0x7d, 0x73, 0xe6, 0xb5, 0x8b, 0x3d, 0xcd, 0xd9, 0x63, 0x85, 0x0d, 0x07, 0xbc, 0xd0, 0x02, 0x38, 0xb3, 0x23, 0xe7, 0xc4, 0x20},
+		Hash:        [32]byte{0x77, 0x54, 0xc1, 0x07, 0x08, 0x67, 0xe2, 0x4f, 0xc8, 0x86, 0x58, 0xcd, 0x3a, 0x1d, 0x03, 0x42, 0x7d, 0x63, 0xd8, 0x65, 0x35, 0xbe, 0x00, 0xb0, 0x59, 0xfe, 0x08, 0x60, 0x9f, 0xd0, 0x5f, 0x80},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sifloordiv__ff,
 	}
@@ -2944,7 +2944,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ifloordiv_ib",
 		Firstlineno: 384,
-		Hash:        [32]byte{0xea, 0x31, 0x98, 0xe6, 0xb5, 0x4e, 0x90, 0xb3, 0xc5, 0xdd, 0x5f, 0x92, 0xa4, 0x7e, 0x59, 0xdc, 0x18, 0xe9, 0x8d, 0xbd, 0x8a, 0x2a, 0x18, 0x67, 0x19, 0x58, 0x71, 0xd3, 0x4d, 0x16, 0x66, 0xdc},
+		Hash:        [32]byte{0x5d, 0xe5, 0xdf, 0xe7, 0x4c, 0x33, 0x07, 0x78, 0xc9, 0x45, 0xba, 0xe3, 0x06, 0xeb, 0x48, 0x25, 0x18, 0x49, 0xbe, 0x26, 0x72, 0xe5, 0xd4, 0x17, 0x1d, 0x8d, 0x81, 0x83, 0xc2, 0x67, 0x05, 0x02},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sifloordiv__ib,
 	}
@@ -2953,7 +2953,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ifloordiv_fb",
 		Firstlineno: 390,
-		Hash:        [32]byte{0x78, 0xe9, 0x19, 0xa7, 0x09, 0x95, 0xa2, 0xe9, 0x99, 0x47, 0x26, 0xb2, 0x43, 0x3f, 0xaf, 0xe3, 0x0d, 0xa6, 0xc8, 0xb9, 0x9e, 0x92, 0x1a, 0x48, 0x46, 0xe2, 0x95, 0x32, 0xe1, 0x24, 0x60, 0xf0},
+		Hash:        [32]byte{0xb0, 0x74, 0x5f, 0x90, 0x87, 0xe1, 0xfd, 0x24, 0x70, 0x66, 0x00, 0x33, 0x0c, 0x65, 0x0a, 0xfb, 0x67, 0x14, 0x9d, 0xc3, 0xe9, 0x0f, 0x52, 0x07, 0x6f, 0x7c, 0x4e, 0x8c, 0xf1, 0x8a, 0xc0, 0x42},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sifloordiv__fb,
 	}
@@ -2962,7 +2962,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imod_ii",
 		Firstlineno: 396,
-		Hash:        [32]byte{0xef, 0x62, 0xd0, 0x90, 0x00, 0xf0, 0xe6, 0xbb, 0x7d, 0xad, 0xd3, 0xe0, 0x6b, 0x63, 0x88, 0x5d, 0x89, 0xed, 0x8e, 0x13, 0x60, 0xd5, 0x51, 0xb0, 0x50, 0x63, 0xe4, 0x35, 0x20, 0x20, 0xac, 0x92},
+		Hash:        [32]byte{0x3b, 0x81, 0x17, 0xf8, 0xd7, 0x33, 0xe4, 0x6f, 0x27, 0xf9, 0x2c, 0x7a, 0xe7, 0x99, 0xc5, 0x57, 0xc9, 0x8d, 0xaa, 0x82, 0x7a, 0x5f, 0xe1, 0x07, 0x4f, 0xaa, 0xe9, 0xdc, 0x99, 0x03, 0x23, 0x81},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Simod__ii,
 	}
@@ -2971,7 +2971,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imod_fi",
 		Firstlineno: 402,
-		Hash:        [32]byte{0x50, 0xa0, 0x9f, 0x7d, 0x80, 0x75, 0x0d, 0xd4, 0x01, 0xd3, 0x57, 0x1f, 0x9c, 0x5d, 0xae, 0xf7, 0xa3, 0xd8, 0xba, 0xe9, 0xe6, 0x64, 0x23, 0xfa, 0x05, 0x7a, 0x11, 0x54, 0x48, 0x82, 0x9d, 0xf0},
+		Hash:        [32]byte{0x5a, 0xfe, 0x9c, 0x1e, 0x72, 0xa8, 0x9a, 0xf6, 0xe8, 0x35, 0x85, 0x78, 0xbd, 0x02, 0x17, 0x68, 0x63, 0xd6, 0xed, 0x45, 0xb5, 0x42, 0x9a, 0xb3, 0xcb, 0xd1, 0x40, 0x67, 0x01, 0xee, 0x58, 0x57},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Simod__fi,
 	}
@@ -2980,7 +2980,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imod_ff",
 		Firstlineno: 408,
-		Hash:        [32]byte{0xe1, 0x84, 0x1d, 0x77, 0xd8, 0x08, 0xd6, 0x3d, 0xc8, 0xc2, 0x6f, 0xcd, 0xe9, 0xb5, 0xf8, 0xb9, 0x1f, 0x58, 0x11, 0xf7, 0x21, 0x47, 0x3a, 0x4e, 0x3d, 0xeb, 0x9d, 0x70, 0x5e, 0x06, 0xde, 0xf1},
+		Hash:        [32]byte{0x6f, 0xd8, 0x35, 0x5c, 0xbf, 0x72, 0x8c, 0xa4, 0x1f, 0xd8, 0xe4, 0xe9, 0x68, 0x63, 0xa8, 0x62, 0x95, 0x34, 0xa0, 0x45, 0x99, 0xc4, 0x31, 0x42, 0xbe, 0xcc, 0xe2, 0xb2, 0x42, 0xf6, 0xce, 0xcf},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Simod__ff,
 	}
@@ -2989,7 +2989,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imod_ib",
 		Firstlineno: 414,
-		Hash:        [32]byte{0xe6, 0x7e, 0x15, 0x83, 0x63, 0x45, 0xfd, 0x84, 0x7a, 0x46, 0x32, 0x6e, 0x3d, 0x43, 0x6d, 0xe9, 0x5f, 0xe3, 0x79, 0x1b, 0x35, 0x9e, 0x59, 0x43, 0x4a, 0xfb, 0x23, 0xd4, 0x5a, 0x49, 0x15, 0x7e},
+		Hash:        [32]byte{0x90, 0xaa, 0xe1, 0x7e, 0xf7, 0x01, 0x4a, 0xe7, 0x9f, 0xc4, 0x87, 0x06, 0x30, 0xa3, 0x05, 0x80, 0x71, 0x92, 0x22, 0xb8, 0x9d, 0xd8, 0xa7, 0x48, 0x33, 0x39, 0x22, 0x1e, 0x31, 0x72, 0x6e, 0xac},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Simod__ib,
 	}
@@ -2998,7 +2998,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "imod_fb",
 		Firstlineno: 420,
-		Hash:        [32]byte{0xfc, 0x97, 0x18, 0x46, 0xd0, 0xaa, 0x0e, 0xf6, 0x02, 0x35, 0x4c, 0x74, 0x5a, 0x7e, 0xfd, 0x52, 0x00, 0xf6, 0xe6, 0x95, 0x00, 0xfc, 0xe0, 0xd3, 0x6e, 0x77, 0xc4, 0xeb, 0x53, 0xbd, 0x4b, 0xc1},
+		Hash:        [32]byte{0x46, 0x7e, 0xad, 0x5e, 0x78, 0x01, 0x1a, 0x79, 0x7b, 0x45, 0x73, 0xf6, 0x91, 0xc7, 0x6d, 0x75, 0x5c, 0xd4, 0x7d, 0xeb, 0x76, 0x84, 0x2f, 0xc4, 0xcd, 0x7d, 0x19, 0xea, 0x93, 0x59, 0x62, 0x22},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Simod__fb,
 	}
@@ -3007,7 +3007,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ipow_ii",
 		Firstlineno: 426,
-		Hash:        [32]byte{0xd8, 0xd6, 0xed, 0x73, 0x70, 0x4d, 0x62, 0x11, 0x0c, 0xdb, 0x92, 0x45, 0x27, 0xf9, 0x22, 0x8a, 0x31, 0x3b, 0x8a, 0x13, 0x60, 0x51, 0x8e, 0xee, 0xd9, 0x1b, 0x53, 0x27, 0x5f, 0x08, 0x69, 0x2f},
+		Hash:        [32]byte{0x8b, 0xf3, 0xca, 0x4e, 0x9a, 0x0f, 0xa6, 0x89, 0x84, 0xcd, 0x76, 0xf0, 0xc5, 0x03, 0xa7, 0xb5, 0xd4, 0x05, 0x06, 0xb6, 0x02, 0x05, 0x76, 0xc5, 0x1b, 0x40, 0x61, 0xa4, 0x1c, 0xb1, 0x2b, 0x96},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sipow__ii,
 	}
@@ -3016,7 +3016,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ipow_fi",
 		Firstlineno: 432,
-		Hash:        [32]byte{0x43, 0xe6, 0x9d, 0xeb, 0x09, 0x36, 0x53, 0xff, 0xbe, 0x5b, 0x43, 0x9a, 0x2b, 0xe1, 0xd0, 0x13, 0x02, 0x1d, 0x6a, 0x1b, 0xd5, 0xf1, 0x5f, 0x51, 0x7a, 0xda, 0x42, 0x57, 0x18, 0x76, 0x0f, 0x04},
+		Hash:        [32]byte{0x7f, 0x19, 0x25, 0x84, 0x68, 0x37, 0x17, 0x5c, 0xa9, 0xa9, 0x2f, 0x99, 0xbe, 0x96, 0x5b, 0x96, 0xcf, 0x10, 0x08, 0x21, 0x6b, 0xe9, 0x74, 0xcf, 0x67, 0x0c, 0xd2, 0xff, 0xc4, 0x1d, 0xaf, 0xd9},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sipow__fi,
 	}
@@ -3025,7 +3025,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ipow_ff",
 		Firstlineno: 438,
-		Hash:        [32]byte{0xdb, 0x73, 0x70, 0x26, 0x3b, 0xe2, 0xe2, 0x82, 0xe5, 0xa3, 0x1a, 0xc3, 0xa5, 0xa0, 0xc3, 0xdf, 0xbb, 0x30, 0x55, 0xcb, 0x0d, 0x72, 0xb9, 0xfb, 0x64, 0xc4, 0x97, 0x6d, 0x68, 0xc8, 0xa0, 0x5e},
+		Hash:        [32]byte{0x03, 0x8c, 0x8a, 0xd5, 0xc3, 0xb1, 0xe4, 0x8f, 0xc8, 0xad, 0x59, 0x86, 0xd1, 0x90, 0xea, 0x4f, 0x3b, 0x60, 0x17, 0x33, 0x02, 0xf5, 0xeb, 0xaa, 0xce, 0x17, 0xbc, 0xf4, 0x98, 0xb8, 0x44, 0xd5},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sipow__ff,
 	}
@@ -3034,7 +3034,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ipow_ib",
 		Firstlineno: 444,
-		Hash:        [32]byte{0x1b, 0xfe, 0x29, 0x77, 0xe6, 0x29, 0x18, 0x34, 0x5e, 0x05, 0xc7, 0x34, 0x7a, 0xeb, 0x2e, 0x6f, 0xc7, 0xd0, 0x77, 0xc9, 0xaa, 0xab, 0xd9, 0x1e, 0xfe, 0x83, 0x5f, 0x41, 0x65, 0xb6, 0x6f, 0xac},
+		Hash:        [32]byte{0x9c, 0x77, 0x4d, 0x37, 0x1e, 0xa8, 0x51, 0xb6, 0x46, 0x4c, 0x27, 0x13, 0x91, 0xad, 0x5f, 0xef, 0xf7, 0x99, 0xe9, 0x78, 0xb8, 0x74, 0x0f, 0x9c, 0x2e, 0x5d, 0x1f, 0xdd, 0xf0, 0x52, 0xd6, 0x58},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sipow__ib,
 	}
@@ -3043,7 +3043,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ipow_fb",
 		Firstlineno: 450,
-		Hash:        [32]byte{0xf6, 0x72, 0x56, 0xb0, 0xb8, 0xe9, 0xdd, 0x8d, 0xea, 0xfd, 0x01, 0xeb, 0xd3, 0xba, 0x89, 0x7f, 0x27, 0xd3, 0x1a, 0x28, 0x88, 0x44, 0xe3, 0x14, 0x67, 0xd0, 0xae, 0xfd, 0x15, 0x73, 0x9e, 0xc4},
+		Hash:        [32]byte{0xa4, 0xf4, 0x0b, 0xb1, 0x3d, 0x3c, 0xc6, 0x45, 0xde, 0x09, 0x63, 0x74, 0xbb, 0x6b, 0x1c, 0x26, 0xbe, 0x2a, 0x27, 0x0d, 0x75, 0x5d, 0x69, 0x41, 0x5a, 0x80, 0x7e, 0x85, 0x91, 0x91, 0x10, 0xd5},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sipow__fb,
 	}
@@ -3088,7 +3088,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ilshift_ii",
 		Firstlineno: 472,
-		Hash:        [32]byte{0x46, 0x30, 0x4d, 0xc0, 0xa1, 0x96, 0x23, 0x09, 0x25, 0xad, 0x28, 0xfd, 0x13, 0xfb, 0x68, 0xdc, 0xdc, 0xf4, 0x43, 0xe9, 0x05, 0x74, 0x43, 0xf6, 0x78, 0xd8, 0x69, 0x7e, 0xd6, 0x90, 0x77, 0x08},
+		Hash:        [32]byte{0x56, 0x91, 0x1d, 0x96, 0x77, 0xa3, 0x07, 0x8f, 0x04, 0x9d, 0x71, 0xb7, 0x4b, 0xa4, 0x23, 0x57, 0x0c, 0x4b, 0x66, 0x74, 0x4a, 0xfe, 0x4e, 0x06, 0xf0, 0x07, 0x0d, 0x46, 0x29, 0x41, 0x70, 0x6a},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Silshift__ii,
 	}
@@ -3133,7 +3133,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "irshift_ii",
 		Firstlineno: 494,
-		Hash:        [32]byte{0xf3, 0x87, 0x94, 0x2f, 0xdc, 0x1c, 0xeb, 0xac, 0xd3, 0x4c, 0xfa, 0x51, 0x03, 0xbc, 0xae, 0xf3, 0x40, 0x9f, 0x9d, 0xa4, 0x67, 0x02, 0x98, 0xdc, 0x51, 0x42, 0x8c, 0x5f, 0x0a, 0x11, 0x5d, 0x08},
+		Hash:        [32]byte{0x8c, 0xa1, 0x62, 0xca, 0xb0, 0x6b, 0x03, 0x06, 0x7c, 0xf9, 0xcf, 0xca, 0x56, 0xbd, 0x90, 0xee, 0xf7, 0x02, 0x51, 0x17, 0xf6, 0x07, 0xbb, 0xf1, 0xca, 0x15, 0x36, 0x5a, 0x4c, 0xd9, 0xdd, 0x52},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sirshift__ii,
 	}
@@ -3178,7 +3178,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "iband_ii",
 		Firstlineno: 516,
-		Hash:        [32]byte{0x2e, 0xa8, 0x01, 0xd7, 0x95, 0xa2, 0xb8, 0x78, 0x22, 0x30, 0x87, 0x63, 0x75, 0x7b, 0xe5, 0x63, 0x65, 0x19, 0x3c, 0xa9, 0x1a, 0x68, 0x2a, 0x25, 0xbe, 0x09, 0x7a, 0x17, 0x68, 0x52, 0x74, 0x5e},
+		Hash:        [32]byte{0xf8, 0x9c, 0xe1, 0xf7, 0x6a, 0xf9, 0x25, 0x18, 0x94, 0xf6, 0x8a, 0xf1, 0x7b, 0x4e, 0xac, 0x21, 0xce, 0x7a, 0x02, 0xd4, 0xf1, 0xfc, 0xa0, 0x01, 0x5c, 0xec, 0xb1, 0x84, 0x34, 0xa3, 0xa5, 0xd3},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Siband__ii,
 	}
@@ -3187,7 +3187,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "iband_bb",
 		Firstlineno: 522,
-		Hash:        [32]byte{0x85, 0x34, 0x40, 0x40, 0x3a, 0x10, 0x54, 0xfa, 0xa5, 0xc9, 0x4d, 0xac, 0xfc, 0xc3, 0xbc, 0x74, 0xaf, 0xec, 0x1a, 0x71, 0x6d, 0xa4, 0xab, 0x9f, 0x4a, 0x60, 0x32, 0x22, 0xe3, 0x2b, 0x2e, 0xe6},
+		Hash:        [32]byte{0xa4, 0xb0, 0xe2, 0xe2, 0x48, 0x6a, 0xc5, 0x1a, 0x0f, 0x1c, 0x96, 0x52, 0x36, 0xed, 0xe6, 0x7d, 0x75, 0x41, 0xbd, 0xdc, 0x68, 0x9f, 0x9c, 0x25, 0x15, 0xf7, 0x1d, 0xe2, 0x98, 0x1d, 0x19, 0xc6},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Siband__bb,
 	}
@@ -3232,7 +3232,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ibor_ii",
 		Firstlineno: 544,
-		Hash:        [32]byte{0x29, 0x91, 0x15, 0xc7, 0x2c, 0x43, 0x6f, 0x81, 0xaa, 0xd1, 0xc0, 0xf9, 0x38, 0x27, 0x1c, 0xa7, 0x9f, 0x96, 0x0e, 0x49, 0x3a, 0xa8, 0x9e, 0xa3, 0xb0, 0xca, 0x46, 0x86, 0x03, 0x12, 0xd6, 0x52},
+		Hash:        [32]byte{0x38, 0x50, 0x2a, 0x7f, 0xf5, 0x11, 0xe6, 0x70, 0x09, 0x22, 0x6f, 0xaf, 0x9b, 0x6b, 0x18, 0xd6, 0x23, 0x95, 0x65, 0xdb, 0x3a, 0xc2, 0xda, 0xbf, 0xb4, 0xf0, 0xbe, 0x4c, 0x56, 0x1e, 0x65, 0x2c},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sibor__ii,
 	}
@@ -3241,7 +3241,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ibor_bb",
 		Firstlineno: 550,
-		Hash:        [32]byte{0xad, 0x76, 0x3b, 0x4e, 0x1f, 0xd3, 0x9e, 0x97, 0xf3, 0xa2, 0x53, 0xc0, 0xac, 0x43, 0x09, 0xd7, 0x64, 0xb2, 0x75, 0x15, 0x8d, 0x76, 0x7f, 0x25, 0xcc, 0xcb, 0x2c, 0xff, 0xab, 0x81, 0x3a, 0x0e},
+		Hash:        [32]byte{0xa8, 0x96, 0xee, 0x78, 0x00, 0x6d, 0x4f, 0xd1, 0x35, 0x9f, 0x30, 0xb6, 0x2b, 0xb3, 0x22, 0xed, 0xde, 0x3c, 0xdb, 0x7d, 0xb2, 0x76, 0xdf, 0x80, 0x7d, 0xe2, 0x12, 0x1f, 0x11, 0x60, 0x63, 0x0e},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sibor__bb,
 	}
@@ -3286,7 +3286,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ibxor_ii",
 		Firstlineno: 572,
-		Hash:        [32]byte{0x22, 0xc0, 0xb4, 0x40, 0x3c, 0x74, 0x3d, 0x48, 0xd9, 0xda, 0xea, 0xbe, 0xb3, 0x6f, 0x3f, 0xac, 0x5c, 0xc6, 0x78, 0x10, 0x56, 0x27, 0xdf, 0x89, 0xb8, 0x3b, 0x6f, 0x2f, 0xd5, 0xdc, 0x5b, 0xaf},
+		Hash:        [32]byte{0x4b, 0xbd, 0xe3, 0x82, 0xfc, 0xc1, 0xb0, 0x73, 0xd3, 0x60, 0xc1, 0xe0, 0x14, 0x56, 0x45, 0xba, 0x71, 0xa2, 0x83, 0x55, 0xfa, 0xfc, 0x90, 0xf4, 0x58, 0x1d, 0xd5, 0x33, 0xdd, 0x4b, 0xd8, 0x4b},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sibxor__ii,
 	}
@@ -3295,7 +3295,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ibxor_bb",
 		Firstlineno: 578,
-		Hash:        [32]byte{0xa9, 0xa9, 0x5c, 0x76, 0xbc, 0x52, 0x7c, 0x6f, 0x4e, 0x81, 0xda, 0xb8, 0xc3, 0x6e, 0xad, 0xc6, 0xc8, 0xbc, 0x52, 0x7a, 0xe2, 0x1f, 0x90, 0x5b, 0x97, 0x2a, 0xf1, 0xf3, 0x67, 0x54, 0x28, 0x09},
+		Hash:        [32]byte{0x3c, 0xe0, 0x05, 0x9c, 0x13, 0x6d, 0x8f, 0x73, 0x78, 0xc1, 0xa6, 0x1e, 0x29, 0xda, 0xa5, 0x6b, 0xe7, 0x72, 0xd0, 0x4c, 0x7d, 0x68, 0x29, 0xb4, 0xd6, 0x0b, 0x91, 0xf3, 0x34, 0x10, 0xe1, 0x53},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sibxor__bb,
 	}
@@ -3394,7 +3394,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "not_none",
 		Firstlineno: 624,
-		Hash:        [32]byte{0x00, 0x5c, 0x21, 0x29, 0xda, 0xab, 0x52, 0xe2, 0xc4, 0xac, 0x62, 0x60, 0x8c, 0x38, 0xa9, 0x09, 0x7a, 0x06, 0xa8, 0x48, 0xa6, 0xbd, 0x46, 0x4b, 0x5b, 0xdb, 0x03, 0x31, 0x9f, 0x85, 0xb5, 0x0b},
+		Hash:        [32]byte{0x42, 0xc7, 0xd9, 0xb6, 0x25, 0x8d, 0x06, 0xeb, 0x07, 0x60, 0xac, 0x62, 0x20, 0x8f, 0x36, 0x8b, 0xd9, 0xf9, 0x8e, 0x9c, 0xec, 0xf2, 0x5b, 0xec, 0x5f, 0x08, 0x63, 0xcc, 0xb4, 0x94, 0x9c, 0x30},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Snot__none,
 	}
@@ -3889,7 +3889,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "eq_none_i",
 		Firstlineno: 845,
-		Hash:        [32]byte{0x39, 0x02, 0x78, 0x0e, 0x64, 0xd0, 0x66, 0x70, 0x1f, 0x4b, 0xf7, 0xb4, 0x10, 0x20, 0xf3, 0xfc, 0xa4, 0x35, 0x70, 0x0a, 0xb1, 0x4a, 0xcb, 0xcc, 0xb8, 0x9e, 0xb1, 0x69, 0xef, 0x08, 0x36, 0xd9},
+		Hash:        [32]byte{0x6f, 0xfc, 0x18, 0x3b, 0xd3, 0xa3, 0xc4, 0x4a, 0x8a, 0x13, 0x34, 0x62, 0xc4, 0x85, 0x1e, 0x5e, 0x61, 0xea, 0x82, 0x87, 0xd9, 0x8c, 0x58, 0x67, 0x07, 0x17, 0x5b, 0x61, 0xff, 0xb4, 0x28, 0x5a},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Seq__none__i,
 	}
@@ -3898,7 +3898,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "eq_i_none",
 		Firstlineno: 850,
-		Hash:        [32]byte{0xee, 0x95, 0xb3, 0xa4, 0x59, 0x30, 0x39, 0xd7, 0x56, 0x4c, 0x23, 0xcf, 0xf5, 0xbf, 0x8a, 0xb9, 0x95, 0x80, 0x41, 0xef, 0x0f, 0x22, 0x78, 0x7a, 0x45, 0x75, 0x8e, 0x80, 0x7b, 0x6b, 0x47, 0xcb},
+		Hash:        [32]byte{0x4b, 0x72, 0x30, 0x1e, 0x12, 0x31, 0x94, 0x1a, 0x6a, 0x50, 0x28, 0x7a, 0x2d, 0x9c, 0x89, 0x58, 0xce, 0x1b, 0x4f, 0x07, 0x96, 0x26, 0xf8, 0xd2, 0x63, 0x1f, 0xf9, 0x9f, 0xd5, 0xb5, 0x54, 0x74},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Seq__i__none,
 	}
@@ -3907,7 +3907,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "eq_none_f",
 		Firstlineno: 855,
-		Hash:        [32]byte{0xee, 0x14, 0x6e, 0x62, 0x90, 0x6f, 0xba, 0x2b, 0x01, 0x20, 0x5a, 0x11, 0x3c, 0x5f, 0x51, 0x05, 0x8c, 0x9a, 0xcc, 0x2d, 0x4d, 0x1c, 0xb0, 0x7c, 0xa6, 0x59, 0x1a, 0xa8, 0x94, 0x30, 0x8e, 0x04},
+		Hash:        [32]byte{0x8a, 0x9d, 0xd6, 0x98, 0x68, 0x2f, 0x9c, 0x91, 0x85, 0xda, 0x6d, 0x02, 0x69, 0x51, 0x07, 0xad, 0x52, 0xe9, 0x61, 0xb7, 0xfe, 0x8b, 0xf5, 0x6a, 0x06, 0x27, 0x00, 0x68, 0x2f, 0xbe, 0x99, 0xae},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Seq__none__f,
 	}
@@ -3916,7 +3916,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "eq_f_none",
 		Firstlineno: 860,
-		Hash:        [32]byte{0xd2, 0x36, 0xe8, 0x1a, 0x55, 0xb5, 0x8a, 0x8b, 0x33, 0x27, 0xa4, 0xa6, 0xd0, 0xfc, 0x88, 0xc3, 0xe6, 0x6d, 0x3d, 0x79, 0xa2, 0x1b, 0x6a, 0xcc, 0x5d, 0x6a, 0xc9, 0x4d, 0x9e, 0x10, 0xdc, 0xf4},
+		Hash:        [32]byte{0x1a, 0x5f, 0x17, 0xb6, 0x15, 0x5a, 0x54, 0xbd, 0x87, 0x64, 0x0d, 0xd3, 0xc3, 0x6a, 0x1b, 0x0b, 0x83, 0xd6, 0x6a, 0xc5, 0xb4, 0x46, 0x14, 0xad, 0x0c, 0x88, 0x28, 0x82, 0xcc, 0xa7, 0x91, 0x1d},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Seq__f__none,
 	}
@@ -3925,7 +3925,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "eq_none_b",
 		Firstlineno: 865,
-		Hash:        [32]byte{0xeb, 0x3f, 0x10, 0x32, 0x5b, 0x89, 0x33, 0x6f, 0xc4, 0x62, 0x5a, 0xbc, 0x7a, 0xb1, 0x52, 0xb6, 0x33, 0xac, 0x55, 0x2d, 0x02, 0xe6, 0x61, 0xea, 0xa9, 0xf6, 0xb0, 0x3f, 0xd9, 0x07, 0x12, 0x2d},
+		Hash:        [32]byte{0xc8, 0x6d, 0x86, 0x85, 0xad, 0xb4, 0x21, 0xd8, 0x3c, 0xe2, 0x91, 0x98, 0xfd, 0x48, 0xae, 0x41, 0xcf, 0x7b, 0x6c, 0xab, 0x5f, 0xaa, 0xb5, 0x94, 0x66, 0x3d, 0x09, 0xe8, 0x9a, 0x03, 0x60, 0x5a},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_ops_Seq__none__b,
 	}
@@ -3934,7 +3934,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "eq_b_none",
 		Firstlineno: 870,
-		Hash:        [32]byte{0xec, 0x54, 0xaf, 0xf6, 0x7a, 0x15, 0xe0, 0x51, 0x62, 0x7b, 0x6e, 0x5b, 0xcc, 0x14, 0x34, 0xb6, 0x03, 0xfd, 0xb4, 0x8a, 0x7f, 0xdc, 0xc3, 0x8b, 0xb3, 0xd1, 0x12, 0x66, 0xab, 0x30, 0x4a, 0xaf},
+		Hash:        [32]byte{0x8a, 0x18, 0x21, 0x70, 0xc6, 0xe9, 0x5f, 0xc3, 0x6d, 0x2a, 0x2d, 0x25, 0x62, 0xdb, 0xd7, 0x99, 0x85, 0x60, 0x3d, 0x3a, 0xdc, 0xc4, 0x64, 0x96, 0xb2, 0xe4, 0x0c, 0x5c, 0xee, 0x06, 0x9d, 0x11},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_ops_Seq__b__none,
 	}
@@ -3943,7 +3943,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "eq_none_none",
 		Firstlineno: 875,
-		Hash:        [32]byte{0xfa, 0x61, 0xc0, 0x0b, 0x96, 0xce, 0x00, 0x17, 0x8b, 0x68, 0x0f, 0xd8, 0x73, 0x60, 0xdc, 0xc1, 0x74, 0xcf, 0x8e, 0x27, 0x65, 0x8d, 0xf4, 0x8f, 0x2e, 0x11, 0xee, 0x21, 0x58, 0x40, 0x62, 0x44},
+		Hash:        [32]byte{0x45, 0x68, 0x79, 0x08, 0x7d, 0xd3, 0xec, 0xd8, 0x0c, 0x2b, 0xaa, 0xdd, 0xd6, 0xbc, 0x35, 0x86, 0x2a, 0xb5, 0x22, 0x87, 0xa3, 0xf5, 0xf6, 0x48, 0x1b, 0xb5, 0xcb, 0x2b, 0x86, 0xef, 0x53, 0x04},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Seq__none__none,
 	}
@@ -3952,7 +3952,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ne_none_i",
 		Firstlineno: 881,
-		Hash:        [32]byte{0x72, 0x6c, 0xff, 0x40, 0xd5, 0x8c, 0xb3, 0xfd, 0x88, 0x27, 0xfe, 0x1e, 0x06, 0x4d, 0x6e, 0x5a, 0x54, 0x24, 0xf5, 0x04, 0xef, 0x8d, 0xb4, 0xa5, 0xb8, 0xd7, 0x99, 0x46, 0x2a, 0x30, 0xbf, 0x58},
+		Hash:        [32]byte{0x45, 0xc6, 0x1f, 0xcd, 0xb0, 0x8e, 0x60, 0x72, 0xba, 0xea, 0x29, 0x2f, 0x93, 0xea, 0x6a, 0x92, 0xe7, 0x56, 0x05, 0xae, 0xd4, 0x73, 0x6f, 0x34, 0xaf, 0x2f, 0x76, 0x45, 0x33, 0x90, 0xf0, 0xf0},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sne__none__i,
 	}
@@ -3961,7 +3961,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ne_i_none",
 		Firstlineno: 886,
-		Hash:        [32]byte{0x1c, 0x3f, 0x5a, 0xa0, 0xf0, 0xed, 0x42, 0xc7, 0xcf, 0xd2, 0x06, 0x84, 0x79, 0xeb, 0xb9, 0x04, 0x89, 0x17, 0x4a, 0x28, 0x3b, 0xc2, 0xed, 0xbd, 0xe8, 0x36, 0xc5, 0xdf, 0xe9, 0x07, 0x65, 0xe2},
+		Hash:        [32]byte{0xf0, 0xf3, 0x44, 0x4c, 0xb4, 0xd0, 0xb7, 0x3d, 0x4d, 0x65, 0x09, 0x53, 0xc7, 0x48, 0xda, 0x8c, 0x45, 0x91, 0xe3, 0xf5, 0x26, 0x61, 0x2a, 0xc0, 0x2f, 0x78, 0x5f, 0xeb, 0x09, 0x2b, 0xbf, 0x5b},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sne__i__none,
 	}
@@ -3970,7 +3970,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ne_none_f",
 		Firstlineno: 891,
-		Hash:        [32]byte{0xfd, 0xd4, 0x3c, 0x24, 0xb9, 0x6f, 0x0d, 0x4a, 0xb2, 0xe0, 0xbd, 0xb5, 0x66, 0xe4, 0xf4, 0x99, 0xfb, 0x13, 0x24, 0xe5, 0x62, 0xb4, 0x6a, 0x3c, 0x30, 0xf2, 0x92, 0x82, 0xc2, 0xc6, 0xf0, 0x0f},
+		Hash:        [32]byte{0xd1, 0x56, 0xff, 0x5f, 0x7e, 0xba, 0x3a, 0x7a, 0x21, 0x54, 0x49, 0xde, 0x29, 0x3c, 0x1f, 0x2e, 0x42, 0x39, 0xfb, 0x6a, 0x9d, 0x76, 0x7c, 0x14, 0xd4, 0xb5, 0xc1, 0xb2, 0xc8, 0x4c, 0x19, 0x65},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sne__none__f,
 	}
@@ -3979,7 +3979,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ne_f_none",
 		Firstlineno: 896,
-		Hash:        [32]byte{0x32, 0xa1, 0x07, 0xae, 0x44, 0x6b, 0x3f, 0x15, 0x2a, 0x9b, 0x28, 0x95, 0x6e, 0x60, 0x7d, 0x04, 0xc0, 0x08, 0xf4, 0xab, 0x6b, 0x38, 0xb3, 0xbf, 0x22, 0x60, 0x8b, 0x5e, 0x95, 0xa2, 0xd3, 0x57},
+		Hash:        [32]byte{0xfd, 0xa0, 0x68, 0xba, 0xde, 0xbf, 0x2b, 0x84, 0xbb, 0x10, 0x36, 0xcd, 0x9b, 0xed, 0x76, 0x31, 0x8f, 0x2a, 0x49, 0x4a, 0x5c, 0x43, 0x8e, 0x7d, 0xa6, 0x43, 0xce, 0xf8, 0x4a, 0x78, 0xe7, 0x6e},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sne__f__none,
 	}
@@ -3988,7 +3988,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ne_none_b",
 		Firstlineno: 901,
-		Hash:        [32]byte{0x23, 0xcb, 0x51, 0x06, 0x31, 0xe6, 0xae, 0xc0, 0x4f, 0x7a, 0x85, 0xcd, 0x0d, 0xdf, 0xf2, 0x47, 0xfe, 0xec, 0xa4, 0x6a, 0x59, 0xbe, 0x19, 0x79, 0x87, 0x50, 0x91, 0xe1, 0x2e, 0x8d, 0x4f, 0x5d},
+		Hash:        [32]byte{0x53, 0xc9, 0x4b, 0x95, 0x14, 0x6b, 0x32, 0x9a, 0xdd, 0xd1, 0xb0, 0x91, 0xeb, 0x47, 0xb2, 0xae, 0x87, 0xd3, 0xbf, 0x7e, 0xdd, 0x1c, 0x15, 0x47, 0x07, 0xfa, 0x2b, 0x32, 0x34, 0x0c, 0x2b, 0xae},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sne__none__b,
 	}
@@ -3997,7 +3997,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ne_b_none",
 		Firstlineno: 906,
-		Hash:        [32]byte{0x64, 0x90, 0x96, 0x65, 0x64, 0x7c, 0x7c, 0x03, 0xb7, 0xc7, 0xb7, 0x33, 0x0b, 0x66, 0x6c, 0x55, 0xc9, 0x0e, 0xba, 0xe6, 0x78, 0x07, 0x19, 0x50, 0xed, 0x59, 0xa0, 0xc7, 0x54, 0x11, 0x71, 0xbd},
+		Hash:        [32]byte{0xe4, 0xfb, 0xc6, 0x6b, 0x4b, 0xd3, 0x26, 0xd5, 0xb2, 0x68, 0x58, 0xfa, 0xe7, 0xc8, 0xeb, 0xa0, 0xbf, 0x01, 0x3e, 0x87, 0x45, 0x5e, 0xe0, 0x74, 0xd2, 0x27, 0xfe, 0x0d, 0x66, 0xf1, 0x60, 0x12},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sne__b__none,
 	}
@@ -4006,7 +4006,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ne_none_none",
 		Firstlineno: 911,
-		Hash:        [32]byte{0x1b, 0xde, 0xc2, 0x8b, 0x06, 0xb3, 0x3d, 0x7c, 0x10, 0xd8, 0xd5, 0x0a, 0x54, 0x20, 0xa0, 0xca, 0x82, 0x19, 0x5b, 0xe6, 0x9a, 0x4c, 0xae, 0x46, 0x43, 0x54, 0x2d, 0x02, 0x93, 0xcb, 0xf5, 0x1f},
+		Hash:        [32]byte{0x14, 0x0f, 0x05, 0x23, 0xbf, 0x42, 0xd0, 0x4b, 0x8b, 0x55, 0x2e, 0x7a, 0xba, 0xe3, 0x7a, 0x5c, 0x7a, 0xbd, 0xa8, 0xde, 0x62, 0xc3, 0xc0, 0x29, 0xa8, 0xcf, 0x6e, 0xba, 0xbe, 0xcd, 0x37, 0x5b},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sne__none__none,
 	}
@@ -4033,7 +4033,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "is_none_i",
 		Firstlineno: 925,
-		Hash:        [32]byte{0xa9, 0x1b, 0x91, 0x29, 0x8c, 0x86, 0x0e, 0x69, 0x98, 0xae, 0x51, 0x18, 0x74, 0xd2, 0x04, 0x5e, 0x38, 0x47, 0x41, 0x2e, 0xd2, 0xe5, 0xfa, 0x81, 0xca, 0xfe, 0x1c, 0xf9, 0x90, 0xdd, 0x7c, 0x85},
+		Hash:        [32]byte{0xb6, 0xd3, 0x18, 0x3d, 0x59, 0xee, 0x4b, 0x2b, 0x3d, 0x75, 0xcc, 0xd5, 0x79, 0x58, 0x97, 0x69, 0x05, 0x0c, 0xf3, 0xfb, 0xa9, 0x15, 0xf3, 0xd1, 0xfc, 0xa6, 0xae, 0x30, 0xca, 0xd0, 0xf7, 0x64},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sis__none__i,
 	}
@@ -4051,7 +4051,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "is_none_f",
 		Firstlineno: 934,
-		Hash:        [32]byte{0xfd, 0xee, 0xb2, 0xfe, 0x28, 0xa0, 0x79, 0x75, 0x60, 0x3a, 0xf3, 0xcc, 0x03, 0x4b, 0x32, 0x45, 0x1e, 0xe9, 0xd1, 0xe9, 0xb6, 0xf9, 0x15, 0xe5, 0x51, 0x04, 0x2b, 0x38, 0x38, 0x40, 0xef, 0x6f},
+		Hash:        [32]byte{0x13, 0xc4, 0x84, 0x06, 0xc3, 0x12, 0xdc, 0x97, 0x2d, 0xd5, 0x48, 0x0d, 0x04, 0x6e, 0x47, 0xa0, 0xeb, 0x15, 0x34, 0x04, 0xf1, 0x76, 0xd7, 0x0f, 0xb5, 0x41, 0x6d, 0x9c, 0x11, 0xa5, 0x89, 0xf1},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sis__none__f,
 	}
@@ -4069,7 +4069,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "is_none_b",
 		Firstlineno: 943,
-		Hash:        [32]byte{0x21, 0xec, 0x31, 0x55, 0x56, 0xb4, 0x0b, 0x92, 0x1f, 0x0e, 0xeb, 0x4b, 0xc7, 0x22, 0xf3, 0x30, 0xe0, 0x9c, 0x87, 0x73, 0xa2, 0x55, 0x29, 0x2d, 0x73, 0x12, 0xac, 0x3f, 0x2e, 0x75, 0x5f, 0x4b},
+		Hash:        [32]byte{0x18, 0x76, 0xc5, 0x57, 0x74, 0xe0, 0xd5, 0x2b, 0x41, 0xcb, 0xe8, 0x3f, 0xeb, 0xae, 0xee, 0xbd, 0x3a, 0x39, 0x94, 0x71, 0x21, 0xd8, 0xda, 0xcd, 0x20, 0x4a, 0x32, 0x5e, 0x04, 0x9f, 0xac, 0x0b},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sis__none__b,
 	}
@@ -4078,7 +4078,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "is_none_none",
 		Firstlineno: 948,
-		Hash:        [32]byte{0xc7, 0x4b, 0x2f, 0x1f, 0x58, 0xa0, 0x29, 0x26, 0xb0, 0xb2, 0x45, 0xa4, 0x44, 0xdb, 0xd7, 0xc5, 0x43, 0x96, 0xb6, 0x3d, 0xcf, 0xc2, 0x48, 0x34, 0x67, 0x57, 0x5a, 0xf6, 0x2f, 0xe8, 0xec, 0x02},
+		Hash:        [32]byte{0xc0, 0x8a, 0x61, 0x2a, 0x77, 0x66, 0xba, 0xb9, 0xd2, 0xa9, 0x04, 0xba, 0x02, 0xa5, 0xb7, 0xbc, 0x5b, 0xd0, 0xaa, 0x78, 0xd5, 0x82, 0x9d, 0x20, 0x0f, 0xaa, 0x9e, 0x0c, 0x4e, 0x0f, 0x98, 0xb7},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sis__none__none,
 	}
@@ -4105,7 +4105,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isnot_none_i",
 		Firstlineno: 961,
-		Hash:        [32]byte{0x98, 0x4c, 0x72, 0x80, 0xb8, 0xf8, 0x75, 0xb6, 0x73, 0x62, 0x66, 0x22, 0xd2, 0x6a, 0x9d, 0x5a, 0x81, 0x4a, 0x2f, 0x6b, 0x18, 0x57, 0x00, 0x92, 0xcd, 0x77, 0x4d, 0x3b, 0xb8, 0x89, 0xae, 0x58},
+		Hash:        [32]byte{0x45, 0x1f, 0x9e, 0x7b, 0xde, 0x43, 0x9e, 0x0e, 0xfe, 0xfa, 0xcd, 0xc2, 0x2f, 0xcb, 0x81, 0xe9, 0xd4, 0x38, 0xed, 0x06, 0x4f, 0xcf, 0x5c, 0x33, 0xa0, 0x35, 0xe4, 0x24, 0x4c, 0x97, 0xef, 0xc1},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sisnot__none__i,
 	}
@@ -4123,7 +4123,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isnot_none_f",
 		Firstlineno: 970,
-		Hash:        [32]byte{0xe7, 0xe5, 0x20, 0x71, 0x07, 0x6c, 0xdf, 0x53, 0xa0, 0x27, 0x43, 0x67, 0xb4, 0x61, 0xfe, 0x85, 0x82, 0xff, 0x1d, 0x56, 0x74, 0x2a, 0xb1, 0x66, 0x50, 0xb0, 0x56, 0xb9, 0xa0, 0x90, 0x43, 0xd9},
+		Hash:        [32]byte{0x03, 0x0d, 0xcc, 0xdb, 0x7d, 0xd4, 0x35, 0x2f, 0x1a, 0xfa, 0xd5, 0xa5, 0x65, 0x53, 0xb8, 0xee, 0x2a, 0xa6, 0x8d, 0x04, 0x54, 0xa8, 0x6e, 0x53, 0xfc, 0x2e, 0xda, 0x61, 0x57, 0xda, 0x30, 0xae},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sisnot__none__f,
 	}
@@ -4141,7 +4141,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isnot_none_b",
 		Firstlineno: 979,
-		Hash:        [32]byte{0xd1, 0x3d, 0x86, 0x8d, 0x6c, 0x9b, 0xc2, 0xc9, 0x22, 0x3e, 0x4b, 0x65, 0x4b, 0x75, 0x1c, 0x3a, 0xdb, 0x8c, 0xb7, 0x86, 0xbe, 0xd0, 0x12, 0x99, 0x47, 0xa7, 0xd7, 0x10, 0x66, 0x2c, 0x2e, 0xc9},
+		Hash:        [32]byte{0xd1, 0x6a, 0x70, 0x3e, 0x6f, 0x6b, 0x34, 0xba, 0xb4, 0x48, 0x96, 0x3d, 0x9b, 0xfc, 0x09, 0x0b, 0xce, 0xa0, 0x45, 0x25, 0xdf, 0x3e, 0xb9, 0x27, 0x6e, 0xe9, 0x8e, 0x44, 0x24, 0x24, 0x4b, 0x88},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_ops_Sisnot__none__b,
 	}
@@ -4150,7 +4150,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "isnot_none_none",
 		Firstlineno: 984,
-		Hash:        [32]byte{0x38, 0xdf, 0xe6, 0x3f, 0x59, 0x79, 0x56, 0x7a, 0xe4, 0x12, 0xbe, 0xa4, 0x14, 0xfc, 0xe8, 0x54, 0x4f, 0xe9, 0xc4, 0xa4, 0x62, 0x54, 0xe1, 0xe3, 0x4b, 0x99, 0xc1, 0x98, 0xac, 0x09, 0x79, 0xac},
+		Hash:        [32]byte{0x0b, 0x6a, 0xfd, 0xa0, 0x25, 0x9c, 0xa4, 0xc2, 0x3c, 0xb8, 0x84, 0x2c, 0xbe, 0x3a, 0x60, 0x04, 0x15, 0x21, 0x5d, 0x90, 0x3d, 0xb0, 0x1b, 0x40, 0x09, 0x01, 0x1e, 0x63, 0x6b, 0xc4, 0x31, 0x45},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sisnot__none__none,
 	}
@@ -4321,7 +4321,7 @@ func init() {
 		Path:        "gen/pending.py",
 		Qualname:    "after",
 		Firstlineno: 32,
-		Hash:        [32]byte{0x02, 0x9d, 0x23, 0xc0, 0x64, 0xad, 0xdf, 0x2f, 0x18, 0x1f, 0xa1, 0x70, 0x8e, 0x35, 0xfc, 0x07, 0x66, 0xc2, 0x5f, 0x83, 0xc9, 0x93, 0x82, 0xf1, 0x18, 0xc6, 0x93, 0xf7, 0xdd, 0xc1, 0x79, 0x49},
+		Hash:        [32]byte{0x9b, 0x86, 0xc8, 0x8b, 0x1a, 0x61, 0xdb, 0x98, 0x59, 0xaa, 0x22, 0x79, 0x36, 0x9b, 0xb3, 0xa4, 0xd4, 0x2d, 0x02, 0xaa, 0xfa, 0x7d, 0xd1, 0x1a, 0x0e, 0x4c, 0x67, 0x1c, 0xa8, 0x83, 0x0e, 0x20},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_pending_Safter,
 	}
@@ -4375,7 +4375,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf000",
 		Firstlineno: 6,
-		Hash:        [32]byte{0xf1, 0x2c, 0x62, 0x55, 0x7c, 0x55, 0xae, 0x2f, 0x52, 0xbc, 0xb9, 0x79, 0xdf, 0x3b, 0x71, 0x28, 0xd1, 0xa3, 0x41, 0xcb, 0x99, 0x83, 0xe6, 0xaf, 0xa1, 0x99, 0x57, 0x80, 0x21, 0x7b, 0xc4, 0xd0},
+		Hash:        [32]byte{0xeb, 0xbe, 0xc9, 0x9e, 0xc3, 0x8a, 0x8b, 0xae, 0xec, 0xaa, 0x60, 0x1c, 0x34, 0x35, 0x5a, 0x45, 0x1b, 0x6b, 0x0e, 0xed, 0x16, 0x77, 0x16, 0x39, 0x85, 0xa2, 0xe8, 0x46, 0x94, 0xd4, 0x39, 0x28},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf000,
 	}
@@ -4393,7 +4393,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf002",
 		Firstlineno: 23,
-		Hash:        [32]byte{0x74, 0xa0, 0xe0, 0x58, 0xfc, 0xe4, 0xf7, 0x27, 0xc6, 0x25, 0xa3, 0x2b, 0x71, 0xf1, 0x82, 0x0e, 0xf9, 0xc5, 0x2b, 0xb3, 0x8e, 0xb4, 0x89, 0xc6, 0xa6, 0x93, 0xc8, 0x93, 0xf7, 0x39, 0x4a, 0x33},
+		Hash:        [32]byte{0x73, 0x68, 0x45, 0xf7, 0x41, 0xa5, 0xfd, 0xca, 0xc3, 0xdc, 0xff, 0xef, 0xbc, 0x7d, 0x0b, 0xee, 0x98, 0x2d, 0x35, 0xa8, 0xfd, 0x31, 0x8d, 0xaf, 0x91, 0x45, 0x83, 0x5a, 0xdc, 0xd8, 0xe8, 0x12},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf002,
 	}
@@ -4402,7 +4402,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf003",
 		Firstlineno: 30,
-		Hash:        [32]byte{0x43, 0x21, 0xa4, 0x59, 0x2f, 0xa9, 0x45, 0xe7, 0x76, 0x59, 0xfe, 0x87, 0x3b, 0xca, 0xcd, 0x23, 0xa3, 0x6d, 0x2f, 0x12, 0x9c, 0x96, 0x81, 0xeb, 0xd1, 0x67, 0x95, 0x72, 0x35, 0xb5, 0x4a, 0xd8},
+		Hash:        [32]byte{0xf8, 0xeb, 0xc0, 0x41, 0xae, 0x4e, 0x56, 0x92, 0xaa, 0x58, 0xae, 0x59, 0xfe, 0xc4, 0xbf, 0x18, 0xea, 0x30, 0xe6, 0x47, 0x51, 0xfc, 0xce, 0x3f, 0x09, 0xf2, 0x64, 0x8f, 0xa6, 0xc5, 0xfc, 0x2b},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf003,
 	}
@@ -4411,7 +4411,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf004",
 		Firstlineno: 40,
-		Hash:        [32]byte{0x09, 0x81, 0x2f, 0xb1, 0xb1, 0x98, 0x5a, 0xa7, 0x68, 0x38, 0x7d, 0x43, 0xff, 0x9d, 0xd7, 0xf7, 0x7e, 0xda, 0x46, 0x2b, 0x01, 0x15, 0x23, 0xe8, 0x79, 0xc4, 0x3a, 0xcb, 0x97, 0x51, 0xaf, 0x48},
+		Hash:        [32]byte{0x48, 0xf7, 0xf3, 0x0d, 0xca, 0x10, 0x31, 0x44, 0x01, 0x41, 0xf3, 0x44, 0x03, 0xab, 0x8a, 0xec, 0xae, 0x9a, 0x0a, 0xdf, 0x58, 0x5a, 0xc8, 0x99, 0x02, 0xba, 0x24, 0x41, 0x47, 0x24, 0xea, 0x1d},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf004,
 	}
@@ -4438,7 +4438,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf007",
 		Firstlineno: 64,
-		Hash:        [32]byte{0x1a, 0xd2, 0x16, 0xe4, 0x11, 0xc8, 0xb1, 0x92, 0xa5, 0x25, 0xd2, 0x96, 0xe7, 0x2b, 0xa9, 0x31, 0x6e, 0x70, 0x4e, 0xb2, 0xca, 0x60, 0xeb, 0xfd, 0x23, 0x83, 0x25, 0x80, 0x84, 0x3e, 0x15, 0x71},
+		Hash:        [32]byte{0xcf, 0x9f, 0xf1, 0x3c, 0xfa, 0x89, 0x96, 0xfc, 0xb2, 0xe3, 0xff, 0x9c, 0xd4, 0xf3, 0xcb, 0x55, 0xa4, 0x36, 0x34, 0x7c, 0x3f, 0x9a, 0x2e, 0xe3, 0x7e, 0xc1, 0x59, 0x24, 0x3d, 0x68, 0xbc, 0xd3},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf007,
 	}
@@ -4510,7 +4510,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf015",
 		Firstlineno: 120,
-		Hash:        [32]byte{0x90, 0x4a, 0x29, 0x9b, 0xc8, 0x6e, 0xa3, 0xf4, 0x91, 0xc4, 0x60, 0xeb, 0x77, 0x32, 0x49, 0x0b, 0xff, 0xce, 0x9e, 0xfb, 0xb9, 0x79, 0x07, 0x65, 0x72, 0x83, 0x75, 0x92, 0x2c, 0x62, 0xf0, 0x73},
+		Hash:        [32]byte{0x60, 0xee, 0x1f, 0xa0, 0x58, 0x79, 0x6c, 0xee, 0x45, 0x0e, 0x36, 0xd9, 0xe1, 0xa8, 0x5a, 0xcd, 0x42, 0xdb, 0x31, 0xc6, 0x34, 0x55, 0x42, 0x85, 0x89, 0xca, 0x22, 0x43, 0x45, 0x2e, 0x81, 0xd2},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf015,
 	}
@@ -4546,7 +4546,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf019",
 		Firstlineno: 155,
-		Hash:        [32]byte{0xe0, 0x42, 0x06, 0xdd, 0xb7, 0x26, 0xd1, 0x8a, 0x02, 0xce, 0xad, 0xe8, 0xa1, 0x9d, 0xba, 0x75, 0xc4, 0x0d, 0x09, 0x7c, 0xc1, 0x61, 0x15, 0x91, 0x35, 0xef, 0x26, 0xdf, 0x8a, 0x88, 0x6f, 0x6e},
+		Hash:        [32]byte{0xdd, 0xa9, 0xd0, 0xa0, 0x07, 0xfa, 0x38, 0x3c, 0xd8, 0x26, 0x96, 0x4f, 0x11, 0x6d, 0x14, 0x7a, 0x3b, 0x30, 0x0e, 0xc1, 0x5e, 0x27, 0xb0, 0x6b, 0xa5, 0x9b, 0xe3, 0x4e, 0x73, 0x7a, 0xdc, 0x0f},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf019,
 	}
@@ -4573,7 +4573,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf022",
 		Firstlineno: 180,
-		Hash:        [32]byte{0xd8, 0xdb, 0x48, 0x0c, 0xd5, 0x4c, 0x99, 0x52, 0x9c, 0xec, 0x4a, 0x3f, 0x84, 0x24, 0x9d, 0x5c, 0x7a, 0x60, 0xe2, 0x26, 0xf9, 0x8c, 0xea, 0x34, 0x84, 0xca, 0x69, 0x02, 0xed, 0x32, 0x7f, 0x5f},
+		Hash:        [32]byte{0x45, 0xbf, 0x80, 0x2b, 0xd4, 0x8a, 0x9e, 0x80, 0x54, 0x5a, 0x4c, 0x66, 0x79, 0xd9, 0x2a, 0xa7, 0x0c, 0xc9, 0x11, 0x70, 0x4e, 0xfd, 0x64, 0xfb, 0x30, 0xc4, 0xd2, 0x92, 0x38, 0xc8, 0x0e, 0x52},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf022,
 	}
@@ -4618,7 +4618,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf028",
 		Firstlineno: 230,
-		Hash:        [32]byte{0x16, 0xd1, 0x68, 0x3c, 0x60, 0x06, 0xc2, 0x16, 0x2a, 0x1c, 0x7a, 0xce, 0x04, 0xad, 0xd0, 0x36, 0x79, 0x82, 0x9a, 0x9c, 0x89, 0xa8, 0xc1, 0x9d, 0xdc, 0x50, 0x16, 0x0b, 0xbc, 0x1e, 0x5e, 0xb5},
+		Hash:        [32]byte{0x78, 0xf2, 0xed, 0x6b, 0xfc, 0x4c, 0x22, 0xc4, 0x6d, 0xd7, 0xfe, 0x7b, 0x20, 0xe6, 0xd6, 0xfe, 0x79, 0xf5, 0xe2, 0xf9, 0xa3, 0x81, 0xde, 0x0e, 0x13, 0x6f, 0xfe, 0xa8, 0x1c, 0xbb, 0x52, 0x97},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf028,
 	}
@@ -4672,7 +4672,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf034",
 		Firstlineno: 278,
-		Hash:        [32]byte{0xa6, 0x96, 0x37, 0xd5, 0x16, 0x9b, 0xb5, 0x4a, 0xb8, 0x40, 0x49, 0x53, 0x70, 0xd3, 0xd6, 0xf9, 0xe2, 0x68, 0x1b, 0x03, 0x47, 0xbb, 0x81, 0x8b, 0xd3, 0x6c, 0x1d, 0xbb, 0x34, 0xb4, 0xce, 0xb1},
+		Hash:        [32]byte{0x6c, 0x9a, 0x55, 0x1a, 0xb1, 0xfa, 0x5c, 0xc5, 0xf3, 0x4e, 0xcb, 0x7a, 0xc6, 0x56, 0xe1, 0x48, 0xca, 0x44, 0xcb, 0xec, 0xc8, 0x46, 0xfb, 0x54, 0x36, 0x25, 0xc1, 0xf5, 0xbc, 0x8b, 0x9b, 0x7b},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf034,
 	}
@@ -4699,7 +4699,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf037",
 		Firstlineno: 305,
-		Hash:        [32]byte{0x8f, 0x3a, 0xc5, 0x03, 0xc9, 0xb5, 0xfb, 0x08, 0xc7, 0xcc, 0xd6, 0x0e, 0xf6, 0xc0, 0x00, 0x7f, 0x83, 0x0e, 0x60, 0x5c, 0xc8, 0x23, 0xdc, 0x36, 0xdd, 0x8c, 0xa1, 0xf1, 0x6a, 0xd8, 0x6c, 0xfe},
+		Hash:        [32]byte{0x6f, 0x3a, 0x9c, 0x5b, 0x07, 0x7d, 0xee, 0x61, 0x01, 0x39, 0x35, 0x08, 0xd9, 0x11, 0x72, 0x43, 0x4e, 0x44, 0x22, 0xe4, 0x38, 0x63, 0x09, 0xa2, 0x0c, 0x6e, 0xa2, 0xdb, 0x27, 0x62, 0x16, 0x33},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf037,
 	}
@@ -4708,7 +4708,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf038",
 		Firstlineno: 313,
-		Hash:        [32]byte{0x19, 0xa7, 0x32, 0xdd, 0xe2, 0xf3, 0xb1, 0x7a, 0x39, 0xa1, 0x40, 0x33, 0xf4, 0xc1, 0xe3, 0xe0, 0x63, 0x1f, 0xd5, 0x0a, 0x47, 0xa6, 0xbc, 0x6a, 0x38, 0x5d, 0x69, 0x4e, 0xbf, 0xdb, 0x7b, 0x18},
+		Hash:        [32]byte{0xd7, 0x78, 0x5f, 0x16, 0x8b, 0x69, 0xdf, 0xc3, 0x59, 0xa3, 0x16, 0xad, 0xf3, 0x64, 0x76, 0x10, 0x96, 0x98, 0x5b, 0x31, 0x19, 0xb5, 0x53, 0x10, 0x67, 0xf3, 0x43, 0x2e, 0xe8, 0x56, 0x30, 0xdd},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf038,
 	}
@@ -4744,7 +4744,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf042",
 		Firstlineno: 343,
-		Hash:        [32]byte{0x4a, 0x9d, 0xa3, 0x4c, 0x62, 0xe4, 0x06, 0x1b, 0x5f, 0x00, 0xf3, 0x4b, 0xde, 0x9a, 0x74, 0x3f, 0x04, 0x77, 0x42, 0x6b, 0x2b, 0x4f, 0x1f, 0x91, 0xb6, 0xd4, 0xce, 0x97, 0x4b, 0x03, 0x0e, 0xde},
+		Hash:        [32]byte{0x4e, 0x44, 0xd5, 0xee, 0xc0, 0xc3, 0xc9, 0x10, 0x40, 0xed, 0xc1, 0x14, 0x21, 0x02, 0xd4, 0xed, 0x4c, 0xe1, 0x63, 0x0d, 0xa2, 0xff, 0x9b, 0xf1, 0xc4, 0x44, 0x0c, 0x9e, 0x1d, 0x8c, 0x84, 0x76},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf042,
 	}
@@ -4780,7 +4780,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf046",
 		Firstlineno: 373,
-		Hash:        [32]byte{0x37, 0x62, 0x49, 0x80, 0xe6, 0x38, 0x1b, 0x6b, 0xc4, 0x15, 0x2f, 0x81, 0x41, 0xa4, 0xa2, 0x1e, 0x47, 0x37, 0x88, 0x79, 0x9a, 0x2e, 0x14, 0x2e, 0xf8, 0x82, 0x36, 0xe2, 0x34, 0xc9, 0xc8, 0x15},
+		Hash:        [32]byte{0x73, 0x71, 0xa6, 0x1a, 0x93, 0xce, 0xa8, 0xe8, 0xe9, 0x82, 0x4a, 0xb3, 0xdc, 0x32, 0x57, 0x6b, 0xb7, 0xae, 0x5a, 0x2a, 0xe0, 0x9c, 0x93, 0xd2, 0xad, 0x5b, 0x10, 0x90, 0xaa, 0xe7, 0xa7, 0xef},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf046,
 	}
@@ -4789,7 +4789,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf047",
 		Firstlineno: 381,
-		Hash:        [32]byte{0xda, 0xce, 0xf5, 0xbc, 0x3b, 0xc1, 0xbb, 0x41, 0x67, 0x90, 0x1c, 0x23, 0xcd, 0xa5, 0x46, 0x86, 0x54, 0x08, 0x6f, 0x73, 0x2e, 0x76, 0x17, 0xfa, 0xd6, 0x7c, 0xb2, 0x7c, 0x78, 0x1a, 0x03, 0x82},
+		Hash:        [32]byte{0x38, 0x26, 0xa0, 0xd0, 0xa6, 0x1a, 0xee, 0xbf, 0x9c, 0x0f, 0xa6, 0xe7, 0x70, 0xd0, 0x71, 0xcd, 0xb2, 0x1a, 0xa6, 0xe6, 0xf4, 0xee, 0x5d, 0x25, 0x8e, 0x2c, 0x72, 0x50, 0x15, 0x7f, 0x6b, 0x1c},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf047,
 	}
@@ -4852,7 +4852,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf054",
 		Firstlineno: 441,
-		Hash:        [32]byte{0x77, 0xc0, 0x72, 0xbb, 0x99, 0x8a, 0x00, 0x1b, 0x46, 0xd2, 0x5f, 0x64, 0xed, 0x49, 0xcc, 0xdb, 0x3e, 0x28, 0xd9, 0xd2, 0x8c, 0x90, 0x01, 0x16, 0x38, 0xfa, 0x74, 0xd3, 0xde, 0xfd, 0x32, 0xf9},
+		Hash:        [32]byte{0xab, 0x4c, 0x25, 0x3c, 0x93, 0x8f, 0x28, 0x4d, 0x45, 0x4d, 0x70, 0x1f, 0x59, 0xb2, 0xaa, 0x38, 0x73, 0x31, 0x14, 0x60, 0x54, 0xae, 0x74, 0x23, 0x3c, 0x22, 0x8f, 0xa9, 0xd2, 0x48, 0xdd, 0xdf},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf054,
 	}
@@ -4870,7 +4870,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf057",
 		Firstlineno: 470,
-		Hash:        [32]byte{0xe1, 0x2c, 0x24, 0xe4, 0x0a, 0x91, 0xac, 0xc8, 0xb8, 0xf9, 0x54, 0x44, 0x6c, 0x31, 0x3f, 0xe6, 0x21, 0x83, 0x2a, 0x95, 0x42, 0x99, 0x92, 0x4b, 0xc7, 0xfe, 0x66, 0x43, 0x53, 0xa3, 0x5b, 0x13},
+		Hash:        [32]byte{0x67, 0x31, 0x5a, 0x50, 0x42, 0x50, 0xa2, 0x9d, 0x6d, 0xfc, 0x6b, 0xf8, 0xae, 0xb9, 0xf7, 0xa5, 0xc2, 0x1e, 0x0a, 0xc7, 0x71, 0x7c, 0x4d, 0x26, 0x6a, 0x46, 0xf5, 0xd0, 0x91, 0x19, 0xd0, 0x9a},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf057,
 	}
@@ -5023,7 +5023,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "spin",
 		Firstlineno: 25,
-		Hash:        [32]byte{0xb4, 0xf7, 0xdc, 0x10, 0xa1, 0x5a, 0xba, 0x40, 0x52, 0x41, 0x23, 0x30, 0x27, 0x1f, 0x09, 0x9d, 0x92, 0x0c, 0xf9, 0x9a, 0xf3, 0xbe, 0x95, 0xac, 0x37, 0xb9, 0x9f, 0x95, 0x6a, 0x9a, 0xfb, 0x5a},
+		Hash:        [32]byte{0x61, 0x29, 0xbe, 0xef, 0x48, 0x63, 0x14, 0x64, 0x3f, 0xda, 0xae, 0x4c, 0x33, 0x02, 0x0e, 0xa6, 0x7b, 0xdc, 0x3e, 0x2e, 0x43, 0xab, 0xbe, 0x65, 0xc5, 0x34, 0x43, 0x81, 0xa7, 0x16, 0xc4, 0x04},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Sspin,
 	}
@@ -5032,7 +5032,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "watched",
 		Firstlineno: 32,
-		Hash:        [32]byte{0x22, 0xad, 0xda, 0x56, 0x90, 0x60, 0xc1, 0x62, 0x1c, 0x7f, 0xc6, 0xbf, 0xbe, 0x4a, 0x2e, 0x80, 0x23, 0x5c, 0x6f, 0x9b, 0xca, 0x27, 0x8d, 0xe2, 0x54, 0xd2, 0x54, 0x8a, 0xbb, 0xab, 0x78, 0x3a},
+		Hash:        [32]byte{0xc7, 0x87, 0x21, 0x61, 0xef, 0x13, 0xaf, 0x92, 0x86, 0x6e, 0x8c, 0xa7, 0xf9, 0xca, 0xfa, 0x1c, 0xd0, 0xf4, 0xa4, 0x9b, 0x92, 0x99, 0x9a, 0xf3, 0xa0, 0xab, 0xa8, 0x59, 0x0b, 0x47, 0xf3, 0x93},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Swatched,
 	}
@@ -5041,7 +5041,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "watched_maybe",
 		Firstlineno: 39,
-		Hash:        [32]byte{0x25, 0x15, 0xf2, 0xde, 0x89, 0x5b, 0x03, 0xe8, 0xab, 0xc6, 0x08, 0xb6, 0xc0, 0xb2, 0x2a, 0x89, 0xbb, 0x99, 0xdf, 0xde, 0xa8, 0x22, 0x8c, 0x85, 0x1c, 0x6f, 0xe1, 0x3d, 0x78, 0xd9, 0x57, 0xdc},
+		Hash:        [32]byte{0x71, 0xac, 0x66, 0x34, 0x28, 0x66, 0x88, 0x72, 0x53, 0x14, 0x25, 0xa9, 0x29, 0x17, 0x69, 0x87, 0x28, 0xb6, 0x16, 0x50, 0x35, 0xac, 0x95, 0xcf, 0x56, 0xe3, 0x04, 0xf3, 0xc0, 0x98, 0x1e, 0xf4},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_stops_Swatched__maybe,
 	}
@@ -5050,7 +5050,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "pending",
 		Firstlineno: 46,
-		Hash:        [32]byte{0xf1, 0x72, 0x50, 0x1e, 0x32, 0xb1, 0x39, 0x4b, 0xaf, 0xb6, 0x79, 0x4a, 0xff, 0x9f, 0x29, 0x9c, 0x90, 0xc4, 0x58, 0x13, 0x87, 0xaa, 0xc8, 0xc0, 0xf9, 0x0c, 0xd4, 0xaa, 0xac, 0x38, 0xab, 0x8b},
+		Hash:        [32]byte{0x45, 0x25, 0x9c, 0x48, 0x0f, 0x39, 0x1b, 0x1e, 0x01, 0x5f, 0xf9, 0x7e, 0x36, 0xaf, 0xcf, 0xcf, 0x1b, 0x2e, 0x6f, 0xbd, 0x7e, 0xac, 0xfe, 0xce, 0x0c, 0x47, 0x3f, 0x4c, 0xe6, 0x3c, 0xb9, 0x62},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Spending,
 	}
@@ -5859,11 +5859,11 @@ s16:
 //	  5 Move A=5 B=0 C=0
 //	  6 Call A=3 B=3 C=1
 //	  7 GetIter A=3 B=3 C=0
-//	  8 ForIter A=5 B=3 C=16
-//	  9 Move A=2 B=5 C=0
+//	  8 ForIter A=4 B=3 C=16
+//	  9 Move A=2 B=4 C=0
 //	 10 Move A=4 B=1 C=0
-//	 11 LoadConst A=6 B=1 C=0
-//	 12 Multiply A=5 B=5 C=6
+//	 11 LoadConst A=5 B=1 C=0
+//	 12 Multiply A=5 B=2 C=5
 //	 13 InplaceAdd A=4 B=4 C=5
 //	 14 Move A=1 B=4 C=0
 //	 15 JumpBackward A=8 B=0 C=0
@@ -5890,9 +5890,9 @@ func aotBody_aotmod_Sfloop(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) aot
 		t3st   int64
 		t3v    aotrt.Value
 		t4f    float64
+		t4i    int64
 		t5f    float64
 		t5i    int64
-		t6f    float64
 		ok     bool
 		v      aotrt.Value
 		xf     float64
@@ -5930,14 +5930,14 @@ L8:
 	if t3ln <= 0 {
 		goto L16
 	}
-	t5i = t3nx
+	t4i = t3nx
 	t3nx += t3sp
 	t3ln--
-	l2_i = t5i
+	l2_i = t4i
 	l2_iok = true
 	t4f = l1_s
-	t6f = 0.5
-	xf = float64(float64(t5i) * t6f)
+	t5f = 0.5
+	xf = float64(float64(l2_i) * t5f)
 	t5f = xf
 	xf = t4f + t5f
 	if xf != xf && t4f != t4f && t5f != t5f {
@@ -8660,9 +8660,9 @@ s4:
 //	  9 GetIter A=4 B=4 C=0
 //	 10 ForIter A=5 B=4 C=22
 //	 11 Move A=3 B=5 C=0
-//	 12 InplaceAdd A=5 B=2 C=5
+//	 12 InplaceAdd A=5 B=2 C=3
 //	 13 Move A=2 B=5 C=0
-//	 14 Move A=5 B=5 C=0
+//	 14 Move A=5 B=2 C=0
 //	 15 LoadConst A=7 B=2 C=0
 //	 16 LoadConst A=6 B=3 C=0
 //	 17 Power A=6 B=7 C=6
@@ -8745,13 +8745,14 @@ L10:
 	t4ln--
 	l3_i = t5i
 	l3_iok = true
-	xi, ok = aotrt.AddInt(l2_s, t5i)
+	xi, ok = aotrt.AddInt(l2_s, l3_i)
 	if !ok {
 		aotCountKind(26, 2) // int64 overflow
 		goto s12
 	}
 	t5i = xi
 	l2_s = t5i
+	t5i = l2_s
 	t7i = 10
 	t6i = 9
 	if t6i < 0 {
@@ -8869,7 +8870,6 @@ s12:
 	aotrt.SetInt(f, 2, l2_s)
 	aotrt.SetInt(f, 3, l3_i)
 	aotrt.SetRangeIter(f, 4, t4nx, t4sp, t4ln)
-	aotrt.SetInt(f, 5, t5i)
 	return aotCountStop(26, ts, f, 12)
 s17:
 	aotrt.SetInt(f, 0, l0_a)
@@ -11975,7 +11975,7 @@ s24:
 //	  9 Move A=7 B=3 C=0
 //	 10 Call A=5 B=5 C=1
 //	 11 Move A=4 B=5 C=0
-//	 12 Add A=5 B=5 C=2
+//	 12 Add A=5 B=4 C=2
 //	 13 Add A=5 B=5 C=3
 //	 14 Add A=5 B=5 C=0
 //	 15 Add A=5 B=5 C=1
@@ -12081,7 +12081,7 @@ q0:
 	}
 	t5f = xf
 	l4_z = t5f
-	xf = t5f + float64(l2_b)
+	xf = l4_z + float64(l2_b)
 	t5f = xf
 	xf = t5f + l3_y
 	if xf != xf && t5f != t5f && l3_y != l3_y {
@@ -17032,7 +17032,7 @@ s12:
 //	  7 GetIter A=3 B=3 C=0
 //	  8 ForIter A=4 B=3 C=13
 //	  9 Move A=2 B=4 C=0
-//	 10 InplaceAdd A=4 B=1 C=4
+//	 10 InplaceAdd A=4 B=1 C=2
 //	 11 Move A=1 B=4 C=0
 //	 12 JumpBackward A=8 B=0 C=0
 //	 13 Return A=1 B=0 C=0
@@ -17100,7 +17100,7 @@ L8:
 	t3ln--
 	l2_i = t4i
 	l2_iok = true
-	xi, ok = aotrt.AddInt(l1_s, t4i)
+	xi, ok = aotrt.AddInt(l1_s, l2_i)
 	if !ok {
 		aotCountKind(68, 2) // int64 overflow
 		goto s10
@@ -17196,7 +17196,6 @@ s10:
 	aotrt.SetInt(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
 	aotrt.SetRangeIter(f, 3, t3nx, t3sp, t3ln)
-	aotrt.SetInt(f, 4, t4i)
 	return aotCountStop(68, ts, f, 10)
 }
 
@@ -17424,10 +17423,10 @@ s13:
 //	  9 GetIter A=5 B=5 C=0
 //	 10 ForIter A=6 B=5 C=19
 //	 11 Move A=4 B=6 C=0
-//	 12 InplaceAdd A=6 B=3 C=6
+//	 12 InplaceAdd A=6 B=3 C=4
 //	 13 Move A=3 B=6 C=0
-//	 14 LoadConst A=7 B=1 C=0
-//	 15 Gt A=6 B=6 C=7
+//	 14 LoadConst A=6 B=1 C=0
+//	 15 Gt A=6 B=3 C=6
 //	 16 JumpIfFalse A=6 B=18 C=0
 //	 17 Jump A=19 B=0 C=0
 //	 18 JumpBackward A=10 B=0 C=0
@@ -17507,15 +17506,15 @@ L10:
 	t5ln--
 	l4_i = t6i
 	l4_iok = true
-	xi, ok = aotrt.AddInt(l3_s, t6i)
+	xi, ok = aotrt.AddInt(l3_s, l4_i)
 	if !ok {
 		aotCountKind(70, 2) // int64 overflow
 		goto s12
 	}
 	t6i = xi
 	l3_s = t6i
-	t7i = 1000000
-	t6b = t6i > t7i
+	t6i = 1000000
+	t6b = l3_s > t6i
 	if !(t6b) {
 		goto L18
 	}
@@ -17628,7 +17627,6 @@ s12:
 	aotrt.SetInt(f, 3, l3_s)
 	aotrt.SetInt(f, 4, l4_i)
 	aotrt.SetRangeIter(f, 5, t5nx, t5sp, t5ln)
-	aotrt.SetInt(f, 6, t6i)
 	return aotCountStop(70, ts, f, 12)
 }
 
@@ -17837,7 +17835,7 @@ s10:
 //	  7 GetIter A=4 B=4 C=0
 //	  8 ForIter A=5 B=4 C=22
 //	  9 Move A=3 B=5 C=0
-//	 10 Eq A=5 B=5 C=1
+//	 10 Eq A=5 B=3 C=1
 //	 11 JumpIfFalse A=5 B=13 C=0
 //	 12 Jump A=22 B=0 C=0
 //	 13 LoadConst A=5 B=1 C=0
@@ -17916,7 +17914,7 @@ L8:
 	t4ln--
 	l3_i = t5i
 	l3_iok = true
-	t5b = t5i == l1_stop
+	t5b = l3_i == l1_stop
 	if !(t5b) {
 		goto L13
 	}
@@ -18094,7 +18092,7 @@ s19:
 //	 14 GetIter A=5 B=5 C=0
 //	 15 ForIter A=6 B=5 C=25
 //	 16 Move A=4 B=6 C=0
-//	 17 Gt A=6 B=6 C=3
+//	 17 Gt A=6 B=4 C=3
 //	 18 JumpIfFalse A=6 B=20 C=0
 //	 19 Jump A=25 B=0 C=0
 //	 20 Move A=6 B=2 C=0
@@ -18209,7 +18207,7 @@ L15:
 	t5ln--
 	l4_j = t6i
 	l4_jok = true
-	t6b = t6i > l3_i
+	t6b = l4_j > l3_i
 	if !(t6b) {
 		goto L20
 	}
@@ -18444,7 +18442,7 @@ s22:
 //	  4 LoadConst A=2 B=2 C=0
 //	  5 InplaceAdd A=2 B=1 C=2
 //	  6 Move A=1 B=2 C=0
-//	  7 Ge A=2 B=2 C=0
+//	  7 Ge A=2 B=1 C=0
 //	  8 JumpIfFalse A=2 B=10 C=0
 //	  9 Return A=1 B=0 C=0
 //	 10 LoadConst A=2 B=3 C=0
@@ -18486,7 +18484,7 @@ L3:
 	}
 	t2i = xi
 	l1_i = t2i
-	t2b = t2i >= l0_n
+	t2b = l1_i >= l0_n
 	if !(t2b) {
 		goto L10
 	}
@@ -18743,8 +18741,8 @@ s9:
 //	 11 LoadConst A=5 B=1 C=0
 //	 12 InplaceAdd A=5 B=2 C=5
 //	 13 Move A=2 B=5 C=0
-//	 14 LoadConst A=6 B=2 C=0
-//	 15 Ge A=5 B=5 C=6
+//	 14 LoadConst A=5 B=2 C=0
+//	 15 Ge A=5 B=2 C=5
 //	 16 JumpIfFalse A=5 B=18 C=0
 //	 17 Jump A=19 B=0 C=0
 //	 18 JumpBackward A=9 B=0 C=0
@@ -18825,8 +18823,8 @@ L9:
 	}
 	t5i = xi
 	l2_s = t5i
-	t6i = 3
-	t5b = t5i >= t6i
+	t5i = 3
+	t5b = l2_s >= t5i
 	if !(t5b) {
 		goto L18
 	}
@@ -18948,7 +18946,7 @@ s12:
 //	  9 GetIter A=3 B=3 C=0
 //	 10 ForIter A=4 B=3 C=15
 //	 11 Move A=2 B=4 C=0
-//	 12 InplaceAdd A=4 B=1 C=4
+//	 12 InplaceAdd A=4 B=1 C=2
 //	 13 Move A=1 B=4 C=0
 //	 14 JumpBackward A=10 B=0 C=0
 //	 15 Return A=1 B=0 C=0
@@ -19029,7 +19027,7 @@ L10:
 	t3ln--
 	l2_i = t4i
 	l2_iok = true
-	xi, ok = aotrt.AddInt(l1_s, t4i)
+	xi, ok = aotrt.AddInt(l1_s, l2_i)
 	if !ok {
 		aotCountKind(77, 2) // int64 overflow
 		goto s12
@@ -19134,7 +19132,6 @@ s12:
 	aotrt.SetInt(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_i)
 	aotrt.SetRangeIter(f, 3, t3nx, t3sp, t3ln)
-	aotrt.SetInt(f, 4, t4i)
 	return aotCountStop(77, ts, f, 12)
 }
 
@@ -19799,9 +19796,9 @@ s28:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadConst A=4 B=1 C=0
-//	  4 Move A=2 B=4 C=0
-//	  5 JumpIfNotNone A=3 B=9 C=0
+//	  3 LoadConst A=3 B=1 C=0
+//	  4 Move A=2 B=3 C=0
+//	  5 JumpIfNotNone A=1 B=9 C=0
 //	  6 LoadConst A=3 B=2 C=0
 //	  7 InplaceAdd A=3 B=2 C=3
 //	  8 Move A=2 B=3 C=0
@@ -19843,7 +19840,6 @@ func aotBody_control_Snone__tests(ts *aotrt.Thread, fn *aotrt.Function, l0_a int
 	var (
 		l2_r int64
 		t3i  int64
-		t4i  int64
 		ok   bool
 		xi   int64
 	)
@@ -19851,8 +19847,8 @@ func aotBody_control_Snone__tests(ts *aotrt.Thread, fn *aotrt.Function, l0_a int
 		goto p0
 	}
 q0:
-	t4i = 0
-	l2_r = t4i
+	t3i = 0
+	l2_r = t3i
 	t3i = 1
 	xi, ok = aotrt.AddInt(l2_r, t3i)
 	if !ok {
@@ -19934,8 +19930,8 @@ s27:
 //	  1 LoadConst A=2 B=0 C=0
 //	  2 Add A=2 B=0 C=2
 //	  3 Move A=1 B=2 C=0
-//	  4 LoadConst A=3 B=1 C=0
-//	  5 Gt A=2 B=2 C=3
+//	  4 LoadConst A=2 B=1 C=0
+//	  5 Gt A=2 B=1 C=2
 //	  6 JumpIfFalse A=2 B=9 C=0
 //	  7 LoadNone A=2 B=0 C=0
 //	  8 Return A=2 B=0 C=0
@@ -19957,7 +19953,6 @@ func aotBody_control_Sreturns__none(ts *aotrt.Thread, fn *aotrt.Function, l0_a i
 		l1_x int64
 		t2b  bool
 		t2i  int64
-		t3i  int64
 		ok   bool
 		xi   int64
 	)
@@ -19973,8 +19968,8 @@ q0:
 	}
 	t2i = xi
 	l1_x = t2i
-	t3i = 10
-	t2b = t2i > t3i
+	t2i = 10
+	t2b = l1_x > t2i
 	if !(t2b) {
 		goto L9
 	}
@@ -20129,8 +20124,8 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 Move A=2 B=3 C=0
-//	  4 JumpIfNotNone A=3 B=6 C=0
+//	  3 Move A=2 B=1 C=0
+//	  4 JumpIfNotNone A=2 B=6 C=0
 //	  5 Return A=0 B=0 C=0
 //	  6 LoadConst A=3 B=1 C=0 (not compiled)
 //	  7 Return A=3 B=0 C=0 (not compiled)
@@ -21081,7 +21076,7 @@ s26:
 //	 20 Add A=8 B=8 C=1
 //	 21 Move A=4 B=8 C=0
 //	 22 Move A=3 B=6 C=0
-//	 23 Multiply A=9 B=6 C=6
+//	 23 Multiply A=9 B=3 C=3
 //	 24 Multiply A=8 B=4 C=4
 //	 25 Add A=9 B=9 C=8
 //	 26 LoadConst A=8 B=2 C=0
@@ -21204,7 +21199,7 @@ L10:
 	t8f = xf
 	l4_zi = t8f
 	l3_zr = l6_tr
-	xf = float64(l6_tr * l6_tr)
+	xf = float64(l3_zr * l3_zr)
 	t9f = xf
 	xf = float64(l4_zi * l4_zi)
 	t8f = xf
@@ -23060,7 +23055,7 @@ s4:
 //	  4 GetIter A=3 B=3 C=0
 //	  5 ForIter A=4 B=3 C=10
 //	  6 Move A=2 B=4 C=0
-//	  7 InplaceAdd A=4 B=1 C=4
+//	  7 InplaceAdd A=4 B=1 C=2
 //	  8 Move A=1 B=4 C=0
 //	  9 JumpBackward A=5 B=0 C=0
 //	 10 Return A=1 B=0 C=0
@@ -23109,7 +23104,7 @@ L5:
 	t4i = xi
 	l2_x = t4i
 	l2_xok = true
-	xi, ok = aotrt.AddInt(l1_s, t4i)
+	xi, ok = aotrt.AddInt(l1_s, l2_x)
 	if !ok {
 		aotCountKind(108, 2) // int64 overflow
 		goto s7
@@ -23179,7 +23174,6 @@ s7:
 	aotrt.SetInt(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_x)
 	aotrt.SetListIter(f, 3, t3sq, t3ix)
-	aotrt.SetInt(f, 4, t4i)
 	return aotCountStop(108, ts, f, 7)
 }
 
@@ -23192,7 +23186,7 @@ s7:
 //	  4 GetIter A=3 B=3 C=0
 //	  5 ForIter A=4 B=3 C=10
 //	  6 Move A=2 B=4 C=0
-//	  7 InplaceAdd A=4 B=1 C=4
+//	  7 InplaceAdd A=4 B=1 C=2
 //	  8 Move A=1 B=4 C=0
 //	  9 JumpBackward A=5 B=0 C=0
 //	 10 Return A=1 B=0 C=0
@@ -23241,8 +23235,8 @@ L5:
 	t4f = xf
 	l2_x = t4f
 	l2_xok = true
-	xf = l1_s + t4f
-	if xf != xf && l1_s != l1_s && t4f != t4f {
+	xf = l1_s + l2_x
+	if xf != xf && l1_s != l1_s && l2_x != l2_x {
 		aotCountKind(109, 12) // two NaN operands
 		goto s7
 	}
@@ -23311,7 +23305,6 @@ s7:
 	aotrt.SetFloat(f, 1, l1_s)
 	aotrt.SetFloat(f, 2, l2_x)
 	aotrt.SetListIter(f, 3, t3sq, t3ix)
-	aotrt.SetFloat(f, 4, t4f)
 	return aotCountStop(109, ts, f, 7)
 }
 
@@ -23324,7 +23317,7 @@ s7:
 //	  4 GetIter A=3 B=3 C=0
 //	  5 ForIter A=4 B=3 C=12
 //	  6 Move A=2 B=4 C=0
-//	  7 JumpIfFalse A=4 B=11 C=0
+//	  7 JumpIfFalse A=2 B=11 C=0
 //	  8 LoadConst A=4 B=1 C=0
 //	  9 InplaceAdd A=4 B=1 C=4
 //	 10 Move A=1 B=4 C=0
@@ -23377,7 +23370,7 @@ L5:
 	t4b = xb
 	l2_b = t4b
 	l2_bok = true
-	if !(t4b) {
+	if !(l2_b) {
 		goto L11
 	}
 	t4i = 1
@@ -23465,7 +23458,7 @@ s9:
 //	  4 GetIter A=3 B=3 C=0
 //	  5 ForIter A=4 B=3 C=10
 //	  6 Move A=2 B=4 C=0
-//	  7 InplaceAdd A=4 B=1 C=4
+//	  7 InplaceAdd A=4 B=1 C=2
 //	  8 Move A=1 B=4 C=0
 //	  9 JumpBackward A=5 B=0 C=0
 //	 10 Return A=1 B=0 C=0
@@ -23514,7 +23507,7 @@ L5:
 	t4i = xi
 	l2_x = t4i
 	l2_xok = true
-	xi, ok = aotrt.AddInt(l1_s, t4i)
+	xi, ok = aotrt.AddInt(l1_s, l2_x)
 	if !ok {
 		aotCountKind(111, 2) // int64 overflow
 		goto s7
@@ -23584,7 +23577,6 @@ s7:
 	aotrt.SetInt(f, 1, l1_s)
 	aotrt.SetInt(f, 2, l2_x)
 	aotrt.SetTupleIter(f, 3, t3sq, t3ix)
-	aotrt.SetInt(f, 4, t4i)
 	return aotCountStop(111, ts, f, 7)
 }
 
@@ -23595,7 +23587,7 @@ s7:
 //	  2 GetIter A=2 B=2 C=0
 //	  3 ForIter A=3 B=2 C=9
 //	  4 Move A=1 B=3 C=0
-//	  5 JumpIfFalse A=3 B=8 C=0
+//	  5 JumpIfFalse A=1 B=8 C=0
 //	  6 LoadConst A=3 B=0 C=0
 //	  7 Return A=3 B=0 C=0
 //	  8 JumpBackward A=3 B=0 C=0
@@ -23643,7 +23635,7 @@ L3:
 	t3b = xb
 	l1_b = t3b
 	l1_bok = true
-	if !(t3b) {
+	if !(l1_b) {
 		goto L8
 	}
 	t3b = true
@@ -23725,10 +23717,10 @@ s3:
 //	  8 Call A=9 B=4 C=1
 //	  9 Call A=4 B=7 C=1
 //	 10 GetIter A=4 B=4 C=0
-//	 11 ForIter A=6 B=4 C=20
-//	 12 Move A=3 B=6 C=0
+//	 11 ForIter A=5 B=4 C=20
+//	 12 Move A=3 B=5 C=0
 //	 13 Move A=5 B=2 C=0
-//	 14 GetItem A=7 B=0 C=6
+//	 14 GetItem A=7 B=0 C=3
 //	 15 GetItem A=6 B=1 C=3
 //	 16 Multiply A=6 B=7 C=6
 //	 17 InplaceAdd A=5 B=5 C=6
@@ -23758,8 +23750,8 @@ func aotBody_lists_Sdot(ts *aotrt.Thread, fn *aotrt.Function, l0_xs aotrt.Value,
 		t4st   int64
 		t4v    aotrt.Value
 		t5f    float64
+		t5i    int64
 		t6f    float64
-		t6i    int64
 		t6v    aotrt.Value
 		t7f    float64
 		t7v    aotrt.Value
@@ -23831,13 +23823,13 @@ L11:
 	if t4ln <= 0 {
 		goto L20
 	}
-	t6i = t4nx
+	t5i = t4nx
 	t4nx += t4sp
 	t4ln--
-	l3_i = t6i
+	l3_i = t5i
 	l3_iok = true
 	t5f = l2_s
-	v, ok = aotrt.ListItem(l0_xs, t6i)
+	v, ok = aotrt.ListItem(l0_xs, l3_i)
 	if !ok {
 		aotCountKind(113, 25) // index out of range
 		goto s14
@@ -24008,7 +24000,6 @@ s14:
 	aotrt.SetInt(f, 3, l3_i)
 	aotrt.SetRangeIter(f, 4, t4nx, t4sp, t4ln)
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetInt(f, 6, t6i)
 	return aotCountStop(113, ts, f, 14)
 s15:
 	aotrt.SetValue(f, 0, l0_xs)
@@ -24053,7 +24044,7 @@ s17:
 //	  8 GetIter A=3 B=3 C=0
 //	  9 ForIter A=4 B=3 C=16
 //	 10 Move A=2 B=4 C=0
-//	 11 GetItem A=4 B=0 C=4
+//	 11 GetItem A=4 B=0 C=2
 //	 12 Multiply A=5 B=4 C=1
 //	 13 Move A=4 B=0 C=0
 //	 14 StoreItem A=4 B=2 C=5
@@ -24160,7 +24151,7 @@ L9:
 	t3ln--
 	l2_i = t4i
 	l2_iok = true
-	v, ok = aotrt.ListItem(l0_xs, t4i)
+	v, ok = aotrt.ListItem(l0_xs, l2_i)
 	if !ok {
 		aotCountKind(114, 25) // index out of range
 		goto s11
@@ -24320,7 +24311,6 @@ s11:
 	aotrt.SetFloat(f, 1, l1_k)
 	aotrt.SetInt(f, 2, l2_i)
 	aotrt.SetRangeIter(f, 3, t3nx, t3sp, t3ln)
-	aotrt.SetInt(f, 4, t4i)
 	return aotCountStop(114, ts, f, 11)
 s12:
 	aotrt.SetValue(f, 0, l0_xs)
@@ -24358,10 +24348,10 @@ s17:
 //	  6 Move A=3 B=6 C=0
 //	  7 Move A=6 B=1 C=0
 //	  8 GetIter A=6 B=6 C=0
-//	  9 ForIter A=8 B=6 C=16
-//	 10 Move A=4 B=8 C=0
+//	  9 ForIter A=7 B=6 C=16
+//	 10 Move A=4 B=7 C=0
 //	 11 Move A=7 B=2 C=0
-//	 12 Multiply A=8 B=3 C=8
+//	 12 Multiply A=8 B=3 C=4
 //	 13 InplaceAdd A=7 B=7 C=8
 //	 14 Move A=2 B=7 C=0
 //	 15 JumpBackward A=9 B=0 C=0
@@ -24434,11 +24424,11 @@ L9:
 		goto s9
 	}
 	t6ix++
-	t8i = xi
-	l4_y = t8i
+	t7i = xi
+	l4_y = t7i
 	l4_yok = true
 	t7i = l2_s
-	xi, ok = aotrt.MulInt(l3_x, t8i)
+	xi, ok = aotrt.MulInt(l3_x, l4_y)
 	if !ok {
 		aotCountKind(115, 2) // int64 overflow
 		goto s12
@@ -24570,7 +24560,6 @@ s12:
 	aotrt.SetListIter(f, 5, t5sq, t5ix)
 	aotrt.SetTupleIter(f, 6, t6sq, t6ix)
 	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
 	return aotCountStop(115, ts, f, 12)
 s13:
 	aotrt.SetValue(f, 0, l0_xs)
@@ -24592,8 +24581,8 @@ s13:
 //	  2 UnpackSequence A=3 B=3 C=2
 //	  3 Move A=1 B=3 C=0
 //	  4 Move A=2 B=4 C=0
-//	  5 LoadConst A=4 B=0 C=0
-//	  6 Multiply A=3 B=3 C=4
+//	  5 LoadConst A=3 B=0 C=0
+//	  6 Multiply A=3 B=1 C=3
 //	  7 Add A=3 B=3 C=2
 //	  8 Return A=3 B=0 C=0
 
@@ -24639,8 +24628,8 @@ q0:
 	t4i = u1i
 	l1_a = t3i
 	l2_b = t4i
-	t4i = 10
-	xi, ok = aotrt.MulInt(t3i, t4i)
+	t3i = 10
+	xi, ok = aotrt.MulInt(l1_a, t3i)
 	if !ok {
 		aotCountKind(116, 2) // int64 overflow
 		goto s6
@@ -24684,7 +24673,6 @@ s6:
 	aotrt.SetInt(f, 1, l1_a)
 	aotrt.SetInt(f, 2, l2_b)
 	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
 	return aotCountStop(116, ts, f, 6)
 s7:
 	aotrt.SetValue(f, 0, l0_xs)
@@ -24702,8 +24690,8 @@ s7:
 //	  3 Move A=1 B=4 C=0
 //	  4 Move A=2 B=5 C=0
 //	  5 Move A=3 B=6 C=0
-//	  6 Move A=4 B=4 C=0
-//	  7 Multiply A=5 B=5 C=6
+//	  6 Move A=4 B=1 C=0
+//	  7 Multiply A=5 B=2 C=3
 //	  8 Add A=4 B=4 C=5
 //	  9 Return A=4 B=0 C=0
 
@@ -24759,8 +24747,9 @@ q0:
 	l1_x = t4f
 	l2_y = t5f
 	l3_z = t6f
-	xf = float64(t5f * t6f)
-	if xf != xf && t5f != t5f && t6f != t6f {
+	t4f = l1_x
+	xf = float64(l2_y * l3_z)
+	if xf != xf && l2_y != l2_y && l3_z != l3_z {
 		aotCountKind(117, 12) // two NaN operands
 		goto s7
 	}
@@ -24805,8 +24794,6 @@ s7:
 	aotrt.SetFloat(f, 2, l2_y)
 	aotrt.SetFloat(f, 3, l3_z)
 	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 6, t6f)
 	return aotCountStop(117, ts, f, 7)
 s8:
 	aotrt.SetValue(f, 0, l0_t)
@@ -24825,10 +24812,10 @@ s8:
 //	  2 UnpackSequence A=3 B=3 C=2
 //	  3 Move A=1 B=3 C=0
 //	  4 Move A=2 B=4 C=0
-//	  5 Move A=4 B=3 C=0
-//	  6 JumpIfFalse A=3 B=8 C=0
-//	  7 Not A=4 B=2 C=0
-//	  8 Return A=4 B=0 C=0
+//	  5 Move A=3 B=1 C=0
+//	  6 JumpIfFalse A=1 B=8 C=0
+//	  7 Not A=3 B=2 C=0
+//	  8 Return A=3 B=0 C=0
 
 func aotEntry_lists_Sunpack__b(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0 := args[0]
@@ -24871,11 +24858,11 @@ q0:
 	t4b = u1b
 	l1_p = t3b
 	l2_q = t4b
-	t4b = t3b
-	if !(t3b) {
+	t3b = l1_p
+	if !(l1_p) {
 		goto L8
 	}
-	t4b = !l2_q
+	t3b = !l2_q
 L8:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetValue(f, 0, l0_t)
@@ -24883,7 +24870,7 @@ L8:
 		aotrt.SetBool(f, 2, l2_q)
 	}
 	aotrt.Pop(ts, f, 8)
-	return aotrt.Bool(t4b)
+	return aotrt.Bool(t3b)
 p0:
 	aotCountPending(118, 0)
 	aotrt.SetValue(f, 0, l0_t)
@@ -25440,7 +25427,7 @@ s7:
 //	  2 UnpackSequence A=3 B=3 C=2
 //	  3 Move A=1 B=3 C=0
 //	  4 Move A=2 B=4 C=0
-//	  5 Multiply A=3 B=3 C=3
+//	  5 Multiply A=3 B=1 C=1
 //	  6 Multiply A=4 B=2 C=2
 //	  7 Add A=3 B=3 C=4
 //	  8 Return A=3 B=0 C=0
@@ -25487,7 +25474,7 @@ q0:
 	t4f = u1f
 	l1_x = t3f
 	l2_y = t4f
-	xf = float64(t3f * t3f)
+	xf = float64(l1_x * l1_x)
 	t3f = xf
 	xf = float64(l2_y * l2_y)
 	t4f = xf
@@ -25709,10 +25696,10 @@ s10:
 //	  3 Move A=1 B=4 C=0
 //	  4 Move A=2 B=5 C=0
 //	  5 Move A=3 B=6 C=0
-//	  6 Move A=5 B=5 C=0
-//	  7 Move A=6 B=6 C=0
-//	  8 Move A=7 B=4 C=0
-//	  9 BuildTuple A=4 B=5 C=3
+//	  6 Move A=4 B=2 C=0
+//	  7 Move A=5 B=3 C=0
+//	  8 Move A=6 B=1 C=0
+//	  9 BuildTuple A=4 B=4 C=3
 //	 10 Return A=4 B=0 C=0
 
 func aotEntry_lists_Srotate(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -25731,7 +25718,6 @@ func aotBody_lists_Srotate(ts *aotrt.Thread, fn *aotrt.Function, l0_t aotrt.Valu
 		t4v  aotrt.Value
 		t5i  int64
 		t6i  int64
-		t7i  int64
 		ok   bool
 		u0i  int64
 		u1i  int64
@@ -25767,8 +25753,10 @@ q0:
 	l1_a = t4i
 	l2_b = t5i
 	l3_c = t6i
-	t7i = t4i
-	t4v = aotrt.BuildTuple(aotrt.Int(t5i), aotrt.Int(t6i), aotrt.Int(t7i))
+	t4i = l2_b
+	t5i = l3_c
+	t6i = l1_a
+	t4v = aotrt.BuildTuple(aotrt.Int(t4i), aotrt.Int(t5i), aotrt.Int(t6i))
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetValue(f, 0, l0_t)
 		aotrt.SetInt(f, 1, l1_a)
@@ -25810,12 +25798,12 @@ s2:
 //	  6 LoadGlobal A=3 B=0 C=0
 //	  7 LoadNull A=4 B=0 C=0
 //	  8 Move A=5 B=1 C=0
-//	  9 Call A=4 B=3 C=1
-//	 10 Move A=2 B=4 C=0
+//	  9 Call A=3 B=3 C=1
+//	 10 Move A=2 B=3 C=0
 //	 11 LoadConst A=3 B=0 C=0
-//	 12 GetItem A=4 B=4 C=3
-//	 13 LoadConst A=3 B=1 C=0
-//	 14 Multiply A=3 B=4 C=3
+//	 12 GetItem A=3 B=2 C=3
+//	 13 LoadConst A=4 B=1 C=0
+//	 14 Multiply A=3 B=3 C=4
 //	 15 LoadConst A=4 B=0 C=0
 //	 16 GetItem A=5 B=1 C=4
 //	 17 LoadConst A=4 B=2 C=0
@@ -25840,7 +25828,6 @@ func aotBody_lists_Srotate__twice(ts *aotrt.Thread, fn *aotrt.Function, l0_t aot
 		t3i    int64
 		t3v    aotrt.Value
 		t4i    int64
-		t4v    aotrt.Value
 		t5i    int64
 		t5v    aotrt.Value
 		callee *aotrt.Function
@@ -25921,7 +25908,7 @@ q0:
 			return aotCountUnwind(127, ts, f, 9)
 		}
 		aotCountKind(127, 20) // callee result of another type
-		aotrt.SetValue(f, 4, r)
+		aotrt.SetValue(f, 3, r)
 		return aotCountAfter(127, ts, f, 9, 10)
 	}
 	if aotrt.HasFrameObject(f) {
@@ -25942,10 +25929,10 @@ q0:
 		aotCountKind(127, 22) // eval breaker after the call
 		goto c9
 	}
-	t4v = xl
-	l2_v = t4v
+	t3v = xl
+	l2_v = t3v
 	t3i = 0
-	v, ok = aotrt.TupleItem(t4v, t3i)
+	v, ok = aotrt.TupleItem(l2_v, t3i)
 	if !ok {
 		aotCountKind(127, 25) // index out of range
 		goto s12
@@ -25955,9 +25942,9 @@ q0:
 		aotCountKind(127, 26) // item of another type
 		goto s12
 	}
-	t4i = xi
-	t3i = 100
-	xi, ok = aotrt.MulInt(t4i, t3i)
+	t3i = xi
+	t4i = 100
+	xi, ok = aotrt.MulInt(t3i, t4i)
 	if !ok {
 		aotCountKind(127, 2) // int64 overflow
 		goto s14
@@ -26031,7 +26018,7 @@ c4:
 	aotrt.SetValue(f, 3, xl)
 	return aotCountAfter(127, ts, f, 4, 5)
 c9:
-	aotrt.SetValue(f, 4, xl)
+	aotrt.SetValue(f, 3, xl)
 	return aotCountAfter(127, ts, f, 9, 10)
 s1:
 	aotrt.SetValue(f, 0, l0_t)
@@ -26054,7 +26041,6 @@ s9:
 s12:
 	aotrt.SetValue(f, 2, l2_v)
 	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetValue(f, 4, t4v)
 	return aotCountStop(127, ts, f, 12)
 s14:
 	aotrt.SetValue(f, 2, l2_v)
@@ -26707,8 +26693,8 @@ s25:
 //	  4 Move A=6 B=1 C=0
 //	  5 Call A=3 B=3 C=2
 //	  6 Move A=2 B=3 C=0
-//	  7 LoadConst A=4 B=0 C=0
-//	  8 GetItem A=6 B=3 C=4
+//	  7 LoadConst A=3 B=0 C=0
+//	  8 GetItem A=6 B=2 C=3
 //	  9 LoadGlobal A=3 B=1 C=0
 //	 10 LoadNull A=4 B=0 C=0
 //	 11 Move A=5 B=2 C=0
@@ -26730,7 +26716,6 @@ func aotBody_lists_Striple__last(ts *aotrt.Thread, fn *aotrt.Function, l0_x floa
 		t3f    float64
 		t3i    int64
 		t3v    aotrt.Value
-		t4i    int64
 		t5f    float64
 		t5v    aotrt.Value
 		t6f    float64
@@ -26792,8 +26777,8 @@ q0:
 	}
 	t3v = xl
 	l2_ys = t3v
-	t4i = 2
-	v, ok = aotrt.ListItem(t3v, t4i)
+	t3i = 2
+	v, ok = aotrt.ListItem(l2_ys, t3i)
 	if !ok {
 		aotCountKind(133, 25) // index out of range
 		goto s8
@@ -26894,8 +26879,7 @@ s5:
 	return aotCountStop(133, ts, f, 5)
 s8:
 	aotrt.SetValue(f, 2, l2_ys)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 3, t3i)
 	return aotCountStop(133, ts, f, 8)
 s9:
 	aotrt.SetValue(f, 2, l2_ys)
@@ -37566,9 +37550,9 @@ s1:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceAdd A=3 B=0 C=1
+//	  2 InplaceAdd A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Siadd__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -37590,7 +37574,7 @@ func aotBody_ops_Siadd__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	}
 q0:
 	l2_x = l0_a
-	xi, ok = aotrt.AddInt(l0_a, l1_b)
+	xi, ok = aotrt.AddInt(l2_x, l1_b)
 	if !ok {
 		aotCountKind(248, 2) // int64 overflow
 		goto s2
@@ -37603,7 +37587,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(248, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -37632,9 +37616,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceAdd A=3 B=0 C=1
+//	  2 InplaceAdd A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Siadd__fi(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -37655,7 +37639,7 @@ func aotBody_ops_Siadd__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = l0_a + float64(l1_b)
+	xf = l2_x + float64(l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -37664,7 +37648,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(249, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -37688,9 +37672,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceAdd A=3 B=0 C=1
+//	  2 InplaceAdd A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Siadd__ff(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -37711,8 +37695,8 @@ func aotBody_ops_Siadd__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = l0_a + l1_b
-	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+	xf = l2_x + l1_b
+	if xf != xf && l2_x != l2_x && l1_b != l1_b {
 		aotCountKind(250, 12) // two NaN operands
 		goto s2
 	}
@@ -37724,7 +37708,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(250, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -37753,9 +37737,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceAdd A=3 B=0 C=1
+//	  2 InplaceAdd A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Siadd__ib(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -37777,7 +37761,7 @@ func aotBody_ops_Siadd__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	}
 q0:
 	l2_x = l0_a
-	xi, ok = aotrt.AddInt(l0_a, aotrt.BoolInt(l1_b))
+	xi, ok = aotrt.AddInt(l2_x, aotrt.BoolInt(l1_b))
 	if !ok {
 		aotCountKind(251, 2) // int64 overflow
 		goto s2
@@ -37790,7 +37774,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(251, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -37819,9 +37803,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceAdd A=3 B=0 C=1
+//	  2 InplaceAdd A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Siadd__fb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -37842,7 +37826,7 @@ func aotBody_ops_Siadd__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = l0_a + aotrt.BoolFloat(l1_b)
+	xf = l2_x + aotrt.BoolFloat(l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -37851,7 +37835,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(252, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -37875,9 +37859,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceSubtract A=3 B=0 C=1
+//	  2 InplaceSubtract A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisub__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -37899,7 +37883,7 @@ func aotBody_ops_Sisub__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	}
 q0:
 	l2_x = l0_a
-	xi, ok = aotrt.SubInt(l0_a, l1_b)
+	xi, ok = aotrt.SubInt(l2_x, l1_b)
 	if !ok {
 		aotCountKind(253, 2) // int64 overflow
 		goto s2
@@ -37912,7 +37896,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(253, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -37941,9 +37925,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceSubtract A=3 B=0 C=1
+//	  2 InplaceSubtract A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisub__fi(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -37964,7 +37948,7 @@ func aotBody_ops_Sisub__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = l0_a - float64(l1_b)
+	xf = l2_x - float64(l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -37973,7 +37957,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(254, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -37997,9 +37981,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceSubtract A=3 B=0 C=1
+//	  2 InplaceSubtract A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisub__ff(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38020,8 +38004,8 @@ func aotBody_ops_Sisub__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = l0_a - l1_b
-	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+	xf = l2_x - l1_b
+	if xf != xf && l2_x != l2_x && l1_b != l1_b {
 		aotCountKind(255, 12) // two NaN operands
 		goto s2
 	}
@@ -38033,7 +38017,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(255, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38062,9 +38046,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceSubtract A=3 B=0 C=1
+//	  2 InplaceSubtract A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisub__ib(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -38086,7 +38070,7 @@ func aotBody_ops_Sisub__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	}
 q0:
 	l2_x = l0_a
-	xi, ok = aotrt.SubInt(l0_a, aotrt.BoolInt(l1_b))
+	xi, ok = aotrt.SubInt(l2_x, aotrt.BoolInt(l1_b))
 	if !ok {
 		aotCountKind(256, 2) // int64 overflow
 		goto s2
@@ -38099,7 +38083,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(256, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -38128,9 +38112,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceSubtract A=3 B=0 C=1
+//	  2 InplaceSubtract A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisub__fb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38151,7 +38135,7 @@ func aotBody_ops_Sisub__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = l0_a - aotrt.BoolFloat(l1_b)
+	xf = l2_x - aotrt.BoolFloat(l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -38160,7 +38144,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(257, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38184,9 +38168,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceMultiply A=3 B=0 C=1
+//	  2 InplaceMultiply A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simul__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -38208,7 +38192,7 @@ func aotBody_ops_Simul__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	}
 q0:
 	l2_x = l0_a
-	xi, ok = aotrt.MulInt(l0_a, l1_b)
+	xi, ok = aotrt.MulInt(l2_x, l1_b)
 	if !ok {
 		aotCountKind(258, 2) // int64 overflow
 		goto s2
@@ -38221,7 +38205,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(258, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -38250,9 +38234,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceMultiply A=3 B=0 C=1
+//	  2 InplaceMultiply A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simul__fi(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38273,7 +38257,7 @@ func aotBody_ops_Simul__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = float64(l0_a * float64(l1_b))
+	xf = float64(l2_x * float64(l1_b))
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -38282,7 +38266,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(259, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38306,9 +38290,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceMultiply A=3 B=0 C=1
+//	  2 InplaceMultiply A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simul__ff(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38329,8 +38313,8 @@ func aotBody_ops_Simul__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = float64(l0_a * l1_b)
-	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+	xf = float64(l2_x * l1_b)
+	if xf != xf && l2_x != l2_x && l1_b != l1_b {
 		aotCountKind(260, 12) // two NaN operands
 		goto s2
 	}
@@ -38342,7 +38326,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(260, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38371,9 +38355,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceMultiply A=3 B=0 C=1
+//	  2 InplaceMultiply A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simul__ib(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -38395,7 +38379,7 @@ func aotBody_ops_Simul__ib(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	}
 q0:
 	l2_x = l0_a
-	xi, ok = aotrt.MulInt(l0_a, aotrt.BoolInt(l1_b))
+	xi, ok = aotrt.MulInt(l2_x, aotrt.BoolInt(l1_b))
 	if !ok {
 		aotCountKind(261, 2) // int64 overflow
 		goto s2
@@ -38408,7 +38392,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(261, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -38437,9 +38421,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceMultiply A=3 B=0 C=1
+//	  2 InplaceMultiply A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simul__fb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38460,7 +38444,7 @@ func aotBody_ops_Simul__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf = float64(l0_a * aotrt.BoolFloat(l1_b))
+	xf = float64(l2_x * aotrt.BoolFloat(l1_b))
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -38469,7 +38453,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(262, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38493,9 +38477,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceTrueDivide A=3 B=0 C=1
+//	  2 InplaceTrueDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sitruediv__fi(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38520,7 +38504,7 @@ q0:
 		aotCountKind(263, 3) // zero divisor
 		goto s2
 	}
-	xf = l0_a / float64(l1_b)
+	xf = l2_x / float64(l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -38529,7 +38513,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(263, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38558,9 +38542,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceTrueDivide A=3 B=0 C=1
+//	  2 InplaceTrueDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sitruediv__ff(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38585,8 +38569,8 @@ q0:
 		aotCountKind(264, 3) // zero divisor
 		goto s2
 	}
-	xf = l0_a / l1_b
-	if xf != xf && l0_a != l0_a && l1_b != l1_b {
+	xf = l2_x / l1_b
+	if xf != xf && l2_x != l2_x && l1_b != l1_b {
 		aotCountKind(264, 12) // two NaN operands
 		goto s2
 	}
@@ -38598,7 +38582,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(264, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38627,9 +38611,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceTrueDivide A=3 B=0 C=1
+//	  2 InplaceTrueDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sitruediv__fb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38654,7 +38638,7 @@ q0:
 		aotCountKind(265, 3) // zero divisor
 		goto s2
 	}
-	xf = l0_a / aotrt.BoolFloat(l1_b)
+	xf = l2_x / aotrt.BoolFloat(l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -38663,7 +38647,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(265, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38692,9 +38676,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceFloorDivide A=3 B=0 C=1
+//	  2 InplaceFloorDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sifloordiv__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -38720,7 +38704,7 @@ q0:
 		aotCountKind(266, 3) // zero divisor
 		goto s2
 	}
-	xi, ok = aotrt.FloorDivInt(l0_a, l1_b)
+	xi, ok = aotrt.FloorDivInt(l2_x, l1_b)
 	if !ok {
 		aotCountKind(266, 2) // int64 overflow
 		goto s2
@@ -38733,7 +38717,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(266, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -38762,9 +38746,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceFloorDivide A=3 B=0 C=1
+//	  2 InplaceFloorDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sifloordiv__fi(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38789,7 +38773,7 @@ q0:
 		aotCountKind(267, 3) // zero divisor
 		goto s2
 	}
-	xf, _ = aotrt.FloatFloorDiv(l0_a, float64(l1_b))
+	xf, _ = aotrt.FloatFloorDiv(l2_x, float64(l1_b))
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -38798,7 +38782,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(267, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38827,9 +38811,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceFloorDivide A=3 B=0 C=1
+//	  2 InplaceFloorDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sifloordiv__ff(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38854,11 +38838,11 @@ q0:
 		aotCountKind(268, 3) // zero divisor
 		goto s2
 	}
-	if l0_a != l0_a && l1_b != l1_b {
+	if l2_x != l2_x && l1_b != l1_b {
 		aotCountKind(268, 12) // two NaN operands
 		goto s2
 	}
-	xf, _ = aotrt.FloatFloorDiv(l0_a, l1_b)
+	xf, _ = aotrt.FloatFloorDiv(l2_x, l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -38867,7 +38851,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(268, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -38896,9 +38880,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceFloorDivide A=3 B=0 C=1
+//	  2 InplaceFloorDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sifloordiv__ib(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -38924,7 +38908,7 @@ q0:
 		aotCountKind(269, 3) // zero divisor
 		goto s2
 	}
-	xi, ok = aotrt.FloorDivInt(l0_a, aotrt.BoolInt(l1_b))
+	xi, ok = aotrt.FloorDivInt(l2_x, aotrt.BoolInt(l1_b))
 	if !ok {
 		aotCountKind(269, 2) // int64 overflow
 		goto s2
@@ -38937,7 +38921,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(269, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -38966,9 +38950,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceFloorDivide A=3 B=0 C=1
+//	  2 InplaceFloorDivide A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sifloordiv__fb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -38993,7 +38977,7 @@ q0:
 		aotCountKind(270, 3) // zero divisor
 		goto s2
 	}
-	xf, _ = aotrt.FloatFloorDiv(l0_a, aotrt.BoolFloat(l1_b))
+	xf, _ = aotrt.FloatFloorDiv(l2_x, aotrt.BoolFloat(l1_b))
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -39002,7 +38986,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(270, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -39031,9 +39015,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceRemainder A=3 B=0 C=1
+//	  2 InplaceRemainder A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simod__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -39058,7 +39042,7 @@ q0:
 		aotCountKind(271, 3) // zero divisor
 		goto s2
 	}
-	xi = aotrt.ModInt(l0_a, l1_b)
+	xi = aotrt.ModInt(l2_x, l1_b)
 	t3i = xi
 	l2_x = t3i
 	if aotrt.HasFrameObject(f) {
@@ -39067,7 +39051,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(271, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -39096,9 +39080,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceRemainder A=3 B=0 C=1
+//	  2 InplaceRemainder A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simod__fi(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -39123,7 +39107,7 @@ q0:
 		aotCountKind(272, 3) // zero divisor
 		goto s2
 	}
-	xf, _ = aotrt.FloatRem(l0_a, float64(l1_b))
+	xf, _ = aotrt.FloatRem(l2_x, float64(l1_b))
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -39132,7 +39116,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(272, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -39161,9 +39145,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceRemainder A=3 B=0 C=1
+//	  2 InplaceRemainder A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simod__ff(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -39188,11 +39172,11 @@ q0:
 		aotCountKind(273, 3) // zero divisor
 		goto s2
 	}
-	if l0_a != l0_a && l1_b != l1_b {
+	if l2_x != l2_x && l1_b != l1_b {
 		aotCountKind(273, 12) // two NaN operands
 		goto s2
 	}
-	xf, _ = aotrt.FloatRem(l0_a, l1_b)
+	xf, _ = aotrt.FloatRem(l2_x, l1_b)
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -39201,7 +39185,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(273, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -39230,9 +39214,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceRemainder A=3 B=0 C=1
+//	  2 InplaceRemainder A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simod__ib(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -39257,7 +39241,7 @@ q0:
 		aotCountKind(274, 3) // zero divisor
 		goto s2
 	}
-	xi = aotrt.ModInt(l0_a, aotrt.BoolInt(l1_b))
+	xi = aotrt.ModInt(l2_x, aotrt.BoolInt(l1_b))
 	t3i = xi
 	l2_x = t3i
 	if aotrt.HasFrameObject(f) {
@@ -39266,7 +39250,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(274, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -39295,9 +39279,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceRemainder A=3 B=0 C=1
+//	  2 InplaceRemainder A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Simod__fb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -39322,7 +39306,7 @@ q0:
 		aotCountKind(275, 3) // zero divisor
 		goto s2
 	}
-	xf, _ = aotrt.FloatRem(l0_a, aotrt.BoolFloat(l1_b))
+	xf, _ = aotrt.FloatRem(l2_x, aotrt.BoolFloat(l1_b))
 	t3f = xf
 	l2_x = t3f
 	if aotrt.HasFrameObject(f) {
@@ -39331,7 +39315,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(275, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -39360,9 +39344,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplacePower A=3 B=0 C=1
+//	  2 InplacePower A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sipow__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -39388,7 +39372,7 @@ q0:
 		aotCountKind(276, 5) // negative int exponent
 		goto s2
 	}
-	xi, ok = aotrt.PowInt(l0_a, l1_b)
+	xi, ok = aotrt.PowInt(l2_x, l1_b)
 	if !ok {
 		aotCountKind(276, 2) // int64 overflow
 		goto s2
@@ -39401,7 +39385,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(276, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -39430,9 +39414,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplacePower A=3 B=0 C=1
+//	  2 InplacePower A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sipow__fi(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -39454,7 +39438,7 @@ func aotBody_ops_Sipow__fi(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf, ok = aotrt.FloatPow(l0_a, float64(l1_b))
+	xf, ok = aotrt.FloatPow(l2_x, float64(l1_b))
 	if !ok {
 		aotCountKind(277, 6) // float pow error or complex result
 		goto s2
@@ -39467,7 +39451,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(277, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -39496,9 +39480,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplacePower A=3 B=0 C=1
+//	  2 InplacePower A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sipow__ff(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -39520,11 +39504,11 @@ func aotBody_ops_Sipow__ff(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	if l0_a != l0_a && l1_b != l1_b {
+	if l2_x != l2_x && l1_b != l1_b {
 		aotCountKind(278, 12) // two NaN operands
 		goto s2
 	}
-	xf, ok = aotrt.FloatPow(l0_a, l1_b)
+	xf, ok = aotrt.FloatPow(l2_x, l1_b)
 	if !ok {
 		aotCountKind(278, 6) // float pow error or complex result
 		goto s2
@@ -39537,7 +39521,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(278, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -39566,9 +39550,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplacePower A=3 B=0 C=1
+//	  2 InplacePower A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sipow__ib(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -39594,7 +39578,7 @@ q0:
 		aotCountKind(279, 5) // negative int exponent
 		goto s2
 	}
-	xi, ok = aotrt.PowInt(l0_a, aotrt.BoolInt(l1_b))
+	xi, ok = aotrt.PowInt(l2_x, aotrt.BoolInt(l1_b))
 	if !ok {
 		aotCountKind(279, 2) // int64 overflow
 		goto s2
@@ -39607,7 +39591,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(279, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -39636,9 +39620,9 @@ s2:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplacePower A=3 B=0 C=1
+//	  2 InplacePower A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sipow__fb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -39660,7 +39644,7 @@ func aotBody_ops_Sipow__fb(ts *aotrt.Thread, fn *aotrt.Function, l0_a float64, l
 	}
 q0:
 	l2_x = l0_a
-	xf, ok = aotrt.FloatPow(l0_a, aotrt.BoolFloat(l1_b))
+	xf, ok = aotrt.FloatPow(l2_x, aotrt.BoolFloat(l1_b))
 	if !ok {
 		aotCountKind(280, 6) // float pow error or complex result
 		goto s2
@@ -39673,7 +39657,7 @@ q0:
 		aotrt.SetFloat(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Float(t3f)
+	return aotrt.Float(l2_x)
 p0:
 	aotCountPending(280, 0)
 	aotrt.SetFloat(f, 0, l0_a)
@@ -39954,9 +39938,9 @@ s1:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceLshift A=3 B=0 C=1
+//	  2 InplaceLshift A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Silshift__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -39982,7 +39966,7 @@ q0:
 		aotCountKind(285, 4) // negative shift count
 		goto s2
 	}
-	xi, ok = aotrt.LshiftInt(l0_a, l1_b)
+	xi, ok = aotrt.LshiftInt(l2_x, l1_b)
 	if !ok {
 		aotCountKind(285, 2) // int64 overflow
 		goto s2
@@ -39995,7 +39979,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(285, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -40256,9 +40240,9 @@ s1:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceRshift A=3 B=0 C=1
+//	  2 InplaceRshift A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sirshift__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -40283,7 +40267,7 @@ q0:
 		aotCountKind(290, 4) // negative shift count
 		goto s2
 	}
-	xi = aotrt.RshiftInt(l0_a, l1_b)
+	xi = aotrt.RshiftInt(l2_x, l1_b)
 	t3i = xi
 	l2_x = t3i
 	if aotrt.HasFrameObject(f) {
@@ -40292,7 +40276,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(290, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -40519,9 +40503,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceAnd A=3 B=0 C=1
+//	  2 InplaceAnd A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Siband__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -40542,7 +40526,7 @@ func aotBody_ops_Siband__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1
 	}
 q0:
 	l2_x = l0_a
-	xi = l0_a & l1_b
+	xi = l2_x & l1_b
 	t3i = xi
 	l2_x = t3i
 	if aotrt.HasFrameObject(f) {
@@ -40551,7 +40535,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(295, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -40575,9 +40559,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceAnd A=3 B=0 C=1
+//	  2 InplaceAnd A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Siband__bb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -40597,7 +40581,7 @@ func aotBody_ops_Siband__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_
 	}
 q0:
 	l2_x = l0_a
-	t3b = l0_a && l1_b
+	t3b = l2_x && l1_b
 	l2_x = t3b
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetBool(f, 0, l0_a)
@@ -40605,7 +40589,7 @@ q0:
 		aotrt.SetBool(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Bool(t3b)
+	return aotrt.Bool(l2_x)
 p0:
 	aotCountPending(296, 0)
 	aotrt.SetBool(f, 0, l0_a)
@@ -40827,9 +40811,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceOr A=3 B=0 C=1
+//	  2 InplaceOr A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sibor__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -40850,7 +40834,7 @@ func aotBody_ops_Sibor__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1_
 	}
 q0:
 	l2_x = l0_a
-	xi = l0_a | l1_b
+	xi = l2_x | l1_b
 	t3i = xi
 	l2_x = t3i
 	if aotrt.HasFrameObject(f) {
@@ -40859,7 +40843,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(301, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -40883,9 +40867,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceOr A=3 B=0 C=1
+//	  2 InplaceOr A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sibor__bb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -40905,7 +40889,7 @@ func aotBody_ops_Sibor__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_b
 	}
 q0:
 	l2_x = l0_a
-	t3b = l0_a || l1_b
+	t3b = l2_x || l1_b
 	l2_x = t3b
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetBool(f, 0, l0_a)
@@ -40913,7 +40897,7 @@ q0:
 		aotrt.SetBool(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Bool(t3b)
+	return aotrt.Bool(l2_x)
 p0:
 	aotCountPending(302, 0)
 	aotrt.SetBool(f, 0, l0_a)
@@ -41135,9 +41119,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceXor A=3 B=0 C=1
+//	  2 InplaceXor A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sibxor__ii(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -41158,7 +41142,7 @@ func aotBody_ops_Sibxor__ii(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64, l1
 	}
 q0:
 	l2_x = l0_a
-	xi = l0_a ^ l1_b
+	xi = l2_x ^ l1_b
 	t3i = xi
 	l2_x = t3i
 	if aotrt.HasFrameObject(f) {
@@ -41167,7 +41151,7 @@ q0:
 		aotrt.SetInt(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Int(t3i)
+	return aotrt.Int(l2_x)
 p0:
 	aotCountPending(307, 0)
 	aotrt.SetInt(f, 0, l0_a)
@@ -41191,9 +41175,9 @@ w0:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=2 B=0 C=0
-//	  2 InplaceXor A=3 B=0 C=1
+//	  2 InplaceXor A=3 B=2 C=1
 //	  3 Move A=2 B=3 C=0
-//	  4 Return A=3 B=0 C=0
+//	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sibxor__bb(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -41213,7 +41197,7 @@ func aotBody_ops_Sibxor__bb(ts *aotrt.Thread, fn *aotrt.Function, l0_a bool, l1_
 	}
 q0:
 	l2_x = l0_a
-	t3b = l0_a != l1_b
+	t3b = l2_x != l1_b
 	l2_x = t3b
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetBool(f, 0, l0_a)
@@ -41221,7 +41205,7 @@ q0:
 		aotrt.SetBool(f, 2, l2_x)
 	}
 	aotrt.Pop(ts, f, 4)
-	return aotrt.Bool(t3b)
+	return aotrt.Bool(l2_x)
 p0:
 	aotCountPending(308, 0)
 	aotrt.SetBool(f, 0, l0_a)
@@ -41711,7 +41695,7 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Not A=2 B=2 C=0
+//	  3 Not A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Snot__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -44735,7 +44719,7 @@ s1:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Eq A=2 B=2 C=0
+//	  3 Eq A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Seq__none__i(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -44783,7 +44767,6 @@ w0:
 s3:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(374, ts, f, 3)
 }
 
@@ -44792,7 +44775,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Eq A=2 B=0 C=2
+//	  3 Eq A=2 B=0 C=1
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Seq__i__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -44840,7 +44823,6 @@ w0:
 s3:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(375, ts, f, 3)
 }
 
@@ -44849,7 +44831,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Eq A=2 B=2 C=0
+//	  3 Eq A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Seq__none__f(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -44897,7 +44879,6 @@ w0:
 s3:
 	aotrt.SetFloat(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(376, ts, f, 3)
 }
 
@@ -44906,7 +44887,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Eq A=2 B=0 C=2
+//	  3 Eq A=2 B=0 C=1
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Seq__f__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -44954,7 +44935,6 @@ w0:
 s3:
 	aotrt.SetFloat(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(377, ts, f, 3)
 }
 
@@ -44963,7 +44943,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Eq A=2 B=2 C=0
+//	  3 Eq A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Seq__none__b(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45011,7 +44991,6 @@ w0:
 s3:
 	aotrt.SetBool(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(378, ts, f, 3)
 }
 
@@ -45020,7 +44999,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Eq A=2 B=0 C=2
+//	  3 Eq A=2 B=0 C=1
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Seq__b__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45068,7 +45047,6 @@ w0:
 s3:
 	aotrt.SetBool(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(379, ts, f, 3)
 }
 
@@ -45077,9 +45055,9 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadNone A=4 B=0 C=0
-//	  4 Move A=2 B=4 C=0
-//	  5 Eq A=3 B=3 C=4
+//	  3 LoadNone A=3 B=0 C=0
+//	  4 Move A=2 B=3 C=0
+//	  5 Eq A=3 B=1 C=2
 //	  6 Return A=3 B=0 C=0
 
 func aotEntry_ops_Seq__none__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45129,8 +45107,6 @@ s5:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
 	aotrt.SetNone(f, 2)
-	aotrt.SetNone(f, 3)
-	aotrt.SetNone(f, 4)
 	return aotCountStop(380, ts, f, 5)
 }
 
@@ -45139,7 +45115,7 @@ s5:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Ne A=2 B=2 C=0
+//	  3 Ne A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sne__none__i(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45187,7 +45163,6 @@ w0:
 s3:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(381, ts, f, 3)
 }
 
@@ -45196,7 +45171,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Ne A=2 B=0 C=2
+//	  3 Ne A=2 B=0 C=1
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sne__i__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45244,7 +45219,6 @@ w0:
 s3:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(382, ts, f, 3)
 }
 
@@ -45253,7 +45227,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Ne A=2 B=2 C=0
+//	  3 Ne A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sne__none__f(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45301,7 +45275,6 @@ w0:
 s3:
 	aotrt.SetFloat(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(383, ts, f, 3)
 }
 
@@ -45310,7 +45283,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Ne A=2 B=0 C=2
+//	  3 Ne A=2 B=0 C=1
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sne__f__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45358,7 +45331,6 @@ w0:
 s3:
 	aotrt.SetFloat(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(384, ts, f, 3)
 }
 
@@ -45367,7 +45339,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Ne A=2 B=2 C=0
+//	  3 Ne A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sne__none__b(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45415,7 +45387,6 @@ w0:
 s3:
 	aotrt.SetBool(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(385, ts, f, 3)
 }
 
@@ -45424,7 +45395,7 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Ne A=2 B=0 C=2
+//	  3 Ne A=2 B=0 C=1
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sne__b__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45472,7 +45443,6 @@ w0:
 s3:
 	aotrt.SetBool(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
-	aotrt.SetNone(f, 2)
 	return aotCountStop(386, ts, f, 3)
 }
 
@@ -45481,9 +45451,9 @@ s3:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadNone A=4 B=0 C=0
-//	  4 Move A=2 B=4 C=0
-//	  5 Ne A=3 B=3 C=4
+//	  3 LoadNone A=3 B=0 C=0
+//	  4 Move A=2 B=3 C=0
+//	  5 Ne A=3 B=1 C=2
 //	  6 Return A=3 B=0 C=0
 
 func aotEntry_ops_Sne__none__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45533,8 +45503,6 @@ s5:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetNone(f, 1)
 	aotrt.SetNone(f, 2)
-	aotrt.SetNone(f, 3)
-	aotrt.SetNone(f, 4)
 	return aotCountStop(387, ts, f, 5)
 }
 
@@ -45637,7 +45605,7 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Is A=2 B=2 C=0
+//	  3 Is A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sis__none__i(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45731,7 +45699,7 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Is A=2 B=2 C=0
+//	  3 Is A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sis__none__f(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45825,7 +45793,7 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 Is A=2 B=2 C=0
+//	  3 Is A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sis__none__b(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -45873,8 +45841,8 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 LoadNone A=3 B=0 C=0
-//	  4 Is A=2 B=2 C=3
+//	  3 LoadNone A=2 B=0 C=0
+//	  4 Is A=2 B=1 C=2
 //	  5 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sis__none__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -46016,7 +45984,7 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 IsNot A=2 B=2 C=0
+//	  3 IsNot A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisnot__none__i(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -46110,7 +46078,7 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 IsNot A=2 B=2 C=0
+//	  3 IsNot A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisnot__none__f(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -46204,7 +46172,7 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 IsNot A=2 B=2 C=0
+//	  3 IsNot A=2 B=1 C=0
 //	  4 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisnot__none__b(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -46252,8 +46220,8 @@ w0:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 LoadNone A=3 B=0 C=0
-//	  4 IsNot A=2 B=2 C=3
+//	  3 LoadNone A=2 B=0 C=0
+//	  4 IsNot A=2 B=1 C=2
 //	  5 Return A=2 B=0 C=0
 
 func aotEntry_ops_Sisnot__none__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -48048,7 +48016,7 @@ s15:
 //	 14 Call A=4 B=4 C=1
 //	 15 InplaceAdd A=4 B=7 C=4
 //	 16 Move A=1 B=4 C=0
-//	 17 Move A=8 B=4 C=0
+//	 17 Move A=8 B=1 C=0
 //	 18 LoadGlobal A=4 B=1 C=0
 //	 19 LoadNull A=5 B=0 C=0
 //	 20 Move A=6 B=3 C=0
@@ -48152,7 +48120,7 @@ q14:
 	}
 	t4i = xi
 	l1_s = t4i
-	t8i = t4i
+	t8i = l1_s
 	v, ok = aotrt.LoadGlobal(ts, f, 18, 1)
 	if !ok {
 		aotCountKind(422, 13) // global changed
@@ -49356,17 +49324,17 @@ s15:
 //	  4 LoadConst A=6 B=1 C=0
 //	  5 Call A=3 B=3 C=2
 //	  6 Move A=2 B=3 C=0
-//	  7 LoadConst A=4 B=2 C=0
-//	  8 Move A=0 B=4 C=0
-//	  9 Move A=6 B=3 C=0
+//	  7 LoadConst A=3 B=2 C=0
+//	  8 Move A=0 B=3 C=0
+//	  9 Move A=6 B=2 C=0
 //	 10 LoadGlobal A=3 B=2 C=0
 //	 11 LoadNull A=4 B=0 C=0
 //	 12 Move A=5 B=2 C=0
-//	 13 LoadConst A=8 B=3 C=0
-//	 14 LoadConst A=7 B=4 C=0
-//	 15 Power A=8 B=8 C=7
-//	 16 LoadConst A=7 B=5 C=0
-//	 17 Subtract A=7 B=8 C=7
+//	 13 LoadConst A=7 B=3 C=0
+//	 14 LoadConst A=8 B=4 C=0
+//	 15 Power A=7 B=7 C=8
+//	 16 LoadConst A=8 B=5 C=0
+//	 17 Subtract A=7 B=7 C=8
 //	 18 Subtract A=5 B=5 C=7
 //	 19 Call A=3 B=3 C=1
 //	 20 InplaceAdd A=3 B=6 C=3
@@ -49413,7 +49381,6 @@ func aotBody_rand_Srf000(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		t3f   float64
 		t3i   int64
 		t3v   aotrt.Value
-		t4b   bool
 		t4f   float64
 		t5f   float64
 		t5i   int64
@@ -49485,9 +49452,9 @@ q0:
 	}
 q5:
 	l2_v0 = t3f
-	t4b = true
-	l0_p0 = t4b
-	t6f = t3f
+	t3b = true
+	l0_p0 = t3b
+	t6f = l2_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 10, 2)
 	if !ok {
 		aotCountKind(428, 13) // global changed
@@ -49495,20 +49462,20 @@ q5:
 	}
 	t3v = v
 	t5f = l2_v0
-	t8i = 2
-	t7i = 31
-	if t7i < 0 {
+	t7i = 2
+	t8i = 31
+	if t8i < 0 {
 		aotCountKind(428, 5) // negative int exponent
 		goto s15
 	}
-	xi, ok = aotrt.PowInt(t8i, t7i)
+	xi, ok = aotrt.PowInt(t7i, t8i)
 	if !ok {
 		aotCountKind(428, 2) // int64 overflow
 		goto s15
 	}
-	t8i = xi
-	t7i = 1
-	xi, ok = aotrt.SubInt(t8i, t7i)
+	t7i = xi
+	t8i = 1
+	xi, ok = aotrt.SubInt(t7i, t8i)
 	if !ok {
 		aotCountKind(428, 2) // int64 overflow
 		goto s17
@@ -50808,7 +50775,7 @@ s41:
 //	  3 LoadConst A=5 B=1 C=0
 //	  4 Power A=4 B=4 C=5
 //	  5 Move A=3 B=4 C=0
-//	  6 Move A=7 B=4 C=0
+//	  6 Move A=7 B=3 C=0
 //	  7 LoadGlobal A=4 B=0 C=0
 //	  8 LoadNull A=5 B=0 C=0
 //	  9 Move A=6 B=2 C=0
@@ -50873,7 +50840,7 @@ q0:
 	}
 	t4i = xi
 	l3_v0 = t4i
-	t7i = t4i
+	t7i = l3_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 0)
 	if !ok {
 		aotCountKind(430, 13) // global changed
@@ -51210,7 +51177,7 @@ s27:
 //	 23 Negative A=7 B=2 C=0
 //	 24 Call A=4 B=4 C=2
 //	 25 Move A=2 B=4 C=0
-//	 26 Move A=11 B=4 C=0
+//	 26 Move A=11 B=2 C=0
 //	 27 LoadGlobal A=8 B=3 C=0
 //	 28 LoadNull A=9 B=0 C=0
 //	 29 LoadGlobal A=4 B=4 C=0
@@ -51221,7 +51188,7 @@ s27:
 //	 34 Call A=4 B=8 C=1
 //	 35 InplaceAdd A=4 B=11 C=4
 //	 36 Move A=2 B=4 C=0
-//	 37 Move A=9 B=4 C=0
+//	 37 Move A=9 B=2 C=0
 //	 38 LoadGlobal A=4 B=4 C=0
 //	 39 LoadMethod A=4 B=4 C=6
 //	 40 LoadGlobal A=6 B=0 C=0
@@ -51423,7 +51390,7 @@ q18:
 	}
 q24:
 	l2_v0 = t4f
-	t11f = t4f
+	t11f = l2_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 27, 3)
 	if !ok {
 		aotCountKind(431, 13) // global changed
@@ -51492,7 +51459,7 @@ q34:
 	}
 	t4f = xf
 	l2_v0 = t4f
-	t9f = t4f
+	t9f = l2_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 38, 4)
 	if !ok {
 		aotCountKind(431, 13) // global changed
@@ -52059,7 +52026,7 @@ s53:
 //	 16 Power A=3 B=3 C=4
 //	 17 Ne A=3 B=6 C=3
 //	 18 Move A=2 B=3 C=0
-//	 19 JumpIfFalse A=3 B=25 C=0
+//	 19 JumpIfFalse A=2 B=25 C=0
 //	 20 LoadGlobal A=3 B=1 C=0
 //	 21 LoadMethod A=3 B=3 C=2
 //	 22 LoadConst A=5 B=5 C=0
@@ -52199,7 +52166,7 @@ q11:
 	}
 	t3b = xb
 	l2_v1 = t3b
-	if !(t3b) {
+	if !(l2_v1) {
 		goto L25
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 20, 1)
@@ -54270,7 +54237,7 @@ s48:
 //	  1 LoadConst A=5 B=0 C=0
 //	  2 FloorDivide A=5 B=2 C=5
 //	  3 Move A=3 B=5 C=0
-//	  4 Move A=10 B=5 C=0
+//	  4 Move A=10 B=3 C=0
 //	  5 LoadGlobal A=5 B=0 C=0
 //	  6 LoadNull A=6 B=0 C=0
 //	  7 LoadGlobal A=7 B=1 C=0
@@ -54282,7 +54249,7 @@ s48:
 //	 13 Add A=5 B=5 C=6
 //	 14 Remainder A=5 B=10 C=5
 //	 15 Move A=4 B=5 C=0
-//	 16 Move A=13 B=5 C=0
+//	 16 Move A=13 B=4 C=0
 //	 17 LoadGlobal A=5 B=2 C=0
 //	 18 LoadNull A=6 B=0 C=0
 //	 19 Move A=12 B=4 C=0
@@ -54376,7 +54343,7 @@ q0:
 	}
 	t5i = xi
 	l3_v0 = t5i
-	t10i = t5i
+	t10i = l3_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
 		aotCountKind(435, 13) // global changed
@@ -54439,7 +54406,7 @@ q11:
 	xf, _ = aotrt.FloatRem(float64(t10i), t5f)
 	t5f = xf
 	l4_v1 = t5f
-	t13f = t5f
+	t13f = l4_v1
 	v, ok = aotrt.LoadGlobal(ts, f, 17, 2)
 	if !ok {
 		aotCountKind(435, 13) // global changed
@@ -58127,7 +58094,7 @@ s23:
 //	  5 LoadConst A=6 B=2 C=0
 //	  6 Call A=2 B=2 C=3
 //	  7 Move A=1 B=2 C=0
-//	  8 Move A=5 B=2 C=0
+//	  8 Move A=5 B=1 C=0
 //	  9 LoadGlobal A=2 B=1 C=0
 //	 10 LoadNull A=3 B=0 C=0
 //	 11 LoadConst A=4 B=3 C=0
@@ -58137,7 +58104,7 @@ s23:
 //	 15 Move A=1 B=2 C=0
 //	 16 LoadConst A=2 B=1 C=0
 //	 17 Move A=1 B=2 C=0
-//	 18 Move A=5 B=2 C=0
+//	 18 Move A=5 B=1 C=0
 //	 19 LoadConst A=2 B=4 C=0
 //	 20 LoadConst A=3 B=5 C=0
 //	 21 Power A=3 B=2 C=3
@@ -58153,7 +58120,7 @@ s23:
 //	 31 Negative A=2 B=2 C=0
 //	 32 InplaceAdd A=2 B=5 C=2
 //	 33 Move A=1 B=2 C=0
-//	 34 Move A=8 B=2 C=0
+//	 34 Move A=8 B=1 C=0
 //	 35 LoadGlobal A=5 B=2 C=0
 //	 36 LoadNull A=6 B=0 C=0
 //	 37 LoadGlobal A=2 B=3 C=0
@@ -58248,7 +58215,7 @@ q0:
 	}
 	t2f = xf
 	l1_v0 = t2f
-	t5f = t2f
+	t5f = l1_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 9, 1)
 	if !ok {
 		aotCountKind(443, 13) // global changed
@@ -58276,7 +58243,7 @@ q12:
 	l1_v0 = t2f
 	t2f = 0.25
 	l1_v0 = t2f
-	t5f = t2f
+	t5f = l1_v0
 	t2i = 2
 	t3i = 31
 	if t3i < 0 {
@@ -58356,7 +58323,7 @@ q27:
 	xf = t5f + float64(t2i)
 	t2f = xf
 	l1_v0 = t2f
-	t8f = t2f
+	t8f = l1_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 35, 2)
 	if !ok {
 		aotCountKind(443, 13) // global changed
@@ -60178,7 +60145,7 @@ s30:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadConst A=4 B=0 C=0
 //	  2 Move A=2 B=4 C=0
-//	  3 Ne A=4 B=1 C=4
+//	  3 Ne A=4 B=1 C=2
 //	  4 Move A=3 B=4 C=0
 //	  5 LoadConst A=4 B=1 C=0
 //	  6 Negative A=8 B=4 C=0
@@ -60245,9 +60212,9 @@ func aotBody_rand_Srf019(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 q0:
 	t4f = math.Float64frombits(0x7ff0000000000000)
 	l2_v0 = t4f
-	if aotrt.Small48(l1_p1) || !aotrt.Finite(t4f) {
-		xb = float64(l1_p1) != t4f
-	} else if xb, ok = aotrt.CompareFloatInt(ts, t4f, l1_p1, aotrt.CmpNe); !ok {
+	if aotrt.Small48(l1_p1) || !aotrt.Finite(l2_v0) {
+		xb = float64(l1_p1) != l2_v0
+	} else if xb, ok = aotrt.CompareFloatInt(ts, l2_v0, l1_p1, aotrt.CmpNe); !ok {
 		aotCountKind(447, 17) // C recursion near the limit
 		goto s3
 	}
@@ -60430,7 +60397,6 @@ s3:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetFloat(f, 4, t4f)
 	return aotCountStop(447, ts, f, 3)
 s6:
 	aotrt.SetBool(f, 0, l0_p0)
@@ -62061,7 +62027,7 @@ s49:
 //	  8 LoadConst A=4 B=0 C=0
 //	  9 Call A=2 B=2 C=1
 //	 10 Move A=1 B=2 C=0
-//	 11 InplaceAdd A=2 B=2 C=2
+//	 11 InplaceAdd A=2 B=1 C=1
 //	 12 Move A=1 B=2 C=0
 //	 13 LoadConst A=2 B=1 C=0
 //	 14 Return A=2 B=0 C=0
@@ -62178,7 +62144,7 @@ q4:
 	}
 	t2f = xf
 	l1_v0 = t2f
-	xf = t2f + t2f
+	xf = l1_v0 + l1_v0
 	t2f = xf
 	l1_v0 = t2f
 	t2b = false
@@ -64554,11 +64520,11 @@ s39:
 // rand.rf028 (gen/rand.py, line 230): (p0: float, p1: float) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 Add A=5 B=0 C=1
-//	  2 Move A=2 B=5 C=0
+//	  1 Add A=4 B=0 C=1
+//	  2 Move A=2 B=4 C=0
 //	  3 LoadConst A=4 B=0 C=0
 //	  4 Move A=3 B=4 C=0
-//	  5 Move A=8 B=5 C=0
+//	  5 Move A=8 B=2 C=0
 //	  6 LoadGlobal A=4 B=0 C=0
 //	  7 LoadNull A=5 B=0 C=0
 //	  8 Move A=6 B=3 C=0
@@ -64606,7 +64572,6 @@ func aotBody_rand_Srf028(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		t4f    float64
 		t4i    int64
 		t4v    aotrt.Value
-		t5f    float64
 		t6b    bool
 		t6f    float64
 		t7b    bool
@@ -64636,11 +64601,11 @@ q0:
 		aotCountKind(455, 12) // two NaN operands
 		goto s1
 	}
-	t5f = xf
-	l2_v0 = t5f
+	t4f = xf
+	l2_v0 = t4f
 	t4b = false
 	l3_v1 = t4b
-	t8f = t5f
+	t8f = l2_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
 		aotCountKind(455, 13) // global changed
@@ -66985,8 +66950,8 @@ s46:
 //	 15 Negative A=8 B=3 C=0
 //	 16 Call A=5 B=5 C=2
 //	 17 Move A=3 B=5 C=0
-//	 18 LoadConst A=6 B=2 C=0
-//	 19 InplaceAdd A=5 B=5 C=6
+//	 18 LoadConst A=5 B=2 C=0
+//	 19 InplaceAdd A=5 B=3 C=5
 //	 20 Move A=3 B=5 C=0
 //	 21 Move A=10 B=2 C=0
 //	 22 LoadGlobal A=5 B=4 C=0
@@ -67181,9 +67146,9 @@ q4:
 	}
 q16:
 	l3_v0 = t5f
-	t6f = 2.5
-	xf = t5f + t6f
-	if xf != xf && t5f != t5f && t6f != t6f {
+	t5f = 2.5
+	xf = l3_v0 + t5f
+	if xf != xf && l3_v0 != l3_v0 && t5f != t5f {
 		aotCountKind(461, 12) // two NaN operands
 		goto s19
 	}
@@ -67439,7 +67404,6 @@ s19:
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 6, t6f)
 	return aotCountStop(461, ts, f, 19)
 s22:
 	aotrt.SetFloat(f, 3, l3_v0)
@@ -68807,10 +68771,10 @@ s31:
 //	  0 Nop A=0 B=0 C=0
 //	  1 Add A=4 B=0 C=1
 //	  2 Move A=2 B=4 C=0
-//	  3 LoadConst A=5 B=0 C=0
-//	  4 Move A=3 B=5 C=0
-//	  5 LoadConst A=5 B=1 C=0
-//	  6 InplaceAdd A=4 B=4 C=1
+//	  3 LoadConst A=4 B=0 C=0
+//	  4 Move A=3 B=4 C=0
+//	  5 LoadConst A=4 B=1 C=0
+//	  6 InplaceAdd A=4 B=2 C=1
 //	  7 Move A=2 B=4 C=0
 //	  8 LoadGlobal A=13 B=0 C=0
 //	  9 LoadNull A=14 B=0 C=0
@@ -68841,11 +68805,10 @@ func aotBody_rand_Srf037(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 	var (
 		l2_v0 float64
 		l3_v1 int64
+		t4b   bool
 		t4f   float64
 		t4i   int64
 		t4v   aotrt.Value
-		t5b   bool
-		t5i   int64
 		t6f   float64
 		t7f   float64
 		t7v   aotrt.Value
@@ -68860,7 +68823,7 @@ func aotBody_rand_Srf037(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		xf    float64
 		xi    int64
 	)
-	_ = t5b
+	_ = t4b
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
@@ -68872,11 +68835,11 @@ q0:
 	}
 	t4f = xf
 	l2_v0 = t4f
-	t5i = 16
-	l3_v1 = t5i
-	t5b = true
-	xf = t4f + l1_p1
-	if xf != xf && t4f != t4f && l1_p1 != l1_p1 {
+	t4i = 16
+	l3_v1 = t4i
+	t4b = true
+	xf = l2_v0 + l1_p1
+	if xf != xf && l2_v0 != l2_v0 && l1_p1 != l1_p1 {
 		aotCountKind(464, 12) // two NaN operands
 		goto s6
 	}
@@ -69123,7 +69086,6 @@ s6:
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, l3_v1)
-	aotrt.SetFloat(f, 4, t4f)
 	return aotCountStop(464, ts, f, 6)
 s8:
 	aotrt.SetFloat(f, 0, l0_p0)
@@ -69230,7 +69192,7 @@ s22:
 //	  6 Add A=4 B=7 C=4
 //	  7 Move A=2 B=4 C=0
 //	  8 Move A=3 B=0 C=0
-//	  9 Move A=7 B=4 C=0
+//	  9 Move A=7 B=2 C=0
 //	 10 LoadGlobal A=4 B=2 C=0
 //	 11 LoadNull A=5 B=0 C=0
 //	 12 LoadConst A=6 B=0 C=0
@@ -69369,7 +69331,7 @@ q5:
 	t4f = xf
 	l2_v0 = t4f
 	l3_v1 = l0_p0
-	t7f = t4f
+	t7f = l2_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 10, 2)
 	if !ok {
 		aotCountKind(465, 13) // global changed
@@ -71283,7 +71245,7 @@ s15:
 //	  1 LoadConst A=5 B=0 C=0
 //	  2 FloorDivide A=5 B=2 C=5
 //	  3 Move A=3 B=5 C=0
-//	  4 Add A=5 B=5 C=5
+//	  4 Add A=5 B=3 C=3
 //	  5 Move A=4 B=5 C=0
 //	  6 Move A=10 B=1 C=0
 //	  7 LoadGlobal A=5 B=0 C=0
@@ -71345,7 +71307,7 @@ q0:
 	}
 	t5i = xi
 	l3_v0 = t5i
-	xi, ok = aotrt.AddInt(t5i, t5i)
+	xi, ok = aotrt.AddInt(l3_v0, l3_v0)
 	if !ok {
 		aotCountKind(469, 2) // int64 overflow
 		goto s4
@@ -71558,7 +71520,6 @@ s4:
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 5, t5i)
 	return aotCountStop(469, ts, f, 4)
 s7:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -72402,8 +72363,8 @@ s5:
 //	 19 TrueDivide A=5 B=10 C=5
 //	 20 Call A=3 B=3 C=1
 //	 21 Move A=1 B=3 C=0
-//	 22 LoadConst A=4 B=3 C=0
-//	 23 InplaceAdd A=3 B=3 C=4
+//	 22 LoadConst A=3 B=3 C=0
+//	 23 InplaceAdd A=3 B=1 C=3
 //	 24 Move A=1 B=3 C=0
 //	 25 Move A=3 B=0 C=0
 //	 26 LoadConst A=4 B=4 C=0
@@ -72423,9 +72384,9 @@ func aotBody_rand_Srf046(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64) ao
 		l1_v0  float64
 		l2_v1  float64
 		t3f    float64
+		t3i    int64
 		t3v    aotrt.Value
 		t4f    float64
-		t4i    int64
 		t5f    float64
 		t5v    aotrt.Value
 		t6f    float64
@@ -72586,8 +72547,8 @@ q16:
 	}
 	t3f = xf
 	l1_v0 = t3f
-	t4i = 20
-	xf = t3f + float64(t4i)
+	t3i = 20
+	xf = l1_v0 + float64(t3i)
 	t3f = xf
 	l1_v0 = t3f
 	t3f = l0_p0
@@ -72801,7 +72762,7 @@ s28:
 //	  3 Move A=4 B=0 C=0
 //	  4 Call A=2 B=2 C=1
 //	  5 Move A=1 B=2 C=0
-//	  6 Move A=7 B=2 C=0
+//	  6 Move A=7 B=1 C=0
 //	  7 LoadGlobal A=2 B=2 C=0
 //	  8 LoadNull A=3 B=0 C=0
 //	  9 LoadConst A=4 B=0 C=0
@@ -72921,7 +72882,7 @@ q0:
 	}
 q4:
 	l1_v0 = t2f
-	t7f = t2f
+	t7f = l1_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 2)
 	if !ok {
 		aotCountKind(474, 13) // global changed
@@ -77215,7 +77176,7 @@ s41:
 //	  0 Nop A=0 B=0 C=0
 //	  1 Add A=5 B=1 C=2
 //	  2 Move A=3 B=5 C=0
-//	  3 Move A=4 B=5 C=0
+//	  3 Move A=4 B=3 C=0
 //	  4 LoadGlobal A=5 B=0 C=0
 //	  5 LoadNull A=6 B=0 C=0
 //	  6 Move A=7 B=0 C=0
@@ -77294,7 +77255,7 @@ q0:
 	}
 	t5f = xf
 	l3_v0 = t5f
-	l4_v1 = t5f
+	l4_v1 = l3_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 4, 0)
 	if !ok {
 		aotCountKind(481, 13) // global changed
@@ -77986,7 +77947,7 @@ s28:
 //	  1 LoadConst A=3 B=0 C=0
 //	  2 FloorDivide A=3 B=1 C=3
 //	  3 Move A=2 B=3 C=0
-//	  4 Move A=0 B=3 C=0
+//	  4 Move A=0 B=2 C=0
 //	  5 LoadGlobal A=3 B=0 C=0
 //	  6 LoadMethod A=3 B=3 C=1
 //	  7 LoadGlobal A=5 B=2 C=0
@@ -78099,7 +78060,7 @@ q0:
 	}
 	t3i = xi
 	l2_v0 = t3i
-	l0_p0 = t3i
+	l0_p0 = l2_v0
 	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
 		aotCountKind(483, 13) // global changed
@@ -84512,11 +84473,11 @@ s8:
 //	  5 Move A=5 B=0 C=0
 //	  6 Call A=3 B=3 C=1
 //	  7 GetIter A=3 B=3 C=0
-//	  8 ForIter A=5 B=3 C=16
-//	  9 Move A=2 B=5 C=0
+//	  8 ForIter A=4 B=3 C=16
+//	  9 Move A=2 B=4 C=0
 //	 10 Move A=4 B=1 C=0
-//	 11 LoadConst A=6 B=1 C=0
-//	 12 And A=5 B=5 C=6
+//	 11 LoadConst A=5 B=1 C=0
+//	 12 And A=5 B=2 C=5
 //	 13 InplaceAdd A=4 B=4 C=5
 //	 14 Move A=1 B=4 C=0
 //	 15 JumpBackward A=8 B=0 C=0
@@ -84544,7 +84505,6 @@ func aotBody_stops_Sspin(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) aotrt
 		t3v    aotrt.Value
 		t4i    int64
 		t5i    int64
-		t6i    int64
 		ok     bool
 		v      aotrt.Value
 		xi     int64
@@ -84581,14 +84541,14 @@ L8:
 	if t3ln <= 0 {
 		goto L16
 	}
-	t5i = t3nx
+	t4i = t3nx
 	t3nx += t3sp
 	t3ln--
-	l2_i = t5i
+	l2_i = t4i
 	l2_iok = true
 	t4i = l1_s
-	t6i = 7
-	xi = t5i & t6i
+	t5i = 7
+	xi = l2_i & t5i
 	t5i = xi
 	xi, ok = aotrt.AddInt(t4i, t5i)
 	if !ok {
@@ -84701,10 +84661,10 @@ s13:
 //	  5 LoadGlobal A=4 B=0 C=0
 //	  6 LoadNull A=5 B=0 C=0
 //	  7 Move A=6 B=0 C=0
-//	  8 Call A=5 B=4 C=1
-//	  9 Move A=3 B=5 C=0
+//	  8 Call A=4 B=4 C=1
+//	  9 Move A=3 B=4 C=0
 //	 10 LoadConst A=4 B=2 C=0
-//	 11 Multiply A=4 B=5 C=4
+//	 11 Multiply A=4 B=3 C=4
 //	 12 Add A=7 B=4 C=1
 //	 13 LoadGlobal A=4 B=1 C=0
 //	 14 LoadNull A=5 B=0 C=0
@@ -84728,7 +84688,6 @@ func aotBody_stops_Swatched(ts *aotrt.Thread, fn *aotrt.Function, l0_n int64) ao
 		t4f    float64
 		t4i    int64
 		t4v    aotrt.Value
-		t5i    int64
 		t6f    float64
 		t6i    int64
 		t7i    int64
@@ -84770,7 +84729,7 @@ q0:
 			return aotCountUnwind(501, ts, f, 8)
 		}
 		aotCountKind(501, 20) // callee result of another type
-		aotrt.SetValue(f, 5, r)
+		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(501, ts, f, 8, 9)
 	}
 	if aotrt.HasFrameObject(f) {
@@ -84795,10 +84754,10 @@ q0:
 		aotCountKind(501, 22) // eval breaker after the call
 		goto c8
 	}
-	t5i = xi
-	l3_r = t5i
+	t4i = xi
+	l3_r = t4i
 	t4i = 0
-	xi, ok = aotrt.MulInt(t5i, t4i)
+	xi, ok = aotrt.MulInt(l3_r, t4i)
 	if !ok {
 		aotCountKind(501, 2) // int64 overflow
 		goto s11
@@ -84859,7 +84818,7 @@ p0:
 w0:
 	return aotCountAfter(501, ts, f, 0, 1)
 c8:
-	aotrt.SetInt(f, 5, xi)
+	aotrt.SetInt(f, 4, xi)
 	return aotCountAfter(501, ts, f, 8, 9)
 p16:
 	aotCountPending(501, 16)
@@ -84895,7 +84854,6 @@ s8:
 s11:
 	aotrt.SetInt(f, 3, l3_r)
 	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
 	return aotCountStop(501, ts, f, 11)
 s12:
 	aotrt.SetInt(f, 3, l3_r)
@@ -84930,8 +84888,8 @@ s17:
 //	  6 Move A=6 B=0 C=0
 //	  7 Call A=4 B=4 C=1
 //	  8 Move A=3 B=4 C=0
-//	  9 LoadConst A=5 B=1 C=0
-//	 10 Multiply A=4 B=4 C=5
+//	  9 LoadConst A=4 B=1 C=0
+//	 10 Multiply A=4 B=3 C=4
 //	 11 CheckFast A=2 B=0 C=0
 //	 12 Add A=4 B=4 C=2
 //	 13 Return A=4 B=0 C=0
@@ -84951,7 +84909,6 @@ func aotBody_stops_Swatched__maybe(ts *aotrt.Thread, fn *aotrt.Function, l0_n in
 		l3_r   int64
 		t4i    int64
 		t4v    aotrt.Value
-		t5i    int64
 		t6i    int64
 		callee *aotrt.Function
 		ok     bool
@@ -85030,8 +84987,8 @@ L4:
 	}
 	t4i = xi
 	l3_r = t4i
-	t5i = 0
-	xi, ok = aotrt.MulInt(t4i, t5i)
+	t4i = 0
+	xi, ok = aotrt.MulInt(l3_r, t4i)
 	if !ok {
 		aotCountKind(502, 2) // int64 overflow
 		goto s10
@@ -85092,7 +85049,6 @@ s7:
 s10:
 	aotrt.SetInt(f, 3, l3_r)
 	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
 	return aotCountStop(502, ts, f, 10)
 s11:
 	aotrt.SetInt(f, 3, l3_r)
@@ -85138,16 +85094,16 @@ s12:
 //	 29 Move A=6 B=2 C=0
 //	 30 Call A=4 B=4 C=1
 //	 31 Add A=4 B=7 C=4
-//	 32 InplaceAdd A=5 B=9 C=4
-//	 33 Move A=1 B=5 C=0
+//	 32 InplaceAdd A=4 B=9 C=4
+//	 33 Move A=1 B=4 C=0
 //	 34 LoadConst A=4 B=3 C=0
-//	 35 Multiply A=5 B=5 C=4
+//	 35 Multiply A=5 B=1 C=4
 //	 36 LoadConst A=4 B=4 C=0
-//	 37 Add A=5 B=5 C=4
-//	 38 Move A=3 B=5 C=0
+//	 37 Add A=4 B=5 C=4
+//	 38 Move A=3 B=4 C=0
 //	 39 Move A=4 B=1 C=0
-//	 40 LoadConst A=6 B=5 C=0
-//	 41 Power A=5 B=5 C=6
+//	 40 LoadConst A=5 B=5 C=0
+//	 41 Power A=5 B=3 C=5
 //	 42 LoadConst A=6 B=6 C=0
 //	 43 Power A=6 B=3 C=6
 //	 44 Add A=5 B=5 C=6
@@ -85393,11 +85349,11 @@ q30:
 		aotCountKind(503, 12) // two NaN operands
 		goto s32
 	}
-	t5f = xf
-	l1_s = t5f
+	t4f = xf
+	l1_s = t4f
 	t4f = 1e-09
-	xf = float64(t5f * t4f)
-	if xf != xf && t5f != t5f && t4f != t4f {
+	xf = float64(l1_s * t4f)
+	if xf != xf && l1_s != l1_s && t4f != t4f {
 		aotCountKind(503, 12) // two NaN operands
 		goto s35
 	}
@@ -85408,16 +85364,16 @@ q30:
 		aotCountKind(503, 12) // two NaN operands
 		goto s37
 	}
-	t5f = xf
-	l3_t = t5f
+	t4f = xf
+	l3_t = t4f
 	l3_tok = true
 	t4f = l1_s
-	t6f = 0.5
-	if t5f != t5f && t6f != t6f {
+	t5f = 0.5
+	if l3_t != l3_t && t5f != t5f {
 		aotCountKind(503, 12) // two NaN operands
 		goto s41
 	}
-	xf, ok = aotrt.FloatPow(t5f, t6f)
+	xf, ok = aotrt.FloatPow(l3_t, t5f)
 	if !ok {
 		aotCountKind(503, 6) // float pow error or complex result
 		goto s41
@@ -85823,7 +85779,6 @@ s35:
 		aotrt.SetFloat(f, 3, l3_t)
 	}
 	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 	return aotCountStop(503, ts, f, 35)
 s37:
@@ -85844,7 +85799,6 @@ s41:
 	aotrt.SetFloat(f, 3, l3_t)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetRangeIter(f, 8, t8nx, t8sp, t8ln)
 	return aotCountStop(503, ts, f, 41)
 s43:
