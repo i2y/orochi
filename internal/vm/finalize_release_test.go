@@ -113,3 +113,18 @@ def sock(): socket.socket()
 		})
 	}
 }
+
+// TestFileCallWithoutStderr: a call of a file that the idle run has woken looks
+// whether a thread is using sys.stderr, which the program may have deleted.
+func TestFileCallWithoutStderr(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, "import sys; del sys.stderr"); err != "" {
+		t.Fatal(err)
+	}
+	fs := &g.ts.interp.fin
+	fs.idleWake.Store(true)
+	fs.runInFileCall(g.ts)
+	if fs.idleWake.Load() {
+		t.Error("the call has not looked")
+	}
+}

@@ -217,6 +217,9 @@ func usesBusyFile(o *Object) bool {
 		return (PyObject_TypeCheck(v, &PyBufferedReader_Type) || PyObject_TypeCheck(v, &PyBufferedWriter_Type) ||
 			PyObject_TypeCheck(v, &PyBufferedRandom_Type)) && buffered_CAST(v).owner != 0
 	}
+	if o == nil { // sys.stderr when the program has deleted it
+		return false
+	}
 	if busy(o) {
 		return true
 	}
