@@ -60,11 +60,11 @@
 //     exhausted, where its match and search set state->start to NULL,
 //     after which they return None without reading the string
 //     (PyBuffer_Release clears the view, so a later state_fini does not
-//     release it again). Two differences remain: a scanner that is
-//     exhausted but still referenced holds the export in CPython and not
-//     in orochi, and a scanner dropped before it is exhausted (a
-//     finditer() loop left with break) keeps the buffer exported in
-//     orochi, where CPython releases it when it frees the scanner.
+//     release it again). So a scanner that is exhausted but still
+//     referenced holds the export in CPython and not in orochi. The buffer
+//     of a scanner dropped before it is exhausted (a finditer() loop left
+//     with break) is released once Go's collector finds the scanner, or
+//     when the exporter needs it back (memoryview_exports.go).
 //   - Reference counting, GC traversal and clearing (pattern_traverse,
 //     pattern_clear, match_traverse, match_clear, scanner_traverse,
 //     scanner_clear, template_traverse, template_clear), the deallocators,
@@ -3918,7 +3918,7 @@ func pattern_scanner(ts *ThreadState, module_state *_sremodulestate,
 	}
 
 	scanner.pattern = self
-	memoryview_track_scanner(scanner)
+	memoryview_track_scanner(ts, scanner)
 
 	return valueOf(scanner)
 }

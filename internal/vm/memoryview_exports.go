@@ -50,10 +50,16 @@
 // export when the collector finds the object between two conflicts.
 //
 // Holders of a buffer past the call that acquired it (struct iter_unpack's
-// iterator, _sre's scanner) are objects, unlike the temporaries: they are
-// tracked with a per-object state in every mode, take part in the scan
-// like a memoryview, and give their export back when it is released, once,
-// across the explicit release, the scan release and the Go cleanup.
+// iterator, _sre's scanner, a PickleBuffer) are objects, unlike the
+// temporaries: they are tracked with a per-object state in every mode, take
+// part in the scan like a memoryview, and give their export back when it is
+// released, once, across the explicit release, the scan release and the Go
+// cleanup. A memoryview is itself an exporter to them: release() of one that
+// a holder still exports uses the exact collection to find out whether the
+// holder is alive. The Go cleanup of a holder whose exporter is of another
+// type (a class with a __release_buffer__ method, for one) runs no release
+// itself, as it has no thread state and no interpreter lock: it queues it
+// for a thread of the interpreter, as a finalizer (finalize.go).
 
 package vm
 
@@ -119,7 +125,8 @@ type memoryview_exporter struct {
 
 // memoryview_exporters are the types of exporter that the export tracker
 // accepts; the exporters register themselves when their type is made
-// (bytearrayobject.go, arraymodule.go, bytesio.go, mmapmodule.go). orochi:
+// (bytearrayobject.go, arraymodule.go, bytesio.go, memoryobject.go,
+// mmapmodule.go). orochi:
 // exporters whose release can run Python keep CPython's finalization
 // behavior waiting for finalization support (DESIGN.md, "Finalization").
 var memoryview_exporters []memoryview_exporter
@@ -152,6 +159,7 @@ const (
 	memoryviewExportView memoryview_export_kind = iota
 	memoryviewExportUnpackIter
 	memoryviewExportSREScanner
+	memoryviewExportPickleBuffer
 )
 
 // memoryview_export_state is one tracked export of the exact collection or
@@ -161,8 +169,8 @@ const (
 // whose export it releases; its Obj keeps the exporter alive while the
 // state is alive, but nothing in the state keeps the tracked object itself
 // alive. exports is nil for a holder of an exporter whose release slot is
-// not one of the count-only ones: the cleanup still gives the buffer back,
-// but no scan looks for it.
+// not one of the count-only ones: no scan looks for it, and its cleanup
+// queues the release for a thread of interp (queued).
 type memoryview_export_state struct {
 	released atomic.Bool
 	kind     memoryview_export_kind
@@ -171,18 +179,23 @@ type memoryview_export_state struct {
 	view       weak.Pointer[PyMemoryViewObject]
 	unpackiter weak.Pointer[unpackiterobject]
 	scanner    weak.Pointer[ScannerObject]
+	pickleBuf  weak.Pointer[PyPickleBufferObject]
+
+	queued bool
+	interp weak.Pointer[Interpreter]
 
 	buffer  Py_buffer
 	exports *memoryview_exports
 	cleanup runtime.Cleanup
 
-	// exporter, exporterN and exportsOf are the holders' (the scanner's
-	// and the unpack iterator's) replacement for buffer.Obj and exports:
-	// the Go cleanup of a holder keeps its state reachable, so a state
-	// that referred to the exporter, or to the list in it, would keep the
-	// exporter alive for as long as the holder lives, and a holder and its
-	// exporter that refer to each other (a bytearray with the iterator of
-	// a re.finditer() over it as an attribute) would never be collected.
+	// exporter, exporterN and exportsOf are the holders' (the scanner's,
+	// the unpack iterator's and the PickleBuffer's) replacement for
+	// buffer.Obj and exports: the Go cleanup of a holder keeps its state
+	// reachable, so a state that referred to the exporter, or to the list
+	// in it, would keep the exporter alive for as long as the holder lives,
+	// and a holder and its exporter that refer to each other (a bytearray
+	// with the iterator of a re.finditer() over it as an attribute) would
+	// never be collected.
 	// They hold the exporter through a weak pointer; once the exporter is
 	// gone there is no export to give back. exportsOf is nil for a state
 	// that holds them directly.
@@ -205,6 +218,8 @@ func (st *memoryview_export_state) alive() bool {
 		return st.unpackiter.Value() != nil
 	case memoryviewExportSREScanner:
 		return st.scanner.Value() != nil
+	case memoryviewExportPickleBuffer:
+		return st.pickleBuf.Value() != nil
 	}
 	return false
 }
@@ -322,8 +337,8 @@ func memoryview_track(ts *ThreadState, mv *PyMemoryViewObject, mbuf *_PyManagedB
 
 // memoryview_track_unpackiter starts tracking the buffer of it, a struct
 // iter_unpack iterator that keeps it past the call that acquired it.
-func memoryview_track_unpackiter(it *unpackiterobject) {
-	if it.buf.Obj.IsNULL() || it.exportState != nil {
+func memoryview_track_unpackiter(ts *ThreadState, it *unpackiterobject) {
+	if !memoryview_buffer_has_release(&it.buf) || it.exportState != nil {
 		return
 	}
 	st := &memoryview_export_state{
@@ -332,15 +347,15 @@ func memoryview_track_unpackiter(it *unpackiterobject) {
 		buffer:     memoryview_copy_export(&it.buf),
 	}
 	it.exportState = st
-	st.track(it.buf.Obj)
-	st.cleanup = runtime.AddCleanup(it, memoryview_unpackiter_cleanup, st)
+	st.track(ts, it.buf.Obj)
+	st.cleanup = runtime.AddCleanup(it, memoryview_holder_cleanup, st)
 }
 
 // memoryview_track_scanner starts tracking the buffer of scanner, an
 // _sre.SRE_Scanner that keeps it past the call that acquired it.
-func memoryview_track_scanner(scanner *ScannerObject) {
+func memoryview_track_scanner(ts *ThreadState, scanner *ScannerObject) {
 	buffer := scanner.state.buffer
-	if buffer == nil || buffer.Obj.IsNULL() || scanner.exportState != nil {
+	if buffer == nil || !memoryview_buffer_has_release(buffer) || scanner.exportState != nil {
 		return
 	}
 	st := &memoryview_export_state{
@@ -349,17 +364,44 @@ func memoryview_track_scanner(scanner *ScannerObject) {
 		buffer:  memoryview_copy_export(buffer),
 	}
 	scanner.exportState = st
-	st.track(buffer.Obj)
-	st.cleanup = runtime.AddCleanup(scanner, memoryview_scanner_cleanup, st)
+	st.track(ts, buffer.Obj)
+	st.cleanup = runtime.AddCleanup(scanner, memoryview_holder_cleanup, st)
+}
+
+// memoryview_track_picklebuffer starts tracking the buffer of pb, a
+// PickleBuffer, which keeps it until its release().
+func memoryview_track_picklebuffer(ts *ThreadState, pb *PyPickleBufferObject) {
+	if !memoryview_buffer_has_release(&pb.view) || pb.exportState != nil {
+		return
+	}
+	st := &memoryview_export_state{
+		kind:      memoryviewExportPickleBuffer,
+		pickleBuf: weak.Make(pb),
+		buffer:    memoryview_copy_export(&pb.view),
+	}
+	pb.exportState = st
+	st.track(ts, pb.view.Obj)
+	st.cleanup = runtime.AddCleanup(pb, memoryview_holder_cleanup, st)
+}
+
+// memoryview_buffer_has_release reports whether PyBuffer_Release of buf
+// does anything but drop a reference: whether there is an export to give
+// back. A bytes has none.
+func memoryview_buffer_has_release(buf *Py_buffer) bool {
+	return !buf.Obj.IsNULL() && Py_TYPE(buf.Obj).BfReleasebuffer != nil
 }
 
 // track links the state of a holder into the list of its exporter, when
 // the exporter is one the tracker accepts, and then refers to the exporter
 // only weakly. Another exporter keeps its reference, which its holder's
-// cleanup then keeps alive (see exportsOf).
-func (st *memoryview_export_state) track(exporter Value) {
+// cleanup then keeps alive (see exportsOf), and gets its buffer back on a
+// thread of ts's interpreter (memoryview_holder_cleanup).
+func (st *memoryview_export_state) track(ts *ThreadState, exporter Value) {
 	e := memoryview_exporter_for(exporter)
 	if e == nil {
+		st.queued = true
+		st.interp = interpreterWeakPointer(ts.interp)
+		finalizerReleaseRegistered(ts)
 		return
 	}
 	var l *memoryview_exports
@@ -411,6 +453,12 @@ func memoryview_export_withdraw(st *memoryview_export_state) bool {
 		l.mu.Unlock()
 	}
 	st.cleanup.Stop()
+	if winner && st.queued {
+		// The cleanup will not run, and so queues no release.
+		if interp := st.interp.Value(); interp != nil {
+			interp.fin.releases.Add(-1)
+		}
+	}
 	return winner
 }
 
@@ -476,6 +524,10 @@ func memoryview_give_back_export(ts *ThreadState, st *memoryview_export_state) {
 				scanner.state.buffer.Obj = NULL
 			}
 		}
+	case memoryviewExportPickleBuffer:
+		if pb := st.pickleBuf.Value(); pb != nil {
+			pb.view.Obj = NULL
+		}
 	}
 	if buf := st.releaseBuffer(); buf != nil {
 		PyBuffer_Release(ts, buf)
@@ -487,12 +539,16 @@ func memoryview_view_cleanup(st *memoryview_export_state) {
 	memoryview_release_export_state(&ts, st)
 }
 
-func memoryview_unpackiter_cleanup(st *memoryview_export_state) {
-	var ts ThreadState
-	memoryview_release_export_state(&ts, st)
-}
-
-func memoryview_scanner_cleanup(st *memoryview_export_state) {
+// memoryview_holder_cleanup is the Go cleanup of a holder. It runs on a
+// goroutine of Go's runtime, without the interpreter lock, where only a
+// release that adjusts counts may run: any other is queued.
+func memoryview_holder_cleanup(st *memoryview_export_state) {
+	if st.queued {
+		finalizerEnqueueAction(st.interp, 0, func(ts *ThreadState) {
+			memoryview_release_export_state(ts, st)
+		})
+		return
+	}
 	var ts ThreadState
 	memoryview_release_export_state(&ts, st)
 }
@@ -886,7 +942,7 @@ func (s *memoryview_scan) run(ts *ThreadState) bool {
 // stay valid, so the scan only answers quickly that it is held near the
 // running code; else a collection finds out.
 func memoryview_release_dropped(ts *ThreadState, view *PyMemoryViewObject, exporter Value) {
-	if view.exports != 0 || view.flags&_Py_MEMORYVIEW_RELEASED != 0 || memoryview_held_near(ts, view, exporter) {
+	if get_exports(view) != 0 || view.flags&_Py_MEMORYVIEW_RELEASED != 0 || memoryview_held_near(ts, view, exporter) {
 		return
 	}
 	mbuf := view.mbuf
@@ -913,13 +969,32 @@ func memoryview_collected(ts *ThreadState, w weak.Pointer[PyMemoryViewObject]) b
 	return w.Value() == nil
 }
 
+// memoryview_settle_holders is memoryview_settle_exports for the memoryview
+// mv, whose release() has found exports of it: a finditer() or an
+// iter_unpack() over it that a loop left with break, for one, which C has
+// freed by then. The scan only answers quickly that a holder is in use;
+// else a collection finds out.
+func memoryview_settle_holders(ts *ThreadState, mv *PyMemoryViewObject) {
+	l := &mv.holders
+	l.mu.Lock()
+	any := l.head != nil
+	l.mu.Unlock()
+	if !any {
+		return
+	}
+	scan := memoryview_scan{l: l}
+	if !scan.run(ts) {
+		memoryview_settle_exports(ts, nil, l, "memoryview")
+	}
+}
+
 // memoryview_settle_exports is what an exporter calls when it finds
 // exports of its buffer where CPython's reference counts would have
 // released the temporary memoryviews that held them already. counters is
-// the exporter's scan-mode counts, or nil for mmap, whose exact collection
-// never trades exactness for the scan; l is its list of tracked states
-// (the exact collection's managed buffers, and the buffer holders of every
-// mode). In development mode every exporter keeps the exact collection.
+// the exporter's scan-mode counts, or nil for mmap and memoryview, whose
+// exact collection never trades exactness for the scan; l is its list of
+// tracked states (the exact collection's managed buffers, and the buffer
+// holders of every mode). In development mode every exporter keeps the exact collection.
 func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l *memoryview_exports, typeName string) {
 	exact := counters == nil || memoryview_dev_mode(ts)
 	if exact {
@@ -970,9 +1045,9 @@ func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l
 		}
 	}
 	// The holders of this exporter (struct iter_unpack's iterator, _sre's
-	// scanner) keep per-object states in every mode; the scan not finding
-	// them means they are not in the running code, so their exports go
-	// back too. The iteration restarts at the head each time, because a
+	// scanner, a PickleBuffer) keep per-object states in every mode; the
+	// scan not finding them means they are not in the running code, so
+	// their exports go back too. The iteration restarts at the head each time, because a
 	// Go cleanup can unlink the node a captured next pointer would have
 	// continued at; each turn ends with the head out of the list, so the
 	// loop ends.

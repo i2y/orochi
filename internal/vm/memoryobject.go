@@ -85,6 +85,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -148,7 +149,7 @@ type PyMemoryViewObject struct {
 	mbuf        *_PyManagedBufferObject /* managed buffer */
 	hash        Py_hash_t               /* hash value for read-only views */
 	flags       int                     /* state flags */
-	exports     int                     /* number of buffer re-exports */
+	exports     int64                   /* number of buffer re-exports; orochi: atomic, as Go cleanups change it */
 	view        Py_buffer               /* private copy of the exporter's view */
 	weakreflist *weakrefList
 	obArray     []int /* shape, strides, suboffsets */
@@ -159,6 +160,9 @@ type PyMemoryViewObject struct {
 	// collection (mmap, and every exporter in development mode); nil in
 	// the scan mode, whose tracking is the managed buffer's stamp.
 	exportState *memoryview_export_state
+	// orochi: holders are the objects that keep a buffer of this view (see
+	// memoryview_exports.go).
+	holders memoryview_exports
 }
 
 // _PyMemoryView_CAST returns the memoryview op refers to.
@@ -936,7 +940,7 @@ func memoryview__from_flags_impl(ts *ThreadState, type_ *TypeObject, object Valu
 /* Py_buffer_full and PyBuffer_ToContiguous are in buffer.go. */
 
 func get_exports(buf *PyMemoryViewObject) int {
-	return buf.exports
+	return int(atomic.LoadInt64(&buf.exports))
 }
 
 /****************************************************************************/
@@ -988,6 +992,12 @@ Release the underlying buffer exposed by the memoryview object.
 
 func memoryview_release_impl(ts *ThreadState, self *PyMemoryViewObject) Value {
 	exports := get_exports(self)
+	if exports > 0 {
+		// orochi: of the objects that hold them some may be garbage, which
+		// C has freed (see memoryview_exports.go).
+		memoryview_settle_holders(ts, self)
+		exports = get_exports(self)
+	}
 	if exports == 0 {
 		_memory_release(ts, self)
 		return Py_None
@@ -1521,14 +1531,14 @@ func memory_getbuf(ts *ThreadState, _self Value, view *Py_buffer, flags int) int
 	}
 
 	view.Obj = _self
-	self.exports++
+	atomic.AddInt64(&self.exports, 1)
 
 	return 0
 }
 
 func memory_releasebuf(ts *ThreadState, _self Value, view *Py_buffer) {
 	self := _PyMemoryView_CAST(_self)
-	self.exports--
+	atomic.AddInt64(&self.exports, -1)
 	/* PyBuffer_Release() decrements view->obj after this function returns. */
 }
 
@@ -2422,9 +2432,9 @@ func memoryview_hex_impl(ts *ThreadState, self *PyMemoryViewObject, sep Value,
 		// Prevent 'self' from being freed if computing len(sep) mutates 'self'
 		// in _Py_strhex_with_sep().
 		// See: https://github.com/python/cpython/issues/143195.
-		self.exports++
+		atomic.AddInt64(&self.exports, 1)
 		ret := _Py_strhex_with_sep(ts, src.Buf[:src.Len], sep, bytes_per_sep)
-		self.exports--
+		atomic.AddInt64(&self.exports, -1)
 		return ret
 	}
 
@@ -3369,9 +3379,9 @@ func memory_hash(ts *ThreadState, _self Value) Py_hash_t {
 		if !view.Obj.IsNULL() {
 			// Prevent 'self' from being freed when computing the item's hash.
 			// See https://github.com/python/cpython/issues/142664.
-			self.exports++
+			atomic.AddInt64(&self.exports, 1)
 			h := PyObject_Hash(ts, view.Obj)
-			self.exports--
+			atomic.AddInt64(&self.exports, -1)
 			if h == -1 {
 				/* Keep the original error message */
 				return -1
@@ -3699,6 +3709,11 @@ func init() {
 		layout:           layoutOfWeak(0, func(o *PyMemoryViewObject) **weakrefList { return &o.weakreflist }),
 	}
 	registerStaticType(&PyMemoryView_Type)
+	memoryview_register_exporter(memory_releasebuf, func(obj *Object) *memoryview_exports {
+		return &cast[PyMemoryViewObject](obj).holders
+	}, func(obj *Object) *memoryview_counters {
+		return nil
+	})
 }
 
 /* --- Objects/clinic/memoryobject.c.h ----------------------------------- */

@@ -61,7 +61,8 @@
 //     unpackiter_dealloc, unpackiter_traverse, _structmodule_traverse,
 //     _structmodule_clear, _structmodule_free) disappear. unpackiter_dealloc
 //     releases the buffer of an iterator that is dropped before it is
-//     exhausted, which waits for finalization (DESIGN.md, "Finalization");
+//     exhausted, which waits until Go's collector finds the iterator or
+//     the exporter needs the buffer back (memoryview_exports.go);
 //     Struct_iter_unpack_impl releases the buffer of the iterator it drops
 //     on error, which C's Py_DECREF(iter) does through the deallocator.
 //     PyType_GetSlot(type, Py_tp_alloc) in s_new is PyType_GenericAlloc,
@@ -2415,7 +2416,7 @@ func Struct_iter_unpack_impl(ts *ThreadState, self *PyStructObject, buffer Value
 	}
 	iter.so = self
 	iter.index = 0
-	memoryview_track_unpackiter(iter)
+	memoryview_track_unpackiter(ts, iter)
 	return op
 }
 
