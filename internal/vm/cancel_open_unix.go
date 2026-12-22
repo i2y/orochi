@@ -125,7 +125,14 @@ func lock_mutex(ts *ThreadState, mu *sync.Mutex) bool {
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
 	_save := PyEval_SaveThread(ts)
 	locked := cancel_lock(ts, e, mu)
+	attached := false
+	defer func() {
+		if locked && !attached {
+			mu.Unlock() // the thread ends (runtime_end.go)
+		}
+	}()
 	PyEval_RestoreThread(_save)
+	attached = true
 	if !locked {
 		PyErr_CheckSignals(ts)
 	}

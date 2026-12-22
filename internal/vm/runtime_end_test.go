@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -46,6 +47,31 @@ func within[T any](t *testing.T, what string, c <-chan T) (v T) {
 		t.Fatalf("%s: no end", what)
 	}
 	return v
+}
+
+// TestRunEndMutexOfProcess ends a run while one of its threads waits for a
+// mutex that all interpreters of the process take: the thread gives it back.
+func TestRunEndMutexOfProcess(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(ts.interp)
+	PyEval_SaveThread(ts)
+	var mu sync.Mutex
+	mu.Lock()
+	done := endedRun(ts, func(ts *ThreadState) {
+		if lock_mutex(ts, &mu) {
+			defer mu.Unlock()
+		}
+		PyErr_CheckSignals(ts)
+	})
+	time.Sleep(50 * time.Millisecond)
+	run_end(ts.interp.runtime)
+	mu.Unlock()
+	if _, ok := within(t, "lock_mutex", done).(runExit); !ok {
+		t.Error("the thread went on")
+	}
+	free := make(chan struct{})
+	go func() { mu.Lock(); close(free) }()
+	within(t, "the mutex after the thread", free)
 }
 
 // TestRunEndSQLiteMutex ends a run while one of its threads, with the GIL,
