@@ -525,3 +525,78 @@ func TestMemoryviewCleanupDuringClose(t *testing.T) {
 	time.AfterFunc(50*time.Millisecond, st.mbuf.mu.Unlock)
 	run("m.close()\nassert m.closed\n")
 }
+
+// TestMemoryviewExportsHolderCycle compares a bytearray or array
+// that holds, as an attribute, the scanner of a re.finditer() or the
+// iterator of struct.iter_unpack over it: once the program drops the
+// exporter, the cycle is garbage and a weak reference to it clears, where
+// the export state of the holder kept the exporter reachable. While the
+// holder lives its export still blocks a resize of the exporter.
+func TestMemoryviewExportsHolderCycle(t *testing.T) {
+	checkSameAsCPython(t, `
+import re, struct, weakref, gc, array
+
+class Bytes(bytearray): pass
+class Arr(array.array): pass
+
+def check(name, make, holder):
+    b = make()
+    b.holder = holder(b)
+    r = weakref.ref(b)
+    del b
+    gc.collect(); gc.collect()
+    print(name, r() is None)
+
+check("iter_unpack bytearray", lambda: Bytes(b'\0\0\0\1'), lambda b: struct.iter_unpack('>i', b))
+check("iter_unpack array", lambda: Arr('b', [0, 0, 0, 1]), lambda b: struct.iter_unpack('>i', b))
+
+# While the holder lives, its export blocks the exporter.
+b = bytearray(b'abc')
+it = re.finditer(b'b', b)
+try:
+    b.append(1)
+except BufferError as e:
+    print('BufferError', e)
+print(next(it).span())
+try:
+    next(it)
+except StopIteration:
+    print('exhausted')
+b.append(1)
+print(bytes(b))
+u = struct.iter_unpack('>H', bytearray(b'\0\1\0\2'))
+print(list(u))
+c = bytearray(b'\0\1\0\2')
+u = struct.iter_unpack('>H', c)
+try:
+    c.append(0)
+except BufferError as e:
+    print('BufferError', e)
+print(next(u))
+del u
+`)
+}
+
+// TestMemoryviewExportsScannerCycle is the same for the scanners of re. The
+// cycle collector of CPython 3.14 does not see the string of a scanner, so it
+// never frees such a cycle.
+func TestMemoryviewExportsScannerCycle(t *testing.T) {
+	out, errOut, status := runOrochi(`
+import re, weakref, gc
+class Bytes(bytearray): pass
+class Str(str): pass
+def check(data, holder):
+    data.holder = holder(data)
+    r = weakref.ref(data)
+    del data
+    gc.collect(); gc.collect()
+    print(r() is None)
+check(Bytes(b'ab'), lambda b: re.finditer(b'a', b))
+check(Bytes(b'ab'), lambda b: re.compile(b'a').scanner(b))
+check(Bytes(b'ab'), lambda b: re.compile(b'b').finditer(b, 1))
+check(Str('ab'), lambda b: re.finditer('a', b))
+`)
+	if want := "True\nTrue\nTrue\nTrue\n"; out != want || errOut != "" || status != 0 {
+		t.Errorf("got %q, stderr %q, status %d", out, errOut, status)
+	}
+}
