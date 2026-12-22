@@ -111,13 +111,9 @@ func fileio_dealloc_warn(ts *ThreadState, op, source Value) Value {
 	self := PyFileIO_CAST(op)
 	if self.fd >= 0 && self.closefd {
 		exc := PyErr_GetRaisedException(ts)
-		if PyErr_ResourceWarning(ts, source, 1, "unclosed file %R", source) != 0 {
-			/* Spurious errors can appear at shutdown */
-			if PyErr_ExceptionMatches(ts, PyExc_Warning) {
-				PyErr_FormatUnraisable(ts, "Exception ignored "+
-					"while finalizing file %R", op)
-			}
-		}
+		// orochi: finalizerWarn (finalize_messages.go).
+		finalizerWarn(ts, source, "unclosed file %R", op, "Exception ignored "+
+			"while finalizing file %R")
 		PyErr_SetRaisedException(ts, exc)
 	}
 	return Py_None

@@ -254,7 +254,7 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	self := cast[sqliteStatement](v.O)
 	self.sqliteStmtState = &sqliteStmtState{st: stmt, isDML: isDML, set: connection.stmts}
 	connection.stmts.add(self.sqliteStmtState)
-	sqliteOnCollect(ts, v, 0, sqliteStmtFinalize, self.sqliteStmtState)
+	sqliteOnCollect(ts, v, 0, state.aggregates, sqliteStmtFinalize, self.sqliteStmtState)
 	return self
 }
 

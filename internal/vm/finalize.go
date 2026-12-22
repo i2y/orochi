@@ -168,6 +168,10 @@ type finQueued struct {
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
+	// nativeAction says that action runs no Python code, so that it may run in
+	// a call of a file. One that does not say so waits until the call is over:
+	// a __release_buffer__ may use the same file.
+	nativeAction bool
 	// unwound is set, with the highest seq, for the note that a collection of
 	// an unwinding has queued what it found (unwindRun.collect).
 	unwound *unwindRound
@@ -574,13 +578,14 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 // statements, cursors and blobs of _sqlite3). gc.collect() runs the actions
 // of the objects it finds, as it runs their finalizers. The cleanup that
 // calls it was counted by finalizerReleaseRegistered when it was registered.
-// Those with a lower rank run first.
-func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, action func(ts *ThreadState)) {
+// Those with a lower rank run first. native says that action runs no Python
+// code (finQueued.nativeAction).
+func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, native bool, action func(ts *ThreadState)) {
 	interp := wi.Value()
 	if interp == nil {
 		return
 	}
-	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action})
+	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action, nativeAction: native})
 	interp.fin.releases.Add(-1)
 }
 
@@ -740,9 +745,9 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 }
 
 // native reports whether the finalizer of q runs no Python code: a release
-// of a handle, a socket, or a file object of C all the way down.
+// of a handle that says so, a socket, or a file object of C all the way down.
 func (q *finQueued) native() bool {
-	return q.unwound == nil && (q.action != nil || nativeFinalizer(q.o))
+	return q.unwound == nil && (q.action != nil && q.nativeAction || q.o != nil && nativeFinalizer(q.o))
 }
 
 // finalizerCall is a finalizer that a thread runs: its object (nil for a

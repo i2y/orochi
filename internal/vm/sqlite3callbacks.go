@@ -828,6 +828,7 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
+	self.state.aggregates.Store(true) // orochi: sqliteOnCollect
 	id := sqliteRegisterCallbackContext(unpacked[2], self.state, db)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
@@ -879,6 +880,7 @@ func sqliteConnectionCreateWindowFunction(ts *ThreadState, selfV Value, cls *Typ
 		rc = sqlite3.Xsqlite3_create_window_function(tls, db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
 			0, 0, 0, 0, 0, 0)
 	} else {
+		self.state.aggregates.Store(true) // orochi: sqliteOnCollect
 		id := sqliteRegisterCallbackContext(unpacked[2], self.state, db)
 		rc = sqlite3.Xsqlite3_create_window_function(tls, db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
 			id, sqliteStepPtr, sqliteFinalPtr, sqliteValuePtr, sqliteInversePtr, sqliteDestructorPtr)

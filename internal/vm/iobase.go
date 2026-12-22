@@ -346,7 +346,8 @@ func iobase_finalize(ts *ThreadState, self Value) {
 		}
 		res = PyObject_CallMethodNoArgs(ts, self, _Py_ID.close.value())
 		if res.IsNULL() {
-			PyErr_FormatUnraisable(ts, "Exception ignored "+
+			// orochi: finalizerUnraisable (finalize_messages.go).
+			finalizerUnraisable(ts, "Exception ignored "+
 				"while finalizing file %R", self)
 		}
 	}

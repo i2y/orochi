@@ -234,7 +234,7 @@ func sqliteAdoptStatement(self *sqliteCursor, statement *sqliteStatement) {
 func sqliteCursorKeepStatement(ts *ThreadState, self *sqliteCursor) {
 	if self.rel == nil {
 		self.rel = &sqliteCursorRelease{token: self.ownerToken, addr: uintptr(unsafe.Pointer(self))}
-		sqliteOnCollect(ts, valueOf(self), 0, sqliteCursorCollected, self.rel)
+		sqliteOnCollect(ts, valueOf(self), 0, self.connection.state.aggregates, sqliteCursorCollected, self.rel)
 	}
 	self.rel.stmt = self.statement.sqliteStmtState
 	if !self.rel.listed {

@@ -177,6 +177,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 	"weak"
 
@@ -200,6 +201,10 @@ const (
 // sqliteState is the state of the _sqlite3 module (orochi: one per
 // interpreter).
 type sqliteState struct {
+	// aggregates is set once the program has made an aggregate or a window
+	// function (sqliteOnCollect). It is apart, as cleanups refer to it.
+	aggregates *atomic.Bool
+
 	Warning           Value
 	Error             Value
 	InterfaceError    Value
@@ -253,6 +258,7 @@ func sqlite_get_state(ts *ThreadState) *sqliteState {
 	}
 
 	state := &sqliteState{
+		aggregates:          new(atomic.Bool),
 		BlobType:            &sqliteBlobType,
 		ConnectionType:      &sqliteConnectionType,
 		CursorType:          &sqliteCursorType,
@@ -401,12 +407,15 @@ func sqliteLoadPtr(p uintptr) uintptr { return libc.AtomicLoadNUintptr(p, 0) }
 // in the tp_dealloc of obj's type, the release of a SQLite handle. arg must
 // not refer to obj. Of the objects found together those with a lower rank go
 // first: a statement that still reads the database would make the commit of a
-// Blob fail.
-func sqliteOnCollect[T any](ts *ThreadState, obj Value, rank uint8, release func(ts *ThreadState, arg T), arg T) {
+// Blob fail. aggregates is the flag of the state for a release that ends a
+// statement, and nil for others: a window function that has rows left gets a call
+// of its finalize method then, which is Python code.
+func sqliteOnCollect[T any](ts *ThreadState, obj Value, rank uint8, aggregates *atomic.Bool, release func(ts *ThreadState, arg T), arg T) {
 	wi := interpreterWeakPointer(ts.interp)
 	finalizerReleaseRegistered(ts)
 	runtime.AddCleanup(obj.O, func(arg T) {
-		finalizerEnqueueAction(wi, rank, func(ts *ThreadState) { release(ts, arg) })
+		native := aggregates == nil || !aggregates.Load()
+		finalizerEnqueueAction(wi, rank, native, func(ts *ThreadState) { release(ts, arg) })
 	}, arg)
 }
 
