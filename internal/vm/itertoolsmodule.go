@@ -3730,8 +3730,14 @@ func count_next(ts *ThreadState, op Value) Value {
 		}
 		return count_nextlong(ts, lz)
 	}
-	if lz.cnt&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
-		return NULL
+	if lz.cnt&1023 == 0 {
+		if _PyIter_CheckBounds(ts, 1024) != 0 {
+			return NULL
+		}
+		// Another thread may have counted during the check.
+		if lz.cnt == maxSsize {
+			return count_nextlong(ts, lz)
+		}
 	}
 	r := PyLong_FromSsize_t(lz.cnt)
 	lz.cnt++
@@ -3834,8 +3840,14 @@ func repeat_next(ts *ThreadState, op Value) Value {
 		if _PyIter_CheckBounds(ts, 1) != 0 {
 			return NULL
 		}
-	} else if cnt&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
-		return NULL
+	} else if cnt&1023 == 0 {
+		if _PyIter_CheckBounds(ts, 1024) != 0 {
+			return NULL
+		}
+		// Another thread may have taken elements during the check.
+		if cnt = ro.cnt; cnt == 0 {
+			return NULL
+		}
 	}
 	if cnt > 0 {
 		cnt--

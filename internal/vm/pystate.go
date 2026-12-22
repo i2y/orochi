@@ -429,6 +429,9 @@ type ThreadState struct {
 	// RecursionError.
 	cRecursionRemaining int
 
+	// insistsOnGIL is set by PyThreadState_InsistOnGIL. Only the thread uses it.
+	insistsOnGIL bool
+
 	// visitsLook makes the visits of the items of containers look whether to
 	// raise the interrupt of the cancelled Run or MemoryError
 	// (_Py_CheckVisit). The end of the Run's context, that of its grace and
