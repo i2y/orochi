@@ -1,6 +1,8 @@
 package vm
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -59,5 +61,41 @@ except RecursionError:
 		}
 	case <-time.After(60 * time.Second):
 		t.Fatal("cross-interpreter put of a deeply nested tuple did not return in 60s (hang)")
+	}
+}
+
+// TestInterpQueuesPutEndsWithRun checks that the conversion of a nested tuple
+// for another interpreter, in which no Python code runs, ends with the budget
+// of the Run: that of a tuple around a lock, which fails again at each level
+// with a pickle and a repr of all levels below, and that of tuples that hold
+// the same tuple twice, which has 2**20 items for 20 tuples. The budgets are
+// spent at the levels on the way back from the lock, and among the items.
+func TestInterpQueuesPutEndsWithRun(t *testing.T) {
+	for _, tt := range []struct {
+		name, setup string
+		steps       int64
+	}{
+		{"unpicklable", `
+x = _thread.allocate_lock()
+for _ in range(2000): x = (x,)
+`, 2500},
+		{"shared items", `
+x = ()
+for _ in range(20): x = (x, x)
+`, 2500},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			main, _ := newSubinterpRun(t)
+			PyThreadState_WatchContext(main, context.Background(), time.Second)
+			if e := subinterpExec(main, "import _interpqueues as Q, _thread\nq = Q.create(0)\n"+tt.setup); e != "" {
+				t.Fatalf("the setup raised %q", e)
+			}
+			if !PyThreadState_SetMaxSteps(main, tt.steps, errors.New("budget")) {
+				t.Fatal("PyThreadState_SetMaxSteps refused the budget")
+			}
+			if got := subinterpExec(main, "Q.put(q, x)"); got != "KeyboardInterrupt" {
+				t.Errorf("put ended with %q, not with the interrupt of the budget", got)
+			}
+		})
 	}
 }

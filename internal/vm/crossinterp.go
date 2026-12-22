@@ -329,6 +329,11 @@ func _PyXIData_Clear(ts *ThreadState, interp *Interpreter, xidata *_PyXIData_t) 
 /* getting cross-interpreter data */
 
 func _set_xid_lookup_failure(ts *ThreadState, obj Value, msg cstring, cause Value) {
+	// orochi: a nested tuple comes here once for each level, with a repr that
+	// takes time for all levels below, so the bounds of the Run are checked.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return
+	}
 	if !msg.isNULL() {
 		set_notshareableerror(ts, cause, false, msg.s)
 	} else if obj.IsNULL() {
@@ -377,6 +382,13 @@ func _check_xidata(ts *ThreadState, xidata *_PyXIData_t) int {
 
 func _get_xidata(ts *ThreadState, obj Value, fallback xidata_fallback_t, xidata *_PyXIData_t) int {
 	interp := ts.interp
+
+	// orochi: a tuple of tuples that share their items has far more items
+	// than objects, and no Python code runs between them, so the bounds of
+	// the Run are checked for each. CPython checks nothing here.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return -1
+	}
 
 	if xidata.data != nil || !xidata.obj.IsNULL() {
 		PyErr_SetString(ts, PyExc_ValueError, "xidata not cleared")
@@ -466,6 +478,12 @@ func _PyObject_GetXIData(ts *ThreadState, obj Value, fallback xidata_fallback_t,
 		if PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_RecursionError)) ||
 			PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_MemoryError)) {
 			PyErr_SetRaisedException(ts, exc)
+			return -1
+		}
+		// orochi: each level of a nested tuple that cannot be pickled tries
+		// a pickle of all levels below; none is tried after the end of the
+		// Run.
+		if _PyIter_CheckBounds(ts, 1) != 0 {
 			return -1
 		}
 		if PyFunction_Check(obj) {

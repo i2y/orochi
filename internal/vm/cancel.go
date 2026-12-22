@@ -9,9 +9,10 @@
 // handler raises it for SIGINT: at its next check of the eval breaker (a
 // backward jump, a call, a return from a builtin), in the code that checks
 // the signals while it runs long (PyErr_CheckSignals: the regular
-// expressions), in the iterators that can run without end
-// (_PyIter_CheckBounds), and in a blocking wait, which the cancellation
-// wakes as a signal does (signalmodule_eintr.go). Go code that checks
+// expressions), in the iterators that can run without end and the
+// conversion of a value for another interpreter (_PyIter_CheckBounds), and
+// in a blocking wait, which the cancellation wakes as a signal does
+// (signalmodule_eintr.go). Go code that checks
 // none of these, such as the arithmetic of big integers, runs to its end.
 // The step budget of the Run (steps.go) starts the cancellation too, when
 // it runs out: synchronously, at the check that took the last step, where
