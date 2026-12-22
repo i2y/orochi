@@ -45,7 +45,14 @@ data = a.serialize(); first(a); show("deserialize", lambda: a.deserialize(data))
 import subprocess
 a = table("e"); first(a)
 show("sqlite3 of a process", lambda: subprocess.run(["/usr/bin/true"]).returncode); show("then", lambda: insert(sqlite3.connect(P("e"), timeout=0.2)))
+a = table("f"); b = sqlite3.connect(P("f"), timeout=0.2, isolation_level=None)
+def returning(con): return con.execute("insert into t values (7), (8) returning a, a + 1").fetchall()
+first(a); show("returning", lambda: returning(b)); show("count", lambda: count(b))
+def update(con): return con.execute("update t set a = 0 where a > 6 returning a").fetchone()
+first(a); show("update returning", lambda: update(b)); show("changes", lambda: (b.total_changes, count(a)))
 live = a.execute("select a from t"); live.fetchone()
+show("returning live", lambda: returning(b)); live.close(); show("count", lambda: count(b))
+a = sqlite3.connect(P("e")); live = a.execute("select a from t"); live.fetchone()
 b = sqlite3.connect(P("e"), timeout=0.1); show("live", lambda: insert(b)); live.close(); b.rollback(); show("closed", lambda: insert(b))
 `)
 }
@@ -112,6 +119,9 @@ b = sqlite3.connect(P("a"), timeout=0.2)
 def value(con): return con.execute("select x from b").fetchall()
 a.blobopen("b", "x", 1).write(b"abc"); show("same", lambda: value(a)); show("other", lambda: value(b))
 a.blobopen("b", "x", 1).write(b"xyz"); show("other first", lambda: value(b))
+def both():
+    c = a.execute("select x from b, (select 1 union select 2)"); c.fetchone(); a.blobopen("b", "x", 1).write(b"new")
+both(); show("with a cursor", lambda: value(b))
 a.blobopen("b", "x", 1).write(b"end"); a.close(); show("closed", lambda: value(b))
 `)
 }
@@ -152,6 +162,7 @@ calls = [
     lambda a: a.create_function("f", 0, lambda: 2),
     lambda a: a.execute("vacuum"),
     lambda a: a.executemany("insert into t values (?)", [(1,), (2,)]),
+    lambda a: a.execute("insert into t values (1) returning a"),
 ]
 with tempfile.TemporaryDirectory() as d:
     for i, call in enumerate(calls):
@@ -169,7 +180,7 @@ with tempfile.TemporaryDirectory() as d:
         else: print(i, "done")
 `)
 	want := ""
-	for _, n := range []string{"0", "1", "2", "3", "4"} {
+	for _, n := range []string{"0", "1", "2", "3", "4", "5"} {
 		want += n + " Cannot operate on a closed database.\n"
 	}
 	if status != 0 || errOut != "" || out != want {

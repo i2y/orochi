@@ -1433,7 +1433,7 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 	}
 
 	sb := ts.interp.sandbox
-	settled := false // orochi: dropped_files.go
+	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
 again:
 	_save := PyEval_SaveThread(ts)
 	if path.nullC() {
@@ -1465,7 +1465,7 @@ again:
 		return path_error(ts, path)
 	}
 
-	if !settled && settleFile(ts, &st, nil) {
+	if !settled && (settleFile(ts, &st, nil) || written != ts.interp.fin.written) {
 		// orochi: the program dropped a file object with data for the file.
 		settled = true
 		goto again
@@ -3475,6 +3475,7 @@ func os_fstat_impl(ts *ThreadState, module Value, fd int) Value {
 	}
 	defer sandboxFdDone(ts, fd)
 
+	written := ts.interp.fin.written // orochi: dropped_files.go
 	for {
 		_save := PyEval_SaveThread(ts)
 		res = posix_result(ts, unix.Fstat(fd, &st)) // FSTAT
@@ -3493,7 +3494,7 @@ func os_fstat_impl(ts *ThreadState, module Value, fd int) Value {
 		return NULL
 	}
 
-	if settleFile(ts, &st, nil) { // orochi: dropped_files.go
+	if settleFile(ts, &st, nil) || written != ts.interp.fin.written { // orochi: dropped_files.go
 		if err := unix.Fstat(fd, &st); err != nil {
 			ts.errno = posix_errno(err)
 			return posix_error(ts)
@@ -3988,7 +3989,7 @@ func DirEntry_fetch_stat(ts *ThreadState, module Value, self *DirEntry, follow_s
 		return NULL
 	}
 	path := PyBytes_AS_STRING(ub)
-	settled := false // orochi: dropped_files.go
+	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
 again:
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: a Read entry (sandbox.go). An entry of scandir(fd) is
@@ -4034,7 +4035,7 @@ again:
 		return NULL
 	}
 
-	if !settled && settleFile(ts, &st, nil) {
+	if !settled && (settleFile(ts, &st, nil) || written != ts.interp.fin.written) {
 		// orochi: the program dropped a file object with data for the file.
 		settled = true
 		goto again

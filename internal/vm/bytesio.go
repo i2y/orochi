@@ -67,9 +67,9 @@ type bytesio struct {
 	// orochi: bufShared stands in for the reference count of buf (see
 	// SHARED_BUF).
 	bufShared bool
-	// orochi: holderSeq is the number of the newest object that was looked
-	// at for a reference to the BytesIO (dropped_files.go).
-	holderSeq uint64
+	// orochi: holders is what the search for dropped objects over the
+	// BytesIO remembers (dropped.go).
+	holders holderMark
 }
 
 func bytesio_CAST(op Value) *bytesio { return cast[bytesio](op.O) }
@@ -569,6 +569,7 @@ func _io_BytesIO_tell(ts *ThreadState, self Value) Value {
 }
 
 func _io_BytesIO_tell_impl(ts *ThreadState, self *bytesio) Value {
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -882,6 +883,7 @@ skip_optional:
 }
 
 func _io_BytesIO_truncate_impl(ts *ThreadState, self *bytesio, size Value) Value {
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -932,6 +934,7 @@ func bytesio_iternext_lock_held(ts *ThreadState, op Value) Value {
 }
 
 func bytesio_iternext(ts *ThreadState, op Value) Value {
+	settleBytesIO(ts, bytesio_CAST(op)) // orochi: dropped_files.go
 	return bytesio_iternext_lock_held(ts, op)
 }
 
@@ -1038,6 +1041,7 @@ func _io_BytesIO_write(ts *ThreadState, self Value, b Value) Value {
 }
 
 func _io_BytesIO_write_impl(ts *ThreadState, self *bytesio, b Value) Value {
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	n := write_bytes_lock_held(ts, self, b)
 	if n >= 0 {
 		return PyLong_FromSsize_t(n)
@@ -1065,6 +1069,7 @@ func _io_BytesIO_writelines(ts *ThreadState, self Value, lines Value) Value {
 func _io_BytesIO_writelines_impl(ts *ThreadState, self *bytesio, lines Value) Value {
 	var it, item Value
 
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -1105,6 +1110,7 @@ func _io_BytesIO_close(ts *ThreadState, self Value) Value {
 }
 
 func _io_BytesIO_close_impl(ts *ThreadState, self *bytesio) Value {
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_exports(ts, self) != 0 {
 		return NULL
 	}
@@ -1295,7 +1301,7 @@ func _io_BytesIO___init___impl(ts *ThreadState, self *bytesio, initvalue Value) 
 	/* In case, __init__ is called multiple times. */
 	self.stringSize = 0
 	self.pos = 0
-	self.holderSeq = ts.interp.fin.lastHolder // orochi: dropped_files.go
+	self.holders = holderMark{seq: ts.interp.fin.lastHolder} // orochi: dropped.go
 
 	if atomic.LoadInt64(&self.exports) > 0 {
 		// orochi: as check_exports.

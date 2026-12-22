@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -386,5 +387,54 @@ a, b = A(1), A(2)
 	want := "[('start', 1), ('end', 1), ('start', 2), ('end', 2)]"
 	if got := reprOf(t, g.ts, g.get("log")); got != want {
 		t.Errorf("log %s, want %s", got, want)
+	}
+}
+
+// TestFinalizerActionRank: of the releases that wait together those with a
+// lower rank run first, whatever the order in which Go queued them, and after
+// the finalizers.
+func TestFinalizerActionRank(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+class A:
+    def __del__(self): log.append("finalizer")
+log, a = [], A()
+`); err != "" {
+		t.Fatal(err)
+	}
+	wi := interpreterWeakPointer(g.ts.interp)
+	var log []string
+	for _, rank := range []uint8{1, 0, 1, 0} {
+		finalizerEnqueueAction(wi, rank, func(ts *ThreadState) {
+			log = append(log, fmt.Sprint(rank, reprOf(t, ts, g.get("log"))))
+		})
+	}
+	finalizerEnqueue(wi, g.get("a").O, 1)
+	runPendingFinalizers(g.ts)
+	if got, want := strings.Join(log, " "), "0['finalizer'] 0['finalizer'] 1['finalizer'] 1['finalizer']"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+// TestFinalizerWaitsForBufferedLock: a finalizer that Go queues while a thread
+// has the lock of a buffered file does not run before the thread gives it
+// back, as it may be that of the file object over the buffer.
+func TestFinalizerWaitsForBufferedLock(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+class A:
+    def __del__(self): log.append("finalizer")
+log, a = [], A()
+`); err != "" {
+		t.Fatal(err)
+	}
+	finalizerEnqueue(interpreterWeakPointer(g.ts.interp), g.get("a").O, 1)
+	g.ts.rawFile++
+	if n := PyErr_CheckSignals(g.ts); n != 0 || reprOf(t, g.ts, g.get("log")) != "[]" {
+		t.Errorf("with the lock: %d, log %s", n, reprOf(t, g.ts, g.get("log")))
+	}
+	g.ts.rawFile--
+	if n := PyErr_CheckSignals(g.ts); n != 0 || reprOf(t, g.ts, g.get("log")) != "['finalizer']" {
+		t.Errorf("without the lock: %d, log %s", n, reprOf(t, g.ts, g.get("log")))
 	}
 }

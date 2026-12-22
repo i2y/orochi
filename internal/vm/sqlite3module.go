@@ -388,12 +388,14 @@ func sqliteLoadPtr(p uintptr) uintptr { return libc.AtomicLoadNUintptr(p, 0) }
 // sqliteOnCollect makes release(ts, arg) run with the GIL on a thread of
 // ts's interpreter after Go's collector finds obj unreachable: what C does
 // in the tp_dealloc of obj's type, the release of a SQLite handle. arg must
-// not refer to obj.
-func sqliteOnCollect[T any](ts *ThreadState, obj Value, release func(ts *ThreadState, arg T), arg T) {
+// not refer to obj. Of the objects found together those with a lower rank go
+// first: a statement that still reads the database would make the commit of a
+// Blob fail.
+func sqliteOnCollect[T any](ts *ThreadState, obj Value, rank uint8, release func(ts *ThreadState, arg T), arg T) {
 	wi := interpreterWeakPointer(ts.interp)
 	finalizerReleaseRegistered(ts)
 	runtime.AddCleanup(obj.O, func(arg T) {
-		finalizerEnqueueAction(wi, func(ts *ThreadState) { release(ts, arg) })
+		finalizerEnqueueAction(wi, rank, func(ts *ThreadState) { release(ts, arg) })
 	}, arg)
 }
 

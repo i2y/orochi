@@ -182,6 +182,7 @@ func _io_FileIO_close(ts *ThreadState, self Value, cls *TypeObject, args []Value
 func _io_FileIO_close_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value {
 	var res Value
 	var rc int
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	state := get_io_state_by_cls(ts, cls)
 	res = PyObject_CallMethodOneArg(ts, typeValue(state.PyRawIOBase_Type),
 		_Py_ID.close.value(), valueOf(self))
@@ -730,6 +731,7 @@ func _io_FileIO_readinto_impl(ts *ThreadState, self *fileio, cls *TypeObject, bu
 	var n int
 	var err int
 
+	settleRead(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -742,7 +744,6 @@ func _io_FileIO_readinto_impl(ts *ThreadState, self *fileio, cls *TypeObject, bu
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
-	settleRead(ts, self) // orochi: dropped_files.go
 	n = _Py_read_ex(ts, self.fd, buffer.Buf[:buffer.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno
@@ -804,6 +805,7 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 	var n int
 	var bufsize uint
 
+	settleRead(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -812,7 +814,6 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 	}
 	defer sandboxFdDone(ts, self.fd)
 
-	settleRead(ts, self) // orochi: dropped_files.go
 	if self.statAtopen != nil && int64(self.statAtopen.Size) < int64(_PY_READ_MAX) {
 		end = Py_off_t(self.statAtopen.Size)
 	} else {
@@ -959,6 +960,9 @@ skip_optional_posonly:
 func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size int) Value {
 	var n int
 
+	if size >= 0 {
+		settleRead(ts, self) // orochi: dropped_files.go
+	}
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -988,7 +992,6 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
-	settleRead(ts, self) // orochi: dropped_files.go
 	n = _Py_read_ex(ts, self.fd, bytes, self.regular())
 	if n == -1 {
 		/* copy errno because Py_DECREF() can indirectly modify it */
@@ -1053,6 +1056,7 @@ func _io_FileIO_write_impl(ts *ThreadState, self *fileio, cls *TypeObject, b *Py
 	var n int
 	var err int
 
+	settleWrite(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1065,7 +1069,6 @@ func _io_FileIO_write_impl(ts *ThreadState, self *fileio, cls *TypeObject, b *Py
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
-	settleWrite(ts, self) // orochi: dropped_files.go
 	n = _Py_write_ex(ts, self.fd, b.Buf[:b.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno
@@ -1170,6 +1173,7 @@ skip_optional:
 }
 
 func _io_FileIO_seek_impl(ts *ThreadState, self *fileio, pos Value, whence int) Value {
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1190,6 +1194,7 @@ func _io_FileIO_tell(ts *ThreadState, self Value) Value {
 }
 
 func _io_FileIO_tell_impl(ts *ThreadState, self *fileio) Value {
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1237,6 +1242,7 @@ func _io_FileIO_truncate_impl(ts *ThreadState, self *fileio, cls *TypeObject, po
 	var ret int
 	var fd int
 
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	fd = self.fd
 	if fd < 0 {
 		return err_closed(ts)

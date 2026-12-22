@@ -482,7 +482,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	obj.connection = self
 	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, stmts: self.stmts}
 	obj.offset = 0
-	sqliteOnCollect(ts, v, sqliteCloseBlob, obj.sqliteBlobHandle)
+	sqliteOnCollect(ts, v, 1, sqliteCloseBlob, obj.sqliteBlobHandle)
 	// orochi: sqlite3dropped.go.
 	self.state.blobs.add(ts, self.state, sqliteHandle{obj: weak.Make(v.O), blob: obj.sqliteBlobHandle})
 	weakref := PyWeakref_NewRef(ts, v, NULL)

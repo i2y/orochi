@@ -166,21 +166,28 @@ type finQueued struct {
 // finalizerState is the state of the finalizers of an interpreter
 // (interp.fin).
 type finalizerState struct {
-	// mu guards queue and running: the finalizers of Go's runtime append
-	// to queue from their goroutine.
+	// mu guards queue, batch and running: the finalizers of Go's runtime
+	// append to queue from their goroutine.
 	mu sync.Mutex
 	// queue holds the objects whose Go finalizers have run, which wait for
-	// a thread of the interpreter to call their tp_finalize.
-	queue []finQueued
-	// running is set while a thread calls the finalizers of the queue. A
-	// nested runPendingFinalizers, reached when a finalizer's own frame
-	// checks the eval breaker, returns instead of running the next
-	// finalizers inside the first one.
+	// a thread of the interpreter to call their tp_finalize. batch is what
+	// is left of the queue that a thread has begun to run, in its order.
+	queue, batch []finQueued
+	// running is set while a thread calls the finalizers of the queue
+	// (runPendingFinalizers). A nested runPendingFinalizers, reached when a
+	// finalizer's own frame checks the eval breaker, returns instead of
+	// running the next finalizers inside the first one, and so does one of
+	// another thread. Only a thread that needs a finalizer done
+	// (collectDropped) takes objects of the batch then.
 	running bool
-	// nqueued is len(queue), which a thread that takes the GIL reads.
+	// nqueued is the length of queue and batch, which a thread that takes
+	// the GIL reads.
 	nqueued atomic.Int32
 
 	// The rest is guarded by the GIL.
+
+	// active is the number of finalizers that the threads run now.
+	active int
 
 	// droppedState is what the search for dropped objects keeps
 	// (dropped.go).
@@ -464,12 +471,13 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 // statements, cursors and blobs of _sqlite3). gc.collect() runs the actions
 // of the objects it finds, as it runs their finalizers. The cleanup that
 // calls it was counted by finalizerReleaseRegistered when it was registered.
-func finalizerEnqueueAction(wi weak.Pointer[Interpreter], action func(ts *ThreadState)) {
+// Those with a lower rank run first.
+func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, action func(ts *ThreadState)) {
 	interp := wi.Value()
 	if interp == nil {
 		return
 	}
-	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64, action: action})
+	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action})
 	interp.fin.releases.Add(-1)
 }
 
@@ -483,7 +491,7 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 	fs.mu.Lock()
 	first := len(fs.queue) == 0
 	fs.queue = append(fs.queue, q)
-	fs.nqueued.Store(int32(len(fs.queue)))
+	fs.nqueued.Add(1)
 	fs.mu.Unlock()
 	if first {
 		HEAD_LOCK(interp)
@@ -503,41 +511,106 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 func runPendingFinalizers(ts *ThreadState) int {
 	fs := &ts.interp.fin
 	fs.mu.Lock()
-	if fs.running || len(fs.queue) == 0 {
+	if fs.running || len(fs.queue)+len(fs.batch) == 0 {
 		fs.mu.Unlock()
 		return 0
 	}
 	fs.running = true
 	fs.mu.Unlock()
-	// orochi: their steps are counted apart (steps.go).
-	steps_enter_collector(ts)
 	defer func() {
-		steps_leave_collector(ts)
 		fs.mu.Lock()
 		fs.running = false
 		fs.mu.Unlock()
 	}()
+	return fs.runQueue(ts)
+}
+
+// runQueue calls the finalizers of the queue, one after the other, until
+// none is left. A thread that needs one done meanwhile takes from the same
+// batch.
+func (fs *finalizerState) runQueue(ts *ThreadState) int {
 	n := 0
 	for {
 		fs.mu.Lock()
-		batch := fs.queue
-		fs.queue = nil
-		fs.nqueued.Store(0)
-		fs.mu.Unlock()
-		if len(batch) == 0 {
+		if len(fs.batch) == 0 {
+			// The oldest object first.
+			fs.batch, fs.queue = fs.queue, nil
+			slices.SortStableFunc(fs.batch, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
+		}
+		if len(fs.batch) == 0 {
+			fs.batch = nil
+			fs.mu.Unlock()
 			return n
 		}
-		// The oldest object first.
-		slices.SortStableFunc(batch, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
-		for i, q := range batch {
-			batch[i] = finQueued{}
-			if q.action != nil {
-				q.action(ts)
+		q := fs.batch[0]
+		fs.batch[0] = finQueued{}
+		fs.batch = fs.batch[1:]
+		fs.nqueued.Add(-1)
+		fs.mu.Unlock()
+		q.run(ts)
+		n++
+	}
+}
+
+// runQueueNative is runQueue for the objects whose finalizers run no Python
+// code (finQueued.native). The others stay queued.
+func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
+	var found []finQueued
+	fs.mu.Lock()
+	for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
+		left := (*list)[:0]
+		for _, q := range *list {
+			if q.native() {
+				found = append(found, q)
 			} else {
-				finalizeObject(ts, Value{O: q.o})
+				left = append(left, q)
 			}
-			n++
 		}
+		clear((*list)[len(left):])
+		*list = left
+	}
+	fs.nqueued.Add(-int32(len(found)))
+	fs.mu.Unlock()
+	slices.SortStableFunc(found, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
+	for i, q := range found {
+		found[i] = finQueued{}
+		q.run(ts)
+	}
+	return len(found)
+}
+
+// native reports whether the finalizer of q runs no Python code: a release
+// of a handle, a socket, or a file object of C all the way down.
+func (q *finQueued) native() bool {
+	return q.action != nil || nativeFinalizer(q.o)
+}
+
+// finalizerCall is a finalizer that a thread runs: its object (nil for a
+// release) and the finalizer that it runs in.
+type finalizerCall struct {
+	o     *Object
+	outer *finalizerCall
+}
+
+// run calls the finalizer of q.
+func (q *finQueued) run(ts *ThreadState) {
+	fs := &ts.interp.fin
+	// orochi: their steps are counted apart (steps.go).
+	steps_enter_collector(ts)
+	call := finalizerCall{o: q.o, outer: ts.finalizing}
+	ts.finalizing = &call
+	fs.active++
+	ts.finalizers++
+	defer func() {
+		ts.finalizing = call.outer
+		ts.finalizers--
+		fs.active--
+		steps_leave_collector(ts)
+	}()
+	if q.action != nil {
+		q.action(ts)
+	} else {
+		finalizeObject(ts, Value{O: q.o})
 	}
 }
 

@@ -2,7 +2,10 @@
 
 package vm
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // droppedPrelude starts the programs of this file: P(name) is a path in a
 // directory of their own, and show prints what a function returns or raises.
@@ -232,4 +235,148 @@ show("shared", shared); show("then", locked)
 live = open(P("lock"), "w"); fcntl.flock(live, fcntl.LOCK_EX)
 show("live", lambda: locked(fcntl.LOCK_NB)); fcntl.flock(live, fcntl.LOCK_UN); show("unlocked", locked)
 `)
+}
+
+// TestDroppedWrapperOrder checks that a GzipFile or a ZipFile that the program
+// dropped has written its last data to the file below it before the program
+// uses that file in any other way.
+func TestDroppedWrapperOrder(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import gzip, io, zipfile
+def gz(f, x=b"abc"): gzip.GzipFile(fileobj=f, mode="wb", mtime=0).write(x)
+def files(use):
+    out = []
+    for f in io.BytesIO(), open(P("a"), "w+b"), open(P("b"), "w+b", 0):
+        gz(f); r = use(f)
+        if type(f) is io.BytesIO: data = f.getvalue()
+        else:
+            f.close()
+            with open(f.name, "rb") as f: data = f.read()
+        out.append((r, len(data), data[-4:]))
+    return out
+def then(*calls): return lambda f: [getattr(f, name)(*args) for name, *args in calls][-1]
+show("write", lambda: files(then(("write", b"tail"))))
+show("writelines", lambda: files(then(("writelines", [b"tail"]))))
+show("tell", lambda: files(then(("tell",))))
+show("truncate", lambda: files(then(("truncate", 5))))
+show("next", lambda: files(lambda f: (f.seek(0), len(next(f)))))
+show("end", lambda: files(then(("seek", 0, 2))))
+def flushed():
+    f = open(P("c"), "wb"); gz(f); f.flush(); r = os.path.getsize(P("c")); f.close(); return r
+show("flush", flushed)
+def twice(f):
+    gz(f, b"def"); f.seek(0); return gzip.decompress(f.read())
+show("twice", lambda: [r[0] for r in files(twice)])
+def archive(f):
+    zipfile.ZipFile(f, "w").writestr("a", "b"); return f.write(b"tail")
+show("zip", lambda: files(archive))
+`)
+}
+
+// TestDroppedWriterThreads is TestDroppedWriterReadBack in several threads: a
+// file that one drops may be the one that another closes.
+func TestDroppedWriterThreads(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import threading
+bad = []
+def work(n):
+    for i in range(20):
+        p = P(str(n)); open(p, "w").write("x" * (100 + i))
+        if os.path.getsize(p) != 100 + i: bad.append((n, i, "size"))
+        open(p, "w").write("y" * 50)
+        with open(p) as f:
+            if f.read() != "y" * 50: bad.append((n, i, "read"))
+done = False
+def allocate():
+    while not done: [[] for _ in range(10000)]
+other = threading.Thread(target=allocate); other.start()
+threads = [threading.Thread(target=work, args=(n,)) for n in range(8)]
+for t in threads: t.start()
+for t in threads: t.join()
+done = True; other.join(); print(bad)
+`)
+}
+
+// TestDroppedFinalizerLock checks that a finalizer that a read runs does not
+// run with the lock of the file that is read: another thread may wait for that
+// lock and have what the finalizer waits for.
+func TestDroppedFinalizerLock(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import threading
+lock, ready = threading.Lock(), threading.Event()
+class Writer:
+    def __init__(self): self.f = open(P("a"), "a"); self.f.write("data")
+    def __del__(self):
+        print("finalizer has the lock", lock.acquire(timeout=20)); self.f.write(" end"); self.f.close(); lock.release()
+open(P("a"), "w").close(); f = open(P("a"), "rb")
+def other():
+    with lock:
+        ready.set(); threading.Event().wait(0.3); f.peek(1)
+t = threading.Thread(target=other); t.start(); ready.wait()
+def write(): Writer()
+write(); show("read", f.read); t.join()
+`)
+}
+
+// TestDroppedFinalizerClosesFile checks that a read raises the error for a
+// closed file when the finalizer of a dropped object has closed it.
+func TestDroppedFinalizerClosesFile(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+class Closes:
+    def __init__(self, f): self.f, self.w = f, open(P("a"), "a"); self.w.write("x")
+    def __del__(self): self.w.close(); self.f.close()
+def read(call, **k):
+    open(P("a"), "w").close(); f = open(P("a"), "rb", **k); Closes(f)
+    try: return call(f)
+    except ValueError as e: return str(e)
+for k in {}, {"buffering": 0}:
+    show("read", lambda: read(lambda f: f.read(), **k)); show("read some", lambda: read(lambda f: f.read(3), **k))
+    show("readinto", lambda: read(lambda f: f.readinto(bytearray(3)), **k))
+`)
+}
+
+// TestDroppedInFinalizer checks that a finalizer, too, sees in a file what it
+// has written through a file object that it dropped.
+func TestDroppedInFinalizer(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import gc
+class Saves:
+    def __del__(self):
+        open(P("a"), "w").write("saved"); show("size", lambda: os.path.getsize(P("a"))); show("read", lambda: read("a"))
+def drop(): Saves()
+drop(); gc.collect()
+`)
+}
+
+// TestDroppedWriterWithoutCollection checks that a program sees what it has
+// written through a file object that it dropped also when no collection may
+// start, as they would take too much time.
+func TestDroppedWriterWithoutCollection(t *testing.T) {
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	fs.flushes = collectBudget{left: -time.Hour, at: time.Now()}
+	before := fs.collections
+	if err := g.run(g.ts, droppedPrelude+`
+out = []
+def check(x): out.append(x)
+open(P("a"), "w").write("hello"); check(os.path.getsize(P("a")))
+with open(P("a"), "ab") as f: f.write(b" more")
+check(read("a"))
+open(P("b"), "w").write("x" * 9000); check(len(read("b")))
+f = open(P("c"), "w+b"); f.write(b"random"); del f; check(read("c"))
+class Log:
+    def __init__(self): self.f = open(P("d"), "w"); self.f.write("one ")
+log = Log(); check(len(read("d")) in (0, 4)); log.f.write("two"); log.f.close(); check(read("d"))
+import gc; gc.collect(); check([read(n) for n in "ac"])
+shutil.rmtree(D)
+`); err != "" {
+		t.Fatal(err)
+	}
+	want := "[5, b'hello more', 9000, b'random', True, b'one two', [b'hello more', b'random']]"
+	if got := reprOf(t, g.ts, g.get("out")); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if fs.collections != before {
+		t.Errorf("%d collections, want none", fs.collections-before)
+	}
 }

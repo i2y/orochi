@@ -226,7 +226,7 @@ func sqliteAdoptStatement(self *sqliteCursor, statement *sqliteStatement) {
 func sqliteCursorKeepStatement(ts *ThreadState, self *sqliteCursor) {
 	if self.rel == nil {
 		self.rel = &sqliteCursorRelease{token: self.ownerToken}
-		sqliteOnCollect(ts, valueOf(self), sqliteCursorCollected, self.rel)
+		sqliteOnCollect(ts, valueOf(self), 0, sqliteCursorCollected, self.rel)
 	}
 	self.rel.stmt = self.statement.sqliteStmtState
 	if !self.rel.listed {
@@ -785,10 +785,15 @@ func sqliteConvertText(ts *ThreadState, self *sqliteCursor, text string, colname
 //   - an error of the last step (a "database is locked" of the commit in
 //     autocommit mode, an interrupt) is raised by execute(), not by a fetch.
 //
+// The last step commits in autocommit mode, for which a dropped object may
+// have the lock (sqlite3dropped.go). SQLite has undone the statement then, and
+// it runs again from its start.
+//
 // It returns -1 with an exception set.
 func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
 	tls := sqliteThreadTLS(ts)
-	db, st := self.connection.db, self.statement.st
+	con, s := self.connection, self.statement.sqliteStmtState
+	db, st := con.db, s.st
 	pending := &sqlitePendingRows{isDML: self.statement.isDML != 0}
 	ncols := sqlite3.Xsqlite3_data_count(tls, st)
 	converters := make([]bool, ncols)
@@ -796,30 +801,64 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
 		converters[i] = !Is(sqliteColumnConverter(self, i), Py_None)
 		pending.names = append(pending.names, sqliteGoString(sqlite3.Xsqlite3_column_name(tls, st, int32(i))))
 	}
-	var chunk []byte
-	rc := int32(sqlite3.SQLITE_ROW)
-	for rc == sqlite3.SQLITE_ROW {
-		if len(chunk) >= sqlitePendingChunk {
-			pending.chunks = append(pending.chunks, chunk)
-			chunk = make([]byte, 0, len(chunk)+len(chunk)/8)
+	again, noMemory := false, false
+	// Without the GIL.
+	run := func(tls *libc.TLS) int32 {
+		var chunk []byte
+		rc := int32(sqlite3.SQLITE_ROW)
+		if again {
+			pending.chunks, pending.left = nil, 0
+			rc = sqlite3.Xsqlite3_step(tls, st)
 		}
-		for i := range ncols {
-			if chunk = sqliteAppendColumn(tls, db, st, i, converters[i], chunk); chunk == nil {
-				PyErr_NoMemory(ts)
-				return -1
+		again = true
+		for rc == sqlite3.SQLITE_ROW {
+			if len(chunk) >= sqlitePendingChunk {
+				pending.chunks = append(pending.chunks, chunk)
+				chunk = make([]byte, 0, len(chunk)+len(chunk)/8)
 			}
+			for i := range ncols {
+				if chunk = sqliteAppendColumn(tls, db, st, i, converters[i], chunk); chunk == nil {
+					noMemory = true
+					return sqlite3.SQLITE_NOMEM
+				}
+			}
+			pending.left++
+			rc = sqlite3.Xsqlite3_step(tls, st)
 		}
-		pending.left++
-		rc = sqliteStmtStep(ts, self.connection.db, self.statement.sqliteStmtState)
+		if rc != sqlite3.SQLITE_DONE {
+			// It returns the same error.
+			return sqlite3.Xsqlite3_reset(tls, st)
+		}
+		pending.chunks = append(pending.chunks, chunk)
+		return rc
 	}
-	if rc != sqlite3.SQLITE_DONE {
-		if PyErr_Occurred(ts) != nil {
-			sqlitePrintOrClearCallbackError(ts, self.connection.state)
-		}
-		sqliteSetErrorFromDB(ts, self.connection.state, tls, db)
+	var rc int32
+	s.stepping++
+	if pending.isDML && sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
+		rc = sqliteRetry(ts, con, sqlite3.Xsqlite3_sql(tls, st), run)
+	} else {
+		call := sqliteBlock(ts, db)
+		save := PyEval_SaveThread(ts)
+		rc = run(tls)
+		call.end()
+		PyEval_RestoreThread(save)
+	}
+	s.stepping--
+	if noMemory {
+		PyErr_NoMemory(ts)
 		return -1
 	}
-	pending.chunks = append(pending.chunks, chunk)
+	if rc != sqlite3.SQLITE_DONE {
+		if con.db != db {
+			// A finalizer has closed the connection, with an exception set.
+			return -1
+		}
+		if PyErr_Occurred(ts) != nil {
+			sqlitePrintOrClearCallbackError(ts, con.state)
+		}
+		sqliteSetErrorFromDB(ts, con.state, tls, db)
+		return -1
+	}
 	pending.changes = int64(sqlite3.Xsqlite3_changes(tls, db))
 	self.pending = pending
 	return 0
@@ -1120,12 +1159,18 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		if PyErr_Occurred(ts) != nil {
 			return retErr()
 		}
+		db := self.connection.db
 		rc := sqliteStmtFirstStep(ts, self.connection, self.statement.sqliteStmtState)
 		if rc != sqlite3.SQLITE_DONE && rc != sqlite3.SQLITE_ROW {
+			if self.connection.db != db {
+				// orochi: a finalizer has closed the connection, with an
+				// exception set (sqliteRetry).
+				return retErr()
+			}
 			if PyErr_Occurred(ts) != nil {
 				sqlitePrintOrClearCallbackError(ts, state)
 			}
-			sqliteSetErrorFromDB(ts, state, tls, self.connection.db)
+			sqliteSetErrorFromDB(ts, state, tls, db)
 			return retErr()
 		}
 		if sqliteBuildRowCastMap(ts, self) != 0 {

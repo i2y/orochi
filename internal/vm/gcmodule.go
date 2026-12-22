@@ -502,9 +502,15 @@ var shutdownGoCollections atomic.Int64
 // to a later collection. (orochi's.)
 func collectGoGarbage() {
 	// runtime.GC returns once the collection has swept the heap, when the
-	// cleanups and finalizers of the unreachable objects are queued; one
-	// counts as executed once it has run.
+	// cleanups and finalizers of the unreachable objects are queued.
 	runtime.GC()
+	waitGoFinalizers(time.Second)
+}
+
+// waitGoFinalizers waits until Go has run the cleanups and finalizers that a
+// collection has queued, but no longer than limit, and reports whether it has.
+// One counts as executed once it has run.
+func waitGoFinalizers(limit time.Duration) bool {
 	samples := []metrics.Sample{
 		{Name: "/gc/cleanups/queued:cleanups"},
 		{Name: "/gc/cleanups/executed:cleanups"},
@@ -515,11 +521,11 @@ func collectGoGarbage() {
 	var queued [2]uint64
 	for i := range queued {
 		if samples[2*i].Value.Kind() != metrics.KindUint64 {
-			return
+			return true
 		}
 		queued[i] = samples[2*i].Value.Uint64()
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(limit)
 	for {
 		pending := false
 		for i := range queued {
@@ -529,7 +535,7 @@ func collectGoGarbage() {
 			}
 		}
 		if !pending || !time.Now().Before(deadline) {
-			return
+			return !pending
 		}
 		time.Sleep(50 * time.Microsecond)
 		metrics.Read(samples)
@@ -704,9 +710,10 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 // callback's RESUME; PyErr_CheckSignals calls this before the handlers),
 // and a handler's exception, a KeyboardInterrupt, would end the callback,
 // reported as unraisable (handle_callback), and not reach the code that
-// the signal interrupted, as it does in CPython.
+// the signal interrupted, as it does in CPython. It stays scheduled too while
+// the thread has the lock of a buffered file (dropped.go).
 func _Py_RunGC(tstate *ThreadState) {
-	if signalHandlersPending(tstate) {
+	if signalHandlersPending(tstate) || tstate.rawFile > 0 {
 		_Py_ScheduleGC(tstate)
 		return
 	}

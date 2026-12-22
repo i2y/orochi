@@ -62,8 +62,8 @@ type sqliteHandles []sqliteHandle
 func (l *sqliteHandles) add(ts *ThreadState, state *sqliteState, h sqliteHandle) {
 	if ts.interp.fin.settleLocks == nil {
 		ts.interp.fin.settleLocks = func(ts *ThreadState) {
-			state.cursors.settle(ts, nil)
-			state.blobs.settle(ts, nil)
+			state.cursors.settle(ts, collectLookup, nil)
+			state.blobs.settle(ts, collectLookup, nil)
 		}
 	}
 	if h.cursor != nil {
@@ -72,10 +72,10 @@ func (l *sqliteHandles) add(ts *ThreadState, state *sqliteState, h sqliteHandle)
 	*l = append(*l, h)
 }
 
-// mayBeDropped reports whether there is an object with a lock that the
-// program may have dropped, of those of the connection with the statements
-// set, or of all when set is nil.
-func (l *sqliteHandles) mayBeDropped(ts *ThreadState, set *sqliteStmtSet) bool {
+// state says whether there is an object with a lock that the program may have
+// dropped, of those of the connection with the statements set, or of all when
+// set is nil.
+func (l *sqliteHandles) state(ts *ThreadState, set *sqliteStmtSet) dropState {
 	for i := len(*l) - 1; i >= 0; i-- {
 		h := &(*l)[i]
 		if !h.holds() {
@@ -91,18 +91,25 @@ func (l *sqliteHandles) mayBeDropped(ts *ThreadState, set *sqliteStmtSet) bool {
 		if set != nil && h.set() != set {
 			continue
 		}
-		if o := h.obj.Value(); o == nil || !framesHold(ts, o) {
-			return true
+		if o := h.obj.Value(); o == nil {
+			return dropGone
+		} else if !framesHold(ts, o) {
+			return dropMaybe
 		}
 	}
-	return false
+	return dropNone
+}
+
+// mayBeDropped reports whether state finds an object.
+func (l *sqliteHandles) mayBeDropped(ts *ThreadState, set *sqliteStmtSet) bool {
+	return l.state(ts, set) != dropNone
 }
 
 // settle releases the locks of what the program dropped, of the objects that
-// mayBeDropped looks at.
-func (l *sqliteHandles) settle(ts *ThreadState, set *sqliteStmtSet) {
+// state looks at.
+func (l *sqliteHandles) settle(ts *ThreadState, how collectHow, set *sqliteStmtSet) {
 	if l.mayBeDropped(ts, set) {
-		collectDropped(ts, func() bool { return !l.mayBeDropped(ts, set) })
+		collectDropped(ts, how, func() dropState { return l.state(ts, set) })
 	}
 }
 
@@ -124,8 +131,8 @@ func sqliteSettleConnection(ts *ThreadState, self *sqliteConnection) bool {
 		return true
 	}
 	db := self.db
-	self.state.cursors.settle(ts, self.stmts)
-	self.state.blobs.settle(ts, self.stmts)
+	self.state.cursors.settle(ts, collectFailure, self.stmts)
+	self.state.blobs.settle(ts, collectFailure, self.stmts)
 	return sqliteStillOpen(ts, self, db)
 }
 
@@ -173,8 +180,8 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, sql uintptr, call func
 		return rc
 	}
 
-	self.state.cursors.settle(ts, nil)
-	self.state.blobs.settle(ts, nil)
+	self.state.cursors.settle(ts, collectFailure, nil)
+	self.state.blobs.settle(ts, collectFailure, nil)
 	if !sqliteStillOpen(ts, self, db) {
 		return sqlite3.SQLITE_MISUSE
 	}
@@ -208,7 +215,7 @@ func sqliteIsLockError(tls *libc.TLS, db uintptr, rc int32) bool {
 func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	db := self.db
 	if len(self.state.blobs) > 0 {
-		self.state.blobs.settle(ts, nil)
+		self.state.blobs.settle(ts, collectLookup, nil)
 		if !sqliteStillOpen(ts, self, db) {
 			return false
 		}
@@ -222,7 +229,7 @@ func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 		return true
 	}
 	if sqliteSnapshotIsOld(tls, db) {
-		self.state.cursors.settle(ts, self.stmts)
+		self.state.cursors.settle(ts, collectLookup, self.stmts)
 	}
 	return sqliteStillOpen(ts, self, db)
 }

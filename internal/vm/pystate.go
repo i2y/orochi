@@ -520,6 +520,14 @@ type ThreadState struct {
 	stepsCollector  int
 	stepsErr        error
 
+	// finalizers is the number of finalizers of the queue that the thread
+	// runs, one inside the other, and finalizing the innermost. rawFile is
+	// above zero while the thread has the lock of a buffered file and calls
+	// its FileIO (dropped.go).
+	finalizers int
+	finalizing *finalizerCall
+	rawFile    int
+
 	// sandboxPins are the descriptors that the AF_UNIX address of a
 	// socket call names while it runs, in a sandbox (sandbox_unix.go's
 	// UnixAddr): the call's caller closes them (sandboxUnpin).
