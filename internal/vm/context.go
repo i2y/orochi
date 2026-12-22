@@ -587,6 +587,9 @@ func context_tp_iter(ts *ThreadState, op Value) Value {
 }
 
 func context_tp_richcompare(ts *ThreadState, v, w Value, op int) Value {
+	if _Py_CheckVisit(ts) != 0 {
+		return NULL
+	}
 	if !PyContext_CheckExact(v) || !PyContext_CheckExact(w) ||
 		(op != Py_EQ && op != Py_NE) {
 		return Py_NotImplemented

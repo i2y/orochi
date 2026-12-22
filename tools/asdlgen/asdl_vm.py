@@ -36,7 +36,7 @@ orochi: how the output differs from Python-ast.c:
   - C names that are Go keywords (the fields type and func) take an
     underscore at the end.
   - The recursion checks of obj2ast_* and ast2obj_*
-    (_Py_EnterRecursiveCall, Py_EnterRecursiveCall) are orochi's, which
+    (_Py_EnterRecursiveVisit, _Py_EnterRecursiveCall) are orochi's, which
     count the nested calls (ceval.go), where CPython 3.14 compares the
     stack pointer with the C stack's limit: how deep a tree may be differs,
     and the message of the RecursionError is "maximum recursion depth
@@ -383,7 +383,7 @@ class Obj2ModVisitor(PickleVisitor):
 
     @contextmanager
     def recursive_call(self, node, level):
-        self.emit('if _Py_EnterRecursiveCall(ts, " while traversing \'%s\' node") != 0 {' % node, level, reflow=False)
+        self.emit('if _Py_EnterRecursiveVisit(ts, " while traversing \'%s\' node") != 0 {' % node, level, reflow=False)
         self.emit('goto failed', level + 1)
         self.emit('}', level)
         yield

@@ -8373,7 +8373,7 @@ func obj2ast_mod(ts *ThreadState, state *ast_state, obj Value, out *ast.ModTy) i
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Module' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Module' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -8408,7 +8408,7 @@ func obj2ast_mod(ts *ThreadState, state *ast_state, obj Value, out *ast.ModTy) i
 			for i = 0; i < len; i++ {
 				var val ast.TypeIgnoreTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Module' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Module' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_type_ignore(ts, state, tmp2, &val)
@@ -8457,7 +8457,7 @@ func obj2ast_mod(ts *ThreadState, state *ast_state, obj Value, out *ast.ModTy) i
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Interactive' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Interactive' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -8495,7 +8495,7 @@ func obj2ast_mod(ts *ThreadState, state *ast_state, obj Value, out *ast.ModTy) i
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Expression' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Expression' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &body)
@@ -8539,7 +8539,7 @@ func obj2ast_mod(ts *ThreadState, state *ast_state, obj Value, out *ast.ModTy) i
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionType' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionType' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -8563,7 +8563,7 @@ func obj2ast_mod(ts *ThreadState, state *ast_state, obj Value, out *ast.ModTy) i
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionType' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionType' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &returns)
@@ -8607,7 +8607,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'stmt' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'stmt' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -8625,7 +8625,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'stmt' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'stmt' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -8643,7 +8643,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 		end_lineno = lineno
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'stmt' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'stmt' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -8661,7 +8661,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 		end_col_offset = col_offset
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'stmt' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'stmt' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -8693,7 +8693,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -8711,7 +8711,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_arguments(ts, state, tmp, &args)
@@ -8740,7 +8740,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -8775,7 +8775,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -8799,7 +8799,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			returns = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &returns)
@@ -8817,7 +8817,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			type_comment = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -8846,7 +8846,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.TypeParamTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'FunctionDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'FunctionDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_type_param(ts, state, tmp2, &val)
@@ -8890,7 +8890,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -8908,7 +8908,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_arguments(ts, state, tmp, &args)
@@ -8937,7 +8937,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -8972,7 +8972,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -8996,7 +8996,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			returns = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &returns)
@@ -9014,7 +9014,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			type_comment = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -9043,7 +9043,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.TypeParamTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFunctionDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_type_param(ts, state, tmp2, &val)
@@ -9086,7 +9086,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ClassDef' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ClassDef' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -9115,7 +9115,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ClassDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ClassDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -9150,7 +9150,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.KeywordTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ClassDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ClassDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_keyword(ts, state, tmp2, &val)
@@ -9185,7 +9185,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ClassDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ClassDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -9220,7 +9220,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ClassDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ClassDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -9255,7 +9255,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.TypeParamTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ClassDef' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ClassDef' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_type_param(ts, state, tmp2, &val)
@@ -9293,7 +9293,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			value = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Return' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Return' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -9336,7 +9336,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Delete' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Delete' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -9387,7 +9387,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Assign' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Assign' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -9411,7 +9411,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Assign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Assign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -9429,7 +9429,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			type_comment = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Assign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Assign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -9463,7 +9463,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeAlias' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeAlias' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &name)
@@ -9492,7 +9492,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.TypeParamTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'TypeAlias' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeAlias' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_type_param(ts, state, tmp2, &val)
@@ -9516,7 +9516,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeAlias' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeAlias' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -9550,7 +9550,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AugAssign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AugAssign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &target)
@@ -9568,7 +9568,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AugAssign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AugAssign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_operator(ts, state, tmp, &op)
@@ -9586,7 +9586,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AugAssign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AugAssign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -9621,7 +9621,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AnnAssign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AnnAssign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &target)
@@ -9639,7 +9639,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AnnAssign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AnnAssign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &annotation)
@@ -9657,7 +9657,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			value = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AnnAssign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AnnAssign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -9675,7 +9675,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AnnAssign' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AnnAssign' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_int(ts, state, tmp, &simple)
@@ -9711,7 +9711,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'For' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'For' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &target)
@@ -9729,7 +9729,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'For' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'For' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &iter)
@@ -9758,7 +9758,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'For' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'For' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -9793,7 +9793,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'For' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'For' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -9817,7 +9817,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			type_comment = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'For' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'For' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -9853,7 +9853,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFor' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFor' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &target)
@@ -9871,7 +9871,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFor' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFor' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &iter)
@@ -9900,7 +9900,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFor' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFor' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -9935,7 +9935,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFor' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFor' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -9959,7 +9959,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			type_comment = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncFor' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncFor' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -9993,7 +9993,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'While' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'While' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &test)
@@ -10022,7 +10022,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'While' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'While' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10057,7 +10057,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'While' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'While' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10097,7 +10097,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'If' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'If' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &test)
@@ -10126,7 +10126,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'If' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'If' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10161,7 +10161,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'If' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'If' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10212,7 +10212,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.WithitemTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'With' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'With' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_withitem(ts, state, tmp2, &val)
@@ -10247,7 +10247,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'With' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'With' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10271,7 +10271,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			type_comment = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'With' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'With' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -10316,7 +10316,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.WithitemTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncWith' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncWith' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_withitem(ts, state, tmp2, &val)
@@ -10351,7 +10351,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncWith' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncWith' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10375,7 +10375,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			type_comment = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'AsyncWith' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'AsyncWith' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -10408,7 +10408,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Match' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Match' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &subject)
@@ -10437,7 +10437,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.MatchCaseTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Match' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Match' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_match_case(ts, state, tmp2, &val)
@@ -10476,7 +10476,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			exc = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Raise' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Raise' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &exc)
@@ -10494,7 +10494,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			cause = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Raise' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Raise' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &cause)
@@ -10540,7 +10540,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Try' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Try' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10575,7 +10575,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExcepthandlerTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Try' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Try' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_excepthandler(ts, state, tmp2, &val)
@@ -10610,7 +10610,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Try' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Try' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10645,7 +10645,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Try' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Try' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10697,7 +10697,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'TryStar' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'TryStar' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10732,7 +10732,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExcepthandlerTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'TryStar' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'TryStar' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_excepthandler(ts, state, tmp2, &val)
@@ -10767,7 +10767,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'TryStar' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'TryStar' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10802,7 +10802,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'TryStar' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'TryStar' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -10841,7 +10841,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Assert' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Assert' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &test)
@@ -10859,7 +10859,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			msg = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Assert' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Assert' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &msg)
@@ -10902,7 +10902,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.AliasTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Import' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Import' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_alias(ts, state, tmp2, &val)
@@ -10942,7 +10942,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			module = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ImportFrom' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ImportFrom' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &module)
@@ -10971,7 +10971,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val ast.AliasTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ImportFrom' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ImportFrom' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_alias(ts, state, tmp2, &val)
@@ -10995,7 +10995,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			level = 0
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ImportFrom' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ImportFrom' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_int(ts, state, tmp, &level)
@@ -11038,7 +11038,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val Value
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Global' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Global' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_identifier(ts, state, tmp2, &val)
@@ -11087,7 +11087,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			for i = 0; i < len; i++ {
 				var val Value
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Nonlocal' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Nonlocal' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_identifier(ts, state, tmp2, &val)
@@ -11125,7 +11125,7 @@ func obj2ast_stmt(ts *ThreadState, state *ast_state, obj Value, out *ast.StmtTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Expr' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Expr' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -11208,7 +11208,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'expr' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'expr' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -11226,7 +11226,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'expr' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'expr' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -11244,7 +11244,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 		end_lineno = lineno
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'expr' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'expr' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -11262,7 +11262,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 		end_col_offset = col_offset
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'expr' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'expr' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -11289,7 +11289,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'BoolOp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'BoolOp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_boolop(ts, state, tmp, &op)
@@ -11318,7 +11318,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'BoolOp' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'BoolOp' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -11357,7 +11357,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'NamedExpr' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'NamedExpr' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &target)
@@ -11375,7 +11375,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'NamedExpr' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'NamedExpr' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -11409,7 +11409,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'BinOp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'BinOp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &left)
@@ -11427,7 +11427,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'BinOp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'BinOp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_operator(ts, state, tmp, &op)
@@ -11445,7 +11445,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'BinOp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'BinOp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &right)
@@ -11478,7 +11478,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'UnaryOp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'UnaryOp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_unaryop(ts, state, tmp, &op)
@@ -11496,7 +11496,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'UnaryOp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'UnaryOp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &operand)
@@ -11529,7 +11529,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Lambda' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Lambda' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_arguments(ts, state, tmp, &args)
@@ -11547,7 +11547,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Lambda' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Lambda' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &body)
@@ -11581,7 +11581,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'IfExp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'IfExp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &test)
@@ -11599,7 +11599,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'IfExp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'IfExp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &body)
@@ -11617,7 +11617,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'IfExp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'IfExp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &orelse)
@@ -11661,7 +11661,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Dict' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Dict' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -11696,7 +11696,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Dict' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Dict' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -11745,7 +11745,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Set' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Set' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -11784,7 +11784,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ListComp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ListComp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &elt)
@@ -11813,7 +11813,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ComprehensionTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ListComp' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ListComp' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_comprehension(ts, state, tmp2, &val)
@@ -11852,7 +11852,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'SetComp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'SetComp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &elt)
@@ -11881,7 +11881,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ComprehensionTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'SetComp' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'SetComp' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_comprehension(ts, state, tmp2, &val)
@@ -11921,7 +11921,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'DictComp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'DictComp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &key)
@@ -11939,7 +11939,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'DictComp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'DictComp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -11968,7 +11968,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ComprehensionTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'DictComp' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'DictComp' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_comprehension(ts, state, tmp2, &val)
@@ -12007,7 +12007,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'GeneratorExp' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'GeneratorExp' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &elt)
@@ -12036,7 +12036,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ComprehensionTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'GeneratorExp' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'GeneratorExp' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_comprehension(ts, state, tmp2, &val)
@@ -12074,7 +12074,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Await' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Await' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12106,7 +12106,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			value = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Yield' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Yield' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12138,7 +12138,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'YieldFrom' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'YieldFrom' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12172,7 +12172,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Compare' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Compare' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &left)
@@ -12201,7 +12201,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.CmpopTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Compare' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Compare' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_cmpop(ts, state, tmp2, &val)
@@ -12236,7 +12236,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Compare' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Compare' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -12276,7 +12276,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Call' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Call' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &func_)
@@ -12305,7 +12305,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Call' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Call' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -12340,7 +12340,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.KeywordTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Call' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Call' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_keyword(ts, state, tmp2, &val)
@@ -12380,7 +12380,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FormattedValue' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FormattedValue' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12398,7 +12398,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FormattedValue' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FormattedValue' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_int(ts, state, tmp, &conversion)
@@ -12416,7 +12416,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			format_spec = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'FormattedValue' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'FormattedValue' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &format_spec)
@@ -12451,7 +12451,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Interpolation' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Interpolation' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12469,7 +12469,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Interpolation' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Interpolation' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_constant(ts, state, tmp, &str)
@@ -12487,7 +12487,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Interpolation' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Interpolation' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_int(ts, state, tmp, &conversion)
@@ -12505,7 +12505,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			format_spec = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Interpolation' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Interpolation' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &format_spec)
@@ -12548,7 +12548,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'JoinedStr' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'JoinedStr' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -12597,7 +12597,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'TemplateStr' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'TemplateStr' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -12636,7 +12636,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Constant' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Constant' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_constant(ts, state, tmp, &value)
@@ -12654,7 +12654,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			kind = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Constant' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Constant' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &kind)
@@ -12688,7 +12688,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Attribute' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Attribute' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12706,7 +12706,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Attribute' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Attribute' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &attr)
@@ -12724,7 +12724,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Attribute' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Attribute' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr_context(ts, state, tmp, &ctx)
@@ -12758,7 +12758,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Subscript' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Subscript' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12776,7 +12776,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Subscript' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Subscript' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &slice)
@@ -12794,7 +12794,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Subscript' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Subscript' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr_context(ts, state, tmp, &ctx)
@@ -12827,7 +12827,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Starred' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Starred' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -12845,7 +12845,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Starred' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Starred' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr_context(ts, state, tmp, &ctx)
@@ -12878,7 +12878,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Name' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Name' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &id)
@@ -12896,7 +12896,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Name' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Name' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr_context(ts, state, tmp, &ctx)
@@ -12940,7 +12940,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'List' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'List' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -12964,7 +12964,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'List' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'List' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr_context(ts, state, tmp, &ctx)
@@ -13008,7 +13008,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'Tuple' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'Tuple' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -13032,7 +13032,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Tuple' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Tuple' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr_context(ts, state, tmp, &ctx)
@@ -13066,7 +13066,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			lower = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Slice' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Slice' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &lower)
@@ -13084,7 +13084,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			upper = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Slice' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Slice' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &upper)
@@ -13102,7 +13102,7 @@ func obj2ast_expr(ts *ThreadState, state *ast_state, obj Value, out *ast.ExprTy)
 			step = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'Slice' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'Slice' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &step)
@@ -13435,7 +13435,7 @@ func obj2ast_comprehension(ts *ThreadState, state *ast_state, obj Value, out *as
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'comprehension' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'comprehension' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_expr(ts, state, tmp, &target)
@@ -13453,7 +13453,7 @@ func obj2ast_comprehension(ts *ThreadState, state *ast_state, obj Value, out *as
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'comprehension' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'comprehension' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_expr(ts, state, tmp, &iter)
@@ -13482,7 +13482,7 @@ func obj2ast_comprehension(ts *ThreadState, state *ast_state, obj Value, out *as
 		for i = 0; i < len; i++ {
 			var val ast.ExprTy
 			tmp2 := PyList_GET_ITEM(asList(tmp), i)
-			if _Py_EnterRecursiveCall(ts, " while traversing 'comprehension' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'comprehension' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp2, &val)
@@ -13506,7 +13506,7 @@ func obj2ast_comprehension(ts *ThreadState, state *ast_state, obj Value, out *as
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'comprehension' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'comprehension' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &is_async)
@@ -13547,7 +13547,7 @@ func obj2ast_excepthandler(ts *ThreadState, state *ast_state, obj Value, out *as
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'excepthandler' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'excepthandler' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -13565,7 +13565,7 @@ func obj2ast_excepthandler(ts *ThreadState, state *ast_state, obj Value, out *as
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'excepthandler' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'excepthandler' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -13583,7 +13583,7 @@ func obj2ast_excepthandler(ts *ThreadState, state *ast_state, obj Value, out *as
 		end_lineno = lineno
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'excepthandler' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'excepthandler' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -13601,7 +13601,7 @@ func obj2ast_excepthandler(ts *ThreadState, state *ast_state, obj Value, out *as
 		end_col_offset = col_offset
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'excepthandler' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'excepthandler' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -13629,7 +13629,7 @@ func obj2ast_excepthandler(ts *ThreadState, state *ast_state, obj Value, out *as
 			type_ = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ExceptHandler' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ExceptHandler' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &type_)
@@ -13647,7 +13647,7 @@ func obj2ast_excepthandler(ts *ThreadState, state *ast_state, obj Value, out *as
 			name = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ExceptHandler' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ExceptHandler' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -13676,7 +13676,7 @@ func obj2ast_excepthandler(ts *ThreadState, state *ast_state, obj Value, out *as
 			for i = 0; i < len; i++ {
 				var val ast.StmtTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'ExceptHandler' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'ExceptHandler' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -13733,7 +13733,7 @@ func obj2ast_arguments(ts *ThreadState, state *ast_state, obj Value, out *ast.Ar
 		for i = 0; i < len; i++ {
 			var val ast.ArgTy
 			tmp2 := PyList_GET_ITEM(asList(tmp), i)
-			if _Py_EnterRecursiveCall(ts, " while traversing 'arguments' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'arguments' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_arg(ts, state, tmp2, &val)
@@ -13768,7 +13768,7 @@ func obj2ast_arguments(ts *ThreadState, state *ast_state, obj Value, out *ast.Ar
 		for i = 0; i < len; i++ {
 			var val ast.ArgTy
 			tmp2 := PyList_GET_ITEM(asList(tmp), i)
-			if _Py_EnterRecursiveCall(ts, " while traversing 'arguments' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'arguments' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_arg(ts, state, tmp2, &val)
@@ -13792,7 +13792,7 @@ func obj2ast_arguments(ts *ThreadState, state *ast_state, obj Value, out *ast.Ar
 		vararg = nil
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arguments' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arguments' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_arg(ts, state, tmp, &vararg)
@@ -13821,7 +13821,7 @@ func obj2ast_arguments(ts *ThreadState, state *ast_state, obj Value, out *ast.Ar
 		for i = 0; i < len; i++ {
 			var val ast.ArgTy
 			tmp2 := PyList_GET_ITEM(asList(tmp), i)
-			if _Py_EnterRecursiveCall(ts, " while traversing 'arguments' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'arguments' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_arg(ts, state, tmp2, &val)
@@ -13856,7 +13856,7 @@ func obj2ast_arguments(ts *ThreadState, state *ast_state, obj Value, out *ast.Ar
 		for i = 0; i < len; i++ {
 			var val ast.ExprTy
 			tmp2 := PyList_GET_ITEM(asList(tmp), i)
-			if _Py_EnterRecursiveCall(ts, " while traversing 'arguments' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'arguments' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp2, &val)
@@ -13880,7 +13880,7 @@ func obj2ast_arguments(ts *ThreadState, state *ast_state, obj Value, out *ast.Ar
 		kwarg = nil
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arguments' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arguments' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_arg(ts, state, tmp, &kwarg)
@@ -13909,7 +13909,7 @@ func obj2ast_arguments(ts *ThreadState, state *ast_state, obj Value, out *ast.Ar
 		for i = 0; i < len; i++ {
 			var val ast.ExprTy
 			tmp2 := PyList_GET_ITEM(asList(tmp), i)
-			if _Py_EnterRecursiveCall(ts, " while traversing 'arguments' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'arguments' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp2, &val)
@@ -13952,7 +13952,7 @@ func obj2ast_arg(ts *ThreadState, state *ast_state, obj Value, out *ast.ArgTy) i
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arg' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arg' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_identifier(ts, state, tmp, &arg)
@@ -13970,7 +13970,7 @@ func obj2ast_arg(ts *ThreadState, state *ast_state, obj Value, out *ast.ArgTy) i
 		annotation = nil
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arg' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arg' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_expr(ts, state, tmp, &annotation)
@@ -13988,7 +13988,7 @@ func obj2ast_arg(ts *ThreadState, state *ast_state, obj Value, out *ast.ArgTy) i
 		type_comment = NULL
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arg' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arg' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_string(ts, state, tmp, &type_comment)
@@ -14006,7 +14006,7 @@ func obj2ast_arg(ts *ThreadState, state *ast_state, obj Value, out *ast.ArgTy) i
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arg' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arg' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -14024,7 +14024,7 @@ func obj2ast_arg(ts *ThreadState, state *ast_state, obj Value, out *ast.ArgTy) i
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arg' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arg' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -14042,7 +14042,7 @@ func obj2ast_arg(ts *ThreadState, state *ast_state, obj Value, out *ast.ArgTy) i
 		end_lineno = lineno
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arg' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arg' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -14060,7 +14060,7 @@ func obj2ast_arg(ts *ThreadState, state *ast_state, obj Value, out *ast.ArgTy) i
 		end_col_offset = col_offset
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'arg' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'arg' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -14096,7 +14096,7 @@ func obj2ast_keyword(ts *ThreadState, state *ast_state, obj Value, out *ast.Keyw
 		arg = NULL
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'keyword' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'keyword' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_identifier(ts, state, tmp, &arg)
@@ -14114,7 +14114,7 @@ func obj2ast_keyword(ts *ThreadState, state *ast_state, obj Value, out *ast.Keyw
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'keyword' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'keyword' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_expr(ts, state, tmp, &value)
@@ -14132,7 +14132,7 @@ func obj2ast_keyword(ts *ThreadState, state *ast_state, obj Value, out *ast.Keyw
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'keyword' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'keyword' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -14150,7 +14150,7 @@ func obj2ast_keyword(ts *ThreadState, state *ast_state, obj Value, out *ast.Keyw
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'keyword' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'keyword' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -14168,7 +14168,7 @@ func obj2ast_keyword(ts *ThreadState, state *ast_state, obj Value, out *ast.Keyw
 		end_lineno = lineno
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'keyword' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'keyword' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -14186,7 +14186,7 @@ func obj2ast_keyword(ts *ThreadState, state *ast_state, obj Value, out *ast.Keyw
 		end_col_offset = col_offset
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'keyword' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'keyword' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -14222,7 +14222,7 @@ func obj2ast_alias(ts *ThreadState, state *ast_state, obj Value, out *ast.AliasT
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'alias' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'alias' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_identifier(ts, state, tmp, &name)
@@ -14240,7 +14240,7 @@ func obj2ast_alias(ts *ThreadState, state *ast_state, obj Value, out *ast.AliasT
 		asname = NULL
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'alias' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'alias' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_identifier(ts, state, tmp, &asname)
@@ -14258,7 +14258,7 @@ func obj2ast_alias(ts *ThreadState, state *ast_state, obj Value, out *ast.AliasT
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'alias' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'alias' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -14276,7 +14276,7 @@ func obj2ast_alias(ts *ThreadState, state *ast_state, obj Value, out *ast.AliasT
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'alias' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'alias' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -14294,7 +14294,7 @@ func obj2ast_alias(ts *ThreadState, state *ast_state, obj Value, out *ast.AliasT
 		end_lineno = lineno
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'alias' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'alias' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -14312,7 +14312,7 @@ func obj2ast_alias(ts *ThreadState, state *ast_state, obj Value, out *ast.AliasT
 		end_col_offset = col_offset
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'alias' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'alias' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -14344,7 +14344,7 @@ func obj2ast_withitem(ts *ThreadState, state *ast_state, obj Value, out *ast.Wit
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'withitem' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'withitem' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_expr(ts, state, tmp, &context_expr)
@@ -14362,7 +14362,7 @@ func obj2ast_withitem(ts *ThreadState, state *ast_state, obj Value, out *ast.Wit
 		optional_vars = nil
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'withitem' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'withitem' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_expr(ts, state, tmp, &optional_vars)
@@ -14395,7 +14395,7 @@ func obj2ast_match_case(ts *ThreadState, state *ast_state, obj Value, out *ast.M
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'match_case' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'match_case' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_pattern(ts, state, tmp, &pattern)
@@ -14413,7 +14413,7 @@ func obj2ast_match_case(ts *ThreadState, state *ast_state, obj Value, out *ast.M
 		guard = nil
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'match_case' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'match_case' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_expr(ts, state, tmp, &guard)
@@ -14442,7 +14442,7 @@ func obj2ast_match_case(ts *ThreadState, state *ast_state, obj Value, out *ast.M
 		for i = 0; i < len; i++ {
 			var val ast.StmtTy
 			tmp2 := PyList_GET_ITEM(asList(tmp), i)
-			if _Py_EnterRecursiveCall(ts, " while traversing 'match_case' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'match_case' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_stmt(ts, state, tmp2, &val)
@@ -14489,7 +14489,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'pattern' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'pattern' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -14507,7 +14507,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'pattern' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'pattern' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -14525,7 +14525,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'pattern' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'pattern' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -14543,7 +14543,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'pattern' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'pattern' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -14569,7 +14569,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'MatchValue' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchValue' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &value)
@@ -14601,7 +14601,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'MatchSingleton' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchSingleton' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_constant(ts, state, tmp, &value)
@@ -14644,7 +14644,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			for i = 0; i < len; i++ {
 				var val ast.PatternTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'MatchSequence' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchSequence' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_pattern(ts, state, tmp2, &val)
@@ -14695,7 +14695,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			for i = 0; i < len; i++ {
 				var val ast.ExprTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'MatchMapping' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchMapping' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_expr(ts, state, tmp2, &val)
@@ -14730,7 +14730,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			for i = 0; i < len; i++ {
 				var val ast.PatternTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'MatchMapping' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchMapping' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_pattern(ts, state, tmp2, &val)
@@ -14754,7 +14754,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			rest = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'MatchMapping' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchMapping' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &rest)
@@ -14789,7 +14789,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'MatchClass' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchClass' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &cls)
@@ -14818,7 +14818,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			for i = 0; i < len; i++ {
 				var val ast.PatternTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'MatchClass' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchClass' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_pattern(ts, state, tmp2, &val)
@@ -14853,7 +14853,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			for i = 0; i < len; i++ {
 				var val Value
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'MatchClass' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchClass' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_identifier(ts, state, tmp2, &val)
@@ -14888,7 +14888,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			for i = 0; i < len; i++ {
 				var val ast.PatternTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'MatchClass' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchClass' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_pattern(ts, state, tmp2, &val)
@@ -14926,7 +14926,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			name = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'MatchStar' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchStar' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -14959,7 +14959,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			pattern = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'MatchAs' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchAs' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_pattern(ts, state, tmp, &pattern)
@@ -14977,7 +14977,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			name = NULL
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'MatchAs' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchAs' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -15020,7 +15020,7 @@ func obj2ast_pattern(ts *ThreadState, state *ast_state, obj Value, out *ast.Patt
 			for i = 0; i < len; i++ {
 				var val ast.PatternTy
 				tmp2 := PyList_GET_ITEM(asList(tmp), i)
-				if _Py_EnterRecursiveCall(ts, " while traversing 'MatchOr' node") != 0 {
+				if _Py_EnterRecursiveVisit(ts, " while traversing 'MatchOr' node") != 0 {
 					goto failed
 				}
 				res = obj2ast_pattern(ts, state, tmp2, &val)
@@ -15075,7 +15075,7 @@ func obj2ast_type_ignore(ts *ThreadState, state *ast_state, obj Value, out *ast.
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeIgnore' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeIgnore' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_int(ts, state, tmp, &lineno)
@@ -15093,7 +15093,7 @@ func obj2ast_type_ignore(ts *ThreadState, state *ast_state, obj Value, out *ast.
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeIgnore' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeIgnore' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_string(ts, state, tmp, &tag)
@@ -15137,7 +15137,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'type_param' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'type_param' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &lineno)
@@ -15155,7 +15155,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'type_param' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'type_param' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &col_offset)
@@ -15173,7 +15173,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'type_param' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'type_param' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_lineno)
@@ -15191,7 +15191,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 		return -1
 	} else {
 		var res int
-		if _Py_EnterRecursiveCall(ts, " while traversing 'type_param' node") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " while traversing 'type_param' node") != 0 {
 			goto failed
 		}
 		res = obj2ast_int(ts, state, tmp, &end_col_offset)
@@ -15219,7 +15219,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeVar' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeVar' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -15237,7 +15237,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 			bound = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeVar' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeVar' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &bound)
@@ -15255,7 +15255,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 			default_value = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeVar' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeVar' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &default_value)
@@ -15288,7 +15288,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ParamSpec' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ParamSpec' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -15306,7 +15306,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 			default_value = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'ParamSpec' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'ParamSpec' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &default_value)
@@ -15339,7 +15339,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 			return -1
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeVarTuple' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeVarTuple' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_identifier(ts, state, tmp, &name)
@@ -15357,7 +15357,7 @@ func obj2ast_type_param(ts *ThreadState, state *ast_state, obj Value, out *ast.T
 			default_value = nil
 		} else {
 			var res int
-			if _Py_EnterRecursiveCall(ts, " while traversing 'TypeVarTuple' node") != 0 {
+			if _Py_EnterRecursiveVisit(ts, " while traversing 'TypeVarTuple' node") != 0 {
 				goto failed
 			}
 			res = obj2ast_expr(ts, state, tmp, &default_value)

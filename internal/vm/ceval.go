@@ -37,6 +37,32 @@ func _Py_EnterRecursiveCall(ts *ThreadState, where string) int {
 // _Py_LeaveRecursiveCall is _Py_LeaveRecursiveCallTstate.
 func _Py_LeaveRecursiveCall(ts *ThreadState) { _Py_LeaveRecursiveCallTstate(ts) }
 
+// _Py_CheckVisit is the check of the code that visits the items of containers
+// without a memo: comparisons, repr(), hash(), isinstance() with tuples, json,
+// pickle and the like, once for each container. orochi: a list that holds the
+// same list twice, and so on for a few tens of levels, or a thousand times for
+// a few levels, has more visits than a computer makes in years, and no Python
+// code runs between them. So once the Run of ts is cancelled (cancel.go) or
+// the memory in use is over the limit (memlimit.go), which sets
+// visitsLook, each visit looks whether to raise the interrupt or MemoryError,
+// and returns -1 when it does. A call of an object, which checks the eval
+// breaker when it returns, does not look: raised before the call of a lock's
+// __exit__, the interrupt would leave the lock held.
+func _Py_CheckVisit(ts *ThreadState) int {
+	if ts.visitsLook.Load() {
+		return cancel_visit(ts)
+	}
+	return 0
+}
+
+// _Py_EnterRecursiveVisit is _Py_EnterRecursiveCallTstate with _Py_CheckVisit.
+func _Py_EnterRecursiveVisit(ts *ThreadState, where string) int {
+	if _Py_CheckVisit(ts) != 0 {
+		return -1
+	}
+	return _Py_EnterRecursiveCallTstate(ts, where)
+}
+
 // _Py_CheckRecursiveCall raises RecursionError when the count of recursing
 // calls ran out, except while one is being raised.
 func _Py_CheckRecursiveCall(ts *ThreadState, where string) int {

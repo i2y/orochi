@@ -1774,6 +1774,10 @@ func update_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp [
 
 func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp []int) int {
 	for _, subclass := range subclassesOf(ts, t) {
+		// orochi: see mro_hierarchy_for_complete_type.
+		if _Py_CheckVisit(ts) != 0 {
+			return -1
+		}
 		// Avoid recursing down into unaffected classes
 		if subclass.TpDict != nil {
 			r := PyDict_Contains(ts, subclass.TpDict.value(), attrName.value())

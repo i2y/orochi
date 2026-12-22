@@ -400,6 +400,12 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   up, and it goes on in a goroutine until it ends. There are at most 64 of them for an interpreter
   and 4,096 in the process: past that, a lookup first waits until one ends, for as long as its own
   Run lasts.
+- The builtins that visit the items of nested containers stop at the next container: comparisons,
+  `repr()`, `hash()`, `isinstance()` and `issubclass()` with tuples, `json`, `pickle`, `marshal`,
+  `ExceptionGroup.split`, the compilation of an `ast` tree. A list that holds the same list twice,
+  and so on for sixty levels, takes a few kilobytes and has more items than a computer visits in a
+  year. As a call does, they go on while a handler of the interrupt runs, within its grace. They
+  take no steps of `Options.MaxSteps`: only a `ctx` that ends stops them.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
@@ -559,7 +565,8 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
 - A structure that grows by small objects is found by the collections. When one leaves the memory
   over the limit, the threads that run Python code then raise `MemoryError` at their next check (a
   loop's backward jump, a call, the iterators that can run without end, the code that checks the
-  signals), if a collection at the check still finds the memory over the limit. Threads that wait
+  signals, the visit of a nested container), if a collection at the check still finds the
+  memory over the limit. Threads that wait
   (for a lock, I/O or the GIL) are left alone, as in CPython it is the threads that allocate that
   fail. The memory passes the limit by what the program allocates while a collection runs: a few
   MiB when a list of 1,000-byte objects grows past a limit of 300 MiB, up to a third of the limit

@@ -2667,7 +2667,7 @@ func exceptiongroup_split_recursive(ts *ThreadState, exc Value,
 	for i := 0; i < numExcs; i++ {
 		e := asTuple(eg.excs).ObItem[i]
 		var recResult _exceptiongroup_split_result
-		if _Py_EnterRecursiveCall(ts, " in exceptiongroup_split_recursive") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " in exceptiongroup_split_recursive") != 0 {
 			goto done
 		}
 		if exceptiongroup_split_recursive(ts, e, matcherType, matcherValue, constructRest, &recResult) < 0 {
@@ -2783,7 +2783,7 @@ func collect_exception_group_leaf_ids(ts *ThreadState, exc, leafIDs Value) int {
 	/* recursive calls */
 	for i := 0; i < numExcs; i++ {
 		e := asTuple(eg.excs).ObItem[i]
-		if _Py_EnterRecursiveCall(ts, " in collect_exception_group_leaf_ids") != 0 {
+		if _Py_EnterRecursiveVisit(ts, " in collect_exception_group_leaf_ids") != 0 {
 			return -1
 		}
 		res := collect_exception_group_leaf_ids(ts, e, leafIDs)

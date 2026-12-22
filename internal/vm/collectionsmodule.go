@@ -1542,6 +1542,9 @@ func deque_repr(ts *ThreadState, deque Value) Value {
 
 // deque_richcompare compares the deques v and w item by item.
 func deque_richcompare(ts *ThreadState, v, w Value, op int) Value {
+	if _Py_CheckVisit(ts) != 0 {
+		return NULL
+	}
 	var it1, it2, x, y Value
 	var vs, ws int
 	var b int

@@ -265,7 +265,11 @@ func noCodeExceptionStr(ts *ThreadState, value Value) string {
 			return noCodeStrFailed
 		}
 	}
+	// The repr() of the arguments is not to raise the interrupt
+	// (cancel_visit), which has ended the other formatting.
+	ts.recursionHeadroom++
 	s := typ.TpStr(ts, value)
+	ts.recursionHeadroom--
 	if s.IsNULL() || !PyUnicode_Check(s) {
 		PyErr_Clear(ts)
 		return noCodeStrFailed

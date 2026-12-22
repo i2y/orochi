@@ -22,8 +22,9 @@
 //   - In each thread that runs Python code when a collection leaves the
 //     memory in use over the limit, at its next check (_PyMem_HandleBit:
 //     the eval breaker's, at a backward jump or a call, and those of the
-//     iterators that can run without end and of the code that checks the
-//     signals): structures that grow by small allocations. As in CPython,
+//     iterators that can run without end, of the code that checks the
+//     signals and of the visits of the items of containers,
+//     _Py_CheckVisit): structures that grow by small allocations. As in CPython,
 //     where the threads that allocate fail when the memory runs out, the
 //     threads that wait (for a lock, for I/O, for the GIL) are left alone.
 //     The memory may have been freed since the collection, as when the
@@ -179,6 +180,7 @@ func mem_cycle(interp *Interpreter) {
 	for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
 		if tstate.state.Load() == _Py_THREAD_ATTACHED {
 			_Py_set_eval_breaker_bit(tstate, _PY_MEMORY_BIT)
+			tstate.visitsLook.Store(true)
 		}
 	}
 	HEAD_UNLOCK(interp)
@@ -194,6 +196,7 @@ func _PyMem_HandleBit(ts *ThreadState) int {
 		return 0
 	}
 	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
+	ts.memoryVisits = 0
 	if _PyMem_OverLimit() {
 		PyErr_NoMemory(ts)
 		return -1

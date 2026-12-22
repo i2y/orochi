@@ -403,6 +403,17 @@ type ThreadState struct {
 	// RecursionError.
 	cRecursionRemaining int
 
+	// visitsLook makes the visits of the items of containers look whether to
+	// raise the interrupt of the cancelled Run or MemoryError
+	// (_Py_CheckVisit). The end of the Run's context, that of its grace and
+	// the memory limit set it on goroutines of their own (cancel.go,
+	// memlimit.go).
+	visitsLook atomic.Bool
+
+	// memoryVisits counts the visits since the memory limit has set
+	// _PY_MEMORY_BIT (cancel_visits). Only the thread uses it.
+	memoryVisits int
+
 	// recursionHeadroom is set while a RecursionError is being raised.
 	recursionHeadroom int
 
