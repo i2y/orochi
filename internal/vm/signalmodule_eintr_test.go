@@ -22,6 +22,9 @@ def boom(n, f):
     # began. An alarm of the timer of a counting before it can come after
     # that timer stopped, as raising begins: the handler returns for it.
     if time.monotonic() - armed[0] >= 0.1:
+        # Once more later, for an exception that is raised in the callback of
+        # a weak reference, as importlib has them, and is dropped there.
+        signal.setitimer(signal.ITIMER_REAL, 2)
         raise Alarm('alarm')
 def raising(label, f, *args, interrupt=None):
     # The alarm's handler raises while f(*args) waits.
