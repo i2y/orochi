@@ -6,8 +6,11 @@
 // objects, so the types do not carry one). gcTraverse dispatches on the
 // type instead. Types whose traversal is not translated here are scanned
 // from their Go layout (gcReflectTraverse): every Value and object
-// pointer of the instance struct is a referent, except the object header
-// and the weak-reference lists. That scan is a close approximation of the
+// pointer of the instance struct is a referent, except the object header.
+// The scan does not follow other pointers, interfaces and maps: they lead to
+// the state of the implementation, whose objects are not referents of this
+// one. gcReflectFollow has the few structs that belong to one object and
+// are entered. That scan is a close approximation of the
 // tp_traverse functions, not a field-by-field translation of them; where
 // CPython does not visit an object that cannot be part of a cycle (the
 // names of a type or of a descriptor, say), the scan can return more. The
@@ -27,16 +30,6 @@ type gcReferentScanner struct {
 	ts     *ThreadState
 	result Value
 	err    int
-
-	// seen are the non-object Go pointers reflectScan has already scanned:
-	// implementation structures may be cyclic even when the Python objects
-	// are not.
-	seen map[gcScanPointer]bool
-}
-
-type gcScanPointer struct {
-	typ reflect.Type
-	ptr uintptr
 }
 
 // visit is gcReferentScanner's visitproc.
@@ -66,7 +59,7 @@ func visitPointer[T any](s *gcReferentScanner, p *T) {
 // gcTraverse visits the direct referents of obj, as Py_TYPE(obj)'s
 // tp_traverse would.
 func gcTraverse(ts *ThreadState, obj, result Value) int {
-	s := &gcReferentScanner{ts: ts, result: result, seen: map[gcScanPointer]bool{}}
+	s := &gcReferentScanner{ts: ts, result: result}
 	gcTraverseObject(s, obj)
 	return s.err
 }
@@ -353,6 +346,20 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		self := _enumobject_CAST(obj)
 		s.visit(self.en_sit)
 		s.visit(self.en_longindex)
+	case typ == &deque_type:
+		// deque_traverse. The blocks are a linked list, of any length.
+		deque := cast[dequeobject](obj.O)
+		s.visitStaticHeapType(obj, typ)
+		index := deque.leftindex
+		for b := deque.leftblock; b != deque.rightblock; b = b.rightlink {
+			for ; index < BLOCKLEN; index++ {
+				s.visit(b.data[index])
+			}
+			index = 0
+		}
+		for ; index <= deque.rightindex; index++ {
+			s.visit(deque.rightblock.data[index])
+		}
 	case typ == &PyFrame_Type:
 		// frame_traverse, without f_overwritten_fast_locals (frame.go).
 		f := asFrame(obj)
@@ -401,11 +408,31 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 	}
 }
 
+// visitStaticHeapType visits the type of obj for the traversal of typ, a
+// heap type in C and a static one here, whose tp_traverse visits it.
+// gcTraverseObject has done so for the instance of a class derived from typ.
+func (s *gcReferentScanner) visitStaticHeapType(obj Value, typ *TypeObject) {
+	if Py_IS_TYPE(obj, typ) {
+		s.visit(typeValue(typ))
+	}
+}
+
 var (
-	gcReflectObjectType    = reflect.TypeOf(Object{})
-	gcReflectValueType     = reflect.TypeOf(Value{})
-	gcReflectWeakrefListTp = reflect.TypeOf(weakrefList{})
+	gcReflectObjectType = reflect.TypeOf(Object{})
+	gcReflectValueType  = reflect.TypeOf(Value{})
 )
+
+// gcReflectFollow are the structs, other than those of Python objects, that
+// reflectScan enters through a pointer: parts of one object, which hold
+// nothing but its referents.
+var gcReflectFollow = map[reflect.Type]bool{
+	reflect.TypeOf(ElementObjectExtra{}): true,
+	reflect.TypeOf(PyMemoTable{}):        true,
+	reflect.TypeOf(Pdata{}):              true,
+	reflect.TypeOf(mbErrorCallback{}):    true,
+	// Its state, of the connection, is not entered.
+	reflect.TypeOf(sqliteCallbackContext{}): true,
+}
 
 // gcReflectTraverse scans obj, laid out as typ's layout, for the object
 // references of its Go fields. See the file comment for the approximation.
@@ -476,17 +503,7 @@ func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 			s.visit(obj)
 			return
 		}
-		if t.Elem() == gcReflectWeakrefListTp {
-			return
-		}
-		key := gcScanPointer{typ: t, ptr: v.Pointer()}
-		if s.seen[key] {
-			return
-		}
-		s.seen[key] = true
-		s.reflectScan(v.Elem())
-	case reflect.Interface:
-		if !v.IsNil() {
+		if gcReflectFollow[t.Elem()] {
 			s.reflectScan(v.Elem())
 		}
 	case reflect.Slice, reflect.Array:
@@ -495,15 +512,6 @@ func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 		}
 		for i := 0; i < v.Len(); i++ {
 			s.reflectScan(v.Index(i))
-		}
-	case reflect.Map:
-		if v.IsNil() {
-			return
-		}
-		iter := v.MapRange()
-		for iter.Next() {
-			s.reflectScan(iter.Key())
-			s.reflectScan(iter.Value())
 		}
 	}
 }
