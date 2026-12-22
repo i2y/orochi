@@ -836,7 +836,6 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
 		return rc
 	}
 	var rc int32
-	s.stepping++
 	if con.db == db && pending.isDML && sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
 		rc = sqliteRetry(ts, con, sqlite3.Xsqlite3_sql(tls, st), run)
 	} else {
@@ -846,7 +845,6 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
 		call.end()
 		PyEval_RestoreThread(save)
 	}
-	s.stepping--
 	if noMemory {
 		PyErr_NoMemory(ts)
 		return -1
@@ -956,13 +954,11 @@ func sqliteCursorNextPending(ts *ThreadState, self *sqliteCursor) Value {
 func sqliteStmtStep(ts *ThreadState, s *sqliteStmtState) int32 {
 	tls := sqliteThreadTLS(ts)
 	st := s.st
-	s.stepping++
 	call := sqliteBlock(ts, sqlite3.Xsqlite3_db_handle(tls, st))
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_step(tls, st)
 	call.end()
 	PyEval_RestoreThread(save)
-	s.stepping--
 	return rc
 }
 
@@ -975,7 +971,6 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, s *sqliteStmtSt
 		return sqliteStmtStep(ts, s)
 	}
 	st := s.st
-	s.stepping++
 	rc := sqliteRetry(ts, con, sqlite3.Xsqlite3_sql(sqliteThreadTLS(ts), st), func(tls *libc.TLS) int32 {
 		rc := sqlite3.Xsqlite3_step(tls, st)
 		if rc != sqlite3.SQLITE_ROW && rc != sqlite3.SQLITE_DONE {
@@ -984,7 +979,6 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, s *sqliteStmtSt
 		}
 		return rc
 	})
-	s.stepping--
 	return rc
 }
 
@@ -1090,14 +1084,22 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		return retErr()
 	}
 	self.locked = 1
-	defer sqliteReleaseClosed(ts, self.connection)
+	var used *sqliteStmtState
+	defer func() {
+		if used != nil {
+			used.users--
+		}
+		sqliteReleaseClosed(ts, self.connection)
+	}()
 
 	if multiple {
 		if PyIter_Check(secondArgument) {
 			parametersIter = secondArgument
 		} else {
 			parametersIter = PyObject_GetIter(ts, secondArgument)
-			if parametersIter.IsNULL() {
+			// orochi: __iter__ can have closed the connection, for which C
+			// crashes.
+			if parametersIter.IsNULL() || !sqliteCheckConnection(ts, self.connection) {
 				return retErr()
 			}
 		}
@@ -1137,6 +1139,8 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	} else {
 		sqliteAdoptStatement(self, cached)
 	}
+	used = self.statement.sqliteStmtState
+	used.users++
 	if multiple && sqlite3.Xsqlite3_stmt_readonly(tls, self.statement.st) != 0 {
 		PyErr_SetString(ts, asType(state.ProgrammingError),
 			"executemany() can only execute DML statements.")
@@ -1368,14 +1372,19 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	if stmt == 0 || sqlite3.Xsqlite3_data_count(sqliteThreadTLS(ts), stmt) == 0 {
 		return NULL
 	}
+	used := self.statement.sqliteStmtState
+	used.users++
+	defer func() {
+		used.users--
+		sqliteReleaseClosed(ts, self.connection)
+	}()
 	self.locked = 1
 	row := sqliteFetchOneRow(ts, self)
 	self.locked = 0
 	if row.IsNULL() {
 		return NULL
 	}
-	defer sqliteReleaseClosed(ts, self.connection)
-	rc := sqliteStmtStep(ts, self.statement.sqliteStmtState)
+	rc := sqliteStmtStep(ts, used)
 	tls := sqliteThreadTLS(ts)
 	if rc == sqlite3.SQLITE_DONE {
 		if self.statement.isDML != 0 {

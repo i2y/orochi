@@ -285,8 +285,8 @@ func sqliteSnapshotIsOld(tls *libc.TLS, db uintptr) bool {
 // cursors, which the program may have dropped long ago. If one were left,
 // SQLite would keep the database open, with its locks, and with the last
 // commits of a database in WAL mode in the -wal file, where a copy of the
-// database file does not have them. A statement that a thread is stepping
-// stays.
+// database file does not have them. A statement that a call uses,
+// of another thread or the one that closes, stays.
 func sqliteConnectionRelease(ts *ThreadState, self *sqliteConnection) {
 	if self.stmts == nil {
 		return
@@ -296,12 +296,12 @@ func sqliteConnectionRelease(ts *ThreadState, self *sqliteConnection) {
 			sqliteCloseBlob(ts, h.blob)
 		}
 	}
-	self.stmts.finalize(ts, func(s *sqliteStmtState) bool { return s.stepping == 0 })
+	self.stmts.finalize(ts, func(s *sqliteStmtState) bool { return s.users == 0 })
 }
 
-// sqliteReleaseClosed is called at the end of a call that stepped a statement
-// of con. When a callback of the statement has closed con, the statement is
-// finalized now.
+// sqliteReleaseClosed is called at the end of a call that used a statement of
+// con. When a callback, an adapter or a factory has closed con meanwhile, the
+// statement is finalized now.
 func sqliteReleaseClosed(ts *ThreadState, con *sqliteConnection) {
 	if con.db == 0 {
 		sqliteConnectionRelease(ts, con)

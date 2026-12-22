@@ -1196,3 +1196,51 @@ rows 1 1 MemoryError ProgrammingError ProgrammingError -1 3 2
 		t.Errorf("got:\n%s\nwant:\n%s\nstderr: %s", got, want, errout)
 	}
 }
+
+// TestSQLiteArgumentClosesConnection checks an adapter, a sequence or an
+// iterator of parameters, and a factory, that close the connection of the call
+// that uses them. The results are those of CPython 3.14.6 with an SQLite that
+// checks its arguments, but for "iter", where C calls sqlite3_limit with NULL.
+func TestSQLiteArgumentClosesConnection(t *testing.T) {
+	got, errout, _ := runOrochi(`
+import sqlite3
+class Closes:
+    def __conform__(self, p): con.close(); return 5
+    def __len__(self): return 1
+    def __getitem__(self, i): con.close(); return 3
+    def __iter__(self): con.close(); return iter([(1,)])
+def rows(): yield (1,); con.close(); yield (2,)
+def factory(*args): con.close(); return args[-1]
+def text(sql): con.text_factory = factory; return con.execute(sql).fetchall()
+insert = 'insert into t values (?)'
+for name, f in {
+    'adapter': lambda: cur.execute(insert, (Closes(),)).rowcount,
+    'adapter many': lambda: cur.executemany(insert, [(1,), (Closes(),), (2,)]).rowcount,
+    'sequence': lambda: cur.execute(insert, Closes()).rowcount,
+    'iterator': lambda: cur.executemany(insert, rows()).rowcount,
+    'iter': lambda: cur.executemany(insert, Closes()).rowcount,
+    'iter new': lambda: cur.executemany(insert + ' ', Closes()).rowcount,
+    'text': lambda: text("select 'a' union select 'b'"),
+    'text returning': lambda: text("insert into t values ('a'), ('b') returning a"),
+}.items():
+    for live in 0, 1:
+        con = sqlite3.connect(':memory:')
+        con.execute('create table t(a)'); con.executemany(insert, [(1,), (2,)])
+        if live: other = con.execute('select a from t'); next(other); del other
+        cur = con.cursor()
+        try: result = f()
+        except Exception as e: result = type(e).__name__, str(e)
+        try: con.total_changes; result = 'open'
+        except sqlite3.ProgrammingError: pass
+        print(name, live, result)
+`)
+	closed := "('ProgrammingError', 'Cannot operate on a closed database.')"
+	want := ""
+	for _, w := range [][2]string{{"adapter", "0"}, {"adapter many", "1"}, {"sequence", "0"}, {"iterator", "1"},
+		{"iter", closed}, {"iter new", closed}, {"text", closed}, {"text returning", closed}} {
+		want += w[0] + " 0 " + w[1] + "\n" + w[0] + " 1 " + w[1] + "\n"
+	}
+	if got != want || errout != "" {
+		t.Errorf("got:\n%s\nwant:\n%s\nstderr: %s", got, want, errout)
+	}
+}

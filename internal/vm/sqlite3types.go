@@ -122,10 +122,10 @@ type sqliteStmtState struct {
 	// second cursor cannot take the same cached statement in that window,
 	// and closing the connection does not finalize it.
 	ownerToken uint64
-	// stepping counts the calls of sqlite3_step that run with the statement
-	// while the GIL is released.
-	stepping int
-	set      *sqliteStmtSet
+	// users counts the calls that use the statement: closing the connection
+	// leaves it to them.
+	users int
+	set   *sqliteStmtSet
 }
 
 // sqliteStmtSet holds the statements of one database handle that are not
