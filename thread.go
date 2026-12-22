@@ -232,30 +232,58 @@ func isSystemExitInstance(ts *vm.ThreadState, owner *Interpreter, exc vm.Value) 
 	return res != 0
 }
 
-func formatSystemExitAsCommand(ts *vm.ThreadState, exc vm.Value) string {
+// formatSystemExitAsCommand returns what the python command prints for the
+// SystemExit exc, or ok false when the interrupt of the Run stopped the
+// Python code that makes it.
+func formatSystemExitAsCommand(ts *vm.ThreadState, exc vm.Value) (text string, ok bool) {
 	code := vm.PyObject_GetAttrString(ts, exc, "code")
 	if code.IsNULL() {
 		// The command prints the exception when its code attribute cannot
 		// be read.
 		vm.PyErr_Clear(ts)
-		return captureExceptionTraceback(ts, exc)
+		return formatException(ts, exc)
 	}
 	if vm.PyLong_Check(code) || vm.Is(code, vm.Py_None) {
-		return ""
+		return "", true
 	}
 	textv := vm.PyObject_Str(ts, code)
 	if textv.IsNULL() {
 		vm.PyErr_Clear(ts)
-		return ""
+		return "", !vm.PyThreadState_CancelPending(ts)
 	}
-	text, ok := vm.PyUnicode_AsGoString(textv)
-	if !ok {
-		return ""
+	text, isStr := vm.PyUnicode_AsGoString(textv)
+	if !isStr {
+		return "", true
 	}
-	return text + "\n"
+	return text + "\n", true
 }
 
-func captureExceptionTraceback(ts *vm.ThreadState, exc vm.Value) string {
+// systemExitText is formatSystemExitAsCommand with the traceback that is
+// made without Python code when the interrupt stops it. message is
+// str(exc).
+func systemExitText(ts *vm.ThreadState, exc vm.Value, message string) string {
+	if text, ok := formatSystemExitAsCommand(ts, exc); ok {
+		return text
+	}
+	return vm.PyErr_FormatExceptionNoCode(ts, exc, message)
+}
+
+// captureExceptionTraceback returns the traceback of exc, whose str() is
+// message: formatException's, or when the interrupt of the Run of ts stops
+// the Python code that makes it, one that is made without Python code.
+func captureExceptionTraceback(ts *vm.ThreadState, exc vm.Value, message string) string {
+	if text, ok := formatException(ts, exc); ok {
+		return text
+	}
+	return vm.PyErr_FormatExceptionNoCode(ts, exc, message)
+}
+
+// formatException returns the traceback of exc, or ok false when the
+// interrupt of the Run of ts stops the Python code that makes it.
+func formatException(ts *vm.ThreadState, exc vm.Value) (text string, ok bool) {
+	if vm.PyThreadState_CancelPending(ts) {
+		return "", false
+	}
 	// The traceback module formats exactly as the command's exception
 	// printer does, but format_exception returns the lines instead of
 	// writing them to the process-wide sys.stderr.
@@ -266,52 +294,58 @@ func captureExceptionTraceback(ts *vm.ThreadState, exc vm.Value) string {
 			joined := vm.PyUnicode_Join(ts, vm.PyUnicode_FromString(""), lines)
 			if !joined.IsNULL() {
 				if text, ok := vm.PyUnicode_AsGoString(joined); ok {
-					return text
+					return text, true
 				}
 			}
 		}
 	}
 	vm.PyErr_Clear(ts)
+	if vm.PyThreadState_CancelPending(ts) {
+		return "", false
+	}
 
 	// Without the standard library, use the same C-style fallback as the
 	// command, captured in a private StringIO rather than sys.stderr.
+	text = formatExceptionFallback(ts, exc)
+	vm.PyErr_Clear(ts)
+	return text, !vm.PyThreadState_CancelPending(ts)
+}
+
+// formatExceptionFallback returns the traceback that the command prints
+// when it has no traceback module, or "".
+func formatExceptionFallback(ts *vm.ThreadState, exc vm.Value) string {
 	ioModule := vm.PyImport_ImportModule(ts, "_io")
 	if ioModule.IsNULL() {
-		vm.PyErr_Clear(ts)
 		return ""
 	}
 	stringIOType := vm.PyObject_GetAttrString(ts, ioModule, "StringIO")
 	if stringIOType.IsNULL() {
-		vm.PyErr_Clear(ts)
 		return ""
 	}
 	file := vm.PyObject_CallNoArgs(ts, stringIOType)
 	if file.IsNULL() {
-		vm.PyErr_Clear(ts)
 		return ""
 	}
 	vm.PyErr_DisplayExceptionToFile(ts, file, exc)
 	getvalue := vm.PyObject_GetAttrString(ts, file, "getvalue")
 	if getvalue.IsNULL() {
-		vm.PyErr_Clear(ts)
 		return ""
 	}
 	textv := vm.PyObject_CallNoArgs(ts, getvalue)
 	if textv.IsNULL() {
-		vm.PyErr_Clear(ts)
 		return ""
 	}
-	text, ok := vm.PyUnicode_AsGoString(textv)
-	if !ok {
-		return ""
-	}
+	text, _ := vm.PyUnicode_AsGoString(textv)
 	return text
 }
 
 // Traceback returns e's formatted traceback, formatting and caching it if
 // necessary. It must be called inside the Run whose thread owns e. It
 // returns an empty string for a nil or foreign exception, when formatting
-// fails, and for SystemExit codes the command prints nothing for.
+// fails, and for SystemExit codes the command prints nothing for. The
+// formatting runs Python code: when the end of the Run's ctx or of its step
+// budget interrupts it, the traceback is a plainer one, made without Python
+// code, and the Run formats e again when it returns it.
 func (t *Thread) Traceback(e *Exception) string {
 	t.check()
 	if e == nil || !e.Object.valid() ||
@@ -320,19 +354,29 @@ func (t *Thread) Traceback(e *Exception) string {
 		return ""
 	}
 	if !e.tracebackFormatted {
-		if isSystemExitInstance(t.ts, t.interp, e.Object.value) {
-			e.Traceback = formatSystemExitAsCommand(t.ts, e.Object.value)
+		exc := e.Object.value
+		var (
+			text string
+			ok   bool
+		)
+		if isSystemExitInstance(t.ts, t.interp, exc) {
+			text, ok = formatSystemExitAsCommand(t.ts, exc)
 		} else {
-			e.Traceback = captureExceptionTraceback(t.ts, e.Object.value)
+			text, ok = formatException(t.ts, exc)
 		}
-		e.tracebackFormatted = true
+		if !ok {
+			text = vm.PyErr_FormatExceptionNoCode(t.ts, exc, e.Message)
+		}
+		e.Traceback = text
+		e.tracebackFormatted = ok
 	}
 	return e.Traceback
 }
 
-// formatExceptionTracebacks formats every unformatted Exception in an error
-// chain. The depth bound only stops cyclic chains; ordinary chains are much
-// shorter.
+// formatExceptionTracebacks formats every unformatted Exception in the error
+// chain of a Run whose function has returned, all of them under the bounds
+// of the Run and its allowance (epilogueTime). The depth bound only stops
+// cyclic chains; ordinary chains are much shorter.
 func formatExceptionTracebacks(t *Thread, err error) {
 	formatExceptionTracebacksAt(t, err, 0)
 }
@@ -341,8 +385,13 @@ func formatExceptionTracebacksAt(t *Thread, err error, depth int) {
 	if err == nil || depth >= 128 {
 		return
 	}
-	if e, ok := err.(*Exception); ok && e != nil && !e.tracebackFormatted {
+	if e, ok := err.(*Exception); ok && e != nil && !e.tracebackFormatted &&
+		(e.Object.owner == nil || e.Object.owner == t.interp) {
+		vm.PyThreadState_StartEpilogue(t.ts, epilogueTime, epilogueSteps)
 		t.Traceback(e)
+		// Python code does not run any more for an exception whose
+		// formatting was interrupted.
+		e.tracebackFormatted = true
 	}
 	if many, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, child := range many.Unwrap() {

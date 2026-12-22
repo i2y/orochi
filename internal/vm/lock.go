@@ -187,6 +187,13 @@ const (
 	// If locking returns PY_LOCK_FAILURE, a Python exception *may* be raised.
 	// (Intended for use with _PY_LOCK_HANDLE_SIGNALS and _PY_LOCK_DETACH.)
 	_PY_LOCK_PYTHONLOCK _PyLockFlags = 8
+	// orochi: fail when the interrupt of the cancellation of the Run of the
+	// thread is raised while it waits on the lock (cancel.go), which it is
+	// then; the signals are left alone. The thread is attached.
+	_PY_LOCK_CANCEL _PyLockFlags = 1 << 8
+	// orochi: as _PY_LOCK_CANCEL, but only once the grace of the
+	// cancellation has ended.
+	_PY_LOCK_CANCEL_HARD _PyLockFlags = 1 << 9
 )
 
 // Lock a mutex with additional options. See _PyLockFlags for details.
@@ -490,6 +497,10 @@ func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _Py
 			}
 		} else if ret == Py_PARK_INTR && (flags&_PY_FAIL_IF_INTERRUPTED) != 0 {
 			return PY_LOCK_INTR
+		} else if ret == Py_PARK_INTR && (flags&(_PY_LOCK_CANCEL|_PY_LOCK_CANCEL_HARD)) != 0 {
+			if cancel_lock_wait(ts, flags) != 0 {
+				return PY_LOCK_INTR
+			}
 		} else if ret == Py_PARK_TIMEOUT {
 			return PY_LOCK_FAILURE
 		}
@@ -683,6 +694,23 @@ func _PyRecursiveMutex_Lock(ts *ThreadState, m *_PyRecursiveMutex) {
 	}
 	PyMutex_Lock(ts, &m.mutex)
 	m.thread.Store(thread)
+}
+
+// _PyRecursiveMutex_LockCancel is orochi's: it locks m for ts, as
+// _PyRecursiveMutex_Lock does, and returns 0; or -1, with m not locked and
+// the interrupt raised, when the cancellation of the Run of ts interrupts
+// the wait, as flags says (_PY_LOCK_CANCEL or _PY_LOCK_CANCEL_HARD). The
+// locks that Python code takes and may never give back are waited for so:
+// the import lock, the warnings lock and that of an RLock.
+func _PyRecursiveMutex_LockCancel(ts *ThreadState, m *_PyRecursiveMutex, flags _PyLockFlags) int {
+	if ts.cancel == nil {
+		_PyRecursiveMutex_Lock(ts, m)
+		return 0
+	}
+	if _PyRecursiveMutex_LockTimed(ts, m, -1, _PY_LOCK_DETACH|flags) != PY_LOCK_ACQUIRED {
+		return -1
+	}
+	return 0
 }
 
 // _PyRecursiveMutex_LockTimed locks m for ts, waiting at most timeout

@@ -829,7 +829,7 @@ func TestClassExecutor(t *testing.T) {
 		return obj, err
 	})
 	ctx := context.Background()
-	if err, _ := e.interp.runMain(ctx, 0, false, func(th *Thread) error {
+	if err, _ := e.interp.runMain(ctx, e.grace, 0, false, func(th *Thread) error {
 		main := th.Main()
 		fn := th.wrap(th.interp.makeHostFunction(th.ts, main.value, makePoint))
 		return th.SetAttr(main, "make_point", fn)
@@ -854,7 +854,7 @@ func TestClassExecutor(t *testing.T) {
 	if res.Value != "'e'" {
 		t.Fatalf("the value is %q", res.Value)
 	}
-	if err, _ := e.interp.runMain(ctx, 0, false, func(th *Thread) error {
+	if err, _ := e.interp.runMain(ctx, e.grace, 0, false, func(th *Thread) error {
 		for i, obj := range made {
 			if _, ok := k.point.Value(th, obj); ok {
 				return fmt.Errorf("the point of Execute %d is bound after it", i+1)

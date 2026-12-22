@@ -76,10 +76,11 @@ var errStepsExhausted = errors.New("step budget exhausted")
 // PyThreadState_SetMaxSteps sets the steps left of the Run of ts to n, and
 // err as the error of the Run when they run out; 0 removes the budget. It
 // returns false, and changes nothing, for a thread state of no Run (one
-// that a thread of Python code made), or for a negative n. Only the thread
-// of ts calls it.
+// that a thread of Python code made), for a negative n, or in the epilogue
+// of the Run (cancel.go), whose steps are fixed. Only the thread of ts
+// calls it.
 func PyThreadState_SetMaxSteps(ts *ThreadState, n int64, err error) bool {
-	if ts == nil || ts.ctx == nil || n < 0 {
+	if ts == nil || ts.ctx == nil || n < 0 || ts.cancel != nil && ts.cancel.epilogue {
 		return false
 	}
 	if n == 0 {
@@ -197,10 +198,15 @@ func _PyThreadState_HandleSteps(ts *ThreadState, n int64) int {
 // steps_run_out starts the cancellation of the Run of ts, whose budget has
 // run out, and raises its interrupt at once. A cancellation that has
 // started already, by the context or by an earlier step, is left to its
-// own bit.
+// own bit. In the epilogue of the Run, the end of the budget begins the
+// allowance (PyThreadState_StartEpilogue), whose end raises the interrupt.
 func steps_run_out(ts *ThreadState) int {
 	c := ts.cancel
 	if c == nil || c.stage.Load() != cancelNone {
+		return 0
+	}
+	if c.epilogue && c.allowSteps(ts) {
+		c.expire(ts.stepsErr)
 		return 0
 	}
 	c.start(ts.stepsErr)

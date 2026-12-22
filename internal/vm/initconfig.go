@@ -746,6 +746,11 @@ type PyConfig struct {
 	// of an embedding is a program of its own, whose Options name its paths.
 	NoPathFiles bool
 
+	// Embedded says that a Go program runs the interpreter (the public
+	// package): what is a fatal error of the command at its end, a buffered
+	// file whose lock another thread holds, is an exception.
+	Embedded int
+
 	// EmbeddedProgram is the program of a binary that orochi-compile built
 	// (AOTMain), or nil: its files, rooted at the program's root, which a
 	// second importer of the embedded standard library's kind serves at

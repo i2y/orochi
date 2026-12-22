@@ -44,6 +44,18 @@
 // that comes only to the main thread, which takes the recursive lock
 // again in its later imports.)
 //
+// The epilogue of a Run is what the Run does itself once its function has
+// returned: it formats the tracebacks of the error, which runs Python code
+// (the traceback module, the str() of the exceptions, what the program put
+// in their place), and clears the thread state, which can call callbacks
+// of weak references. The epilogue goes on under the context and the budget
+// of the Run (PyThreadState_StartEpilogue), with a fixed allowance of time
+// and steps after their end, and no handlers: when the allowance is over,
+// the interrupt is raised at every check and in every wait, as after the
+// grace. The text of an exception whose formatting is interrupted comes
+// from PyErr_FormatExceptionNoCode (traceback_nocode.go), which runs no
+// Python code.
+//
 // The cancellation belongs to the thread of the Run: when the thread runs
 // another interpreter (a thread state that _PyThreadState_Swap attaches in
 // place of the Run's, or that new_interpreter makes, once the start-up of
@@ -62,7 +74,17 @@
 // waits whose callers check the signals when they are interrupted raise
 // the interrupt again, and so the next wait is interrupted at once too,
 // while a caller that waits again when it is interrupted, as the internal
-// locks do, waits again for good, and not in a loop that spins.
+// locks do, waits again for good, and not in a loop that spins. The locks
+// that Python code can hold for ever are not waited for so: the import
+// lock, the warnings lock, those of the buffered files and the one that a
+// condition's wait takes back (_PY_LOCK_CANCEL, lock.go). Nor does a thread
+// whose cancellation started wait for the GIL for longer than
+// cancelGILWait before it asks for it, whatever sys.setswitchinterval says
+// (take_gil).
+//
+// A call that no event can wake, a statement of SQLite that runs for long
+// or the open of a FIFO that has no other end, says how the cancellation
+// ends it (cancel_block).
 
 package vm
 
@@ -84,6 +106,11 @@ const (
 	cancelSoft        // the context is done or the budget ran out, and the grace lasts
 	cancelHard        // the grace has ended
 )
+
+// cancelGILWait is the longest wait for the GIL, in microseconds, of a
+// thread whose Run can be cancelled before it looks at its cancellation
+// (take_gil).
+const cancelGILWait = 50000
 
 // ThreadCancel is the cancellation of the Run of a thread state by the
 // Run's context or by its step budget.
@@ -112,6 +139,14 @@ type ThreadCancel struct {
 	// interrupted at once (cancel_wait).
 	armed atomic.Bool
 
+	// epilogue says that the cancellation is that of the epilogue of the
+	// Run: it starts in cancelHard, when the time allowance has passed or
+	// the steps allowanceSteps have been taken after the end of the context
+	// or of the budget. allowanceSteps is 0 once they are given (allowSteps).
+	epilogue       bool
+	allowance      time.Duration
+	allowanceSteps int64
+
 	// raised says that the thread raised the interrupt (the
 	// KeyboardInterrupt of each thread state, ThreadState.cancelExc). Only
 	// the thread uses it.
@@ -123,7 +158,28 @@ type ThreadCancel struct {
 
 	// hub wakes the waits of the thread (cancel_unix.go).
 	hub cancelHub
+
+	// blocked is the innermost call of the thread that the cancellation
+	// ends in its own way (cancel_block); blockMu guards it.
+	blockMu sync.Mutex
+	blocked *cancelBlocked
 }
+
+// cancelBlocked is a call that cancel_block began.
+type cancelBlocked struct {
+	c      *ThreadCancel
+	by     cancelUnblocker
+	outer  *cancelBlocked
+	kicked bool // the cancellation interrupts the call
+}
+
+// cancelUnblocker ends a call that is under way on another thread, or makes
+// it end soon. It is called again and again until the call has returned,
+// since it may come before the call has begun to wait.
+type cancelUnblocker interface{ unblock() }
+
+// cancelUnblockInterval is the time between two calls of unblock.
+const cancelUnblockInterval = 5 * time.Millisecond
 
 // PyThreadState_WatchContext makes ctx the context of the Run of ts, which
 // PyThreadState_Context returns. When ctx can be done, it makes the
@@ -193,12 +249,87 @@ func cancel_new(ts *ThreadState) *ThreadCancel {
 	c := &ThreadCancel{ctx: ts.ctx, grace: ts.cancelGrace, ts: ts, home: home}
 	c.hub.init(ts)
 	ts.cancel = c
-	if ts.ctx.Done() != nil {
-		c.mu.Lock()
-		c.stop = context.AfterFunc(ts.ctx, c.fire)
-		c.mu.Unlock()
-	}
+	c.watch()
 	return c
+}
+
+// watch makes the end of the context start the cancellation.
+func (c *ThreadCancel) watch() {
+	if c.ctx.Done() == nil {
+		return
+	}
+	c.mu.Lock()
+	c.stop = context.AfterFunc(c.ctx, c.fire)
+	c.mu.Unlock()
+}
+
+// PyThreadState_StartEpilogue ends the cancellation of the function of the
+// Run of ts, which has returned, and makes that of the epilogue (see the
+// top of the file). The epilogue goes on under the Run's context and step
+// budget, and once the first of them has ended, or if it had ended before,
+// for allowance and for steps steps at most. It does nothing for a Run
+// without a cancellation, which has no bounds, and in the epilogue. The
+// caller has read what it needs of the function's cancellation
+// (Interrupted), and releases the new one (PyThreadState_Cancellation).
+//
+// The interrupt of the function, an exception that the caller may have to
+// format, stays as it is: the epilogue raises one of its own.
+func PyThreadState_StartEpilogue(ts *ThreadState, allowance time.Duration, steps int64) {
+	old := ts.cancel
+	if old == nil || old.epilogue {
+		return
+	}
+	started := old.stage.Load() != cancelNone
+	old.Release()
+	ts.cancelExc = NULL
+	c := &ThreadCancel{ctx: ts.ctx, ts: ts, home: old.home, budget: old.budget,
+		epilogue: true, allowance: allowance, allowanceSteps: steps}
+	c.hub.init(ts)
+	ts.cancel = c
+	if !started {
+		c.watch()
+		return
+	}
+	c.expire(old.err)
+	if !c.budget {
+		if ts.stepsErr == nil {
+			ts.stepsErr = errStepsExhausted
+		}
+		c.budget = true
+		_Py_set_eval_breaker_bit(ts, _PY_STEPS_BIT)
+	}
+	c.allowSteps(ts)
+}
+
+// allowSteps gives ts, which holds the cancellation c of an epilogue, the
+// steps of the allowance from now on. It returns false when it has done so
+// already. Only the thread of ts calls it.
+func (c *ThreadCancel) allowSteps(ts *ThreadState) bool {
+	n := c.allowanceSteps
+	if n == 0 {
+		return false
+	}
+	c.allowanceSteps = 0
+	ts.stepsLimit = steps_limit(ts.steps, n)
+	ts.stepsOtherLimit = steps_limit(ts.stepsOther, n)
+	return true
+}
+
+// PyThreadState_CancelPending reports whether the next check of ts raises
+// the interrupt of the cancellation of its Run, so that no Python code can
+// run on it.
+func PyThreadState_CancelPending(ts *ThreadState) bool {
+	c := ts.cancel
+	if c == nil {
+		return false
+	}
+	switch c.stage.Load() {
+	case cancelNone:
+		return false
+	case cancelSoft:
+		return !cancel_handling(ts, c) && !cancel_holds_import_lock(ts)
+	}
+	return true
 }
 
 // PyThreadState_Context returns the context of the Run of ts, or
@@ -210,14 +341,32 @@ func PyThreadState_Context(ts *ThreadState) context.Context {
 	return ts.ctx
 }
 
-// fire starts the cancellation: the context is done.
+// fire starts the cancellation, or in the epilogue its allowance: the
+// context is done.
 func (c *ThreadCancel) fire() {
+	if c.epilogue {
+		c.expire(c.ctx.Err())
+		return
+	}
 	c.start(c.ctx.Err())
+}
+
+// expire makes the cancellation of the epilogue start, with the error err,
+// when the time of the allowance, which begins now unless it has begun
+// already, has passed.
+func (c *ThreadCancel) expire(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.released || c.timer != nil {
+		return
+	}
+	c.timer = time.AfterFunc(c.allowance, func() { c.start(err) })
 }
 
 // start starts the cancellation, whose error is err, unless it has started
 // already: the end of the context, or the end of the step budget
-// (steps.go), whichever comes first.
+// (steps.go), whichever comes first. The epilogue has no handlers, so its
+// cancellation starts in the last stage.
 func (c *ThreadCancel) start(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -226,10 +375,15 @@ func (c *ThreadCancel) start(err error) {
 	}
 	c.err = err
 	c.armed.Store(true)
-	c.stage.Store(cancelSoft)
-	c.timer = time.AfterFunc(c.grace, c.harden)
+	if c.epilogue {
+		c.stage.Store(cancelHard)
+	} else {
+		c.stage.Store(cancelSoft)
+		c.timer = time.AfterFunc(c.grace, c.harden)
+	}
 	_Py_set_eval_breaker_bit(c.ts, _PY_CANCEL_BIT)
 	c.hub.wake()
+	c.kick()
 }
 
 // harden ends the grace.
@@ -242,10 +396,11 @@ func (c *ThreadCancel) harden() {
 	c.armed.Store(true)
 	c.stage.Store(cancelHard)
 	c.hub.wake()
+	c.kick()
 }
 
-// Release ends the cancellation of the Run, on its thread, when the Run's
-// function has returned.
+// Release ends the cancellation of the Run, on its thread, when the Run
+// ends, or its function (PyThreadState_StartEpilogue).
 func (c *ThreadCancel) Release() {
 	c.mu.Lock()
 	c.released = true
@@ -504,6 +659,75 @@ func cancel_wait(ts *ThreadState) (c *ThreadCancel, stage uint32, pre bool) {
 		}
 	}
 	return c, stage, pre
+}
+
+// cancel_lock_wait raises the interrupt in ts, whose wait for a lock with
+// flags (_PY_LOCK_CANCEL, _PY_LOCK_CANCEL_HARD) was interrupted, and returns
+// -1; or 0 when the thread goes on waiting.
+func cancel_lock_wait(ts *ThreadState, flags _PyLockFlags) int {
+	if flags&_PY_LOCK_CANCEL_HARD != 0 && (ts.cancel == nil || ts.cancel.stage.Load() != cancelHard) {
+		return 0
+	}
+	return _PyThreadState_CheckCancel(ts)
+}
+
+// cancel_block begins a call of ts that by ends once the cancellation of
+// the Run of ts interrupts it, as it interrupts a wait: at once when the
+// interrupt is pending, or when the cancellation moves on. It returns nil
+// for a Run without a cancellation. The thread calls it with the GIL held,
+// and end, also of nil, after the call; calls nest.
+func cancel_block(ts *ThreadState, by cancelUnblocker) *cancelBlocked {
+	c := ts.cancel
+	if c == nil {
+		return nil
+	}
+	stage, pending := c.stage.Load(), PyThreadState_CancelPending(ts)
+	b := &cancelBlocked{c: c, by: by}
+	c.blockMu.Lock()
+	b.outer = c.blocked
+	c.blocked = b
+	c.blockMu.Unlock()
+	if pending || cancel_moved(c, stage) {
+		c.kick()
+	}
+	return b
+}
+
+// end ends the call b, and reports whether the cancellation interrupted it.
+// No call of unblock is under way when it returns.
+func (b *cancelBlocked) end() bool {
+	if b == nil {
+		return false
+	}
+	c := b.c
+	c.blockMu.Lock()
+	c.blocked = b.outer
+	again := b.outer != nil && b.outer.kicked
+	c.blockMu.Unlock()
+	if again {
+		c.kick()
+	}
+	return b.kicked
+}
+
+// kick interrupts the call that cancel_block began, if there is one.
+func (c *ThreadCancel) kick() {
+	c.blockMu.Lock()
+	defer c.blockMu.Unlock()
+	if b := c.blocked; b != nil {
+		b.kicked = true
+		go c.unblock(b)
+	}
+}
+
+// unblock ends the call b, unless it has ended or began another one.
+func (c *ThreadCancel) unblock(b *cancelBlocked) {
+	c.blockMu.Lock()
+	defer c.blockMu.Unlock()
+	if c.blocked == b {
+		b.by.unblock()
+		time.AfterFunc(cancelUnblockInterval, func() { c.unblock(b) })
+	}
 }
 
 // cancel_moved reports whether the cancellation c, which was at stage
