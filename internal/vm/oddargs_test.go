@@ -327,3 +327,42 @@ for f in l.acquire, l.acquire_lock, r.acquire:
     t(f, False)
 `)
 }
+
+// TestOddArgsMarshalLoad checks marshal.load from objects whose read and
+// readinto methods are not those of a file.
+func TestOddArgsMarshalLoad(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import marshal, io
+class File:
+    def __init__(self, data, read=b'', n=None):
+        self.f, self.r, self.n = io.BytesIO(data), read, n
+    def read(self, n=-1):
+        print('read', n)
+        return self.r
+    def readinto(self, b):
+        print('readinto', type(b).__name__, len(b), b.readonly, b.format)
+        n = self.f.readinto(b)
+        return n if self.n is None else self.n
+data = marshal.dumps([1, 'abc', b'x' * 10, 1.5, (2, None), 2**100])
+t(marshal.load, File(data))
+t(marshal.load, File(data, 'text'))
+t(marshal.load, File(data, None))
+t(marshal.load, File(data[:-3]))
+t(marshal.load, File(b''))
+for n in 0, 2, -1, 2**70, 'a', 1.5, None, Index(1), Index('a'):
+    print(n if type(n) is not Index else 'Index')
+    t(marshal.load, File(b'N', b'', n))
+class ReadOnly:
+    def __init__(self, data): self.f = io.BytesIO(data)
+    def read(self, n): return self.f.read(n)
+t(marshal.load, ReadOnly(data))
+class Raises(File):
+    def readinto(self, b): raise KeyError(5)
+t(marshal.load, Raises(data))
+t(marshal.load, 5)
+f = io.BytesIO(data + data)
+t(marshal.load, f)
+t(marshal.load, f)
+t(marshal.load, f)
+`)
+}
