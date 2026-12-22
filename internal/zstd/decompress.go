@@ -13,7 +13,11 @@
 
 package zstd
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/i2y/orochi/internal/bigarray"
+)
 
 const (
 	MAXWINDOWSIZE_DEFAULT = 1<<WINDOWLOG_LIMIT_DEFAULT + 1
@@ -1007,7 +1011,7 @@ func (dctx *DCtx) checkOutBuffer(output *OutBuffer) ErrorCode {
 
 // growOutBuff makes outBuff large enough for what the next call of
 // decompressContinue with srcSize bytes puts at outStart.
-func (dctx *DCtx) growOutBuff(srcSize int) {
+func (dctx *DCtx) growOutBuff(srcSize int) ErrorCode {
 	dSize := 0
 	if dctx.stage == ds_decompressBlock || dctx.stage == ds_decompressLastBlock {
 		switch dctx.bType {
@@ -1021,9 +1025,13 @@ func (dctx *DCtx) growOutBuff(srcSize int) {
 	}
 	need := dctx.outStart + min(dSize, dctx.outBuffSize-dctx.outStart, dctx.blockSizeMax()) + WILDCOPY_OVERLENGTH
 	if len(dctx.outBuff) >= need {
-		return
+		return 0
 	}
-	outBuff := make([]byte, max(need, min(2*len(dctx.outBuff), dctx.outBuffSize+WILDCOPY_OVERLENGTH)))
+	size := max(need, min(2*len(dctx.outBuff), dctx.outBuffSize+WILDCOPY_OVERLENGTH))
+	if bigarray.Refused(size) {
+		return Error_memory_allocation
+	}
+	outBuff := bigarray.Make[byte](size)
 	copy(outBuff, dctx.outBuff[:dctx.outStart])
 	if sameBuffer(dctx.prefix, dctx.outBuff) {
 		dctx.prefix = outBuff
@@ -1031,6 +1039,7 @@ func (dctx *DCtx) growOutBuff(srcSize int) {
 	// orochi: an ext that is a part of the old outBuff stays there. Nothing
 	// writes to it any more.
 	dctx.outBuff = outBuff
+	return 0
 }
 
 // decompressContinueStream calls decompressContinue with the right parameters for
@@ -1041,7 +1050,9 @@ func (dctx *DCtx) decompressContinueStream(output *OutBuffer, op *int, src []byt
 		dstSize := 0
 		if !isSkipFrame {
 			dstSize = dctx.outBuffSize - dctx.outStart
-			dctx.growOutBuff(len(src))
+			if code := dctx.growOutBuff(len(src)); code != 0 {
+				return code
+			}
 		}
 		decodedSize, code := dctx.decompressContinue(dctx.outBuff, dctx.outStart, dstSize, src)
 		if code != 0 {

@@ -44,6 +44,8 @@ import (
 	"runtime/metrics"
 	"sync"
 	"sync/atomic"
+
+	"github.com/i2y/orochi/internal/bigarray"
 )
 
 // _PY_MEMORY_BIT asks a thread to raise MemoryError: a collection left the
@@ -92,7 +94,12 @@ var (
 	memCollected atomic.Uint64
 )
 
-func init() { memLimit.Store(noMemoryLimit) }
+func init() {
+	memLimit.Store(noMemoryLimit)
+	bigarray.SetLimit(func(size int) bool {
+		return size >= memLargeAlloc && memLimit.Load() != noMemoryLimit && !mem_reserve(int64(size))
+	})
+}
 
 // PyMem_SetMemoryLimit sets the memory limit of the process to limit bytes
 // and returns the previous limit. math.MaxInt64 is no limit, as at the

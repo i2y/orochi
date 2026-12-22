@@ -503,7 +503,9 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   allocations of the host and of every interpreter count against it.
 - An allocation of 32 KiB or more that would not fit raises `MemoryError` at once, after a
   collection that frees what it can: the repetition of a `str`, `bytes` or a list, a huge `int`,
-  the growth of a list, `dict`, `set` or `bytearray`, the reading of a whole file.
+  the growth of a list, `dict`, `set` or `bytearray`, the reading of a whole file. The tables and
+  windows of zstd are checked too (700 MB for a compressor of level 22): there the error is a
+  `ZstdError` ("not enough memory"), as in CPython.
 - A structure that grows by small objects is found by the collections. When one leaves the memory
   over the limit, the threads that run Python code then raise `MemoryError` at their next check (a
   loop's backward jump, a call, the iterators that can run without end, the code that checks the

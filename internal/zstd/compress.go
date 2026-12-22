@@ -13,7 +13,11 @@
 
 package zstd
 
-import "unsafe"
+import (
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/bigarray"
+)
 
 // ---- Tuning parameters ----
 
@@ -92,7 +96,7 @@ func (ws *cwksp) mark_tables_dirty() { ws.tableValidEnd = 0 }
 // newTables replaces the tables by zeroed ones of the size elements.
 func (ws *cwksp) newTables(size int) {
 	ws.tables = nil // so that a collection can free them first
-	ws.tables = make([]uint32, size)
+	ws.tables = bigarray.Make[uint32](size)
 	ws.tablesAreNew = true
 }
 
@@ -113,9 +117,31 @@ func (ws *cwksp) clear_tables() { ws.tableEnd = 0 }
 // The contents are not cleared.
 func resizeBytes(b []byte, size int) []byte {
 	if cap(b) < size || cap(b) > WORKSPACETOOLARGE_FACTOR*size+1<<16 {
-		return make([]byte, size)
+		return bigarray.Make[byte](size)
 	}
 	return b[:size]
+}
+
+// largeGrowth returns the bytes that the tables and buffers of these sizes need
+// beside those that are there.
+func (ws *cwksp) largeGrowth(tables, tags, inBuff, outBuff, ldmHash int) int {
+	size := 0
+	if len(ws.tables) < tables {
+		size += 4 * tables
+	}
+	if cap(ws.tagTable) < tags {
+		size += tags
+	}
+	if cap(ws.inBuff) < inBuff {
+		size += inBuff
+	}
+	if cap(ws.outBuff) < outBuff {
+		size += outBuff
+	}
+	if cap(ws.ldmHashTable) < ldmHash {
+		size += ldmHash * int(unsafe.Sizeof(ldmEntry{}))
+	}
+	return size
 }
 
 // tmpWorkspace is the workspace of the entropy coders and of the block
@@ -1110,7 +1136,7 @@ func reset_matchState(ms *matchState, ws *cwksp, cParams *compressionParameters,
 		// We want to generate a new salt in case we reset a Cctx, but we always want to use
 		// 0 when we reset a Cdict
 		if cap(ws.tagTable) < tagTableSize {
-			ws.tagTable = make([]uint8, tagTableSize)
+			ws.tagTable = bigarray.Make[uint8](tagTableSize)
 		}
 		ms.tagTable = ws.tagTable[:tagTableSize]
 		if forWho == resetTarget_CCtx {
@@ -1190,6 +1216,16 @@ func (zc *CCtx) resetCCtx_internal(requested *cctxParams, pledgedSrcSize uint64,
 	}
 	ws := &zc.workspace
 	ms := &zc.blockState.matchState
+	tagSpace, ldmSpace := 0, 0
+	if rowMatchFinderUsed(params.cParams.strategy, params.useRowMatchFinder) {
+		tagSpace = hSize
+	}
+	if params.ldmParams.enableLdm == ps_enable {
+		ldmSpace = 1 << params.ldmParams.hashLog
+	}
+	if bigarray.Refused(ws.largeGrowth(neededSpace, tagSpace, buffInSize, buffOutSize, ldmSpace)) {
+		return Error_memory_allocation
+	}
 	needsIndexReset := irp_continue
 	if indexTooCloseToMax(&ms.window) || dictTooBig(loadedDictSize) || !zc.initialized {
 		needsIndexReset = irp_reset
@@ -1245,7 +1281,7 @@ func (zc *CCtx) resetCCtx_internal(requested *cctxParams, pledgedSrcSize uint64,
 	if params.ldmParams.enableLdm == ps_enable {
 		ldmHSize := 1 << params.ldmParams.hashLog
 		if cap(ws.ldmHashTable) < ldmHSize {
-			ws.ldmHashTable = make([]ldmEntry, ldmHSize)
+			ws.ldmHashTable = bigarray.Make[ldmEntry](ldmHSize)
 		} else {
 			clear(ws.ldmHashTable[:ldmHSize])
 		}
@@ -3148,6 +3184,9 @@ func (cdict *CDict) init_internal(dict []byte, dictLoadMethod dictLoadMethod, di
 	// Reset the state to no dictionary
 	reset_compressedBlockState(&cdict.cBlockState)
 	hSize, chainSize, h3Size, _ := matchStateTableSizes(&params.cParams, params.useRowMatchFinder, params.enableDedicatedDictSearch, resetTarget_CDict)
+	if bigarray.Refused(4 * (hSize + chainSize + h3Size)) {
+		return Error_memory_allocation
+	}
 	cdict.workspace.newTables(hSize + chainSize + h3Size)
 	reset_matchState(&cdict.matchState, &cdict.workspace, &params.cParams, params.useRowMatchFinder, crp_makeClean, irp_reset, resetTarget_CDict)
 	// (Maybe) load the dictionary

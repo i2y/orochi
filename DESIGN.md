@@ -189,6 +189,9 @@ that programs can observe is translated from the C code of CPython 3.15.3
     collector finds it unreachable (`runtime.AddCleanup`), where C's deallocator
     frees it. The digested dictionaries of a `ZstdDict` are shared by the
     contexts that use them and are left to the collector.
+  - The tables, windows and buffers come from `internal/bigarray`, which asks
+    the memory limit first. When it refuses, the library returns
+    `ZSTD_error_memory_allocation`, as C does when `malloc` fails.
 
 ## Values and objects
 

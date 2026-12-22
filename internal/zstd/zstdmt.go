@@ -5,6 +5,8 @@ package zstd
 import (
 	"sync"
 	"unsafe"
+
+	"github.com/i2y/orochi/internal/bigarray"
 )
 
 const (
@@ -108,7 +110,10 @@ func (pool *seqPool) getSeq() rawSeqStore {
 			return rawSeqStore{seq: seq}
 		}
 	}
-	return rawSeqStore{seq: make([]rawSeq, pool.nbSeq)}
+	if bigarray.Refused(pool.nbSeq * int(unsafe.Sizeof(rawSeq{}))) {
+		return rawSeqStore{}
+	}
+	return rawSeqStore{seq: bigarray.Make[rawSeq](pool.nbSeq)}
 }
 
 func (pool *seqPool) releaseSeq(seq rawSeqStore) {
@@ -146,7 +151,7 @@ func (serial *serialState) init() {
 	serial.ldmWindowCond.L = &serial.ldmWindowMutex
 }
 
-func (serial *serialState) reset(seqPool *seqPool, params cctxParams, jobSize int, dict []byte, dictContentType dictContentType) {
+func (serial *serialState) reset(seqPool *seqPool, params cctxParams, jobSize int, dict []byte, dictContentType dictContentType) ErrorCode {
 	// Adjust parameters
 	if params.ldmParams.enableLdm == ps_enable {
 		ldm_adjustParameters(&params.ldmParams, &params.cParams)
@@ -167,7 +172,10 @@ func (serial *serialState) reset(seqPool *seqPool, params cctxParams, jobSize in
 		ls.window.init()
 		// Resize tables and output space if necessary, and zero the tables.
 		if cap(ls.hashTable) < hashSize {
-			ls.hashTable = make([]ldmEntry, hashSize)
+			if bigarray.Refused(hashSize * int(unsafe.Sizeof(ldmEntry{}))) {
+				return Error_memory_allocation
+			}
+			ls.hashTable = bigarray.Make[ldmEntry](hashSize)
 		} else {
 			ls.hashTable = ls.hashTable[:hashSize]
 			clear(ls.hashTable)
@@ -194,6 +202,7 @@ func (serial *serialState) reset(seqPool *seqPool, params cctxParams, jobSize in
 	}
 
 	serial.params = params
+	return 0
 }
 
 // genSequences does the serial part of the job jobID, when it is its turn.
@@ -305,7 +314,13 @@ func (mtctx *mtCCtx) compressJob(job *jobDescription, cctx *CCtx, rawSeqStore *r
 
 	// resources
 	dstBuff := mtctx.bufPool.getBuffer() // streaming job : doesn't provide a dstBuffer
-	job.dstBuff = dstBuff                // this value can be read in flushProduced, when it copies the whole job
+	if dstBuff == nil {
+		return 0, Error_memory_allocation
+	}
+	job.dstBuff = dstBuff // this value can be read in flushProduced, when it copies the whole job
+	if jobParams.ldmParams.enableLdm == ps_enable && rawSeqStore.seq == nil {
+		return 0, Error_memory_allocation
+	}
 
 	// Don't compute the checksum for chunks, since we compute it externally,
 	// but write it in the header.
@@ -661,6 +676,9 @@ func (mtctx *mtCCtx) initCStream_internal(dict []byte, dictContentType dictConte
 		if len(mtctx.roundBuff.buffer) < capacity {
 			mtctx.roundBuff.buffer = nil // so that a collection can free it first
 			mtctx.roundBuff.buffer = byteArrays.get(capacity)
+			if mtctx.roundBuff.buffer == nil {
+				return Error_memory_allocation
+			}
 		}
 	}
 	mtctx.roundBuff.pos = 0
@@ -686,8 +704,7 @@ func (mtctx *mtCCtx) initCStream_internal(dict []byte, dictContentType dictConte
 		}
 	}
 
-	mtctx.serial.reset(&mtctx.seqPool, params, mtctx.targetSectionSize, dict, dictContentType)
-	return 0
+	return mtctx.serial.reset(&mtctx.seqPool, params, mtctx.targetSectionSize, dict, dictContentType)
 }
 
 // writeLastEmptyBlock writes a single empty block with an end-of-frame to finish
@@ -697,6 +714,10 @@ func (mtctx *mtCCtx) writeLastEmptyBlock(job *jobDescription) {
 	job.completed = true // written here, never posted to a worker
 	job.dstBuff = mtctx.bufPool.getBuffer()
 	job.src = nil
+	if job.dstBuff == nil {
+		job.err = Error_memory_allocation
+		return
+	}
 	job.cSize, job.err = writeLastEmptyBlock(job.dstBuff)
 }
 

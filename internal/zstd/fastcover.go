@@ -18,6 +18,8 @@ package zstd
 import (
 	"math"
 	"slices"
+
+	"github.com/i2y/orochi/internal/bigarray"
 )
 
 // zdict_fastCover_params is ZDICT_fastCover_params_t of zdict.h.
@@ -452,6 +454,10 @@ func optimizeTrainFromBuffer_fastCover(dictBuffer, samples []byte, samplesSizes 
 	}
 	if len(dictBuffer) < DICTSIZE_MIN {
 		return 0, Error_dstSize_tooSmall
+	}
+	// orochi: the arrays that C allocates for each set of parameters.
+	if bigarray.Refused(10<<f + 3*len(dictBuffer)) {
+		return 0, Error_memory_allocation
 	}
 	kStepSize := max((kMaxK-kMinK)/kSteps, 1)
 	/* Initialization */

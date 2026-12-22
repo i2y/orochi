@@ -18,6 +18,8 @@ import (
 	"sync"
 	"unsafe"
 	"weak"
+
+	"github.com/i2y/orochi/internal/bigarray"
 )
 
 // cctxWorkPool has the large parts of the contexts that are not in a frame.
@@ -73,12 +75,16 @@ type byteArrayPool struct {
 
 var byteArrays = byteArrayPool{free: map[int][]weak.Pointer[byte]{}}
 
-// get returns an array of the size, which may have any contents.
+// get returns an array of the size, which may have any contents, or nil if the
+// memory limit refuses it.
 func (pool *byteArrayPool) get(size int) []byte {
 	if b := pool.take(size); b != nil {
 		return b
 	}
-	return make([]byte, size)
+	if bigarray.Refused(size) {
+		return nil
+	}
+	return bigarray.Make[byte](size)
 }
 
 func (pool *byteArrayPool) take(size int) []byte {
