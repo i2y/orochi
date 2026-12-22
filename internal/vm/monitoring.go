@@ -750,7 +750,8 @@ func callOneMonitoring(ts *ThreadState, tool, event, pc int, args []Value) int {
 		return 0
 	}
 	res := NULL
-	if Py_TYPE(callable) == &_PyLegacyBranchEventHandler_Type {
+	if (event == PY_MONITORING_EVENT_BRANCH_LEFT || event == PY_MONITORING_EVENT_BRANCH_RIGHT) &&
+		Py_TYPE(callable) == &_PyLegacyBranchEventHandler_Type {
 		res = callLegacyBranchHandler(ts, asLegacyBranchEventHandler(callable), pc, args, nil)
 	} else {
 		res = PyObject_Vectorcall(ts, callable, args, nil)
@@ -811,10 +812,12 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 const monitoringMaxArgs = 4
 
 // monitoringOffsets replaces the indices of instructions in the arguments of a
-// callback by the offsets that Python code sees (codeunits.go).
+// callback by the offsets that Python code sees (codeunits.go), for any event but
+// LINE, which has the line instead.
 func monitoringOffsets(co *PyCodeObject, event, pc int, args []Value) {
 	switch event {
-	case PY_MONITORING_EVENT_LINE:
+	case PY_MONITORING_EVENT_INSTRUCTION, PY_MONITORING_EVENT_CALL:
+		args[1] = MakeInt(int64(codeOffset(co, pc)))
 	case PY_MONITORING_EVENT_JUMP, PY_MONITORING_EVENT_BRANCH_LEFT, PY_MONITORING_EVENT_BRANCH_RIGHT:
 		dest64, _ := longValue(args[2])
 		src, dest := eventOffset(co, event, pc, int(dest64))
@@ -833,7 +836,7 @@ func monitoringCallTools(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCode
 	oldFrame := ts.whatFrame
 	ts.whatFrame = frame
 	defer func() { ts.whatFrame = oldFrame }()
-	offsets := false
+	offsets := event == PY_MONITORING_EVENT_LINE
 	for tools != 0 {
 		tool := 7
 		for tools&(1<<tool) == 0 {
