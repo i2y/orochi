@@ -73,6 +73,49 @@ def a_b(x: float) -> float:
     return x * 2.0
 `
 
+// TestDroppedLoop checks that the generator leaves a loop for which it has no
+// code to the interpreter, and generates the rest.
+func TestDroppedLoop(t *testing.T) {
+	m := genModule(t, "m", "m.py", `
+def f(n: int) -> int:
+    return n + 1
+
+
+total = 0
+for i in range(1000):
+    total += i * 3
+product = 1.5
+for i in range(1000):
+    product *= i + 0.5
+`)
+	if len(m.Report.Loops) != 2 {
+		t.Fatalf("%d loops, want 2", len(m.Report.Loops))
+	}
+	for _, l := range m.Report.Loops {
+		m.Hashes[l.Key] = sha256.Sum256([]byte("m.py"))
+	}
+	entries := func() int {
+		t.Helper()
+		src, err := Generate([]GenModule{m}, GenOptions{Package: "gen"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names := topNames(t, src); !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, "m_Sf") }) {
+			t.Fatalf("no code of f in %q", names)
+		}
+		return strings.Count(string(src), "Header:")
+	}
+	if n := entries(); n != 2 {
+		t.Fatalf("%d loops have code, want 2", n)
+	}
+	for i, l := range m.Report.Loops {
+		l.Func.Instrs[l.Back[0]].rule = nil
+		if n := entries(); n != 1-i {
+			t.Fatalf("%d loops have code after %d lost a rule", n, i+1)
+		}
+	}
+}
+
 // TestGenerateIdentifiers checks the Go names of the functions of several
 // modules: distinct for functions of the same name in two modules, for
 // module names that differ only in punctuation (a_b and a.b) and for

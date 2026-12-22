@@ -334,8 +334,10 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	}
 	var bodies bytes.Buffer
 	for _, fg := range fgs {
+		if fg == nil {
+			continue // a dropped loop
+		}
 		switch {
-		case fg == nil:
 		case fg.loop != nil:
 			fg.assembleLoop()
 		case fg.framed():
