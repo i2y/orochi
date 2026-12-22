@@ -60,7 +60,7 @@ func pymain_init(runtime *_PyRuntimeState, args *_PyArgv) (*ThreadState, PyStatu
 	PyPreConfig_InitPythonConfig(&preconfig)
 	// orochi: the command line of an orochi-compile binary is its
 	// program's, not parsed for options (AOTMain, aot_main.go).
-	if runtime.aotProgram != nil {
+	if runtime.aotProgram != nil && runtime.aotProgram.helper == mpNone {
 		preconfig.ParseArgv = 0
 	}
 
@@ -664,6 +664,11 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 
 	_PyInterpreterState_SetRunningMain(ts, interp)
 	// assert(!PyErr_Occurred());
+
+	if program := ts.interp.runtime.aotProgram; program != nil && program.helper == mpSpawn &&
+		embeddedProgramSpawnSource(ts, config) < 0 {
+		goto error
+	}
 
 	if config.RunCommand != nil {
 		*exitcode = pymain_run_command(ts, *config.RunCommand)

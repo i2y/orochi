@@ -370,6 +370,13 @@ var embeddedStdlibMethods = []PyMethodDef{
 	{MlName: "_embedded_listdir", MlMeth: methFastcall(embeddedStdlibListdir), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_cache_read", MlMeth: methFastcall(embeddedCacheRead), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_cache_write", MlMeth: methFastcall(embeddedCacheWrite), MlFlags: METH_FASTCALL},
+	{MlName: "_embedded_root_of", MlMeth: methFastcall(embeddedStdlibRootOf), MlFlags: METH_FASTCALL},
+}
+
+// embeddedStdlibRootOf is _embedded_root_of(path) of the standard library's
+// importer: None, as the library has the root _embedded_root only.
+func embeddedStdlibRootOf(ts *ThreadState, self Value, args []Value) Value {
+	return Py_None
 }
 
 // embeddedStdlibRoot returns the virtual standard-library directory.
@@ -488,6 +495,49 @@ var embeddedProgramMethods = []PyMethodDef{
 	{MlName: "_embedded_listdir", MlMeth: methFastcall(embeddedProgramListdir), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_cache_read", MlMeth: methFastcall(embeddedCacheRead), MlFlags: METH_FASTCALL},
 	{MlName: "_embedded_cache_write", MlMeth: methFastcall(embeddedCacheWrite), MlFlags: METH_FASTCALL},
+	{MlName: "_embedded_root_of", MlMeth: methFastcall(embeddedProgramRootOf), MlFlags: METH_FASTCALL},
+}
+
+// embeddedProgramRootIn returns the start of name, a path of the program's
+// root or of a file in it, that is the root, or "" when name is no such
+// path. The root may be written in another way than EmbeddedProgramRoot: a
+// binary run as ./app has the root /cwd/./app, and the processes that the
+// spawn method of multiprocessing starts from it are run as /cwd/app, get
+// the sys.path of the first and the normalized path of the entry script.
+func embeddedProgramRootIn(config *PyConfig, name string) string {
+	root := config.EmbeddedProgramRoot
+	if name == root || strings.HasPrefix(name, root+string(os.PathSeparator)) {
+		return root
+	}
+	clean := filepath.Clean(root)
+	if !strings.HasPrefix(filepath.Clean(name), clean) {
+		return ""
+	}
+	base := filepath.Base(clean)
+	for end := 0; ; {
+		i := strings.Index(name[end:], base)
+		if i < 0 {
+			return ""
+		}
+		end += i + len(base)
+		if (end == len(name) || os.IsPathSeparator(name[end])) && filepath.Clean(name[:end]) == clean {
+			return name[:end]
+		}
+	}
+}
+
+// embeddedProgramRootOf is _embedded_root_of(path) of the program's
+// importer: the program's root as path writes it, or None.
+func embeddedProgramRootOf(ts *ThreadState, self Value, args []Value) Value {
+	if len(args) != 1 || !PyUnicode_Check(args[0]) {
+		PyErr_BadArgument(ts)
+		return NULL
+	}
+	name, ok := PyUnicode_AsGoString(args[0])
+	if root := embeddedProgramRootIn(&ts.interp.config.PyConfig, name); ok && root != "" {
+		return PyUnicode_FromString(root)
+	}
+	return Py_None
 }
 
 func embeddedProgramStat(ts *ThreadState, self Value, args []Value) Value {

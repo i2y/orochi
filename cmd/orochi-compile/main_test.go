@@ -18,10 +18,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/internal/vm"
@@ -383,6 +385,9 @@ func TestBinary(t *testing.T) {
 	checkNoBuildPaths(t, app, repo, root)
 	checkProfile(t, app)
 
+	t.Run("multiprocessing", func(t *testing.T) { testMultiprocessing(t, root, src, bin) })
+	t.Run("selfstart", func(t *testing.T) { testSelfStart(t, root, src, bin) })
+
 	sep := string(os.PathSeparator)
 	// The binary run as ./app from its directory has the root
 	// <bin>/./app, as CPython makes the path of a zipapp absolute: without
@@ -460,6 +465,172 @@ func TestBinary(t *testing.T) {
 	}
 }
 
+// testMultiprocessing checks the helper processes that multiprocessing
+// starts with sys.executable, which is the binary app in bin: they run as
+// the orochi command runs them, and the tasks find the functions of the
+// program.
+func testMultiprocessing(t *testing.T, root, src, bin string) {
+	app := filepath.Join(bin, "app")
+	// A binary that runs its program for the command line of a helper
+	// process starts processes without end: the resource tracker, which
+	// ends at the end of its input, is the check that it does not.
+	driver := writeFile(t, root, "driver-tracker.py", "print('the program ran')\n")
+	command := "from multiprocessing.resource_tracker import main;main(0)"
+	if r := runChild(t, bin, app, app, []string{"-B", "-c", command}); r.stdout != "" || r.stderr != "" || r.status != "exit status 0" {
+		t.Fatalf("the resource tracker: %s\nstdout:\n%sstderr:\n%s", r.status, r.stdout, r.stderr)
+	}
+	// Any other -c is the program's own.
+	if r := runChild(t, bin, app, app, []string{driver, "-c", command}); r.stdout != "the program ran\n" {
+		t.Fatalf("a program with the argument -c: %s\nstdout:\n%sstderr:\n%s", r.status, r.stdout, r.stderr)
+	}
+	command = "import sys; from multiprocessing.forkserver import main; main(3, 4, [], sys_argv=sys.argv[1:], **{})"
+	if r := runChild(t, bin, app, app, []string{"-c", command}); r.stdout != "" || !strings.Contains(r.stderr, "needs os.fork") || r.status != "exit status 1" {
+		t.Fatalf("the fork server: %s\nstdout:\n%sstderr:\n%s", r.status, r.stdout, r.stderr)
+	}
+
+	driver = writeFile(t, root, "driver-spawn.py", spawnDriver)
+	// ./app: the spawn method normalizes the path of the entry script.
+	for _, argv0 := range []string{app, "./app"} {
+		got := runChild(t, bin, app, argv0, []string{driver})
+		want := runChild(t, src, os.Args[0], os.Args[0], []string{"main.py", driver}, asOrochi+"=1")
+		replace := func(s, dir string) string {
+			return strings.ReplaceAll(strings.ReplaceAll(s, bin+"/./app", "<root>"), dir, "<root>")
+		}
+		gotOut, wantOut := replace(got.stdout, app), replace(want.stdout, src)
+		if gotOut != wantOut || !strings.Contains(gotOut, "[0, 2, 4, 6, 8]\n") || !strings.Contains(gotOut, tracebackTail) {
+			t.Errorf("the binary's stdout differs from orochi main.py's:\n%s\n%s", lineDiff(gotOut, wantOut), gotOut)
+		}
+		if got.stderr != want.stderr || got.status != want.status || got.status != "exit status 0" {
+			t.Errorf("the binary ended with %s, orochi main.py with %s\n%s", got.status, want.status, lineDiff(got.stderr, want.stderr))
+		}
+	}
+}
+
+// spawnDriver runs functions of the program in processes that the spawn
+// method started: one of the entry script, one of a module, and one that
+// raises, whose traceback the process formats.
+const spawnDriver = `
+import multiprocessing
+from multiprocessing.pool import RemoteTraceback
+with multiprocessing.get_context('spawn').Pool(1) as pool:
+    print(pool.map(twice, range(5)))
+    print(pool.starmap(idiv, [(7, 2), (-7, 2)]))
+    try:
+        pool.apply(raises_across, (1, 0))
+    except ZeroDivisionError as e:
+        print(type(e.__cause__) is RemoteTraceback, e.__cause__)
+print(twice.__module__, __name__)
+`
+
+// testSelfStart checks that a program that starts sys.executable, which is
+// the binary app in bin, does not run again and again.
+func testSelfStart(t *testing.T, root, src, bin string) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("the binary does not see which process started it")
+	}
+	app := filepath.Join(bin, "app")
+	driver := writeFile(t, root, "driver-selfstart.py", selfStartDriver)
+	run := func(t *testing.T, mode string, interpreted bool) (childRun, int) {
+		log := filepath.Join(root, "starts-"+mode+".txt")
+		defer os.Remove(log)
+		env := []string{"MODE=" + mode, "STARTS=" + log}
+		var r childRun
+		if interpreted {
+			r = runChild(t, src, os.Args[0], os.Args[0], []string{"main.py", driver}, append(env, asOrochi+"=1")...)
+		} else {
+			r = runChild(t, bin, app, app, []string{driver}, env...)
+		}
+		starts, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, bytes.Count(starts, []byte("\n"))
+	}
+	const interpreter = "but sys.executable is the program's binary, not a Python interpreter"
+	const endless = "the program starts itself without end"
+	for _, tc := range []struct {
+		mode    string
+		starts  int    // how often the program runs
+		message string // what the last process says
+	}{
+		{"command", 1, "the program started sys.executable with -c, " + interpreter},
+		{"module", 1, "the program started sys.executable with -m, " + interpreter},
+		{"shell", 1, "the program started sys.executable with -c, " + interpreter},
+		{"again", 2, endless},
+		{"file", 2, endless},
+		{"two", 3, endless},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r, starts := run(t, tc.mode, false)
+			if starts != tc.starts || !strings.Contains(r.stdout, tc.message) {
+				t.Errorf("the program ran %d times, want %d; %s\nstdout:\n%sstderr:\n%s", starts, tc.starts, r.status, r.stdout, r.stderr)
+			}
+		})
+	}
+	// Programs that end run as with orochi main.py.
+	for _, mode := range []string{"worker", "environ", "frozen"} {
+		t.Run(mode, func(t *testing.T) {
+			got, starts := run(t, mode, false)
+			if mode == "frozen" { // an interpreter has no --multiprocessing-fork
+				if got.stdout != "0\n" || got.stderr != "" || starts != 1 {
+					t.Errorf("%d starts, %s\nstdout:\n%sstderr:\n%s", starts, got.status, got.stdout, got.stderr)
+				}
+				return
+			}
+			want, wantStarts := run(t, mode, true)
+			if got.stdout != want.stdout || got.stderr != want.stderr || got.status != want.status || starts != wantStarts || starts < 2 {
+				t.Errorf("%d starts, %s, orochi main.py %d starts, %s\n%s\n%s", starts, got.status, wantStarts, want.status,
+					lineDiff(got.stdout, want.stdout), lineDiff(got.stderr, want.stderr))
+			}
+		})
+	}
+}
+
+// selfStartDriver starts the program again in the way that MODE names. It
+// notes each run in the file STARTS, and stops at the tenth.
+const selfStartDriver = `
+import os, subprocess
+with open(os.environ['STARTS'], 'a+') as f:
+    f.write('start\n')
+    f.seek(0)
+    if len(f.readlines()) >= 10:
+        os._exit(9)
+def start(*args, **kw):
+    p = subprocess.run([sys.executable, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+    print(p.stdout, end='')
+match os.environ['MODE']:
+    case 'command':
+        start('-I', '-X', 'utf8', '-c', 'print(1)')
+    case 'module':
+        start('-m', 'json')
+    case 'shell':
+        print(subprocess.run(f"'{sys.executable}' -c 'print(1)'; exit 0", shell=True, stderr=subprocess.PIPE, text=True).stderr)
+    case 'again':
+        start(sys.argv[1])
+    case 'file':
+        start(__file__, sys.argv[1])
+    case 'two':
+        ps = [subprocess.Popen([sys.executable, sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in '12']
+        for p in ps:
+            print(p.communicate()[0], end='')
+    case 'worker' if len(sys.argv) == 2:
+        start(__file__, sys.argv[1], '--worker', '-c')
+    case 'worker':
+        print(sys.argv[2:], len(sys.argv))
+    case 'environ':
+        n = int(os.environ.get('N', 0))
+        print(n)
+        if n < 4:
+            start(__file__, sys.argv[1], env={**os.environ, 'N': str(n + 1)})
+    case 'frozen':
+        import multiprocessing
+        sys.frozen = True
+        p = multiprocessing.get_context('spawn').Process(target=twice, args=(1,))
+        p.start()
+        p.join()
+        print(p.exitcode)
+`
+
 // binaryDriver starts the drivers of TestBinary. The lines that start
 // with @ are facts that differ between the binary and orochi main.py,
 // which checkFacts checks; the others must be the same.
@@ -512,12 +683,16 @@ type childRun struct {
 // only (the last value of a variable counts), and returns its run.
 func runChild(t *testing.T, dir, exe, argv0 string, args []string, env ...string) childRun {
 	t.Helper()
-	cmd := &exec.Cmd{Path: exe, Args: append([]string{argv0}, args...), Dir: dir, Env: append(childEnv(), env...)}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Args, cmd.Dir, cmd.Env = append([]string{argv0}, args...), dir, append(childEnv(), env...)
+	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
-	if _, ok := err.(*exec.ExitError); err != nil && !ok {
-		t.Fatalf("%s: %v", exe, err)
+	if _, ok := err.(*exec.ExitError); err != nil && !ok || ctx.Err() != nil {
+		t.Fatalf("%s: %v (%v)\nstdout:\n%s\nstderr:\n%s", exe, err, ctx.Err(), stdout.String(), stderr.String())
 	}
 	r := childRun{stderr: stderr.String(), facts: make(map[string]string), status: cmd.ProcessState.String()}
 	var out strings.Builder

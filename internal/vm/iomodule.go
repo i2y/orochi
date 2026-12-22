@@ -881,6 +881,10 @@ func PyFile_OpenCodeObject(ts *ThreadState, path Value) Value {
 	open_code_mu.Unlock()
 	if hook != nil {
 		f = hook(ts, path, userData)
+	} else if f = embeddedProgramOpenCode(ts, path); !f.IsNULL() || PyErr_Occurred(ts) != nil {
+		// orochi: a file of the program of an orochi-compile binary
+		// (AOTMain).
+		return f
 	} else {
 		open := PyImport_ImportModuleAttrString(ts, "_io", "open")
 		if !open.IsNULL() {
