@@ -47,6 +47,103 @@ type termiosMode struct {
 	Ospeed uint32
 }
 
+// termiosSpeedMask is the part of c_cflag that holds the line speed (the
+// B constants of termios(3)). Linux has one speed for both directions there.
+const termiosSpeedMask = unix.CBAUD | unix.CBAUDEX
+
+// termiosTcgetattr behaves as tcgetattr: the TCGETS ioctl of ioctl_tty(2).
+// The kernel has fewer control characters than struct termios, and the
+// others are zero.
+func termiosTcgetattr(fd int) (*termiosMode, int) {
+	k, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err != nil {
+		return nil, int(err.(unix.Errno))
+	}
+	mode := &termiosMode{Iflag: k.Iflag, Oflag: k.Oflag, Cflag: k.Cflag, Lflag: k.Lflag, Line: k.Line}
+	copy(mode.Cc[:], k.Cc[:])
+	mode.Ispeed = k.Cflag & termiosSpeedMask
+	mode.Ospeed = mode.Ispeed
+	return mode, 0
+}
+
+// termiosTcsetattr behaves as tcsetattr: the TCSETS, TCSETSW or TCSETSF
+// ioctl of ioctl_tty(2) for the action, EINVAL for another action.
+//
+// The ioctl succeeds when the terminal cannot do what is asked (a
+// pseudoterminal always has 8 bits, no parity and a receiver), and tcsetattr
+// fails only when it could do nothing of it (POSIX). So the mode is read
+// again: it is EINVAL when no flag changed although the parity, the receiver
+// or the character size is not what was asked. The C library does not count
+// a refused CS5, whose bits are zero, nor the control characters.
+func termiosTcsetattr(fd, when int, mode *termiosMode) int {
+	var request uint
+	switch when {
+	case tcTCSANOW:
+		request = unix.TCSETS
+	case tcTCSADRAIN:
+		request = unix.TCSETSW
+	case tcTCSAFLUSH:
+		request = unix.TCSETSF
+	default:
+		return int(unix.EINVAL)
+	}
+	k := unix.Termios{Iflag: mode.Iflag, Oflag: mode.Oflag, Cflag: mode.Cflag, Lflag: mode.Lflag, Line: mode.Line}
+	copy(k.Cc[:], mode.Cc[:])
+	before, beforeErr := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err := unix.IoctlSetTermios(fd, request, &k); err != nil {
+		return int(err.(unix.Errno))
+	}
+	after, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if beforeErr != nil || err != nil {
+		return 0 // the mode is set, and nothing tells how much of it
+	}
+	changed := before.Iflag != after.Iflag || before.Oflag != after.Oflag ||
+		before.Cflag != after.Cflag || before.Lflag != after.Lflag
+	size := k.Cflag & unix.CSIZE
+	refused := (k.Cflag^after.Cflag)&(unix.PARENB|unix.CREAD) != 0 || size != 0 && size != after.Cflag&unix.CSIZE
+	if refused && !changed {
+		return int(unix.EINVAL)
+	}
+	return 0
+}
+
+// termiosCfgetispeed and termiosCfgetospeed behave as cfgetispeed and
+// cfgetospeed: the B constant of the speed in c_cflag.
+func termiosCfgetispeed(mode *termiosMode) uint64 { return uint64(mode.Cflag & termiosSpeedMask) }
+func termiosCfgetospeed(mode *termiosMode) uint64 { return uint64(mode.Cflag & termiosSpeedMask) }
+
+// termiosCfsetispeed behaves as cfsetispeed: EINVAL for a number that is no B
+// constant. An input speed of zero is that of the output (termios(3)), so it
+// leaves c_cflag as it is.
+func termiosCfsetispeed(mode *termiosMode, speed int64) int {
+	if !termiosIsSpeed(uint32(speed)) {
+		return int(unix.EINVAL)
+	}
+	mode.Ispeed = uint32(speed)
+	if mode.Ispeed != 0 {
+		mode.Cflag = mode.Cflag&^termiosSpeedMask | mode.Ispeed
+	}
+	return 0
+}
+
+// termiosCfsetospeed behaves as cfsetospeed: EINVAL for a number that is no
+// B constant. B0 hangs the line up.
+func termiosCfsetospeed(mode *termiosMode, speed int64) int {
+	if !termiosIsSpeed(uint32(speed)) {
+		return int(unix.EINVAL)
+	}
+	mode.Ospeed = uint32(speed)
+	mode.Cflag = mode.Cflag&^termiosSpeedMask | mode.Ospeed
+	return 0
+}
+
+// termiosIsSpeed reports whether speed is a B constant: B0 to B38400, or
+// CBAUDEX to B4000000 (CBAUDEX is the bit of the speeds above 38400 bit/s,
+// and the C library takes it alone too).
+func termiosIsSpeed(speed uint32) bool {
+	return speed <= unix.B38400 || speed >= unix.CBAUDEX && speed <= unix.B4000000
+}
+
 // termiosTcsendbreak behaves as tcsendbreak: the TCSBRK ioctl with a
 // zero argument, the duration unused.
 func termiosTcsendbreak(fd, duration int) int {
