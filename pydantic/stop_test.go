@@ -1,6 +1,7 @@
 package pydantic_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"runtime"
@@ -155,13 +156,12 @@ func TestStopMemory(t *testing.T) {
 // TestStopClose closes interpreters while daemon threads are in the middle of
 // validations and serializations.
 func TestStopClose(t *testing.T) {
-	before := runtime.NumGoroutine()
 	for name, src := range map[string]string{
 		"without Python code": "V(cs.list_schema(cs.int_schema())).validate_python(ints)",
 		"json":                "S(cs.list_schema(cs.int_schema())).to_json(V(cs.list_schema(cs.int_schema())).validate_json(json_ints))",
 		"functions":           "V(cs.list_schema(cs.no_info_after_validator_function(lambda x: time.sleep(0) or x, cs.int_schema()))).validate_python(ints)",
 		"workload":            "check()",
-		"regex":               "regex('(a|aa)*b$').validate_python(long)",
+		"regex":               "regex('(a|aa)*b$').isinstance_python(long)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			it, out := open(t)
@@ -184,9 +184,15 @@ time.sleep(0.05)
 			t.Logf("Close took %v", time.Since(start).Round(time.Millisecond))
 		})
 	}
-	for i := 0; runtime.NumGoroutine() > before; i++ {
+	// No thread is left, which would keep all of its interpreter.
+	stacks := make([]byte, 1<<20)
+	for i := 0; ; i++ {
+		all := stacks[:runtime.Stack(stacks, true)]
+		if !bytes.Contains(all, []byte("orochi/internal/vm.")) {
+			break
+		}
 		if i == 100 {
-			t.Fatalf("%d goroutines, %d before", runtime.NumGoroutine(), before)
+			t.Fatalf("a goroutine runs after Close:\n%s", all)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

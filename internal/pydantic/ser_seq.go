@@ -817,7 +817,7 @@ func init() {
 					return vm.NULL
 				}
 				o.borrowed = true
-				defer func() { o.borrowed = false }()
+				defer endBorrow(ts, &o.borrowed)
 				return o.next(ts)
 			}
 			t.TpRepr, t.TpStr = repr, repr

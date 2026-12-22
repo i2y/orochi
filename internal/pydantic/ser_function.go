@@ -335,7 +335,7 @@ func init() {
 					return vm.NULL
 				}
 				o.borrowed = true
-				defer func() { o.borrowed = false }()
+				defer endBorrow(ts, &o.borrowed)
 				return o.call(ts, a[0], argOpt(a[1]))
 			}
 		},
@@ -499,4 +499,11 @@ func init() {
 			}
 		},
 	})
+}
+
+// endBorrow ends the borrow of an object that threads share, in a deferred call.
+func endBorrow(ts *TS, borrowed *bool) {
+	if vm.X_PyThreadState_IsAttached(ts) {
+		*borrowed = false
+	}
 }
