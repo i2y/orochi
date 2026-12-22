@@ -287,7 +287,6 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 			g.byFunc[fn] = gf
 		}
 	}
-	g.setTakesFunc()
 	ids := make(map[string]*genFunc)
 	for _, gf := range g.funcs {
 		if other := ids[gf.id]; other != nil {
@@ -315,6 +314,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		}
 	}
 	all := append(slices.Clone(g.funcs), g.loops...)
+	g.setTakesFunc(all)
 	fgs := make([]*funcGen, len(all))
 	for i, gf := range all {
 		fg := newFuncGen(g, gf)

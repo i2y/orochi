@@ -912,6 +912,35 @@ try:
 except ZeroDivisionError:
     print(t, count, i)
 `,
+	// Functions that only loops call, by the values of names with several
+	// assignments, and that stop.
+	"rebound": `
+def wide():
+    v = 2 ** 70
+    return v
+def add(a: int, b: int) -> int:
+    return a + b
+def product(a, b):
+    return a * b
+def swap():
+    global wide, add, product
+    wide, add, product = add, product, wide
+total = 0
+for i in range(20):
+    total += wide() % 1000
+    total += add(2**63 - 10 + i, i) % 1000
+    try:
+        total += product(i, None if i % 7 == 3 else i)
+    except TypeError as e:
+        print(i, e, e.__traceback__.tb_next.tb_frame.f_code.co_name, e.__traceback__.tb_next.tb_frame.f_locals)
+print(total)
+swap()
+for i in range(20):
+    total += wide(2**63 - 10 + i, i) % 1000
+    total += add(2**40 + i, 2**40) % 1000
+    total += product() % 1000
+print(total)
+`,
 	// Names that a class body, exec and functions with other globals have.
 	"scopes": `
 class Body:
