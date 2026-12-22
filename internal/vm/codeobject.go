@@ -973,7 +973,10 @@ func codeReady(co *PyCodeObject) {
 // so that code that never runs (most of what the start-up unmarshals)
 // costs neither the rewriting nor an inline cache per instruction.
 // co_code, marshal and code comparison see the generic instructions
-// either way (bytecode.Generalize).
+// either way (bytecode.Generalize). It is not inlined: with its body, codeReady
+// would not be inlined where frames are set up, and each would call it.
+//
+//go:noinline
 func codeQuicken(co *PyCodeObject) {
 	co.consts = co.coConsts.ObItem
 	if pool := bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)); len(pool) != 0 {
