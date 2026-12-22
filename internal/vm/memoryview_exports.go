@@ -22,8 +22,10 @@
 //
 // This deliberately differs from CPython when the only references to the
 // view are objects farther from the running code: a deep structure, a long
-// list, a global of a module whose frame is not running, or any of them in a
-// program where a thousand conflicts in a row have found none. CPython keeps the
+// list, a global of a module whose frame is not running, an object of a kind
+// that near does not look into (a class, a deque, an iterator, a bound method,
+// an exception), or any of them in a program where a thousand conflicts in a
+// row have found none. CPython keeps the
 // export and raises BufferError at the resize; orochi cannot distinguish that
 // object graph from garbage without a heap collection, so it releases the
 // export, proceeds, and the view fails when it is next used. Correct programs are
@@ -736,16 +738,10 @@ func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 		}
 	}
 
-	liveIn := code.liveInRegisters()
-	pc := frame.instrPtr
-	if pc >= 0 && pc < len(liveIn) {
-		live := liveIn[pc]
-		for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
-			word := uint(r) / 64
-			if int(word) < len(live) && live[word]&(uint64(1)<<(uint(r)%64)) != 0 &&
-				s.variable(frame.localsplus[r], near) {
-				return true
-			}
+	liveness := code.liveness()
+	for r := code.coNlocalsplus; r < len(frame.localsplus); r++ {
+		if liveness.frameRegisterHeld(frame.instrPtr, r) && s.variable(frame.localsplus[r], near) {
+			return true
 		}
 	}
 

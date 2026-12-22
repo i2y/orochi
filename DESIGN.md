@@ -1017,10 +1017,13 @@ generators and of closures (until a thousand such searches in a row have found n
 that a program that reads its buffers through temporary views does not pay for them at
 each one). The exports of the
 views it does not find are released at once, so the operation proceeds. This deliberately
-differs from CPython when the only reference to a view is farther away: in a deep
-structure, past the first items of a long list, in a global of another module. CPython
-keeps the export and raises BufferError at the resize; orochi cannot tell that object graph from garbage without a collection, so the
-operation proceeds, the view becomes a released view, and using it raises ValueError with
+differs from CPython when the only reference to a view is somewhere else: in a deep
+structure, past the first items of a long list, in a global of another module, in the
+dict of a class, in the default of a parameter, or in an object that the search does not
+look into, such as a deque, an iterator, a slice, a bound method, a functools.partial or
+an exception. CPython keeps the export and raises BufferError at the resize; orochi
+cannot tell that object graph from garbage without a collection, so the operation
+proceeds, the view becomes a released view, and using it raises ValueError with
 an explanation that names the resized object. Correct programs are unaffected, because
 CPython raises in exactly those cases. `-X dev` restores CPython's behavior exactly (with
 its cost), and mmap and shared memory always keep the exact collection, because releasing
