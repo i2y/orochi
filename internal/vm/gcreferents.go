@@ -455,14 +455,15 @@ var gcReflectFollow = map[reflect.Type]bool{
 // a bytes object that write() changes, is left out. Files that not every
 // build has add theirs.
 var gcPrivateFields = map[reflect.Type][]string{
-	reflect.TypeOf(_abc_data{}):         {"_abc_registry", "_abc_cache", "_abc_negative_cache"},
-	reflect.TypeOf(cycleobject{}):       {"saved"},
-	reflect.TypeOf(FutureObj{}):         {"FutCallbacks", "FutAwaitedBy"},
-	reflect.TypeOf(localobject{}):       {"localdicts", "thread_watchdogs"},
-	reflect.TypeOf(PatternObject{}):     {"groupindex"},
-	reflect.TypeOf(PicklerObject{}):     {"fastMemo"},
-	reflect.TypeOf(ReaderObj{}):         {"fields"},
-	reflect.TypeOf(TreeBuilderObject{}): {"data", "stack"},
+	reflect.TypeOf(_abc_data{}):          {"_abc_registry", "_abc_cache", "_abc_negative_cache"},
+	reflect.TypeOf(cycleobject{}):        {"saved"},
+	reflect.TypeOf(FutureObj{}):          {"FutCallbacks", "FutAwaitedBy"},
+	reflect.TypeOf(localobject{}):        {"localdicts", "thread_watchdogs", "kw"},
+	reflect.TypeOf(methodcallerobject{}): {"kwds"},
+	reflect.TypeOf(PatternObject{}):      {"groupindex"},
+	reflect.TypeOf(PicklerObject{}):      {"fastMemo"},
+	reflect.TypeOf(ReaderObj{}):          {"fields"},
+	reflect.TypeOf(TreeBuilderObject{}):  {"data", "stack"},
 }
 
 // visitItems visits the items of v, a container of gcPrivateFields, or v
@@ -568,7 +569,11 @@ func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 				continue
 			}
 			if private != nil && slices.Contains(private, field.Name) {
-				s.visitItems(reflectedValue(v.Field(i)))
+				if f := v.Field(i); f.Kind() != reflect.Pointer {
+					s.visitItems(reflectedValue(f))
+				} else if !f.IsNil() {
+					s.visitItems((*DictObject)(f.UnsafePointer()).value())
+				}
 				continue
 			}
 			s.reflectScan(v.Field(i))
