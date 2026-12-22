@@ -700,6 +700,11 @@ available.
   alerts differ: `bad_certificate` where OpenSSL sends `unknown_ca`, and
   `internal_error` for an exception in `sni_callback`.
   `ssl.OPENSSL_VERSION` is `OpenSSL 3.6.4 compatible (Go crypto/tls)`.
+- **XML parsers in their own handlers.** `Parse()` and `ParseFile()` of a
+  `pyexpat` parser raise `RuntimeError` in a handler of the same parser, and
+  `feed()`, `flush()` and `close()` of an `XMLParser` raise `ParseError` in a
+  method of its target, as in CPython 3.15. CPython 3.14 makes the call, which
+  can read memory outside the text.
 - **Not implemented.** The modules listed above, and some `sys` facilities
   (for example `sys._settraceallthreads`).
 - **Asyncio.** Futures and tasks are not finalizers, so
