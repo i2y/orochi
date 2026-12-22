@@ -170,9 +170,13 @@ func sqliteAppendColumn(tls *libc.TLS, db, st uintptr, i int32, converter bool, 
 // sqliteCursorRelease is the statement that a cursor uses and the cursor's
 // owner token, which the cursor's Go cleanup reads: it must not refer to the
 // cursor.
+//
+// stmt is set while the cursor has rows to fetch and no call of its own runs
+// the statement.
 type sqliteCursorRelease struct {
 	stmt  *sqliteStmtState
 	token uint64
+	obj   weak.Pointer[Object]
 	// listed says that the cursor is in sqliteState.cursors.
 	listed bool
 }
@@ -215,9 +219,6 @@ func sqliteReleaseStatement(self *sqliteCursor) {
 func sqliteAdoptStatement(self *sqliteCursor, statement *sqliteStatement) {
 	self.statement = statement
 	statement.ownerToken = self.ownerToken
-	if self.rel != nil {
-		self.rel.stmt = statement.sqliteStmtState
-	}
 }
 
 // sqliteCursorKeepStatement is called when execute returns with rows still
@@ -225,14 +226,14 @@ func sqliteAdoptStatement(self *sqliteCursor, statement *sqliteStatement) {
 // (cursor_clear).
 func sqliteCursorKeepStatement(ts *ThreadState, self *sqliteCursor) {
 	if self.rel == nil {
-		self.rel = &sqliteCursorRelease{token: self.ownerToken}
+		self.rel = &sqliteCursorRelease{token: self.ownerToken, obj: weak.Make(&self.Object)}
 		sqliteOnCollect(ts, valueOf(self), 0, sqliteCursorCollected, self.rel)
 	}
 	self.rel.stmt = self.statement.sqliteStmtState
 	if !self.rel.listed {
 		// orochi: sqlite3dropped.go.
 		state := self.connection.state
-		state.cursors.add(ts, state, sqliteHandle{obj: weak.Make(&self.Object), cursor: self.rel})
+		state.cursors.add(ts, state, sqliteHandle{obj: self.rel.obj, cursor: self.rel})
 	}
 }
 
