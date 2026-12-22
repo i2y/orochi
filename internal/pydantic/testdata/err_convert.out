@@ -1,0 +1,75 @@
+fine -> [1, 2]
+ValueError !! ValidationError "3 validation errors for T\n1\n  Value error, ('a', 1) [type=value_error, input_value=ValueError('a', 1), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error\n2\n  Value error,  [type=value_error, input_value=ValueError(), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error\n3\n  Value error, b [type=value_error, input_value=ValueError('b'), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () None None None
+    T [{'type': 'value_error', 'loc': (1,), 'msg': "Value error, ('a', 1)", 'input': ValueError('a', 1), 'ctx': {'error': ValueError('a', 1)}}, {'type': 'value_error', 'loc': (2,), 'msg': 'Value error, ', 'input': ValueError(), 'ctx': {'error': ValueError()}}, {'type': 'value_error', 'loc': (3,), 'msg': 'Value error, b', 'input': ValueError('b'), 'ctx': {'error': ValueError('b')}}]
+AssertionError !! ValidationError "3 validation errors for T\n0\n  Assertion failed, a [type=assertion_error, input_value=AssertionError('a'), input_type=AssertionError]\n    For further information visit https://errors.pydantic.dev/2.14/v/assertion_error\n1\n  Assertion failed,  [type=assertion_error, input_value=AssertionError(), input_type=AssertionError]\n    For further information visit https://errors.pydantic.dev/2.14/v/assertion_error\n2\n  Assertion failed, x [type=assertion_error, input_value=MyAssertion('x'), input_type=MyAssertion]\n    For further information visit https://errors.pydantic.dev/2.14/v/assertion_error"
+    () None None None
+    T [{'type': 'assertion_error', 'loc': (0,), 'msg': 'Assertion failed, a', 'input': AssertionError('a'), 'ctx': {'error': AssertionError('a')}}, {'type': 'assertion_error', 'loc': (1,), 'msg': 'Assertion failed, ', 'input': AssertionError(), 'ctx': {'error': AssertionError()}}, {'type': 'assertion_error', 'loc': (2,), 'msg': 'Assertion failed, x', 'input': MyAssertion('x'), 'ctx': {'error': MyAssertion('x')}}]
+UnicodeError !! ValidationError "1 validation error for T\n0\n  Value error, 'utf-8' codec can't decode byte 0xff in position 0: bad [type=value_error, input_value=UnicodeDecodeError('utf-8', b'\\xff', 0, 1, 'bad'), input_type=UnicodeDecodeError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () None None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': "Value error, 'utf-8' codec can't decode byte 0xff in position 0: bad", 'input': UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'bad'), 'ctx': {'error': UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'bad')}}]
+TypeError !! TypeError 't'
+    ('t',) None None None
+KeyError !! KeyError "'k'"
+    ('k',) None None None
+no text !! ZeroDivisionError 'no text'
+    ('no text',) None None None
+surrogate !! UnicodeEncodeError "'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed"
+    ('utf-8', '\ud800', 0, 1, 'surrogates not allowed') None None None
+custom !! ValidationError "2 validation errors for T\n0\n  text 1 [type=my, input_value=text 1 [type=my, context={'a': 1}], input_type=PydanticCustomError]\n1\n  text [type=my, input_value=text [type=my, context=None], input_type=PydanticCustomError]"
+    () None None None
+    T [{'type': 'my', 'loc': (0,), 'msg': 'text 1', 'input': text 1 [type=my, context={'a': 1}], 'ctx': {'a': 1}}, {'type': 'my', 'loc': (1,), 'msg': 'text', 'input': text [type=my, context=None]}]
+known !! ValidationError "2 validation errors for T\n0\n  Input should be greater than 5 [type=greater_than, input_value=Input should be greater t...than, context={'gt': 5}], input_type=PydanticKnownError]\n    For further information visit https://errors.pydantic.dev/2.14/v/greater_than\n1\n  Field required [type=missing, input_value=Field required [type=missing, context=None], input_type=PydanticKnownError]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"
+    () None None None
+    T [{'type': 'greater_than', 'loc': (0,), 'msg': 'Input should be greater than 5', 'input': Input should be greater than 5 [type=greater_than, context={'gt': 5}], 'ctx': {'gt': 5}}, {'type': 'missing', 'loc': (1,), 'msg': 'Field required', 'input': Field required [type=missing, context=None]}]
+omit -> [1, 2]
+use default !! SchemaError 'Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.'
+    ('Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.',) None None None
+schema error !! SchemaError 's'
+    ('s',) None None None
+exit !! SystemExit '3'
+    (3,) None None None
+group !! ExceptionGroup 'g (1 sub-exception)'
+    ('g', [ValueError(1)]) None None None
+ValidationError !! ValidationError '4 validation errors for T\n1.a.2\n  Field required [type=missing, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\n1\n  Value error, i [type=value_error, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error\n2.a.2\n  Field required [type=missing, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\n2\n  Value error, i [type=value_error, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error'
+    () None None None
+    T [{'type': 'missing', 'loc': (1, 'a', 2), 'msg': 'Field required', 'input': None}, {'type': 'value_error', 'loc': (1,), 'msg': 'Value error, i', 'input': None, 'ctx': {'error': ValueError('i')}}, {'type': 'missing', 'loc': (2, 'a', 2), 'msg': 'Field required', 'input': None}, {'type': 'value_error', 'loc': (2,), 'msg': 'Value error, i', 'input': None, 'ctx': {'error': ValueError('i')}}]
+[{'type': 'missing', 'loc': ('a', 2), 'msg': 'Field required', 'input': None}, {'type': 'value_error', 'loc': (), 'msg': 'Value error, i', 'input': None, 'ctx': {'error': ValueError('i')}}]
+empty ValidationError -> [1]
+hidden !! ValidationError '1 validation error for T\n0\n  Value error, a [type=value_error]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error'
+    () None None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, a', 'input': ValueError('a'), 'ctx': {'error': ValueError('a')}}]
+title !! ValidationError "1 validation error for A title\n0\n  Value error, a [type=value_error, input_value=ValueError('a'), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () None None None
+    A title [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, a', 'input': ValueError('a'), 'ctx': {'error': ValueError('a')}}]
+--- the cause
+cause !! ValidationError "3 validation errors for T\n1\n  Value error, a [type=value_error, input_value=ValueError('a'), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error\n2\n  Assertion failed, b [type=assertion_error, input_value=AssertionError('b'), input_type=AssertionError]\n    For further information visit https://errors.pydantic.dev/2.14/v/assertion_error\n3\n  Field required [type=missing, input_value=Field required [type=missing, context=None], input_type=PydanticKnownError]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"
+    () ExceptionGroup('Pydantic User Code Exceptions', [ValueError('a'), AssertionError('b')]) None None
+    T [{'type': 'value_error', 'loc': (1,), 'msg': 'Value error, a', 'input': ValueError('a'), 'ctx': {'error': ValueError('a')}}, {'type': 'assertion_error', 'loc': (2,), 'msg': 'Assertion failed, b', 'input': AssertionError('b'), 'ctx': {'error': AssertionError('b')}}, {'type': 'missing', 'loc': (3,), 'msg': 'Field required', 'input': Field required [type=missing, context=None]}]
+[['\nPydantic: cause of loc: 1'], ['\nPydantic: cause of loc: 2']] <class 'ExceptionGroup'>
+twice !! ValidationError "2 validation errors for T\n0\n  Value error, twice [type=value_error, input_value=ValueError('twice'), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error\n1\n  Value error, twice [type=value_error, input_value=ValueError('twice'), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () ExceptionGroup('Pydantic User Code Exceptions', [ValueError('twice'), ValueError('twice')]) None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, twice', 'input': ValueError('twice'), 'ctx': {'error': ValueError('twice')}}, {'type': 'value_error', 'loc': (1,), 'msg': 'Value error, twice', 'input': ValueError('twice'), 'ctx': {'error': ValueError('twice')}}]
+['\nPydantic: cause of loc: 0', '\nPydantic: cause of loc: 1'] 2
+none !! ValidationError '1 validation error for T\n0\n  text [type=my, input_value=text [type=my, context=None], input_type=PydanticCustomError]'
+    () None None None
+    T [{'type': 'my', 'loc': (0,), 'msg': 'text', 'input': text [type=my, context=None]}]
+no notes !! ValidationError "1 validation error for T\n0\n  Value error, n [type=value_error, input_value=NoNotes('n'), input_type=NoNotes]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () None None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, n', 'input': NoNotes('n'), 'ctx': {'error': NoNotes('n')}}]
+one without notes !! ValidationError "2 validation errors for T\n0\n  Value error, n [type=value_error, input_value=NoNotes('n'), input_type=NoNotes]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error\n1\n  Value error, n [type=value_error, input_value=ValueError('n'), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () ExceptionGroup('Pydantic User Code Exceptions', [ValueError('n')]) None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, n', 'input': NoNotes('n'), 'ctx': {'error': NoNotes('n')}}, {'type': 'value_error', 'loc': (1,), 'msg': 'Value error, n', 'input': ValueError('n'), 'ctx': {'error': ValueError('n')}}]
+no exception !! ValidationError "1 validation error for T\n0\n  Value error, text [type=value_error, input_value=Value error, text [type=v...ntext={'error': 'text'}], input_type=PydanticKnownError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () None None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, text', 'input': Value error, text [type=value_error, context={'error': 'text'}], 'ctx': {'error': 'text'}}]
+note '\nPydantic: cause of loc: 0'
+no exception !! ValidationError "1 validation error for T\n0\n  Value error, Noted() [type=value_error, input_value=Value error, Noted() [typ...text={'error': Noted()}], input_type=PydanticKnownError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () ValueError('Item 0 of second argument (exceptions) is not an exception') None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, Noted()', 'input': Value error, Noted() [type=value_error, context={'error': Noted()}], 'ctx': {'error': Noted()}}]
+--- inside an except block
+value !! ValidationError "1 validation error for T\n0\n  Value error, a [type=value_error, input_value=ValueError('a'), input_type=ValueError]\n    For further information visit https://errors.pydantic.dev/2.14/v/value_error"
+    () None None None
+    T [{'type': 'value_error', 'loc': (0,), 'msg': 'Value error, a', 'input': ValueError('a'), 'ctx': {'error': ValueError('a')}}]
+default !! SchemaError 'Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.'
+    ('Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.',) None ZeroDivisionError('division by zero') None
