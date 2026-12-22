@@ -424,6 +424,67 @@ with tempfile.TemporaryDirectory() as d:
 `)
 }
 
+// TestOddArgsTypeDicts checks the entries that the slots of a type add to
+// its dict: types made from a spec without tp_new have no __new__.
+func TestOddArgsTypeDicts(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import io, _io, sqlite3
+for c in _io._IOBase, io.IncrementalNewlineDecoder, sqlite3.Connection, sqlite3.Cursor, sqlite3.PrepareProtocol, io.BytesIO, sqlite3.Row:
+    print(c, '__new__' in c.__dict__, c.__new__ is object.__new__)
+    t(c.__new__, 5)
+    t(c.__new__, int)
+t(_io._IOBase)
+t(_io._IOBase, 1)
+t(sqlite3.PrepareProtocol, 1)
+t(sqlite3.Connection)
+t(sqlite3.Cursor)
+N = type(None)
+print(sorted(k for k in N.__dict__))
+print(None.__eq__(None), None.__eq__(5), N.__eq__, N.__lt__(None, None), None.__ne__(5), None != 5, None == None)
+t(N.__eq__, 5, None)
+t(lambda: None < None)
+`)
+}
+
+// TestDocsAndSignatures compares the documentation and the text signature
+// of every built-in function, method, getset, member and type of the
+// modules.
+func TestDocsAndSignatures(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, importlib, types
+FUNCS = (type(len), type(list.append), type(dict.__dict__['fromkeys']), type(object.__init__),
+         type(int.__dict__['real']), type(types.FunctionType.__globals__))
+# What orochi leaves out or documents otherwise.
+SKIP = {'create_dynamic', 'exec_dynamic', 'enable_load_extension', 'load_extension'}
+seen = set()
+def one(name, o):
+    print(name, type(o).__name__, repr(o.__doc__), repr(getattr(o, '__text_signature__', None)))
+def ty(name, c):
+    if c in seen or c.__flags__ & (1 << 9) and '__firstlineno__' in c.__dict__:
+        return
+    seen.add(c)
+    one(name, c)
+    print(c.__basicsize__, c.__itemsize__, c.__dictoffset__, name != '_csv.Error' and c.__weakrefoffset__ != 0, [b.__name__ for b in c.__mro__])
+    for k, v in sorted(c.__dict__.items()):
+        if isinstance(v, FUNCS) and k not in SKIP and (not k.startswith('__') or k in ('__reduce__', '__getstate__', '__setstate__', '__format__', '__sizeof__', '__class_getitem__')):
+            one(name + '.' + k, v)
+for m in '''_abc _ast _asyncio _bisect _blake2 _bz2 _codecs _codecs_jp _collections _contextvars _csv
+_datetime _decimal _elementtree _functools _hashlib _heapq _imp _interpqueues _interpreters _io _json _lzma
+_math_integer _md5 _multibytecodec _opcode _operator _pickle _posixshmem _queue _random _sha1 _sha2 _sha3
+_signal _sre _stat _statistics _string _struct _suggestions _symtable _thread _tokenize _types _typing
+_warnings _weakref array atexit binascii builtins cmath errno fcntl gc grp itertools marshal math mmap pwd
+pyexpat resource select termios time unicodedata zlib types'''.split():
+    mod = importlib.import_module(m)
+    for k, v in sorted(vars(mod).items()):
+        if k in SKIP:
+            pass
+        elif isinstance(v, type):
+            ty(m + '.' + k, v)
+        elif isinstance(v, FUNCS):
+            one(m + '.' + k, v)
+`)
+}
+
 // TestWrongEndOfPipe checks that a read or a write of a descriptor that is
 // not open for it, or not open at all, fails at once: it does not wait for
 // what never comes.
