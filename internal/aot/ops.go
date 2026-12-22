@@ -51,6 +51,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpLoadSuperAttr, "super().f in a call super().f(...)", "instance -> method, object (it stops at the LoadGlobal of super)"},
 	{bytecode.OpStoreDeref, "a = b with nonlocal a", "any data type"},
 	{bytecode.OpDeleteDeref, "del a with nonlocal a", "stop if unbound (StopCell)"},
+	{bytecode.OpMakeFunction, "a def or lambda in a function", "-> a function of the def, which a call calls directly (StopFunction, StopCallee)"},
 	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
 	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
 	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float, object -> object (StopOperand)" + orOperator},

@@ -32,3 +32,39 @@ func ConstOf(fn *Function, i int) Value { return vm.AOTConstOf(fn, i) }
 // AsFunction returns the function object of v, which is one: the value of a
 // GlobalFunc.
 func AsFunction(v Value) *Function { return vm.AOTAsFunction(v) }
+
+// NewCell returns a new cell with v in it, or an empty one for NULL, for a
+// variable of frameless code, whose record gets it (Rec.Cell).
+func NewCell(v Value) *Cell { return vm.AOTNewCell(v) }
+
+// CellObject returns c as an object, for the tuple of a closure.
+func CellObject(c *Cell) Value { return vm.AOTCellObject(c) }
+
+// NewFunction makes the function of the code object code as a MAKE_FUNCTION in
+// the function fn does, or returns nil when it has done nothing and only the
+// interpreter can: the lookup of a name in the globals could run Python code.
+// The attributes that the instruction sets follow.
+func NewFunction(ts *Thread, fn *Function, code Value) *Function {
+	return vm.AOTNewFunction(ts, fn, code)
+}
+
+// SetDefaults sets the tuple of the defaults of the new function fn,
+// SetKwDefaults the dict of the keyword-only ones, SetAnnotations the
+// annotations, SetClosure the tuple of its cells and SetAnnotate the function
+// that computes the annotations.
+func SetDefaults(fn *Function, v Value)    { vm.AOTSetDefaults(fn, v) }
+func SetKwDefaults(fn *Function, v Value)  { vm.AOTSetKwDefaults(fn, v) }
+func SetAnnotations(fn *Function, v Value) { vm.AOTSetAnnotations(fn, v) }
+func SetClosure(fn *Function, v Value)     { vm.AOTSetClosure(fn, v) }
+func SetAnnotate(fn *Function, v Value)    { vm.AOTSetAnnotate(fn, v) }
+
+// FunctionValue returns fn as an object.
+func FunctionValue(fn *Function) Value { return vm.AOTFunctionValue(fn) }
+
+// CalleeWith is Callee for a frameless function f that a call of fn calls by
+// its value: the closure that fn checked holds for a function with the same
+// globals and builtins, and CalleeWith returns nil for one with others.
+func CalleeWith(v Value, f *Func, fn *Function) *Function { return vm.AOTCalleeWith(v, f, fn) }
+
+// FrameFunction returns the function whose code runs in the frame f.
+func FrameFunction(f *Frame) *Function { return vm.AOTFrameFunction(f) }

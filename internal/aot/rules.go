@@ -304,6 +304,7 @@ func init() {
 		bytesRules,    // rules_bytes.go
 		strRules,      // rules_str.go
 		cellRules,     // infer_cells.go
+		funcRules,     // infer_funcs.go
 		// The operations and the methods of lists, tuples, dicts and sets.
 		methodRules,    // methods.go
 		iterRules,      // iter.go

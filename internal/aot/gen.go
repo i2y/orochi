@@ -287,6 +287,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 			g.byFunc[fn] = gf
 		}
 	}
+	g.setTakesFunc()
 	ids := make(map[string]*genFunc)
 	for _, gf := range g.funcs {
 		if other := ids[gf.id]; other != nil {
@@ -404,6 +405,9 @@ type genFunc struct {
 	// code is the function whose variable of the kind aotrt.Func has the
 	// code object: gf itself, or for a loop maybe another one.
 	code *genFunc
+	// takesFunc says that the frameless function has a parameter fn, the
+	// function object (setTakesFunc).
+	takesFunc bool
 	// statics are the registers whose objects the closure has (Function.statics):
 	// in code with a frame those that they got after Python code ran last, and
 	// closureHolds.
@@ -1106,6 +1110,9 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 		return
 	}
 	for r := 0; r < fg.nloc; r++ {
+		if !fg.framed() && fg.co.LocalsPlusKinds[r]&coFastCell != 0 {
+			fmt.Fprintf(w, "rec.Cell(%d, %s)\n", r, fg.cell(r))
+		}
 		if !dirty[r] || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
 			continue
 		}
@@ -1342,6 +1349,9 @@ func (fg *funcGen) generate() error {
 		if fg.flags[i] {
 			fmt.Fprintf(&fg.head, "%s = true\n", fg.declare(fg.flagName(i), "bool"))
 		}
+	}
+	if fg.loop == nil { // the frame of a loop has them
+		fg.makeCells()
 	}
 	// The function's entry: the check of the eval breaker of RESUME, whose
 	// work the interpreter does before it steps over the NOP that stands
@@ -1649,7 +1659,7 @@ func (fg *funcGen) assemble() {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountEnter(%d)\n", gf.index)
 	}
-	w.WriteString("f := aotrt.Push(ts, fn)\n" + fg.makeCells())
+	w.WriteString("f := aotrt.Push(ts, fn)\n")
 	fg.writeCode(w)
 }
 

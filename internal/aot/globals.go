@@ -31,7 +31,7 @@ var mathConstants = map[string]bool{"pi": true, "e": true, "tau": true, "inf": t
 // variable for a constant of math, and false when the name is none: a function, a class, a module, a builtin or a
 // name of a module outside the program. The analysis a reads it.
 func (mi *moduleInfo) globalVariable(a *analysis, name string, depth int) (*variable, Type, bool) {
-	if len(mi.topDefs[name]) > 0 || mi.scope != nil && mi.scope.classes[name] != nil || depth > maxReexports {
+	if len(mi.topDefs[name]) > 0 && !mi.decorated(name) || mi.scope != nil && mi.scope.classes[name] != nil || depth > maxReexports {
 		return nil, Type{}, false
 	}
 	if bindings := mi.imports[name]; len(bindings) > 0 {
@@ -59,6 +59,13 @@ func (mi *moduleInfo) globalVariable(a *analysis, name string, depth int) (*vari
 	}
 	a.uses(v)
 	return v, v.typ, true
+}
+
+// decorated reports whether the name is that of a def with decorators, and no
+// other: it is a variable, which has what the decorators return.
+func (mi *moduleInfo) decorated(name string) bool {
+	defs := mi.topDefs[name]
+	return len(defs) == 1 && len(defs[0].decorators()) > 0 && (defs[0].cand == nil || defs[0].cand.storePC < 0)
 }
 
 // loadVariable is the form of an instruction that loads the variable v of the

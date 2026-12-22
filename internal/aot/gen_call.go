@@ -22,6 +22,9 @@ type calledFunc struct {
 	// since.
 	name *globalVar
 	held bool
+	// value says that the callable, whose function object fn is, was expected
+	// to be a function of the def (KindDef).
+	value bool
 	// method is instead the Go of the function object that was found through an
 	// object, in code with a frame.
 	method string
@@ -90,7 +93,9 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	// compiled for. Of frameless code the closure says that it is not.
 	B, other := int(in.B), ""
 	callee.held = fg.held(pc, B) != ""
-	if callee.gf.fast {
+	if fg.kind(pc, B) == KindDef {
+		callee, other = fg.calledValue(pc, B, callee)
+	} else if callee.gf.fast {
 		if callee.name, err = fg.nameOf(pc, B, callee.gf); err != nil {
 			return err
 		}
@@ -156,7 +161,7 @@ func anyOf(conds ...string) string {
 // result goes into register A.
 func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) error {
 	if callee.gf.fast {
-		if callee.name != nil {
+		if callee.name != nil || callee.value {
 			fg.gf.addCall(callee.gf)
 		}
 		args = fg.withFunc(callee, args)

@@ -63,7 +63,7 @@ func linkClasses(units []*pickUnit) *classTable {
 	for _, u := range units {
 		defs := map[ast.StmtTy]*defInfo{}
 		for _, d := range u.defs {
-			defs[d.node] = d
+			defs[d.node.(ast.StmtTy)] = d
 		}
 		scope := u.mi.scope
 		names := make([]string, 0, len(scope.classes))

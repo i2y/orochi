@@ -194,10 +194,16 @@ const (
 	// goes on.
 	KindEnum
 	KindZip
+	// KindDef is any object, not NULL, that is expected to be a function of
+	// the def or lambda Type.Name of the program (candidate.key), which code
+	// makes when it runs. As with KindInstance, nothing tests that where the
+	// value comes from: a call tests the callable's code. Generated code
+	// holds its Value.
+	KindDef
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindZip
+const lastKind = KindDef
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -239,6 +245,7 @@ var kindNames = [...]string{
 	KindPair:       "pair",
 	KindEnum:       "enumerate of a sequence",
 	KindZip:        "zip of sequences",
+	KindDef:        "function value",
 }
 
 func (k Kind) String() string {
@@ -252,7 +259,7 @@ func (k Kind) String() string {
 // float, bool, None, a container, a str, an instance, or any object.
 func (k Kind) IsData() bool {
 	switch k {
-	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindInstance, KindOptional:
+	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindInstance, KindOptional, KindDef:
 		return true
 	}
 	return k.IsScalar()
@@ -269,7 +276,9 @@ func (k Kind) IsScalar() bool {
 // object is expected to be. The code that relies on it tests it where it
 // does. A value of any other data kind is of that kind: it was tested where
 // it came from.
-func (k Kind) IsAny() bool { return k == KindObject || k == KindInstance || k == KindOptional }
+func (k Kind) IsAny() bool {
+	return k == KindObject || k == KindInstance || k == KindOptional || k == KindDef
+}
 
 // IsSeq reports whether k is a sequence kind, list or tuple, or the
 // iterator of one.
@@ -522,6 +531,8 @@ func (t Type) String() string {
 		return "builtin " + t.Name
 	case KindInstance, KindMethod:
 		return t.Name
+	case KindDef:
+		return "a function " + t.Name
 	case KindClass:
 		return "class " + t.Name
 	case KindBound:
@@ -907,6 +918,9 @@ const (
 	// or what is in it is not of the type that the analysis found. The
 	// interpreter raises, or goes on with the other value.
 	StopCell
+	// StopFunction (MakeFunction): the globals are a dict that can run Python
+	// code when a name is looked up in it. The interpreter makes the function.
+	StopFunction
 	// The stops of frameless code (Function.Frameless), which has none of the
 	// kinds that depend on a frame or on a name (StopKind.framed).
 
@@ -988,6 +1002,7 @@ var stopNames = [...]string{
 	StopStr:              "str operation raises",
 	StopRaise:            "path that raises",
 	StopCell:             "cell empty or of another type",
+	StopFunction:         "globals for the interpreter",
 	StopCallRoom:         "recursion limit or pending work at a call",
 	StopCallLeft:         "callee stopped",
 	StopLoopPending:      "pending work at a back edge",
@@ -1378,7 +1393,7 @@ func (f *Function) Stops(pc int) []StopKind {
 	}
 	var out []StopKind
 	for _, k := range ti.Stops {
-		if !k.framed() {
+		if !k.framed() || k == StopCallee && f.callsDef(pc) {
 			out = append(out, k)
 		}
 	}

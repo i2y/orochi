@@ -58,7 +58,7 @@ func (fg *funcGen) constant(i int) string {
 	switch {
 	case fg.framed():
 		return fmt.Sprintf("aotrt.Const(f, %d)", i)
-	case fg.gf.takesFunc():
+	case fg.gf.takesFunc:
 		return fmt.Sprintf("aotrt.ConstOf(fn, %d)", i)
 	}
 	return fg.gf.need(fg.g.constantVar(fg.gf, i)).value()
@@ -144,7 +144,7 @@ func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32,
 		fg.setTemp(&regs, pc, int(r))
 	}
 	rec := fmt.Sprintf("aotrt.%s(ts, &%s, %d)", method, fg.gf.funcVar(), pc)
-	if fg.gf.takesFunc() {
+	if fg.gf.takesFunc {
 		rec += ".Of(fn)"
 	}
 	if regs.Len() == 0 {
@@ -353,7 +353,7 @@ func (fg *funcGen) assembleFast() {
 		fmt.Fprintf(w, "r, st := %s\nif st != aotrt.Returned {\n%s}\nreturn %s\n}\n\n", call, left, fmt.Sprintf(l.box, "r"))
 	}
 	sig := []string{"ts *aotrt.Thread", "room int"}
-	if gf.takesFunc() {
+	if gf.takesFunc {
 		sig = append(sig, "fn *aotrt.Function")
 	}
 	for i, p := range fn.Params {

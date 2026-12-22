@@ -655,12 +655,19 @@ func TestProgramSites(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	corpus := map[string]*aot.Report{}
 	byName := map[string]*aot.Function{}
+	// Several functions can have one name, as the lambdas of a function have:
+	// the lists of the functions have them in one order.
+	key := func(seen map[string]int, name string) string {
+		seen[name]++
+		return fmt.Sprintf("%s #%d", name, seen[name])
+	}
+	added := map[string]int{}
 	// The packages of the loops have the functions in the form that the
 	// compiler chooses, before FramelessLoops.
 	chosen := func(name string, r *aot.Report) {
 		for _, fn := range r.Accepted() {
 			f := *fn
-			byName[name+"."+fn.QualName] = &f
+			byName[key(added, name+"."+fn.QualName)] = &f
 		}
 	}
 	for i, r := range reports {
@@ -671,15 +678,15 @@ func TestProgramSites(t *testing.T) {
 	// add adds fn to the functions of the package framed, where it has a frame,
 	// and to those of mixed.
 	add := func(framed, mixed, name string, fn *aot.Function) {
-		byName[mixed+" "+name] = fn
+		byName[key(added, mixed+" "+name)] = fn
 		f := *fn
 		f.Frameless = false
-		byName[framed+" "+name] = &f
+		byName[key(added, framed+" "+name)] = &f
 	}
 	loops := func(mixed, looped, name string, r *aot.Report) {
 		for _, l := range r.Loops {
 			name := fmt.Sprintf(" %s.%s loop %d", name, l.Func.QualName, l.Header)
-			byName[mixed+name], byName[looped+name] = l.Func, l.Func
+			byName[key(added, mixed+name)], byName[key(added, looped+name)] = l.Func, l.Func
 		}
 	}
 	for i, r := range reports {
@@ -703,8 +710,9 @@ func TestProgramSites(t *testing.T) {
 	}
 	emitted := map[aot.StopKind]bool{}
 	check := func(pkg string, names []string, sites func(int) [][2]int) {
+		seen := map[string]int{}
 		for i, name := range names {
-			fn := byName[pkg+" "+name]
+			fn := byName[key(seen, pkg+" "+name)]
 			if fn == nil {
 				t.Fatalf("%s: no typed form of %s", pkg, name)
 			}

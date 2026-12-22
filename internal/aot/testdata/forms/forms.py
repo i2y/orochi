@@ -78,3 +78,12 @@ def far(p: Point, limit: float) -> bool:
 
 def moved(x: float, y: float) -> Moved:
     return Moved(x, y)
+
+
+# A function in a function: its object, the cell that they share, and a call of it.
+def scaled(k: int, x: int) -> int:
+    def scale(y: int) -> int:
+        nonlocal k
+        k += 1
+        return y * k
+    return scale(x)

@@ -71,6 +71,7 @@ var layouts = [lastKind + 1]layout{
 	KindInstance:  valueLayout("%s", "", "ArgAny"),
 	KindOptional:  valueLayout("%s", "", "ArgAny"),
 	KindObject:    valueLayout("%s", "", "ArgAny"),
+	KindDef:       valueLayout("%s", "", "ArgAny"),
 
 	// A range: its start, stop and step.
 	KindRange: {[]layoutVar{{"lo", "int64"}, {"hi", "int64"}, {"st", "int64"}}, "", "", "aotrt.SetRange(ts, f", "Range", ""},
