@@ -1,0 +1,1667 @@
+
+== timedelta
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=-1) -> datetime.timedelta(days=-1)
+  py datetime.timedelta(days=-1, seconds=1, microseconds=1) -> datetime.timedelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=-1, seconds=86399, microseconds=999999) -> datetime.timedelta(days=-1, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=5, seconds=6, microseconds=7) -> datetime.timedelta(days=5, seconds=6, microseconds=7)
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  py datetime.timedelta(microseconds=1) -> datetime.timedelta(microseconds=1)
+  py datetime.timedelta(days=-1, seconds=86399, microseconds=999999) -> datetime.timedelta(days=-1, seconds=86399, microseconds=999999)
+  py MyDelta<MyDelta(days=5, seconds=6, microseconds=7)> -> MyDelta<MyDelta(days=5, seconds=6, microseconds=7)>
+  py MyDelta<MyDelta(days=-1, seconds=1, microseconds=1)> -> MyDelta<MyDelta(days=-1, seconds=1, microseconds=1)>
+  py MyDelta<MyDelta(0)> -> MyDelta<MyDelta(0)>
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  py datetime.date(2022, 6, 7) -> ! time_delta_type () 'Input should be a valid timedelta'
+  py datetime.time(1, 0) -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 0 -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1 -> datetime.timedelta(seconds=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -1 -> datetime.timedelta(days=-1, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399 -> datetime.timedelta(seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1654560000 -> datetime.timedelta(days=19150)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1654560001 -> datetime.timedelta(days=19150, seconds=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 20000000000 -> datetime.timedelta(days=231481, seconds=41600)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 20000000001 -> datetime.timedelta(days=231481, seconds=41601)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -20000000000 -> datetime.timedelta(days=-231482, seconds=44800)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -20000000001 -> datetime.timedelta(days=-231482, seconds=44799)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 253402300799 -> datetime.timedelta(days=2932896, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 253402300800 -> datetime.timedelta(days=2932897)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 253402300799000 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 253402300800000 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -62167219200 -> datetime.timedelta(days=-719528)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -62167219201 -> datetime.timedelta(days=-719529, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -62135596800 -> datetime.timedelta(days=-719162)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -62135596801 -> datetime.timedelta(days=-719163, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -62167219200000 -> datetime.timedelta(days=-719528000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -62167219200001 -> datetime.timedelta(days=-719528001, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 4294967295 -> datetime.timedelta(days=49710, seconds=23295)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 4294967296 -> datetime.timedelta(days=49710, seconds=23296)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 9223372036854775807 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 9223372036854775808 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -9223372036854775808 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -9223372036854775809 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1000000000000000000000000000000 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py True -> datetime.timedelta(seconds=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py False -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 0.0 -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -0.0 -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 0.5 -> datetime.timedelta(microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -0.5 -> datetime.timedelta(days=-1, seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1.5 -> datetime.timedelta(seconds=1, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.999999 -> datetime.timedelta(seconds=86399, microseconds=999999)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.9999999 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400.5 -> datetime.timedelta(days=1, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1654560000.0 -> datetime.timedelta(days=19150)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1654560000.123456 -> datetime.timedelta(days=19150, microseconds=123456)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1654560000.1234567 -> datetime.timedelta(days=19150, microseconds=123457)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1654560000123.456 -> datetime.timedelta(days=19150000, seconds=123, microseconds=456055)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 20000000000.5 -> datetime.timedelta(days=231481, seconds=41600, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 253402300800.0 -> datetime.timedelta(days=2932897)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1e-07 -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1000000000000000.0 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1e+19 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -1e+19 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1e+300 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py nan -> ! time_delta_parsing () 'Input should be a valid timedelta, NaN values not permitted' ctx={'error': 'NaN values not permitted'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py inf -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -inf -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py Decimal('86399') -> datetime.timedelta(seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py Decimal('1.5') -> datetime.timedelta(seconds=1, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py Decimal('1654560000.1234565') -> datetime.timedelta(days=19150, microseconds=123456)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py Decimal('NaN') -> ! time_delta_parsing () 'Input should be a valid timedelta, NaN values not permitted' ctx={'error': 'NaN values not permitted'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py Decimal('Infinity') -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py Decimal('1E+400') -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py Fraction(1, 2) -> datetime.timedelta(microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py <datetimelib.Index object at 0x..> -> datetime.timedelta(seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py <datetimelib.Float object at 0x..> -> datetime.timedelta(seconds=1, microseconds=250000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py <datetimelib.BadIndex object at 0x..> -> ! time_delta_type () 'Input should be a valid timedelta'
+  py <datetimelib.BadFloat object at 0x..> -> ! time_delta_type () 'Input should be a valid timedelta'
+  py MyInt<5> -> datetime.timedelta(seconds=5)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py MyFloat<5.5> -> datetime.timedelta(seconds=5, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1j -> ! time_delta_type () 'Input should be a valid timedelta'
+  py [] -> ! time_delta_type () 'Input should be a valid timedelta'
+  py [1] -> ! time_delta_type () 'Input should be a valid timedelta'
+  py {} -> ! time_delta_type () 'Input should be a valid timedelta'
+  py (1,) -> ! time_delta_type () 'Input should be a valid timedelta'
+  py <class object> -> ! time_delta_type () 'Input should be a valid timedelta'
+  py <class date> -> ! time_delta_type () 'Input should be a valid timedelta'
+  py <class timedelta> -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399999913600 -> datetime.timedelta(days=999999999)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400000000000 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400000000000 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399999913600.5 -> datetime.timedelta(days=999999999, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 370000000000000.0 -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1Y2M3W4DT5H6M7.8S' -> datetime.timedelta(days=450, seconds=18367, microseconds=800000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1.5Y' -> datetime.timedelta(days=547, seconds=43200)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1,5M' -> datetime.timedelta(days=45)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1.123W' -> datetime.timedelta(days=7, seconds=74390, microseconds=400000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0.0000001S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT1.9999999S' -> datetime.timedelta(seconds=2)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1D' -> datetime.timedelta(days=-1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '+P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P' -> ! time_delta_parsing () 'Input should be a valid timedelta, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT' -> ! time_delta_parsing () 'Input should be a valid timedelta, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1' -> ! time_delta_parsing () 'Input should be a valid timedelta, quantity invalid in date part of duration' ctx={'error': 'quantity invalid in date part of duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PD' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1X' -> ! time_delta_parsing () 'Input should be a valid timedelta, quantity invalid in date part of duration' ctx={'error': 'quantity invalid in date part of duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT1X' -> ! time_delta_parsing () 'Input should be a valid timedelta, quantity invalid in time part of duration' ctx={'error': 'quantity invalid in time part of duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1DT1MT1S' -> ! time_delta_parsing () 'Input should be a valid timedelta, `t` character repeated in duration' ctx={'error': '`t` character repeated in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1.1DT1S' -> ! time_delta_parsing () 'Input should be a valid timedelta, quantity fraction invalid in duration' ctx={'error': 'quantity fraction invalid in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'p1d' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1D ' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P999999999D' -> datetime.timedelta(days=999999999)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P1000000000D' -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P999999999DT1S' -> raises OverflowError: days=-1000000000; must have magnitude <= 999999999
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P999999999DT86399.999999S' -> datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P999999999DT86400S' -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'P4294967296D' -> ! time_delta_parsing () 'Input should be a valid timedelta, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT4294967295S' -> datetime.timedelta(days=49710, seconds=23295)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT4294967296S' -> ! time_delta_parsing () 'Input should be a valid timedelta, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT1000000000H' -> ! time_delta_parsing () 'Input should be a valid timedelta, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '12:13:14' -> datetime.timedelta(seconds=43994)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '1:13' -> ! time_delta_parsing () 'Input should be a valid timedelta, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-1:13:14.5' -> datetime.timedelta(days=-1, seconds=82005, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '12:13:14.1234567' -> datetime.timedelta(seconds=43994, microseconds=123456)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '12:13:14.123x' -> ! time_delta_parsing () 'Input should be a valid timedelta, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '24:00' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '9999999999:00' -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '2400000000:00' -> datetime.timedelta(days=100000000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '2400000001:00' -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '10000000000:00' -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '12:60' -> ! time_delta_parsing () 'Input should be a valid timedelta, minute value is outside expected range of 0-59' ctx={'error': 'minute value is outside expected range of 0-59'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '12:13:60' -> ! time_delta_parsing () 'Input should be a valid timedelta, second value is outside expected range of 0-59' ctx={'error': 'second value is outside expected range of 0-59'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '1x:13' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '12:13:14Z' -> ! time_delta_parsing () 'Input should be a valid timedelta, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3 days' -> datetime.timedelta(days=3)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3day' -> datetime.timedelta(days=3)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3d' -> datetime.timedelta(days=3)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3 D, 12:13:14' -> datetime.timedelta(days=3, seconds=43994)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3 days 12:13' -> datetime.timedelta(days=3, seconds=43980)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3 days, 24:00' -> ! time_delta_parsing () 'Input should be a valid timedelta, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-3 days 01:00' -> datetime.timedelta(days=-4, seconds=82800)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3 weeks' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '3' -> ! time_delta_parsing () 'Input should be a valid timedelta, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '86400' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '1.5' -> ! time_delta_parsing () 'Input should be a valid timedelta, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-3 dayx' -> ! time_delta_parsing () 'Input should be a valid timedelta, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '4294967296 days' -> ! time_delta_parsing () 'Input should be a valid timedelta, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py ' 1 day' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '' -> ! time_delta_parsing () 'Input should be a valid timedelta, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py ' ' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-' -> ! time_delta_parsing () 'Input should be a valid timedelta, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '+' -> ! time_delta_parsing () 'Input should be a valid timedelta, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '.' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '1.' -> ! time_delta_parsing () 'Input should be a valid timedelta, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '.5' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '1e3' -> ! time_delta_parsing () 'Input should be a valid timedelta, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '1.5e3' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'nan' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'inf' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '1_000' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '٣' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '\x00' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '2020-01-01\x00' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'é2020-01-01' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid character in hour' ctx={'error': 'invalid character in hour'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '2020-01-01\udcff' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py b'\xff' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py b'' -> ! time_delta_parsing () 'Input should be a valid timedelta, input is too short' ctx={'error': 'input is too short'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py b'P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py b'1 day' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py bytearray(b'P1D') -> ! time_delta_type () 'Input should be a valid timedelta'
+  py MyStr<'P1D'> -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py MyBytes<b'P1D'> -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '0' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  json '1' -> datetime.timedelta(seconds=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=1
+  json '-1' -> datetime.timedelta(days=-1, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=-1
+  json '86399' -> datetime.timedelta(seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86399
+  json '86400' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '1654560000' -> datetime.timedelta(days=19150)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=1654560000
+  json '1654560001' -> datetime.timedelta(days=19150, seconds=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=1654560001
+  json '1654560000000' -> datetime.timedelta(days=19150000)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=1654560000000
+  json '1654560000.5' -> datetime.timedelta(days=19150, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=1654560000.5
+  json '1.5' -> datetime.timedelta(seconds=1, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=1.5
+  json '-0.5' -> datetime.timedelta(days=-1, seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=-0.5
+  json '1e3' -> datetime.timedelta(seconds=1000)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=1000.0
+  json '1e400' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 days' input=inf ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=inf
+  json '9223372036854775808' -> ! time_delta_type () 'Input should be a valid duration' input=9223372036854775808
+  json '1000000000000000000000000000000' -> ! time_delta_type () 'Input should be a valid duration' input=1000000000000000000000000000000
+  json 'NaN' -> ! time_delta_parsing () 'Input should be a valid duration, NaN values not permitted' input=nan ctx={'error': 'NaN values not permitted'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=nan
+  json 'Infinity' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 days' input=inf ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=inf
+  json '-Infinity' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 days' input=-inf ctx={'error': 'durations may not exceed 999,999,999 days'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=-inf
+  json 'true' -> ! time_delta_type () 'Input should be a valid duration' input=True
+  json 'false' -> ! time_delta_type () 'Input should be a valid duration' input=False
+  json 'null' -> ! time_delta_type () 'Input should be a valid duration' input=None
+  json '[]' -> ! time_delta_type () 'Input should be a valid duration' input=[]
+  json '{}' -> ! time_delta_type () 'Input should be a valid duration' input={}
+  json '""' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' input='' ctx={'error': 'input is too short'}
+  json '"x"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' input='x' ctx={'error': 'invalid digit in duration'}
+  json '"\\ud800"' -> ! json_invalid () 'Invalid JSON: unexpected end of hex escape at line 1 column 8' ctx={'error': 'unexpected end of hex escape at line 1 column 8'}
+  json '"1654560000"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' input='1654560000' ctx={'error': 'invalid character in hour'}
+  json '"P1Y2M3W4DT5H6M7.8S"' -> datetime.timedelta(days=450, seconds=18367, microseconds=800000)
+  json '"P1.5Y"' -> datetime.timedelta(days=547, seconds=43200)
+  json '"P1,5M"' -> datetime.timedelta(days=45)
+  json '"P1.123W"' -> datetime.timedelta(days=7, seconds=74390, microseconds=400000)
+  json '"PT0.0000001S"' -> datetime.timedelta(0)
+  json '"PT1.9999999S"' -> datetime.timedelta(seconds=2)
+  json '"-P1D"' -> datetime.timedelta(days=-1)
+  json '"+P1D"' -> datetime.timedelta(days=1)
+  json '"P"' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' input='P' ctx={'error': 'input is too short'}
+  json '"PT"' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' input='PT' ctx={'error': 'input is too short'}
+  json '"P1"' -> ! time_delta_parsing () 'Input should be a valid duration, quantity invalid in date part of duration' input='P1' ctx={'error': 'quantity invalid in date part of duration'}
+  json '"PD"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' input='PD' ctx={'error': 'invalid digit in duration'}
+  json '"P1X"' -> ! time_delta_parsing () 'Input should be a valid duration, quantity invalid in date part of duration' input='P1X' ctx={'error': 'quantity invalid in date part of duration'}
+  json '"PT1X"' -> ! time_delta_parsing () 'Input should be a valid duration, quantity invalid in time part of duration' input='PT1X' ctx={'error': 'quantity invalid in time part of duration'}
+  json '"P1DT1MT1S"' -> ! time_delta_parsing () 'Input should be a valid duration, `t` character repeated in duration' input='P1DT1MT1S' ctx={'error': '`t` character repeated in duration'}
+  json '"P1.1DT1S"' -> ! time_delta_parsing () 'Input should be a valid duration, quantity fraction invalid in duration' input='P1.1DT1S' ctx={'error': 'quantity fraction invalid in duration'}
+  json '"p1d"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' input='p1d' ctx={'error': 'invalid digit in duration'}
+  json '"P1D "' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' input='P1D ' ctx={'error': 'invalid digit in duration'}
+  json '"P999999999D"' -> datetime.timedelta(days=999999999)
+  json '"P1000000000D"' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 days' input='P1000000000D' ctx={'error': 'durations may not exceed 999,999,999 days'}
+  json '"-P999999999DT1S"' -> raises OverflowError: days=-1000000000; must have magnitude <= 999999999
+  json '"P999999999DT86399.999999S"' -> datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  json '"P999999999DT86400S"' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 days' input='P999999999DT86400S' ctx={'error': 'durations may not exceed 999,999,999 days'}
+  json '"P4294967296D"' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' input='P4294967296D' ctx={'error': 'a numeric value in the duration is too large'}
+  json '"PT4294967295S"' -> datetime.timedelta(days=49710, seconds=23295)
+  json '"PT4294967296S"' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' input='PT4294967296S' ctx={'error': 'a numeric value in the duration is too large'}
+  json '"PT1000000000H"' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' input='PT1000000000H' ctx={'error': 'a numeric value in the duration is too large'}
+  json '"12:13:14"' -> datetime.timedelta(seconds=43994)
+  json '"1:13"' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' input='1:13' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  json '"-1:13:14.5"' -> datetime.timedelta(days=-1, seconds=82005, microseconds=500000)
+  json '"12:13:14.1234567"' -> datetime.timedelta(seconds=43994, microseconds=123456)
+  json '"12:13:14.123x"' -> ! time_delta_parsing () 'Input should be a valid duration, unexpected extra characters at the end of the input' input='12:13:14.123x' ctx={'error': 'unexpected extra characters at the end of the input'}
+  json '"24:00"' -> datetime.timedelta(days=1)
+  json '"9999999999:00"' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' input='9999999999:00' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  json '"2400000000:00"' -> datetime.timedelta(days=100000000)
+  json '"2400000001:00"' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' input='2400000001:00' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  json '"10000000000:00"' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' input='10000000000:00' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  json '"12:60"' -> ! time_delta_parsing () 'Input should be a valid duration, minute value is outside expected range of 0-59' input='12:60' ctx={'error': 'minute value is outside expected range of 0-59'}
+  json '"12:13:60"' -> ! time_delta_parsing () 'Input should be a valid duration, second value is outside expected range of 0-59' input='12:13:60' ctx={'error': 'second value is outside expected range of 0-59'}
+  json '"1x:13"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' input='1x:13' ctx={'error': 'invalid character in hour'}
+  json '"12:13:14Z"' -> ! time_delta_parsing () 'Input should be a valid duration, unexpected extra characters at the end of the input' input='12:13:14Z' ctx={'error': 'unexpected extra characters at the end of the input'}
+  json '"3 days"' -> datetime.timedelta(days=3)
+  json '"3day"' -> datetime.timedelta(days=3)
+  json '"3d"' -> datetime.timedelta(days=3)
+  json '"3 D, 12:13:14"' -> datetime.timedelta(days=3, seconds=43994)
+  json '"3 days 12:13"' -> datetime.timedelta(days=3, seconds=43980)
+  json '"3 days, 24:00"' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' input='3 days, 24:00' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  json '"-3 days 01:00"' -> datetime.timedelta(days=-4, seconds=82800)
+  json '"3 weeks"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' input='3 weeks' ctx={'error': 'invalid character in hour'}
+  json '"3"' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' input='3' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  json '"86400"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' input='86400' ctx={'error': 'invalid character in hour'}
+  json '"1.5"' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' input='1.5' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  json '"-3 dayx"' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' input='-3 dayx' ctx={'error': 'input is too short'}
+  json '"4294967296 days"' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' input='4294967296 days' ctx={'error': 'a numeric value in the duration is too large'}
+  json '" 1 day"' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' input=' 1 day' ctx={'error': 'invalid digit in duration'}
+  str 'P1Y2M3W4DT5H6M7.8S' -> datetime.timedelta(days=450, seconds=18367, microseconds=800000)
+  str 'P1.5Y' -> datetime.timedelta(days=547, seconds=43200)
+  str 'P1,5M' -> datetime.timedelta(days=45)
+  str 'P1.123W' -> datetime.timedelta(days=7, seconds=74390, microseconds=400000)
+  str 'PT0.0000001S' -> datetime.timedelta(0)
+  str 'PT1.9999999S' -> datetime.timedelta(seconds=2)
+  str '-P1D' -> datetime.timedelta(days=-1)
+  str '+P1D' -> datetime.timedelta(days=1)
+  str 'P' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' ctx={'error': 'input is too short'}
+  str 'PT' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' ctx={'error': 'input is too short'}
+  str 'P1' -> ! time_delta_parsing () 'Input should be a valid duration, quantity invalid in date part of duration' ctx={'error': 'quantity invalid in date part of duration'}
+  str 'PD' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str 'P1X' -> ! time_delta_parsing () 'Input should be a valid duration, quantity invalid in date part of duration' ctx={'error': 'quantity invalid in date part of duration'}
+  str 'PT1X' -> ! time_delta_parsing () 'Input should be a valid duration, quantity invalid in time part of duration' ctx={'error': 'quantity invalid in time part of duration'}
+  str 'P1DT1MT1S' -> ! time_delta_parsing () 'Input should be a valid duration, `t` character repeated in duration' ctx={'error': '`t` character repeated in duration'}
+  str 'P1.1DT1S' -> ! time_delta_parsing () 'Input should be a valid duration, quantity fraction invalid in duration' ctx={'error': 'quantity fraction invalid in duration'}
+  str 'p1d' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str 'P1D ' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str 'P999999999D' -> datetime.timedelta(days=999999999)
+  str 'P1000000000D' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+  str '-P999999999DT1S' -> raises OverflowError: days=-1000000000; must have magnitude <= 999999999
+  str 'P999999999DT86399.999999S' -> datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  str 'P999999999DT86400S' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 days' ctx={'error': 'durations may not exceed 999,999,999 days'}
+  str 'P4294967296D' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+  str 'PT4294967295S' -> datetime.timedelta(days=49710, seconds=23295)
+  str 'PT4294967296S' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+  str 'PT1000000000H' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+  str '12:13:14' -> datetime.timedelta(seconds=43994)
+  str '1:13' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  str '-1:13:14.5' -> datetime.timedelta(days=-1, seconds=82005, microseconds=500000)
+  str '12:13:14.1234567' -> datetime.timedelta(seconds=43994, microseconds=123456)
+  str '12:13:14.123x' -> ! time_delta_parsing () 'Input should be a valid duration, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+  str '24:00' -> datetime.timedelta(days=1)
+  str '9999999999:00' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  str '2400000000:00' -> datetime.timedelta(days=100000000)
+  str '2400000001:00' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  str '10000000000:00' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  str '12:60' -> ! time_delta_parsing () 'Input should be a valid duration, minute value is outside expected range of 0-59' ctx={'error': 'minute value is outside expected range of 0-59'}
+  str '12:13:60' -> ! time_delta_parsing () 'Input should be a valid duration, second value is outside expected range of 0-59' ctx={'error': 'second value is outside expected range of 0-59'}
+  str '1x:13' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '12:13:14Z' -> ! time_delta_parsing () 'Input should be a valid duration, unexpected extra characters at the end of the input' ctx={'error': 'unexpected extra characters at the end of the input'}
+  str '3 days' -> datetime.timedelta(days=3)
+  str '3day' -> datetime.timedelta(days=3)
+  str '3d' -> datetime.timedelta(days=3)
+  str '3 D, 12:13:14' -> datetime.timedelta(days=3, seconds=43994)
+  str '3 days 12:13' -> datetime.timedelta(days=3, seconds=43980)
+  str '3 days, 24:00' -> ! time_delta_parsing () 'Input should be a valid duration, durations may not exceed 999,999,999 hours' ctx={'error': 'durations may not exceed 999,999,999 hours'}
+  str '-3 days 01:00' -> datetime.timedelta(days=-4, seconds=82800)
+  str '3 weeks' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '3' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  str '86400' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '1.5' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  str '-3 dayx' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' ctx={'error': 'input is too short'}
+  str '4294967296 days' -> ! time_delta_parsing () 'Input should be a valid duration, a numeric value in the duration is too large' ctx={'error': 'a numeric value in the duration is too large'}
+  str ' 1 day' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str '' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' ctx={'error': 'input is too short'}
+  str ' ' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str 'x' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str '-' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' ctx={'error': 'input is too short'}
+  str '+' -> ! time_delta_parsing () 'Input should be a valid duration, input is too short' ctx={'error': 'input is too short'}
+  str '.' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str '1.' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  str '.5' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str '1e3' -> ! time_delta_parsing () 'Input should be a valid duration, "day" identifier in duration not correctly formatted' ctx={'error': '"day" identifier in duration not correctly formatted'}
+  str '1.5e3' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str 'nan' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str 'inf' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str '1_000' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '٣' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str '\x00' -> ! time_delta_parsing () 'Input should be a valid duration, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+  str '2020-01-01\x00' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str 'é2020-01-01' -> ! time_delta_parsing () 'Input should be a valid duration, invalid character in hour' ctx={'error': 'invalid character in hour'}
+  str '\ud800' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  str '2020-01-01\udcff' -> ! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string'
+  str None -> ! string_type () 'Input should be a valid string'
+  str 1 -> ! string_type () 'Input should be a valid string'
+  str datetime.timedelta(days=1) -> ! string_type () 'Input should be a valid string'
+  str {} -> ! time_delta_type () 'Input should be a valid duration'
+  str {'a': '1'} -> ! time_delta_type () 'Input should be a valid duration'
+
+== timedelta, strict in the schema
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py MyDelta<MyDelta(days=1)> -> MyDelta<MyDelta(days=1)>
+  py 'P1D' -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1 -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 1.5 -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '1' -> ! time_delta_type () 'Input should be a valid duration' input=1
+  json '1.5' -> ! time_delta_type () 'Input should be a valid duration' input=1.5
+  str 'P1D' -> datetime.timedelta(days=1)
+
+== timedelta, strict in the config
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P1D' -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '1' -> ! time_delta_type () 'Input should be a valid duration' input=1
+
+== microseconds_precision=truncate
+  py '00:00:00.123456' -> datetime.timedelta(microseconds=123456)
+  py '00:00:00.1234567' -> datetime.timedelta(microseconds=123456)
+  py '1 day, 00:00:00.123456789' -> datetime.timedelta(days=1, microseconds=123456)
+  py 'PT0.1234567S' -> datetime.timedelta(microseconds=123457)
+  py '123:00:00.1234567' -> datetime.timedelta(days=5, seconds=10800, microseconds=123456)
+  py '00:00:00.123456x' -> datetime.timedelta(microseconds=123456)
+  py 0.1234567 -> datetime.timedelta(microseconds=123457)
+  json '"00:00:00.123456"' -> datetime.timedelta(microseconds=123456)
+  json '"00:00:00.1234567"' -> datetime.timedelta(microseconds=123456)
+  json '"1 day, 00:00:00.123456789"' -> datetime.timedelta(days=1, microseconds=123456)
+  json '"PT0.1234567S"' -> datetime.timedelta(microseconds=123457)
+  json '"123:00:00.1234567"' -> datetime.timedelta(days=5, seconds=10800, microseconds=123456)
+  json '"00:00:00.123456x"' -> datetime.timedelta(microseconds=123456)
+  str '00:00:00.123456' -> datetime.timedelta(microseconds=123456)
+  str '00:00:00.1234567' -> datetime.timedelta(microseconds=123456)
+  str '1 day, 00:00:00.123456789' -> datetime.timedelta(days=1, microseconds=123456)
+  str 'PT0.1234567S' -> datetime.timedelta(microseconds=123457)
+  str '123:00:00.1234567' -> datetime.timedelta(days=5, seconds=10800, microseconds=123456)
+  str '00:00:00.123456x' -> datetime.timedelta(microseconds=123456)
+
+== microseconds_precision=truncate in the config
+  py '00:00:00.1234567' -> datetime.timedelta(microseconds=123456)
+
+== microseconds_precision=error
+  py '00:00:00.123456' -> datetime.timedelta(microseconds=123456)
+  py '00:00:00.1234567' -> ! time_delta_parsing () 'Input should be a valid timedelta, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py '1 day, 00:00:00.123456789' -> ! time_delta_parsing () 'Input should be a valid timedelta, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py 'PT0.1234567S' -> datetime.timedelta(microseconds=123457)
+  py '123:00:00.1234567' -> ! time_delta_parsing () 'Input should be a valid timedelta, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py '00:00:00.123456x' -> ! time_delta_parsing () 'Input should be a valid timedelta, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  py 0.1234567 -> datetime.timedelta(microseconds=123457)
+  json '"00:00:00.123456"' -> datetime.timedelta(microseconds=123456)
+  json '"00:00:00.1234567"' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' input='00:00:00.1234567' ctx={'error': 'second fraction value is more than 6 digits long'}
+  json '"1 day, 00:00:00.123456789"' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' input='1 day, 00:00:00.123456789' ctx={'error': 'second fraction value is more than 6 digits long'}
+  json '"PT0.1234567S"' -> datetime.timedelta(microseconds=123457)
+  json '"123:00:00.1234567"' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' input='123:00:00.1234567' ctx={'error': 'second fraction value is more than 6 digits long'}
+  json '"00:00:00.123456x"' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' input='00:00:00.123456x' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '00:00:00.123456' -> datetime.timedelta(microseconds=123456)
+  str '00:00:00.1234567' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '1 day, 00:00:00.123456789' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str 'PT0.1234567S' -> datetime.timedelta(microseconds=123457)
+  str '123:00:00.1234567' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+  str '00:00:00.123456x' -> ! time_delta_parsing () 'Input should be a valid duration, second fraction value is more than 6 digits long' ctx={'error': 'second fraction value is more than 6 digits long'}
+
+== microseconds_precision=error in the config
+  py '00:00:00.1234567' -> datetime.timedelta(microseconds=123456)
+
+== gt=datetime.timedelta(days=1)
+  py datetime.timedelta(days=1) -> ! greater_than () 'Input should be greater than 1 day' ctx={'gt': '1 day'}
+  py datetime.timedelta(days=1, seconds=1) -> datetime.timedelta(days=1, seconds=1)
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> ! greater_than () 'Input should be greater than 1 day' ctx={'gt': '1 day'}
+  py datetime.timedelta(days=-1) -> ! greater_than () 'Input should be greater than 1 day' ctx={'gt': '1 day'}
+  py datetime.timedelta(days=-2) -> ! greater_than () 'Input should be greater than 1 day' ctx={'gt': '1 day'}
+  py MyDelta<MyDelta(days=1)> -> ! greater_than () 'Input should be greater than 1 day' ctx={'gt': '1 day'}
+  py MyDelta<MyDelta(days=2)> -> MyDelta<MyDelta(days=2)>
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> ! greater_than () 'Input should be greater than 1 day' ctx={'gt': '1 day'}
+  py 'P1D' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=1) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(0) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(0) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=-2, seconds=86399) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=1) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(seconds=86399, microseconds=500000) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=-1) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=1) ctx={'gt': '1 day'}
+  json '"P2D"' -> datetime.timedelta(days=2)
+  json '"-P1D"' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=-1) ctx={'gt': '1 day'}
+  json '86400' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=1) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(0) ctx={'gt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=1) ctx={'gt': '1 day'}
+  str '-P2D' -> ! greater_than () 'Input should be greater than 1 day' input=datetime.timedelta(days=-2) ctx={'gt': '1 day'}
+
+== gt=datetime.timedelta(days=-1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, seconds=1) -> datetime.timedelta(days=1, seconds=1)
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> datetime.timedelta(seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-1) -> ! greater_than () 'Input should be greater than -1 days' ctx={'gt': '-1 days'}
+  py datetime.timedelta(days=-2) -> ! greater_than () 'Input should be greater than -1 days' ctx={'gt': '-1 days'}
+  py MyDelta<MyDelta(days=1)> -> MyDelta<MyDelta(days=1)>
+  py MyDelta<MyDelta(days=2)> -> MyDelta<MyDelta(days=2)>
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> MyDelta<MyDelta(days=-1, seconds=5)>
+  py 'P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> ! greater_than () 'Input should be greater than -1 days' input=datetime.timedelta(days=-2, seconds=86399) ctx={'gt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> datetime.timedelta(seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> ! greater_than () 'Input should be greater than -1 days' input=datetime.timedelta(days=-1) ctx={'gt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '"P2D"' -> datetime.timedelta(days=2)
+  json '"-P1D"' -> ! greater_than () 'Input should be greater than -1 days' input=datetime.timedelta(days=-1) ctx={'gt': '-1 days'}
+  json '86400' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> datetime.timedelta(days=1)
+  str '-P2D' -> ! greater_than () 'Input should be greater than -1 days' input=datetime.timedelta(days=-2) ctx={'gt': '-1 days'}
+
+== gt=datetime.timedelta(0)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, seconds=1) -> datetime.timedelta(days=1, seconds=1)
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> datetime.timedelta(seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-1) -> ! greater_than () 'Input should be greater than 0 seconds' ctx={'gt': '0 seconds'}
+  py datetime.timedelta(days=-2) -> ! greater_than () 'Input should be greater than 0 seconds' ctx={'gt': '0 seconds'}
+  py MyDelta<MyDelta(days=1)> -> MyDelta<MyDelta(days=1)>
+  py MyDelta<MyDelta(days=2)> -> MyDelta<MyDelta(days=2)>
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> ! greater_than () 'Input should be greater than 0 seconds' ctx={'gt': '0 seconds'}
+  py 'P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(0) ctx={'gt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(0) ctx={'gt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(days=-2, seconds=86399) ctx={'gt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> datetime.timedelta(seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(days=-1) ctx={'gt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '"P2D"' -> datetime.timedelta(days=2)
+  json '"-P1D"' -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(days=-1) ctx={'gt': '0 seconds'}
+  json '86400' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(0) ctx={'gt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> datetime.timedelta(days=1)
+  str '-P2D' -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(days=-2) ctx={'gt': '0 seconds'}
+
+== gt='P1DT1H1M1.000001S'
+  py datetime.timedelta(days=1) -> ! greater_than () 'Input should be greater than 1 day and 1 hour and 1 minute and 1 second and 1 microsecond' ctx={'gt': '1 day and 1 hour and 1 minute and 1 second and 1 microsecond'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than 1 day and 1 hour and 1 minute and 1 second and 1 microsecond' input=datetime.timedelta(days=-400) ctx={'gt': '1 day and 1 hour and 1 minute and 1 second and 1 microsecond'}
+
+== gt=b'2 days, 02:02:02.000002'
+  py datetime.timedelta(days=1) -> ! greater_than () 'Input should be greater than 2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds' ctx={'gt': '2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than 2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds' input=datetime.timedelta(days=-400) ctx={'gt': '2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds'}
+
+== gt=5
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than 5 seconds' input=datetime.timedelta(days=-400) ctx={'gt': '5 seconds'}
+
+== gt=5.5
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than 5 seconds and 500000 microseconds' input=datetime.timedelta(days=-400) ctx={'gt': '5 seconds and 500000 microseconds'}
+
+== gt=MyDelta(days=1, seconds=1)
+  py datetime.timedelta(days=1) -> ! greater_than () 'Input should be greater than 1 day and 1 second' ctx={'gt': '1 day and 1 second'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than 1 day and 1 second' input=datetime.timedelta(days=-400) ctx={'gt': '1 day and 1 second'}
+
+== gt=MyDelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=-400) ctx={'gt': '-1 days and 1 second and 1 microsecond'}
+
+== gt=datetime.timedelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=-400) ctx={'gt': '-1 days and 1 second and 1 microsecond'}
+
+== gt=datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=1) -> ! greater_than () 'Input should be greater than 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'gt': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py 'P400D' -> ! greater_than () 'Input should be greater than 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(days=400) ctx={'gt': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py '-P400D' -> ! greater_than () 'Input should be greater than 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(days=-400) ctx={'gt': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+
+== gt=datetime.timedelta(days=-999999999)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== gt='-P1.5D'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than -2 days and 12 hours' input=datetime.timedelta(days=-400) ctx={'gt': '-2 days and 12 hours'}
+
+== gt='-PT0S'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than 0 seconds' input=datetime.timedelta(days=-400) ctx={'gt': '0 seconds'}
+
+== gt='P1Y'
+  py datetime.timedelta(days=1) -> ! greater_than () 'Input should be greater than 365 days' ctx={'gt': '365 days'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than () 'Input should be greater than 365 days' input=datetime.timedelta(days=-400) ctx={'gt': '365 days'}
+
+== ge=datetime.timedelta(days=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, seconds=1) -> datetime.timedelta(days=1, seconds=1)
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' ctx={'ge': '1 day'}
+  py datetime.timedelta(days=-1) -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' ctx={'ge': '1 day'}
+  py datetime.timedelta(days=-2) -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' ctx={'ge': '1 day'}
+  py MyDelta<MyDelta(days=1)> -> MyDelta<MyDelta(days=1)>
+  py MyDelta<MyDelta(days=2)> -> MyDelta<MyDelta(days=2)>
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' ctx={'ge': '1 day'}
+  py 'P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(0) ctx={'ge': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(0) ctx={'ge': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(days=-2, seconds=86399) ctx={'ge': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(seconds=86399, microseconds=500000) ctx={'ge': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(days=-1) ctx={'ge': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '"P2D"' -> datetime.timedelta(days=2)
+  json '"-P1D"' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(days=-1) ctx={'ge': '1 day'}
+  json '86400' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(0) ctx={'ge': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> datetime.timedelta(days=1)
+  str '-P2D' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day' input=datetime.timedelta(days=-2) ctx={'ge': '1 day'}
+
+== ge=datetime.timedelta(days=-1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, seconds=1) -> datetime.timedelta(days=1, seconds=1)
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> datetime.timedelta(seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-1) -> datetime.timedelta(days=-1)
+  py datetime.timedelta(days=-2) -> ! greater_than_equal () 'Input should be greater than or equal to -1 days' ctx={'ge': '-1 days'}
+  py MyDelta<MyDelta(days=1)> -> MyDelta<MyDelta(days=1)>
+  py MyDelta<MyDelta(days=2)> -> MyDelta<MyDelta(days=2)>
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> MyDelta<MyDelta(days=-1, seconds=5)>
+  py 'P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> ! greater_than_equal () 'Input should be greater than or equal to -1 days' input=datetime.timedelta(days=-2, seconds=86399) ctx={'ge': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> datetime.timedelta(seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> datetime.timedelta(days=-1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '"P2D"' -> datetime.timedelta(days=2)
+  json '"-P1D"' -> datetime.timedelta(days=-1)
+  json '86400' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> datetime.timedelta(days=1)
+  str '-P2D' -> ! greater_than_equal () 'Input should be greater than or equal to -1 days' input=datetime.timedelta(days=-2) ctx={'ge': '-1 days'}
+
+== ge=datetime.timedelta(0)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, seconds=1) -> datetime.timedelta(days=1, seconds=1)
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> datetime.timedelta(seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-1) -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' ctx={'ge': '0 seconds'}
+  py datetime.timedelta(days=-2) -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' ctx={'ge': '0 seconds'}
+  py MyDelta<MyDelta(days=1)> -> MyDelta<MyDelta(days=1)>
+  py MyDelta<MyDelta(days=2)> -> MyDelta<MyDelta(days=2)>
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' ctx={'ge': '0 seconds'}
+  py 'P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' input=datetime.timedelta(0) ctx={'ge': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' input=datetime.timedelta(days=-2, seconds=86399) ctx={'ge': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> datetime.timedelta(seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' input=datetime.timedelta(days=-1) ctx={'ge': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '"P2D"' -> datetime.timedelta(days=2)
+  json '"-P1D"' -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' input=datetime.timedelta(days=-1) ctx={'ge': '0 seconds'}
+  json '86400' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> datetime.timedelta(days=1)
+  str '-P2D' -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' input=datetime.timedelta(days=-2) ctx={'ge': '0 seconds'}
+
+== ge='P1DT1H1M1.000001S'
+  py datetime.timedelta(days=1) -> ! greater_than_equal () 'Input should be greater than or equal to 1 day and 1 hour and 1 minute and 1 second and 1 microsecond' ctx={'ge': '1 day and 1 hour and 1 minute and 1 second and 1 microsecond'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day and 1 hour and 1 minute and 1 second and 1 microsecond' input=datetime.timedelta(days=-400) ctx={'ge': '1 day and 1 hour and 1 minute and 1 second and 1 microsecond'}
+
+== ge=b'2 days, 02:02:02.000002'
+  py datetime.timedelta(days=1) -> ! greater_than_equal () 'Input should be greater than or equal to 2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds' ctx={'ge': '2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds' input=datetime.timedelta(days=-400) ctx={'ge': '2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds'}
+
+== ge=5
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 5 seconds' input=datetime.timedelta(days=-400) ctx={'ge': '5 seconds'}
+
+== ge=5.5
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 5 seconds and 500000 microseconds' input=datetime.timedelta(days=-400) ctx={'ge': '5 seconds and 500000 microseconds'}
+
+== ge=MyDelta(days=1, seconds=1)
+  py datetime.timedelta(days=1) -> ! greater_than_equal () 'Input should be greater than or equal to 1 day and 1 second' ctx={'ge': '1 day and 1 second'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 1 day and 1 second' input=datetime.timedelta(days=-400) ctx={'ge': '1 day and 1 second'}
+
+== ge=MyDelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=-400) ctx={'ge': '-1 days and 1 second and 1 microsecond'}
+
+== ge=datetime.timedelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=-400) ctx={'ge': '-1 days and 1 second and 1 microsecond'}
+
+== ge=datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=1) -> ! greater_than_equal () 'Input should be greater than or equal to 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'ge': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py 'P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(days=400) ctx={'ge': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(days=-400) ctx={'ge': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+
+== ge=datetime.timedelta(days=-999999999)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== ge='-P1.5D'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to -2 days and 12 hours' input=datetime.timedelta(days=-400) ctx={'ge': '-2 days and 12 hours'}
+
+== ge='-PT0S'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 0 seconds' input=datetime.timedelta(days=-400) ctx={'ge': '0 seconds'}
+
+== ge='P1Y'
+  py datetime.timedelta(days=1) -> ! greater_than_equal () 'Input should be greater than or equal to 365 days' ctx={'ge': '365 days'}
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> ! greater_than_equal () 'Input should be greater than or equal to 365 days' input=datetime.timedelta(days=-400) ctx={'ge': '365 days'}
+
+== lt=datetime.timedelta(days=1)
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than 1 day' ctx={'lt': '1 day'}
+  py datetime.timedelta(days=1, seconds=1) -> ! less_than () 'Input should be less than 1 day' ctx={'lt': '1 day'}
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> datetime.timedelta(seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-1) -> datetime.timedelta(days=-1)
+  py datetime.timedelta(days=-2) -> datetime.timedelta(days=-2)
+  py MyDelta<MyDelta(days=1)> -> ! less_than () 'Input should be less than 1 day' ctx={'lt': '1 day'}
+  py MyDelta<MyDelta(days=2)> -> ! less_than () 'Input should be less than 1 day' ctx={'lt': '1 day'}
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> MyDelta<MyDelta(days=-1, seconds=5)>
+  py 'P1D' -> ! less_than () 'Input should be less than 1 day' input=datetime.timedelta(days=1) ctx={'lt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> datetime.timedelta(days=-2, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> ! less_than () 'Input should be less than 1 day' input=datetime.timedelta(days=1) ctx={'lt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> datetime.timedelta(seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> datetime.timedelta(days=-1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> ! less_than () 'Input should be less than 1 day' input=datetime.timedelta(days=1) ctx={'lt': '1 day'}
+  json '"P2D"' -> ! less_than () 'Input should be less than 1 day' input=datetime.timedelta(days=2) ctx={'lt': '1 day'}
+  json '"-P1D"' -> datetime.timedelta(days=-1)
+  json '86400' -> ! less_than () 'Input should be less than 1 day' input=datetime.timedelta(days=1) ctx={'lt': '1 day'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> ! less_than () 'Input should be less than 1 day' input=datetime.timedelta(days=1) ctx={'lt': '1 day'}
+  str '-P2D' -> datetime.timedelta(days=-2)
+
+== lt=datetime.timedelta(days=-1)
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than -1 days' ctx={'lt': '-1 days'}
+  py datetime.timedelta(days=1, seconds=1) -> ! less_than () 'Input should be less than -1 days' ctx={'lt': '-1 days'}
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> ! less_than () 'Input should be less than -1 days' ctx={'lt': '-1 days'}
+  py datetime.timedelta(days=-1) -> ! less_than () 'Input should be less than -1 days' ctx={'lt': '-1 days'}
+  py datetime.timedelta(days=-2) -> datetime.timedelta(days=-2)
+  py MyDelta<MyDelta(days=1)> -> ! less_than () 'Input should be less than -1 days' ctx={'lt': '-1 days'}
+  py MyDelta<MyDelta(days=2)> -> ! less_than () 'Input should be less than -1 days' ctx={'lt': '-1 days'}
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> ! less_than () 'Input should be less than -1 days' ctx={'lt': '-1 days'}
+  py 'P1D' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=1) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(0) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(0) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> datetime.timedelta(days=-2, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=1) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(seconds=86399, microseconds=500000) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=-1) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=1) ctx={'lt': '-1 days'}
+  json '"P2D"' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=2) ctx={'lt': '-1 days'}
+  json '"-P1D"' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=-1) ctx={'lt': '-1 days'}
+  json '86400' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=1) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(0) ctx={'lt': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> ! less_than () 'Input should be less than -1 days' input=datetime.timedelta(days=1) ctx={'lt': '-1 days'}
+  str '-P2D' -> datetime.timedelta(days=-2)
+
+== lt=datetime.timedelta(0)
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than 0 seconds' ctx={'lt': '0 seconds'}
+  py datetime.timedelta(days=1, seconds=1) -> ! less_than () 'Input should be less than 0 seconds' ctx={'lt': '0 seconds'}
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> ! less_than () 'Input should be less than 0 seconds' ctx={'lt': '0 seconds'}
+  py datetime.timedelta(days=-1) -> datetime.timedelta(days=-1)
+  py datetime.timedelta(days=-2) -> datetime.timedelta(days=-2)
+  py MyDelta<MyDelta(days=1)> -> ! less_than () 'Input should be less than 0 seconds' ctx={'lt': '0 seconds'}
+  py MyDelta<MyDelta(days=2)> -> ! less_than () 'Input should be less than 0 seconds' ctx={'lt': '0 seconds'}
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> MyDelta<MyDelta(days=-1, seconds=5)>
+  py 'P1D' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(days=1) ctx={'lt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(0) ctx={'lt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> datetime.timedelta(days=-2, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(days=1) ctx={'lt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(seconds=86399, microseconds=500000) ctx={'lt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> datetime.timedelta(days=-1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(days=1) ctx={'lt': '0 seconds'}
+  json '"P2D"' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(days=2) ctx={'lt': '0 seconds'}
+  json '"-P1D"' -> datetime.timedelta(days=-1)
+  json '86400' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(days=1) ctx={'lt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(0) ctx={'lt': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(days=1) ctx={'lt': '0 seconds'}
+  str '-P2D' -> datetime.timedelta(days=-2)
+
+== lt='P1DT1H1M1.000001S'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than () 'Input should be less than 1 day and 1 hour and 1 minute and 1 second and 1 microsecond' input=datetime.timedelta(days=400) ctx={'lt': '1 day and 1 hour and 1 minute and 1 second and 1 microsecond'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=b'2 days, 02:02:02.000002'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than () 'Input should be less than 2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds' input=datetime.timedelta(days=400) ctx={'lt': '2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=5
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than 5 seconds' ctx={'lt': '5 seconds'}
+  py 'P400D' -> ! less_than () 'Input should be less than 5 seconds' input=datetime.timedelta(days=400) ctx={'lt': '5 seconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=5.5
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than 5 seconds and 500000 microseconds' ctx={'lt': '5 seconds and 500000 microseconds'}
+  py 'P400D' -> ! less_than () 'Input should be less than 5 seconds and 500000 microseconds' input=datetime.timedelta(days=400) ctx={'lt': '5 seconds and 500000 microseconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=MyDelta(days=1, seconds=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than () 'Input should be less than 1 day and 1 second' input=datetime.timedelta(days=400) ctx={'lt': '1 day and 1 second'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=MyDelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than -1 days and 1 second and 1 microsecond' ctx={'lt': '-1 days and 1 second and 1 microsecond'}
+  py 'P400D' -> ! less_than () 'Input should be less than -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=400) ctx={'lt': '-1 days and 1 second and 1 microsecond'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=datetime.timedelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than -1 days and 1 second and 1 microsecond' ctx={'lt': '-1 days and 1 second and 1 microsecond'}
+  py 'P400D' -> ! less_than () 'Input should be less than -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=400) ctx={'lt': '-1 days and 1 second and 1 microsecond'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt=datetime.timedelta(days=-999999999)
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than -999999999 days' ctx={'lt': '-999999999 days'}
+  py 'P400D' -> ! less_than () 'Input should be less than -999999999 days' input=datetime.timedelta(days=400) ctx={'lt': '-999999999 days'}
+  py '-P400D' -> ! less_than () 'Input should be less than -999999999 days' input=datetime.timedelta(days=-400) ctx={'lt': '-999999999 days'}
+
+== lt='-P1.5D'
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than -2 days and 12 hours' ctx={'lt': '-2 days and 12 hours'}
+  py 'P400D' -> ! less_than () 'Input should be less than -2 days and 12 hours' input=datetime.timedelta(days=400) ctx={'lt': '-2 days and 12 hours'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt='-PT0S'
+  py datetime.timedelta(days=1) -> ! less_than () 'Input should be less than 0 seconds' ctx={'lt': '0 seconds'}
+  py 'P400D' -> ! less_than () 'Input should be less than 0 seconds' input=datetime.timedelta(days=400) ctx={'lt': '0 seconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== lt='P1Y'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than () 'Input should be less than 365 days' input=datetime.timedelta(days=400) ctx={'lt': '365 days'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=datetime.timedelta(days=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, seconds=1) -> ! less_than_equal () 'Input should be less than or equal to 1 day' ctx={'le': '1 day'}
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> datetime.timedelta(seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-1) -> datetime.timedelta(days=-1)
+  py datetime.timedelta(days=-2) -> datetime.timedelta(days=-2)
+  py MyDelta<MyDelta(days=1)> -> MyDelta<MyDelta(days=1)>
+  py MyDelta<MyDelta(days=2)> -> ! less_than_equal () 'Input should be less than or equal to 1 day' ctx={'le': '1 day'}
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> MyDelta<MyDelta(days=-1, seconds=5)>
+  py 'P1D' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> datetime.timedelta(days=-2, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> datetime.timedelta(seconds=86399, microseconds=500000)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> datetime.timedelta(days=-1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> datetime.timedelta(days=1)
+  json '"P2D"' -> ! less_than_equal () 'Input should be less than or equal to 1 day' input=datetime.timedelta(days=2) ctx={'le': '1 day'}
+  json '"-P1D"' -> datetime.timedelta(days=-1)
+  json '86400' -> datetime.timedelta(days=1)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> datetime.timedelta(days=1)
+  str '-P2D' -> datetime.timedelta(days=-2)
+
+== le=datetime.timedelta(days=-1)
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to -1 days' ctx={'le': '-1 days'}
+  py datetime.timedelta(days=1, seconds=1) -> ! less_than_equal () 'Input should be less than or equal to -1 days' ctx={'le': '-1 days'}
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> ! less_than_equal () 'Input should be less than or equal to -1 days' ctx={'le': '-1 days'}
+  py datetime.timedelta(days=-1) -> datetime.timedelta(days=-1)
+  py datetime.timedelta(days=-2) -> datetime.timedelta(days=-2)
+  py MyDelta<MyDelta(days=1)> -> ! less_than_equal () 'Input should be less than or equal to -1 days' ctx={'le': '-1 days'}
+  py MyDelta<MyDelta(days=2)> -> ! less_than_equal () 'Input should be less than or equal to -1 days' ctx={'le': '-1 days'}
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> ! less_than_equal () 'Input should be less than or equal to -1 days' ctx={'le': '-1 days'}
+  py 'P1D' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(days=1) ctx={'le': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(0) ctx={'le': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(0) ctx={'le': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> datetime.timedelta(days=-2, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(days=1) ctx={'le': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(seconds=86399, microseconds=500000) ctx={'le': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> datetime.timedelta(days=-1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(days=1) ctx={'le': '-1 days'}
+  json '"P2D"' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(days=2) ctx={'le': '-1 days'}
+  json '"-P1D"' -> datetime.timedelta(days=-1)
+  json '86400' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(days=1) ctx={'le': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(0) ctx={'le': '-1 days'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> ! less_than_equal () 'Input should be less than or equal to -1 days' input=datetime.timedelta(days=1) ctx={'le': '-1 days'}
+  str '-P2D' -> datetime.timedelta(days=-2)
+
+== le=datetime.timedelta(0)
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' ctx={'le': '0 seconds'}
+  py datetime.timedelta(days=1, seconds=1) -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' ctx={'le': '0 seconds'}
+  py datetime.timedelta(seconds=86399, microseconds=999999) -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' ctx={'le': '0 seconds'}
+  py datetime.timedelta(days=-1) -> datetime.timedelta(days=-1)
+  py datetime.timedelta(days=-2) -> datetime.timedelta(days=-2)
+  py MyDelta<MyDelta(days=1)> -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' ctx={'le': '0 seconds'}
+  py MyDelta<MyDelta(days=2)> -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' ctx={'le': '0 seconds'}
+  py MyDelta<MyDelta(days=-1, seconds=5)> -> MyDelta<MyDelta(days=-1, seconds=5)>
+  py 'P1D' -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(days=1) ctx={'le': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-PT0S' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py '-P1DT1S' -> datetime.timedelta(days=-2, seconds=86399)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86400 -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(days=1) ctx={'le': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 86399.5 -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(seconds=86399, microseconds=500000) ctx={'le': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py -86400 -> datetime.timedelta(days=-1)
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py 'x' -> ! time_delta_parsing () 'Input should be a valid timedelta, invalid digit in duration' ctx={'error': 'invalid digit in duration'}
+    strict -> ! time_delta_type () 'Input should be a valid timedelta'
+  py None -> ! time_delta_type () 'Input should be a valid timedelta'
+  json '"P1D"' -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(days=1) ctx={'le': '0 seconds'}
+  json '"P2D"' -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(days=2) ctx={'le': '0 seconds'}
+  json '"-P1D"' -> datetime.timedelta(days=-1)
+  json '86400' -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(days=1) ctx={'le': '0 seconds'}
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=86400
+  json '0' -> datetime.timedelta(0)
+    strict -> ! time_delta_type () 'Input should be a valid duration' input=0
+  str 'P1D' -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(days=1) ctx={'le': '0 seconds'}
+  str '-P2D' -> datetime.timedelta(days=-2)
+
+== le='P1DT1H1M1.000001S'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to 1 day and 1 hour and 1 minute and 1 second and 1 microsecond' input=datetime.timedelta(days=400) ctx={'le': '1 day and 1 hour and 1 minute and 1 second and 1 microsecond'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=b'2 days, 02:02:02.000002'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to 2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds' input=datetime.timedelta(days=400) ctx={'le': '2 days and 2 hours and 2 minutes and 2 seconds and 2 microseconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=5
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to 5 seconds' ctx={'le': '5 seconds'}
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to 5 seconds' input=datetime.timedelta(days=400) ctx={'le': '5 seconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=5.5
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to 5 seconds and 500000 microseconds' ctx={'le': '5 seconds and 500000 microseconds'}
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to 5 seconds and 500000 microseconds' input=datetime.timedelta(days=400) ctx={'le': '5 seconds and 500000 microseconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=MyDelta(days=1, seconds=1)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to 1 day and 1 second' input=datetime.timedelta(days=400) ctx={'le': '1 day and 1 second'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=MyDelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to -1 days and 1 second and 1 microsecond' ctx={'le': '-1 days and 1 second and 1 microsecond'}
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=400) ctx={'le': '-1 days and 1 second and 1 microsecond'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=datetime.timedelta(days=-1, seconds=1, microseconds=1)
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to -1 days and 1 second and 1 microsecond' ctx={'le': '-1 days and 1 second and 1 microsecond'}
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to -1 days and 1 second and 1 microsecond' input=datetime.timedelta(days=400) ctx={'le': '-1 days and 1 second and 1 microsecond'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> datetime.timedelta(days=400)
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le=datetime.timedelta(days=-999999999)
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to -999999999 days' ctx={'le': '-999999999 days'}
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to -999999999 days' input=datetime.timedelta(days=400) ctx={'le': '-999999999 days'}
+  py '-P400D' -> ! less_than_equal () 'Input should be less than or equal to -999999999 days' input=datetime.timedelta(days=-400) ctx={'le': '-999999999 days'}
+
+== le='-P1.5D'
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to -2 days and 12 hours' ctx={'le': '-2 days and 12 hours'}
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to -2 days and 12 hours' input=datetime.timedelta(days=400) ctx={'le': '-2 days and 12 hours'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le='-PT0S'
+  py datetime.timedelta(days=1) -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' ctx={'le': '0 seconds'}
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to 0 seconds' input=datetime.timedelta(days=400) ctx={'le': '0 seconds'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== le='P1Y'
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py 'P400D' -> ! less_than_equal () 'Input should be less than or equal to 365 days' input=datetime.timedelta(days=400) ctx={'le': '365 days'}
+  py '-P400D' -> datetime.timedelta(days=-400)
+
+== all bounds
+  py datetime.timedelta(days=1) -> ! greater_than_equal () 'Input should be greater than or equal to 2 days' ctx={'ge': '2 days'}
+  py datetime.timedelta(days=2) -> datetime.timedelta(days=2)
+  py datetime.timedelta(days=3) -> datetime.timedelta(days=3)
+  py datetime.timedelta(days=4) -> datetime.timedelta(days=4)
+  py datetime.timedelta(days=5) -> datetime.timedelta(days=5)
+  py datetime.timedelta(days=6) -> ! less_than_equal () 'Input should be less than or equal to 5 days' ctx={'le': '5 days'}
+
+== multiple_of=datetime.timedelta(seconds=10)
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> datetime.timedelta(seconds=10)
+  py datetime.timedelta(days=-1, seconds=86380) -> datetime.timedelta(days=-1, seconds=86380)
+  py datetime.timedelta(seconds=3) -> ! multiple_of () 'Input should be a multiple of 10 seconds' ctx={'multiple_of': '10 seconds'}
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 10 seconds' ctx={'multiple_of': '10 seconds'}
+  py MyDelta<MyDelta(seconds=14)> -> ! multiple_of () 'Input should be a multiple of 10 seconds' ctx={'multiple_of': '10 seconds'}
+  py 'PT3S' -> ! multiple_of () 'Input should be a multiple of 10 seconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '10 seconds'}
+  py 'PT1.5S' -> ! multiple_of () 'Input should be a multiple of 10 seconds' input=datetime.timedelta(seconds=1, microseconds=500000) ctx={'multiple_of': '10 seconds'}
+  py 6 -> ! multiple_of () 'Input should be a multiple of 10 seconds' input=datetime.timedelta(seconds=6) ctx={'multiple_of': '10 seconds'}
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> ! multiple_of () 'Input should be a multiple of 10 seconds' ctx={'multiple_of': '10 seconds'}
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  json '"PT10S"' -> datetime.timedelta(seconds=10)
+  json '3' -> ! multiple_of () 'Input should be a multiple of 10 seconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '10 seconds'}
+
+== multiple_of=datetime.timedelta(microseconds=3)
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> ! multiple_of () 'Input should be a multiple of 3 microseconds' ctx={'multiple_of': '3 microseconds'}
+  py datetime.timedelta(days=-1, seconds=86380) -> ! multiple_of () 'Input should be a multiple of 3 microseconds' ctx={'multiple_of': '3 microseconds'}
+  py datetime.timedelta(seconds=3) -> datetime.timedelta(seconds=3)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 3 microseconds' ctx={'multiple_of': '3 microseconds'}
+  py MyDelta<MyDelta(seconds=14)> -> ! multiple_of () 'Input should be a multiple of 3 microseconds' ctx={'multiple_of': '3 microseconds'}
+  py 'PT3S' -> datetime.timedelta(seconds=3)
+  py 'PT1.5S' -> datetime.timedelta(seconds=1, microseconds=500000)
+  py 6 -> datetime.timedelta(seconds=6)
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> ! multiple_of () 'Input should be a multiple of 3 microseconds' ctx={'multiple_of': '3 microseconds'}
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  json '"PT10S"' -> ! multiple_of () 'Input should be a multiple of 3 microseconds' input=datetime.timedelta(seconds=10) ctx={'multiple_of': '3 microseconds'}
+  json '3' -> datetime.timedelta(seconds=3)
+
+== multiple_of='PT1.5S'
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> ! multiple_of () 'Input should be a multiple of 1 second and 500000 microseconds' ctx={'multiple_of': '1 second and 500000 microseconds'}
+  py datetime.timedelta(days=-1, seconds=86380) -> ! multiple_of () 'Input should be a multiple of 1 second and 500000 microseconds' ctx={'multiple_of': '1 second and 500000 microseconds'}
+  py datetime.timedelta(seconds=3) -> datetime.timedelta(seconds=3)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 1 second and 500000 microseconds' ctx={'multiple_of': '1 second and 500000 microseconds'}
+  py MyDelta<MyDelta(seconds=14)> -> ! multiple_of () 'Input should be a multiple of 1 second and 500000 microseconds' ctx={'multiple_of': '1 second and 500000 microseconds'}
+  py 'PT3S' -> datetime.timedelta(seconds=3)
+  py 'PT1.5S' -> datetime.timedelta(seconds=1, microseconds=500000)
+  py 6 -> datetime.timedelta(seconds=6)
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> ! multiple_of () 'Input should be a multiple of 1 second and 500000 microseconds' ctx={'multiple_of': '1 second and 500000 microseconds'}
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  json '"PT10S"' -> ! multiple_of () 'Input should be a multiple of 1 second and 500000 microseconds' input=datetime.timedelta(seconds=10) ctx={'multiple_of': '1 second and 500000 microseconds'}
+  json '3' -> datetime.timedelta(seconds=3)
+
+== multiple_of=2
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> datetime.timedelta(seconds=10)
+  py datetime.timedelta(days=-1, seconds=86380) -> datetime.timedelta(days=-1, seconds=86380)
+  py datetime.timedelta(seconds=3) -> ! multiple_of () 'Input should be a multiple of 2 seconds' ctx={'multiple_of': '2 seconds'}
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 2 seconds' ctx={'multiple_of': '2 seconds'}
+  py MyDelta<MyDelta(seconds=14)> -> MyDelta<MyDelta(seconds=14)>
+  py 'PT3S' -> ! multiple_of () 'Input should be a multiple of 2 seconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '2 seconds'}
+  py 'PT1.5S' -> ! multiple_of () 'Input should be a multiple of 2 seconds' input=datetime.timedelta(seconds=1, microseconds=500000) ctx={'multiple_of': '2 seconds'}
+  py 6 -> datetime.timedelta(seconds=6)
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> ! multiple_of () 'Input should be a multiple of 2 seconds' ctx={'multiple_of': '2 seconds'}
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  json '"PT10S"' -> datetime.timedelta(seconds=10)
+  json '3' -> ! multiple_of () 'Input should be a multiple of 2 seconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '2 seconds'}
+
+== multiple_of=0.5
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> datetime.timedelta(seconds=10)
+  py datetime.timedelta(days=-1, seconds=86380) -> datetime.timedelta(days=-1, seconds=86380)
+  py datetime.timedelta(seconds=3) -> datetime.timedelta(seconds=3)
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 500000 microseconds' ctx={'multiple_of': '500000 microseconds'}
+  py MyDelta<MyDelta(seconds=14)> -> MyDelta<MyDelta(seconds=14)>
+  py 'PT3S' -> datetime.timedelta(seconds=3)
+  py 'PT1.5S' -> datetime.timedelta(seconds=1, microseconds=500000)
+  py 6 -> datetime.timedelta(seconds=6)
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> ! multiple_of () 'Input should be a multiple of 500000 microseconds' ctx={'multiple_of': '500000 microseconds'}
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  json '"PT10S"' -> datetime.timedelta(seconds=10)
+  json '3' -> datetime.timedelta(seconds=3)
+
+== multiple_of=datetime.timedelta(days=1)
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> ! multiple_of () 'Input should be a multiple of 1 day' ctx={'multiple_of': '1 day'}
+  py datetime.timedelta(days=-1, seconds=86380) -> ! multiple_of () 'Input should be a multiple of 1 day' ctx={'multiple_of': '1 day'}
+  py datetime.timedelta(seconds=3) -> ! multiple_of () 'Input should be a multiple of 1 day' ctx={'multiple_of': '1 day'}
+  py datetime.timedelta(days=1) -> datetime.timedelta(days=1)
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 1 day' ctx={'multiple_of': '1 day'}
+  py MyDelta<MyDelta(seconds=14)> -> ! multiple_of () 'Input should be a multiple of 1 day' ctx={'multiple_of': '1 day'}
+  py 'PT3S' -> ! multiple_of () 'Input should be a multiple of 1 day' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '1 day'}
+  py 'PT1.5S' -> ! multiple_of () 'Input should be a multiple of 1 day' input=datetime.timedelta(seconds=1, microseconds=500000) ctx={'multiple_of': '1 day'}
+  py 6 -> ! multiple_of () 'Input should be a multiple of 1 day' input=datetime.timedelta(seconds=6) ctx={'multiple_of': '1 day'}
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> ! multiple_of () 'Input should be a multiple of 1 day' ctx={'multiple_of': '1 day'}
+  py datetime.timedelta(days=-999999999) -> datetime.timedelta(days=-999999999)
+  json '"PT10S"' -> ! multiple_of () 'Input should be a multiple of 1 day' input=datetime.timedelta(seconds=10) ctx={'multiple_of': '1 day'}
+  json '3' -> ! multiple_of () 'Input should be a multiple of 1 day' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '1 day'}
+
+== multiple_of=datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py datetime.timedelta(days=-1, seconds=86380) -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py datetime.timedelta(seconds=3) -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py datetime.timedelta(days=1) -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py MyDelta<MyDelta(seconds=14)> -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py 'PT3S' -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py 'PT1.5S' -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(seconds=1, microseconds=500000) ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py 6 -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(seconds=6) ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> datetime.timedelta(days=999999999, seconds=86399, microseconds=999999)
+  py datetime.timedelta(days=-999999999) -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  json '"PT10S"' -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(seconds=10) ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+  json '3' -> ! multiple_of () 'Input should be a multiple of 999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '999999999 days and 23 hours and 59 minutes and 59 seconds and 999999 microseconds'}
+
+== multiple_of=MyDelta(seconds=7)
+  py datetime.timedelta(0) -> datetime.timedelta(0)
+  py datetime.timedelta(seconds=10) -> ! multiple_of () 'Input should be a multiple of 7 seconds' ctx={'multiple_of': '7 seconds'}
+  py datetime.timedelta(days=-1, seconds=86380) -> ! multiple_of () 'Input should be a multiple of 7 seconds' ctx={'multiple_of': '7 seconds'}
+  py datetime.timedelta(seconds=3) -> ! multiple_of () 'Input should be a multiple of 7 seconds' ctx={'multiple_of': '7 seconds'}
+  py datetime.timedelta(days=1) -> ! multiple_of () 'Input should be a multiple of 7 seconds' ctx={'multiple_of': '7 seconds'}
+  py datetime.timedelta(days=1, microseconds=1) -> ! multiple_of () 'Input should be a multiple of 7 seconds' ctx={'multiple_of': '7 seconds'}
+  py MyDelta<MyDelta(seconds=14)> -> MyDelta<MyDelta(seconds=14)>
+  py 'PT3S' -> ! multiple_of () 'Input should be a multiple of 7 seconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '7 seconds'}
+  py 'PT1.5S' -> ! multiple_of () 'Input should be a multiple of 7 seconds' input=datetime.timedelta(seconds=1, microseconds=500000) ctx={'multiple_of': '7 seconds'}
+  py 6 -> ! multiple_of () 'Input should be a multiple of 7 seconds' input=datetime.timedelta(seconds=6) ctx={'multiple_of': '7 seconds'}
+  py datetime.timedelta(days=999999999, seconds=86399, microseconds=999999) -> ! multiple_of () 'Input should be a multiple of 7 seconds' ctx={'multiple_of': '7 seconds'}
+  py datetime.timedelta(days=-999999999) -> ! multiple_of () 'Input should be a multiple of 7 seconds' ctx={'multiple_of': '7 seconds'}
+  json '"PT10S"' -> ! multiple_of () 'Input should be a multiple of 7 seconds' input=datetime.timedelta(seconds=10) ctx={'multiple_of': '7 seconds'}
+  json '3' -> ! multiple_of () 'Input should be a multiple of 7 seconds' input=datetime.timedelta(seconds=3) ctx={'multiple_of': '7 seconds'}
+
+== multiple_of and a bound
+  py datetime.timedelta(seconds=7) -> ! multiple_of () 'Input should be a multiple of 5 seconds' ctx={'multiple_of': '5 seconds'}
+  py datetime.timedelta(seconds=10) -> ! greater_than () 'Input should be greater than 10 seconds' ctx={'gt': '10 seconds'}
+  py datetime.timedelta(seconds=15) -> datetime.timedelta(seconds=15)
+
+== wrong schemas
+  {'type': 'timedelta', 'le': 'x'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'le' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'le': None}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'le' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'le': []}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'le' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'le': 100000000000000000000}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'le' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'le': 'P1000000000D'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'le' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'le': '\ud800'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'le' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'lt': 'x'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'lt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'lt': None}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'lt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'lt': []}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'lt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'lt': 100000000000000000000}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'lt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'lt': 'P1000000000D'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'lt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'lt': '\ud800'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'lt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'ge': 'x'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'ge' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'ge': None}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'ge' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'ge': []}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'ge' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'ge': 100000000000000000000}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'ge' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'ge': 'P1000000000D'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'ge' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'ge': '\ud800'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'ge' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'gt': 'x'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'gt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'gt': None}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'gt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'gt': []}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'gt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'gt': 100000000000000000000}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'gt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'gt': 'P1000000000D'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'gt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'gt': '\ud800'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'gt' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': 'x'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': None}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': []}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': 100000000000000000000}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': 'P1000000000D'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': '\ud800'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be coercible to a timedelta instance
+    SchemaSerializer -> 'built'
+
+== wrong multiple_of
+  {'type': 'timedelta', 'multiple_of': datetime.timedelta(0)}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be greater than 0
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': datetime.timedelta(days=-1)}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be greater than 0
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': 0}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be greater than 0
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'multiple_of': '-PT1S'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        ValueError: 'multiple_of' must be greater than 0
+    SchemaSerializer -> 'built'
+
+== wrong options
+  {'type': 'timedelta', 'strict': 1}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'microseconds_precision': 'x'}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        SchemaError: Invalid `microseconds_precision`, must be one of "truncate" or "error"
+    SchemaSerializer -> 'built'
+  {'type': 'timedelta', 'microseconds_precision': 5}
+    SchemaValidator -> SchemaError Error building "timedelta" validator:
+        TypeError: 'int' object is not an instance of 'str'
+    SchemaSerializer -> 'built'
+
+== subclasses with another total_seconds()
+  5.5
+    -> 'LyingDelta'
+    -> 'LyingDelta'
+    -> ! multiple_of () 'Input should be a multiple of 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'multiple_of': '5 seconds'}
+    as a bound -> 'built'
+  5
+    -> 'LyingDelta'
+    -> ! greater_than () 'Input should be greater than 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'gt': '5 seconds'}
+    -> 'LyingDelta'
+    as a bound -> 'built'
+  -5.5
+    -> 'LyingDelta'
+    -> ! greater_than () 'Input should be greater than 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'gt': '5 seconds'}
+    -> ! multiple_of () 'Input should be a multiple of 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'multiple_of': '5 seconds'}
+    as a bound -> 'built'
+  0.0
+    -> 'LyingDelta'
+    -> ! greater_than () 'Input should be greater than 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'gt': '5 seconds'}
+    -> 'LyingDelta'
+    as a bound -> 'built'
+  -0.0
+    -> 'LyingDelta'
+    -> ! greater_than () 'Input should be greater than 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'gt': '5 seconds'}
+    -> 'LyingDelta'
+    as a bound -> 'built'
+  100000000000000.0
+    -> 'LyingDelta'
+    -> raises ValueError: duration_days_too_large
+    -> raises ValueError: duration_days_too_large
+    as a bound -> SchemaError Error building "timedelta" validator:
+        ValueError: duration_days_too_large
+  1e+300
+    -> 'LyingDelta'
+    -> raises ValueError: duration_days_too_large
+    -> raises ValueError: duration_days_too_large
+    as a bound -> SchemaError Error building "timedelta" validator:
+        ValueError: duration_days_too_large
+  inf
+    -> 'LyingDelta'
+    -> raises ValueError: duration_days_too_large
+    -> raises ValueError: duration_days_too_large
+    as a bound -> SchemaError Error building "timedelta" validator:
+        ValueError: duration_days_too_large
+  nan
+    -> 'LyingDelta'
+    -> raises ValueError: NaN values not permitted
+    -> raises ValueError: NaN values not permitted
+    as a bound -> SchemaError Error building "timedelta" validator:
+        ValueError: NaN values not permitted
+  'x'
+    -> 'LyingDelta'
+    -> raises TypeError: must be real number, not str
+    -> raises TypeError: must be real number, not str
+    as a bound -> SchemaError Error building "timedelta" validator:
+        TypeError: must be real number, not str
+  None
+    -> 'LyingDelta'
+    -> raises TypeError: must be real number, not NoneType
+    -> raises TypeError: must be real number, not NoneType
+    as a bound -> SchemaError Error building "timedelta" validator:
+        TypeError: must be real number, not NoneType
+  True
+    -> 'LyingDelta'
+    -> ! greater_than () 'Input should be greater than 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'gt': '5 seconds'}
+    -> ! multiple_of () 'Input should be a multiple of 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'multiple_of': '5 seconds'}
+    as a bound -> 'built'
+  ValueError('odd')
+    -> 'LyingDelta'
+    -> raises ValueError: odd
+    -> raises ValueError: odd
+    as a bound -> SchemaError Error building "timedelta" validator:
+        ValueError: odd
+  86399.9999999
+    -> 'LyingDelta'
+    -> 'LyingDelta'
+    -> 'LyingDelta'
+    as a bound -> 'built'
+  <datetimelib.Float object at 0x..>
+    -> 'LyingDelta'
+    -> ! greater_than () 'Input should be greater than 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'gt': '5 seconds'}
+    -> ! multiple_of () 'Input should be a multiple of 5 seconds' input=LyingDelta<LyingDelta(days=3)> ctx={'multiple_of': '5 seconds'}
+    as a bound -> 'built'
+  1000000000000000000000000000000000000000
+    -> 'LyingDelta'
+    -> raises OverflowError: int too large to convert to float
+    -> raises OverflowError: int too large to convert to float
+    as a bound -> SchemaError Error building "timedelta" validator:
+        OverflowError: int too large to convert to float
+
+== the same object
+True True
+
+== str() of errors
+1 validation error for timedelta
+  Input should be a valid timedelta, invalid digit in duration [type=time_delta_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/time_delta_parsing
+1 validation error for timedelta
+  Input should be a valid duration, invalid digit in duration [type=time_delta_parsing, input_value='x', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/time_delta_parsing
+1 validation error for timedelta
+  Input should be greater than 1 day [type=greater_than, input_value=datetime.timedelta(days=1), input_type=timedelta]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+1 validation error for timedelta
+  Input should be greater than 1 day [type=greater_than, input_value=datetime.timedelta(days=1), input_type=timedelta]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+1 validation error for timedelta
+  Input should be greater than 1 day [type=greater_than, input_value=datetime.timedelta(days=1), input_type=timedelta]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+1 validation error for timedelta
+  Input should be a valid string [type=string_type, input_value=datetime.timedelta(days=1), input_type=timedelta]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+1 validation error for timedelta
+  Input should be greater than 1 day [type=greater_than, input_value=MyDelta(days=1), input_type=MyDelta]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+1 validation error for timedelta
+  Input should be a valid string [type=string_type, input_value=MyDelta(days=1), input_type=MyDelta]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+1 validation error for timedelta
+  Input should be greater than 1 day [type=greater_than, input_value=datetime.timedelta(seconds=5), input_type=timedelta]
+    For further information visit https://errors.pydantic.dev/2.14/v/greater_than
+1 validation error for timedelta
+  Input should be a valid string [type=string_type, input_value=5, input_type=int]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
+1 validation error for timedelta
+  Input should be a valid timedelta [type=time_delta_type, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/time_delta_type
+1 validation error for timedelta
+  Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]
+    For further information visit https://errors.pydantic.dev/2.14/v/string_type
