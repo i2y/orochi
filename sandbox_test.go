@@ -854,6 +854,31 @@ t('allowed', lambda: bool(socket.getaddrinfo(b'localhost\0.other.invalid', 80)))
 	`)
 }
 
+// TestSandboxNetZone checks that an IPv6 address with a zone, whose text can
+// end as a wildcard entry does, is not taken for a name, so that it does not
+// allow the address. macOS takes any zone, and leading zeros.
+func TestSandboxNetZone(t *testing.T) {
+	got := runSandboxed(t, Sandbox{Net: []string{"*.example.com"}}, nil, nil, `
+import socket
+for name in '::ffff:08.8.8.8%.example.com', '02606:4700::1111%.example.com', '::ffff:8.8.8.8%.example.com', '2606:4700::1111%1.example.com':
+    for flags in 0, socket.AI_NUMERICHOST:
+        try:
+            socket.getaddrinfo(name, 80, flags=flags)
+        except OSError:
+            pass
+    try:
+        socket.gethostbyname(name)
+    except OSError:
+        pass
+t('IPv4', lambda: socket.socket().bind(('8.8.8.8', 0)))
+t('IPv6', lambda: socket.socket(socket.AF_INET6).bind(('2606:4700::1111', 0)))
+`)
+	checkLines(t, got, `
+		IPv4: PermissionError 13
+		IPv6: PermissionError 13
+	`)
+}
+
 // TestSandboxUnixSockets checks AF_UNIX sockets: their paths need a Write
 // entry.
 func TestSandboxUnixSockets(t *testing.T) {
