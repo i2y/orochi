@@ -256,9 +256,16 @@ def check(pipes):
             print('empty')
 r, w = os.pipe()
 before = fds()
+# The numbers that nothing has now. On Linux Go's runtime may have another
+# descriptor: it keeps the CPU limit of its cgroup open for reading.
+free = []
+for fd in range(3, 64):
+    try:
+        os.fstat(fd)
+    except OSError:
+        free.append(fd)
 select.select([r], [], [], 0.01)
 print('new', fds() - before)
-free = [fd for fd in range(3, 64) if fd not in (r, w) and fd not in before]
 def errors(f, *args):
     got = set()
     for fd in free:
@@ -274,8 +281,8 @@ os.closerange(max(free) - 1, max(free) + 1)
 fr, fw = os.pipe()
 os.set_blocking(fr, False)
 taken = []
-for fd in range(3, 64):
-    if fd not in (r, w, fr, fw) and fd not in before:
+for fd in free:
+    if fd not in (fr, fw):
         try:
             taken.append(os.dup2(fw, fd))
         except OSError:
