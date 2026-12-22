@@ -42,6 +42,7 @@
 package vm
 
 import (
+	"math"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -6907,7 +6908,10 @@ func picklerIntMember(name string, field func(*PicklerObject) *int) PyMemberDef 
 			if v == -1 && PyErr_Occurred(ts) != nil {
 				return -1
 			}
-			*field(PicklerObject_CAST(obj)) = int(v)
+			*field(PicklerObject_CAST(obj)) = int(int32(v))
+			if v > math.MaxInt32 || v < math.MinInt32 {
+				return PyErr_WarnEx(ts, PyExc_RuntimeWarning, "Truncation of value to int", 1)
+			}
 			return 0
 		},
 	}
@@ -6937,7 +6941,13 @@ func objectExMember[T any](name string, field func(*T) *Value, doc string) PyMem
 			return v
 		},
 		Set: func(ts *ThreadState, obj, value Value) int {
-			*field(cast[T](obj.O)) = value
+			p := field(cast[T](obj.O))
+			if value.IsNULL() && p.IsNULL() {
+				/* Check if the attribute is set. */
+				PyErr_SetString(ts, PyExc_AttributeError, name)
+				return -1
+			}
+			*p = value
 			return 0
 		},
 		Doc: doc,
@@ -8043,7 +8053,7 @@ error:
 }
 
 var _pickle_loads_parser = _PyArg_Parser{
-	keywords: []string{"data", "fix_imports", "encoding", "errors", "buffers"},
+	keywords: []string{"", "fix_imports", "encoding", "errors", "buffers"},
 	fname:    "loads",
 }
 

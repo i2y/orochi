@@ -126,3 +126,52 @@ t('a'.count, 5)
 t('a'.find, None)
 `)
 }
+
+// TestOddArgsPickle checks the arguments of the functions of _pickle.
+func TestOddArgsPickle(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import _pickle, io
+for f in _pickle.loads, _pickle.load, _pickle.dumps, _pickle.dump:
+    t(f)
+    t(f, data=b'')
+    t(f, file=io.BytesIO())
+    t(f, 1, data=2)
+    t(f, 1, 2, 3, 4, 5, 6, 7)
+    t(f, 5)
+    print(f.__doc__, f.__text_signature__)
+t(_pickle.loads, b'N.', fix_imports=0, encoding='a', errors='b', buffers=None)
+t(_pickle.loads, b'N.', encoding=5)
+t(_pickle.loads, b'N.', errors=5)
+t(_pickle.loads, b'N.', encoding='a\0b')
+`)
+}
+
+// TestOddArgsPicklerMembers checks the members of a Pickler, and the pickling
+// of an object that has more than a dict.
+func TestOddArgsPicklerMembers(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import _pickle, io, warnings, asyncio
+warnings.simplefilter('always')
+def show(message, category, filename, lineno, file=None, line=None):
+    print(category.__name__, message)
+warnings.showwarning = show
+p = _pickle.Pickler(io.BytesIO())
+t(delattr, p, 'dispatch_table')
+p.dispatch_table = 5
+t(delattr, p, 'dispatch_table')
+t(delattr, p, 'dispatch_table')
+t(getattr, p, 'dispatch_table')
+for n in 'fast', 'bin':
+    for v in 5, -2**63, 2**31, -2**31 - 1, 2**70, 'a', 1.5, True:
+        t(setattr, p, n, v)
+        print(getattr(p, n))
+    t(delattr, p, n)
+warnings.simplefilter('error')
+t(setattr, p, 'fast', 2**32 + 7)
+print(p.fast)
+l = asyncio.new_event_loop()
+f = l.create_future()
+t(iter(f).__reduce_ex__, 2)
+l.close()
+`)
+}
