@@ -453,9 +453,12 @@ func resultAwaitedAt(code *PyCodeObject, pc int) bool {
 		switch {
 		case in.Op == bytecode.OpGetAwaitable:
 			return in.B == result || in.B == from
-		case in.Op != bytecode.OpMove || in.B != result:
+		case in.Op != bytecode.OpMove || in.B != result && in.B != from:
 			return false
 		}
+		// Every register that the moves write holds the result. The load of a
+		// variable reads the variable again: `c = f(); await c` moves the
+		// result to c and then c to the register that is awaited.
 		from = in.A
 	}
 	return false
