@@ -1,6 +1,7 @@
 package aot
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -181,5 +182,25 @@ def f(n: int, c: int):
 	straight := strings.NewReplacer("    if c == 1:\n        return", "    x =", "    if c == 2:\n        return", "    y =", "    if c == 3:\n        return", "    z =", "return 0", "return x + y + z").Replace(branches)
 	if v := mustPick(t, straight).Verdict("f"); !v.Accepted || v.Interpreted != 1 {
 		t.Errorf("rejected: %s: %s\n%s", v.Reason, v.Message, straight)
+	}
+}
+
+// TestManyRegisters refuses a function for whose states the analysis would take
+// hundreds of megabytes, as one with thousands of locals.
+func TestManyRegisters(t *testing.T) {
+	for _, tt := range []struct {
+		locals   int
+		accepted bool
+	}{{300, true}, {1200, false}} {
+		var src strings.Builder
+		src.WriteString("def f(n: int):\n")
+		for i := range tt.locals {
+			fmt.Fprintf(&src, "    x%d = n * %d\n", i, i)
+		}
+		src.WriteString("    return x0\n")
+		v := mustPick(t, src.String()).Verdict("f")
+		if v.Accepted != tt.accepted || !tt.accepted && !strings.Contains(v.Message, "registers") {
+			t.Errorf("%d locals: accepted %t: %s", tt.locals, v.Accepted, v.Message)
+		}
 	}
 }

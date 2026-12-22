@@ -285,7 +285,7 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 func makeLoop(whole *analysis, header int, back []int, state []aval, names []nameReg) *Loop {
 	code := whole.co
 	inside, size := loopBody(code, header, back)
-	if size > maxLoopInstrs {
+	if size > maxLoopInstrs || size*whole.nregs > maxSlots {
 		return nil
 	}
 	// The registers that the loop reads before it writes them have to hold

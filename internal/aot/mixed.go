@@ -184,6 +184,9 @@ func acceptMixed(units []*pickUnit, all bool) {
 			work = append(work, callers[c]...)
 			continue
 		}
+		// The states of the instructions are most of what the analysis of a
+		// large program holds: here none are kept.
+		form.res = nil
 		mixed[c] = form
 		for _, callee := range form.calls {
 			if !slices.Contains(callers[callee], c) {
@@ -192,8 +195,8 @@ func acceptMixed(units []*pickUnit, all bool) {
 		}
 	}
 	for _, c := range list {
-		if form := mixed[c]; form != nil {
-			v := c.def.verdict
+		if mixed[c] != nil {
+			form, v := c.analyzeMixed(compiles, all), c.def.verdict // as the last time
 			form.why = *v
 			c.res, c.mixed = form.res, form
 			v.Reason, v.Message = "", ""

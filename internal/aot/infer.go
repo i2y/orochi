@@ -193,6 +193,12 @@ type result struct {
 	callees   []string
 }
 
+// maxSlots is the largest number of the instructions of a function times its
+// registers: check makes a state of all registers, of 100 bytes each, before
+// each instruction. Code that a program has written can have thousands of
+// locals.
+const maxSlots = 2_000_000
+
 func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
 	a := &analysis{mod: mi, cand: c, co: c.code, nlocal: len(c.code.LocalsPlusNames)}
 	a.nregs = a.nlocal + a.co.NRegs
@@ -482,6 +488,8 @@ func dataType(t Type) Type {
 // normal path of the code (normalPath) is not typed code throughout: an
 // operation that no rule compiles, then a constant, and then the first
 // instruction, by its index, that is not.
+//
+// It is a rejection where the states would take more than maxSlots.
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
@@ -512,6 +520,9 @@ func (a *analysis) check() *result {
 		}
 	}
 	res.construct = res.err != nil
+	if a.loop == nil && n*a.nregs > maxSlots {
+		reject(a.reject(-1, ReasonUnsupportedOp, "the function has %d instructions and %d registers", n, a.nregs))
+	}
 	live := bytecode.LiveInFrame(co, a.nlocal)
 	liveRegs := func(pc int) []int32 {
 		var out []int32
