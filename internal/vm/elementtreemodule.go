@@ -2080,6 +2080,9 @@ func _ElementIter_CAST(op Value) *ElementIterObject { return cast[ElementIterObj
 func parent_stack_push_new(it *ElementIterObject, parent *ElementObject) int {
 	if it.parent_stack_used >= it.parent_stack_size {
 		new_size := it.parent_stack_size * 2 /* never overflow */
+		if allocTooLarge(new_size * int(unsafe.Sizeof(ParentLocator{}))) {
+			return -1
+		}
 		parent_stack := make([]ParentLocator, new_size)
 		copy(parent_stack, it.parent_stack)
 		it.parent_stack = parent_stack
@@ -2109,7 +2112,14 @@ func elementiter_next(ts *ThreadState, op Value) Value {
 	var elem *ElementObject
 	var text Value
 
-	for {
+	for steps := 1; ; steps++ {
+		// orochi: the walk over a tree that holds itself, or over a large
+		// one without a match, runs no Python code, so that nothing would
+		// stop it: signals and the bounds of the Run (_PyIter_CheckBounds)
+		// do.
+		if steps&4095 == 0 && (PyErr_CheckSignals(ts) < 0 || _PyIter_CheckBounds(ts, 4096) != 0) {
+			return NULL
+		}
 		/* Handle the case reached in the beginning and end of iteration, where
 		 * the parent stack is empty. If root_element is NULL and we're here, the
 		 * iterator is exhausted.

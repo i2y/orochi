@@ -122,6 +122,7 @@ grow()
 		// Loops of Go code over an iterator without end.
 		{"deque", "import collections, itertools\ncollections.deque(itertools.count())"},
 		{"tee", "import collections, itertools\nt1, t2 = itertools.tee(itertools.count())\ncollections.deque(t1, maxlen=0)"},
+		{"elements", "import _elementtree\ne = _elementtree.Element('a')\ne.append(e)\nnext(e.iter('b'))"},
 		{"nested", `
 def grow():
     x = None

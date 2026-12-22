@@ -144,6 +144,8 @@ func TestRunCancelInterrupts(t *testing.T) {
 		// The __bases__ of an object lead back to the object.
 		{"issubclass", "class A: pass\na = A()\na.__bases__ = (a,)\nissubclass(a, int)\n", false},
 		{"isinstance", "class A: pass\na, b, c = A(), A(), A()\na.__bases__, b.__bases__, c.__bases__ = (b,), (a,), ()\nclass I: __class__ = a\nisinstance(I(), c)\n", false},
+		{"elements", "import _elementtree\ne = _elementtree.Element('a')\nfor i in range(60):\n    p = _elementtree.Element('a')\n    p.append(e)\n    p.append(e)\n    e = p\nnext(e.iter('b'))\n", false},
+		{"elementtext", "import _elementtree\ne = _elementtree.Element('a')\nfor i in range(60):\n    p = _elementtree.Element('a')\n    p.append(e)\n    p.append(e)\n    e = p\nnext(e.itertext())\n", false},
 		{"asyncio", "import asyncio\nasync def main():\n    await asyncio.sleep(60)\nasyncio.run(main())\n", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

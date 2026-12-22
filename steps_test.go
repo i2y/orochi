@@ -54,6 +54,7 @@ func TestMaxStepsStops(t *testing.T) {
 		{"repeat", "import collections, itertools", "collections.deque(itertools.repeat(0), maxlen=1)\n"},
 		{"calliter", "", "sum(iter(int, 1))\n"},
 		{"range", "", "sum(range(1 << 62))\n"},
+		{"elements", "import _elementtree\ne = _elementtree.Element('a')\nfor i in range(60):\n    p = _elementtree.Element('a')\n    p.append(e)\n    p.append(e)\n    e = p", "next(e.iter('b'))\n"},
 		// The pattern is compiled first, so that the matcher takes the
 		// steps.
 		{"regex", "import re\np = re.compile(r'(a+)+$')", "p.match('a' * 64 + 'b')\n"},
