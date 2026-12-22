@@ -6,10 +6,8 @@
 package pydantic
 
 import (
-	"math"
 	"math/big"
 	"slices"
-	"strconv"
 	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -142,7 +140,7 @@ func (w *jsonWriter) bool(v bool) {
 	}
 }
 
-func (w *jsonWriter) int64(v int64) { w.buf = strconv.AppendInt(w.buf, v, 10) }
+func (w *jsonWriter) int64(v int64) { w.buf = appendJSONInt(w.buf, v) }
 
 func (w *jsonWriter) big(v *big.Int) { w.buf = v.Append(w.buf, 10) }
 
@@ -325,30 +323,3 @@ func (w *jsonWriter) pyStr(ts *TS, v Value) bool {
 
 // float writes v as serialize_f64 of PythonSerializer does.
 func (w *jsonWriter) float(v float64) { w.buf = appendJSONFloat(w.buf, v) }
-
-// appendJSONFloat appends the shortest text that reads back as v, in the form
-// of zmij: 1.0, 0.00001, 1e-6, 1.5e+16.
-func appendJSONFloat(b []byte, v float64) []byte {
-	abs := math.Abs(v)
-	switch {
-	case v != v:
-		return append(b, "NaN"...)
-	case math.IsInf(v, 1):
-		return append(b, "Infinity"...)
-	case math.IsInf(v, -1):
-		return append(b, "-Infinity"...)
-	case abs == 0 || abs >= 1e-5 && abs < 1e16:
-		b = strconv.AppendFloat(b, v, 'f', -1, 64)
-		if math.Trunc(v) == v {
-			b = append(b, '.', '0')
-		}
-		return b
-	}
-	b = strconv.AppendFloat(b, v, 'e', -1, 64)
-	// Go writes the exponent with two digits at least.
-	if n := len(b); b[n-2] == '0' && (b[n-3] == '-' || b[n-3] == '+') {
-		b[n-2] = b[n-1]
-		b = b[:n-1]
-	}
-	return b
-}

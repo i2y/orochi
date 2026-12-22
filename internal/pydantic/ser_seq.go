@@ -129,11 +129,70 @@ func seqAt(v Value, i int) (Value, bool) {
 	return vm.NULL, false
 }
 
-func seqLen(v Value) int {
+// seqItems returns the items of v, a list or a tuple. They may change when
+// Python code or another thread runs.
+func seqItems(v Value) []Value {
 	if vm.PyTuple_Check(v) {
-		return len(vm.ObjectOf[vm.TupleObject](v).ObItem)
+		return vm.ObjectOf[vm.TupleObject](v).ObItem
 	}
-	return len(vm.ObjectOf[vm.ListObject](v).ObItem)
+	return vm.ObjectOf[vm.ListObject](v).ObItem
+}
+
+func seqLen(v Value) int { return len(seqItems(v)) }
+
+// plainItems says which exact types a serializer writes to JSON as the
+// inference does, without a look at anything but the value.
+type plainItems struct {
+	any, ints, floats, strs bool
+
+	infNan infNanMode
+}
+
+func plainItemsOf(item typeSerializer, w *jsonWriter, st *serState) plainItems {
+	if w == nil {
+		return plainItems{}
+	}
+	if !st.extra.serializeAsAny {
+		switch s := item.(type) {
+		case *numberSerializer:
+			return plainItems{any: s.ob != obBool, ints: s.ob == obInt, floats: s.ob == obFloat, infNan: s.infNan}
+		case strSerializer:
+			return plainItems{any: true, strs: true}
+		case anySerializer:
+		default:
+			return plainItems{}
+		}
+	}
+	if st.guard.atDepthLimit() {
+		return plainItems{} // each item is an error
+	}
+	return plainItems{any: true, ints: true, floats: true, strs: true, infNan: st.config.infNan}
+}
+
+// addPlain writes the items from index i on, up to index end or to the first
+// that is not plain, and returns the index after the last that it wrote. No
+// Python code runs meanwhile.
+func (o *seqOut) addPlain(ts *TS, items []Value, i, end int, plain *plainItems) (int, bool) {
+	w := o.w
+	for ; i < min(end, len(items)); i++ {
+		v := items[i]
+		if n, small := vm.AOTAsInt(v); small && plain.ints {
+			o.state = w.beginValue(o.state)
+			w.int64(n)
+		} else if vm.PyFloat_CheckExact(v) && plain.floats {
+			o.state = w.beginValue(o.state)
+			plain.infNan.write(w, vm.PyFloat_AS_DOUBLE(v))
+		} else if vm.PyUnicode_CheckExact(v) && plain.strs {
+			o.state = w.beginValue(o.state)
+			if !w.pyStr(ts, v) {
+				return i, false
+			}
+		} else {
+			break
+		}
+		w.endValue()
+	}
+	return i, true
 }
 
 // serSequence serializes the items of value, a list or a tuple.
@@ -141,16 +200,30 @@ func serSequence(ts *TS, value Value, item typeSerializer, schema *schemaFilter,
 	n := seqLen(value)
 	out.begin(n)
 	if schema == nil && st.incEx.empty() {
-		for i := range n {
-			v, ok := seqAt(value, i)
-			if !ok {
-				break
-			}
-			if vm.X_Py_CheckVisit(ts) || !out.add(ts, v, item, st) {
+		plain := plainItemsOf(item, out.w, st)
+		for i := 0; ; {
+			if vm.X_Py_CheckVisit(ts) {
 				return false
 			}
+			if plain.any {
+				next, ok := out.addPlain(ts, seqItems(value), i, min(i+64, n), &plain)
+				if !ok {
+					return false
+				}
+				if next != i {
+					i = next
+					continue
+				}
+			}
+			v, ok := seqAt(value, i)
+			if !ok || i >= n {
+				return out.end()
+			}
+			if !out.add(ts, v, item, st) {
+				return false
+			}
+			i++
 		}
-		return out.end()
 	}
 	filter := newSeqFilter(schema, st, n)
 	// Items that a list gets meanwhile do not count.
