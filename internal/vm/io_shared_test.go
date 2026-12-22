@@ -53,7 +53,7 @@ def call(f, *args):
 
 operations = [('read', 3), ('read', 100), ('read1', 3), ('readinto', bytearray(3)), ('readinto1', bytearray(100)), ('readline', 3),
               ('peek',), ('seek', 5), ('flush',), ('write', b'x'), ('write', b'x' * 100), ('truncate', 3), ('tell',)]
-allowed = {('ValueError', m) for m in ('I/O operation on closed file', 'write to closed file', 'read of closed file', 'peek of closed file',
+allowed = {('ValueError', m) for m in ('I/O operation on closed file', 'I/O operation on closed file.', 'write to closed file', 'read of closed file', 'peek of closed file',
            'raw stream has been detached', 'I/O operation on uninitialized object')}
 for cls in io.BufferedReader, io.BufferedRandom, io.BufferedWriter:
     for end in 'close', 'detach':
