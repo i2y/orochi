@@ -12,7 +12,15 @@ import (
 // node, which has the multicast bit that no address of a network card has,
 // and not the MAC address of the host.
 func TestSandboxUUIDNode(t *testing.T) {
-	out := runSandboxed(t, Sandbox{}, nil, nil, `
+	// The network does not give the address either.
+	for _, sandbox := range []Sandbox{{}, {Net: []string{"0.0.0.0/0", "::/0"}}} {
+		testSandboxUUIDNode(t, sandbox)
+	}
+}
+
+func testSandboxUUIDNode(t *testing.T, sandbox Sandbox) {
+	t.Helper()
+	out := runSandboxed(t, sandbox, nil, nil, `
 import _uuid, uuid
 nodes = {uuid.uuid1().node, uuid.uuid1().node, uuid.UUID(bytes=_uuid.generate_time_safe()[0]).node}
 print(len(nodes), all(n >> 40 & 1 for n in nodes), uuid.getnode() >> 40 & 1)

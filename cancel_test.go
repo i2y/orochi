@@ -123,6 +123,7 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"event", "import threading\nthreading.Event().wait()\n", true},
 		{"queue", "import queue\nqueue.Queue().get()\n", true},
 		{"simplequeue", "import queue\nqueue.SimpleQueue().get()\n", true},
+		{"channel", "import _interpchannels\nc = _interpchannels.create()\n_interpchannels.send(c, 1, blocking=True)\n", true},
 		{"join", "import threading, time\nt = threading.Thread(target=time.sleep, args=(3,), daemon=True)\nt.start()\nt.join()\n", true},
 		{"select", "import os, select\nr, w = os.pipe()\nselect.select([r], [], [])\n", true},
 		{"read", "import os\nr, w = os.pipe()\nos.read(r, 1)\n", true},
