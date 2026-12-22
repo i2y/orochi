@@ -172,7 +172,8 @@ func (v *namedTupleValidator) validateItems(ts *TS, in input, seq *validatedSeq,
 			return nil, it.iterationError(ts, in, i)
 		}
 		if !ok {
-			value, found, err := defaultValue(ts, f.validator, &loc, st)
+			outer := loc // on the heap, so only here
+			value, found, err := defaultValue(ts, f.validator, &outer, st)
 			if err != nil {
 				return nil, err
 			}

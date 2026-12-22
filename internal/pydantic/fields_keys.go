@@ -35,33 +35,44 @@ func newKeyIndex(collections []*lookupPathCollection) keyIndex {
 	return k
 }
 
-// usedKeys is the set of the first keys that were used (used_keys).
+// usedKeys is the set of the first keys that were used (used_keys): a bit for
+// the number of each. It has no slice of itself, so it can be on the stack.
 type usedKeys struct {
-	used  []bool
+	first uint64   // the numbers below 64
+	more  []uint64 // the numbers from 64 on
 	count int
-	small [32]bool
 }
 
 func (u *usedKeys) init(k *keyIndex) {
-	if len(k.names) <= len(u.small) {
-		u.used = u.small[:len(k.names)]
-	} else {
-		u.used = make([]bool, len(k.names))
+	if n := len(k.names); n > 64 {
+		u.more = make([]uint64, (n-1)/64)
 	}
 }
 
 func (u *usedKeys) insert(p *lookupPath) {
-	if !u.used[p.keyID] {
-		u.used[p.keyID] = true
+	word, bit := &u.first, uint64(1)<<(p.keyID%64)
+	if p.keyID >= 64 {
+		word = &u.more[p.keyID/64-1]
+	}
+	if *word&bit == 0 {
+		*word |= bit
 		u.count++
 	}
+}
+
+func (u *usedKeys) has(id int) bool {
+	word := u.first
+	if id >= 64 {
+		word = u.more[id/64-1]
+	}
+	return word&(1<<(id%64)) != 0
 }
 
 // contains reports whether a field used key; isName whether key is the name of
 // a field.
 func (u *usedKeys) contains(k *keyIndex, key string) (used, isName bool) {
 	id, found := k.ids[key]
-	return found && u.used[id], found && k.names[id]
+	return found && u.has(id), found && k.names[id]
 }
 
 // keyText is a key as a str: the EitherString of validate_str(true, false).
