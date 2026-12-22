@@ -543,9 +543,6 @@ func libc_if_indextoname(ts *ThreadState, index uint32) (string, bool) {
 /* The linux-only address families are translated with the rest of the
    module in socketmodule_linux_families.go. */
 
-// sock_methods_platform is the platform's methods of the socket type.
-var sock_methods_platform []PyMethodDef
-
 // The calls of the blocking sockets of the thread that handles signals
 // (socketmodule_eintr.go): a send is made with MSG_DONTWAIT, and the rest
 // sent when the socket has room again; accept follows SO_RCVTIMEO; a call
