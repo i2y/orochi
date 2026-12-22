@@ -819,15 +819,22 @@ const (
 	waitid_P_PID  = unix.P_PID
 	waitid_P_PGID = unix.P_PGID
 
-	waitid_passed_options = unix.WALL | unix.WCLONE | unix.WNOTHREAD
+	waitid_passed_options = unix.WALL | unix.WCLONE
 )
 
 // The options that waitpid and wait4 know, with EINVAL for others, which is
 // the kernel's check for both.
 const (
-	waitpid_options = unix.WNOHANG | unix.WUNTRACED | unix.WCONTINUED | waitid_passed_options
+	waitpid_options = unix.WNOHANG | unix.WUNTRACED | unix.WCONTINUED | waitid_passed_options | wait_thread_options
 	wait4_options   = waitpid_options
 )
+
+// wait_thread_options is the option of waitpid, wait4 and waitid that
+// orochi does not pass to the kernel. With __WNOTHREAD the kernel looks only
+// at the children that the calling thread started, and a Python thread runs
+// on any thread of the process, so the wait failed with ECHILD whenever Go
+// had moved it since the child started.
+const wait_thread_options = unix.WNOTHREAD
 
 // waitid is the system call waitid for waitpid_intr: it returns 0 or an
 // errno value. The siginfo_t that it fills is not read.

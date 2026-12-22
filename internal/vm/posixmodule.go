@@ -2900,6 +2900,7 @@ func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, opti
 		ts.errno = int(unix.EINVAL) // before a wait, as the kernel
 		return -1
 	}
+	options &^= wait_thread_options
 	for !e.none() && options&unix.WNOHANG == 0 {
 		idtype, id := waitid_P_PID, pid
 		switch {

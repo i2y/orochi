@@ -592,6 +592,9 @@ const (
 	wait4_options   = -1
 )
 
+// wait_thread_options is Linux's __WNOTHREAD; darwin has no such option.
+const wait_thread_options = 0
+
 // waitid is the C library's waitid for waitpid_intr: it returns 0 or an
 // errno value. orochi: the siginfo_t that it fills (104 bytes) is not
 // read.
