@@ -170,15 +170,6 @@ try:
     c.close()
     for f in (cur.fetchone, cur.fetchall, cur.close, lambda: next(cur), lambda: cur.execute('select 1')):
         show(f)
-    c = sqlite3.connect(path)
-    def function(x):
-        c.close()
-        return x
-    c.create_function('f', 1, function)
-    show(lambda: c.execute('select f(x) from t limit 3').fetchall())
-    c = sqlite3.connect(path)
-    c.create_function('f', 1, function)
-    show(lambda: c.execute('insert into t values (f(1))').fetchall())
     c = sqlite3.connect(path, detect_types=sqlite3.PARSE_COLNAMES)
     def converter(b):
         c.close()
@@ -195,4 +186,38 @@ try:
 finally:
     shutil.rmtree(d)
 `)
+	// CPython crashes here on linux: its connection is gone when the
+	// function returns to SQLite.
+	out, errOut, _ := runOrochi(`
+import os, shutil, sqlite3, tempfile
+d = tempfile.mkdtemp()
+path = os.path.join(d, 'a.db')
+def function(x):
+    c.close()
+    return x
+try:
+    c = sqlite3.connect(path)
+    c.execute('create table t(x)')
+    c.execute('insert into t values (1), (2), (3)')
+    c.commit()
+    c.close()
+    for sql in 'select f(x) from t', 'insert into t values (f(1))':
+        c = sqlite3.connect(path)
+        c.create_function('f', 1, function)
+        try:
+            print(c.execute(sql).fetchall())
+        except sqlite3.ProgrammingError as e:
+            print(e)
+        c = sqlite3.connect(path, timeout=0)
+        c.execute('delete from t where x = 3')
+        c.commit()
+        print(c.execute('select count(*) from t').fetchone())
+        c.close()
+finally:
+    shutil.rmtree(d)
+`)
+	const closed = "Cannot operate on a closed database.\n(2,)\n"
+	if want := closed + closed; out != want || errOut != "" {
+		t.Errorf("a function closes the connection: %q and %q, want %q", out, errOut, want)
+	}
 }
