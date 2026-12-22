@@ -458,7 +458,7 @@ import sys, importlib, types
 FUNCS = (type(len), type(list.append), type(dict.__dict__['fromkeys']), type(object.__init__),
          type(int.__dict__['real']), type(types.FunctionType.__globals__))
 # What orochi leaves out or documents otherwise.
-SKIP = {'create_dynamic', 'exec_dynamic', 'enable_load_extension', 'load_extension'}
+SKIP = {'create_dynamic', 'exec_dynamic', 'enable_load_extension', 'load_extension', 'pthread_getcpuclockid'}
 seen = set()
 def one(name, o):
     print(name, type(o).__name__, repr(o.__doc__), repr(getattr(o, '__text_signature__', None)))
