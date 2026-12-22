@@ -72,17 +72,7 @@ func builtinsValue(d *DictObject) Value {
 // builtinsField returns what the fields fBuiltins and funcBuiltins hold for
 // builtins.
 func builtinsField(builtins Value) *DictObject {
-	if PyDict_Check(builtins) {
-		return asDict(builtins)
-	}
-	return nonDictBuiltinsField(builtins)
-}
-
-// nonDictBuiltinsField is builtinsField for a __builtins__ that is no dict.
-//
-//go:noinline
-func nonDictBuiltinsField(builtins Value) *DictObject {
-	if PyFrozenDict_Check(builtins) {
+	if PyAnyDict_Check(builtins) {
 		return asDict(builtins)
 	}
 	b := &nonDictBuiltins{builtins: builtins}
@@ -107,6 +97,9 @@ func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *Dict
 	builtins := ref
 	if PyModule_Check(builtins) {
 		builtins = _PyModule_GetDict(builtins).value()
+	}
+	if PyDict_Check(builtins) { // written out: each new function comes here
+		return asDict(builtins)
 	}
 	return builtinsField(builtins)
 }
