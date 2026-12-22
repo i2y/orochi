@@ -548,6 +548,12 @@ func SRE_UNI_IS_WORD(ch uint32) bool {
 }
 
 func sre_lower_unicode(ch uint32) uint32 {
+	if ch < 128 {
+		if ch-'A' < 26 {
+			ch += 'a' - 'A'
+		}
+		return ch
+	}
 	return uint32(Py_UNICODE_TOLOWER(rune(ch)))
 }
 
@@ -3083,6 +3089,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 				   If SRE_INFO_PREFIX or SRE_INFO_CHARSET is in the flags,
 				   more follows. */
 				var flags, i SRE_CODE
+				prefix_skip := 0 // the index of the prefix's skip
 				var newcode int
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
@@ -3124,6 +3131,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 					if !GET_ARG(c, &code, end, &arg) {
 						return -1
 					}
+					prefix_skip = code - 1
 					/* Here comes the prefix string */
 					if uint64(prefix_len) > uint64(newcode-code) {
 						return -1
@@ -3165,6 +3173,19 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 					code = newcode
 				} else if code != newcode {
 					return -1
+				}
+				// orochi: a search that has found the prefix goes on
+				// behind the first LITERALs after INFO, as many as the
+				// prefix's skip says. C doesn't check that they are
+				// there, and goes on anywhere, also outside the code.
+				// Without them the search goes on right after INFO.
+				if prefix_skip != 0 {
+					for i = 0; i < c[prefix_skip]; i++ {
+						at := code + 2*int(i)
+						if at >= end || c[at] != SRE_OP_LITERAL {
+							c[prefix_skip] = 0
+						}
+					}
 				}
 			}
 

@@ -154,7 +154,7 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObject, locals Value, code *PyCodeObject, previous *_PyInterpreterFrame) {
 	frame.previous = previous
 	frame.fFuncobj = valueOf(fn)
-	codeReady(code)
+	codeReady(ts, code)
 	frame.fExecutable = code.value()
 	frame.fBuiltins = fn.funcBuiltins
 	frame.fGlobals = fn.funcGlobals

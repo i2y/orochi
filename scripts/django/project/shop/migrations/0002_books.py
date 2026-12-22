@@ -17,6 +17,8 @@ def fill(apps, schema_editor):
 def clear(apps, schema_editor):
     apps.get_model('shop', 'Book').objects.all().delete()
     apps.get_model('shop', 'Publisher').objects.all().delete()
+    # The next books get the same ids again, which the requests of the comparison name.
+    schema_editor.execute("DELETE FROM sqlite_sequence WHERE name IN ('shop_book', 'shop_publisher')")
 
 
 class Migration(migrations.Migration):

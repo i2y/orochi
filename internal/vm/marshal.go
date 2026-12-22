@@ -929,8 +929,9 @@ type RFILE struct {
 	// as trusted as the executable itself; it skips the hostile-input
 	// bytecode verification of marshal.loads.
 	trustedCode bool
-	// static is set when data is part of the executable, which is never
-	// freed: strs and bytes objects then refer to it instead of a copy.
+	// static is set when strs, bytes objects and code objects refer to data
+	// instead of a copy: when it is part of the executable, which is never
+	// freed, or what a file of bytecode holds.
 	static bool
 	// borrow is set while r_code_object reads a field that it only decodes:
 	// a bytes object may then refer to data.
@@ -1964,7 +1965,7 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 			PyErr_SetString(ts, PyExc_ValueError, "bad marshal data ("+err.Error()+")")
 			goto code_error
 		}
-	} else if r_code_validate(ts, &con) < 0 {
+	} else if r_code_validate(ts, &con, p.static) < 0 {
 		goto code_error
 	}
 
@@ -2286,9 +2287,15 @@ If no valid value is found, raise EOFError, ValueError or TypeError.
 Extra bytes in the input are ignored.
 [clinic start generated code]*/
 
+// codeDataMin is the least size of the marshal data of a code object that its
+// parts refer to instead of copies.
+const codeDataMin = 1024
+
 // marshal_loads_impl reads an object from bytes. orochi: C's Py_buffer is
-// the bytes of the bytes object given.
-func marshal_loads_impl(ts *ThreadState, module Value, bytes string, allow_code int) Value {
+// the bytes of the bytes object given, or, when own is set, a copy of those of
+// another object. The code object of a module refers to its data, which the
+// interpreters share (shareCodeData), other objects have copies.
+func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, allow_code int) Value {
 	var rf RFILE
 	rf.allow_code = allow_code
 	rf.fp = nil
@@ -2298,6 +2305,9 @@ func marshal_loads_impl(ts *ThreadState, module Value, bytes string, allow_code 
 	rf.end = len(bytes)
 	rf.depth = 0
 	rf.refs = PyList_New(0)
+	if len(bytes) >= codeDataMin && bytes[0]&^FLAG_REF == TYPE_CODE {
+		rf.data, rf.static = shareCodeData(bytes, own), true
+	}
 	result := read_object(ts, &rf)
 	return result
 }
@@ -2505,7 +2515,7 @@ func marshal_loads(ts *ThreadState, module Value, args []Value, kwnames *TupleOb
 		goto exit
 	}
 skip_optional_kwonly:
-	return_value = marshal_loads_impl(ts, module, bytes, allow_code)
+	return_value = marshal_loads_impl(ts, module, bytes, !PyBytes_Check(args[0]), allow_code)
 
 exit:
 	return return_value

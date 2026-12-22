@@ -515,7 +515,7 @@ plain = Plain()
 		t.Helper()
 		code := asFunction(get(fn)).funcCode
 		// The inline caches are made when a frame first runs the code.
-		codeReady(code)
+		codeReady(nil, code)
 		for pc, in := range code.code {
 			if in.Op == op {
 				return &code.coCaches[pc]

@@ -4,8 +4,9 @@ package speedate
 // syntax of a number from the crate lexical-parse-float 1.0.6 (format STANDARD).
 
 import (
-	"strconv"
 	"strings"
+
+	"github.com/i2y/orochi/internal/pyfmt"
 )
 
 type intParseError uint8
@@ -87,12 +88,11 @@ func ParseIntFloat(s string) (NumberKind, int64, float64) {
 		return NotNumber, 0, 0
 	}
 	// Out of range it is an infinity or zero, as in the crate.
-	f, _ := strconv.ParseFloat(s, 64)
-	return FloatNumber, 0, f
+	return FloatNumber, 0, pyfmt.ParseFloat(s)
 }
 
 // isFloatSyntax reports whether s is [sign] digits [. digits] [(e|E) [sign] digits]
-// with a digit before the exponent. strconv.ParseFloat alone also takes
+// with a digit before the exponent. strconv.ParseFloat also takes
 // underscores, hexadecimal numbers and names.
 func isFloatSyntax(s string) bool {
 	i := 0

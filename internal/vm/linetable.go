@@ -394,7 +394,7 @@ func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, v
 		con.exceptiontable = PyBytes_FromString(source.handlers)
 	}
 
-	if r_code_validate(ts, con) < 0 {
+	if r_code_validate(ts, con, false) < 0 {
 		return NULL
 	}
 	if nlocals != PyTuple_GET_SIZE(asTuple(varnames)) {

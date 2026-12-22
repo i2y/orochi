@@ -422,7 +422,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		return
 	}
 	// The instrumentation is made over the specialized instructions.
-	codeReady(co)
+	codeReady(nil, co)
 	md := co.monitoring()
 	was := md.active
 	updateActiveMonitors(interp, co, md)
@@ -1881,7 +1881,7 @@ func monitoringBaseInstructions(co *PyCodeObject) []bytecode.Instr {
 		aotBaseInstructions(st, instrs)
 		return instrs
 	}
-	return co.code
+	return co.instructions()
 }
 
 // monitoringLoadSuperAttr is INSTRUMENTED_LOAD_SUPER_ATTR: the instruction

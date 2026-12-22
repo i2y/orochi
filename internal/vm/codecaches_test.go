@@ -1,0 +1,133 @@
+package vm
+
+import "testing"
+
+// codeCachesSource defines many(), which runs functions of more instructions
+// than youngCachesMax allows for.
+const codeCachesSource = `
+class C:
+    def __init__(self, n): self.n = n
+    @property
+    def double(self): return self.n * 2
+    def __getitem__(self, i): return self.n + i
+def helper(x, *, k=1): return x + k
+def work(n, then=None):
+    c = C(n)
+    total = 0
+    for i in range(4):
+        total += helper(i, k=len("ab")) + c.double + c[i] + isinstance(c, C)
+        if then is not None and i == 1:
+            then()
+    return total
+def outer(depth):
+    return work(depth, many) if depth == 0 else outer(depth - 1) + 1
+def gen():
+    for i in range(3):
+        yield helper(i) + C(i).double
+round = 0
+def many():
+    global round
+    round += 1
+    ns = {}
+    exec("\n".join(f"def f{i}(a):\n x = a + {round}\n return " + " + ".join(["x"] * 100) for i in range(200)), ns)
+    for i in range(200):
+        assert ns[f"f{i}"](1) == 100 * (1 + round)
+`
+
+func codeCachesOf(g *gilTest, name string) bool {
+	return cast[PyFunctionObject](g.get(name).O).funcCode.coCaches != nil
+}
+
+// TestCachesDropped: a function that no frame runs loses its caches after
+// many others have run, and works as before.
+func TestCachesDropped(t *testing.T) {
+	g := newGILTest(t)
+	check := func(src string) {
+		t.Helper()
+		if err := g.run(g.ts, src); err != "" {
+			t.Fatal(err)
+		}
+	}
+	check(codeCachesSource + `
+want = work(5)
+assert want == 84
+it = gen()
+assert next(it) == 1
+`)
+	if !framestressBuild && !codeCachesOf(g, "work") {
+		t.Fatal("work has no caches after it ran")
+	}
+	check("many()")
+	if codeCachesOf(g, "work") || codeCachesOf(g, "helper") {
+		t.Error("the functions have their caches after many others ran")
+	}
+	if n := g.ts.interp.youngCacheInstrs; n > youngCachesMax {
+		t.Errorf("the caches of %d instructions wait", n)
+	}
+	check("assert next(it) == 4 and work(5) == want")
+	dropYoungCaches(g.ts.interp)
+	if codeCachesOf(g, "work") && !framestressBuild {
+		t.Error("work has its caches after they were dropped")
+	}
+	if len(g.ts.interp.youngCaches) != 0 || g.ts.interp.youngCacheInstrs != 0 {
+		t.Errorf("%d functions wait after they were dropped", len(g.ts.interp.youngCaches))
+	}
+	check(`
+for i in range(4):
+    assert outer(0) == 24 and outer(3) == 27 and work(5) == want
+assert next(it) == 7 and list(it) == []
+`)
+	dropYoungCaches(g.ts.interp)
+	if !codeCachesOf(g, "work") || !codeCachesOf(g, "helper") {
+		t.Errorf("a function that came back %d times has lost its caches", maxCacheDrops)
+	}
+}
+
+// TestCachesDroppedInKeywords: the caches of a function are dropped while its
+// frame is set up, by what the comparison of a keyword runs.
+func TestCachesDroppedInKeywords(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, codeCachesSource+`
+class S(str):
+    __hash__ = str.__hash__
+    def __eq__(self, other):
+        many()
+        return str.__eq__(self, other)
+def f(first, second): return helper(first) + second
+assert f(**{S("first"): 1, S("second"): 2}) == 4
+def f(first, **kw): return helper(first) + kw["second"]
+assert f(**{S("first"): 1, "second": 2}) == 4
+def f(first, second): return helper(first) + second
+import functools
+assert functools.partial(f, **{S("second"): 2})(1) == 4
+assert round > 2
+`); err != "" {
+		t.Fatal(err)
+	}
+}
+
+// TestCachesDroppedOfThreads: a thread that waits in a function keeps the
+// caches of the frames that it will go on with.
+func TestCachesDroppedOfThreads(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, codeCachesSource+`
+import threading
+ready, go, results = threading.Barrier(5), threading.Event(), []
+def wait():
+    ready.wait()
+    go.wait()
+def run(n):
+    results.append(work(n, wait) if n else outer(0))
+def start():
+    threads = [threading.Thread(target=run, args=(n,)) for n in range(1, 5)]
+    for t in threads: t.start()
+    ready.wait()
+    many()
+    go.set()
+    for t in threads: t.join()
+start()
+assert sorted(results) == [work(n) for n in range(1, 5)]
+`); err != "" {
+		t.Fatal(err)
+	}
+}

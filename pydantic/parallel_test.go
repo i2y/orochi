@@ -25,9 +25,9 @@ func TestMain(m *testing.M) {
 	os.Exit(status)
 }
 
-// open returns an interpreter that finds testdata/workload.py, and what it
-// writes.
-func open(t testing.TB) (*orochi.Interpreter, *bytes.Buffer) {
+// open returns an interpreter that finds testdata/workload.py and the host
+// modules, and what it writes.
+func open(t testing.TB, modules ...*orochi.Module) (*orochi.Interpreter, *bytes.Buffer) {
 	t.Helper()
 	var path []string
 	for _, dir := range []string{"testdata", "../internal/pydantic/testdata/site"} {
@@ -38,7 +38,7 @@ func open(t testing.TB) (*orochi.Interpreter, *bytes.Buffer) {
 		path = append(path, dir)
 	}
 	var out bytes.Buffer
-	it, err := orochi.New(orochi.Options{Path: path, Stdlib: stdlib.FS, StdlibCacheDir: cacheDir, Stdout: &out, Stderr: &out})
+	it, err := orochi.New(orochi.Options{Path: path, Stdlib: stdlib.FS, StdlibCacheDir: cacheDir, Modules: modules, Stdout: &out, Stderr: &out})
 	if err != nil {
 		t.Fatal(err)
 	}

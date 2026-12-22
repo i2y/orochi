@@ -119,8 +119,48 @@ func parseExponent(s string) (int64, bool) {
 	return v, true
 }
 
+// parseShort is QsetString before the context for a number of at most 19 digits
+// without an exponent, which is nearly every one that a program reads. ok is
+// false for any other text.
+func parseShort(s string) (r Mpd, ok bool) {
+	i := 0
+	if len(s) > 0 && (s[0] == '-' || s[0] == '+') {
+		if s[0] == '-' {
+			r.Flags = MPD_NEG
+		}
+		i = 1
+	}
+	if len(s)-i > rdigits+1 {
+		return r, false
+	}
+	var x uint64
+	digits, point := 0, -1
+	for ; i < len(s); i++ {
+		if digit(s[i]) {
+			x = 10*x + uint64(s[i]-'0')
+			digits++
+		} else if s[i] == '.' && point < 0 {
+			point = digits
+		} else {
+			return r, false
+		}
+	}
+	if digits == 0 || digits > rdigits {
+		return r, false
+	}
+	if point >= 0 {
+		r.Exp = int64(point - digits)
+	}
+	r.Coeff = coefficient{small: x}
+	r.Digits = smallDigits(x)
+	return r, true
+}
+
 // QsetString is mpd_qset_string().
 func QsetString(str string, ctx *Context, status *uint32) Mpd {
+	if r, ok := parseShort(str); ok {
+		return Qfinalize(r, ctx, status)
+	}
 	s := str
 	sign := uint8(MPD_POS)
 	if len(s) > 0 && s[0] == '+' {
