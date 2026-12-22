@@ -5,10 +5,10 @@
 // objects of the compiler's code (_PyCode_FromBytecode).
 //
 // orochi: a code object holds orochi's register bytecode
-// (internal/bytecode), not CPython's, so co_code differs from CPython's:
-// it is the bytes of orochi's encoding that marshal writes
-// (marshal_code.go). co_linetable and co_exceptiontable are CPython's
-// tables, of orochi's instructions (linetable.go).
+// (internal/bytecode), not CPython's. co_code, co_linetable and
+// co_exceptiontable are made from it when a program asks for them, in
+// CPython's code units (codeunits.go). marshal writes orochi's instructions
+// (marshal_code.go).
 
 package vm
 
@@ -326,8 +326,8 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 		return true
 	}
 
-	// orochi: co_linetable and co_exceptiontable are the bytes of
-	// orochi's encoding (see the top of the file).
+	// orochi: the instructions, the lines and the exception table are hashed
+	// as marshal writes them, not as CPython's code units.
 	if !SCRAMBLE_IN_HASH(co.coName.value()) ||
 		!SCRAMBLE_IN_HASH(co.coConsts.value()) ||
 		!SCRAMBLE_IN_HASH(co.coNames.value()) ||
@@ -976,7 +976,7 @@ func codeReady(co *PyCodeObject) {
 // co's interpreter, or before instrumentation changes co's instructions,
 // so that code that never runs (most of what the start-up unmarshals)
 // costs neither the rewriting nor an inline cache per instruction.
-// co_code, marshal and code comparison see the generic instructions
+// Code units, marshal and code comparison see the generic instructions
 // either way (bytecode.Generalize). It is not inlined: with its body, codeReady
 // would not be inlined where frames are set up, and each would call it.
 //
@@ -1018,8 +1018,8 @@ func codeConstantPool(co *PyCodeObject) []bytecode.PoolConst {
 	return pool
 }
 
-// genericInstructions returns the generic instructions of co, which
-// co_code, marshal and code comparison see, without its specializations and
+// genericInstructions returns the generic instructions of co, which the code
+// units, marshal and code comparison are made from, without its specializations and
 // instrumentation.
 func genericInstructions(co *PyCodeObject) []bytecode.Instr {
 	return bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem), codeConstantPool(co))
@@ -1465,9 +1465,9 @@ func validateAndCopyCodeTuple(ts *ThreadState, tup Value) Value {
 	return tupleFromSlice(items).value()
 }
 
-// code_new is types.CodeType's constructor. Its codestring argument is
-// orochi's generic encoding, as co_code and marshal's are; _PyCode_New
-// specializes the decoded instructions when it creates the object.
+// code_new is types.CodeType's constructor. orochi: its codestring is the
+// co_code of a code object, whose instructions are read from the
+// co_exceptiontable that comes with it (codeFromTables).
 func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
 	if kwds != nil && kwds.maUsed != 0 {
 		PyErr_SetString(ts, PyExc_TypeError, "code() takes no keyword arguments")
