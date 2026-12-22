@@ -1423,9 +1423,14 @@ func abstract_get_bases(ts *ThreadState, cls Value) Value {
 func abstract_issubclass(ts *ThreadState, derived, cls Value) int {
 	var bases Value
 	var n int
-	for {
+	for rounds := 1; ; rounds++ {
 		if Is(derived, cls) {
 			return 1
+		}
+		// orochi: the __bases__ of an object that is not a type can lead back
+		// to the object, and C goes round for good.
+		if rounds&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
+			return -1
 		}
 		bases = abstract_get_bases(ts, derived)
 		if bases.IsNULL() {
