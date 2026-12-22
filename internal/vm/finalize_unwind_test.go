@@ -448,6 +448,19 @@ func TestUnwindingOfHeapInUse(t *testing.T) {
 	if !started() {
 		t.Error("no later unwinding has started")
 	}
+	// The heap in use goes.
+	gcUnwind.Lock()
+	gcUnwind.base.Store(0) // no collection of Go's looks
+	gcUnwind.used, gcUnwind.next = 4*liveHeap(), time.Now().Add(time.Hour)
+	gcUnwind.Unlock()
+	if started() {
+		t.Error("an unwinding of a smaller heap has started")
+	}
+	gcUnwind.base.Store(liveHeap())
+	unwindCycle()
+	if !started() {
+		t.Error("no unwinding has started after the heap in use has gone")
+	}
 	g.unwindSettle()
 
 	// One that made the heap a quarter smaller has found garbage: the next one

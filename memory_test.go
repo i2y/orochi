@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"sync"
@@ -27,7 +26,7 @@ func mappedMemory() int64 {
 func setTestMemoryLimit(t *testing.T, headroom int64) int64 {
 	t.Helper()
 	goLimit := debug.SetMemoryLimit(-1)
-	runtime.GC()
+	debug.FreeOSMemory() // what earlier tests have left
 	limit := mappedMemory() + headroom
 	prev := SetMemoryLimit(limit)
 	t.Cleanup(func() {
