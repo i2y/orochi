@@ -170,7 +170,25 @@ func (fe *frontEnd) warn(category, msg, filename string, lineno int, module any)
 	if typ != nil && PyErr_GivenExceptionMatches(ts, exc, typeValue(typ)) {
 		return pyerr.New(category, msg)
 	}
-	stand := pyerr.New(Py_TYPE(exc).TpName, "")
+	// The parser asks by name whether the exception is a SyntaxError, or a
+	// UnicodeError or another ValueError, whose text it puts into a SyntaxError.
+	// A class of the program can have the name of any of them, or of a warning.
+	name, text := raisedByCodec, ""
+	if PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_SyntaxError)) {
+		name = PyExc_SyntaxError.TpName
+	} else if PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_ValueError)) {
+		name = PyExc_ValueError.TpName
+		if PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_UnicodeError)) {
+			name = PyExc_UnicodeError.TpName
+		}
+		if str := PyObject_Str(ts, exc); str.IsNULL() {
+			PyErr_Clear(ts)
+			text = "unknown error"
+		} else {
+			text = asStr(str).goString()
+		}
+	}
+	stand := pyerr.New(name, text)
 	if fe.raised == nil {
 		fe.raised = make(map[*pyerr.Exception]Value)
 	}
