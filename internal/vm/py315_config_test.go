@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/cpytest"
@@ -67,51 +66,8 @@ except Exception as e:
 	}
 	for i := range cases {
 		cases[i].noLocale = true
-		cases[i].structure = structurePy315UTF8Mode
 	}
 	runPymainCases(t, python, progname, cases)
-}
-
-// structurePy315UTF8Mode compares TestPy315UTF8Mode's output, except for
-// what the missing _locale module changes. locale.py falls back to
-// sys.getfilesystemencoding() for locale.getencoding(), which is utf-8 on
-// macOS even in the C locale, where CPython's _locale.getencoding() gives
-// the codeset of the locale, such as US-ASCII or UTF-8, which
-// getpreferredencoding() returns when the UTF-8 mode is off; and text mode of
-// subprocess in the C locale with the UTF-8 mode off then uses UTF-8 where
-// CPython fails to encode with ASCII. Only the fields of the locale=
-// line that are such a codeset, and a subprocess-error= line
-// that is the ASCII codec's error are rewritten; the rest is compared byte
-// for byte. When _locale is implemented, this structure check must go away.
-func structurePy315UTF8Mode(t *testing.T, got, want pymainResult) {
-	t.Helper()
-	if got.status != want.status {
-		t.Errorf("exit status %d, want %d", got.status, want.status)
-	}
-	if got.stderr != want.stderr {
-		t.Errorf("stderr differs:\n%s", lineDiff(got.stderr, want.stderr))
-	}
-
-	lines := strings.Split(want.stdout, "\n")
-	for i, line := range lines {
-		switch {
-		case strings.HasPrefix(line, "locale="):
-			fields := strings.Split(strings.TrimPrefix(line, "locale="), " ")
-			for j, f := range fields {
-				switch strings.ToLower(f) {
-				case "us-ascii", "ansi_x3.4-1968", "utf-8":
-					fields[j] = "utf-8"
-				}
-			}
-			lines[i] = "locale=" + strings.Join(fields, " ")
-		case strings.HasPrefix(line, "subprocess-error=UnicodeEncodeError ") && strings.Contains(line, "'ascii' codec can't encode"):
-			lines[i] = `subprocess='\xe9' 0`
-		}
-	}
-	want.stdout = strings.Join(lines, "\n")
-	if got.stdout != want.stdout {
-		t.Errorf("stdout differs (the codesets of locale= and the ASCII subprocess-error= are orochi's missing _locale module):\n%s", lineDiff(got.stdout, want.stdout))
-	}
 }
 
 // TestPy315POSIXLocaleCoercion checks that POSIX is a legacy locale as C
