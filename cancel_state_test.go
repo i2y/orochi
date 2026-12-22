@@ -2,6 +2,8 @@ package orochi
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -153,6 +155,41 @@ except KeyboardInterrupt:
 				default:
 				}
 			}
+		})
+	}
+}
+
+// TestCloseWithBusySubinterpreter checks that the end of the context and Close
+// get the GIL from a thread of a subinterpreter that keeps it in a builtin,
+// where the subinterpreter shares the GIL and where it has its own.
+func TestCloseWithBusySubinterpreter(t *testing.T) {
+	for _, config := range []string{"legacy", "isolated"} {
+		t.Run(config, func(t *testing.T) {
+			it := startTestInterpreter(t, nil)
+			if err := it.Exec(context.Background(), fmt.Sprintf(`
+import _interpreters, warnings
+warnings.simplefilter('ignore')
+config = _interpreters.new_config(%q, allow_daemon_threads=True)
+interp = _interpreters.create(config)
+assert _interpreters.exec(interp, 'import itertools, threading') is None
+`, config)); err != nil {
+				t.Fatal(err)
+			}
+			watchdog := time.AfterFunc(time.Minute, func() { panic("the interpreter did not stop") })
+			defer watchdog.Stop()
+			// The Run without a context would wait for good, as it would in
+			// CPython.
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			err := it.Exec(ctx, `_interpreters.exec(interp, """if True:
+    threading.Thread(target=lambda: sum(itertools.count()), daemon=True).start()
+    while True: pass
+""")
+while True: pass`)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Run returned %v", err)
+			}
+			closeTestInterpreter(t, it)
 		})
 	}
 }
