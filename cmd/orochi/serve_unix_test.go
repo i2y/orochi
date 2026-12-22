@@ -193,6 +193,17 @@ func (s *served) wait() (string, string) {
 	return s.cmd.ProcessState.String(), s.out.String()
 }
 
+// TestServeProcessors: --interpreters 0 is one for each processor.
+func TestServeProcessors(t *testing.T) {
+	t.Setenv("GOMAXPROCS", "2")
+	s := startServe(t, serveDir(t), "-m", "orochi.serve", "main:app", "--port", "0", "--interpreters", "0")
+	s.signal(syscall.SIGINT)
+	s.wait()
+	if got := s.stderr(); !strings.Contains(got, "main:app runs in 2 interpreters at") {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestServe(t *testing.T) {
 	s := startServe(t, serveDir(t), "-O", "-X", "utf8=0", "-W", "error::ResourceWarning", "-m", "orochi.serve", "main:app",
 		"--port", "0", "--interpreters", "2", "--access-log", "--root-path", "/api")

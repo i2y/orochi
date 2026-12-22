@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"time"
@@ -321,6 +322,11 @@ func (s *server) serve() error {
 		}
 	}()
 	s.log.Print(s.greeting())
+	if s.object.IsNULL() {
+		// Without cached bytecode, each interpreter has left several times its
+		// size in garbage of the compiler.
+		go debug.FreeOSMemory()
+	}
 
 	select {
 	case <-s.stopping:
@@ -361,12 +367,8 @@ func (s *server) greeting() string {
 	}
 	where := ""
 	if s.object.IsNULL() {
-		n := s.opt.Interpreters
-		if n == 0 {
-			n = runtime.GOMAXPROCS(0)
-		}
-		where = fmt.Sprintf(" in %d interpreters", n)
-		if n == 1 {
+		where = fmt.Sprintf(" in %d interpreters", s.opt.Interpreters)
+		if s.opt.Interpreters == 1 {
 			where = " in 1 interpreter"
 		}
 	}

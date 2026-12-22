@@ -8,7 +8,7 @@
 //	...
 //	srv := &http.Server{Addr: "127.0.0.1:8000", Handler: app}
 //
-// An App runs the application in several interpreters at once
+// An App runs the application in one interpreter, or in several at once
 // (Config.Interpreters), each with its own GIL and its own copy of the
 // application, as the worker processes of another server have. An
 // interpreter runs Config.Threads requests at once; further requests wait
@@ -41,8 +41,10 @@ type Config struct {
 	// Factory says that the attribute is a function without arguments that
 	// returns the application.
 	Factory bool
-	// Interpreters is the number of interpreters; 0 is
-	// runtime.GOMAXPROCS(0).
+	// Interpreters is the number of interpreters; 0 is 1, for applications
+	// that keep data in global variables. More of them use more processors:
+	// runtime.GOMAXPROCS(0) is one for each. Each needs memory for its own
+	// copy of the application.
 	Interpreters int
 	// Threads is the number of the requests that an interpreter runs at
 	// once, each in a thread; 0 is 1, for applications that are not safe

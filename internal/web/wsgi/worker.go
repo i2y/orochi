@@ -14,7 +14,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -48,9 +47,6 @@ type App struct {
 func New(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
-	}
-	if cfg.Interpreters == 0 {
-		cfg.Interpreters = runtime.GOMAXPROCS(0) // wsgi.multiprocess says whether it is one
 	}
 	if cfg.Threads == 0 {
 		cfg.Threads = 1

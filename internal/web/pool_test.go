@@ -318,3 +318,18 @@ func TestPoolShutdownInterrupts(t *testing.T) {
 		t.Errorf("it took %v, want a second", d)
 	}
 }
+
+// TestDefault: without a number, there is one interpreter.
+func TestDefault(t *testing.T) {
+	f := &fake{}
+	p, err := Start(context.Background(), f.config(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := p.Interpreters(); n != 1 {
+		t.Errorf("%d interpreters", n)
+	}
+	if err := p.Shutdown(context.Background()); err != nil {
+		t.Error(err)
+	}
+}

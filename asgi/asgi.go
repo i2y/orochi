@@ -12,12 +12,17 @@
 // headers and bodies (http.MaxBytesHandler) and the routes beside the
 // application are its own.
 //
-// An App runs the application in several interpreters at once
+// An App runs the application in one interpreter, or in several at once
 // (Config.Interpreters). Each has its own GIL, its own asyncio event loop and
 // its own copy of the application: a global variable of the application is
 // one per interpreter, as it is one per process with several worker
 // processes of another server. A request goes to the interpreter that has the
 // fewest.
+//
+// A Go program collects garbage more often than the orochi command, which
+// has a GOGC of 500 where Go's default is 100: debug.SetGCPercent(500) makes
+// requests of a FastAPI application 10 to 15% faster, for a heap that grows
+// to three times the size.
 //
 // To end, let the http.Server finish its requests and then the App:
 //
@@ -49,8 +54,10 @@ type Config struct {
 	// Factory says that the attribute is a function without arguments that
 	// returns the application.
 	Factory bool
-	// Interpreters is the number of interpreters; 0 is
-	// runtime.GOMAXPROCS(0).
+	// Interpreters is the number of interpreters; 0 is 1, for applications
+	// that keep data in global variables. More of them use more processors:
+	// runtime.GOMAXPROCS(0) is one for each. Each needs memory for its own
+	// copy of the application, 100 MB and more for one of FastAPI.
 	Interpreters int
 	// Options are the options of each interpreter. Its Stdlib or its Path
 	// must have the standard library. MaxSteps must be 0: the budget would
