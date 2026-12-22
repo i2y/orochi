@@ -261,6 +261,16 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 	rfd2obj[0].sentinel = -1
 	wfd2obj[0].sentinel = -1
 	efd2obj[0].sentinel = -1
+	if ts.interp.sandbox != nil {
+		// orochi: deferred, as the thread can end in the wait or in a
+		// fileno method (runtime_end.go). After the calls below, the lists
+		// are empty.
+		defer func() {
+			select_fds_done(ts, &rfd2obj)
+			select_fds_done(ts, &wfd2obj)
+			select_fds_done(ts, &efd2obj)
+		}()
+	}
 	if imax = seq2set(ts, rlist, &ifdset, &rfd2obj); imax < 0 {
 		goto finally
 	}

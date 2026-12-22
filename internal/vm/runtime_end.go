@@ -384,19 +384,28 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 }
 
 // run_release_objects closes the descriptors of the files and the sockets
-// of the interpreter of ts, which has ended, and takes the finalizers of
-// Go off its objects: no thread will run what they queue, and Go never
-// frees a cycle that contains one.
+// of the interpreter of ts, which has ended, and lets Go free its objects. It
+// takes the finalizers of Go off them: no thread will run what they queue, and
+// Go never frees a cycle that contains one. And it empties the modules, as a
+// normal end does (finalize_modules), since a cleanup of Go can refer to an
+// object (that of a TLS connection to its context), and that by its class or
+// a function to the globals of a module, and so to everything.
 func run_release_objects(ts *ThreadState) {
+	// An object that the fault left in the middle of a change stops one part
+	// and not the others.
+	part := func(f func()) {
+		defer func() { _ = recover() }()
+		f()
+	}
 	fs := &ts.interp.fin
 	fs.mu.Lock()
-	queue := fs.queue
-	fs.queue = nil
+	queue := append(fs.batch, fs.queue...)
+	fs.batch, fs.queue = nil, nil
 	fs.nqueued.Store(0)
 	fs.mu.Unlock()
 	for _, q := range queue {
 		if q.o != nil {
-			run_close_descriptor(ts, Value{O: q.o})
+			part(func() { run_close_descriptor(ts, Value{O: q.o}) })
 		}
 	}
 	for i := range fs.registry {
@@ -409,7 +418,39 @@ func run_release_objects(ts *ThreadState) {
 			runtime.SetFinalizer(o, nil)
 			e.goFinalizer = false
 		}
-		run_close_descriptor(ts, Value{O: o})
+		part(func() { run_close_descriptor(ts, Value{O: o}) })
 	}
 	fs.registry = nil
+	// The coroutines of tasks that wait (settleCoroutines).
+	part(func() {
+		fs.forTaskLists(ts, func(head *asyncioTaskNode) {
+			for node := head.next; node != nil && node != head; node = node.next {
+				o := node.object()
+				if o == nil {
+					continue
+				}
+				for coro := castTask(objectValue(o)).TaskCoro; !coro.IsNULL() && (PyCoro_CheckExact(coro) || PyGen_CheckExact(coro)); {
+					runtime.SetFinalizer(coro.O, nil)
+					coro = _PyGen_yf(_PyGen_CAST(coro))
+				}
+			}
+		})
+	})
+	modules := ts.interp.modules
+	if modules == nil {
+		return
+	}
+	var dicts []Value
+	part(func() {
+		var pos int
+		var name, m Value
+		for PyDict_Next(modules.value(), &pos, &name, &m) {
+			if PyModule_Check(m) && asModule(m).mdDict != nil {
+				dicts = append(dicts, asModule(m).mdDict.value())
+			}
+		}
+	})
+	for _, d := range append(dicts, modules.value()) {
+		part(func() { PyDict_Clear(d) })
+	}
 }
