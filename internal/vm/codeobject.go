@@ -1156,7 +1156,7 @@ func intern_strings(ts *ThreadState, tuple *TupleObject) int {
    constants. */
 // orochi: the default build's.
 func intern_constants(ts *ThreadState, tuple *TupleObject, modified *bool) int {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return -1
 	}
 	// orochi: C recurses into the tuples without a check.
@@ -1900,7 +1900,7 @@ func init() {
 // The compiler merges the constants of equal keys, and code_richcompare
 // compares the keys of the constants.
 func _PyCode_ConstantKey(ts *ThreadState, op Value) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	var key Value

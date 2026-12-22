@@ -199,7 +199,7 @@ func slice_new(ts *ThreadState, t *TypeObject, args *TupleObject, kw *DictObject
 
 // slice_repr is repr(slice).
 func slice_repr(ts *ThreadState, op Value) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	r := asSlice(op)
@@ -370,7 +370,7 @@ func slice_richcompare(ts *ThreadState, v, w Value, op int) Value {
 
 // slice_hash is hash(slice), computed as tuplehash() computes it.
 func slice_hash(ts *ThreadState, op Value) Py_hash_t {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return -1
 	}
 	v := asSlice(op)

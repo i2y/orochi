@@ -939,7 +939,7 @@ func _functools_reduce_impl(ts *ThreadState, module, func_, seq, result Value) V
 	for {
 		var op2 Value
 
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			return NULL
 		}
 

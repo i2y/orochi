@@ -743,7 +743,7 @@ type mroUndo struct {
 func mro_hierarchy_for_complete_type(ts *ThreadState, t *TypeObject, temp *[]mroUndo) int {
 	// orochi: a subclass is visited once for each way to it, and a few tens
 	// of classes can have more ways than a computer walks.
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return -1
 	}
 	var oldMro *TupleObject

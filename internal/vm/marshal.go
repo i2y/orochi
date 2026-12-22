@@ -654,7 +654,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			w_pstring(PyBytes_AS_STRING(utf8), PyBytes_GET_SIZE(utf8), p)
 		}
 	} else if PyTuple_CheckExact(v) {
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			p.error = WFERR_INTERRUPTED
 			return
 		}
@@ -673,7 +673,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			w_object(ts, items[i], p)
 		}
 	} else if PyList_CheckExact(v) {
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			p.error = WFERR_INTERRUPTED
 			return
 		}
@@ -696,7 +696,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			w_object(ts, PyList_GET_ITEM(l, i), p)
 		}
 	} else if PyDict_CheckExact(v) {
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			p.error = WFERR_INTERRUPTED
 			return
 		}
@@ -710,7 +710,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		}
 		w_object(ts, NULL, p)
 	} else if PyAnySet_CheckExact(v) {
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			p.error = WFERR_INTERRUPTED
 			return
 		}
@@ -813,7 +813,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		w_byte(TYPE_STRING|flag, p)
 		w_pstring(view, len(view), p)
 	} else if PySlice_Check(v) {
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			p.error = WFERR_INTERRUPTED
 			return
 		}

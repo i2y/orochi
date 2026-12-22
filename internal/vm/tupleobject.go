@@ -641,7 +641,7 @@ func tuple_count_impl(ts *ThreadState, self *TupleObject, value Value) Value {
 
 // tuple_richcompare is tuple's tp_richcompare.
 func tuple_richcompare(ts *ThreadState, v, w Value, op int) Value {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	var vt, wt *TupleObject

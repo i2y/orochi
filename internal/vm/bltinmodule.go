@@ -640,7 +640,7 @@ func filter_next(ts *ThreadState, self Value) Value {
 
 	iternext := Py_TYPE(it).TpIternext
 	for {
-		if _Py_CheckVisit(ts) != 0 {
+		if !checktrue && _Py_CheckVisit(ts) {
 			return NULL
 		}
 		item := iternext(ts, it)
@@ -1727,7 +1727,7 @@ func map_next(ts *ThreadState, self Value) Value {
 	}
 
 	nargs := 0
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return NULL
 	}
 	for i = 0; i < niters; i++ {
@@ -2250,10 +2250,10 @@ func min_max(ts *ThreadState, args []Value, nargs int, kwnames *TupleObject, op 
 		}
 
 		/* get the value from the key function */
-		if _Py_CheckVisit(ts) != 0 {
-			return NULL
-		}
 		if !keyfunc.IsNULL() {
+			if _Py_CheckVisit(ts) {
+				return NULL
+			}
 			val = PyObject_CallOneArg(ts, keyfunc, item)
 			if val.IsNULL() {
 				return NULL
@@ -3250,7 +3250,7 @@ func builtin_sum_impl(ts *ThreadState, module, iterable, start Value) Value {
 		   any of the steps introduces subtle behavior changes:
 
 		   https://bugs.python.org/issue18305 */
-		if _Py_CheckVisit(ts) != 0 {
+		if _Py_CheckVisit(ts) {
 			return NULL
 		}
 		temp = PyNumber_Add(ts, result, item)

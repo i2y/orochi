@@ -871,7 +871,7 @@ func _PyObject_NextNotImplemented(ts *ThreadState, self Value) Value {
 // 1 when it already was (a recursive repr), else 0. orochi: the list is
 // the thread state's reprStack, not an entry of its dict.
 func Py_ReprEnter(ts *ThreadState, obj Value) int {
-	if _Py_CheckVisit(ts) != 0 {
+	if _Py_CheckVisit(ts) {
 		return -1
 	}
 	for i := len(ts.reprStack) - 1; i >= 0; i-- {
