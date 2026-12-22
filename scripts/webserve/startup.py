@@ -2,9 +2,14 @@
 
     go build -o /tmp/webserve ./scripts/webserve
     python3 -I scripts/webserve/startup.py [--runs 11] [--interpreters 1,4] /tmp/webserve asgi main:app /docs DIR [DIR ...]
+    python3 -I scripts/webserve/startup.py [--runs 11] [--interpreters 1,4] bin/orochi serve main:app /docs DIR [DIR ...]
+
+The first form measures a Go program with package asgi or wsgi, the second
+python -m orochi.serve. GOGC, GOMEMLIMIT and GOMAXPROCS of the environment go
+to the server.
 
 For each number of interpreters it starts the server, asks for the path until
-the application answers, sends 100 requests more on each interpreter, and
+the application answers, sends 100 requests more for each interpreter, and
 prints the medians of the runs: the time from the start of the process to the
 first answer, the resident memory after the requests, and the memory of each
 further interpreter. The first run, which fills the cache of the bytecode in
@@ -16,6 +21,7 @@ import http.client
 import os
 import re
 import signal
+import socket
 import statistics
 import subprocess
 import tempfile
@@ -35,20 +41,41 @@ def get(port, path):
 
 
 def run(args, interpreters, cache):
+    env = {"PATH": "/usr/bin:/bin", "HOME": cache, "PYTHONPYCACHEPREFIX": os.path.join(cache, "pycache")}
+    env.update({name: os.environ[name] for name in ("GOGC", "GOMAXPROCS", "GOMEMLIMIT") if name in os.environ})
+    if args.kind == "serve":
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            port = free.getsockname()[1]
+        command = [args.webserve, "-m", "orochi.serve", "--interpreters", str(interpreters), "--port", str(port), args.app]
+        env["PYTHONPATH"] = os.pathsep.join(args.directory)
+        return measure(args, interpreters, command, env, port)
     command = [args.webserve, "-kind", args.kind, "-app", args.app, "-interpreters", str(interpreters), "-cache", cache]
     for directory in args.directory:
         command += ["-path", directory]
-    env = {"PATH": "/usr/bin:/bin", "HOME": cache, "PYTHONPYCACHEPREFIX": os.path.join(cache, "pycache")}
-    env.update({name: os.environ[name] for name in ("GOGC", "GOMAXPROCS", "GOMEMLIMIT") if name in os.environ})
+    return measure(args, interpreters, command, env, None)
+
+
+def wait_for(process, port):
+    """Returns the port once the server listens: port, or the one that webserve prints."""
+    if port is None:
+        for line in process.stdout:
+            if found := re.match(r"listening on .*:(\d+)$", line):
+                return int(found[1])
+    else:
+        while process.poll() is None:
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                return port
+            except ConnectionRefusedError:
+                time.sleep(0.002)
+    raise SystemExit("the server ended before it listened")
+
+
+def measure(args, interpreters, command, env, port):
     start = time.perf_counter()
     process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
-        for line in process.stdout:
-            if found := re.match(r"listening on .*:(\d+)$", line):
-                break
-        else:
-            raise SystemExit("webserve ended before it listened")
-        port = int(found[1])
+        port = wait_for(process, port)
         status = get(port, args.path)
         answered = time.perf_counter() - start
         if status != 200:
@@ -74,7 +101,7 @@ def main():
     parser.add_argument("--settle", type=float, default=0.5)
     parser.add_argument("--cache")
     parser.add_argument("webserve")
-    parser.add_argument("kind", choices=["asgi", "wsgi"])
+    parser.add_argument("kind", choices=["asgi", "wsgi", "serve"])
     parser.add_argument("app")
     parser.add_argument("path")
     parser.add_argument("directory", nargs="+")
