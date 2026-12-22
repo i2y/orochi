@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
+	"os/exec"
 	"runtime/debug"
 	"runtime/metrics"
 	"sync"
@@ -360,6 +362,19 @@ def small(): f = Finalized([bytes(20 << 10) for i in range(1 << 10)])
 // objects keeps them alive in the first collection that finds them, from
 // which Go computes the heap of the next.
 func TestUnfinishedObjectsHeapGrowth(t *testing.T) {
+	const env = "OROCHI_TEST_HEAP_GROWTH"
+	if os.Getenv(env) == "" {
+		// It runs in a process of its own: what other tests have left in
+		// this one makes every heap larger.
+		cmd := exec.Command(os.Args[0], "-test.run=^TestUnfinishedObjectsHeapGrowth$", "-test.v", "-test.timeout=2m")
+		cmd.Env = append(os.Environ(), env+"=1")
+		out, err := cmd.CombinedOutput()
+		t.Logf("%s", out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	defer debug.SetGCPercent(debug.SetGCPercent(500))
 	peakOf := func(t *testing.T, name string) int64 {
 		it := startTestInterpreter(t, nil)
