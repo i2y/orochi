@@ -575,6 +575,7 @@ func (d *programDiscovery) pick() (*Program, error) {
 		units = append(units, unit)
 		pp.units = append(pp.units, unit)
 	}
+	classes := linkClasses(units)
 	var profile *types
 	if d.opts.Types != nil {
 		var err error
@@ -585,7 +586,7 @@ func (d *programDiscovery) pick() (*Program, error) {
 			return nil, err
 		}
 	}
-	analyzePickUnits(units)
+	analyzeLinked(units, classes)
 	finishPickUnits(units)
 	for _, f := range d.order {
 		f.module.Report = f.unit.rep

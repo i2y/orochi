@@ -1,4 +1,4 @@
-main.py: 14 functions, 13 accepted
+main.py: 18 functions, 17 accepted
 main.py:25: twice: accepted, frameless (x: int) -> int; stops: int64 overflow 1
 main.py:29: by_from: accepted, frameless (a: int, b: int) -> int; reads mul; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 main.py:33: by_alias: accepted, frameless (a: int, b: int) -> int; reads plus; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
@@ -13,6 +13,10 @@ main.py:65: via_back: accepted, frameless (x: int) -> int; reads back.via_main; 
 main.py:69: loop_attr: accepted (n: int) -> int; reads geom.area,poke range; stops: int64 overflow 2, range beyond the int64 iterator 1, global changed 3, module attribute changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 3, eval breaker after pending work 3
 main.py:76: kern_calls: accepted, frameless (a: int, x: float, p: bool) -> float; reads kern.ab,at2,eq_none,fl,hi,lo,lt_bool,lt_mixed; stops: NaN 5, recursion limit or pending work at a call 8, callee stopped 8
 main.py:87: kern_here: accepted, frameless (a: int, x: float, p: bool) -> bool
+main.py:96: by_variable: accepted, frameless (x: float) -> float; reads R settings; stops: NaN 2, global of another type 2
+main.py:100: by_constant: accepted, frameless (n: int) -> int; reads DEPTH TOP settings; stops: int64 overflow 3, global of another type 3
+main.py:104: bumps: accepted, frameless (n: int) -> int; reads settings.bump; stops: int64 overflow 1, global of another type 2, recursion limit or pending work at a call 1, callee stopped 1
+main.py:111: any_variable: accepted, frameless () -> object; reads settings
 back.py: 1 functions, 1 accepted
 back.py:9: via_main: accepted, frameless (x: int) -> int; reads main.twice; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 cyc_a.py: 1 functions, 1 accepted
@@ -35,9 +39,12 @@ kern.py:27: ab: accepted, frameless (a: int) -> int; reads abs; stops: int64 ove
 kern.py:31: fl: accepted, frameless (a: int) -> int; reads math.floor
 kern.py:35: sq: accepted, frameless (x: float) -> float; reads math.sqrt; stops: math domain or range error 1
 kern.py:39: at2: accepted, frameless (x: float, y: float) -> float; reads math.atan2; stops: math domain or range error 1
-rejects.py: 2 functions, 0 accepted
+rejects.py: 5 functions, 2 accepted
 rejects.py:5: bad: rejected [global] line 6: the global eval is not an accepted function, math or a supported builtin
 rejects.py:9: worse: rejected [callee-rejected] line 10: calls rejects:bad, which is not accepted (global: the global eval is not an accepted function, math or a supported builtin)
+rejects.py:17: fail: rejected [unsupported-op] line 18: raise or assert (Raise)
+rejects.py:21: checked: accepted, frameless (x: int) -> int; stops: path that raises 2
+rejects.py:28: recovers: accepted, frameless (x: int) -> int; reads checked; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 twin_a.py: 2 functions, 2 accepted
 twin_a.py:4: f: accepted, frameless (x: int) -> int; stops: int64 overflow 1
 twin_a.py:8: g: accepted, frameless (x: int) -> int; reads f; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
@@ -53,6 +60,9 @@ arith.py: 3 functions, 3 accepted
 arith.py:4: add: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1
 arith.py:8: mul: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1
 arith.py:12: idiv: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1, zero divisor 1
+settings.py: 1 functions, 1 accepted
+settings.py:10: bump: accepted, frameless (n: int) -> int; reads count; stops: int64 overflow 1, global of another type 2
+limits.py: 0 functions, 0 accepted
 lzy.py: 6 functions, 6 accepted
 lzy.py:10: by_attr: accepted, frameless (x: int) -> int; reads lzy_mod.inc; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 lzy.py:14: by_from: accepted, frameless (x: int) -> int; reads lazy_twice; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1

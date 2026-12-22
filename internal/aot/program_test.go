@@ -271,7 +271,7 @@ def call2(n: int) -> int:
     return badmod.bad(n)
 `,
 			"badmod.py": `def bad(n: int) -> int:
-    return len([])
+    return n[0]
 `,
 		},
 	},
@@ -681,7 +681,7 @@ func TestProgramDoubleBinding(t *testing.T) {
 func TestProgramGlobalStore(t *testing.T) {
 	prog, _ := pickProgramCase(t, "global-store")
 	requireRejected(t, prog, "app.py", "call", aot.ReasonGlobalRebound)
-	requireRejected(t, prog, "app.py", "evil", aot.ReasonGlobalWrite)
+	requireAccepted(t, prog, "app.py", "evil")
 }
 
 func TestProgramStarImport(t *testing.T) {

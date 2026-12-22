@@ -167,6 +167,7 @@ METHODS = [
     (Vec3, 'sum3'), (Slots, 'total'), (Slots, 'bump', 2), (Slots, 'bump', M), (Slots, 'after'), (SlotsAndDict, 'both'),
     (Late, 'fill', 2, 0.5, True), (Late, 'read'), (Late, 'is_empty'), (Late, 'missing'),
     (Slots, '__init__', 7, 0.5), (Node, '__init__', 1, None),
+    (Vec, '__init__', 1.5, 2.0), (Vec, '__init__', 1.5, 2.0, 3), (Vec3, '__init__', 1.0, 2.0, 3.0),
 ]
 FUNCTIONS = [(chain,), (grand,), (total,), (count_down,), (store_objects, 5), (fill_many,)]
 PAIRS = [dot, add_to, same_twice, swap_next]

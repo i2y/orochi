@@ -135,6 +135,8 @@ type aotEnv struct {
 	// moves are the dicts whose tables the running check has to move
 	// (watch).
 	moves []*DictObject
+	// off are the ways into compiled code that are off (aot_use.go).
+	off []aotOff
 }
 
 // aotClosureState is the last check of a closure: of the globals and builtins
@@ -187,6 +189,9 @@ func (env *aotEnv) drop() {
 	clear(env.files)
 	clear(env.news)
 	env.dropViews(true)
+	if len(env.off) != 0 {
+		env.retry()
+	}
 }
 
 // aotChanged is changed for what no watch sees: the code or the defaults of a
@@ -279,7 +284,7 @@ func aotEnvOf(ts *ThreadState) *aotEnv {
 // grow makes room for what was registered since the last check.
 func (env *aotEnv) grow() {
 	aotRegistry.mu.RLock()
-	closures, globals, funcs := aotRegistry.closures, aotRegistry.globals, int(aotRegistry.n.Load())
+	closures, globals, funcs := aotRegistry.closures, aotRegistry.globals, aotRegistry.slots
 	aotRegistry.mu.RUnlock()
 	env.closures = growTo(env.closures, closures+1)
 	env.globals = growTo(env.globals, globals+1)

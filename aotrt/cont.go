@@ -171,8 +171,17 @@ func SetUpdate(ts *Thread, s, v Value) bool { return vm.AOTSetUpdate(ts, s, v) }
 // SetLen is len(s) of a set or frozenset.
 func SetLen(s Value) int64 { return vm.AOTSetLen(s) }
 
-// SetDiscard is s.discard(key) of the set s; found is whether s had the key.
-func SetDiscard(ts *Thread, s, key Value) (found, ok bool) { return vm.AOTSetDiscard(ts, s, key) }
+// SetDiscard is s.discard(key) of the set s.
+func SetDiscard(ts *Thread, s, key Value) bool {
+	_, ok := vm.AOTSetDiscard(ts, s, key)
+	return ok
+}
+
+// SetRemove is s.remove(key) of the set s, false where s does not have the key.
+func SetRemove(ts *Thread, s, key Value) bool {
+	found, ok := vm.AOTSetDiscard(ts, s, key)
+	return found && ok
+}
 
 // SetClear is s.clear() of the set s.
 func SetClear(s Value) { vm.AOTSetClear(s) }

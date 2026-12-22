@@ -138,7 +138,9 @@ show('callee result, a temporary live', lambda: calls.live_across(25))
 		"long range int 3\n", "pow complex complex ")
 	checkStops(t, c, []stopCase{
 		{"control", "maybe", aot.StopUnbound, 0, "before"},
-		{"control", "unbound", aot.StopUnbound, 0, "before"},
+		// The read of the unbound local is where the path begins that only
+		// raises.
+		{"control", "unbound", aot.StopRaise, 0, "before"},
 		{"ops", "add_ii", aot.StopIntOverflow, 0, "before"},
 		{"ops", "consts_wide", aot.StopIntOverflow, bytecode.OpLoadConst, "before"},
 		{"ops", "consts_loop", aot.StopIntOverflow, bytecode.OpLoadConst, "before"},

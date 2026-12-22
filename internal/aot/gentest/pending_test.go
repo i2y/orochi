@@ -301,11 +301,14 @@ func TestPendingRaise(t *testing.T) {
 	}
 	edge, entry, calls := pendingSites(t)
 	oneline := onelineSite()
+	fn, pcs := stopPCs(t, "pending", "retry", 0, bytecode.OpCall)
+	retry := probeCond{fn: fn, pcs: pcs}
 	signalProbe = map[string][]probeCond{
 		"edge":    {edge.at("unwind")},
 		"entry":   {entry.at("unwind")},
 		"after":   {calls.at("unwind")},
 		"oneline": {oneline.at("unwind")},
+		"retry":   {retry.at("unwind")},
 	}
 	probeDeadline = time.Now().Add(2 * time.Minute)
 	out, c := framedCompare(t, pendingPrelude+`
@@ -316,15 +319,17 @@ run('edge', 'edge', 'i += 1', boom, lambda: pending.edge(10**6))
 run('entry', 'callee', 'def callee', boom, lambda: pending.caller(10**5))
 run('after', 'after', 'abs(', boom, lambda: pending.after(10**5))
 run('oneline', 'oneline', 'def oneline', boom, lambda: pending.lines(10**5))
+# The handler of retry goes on with the loop.
+run('retry', 'retry', 'abs(', boom, lambda: pending.retry(10))
 `)
-	aotCheckOutput(t, out,
+	aotCheckOutput(t, out, "retry 4\n",
 		"line 13, in edge\n    i += 1\n",
 		"line 27, in caller\n    t += callee(i)\n",
 		"line 17, in callee\n    def callee(n: int) -> int:\n",
 		"line 40, in after\n    s += abs(i - 5)\n",
 		"in oneline\n    def oneline(n: int) -> int: return n + 1\n",
 		"ValueError: pending\n")
-	for _, p := range []probeCond{edge, entry, calls, oneline} {
+	for _, p := range []probeCond{edge, entry, calls, oneline, retry} {
 		if c.unwinds[p.fn] == 0 {
 			t.Errorf("%s did not unwind: %v", c.names[p.fn], c)
 		}

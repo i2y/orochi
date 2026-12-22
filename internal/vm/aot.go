@@ -70,15 +70,17 @@ type AOTArg uint8
 
 // The representations of the parameters of compiled functions.
 const (
-	AOTArgInt   AOTArg = iota + 1 // an int held in a Value (not a bool, an int subclass or an int past int64)
-	AOTArgFloat                   // an exact float
-	AOTArgBool                    // True or False
-	AOTArgList                    // an exact list (not a subclass's instance); its items are checked where they are read
-	AOTArgTuple                   // an exact tuple; its items are checked where they are read
-	AOTArgAny                     // any object: nothing is checked
-	AOTArgStr                     // an exact str
-	AOTArgDict                    // an exact dict
-	AOTArgSet                     // an exact set
+	AOTArgInt       AOTArg = iota + 1 // an int held in a Value (not a bool, an int subclass or an int past int64)
+	AOTArgFloat                       // an exact float
+	AOTArgBool                        // True or False
+	AOTArgList                        // an exact list (not a subclass's instance); its items are checked where they are read
+	AOTArgTuple                       // an exact tuple; its items are checked where they are read
+	AOTArgAny                         // any object: nothing is checked
+	AOTArgStr                         // an exact str
+	AOTArgDict                        // an exact dict
+	AOTArgSet                         // an exact set
+	AOTArgBytes                       // an exact bytes
+	AOTArgByteArray                   // an exact bytearray
 	aotArgKinds
 )
 
@@ -127,13 +129,14 @@ type aotKey struct {
 }
 
 // aotRegistry holds the registered compiled functions. n is their number,
-// which _PyCode_New reads before it looks a code object up; closures and
-// globals are the numbers of the registered AOTClosures and AOTGlobals.
+// which _PyCode_New reads before it looks a code object up; slots, closures and
+// globals are the numbers of the slots that AOTFuncs, AOTClosures and AOTGlobals
+// have got.
 var aotRegistry struct {
-	n                 atomic.Int32
-	mu                sync.RWMutex
-	funcs             map[aotKey][]*AOTFunc
-	closures, globals int
+	n                        atomic.Int32
+	mu                       sync.RWMutex
+	funcs                    map[aotKey][]*AOTFunc
+	slots, closures, globals int
 }
 
 // AOTRegister registers the compiled function f, for the code objects made
@@ -154,7 +157,9 @@ func AOTRegister(f *AOTFunc) {
 		aotRegistry.funcs = make(map[aotKey][]*AOTFunc)
 	}
 	aotRegistry.funcs[key] = append(aotRegistry.funcs[key], f)
-	f.slot = int(aotRegistry.n.Add(1))
+	aotRegistry.n.Add(1)
+	aotRegistry.slots++
+	f.slot = aotRegistry.slots
 }
 
 // aotBind binds co to its compiled function, if one is registered: one of
@@ -364,7 +369,18 @@ func (w *aotHashWriter) object(v Value, depth int) bool {
 // aotHasEntry reports whether a call of a function whose code is co can run
 // compiled code (AOTFunc.Entry): aotEnterGeneric makes it when it is a simple
 // positional one (coSimpleCall), and aotEnterBound otherwise.
-func aotHasEntry(co *PyCodeObject) bool { return co.coAOT != nil && co.coAOT.Entry != nil }
+func aotHasEntry(co *PyCodeObject) bool {
+	return co.coAOT != nil && co.coAOT.Entry != nil && co.coAOTEntry != aotEntryOff
+}
+
+// aotEnter runs the compiled code of fn on args, for a call that has passed
+// aotEntryGuards.
+func aotEnter(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
+	if fn.funcCode.coAOTEntry != aotEntryOn {
+		return aotEntryTiming(ts, fn, args)
+	}
+	return fn.funcCode.coAOT.Entry(ts, fn, args)
+}
 
 // AOTNoEntry reports whether compiled code may not run now: monitoring is
 // on (the interpreter fires the events of the frame's code, and PY_START at
@@ -425,6 +441,14 @@ func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
 			if v.O == nil || v.O.ObType != &PySet_Type {
 				return false
 			}
+		case AOTArgBytes:
+			if v.O == nil || v.O.ObType != &PyBytes_Type {
+				return false
+			}
+		case AOTArgByteArray:
+			if v.O == nil || v.O.ObType != &PyByteArray_Type {
+				return false
+			}
 		default:
 			return false
 		}
@@ -443,18 +467,27 @@ func fillAOTCallCache(ownerCode *PyCodeObject, pc int) {
 }
 
 // aotCallSite is CALL_PY_AOT, the case cacheCallPyAOT of callNativeFast for
-// the OpCallNative in at pc: the guard of the cache (the cached function,
-// its code and the number of arguments) and, when exec is set, the entry
+// the OpCallNative in at pc: the guard of the cache (a function with the code
+// of the cached one, as each run of a def statement makes one, and the number
+// of arguments) and, when exec is set, the entry
 // guards and the compiled call. A call whose entry guards fail is
 // nativeCallRefused: the interpreter makes it, and the site keeps its cache.
 func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, c *inlineCache, pc int, regs []Value, args0, total int32, exec bool) int {
 	callable := regLoad(regs, in.B)
-	if !Py_IS_TYPE(callable, &PyFunction_Type) || !c.value.is(callable) {
+	if !Py_IS_TYPE(callable, &PyFunction_Type) {
 		return nativeCallMiss
 	}
 	fn := asFunction(callable)
 	code := fn.funcCode
-	if !c.entry.is(unsafe.Pointer(code)) || int(total) != code.coArgcount || !aotHasEntry(code) {
+	if !c.entry.is(unsafe.Pointer(code)) || int(total) != code.coArgcount {
+		return nativeCallMiss
+	}
+	if !aotHasEntry(code) {
+		// The site calls the interpreter's function from now on, which does
+		// not count as one more kind of call.
+		if exec {
+			c.kind = cacheEmpty
+		}
 		return nativeCallMiss
 	}
 	if !exec {
@@ -464,18 +497,20 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 	// The compiled count of the C recursion is one more than the
 	// interpreter's (see the top of the file).
 	ts.cRecursionRemaining++
-	if !aotEntryGuards(ts, code.coAOT, args) {
+	if ts.aotRefused || !aotEntryGuards(ts, code.coAOT, args) {
 		ts.cRecursionRemaining--
+		ts.aotRefused = true
 		return nativeCallRefused
 	}
 	frame.instrPtr = pc
-	res := code.coAOT.Entry(ts, fn, args)
+	res := aotEnter(ts, fn, args)
 	ts.cRecursionRemaining--
 	if res.IsNULL() {
 		// The driver unwinds from frame.instrPtr, this instruction.
 		return nativeCallFail
 	}
 	if aotIsRefused(res) {
+		ts.aotRefused = true
 		return nativeCallRefused
 	}
 	regStore(regs, in.A, res)
@@ -490,17 +525,25 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 // as before.
 func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *PyFunctionObject, args []Value) (res Value, entered bool) {
 	code := fn.funcCode
+	if ts.aotRefused {
+		// The compiled code of the call's site has just refused it.
+		ts.aotRefused = false
+		aotNoteRefused(ts, code)
+		return NULL, false
+	}
 	// The compiled count of the C recursion is one more than the
 	// interpreter's (see the top of the file).
 	ts.cRecursionRemaining++
 	if !aotEntryGuards(ts, code.coAOT, args) {
 		ts.cRecursionRemaining--
+		aotNoteRefused(ts, code)
 		return NULL, false
 	}
 	frame.instrPtr = pc
-	res = code.coAOT.Entry(ts, fn, args)
+	res = aotEnter(ts, fn, args)
 	ts.cRecursionRemaining--
 	if aotIsRefused(res) {
+		aotNoteRefused(ts, code)
 		return NULL, false
 	}
 	return res, true
@@ -517,12 +560,16 @@ func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *Py
 // slot wrappers, of map, of sorted's key and so on), which would then be
 // allocated on the heap whether the callee is compiled or not.
 func aotVectorcall(ts *ThreadState, fn *PyFunctionObject, args []Value) (res Value, ok bool) {
-	f := fn.funcCode.coAOT
-	if len(args) != fn.funcCode.coArgcount || !aotEntryGuards(ts, f, args) {
+	if len(args) != fn.funcCode.coArgcount {
 		return NULL, false
 	}
-	res = f.Entry(ts, fn, slices.Clone(args))
+	if !aotEntryGuards(ts, fn.funcCode.coAOT, args) {
+		aotNoteRefused(ts, fn.funcCode)
+		return NULL, false
+	}
+	res = aotEnter(ts, fn, slices.Clone(args))
 	if aotIsRefused(res) {
+		aotNoteRefused(ts, fn.funcCode)
 		return NULL, false
 	}
 	return res, true
@@ -570,6 +617,12 @@ func AOTPop(ts *ThreadState, frame *AOTFrame, pc int) {
 // or NULL with the exception set. The registers that the instruction and
 // the rest of the code read are written. The interpreter pops the frame.
 func AOTContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
+	aotLeft(_PyFrame_GetCode(frame))
+	return aotContinue(ts, frame, pc)
+}
+
+// aotContinue is AOTContinue for a frame whose stop is counted or is none.
+func aotContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	frame.instrPtr = pc
 	// _PyEval_EvalFrameDefault links the frame and counts its recursion
 	// again.
@@ -930,6 +983,8 @@ const (
 	AOTBuiltinStr
 	AOTBuiltinRepr
 	AOTBuiltinASCII
+	AOTBuiltinBytes
+	AOTBuiltinByteArray
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -949,6 +1004,10 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PySuper_Type))
 	case AOTBuiltinStr:
 		return Is(v, typeValue(&PyUnicode_Type))
+	case AOTBuiltinBytes:
+		return Is(v, typeValue(&PyBytes_Type))
+	case AOTBuiltinByteArray:
+		return Is(v, typeValue(&PyByteArray_Type))
 	}
 	if v.O == nil || v.O.ObType != &PyCFunction_Type {
 		return false

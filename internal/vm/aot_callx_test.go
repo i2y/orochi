@@ -3,6 +3,8 @@ package vm
 import (
 	"fmt"
 	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // aotBindingProgram makes the functions funcs and the calls (a tuple of the
@@ -142,4 +144,100 @@ func aotReprForTest(ts *ThreadState, v Value) string {
 		return "?"
 	}
 	return asStr(s).goString()
+}
+
+// TestAOTStoreKeepsEpoch checks that the writes of a variable that closures
+// list as such, by compiled code and by the interpreter, start no new epoch: a
+// function that counts in a global must not make the other compiled code of
+// the module check its closures again. The write of a constant starts one.
+func TestAOTStoreKeepsEpoch(t *testing.T) {
+	limit := &AOTGlobal{Kind: AOTGlobalInt, Path: "m.py", Name: "LIMIT", Int: 7}
+	counter := &AOTGlobal{Kind: AOTGlobalVar, Path: "m.py", Name: "counter"}
+	k := &AOTClosure{Path: "m.py", Globals: []*AOTGlobal{limit, counter}}
+	AOTRegisterClosure(k)
+	ts := newInitializedThreadState(t)
+	main := PyImport_AddModuleRef(ts, "__main__")
+	globals := PyModule_GetDict(ts, main)
+	run := func(src string) {
+		t.Helper()
+		if PyRun_StringFlags(ts, []byte(src), Py_file_input, globals, globals, nil).IsNULL() {
+			t.Fatal(formatExceptionForPanic(ts))
+		}
+	}
+	run(`
+LIMIT = 7
+counter = i = 0
+def f():
+    global counter
+    counter = 1
+def g():
+    global LIMIT
+    LIMIT = 8
+`)
+	get := func(name string) Value {
+		var v Value
+		if PyDict_GetItemStringRef(ts, globals, name, &v) <= 0 {
+			t.Fatal(name)
+		}
+		return v
+	}
+	f := asFunction(get("f"))
+	check := func(want bool) uint64 {
+		t.Helper()
+		if AOTCheck(ts, f, k) != want {
+			t.Fatalf("the check gives %t", !want)
+		}
+		return ts.aotEnv.epoch
+	}
+	// store does the STORE_GLOBAL of the function name as compiled code does.
+	store := func(name string, v Value) {
+		t.Helper()
+		co := asFunction(get(name)).funcCode
+		codeReady(ts, co)
+		for pc, in := range genericInstructions(co) {
+			if in.Op != bytecode.OpStoreGlobal {
+				continue
+			}
+			frame := &AOTFrame{fExecutable: co.value(), fGlobals: asDict(globals)}
+			if !AOTSetGlobal(ts, frame, pc, int(in.B), v) {
+				t.Fatalf("AOTSetGlobal of %s does nothing", name)
+			}
+			return
+		}
+		t.Fatalf("%s stores no global", name)
+	}
+	epoch := check(true)
+	for i := range int64(100) {
+		store("f", MakeInt(i))
+		if got := AOTGlobalValue(ts, counter); !Is(got, MakeInt(i)) {
+			t.Fatalf("the closure reads %s after the store of %d", aotReprForTest(ts, got), i)
+		}
+		if check(true) != epoch {
+			t.Fatalf("the store %d of compiled code started an epoch", i)
+		}
+	}
+	run("for i in range(50):\n    f(); counter += 1\n")
+	if check(true) != epoch {
+		t.Fatal("the stores of the interpreter started an epoch")
+	}
+	// New names move the entries of the dict to a larger table: an epoch each
+	// time, after which the closure reads the variable where it is then.
+	run("for i in range(300):\n    globals()['new%d' % i] = i; counter = -i\n")
+	if moved := check(true) - epoch; moved == 0 || moved > 10 {
+		t.Fatalf("300 new names started %d epochs", moved)
+	}
+	if got := AOTGlobalValue(ts, counter); !Is(got, MakeInt(-299)) {
+		t.Fatalf("the closure reads %s after the dict grew", aotReprForTest(ts, got))
+	}
+	epoch = check(true)
+	store("g", MakeInt(7))
+	if check(true) != epoch {
+		t.Fatal("the store of the same constant started an epoch")
+	}
+	store("g", MakeInt(8))
+	if check(false) == epoch {
+		t.Fatal("the store of another constant started no epoch")
+	}
+	store("g", MakeInt(7))
+	check(true)
 }

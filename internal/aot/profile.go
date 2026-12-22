@@ -80,7 +80,7 @@ func (t *types) function(file *programFile, key FuncKey) *aotprofile.Function {
 
 // builtinTypes are the types of a profile that a Type can name, but for the
 // containers.
-var builtinTypes = map[string]Type{"int": TypeInt, "float": TypeFloat, "bool": TypeBool, "None": TypeNone, "str": TypeStr}
+var builtinTypes = map[string]Type{"int": TypeInt, "float": TypeFloat, "bool": TypeBool, "None": TypeNone, "str": TypeStr, "bytes": TypeBytes, "bytearray": TypeByteArray}
 
 // typeOf returns the type that s, a type of the profile, says: any object for
 // one that no Type is.
@@ -106,7 +106,7 @@ func (t *types) convert(x aotprofile.Type) Type {
 	if x.Path != "" {
 		if file := t.byPath[x.Path]; file != nil {
 			if c := t.prog.scopeOf(file).classes[x.Name]; c != nil {
-				return InstanceOf(c.key)
+				return c.instance()
 			}
 		}
 		return TypeObject

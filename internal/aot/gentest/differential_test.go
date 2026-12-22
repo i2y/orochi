@@ -2,6 +2,7 @@ package gentest_test
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,15 +13,16 @@ import (
 )
 
 // diffPrelude is the start of the programs of TestDifferential: the
-// pools of arguments, the formats of results (a float by its bits, a list
-// or a tuple by its items) and of exceptions (type, message and formatted
-// traceback, each traceback printed once), and the calls: at a call site
-// f(...) of the function's own, not f(*args) (CALL_FUNCTION_EX), which does
-// not enter compiled code, and by map. Each call gets copies of the list
-// arguments, which are printed after it, so that the stores of the two
-// runs are compared too.
+// pools of arguments, the formats of results (a float by its bits, a
+// container by its items in their order and the memory that it takes) and of
+// exceptions (type, message and formatted traceback, each traceback printed
+// once), and the calls: at a call site f(...) of the function's own, not
+// f(*args) (CALL_FUNCTION_EX), which does not enter compiled code, and by
+// map. Each call gets copies of the containers among the arguments, which are
+// printed after it, so that the stores of the two runs are compared too, and
+// the comparisons that ran Python code.
 const diffPrelude = `
-import random, struct, traceback
+import copy, random, struct, sys, traceback
 
 M = 2**63 - 1
 m = -2**63
@@ -28,11 +30,17 @@ m = -2**63
 def F(bits):
     return struct.unpack('<d', struct.pack('<Q', bits))[0]
 
-def fmt(r):
+def fmt(r, depth=0):
     if type(r) is float:
         return 'float ' + struct.pack('<d', r).hex()
-    if isinstance(r, (list, tuple)):
-        return type(r).__name__ + '[' + ', '.join(fmt(x) for x in r) + ']'
+    if isinstance(r, (list, tuple, dict, set)):
+        if depth > 8:
+            return '...'
+        if isinstance(r, dict):
+            items = [fmt(k, depth + 1) + ': ' + fmt(v, depth + 1) for k, v in r.items()]
+        else:
+            items = [fmt(x, depth + 1) for x in r]
+        return '%s(%d)[%s]' % (type(r).__name__, sys.getsizeof(r), ', '.join(items))
     return type(r).__name__ + ' ' + repr(r)
 
 tbs = {}
@@ -117,15 +125,65 @@ FORMATS = ['%d', '%s', 'x', '%5d|', '%-6s|', '%05.1f', '%x', '%#o', '%c', '%r', 
 NUMBERS = ['0', '7', '-12', '+5', ' 42 ', '1_000', '_1', '', '-', 'ff', '0x1f', '101', 'zz', '3.5', '-1e3', '.5', '1e400', 'nan', '-inf', 'infinity', 'x',
            '999999999999999999', '1000000000000000000', '9223372036854775807', '9223372036854775808', '-9223372036854775808', '1' * 30,
            '\u0663\u0664', '7\xe9', '\t8\n', '1 2', '--1', '0b11', '1__0', '\ud800', SS('9'), '0.1', '2.2250738585072014e-308', '1e22']
+# An object whose hash and comparisons run Python code, which writes them down.
+LOG = []
+class E:
+    def __init__(self, x):
+        self.x = x
+    def __repr__(self):
+        return 'E(%r)' % (self.x,)
+    def __deepcopy__(self, memo):
+        return self
+    def __hash__(self):
+        LOG.append('hash')
+        return hash(self.x)
+    def __eq__(self, other):
+        LOG.append('eq')
+        return self.x == getattr(other, 'x', other)
+    def __lt__(self, other):
+        LOG.append('lt')
+        return self.x < getattr(other, 'x', other)
+class DS(dict):
+    def __missing__(self, k):
+        return 100
+class ST(set):
+    pass
+LISTS_I += [[E(1), 2, 3], [3, E(2), 1, 5, 7], ['a', 1], [None, 1, None, 2], [2, 1, 2, 1, 2], [[1], 2]]
+LISTS_S = [[], ['a'], ['b', 'a', 'ab', ''], ['\xe9', '\u3042', 'z', 'a', 'a'], ['a', 1], [SS('q'), 'a'], [E('a'), 'b'], LS(['x'])]
+LISTS_II = [[[1, 2], [3, 4]], [], [[]], [[1], [2, 3], []], [[1, 2.5], [3]], [(1, 2), [3, 4]], [[2**64, 1]], [LS([1, 2]), [3]],
+            [[1, 2, 3], [4, 5, 6], [7, 8, 9]], [None, [1]], [[True, 1], [2, 2]], LS([[1, 1]])]
+LISTS_FF = [[[1.0, 2.0], [3.0, 4.0]], [[1.5]], [[0.5, -0.0], [NAN, INF]], [[1, 2.0], [3.0, 4.0]], [], [[]], [[1.0, 2.0], [3.0]],
+            [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], [(1.0, 2.0), (3.0, 4.0)]]
+LISTS_P = [[(1, 2), (3, 4)], [], [(1, 2), (3, 4, 5)], [(1, 2), [3, 4]], [(1, 2.0)], [TS((1, 2))], [(M, -1)], [(7, 7), (1, 0), (0, 1)], [(1, 2), None]]
+DICTS_II = [{}, {1: 2}, {1: 10, 2: 20, 3: 30, 0: 5, -1: 7}, {1: 2.5, 2: None, 5: 2**70}, {None: 1, True: 2}, {1.0: 4, 3: 5},
+            {(1, 2): 3, (0, 0): 4, (3, 3): 5}, {E(1): 5, 2: 6}, DS({1: 2}), {'a': 1, 1: 2}, {i: i * i for i in range(12)},
+            {2: -1, 10: 3, 17: 4, 25: 5}, {(E(1), 2): 1, 3: 4}, {float('nan'): 1, 3: 2}]
+DICTS_SI = [{}, {'a': 1, 'b': 2, 'ab': 3}, {'\xe9': 1, '\u3042': 2, '': 3}, {'a': 1.5, 'z': None}, {1: 2, 'a': 3}, {SS('q'): 1, 'a': 2},
+            {E('a'): 1, 'z': 2}, DS({'a': 5}), {c: ord(c) for c in 'abcdefghijkl'}]
+DICTS_IL = [{}, {1: [1, 2], 2: [], 0: [5]}, {1: (1, 2), 2: [2.5]}, {3: [7, 8, 9], 1: None}, {E(1): [1], 5: [5]}]
+SETS_I = [set(), {1}, {1, 2, 3, 0, -1}, {1.0, 2}, {True, None}, {E(1), 3}, ST({1, 2}), {'a', 1}, set(range(0, 40, 3)), {(1, 2), 3}, {2**70, 5}]
+SETS_S = [set(), {'a'}, {'a', 'b', '', '\u3042'}, {E('a'), 'z'}, {1, 'a'}, {SS('q')}]
+class BS(bytes):
+    pass
+class AS(bytearray):
+    pass
+BYTES = [b'ab', b'', b'a', b'\x00', b'abc', b'hello world', BS(b'sub'), b'\xff\x80', b'aXbXc', b'z', b'ba', bytes(range(97, 105)),
+         '\u3042\xe9'.encode(), b'\xe3\x81', b'a,b,,c', b'xyz' * 30, b' \t', b'12']
+ARRAYS = [bytearray(b) for b in BYTES[:6]] + [AS(b'sub')] + [bytearray(b) for b in BYTES[7:]]
 TUPLES_B = [(), (True,), (False, True), (True, 1), TS((True,)), (False, False), (True, False, True), (None,)]
 POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS,
-         'c': STRS, 'S': TEXTS, 'X': SPECS, 'R': FORMATS, 'N': NUMBERS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
+         'c': STRS, 'S': TEXTS, 'X': SPECS, 'R': FORMATS, 'N': NUMBERS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B,
+         'list[str]': LISTS_S, 'list[list[int]]': LISTS_II, 'list[list[float]]': LISTS_FF, 'list[tuple[int, int]]': LISTS_P,
+         'dict[int, int]': DICTS_II, 'dict[str, int]': DICTS_SI, 'dict[int, list[int]]': DICTS_IL,
+         'bytes': BYTES, 'bytearray': ARRAYS, 'set[int]': SETS_I, 'set[str]': SETS_S, 'tuple[int, float]': TUPLES_I + TUPLES_F}
+# What a parameter of any other type gets.
+ANY = [*INTS[:12], None, 1.5, -0.0, True, 'a', 'bc', (1, 2), [1, 2], {1: 2}, {1}, 2**64, E(1)]
 
 def fresh(args):
-    return tuple(type(a)(a) if isinstance(a, list) else a for a in args)
+    return copy.deepcopy(args)
 
 def arglists(kinds):
-    pools = [POOLS[k] for k in kinds]
+    pools = [POOLS.get(k, ANY) for k in kinds]
     if len(kinds) == 0:
         return [()]
     if len(kinds) == 1:
@@ -134,6 +192,8 @@ def arglists(kinds):
         lists = [(a, b) for a in pools[0][:16] for b in pools[1][:16]]
         lists += [(rng.choice(pools[0]), rng.choice(pools[1])) for _ in range(100)]
         return lists
+    if len(kinds) > 3:
+        return [tuple(map(rng.choice, pools)) for _ in range(500)]
     lists = [(a, b, c) for a in pools[0][:7] for b in pools[1][:7] for c in pools[2][:7]]
     lists += [(rng.choice(pools[0]), rng.choice(pools[1]), rng.choice(pools[2])) for _ in range(60)]
     return lists
@@ -146,69 +206,78 @@ def run(name, kinds):
     call = caller(f, len(kinds))
     for args in arglists(kinds):
         a1, a2 = fresh(args), fresh(args)
+        LOG.clear()
         r1 = result(lambda: call(*a1))
         r2 = result(lambda: next(map(f, *[[a] for a in a2])))
-        after = [fmt(a) for a in a1 + a2 if isinstance(a, list)]
-        print(name, ' '.join(fmt(a) for a in args), r1, r2, *after)
+        log = [' '.join(LOG)] if LOG else []
+        after = [fmt(a) for a in a1 + a2 if isinstance(a, (list, dict, set, bytearray)) or isinstance(a, tuple) and any(isinstance(x, list) for x in a)]
+        print(name, ' '.join(fmt(a) for a in args), r1, r2, *after, *log)
 `
 
-// diffKinds returns the pools of the arguments of fn: i, f and b for int,
+// diffKinds returns the pools of the arguments of fn, a Python list of their
+// keys in POOLS: i, f and b for int,
 // float and bool parameters; s, small ints, for the int parameters of a
 // function with a loop or a call, which may run as often as an argument
-// says, with a list, a tuple or a str parameter, which they index, or named
-// width_*, whose results are as long as they say; h, shift
+// says, or that repeats a list as often, with a container, a str, a bytes or a
+// bytearray parameter, which they index, or named width_*, whose results are as long as
+// they say; h, shift
 // counts and exponents, for the right operand of << and **, where the
 // interpreter would compute ints of 2**63 bits; c, strs, of one character
 // and of other lengths, for the functions of ord; X, format specifications; R,
-// formats of %; N, numbers; S, other strs; L, F and B for lists of ints, floats
-// and bools, T, U and W for tuples of them.
+// formats of %; N, numbers; S, other strs; L, F and B for lists of
+// ints, floats and bools, T, U and W for tuples of them, and the type itself
+// for others, those of which POOLS does not have get values of any type.
 func diffKinds(fn *aot.Function) string {
 	small := strings.HasPrefix(fn.Name, "width_")
 	for _, p := range fn.Params {
-		if p.Kind == aot.KindList || p.Kind == aot.KindTuple || p.Kind == aot.KindStr {
+		if p.Elem != nil || p.Kind == aot.KindStr || p.Kind == aot.KindBytes || p.Kind == aot.KindByteArray {
 			small = true
 		}
 	}
 	for pc, in := range fn.Instrs {
-		op := fn.Code.Instrs[pc].Op
-		if in.Reachable && (op == bytecode.OpJumpBackward || op == bytecode.OpCall && in.Call.Kind == aot.CallFunc) {
+		if !in.Reachable {
+			continue
+		}
+		ins := fn.Code.Instrs[pc]
+		switch ins.Op {
+		case bytecode.OpJumpBackward:
 			small = true
+		case bytecode.OpCall:
+			small = small || in.Call.Kind == aot.CallFunc
+		case bytecode.OpMultiply, bytecode.OpInplaceMultiply:
+			small = small || in.In[ins.B].Type.Elem != nil || in.In[ins.C].Type.Elem != nil
 		}
 	}
 	shifts := strings.HasPrefix(fn.Name, "pow_") || strings.HasPrefix(fn.Name, "ipow_") ||
 		strings.HasPrefix(fn.Name, "lshift_") || strings.HasPrefix(fn.Name, "ilshift_")
-	var b strings.Builder
+	pools := map[string]string{"list[int]": "L", "list[float]": "F", "list[bool]": "B", "tuple[int, ...]": "T", "tuple[float, ...]": "U",
+		"tuple[bool, ...]": "W", "str": "S", "float": "f", "bool": "b", "int": "i"}
+	keys := make([]string, len(fn.Params))
 	for i, p := range fn.Params {
-		switch {
-		case p.Kind == aot.KindList || p.Kind == aot.KindTuple:
-			letters := "LFB"
-			if p.Kind == aot.KindTuple {
-				letters = "TUW"
-			}
-			b.WriteByte(letters[map[aot.Kind]int{aot.KindInt: 0, aot.KindFloat: 1, aot.KindBool: 2}[p.Elem.Kind]])
-		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "ord_"):
-			b.WriteByte('c')
-		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "spec_"):
-			b.WriteByte('X')
-		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "format_") && i == 0:
-			b.WriteByte('R')
-		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "num_"):
-			b.WriteByte('N')
-		case p.Kind == aot.KindStr:
-			b.WriteByte('S')
-		case p.Kind == aot.KindFloat:
-			b.WriteByte('f')
-		case p.Kind == aot.KindBool:
-			b.WriteByte('b')
-		case shifts && i == 1:
-			b.WriteByte('h')
-		case small:
-			b.WriteByte('s')
-		default:
-			b.WriteByte('i')
+		key := p.String()
+		if p.Kind == aot.KindTuple && p.Elem.Kind.IsItem() {
+			key = "tuple[" + p.Elem.String() + ", ...]"
 		}
+		if pool, ok := pools[key]; ok {
+			key = pool
+		}
+		switch {
+		case key == "S" && strings.HasPrefix(fn.Name, "ord_"):
+			key = "c"
+		case key == "S" && strings.HasPrefix(fn.Name, "spec_"):
+			key = "X"
+		case key == "S" && strings.HasPrefix(fn.Name, "format_") && i == 0:
+			key = "R"
+		case key == "S" && strings.HasPrefix(fn.Name, "num_"):
+			key = "N"
+		case key == "i" && shifts && i == 1:
+			key = "h"
+		case key == "i" && small:
+			key = "s"
+		}
+		keys[i] = strconv.Quote(key)
 	}
-	return b.String()
+	return "[" + strings.Join(keys, ", ") + "]"
 }
 
 // TestDifferential runs every function of the hand-written corpus on
@@ -223,7 +292,7 @@ func diffKinds(fn *aot.Function) string {
 func TestDifferential(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	for i, m := range mods {
-		if m.Name == gentest.RandomModule || m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule {
+		if m.Name == gentest.RandomModule || m.Name == gentest.DefsModule || m.Name == gentest.ArgsModule || m.Name == gentest.ObjectsModule || m.Name == gentest.MethodsModule || m.Name == gentest.ClosuresModule {
 			continue
 		}
 		t.Run(m.Name, func(t *testing.T) {
@@ -231,7 +300,7 @@ func TestDifferential(t *testing.T) {
 			fmt.Fprintf(&prog, "import %s as mod\n%s\n", m.Name, diffPrelude)
 			accepted := reports[i].Accepted()
 			for _, fn := range accepted {
-				fmt.Fprintf(&prog, "run(%q, %q)\n", fn.Name, diffKinds(fn))
+				fmt.Fprintf(&prog, "run(%q, %s)\n", fn.Name, diffKinds(fn))
 			}
 			out, c := kernelCompare(t, prog.String())
 			for _, fn := range accepted {

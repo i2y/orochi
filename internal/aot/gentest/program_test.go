@@ -234,7 +234,7 @@ func TestProgramPicked(t *testing.T) {
 	}
 	want := []string{"__main__|main=main.py", "back=back.py", "cyc_a=cyc_a.py", "geom=geom.py", "geom2=geom2.py", "kern=kern.py",
 		"rejects=rejects.py", "twin_a=twin_a.py", "twin_b=twin_b.py", "pkg=pkg/__init__.py", "pkg.sub=pkg/sub/__init__.py",
-		"pkg.sub.deep=pkg/sub/deep.py", "arith=arith.py", "lzy=lzy.py", "cyc_b=cyc_b.py", "pkg.impl=pkg/impl.py",
+		"pkg.sub.deep=pkg/sub/deep.py", "arith=arith.py", "settings=settings.py", "limits=limits.py", "lzy=lzy.py", "cyc_b=cyc_b.py", "pkg.impl=pkg/impl.py",
 		"lzy_mod=lzy_mod.py", "lzy_bad=lzy_bad.py"}
 	if !slices.Equal(names, want) {
 		t.Errorf("modules %v, want %v", names, want)
@@ -252,6 +252,7 @@ func TestProgramPicked(t *testing.T) {
 		"main.py:via_rejected": aot.ReasonCalleeRejected,
 		"rejects.py:bad":       aot.ReasonGlobal,
 		"rejects.py:worse":     aot.ReasonCalleeRejected,
+		"rejects.py:fail":      aot.ReasonUnsupportedOp,
 	}
 	for _, m := range prog.Modules {
 		for _, v := range m.Report.Verdicts {
@@ -289,7 +290,7 @@ func TestProgramDifferential(t *testing.T) {
 		for _, name := range m.Names {
 			fmt.Fprintf(&driver, "mod = sys.modules[%q]\nprint('module', %q)\n", name, name)
 			for _, fn := range m.Report.Accepted() {
-				fmt.Fprintf(&driver, "run(%q, %q)\n", fn.Name, diffKinds(fn))
+				fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
 			}
 		}
 	}
@@ -474,6 +475,57 @@ show('via_back restored', lambda: via_back(3))
 	}
 }
 
+// TestProgramVariables compares the reads of the variables of other modules,
+// as m.x and by from m import x, while the driver gives them other values,
+// deletes them and replaces the module.
+func TestProgramVariables(t *testing.T) {
+	out, c := progCompare(t, showPrelude+`
+def everything(when):
+    print('--', when)
+    show('by_variable', lambda: by_variable(2.0))
+    show('by_constant', lambda: by_constant(1))
+    show('bumps', lambda: bumps(5))
+    show('any_variable', any_variable)
+
+everything('as they are')
+saved = dict(vars(settings))
+saved_names = {n: globals()[n] for n in ('R', 'DEPTH', 'TOP')}
+for value in (3, 2**80, 0.25, True, None, 'text', [1], 2j):
+    for n in ('RATE', 'TOP', 'WHAT', 'count'):
+        setattr(settings, n, value)
+    everything(f'the attributes are {value!r}')
+    vars(settings).update(saved)
+    globals().update(dict.fromkeys(saved_names, value))
+    everything(f'the names are {value!r}')
+    globals().update(saved_names)
+for n in ('RATE', 'TOP', 'WHAT', 'count'):
+    delattr(settings, n)
+everything('no attributes')
+settings.__getattr__ = lambda name: 11
+everything('a module with __getattr__')
+del settings.__getattr__
+vars(settings).update(saved)
+real = settings
+settings = types.SimpleNamespace(RATE=0.5, TOP=1, WHAT='w', count=9, bump=lambda n: None)
+everything('no module')
+settings = real
+del R, DEPTH
+everything('no names')
+globals().update(saved_names)
+everything('restored')
+`)
+	aotCheckOutput(t, out, "by_variable float 4.5\n", "by_constant int 205\n", "bumps int 5\n", "any_variable NoneType None\n",
+		"by_variable raises AttributeError module 'settings' has no attribute 'RATE'\n", "by_variable float 14.0\n",
+		"by_constant raises NameError name 'DEPTH' is not defined\n")
+	checkKinds(t, c, []kindCase{
+		{"__main__.by_variable", aot.StopModuleAttr, true},
+		{"__main__.by_variable", aot.StopGlobalType, true},
+		{"__main__.by_constant", aot.StopGlobal, true},
+		{"__main__.any_variable", aot.StopModuleAttr, true},
+		{"settings.bump", aot.StopGlobalType, true},
+	})
+}
+
 // TestProgramSysModules checks that compiled code does not read
 // sys.modules, as the interpreter does not: with the entry of geom in
 // sys.modules replaced, and with sys.modules replaced by a copy, the calls
@@ -584,23 +636,26 @@ for label, call in [
 }
 
 // TestProgramSites checks the stops that the generated code of both corpora
-// tests, in code with frames and in the forms that the compiler chooses,
-// against the picker's typed forms: each kind of a stop at an
-// instruction is one of the instruction's Stops, except the identity tests
-// of a builtin and of a math function, which the generated code makes at
-// the Call (StopGlobal, StopMathAttr) for the LoadGlobal and the LoadMethod
-// that loaded the callable; every stop has a kind (none counts under 0).
-// The other way, a StopNaN in the Stops of a reachable
-// instruction, a StopPendingBreaker in those of the entry or of a Call, and the
-// stops of a call in frameless code, are
-// stops of the generated code there: the picker and the generator
-// decide them alike. (Not so for every kind: the
-// generator leaves out what it knows cannot happen, as the after-call
-// stops of a callee that never returns, the code under a test of a None
-// constant, or StopWideDivide for two bools.) Every kind has a stop in
-// the generated code.
+// tests, in code with frames and in code with few of them, against the picker's
+// typed forms: each kind of a stop at an instruction is one of the
+// instruction's Stops, except the identity tests of a builtin and of a math
+// function, which the generated code makes at the Call (StopGlobal,
+// StopMathAttr) for the LoadGlobal and the LoadMethod that loaded the
+// callable; every stop has a kind (none counts under 0). The other way, a
+// StopNaN in the Stops of a reachable instruction, a StopPendingBreaker in those
+// of the entry or of a Call, and the stops of a call and of a back edge in
+// frameless code, are stops of the generated code there: the picker and the
+// generator decide them alike. (Not so for every kind: the generator leaves out
+// what it knows cannot happen, as the after-call stops of a callee that never
+// returns, the code under a test of a None constant, or StopWideDivide for two
+// bools.) Every kind has a stop in the generated code.
 func TestProgramSites(t *testing.T) {
-	_, reports := pickCorpus(t)
+	mods, reports := pickCorpus(t)
+	corpus := map[string]*aot.Report{}
+	for i, r := range reports {
+		corpus[mods[i].Name] = r
+	}
+	gentest.FramelessLoops(corpus)
 	byName := map[string]*aot.Function{}
 	// add adds fn to the functions of the package framed, where it has a frame,
 	// and to those of mixed.
@@ -610,13 +665,17 @@ func TestProgramSites(t *testing.T) {
 		f.Frameless = false
 		byName[framed+" "+name] = &f
 	}
-	mods, _ := gentest.Corpus(gentest.RootDir)
 	for i, r := range reports {
 		for _, fn := range r.Accepted() {
 			add("compiled", "mixed", mods[i].Name+"."+fn.QualName, fn)
 		}
 	}
 	prog, _ := theProgram(t)
+	corpus = map[string]*aot.Report{}
+	for _, m := range prog.Modules {
+		corpus[m.Names[0]] = m.Report
+	}
+	gentest.FramelessLoops(corpus)
 	for _, m := range prog.Modules {
 		for _, fn := range m.Report.Accepted() {
 			add("progcompiled", "progmixed", m.Names[0]+"."+fn.QualName, fn)
@@ -652,7 +711,7 @@ func TestProgramSites(t *testing.T) {
 				op := fn.Code.Instrs[pc].Op
 				for _, kind := range fn.Stops(pc) {
 					switch kind {
-					case aot.StopNaN, aot.StopCallRoom, aot.StopCallLeft:
+					case aot.StopNaN, aot.StopCallRoom, aot.StopCallLeft, aot.StopLoopPending:
 					case aot.StopPendingBreaker:
 						if pc != 0 && op != bytecode.OpCall {
 							continue

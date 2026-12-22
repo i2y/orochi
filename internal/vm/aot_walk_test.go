@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -242,8 +243,17 @@ func TestAOTWalk(t *testing.T) {
 	for i := range aotWalkOps {
 		aotWalkOps[i].Store(0)
 	}
-	for _, name := range []string{"aot_operations", "aot_frames"} {
-		t.Run(name, func(t *testing.T) { checkWalkedProgram(t, filepath.Join("testdata", name+".py")) })
+	all := true
+	walk := func(name, file string) {
+		ran := false // not when CPython is missing or -run leaves it out
+		t.Run(name, func(t *testing.T) {
+			checkWalkedProgram(t, file)
+			ran = true
+		})
+		all = all && ran
+	}
+	for _, name := range []string{"aot_operations", "aot_frames", "aot_init", "aot_signals"} {
+		walk(name, filepath.Join("testdata", name+".py"))
 	}
 	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "programs", "*.py"))
 	if err != nil || len(files) == 0 {
@@ -251,10 +261,10 @@ func TestAOTWalk(t *testing.T) {
 	}
 	for _, file := range files {
 		if programDifferences[filepath.Base(file)] == "" {
-			t.Run(strings.TrimSuffix(filepath.Base(file), ".py"), func(t *testing.T) { checkWalkedProgram(t, file) })
+			walk(strings.TrimSuffix(filepath.Base(file), ".py"), file)
 		}
 	}
-	if t.Failed() {
+	if t.Failed() || !all {
 		return
 	}
 	// The interpreter's own forms of other instructions, which the compiler
@@ -271,5 +281,29 @@ func TestAOTWalk(t *testing.T) {
 		if ran := aotWalkOps[op].Load() != 0; ran == slices.Contains(left, op) {
 			t.Errorf("%v: has run in compiled code: %v", op, ran)
 		}
+	}
+}
+
+// TestAOTWalkInterpreters runs a program in walkers in several interpreters at
+// the same time.
+func TestAOTWalkInterpreters(t *testing.T) {
+	if os.Getenv("OROCHI_AOT_WALK") != "" {
+		t.Skip("all code runs in walkers")
+	}
+	file := filepath.Join("testdata", "aot_frames.py")
+	wantOut, wantErr, wantStatus := runProgramCPython(t, cpython(t), file)
+	for _, every := range walkEvery[:2] {
+		stop := aotWalkFiles(every, filepath.Base(file), "<string>")
+		var wg sync.WaitGroup
+		for range 3 {
+			wg.Go(func() {
+				if gotOut, gotErr, gotStatus := runProgramOrochi(file); gotOut != wantOut || gotErr != wantErr || gotStatus != wantStatus {
+					t.Errorf("leaving every %d: exit status %d, want %d\n%s%s", every, gotStatus, wantStatus,
+						lineDiff(gotOut, wantOut), lineDiff(gotErr, wantErr))
+				}
+			})
+		}
+		wg.Wait()
+		stop()
 	}
 }

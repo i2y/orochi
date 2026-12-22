@@ -44,26 +44,37 @@ const (
 	opStartAOT
 )
 
-// aotCodeState is what a code object with compiled loops or a compiled start
-// knows of them.
+// aotCodeState is what a code object with compiled code knows of it.
 type aotCodeState struct {
 	start aotLoopState
 	loops []aotLoopState // in the order of AOTFunc.Loops
+	entry aotUse
 }
 
 // aotLoopState is a compiled loop, or a compiled start, of a code object.
 type aotLoopState struct {
-	// enter is nil when there is no code, or none that may run.
+	// enter is nil when there is no code.
 	enter func(ts *ThreadState, frame *AOTFrame) int
 	back  []int
+	use   aotUse
 }
 
-// newAOTCodeState returns the state of the compiled loops and the start of
-// co. A loop whose back edges are not those of the code is left out: the hash
-// of the code says that there is none.
+// uninstall puts the instructions back for which those of l stand in instrs.
+func (l *aotLoopState) uninstall(instrs []bytecode.Instr) {
+	for _, pc := range l.back {
+		if instrs[pc].Op == opJumpBackwardAOT {
+			instrs[pc].Op, instrs[pc].B = bytecode.OpJumpBackward, 0
+		}
+	}
+}
+
+// newAOTCodeState returns the state of the compiled code of co. A loop whose
+// back edges are not those of the code is left out: the hash of the code says
+// that there is none.
 func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 	f := co.coAOT
 	st := &aotCodeState{loops: make([]aotLoopState, len(f.Loops))}
+	st.entry.limit, st.start.use.limit = aotUseCount, aotUseCount
 	if co.coEntry == 1 {
 		st.start.enter = f.Start
 	}
@@ -73,7 +84,7 @@ func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 			return pc < 0 || pc >= len(co.code) || co.code[pc] != bytecode.Instr{Op: bytecode.OpJumpBackward, A: int32(l.Header)}
 		})
 		if len(back) != 0 {
-			st.loops[i] = aotLoopState{enter: l.Enter, back: back}
+			st.loops[i] = aotLoopState{enter: l.Enter, back: back, use: aotUse{limit: aotUseCount}}
 		}
 	}
 	return st
@@ -85,17 +96,13 @@ func aotInstall(co *PyCodeObject) {
 	if f := co.coAOT; f.Start == nil && len(f.Loops) == 0 {
 		return
 	}
-	st := co.coAOTState
-	if st == nil {
-		st = newAOTCodeState(co)
-		co.coAOTState = st
-	}
-	if st.start.enter != nil {
+	st := aotCodeStateOf(co)
+	if st.start.enter != nil && !st.start.use.off {
 		co.code[0].Op = opStartAOT
 		co.coEntry = 0
 	}
 	for i := range st.loops {
-		if l := &st.loops[i]; l.enter != nil {
+		if l := &st.loops[i]; l.enter != nil && !l.use.off {
 			for _, pc := range l.back {
 				co.code[pc].Op, co.code[pc].B = opJumpBackwardAOT, int32(i)
 			}
@@ -123,11 +130,7 @@ func aotBaseInstructions(st *aotCodeState, instrs []bytecode.Instr) {
 		instrs[0].Op = bytecode.OpNop
 	}
 	for i := range st.loops {
-		for _, pc := range st.loops[i].back {
-			if instrs[pc].Op == opJumpBackwardAOT {
-				instrs[pc].Op, instrs[pc].B = bytecode.OpJumpBackward, 0
-			}
-		}
+		st.loops[i].uninstall(instrs)
 	}
 }
 
@@ -141,15 +144,17 @@ func aotBaseInstructions(st *aotCodeState, instrs []bytecode.Instr) {
 func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int) int {
 	in := code.code[pc]
 	st := code.coAOTState
-	l, next := &st.start, pc+1
+	l, next, way := &st.start, pc+1, aotWayStart
 	if in.Op == opJumpBackwardAOT {
-		l, next = &st.loops[in.B], int(in.A)
+		way = int(in.B)
+		l, next = &st.loops[way], int(in.A)
 		if ts.evalBreaker() && _Py_HandlePendingStep(ts) != 0 {
 			return -1
 		}
 	}
-	// The pending work can have turned monitoring on.
-	if l.enter == nil || AOTNoEntry(ts) || !aotStackRoom() {
+	// The pending work can have turned monitoring on, or switched the loop
+	// off.
+	if l.enter == nil || l.use.off || AOTNoEntry(ts) || !aotStackRoom() {
 		return next
 	}
 	if f := frame.frameObj; f != nil {
@@ -158,7 +163,12 @@ func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject
 	// The compiled count of the C recursion is one more than the
 	// interpreter's (aot.go).
 	ts.cRecursionRemaining++
-	at := l.enter(ts, frame)
+	var at int
+	if l.use.count++; l.use.count < l.use.limit {
+		at = l.enter(ts, frame)
+	} else {
+		at = aotRunCounted(ts, frame, code, l, way)
+	}
 	ts.cRecursionRemaining--
 	switch at {
 	case AOTLoopRefused:

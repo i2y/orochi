@@ -60,3 +60,21 @@ def largest(xs: list[int]) -> int:
         if x > best:
             best = x
     return best
+
+
+# An object, methods of two classes, and super().
+class Moved(Point):
+    def __init__(self, x: float, y: float, by: float = 1.0) -> None:
+        super().__init__(x, y)
+        self.by = by
+
+    def norm(self) -> float:
+        return super().norm() + self.by
+
+
+def far(p: Point, limit: float) -> bool:
+    return isinstance(p, Moved) and p.norm() > limit
+
+
+def moved(x: float, y: float) -> Moved:
+    return Moved(x, y)

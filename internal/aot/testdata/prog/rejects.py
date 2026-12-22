@@ -8,3 +8,25 @@ def bad(x: int) -> int:
 
 def worse(x: int) -> int:
     return bad(x) * 2
+
+
+# A function that never returns is rejected. A path that only leads to a call of
+# it keeps no function from being accepted.
+
+
+def fail(x: int, why: str) -> int:
+    raise ValueError(why % x)
+
+
+def checked(x: int) -> int:
+    if x < 0:
+        return fail(x, "%d is negative")
+    assert x != 3, "three"
+    return x
+
+
+def recovers(x: int) -> int:
+    try:
+        return checked(x) + 1
+    except AssertionError:
+        return -1

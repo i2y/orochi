@@ -31,6 +31,22 @@ type fieldFact struct {
 	name  string
 }
 
+// holds, learn and assume make it a place.
+func (f fieldFact) holds() Type {
+	t, _ := f.class.field(f.name)
+	return t
+}
+
+func (f fieldFact) learn(p *picker, t Type) {
+	x := f.class.attr(f.name)
+	if t := Join(x.stored, t).cut(maxTypeDepth); !t.Equal(x.stored) {
+		x.stored = t
+		p.fieldChanged(f.class.family, f.name)
+	}
+}
+
+func (f fieldFact) assume(p *picker, t Type) { f.learn(p, t) }
+
 // classOf returns the class of the program of which a value of the type t is
 // expected to be an instance, or nil.
 func (mi *moduleInfo) classOf(t Type) *class {
@@ -88,6 +104,7 @@ func inferObjectLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if in.A == in.B {
 		info.NextIs = nil
 	}
+	t, info.Learns = st.a.items.shared(pc, fieldFact{c, name}, t)
 	info.Writes, info.Stops = []regType{{in.A, t}}, []StopKind{StopAttr}
 	if !t.Kind.IsAny() {
 		info.Stops = append(info.Stops, StopAttrType)
@@ -147,7 +164,7 @@ func (p *picker) attrStores(a *analysis) {
 		if ins.Op != bytecode.OpStoreAttr {
 			return
 		}
-		name, t := a.co.Names[ins.B], dataType(in[ins.C].typ)
+		name, t := a.co.Names[ins.B], dataType(in[ins.C].typ).seen().bare()
 		if c := a.mod.classOf(in[ins.A].typ); c != nil {
 			if x := c.attr(name); !Join(x.stored, t).Equal(x.stored) {
 				x.stored = Join(x.stored, t)

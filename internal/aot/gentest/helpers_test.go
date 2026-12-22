@@ -47,6 +47,9 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	os.Setenv("PYTHONPATH", lib)
+	// The tests count the runs of compiled code and make it stop as often as
+	// they can: it stays in use however little it pays.
+	vm.AOTKeep(true)
 	code := m.Run()
 	// Every stop kind is generated and fires: when every test ran and
 	// passed (no -run filter; on Windows TestStopsSignals, the only test

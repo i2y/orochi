@@ -33,7 +33,8 @@ type aval struct {
 	// unbound is set for a local that is unbound (NULL) on a path.
 	unbound bool
 	// alts are the different types of the paths, when there are several (of
-	// which typ is the join), sorted; at most maxAlts of them.
+	// which typ is the join), sorted; at most maxAlts of them. The register
+	// holds a Value then (funcGen.moves).
 	alts []Type
 }
 
@@ -54,21 +55,19 @@ func (v aval) types() []Type {
 }
 
 func (v aval) equal(w aval) bool {
-	return v.unbound == w.unbound && v.typ.Equal(w.typ) && slices.EqualFunc(v.alts, w.alts, Type.Equal)
+	return v.unbound == w.unbound && v.typ.Equal(w.typ) && v.typ.none == w.typ.none && slices.EqualFunc(v.alts, w.alts, Type.Equal)
 }
 
 func (v aval) join(w aval) aval {
 	r := aval{typ: Join(v.typ, w.typ), unbound: v.unbound || w.unbound, alts: v.alts}
 	switch {
-	case w.alts == nil && (w.typ.Kind == KindNever || v.typ.Equal(w.typ)):
+	case w.alts == nil && (w.typ.Kind == KindNever || v.alts == nil && v.typ.Equal(w.typ)):
 	case v.alts == nil && v.typ.Kind == KindNever:
 		r.alts = w.alts
 	default:
 		alts := slices.Clone(v.types())
 		for _, t := range w.types() {
-			if len(alts) < maxAlts && !slices.ContainsFunc(alts, t.Equal) {
-				alts = append(alts, t)
-			}
+			alts = addAlt(alts, t)
 		}
 		slices.SortFunc(alts, compareTypes)
 		r.alts = nil
@@ -79,6 +78,24 @@ func (v aval) join(w aval) aval {
 	return r
 }
 
+// addAlt adds t to the different types alts. Two containers of one kind are
+// not different: what their items are is a hint, and one type says it of both.
+func addAlt(alts []Type, t Type) []Type {
+	for i, u := range alts {
+		switch {
+		case u.Equal(t):
+			return alts
+		case u.Kind == t.Kind && t.Elem != nil:
+			alts[i] = Join(u, t)
+			return alts
+		}
+	}
+	if len(alts) < maxAlts {
+		alts = append(alts, t)
+	}
+	return alts
+}
+
 // compareTypes orders types by their kinds, and then by their names.
 func compareTypes(t, u Type) int {
 	if t.Kind != u.Kind {
@@ -87,13 +104,18 @@ func compareTypes(t, u Type) int {
 	return strings.Compare(t.String(), u.String())
 }
 
-// single returns the one type of v: one on every path, and never unbound.
+// single returns the type of v, which is bound on every path. Different types
+// on different paths are one, their join, when all of them are data; it is a
+// type that any object can have (Kind.IsAny).
 func (v aval) single() (Type, bool) {
-	if v.unbound || v.alts != nil || v.typ.Kind == KindNever {
+	if v.unbound || v.typ.Kind == KindNever || slices.ContainsFunc(v.alts, func(t Type) bool { return !t.Kind.IsData() }) {
 		return Type{}, false
 	}
 	return v.typ, true
 }
+
+// null reports whether v is NULL on every path.
+func (v aval) null() bool { return v.unbound && v.alts == nil && v.typ.Kind == KindNever }
 
 func (v aval) describe() string {
 	var parts []string
@@ -130,12 +152,16 @@ type analysis struct {
 	nregs  int
 	graph  *graph
 	// ret is the join of the types of the values that the code returns, and
-	// KindNever when it does not return.
-	ret Type
+	// KindNever when it does not return; handled is that of the values that it
+	// returns after an exception that it handles.
+	ret, handled Type
 	// quiet is set while the reasons of rejections do not matter.
 	quiet bool
 	// solved says that the types of the registers no longer grow.
 	solved bool
+
+	items itemSites  // what the containers that the code makes hold
+	live  [][]uint64 // the registers that the code reads from each block on
 
 	targets []bool // the instructions where a jump or a handler lands
 }
@@ -222,7 +248,7 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonAttribute, "super()", bytecode.OpLoadSuperAttr)
 	add(ReasonWith, "with", bytecode.OpLoadSpecial, bytecode.OpWithExceptStart)
 	add(ReasonTry, "try", bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch, bytecode.OpReraise)
-	add(ReasonClosure, "a closure variable", bytecode.OpLoadDeref, bytecode.OpStoreDeref, bytecode.OpDeleteDeref, bytecode.OpMakeCell, bytecode.OpLoadFromDictOrDeref)
+	add(ReasonClosure, "a closure variable", bytecode.OpMakeCell, bytecode.OpLoadFromDictOrDeref)
 	add(ReasonGenerator, "yield", bytecode.OpYield, bytecode.OpSend, bytecode.OpGetYieldFromIter, bytecode.OpCleanupThrow)
 	add(ReasonAsync, "await or async for", bytecode.OpGetAwaitable, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpEndAsyncFor)
 	add(ReasonComp, "a comprehension", bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd)
@@ -254,8 +280,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 	if ins.Op == bytecode.OpLoadAttr {
 		// The rejection of a LoadAttr that no rule compiles is made by its
 		// rule, where a module owner can be distinguished: a.b.f without an
-		// alias gets a reason that says so. check still rejects a LoadAttr
-		// that the abstract states do not reach.
+		// alias gets a reason that says so.
 		if ins.Flags != 0 {
 			return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
 		}
@@ -396,32 +421,46 @@ func (a *analysis) run() {
 		return
 	}
 	a.quiet = true
-	a.solve(a.entry())
+	a.solve()
 	a.solved = true
 	a.each(func(pc int, in []aval, f *form) {
 		if ins := a.co.Instrs[pc]; ins.Op == bytecode.OpReturn {
-			a.ret = Join(a.ret, dataType(in[ins.A].typ))
+			ret := &a.ret
+			if a.graph.blocks[a.graph.at[pc]].rare {
+				ret = &a.handled
+			}
+			*ret = Join(*ret, dataType(in[ins.A].typ))
 		}
 	})
+	// What the code returns after an exception is of no interest where it can
+	// return without one: the interpreter returns it, and compiled code tests
+	// what comes from there.
+	if a.cand.retHandled || !a.graph.returns(a.co) {
+		a.ret = Join(a.ret, a.handled)
+	}
 	a.quiet = false
 }
 
 // entry returns the state before the first instruction: the arguments are in
 // their registers, and the cells, which the call makes, in theirs.
-func (a *analysis) entry() []aval {
-	entry := make([]aval, a.nregs)
+func (a *analysis) entry() (entry []aval, learns []learned) {
+	entry = make([]aval, a.nregs)
 	for r := range a.nlocal {
 		switch {
-		case a.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0:
-			entry[r] = avalOf(TypeObject)
+		case a.isCell(r):
+			entry[r] = avalOf(Type{Kind: KindCell})
 		case r < len(a.cand.params):
-			entry[r] = avalOf(a.cand.params[r])
+			t, ls := a.items.shared(-1-r, paramOf{a.cand, r}, a.cand.params[r])
+			entry[r], learns = avalOf(t), append(learns, ls...)
 		default:
 			entry[r] = aval{unbound: true}
 		}
 	}
-	return entry
+	return entry, learns
 }
+
+// growing reports whether the types of the program still grow.
+func (a *analysis) growing() bool { return a.mod.picker != nil && a.mod.picker.running }
 
 // dataType returns t as the type of a value outside its register: what is no
 // data is any object there.
@@ -433,8 +472,9 @@ func dataType(t Type) Type {
 }
 
 // check makes the typed form after run, and finds the first reason why the
-// code is not typed code throughout: an operation that no rule compiles, then
-// a constant, and then the first instruction, by its index, that is not.
+// normal path of the code (normalPath) is not typed code throughout: an
+// operation that no rule compiles, then a constant, and then the first
+// instruction, by its index, that is not.
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
@@ -448,22 +488,21 @@ func (a *analysis) check() *result {
 		reject(a.reject(-1, ReasonUnsupportedOp, "the function has no instructions"))
 		return res
 	}
-	// The operations come first, on every instruction that the control flow
-	// reaches whatever the values, so that a rejection names the construct
+	// The operations come first, so that a rejection names the construct
 	// rather than a type that follows from it.
-	reach := a.graph.reachable(co)
-	for pc, ok := range reach {
-		if ok {
+	normal, ends := a.normalPath()
+	for pc := range co.Instrs {
+		if normal[a.graph.at[pc]] {
 			reject(a.checkOp(pc))
 		}
 	}
-	for pc, ok := range reach {
-		if _, isConst := loadedConst(co, co.Instrs[pc]); ok && (isConst || co.Instrs[pc].Op == bytecode.OpLoadCommonConstant) {
+	for pc := range co.Instrs {
+		if _, isConst := loadedConst(co, co.Instrs[pc]); normal[a.graph.at[pc]] && (isConst || co.Instrs[pc].Op == bytecode.OpLoadCommonConstant) {
 			reject(a.apply(pc, nil).why)
 		}
 	}
 	res.construct = res.err != nil
-	live := bytecode.LiveInRegisters(co, a.nlocal)
+	live := bytecode.LiveInFrame(co, a.nlocal)
 	liveRegs := func(pc int) []int32 {
 		var out []int32
 		if pc < 0 || pc >= len(live) {
@@ -477,29 +516,28 @@ func (a *analysis) check() *result {
 		return out
 	}
 	var rets aval
-	var firstReturn []typeAt // the first Return of each type
-	// The types of each local and the first instruction that gave each.
+	// The types of each local.
 	localKinds := make([]aval, a.nlocal)
-	firstWrite := make([][]typeAt, a.nlocal)
+	for r := range localKinds {
+		if a.isCell(r) {
+			localKinds[r] = avalOf(Type{Kind: KindCell})
+		}
+	}
 	for i, t := range a.cand.params {
+		if a.isCell(i) {
+			continue
+		}
 		localKinds[i] = avalOf(t)
-		firstWrite[i] = []typeAt{{t, -1}}
 	}
 	globals := map[string]*Global{}
 	callees := map[string]bool{}
 	mathAttrs := map[string]bool{}
 	moduleAttrs := map[string]map[string]*funcRef{}
-	unreached := func(from, to int) {
-		for pc := from; pc < to; pc++ {
-			if reach[pc] && co.Instrs[pc].Op == bytecode.OpLoadAttr {
-				reject(a.reject(pc, ReasonAttribute, "an attribute"))
-			}
-		}
-	}
-	next := 0
-	a.each(func(pc int, in []aval, f *form) {
-		unreached(next, pc)
-		next = pc + 1
+	// The states of a large program are most of what its analysis holds: the
+	// instructions before which the registers are the same share one, and those
+	// of a rejected function have none.
+	slots, state := make([]Slot, a.nregs), []Slot(nil)
+	visit := func(pc int, in []aval, f *form) {
 		reject(f.why)
 		info := &f.opInfo
 		ins := co.Instrs[pc]
@@ -534,6 +572,13 @@ func (a *analysis) check() *result {
 			}
 		}
 		ti.Live = liveRegs(pc)
+		if h := a.graph.blocks[a.graph.at[pc]].handler; h != nil {
+			for _, r := range liveRegs(int(h.Target)) {
+				if r != h.Reg && !(h.Lasti && r == h.Reg+1) {
+					ti.LiveRaised = append(ti.LiveRaised, r)
+				}
+			}
+		}
 		if info.Global != nil {
 			g := globals[info.Global.Name]
 			if g == nil {
@@ -556,69 +601,59 @@ func (a *analysis) check() *result {
 		}
 		if ins.Op == bytecode.OpReturn {
 			t := dataType(in[ins.A].typ)
-			firstReturn = addTypeAt(firstReturn, t, pc)
 			rets = rets.join(avalOf(t))
 		}
 		for _, ws := range [][]regType{info.Writes, info.Next, info.Taken} {
 			for _, w := range ws {
 				if a.isLocal(w.Reg) && w.Type.Kind != KindNever {
 					localKinds[w.Reg] = localKinds[w.Reg].join(avalOf(w.Type))
-					firstWrite[w.Reg] = addTypeAt(firstWrite[w.Reg], w.Type, pc)
 				}
 			}
 		}
 		// A stop writes the live temporaries back from their types here
-		// (after a call: those live after it, with the result as it is).
-		if len(info.Stops) > 0 {
+		// (after a call: those live after it, with the result as it is), and
+		// an exception those of its handler.
+		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 {
 			for _, regs := range [][]int32{ti.Live, ti.LiveAfter} {
 				for _, r := range regs {
-					if _, ok := in[r].single(); !ok {
+					if s := slotOf(in[r]); s.Binding == Unset && !in[r].null() {
 						reject(a.reject(pc, ReasonWriteBack, "the live temporary r%d holds %s where the code may stop", r, in[r].describe()))
 					}
 				}
 			}
 		}
-		ti.In = make([]Slot, a.nregs)
+		if res.err != nil {
+			return
+		}
 		for r, v := range in {
-			ti.In[r] = slotOf(v)
+			slots[r] = slotOf(v)
 		}
-	})
-	unreached(next, n)
-	// Every local holds one type.
-	for r := 0; r < a.nlocal; r++ {
-		if _, ok := localKinds[r].single(); ok || localKinds[r].typ.Kind == KindNever {
-			continue
+		if !slices.EqualFunc(slots, state, Slot.Equal) {
+			state = slices.Clone(slots)
 		}
-		var parts []string
-		at := -1
-		for _, w := range firstWrite[r] {
-			t, pc := w.t, w.pc
-			if pc < 0 {
-				parts = append(parts, fmt.Sprintf("%s (the parameter's annotation)", t))
-				continue
-			}
-			parts = append(parts, fmt.Sprintf("%s (line %d)", t, a.line(pc)))
-			if pc > at {
-				at = pc
-			}
+		ti.In = state
+	}
+	cur := make([]aval, a.nregs)
+	for i := range a.graph.blocks {
+		b := &a.graph.blocks[i]
+		if normal[i] {
+			a.walk(b, cur, visit)
+		} else if in := ends[int32(i)]; in != nil {
+			visit(b.start, in, &raises)
 		}
-		reject(a.reject(at, ReasonMixedLocal, "the local %s holds %s", co.LocalsPlusNames[r], strings.Join(parts, " and ")))
+	}
+	if res.err != nil {
+		for pc := range res.instrs {
+			res.instrs[pc].In = nil
+		}
 	}
 	res.locals = make([]Type, a.nlocal)
 	for r := range res.locals {
 		if t, ok := localKinds[r].single(); ok {
 			res.locals[r] = t
+		} else if co.LocalsPlusKinds[r]&coFastFree != 0 {
+			res.locals[r] = TypeObject // the cell
 		}
-	}
-	// One return type.
-	if _, ok := rets.single(); !ok && len(firstReturn) != 0 {
-		var parts []string
-		at := -1
-		for _, r := range firstReturn {
-			parts = append(parts, fmt.Sprintf("%s (line %d)", r.t, a.line(r.pc)))
-			at = max(at, r.pc)
-		}
-		reject(a.reject(at, ReasonMixedReturn, "the function returns %s", strings.Join(parts, " and ")))
 	}
 	names := make([]string, 0, len(globals))
 	for name := range globals {
@@ -651,22 +686,6 @@ func (a *analysis) check() *result {
 	}
 	sort.Strings(res.callees)
 	return res
-}
-
-// typeAt is a type and the first instruction that gave it (-1: a
-// parameter's annotation).
-type typeAt struct {
-	t  Type
-	pc int
-}
-
-// addTypeAt adds t, which the instruction pc gives, to ts, the types in the
-// order of their first instructions, unless it is there.
-func addTypeAt(ts []typeAt, t Type, pc int) []typeAt {
-	if slices.ContainsFunc(ts, func(w typeAt) bool { return w.t.Equal(t) }) {
-		return ts
-	}
-	return append(ts, typeAt{t, pc})
 }
 
 // slotOf converts an abstract value to the typed form's Slot.

@@ -172,3 +172,107 @@ print([formats.f_bool(b) is str(b) for b in (True, False)], [formats.str_bool(b)
 		{"formats", "f_ints", aot.StopIntOverflow, 0, "before"},
 	})
 }
+
+// TestBytesStops checks the stops of the operations on bytes and bytearrays,
+// and that a bytearray whose bytes a memoryview holds keeps them.
+func TestBytesStops(t *testing.T) {
+	out, c := kernelCompare(t, `
+import traceback
+import octets
+
+def show(label, f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(label, 'raises', type(e).__name__, e)
+        print(''.join(traceback.format_exception(e)), end='')
+    else:
+        print(label, type(r).__name__, r)
+
+show('index', lambda: octets.b_item(b'abc', 3))
+show('step', lambda: octets.b_step(b'abc', 0))
+show('value', lambda: octets.a_store(bytearray(b'abc'), 1, 256))
+show('place', lambda: octets.a_store(bytearray(b'abc'), 5, 1))
+show('no byte', lambda: octets.b_has_int(b'abc', 300))
+show('negative count', lambda: octets.width_bytes(-1))
+show('constant', lambda: octets.b_constant(16))
+
+a = bytearray(b'abc')
+view = memoryview(a)
+show('view', lambda: octets.a_extend_in_place(a, b'de'))
+show('store with a view', lambda: octets.a_store(a, 0, 90))
+print(a, bytes(view))
+view.release()
+show('no view', lambda: octets.a_extend_in_place(a, b'de'))
+print(a)
+
+print([octets.b_slice(b, 0, 9) is b for b in (b'ab', b'a', b'', bytes([1, 2]))], octets.b_slice(b'abc', 1, 1) is bytes(),
+      octets.b_slice(b'abc', 1, 2) is octets.b_slice(b'xbx', 1, 2), octets.b_concat(b'', a_b := bytes([7, 8])) is a_b)
+`)
+	aotCheckOutput(t, out, "index raises IndexError index out of range", "step raises ValueError slice step cannot be zero",
+		"value raises ValueError byte must be in range(0, 256)", "place raises IndexError bytearray index out of range",
+		"negative count raises ValueError negative count", "view raises BufferError", "store with a view bytearray bytearray(b'Zbc')")
+	checkStops(t, c, []stopCase{
+		{"octets", "b_item", aot.StopIndex, 0, "before"},
+		{"octets", "b_step", aot.StopStr, 0, "before"},
+		{"octets", "a_store", aot.StopIndex, 0, "before"},
+		{"octets", "b_has_int", aot.StopStr, 0, "before"},
+		{"octets", "width_bytes", aot.StopStr, 0, "before"},
+		{"octets", "a_extend_in_place", aot.StopStr, 0, "before"},
+	})
+}
+
+// TestMethodStops checks the stops of the methods of str: the interpreter makes
+// the call and raises.
+func TestMethodStops(t *testing.T) {
+	out, c := kernelCompare(t, `
+import codecs, traceback
+import words
+
+def show(label, f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(label, 'raises', type(e).__name__, e)
+        print(''.join(traceback.format_exception(e)), end='')
+    else:
+        print(label, type(r).__name__, ascii(r))
+
+show('split', lambda: words.m_split_at('abc', ''))
+show('split some', lambda: words.m_split_some('abc', '', 2))
+show('partition', lambda: words.m_partition('abc', ''))
+show('index', lambda: words.m_index('abc', 'x'))
+show('rindex', lambda: words.m_rindex('abc', 'x'))
+show('fill', lambda: words.m_pad_with('abc', 5, 'xy'))
+show('empty fill', lambda: words.m_pad_with('abc', 5, ''))
+show('join', lambda: words.m_join(['a', 1], '-'))
+show('join of a subclass', lambda: words.m_join([type('S', (str,), {'__str__': lambda self: 'no'})('a'), 'b'], '-'))
+show('width', lambda: words.m_pad('abc', 2**62))
+show('surrogate', lambda: words.m_encode('a\ud800'))
+
+def handler(e):
+    print('handler', e.object == 'a\ud800', e.start, e.end)
+    return '?', e.end
+strict = codecs.lookup_error('strict')
+codecs.register_error('strict', handler)
+show('handler', lambda: words.m_encode('a\ud800'))
+codecs.register_error('strict', strict)
+
+s = 'ab'
+print(words.m_strip_same(s), words.m_strip_same(' ab'), words.m_strip_none(s) is s, words.m_replace_some(s, 'x', 5) is s,
+      [words.m_upper(c) is c for c in ('A', 'AB', '')], [w is c for w, c in zip(words.m_split('a,b'), 'ab')])
+`)
+	aotCheckOutput(t, out, "split raises ValueError empty separator", "partition raises ValueError empty separator",
+		"index raises ValueError substring not found", "fill raises TypeError The fill character must be exactly one character long",
+		"join raises TypeError sequence item 1: expected str instance, int found", "surrogate raises UnicodeEncodeError", "width raises MemoryError")
+	checkStops(t, c, []stopCase{
+		{"words", "m_split_at", aot.StopStr, 0, "before"},
+		{"words", "m_partition", aot.StopStr, 0, "before"},
+		{"words", "m_index", aot.StopStr, 0, "before"},
+		{"words", "m_rindex", aot.StopStr, 0, "before"},
+		{"words", "m_pad_with", aot.StopStr, 0, "before"},
+		{"words", "m_join", aot.StopStr, 0, "before"},
+		{"words", "m_pad", aot.StopStr, 0, "before"},
+		{"words", "m_encode", aot.StopStr, 0, "before"},
+	})
+}

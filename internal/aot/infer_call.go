@@ -42,7 +42,7 @@ type ArgSource struct {
 // callRules are the rules of the calls with keywords.
 var callRules = []rule{
 	{ops(bytecode.OpLoadConst), inferKwNames, emitKwNames},
-	{ops(bytecode.OpCallKw), inferCallKw, emitCallFunc},
+	{ops(bytecode.OpCallKw), inferCallKw, emitCallKw},
 }
 
 // bindArgs returns where each of the parameters sig gets its value in a call
@@ -122,7 +122,7 @@ func (st *state) callFunc(in bytecode.Instr, name string, ref *funcRef, args []T
 		return opInfo{}, false
 	}
 	call := &Call{Kind: CallFunc, Name: name, Args: args, Keywords: len(kwnames), Params: b.params, Result: ref.cand.ret, ref: ref}
-	return callInfo(in, call, b.stops(StopCallee)), true
+	return b.info(st, in, call, StopCallee), true
 }
 
 // laterCall is what is known of the call in before the types of the
@@ -135,19 +135,37 @@ func laterCall(in bytecode.Instr) opInfo {
 type argBinding struct {
 	// params is Call.Params, and defaults says that some of them are values
 	// that only the function object at the call has.
-	params   []ArgSource
-	defaults bool
+	// tested says that the code tests the types of some arguments.
+	params           []ArgSource
+	defaults, tested bool
 	// ok is false when compiled code does not make the call, for the reason
 	// that the state has, or when later is set: the types of the parameters
 	// are not known yet.
 	ok, later bool
+	// learns is what the callee can store into the arguments.
+	learns []learned
 }
 
-// stops returns the stops of a call: those before, which are its own, that of
-// the defaults, and those after it.
+// info is the opInfo of the call: the caller goes on with a container that the
+// callee returns, and with arguments that the callee may have changed.
+func (b *argBinding) info(st *state, in bytecode.Instr, call *Call, before ...StopKind) opInfo {
+	info := callInfo(in, call, b.stops(before...))
+	info.Learns = append(info.Learns, b.learns...)
+	if len(info.Writes) > 0 {
+		t, learns := st.remade(info.Writes[0].Type)
+		info.Writes[0].Type, info.Learns = t, append(info.Learns, learns...)
+	}
+	return info
+}
+
+// stops returns the stops of a call: those before, which are its own, those of
+// the defaults and of the arguments, and those after it.
 func (b *argBinding) stops(before ...StopKind) []StopKind {
 	if b.defaults {
 		before = append(before, StopDefault)
+	}
+	if b.tested {
+		before = append(before, StopArgument)
 	}
 	return append(before, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker)
 }
@@ -193,6 +211,10 @@ func (st *state) bind(name string, ref *funcRef, args []Type, kwnames []string) 
 		if growing && c.learns(i, t) {
 			continue // the parameter takes it when the types are known
 		}
+		if sources[i].Kind == SourceArg && tested(t, c.params[i]) {
+			b.tested = true
+			continue
+		}
 		if !passes(t, c.params[i]) {
 			st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", name, t, c.def.sig[i].name, c.params[i])
 			return b
@@ -200,6 +222,15 @@ func (st *state) bind(name string, ref *funcRef, args []Type, kwnames []string) 
 	}
 	if !simple {
 		b.params = sources
+	}
+	for i, p := range c.put {
+		t := types[i]
+		if t.Kind == KindOptional {
+			t = *t.Elem
+		}
+		if sources[i].Kind == SourceArg && t.Kind == p.Kind && p.Elem != nil {
+			b.learns = append(b.learns, learnedFrom(t, p))
+		}
 	}
 	b.ok = true
 	return b

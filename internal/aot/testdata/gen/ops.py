@@ -1135,3 +1135,20 @@ def neg_mul_zero(x: float, a: int) -> float:
 
 def abs_mul_neg(x: float, y: float) -> float:
     return abs(-x * y) * -y
+
+
+def quotient_add(x: float, y: float) -> float:
+    # Go divides by a power of two with a product, which it may fuse with the
+    # sum: then the quotient is not rounded, which shows when it is subnormal.
+    return x / 2 + y
+
+
+def quotient_sub(x: float, y: float) -> float:
+    return y - x / 4.0
+
+
+def quotient_later(x: float, a: int) -> float:
+    q = x / 8
+    r = a / 2
+    q += r
+    return q - x / 2

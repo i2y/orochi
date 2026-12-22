@@ -65,8 +65,9 @@ func (g *generator) writeSites() {
 
 // objectView is a view that the code holds.
 type objectView struct {
-	site *siteGen
-	n    int // of its variables
+	site  *siteGen
+	n     int  // of its variables
+	loads bool // the code has the values of the attributes
 }
 
 // view and values are the variables of the view and of the values of the
@@ -146,7 +147,17 @@ func (fg *funcGen) member(pc, r int, expr string) (v *objectView, k int) {
 	fg.line("if %s = aotrt.ViewHit(%s, &%s, %s); %s == nil {", view, fg.use("views", "[]aotrt.View"), v.site.name, obj, view)
 	fg.findView(v, obj)
 	fg.line("}")
-	fg.line("%s = %s.Values(%s)", fg.use(v.values(), "[]aotrt.Value"), view, obj)
+	return v, k
+}
+
+// attribute is member for a member that loads or stores an attribute: the code
+// has the values of the attributes too.
+func (fg *funcGen) attribute(pc, r int, expr string) (v *objectView, k int) {
+	v, k = fg.member(pc, r, expr)
+	if !v.loads {
+		v.loads = true
+		fg.line("%s = %s.Values(%s)", fg.use(v.values(), "[]aotrt.Value"), v.view(), fg.box(pc, r))
+	}
 	return v, k
 }
 
@@ -179,7 +190,9 @@ func (fg *funcGen) findViews(pc int) {
 		}
 		v, obj := vs.views[n], fg.box(pc, at)
 		fg.findView(v, obj)
-		fg.line("%s = %s.Values(%s)", v.values(), v.view(), obj)
+		if v.loads {
+			fg.line("%s = %s.Values(%s)", v.values(), v.view(), obj)
+		}
 	}
 }
 
@@ -189,7 +202,7 @@ func emitObjectLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		return nil
 	}
 	t := info.Writes[0].Type
-	v, k := fg.member(pc, int(in.B), fmt.Sprintf("{Kind: aotrt.MemberLoad, Name: %q}", fg.co.Names[in.C]))
+	v, k := fg.attribute(pc, int(in.B), fmt.Sprintf("{Kind: aotrt.MemberLoad, Name: %q}", fg.co.Names[in.C]))
 	x := fg.temp("aotrt.Value")
 	fg.line("if %s = %s.Load(%s, %d); %s.IsNULL() {", x, v.view(), v.values(), k, x)
 	fg.line("%s, %s = aotrt.LoadMember(ts, &%s, %s, %d, %s)", x, fg.scratch("ok"), v.site.name, v.view(), k, fg.box(pc, int(in.B)))
@@ -205,7 +218,7 @@ func emitObjectStore(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 		return nil
 	}
 	A := int(in.A)
-	v, k := fg.member(pc, A, fmt.Sprintf("{Kind: aotrt.MemberStore, Name: %q}", fg.co.Names[in.B]))
+	v, k := fg.attribute(pc, A, fmt.Sprintf("{Kind: aotrt.MemberStore, Name: %q}", fg.co.Names[in.B]))
 	x := fg.temp("aotrt.Value")
 	fg.line("%s = %s", x, fg.box(pc, int(in.C)))
 	fg.line("if !%s.Store(%s, %d, %s) {", v.view(), v.values(), k, x)

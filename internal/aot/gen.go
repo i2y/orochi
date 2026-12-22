@@ -134,7 +134,8 @@ package aot
 // (Go's goto must not jump over a declaration, so all others are declared at
 // the top: temp, assign), has no label (they stand at the top level only),
 // allocates only what the interpreter's instruction allocates, and writes
-// float64(a*b) for a product, which Go would otherwise fuse with an addition.
+// float64(a*b) for a product and float64(a/b) for a quotient, which Go would
+// otherwise fuse with an addition.
 // A loop over the data of the program that can be long tests aotrt.Breaker
 // as the interpreter's own function does, or is not opTyped.
 
@@ -313,6 +314,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		bodies.Write(fg.out.Bytes())
 	}
 	g.writeSites()
+	g.writeNews()
 	src := g.file(bodies.Bytes(), mods)
 	out, err := format.Source(src)
 	if err != nil {
@@ -338,6 +340,7 @@ type generator struct {
 	byFunc  map[*Function]*genFunc
 	useMath bool
 	sites   []*siteGen
+	news    []string // the fields of the aotrt.NewSites
 	// decls are declarations of the package that stand before the functions,
 	// and inits lines of init, after the registrations of the functions.
 	decls, inits bytes.Buffer
@@ -364,6 +367,10 @@ type genFunc struct {
 	// where it calls frameless functions, and calls are these functions.
 	needs []*globalVar
 	calls []*genFunc
+	// asks says that the code asks objects for the functions of their methods,
+	// or classes for their __init__, self that it asks super(), and checked that
+	// the closure is written.
+	asks, self, checked bool
 }
 
 func (gf *genFunc) funcVar() string { return "aotFunc_" + gf.id }
@@ -450,6 +457,9 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		fmt.Fprintf(&b, "\t\tFirstlineno: %d,\n", fn.FirstLineNo)
 		fmt.Fprintf(&b, "\t\tHash: [32]byte{%s},\n", strings.Join(hash, ", "))
 		fmt.Fprintf(&b, "\t\tArgs: []aotrt.Arg{%s},\n", strings.Join(args, ", "))
+		if gf.fast && gf.checked {
+			fmt.Fprintf(&b, "\t\tClosure: &%s,\n", gf.closure())
+		}
 		fmt.Fprintf(&b, "\t\tEntry: %s,\n\t}\n", gf.entry())
 		fmt.Fprintf(&b, "\taotrt.Register(&%s)\n", gf.funcVar())
 	}
@@ -569,9 +579,16 @@ type funcGen struct {
 	live   [][]uint64 // the live registers before each instruction (liveTemps)
 	reach  []bool
 	dirty  [][]bool // per instruction: the locals whose variables may differ from the frame
+	ways   []int    // per instruction: how many ways lead to it
+	plain  []string // per local: the suffix of the kinds whose variable has the name of the local
+	moved  bool     // the code of the instruction has the moves to the next one already
 	labels map[int]bool
 	flags  []bool // per local: it has a bound flag
-	// entersFast says that the code has a frame and calls frameless functions.
+	// per local: a comprehension clears it, so that the frame can have an old
+	// value of it
+	cleared []bool
+	// entersFast says that the code has a frame and checks its closure: it calls
+	// frameless functions, or asks views about functions and classes.
 	entersFast bool
 
 	objects objectViews // what the code knows of the objects in the registers
@@ -602,9 +619,21 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 	}
 	for pc := range gf.fn.Instrs {
 		ti := &gf.fn.Instrs[pc]
-		fg.entersFast = fg.entersFast || !gf.fast && ti.Reachable && g.callsFast(ti.Call)
+		fg.entersFast = fg.entersFast || !gf.fast && ti.Reachable && (g.callsFast(ti.Call) || ti.asksClosure())
 	}
 	return fg
+}
+
+// asksClosure reports whether code with a frame checks its closure for the
+// instruction, whatever it calls: for a class or for super().
+func (ti *Instr) asksClosure() bool {
+	switch x := ti.info.Data.(type) {
+	case *newObject, *classFunc:
+		return true
+	case *boundMethod:
+		return x.super
+	}
+	return ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
 }
 
 // callsFast reports whether call calls a frameless function.
@@ -646,7 +675,7 @@ func (fg *funcGen) use(name, typ string) string {
 func (fg *funcGen) temp(typ string) string {
 	n := fg.ntemps[typ]
 	fg.ntemps[typ] = n + 1
-	letter, ok := map[string]string{"int64": "i", "float64": "f", "bool": "b", "aotrt.Value": "v"}[typ]
+	letter, ok := map[string]string{"int64": "i", "float64": "f", "bool": "b", "aotrt.Value": "v", "int32": "c"}[typ]
 	if !ok {
 		panic("aot: a variable of the Go type " + typ)
 	}
@@ -683,7 +712,12 @@ func (fg *funcGen) localName(r int) string {
 }
 
 // flagName is the bound flag of local r.
-func (fg *funcGen) flagName(r int) string { return fg.localName(r) + "ok" }
+func (fg *funcGen) flagName(r int) string {
+	if r >= fg.nloc {
+		return fmt.Sprintf("t%dok", r)
+	}
+	return fg.localName(r) + "ok"
+}
 
 // tempName is the variable of temporary r holding a value of kind k, with
 // the suffix part for the kinds of several variables (layouts).
@@ -712,6 +746,10 @@ func seqName(k Kind) string {
 		return "Tuple"
 	case KindStr:
 		return "Str"
+	case KindBytes:
+		return "Bytes"
+	case KindByteArray:
+		return "ByteArray"
 	}
 	return "List"
 }
@@ -755,18 +793,6 @@ func (fg *funcGen) unboxInto(stop StopKind, pc int, k Kind, v, x string) string 
 	fg.line("%s, %s = aotrt.%s(%s)", x, fg.scratch("ok"), as, v)
 	fg.stopIf(stop, "!ok", pc)
 	return x
-}
-
-// asItem is unbox of the item v of a sequence whose items are of kind elem
-// (StopItemType), into the scratch variable x.
-func (fg *funcGen) asItem(pc int, elem Kind, v, x string) string {
-	return fg.unboxInto(StopItemType, pc, elem, v, fg.use(x, goType(elem)))
-}
-
-// itemScratch is the scratch variable of an item of kind elem: xi, xf or
-// xb.
-func itemScratch(elem Kind) string {
-	return map[Kind]string{KindInt: "xi", KindFloat: "xf", KindBool: "xb"}[elem]
 }
 
 // regVar returns the variable of the value of register r, whose kind is k
@@ -813,13 +839,15 @@ func (fg *funcGen) floatOf(pc, r int) string {
 }
 
 // truth returns the Go expression of the truth of register r (int, float,
-// bool; None is handled by the callers): PyObject_IsTrue's.
+// bool, a container; None is handled by the callers): PyObject_IsTrue's.
 func (fg *funcGen) truth(pc, r int) string {
-	switch fg.kind(pc, r) {
-	case KindInt, KindFloat:
+	switch k := fg.kind(pc, r); {
+	case k == KindInt || k == KindFloat:
 		return fg.data(pc, r) + " != 0"
-	case KindBool:
+	case k == KindBool:
 		return fg.data(pc, r)
+	case isSized(k):
+		return fg.lenOf(pc, r) + " != 0"
 	}
 	panic(fmt.Sprintf("aot: the truth of r%d, %s, at %d", r, fg.kind(pc, r), pc))
 }
@@ -865,10 +893,14 @@ func (fg *funcGen) partVar(r int, k Kind, part string) string {
 // regName is the variable of register r of kind k (not a range or an
 // iterator, which have several).
 func (fg *funcGen) regName(r int, k Kind) string {
-	if r < fg.nloc {
-		return fg.localName(r)
+	if r >= fg.nloc {
+		return tempName(r, k, "")
 	}
-	return tempName(r, k, "")
+	name := fg.localName(r)
+	if vars := layouts[k].vars; len(vars) == 1 && vars[0].suffix != fg.plain[r] {
+		return name + "_" + vars[0].suffix
+	}
+	return name
 }
 
 // setReg writes the code that writes register r, whose type before the
@@ -882,6 +914,9 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 	vars := func() []string {
 		switch len(l.vars) {
 		case 0:
+			if t.Kind == KindMethod {
+				return []string{fg.typeMethod(t)}
+			}
 			return nil
 		case 1:
 			return []string{fg.regVar(r, t.Kind)}
@@ -899,21 +934,28 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 	fmt.Fprintf(w, "%s, %s)\n", l.set, strings.Join(append([]string{strconv.Itoa(r)}, vars()...), ", "))
 }
 
-// writeLocals writes the code that writes the locals of dirty that are
-// bound before instruction q.
+// writeLocals writes the code that writes the locals of dirty, as they are
+// before instruction q. The frame has NULL for one that was never bound.
 func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 	for r := 0; r < fg.nloc; r++ {
-		t := fg.fn.Locals[r]
-		if !dirty[r] || t.Kind == KindNever {
+		if !dirty[r] || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
 			continue
 		}
+		t := fg.slot(q, r).Type
 		switch fg.slot(q, r).Binding {
 		case Set:
 			fg.setReg(w, q, r, t)
 		case MaybeSet:
 			fmt.Fprintf(w, "if %s {\n", fg.use(fg.flagName(r), "bool"))
 			fg.setReg(w, q, r, t)
+			if fg.cleared[r] && fg.framed() {
+				fmt.Fprintf(w, "} else {\naotrt.SetNull(f, %d)\n", r)
+			}
 			w.WriteString("}\n")
+		default:
+			if fg.framed() {
+				fmt.Fprintf(w, "aotrt.SetNull(f, %d)\n", r)
+			}
 		}
 	}
 }
@@ -924,7 +966,7 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 func (fg *funcGen) writeState(w *bytes.Buffer, q int) {
 	fg.writeLocals(w, q, fg.dirty[q])
 	for _, r := range fg.fn.Instrs[q].Live {
-		fg.setReg(w, q, int(r), fg.slot(q, int(r)).Type)
+		fg.setTemp(w, q, int(r))
 	}
 }
 
@@ -948,6 +990,17 @@ func (fg *funcGen) afterAt(pc, at int) string {
 		return fmt.Sprintf("aotCountAfter(%d, ts, f, %d, %d)", fg.gf.index, pc, at)
 	}
 	return fmt.Sprintf("aotrt.Continue(ts, f, %d)", at)
+}
+
+// raised returns the code that has the interpreter unwind the frame from the
+// instruction pc, which raised. The frame has the locals, and gets the
+// temporaries that the handler of the instruction reads.
+func (fg *funcGen) raised(pc int) string {
+	var w bytes.Buffer
+	for _, r := range fg.fn.Instrs[pc].LiveRaised {
+		fg.setTemp(&w, pc, int(r))
+	}
+	return w.String() + "return " + fg.unwind(pc)
 }
 
 // unwind is the call that unwinds the frame from the call at pc.
@@ -990,7 +1043,8 @@ func (fg *funcGen) stopIf(kind StopKind, cond string, q int) {
 	}
 	fg.stops[q] = true
 	if fg.g.opts.ForceStops {
-		cond = "(" + cond + ") || aotForced()"
+		// First, since the operation can be done when cond does not hold.
+		cond = "aotForced() || " + cond
 	}
 	fg.line("if %s {\n%s\n}", cond, fg.gotoStop(kind, q, fmt.Sprintf("s%d", q)))
 }
@@ -1001,7 +1055,52 @@ func (fg *funcGen) framed() bool { return !fg.gf.fast }
 
 // goTo returns the statement that jumps from the instruction pc to the
 // instruction target, which is one of its successors.
-func (fg *funcGen) goTo(pc, target int) string { return fmt.Sprintf("goto L%d", target) }
+func (fg *funcGen) goTo(pc, target int) string {
+	return fg.moves(pc, target) + fmt.Sprintf("goto L%d", target)
+}
+
+// moves returns the statements that run on the way from the instruction pc to
+// its successor s: a register that has different types on the ways that lead to
+// s holds a Value there (aval.single), so one that is held in another way
+// before, or not at all since it is None, is written to the variable of the
+// Value.
+func (fg *funcGen) moves(pc, s int) string {
+	if fg.ways[s] < 2 {
+		return ""
+	}
+	var b strings.Builder
+	info := &fg.fn.Instrs[pc].info
+	// What the instruction only proves (opInfo.NextIs) leaves the variable of
+	// the Value as it is.
+	written := [][]regType{info.Writes, info.Next}
+	if target, _ := bytecode.ControlFlow(&fg.co.Instrs[pc]); s == target {
+		written = [][]regType{info.Writes, info.Taken}
+	}
+	live := fg.fn.Instrs[s].Live
+	for r, to := range fg.fn.Instrs[s].In {
+		if !to.Type.Kind.IsAny() || r >= fg.nloc && !slices.Contains(live, int32(r)) {
+			continue
+		}
+		t := fg.slot(pc, r).Type
+		for _, ws := range written {
+			for _, w := range ws {
+				if int(w.Reg) == r {
+					t = w.Type
+				}
+			}
+		}
+		l := &layouts[t.Kind]
+		if t.Kind == KindNever || len(l.vars) == 1 && l.vars[0].typ == "aotrt.Value" {
+			continue // the same variable, or unbound on this way
+		}
+		x := l.box
+		if len(l.vars) == 1 {
+			x = fmt.Sprintf(l.box, fg.regVar(r, t.Kind))
+		}
+		fmt.Fprintf(&b, "%s = %s\n", fg.declare(fg.regName(r, to.Type.Kind), "aotrt.Value"), x)
+	}
+	return b.String()
+}
 
 // stopNow writes an unconditional stop of kind before instruction q.
 func (fg *funcGen) stopNow(kind StopKind, q int) {
@@ -1030,6 +1129,9 @@ func (fg *funcGen) generate() error {
 	}
 	for i := range fn.Params {
 		fg.params[fg.localName(i)] = true
+		if fg.flags[i] {
+			fmt.Fprintf(&fg.head, "%s = true\n", fg.declare(fg.flagName(i), "bool"))
+		}
 	}
 	// The function's entry: the check of the eval breaker of RESUME, whose
 	// work the interpreter does before it steps over the NOP that stands
@@ -1056,12 +1158,22 @@ func (fg *funcGen) generate() error {
 		}
 		clear(fg.ntemps)
 		ti := &fn.Instrs[pc]
+		if ti.info.Class == opLeave {
+			fg.stopNow(StopRaise, pc)
+			continue
+		}
 		if ti.rule == nil || ti.rule.emit == nil {
 			return fmt.Errorf("instruction %d (%s) has no rule", pc, fg.co.Instrs[pc].Op)
 		}
 		if err := ti.rule.emit(fg, pc, fg.co.Instrs[pc], ti.info); err != nil {
 			return fmt.Errorf("instruction %d (%s): %v", pc, fg.co.Instrs[pc].Op, err)
 		}
+		if slices.Contains(fg.succs[pc], pc+1) && !fg.moved {
+			if m := fg.moves(pc, pc+1); m != "" {
+				fg.body.WriteString(m)
+			}
+		}
+		fg.moved = false
 		fg.keepViews(pc)
 	}
 	// The stop blocks.
@@ -1073,7 +1185,7 @@ func (fg *funcGen) generate() error {
 	for _, q := range states {
 		fmt.Fprintf(&fg.tail, "s%d:\n", q)
 		if !fg.framed() {
-			fg.record(&fg.tail, "Before", q, fn.Instrs[q].Live)
+			fg.record(&fg.tail, "Before", q, fn.Instrs[q].Live, "")
 			continue
 		}
 		fg.writeState(&fg.tail, q)
@@ -1124,15 +1236,27 @@ func (fg *funcGen) analyze() error {
 			return fmt.Errorf("instruction %d: a ForIter whose loop ends at the next instruction", pc)
 		}
 	}
+	fg.ways = make([]int, n)
+	for _, ss := range fg.succs {
+		for _, s := range ss {
+			fg.ways[s]++
+		}
+	}
+	fg.nameLocals()
 	// Bound flags: a local that is maybe set where the code is.
-	fg.flags = make([]bool, fg.nloc)
+	fg.flags, fg.cleared = make([]bool, fg.nloc), make([]bool, fg.nloc)
 	for pc := 0; pc < n; pc++ {
 		if !fg.reach[pc] {
 			continue
 		}
-		for r := len(fn.Params); r < fg.nloc; r++ {
+		for r := range fg.nloc {
 			if fn.Instrs[pc].In[r].Binding == MaybeSet {
 				fg.flags[r] = true
+			}
+		}
+		for _, r := range fn.Instrs[pc].info.MayNull {
+			if int(r) < fg.nloc {
+				fg.cleared[r] = true
 			}
 		}
 	}
@@ -1178,6 +1302,32 @@ func (fg *funcGen) analyze() error {
 		}
 	}
 	return nil
+}
+
+// nameLocals finds the variable that has the name of a local: the one in which
+// the first value of the local is held (a parameter: its argument). Values that
+// are held in other ways have variables with their suffix (regName).
+func (fg *funcGen) nameLocals() {
+	fg.plain = make([]string, fg.nloc)
+	name := func(r int, k Kind) {
+		if vars := layouts[k].vars; r < fg.nloc && fg.plain[r] == "" && len(vars) == 1 {
+			fg.plain[r] = vars[0].suffix
+		}
+	}
+	for r, p := range fg.fn.Params {
+		name(r, p.Kind)
+	}
+	for pc := range fg.fn.Instrs {
+		if !fg.reach[pc] {
+			continue
+		}
+		info := &fg.fn.Instrs[pc].info
+		for _, ws := range [][]regType{info.Writes, info.Next, info.Taken} {
+			for _, w := range ws {
+				name(int(w.Reg), w.Type.Kind)
+			}
+		}
+	}
 }
 
 // isJump reports whether the code of instruction pc ends with a jump to
@@ -1266,7 +1416,7 @@ func (fg *funcGen) assemble() {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountEnter(%d)\n", gf.index)
 	}
-	w.WriteString("f := aotrt.Push(ts, fn)\n")
+	w.WriteString("f := aotrt.Push(ts, fn)\n" + fg.makeCells())
 	fg.writeCode(w)
 }
 
@@ -1318,6 +1468,8 @@ func varOrder(name string) string {
 // builtin at pc (_CHECK_PERIODIC): the work is done with the call's result
 // written, and the code goes on at the next instruction, at q<pc>.
 func (fg *funcGen) pendingAfter(pc int) {
+	fg.body.WriteString(fg.moves(pc, pc+1))
+	fg.moved = true
 	fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\nq%d:", pc, pc)
 	fmt.Fprintf(&fg.tail, "p%d:\n", pc)
 	fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
@@ -1343,8 +1495,8 @@ func (fg *funcGen) pendingWork(pc, state, next int, resume string) {
 		fmt.Fprintf(w, "aotCountPending(%d, %d)\n", fg.gf.index, pc)
 	}
 	fg.writeState(w, state)
-	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\nreturn %s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
-		pc, fg.nloc, fg.unwind(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), fg.ranPython(), resume)
+	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\n%s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
+		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), fg.ranPython(), resume)
 	fmt.Fprintf(w, "%s:\nreturn %s\n", stop, fg.afterAt(pc, next))
 }
 
@@ -1388,12 +1540,12 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 	}
 	fg.line("aotrt.SetPC(f, %d)", pc)
 	fg.line("%s", op.Call)
-	fg.line("if %s {\nreturn %s\n}", op.Raised, fg.unwind(pc))
+	fg.line("if %s {\n%s\n}", op.Raised, fg.raised(pc))
 	fg.line("%sif !aotrt.GoOn(ts, f) {\ngoto g%d\n}", fg.ranPython(), pc)
 	fmt.Fprintf(&fg.tail, "g%d:\n", pc)
 	for _, r := range fg.liveTemps(pc + 1) {
 		if !slices.ContainsFunc(op.Results, func(res regValue) bool { return res.Reg == r }) {
-			fg.setReg(&fg.tail, pc, r, fg.slot(pc, r).Type)
+			fg.setTemp(&fg.tail, pc, r)
 		}
 	}
 	for _, res := range op.Results {
@@ -1406,7 +1558,7 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 // in increasing order.
 func (fg *funcGen) liveTemps(pc int) []int {
 	if fg.live == nil {
-		fg.live = bytecode.LiveInRegisters(fg.co, fg.nloc)
+		fg.live = bytecode.LiveInFrame(fg.co, fg.nloc)
 	}
 	var out []int
 	for r := fg.nloc; pc < len(fg.live) && r < fg.nreg; r++ {
@@ -1422,37 +1574,37 @@ func (fg *funcGen) liveTemps(pc int) []int {
 // result, after code that ran during the call may have written them through
 // a frame object's f_locals: a local whose value does not have the
 // representation of its type, or that is bound where the compiled code has
-// it unbound or the other way, stops (StopCallLocals).
-func (fg *funcGen) reloadLocals(pc, skip int) string {
+// it unbound or the other way, stops (StopCallLocals), at the label c.
+func (fg *funcGen) reloadLocals(pc, skip int, c string) string {
 	var reload bytes.Buffer
 	for r := 0; r < fg.nloc; r++ {
-		if r == skip {
-			continue
+		if r == skip || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
+			continue // the code reads what is in a cell each time
 		}
-		t := fg.fn.Locals[r]
 		s := fg.slot(pc, r)
+		t := s.Type
 		switch {
-		case t.Kind == KindNever || s.Binding == Unset:
-			fmt.Fprintf(&reload, "if !aotrt.Local(f, %d).IsNULL() {\n%s\n}\n", r, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
+		case s.Binding == Unset:
+			fmt.Fprintf(&reload, "if !aotrt.Local(f, %d).IsNULL() {\n%s\n}\n", r, fg.gotoStop(StopCallLocals, pc, c))
 		case s.Binding == Set:
-			reload.WriteString(fg.reloadLocal(r, t.Kind, fmt.Sprintf("aotrt.Local(f, %d)", r), pc))
+			reload.WriteString(fg.reloadLocal(r, t.Kind, fmt.Sprintf("aotrt.Local(f, %d)", r), pc, c))
 		default:
 			flag := fg.use(fg.flagName(r), "bool")
 			fmt.Fprintf(&reload, "%s = aotrt.Local(f, %d)\nif %s.IsNULL() == %s {\n%s\n}\nif %s {\n%s}\n",
-				fg.scratch("v"), r, "v", flag, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)), flag, fg.reloadLocal(r, t.Kind, "v", pc))
+				fg.scratch("v"), r, "v", flag, fg.gotoStop(StopCallLocals, pc, c), flag, fg.reloadLocal(r, t.Kind, "v", pc, c))
 		}
 	}
 	return reload.String()
 }
 
 // reloadLocal returns the code that takes local r, of kind k, from the
-// frame's value v after a call, and goes to the block c<pc> when v does not
-// have the representation of k.
-func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int) string {
+// frame's value v after a call, and goes to the label c when v does not have the
+// representation of k.
+func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int, c string) string {
+	stop := fg.gotoStop(StopCallLocals, pc, c)
 	if k == KindNone {
-		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
+		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, stop)
 	}
-	stop := fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc))
 	if k.IsAny() {
 		x := fg.regVar(r, k)
 		return fmt.Sprintf("if %s = %s; %s.IsNULL() {\n%s\n}\n", x, v, x, stop)

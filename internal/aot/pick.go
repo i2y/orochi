@@ -70,16 +70,27 @@ type candidate struct {
 	base, guess []Type
 	step        guessStep
 	other       []bool
+	// trial says that the current fixed point is to show whether the code
+	// compiles with the types that step has just changed to.
+	trial bool
 	// open are the parameters whose types the calls in the program give
 	// (picker.learn), nil for none. called says that the fixed point has seen
-	// a call; settled are those for which it has not found a type, and seed
-	// those that it found for them later.
+	// a call; settled are those for which it has not found a type, and found
+	// those that it found for them later, with which the next one starts
+	// (seed).
 	open, settled []bool
-	seed          []Type
+	found, seed   []Type
 	called        bool
+	// put are the types of the containers that code hands to the parameters,
+	// as far as the function stores into them: nil for nothing.
+	put []Type
 	// ret is the type of what the code returns, as far as the analysis has
 	// come: KindNever when it does not return.
 	ret Type
+	// handled is the type of what it returns after an exception that it
+	// handles, which counts where nothing else is returned: retHandled then.
+	handled    Type
+	retHandled bool
 	// refused is why the structure of the def does not allow a compiled
 	// function, and nil when it does.
 	refused *rejection
@@ -160,6 +171,11 @@ type moduleInfo struct {
 	// vars are the variables of the module that its code assigns, as far as
 	// an analysis asked for them (variable).
 	vars map[string]*variable
+	// cells are the variables in cells of the functions of the module, as far
+	// as an analysis asked for them (cellVar), and outer is the code object
+	// that has each other one among its constants.
+	cells map[cellKey]*cellVar
+	outer map[*bytecode.Code]*bytecode.Code
 	// byCode are the candidates of the module's code objects.
 	byCode map[*bytecode.Code]*candidate
 	picker *picker
@@ -439,6 +455,7 @@ func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName
 		filename: filename, code: code, writes: map[string][]int{}, otherWrites: map[string]bool{}, mathPC: -1,
 		imports: scanImportBindings(m, code, packageName), funcRefs: map[string]*funcRef{}, moduleRefs: map[string]*moduleRef{},
 		codes: map[FuncKey][]*bytecode.Code{}, vars: map[string]*variable{}, byCode: map[*bytecode.Code]*candidate{},
+		cells: map[cellKey]*cellVar{}, outer: map[*bytecode.Code]*bytecode.Code{},
 	}
 	for pc, in := range code.Instrs {
 		switch in.Op {
@@ -459,6 +476,7 @@ func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName
 			}
 			key := FuncKey{c.Code.QualName, c.Code.FirstLineNo}
 			mi.codes[key] = append(mi.codes[key], c.Code)
+			mi.outer[c.Code] = co
 			for _, in := range c.Code.Instrs {
 				switch in.Op {
 				case bytecode.OpStoreGlobal, bytecode.OpDeleteGlobal:
@@ -615,7 +633,7 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	code := codes[0]
 	c.code = code
 	c.storePC = mi.storeOf(code)
-	args, body := d.parts()
+	args, _ := d.parts()
 	d.sig = signature(args)
 	nparams := code.ArgCount + code.KwOnlyArgCount
 	for _, flag := range []int{coVarargs, coVarkeywords} {
@@ -646,33 +664,11 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	}
 	for r, k := range code.LocalsPlusKinds {
 		switch {
-		case k&coFastFree != 0 && d.class != "" && code.LocalsPlusNames[r] == "__class__":
-			// The rules compile only its use in super().
-		case k&(coFastCell|coFastFree) != 0:
-			return rej(ReasonClosure, d.line, "the variable %s is a cell or a free variable (a closure)", code.LocalsPlusNames[r])
 		case k&coFastHidden != 0:
 			return rej(ReasonComp, d.line, "the hidden local %s of an inlined comprehension", code.LocalsPlusNames[r])
+		case k&coFastCell != 0:
+			return rej(ReasonClosure, d.line, "the variable %s is a cell, for a function in this one", code.LocalsPlusNames[r])
 		}
-	}
-	if len(code.Handlers) > 0 {
-		// The construct that made the exception table, for the report: a
-		// try or with statement of the body, else an inlined comprehension.
-		if reason, line := handlerStmt(body); reason != "" {
-			return rej(reason, line, "a %s statement (the code has an exception table)", reason)
-		}
-		for pc, in := range code.Instrs {
-			switch in.Op {
-			case bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd,
-				bytecode.OpListExtend, bytecode.OpSetUpdate, bytecode.OpDictUpdate:
-				return rej(ReasonComp, int(code.Positions[pc].Line), "a comprehension (the code has an exception table)")
-			}
-		}
-		h := code.Handlers[0]
-		line := d.line
-		if int(h.Start) < len(code.Positions) {
-			line = int(code.Positions[h.Start].Line)
-		}
-		return rej(ReasonHandlers, line, "the code has an exception table")
 	}
 	return c
 }
@@ -696,43 +692,6 @@ func (mi *moduleInfo) storeOf(code *bytecode.Code) int {
 		return -1
 	}
 	return -1
-}
-
-// handlerStmt returns the first try (ReasonTry) or with (ReasonWith)
-// statement of body and its line, looking into compound statements but
-// not into nested defs and classes, which have code objects of their own.
-func handlerStmt(body []ast.StmtTy) (Reason, int) {
-	for _, s := range body {
-		var inner [][]ast.StmtTy
-		switch s := s.(type) {
-		case *ast.Try:
-			return ReasonTry, s.Lineno
-		case *ast.TryStar:
-			return ReasonTry, s.Lineno
-		case *ast.With:
-			return ReasonWith, s.Lineno
-		case *ast.AsyncWith:
-			return ReasonWith, s.Lineno
-		case *ast.If:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.For:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.AsyncFor:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.While:
-			inner = [][]ast.StmtTy{s.Body, s.Orelse}
-		case *ast.Match:
-			for _, mc := range s.Cases {
-				inner = append(inner, mc.Body)
-			}
-		}
-		for _, b := range inner {
-			if reason, line := handlerStmt(b); reason != "" {
-				return reason, line
-			}
-		}
-	}
-	return "", 0
 }
 
 // functionKey is the reference by which the typed form names a function:

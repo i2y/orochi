@@ -2325,6 +2325,16 @@ resume:
 								}
 								regs[base+1] = obj
 								initArgs := regs[base+1 : base+2+nargs]
+								if aotHasEntry(fn.funcCode) {
+									if res, entered := aotEnterInit(ts, frame, pc, fn, initArgs, kwnames); entered {
+										if res.IsNULL() {
+											goto fail
+										}
+										regs[in.A] = res
+										pc++
+										continue
+									}
+								}
 								initPositional := len(initArgs)
 								if kwnames != nil {
 									initPositional -= len(kwnames.ObItem)

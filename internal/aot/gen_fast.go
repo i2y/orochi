@@ -76,8 +76,11 @@ func (ti *Instr) countsCompare() bool {
 
 // constant returns the Go of the constant i of the code, an object.
 func (fg *funcGen) constant(i int) string {
-	if fg.framed() {
+	switch {
+	case fg.framed():
 		return fmt.Sprintf("aotrt.Const(f, %d)", i)
+	case fg.gf.takesFunc():
+		return fmt.Sprintf("aotrt.ConstOf(fn, %d)", i)
 	}
 	return fg.gf.need(fg.g.constantVar(fg.gf, i)).value()
 }
@@ -102,26 +105,34 @@ func (fg *funcGen) needName(pc, A int) error {
 // several names: then it is one of them, and the code tests whether the
 // register holds what that name does.
 func (fg *funcGen) nameOf(pc, r int, callee *genFunc) (*globalVar, error) {
-	x, ok := fg.gf.statics[pc][int32(r)]
-	for p := 0; !ok && fg.framed() && p < len(fg.gf.statics); p++ {
-		if fg.gf.statics[p] == nil {
-			continue
-		}
-		for _, s := range fg.fn.staticsAfter(p, fg.gf.statics[p]) {
-			if s.fn() == callee.fn {
-				x, ok = s, true
-				break
-			}
-		}
-	}
-	if !ok {
+	x := fg.staticOf(pc, r, func(s static) bool { return s.fn() == callee.fn })
+	if x == nil {
 		return nil, fmt.Errorf("no name says which function r%d holds", r)
 	}
-	v, err := fg.g.staticVar(fg.gf, x)
+	v, err := fg.g.staticVar(fg.gf, *x)
 	if err != nil {
 		return nil, err
 	}
 	return fg.gf.need(v), nil
+}
+
+// staticOf returns the static that register r holds before the instruction pc,
+// or in code with a frame, where it can have several names, one that is.
+func (fg *funcGen) staticOf(pc, r int, is func(s static) bool) *static {
+	if x, ok := fg.gf.statics[pc][int32(r)]; ok {
+		return &x
+	}
+	for p := 0; fg.framed() && p < len(fg.gf.statics); p++ {
+		if fg.gf.statics[p] == nil {
+			continue
+		}
+		for _, s := range fg.fn.staticsAfter(p, fg.gf.statics[p]) {
+			if is(s) {
+				return &s
+			}
+		}
+	}
+	return nil
 }
 
 // fastResults are the results of a frameless function that returns a value of
@@ -156,18 +167,24 @@ func (fg *funcGen) fastZero() string {
 
 // record writes to w the code that appends the record of the state at the
 // instruction pc and returns: before the instruction (Before), or at a call
-// whose callee stopped (AtCall). It has the bound locals and the registers
-// temps.
-func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32) {
+// whose callee stopped (AtCall). It has the bound locals, the registers temps
+// and, for a call of __init__, the new object obj.
+func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32, obj string) {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountRecord(%d, %d, %t)\n", fg.gf.index, pc, method == "AtCall")
 	}
 	var regs bytes.Buffer
+	if obj != "" {
+		fmt.Fprintf(&regs, "rec.Init(%s)\n", obj)
+	}
 	fg.writeLocals(&regs, pc, fg.dirty[pc])
 	for _, r := range temps {
-		fg.setReg(&regs, pc, int(r), fg.slot(pc, int(r)).Type)
+		fg.setTemp(&regs, pc, int(r))
 	}
 	rec := fmt.Sprintf("aotrt.%s(ts, &%s, %d)", method, fg.gf.funcVar(), pc)
+	if fg.gf.takesFunc() {
+		rec += ".Of(fn)"
+	}
 	if regs.Len() == 0 {
 		fmt.Fprintf(w, "%s\n", rec)
 	} else {
@@ -181,12 +198,16 @@ func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32)
 func (fg *funcGen) recordReg(w *bytes.Buffer, pc, r int, t Type, vars func() []string) {
 	x, named := fg.gf.statics[pc][int32(r)]
 	switch {
+	case named && x.konst > 0:
+		fmt.Fprintf(w, "rec.Value(%d, %s)\n", r, fg.constant(x.konst-1))
 	case named:
 		v, err := fg.g.staticVar(fg.gf, x)
 		if err != nil {
 			panic(fmt.Sprintf("aot: r%d at %d: %v", r, pc, err))
 		}
 		fmt.Fprintf(w, "rec.Value(%d, %s)\n", r, fg.gf.need(v).value())
+	case t.Kind == KindBound:
+		fmt.Fprintf(w, "rec.Value(%d, %s)\n", r, fg.methodValue(r, fg.g.callFuncs(fg.boundMethod(t))))
 	case t.Kind.isStatic():
 		panic(fmt.Sprintf("aot: r%d holds %s that no name says, at %d", r, t, pc))
 	case t.Kind == KindNull:
@@ -200,13 +221,18 @@ func (fg *funcGen) recordReg(w *bytes.Buffer, pc, r int, t Type, vars func() []s
 
 // fastCall writes the statement that calls the frameless function callee with
 // the arguments args and with room for calls inside it, and returns the
-// variable of the result, or "" when the callee has none.
-func (fg *funcGen) fastCall(callee *genFunc, room string, args []string) string {
-	call := callee.fastName() + "(" + strings.Join(append([]string{"ts", room}, args...), ", ") + ")"
-	k := callee.fn.Return.Kind
+// variable of the result, or "" when the callee has none. The result of an
+// __init__ is the new object.
+func (fg *funcGen) fastCall(callee calledFunc, room string, args []string) string {
+	call := callee.gf.fastName() + "(" + strings.Join(append([]string{"ts", room}, args...), ", ") + ")"
+	k := callee.gf.fn.Return.Kind
 	if k == KindNever {
 		fg.line("%s", call) // it always stops
 		return ""
+	}
+	if callee.obj != "" {
+		fg.line("%s = %s\n%s = %s", fg.scratch("st"), call, fg.scratch("xl"), callee.obj)
+		return "xl"
 	}
 	if len(layouts[k].vars) == 0 {
 		fg.line("%s = %s", fg.scratch("st"), call)
@@ -225,48 +251,76 @@ func resultScratch(k Kind) string {
 
 // callInFast writes the call of the frameless function callee in frameless
 // code.
-func (fg *funcGen) callInFast(pc, A int, callee *genFunc, args []string) {
+func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
 	x := fg.fastCall(callee, "room-1", args)
-	left := fg.gotoStop(StopCallLeft, pc, fmt.Sprintf("c%d", pc))
-	fmt.Fprintf(&fg.tail, "c%d:\n", pc)
-	fg.record(&fg.tail, "AtCall", pc, fg.fn.Instrs[pc].LiveAfter)
-	if callee.fn.Return.Kind == KindNever {
+	left := fg.gotoStop(StopCallLeft, pc, callee.at("c", pc))
+	fmt.Fprintf(&fg.tail, "%s:\n", callee.at("c", pc))
+	// The interpreter goes on after the call, or in its handler.
+	ti := &fg.fn.Instrs[pc]
+	temps := slices.Clone(ti.LiveAfter)
+	for _, r := range ti.LiveRaised {
+		if !slices.Contains(temps, r) {
+			temps = append(temps, r)
+		}
+	}
+	fg.record(&fg.tail, "AtCall", pc, temps, callee.obj)
+	res := callee.result()
+	if res == KindNever {
 		fg.line("%s", left)
 		return
 	}
 	fg.line("if st != aotrt.Returned {\n%s\n}", left)
-	fg.assign(A, callee.fn.Return.Kind, x)
+	fg.assignResult(pc, A, res, x)
+}
+
+// assignResult assigns the result x, of kind k, of the call at pc to register A.
+// The register can have it as any object, where the call has several callees.
+func (fg *funcGen) assignResult(pc, A int, k Kind, x string) {
+	if to := fg.fn.Instrs[pc].Result.Kind; to != k && to.IsAny() {
+		if len(layouts[k].vars) == 0 {
+			x = layouts[k].box
+		} else {
+			x = fmt.Sprintf(layouts[k].box, x)
+		}
+		k = to
+	}
+	fg.assign(A, k, x)
 }
 
 // callFastInFrame writes the call of the frameless function callee in code
 // with a frame. Where the callee stops, the block m<pc> makes its frames, and
 // the code goes on with the result at n<pc>.
-func (fg *funcGen) callFastInFrame(pc, A int, callee *genFunc, args []string) error {
-	res := callee.fn.Return.Kind
+func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) error {
+	res := callee.result()
 	result := fg.fastCall(callee, "room-1", args)
 	w := &fg.tail
-	fmt.Fprintf(w, "m%d:\n", pc)
+	m, n, c := callee.at("m", pc), callee.at("n", pc), callee.at("c", pc)
+	fmt.Fprintf(w, "%s:\n", m)
 	fg.writeLocals(w, pc, fg.dirty[pc])
-	fmt.Fprintf(w, "aotrt.SetPC(f, %d)\n%s = aotrt.Materialize(ts, nil)\nchecked = false\n", pc, fg.scratch("r"))
+	materialize := "aotrt.Materialize(ts, nil)"
+	if callee.obj != "" {
+		materialize = "aotrt.MaterializeInit(ts, nil, " + callee.obj + ")"
+	}
+	fmt.Fprintf(w, "aotrt.SetPC(f, %d)\n%s = %s\nchecked = false\n", pc, fg.scratch("r"), materialize)
 	if _, err := fg.callResult(w, pc, A, res); err != nil {
 		return err
 	}
 	if res == KindNever {
-		fg.line("goto m%d", pc)
+		fg.line("goto %s", m)
 		return nil
 	}
-	fg.line("if st != aotrt.Returned {\ngoto m%d\n}\nn%d:", pc, pc)
+	fg.line("if st != aotrt.Returned {\ngoto %s\n}\n%s:", m, n)
 	// What ran can have written the locals of the frame, when a frame object
 	// gives access to them, or turned monitoring or a step budget on.
-	fmt.Fprintf(w, "if aotrt.HasFrameObject(f) {\n%s\n}\nif aotrt.NoEntry(ts) {\n%s\n}\ngoto n%d\n",
-		fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)), fg.gotoStop(StopCallBreaker, pc, fmt.Sprintf("c%d", pc)), pc)
-	fg.afterCall(pc, A, res)
-	fg.assign(A, res, result)
+	fmt.Fprintf(w, "if aotrt.HasFrameObject(f) {\n%s\n}\nif aotrt.NoEntry(ts) {\n%s\n}\ngoto %s\n",
+		fg.gotoStop(StopCallLocals, pc, c), fg.gotoStop(StopCallBreaker, pc, c), n)
+	fg.afterCall(pc, A, res, c)
+	fg.assignResult(pc, A, res, result)
 	return nil
 }
 
-// ranPython returns the code that says that Python code has run since the
-// closure was checked.
+// ranPython returns the code that says that the closure has to be checked again:
+// Python code has run since the last check, or a variable was stored.
 func (fg *funcGen) ranPython() string {
 	if fg.entersFast {
 		return "checked = false\n"
@@ -283,7 +337,11 @@ func (fg *funcGen) assembleFast() {
 	// at the callee's entry, where a name holds something else now, and at the
 	// limit of the C recursion.
 	refused := []string{"aotrt.Breaker(ts)"}
-	if fg.g.addClosure(gf) {
+	switch checked := fg.g.addClosure(gf); {
+	case gf.self:
+		// super() in it needs the function itself.
+		refused = append(refused, fmt.Sprintf("!aotrt.CheckMethod(ts, fn, &%s, &%s)", gf.closure(), gf.funcVar()))
+	case checked:
 		refused = append(refused, fmt.Sprintf("!aotrt.Check(ts, fn, &%s)", gf.closure()))
 	}
 	if fg.g.compares(gf) {
@@ -293,6 +351,7 @@ func (fg *funcGen) assembleFast() {
 		refused = append(refused, "aotForced()")
 	}
 	fmt.Fprintf(w, "if %s {\nreturn aotrt.Refused()\n}\n", strings.Join(refused, " || "))
+	params = fg.withFunc(calledFunc{gf: gf, fn: "fn"}, params)
 	call := gf.fastName() + "(" + strings.Join(append([]string{"ts", "aotrt.Room(ts)-1"}, params...), ", ") + ")"
 	const left = "return aotrt.Materialize(ts, fn)\n"
 	switch l := &layouts[fn.Return.Kind]; {
@@ -304,6 +363,9 @@ func (fg *funcGen) assembleFast() {
 		fmt.Fprintf(w, "r, st := %s\nif st != aotrt.Returned {\n%s}\nreturn %s\n}\n\n", call, left, fmt.Sprintf(l.box, "r"))
 	}
 	sig := []string{"ts *aotrt.Thread", "room int"}
+	if gf.takesFunc() {
+		sig = append(sig, "fn *aotrt.Function")
+	}
 	for i, p := range fn.Params {
 		sig = append(sig, fmt.Sprintf("%s %s", fg.localName(i), goType(p.Kind)))
 	}

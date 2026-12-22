@@ -92,7 +92,7 @@ def f(
     u1: int | str, u2: int | None | str, u3: Union[int, bool],
     c: Node, ci: Node.Inner, p: Point, sp: shapes.Point, v: V, ag: Again, leaf: Leaf, sub: pkg.sub.Deep, s2d: s2.Deep,
     late: Late, movie: Movie, uid: UserId, pair: Pair, tree: Tree, loop: Loop, big: Big,
-    seq: Sequence[int], fn: Callable[[int], int], any: Any, obj: object, bytes_: bytes, num: 5, bad: "int[",
+    seq: Sequence[int], fn: Callable[[int], int], any: Any, obj: object, complex_: complex, bytes_: bytes, ba: bytearray, num: 5, bad: "int[",
     fin: Final[int], ann: t.Annotated[float, "x"],
     l5: list[list[list[list[list[int]]]]],
 ): pass
@@ -125,7 +125,7 @@ from again import Again
 		"ag": "shapes:Point", "leaf": "pkg.sub:Deep", "sub": "pkg.sub:Deep", "s2d": "pkg.sub:Deep",
 		"late": "late:Late", "movie": "dict[str, object]", "uid": "int", "pair": "tuple[int, __main__:Node]",
 		"tree": "dict[str, object] | None", "loop": "-", "big": "-",
-		"seq": "-", "fn": "-", "any": "-", "obj": "-", "bytes_": "-", "num": "-", "bad": "-",
+		"seq": "-", "fn": "-", "any": "-", "obj": "-", "complex_": "-", "bytes_": "bytes", "ba": "bytearray", "num": "-", "bad": "-",
 		"fin": "int", "ann": "float", "l5": "list[list[list[object]]]",
 	} {
 		e := got[name]

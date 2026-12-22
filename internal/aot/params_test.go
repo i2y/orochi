@@ -104,10 +104,8 @@ def f(x):
 `, "f 3 x=bigint | int", "-"},
 		{"a function that does not compile with the guess", `
 def f(x, y, n: int):
-    if n > 0:
-        return y
-    return x
-`, "f 3 x=int; y=float; n=int", "f(x: object, y: object, n: int) -> object"},
+    return n if x is y else 0
+`, "f 3 x=int; y=float; n=int", "f(x: object, y: object, n: int) -> int"},
 		{"a call with another type, for any object", `
 def same(x):
     return x
@@ -141,13 +139,11 @@ f(1.5)
 `, "f 9 x=int", "f(x: int) -> int"},
 		{"a caller of a function that does not compile with the guess", `
 def g(x, y, n: int):
-    if n > 0:
-        return y
-    return x
+    return n if x is y else 0
 def f(a, n: int):
     g(1, 2.5, n)
     return a + 1
-`, "g 3 x=int; y=float; n=int\nf 3 a=int; n=int", "g(x: object, y: object, n: int) -> object\nf(a: int, n: int) -> int"},
+`, "g 3 x=int; y=float; n=int\nf 3 a=int; n=int", "g(x: object, y: object, n: int) -> int\nf(a: int, n: int) -> int"},
 		{"recursion", `
 def fib(n):
     return n if n < 2 else fib(n - 1) + fib(n - 2)
@@ -215,7 +211,12 @@ func TestInferredParams(t *testing.T) {
 	}{
 		{"recursion", "def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\nprint(fib(30))\n", "fib(n: int) -> int"},
 		{"chain", "def h(x):\n    return x * 2\ndef g(x):\n    return h(x)\ndef f():\n    return g(1.5)\nf()\n", "h(x: float) -> float; g(x: float) -> float; f() -> float"},
-		{"through-a-rejected-function", "def g(x):\n    return x + 1\ndef f(n):\n    try:\n        return g(n)\n    except ValueError:\n        pass\nf(3)\n", "g(x: int) -> int; f"},
+		{"through-a-rejected-function", "def g(x):\n    return x + 1\ndef f(n):\n    print(n)\n    return g(n)\nf(3)\n", "g(x: int) -> int; f"},
+		{"through-a-handler", "def g(x):\n    return x + 1\ndef f(n):\n    try:\n        return g(n)\n    except ValueError:\n        pass\nf(3)\n", "g(x: int) -> int; f(n: int) -> int"},
+		// f returns after an exception only, by its control flow and by the
+		// types.
+		{"result-of-a-handler", "def g(x):\n    return x + 1\ndef f(n):\n    while True:\n        try:\n            n = n // 2 + 7 % n\n        except ZeroDivisionError:\n            break\n    return n * 1.5\ng(f(3))\n", "g(x: float) -> float; f(n: int) -> float"},
+		{"result-of-the-handler-of-a-call", "def g(x):\n    return x + 1\ndef h(n):\n    raise ValueError(n)\ndef f(n):\n    try:\n        return h(n)\n    except ValueError:\n        return n * 1.5\ng(f(3))\n", "g(x: float) -> float; h; f"},
 		{"through-a-function-that-does-not-compile", "def g(x):\n    return x + 1\ndef f(n):\n    x = 1\n    if n:\n        x = 1.5\n    return g(n) + x\nf(3)\n", "g(x: int) -> int; f"},
 		{"two-types", "def f(x):\n    return x\nf(1)\nf(1.5)\n", "f(x: object) -> object"},
 		{"none-and-a-type", "def f(x):\n    return x is None\nf(None)\nf(1)\n", "f(x: int | None) -> bool"},
@@ -234,8 +235,32 @@ func TestInferredParams(t *testing.T) {
 		{"list", "def f(xs):\n    return xs[0]\nf([1, 2])\n", "f(xs: list[int]) -> int"},
 		{"mutual-recursion", "def even(n):\n    return True if n == 0 else odd(n - 1)\ndef odd(n):\n    return False if n == 0 else even(n - 1)\neven(10)\n", "even(n: int) -> bool; odd(n: int) -> bool"},
 		{"only-each-other", "def f(n):\n    return g(n)\ndef g(n):\n    return f(n)\n", "f(n: object) -> never; g(n: object) -> never"},
-		{"call-with-an-unknown-from-compiled-code", "def g(x):\n    return x + 1\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f"},
-		{"any-object-does", "def g(x):\n    return x\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: object) -> object; f(y: object) -> object"},
+		{"call-with-an-unknown-from-compiled-code", "def g(x):\n    return x + 1\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f(y: object) -> int"},
+		// f does not compile, with its guess or without. What the others are
+		// called with follows from the guess all the same.
+		{"what-follows-from-a-guess-that-does-not-help", "class V:\n    def __init__(self, x):\n        self.x = x\ndef scale(v, k):\n    return V(v.x * k)\ndef f(t):\n    import os\n    return t\ndef g(v, t):\n    return scale(v, f(t))\ng(scale(V(1.5), 0.5), 2.5)\n",
+			"V.__init__(self: __main__:V, x: float) -> None; scale(v: __main__:V, k: float) -> __main__:V; f; g"},
+		// What a container holds follows from the stores of all the code that
+		// finds it in one place.
+		{"items-of-an-attribute", "class T:\n    def __init__(self, n):\n        self.n = n\nclass P:\n    def __init__(self):\n        self.ts = []\n    def add(self, t):\n        for u in self.ts:\n            if u is t:\n                return\n        self.ts.append(t)\n    def total(self):\n        n = 0\n        for t in self.ts:\n            n += t.n\n        return n\np = P()\np.add(T(1))\np.total()\n",
+			"T.__init__(self: __main__:T, n: int) -> None; P.__init__(self: __main__:P) -> None; P.add(self: __main__:P, t: __main__:T) -> None; P.total(self: __main__:P) -> int"},
+		{"items-of-items-of-an-attribute", "class P:\n    def __init__(self):\n        self.d = {}\n    def add(self, k, x):\n        self.d.setdefault(k, []).append(x)\n    def first(self, k):\n        return self.d[k][0]\np = P()\np.add(1, 1.5)\np.first(1)\n",
+			"P.__init__(self: __main__:P) -> None; P.add(self: __main__:P, k: int, x: float) -> None; P.first(self: __main__:P, k: int) -> float"},
+		{"items-of-a-variable", "seen = []\ndef note(x):\n    seen.append(x)\ndef total():\n    n = 0\n    for x in seen:\n        n += x\n    return n\nnote(2)\ntotal()\n",
+			"note(x: int) -> None; total() -> int"},
+		{"items-of-an-argument", "def fill(out, n):\n    for i in range(n):\n        out.append(i * 0.5)\ndef total(xs):\n    n = 0.0\n    for x in xs:\n        n += x\n    return n\ndef f(n):\n    xs = []\n    fill(xs, n)\n    return total(xs)\nf(3)\n",
+			"fill(out: list[float], n: int) -> None; total(xs: list[float]) -> float; f(n: int) -> float"},
+		{"items-of-an-argument-in-an-attribute", "def put(out, x):\n    out.append(x)\nclass P:\n    def __init__(self):\n        self.xs = []\n    def f(self):\n        put(self.xs, 1)\n        return self.xs[0]\nP().f()\n",
+			"put(out: list[int], x: int) -> None; P.__init__(self: __main__:P) -> None; P.f(self: __main__:P) -> int"},
+		{"a-callee-that-stores-nothing-says-nothing", "def size(xs):\n    return len(xs)\ndef f():\n    xs = [1]\n    ys = [1.5]\n    size(xs)\n    size(ys)\n    return xs[0] + ys[0]\nf()\n",
+			"size(xs: list[object]) -> int; f() -> float"},
+		// A parameter that only gets None is any object for the function. The
+		// attribute holds what the others store there, or None.
+		{"attribute-that-starts-as-an-argument-of-None", "class N:\n    def __init__(self, v, next):\n        self.v = v\n        self.next = next\ndef f():\n    a = N(1, None)\n    a.next = N(2, None)\n    n = 0\n    while a is not None:\n        n += a.v\n        a = a.next\n    return n\nf()\n",
+			"N.__init__(self: __main__:N, v: int, next: object) -> None; f() -> int"},
+		{"items-that-nobody-stores", "class P:\n    def __init__(self):\n        self.xs = []\n        self.n = 1\n    def f(self):\n        for x in self.xs:\n            self.n = x\n        return self.xs\nP().f()\n",
+			"P.__init__(self: __main__:P) -> None; P.f(self: __main__:P) -> list[object]"},
+		{"call-with-an-unknown-of-a-function-for-any-object", "def g(x):\n    return x\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f(y: object) -> int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

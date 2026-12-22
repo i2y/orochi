@@ -46,6 +46,7 @@ func Child() {
 		panic(err)
 	}
 	debug.SetGCPercent(400)
+	vm.AOTKeep(true) // the runs make compiled code stop often
 	vm.PyImport_AppendInittab("_disturb", func(ts *vm.ThreadState) vm.Value {
 		return vm.PyModule_FromDef(ts, &vm.PyModuleDef{
 			MName:    "_disturb",

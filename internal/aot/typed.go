@@ -158,10 +158,25 @@ const (
 	// BuildString of the same f-string, the only instruction that reads it.
 	// Generated code holds the int, whose digits BuildString writes.
 	KindIntStr
+	// KindBytes is an exact bytes and KindByteArray an exact bytearray.
+	// Generated code holds their Values.
+	KindBytes
+	KindByteArray
+	// KindBytesIter is the iterator of a value of the type Type.Elem, one of
+	// these two, that GetIter made: the interpreter's bytes_iterator or
+	// bytearray_iterator. Only ForIter reads it; its items are ints.
+	// Generated code holds it as a KindStrIter.
+	KindBytesIter
+	// KindCell is a cell: the register of a variable that is in one, which
+	// holds it for the whole run of the code, or a copy for the closure of an
+	// inner function. Only LoadDeref, StoreDeref, DeleteDeref, Move and
+	// BuildTuple read it. Generated code has a variable for the cell of a
+	// local (funcGen.cell), and holds the Value of a copy.
+	KindCell
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindIntStr
+const lastKind = KindCell
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -194,6 +209,10 @@ var kindNames = [...]string{
 	KindClass:      "class",
 	KindBound:      "bound method",
 	KindIntStr:     "str of an int",
+	KindBytes:      "bytes",
+	KindByteArray:  "bytearray",
+	KindBytesIter:  "bytes iterator",
+	KindCell:       "cell",
 }
 
 func (k Kind) String() string {
@@ -207,7 +226,7 @@ func (k Kind) String() string {
 // float, bool, None, a container, a str, an instance, or any object.
 func (k Kind) IsData() bool {
 	switch k {
-	case KindList, KindTuple, KindObject, KindStr, KindDict, KindSet, KindInstance, KindOptional:
+	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindInstance, KindOptional:
 		return true
 	}
 	return k.IsScalar()
@@ -274,6 +293,19 @@ type Type struct {
 	Elem  *Type
 	Key   *Type
 	Items []Type
+
+	// site is where the code made the container (sites.go), or nil. It says
+	// nothing of the type: Equal does not look at it.
+	site *site
+	// class is the class that Name names, for a KindInstance: Join finds the
+	// base that two classes have in common by it. It is nil for a type that
+	// was made of the name alone (InstanceOf).
+	class *class
+	// none says of any object that the program is only seen to pass None: that
+	// is no type for the code (the other value is what it is for), but what
+	// the code stores somewhere is None as far as the analysis sees. Equal
+	// does not look at it either.
+	none bool
 }
 
 // The data types.
@@ -285,6 +317,9 @@ var (
 
 	TypeObject = Type{Kind: KindObject}
 	TypeStr    = Type{Kind: KindStr}
+
+	TypeBytes     = Type{Kind: KindBytes}
+	TypeByteArray = Type{Kind: KindByteArray}
 )
 
 // maxTypeDepth is how deep types are nested: a type inside this many others
@@ -305,12 +340,18 @@ func TupleOf(elem Type) Type     { return typeOf(KindTuple, &elem, nil) }
 func SetOf(elem Type) Type       { return typeOf(KindSet, &elem, nil) }
 func DictOf(key, elem Type) Type { return typeOf(KindDict, &elem, &key) }
 
+// maxTupleItems is the most items of a tuple whose types are kept one by one.
+const maxTupleItems = 16
+
 // TupleOfItems returns the type of a tuple of as many items as there are
-// types, one for each.
+// types, one for each. Of a long tuple it says only what all items are.
 func TupleOfItems(items ...Type) Type {
 	var elem Type
 	for _, t := range items {
 		elem = Join(elem, t)
+	}
+	if len(items) > maxTupleItems {
+		return TupleOf(elem)
 	}
 	return Type{Kind: KindTuple, Elem: &elem, Items: append(make([]Type, 0, len(items)), items...)}.cut(maxTypeDepth)
 }
@@ -372,14 +413,17 @@ func equalTypes(t, u *Type) bool {
 
 // Join returns the type of a value that is a t on some paths and a u on the
 // others: the one type of both, a container of the join of the items (one by
-// one for two tuples of one known length), an Optional of a type and None,
-// and any object otherwise. KindNever, no value, adds nothing.
+// one for two tuples of one known length), an instance of the nearest class
+// that two classes derive from, an Optional of a type and None, and any object
+// otherwise. KindNever, no value, adds nothing.
 func Join(t, u Type) Type {
 	switch {
 	case t.Kind == KindNever:
 		return u
-	case u.Kind == KindNever, t.Equal(u):
+	case u.Kind == KindNever:
 		return t
+	case t.Equal(u):
+		return t.sameSite(u)
 	case t.Kind == KindNull || t.Kind == KindSelf || u.Kind == KindNull || u.Kind == KindSelf:
 		return Type{Kind: KindSelf}
 	case t.Kind == KindNone && u.Kind.IsData():
@@ -394,6 +438,10 @@ func Join(t, u Type) Type {
 			u = *u.Elem
 		}
 		return OptionalOf(Join(t, u))
+	case t.Kind == KindInstance && u.Kind == KindInstance:
+		if c := commonBase(t.class, u.class); c != nil {
+			return c.instance()
+		}
 	case t.Kind == u.Kind && t.Elem != nil && u.Elem != nil:
 		if t.Items != nil && u.Items != nil && len(t.Items) == len(u.Items) {
 			items := make([]Type, len(t.Items))
@@ -404,12 +452,31 @@ func Join(t, u Type) Type {
 		}
 		elem := Join(*t.Elem, *u.Elem)
 		if t.Key == nil || u.Key == nil {
-			return typeOf(t.Kind, &elem, nil)
+			return typeOf(t.Kind, &elem, nil).sameSite(t).sameSite(u)
 		}
 		key := Join(*t.Key, *u.Key)
-		return typeOf(t.Kind, &elem, &key)
+		return typeOf(t.Kind, &elem, &key).sameSite(t).sameSite(u)
 	}
 	return TypeObject
+}
+
+// sameSite returns t, which is equal to u or a join with it, with the site of
+// u where t has none.
+func (t Type) sameSite(u Type) Type {
+	if t.site == nil {
+		t.site = u.site
+	}
+	t.none = t.none && u.none
+	return t
+}
+
+// seen returns the type of the values of the type t that the program is seen
+// to have.
+func (t Type) seen() Type {
+	if t.none {
+		return TypeNone
+	}
+	return t
 }
 
 func (t Type) String() string {
@@ -613,6 +680,10 @@ const (
 	// call, and at the LoadGlobal only read the outcome; the same holds for
 	// StopMathAttr and StopCallee.
 	StopGlobal
+	// StopGlobalType (LoadGlobal or LoadAttr of a variable of a module of
+	// the program): the value is of another type than those that the code of
+	// the module stores (GlobalVar).
+	StopGlobalType
 	// StopMathAttr (LoadMethod): the module's type is not exactly
 	// ModuleType (a module's __class__ can be set to a subclass, whose
 	// descriptors take precedence over the module's dict), or its dict does
@@ -637,6 +708,10 @@ const (
 	// call has no argument has no default now, or one of another type than
 	// the parameter was compiled for. The interpreter makes the call.
 	StopDefault
+	// StopArgument (the same, before the call): an argument of which nothing
+	// is known is not of the type that the parameter was compiled for. The
+	// interpreter makes the call.
+	StopArgument
 	// StopCRecursion: an operation that the interpreter performs through a
 	// call that counts the C recursion (_Py_EnterRecursiveCallTstate) and
 	// raises RecursionError when too little of it is left. The C count of
@@ -792,15 +867,34 @@ const (
 	// that is no instance of the class that it was expected to be and gets
 	// its attributes in another way. Nothing has happened then.
 	StopAttr
+	// StopMethod (LoadMethod of a method of an instance or a class, the
+	// LoadGlobal of super().name, isinstance, and Call of a method that can be a
+	// function which does not take the arguments): the object is None, or its
+	// attribute of the name is not one of the compiled functions that the
+	// analysis found, or the code meets the function for the first time, or the
+	// class is not the one that its name holds.
+	StopMethod
+	// StopNew (Call of a class, before the call): the class does not make its
+	// objects in the plain way or has another __init__ than the compiled one,
+	// or the code meets this __init__ for the first time.
+	StopNew
 	// StopAttrType (LoadAttr): the value of the attribute is not of the type
 	// that the analysis found. The interpreter loads it again, which has no
 	// side effects.
 	StopAttrType
-	// StopStr (an operation of a str): the interpreter raises, since the
-	// result is too large, there is no memory for it, or an operand has a
-	// value that the operation does not take (a step of 0, a wrong format, no
-	// number in the str); or int makes an int past int64 of the str.
+	// StopStr (an operation of a str, a bytes or a bytearray): the interpreter
+	// raises, since the result is too large, there is no memory for it, or an
+	// operand has a value that the operation does not take (a step of 0, a
+	// wrong format, no number in the str); int makes an int past int64 of the
+	// str; or a bytearray changes its size while there may be a memoryview of it.
 	StopStr
+	// StopRaise (any instruction): the code comes to a path that leads to an
+	// exception and nowhere else, which the interpreter runs from there.
+	StopRaise
+	// StopCell (LoadDeref and DeleteDeref): the cell of the variable is empty,
+	// or what is in it is not of the type that the analysis found. The
+	// interpreter raises, or goes on with the other value.
+	StopCell
 	// The stops of frameless code (Function.Frameless), which has none of the
 	// kinds that depend on a frame or on a name (StopKind.framed).
 
@@ -813,6 +907,30 @@ const (
 	// call): the callee stopped. The interpreter finishes the callee, and then
 	// this function, from the result of the call.
 	StopCallLeft
+	// StopLoopPending (JumpBackward in frameless code): the eval breaker is
+	// set. The interpreter does the pending work and goes on with the loop, in
+	// the loop's own compiled form (Function.Loops) where it has one.
+	StopLoopPending
+	// StopKey (an operation of a dict or a set): the dict or the set does not
+	// have the key (KeyError), or it cannot be looked up without running
+	// Python code or raising, for what the key is or what the keys of the
+	// table are. The stop is before the instruction, of which nothing is done.
+	StopKey
+	// StopContainer (an operation of a list, tuple, dict, set or an iterator):
+	// the interpreter raises (an item that is not there, a dict that changed
+	// size during iteration), compares items of types that can have an __eq__
+	// or an __lt__ of their own, has no memory, or does more than the compiled
+	// code knows. The stop is before the instruction, of which nothing is
+	// done.
+	StopContainer
+	// StopOperand: an operand of which nothing is known, or that could be
+	// None, is not of a type that the compiled code knows there: no int that
+	// an int64 holds and no float where a number is expected, and in a
+	// comparison, a test of the truth, len, int and float none of the types
+	// whose operation runs no Python code; or the operation of the two numbers
+	// is one that the interpreter does (int64 overflow, a zero divisor, two
+	// NaNs). The stop is before the instruction, of which nothing is done.
+	StopOperand
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -834,10 +952,12 @@ var stopNames = [...]string{
 	StopLongRange:        "range beyond the int64 iterator",
 	StopWideDivide:       "int / int beyond 2**53",
 	StopGlobal:           "global changed",
+	StopGlobalType:       "global of another type",
 	StopMathAttr:         "math attribute changed",
 	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
 	StopDefault:          "default of another type",
+	StopArgument:         "argument of another type",
 	StopCRecursion:       "C recursion near the limit",
 	StopCallCache:        "call cache not the hit",
 	StopCallError:        "callee raised",
@@ -853,9 +973,17 @@ var stopNames = [...]string{
 	StopBuiltinError:     "builtin raises",
 	StopAttr:             "attribute for the interpreter",
 	StopAttrType:         "attribute of another type",
+	StopMethod:           "method for the interpreter",
+	StopNew:              "object made by the interpreter",
 	StopStr:              "str operation raises",
+	StopRaise:            "path that raises",
+	StopCell:             "cell empty or of another type",
 	StopCallRoom:         "recursion limit or pending work at a call",
 	StopCallLeft:         "callee stopped",
+	StopLoopPending:      "pending work at a back edge",
+	StopKey:              "key missing or not a plain one",
+	StopContainer:        "container operation of the interpreter",
+	StopOperand:          "operand of another type",
 }
 
 func (k StopKind) String() string {
@@ -877,7 +1005,7 @@ func (k StopKind) After() bool {
 }
 
 // framed reports whether only code with a frame has stops of the kind k.
-// Frameless code reads no name and has no inline cache (what enters it has
+// Frameless code looks no name up and has no inline cache (what enters it has
 // checked its closure and the room of the C recursion), does no pending work,
 // and calls nothing that could change a frame.
 func (k StopKind) framed() bool {
@@ -918,6 +1046,9 @@ const (
 	// CallMethod: a method of an instance of a class of the program, Call.Func,
 	// or one of its overrides, Call.Others: which one, the object says.
 	CallMethod
+	// CallTypeMethod: a method of a builtin type (Call.Name: the type and the
+	// method, as in list.append), of a value of exactly that type.
+	CallTypeMethod
 )
 
 func (k CallKind) String() string {
@@ -932,6 +1063,8 @@ func (k CallKind) String() string {
 		return "class"
 	case CallMethod:
 		return "method"
+	case CallTypeMethod:
+		return "method of a type"
 	}
 	return fmt.Sprintf("CallKind(%d)", k)
 }
@@ -970,6 +1103,15 @@ type Call struct {
 	// ref is the picker's internal resolution of the callee, kept until
 	// the typed forms are linked.
 	ref *funcRef
+}
+
+// explicit is the number of the arguments that the call instruction counts: all
+// but the object of a method call.
+func (c *Call) explicit() int {
+	if c.Self {
+		return len(c.Args) - 1
+	}
+	return len(c.Args)
 }
 
 // Callees returns the functions of the program that the call c can run.
@@ -1015,6 +1157,8 @@ const (
 	// top level of this module or by an import of it, the only binding of the
 	// name in this module.
 	GlobalClass
+	// GlobalVar: a variable, whose value the code tests where it reads it.
+	GlobalVar
 )
 
 func (k GlobalKind) String() string {
@@ -1029,6 +1173,8 @@ func (k GlobalKind) String() string {
 		return "builtin"
 	case GlobalClass:
 		return "class"
+	case GlobalVar:
+		return "variable"
 	}
 	return fmt.Sprintf("GlobalKind(%d)", k)
 }
@@ -1057,6 +1203,8 @@ type Global struct {
 	ref       *funcRef
 	moduleRef *moduleRef
 	attrRefs  map[string]*funcRef
+	// class is the key of the class (GlobalClass only).
+	class string
 }
 
 // ProgramModule is one source file of a program. A file reached under two
@@ -1135,7 +1283,7 @@ type Instr struct {
 	// form.)
 	Stops []StopKind
 	// Live are the temporaries live before the instruction (those a later
-	// instruction may read before writing them, bytecode.LiveInRegisters),
+	// instruction may read before writing them, bytecode.LiveInFrame),
 	// in increasing order: the temporaries that a stop at this instruction
 	// writes back. Each is Set in In.
 	Live []int32
@@ -1144,6 +1292,10 @@ type Instr struct {
 	// writes back with their Slots in In (the call writes only A); each is
 	// Set in In.
 	LiveAfter []int32
+	// LiveRaised (an instruction of a try statement) are the temporaries that
+	// the exception handler of the instruction reads, but for the exception:
+	// the iterators of the loops around the statement. They are among Live.
+	LiveRaised []int32
 	// Call is the target of a Call.
 	Call *Call
 	// Global is the resolution of the name of a LoadGlobal.
@@ -1188,6 +1340,9 @@ type Function struct {
 	// Callees are the references of the accepted functions it calls,
 	// sorted: qualnames for Pick, module:qualname in a Program.
 	Callees []string
+	// Loops are the headers (the first instructions) of the loops that are
+	// compiled on their own as well, for the interpreter to enter.
+	Loops []int
 	// Frameless says that the function is compiled without a frame of the
 	// interpreter (product.go).
 	Frameless bool
@@ -1206,8 +1361,11 @@ func (f *Function) Stops(pc int) []StopKind {
 			out = append(out, k)
 		}
 	}
-	if ti.Call != nil && ti.Call.Kind == CallFunc {
+	if len(ti.Call.Callees()) != 0 {
 		out = append(out, StopCallRoom, StopCallLeft)
+	}
+	if ti.Reachable && f.Code.Instrs[pc].Op == bytecode.OpJumpBackward {
+		out = append(out, StopLoopPending)
 	}
 	return out
 }

@@ -20,6 +20,15 @@ type picker struct {
 	users map[any][]*candidate
 	// running says that the types still grow.
 	running bool
+	// trial says that this fixed point is a trial (changeGuesses).
+	trial bool
+	// analyses counts those of defs.
+	analyses int
+	// wanted are the places of containers of which code reads an item before
+	// any code is seen to store one, and assumed those of which settleItems
+	// has said what they hold.
+	wanted  []place
+	assumed map[place]bool
 }
 
 // uses says that the analysis read the fact what, a pointer that names it:
@@ -57,33 +66,87 @@ func (p *picker) push(c *candidate) {
 // only grows, and what followed from the types before would stay. Each
 // candidate changes a few times at most (guessStep), so this ends.
 func analyzePickUnits(units []*pickUnit) {
-	classes := linkClasses(units)
+	analyzeLinked(units, linkClasses(units))
+}
+
+// analyzeLinked is analyzePickUnits for units whose classes are linked.
+func analyzeLinked(units []*pickUnit, classes *classTable) {
 	inferParams(units)
-	for {
-		fixedPoint(units, classes)
+	for work := 0; ; {
+		p := fixedPoint(units, classes)
 		judge(units)
-		if !changeGuesses(units) {
+		if work += p.analyses; work > maxAnalyses && !p.trial || !changeGuesses(units) {
 			return
 		}
 	}
 }
 
+// maxAnalyses is how many analyses of a def the guesses of a program may take
+// (some 0.4 ms each): with more, those that it has count. Only a program of
+// thousands of defs comes to it.
+const maxAnalyses = 100_000
+
 // fixedPoint runs the analyses of all the candidates until nothing changes
 // that they share.
-func fixedPoint(units []*pickUnit, classes *classTable) {
+func fixedPoint(units []*pickUnit, classes *classTable) *picker {
 	classes.reset()
-	p := &picker{units: units, users: map[any][]*candidate{}}
+	p := &picker{units: units, users: map[any][]*candidate{}, assumed: map[place]bool{}}
 	for _, unit := range units {
-		unit.mi.picker, unit.mi.vars = p, map[string]*variable{}
+		unit.mi.picker, unit.mi.vars, unit.mi.cells = p, map[string]*variable{}, map[cellKey]*cellVar{}
 		for _, c := range unit.cands {
-			c.ret, c.facts = Type{}, nil
+			c.ret, c.handled, c.retHandled, c.facts = Type{}, Type{}, false, nil
 			c.begin()
+			p.trial = p.trial || c.trial
 			p.push(c)
 		}
 	}
-	for p.run(); p.settle(true) || p.settleVariables() || p.unknownFields(classes) || p.settle(false); {
+	for p.run(); p.settle(true) || p.settleCells() || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleItems() || p.settleReturns(); {
 		p.run()
 	}
+	return p
+}
+
+// settleItems says of a container of which code waits to read an item, and into
+// which no code is seen to store one, that it holds any objects. It does so for
+// one at a time, since others may learn from it, and reports whether there is
+// any.
+func (p *picker) settleItems() bool {
+	for len(p.wanted) > 0 {
+		x := p.wanted[0]
+		p.wanted = p.wanted[1:]
+		t := x.holds()
+		if t.Kind == KindOptional {
+			t = *t.Elem
+		}
+		if p.assumed[x] || t.Elem == nil || t.Elem.Kind != KindNever {
+			continue
+		}
+		p.assumed[x] = true
+		var key Type
+		if t.Key != nil && t.Key.Kind == KindNever {
+			key = TypeObject
+		}
+		x.assume(p, containerOf(t.Kind, key, TypeObject))
+		return true
+	}
+	return false
+}
+
+// settleReturns gives the functions that return only after an exception that
+// they handle the type of what they return then. (A function can come to a
+// return without one by its control flow only: its calls never return.) It
+// reports whether there are any.
+func (p *picker) settleReturns() bool {
+	settled := false
+	for _, unit := range p.units {
+		for _, c := range unit.cands {
+			if c.ret.Kind == KindNever && c.handled.Kind != KindNever && !c.retHandled {
+				c.retHandled, settled = true, true
+				p.push(c)
+			}
+		}
+	}
+	return settled
 }
 
 // settleVariables gives the variables without a type that of any object: one
@@ -120,12 +183,16 @@ func (p *picker) run() {
 		}
 		a := newAnalysis(c.unit.mi, c)
 		a.run()
-		if t := Join(c.ret, a.ret); !t.Equal(c.ret) {
+		p.analyses++
+		c.handled = Join(c.handled, a.handled.bare())
+		if t := Join(c.ret, a.ret.bare()); !t.Equal(c.ret) {
 			c.ret = t
 			p.changed(c)
 		}
 		p.stores(a)
+		p.cellStores(a)
 		p.attrStores(a)
+		a.items.tell(p)
 	}
 }
 
@@ -135,6 +202,17 @@ type variable struct {
 	name string
 	typ  Type
 }
+
+func (v *variable) holds() Type { return v.typ }
+
+func (v *variable) learn(p *picker, t Type) {
+	if t := Join(v.typ, t).cut(maxTypeDepth); !t.Equal(v.typ) {
+		v.typ = t
+		p.changed(v)
+	}
+}
+
+func (v *variable) assume(p *picker, t Type) { v.learn(p, t) }
 
 // variable returns the global variable name of the module, or nil when none of
 // its code assigns one. What it says is a guess: any code can assign it.
@@ -169,7 +247,7 @@ func (p *picker) stores(a *analysis) {
 			return
 		}
 		v := a.mod.variable(a.co.Names[ins.B])
-		if t := Join(v.typ, dataType(in[ins.A].typ)); !t.Equal(v.typ) {
+		if t := Join(v.typ, dataType(in[ins.A].typ).seen().bare()); !t.Equal(v.typ) {
 			v.typ = t
 			p.changed(v)
 		}

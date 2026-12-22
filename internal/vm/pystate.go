@@ -498,6 +498,10 @@ type ThreadState struct {
 	// _PyEval_EvalFrameDefault with throwflag that it makes, which the
 	// error of a callee leads to, not a throw: it fires no PY_THROW event.
 	aotThrow bool
+	// aotRefused is set from the refusal of a call at its site by compiled
+	// code (aotCallSite) until the interpreter makes the call, so that it does
+	// not ask again on its way.
+	aotRefused bool
 
 	// libcCtype is the LC_CTYPE locale of the C library that this thread
 	// uses instead of the run's, while it decodes a string of another

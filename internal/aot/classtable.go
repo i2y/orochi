@@ -346,6 +346,23 @@ func (c *class) linearize(running map[*class]bool) []*class {
 	return mro
 }
 
+// commonBase returns the class of the program that a and b both are or derive
+// from, the nearest one in their orders of lookup, or nil.
+func commonBase(a, b *class) *class {
+	if a == nil || b == nil {
+		return nil
+	}
+	var base *class
+	least := 0
+	for i, c := range a.mro {
+		j := slices.Index(b.mro, c)
+		if j >= 0 && (base == nil || i+j < least || i+j == least && c.key < base.key) {
+			base, least = c, i+j
+		}
+	}
+	return base
+}
+
 // method returns the def that the attribute name of an instance of exactly
 // the class c is, as the class statements of the program say, or nil.
 func (c *class) method(name string) *defInfo {

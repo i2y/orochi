@@ -17,6 +17,10 @@ var (
 	aotFunc_forms_Svowels              aotrt.Func // forms.vowels
 	aotFunc_forms_Sdouble              aotrt.Func // forms.double
 	aotFunc_forms_Slargest             aotrt.Func // forms.largest
+	aotFunc_forms_SMoved_0____init____ aotrt.Func // forms.Moved.__init__
+	aotFunc_forms_SMoved_0norm         aotrt.Func // forms.Moved.norm
+	aotFunc_forms_Sfar                 aotrt.Func // forms.far
+	aotFunc_forms_Smoved               aotrt.Func // forms.moved
 )
 
 // The objects whose attributes the compiled code looks at, a site for each
@@ -37,6 +41,29 @@ var (
 		{Kind: aotrt.MemberStore, Name: "x"},
 		{Kind: aotrt.MemberLoad, Name: "y"},
 	}}
+	aotSite_forms_SMoved_0____init_____0 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberSuper, Name: "__init__", In: &aotFunc_forms_SMoved_0____init____, Funcs: []*aotrt.Func{&aotFunc_forms_SPoint_0____init____}},
+	}}
+	aotSite_forms_SMoved_0____init_____1 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberStore, Name: "by"},
+	}}
+	aotSite_forms_SMoved_0norm_0 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberSuper, Name: "norm", In: &aotFunc_forms_SMoved_0norm, Funcs: []*aotrt.Func{&aotFunc_forms_SPoint_0norm}},
+	}}
+	aotSite_forms_SMoved_0norm_1 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberLoad, Name: "by"},
+	}}
+	aotSite_forms_Sfar_0 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberIsInstance, Class: &aotG_5},
+	}}
+	aotSite_forms_Sfar_1 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberMethod, Name: "norm", Funcs: []*aotrt.Func{&aotFunc_forms_SPoint_0norm, &aotFunc_forms_SMoved_0norm}},
+	}}
+)
+
+// The classes that compiled code calls.
+var (
+	aotN_0 = aotrt.NewSite{Class: &aotG_5, Init: &aotFunc_forms_SMoved_0____init____, Values: 3}
 )
 
 // The names that frameless code depends on, and for each function that enters
@@ -45,9 +72,16 @@ var (
 	aotG_0 = aotrt.Global{Kind: aotrt.GlobalModule, Path: "forms.py", Name: "math"}
 	aotG_1 = aotrt.Global{Kind: aotrt.GlobalMath, Name: "sqrt", Math: aotrt.MathSqrt, Of: &aotG_0}
 	aotG_2 = aotrt.Global{Kind: aotrt.GlobalFunc, Path: "forms.py", Name: "fib", Func: &aotFunc_forms_Sfib}
+	aotG_3 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "super", Builtin: aotrt.BuiltinSuper}
+	aotG_4 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "isinstance", Builtin: aotrt.BuiltinIsinstance}
+	aotG_5 = aotrt.Global{Kind: aotrt.GlobalClass, Path: "forms.py", Name: "Moved"}
 
-	aotK_forms_SPoint_0norm = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_0, &aotG_1}}
-	aotK_forms_Sfib         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_2}}
+	aotK_forms_SPoint_0norm         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_0, &aotG_1}}
+	aotK_forms_Sfib                 = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_2}}
+	aotK_forms_SMoved_0____init____ = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_3}}
+	aotK_forms_SMoved_0norm         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_3}}
+	aotK_forms_Sfar                 = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_4, &aotG_5}}
+	aotK_forms_Smoved               = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_5}}
 )
 
 func init() {
@@ -66,6 +100,7 @@ func init() {
 		Firstlineno: 11,
 		Hash:        [32]byte{0xa1, 0x48, 0x0e, 0x1e, 0x55, 0x0f, 0x82, 0xee, 0x7c, 0x15, 0x42, 0xc6, 0x70, 0xe7, 0x4f, 0xb6, 0xcb, 0x9d, 0xec, 0x6f, 0x14, 0xb9, 0xe3, 0x99, 0xa0, 0x45, 0xd3, 0xe2, 0x9a, 0xc4, 0xd7, 0xfb},
 		Args:        []aotrt.Arg{aotrt.ArgAny},
+		Closure:     &aotK_forms_SPoint_0norm,
 		Entry:       aotEntry_forms_SPoint_0norm,
 	}
 	aotrt.Register(&aotFunc_forms_SPoint_0norm)
@@ -93,6 +128,7 @@ func init() {
 		Firstlineno: 29,
 		Hash:        [32]byte{0x7c, 0xff, 0xab, 0xdd, 0xb0, 0x62, 0x99, 0x89, 0xcd, 0x18, 0xb9, 0x20, 0x94, 0xbe, 0x2d, 0xc8, 0x6b, 0xd6, 0x24, 0x21, 0xe3, 0x91, 0xe1, 0x47, 0xf8, 0xb9, 0xbd, 0xa9, 0x13, 0x38, 0x82, 0xf7},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
+		Closure:     &aotK_forms_Sfib,
 		Entry:       aotEntry_forms_Sfib,
 	}
 	aotrt.Register(&aotFunc_forms_Sfib)
@@ -132,12 +168,63 @@ func init() {
 		Entry:       aotEntry_forms_Slargest,
 	}
 	aotrt.Register(&aotFunc_forms_Slargest)
+	aotFunc_forms_SMoved_0____init____ = aotrt.Func{
+		Path:        "forms.py",
+		Qualname:    "Moved.__init__",
+		Firstlineno: 67,
+		Hash:        [32]byte{0xdb, 0xc2, 0x6d, 0x53, 0xd7, 0x6d, 0x2c, 0x59, 0x99, 0x39, 0x20, 0xc2, 0x54, 0xe1, 0x98, 0x24, 0x2d, 0x72, 0x44, 0xeb, 0x9b, 0x69, 0xe9, 0xe4, 0x17, 0x3a, 0x85, 0xa4, 0x8b, 0xd8, 0xd7, 0x9e},
+		Args:        []aotrt.Arg{aotrt.ArgAny, aotrt.ArgFloat, aotrt.ArgFloat, aotrt.ArgFloat},
+		Closure:     &aotK_forms_SMoved_0____init____,
+		Entry:       aotEntry_forms_SMoved_0____init____,
+	}
+	aotrt.Register(&aotFunc_forms_SMoved_0____init____)
+	aotFunc_forms_SMoved_0norm = aotrt.Func{
+		Path:        "forms.py",
+		Qualname:    "Moved.norm",
+		Firstlineno: 71,
+		Hash:        [32]byte{0xa2, 0xfa, 0xcd, 0xa0, 0x46, 0x4e, 0x37, 0x97, 0x6d, 0x18, 0xdd, 0xd4, 0xee, 0x12, 0xb3, 0x7e, 0x7e, 0x13, 0x78, 0x89, 0xd3, 0x1c, 0xdb, 0x0b, 0x3a, 0x6a, 0x17, 0x8d, 0xae, 0x5e, 0xf2, 0x73},
+		Args:        []aotrt.Arg{aotrt.ArgAny},
+		Closure:     &aotK_forms_SMoved_0norm,
+		Entry:       aotEntry_forms_SMoved_0norm,
+	}
+	aotrt.Register(&aotFunc_forms_SMoved_0norm)
+	aotFunc_forms_Sfar = aotrt.Func{
+		Path:        "forms.py",
+		Qualname:    "far",
+		Firstlineno: 75,
+		Hash:        [32]byte{0x45, 0x13, 0xa2, 0x72, 0xe3, 0xe9, 0x43, 0xce, 0x7c, 0xa8, 0x22, 0x90, 0xdb, 0x38, 0xc1, 0x00, 0xa1, 0xe6, 0xc2, 0x77, 0x97, 0x5d, 0x84, 0xa7, 0x17, 0xf2, 0xe6, 0xac, 0xf0, 0x9a, 0xc3, 0xb4},
+		Args:        []aotrt.Arg{aotrt.ArgAny, aotrt.ArgFloat},
+		Closure:     &aotK_forms_Sfar,
+		Entry:       aotEntry_forms_Sfar,
+	}
+	aotrt.Register(&aotFunc_forms_Sfar)
+	aotFunc_forms_Smoved = aotrt.Func{
+		Path:        "forms.py",
+		Qualname:    "moved",
+		Firstlineno: 79,
+		Hash:        [32]byte{0x65, 0xf2, 0x22, 0x71, 0xd7, 0xb7, 0x71, 0x5f, 0xe3, 0x06, 0x50, 0x74, 0xde, 0x9e, 0x6c, 0x63, 0x4d, 0x82, 0x4a, 0x98, 0x67, 0xf3, 0x6a, 0xbc, 0xa0, 0x54, 0x8f, 0x29, 0xe3, 0xac, 0x57, 0x8d},
+		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
+		Closure:     &aotK_forms_Smoved,
+		Entry:       aotEntry_forms_Smoved,
+	}
+	aotrt.Register(&aotFunc_forms_Smoved)
 	aotrt.RegisterClosure(&aotK_forms_SPoint_0norm)
 	aotrt.RegisterClosure(&aotK_forms_Sfib)
+	aotrt.RegisterClosure(&aotK_forms_SMoved_0____init____)
+	aotrt.RegisterClosure(&aotK_forms_SMoved_0norm)
+	aotrt.RegisterClosure(&aotK_forms_Sfar)
+	aotrt.RegisterClosure(&aotK_forms_Smoved)
 	aotrt.RegisterSite(&aotSite_forms_SPoint_0____init_____0)
 	aotrt.RegisterSite(&aotSite_forms_SPoint_0____init_____1)
 	aotrt.RegisterSite(&aotSite_forms_SPoint_0norm_0)
 	aotrt.RegisterSite(&aotSite_forms_Smove_0)
+	aotrt.RegisterSite(&aotSite_forms_SMoved_0____init_____0)
+	aotrt.RegisterSite(&aotSite_forms_SMoved_0____init_____1)
+	aotrt.RegisterSite(&aotSite_forms_SMoved_0norm_0)
+	aotrt.RegisterSite(&aotSite_forms_SMoved_0norm_1)
+	aotrt.RegisterSite(&aotSite_forms_Sfar_0)
+	aotrt.RegisterSite(&aotSite_forms_Sfar_1)
+	aotrt.RegisterNew(&aotN_0)
 }
 
 // forms.Point.__init__ (forms.py, line 7): (self: Point, x: float, y: float) -> None
@@ -590,7 +677,7 @@ func aotFast_forms_Smean(ts *aotrt.Thread, room int, l0_a float64, l1_b float64,
 	if l2_n == 0 {
 		goto s2
 	}
-	xf = t3f / float64(l2_n)
+	xf = float64(t3f / float64(l2_n))
 	if xf != xf {
 		goto s2
 	}
@@ -1096,6 +1183,8 @@ func aotBody_forms_Sdouble(ts *aotrt.Thread, fn *aotrt.Function, l0_xs aotrt.Val
 		t6v    aotrt.Value
 		ok     bool
 		v      aotrt.Value
+		x0i    int64
+		x0v    aotrt.Value
 		xi     int64
 	)
 	if aotrt.Breaker(ts) {
@@ -1156,15 +1245,15 @@ L9:
 	t2ln--
 	l1_i = t3i
 	l1_iok = true
-	v, ok = aotrt.ListItem(l0_xs, l1_i)
+	x0v, ok = aotrt.ListItem(l0_xs, l1_i)
 	if !ok {
 		goto s11
 	}
-	xi, ok = aotrt.AsInt(v)
+	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s11
 	}
-	t3i = xi
+	t3i = x0i
 	t4i = 2
 	xi, ok = aotrt.MulInt(t3i, t4i)
 	if !ok {
@@ -1172,8 +1261,7 @@ L9:
 	}
 	t3i = xi
 	t4v = l0_xs
-	ok = aotrt.ListSetItem(t4v, l1_i, aotrt.Int(t3i))
-	if !ok {
+	if !aotrt.ListSetItem(t4v, l1_i, aotrt.Int(t3i)) {
 		goto s15
 	}
 	if aotrt.Breaker(ts) {
@@ -1330,38 +1418,38 @@ func aotBody_forms_Slargest(ts *aotrt.Thread, fn *aotrt.Function, l0_xs aotrt.Va
 		t4b     bool
 		t4i     int64
 		ok      bool
-		v       aotrt.Value
-		xi      int64
+		x0i     int64
+		x0v     aotrt.Value
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
 q0:
 	t3i = 0
-	v, ok = aotrt.ListItem(l0_xs, t3i)
+	x0v, ok = aotrt.ListItem(l0_xs, t3i)
 	if !ok {
 		goto s2
 	}
-	xi, ok = aotrt.AsInt(v)
+	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s2
 	}
-	t3i = xi
+	t3i = x0i
 	l1_best = t3i
 	t3v = l0_xs
 	t3sq, t3ix = t3v, 0
 L6:
-	v, ok = aotrt.ListNext(t3sq, t3ix)
+	x0v, ok = aotrt.ListNext(t3sq, t3ix)
 	if !ok {
 		t3ix = -1
 		goto L13
 	}
-	xi, ok = aotrt.AsInt(v)
+	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s6
 	}
 	t3ix++
-	t4i = xi
+	t4i = x0i
 	l2_x = t4i
 	l2_xok = true
 	t4b = l2_x > l1_best
@@ -1447,4 +1535,439 @@ s6:
 	}
 	aotrt.SetListIter(f, 3, t3sq, t3ix)
 	return aotrt.Continue(ts, f, 6)
+}
+
+// forms.Moved.__init__ (forms.py, line 67): (self: Moved, x: float, y: float, by: float) -> None
+//
+//	  0 Nop A=0 B=0 C=0
+//	  1 LoadGlobal A=5 B=0 C=0
+//	  2 LoadDeref A=6 B=4 C=0
+//	  3 Move A=7 B=0 C=0
+//	  4 LoadSuperAttr A=5 B=5 C=1
+//	  5 Move A=7 B=1 C=0
+//	  6 Move A=8 B=2 C=0
+//	  7 Call A=5 B=5 C=2
+//	  8 StoreAttr A=0 B=2 C=3
+//	  9 LoadNone A=5 B=0 C=0
+//	 10 Return A=5 B=0 C=0
+
+func aotEntry_forms_SMoved_0____init____(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
+	a0 := args[0]
+	a1, _ := aotrt.AsFloat(args[1])
+	a2, _ := aotrt.AsFloat(args[2])
+	a3, _ := aotrt.AsFloat(args[3])
+	if aotrt.Breaker(ts) || !aotrt.CheckMethod(ts, fn, &aotK_forms_SMoved_0____init____, &aotFunc_forms_SMoved_0____init____) {
+		return aotrt.Refused()
+	}
+	if aotFast_forms_SMoved_0____init____(ts, aotrt.Room(ts)-1, a0, a1, a2, a3) != aotrt.Returned {
+		return aotrt.Materialize(ts, fn)
+	}
+	return aotrt.None()
+}
+
+func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotrt.Value, l1_x float64, l2_y float64, l3_by float64) aotrt.Status {
+	var (
+		t6v   aotrt.Value
+		t7f   float64
+		t7v   aotrt.Value
+		t8f   float64
+		st    aotrt.Status
+		views []aotrt.View
+		vs1   []aotrt.Value
+		vw0   *aotrt.View
+		vw1   *aotrt.View
+		x0v   aotrt.Value
+	)
+	views = ts.AOTViews()
+	t7v = l0_self
+	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____0, t7v); vw0 == nil {
+		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____0, t7v)
+	}
+	if vw0.Super(0) != 0 {
+		goto s1
+	}
+	t6v = t7v
+	t7f = l1_x
+	t8f = l2_y
+	if !aotrt.MayCall(ts, room) {
+		goto s7
+	}
+	st = aotFast_forms_SPoint_0____init____(ts, room-1, t6v, t7f, t8f)
+	if st != aotrt.Returned {
+		goto c7
+	}
+	if vw1 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____1, l0_self); vw1 == nil {
+		vw1 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____1, l0_self)
+	}
+	vs1 = vw1.Values(l0_self)
+	x0v = aotrt.Float(l3_by)
+	if !vw1.Store(vs1, 0, x0v) {
+		if !aotrt.StoreMember(ts, &aotSite_forms_SMoved_0____init_____1, vw1, 0, l0_self, x0v) {
+			goto s8
+		}
+	}
+	return aotrt.Returned
+c7:
+	{
+		rec := aotrt.AtCall(ts, &aotFunc_forms_SMoved_0____init____, 7)
+		rec.Value(0, l0_self)
+		rec.Float(1, l1_x)
+		rec.Float(2, l2_y)
+		rec.Float(3, l3_by)
+	}
+	return aotrt.Deopt
+s1:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 1)
+		rec.Value(0, l0_self)
+		rec.Float(1, l1_x)
+		rec.Float(2, l2_y)
+		rec.Float(3, l3_by)
+	}
+	return aotrt.Deopt
+s7:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 7)
+		rec.Value(0, l0_self)
+		rec.Float(1, l1_x)
+		rec.Float(2, l2_y)
+		rec.Float(3, l3_by)
+		rec.Value(5, aotrt.MethodValue(ts, &aotFunc_forms_SPoint_0____init____))
+		rec.Value(6, t6v)
+		rec.Float(7, t7f)
+		rec.Float(8, t8f)
+	}
+	return aotrt.Deopt
+s8:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 8)
+		rec.Value(0, l0_self)
+		rec.Float(1, l1_x)
+		rec.Float(2, l2_y)
+		rec.Float(3, l3_by)
+	}
+	return aotrt.Deopt
+}
+
+// forms.Moved.norm (forms.py, line 71): (self: Moved) -> float
+//
+//	  0 Nop A=0 B=0 C=0
+//	  1 LoadGlobal A=2 B=0 C=0
+//	  2 LoadDeref A=3 B=1 C=0
+//	  3 Move A=4 B=0 C=0
+//	  4 LoadSuperAttr A=2 B=2 C=1
+//	  5 Call A=2 B=2 C=0
+//	  6 LoadAttr A=3 B=0 C=2
+//	  7 Add A=2 B=2 C=3
+//	  8 Return A=2 B=0 C=0
+
+func aotEntry_forms_SMoved_0norm(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
+	a0 := args[0]
+	if aotrt.Breaker(ts) || !aotrt.CheckMethod(ts, fn, &aotK_forms_SMoved_0norm, &aotFunc_forms_SMoved_0norm) {
+		return aotrt.Refused()
+	}
+	r, st := aotFast_forms_SMoved_0norm(ts, aotrt.Room(ts)-1, a0)
+	if st != aotrt.Returned {
+		return aotrt.Materialize(ts, fn)
+	}
+	return aotrt.Float(r)
+}
+
+func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value) (float64, aotrt.Status) {
+	var (
+		t2f   float64
+		t3f   float64
+		t3v   aotrt.Value
+		t4v   aotrt.Value
+		ok    bool
+		st    aotrt.Status
+		views []aotrt.View
+		vs1   []aotrt.Value
+		vw0   *aotrt.View
+		vw1   *aotrt.View
+		x0f   float64
+		x0v   aotrt.Value
+		xf    float64
+	)
+	views = ts.AOTViews()
+	t4v = l0_self
+	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_0, t4v); vw0 == nil {
+		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_0, t4v)
+	}
+	if vw0.Super(0) != 0 {
+		goto s1
+	}
+	t3v = t4v
+	if !aotrt.MayCall(ts, room) {
+		goto s5
+	}
+	xf, st = aotFast_forms_SPoint_0norm(ts, room-1, t3v)
+	if st != aotrt.Returned {
+		goto c5
+	}
+	t2f = xf
+	if vw1 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_1, l0_self); vw1 == nil {
+		vw1 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_1, l0_self)
+	}
+	vs1 = vw1.Values(l0_self)
+	if x0v = vw1.Load(vs1, 0); x0v.IsNULL() {
+		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_SMoved_0norm_1, vw1, 0, l0_self)
+		if !ok {
+			goto s6
+		}
+	}
+	x0f, ok = aotrt.AsFloat(x0v)
+	if !ok {
+		goto s6
+	}
+	t3f = x0f
+	xf = t2f + t3f
+	if xf != xf && t2f != t2f && t3f != t3f {
+		goto s7
+	}
+	t2f = xf
+	return t2f, aotrt.Returned
+c5:
+	{
+		rec := aotrt.AtCall(ts, &aotFunc_forms_SMoved_0norm, 5)
+		rec.Value(0, l0_self)
+	}
+	return 0, aotrt.Deopt
+s1:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 1)
+		rec.Value(0, l0_self)
+	}
+	return 0, aotrt.Deopt
+s5:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 5)
+		rec.Value(0, l0_self)
+		rec.Value(2, aotrt.MethodValue(ts, &aotFunc_forms_SPoint_0norm))
+		rec.Value(3, t3v)
+	}
+	return 0, aotrt.Deopt
+s6:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 6)
+		rec.Value(0, l0_self)
+		rec.Float(2, t2f)
+	}
+	return 0, aotrt.Deopt
+s7:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 7)
+		rec.Value(0, l0_self)
+		rec.Float(2, t2f)
+		rec.Float(3, t3f)
+	}
+	return 0, aotrt.Deopt
+}
+
+// forms.far (forms.py, line 75): (p: Point, limit: float) -> bool
+//
+//	  0 Nop A=0 B=0 C=0
+//	  1 LoadGlobal A=2 B=0 C=0
+//	  2 LoadNull A=3 B=0 C=0
+//	  3 Move A=4 B=0 C=0
+//	  4 LoadGlobal A=5 B=1 C=0
+//	  5 Call A=2 B=2 C=2
+//	  6 JumpIfFalse A=2 B=10 C=0
+//	  7 LoadMethod A=2 B=0 C=2
+//	  8 Call A=2 B=2 C=0
+//	  9 Gt A=2 B=2 C=1
+//	 10 Return A=2 B=0 C=0
+
+func aotEntry_forms_Sfar(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
+	a0 := args[0]
+	a1, _ := aotrt.AsFloat(args[1])
+	if aotrt.Breaker(ts) || !aotrt.Check(ts, fn, &aotK_forms_Sfar) || !aotrt.StrRoom(ts) {
+		return aotrt.Refused()
+	}
+	r, st := aotFast_forms_Sfar(ts, aotrt.Room(ts)-1, a0, a1)
+	if st != aotrt.Returned {
+		return aotrt.Materialize(ts, fn)
+	}
+	return aotrt.Bool(r)
+}
+
+func aotFast_forms_Sfar(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_limit float64) (bool, aotrt.Status) {
+	var (
+		t2b   bool
+		t2f   float64
+		t2m   uint16
+		t3v   aotrt.Value
+		t4v   aotrt.Value
+		st    aotrt.Status
+		views []aotrt.View
+		vw0   *aotrt.View
+		vw1   *aotrt.View
+		xf    float64
+	)
+	views = ts.AOTViews()
+	t4v = l0_p
+	if vw0 = aotrt.ViewHit(views, &aotSite_forms_Sfar_0, t4v); vw0 == nil {
+		vw0 = aotrt.FindView(ts, &aotSite_forms_Sfar_0, t4v)
+	}
+	if vw0.Which(0) > 1 {
+		goto s5
+	}
+	t2b = vw0.Which(0) == 1
+	if !(t2b) {
+		goto L10
+	}
+	if vw1 = aotrt.ViewHit(views, &aotSite_forms_Sfar_1, l0_p); vw1 == nil {
+		vw1 = aotrt.FindView(ts, &aotSite_forms_Sfar_1, l0_p)
+	}
+	t2m = vw1.Which(0)
+	if t2m >= 2 {
+		goto s7
+	}
+	t3v = l0_p
+	if t2m == 0 {
+		goto i8a
+	}
+	goto i8b
+i8a:
+	if !aotrt.MayCall(ts, room) {
+		goto s8
+	}
+	xf, st = aotFast_forms_SPoint_0norm(ts, room-1, t3v)
+	if st != aotrt.Returned {
+		goto c8a
+	}
+	t2f = xf
+	goto e8
+i8b:
+	if !aotrt.MayCall(ts, room) {
+		goto s8
+	}
+	xf, st = aotFast_forms_SMoved_0norm(ts, room-1, t3v)
+	if st != aotrt.Returned {
+		goto c8b
+	}
+	t2f = xf
+e8:
+	t2b = t2f > l1_limit
+L10:
+	return t2b, aotrt.Returned
+c8a:
+	{
+		rec := aotrt.AtCall(ts, &aotFunc_forms_Sfar, 8)
+		rec.Value(0, l0_p)
+		rec.Float(1, l1_limit)
+	}
+	return false, aotrt.Deopt
+c8b:
+	{
+		rec := aotrt.AtCall(ts, &aotFunc_forms_Sfar, 8)
+		rec.Value(0, l0_p)
+		rec.Float(1, l1_limit)
+	}
+	return false, aotrt.Deopt
+s5:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 5)
+		rec.Value(0, l0_p)
+		rec.Float(1, l1_limit)
+		rec.Value(2, aotrt.GlobalValue(ts, &aotG_4))
+		rec.Value(4, t4v)
+		rec.Value(5, aotrt.GlobalValue(ts, &aotG_5))
+	}
+	return false, aotrt.Deopt
+s7:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 7)
+		rec.Value(0, l0_p)
+		rec.Float(1, l1_limit)
+	}
+	return false, aotrt.Deopt
+s8:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 8)
+		rec.Value(0, l0_p)
+		rec.Float(1, l1_limit)
+		rec.Value(2, aotrt.MethodValue(ts, []*aotrt.Func{&aotFunc_forms_SPoint_0norm, &aotFunc_forms_SMoved_0norm}[t2m]))
+		rec.Value(3, t3v)
+	}
+	return false, aotrt.Deopt
+}
+
+// forms.moved (forms.py, line 79): (x: float, y: float) -> Moved
+//
+//	  0 Nop A=0 B=0 C=0
+//	  1 LoadGlobal A=2 B=0 C=0
+//	  2 LoadNull A=3 B=0 C=0
+//	  3 Move A=4 B=0 C=0
+//	  4 Move A=5 B=1 C=0
+//	  5 Call A=2 B=2 C=2
+//	  6 Return A=2 B=0 C=0
+
+func aotEntry_forms_Smoved(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
+	a0, _ := aotrt.AsFloat(args[0])
+	a1, _ := aotrt.AsFloat(args[1])
+	if aotrt.Breaker(ts) || !aotrt.Check(ts, fn, &aotK_forms_Smoved) {
+		return aotrt.Refused()
+	}
+	r, st := aotFast_forms_Smoved(ts, aotrt.Room(ts)-1, a0, a1)
+	if st != aotrt.Returned {
+		return aotrt.Materialize(ts, fn)
+	}
+	return r
+}
+
+func aotFast_forms_Smoved(ts *aotrt.Thread, room int, l0_x float64, l1_y float64) (aotrt.Value, aotrt.Status) {
+	var (
+		t2v    aotrt.Value
+		t4f    float64
+		t5f    float64
+		callee *aotrt.Function
+		ok     bool
+		st     aotrt.Status
+		x0f    float64
+		x0v    aotrt.Value
+		xl     aotrt.Value
+	)
+	t4f = l0_x
+	t5f = l1_y
+	callee = aotrt.NewInit(ts, &aotN_0)
+	if callee == nil {
+		goto s5
+	}
+	if !aotrt.MayCall(ts, room) {
+		goto s5
+	}
+	x0f, ok = aotrt.AsFloat(aotrt.Default(callee, 3))
+	if !ok {
+		goto s5
+	}
+	x0v = aotrt.New(ts, &aotN_0)
+	if x0v.IsNULL() {
+		goto s5
+	}
+	st = aotFast_forms_SMoved_0____init____(ts, room-1, x0v, t4f, t5f, x0f)
+	xl = x0v
+	if st != aotrt.Returned {
+		goto c5
+	}
+	t2v = xl
+	return t2v, aotrt.Returned
+c5:
+	{
+		rec := aotrt.AtCall(ts, &aotFunc_forms_Smoved, 5)
+		rec.Init(x0v)
+		rec.Float(0, l0_x)
+		rec.Float(1, l1_y)
+	}
+	return aotrt.Value{}, aotrt.Deopt
+s5:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Smoved, 5)
+		rec.Float(0, l0_x)
+		rec.Float(1, l1_y)
+		rec.Value(2, aotrt.GlobalValue(ts, &aotG_5))
+		rec.Float(4, t4f)
+		rec.Float(5, t5f)
+	}
+	return aotrt.Value{}, aotrt.Deopt
 }

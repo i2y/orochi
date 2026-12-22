@@ -19,6 +19,14 @@ func aotCanEnter(co *PyCodeObject, nargs int) bool {
 		nargs == aotNumParams(co)
 }
 
+// aotPlainCall reports whether a call of a function of co with positional
+// arguments and no others is one of compiled code with an argument for each
+// parameter: that of a coSimpleCall, or of a closure.
+func aotPlainCall(co *PyCodeObject, positional int) bool {
+	return aotHasEntry(co) && positional == co.coArgcount && co.coKwonlyargcount == 0 &&
+		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS) == 0
+}
+
 // aotNumParams is the number of the parameters of co, *args and **kwargs
 // included.
 func aotNumParams(co *PyCodeObject) int {
@@ -39,6 +47,9 @@ func aotEnterBound(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *PyFu
 	if AOTNoEntry(ts) {
 		return NULL, false
 	}
+	if kwnames == nil && aotPlainCall(fn.funcCode, len(args)) {
+		return aotEnterGeneric(ts, frame, pc, fn, args)
+	}
 	n := aotNumParams(fn.funcCode)
 	bound := aotArgs(ts, n)
 	if aotBindArgs(ts, fn, args, kwnames, bound) {
@@ -53,11 +64,15 @@ func aotVectorcallBound(ts *ThreadState, fn *PyFunctionObject, args []Value, kwn
 	if AOTNoEntry(ts) {
 		return NULL, false
 	}
-	f := fn.funcCode.coAOT
 	bound := aotArgs(ts, aotNumParams(fn.funcCode))
-	if aotBindArgs(ts, fn, args, kwnames, bound) && aotEntryGuards(ts, f, bound) {
-		res = f.Entry(ts, fn, bound)
-		ok = !aotIsRefused(res)
+	if aotBindArgs(ts, fn, args, kwnames, bound) {
+		if aotEntryGuards(ts, fn.funcCode.coAOT, bound) {
+			res = aotEnter(ts, fn, bound)
+			ok = !aotIsRefused(res)
+		}
+		if !ok {
+			aotNoteRefused(ts, fn.funcCode)
+		}
 	}
 	clear(bound)
 	return res, ok

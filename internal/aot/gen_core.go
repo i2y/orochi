@@ -12,14 +12,9 @@ import (
 )
 
 // This file has the emitters of rules_core.go: the operations on numbers,
-// lists and tuples, and the calls.
+// iteration, and the calls.
 
 func emitNop(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error { return nil }
-
-func emitMove(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	fg.move(pc, int(in.A), int(in.B))
-	return nil
-}
 
 func emitConst(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	c, ok := loadedConst(fg.co, in)
@@ -51,7 +46,7 @@ func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	switch g := ti.Global; {
 	case g == nil:
 		return fmt.Errorf("a global with no resolution")
-	case g.Kind != GlobalFunc && g.Kind != GlobalMath && g.Kind != GlobalModule && g.Kind != GlobalBuiltin:
+	case g.Kind != GlobalFunc && g.Kind != GlobalMath && g.Kind != GlobalModule && g.Kind != GlobalBuiltin && g.Kind != GlobalClass:
 		return fmt.Errorf("the global %s of kind %s", g.Name, g.Kind)
 	case g.Kind == GlobalModule && (g.Module == nil || ti.Result.Kind != KindModule):
 		return fmt.Errorf("the global %s of a module with no module", g.Name)
@@ -91,11 +86,13 @@ func emitLoadMethod(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func emitNot(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	B := int(in.B)
 	var e string
-	switch fg.kind(pc, B) {
-	case KindNone:
+	switch k := fg.kind(pc, B); {
+	case k == KindNone:
 		e = "true"
-	case KindBool:
+	case k == KindBool:
 		e = "!" + fg.data(pc, B)
+	case isSized(k):
+		e = fg.lenOf(pc, B) + " == 0"
 	default:
 		e = fg.data(pc, B) + " == 0"
 	}
@@ -142,7 +139,9 @@ func emitJump(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func emitJumpBackward(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	if !fg.framed() {
-		return fmt.Errorf("a loop in code without a frame")
+		fg.stopIf(StopLoopPending, "aotrt.Breaker(ts)", pc)
+		fg.line("%s", fg.goTo(pc, int(in.A)))
+		return nil
 	}
 	// The check of the eval breaker of JumpBackward, whose pending
 	// work the compiled code does, then jumps. There is no step budget
@@ -183,16 +182,28 @@ func emitJumpIfNone(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	k := fg.kind(pc, A)
 	switch {
 	case B == pc+1:
+	case k.IsAny() && in.Op == bytecode.OpJumpIfNone:
+		fg.line("if aotrt.IsNone(%s) {\n%s\n}", fg.box(pc, A), fg.goTo(pc, B))
+		fg.narrow(pc, info.NextIs)
 	case k.IsAny():
-		cond := "aotrt.IsNone(" + fg.box(pc, A) + ")"
-		if in.Op == bytecode.OpJumpIfNotNone {
-			cond = "!" + cond
-		}
-		fg.line("if %s {\n%s\n}", cond, fg.goTo(pc, B))
+		fg.line("if !aotrt.IsNone(%s) {", fg.box(pc, A))
+		fg.narrow(pc, info.TakenIs)
+		fg.line("%s\n}", fg.goTo(pc, B))
 	case (k == KindNone) == (in.Op == bytecode.OpJumpIfNone):
 		fg.line("%s", fg.goTo(pc, B))
 	}
 	return nil
+}
+
+// narrow tests that the objects in the registers of is have the types there,
+// which the instruction pc expects them to have where the code goes on, and
+// holds them as these types are held.
+func (fg *funcGen) narrow(pc int, is []regType) {
+	for _, w := range is {
+		if r := int(w.Reg); fg.kind(pc, r).IsAny() && !w.Type.Kind.IsAny() && w.Type.Kind != KindNone {
+			fg.assign(r, w.Type.Kind, fg.unbox(StopOperand, pc, w.Type, fg.box(pc, r)))
+		}
+	}
 }
 
 func emitGetIter(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
@@ -225,41 +236,6 @@ func emitForIter(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	return nil
 }
 
-func emitGetItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	A, B, C := int(in.A), int(in.B), int(in.C)
-	k := fg.kind(pc, B)
-	elem := fg.slot(pc, B).Type.Elem.Kind
-	fg.line("%s, %s = aotrt.%sItem(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), fg.regVar(B, k), fg.data(pc, C))
-	fg.stopIf(StopIndex, "!ok", pc)
-	fg.assign(A, elem, fg.asItem(pc, elem, "v", itemScratch(elem)))
-	return nil
-}
-
-func emitStoreItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	A, B, C := int(in.A), int(in.B), int(in.C)
-	fg.line("%s = aotrt.ListSetItem(%s, %s, %s)", fg.scratch("ok"), fg.regVar(A, KindList), fg.data(pc, B), fg.box(pc, C))
-	fg.stopIf(StopIndex, "!ok", pc)
-	return nil
-}
-
-func emitUnpack(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	fg.unpack(pc, int(in.A), int(in.B), int(in.C))
-	return nil
-}
-
-func emitBuild(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	items := make([]string, in.C)
-	for i := range items {
-		items[i] = fg.box(pc, int(in.B)+i)
-	}
-	name := "BuildTuple"
-	if in.Op == bytecode.OpBuildList {
-		name = "BuildList"
-	}
-	fg.assign(int(in.A), fg.fn.Instrs[pc].Result.Kind, fmt.Sprintf("aotrt.%s(%s)", name, strings.Join(items, ", ")))
-	return nil
-}
-
 func emitReturn(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	fg.ret(pc, int(in.A))
 	return nil
@@ -274,30 +250,13 @@ func emitReturn(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 // iterator is exhausted (index -1), as the interpreter's step leaves it.
 func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
 	seq, index := fg.iterVars(B, k)
-	elem := fg.slot(pc, B).Type.Elem.Kind
-	fg.line("%s, %s = aotrt.%sNext(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), seq, index)
+	t := fg.fn.Instrs[pc].Result
+	v := fg.temp("aotrt.Value")
+	fg.line("%s, %s = aotrt.%sNext(%s, %s)", v, fg.scratch("ok"), seqName(k), seq, index)
 	fg.line("if !ok {\n%s = -1\n%s\n}", index, fg.goTo(pc, C))
-	x := fg.asItem(pc, elem, "v", itemScratch(elem))
+	x := fg.unbox(StopItemType, pc, t, v)
 	fg.line("%s++", index)
-	fg.assign(A, elem, x)
-}
-
-// unpack writes the UnpackSequence A..A+C-1 = the items of B, a list or a
-// tuple: the test of the length (StopUnpackLength) and of each item
-// (StopItemType), all before the targets are written, since B may be one of
-// them and the stop writes the state before the instruction.
-func (fg *funcGen) unpack(pc, A, B, C int) {
-	k := fg.kind(pc, B)
-	elem := fg.slot(pc, B).Type.Elem.Kind
-	seq := fg.regVar(B, k)
-	fg.stopIf(StopUnpackLength, fmt.Sprintf("aotrt.%sLen(%s) != %d", seqName(k), seq, C), pc)
-	xs := make([]string, C)
-	for i := range xs {
-		xs[i] = fg.asItem(pc, elem, fmt.Sprintf("aotrt.%sAt(%s, %d)", seqName(k), seq, i), fmt.Sprintf("u%d%s", i, itemScratch(elem)[1:]))
-	}
-	for i, x := range xs {
-		fg.assign(A+i, elem, x)
-	}
+	fg.assign(A, t.Kind, x)
 }
 
 // moduleAttr writes the LoadMethod A = B.<name C> of a module of the
@@ -471,7 +430,7 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			if len(wide) > 0 {
 				fg.stopIf(StopWideDivide, strings.Join(wide, " || "), pc)
 			}
-			fg.assign(A, KindFloat, fmt.Sprintf("float64(%s) / float64(%s)", a, b))
+			fg.assign(A, KindFloat, fmt.Sprintf("float64(float64(%s) / float64(%s))", a, b))
 			return nil
 		}
 		a, b := fg.floatOf(pc, B), fg.floatOf(pc, C)
@@ -492,7 +451,8 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 				// Converted, so that Go fuses it with no addition.
 				fg.line("%s = float64(%s * %s)", xf, a, b)
 			case bytecode.OpTrueDivide:
-				fg.line("%s = %s / %s", xf, a, b)
+				// A quotient by a power of two is a product to Go.
+				fg.line("%s = float64(%s / %s)", xf, a, b)
 			}
 			if cond := xf + " != " + xf; nans {
 				if op == bytecode.OpAdd || op == bytecode.OpSubtract {
@@ -655,7 +615,7 @@ func (fg *funcGen) compareRoom(pc int) {
 // arguments.
 func (fg *funcGen) callOf(pc int, in bytecode.Instr) (*Call, []int, error) {
 	call := fg.fn.Instrs[pc].Call
-	if call == nil || len(call.Args) != int(in.C) {
+	if call == nil || call.explicit() != int(in.C) {
 		return nil, nil, fmt.Errorf("no call target")
 	}
 	args := make([]int, in.C)
@@ -963,8 +923,8 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 			if k == KindBool {
 				ca, cb = fg.intOf(pc, args[0]), fg.intOf(pc, args[1])
 			}
-			x := itemScratch(k)
-			fg.line("%s = %s\nif %s %s %s {\n%s = %s\n}", fg.scratch(x), a, cb, goOp, ca, x, b)
+			x := fg.temp(goType(k))
+			fg.line("%s = %s\nif %s %s %s {\n%s = %s\n}", x, a, cb, goOp, ca, x, b)
 			fg.assign(A, k, x)
 		})
 	case "len":
@@ -975,7 +935,7 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 	return nil
 }
 
-// callLen writes the call of len of a list or a tuple: CALL_LEN's cache,
+// callLen writes the call of len of a container: CALL_LEN's cache,
 // which compiled code refills where the frame sweep dropped it, as the
 // interpreter does (RefillLen), or the first run of the call, whose generic
 // call counts the C recursion once and ends with CALL's _CHECK_PERIODIC: the
@@ -983,10 +943,7 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 // after the call, at q<pc>. The hit counts no recursion and has no such check
 // (bytecodes.c), so it goes on without one.
 func (fg *funcGen) callLen(pc, A, B int, args []int) {
-	k := fg.kind(pc, args[0])
-	length := func() {
-		fg.assign(A, KindInt, fmt.Sprintf("aotrt.%sLen(%s)", seqName(k), fg.regVar(args[0], k)))
-	}
+	length := func() { fg.assign(A, KindInt, fg.lenOf(pc, args[0])) }
 	if !fg.framed() {
 		length()
 		return

@@ -36,7 +36,7 @@ func pickCorpus(t testing.TB) ([]gentest.Module, []*aot.Report) {
 func TestCorpusAccepted(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	for i, r := range reports {
-		if mods[i].Name == gentest.RandomModule || mods[i].Name == gentest.DefsModule || mods[i].Name == gentest.ArgsModule || mods[i].Name == gentest.ObjectsModule {
+		if mods[i].Name == gentest.RandomModule || mods[i].Name == gentest.DefsModule || mods[i].Name == gentest.ArgsModule || mods[i].Name == gentest.ObjectsModule || mods[i].Name == gentest.ClosuresModule {
 			continue
 		}
 		for _, v := range r.Verdicts {
@@ -50,9 +50,9 @@ func TestCorpusAccepted(t *testing.T) {
 // TestCorpusCovers checks that the two corpora, the modules and the
 // program, have every operation of the picker's table, every stop kind,
 // every math function and builtin (range with one, two and three
-// arguments, len of a list and of a tuple) and calls of compiled functions
-// with a result of each kind,
-// in the code that the picker accepted. (TestProgramSites checks that the
+// arguments, len of a list and of a tuple), calls of classes and of methods and
+// calls of compiled functions with a result of each kind, in the code that the
+// picker accepted. (TestProgramSites checks that the
 // generated code tests each kind, and TestMain that each one fires.)
 func TestCorpusCovers(t *testing.T) {
 	_, reports := pickCorpus(t)
@@ -60,6 +60,7 @@ func TestCorpusCovers(t *testing.T) {
 	for _, m := range prog.Modules {
 		reports = append(reports, m.Report)
 	}
+	aot.FramelessLoops(reports...) // Function.Stops has the stops of code without a frame then
 	ops := make(map[bytecode.Op]bool)
 	stops := make(map[aot.StopKind]bool)
 	calls := make(map[string]bool)
@@ -73,8 +74,18 @@ func TestCorpusCovers(t *testing.T) {
 				for _, s := range slices.Concat(in.Stops, fn.Stops(pc)) {
 					stops[s] = true
 				}
+				if fn.Code.Instrs[pc].Op == bytecode.OpLoadSuperAttr {
+					calls["super"] = true // the call has no instruction of its own
+				}
 				if c := in.Call; c != nil {
 					switch c.Kind {
+					case aot.CallMethod:
+						calls["method"] = true
+						if len(c.Others) != 0 {
+							calls["method of several classes"] = true
+						}
+					case aot.CallNew:
+						calls["class"] = true
 					case aot.CallFunc:
 						calls["func -> "+c.Result.Kind.String()] = true
 					case aot.CallMath:
@@ -102,7 +113,7 @@ func TestCorpusCovers(t *testing.T) {
 			t.Errorf("no accepted code of the corpus has the stop %s", k)
 		}
 	}
-	want := []string{"range/1", "range/2", "range/3", "len/list", "len/tuple"}
+	want := []string{"range/1", "range/2", "range/3", "len/list", "len/tuple", "class", "method", "method of several classes"}
 	for _, m := range aot.MathFuncs {
 		want = append(want, "math."+m.Name)
 	}

@@ -65,6 +65,9 @@ func AOTTestFunctions(t testing.TB, src, filename string) map[string]AOTTestCode
 	return funcs
 }
 
+// AOTTestBreaker returns what is pending for ts, as bits.
+func AOTTestBreaker(ts *ThreadState) uint64 { return ts.evalBreakerBits.Load() }
+
 // AOTTestPend returns a function that makes a call of callable pending work
 // of the interpreter of ts, whose exception is that of the work.
 func AOTTestPend(ts *ThreadState, callable Value) func() {

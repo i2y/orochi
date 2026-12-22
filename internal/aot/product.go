@@ -37,18 +37,49 @@ func chooseFrameless(fns []*Function) {
 }
 
 // framelessCode reports whether the code of f itself can do without a frame:
-// all of it is typed, and it has no loop. The eval breaker ends a frameless
-// loop, whatever is left of it: at the first signal, collection or switch of
-// threads the interpreter goes on with it.
+// all of it is typed, and each loop is compiled on its own as well. The eval
+// breaker ends a frameless loop, whatever is left of it: at the first signal,
+// collection or switch of threads the interpreter goes on with it, and would
+// stay in it.
 func (f *Function) framelessCode() bool {
 	for pc := range f.Instrs {
 		ti := &f.Instrs[pc]
-		if ti.Reachable && (ti.info.Class != opTyped || f.Code.Instrs[pc].Op == bytecode.OpJumpBackward) {
+		if !ti.Reachable {
+			continue
+		}
+		if in := f.Code.Instrs[pc]; ti.info.Class == opGeneric || in.Op == bytecode.OpJumpBackward && !slices.Contains(f.Loops, int(in.A)) {
 			return false
 		}
 	}
 	_, err := f.statics()
 	return err == nil
+}
+
+// FramelessLoops takes every loop of the functions of a program to be compiled
+// on its own as well (Function.Loops), so that a function with loops needs no
+// frame, and chooses the forms of the functions again. For the tests of
+// frameless code: where it stops in a loop, the interpreter runs the rest.
+func FramelessLoops(reports ...*Report) {
+	var fns []*Function
+	for _, r := range reports {
+		fns = append(fns, r.Accepted()...)
+	}
+	for _, f := range fns {
+		f.Loops = f.headers()
+	}
+	chooseFrameless(fns)
+}
+
+// headers returns the headers of the loops of f, sorted.
+func (f *Function) headers() []int {
+	var out []int
+	for pc, in := range f.Code.Instrs {
+		if f.Instrs[pc].Reachable && in.Op == bytecode.OpJumpBackward && !slices.Contains(out, int(in.A)) {
+			out = append(out, int(in.A))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // callsFramed reports whether f calls a function that has a frame.
@@ -63,13 +94,14 @@ func (f *Function) callsFramed() bool {
 }
 
 // A static is an object that a register holds and that a name says: a global
-// of the module, or the attribute attr of one that is a module; or it is the
-// constant konst-1 of the code. Code whose closure was checked needs no
+// of the module, or the attribute attr of one that is a module or a class; or it
+// is the constant konst-1 of the code. Code whose closure was checked needs no
 // variable for it.
 type static struct {
 	global *Global
 	attr   string
 	konst  int
+	method *Function // the attribute attr of a class
 }
 
 // fn returns the function of the program that the static is, or nil.
@@ -77,6 +109,8 @@ func (s static) fn() *Function {
 	switch {
 	case s.global == nil:
 		return nil
+	case s.method != nil:
+		return s.method
 	case s.attr == "":
 		return s.global.Func
 	}
@@ -142,7 +176,7 @@ func (f *Function) statics() ([]map[int32]static, error) {
 // and no data.
 func (k Kind) isStatic() bool {
 	switch k {
-	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin:
+	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin, KindClass:
 		return true
 	}
 	return false
@@ -176,7 +210,11 @@ func (f *Function) staticsAfter(pc int, in map[int32]static) map[int32]static {
 		}
 	case bytecode.OpLoadMethod:
 		if owner, ok := in[ins.B]; ok && owner.attr == "" {
-			out[ins.A] = static{global: owner.global, attr: ti.Attr}
+			x := static{global: owner.global, attr: ti.Attr}
+			if m, ok := ti.info.Data.(*classFunc); ok {
+				x.attr, x.method = m.name, m.ref.cand.fn
+			}
+			out[ins.A] = x
 		}
 	case bytecode.OpMove:
 		if x, ok := in[ins.B]; ok {

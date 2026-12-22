@@ -423,8 +423,22 @@ func TestBinary(t *testing.T) {
 		t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
 	}
 	t.Logf("orochi-compile -o:\n%s", stderr.String())
-	if !strings.Contains(stderr.String(), "orochi-compile: embedded 20 .py files under "+src+", 6389 bytes") {
-		t.Errorf("orochi-compile did not embed the 20 files of the program:\n%s", stderr.String())
+	files, size := 0, int64(0)
+	err := filepath.WalkDir(src, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		info, err := e.Info()
+		if err == nil {
+			files, size = files+1, size+info.Size()
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), fmt.Sprintf("orochi-compile: embedded %d .py files under %s, %d bytes", files, src, size)) {
+		t.Errorf("orochi-compile did not embed the %d files of the program, %d bytes:\n%s", files, size, stderr.String())
 	}
 	checkNoBuildPaths(t, app, repo, root)
 	checkProfile(t, app)

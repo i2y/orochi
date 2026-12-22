@@ -197,15 +197,26 @@ func (st *state) strSlice(r int32) (*strSlice, bool) {
 }
 
 // inferSliceOf accepts the slice of ints and None that the next instruction
-// takes of a str.
+// takes of a str, a bytes, a bytearray, a list or a tuple, or, without a step, that it stores into
+// a list or deletes.
 func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	next := st.a.co.Instrs[pc+1]
-	if next.Op != bytecode.OpGetItem || next.C != in.A || next.B == in.A || st.isLocal(in.A) || st.typ(next.B).Kind != KindStr {
+	of, by, ok := int32(-1), int32(-1), false
+	switch next.Op {
+	case bytecode.OpGetItem:
+		of, by = next.B, next.C
+		k := st.typ(of).Kind
+		ok = k == KindStr || k == KindList || k == KindTuple || isBytes(k)
+	case bytecode.OpStoreItem, bytecode.OpDeleteItem:
+		of, by = next.A, next.B
+		ok = in.C == 2 && st.typ(of).Kind == KindList
+	}
+	if !ok || by != in.A || of == in.A || st.isLocal(in.A) {
 		return st.refuse(ReasonContainer, "a slice (%s)", in.Op)
 	}
 	for r := in.B; r < in.B+in.C; r++ {
 		if t := st.typ(r); !isIndex(t.Kind) && t.Kind != KindNone {
-			return st.refuseTypes(ReasonOperandTypes, []int32{r}, "a slice of a str with %s", t)
+			return st.refuseTypes(ReasonOperandTypes, []int32{r}, "a slice with %s", t)
 		}
 	}
 	return gives(in, Type{Kind: KindSlice})
@@ -226,8 +237,8 @@ func emitSliceOf(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 }
 
 func inferStrSlice(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	if t := st.typ(in.B); t.Kind != KindStr {
-		return st.refuseTypes(ReasonContainer, []int32{in.B}, "a slice of %s", t)
+	if st.typ(in.B).Kind != KindStr {
+		return opInfo{}, false
 	}
 	for r := in.C; r < in.C+2; r++ {
 		if t := st.typ(r); !isIndex(t.Kind) && t.Kind != KindNone {
@@ -238,15 +249,8 @@ func inferStrSlice(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 func emitStrSlice(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	bounds := [2]string{"0", "math.MaxInt64"}
-	for i := range bounds {
-		if r := int(in.C) + i; fg.kind(pc, r) != KindNone {
-			bounds[i] = fg.intOf(pc, r)
-		} else if i == 1 {
-			fg.g.useMath = true
-		}
-	}
-	fg.assign(int(in.A), KindStr, fmt.Sprintf("aotrt.StrSub(%s, %s, %s)", fg.data(pc, int(in.B)), bounds[0], bounds[1]))
+	start, stop := fg.bounds(pc, int(in.C))
+	fg.assign(int(in.A), KindStr, fmt.Sprintf("aotrt.StrSub(%s, %s, %s)", fg.data(pc, int(in.B)), start, stop))
 	return nil
 }
 
@@ -304,6 +308,9 @@ func inferStrCompare(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 				info.Data = s
 			}
 		}
+		if c, ok := st.charOrder(in); ok && !eq {
+			info.Data = c
+		}
 		return info, true
 	case eq && (l.Kind == KindStr && otherType(r.Kind) || r.Kind == KindStr && otherType(l.Kind)):
 		// Neither type compares itself with the other one: the values are
@@ -314,8 +321,9 @@ func inferStrCompare(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 // otherType reports whether a value of kind k is of a builtin type that a
-// program cannot change, and no str.
-func otherType(k Kind) bool { return k.IsData() && !k.IsAny() && k != KindStr }
+// program cannot change, and no str. With the option -b the comparison of a str
+// and a bytes is a warning, so these are not among them.
+func otherType(k Kind) bool { return k.IsData() && !k.IsAny() && k != KindStr && !isBytes(k) }
 
 func emitStrCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, B, C := int(in.A), int(in.B), int(in.C)
@@ -334,9 +342,53 @@ func emitStrCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	case in.Op == bytecode.OpEq || in.Op == bytecode.OpNe:
 		fg.assign(A, KindBool, fmt.Sprintf("%saotrt.StrEq(%s, %s)", not, fg.data(pc, B), fg.data(pc, C)))
 	default:
-		fg.assign(A, KindBool, fmt.Sprintf("aotrt.StrCompare(%s, %s) %s 0", fg.data(pc, B), fg.data(pc, C), compareOps[in.Op].goOp))
+		op := compareOps[in.Op].goOp
+		if c, ok := info.Data.(charOrder); ok {
+			if c.flip {
+				op = compareOps[compareOps[in.Op].reflected].goOp
+			}
+			fg.compareChar(pc, A, c.r, op, c.char)
+			return nil
+		}
+		fg.assign(A, KindBool, fmt.Sprintf("aotrt.StrCompare(%s, %s) %s 0", fg.data(pc, B), fg.data(pc, C), op))
 	}
 	return nil
+}
+
+// charOrder is what a comparison of the order of the str in the register r and
+// a constant of one Latin-1 character needs.
+type charOrder struct {
+	r    int
+	char byte
+	// flip says that the constant is the left operand.
+	flip bool
+}
+
+// charOrder returns the charOrder of the comparison in, if it is one.
+func (st *state) charOrder(in bytecode.Instr) (charOrder, bool) {
+	for i, r := range [2]int32{in.C, in.B} {
+		if s, ok := st.strConstant(r); ok {
+			if s, ok := latin1(s); ok && len(s) == 1 {
+				return charOrder{int([2]int32{in.B, in.C}[i]), s[0], i == 1}, true
+			}
+		}
+	}
+	return charOrder{}, false
+}
+
+// compareChar writes A = r op c. The first character decides unless it is c:
+// the str is then c itself or greater.
+func (fg *funcGen) compareChar(pc, A, r int, op string, c byte) {
+	s := fg.data(pc, r)
+	switch op {
+	case "<", ">=":
+		fg.assign(A, KindBool, fmt.Sprintf("aotrt.StrFirst(%s) %s %d", s, op, c))
+	default:
+		x := fg.temp("int32")
+		fg.line("%s = aotrt.StrFirst(%s)", x, s)
+		one := map[string]string{"<=": "==", ">": "!="}[op]
+		fg.assign(A, KindBool, fmt.Sprintf("%s %s %d || %s == %d && aotrt.StrLen(%s) %s 1", x, op[:1], c, x, c, s, one))
+	}
 }
 
 // inferStrIs accepts the identity of two strs, whose objects are the
@@ -360,7 +412,7 @@ func emitStrIs(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func inferStrIn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	sub, s := st.typ(in.B), st.typ(in.C)
 	if sub.Kind != KindStr || s.Kind != KindStr {
-		return st.refuseTypes(ReasonContainer, []int32{in.C, in.B}, "in or not in of %s and %s", sub, s)
+		return opInfo{}, false
 	}
 	info, _ := gives(in, TypeBool)
 	if c, ok := st.strConstant(in.C); ok {
@@ -686,14 +738,23 @@ func emitBuildStr(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	return nil
 }
 
-// inferPercent accepts format % x of a str. A tuple is one of types that are
-// known, and not of any length.
+// inferPercent accepts format % x of a str. The types of the items of a tuple
+// are expected ones, which the function of aotrt tests.
 func inferPercent(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if st.typ(in.B).Kind != KindStr {
 		return opInfo{}, false
 	}
-	if t := st.typ(in.C); !hasText(t.Kind) {
-		return st.refuseTypes(ReasonString, []int32{in.C}, "%% of a str and %s", t)
+	t := st.typ(in.C)
+	texts := []Type{t}
+	if t.Kind == KindTuple {
+		if texts = t.Items; texts == nil {
+			texts = []Type{*t.Elem}
+		}
+	}
+	for _, x := range texts {
+		if !hasText(x.Kind) {
+			return st.refuseTypes(ReasonString, []int32{in.C}, "%% of a str and %s", t)
+		}
 	}
 	return gives(in, TypeStr, StopCRecursion, StopStr)
 }

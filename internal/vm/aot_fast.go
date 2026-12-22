@@ -57,6 +57,7 @@ const (
 // aotRecord is the state of one frameless call that stopped.
 type aotRecord struct {
 	fn    *AOTFunc
+	of    *PyFunctionObject // the function object, where the record says it (Of)
 	pc    int
 	mode  int
 	first int   // its first register in AOTRec.regs
@@ -102,6 +103,13 @@ func AOTAtCall(ts *ThreadState, fn *AOTFunc, pc int) *AOTRec {
 // Init says that the callee of the call is the __init__ of the new object obj,
 // which the call returns in place of the callee's None.
 func (r *AOTRec) Init(obj Value) { r.recs[len(r.recs)-1].init = obj }
+
+// Of says that the call is one of the function object fn, for code that many of
+// them can have: the function of a def or lambda in another function.
+func (r *AOTRec) Of(fn *PyFunctionObject) *AOTRec {
+	r.recs[len(r.recs)-1].of = fn
+	return r
+}
 
 // Value writes v to register reg of the record.
 func (r *AOTRec) Value(reg int, v Value) {
@@ -170,13 +178,16 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		PyErr_SetString(ts, PyExc_SystemError, "compiled code stopped without the records of its calls")
 		return NULL
 	}
+	if fn != nil {
+		aotLeft(fn.funcCode)
+	}
 	n := len(r.recs)
 	var inits []Value // of the calls of constructors, the outermost first
 	regs := r.regs
 	for i := n - 1; i >= 0; i-- {
 		rec := &r.recs[i]
 		if fn == nil {
-			fn = aotRecordFunction(ts, rec.fn)
+			fn = aotRecordFunction(ts, rec)
 		}
 		aotPushRecord(ts, fn, rec.pc, regs[rec.first:])
 		regs, fn = regs[:rec.first], nil
@@ -190,7 +201,7 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 	// The code that runs now can use the buffer.
 	r.clear()
 	frame := ts.currentFrame
-	res := AOTContinue(ts, frame, frame.instrPtr)
+	res := aotContinue(ts, frame, frame.instrPtr)
 	for i := 1; i < n; i++ {
 		frame = ts.currentFrame
 		pc := frame.instrPtr
@@ -202,7 +213,7 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 			continue
 		}
 		frame.localsplus[_PyFrame_GetCode(frame).code[pc].A] = res
-		res = AOTContinue(ts, frame, pc+1)
+		res = aotContinue(ts, frame, pc+1)
 	}
 	return res
 }
@@ -294,17 +305,21 @@ func (r *AOTRec) complete(ts *ThreadState, outer bool) bool {
 	last := len(r.recs) - 1
 	for i := range r.recs {
 		rec := &r.recs[i]
-		if (rec.mode == aotRecBefore) != (i == 0) || !(outer && i == last) && aotRecordFunction(ts, rec.fn) == nil {
+		if (rec.mode == aotRecBefore) != (i == 0) || !(outer && i == last) && aotRecordFunction(ts, rec) == nil {
 			return false
 		}
 	}
 	return true
 }
 
-// aotRecordFunction returns the function object of the calls of f in
-// frameless code: the one that the check of the closure found. It is nil when
-// no closure that was checked names f.
-func aotRecordFunction(ts *ThreadState, f *AOTFunc) *PyFunctionObject {
+// aotRecordFunction returns the function object of the call of rec: the one
+// that the record says, or else the one that the check of the closure found. It
+// is nil when no closure that was checked names the function.
+func aotRecordFunction(ts *ThreadState, rec *aotRecord) *PyFunctionObject {
+	if rec.of != nil {
+		return rec.of
+	}
+	f := rec.fn
 	if env := ts.aotEnv; env != nil && f.slot < len(env.funcs) {
 		return env.funcs[f.slot].fn
 	}
