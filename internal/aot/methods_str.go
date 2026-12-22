@@ -3,6 +3,7 @@ package aot
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,14 @@ import (
 
 func init() {
 	methodOwners[KindStr] = "str"
+	maps.Copy(methodKeywords, map[string][]string{
+		"str.split":      {"sep", "maxsplit"},
+		"str.rsplit":     {"sep", "maxsplit"},
+		"str.splitlines": {"keepends"},
+		"str.replace":    {"", "", "count"},
+		"str.expandtabs": {"tabsize"},
+		"str.encode":     {"encoding", "errors"},
+	})
 	maps.Copy(methods, map[string]*method{
 		"str.isalpha":      strTest("IsAlpha"),
 		"str.isalnum":      strTest("IsAlnum"),
@@ -35,9 +44,9 @@ func init() {
 		"str.casefold":   strOf("StrCaseFold"),
 		"str.swapcase":   strOf("StrSwapCase"),
 
-		"str.strip":        strStrip("StrStrip"),
-		"str.lstrip":       strStrip("StrStripLeft"),
-		"str.rstrip":       strStrip("StrStripRight"),
+		"str.strip":        strStrip("StrStrip(%s, %s)"),
+		"str.lstrip":       strStrip("StrStripLeft(%s, %s)"),
+		"str.rstrip":       strStrip("StrStripRight(%s, %s)"),
 		"str.removeprefix": strCut("StrRemovePrefix"),
 		"str.removesuffix": strCut("StrRemoveSuffix"),
 
@@ -53,22 +62,21 @@ func init() {
 		"str.rsplit":     strSplit("StrSplitRight"),
 		"str.partition":  strParts("StrPartition"),
 		"str.rpartition": strParts("StrPartitionRight"),
-		"str.splitlines": {
+		"str.splitlines": strLines("StrSplitLines"),
+		"str.encode":     encodes(TypeBytes, "StrEncode"),
+		"str.format": {
 			func(st *state, c *methodCall) (opInfo, bool) {
-				if len(c.args) != 0 && !c.kinds(KindBool) && !c.kinds(KindInt) {
-					return opInfo{}, false
+				for _, t := range c.args {
+					if !hasText(t.Kind) {
+						return opInfo{}, false
+					}
 				}
-				return c.returnsStrs(st)
+				return c.returns(TypeStr, StopStr)
 			},
 			func(fg *funcGen, pc int, c *methodCall, self string) string {
-				ends := "false"
-				if len(c.args) == 1 {
-					ends = fg.truth(pc, int(c.first))
-				}
-				return fg.get(StopStr, pc, "aotrt.StrSplitLines(ts, %s, %s)", self, ends)
+				return fg.get(StopStr, pc, "aotrt.StrFormat(ts, %s%s)", self, fg.boxes(pc, c.first, int32(len(c.args))))
 			},
 		},
-		"str.encode": encodes(TypeBytes, "StrEncode"),
 		"str.join": {
 			func(st *state, c *methodCall) (opInfo, bool) {
 				if len(c.args) != 1 {
@@ -84,17 +92,7 @@ func init() {
 				return fg.get(StopStr, pc, "aotrt.StrJoin(ts, %s, %s)", self, c.data(fg, pc, 0))
 			},
 		},
-		"str.replace": {
-			func(st *state, c *methodCall) (opInfo, bool) {
-				if !c.has(2, KindStr, KindStr, KindInt) {
-					return opInfo{}, false
-				}
-				return c.returns(TypeStr, StopStr)
-			},
-			func(fg *funcGen, pc int, c *methodCall, self string) string {
-				return fg.get(StopStr, pc, "aotrt.StrReplace(ts, %s, %s, %s, %s)", self, c.data(fg, pc, 0), c.data(fg, pc, 1), c.intOr(fg, pc, 2, "-1"))
-			},
-		},
+		"str.replace": strReplace("StrReplace"),
 		"str.translate": {
 			func(st *state, c *methodCall) (opInfo, bool) {
 				if !c.kinds(KindDict) {
@@ -156,9 +154,12 @@ func (c *methodCall) intOr(fg *funcGen, pc, i int, other string) string {
 	return fg.intOf(pc, int(c.first)+i)
 }
 
-// returnsStrs is returns for a new list of strs.
-func (c *methodCall) returnsStrs(st *state) (opInfo, bool) {
-	t, learns := st.made(KindList, Type{}, TypeStr)
+// text is the type of what the method cuts out of its str or bytes.
+func (c *methodCall) text() Type { return Type{Kind: c.self.Kind} }
+
+// returnsParts is returns for a new list of parts of the str or bytes.
+func (c *methodCall) returnsParts(st *state) (opInfo, bool) {
+	t, learns := st.made(KindList, Type{}, c.text())
 	info, ok := c.returns(t, StopStr)
 	info.Learns = learns
 	return info, ok
@@ -179,14 +180,18 @@ func strTest(name string) *method {
 	}
 }
 
-// strOf is a method without arguments that returns a str.
+// The next ones make the methods that a str and bytes both have: the functions
+// of aotrt take arguments of the type of the object, and what they cut out of
+// it is of that type.
+
+// strOf is a method without arguments that returns a str or bytes.
 func strOf(function string) *method {
 	return &method{
 		func(st *state, c *methodCall) (opInfo, bool) {
 			if len(c.args) != 0 {
 				return opInfo{}, false
 			}
-			return c.returns(TypeStr, StopStr)
+			return c.returns(c.text(), StopStr)
 		},
 		func(fg *funcGen, pc int, c *methodCall, self string) string {
 			return fg.get(StopStr, pc, "aotrt.%s(ts, %s)", function, self)
@@ -194,20 +199,22 @@ func strOf(function string) *method {
 	}
 }
 
-func strStrip(function string) *method {
+// strStrip has the call of a function, with %s for the object and the
+// characters or None.
+func strStrip(call string) *method {
 	return &method{
 		func(st *state, c *methodCall) (opInfo, bool) {
-			if len(c.args) != 0 && !c.kinds(KindStr) && !c.kinds(KindNone) {
+			if len(c.args) != 0 && !c.kinds(c.self.Kind) && !c.kinds(KindNone) {
 				return opInfo{}, false
 			}
-			return c.returns(TypeStr)
+			return c.returns(c.text())
 		},
 		func(fg *funcGen, pc int, c *methodCall, self string) string {
 			chars := "aotrt.None()"
 			if len(c.args) == 1 {
 				chars = c.box(fg, pc, 0)
 			}
-			return fmt.Sprintf("aotrt.%s(%s, %s)", function, self, chars)
+			return fmt.Sprintf("aotrt."+call, self, chars)
 		},
 	}
 }
@@ -215,10 +222,10 @@ func strStrip(function string) *method {
 func strCut(function string) *method {
 	return &method{
 		func(st *state, c *methodCall) (opInfo, bool) {
-			if !c.kinds(KindStr) {
+			if !c.kinds(c.self.Kind) {
 				return opInfo{}, false
 			}
-			return c.returns(TypeStr)
+			return c.returns(c.text())
 		},
 		func(fg *funcGen, pc int, c *methodCall, self string) string {
 			return fmt.Sprintf("aotrt.%s(ts, %s, %s)", function, self, c.data(fg, pc, 0))
@@ -280,10 +287,10 @@ func searches(self Kind, function string, result Type, stops ...StopKind) *metho
 func strSplit(function string) *method {
 	return &method{
 		func(st *state, c *methodCall) (opInfo, bool) {
-			if !c.has(0, KindStr, KindInt) && !c.has(0, KindNone, KindInt) {
+			if !c.has(0, c.self.Kind, KindInt) && !c.has(0, KindNone, KindInt) {
 				return opInfo{}, false
 			}
-			return c.returnsStrs(st)
+			return c.returnsParts(st)
 		},
 		func(fg *funcGen, pc int, c *methodCall, self string) string {
 			sep := "aotrt.None()"
@@ -295,13 +302,45 @@ func strSplit(function string) *method {
 	}
 }
 
+func strLines(function string) *method {
+	return &method{
+		func(st *state, c *methodCall) (opInfo, bool) {
+			if !c.has(0, KindInt) {
+				return opInfo{}, false
+			}
+			return c.returnsParts(st)
+		},
+		func(fg *funcGen, pc int, c *methodCall, self string) string {
+			ends := "false"
+			if len(c.args) == 1 {
+				ends = fg.truth(pc, int(c.first))
+			}
+			return fg.get(StopStr, pc, "aotrt.%s(ts, %s, %s)", function, self, ends)
+		},
+	}
+}
+
+func strReplace(function string) *method {
+	return &method{
+		func(st *state, c *methodCall) (opInfo, bool) {
+			if !c.has(2, c.self.Kind, c.self.Kind, KindInt) {
+				return opInfo{}, false
+			}
+			return c.returns(c.text(), StopStr)
+		},
+		func(fg *funcGen, pc int, c *methodCall, self string) string {
+			return fg.get(StopStr, pc, "aotrt.%s(ts, %s, %s, %s, %s)", function, self, c.data(fg, pc, 0), c.data(fg, pc, 1), c.intOr(fg, pc, 2, "-1"))
+		},
+	}
+}
+
 func strParts(function string) *method {
 	return &method{
 		func(st *state, c *methodCall) (opInfo, bool) {
-			if !c.kinds(KindStr) {
+			if !c.kinds(c.self.Kind) {
 				return opInfo{}, false
 			}
-			return c.returns(TupleOfItems(TypeStr, TypeStr, TypeStr), StopStr)
+			return c.returns(TupleOfItems(c.text(), c.text(), c.text()), StopStr)
 		},
 		func(fg *funcGen, pc int, c *methodCall, self string) string {
 			return fg.get(StopStr, pc, "aotrt.%s(ts, %s, %s)", function, self, c.data(fg, pc, 0))
@@ -333,17 +372,23 @@ var encodings = map[string]string{
 	"utf-8": "UTF8", "utf8": "UTF8", "ascii": "ASCII", "us-ascii": "ASCII", "latin-1": "Latin1", "latin1": "Latin1", "iso-8859-1": "Latin1", "iso8859-1": "Latin1",
 }
 
-// encodes is str.encode or bytes.decode with a constant encoding, or without
-// one, and without errors.
+// errorNames are what str.encode and bytes.decode can take as errors here. They
+// are the same without an error, and with one the interpreter makes the call.
+var errorNames = []string{"strict", "ignore", "replace", "backslashreplace", "surrogateescape"}
+
+// encodes is str.encode or bytes.decode with constant arguments.
 func encodes(result Type, function string) *method {
 	return &method{
 		func(st *state, c *methodCall) (opInfo, bool) {
-			name, ok := "utf-8", len(c.args) == 0
-			if len(c.args) == 1 {
+			name, errors, ok, known := "utf-8", "strict", true, true
+			if len(c.args) > 0 {
 				name, ok = st.strConstant(c.first)
 			}
+			if len(c.args) > 1 {
+				errors, known = st.strConstant(c.first + 1)
+			}
 			c.extra = encodings[strings.ReplaceAll(strings.ToLower(name), "_", "-")]
-			if !ok || c.extra == "" {
+			if !ok || !known || c.extra == "" || len(c.args) > 2 || !slices.Contains(errorNames, errors) {
 				return opInfo{}, false
 			}
 			return c.returns(result, StopStr)

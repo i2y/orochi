@@ -188,7 +188,72 @@ func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject
 	return at
 }
 
-// AOTIsGlobals reports whether v is the dict of the globals of frame.
+// AOTIsGlobals reports whether v is the dict of the globals of frame, a view or
+// an iterator of it, or a module that has it: the values that compiled code can
+// take the variables of the module from.
 func AOTIsGlobals(frame *AOTFrame, v Value) bool {
-	return frame.fGlobals != nil && v.O == &frame.fGlobals.Object
+	d := frame.fGlobals
+	if d == nil || v.O == nil {
+		return false
+	}
+	switch tp := Py_TYPE(v); tp {
+	case &PyDict_Type:
+		return v.O == &d.Object
+	case &PyLong_Type, &PyFloat_Type, &PyUnicode_Type, &PyList_Type, &PyTuple_Type:
+		return false
+	case &PyDictKeys_Type, &PyDictValues_Type, &PyDictItems_Type:
+		return cast[_PyDictViewObject](v.O).dvDict == d
+	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type, &PyDictRevIterKey_Type, &PyDictRevIterValue_Type, &PyDictRevIterItem_Type:
+		return cast[dictiterobject](v.O).diDict == d
+	case &PyEnum_Type:
+		return AOTIsGlobals(frame, cast[enumobject](v.O).en_sit)
+	case &PyZip_Type:
+		return slices.ContainsFunc(aotZipSafe(v), func(it Value) bool { return AOTIsGlobals(frame, it) })
+	default:
+		for ; tp != nil; tp = tp.TpBase {
+			if tp == &PyModule_Type {
+				return asModule(v).mdDict == d
+			}
+		}
+	}
+	return false
+}
+
+// The iterators that AOTIterIs tells apart.
+const (
+	AOTIterAny = iota
+	AOTIterKeys
+	AOTIterValues
+	AOTIterItems
+	AOTIterSet
+	AOTIterEnumerate
+	AOTIterZip
+	AOTIterReversed
+)
+
+// AOTIterIs reports whether v is an iterator of the given kind.
+func AOTIterIs(v Value, kind int) bool {
+	if v.O == nil {
+		return false
+	}
+	tp := Py_TYPE(v)
+	switch kind {
+	case AOTIterAny:
+		return true
+	case AOTIterKeys:
+		return tp == &PyDictIterKey_Type
+	case AOTIterValues:
+		return tp == &PyDictIterValue_Type
+	case AOTIterItems:
+		return tp == &PyDictIterItem_Type
+	case AOTIterSet:
+		return tp == &PySetIter_Type
+	case AOTIterEnumerate:
+		return tp == &PyEnum_Type
+	case AOTIterZip:
+		return tp == &PyZip_Type
+	case AOTIterReversed:
+		return tp == &PyListRevIter_Type
+	}
+	return false
 }

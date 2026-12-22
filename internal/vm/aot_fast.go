@@ -72,8 +72,9 @@ type aotRecord struct {
 
 // aotRecReg is a register of a record.
 type aotRecReg struct {
-	reg int
-	v   Value
+	reg  int
+	v    Value
+	cell bool // v is the cell of the variable, not its value
 }
 
 // AOTRec is the deopt buffer of a thread, whose methods write the registers
@@ -122,7 +123,12 @@ func (r *AOTRec) Of(fn *PyFunctionObject) *AOTRec {
 
 // Value writes v to register reg of the record.
 func (r *AOTRec) Value(reg int, v Value) {
-	r.regs = append(r.regs, aotRecReg{reg, v})
+	r.regs = append(r.regs, aotRecReg{reg: reg, v: v})
+}
+
+// Cell says that c is the cell of the variable of register reg.
+func (r *AOTRec) Cell(reg int, c *AOTCell) {
+	r.regs = append(r.regs, aotRecReg{reg, AOTCellObject(c), true})
 }
 
 // Int writes the int v to register reg of the record.
@@ -192,7 +198,7 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 	if direct {
 		aotStopped(ts, aotRecordFunction(ts, &r.recs[n-1]).funcCode)
 	} else {
-		aotLeft(fn.funcCode)
+		aotLeft(ts, fn.funcCode)
 	}
 	var calls []aotRecord // set when one is of a class or an operator; the outermost first
 	regs := r.regs
@@ -228,8 +234,8 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 		frame.localsplus[_PyFrame_GetCode(frame).code[pc].A] = res
 		res = aotContinue(ts, frame, pc+1)
 	}
-	if env := ts.aotEnv; direct && env.timed != 0 {
-		env.resumed = aotClock()
+	if direct {
+		aotResumed(ts)
 	}
 	return res
 }
@@ -278,7 +284,7 @@ func aotWriteRecord(frame *_PyInterpreterFrame, regs []aotRecReg) {
 		}
 	}
 	for _, r := range regs {
-		if r.reg < len(kinds) && kinds[r.reg]&CO_FAST_CELL != 0 {
+		if !r.cell && r.reg < len(kinds) && kinds[r.reg]&CO_FAST_CELL != 0 {
 			PyCell_SET(asCell(frame.localsplus[r.reg]), r.v)
 		} else {
 			frame.localsplus[r.reg] = r.v
@@ -347,7 +353,7 @@ func aotRecordFunction(ts *ThreadState, rec *aotRecord) *PyFunctionObject {
 // the registers regs, as the interpreter has it there, and makes it the
 // current frame. The registers that are not among them are NULL, but for the
 // cells of the free variables, which are the function's; the register of a
-// variable that is a cell has the contents of the cell.
+// variable that is a cell has the contents of the cell, or the cell (Rec.Cell).
 func aotPushRecord(ts *ThreadState, fn *PyFunctionObject, pc int, regs []aotRecReg) {
 	code := fn.funcCode
 	frame, fastFrame := _PyThreadState_PushFrameFast(ts, code.coFramesize)
@@ -359,9 +365,16 @@ func aotPushRecord(ts *ThreadState, fn *PyFunctionObject, pc int, regs []aotRecR
 		frame.localsplus[i].O = nil
 	}
 	for _, r := range regs {
-		frame.localsplus[r.reg] = r.v
+		if !r.cell {
+			frame.localsplus[r.reg] = r.v
+		}
 	}
 	_PyFrame_MakeCellsAndFreeVars(frame, code, fn)
+	for _, r := range regs {
+		if r.cell {
+			frame.localsplus[r.reg] = r.v
+		}
+	}
 	frame.instrPtr = pc
 	ts.currentFrame = frame
 	ts.pyRecursionRemaining--

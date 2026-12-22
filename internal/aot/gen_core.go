@@ -731,6 +731,10 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 			}
 			x := fg.temp(goType(k))
 			fg.line("%s = %s\nif %s %s %s {\n%s = %s\n}", x, a, cb, goOp, ca, x, b)
+			for _, r := range args[2:] {
+				b := fg.data(pc, r)
+				fg.line("if %s %s %s {\n%s = %s\n}", b, goOp, x, x, b)
+			}
 			fg.assign(A, k, x)
 		})
 	case "len":

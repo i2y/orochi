@@ -3,6 +3,7 @@ package aot
 import (
 	"math"
 	"reflect"
+	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -140,7 +141,7 @@ func inferLoadGlobal(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return st.refuseFor(err)
 	}
 	stops := []StopKind{StopGlobal}
-	if code := st.a.co.Instrs; t.Kind == KindBuiltin && t.Name == "super" && pc+3 < len(code) && code[pc+3].Op == bytecode.OpLoadSuperAttr {
+	if code := st.a.co.Instrs; t.Kind == KindBuiltin && t.Name == "super" && pc+3 < len(code) && code[pc+3].Op == bytecode.OpLoadSuperAttr && code[pc+3].Flags&2 == 0 {
 		stops = append(stops, StopMethod) // see superCall
 	}
 	return opInfo{Writes: []regType{{in.A, t}}, Stops: stops, Global: g}, true
@@ -645,7 +646,8 @@ func builtinType(name string, args []Type) (Type, []StopKind, bool) {
 			return TypeFloat, nil, true
 		}
 	case "min", "max":
-		if len(args) != 2 || !args[0].Equal(args[1]) || !isNum(args[0].Kind) {
+		if len(args) < 2 || !isNum(args[0].Kind) || len(args) > 2 && args[0].Kind == KindBool ||
+			slices.ContainsFunc(args, func(t Type) bool { return !t.Equal(args[0]) }) {
 			break
 		}
 		// min_max compares the arguments with PyObject_RichCompareBool.

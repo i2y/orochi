@@ -108,7 +108,7 @@ func TestForms(t *testing.T) {
 			[]string{"Move(int or str) -> object", "BuildTuple(object, object) -> tuple[object, object]"}, "tuple[object, object]"},
 		{"int-or-none", "def f(a: bool):\n    if a:\n        return 1\n    return None\n", "f", nil, "int | None"},
 		{"loop-widens", "def f(xs):\n    n = 0\n    for x in xs:\n        n = n + x\n    return n\n", "f",
-			[]string{"ForIter(object) -> object generic", "Add(int or object, object) -> object", "Return(int or object)"}, "object"},
+			[]string{"ForIter(object iterator[object]) -> object", "Add(int or object, object) -> object", "Return(int or object)"}, "object"},
 
 		// Locals that are unbound.
 		{"del", "def f(a: int):\n    x = a\n    del x\n    x = 1.5\n    return x\n", "f",
@@ -131,7 +131,17 @@ func TestForms(t *testing.T) {
 		{"generator", "def f(n: int):\n    for i in range(n):\n        x = yield i\n    return x\n", "f",
 			[]string{"ForIter(range iterator) -> int", "Yield(int) -> object leave"}, "object"},
 		{"cell", "def f(a: int):\n    b = 1\n    def g():\n        return a + b\n    return g\n", "f",
-			[]string{"StoreDeref(int, cell)", "BuildTuple(cell, cell) -> tuple[object, object] generic", "MakeFunction(tuple[object, object]) -> object generic"}, "object"},
+			[]string{"StoreDeref(int, cell)", "BuildTuple(cell, cell) -> tuple[object, ...]", "MakeFunction(tuple[object, ...]) -> a function f.<locals>.g"}, "a function f.<locals>.g"},
+		{"call-of-a-def", "def f(a: int):\n    def g(x, y=2):\n        return a + x * y\n    return g(a, y=3) + g(1)\n", "f",
+			[]string{"MakeFunction(tuple[int], tuple[object, ...]) -> a function f.<locals>.g", "CallKw(a function f.<locals>.g, NULL, int, int, tuple[str, ...]) -> int", "Call(a function f.<locals>.g, NULL, int) -> int"}, "int"},
+		{"call-of-a-lambda", "def f(a: int):\n    g = lambda x: x * 1.5\n    return g(a)\n", "f",
+			[]string{"MakeFunction -> a function f.<locals>.<lambda>", "Call(a function f.<locals>.<lambda>, NULL, int) -> float"}, "float"},
+		{"container-in-a-cell", "def f(xs: list[int]):\n    out = []\n    def add(x):\n        out.append(x * 1.5)\n    for x in xs:\n        add(x)\n    return out\n", "f",
+			[]string{"StoreDeref(list[never], cell)", "LoadDeref(cell) -> list[float]"}, "list[float]"},
+		{"function-in-a-parameter", "def apply(g, x):\n    return g(x)\ndef f(a: int):\n    return apply(lambda x: x + a, 2)\n", "apply",
+			[]string{"Call(a function f.<locals>.<lambda>, NULL, int) -> int"}, "int"},
+		{"function-of-two-defs", "def apply(g, x):\n    return g(x)\ndef f(a: int):\n    return apply(lambda x: x + a, 2)\ndef h(a: int):\n    return apply(lambda x: x - a, 2)\n", "apply",
+			[]string{"Call(object, NULL, int) -> object generic"}, "object"},
 		{"free", "def f(a: int):\n    b = 1\n    def g():\n        return a + b\n    return g\n", "f.<locals>.g",
 			[]string{"LoadDeref(cell) -> int", "LoadDeref(cell) -> int", "Add(int, int) -> int"}, "int"},
 		{"free-of-two-types", "def f(a: int):\n    def g():\n        return a\n    def h():\n        nonlocal a\n        a = 1.5\n    return g, h\n", "f.<locals>.g",
@@ -165,7 +175,7 @@ func TestForms(t *testing.T) {
 		{"never-returns", "def g():\n    raise ValueError\ndef f():\n    g()\n    return 1\n", "f",
 			[]string{"Call(function g, NULL)"}, "never"},
 	}
-	for _, tt := range append(append(tests, attributeForms...), objectForms...) {
+	for _, tt := range slices.Concat(tests, attributeForms, objectForms, iterForms) {
 		t.Run(tt.name, func(t *testing.T) {
 			a := codeNamed(t, analyzed(t, "m.py", []byte(tt.src)), tt.code)
 			got := forms(a)

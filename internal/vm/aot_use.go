@@ -203,19 +203,22 @@ func aotCodeStateOf(co *PyCodeObject) *aotCodeState {
 }
 
 // aotLeft counts a call of the compiled function co that goes on in the
-// interpreter now.
-func aotLeft(co *PyCodeObject) {
+// interpreter now. It reports whether compiled code made the call, as far as
+// that is known: while the entries are timed, or off.
+func aotLeft(ts *ThreadState, co *PyCodeObject) (direct bool) {
 	if co.coAOT == nil {
-		return
+		return false
 	}
-	u := &aotCodeStateOf(co).entry
-	if u.timing {
-		if u.began != 0 {
-			u.spent, u.began = aotClock()-u.began, 0
-		}
-		return
+	switch u := &aotCodeStateOf(co).entry; {
+	case u.timing && u.began != 0:
+		u.spent, u.began = aotClock()-u.began, 0
+	case u.timing || u.off:
+		aotStopped(ts, co)
+		return true
+	default:
+		aotCountEntry(co, u, aotLeaveCost)
 	}
-	aotCountEntry(co, u, aotLeaveCost)
+	return false
 }
 
 // aotNoteRefused counts a call of the compiled function co that the
@@ -248,7 +251,7 @@ func aotCountEntry(co *PyCodeObject, u *aotUse, cost time.Duration) {
 // aotStopped counts a call of the compiled function co, by compiled code that has
 // a frame, that goes on in the interpreter now. The caller goes on after it, so
 // that its own entry says nothing of what such calls cost. What they save is
-// the time that compiled code took since the last of them ended (aotEnv.resumed).
+// the time that compiled code took since the last of them ended (aotResumed).
 func aotStopped(ts *ThreadState, co *PyCodeObject) {
 	env := aotEnvOf(ts)
 	since := env.resumed
@@ -271,8 +274,15 @@ func aotStopped(ts *ThreadState, co *PyCodeObject) {
 	}
 }
 
-// aotDirectOff reports whether no compiled code may call the frameless code of
-// co: the checks of the names of its callers fail.
+// aotResumed is called when a call that aotStopped counted has ended.
+func aotResumed(ts *ThreadState) {
+	if env := ts.aotEnv; env.timed != 0 {
+		env.resumed = aotClock()
+	}
+}
+
+// aotDirectOff reports whether no compiled code may call that of co: the checks
+// of the names of its callers fail.
 func aotDirectOff(co *PyCodeObject) bool { return co.coAOTState != nil && co.coAOTState.direct.off }
 
 // aotEntryTiming is the call of the compiled function fn with args while its

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -25,7 +26,7 @@ import (
 
 var methodRules = []rule{
 	{ops(bytecode.OpLoadMethod), inferLoadTypeMethod, emitLoadTypeMethod},
-	{ops(bytecode.OpCall), inferCallMethod, emitCallMethod},
+	{ops(bytecode.OpCall, bytecode.OpCallKw), inferCallMethod, emitCallMethod},
 }
 
 // methodCall is a call of a method of a builtin type.
@@ -88,6 +89,9 @@ func inferCallMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		}
 		c.args[i] = t
 	}
+	if in.Op == bytecode.OpCallKw && !st.inPlace(pc, in, c) {
+		return st.refuse(ReasonCallShape, "a call of %s with keyword arguments", m.Name)
+	}
 	info, ok := methods[m.Name].infer(st, c)
 	switch {
 	case !ok:
@@ -101,6 +105,19 @@ func inferCallMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	info.Call = &Call{Kind: CallTypeMethod, Name: m.Name, Args: c.args, Result: c.result}
 	info.Data = c
 	return info, true
+}
+
+// methodKeywords are the names of the arguments of the methods that take them
+// by keyword too, in their order; "" is one that is taken by position alone.
+var methodKeywords = map[string][]string{}
+
+// inPlace reports whether the keyword arguments of the CallKw in are in the
+// registers in which they would be without their names.
+func (st *state) inPlace(pc int, in bytecode.Instr, c *methodCall) bool {
+	names, ok := st.kwNames(pc, in)
+	first := len(c.args) - len(names)
+	all := methodKeywords[c.name]
+	return ok && first >= 0 && len(c.args) <= len(all) && slices.Equal(names, all[first:len(c.args)])
 }
 
 func emitCallMethod(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
@@ -163,6 +180,28 @@ func plain(stop StopKind, infer func(st *state, c *methodCall) (opInfo, bool), f
 		fg.do(stop, pc, "aotrt.%s(ts, %s%s)", function, self, fg.boxes(pc, c.first, int32(len(c.args))))
 		return ""
 	}}
+}
+
+// views is a method of a dict that returns the view of the given name.
+func views(name string) *method {
+	return &method{
+		func(st *state, c *methodCall) (opInfo, bool) {
+			if len(c.args) != 0 {
+				return opInfo{}, false
+			}
+			item := *c.self.Elem
+			switch name {
+			case "keys":
+				item = *c.self.Key
+			case "items":
+				item = TupleOfItems(*c.self.Key, *c.self.Elem)
+			}
+			return c.returns(iterOf(KindView, name, item))
+		},
+		func(fg *funcGen, pc int, c *methodCall, self string) string {
+			return fmt.Sprintf("aotrt.Dict%s(ts, %s)", strings.ToUpper(name[:1])+name[1:], self)
+		},
+	}
 }
 
 // simple is plain for a function without a result.
@@ -389,7 +428,10 @@ func init() {
 				return ""
 			},
 		},
-		"dict.copy": copies("DictCopy"),
+		"dict.copy":   copies("DictCopy"),
+		"dict.keys":   views("keys"),
+		"dict.values": views("values"),
+		"dict.items":  views("items"),
 
 		"set.add":     plain(StopKey, adds(StopKey), "SetPut"),
 		"set.remove":  discards("SetRemove"),

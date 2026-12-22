@@ -255,6 +255,8 @@ func inferCallKw(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	if callee := st.typ(in.B); callee.Kind == KindClass || callee.Kind == KindBound {
 		return st.callObject(in, callee, kwnames)
+	} else if callee.Kind == KindMethod {
+		return opInfo{}, false // methodRules
 	} else if callee.Kind != KindFunc {
 		return st.refuse(ReasonCallShape, "a call of %s with keyword arguments", callee)
 	}

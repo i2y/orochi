@@ -334,7 +334,39 @@ func init() {
 			owner + "decode":     encodes(TypeStr, "BytesDecode"),
 		})
 	}
+	maps.Copy(methodKeywords, map[string][]string{
+		"bytes.split":      {"sep", "maxsplit"},
+		"bytes.rsplit":     {"sep", "maxsplit"},
+		"bytes.splitlines": {"keepends"},
+		"bytes.replace":    {"", "", "count"},
+		"bytes.decode":     {"encoding", "errors"},
+		"bytearray.decode": {"encoding", "errors"},
+	})
 	maps.Copy(methods, map[string]*method{
+		"bytes.upper":        strOf("BytesUpper"),
+		"bytes.lower":        strOf("BytesLower"),
+		"bytes.strip":        strStrip("BytesStrip(ts, %s, %s)"),
+		"bytes.lstrip":       strStrip("BytesStripLeft(ts, %s, %s)"),
+		"bytes.rstrip":       strStrip("BytesStripRight(ts, %s, %s)"),
+		"bytes.removeprefix": strCut("BytesRemovePrefix"),
+		"bytes.removesuffix": strCut("BytesRemoveSuffix"),
+		"bytes.split":        strSplit("BytesSplit"),
+		"bytes.rsplit":       strSplit("BytesSplitRight"),
+		"bytes.partition":    strParts("BytesPartition"),
+		"bytes.rpartition":   strParts("BytesPartitionRight"),
+		"bytes.splitlines":   strLines("BytesSplitLines"),
+		"bytes.replace":      strReplace("BytesReplace"),
+		"bytes.hex": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if len(c.args) != 0 {
+					return opInfo{}, false
+				}
+				return c.returns(TypeStr, StopStr)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				return fg.get(StopStr, pc, "aotrt.BytesHex(ts, %s)", self)
+			},
+		},
 		"bytes.join": {
 			func(st *state, c *methodCall) (opInfo, bool) {
 				if !c.kinds(KindList) && !c.kinds(KindTuple) {

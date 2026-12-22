@@ -78,6 +78,8 @@ func (a *analysis) resultType(st *state, in bytecode.Instr) Type {
 		}
 	case bytecode.OpMove:
 		return dataType(st.typ(in.B))
+	case bytecode.OpMakeFunction:
+		return a.madeType(in)
 	case bytecode.OpBuildString:
 		return TypeStr
 	case bytecode.OpBuildList:

@@ -76,7 +76,7 @@ func TestCallsOfDefs(t *testing.T) {
 		{"varargs", "def g(*x):\n    return x\ndef f(n: int):\n    return g(n)\n", "", "(n: int) -> tuple[object, ...]"},
 		{"in-if", "if __debug__:\n    def g(x: int):\n        return x\ndef f(n: int):\n    return g(n)\n", "", "(n: int) -> int"},
 		{"in-if-and-else", "if __name__:\n    def g(x: int):\n        return x\nelse:\n    def g(x: int):\n        return -x\ndef f(n: int):\n    return g(n)\n", ReasonGlobalRebound, ""},
-		{"decorated", "def d(g):\n    return g\n@d\ndef g(x: int):\n    return x\ndef f(n: int):\n    return g(n)\n", ReasonGlobal, ""},
+		{"decorated", "def d(g):\n    return g\n@d\ndef g(x: int):\n    return x\ndef f(n: int):\n    return g(n)\n", "", "(n: int) -> int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

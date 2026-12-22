@@ -372,15 +372,14 @@ func AOTSetFrom(ts *ThreadState, v Value) (Value, bool) {
 		}
 		return aotDone(ts, make_new_set(ts, &PySet_Type, v))
 	}
-	if aotIsIter(v) {
-		// An item that is no key would be gone from the iterator.
-		return NULL, false
-	}
-	l, ok := AOTListOf(ts, v)
-	if !ok {
-		return NULL, false
-	}
-	return AOTSetOf(ts, asList(l).ObItem...)
+	// An item that is no key must not be gone from an iterator.
+	return aotTaking(v, func() (Value, bool) {
+		l, ok := AOTListOf(ts, v)
+		if !ok {
+			return NULL, false
+		}
+		return AOTSetOf(ts, asList(l).ObItem...)
+	})
 }
 
 // Iterators.

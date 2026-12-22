@@ -47,7 +47,7 @@ func Pick(filename string, src []byte) (*Report, error) {
 type defInfo struct {
 	name, qualname string
 	line           int
-	node           ast.StmtTy // *ast.FunctionDef or *ast.AsyncFunctionDef
+	node           ast.Node // *ast.FunctionDef, *ast.AsyncFunctionDef or *ast.Lambda
 	where          defCtx
 	class          string // the qualname of the class whose body has the def, "" for no method
 	sig            []param
@@ -61,6 +61,7 @@ type candidate struct {
 	unit    *pickUnit
 	def     *defInfo
 	code    *bytecode.Code
+	key     string // its name in the types of function values (setKeys), or ""
 	storePC int    // the instruction of the module's code that binds the def's name to the function, or -1
 	params  []Type // the types of the parameters, in the order of def.sig
 	// base are the types that the def gives the parameters, guess those that
@@ -116,7 +117,8 @@ type pickUnit struct {
 	mi    *moduleInfo
 	defs  []*defInfo
 	cands []*candidate
-	file  *programFile // nil for a module picked by Pick
+	byKey map[string]*candidate // by candidate.key
+	file  *programFile          // nil for a module picked by Pick
 }
 
 // funcRef is the resolution of a function object: for a module of a
@@ -176,6 +178,8 @@ type moduleInfo struct {
 	// that has each other one among its constants.
 	cells map[cellKey]*cellVar
 	outer map[*bytecode.Code]*bytecode.Code
+	// lambdas are the lambda expressions of the module by their lines.
+	lambdas map[int][]*ast.Lambda
 	// byCode are the candidates of the module's code objects.
 	byCode map[*bytecode.Code]*candidate
 	picker *picker
@@ -241,6 +245,7 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 	}
 	unit.defs = defs
 	unit.cands = append(unit.cands, mi.otherCode(unit)...)
+	unit.setKeys()
 	for _, c := range unit.cands {
 		mi.byCode[c.code] = c
 	}
@@ -408,7 +413,7 @@ func (c *candidate) rejectedCallee() *rejection {
 		switch {
 		case ti.Global != nil && ti.Global.Kind == GlobalFunc:
 			refs = append(refs, ti.Global.ref)
-		case ti.Call != nil && (ti.Call.Kind == CallNew || ti.Call.Kind == CallMethod):
+		case ti.Call != nil:
 			refs = ti.Call.refs()
 		}
 		var first *rejection
@@ -473,7 +478,7 @@ func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName
 		filename: filename, code: code, writes: map[string][]int{}, otherWrites: map[string]bool{}, mathPC: -1,
 		imports: scanImportBindings(m, code, packageName), funcRefs: map[string]*funcRef{}, moduleRefs: map[string]*moduleRef{},
 		codes: map[FuncKey][]*bytecode.Code{}, vars: map[string]*variable{}, byCode: map[*bytecode.Code]*candidate{},
-		cells: map[cellKey]*cellVar{}, outer: map[*bytecode.Code]*bytecode.Code{},
+		cells: map[cellKey]*cellVar{}, outer: map[*bytecode.Code]*bytecode.Code{}, lambdas: lambdas(m),
 	}
 	for pc, in := range code.Instrs {
 		switch in.Op {
@@ -666,9 +671,16 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	for i := range c.params {
 		c.params[i] = mi.paramType(d, i)
 	}
-	rej := func(reason Reason, line int, format string, args ...any) *candidate {
-		c.refused = &rejection{reason: reason, msg: fmt.Sprintf(format, args...), pc: -1, line: line}
-		return c
+	c.refused = judgeCode(c)
+	return c
+}
+
+// judgeCode returns why the structure of the code object of c allows no
+// compiled function, or nil.
+func judgeCode(c *candidate) *rejection {
+	d, code := c.def, c.code
+	rej := func(reason Reason, line int, format string, args ...any) *rejection {
+		return &rejection{reason: reason, msg: fmt.Sprintf(format, args...), pc: -1, line: line}
 	}
 	switch _, async := d.node.(*ast.AsyncFunctionDef); {
 	case async:
@@ -681,14 +693,11 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		return rej(ReasonGenerator, d.line, "a generator (yield in the body)")
 	}
 	for r, k := range code.LocalsPlusKinds {
-		switch {
-		case k&coFastHidden != 0:
+		if k&coFastHidden != 0 {
 			return rej(ReasonComp, d.line, "the hidden local %s of an inlined comprehension", code.LocalsPlusNames[r])
-		case k&coFastCell != 0:
-			return rej(ReasonClosure, d.line, "the variable %s is a cell, for a function in this one", code.LocalsPlusNames[r])
 		}
 	}
-	return c
+	return nil
 }
 
 // storeOf returns the instruction of the module's code that binds a name to

@@ -122,8 +122,17 @@ func (c *candidate) learns(i int, t Type) bool {
 // open parameters of c, in the fixed point. An argument of which nothing is
 // known says nothing, and one that no guard can test makes no guess.
 func (p *picker) learn(c *candidate, args []Type) {
-	changed := !c.called
-	c.called = true
+	if changed := p.learnTypes(c, args); changed || !c.called {
+		c.called = true
+		p.push(c)
+		p.changed(c)
+	}
+}
+
+// learnTypes joins the types args into those of the parameters, for learn, and
+// reports whether one has changed.
+func (p *picker) learnTypes(c *candidate, args []Type) bool {
+	changed := false
 	for i, t := range args {
 		if !c.learns(i, t) {
 			continue
@@ -136,10 +145,7 @@ func (p *picker) learn(c *candidate, args []Type) {
 			c.params[i], changed = t, true
 		}
 	}
-	if changed {
-		p.push(c)
-		p.changed(c)
-	}
+	return changed
 }
 
 // settle gives the open parameters without a type, when the fixed point has

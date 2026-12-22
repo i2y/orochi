@@ -148,6 +148,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -286,6 +287,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 			g.byFunc[fn] = gf
 		}
 	}
+	g.setTakesFunc()
 	ids := make(map[string]*genFunc)
 	for _, gf := range g.funcs {
 		if other := ids[gf.id]; other != nil {
@@ -403,6 +405,9 @@ type genFunc struct {
 	// code is the function whose variable of the kind aotrt.Func has the
 	// code object: gf itself, or for a loop maybe another one.
 	code *genFunc
+	// takesFunc says that the frameless function has a parameter fn, the
+	// function object (setTakesFunc).
+	takesFunc bool
 	// statics are the registers whose objects the closure has (Function.statics):
 	// in code with a frame those that they got after Python code ran last, and
 	// closureHolds.
@@ -725,6 +730,9 @@ func (g *generator) asksNames(ti *Instr) bool {
 		if x.super {
 			return true
 		}
+	case *builtinCall:
+		// isinstance with a builtin type: the load of its name asks.
+		return false
 	}
 	return ti.Global != nil && ti.Global.Kind != GlobalVar && !ti.Global.interpreted() || ti.Attr != "" || g.callsFast(ti.Call) ||
 		ti.Call != nil && ti.Call.Kind == CallBuiltin && ti.Call.Name == "isinstance"
@@ -787,7 +795,24 @@ func (fg *funcGen) temp(typ string) string {
 	if !ok {
 		panic("aot: a variable of the Go type " + typ)
 	}
-	return fg.use(fmt.Sprintf("x%d%s", n, letter), typ)
+	return fg.declare(fmt.Sprintf("x%d%s", n, letter), typ)
+}
+
+var tempNames = regexp.MustCompile(`\bx[0-9]+[ifbvc]\b`)
+
+// readTemps marks the variables of temp that the code reads: nothing reads the
+// value of an instruction whose result no other needs.
+func (fg *funcGen) readTemps() {
+	for _, text := range [][]byte{fg.head.Bytes(), fg.body.Bytes(), fg.tail.Bytes()} {
+		for line := range bytes.Lines(text) {
+			if left, right, ok := bytes.Cut(line, []byte(" = ")); ok && !bytes.ContainsAny(left, "([{;") && !bytes.HasPrefix(bytes.TrimSpace(left), []byte("if ")) {
+				line = right
+			}
+			for _, name := range tempNames.FindAll(line, -1) {
+				fg.read[string(name)] = true
+			}
+		}
+	}
 }
 
 // scratch returns one of the scratch variables that all instructions share,
@@ -797,7 +822,7 @@ func (fg *funcGen) temp(typ string) string {
 // closure held (gen_fast.go).
 func (fg *funcGen) scratch(name string) string {
 	typ := map[string]string{"ok": "bool", "v": "aotrt.Value", "r": "aotrt.Value", "callee": "*aotrt.Function",
-		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool", "which": "uint16", "xv": "aotrt.Value"}[name]
+		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool", "which": "uint16", "xv": "aotrt.Value", "state": "int"}[name]
 	return fg.use(name, typ)
 }
 
@@ -1088,6 +1113,9 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 		return
 	}
 	for r := 0; r < fg.nloc; r++ {
+		if !fg.framed() && fg.co.LocalsPlusKinds[r]&coFastCell != 0 {
+			fmt.Fprintf(w, "rec.Cell(%d, %s)\n", r, fg.cell(r))
+		}
 		if !dirty[r] || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
 			continue
 		}
@@ -1211,11 +1239,26 @@ func (fg *funcGen) stopIf(kind StopKind, cond string, q int) {
 	if kind == StopCRecursion && !fg.framed() {
 		return
 	}
-	fg.stops[q] = true
 	if fg.g.opts.ForceStops {
 		// First, since the operation can be done when cond does not hold.
 		cond = "aotForced() || " + cond
 	}
+	fg.stopWhere(kind, cond, q)
+}
+
+// forcedStop writes a stop before the instruction q for the tests alone
+// (GenOptions.ForceStops), where something is done before a stopWhere.
+func (fg *funcGen) forcedStop(kind StopKind, q int) {
+	if fg.g.opts.ForceStops {
+		fg.stopWhere(kind, "aotForced()", q)
+	}
+}
+
+// stopWhere is stopIf for a condition that says that the instruction has done
+// something, which the code has taken back, or nothing: no other stop may come
+// in its place.
+func (fg *funcGen) stopWhere(kind StopKind, cond string, q int) {
+	fg.stops[q] = true
 	fg.line("if %s {\n%s\n}", cond, fg.gotoStop(kind, q, fmt.Sprintf("s%d", q)))
 }
 
@@ -1309,6 +1352,9 @@ func (fg *funcGen) generate() error {
 		if fg.flags[i] {
 			fmt.Fprintf(&fg.head, "%s = true\n", fg.declare(fg.flagName(i), "bool"))
 		}
+	}
+	if fg.loop == nil { // the frame of a loop has them
+		fg.makeCells()
 	}
 	// The function's entry: the check of the eval breaker of RESUME, whose
 	// work the interpreter does before it steps over the NOP that stands
@@ -1616,7 +1662,7 @@ func (fg *funcGen) assemble() {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountEnter(%d)\n", gf.index)
 	}
-	w.WriteString("f := aotrt.Push(ts, fn)\n" + fg.makeCells())
+	w.WriteString("f := aotrt.Push(ts, fn)\n")
 	fg.writeCode(w)
 }
 
@@ -1628,6 +1674,7 @@ func (fg *funcGen) writeCode(w *bytes.Buffer) {
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool { return varOrder(names[i]) < varOrder(names[j]) })
+	fg.readTemps()
 	if len(names) > 0 {
 		w.WriteString("var (\n")
 		for _, name := range names {
@@ -1635,7 +1682,9 @@ func (fg *funcGen) writeCode(w *bytes.Buffer) {
 		}
 		w.WriteString(")\n")
 		for _, name := range names {
-			if !fg.read[name] {
+			// The instructions of a loop that read a variable can be left out
+			// after it was declared.
+			if !fg.read[name] || fg.loop != nil {
 				fmt.Fprintf(w, "_ = %s\n", name)
 			}
 		}

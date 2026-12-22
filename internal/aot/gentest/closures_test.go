@@ -1,9 +1,11 @@
 package gentest_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
 )
 
@@ -239,7 +241,7 @@ func TestClosures(t *testing.T) {
 		}
 		n := 0
 		for _, v := range reports[i].Verdicts {
-			if !strings.Contains(v.QualName, "<locals>") {
+			if !strings.Contains(v.QualName, "<locals>") || v.Line >= firstMade(t, reports[i]) {
 				continue
 			}
 			if !v.Accepted {
@@ -301,6 +303,204 @@ print(acc, count(0), triangle(5), total())
 		}
 	}
 	if names < 18 {
+		t.Errorf("only %d functions ran", names)
+	}
+}
+
+// madeProgram calls the functions of the module closures that make functions
+// and call them.
+const madeProgram = closuresPrelude + `
+import types
+
+def run(name, *lists):
+    f = getattr(closures, name)
+    for args in lists:
+        for _ in range(3):
+            show(f, *args)
+
+run('twice', (5,), (BIG,), (BIG - 1,), (2.5,), ('a',))
+run('shared', (1, 2), (BIG - 1, 1), (BIG, 1), (2**40, 2**40), (1.5, 2))
+run('recursive', (0,), (5,), (20,), (21,), (25,), (2.0,))
+run('mutual', (0, 0), (7, 0), (8, 0), (8, -1), (True, 0))
+run('with_lambdas', (3,), (0,), (BIG,), (2.5,))
+run('defaults', (3, 2.5), (BIG, 1.0), (1, 2), (-2**63, 1.0))
+run('add_and_scale', (1, 2, 3), (BIG, 1, 1), (2, BIG, 3))
+run('apply_adder', (3, 1, 10), (BIG // 3, 0, 10), (1, 1.5, 3), (1, 2, 0))
+run('area', (1,), (100,))
+run('one_cell', (0,), (1,), (9,))
+run('deep_stop', (1, 2), (2**40, 2**40), (-2**63, 1), (BIG, 1))
+run('raises_inside', (1,), (3,), (0,))
+run('top_lambda', (3,), (3, 4), (BIG,), ('x',))
+run('by_last', ([(1, 2.5), (2, 1.5), (3, 2.5), (4, 0.5)],), ([(1, 'b'), (2, 'a')],), ([(1, 2.5), 7],), ([(1, 2.5), (2,)],))
+run('mapped', ([1, 2, 3], 2), ([1, BIG, 3], 2), ([1.5, 2], 1), ([1, 'a'], 2))
+run('decorated', (3,), (BIG,), ('a',))
+run('call_decorated', (3,), (BIG,), (1.5,))
+run('not_yet', (1,), (0,), (2.5,), (-1,))
+run('gone', (1,), (5,), (3,))
+run('uses_helper', (3,), (BIG,), (1.5,))
+run('uses_helper_in_a_loop', (0,), (5,))
+old_helper = closures.helper
+for other in (lambda x: x - 1000, lambda x: 'a', old_helper):
+    closures.helper = other
+    run('uses_helper', (3,), (BIG,))
+    run('uses_helper_in_a_loop', (0,), (5,))
+run('tally', (['a', 'b', 'a'],), (['a', 3, 'a'],), ([],), (['a', []],))
+run('collected', (0,), (5,), (2.5,))
+run('lambdas_in_a_list', (0,), (10,), (True,))
+run('fib', (30,), (2.0,), (200,), ('a',))
+print(queens([False] * 6, [False] * 12, [False] * 12, 6), queens([False] * 6, [False] * 12, [None] * 12, 6))
+show(queens, [False] * 3, [False] * 12, [False] * 12, 6)
+
+# The functions that come out share their cells with the code that made them.
+for name in ('keep', 'keep_two'):
+    for args in ((3, 4), (3, -4), (2**40, 2**40), (BIG, 1), (-BIG, 2), (1.5, 2)):
+        try:
+            f = getattr(closures, name)(*args)
+        except Exception as e:
+            print(name, args, ''.join(traceback.format_exception(e)))
+            continue
+        show(f, *([5] if f.__code__.co_argcount else []))
+        show(f, *([BIG] if f.__code__.co_argcount else []))
+
+f, g = annotated(3), annotated(4)
+print(f.__name__, f.__qualname__, f.__module__, f.__doc__, f.__defaults__, f.__kwdefaults__, f.__dict__, f.__annotations__, f.__type_params__)
+print(f.__code__ is g.__code__, f.__closure__[0] is g.__closure__[0], f.__globals__ is vars(closures), f.__builtins__ is g.__builtins__)
+show(f, 1); show(g, 1.5)
+print(compose(add_int(1), add_float(2.0), 3.0), compose(str, repr, 4), compose(top_lambda, add_int(5), 6))
+
+# Other functions in the cells.
+caller, callee = replaced(5)
+show(caller, 1)
+calls = []
+def spy(x):
+    fr = sys._getframe(1)
+    calls.append((fr.f_code.co_qualname, fr.f_lineno - fr.f_code.co_firstlineno, x))
+    return x
+at = caller.__code__.co_freevars.index('callee')
+for other in (spy, str, add_int(7), add_int('a'), lambda x: x, None, replaced(9)[1], types.FunctionType(callee.__code__, {}, 'z', None, callee.__closure__)):
+    caller.__closure__[at].cell_contents = other
+    for _ in range(3):
+        try:
+            print('replaced', caller(1))
+        except Exception as e:
+            print('replaced', type(e), e, traceback.extract_tb(e.__traceback__)[-1].name)
+print(calls)
+caller.__closure__[at].cell_contents = callee
+show(caller, 1)
+callee.__code__ = replaced(1)[0].__code__.replace(co_freevars=('n',)) if False else add_int(1).__code__
+show(caller, 1)
+
+# Globals that only the interpreter looks into, and others.
+class K(str):
+    def __eq__(self, other): return str(self) == other
+    def __hash__(self): return hash(str(self))
+for extra in ({5: 6}, {K('zz'): 1}, {}, {'__name__': 'other'}, {'__builtins__': {'sum': 1}}):
+    ns = {**vars(closures), **extra}
+    for name in ('twice', 'with_lambdas', 'keep', 'apply_adder', 'recursive'):
+        o = getattr(closures, name)
+        f = types.FunctionType(o.__code__, ns, name, o.__defaults__, o.__closure__)
+        args = (5, 6, 7)[:o.__code__.co_argcount]
+        for _ in range(2):
+            show(f, *args)
+        r = f(*args)
+        if type(r) is types.FunctionType:
+            print(r.__module__, r.__globals__ is ns, r.__builtins__ is f.__builtins__)
+ns = dict(vars(closures))
+del ns['__builtins__'], ns['__name__']
+f = types.FunctionType(keep.__code__, ns)
+r = f(3, 4)
+print(r.__module__, r.__builtins__ is __builtins__, r.__builtins__ is f.__builtins__, r())
+
+# The recursion limit, in calls of functions that code has made.
+old = sys.getrecursionlimit()
+sys.setrecursionlimit(150)
+for n in range(100, 160, 3):
+    try:
+        print(n, recursive(n) % 1000007, end=' ')
+    except RecursionError as e:
+        print(n, e, len(traceback.extract_tb(e.__traceback__)) > 90, end=' ')
+    try:
+        print(mutual(n, 0), end=' ')
+    except RecursionError as e:
+        print(e, end=' ')
+print()
+sys.setrecursionlimit(old)
+
+# Frames.
+events = []
+def trace(frame, event, arg):
+    if frame.f_code.co_filename.endswith('closures.py'):
+        events.append((frame.f_code.co_name, event, frame.f_lineno - frame.f_code.co_firstlineno))
+    return trace
+sys.settrace(trace)
+shared(1, 2); with_lambdas(3)
+sys.settrace(None)
+print(events)
+`
+
+// firstMade returns the line of the first function of the module closures that
+// makes functions and calls them.
+func firstMade(t *testing.T, rep *aot.Report) int {
+	for _, v := range rep.Verdicts {
+		if v.QualName == "twice" {
+			return v.Line
+		}
+	}
+	t.Fatal("no function twice")
+	return 0
+}
+
+// TestClosuresMade compares the functions that make functions in compiled and
+// interpreted code.
+//
+// The interpreter runs these: sorted and list are no builtins that compiled
+// code calls, the key of by_last gets the items of any list, and the default of
+// a parameter of annotated's function is not of the type of its annotation.
+func TestClosuresMade(t *testing.T) {
+	interpreted := []string{"by_last", "by_last.<locals>.<lambda>", "mapped", "annotated.<locals>.inner"}
+	_, c := kernelCompare(t, madeProgram)
+	mods, reports := pickCorpus(t)
+	for i, m := range mods {
+		if m.Name != gentest.ClosuresModule {
+			continue
+		}
+		for _, v := range reports[i].Verdicts {
+			if v.Line < firstMade(t, reports[i]) || slices.Contains(interpreted, v.QualName) {
+				continue
+			}
+			if !v.Accepted {
+				t.Errorf("%s is rejected: %s: %s", v.QualName, v.Reason, v.Message)
+			} else if c.entries[funcIndex(m.Name+"."+v.QualName)] == 0 {
+				t.Errorf("the compiled code of %s did not run", v.QualName)
+			}
+		}
+	}
+}
+
+// TestClosuresMadeNoStops runs these functions with values that their code
+// expects.
+func TestClosuresMadeNoStops(t *testing.T) {
+	_, c := kernelCompare(t, `
+from closures import *
+
+acc = 0.0
+for i in range(100):
+    acc += twice(i) + shared(i, 2) + keep(i, 2)() + keep_two(i, 3)(1) + recursive(9) + mutual(8, 0) + with_lambdas(i)
+    acc += defaults(i, 0.5) + add_and_scale(i, 2, 3) + apply_adder(1, i, 5) + area(4) + one_cell(4) + deep_stop(i, 3)
+    acc += replaced(i)[0](1) + raises_inside(1) + tally(['a', 'b', 'a'])['a'] + collected(5) + lambdas_in_a_list(5) + fib(40)
+print(acc, queens([False] * 6, [False] * 12, [False] * 12, 6))
+`)
+	names := 0
+	for i, name := range c.names {
+		if !strings.HasPrefix(name, gentest.ClosuresModule+".") || c.entries[i] < 50 {
+			continue
+		}
+		names++
+		if c.stops[i] != 0 {
+			t.Errorf("%s: %d stops in %d runs: %v", name, c.stops[i], c.entries[i], c.kinds[i])
+		}
+	}
+	if names < 35 {
 		t.Errorf("only %d functions ran", names)
 	}
 }

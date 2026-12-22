@@ -297,6 +297,7 @@ func init() {
 		// goes before the ones below it: it can compile an instruction that
 		// they compile otherwise.
 		ordRules,      // ord.go
+		builtinRules,  // builtins.go
 		callRules,     // infer_call.go
 		attrRules,     // infer_attr.go
 		objectRules,   // infer_object.go
@@ -304,8 +305,10 @@ func init() {
 		bytesRules,    // rules_bytes.go
 		strRules,      // rules_str.go
 		cellRules,     // infer_cells.go
+		funcRules,     // infer_funcs.go
 		// The operations and the methods of lists, tuples, dicts and sets.
 		methodRules,    // methods.go
+		iterRules,      // iter.go
 		containerRules, // infer_cont.go
 		// The operations on any object where a number is expected.
 		anyRules, // rules_any.go

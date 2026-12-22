@@ -8,18 +8,33 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
-// TestAOTUseDirect checks when a frameless function that compiled code with a
-// frame calls, and that stops each time, goes out of use: the loop of calls(n)
-// calls the frameless code of f, which stops at its first instruction. What the
-// loop saves between two stops is the time that the clock says.
+// TestAOTUseDirect checks when a function that compiled code with a frame calls,
+// and that stops each time, goes out of use: the loop of calls(n) calls the
+// compiled code of f, which stops at its first instruction. What the loop saves
+// between two stops is the time that the clock says.
 func TestAOTUseDirect(t *testing.T) {
+	stop := func(ts *ThreadState, f *AOTFunc, arg Value) Value {
+		AOTBefore(ts, f, 1).Value(0, arg)
+		return AOTMaterialize(ts, nil)
+	}
+	stopFramed := func(ts *ThreadState, f *AOTFunc, arg Value) Value {
+		frame := AOTPush(ts, AOTMethodFunc(ts, f))
+		frame.localsplus[0] = arg
+		return AOTContinue(ts, frame, 1)
+	}
 	for _, tt := range []struct {
 		name string
+		call func(ts *ThreadState, f *AOTFunc, arg Value) Value
 		tick time.Duration // between the end of a stop and the next one
-		off  bool
+		// first is the number of calls until f is off. The stops are counted
+		// until the clock is read twice, and then timed; those of a function
+		// with a frame count as those of its entry before.
+		first int32
 	}{
-		{"loses", 1, true},
-		{"pays", 50, false},
+		{"loses", stop, 1, 2*aotUseCount + aotUseSamples},
+		{"pays", stop, 50, 0},
+		{"loses, with a frame", stopFramed, 1, 4*aotUseCount + aotUseSamples},
+		{"pays, with a frame", stopFramed, 50, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			const slot = 5300 // past those of functions that other tests register
@@ -45,9 +60,8 @@ func TestAOTUseDirect(t *testing.T) {
 							return header + 1
 						}
 						direct++
-						AOTBefore(ts, f, 1).Value(0, regs[next.A])
 						frame.instrPtr = call
-						if AOTMaterialize(ts, nil).IsNULL() {
+						if tt.call(ts, f, regs[next.A]).IsNULL() {
 							return AOTLoopRaised
 						}
 					}
@@ -80,15 +94,14 @@ func TestAOTUseDirect(t *testing.T) {
 				t.Fatalf("%d direct calls, want 100; on: %v", n, on())
 			}
 			n := calls("2000")
-			if !tt.off {
+			if tt.first == 0 {
 				if n != 1999 || !on() || env.timed != 0 {
 					t.Fatalf("%d direct calls, want 1999; on: %v; %d timed", n, on(), env.timed)
 				}
 				return
 			}
-			// The stops are counted until the clock is read twice, and then
-			// timed. The loop, whose names do not hold any more, goes off too.
-			if want := int(2*aotUseCount+aotUseSamples) - 100; n != want || !aotDirectOff(fco) || on() || env.timed != 0 {
+			// The loop, whose names do not hold any more, goes off too.
+			if want := int(tt.first) - 100; n != want || !aotDirectOff(fco) || on() || env.timed != 0 {
 				t.Fatalf("%d direct calls, want %d; f off: %v; loop off: %v; %d timed", n, want, aotDirectOff(fco), co.coAOTState.loops[0].use.off, env.timed)
 			}
 			if n := calls("2000"); n != 0 {

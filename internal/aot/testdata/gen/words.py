@@ -126,6 +126,14 @@ def m_split_count(s: str) -> int:
     return n
 
 
+def m_split_named(s: str) -> list[str]:
+    return s.split('a', maxsplit=1) + s.rsplit(sep='a', maxsplit=1) + s.splitlines(keepends=True)
+
+
+def m_named(s: str) -> bytes:
+    return s.replace('a', 'bc', count=1).expandtabs(tabsize=4).encode(encoding='utf-8') + s.encode('ascii', 'replace')
+
+
 def m_split_at(s: str, t: str) -> int:
     n = 0
     for w in s.split(t):

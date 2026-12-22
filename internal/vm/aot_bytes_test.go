@@ -249,3 +249,82 @@ func TestAOTBytesIter(t *testing.T) {
 		t.Error("an int is an iterator")
 	}
 }
+
+// TestAOTBytesMethods checks the methods of bytes that make other ones.
+func TestAOTBytesMethods(t *testing.T) {
+	ts := listThreadState(t)
+	var all []Value
+	for _, v := range append(aotByteStrings(ts), PyBytes_FromString(" a\tB  c\n"), PyBytes_FromString("a\nb\r\nc\r"), PyBytes_FromString("aXbXc"), PyBytes_FromString("X"), PyBytes_FromString(" ")) {
+		if PyBytes_CheckExact(v) {
+			all = append(all, v)
+		}
+	}
+	for _, v := range all {
+		call := func(name string, args ...Value) Value {
+			return PyObject_CallMethodObjArgs(ts, v, PyUnicode_FromString(name), args...)
+		}
+		// same compares the types, the values, and which objects are v or are
+		// shared.
+		same := func(name string, got Value, ok bool, want Value, args ...Value) {
+			t.Helper()
+			what := fmt.Sprintf("%s.%s%s", reprOf(t, ts, v), name, reprOf(t, ts, tupleFromRegs(args).value()))
+			if want.IsNULL() {
+				if PyErr_Clear(ts); ok {
+					t.Errorf("%s does not raise", what)
+				}
+				return
+			}
+			if !ok || PyErr_Occurred(ts) != nil {
+				t.Fatalf("%s is not covered", what)
+			}
+			if got.O.ObType != want.O.ObType || reprOf(t, ts, got) != reprOf(t, ts, want) || Is(got, v) != Is(want, v) {
+				t.Errorf("%s: %s, want %s", what, reprOf(t, ts, got), reprOf(t, ts, want))
+			}
+		}
+		strip := func(name string, f func(*ThreadState, Value, Value) Value, set Value) {
+			same(name, f(ts, v, set), true, call(name, set), set)
+		}
+		strips := func(set Value) {
+			strip("strip", AOTBytesStrip, set)
+			strip("lstrip", AOTBytesStripLeft, set)
+			strip("rstrip", AOTBytesStripRight, set)
+		}
+		splits := func(sep Value) {
+			for _, most := range []int64{-1, 0, 1, 2, 100} {
+				got, ok := AOTBytesSplit(ts, v, sep, most)
+				same("split", got, ok, call("split", sep, MakeInt(most)), sep, MakeInt(most))
+				got, ok = AOTBytesSplitRight(ts, v, sep, most)
+				same("rsplit", got, ok, call("rsplit", sep, MakeInt(most)), sep, MakeInt(most))
+			}
+		}
+		strips(Py_None)
+		splits(Py_None)
+		got, ok := AOTBytesUpper(ts, v)
+		same("upper", got, ok, call("upper"))
+		got, ok = AOTBytesLower(ts, v)
+		same("lower", got, ok, call("lower"))
+		got, ok = AOTBytesHex(ts, v)
+		same("hex", got, ok, call("hex"))
+		for _, ends := range []bool{false, true} {
+			got, ok := AOTBytesSplitLines(ts, v, ends)
+			same("splitlines", got, ok, call("splitlines", PyBool_FromLong(ends)), PyBool_FromLong(ends))
+		}
+		for _, w := range all {
+			strips(w)
+			splits(w)
+			strip("removeprefix", AOTBytesRemovePrefix, w)
+			strip("removesuffix", AOTBytesRemoveSuffix, w)
+			got, ok := AOTBytesPartition(ts, v, w)
+			same("partition", got, ok, call("partition", w), w)
+			got, ok = AOTBytesPartitionRight(ts, v, w)
+			same("rpartition", got, ok, call("rpartition", w), w)
+			for _, new := range []string{"", "Y", "long"} {
+				for _, most := range []int64{-1, 0, 1, 5} {
+					new := PyBytes_FromString(new)
+					got, ok := AOTBytesReplace(ts, v, w, new, most)
+					same("replace", got, ok, call("replace", w, new, MakeInt(most)), w, new, MakeInt(most))
+				}
+			}
+		}
+	}
+}

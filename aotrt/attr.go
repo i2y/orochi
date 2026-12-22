@@ -86,6 +86,9 @@ const (
 	// when the object is its first argument (View.Super, with the results of
 	// Which). All of a site are for one method.
 	MemberSuper = vm.AOTMemberSuper
+	// MemberSuperOf: which of Funcs super(class, object).Name(...) calls, for the
+	// class that the global Class is.
+	MemberSuperOf = vm.AOTMemberSuperOf
 	// MemberIsInstance: whether isinstance(obj, class) holds for the class
 	// that the global Class is (View.Which: 1, 0, or 1<<16 - 1 for unknown).
 	MemberIsInstance = vm.AOTMemberIsInstance
@@ -187,6 +190,26 @@ func NewInit(ts *Thread, s *NewSite) *Function { return vm.AOTNewInit(ts, s) }
 // the new object obj, returned r: obj, or the zero Value with the exception of
 // __init__ or the TypeError for an r that is not None.
 func InitResult(ts *Thread, obj, r Value) Value { return vm.AOTInitResult(ts, obj, r) }
+
+// NewData returns a new object of the class of s, a data class, whose fields
+// (NewSite.Fields) have the values xs, in the order of the parameters of its
+// __init__ and NULL (NoValue) for a default. It is NULL when the interpreter has
+// to make the call. room is that of the code (Room for code with a frame).
+func NewData(ts *Thread, s *NewSite, room int, xs ...Value) Value {
+	return vm.AOTNewData(ts, s, room, xs...)
+}
+
+// NoValue is NULL.
+func NoValue() Value { return vm.NULL }
+
+// SuperInit returns what super().__init__ is in the method f for its first
+// argument self, when all that a call of it does is to keep the arguments of an
+// exception: InitException does that then. It is NULL otherwise. f has to be a
+// function that the closure names.
+func SuperInit(ts *Thread, f *Func, self Value) Value { return vm.AOTSuperInit(ts, f, self) }
+
+// InitException is BaseException.__init__(self, *args).
+func InitException(self Value, args ...Value) { vm.AOTInitException(self, args...) }
 
 // Operators of instances. Code calls the method of a + b, -a or a == b, which a
 // view found (MemberOperator), as it calls another method, where PlainRight and

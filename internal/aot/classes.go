@@ -34,6 +34,8 @@ type class struct {
 	// dataclass for a class that the decorator dataclass gives an __init__,
 	// unless it has one.
 	enum, dataclass bool
+	// exception is set when a base is one of exceptionBases.
+	exception bool
 	// mro are the class and its bases in the order in which an attribute is
 	// looked up. family is mro and the classes that derive from the class,
 	// with theirs: all whose methods an instance of the class can have.

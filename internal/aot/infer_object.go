@@ -35,8 +35,13 @@ type boundMethod struct {
 	// refs are the functions that it can be, that of class first, as far as
 	// they are candidates. static says that they are static methods, and super
 	// that super().name finds them in a method of class.
-	refs          []*funcRef
-	static, super bool
+	// any says that they are those of all classes that have a method of the
+	// name.
+	refs               []*funcRef
+	static, super, any bool
+	// exception says that it is no function of the program but the __init__ that
+	// builtin exceptions have, found by super().__init__.
+	exception bool
 }
 
 // returnsFunction are the decorators, besides staticmethod, that return the
@@ -128,6 +133,14 @@ func (t *classTable) boundMethod(c *class, name string, super bool) (*boundMetho
 	return m, ""
 }
 
+// key is the name of the type of m.
+func (m *boundMethod) key() string {
+	if m.any {
+		return "*." + m.name
+	}
+	return boundName(m.class, m.name, m.super)
+}
+
 // boundName is the name of the type of what boundMethod returns.
 func boundName(c *class, name string, super bool) string {
 	if super {
@@ -176,6 +189,23 @@ func inferMethodLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case KindInstance, KindOptional, KindNone:
 	case KindClass:
 		return st.classMethod(in, st.a.mod.classes.classes[t.Name])
+	case KindObject:
+		m, c := st.a.mod.classes.unknownMethod(st.name(in.C))
+		if m == nil || st.isLocal(in.A) || st.isLocal(in.A+1) {
+			return opInfo{}, false
+		}
+		info, self := opInfo{Stops: []StopKind{StopMethod}, Data: m}, TypeObject
+		if c != nil {
+			self = c.instance()
+			if in.B != in.A && in.B != in.A+1 {
+				info.NextIs = []regType{{in.B, self}}
+			}
+		}
+		if m.static {
+			self = Type{Kind: KindNull}
+		}
+		info.Writes = []regType{{in.A, Type{Kind: KindBound, Name: m.key()}}, {in.A + 1, self}}
+		return info, true
 	default:
 		return opInfo{}, false // the next rule
 	}
@@ -244,7 +274,8 @@ func (st *state) classMethod(in bytecode.Instr, c *class) (opInfo, bool) {
 // LoadSuperAttr is at pc, in a method of a class of the program. The three
 // instructions before it load super, the class and the object, and have no
 // effect: where the interpreter has to make the call, it goes on at the first of
-// them, which has the stop of the LoadSuperAttr (StopMethod). The state is that before one of them or before the LoadSuperAttr.
+// them, which has the stop of the LoadSuperAttr (StopMethod). The state is that
+// before one of them or before the LoadSuperAttr.
 func (st *state) superCall(pc int) (m *boundMethod, ok bool) {
 	a := st.a
 	d, code := a.cand.def, a.co.Instrs
@@ -267,6 +298,10 @@ func (st *state) superCall(pc int) (m *boundMethod, ok bool) {
 		return nil, st.refused(ReasonAttribute, "super() of %s", t)
 	}
 	m, why := c.table.boundMethod(c, name, true)
+	if m == nil && name == "__init__" && len(c.superMethods(name)) == 0 && slices.ContainsFunc(c.mro, func(k *class) bool { return k.exception }) {
+		m = &boundMethod{class: c, name: name, super: true, exception: true}
+		c.table.bound[boundName(c, name, true)] = m
+	}
 	if m == nil || m.static {
 		return nil, st.refused(ReasonAttribute, "a call of super().%s in %s, %s", name, c.key, cmp.Or(why, "which is a static method"))
 	}
@@ -286,7 +321,33 @@ func inferClassCell(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	return opInfo{Writes: []regType{{in.A, Type{Kind: KindSelf}}}}, true
 }
 
+// superOf returns the method that the call super(C, self).name(...) calls whose
+// LoadSuperAttr is in, for a class C of the program.
+func (st *state) superOf(in bytecode.Instr) (m *boundMethod, ok bool) {
+	callee, class, self := st.typ(in.B), st.typ(in.B+1), st.typ(in.B+2)
+	if callee.Kind != KindBuiltin || callee.Name != "super" || class.Kind != KindClass || !self.Kind.IsAny() || st.isLocal(in.A) || st.isLocal(in.A+1) {
+		return nil, st.refused(ReasonAttribute, "super(%s, %s)", class, self)
+	}
+	c, name := st.a.mod.classes.classes[class.Name], st.name(in.C)
+	m, why := c.table.boundMethod(c, name, true)
+	if m == nil || m.static {
+		return nil, st.refused(ReasonAttribute, "a call of super(%s, self).%s, %s", c.key, name, cmp.Or(why, "which is a static method"))
+	}
+	return m, true
+}
+
 func inferSuperLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if in.Flags == 3 {
+		m, ok := st.superOf(in)
+		if !ok {
+			return opInfo{}, false
+		}
+		return opInfo{
+			Writes: []regType{{in.A, Type{Kind: KindBound, Name: boundName(m.class, m.name, true)}}, {in.A + 1, st.typ(in.B + 2)}},
+			Stops:  []StopKind{StopMethod},
+			Data:   m,
+		}, true
+	}
 	m, ok := st.superCall(pc)
 	if !ok {
 		return opInfo{}, false
@@ -344,6 +405,16 @@ func (st *state) callObject(in bytecode.Instr, callee Type, kwnames []string) (o
 
 // callMethod is the call in of the method m.
 func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwnames []string) (opInfo, bool) {
+	if m.exception {
+		if len(kwnames) > 0 {
+			return st.refuse(ReasonCallArgs, "calls the __init__ of an exception with keywords")
+		}
+		return opInfo{
+			Writes: []regType{{in.A, TypeNone}},
+			Stops:  []StopKind{StopCRecursion},
+			Call:   &Call{Kind: CallBuiltin, Name: "BaseException.__init__", Args: append([]Type{st.typ(in.B + 1)}, args...), Self: true, Result: TypeNone},
+		}, true
+	}
 	call := &Call{Kind: CallMethod, Keywords: len(kwnames), Self: !m.static}
 	if call.Self {
 		args = append([]Type{st.typ(in.B + 1)}, args...)
@@ -358,6 +429,12 @@ func (st *state) callFuncs(in bytecode.Instr, call *Call, m *boundMethod, args [
 	var all argBinding
 	others := false
 	for _, ref := range m.refs {
+		args := args
+		if call.Self && args[0].Kind == KindObject {
+			// The method was found in the class of the object.
+			args = slices.Clone(args)
+			args[0] = ref.cand.params[0]
+		}
 		b := st.bind(ref.key, ref, args, kwnames)
 		all.later = all.later || b.later
 		if !b.ok {
@@ -388,21 +465,25 @@ func (st *state) callFuncs(in bytecode.Instr, call *Call, m *boundMethod, args [
 // callClass is the call in of the class c.
 func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []string) (opInfo, bool) {
 	var init *defInfo
+	var data *class
 	for _, k := range c.mro {
 		switch x := k.attrs["__init__"]; {
 		case k.outside, k.enum, k.defs["__new__"] != nil, k.attrs["__new__"] != nil:
 			return st.refuse(ReasonNew, "a call of the class %s, which has a base, a decorator, a metaclass or a __new__ that may do more", c.key)
-		case init != nil:
+		case init != nil, data != nil:
 		case k.defs["__init__"] != nil:
 			init = k.defs["__init__"]
 			if static, ok := k.plain(init); static || !ok || init.cand == nil {
 				return st.refuse(ReasonNew, "a call of the class %s, whose __init__ has a decorator or no code", c.key)
 			}
 		case k.dataclass:
-			return st.refuse(ReasonNew, "a call of the data class %s", c.key)
+			data = k
 		case x != nil && x.value.Kind != KindNever:
 			return st.refuse(ReasonNew, "a call of the class %s, whose __init__ is no def", c.key)
 		}
+	}
+	if data != nil {
+		return st.callData(in, c, data, args, kwnames)
 	}
 	call := &Call{Kind: CallNew, Name: c.key, Args: args, Keywords: len(kwnames), Result: c.instance()}
 	if init == nil {
@@ -438,6 +519,9 @@ func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []s
 type newObject struct {
 	class  *class
 	values int // how many attributes the __init__ of the class and its bases store
+	// fields are the fields of a data class, in the order of the parameters of
+	// its __init__.
+	fields []string
 }
 
 func newObjectOf(c *class) *newObject {
@@ -451,7 +535,7 @@ func newObjectOf(c *class) *newObject {
 			}
 		}
 	}
-	return &newObject{c, len(names)}
+	return &newObject{class: c, values: len(names)}
 }
 
 // newParams returns the sources of the parameters of an __init__ from params,
@@ -498,6 +582,9 @@ func (a *analysis) expectedResult(st *state, in bytecode.Instr) Type {
 		}
 	case KindBound:
 		var t Type
+		if a.mod.classes.bound[callee.Name].exception {
+			t = TypeNone
+		}
 		for _, ref := range a.mod.classes.bound[callee.Name].refs {
 			t = Join(t, a.returned(ref))
 		}

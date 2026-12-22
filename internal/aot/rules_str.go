@@ -197,8 +197,8 @@ func (st *state) strSlice(r int32) (*strSlice, bool) {
 }
 
 // inferSliceOf accepts the slice of ints and None that the next instruction
-// takes of a str, a bytes, a bytearray, a list or a tuple, or, without a step, that it stores into
-// a list or deletes.
+// takes of a str, a bytes, a bytearray, a list or a tuple, or that it stores
+// into a list, or, without a step, deletes.
 func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	next := st.a.co.Instrs[pc+1]
 	of, by, ok := int32(-1), int32(-1), false
@@ -209,7 +209,7 @@ func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		ok = k == KindStr || k == KindList || k == KindTuple || isBytes(k)
 	case bytecode.OpStoreItem, bytecode.OpDeleteItem:
 		of, by = next.A, next.B
-		ok = in.C == 2 && st.typ(of).Kind == KindList
+		ok = (in.C == 2 || next.Op == bytecode.OpStoreItem) && st.typ(of).Kind == KindList
 	}
 	if !ok || by != in.A || of == in.A || st.isLocal(in.A) {
 		return st.refuse(ReasonContainer, "a slice (%s)", in.Op)
@@ -523,10 +523,14 @@ func inferStrBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	var stops []StopKind
 	switch {
 	case in.C == 2:
-		if name != "int" || arg.Kind != KindStr || !isIndex(st.typ(in.B+3).Kind) {
+		switch second := st.typ(in.B + 3).Kind; {
+		case name == "int" && arg.Kind == KindStr && isIndex(second):
+			result, stops = TypeInt, []StopKind{StopStr}
+		case name == "format" && hasText(arg.Kind) && second == KindStr:
+			result, stops = TypeStr, []StopKind{StopCRecursion, StopStr}
+		default:
 			return opInfo{}, false
 		}
-		result, stops = TypeInt, []StopKind{StopStr}
 	case name == "chr" && isIndex(arg.Kind):
 		result, stops = TypeStr, []StopKind{StopBuiltinError}
 	case name == "len" && arg.Kind == KindStr:
@@ -537,7 +541,7 @@ func inferStrBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		result, stops = TypeInt, []StopKind{StopStr}
 	case name == "float" && arg.Kind == KindStr:
 		result, stops = TypeFloat, []StopKind{StopStr}
-	case name == "str" && hasText(arg.Kind):
+	case (name == "str" || name == "format") && hasText(arg.Kind):
 		result, stops = TypeStr, []StopKind{StopCRecursion, StopStr}
 	case (name == "repr" || name == "ascii") && hasText(arg.Kind):
 		result, stops = TypeStr, []StopKind{StopCRecursion, StopStr}
@@ -575,6 +579,15 @@ func emitStrBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			fg.line("%s, %s = %s", fg.scratch("xi"), fg.scratch("ok"), call)
 			fg.stopIf(StopStr, "!ok", pc)
 			fg.assign(A, KindInt, "xi")
+		})
+	case "format":
+		fg.builtinCall(pc, in, "Format", func() {
+			fg.room(pc)
+			if in.C == 1 {
+				fg.textOf(pc, A, arg, "")
+				return
+			}
+			fg.strResult(pc, A, "aotrt.FormatSpec(ts, %s, %s)", fg.box(pc, arg), fg.data(pc, arg+1))
 		})
 	case "float":
 		fg.builtinCall(pc, in, "Float", func() {

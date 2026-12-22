@@ -90,6 +90,35 @@ func BytesEnds(v, sub Value, start, stop int64) bool   { return vm.AOTBytesEnds(
 // BytesJoin is v.join(items) of bytes and a list or a tuple.
 func BytesJoin(ts *Thread, v, items Value) (r Value, ok bool) { return vm.AOTBytesJoin(ts, v, items) }
 
+// BytesUpper to BytesReplace are the methods of these names of exact bytes,
+// whose arguments are exact bytes too: BytesStrip, BytesSplit and
+// BytesSplitRight also take None for white space, and most is -1 for all. ok is
+// false for an empty separator and a result that is too large.
+func BytesUpper(ts *Thread, v Value) (r Value, ok bool)     { return vm.AOTBytesUpper(ts, v) }
+func BytesLower(ts *Thread, v Value) (r Value, ok bool)     { return vm.AOTBytesLower(ts, v) }
+func BytesHex(ts *Thread, v Value) (r Value, ok bool)       { return vm.AOTBytesHex(ts, v) }
+func BytesStrip(ts *Thread, v, set Value) Value             { return vm.AOTBytesStrip(ts, v, set) }
+func BytesStripLeft(ts *Thread, v, set Value) Value         { return vm.AOTBytesStripLeft(ts, v, set) }
+func BytesStripRight(ts *Thread, v, set Value) Value        { return vm.AOTBytesStripRight(ts, v, set) }
+func BytesRemovePrefix(ts *Thread, v, sub Value) Value      { return vm.AOTBytesRemovePrefix(ts, v, sub) }
+func BytesRemoveSuffix(ts *Thread, v, sub Value) Value      { return vm.AOTBytesRemoveSuffix(ts, v, sub) }
+func BytesPartition(ts *Thread, v, sep Value) (Value, bool) { return vm.AOTBytesPartition(ts, v, sep) }
+func BytesPartitionRight(ts *Thread, v, sep Value) (Value, bool) {
+	return vm.AOTBytesPartitionRight(ts, v, sep)
+}
+func BytesSplit(ts *Thread, v, sep Value, most int64) (r Value, ok bool) {
+	return vm.AOTBytesSplit(ts, v, sep, most)
+}
+func BytesSplitRight(ts *Thread, v, sep Value, most int64) (r Value, ok bool) {
+	return vm.AOTBytesSplitRight(ts, v, sep, most)
+}
+func BytesSplitLines(ts *Thread, v Value, ends bool) (r Value, ok bool) {
+	return vm.AOTBytesSplitLines(ts, v, ends)
+}
+func BytesReplace(ts *Thread, v, old, new Value, most int64) (r Value, ok bool) {
+	return vm.AOTBytesReplace(ts, v, old, new, most)
+}
+
 // The encodings of StrEncode, encode of a str, and BytesDecode, decode of bytes
 // or a bytearray, whose errors are the interpreter's.
 const (

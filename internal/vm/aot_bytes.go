@@ -493,3 +493,56 @@ func AOTBytesDecode(ts *ThreadState, v Value, encoding int) (Value, bool) {
 // exact bytearray.
 func AOTAsBytes(v Value) (Value, bool)     { return v, v.O != nil && v.O.ObType == &PyBytes_Type }
 func AOTAsByteArray(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PyByteArray_Type }
+
+// The methods of exact bytes that make other ones. The arguments are exact
+// bytes too, whose buffer is there without a call of a method, or None for
+// white space: no Python code runs. ok is false where the interpreter raises,
+// which is for an empty separator and for a result that is too large.
+
+func AOTBytesUpper(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, stringlib_upper[bytesStringlib](ts, v))
+}
+func AOTBytesLower(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, stringlib_lower[bytesStringlib](ts, v))
+}
+
+// AOTBytesHex is v.hex().
+func AOTBytesHex(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, bytes_hex_impl(ts, v, NULL, 1))
+}
+
+func AOTBytesStrip(ts *ThreadState, v, set Value) Value { return bytes_strip_impl(ts, v, set) }
+func AOTBytesStripLeft(ts *ThreadState, v, set Value) Value {
+	return bytes_lstrip_impl(ts, v, set)
+}
+func AOTBytesStripRight(ts *ThreadState, v, set Value) Value {
+	return bytes_rstrip_impl(ts, v, set)
+}
+
+func AOTBytesRemovePrefix(ts *ThreadState, v, sub Value) Value { return bytes_removeprefix(ts, v, sub) }
+func AOTBytesRemoveSuffix(ts *ThreadState, v, sub Value) Value { return bytes_removesuffix(ts, v, sub) }
+
+func AOTBytesSplit(ts *ThreadState, v, sep Value, most int64) (Value, bool) {
+	return aotDone(ts, bytes_split_impl(ts, v, sep, int(most)))
+}
+func AOTBytesSplitRight(ts *ThreadState, v, sep Value, most int64) (Value, bool) {
+	return aotDone(ts, bytes_rsplit_impl(ts, v, sep, int(most)))
+}
+func AOTBytesSplitLines(ts *ThreadState, v Value, ends bool) (Value, bool) {
+	keep := 0
+	if ends {
+		keep = 1
+	}
+	return aotDone(ts, bytes_splitlines_impl(ts, v, keep))
+}
+func AOTBytesPartition(ts *ThreadState, v, sep Value) (Value, bool) {
+	return aotDone(ts, bytes_partition(ts, v, sep))
+}
+func AOTBytesPartitionRight(ts *ThreadState, v, sep Value) (Value, bool) {
+	return aotDone(ts, bytes_rpartition(ts, v, sep))
+}
+
+// AOTBytesReplace is v.replace(old, new, most).
+func AOTBytesReplace(ts *ThreadState, v, old, new Value, most int64) (Value, bool) {
+	return aotDone(ts, stringlib_replace[bytesStringlib](ts, v, aotOctets(old), aotOctets(new), int(most)))
+}

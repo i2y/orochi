@@ -8,19 +8,21 @@ import (
 
 // The compiled functions, which init registers.
 var (
-	aotFunc_forms_SPoint_0____init____ aotrt.Func // forms.Point.__init__
-	aotFunc_forms_SPoint_0norm         aotrt.Func // forms.Point.norm
-	aotFunc_forms_Striangle            aotrt.Func // forms.triangle
-	aotFunc_forms_Smean                aotrt.Func // forms.mean
-	aotFunc_forms_Sfib                 aotrt.Func // forms.fib
-	aotFunc_forms_Smove                aotrt.Func // forms.move
-	aotFunc_forms_Svowels              aotrt.Func // forms.vowels
-	aotFunc_forms_Sdouble              aotrt.Func // forms.double
-	aotFunc_forms_Slargest             aotrt.Func // forms.largest
-	aotFunc_forms_SMoved_0____init____ aotrt.Func // forms.Moved.__init__
-	aotFunc_forms_SMoved_0norm         aotrt.Func // forms.Moved.norm
-	aotFunc_forms_Sfar                 aotrt.Func // forms.far
-	aotFunc_forms_Smoved               aotrt.Func // forms.moved
+	aotFunc_forms_SPoint_0____init____             aotrt.Func // forms.Point.__init__
+	aotFunc_forms_SPoint_0norm                     aotrt.Func // forms.Point.norm
+	aotFunc_forms_Striangle                        aotrt.Func // forms.triangle
+	aotFunc_forms_Smean                            aotrt.Func // forms.mean
+	aotFunc_forms_Sfib                             aotrt.Func // forms.fib
+	aotFunc_forms_Smove                            aotrt.Func // forms.move
+	aotFunc_forms_Svowels                          aotrt.Func // forms.vowels
+	aotFunc_forms_Sdouble                          aotrt.Func // forms.double
+	aotFunc_forms_Slargest                         aotrt.Func // forms.largest
+	aotFunc_forms_SMoved_0____init____             aotrt.Func // forms.Moved.__init__
+	aotFunc_forms_SMoved_0norm                     aotrt.Func // forms.Moved.norm
+	aotFunc_forms_Sfar                             aotrt.Func // forms.far
+	aotFunc_forms_Smoved                           aotrt.Func // forms.moved
+	aotFunc_forms_Sscaled                          aotrt.Func // forms.scaled
+	aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale aotrt.Func // forms.scaled.<locals>.scale
 )
 
 // The objects whose attributes the compiled code looks at, a site for each
@@ -229,6 +231,24 @@ func init() {
 		Entry:       aotEntry_forms_Smoved,
 	}
 	aotrt.Register(&aotFunc_forms_Smoved)
+	aotFunc_forms_Sscaled = aotrt.Func{
+		Path:        "forms.py",
+		Qualname:    "scaled",
+		Firstlineno: 84,
+		Hash:        [32]byte{0x2a, 0x93, 0x38, 0xf4, 0x61, 0x97, 0xe7, 0xd4, 0xdb, 0x53, 0xce, 0xd5, 0xa8, 0xc1, 0xae, 0xa8, 0x5f, 0x47, 0x1b, 0x0f, 0xe4, 0xa6, 0x72, 0x2a, 0xef, 0x3a, 0x50, 0x40, 0xc2, 0xe2, 0x54, 0x00},
+		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
+		Entry:       aotEntry_forms_Sscaled,
+	}
+	aotrt.Register(&aotFunc_forms_Sscaled)
+	aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale = aotrt.Func{
+		Path:        "forms.py",
+		Qualname:    "scaled.<locals>.scale",
+		Firstlineno: 85,
+		Hash:        [32]byte{0xce, 0x0d, 0xa9, 0xce, 0xe5, 0x2c, 0xbb, 0xe7, 0x33, 0x06, 0xb5, 0x07, 0xf4, 0x04, 0xdb, 0x68, 0xd0, 0xdc, 0xa5, 0xee, 0xda, 0x8a, 0xc9, 0xa1, 0xd2, 0xac, 0xf8, 0xa6, 0xcc, 0xe6, 0x75, 0xa4},
+		Args:        []aotrt.Arg{aotrt.ArgInt},
+		Entry:       aotEntry_forms_Sscaled_0_u3c_locals_u3e__0scale,
+	}
+	aotrt.Register(&aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale)
 	aotrt.RegisterClosure(&aotK_forms_SPoint_0norm)
 	aotrt.RegisterClosure(&aotK_forms_Striangle)
 	aotrt.RegisterClosure(&aotK_forms_Sfib)
@@ -1771,6 +1791,204 @@ s5:
 	return aotrt.Value{}, aotrt.Deopt
 }
 
+// forms.scaled (forms.py, line 84): (k: int, x: int) -> int
+//
+//	  0 Nop A=0 B=0 C=0
+//	  1 MakeFunction A=4 B=0 C=-1
+//	  2 Move A=3 B=0 C=0
+//	  3 BuildTuple A=3 B=3 C=1
+//	  4 Move A=3 B=3 C=0
+//	  5 Move A=4 B=4 C=0
+//	  6 MakeFunction A=3 B=1 C=3
+//	  7 Move A=2 B=3 C=0
+//	  8 Move A=3 B=2 C=0
+//	  9 LoadNull A=4 B=0 C=0
+//	 10 Move A=5 B=1 C=0
+//	 11 Call A=3 B=3 C=1
+//	 12 Return A=3 B=0 C=0
+
+func aotEntry_forms_Sscaled(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
+	a0, _ := aotrt.AsInt(args[0])
+	a1, _ := aotrt.AsInt(args[1])
+	if aotrt.Breaker(ts) {
+		return aotrt.Refused()
+	}
+	r, st := aotFast_forms_Sscaled(ts, aotrt.Room(ts)-1, fn, a0, a1)
+	if st != aotrt.Returned {
+		return aotrt.Materialize(ts, fn)
+	}
+	return aotrt.Int(r)
+}
+
+func aotFast_forms_Sscaled(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_k int64, l1_x int64) (int64, aotrt.Status) {
+	var (
+		l2_scale aotrt.Value
+		t3i      int64
+		t3v      aotrt.Value
+		t4v      aotrt.Value
+		t5i      int64
+		c0       *aotrt.Cell
+		callee   *aotrt.Function
+		made     *aotrt.Function
+		st       aotrt.Status
+		xi       int64
+	)
+	c0 = aotrt.NewCell(aotrt.Int(l0_k))
+	made = aotrt.NewFunction(ts, fn, aotrt.ConstOf(fn, 0))
+	if made == nil {
+		goto s1
+	}
+	t4v = aotrt.FunctionValue(made)
+	t3v = aotrt.CellObject(c0)
+	t3v = aotrt.BuildTuple(t3v)
+	made = aotrt.NewFunction(ts, fn, aotrt.ConstOf(fn, 1))
+	if made == nil {
+		goto s6
+	}
+	aotrt.SetClosure(made, t3v)
+	aotrt.SetAnnotate(made, t4v)
+	t3v = aotrt.FunctionValue(made)
+	l2_scale = t3v
+	t3v = l2_scale
+	t5i = l1_x
+	callee = aotrt.CalleeWith(t3v, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, fn)
+	if callee == nil {
+		goto s11
+	}
+	if !aotrt.MayCall(ts, room) {
+		goto s11
+	}
+	xi, st = aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts, room-1, callee, t5i)
+	if st != aotrt.Returned {
+		goto c11
+	}
+	t3i = xi
+	return t3i, aotrt.Returned
+c11:
+	{
+		rec := aotrt.AtCall(ts, &aotFunc_forms_Sscaled, 11).Of(fn)
+		rec.Cell(0, c0)
+		rec.Int(1, l1_x)
+		rec.Value(2, l2_scale)
+	}
+	return 0, aotrt.Deopt
+s1:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sscaled, 1).Of(fn)
+		rec.Cell(0, c0)
+		rec.Int(1, l1_x)
+	}
+	return 0, aotrt.Deopt
+s6:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sscaled, 6).Of(fn)
+		rec.Cell(0, c0)
+		rec.Int(1, l1_x)
+		rec.Value(3, t3v)
+		rec.Value(4, t4v)
+	}
+	return 0, aotrt.Deopt
+s11:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sscaled, 11).Of(fn)
+		rec.Cell(0, c0)
+		rec.Int(1, l1_x)
+		rec.Value(2, l2_scale)
+		rec.Value(3, t3v)
+		rec.Int(5, t5i)
+	}
+	return 0, aotrt.Deopt
+}
+
+// forms.scaled.<locals>.scale (forms.py, line 85): (y: int) -> int
+//
+//	  0 Nop A=0 B=0 C=0
+//	  1 LoadDeref A=2 B=1 C=0
+//	  2 LoadInt A=3 B=1 C=0
+//	  3 InplaceAdd A=2 B=2 C=3
+//	  4 StoreDeref A=2 B=1 C=0
+//	  5 Move A=2 B=0 C=0
+//	  6 LoadDeref A=3 B=1 C=0
+//	  7 Multiply A=2 B=2 C=3
+//	  8 Return A=2 B=0 C=0
+
+func aotEntry_forms_Sscaled_0_u3c_locals_u3e__0scale(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
+	a0, _ := aotrt.AsInt(args[0])
+	if aotrt.Breaker(ts) {
+		return aotrt.Refused()
+	}
+	r, st := aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts, aotrt.Room(ts)-1, fn, a0)
+	if st != aotrt.Returned {
+		return aotrt.Materialize(ts, fn)
+	}
+	return aotrt.Int(r)
+}
+
+func aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_y int64) (int64, aotrt.Status) {
+	var (
+		t2i int64
+		t3i int64
+		c1  *aotrt.Cell
+		ok  bool
+		x0i int64
+		xi  int64
+	)
+	c1 = aotrt.FreeCell(fn, 0)
+	x0i, ok = aotrt.AsInt(aotrt.CellGet(c1))
+	if !ok {
+		goto s1
+	}
+	t2i = x0i
+	t3i = 1
+	xi, ok = aotrt.AddInt(t2i, t3i)
+	if !ok {
+		goto s3
+	}
+	t2i = xi
+	aotrt.CellSet(c1, aotrt.Int(t2i))
+	t2i = l0_y
+	x0i, ok = aotrt.AsInt(aotrt.CellGet(c1))
+	if !ok {
+		goto s6
+	}
+	t3i = x0i
+	xi, ok = aotrt.MulInt(t2i, t3i)
+	if !ok {
+		goto s7
+	}
+	t2i = xi
+	return t2i, aotrt.Returned
+s1:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 1).Of(fn)
+		rec.Int(0, l0_y)
+	}
+	return 0, aotrt.Deopt
+s3:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 3).Of(fn)
+		rec.Int(0, l0_y)
+		rec.Int(2, t2i)
+		rec.Int(3, t3i)
+	}
+	return 0, aotrt.Deopt
+s6:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 6).Of(fn)
+		rec.Int(0, l0_y)
+		rec.Int(2, t2i)
+	}
+	return 0, aotrt.Deopt
+s7:
+	{
+		rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 7).Of(fn)
+		rec.Int(0, l0_y)
+		rec.Int(2, t2i)
+		rec.Int(3, t3i)
+	}
+	return 0, aotrt.Deopt
+}
+
 // The loop at line 18 of forms.triangle (forms.py), from the instruction 8 on:
 //
 //	 8 ForIter A=4 B=3 C=13
@@ -1792,6 +2010,16 @@ func aotLoop_forms_Striangle_8(ts *aotrt.Thread, f *aotrt.Frame) int {
 		ok         bool
 		xi         int64
 	)
+	_ = l1_total_i
+	_ = l2_i_i
+	_ = l2_iok
+	_ = t3it
+	_ = t3ln
+	_ = t3nx
+	_ = t3sp
+	_ = t4i
+	_ = ok
+	_ = xi
 	l1_total_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
 	if !ok {
 		return aotrt.LoopRefused
@@ -1882,6 +2110,19 @@ func aotLoop_forms_Svowels_5(ts *aotrt.Thread, f *aotrt.Frame) int {
 		v      aotrt.Value
 		xi     int64
 	)
+	_ = l1_n_i
+	_ = l2_c_v
+	_ = l2_cok
+	_ = t3it
+	_ = t3ix
+	_ = t3sq
+	_ = t4b
+	_ = t4i
+	_ = t4v
+	_ = k1
+	_ = ok
+	_ = v
+	_ = xi
 	k1 = aotrt.Const(f, 1)
 	l1_n_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
 	if !ok {
@@ -2004,6 +2245,20 @@ func aotLoop_forms_Sdouble_9(ts *aotrt.Thread, f *aotrt.Frame) int {
 		x0v     aotrt.Value
 		xi      int64
 	)
+	_ = l0_xs_v
+	_ = l1_i_i
+	_ = l1_iok
+	_ = t2it
+	_ = t2ln
+	_ = t2nx
+	_ = t2sp
+	_ = t3i
+	_ = t4i
+	_ = t4v
+	_ = ok
+	_ = x0i
+	_ = x0v
+	_ = xi
 	l0_xs_v, ok = aotrt.AsList(aotrt.Local(f, 0))
 	if !ok {
 		return aotrt.LoopRefused
@@ -2111,6 +2366,17 @@ func aotLoop_forms_Slargest_6(ts *aotrt.Thread, f *aotrt.Frame) int {
 		x0i       int64
 		x0v       aotrt.Value
 	)
+	_ = l1_best_i
+	_ = l2_x_i
+	_ = l2_xok
+	_ = t3it
+	_ = t3ix
+	_ = t3sq
+	_ = t4b
+	_ = t4i
+	_ = ok
+	_ = x0i
+	_ = x0v
 	l1_best_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
 	if !ok {
 		return aotrt.LoopRefused

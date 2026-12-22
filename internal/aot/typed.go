@@ -173,10 +173,37 @@ const (
 	// BuildTuple read it. Generated code has a variable for the cell of a
 	// local (funcGen.cell), and holds the Value of a copy.
 	KindCell
+	// KindView is the view of the keys, the values or the items of a dict
+	// (Type.Name: keys, values or items), whose items are of the type
+	// Type.Elem. No local holds one. Generated code holds its Value.
+	KindView
+	// KindIter is the interpreter's iterator of a dict, a set or a view, or an
+	// enumerate, a zip or a reversed list (Type.Name), whose items are meant to
+	// be of the type Type.Elem. No local holds one. Generated code holds its
+	// Value.
+	KindIter
+	// KindPair is an item of an iterator that gives tuples of two, which the
+	// UnpackSequence after the ForIter takes apart, the only instruction that
+	// reads it. Generated code holds the Values of the two; a register of the
+	// frame gets the tuple.
+	KindPair
+	// KindEnum is an enumerate of a list or a tuple, and KindZip a zip of two
+	// of these, with items of the type Type.Elem, a tuple. Generated code holds
+	// what is in them, the number and the sequences with the indexes of their
+	// next items (-1: exhausted), and makes the object where the interpreter
+	// goes on.
+	KindEnum
+	KindZip
+	// KindDef is any object, not NULL, that is expected to be a function of
+	// the def or lambda Type.Name of the program (candidate.key), which code
+	// makes when it runs. As with KindInstance, nothing tests that where the
+	// value comes from: a call tests the callable's code. Generated code
+	// holds its Value.
+	KindDef
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindCell
+const lastKind = KindDef
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -213,6 +240,12 @@ var kindNames = [...]string{
 	KindByteArray:  "bytearray",
 	KindBytesIter:  "bytes iterator",
 	KindCell:       "cell",
+	KindView:       "view",
+	KindIter:       "iterator",
+	KindPair:       "pair",
+	KindEnum:       "enumerate of a sequence",
+	KindZip:        "zip of sequences",
+	KindDef:        "function value",
 }
 
 func (k Kind) String() string {
@@ -226,7 +259,7 @@ func (k Kind) String() string {
 // float, bool, None, a container, a str, an instance, or any object.
 func (k Kind) IsData() bool {
 	switch k {
-	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindInstance, KindOptional:
+	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindInstance, KindOptional, KindDef:
 		return true
 	}
 	return k.IsScalar()
@@ -243,7 +276,9 @@ func (k Kind) IsScalar() bool {
 // object is expected to be. The code that relies on it tests it where it
 // does. A value of any other data kind is of that kind: it was tested where
 // it came from.
-func (k Kind) IsAny() bool { return k == KindObject || k == KindInstance || k == KindOptional }
+func (k Kind) IsAny() bool {
+	return k == KindObject || k == KindInstance || k == KindOptional || k == KindDef
+}
 
 // IsSeq reports whether k is a sequence kind, list or tuple, or the
 // iterator of one.
@@ -447,11 +482,17 @@ func Join(t, u Type) Type {
 			for i := range items {
 				items[i] = Join(t.Items[i], u.Items[i])
 			}
-			return TupleOfItems(items...)
+			v := TupleOfItems(items...)
+			v.Kind = t.Kind // a KindPair stays one
+			return v
 		}
 		elem := Join(*t.Elem, *u.Elem)
 		if t.Key == nil || u.Key == nil {
-			return typeOf(t.Kind, &elem, nil).sameSite(t).sameSite(u)
+			v := typeOf(t.Kind, &elem, nil).sameSite(t).sameSite(u)
+			if t.Name == u.Name {
+				v.Name = t.Name // the iterator of the same kind of object
+			}
+			return v
 		}
 		key := Join(*t.Key, *u.Key)
 		return typeOf(t.Kind, &elem, &key).sameSite(t).sameSite(u)
@@ -490,6 +531,8 @@ func (t Type) String() string {
 		return "builtin " + t.Name
 	case KindInstance, KindMethod:
 		return t.Name
+	case KindDef:
+		return "a function " + t.Name
 	case KindClass:
 		return "class " + t.Name
 	case KindBound:
@@ -513,6 +556,10 @@ func (t Type) String() string {
 		return "tuple[" + strings.Join(items, ", ") + "]"
 	case KindDict:
 		return "dict[" + t.Key.String() + ", " + elem + "]"
+	case KindView, KindIter:
+		return t.Name + " " + t.Kind.String() + "[" + elem + "]"
+	case KindPair:
+		return "pair[" + t.Items[0].String() + ", " + t.Items[1].String() + "]"
 	case KindOptional:
 		return elem + " | None"
 	default:
@@ -871,6 +918,9 @@ const (
 	// or what is in it is not of the type that the analysis found. The
 	// interpreter raises, or goes on with the other value.
 	StopCell
+	// StopFunction (MakeFunction): the globals are a dict that can run Python
+	// code when a name is looked up in it. The interpreter makes the function.
+	StopFunction
 	// The stops of frameless code (Function.Frameless), which has none of the
 	// kinds that depend on a frame or on a name (StopKind.framed).
 
@@ -952,6 +1002,7 @@ var stopNames = [...]string{
 	StopStr:              "str operation raises",
 	StopRaise:            "path that raises",
 	StopCell:             "cell empty or of another type",
+	StopFunction:         "globals for the interpreter",
 	StopCallRoom:         "recursion limit or pending work at a call",
 	StopCallLeft:         "callee stopped",
 	StopLoopPending:      "pending work at a back edge",
@@ -1342,7 +1393,7 @@ func (f *Function) Stops(pc int) []StopKind {
 	}
 	var out []StopKind
 	for _, k := range ti.Stops {
-		if !k.framed() {
+		if !k.framed() || k == StopCallee && f.callsDef(pc) {
 			out = append(out, k)
 		}
 	}

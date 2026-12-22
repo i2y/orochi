@@ -208,6 +208,8 @@ print(a)
 
 show('not found', lambda: octets.b_index(b'abc', b'x'))
 show('join', lambda: octets.b_join_ints(b'-', [1]))
+show('no separator', lambda: octets.b_split(b'a b', b''))
+show('no part', lambda: octets.b_partition(b'a b', b''))
 show('no utf-8', lambda: octets.b_decode(b'ab\xff'))
 show('no ascii', lambda: octets.b_decode_ascii(b'ab\xe9'))
 show('large', lambda: octets.a_append(bytearray(b'x'), 256))
@@ -228,7 +230,7 @@ print([octets.b_slice(b, 0, 9) is b for b in (b'ab', b'a', b'', bytes([1, 2]))],
 	aotCheckOutput(t, out, "index raises IndexError index out of range", "step raises ValueError slice step cannot be zero",
 		"value raises ValueError byte must be in range(0, 256)", "place raises IndexError bytearray index out of range",
 		"negative count raises ValueError negative count", "view raises BufferError", "store with a view bytearray bytearray(b'Zbc')",
-		"not found raises ValueError subsection not found", "join raises TypeError sequence item 0", "no utf-8 raises UnicodeDecodeError", "no ascii raises UnicodeDecodeError",
+		"not found raises ValueError subsection not found", "join raises TypeError sequence item 0", "no separator raises ValueError empty separator", "no part raises ValueError empty separator", "no utf-8 raises UnicodeDecodeError", "no ascii raises UnicodeDecodeError",
 		"large raises ValueError byte must be in range(0, 256)", "empty raises IndexError pop from empty bytearray", "itself bytearray bytearray(b'xyxy')",
 		"append with a view raises BufferError", "extend with a view raises BufferError", "pop with a view raises BufferError", "clear with a view raises BufferError")
 	checkStops(t, c, []stopCase{
@@ -240,6 +242,8 @@ print([octets.b_slice(b, 0, 9) is b for b in (b'ab', b'a', b'', bytes([1, 2]))],
 		{"octets", "a_extend_in_place", aot.StopStr, 0, "before"},
 		{"octets", "b_index", aot.StopStr, 0, "before"},
 		{"octets", "b_join_ints", aot.StopStr, 0, "before"},
+		{"octets", "b_split", aot.StopStr, 0, "before"},
+		{"octets", "b_partition", aot.StopStr, 0, "before"},
 		{"octets", "b_decode", aot.StopStr, 0, "before"},
 		{"octets", "a_append", aot.StopStr, 0, "before"},
 		{"octets", "a_extend", aot.StopStr, 0, "before"},

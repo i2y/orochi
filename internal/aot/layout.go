@@ -71,6 +71,7 @@ var layouts = [lastKind + 1]layout{
 	KindInstance:  valueLayout("%s", "", "ArgAny"),
 	KindOptional:  valueLayout("%s", "", "ArgAny"),
 	KindObject:    valueLayout("%s", "", "ArgAny"),
+	KindDef:       valueLayout("%s", "", "ArgAny"),
 
 	// A range: its start, stop and step.
 	KindRange: {[]layoutVar{{"lo", "int64"}, {"hi", "int64"}, {"st", "int64"}}, "", "", "aotrt.SetRange(ts, f", "Range", ""},
@@ -84,4 +85,10 @@ var layouts = [lastKind + 1]layout{
 	KindTupleIter: {seqIter, "", "", "aotrt.SetTupleIter(f", "TupleIter", ""},
 	KindStrIter:   {seqIter, "", "", "aotrt.SetStrIter(f", "StrIter", ""},
 	KindBytesIter: {seqIter, "", "", "aotrt.SetBytesIter(f", "BytesIter", ""},
+	KindView:      valueLayout("%s", "", ""),
+	KindIter:      valueLayout("%s", "", ""),
+	// The two items of the tuple.
+	KindPair: {[]layoutVar{{"pa", "aotrt.Value"}, {"pb", "aotrt.Value"}}, "", "", "aotrt.SetPair(f", "Pair", ""},
+	KindEnum: {[]layoutVar{{"n", "int64"}, {"sq", "aotrt.Value"}, {"ix", "int64"}}, "", "", "aotrt.SetEnum(f", "Enum", ""},
+	KindZip:  {[]layoutVar{{"sq", "aotrt.Value"}, {"ix", "int64"}, {"sr", "aotrt.Value"}, {"iy", "int64"}}, "", "", "aotrt.SetZip(f", "Zip", ""},
 }

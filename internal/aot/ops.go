@@ -51,6 +51,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpLoadSuperAttr, "super().f in a call super().f(...)", "instance -> method, object (it stops at the LoadGlobal of super)"},
 	{bytecode.OpStoreDeref, "a = b with nonlocal a", "any data type"},
 	{bytecode.OpDeleteDeref, "del a with nonlocal a", "stop if unbound (StopCell)"},
+	{bytecode.OpMakeFunction, "a def or lambda in a function", "-> a function of the def, which a call calls directly (StopFunction, StopCallee)"},
 	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
 	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
 	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float, object -> object (StopOperand)" + orOperator},
@@ -95,13 +96,13 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpJumpIfFalse, "if, while, and, or, chained comparisons", "int, float, bool, None, str, a container, object (StopOperand); T | None is T where x is true (StopOperand)"},
 	{bytecode.OpJumpIfNone, "if x is not None: (over the body when x is None)", "any data type; T | None is T where x is not None (StopOperand)"},
 	{bytecode.OpJumpIfNotNone, "if x is None: (over the body when x is not None)", "any data type; T | None is T where x is not None (StopOperand)"},
-	{bytecode.OpGetIter, "for ... in range(...), for ... in a list or a tuple", "range -> range iterator (StopLongRange); list[T] -> list iterator; tuple[T, ...] -> tuple iterator; str -> str iterator"},
-	{bytecode.OpForIter, "for ... in range(...), for ... in a list or a tuple", "range iterator -> int; list or tuple iterator -> T (StopItemType), the live length read at each item; str iterator -> str"},
+	{bytecode.OpGetIter, "for ... in range(...), for ... in a list or a tuple", "range -> range iterator (StopLongRange); list[T] -> list iterator; tuple[T, ...] -> tuple iterator; str -> str iterator; dict, set, a view of a dict, enumerate, zip, reversed, any object -> their iterator (StopContainer)"},
+	{bytecode.OpForIter, "for ... in range(...), for ... in a list or a tuple", "range iterator -> int; list or tuple iterator -> T (StopItemType), the live length read at each item; str iterator -> str; another iterator -> its item (StopContainer, StopItemType), two of a tuple when the code unpacks them at once"},
 	{bytecode.OpGetItem, "xs[i], xs[1:], xs[i:j:k], d[k]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType), a slice -> list or tuple (StopContainer); str, int or a slice -> str (StopIndex, StopStr); bytes or bytearray, int -> int (StopIndex), a slice -> the same type (StopStr); dict[K, T], K -> T (StopKey, StopItemType); any object with any data type -> any object (StopOperand)"},
 	{bytecode.OpStoreItem, "xs[i] = x, xs[1:] = ys, d[k] = x", "list, int, any data type (StopIndex); list, a constant slice, a list or a tuple (StopContainer); dict, K, any data type (StopKey); bytearray, int, int (StopIndex); any object, any data type, any data type (StopOperand)"},
 	{bytecode.OpDeleteItem, "del xs[i], del d[k]", "list, int (StopIndex); list, a constant slice (StopContainer); dict, K (StopKey)"},
 	{bytecode.OpBinarySlice, "xs[i:j]", "list or tuple, ints or None -> list or tuple (StopContainer); str, ints or None -> str; bytes or bytearray -> the same type (StopStr)"},
-	{bytecode.OpBuildSlice, "xs[i:j:k], del xs[-1:]", "ints or None -> slice, for a subscript of a list, a tuple, a str, a bytes or a bytearray; without a step for an assignment and a deletion too"},
+	{bytecode.OpBuildSlice, "xs[i:j:k], del xs[-1:]", "ints or None -> slice, for a subscript of a list, a tuple, a str, a bytes or a bytearray; for an assignment to one of a list, and without a step for a deletion, too"},
 	{bytecode.OpStoreSlice, "xs[i:j] = ys", "list, ints or None, a list or a tuple (StopContainer)"},
 	{bytecode.OpIn, "a in b, x in xs", "str or any object (StopOperand), str; any data type in a list or a tuple (StopContainer), K in a dict or a set (StopKey); bytes, bytearray or int (StopStr) in a bytes or a bytearray -> bool; any data type in any object -> bool (StopOperand)"},
 	{bytecode.OpNotIn, "x not in xs", "as In"},
@@ -208,7 +209,8 @@ var mathFuncs = func() map[string]*MathFunc {
 // Builtins are the builtins the picker accepts, with their calls:
 //
 //	abs(x)       int -> int (StopIntOverflow), bool -> int, float -> float
-//	min(a, b)    two arguments of one type of int, float, bool -> that type:
+//	min(a, b)    two arguments of one type of int, float, bool, or more of int
+//	             or of float -> that type:
 //	             b if b < a else a (min_max's order, so NaNs and signed
 //	             zeros follow the arguments)
 //	max(a, b)    as min: b if b > a else a
@@ -217,6 +219,7 @@ var mathFuncs = func() map[string]*MathFunc {
 //	float(x)     int, bool, float -> float, str -> float (StopStr)
 //	str(x)       int, float, bool, None, str -> str
 //	repr(x)      as str(x); ascii(x) too
+//	format(x)    as str(x); format(x, s), s a str -> str (StopStr)
 //	bool(x)      int, float, bool, None, str, list, tuple, dict, set, bytes,
 //	             bytearray -> bool
 //	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
@@ -225,9 +228,20 @@ var mathFuncs = func() map[string]*MathFunc {
 //	ord(c)       str -> int (StopBuiltinError)
 //	bytes(x)     int, bytes, bytearray, list, tuple -> bytes (StopStr);
 //	             bytearray(x) too, and both without an argument
+//	sum(v), sum(v, start)  of an iterable of numbers (StopBuiltinError)
+//	min(v), max(v), any(v), all(v), sorted(v)  of an iterable (StopBuiltinError),
+//	             min and max with default=, sorted with reverse=
+//	divmod(a, b), pow(a, b), pow(a, b, m), round(x), round(x, n)  numbers
+//	isinstance(x, t)  t one of bool, float, int, str -> bool
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
 //	super()      without arguments, only for super().method(...)
-var Builtins = []string{"abs", "ascii", "bool", "bytearray", "bytes", "chr", "float", "int", "isinstance", "len", "max", "min", "ord", "range", "repr", "str", "super"}
+//	list(x), tuple(x), set(x), dict(x)  nothing, or an iterable: a list, a
+//	             tuple, a dict, a set, a str, a range, d.keys(), d.values(),
+//	             d.items(), or one of the next three; of pairs for a dict
+//	enumerate(x, i), zip(x, y, ...)  of iterables, for an iteration
+//	reversed(x)  a list or a range, for an iteration
+var Builtins = []string{"abs", "all", "any", "ascii", "bool", "bytearray", "bytes", "chr", "dict", "divmod", "enumerate", "float", "format", "int", "isinstance", "len", "list", "max",
+	"min", "ord", "pow", "range", "repr", "reversed", "round", "set", "sorted", "str", "sum", "super", "tuple", "zip"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

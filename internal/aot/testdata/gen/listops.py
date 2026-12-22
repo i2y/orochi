@@ -318,3 +318,22 @@ def last_by_bool(xs: list[int], b: bool) -> int:
 def sized(xs: list[str], t: tuple[int, int], i: int):
     a, b = t
     return xs[i], a + b, len(xs), xs[0]
+
+def slice_steps(xs: list[int], i: int, k: int):
+    if k != 0:
+        ys = xs[i::k]
+        xs[i::k] = ys[::-1]
+    return xs
+
+def slice_steps_any(xs: list[int], i: int, k: int):
+    xs[i::k] = [0, 1]
+    return xs
+
+def slice_steps_const(xs: list[int]):
+    xs[::-1] = xs
+    xs[::2] = xs[1::2]
+    return xs
+
+def slice_flip(xs: list[int], k: int):
+    xs[: k + 1] = xs[k::-1]
+    return xs

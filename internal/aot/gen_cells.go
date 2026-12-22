@@ -3,7 +3,6 @@ package aot
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -24,24 +23,6 @@ func (gf *genFunc) nfree() int {
 		}
 	}
 	return n
-}
-
-// takesFunc reports whether the frameless function has a parameter fn, the
-// function object: when it reads its cells, and when many function objects can
-// have its code, so that nothing else says which one runs.
-func (gf *genFunc) takesFunc() bool {
-	if strings.Contains(gf.fn.QualName, "<") {
-		return true
-	}
-	for pc := range gf.fn.Instrs {
-		if ti := &gf.fn.Instrs[pc]; ti.Reachable && ti.Result.Kind != KindSelf {
-			switch gf.fn.Code.Instrs[pc].Op {
-			case bytecode.OpLoadDeref, bytecode.OpStoreDeref, bytecode.OpDeleteDeref:
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // cell returns the Go variable of the cell in register r, a local.
@@ -91,23 +72,43 @@ func emitDeleteDeref(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 // withFunc returns args, those of a call of the function callee, with its
 // function object before them where it takes one.
 func (fg *funcGen) withFunc(callee calledFunc, args []string) []string {
-	if !callee.gf.fast || !callee.gf.takesFunc() {
+	if !callee.gf.fast || !callee.gf.takesFunc {
 		return args
 	}
-	fn := "fn"
+	fn := callee.fn
 	if callee.name != nil {
 		fn = "aotrt.AsFunction(" + callee.name.value() + ")"
-	} else if callee.fn != "fn" {
+	} else if !callee.value && callee.fn != "fn" {
 		fn = "aotrt.MethodFunc(ts, &" + callee.gf.funcVar() + ")"
 	}
 	return append([]string{fn}, args...)
 }
 
-// makeCells returns the code that makes the cells of the frame f, for a code
-// object that has any.
-func (fg *funcGen) makeCells() string {
-	if !slices.ContainsFunc(fg.co.LocalsPlusKinds, func(k byte) bool { return k&(coFastCell|coFastFree) != 0 }) {
-		return ""
+// makeCells writes the making of the cells of the code, before its first
+// instruction. Those of the parameters get the arguments. Frameless code has
+// cells of its own, which a function that it makes can keep, and which the
+// frame gets where the interpreter goes on (Rec.Cell).
+func (fg *funcGen) makeCells() {
+	kinds := fg.co.LocalsPlusKinds
+	if !slices.ContainsFunc(kinds, func(k byte) bool { return k&(coFastCell|coFastFree) != 0 }) {
+		return
 	}
-	return "aotrt.MakeCells(f)\n"
+	for r, k := range kinds {
+		if k&coFastCell == 0 {
+			continue
+		}
+		v := "aotrt.Value{}"
+		if r < len(fg.fn.Params) {
+			if fg.framed() {
+				fg.setReg(&fg.head, 0, r, fg.fn.Params[r])
+			}
+			v = fmt.Sprintf(layouts[fg.fn.Params[r].Kind].box, fg.localName(r))
+		}
+		if !fg.framed() {
+			fmt.Fprintf(&fg.head, "%s = aotrt.NewCell(%s)\n", fg.use(fmt.Sprintf("c%d", r), "*aotrt.Cell"), v)
+		}
+	}
+	if fg.framed() {
+		fg.head.WriteString("aotrt.MakeCells(f)\n")
+	}
 }

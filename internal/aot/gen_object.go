@@ -60,6 +60,16 @@ func (fg *funcGen) methodValue(r int, fns []*genFunc) string {
 	return "aotrt.MethodValue(ts, " + f + ")"
 }
 
+// boundValue is the Go of what register r holds before the instruction pc, whose
+// type t is a KindBound, in code that has no variable for it.
+func (fg *funcGen) boundValue(pc, r int, t Type) string {
+	m := fg.boundMethod(t)
+	if m.exception {
+		return fmt.Sprintf("aotrt.SuperInit(ts, &%s, %s)", fg.gf.funcVar(), fg.box(pc, r+1))
+	}
+	return fg.methodValue(r, fg.g.callFuncs(m))
+}
+
 // boundMethod returns what the KindBound type t of a register stands for.
 func (fg *funcGen) boundMethod(t Type) *boundMethod {
 	for pc := range fg.fn.Instrs {
@@ -182,6 +192,9 @@ func emitClassCell(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error { 
 func emitSuperLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, m, first := int(in.A), info.Data.(*boundMethod), pc-3
 	fns, self := fg.g.callFuncs(m), "&"+fg.gf.funcVar()
+	if in.Flags == 3 {
+		return fg.superOf(pc, in, info, m, fns)
+	}
 	if fg.framed() {
 		if fg.held(pc, int(in.B)) == "" {
 			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinSuper)", fg.regVar(int(in.B), KindBuiltin)), first)
@@ -192,9 +205,48 @@ func emitSuperLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	} else {
 		fg.gf.asks, fg.gf.self = true, true
 	}
+	if m.exception {
+		x := fg.temp("aotrt.Value")
+		fg.line("%s = aotrt.SuperInit(ts, %s, %s)", x, self, fg.box(pc, int(in.B)+2))
+		fg.stopIf(StopMethod, x+".IsNULL()", first)
+		fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, int(in.B)+2))
+		if fg.framed() {
+			fg.assign(A, KindBound, x)
+		}
+		return nil
+	}
 	v, k := fg.member(pc, int(in.B)+2, fmt.Sprintf("{Kind: aotrt.MemberSuper, Name: %q, In: %s, Funcs: %s}", m.name, self, funcList(fns)))
 	fg.stopUnless(fg.methodIndex(A, fns), fmt.Sprintf("%s.Super(%d)", v.view(), k), len(fns), first)
 	fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, int(in.B)+2))
+	if fg.framed() {
+		fg.assign(A, KindBound, fg.methodValue(A, fns))
+	}
+	return nil
+}
+
+// superOf is emitSuperLoad for super(C, self).name, whose stops are before the
+// instruction itself.
+func (fg *funcGen) superOf(pc int, in bytecode.Instr, info opInfo, m *boundMethod, fns []*genFunc) error {
+	A, B := int(in.A), int(in.B)
+	class, err := fg.className(pc, B+1)
+	if err != nil {
+		return err
+	}
+	if fg.framed() {
+		if fg.held(pc, B) == "" {
+			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinSuper)", fg.regVar(B, KindBuiltin)), pc)
+		}
+		if fg.held(pc, B+1) == "" {
+			fg.checkNames(pc, StopMethod)
+			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(B+1, KindClass), class.value()), pc)
+		}
+		// What an earlier view found can be older than the check.
+		fg.dropViews()
+	}
+	fg.gf.asks = true
+	v, k := fg.member(pc, B+2, fmt.Sprintf("{Kind: aotrt.MemberSuperOf, Name: %q, Class: &%s, Funcs: %s}", m.name, class.name(), funcList(fns)))
+	fg.stopUnless(fg.methodIndex(A, fns), fmt.Sprintf("%s.Which(%d)", v.view(), k), len(fns), pc)
+	fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, B+2))
 	if fg.framed() {
 		fg.assign(A, KindBound, fg.methodValue(A, fns))
 	}
@@ -255,7 +307,18 @@ func (call *Call) hasDefaults() bool {
 // callMethod writes the call at pc of a method that a LoadMethod has loaded.
 func (fg *funcGen) callMethod(pc int, in bytecode.Instr, call *Call) error {
 	B := int(in.B)
-	m := methodChoice{fns: fg.g.callFuncs(fg.boundMethod(fg.slot(pc, B).Type))}
+	bound := fg.boundMethod(fg.slot(pc, B).Type)
+	if bound.exception {
+		fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
+		args := ""
+		for i := range call.explicit() {
+			args += ", " + fg.box(pc, B+2+i)
+		}
+		fg.line("aotrt.InitException(%s%s)", fg.box(pc, B+1), args)
+		fg.assign(int(in.A), KindNone, "")
+		return nil
+	}
+	m := methodChoice{fns: fg.g.callFuncs(bound)}
 	if fg.framed() {
 		m.value = fg.regVar(B, KindBound)
 	} else {
@@ -350,14 +413,18 @@ func (fg *funcGen) callChoice(pc int, in bytecode.Instr, call *Call, m methodCho
 	return nil
 }
 
-// newObjects returns the variable of the aotrt.NewSite of the calls of the class
-// that the name class holds, with the compiled __init__ init, or nil.
-func (g *generator) newObjects(class *globalVar, init *genFunc, values int) string {
+// classSite returns the Go fields of the aotrt.NewSite of the calls of the class that the
+// name class holds, with the compiled __init__ init, or nil.
+func classSite(class *globalVar, init *genFunc, values int) string {
 	fields := "Class: &" + class.name()
 	if init != nil {
 		fields += ", Init: &" + init.funcVar()
 	}
-	fields += ", Values: " + strconv.Itoa(values)
+	return fields + ", Values: " + strconv.Itoa(values)
+}
+
+// newObjects returns the variable of the aotrt.NewSite with the Go fields.
+func (g *generator) newObjects(fields string) string {
 	i := slices.Index(g.news, fields)
 	if i < 0 {
 		i = len(g.news)
@@ -380,7 +447,11 @@ func (fg *funcGen) callNew(pc int, in bytecode.Instr, call *Call, n *newObject) 
 	}
 	obj := fg.temp("aotrt.Value")
 	if call.ref == nil {
-		fg.line("%s = aotrt.New(ts, &%s)", obj, fg.g.newObjects(class, nil, n.values))
+		if n.fields != nil {
+			fg.newData(pc, in, call, n, class, obj)
+		} else {
+			fg.line("%s = aotrt.New(ts, &%s)", obj, fg.g.newObjects(classSite(class, nil, n.values)))
+		}
 		fg.stopIf(StopNew, obj+".IsNULL()", pc)
 		fg.assign(int(in.A), call.Result.Kind, obj)
 		return nil
@@ -390,7 +461,7 @@ func (fg *funcGen) callNew(pc int, in bytecode.Instr, call *Call, n *newObject) 
 		return fmt.Errorf("the __init__ %s is not a function of the program", call.ref.key)
 	}
 	fg.gf.asks = true
-	site := fg.g.newObjects(class, callee.gf, n.values)
+	site := fg.g.newObjects(classSite(class, callee.gf, n.values))
 	if !callee.gf.fast || call.hasDefaults() {
 		fg.line("%s = aotrt.NewInit(ts, &%s)", fg.scratch("callee"), site)
 		fg.stopIf(StopNew, "callee == nil", pc)

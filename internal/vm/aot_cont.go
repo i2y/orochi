@@ -373,6 +373,35 @@ func AOTListSetSlice(ts *ThreadState, v Value, start, stop int64, seq Value) boo
 	return aotDid(ts, list_ass_slice(ts, l, lo, hi, seq))
 }
 
+// AOTListSetSteps is v[start:stop:step] = seq of the list v and an exact list
+// or tuple. The interpreter raises where seq is not as long as the slice.
+func AOTListSetSteps(ts *ThreadState, v Value, start, stop, step int64, seq Value) bool {
+	if step == 1 {
+		return AOTListSetSlice(ts, v, start, stop, seq)
+	}
+	l, items := asList(v), aotItems(seq)
+	if step == 0 || !aotDid(ts, container_check_growth(ts, len(l.ObItem))) {
+		return false
+	}
+	step = max(step, -math.MaxInt64) // as PySlice_Unpack does
+	lo, hi := int(start), int(stop)
+	if adjust_slice_indexes(l, &lo, &hi, int(step)) != len(items) {
+		return false
+	}
+	if Is(v, seq) {
+		// v[::-1] = v
+		c := list_slice_lock_held(ts, l, 0, len(items))
+		if c.IsNULL() {
+			return aotDid(ts, -1)
+		}
+		items = asList(c).ObItem
+	}
+	for i, x := range items {
+		l.ObItem[lo+i*int(step)] = x
+	}
+	return true
+}
+
 // AOTListDelSlice is del v[start:stop] of the list v.
 func AOTListDelSlice(ts *ThreadState, v Value, start, stop int64) bool {
 	l := asList(v)

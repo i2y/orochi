@@ -162,8 +162,11 @@ func (d *defInfo) takesClass() bool {
 
 // parts returns the parameters and the body of the def.
 func (d *defInfo) parts() (*ast.Arguments, []ast.StmtTy) {
-	if fd, ok := d.node.(*ast.AsyncFunctionDef); ok {
+	switch fd := d.node.(type) {
+	case *ast.AsyncFunctionDef:
 		return fd.Args, fd.Body
+	case *ast.Lambda:
+		return fd.Args, nil
 	}
 	fd := d.node.(*ast.FunctionDef)
 	return fd.Args, fd.Body

@@ -617,8 +617,12 @@ func AOTPop(ts *ThreadState, frame *AOTFrame, pc int) {
 // or NULL with the exception set. The registers that the instruction and
 // the rest of the code read are written. The interpreter pops the frame.
 func AOTContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
-	aotLeft(_PyFrame_GetCode(frame))
-	return aotContinue(ts, frame, pc)
+	direct := aotLeft(ts, _PyFrame_GetCode(frame))
+	res := aotContinue(ts, frame, pc)
+	if direct {
+		aotResumed(ts)
+	}
+	return res
 }
 
 // aotContinue is AOTContinue for a frame whose stop is counted or is none.
@@ -763,14 +767,14 @@ func aotLocalsWritten(frame *AOTFrame) bool {
 }
 
 // AOTCallee returns the function v when it is a function whose code is
-// compiled to f, as a call of compiled code from compiled code needs; nil
-// otherwise.
+// compiled to f and in use, as a call of compiled code from compiled code needs;
+// nil otherwise.
 func AOTCallee(v Value, f *AOTFunc) *PyFunctionObject {
 	if v.O == nil || v.O.ObType != &PyFunction_Type {
 		return nil
 	}
 	fn := cast[PyFunctionObject](v.O)
-	if fn.funcCode.coAOT != f {
+	if fn.funcCode.coAOT != f || aotDirectOff(fn.funcCode) {
 		return nil
 	}
 	return fn
@@ -985,6 +989,21 @@ const (
 	AOTBuiltinASCII
 	AOTBuiltinBytes
 	AOTBuiltinByteArray
+	AOTBuiltinFormat
+	AOTBuiltinDict
+	AOTBuiltinEnumerate
+	AOTBuiltinList
+	AOTBuiltinReversed
+	AOTBuiltinSet
+	AOTBuiltinTuple
+	AOTBuiltinZip
+	AOTBuiltinAll
+	AOTBuiltinAny
+	AOTBuiltinDivmod
+	AOTBuiltinPow
+	AOTBuiltinRound
+	AOTBuiltinSorted
+	AOTBuiltinSum
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -1008,6 +1027,20 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PyBytes_Type))
 	case AOTBuiltinByteArray:
 		return Is(v, typeValue(&PyByteArray_Type))
+	case AOTBuiltinDict:
+		return Is(v, typeValue(&PyDict_Type))
+	case AOTBuiltinEnumerate:
+		return Is(v, typeValue(&PyEnum_Type))
+	case AOTBuiltinList:
+		return Is(v, typeValue(&PyList_Type))
+	case AOTBuiltinReversed:
+		return Is(v, typeValue(&PyReversed_Type))
+	case AOTBuiltinSet:
+		return Is(v, typeValue(&PySet_Type))
+	case AOTBuiltinTuple:
+		return Is(v, typeValue(&PyTuple_Type))
+	case AOTBuiltinZip:
+		return Is(v, typeValue(&PyZip_Type))
 	}
 	if v.O == nil || v.O.ObType != &PyCFunction_Type {
 		return false
@@ -1023,9 +1056,21 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinOrd:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ord)
+	case AOTBuiltinAll:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_all)
+	case AOTBuiltinAny:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_any)
+	case AOTBuiltinDivmod:
+		meth, ok := ml.MlMeth.(methFastcall)
+		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_divmod)
 	case AOTBuiltinIsinstance:
 		meth, ok := ml.MlMeth.(methFastcall)
 		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_isinstance)
+	case AOTBuiltinFormat:
+		meth, ok := ml.MlMeth.(methFastcall)
+		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_format)
 	case AOTBuiltinChr:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_chr)
@@ -1035,13 +1080,22 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinASCII:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ascii)
-	case AOTBuiltinMax, AOTBuiltinMin:
+	case AOTBuiltinMax, AOTBuiltinMin, AOTBuiltinPow, AOTBuiltinRound, AOTBuiltinSorted, AOTBuiltinSum:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
 			return false
 		}
-		if b == AOTBuiltinMax {
+		switch b {
+		case AOTBuiltinMax:
 			return isFunc(meth, builtin_max)
+		case AOTBuiltinPow:
+			return isFunc(meth, builtin_pow)
+		case AOTBuiltinRound:
+			return isFunc(meth, builtin_round)
+		case AOTBuiltinSorted:
+			return isFunc(meth, builtin_sorted)
+		case AOTBuiltinSum:
+			return isFunc(meth, builtin_sum)
 		}
 		return isFunc(meth, builtin_min)
 	}

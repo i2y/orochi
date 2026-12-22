@@ -227,6 +227,11 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 	case *boundMethod:
 		refs = append(refs, load.refs...)
 	}
+	if slices.Contains(f.Stops, StopOperand) {
+		if _, ok := f.Data.(*expected); !ok && f.rule != nil && quickOp(ins.Op) {
+			typed = false // the generic form goes on in the loop, whatever the operands are
+		}
+	}
 	if len(refs) > 0 && !slices.ContainsFunc(refs, func(ref *funcRef) bool { return ref != nil && ref.cand != nil && ref.cand.fn != nil }) {
 		typed = false
 	}
@@ -238,6 +243,14 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 		// before a generic instruction only.
 		if ref := a.mod.moduleRefs[in[ins.B].typ.Name]; ref == nil || ref.file == nil || ref.file.unit == nil || ref.file.unit.mi == a.mod {
 			typed = false
+		}
+	}
+	if in != nil && !keepsItems(ins.Op) {
+		reads, _ := bytecode.RegEffects(a.co, ins)
+		for _, r := range reads {
+			if r >= 0 && givesGlobals(in[r].typ.Kind) && valueVar(in[r].typ.Kind) == "" {
+				typed = false // no variable can be tested for the dict of the globals (globalsIn)
+			}
 		}
 	}
 	if ins.Op == bytecode.OpMove && in != nil && in[ins.B].typ.Kind == KindCell {
@@ -286,8 +299,13 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 	entry := make([]aval, whole.nregs)
 	for r := range entry {
 		if t := state[r].typ; reads[r] {
-			if t.Kind == KindNever {
+			switch t.Kind {
+			case KindNever:
 				t = TypeObject
+			case KindEnum: // the object is the interpreter's, which other code can have
+				t = iterOf(KindIter, "enumerate", *t.Elem)
+			case KindZip:
+				t = iterOf(KindIter, "zip", *t.Elem)
 			}
 			entry[r] = avalOf(t)
 		}
@@ -314,7 +332,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 	}
 	// What the Go reads, without what only the code after a leave does.
 	reads = readFirst(code, header, a.nregs, func(pc int) []int { return f.successors(pc) },
-		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric })
+		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric && !f.quick(pc) })
 	used := make([]bool, len(names))
 	for pc := range f.Instrs {
 		if ti := &f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
@@ -355,7 +373,16 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 
 // loopEntry reports whether the Go of a loop can take a value of the type t
 // out of a register at its entry.
-func loopEntry(t Type) bool { return t.Kind == KindNone || t.Kind.isIter() || t.Kind.IsData() }
+func loopEntry(t Type) bool {
+	return t.Kind == KindNone || t.Kind.isIter() || t.Kind.IsData() || t.Kind == KindIter && entryIters[t.Name] != ""
+}
+
+// entryIters are the constants of aotrt for the interpreter's iterators, by
+// the name of the type (iterOf).
+var entryIters = map[string]string{
+	"dict": "IterKeys", "keys": "IterKeys", "values": "IterValues", "items": "IterItems", "set": "IterSet",
+	"enumerate": "IterEnumerate", "zip": "IterZip", "reversed": "IterReversed", "object": "IterAny",
+}
 
 // isIter reports whether k is an iterator whose fields the Go holds.
 func (k Kind) isIter() bool {

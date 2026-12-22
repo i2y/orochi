@@ -391,6 +391,353 @@ for c in text * 4:
         n ^= x
 print(n, c, x)
 `,
+	// Loops over the interpreter's iterators, which it enters at any item: of
+	// dicts, sets and views, enumerate, zip and reversed, also of one that
+	// other code has, or that changes.
+	"steps": `
+d = {"k%d" % i: i for i in range(30)}
+xs = [i * 3 for i in range(25)]
+ys = tuple(range(40))
+n = 0
+for k in d:
+    n += len(k)
+for v in d.values():
+    n = n * 3 % 1000003 + v
+for k, v in d.items():
+    n += v * len(k)
+for i, x in enumerate(xs):
+    n = n * 5 % 1000003 + i * x
+for i, x in enumerate(ys, 100):
+    n += i - x
+for x, y in zip(xs, ys):
+    n = n * 7 % 1000003 + x * y
+for x, y, z in zip(xs, ys, ys):
+    n += x * y - z
+for x in reversed(xs):
+    n = n * 3 % 1000003 + x
+for t in enumerate(xs):
+    n += t[0] + t[1]
+print(n)
+s = {i * 7 for i in range(30)}
+for x in s:
+    n += x
+print(n, k, v, i, x, y, z, t)
+def shared(xs: list[int], ys: list[int]):
+    e = enumerate(xs)
+    out = 0
+    for i, x in e:
+        out += i * x
+        if i % 5 == 4:
+            j, y = next(e, (0, 0))
+            out += 1000 * j + y
+    q = zip(xs, ys)
+    for x, y in q:
+        out = out * 3 % 1000003 + x * y
+        if x == 21:
+            break
+    return out, list(q), list(e)
+print(shared(xs, xs[::-1]))
+def grow(d: dict[str, int], at: int):
+    n = 0
+    try:
+        for k, v in d.items():
+            n += v
+            if v == at:
+                d["new"] = n
+    except RuntimeError as e:
+        return n, str(e)
+    return n
+print(grow(dict(d), 20), grow(dict(d), 99))
+def nested(d: dict[str, int], xs: list[int]):
+    n = 0
+    for k, v in d.items():
+        for i, x in enumerate(xs):
+            n += i * x + v
+        for x in reversed(xs):
+            if x < v:
+                break
+            n -= 1
+    return n
+print(nested(d, xs))
+mixed = {1: "a", "b": 2.5, None: (1, 2)}
+for turn in range(12):
+    for k, v in mixed.items():
+        n += k == "b"
+        w = v
+print(n, w)
+`,
+	// Tests of which both ways lead to the next instruction.
+	"sameway": `
+def f(c: str | None, d):
+    x = 0
+    for i in range(30):
+        if (c or 2.0): x = i
+        if (d or "text"): x += 1
+        while d or 1:
+            break
+    return x
+class T:
+    def __bool__(self):
+        print("bool")
+        return False
+print(f("a", 1), f(None, None), f("", []), f("", T()))
+`,
+	// Loops that end in their first turn, whose variables nothing reads.
+	"unread": `
+def first(n: int) -> int:
+    i = n
+    while i > 0:
+        i -= 1
+        for j in range(0, 4, 2):
+            break
+        1
+    return i
+def second(xs: list, n: int):
+    out = []
+    while n > 0:
+        n -= 1
+        for x in xs:
+            break
+        for i, x in enumerate(xs):
+            break
+        for a, b in zip(xs, xs):
+            break
+        for c in "text":
+            break
+        for k in {"a": 1}.items():
+            break
+        y = n * 2
+        out.append(n)
+    return out, x, i, a, b, c, k
+print(first(30), second([1, 2.5, "s"], 20))
+for q in range(30):
+    for w in range(q):
+        break
+    for z in [q, q]:
+        break
+print(q, w, z)
+`,
+	// The variables of a module through the dict of its globals: in the loop,
+	// through a value of which nothing is known, in the functions that the
+	// loop calls, and through an iterator.
+	"globals": `
+space: dict = globals()
+total = 0
+turns = 0
+def same(v): return v
+def peek() -> int:
+    return space["total"]
+def poke(n: int) -> None:
+    space["total"] = n
+def put(d: dict, key: str, n: int) -> int:
+    old = d[key]
+    d[key] = n
+    return old
+def has(d: dict, key: str) -> bool:
+    return key in d
+for i in range(40):
+    total += i
+    space["total"] = space["total"] + 1
+    total += 2
+print(total)
+for i in range(40):
+    total += peek() % 7
+    poke(total + 3)
+    total += 1
+print(total)
+for i in range(40):
+    turns += 1
+    total += put(space, "turns", i) + turns
+print(total, turns)
+hidden = same(space)
+for i in range(40):
+    total += i
+    hidden["total"] = hidden["total"] - 1
+    total += hidden["i"] + ("total" in hidden)
+    total += put(hidden, "turns", total % 5) + turns
+print(total, turns)
+import sys
+module = sys.modules[__name__]
+module.total = total
+def reads(m): return m.total
+def stores(m, n):
+    m.total = n
+for i in range(30):
+    total += i
+    module.total = module.total + 1
+    total += reads(module)% 11
+    stores(module, total + 2)
+    total += getattr(module, "turns") % 3
+    setattr(module, "total", total + 5)
+    turns += 1
+print(total, turns)
+def biggest(d):
+    n = 0
+    for key, x in d.items():
+        if key == "total":
+            n = x
+    return n
+for i in range(20):
+    total += i
+    turns += biggest(space) % 5
+    for key, x in zip(space.keys(), space.values()):
+        if key == "total" and x != total:
+            print("old value", i, x, total)
+        if len(key) > 50:
+            break
+    for j, (key, x) in enumerate(list(hidden.items())):
+        turns += key == "total" and x == total
+print(total, turns)
+k = v = None
+for i in range(20):
+    total += i
+    for k, v in same(space).items():
+        if k == "total" and v != total:
+            print("old value", i, v, total)
+for i in range(20):
+    total += has(space, "total") + len(space) * 0
+    if i == 11:
+        del space["turns"]
+        space["turns"] = "gone"
+print(total, turns)
+`,
+	// Operations on objects of which nothing is known, on values that they do
+	// without other code and on those whose methods run.
+	"unknown": `
+class Num:
+    def __init__(self, v): self.v = v
+    def __add__(self, o): return Num(self.v + (o.v if isinstance(o, Num) else o))
+    __radd__ = __add__
+    def __lt__(self, o): return self.v < (o.v if isinstance(o, Num) else o)
+    def __bool__(self): return self.v % 2 == 1
+    def __getitem__(self, i): return self.v * i
+    def __setitem__(self, i, x): self.v = i
+    def __iter__(self): return iter([self.v, Num(self.v)])
+    def __repr__(self): return f"Num({self.v})"
+def work(rows, table, keys):
+    out = []
+    seen = set()
+    acc = 0
+    for r in rows:
+        try:
+            acc = acc + r
+            if r < 5:
+                out.append(acc)
+            if r:
+                out.append(table[r])
+            table[r] = acc
+        except (TypeError, IndexError, KeyError) as e:
+            out.append(type(e).__name__)
+        for k in keys:
+            seen.add(k)
+            out.append(k)
+    return out, table, len(seen), acc
+print(work([1, 2.5, True, 2**70, 3], [10, 20, 30, 40], (1, 2)))
+print(work([1, 2, 3, 1, -1], [10, 20, 30, 40], "ab"))
+print(work([1, 7, 2**64, 1.0, 9], {1: 2, 7: 3}, {1, 2}))
+print(work([1, 2, 3], Num(5), Num(6)))
+print(work([Num(1), Num(2)], {}, [1.0, 1, True]))
+print(work(["a", 1], {}, []))
+class P:
+    kind = "class"
+    def __init__(self, x): self.x = x
+    def twice(self): return self.x + self.x
+class Q(P):
+    @property
+    def y(self): return self.x * 3
+    def twice(self): return self.x
+class S:
+    __slots__ = ("x", "twice")
+def attrs(ps):
+    out = []
+    for p in ps:
+        out.append(p.x)
+        out.append(p.twice())
+        try:
+            out.append(p.y)
+        except AttributeError as e:
+            out.append(str(e))
+        p.x = p.x + 1
+        if len(out) == 30:
+            P.twice = lambda self: "new"
+    return out
+s = S()
+s.x, s.twice = 4, lambda: "slot"
+o = P(1)
+o.twice = lambda: "own"
+print(attrs([P(1), Q(2), P(1.5), s, o, P("s")] * 4))
+class Node:
+    def __init__(self, value, next):
+        self.value = value
+        self.next = next
+def chain(node, n):
+    out = []
+    for i in range(n):
+        node.extra = i
+        out.append(node.value)
+        out.append(node.extra)
+        del node.extra
+        try:
+            out.append(node.extra)
+        except AttributeError as e:
+            out.append(str(e))
+        node = node.next
+        if node is None:
+            return out
+    return out
+print(chain(Node(1, Node(2.5, Node("s", Node(None, None)))), 9))
+def follow(t: list[int], u: list, n: int):
+    i = 0
+    out = []
+    for _ in range(n):
+        i = t[i]
+        out.append(i)
+        j = u[i % 4]
+        j = u[j] if isinstance(j, int) else j
+        out.append(j)
+    return out
+print(follow([3, 0, 1, 2], [1, 2, "x", 0], 9))
+try:
+    print(follow([3, "one", 1, 1], [1, 2, "x", 0], 9))
+except TypeError as e:
+    print(e)
+g = globals()
+top = 0
+def anything(v): return v
+d = anything(g)
+for i in range(30):
+    top = top + i
+    d["top"] = d["top"] * 2
+    top += anything(1)
+print(top)
+it = iter([1, 2, 3, 4, 5, 6])
+got = []
+for a in it:
+    got.append((a, next(it, None)))
+print(got)
+def shrink(xs, n):
+    out = []
+    for x in xs:
+        out.append(x)
+        if n and x % 3 == 0:
+            xs.append(x + 1)
+            n -= 1
+        elif x == 5:
+            xs.pop()
+    return out
+print(shrink([3, 6, 5, 9, 1], 4))
+def grows(d):
+    n = 0
+    for k in d:
+        n += 1
+        if n == 3:
+            d[object] = 1
+    return n
+try:
+    print(grows({i: i for i in range(5)}))
+except RuntimeError as e:
+    print(e)
+`,
 	// Variables in cells: read and stored in a loop, by the functions in it,
 	// and by functions made in it.
 	"cells": `

@@ -366,10 +366,12 @@ func (g *generator) asksObjects(gf *genFunc) bool {
 }
 
 // addClosure declares and registers the closure of gf, and reports whether it
-// needs one. All the functions are generated.
+// needs one. That of code with a frame, which checks it, can have no names: the
+// code calls frameless functions by their values, and they need none.
+// All the functions are generated.
 func (g *generator) addClosure(gf *genFunc) bool {
 	list := g.closure(gf)
-	if len(list) == 0 && !g.asksObjects(gf) {
+	if len(list) == 0 && gf.fast && !g.asksObjects(gf) {
 		return false
 	}
 	gf.checked = true

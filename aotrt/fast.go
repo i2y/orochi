@@ -82,6 +82,7 @@ type Rec = vm.AOTRec
 //	TupleIter(reg int, seq Value, index int64)       // TupleIter
 //	StrIter(reg int, seq Value, index int64)         // StrIter
 //	Slice(reg int, start, stop, step int64)          // slice(start, stop, step)
+//	Cell(reg int, c *Cell)                           // the cell of the variable of the register
 //	Of(fn *Function) *Rec                            // the function object that runs, which no name of the closure holds
 //
 // and, for a record of AtCall whose callee is the __init__ of the new object

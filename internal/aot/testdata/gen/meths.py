@@ -365,3 +365,97 @@ def need_or_raise(s: Strict, k: int) -> int:
     finally:
         s.n += 1
     return n
+
+
+# Objects of which nothing is known.
+def unknown_area(s):
+    return s.area() + s.scale
+
+
+def unknown_next(c, times: int):
+    for _ in range(times):
+        c.next()
+    return c.n
+
+
+def unknown_set(o, v):
+    o.scale = v
+    o.side = v
+    return o.scale, o.side
+
+
+# super() with arguments.
+class Step:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def cost(self, k: float) -> float:
+        return k + 1.5
+
+
+class Plan(Step):
+    def __init__(self, name: str, n: int) -> None:
+        super(Plan, self).__init__(name)
+        self.n = n
+
+    def cost(self, k: float) -> float:
+        return super(Plan, self).cost(k) + self.n
+
+
+class Detail(Plan):
+    def __init__(self, n: int) -> None:
+        super(Detail, self).__init__("detail", n + 1)
+
+    # It leaves out Plan.
+    def cost(self, k: float) -> float:
+        return super(Plan, self).cost(k) * 2.0
+
+
+def step_cost(s: Step, k: float) -> float:
+    return s.cost(k)
+
+
+def detail(n: int, k: float) -> float:
+    d = Detail(n)
+    return step_cost(d, k) + Plan("p", n).cost(k) + d.n
+
+
+# super().__init__ of builtin exceptions.
+class Rejected(Exception):
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class Named(KeyError):
+    def __init__(self, name: str, *more) -> None:
+        super().__init__(name, len(more))
+        self.name = name
+
+
+class Bare(ValueError):
+    def __init__(self) -> None:
+        super().__init__()
+
+
+class Both(Rejected, LookupError):
+    def __init__(self, code: int) -> None:
+        super().__init__(code + 1)
+
+
+class Divided(Exception):
+    def __init__(self, a: int, b: int) -> None:
+        super().__init__(a // b, b, 2.5, None, "s")
+
+
+def rejected(n: int) -> int:
+    total = 0
+    for i in range(n):
+        try:
+            if i % 3 == 0:
+                raise Rejected(i)
+            if i % 3 == 1:
+                raise Both(i)
+        except Rejected as e:
+            total += e.code
+    return total

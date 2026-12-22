@@ -85,8 +85,8 @@ class Manager:
 
 def show_locals(frame):
     values = frame.f_locals
-    if values is frame.f_globals:
-        return ""
+    if values is frame.f_globals or frame.f_globals.get("__name__") != "__main__":
+        return ""  # the locals of the library may hold addresses
     # Closures share cells, whose variables may be functions.
     return " ".join([k + "=" + fmt(v) for k, v in values.items()])
 

@@ -229,7 +229,7 @@ func inferStoreItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	switch c.Kind {
 	case KindList:
-		if s, ok := st.constSlice(in.B); ok && s.step == 1 {
+		if s, ok := st.constSlice(in.B); ok {
 			return st.storeSlice(c, v, s)
 		}
 		if k.Kind == KindSlice {

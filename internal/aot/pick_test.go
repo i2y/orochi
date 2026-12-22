@@ -1332,9 +1332,10 @@ func TestRejected(t *testing.T) {
 		{"math-hypot", "import math\ndef f(x: float, y: float) -> float:\n    return math.hypot(x, y)\n", "f", ReasonMathAttr, 3},
 		{"with", "def f(n: int) -> int:\n    with n:\n        pass\n    return n\n", "f", ReasonWith, 2},
 		{"global-delete", "G = 0\ndef f(n: int) -> int:\n    global G\n    del G\n    return n\n", "f", ReasonGlobalWrite, 4},
-		{"closure", "def f(n: int) -> int:\n    def g():\n        return n\n    return n\n", "f", ReasonClosure, 1},
-		{"nested-def", "def f(n: int) -> int:\n    def g():\n        return 1\n    return n\n", "f", ReasonNested, 2},
-		{"lambda", "def f(n: int) -> int:\n    g = lambda: 1\n    return n\n", "f", ReasonNested, 2},
+		{"nested-def-with-type-parameters", "def f(n: int) -> int:\n    def g[T](x: T) -> T:\n        return x\n    return n\n", "f", ReasonNested, 2},
+		{"nested-class-in-a-cell", "def f(n: int) -> int:\n    class K:\n        m = n\n    return n\n", "f", ReasonClass, 2},
+		{"generator-expression-with-a-cell", "def f(n: int) -> int:\n    return sum(i * n for i in range(n))\n", "f", ReasonComp, 2},
+		{"call-of-a-nested-generator", "def f(n: int) -> int:\n    def g():\n        yield n\n    g()\n    return n\n", "f", ReasonGenerator, 4},
 		{"generator", "def f(n: int) -> int:\n    yield n\n", "f", ReasonGenerator, 1},
 		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
 		{"await", "async def f(n: int) -> int:\n    await n\n    return n\n", "f", ReasonAsync, 1},
@@ -1379,7 +1380,7 @@ func TestRejected(t *testing.T) {
 		{"shadowed-by-import", "from os import abs\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"builtins-rebound", "__builtins__ = {}\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"other-builtin", "def f(n: int) -> int:\n    return hex(n)\n", "f", ReasonGlobal, 2},
-		{"builtin-three-args", "def f(a: int, b: int, c: int) -> int:\n    return min(a, b, c)\n", "f", ReasonBuiltinCall, 2},
+		{"builtin-three-args", "def f(a: int, b: int, x: float) -> float:\n    return min(a, b, x)\n", "f", ReasonBuiltinCall, 2},
 		{"builtin-two-types", "def f(a: int, x: float) -> float:\n    return max(a, x)\n", "f", ReasonBuiltinCall, 2},
 		{"range-float", "def f(x: float) -> int:\n    for i in range(x):\n        pass\n    return 1\n", "f", ReasonBuiltinCall, 2},
 		{"range-not-iterated", "def f(n: int) -> int:\n    r = range(n)\n    return n\n", "f", ReasonOperandTypes, 2},
@@ -1433,7 +1434,7 @@ def top(n: int) -> int:
 	for _, v := range rep.Verdicts {
 		got = append(got, v.QualName+":"+string(v.Reason))
 	}
-	want := []string{"outer:closure", "outer.<locals>.inner:", "C.m:", "C.D.k:", "top:"}
+	want := []string{"outer:", "outer.<locals>.inner:", "C.m:", "C.D.k:", "top:"}
 	if !slices.Equal(got, want) {
 		t.Errorf("verdicts %v, want %v", got, want)
 	}
@@ -1444,6 +1445,7 @@ def top(n: int) -> int:
 // operation, from which the table AcceptedOps was built.
 var opSamples = map[bytecode.Op]string{
 	bytecode.OpNop:                "def f(a: int):\n    return a\n",
+	bytecode.OpMakeFunction:       "def f(a: int):\n    def g(b: int):\n        return b\n    return g(a)\n",
 	bytecode.OpLoadDeref:          "def o(a: int):\n    def f():\n        return a\n    return f\n",
 	bytecode.OpStoreDeref:         "def o(a: int):\n    def f():\n        nonlocal a\n        a = 2\n    return f\n",
 	bytecode.OpDeleteDeref:        "def o(a: int):\n    def f():\n        nonlocal a\n        del a\n    return f\n",

@@ -88,11 +88,22 @@ func inferObjectLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if done {
 		return info, true
 	}
-	if c == nil {
+	name := st.name(in.C)
+	var t Type
+	var ok bool
+	switch {
+	case c != nil:
+		t, ok = st.a.field(c, name)
+	case st.typ(in.B).Kind == KindObject:
+		if c, t, ok = st.unknownField(name); !ok {
+			return opInfo{}, false
+		}
+		if c != nil {
+			info.NextIs = []regType{{in.B, c.instance()}}
+		}
+	default:
 		return opInfo{}, false // the next rule says why
 	}
-	name := st.name(in.C)
-	t, ok := st.a.field(c, name)
 	switch {
 	case !ok:
 		return st.refuse(ReasonAttribute, "the attribute %s of %s, which is no value that the program stores there", name, c.key)
@@ -104,7 +115,9 @@ func inferObjectLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if in.A == in.B {
 		info.NextIs = nil
 	}
-	t, info.Learns = st.a.items.shared(pc, fieldFact{c, name}, t)
+	if c != nil {
+		t, info.Learns = st.a.items.shared(pc, fieldFact{c, name}, t)
+	}
 	info.Writes, info.Stops = []regType{{in.A, t}}, []StopKind{StopAttr}
 	if !t.Kind.IsAny() {
 		info.Stops = append(info.Stops, StopAttrType)
@@ -120,6 +133,22 @@ func inferObjectStore(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	name := st.name(in.B)
 	if _, ok := st.data(in.C); !ok {
 		return opInfo{}, false
+	}
+	if c == nil && st.typ(in.A).Kind == KindObject {
+		known := false
+		if c, _, known = st.unknownField(name); known && c == nil {
+			for _, k := range st.a.mod.classes.order {
+				if k.defs[name] != nil || k.defs["__setattr__"] != nil {
+					known = false
+				}
+			}
+			if known {
+				return opInfo{Stops: []StopKind{StopAttr}}, true
+			}
+		}
+		if c != nil {
+			info.NextIs = []regType{{in.A, c.instance()}}
+		}
 	}
 	if c == nil {
 		return st.refuseTypes(ReasonAttribute, []int32{in.A}, "an assignment to the attribute %s of %s", name, st.typ(in.A))
@@ -146,6 +175,7 @@ func (t *classTable) reset() {
 // changed says that what field returns for the attribute name may be another
 // type for the classes cs.
 func (p *picker) fieldChanged(cs []*class, name string) {
+	p.changed(fieldFact{nil, name}) // see unknownField
 	for _, c := range cs {
 		p.changed(fieldFact{c, name})
 	}
@@ -154,13 +184,23 @@ func (p *picker) fieldChanged(cs []*class, name string) {
 // attrStores joins the types that the analyzed code stores in attributes into
 // theirs.
 func (p *picker) attrStores(a *analysis) {
-	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool { return in.Op == bytecode.OpStoreAttr }) {
+	if !slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool {
+		return in.Op == bytecode.OpStoreAttr || in.Op == bytecode.OpCall || in.Op == bytecode.OpCallKw
+	}) {
 		return
 	}
 	table := a.mod.classes
 	a.quiet = true
 	a.each(func(pc int, in []aval, f *form) {
 		ins := a.co.Instrs[pc]
+		if n, ok := f.Data.(*newObject); ok && n.fields != nil {
+			for i, r := range n.stores(ins, f.Call) {
+				if r >= 0 {
+					fieldFact{n.class, n.fields[i]}.learn(p, dataType(in[r].typ).seen().bare())
+				}
+			}
+			return
+		}
 		if ins.Op != bytecode.OpStoreAttr {
 			return
 		}

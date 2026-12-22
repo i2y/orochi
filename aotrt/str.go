@@ -225,3 +225,9 @@ func StrExpandTabs(ts *Thread, v Value, size int64) (r Value, ok bool) {
 func StrTranslate(ts *Thread, v, table Value) (r Value, ok bool) {
 	return vm.AOTStrTranslate(ts, v, table)
 }
+
+// StrFormat is format.format(*args) of ints, floats, bools, None and strs; ok
+// is also false for a format with the names, attributes or items of a field.
+func StrFormat(ts *Thread, format Value, args ...Value) (r Value, ok bool) {
+	return vm.AOTStrFormat(ts, format, args...)
+}

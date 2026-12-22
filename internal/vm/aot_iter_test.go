@@ -136,15 +136,10 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 			func(v Value) Value { return call(typeValue(&PySet_Type), v) }, true},
 		"dict": {func(v Value) (Value, bool) {
 			if v.O.ObType != &PyDict_Type {
-				return NULL, false
+				return AOTDictOfPairs(ts, v)
 			}
 			return AOTDictFrom(ts, v)
-		}, func(v Value) Value {
-			if v.O.ObType != &PyDict_Type {
-				return NULL
-			}
-			return call(typeValue(&PyDict_Type), v)
-		}, true},
+		}, func(v Value) Value { return call(typeValue(&PyDict_Type), v) }, true},
 		"sorted": {func(v Value) (Value, bool) { return AOTSorted(ts, v, false) },
 			func(v Value) Value { return call(sorted, v) }, true},
 		"sum": {func(v Value) (Value, bool) { return AOTSum(ts, v, MakeInt(0)) },
@@ -261,6 +256,49 @@ func aotSameDeep(a, b Value) bool {
 		return true
 	}
 	return aotSameValue(a, b)
+}
+
+// TestAOTRangeReversed compares the fields of the iterators of reversed ranges
+// with what the interpreter's iterator gives.
+func TestAOTRangeReversed(t *testing.T) {
+	ts := listThreadState(t)
+	ints := []int64{0, 1, -1, 2, 7, -10, math.MaxInt64, math.MaxInt64 - 3, math.MinInt64, math.MinInt64 + 3, 1 << 40}
+	fast := 0
+	for _, start := range ints {
+		for _, stop := range ints {
+			for _, step := range ints {
+				if step == 0 {
+					continue
+				}
+				r := AOTRangeOf(ts, start, stop, step)
+				it := range_reverse(ts, r)
+				if it.IsNULL() {
+					t.Fatal(formatExceptionForPanic(ts))
+				}
+				next, by, length, ok := AOTRangeReversed(ts, start, stop, step)
+				if ok != (it.O.ObType == &PyRangeIter_Type) {
+					t.Errorf("range(%d, %d, %d): ok is %t", start, stop, step, ok)
+				}
+				if !ok {
+					continue
+				}
+				fast++
+				other := AOTRangeIterOf(next, by, length)
+				for range 4 {
+					x, y := PyIter_Next(ts, it), PyIter_Next(ts, other)
+					if !aotSameValue(x, y) {
+						t.Errorf("range(%d, %d, %d) reversed gives another int", start, stop, step)
+					}
+					if x.IsNULL() {
+						break
+					}
+				}
+			}
+		}
+	}
+	if fast < 100 {
+		t.Errorf("only %d of the iterators are of int64s", fast)
+	}
 }
 
 // TestAOTIterBack takes a step of each iterator back whose item compiled code

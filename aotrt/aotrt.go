@@ -147,9 +147,25 @@ const (
 	BuiltinBytearray = vm.AOTBuiltinByteArray
 	BuiltinRepr      = vm.AOTBuiltinRepr
 	BuiltinAscii     = vm.AOTBuiltinASCII
+	BuiltinFormat    = vm.AOTBuiltinFormat
 
+	BuiltinAll        = vm.AOTBuiltinAll
+	BuiltinAny        = vm.AOTBuiltinAny
+	BuiltinDivmod     = vm.AOTBuiltinDivmod
+	BuiltinPow        = vm.AOTBuiltinPow
+	BuiltinRound      = vm.AOTBuiltinRound
+	BuiltinSorted     = vm.AOTBuiltinSorted
+	BuiltinSum        = vm.AOTBuiltinSum
 	BuiltinIsinstance = vm.AOTBuiltinIsinstance
 	BuiltinSuper      = vm.AOTBuiltinSuper
+
+	BuiltinDict      = vm.AOTBuiltinDict
+	BuiltinEnumerate = vm.AOTBuiltinEnumerate
+	BuiltinList      = vm.AOTBuiltinList
+	BuiltinReversed  = vm.AOTBuiltinReversed
+	BuiltinSet       = vm.AOTBuiltinSet
+	BuiltinTuple     = vm.AOTBuiltinTuple
+	BuiltinZip       = vm.AOTBuiltinZip
 )
 
 // The comparison operators of CompareFloatInt.

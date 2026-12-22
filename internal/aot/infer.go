@@ -303,29 +303,15 @@ func (a *analysis) checkOp(pc int) *rejection {
 		}
 		return nil
 	}
+	if ins.Op == bytecode.OpMakeFunction {
+		return a.checkMakeFunction(pc)
+	}
 	if len(rulesOf[ins.Op]) == 0 {
 		switch ins.Op {
 		case bytecode.OpStoreGlobal:
 			return a.reject(pc, ReasonGlobalWrite, "writes the global %s", co.Names[ins.B])
 		case bytecode.OpDeleteGlobal:
 			return a.reject(pc, ReasonGlobalWrite, "deletes the global %s", co.Names[ins.B])
-		case bytecode.OpMakeFunction:
-			name := "?"
-			if c := co.Consts[ins.B]; c.Kind == bytecode.ConstCode && c.Code != nil {
-				name = c.Code.Name
-				if c.Code.Flags&coOptimized == 0 {
-					return a.reject(pc, ReasonClass, "the class statement %s (the MakeFunction of its body)", name)
-				}
-			}
-			switch name {
-			case "<lambda>":
-				return a.reject(pc, ReasonNested, "a lambda (MakeFunction)")
-			case "<genexpr>":
-				return a.reject(pc, ReasonComp, "a generator expression (MakeFunction)")
-			case "__annotate__":
-				return a.reject(pc, ReasonNested, "a nested def (the MakeFunction of its annotations)")
-			}
-			return a.reject(pc, ReasonNested, "the nested def %s (MakeFunction)", name)
 		}
 		for i := pc; i <= pc+2 && i < len(co.Instrs); i++ {
 			// The level and the names of an import are loaded before it.
@@ -349,7 +335,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 		flags &^= bytecode.InstrFlagJumpAfter
 	}
 	if ins.Op == bytecode.OpLoadSuperAttr {
-		flags &^= 1 // the load of a method
+		flags &^= 1 | 2 // the load of a method, and super with arguments
 	}
 	if flags != 0 {
 		return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)

@@ -34,6 +34,8 @@ func TestJoin(t *testing.T) {
 		{ListOf(TypeInt), TypeNone, "list[int] | None"},
 		{ListOf(ListOf(TypeInt)), ListOf(ListOf(TypeBool)), "list[list[object]]"},
 		{TupleOf(TypeInt), TupleOf(TypeFloat), "tuple[object, ...]"},
+		{pairOf(never, never), pairOf(TypeInt, TypeStr), "pair[int, str]"},
+		{iterOf(KindIter, "dict", never), iterOf(KindIter, "dict", TypeInt), "dict iterator[int]"},
 		{TupleOfItems(TypeInt, TypeStr), TupleOfItems(TypeInt, TypeStr), "tuple[int, str]"},
 		{TupleOfItems(TypeInt, TypeStr), TupleOfItems(TypeInt, TypeNone), "tuple[int, str | None]"},
 		{TupleOfItems(TypeInt, TypeInt), TupleOfItems(TypeInt), "tuple[int, ...]"},
@@ -115,4 +117,10 @@ func TestTypeEqual(t *testing.T) {
 	if want := "tuple[list[list[object]], str]"; deep.String() != want {
 		t.Errorf("a deep tuple is %s, want %s", deep, want)
 	}
+}
+
+func pairOf(a, b Type) Type {
+	t := TupleOfItems(a, b)
+	t.Kind = KindPair
+	return t
 }

@@ -257,7 +257,8 @@ func (p *picker) stores(a *analysis) {
 
 // otherCode returns the candidates of the code objects of the module that no
 // def of unit makes: the module's own, class bodies, lambdas, generator expressions
-// and the functions that compute annotations, by their places in the code.
+// and the functions that compute annotations, by their places in the code. Of
+// these only the lambdas can be compiled functions.
 func (mi *moduleInfo) otherCode(unit *pickUnit) []*candidate {
 	seen := map[*bytecode.Code]bool{}
 	for _, c := range unit.cands {
@@ -275,6 +276,12 @@ func (mi *moduleInfo) otherCode(unit *pickUnit) []*candidate {
 			c.params[i] = mi.paramType(d, i)
 		}
 		c.refused = &rejection{reason: ReasonNested, msg: "code of no def", pc: -1, line: d.line}
+		if l := mi.lambdaOf(co); l != nil && len(mi.codes[FuncKey{co.QualName, co.FirstLineNo}]) == 1 {
+			d.node, d.sig = l, signature(l.Args)
+			d.verdict = &Verdict{Name: d.name, QualName: d.qualname, Line: d.line, At: d.line}
+			unit.rep.Verdicts = append(unit.rep.Verdicts, d.verdict)
+			c.refused = judgeCode(c)
+		}
 		d.cand = c
 		out = append(out, c)
 	}
