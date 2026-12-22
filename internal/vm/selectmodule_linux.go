@@ -394,6 +394,11 @@ func select_epoll_fromfd_impl(ts *ThreadState, type_ *TypeObject, fd int) Value 
 	return newPyEpoll_Object(ts, type_, FD_SETSIZE-1, s_fd)
 }
 
+// sandbox_epoll_events are the events and flags that a sandbox allows, those
+// of epoll_ctl(2) but EPOLLWAKEUP, which keeps the machine from sleeping.
+const sandbox_epoll_events = EPOLLIN | EPOLLPRI | EPOLLOUT | EPOLLRDNORM | EPOLLRDBAND | EPOLLWRNORM | EPOLLWRBAND |
+	EPOLLMSG | EPOLLERR | EPOLLHUP | EPOLLRDHUP | EPOLLEXCLUSIVE | EPOLLONESHOT | EPOLLET
+
 func pyepoll_internal_ctl(ts *ThreadState, epfd int, op int, fd int, events uint32) Value {
 	var ev unix.EpollEvent // struct epoll_event
 	var result int
@@ -404,6 +409,9 @@ func pyepoll_internal_ctl(ts *ThreadState, epfd int, op int, fd int, events uint
 
 	switch op {
 	case EPOLL_CTL_ADD, EPOLL_CTL_MOD:
+		if sandboxDeniesFlags(ts, int(events), sandbox_epoll_events) { // orochi: sandbox.go
+			return NULL
+		}
 		ev.Events = events
 		ev.Fd = int32(fd) // ev.data.fd
 		_save := PyEval_SaveThread(ts)

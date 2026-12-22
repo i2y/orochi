@@ -1491,8 +1491,8 @@ func os_access_impl(ts *ThreadState, module Value, path *path_t, mode int, dir_f
 	var result int
 
 	sb := ts.interp.sandbox
-	if sandboxDeniesFlags(ts, mode, unix.R_OK|unix.W_OK|unix.X_OK) { // orochi: sandbox.go
-		return -1
+	if sb != nil && mode&^(unix.R_OK|unix.W_OK|unix.X_OK) != 0 {
+		return 0 // orochi: as for a mode that the system does not know
 	}
 	_save := PyEval_SaveThread(ts)
 	if sb != nil {
@@ -3353,6 +3353,9 @@ func os_lseek_impl(ts *ThreadState, module Value, fd int, position int64, how in
 		how = unix.SEEK_END
 	}
 
+	if sandboxDeniesWhence(ts, how) { // orochi: sandbox_unix.go
+		return -1
+	}
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return -1
 	}

@@ -223,21 +223,41 @@ func sandboxForbid(ts *ThreadState) Value {
 // has a bit that is not one of known, which a sandbox does not let through:
 // it raises the PermissionError then. Without a sandbox the system decides.
 func sandboxDeniesFlags(ts *ThreadState, flags, known int) bool {
-	if ts.interp.sandbox == nil || flags&^known == 0 {
-		return false
+	return ts.interp.sandbox != nil && sandboxDeniesTheFlags(ts, flags, known)
+}
+
+// sandboxDeniesTheFlags is sandboxDeniesFlags in a sandbox.
+func sandboxDeniesTheFlags(ts *ThreadState, flags, known int) bool {
+	if flags&^known != 0 {
+		sandboxForbid(ts)
+		return true
 	}
-	sandboxForbid(ts)
-	return true
+	return sandboxRecordsValue(ts, flags)
 }
 
 // sandboxDeniesValue reports whether value, an argument of a system call, is
 // not one of known, which a sandbox does not let through: it raises the
 // PermissionError then. Without a sandbox the system decides.
 func sandboxDeniesValue(ts *ThreadState, value int, known ...int) bool {
-	if ts.interp.sandbox == nil || slices.Contains(known, value) {
+	return ts.interp.sandbox != nil && sandboxDeniesTheValue(ts, value, known)
+}
+
+// sandboxDeniesTheValue is sandboxDeniesValue in a sandbox.
+func sandboxDeniesTheValue(ts *ThreadState, value int, known []int) bool {
+	if !slices.Contains(known, value) {
+		sandboxForbid(ts)
+		return true
+	}
+	return sandboxRecordsValue(ts, value)
+}
+
+// sandboxRecordsValue is sandboxRecords for an argument that the checks let
+// through: it raises the OSError of EINVAL when a test records it.
+func sandboxRecordsValue(ts *ThreadState, value int) bool {
+	if !sandboxRecords(ts, uint64(value)) {
 		return false
 	}
-	sandboxForbid(ts)
+	PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 	return true
 }
 
@@ -322,8 +342,9 @@ const (
 )
 
 // sandboxRecords reports whether a test records the command of fcntl or
-// ioctl, or the flags or the advice for mmap, msync or madvise, instead of
-// the system call, which no unknown one must reach.
+// ioctl, the flags or the advice for mmap, msync or madvise, or the flags or
+// the option of another call, instead of the system call, which no unknown
+// one must reach.
 func sandboxRecords(ts *ThreadState, command uint64) bool {
 	sb := ts.interp.sandbox
 	if sb == nil || sb.record == nil {

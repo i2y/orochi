@@ -269,6 +269,9 @@ func sandbox_getsockopt(ts *ThreadState, s *PySocketSockObject, level, opt int, 
 		if err != nil {
 			return err
 		}
+		if sandboxRecords(ts, uint64(opt)) {
+			return unix.EINVAL
+		}
 		return sandbox_sys_getsockopt(fd, level, opt, bufferPointer(value), &size)
 	})
 	return int(size), ok
@@ -286,6 +289,9 @@ func sandbox_setsockopt(ts *ThreadState, s *PySocketSockObject, level, opt int, 
 		}
 		if err != nil {
 			return err
+		}
+		if sandboxRecords(ts, uint64(opt)) {
+			return unix.EINVAL
 		}
 		return sandbox_sys_setsockopt(fd, level, opt, value)
 	})

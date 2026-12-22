@@ -106,6 +106,9 @@ exit:
 func resource_getrusage_impl(ts *ThreadState, module Value, who int) Value {
 	var ru unix.Rusage
 
+	if sandboxDeniesValue(ts, who, sandbox_rusage_who...) { // orochi: sandbox.go
+		return NULL
+	}
 	if err := unix.Getrusage(who, &ru); err != nil {
 		if posix_errno(err) == int(unix.EINVAL) {
 			PyErr_SetString(ts, PyExc_ValueError,

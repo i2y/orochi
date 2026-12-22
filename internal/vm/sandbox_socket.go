@@ -84,23 +84,6 @@ func sandbox_socket_adopt(ts *ThreadState, fd, family int) error {
 	return nil
 }
 
-// sandbox_send_check is the check of the flags of a send, and
-// sandbox_recv_check that of a receive: the flags are those that the sandbox
-// knows (sandbox_send_flags and sandbox_recv_flags of the system).
-func sandbox_send_check(flags int) error {
-	if flags&^sandbox_send_flags != 0 {
-		return errSandboxForbidden
-	}
-	return nil
-}
-
-func sandbox_recv_check(flags int) error {
-	if flags&^sandbox_recv_flags != 0 {
-		return errSandboxForbidden
-	}
-	return nil
-}
-
 // sandbox_cmsg_check is the check of an ancillary data item that sendmsg
 // sends on a socket of family: descriptors (SCM_RIGHTS) on an AF_UNIX socket.
 // Other items can give a packet another way than the address of the call, or
@@ -113,13 +96,15 @@ func sandbox_cmsg_check(family, level, typ int) error {
 }
 
 // sandbox_send checks the flags of a send in a sandbox, and sandbox_recv
-// those of a receive. They return false with an exception raised.
+// those of a receive: they are those that the sandbox knows
+// (sandbox_send_flags and sandbox_recv_flags of the system). They return
+// false with an exception raised.
 func sandbox_send(ts *ThreadState, flags int) bool {
-	return ts.interp.sandbox == nil || sandbox_allowed(ts, sandbox_send_check(flags))
+	return !sandboxDeniesFlags(ts, flags, sandbox_send_flags)
 }
 
 func sandbox_recv(ts *ThreadState, flags int) bool {
-	return ts.interp.sandbox == nil || sandbox_allowed(ts, sandbox_recv_check(flags))
+	return !sandboxDeniesFlags(ts, flags, sandbox_recv_flags)
 }
 
 // sandbox_allowed raises the exception of err, the result of a check, and

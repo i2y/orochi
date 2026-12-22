@@ -71,11 +71,16 @@ func sandbox_clock_known(clk_id int32) bool {
 // sandbox_denies_clock reports whether a sandbox refuses the clock clk_id: it
 // raises the PermissionError then.
 func sandbox_denies_clock(ts *ThreadState, clk_id int32) bool {
-	if ts.interp.sandbox == nil || sandbox_clock_known(clk_id) {
-		return false
+	return ts.interp.sandbox != nil && sandbox_denies_the_clock(ts, clk_id)
+}
+
+// sandbox_denies_the_clock is sandbox_denies_clock in a sandbox.
+func sandbox_denies_the_clock(ts *ThreadState, clk_id int32) bool {
+	if !sandbox_clock_known(clk_id) {
+		sandboxForbid(ts)
+		return true
 	}
-	sandboxForbid(ts)
-	return true
+	return sandboxRecordsValue(ts, int(clk_id))
 }
 
 func time_clock_gettime_impl(ts *ThreadState, module Value, clk_id int32) Value {
