@@ -2885,6 +2885,10 @@ func os_waitpid_impl(ts *ThreadState, module Value, pid int, options int) Value 
 // state, which is harmless (WNOWAIT), and the next wait for pid waits on
 // it.
 func waitpid_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, options int) int {
+	if options&^waitpid_options != 0 {
+		ts.errno = int(unix.EINVAL)
+		return -1
+	}
 	return wait4_intr(ts, e, pid, status, options, nil)
 }
 
@@ -2892,6 +2896,10 @@ func waitpid_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, op
 // resource usage of the child in *rusage (nil for none), for wait, wait3
 // and wait4 (posixmodule_exec_unix.go).
 func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, options int, rusage *unix.Rusage) int {
+	if options&^wait4_options != 0 {
+		ts.errno = int(unix.EINVAL) // before a wait, as the kernel
+		return -1
+	}
 	for !e.none() && options&unix.WNOHANG == 0 {
 		idtype, id := waitid_P_PID, pid
 		switch {

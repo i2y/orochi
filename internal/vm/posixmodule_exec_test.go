@@ -395,3 +395,32 @@ for name, f in [('wait', lambda p: os.wait()), ('wait3', lambda p: os.wait3(0)),
     p.wait()
 `)
 }
+
+// TestWaitpidOptions checks which options waitpid and wait4 refuse, before they
+// wait for a child that still runs.
+func TestWaitpidOptions(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import os, subprocess
+def result(f, *args):
+    try: return f(*args)
+    except OSError as e: return e
+for shift in range(31):
+    for name, wait in ('waitpid', os.waitpid), ('wait4', lambda pid, options: os.wait4(pid, options)[:2]):
+        options = 1 << shift
+        r, w = os.pipe()
+        child = subprocess.Popen(['/bin/sh', '-c', 'read x; exit 3'], stdin=r)
+        os.close(r)
+        first = result(wait, child.pid, options | os.WNOHANG)
+        print(name, shift, first, flush=True)
+        if isinstance(first, OSError):
+            print(result(wait, child.pid, options), flush=True)
+            os.close(w)
+        else:
+            os.close(w)
+            if options != os.WNOHANG:
+                print(result(wait, child.pid, options)[1], flush=True)
+        child.returncode = 0
+        result(os.waitpid, child.pid, 0)
+`)
+}
