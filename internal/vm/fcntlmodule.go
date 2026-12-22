@@ -437,8 +437,15 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 
 	if HAVE_FLOCK {
 		for {
+			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)
-			ret = flock(ts, fd, code)
+			call := func() int { return flock(ts, fd, code) }
+			if code&(LOCK_NB|LOCK_UN) == 0 {
+				// orochi: a wait for the lock (posixmodule_sync_unix.go)
+				ret = lock_intr(ts, e, func() int { return flock(ts, fd, code|LOCK_NB) }, call)
+			} else {
+				ret = call()
+			}
 			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
@@ -560,8 +567,15 @@ func fcntl_lockf_impl(ts *ThreadState, module Value, fd int, code int, lenobj Va
 			cmd = F_SETLK
 		}
 		for {
+			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)
-			ret = fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l))
+			call := func() int { return fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l)) }
+			if cmd == F_SETLKW && l.Type != F_UNLCK {
+				// orochi: a wait for the lock (posixmodule_sync_unix.go)
+				ret = lock_intr(ts, e, func() int { return fcntl_ptr(ts, fd, F_SETLK, unsafe.Pointer(&l)) }, call)
+			} else {
+				ret = call()
+			}
 			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
