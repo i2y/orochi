@@ -422,8 +422,7 @@ func AOTQuickItem(ts *ThreadState, o, k Value) (Value, bool) {
 		return AOTStrItem(ts, o, int64(k.N))
 	case &Arraytype:
 		if i, ok := aotArrayIndex(o, k); ok {
-			v := getarrayitem(ts, o, i)
-			return v, !v.IsNULL()
+			return aotDone(ts, getarrayitem(ts, o, i)) // it raises for an item that is no character
 		}
 	}
 	return NULL, false
