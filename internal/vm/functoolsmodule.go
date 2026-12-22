@@ -422,9 +422,9 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 
 	/* Fast path if we're called without arguments */
 	if len(args) == 0 {
-		// orochi: __setstate__ can make a partial object that calls
-		// itself. C has no check here and runs out of its stack; so
-		// would Go, which ends the process.
+		if partial_callee_recurses(partial_function) {
+			return PyObject_Vectorcall(ts, partial_function, pto_args, nil) // _PyObject_VectorcallTstate
+		}
 		if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
 			return NULL
 		}
@@ -461,10 +461,33 @@ func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *Tupl
 	// tot_nargs, the number of positional arguments of the call, is
 	// len(stack) - len(kwnames) here (orochi: a vectorcall takes no
 	// count).
-	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 { // orochi: as above
+	if partial_callee_recurses(partial_function) {
+		return vectorcallStack(ts, partial_function, stack, kwnames) // _PyObject_VectorcallTstate
+	}
+	return partial_vectorcall_recursive(ts, partial_function, stack, kwnames)
+}
+
+// partial_callee_recurses reports whether a call of fn, the function of a
+// partial object, counts as a recursive call by itself, as a call of a Python
+// function or a builtin function does.
+//
+// orochi: __setstate__ can make a partial object that calls itself, through
+// other objects or not. C has no check in the calls of a partial object and
+// runs out of its stack; so would Go, which ends the process. The calls of
+// other functions than these two therefore count.
+func partial_callee_recurses(fn Value) bool {
+	return Py_IS_TYPE(fn, &PyFunction_Type) || Py_IS_TYPE(fn, &PyCFunction_Type)
+}
+
+// partial_vectorcall_recursive is vectorcallStack for a function that does
+// not count as a recursive call by itself.
+//
+//go:noinline
+func partial_vectorcall_recursive(ts *ThreadState, fn Value, stack []Value, kwnames *TupleObject) Value {
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
 		return NULL
 	}
-	ret := vectorcallStack(ts, partial_function, stack, kwnames) // _PyObject_VectorcallTstate
+	ret := vectorcallStack(ts, fn, stack, kwnames) // _PyObject_VectorcallTstate
 	_Py_LeaveRecursiveCall(ts)
 	return ret
 }
@@ -599,12 +622,10 @@ func partial_vectorcall_merge(ts *ThreadState, pto *partialobject, args []Value,
 	// tot_nargs, the number of positional arguments of the call, is
 	// len(stack) - len(tot_kwnames) here (orochi: a vectorcall takes no
 	// count).
-	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 { // orochi: as in partial_vectorcall
-		return NULL
+	if partial_callee_recurses(partial_function) {
+		return vectorcallStack(ts, partial_function, stack, tot_kwnames) // _PyObject_VectorcallTstate
 	}
-	ret := vectorcallStack(ts, partial_function, stack, tot_kwnames) // _PyObject_VectorcallTstate
-	_Py_LeaveRecursiveCall(ts)
-	return ret
+	return partial_vectorcall_recursive(ts, partial_function, stack, tot_kwnames)
 }
 
 /* Set pto->vectorcall depending on the parameters of the partial object */
