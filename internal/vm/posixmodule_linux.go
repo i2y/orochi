@@ -146,7 +146,7 @@ const (
 func getlogin_r(name []byte) int {
 	var login string
 	if uid, ok := loginuid(loginuid_path); ok {
-		pw, found := posix_getpwuid_r(uid)
+		pw, found := posix_getpwuid_r(nil, uid)
 		if !found {
 			return ENOENT
 		}

@@ -7,12 +7,15 @@
 package vm
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func passwd_text(p *pwdEntry) string {
@@ -244,6 +247,26 @@ func TestDatabaseServicesProtocols(t *testing.T) {
 		if got := []bool{by_name("n", cstring{}) != "none", l.find_protocol("p") != nil, len(l.service_ports("n")) == 1, l.service_name(9, "tcp") == "n"}; slices.Contains(got, !c.found) {
 			t.Errorf("%q: found %v, want %v", c.sources, got, c.found)
 		}
+	}
+}
+
+// TestDatabaseStop checks that a lookup of pwd and grp ends when the
+// interpreter is stopped.
+func TestDatabaseStop(t *testing.T) {
+	ts := newTestThreadState(t)
+	if _, found := posix_getpwuid_r(ts, 0); !found {
+		t.Skip("there is no user 0")
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	ts.ctx, ts.cancelGrace = ctx, time.Minute
+	c := cancel_new(ts)
+	defer c.Release()
+	cancel(errors.New("stop"))
+	for c.stage.Load() == cancelNone {
+		time.Sleep(time.Millisecond)
+	}
+	if _, found := posix_getpwuid_r(ts, 0); found {
+		t.Error("the lookup of a stopped interpreter goes on")
 	}
 }
 

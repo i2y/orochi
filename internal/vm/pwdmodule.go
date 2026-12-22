@@ -143,7 +143,7 @@ func pwd_getpwuid(ts *ThreadState, module, uidobj Value) Value {
 	// HAVE_GETPWUID_R is set on darwin and linux: the platform files
 	// have the reentrant lookups.
 	_save := PyEval_SaveThread(ts)
-	p, found := posix_getpwuid_r(uid)
+	p, found := posix_getpwuid_r(ts, uid)
 	PyEval_RestoreThread(_save)
 	if !found {
 		uid_obj := _PyLong_FromUid(uid)
@@ -184,7 +184,7 @@ func pwd_getpwnam_impl(ts *ThreadState, module, name Value) Value {
 	}
 	// HAVE_GETPWNAM_R is set on darwin and linux.
 	_save = PyEval_SaveThread(ts)
-	p, found = posix_getpwnam_r(nameChars)
+	p, found = posix_getpwnam_r(ts, nameChars)
 	PyEval_RestoreThread(_save)
 	if !found {
 		PyErr_Format(ts, PyExc_KeyError,
@@ -226,7 +226,7 @@ func pwd_getpwall_impl(ts *ThreadState, module Value) Value {
 	if d.IsNULL() {
 		return NULL
 	}
-	for _, p := range posix_getpwent_all() {
+	for _, p := range posix_getpwent_all(ts) {
 		v := mkpwent(ts, module, p)
 		if v.IsNULL() || PyList_Append(ts, d, v) != 0 {
 			return NULL
