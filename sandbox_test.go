@@ -805,6 +805,17 @@ def adopt():
         with socket.socket(fileno=os.dup(u.fileno())) as s:
             return s.type == socket.SOCK_DGRAM
 t('adopt a socket', adopt)
+def adopt_as(*families):
+    # The families whose addresses the sandbox does not check.
+    refused = 0
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        for family in families:
+            try:
+                socket.socket(family, socket.SOCK_DGRAM, 0, u.fileno()).detach()
+            except PermissionError:
+                refused += 1
+    return refused == len(families)
+t('adopt as another family', adopt_as, *([32] if sys.platform == 'darwin' else [16, 17, 29, 30, 38, 40, 42]))
 t('connect', conn, '127.0.0.1', PORT)
 t('connect other port', conn, '127.0.0.1', OTHER)
 t('connect_ex other', lambda: socket.socket().connect_ex(('127.0.0.1', OTHER)))
@@ -846,6 +857,7 @@ t('gethostname', lambda: bool(socket.gethostname()))
 		raw socket: ok ('PermissionError', 1, True)
 		icmp datagram: ok True
 		adopt a socket: ok True
+		adopt as another family: ok True
 		connect: ok True
 		connect other port: PermissionError 13
 		connect_ex other: PermissionError 13
