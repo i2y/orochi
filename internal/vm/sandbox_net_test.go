@@ -167,9 +167,10 @@ func TestSandboxZones(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sb.Release()
+	dot := runtime.GOOS != "darwin" // a VLAN of linux has one in its name
 	for name, want := range map[string]bool{
 		"127.0.0.1": true, "::1": true, "fe80::1%lo0": true, "fe80::1%en10": true, "fe80::1%3": true, "fe80::1%br-ab_c": true,
-		"fe80::1%x.example.org": false, "::1%x.example.com": false, "::1%0123456789abcdef": false, "::1%a b": false,
+		"fe80::1%eth0.100": dot, "::1%x.example.com": dot, "::1%0123456789abcdef": false, "::1%a b": false,
 		"::1%a/b": false, "www.example.com": true, "www.example.org": false,
 	} {
 		if got := sb.AllowsName(name); got != want {
