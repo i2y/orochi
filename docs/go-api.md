@@ -100,6 +100,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     ones, as CPython 3.15 does, but at most 100 times. The waits themselves have no bounds: it
     waits for the non-daemon threads and for the code of the handlers, whatever they do (see
     "Cancellation and budgets").
+  - Close every interpreter: one that is not closed stays in memory, also when the program no
+    longer refers to it.
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
   function, and releases the GIL.
   - Several goroutines may call `Run` at once. They take turns on the GIL, as Python threads do,

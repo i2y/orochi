@@ -504,8 +504,11 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 // flushing files. The other interpreters and the rest of the program are
 // unaffected. When the Go code of a Run, or of a host function that it calls,
 // panics by itself meanwhile, its panic goes on, as it does without the end
-// of the interpreter. The orochi command ends instead, with Go's report of the
-// fault and the status 2, where python ends with the signal SIGBUS.
+// of the interpreter. A panic of a deferred function that the end itself runs,
+// or of a Reader or Writer that is a standard stream of the interpreter, is
+// lost: the Run returns ErrInterpreterEnded. The orochi command ends instead,
+// with Go's report of the fault and the status 2, where python ends with the
+// signal SIGBUS.
 var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended: its code read or wrote memory of a mapped file that is no longer there")
 
 // guardRun calls fn, and then done, if it is not nil, to end the use of ts:
