@@ -47,10 +47,10 @@
 //     keeps pending only the SIGURG that it sends itself (Go's preemption
 //     signals would be pending at all times).
 //   - Signal masks are the run's, not the thread's: pthread_sigmask blocks
-//     signals for the run (the command's run starts with what is left of the
-//     mask that the process inherited, see UseCSignalDefaults), whose signals the hub then catches and keeps
-//     pending (sigpending) until they are unblocked, when they take their
-//     action (the default action of SIG_DFL too: terminating, stopping or
+//     signals for the run (the command's run starts with what is left of
+//     the mask that the process inherited, see UseCSignalDefaults), whose
+//     signals the hub then catches and keeps pending (sigpending) until
+//     they are unblocked, when they take their action (the default action of SIG_DFL too: terminating, stopping or
 //     ignoring as the C library's does); the system's rules for a blocked
 //     signal that its action ignores hold (sig_discarded_when_blocked),
 //     and an action that ignores a signal discards its pending instances
@@ -302,6 +302,7 @@ func sighub_setaction(ts *ThreadState, sig int, a sighub_sigaction) (sighub_siga
 func UseCSignalDefaults() {
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
+	sighub.command = true
 	// The runtime gives each of its threads the mask that the process
 	// started with, so any thread has it.
 	sighub.inherited = exec_thread_getmask()
@@ -437,8 +438,10 @@ var sighub struct {
 	received      [Py_NSIG]uint64
 	receivedEvent chan struct{}
 
-	// inherited is the mask that the process started with, which its first
+	// command says that the process is the command (UseCSignalDefaults);
+	// inherited is the mask that it started with, which its first
 	// run takes over (UseCSignalDefaults, sighub_inherit).
+	command   bool
 	inherited sigset_t
 }
 
@@ -1175,16 +1178,30 @@ func pthread_sigmask(ts *ThreadState, how int, set sigset_t, oset *sigset_t) int
 	return 0
 }
 
-// sighub_child_mask returns the mask of the run of ts, for the child of a
-// fork, which starts another program with it.
+// sighub_child_mask returns the mask for the child of a fork that starts
+// another program for the run of ts.
 func sighub_child_mask(ts *ThreadState) exec_child_mask {
 	state := sighub_state(ts.interp)
-	if state == nil {
-		return exec_child_sigset(0)
-	}
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
-	return exec_child_sigset(state.mask)
+	return exec_child_sigset(sighub_program_mask(state))
+}
+
+// sighub_program_mask returns the mask with which a program starts that the
+// run of state (nil for a run without signals) starts: the signals that the
+// run blocks. The run of the command has taken over the mask that the
+// process inherited (sighub_inherit); in a program that embeds orochi, the
+// signals that the calling thread blocks are blocked too. The caller holds
+// sighub.mu.
+func sighub_program_mask(state *_signals_runtime_state) sigset_t {
+	var mask sigset_t
+	if !sighub.command {
+		mask = exec_thread_getmask()
+	}
+	if state != nil {
+		mask |= state.mask
+	}
+	return mask
 }
 
 // sigpending is the C library's sigpending for the run of ts.
