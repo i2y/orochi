@@ -72,7 +72,17 @@ func builtinsValue(d *DictObject) Value {
 // builtinsField returns what the fields fBuiltins and funcBuiltins hold for
 // builtins.
 func builtinsField(builtins Value) *DictObject {
-	if PyAnyDict_Check(builtins) {
+	if PyDict_Check(builtins) {
+		return asDict(builtins)
+	}
+	return nonDictBuiltinsField(builtins)
+}
+
+// nonDictBuiltinsField is builtinsField for a __builtins__ that is no dict.
+//
+//go:noinline
+func nonDictBuiltinsField(builtins Value) *DictObject {
+	if PyFrozenDict_Check(builtins) {
 		return asDict(builtins)
 	}
 	b := &nonDictBuiltins{builtins: builtins}
