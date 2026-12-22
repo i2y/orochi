@@ -19,20 +19,11 @@ const (
 	termiosVSTART = 9
 )
 
-// The actions of tcsetattr, tcflush and tcflow (linux's <termios.h>).
+// The actions of tcsetattr (linux's <termios.h>).
 const (
 	tcTCSANOW   = 0
 	tcTCSADRAIN = 1
 	tcTCSAFLUSH = 2
-
-	tcTCIFLUSH  = 0
-	tcTCOFLUSH  = 1
-	tcTCIOFLUSH = 2
-
-	tcTCOOFF = 0
-	tcTCOON  = 1
-	tcTCIOFF = 2
-	tcTCION  = 3
 )
 
 // termiosMode is the struct termios of <termios.h>.
@@ -87,7 +78,9 @@ func termiosTcsetattr(fd, when int, mode *termiosMode) int {
 	default:
 		return int(unix.EINVAL)
 	}
-	k := unix.Termios{Iflag: mode.Iflag, Oflag: mode.Oflag, Cflag: mode.Cflag, Lflag: mode.Lflag, Line: mode.Line}
+	// Observed: the highest bit of c_iflag, which no flag has, does not reach
+	// the terminal.
+	k := unix.Termios{Iflag: mode.Iflag &^ (1 << 31), Oflag: mode.Oflag, Cflag: mode.Cflag, Lflag: mode.Lflag, Line: mode.Line}
 	copy(k.Cc[:], mode.Cc[:])
 	before, beforeErr := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err := unix.IoctlSetTermios(fd, request, &k); err != nil {
@@ -163,23 +156,18 @@ func termiosTcdrain(fd int) int {
 }
 
 // termiosTcflush behaves as tcflush: the TCFLSH ioctl of the queue
-// selector, EINVAL for an invalid one.
+// selector. The kernel refuses one that is not valid with EINVAL, after it
+// checked the descriptor.
 func termiosTcflush(fd, queue int) int {
-	if queue != tcTCIFLUSH && queue != tcTCOFLUSH && queue != tcTCIOFLUSH {
-		return int(unix.EINVAL)
-	}
 	if err := unix.IoctlSetInt(fd, unix.TCFLSH, queue); err != nil {
 		return int(err.(unix.Errno))
 	}
 	return 0
 }
 
-// termiosTcflow behaves as tcflow: the TCXONC ioctl of the action,
-// EINVAL for an invalid one.
+// termiosTcflow behaves as tcflow: the TCXONC ioctl of the action. The
+// kernel checks it, as for tcflush.
 func termiosTcflow(fd, action int) int {
-	if action != tcTCOOFF && action != tcTCOON && action != tcTCIOFF && action != tcTCION {
-		return int(unix.EINVAL)
-	}
 	if err := unix.IoctlSetInt(fd, unix.TCXONC, action); err != nil {
 		return int(err.(unix.Errno))
 	}
