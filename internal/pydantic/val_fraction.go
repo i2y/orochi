@@ -155,9 +155,13 @@ func exponentTooLarge(ts *TS, v Value) bool {
 	if pos < 0 {
 		return false
 	}
-	// Fraction reads the exponent with int(). It rejects the string itself
-	// when that raises.
-	exp := vm.PyObject_CallOneArg(ts, vm.ValueOf(&vm.PyLong_Type), vm.PyUnicode_FromString(s[pos+1:]))
+	// Fraction reads the exponent with int(), and allows white space after it
+	// that int() refuses in ASCII text, such as U+001C. It rejects the string
+	// itself when int() raises.
+	exp := vm.PyObject_CallMethodNoArgs(ts, vm.PyUnicode_FromString(s[pos+1:]), strStrip.value(ts))
+	if !exp.IsNULL() {
+		exp = vm.PyObject_CallOneArg(ts, vm.ValueOf(&vm.PyLong_Type), exp)
+	}
 	if exp.IsNULL() {
 		vm.PyErr_Clear(ts)
 		return false

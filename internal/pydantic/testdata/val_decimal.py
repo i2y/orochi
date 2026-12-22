@@ -96,6 +96,8 @@ class Ratio:
 
 py = [SubF(1, 2), '1/2', '-1/2', '1/-2', ' 3/6 ', '1/0', '0/5', '1.5e3', '1e4300', '1e4301', '1e-4300', '1e-4301', '1E 5', '1e+5', '1e99999999999999999999', '2e', 'e', 'e5', '1/2e9999', '1_000.5', '１/２', 'a\ud800', 'ae9999\ud800', 1.1, float('inf'), float('nan'), D('1.5'), D('inf'), D('nan'), True, 2**100, 1j, None, b'1', [1, 2], (1, 2), Ratio(), '1' * 5000]
 check('fraction', {'type': 'fraction'}, py, ['1', '1.5', '1e22', '"1/3"', '"1/0"', '"x"', '"1e4301"', 'true', 'null', '[1, 2]', '123456789012345678901234567890', '-0.0', '1e400', 'NaN'], ['1/2', '1.5', 'x', '1e5000', '1/0'])
+spaces = [c for c in map(chr, range(0x3001)) if c.isspace()]
+one('fraction, an exponent that is too large and white space', {'type': 'fraction'}, [f'1e32000000{c}' for c in spaces] + [f'{c}1e-32000000{c}{c}' for c in spaces] + [f'1e2{c}' for c in spaces] + ['1e 32000000', '1e\x1c32000000', '1e+\x1c5'], ['"1e32000000\\u001c"'], ['1e32000000\x1f'])
 f = SubF(1, 2)
 print(SchemaValidator({'type': 'fraction'}).validate_python(f) is f)
 one('fraction, bounds', {'type': 'fraction', 'gt': '1/3', 'le': 2, 'multiple_of': 0.25}, ['1/3', '1/2', '0.3', 2, '9/4', 1.75])

@@ -1336,6 +1336,100 @@ SchemaValidator(title="decimal", validator=Decimal(
   str 'x' -> ! fraction_parsing () 'Input is not a valid fraction'
   str '1e5000' -> ! fraction_parsing () 'Input is not a valid fraction'
   str '1/0' -> ! fraction_parsing () 'Input is not a valid fraction'
+
+== fraction, an exponent that is too large and white space
+  py '1e32000000\t' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\n' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x0b' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x0c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\r' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1d' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1e' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x1f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000 ' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\x85' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\xa0' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u1680' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2001' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2002' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2003' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2004' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2005' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2006' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2007' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2008' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2009' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u200a' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2028' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u2029' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u202f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u205f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e32000000\u3000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\t1e-32000000\t\t' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\n1e-32000000\n\n' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x0b1e-32000000\x0b\x0b' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x0c1e-32000000\x0c\x0c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\r1e-32000000\r\r' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1c1e-32000000\x1c\x1c' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1d1e-32000000\x1d\x1d' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1e1e-32000000\x1e\x1e' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x1f1e-32000000\x1f\x1f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py ' 1e-32000000  ' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\x851e-32000000\x85\x85' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\xa01e-32000000\xa0\xa0' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u16801e-32000000\u1680\u1680' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20001e-32000000\u2000\u2000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20011e-32000000\u2001\u2001' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20021e-32000000\u2002\u2002' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20031e-32000000\u2003\u2003' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20041e-32000000\u2004\u2004' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20051e-32000000\u2005\u2005' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20061e-32000000\u2006\u2006' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20071e-32000000\u2007\u2007' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20081e-32000000\u2008\u2008' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20091e-32000000\u2009\u2009' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u200a1e-32000000\u200a\u200a' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20281e-32000000\u2028\u2028' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u20291e-32000000\u2029\u2029' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u202f1e-32000000\u202f\u202f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u205f1e-32000000\u205f\u205f' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '\u30001e-32000000\u3000\u3000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e2\t' -> Fraction(100, 1)
+  py '1e2\n' -> Fraction(100, 1)
+  py '1e2\x0b' -> Fraction(100, 1)
+  py '1e2\x0c' -> Fraction(100, 1)
+  py '1e2\r' -> Fraction(100, 1)
+  py '1e2\x1c' -> Fraction(100, 1)
+  py '1e2\x1d' -> Fraction(100, 1)
+  py '1e2\x1e' -> Fraction(100, 1)
+  py '1e2\x1f' -> Fraction(100, 1)
+  py '1e2 ' -> Fraction(100, 1)
+  py '1e2\x85' -> Fraction(100, 1)
+  py '1e2\xa0' -> Fraction(100, 1)
+  py '1e2\u1680' -> Fraction(100, 1)
+  py '1e2\u2000' -> Fraction(100, 1)
+  py '1e2\u2001' -> Fraction(100, 1)
+  py '1e2\u2002' -> Fraction(100, 1)
+  py '1e2\u2003' -> Fraction(100, 1)
+  py '1e2\u2004' -> Fraction(100, 1)
+  py '1e2\u2005' -> Fraction(100, 1)
+  py '1e2\u2006' -> Fraction(100, 1)
+  py '1e2\u2007' -> Fraction(100, 1)
+  py '1e2\u2008' -> Fraction(100, 1)
+  py '1e2\u2009' -> Fraction(100, 1)
+  py '1e2\u200a' -> Fraction(100, 1)
+  py '1e2\u2028' -> Fraction(100, 1)
+  py '1e2\u2029' -> Fraction(100, 1)
+  py '1e2\u202f' -> Fraction(100, 1)
+  py '1e2\u205f' -> Fraction(100, 1)
+  py '1e2\u3000' -> Fraction(100, 1)
+  py '1e 32000000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e\x1c32000000' -> ! fraction_parsing () 'Input is not a valid fraction'
+  py '1e+\x1c5' -> ! fraction_parsing () 'Input is not a valid fraction'
+  json '"1e32000000\\u001c"' -> ! fraction_parsing () 'Input is not a valid fraction' input='1e32000000\x1c'
+  str '1e32000000\x1f' -> ! fraction_parsing () 'Input is not a valid fraction'
 True
 
 == fraction, bounds
