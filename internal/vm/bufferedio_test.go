@@ -1539,3 +1539,332 @@ func TestBufferedLockContention(t *testing.T) {
 		t.Errorf("getvalue -> %s, want b'abc'", got)
 	}
 }
+
+// A method of the raw stream that runs __init__ of the buffered object above
+// it gets the RuntimeError of a reentrant call, as for the other operations and
+// as detach() and close() do. CPython 3.14.6 goes on with the positions of the
+// old buffer in the new one, which may be smaller; CPython 3.15.3 aborts.
+func TestBufferedInitInsideOperation(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io
+class Raw(io.BytesIO):
+    def __init__(self, data=b''):
+        super().__init__(data)
+        self.todo = None
+    def _run(self):
+        f, self.todo = self.todo, None
+        if f:
+            f()
+    def truncate(self, pos=None):
+        self._run()
+        return super().truncate(pos)
+    def readinto(self, b):
+        self._run()
+        return super().readinto(b)
+    def write(self, b):
+        self._run()
+        return super().write(b)
+    def seek(self, *a):
+        self._run()
+        return super().seek(*a)
+for name, op in [('truncate', lambda f: f.truncate(2)), ('read', lambda f: f.read(3)), ('readline', lambda f: f.readline()),
+                 ('peek', lambda f: f.peek()), ('write', lambda f: (f.write(b'abc'), f.flush())), ('seek', lambda f: f.seek(4)),
+                 ('readinto', lambda f: f.readinto(bytearray(3))), ('big write', lambda f: f.write(b'z' * 40))]:
+    raw = Raw(b'0123456789' * 4)
+    f = io.BufferedRandom(raw, 8)
+    raw.todo = lambda: f.__init__(Raw(b'new'), 16)
+    try:
+        r = op(f)
+    except Exception as e:
+        r = type(e).__name__, str(e).partition(' inside')[0]
+    print(name, r, f.closed, raw.todo)
+    f.close()
+    f.__init__(Raw(b'new'), 16)
+    print(f.read())
+`)
+	want := `truncate ('RuntimeError', 'reentrant call') False None
+b'new'
+read ('RuntimeError', 'reentrant call') False None
+b'new'
+readline ('RuntimeError', 'reentrant call') False None
+b'new'
+peek ('RuntimeError', 'reentrant call') False None
+b'new'
+write ('RuntimeError', 'reentrant call') False None
+b'new'
+seek ('RuntimeError', 'reentrant call') False None
+b'new'
+readinto ('RuntimeError', 'reentrant call') False None
+b'new'
+big write ('RuntimeError', 'reentrant call') False None
+b'new'
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
+}
+
+// The __init__ of a buffered object in one thread waits for the operation of
+// another thread, and the threads that wait for the object as well go on.
+// CPython 3.14.6 frees the lock that they wait for.
+func TestBufferedInitWaitsForOperation(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io, threading, time
+class Raw(io.RawIOBase):
+    started = threading.Event()
+    busy = 0
+    def __init__(self, c): self.c = c
+    def readable(self): return True
+    def readinto(self, b):
+        Raw.busy += 1
+        if Raw.busy > 1:
+            print('two operations at once')
+        self.started.set()
+        time.sleep(0.02)
+        Raw.busy -= 1
+        b[:] = self.c * len(b)
+        return 1
+f = io.BufferedReader(Raw(b'a'), 64)
+first = []
+rest = []
+threads = [threading.Thread(target=lambda: first.append(f.read(10)), daemon=True)]
+threads += [threading.Thread(target=lambda: rest.append(f.read(3)), daemon=True) for _ in range(3)]
+threads[0].start()
+Raw.started.wait()
+for t in threads[1:]:
+    t.start()
+time.sleep(0.05)
+f.__init__(Raw(b'b'), 2)
+print(f.read(3))
+for t in threads:
+    t.join(20)
+    print(t.is_alive())
+print(first, set(rest) <= {b'aaa', b'bbb'}, len(rest))
+`)
+	want := `b'bbb'
+False
+False
+False
+False
+[b'aaaaaaaaaa'] True 3
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
+}
+
+// A detach() that comes between the checks of an operation and its lock, in
+// the closed property of the raw stream or in another thread, makes the
+// operation raise the ValueError of a detached stream, where CPython 3.14.6
+// crashes. write() and close() look at closed with the lock held, so there the
+// detach() is the one that fails; write() takes that error for a closed file.
+func TestBufferedDetachBeforeOperation(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io, threading, time
+class Raw(io.BytesIO):
+    todo = None
+    gate = None
+    @property
+    def closed(self):
+        f, self.todo = self.todo, None
+        if f:
+            f()
+        return super().closed
+    def readinto(self, b):
+        if self.gate:
+            self.gate.set()
+            time.sleep(0.05)
+        return super().readinto(b)
+for name, args in [('read', (100,)), ('read', ()), ('read1', (9,)), ('readinto', (bytearray(100),)), ('readline', ()), ('peek', ()),
+                   ('seek', (2,)), ('truncate', (2,)), ('flush', ()), ('write', (b'z' * 40,)), ('close', ()), ('detach', ())]:
+    raw = Raw(b'0123456789' * 4)
+    f = io.BufferedRandom(raw, 8)
+    raw.todo = f.detach
+    try:
+        r = getattr(f, name)(*args)
+    except Exception as e:
+        r = type(e).__name__, str(e).partition(' inside')[0]
+    print(name, r)
+raw = Raw(b'0123456789' * 4)
+f = io.BufferedReader(raw, 8)
+raw.gate = threading.Event()
+res = []
+def run(op):
+    try:
+        res.append(type(op()).__name__)
+    except ValueError as e:
+        res.append(str(e))
+threads = [threading.Thread(target=run, args=(op,)) for op in [f.readline, f.detach] + [lambda: f.read(30)] * 4]
+threads[0].start()
+raw.gate.wait()
+for t in threads[1:]:
+    t.start()
+for t in threads:
+    t.join()
+print(res.count('Raw'), len(res), set(res) <= {'Raw', 'bytes', 'raw stream has been detached'})
+`)
+	want := `read ('ValueError', 'raw stream has been detached')
+read ('ValueError', 'raw stream has been detached')
+read1 ('ValueError', 'raw stream has been detached')
+readinto ('ValueError', 'raw stream has been detached')
+readline ('ValueError', 'raw stream has been detached')
+peek ('ValueError', 'raw stream has been detached')
+seek ('ValueError', 'raw stream has been detached')
+truncate ('ValueError', 'raw stream has been detached')
+flush ('ValueError', 'raw stream has been detached')
+write ('ValueError', 'write to closed file')
+close ('RuntimeError', 'reentrant call')
+detach ('ValueError', 'raw stream has been detached')
+1 6 True
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
+}
+
+// The cases in which a buffered object has no buffer, or a position outside
+// of it: a close() before the lock of the operation, an __init__ with a
+// smaller buffer, and a write that would block after a seek() back in the
+// data read ahead. CPython 3.14.6 crashes or writes behind its buffer.
+func TestBufferedPositionOutsideBuffer(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io
+class Raw(io.BytesIO):
+    todo = None
+    @property
+    def closed(self):
+        f, self.todo = self.todo, None
+        if f:
+            f()
+            return False
+        return super().closed
+def show(name, f, *args):
+    try:
+        r = f(*args)
+    except Exception as e:
+        r = type(e).__name__, str(e)
+    print(name, r)
+for name, args in [('read', (3,)), ('read', ()), ('read1', (3,)), ('readinto', (bytearray(3),)), ('readline', ()), ('peek', ()), ('truncate', (2,)), ('flush', ())]:
+    raw = Raw(b'0123456789')
+    f = io.BufferedRandom(raw, 8)
+    raw.todo = f.close
+    show(name, getattr(f, name), *args)
+
+f = io.BufferedReader(io.BytesIO(b'0123456789' * 10), 64)
+f.read(50)
+f.__init__(io.BytesIO(b'ab\ncd'), 2)
+show('new', f.readline)
+show('new', f.read, 0)
+show('new', f.read)
+
+class Blocking(io.BytesIO):
+    def write(self, b):
+        return None
+for back in 0, 3, 40:
+    f = io.BufferedRandom(Blocking(b'0123456789' * 10), 64)
+    f.read(10)
+    f.write(b'xy')
+    f.seek(back)
+    show('big', f.write, b'z' * 61)
+    show('small', f.write, b'q')
+    show('empty', f.write, b'')
+    show('big', f.write, b'z' * 100)
+    show('line', f.readline)
+    show('nothing', f.read, 0)
+    try:
+        f.close()
+    except BlockingIOError as e:
+        print('close', e)
+`)
+	want := `read ('ValueError', 'I/O operation on closed file.')
+read ('ValueError', 'I/O operation on closed file.')
+read1 ('ValueError', 'I/O operation on closed file.')
+readinto ('ValueError', 'I/O operation on closed file.')
+readline ('ValueError', 'I/O operation on closed file.')
+peek ('ValueError', 'I/O operation on closed file.')
+truncate ('ValueError', 'I/O operation on closed file.')
+flush ('ValueError', 'I/O operation on closed file.')
+new b'ab\n'
+new b''
+new b'cd'
+big 61
+small 1
+empty 0
+big ('BlockingIOError', '[Errno 0] write could not complete without blocking')
+line ('BlockingIOError', '[Errno 0] write could not complete without blocking')
+nothing b''
+close [Errno 0] write could not complete without blocking
+big 61
+small 1
+empty 0
+big ('BlockingIOError', '[Errno 0] write could not complete without blocking')
+line ('BlockingIOError', '[Errno 0] write could not complete without blocking')
+nothing b''
+close [Errno 0] write could not complete without blocking
+big 61
+small 1
+empty 0
+big ('BlockingIOError', '[Errno 0] write could not complete without blocking')
+line ('BlockingIOError', '[Errno 0] write could not complete without blocking')
+nothing b''
+close [Errno 0] write could not complete without blocking
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
+}
+
+// detach() inside a read of its own thread takes the raw stream away, as in
+// CPython; the read ends with what it has when that is enough. A flush() that
+// detaches does not crash close(), as it does in CPython 3.14.6.
+func TestBufferedDetachInsideOperation(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io
+class Raw(io.BytesIO):
+    todo = None
+    def readinto(self, b):
+        f, self.todo = self.todo, None
+        if f:
+            f()
+        return super().readinto(b)
+def show(name, f, *args):
+    try:
+        r = f(*args)
+    except Exception as e:
+        r = type(e).__name__
+    print(name, r)
+for name, args in ('read', (3,)), ('read1', (3,)), ('peek', ()), ('readline', ()):
+    raw = Raw(b'01\n3456789' * 4)
+    f = io.BufferedReader(raw, 8)
+    raw.todo = f.detach
+    show(name, getattr(f, name), *args)
+    show('again', f.read)
+raw = Raw(b'0123456789' * 4)
+f = io.BufferedReader(raw, 8)
+raw.todo = f.detach
+show('needs raw again', f.read, 30)
+class Flush(io.BufferedReader):
+    def flush(self):
+        if self.on:
+            self.on = False
+            self.detach()
+f = Flush(io.BytesIO(b'abc'))
+f.on = True
+show('close', f.close)
+f.on = False
+`)
+	want := `read b'01\n'
+again ValueError
+read1 b'01\n'
+again ValueError
+peek b'01\n34567'
+again ValueError
+readline b'01\n'
+again ValueError
+needs raw again SystemError
+close ValueError
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
+}
