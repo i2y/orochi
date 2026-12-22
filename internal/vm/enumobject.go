@@ -24,7 +24,8 @@ type enumobject struct {
 	en_index     int   /* current index of enumeration */
 	en_sit       Value /* secondary iterator of enumeration */
 	en_longindex Value /* index for sequences >= PY_SSIZE_T_MAX */
-	one          Value /* borrowed reference */
+	depth        int32 // see iternest.go
+	// orochi: one, a borrowed reference to the int 1, is gone.
 }
 
 // PyEnum_Type is enumerate.
@@ -77,7 +78,9 @@ func enum_new_impl(ts *ThreadState, typ *TypeObject, iterable, start Value) Valu
 	if en.en_sit.IsNULL() {
 		return NULL
 	}
-	en.one = _PyLong_GetOne() /* borrowed reference */
+	if en.depth = iterator_depth_over(ts, en.en_sit); en.depth < 0 {
+		return NULL
+	}
 	return op
 }
 
@@ -146,7 +149,7 @@ func increment_longindex_lock_held(ts *ThreadState, en *enumobject) Value {
 	if next_index.IsNULL() {
 		next_index = PyLong_FromSsize_t(math.MaxInt)
 	}
-	stepped_up := PyNumber_Add(ts, next_index, en.one)
+	stepped_up := PyNumber_Add(ts, next_index, _PyLong_GetOne())
 	if stepped_up.IsNULL() {
 		return NULL
 	}

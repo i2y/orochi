@@ -216,6 +216,7 @@ type batchedobject struct {
 	it         Value
 	batch_size int
 	strict     bool
+	depth      int32 // see iternest.go
 }
 
 // batchedobject_CAST returns the batched op refers to.
@@ -334,8 +335,13 @@ func batched_new_impl(ts *ThreadState, type_ *TypeObject, iterable Value, n int,
 	}
 
 	/* create batchedobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	bo = batchedobject_CAST(op)
+	bo.depth = depth
 	bo.batch_size = n
 	bo.it = it
 	bo.strict = strict != 0
@@ -423,6 +429,7 @@ type pairwiseobject struct {
 	it     Value
 	old    Value
 	result Value
+	depth  int32 // see iternest.go
 }
 
 // pairwiseobject_CAST returns the pairwise op refers to.
@@ -475,8 +482,13 @@ func pairwise_new_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Value
 	if it.IsNULL() {
 		return NULL
 	}
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	po = pairwiseobject_CAST(op)
+	po.depth = depth
 	po.it = it
 	po.old = NULL
 	po.result = PyTuple_Pack(Py_None, Py_None)
@@ -556,6 +568,7 @@ type groupbyobject struct {
 	// borrowed reference does not; nothing can tell.
 	currgrouper *_grouperobject /* borrowed reference */
 	state       *itertools_state
+	depth       int32 // see iternest.go
 }
 
 // groupbyobject_CAST returns the groupby op refers to.
@@ -631,6 +644,9 @@ func itertools_groupby_impl(ts *ThreadState, type_ *TypeObject, it, keyfunc Valu
 	gbo.keyfunc = keyfunc
 	gbo.it = PyObject_GetIter(ts, it)
 	if gbo.it.IsNULL() {
+		return NULL
+	}
+	if gbo.depth = iterator_depth_over(ts, gbo.it); gbo.depth < 0 {
 		return NULL
 	}
 	gbo.state = find_state_by_type(type_)
@@ -1079,6 +1095,9 @@ func tee_fromiterable(ts *ThreadState, state *itertools_state, iterable Value) V
 		goto done
 	}
 
+	if iterator_depth_over(ts, it) < 0 {
+		return NULL
+	}
 	dataobj = teedataobject_newinternal(ts, state, it)
 	if dataobj.IsNULL() {
 		to = nil
@@ -1246,6 +1265,7 @@ type cycleobject struct {
 	saved     Value
 	index     int
 	firstpass int
+	depth     int32 // see iternest.go
 }
 
 // cycleobject_CAST returns the cycle op refers to.
@@ -1298,8 +1318,13 @@ func itertools_cycle_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Va
 	saved = PyList_New(0).value()
 
 	/* create cycleobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = cycleobject_CAST(op)
+	lz.depth = depth
 	lz.it = it
 	lz.saved = saved
 	lz.index = 0
@@ -1367,7 +1392,8 @@ type dropwhileobject struct {
 	Object
 	func_ Value
 	it    Value
-	start int
+	start int32
+	depth int32 // see iternest.go
 }
 
 // dropwhileobject_CAST returns the dropwhile op refers to.
@@ -1424,8 +1450,13 @@ func itertools_dropwhile_impl(ts *ThreadState, type_ *TypeObject, func_, seq Val
 	}
 
 	/* create dropwhileobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = dropwhileobject_CAST(op)
+	lz.depth = depth
 	lz.func_ = func_
 	lz.it = it
 	lz.start = 0
@@ -1489,7 +1520,8 @@ type takewhileobject struct {
 	Object
 	func_ Value
 	it    Value
-	stop  int
+	stop  int32
+	depth int32 // see iternest.go
 }
 
 // takewhileobject_CAST returns the takewhile op refers to.
@@ -1542,8 +1574,13 @@ func itertools_takewhile_impl(ts *ThreadState, type_ *TypeObject, func_, seq Val
 	}
 
 	/* create takewhileobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = takewhileobject_CAST(op)
+	lz.depth = depth
 	lz.func_ = func_
 	lz.it = it
 	lz.stop = 0
@@ -1602,11 +1639,12 @@ func init() {
 // isliceobject is an islice.
 type isliceobject struct {
 	Object
-	it   Value
-	next int
-	stop int
-	step int
-	cnt  int
+	it    Value
+	next  int
+	stop  int
+	step  int
+	cnt   int
+	depth int32 // see iternest.go
 }
 
 // isliceobject_CAST returns the islice op refers to.
@@ -1694,8 +1732,13 @@ func islice_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dic
 	}
 
 	/* create isliceobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = isliceobject_CAST(op)
+	lz.depth = depth
 	lz.it = it
 	lz.next = start
 	lz.stop = stop
@@ -1781,6 +1824,7 @@ type starmapobject struct {
 	Object
 	func_ Value
 	it    Value
+	depth int32 // see iternest.go
 }
 
 // starmapobject_CAST returns the starmap op refers to.
@@ -1833,8 +1877,13 @@ func itertools_starmap_impl(ts *ThreadState, type_ *TypeObject, func_, seq Value
 	}
 
 	/* create starmapobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = starmapobject_CAST(op)
+	lz.depth = depth
 	lz.func_ = func_
 	lz.it = it
 
@@ -1885,6 +1934,8 @@ type chainobject struct {
 	Object
 	source Value /* Iterator over input iterables */
 	active Value /* Currently running input iterator */
+	depth  int32 // see iternest.go
+	nested bool  // active has a depth
 }
 
 // chainobject_CAST returns the chain op refers to.
@@ -1894,8 +1945,13 @@ func chainobject_CAST(op Value) *chainobject { return cast[chainobject](op.O) }
 func chain_new_internal(ts *ThreadState, type_ *TypeObject, source Value) Value {
 	var lz *chainobject
 
+	depth := iterator_depth_over(ts, source)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = chainobject_CAST(op)
+	lz.depth = depth
 
 	lz.source = source
 	lz.active = NULL
@@ -1976,6 +2032,11 @@ func chain_next(ts *ThreadState, op Value) Value {
 				lz.source = NULL
 				return NULL /* input not iterable */
 			}
+			lz.nested = iterator_depth(lz.active) != 0
+		}
+		// orochi: see iternest.go.
+		if lz.nested && native_stack_check(ts, " in a chain of iterators") < 0 {
+			return NULL
 		}
 		item = Py_TYPE(lz.active).TpIternext(ts, lz.active)
 		if !item.IsNULL() {
@@ -2994,6 +3055,7 @@ type accumulateobject struct {
 	binop   Value
 	initial Value
 	state   *itertools_state
+	depth   int32 // see iternest.go
 }
 
 // accumulateobject_CAST returns the accumulate op refers to.
@@ -3070,8 +3132,13 @@ func itertools_accumulate_impl(ts *ThreadState, type_ *TypeObject, iterable, bin
 	}
 
 	/* create accumulateobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = accumulateobject_CAST(op)
+	lz.depth = depth
 
 	if !Is(binop, Py_None) {
 		lz.binop = binop
@@ -3146,6 +3213,7 @@ type compressobject struct {
 	Object
 	data      Value
 	selectors Value
+	depth     int32 // see iternest.go
 }
 
 // compressobject_CAST returns the compress op refers to.
@@ -3198,6 +3266,7 @@ func itertools_compress_impl(ts *ThreadState, type_ *TypeObject, seq1, seq2 Valu
 	var data, selectors Value
 	var lz *compressobject
 	var op Value
+	var depth int32
 
 	data = PyObject_GetIter(ts, seq1)
 	if data.IsNULL() {
@@ -3207,12 +3276,16 @@ func itertools_compress_impl(ts *ThreadState, type_ *TypeObject, seq1, seq2 Valu
 	if selectors.IsNULL() {
 		goto fail
 	}
+	if depth = iterator_depth_over_all(ts, []Value{data, selectors}); depth < 0 {
+		goto fail
+	}
 
 	/* create compressobject structure */
 	op = PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = compressobject_CAST(op)
 	lz.data = data
 	lz.selectors = selectors
+	lz.depth = depth
 	return op
 
 fail:
@@ -3278,6 +3351,7 @@ type filterfalseobject struct {
 	Object
 	func_ Value
 	it    Value
+	depth int32 // see iternest.go
 }
 
 // filterfalseobject_CAST returns the filterfalse op refers to.
@@ -3334,8 +3408,13 @@ func itertools_filterfalse_impl(ts *ThreadState, type_ *TypeObject, func_, seq V
 	}
 
 	/* create filterfalseobject structure */
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = filterfalseobject_CAST(op)
+	lz.depth = depth
 	lz.func_ = func_
 	lz.it = it
 
@@ -3751,6 +3830,7 @@ type ziplongestobject struct {
 	ittuple   Value /* tuple of iterators */
 	result    Value
 	fillvalue Value
+	depth     int32 // see iternest.go
 }
 
 // ziplongestobject_CAST returns the zip_longest op refers to.
@@ -3807,6 +3887,9 @@ func zip_longest_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds
 	lz.numactive = tuplesize
 	lz.result = result.value()
 	lz.fillvalue = fillvalue
+	if lz.depth = iterator_depth_over_all(ts, ittuple.ObItem); lz.depth < 0 {
+		return NULL
+	}
 	return op
 }
 

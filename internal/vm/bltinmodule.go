@@ -543,8 +543,9 @@ const breakpoint_doc = "breakpoint($module, /, *args, **kws)\n" +
 // filterobject is a filter.
 type filterobject struct {
 	Object
-	fn Value // C's func
-	it Value
+	fn    Value // C's func
+	it    Value
+	depth int32 // see iternest.go
 }
 
 // PyFilter_Type is filter.
@@ -571,6 +572,10 @@ func filter_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictO
 	if it.IsNULL() {
 		return NULL
 	}
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 
 	/* create filterobject structure */
 	// orochi: PyType_GenericAlloc is every type's tp_alloc.
@@ -581,6 +586,7 @@ func filter_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictO
 	lz := _filterobject_CAST(op)
 
 	lz.fn = fn
+	lz.depth = depth
 	lz.it = it
 
 	return op
@@ -602,6 +608,10 @@ func filter_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleO
 	if it.IsNULL() {
 		return NULL
 	}
+	depth := iterator_depth_over(ts, it)
+	if depth < 0 {
+		return NULL
+	}
 
 	op := PyType_GenericAlloc(ts, tp, 0)
 
@@ -611,6 +621,7 @@ func filter_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleO
 	lz := _filterobject_CAST(op)
 
 	lz.fn = args[0]
+	lz.depth = depth
 	lz.it = it
 
 	return op
@@ -1580,7 +1591,8 @@ type mapobject struct {
 	Object
 	iters  Value // a tuple of iterators
 	fn     Value // C's func
-	strict int
+	strict int32
+	depth  int32 // see iternest.go
 }
 
 // PyMap_Type is map.
@@ -1620,6 +1632,10 @@ func map_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObje
 		}
 		iters.ObItem[i-1] = it
 	}
+	depth := iterator_depth_over_all(ts, iters.ObItem)
+	if depth < 0 {
+		return NULL
+	}
 
 	/* create mapobject structure */
 	// orochi: PyType_GenericAlloc is every type's tp_alloc.
@@ -1629,9 +1645,10 @@ func map_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObje
 	}
 	lz := _mapobject_CAST(op)
 	lz.iters = iters.value()
+	lz.depth = depth
 	fn = PyTuple_GET_ITEM(args, 0)
 	lz.fn = fn
-	lz.strict = strict
+	lz.strict = int32(strict)
 
 	return op
 }
@@ -1663,6 +1680,10 @@ func map_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObje
 		}
 		iters.ObItem[i-1] = it
 	}
+	depth := iterator_depth_over_all(ts, iters.ObItem)
+	if depth < 0 {
+		return NULL
+	}
 
 	op := PyType_GenericAlloc(ts, tp, 0)
 	if op.IsNULL() {
@@ -1670,6 +1691,7 @@ func map_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObje
 	}
 	lz := _mapobject_CAST(op)
 	lz.iters = iters.value()
+	lz.depth = depth
 	lz.fn = args[0]
 	lz.strict = 0
 
@@ -1785,7 +1807,7 @@ func map_setstate(ts *ThreadState, self, state Value) Value {
 		return NULL
 	}
 	lz := _mapobject_CAST(self)
-	lz.strict = strict
+	lz.strict = int32(strict)
 	return Py_None
 }
 
@@ -3341,9 +3363,10 @@ type zipobject struct {
 	Object
 	tuplesize int
 	ittuple   Value /* tuple of iterators */
-	strict    int
+	strict    int32
 	// orochi: result, the tuple CPython reuses, is gone (see the file's
 	// comment).
+	depth int32 // see iternest.go
 }
 
 // PyZip_Type is zip.
@@ -3380,6 +3403,10 @@ func zip_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObje
 		}
 		ittuple.ObItem[i] = it
 	}
+	depth := iterator_depth_over_all(ts, ittuple.ObItem)
+	if depth < 0 {
+		return NULL
+	}
 
 	// orochi: the result holder, a tuple of tuplesize Nones that zip_next
 	// refills, is gone (see the file's comment).
@@ -3392,8 +3419,9 @@ func zip_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObje
 	}
 	lz := _zipobject_CAST(op)
 	lz.ittuple = ittuple.value()
+	lz.depth = depth
 	lz.tuplesize = tuplesize
-	lz.strict = strict
+	lz.strict = int32(strict)
 
 	return op
 }
@@ -3486,7 +3514,7 @@ func zip_setstate(ts *ThreadState, self, state Value) Value {
 		return NULL
 	}
 	lz := _zipobject_CAST(self)
-	lz.strict = strict
+	lz.strict = int32(strict)
 	return Py_None
 }
 
