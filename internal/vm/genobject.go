@@ -1552,16 +1552,27 @@ func async_gen_unwrap_value(ts *ThreadState, gen *PyAsyncGenObject, result Value
 
 func async_gen_asend_send(ts *ThreadState, self, arg Value) Value {
 	o := cast[PyAsyncGenASend](self.O)
+	result, ran := async_gen_asend_resume(ts, o, arg)
+	if !ran {
+		return NULL
+	}
+	return async_gen_asend_result(ts, o, result)
+}
+
+// async_gen_asend_resume is the first part of async_gen_asend_send: it runs
+// the async generator of o to its next yield, await or end. ran is false, with
+// an exception set, when the awaitable cannot run.
+func async_gen_asend_resume(ts *ThreadState, o *PyAsyncGenASend, arg Value) (result Value, ran bool) {
 	if o.agsState == AWAITABLE_STATE_CLOSED {
 		PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited __anext__()/asend()")
-		return NULL
+		return NULL, false
 	}
 
 	if o.agsState == AWAITABLE_STATE_INIT {
 		if o.agsGen.giRunningAsync {
 			o.agsState = AWAITABLE_STATE_CLOSED
 			PyErr_SetString(ts, PyExc_RuntimeError, "anext(): asynchronous generator is already running")
-			return NULL
+			return NULL, false
 		}
 
 		if arg.IsNULL() || Is(arg, Py_None) {
@@ -1571,7 +1582,12 @@ func async_gen_asend_send(ts *ThreadState, self, arg Value) Value {
 	}
 
 	o.agsGen.giRunningAsync = true
-	result := gen_send(ts, valueOf(o.agsGen), arg)
+	return gen_send(ts, valueOf(o.agsGen), arg), true
+}
+
+// async_gen_asend_result is the second part: what the awaitable gives for
+// result, which the async generator gave.
+func async_gen_asend_result(ts *ThreadState, o *PyAsyncGenASend, result Value) Value {
 	result = async_gen_unwrap_value(ts, o.agsGen, result)
 
 	if result.IsNULL() {
@@ -1586,8 +1602,22 @@ func async_gen_asend_iternext(ts *ThreadState, ags Value) Value {
 }
 
 // _PyAsyncGenASend_Send is the am_send of an asend() awaitable.
+//
+// orochi: a value that the async generator yields is the result itself. C
+// makes the StopIteration of the awaitable with it and unpacks that at once.
 func _PyAsyncGenASend_Send(ts *ThreadState, iter, arg Value, result *Value) PySendResult {
-	*result = async_gen_asend_send(ts, iter, arg)
+	o := cast[PyAsyncGenASend](iter.O)
+	res, ran := async_gen_asend_resume(ts, o, arg)
+	if !ran {
+		return PYGEN_ERROR
+	}
+	if !res.IsNULL() && _PyAsyncGenWrappedValue_CheckExact(res) {
+		*result = cast[_PyAsyncGenWrappedValue](res.O).agwVal
+		o.agsGen.giRunningAsync = false
+		o.agsState = AWAITABLE_STATE_CLOSED
+		return PYGEN_RETURN
+	}
+	*result = async_gen_asend_result(ts, o, res)
 	if !result.IsNULL() {
 		return PYGEN_NEXT
 	}

@@ -3042,7 +3042,18 @@ resume:
 					continue
 				}
 				var retval Value
-				if Is(v, Py_None) && PyIter_Check(receiver) {
+				if Is(v, Py_None) && receiver.O.ObType == &_PyAsyncGenASend_Type && !ts.monitoringActive {
+					// orochi: the next value of an async for, without
+					// the StopIteration of the iternext.
+					switch _PyAsyncGenASend_Send(ts, receiver, NULL, &retval) {
+					case PYGEN_RETURN:
+						regs[in.A] = retval
+						pc = int(in.C)
+						continue
+					case PYGEN_ERROR:
+						goto fail
+					}
+				} else if Is(v, Py_None) && PyIter_Check(receiver) {
 					retval = Py_TYPE(receiver).TpIternext(ts, receiver)
 				} else {
 					retval = PyObject_CallMethodOneArg(ts, virtualIterable(receiver), _Py_ID.send.value(), v)
