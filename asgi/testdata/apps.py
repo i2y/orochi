@@ -100,6 +100,21 @@ async def echo(scope, receive, send):
 
 
 @route
+async def first_part(scope, receive, send):
+    message = await receive()
+    asyncio.ensure_future(receive())  # goes on with the reading
+    await asyncio.sleep(0.05)
+    await respond(send, message["body"])
+
+
+@route
+async def wait_body(scope, receive, send):
+    for _ in range(2):
+        message = await receive()
+        events.append(f"{message['type']} {len(message.get('body', b''))}")
+
+
+@route
 async def parts(scope, receive, send):
     """Sends each part of the body back when it comes."""
     await send({"type": "http.response.start", "status": 200, "headers": []})

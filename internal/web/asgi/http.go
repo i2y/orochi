@@ -4,10 +4,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -19,12 +19,17 @@ import (
 // and the response that the client has not.
 const highWater = 64 << 10
 
+// lingerTime is how long the end of a request whose response is complete
+// waits for a client that is slow to send the rest of a body that the
+// application began to read. Then the connection closes.
+const lingerTime = 500 * time.Millisecond
+
 // httpSession is a request with its response.
 //
 // Two goroutines share it. The one of net/http (serve) writes the response
 // and watches the client; the loop's makes the messages of receive and takes
-// those of send. A third one reads a body that does not come at once
-// (readBody). mu guards what they share.
+// those of send. A third one reads the body, once the application asks for
+// it (readBody). mu guards what they share.
 type httpSession struct {
 	session
 
@@ -61,7 +66,7 @@ type httpSession struct {
 	body         []byte
 	bodyEOF      bool
 	bodyErr      error
-	reading      bool // readBody runs
+	readDone     chan struct{} // readBody has returned; nil: it did not begin
 	receiveWaits bool
 	room         sync.Cond // readBody waits for the body to be taken
 }
@@ -92,10 +97,6 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 	} else {
 		// The application may answer while it reads the body.
 		http.NewResponseController(rw).EnableFullDuplex()
-		if !expectsContinue(r) {
-			h.reading = true
-			go h.readBody()
-		}
 	}
 	for {
 		w.post(evStart, &h.session)
@@ -113,34 +114,30 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 	}
 }
 
-// expectsContinue reports whether the client waits for 100 Continue, which
-// net/http sends at the first read of the body: when the application asks
-// for it.
-func expectsContinue(r *http.Request) bool {
-	return r.ProtoAtLeast(1, 1) && strings.EqualFold(r.Header.Get("Expect"), "100-continue")
-}
-
 // serve writes the response as its parts come, until its end, the client's
 // or the interpreter's. It returns true when the interpreter has not taken
-// the request: another one can.
+// the request: another one can. A response that does not come to its end is
+// cut off: net/http would end it as if it were complete.
 func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 	var (
 		client = h.r.Context().Done()
 		dead   = h.w.base.Dead()
 		isDead bool
 		begun  bool
+		whole  bool
 		parts  []part
 	)
 	defer func() {
 		if !again {
 			h.leave()
+			h.endBody(rw, whole)
 		}
 	}()
 	for {
 		select {
 		case <-h.notify:
 		case <-client:
-			return false
+			panic(http.ErrAbortHandler)
 		case <-dead:
 			isDead = true // its last parts can still be here
 		}
@@ -159,12 +156,16 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 			p := &parts[i]
 			if p.head != nil {
 				begun = true
-				web.SetHeaders(rw.Header(), p.head.headers)
+				header := rw.Header()
+				web.SetHeaders(header, p.head.headers)
+				if p.last && h.sized(p, header) {
+					header["Content-Length"] = []string{strconv.Itoa(len(p.body))}
+				}
 				rw.WriteHeader(p.head.status)
 			}
 			if p.body != "" {
 				if _, err := io.WriteString(rw, p.body); err != nil && !errors.Is(err, http.ErrBodyNotAllowed) {
-					return false
+					panic(http.ErrAbortHandler)
 				}
 			}
 			for j := 0; j+1 < len(p.trailers); j += 2 {
@@ -174,6 +175,7 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 		}
 		switch {
 		case finished && !abort:
+			whole = true
 			return false
 		case begun && (abort || isDead):
 			// The client gets what there is, and then the end of the
@@ -197,10 +199,56 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 		}
 		if !more {
 			if err := http.NewResponseController(rw).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
-				return false
+				panic(http.ErrAbortHandler)
 			}
 		}
 	}
+}
+
+// sized reports whether the response, of which p is all, can get a
+// Content-Length that the application did not give.
+func (h *httpSession) sized(p *part, header http.Header) bool {
+	if _, ok := header["Content-Length"]; ok {
+		return false
+	}
+	if _, ok := header["Transfer-Encoding"]; ok {
+		return false
+	}
+	if h.r.Method == http.MethodHead {
+		return p.body != "" // else the application left it out for HEAD
+	}
+	return p.head.status != http.StatusNoContent && p.head.status != http.StatusNotModified
+}
+
+// endBody ends readBody, which must not read any more when ServeHTTP has
+// returned. When it waits for the client, the connection cannot be used
+// again: with whole, the client gets its response first, and some time.
+func (h *httpSession) endBody(rw http.ResponseWriter, whole bool) {
+	h.mu.Lock()
+	done := h.readDone
+	h.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+		return
+	default:
+	}
+	rc := http.NewResponseController(rw)
+	if whole {
+		rc.Flush()
+		timer := time.NewTimer(lingerTime)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return
+		case <-timer.C:
+		case <-h.r.Context().Done():
+		}
+	}
+	rc.SetReadDeadline(time.Now())
+	<-done
 }
 
 // leave says that serve has returned: whatever the application still sends
@@ -232,7 +280,8 @@ func writeError(rw http.ResponseWriter, status int) {
 
 // readBody reads the body of the request, at most highWater bytes ahead of
 // the application.
-func (h *httpSession) readBody() {
+func (h *httpSession) readBody(done chan<- struct{}) {
+	defer close(done)
 	size := 4 << 10
 	for {
 		h.mu.Lock()
@@ -302,9 +351,11 @@ func (h *httpSession) receiveStep(ts *vm.ThreadState) (vm.Value, step) {
 		return h.message(ts, n.typ, n.httpRequest, n.body, data, n.moreBody, vm.PyBool_FromLong(more))
 	}
 	h.receiveWaits = true
-	if !h.bodyEOF && !h.reading {
-		h.reading = true
-		go h.readBody()
+	if !h.bodyEOF && h.readDone == nil {
+		// The first read makes net/http send 100 Continue to a client that
+		// waits for it.
+		h.readDone = make(chan struct{})
+		go h.readBody(h.readDone)
 	}
 	h.mu.Unlock()
 	return vm.NULL, stepWait
@@ -560,13 +611,11 @@ func (h *httpSession) ended(ts *vm.ThreadState, result, exc vm.Value) {
 	}
 	status := http.StatusInternalServerError
 	if bodyErr != nil {
-		// The application could not read the body: whose fault it is.
+		// The application could not read the body: the client's fault.
 		status = http.StatusBadRequest
 		var tooLarge *http.MaxBytesError
 		if errors.As(bodyErr, &tooLarge) {
 			status = http.StatusRequestEntityTooLarge
-		} else if errors.Is(bodyErr, os.ErrDeadlineExceeded) {
-			status = http.StatusRequestTimeout
 		}
 	}
 	h.fail(status)

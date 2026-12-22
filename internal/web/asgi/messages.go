@@ -104,9 +104,11 @@ func messageHeaders(ts *vm.ThreadState, n *names, message vm.Value) ([]string, b
 	if v.IsNULL() || vm.Is(v, vm.Py_None) {
 		return nil, true
 	}
-	list := vm.PySequence_Fast(ts, v, "the headers of a message must be iterable")
-	if list.IsNULL() {
-		return nil, false
+	list := v
+	if !vm.PyList_CheckExact(v) && !vm.PyTuple_CheckExact(v) {
+		if list = vm.PySequence_List(ts, v); list.IsNULL() {
+			return nil, false
+		}
 	}
 	items := vm.PySequence_Fast_ITEMS(list)
 	pairs := make([]string, 0, 2*len(items))

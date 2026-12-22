@@ -398,7 +398,7 @@ func TestBadMessages(t *testing.T) {
 		"header_value": "RuntimeError: Invalid HTTP header value.",
 		"header_one":   "ValueError: a header must be a pair of a name and a value, not 1 items",
 		"header_str":   "TypeError: a bytes-like object is required, not 'str'",
-		"headers_int":  "TypeError: the headers of a message must be iterable",
+		"headers_int":  "TypeError: 'int' object is not iterable",
 		"body_str":     "TypeError: a bytes-like object is required, not 'str'",
 		"message_none": "TypeError: 'NoneType' object is not subscriptable",
 		"message_int":  "TypeError: 'int' object is not subscriptable",
@@ -504,6 +504,103 @@ func TestExpectContinue(t *testing.T) {
 			t.Errorf("%s: got %q, %v", path, line, err)
 		}
 		conn.Close()
+	}
+}
+
+// TestFraming looks how the end of a response is told.
+func TestFraming(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	for request, want := range map[string]string{
+		"GET /plain":       "Content-Length: 13", // complete before the headers went out
+		"HEAD /plain":      "Content-Length: 13",
+		"GET /resp?empty":  "Content-Length: 0",
+		"HEAD /resp?empty": "", // the application says nothing about GET's
+		"GET /resp?length": "Content-Length: 4",
+		"GET /resp?stream": "Transfer-Encoding: chunked",
+		"GET /status?204":  "",
+		"GET /status?304":  "",
+	} {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "%s HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", request)
+		answer, err := io.ReadAll(conn)
+		conn.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, _, _ := strings.Cut(string(answer), "\r\n\r\n")
+		var got []string
+		for _, line := range strings.Split(head, "\r\n") {
+			if strings.HasPrefix(line, "Content-Length") || strings.HasPrefix(line, "Transfer-Encoding") {
+				got = append(got, line)
+			}
+		}
+		if strings.Join(got, ", ") != want {
+			t.Errorf("%s: got %q, want %q", request, got, want)
+		}
+	}
+}
+
+// TestStalledBody has clients that stop in the middle of their body.
+func TestStalledBody(t *testing.T) {
+	cfg, l := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	dial := func(path string) (net.Conn, *bufio.Reader) {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc", path)
+		return conn, bufio.NewReader(conn)
+	}
+	// The application reads a part and answers. The client gets the answer
+	// at once, and the connection ends, as nothing can follow on it.
+	conn, in := dial("/first_part")
+	start := time.Now()
+	resp, err := http.ReadResponse(in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "abc" {
+		t.Errorf("got %q, %v", body, err)
+	}
+	if d := time.Since(start); d > 400*time.Millisecond {
+		t.Errorf("the answer took %v", d)
+	}
+	if _, err := in.ReadByte(); err != io.EOF {
+		t.Errorf("the connection did not end: %v", err)
+	}
+	conn.Close()
+	// One that sends the rest soon can go on.
+	conn, in = dial("/first_part")
+	if resp, err = http.ReadResponse(in, nil); err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	io.WriteString(conn, "defghij"+"GET /plain HTTP/1.1\r\nHost: x\r\n\r\n")
+	if resp, err = http.ReadResponse(in, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := io.ReadAll(resp.Body); string(body) != "Hello, World!" {
+		t.Errorf("the next request got %q", body)
+	}
+	conn.Close()
+	// One that leaves while the application waits for the rest.
+	conn, _ = dial("/wait_body")
+	if got := waitEvents(t, srv.URL, 1); got != `["http.request 3"]` {
+		t.Errorf("events %s", got)
+	}
+	conn.Close()
+	if got := waitEvents(t, srv.URL, 1); got != `["http.disconnect 0"]` {
+		t.Errorf("events %s", got)
+	}
+	// That it sends no response to a client that left is no error.
+	if got := l.take(); got != "" {
+		t.Errorf("log: %s", got)
 	}
 }
 
