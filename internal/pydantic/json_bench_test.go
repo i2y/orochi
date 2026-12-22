@@ -28,6 +28,7 @@ m = lambda i: {'p': {'x': i, 'y': 2}, 'q': {'x': 3, 'y': i}, 'label': f'label {i
 SHAPES = {name: (SchemaValidator(schema).validate_json, json.dumps(value, ensure_ascii=False).encode()) for name, schema, value in [
     ('flat1', flat, row(3)),
     ('flat100', cs.list_schema(flat), [row(i) for i in range(100)]),
+    ('int1', cs.int_schema(), 1),
     ('dict10', cs.dict_schema(cs.str_schema(), cs.int_schema()), {f'key_{i}': i for i in range(10)}),
     ('dict1000', cs.dict_schema(cs.str_schema(), cs.int_schema()), {f'key_{i}': i for i in range(1000)}),
     ('ints', cs.list_schema(cs.int_schema()), list(range(1000, 2000))),
