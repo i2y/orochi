@@ -694,9 +694,20 @@ func wait_helper(ts *ThreadState, module Value, pid int, status int, ru *unix.Ru
 		return NULL
 	}
 
+	// orochi: C takes whatever the module has under the name for the type,
+	// and crashes when it is no type or has fewer fields.
+	if !PyType_Check(struct_rusage) {
+		PyErr_Format(ts, PyExc_TypeError, "resource.struct_rusage must be a type, not %T", struct_rusage)
+		return NULL
+	}
+
 	/* XXX(nnorwitz): Copied (w/mods) from resource.c, there should be only one. */
 	result := PyStructSequence_New(ts, asType(struct_rusage))
 	if result.IsNULL() {
+		return NULL
+	}
+	if n := REAL_SIZE(result); n < 16 {
+		PyErr_Format(ts, PyExc_TypeError, "resource.struct_rusage must have 16 fields, not %d", n)
 		return NULL
 	}
 
