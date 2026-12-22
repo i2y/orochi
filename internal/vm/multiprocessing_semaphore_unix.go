@@ -425,7 +425,8 @@ var multiprocessingSemlock_methods = []PyMethodDef{
 
 func multiprocessingIntMember(name string, field func(*SemLockObject) *int) PyMemberDef {
 	return readonlyMember(PyMemberDef{
-		Name: name,
+		Name:     name,
+		EmptyDoc: true,
 		Get: func(ts *ThreadState, obj Value) Value {
 			return PyLong_FromLong(int64(*field(castSemLock(obj.O))))
 		},
@@ -434,7 +435,8 @@ func multiprocessingIntMember(name string, field func(*SemLockObject) *int) PyMe
 
 var multiprocessingSemlock_members = []PyMemberDef{
 	readonlyMember(PyMemberDef{
-		Name: "handle",
+		Name:     "handle",
+		EmptyDoc: true,
 		Get: func(ts *ThreadState, obj Value) Value {
 			return PyLong_FromLong(int64(castSemLock(obj.O).handle))
 		},
@@ -444,9 +446,14 @@ var multiprocessingSemlock_members = []PyMemberDef{
 	readonlyMember(objectMember("name", func(o *SemLockObject) *Value { return &o.name }, "")),
 }
 
+func init() {
+	multiprocessingSemlock_members[3].EmptyDoc = true
+}
+
 // multiprocessingSemLockType is _PyMp_SemLockType_spec.
 var multiprocessingSemLockType = TypeObject{
 	TpName:      "_multiprocessing.SemLock",
+	specSlots:   true,
 	TpBasicsize: 56, // sizeof(SemLockObject)
 	TpGetattro:  PyObject_GenericGetAttr,
 	TpSetattro:  PyObject_GenericSetAttr,

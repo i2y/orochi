@@ -6,17 +6,15 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
-//     heap types per module object with PyType_FromMetaclass, which orochi
-//     does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, their
-//     __dict__ has neither __module__ nor the wrappers of their
-//     Py_tp_getattro and Py_tp_setattro slots (add_operators skips the slots
-//     of a static built-in type that equal its base's), and every _pickle
-//     module object of every interpreter has the same types. The Go names of
-//     the types are those that CPython gave its static types before they
-//     became heap types, where it had them. Pdata is not a type at all: it
-//     is never exposed to Python code, so it is a Go struct.
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromMetaclass. They stand for those heap types (see specSlots of
+//     TypeObject): Python code sees the __flags__ and the __module__ of heap
+//     types, but every _pickle module object of every interpreter has the
+//     same types. The Go names of the types are those that CPython gave its
+//     static types before they became heap types, where it had them. Pdata is
+//     not a type at all: it is never exposed to Python code, so it is a Go
+//     struct.
 //   - The module state (PickleState) is one per interpreter, made when it is
 //     first needed (_pickle_get_state, by _pickle_exec, which makes the
 //     exceptions in C, or by a method of a type, whose static type cannot
@@ -8161,6 +8159,7 @@ func init() {
 	// pickler_type_slots and pickler_type_spec.
 	PyPickler_Type = TypeObject{
 		TpName:      "_pickle.Pickler",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(PicklerObject)
 		// Py_tp_dealloc, Py_tp_clear, Py_tp_traverse, Py_tp_alloc and
 		// Py_tp_free: see the header.
@@ -8180,6 +8179,7 @@ func init() {
 	// unpickler_type_slots and unpickler_type_spec.
 	PyUnpickler_Type = TypeObject{
 		TpName:      "_pickle.Unpickler",
+		specSlots:   true,
 		TpBasicsize: 304, // sizeof(UnpicklerObject)
 		TpGetattro:  Unpickler_getattr,
 		TpSetattro:  Unpickler_setattr,
@@ -8196,6 +8196,7 @@ func init() {
 	// memoproxy_slots and memoproxy_spec.
 	PyPicklerMemoProxy_Type = TypeObject{
 		TpName:      "_pickle.PicklerMemoProxy",
+		specSlots:   true,
 		TpBasicsize: int(unsafe.Sizeof(PicklerMemoProxyObject{})),
 		TpMethods:   picklerproxy_methods,
 		TpHash:      PyObject_HashNotImplemented,
@@ -8207,6 +8208,7 @@ func init() {
 	// unpickler_memoproxy_slots and unpickler_memoproxy_spec.
 	PyUnpicklerMemoProxy_Type = TypeObject{
 		TpName:      "_pickle.UnpicklerMemoProxy",
+		specSlots:   true,
 		TpBasicsize: int(unsafe.Sizeof(UnpicklerMemoProxyObject{})),
 		TpMethods:   unpicklerproxy_methods,
 		TpHash:      PyObject_HashNotImplemented,

@@ -11,12 +11,11 @@
 //     (UTF-8) in both. A const XML_Char * of C is an expat xmlString, a
 //     []byte without a NUL terminator: conv_string_to_unicode decodes the
 //     slice, and where C passes NULL pyexpat passes nil.
-//   - The xmlparser object is a static type (registerStaticType), shared
-//     by all interpreters, with CPython's name, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE) and docstring; see zlibmodule.go's header for
-//     what static types mean here. Its handler attributes, which
-//     init_handler_descrs adds to the type's dict in C, are entries of
-//     its TpGetset whose closure is the handler number.
+//   - The xmlparser object is a static type (registerStaticType), shared by
+//     all interpreters, with CPython's name, slots, flags and docstring; see
+//     zlibmodule.go's header for what static types mean here. Its handler
+//     attributes, which init_handler_descrs adds to the type's dict in C, are
+//     entries of its TpGetset whose closure is the handler number.
 //   - The module state (the type, ExpatError and the interned "read") is
 //     one per interpreter, made when first needed, as zlibmodule.go does.
 //   - The expat callbacks have no thread state argument, as in C: they run
@@ -1417,17 +1416,22 @@ const pyexpat_SetAllocTrackerActivationThreshold__doc__ = "SetAllocTrackerActiva
 	"64 MiB, but the actual default value depends on the underlying Expat\n" +
 	"library."
 
-const pyexpat_SetAllocTrackerMaximumAmplification__doc__ = "SetAllocTrackerMaximumAmplification($self, max_factor, /)\n--\n\n" +
-	"Sets the maximum amplification factor between direct input and bytes of dynamic memory allocated.\n\n" +
+const pyexpat_SetAllocTrackerMaximumAmplification__doc__ = "SetAllocTrackerMaximumAmplification($self, max_factor, /)\n" +
+	"--\n" +
+	"\n" +
+	"Sets the maximum amplification factor between direct input and bytes of dynamic memory allocated.\n" +
+	"\n" +
 	"The amplification factor is calculated as \"allocated / direct\" while\n" +
 	"parsing, where \"direct\" is the number of bytes read from the primary\n" +
 	"document in parsing and \"allocated\" is the number of bytes of\n" +
-	"dynamic memory allocated in the parser hierarchy.\n\n" +
+	"dynamic memory allocated in the parser hierarchy.\n" +
+	"\n" +
 	"The 'max_factor' value must be a non-NaN floating point value\n" +
 	"greater than or equal to 1.0.  Amplification factors greater than\n" +
 	"100.0 can be observed near the start of parsing even with benign\n" +
 	"files in practice.  In particular, the activation threshold should\n" +
-	"be carefully chosen to avoid false positives.\n\n" +
+	"be carefully chosen to avoid false positives.\n" +
+	"\n" +
 	"Parser objects usually have a maximum amplification factor of 100,\n" +
 	"but the actual default value depends on the underlying Expat\n" +
 	"library."
@@ -2244,6 +2248,7 @@ const pyexpat_module_documentation = "Python wrapper for Expat parser."
 // header).
 var xmlparseType = TypeObject{
 	TpName:      "pyexpat.xmlparser",
+	specSlots:   true,
 	TpBasicsize: 88, // sizeof(xmlparseobject)
 	TpDoc:       "XML parser",
 	TpFlags: Py_TPFLAGS_DEFAULT |

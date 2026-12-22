@@ -404,12 +404,6 @@ func readonlyValueMember[T any](name string, get func(*T) Value) PyMemberDef {
 	}
 }
 
-// withDoc returns the member m with the docstring doc.
-func withDoc(m PyMemberDef, doc string) PyMemberDef {
-	m.Doc = doc
-	return m
-}
-
 // _PyLocals_GetKind returns the kind of the local variable i.
 func _PyLocals_GetKind(kinds []byte, i int) byte { return kinds[i] }
 

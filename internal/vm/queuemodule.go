@@ -604,6 +604,7 @@ func init() {
 	// the __weaklistoffset__ member is the weakreflist of the layout.
 	SimpleQueueType = TypeObject{
 		TpName:      "_queue.SimpleQueue",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(simplequeueobject)
 		TpDoc:       simplequeue_new__doc__,
 		TpMethods:   simplequeue_methods,

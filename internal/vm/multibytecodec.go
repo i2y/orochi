@@ -1557,6 +1557,7 @@ func PyInit__multibytecodec(ts *ThreadState) Value {
 func init() {
 	MultibyteCodec_Type = TypeObject{
 		TpName:      "_multibytecodec.MultibyteCodec",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(MultibyteCodecObject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods:   multibytecodec_methods,
@@ -1566,6 +1567,7 @@ func init() {
 	}
 	MultibyteIncrementalEncoder_Type = TypeObject{
 		TpName:      "_multibytecodec.MultibyteIncrementalEncoder",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(MultibyteIncrementalEncoderObject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods:   mbiencoder_methods,
@@ -1578,6 +1580,7 @@ func init() {
 	}
 	MultibyteIncrementalDecoder_Type = TypeObject{
 		TpName:      "_multibytecodec.MultibyteIncrementalDecoder",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(MultibyteIncrementalDecoderObject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods:   mbidecoder_methods,
@@ -1590,6 +1593,7 @@ func init() {
 	}
 	MultibyteStreamReader_Type = TypeObject{
 		TpName:      "_multibytecodec.MultibyteStreamReader",
+		specSlots:   true,
 		TpBasicsize: 80, // sizeof(MultibyteStreamReaderObject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods:   mbstreamreader_methods,
@@ -1603,6 +1607,7 @@ func init() {
 	}
 	MultibyteStreamWriter_Type = TypeObject{
 		TpName:      "_multibytecodec.MultibyteStreamWriter",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(MultibyteStreamWriterObject)
 		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods:   mbstreamwriter_methods,

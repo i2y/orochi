@@ -47,6 +47,7 @@ type PyMemberDef struct {
 	Flags    int
 	Doc      string
 	ReadOnly bool
+	EmptyDoc bool // C's doc is "", not NULL: __doc__ is '', not None
 
 	// ObjectSlot marks a member whose storage is one object slot of the
 	// instance (CPython's Py_T_OBJECT_EX or _Py_T_OBJECT). SlotIndex is its
@@ -775,10 +776,10 @@ var method_getset = []PyGetSetDef{
 }
 
 // member_get_doc is __doc__ of a member descriptor. orochi: an empty Doc
-// is C's NULL doc.
+// is C's NULL doc, unless EmptyDoc is set.
 func member_get_doc(ts *ThreadState, _descr Value, closure any) Value {
 	descr := cast[PyMemberDescrObject](_descr.O)
-	if descr.dMember.Doc == "" {
+	if descr.dMember.Doc == "" && !descr.dMember.EmptyDoc {
 		return Py_None
 	}
 	return PyUnicode_FromString(descr.dMember.Doc)
