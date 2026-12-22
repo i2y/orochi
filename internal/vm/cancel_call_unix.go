@@ -9,8 +9,10 @@
 // and gives it up when the cancellation interrupts the wait for it. The call
 // goes on then until it ends, with memory of its own.
 //
-// So that the code of an interpreter does not pile them up, it can leave
-// cancelMaxGivenUp of them behind, however many Runs it has: while there are
+// A call that goes on may hold a thread of the operating system, of which the
+// Go runtime allows 10,000 before it ends the process. So the code of an
+// interpreter can leave cancelMaxGivenUp of them behind, however many Runs
+// it has, and that of all interpreters cancelMaxGivenUpAll: while there are
 // as many, a call of this kind waits for the end of one before it starts,
 // which the cancellation interrupts too.
 
@@ -28,8 +30,16 @@ import (
 )
 
 // cancelMaxGivenUp is how many calls that the cancellation gave up may be
-// under way at a time in an interpreter and those that it made.
-const cancelMaxGivenUp = 64
+// under way at a time in an interpreter and those that it made, and
+// cancelMaxGivenUpAll in the process.
+const (
+	cancelMaxGivenUp    = 64
+	cancelMaxGivenUpAll = 4096
+)
+
+// cancelGivenUpAll is the number of the calls under way in the process that
+// the cancellation of a Run gave up.
+var cancelGivenUpAll atomic.Int32
 
 // What became of a cancel_call.
 const (
@@ -51,12 +61,16 @@ func cancel_call[T any](ts *ThreadState, e eintr, call func() T) (r T, end int) 
 		return e.cancelled() && (e.pre || e.cancel.stage.Load() == cancelHard || !cancel_holds_import_lock(ts))
 	}
 	givenUp := &ts.interp.runtime.cancelGivenUp
+	count := func(n int32) {
+		givenUp.Add(n)
+		cancelGivenUpAll.Add(n)
+	}
 	for {
 		event := e.cancel_event()
 		if interrupted() {
 			return r, cancelCallNotMade
 		}
-		if givenUp.Load() < cancelMaxGivenUp {
+		if givenUp.Load() < cancelMaxGivenUp && cancelGivenUpAll.Load() < cancelMaxGivenUpAll {
 			break
 		}
 		select {
@@ -78,7 +92,7 @@ func cancel_call[T any](ts *ThreadState, e eintr, call func() T) (r T, end int) 
 		r := call()
 		done <- r
 		if !state.CompareAndSwap(begun, returned) {
-			givenUp.Add(-1)
+			count(-1)
 		}
 	}()
 	for {
@@ -92,9 +106,9 @@ func cancel_call[T any](ts *ThreadState, e eintr, call func() T) (r T, end int) 
 			if state.CompareAndSwap(0, gone) {
 				return r, cancelCallNotMade
 			}
-			givenUp.Add(1)
+			count(1)
 			if !state.CompareAndSwap(begun, gone) {
-				givenUp.Add(-1)
+				count(-1)
 				return <-done, cancelCallMade
 			}
 			select {

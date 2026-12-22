@@ -323,25 +323,36 @@ func TestCancelLookupWaitsInLine(t *testing.T) {
 // TestCancelCallLimit: the calls that go on after their Runs do not pile up.
 // Past the limit a call waits for the end of one before it begins.
 func TestCancelCallLimit(t *testing.T) {
-	ts, cancel := newCancelTest(t)
-	givenUp := &ts.interp.runtime.cancelGivenUp
-	givenUp.Add(cancelMaxGivenUp)
-	begun := make(chan struct{})
-	call := func() bool { close(begun); return true }
-	time.AfterFunc(50*time.Millisecond, func() { givenUp.Add(-1) })
-	returns(t, func() {
-		if _, end := cancel_call(ts, eintr_start(ts), call); end != cancelCallMade {
-			t.Errorf("the call ended with %d, want %d", end, cancelCallMade)
-		}
-	})
-	<-begun
-	givenUp.Add(1)
-	time.AfterFunc(50*time.Millisecond, cancel)
-	returns(t, func() {
-		if _, end := cancel_call(ts, eintr_start(ts), call); end != cancelCallNotMade {
-			t.Errorf("the call ended with %d, want %d", end, cancelCallNotMade)
-		}
-	})
-	givenUp.Add(-cancelMaxGivenUp)
-	PyErr_Clear(ts)
+	for _, limit := range []struct {
+		name string
+		max  int32
+		of   func(ts *ThreadState) *atomic.Int32
+	}{
+		{"interpreter", cancelMaxGivenUp, func(ts *ThreadState) *atomic.Int32 { return &ts.interp.runtime.cancelGivenUp }},
+		{"process", cancelMaxGivenUpAll, func(*ThreadState) *atomic.Int32 { return &cancelGivenUpAll }},
+	} {
+		t.Run(limit.name, func(t *testing.T) {
+			ts, cancel := newCancelTest(t)
+			givenUp := limit.of(ts)
+			givenUp.Add(limit.max)
+			defer givenUp.Add(-limit.max)
+			begun := make(chan struct{})
+			call := func() bool { close(begun); return true }
+			time.AfterFunc(50*time.Millisecond, func() { givenUp.Add(-1) })
+			returns(t, func() {
+				if _, end := cancel_call(ts, eintr_start(ts), call); end != cancelCallMade {
+					t.Errorf("the call ended with %d, want %d", end, cancelCallMade)
+				}
+			})
+			<-begun
+			givenUp.Add(1)
+			time.AfterFunc(50*time.Millisecond, cancel)
+			returns(t, func() {
+				if _, end := cancel_call(ts, eintr_start(ts), call); end != cancelCallNotMade {
+					t.Errorf("the call ended with %d, want %d", end, cancelCallNotMade)
+				}
+			})
+			PyErr_Clear(ts)
+		})
+	}
 }

@@ -392,8 +392,9 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - For a call that waits in the kernel, the interpreter sends the thread of the call a signal that
   the program does not see (`SIGEMT` on macOS, `SIGSTKFLT` on Linux) and that no other code uses.
 - The lookup of a host name cannot be stopped where it waits, in the resolver. The Run gives it
-  up, and it goes on in a goroutine until it ends. There are at most 64 of them for an interpreter:
-  past that, a lookup first waits until one ends, for as long as its own Run lasts.
+  up, and it goes on in a goroutine until it ends. There are at most 64 of them for an interpreter
+  and 4,096 in the process: past that, a lookup first waits until one ends, for as long as its own
+  Run lasts.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
