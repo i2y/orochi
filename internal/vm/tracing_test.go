@@ -1801,3 +1801,84 @@ for f in fs:
             go(f, src, dst)
 `)
 }
+
+// After an assignment to f_lineno the frame has the line of the instruction that
+// runs: also when the callbacks of sys.monitoring have it, which report no line
+// themselves, and for the call events of sys.settrace.
+func TestFrameLineAfterJumpMatchesCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def f(n):
+    x = 1
+    for i in range(n):
+        x += 1
+    y = 2
+    z = 3
+    def inner(v):
+        return v
+    return (x, y,
+            inner(3))
+m = sys.monitoring; E = m.events
+m.use_tool_id(2, 'x')
+def go(events, src, dst, disable=False):
+    log = []; done = []
+    first = f.__code__.co_firstlineno
+    def line(code, l):
+        if code is not f.__code__: return
+        fr = sys._getframe(1)
+        log.append(('line', l - first, fr.f_lineno - first))
+        if l == first + src and not done:
+            done.append(1)
+            try: fr.f_lineno = first + dst; log.append(('set', fr.f_lineno - first))
+            except ValueError as e: log.append(str(e))
+            if disable: m.set_events(2, events & ~E.LINE)
+    def ret(code, off, v):
+        if code is not f.__code__: return
+        fr = sys._getframe(1); log.append(('ret', fr.f_lineno - first, v))
+    def call(code, off, c, a):
+        if code is not f.__code__: return
+        fr = sys._getframe(1); log.append(('call', fr.f_lineno - first))
+    m.register_callback(2, E.LINE, line); m.register_callback(2, E.PY_RETURN, ret); m.register_callback(2, E.CALL, call)
+    m.set_events(2, events)
+    try: r = f(2)
+    except BaseException as e: r = repr(e)
+    finally: m.set_events(2, 0)
+    print(events, src, dst, disable, r, log)
+for ev in E.LINE | E.PY_RETURN, E.LINE | E.PY_RETURN | E.CALL, E.LINE:
+    for s in range(1, 10):
+        for d in 1, 2, 3, 4, 5, 6, 7, 8, 10:
+            for dis in False, True: go(ev, s, d, dis)
+
+# The same from the call events of sys.settrace.
+def g(n):
+    x = yield 1
+    for i in range(n):
+        x = 2
+        yield x
+    y = [x,
+         n]
+    z = 1 / 0
+def gen(src, dst):
+    first = g.__code__.co_firstlineno
+    log = []; count = 0
+    def trace(frame, event, arg):
+        nonlocal count
+        if frame.f_code is not g.__code__: return None
+        log.append((event, frame.f_lineno - first))
+        if event == 'call' or event == 'return' and arg is not None:
+            count += 1
+            if count == src:
+                try: frame.f_lineno = first + dst; log.append(('set', frame.f_lineno - first))
+                except ValueError as e: log.append(str(e))
+        return trace
+    sys.settrace(trace)
+    try: r = list(g(2))
+    except Exception as e:
+        r = repr(e); tb = e.__traceback__
+        while tb: log.append(('tb', tb.tb_lineno - first)); tb = tb.tb_next
+    finally: sys.settrace(None)
+    print(src, dst, r, log)
+for src in 3, 5, 7: # when it goes on
+    for dst in 1, 2, 3, 4, 7, 8: gen(src, dst)
+`)
+}

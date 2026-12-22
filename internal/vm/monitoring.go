@@ -794,6 +794,11 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 	res := monitoringCallTools(ts, frame, co, event, pc, tools, args)
 	clear(args)
 	ts.monitoringArgs = buf
+	if f := frame.frameObj; f != nil && f.fLineno > 0 {
+		// A callback has assigned f_lineno. The line holds until the callbacks
+		// end, and then the frame has that of its instruction again.
+		f.fLineno = 0
+	}
 	return res
 }
 
