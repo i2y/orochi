@@ -129,6 +129,8 @@ type moduleInfo struct {
 	prog *programPick
 	unit *pickUnit
 	file *programFile
+	// scope is what the module says of the names of types and classes.
+	scope *classScope
 	// imports are the live module-level import bindings by local name.
 	imports map[string][]*importBinding
 	// funcRefs and moduleRefs are the cross-module resolutions made during
@@ -159,6 +161,11 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 	mi.unit = unit
 	mi.file = file
 	unit.mi = mi
+	if file != nil {
+		mi.scope = pp.scopeOf(file)
+	} else {
+		mi.scope = newClassScope(m, mi.imports, nil, nil)
+	}
 
 	var defs []*defInfo
 	collectDefs(m.Body, "", ctxTop, &defs)

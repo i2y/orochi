@@ -148,6 +148,7 @@ type programFile struct {
 	code       *bytecode.Code
 	imports    []importUse
 	unit       *pickUnit
+	scope      *classScope // made by programPick.scopeOf
 	processed  map[string]bool
 }
 
