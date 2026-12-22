@@ -10,11 +10,11 @@
 //     compare_digest. scrypt is scrypt.go's (OpenSSL's EVP_PBE_scrypt), with
 //     the parameter checks and error reasons of OpenSSL 3.
 //   - The module presents an OpenSSL 3 build without the digests that Go's
-//     standard library lacks: BLAKE2 (blake2b512, blake2s256: hashlib uses
-//     the _blake2 module for them anyway), MD5-SHA1, RIPEMD-160, SM3, the
-//     Keccak digests and the NULL digest. Their names are unsupported, as in
-//     a libcrypto built without them: UnsupportedDigestmodError for new(),
-//     hmac_new() and hmac_digest(), and openssl_md_meth_names lacks them.
+//     standard library lacks: MD5-SHA1, RIPEMD-160, SM3, the Keccak digests
+//     and the NULL digest. Their names are unsupported, as in a libcrypto
+//     built without them: UnsupportedDigestmodError for new(), hmac_new()
+//     and hmac_digest(), and openssl_md_meth_names lacks them. BLAKE2
+//     (blake2b512, blake2s256) is in hashopenssl_blake2.go.
 //   - OpenSSL's lookup of a digest by name (EVP_MD_fetch) is a table of the
 //     names (case-insensitively) and OIDs of the digests that Go has. The
 //     errors of OpenSSL's error queue that the module shows as
@@ -118,6 +118,11 @@ var py_hashes = []*hashopenssl_algo{
 		size: -1, block_size: 168, xof: true, newXOF: sha3.NewSHAKE128},
 	{py_name: "shake_256", ossl_names: []string{"shake-256", "shake256", "2.16.840.1.101.3.4.2.12"},
 		size: -1, block_size: 136, xof: true, newXOF: sha3.NewSHAKE256},
+	/* blake2 digest */
+	{py_name: "blake2s", py_alias: "blake2s256", ossl_names: []string{"blake2s-256", "blake2s256", "1.3.6.1.4.1.1722.12.2.2.8"},
+		size: 32, block_size: 64, newHash: hashopenssl_blake2s_new},
+	{py_name: "blake2b", py_alias: "blake2b512", ossl_names: []string{"blake2b-512", "blake2b512", "1.3.6.1.4.1.1722.12.2.1.16"},
+		size: 64, block_size: 128, newHash: hashopenssl_blake2b_new},
 }
 
 // py_hashtable maps py_name and py_alias to the entry (the _Py_hashtable_t

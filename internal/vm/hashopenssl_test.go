@@ -588,7 +588,7 @@ for name in ('sha256', 'sha3_256', 'md5'):
 func TestHashopensslUnsupportedDigests(t *testing.T) {
 	out, _, status := runOrochi(`
 import _hashlib as H
-for name in ('blake2b', 'blake2s', 'blake2b512', 'blake2s256', 'BLAKE2B-512', 'md5-sha1', 'ripemd160', 'RIPEMD-160',
+for name in ('md5-sha1', 'ripemd160', 'RIPEMD-160',
              'sm3', 'keccak-256', 'null', 'md4', 'whirlpool'):
     try:
         H.new(name)
@@ -599,9 +599,39 @@ print(sorted(H.openssl_md_meth_names))
 	if status != 0 {
 		t.Fatalf("status %d", status)
 	}
-	for _, name := range []string{"blake2b", "blake2s", "md5-sha1", "ripemd160", "sm3", "keccak-256", "null"} {
+	for _, name := range []string{"md5-sha1", "ripemd160", "sm3", "keccak-256", "null"} {
 		if !strings.Contains(out, name+" unsupported: [digital envelope routines] unsupported") {
 			t.Errorf("%s is not unsupported:\n%s", name, out)
 		}
 	}
+}
+
+// BLAKE2 through OpenSSL's names (blake2b512, blake2s256), which hmac.digest needs for a key that is not a bytes object.
+func TestHashopensslBLAKE2(t *testing.T) {
+	checkSameAsCPython(t, `import _hashlib, hashlib, hmac, pickle
+print([n for n in sorted(_hashlib.openssl_md_meth_names) if 'blake' in n])
+key, msg = b'key', b'message' * 50
+for name in 'blake2b', 'blake2s', 'blake2b512', 'blake2s256', 'BLAKE2b512', 'blake2b-512', 'BLAKE2S-256', '1.3.6.1.4.1.1722.12.2.1.16', '1.3.6.1.4.1.1722.12.2.2.8', 'blake2b256':
+    for f in (lambda: _hashlib.new(name, msg), lambda: _hashlib.new(name, msg).copy(), lambda: _hashlib.hmac_new(key, msg, name), lambda: hashlib.new(name, msg), lambda: hmac.new(key, msg, name)):
+        try:
+            h = f()
+            h.update(b'more')
+            h2 = h.copy()
+            h2.update(b'x' * 5000)
+            print(name, h.name, h.digest_size, h.block_size, h.hexdigest(), h2.hexdigest(), h.hexdigest())
+        except Exception as e: print(name, type(e).__name__, e)
+    for k in key, bytearray(key), memoryview(key), b'k' * 300, b'', 'key', None:
+        for f in hmac.digest, _hashlib.hmac_digest:
+            try: print(name, f(k, msg, name).hex())
+            except Exception as e: print(name, type(e).__name__, e)
+    for f in (lambda: hashlib.pbkdf2_hmac(name, b'pw', b'salt', 3), lambda: hashlib.pbkdf2_hmac(name, b'pw', b'salt', 3, 100)):
+        try: print(f().hex())
+        except Exception as e: print(name, type(e).__name__, e)
+for d in hashlib.blake2b, hashlib.blake2s, hashlib.sha256, _hashlib.openssl_sha256:
+    for k in key, memoryview(key):
+        for f in (lambda: hmac.digest(k, msg, d).hex(), lambda: hmac.new(k, msg, d).hexdigest()):
+            try: print(d, f())
+            except Exception as e: print(d, type(e).__name__, e)
+print('blake2b512' in hashlib.algorithms_available, 'blake2b' in hashlib.algorithms_available)
+`)
 }
