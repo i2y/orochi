@@ -323,6 +323,12 @@ const os_sched_setaffinity__doc__ = "sched_setaffinity($module, pid, mask, /)\n"
 // os_sched_setaffinity_impl is os.sched_setaffinity
 // (HAVE_SCHED_SETAFFINITY).
 func os_sched_setaffinity_impl(ts *ThreadState, module Value, pid int, mask Value) Value {
+	if ts.interp.sandbox != nil {
+		// orochi: the processes are the host's (sandbox.go). First, for the
+		// set of a high CPU number takes up to 256 MB.
+		return sandboxForbid(ts)
+	}
+
 	iterator := PyObject_GetIter(ts, mask)
 	if iterator.IsNULL() {
 		return NULL
@@ -373,10 +379,6 @@ func os_sched_setaffinity_impl(ts *ThreadState, module Value, pid int, mask Valu
 	}
 	if PyErr_Occurred(ts) != nil {
 		return NULL
-	}
-	if ts.interp.sandbox != nil {
-		// orochi: the processes are the host's (sandbox.go).
-		return sandboxForbid(ts)
 	}
 
 	if posix_result(ts, posix_all_threads(pid, func(tid int) error {

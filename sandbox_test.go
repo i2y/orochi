@@ -1411,3 +1411,18 @@ print(eval(r"'\N{BULLET}'") == chr(8226), 'unicodedata' in sys.modules)
 `)
 	checkLines(t, out, "True True")
 }
+
+// TestSandboxSchedSetaffinity checks that os.sched_setaffinity is refused
+// before it reads the CPU numbers, whose set takes up to 256 MB.
+func TestSandboxSchedSetaffinity(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("os.sched_setaffinity is linux only")
+	}
+	got := runSandboxed(t, Sandbox{}, nil, nil, `
+def cpus():
+    print('read')
+    yield 2**31 - 2
+t('sched_setaffinity', os.sched_setaffinity, 0, cpus())
+`)
+	checkLines(t, got, `sched_setaffinity: PermissionError 1`)
+}
