@@ -761,6 +761,15 @@ files the cost is a map entry for each file opened for writing and, for the othe
 an empty map. Not covered: a process that runs already and waits for the file, a program that is
 killed, a `ZipFile` whose `open(name, 'w')` was dropped before the `ZipFile` is closed (a
 `ValueError`), and the end of a pipe or socket that another process waits for.
+The same for `_sqlite3` (`internal/vm/sqlite3dropped.go`): a cursor that the program dropped with
+rows left has a statement that is not done, which keeps a lock and, in WAL mode, an old snapshot,
+and a dropped Blob keeps what it wrote uncommitted. The module keeps weak pointers to the cursors
+that once had rows left and to the Blobs. When a statement fails for a lock while one of them may
+be dropped, orochi collects and runs it again; the first try does not wait for the connection's
+timeout. Before a statement that starts a read it compares the header of the wal-index with that of
+the connection's snapshot, and collects when a dropped cursor keeps an old one. Closing a connection
+finalizes the statements of all its cursors, so SQLite closes the database at once. A process that
+runs already and meets the lock of a dropped cursor is not covered.
 How this differs from CPython:
 - An object with a finalizer that is part of a reference cycle (a `__del__` instance that
   refers to itself, a generator whose frame refers to an object that refers to the generator, a

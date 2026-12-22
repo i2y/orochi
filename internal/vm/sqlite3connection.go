@@ -167,22 +167,31 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	tls := sqliteThreadTLS(ts)
 	csql := sqliteCString(tls, sql)
 	out := tls.Alloc(sqlitePtrBytes)
-	call := sqliteBlock(ts, self.db)
-	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_prepare_v2(tls, self.db, csql, int32(len(sql)+1), out, 0)
-	if rc == sqlite3.SQLITE_OK {
-		stmt := sqliteLoadPtr(out)
-		sqlite3.Xsqlite3_step(tls, stmt)
-		call.end()
-		rc = sqlite3.Xsqlite3_finalize(tls, stmt)
-	} else {
-		call.end()
+	db := self.db
+	if sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
+		// orochi: a transaction starts, with a snapshot of its own
+		// (sqlite3dropped.go).
+		if !sqliteSettleReads(ts, self) {
+			tls.Free(sqlitePtrBytes)
+			libc.Xfree(tls, csql)
+			return -1
+		}
 	}
-	PyEval_RestoreThread(save)
+	rc := sqliteRetry(ts, self, func(tls *libc.TLS) int32 {
+		rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
+		if rc == sqlite3.SQLITE_OK {
+			stmt := sqliteLoadPtr(out)
+			sqlite3.Xsqlite3_step(tls, stmt)
+			rc = sqlite3.Xsqlite3_finalize(tls, stmt)
+		}
+		return rc
+	})
 	tls.Free(sqlitePtrBytes)
 	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		if self.db == db {
+			sqliteSetErrorFromDB(ts, self.state, tls, db)
+		}
 		return -1
 	}
 	return 0
@@ -317,6 +326,9 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	if self.initialized != 0 {
 		self.initialized = 0
 		sqliteConnectionDropStatements(ts, self)
+		if self.db != 0 && !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
+			return -1
+		}
 		if sqliteConnectionClose(ts, self) < 0 {
 			return -1
 		}
@@ -508,6 +520,9 @@ func sqliteConnectionFinalize(ts *ThreadState, selfV Value) {
 			}
 		}
 	}
+	if con.db != 0 {
+		sqliteConnectionRelease(ts, con) // orochi: sqlite3dropped.go
+	}
 	if sqliteConnectionClose(ts, con) < 0 {
 		if teardown {
 			PyErr_Clear(ts)
@@ -532,6 +547,7 @@ func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 	}
 	sqliteCloseAllBlobs(ts, self)
 	sqliteConnectionDropStatements(ts, self)
+	sqliteConnectionRelease(ts, self) // orochi: sqlite3dropped.go
 	if sqliteConnectionClose(ts, self) < 0 {
 		return NULL
 	}

@@ -122,7 +122,10 @@ type sqliteStmtState struct {
 	// second cursor cannot take the same cached statement in that window,
 	// and closing the connection does not finalize it.
 	ownerToken uint64
-	set        *sqliteStmtSet
+	// stepping counts the calls of sqlite3_step that run with the statement
+	// while the GIL is released.
+	stepping int
+	set      *sqliteStmtSet
 }
 
 // sqliteStmtSet holds the statements of one database handle that are not
@@ -155,21 +158,26 @@ func (set *sqliteStmtSet) remove(s *sqliteStmtState) {
 // sqlite3_close_v2) until the cursor drops it, as in CPython; finalizing it
 // here would free a handle that another thread may be stepping.
 func (set *sqliteStmtSet) finalizeIdle(ts *ThreadState) {
+	set.finalize(ts, func(s *sqliteStmtState) bool { return s.ownerToken == 0 })
+}
+
+// finalize finalizes the statements of the set for which idle reports true.
+func (set *sqliteStmtSet) finalize(ts *ThreadState, idle func(s *sqliteStmtState) bool) {
 	if set == nil {
 		return
 	}
 	set.mu.Lock()
-	var idle []*sqliteStmtState
+	var found []*sqliteStmtState
 	for s := range set.m {
-		if s.ownerToken == 0 {
-			idle = append(idle, s)
+		if idle(s) {
+			found = append(found, s)
 		}
 	}
 	set.mu.Unlock()
-	for _, s := range idle {
+	for _, s := range found {
 		// Finalizing one releases the GIL: a cursor may take another
 		// meanwhile.
-		if s.ownerToken == 0 {
+		if idle(s) {
 			sqliteStmtFinalize(ts, s)
 		}
 	}

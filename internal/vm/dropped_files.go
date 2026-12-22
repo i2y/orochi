@@ -372,6 +372,9 @@ func (w *fileWriter) held(ts *ThreadState) bool {
 func settleAllFiles(ts *ThreadState) {
 	fs := &ts.interp.fin
 	settleDatabases(ts)
+	if fs.settleLocks != nil {
+		fs.settleLocks(ts)
+	}
 	if len(fs.writers) == 0 {
 		return
 	}

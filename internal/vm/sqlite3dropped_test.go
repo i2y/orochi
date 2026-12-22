@@ -1,0 +1,146 @@
+//go:build (darwin || linux) && !orochi_nosqlite
+
+package vm
+
+import "testing"
+
+// sqliteDroppedPrelude starts the programs of this file: table(path) makes a
+// database with three rows and first(con) reads one of them through a cursor
+// that it drops, which has rows left.
+const sqliteDroppedPrelude = droppedPrelude + `
+import sqlite3
+def table(name, **k):
+    con = sqlite3.connect(P(name), timeout=0.2, **k)
+    con.execute("create table t(a)"); con.execute("insert into t values (1), (2), (3)"); con.commit()
+    return con
+def first(con): return con.execute("select a from t").fetchone()
+def count(con): return con.execute("select count(*) from t").fetchall()
+def insert(con): con.execute("insert into t values (9)"); con.commit()
+`
+
+// TestSQLiteDroppedCursorLocks checks that a cursor that the program dropped
+// with rows left is in the way of nothing: neither of another connection or
+// process nor of a statement or a call that needs the database for itself.
+func TestSQLiteDroppedCursorLocks(t *testing.T) {
+	checkSameAsCPython(t, sqliteDroppedPrelude+`
+a = table("a"); b = sqlite3.connect(P("a"), timeout=0.2)
+first(a); show("other connection", lambda: insert(b))
+for row in a.execute("select a from t"): break
+del row
+show("loop left", lambda: insert(b))
+first(a); show("script", lambda: b.executescript("insert into t values (5); insert into t values (6);") and None)
+first(a); show("many", lambda: (b.executemany("insert into t values (?)", [(1,), (2,)]), b.commit()) and None)
+show("count", lambda: count(b))
+first(a); show("drop", lambda: a.execute("drop table t") and None)
+a = table("b", isolation_level=None)
+first(a); show("vacuum", lambda: a.execute("vacuum") and None)
+a.execute("attach ':memory:' as m"); a.execute("create table m.u(a)"); a.execute("insert into m.u values (1), (2)")
+a.execute("select a from m.u").fetchone(); show("detach", lambda: a.execute("detach m") and None)
+a.create_function("f", 0, lambda: 1); first(a); show("function", lambda: a.create_function("f", 0, lambda: 2))
+a.create_collation("c", lambda x, y: 0); first(a); show("collation", lambda: a.create_collation("c", None))
+first(a); show("journal", lambda: a.execute("pragma journal_mode=wal").fetchall())
+a = table("c"); b = table("d")
+first(b); show("backup", lambda: a.backup(b)); first(a); show("backup from", lambda: a.backup(b))
+data = a.serialize(); first(a); show("deserialize", lambda: a.deserialize(data))
+import subprocess
+a = table("e"); first(a)
+show("sqlite3 of a process", lambda: subprocess.run(["/usr/bin/true"]).returncode); show("then", lambda: insert(sqlite3.connect(P("e"), timeout=0.2)))
+live = a.execute("select a from t"); live.fetchone()
+b = sqlite3.connect(P("e"), timeout=0.1); show("live", lambda: insert(b)); live.close(); b.rollback(); show("closed", lambda: insert(b))
+`)
+}
+
+// TestSQLiteDroppedCursorSnapshot checks that a statement reads the newest
+// data of a database in WAL mode after the program dropped a cursor with rows
+// left, which keeps an old snapshot, and that a live cursor keeps it.
+func TestSQLiteDroppedCursorSnapshot(t *testing.T) {
+	checkSameAsCPython(t, sqliteDroppedPrelude+`
+a = table("a", isolation_level=None); a.execute("pragma journal_mode=wal").fetchall()
+b = sqlite3.connect(P("a"), timeout=0.2, isolation_level=None)
+for i in range(3):
+    first(a); insert(b); show("count", lambda: count(a))
+first(a); insert(b); show("write", lambda: insert(a)); show("count", lambda: count(b))
+c = sqlite3.connect(P("a"), timeout=0.2)
+first(c); insert(b); show("begin", lambda: insert(c)); show("count", lambda: count(b))
+first(c); insert(b); show("script", lambda: c.executescript("create table n as select count(*) from t") and None)
+show("copied", lambda: b.execute("select * from n").fetchall())
+live = a.execute("select a from t"); live.fetchone(); insert(b)
+show("live", lambda: count(a)); live.close(); show("closed", lambda: count(a))
+`)
+}
+
+// TestSQLiteDroppedBlob checks that what the program wrote to a Blob that it
+// dropped is in the database for the next statement and after the connection
+// is closed.
+func TestSQLiteDroppedBlob(t *testing.T) {
+	checkSameAsCPython(t, sqliteDroppedPrelude+`
+a = sqlite3.connect(P("a"), timeout=0.2)
+a.execute("create table b(x)"); a.execute("insert into b values (zeroblob(5))"); a.commit()
+b = sqlite3.connect(P("a"), timeout=0.2)
+def value(con): return con.execute("select x from b").fetchall()
+a.blobopen("b", "x", 1).write(b"abc"); show("same", lambda: value(a)); show("other", lambda: value(b))
+a.blobopen("b", "x", 1).write(b"xyz"); show("other first", lambda: value(b))
+a.blobopen("b", "x", 1).write(b"end"); a.close(); show("closed", lambda: value(b))
+`)
+}
+
+// TestSQLiteCloseWithCursors checks that closing a connection closes the
+// database, whatever cursors are left: other connections can write, and the
+// database file of a database in WAL mode has all commits.
+func TestSQLiteCloseWithCursors(t *testing.T) {
+	checkSameAsCPython(t, sqliteDroppedPrelude+`
+a = table("a"); first(a); a.close()
+show("write", lambda: insert(sqlite3.connect(P("a"), timeout=0.2)))
+a = table("b", isolation_level=None); a.execute("pragma journal_mode=wal").fetchall()
+insert(a); first(a); a.close()
+show("files", lambda: sorted(n for n in os.listdir(D) if n.startswith("b")))
+shutil.copy(P("b"), P("c")); show("copy", lambda: count(sqlite3.connect(P("c"))))
+a = table("d"); first(a); a.__init__(P("d"), timeout=0.2); insert(sqlite3.connect(P("d"), timeout=0.2)); show("again", lambda: count(a))
+`)
+	// A cursor that is alive keeps the database open in CPython until the
+	// program drops it; here it does not, and it cannot be used either.
+	checkSameAsCPython(t, sqliteDroppedPrelude+`
+a = table("a"); c = a.execute("select a from t"); c.fetchone(); a.close()
+show("fetch", c.fetchone); show("close", c.close)
+`)
+}
+
+// TestSQLiteDroppedCursorFinalizerCloses checks that a finalizer that closes
+// the connection, run by the collection that a statement of the connection
+// starts, leaves an exception and not a crash.
+func TestSQLiteDroppedCursorFinalizerCloses(t *testing.T) {
+	out, errOut, status := runOrochi(`
+import sqlite3, tempfile, os
+class Closes:
+    def __init__(self, con): self.con = con
+    def __del__(self): self.con.close()
+calls = [
+    lambda a: a.execute("drop table t"),
+    lambda a: a.executescript("drop table t; select 1"),
+    lambda a: a.create_function("f", 0, lambda: 2),
+    lambda a: a.execute("vacuum"),
+    lambda a: a.executemany("insert into t values (?)", [(1,), (2,)]),
+]
+with tempfile.TemporaryDirectory() as d:
+    for i, call in enumerate(calls):
+        p = os.path.join(d, str(i))
+        a = sqlite3.connect(p, isolation_level=None, timeout=0.1)
+        a.execute("pragma journal_mode=wal").fetchall()
+        a.create_function("f", 0, lambda: 1)
+        a.execute("create table t(a)"); a.execute("insert into t values (1), (2), (3)")
+        b = sqlite3.connect(p, isolation_level=None)
+        a.execute("select a from t").fetchone()
+        b.execute("insert into t values (4)")
+        Closes(a)
+        try: call(a)
+        except sqlite3.ProgrammingError as e: print(i, e)
+        else: print(i, "done")
+`)
+	want := ""
+	for _, n := range []string{"0", "1", "2", "3", "4"} {
+		want += n + " Cannot operate on a closed database.\n"
+	}
+	if status != 0 || errOut != "" || out != want {
+		t.Errorf("status %d, stdout %q, want %q\nstderr: %s", status, out, want, errOut)
+	}
+}

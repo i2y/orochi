@@ -597,6 +597,11 @@ available.
   running before, or a crash, may find the file without its last data until
   the next collection. Use `with` or `close()` where that matters, and where
   the order of `__del__` calls does.
+- **sqlite3 cursors with rows left.** A cursor that the program drops before
+  it has fetched all rows of a query keeps its lock on the database until the
+  next collection. orochi collects when a call of the same program meets the
+  lock, or would read old data in WAL mode; another process can get
+  `database is locked`. Fetch all rows, or call `cursor.close()`.
 - **Cycles with finalizers.** An object that has a finalizer and is part of a
   reference cycle is never freed by Go. Its finalizer runs at exit and its
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns

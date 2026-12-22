@@ -7,6 +7,7 @@ package vm
 
 import (
 	"strings"
+	"weak"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -25,6 +26,8 @@ type sqliteBlob struct {
 
 type sqliteBlobHandle struct {
 	blob uintptr
+	// stmts is that of its connection.
+	stmts *sqliteStmtSet
 }
 
 var sqliteBlobType TypeObject
@@ -442,6 +445,9 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	if !sqliteSettleReads(ts, self) { // orochi: sqlite3dropped.go
+		return NULL
+	}
 	tls := sqliteThreadTLS(ts)
 	zdb := sqliteCString(tls, name)
 	ztable := sqliteCString(tls, table)
@@ -451,14 +457,18 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		wr = 0
 	}
 	out := tls.Alloc(sqlitePtrBytes)
-	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_blob_open(tls, self.db, zdb, ztable, zcol, rowid, wr, out)
-	PyEval_RestoreThread(save)
+	db := self.db
+	rc := sqliteRetry(ts, self, func(tls *libc.TLS) int32 {
+		return sqlite3.Xsqlite3_blob_open(tls, db, zdb, ztable, zcol, rowid, wr, out)
+	})
 	blob := sqliteLoadPtr(out)
 	tls.Free(sqlitePtrBytes)
 	libc.Xfree(tls, zdb)
 	libc.Xfree(tls, ztable)
 	libc.Xfree(tls, zcol)
+	if self.db != db {
+		return NULL
+	}
 	if rc == sqlite3.SQLITE_MISUSE {
 		sqliteSetErrorFromCode(ts, self.state, tls, rc)
 		return NULL
@@ -470,9 +480,11 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	v := PyType_GenericAlloc(ts, self.state.BlobType, 0)
 	obj := sqliteBlobCAST(v)
 	obj.connection = self
-	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob}
+	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, stmts: self.stmts}
 	obj.offset = 0
 	sqliteOnCollect(ts, v, sqliteCloseBlob, obj.sqliteBlobHandle)
+	// orochi: sqlite3dropped.go.
+	self.state.noteHandle(ts, sqliteHandle{obj: weak.Make(v.O), blob: obj.sqliteBlobHandle})
 	weakref := PyWeakref_NewRef(ts, v, NULL)
 	if weakref.IsNULL() || PyList_Append(ts, self.blobs, weakref) < 0 {
 		sqliteCloseBlob(ts, obj.sqliteBlobHandle)

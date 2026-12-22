@@ -81,6 +81,10 @@ type droppedState struct {
 	// closefd=False: the program goes on with the descriptor.
 	sharedFds bool
 
+	// settleLocks releases the locks that dropped cursors of sqlite3 have, if
+	// there was a cursor (sqlite3dropped.go).
+	settleLocks func(ts *ThreadState)
+
 	// wasted is the time that the collections took that found nothing, since
 	// the first one, which was at since.
 	wasted time.Duration
