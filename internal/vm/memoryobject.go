@@ -2610,8 +2610,9 @@ func init_slice(ts *ThreadState, base *Py_buffer, key Value, dim int) int {
 		}
 	}
 	if adjust_buf {
-		// orochi: only for a slice with items (see the top of the file).
-		if slicelength > 0 {
+		// orochi: only for a slice with items (see the top of the file); a
+		// view without items may have any strides.
+		if slicelength > 0 && base.Len > 0 {
 			base.Buf = bufAdd(base.Buf, base.Strides[dim]*start)
 		}
 	}
@@ -3012,11 +3013,30 @@ func struct_unpack_cmp(ts *ThreadState, p, q unsafe.Pointer,
 	if w.IsNULL() {
 		return MV_COMPARE_EX
 	}
+	// orochi: the items of the tuple v are new objects, so in C a NaN there
+	// is not identical to the NaN of w, and not equal. A float is a value
+	// here, and two NaNs with the same bits are identical.
+	if tuple_has_nan(v) {
+		return 0
+	}
 
 	/* MV_COMPARE_EX == -1: exceptions are preserved */
 	ret = richCompareNewItem(ts, v, w)
 
 	return ret
+}
+
+// tuple_has_nan reports whether v is a tuple with a NaN.
+func tuple_has_nan(v Value) bool {
+	if !PyTuple_Check(v) {
+		return false
+	}
+	for _, item := range asTuple(v).ObItem {
+		if PyFloat_CheckExact(item) && math.IsNaN(PyFloat_AS_DOUBLE(item)) {
+			return true
+		}
+	}
+	return false
 }
 
 /* Unpack and compare single items of p and q. If both p and q have the same

@@ -6,7 +6,9 @@ package vm
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -1672,6 +1674,51 @@ func TestMemoryviewSliceMemory(t *testing.T) {
 		if int(got) != c.offset || len(view.Buf) != c.buflen {
 			t.Errorf("m[%d:%d:%d]: offset %d, len(buf) %d; want %d, %d",
 				c.start, c.stop, c.step, got, len(view.Buf), c.offset, c.buflen)
+		}
+	}
+}
+
+// TestMemoryviewSliceEmptyArray slices an array that has a 0 in its shape,
+// whose strides no exporter needs to check: the slice does not move its
+// start out of the memory.
+func TestMemoryviewSliceEmptyArray(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	data := []byte("abcdefgh")
+	m := mustOK(t, ts, PyMemoryView_FromBuffer(ts, &Py_buffer{
+		Buf: data, Len: 0, Itemsize: 1, Readonly: 1, Ndim: 2, Format: "B",
+		Shape: []int{5, 0}, Strides: []int{1 << 40, 1},
+	}))
+	key := PySlice_New(PyLong_FromLong(2), Py_None, Py_None)
+	s := mustOK(t, ts, PyObject_GetItem(ts, m, key))
+	view := &_PyMemoryView_CAST(s).view
+	if bufStart(view) != unsafe.Pointer(&data[0]) || view.Shape[0] != 3 || view.Len != 0 {
+		t.Errorf("m[2:] has shape %v, len %d and another start", view.Shape, view.Len)
+	}
+}
+
+// TestMemoryviewCompareNaN compares views whose items are tuples: a NaN in
+// a tuple is not equal to the same NaN in another view of the memory, as in
+// C, where the struct module makes new floats.
+func TestMemoryviewCompareNaN(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, c := range []struct {
+		x, y float64
+		want Value
+	}{
+		{1.5, 2.5, Py_True},
+		{1.5, math.NaN(), Py_False},
+		{math.NaN(), 2.5, Py_False},
+	} {
+		data := binary.NativeEndian.AppendUint64(nil, math.Float64bits(c.x))
+		data = binary.NativeEndian.AppendUint64(data, math.Float64bits(c.y))
+		view := func() Value {
+			return mustOK(t, ts, PyMemoryView_FromBuffer(ts, &Py_buffer{
+				Buf: data, Len: 16, Itemsize: 16, Readonly: 1, Ndim: 1, Format: "dd",
+				Shape: []int{1}, Strides: []int{16},
+			}))
+		}
+		if got := mustOK(t, ts, PyObject_RichCompare(ts, view(), view(), Py_EQ)); !Is(got, c.want) {
+			t.Errorf("views of (%v, %v) compare equal: %v", c.x, c.y, Is(got, Py_True))
 		}
 	}
 }
