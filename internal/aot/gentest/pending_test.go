@@ -192,7 +192,9 @@ run('grow', 'grow', 'i += 1', act, lambda: pending.grow(list(range(10**5))))
 // the signals of _aotprobe.ticker runs at the call of abs after it and at
 // the back edge, never on the line of len. The handler also collects, and
 // the frame sweep that follows drops the cache of the CALL_LEN: compiled
-// code refills it, as the interpreter does, and does not stop.
+// code refills it, as the interpreter does, and does not stop. The first
+// handlers return with the next signal pending, so that the first check after
+// them shows itself.
 func TestPendingLen(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no SIGWINCH on Windows")
@@ -215,9 +217,14 @@ def handler(sig, frame):
     if collects < 20:
         collects += 1
         gc.collect()
+        big * big  # takes longer than a tick, and no check follows it
 
+big = 1 << 1_000_000
 xs = [1, 2, 3]
-# The first run of the call of len, a generic CALL, ends with the check.
+# The first run of the call of len in the interpreter, a generic CALL, ends
+# with the check. Compiled code leaves a tuple to the interpreter, which goes on
+# after frameless code that stops at a back edge because a signal is pending.
+pending.lens((1, 2, 3))
 pending.lens(xs)
 signal.signal(signal.SIGWINCH, handler)
 _aotprobe.ticker(True)
