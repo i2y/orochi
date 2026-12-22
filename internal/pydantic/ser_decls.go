@@ -171,7 +171,7 @@ type serMap struct {
 // newSerMap begins a dict or an object of about n entries.
 func newSerMap(w *jsonWriter, n int) serMap {
 	if w == nil {
-		return serMap{dict: vm.X_PyDict_NewPresized(n)}
+		return serMap{dict: vm.PyDict_NewPresized(n, true)}
 	}
 	return serMap{w: w, state: w.beginObject(-1)}
 }

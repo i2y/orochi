@@ -166,7 +166,7 @@ func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validation
 	if a.hasKwargs {
 		size = a.kwargsLen(ts)
 	}
-	r := callResult{kwargs: vm.X_PyDict_NewPresized(size)}
+	r := callResult{kwargs: vm.PyDict_NewPresized(size, true)}
 	r.used.init(&c.keys)
 	given := a.argsLen()
 	if c.varArgs == nil {

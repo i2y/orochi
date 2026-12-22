@@ -277,7 +277,7 @@ func (s *mappingSerializer) serialize(ts *TS, value Value, w *jsonWriter, st *se
 	}
 	out := serMap{w: w}
 	if w == nil {
-		out.dict = vm.X_PyDict_NewPresized(length)
+		out.dict = vm.PyDict_NewPresized(length, true)
 	} else {
 		out.state = w.beginObject(length)
 	}
