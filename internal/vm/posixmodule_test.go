@@ -87,24 +87,49 @@ def show(label, f, *args, **kw):
 // posixKnownMissing are the names of CPython's posix module on darwin and
 // linux that orochi leaves out (see the top of posixmodule.go).
 var posixKnownMissing = []string{
-	"chflags", "chroot", "confstr", "confstr_names", "copy_file_range",
-	"eventfd", "eventfd_read", "eventfd_write", "fchflags", "fdatasync",
-	"fexecve", "fork", "forkpty", "fpathconf", "fstatvfs", "getrandom",
-	"getxattr", "lchflags", "listxattr", "lockf", "major", "makedev",
-	"memfd_create", "minor", "mkfifo", "mknod", "pathconf", "pathconf_names",
-	"posix_fadvise", "posix_fallocate", "preadv", "pwrite", "pwritev", "readv",
-	"removexattr", "sendfile", "setxattr", "splice", "statvfs", "sync",
-	"timerfd_create", "timerfd_gettime", "timerfd_gettime_ns",
-	"timerfd_settime", "timerfd_settime_ns", "writev",
+	"chflags",
+	"chroot",
+	"confstr",
+	"confstr_names",
+	"copy_file_range",
+	"eventfd",
+	"eventfd_read",
+	"eventfd_write",
+	"fdatasync",
+	"fpathconf",
+	"fstatvfs",
+	"getrandom",
+	"getxattr",
+	"lchflags",
+	"listxattr",
+	"lockf",
+	"memfd_create",
+	"pathconf",
+	"pathconf_names",
+	"posix_fadvise",
+	"posix_fallocate",
+	"preadv",
+	"pwrite",
+	"pwritev",
+	"readv",
+	"removexattr",
+	"sendfile",
+	"setxattr",
+	"splice",
+	"statvfs",
+	"sync",
+	"timerfd_create",
+	"timerfd_gettime",
+	"timerfd_gettime_ns",
+	"timerfd_settime",
+	"timerfd_settime_ns",
+	"writev",
+	"fork", "forkpty",
 }
 
 // posixKnownMissingFunctions are the HAVE_* names of CPython's
 // _have_functions that orochi's leaves out.
-var posixKnownMissingFunctions = []string{
-	"HAVE_EVENTFD", "HAVE_FPATHCONF", "HAVE_FSTATVFS",
-	"HAVE_LCHFLAGS", "HAVE_MEMFD_CREATE", "HAVE_MKFIFOAT", "HAVE_MKNODAT",
-	"HAVE_TIMERFD_CREATE",
-}
+var posixKnownMissingFunctions = []string{}
 
 // posixKnownExtra are the names of orochi's posix module that CPython's lacks:
 // the spawn functions, which CPython's os.py makes from os.fork (see the top

@@ -13,6 +13,16 @@ TEXT posix_lchmod_trampoline<>(SB),NOSPLIT,$0-0
 GLOBL	·posix_lchmod_trampoline_addr(SB), RODATA, $8
 DATA	·posix_lchmod_trampoline_addr(SB)/8, $posix_lchmod_trampoline<>(SB)
 
+TEXT posix_mkfifoat_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_mkfifoat(SB)
+GLOBL	·posix_mkfifoat_trampoline_addr(SB), RODATA, $8
+DATA	·posix_mkfifoat_trampoline_addr(SB)/8, $posix_mkfifoat_trampoline<>(SB)
+
+TEXT posix_mknodat_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_mknodat(SB)
+GLOBL	·posix_mknodat_trampoline_addr(SB), RODATA, $8
+DATA	·posix_mknodat_trampoline_addr(SB)/8, $posix_mknodat_trampoline<>(SB)
+
 TEXT posix_futimens_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc_futimens(SB)
 GLOBL	·posix_futimens_trampoline_addr(SB), RODATA, $8
@@ -43,11 +53,6 @@ TEXT posix_getloadavg_trampoline<>(SB),NOSPLIT,$0-0
 GLOBL	·posix_getloadavg_trampoline_addr(SB), RODATA, $8
 DATA	·posix_getloadavg_trampoline_addr(SB)/8, $posix_getloadavg_trampoline<>(SB)
 
-TEXT posix_sysconf_trampoline<>(SB),NOSPLIT,$0-0
-	JMP	posix_libc_sysconf(SB)
-GLOBL	·posix_sysconf_trampoline_addr(SB), RODATA, $8
-DATA	·posix_sysconf_trampoline_addr(SB)/8, $posix_sysconf_trampoline<>(SB)
-
 TEXT posix_getentropy_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc_getentropy(SB)
 GLOBL	·posix_getentropy_trampoline_addr(SB), RODATA, $8
@@ -72,3 +77,8 @@ TEXT posix_fcopyfile_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc_fcopyfile(SB)
 GLOBL	·posix_fcopyfile_trampoline_addr(SB), RODATA, $8
 DATA	·posix_fcopyfile_trampoline_addr(SB)/8, $posix_fcopyfile_trampoline<>(SB)
+
+TEXT posix_sysconf_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_sysconf(SB)
+GLOBL	·posix_sysconf_trampoline_addr(SB), RODATA, $8
+DATA	·posix_sysconf_trampoline_addr(SB)/8, $posix_sysconf_trampoline<>(SB)

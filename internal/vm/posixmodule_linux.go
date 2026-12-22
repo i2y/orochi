@@ -80,9 +80,44 @@ func st_birthtimespec(st *STRUCT_STAT) unix.Timespec { return unix.Timespec{} }
 // dev_t is <sys/types.h>'s dev_t.
 type dev_t = uint64
 
-// _PyLong_FromDev returns the int of the device number dev (linux has no
-// NODEV).
+// NODEV is <sys/param.h>'s NODEV (have_NODEV: it is defined).
+const NODEV = ^dev_t(0)
+const have_NODEV = true
+
+// dev_major, dev_minor and dev_makedev are major, minor and makedev of
+// <sys/sysmacros.h> (HAVE_DEVICE_MACROS, makedev(3)).
+func dev_major(dev dev_t) uint32           { return unix.Major(dev) }
+func dev_minor(dev dev_t) uint32           { return unix.Minor(dev) }
+func dev_makedev(major, minor dev_t) dev_t { return unix.Mkdev(uint32(major), uint32(minor)) }
+
+// posix_mknod is the C library's mknod: 0, or -1 with ts.errno set. The
+// device number of the system call has 32 bits: a bigger one is an invalid
+// argument.
+func posix_mknod(ts *ThreadState, path string, mode uint32, dev dev_t) int {
+	return posix_mknodat(ts, unix.AT_FDCWD, path, mode, dev)
+}
+
+// posix_mkfifoat is the C library's mkfifoat: 0, or -1 with ts.errno set.
+func posix_mkfifoat(ts *ThreadState, dirfd int, path string, mode uint32) int {
+	return posix_result(ts, unix.Mkfifoat(dirfd, path, mode))
+}
+
+// posix_mknodat is the C library's mknodat: 0, or -1 with ts.errno set
+// (see posix_mknod).
+func posix_mknodat(ts *ThreadState, dirfd int, path string, mode uint32, dev dev_t) int {
+	if dev>>32 != 0 {
+		ts.errno = int(unix.EINVAL)
+		return -1
+	}
+	return posix_result(ts, unix.Mknodat(dirfd, path, mode, int(dev)))
+}
+
+// _PyLong_FromDev returns the int of the device number dev.
 func _PyLong_FromDev(dev dev_t) Value {
+	// NODEV
+	if dev == NODEV {
+		return PyLong_FromLongLong(int64(dev))
+	}
 	return PyLong_FromUnsignedLongLong(uint64(dev))
 }
 
@@ -890,10 +925,7 @@ var all_ins_constants = []posix_int_constant{
 }
 
 // have_functions are the HAVE_* names of linux that _have_functions
-// lists. orochi: CPython also lists HAVE_EVENTFD, HAVE_TIMERFD_CREATE,
-// HAVE_FPATHCONF, HAVE_FSTATVFS, HAVE_MEMFD_CREATE,
-// HAVE_MKFIFOAT and HAVE_MKNODAT, whose functions are left
-// out (see the header). HAVE_FUTIMES, HAVE_FUTIMESAT and HAVE_LUTIMES
+// lists. HAVE_FUTIMES, HAVE_FUTIMESAT and HAVE_LUTIMES
 // stand for os.utime with a file descriptor, with dir_fd and with
 // follow_symlinks=False, which futimens and utimensat provide.
 var have_functions = []have_function{
@@ -915,6 +947,8 @@ var have_functions = []have_function{
 	{"HAVE_LSTAT"},
 	{"HAVE_LUTIMES"},
 	{"HAVE_MKDIRAT"},
+	{"HAVE_MKFIFOAT"},
+	{"HAVE_MKNODAT"},
 	{"HAVE_OPENAT"},
 	{"HAVE_READLINKAT"},
 	{"HAVE_RENAMEAT"},

@@ -223,6 +223,13 @@ t('link', os.link, RW + '/c.txt', RW + '/c2.txt')
 t('link from ro', os.link, RO + '/a.txt', RW + '/a2.txt')
 t('link to ro', os.link, RW + '/c.txt', RO + '/c.txt')
 t('symlink', os.symlink, 'c.txt', RW + '/l')
+t('mkfifo', os.mkfifo, RW + '/ff')
+t('mknod', os.mknod, RW + '/nn')
+t('mkfifo ro', os.mkfifo, RO + '/ff')
+t('mkfifo dir_fd', os.mkfifo, 'ff', dir_fd=os.open(RO, os.O_RDONLY))
+t('mknod dir_fd', os.mknod, 'nn', dir_fd=os.open(RO, os.O_RDONLY))
+t('makedev', lambda: os.major(os.makedev(3, 4)))
+t('fifo made', os.path.exists, RW + '/ff')
 t('chmod', os.chmod, RW + '/c.txt', 0o600)
 t('chmod ro', os.chmod, RO + '/a.txt', 0o600)
 t('lchmod-like', os.chmod, RW + '/abs-ro', 0o600, follow_symlinks=False)
@@ -323,6 +330,13 @@ t('dump_tracelets out', sys._dump_tracelets, OUT + '/t')
 		link from ro: `+acc+`
 		link to ro: `+acc+`
 		symlink: `+perm+`
+		mkfifo: `+perm+`
+		mknod: `+perm+`
+		mkfifo ro: `+perm+`
+		mkfifo dir_fd: NotImplementedError
+		mknod dir_fd: NotImplementedError
+		makedev: ok 3
+		fifo made: ok False
 		chmod: ok None
 		chmod ro: `+acc+`
 		lchmod-like: `+lchmodResult(acc)+`

@@ -7086,7 +7086,8 @@ func os_openpty(ts *ThreadState, module Value) Value {
 var OS_OPENPTY_METHODDEF = PyMethodDef{MlName: "openpty", MlMeth: methNoargs(os_openpty), MlFlags: METH_NOARGS, MlDoc: os_openpty__doc__}
 
 // posix_methods are the functions of the module, in C's order (the ones
-// left out are listed in the header).
+// left out are listed in the header). The definition of a function that
+// only the other platform has is empty.
 var posix_methods = posix_methods_of(
 	OS_STAT_METHODDEF,
 	ifdef(HAVE_STATX, OS_STATX_METHODDEF),
@@ -7131,6 +7132,9 @@ var posix_methods = posix_methods_of(
 	OS_GETUID_METHODDEF,
 	ifdef(HAVE_GETLOGIN, OS_GETLOGIN_METHODDEF),
 	OS_KILL_METHODDEF,
+	OS_SETREUID_METHODDEF,
+	OS_SETREGID_METHODDEF,
+	OS_SETGROUPS_METHODDEF,
 	OS_WAIT_METHODDEF,
 	OS_WAIT3_METHODDEF,
 	OS_WAIT4_METHODDEF,
@@ -7151,6 +7155,11 @@ var posix_methods = posix_methods_of(
 	OS_ISATTY_METHODDEF,
 	OS_PIPE_METHODDEF,
 	ifdef(HAVE_PIPE2, OS_PIPE2_METHODDEF),
+	OS_MKFIFO_METHODDEF,
+	OS_MKNOD_METHODDEF,
+	OS_MAJOR_METHODDEF,
+	OS_MINOR_METHODDEF,
+	OS_MAKEDEV_METHODDEF,
 	OS_FTRUNCATE_METHODDEF,
 	OS_TRUNCATE_METHODDEF,
 	OS_PUTENV_METHODDEF,
@@ -7167,9 +7176,6 @@ var posix_methods = posix_methods_of(
 	OS_WEXITSTATUS_METHODDEF,
 	OS_WTERMSIG_METHODDEF,
 	OS_WSTOPSIG_METHODDEF,
-	OS_SETREUID_METHODDEF,
-	OS_SETREGID_METHODDEF,
-	OS_SETGROUPS_METHODDEF,
 	OS_SYSCONF_METHODDEF,
 	OS__PATH_SPLITROOT_EX_METHODDEF,
 	OS__PATH_NORMPATH_METHODDEF,

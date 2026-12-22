@@ -116,13 +116,12 @@ _ctypes _curses _curses_panel readline
 // surfaceNotYetPosix are the names of posix that orochi does not have yet.
 // Remove a name from the list when it is there.
 var surfaceNotYetPosix = strings.Fields(`
-abort chflags chroot confstr confstr_names ctermid fork forkpty fpathconf
-fstatvfs getgrouplist getpgid getpgrp getpriority getsid grantpt initgroups
-killpg lchflags lockf login_tty major makedev minor mkfifo mknod nice
-pathconf pathconf_names posix_openpt posix_spawn posix_spawnp preadv ptsname
-pwrite pwritev readv sched_get_priority_max sched_get_priority_min
-sched_yield sendfile setegid seteuid setgid setpgid setpgrp setpriority
-setsid setuid statvfs sync tcgetpgrp tcsetpgrp ttyname unlockpt writev
+chflags chroot confstr confstr_names copy_file_range eventfd eventfd_read
+eventfd_write fdatasync fork forkpty fpathconf fstatvfs getrandom getxattr
+lchflags listxattr lockf memfd_create pathconf pathconf_names posix_fadvise
+posix_fallocate preadv pwrite pwritev readv removexattr sendfile setxattr
+splice statvfs sync timerfd_create timerfd_gettime timerfd_gettime_ns
+timerfd_settime timerfd_settime_ns writev
 `)
 
 // surfaceModuleItems returns the items for all names of a module that only

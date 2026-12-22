@@ -153,6 +153,8 @@ var sandboxClassTable = map[string]sbEntry{
 	"posix.kill":      {class: sbProcess, call: "posix.kill(posix.getpid(), 0)"},
 	"posix.lchmod":    {class: sbPathWrite, call: "posix.lchmod(OUT + '/secret', 0o644)"},
 	"posix.lchown":    {class: sbPathWrite, call: "posix.lchown(OUT + '/secret', -1, -1)"},
+	"posix.mkfifo":    {class: sbProcess, call: "posix.mkfifo(RW + '/ff')"},
+	"posix.mknod":     {class: sbProcess, call: "posix.mknod(RW + '/nn')"},
 	"posix.link":      {class: sbPathWrite, call: "posix.link(RO + '/a.txt', RW + '/l')"},
 	"posix.listdir":   {class: sbPathRead, call: "posix.listdir(OUT)", fd: "posix.listdir(HOST)"},
 	"posix.lstat":     {class: sbPathRead, call: "posix.lstat(OUT + '/secret')"},
@@ -602,12 +604,16 @@ def ENTRY(name):
 // another platform, or only the orochi command, has.
 func sandboxOtherPlatform(key string) bool {
 	switch key {
-	case "posix.lchmod", "posix._fcopyfile", "select.kqueue", "select.kqueue.fromfd",
+	case "posix.lchmod", "posix._fcopyfile", "posix.chflags", "posix.lchflags", "select.kqueue", "select.kqueue.fromfd",
 		"select.kqueue.control", "_dbm.open": // darwin
 		return true
 	case "resource.prlimit", "_signal.pidfd_send_signal", "select.epoll", "select.epoll.fromfd",
 		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister",
-		"posix.statx", "posix._clearenv", "posix.setresuid", "posix.setresgid",
+		"posix.statx", "posix._clearenv", "posix.copy_file_range", "posix.splice", "posix.fdatasync",
+		"posix.posix_fadvise", "posix.posix_fallocate", "posix.eventfd_read", "posix.eventfd_write",
+		"posix.timerfd_settime", "posix.timerfd_settime_ns", "posix.timerfd_gettime",
+		"posix.timerfd_gettime_ns", "posix.getxattr", "posix.setxattr", "posix.removexattr",
+		"posix.listxattr", "posix.setresuid", "posix.setresgid",
 		"posix.sched_setscheduler", "posix.sched_setparam", "posix.sched_setaffinity",
 		"posix.setns", "posix.unshare", "posix.pidfd_open": // linux
 		return true
