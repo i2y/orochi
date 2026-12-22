@@ -566,6 +566,10 @@ type sslEngine struct {
 	pumpMu  sync.Mutex
 	pumpBuf []byte
 	pumpFed int
+	// inputWaiters counts the threads that wait in waitForSocketOp for the
+	// engine to want input, or for pumpMu: the thread that unlocks pumpMu
+	// wakes one of them (unlockPump).
+	inputWaiters atomic.Int32
 
 	// noProtocols is set when the context enabled no protocol version,
 	// noGroups when a client's groups give it none that it can offer.
@@ -828,6 +832,15 @@ func (e *sslEngine) failedCallError(ts *ThreadState, state *sslmoduleState, line
 		fillAndSetSSLError(ts, state, state.PySSLEOFError, 8, "EOF occurred in violation of protocol", "", "", -1, "", line)
 	}
 	return true
+}
+
+// unlockPump unlocks pumpMu and wakes a thread that waits, which reads the
+// socket next, or waits for it with the timeout of its own.
+func (e *sslEngine) unlockPump() {
+	e.pumpMu.Unlock()
+	if e.inputWaiters.Load() != 0 {
+		e.signalInputWait()
+	}
 }
 
 func (e *sslEngine) signalInputWait() {
