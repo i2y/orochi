@@ -432,6 +432,8 @@ var sighub struct {
 	saved      [Py_NSIG]sigaction_t
 	savedOK    [Py_NSIG]bool
 
+	alarm sighub_alarm
+
 	// unwatchProf ends the watch of SIGPROF (sighub_watch_sigprof), when
 	// there is one.
 	unwatchProf func()
@@ -947,6 +949,9 @@ type sighub_acting struct {
 // wakes the waits for it (_PyOS_Kill). The caller holds sighub.mu.
 func sighub_received(sig int) {
 	sighub.received[sig]++
+	if sig == int(unix.SIGALRM) {
+		sighub.alarm.had = time.Now()
+	}
 	if sighub.receivedEvent != nil {
 		close(sighub.receivedEvent)
 		sighub.receivedEvent = nil
@@ -1312,16 +1317,11 @@ func _PyOS_Kill(pid int, sig int) error {
 // signal goes to the Go function that took its action.
 func sighub_kill(sig int, self bool, send func() error) error {
 	self = self && sig > 0 && sig < Py_NSIG
-	// The hub catches sig, by the mutex.
-	caught := func() bool {
-		return sighub.chans[sig] != nil && !sighub.systemIgnored[sig] ||
-			sig == int(unix.SIGPROF) && sighub.unwatchProf != nil
-	}
 	wait := false
 	var n uint64
 	if self {
 		sighub.mu.Lock()
-		wait = caught()
+		wait = sighub_caught(sig)
 		n = sighub.received[sig]
 		sighub.mu.Unlock()
 	}
@@ -1347,27 +1347,90 @@ func sighub_kill(sig int, self bool, send func() error) error {
 	}
 	// The signal comes, however busy the machine is, unless another thread
 	// changes its action meanwhile.
-	deadline := time.Now().Add(30 * time.Second)
+	sighub_wait(sig, n, 30*time.Second)
+	return nil
+}
+
+// sighub_caught reports whether the hub catches sig. The caller holds
+// sighub.mu.
+func sighub_caught(sig int) bool {
+	return sighub.chans[sig] != nil && !sighub.systemIgnored[sig] ||
+		sig == int(unix.SIGPROF) && sighub.unwatchProf != nil
+}
+
+// sighub_wait waits until the hub has received sig, which it had received n
+// times, for at most limit, or until it no longer catches sig.
+func sighub_wait(sig int, n uint64, limit time.Duration) {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
 	for {
 		sighub.mu.Lock()
-		if sighub.received[sig] != n || !caught() {
+		if sighub.received[sig] != n || !sighub_caught(sig) {
 			sighub.mu.Unlock()
-			return nil
+			return
 		}
 		if sighub.receivedEvent == nil {
 			sighub.receivedEvent = make(chan struct{})
 		}
 		ch := sighub.receivedEvent
 		sighub.mu.Unlock()
-		d := time.Until(deadline)
-		if d <= 0 {
-			return nil
-		}
-		t := time.NewTimer(d)
 		select {
 		case <-ch:
-		case <-t.C:
+		case <-timer.C:
+			return
 		}
-		t.Stop()
 	}
+}
+
+// sighub_alarm is the timer of SIGALRM (setitimer with ITIMER_REAL, alarm)
+// as orochi set it last, when that was, and when the hub last received the
+// signal. sighub.mu guards it.
+type sighub_alarm struct {
+	timer itimerval
+	set   time.Time
+	had   time.Time
+}
+
+// late reports whether the timer has sent a signal that the hub has not
+// received yet, by left, what the timer had left in a call at the time now.
+func (a *sighub_alarm) late(now time.Time, left *itimerval) bool {
+	duration := func(tv timeval) time.Duration {
+		return time.Duration(tv.tv_sec)*time.Second + time.Duration(tv.tv_usec)*time.Microsecond
+	}
+	value, interval := duration(a.timer.it_value), duration(a.timer.it_interval)
+	// The latest time at which it sent one: the first, or one interval
+	// before the next.
+	sent := a.set.Add(value)
+	if value == 0 || now.Before(sent) || interval == 0 && duration(left.it_value) != 0 {
+		return false
+	}
+	if last := now.Add(duration(left.it_value) - interval); interval != 0 && last.After(sent) {
+		sent = last
+	}
+	return a.had.Before(sent)
+}
+
+// sighub_set_alarm makes the call set, which sets the timer of SIGALRM to
+// timer, stores what it had left in left and returns 0 when it did. In C a
+// signal that the timer sent before the call has run its handler when the
+// call returns, so that a program that stops the timer may give SIGALRM its
+// default action next. Go's runtime can take some milliseconds to hand the
+// hub the signal: when one is on its way, sighub_set_alarm waits for it.
+func sighub_set_alarm(ts *ThreadState, timer itimerval, left *itimerval, set func() int) int {
+	const sig = int(unix.SIGALRM)
+	now := time.Now()
+	if r := set(); r != 0 {
+		return r
+	}
+	sighub.mu.Lock()
+	wait := sighub_caught(sig) && sighub.alarm.late(now, left)
+	n := sighub.received[sig]
+	sighub.alarm.timer, sighub.alarm.set = timer, now
+	sighub.mu.Unlock()
+	if wait {
+		save := PyEval_SaveThread(ts)
+		sighub_wait(sig, n, 200*time.Millisecond)
+		PyEval_RestoreThread(save)
+	}
+	return 0
 }
