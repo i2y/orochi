@@ -264,6 +264,38 @@ next:
 	return mp.value()
 }
 
+// dictFromAttributes returns a new dict of the attributes keys, which are all
+// different, with their values. It returns nil for no attributes, or when a key
+// is no exact str or has no value.
+func dictFromAttributes(keys []*StrObject, values []Value) *DictObject {
+	if len(keys) == 0 || len(keys) > SHARED_KEYS_MAX_SIZE {
+		return nil
+	}
+	values = values[:len(keys)]
+	for i, key := range keys {
+		if key.ObType != &PyUnicode_Type || values[i].IsNULL() {
+			return nil
+		}
+	}
+	dk := new_keys_object(estimate_log2_keysize(len(keys)), true)
+	indices, ents := dk.dkIndices8, dk.dkEntries[:len(keys)]
+	mask := uint(len(indices) - 1)
+	for n, key := range keys {
+		hash := unicodeHash(key)
+		perturb := uint(hash)
+		i := uint(hash) & mask
+		for indices[i] >= 0 {
+			perturb >>= PERTURB_SHIFT
+			i = mask & (i*5 + perturb + 1)
+		}
+		indices[i] = int8(n)
+		ents[n].meKey, ents[n].meValue = key.value(), values[n]
+	}
+	dk.dkUsable -= len(keys)
+	dk.dkNentries = len(keys)
+	return &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: len(keys)}
+}
+
 // setAddFast adds key to so, as set_add_entry_takeref does, for an int held
 // in a value or an exact str, when the table needs no resize and no key needs
 // a rich comparison. It reports whether it did. orochi: set_add_entry_takeref

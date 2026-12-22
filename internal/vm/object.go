@@ -612,6 +612,9 @@ func _PyObjectDict_SetItem(ts *ThreadState, tp *TypeObject, obj Value, dictptr *
 		// Deletion can remove a shape-stored attribute. Materialize first,
 		// which also preserves the insertion order of the remaining entries.
 		if dict == nil {
+			if shapeDeleteLast(obj, key) {
+				return 0
+			}
 			dict = materializeInstanceDict(ts, obj, dictptr)
 			if dict == nil {
 				if PyErr_Occurred(ts) != nil {

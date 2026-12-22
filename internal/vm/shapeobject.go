@@ -4,8 +4,8 @@
 // reach it, and its transitions are the shapes that add one more name. An
 // instance holds the values in slot order. Asking for __dict__ as a mapping
 // materializes an ordinary dict and ends shape storage for that instance;
-// deletion does the same, which keeps the semantics of dict order without a
-// deletion-transition machinery.
+// so does deletion, but for the attribute added last (shapeDeleteLast), which
+// keeps the semantics of dict order without a deletion-transition machinery.
 //
 // orochi: this is the functional counterpart of CPython's inline
 // values and key-sharing dictionaries, not a translation of their memory
@@ -136,7 +136,7 @@ func shapeLookup(ext *instExt, key *StrObject) (Value, bool) {
 // false when obj is not in shape storage, or when key would be the
 // instance's attribute past SHARED_KEYS_MAX_SIZE or need a shape past the
 // limits of its type; deletion (value NULL) is
-// left to the dict path after materialization.
+// left to shapeDeleteLast and the dict path after materialization.
 func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 	if value.IsNULL() {
 		return false
@@ -189,6 +189,24 @@ func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 		from.transitions = append(from.transitions, shapeTransition{key: key, next: next})
 	}
 	appendShapeValue(ext, next, value)
+	return true
+}
+
+// shapeDeleteLast deletes the attribute key of obj from shape storage when it
+// is the one added last: obj then has the shape from before. It returns false,
+// with nothing changed, when it is another one or obj has none of that name.
+func shapeDeleteLast(obj Value, key *StrObject) bool {
+	ext, ok := instanceShapeStorage(obj)
+	if !ok {
+		return false
+	}
+	s := ext.shape
+	if s.parent == nil || s.index != len(ext.shapeValues)-1 || !shapeKeyEq(s.key, key) {
+		return false
+	}
+	ext.shapeValues[s.index] = NULL
+	ext.shapeValues = ext.shapeValues[:s.index]
+	ext.shape = s.parent
 	return true
 }
 
@@ -265,24 +283,25 @@ func materializeInstanceDict(ts *ThreadState, obj Value, dictptr **DictObject) *
 	if d := *dictptr; d != nil {
 		return d
 	}
-	d := newDict()
+	var d *DictObject
 	if ext, ok := instanceShapeStorage(obj); ok {
-		count := ext.shape.count
-		if count > 0 {
-			keys := make([]*StrObject, count)
-			for s := ext.shape; s != nil && s.parent != nil; s = s.parent {
-				keys[s.index] = s.key
-			}
+		var names [SHARED_KEYS_MAX_SIZE]*StrObject
+		keys := names[:ext.shape.count]
+		for s := ext.shape; s != nil && s.parent != nil; s = s.parent {
+			keys[s.index] = s.key
+		}
+		keys = keys[:min(len(keys), len(ext.shapeValues))]
+		if d = dictFromAttributes(keys, ext.shapeValues); d == nil {
+			d = newDict()
 			for i, key := range keys {
-				if i >= len(ext.shapeValues) {
-					break
-				}
 				if PyDict_SetItem(ts, d.value(), key.value(), ext.shapeValues[i]) < 0 {
 					return nil
 				}
 			}
 		}
 		dropShapeStorage(obj)
+	} else {
+		d = newDict()
 	}
 	*dictptr = d
 	return d
