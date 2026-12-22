@@ -42,11 +42,14 @@ func py_tolower(c int) int {
 }
 
 func TOK_GET_MODE(tok *State) *Mode {
-	return &tok.TokModeStack[tok.TokModeStackIndex]
+	return tok.TokModeStack[tok.TokModeStackIndex]
 }
 func TOK_NEXT_MODE(tok *State) *Mode {
 	tok.TokModeStackIndex++
-	return &tok.TokModeStack[tok.TokModeStackIndex]
+	if tok.TokModeStackIndex == len(tok.TokModeStack) {
+		tok.TokModeStack = append(tok.TokModeStack, &Mode{})
+	}
+	return tok.TokModeStack[tok.TokModeStackIndex]
 }
 
 func FTSTRING_MIDDLE(tokMode *Mode) int {
@@ -956,8 +959,8 @@ nextline:
 				}
 				tok.Pendin++
 				tok.Indent++
-				tok.Indstack[tok.Indent] = col
-				tok.Altindstack[tok.Indent] = altcol
+				setStack(&tok.Indstack, tok.Indent, col)
+				setStack(&tok.Altindstack, tok.Indent, altcol)
 			} else /* col < tok->indstack[tok->indent] */ {
 				/* Dedent -- any number, must be consistent */
 				for tok.Indent > 0 && col < tok.Indstack[tok.Indent] {
@@ -1329,9 +1332,9 @@ func tok_scan_punctuation(tok *State, currentTok *Mode, token *Token, c int, mak
 		if tok.Level >= MAXLEVEL {
 			return makeToken(_PyTokenizer_syntaxerror(tok, "too many nested parentheses"))
 		}
-		tok.Parenstack[tok.Level] = byte(c)
-		tok.Parenlinenostack[tok.Level] = tok.Lineno
-		tok.Parencolstack[tok.Level] = tok.Start - tok.LineStart
+		setStack(&tok.Parenstack, tok.Level, byte(c))
+		setStack(&tok.Parenlinenostack, tok.Level, tok.Lineno)
+		setStack(&tok.Parencolstack, tok.Level, tok.Start-tok.LineStart)
 		tok.Level++
 		if INSIDE_FSTRING(tok) {
 			currentTok.CurlyBracketDepth++

@@ -8,7 +8,7 @@ Traverse and remember all f-string buffers, in order to be able to restore
 */
 func _PyLexer_remember_fstring_buffers(tok *State) {
 	for index := tok.TokModeStackIndex; index >= 0; index-- {
-		mode := &tok.TokModeStack[index]
+		mode := tok.TokModeStack[index]
 		if mode.Start == -1 {
 			mode.StartOffset = -1
 		} else {
@@ -30,7 +30,7 @@ func _PyLexer_remember_fstring_buffers(tok *State) {
 /* Traverse and restore all f-string buffers after reallocating tok->buf */
 func _PyLexer_restore_fstring_buffers(tok *State) {
 	for index := tok.TokModeStackIndex; index >= 0; index-- {
-		mode := &tok.TokModeStack[index]
+		mode := tok.TokModeStack[index]
 		if mode.StartOffset < 0 {
 			mode.Start = -1
 		} else {

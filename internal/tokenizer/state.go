@@ -113,7 +113,7 @@ type State struct {
 	FP           io.Reader
 	Tabsize      int
 	Indent       int
-	Indstack     [MAXINDENT]int
+	Indstack     []int // orochi: these stacks grow (setStack), since C does not clear its arrays
 	Atbol        int
 	Pendin       int
 	Prompt       *string   // nil for C's NULL
@@ -138,16 +138,16 @@ type State struct {
 	ColOffset         int
 	Level             int
 
-	Parenstack       [MAXLEVEL]byte
-	Parenlinenostack [MAXLEVEL]int
-	Parencolstack    [MAXLEVEL]int
+	Parenstack       []byte
+	Parenlinenostack []int
+	Parencolstack    []int
 	Filename         string
 	// FilenameSet tells that Filename is set, as C's tok->filename is not
 	// NULL. A syntax error raised before it is set has None for its filename.
 	FilenameSet bool
 	Module      any
 
-	Altindstack [MAXINDENT]int
+	Altindstack []int
 
 	DecodingState  int
 	DecodingErred  int
@@ -171,7 +171,7 @@ type State struct {
 	ReportWarnings int
 	BarryAsBdfl    int
 
-	TokModeStack      [MAXFSTRINGLEVEL]Mode
+	TokModeStack      []*Mode // orochi: pointers, which stay good when the stack grows
 	TokModeStackIndex int
 	TokExtraTokens    int
 	CommentNewline    int
@@ -194,6 +194,15 @@ type State struct {
 /* Never change this */
 const TABSIZE = 8
 
+// setStack sets the item i of a stack, which has at least i items.
+func setStack[T any](stack *[]T, i int, v T) {
+	if i == len(*stack) {
+		*stack = append(*stack, v)
+	} else {
+		(*stack)[i] = v
+	}
+}
+
 /* Create and initialize a new tok_state structure */
 func _PyTokenizer_tok_new() *State {
 	tok := &State{}
@@ -211,7 +220,7 @@ func _PyTokenizer_tok_new() *State {
 	tok.Input = nil
 	tok.Tabsize = TABSIZE
 	tok.Indent = 0
-	tok.Indstack[0] = 0
+	tok.Indstack = []int{0}
 	tok.Atbol = 1
 	tok.Pendin = 0
 	tok.Prompt = nil
@@ -220,7 +229,7 @@ func _PyTokenizer_tok_new() *State {
 	tok.StartingColOffset = -1
 	tok.ColOffset = -1
 	tok.Level = 0
-	tok.Altindstack[0] = 0
+	tok.Altindstack = []int{0}
 	tok.DecodingState = STATE_INIT
 	tok.DecodingErred = 0
 	tok.Enc = ""
@@ -238,7 +247,7 @@ func _PyTokenizer_tok_new() *State {
 	tok.TokExtraTokens = 0
 	tok.CommentNewline = 0
 	tok.ImplicitNewline = 0
-	tok.TokModeStack[0] = Mode{Kind: TOK_REGULAR_MODE, Quote: 0, QuoteSize: 0, InDebug: 0, Start: -1, MultiLineStart: -1, LastExprStart: -1}
+	tok.TokModeStack = []*Mode{{Kind: TOK_REGULAR_MODE, Quote: 0, QuoteSize: 0, InDebug: 0, Start: -1, MultiLineStart: -1, LastExprStart: -1}}
 	tok.TokModeStackIndex = 0
 	return tok
 }

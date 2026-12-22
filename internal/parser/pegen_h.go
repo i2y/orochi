@@ -57,7 +57,7 @@ const CURRENT_POS = -5
 
 // TOK_GET_MODE returns the tokenizer's current mode.
 func TOK_GET_MODE(tok *tokenizer.State) *tokenizer.Mode {
-	return &tok.TokModeStack[tok.TokModeStackIndex]
+	return tok.TokModeStack[tok.TokModeStackIndex]
 }
 
 // TOK_GET_STRING_PREFIX returns the prefix of the f- or t-string being read.
