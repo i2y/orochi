@@ -662,7 +662,25 @@ func sqliteRaiseException(ts *ThreadState, typ Value, errcode int32, errmsg stri
 }
 
 func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db uintptr) {
-	errorcode := sqlite3.Xsqlite3_errcode(tls, db)
+	sqliteReadDBError(tls, db).set(ts, state)
+}
+
+// sqliteDBError is a copy of the error of a database. orochi: a caller that
+// holds the mutex of the database during the call that failed and
+// sqliteReadDBError gets the error of that call, and not that of another
+// thread.
+type sqliteDBError struct {
+	code, extended int32
+	message        string
+}
+
+func sqliteReadDBError(tls *libc.TLS, db uintptr) sqliteDBError {
+	return sqliteDBError{sqlite3.Xsqlite3_errcode(tls, db), sqlite3.Xsqlite3_extended_errcode(tls, db),
+		sqliteGoString(sqlite3.Xsqlite3_errmsg(tls, db))}
+}
+
+func (e sqliteDBError) set(ts *ThreadState, state *sqliteState) {
+	errorcode := e.code
 	if ts.sandboxSQLite.err != nil && sqliteSandboxRaise(ts, errorcode) {
 		// orochi: the sandbox's authorizer refused (sqlite3sandbox.go).
 		return
@@ -676,9 +694,7 @@ func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db
 	if excClass.IsNULL() {
 		return
 	}
-	extended := sqlite3.Xsqlite3_extended_errcode(tls, db)
-	errmsg := sqliteGoString(sqlite3.Xsqlite3_errmsg(tls, db))
-	sqliteRaiseException(ts, excClass, extended, errmsg)
+	sqliteRaiseException(ts, excClass, e.extended, e.message)
 }
 
 // sqliteSetErrorFromCall is sqliteSetErrorFromDB after a call that returned

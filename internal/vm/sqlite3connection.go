@@ -87,7 +87,7 @@ type sqliteConnection struct {
 	users   int
 	closing []sqliteClosing
 	// backups counts the backups in progress that write to the database of the
-	// connection (sqliteCheckNoTarget).
+	// connection in more than one step (sqliteCheckNoTarget).
 	backups int
 	// closedBy is the id of the thread state that closed the connection.
 	closedBy uint64

@@ -231,6 +231,107 @@ ZeroDivisionError division by zero
 `)
 }
 
+// TestSqlite3BackupAtOnce checks that a backup in one step, the default, leaves
+// both connections usable for other threads and for its progress callback, and
+// that backups in opposite directions work at the same time.
+func TestSqlite3BackupAtOnce(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+import threading
+def make(n):
+    con = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+    con.execute('create table t(a)')
+    con.executemany('insert into t values (?)', [('x' * 500,)] * n)
+    return con
+a, b = make(100), make(100)
+errors, reads, stop = [], 0, False
+def read():
+    global reads
+    while not stop:
+        try:
+            if b.execute('select count(*) from t').fetchall() == [(100,)]: reads += 1
+        except Exception as e: errors.append(e)
+def copy(x, y):
+    try:
+        for i in range(50): x.backup(y)
+    except Exception as e: errors.append(e)
+reader = threading.Thread(target=read)
+reader.start()
+try:
+    while not errors and reads < 50:
+        try: a.backup(b)
+        except sqlite3.OperationalError as e:
+            # The reader is between execute() and fetchall().
+            if str(e) != 'destination database is in use': raise
+finally: stop = True
+reader.join()
+print(errors)
+threads = [threading.Thread(target=copy, args=args) for args in ((a, b), (b, a))]
+for thread in threads: thread.start()
+for thread in threads: thread.join()
+print(errors)
+def progress(*args):
+    print(args[0], args[1])
+    t(b.execute, 'select count(*) from t')
+make(10).backup(b, progress=progress)
+def progress(*args): 1 / 0
+t(make(20).backup, b, progress=progress)
+t(b.execute, 'select count(*) from t')
+t(b.execute, 'pragma integrity_check')
+b.execute('begin')
+b.execute('delete from t')
+t(a.backup, b)
+t(a.backup, b, name='none')
+b.execute('rollback')
+t(a.backup, b, name='none')
+`, `[]
+[]
+101 0
+[(10,)]
+ZeroDivisionError division by zero
+[(20,)]
+[('ok',)]
+OperationalError destination database is in use
+OperationalError unknown database none
+OperationalError unknown database none
+`)
+}
+
+// TestSqlite3BackupAtOnceAndCallback checks a backup in one step while a
+// callback of either connection, in another thread, uses the other one.
+func TestSqlite3BackupAtOnceAndCallback(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+import threading
+def make():
+    con = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+    con.execute('create table t(a)')
+    con.execute('insert into t values (1)')
+    return con
+a, b = make(), make()
+for con, other in (a, b), (b, a):
+    started = threading.Event()
+    def f():
+        started.set()
+        for i in range(200): other.execute('select a from t').fetchall()
+        return 5
+    con.create_function('f', 0, f)
+    def run():
+        try: t(con.execute, 'select f()')
+        finally: started.set()
+    thread = threading.Thread(target=run)
+    thread.start()
+    started.wait()
+    while thread.is_alive():
+        try: a.backup(b)
+        except sqlite3.OperationalError as e:
+            if str(e) != 'destination database is in use': raise
+    thread.join()
+t(b.execute, 'select a from t')
+`, `[(5,)]
+[(5,)]
+[(1,)]
+`)
+}
+
 // TestSqlite3ExpiredBlobAndInit checks a Blob whose row has changed when a
 // second __init__ closes its database, which the Blob does not keep. CPython
 // uses the freed database when it reads or closes the Blob.
