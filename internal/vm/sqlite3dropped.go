@@ -283,6 +283,9 @@ func sqliteIsLockError(tls *libc.TLS, db uintptr, rc int32) bool {
 // an error. It returns false with an exception when a finalizer closed self.
 func sqliteSettleReads(ts *ThreadState, self *sqliteConnection) bool {
 	db := self.db
+	if db == 0 { // closed by another thread, while the caller waited for its mutex
+		return sqliteStillOpen(ts, self, db)
+	}
 	if len(self.state.blobs) > 0 {
 		self.state.blobs.settle(ts, collectLookup, nil)
 		if !sqliteStillOpen(ts, self, db) {

@@ -117,6 +117,30 @@ print('done', unexpected)
 	}
 }
 
+// TestSQLiteSettleClosedConnection: commit() waits for the mutex of the handle, and another thread can close the connection
+// meanwhile, while a cursor of it that the program dropped still has rows left.
+func TestSQLiteSettleClosedConnection(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `import sqlite3
+con = sqlite3.connect(":memory:")
+next(con.execute("select 1 union all select 2"))
+`); err != "" {
+		t.Fatal(err)
+	}
+	con := cast[sqliteConnection](g.get("con").O)
+	db := con.db
+	con.db = 0
+	open := sqliteSettleReads(g.ts, con)
+	con.db = db
+	if open || PyErr_Occurred(g.ts) == nil {
+		t.Error("a closed connection counts as open")
+	}
+	PyErr_Clear(g.ts)
+	if err := g.run(g.ts, "con.close()"); err != "" {
+		t.Error(err)
+	}
+}
+
 // close() inside a statement that writes and returns rows: in the statement itself, in a converter of its rows, and in another thread.
 func TestSQLiteCloseInReturning(t *testing.T) {
 	stdout, stderr, status := runOrochi(`import sqlite3, threading
