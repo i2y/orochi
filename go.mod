@@ -2,6 +2,9 @@ module github.com/i2y/orochi
 
 go 1.27
 
+// Use v0.10.5 or later: these versions lack security fixes, and their builds for Linux contain code translated from glibc (LGPL).
+retract [v0.2.0, v0.10.4]
+
 require (
 	golang.org/x/sys v0.50.0
 	modernc.org/libc v1.80.1
