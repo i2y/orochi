@@ -294,7 +294,7 @@ func TestSubinterpSequential(t *testing.T) {
 const subinterpModulesWork = `
 import sys, importlib
 for name in sorted(sys.builtin_module_names):
-    if name != "_suggestions":
+    if name not in ("_suggestions", "_tracemalloc"):
         importlib.import_module(name)
 
 import asyncio, bz2, codecs, contextvars, copy, csv, enum, fractions
@@ -415,7 +415,7 @@ func TestSubinterpModulesConcurrent(t *testing.T) {
 // TestSubinterpModuleSlots checks what the slots of a module definition
 // say about subinterpreters (PyModule_FromDef, as PyModule_FromDefAndSpec2
 // does): an isolated subinterpreter imports every built-in module but
-// _suggestions, which does not support subinterpreters, unless
+// _suggestions and _tracemalloc, which do not support subinterpreters, unless
 // _imp._override_multi_interp_extensions_check says otherwise; a module
 // without slots goes into a subinterpreter that shares the GIL, not into
 // one with its own; a legacy subinterpreter, which does not check, takes
@@ -484,7 +484,8 @@ for name in sorted(sys.builtin_module_names):
 		t.Fatal(e)
 	}
 	if got, want := subinterpEval(t, isolated, "refused"),
-		"['_suggestions: module _suggestions does not support loading in subinterpreters']"; got != want {
+		"['_suggestions: module _suggestions does not support loading in subinterpreters', "+
+			"'_tracemalloc: module _tracemalloc does not support loading in subinterpreters']"; got != want {
 		t.Errorf("the isolated subinterpreter refuses %s, want %s", got, want)
 	}
 	if e := subinterpExec(isolated, `
