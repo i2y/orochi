@@ -3,54 +3,11 @@
 package pydantic
 
 import (
-	"math/big"
 	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/pydantic/jiter"
 	"github.com/i2y/orochi/internal/vm"
 )
-
-type eitherStr struct {
-	py Value
-	s  string
-}
-
-func (e eitherStr) text(ts *TS) (string, *valError) {
-	if e.py.IsNULL() {
-		return e.s, nil
-	}
-	s, ok := strUTF8(ts, e.py)
-	if !ok {
-		vm.PyErr_Clear(ts)
-		return "", newValErrorValue(errStringUnicode(), inputValue{py: e.py})
-	}
-	return s, nil
-}
-
-type eitherInt struct {
-	py  Value
-	i   int64
-	big *big.Int
-}
-
-func (e eitherInt) intoI64(ts *TS) (int64, *valError) {
-	if e.py.IsNULL() && e.big == nil {
-		return e.i, nil
-	}
-	v := e.py
-	if v.IsNULL() {
-		v = vm.PyLong_FromBig(e.big)
-	}
-	n, ok := tryI64(ts, v)
-	if !ok {
-		return 0, newValErrorValue(errIntParsingSize(), inputValue{py: v})
-	}
-	return n, nil
-}
-
-type eitherFloat struct{ f float64 }
-
-func (e eitherFloat) asF64() float64 { return e.f }
 
 func (in input) validateInt(ts *TS, strict bool) (eitherInt, exactness, *valError) {
 	switch {
@@ -70,9 +27,9 @@ func (in input) exactInt(ts *TS) (eitherInt, *valError) {
 func (in input) validateFloat(ts *TS, strict bool) (eitherFloat, exactness, *valError) {
 	switch {
 	case in.kind == inputPython && vm.PyFloat_Check(in.py):
-		return eitherFloat{vm.PyFloat_AS_DOUBLE(in.py)}, exactnessExact, nil
+		return eitherFloat{f: vm.PyFloat_AS_DOUBLE(in.py)}, exactnessExact, nil
 	case in.kind == inputJSON && in.js.Kind() == jiter.Float:
-		return eitherFloat{in.js.Float()}, exactnessExact, nil
+		return eitherFloat{f: in.js.Float()}, exactnessExact, nil
 	}
 	return eitherFloat{}, noExactness, newValError(errFloatType(), in)
 }
