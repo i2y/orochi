@@ -60,6 +60,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"weak"
+	"unsafe"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -867,8 +868,10 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor, db uintptr) int
 	if con.db == db && pending.isDML && sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
 		rc = sqliteRetry(ts, con, db, sqlite3.Xsqlite3_sql(tls, st), run)
 	} else {
+		call := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
 		rc = run(tls)
+		call.end()
 		PyEval_RestoreThread(save)
 	}
 	if noMemory {
@@ -980,8 +983,10 @@ func sqliteCursorNextPending(ts *ThreadState, self *sqliteCursor) Value {
 func sqliteStmtStep(ts *ThreadState, s *sqliteStmtState) int32 {
 	tls := sqliteThreadTLS(ts)
 	st := sqliteStmtUse(s)
+	call := sqliteBlock(ts, sqlite3.Xsqlite3_db_handle(tls, st))
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_step(tls, st)
+	call.end()
 	PyEval_RestoreThread(save)
 	sqliteStmtUnuse(ts, s)
 	return rc
@@ -1005,6 +1010,57 @@ func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, db uintptr, s *
 		}
 		return rc
 	})
+}
+
+// sqliteCall is a call of SQLite that can run for as long as the program
+// likes: a statement, or the wait for a lock of the database that another
+// connection holds. The cancellation of a Run interrupts it as
+// Connection.interrupt does, and ends the wait for the lock, which SQLite's
+// own interruption leaves alone, as if the timeout of the connection had
+// passed.
+type sqliteCall struct {
+	*cancelBlocked
+	db      uintptr
+	timeout int32 // the connection's
+	ended   bool
+}
+
+// sqliteBusyTimeout is the offset of the timeout in the struct sqlite3.
+const sqliteBusyTimeout = unsafe.Offsetof(sqlite3.Tsqlite3{}.FbusyTimeout)
+
+// sqliteBlock begins a sqliteCall on db, nil for a Run without a
+// cancellation (cancel_block). db is 0 for a statement that is finalized.
+func sqliteBlock(ts *ThreadState, db uintptr) *sqliteCall {
+	if ts.cancel == nil || db == 0 {
+		return nil
+	}
+	call := &sqliteCall{db: db}
+	call.cancelBlocked = cancel_block(ts, call)
+	return call
+}
+
+func (call *sqliteCall) unblock() {
+	if !call.ended {
+		call.ended = true
+		call.timeout = libc.AtomicLoadPInt32(call.db + sqliteBusyTimeout)
+		libc.AtomicStorePInt32(call.db+sqliteBusyTimeout, 0)
+	}
+	// Not the thread's TLS, which the call uses.
+	tls := libc.NewTLS()
+	sqlite3.Xsqlite3_interrupt(tls, call.db)
+	tls.Close()
+}
+
+// end ends the call. The caller calls it before it finalizes the statement:
+// a statement keeps the memory of a connection that a callback closed.
+func (call *sqliteCall) end() {
+	if call == nil {
+		return
+	}
+	call.cancelBlocked.end()
+	if call.ended {
+		libc.AtomicStorePInt32(call.db+sqliteBusyTimeout, call.timeout)
+	}
 }
 
 func sqlitePrintOrClearCallbackError(ts *ThreadState, state *sqliteState) {

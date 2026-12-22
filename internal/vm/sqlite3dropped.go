@@ -153,12 +153,15 @@ func sqliteSettleConnection(ts *ThreadState, self *sqliteConnection) bool {
 func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call func(tls *libc.TLS) int32) int32 {
 	tls := sqliteThreadTLS(ts)
 	if self.db != db || !self.state.cursors.mayBeDropped(ts, nil) && !self.state.blobs.mayBeDropped(ts, nil) {
+		block := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
 		rc := call(tls)
+		block.end()
 		PyEval_RestoreThread(save)
 		return rc
 	}
 
+	block := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	// The timeout that the program set, also with PRAGMA busy_timeout. The
 	// mutex keeps the change from the calls of other threads.
@@ -173,6 +176,7 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call 
 		sqlite3.Xsqlite3_busy_timeout(tls, db, 0)
 	}
 	rc := call(tls)
+	block.end() // before the change of the timeout, which it can have made too
 	if timeout > 0 {
 		sqlite3.Xsqlite3_busy_timeout(tls, db, timeout)
 	}
@@ -188,8 +192,10 @@ func sqliteRetry(ts *ThreadState, self *sqliteConnection, db, sql uintptr, call 
 	if !sqliteStillOpen(ts, self, db) {
 		return sqlite3.SQLITE_MISUSE
 	}
+	block = sqliteBlock(ts, db)
 	save = PyEval_SaveThread(ts)
 	rc = call(tls)
+	block.end()
 	PyEval_RestoreThread(save)
 	return rc
 }
