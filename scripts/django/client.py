@@ -17,7 +17,7 @@ class Browser:
         text = re.sub(r'\b(sessionid|csrftoken|messages|signed)=("[^"]*"|[^;"]+)', lambda m: f'{m[1]}=VALUE' if m[2] != '""' else m[0], text)
         text = re.sub(r'(?i)expires=\w+, \d+ \w+ 20[2-6]\d [\d:]+ GMT', 'expires=THEN', text)
         text = re.sub(r'(slips/\w+?)_\w{7}(\.\w+)', r'\1_RANDOM\2', text)
-        text = re.sub(r'(<strong>(?:salt|hash)</strong>: )\w+', r'\1RANDOM', text)
+        text = re.sub(r'(<strong>(?:salt|hash)</strong>: )[\w/+]+', r'\1RANDOM', text)
         text = re.sub(r'value="\d\d:\d\d:\d\d"', 'value="NOW"', text)
         text = re.sub(r'value="20\d\d-\d\d-\d\d( |T)?[\d:]*"', 'value="NOW"', text)
         text = re.sub(r'("csrfmiddlewaretoken": \[")\w+', r'\1TOKEN', text)
