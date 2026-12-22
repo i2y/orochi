@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -27,8 +29,8 @@ const lingerTime = 500 * time.Millisecond
 //
 // Two goroutines share it. The one of net/http (serve) writes the response
 // and watches the client; the loop's makes the messages of receive and takes
-// those of send. A third one reads the body, once the application asks for
-// it (readBody). mu guards what they share.
+// those of send. A third one reads the body (readBody): at once when it is
+// small, else when the application asks for it. mu guards what they share.
 type httpSession struct {
 	session
 
@@ -66,6 +68,9 @@ type httpSession struct {
 	bodyEOF      bool
 	bodyErr      error
 	readDone     chan struct{} // readBody has returned; nil: it did not begin
+	asked        bool          // the application has called receive
+	turn         chan struct{} // see holdBody; nil: nobody has to wait
+	readEnded    bool          // by holdBody
 	wrapped      bool          // see serveHTTP
 	receiveWaits bool
 	room         sync.Cond // readBody waits for the body to be taken
@@ -100,6 +105,22 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 		// nothing can end a read of the body either, and the connection has
 		// to end with the response.
 		h.wrapped = http.NewResponseController(rw).EnableFullDuplex() != nil
+		switch reflect.TypeOf(r.Body).String() {
+		case "*http.body":
+			if !h.wrapped && r.ContentLength > 0 && r.ContentLength <= highWater {
+				// It is there when the application asks for it: the
+				// thread of the loop does not go to sleep for it.
+				h.readDone = make(chan struct{})
+				go h.readBody(h.readDone)
+			}
+		case "*http.expectContinueReader", "*http2.requestBody":
+			// Its read asks the client for the body, or HTTP/2 has it.
+		default:
+			// It can be, or have in it, one of http.MaxBytesReader, whose
+			// read sets a header of the response when the body is too
+			// large: in the same map as writeHead.
+			h.turn = make(chan struct{}, 1)
+		}
 	}
 	for {
 		w.post(evStart, &h.session)
@@ -110,6 +131,8 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 		var err error
 		if base, err = a.pool.Acquire(r.Context()); err != nil {
 			a.unserved(rw, r)
+			h.leave()
+			h.endBody(rw, true)
 			return
 		}
 		w = base.Data.(*worker)
@@ -159,24 +182,9 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 			p := &parts[i]
 			if p.head != nil {
 				begun = true
-				header := rw.Header()
-				web.SetHeaders(header, p.head.headers)
-				if p.last && h.sized(p, header) {
-					header["Content-Length"] = []string{strconv.Itoa(len(p.body))}
+				if h.writeHead(rw, p) {
+					client = nil // net/http takes the end of the read for the client's
 				}
-				if begun, all, n := h.bodyState(); h.r.ProtoMajor == 1 && !all {
-					web.CloseUnread(header, h.r, n)
-					if h.wrapped {
-						header["Connection"] = []string{"close"}
-					}
-					if begun && p.last && h.r.Header.Get("Expect") != "" {
-						// net/http is going to close the connection, but
-						// waits for a read of the body before it writes
-						// the headers.
-						http.NewResponseController(rw).SetReadDeadline(time.Now())
-					}
-				}
-				rw.WriteHeader(p.head.status)
 			}
 			if p.body != "" {
 				if _, err := io.WriteString(rw, p.body); err != nil && !errors.Is(err, http.ErrBodyNotAllowed) {
@@ -198,6 +206,8 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 			http.NewResponseController(rw).Flush()
 			panic(http.ErrAbortHandler)
 		case isDead:
+			h.holdBody(rw)
+			defer h.freeBody()
 			web.WriteError(rw, http.StatusInternalServerError)
 			return false
 		}
@@ -217,6 +227,68 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 				panic(http.ErrAbortHandler)
 			}
 		}
+	}
+}
+
+// writeHead writes the start of the response, which is that of p. With ended,
+// it had to end the reading of the body for it.
+func (h *httpSession) writeHead(rw http.ResponseWriter, p *part) (ended bool) {
+	ended = h.holdBody(rw)
+	defer h.freeBody()
+	header := rw.Header()
+	web.SetHeaders(header, p.head.headers)
+	if p.last && h.sized(p, header) {
+		header["Content-Length"] = []string{strconv.Itoa(len(p.body))}
+	}
+	begun, all, n := h.bodyState()
+	if h.r.ProtoMajor == 1 && !all {
+		web.CloseUnread(header, h.r, n)
+		if h.wrapped || ended {
+			header["Connection"] = []string{"close"}
+		}
+		if begun && p.last && h.r.Header.Get("Expect") != "" {
+			// net/http is going to close the connection, but waits for a
+			// read of the body before it writes the headers.
+			http.NewResponseController(rw).SetReadDeadline(time.Now())
+		}
+	}
+	rw.WriteHeader(p.head.status)
+	if h.turn != nil && !all {
+		http.NewResponseController(rw).Flush()
+	}
+	return ended
+}
+
+// holdBody lets no read of the body run until freeBody, when its reads can
+// change the headers of the response. One that waits for the client gets some
+// time, and then the reading ends for good (ended): to the application, the
+// client is one that sends no more.
+func (h *httpSession) holdBody(rw http.ResponseWriter) (ended bool) {
+	if h.turn == nil {
+		return false
+	}
+	var late <-chan time.Time
+	if !h.wrapped { // else nothing can end it
+		timer := time.NewTimer(lingerTime)
+		defer timer.Stop()
+		late = timer.C
+	}
+	select {
+	case h.turn <- struct{}{}:
+		return false
+	case <-late:
+		h.mu.Lock()
+		h.readEnded = true
+		h.mu.Unlock()
+		http.NewResponseController(rw).SetReadDeadline(time.Now())
+		h.turn <- struct{}{}
+		return true
+	}
+}
+
+func (h *httpSession) freeBody() {
+	if h.turn != nil {
+		<-h.turn
 	}
 }
 
@@ -245,10 +317,12 @@ func (h *httpSession) bodyState() (begun, all bool, n int64) {
 
 // endBody ends readBody, which must not read any more when ServeHTTP has
 // returned. When it waits for the client, the connection cannot be used
-// again: with whole, the client gets its response first, and some time.
+// again: with whole, the client gets its response first, and some time. When
+// the application never asked for the body, it has all the time that net/http
+// gives it to send a body that nobody reads.
 func (h *httpSession) endBody(rw http.ResponseWriter, whole bool) {
 	h.mu.Lock()
-	done := h.readDone
+	done, asked := h.readDone, h.asked
 	h.mu.Unlock()
 	if done == nil || h.wrapped {
 		// Without a way to end its read, net/http does that when ServeHTTP
@@ -263,6 +337,10 @@ func (h *httpSession) endBody(rw http.ResponseWriter, whole bool) {
 	rc := http.NewResponseController(rw)
 	if whole {
 		rc.Flush()
+		if !asked {
+			<-done
+			return
+		}
 		timer := time.NewTimer(lingerTime)
 		defer timer.Stop()
 		select {
@@ -299,7 +377,7 @@ func (h *httpSession) leave() {
 // the application.
 func (h *httpSession) readBody(done chan<- struct{}) {
 	defer close(done)
-	size := 4 << 10
+	size, read := 4<<10, int64(0)
 	for {
 		h.mu.Lock()
 		for len(h.body) >= highWater && !h.gone {
@@ -311,8 +389,17 @@ func (h *httpSession) readBody(done chan<- struct{}) {
 		}
 		h.mu.Unlock()
 
-		buf := make([]byte, size)
+		room := size
+		if rest := h.r.ContentLength - read; rest > 0 && rest < int64(size) {
+			room = int(rest)
+		}
+		buf := make([]byte, room)
+		if h.turn != nil {
+			h.turn <- struct{}{}
+		}
 		n, err := h.r.Body.Read(buf)
+		h.freeBody()
+		read += int64(n)
 		if n == size && size < highWater {
 			size *= 2
 		}
@@ -326,6 +413,9 @@ func (h *httpSession) readBody(done chan<- struct{}) {
 		switch {
 		case err == io.EOF:
 			h.bodyEOF = true
+		case h.readEnded && errors.Is(err, os.ErrDeadlineExceeded):
+			h.mu.Unlock()
+			return
 		case err != nil:
 			h.bodyErr = err
 		}
@@ -356,6 +446,7 @@ func (h *httpSession) lost() bool { return h.gone || h.bodyErr != nil }
 func (h *httpSession) receiveStep(ts *vm.ThreadState) (vm.Value, step) {
 	n := &h.w.names
 	h.mu.Lock()
+	h.asked = true
 	if h.complete || h.lost() {
 		h.mu.Unlock()
 		return h.message(ts, n.typ, n.httpDisconnect)
