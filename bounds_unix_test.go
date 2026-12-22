@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/pprof"
 	"strconv"
 	"strings"
@@ -119,6 +120,57 @@ func TestRunBoundsReadOnlyFIFO(t *testing.T) {
 	}
 	time.Sleep(100 * time.Millisecond)
 	f.Close()
+}
+
+// TestRunBoundsSemaphoreFile: on linux a semaphore is a file, whose lock the
+// code can hold itself. That keeps no other interpreter waiting.
+func TestRunBoundsSemaphoreFile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the semaphores of this system are not files")
+	}
+	const setup = `
+import _multiprocessing, fcntl, os
+name = '/orochi-test-%d-%d' % (os.getpid(), id(object()))
+sem = _multiprocessing.SemLock(1, 1, 1, name, False)
+file = open(os.environ.get('TMPDIR', '/tmp') + '/.orochi-sem-' + name.encode().hex())
+os.unlink(file.name)
+`
+	it, other := startBounds(t), startBounds(t)
+	for _, i := range []*testInterpreter{it, other} {
+		if err := i.Exec(context.Background(), setup); err != nil {
+			t.Fatal(tracebackOf(err))
+		}
+	}
+	if err := it.Exec(context.Background(), "fcntl.flock(file, fcntl.LOCK_EX)"); err != nil {
+		t.Fatal(tracebackOf(err))
+	}
+	for _, src := range []string{"sem.acquire()", "sem.acquire(False)", "sem._get_value()", "sem.release()"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		var err, otherErr error
+		ok := bounded(t, src, func() {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				time.Sleep(50 * time.Millisecond)
+				otherErr = other.Exec(context.Background(), "assert sem.acquire(); assert sem._get_value() == 0; sem.release()")
+			}()
+			err = it.Exec(ctx, src)
+			<-done
+		})
+		cancel()
+		if !ok {
+			return
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v, want context.DeadlineExceeded", src, err)
+		}
+		if otherErr != nil {
+			t.Error(tracebackOf(otherErr))
+		}
+	}
+	if err := it.Exec(context.Background(), "file.close(); assert sem.acquire(); sem.release()"); err != nil {
+		t.Error(tracebackOf(err))
+	}
 }
 
 // TestGivenUpCalls: the calls that go on after their Runs, each of which

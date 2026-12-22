@@ -63,13 +63,13 @@ func multiprocessingSemlock_acquire_impl(ts *ThreadState, self *SemLockObject, b
 	}
 	deadline := time.Now().Add(time.Duration(timeout * float64(time.Second)))
 
-	acquired, errno := multiprocessingSemTryAcquire(self.handle)
+	acquired, errno := multiprocessingSemTryAcquire(ts, self.handle)
 	if errno == 0 && !acquired && blocking != 0 {
 		e := eintr_start(ts)
 		save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 		delay := time.Millisecond
 		for {
-			acquired, errno = multiprocessingSemTryAcquire(self.handle)
+			acquired, errno = multiprocessingSemTryAcquire(ts, self.handle)
 			if acquired || errno != 0 {
 				break
 			}
@@ -166,18 +166,18 @@ func multiprocessingSemlock_release_impl(ts *ThreadState, self *SemLockObject) V
 			// is checked, by trying to take the semaphore and undoing
 			// that take when it succeeds.
 			if self.maxvalue == 1 {
-				acquired, errno := multiprocessingSemTryAcquire(self.handle)
+				acquired, errno := multiprocessingSemTryAcquire(ts, self.handle)
 				if errno != 0 {
 					ts.errno = errno
 					return PyErr_SetFromErrno(ts, PyExc_OSError, errno)
 				}
 				if acquired {
-					_ = multiprocessingSemRelease(self.handle, -1)
+					_ = multiprocessingSemRelease(ts, self.handle, -1)
 					tooMany = true
 				}
 			}
 		} else {
-			value, errno := multiprocessingSemValue(self.handle)
+			value, errno := multiprocessingSemValue(ts, self.handle)
 			if errno != 0 {
 				ts.errno = errno
 				return PyErr_SetFromErrno(ts, PyExc_OSError, errno)
@@ -193,7 +193,7 @@ func multiprocessingSemlock_release_impl(ts *ThreadState, self *SemLockObject) V
 		}
 	}
 
-	if errno := multiprocessingSemRelease(self.handle, -1); errno != 0 {
+	if errno := multiprocessingSemRelease(ts, self.handle, -1); errno != 0 {
 		ts.errno = errno
 		return PyErr_SetFromErrno(ts, PyExc_OSError, errno)
 	}
@@ -366,7 +366,7 @@ func multiprocessingSemlock_get_value(ts *ThreadState, self Value) Value {
 		PyErr_SetNone(ts, PyExc_NotImplementedError)
 		return NULL
 	}
-	value, errno := multiprocessingSemValue(castSemLock(self.O).handle)
+	value, errno := multiprocessingSemValue(ts, castSemLock(self.O).handle)
 	if errno != 0 {
 		ts.errno = errno
 		return _PyMp_SetError(ts, nil, MP_STANDARD_ERROR)
@@ -380,7 +380,7 @@ func multiprocessingSemlock_get_value(ts *ThreadState, self Value) Value {
 func multiprocessingSemlock_is_zero(ts *ThreadState, self Value) Value {
 	handle := castSemLock(self.O).handle
 	if multiprocessingBrokenSemGetvalue {
-		acquired, errno := multiprocessingSemTryAcquire(handle)
+		acquired, errno := multiprocessingSemTryAcquire(ts, handle)
 		if errno != 0 {
 			ts.errno = errno
 			return _PyMp_SetError(ts, nil, MP_STANDARD_ERROR)
@@ -388,13 +388,13 @@ func multiprocessingSemlock_is_zero(ts *ThreadState, self Value) Value {
 		if !acquired {
 			return Py_True
 		}
-		if errno = multiprocessingSemRelease(handle, -1); errno != 0 {
+		if errno = multiprocessingSemRelease(ts, handle, -1); errno != 0 {
 			ts.errno = errno
 			return _PyMp_SetError(ts, nil, MP_STANDARD_ERROR)
 		}
 		return Py_False
 	}
-	value, errno := multiprocessingSemValue(handle)
+	value, errno := multiprocessingSemValue(ts, handle)
 	if errno != 0 {
 		ts.errno = errno
 		return _PyMp_SetError(ts, nil, MP_STANDARD_ERROR)

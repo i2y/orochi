@@ -77,7 +77,7 @@ func multiprocessingSemCloseHandle(handle uintptr) {
 	posixsubprocess_rawSyscall(multiprocessing_sem_close_trampoline_addr, handle, 0, 0)
 }
 
-func multiprocessingSemTryAcquire(handle uintptr) (bool, int) {
+func multiprocessingSemTryAcquire(ts *ThreadState, handle uintptr) (bool, int) {
 	r1, _, errno := posixsubprocess_rawSyscall(multiprocessing_sem_trywait_trampoline_addr, handle, 0, 0)
 	if int(int32(r1)) == 0 {
 		return true, 0
@@ -88,7 +88,7 @@ func multiprocessingSemTryAcquire(handle uintptr) (bool, int) {
 	return false, int(errno)
 }
 
-func multiprocessingSemRelease(handle uintptr, checkMax int64) int {
+func multiprocessingSemRelease(ts *ThreadState, handle uintptr, checkMax int64) int {
 	r1, _, errno := posixsubprocess_rawSyscall(multiprocessing_sem_post_trampoline_addr, handle, 0, 0)
 	if int(int32(r1)) == 0 {
 		return 0
@@ -96,7 +96,7 @@ func multiprocessingSemRelease(handle uintptr, checkMax int64) int {
 	return int(errno)
 }
 
-func multiprocessingSemValue(handle uintptr) (int64, int) {
+func multiprocessingSemValue(ts *ThreadState, handle uintptr) (int64, int) {
 	// Unreachable on darwin: _get_value raises NotImplementedError and
 	// _is_zero has CPython's trywait fallback. semaphore.c's release path
 	// likewise avoids sem_getvalue.
