@@ -243,7 +243,16 @@ func _PyObject_VectorcallPrepend(ts *ThreadState, callable, arg Value, args []Va
 
 // getMethodForCall looks up the method name of obj as _PyObject_GetMethod
 // does, for a name that may not be a str.
+// orochi: C's PyObject_VectorcallMethod only asserts that the object is not
+// NULL and crashes. Python code can cause that, for example with a method of
+// a stream that runs __init__ or detach() of the io object above it while
+// that object uses its encoder; here it is a SystemError, as in
+// PyObject_CallMethodObjArgs.
 func getMethodForCall(ts *ThreadState, obj, name Value, method *Value) int {
+	if obj.IsNULL() {
+		*method = null_error(ts)
+		return 0
+	}
 	if !PyUnicode_CheckExact(name) {
 		*method = PyObject_GetAttr(ts, obj, name)
 		return 0

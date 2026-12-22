@@ -447,12 +447,8 @@ func bufferedAcquireLock(lock *bufferedLock, waitflag int) int {
 	return int(bufferedAcquireLockTimed(lock, microseconds))
 }
 
-// bufferedReleaseLock is PyThread_release_lock. orochi: a raw stream whose
-// method runs __init__ of the buffered object above it gives that object a
-// new lock, which nobody holds when the interrupted operation releases it.
-// C aborts then (PyMutex_Unlock's fatal error); here the lock stays
-// unlocked.
-func bufferedReleaseLock(lock *bufferedLock) { _PyMutex_TryUnlock(&lock.mu) }
+// bufferedReleaseLock is PyThread_release_lock.
+func bufferedReleaseLock(lock *bufferedLock) { PyMutex_Unlock(&lock.mu) }
 
 /* These macros protect the buffered object against concurrent operations. */
 
@@ -492,11 +488,44 @@ func _enter_buffered_busy(ts *ThreadState, self *buffered) int {
 	return 1
 }
 
-func ENTER_BUFFERED(ts *ThreadState, self *buffered) bool {
+// bufferedEnter is C's ENTER_BUFFERED.
+func bufferedEnter(ts *ThreadState, self *buffered) bool {
 	if bufferedAcquireLock(self.lock, 0) == 0 && _enter_buffered_busy(ts, self) == 0 {
 		return false
 	}
 	self.owner = PyThread_get_thread_ident(ts)
+	return true
+}
+
+// bufferedEnterInitialized takes the lock of self for an operation on its raw
+// stream. orochi: C has checked before that self is initialized, but a
+// detach() can come between that check and the lock, in another thread or in
+// the "closed" property of the raw stream; the operation then crashes with
+// the raw stream that is NULL. So this checks again, with the lock held.
+func bufferedEnterInitialized(ts *ThreadState, self *buffered) bool {
+	if !bufferedEnter(ts, self) {
+		return false
+	}
+	if !buffered_CHECK_INITIALIZED(ts, self) {
+		LEAVE_BUFFERED(self)
+		return false
+	}
+	return true
+}
+
+// ENTER_BUFFERED is bufferedEnterInitialized for an operation that uses the
+// buffer, which a close() frees. In C such an operation, when the close() of
+// another thread comes before it, gets the ValueError of its raw stream,
+// which it asks to read into NULL.
+func ENTER_BUFFERED(ts *ThreadState, self *buffered) bool {
+	if !bufferedEnterInitialized(ts, self) {
+		return false
+	}
+	if !self.hasBuffer {
+		LEAVE_BUFFERED(self)
+		PyErr_SetString(ts, PyExc_ValueError, "I/O operation on closed file.")
+		return false
+	}
 	return true
 }
 
@@ -519,6 +548,16 @@ func buffered_CHECK_INITIALIZED(ts *ThreadState, self *buffered) bool {
 		return false
 	}
 	return true
+}
+
+// readAhead returns n bytes of the buffer from the position, which READAHEAD
+// says are there.
+func (self *buffered) readAhead(n int) []byte {
+	if n == 0 {
+		// The position can lie outside of the buffer when it holds nothing.
+		return nil
+	}
+	return self.bufferData()[self.pos : self.pos+Py_off_t(n)]
 }
 
 // bufferData is C's self->buffer, the bytes of the buffer, which it
@@ -568,6 +607,11 @@ func IS_CLOSED(ts *ThreadState, self *buffered) int {
 func buffered_CHECK_CLOSED(ts *ThreadState, self *buffered, error_msg string) bool {
 	closed := IS_CLOSED(ts, self)
 	if closed < 0 {
+		return false
+	}
+	// orochi: the "closed" property of the raw stream may have detached it,
+	// where C crashes.
+	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return false
 	}
 	if closed != 0 && int(READAHEAD(self)) == 0 {
@@ -735,7 +779,7 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	if !ENTER_BUFFERED(ts, self) {
+	if !bufferedEnterInitialized(ts, self) {
 		return NULL
 	}
 
@@ -758,7 +802,7 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 	/* flush() will most probably re-take the lock, so drop it first */
 	LEAVE_BUFFERED(self)
 	r = _PyFile_Flush(ts, valueOf(self))
-	if !ENTER_BUFFERED(ts, self) {
+	if !bufferedEnter(ts, self) {
 		return NULL
 	}
 	if r < 0 {
@@ -812,7 +856,7 @@ func _io__Buffered_detach_impl(ts *ThreadState, self *buffered) Value {
 	}
 	/* Operations on raw hold the lock, so a reentrant detach() raises
 	   instead of clearing self->raw under them. */
-	if !ENTER_BUFFERED(ts, self) {
+	if !bufferedEnterInitialized(ts, self) {
 		return NULL
 	}
 	/* flush() may have detached raw. */
@@ -1021,6 +1065,25 @@ func _buffered_raw_seek(ts *ThreadState, self *buffered, target Py_off_t, whence
 	return n
 }
 
+// bufferedEnterInit takes the lock of self for an __init__, which releases it
+// with LEAVE_BUFFERED. It returns false with an exception set when it is
+// called inside an operation of self in the same thread.
+//
+// orochi: C's _buffered_init frees the lock of an earlier __init__ and
+// allocates another one, without looking whether an operation holds it, which
+// a method of the raw stream or another thread can cause. That operation then
+// goes on with a buffer of another size, and aborts the process when it
+// releases a lock that nobody holds; a thread that waits for the old lock
+// never wakes up. Here an object keeps its lock for good, and __init__ is an
+// operation like the others: it waits for the operation of another thread and
+// raises the RuntimeError of a reentrant call in its own.
+func bufferedEnterInit(ts *ThreadState, self *buffered) bool {
+	if self.lock == nil {
+		self.lock = bufferedAllocateLock()
+	}
+	return bufferedEnter(ts, self)
+}
+
 func _buffered_init(ts *ThreadState, self *buffered) int {
 	var n int
 	if self.bufferSize <= 0 {
@@ -1039,14 +1102,7 @@ func _buffered_init(ts *ThreadState, self *buffered) int {
 		return -1
 	}
 	self.hasBuffer = true
-	// orochi: PyThread_free_lock of the lock of an earlier __init__: Go's
-	// collector frees it.
-	self.lock = bufferedAllocateLock()
-	if self.lock == nil {
-		PyErr_SetString(ts, PyExc_RuntimeError, "can't allocate read lock")
-		return -1
-	}
-	self.owner = 0
+	// The lock of the object: see bufferedEnterInit.
 	/* Find out whether buffer_size is a power of 2 */
 	/* XXX is this optimization useful? */
 	for n = self.bufferSize - 1; n&1 != 0; n >>= 1 {
@@ -1542,7 +1598,7 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 		n = limit
 	}
 	start = int(self.pos)
-	s = bytes.IndexByte(self.bufferData()[start:start+n], '\n') // memchr
+	s = bytes.IndexByte(self.readAhead(n), '\n') // memchr
 	if s >= 0 {
 		s += start
 		res = PyBytes_FromStringAndSize(string(self.bufferData()[start : s+1]))
@@ -1550,7 +1606,7 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 		goto end_unlocked
 	}
 	if n == limit {
-		res = PyBytes_FromStringAndSize(string(self.bufferData()[start : start+n]))
+		res = PyBytes_FromStringAndSize(string(self.readAhead(n)))
 		self.pos += Py_off_t(n)
 		goto end_unlocked
 	}
@@ -2031,6 +2087,11 @@ exit:
 }
 
 func _io_BufferedReader___init___impl(ts *ThreadState, self *buffered, raw Value, buffer_size int) int {
+	if !bufferedEnterInit(ts, self) {
+		return -1
+	}
+	defer LEAVE_BUFFERED(self)
+
 	self.ok = 0
 	self.detached = 0
 
@@ -2048,6 +2109,9 @@ func _io_BufferedReader___init___impl(ts *ThreadState, self *buffered, raw Value
 		return -1
 	}
 	_bufferedreader_reset_buf(self)
+	// orochi: C leaves the position of an earlier __init__, which can lie
+	// behind the end of the new buffer.
+	self.pos = 0
 
 	self.fastClosedChecks = 0
 	if self.ObType == state.PyBufferedReader_Type &&
@@ -2222,7 +2286,7 @@ func _bufferedreader_read_fast(ts *ThreadState, self *buffered, n int) Value {
 	current_size = int(READAHEAD(self))
 	if n <= current_size {
 		/* Fast path: the data to read is fully buffered. */
-		res := PyBytes_FromStringAndSize(string(self.bufferData()[self.pos : self.pos+Py_off_t(n)]))
+		res := PyBytes_FromStringAndSize(string(self.readAhead(n)))
 		self.pos += Py_off_t(n)
 		return res
 	}
@@ -2416,6 +2480,11 @@ exit:
 }
 
 func _io_BufferedWriter___init___impl(ts *ThreadState, self *buffered, raw Value, buffer_size int) int {
+	if !bufferedEnterInit(ts, self) {
+		return -1
+	}
+	defer LEAVE_BUFFERED(self)
+
 	self.ok = 0
 	self.detached = 0
 
@@ -2583,7 +2652,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 		return NULL
 	}
 
-	if !ENTER_BUFFERED(ts, self) {
+	if !bufferedEnterInitialized(ts, self) {
 		return NULL
 	}
 
@@ -2631,8 +2700,12 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 		copy(self.bufferData(), self.bufferData()[self.writePos:self.writeEnd]) // memmove
 		self.writeEnd -= self.writePos
 		self.rawPos -= self.writePos
-		self.pos -= self.writePos
 		self.writePos = 0
+		// orochi: C subtracts writePos, which is the same unless a seek()
+		// inside the data read ahead has moved the position away from the
+		// written bytes; it is then outside of the buffer, and C writes
+		// there.
+		self.pos = self.writeEnd
 		avail = int(Py_off_t(self.bufferSize) - self.writeEnd)
 		if buffer.Len <= avail {
 			/* Everything can be buffered */
@@ -2992,6 +3065,11 @@ exit:
 }
 
 func _io_BufferedRandom___init___impl(ts *ThreadState, self *buffered, raw Value, buffer_size int) int {
+	if !bufferedEnterInit(ts, self) {
+		return -1
+	}
+	defer LEAVE_BUFFERED(self)
+
 	self.ok = 0
 	self.detached = 0
 
