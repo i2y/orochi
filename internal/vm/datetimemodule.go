@@ -35,9 +35,8 @@
 //     the objects in the dicts of the types, utc_timezone and the epoch are
 //     shared by the interpreters.
 //   - normalize_century asks the C library's strftime whether %Y pads the
-//     year 99 to four digits (on Linux and macOS it does not, so it is
-//     true); here it is true on every platform, where time.strftime does
-//     the same.
+//     year 99 to four digits: macOS's does, glibc's does not. Here the
+//     system decides, as time.strftime pads on every platform.
 
 package vm
 
@@ -1403,7 +1402,7 @@ func format_utcoffset(ts *ThreadState, sep string, tzinfo, tzinfoarg Value) (str
 
 /* Check whether year with century should be normalized for strftime. */
 func normalize_century() bool {
-	return true // orochi: see the header
+	return runtime.GOOS != "darwin" // orochi: see the header
 }
 
 func make_somezreplacement(ts *ThreadState, object Value, sep string, tzinfoarg Value) Value {

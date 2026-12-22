@@ -600,3 +600,23 @@ for s in ['try: pass\nexcept* A: pass', 'try: pass\nexcept* A as e: pass', 'try:
         print(type(e), e)
 `)
 }
+
+// TestDatetimeStrftimeFlags checks the conversions of the year after a
+// flag that the C library takes with the percent sign that follows.
+func TestDatetimeStrftimeFlags(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the strftime of orochi is the one of macOS")
+	}
+	checkSameAsCPython(t, `
+import datetime
+d = datetime.datetime(137, 5, 6)
+for f in ['%Y', '%-%Y', '%-Y', '%-%Yd', '%_%Y', '%0%Y', '%E%Y', '%O%Y', '%-%f', '%-%z', '%-%:z', '%:%Y', '%-d%Y', '%-%-%Y', '%-', '%', '%E',
+          '%-%d', '%-%F', '%-%C', '%5%Y', '%-%G', '%G', '%F', '%C', '%C%%', '%_Y', '%_C', '%_F']:
+    for x in d, d.replace(year=2020), d.replace(year=1, month=1, day=1), d.replace(year=999, month=12, day=31), datetime.date(99, 1, 1):
+        try:
+            print(repr(f), x.year, repr(x.strftime(f)), end=' ')
+        except Exception as e:
+            print(repr(f), type(e).__name__, e, end=' ')
+    print()
+`)
+}
