@@ -845,7 +845,7 @@ resume:
 								code = callcode
 								instrs = code.code
 								regs = frame.localsplus
-								pc = skipInitialNop(instrAt(instrs, 0), 0)
+								pc = int(code.coEntry) // skipInitialNop
 								continue resume
 							}
 						}
@@ -1048,7 +1048,7 @@ resume:
 							code = callcode
 							instrs = code.code
 							regs = frame.localsplus
-							pc = skipInitialNop(instrAt(instrs, 0), 0)
+							pc = int(code.coEntry) // skipInitialNop
 							continue
 						}
 					}

@@ -1575,11 +1575,7 @@ eval:
 					instrs = code.code
 					regs = frame.localsplus
 					ts.pyRecursionRemaining--
-					// skipInitialNop(simpleFrame.instrPtr), which is 0
-					pc = 0
-					if instrAt(instrs, 0).Op == bytecode.OpNop {
-						pc = 1
-					}
+					pc = int(code.coEntry) // skipInitialNop(simpleFrame.instrPtr), which is 0
 					continue
 				}
 			}
@@ -1678,11 +1674,7 @@ eval:
 					instrs = code.code
 					regs = frame.localsplus
 					ts.pyRecursionRemaining--
-					// skipInitialNop(newFrame.instrPtr), which is 0
-					pc = 0
-					if instrAt(instrs, 0).Op == bytecode.OpNop {
-						pc = 1
-					}
+					pc = int(code.coEntry) // skipInitialNop(newFrame.instrPtr), which is 0
 					continue
 				}
 			}

@@ -91,6 +91,10 @@ type PyCodeObject struct {
 	// coFirsttraceable is the index of the instruction that a frame of the
 	// code starts at (_co_firsttraceable, bytecode.FirstTraceable).
 	coFirsttraceable uint8
+	// coEntry is the index of the instruction that a call of a function that
+	// makes no generator goes on at when no work is pending: the one after the
+	// NOP that has the position of RESUME, which does nothing.
+	coEntry uint8
 	// coRawLinetable is whether coLinetable holds, in CPython's format, the
 	// line table that code() or code.replace() was given, which coPositions
 	// alone would not give back (linetable.go).
@@ -1323,6 +1327,9 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 		co.code = slices.Clone(con.code)
 	}
 	co.coFirsttraceable = uint8(bytecode.FirstTraceable(co.code, co.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0))
+	if co.coFirsttraceable == 0 && len(co.code) > 1 && co.code[0].Op == bytecode.OpNop {
+		co.coEntry = 1
+	}
 	// orochi: the instructions are specialized and the inline caches made
 	// when a frame first runs the code (codeReady), not here.
 }
