@@ -175,3 +175,32 @@ t(iter(f).__reduce_ex__, 2)
 l.close()
 `)
 }
+
+// TestOddArgsLZMA checks the arguments of LZMADecompressor.
+func TestOddArgsLZMA(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+from _lzma import *
+from _lzma import LZMADecompressor
+D = LZMADecompressor
+t(D)
+t(D, FORMAT_AUTO)
+t(D, 0, 1, 2, 3)
+t(D, 1.5)
+t(D, Index(b''))
+t(D, Index(FORMAT_XZ), None, None)
+t(D, 2**31)
+t(D, -2**31 - 1)
+t(D, 77)
+t(D, format='a', memlimit=5)
+t(D, 1, format=1)
+t(D, x=1)
+t(D, FORMAT_XZ, -1)
+t(D, FORMAT_XZ, 2**64)
+t(D, FORMAT_XZ, 'a')
+t(D, FORMAT_XZ, None, [])
+t(D, FORMAT_RAW, 1000)
+t(D, FORMAT_RAW)
+t(D, FORMAT_RAW, None, 5)
+t(D, FORMAT_RAW, None, [])
+`)
+}

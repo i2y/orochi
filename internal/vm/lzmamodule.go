@@ -893,8 +893,13 @@ const lzmaDecompressor_doc = "LZMADecompressor(format=FORMAT_AUTO, memlimit=None
 	"\n" +
 	"For one-shot decompression, use the decompress() function instead."
 
+var lzmaDecompressor_parser = _PyArg_Parser{
+	keywords: []string{"format", "memlimit", "filters"},
+	fname:    "LZMADecompressor",
+}
+
 func lzmaDecompressorNew(ts *ThreadState, cls *TypeObject, args *TupleObject, kwargs *DictObject) Value {
-	argNames := []string{"format", "memlimit", "filters"}
+	var argsbuf [3]Value
 	format := LZMA_FORMAT_AUTO
 	memlimitObj := Py_None
 	filterspecs := Py_None
@@ -902,10 +907,28 @@ func lzmaDecompressorNew(ts *ThreadState, cls *TypeObject, args *TupleObject, kw
 	memlimit := uint64(^uint64(0))
 	state := lzma_get_state(ts)
 
-	if !PyArg_ParseTupleAndKeywords(ts, args, kwargs,
-		"|iOO:LZMADecompressor", argNames,
-		&format, &memlimitObj, &filterspecs) {
+	fastargs := _PyArg_UnpackKeywords(ts, args.ObItem, len(args.ObItem), kwargs, nil, &lzmaDecompressor_parser,
+		/*minpos*/ 0 /*maxpos*/, 3 /*minkw*/, 0 /*varpos*/, false, argsbuf[:])
+	if fastargs == nil {
 		return NULL
+	}
+	arg := func(i int) Value {
+		if i < len(fastargs) {
+			return fastargs[i]
+		}
+		return NULL
+	}
+	if a := arg(0); !a.IsNULL() {
+		format = PyLong_AsInt(ts, a)
+		if format == -1 && PyErr_Occurred(ts) != nil {
+			return NULL
+		}
+	}
+	if a := arg(1); !a.IsNULL() {
+		memlimitObj = a
+	}
+	if a := arg(2); !a.IsNULL() {
+		filterspecs = a
 	}
 
 	if !Is(memlimitObj, Py_None) {
