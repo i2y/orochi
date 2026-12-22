@@ -1134,3 +1134,38 @@ print([x for x in log if x not in ('__del__', 'callback')], log.count('__del__')
 `)
 	Py_FinalizeEx(ts)
 }
+
+// TestSignalNativeThreadID checks that _thread.get_native_id() tells a
+// thread from the others, and from those of other processes.
+func TestSignalNativeThreadID(t *testing.T) {
+	signalChildCheck()
+	const src = `import _thread, os, sys
+ids = [_thread.get_native_id()]
+done = _thread.allocate_lock()
+done.acquire()
+def f():
+    ids.append(_thread.get_native_id())
+    done.release()
+for i in range(2):
+    _thread.start_new_thread(f, ())
+    done.acquire()
+print(ids[0] == _thread.get_native_id(), len(set(ids)))
+print(ids, file=sys.stderr)
+if sys.platform == 'linux':
+    print(ids[0] == os.getpid())
+`
+	want, _, _ := signalRun(t, cpytest.Command(t, "-c", src))
+	seen := map[string]bool{}
+	for range 2 {
+		got, ids, _ := signalRunChild(t, "program", src)
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		for _, id := range strings.Split(strings.Trim(ids, "[]\n"), ", ") {
+			if seen[id] {
+				t.Errorf("two threads of two processes have the native identifier %s", id)
+			}
+			seen[id] = true
+		}
+	}
+}
