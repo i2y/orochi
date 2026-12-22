@@ -2,7 +2,7 @@
 
 `orochi-compile` translates the numeric functions of a Python program to Go ahead of time, and builds one binary of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. The rest of the program runs in the interpreter as before. A function compiles when its parameters are annotated `int`, `float` or `bool`, or lists and tuples of them, and its body does arithmetic, comparisons, loops, reads and stores of items, and calls of other such functions or of `math`.
 
-On loops of float and int arithmetic, compiled functions run 11 to 24 times as fast as in the interpreter, and 18 to 44 times as fast as in CPython 3.14. Code that is mostly calls gains less ([Speed](#speed)).
+On loops of float and int arithmetic, compiled functions run 10 to 20 times as fast as in the interpreter, and 14 to 44 times as fast as in CPython 3.15. Code that is mostly calls gains less ([Speed](#speed)).
 
 ## Build a binary
 
@@ -87,18 +87,18 @@ Compiled code starts at every call of the function with positional arguments, fr
 
 ## Speed
 
-The programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) time their own work in the interpreter, as the binary that `orochi-compile` builds of them, and in CPython 3.14.6. Each time is the median of three runs of the benchmark runner, each the best of nine, on an Apple M4 Max with Go 1.27.0. The last two columns say how many times as fast the compiled code is.
+The programs of [`bench/compiled/`](https://github.com/i2y/orochi/tree/main/bench/compiled) time their own work in the interpreter, as the binary that `orochi-compile` builds of them, and in CPython 3.15.3. Each time is the median of three runs of the benchmark runner, each the best of nine, on an Apple M4 Max with Go 1.27.0. The last two columns say how many times as fast the compiled code is.
 
 | program | interpreter (ms) | compiled (ms) | CPython (ms) | vs interpreter | vs CPython |
 |---|---:|---:|---:|---:|---:|
-| `01_fib` | 27.5 | 19.1 | 34.6 | 1.4× | 1.8× |
-| `02_loop_arithmetic` | 55.9 | 2.35 | 103.1 | 23.8× | 43.9× |
-| `03_leibniz` | 45.9 | 3.37 | 100.5 | 13.6× | 29.8× |
-| `04_mandelbrot` | 61.8 | 5.02 | 89.2 | 12.3× | 17.8× |
-| `05_integrate` | 40.6 | 15.0 | 56.5 | 2.7× | 3.8× |
-| `06_collatz` | 219.3 | 20.0 | 392.3 | 10.9× | 19.6× |
+| `01_fib` | 26.6 | 19.6 | 23.8 | 1.4× | 1.2× |
+| `02_loop_arithmetic` | 44.2 | 2.21 | 96.4 | 20.0× | 43.7× |
+| `03_leibniz` | 46.4 | 3.34 | 80.7 | 13.9× | 24.2× |
+| `04_mandelbrot` | 60.1 | 5.01 | 69.0 | 12.0× | 13.8× |
+| `05_integrate` | 36.9 | 15.8 | 41.1 | 2.3× | 2.6× |
+| `06_collatz` | 195.0 | 19.8 | 368.6 | 9.8× | 18.6× |
 
-Loops of arithmetic gain the most. Calls gain less: `01_fib` is almost only calls, and `05_integrate` calls `math.sin` at each step. The code that runs in the interpreter keeps its speed, because the binary is built with the profile that the orochi command is built with. A binary of `bench/21_richards.py`, in which no function compiles, takes the time of the orochi command (158 ms each). [Benchmarks](../benchmarks.md#compiled-functions) gives the commands that measure them.
+Loops of arithmetic gain the most. Calls gain less: `01_fib` is almost only calls, and `05_integrate` calls `math.sin` at each step. The code that runs in the interpreter keeps its speed, because the binary is built with the profile that the orochi command is built with. A binary of `bench/21_richards.py`, in which no function compiles, takes the time of the orochi command. [Benchmarks](../benchmarks.md#compiled-functions) gives the commands that measure them.
 
 ## In a Go program
 

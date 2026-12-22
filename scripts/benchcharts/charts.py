@@ -101,7 +101,9 @@ def load_pyperf(report):
     asyncio_ = [r for r in rows if r.startswith("async_tree")] + ["async_generators", "asyncio_tcp", "asyncio_websockets"]
     cmods = ("pickle pickle_dict pickle_list unpickle unpickle_list regex_v8 regex_effbot regex_dna json_loads "
              "json_dumps telco sqlite_synth base64 gc_traversal xml_etree").split()
-    different = "coverage sqlalchemy_declarative sphinx yaml mako tornado_http asyncio_tcp_ssl".split()
+    # tornado's extension module is built for the stable ABI, so CPython loads
+    # it; asyncio_tcp_ssl runs OpenSSL in CPython and crypto/tls in orochi.
+    different = "tornado_http asyncio_tcp_ssl".split()
     startup = "python_startup python_startup_no_site".split()
 
     def group(r):
@@ -167,11 +169,11 @@ def bench_chart(t, data, runs):
     def x(v):
         return left + (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo)) * plot_w
     gm = math.exp(sum(math.log(v) for v in data.values()) / len(data))
-    out = svg_open(W, H, "bench/: orochi time relative to CPython 3.14.6",
+    out = svg_open(W, H, "bench/: orochi time relative to CPython 3.15.3",
                    "Horizontal bars, one per bench/ program, from 1.0 (as fast as CPython) on a log scale. "
                    f"{sum(v < 1 for v in data.values())} of {len(data)} programs are faster than CPython; geometric mean {gm:.2f}. "
                    "The table in the README lists every value.", t)
-    out.append(text(24, 32, "bench/: orochi's time ÷ CPython 3.14.6's time", 15, t["ink"], weight=600))
+    out.append(text(24, 32, "bench/: orochi's time ÷ CPython 3.15.3's time", 15, t["ink"], weight=600))
     out.append(text(24, 52, f"{len(data)} small programs, best of 9 runs each, "
                     + ("one run" if runs == 1 else f"mean of {NUMBERS.get(runs, runs)} runs") + "; log scale, "
                     "left of 1 means orochi is faster", 12, t["ink2"]))
@@ -215,10 +217,10 @@ def pyperf_chart(t, data):
 
     def x(v):
         return left + (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo)) * plot_w
-    out = svg_open(W, H, "pyperformance: orochi time relative to CPython 3.14.6, by kind of program",
+    out = svg_open(W, H, "pyperformance: orochi time relative to CPython 3.15.3, by kind of program",
                    "One dot per pyperformance benchmark, in six groups, on a log scale from 0.25 to 8, "
                    "with each group's geometric mean marked. The README lists every value.", t)
-    out.append(text(24, 32, "pyperformance 1.14.0: orochi's time ÷ CPython 3.14.6's time", 15, t["ink"],
+    out.append(text(24, 32, "pyperformance 1.14.0: orochi's time ÷ CPython 3.15.3's time", 15, t["ink"],
                     weight=600))
     out.append(text(24, 52, f"{len(data)} benchmarks, grouped by where they spend their time; log scale, "
                     "left of 1 means orochi is faster", 12, t["ink2"]))
@@ -254,11 +256,11 @@ def pyperf_chart(t, data):
     # The two extremes, named.
     lo_r = min(data, key=lambda r: data[r][0])
     hi_r = max(data, key=lambda r: data[r][0])
-    for r, anchor, dx in ((lo_r, "middle", 0), (hi_r, "end", -9)):
+    for r, anchor, dx, dy in ((lo_r, "middle", 0, 17), (hi_r, "end", -9, -9)):
         v, g = data[r]
         gi = [k for k, _ in GROUPS].index(g)
         yc = top + lane_h * gi + lane_h / 2
-        out.append(text(x(v) + dx, yc - 9, f"{r} {v:.2f}", 11.5, t["ink2"], anchor, halo=t["surface"]))
+        out.append(text(x(v) + dx, yc + dy, f"{r} {v:.2f}", 11.5, t["ink2"], anchor, halo=t["surface"]))
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -292,13 +294,13 @@ def compiled_chart(t, data, runs):
     def x(v):
         return left + (math.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo)) * plot_w
     interp = [data[n][0] for n in names]
-    out = svg_open(W, H, "bench/compiled: time relative to CPython 3.14.6, in the interpreter and compiled",
+    out = svg_open(W, H, "bench/compiled: time relative to CPython 3.15.3, in the interpreter and compiled",
                    f"Two dots for each of the {len(names)} bench/compiled programs, on a log scale: orochi's time "
-                   "and the time of the binary that orochi-compile built, each divided by CPython 3.14.6's. "
+                   "and the time of the binary that orochi-compile built, each divided by CPython 3.15.3's. "
                    f"Compiled, from {data[names[0]][1]:.3f} for {names[0]} to {data[names[-1]][1]:.3f} for "
                    f"{names[-1]}; in the interpreter, from {min(interp):.2g} to {max(interp):.2g}. "
                    "The benchmarks page lists every value.", t)
-    out.append(text(24, 32, "bench/compiled: time ÷ CPython 3.14.6's time", 15, t["ink"], weight=600))
+    out.append(text(24, 32, "bench/compiled: time ÷ CPython 3.15.3's time", 15, t["ink"], weight=600))
     out.append(text(24, 52, f"{len(names)} numeric functions, best of 9 runs each, "
                     + ("one run" if runs == 1 else f"median of {NUMBERS.get(runs, runs)} runs") + "; log scale, "
                     "left of 1 means faster than CPython", 12, t["ink2"]))

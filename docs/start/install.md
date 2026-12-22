@@ -55,7 +55,7 @@ Most Python code runs unchanged. The main differences:
 
 - **No C extensions.** Packages that ship compiled C code, such as NumPy, pandas or lxml, cannot be imported. Pure-Python packages work. See [Packages and tools](../guide/packages.md).
 - **The standard library is built in.** The standard library is inside the binary, so there is no `Lib/` directory on disk. Compiled bytecode is cached in your user cache directory.
-- **Memory use.** An empty process takes about 35 MB, against CPython's 15 MB. The command trades memory for speed by running Go's garbage collector less often (`GOGC=500`). Set the `GOGC` environment variable to change that.
+- **Memory use.** An empty process takes about 36 MB, against CPython's 14 MB. The command trades memory for speed by running Go's garbage collector less often (`GOGC=500`). Set the `GOGC` environment variable to change that.
 
 [Compatibility](../reference/compatibility.md) has the details.
 

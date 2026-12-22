@@ -72,59 +72,61 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-dark.svg">
-  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.33 for 10_global_builtin to 1.06 for 18_fannkuch; geometric mean 0.59. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
+  <img alt="Bar chart of orochi's time divided by CPython's for the 21 bench/ programs, from 0.37 for 07_dict_iter to 1.13 for 03_fib; geometric mean 0.68. docs/benchmarks.md has every value." src="docs/images/bench-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/pyperformance-dark.svg">
-  <img alt="Dot plot of orochi's time divided by CPython's for 92 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.07, asyncio 1.15, Python applications and libraries 1.42, work in C modules 1.41, start-up 1.05, different code on the two sides 1.94. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
+  <img alt="Dot plot of orochi's time divided by CPython's for 91 pyperformance benchmarks in six groups, each group with its geometric mean: small Python programs 1.12, asyncio 1.19, Python applications and libraries 1.60, work in C modules 1.50, start-up 1.78, different code on the two sides 1.77. docs/benchmarks.md has every value." src="docs/images/pyperformance-light.svg" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compiled-dark.svg">
-  <img alt="Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.022 for 02_loop_arithmetic to 0.560 for 01_fib; in the interpreter, from 0.46 to 0.78. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
+  <img alt="Dot plot of the six bench/compiled programs on a log scale: the time of orochi's interpreter and of the binary that orochi-compile built, each divided by CPython's. Compiled, from 0.023 for 02_loop_arithmetic to 0.824 for 01_fib; in the interpreter, from 0.46 to 1.12. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
 </picture>
 
-Each value is orochi's time divided by CPython 3.14.6's on the same machine.
+Each value is orochi's time divided by CPython 3.15.3's on the same machine.
 Lower is faster: below 1, orochi is faster than CPython.
 
-- **`bench/`**, 21 small CPU-bound programs: geometric mean 0.59, and orochi
-  is faster on 19 of them. They are the kind of program the interpreter loop
+- **`bench/`**, 21 small CPU-bound programs: geometric mean 0.68, and orochi
+  is faster on 16 of them. They are the kind of program the interpreter loop
   was tuned on, so they show orochi at its best.
-- **pyperformance 1.14.0**: small Python programs run at 1.07 of CPython's
-  time, asyncio programs at 1.15, Python applications and libraries at 1.42,
+- **pyperformance 1.14.0**: small Python programs run at 1.12 of CPython's
+  time, asyncio programs at 1.19, Python applications and libraries at 1.60,
   and programs whose work is in CPython's C modules (Go translations in
-  orochi) at 1.41. Over the 85 benchmarks that run the same code on both, the
-  geometric mean is 1.24. The seven in the last group run different code on
-  the two sides, such as C extensions that only CPython loads.
+  orochi) at 1.50. Over the 89 benchmarks that run the same code on both, the
+  geometric mean is 1.35. CPython 3.15 raised the bar: since the comparison of
+  v0.10.1 with CPython 3.14.6, orochi's own times fell by 8% and CPython's by
+  14%.
 - **Compiled functions**: `orochi-compile` compiles numeric functions to Go.
-  Their loops of arithmetic run 11 to 21 times as fast as in the interpreter
-  and 18 to 45 times as fast as in CPython; recursive calls run 1.4 times as
-  fast ([table](docs/benchmarks.md#compiled-functions)).
+  Their loops of arithmetic run 10 to 20 times as fast as in the interpreter
+  and 14 to 44 times as fast as in CPython; recursive calls run 1.4 times as
+  fast as in the interpreter ([table](docs/benchmarks.md#compiled-functions)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/parallel-dark.svg">
-  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.94 with two, 3.51 with four, 7.00 with eight. Separate processes, one interpreter each: 1.97, 3.67 and 7.23. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
+  <img alt="Line chart of throughput against the number of interpreters, relative to one. Interpreters in one process: 1.93 with two, 3.57 with four, 7.16 with eight. Separate processes, one interpreter each: 1.96, 3.71 and 7.28. A dashed line marks linear scaling." src="docs/images/parallel-light.svg" width="760">
 </picture>
 
 - **Interpreters in parallel**: interpreters that one Go program opens with
-  `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.94
-  times the work of one with two, 3.51 times with four and 7.00 times with
-  eight. Separate processes do 1.97, 3.67 and 7.23 times, so sharing a
-  process costs eight interpreters about 4%.
-- **Start-up and memory**: `orochi -I -S -c pass` takes 12.4 ms, against
-  11.6 ms, and an empty process about 35 MB of memory, against 15 MB. The
+  `orochi.New`, each running a CPU-bound loop on its own goroutine, do 1.93
+  times the work of one with two, 3.57 times with four and 7.16 times with
+  eight. Separate processes do 1.96, 3.71 and 7.28 times, so sharing a
+  process costs eight interpreters about 2%.
+- **Start-up and memory**: `orochi -I -S -c pass` takes 12.6 ms, against
+  8.0 ms, and an empty process about 36 MB of memory, against 14 MB. The
   command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
   it.
-- **Slowest operations**: calls with `**kwargs` (about 2.8x), comprehensions
-  of a few elements (2x for lists and dicts, 2.7x for sets), `list.append`
-  with `list.pop` (2.1x), `str.strip` and `str.split` (1.9x), creating small
-  tuples (1.9x), and loads and stores of instance attributes (1.5 to 2.1x).
-  Allocation in Go costs more than CPython's free lists.
+- **Slowest operations**: calls with `**kwargs` (2.9x), comprehensions of a few
+  elements (2.3x for lists and dicts, 2.7x for sets), class methods and
+  properties (2.1x), creating tuples and small instances (2.0x), `str.split`
+  and `str.strip` (2.0x), and loads and stores of instance attributes (1.8x).
+  Allocation in Go costs more than CPython's free lists. The `coverage`
+  benchmark, which uses `sys.monitoring`, takes 8x.
 
-Measured on 2026-12-20: Apple M4 Max, macOS 27.0.1, orochi v0.10.1 built by
-go1.27.0 with the command's PGO profile, against CPython 3.14.6 from Homebrew
-(built with PGO and LTO). See [docs/benchmarks.md](docs/benchmarks.md) for
+Measured on 2026-12-22: Apple M4 Max, macOS 27.0.1, orochi v0.11.0 built by
+go1.27.0 with the command's PGO profile, against CPython 3.15.3 built from its
+source with PGO and LTO. See [docs/benchmarks.md](docs/benchmarks.md) for
 the method, the environment and every result.
 
 ## Design
@@ -792,13 +794,14 @@ available.
 The Go version is 1.27 (see `go.mod`). The build needs nothing outside the
 repository. `cmd/orochi/default.pgo` is the CPU profile from which Go's
 profile-guided optimization builds the command (`go build` and `go install`
-use it). With it, the command takes 2.5% less time over the 92 pyperformance
-benchmarks, none of which the profile comes from. `tools/gen-pgo.sh` makes the
-profile again, from CPython's tests of common modules and the programs of
-`bench/`. A Go program that embeds orochi gets the same optimization by
-putting such a profile in its own main package. The tests and the code generators also read CPython's sources,
-which `tools/fetch-cpython.sh` downloads (CPython 3.15.3, checked against a
-SHA-256) into `third_party/cpython-src`, and the tests of `internal/bzip2` and
+use it). With it, the command took 2.5% less time over the 92 pyperformance
+benchmarks (measured on 2026-12-17), none of which the profile comes from.
+`tools/gen-pgo.sh` makes the profile again, from CPython's tests of common
+modules and the programs of `bench/`. A Go program that embeds orochi gets the
+same optimization by putting such a profile in its own main package. The tests
+and the code generators also read CPython's sources, which
+`tools/fetch-cpython.sh` downloads (CPython 3.15.3, checked against a SHA-256)
+into `third_party/cpython-src`, and the tests of `internal/bzip2` and
 `internal/lzma` read the sample files of bzip2 1.0.8 and xz 5.8.5, which
 `tools/fetch-bzip2-xz.sh` downloads the same way into `third_party`.
 Differential tests compare orochi with a CPython 3.15 binary:
