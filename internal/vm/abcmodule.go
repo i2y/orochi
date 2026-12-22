@@ -34,12 +34,6 @@
 
 package vm
 
-import (
-	"runtime"
-	"sync"
-	"weak"
-)
-
 /*[clinic input]
 module _abc
 [clinic start generated code]*/
@@ -53,35 +47,20 @@ type _abcmodule_state struct {
 	abc_invalidation_counter uint64
 }
 
-// abcStates maps each interpreter to the state of its _abc module
+// abcStates holds the state of each interpreter's _abc module
 // (orochi: see the file's comment).
-var abcStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_abcmodule_state
-}
+var abcStates = NewInterpSlot[_abcmodule_state]()
 
 // _abc_get_state returns the state of the _abc module of the interpreter
 // of ts, making it the first time with the _abc_data type (made by
 // _abcmodule_exec in C) and the counter at 0. orochi: see the file's
 // comment.
 func _abc_get_state(ts *ThreadState) *_abcmodule_state {
-	interp := ts.interp
-	key := weak.Make(interp)
-	abcStates.Lock()
-	defer abcStates.Unlock()
-	if state := abcStates.m[key]; state != nil {
+	if state := abcStates.Get(ts); state != nil {
 		return state
 	}
 	state := &_abcmodule_state{_abc_data_type: &_abc_data_type}
-	if abcStates.m == nil {
-		abcStates.m = make(map[weak.Pointer[Interpreter]]*_abcmodule_state)
-	}
-	abcStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		abcStates.Lock()
-		delete(abcStates.m, key)
-		abcStates.Unlock()
-	}, key)
+	abcStates.Set(ts, state)
 	return state
 }
 

@@ -85,10 +85,8 @@ import (
 	"math"
 	"runtime"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"unsafe"
-	"weak"
 )
 
 /* struct module -- pack values into and (out of) bytes objects */
@@ -109,27 +107,19 @@ type _structmodulestate struct {
 	StructError     Value
 }
 
-// structStates maps each interpreter to the state of its _struct module
+// structStates holds the state of each interpreter's _struct module
 // (orochi: see the header).
-var structStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_structmodulestate
-}
+var structStates = NewInterpSlot[_structmodulestate]()
 
 // _struct_get_state returns the state of the _struct module of the
 // interpreter of ts, making it the first time with the cache, the types
 // and struct.error, which _structmodule_exec makes in C. orochi: see the
 // header.
 func _struct_get_state(ts *ThreadState) *_structmodulestate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	structStates.Lock()
-	state := structStates.m[key]
-	structStates.Unlock()
-	if state != nil {
+	if state := structStates.Get(ts); state != nil {
 		return state
 	}
-	state = &_structmodulestate{
+	state := &_structmodulestate{
 		PyStructType:    typeValue(&PyStructType),
 		unpackiter_type: typeValue(&unpackiter_type),
 	}
@@ -146,21 +136,11 @@ func _struct_get_state(ts *ThreadState) *_structmodulestate {
 		return nil
 	}
 
-	structStates.Lock()
-	defer structStates.Unlock()
-	if prev := structStates.m[key]; prev != nil {
+	if prev := structStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if structStates.m == nil {
-		structStates.m = make(map[weak.Pointer[Interpreter]]*_structmodulestate)
-	}
-	structStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		structStates.Lock()
-		delete(structStates.m, key)
-		structStates.Unlock()
-	}, key)
+	structStates.Set(ts, state)
 	return state
 }
 

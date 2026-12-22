@@ -48,8 +48,6 @@ package vm
 import (
 	"runtime"
 	"strings"
-	"sync"
-	"weak"
 
 	"github.com/i2y/orochi/internal/expat"
 )
@@ -142,15 +140,10 @@ const parseFileBufSize = 2048
 // pyexpat_get_state is pyexpat_get_state on the interpreter of ts: the
 // state is the interpreter's, made the first time (see the header).
 func pyexpat_get_state(ts *ThreadState) *pyexpatState {
-	interp := ts.interp
-	key := weak.Make(interp)
-	pyexpatStates.Lock()
-	state := pyexpatStates.m[key]
-	pyexpatStates.Unlock()
-	if state != nil {
+	if state := pyexpatStates.Get(ts); state != nil {
 		return state
 	}
-	state = &pyexpatState{xmlParseType: &xmlparseType}
+	state := &pyexpatState{xmlParseType: &xmlparseType}
 	state.error = PyErr_NewException(ts, "xml.parsers.expat.ExpatError", NULL, nil)
 	if state.error.IsNULL() {
 		// orochi: C makes the state when the module is imported; here a method
@@ -161,30 +154,17 @@ func pyexpat_get_state(ts *ThreadState) *pyexpatState {
 	}
 	state.strRead = PyUnicode_InternFromString(ts, "read").value()
 
-	pyexpatStates.Lock()
-	defer pyexpatStates.Unlock()
-	if prev := pyexpatStates.m[key]; prev != nil {
+	if prev := pyexpatStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if pyexpatStates.m == nil {
-		pyexpatStates.m = make(map[weak.Pointer[Interpreter]]*pyexpatState)
-	}
-	pyexpatStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		pyexpatStates.Lock()
-		delete(pyexpatStates.m, key)
-		pyexpatStates.Unlock()
-	}, key)
+	pyexpatStates.Set(ts, state)
 	return state
 }
 
-// pyexpatStates maps each interpreter to the state of its pyexpat module
-// (orochi: see the header; zlibStates is the model).
-var pyexpatStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*pyexpatState
-}
+// pyexpatStates holds the state of each interpreter's pyexpat module
+// (orochi: see the header).
+var pyexpatStates = NewInterpSlot[pyexpatState]()
 
 // set_xml_error is set_xml_error: build and raise an ExpatError with the
 // code, lineno and offset attributes.

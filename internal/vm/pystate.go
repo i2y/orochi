@@ -63,8 +63,12 @@ type Interpreter struct {
 	decimalState *decimalState
 	pickleState  *PickleState
 
-	// extSlots are the values of the InterpSlots of extension packages
-	// outside the vm (extapi_state.go), by slot index.
+	// sysState is what CPython keeps for the sys module in its interpreter
+	// state (sysmodule.go), made when first needed.
+	sysState atomic.Pointer[sysState]
+
+	// extSlots are the values of the InterpSlots (extapi_state.go), by slot
+	// index: the states of most extension modules, in the vm and outside.
 	extSlots []unsafe.Pointer
 
 	// codeVersion counts the code objects made (CPython's

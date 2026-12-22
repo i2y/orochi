@@ -16,11 +16,7 @@
 package vm
 
 import (
-	"runtime"
-	"sync"
 	"unsafe"
-
-	"weak"
 )
 
 // simplequeue_state is the state of the _queue module (CPython's
@@ -31,23 +27,15 @@ type simplequeue_state struct {
 
 // simplequeueStates are the module states by interpreter (the compromise
 // of the header).
-var simplequeueStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*simplequeue_state
-}
+var simplequeueStates = NewInterpSlot[simplequeue_state]()
 
 // simplequeue_get_state returns the state of the _queue module of the
 // interpreter of ts, making it when it is first needed.
 func simplequeue_get_state(ts *ThreadState) *simplequeue_state {
-	interp := ts.interp
-	key := weak.Make(interp)
-	simplequeueStates.Lock()
-	state := simplequeueStates.m[key]
-	simplequeueStates.Unlock()
-	if state != nil {
+	if state := simplequeueStates.Get(ts); state != nil {
 		return state
 	}
-	state = &simplequeue_state{}
+	state := &simplequeue_state{}
 
 	// PyErr_NewExceptionWithDoc: the docstring is the __doc__ of the
 	// class's namespace.
@@ -65,20 +53,10 @@ func simplequeue_get_state(ts *ThreadState) *simplequeue_state {
 		return nil
 	}
 
-	simplequeueStates.Lock()
-	defer simplequeueStates.Unlock()
-	if prev := simplequeueStates.m[key]; prev != nil {
+	if prev := simplequeueStates.Get(ts); prev != nil {
 		return prev
 	}
-	if simplequeueStates.m == nil {
-		simplequeueStates.m = make(map[weak.Pointer[Interpreter]]*simplequeue_state)
-	}
-	simplequeueStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		simplequeueStates.Lock()
-		delete(simplequeueStates.m, key)
-		simplequeueStates.Unlock()
-	}, key)
+	simplequeueStates.Set(ts, state)
 	return state
 }
 

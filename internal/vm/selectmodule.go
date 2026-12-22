@@ -53,10 +53,6 @@
 package vm
 
 import (
-	"runtime"
-	"sync"
-	"weak"
-
 	"golang.org/x/sys/unix"
 )
 
@@ -84,20 +80,13 @@ type _selectstate struct {
 
 // selectStates holds the select state of each interpreter. orochi: see
 // the header.
-var selectStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_selectstate
-}
+var selectStates = NewInterpSlot[_selectstate]()
 
 // get_select_state returns the state of the select module of the
 // interpreter of ts (orochi: see the header), or nil before the module
 // is made.
 func get_select_state(ts *ThreadState, module Value) *_selectstate {
-	key := weak.Make(ts.interp)
-	selectStates.Lock()
-	state := selectStates.m[key]
-	selectStates.Unlock()
-	return state
+	return selectStates.Get(ts)
 }
 
 // _selectstate_by_type returns the state of the select module that
@@ -111,22 +100,10 @@ func _selectstate_by_type(ts *ThreadState, type_ *TypeObject) *_selectstate {
 // interpreter of ts, unless it has one, and returns the one it has.
 // orochi: see the header.
 func set_select_state(ts *ThreadState, state *_selectstate) *_selectstate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	selectStates.Lock()
-	defer selectStates.Unlock()
-	if prev := selectStates.m[key]; prev != nil {
+	if prev := selectStates.Get(ts); prev != nil {
 		return prev
 	}
-	if selectStates.m == nil {
-		selectStates.m = make(map[weak.Pointer[Interpreter]]*_selectstate)
-	}
-	selectStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		selectStates.Lock()
-		delete(selectStates.m, key)
-		selectStates.Unlock()
-	}, key)
+	selectStates.Set(ts, state)
 	return state
 }
 

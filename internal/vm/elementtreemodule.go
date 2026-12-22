@@ -59,11 +59,7 @@ package vm
 import (
 	"math"
 	"strings"
-	"sync"
 	"unsafe"
-	"weak"
-
-	"runtime"
 
 	"github.com/i2y/orochi/internal/expat"
 )
@@ -116,27 +112,19 @@ type elementtreestate struct {
 	expat_capi    *pyexpatCAPI
 }
 
-// elementtreeStates maps each interpreter to the state of its _elementtree
-// module (orochi: see the header; zlibStates is the model).
-var elementtreeStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*elementtreestate
-}
+// elementtreeStates holds the state of each interpreter's _elementtree
+// module (orochi: see the header).
+var elementtreeStates = NewInterpSlot[elementtreestate]()
 
 // elementtree_get_state returns the state of the _elementtree module of the
 // interpreter of ts, making it the first time (see the header). It stands
 // for get_elementtree_state, get_elementtree_state_by_cls and
 // get_elementtree_state_by_type.
 func elementtree_get_state(ts *ThreadState) *elementtreestate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	elementtreeStates.Lock()
-	st := elementtreeStates.m[key]
-	elementtreeStates.Unlock()
-	if st != nil {
+	if st := elementtreeStates.Get(ts); st != nil {
 		return st
 	}
-	st = &elementtreestate{
+	st := &elementtreestate{
 		Element_Type:     &ElementType,
 		ElementIter_Type: &ElementIterType,
 		TreeBuilder_Type: &TreeBuilderType,
@@ -165,21 +153,11 @@ func elementtree_get_state(ts *ThreadState) *elementtreestate {
 		return nil
 	}
 
-	elementtreeStates.Lock()
-	defer elementtreeStates.Unlock()
-	if prev := elementtreeStates.m[key]; prev != nil {
+	if prev := elementtreeStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if elementtreeStates.m == nil {
-		elementtreeStates.m = make(map[weak.Pointer[Interpreter]]*elementtreestate)
-	}
-	elementtreeStates.m[key] = st
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		elementtreeStates.Lock()
-		delete(elementtreeStates.m, key)
-		elementtreeStates.Unlock()
-	}, key)
+	elementtreeStates.Set(ts, st)
 	return st
 }
 

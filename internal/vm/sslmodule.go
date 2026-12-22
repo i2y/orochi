@@ -15,12 +15,10 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"weak"
 )
 
 const (
@@ -90,10 +88,7 @@ type sslmoduleState struct {
 	PySSLEOFError              Value
 }
 
-var sslStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*sslmoduleState
-}
+var sslStates = NewInterpSlot[sslmoduleState]()
 
 // The docstrings of the exceptions (Modules/_ssl.c).
 const (
@@ -143,14 +138,9 @@ func sslNewException(ts *ThreadState, name, doc string, base Value) Value {
 }
 
 func ssl_get_state(ts *ThreadState) *sslmoduleState {
-	interp := ts.interp
-	key := weak.Make(interp)
-	sslStates.Lock()
-	if state := sslStates.m[key]; state != nil {
-		sslStates.Unlock()
+	if state := sslStates.Get(ts); state != nil {
 		return state
 	}
-	sslStates.Unlock()
 
 	state := &sslmoduleState{}
 	state.PySSLErrorObject = typeValue(PySSLErrorType)
@@ -168,20 +158,10 @@ func ssl_get_state(ts *ThreadState) *sslmoduleState {
 		return nil
 	}
 
-	sslStates.Lock()
-	defer sslStates.Unlock()
-	if prior := sslStates.m[key]; prior != nil {
+	if prior := sslStates.Get(ts); prior != nil {
 		return prior
 	}
-	if sslStates.m == nil {
-		sslStates.m = make(map[weak.Pointer[Interpreter]]*sslmoduleState)
-	}
-	sslStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		sslStates.Lock()
-		delete(sslStates.m, key)
-		sslStates.Unlock()
-	}, key)
+	sslStates.Set(ts, state)
 	return state
 }
 

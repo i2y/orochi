@@ -82,10 +82,8 @@ package vm
 import (
 	"math"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"unsafe"
-	"weak"
 )
 
 /*[clinic input]
@@ -155,12 +153,9 @@ func get_array_state(module Value) *array_state {
 	return asModule(module).mdState.(*array_state)
 }
 
-// arrayStates maps each interpreter to the state of its array module
+// arrayStates holds the state of each interpreter's array module
 // (orochi: see the header).
-var arrayStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*array_state
-}
+var arrayStates = NewInterpSlot[array_state]()
 
 // array_get_state returns the state of the array module of the
 // interpreter of ts, making it the first time with the interned strings
@@ -168,15 +163,10 @@ var arrayStates struct {
 // orochi: this stands for PyType_GetModuleByDef and PyType_GetModule
 // (see the header).
 func array_get_state(ts *ThreadState) *array_state {
-	interp := ts.interp
-	key := weak.Make(interp)
-	arrayStates.Lock()
-	state := arrayStates.m[key]
-	arrayStates.Unlock()
-	if state != nil {
+	if state := arrayStates.Get(ts); state != nil {
 		return state
 	}
-	state = &array_state{
+	state := &array_state{
 		ArrayType:     &Arraytype,
 		ArrayIterType: &PyArrayIter_Type,
 	}
@@ -186,21 +176,11 @@ func array_get_state(ts *ThreadState) *array_state {
 	state.str___dict__ = PyUnicode_InternFromString(ts, "__dict__").value()
 	state.str_iter = PyUnicode_InternFromString(ts, "iter").value()
 
-	arrayStates.Lock()
-	defer arrayStates.Unlock()
-	if prev := arrayStates.m[key]; prev != nil {
+	if prev := arrayStates.Get(ts); prev != nil {
 		// Another thread made the state first.
 		return prev
 	}
-	if arrayStates.m == nil {
-		arrayStates.m = make(map[weak.Pointer[Interpreter]]*array_state)
-	}
-	arrayStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		arrayStates.Lock()
-		delete(arrayStates.m, key)
-		arrayStates.Unlock()
-	}, key)
+	arrayStates.Set(ts, state)
 	return state
 }
 
