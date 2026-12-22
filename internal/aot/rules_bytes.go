@@ -2,13 +2,14 @@ package aot
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // This file has the operations on bytes and bytearrays: constants, subscripts
-// and slices, storing a byte, + and *, the comparisons, in, iteration and the
-// constructors. Their length and their truth are with those of the containers
+// and slices, storing a byte, + and *, the comparisons, in, iteration, the
+// constructors and the methods. Their length and their truth are with those of the containers
 // (isSized).
 //
 // They are typed operations as those on strs are (rules_str.go): the values are
@@ -309,4 +310,86 @@ func emitBytesBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error
 		return fmt.Errorf("the builtin %s", name)
 	}
 	return nil
+}
+
+// The methods (methods.go has how they are called).
+
+func init() {
+	methodOwners[KindBytes] = "bytes"
+	methodOwners[KindByteArray] = "bytearray"
+	for _, owner := range []string{"bytes.", "bytearray."} {
+		maps.Copy(methods, map[string]*method{
+			owner + "find":       searches(KindBytes, "BytesFind", TypeInt),
+			owner + "rfind":      searches(KindBytes, "BytesFindLast", TypeInt),
+			owner + "index":      searches(KindBytes, "BytesFind", TypeInt, StopStr),
+			owner + "rindex":     searches(KindBytes, "BytesFindLast", TypeInt, StopStr),
+			owner + "count":      searches(KindBytes, "BytesCount", TypeInt),
+			owner + "startswith": searches(KindBytes, "BytesStarts", TypeBool),
+			owner + "endswith":   searches(KindBytes, "BytesEnds", TypeBool),
+			owner + "decode":     encodes(TypeStr, "BytesDecode"),
+		})
+	}
+	maps.Copy(methods, map[string]*method{
+		"bytes.join": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if !c.kinds(KindList) && !c.kinds(KindTuple) {
+					return opInfo{}, false
+				}
+				return c.returns(TypeBytes, StopStr)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				return fg.get(StopStr, pc, "aotrt.BytesJoin(ts, %s, %s)", self, c.data(fg, pc, 0))
+			},
+		},
+		"bytearray.append": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if !c.has(1, KindInt) {
+					return opInfo{}, false
+				}
+				return c.returns(TypeNone, StopStr)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				fg.do(StopStr, pc, "aotrt.ByteArrayAppend(ts, %s, %s)", self, c.intOr(fg, pc, 0, ""))
+				return ""
+			},
+		},
+		"bytearray.extend": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if !c.kinds(KindBytes) && !c.kinds(KindByteArray) {
+					return opInfo{}, false
+				}
+				return c.returns(TypeNone, StopStr)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				fg.do(StopStr, pc, "aotrt.ByteArrayExtend(ts, %s, %s)", self, c.data(fg, pc, 0))
+				return ""
+			},
+		},
+		"bytearray.pop": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if !c.has(0, KindInt) {
+					return opInfo{}, false
+				}
+				return c.returns(TypeInt, StopStr)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				i := fg.temp("int64")
+				fg.line("%s, %s = aotrt.ByteArrayPop(ts, %s, %s)", i, fg.scratch("ok"), self, c.intOr(fg, pc, 0, "-1"))
+				fg.stopIf(StopStr, "!ok", pc)
+				return i
+			},
+		},
+		"bytearray.clear": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if len(c.args) != 0 {
+					return opInfo{}, false
+				}
+				return c.returns(TypeNone, StopStr)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				fg.do(StopStr, pc, "aotrt.ByteArrayClear(ts, %s)", self)
+				return ""
+			},
+		},
+	})
 }

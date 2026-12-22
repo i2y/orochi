@@ -407,3 +407,118 @@ func TestAOTStrRoom(t *testing.T) {
 		}
 	}
 }
+
+// TestAOTStrMethods checks the methods of compiled code next to those of the
+// interpreter.
+func TestAOTStrMethods(t *testing.T) {
+	ts := listThreadState(t)
+	texts := aotTexts(ts)
+	for _, s := range []string{"ABC", "Hello World", "x1", "_a", "123", "١٢", "½", "\t", "a\nb\r\nc\n", "xxabxx", "-7", "+", "ǆ", "ŉ", "a\tb\tc", "ab cd  ef"} {
+		texts = append(texts, PyUnicode_FromString(s))
+	}
+	for c := range 256 {
+		texts = append(texts, latin1[c].value())
+	}
+	call := func(v Value, name string, args ...Value) Value {
+		return PyObject_VectorcallMethod(ts, PyUnicode_InternFromString(ts, name).value(), append([]Value{v}, args...), nil)
+	}
+	show := func(v Value, name string, args []Value) string {
+		return reprOf(t, ts, v) + "." + name + reprOf(t, ts, tupleFromRegs(args).value())
+	}
+	check := func(got Value, ok bool, v Value, name string, args ...Value) {
+		t.Helper()
+		aotSameStr(t, ts, show(v, name, args), got, ok, call(v, name, args...), append(args, v)...)
+	}
+	truth := func(b bool) Value { return PyBool_FromLong(b) }
+
+	tests := []string{"isalpha", "isalnum", "isdigit", "isdecimal", "isnumeric", "isspace", "isupper", "islower", "istitle", "isprintable", "isidentifier", "isascii"}
+	plain := map[string]func(ts *ThreadState, v Value) (Value, bool){
+		"upper": AOTStrUpper, "lower": AOTStrLower, "title": AOTStrTitle, "capitalize": AOTStrCapitalize, "casefold": AOTStrCaseFold, "swapcase": AOTStrSwapCase,
+	}
+	bounds := []int64{math.MinInt64, -3, 0, 1, 2, 5, math.MaxInt64}
+	for _, v := range texts {
+		for i, name := range tests {
+			check(truth(AOTStrTest(ts, v, 1<<i)), true, v, name)
+		}
+		for name, f := range plain {
+			got, ok := f(ts, v)
+			check(got, ok, v, name)
+		}
+		for _, ends := range []bool{false, true} {
+			got, ok := AOTStrSplitLines(ts, v, ends)
+			check(got, ok, v, "splitlines", truth(ends))
+		}
+		for _, chars := range []Value{Py_None, PyUnicode_FromString(""), PyUnicode_FromString("x "), PyUnicode_FromString("aあ\U0001f600")} {
+			check(AOTStrStrip(v, chars), true, v, "strip", chars)
+			check(AOTStrStripLeft(v, chars), true, v, "lstrip", chars)
+			check(AOTStrStripRight(v, chars), true, v, "rstrip", chars)
+		}
+		for _, width := range []int64{math.MinInt64, -1, 0, 1, 3, 8, 13, 50, math.MaxInt64} {
+			n := MakeInt(width)
+			got, ok := AOTStrZeroFill(ts, v, width)
+			check(got, ok, v, "zfill", n)
+			got, ok = AOTStrExpandTabs(ts, v, width)
+			check(got, ok, v, "expandtabs", n)
+			for _, fill := range []Value{AOTSpace(), PyUnicode_FromString("é"), PyUnicode_FromString("あ"), PyUnicode_FromString(""), PyUnicode_FromString("ab")} {
+				got, ok = AOTStrLeft(ts, v, width, fill)
+				check(got, ok, v, "ljust", n, fill)
+				got, ok = AOTStrRight(ts, v, width, fill)
+				check(got, ok, v, "rjust", n, fill)
+				got, ok = AOTStrCenter(ts, v, width, fill)
+				check(got, ok, v, "center", n, fill)
+			}
+		}
+	}
+	subs := aotTexts(ts)
+	subs = append(subs, PyUnicode_FromString("bc"), PyUnicode_FromString("本"), PyUnicode_FromString(","), PyUnicode_FromString(" "), PyUnicode_FromString("xx"))
+	for _, v := range texts[:len(texts)-256+20] {
+		for _, sub := range subs {
+			for _, start := range bounds {
+				for _, stop := range bounds {
+					a, b := MakeInt(start), MakeInt(stop)
+					check(MakeInt(AOTStrCount(v, sub, start, stop)), true, v, "count", sub, a, b)
+					check(MakeInt(AOTStrFind(v, sub, start, stop)), true, v, "find", sub, a, b)
+					check(MakeInt(AOTStrFindLast(v, sub, start, stop)), true, v, "rfind", sub, a, b)
+					check(truth(AOTStrStarts(v, sub, start, stop)), true, v, "startswith", sub, a, b)
+					check(truth(AOTStrEnds(v, sub, start, stop)), true, v, "endswith", sub, a, b)
+				}
+			}
+			pair := tupleFromRegs([]Value{PyUnicode_FromString("hel"), sub}).value()
+			for _, some := range []Value{pair, emptyTuple.value(), tupleFromRegs([]Value{sub, MakeInt(1)}).value()} {
+				b, ok := AOTStrStartsAny(ts, v, some, 0, math.MaxInt64)
+				check(truth(b), ok, v, "startswith", some)
+				b, ok = AOTStrEndsAny(ts, v, some, 0, math.MaxInt64)
+				check(truth(b), ok, v, "endswith", some)
+			}
+			check(AOTStrRemovePrefix(ts, v, sub), true, v, "removeprefix", sub)
+			check(AOTStrRemoveSuffix(ts, v, sub), true, v, "removesuffix", sub)
+			got, ok := AOTStrPartition(ts, v, sub)
+			check(got, ok, v, "partition", sub)
+			got, ok = AOTStrPartitionRight(ts, v, sub)
+			check(got, ok, v, "rpartition", sub)
+			for _, most := range []int64{math.MinInt64, -1, 0, 1, 2, math.MaxInt64} {
+				n := MakeInt(most)
+				for _, sep := range []Value{sub, Py_None} {
+					got, ok = AOTStrSplit(ts, v, sep, most)
+					check(got, ok, v, "split", sep, n)
+					got, ok = AOTStrSplitRight(ts, v, sep, most)
+					check(got, ok, v, "rsplit", sep, n)
+				}
+				for _, by := range []Value{subs[0], subs[1], subs[4], subs[7]} {
+					got, ok = AOTStrReplace(ts, v, sub, by, most)
+					check(got, ok, v, "replace", sub, by, n)
+				}
+			}
+			for _, items := range [][]Value{{}, {v}, {v, sub}, {sub, sub, v}, {v, MakeInt(1)}, {sub, Py_None}} {
+				list, tuple := PyList_New(len(items)).value(), tupleFromRegs(items).value()
+				copy(PySequence_Fast_ITEMS(list), items)
+				got, ok = AOTStrJoin(ts, v, list)
+				check(got, ok, v, "join", list)
+				got, ok = AOTStrJoin(ts, v, tuple)
+				check(got, ok, v, "join", tuple)
+			}
+			got, ok = AOTStrJoin(ts, v, sub)
+			check(got, ok, v, "join", sub)
+		}
+	}
+}

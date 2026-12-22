@@ -221,3 +221,58 @@ print([octets.b_slice(b, 0, 9) is b for b in (b'ab', b'a', b'', bytes([1, 2]))],
 		{"octets", "a_extend_in_place", aot.StopStr, 0, "before"},
 	})
 }
+
+// TestMethodStops checks the stops of the methods of str: the interpreter makes
+// the call and raises.
+func TestMethodStops(t *testing.T) {
+	out, c := kernelCompare(t, `
+import codecs, traceback
+import words
+
+def show(label, f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(label, 'raises', type(e).__name__, e)
+        print(''.join(traceback.format_exception(e)), end='')
+    else:
+        print(label, type(r).__name__, ascii(r))
+
+show('split', lambda: words.m_split_at('abc', ''))
+show('split some', lambda: words.m_split_some('abc', '', 2))
+show('partition', lambda: words.m_partition('abc', ''))
+show('index', lambda: words.m_index('abc', 'x'))
+show('rindex', lambda: words.m_rindex('abc', 'x'))
+show('fill', lambda: words.m_pad_with('abc', 5, 'xy'))
+show('empty fill', lambda: words.m_pad_with('abc', 5, ''))
+show('join', lambda: words.m_join(['a', 1], '-'))
+show('join of a subclass', lambda: words.m_join([type('S', (str,), {'__str__': lambda self: 'no'})('a'), 'b'], '-'))
+show('width', lambda: words.m_pad('abc', 2**62))
+show('surrogate', lambda: words.m_encode('a\ud800'))
+
+def handler(e):
+    print('handler', e.object == 'a\ud800', e.start, e.end)
+    return '?', e.end
+strict = codecs.lookup_error('strict')
+codecs.register_error('strict', handler)
+show('handler', lambda: words.m_encode('a\ud800'))
+codecs.register_error('strict', strict)
+
+s = 'ab'
+print(words.m_strip_same(s), words.m_strip_same(' ab'), words.m_strip_none(s) is s, words.m_replace_some(s, 'x', 5) is s,
+      [words.m_upper(c) is c for c in ('A', 'AB', '')], [w is c for w, c in zip(words.m_split('a,b'), 'ab')])
+`)
+	aotCheckOutput(t, out, "split raises ValueError empty separator", "partition raises ValueError empty separator",
+		"index raises ValueError substring not found", "fill raises TypeError The fill character must be exactly one character long",
+		"join raises TypeError sequence item 1: expected str instance, int found", "surrogate raises UnicodeEncodeError", "width raises MemoryError")
+	checkStops(t, c, []stopCase{
+		{"words", "m_split_at", aot.StopStr, 0, "before"},
+		{"words", "m_partition", aot.StopStr, 0, "before"},
+		{"words", "m_index", aot.StopStr, 0, "before"},
+		{"words", "m_rindex", aot.StopStr, 0, "before"},
+		{"words", "m_pad_with", aot.StopStr, 0, "before"},
+		{"words", "m_join", aot.StopStr, 0, "before"},
+		{"words", "m_pad", aot.StopStr, 0, "before"},
+		{"words", "m_encode", aot.StopStr, 0, "before"},
+	})
+}

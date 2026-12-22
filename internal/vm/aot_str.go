@@ -708,3 +708,217 @@ func AOTStrFloat(ts *ThreadState, v Value) (float64, bool) {
 	}
 	return PyFloat_AS_DOUBLE(r), true
 }
+
+// The methods of str. The arguments are exact strs, ints, None and lists,
+// tuples, dicts and sets of these exact types: nothing here looks at a type
+// that a program can change. Where a function has ok, it is false where the
+// method raises.
+
+// The tests of AOTStrTest, the methods isalpha to istitle.
+const (
+	AOTIsAlpha = 1 << iota
+	AOTIsAlnum
+	AOTIsDigit
+	AOTIsDecimal
+	AOTIsNumeric
+	AOTIsSpace
+	AOTIsUpper
+	AOTIsLower
+	AOTIsTitle
+	AOTIsPrintable
+	AOTIsIdentifier
+	AOTIsASCII
+)
+
+// aotTests are the methods of the tests, by the number of the bit.
+var aotTests = [...]func(ts *ThreadState, v Value) Value{
+	unicode_isalpha_impl, unicode_isalnum_impl, unicode_isdigit_impl, unicode_isdecimal_impl, unicode_isnumeric_impl, unicode_isspace_impl,
+	unicode_isupper_impl, unicode_islower_impl, unicode_istitle_impl, unicode_isprintable_impl, unicode_isidentifier_impl, unicode_isascii_impl,
+}
+
+// aotLatin1Tests has, for each character below U+0100, the tests that it
+// passes as a str of its own.
+var aotLatin1Tests [256]uint16
+
+func init() {
+	for c := range aotLatin1Tests {
+		// The shared strs of these characters are made later than this runs.
+		v := newStrData(string([]byte{byte(c)}), PyUnicode_1BYTE_KIND, c < 128).value()
+		for i, test := range aotTests {
+			if Is(test(nil, v), Py_True) {
+				aotLatin1Tests[c] |= 1 << i
+			}
+		}
+	}
+}
+
+// AOTStrTest reports whether v passes the test, one of the constants above.
+func AOTStrTest(ts *ThreadState, v Value, test uint16) bool {
+	if s := asStr(v); len(s.data) == 1 {
+		return aotLatin1Tests[s.data[0]]&test != 0
+	}
+	return aotStrTest(ts, v, test)
+}
+
+// aotStrTest is AOTStrTest of a str that is not one Latin-1 character.
+func aotStrTest(ts *ThreadState, v Value, test uint16) bool {
+	return Is(aotTests[bits.TrailingZeros16(test)](ts, v), Py_True)
+}
+
+// AOTStrUpper to AOTStrSwapCase are the methods that change the case. ok is
+// false where there is no memory for the result.
+func AOTStrUpper(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, unicode_upper_impl(ts, v))
+}
+func AOTStrLower(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, unicode_lower_impl(ts, v))
+}
+func AOTStrTitle(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, unicode_title_impl(ts, v))
+}
+func AOTStrCapitalize(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, unicode_capitalize_impl(ts, v))
+}
+func AOTStrCaseFold(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, unicode_casefold_impl(ts, v))
+}
+func AOTStrSwapCase(ts *ThreadState, v Value) (Value, bool) {
+	return aotDone(ts, unicode_swapcase_impl(ts, v))
+}
+
+// AOTStrStrip is v.strip(), AOTStrStripLeft v.lstrip() and AOTStrStripRight
+// v.rstrip(), of white space or of the characters of chars, a str or None.
+func AOTStrStrip(v, chars Value) Value      { return aotStrStrip(v, chars, BOTHSTRIP) }
+func AOTStrStripLeft(v, chars Value) Value  { return aotStrStrip(v, chars, LEFTSTRIP) }
+func AOTStrStripRight(v, chars Value) Value { return aotStrStrip(v, chars, RIGHTSTRIP) }
+
+func aotStrStrip(v, chars Value, side int) Value {
+	if Is(chars, Py_None) {
+		return do_strip(v, side)
+	}
+	return _PyUnicode_XStrip(asStr(v), side, asStr(chars))
+}
+
+// AOTStrFind is v.find(sub, start, stop) and AOTStrFindLast v.rfind of these:
+// -1 where sub is not there. AOTStrCount is v.count(sub, start, stop).
+func AOTStrFind(v, sub Value, start, stop int64) int64 {
+	return int64(max(any_find_slice(asStr(v), asStr(sub), int(start), int(stop), 1), -1))
+}
+func AOTStrFindLast(v, sub Value, start, stop int64) int64 {
+	return int64(max(any_find_slice(asStr(v), asStr(sub), int(start), int(stop), -1), -1))
+}
+func AOTStrCount(v, sub Value, start, stop int64) int64 {
+	return int64(unicode_count_impl(asStr(v), asStr(sub), int(start), int(stop)))
+}
+
+// AOTStrStarts is v.startswith(sub, start, stop) and AOTStrEnds v.endswith of
+// these. AOTStrStartsAny and AOTStrEndsAny are the same for a tuple; ok is
+// false where one of its items is no str.
+func AOTStrStarts(v, sub Value, start, stop int64) bool {
+	return tailmatch(asStr(v), asStr(sub), int(start), int(stop), -1) != 0
+}
+func AOTStrEnds(v, sub Value, start, stop int64) bool {
+	return tailmatch(asStr(v), asStr(sub), int(start), int(stop), 1) != 0
+}
+func AOTStrStartsAny(ts *ThreadState, v, subs Value, start, stop int64) (r, ok bool) {
+	x, ok := aotDone(ts, unicode_startswith_impl(ts, v, subs, int(start), int(stop)))
+	return Is(x, Py_True), ok
+}
+func AOTStrEndsAny(ts *ThreadState, v, subs Value, start, stop int64) (r, ok bool) {
+	x, ok := aotDone(ts, unicode_endswith_impl(ts, v, subs, int(start), int(stop)))
+	return Is(x, Py_True), ok
+}
+
+// AOTStrSplit is v.split(sep, most) and AOTStrSplitRight v.rsplit(sep, most),
+// for a sep that is a str or None: a list. ok is false for an empty sep.
+func AOTStrSplit(ts *ThreadState, v, sep Value, most int64) (Value, bool) {
+	return aotDone(ts, unicode_split_impl(ts, v, sep, int(most)))
+}
+func AOTStrSplitRight(ts *ThreadState, v, sep Value, most int64) (Value, bool) {
+	return aotDone(ts, unicode_rsplit_impl(ts, v, sep, int(most)))
+}
+
+// AOTStrSplitLines is v.splitlines(ends).
+func AOTStrSplitLines(ts *ThreadState, v Value, ends bool) (Value, bool) {
+	return aotDone(ts, PyUnicode_Splitlines(ts, v, ends))
+}
+
+// AOTStrPartition is v.partition(sep) and AOTStrPartitionRight
+// v.rpartition(sep), tuples of three strs. ok is false for an empty sep.
+func AOTStrPartition(ts *ThreadState, v, sep Value) (Value, bool) {
+	return aotDone(ts, PyUnicode_Partition(ts, v, sep))
+}
+func AOTStrPartitionRight(ts *ThreadState, v, sep Value) (Value, bool) {
+	return aotDone(ts, PyUnicode_RPartition(ts, v, sep))
+}
+
+// AOTStrJoin is v.join(items) for a list, a tuple, a dict, a set or a str,
+// whose iterators run no Python code; ok is false where an item is no str or
+// the result is too large. A list and a tuple can hold strs of a subclass,
+// whose characters are taken as they are.
+func AOTStrJoin(ts *ThreadState, v, items Value) (Value, bool) {
+	return aotDone(ts, PyUnicode_Join(ts, v, items))
+}
+
+// AOTStrReplace is v.replace(old, new, most); ok is false where the result is
+// too large.
+func AOTStrReplace(ts *ThreadState, v, old, new Value, most int64) (Value, bool) {
+	return aotDone(ts, replace(ts, v, old, new, int(most)))
+}
+
+// AOTStrRemovePrefix is v.removeprefix(sub) and AOTStrRemoveSuffix
+// v.removesuffix(sub).
+func AOTStrRemovePrefix(ts *ThreadState, v, sub Value) Value {
+	return unicode_removeprefix_impl(ts, v, sub)
+}
+func AOTStrRemoveSuffix(ts *ThreadState, v, sub Value) Value {
+	return unicode_removesuffix_impl(ts, v, sub)
+}
+
+// AOTStrZeroFill is v.zfill(width). AOTStrLeft, AOTStrRight and AOTStrCenter
+// are v.ljust(width, fill), v.rjust(width, fill) and v.center(width, fill). ok
+// is false where the result is too large or fill is not one character.
+func AOTStrZeroFill(ts *ThreadState, v Value, width int64) (Value, bool) {
+	return aotDone(ts, unicode_zfill_impl(ts, v, int(width)))
+}
+func AOTStrLeft(ts *ThreadState, v Value, width int64, fill Value) (Value, bool) {
+	return aotStrPad(ts, v, width, fill, unicode_ljust_impl)
+}
+func AOTStrRight(ts *ThreadState, v Value, width int64, fill Value) (Value, bool) {
+	return aotStrPad(ts, v, width, fill, unicode_rjust_impl)
+}
+func AOTStrCenter(ts *ThreadState, v Value, width int64, fill Value) (Value, bool) {
+	return aotStrPad(ts, v, width, fill, unicode_center_impl)
+}
+
+// AOTSpace is the fill that is left out.
+func AOTSpace() Value { return latin1[' '].value() }
+
+func aotStrPad(ts *ThreadState, v Value, width int64, fill Value, pad func(ts *ThreadState, v Value, width int, fill rune) Value) (Value, bool) {
+	if PyUnicode_GET_LENGTH(asStr(fill)) != 1 {
+		return NULL, false
+	}
+	return aotDone(ts, pad(ts, v, int(width), PyUnicode_READ_CHAR(asStr(fill), 0)))
+}
+
+// AOTStrExpandTabs is v.expandtabs(size); ok is false where the result is too
+// large, and for a size that is no C int.
+func AOTStrExpandTabs(ts *ThreadState, v Value, size int64) (Value, bool) {
+	if int64(int32(size)) != size {
+		return NULL, false
+	}
+	return aotDone(ts, unicode_expandtabs_impl(ts, v, int(size)))
+}
+
+// AOTStrTranslate is v.translate(table) of a dict; ok is false where a value
+// is not None, a str or a code point, and where a key is neither an int nor a
+// str: the lookup would call its __eq__.
+func AOTStrTranslate(ts *ThreadState, v, table Value) (Value, bool) {
+	var key Value
+	for pos := 0; PyDict_Next(table, &pos, &key, nil); {
+		if !PyLong_CheckExact(key) && !PyUnicode_CheckExact(key) {
+			return NULL, false
+		}
+	}
+	return aotDone(ts, unicode_translate(ts, v, table))
+}

@@ -6,7 +6,9 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
-// This file has the calls of the methods of lists, tuples, dicts and sets.
+// This file has the calls of the methods of lists, tuples, dicts and sets;
+// those of strs (methods_str.go), bytes and bytearrays (rules_bytes.go) are
+// called in the same way.
 //
 // LoadMethod gives the method and the object. The type is one that nobody can
 // change, so the method is known when the type is proven, and there is nothing
@@ -35,6 +37,8 @@ type methodCall struct {
 	first int32
 	// result is the type of what the call returns.
 	result Type
+	// extra is what infer finds for emit besides.
+	extra string
 }
 
 // A method is how a method of a builtin type is compiled.

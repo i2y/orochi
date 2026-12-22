@@ -115,3 +115,113 @@ func StrIntBase(ts *Thread, v Value, base int64) (i int64, ok bool) {
 	return vm.AOTStrIntBase(ts, v, base)
 }
 func StrFloat(ts *Thread, v Value) (x float64, ok bool) { return vm.AOTStrFloat(ts, v) }
+
+// The methods of str. The arguments are exact strs, ints, None and containers
+// of these. ok is false where the method raises.
+
+// The tests of StrTest, the methods isalpha to isascii.
+const (
+	IsAlpha      = vm.AOTIsAlpha
+	IsAlnum      = vm.AOTIsAlnum
+	IsDigit      = vm.AOTIsDigit
+	IsDecimal    = vm.AOTIsDecimal
+	IsNumeric    = vm.AOTIsNumeric
+	IsSpace      = vm.AOTIsSpace
+	IsUpper      = vm.AOTIsUpper
+	IsLower      = vm.AOTIsLower
+	IsTitle      = vm.AOTIsTitle
+	IsPrintable  = vm.AOTIsPrintable
+	IsIdentifier = vm.AOTIsIdentifier
+	IsASCII      = vm.AOTIsASCII
+)
+
+// StrTest reports whether v passes the test, one of the constants above.
+func StrTest(ts *Thread, v Value, test uint16) bool { return vm.AOTStrTest(ts, v, test) }
+
+// StrUpper to StrSwapCase are the methods that change the case.
+func StrUpper(ts *Thread, v Value) (r Value, ok bool)      { return vm.AOTStrUpper(ts, v) }
+func StrLower(ts *Thread, v Value) (r Value, ok bool)      { return vm.AOTStrLower(ts, v) }
+func StrTitle(ts *Thread, v Value) (r Value, ok bool)      { return vm.AOTStrTitle(ts, v) }
+func StrCapitalize(ts *Thread, v Value) (r Value, ok bool) { return vm.AOTStrCapitalize(ts, v) }
+func StrCaseFold(ts *Thread, v Value) (r Value, ok bool)   { return vm.AOTStrCaseFold(ts, v) }
+func StrSwapCase(ts *Thread, v Value) (r Value, ok bool)   { return vm.AOTStrSwapCase(ts, v) }
+
+// StrStrip, StrStripLeft and StrStripRight are strip, lstrip and rstrip of the
+// characters of chars, a str or None for white space.
+func StrStrip(v, chars Value) Value      { return vm.AOTStrStrip(v, chars) }
+func StrStripLeft(v, chars Value) Value  { return vm.AOTStrStripLeft(v, chars) }
+func StrStripRight(v, chars Value) Value { return vm.AOTStrStripRight(v, chars) }
+
+// StrFind, StrFindLast, StrCount, StrStarts and StrEnds are find, rfind, count,
+// startswith and endswith of a str between two bounds; StrStartsAny and
+// StrEndsAny are the last two for a tuple.
+func StrFind(v, sub Value, start, stop int64) int64 { return vm.AOTStrFind(v, sub, start, stop) }
+func StrFindLast(v, sub Value, start, stop int64) int64 {
+	return vm.AOTStrFindLast(v, sub, start, stop)
+}
+func StrCount(v, sub Value, start, stop int64) int64 { return vm.AOTStrCount(v, sub, start, stop) }
+func StrStarts(v, sub Value, start, stop int64) bool { return vm.AOTStrStarts(v, sub, start, stop) }
+func StrEnds(v, sub Value, start, stop int64) bool   { return vm.AOTStrEnds(v, sub, start, stop) }
+func StrStartsAny(ts *Thread, v, subs Value, start, stop int64) (r, ok bool) {
+	return vm.AOTStrStartsAny(ts, v, subs, start, stop)
+}
+func StrEndsAny(ts *Thread, v, subs Value, start, stop int64) (r, ok bool) {
+	return vm.AOTStrEndsAny(ts, v, subs, start, stop)
+}
+
+// StrSplit and StrSplitRight are split and rsplit with a separator that is a
+// str or None, and at most most cuts, or any number for a most below 0.
+// StrSplitLines is splitlines(ends), and StrPartition and StrPartitionRight
+// partition and rpartition.
+func StrSplit(ts *Thread, v, sep Value, most int64) (r Value, ok bool) {
+	return vm.AOTStrSplit(ts, v, sep, most)
+}
+func StrSplitRight(ts *Thread, v, sep Value, most int64) (r Value, ok bool) {
+	return vm.AOTStrSplitRight(ts, v, sep, most)
+}
+func StrSplitLines(ts *Thread, v Value, ends bool) (r Value, ok bool) {
+	return vm.AOTStrSplitLines(ts, v, ends)
+}
+func StrPartition(ts *Thread, v, sep Value) (r Value, ok bool) {
+	return vm.AOTStrPartition(ts, v, sep)
+}
+func StrPartitionRight(ts *Thread, v, sep Value) (r Value, ok bool) {
+	return vm.AOTStrPartitionRight(ts, v, sep)
+}
+
+// StrJoin is v.join(items) of a list, a tuple, a dict, a set or a str.
+func StrJoin(ts *Thread, v, items Value) (r Value, ok bool) { return vm.AOTStrJoin(ts, v, items) }
+
+// StrReplace is v.replace(old, new, most), where a most below 0 replaces all.
+func StrReplace(ts *Thread, v, old, new Value, most int64) (r Value, ok bool) {
+	return vm.AOTStrReplace(ts, v, old, new, most)
+}
+
+// StrRemovePrefix and StrRemoveSuffix are removeprefix and removesuffix.
+func StrRemovePrefix(ts *Thread, v, sub Value) Value { return vm.AOTStrRemovePrefix(ts, v, sub) }
+func StrRemoveSuffix(ts *Thread, v, sub Value) Value { return vm.AOTStrRemoveSuffix(ts, v, sub) }
+
+// StrZeroFill is zfill(width); StrLeft, StrRight and StrCenter are ljust, rjust
+// and center(width, fill), and Space is the fill that is left out.
+func StrZeroFill(ts *Thread, v Value, width int64) (r Value, ok bool) {
+	return vm.AOTStrZeroFill(ts, v, width)
+}
+func StrLeft(ts *Thread, v Value, width int64, fill Value) (r Value, ok bool) {
+	return vm.AOTStrLeft(ts, v, width, fill)
+}
+func StrRight(ts *Thread, v Value, width int64, fill Value) (r Value, ok bool) {
+	return vm.AOTStrRight(ts, v, width, fill)
+}
+func StrCenter(ts *Thread, v Value, width int64, fill Value) (r Value, ok bool) {
+	return vm.AOTStrCenter(ts, v, width, fill)
+}
+func Space() Value { return vm.AOTSpace() }
+
+// StrExpandTabs is expandtabs(size), and StrTranslate translate(table) of a
+// dict.
+func StrExpandTabs(ts *Thread, v Value, size int64) (r Value, ok bool) {
+	return vm.AOTStrExpandTabs(ts, v, size)
+}
+func StrTranslate(ts *Thread, v, table Value) (r Value, ok bool) {
+	return vm.AOTStrTranslate(ts, v, table)
+}
