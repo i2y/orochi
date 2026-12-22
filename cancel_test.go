@@ -141,6 +141,9 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"calliter", "sum(iter(int, 1))\n", false},
 		{"range", "sum(range(1 << 62))\n", false},
 		{"longrange", "sum(range(1 << 64, 1 << 65))\n", false},
+		// The __bases__ of an object lead back to the object.
+		{"issubclass", "class A: pass\na = A()\na.__bases__ = (a,)\nissubclass(a, int)\n", false},
+		{"isinstance", "class A: pass\na, b, c = A(), A(), A()\na.__bases__, b.__bases__, c.__bases__ = (b,), (a,), ()\nclass I: __class__ = a\nisinstance(I(), c)\n", false},
 		{"asyncio", "import asyncio\nasync def main():\n    await asyncio.sleep(60)\nasyncio.run(main())\n", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
