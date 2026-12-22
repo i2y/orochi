@@ -850,6 +850,21 @@ a.execute('begin exclusive')
 a.execute('insert into t values (2)')
 a.execute('commit')
 b.execute('insert into t values (3)')
+rows = a.execute('values (1), (2)')
+assert next(rows) == (1,)
+`); err != nil {
+		t.Error(tracebackOf(err))
+	}
+	// A statement whose rows are still to fetch does not keep the
+	// interruption.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := it.Exec(ctx, "a.execute('with recursive c(x) as (select 1 union all select x+1 from c) select count(*) from c')"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the statement returned %v", err)
+	}
+	if err := it.Exec(context.Background(), `
+assert a.execute('select 3').fetchall() == [(3,)]
+assert rows.fetchall() == [(2,)]
 assert b.execute('select x from t order by x').fetchall() == [(2,), (3,)]
 assert b.execute('pragma busy_timeout').fetchone() == (1000000,)
 a.close(); b.close()
