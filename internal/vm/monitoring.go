@@ -783,10 +783,11 @@ func monitoring_use_tool_id(ts *ThreadState, module Value, args []Value) Value {
 	return Py_None
 }
 
+// monitoringClearTool is _PyMonitoring_ClearToolId.
 func monitoringClearTool(ts *ThreadState, tool int) {
 	interp := ts.interp
 	for event := 0; event < _PY_MONITORING_EVENTS; event++ {
-		interp.monitoring.callables[tool][event] = NULL
+		_PyMonitoring_RegisterCallback(ts, tool, event, NULL)
 	}
 	for event := 0; event < _PY_MONITORING_UNGROUPED_EVENTS; event++ {
 		interp.monitoring.tools[event] &^= 1 << tool
@@ -863,16 +864,111 @@ func monitoring_register_callback(ts *ThreadState, module Value, args []Value) V
 	if PySys_Audit(ts, "sys.monitoring.register_callback", args[2]) < 0 {
 		return NULL
 	}
-	old := ts.interp.monitoring.callables[tool][eventID]
-	if Is(args[2], Py_None) {
-		ts.interp.monitoring.callables[tool][eventID] = NULL
-	} else {
-		ts.interp.monitoring.callables[tool][eventID] = args[2]
+	fn := args[2]
+	if Is(fn, Py_None) {
+		fn = NULL
 	}
-	if old.IsNULL() {
+	fn = _PyMonitoring_RegisterCallback(ts, tool, eventID, fn)
+	if fn.IsNULL() {
 		return Py_None
 	}
-	return old
+	return fn
+}
+
+/* Handle legacy BRANCH event */
+
+// _PyLegacyBranchEventHandler wraps the callback of the BRANCH event for one
+// of BRANCH_LEFT and BRANCH_RIGHT.
+type _PyLegacyBranchEventHandler struct {
+	Object
+	handler Value
+}
+
+var _PyLegacyBranchEventHandler_Type TypeObject
+
+func asLegacyBranchEventHandler(op Value) *_PyLegacyBranchEventHandler {
+	return cast[_PyLegacyBranchEventHandler](op.O)
+}
+
+func init() {
+	_PyLegacyBranchEventHandler_Type = TypeObject{
+		TpName:      "sys.monitoring.branch_event_handler",
+		TpBasicsize: 48,
+		TpCall:      branch_handler_vectorcall,
+		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
+			Py_TPFLAGS_HAVE_VECTORCALL | Py_TPFLAGS_DISALLOW_INSTANTIATION,
+	}
+	registerStaticType(&_PyLegacyBranchEventHandler_Type)
+}
+
+// monitoringIsInstrumented is is_instrumented for the branch at pc, whose own
+// event is the one that CPython reports from the branch itself: BRANCH_LEFT for
+// FOR_ITER (POP_ITER reports the other one) and BRANCH_RIGHT for a conditional
+// jump (NOT_TAKEN reports the other one). The line event of a statement is at
+// the FOR_ITER, but before a conditional jump, at the load of its operand.
+func monitoringIsInstrumented(co *PyCodeObject, pc int) bool {
+	md := co.coMonitoring
+	if md == nil || !md.inPlace || pc < 0 || pc >= len(md.generic) {
+		return false
+	}
+	if md.generic[pc].Op == bytecode.OpForIter && md.lineStarts[pc] && monitoringEventTools(co, PY_MONITORING_EVENT_LINE, pc) != 0 ||
+		monitoringEventTools(co, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
+		return true
+	}
+	event := PY_MONITORING_EVENT_BRANCH_RIGHT
+	switch md.generic[pc].Op {
+	case bytecode.OpForIter:
+		event = PY_MONITORING_EVENT_BRANCH_LEFT
+	case bytecode.OpSend:
+		// The END_SEND of an async for loop has no event of its own.
+		return false
+	}
+	return monitoringEventTools(co, event, pc) != 0
+}
+
+func branch_handler_vectorcall(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
+	self := asLegacyBranchEventHandler(op)
+	code := asCode(args[0])
+	offset, _ := longValue(args[1])
+	pc := int(offset / 2)
+	if !monitoringIsInstrumented(code, pc) {
+		/* Already disabled */
+		return monitoringDISABLE
+	}
+	// orochi: C goes on, after a DISABLE, to remove the tool from the other
+	// instruction of the branch, but never does so: it compares the opcode, one
+	// of the instrumented ones, with FOR_ITER and the plain conditional jumps.
+	return PyObject_Vectorcall(ts, self.handler, args, kwnames)
+}
+
+func make_branch_handler(handler Value) Value {
+	callback := &_PyLegacyBranchEventHandler{handler: handler}
+	callback.ObType = &_PyLegacyBranchEventHandler_Type
+	return valueOf(callback)
+}
+
+// _PyMonitoring_RegisterCallback makes obj (NULL for none) the callback of the
+// tool for the event, and returns the one before it, or NULL.
+func _PyMonitoring_RegisterCallback(ts *ThreadState, toolID, eventID int, obj Value) Value {
+	callables := &ts.interp.monitoring.callables[toolID]
+	var res Value
+	if eventID == PY_MONITORING_EVENT_BRANCH {
+		var left, right Value
+		if !obj.IsNULL() {
+			right = make_branch_handler(obj)
+			left = make_branch_handler(obj)
+		}
+		callables[PY_MONITORING_EVENT_BRANCH_RIGHT] = right
+		res = callables[PY_MONITORING_EVENT_BRANCH_LEFT]
+		callables[PY_MONITORING_EVENT_BRANCH_LEFT] = left
+	} else {
+		res = callables[eventID]
+		callables[eventID] = obj
+	}
+	if !res.IsNULL() && Py_IS_TYPE(res, &_PyLegacyBranchEventHandler_Type) {
+		res = asLegacyBranchEventHandler(res).handler
+	}
+	return res
 }
 
 func monitoringGetEvents(interp *Interpreter, tool int) int {
@@ -899,16 +995,8 @@ func monitoring_get_events(ts *ThreadState, module Value, args []Value) Value {
 func monitoringCheckEventSet(ts *ThreadState, eventSet int, local bool) (int, bool) {
 	const cReturnEvents = (1 << PY_MONITORING_EVENT_C_RETURN) | (1 << PY_MONITORING_EVENT_C_RAISE)
 	const cCallEvents = (1 << PY_MONITORING_EVENT_CALL) | cReturnEvents
-	limitEvents := _PY_MONITORING_EVENTS
-	if local {
-		limitEvents = _PY_MONITORING_LOCAL_EVENTS
-	}
-	if eventSet < 0 || eventSet >= 1<<limitEvents {
-		if local {
-			PyErr_Format(ts, PyExc_ValueError, "invalid local event set 0x%x", uint32(eventSet))
-		} else {
-			PyErr_Format(ts, PyExc_ValueError, "invalid event set 0x%x", uint32(eventSet))
-		}
+	if !local && (eventSet < 0 || eventSet >= 1<<_PY_MONITORING_EVENTS) {
+		PyErr_Format(ts, PyExc_ValueError, "invalid event set 0x%x", uint32(eventSet))
 		return 0, false
 	}
 	if eventSet&cReturnEvents != 0 && eventSet&cCallEvents != cCallEvents {
@@ -919,6 +1007,12 @@ func monitoringCheckEventSet(ts *ThreadState, eventSet int, local bool) (int, bo
 	if eventSet&(1<<PY_MONITORING_EVENT_BRANCH) != 0 {
 		eventSet &^= 1 << PY_MONITORING_EVENT_BRANCH
 		eventSet |= (1 << PY_MONITORING_EVENT_BRANCH_RIGHT) | (1 << PY_MONITORING_EVENT_BRANCH_LEFT)
+	}
+	// The local events are checked after BRANCH, which is none, has become the
+	// two events that it stands for.
+	if local && (eventSet < 0 || eventSet >= 1<<_PY_MONITORING_LOCAL_EVENTS) {
+		PyErr_Format(ts, PyExc_ValueError, "invalid local event set 0x%x", uint32(eventSet))
+		return 0, false
 	}
 	return eventSet, true
 }
