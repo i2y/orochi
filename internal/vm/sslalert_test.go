@@ -187,7 +187,7 @@ for record in records + [b'\x15\x03\x03\0\2', b'\x15\x03\x03\0\2\2']:
                     result.append('want read')
                 except ssl.SSLError as e:
                     out = o.read()
-                    result.append((type(e).__name__, e.args[0], e.reason, out[-7:] if out[-7:-6] == b'\x15' else ''))
+                    result.append((type(e).__name__, e.args[0], e.reason, out[-7:] if out[-7:-5] + out[-4:-2] == b'\x15\x03\0\2' else ''))
                     break
             print(record, version.name, server_side, result)
 
