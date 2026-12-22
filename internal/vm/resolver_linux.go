@@ -66,6 +66,10 @@ type resolver struct {
 	// domain is the domain of this host, for NI_NOFQDN.
 	domainKnown bool
 	domain      string
+	// sources is what nsswitch.conf(5) says about the databases that were
+	// looked up, and sourcesFile the file it is from (sources_of).
+	sources     map[string][]name_source
+	sourcesFile file_identity
 }
 
 // system_resolver uses the files of the system.
