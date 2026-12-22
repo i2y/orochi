@@ -26,6 +26,13 @@
 //     their order (PyModule_AddIntMacro is PyModule_AddIntConstant). C's
 //     guard and all_ins are fcntl_guard and fcntl_all_ins, module_doc is
 //     fcntl_module_doc: other files of the package use those names.
+//   - flock and lockf wait for a lock in a system call, as fcntl does with
+//     F_SETLKW, and no signal interrupts a system call
+//     (signalmodule_eintr.go). On the thread that handles signals, and in a
+//     Run that can be cancelled, they try to take the lock again and again
+//     instead (fcntl_poll_lock), so that a signal and the cancellation end
+//     the wait. The kernel does not see the wait then: lockf does not raise
+//     EDEADLK.
 //   - The module is built on darwin and linux only (the build constraint
 //     above): CPython has no fcntl module on Windows.
 
@@ -33,6 +40,7 @@ package vm
 
 import (
 	"bytes"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -150,9 +158,7 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 		PyBuffer_Release(ts, &view)
 
 		for {
-			_save := PyEval_SaveThread(ts)
-			ret = fcntl_ptr(ts, fd, code, unsafe.Pointer(&buf[0]))
-			PyEval_RestoreThread(_save)
+			ret = fcntl_ptr_wait(ts, fd, code, unsafe.Pointer(&buf[0]))
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}
@@ -343,6 +349,53 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 		arg)
 }
 
+// fcntl_ptr_wait is fcntl_ptr with the GIL released, whose wait for a file
+// lock a signal and the cancellation of the Run of ts interrupt.
+func fcntl_ptr_wait(ts *ThreadState, fd int, cmd int, arg unsafe.Pointer) int {
+	e := eintr_start_restartable(ts)
+	_save := PyEval_SaveThread(ts)
+	defer PyEval_RestoreThread(_save)
+	call := func(cmd int) func() int {
+		return func() int { return fcntl_ptr(ts, fd, cmd, arg) }
+	}
+	switch cmd {
+	case F_SETLKW:
+		return fcntl_poll_lock(ts, e, call(F_SETLK), call(cmd))
+	case F_OFD_SETLKW:
+		return fcntl_poll_lock(ts, e, call(F_OFD_SETLK), call(cmd))
+	}
+	return fcntl_ptr(ts, fd, cmd, arg)
+}
+
+// fcntl_poll_lock takes a file lock: block is the call that waits for it and
+// try the one that does not. Without an e that can interrupt the wait it is
+// block. With one it calls try until it takes the lock or fails for another
+// reason than that the lock is held, and returns what it returned; or -1
+// with ts.errno EINTR when e interrupts the wait. The caller has released
+// the GIL.
+func fcntl_poll_lock(ts *ThreadState, e eintr, try, block func() int) int {
+	if e.none() {
+		return block()
+	}
+	for delay := time.Millisecond; ; delay = min(2*delay, 50*time.Millisecond) {
+		ret := try()
+		if ret != -1 || ts.errno != int(unix.EAGAIN) && ts.errno != int(unix.EACCES) {
+			return ret
+		}
+		event := e.event()
+		if e.interrupted() {
+			ts.errno = EINTR
+			return -1
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-event:
+			timer.Stop()
+		}
+	}
+}
+
 // fcntl.flock
 //
 //	fd: fildes
@@ -364,8 +417,14 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 
 	if HAVE_FLOCK {
 		for {
+			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)
-			ret = flock(ts, fd, code)
+			call := func() int { return flock(ts, fd, code) }
+			if code&(LOCK_NB|LOCK_UN) == 0 {
+				ret = fcntl_poll_lock(ts, e, func() int { return flock(ts, fd, code|LOCK_NB) }, call)
+			} else {
+				ret = call()
+			}
 			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
@@ -487,9 +546,7 @@ func fcntl_lockf_impl(ts *ThreadState, module Value, fd int, code int, lenobj Va
 			cmd = F_SETLK
 		}
 		for {
-			_save := PyEval_SaveThread(ts)
-			ret = fcntl_ptr(ts, fd, cmd, unsafe.Pointer(&l))
-			PyEval_RestoreThread(_save)
+			ret = fcntl_ptr_wait(ts, fd, cmd, unsafe.Pointer(&l))
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
 			}

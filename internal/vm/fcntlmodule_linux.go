@@ -31,6 +31,7 @@ const (
 	F_SETLKW = 7
 
 	F_SETLKW64   = 7
+	F_OFD_SETLK  = 37
 	F_OFD_SETLKW = 38
 
 	F_GETOWN    = 9
@@ -74,7 +75,7 @@ var fcntl_all_ins_constants = []fcntl_constant{
 	{"F_SETLK", F_SETLK},
 	{"F_SETLKW", F_SETLKW},
 	{"F_OFD_GETLK", 36},
-	{"F_OFD_SETLK", 37},
+	{"F_OFD_SETLK", F_OFD_SETLK},
 	{"F_OFD_SETLKW", F_OFD_SETLKW},
 	{"F_GETOWN", F_GETOWN},
 	{"F_SETOWN", 8},

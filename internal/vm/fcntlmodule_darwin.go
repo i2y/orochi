@@ -27,6 +27,9 @@ const (
 	F_SETLK  = 8 /* set record locking information */
 	F_SETLKW = 9 /* F_SETLK; wait if blocked */
 
+	F_OFD_SETLK  = 90 /* Acquire or release open file description lock */
+	F_OFD_SETLKW = 91 /* (as F_OFD_SETLK but blocking if conflicting lock) */
+
 	F_RDLCK = 1 /* shared or read lock */
 	F_UNLCK = 2 /* unlock */
 	F_WRLCK = 3 /* exclusive or write lock */
@@ -55,8 +58,8 @@ var fcntl_all_ins_constants = []fcntl_constant{
 	{"F_SETLK", F_SETLK},
 	{"F_SETLKW", F_SETLKW},
 	{"F_OFD_GETLK", 92},
-	{"F_OFD_SETLK", 90},
-	{"F_OFD_SETLKW", 91},
+	{"F_OFD_SETLK", F_OFD_SETLK},
+	{"F_OFD_SETLKW", F_OFD_SETLKW},
 	{"F_GETOWN", 5},
 	{"F_SETOWN", 6},
 	{"F_GETPATH", 50},
