@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -210,6 +211,34 @@ def f(n: int, c: int):
 	straight := strings.NewReplacer("    if c == 1:\n        return", "    x =", "    if c == 2:\n        return", "    y =", "    if c == 3:\n        return", "    z =", "return 0", "return x + y + z").Replace(branches)
 	if v := mustPick(t, straight).Verdict("f"); !v.Accepted || v.Interpreted != 1 {
 		t.Errorf("rejected: %s: %s\n%s", v.Reason, v.Message, straight)
+	}
+}
+
+// TestLoopOfEmptyList has an inner loop read the items of a list into which
+// nothing is stored: its analysis ends.
+func TestLoopOfEmptyList(t *testing.T) {
+	const src = `
+def f(n: int, g):
+    a = []
+    s = set()
+    for i, p in enumerate(a):
+        for j in range(i + 1, n):
+            if g(p, a[j]):
+                s.add(j)
+    return s
+`
+	done := make(chan error)
+	go func() {
+		_, err := Pick("t.py", []byte(src))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the analysis of the loop does not end")
 	}
 }
 

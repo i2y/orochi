@@ -274,7 +274,9 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 		return nil
 	}
 	// The registers that the loop reads before it writes them have to hold
-	// their types at the entry, and the Go does not know the others.
+	// their types at the entry, and the Go does not know the others. A container
+	// there is none that the loop makes (sites.go): with its site, the analysis
+	// waited for ever for an item of one into which nothing is stored.
 	reads := readFirst(code, header, whole.nregs, func(pc int) []int {
 		if !inside[pc] {
 			return nil
@@ -292,7 +294,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 			case KindZip:
 				t = iterOf(KindIter, "zip", *t.Elem)
 			}
-			entry[r] = avalOf(t)
+			entry[r] = avalOf(t.bare())
 		}
 	}
 	a := newAnalysis(whole.mod, whole.cand)
