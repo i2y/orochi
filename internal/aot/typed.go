@@ -731,7 +731,26 @@ type Program struct {
 	// Unfollowed are the imports that discovery did not follow, in the
 	// order in which they were found.
 	Unfollowed []UnfollowedImport
+	// Broken are the source files, other than the entry, that an import
+	// names and that do not compile, in the order in which they were found.
+	// As in the interpreter, only a program that runs such an import fails.
+	Broken []*BrokenModule
 }
+
+// A BrokenModule is a source file that does not compile.
+type BrokenModule struct {
+	// Path is the file's path relative to the root, with '/' separators.
+	Path string
+	// Err is the SyntaxError, or another exception, of the parser or the
+	// compiler.
+	Err error
+}
+
+// Error returns the message of the exception.
+func (m *BrokenModule) Error() string { return m.Err.Error() }
+
+// Unwrap returns the exception.
+func (m *BrokenModule) Unwrap() error { return m.Err }
 
 // Instr is the typed form of one instruction of the function's code.
 type Instr struct {
