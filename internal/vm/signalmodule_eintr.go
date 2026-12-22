@@ -217,6 +217,18 @@ func (e eintr) interrupted() bool {
 	return e.wake && e.woken() || e.signaled()
 }
 
+// raised returns the channel that gets a token with each signal of the run, or
+// nil when the wait of e is not that of the thread that handles them.
+func (e eintr) raised() <-chan struct{} {
+	if e.state == nil {
+		return nil
+	}
+	return e.state.raised
+}
+
+// tripped reports whether a signal waits for its handler.
+func (e eintr) tripped() bool { return e.state != nil && e.state.is_tripped.Load() != 0 }
+
 // woken reports whether finalizers wait for the thread since the wait
 // started.
 func (e eintr) woken() bool {

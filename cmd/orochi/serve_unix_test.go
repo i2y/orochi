@@ -497,3 +497,30 @@ func TestServeTLS(t *testing.T) {
 		s.wait()
 	}
 }
+
+// TestServeRaise has programs that end the server from another thread, which
+// takes the signal itself.
+func TestServeRaise(t *testing.T) {
+	dir := serveDir(t)
+	program := `
+import _thread, signal, sys, threading, time
+import main, orochi.serve
+def stop():
+    time.sleep(1)
+    {"raise": lambda: signal.raise_signal(signal.SIGINT), "main": _thread.interrupt_main}[sys.argv[1]]()
+threading.Thread(target=stop).start()
+orochi.serve.run({"object": main.app, "wsgi": main.wsgi}.get(sys.argv[2], sys.argv[2]), port=0, wsgi=sys.argv[2] == "wsgi")
+print("after")
+`
+	if err := os.WriteFile(filepath.Join(dir, "raises.py"), []byte(program), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, how := range []string{"raise", "main"} {
+		for _, app := range []string{"main:app", "object", "wsgi"} {
+			s := startServe(t, dir, "raises.py", how, app)
+			if end, out := s.wait(); end != "exit status 0" || !strings.HasSuffix(out, "after\n") {
+				t.Errorf("%s, %s: %s, stdout:\n%s", how, app, end, out)
+			}
+		}
+	}
+}

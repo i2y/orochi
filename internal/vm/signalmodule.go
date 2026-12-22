@@ -108,6 +108,10 @@ type _signals_runtime_state struct {
 	wakes   atomic.Uint64
 	eventMu sync.Mutex
 	event   atomic.Pointer[chan struct{}]
+	// raised gets a token with each trip, for PyThread_WaitChan: also with one
+	// that interrupts no wait, as the thread that raised the signal took it
+	// (signal.raise_signal, _thread.interrupt_main).
+	raised chan struct{}
 
 	// orochi: the run's interrupt fd (signalmodule_eintr.go).
 	intr intrPipe
@@ -130,6 +134,7 @@ func _signals_RUNTIME_INIT(state *_signals_runtime_state) {
 	state.wakeup.fd.Store(INVALID_FD)
 	state.wakeup.warn_on_full_buffer.Store(1)
 	state.intr.fd = [2]int{-1, -1}
+	state.raised = make(chan struct{}, 1)
 }
 
 /* --- Modules/signalmodule.c ---------------------------------------------- */
@@ -269,6 +274,10 @@ func trip_signal(state *_signals_runtime_state, sig_num int) {
 	/* Set is_tripped after setting .tripped, as it gets
 	   cleared in PyErr_CheckSignals() before .tripped. */
 	state.is_tripped.Store(1)
+	select {
+	case state.raised <- struct{}{}: // orochi
+	default:
+	}
 
 	// orochi: _PyInterpreterState_Main() is the run's interpreter, which
 	// _PySignal_Init records.
