@@ -543,9 +543,10 @@ const breakpoint_doc = "breakpoint($module, /, *args, **kws)\n" +
 // filterobject is a filter.
 type filterobject struct {
 	Object
-	fn    Value // C's func
-	it    Value
-	depth int32 // see iternest.go
+	fn     Value // C's func
+	it     Value
+	depth  int32 // see iternest.go
+	checks bool  // see iternest.go
 }
 
 // PyFilter_Type is filter.
@@ -586,6 +587,7 @@ func filter_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictO
 	lz := _filterobject_CAST(op)
 
 	lz.fn = fn
+	lz.checks = call_iterates(fn)
 	lz.depth = depth
 	lz.it = it
 
@@ -621,6 +623,7 @@ func filter_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleO
 	lz := _filterobject_CAST(op)
 
 	lz.fn = args[0]
+	lz.checks = call_iterates(args[0])
 	lz.depth = depth
 	lz.it = it
 
@@ -645,6 +648,9 @@ func filter_next(ts *ThreadState, self Value) Value {
 		if checktrue {
 			ok = PyObject_IsTrue(ts, item)
 		} else {
+			if lz.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+				return NULL
+			}
 			good := PyObject_CallOneArg(ts, lz.fn, item)
 			if good.IsNULL() {
 				return NULL
@@ -1591,7 +1597,8 @@ type mapobject struct {
 	Object
 	iters  Value // a tuple of iterators
 	fn     Value // C's func
-	strict int32
+	strict int16
+	checks bool  // see iternest.go
 	depth  int32 // see iternest.go
 }
 
@@ -1648,7 +1655,8 @@ func map_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObje
 	lz.depth = depth
 	fn = PyTuple_GET_ITEM(args, 0)
 	lz.fn = fn
-	lz.strict = int32(strict)
+	lz.strict = int16(strict)
+	lz.checks = call_iterates(fn)
 
 	return op
 }
@@ -1693,6 +1701,7 @@ func map_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObje
 	lz.iters = iters.value()
 	lz.depth = depth
 	lz.fn = args[0]
+	lz.checks = call_iterates(args[0])
 	lz.strict = 0
 
 	return op
@@ -1728,6 +1737,9 @@ func map_next(ts *ThreadState, self Value) Value {
 		nargs++
 	}
 
+	if lz.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+		return NULL
+	}
 	result = vectorcallStack(ts, lz.fn, stack[:nargs], nil) // _PyObject_VectorcallTstate
 	goto exit
 
@@ -1807,7 +1819,7 @@ func map_setstate(ts *ThreadState, self, state Value) Value {
 		return NULL
 	}
 	lz := _mapobject_CAST(self)
-	lz.strict = int32(strict)
+	lz.strict = int16(strict)
 	return Py_None
 }
 

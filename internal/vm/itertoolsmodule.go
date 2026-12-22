@@ -569,6 +569,7 @@ type groupbyobject struct {
 	currgrouper *_grouperobject /* borrowed reference */
 	state       *itertools_state
 	depth       int32 // see iternest.go
+	checks      bool  // see iternest.go
 }
 
 // groupbyobject_CAST returns the groupby op refers to.
@@ -649,6 +650,7 @@ func itertools_groupby_impl(ts *ThreadState, type_ *TypeObject, it, keyfunc Valu
 	if gbo.depth = iterator_depth_over(ts, gbo.it); gbo.depth < 0 {
 		return NULL
 	}
+	gbo.checks = call_iterates(keyfunc)
 	gbo.state = find_state_by_type(type_)
 	return op
 }
@@ -665,6 +667,9 @@ func groupby_step(ts *ThreadState, gbo *groupbyobject) int {
 	if Is(gbo.keyfunc, Py_None) {
 		newkey = newvalue
 	} else {
+		if gbo.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+			return -1
+		}
 		newkey = PyObject_CallOneArg(ts, gbo.keyfunc, newvalue)
 		if newkey.IsNULL() {
 			return -1
@@ -1390,10 +1395,11 @@ func init() {
 // dropwhileobject is a dropwhile.
 type dropwhileobject struct {
 	Object
-	func_ Value
-	it    Value
-	start int32
-	depth int32 // see iternest.go
+	func_  Value
+	it     Value
+	start  int16
+	checks bool  // see iternest.go
+	depth  int32 // see iternest.go
 }
 
 // dropwhileobject_CAST returns the dropwhile op refers to.
@@ -1458,6 +1464,7 @@ func itertools_dropwhile_impl(ts *ThreadState, type_ *TypeObject, func_, seq Val
 	lz = dropwhileobject_CAST(op)
 	lz.depth = depth
 	lz.func_ = func_
+	lz.checks = call_iterates(func_)
 	lz.it = it
 	lz.start = 0
 
@@ -1482,6 +1489,9 @@ func dropwhile_next(ts *ThreadState, op Value) Value {
 			return item
 		}
 
+		if lz.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+			return NULL
+		}
 		good = PyObject_CallOneArg(ts, lz.func_, item)
 		if good.IsNULL() {
 			return NULL
@@ -1518,10 +1528,11 @@ func init() {
 // takewhileobject is a takewhile.
 type takewhileobject struct {
 	Object
-	func_ Value
-	it    Value
-	stop  int32
-	depth int32 // see iternest.go
+	func_  Value
+	it     Value
+	stop   int16
+	checks bool  // see iternest.go
+	depth  int32 // see iternest.go
 }
 
 // takewhileobject_CAST returns the takewhile op refers to.
@@ -1582,6 +1593,7 @@ func itertools_takewhile_impl(ts *ThreadState, type_ *TypeObject, func_, seq Val
 	lz = takewhileobject_CAST(op)
 	lz.depth = depth
 	lz.func_ = func_
+	lz.checks = call_iterates(func_)
 	lz.it = it
 	lz.stop = 0
 
@@ -1604,6 +1616,9 @@ func takewhile_next(ts *ThreadState, op Value) Value {
 		return NULL
 	}
 
+	if lz.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+		return NULL
+	}
 	good = PyObject_CallOneArg(ts, lz.func_, item)
 	if good.IsNULL() {
 		return NULL
@@ -1822,9 +1837,10 @@ func init() {
 // starmapobject is a starmap.
 type starmapobject struct {
 	Object
-	func_ Value
-	it    Value
-	depth int32 // see iternest.go
+	func_  Value
+	it     Value
+	depth  int32 // see iternest.go
+	checks bool  // see iternest.go
 }
 
 // starmapobject_CAST returns the starmap op refers to.
@@ -1885,6 +1901,7 @@ func itertools_starmap_impl(ts *ThreadState, type_ *TypeObject, func_, seq Value
 	lz = starmapobject_CAST(op)
 	lz.depth = depth
 	lz.func_ = func_
+	lz.checks = call_iterates(func_)
 	lz.it = it
 
 	return op
@@ -1901,11 +1918,17 @@ func starmap_next(ts *ThreadState, op Value) Value {
 		return NULL
 	}
 	if !PyTuple_CheckExact(args) {
+		if iterator_stack_check(ts, " while calling a Python object") < 0 {
+			return NULL
+		}
 		newargs := PySequence_Tuple(ts, args)
 		if newargs.IsNULL() {
 			return NULL
 		}
 		args = newargs
+	}
+	if lz.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+		return NULL
 	}
 	result = PyObject_Call(ts, lz.func_, asTuple(args), nil)
 	return result
@@ -2034,11 +2057,11 @@ func chain_next(ts *ThreadState, op Value) Value {
 			}
 			lz.nested = iterator_depth(lz.active) != 0
 		}
-		// orochi: see iternest.go.
-		if lz.nested && native_stack_check(ts, " in a chain of iterators") < 0 {
-			return NULL
+		if lz.nested {
+			item = chain_next_nested(ts, lz)
+		} else {
+			item = Py_TYPE(lz.active).TpIternext(ts, lz.active)
 		}
-		item = Py_TYPE(lz.active).TpIternext(ts, lz.active)
 		if !item.IsNULL() {
 			return item
 		}
@@ -2054,6 +2077,15 @@ func chain_next(ts *ThreadState, op Value) Value {
 	}
 	/* Everything had been consumed already. */
 	return NULL
+}
+
+// chain_next_nested returns the next item of the iterator over iterators that
+// lz has come to. orochi: see iternest.go.
+func chain_next_nested(ts *ThreadState, lz *chainobject) Value {
+	if iterator_stack_check(ts, " in a chain of iterators") < 0 {
+		return NULL
+	}
+	return Py_TYPE(lz.active).TpIternext(ts, lz.active)
 }
 
 const chain_doc = "chain(*iterables)\n" +
@@ -3349,9 +3381,10 @@ func init() {
 // filterfalseobject is a filterfalse.
 type filterfalseobject struct {
 	Object
-	func_ Value
-	it    Value
-	depth int32 // see iternest.go
+	func_  Value
+	it     Value
+	depth  int32 // see iternest.go
+	checks bool  // see iternest.go
 }
 
 // filterfalseobject_CAST returns the filterfalse op refers to.
@@ -3416,6 +3449,7 @@ func itertools_filterfalse_impl(ts *ThreadState, type_ *TypeObject, func_, seq V
 	lz = filterfalseobject_CAST(op)
 	lz.depth = depth
 	lz.func_ = func_
+	lz.checks = call_iterates(func_)
 	lz.it = it
 
 	return op
@@ -3440,6 +3474,9 @@ func filterfalse_next(ts *ThreadState, op Value) Value {
 			ok = PyObject_IsTrue(ts, item)
 		} else {
 			var good Value
+			if lz.checks && iterator_stack_check(ts, " while calling a Python object") < 0 {
+				return NULL
+			}
 			good = PyObject_CallOneArg(ts, lz.func_, item)
 			if good.IsNULL() {
 				return NULL
