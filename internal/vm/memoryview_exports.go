@@ -54,6 +54,7 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 	"weak"
 )
@@ -332,10 +333,10 @@ func memoryview_copy_export(buf *Py_buffer) Py_buffer {
 
 // memoryview_export_withdraw takes st out of the exporter's list and stops
 // its cleanup when possible. It reports whether the caller is the first
-// releaser and must therefore give the export back. Every caller, winner
-// or not, removes the state from the list: the winner may be a cleanup
-// already queued beyond Stop, and a loser must not leave the list pointing
-// at it. removeLocked is idempotent under the list lock.
+// releaser and must therefore give the export back, before it gives up the
+// interpreter lock. It is for the explicit releases, whose object is alive,
+// so that no cleanup runs for it. removeLocked is idempotent under the list
+// lock.
 func memoryview_export_withdraw(st *memoryview_export_state) bool {
 	winner := !st.released.Swap(true)
 	if l := st.exports; l != nil {
@@ -348,11 +349,46 @@ func memoryview_export_withdraw(st *memoryview_export_state) bool {
 }
 
 // memoryview_release_export_state gives back st's export when its caller
-// is the first releaser.
+// is the first releaser. The state stays in the exporter's list until the
+// export is given back, so that an exporter that collects the exports of
+// its dead views can wait for a Go cleanup that is part way through
+// (memoryview_wait_released): the cleanups run without the interpreter lock.
 func memoryview_release_export_state(ts *ThreadState, st *memoryview_export_state) {
-	if !memoryview_export_withdraw(st) {
+	l := st.exports
+	if st.released.Swap(true) {
 		return
 	}
+	st.cleanup.Stop()
+	memoryview_give_back_export(ts, st)
+	if l != nil {
+		l.mu.Lock()
+		l.removeLocked(st)
+		l.mu.Unlock()
+	}
+}
+
+// memoryview_wait_released waits until the releaser of st, a state in l whose
+// export is released or being released, has taken it out of the list. That
+// is this goroutine, before the call, or a Go cleanup, which needs no lock
+// that the caller holds.
+func memoryview_wait_released(l *memoryview_exports, st *memoryview_export_state) {
+	for i := 0; ; i++ {
+		l.mu.Lock()
+		linked := st.linked
+		l.mu.Unlock()
+		if !linked {
+			return
+		}
+		if i < 100 {
+			runtime.Gosched()
+		} else {
+			time.Sleep(20 * time.Microsecond)
+		}
+	}
+}
+
+// memoryview_give_back_export gives back st's export, for its first releaser.
+func memoryview_give_back_export(ts *ThreadState, st *memoryview_export_state) {
 	switch st.kind {
 	case memoryviewExportView:
 		// Releasing the export of one view of the managed buffer, as
@@ -401,13 +437,13 @@ func memoryview_release_dead_exports(ts *ThreadState, l *memoryview_exports) {
 	// Find the first dead state under the lock, release it outside it,
 	// and scan again. weak.Pointer.Value is safe to call under the lock;
 	// the scan restarts because a Go cleanup can unlink any node of the
-	// list while the release runs. Every release takes one dead state out
-	// of the list, so the scans end.
+	// list while the release runs. Each turn ends with one dead state out
+	// of the list, released here or by its cleanup, so the scans end.
 	for {
 		l.mu.Lock()
 		var dead *memoryview_export_state
 		for st := l.head; st != nil; st = st.next {
-			if !st.alive() {
+			if st.released.Load() || !st.alive() {
 				dead = st
 				break
 			}
@@ -417,6 +453,7 @@ func memoryview_release_dead_exports(ts *ThreadState, l *memoryview_exports) {
 			return
 		}
 		memoryview_release_export_state(ts, dead)
+		memoryview_wait_released(l, dead)
 	}
 }
 
@@ -644,7 +681,8 @@ func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l
 	// them means they are not in the running code, so their exports go
 	// back too. The iteration restarts at the head each time, because a
 	// Go cleanup can unlink the node a captured next pointer would have
-	// continued at; every release removes the head, so the loop ends.
+	// continued at; each turn ends with the head out of the list, so the
+	// loop ends.
 	for {
 		l.mu.Lock()
 		st := l.head
@@ -653,5 +691,6 @@ func memoryview_settle_exports(ts *ThreadState, counters *memoryview_counters, l
 			return
 		}
 		memoryview_release_export_state(ts, st)
+		memoryview_wait_released(l, st)
 	}
 }
