@@ -2708,12 +2708,23 @@ resume:
 				}
 				fn := asFunction(fv)
 				r := int(in.C)
+				// orochi: C asserts the types of the defaults. For a function with
+				// type parameters they are the variables .defaults and .kwdefaults,
+				// which frame.f_locals can change.
 				if in.Flags&0x01 != 0 { // MAKE_FUNCTION_DEFAULTS
-					fn.funcDefaults = asTuple(regs[r])
+					if d := regs[r]; PyTuple_CheckExact(d) {
+						fn.funcDefaults = asTuple(d)
+					} else if PyFunction_SetDefaults(ts, fv, d) < 0 {
+						goto fail
+					}
 					r++
 				}
 				if in.Flags&0x02 != 0 { // MAKE_FUNCTION_KWDEFAULTS
-					fn.funcKwdefaults = asDict(regs[r])
+					if d := regs[r]; PyDict_CheckExact(d) {
+						fn.funcKwdefaults = asDict(d)
+					} else if PyFunction_SetKwDefaults(ts, fv, d) < 0 {
+						goto fail
+					}
 					r++
 				}
 				if in.Flags&0x04 != 0 { // MAKE_FUNCTION_ANNOTATIONS

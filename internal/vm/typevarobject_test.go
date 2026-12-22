@@ -755,3 +755,65 @@ func TestGenericTypesPerInterpreter(t *testing.T) {
 		t.Errorf("_Py_clear_generic_types left %+v", *c2)
 	}
 }
+
+// TestTypeParamsHiddenVariables changes the hidden variables of the scope of
+// type parameters through frame.f_locals. CPython only asserts that the
+// defaults of a function are a tuple and a dict and the parameters of a
+// class a tuple, and crashes with other objects.
+func TestTypeParamsHiddenVariables(t *testing.T) {
+	out, stderr, _ := runOrochi(`import sys
+def change(name, value, source):
+    def trace(frame, event, arg):
+        if name in frame.f_code.co_varnames + frame.f_code.co_cellvars:
+            frame.f_trace_opcodes = True
+            if name in frame.f_locals:
+                frame.f_locals[name] = value
+        return trace
+    d = {}
+    sys.settrace(trace)
+    try:
+        exec(source, d)
+    except Exception as e:
+        d['x'] = repr(e)
+    finally:
+        sys.settrace(None)
+    print(name, value, d['x'])
+class T(tuple): pass
+class D(dict): pass
+for value in 5, 'x', [1], None, (), (1, 2), T((3,)):
+    change('.defaults', value, '''
+def f[T](a=1): return a
+try: x = f()
+except TypeError as e: x = e''')
+for value in 5, (), None, {}, {'b': 5}, D(b=6):
+    change('.kwdefaults', value, '''
+def f[T](a=1, *, b=2): return b
+try: x = f()
+except TypeError as e: x = e''')
+for value in 5, 'x', [1], None:
+    change('.type_params', value, '''
+class C[T]: pass
+x = C''')
+`)
+	want := `.defaults 5 SystemError('non-tuple default args')
+.defaults x SystemError('non-tuple default args')
+.defaults [1] SystemError('non-tuple default args')
+.defaults None f() missing 1 required positional argument: 'a'
+.defaults () f() missing 1 required positional argument: 'a'
+.defaults (1, 2) 2
+.defaults (3,) 3
+.kwdefaults 5 SystemError('non-dict keyword only default args')
+.kwdefaults () SystemError('non-dict keyword only default args')
+.kwdefaults None f() missing 1 required keyword-only argument: 'b'
+.kwdefaults {} f() missing 1 required keyword-only argument: 'b'
+.kwdefaults {'b': 5} 5
+.kwdefaults {'b': 6} 6
+.type_params 5 SystemError('non-tuple type parameters')
+.type_params x SystemError('non-tuple type parameters')
+.type_params [1] SystemError('non-tuple type parameters')
+.type_params None SystemError('non-tuple type parameters')
+`
+	if out != want || stderr != "" {
+		t.Errorf("got\n%s%s\nwant\n%s", out, stderr, want)
+	}
+}

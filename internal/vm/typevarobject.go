@@ -945,6 +945,12 @@ func contains_typevartuple(ts *ThreadState, params *TupleObject) int {
 }
 
 func unpack_typevartuples(ts *ThreadState, params Value) Value {
+	// orochi: C asserts this. The parameters of a class are in the variable
+	// .type_params, which frame.f_locals can change.
+	if !PyTuple_Check(params) {
+		PyErr_SetString(ts, PyExc_SystemError, "non-tuple type parameters")
+		return NULL
+	}
 	// TypeVarTuple must be unpacked when passed to Generic, so we do that here.
 	if contains_typevartuple(ts, asTuple(params)) != 0 {
 		n := PyTuple_GET_SIZE(asTuple(params))
