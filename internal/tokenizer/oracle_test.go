@@ -219,11 +219,16 @@ func TestLibCorpus(t *testing.T) {
 	}
 
 	for _, extra := range []bool{false, true} {
-		refs := runOracle(t, requests, extra)
 		comparedFiles, comparedTokens, skipped := 0, 0, 0
 		var skipReasons []string
-		for i, ref := range refs {
-			f := files[i]
+		// The seven million tokens of the whole library take 5 GB in this form.
+		const batch = 100
+		var refs []oracleResult
+		for i, f := range files {
+			if i%batch == 0 {
+				refs = runOracle(t, requests[i:min(i+batch, len(files))], extra)
+			}
+			ref := refs[i%batch]
 			if ref.DecodeError {
 				skipped++
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: detect_encoding error", f))
