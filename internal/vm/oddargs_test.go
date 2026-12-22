@@ -261,6 +261,23 @@ BufferError Existing exports of data: object cannot be re-sized
 `, "", 0)
 }
 
+// TestExceptionGroupReprArgs takes the repr() of an exception group whose
+// args were set to a tuple of another length. CPython 3.14 crashes; the
+// expected output is that of CPython 3.15.
+func TestExceptionGroupReprArgs(t *testing.T) {
+	checkChild(t, `
+g = ExceptionGroup('m', [ValueError(1)])
+for args in (), ('a',), ('a', 1), ('a', []), ('a', [], 1):
+    g.args = args
+    print(repr(g))
+`, `ExceptionGroup('m', (ValueError(1),))
+ExceptionGroup('m', (ValueError(1),))
+ExceptionGroup('m', (ValueError(1),))
+ExceptionGroup('m', [ValueError(1)])
+ExceptionGroup('m', (ValueError(1),))
+`, "", 0)
+}
+
 // TestEmptyClassName makes classes whose name is empty.
 func TestEmptyClassName(t *testing.T) {
 	checkSameAsCPython(t, oddArgsPrologue+`

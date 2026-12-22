@@ -546,7 +546,9 @@ func BaseExceptionGroup_repr(ts *ThreadState, op Value) Value {
 		// out-of-sync with self.exceptions. Instead, use self.exceptions
 		// for accuracy, making it look like self.args[1] for backwards
 		// compatibility.
-		if PyList_Check(self.args.ObItem[1]) {
+		// orochi: self.args can be set to a tuple of another length. C checks
+		// the length from 3.15 on.
+		if len(self.args.ObItem) == 2 && PyList_Check(self.args.ObItem[1]) {
 			exceptionsList := PySequence_List(ts, self.excs)
 			if exceptionsList.IsNULL() {
 				return NULL
