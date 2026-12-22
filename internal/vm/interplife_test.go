@@ -1,0 +1,233 @@
+package vm
+
+import (
+	"testing"
+	"time"
+)
+
+// TestInterpreterDestroyedInCall destroys an interpreter while the arguments
+// of a call in it are pickled, and while the shared values of a script are.
+// CPython crashes.
+func TestInterpreterDestroyedInCall(t *testing.T) {
+	checkChild(t, interpLifePrologue+`
+class P:
+    def __reduce__(self):
+        I.destroy(i)
+        return int, (5,)
+i = I.create()
+print(step(I.call, i, print, (P(),)))
+print(step(I.is_running, i))
+print(len(I.list_all()))
+`, `('InterpreterNotFoundError', 'unrecognized interpreter ID 1')
+('InterpreterNotFoundError', 'unrecognized interpreter ID 1')
+1
+`, "", 0)
+}
+
+// TestInterpreterDestroyedByThreads destroys interpreters from several
+// threads at once, with and without threads that run code in them. CPython
+// crashes.
+func TestInterpreterDestroyedByThreads(t *testing.T) {
+	checkChild(t, interpLifePrologue+`
+import collections
+seen = collections.Counter()
+def run(f, *args):
+    r = step(f, *args)
+    if r[0] == 'ok':
+        seen[f.__name__] += 1
+    elif r not in (('InterpreterNotFoundError', f'unrecognized interpreter ID {i}'), ('InterpreterError', 'interpreter running'),
+                   ('InterpreterError', 'interpreter already running')):
+        print(r)
+for _ in range(15):
+    i = I.create()
+    for t in [th(lambda: run(I.destroy, i)) for _ in range(4)]:
+        t.join()
+print(seen['destroy'], len(I.list_all()))
+for _ in range(15):
+    i = I.create()
+    for t in [th(lambda: run(I.exec, i, 'x = 1\nfor n in range(1000): x += n')) for _ in range(3)] + [th(lambda: run(I.destroy, i)) for _ in range(3)]:
+        t.join()
+    run(I.destroy, i)
+print(seen['destroy'], len(I.list_all()))
+`, "15 1\n30 1\n", "", 0)
+}
+
+// TestInterpreterUsedWhileItEnds uses an interpreter from another thread
+// while its atexit functions run. CPython hangs.
+func TestInterpreterUsedWhileItEnds(t *testing.T) {
+	checkChild(t, interpLifePrologue+`
+import os
+r, w = os.pipe()
+r2, w2 = os.pipe()
+i = I.create()
+print(step(I.exec, i, f'''
+import atexit, os
+def f():
+    os.write({w}, b'x')
+    os.read({r2}, 1)
+atexit.register(f)
+'''))
+t = th(lambda: print(step(I.destroy, i)))
+os.read(r, 1)
+print(step(I.exec, i, 'print(1)'))
+print(step(I.set___main___attrs, i, {'a': 1}))
+print(step(I.call, i, len, ((),)))
+print(step(I.destroy, i))
+os.write(w2, b'x')
+t.join()
+print(len(I.list_all()))
+`, `('ok', None)
+('InterpreterNotFoundError', 'unrecognized interpreter ID 1')
+('InterpreterNotFoundError', 'unrecognized interpreter ID 1')
+('InterpreterNotFoundError', 'unrecognized interpreter ID 1')
+('InterpreterNotFoundError', 'unrecognized interpreter ID 1')
+('ok', None)
+1
+`, "", 0)
+}
+
+// TestInterpreterLastReferenceWhileItRuns drops the last reference to an
+// interpreter from the code that runs in it, and from another thread
+// meanwhile: it ends when the code has. CPython hangs.
+func TestInterpreterLastReferenceWhileItRuns(t *testing.T) {
+	checkChild(t, interpLifePrologue+`
+import os
+i = I.create(reqrefs=True)
+I.incref(i)
+print(step(I.exec, i, f'''
+import _interpreters
+_interpreters.decref({i})
+print('goes on', flush=True)
+'''))
+print(step(I.is_running, i))
+r, w = os.pipe()
+r2, w2 = os.pipe()
+i = I.create(reqrefs=True)
+I.incref(i)
+t = th(lambda: print(step(I.exec, i, f'''
+import os
+os.write({w}, b'x')
+os.read({r2}, 1)
+''')))
+os.read(r, 1)
+print(step(I.decref, i), step(I.is_running, i))
+os.write(w2, b'x')
+t.join()
+print(step(I.is_running, i))
+# One that is referred to again does not end.
+i = I.create(reqrefs=True)
+I.incref(i)
+print(step(I.exec, i, f'''
+import _interpreters
+_interpreters.decref({i})
+_interpreters.incref({i})
+'''))
+print(step(I.is_running, i), step(I.decref, i), step(I.is_running, i))
+print(len(I.list_all()))
+`, `goes on
+('ok', None)
+('InterpreterNotFoundError', 'unrecognized interpreter ID 1')
+('ok', None) ('ok', True)
+('ok', None)
+('InterpreterNotFoundError', 'unrecognized interpreter ID 2')
+('ok', None)
+('ok', False) ('ok', None) ('InterpreterNotFoundError', 'unrecognized interpreter ID 3')
+1
+`, "", 0)
+}
+
+// TestInterpretersOfDaemonsAtExit ends a program whose daemon threads make,
+// use and destroy interpreters, or are in the middle of the end of one.
+func TestInterpretersOfDaemonsAtExit(t *testing.T) {
+	const warning = "<sys>:0: RuntimeWarning: remaining subinterpreters; close them with Interpreter.close()\n"
+	for range 5 {
+		stdout, stderr, status := runOrochiChild(t, interpLifePrologue+`
+def f():
+    while True:
+        i = step(I.create)
+        if i[0] != 'ok':
+            break
+        i = i[1]
+        step(I.exec, i, 'x = 1')
+        step(I.destroy, i)
+for _ in range(3):
+    th(f, daemon=True)
+time.sleep(.1)
+print('main ends')
+`)
+		if stdout != "main ends\n" || stderr != "" && stderr != warning || status != 0 {
+			t.Fatalf("status %d\nstdout:\n%s\nstderr:\n%.3000s", status, stdout, stderr)
+		}
+	}
+	checkChild(t, interpLifePrologue+`
+import os
+r, w = os.pipe()
+i = I.create()
+print(step(I.exec, i, f'''
+import atexit, os, time
+def f():
+    os.write({w}, b'x')
+    time.sleep(.2)
+    print('atexit', flush=True)
+atexit.register(f)
+'''))
+th(lambda: I.destroy(i), daemon=True)
+os.read(r, 1)
+print('main ends', flush=True)
+`, "('ok', None)\nmain ends\natexit\n", warning, 0)
+}
+
+// TestInterpreterEndOrder checks the order between the end of an
+// interpreter and the threads that use it (interplife.go).
+func TestInterpreterEndOrder(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	runtime := main.interp.runtime
+	sub := newSubinterp(t, main, _PyInterpreterConfig_INIT())
+	interp := sub.interp
+	if interp.starting.Load() || !_PyInterpreterState_IsReady(interp) {
+		t.Error("a new interpreter is not ready")
+	}
+	interp.starting.Store(true)
+	if _PyInterpreterState_IsReady(interp) {
+		t.Error("an interpreter that is being made is ready")
+	}
+	if got := interp_begin_end(interp); got != interpStarting {
+		t.Errorf("interp_begin_end of an interpreter that is being made: %d", got)
+	}
+	interp.starting.Store(false)
+	Py_EndInterpreter(sub)
+	if got := interp_begin_end(interp); got != interpEnding {
+		t.Errorf("interp_begin_end of an interpreter that has ended: %d", got)
+	}
+	_PyThreadState_Attach(main)
+	if interp_begin_session(main, interp) {
+		t.Error("a session in an interpreter that has ended")
+	}
+	PyErr_Clear(main)
+
+	// The finalization waits for one that is being made.
+	_PyThreadState_Detach(main)
+	if !interp_begin_making(main) {
+		t.Fatal("interp_begin_making fails")
+	}
+	done := make(chan *Interpreter)
+	go func() { done <- interp_next_to_finalize(main) }()
+	select {
+	case <-done:
+		t.Error("interp_next_to_finalize does not wait")
+	case <-time.After(20 * time.Millisecond):
+		interp_end_making(runtime)
+		if got := <-done; got != nil {
+			t.Error("interp_next_to_finalize returns an interpreter that has ended")
+		}
+	}
+	_PyThreadState_Attach(main)
+
+	// Another thread makes none once the finalization ends them.
+	runtime.interpreters.onlyMaker = main.threadId + 1
+	if interp_begin_making(main) || !PyErr_ExceptionMatches(main, PyExc_PythonFinalizationError) {
+		t.Error("a thread makes an interpreter while the main one is finalized")
+	}
+	PyErr_Clear(main)
+	runtime.interpreters.onlyMaker = 0
+}

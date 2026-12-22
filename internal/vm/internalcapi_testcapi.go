@@ -838,6 +838,9 @@ func testinternalcapi_new_interpreter(ts *ThreadState, config *PyInterpreterConf
 	if whence == _PyInterpreterState_WHENCE_UNKNOWN {
 		// PyInterpreterState_New() of Python/pystate.c
 		status := _PyInterpreterState_New(ts, ts.interp.runtime, &interp)
+		if interp != nil {
+			interp.starting.Store(false) // orochi: nothing makes it further.
+		}
 		if _PyStatus_EXCEPTION(status) {
 			_PyErr_SetFromPyStatus(ts, status)
 			exc = PyErr_GetRaisedException(ts)

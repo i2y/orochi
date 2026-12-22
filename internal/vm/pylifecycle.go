@@ -304,6 +304,13 @@ type pyinterpreters struct {
 	   If that becomes a problem later then we can adjust, e.g. by
 	   using a Python int. */
 	next_id int64
+	// making counts the threads that make an interpreter and are not in the
+	// one that they come from meanwhile (orochi's; interplife.go).
+	making int
+	// onlyMaker is, once the subinterpreters are finalized with the main
+	// one, the identifier of the only thread that may make another
+	// (orochi's; interplife.go).
+	onlyMaker PyThread_ident_t
 }
 
 // _PyRuntime_Initialize returns the runtime state of the run that config
@@ -1890,7 +1897,8 @@ func interp_has_atexit_callbacks(interp *Interpreter) bool {
 // runtime_has_subinterpreters reports whether runtime has an interpreter
 // besides the main one. The caller holds the head lock.
 func runtime_has_subinterpreters(runtime *_PyRuntimeState) bool {
-	return runtime.interpreters.head.next != nil
+	return runtime.interpreters.head.next != nil ||
+		runtime.interpreters.making != 0 // orochi: interplife.go
 }
 
 // make_pre_finalization_calls waits for the threads of the threading module,
@@ -2480,6 +2488,7 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 	// subinterpreter.
 	cancel_handover(caller, tstate)
 
+	interp.starting.Store(false) // orochi: interplife.go
 	*tstate_p = tstate
 	return _PyStatus_OK()
 
@@ -2553,6 +2562,11 @@ func Py_EndInterpreter(tstate *ThreadState) {
 		Py_FatalError("Py_EndInterpreter: thread still has a frame")
 	}
 	interp.finalizing = 1
+	// orochi: from here on the interpreter is gone for the other threads
+	// (interplife.go), when the caller has not said so already.
+	HEAD_LOCK(interp.runtime)
+	interp.ending = true
+	HEAD_UNLOCK(interp.runtime)
 
 	make_pre_finalization_calls(tstate, false /*subinterpreters*/)
 	idle_stop(tstate) // orochi: idlegc.go
@@ -2608,7 +2622,8 @@ func _Py_IsInterpreterFinalizing(interp *Interpreter) bool {
 // final_tstate, the main interpreter's thread state, finalizes, warning
 // when there are some. orochi: the thread state is an argument (CPython's
 // is the current one). The thread states that end the subinterpreters
-// are bound to the thread of final_tstate.
+// are bound to the thread of final_tstate. An interpreter that another
+// thread, a daemon, makes or ends meanwhile is waited for (interplife.go).
 func finalize_subinterpreters(final_tstate *ThreadState) {
 	main_interp := _PyInterpreterState_Main(final_tstate.interp.runtime)
 	runtime := main_interp.runtime
@@ -2620,10 +2635,12 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 	if interp == main_interp {
 		interp = interp.next
 	}
+	making := interpreters.making != 0 // orochi: interplife.go
+	interpreters.onlyMaker = final_tstate.threadId
 	HEAD_UNLOCK(runtime)
 
 	/* Bail out if there are no subinterpreters left. */
-	if interp == nil {
+	if interp == nil && !making {
 		return
 	}
 
@@ -2641,7 +2658,11 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 	_PyThreadState_Detach(final_tstate)
 
 	/* Clean up all remaining subinterpreters. */
-	for interp != nil {
+	for {
+		if interp = interp_next_to_finalize(final_tstate); interp == nil {
+			break
+		}
+
 		/* Make a tstate for finalization. */
 		tstate := _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_FINI, final_tstate)
 		if tstate == nil {
@@ -2657,14 +2678,6 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 
 		/* Destroy the subinterpreter. */
 		Py_EndInterpreter(tstate)
-
-		/* Advance to the next interpreter. */
-		HEAD_LOCK(runtime)
-		interp = interpreters.head
-		if interp == main_interp {
-			interp = interp.next
-		}
-		HEAD_UNLOCK(runtime)
 	}
 
 	/* Switch back to the main interpreter. */

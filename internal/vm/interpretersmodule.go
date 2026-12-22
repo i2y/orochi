@@ -790,6 +790,21 @@ func interp_destroy(ts *ThreadState, self Value, args *TupleObject, kwds *DictOb
 	}
 
 	// Destroy the interpreter.
+	// orochi: unless another thread is about to run code in it, or makes or
+	// ends it (interplife.go).
+	switch interp_begin_end(interp) {
+	case interpStarting:
+		PyErr_Format(ts, PyExc_InterpreterError,
+			"cannot destroy interpreter %R (not ready)", id)
+		return NULL
+	case interpInSession:
+		PyErr_Format(ts, PyExc_InterpreterError, "interpreter running")
+		return NULL
+	case interpEnding:
+		PyErr_Format(ts, PyExc_InterpreterNotFoundError,
+			"unrecognized interpreter ID %lld", interp.id)
+		return NULL
+	}
 	_PyXI_EndInterpreter(ts, interp, nil, nil)
 
 	return Py_None

@@ -224,6 +224,13 @@ type Interpreter struct {
 	idRefcount    atomic.Int64
 	requiresIdref int
 
+	// starting, sessions, ending and endDeferred order the threads that use
+	// the interpreter and the one that ends it (orochi's; interplife.go).
+	starting    atomic.Bool
+	sessions    int
+	ending      bool
+	endDeferred bool
+
 	// _whence says what made the interpreter (_PyInterpreterState_WHENCE_*).
 	_whence int
 
@@ -762,6 +769,7 @@ func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, pint
 		}
 
 		interp = alloc_interpreter()
+		interp.starting.Store(true) // orochi: interplife.go
 	}
 	interpreters.head = interp
 
@@ -848,7 +856,7 @@ func PyInterpreterState_Delete(tcur *ThreadState, interp *Interpreter) {
 
 // _PyInterpreterState_IsReady reports whether interp is fully initialized.
 func _PyInterpreterState_IsReady(interp *Interpreter) bool {
-	return interp._ready != 0
+	return !interp.starting.Load() && interp._ready != 0 // orochi: interplife.go
 }
 
 // _PyInterpreterState_GetWhence says what made interp
@@ -924,33 +932,19 @@ func _PyInterpreterState_IDIncref(interp *Interpreter) {
 // caller when caller is attached. The thread state that ends interp is
 // bound to the thread of caller.
 //
-// orochi: a thread state of interp that drops the last reference while
-// interp is being ended (interp.finalizing, which Py_EndInterpreter sets
-// first) leaves interp to the end under way, as when interp's own
+// orochi: a thread that drops the last reference while interp is being
+// ended leaves interp to the end under way, as when interp's own
 // Interpreter object is finalized at its end. CPython 3.15.3 starts a
 // second Py_EndInterpreter of interp there, inside the first, which hangs
 // (an interpreter whose last reference is its own, closed or left at the
 // exit); orochi's finalizers run later than CPython's (finalize.go), so
-// the last reference goes at the end more often.
+// the last reference goes at the end more often. While code runs in interp,
+// its end waits for that (interp_end_unreferenced).
 func _PyInterpreterState_IDDecref(caller *ThreadState, interp *Interpreter) {
-	runtime := interp.runtime
-
 	refcount := interp.idRefcount.Add(-1) + 1
 
 	if refcount == 1 && interp.requiresIdref != 0 {
-		if caller != nil && caller.interp == interp && interp.finalizing != 0 {
-			return
-		}
-		tstate := _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_FINI, caller)
-
-		var current *ThreadState
-		if caller != nil && _PyThreadState_IsAttached(caller) {
-			current = caller
-		}
-		// XXX Possible GILState issues?
-		save_tstate := _PyThreadState_Swap(runtime, current, tstate)
-		Py_EndInterpreter(tstate)
-		_PyThreadState_Swap(runtime, nil, save_tstate)
+		interp_end_unreferenced(caller, interp, false)
 	}
 }
 
