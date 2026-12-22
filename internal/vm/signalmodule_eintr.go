@@ -314,7 +314,7 @@ type intrPipe struct {
 	id      [2]fd_identity
 	drained uint64
 	// call is the system call that the next write interrupts (intr_call).
-	call *intrCall
+	call intrCall
 }
 
 // intr_fd returns the read end of the run's interrupt fd for the wait of
@@ -396,8 +396,8 @@ func (state *_signals_runtime_state) intr_write() {
 func (p *intrPipe) write() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.call != nil {
-		p.call.interrupt()
+	if p.call.active {
+		p.interrupt_call()
 	}
 	p.write_byte()
 }
@@ -513,16 +513,16 @@ var intr_call_mask = func() sigset_t {
 }()
 
 // intrCall is a system call that a thread makes and that a trip interrupts
-// (intr_call): its interruption and mode, the thread, whether the call is
-// over, and whether a goroutine interrupts it already. mu guards the last
-// two.
+// (intr_call): whether there is one, its number among those of the pipe, its
+// interruption and mode, the thread, and whether a goroutine interrupts it
+// already.
 type intrCall struct {
-	mu           sync.Mutex
-	e            eintr
+	active       bool
+	interrupting bool
+	number       uint64
 	mode         intrMode
 	thread       uintptr
-	done         bool
-	interrupting bool
+	e            eintr
 }
 
 // intr_call makes call, a system call that blocks in the kernel and that e
@@ -552,10 +552,10 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 	p, _ := e.pipe()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	thread := intr_thread_self()
 	for {
-		c := &intrCall{e: e, mode: mode, thread: intr_thread_self()}
 		p.mu.Lock()
-		p.call = c
+		p.call = intrCall{active: true, number: p.call.number + 1, mode: mode, thread: thread, e: e}
 		p.mu.Unlock()
 		n := -1
 		switch {
@@ -569,11 +569,9 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		default:
 			n = call()
 		}
-		c.mu.Lock()
-		c.done = true
-		c.mu.Unlock()
 		p.mu.Lock()
-		p.call = nil
+		p.call.active = false
+		p.call.e = eintr{}
 		p.mu.Unlock()
 		if n < 0 && ts.errno == EINTR && mode != intr_once && !e.signaled() {
 			continue
@@ -582,24 +580,20 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 	}
 }
 
-// interrupt starts to interrupt the call c, if the trip that has come is
-// one that interrupts it. The caller holds the mutex of the interrupt fd.
-func (c *intrCall) interrupt() {
-	if c.mode != intr_partial && !c.e.signaled() {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.done || c.interrupting {
+// interrupt_call starts to interrupt the call of p, if the trip that has
+// come is one that interrupts it. The caller holds p.mu.
+func (p *intrPipe) interrupt_call() {
+	c := &p.call
+	if c.interrupting || c.mode != intr_partial && !c.e.signaled() {
 		return
 	}
 	c.interrupting = true
-	go c.interrupt_run()
+	go p.interrupt_run(c.number)
 }
 
-// interrupt_run sends intr_signal to the thread of the call c until the
-// call is over.
-func (c *intrCall) interrupt_run() {
+// interrupt_run sends intr_signal to the thread of the call of p with the
+// given number until the call is over.
+func (p *intrPipe) interrupt_run(number uint64) {
 	if !sighub_intr_begin() {
 		return
 	}
@@ -607,13 +601,13 @@ func (c *intrCall) interrupt_run() {
 	// the kernel after the last one.
 	defer sighub_intr_end()
 	for wait := 50 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
-		c.mu.Lock()
-		done := c.done
-		if !done {
-			intr_thread_kill(c.thread, intr_signal)
+		p.mu.Lock()
+		over := !p.call.active || p.call.number != number
+		if !over {
+			intr_thread_kill(p.call.thread, intr_signal)
 		}
-		c.mu.Unlock()
-		if done {
+		p.mu.Unlock()
+		if over {
 			return
 		}
 		time.Sleep(wait)
