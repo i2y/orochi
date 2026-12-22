@@ -165,7 +165,7 @@ func TestMarshalRejectsSpecificOpcode(t *testing.T) {
 }
 
 // TestMultiplyConstFormIsApplied pins the constant-index form in compiled
-// code and the exact inverse of its packed LoadConst.
+// code and the exact inverse of its packed load.
 func TestMultiplyConstFormIsApplied(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	module := marshalTestCompile(t, ts, `
@@ -181,8 +181,10 @@ def f(x):
 			}
 			found++
 			generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
-			if generic[pc].Op != bytecode.OpLoadConst || generic[pc].A != in.C>>16 || generic[pc].B != in.C&0xffff {
-				t.Errorf("%s instruction %d: inverse is %v, want its packed LoadConst", co.coQualname.goString(), pc, generic[pc])
+			// The form loads the small int from after the constants.
+			want := bytecode.Instr{Op: bytecode.OpLoadInt, A: in.C >> 16, B: 2}
+			if generic[pc] != want || !Is(co.consts[in.C&0xffff], MakeInt(2)) {
+				t.Errorf("%s instruction %d: inverse is %v, want %v", co.coQualname.goString(), pc, generic[pc], want)
 			}
 			if pc+1 >= len(co.code) || co.code[pc+1].Op != bytecode.OpMultiply {
 				t.Errorf("%s instruction %d: the generic Multiply does not follow the form", co.coQualname.goString(), pc)
@@ -195,7 +197,7 @@ def f(x):
 }
 
 // TestGetItemConstFormIsApplied pins the constant-index item form and the
-// exact inverse of its packed LoadConst.
+// exact inverse of its packed load.
 func TestGetItemConstFormIsApplied(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	module := marshalTestCompile(t, ts, `
@@ -211,8 +213,10 @@ def f(xs):
 			}
 			found++
 			generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
-			if generic[pc].Op != bytecode.OpLoadConst || generic[pc].A != in.C>>16 || generic[pc].B != in.C&0xffff {
-				t.Errorf("%s instruction %d: inverse is %v, want its packed LoadConst", co.coQualname.goString(), pc, generic[pc])
+			// The form loads the small int from after the constants.
+			want := bytecode.Instr{Op: bytecode.OpLoadInt, A: in.C >> 16, B: 0}
+			if generic[pc] != want || !Is(co.consts[in.C&0xffff], MakeInt(0)) {
+				t.Errorf("%s instruction %d: inverse is %v, want %v", co.coQualname.goString(), pc, generic[pc], want)
 			}
 			if pc+1 >= len(co.code) || co.code[pc+1].Op != bytecode.OpGetItem {
 				t.Errorf("%s instruction %d: the generic GetItem does not follow the form", co.coQualname.goString(), pc)
