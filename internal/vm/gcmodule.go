@@ -704,8 +704,9 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 // Those finalizers and callbacks are of objects that died before this
 // point, where CPython ran them as the objects died, before the signals
 // that are pending now arrived. So a collection that finds a signal whose
-// handler the thread of tstate is to run stays scheduled, for the next
-// eval-breaker check, which comes after the handlers start. Run first, the
+// handler the thread of tstate is to run, at its start or between two of
+// them, stays scheduled, for the next eval-breaker check, which comes after
+// the handlers start. Run first, the
 // callbacks would run those handlers (the eval-breaker check of the first
 // callback's RESUME; PyErr_CheckSignals calls this before the handlers),
 // and a handler's exception, a KeyboardInterrupt, would end the callback,
@@ -713,12 +714,13 @@ func _Py_ScheduleGC(tstate *ThreadState) {
 // the signal interrupted, as it does in CPython. It stays scheduled too while
 // the thread has the lock of a buffered file (dropped.go).
 func _Py_RunGC(tstate *ThreadState) {
+	if !signalHandlersPending(tstate) && tstate.rawFile == 0 {
+		runFinalizerQueue(tstate, true)
+		runWeakrefQueue(tstate, true)
+	}
 	if signalHandlersPending(tstate) || tstate.rawFile > 0 {
 		_Py_ScheduleGC(tstate)
-		return
 	}
-	runPendingFinalizers(tstate)
-	runPendingWeakrefCallbacks(tstate)
 }
 
 // _PyType_IS_GC reports whether the instances of t are objects of the

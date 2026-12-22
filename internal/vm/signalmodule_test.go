@@ -1116,3 +1116,80 @@ if sys.platform == 'linux':
 		}
 	}
 }
+
+// TestFinalizerQueueSignal: a signal that arrives while the finalizers or
+// the callbacks of weak references run has its handler called before the
+// next one of them, from the frame of the program. Called from the next one,
+// which reports the exceptions of its own code and goes on, the handler's
+// exception would not reach the program.
+func TestFinalizerQueueSignal(t *testing.T) {
+	g := newGILTest(t)
+	if sighub_state(g.ts.interp) == nil && _PySignal_Init(g.ts, 1) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	fs, gcstate := &g.ts.interp.fin, &g.ts.interp.gc
+	functions := []*PyMethodDef{
+		// No bytecode of its own runs the handler, as for a signal that
+		// arrives between two finalizers.
+		{MlName: "interrupt", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, self, arg Value) Value {
+			PyErr_SetInterrupt(ts.interp)
+			return Py_None
+		})},
+		{MlName: "finalizers", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+			wi := interpreterWeakPointer(ts.interp)
+			finalizerEnqueue(wi, g.get("a").O, 1)
+			fs.enqueue(ts.interp, finQueued{seq: 2, action: func(ts *ThreadState) { PyErr_SetInterrupt(ts.interp) }})
+			finalizerEnqueue(wi, g.get("b").O, 3)
+			finalizerEnqueue(wi, g.get("c").O, 4)
+			return Py_None
+		})},
+		{MlName: "callbacks", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+			gcstate.weakrefMu.Lock()
+			for _, name := range []string{"r1", "r2", "r3", "r4"} {
+				gcstate.weakrefPending = append(gcstate.weakrefPending, _PyWeakref_CAST(g.get(name)).wrList)
+			}
+			gcstate.weakrefMu.Unlock()
+			_Py_ScheduleGC(ts)
+			return Py_None
+		})},
+	}
+	for _, def := range functions {
+		if PyDict_SetItemString(g.ts, g.globals, def.MlName, PyCFunction_NewEx(def, NULL, NULL)) < 0 {
+			t.Fatal(formatExceptionForPanic(g.ts))
+		}
+	}
+	if err := g.run(g.ts, `
+import _signal, _weakref
+def handler(s, f):
+    raise ValueError
+_signal.signal(_signal.SIGINT, handler)
+class A:
+    def __init__(self, n): self.n = n
+    def __del__(self): log.append(self.n)
+class C: pass
+a, b, c = A(1), A(2), A(3)
+o1, o2, o3, o4 = C(), C(), C(), C()
+r1 = _weakref.ref(o1, lambda r: log.append(1))
+r2 = _weakref.ref(o2, interrupt)
+r3 = _weakref.ref(o3, lambda r: log.append(2))
+r4 = _weakref.ref(o4, lambda r: log.append(3))
+results = []
+for fill in finalizers, callbacks:
+    log = []
+    try:
+        fill()
+        for i in range(100):
+            pass
+        raised = False
+    except ValueError:
+        raised = True
+    for i in range(100):
+        pass
+    results.append((raised, log))
+`); err != "" {
+		t.Fatal(err)
+	}
+	if got, want := reprOf(t, g.ts, g.get("results")), "[(True, [1, 2, 3]), (True, [1, 2, 3])]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

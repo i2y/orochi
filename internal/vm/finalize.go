@@ -509,7 +509,12 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 // objects finalized. A finalizer can itself reach the eval breaker and so
 // _Py_RunGC again; that nested call returns while this one runs, and the
 // objects queued meanwhile are run here, in order.
-func runPendingFinalizers(ts *ThreadState) int {
+func runPendingFinalizers(ts *ThreadState) int { return runFinalizerQueue(ts, false) }
+
+// runFinalizerQueue is runPendingFinalizers. With yield it stops before the
+// next object when a signal has arrived whose handler ts is to run
+// (_Py_RunGC): the objects that are left stay queued.
+func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	fs := &ts.interp.fin
 	fs.mu.Lock()
 	if fs.running || len(fs.queue)+len(fs.batch) == 0 {
@@ -523,15 +528,18 @@ func runPendingFinalizers(ts *ThreadState) int {
 		fs.running = false
 		fs.mu.Unlock()
 	}()
-	return fs.runQueue(ts)
+	return fs.runQueue(ts, yield)
 }
 
 // runQueue calls the finalizers of the queue, one after the other, until
-// none is left. A thread that needs one done meanwhile takes from the same
-// batch.
-func (fs *finalizerState) runQueue(ts *ThreadState) int {
+// none is left, or with yield until a signal has arrived whose handler ts is
+// to run. A thread that needs one done meanwhile takes from the same batch.
+func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
 	for {
+		if yield && signalHandlersPending(ts) {
+			return n
+		}
 		fs.mu.Lock()
 		if len(fs.batch) == 0 {
 			// The oldest object first.
