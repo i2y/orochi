@@ -33,6 +33,8 @@ const (
 	Emits                              // output in the middle of functions
 	FloatDetails                       // what differs from CPython by design: the last digit of functions of math, the identity of NaNs
 	Idioms                             // statements that belong together: loops over lists of tuples, counting in a dict, closures of one variable, ...
+	HardLoops                          // loops that end in every way, whose variables change their type or are deleted, with operands of any type
+	Views                              // loops with globals that other code reads and writes: globals(), the module, exec, functions
 	numFeatures            = iota
 
 	AllFeatures Feature = 1<<numFeatures - 1
@@ -42,7 +44,7 @@ const (
 
 var featureNames = [numFeatures]string{"calls", "recursion", "moduleloops", "unannotated", "wrongtypes", "lists", "mixeditems",
 	"nested", "exceptions", "globals", "rebinding", "classes", "dicts", "strings", "keywords", "closures", "generators",
-	"comprehensions", "frames", "limits", "emits", "floatdetails", "idioms"}
+	"comprehensions", "frames", "limits", "emits", "floatdetails", "idioms", "hardloops", "views"}
 
 // String returns the names of the features of f, separated by commas.
 func (f Feature) String() string {
@@ -247,6 +249,7 @@ type programGen struct {
 	leaves  [][2]*function // two functions that may be exchanged
 	several []*function    // functions whose results have several types
 	holders []*holder
+	ticks   bool // the function writes the global of loopHelpers
 
 	// Of the function being generated.
 	fn      *function // nil: the module
@@ -314,6 +317,9 @@ func (g *programGen) program(seed uint64) string {
 	}
 	if g.has(Rebinding) {
 		g.leafPair()
+	}
+	if g.has(HardLoops) {
+		g.loopHelpers()
 	}
 	if g.has(Idioms) {
 		g.line("LOG = []")
@@ -465,8 +471,13 @@ func (g *programGen) function(f *function, start func()) *function {
 		g.vars = append(g.vars, binding{"self", &typ{k: kObj, cls: g.self}, true})
 	}
 	g.ind++
+	g.ticks = false
 	if start != nil {
 		start()
+	}
+	if g.has(HardLoops) && r.chance(35) {
+		// Only the loops of the function are compiled.
+		g.line("import sys as system")
 	}
 	for range 1 + r.intn(2) {
 		g.newVar()
@@ -489,7 +500,7 @@ func (g *programGen) function(f *function, start func()) *function {
 			f.cost *= 25
 		}
 	}
-	written := g.written
+	written, ticks := g.written, g.ticks
 	serial, rec := g.serial, g.funcs
 	*g = saved
 	g.serial, g.funcs = serial, rec
@@ -500,6 +511,9 @@ func (g *programGen) function(f *function, start func()) *function {
 		if written[v.name] {
 			names = append(names, v.name)
 		}
+	}
+	if ticks {
+		names = append(names, "TICKS")
 	}
 	if len(names) != 0 {
 		g.line("global %s", strings.Join(names, ", "))
@@ -817,6 +831,9 @@ func (g *programGen) statement(depth int) {
 	r := g.r
 	g.cost += g.mult
 	if g.has(Idioms) && r.chance(20) && g.idiom(depth) {
+		return
+	}
+	if g.has(HardLoops) && r.chance(20) && g.loopCase(depth) {
 		return
 	}
 	for range 8 {
@@ -1672,6 +1689,10 @@ func (g *programGen) intOp(d int) string {
 	case 0, 1, 2, 3, 4:
 		return "(" + g.expr(tInt, d) + " + " + g.expr(tInt, d) + ")"
 	case 5, 6:
+		if r.chance(10) {
+			g.grew = true
+			return "(-9223372036854775800 - " + g.expr(tInt, d) + ")"
+		}
 		return "(" + g.expr(tInt, d) + " - " + g.expr(tInt, d) + ")"
 	case 7, 8, 9:
 		g.grew = true
@@ -2011,8 +2032,17 @@ func (g *programGen) main() {
 			}
 		}
 	}
+	if g.has(ModuleLoops) && g.has(Views) {
+		g.viewHelpers()
+		for range 2 + r.intn(4) {
+			g.viewLoop()
+		}
+	}
 	if g.has(ModuleLoops) {
 		n := 1 + r.intn(3)
+		if g.has(HardLoops) {
+			n += 3
+		}
 		for i := range n {
 			g.cost = 0
 			g.vars = nil
@@ -2020,7 +2050,7 @@ func (g *programGen) main() {
 				for range 1 + r.intn(3) {
 					g.newVar()
 				}
-				if !g.has(Idioms) || !g.idiom(0) {
+				if (!g.has(HardLoops) || !g.loopCase(0)) && (!g.has(Idioms) || !g.idiom(0)) {
 					g.loop(0)
 				}
 				g.block(r.intn(3), 0)

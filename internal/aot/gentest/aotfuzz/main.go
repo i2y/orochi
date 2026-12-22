@@ -51,24 +51,36 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	failed := false
+	ways := []way{{*disturb, *embed}}
 	if *campaign {
-		failed = runMode(cache, *features, "", "")
-		failed = runMode(cache, *features, "all", "") || failed
+		ways = []way{{}, {disturb: "all"}}
 		for _, mode := range progrun.EmbedModes {
-			failed = runMode(cache, *features, "", mode) || failed
+			ways = append(ways, way{embed: mode})
 		}
-	} else {
-		failed = runMode(cache, *features, *disturb, *embed)
 	}
+	failed := runWays(cache, *features, ways)
 	os.RemoveAll(cache)
 	if failed {
 		os.Exit(1)
 	}
 }
 
-// runMode runs the programs in one way and reports whether one failed.
-func runMode(cache, features, disturb, embed string) bool {
+// way is a way to run the programs.
+type way struct{ disturb, embed string }
+
+func (w way) String() string {
+	switch {
+	case w.disturb != "":
+		return "disturbed (" + w.disturb + ")"
+	case w.embed != "":
+		return "embedded (" + w.embed + ")"
+	}
+	return "plain"
+}
+
+// runWays builds the programs once and runs them in each way. It reports
+// whether one failed.
+func runWays(cache, features string, ways []way) bool {
 	allowed, err := randgen.ParseFeatures(features)
 	if err != nil {
 		fatal(err)
@@ -77,7 +89,7 @@ func runMode(cache, features, disturb, embed string) bool {
 		// Their results are not CPython's by design, or not at every depth.
 		allowed &^= randgen.FloatDetails | randgen.Limits
 	}
-	if disturb != "" || embed != "" {
+	if len(ways) > 1 || ways[0] != (way{}) {
 		allowed &^= randgen.Limits // what disturbs needs frames as well
 	}
 	var programs []progrun.Program
@@ -99,65 +111,80 @@ func runMode(cache, features, disturb, embed string) bool {
 		}
 		return false
 	}
-	if *campaign {
-		fmt.Printf("#### features %s, disturb %q, embed %q\n", features, disturb, embed)
+	opts := progrun.Options{Root: ".", Cache: cache, Modules: randgen.Runtime, Python: *python, Timeout: *timeout, Processes: *processes, Log: os.Stderr}
+	type tally struct {
+		ran, entries, stops int64
+		failures            map[string]int
 	}
-	opts := progrun.Options{Root: ".", Cache: cache, Modules: randgen.Runtime, Python: *python, Embed: embed, Timeout: *timeout, Processes: *processes, Log: os.Stderr}
-	if disturb != "" {
-		opts.Env = []string{"RT_DISTURB=" + disturb}
-		opts.Control = *control
+	tallies := make([]tally, len(ways))
+	for i := range tallies {
+		tallies[i].failures = map[string]int{}
 	}
-	failures := map[string]int{}
-	var functions, accepted, ran int
-	var entries, stops int64
-	reduced := 0
-	for start := 0; start < len(programs); start += *batch {
-		results, err := runBatch(programs[start:min(len(programs), start+*batch)], opts)
+	var functions, accepted int
+	reduced, failed := 0, false
+	batchOf := func(programs []progrun.Program) {
+		work, err := os.MkdirTemp("", "aotfuzz-")
 		if err != nil {
 			fatal(err)
 		}
-		for _, r := range results {
-			functions += r.Functions
-			accepted += r.Accepted
-			entries += r.Entries
-			stops += r.Stops
-			if r.Entries != 0 {
-				ran++
+		defer os.RemoveAll(work)
+		opts := opts
+		opts.Work = work
+		built, err := progrun.Build(programs, opts)
+		if err != nil {
+			fatal(err)
+		}
+		for i, w := range ways {
+			opts.Embed, opts.Env, opts.Control = w.embed, nil, false
+			if w.disturb != "" {
+				opts.Env, opts.Control = []string{"RT_DISTURB=" + w.disturb}, *control
 			}
-			if *verbose {
-				fmt.Printf("%s: %d/%d functions, %d entries, %d stops, %d bytes of output; %s %s\n", r.Name, r.Accepted, r.Functions, r.Entries, r.Stops, len(r.Want), r.Disturbed, r.Failure)
-			}
-			if r.Failure == progrun.Same {
-				continue
-			}
-			failures[r.Failure]++
-			fmt.Printf("=== %s %s\n", r.Name, r.Explain())
-			write(r.Name, r.Src)
-			if r.Failure == progrun.Invalid || reduced == *reduce {
-				continue
-			}
-			reduced++
-			small, err := progrun.Reduce(r, opts, *rounds)
+			results, err := built.Run(opts)
 			if err != nil {
 				fatal(err)
 			}
-			write(r.Name+"_reduced", small.Src)
-			fmt.Printf("--- %s reduced to %d lines:\n%s--- %s\n", r.Name, strings.Count(small.Src, "\n"), small.Src, small.Explain())
+			t := &tallies[i]
+			for _, r := range results {
+				if i == 0 {
+					functions += r.Functions
+					accepted += r.Accepted
+				}
+				t.entries += r.Entries
+				t.stops += r.Stops
+				if r.Entries != 0 {
+					t.ran++
+				}
+				if *verbose {
+					fmt.Printf("%s, %s: %d/%d functions, %d entries, %d stops, %d bytes of output; %s %s\n", r.Name, w, r.Accepted, r.Functions, r.Entries, r.Stops, len(r.Want), r.Disturbed, r.Failure)
+				}
+				if r.Failure == progrun.Same {
+					continue
+				}
+				t.failures[r.Failure]++
+				failed = true
+				fmt.Printf("=== %s, %s, %s\n", r.Name, w, r.Explain())
+				write(r.Name, r.Src)
+				if r.Failure == progrun.Invalid || reduced == *reduce {
+					continue
+				}
+				reduced++
+				small, err := progrun.Reduce(r, opts, *rounds)
+				if err != nil {
+					fatal(err)
+				}
+				write(r.Name+"_reduced", small.Src)
+				fmt.Printf("--- %s reduced to %d lines:\n%s--- %s\n", r.Name, strings.Count(small.Src, "\n"), small.Src, small.Explain())
+			}
 		}
 	}
-	fmt.Printf("%d programs, %d of %d functions compiled, compiled code ran in %d programs: %d entries, %d stops; failures: %v\n",
-		len(programs), accepted, functions, ran, entries, stops, failures)
-	return len(failures) != 0
-}
-
-func runBatch(programs []progrun.Program, opts progrun.Options) ([]progrun.Result, error) {
-	work, err := os.MkdirTemp("", "aotfuzz-")
-	if err != nil {
-		return nil, err
+	for start := 0; start < len(programs); start += *batch {
+		batchOf(programs[start:min(len(programs), start+*batch)])
 	}
-	defer os.RemoveAll(work)
-	opts.Work = work
-	return progrun.Run(programs, opts)
+	fmt.Printf("%d programs, %d of %d functions compiled\n", len(programs), accepted, functions)
+	for i, t := range tallies {
+		fmt.Printf("%s: compiled code ran in %d programs: %d entries, %d stops; failures: %v\n", ways[i], t.ran, t.entries, t.stops, t.failures)
+	}
+	return failed
 }
 
 func write(name, src string) {

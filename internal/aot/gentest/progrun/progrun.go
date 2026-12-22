@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -117,8 +118,26 @@ func Counts() (entries, stops int64) {
 }
 `
 
+// Built is a binary with the compiled code of programs.
+type Built struct {
+	opts     Options
+	programs []Program
+	results  []Result // what is known before the runs
+	binary   string
+}
+
 // Run runs the programs and returns a result for each, in their order.
 func Run(programs []Program, opts Options) ([]Result, error) {
+	b, err := Build(programs, opts)
+	if err != nil {
+		return nil, err
+	}
+	return b.Run(opts)
+}
+
+// Build generates the Go of the programs and builds it. The options that say
+// how the programs run (Env, Control, Embed) do not matter.
+func Build(programs []Program, opts Options) (*Built, error) {
 	if opts.Timeout == 0 {
 		opts.Timeout = 20 * time.Second
 	}
@@ -129,6 +148,7 @@ func Run(programs []Program, opts Options) ([]Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	opts.Work = work
 	if opts.Root, err = filepath.Abs(opts.Root); err != nil {
 		return nil, err
 	}
@@ -212,6 +232,15 @@ func Run(programs []Program, opts Options) ([]Result, error) {
 			results[i].Failure, results[i].Got = GoBuild, text
 		}
 	}
+	return &Built{opts, programs, results, binary}, nil
+}
+
+// Run runs the programs in the way of Env, Control and Embed of the options
+// how, and returns a result for each, in their order.
+func (b *Built) Run(how Options) ([]Result, error) {
+	opts, work, programs, binary := b.opts, b.opts.Work, b.programs, b.binary
+	opts.Env, opts.Control, opts.Embed = how.Env, how.Control, how.Embed
+	results := slices.Clone(b.results)
 	var names []string
 	for _, p := range programs {
 		names = append(names, p.Name)
@@ -232,7 +261,7 @@ func Run(programs []Program, opts Options) ([]Result, error) {
 	if err := os.WriteFile(list, data, 0o644); err != nil {
 		return nil, err
 	}
-	start = time.Now()
+	start := time.Now()
 	errs := make([]error, max(1, opts.Processes))
 	var wg sync.WaitGroup
 	for k := range errs {

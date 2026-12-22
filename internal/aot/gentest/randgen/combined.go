@@ -47,7 +47,11 @@ func (g *programGen) context() {
 // risky returns an expression of x that may raise or overflow an int64.
 func (g *programGen) risky(x string) string {
 	r := g.r
-	switch r.intn(7) {
+	switch r.intn(9) {
+	case 7:
+		return fmt.Sprintf("-9223372036854775807 - %s", x)
+	case 8:
+		return fmt.Sprintf("9223372036854775800 + %s * %d", x, 1+r.intn(5))
 	case 0:
 		return fmt.Sprintf("%d // (%s - %d)", r.intn(50), x, r.intn(4))
 	case 1:
