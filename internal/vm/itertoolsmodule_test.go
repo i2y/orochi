@@ -1391,3 +1391,39 @@ class Z(zip_longest):
 print(list(Z('ab', 'c', fillvalue=0)))
 `)
 }
+
+// TestItertoolsGroupbyReentrant runs a groupby whose keys take items of it
+// through a group in their __eq__, which leaves no current key: the groupby
+// goes on with the next item. CPython crashes.
+func TestItertoolsGroupbyReentrant(t *testing.T) {
+	checkChildProgram(t, `
+from itertools import groupby
+class E:
+    armed = None
+    def __init__(self, v): self.v = v
+    def __repr__(self): return 'E%d' % self.v
+    def __eq__(self, other):
+        g, E.armed = E.armed, None
+        if g:
+            key, group = next(g)
+            print('in', key, next(group))
+            return False
+        return self.v == other.v
+for vs in [1, 2, 3, 4], [1, 2, 3, 3, 1], [1, 2], [1, 2, 1, 1]:
+    g = groupby(map(E, vs))
+    next(g)
+    E.armed = g
+    try:
+        key, group = next(g)
+        print(key, list(group), [(k, list(h)) for k, h in g])
+    except StopIteration: print('end')
+`, `in E2 E2
+E3 [E3] [(E4, [E4])]
+in E2 E2
+E3 [E3, E3] [(E1, [E1])]
+in E2 E2
+end
+in E2 E2
+E1 [E1, E1] []
+`)
+}
