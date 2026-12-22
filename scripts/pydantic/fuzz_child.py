@@ -54,13 +54,26 @@ class A(Model):
     def __hash__(self):  # the order in a set must not depend on addresses
         return 7
 
+    @property
+    def total(self):
+        return show(self.__dict__)
+
+    nothing = property(lambda self: None)
+
+    @property
+    def broken(self):
+        raise ValueError('broken property')
+
 
 class B(Model):
     __repr__, __hash__ = A.__repr__, A.__hash__
+    total, nothing, broken = A.total, A.nothing, A.broken
 
 
 class SubA(A):
-    pass
+    @property
+    def total(self):
+        return 'of SubA'
 
 
 class Once:
@@ -92,6 +105,7 @@ class D:
     a: object = None
     b: object = None
     c: object = None
+    total, nothing, broken = A.total, A.nothing, A.broken
 
 
 @dataclasses.dataclass

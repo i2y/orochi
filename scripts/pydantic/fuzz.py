@@ -214,6 +214,7 @@ class Maker:
         if self.some(0.9):
             s['items_schema'] = self.schema(d)
         self.lengths(s)
+        self.filters(s, False)
 
     make_deque = make_set = make_frozenset = make_list
 
@@ -233,6 +234,7 @@ class Maker:
             s['keys_schema'] = self.schema(0)
             s['values_schema'] = self.schema(d)
         self.lengths(s)
+        self.filters(s, True)
 
     make_ordered_dict = make_dict
 
@@ -309,6 +311,15 @@ class Maker:
             self.options(f, 0.08, serialization_exclude=[True], serialization_exclude_if=[X('is_none')])
         return f
 
+    def computed(self, s, d):
+        if self.some(0.12):
+            s['computed_fields'] = [self.options({'type': 'computed-field', 'property_name': n, 'return_schema': self.schema(min(d, 1))}, 0.2, alias=['P'], serialization_exclude_if=[X('is_none')]) for n in self.r.sample(['total', 'nothing', 'broken', 'a'], self.r.randint(1, 2))]
+
+    def filters(self, s, for_dict):
+        if self.some(0.06) and self.only != 'validate':
+            keys = [X("{'a'}"), X("{'k', 'b'}"), X('{1}')] if for_dict else [X('{0}'), X('{1, 2}'), X('{-1}')]
+            s['serialization'] = self.options({'type': 'include-exclude-dict' if for_dict else 'include-exclude-sequence'}, 0.6, include=keys, exclude=keys)
+
     def make_typed_dict(self, s, d):
         s['fields'] = {n: self.options(self.field('typed-dict-field', d, 'validation_alias', 'serialization_alias'), 0.3, required=[True, False]) for n in NAMES[: self.r.randint(0, 3)]}
         for f in s['fields'].values():
@@ -317,6 +328,7 @@ class Maker:
         self.options(s, 0.2, total=[False], extra_behavior=['allow', 'forbid', 'ignore'])
         if s.get('extra_behavior') == 'allow' and self.some(0.4):
             s['extras_schema'] = self.schema(d)
+        self.computed(s, d)
 
     def make_model(self, s, d):
         s['cls'] = X(self.pick('A', 'B'))
@@ -329,6 +341,7 @@ class Maker:
         self.options(inner, 0.15, extra_behavior=['allow', 'forbid', 'ignore'], from_attributes=[True, False], strict=[True, False])
         if inner.get('extra_behavior') == 'allow' and self.some(0.4):
             inner['extras_schema'] = self.schema(d)
+        self.computed(inner, d)
         if self.some(0.2):
             s['config'] = self.config()
 
@@ -336,6 +349,7 @@ class Maker:
         s |= {'cls': X('D'), 'fields': NAMES}
         fields = [self.options({'type': 'dataclass-field', 'name': n, **self.field('dataclass-field', d, 'validation_alias', 'serialization_alias')}, 0.1, kw_only=[True, False], frozen=[True]) for n in NAMES]
         s['schema'] = self.options({'type': 'dataclass-args', 'dataclass_name': 'D', 'fields': fields}, 0.2, extra_behavior=['allow', 'forbid', 'ignore'])
+        self.computed(s['schema'], d)
         self.options(s, 0.12, revalidate_instances=['always', 'never', 'subclass-instances'], frozen=[True])
 
     def make_named_tuple(self, s, d):
@@ -621,6 +635,13 @@ class Maker:
             return m[1] if m else '1'
         return v.decode('latin-1') if isinstance(v, bytes) else str(v)
 
+    def filter(self, depth):
+        """An include or exclude argument."""
+        keys = self.r.sample(['a', 'b', 'c', 'z', 'total', 'P', '__all__', 0, 1, -1, 'kind', 'k'], self.r.randint(0, 4))
+        if self.some(0.4) or depth == 0:
+            return X('{' + ', '.join(map(repr, keys)) + '}') if keys else X('set()')
+        return {k: self.filter(depth - 1) if self.some(0.5) else self.pick(True, True, X('...'), False, None) for k in keys}
+
     def assignment(self, s):
         old = {n: self.r.choice(self.ANY) for n in NAMES}
         words = ', '.join(f'{n}={src(x)}' for n, x in old.items())
@@ -651,6 +672,11 @@ class Maker:
                 o = self.options({}, 0.06, strict=[True, False], context=[{'c': 1}], from_attributes=[True, False], extra=['allow', 'ignore', 'forbid'], by_alias=[True], by_name=[True])
                 calls.append(['validate_assignment', self.assignment(schema), o])
             o = self.options({}, 0.08, by_alias=[True, False], exclude_unset=[True], exclude_defaults=[True], exclude_none=[True], round_trip=[True], warnings=[False, 'error', 'none'], serialize_as_any=[True], polymorphic_serialization=[True, False], include=[X("{'a', 0}"), {'a': X('{0}')}, {0: True, 'b': True}], exclude=[X("{'a', 0}"), {'a': X('{0}')}, {'__all__': X("{'a'}")}], fallback=[X('to_text')])
+            for k in 'include', 'exclude':
+                if self.some(0.12):
+                    o[k] = self.filter(2)
+            if self.some(0.1):
+                o['exclude_computed_fields'] = True
             calls.append(['serialize', v, self.options(o, 0.5, mode=['json'])])
         if self.only:
             calls = [c for c in calls if (c[0] == 'serialize') == (self.only == 'serialize')]
