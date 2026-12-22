@@ -171,6 +171,11 @@ type moduleInfo struct {
 	// vars are the variables of the module that its code assigns, as far as
 	// an analysis asked for them (variable).
 	vars map[string]*variable
+	// cells are the variables in cells of the functions of the module, as far
+	// as an analysis asked for them (cellVar), and outer is the code object
+	// that has each other one among its constants.
+	cells map[cellKey]*cellVar
+	outer map[*bytecode.Code]*bytecode.Code
 	// byCode are the candidates of the module's code objects.
 	byCode map[*bytecode.Code]*candidate
 	picker *picker
@@ -450,6 +455,7 @@ func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName
 		filename: filename, code: code, writes: map[string][]int{}, otherWrites: map[string]bool{}, mathPC: -1,
 		imports: scanImportBindings(m, code, packageName), funcRefs: map[string]*funcRef{}, moduleRefs: map[string]*moduleRef{},
 		codes: map[FuncKey][]*bytecode.Code{}, vars: map[string]*variable{}, byCode: map[*bytecode.Code]*candidate{},
+		cells: map[cellKey]*cellVar{}, outer: map[*bytecode.Code]*bytecode.Code{},
 	}
 	for pc, in := range code.Instrs {
 		switch in.Op {
@@ -470,6 +476,7 @@ func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName
 			}
 			key := FuncKey{c.Code.QualName, c.Code.FirstLineNo}
 			mi.codes[key] = append(mi.codes[key], c.Code)
+			mi.outer[c.Code] = co
 			for _, in := range c.Code.Instrs {
 				switch in.Op {
 				case bytecode.OpStoreGlobal, bytecode.OpDeleteGlobal:
@@ -657,12 +664,10 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	}
 	for r, k := range code.LocalsPlusKinds {
 		switch {
-		case k&coFastFree != 0 && d.class != "" && code.LocalsPlusNames[r] == "__class__":
-			// The rules compile only its use in super().
-		case k&(coFastCell|coFastFree) != 0:
-			return rej(ReasonClosure, d.line, "the variable %s is a cell or a free variable (a closure)", code.LocalsPlusNames[r])
 		case k&coFastHidden != 0:
 			return rej(ReasonComp, d.line, "the hidden local %s of an inlined comprehension", code.LocalsPlusNames[r])
+		case k&coFastCell != 0:
+			return rej(ReasonClosure, d.line, "the variable %s is a cell, for a function in this one", code.LocalsPlusNames[r])
 		}
 	}
 	return c

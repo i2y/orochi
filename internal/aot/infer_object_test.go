@@ -67,7 +67,7 @@ var objectForms = []formTest{
 	{"static-method-of-a-class", "class A:\n    @staticmethod\n    def f(x): return x\nclass B(A): pass\ndef f():\n    return B.f(1)\n", "f",
 		[]string{"LoadMethod(class B) -> function A.f, NULL", "Call(function A.f, NULL, int) -> int"}, "int"},
 	{"super-init", "class A:\n    def __init__(self, x):\n        self.x = x\nclass B(A):\n    def __init__(self, x: int):\n        super().__init__(x)\n        return self.x\n", "B.__init__",
-		[]string{"LoadGlobal -> builtin super", "LoadDeref(object) -> self slot", "LoadSuperAttr(builtin super, self slot, B) -> method B.super.__init__, B", "Call(method B.super.__init__, B, int) -> None", "LoadAttr(B) -> int"}, "int"},
+		[]string{"LoadGlobal -> builtin super", "LoadDeref(cell) -> self slot", "LoadSuperAttr(builtin super, self slot, B) -> method B.super.__init__, B", "Call(method B.super.__init__, B, int) -> None", "LoadAttr(B) -> int"}, "int"},
 	{"super-of-a-diamond", "class A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return super().f()\nclass C(A):\n    def f(self): return 2.5\nclass D(B, C): pass\n", "B.f",
 		[]string{"Call(method B.super.f, B) -> object"}, "object"},
 	{"super-of-a-builtin", "class A(dict):\n    def f(self): return super().keys()\n", "A.f",
@@ -77,7 +77,7 @@ var objectForms = []formTest{
 	{"super-rebound", "super = 1\nclass A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return super().f()\n", "B.f",
 		[]string{"LoadSuperAttr(int, object, B) -> object, self slot generic"}, "object"},
 	{"class-cell", "class A:\n    def f(self): return __class__\n", "A.f",
-		[]string{"LoadDeref(object) -> object generic"}, "object"},
+		[]string{"LoadDeref(cell) -> object"}, "object"},
 
 	{"isinstance", "class A: pass\ndef f(x, n: int):\n    return isinstance(x, A), isinstance(n, A)\n", "f",
 		[]string{"Call(builtin isinstance, NULL, object, class A) -> bool", "Call(builtin isinstance, NULL, int, class A) -> bool"}, "tuple[bool, bool]"},

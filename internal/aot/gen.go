@@ -938,7 +938,7 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 // before instruction q. The frame has NULL for one that was never bound.
 func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 	for r := 0; r < fg.nloc; r++ {
-		if !dirty[r] || fg.co.LocalsPlusKinds[r]&coFastFree != 0 {
+		if !dirty[r] || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
 			continue
 		}
 		t := fg.slot(q, r).Type
@@ -1416,10 +1416,7 @@ func (fg *funcGen) assemble() {
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountEnter(%d)\n", gf.index)
 	}
-	w.WriteString("f := aotrt.Push(ts, fn)\n")
-	if slices.ContainsFunc(fg.co.LocalsPlusKinds, func(k byte) bool { return k&coFastFree != 0 }) {
-		w.WriteString("aotrt.MakeCells(f)\n")
-	}
+	w.WriteString("f := aotrt.Push(ts, fn)\n" + fg.makeCells())
 	fg.writeCode(w)
 }
 
@@ -1581,8 +1578,8 @@ func (fg *funcGen) liveTemps(pc int) []int {
 func (fg *funcGen) reloadLocals(pc, skip int, c string) string {
 	var reload bytes.Buffer
 	for r := 0; r < fg.nloc; r++ {
-		if r == skip || fg.co.LocalsPlusKinds[r]&coFastFree != 0 {
-			continue
+		if r == skip || fg.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0 {
+			continue // the code reads what is in a cell each time
 		}
 		s := fg.slot(pc, r)
 		t := s.Type

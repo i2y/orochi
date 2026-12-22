@@ -85,7 +85,7 @@ func fixedPoint(units []*pickUnit, classes *classTable) {
 	classes.reset()
 	p := &picker{units: units, users: map[any][]*candidate{}, assumed: map[place]bool{}}
 	for _, unit := range units {
-		unit.mi.picker, unit.mi.vars = p, map[string]*variable{}
+		unit.mi.picker, unit.mi.vars, unit.mi.cells = p, map[string]*variable{}, map[cellKey]*cellVar{}
 		for _, c := range unit.cands {
 			c.ret, c.handled, c.retHandled, c.facts = Type{}, Type{}, false, nil
 			c.begin()
@@ -93,7 +93,7 @@ func fixedPoint(units []*pickUnit, classes *classTable) {
 			p.push(c)
 		}
 	}
-	for p.run(); p.settle(true) || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleItems() || p.settleReturns(); {
+	for p.run(); p.settle(true) || p.settleCells() || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleItems() || p.settleReturns(); {
 		p.run()
 	}
 }
@@ -181,6 +181,7 @@ func (p *picker) run() {
 			p.changed(c)
 		}
 		p.stores(a)
+		p.cellStores(a)
 		p.attrStores(a)
 		a.items.tell(p)
 	}

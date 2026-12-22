@@ -121,6 +121,7 @@ func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) err
 		if callee.name != nil {
 			fg.gf.addCall(callee.gf)
 		}
+		args = fg.withFunc(callee, args)
 		if fg.framed() {
 			return fg.callFastInFrame(pc, A, callee, args)
 		}

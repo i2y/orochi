@@ -414,7 +414,7 @@ func fillEmptyCallSite(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCode
 		filled = true
 	} else if Py_IS_TYPE(callable, &PyFunction_Type) {
 		fn := asFunction(callable)
-		if simplePythonCallCandidate(fn, positional) {
+		if simplePythonCallCandidate(fn, positional) || aotPlainCall(fn.funcCode, positional) {
 			fillSimpleCallCache(ts, code, pc, callable, fn, positional)
 			filled = true
 		} else if aux := makePythonCallGeneralCache(fn, positional); aux != nil {

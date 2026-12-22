@@ -76,8 +76,11 @@ func (ti *Instr) countsCompare() bool {
 
 // constant returns the Go of the constant i of the code, an object.
 func (fg *funcGen) constant(i int) string {
-	if fg.framed() {
+	switch {
+	case fg.framed():
 		return fmt.Sprintf("aotrt.Const(f, %d)", i)
+	case fg.gf.takesFunc():
+		return fmt.Sprintf("aotrt.ConstOf(fn, %d)", i)
 	}
 	return fg.gf.need(fg.g.constantVar(fg.gf, i)).value()
 }
@@ -179,6 +182,9 @@ func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32,
 		fg.setTemp(&regs, pc, int(r))
 	}
 	rec := fmt.Sprintf("aotrt.%s(ts, &%s, %d)", method, fg.gf.funcVar(), pc)
+	if fg.gf.takesFunc() {
+		rec += ".Of(fn)"
+	}
 	if regs.Len() == 0 {
 		fmt.Fprintf(w, "%s\n", rec)
 	} else {
@@ -192,6 +198,8 @@ func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32,
 func (fg *funcGen) recordReg(w *bytes.Buffer, pc, r int, t Type, vars func() []string) {
 	x, named := fg.gf.statics[pc][int32(r)]
 	switch {
+	case named && x.konst > 0:
+		fmt.Fprintf(w, "rec.Value(%d, %s)\n", r, fg.constant(x.konst-1))
 	case named:
 		v, err := fg.g.staticVar(fg.gf, x)
 		if err != nil {
@@ -343,6 +351,7 @@ func (fg *funcGen) assembleFast() {
 		refused = append(refused, "aotForced()")
 	}
 	fmt.Fprintf(w, "if %s {\nreturn aotrt.Refused()\n}\n", strings.Join(refused, " || "))
+	params = fg.withFunc(calledFunc{gf: gf, fn: "fn"}, params)
 	call := gf.fastName() + "(" + strings.Join(append([]string{"ts", "aotrt.Room(ts)-1"}, params...), ", ") + ")"
 	const left = "return aotrt.Materialize(ts, fn)\n"
 	switch l := &layouts[fn.Return.Kind]; {
@@ -354,6 +363,9 @@ func (fg *funcGen) assembleFast() {
 		fmt.Fprintf(w, "r, st := %s\nif st != aotrt.Returned {\n%s}\nreturn %s\n}\n\n", call, left, fmt.Sprintf(l.box, "r"))
 	}
 	sig := []string{"ts *aotrt.Thread", "room int"}
+	if gf.takesFunc() {
+		sig = append(sig, "fn *aotrt.Function")
+	}
 	for i, p := range fn.Params {
 		sig = append(sig, fmt.Sprintf("%s %s", fg.localName(i), goType(p.Kind)))
 	}

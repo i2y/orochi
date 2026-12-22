@@ -167,10 +167,16 @@ const (
 	// bytearray_iterator. Only ForIter reads it; its items are ints.
 	// Generated code holds it as a KindStrIter.
 	KindBytesIter
+	// KindCell is a cell: the register of a variable that is in one, which
+	// holds it for the whole run of the code, or a copy for the closure of an
+	// inner function. Only LoadDeref, StoreDeref, DeleteDeref, Move and
+	// BuildTuple read it. Generated code has a variable for the cell of a
+	// local (funcGen.cell), and holds the Value of a copy.
+	KindCell
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindBytesIter
+const lastKind = KindCell
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -206,6 +212,7 @@ var kindNames = [...]string{
 	KindBytes:      "bytes",
 	KindByteArray:  "bytearray",
 	KindBytesIter:  "bytes iterator",
+	KindCell:       "cell",
 }
 
 func (k Kind) String() string {
@@ -884,6 +891,10 @@ const (
 	// StopRaise (any instruction): the code comes to a path that leads to an
 	// exception and nowhere else, which the interpreter runs from there.
 	StopRaise
+	// StopCell (LoadDeref and DeleteDeref): the cell of the variable is empty,
+	// or what is in it is not of the type that the analysis found. The
+	// interpreter raises, or goes on with the other value.
+	StopCell
 	// The stops of frameless code (Function.Frameless), which has none of the
 	// kinds that depend on a frame or on a name (StopKind.framed).
 
@@ -966,6 +977,7 @@ var stopNames = [...]string{
 	StopNew:              "object made by the interpreter",
 	StopStr:              "str operation raises",
 	StopRaise:            "path that raises",
+	StopCell:             "cell empty or of another type",
 	StopCallRoom:         "recursion limit or pending work at a call",
 	StopCallLeft:         "callee stopped",
 	StopLoopPending:      "pending work at a back edge",

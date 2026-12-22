@@ -19,6 +19,14 @@ func aotCanEnter(co *PyCodeObject, nargs int) bool {
 		nargs == aotNumParams(co)
 }
 
+// aotPlainCall reports whether a call of a function of co with positional
+// arguments and no others is one of compiled code with an argument for each
+// parameter: that of a coSimpleCall, or of a closure.
+func aotPlainCall(co *PyCodeObject, positional int) bool {
+	return aotHasEntry(co) && positional == co.coArgcount && co.coKwonlyargcount == 0 &&
+		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS) == 0
+}
+
 // aotNumParams is the number of the parameters of co, *args and **kwargs
 // included.
 func aotNumParams(co *PyCodeObject) int {
@@ -38,6 +46,9 @@ func aotNumParams(co *PyCodeObject) int {
 func aotEnterBound(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *PyFunctionObject, args []Value, kwnames *TupleObject) (res Value, entered bool) {
 	if AOTNoEntry(ts) {
 		return NULL, false
+	}
+	if kwnames == nil && aotPlainCall(fn.funcCode, len(args)) {
+		return aotEnterGeneric(ts, frame, pc, fn, args)
 	}
 	n := aotNumParams(fn.funcCode)
 	bound := aotArgs(ts, n)

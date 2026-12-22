@@ -248,7 +248,7 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonAttribute, "super()", bytecode.OpLoadSuperAttr)
 	add(ReasonWith, "with", bytecode.OpLoadSpecial, bytecode.OpWithExceptStart)
 	add(ReasonTry, "try", bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch, bytecode.OpReraise)
-	add(ReasonClosure, "a closure variable", bytecode.OpLoadDeref, bytecode.OpStoreDeref, bytecode.OpDeleteDeref, bytecode.OpMakeCell, bytecode.OpLoadFromDictOrDeref)
+	add(ReasonClosure, "a closure variable", bytecode.OpMakeCell, bytecode.OpLoadFromDictOrDeref)
 	add(ReasonGenerator, "yield", bytecode.OpYield, bytecode.OpSend, bytecode.OpGetYieldFromIter, bytecode.OpCleanupThrow)
 	add(ReasonAsync, "await or async for", bytecode.OpGetAwaitable, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpEndAsyncFor)
 	add(ReasonComp, "a comprehension", bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd)
@@ -447,8 +447,8 @@ func (a *analysis) entry() (entry []aval, learns []learned) {
 	entry = make([]aval, a.nregs)
 	for r := range a.nlocal {
 		switch {
-		case a.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0:
-			entry[r] = avalOf(TypeObject)
+		case a.isCell(r):
+			entry[r] = avalOf(Type{Kind: KindCell})
 		case r < len(a.cand.params):
 			t, ls := a.items.shared(-1-r, paramOf{a.cand, r}, a.cand.params[r])
 			entry[r], learns = avalOf(t), append(learns, ls...)
@@ -518,7 +518,15 @@ func (a *analysis) check() *result {
 	var rets aval
 	// The types of each local.
 	localKinds := make([]aval, a.nlocal)
+	for r := range localKinds {
+		if a.isCell(r) {
+			localKinds[r] = avalOf(Type{Kind: KindCell})
+		}
+	}
 	for i, t := range a.cand.params {
+		if a.isCell(i) {
+			continue
+		}
 		localKinds[i] = avalOf(t)
 	}
 	globals := map[string]*Global{}

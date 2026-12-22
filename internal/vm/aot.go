@@ -467,13 +467,14 @@ func fillAOTCallCache(ownerCode *PyCodeObject, pc int) {
 }
 
 // aotCallSite is CALL_PY_AOT, the case cacheCallPyAOT of callNativeFast for
-// the OpCallNative in at pc: the guard of the cache (the cached function,
-// its code and the number of arguments) and, when exec is set, the entry
+// the OpCallNative in at pc: the guard of the cache (a function with the code
+// of the cached one, as each run of a def statement makes one, and the number
+// of arguments) and, when exec is set, the entry
 // guards and the compiled call. A call whose entry guards fail is
 // nativeCallRefused: the interpreter makes it, and the site keeps its cache.
 func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, c *inlineCache, pc int, regs []Value, args0, total int32, exec bool) int {
 	callable := regLoad(regs, in.B)
-	if !Py_IS_TYPE(callable, &PyFunction_Type) || !c.value.is(callable) {
+	if !Py_IS_TYPE(callable, &PyFunction_Type) {
 		return nativeCallMiss
 	}
 	fn := asFunction(callable)

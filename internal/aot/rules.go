@@ -298,6 +298,7 @@ func init() {
 		objectRules, // infer_object.go
 		bytesRules,  // rules_bytes.go
 		strRules,    // rules_str.go
+		cellRules,   // infer_cells.go
 		// The operations and the methods of lists, tuples, dicts and sets.
 		methodRules,    // methods.go
 		containerRules, // infer_cont.go

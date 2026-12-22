@@ -183,7 +183,7 @@ func checkTyped(t *testing.T, f *Function) {
 		t.Errorf("%s: %d params, code has %d", f.QualName, len(f.Params), nparams)
 	}
 	for i, p := range f.Params {
-		if !sameLocal(p, f.Locals[i]) {
+		if !sameLocal(p, f.Locals[i]) && f.Locals[i].Kind != KindCell {
 			t.Errorf("%s: parameter %d: local type %s, param %s", f.QualName, i, f.Locals[i], p)
 		}
 	}
@@ -1274,7 +1274,7 @@ def top(n: int) -> int:
 	for _, v := range rep.Verdicts {
 		got = append(got, v.QualName+":"+string(v.Reason))
 	}
-	want := []string{"outer:closure", "outer.<locals>.inner:closure", "C.m:", "C.D.k:", "top:"}
+	want := []string{"outer:closure", "outer.<locals>.inner:", "C.m:", "C.D.k:", "top:"}
 	if !slices.Equal(got, want) {
 		t.Errorf("verdicts %v, want %v", got, want)
 	}
@@ -1285,6 +1285,9 @@ def top(n: int) -> int:
 // operation, from which the table AcceptedOps was built.
 var opSamples = map[bytecode.Op]string{
 	bytecode.OpNop:                "def f(a: int):\n    return a\n",
+	bytecode.OpLoadDeref:          "def o(a: int):\n    def f():\n        return a\n    return f\n",
+	bytecode.OpStoreDeref:         "def o(a: int):\n    def f():\n        nonlocal a\n        a = 2\n    return f\n",
+	bytecode.OpDeleteDeref:        "def o(a: int):\n    def f():\n        nonlocal a\n        del a\n    return f\n",
 	bytecode.OpMove:               "def f(a: int):\n    b = a\n    return b\n",
 	bytecode.OpLoadConst:          "def f():\n    return 1.5\n",
 	bytecode.OpLoadInt:            "def f():\n    return 5\n",
@@ -1367,7 +1370,6 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpSetUpdate:          "def f():\n    return {1, 2, 3, 4}\n",
 	bytecode.OpDictUpdate:         "def f(d: dict[int, int], a: int):\n    return {**d, a: a}\n",
 	bytecode.OpReturn:             "def f(a: int):\n    return a\n",
-	bytecode.OpLoadDeref:          "class A:\n    def f(self): return 1\nclass C(A):\n    def f(self): return super().f()\n",
 	bytecode.OpLoadSuperAttr:      "class A:\n    def f(self): return 1\nclass C(A):\n    def f(self): return super().f()\n",
 }
 
@@ -1395,7 +1397,11 @@ func TestAcceptedOps(t *testing.T) {
 			continue
 		}
 		rep := mustPick(t, src)
-		v := rep.Verdict("f")
+		name := "f"
+		if strings.HasPrefix(src, "def o(") {
+			name = "o.<locals>.f"
+		}
+		v := rep.Verdict(name)
 		if v == nil {
 			v = rep.Verdict("C.f")
 		}

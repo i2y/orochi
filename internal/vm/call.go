@@ -417,7 +417,7 @@ func _PyFunction_Vectorcall(ts *ThreadState, fn Value, stack []Value, kwnames *T
 	if code := f.funcCode; aotHasEntry(code) {
 		var res Value
 		var ok bool
-		if kwnames == nil && code.coSimpleCall && len(stack) == code.coArgcount {
+		if kwnames == nil && aotPlainCall(code, len(stack)) {
 			res, ok = aotVectorcall(ts, f, stack)
 		} else {
 			res, ok = aotVectorcallBound(ts, f, stack, kwnames)

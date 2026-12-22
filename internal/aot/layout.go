@@ -55,6 +55,7 @@ var layouts = [lastKind + 1]layout{
 	KindSelf:       valueLayout("", "", ""),
 	KindClass:      valueLayout("", "", ""),
 	KindBound:      valueLayout("", "", ""),
+	KindCell:       valueLayout("%s", "", ""),
 
 	// A method of a builtin type is known from the type of its object: its
 	// Value is made where a register gets it (funcGen.methodValue).

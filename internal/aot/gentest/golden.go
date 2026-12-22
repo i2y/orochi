@@ -83,6 +83,10 @@ const (
 	// TestMethods.
 	MethodsModule = "meths"
 
+	// ClosuresModule is the module of the functions in functions that share
+	// variables, for TestClosures.
+	ClosuresModule = "closures"
+
 	// SitesModule is the module of the functions whose parameters have the
 	// types of the calls in the module, which TestCallSites calls with others.
 	SitesModule = "sites"

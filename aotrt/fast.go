@@ -82,6 +82,7 @@ type Rec = vm.AOTRec
 //	TupleIter(reg int, seq Value, index int64)       // TupleIter
 //	StrIter(reg int, seq Value, index int64)         // StrIter
 //	Slice(reg int, start, stop, step int64)          // slice(start, stop, step)
+//	Of(fn *Function) *Rec                            // the function object that runs, which no name of the closure holds
 //
 // and, for a record of AtCall whose callee is the __init__ of the new object
 // obj, called by the CALL of its class:
