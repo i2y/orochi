@@ -2615,6 +2615,7 @@ func init() {
 	// local_dummy_type_slots and local_dummy_type_spec.
 	local_dummy_type = TypeObject{
 		TpName:           "_thread._localdummy",
+		specSlots:        true,
 		TpBasicsize:      24, // sizeof(localdummyobject)
 		TpDoc:            "Thread-local dummy",
 		TpWeaklistoffset: 16, // offsetof(localdummyobject, weakreflist): local_dummy_type_members

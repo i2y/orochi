@@ -109,6 +109,17 @@ show('None < None', lambda: type(None).__lt__(None, None))
 `)
 }
 
+// TestHeapTypesWithoutName compares two such types that no module names:
+// object.__subclasses__() finds them.
+func TestHeapTypesWithoutName(t *testing.T) {
+	checkSameAsCPython(t, heapTypesPrelude+`
+import _thread, functools
+_thread._local(), functools.lru_cache(int)
+for t in sorted((t for t in object.__subclasses__() if t.__name__ in ('_localdummy', '_lru_list_elem')), key=repr):
+    describe(t)
+`)
+}
+
 // TestSelectModuleTwice compares the types of two module objects of select,
 // which each has its own of, as in CPython: the first go on working after the
 // second import.

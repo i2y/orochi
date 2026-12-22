@@ -1897,6 +1897,7 @@ func init() {
 	// lru_list_elem_type_slots and lru_list_elem_type_spec.
 	lru_list_elem_type = TypeObject{
 		TpName:      "functools._lru_list_elem",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(lru_list_elem)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION |
 			Py_TPFLAGS_IMMUTABLETYPE,
