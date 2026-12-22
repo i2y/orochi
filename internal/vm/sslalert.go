@@ -1,5 +1,16 @@
 //go:build !orochi_nossl
 
+// Parts of this file are translated to Go, with changes, from these files of
+// OpenSSL 3.6:
+//   ssl/statem/statem_lib.c
+//     Copyright The OpenSSL Project Authors
+//   ssl/t1_enc.c
+//     Copyright The OpenSSL Project Authors
+//   ssl/tls13_enc.c
+//     Copyright The OpenSSL Project Authors
+// Licensed under the Apache License 2.0; its text is in
+// THIRD_PARTY_NOTICES.md.
+
 // The number of the fatal alert that ends a handshake: the parts of OpenSSL's
 // ssl/statem/statem_lib.c (ssl_x509err2alert), ssl/t1_enc.c (tls1_alert_code)
 // and ssl/tls13_enc.c (tls13_alert_code) that choose it.

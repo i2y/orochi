@@ -14,9 +14,8 @@
 //   - HMAC_Hash_Kind, narrow_hmac_hash_kind and the detection of the CPU
 //     features choose between HACL*'s implementations of BLAKE2, which give
 //     the same results; there is one here.
-//   - The type _hmac.HMAC is a static type, as the types of the other hash
-//     modules are (see md5module.go), so its __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE and its __dict__ has no __module__.
+//   - The type _hmac.HMAC is a static type that stands for the heap type of
+//     HMAC_Type_spec (see cheaptypes.go).
 //   - The table of the digests (hinfo_table) never changes, so the module
 //     objects share one.
 //   - The functions compute_md5 ... compute_blake2b_32, whose code
@@ -516,8 +515,7 @@ var HMACObject_getsets = []PyGetSetDef{
 	{Name: "digest_size", Get: _hmac_HMAC_digest_size_get},
 }
 
-// HMAC_Type is _hmac.HMAC (HMAC_Type_spec; orochi: a static type, see the
-// header).
+// HMAC_Type is _hmac.HMAC (HMAC_Type_spec; orochi: see the header).
 var HMAC_Type TypeObject
 
 // --- One-shot HMAC-HASH interface -------------------------------------------

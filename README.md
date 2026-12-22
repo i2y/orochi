@@ -482,7 +482,7 @@ by unittest):
 | test_pyrepl | 244 | OK, 25 skipped (CPython: 254 tests, 20 skipped; the others need `readline` or `_curses`) |
 | test_ssl | 196 | 5 failures, 37 skipped (alerts, `msg_callback`, the key log) |
 | test_re | 165 | OK, 13 skipped |
-| test_hmac | 145 | OK, 31 skipped |
+| test_hmac | 147 | OK, 3 skipped (the tests of CPython 3.15.3) |
 | test_str | 138 | OK, 8 skipped |
 | test_dict | 120 | 1 failure, 10 skipped |
 | test_hashlib | 82 | OK, 3 skipped |
