@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -179,6 +180,28 @@ func plain(stop StopKind, infer func(st *state, c *methodCall) (opInfo, bool), f
 		fg.do(stop, pc, "aotrt.%s(ts, %s%s)", function, self, fg.boxes(pc, c.first, int32(len(c.args))))
 		return ""
 	}}
+}
+
+// views is a method of a dict that returns the view of the given name.
+func views(name string) *method {
+	return &method{
+		func(st *state, c *methodCall) (opInfo, bool) {
+			if len(c.args) != 0 {
+				return opInfo{}, false
+			}
+			item := *c.self.Elem
+			switch name {
+			case "keys":
+				item = *c.self.Key
+			case "items":
+				item = TupleOfItems(*c.self.Key, *c.self.Elem)
+			}
+			return c.returns(iterOf(KindView, name, item))
+		},
+		func(fg *funcGen, pc int, c *methodCall, self string) string {
+			return fmt.Sprintf("aotrt.Dict%s(ts, %s)", strings.ToUpper(name[:1])+name[1:], self)
+		},
+	}
 }
 
 // simple is plain for a function without a result.
@@ -405,7 +428,10 @@ func init() {
 				return ""
 			},
 		},
-		"dict.copy": copies("DictCopy"),
+		"dict.copy":   copies("DictCopy"),
+		"dict.keys":   views("keys"),
+		"dict.values": views("values"),
+		"dict.items":  views("items"),
 
 		"set.add":     plain(StopKey, adds(StopKey), "SetPut"),
 		"set.remove":  discards("SetRemove"),

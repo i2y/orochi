@@ -70,6 +70,10 @@ func aotIter(ts *ThreadState, v Value) (Value, bool) {
 	return AOTIterOf(ts, v)
 }
 
+// AOTIterOfAny is iter(v) of an object of which compiled code knows nothing. ok
+// is false for all but the iterables of this file.
+func AOTIterOfAny(ts *ThreadState, v Value) (Value, bool) { return aotIter(ts, v) }
+
 // AOTEnumerate is enumerate(v, start) of an iterable.
 func AOTEnumerate(ts *ThreadState, v Value, start int64) (Value, bool) {
 	it, ok := aotIter(ts, v)
@@ -98,6 +102,47 @@ func AOTZip(ts *ThreadState, vs ...Value) (Value, bool) {
 		return aotDone(ts, NULL)
 	}
 	return valueOf(lz), true
+}
+
+// aotSeqIter is the iterator of the exact list or tuple seq whose next item is
+// at index, or the exhausted one for index -1.
+func aotSeqIter(seq Value, index int64) Value {
+	if seq.O.ObType == &PyTuple_Type {
+		return AOTTupleIter(seq, index)
+	}
+	return AOTListIter(seq, index)
+}
+
+// AOTSeqNext is the item at index of the exact list or tuple seq, for its
+// iterator; ok is false at the end, and for index -1.
+func AOTSeqNext(seq Value, index int64) (x Value, ok bool) {
+	if items := aotItems(seq); uint64(index) < uint64(len(items)) {
+		return items[index], true
+	}
+	return NULL, false
+}
+
+// AOTEnumOf is the enumerate at the number n of the iterator of the list or
+// tuple seq at index.
+func AOTEnumOf(n int64, seq Value, index int64) Value {
+	return valueOf(&enumobject{Object: Object{ObType: &PyEnum_Type}, en_index: int(n), en_sit: aotSeqIter(seq, index), depth: 1})
+}
+
+// AOTZipOf is the zip of the iterators of the lists or tuples a at i and b at
+// j.
+func AOTZipOf(a Value, i int64, b Value, j int64) Value {
+	its := PyTuple_New(2)
+	its.ObItem[0], its.ObItem[1] = aotSeqIter(a, i), aotSeqIter(b, j)
+	return valueOf(&zipobject{Object: Object{ObType: &PyZip_Type}, tuplesize: 2, ittuple: its.value(), depth: 1})
+}
+
+// Enum and Zip write to register reg of the record what AOTEnumOf and AOTZipOf
+// make.
+func (r *AOTRec) Enum(reg int, n int64, seq Value, index int64) {
+	r.Value(reg, AOTEnumOf(n, seq, index))
+}
+func (r *AOTRec) Zip(reg int, a Value, i int64, b Value, j int64) {
+	r.Value(reg, AOTZipOf(a, i, b, j))
 }
 
 // AOTListReversed is reversed(v) of the list v.
@@ -320,3 +365,179 @@ func AOTSum(ts *ThreadState, v, start Value) (Value, bool) {
 	}
 	return MakeFloat(cs_to_double(total)), true
 }
+
+// AOTRangeOf is the range of the ints start, stop and step.
+func AOTRangeOf(ts *ThreadState, start, stop, step int64) Value {
+	return valueOf(make_range_object(ts, &PyRange_Type, MakeInt(start), MakeInt(stop), MakeInt(step)))
+}
+
+// AOTRangeIterOf is the range_iterator whose next int is next, with length
+// ints left.
+func AOTRangeIterOf(next, step, length int64) Value { return fast_range_iter(next, 0, step, length) }
+
+// AOTRangeReversed returns the fields of the iterator that reversed makes of
+// the range of the ints start, stop and step; ok is false where it is a
+// longrange_iterator.
+func AOTRangeReversed(ts *ThreadState, start, stop, step int64) (next, by, length int64, ok bool) {
+	it := range_reverse(ts, AOTRangeOf(ts, start, stop, step))
+	if it.IsNULL() {
+		PyErr_Clear(ts)
+		return 0, 0, 0, false
+	}
+	if it.O.ObType != &PyRangeIter_Type {
+		return 0, 0, 0, false
+	}
+	r := cast[_PyRangeIterObject](it.O)
+	return r.start, r.step, r.len, true
+}
+
+// aotIterCopy is another iterator like it, at the same item.
+func aotIterCopy(it Value) Value {
+	switch it.O.ObType {
+	case &PyListIter_Type:
+		x := cast[_PyListIterObject](it.O)
+		return valueOf(&_PyListIterObject{Object: Object{ObType: it.O.ObType}, itIndex: x.itIndex, itSeq: x.itSeq})
+	case &PyTupleIter_Type:
+		x := cast[_PyTupleIterObject](it.O)
+		return valueOf(&_PyTupleIterObject{Object: Object{ObType: it.O.ObType}, itIndex: x.itIndex, itSeq: x.itSeq})
+	case &PyListRevIter_Type:
+		x := cast[listreviterobject](it.O)
+		return valueOf(&listreviterobject{Object: Object{ObType: it.O.ObType}, itIndex: x.itIndex, itSeq: x.itSeq})
+	case &PyUnicodeIter_Type, &_PyUnicodeASCIIIter_Type:
+		x := cast[unicodeiterobject](it.O)
+		return valueOf(&unicodeiterobject{Object: Object{ObType: it.O.ObType}, it_index: x.it_index, it_seq: x.it_seq})
+	case &PyRangeIter_Type:
+		x := cast[_PyRangeIterObject](it.O)
+		return fast_range_iter(x.start, 0, x.step, x.len)
+	case &PySetIter_Type:
+		x := cast[setiterobject](it.O)
+		return valueOf(&setiterobject{Object: Object{ObType: it.O.ObType}, siSet: x.siSet, siUsed: x.siUsed, siPos: x.siPos, len: x.len})
+	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
+		x := cast[dictiterobject](it.O)
+		return valueOf(&dictiterobject{Object: Object{ObType: it.O.ObType}, diDict: x.diDict, diUsed: x.diUsed, diPos: x.diPos, len: x.len})
+	case &PyEnum_Type:
+		x := cast[enumobject](it.O)
+		sit := aotIterCopy(x.en_sit)
+		if sit.IsNULL() {
+			return NULL
+		}
+		return valueOf(&enumobject{Object: Object{ObType: it.O.ObType}, en_index: x.en_index, en_sit: sit, depth: x.depth})
+	case &PyZip_Type:
+		x := cast[zipobject](it.O)
+		if x.strict != 0 {
+			return NULL
+		}
+		its := PyTuple_New(x.tuplesize)
+		for i, sit := range asTuple(x.ittuple).ObItem {
+			if its.ObItem[i] = aotIterCopy(sit); its.ObItem[i].IsNULL() {
+				return NULL
+			}
+		}
+		return valueOf(&zipobject{Object: Object{ObType: it.O.ObType}, tuplesize: x.tuplesize, ittuple: its.value(), depth: x.depth})
+	}
+	return NULL
+}
+
+// aotIterSet sets the iterator it to where from is, a copy of it (aotIterCopy).
+func aotIterSet(it, from Value) {
+	switch it.O.ObType {
+	case &PyListIter_Type:
+		x, y := cast[_PyListIterObject](it.O), cast[_PyListIterObject](from.O)
+		x.itIndex, x.itSeq = y.itIndex, y.itSeq
+	case &PyTupleIter_Type:
+		x, y := cast[_PyTupleIterObject](it.O), cast[_PyTupleIterObject](from.O)
+		x.itIndex, x.itSeq = y.itIndex, y.itSeq
+	case &PyListRevIter_Type:
+		x, y := cast[listreviterobject](it.O), cast[listreviterobject](from.O)
+		x.itIndex, x.itSeq = y.itIndex, y.itSeq
+	case &PyUnicodeIter_Type, &_PyUnicodeASCIIIter_Type:
+		x, y := cast[unicodeiterobject](it.O), cast[unicodeiterobject](from.O)
+		x.it_index, x.it_seq = y.it_index, y.it_seq
+	case &PyRangeIter_Type:
+		x, y := cast[_PyRangeIterObject](it.O), cast[_PyRangeIterObject](from.O)
+		x.start, x.len = y.start, y.len
+	case &PySetIter_Type:
+		x, y := cast[setiterobject](it.O), cast[setiterobject](from.O)
+		x.siSet, x.siUsed, x.siPos, x.len = y.siSet, y.siUsed, y.siPos, y.len
+	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
+		x, y := cast[dictiterobject](it.O), cast[dictiterobject](from.O)
+		x.diDict, x.diUsed, x.diPos, x.len = y.diDict, y.diUsed, y.diPos, y.len
+	case &PyEnum_Type:
+		x, y := cast[enumobject](it.O), cast[enumobject](from.O)
+		x.en_index = y.en_index
+		aotIterSet(x.en_sit, y.en_sit)
+	case &PyZip_Type:
+		x, y := asTuple(cast[zipobject](it.O).ittuple).ObItem, asTuple(cast[zipobject](from.O).ittuple).ObItem
+		for i := range x {
+			aotIterSet(x[i], y[i])
+		}
+	}
+}
+
+// aotTaking calls take, which may take items from the iterable v. When it
+// returns false, an iterator has all of them again.
+func aotTaking(v Value, take func() (Value, bool)) (Value, bool) {
+	if !aotIsIter(v) {
+		return take()
+	}
+	saved := aotIterCopy(v)
+	if saved.IsNULL() {
+		return NULL, false
+	}
+	r, ok := take()
+	if !ok {
+		aotIterSet(v, saved)
+	}
+	return r, ok
+}
+
+// AOTDictOfPairs is dict(v) of an iterable whose items are tuples or lists of
+// a key and a value.
+func AOTDictOfPairs(ts *ThreadState, v Value) (Value, bool) {
+	it, ok := aotIter(ts, v)
+	if !ok {
+		return NULL, false
+	}
+	return aotTaking(it, func() (Value, bool) { return aotDictOfPairs(ts, it) })
+}
+
+func aotDictOfPairs(ts *ThreadState, it Value) (Value, bool) {
+	pairs := false
+	switch it.O.ObType {
+	case &PyEnum_Type, &PyDictIterItem_Type:
+		pairs = true
+	case &PyZip_Type:
+		pairs = cast[zipobject](it.O).tuplesize == 2
+	}
+	d := PyDict_New()
+	for i := 1; ; i++ {
+		var k, x Value
+		var state int
+		if pairs {
+			k, x, state = AOTPairNext(ts, it)
+		} else {
+			var item Value
+			if item, state = AOTNext(ts, it); state == AOTIterItem {
+				_, tuple := AOTAsTuple(item)
+				_, list := AOTAsList(item)
+				if !tuple && !list {
+					return NULL, false
+				}
+				items := aotItems(item)
+				if len(items) != 2 {
+					return NULL, false
+				}
+				k, x = items[0], items[1]
+			}
+		}
+		if state == AOTIterEnd {
+			return d, true
+		}
+		if state == AOTIterStop || i&4095 == 0 && AOTBreaker(ts) || !AOTDictStore(ts, d, k, x) {
+			return NULL, false
+		}
+	}
+}
+
+// Pair writes to register reg of the record the tuple of a and b.
+func (r *AOTRec) Pair(reg int, a, b Value) { r.Value(reg, AOTBuildTuple(a, b)) }

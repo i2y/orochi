@@ -990,6 +990,13 @@ const (
 	AOTBuiltinBytes
 	AOTBuiltinByteArray
 	AOTBuiltinFormat
+	AOTBuiltinDict
+	AOTBuiltinEnumerate
+	AOTBuiltinList
+	AOTBuiltinReversed
+	AOTBuiltinSet
+	AOTBuiltinTuple
+	AOTBuiltinZip
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -1013,6 +1020,20 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PyBytes_Type))
 	case AOTBuiltinByteArray:
 		return Is(v, typeValue(&PyByteArray_Type))
+	case AOTBuiltinDict:
+		return Is(v, typeValue(&PyDict_Type))
+	case AOTBuiltinEnumerate:
+		return Is(v, typeValue(&PyEnum_Type))
+	case AOTBuiltinList:
+		return Is(v, typeValue(&PyList_Type))
+	case AOTBuiltinReversed:
+		return Is(v, typeValue(&PyReversed_Type))
+	case AOTBuiltinSet:
+		return Is(v, typeValue(&PySet_Type))
+	case AOTBuiltinTuple:
+		return Is(v, typeValue(&PyTuple_Type))
+	case AOTBuiltinZip:
+		return Is(v, typeValue(&PyZip_Type))
 	}
 	if v.O == nil || v.O.ObType != &PyCFunction_Type {
 		return false

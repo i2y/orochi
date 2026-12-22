@@ -108,7 +108,7 @@ func TestForms(t *testing.T) {
 			[]string{"Move(int or str) -> object", "BuildTuple(object, object) -> tuple[object, object]"}, "tuple[object, object]"},
 		{"int-or-none", "def f(a: bool):\n    if a:\n        return 1\n    return None\n", "f", nil, "int | None"},
 		{"loop-widens", "def f(xs):\n    n = 0\n    for x in xs:\n        n = n + x\n    return n\n", "f",
-			[]string{"ForIter(object) -> object generic", "Add(int or object, object) -> object", "Return(int or object)"}, "object"},
+			[]string{"ForIter(object iterator[object]) -> object", "Add(int or object, object) -> object", "Return(int or object)"}, "object"},
 
 		// Locals that are unbound.
 		{"del", "def f(a: int):\n    x = a\n    del x\n    x = 1.5\n    return x\n", "f",
@@ -165,7 +165,7 @@ func TestForms(t *testing.T) {
 		{"never-returns", "def g():\n    raise ValueError\ndef f():\n    g()\n    return 1\n", "f",
 			[]string{"Call(function g, NULL)"}, "never"},
 	}
-	for _, tt := range append(append(tests, attributeForms...), objectForms...) {
+	for _, tt := range slices.Concat(tests, attributeForms, objectForms, iterForms) {
 		t.Run(tt.name, func(t *testing.T) {
 			a := codeNamed(t, analyzed(t, "m.py", []byte(tt.src)), tt.code)
 			got := forms(a)

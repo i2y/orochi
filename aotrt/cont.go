@@ -91,6 +91,11 @@ func ListSetSlice(ts *Thread, v Value, start, stop int64, seq Value) bool {
 	return vm.AOTListSetSlice(ts, v, start, stop, seq)
 }
 
+// ListSetSteps is v[start:stop:step] = seq.
+func ListSetSteps(ts *Thread, v Value, start, stop, step int64, seq Value) bool {
+	return vm.AOTListSetSteps(ts, v, start, stop, step, seq)
+}
+
 // ListDelSlice is del v[start:stop] of the list v.
 func ListDelSlice(ts *Thread, v Value, start, stop int64) bool {
 	return vm.AOTListDelSlice(ts, v, start, stop)
@@ -217,6 +222,58 @@ func DictNext(it Value) (k, v Value, state int) { return vm.AOTDictNext(it) }
 
 // SetNext is the step of the iterator of a set or a frozenset.
 func SetNext(it Value) (v Value, state int) { return vm.AOTSetNext(it) }
+
+// KeyNext and ValueNext are DictNext for an iterator over keys and one over
+// values.
+func KeyNext(it Value) (k Value, state int) {
+	k, _, state = vm.AOTDictNext(it)
+	return k, state
+}
+func ValueNext(it Value) (v Value, state int) {
+	_, v, state = vm.AOTDictNext(it)
+	return v, state
+}
+
+// SeqNext is the next item of the iterator of the list or tuple seq at index;
+// ok is false at its end.
+func SeqNext(seq Value, index int64) (x Value, ok bool) { return vm.AOTSeqNext(seq, index) }
+
+// EnumOf is the enumerate at the number n of the iterator of the list or tuple
+// seq at index, and SetEnum writes it to register i of the frame.
+func EnumOf(n int64, seq Value, index int64) Value { return vm.AOTEnumOf(n, seq, index) }
+func SetEnum(f *Frame, i int, n int64, seq Value, index int64) {
+	vm.AOTSetValue(f, i, vm.AOTEnumOf(n, seq, index))
+}
+
+// ZipOf is the zip of the iterators of the lists or tuples a at i and b at j,
+// and SetZip writes it to register reg of the frame.
+func ZipOf(a Value, i int64, b Value, j int64) Value { return vm.AOTZipOf(a, i, b, j) }
+func SetZip(f *Frame, reg int, a Value, i int64, b Value, j int64) {
+	vm.AOTSetValue(f, reg, vm.AOTZipOf(a, i, b, j))
+}
+
+// IterOfAny is iter(v) of any object; ok is false where the interpreter has to
+// make the iterator.
+func IterOfAny(ts *Thread, v Value) (Value, bool) { return vm.AOTIterOfAny(ts, v) }
+
+// SetPair writes the tuple of a and b to register i of the frame.
+func SetPair(f *Frame, i int, a, b Value) { vm.AOTSetValue(f, i, vm.AOTBuildTuple(a, b)) }
+
+// RangeOf is the range of the ints start, stop and step.
+func RangeOf(ts *Thread, start, stop, step int64) Value { return vm.AOTRangeOf(ts, start, stop, step) }
+
+// RangeIterOf is the iterator of a range whose next int is next, with length
+// ints left.
+func RangeIterOf(next, step, length int64) Value { return vm.AOTRangeIterOf(next, step, length) }
+
+// RangeReversed is the next int, the step and the length of the iterator of
+// reversed(range(start, stop, step)).
+func RangeReversed(ts *Thread, start, stop, step int64) (next, by, length int64, ok bool) {
+	return vm.AOTRangeReversed(ts, start, stop, step)
+}
+
+// DictOfPairs is dict(v) of an iterable of pairs, tuples or lists.
+func DictOfPairs(ts *Thread, v Value) (Value, bool) { return vm.AOTDictOfPairs(ts, v) }
 
 // IterBack takes the last step of the iterator it, of a dict, a set or
 // ListReversed, back: the item that DictNext, SetNext or Next returned is the

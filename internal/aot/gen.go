@@ -815,7 +815,7 @@ func (fg *funcGen) readTemps() {
 // closure held (gen_fast.go).
 func (fg *funcGen) scratch(name string) string {
 	typ := map[string]string{"ok": "bool", "v": "aotrt.Value", "r": "aotrt.Value", "callee": "*aotrt.Function",
-		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool", "which": "uint16", "xv": "aotrt.Value"}[name]
+		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value", "st": "aotrt.Status", "room": "int", "checked": "bool", "which": "uint16", "xv": "aotrt.Value", "state": "int"}[name]
 	return fg.use(name, typ)
 }
 
@@ -1229,11 +1229,26 @@ func (fg *funcGen) stopIf(kind StopKind, cond string, q int) {
 	if kind == StopCRecursion && !fg.framed() {
 		return
 	}
-	fg.stops[q] = true
 	if fg.g.opts.ForceStops {
 		// First, since the operation can be done when cond does not hold.
 		cond = "aotForced() || " + cond
 	}
+	fg.stopWhere(kind, cond, q)
+}
+
+// forcedStop writes a stop before the instruction q for the tests alone
+// (GenOptions.ForceStops), where something is done before a stopWhere.
+func (fg *funcGen) forcedStop(kind StopKind, q int) {
+	if fg.g.opts.ForceStops {
+		fg.stopWhere(kind, "aotForced()", q)
+	}
+}
+
+// stopWhere is stopIf for a condition that says that the instruction has done
+// something, which the code has taken back, or nothing: no other stop may come
+// in its place.
+func (fg *funcGen) stopWhere(kind StopKind, cond string, q int) {
+	fg.stops[q] = true
 	fg.line("if %s {\n%s\n}", cond, fg.gotoStop(kind, q, fmt.Sprintf("s%d", q)))
 }
 

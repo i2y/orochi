@@ -113,11 +113,16 @@ func (fg *funcGen) dictItem(pc int, d, key string) string {
 func emitStoreItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, B, C := int(in.A), int(in.B), int(in.C)
 	if s, ok := info.Data.(*slice); ok {
+		if s.step != 1 {
+			fg.do(StopContainer, pc, "aotrt.ListSetSteps(ts, %s, %d, %d, %d, %s)", fg.data(pc, A), s.start, s.stop, s.step, fg.data(pc, C))
+			return nil
+		}
 		fg.do(StopContainer, pc, "aotrt.ListSetSlice(ts, %s, %d, %d, %s)", fg.data(pc, A), s.start, s.stop, fg.data(pc, C))
 		return nil
 	}
 	if fg.kind(pc, B) == KindSlice {
-		fg.do(StopContainer, pc, "aotrt.ListSetSlice(ts, %s, %s, %s, %s)", fg.data(pc, A), fg.partVar(B, KindSlice, "lo"), fg.partVar(B, KindSlice, "hi"), fg.data(pc, C))
+		fg.do(StopContainer, pc, "aotrt.ListSetSteps(ts, %s, %s, %s, %s, %s)", fg.data(pc, A),
+			fg.partVar(B, KindSlice, "lo"), fg.partVar(B, KindSlice, "hi"), fg.partVar(B, KindSlice, "st"), fg.data(pc, C))
 		return nil
 	}
 	if fg.kind(pc, A) == KindDict {

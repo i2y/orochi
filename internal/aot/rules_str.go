@@ -197,8 +197,8 @@ func (st *state) strSlice(r int32) (*strSlice, bool) {
 }
 
 // inferSliceOf accepts the slice of ints and None that the next instruction
-// takes of a str, a bytes, a bytearray, a list or a tuple, or, without a step, that it stores into
-// a list or deletes.
+// takes of a str, a bytes, a bytearray, a list or a tuple, or that it stores
+// into a list, or, without a step, deletes.
 func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	next := st.a.co.Instrs[pc+1]
 	of, by, ok := int32(-1), int32(-1), false
@@ -209,7 +209,7 @@ func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		ok = k == KindStr || k == KindList || k == KindTuple || isBytes(k)
 	case bytecode.OpStoreItem, bytecode.OpDeleteItem:
 		of, by = next.A, next.B
-		ok = in.C == 2 && st.typ(of).Kind == KindList
+		ok = (in.C == 2 || next.Op == bytecode.OpStoreItem) && st.typ(of).Kind == KindList
 	}
 	if !ok || by != in.A || of == in.A || st.isLocal(in.A) {
 		return st.refuse(ReasonContainer, "a slice (%s)", in.Op)

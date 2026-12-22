@@ -173,10 +173,31 @@ const (
 	// BuildTuple read it. Generated code has a variable for the cell of a
 	// local (funcGen.cell), and holds the Value of a copy.
 	KindCell
+	// KindView is the view of the keys, the values or the items of a dict
+	// (Type.Name: keys, values or items), whose items are of the type
+	// Type.Elem. No local holds one. Generated code holds its Value.
+	KindView
+	// KindIter is the interpreter's iterator of a dict, a set or a view, or an
+	// enumerate, a zip or a reversed list (Type.Name), whose items are meant to
+	// be of the type Type.Elem. No local holds one. Generated code holds its
+	// Value.
+	KindIter
+	// KindPair is an item of an iterator that gives tuples of two, which the
+	// UnpackSequence after the ForIter takes apart, the only instruction that
+	// reads it. Generated code holds the Values of the two; a register of the
+	// frame gets the tuple.
+	KindPair
+	// KindEnum is an enumerate of a list or a tuple, and KindZip a zip of two
+	// of these, with items of the type Type.Elem, a tuple. Generated code holds
+	// what is in them, the number and the sequences with the indexes of their
+	// next items (-1: exhausted), and makes the object where the interpreter
+	// goes on.
+	KindEnum
+	KindZip
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindCell
+const lastKind = KindZip
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -213,6 +234,11 @@ var kindNames = [...]string{
 	KindByteArray:  "bytearray",
 	KindBytesIter:  "bytes iterator",
 	KindCell:       "cell",
+	KindView:       "view",
+	KindIter:       "iterator",
+	KindPair:       "pair",
+	KindEnum:       "enumerate of a sequence",
+	KindZip:        "zip of sequences",
 }
 
 func (k Kind) String() string {
@@ -447,11 +473,17 @@ func Join(t, u Type) Type {
 			for i := range items {
 				items[i] = Join(t.Items[i], u.Items[i])
 			}
-			return TupleOfItems(items...)
+			v := TupleOfItems(items...)
+			v.Kind = t.Kind // a KindPair stays one
+			return v
 		}
 		elem := Join(*t.Elem, *u.Elem)
 		if t.Key == nil || u.Key == nil {
-			return typeOf(t.Kind, &elem, nil).sameSite(t).sameSite(u)
+			v := typeOf(t.Kind, &elem, nil).sameSite(t).sameSite(u)
+			if t.Name == u.Name {
+				v.Name = t.Name // the iterator of the same kind of object
+			}
+			return v
 		}
 		key := Join(*t.Key, *u.Key)
 		return typeOf(t.Kind, &elem, &key).sameSite(t).sameSite(u)
@@ -513,6 +545,10 @@ func (t Type) String() string {
 		return "tuple[" + strings.Join(items, ", ") + "]"
 	case KindDict:
 		return "dict[" + t.Key.String() + ", " + elem + "]"
+	case KindView, KindIter:
+		return t.Name + " " + t.Kind.String() + "[" + elem + "]"
+	case KindPair:
+		return "pair[" + t.Items[0].String() + ", " + t.Items[1].String() + "]"
 	case KindOptional:
 		return elem + " | None"
 	default:

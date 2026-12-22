@@ -151,6 +151,14 @@ const (
 
 	BuiltinIsinstance = vm.AOTBuiltinIsinstance
 	BuiltinSuper      = vm.AOTBuiltinSuper
+
+	BuiltinDict      = vm.AOTBuiltinDict
+	BuiltinEnumerate = vm.AOTBuiltinEnumerate
+	BuiltinList      = vm.AOTBuiltinList
+	BuiltinReversed  = vm.AOTBuiltinReversed
+	BuiltinSet       = vm.AOTBuiltinSet
+	BuiltinTuple     = vm.AOTBuiltinTuple
+	BuiltinZip       = vm.AOTBuiltinZip
 )
 
 // The comparison operators of CompareFloatInt.
