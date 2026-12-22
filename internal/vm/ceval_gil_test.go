@@ -285,6 +285,12 @@ func TestAsyncExc(t *testing.T) {
 	if e := g.run(g.ts, "class Stop(Exception):\n    pass\nstarted = False\ncaught = None\n"); e != "" {
 		t.Fatal(e)
 	}
+	// The callbacks of importlib for the locks of the modules that the start
+	// imported run when a collection finds these: here, and not in the thread's
+	// loop, as an exception that comes in a callback is reported and dropped.
+	if e := g.run(g.ts, "import gc\ngc.collect()\n"); e != "" {
+		t.Fatal(e)
+	}
 	tstate, done := g.startThread(func(ts *ThreadState) {
 		src := "started = True\ntry:\n    while True:\n        pass\nexcept Stop as e:\n    caught = e\n"
 		if e := g.run(ts, src); e != "" {

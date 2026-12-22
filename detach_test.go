@@ -589,8 +589,11 @@ func (h *asyncDetachHost) module() *Module {
 	})
 }
 
+// The collection runs the callbacks of importlib for the locks of the imported
+// modules here, as an exception that comes in one of them is dropped.
 const asyncKickerProgram = `
-import threading, time, _thread, asyncdetach
+import gc, threading, time, _thread, asyncdetach
+gc.collect()
 ident = _thread.get_ident()
 def kicker():
     while not asyncdetach.is_inside():
