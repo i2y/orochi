@@ -409,6 +409,10 @@ func (st *memoryview_export_state) track(ts *ThreadState, exporter Value) {
 		finalizerReleaseRegistered(ts)
 		return
 	}
+	// A release that only adjusts counts reads none of these, which can point
+	// into the exporter (the shape of an array or of a memoryview) and would
+	// keep it alive.
+	st.buffer.Shape, st.buffer.Strides, st.buffer.Suboffsets = nil, nil, nil
 	var l *memoryview_exports
 	if v := st.buffer.Obj; Py_IS_TYPE(v, &PyByteArray_Type) || Py_IS_TYPE(v, &Arraytype) {
 		// An exact bytearray or array holds no reference to an object,
