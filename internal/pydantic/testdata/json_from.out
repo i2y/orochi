@@ -1,0 +1,522 @@
+{} -> "TypeError: from_json() missing 1 required positional argument: 'data' None"
+b'1' 2 {} -> 'TypeError: from_json() takes 1 positional arguments but 2 were given None'
+b'1' 2 3 {} -> 'TypeError: from_json() takes 1 positional arguments but 3 were given None'
+b'1' {'foo': 1} -> "TypeError: from_json() got an unexpected keyword argument 'foo' None"
+b'1' {'foo': 1, 'bar': 2} -> "TypeError: from_json() got an unexpected keyword argument 'foo' None"
+{'data': b'1'} -> '1'
+b'1' {'data': b'2'} -> "TypeError: from_json() got multiple values for argument 'data' None"
+b'1' {'cache_strings': 'all', 'allow_inf_nan': True, 'allow_partial': False} -> '1'
+b'1' {'allow_inf_nan': 1} -> 'TypeError: \'int\' object is not an instance of \'bool\' ["while processing \'allow_inf_nan\'"]'
+b'1' {'allow_inf_nan': 'x'} -> 'TypeError: \'str\' object is not an instance of \'bool\' ["while processing \'allow_inf_nan\'"]'
+b'1' {'allow_inf_nan': None} -> 'TypeError: \'None\' is not an instance of \'bool\' ["while processing \'allow_inf_nan\'"]'
+b'1' {'allow_inf_nan': True} -> '1'
+b'1' {'cache_strings': 1} -> 'TypeError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+b'1' {'cache_strings': 'x'} -> 'ValueError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+b'1' {'cache_strings': 'all'} -> '1'
+b'1' {'cache_strings': 'keys'} -> '1'
+b'1' {'cache_strings': 'none'} -> '1'
+b'1' {'cache_strings': True} -> '1'
+b'1' {'cache_strings': False} -> '1'
+b'1' {'cache_strings': None} -> 'TypeError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+b'1' {'cache_strings': 'ALL'} -> 'ValueError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+b'1' {'cache_strings': b'all'} -> 'TypeError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+b'1' {'cache_strings': '\ud800'} -> 'TypeError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+b'1' {'cache_strings': 'keys'} -> '1'
+b'[1' {'allow_partial': 1} -> 'TypeError: Invalid partial mode, should be `\'off\'`, `\'on\'`, `\'trailing-strings\'` or a `bool` ["while processing \'allow_partial\'"]'
+b'[1' {'allow_partial': 'x'} -> 'ValueError: Invalid partial mode, should be `\'off\'`, `\'on\'`, `\'trailing-strings\'` or a `bool` ["while processing \'allow_partial\'"]'
+b'[1' {'allow_partial': 'on'} -> '[1]'
+b'[1' {'allow_partial': 'off'} -> 'ValueError: EOF while parsing a list at line 1 column 2 None'
+b'[1' {'allow_partial': 'trailing-strings'} -> '[1]'
+b'[1' {'allow_partial': True} -> '[1]'
+b'[1' {'allow_partial': False} -> 'ValueError: EOF while parsing a list at line 1 column 2 None'
+b'[1' {'allow_partial': None} -> 'TypeError: Invalid partial mode, should be `\'off\'`, `\'on\'`, `\'trailing-strings\'` or a `bool` ["while processing \'allow_partial\'"]'
+b'[1' {'allow_partial': 'on'} -> '[1]'
+1 {'cache_strings': 7} -> 'TypeError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+1 {'allow_inf_nan': 7, 'cache_strings': 'x'} -> 'TypeError: \'int\' object is not an instance of \'bool\' ["while processing \'allow_inf_nan\'"]'
+b'x' {'allow_partial': 1, 'cache_strings': 'x'} -> 'ValueError: Invalid string cache mode, should be `\'all\'`, \'`keys`\', `\'none`\' or a `bool` ["while processing \'cache_strings\'"]'
+'[1]' {} -> '[1]'
+'[1]' {} -> '[1]'
+b'[1]' {} -> '[1]'
+b'[1]' {} -> '[1]'
+bytearray(b'[1]') {} -> '[1]'
+1 {} -> 'TypeError: Expected bytes, bytearray or str None'
+None {} -> 'TypeError: Expected bytes, bytearray or str None'
+[1] {} -> 'TypeError: Expected bytes, bytearray or str None'
+() {} -> 'TypeError: Expected bytes, bytearray or str None'
+'\ud800' {} -> 'TypeError: Expected bytes, bytearray or str None'
+'"\xe9\u0100\U0001f600"' {} -> "'\xe9\u0100\U0001f600'"
+'' {} -> 'ValueError: EOF while parsing a value at line 1 column 0 None'
+b'' {} -> 'ValueError: EOF while parsing a value at line 1 column 0 None'
+b'1' {} -> '1'
+(data, *, allow_inf_nan=True, cache_strings=..., allow_partial=...) None from_json pydantic_core._pydantic_core
+'null' {} -> 'None'
+'true' {} -> 'True'
+'false' {} -> 'False'
+' [ ] ' {} -> '[]'
+'{ }' {} -> '{}'
+'0' {} -> '0'
+'-0' {} -> '0'
+'-0.0' {} -> '-0.0'
+'0.0' {} -> '0.0'
+'1e5' {} -> '100000.0'
+'1E-5' {} -> '1e-05'
+'1.5e+3' {} -> '1500.0'
+'1e400' {} -> 'inf'
+'-1e400' {} -> '-inf'
+'1e-400' {} -> '0.0'
+'9223372036854775807' {} -> '9223372036854775807'
+'9223372036854775808' {} -> '9223372036854775808'
+'-9223372036854775808' {} -> '-9223372036854775808'
+'-9223372036854775809' {} -> '-9223372036854775809'
+'18446744073709551616' {} -> '18446744073709551616'
+'123456789012345678901234567890' {} -> '123456789012345678901234567890'
+'0.1' {} -> '0.1'
+'0.30000000000000004' {} -> '0.30000000000000004'
+'1.7976931348623157e308' {} -> '1.7976931348623157e+308'
+'5e-324' {} -> '5e-324'
+'2.4703282292062328e-324' {} -> '5e-324'
+'9007199254740993.0' {} -> '9007199254740992.0'
+'123456789012345678901234567890.5' {} -> '1.2345678901234568e+29'
+'7777777777777777777777777777777777777777777777777777777777777777777777777777777 {} -> '7777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777...7777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777 (4300)'
+'7777777777777777777777777777777777777777777777777777777777777777777777777777777 {} -> 'ValueError: number out of range at line 1 column 4301 None'
+'-777777777777777777777777777777777777777777777777777777777777777777777777777777 {} -> 'ValueError: number out of range at line 1 column 4302 None'
+'7777777777777777777777777777777777777777777777777777777777777777777777777777777 {} -> 'ValueError: number out of range at line 1 column 4302 None'
+'7777777777777777777777777777777777777777777777777777777777777777777777777777777 {} -> 'inf'
+'0.00000000000000000000000000000000000000000000000000000000000000000000000000000 {} -> '1.0'
+'0.00000000000000000000000000000000000000000000000000000000000000000000000000000 {} -> '1.0'
+'1000000000000000000000000000000000000000000000000000000000000000000000000000000 {} -> '1.0'
+'{"a": 1, "b": 2, "a": 3}' {} -> "{'a': 3, 'b': 2}"
+'{"": {"": []}}' {} -> "{'': {'': []}}"
+'[[], {}, [[]], [{}]]' {} -> '[[], {}, [[]], [{}]]'
+'[1, "a", null, true, false, 1.5, {"k": [1]}]' {} -> "[1, 'a', None, True, False, 1.5, {'k': [1]}]"
+'"\\"\\\\\\/\\b\\f\\n\\r\\t"' {} -> '\'"\\\\/\\x08\\x0c\\n\\r\\t\''
+'"\\u0041\\u00e9\\u20ac\\ud83d\\ude00"' {} -> "'A\xe9\u20ac\U0001f600'"
+'"\x7f"' {} -> "'\\x7f'"
+'"\xe9"' {} -> "'\xe9'"
+'"\xff\u0100"' {} -> "'\xff\u0100'"
+'"\u65e5\u672c"' {} -> "'\u65e5\u672c'"
+'"\U0001f600a"' {} -> "'\U0001f600a'"
+'"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx {} -> "'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\xe9'"
+'"\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5 {} -> "'\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5\u65e5'"
+'"a"' {} -> "'a'"
+'"\u0100"' {} -> "'\u0100'"
+'"\U0010ffff"' {} -> "'\\U0010ffff'"
+'"\\u0000"' {} -> "'\\x00'"
+'[NaN, Infinity, -Infinity]' {} -> '[nan, inf, -inf]'
+'[NaN, Infinity, -Infinity]' {'allow_inf_nan': False} -> 'ValueError: expected value at line 1 column 2 None'
+'[NaN]' {} -> '[nan]'
+'[NaN]' {'allow_inf_nan': False} -> 'ValueError: expected value at line 1 column 2 None'
+'[Infinity]' {} -> '[inf]'
+'[Infinity]' {'allow_inf_nan': False} -> 'ValueError: expected value at line 1 column 2 None'
+'[-Infinity]' {} -> '[-inf]'
+'[-Infinity]' {'allow_inf_nan': False} -> 'ValueError: invalid number at line 1 column 3 None'
+'-NaN' {} -> 'ValueError: invalid number at line 1 column 2 None'
+'-NaN' {'allow_inf_nan': False} -> 'ValueError: invalid number at line 1 column 2 None'
+'Nan' {} -> 'ValueError: expected ident at line 1 column 3 None'
+'Nan' {'allow_inf_nan': False} -> 'ValueError: expected value at line 1 column 1 None'
+'Inf' {} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+'Inf' {'allow_inf_nan': False} -> 'ValueError: expected value at line 1 column 1 None'
+'nan' {} -> 'ValueError: expected ident at line 1 column 2 None'
+'nan' {'allow_inf_nan': False} -> 'ValueError: expected ident at line 1 column 2 None'
+b'' {} -> 'ValueError: EOF while parsing a value at line 1 column 0 None'
+b'' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 0 None'
+b'' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 0 None'
+b' ' {} -> 'ValueError: EOF while parsing a value at line 1 column 1 None'
+b' ' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 1 None'
+b' ' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 1 None'
+b'[' {} -> 'ValueError: EOF while parsing a list at line 1 column 1 None'
+b'[' {'allow_partial': True} -> '[]'
+b'[' {'allow_partial': 'trailing-strings'} -> '[]'
+b'[1' {} -> 'ValueError: EOF while parsing a list at line 1 column 2 None'
+b'[1' {'allow_partial': True} -> '[1]'
+b'[1' {'allow_partial': 'trailing-strings'} -> '[1]'
+b'[1,' {} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'[1,' {'allow_partial': True} -> '[1]'
+b'[1,' {'allow_partial': 'trailing-strings'} -> '[1]'
+b'[1,]' {} -> 'ValueError: trailing comma at line 1 column 4 None'
+b'[1,]' {'allow_partial': True} -> 'ValueError: trailing comma at line 1 column 4 None'
+b'[1,]' {'allow_partial': 'trailing-strings'} -> 'ValueError: trailing comma at line 1 column 4 None'
+b'[1 2]' {} -> 'ValueError: expected `,` or `]` at line 1 column 4 None'
+b'[1 2]' {'allow_partial': True} -> '[1]'
+b'[1 2]' {'allow_partial': 'trailing-strings'} -> '[1]'
+b'[,]' {} -> 'ValueError: expected value at line 1 column 2 None'
+b'[,]' {'allow_partial': True} -> 'ValueError: expected value at line 1 column 2 None'
+b'[,]' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected value at line 1 column 2 None'
+b']' {} -> 'ValueError: expected value at line 1 column 1 None'
+b']' {'allow_partial': True} -> 'ValueError: expected value at line 1 column 1 None'
+b']' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected value at line 1 column 1 None'
+b'{' {} -> 'ValueError: EOF while parsing an object at line 1 column 1 None'
+b'{' {'allow_partial': True} -> '{}'
+b'{' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a"' {} -> 'ValueError: EOF while parsing an object at line 1 column 4 None'
+b'{"a"' {'allow_partial': True} -> '{}'
+b'{"a"' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a":' {} -> 'ValueError: EOF while parsing a value at line 1 column 5 None'
+b'{"a":' {'allow_partial': True} -> '{}'
+b'{"a":' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a":1' {} -> 'ValueError: EOF while parsing an object at line 1 column 6 None'
+b'{"a":1' {'allow_partial': True} -> "{'a': 1}"
+b'{"a":1' {'allow_partial': 'trailing-strings'} -> "{'a': 1}"
+b'{"a":1,' {} -> 'ValueError: EOF while parsing a value at line 1 column 7 None'
+b'{"a":1,' {'allow_partial': True} -> "{'a': 1}"
+b'{"a":1,' {'allow_partial': 'trailing-strings'} -> "{'a': 1}"
+b'{"a":1,}' {} -> 'ValueError: trailing comma at line 1 column 8 None'
+b'{"a":1,}' {'allow_partial': True} -> 'ValueError: trailing comma at line 1 column 8 None'
+b'{"a":1,}' {'allow_partial': 'trailing-strings'} -> 'ValueError: trailing comma at line 1 column 8 None'
+b'{a:1}' {} -> 'ValueError: key must be a string at line 1 column 2 None'
+b'{a:1}' {'allow_partial': True} -> 'ValueError: key must be a string at line 1 column 2 None'
+b'{a:1}' {'allow_partial': 'trailing-strings'} -> 'ValueError: key must be a string at line 1 column 2 None'
+b'{"a" 1}' {} -> 'ValueError: expected `:` at line 1 column 6 None'
+b'{"a" 1}' {'allow_partial': True} -> 'ValueError: expected `:` at line 1 column 6 None'
+b'{"a" 1}' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected `:` at line 1 column 6 None'
+b'{"a":1 "b"}' {} -> 'ValueError: expected `,` or `}` at line 1 column 8 None'
+b'{"a":1 "b"}' {'allow_partial': True} -> "{'a': 1}"
+b'{"a":1 "b"}' {'allow_partial': 'trailing-strings'} -> "{'a': 1}"
+b'{1:1}' {} -> 'ValueError: key must be a string at line 1 column 2 None'
+b'{1:1}' {'allow_partial': True} -> 'ValueError: key must be a string at line 1 column 2 None'
+b'{1:1}' {'allow_partial': 'trailing-strings'} -> 'ValueError: key must be a string at line 1 column 2 None'
+b'{"a":1,2}' {} -> 'ValueError: key must be a string at line 1 column 8 None'
+b'{"a":1,2}' {'allow_partial': True} -> 'ValueError: key must be a string at line 1 column 8 None'
+b'{"a":1,2}' {'allow_partial': 'trailing-strings'} -> 'ValueError: key must be a string at line 1 column 8 None'
+b'1 1' {} -> 'ValueError: trailing characters at line 1 column 3 None'
+b'1 1' {'allow_partial': True} -> '1'
+b'1 1' {'allow_partial': 'trailing-strings'} -> '1'
+b'[1] x' {} -> 'ValueError: trailing characters at line 1 column 5 None'
+b'[1] x' {'allow_partial': True} -> '[1]'
+b'[1] x' {'allow_partial': 'trailing-strings'} -> '[1]'
+b'tru' {} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'tru' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'tru' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'trux' {} -> 'ValueError: expected ident at line 1 column 4 None'
+b'trux' {'allow_partial': True} -> 'ValueError: expected ident at line 1 column 4 None'
+b'trux' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected ident at line 1 column 4 None'
+b'nul' {} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'nul' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'nul' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'falze' {} -> 'ValueError: expected ident at line 1 column 4 None'
+b'falze' {'allow_partial': True} -> 'ValueError: expected ident at line 1 column 4 None'
+b'falze' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected ident at line 1 column 4 None'
+b'01' {} -> 'ValueError: invalid number at line 1 column 2 None'
+b'01' {'allow_partial': True} -> 'ValueError: invalid number at line 1 column 2 None'
+b'01' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid number at line 1 column 2 None'
+b'-' {} -> 'ValueError: EOF while parsing a value at line 1 column 1 None'
+b'-' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 1 None'
+b'-' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 1 None'
+b'-a' {} -> 'ValueError: invalid number at line 1 column 2 None'
+b'-a' {'allow_partial': True} -> 'ValueError: invalid number at line 1 column 2 None'
+b'-a' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid number at line 1 column 2 None'
+b'1.' {} -> 'ValueError: EOF while parsing a value at line 1 column 2 None'
+b'1.' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 2 None'
+b'1.' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 2 None'
+b'1.a' {} -> 'ValueError: invalid number at line 1 column 3 None'
+b'1.a' {'allow_partial': True} -> 'ValueError: invalid number at line 1 column 3 None'
+b'1.a' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid number at line 1 column 3 None'
+b'1e' {} -> 'ValueError: EOF while parsing a value at line 1 column 2 None'
+b'1e' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 2 None'
+b'1e' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 2 None'
+b'1e+' {} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'1e+' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'1e+' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 3 None'
+b'1e+a' {} -> 'ValueError: invalid number at line 1 column 4 None'
+b'1e+a' {'allow_partial': True} -> 'ValueError: invalid number at line 1 column 4 None'
+b'1e+a' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid number at line 1 column 4 None'
+b'+1' {} -> 'ValueError: expected value at line 1 column 1 None'
+b'+1' {'allow_partial': True} -> 'ValueError: expected value at line 1 column 1 None'
+b'+1' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected value at line 1 column 1 None'
+b'.5' {} -> 'ValueError: expected value at line 1 column 1 None'
+b'.5' {'allow_partial': True} -> 'ValueError: expected value at line 1 column 1 None'
+b'.5' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected value at line 1 column 1 None'
+b'"' {} -> 'ValueError: EOF while parsing a string at line 1 column 1 None'
+b'"' {'allow_partial': True} -> 'ValueError: EOF while parsing a string at line 1 column 1 None'
+b'"' {'allow_partial': 'trailing-strings'} -> "''"
+b'"a' {} -> 'ValueError: EOF while parsing a string at line 1 column 2 None'
+b'"a' {'allow_partial': True} -> 'ValueError: EOF while parsing a string at line 1 column 2 None'
+b'"a' {'allow_partial': 'trailing-strings'} -> "'a'"
+b'"a\n"' {} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 2 column 0 None'
+b'"a\n"' {'allow_partial': True} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 2 column 0 None'
+b'"a\n"' {'allow_partial': 'trailing-strings'} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 2 column 0 None'
+b'"\x00"' {} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 1 column 2 None'
+b'"\x00"' {'allow_partial': True} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 1 column 2 None'
+b'"\x00"' {'allow_partial': 'trailing-strings'} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 1 column 2 None'
+b'"\\"' {} -> 'ValueError: EOF while parsing a string at line 1 column 3 None'
+b'"\\"' {'allow_partial': True} -> 'ValueError: EOF while parsing a string at line 1 column 3 None'
+b'"\\"' {'allow_partial': 'trailing-strings'} -> '\'"\''
+b'"\\x"' {} -> 'ValueError: invalid escape at line 1 column 3 None'
+b'"\\x"' {'allow_partial': True} -> 'ValueError: invalid escape at line 1 column 3 None'
+b'"\\x"' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid escape at line 1 column 3 None'
+b'"\\u12"' {} -> 'ValueError: EOF while parsing a string at line 1 column 6 None'
+b'"\\u12"' {'allow_partial': True} -> 'ValueError: EOF while parsing a string at line 1 column 6 None'
+b'"\\u12"' {'allow_partial': 'trailing-strings'} -> "''"
+b'"\\u12g4"' {} -> 'ValueError: invalid escape at line 1 column 6 None'
+b'"\\u12g4"' {'allow_partial': True} -> 'ValueError: invalid escape at line 1 column 6 None'
+b'"\\u12g4"' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid escape at line 1 column 6 None'
+b'"\\ud800"' {} -> 'ValueError: unexpected end of hex escape at line 1 column 8 None'
+b'"\\ud800"' {'allow_partial': True} -> 'ValueError: unexpected end of hex escape at line 1 column 8 None'
+b'"\\ud800"' {'allow_partial': 'trailing-strings'} -> 'ValueError: unexpected end of hex escape at line 1 column 8 None'
+b'"\\ud800\\n"' {} -> 'ValueError: unexpected end of hex escape at line 1 column 9 None'
+b'"\\ud800\\n"' {'allow_partial': True} -> 'ValueError: unexpected end of hex escape at line 1 column 9 None'
+b'"\\ud800\\n"' {'allow_partial': 'trailing-strings'} -> 'ValueError: unexpected end of hex escape at line 1 column 9 None'
+b'"\\ud800x"' {} -> 'ValueError: unexpected end of hex escape at line 1 column 8 None'
+b'"\\ud800x"' {'allow_partial': True} -> 'ValueError: unexpected end of hex escape at line 1 column 8 None'
+b'"\\ud800x"' {'allow_partial': 'trailing-strings'} -> 'ValueError: unexpected end of hex escape at line 1 column 8 None'
+b'"\\ud800\\u0041"' {} -> 'ValueError: lone leading surrogate in hex escape at line 1 column 13 None'
+b'"\\ud800\\u0041"' {'allow_partial': True} -> 'ValueError: lone leading surrogate in hex escape at line 1 column 13 None'
+b'"\\ud800\\u0041"' {'allow_partial': 'trailing-strings'} -> 'ValueError: lone leading surrogate in hex escape at line 1 column 13 None'
+b'"\\udc00"' {} -> 'ValueError: lone leading surrogate in hex escape at line 1 column 7 None'
+b'"\\udc00"' {'allow_partial': True} -> 'ValueError: lone leading surrogate in hex escape at line 1 column 7 None'
+b'"\\udc00"' {'allow_partial': 'trailing-strings'} -> 'ValueError: lone leading surrogate in hex escape at line 1 column 7 None'
+b'"\\ud83d\\ude0' {} -> 'ValueError: EOF while parsing a string at line 1 column 12 None'
+b'"\\ud83d\\ude0' {'allow_partial': True} -> 'ValueError: EOF while parsing a string at line 1 column 12 None'
+b'"\\ud83d\\ude0' {'allow_partial': 'trailing-strings'} -> "''"
+b'"\xff"' {} -> 'ValueError: invalid unicode code point at line 1 column 2 None'
+b'"\xff"' {'allow_partial': True} -> 'ValueError: invalid unicode code point at line 1 column 2 None'
+b'"\xff"' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid unicode code point at line 1 column 2 None'
+b'"abc\xe2\x82"' {} -> 'ValueError: invalid unicode code point at line 1 column 5 None'
+b'"abc\xe2\x82"' {'allow_partial': True} -> 'ValueError: invalid unicode code point at line 1 column 5 None'
+b'"abc\xe2\x82"' {'allow_partial': 'trailing-strings'} -> "'abc'"
+b'"\xed\xa0\x80"' {} -> 'ValueError: invalid unicode code point at line 1 column 2 None'
+b'"\xed\xa0\x80"' {'allow_partial': True} -> 'ValueError: invalid unicode code point at line 1 column 2 None'
+b'"\xed\xa0\x80"' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid unicode code point at line 1 column 2 None'
+b'"\\n\xff"' {} -> 'ValueError: invalid unicode code point at line 1 column 3 None'
+b'"\\n\xff"' {'allow_partial': True} -> 'ValueError: invalid unicode code point at line 1 column 3 None'
+b'"\\n\xff"' {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid unicode code point at line 1 column 3 None'
+b'\xef\xbb\xbf1' {} -> 'ValueError: expected value at line 1 column 1 None'
+b'\xef\xbb\xbf1' {'allow_partial': True} -> 'ValueError: expected value at line 1 column 1 None'
+b'\xef\xbb\xbf1' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected value at line 1 column 1 None'
+b'\x00' {} -> 'ValueError: expected value at line 1 column 1 None'
+b'\x00' {'allow_partial': True} -> 'ValueError: expected value at line 1 column 1 None'
+b'\x00' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected value at line 1 column 1 None'
+b'[1,\n2,\n x]' {} -> 'ValueError: expected value at line 3 column 2 None'
+b'[1,\n2,\n x]' {'allow_partial': True} -> 'ValueError: expected value at line 3 column 2 None'
+b'[1,\n2,\n x]' {'allow_partial': 'trailing-strings'} -> 'ValueError: expected value at line 3 column 2 None'
+b'\n\n' {} -> 'ValueError: EOF while parsing a value at line 3 column 0 None'
+b'\n\n' {'allow_partial': True} -> 'ValueError: EOF while parsing a value at line 3 column 0 None'
+b'\n\n' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 3 column 0 None'
+b'{"a":\n\n"b\n"}' {} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 4 column 0 None'
+b'{"a":\n\n"b\n"}' {'allow_partial': True} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 4 column 0 None'
+b'{"a":\n\n"b\n"}' {'allow_partial': 'trailing-strings'} -> 'ValueError: control character (\\u0000-\\u001F) found while parsing a string at line 4 column 0 None'
+b'"\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\ {} -> 'ValueError: invalid unicode code point at line 1 column 22 None'
+b'"\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\ {'allow_partial': True} -> 'ValueError: invalid unicode code point at line 1 column 22 None'
+b'"\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9\xc3\ {'allow_partial': 'trailing-strings'} -> 'ValueError: invalid unicode code point at line 1 column 22 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': True} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': 'trailing-strings'} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a {} -> 'ValueError: recursion limit exceeded at line 1 column 1006 None'
+b'{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a {'allow_partial': True} -> 'ValueError: recursion limit exceeded at line 1 column 1006 None'
+b'{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a {'allow_partial': 'trailing-strings'} -> 'ValueError: recursion limit exceeded at line 1 column 1006 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {} -> '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] (401)'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': True} -> '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] (401)'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': 'trailing-strings'} -> '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] (401)'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {} -> '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] (402)'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': True} -> '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] (402)'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': 'trailing-strings'} -> '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] (402)'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': True} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': 'trailing-strings'} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': True} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[ {'allow_partial': 'trailing-strings'} -> 'ValueError: recursion limit exceeded at line 1 column 202 None'
+b'' {'allow_partial': 'on'} -> 'ValueError: EOF while parsing a value at line 1 column 0 None'
+b'' {'allow_partial': 'trailing-strings'} -> 'ValueError: EOF while parsing a value at line 1 column 0 None'
+b'{' {'allow_partial': 'on'} -> '{}'
+b'{' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"' {'allow_partial': 'on'} -> '{}'
+b'{"' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a' {'allow_partial': 'on'} -> '{}'
+b'{"a' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a"' {'allow_partial': 'on'} -> '{}'
+b'{"a"' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a":' {'allow_partial': 'on'} -> '{}'
+b'{"a":' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a": ' {'allow_partial': 'on'} -> '{}'
+b'{"a": ' {'allow_partial': 'trailing-strings'} -> '{}'
+b'{"a": "' {'allow_partial': 'on'} -> '{}'
+b'{"a": "' {'allow_partial': 'trailing-strings'} -> "{'a': ''}"
+b'{"a": "v' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v' {'allow_partial': 'trailing-strings'} -> "{'a': 'v'}"
+b'{"a": "v\xc3' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3' {'allow_partial': 'trailing-strings'} -> "{'a': 'v'}"
+b'{"a": "v\xc3\xa9' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9'}"
+b'{"a": "v\xc3\xa9l' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l'}"
+b'{"a": "v\xc3\xa9l\\' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l'}"
+b'{"a": "v\xc3\xa9l\\u' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l'}"
+b'{"a": "v\xc3\xa9l\\u0' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u0' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l'}"
+b'{"a": "v\xc3\xa9l\\u00' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u00' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l'}"
+b'{"a": "v\xc3\xa9l\\u00e' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u00e' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l'}"
+b'{"a": "v\xc3\xa9l\\u00e9' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u00e9' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9'}"
+b'{"a": "v\xc3\xa9l\\u00e9e' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u00e9e' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u00e9e\\' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n' {'allow_partial': 'on'} -> '{}'
+b'{"a": "v\xc3\xa9l\\u00e9e\\n' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n"' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n"' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n",' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n",' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", ' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", ' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b"' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b"' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b":' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b":' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": ' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": ' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n'}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [t' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [t' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [tr' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [tr' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [tru' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [tru' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': []}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true,' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true,' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, ' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, ' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, n' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, n' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, nu' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, nu' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, nul' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, nul' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null,' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null,' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, ' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, ' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c"' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c"' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c":' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c":' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": ' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": ' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1.5}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1.5}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3,' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3,' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, ' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, ' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d"' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d"' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d":' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d":' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": ' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": ' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\u' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\u' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud8' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud8' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d' {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d' {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': ''}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 1]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 1]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12]}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'on'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+b'{"a": "v\xc3\xa9l\\u00e9e\\n", "b": [true, null, {"c": -1.5e3, "d": "\\ud83d\\ {'allow_partial': 'trailing-strings'} -> "{'a': 'v\xe9l\xe9e\\n', 'b': [True, None, {'c': -1500.0, 'd': '\U0001f600'}, 12], 'e': {}}"
+all True True
+keys True False
+none False False
+0 'x' True True
+0 '\xe9' True True
+0 '\u65e5' True True
+1 'x' True True
+1 '\xe9' True True
+1 '\u65e5' True True
+2 'x' True True
+2 '\xe9' True True
+2 '\u65e5' True True
+63 'x' True True
+63 '\xe9' True False
+63 '\u65e5' True False
+64 'x' True False
+64 '\xe9' True False
+64 '\u65e5' True False
+True True
+['one', 'two']
