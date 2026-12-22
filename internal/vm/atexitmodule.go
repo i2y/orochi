@@ -113,6 +113,7 @@ func atexit_callfuncs(ts *ThreadState, state *atexit_state) {
 	if copy.IsNULL() {
 		PyErr_FormatUnraisable(ts, "Exception ignored while "+
 			"copying atexit callbacks")
+		atexit_cleanup(ts, state)
 		return
 	}
 
