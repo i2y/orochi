@@ -328,6 +328,7 @@ func TestSysAttributes(t *testing.T) {
 		{"type(sys.modules)", typeOf(attr("modules"))},
 		{"sys.implementation.version", get(attr("implementation"), "version")},
 		{"sys.implementation.hexversion", get(attr("implementation"), "hexversion")},
+		{"sys.implementation.supports_isolated_interpreters", get(attr("implementation"), "supports_isolated_interpreters")},
 		{"type(sys.implementation)", typeOf(attr("implementation"))},
 		{"sys.getdefaultencoding()", call("getdefaultencoding")},
 		{"sys.getfilesystemencoding()", call("getfilesystemencoding")},

@@ -2749,8 +2749,7 @@ func sysImplementationMultiarch() string {
 // make_impl_info returns sys.implementation, a types.SimpleNamespace.
 //
 // orochi: the implementation is orochi, whose version is the version
-// of Python it is (version_info); supports_isolated_interpreters is
-// False until the _interpreters module exists.
+// of Python it is (version_info).
 func make_impl_info(ts *ThreadState, version_info Value) Value {
 	var res int
 	var value, ns Value
@@ -2791,7 +2790,7 @@ func make_impl_info(ts *ThreadState, version_info Value) Value {
 	}
 
 	// PEP-734
-	value = Py_False
+	value = Py_True
 	res = PyDict_SetItemString(ts, impl_info, "supports_isolated_interpreters", value)
 	if res < 0 {
 		return NULL
