@@ -355,7 +355,7 @@ func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
 	state := sighub_state(ts.interp)
 	maskSet := false
 	if state != nil {
-		mask := state.mask
+		mask := sighub_program_mask(state)
 		mask.del(int(unix.SIGURG))
 		if errno := exec_thread_setmask(mask, &oldmask); errno == 0 {
 			maskSet = true
@@ -473,7 +473,6 @@ type posix_system_params struct {
 	argv, envp    []*byte
 	ignore        sigset_t // the signals that the shell ignores
 	mask          exec_child_mask
-	maskSet       bool
 	nofile        unix.Rlimit // RLIMIT_NOFILE (fdlimit_unix.go)
 	restoreNofile bool
 }
@@ -517,11 +516,7 @@ func posix_system(ts *ThreadState, command string, environ []string) int {
 			p.ignore.add(sig)
 		}
 	}
-	if state != nil {
-		mask := state.mask
-		mask.del(int(unix.SIGURG))
-		p.mask, p.maskSet = exec_child_sigset(mask), true
-	}
+	p.mask = exec_child_sigset(sighub_program_mask(state))
 	sighub.systems++
 	sighub_system_ignore(int(unix.SIGINT))
 	sighub_system_ignore(int(unix.SIGQUIT))
@@ -612,9 +607,7 @@ func posix_system_child(p *posix_system_params) {
 		}
 		posixsubprocess_child_sigaction(sig, &act)
 	}
-	if p.maskSet {
-		exec_child_setmask(&p.mask)
-	}
+	exec_child_setmask(&p.mask)
 	if p.restoreNofile {
 		posixsubprocess_child_setrlimit_nofile(&p.nofile)
 	}
