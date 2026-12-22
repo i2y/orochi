@@ -158,9 +158,18 @@ func PyGen_GetCode(gen *PyGenObject) *PyCodeObject { return _PyGen_GetCode(gen) 
 // or waits for its finalizer, which closes it.
 func _PyGen_GetGeneratorFromFrame(frame *_PyInterpreterFrame) *PyGenObject {
 	if frame.detached {
-		return (*detachedGenFrame)(unsafe.Pointer(frame)).generator.Value()
+		return generatorOfDetachedFrame(frame)
 	}
 	return (*PyGenObject)(unsafe.Add(unsafe.Pointer(frame), -int(unsafe.Offsetof(PyGenObject{}.giIframe))))
+}
+
+// generatorOfDetachedFrame is _PyGen_GetGeneratorFromFrame for a frame that
+// detachGenFrame moved: a function of its own, so that the other one is
+// inlined where each generator ends (clear_gen_frame).
+//
+//go:noinline
+func generatorOfDetachedFrame(frame *_PyInterpreterFrame) *PyGenObject {
+	return (*detachedGenFrame)(unsafe.Pointer(frame)).generator.Value()
 }
 
 // _PyGen_Finalize closes a generator that is collected while suspended, or
