@@ -287,7 +287,6 @@ func TestAOTWalk(t *testing.T) {
 	left := []bytecode.Op{
 		bytecode.OpAddConst, bytecode.OpSubtractConst, bytecode.OpMultiplyConst, bytecode.OpGetItemConst,
 		bytecode.OpLtConst, bytecode.OpLeConst, bytecode.OpEqConst, bytecode.OpNeConst, bytecode.OpGtConst, bytecode.OpGeConst,
-		bytecode.OpCallPySimple, bytecode.OpCallLen, bytecode.OpCallNative,
 		bytecode.OpPositive, // Intrinsic1
 		bytecode.OpToBool, bytecode.OpEndAsyncFor, bytecode.OpCleanupThrow, bytecode.OpReraise, bytecode.OpPushExcInfo,
 		bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch, bytecode.OpWithExceptStart,

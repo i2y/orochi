@@ -526,7 +526,7 @@ func registerUnused(code *PyCodeObject, pc int, reg int32) bool {
 			paths = append(paths, int(in.A))
 			continue
 		}
-		if int(in.Op) >= bytecode.OpCount {
+		if int(in.Op.Base()) >= bytecode.OpCount {
 			return false // an instrumented instruction (monitoring.go)
 		}
 		read, write := bytecode.AppendRegEffects(readBuf[:0], writeBuf[:0], *in)

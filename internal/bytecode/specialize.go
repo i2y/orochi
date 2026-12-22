@@ -242,9 +242,7 @@ func Specialize(instrs []Instr, handlers []Handler, nconsts int) (pool []PoolCon
 func GeneralizeInPlace(instrs []Instr, nconsts int, pool []PoolConst) {
 	for pc := range instrs {
 		in := &instrs[pc]
-		if in.Op == OpCallPySimple || in.Op == OpCallLen || in.Op == OpCallNative {
-			in.Op = OpCall
-		}
+		in.Op = in.Op.Base()
 		for i := range specializationRules {
 			specializationRules[i].inverse(in)
 		}

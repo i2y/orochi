@@ -2337,6 +2337,8 @@ eval:
 		case bytecode.OpRaise, bytecode.OpReraise, bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:
 		case bytecode.OpWithExceptStart, bytecode.OpImportName, bytecode.OpImportFrom, bytecode.OpMatchClass, bytecode.OpMatchKeys, bytecode.OpBinarySlice:
 		case bytecode.OpStoreSlice:
+			// OpNop is the first and OpCallNative the last value of an Op, so Go
+			// proves that every operation is in the jump table.
 		}
 		return frame, pc + 1, regs
 	}
