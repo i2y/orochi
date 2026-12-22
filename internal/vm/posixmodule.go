@@ -3203,7 +3203,7 @@ func os_closerange_impl(ts *ThreadState, module Value, fd_low int, fd_high int) 
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: only the descriptors of the code (sandbox_fds.go).
 		for _, fd := range sb.fds.inRange(fd_low, fd_high-1) {
-			sb.fds.close(fd)
+			sb.fds.closeWaiting(ts, fd)
 		}
 	} else {
 		if ts.cancel != nil {

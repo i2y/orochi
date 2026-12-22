@@ -559,9 +559,14 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 			// handles signals waits so that a signal whose action has no
 			// SA_RESTART interrupts it, as EINTR interrupts it in C
 			// (socketmodule_eintr.go).
+			// orochi: it holds the descriptor meanwhile (sandbox_fds.go); one
+			// that the code may not use has no wait, and the call fails.
+			fd := get_sock_fd(s)
+			held := sandboxFdHold(ts, fd)
 			if c, ok := data.(sock_eintr_setter); ok {
 				var e eintr
-				if !has_timeout && connect == 0 && s.sock_timeout < 0 {
+				if !held {
+				} else if !has_timeout && connect == 0 && s.sock_timeout < 0 {
 					e = eintr_start_restartable(ts)
 				} else if sock_made_blocking(ts, s) {
 					e.cancel, e.stage, e.pre = cancel_wait(ts)
@@ -571,6 +576,9 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 			_save := PyEval_SaveThread(ts)
 			res = sock_func(ts, s, data)
 			PyEval_RestoreThread(_save)
+			if held {
+				sandboxFdDone(ts, fd)
+			}
 
 			if res != 0 {
 				/* sock_func() succeeded */

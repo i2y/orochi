@@ -9,7 +9,18 @@ package vm
 // sandbox, through its table (close), and sets ts.errno for an error.
 // It returns 0, or -1 with ts.errno set (the posix_result convention).
 func sandboxFdClose(ts *ThreadState, fd int) int {
-	return posix_result(ts, ts.interp.sandbox.fds.close(fd))
+	return posix_result(ts, ts.interp.sandbox.fds.closeWaiting(ts, fd))
+}
+
+// closeWaiting is close for a close that the code of ts makes itself, which
+// waits for a socket with SO_LINGER (cancel_close). The caller has released
+// the GIL.
+func (t *sandboxFds) closeWaiting(ts *ThreadState, fd int) error {
+	now, err := t.take(fd)
+	if now {
+		return cancel_close(ts, fd)
+	}
+	return err
 }
 
 // sandboxDupFd is _Py_dup of fd, a descriptor that the code passed, for

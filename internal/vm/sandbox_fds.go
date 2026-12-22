@@ -30,6 +30,7 @@
 package vm
 
 import (
+	"math"
 	"sort"
 	"sync"
 	"syscall"
@@ -161,24 +162,39 @@ func (t *sandboxFds) done(fd int) {
 // errSandboxBadFd for a number that is not in the table, and returns the
 // error of the close of the system otherwise.
 func (t *sandboxFds) close(fd int) error {
+	now, err := t.take(fd)
+	if now {
+		return sbCloseFd(fd)
+	}
+	return err
+}
+
+// take takes fd out of the table for close, and reports whether the caller
+// closes the descriptor now.
+func (t *sandboxFds) take(fd int) (now bool, err error) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	e := t.m[fd]
 	switch {
 	case e == nil || e.closing:
-		t.mu.Unlock()
-		return errSandboxBadFd
+		return false, errSandboxBadFd
 	case e.shared:
 		delete(t.m, fd)
-		t.mu.Unlock()
-		return nil
+		return false, nil
 	case e.uses > 0:
 		e.closing = true
-		t.mu.Unlock()
-		return nil
+		return false, nil
 	}
 	delete(t.m, fd)
-	t.mu.Unlock()
-	return sbCloseFd(fd)
+	return true, nil
+}
+
+// closeAll closes the descriptors of the table, as the code's close of each
+// does.
+func (t *sandboxFds) closeAll() {
+	for _, fd := range t.inRange(0, math.MaxInt) {
+		t.close(fd)
+	}
 }
 
 // inRange returns the numbers of the table from low to high, in order.
