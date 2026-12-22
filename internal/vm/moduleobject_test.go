@@ -5,9 +5,10 @@ package vm
 import "testing"
 
 // TestModuleOriginShadowing checks the message of a failed attribute lookup
-// on a module whose origin cannot be encoded or has a null character.
+// on a module whose origin cannot be encoded or has a null character. It runs
+// without -P, with which the origin is not looked at.
 func TestModuleOriginShadowing(t *testing.T) {
-	checkSameAsCPython(t, `
+	runWithArgs(t, []string{"-s", "-B"}, `
 import os, sys, types
 
 class Spec:
