@@ -199,14 +199,17 @@ func _PyEval_MatchKeys(ts *ThreadState, mapping, keys Value) Value {
 // failure, return NULL (with no error set). Use PyErr_Occurred(ts) to
 // disambiguate.
 func match_class_attr(ts *ThreadState, subject, typ, name, seen Value) Value {
-	if PySet_Contains(ts, seen, name) != 0 || PySet_Add(ts, seen, name) != 0 {
-		if PyErr_Occurred(ts) == nil {
-			// Seen it before!
-			PyErr_Format(ts, PyExc_TypeError,
-				"%s() got multiple sub-patterns for attribute %R",
-				asType(typ).TpName, name)
+	// Only check for duplicates if seen is not NULL.
+	if !seen.IsNULL() {
+		if PySet_Contains(ts, seen, name) != 0 || PySet_Add(ts, seen, name) != 0 {
+			if PyErr_Occurred(ts) == nil {
+				// Seen it before!
+				PyErr_Format(ts, PyExc_TypeError,
+					"%s() got multiple sub-patterns for attribute %R",
+					asType(typ).TpName, name)
+			}
+			return NULL
 		}
-		return NULL
 	}
 	var attr Value
 	PyObject_GetOptionalAttr(ts, subject, name, &attr)
@@ -230,12 +233,24 @@ func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs V
 	if PyObject_IsInstance(ts, subject, typ) <= 0 {
 		return NULL
 	}
-	// So far so good:
-	seen := PySet_New(ts, NULL)
-	if seen.IsNULL() {
-		return NULL
+	// Short circuit if there aren't any arguments:
+	nkwargs := PyTuple_GET_SIZE(asTuple(kwargs))
+	nattrs := nargs + nkwargs
+	if nattrs == 0 {
+		return PyTuple_New(0).value()
 	}
-	attrs := PyList_New(0)
+	// So far so good:
+	var seen Value
+	// Only check for duplicates if there is at least one positional attribute
+	// and two or more attributes in total. Duplicate keyword attributes are
+	// detected during the compile stage and raise a SyntaxError.
+	if nargs > 0 && nattrs > 1 {
+		seen = PySet_New(ts, NULL)
+		if seen.IsNULL() {
+			return NULL
+		}
+	}
+	attrs := PyTuple_New(nattrs)
 	// NOTE: From this point on, goto fail on failure:
 	var matchArgs Value
 	// First, the positional subpatterns:
@@ -277,9 +292,7 @@ func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs V
 		}
 		if matchSelf {
 			// Easy. Copy the subject itself, and move on to kwargs.
-			if PyList_Append(ts, attrs.value(), subject) < 0 {
-				return NULL
-			}
+			PyTuple_SET_ITEM(attrs, 0, subject)
 		} else {
 			for i := 0; i < nargs; i++ {
 				name := asTuple(matchArgs).ObItem[i]
@@ -293,25 +306,21 @@ func _PyEval_MatchClass(ts *ThreadState, subject, typ Value, nargs int, kwargs V
 				if attr.IsNULL() {
 					return NULL
 				}
-				if PyList_Append(ts, attrs.value(), attr) < 0 {
-					return NULL
-				}
+				PyTuple_SET_ITEM(attrs, i, attr)
 			}
 		}
 		matchArgs = NULL
 	}
 	// Finally, the keyword subpatterns:
-	for i := 0; i < PyTuple_GET_SIZE(asTuple(kwargs)); i++ {
+	for i := 0; i < nkwargs; i++ {
 		name := asTuple(kwargs).ObItem[i]
 		attr := match_class_attr(ts, subject, typ, name, seen)
 		if attr.IsNULL() {
 			return NULL
 		}
-		if PyList_Append(ts, attrs.value(), attr) < 0 {
-			return NULL
-		}
+		PyTuple_SET_ITEM(attrs, nargs+i, attr)
 	}
-	return PyList_AsTuple(ts, attrs.value())
+	return attrs.value()
 }
 
 // format_missing raises the TypeError of missing arguments, whose names
