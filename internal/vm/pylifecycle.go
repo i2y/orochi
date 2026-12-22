@@ -235,6 +235,10 @@ type _PyRuntimeState struct {
 	// interpqueuesmodule.go).
 	interpqueues interpqueues_globals
 
+	// interpchannels is the same of the _interpchannels module
+	// (interpchannelsmodule.go).
+	interpchannels interpchannels_globals
+
 	// uuid is the generator of time-based UUIDs of the _uuid module
 	// (uuidmodule.go).
 	uuid uuid_time_state

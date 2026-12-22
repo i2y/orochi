@@ -551,8 +551,6 @@ These modules of CPython 3.15 are not available:
 - `curses` (`_curses`)
 - `readline`
 - `tkinter`
-- `_interpchannels`, the channels between interpreters that CPython's tests
-  use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
 - `_dbm` (so `dbm.gnu` and `dbm.ndbm`)
 - the parts of `_remote_debugging` that look into another process:
   `RemoteUnwinder` and the rest raise the errors of a platform where CPython

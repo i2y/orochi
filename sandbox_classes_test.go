@@ -99,8 +99,9 @@ var sandboxClassTable = map[string]sbEntry{
 	"sys": {class: sbPure}, "_thread": {class: sbPure},
 	// Subinterpreters, which share the sandbox of the interpreter that
 	// makes them (docs/go-api.md).
-	"_interpreters": {class: sbPure},
-	"_interpqueues": {class: sbPure},
+	"_interpreters":   {class: sbPure},
+	"_interpqueues":   {class: sbPure},
+	"_interpchannels": {class: sbPure},
 	// _locale reads the locales that are installed on the machine, and no
 	// other file (TestSandboxLocale).
 	"_locale": {class: sbInfo},

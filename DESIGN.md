@@ -670,7 +670,7 @@ This section follows Ekuma's approach where Go and Python allow it.
   source of parallelism is many interpreters on goroutines, as with Ekuma's VMs and
   `concurrent.interpreters` (PEP 734): the Go embedding API opens interpreters that run in
   parallel (see below), and Python code makes subinterpreters with GILs of their own
-  (`_interpreters`, `_interpqueues`; `_interpchannels` is not implemented).
+  (`_interpreters`, `_interpqueues`, `_interpchannels`).
 - A build tag that checks bytecode generation and execution, as Ekuma's `ekumavalidate` does, is
   not implemented.
 - Lifetimes: a register keeps its value until it is overwritten or the frame ends, where

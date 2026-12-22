@@ -100,6 +100,5 @@ interp.close()
 The limits that you set from Go hold inside these interpreters too: the [sandbox](safety.md), the step budget, the cancellation of the Run, the memory limit and the audit hook.
 
 !!! note "Not there yet"
-    - The module `_interpchannels`, the channels between interpreters that CPython's own tests use. `concurrent.interpreters` works without it.
     - Modules that your Go program defines (`Options.Modules`) cannot be imported in these interpreters, as CPython's single-phase extension modules cannot.
     - An interpreter that the code drops without `close()` ends when Go's garbage collector reaches it, not at once.

@@ -19,8 +19,6 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
 
 - The budget of stack depth, `MaxDepth`: `Options` has no such field. Memory has a limit for the
   whole process (`SetMemoryLimit`), not one for each interpreter.
-- The module `_interpchannels` (the channels between interpreters that CPython's tests use);
-  `concurrent.interpreters` works without it.
 - A generic form of `FuncOf`, and an asyncio event loop that a Go program can drive.
 
 ## Constraints
@@ -888,7 +886,7 @@ The `Result` of an Execute:
   says that they are not available and to write the code with the standard library (`csv`,
   `statistics`, `math`, `datetime`, `collections`, `json`, `sqlite3`); the exception itself is
   CPython's. Of the standard library, only the modules whose C part orochi does not have are
-  missing: `ctypes`, `curses`, `readline`, `syslog`, `tkinter` and `turtle`, and those of
+  missing: `ctypes`, `curses`, `readline`, `tkinter` and `turtle`, and those of
   Windows (2026-12-18; `tracemalloc` can be imported, but its `start()` raises
   `NotImplementedError`). `Executor.Modules` lists the modules that
   the code can import, without importing them, for the host to describe to the model: those of
@@ -1078,7 +1076,7 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 
 - Interpreters that Python code makes: `concurrent.interpreters` (PEP 734) and
   `concurrent.futures.InterpreterPoolExecutor` work, on the modules `_interpreters` and
-  `_interpqueues`; `_interpchannels` is not implemented. Each interpreter that
+  `_interpqueues` (and `_interpchannels`, which CPython's tests use). Each interpreter that
   `interpreters.create()` makes has its own GIL, as PEP 684's do, and shares the sandbox of the
   interpreter that makes it. The steps that the thread of a Run takes in them count against the
   Run's budget, and the Run's cancellation interrupts them. The host modules (`Options.Modules`)
