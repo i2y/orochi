@@ -8,6 +8,7 @@ package jiter
 import (
 	"math"
 	"math/big"
+	"math/bits"
 	"strconv"
 )
 
@@ -49,8 +50,40 @@ func floatNumber(f float64) Number { return Number{Kind: Float, bits: math.Float
 // BigInt returns the value of a BigInt.
 func (n Number) BigInt() *big.Int { return bigFromText(n.Text()) }
 
+// bigFromText converts decimal digits, at most maxIntDigits, with a minus sign
+// for a negative number.
 func bigFromText(text string) *big.Int {
-	i, _ := new(big.Int).SetString(text, 10)
+	if bits.UintSize != 64 {
+		i, _ := new(big.Int).SetString(text, 10)
+		return i
+	}
+	digits := text
+	if digits[0] == '-' {
+		digits = digits[1:]
+	}
+	// 19 digits at a time: faster than SetString for all sizes there are, and
+	// a word has room for 19 digits.
+	words := make([]big.Word, 0, len(digits)/19+1)
+	for size := (len(digits)-1)%19 + 1; len(digits) != 0; size = 19 {
+		var carry uint64
+		for _, c := range []byte(digits[:size]) {
+			carry = carry*10 + uint64(c-'0')
+		}
+		digits = digits[size:]
+		for i, w := range words {
+			hi, lo := bits.Mul64(uint64(w), 1e19)
+			lo, c := bits.Add64(lo, carry, 0)
+			words[i] = big.Word(lo)
+			carry = hi + c
+		}
+		if carry != 0 {
+			words = append(words, big.Word(carry))
+		}
+	}
+	i := new(big.Int).SetBits(words)
+	if text[0] == '-' {
+		i.Neg(i)
+	}
 	return i
 }
 
@@ -285,6 +318,13 @@ func decodeFraction(data []byte, start, digitStart, index int, mantissa uint64) 
 		}
 		return floatNumber(f), index, nil
 	}
+	if digits <= 19 && mantissa != 0 && exp < 0 && exp >= -19 {
+		f := divPow10(mantissa, -exp)
+		if digitStart != start {
+			f = -f
+		}
+		return floatNumber(f), index, nil
+	}
 	text := viewString(data[start:index])
 	if expDigits >= 5 {
 		return floatNumber(parseLongExponent(text)), index, nil
@@ -292,6 +332,33 @@ func decodeFraction(data []byte, start, digitStart, index int, mantissa uint64) 
 	// The only error is the one of a number out of range, with ±Inf as value.
 	f, _ := strconv.ParseFloat(text, 64)
 	return floatNumber(f), index, nil
+}
+
+// uint64pow10 holds the powers of ten that a uint64 holds.
+var uint64pow10 = [...]uint64{
+	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9,
+	1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
+}
+
+// divPow10 returns the float64 nearest to m / 10**k, for m > 0 and k <= 19:
+// the usual size of a float64 written with all its digits. The quotient has
+// 64 bits, and the remainder says whether there is more.
+func divPow10(m uint64, k int) float64 {
+	d := uint64pow10[k]
+	a, b := bits.LeadingZeros64(m), bits.LeadingZeros64(d)
+	hi, lo := m<<a, uint64(0)
+	d <<= b
+	exp := b - a - 64
+	if hi >= d {
+		hi, lo = hi>>1, hi<<63
+		exp++
+	}
+	q, r := bits.Div64(hi, lo, d) // q >= 1<<63
+	mantissa, rest := q>>11, q&0x7FF
+	if rest > 0x400 || rest == 0x400 && (r != 0 || mantissa&1 != 0) {
+		mantissa++
+	}
+	return float64(mantissa) * math.Float64frombits(uint64(exp+11+1023)<<52)
 }
 
 // parseLongExponent converts a float with an exponent of five digits or more.

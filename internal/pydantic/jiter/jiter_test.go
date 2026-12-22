@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"math/rand/v2"
 	"os"
 	"strconv"
 	"strings"
@@ -947,6 +948,64 @@ func compareAny(t *testing.T, data []byte, v *Value, want any) {
 	default:
 		if got, want := show(v), fromAny(want); got != want {
 			t.Fatalf("%q: %s, want %s", data, got, want)
+		}
+	}
+}
+
+// TestDivPow10 compares divPow10 with strconv, also half way between two
+// floats and next to it.
+func TestDivPow10(t *testing.T) {
+	check := func(m uint64, k int) {
+		t.Helper()
+		want, err := strconv.ParseFloat(fmt.Sprintf("%de-%d", m, k), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := divPow10(m, k); got != want {
+			t.Fatalf("%d / 10**%d: got %v, want %v", m, k, got, want)
+		}
+	}
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 300_000 {
+		check(max(1, r.Uint64()>>r.IntN(64)), r.IntN(20))
+	}
+	for range 100_000 {
+		// (2n+1) / 2 * 2**j with a number n of 53 bits.
+		k := r.IntN(11)
+		half := (1<<53|r.Uint64N(1<<53))<<1 | 1 // 55 bits: a tie for k == 0
+		check(half, 0)
+		if p := uint64pow10[k]; half>>uint(k*7/2) < math.MaxUint64/p {
+			m := (half >> uint(k*7/2)) * p
+			check(max(1, m), k)
+			check(m+1, k)
+			check(max(2, m)-1, k)
+		}
+	}
+	for k := range 20 {
+		for _, m := range []uint64{1, 2, 5, 10, 1<<53 - 1, 1 << 53, 1<<53 + 1, 1<<54 + 2, 1<<54 + 6, math.MaxUint64, math.MaxUint64 - 1, uint64pow10[k]} {
+			check(m, k)
+		}
+	}
+	// An exact tie of a quotient: (2**54+1) * 5 / 10 is 2**53 + 0.5.
+	for _, m := range []uint64{(1<<54 + 1) * 5, (1<<54 + 3) * 5, (1<<54+1)*5 + 1, (1<<54+1)*5 - 1} {
+		check(m, 1)
+	}
+}
+
+func TestBigFromText(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	for n := 19; n <= maxIntDigits; n += 1 + n/40 {
+		for _, sign := range []string{"", "-"} {
+			for _, tail := range []string{"", strings.Repeat("0", n-1), strings.Repeat("9", n-1)} {
+				b := []byte(sign + "1" + tail)
+				for tail == "" && len(b) < n+len(sign) {
+					b = append(b, byte('0'+r.IntN(10)))
+				}
+				want, ok := new(big.Int).SetString(string(b), 10)
+				if got := bigFromText(string(b)); !ok || got.Cmp(want) != 0 {
+					t.Fatalf("%s: got %v", b, got)
+				}
+			}
 		}
 	}
 }
