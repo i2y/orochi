@@ -202,6 +202,7 @@ func TestDatabaseServicesProtocols(t *testing.T) {
 		{"n 65545/tcp", `n 9/tcp []`, `n 9/tcp []`},
 		{"n -0/tcp", `n 0/tcp []`, `n 0/tcp []`},
 		{"n 9/TCP", `n 9/TCP []`, "none"},
+		{"n 9/tcp a\u0085b\u00a0c", `n 9/tcp ["a\u0085b\u00a0c"]`, `n 9/tcp ["a\u0085b\u00a0c"]`},
 		{"n 9/tcp/x", `n 9/tcp/x []`, "none"},
 		{"n 9", `n 9/ []`, "none"},
 		{"n 9/ tcp", `n 9/ ["tcp"]`, "none"},
@@ -217,6 +218,7 @@ func TestDatabaseServicesProtocols(t *testing.T) {
 	for _, c := range [][3]string{ // the line, the protocol p, the protocol A
 		{"p 9 A B # C", `p 9 ["A" "B"]`, `p 9 ["A" "B"]`},
 		{" p\v09\fA", `p 9 ["A"]`, `p 9 ["A"]`},
+		{"p 9 A\u00a0B", `p 9 ["A\u00a0B"]`, "none"},
 		{"p 4294967295", "p -1 []", "none"},
 		{"p 0x9", "none", "none"}, {"p -9", "none", "none"}, {"p 9x", "none", "none"}, {"p 4294967296", "none", "none"},
 		{"p", "none", "none"}, {"#p 9", "none", "none"}, {"p 9/tcp", "none", "none"},
@@ -232,6 +234,12 @@ func TestDatabaseServicesProtocols(t *testing.T) {
 		if got != [2]string{c[1], c[2]} {
 			t.Errorf("protocols line %q: got %q, want %q", c[0], got, c[1:])
 		}
+	}
+
+	// Only the spaces of ASCII end a name.
+	r.write("services", "n\u00a0m 9/tcp\n")
+	if got := r.lookup().service_name(9, "tcp"); got != "n\u00a0m" {
+		t.Errorf("the service of port 9 is %q", got)
 	}
 
 	// The sources count for getaddrinfo and getnameinfo as well.

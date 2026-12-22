@@ -403,6 +403,18 @@ func has_name(names []byte, name string) bool {
 	}
 }
 
+// field_texts returns the words of names. Only the spaces of ASCII separate
+// them.
+func field_texts(names []byte) (out []string) {
+	for {
+		var word []byte
+		if word, names = next_field(names); len(word) == 0 {
+			return out
+		}
+		out = append(out, string(word))
+	}
+}
+
 // find_service returns the first service that matches, nil without one. A
 // protocol that is NULL stands for any.
 func (l *name_lookup) find_service(protocol cstring, matches func(s service_line) bool) (found *servent) {
@@ -410,11 +422,9 @@ func (l *name_lookup) find_service(protocol cstring, matches func(s service_line
 		if !protocol.isNULL() && string(s.protocol) != c_string(protocol.s) || !matches(s) {
 			return true
 		}
-		words := bytes.Fields(s.names)
-		found = &servent{s_name: string(words[0]), s_port: int(htons(s.port)), s_proto: string(s.protocol)}
-		for _, alias := range words[1:] {
-			found.s_aliases = append(found.s_aliases, string(alias))
-		}
+		words := field_texts(s.names)
+		found = &servent{s_name: words[0], s_port: int(htons(s.port)), s_proto: string(s.protocol)}
+		found.s_aliases = words[1:]
 		return false
 	})
 	return found
@@ -435,9 +445,7 @@ func (l *name_lookup) find_protocol(name string) (found *protoent) {
 		}
 		// The number is an int in C.
 		found = &protoent{p_name: string(first), p_proto: int(int32(n))}
-		for _, alias := range bytes.Fields(aliases) {
-			found.p_aliases = append(found.p_aliases, string(alias))
-		}
+		found.p_aliases = field_texts(aliases)
 		return false
 	})
 	return found
