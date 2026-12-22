@@ -107,22 +107,26 @@ def outcome_summary():
 `
 
 // TestRandomStaleness checks the part of go generate that writes the random
-// corpus: the file in the tree is the output of the seed. TestGolden checks
-// the generated Go package against the same file.
+// corpora: the files in the tree are the output of the seed. TestGolden
+// checks the generated Go package against the same files.
 func TestRandomStaleness(t *testing.T) {
-	file := filepath.Join(gentest.RootDir, gentest.CorpusDir, gentest.RandomModule+".py")
-	got, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := randgen.Module(randgen.Seed, randgen.N)
-	if string(got) != string(want) {
-		g, w := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
-		line := 0
-		for line < len(g) && line < len(w) && g[line] == w[line] {
-			line++
+	for name, want := range map[string][]byte{
+		gentest.RandomModule:    randgen.Module(randgen.Seed, randgen.N),
+		gentest.SequencesModule: randgen.Sequences(randgen.Seed, randgen.SequencesN),
+	} {
+		file := filepath.Join(gentest.RootDir, gentest.CorpusDir, name+".py")
+		got, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Errorf("%s is stale from line %d: run go generate ./internal/aot/gentest", file, line+1)
+		if string(got) != string(want) {
+			g, w := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
+			line := 0
+			for line < len(g) && line < len(w) && g[line] == w[line] {
+				line++
+			}
+			t.Errorf("%s is stale from line %d: run go generate ./internal/aot/gentest", file, line+1)
+		}
 	}
 }
 

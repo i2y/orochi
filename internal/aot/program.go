@@ -1,7 +1,7 @@
 package aot
 
 // Whole-program discovery. This file follows imports statically, in the
-// order of orochi's import system (CPython 3.14's BuiltinImporter,
+// order of orochi's import system (CPython 3.15's BuiltinImporter,
 // FrozenImporter and PathFinder), without executing any of the program.
 
 import (

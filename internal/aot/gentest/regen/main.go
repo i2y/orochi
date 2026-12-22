@@ -12,10 +12,15 @@ import (
 )
 
 func main() {
-	random := filepath.Join(gentest.RootDir, gentest.CorpusDir, gentest.RandomModule+".py")
-	if err := os.WriteFile(random, randgen.Module(randgen.Seed, randgen.N), 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "regen:", err)
-		os.Exit(1)
+	for name, src := range map[string][]byte{
+		gentest.RandomModule:    randgen.Module(randgen.Seed, randgen.N),
+		gentest.SequencesModule: randgen.Sequences(randgen.Seed, randgen.SequencesN),
+	} {
+		file := filepath.Join(gentest.RootDir, gentest.CorpusDir, name+".py")
+		if err := os.WriteFile(file, src, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "regen:", err)
+			os.Exit(1)
+		}
 	}
 	for _, out := range []struct {
 		file string

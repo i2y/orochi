@@ -47,6 +47,10 @@ const (
 	// RandomModule is the module of the seeded random corpus, which may
 	// have rejected functions; the hand-written corpus is accepted in full.
 	RandomModule = "rand"
+
+	// SequencesModule is the module of the seeded random functions of lists
+	// and tuples.
+	SequencesModule = "randseq"
 )
 
 // Module is a module of the corpus.

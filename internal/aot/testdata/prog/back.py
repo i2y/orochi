@@ -2,6 +2,7 @@
 # name: a second module object of main.py, whose code binds to the same
 # compiled functions.
 
+import lzy
 import main
 
 
