@@ -1099,3 +1099,33 @@ con.commit()
 print(con.execute('pragma incremental_vacuum(3)').fetchall())
 `)
 }
+
+// TestSQLiteFailedExecuteSameAsCPython checks that execute() and
+// executemany() that fail before they run anything leave the cursor without
+// rows, also those of a RETURNING, and with a rowcount of -1.
+func TestSQLiteFailedExecuteSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3, threading
+def show(f, *args):
+    try: return f(*args)
+    except Exception as e: return type(e).__name__, str(e)
+def con():
+    cn = sqlite3.connect(':memory:')
+    cn.executescript("create table t(x); insert into t values(1),(2),(3)")
+    return cn
+
+cn = con(); cu = cn.execute('insert into t values(4)'); print(cu.rowcount); cu.close()
+print(show(cu.execute, 'select 1'), cu.rowcount)
+def in_thread(f):
+    res = []
+    th = threading.Thread(target=lambda: res.append(show(f)[0])); th.start(); th.join()
+    return res
+for q in 'insert into t values(7),(8) returning x', 'select x from t':
+    cu = cn.cursor()
+    for f in (lambda: cu.executemany('insert into t values(?)', 5), lambda: cu.execute('select ?', 5), lambda: cu.execute('nonsense'),
+              lambda: in_thread(lambda: cu.execute('select 9')), lambda: in_thread(lambda: cu.executemany('select 9', []))):
+        cu.execute(q); print(cu.fetchone(), show(f), show(cu.fetchall), cu.rowcount)
+cu = cn.execute('insert into t values(4)'); cu2 = cn.execute('select x from t'); cn.close()
+print(show(cu.execute, 'select 1'), cu.rowcount, show(cu2.execute, 'select 1'), cu2.rowcount, show(cu2.fetchone))
+`)
+}

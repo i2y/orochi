@@ -1013,6 +1013,8 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	retErr := func() Value {
 		self.locked = 0
 		if PyErr_Occurred(ts) != nil {
+			// The unread rows go with the statement that C resets.
+			self.pending = nil
 			if self.statement != nil {
 				sqliteStatementReset(ts, self.statement)
 				sqliteReleaseStatement(self)
