@@ -264,7 +264,7 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 
 	// orochi: TCSADRAIN and TCSAFLUSH wait until the output is read, which
 	// the cancellation of the Run of ts interrupts (cancel_call_unix.go).
-	errno = termios_wait(ts, fd, when != tcTCSANOW, func(fd int) int { return termiosTcsetattr(fd, when, mode) })
+	errno = termios_wait(ts, when != tcTCSANOW, func() int { return termiosTcsetattr(fd, when, mode) })
 	if errno == EINTR && PyErr_CheckSignals(ts) != 0 {
 		return NULL
 	}
@@ -369,17 +369,26 @@ const termios_tcdrain__doc__ = "tcdrain($module, fd, /)\n" +
 	"\n" +
 	"Wait until all output written to file descriptor fd has been transmitted."
 
-// termios_wait makes call, a call on the terminal fd, with the GIL
-// released, and returns its errno. orochi: a call that waits until the output
-// of the terminal is read (waits) is given up when the cancellation of the
-// Run of ts interrupts it (cancel_call_unix.go): EINTR then.
-func termios_wait(ts *ThreadState, fd int, waits bool, call func(fd int) int) int {
+// termios_wait makes call, a call on a terminal, with the GIL released, and
+// returns its errno. orochi: the cancellation of the Run of ts interrupts a
+// call that waits until the output of the terminal is read (waits): EINTR
+// then.
+func termios_wait(ts *ThreadState, waits bool, call func() int) int {
 	var e eintr
 	if waits {
 		e.cancel, e.stage, e.pre = cancel_wait(ts)
 	}
 	_save := PyEval_SaveThread(ts)
-	errno := cancel_errno_call(ts, e, fd, call)
+	errno := 0
+	if intr_call(ts, e, intr_again, func() int {
+		if errno = call(); errno != 0 {
+			ts.errno = errno
+			return -1
+		}
+		return 0
+	}) < 0 {
+		errno = ts.errno
+	}
 	PyEval_RestoreThread(_save)
 	return errno
 }
@@ -392,7 +401,7 @@ func termios_tcdrain_impl(ts *ThreadState, module Value, fd int) Value {
 	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
-	errno := termios_wait(ts, fd, true, termiosTcdrain)
+	errno := termios_wait(ts, true, func() int { return termiosTcdrain(fd) })
 	if errno == EINTR && PyErr_CheckSignals(ts) != 0 {
 		return NULL
 	}

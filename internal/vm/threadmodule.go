@@ -377,6 +377,8 @@ func thread_run(boot_raw any) {
 	_PyThreadState_DeleteCurrent(tstate)
 
 exit:
+	sighub_thread_end(interp, handle.ident.Load()) // orochi: signalmodule_mask.go
+
 	// Don't need to wait for this thread anymore
 	remove_from_shutdown_handles(interp, handle)
 
@@ -454,6 +456,10 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	self.os_handle = os_handle
 	self.state = THREAD_HANDLE_RUNNING
 	PyMutex_Unlock(&self.mutex)
+
+	// orochi: the thread has the signal mask of this one
+	// (signalmodule_mask.go).
+	sighub_thread_start(ts, ident)
 
 	// Unblock the thread
 	_PyEvent_Notify(&boot.handle_ready)

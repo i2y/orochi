@@ -14,7 +14,7 @@ import (
 )
 
 // TestRunCancelFileWaits checks that a context that is done interrupts the
-// functions of fcntl that wait for the lock of a file, as
+// functions of os that wait for a pipe, a socket or the lock of a file, as
 // TestRunCancelInterrupts does for the other waits.
 func TestRunCancelFileWaits(t *testing.T) {
 	it := startTestInterpreter(t, nil)
@@ -37,20 +37,66 @@ func TestRunCancelFileWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const prelude = `
+import os, socket
+def full(fd):
+    os.set_blocking(fd, False)
+    try:
+        while True:
+            os.write(fd, b'x' * 512)
+    except BlockingIOError:
+        pass
+    os.set_blocking(fd, True)
+r, w = os.pipe()
+fr, fw = os.pipe()
+full(fw)
+a, b = socket.socketpair()
+full(a.fileno())
+`
 	tests := []struct{ name, src string }{
 		{"fcntl.lockf", "import fcntl\nf = os.open(" + pyStr(name) + ", os.O_RDWR)\nfcntl.lockf(f, fcntl.LOCK_EX)\n"},
 		{"flock", "import fcntl\nf = [os.open(" + pyStr(name+"2") + ", os.O_RDWR | os.O_CREAT) for _ in range(2)]\nfcntl.flock(f[0], fcntl.LOCK_EX)\nfcntl.flock(f[1], fcntl.LOCK_EX)\n"},
 		{"fcntl", "import fcntl, struct, sys\nf = os.open(" + pyStr(name) + ", os.O_RDWR)\n" +
-			"lock = struct.pack('qqihh', 0, 0, 0, fcntl.F_WRLCK, 0) if sys.platform == 'darwin' else struct.pack('hhqqi4x', fcntl.F_WRLCK, 0, 0, 0, 0)\n" +
-			"fcntl.fcntl(f, fcntl.F_SETLKW, lock)\n"},
+			"flock = ('qqihh', 0, 0, 0, fcntl.F_WRLCK, 0) if sys.platform == 'darwin' else ('hhqqi', fcntl.F_WRLCK, 0, 0, 0, 0)\n" +
+			"fcntl.fcntl(f, fcntl.F_SETLKW, struct.pack(*flock))\n"},
+		{"os.open", "os.mkfifo(" + pyStr(name+"fifo1") + ")\nos.open(" + pyStr(name+"fifo1") + ", os.O_RDONLY)\n"},
+		{"open", "os.mkfifo(" + pyStr(name+"fifo2") + ")\nopen(" + pyStr(name+"fifo2") + ", 'wb')\n"},
+		{"accept", "s = socket.create_server(('127.0.0.1', 0))\ns.accept()\n"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			err, after := runInterrupted(t, it, "import os\n"+test.src, 100*time.Millisecond)
+			err, after := runInterrupted(t, it, prelude+test.src, 100*time.Millisecond)
 			checkInterrupted(t, err, context.Canceled)
 			if after > 2*time.Second {
 				t.Fatalf("Run returned %v after the cancel", after)
 			}
 		})
+	}
+}
+
+// TestRunCancelSandboxOpen checks that a context that is done interrupts the
+// open of a FIFO in a sandbox, which waits for a program that opens the
+// other end.
+func TestRunCancelSandboxOpen(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "fifo")
+	if err := unix.Mkfifo(fifo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	it := startTestInterpreter(t, func(opts *Options) { opts.Sandbox = &Sandbox{Read: []string{testLib(t)}, Write: []string{dir}} })
+	defer closeTestInterpreter(t, it)
+	for _, src := range []string{
+		"open(" + pyStr(fifo) + ", 'rb')\n",
+		"import os\nos.open(" + pyStr(fifo) + ", os.O_WRONLY)\n",
+	} {
+		err, after := runInterrupted(t, it, src, 100*time.Millisecond)
+		checkInterrupted(t, err, context.Canceled)
+		if after > 2*time.Second {
+			t.Fatalf("%s: Run returned %v after the cancel", src, after)
+		}
+	}
+	// The sandbox opens files as before.
+	if s := evalString(t, it, "str(open("+pyStr(filepath.Join(dir, "file"))+", 'w').write('text'))"); s != "4" {
+		t.Fatalf("write returned %s", s)
 	}
 }

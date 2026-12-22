@@ -26,6 +26,13 @@ func signal_note_fd(fd int) bool {
 	return int32(fd) == signal_note_fds[0].Load() || int32(fd) == signal_note_fds[1].Load()
 }
 
+// signal_note_scan is the count of numbers that signal_note_find looks at when
+// the pipe of the runtime does not have the numbers that it should have.
+const signal_note_scan = 4096
+
+// signal_note_once is for signal_note_find.
+var signal_note_once sync.Once
+
 // signal_notify is signal.Notify. Its first call finds the pipe.
 func signal_notify(c chan<- os.Signal, sig os.Signal) {
 	first := false
@@ -38,67 +45,50 @@ func signal_notify(c chan<- os.Signal, sig os.Signal) {
 	}
 }
 
-// signal_note_once is for signal_note_find.
-var signal_note_once sync.Once
-
-// signal_note_scan bounds the numbers that signal_note_find looks at, and
-// signal_note_free the free ones among them: the pipe gets the two lowest,
-// unless other threads of the process open descriptors meanwhile.
-const (
-	signal_note_scan = 1024
-	signal_note_free = 16
-)
-
-// signal_note_find finds the pipe of the runtime. The first signal.Notify of
-// the process makes it, so its ends are two descriptors that are open after
-// notify, which calls signal.Notify, and not before it. When the program that
-// embeds the interpreter called signal.Notify before, they are among the
-// other descriptors, and only their flags tell them.
+// signal_note_find finds the pipe of the runtime, which the first
+// signal.Notify of the process makes. The pipe gets the two lowest numbers
+// that are free, those of a pipe that is made and closed just before notify,
+// which calls signal.Notify. When another thread opened a file in between, or
+// the program that embeds the interpreter called signal.Notify before, it is
+// looked for by the flags that sigNoteSetup gives it: the read end is in
+// blocking mode and the write end is not. The pipes of os.Pipe do not block at
+// either end.
 func signal_note_find(notify func()) {
-	var free []int
-	for fd := 3; fd < signal_note_scan && len(free) < signal_note_free; fd++ {
-		if _, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0); err != nil {
-			free = append(free, fd)
-		}
+	var next [2]int
+	known := unix.Pipe(next[:]) == nil
+	if known {
+		unix.Close(next[0])
+		unix.Close(next[1])
 	}
 	notify()
-	r, w := 0, 0
-	for _, fd := range free {
-		signal_note_check(fd, &r, &w)
+	if known && signal_note_end(next[0], unix.O_RDONLY) && signal_note_end(next[1], unix.O_WRONLY|unix.O_NONBLOCK) {
+		signal_note_fds[0].Store(int32(next[0]))
+		signal_note_fds[1].Store(int32(next[1]))
+		return
 	}
-	if w == 0 {
-		r = 0
-	}
-	for fd := 3; fd < signal_note_scan && w == 0; fd++ {
-		signal_note_check(fd, &r, &w)
-	}
-	if w != 0 {
-		signal_note_fds[0].Store(int32(r))
-		signal_note_fds[1].Store(int32(w))
+	r := 0
+	for fd := 3; fd < signal_note_scan; fd++ {
+		if signal_note_end(fd, unix.O_RDONLY) {
+			r = fd
+		} else if r != 0 && signal_note_end(fd, unix.O_WRONLY|unix.O_NONBLOCK) {
+			signal_note_fds[0].Store(int32(r))
+			signal_note_fds[1].Store(int32(fd))
+			return
+		}
 	}
 }
 
-// signal_note_check stores fd in r or, after r, in w when it has the flags
-// that sigNoteSetup gives this end: both ends of the pipe are closed on exec,
-// and only the write end does not block. The pipes of os.Pipe do not block at
-// either end.
-func signal_note_check(fd int, r, w *int) {
+// signal_note_end reports whether fd is an end of a pipe that execve closes
+// and that has the access mode and the O_NONBLOCK of mode.
+func signal_note_end(fd int, mode int) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
 	if err != nil || flags&unix.FD_CLOEXEC == 0 {
-		return
+		return false
+	}
+	flags, err = unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	if err != nil || flags&(unix.O_ACCMODE|unix.O_NONBLOCK) != mode {
+		return false
 	}
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFIFO {
-		return
-	}
-	mode, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
-	switch {
-	case err != nil:
-	case mode&(unix.O_ACCMODE|unix.O_NONBLOCK) == unix.O_RDONLY:
-		if *w == 0 {
-			*r = fd // the last one before w
-		}
-	case *r != 0 && *w == 0 && mode&(unix.O_ACCMODE|unix.O_NONBLOCK) == unix.O_WRONLY|unix.O_NONBLOCK:
-		*w = fd
-	}
+	return unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFIFO
 }

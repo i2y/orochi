@@ -26,9 +26,10 @@
 //     and runtime_AfterFork/InChild, as syscall.forkAndExecInChild calls
 //     them): signals are blocked across fork and the child clears Go's
 //     handlers and restores the mask. This is needed for the exec'ed
-//     program not to inherit Go's blocked mask or handlers. The child then
-//     gets the mask of the run, which signal.pthread_sigmask sets
-//     (signalmodule_unix.go), as CPython's has its thread's.
+//     program not to inherit Go's blocked mask or handlers.
+//   - The actions and the mask that Python sees are the hub's
+//     (signalmodule_unix.go), where C's child has them from the process:
+//     the child gives them to itself (exec_child_signals).
 //   - The child gets the soft RLIMIT_NOFILE that the process started
 //     with, which CPython's has, where Go's runtime raised the process's
 //     at start-up (fdlimit_unix.go).
@@ -254,7 +255,7 @@ type posixsubprocessChildParams struct {
 	direntBuf       []byte
 	restoreNofile   bool        // set nofile before exec
 	nofile          unix.Rlimit // RLIMIT_NOFILE (fdlimit_unix.go)
-	mask            exec_child_mask
+	signals         exec_child_signals
 	runtimeFds      []int // startup_fds_unix.go
 }
 
@@ -445,10 +446,11 @@ func child_exec(params *posixsubprocessChildParams) {
 	}
 
 	// Go's runtime blocked signals in BeforeFork. Clear its handlers and
-	// restore the mask before the exec; then apply CPython's restoration
-	// of the signals Python ignores. See the top of the file.
+	// give the child the actions and the mask of Python before the exec;
+	// then apply CPython's restoration of the signals Python ignores. See
+	// the top of the file.
 	posixsubprocess_runtime_AfterForkInChild()
-	exec_child_setmask(&params.mask)
+	params.signals.apply()
 	if params.restore_signals {
 		posixsubprocess_child_restore_signals()
 	}
@@ -777,7 +779,7 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 	}
 
 	params.nofile, params.restoreNofile = nofile_restore()
-	params.mask = sighub_child_mask(ts)
+	params.signals = exec_child_signals_of(ts)
 	params.runtimeFds = runtime_child_fds()
 
 	pid, errno := do_fork_exec(params)

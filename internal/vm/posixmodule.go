@@ -3212,7 +3212,7 @@ func os_closerange_impl(ts *ThreadState, module Value, fd_low int, fd_high int) 
 			cancel_close_lingering(ts, fd_low, fd_high-1)
 		}
 		// orochi: but for the Go runtime's and orochi's own (runtime_fds.go).
-		runtime_closerange(fd_low, fd_high-1, cancel_fds_closerange)
+		runtime_closerange(fd_low, fd_high-1, _Py_closerange)
 	}
 	PyEval_RestoreThread(_save)
 	return Py_None
@@ -3253,20 +3253,15 @@ func os_dup2_impl(ts *ThreadState, module Value, fd int, fd2 int, inheritable in
 			return -1
 		}
 		defer sb.fds.done(fd2)
-	} else if hidden_fd(fd) || runtime_owns_fd(fd2) {
+	} else if hidden_fd(fd) || runtime_owns_fd(fd2) ||
+		own_fd(fd2) && !(_Py_IsValidFD(ts, fd) != 0 && intr_fd_yield(fd2)) {
 		// orochi: not open for the code, or not to be replaced
-		// (runtime_fds.go).
+		// (runtime_fds.go), but an interrupt fd makes way.
 		sandboxSetBadFd(ts)
 		posix_error(ts)
 		return -1
 	}
 
-	if fd != fd2 && cancel_fds_held(fd2) {
-		// orochi: a call that uses fd2 would reach the file of fd.
-		ts.errno = int(unix.EBUSY)
-		posix_error(ts)
-		return -1
-	}
 	if ts.cancel != nil && fd != fd2 && close_lingers(fd2) {
 		// orochi: dup2 closes fd2, and nothing interrupts the wait of the
 		// close (cancel_close).

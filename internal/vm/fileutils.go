@@ -1222,8 +1222,11 @@ func _Py_open_impl(ts *ThreadState, pathname string, flags int, gil_held int) in
 		}
 
 		for {
+			// orochi: open blocks on a FIFO until the other end is open; a
+			// signal interrupts it (intr_call), as EINTR does in C.
+			e := eintr_start_open(ts)
 			_save := PyEval_SaveThread(ts)
-			fd = libc_open(ts, pathname, flags)
+			fd = intr_call(ts, e, intr_again, func() int { return libc_open(ts, pathname, flags) })
 			PyEval_RestoreThread(_save)
 			if !(fd < 0 && ts.errno == EINTR) {
 				break
@@ -1438,37 +1441,20 @@ func libc_write(ts *ThreadState, fd int, buf []byte) int {
 }
 
 // read_intr is libc_read for a read that e interrupts: it waits until fd
-// is readable first (fd_wait_intr), and fails with EINTR when a signal
-// interrupts the wait. The cancellation of a Run interrupts the read too,
-// which waits when another thread took the bytes (cancel_read).
+// is readable first, and fails with EINTR when a signal interrupts it
+// (fd_call_intr).
 func read_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
-	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLIN) < 0 {
-		return -1
+	if len(buf) == 0 {
+		return libc_read(ts, fd, buf)
 	}
-	if len(buf) > 0 {
-		if blocks, device := cancel_blocks(ts, e, fd, 0); blocks {
-			return cancel_read(ts, e, fd, device, buf)
-		}
-	}
-	return libc_read(ts, fd, buf)
+	return fd_call_intr(ts, e, fd, unix.POLLIN, func() int { return libc_read(ts, fd, buf) })
 }
 
-// write_intr is libc_write for a write that e interrupts: it waits until
-// fd is writable first (fd_wait_intr), and fails with EINTR when a signal
-// interrupts the wait. A write that the kernel has begun is not
-// interrupted by a signal: one larger than the room of a pipe or a socket
-// blocks there until it is done. The cancellation of a Run interrupts it
-// (cancel_write).
+// write_intr is libc_write for a write that e interrupts: it fails with
+// EINTR when a signal interrupts it, or returns the count of the bytes
+// written when it wrote some (fd_write_intr).
 func write_intr(ts *ThreadState, e eintr, fd int, buf []byte) int {
-	if len(buf) > 0 && fd_wait_intr(ts, e, fd, unix.POLLOUT) < 0 {
-		return -1
-	}
-	if len(buf) > 0 {
-		if blocks, device := cancel_blocks(ts, e, fd, len(buf)); blocks {
-			return cancel_write(ts, e, fd, device, buf)
-		}
-	}
-	return libc_write(ts, fd, buf)
+	return fd_write_intr(ts, e, fd, len(buf), func() int { return libc_write(ts, fd, buf) })
 }
 
 // orochi: regular says that fd is a regular file, which is always

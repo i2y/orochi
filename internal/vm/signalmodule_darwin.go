@@ -348,3 +348,53 @@ func intr_marked(fd int) bool {
 // darwin's does not watch devices (poll(2): POLLNVAL), so the waits of
 // signalmodule_eintr.go use select (fd_poll).
 const poll_handles_devices = false
+
+// intr_signal is the signal that interrupts a system call of a thread
+// (intr_call in signalmodule_eintr.go): SIGEMT, which nothing sends on
+// darwin's machines.
+const intr_signal = int(unix.SIGEMT)
+
+// signal_intr_handler_addr is the handler of intr_signal, which does
+// nothing (signalmodule_darwin.s).
+var signal_intr_handler_addr uintptr
+
+// intr_thread_self returns the thread that runs the calling goroutine,
+// which is locked to it, for intr_thread_kill.
+func intr_thread_self() uintptr {
+	self, _, _ := posix_syscall(posix_exec_pthread_self_trampoline_addr, 0, 0, 0)
+	return self
+}
+
+// intr_thread_kill sends sig to thread, which has not ended.
+func intr_thread_kill(thread uintptr, sig int) {
+	posix_syscall(posix_exec_pthread_kill_trampoline_addr, thread, uintptr(sig), 0)
+}
+
+// open_restarts says whether an open that waits for the other end of a FIFO
+// is restarted after a signal whose action has SA_RESTART
+// (eintr_start_open).
+const open_restarts = false
+
+// sigpend_process says where a signal that is sent to the process waits when
+// all threads block it: here for the main thread, which alone has it in its
+// sigpending and takes it when it unblocks it, though a sigwait of any
+// thread takes the pending signals of every thread. That is what C programs
+// see on darwin.
+const sigpend_process = false
+
+var signal_sigpending_trampoline_addr uintptr
+
+//go:cgo_import_dynamic signal_libc_sigpending sigpending "/usr/lib/libSystem.B.dylib"
+
+// signal_start_pending are the signals that were pending when the program
+// started. The main thread alone shows them (sigpend_process), and the
+// variables of a package are initialized on it.
+var signal_start_pending = func() sigset_t {
+	var set uint32
+	posix_syscall(signal_sigpending_trampoline_addr, uintptr(unsafe.Pointer(&set)), 0, 0)
+	return sigset_t(set)
+}()
+
+// signal_main_pending returns the blocked signals that no thread but the
+// main one can take, when nothing has changed them since the start.
+func signal_main_pending() sigset_t { return signal_start_pending }

@@ -20,8 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The bounds of a Run in a sandbox, and what the calls that a Run gave up
-// may do after it.
+// The bounds of a Run in a sandbox, and what is left of its calls after it.
 
 // startSandboxed starts an interpreter whose sandbox lets the code read lib
 // and read, and write write.
@@ -96,8 +95,7 @@ func TestRunBoundsInSandbox(t *testing.T) {
 	}
 }
 
-// TestRunBoundsReadOnlyFIFO: the open of a FIFO that the user may only read
-// has no other end that the Run could open.
+// TestRunBoundsReadOnlyFIFO: the open of a FIFO that the user may only read.
 func TestRunBoundsReadOnlyFIFO(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "f")
 	if err := unix.Mkfifo(name, 0o400); err != nil {
@@ -110,16 +108,6 @@ func TestRunBoundsReadOnlyFIFO(t *testing.T) {
 	if bounded(t, "Run", func() { err = it.Exec(ctx, "open("+pyRepr(name)+")") }) && !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Run returned %v, want context.DeadlineExceeded", err)
 	}
-	// End the open.
-	if err := os.Chmod(name, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.OpenFile(name, os.O_RDWR, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
-	f.Close()
 }
 
 // TestRunBoundsSemaphoreFile: on linux a semaphore is a file, whose lock the
@@ -173,17 +161,14 @@ os.unlink(file.name)
 	}
 }
 
-// TestGivenUpCalls: the calls that go on after their Runs, each of which
-// holds a thread of the process, do not pile up over the Runs of an
-// interpreter, and end with a sandboxed interpreter.
+// TestGivenUpCalls: no call that waits in the kernel goes on after its Run.
 func TestGivenUpCalls(t *testing.T) {
 	before := givenUpCalls(t)
 	it := startSandboxed(t, nil, nil)
 	if err := it.Exec(context.Background(), "import os\npipes = []"); err != nil {
 		t.Fatal(tracebackOf(err))
 	}
-	const limit = 64
-	for i := range limit + 20 {
+	for i := range 20 {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 		var err error
 		ok := bounded(t, fmt.Sprintf("Run %d", i), func() {
@@ -197,39 +182,14 @@ func TestGivenUpCalls(t *testing.T) {
 			t.Fatalf("Run %d returned %v", i, err)
 		}
 	}
-	if n := givenUpCalls(t) - before; n <= 0 || n > limit {
-		t.Errorf("%d calls go on after %d Runs, want at most %d", n, limit+20, limit)
-	}
-	// The end of one lets another call begin, which writes to a pipe that
-	// another thread reads.
-	ctx, cancel := context.WithTimeout(context.Background(), boundsWatchdog)
-	defer cancel()
-	if err := it.Exec(ctx, `
-import threading
-os.close(pipes[0][0])
-r, w = os.pipe()
-got = 0
-def read():
-    global got
-    while data := os.read(r, 1 << 16): got += len(data)
-t = threading.Thread(target=read); t.start()
-data = memoryview(bytes(1 << 18))
-while data: data = data[os.write(w, data):]
-os.close(w); t.join()
-assert got == 1 << 18, got
-`); err != nil {
-		t.Error(tracebackOf(err))
+	if n := givenUpCalls(t) - before; n > 0 {
+		t.Errorf("%d calls go on after their Runs", n)
 	}
 	closeTestInterpreter(t, it)
-	for deadline := time.Now().Add(boundsWatchdog); givenUpCalls(t) > before; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("%d calls go on after the end of the interpreter", givenUpCalls(t)-before)
-		}
-	}
 }
 
 // TestGivenUpClose: what a Run closed is closed when it returns, also when
-// the close of a socket with SO_LINGER goes on, so that the numbers of the
+// the close of a socket with SO_LINGER waited, so that the numbers of the
 // descriptors are free for the host.
 func TestGivenUpClose(t *testing.T) {
 	const setup = `

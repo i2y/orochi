@@ -126,6 +126,7 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"join", "import threading, time\nt = threading.Thread(target=time.sleep, args=(3,), daemon=True)\nt.start()\nt.join()\n", true},
 		{"select", "import os, select\nr, w = os.pipe()\nselect.select([r], [], [])\n", true},
 		{"read", "import os\nr, w = os.pipe()\nos.read(r, 1)\n", true},
+		{"write", "import os\nr, w = os.pipe()\nwhile True:\n    os.write(w, b'x' * (1 << 20))\n", true},
 		{"socket", "import socket\na, b = socket.socketpair()\na.recv(1)\n", true},
 		{"regex", "import re\nre.match(r'(a+)+$', 'a' * 64 + 'b')\n", false},
 		// Loops of Go code over iterators that do not end.

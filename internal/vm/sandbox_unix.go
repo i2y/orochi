@@ -825,6 +825,12 @@ const sbWriteFlags = unix.O_WRONLY | unix.O_RDWR | unix.O_CREAT | unix.O_TRUNC |
 // followed, inside the root, unless flags has O_NOFOLLOW (or darwin's
 // O_SYMLINK), or O_CREAT with O_EXCL. The descriptor is the caller's.
 func (sb *Sandbox) Open(path string, flags int, mode uint32) (int, error) {
+	return sb.openWith(path, flags, mode, sbOpenat)
+}
+
+// openWith is Open with openat for the system call that opens the file.
+func (sb *Sandbox) openWith(path string, flags int, mode uint32,
+	openat func(dirfd int, name string, flags int, mode uint32) (int, error)) (int, error) {
 	if path == sandboxDevNull {
 		return sbOpenDevNull(flags, mode)
 	}
@@ -844,7 +850,7 @@ func (sb *Sandbox) Open(path string, flags int, mode uint32) (int, error) {
 		if err := sbNeed(at.perm, need); err != nil {
 			return err
 		}
-		nfd, err := sbOpenat(at.dirfd, at.name, flags|unix.O_NOFOLLOW, mode)
+		nfd, err := openat(at.dirfd, at.name, flags|unix.O_NOFOLLOW, mode)
 		if err != nil {
 			if follow && (err == unix.ELOOP || err == unix.ENOTDIR) {
 				return sbCheckSymlink(at.dirfd, at.name, err)
@@ -868,29 +874,19 @@ func (sb *Sandbox) Open(path string, flags int, mode uint32) (int, error) {
 	return fd, err
 }
 
-// openFIFO opens both ends of the FIFO at path for the interpreter itself,
-// which does not wait: an open of the code that waits for the other end ends
-// then (interruptibleOpen). The entry of path need not allow the code to
-// write.
-func (sb *Sandbox) openFIFO(path string) (int, error) {
-	fd := -1
-	err := sb.walk(path, sbFollow, func(at *sbAt) error {
-		nfd, err := sbOpenat(at.dirfd, at.name, unix.O_RDWR|unix.O_NONBLOCK|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
-		if err == unix.ELOOP {
-			return sbCheckSymlink(at.dirfd, at.name, err)
+// sandbox_open_intr is sb.Open for the thread of ts, which waits for the
+// other end when path is a FIFO: the signals and the cancellation of e
+// interrupt it (intr_call), and the error is EINTR then.
+func sandbox_open_intr(ts *ThreadState, e eintr, sb *Sandbox, path string, flags int, mode uint32) (int, error) {
+	return sb.openWith(path, flags, mode, func(dirfd int, name string, flags int, mode uint32) (int, error) {
+		fd := intr_call(ts, e, intr_again, func() int {
+			return posix_result_n[int](ts)(unix.Openat(dirfd, name, flags, mode))
+		})
+		if fd < 0 {
+			return -1, unix.Errno(ts.errno)
 		}
-		if err != nil {
-			return err
-		}
-		var st unix.Stat_t
-		if err := unix.Fstat(nfd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFIFO {
-			unix.Close(nfd)
-			return unix.EINVAL
-		}
-		fd = nfd
-		return nil
+		return fd, nil
 	})
-	return fd, err
 }
 
 // sbResolveLast returns an errSymlink when follow is set and the last

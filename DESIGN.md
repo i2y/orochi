@@ -855,9 +855,11 @@ test_finalization, test_gc and test_generators that are left are the cycles abov
 Go's runtime takes every signal on a thread of its own and installs its handlers with
 `SA_RESTART`. The `_signal` module emulates C's handling with a hub
 (`internal/vm/signalmodule_unix.go`): it receives the signals through `os/signal`, keeps the
-handlers, masks and pending signals of each run, and trips a signal for a run as C's
-`signal_handler` does. The Python handler runs when the main thread next checks the signals, as
-in CPython. A signal that the process sends itself (`os.kill`, and `signal.pidfd_send_signal` on
+handlers of each run and the masks and pending signals of its threads
+(`internal/vm/signalmodule_mask.go`), and trips a signal for a run as C's `signal_handler` does.
+The Python handler runs when the main thread next checks the signals, as in CPython. A signal sent
+to the process is pending only while every thread blocks it, and the main thread takes it unless it
+blocks it. A signal that the process sends itself (`os.kill`, and `signal.pidfd_send_signal` on
 linux) is tripped before the call returns, as the kernel delivers it before the system call
 returns.
 
@@ -874,18 +876,29 @@ with its exception or waits again with the time that remains (PEP 475):
 - The waits of the select module (`select`, `poll`, `epoll` and `kqueue` objects, so the
   selectors and asyncio's loop) watch the run's interrupt fd too: a pipe of the run, made when a
   wait first needs it, to which a trip writes a byte. A wait drains the bytes of older trips
-  first; it fails with `EINTR` when the count moved and no other descriptor is ready. The run
-  keeps the device and inode of both ends and checks them before each use, so that a program
-  that closed them (`os.closerange`) gets a new pipe, and no byte goes to a file that took
-  their numbers. darwin gives a new pipe the inode numbers of one just closed, so there both
+  first; it fails with `EINTR` when the count moved and no other descriptor is ready. The
+  program does not see the pipe (`runtime_fds.go`, below). The run keeps the device and inode of
+  both ends and checks them before each use, so that a wait makes a new pipe when the embedding
+  program closed them, and no byte goes to a file that took their numbers. darwin gives a new pipe
+  the inode numbers of one just closed, so there both
   ends carry the `F_NOSIGPIPE` flag too, which a pipe of the program lacks.
 - A read or a write of `_Py_read` and `_Py_write` (`os.read`, `os.write`, the files of `open()`,
   so `input()`) waits first until its descriptor is ready, watching the interrupt fd too. A
   regular file is always ready: a file object whose file was a regular file when it was opened
   does not wait, and `os.read` and `os.write` check with a poll that does not wait (`select` on
   darwin, whose `poll` does not watch devices). A descriptor in non-blocking mode is not waited
-  for. A write that the kernel has begun is not interrupted: one larger than the room of a pipe
-  blocks there until it is done.
+  for.
+- A call that blocks in the kernel where no such wait can precede it (`intr_call`): a write of
+  more than `PIPE_BUF` bytes, which fills the room of a pipe and then blocks, the open of a
+  FIFO, `flock`, `fcntl.lockf`, `connect`, a receive with `MSG_WAITALL`, and darwin's sends that block
+  in the kernel (below). The trip sends the thread of the call a signal that nothing else uses
+  (`SIGEMT` on darwin, `SIGSTKFLT` on linux), whose handler, a return, has no `SA_RESTART`, so
+  that the kernel ends the call as it ends one that a signal of a C program interrupts: with
+  `EINTR`, or with the count of the bytes written. The thread may not have entered the kernel
+  yet when the signal comes, so it is sent again until the call is over. The handler is there
+  only while a call is interrupted. A signal of Go's runtime (`SIGURG`) can end such a call too:
+  one that did nothing is made again, except `connect`, which goes on without its caller, and the
+  thread blocks the other signals while it makes a call that can return part of its work.
 - The calls of a blocking socket (`internal/vm/socketmodule_eintr.go`): a receive is made with
   `MSG_DONTWAIT` and waits until the socket is readable when it has nothing; `accept` waits
   until the socket is readable. On linux, a send is made with `MSG_DONTWAIT` and sends the rest
@@ -899,11 +912,11 @@ with its exception or waits again with the time that remains (PEP 475):
   do not tell the room: an `AF_UNIX` stream queues its data at the peer, and the room of TCP
   counts the mbufs of small writes. darwin's other sends (datagrams, which a chunk would split,
   and which `AF_UNIX` fails with `ENOBUFS` rather than block; ancillary data; flags such as
-  `MSG_OOB`) wait until the socket is writable and then block in the kernel: one larger than the
-  room is not interrupted once it is there. `SO_RCVTIMEO` and `SO_SNDTIMEO` bound the waits as
+  `MSG_OOB`) wait until the socket is writable and then block in the kernel, where `intr_call`
+  interrupts them. `SO_RCVTIMEO` and `SO_SNDTIMEO` bound the waits as
   they bound the calls: each wait of a send has the whole timeout where the kernel takes it
   again for each wait (darwin's `sbwait`) or each buffer (linux's `AF_UNIX` stream), and the
-  waits of linux's other sends share it. `connect` is not interrupted. The poll of a socket with
+  waits of linux's other sends share it. The poll of a socket with
   a timeout (`internal_select`) watches the interrupt fd as the select module does.
 - `os.waitpid` without `WNOHANG`: a helper goroutine waits for the change of state with `waitid`
   and `WNOWAIT`, which reaps nothing, while the call waits on the helper and the run's event;
@@ -918,6 +931,22 @@ none, which the waits of these calls watch. `select`, `poll`, `epoll`, `kevent`,
 the parking lot watch every trip, as C never restarts them; darwin's condition variable wakes
 anyway, and on linux, where CPython's semaphore (`sem_clockwait`) is restarted, orochi's lock
 wait ends as on darwin.
+
+The program that a process executes, or that a child of it does, starts with the actions and the
+mask that Python sees, which the process itself does not have: `os.execv`, `os.system`
+and `_posixsubprocess` give them to it (`exec_child_signals`). In the other
+direction, a process that starts with signals blocked has them in the mask of its run
+(`sighub_inherit`), except for the signals that end a Go program (`SIGINT`, `SIGTERM`, `SIGHUP`,
+`SIGQUIT` and others): Go's runtime unblocks these before the first line of Go runs, so the program
+cannot know that they were blocked, and one that was sent before ends it.
+
+Go's runtime also has file descriptors of its own (its poller's, darwin's pipe for the signals and
+linux's file of the cgroup's CPU limit), and the process ends when one of the first two is closed
+under it. python3 has none, and a daemon closes every descriptor from 3 on. So the runtime's
+descriptors, and the interrupt fd, are not open for Python code: every function that takes a
+descriptor fails with `EBADF` for them, and `os.closerange` passes over them
+(`internal/vm/runtime_fds.go`, which asks the runtime for the numbers). The interrupt fd moves
+when `os.dup2` takes its number.
 
 Only the main thread is interrupted, as signals reach it in CPython, and the hub counts a trip
 only for a signal that reaches it: one sent to the process or to the main thread. A signal that

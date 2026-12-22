@@ -51,6 +51,9 @@ func signalChildCheck() {
 		return
 	case "program":
 		signalChild(os.Getenv(signalProgramEnv))
+	case "command":
+		UseCSignalDefaults() // as the orochi command does
+		signalChild(os.Getenv(signalProgramEnv))
 	case "main":
 		args := []string{"orochi", "-P", "-s", "-B", "-c", os.Getenv(signalProgramEnv)}
 		os.Exit(Py_BytesMain(args, os.Stdin, os.Stdout, os.Stderr))
@@ -581,6 +584,30 @@ done = []
 _thread.start_new_thread(other, ())
 print(wait_for(lambda: done))
 `)
+}
+
+// TestSignalInterruptMainAtExit checks that _thread.interrupt_main() in a
+// finalizer that runs after the signals are finalized is reported as a race.
+// orochi's finalizer runs while the modules are there, so its report has the
+// source line and CPython's has none: the last line is compared.
+func TestSignalInterruptMainAtExit(t *testing.T) {
+	signalChildCheck()
+	const src = `if 1:
+    import _thread
+    class Foo:
+        def __del__(self):
+            print(_thread.interrupt_main())
+    x = Foo()
+`
+	last := func(s string) string {
+		lines := strings.Split(strings.TrimSpace(s), "\n")
+		return lines[0] + "\n" + lines[len(lines)-1]
+	}
+	want, wantErr, wantEnd := signalRun(t, cpytest.Command(t, "-c", src))
+	got, gotErr, gotEnd := signalRunChild(t, "main", src)
+	if got != want || last(gotErr) != last(wantErr) || gotEnd != wantEnd {
+		t.Errorf("got %q, %q, %s, want %q, %q, %s", got, gotErr, gotEnd, want, wantErr, wantEnd)
+	}
 }
 
 // TestSignalKill checks the handlers of signals that posix.kill sends the
@@ -1115,6 +1142,264 @@ if sys.platform == 'linux':
 			seen[id] = true
 		}
 	}
+}
+
+// TestSignalInheritedMask compares a program that starts with signals
+// blocked, one of them pending: its mask, what it gets when it unblocks
+// them, and the default action of one after that. Go's runtime unblocks
+// some signals before orochi runs (see the top of signalmodule_unix.go);
+// these are not among them.
+func TestSignalInheritedMask(t *testing.T) {
+	signalChildCheck()
+	perl := posixExecPerl(t)
+	const start = `use POSIX ();
+my $set = POSIX::SigSet->new(POSIX::SIGUSR1(), POSIX::SIGUSR2(), POSIX::SIGALRM());
+POSIX::sigprocmask(POSIX::SIG_BLOCK(), $set) or die;
+kill 'USR1', $$;
+exec {$ARGV[0]} @ARGV or die;
+`
+	const src = signalPrelude + `
+names = {signal.SIGUSR1: 'USR1', signal.SIGUSR2: 'USR2', signal.SIGALRM: 'ALRM'}
+def blocked():
+    return [names.get(s, s) for s in sorted(signal.pthread_sigmask(signal.SIG_BLOCK, []))]
+print(sorted(blocked()))
+print(wait_for(lambda: signal.SIGUSR1 in signal.sigpending()))
+got = []
+for s in signal.SIGUSR1, signal.SIGUSR2:
+    signal.signal(s, lambda s, f: got.append(names[s]))
+posix.kill(posix.getpid(), signal.SIGUSR2)
+print(got, len(signal.sigpending()))
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGUSR1, signal.SIGUSR2])
+print(wait_for(lambda: len(got) == 2), sorted(got), blocked())
+posix.kill(posix.getpid(), signal.SIGALRM)
+print([names[s] for s in signal.sigpending()], flush=True)
+signal.sigwait([signal.SIGALRM])
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGALRM])
+print(blocked(), flush=True)
+posix.kill(posix.getpid(), signal.SIGALRM)
+time.sleep(10)
+print('alive')
+`
+	run := func(cmd *exec.Cmd) string {
+		cmd.Args = append([]string{perl, "-e", start, cmd.Path}, cmd.Args[1:]...)
+		cmd.Path = perl
+		stdout, stderr, end := signalRun(t, cmd)
+		return stdout + stderr + end
+	}
+	want := run(cpytest.Command(t, "-c", src))
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(cpytest.Env(), signalModeEnv+"=command", signalProgramEnv+"="+src)
+	if got := run(cmd); got != want {
+		t.Errorf("output differs:\n%s", lineDiff(got, want))
+	}
+}
+
+// TestSignalThreadMask compares the masks of threads: which thread takes a
+// signal that is sent to the process or to a thread, what is pending for
+// which thread, sigwait in a thread, and the mask of a new thread and of a
+// child. The two systems differ in what is pending for the process.
+func TestSignalThreadMask(t *testing.T) {
+	signalChildCheck()
+	const head = `import os, signal, subprocess, sys, threading, time
+S, S2 = signal.SIGUSR1, signal.SIGUSR2
+got = []
+signal.signal(S, lambda s, f: got.append(s))
+def mask():
+    return S in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+def pending():
+    return S in signal.sigpending()
+def wait(cond):
+    end = time.monotonic() + 10
+    while not cond():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.001)
+    return True
+def took():
+    # The handler runs.
+    r = wait(lambda: got)
+    got.clear()
+    return r
+class T(threading.Thread):
+    # A thread that runs the functions that call gives it.
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.todo = threading.Semaphore(0)
+        self.done = threading.Semaphore(0)
+        self.start()
+    def run(self):
+        while True:
+            self.todo.acquire()
+            if self.f is None:
+                return
+            self.r = self.f()
+            self.done.release()
+    def begin(self, f):
+        self.f = f
+        self.todo.release()
+    def end(self):
+        self.done.acquire()
+        return self.r
+    def call(self, f):
+        self.begin(f)
+        return self.end()
+    def stop(self):
+        self.f = None
+        self.todo.release()
+        self.join()
+def kill():
+    os.kill(os.getpid(), S)
+def block():
+    return S in signal.pthread_sigmask(signal.SIG_BLOCK, [S])
+def unblock():
+    return S in signal.pthread_sigmask(signal.SIG_UNBLOCK, [S])
+def sigwait():
+    return signal.sigwait([S]) == S
+`
+	t.Run("take", func(t *testing.T) {
+		checkSignalProgram(t, "program", head+`t = T()
+print('the mask is the thread\'s', t.call(lambda: signal.pthread_sigmask(signal.SIG_BLOCK, signal.valid_signals())), mask(), t.call(mask))
+kill()
+print('main takes it', took(), pending(), t.call(pending))
+t.call(lambda: signal.pthread_kill(t.ident, S))
+print('sent to the thread', pending(), t.call(pending), got)
+kill()
+print('main takes another', took(), t.call(pending))
+print('the thread unblocks it', t.call(unblock), t.call(pending), took())
+print('raise in the thread', t.call(block), t.call(lambda: signal.raise_signal(S)), pending(), t.call(pending), got)
+t.stop()
+time.sleep(0.05)
+print('gone with the thread', pending(), got)
+
+print('a thread starts with the mask of its creator', block())
+t, u = T(), T()
+print(t.call(mask), u.call(mask))
+print('its own from then on', t.call(unblock), mask(), t.call(mask), u.call(mask))
+kill()
+print('the thread that does not block it takes it', took(), pending())
+t.stop()
+kill()
+print('all block it', pending(), u.call(pending), got)
+print('a thread takes it', u.call(lambda: signal.sigwait([S]) == S), pending(), u.call(pending))
+kill()
+kill()
+print('pending', pending(), u.call(pending), got)
+print('a thread unblocks it', u.call(unblock), took(), pending())
+print('both unblock', unblock(), u.call(mask))
+
+# A thread waits for a signal that main does not block.
+u.begin(sigwait)
+time.sleep(0.1)
+kill()
+print('main before the wait', took(), u.done.acquire(timeout=0.05))
+signal.pthread_kill(u.ident, S)
+print('sent to the wait', u.end(), got)
+block()
+u.begin(sigwait)
+time.sleep(0.1)
+kill()
+print('the wait', u.end(), got)
+u.call(block)
+u.begin(sigwait)
+time.sleep(0.05)
+signal.pthread_kill(threading.main_thread().ident, S)
+print('sent to main', pending())
+signal.pthread_kill(u.ident, S)
+print('sent to the wait', u.end(), pending(), u.call(pending))
+print('main unblocks', unblock(), took(), pending())
+
+# Another process sends the signal: a wait of main ends at once when the
+# other threads block it, and goes on when main blocks it.
+def outside():
+    time.sleep(0.2)
+    return subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()]).returncode
+class Stop(Exception):
+    pass
+def stop(s, f):
+    raise Stop
+def main_waits(seconds):
+    start = time.monotonic()
+    try:
+        time.sleep(seconds)
+        r = 'slept'
+    except Stop:
+        r = 'stopped'
+    return r, time.monotonic() - start < 5
+signal.signal(S, stop)
+u.call(block)
+u.begin(outside)
+print('from outside, main takes it', main_waits(10), u.end())
+signal.signal(S, lambda s, f: got.append(s))
+block()
+u.begin(outside)
+print('from outside, all block it', main_waits(1), u.end(), pending(), got)
+print('a thread unblocks it', u.call(unblock), took(), pending())
+u.begin(outside)
+print('from outside, a thread takes it', main_waits(1), u.end(), took(), pending())
+unblock()
+
+# A child starts with the mask of the thread that starts it.
+def child(name):
+    p = subprocess.run(['/bin/sh', '-c', 'kill -%s $$; echo blocked' % name], stdout=subprocess.PIPE)
+    return p.stdout, p.returncode
+signal.pthread_sigmask(signal.SIG_BLOCK, [S2])
+print('children', child('USR1'), child('USR2'), u.call(lambda: (child('USR1'), child('USR2'))))
+u.stop()
+print('end', got, pending())
+`)
+	})
+	t.Run("wait", func(t *testing.T) {
+		checkSignalProgram(t, "program", head+`block()
+t, u = T(), T()
+main = threading.main_thread().ident
+signal.pthread_kill(main, S)
+u.begin(sigwait)
+r = u.done.acquire(timeout=0.3)
+print('sent to main, a thread waits: taken', r, 'pending', pending(), t.call(pending))
+if not r:
+    signal.pthread_kill(u.ident, S)
+    u.end()
+    signal.sigwait([S])
+print(pending(), got)
+signal.pthread_kill(t.ident, S)
+u.begin(sigwait)
+r = u.done.acquire(timeout=0.3)
+print('sent to a thread, another waits: taken', r, 'pending', pending(), t.call(pending))
+if not r:
+    signal.pthread_kill(u.ident, S)
+    u.end()
+    t.call(sigwait)
+signal.pthread_kill(t.ident, S)
+print('sent to a thread, main: pending', pending(), t.call(pending))
+print(t.call(sigwait), pending())
+# process and thread pending at once
+kill()
+signal.pthread_kill(t.ident, S)
+print('both', pending(), t.call(pending), u.call(pending), t.call(sigwait), pending(), t.call(pending), u.call(pending))
+if pending():
+    print(signal.sigwait([S]) == S, pending(), t.call(pending))
+if t.call(pending):
+    print('t', t.call(sigwait))
+# the thread that has it pending unblocks it, main sends to the process
+kill()
+print('t unblocks', t.call(unblock), pending(), t.call(pending), len(got))
+time.sleep(0.05)
+print(pending(), len(got))
+got.clear()
+kill()
+time.sleep(0.05)
+print('again', pending(), len(got))
+# a process signal is pending; its thread ends
+got.clear()
+t.call(block)
+while pending():
+    signal.sigwait([S])
+kill()
+t.stop(); u.stop()
+print('threads ended', pending(), len(got))
+print('unblocked by main', unblock(), pending(), took())
+`)
+	})
 }
 
 // TestFinalizerQueueSignal: a signal that arrives while the finalizers or

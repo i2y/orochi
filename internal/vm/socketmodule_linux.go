@@ -549,9 +549,10 @@ func libc_if_indextoname(ts *ThreadState, index uint32) (string, bool) {
 // with SO_RCVTIMEO or SO_SNDTIMEO fails with EINTR whatever the
 // SA_RESTART of the signal's action (signal(7): sock_intr_errno).
 const (
-	sock_send_dontwait   = true
-	sock_accept_rcvtimeo = true
-	sock_timeo_restarts  = false
+	sock_send_dontwait    = true
+	sock_accept_rcvtimeo  = true
+	sock_timeo_restarts   = false
+	sock_connect_restarts = true
 )
 
 // sock_room tells darwin's sends in chunks the room of a socket

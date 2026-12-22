@@ -46,21 +46,28 @@
 //     (both actions ignore it); a run that blocks SIGURG, or waits for it,
 //     keeps pending only the SIGURG that it sends itself (Go's preemption
 //     signals would be pending at all times).
-//   - Signal masks are the run's, not the thread's: pthread_sigmask blocks
-//     signals for the run (the command's run starts with what is left of
-//     the mask that the process inherited, see UseCSignalDefaults), whose
-//     signals the hub then catches and keeps pending (sigpending) until
-//     they are unblocked, when they take their action (the default action of SIG_DFL too: terminating, stopping or
+//   - The hub keeps the signal masks of the threads (signalmodule_mask.go).
+//     It catches a signal that all threads of a run block and keeps it
+//     pending (sigpending) until a thread unblocks it, when it takes its
+//     action (the default action of SIG_DFL too: terminating, stopping or
 //     ignoring as the C library's does); the system's rules for a blocked
 //     signal that its action ignores hold (sig_discarded_when_blocked),
 //     and an action that ignores a signal discards its pending instances
 //     (sig_flushes_pending), as POSIX says; sigwait, sigwaitinfo and
-//     sigtimedwait take the pending signals of the run, and the hub keeps
-//     the signals they wait for pending as it does the blocked ones. A
-//     signal that comes from outside reaches every run (the runs of a
-//     process are its threads, as it were); raise_signal and pthread_kill
-//     send a signal to the run that calls them, at once, as C's raise
-//     sends it to the calling thread: its action runs before they return.
+//     sigtimedwait take the pending signals, and the hub keeps the signals
+//     they wait for pending as it does the blocked ones. A signal that comes
+//     from outside reaches every run (the runs of a process are its threads,
+//     as it were); raise_signal and pthread_kill send a signal to the thread
+//     that they name, at once: its action runs before they return.
+//   - A process inherits a mask from its parent. Go's runtime unblocks the
+//     signals that end a Go program (SIGINT, SIGTERM, SIGHUP and SIGQUIT
+//     among them) and the ones it needs before any code of orochi runs, so
+//     the program starts with them unblocked, and one that its parent sent
+//     it before ends it. The others stay blocked in all of the runtime's
+//     threads but the one of os/signal: the first run of the command starts
+//     with them in the mask of its main thread, as in C, and a thread that
+//     blocks nothing takes them once the main thread unblocks them
+//     (sighub_inherit).
 //   - Go's runtime takes a signal on a thread of its own and restarts the
 //     system calls it interrupts, so no blocking call fails with EINTR.
 //     The waits that a signal ends watch the trips of the run instead:
@@ -73,7 +80,10 @@
 //     asyncio's loop) and of the sockets with a timeout, which watch an
 //     interrupt fd of the run, and the reads and writes of _Py_read and
 //     _Py_write, the calls of the blocking sockets and os.waitpid, which
-//     wait for their descriptor or child first. The trips that interrupt
+//     wait for their descriptor or child first. A call that blocks in the
+//     kernel all the same (a large write, open, flock, connect) is
+//     interrupted there, by a signal that the hub sends its thread
+//     (intr_call). The trips that interrupt
 //     them are those of the signals that reach the main thread
 //     (signal_handler_trip): one sent to the process, or to the main
 //     thread; PyErr_SetInterruptEx sends none. The hub keeps the SA_RESTART
@@ -278,7 +288,7 @@ func sighub_setaction(ts *ThreadState, sig int, a sighub_sigaction) (sighub_siga
 	}
 	if sig_flushes_pending(sig, a.disp) {
 		for _, state := range sighub_states() {
-			state.pending.del(sig)
+			state.discard(sig)
 		}
 	}
 	sighub_apply(sig)
@@ -415,6 +425,8 @@ var sighub struct {
 	saved      [Py_NSIG]sigaction_t
 	savedOK    [Py_NSIG]bool
 
+	alarm sighub_alarm
+
 	// runs maps each run whose signals are initialized to its signal
 	// state. Changing it takes mu, then runsMu; sighub_state reads it
 	// under runsMu only, the hub under mu.
@@ -449,6 +461,11 @@ var sighub struct {
 	// run takes over (UseCSignalDefaults, sighub_inherit).
 	command   bool
 	inherited sigset_t
+	// intrCount counts the interruptions of system calls that are going on
+	// (sighub_intr_begin); intrSaved is the action of intr_signal that the
+	// first of them replaced.
+	intrCount int
+	intrSaved sigaction_t
 }
 
 // sighub_action returns the action that the handler of a sigaction is:
@@ -516,6 +533,7 @@ func sighub_register(tstate *ThreadState) *_signals_runtime_state {
 	state := new(_signals_runtime_state)
 	_signals_RUNTIME_INIT(state)
 	state.interp = weak.Make(tstate.interp)
+	state.threads.main = PyThread_get_thread_ident(tstate)
 	sighub.runsMu.Lock()
 	if sighub.runs == nil {
 		sighub.runs = make(map[weak.Pointer[_PyRuntimeState]]*_signals_runtime_state)
@@ -537,11 +555,14 @@ func sighub_register(tstate *ThreadState) *_signals_runtime_state {
 }
 
 // sighub_inherit makes the mask that the process inherited, when the
-// command asked for it, the mask of its first run, whose state is state:
+// command asked for it, the mask of the main thread of its first run, whose
+// state is state:
 // the hub keeps the signals of it pending, as those that pthread_sigmask
 // blocks. The threads of the process still block them in the kernel, where
 // the hub would never see them, so a thread that blocks nothing is made to
-// receive them, for good. The caller holds sighub.mu.
+// receive them, for good. That thread gets the signals that are pending for
+// the process, but not those that only the main thread can take: they are
+// discarded and sent again. The caller holds sighub.mu.
 func sighub_inherit(state *_signals_runtime_state) {
 	mask := sighub.inherited
 	if mask == 0 {
@@ -553,12 +574,26 @@ func sighub_inherit(state *_signals_runtime_state) {
 			mask.del(sig)
 		}
 	}
-	state.mask = mask
-	for sig := 1; sig < Py_NSIG; sig++ {
-		if mask.has(sig) {
-			sighub_apply(sig)
-		}
+	if mask == 0 {
+		return
 	}
+	state.threads.get(state.threads.main).mask = mask
+	again := signal_main_pending() & mask
+	for sig := 1; sig < Py_NSIG; sig++ {
+		if !again.has(sig) {
+			continue
+		}
+		// SIG_IGN discards what is pending, blocked or not (sigaction(2)).
+		act := sigaction_make(uintptr(SIG_IGN))
+		var old sigaction_t
+		var errno int
+		if sigaction(sig, &act, &old, &errno) < 0 {
+			again.del(sig)
+			continue
+		}
+		sigaction(sig, &old, nil, &errno)
+	}
+	sighub_apply_set(mask)
 	ready := make(chan struct{})
 	go func() {
 		runtime.LockOSThread()
@@ -568,6 +603,11 @@ func sighub_inherit(state *_signals_runtime_state) {
 		select {}
 	}()
 	<-ready
+	for sig := 1; sig < Py_NSIG; sig++ {
+		if again.has(sig) {
+			unix.Kill(unix.Getpid(), syscall.Signal(sig))
+		}
+	}
 }
 
 // sighub_unregister removes the run of state from the hub, and gives the
@@ -586,23 +626,14 @@ func sighub_unregister(state *_signals_runtime_state) {
 // sighub_unregister_locked removes the run of key, whose state is state,
 // from the hub. The caller holds sighub.mu.
 func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals_runtime_state) {
-	kept := state.mask
-	for sig := 1; sig < Py_NSIG; sig++ {
-		if state.waitcount[sig] > 0 {
-			kept.add(sig)
-		}
-	}
+	kept := state.threads.held()
 	sighub.runsMu.Lock()
 	delete(sighub.runs, key)
 	sighub.runsMu.Unlock()
 	if interp := state.interp.Value(); interp != nil {
 		interp.signals.state.CompareAndSwap(state, nil)
 	}
-	for sig := 1; sig < Py_NSIG; sig++ {
-		if kept.has(sig) {
-			sighub_apply(sig)
-		}
-	}
+	sighub_apply_set(kept)
 }
 
 // sighub_states returns the signal states of the runs of the hub. The
@@ -613,13 +644,6 @@ func sighub_states() []*_signals_runtime_state {
 		states = append(states, state)
 	}
 	return states
-}
-
-// held reports whether the run of state keeps sig pending when it
-// arrives: it blocks it, or a sigwait waits for it. The caller holds
-// sighub.mu.
-func (state *_signals_runtime_state) held(sig int) bool {
-	return state.mask.has(sig) || state.waitcount[sig] > 0
 }
 
 // sighub_handled reports whether a run of the hub has a Python handler of
@@ -635,11 +659,11 @@ func sighub_handled(sig int) bool {
 	return false
 }
 
-// sighub_held reports whether a run of the hub keeps sig pending. The
-// caller holds sighub.mu.
+// sighub_held reports whether a run of the hub keeps sig, sent to the
+// process, pending. The caller holds sighub.mu.
 func sighub_held(sig int) bool {
 	for _, state := range sighub_states() {
-		if state.held(sig) {
+		if to, _ := state.threads.receiver(sig); to == sig_to_none {
 			return true
 		}
 	}
@@ -667,10 +691,10 @@ func sighub_apply(sig int) {
 	// that the system discards.
 	held := sighub_held(sig) && sig != int(unix.SIGURG) &&
 		!sig_discarded_when_blocked(sig, disp)
+	handler := set && (disp == signal_handler || disp == sig_chandler)
 	if sighub_runtime_needs(sig) {
 		return
 	}
-	handler := set && (disp == signal_handler || disp == sig_chandler)
 	if handler || held {
 		sighub.forHandler[sig] = handler
 		if sighub.chans[sig] != nil || !sighub_notifiable(sig) {
@@ -810,10 +834,11 @@ func sighub_watch(sig int, c chan os.Signal) {
 // sighub_deliver gives a signal its action: C's signal_handler, and what
 // the kernel does when it delivers a signal. A signal from os/signal
 // (directed false) reaches the runs of the hub; one that a run sends
-// itself (directed) reaches that run, target (nil: none). A run that
-// keeps it pending gets it so; for the others, the hub trips the runs that
-// have a Python handler when its action is a handler, and takes the
-// default action when its action is SIG_DFL.
+// itself (directed) reaches that run, target (nil: none), in the thread of
+// info.ts (nil: the main thread). A run that keeps it pending gets it so;
+// for the others, the hub trips the runs that have a Python handler when its
+// action is a handler, and takes the default action when its action is
+// SIG_DFL.
 func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info siginfo_t) {
 	sighub.mu.Lock()
 	if directed && sighub.systemIgnored[sig] {
@@ -847,23 +872,37 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		}
 		states = sighub_states()
 	}
-	var acting []*_signals_runtime_state
+	var acting []sighub_acting
 	for _, state := range states {
-		if state.held(sig) {
-			// The system discards it, or keeps it pending; Go's
-			// preemption signals are not kept (see the top of the file).
-			if !sig_discarded_when_blocked(sig, disp) &&
-				(directed || sig != int(unix.SIGURG)) {
-				// The first of several instances stays (signal(7)).
-				if !state.pending.has(sig) {
-					state.pending.add(sig)
-					state.pendinfo[sig] = info
+		// The system discards a signal that is held, or keeps it pending;
+		// Go's preemption signals are not kept (see the top of the file).
+		kept := !sig_discarded_when_blocked(sig, disp) &&
+			(directed || sig != int(unix.SIGURG))
+		if directed {
+			to := state.threads.main
+			if info.ts != nil {
+				to = PyThread_get_thread_ident(info.ts)
+			}
+			if t := state.threads.peek(to); t.holds(sig) {
+				if kept {
+					t.pend.add(sig, info)
+					state.fire_event()
 				}
+				continue
+			}
+			main := info.ts == nil || info.ts.interp == nil || _Py_ThreadCanHandleSignals(info.ts, info.ts.interp)
+			acting = append(acting, sighub_acting{state, main})
+			continue
+		}
+		to, waiter := state.threads.receiver(sig)
+		if to == sig_to_none {
+			if kept {
+				state.hold(sig, waiter, info)
 				state.fire_event()
 			}
 			continue
 		}
-		acting = append(acting, state)
+		acting = append(acting, sighub_acting{state, to == sig_to_main})
 	}
 	if len(states) > 0 && len(acting) == 0 {
 		if chandler && !directed {
@@ -891,9 +930,9 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		handled = true
 	}
 	if handled {
-		for _, state := range acting {
-			if directed || state.has_python_handler(sig) {
-				signal_handler_trip(state, sig, info.ts)
+		for _, a := range acting {
+			if directed || a.state.has_python_handler(sig) {
+				signal_handler_trip(a.state, sig, a.main)
 			}
 		}
 		sighub.mu.Unlock()
@@ -906,10 +945,20 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 	sig_default_action(sig)
 }
 
+// sighub_acting is a run in which a signal takes its action, and whether
+// the thread that takes it is the one that handles signals.
+type sighub_acting struct {
+	state *_signals_runtime_state
+	main  bool
+}
+
 // sighub_received counts a signal that os/signal handed to the hub and
 // wakes the waits for it (_PyOS_Kill). The caller holds sighub.mu.
 func sighub_received(sig int) {
 	sighub.received[sig]++
+	if sig == int(unix.SIGALRM) {
+		sighub.alarm.had = time.Now()
+	}
 	if sighub.receivedEvent != nil {
 		close(sighub.receivedEvent)
 		sighub.receivedEvent = nil
@@ -947,6 +996,11 @@ func sig_default_action(sig int) {
 	var errno int
 	sigaction(sig, &act, nil, &errno)
 	sighub.mu.Unlock()
+	// The program may have inherited sig blocked, which then every thread
+	// blocks but that of os/signal: this one takes it.
+	runtime.LockOSThread()
+	var old exec_thread_sigset
+	exec_thread_setmask(0, &old)
 	unix.Kill(unix.Getpid(), syscall.Signal(sig))
 	// That should have killed us; a signal that the process cannot die by
 	// (SIGKILL goes through, SIGSTOP has its own case) ends it as Go's
@@ -956,20 +1010,19 @@ func sig_default_action(sig int) {
 }
 
 // signal_handler_trip trips sig for the run of state: C's signal_handler.
-// orochi: to is the thread that the signal was sent to (raise,
-// pthread_kill), nil for a signal sent to the process. A signal that
-// reaches the thread that handles signals interrupts its blocking call, as
+// orochi: main says that the thread that takes the signal is the one that
+// handles signals, the main thread. It interrupts its blocking call, as
 // EINTR does in C (signalmodule_eintr.go): it counts a trip of the run
 // (and one of eintrs when its action has no SA_RESTART), closes the run's
-// event and writes to the interrupt fd. In C, a signal sent to another
-// thread interrupts the call of that thread, which orochi does not
-// interrupt (signalmodule_eintr.go), and PyErr_SetInterruptEx calls
+// event and writes to the interrupt fd. In C, a signal that another thread
+// takes interrupts the call of that thread, which orochi does not
+// interrupt (signalmodule_eintr.go). PyErr_SetInterruptEx calls
 // trip_signal alone, which interrupts nothing. The caller holds sighub.mu.
-func signal_handler_trip(state *_signals_runtime_state, sig_num int, to *ThreadState) {
+func signal_handler_trip(state *_signals_runtime_state, sig_num int, main bool) {
 	// orochi: errno is the thread state's, which a goroutine of the hub
 	// does not touch.
 	trip_signal(state, sig_num)
-	if to == nil || to.interp == nil || _Py_ThreadCanHandleSignals(to, to.interp) {
+	if main {
 		if !sighub.restart[sig_num] {
 			state.eintrs.Add(1)
 		}
@@ -989,6 +1042,41 @@ func sighub_setrestart(sig int, flag bool) {
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
 	sighub.restart[sig] = flag
+}
+
+// sighub_intr_begin gives intr_signal, the signal that interrupts the
+// system calls that block (intr_call), the handler that does nothing,
+// without SA_RESTART, until as many calls of sighub_intr_end. It reports
+// whether it could. The rest of the action is that of Go's handler of
+// SIGURG: SA_ONSTACK, as the runtime needs of every handler, and linux's
+// sa_restorer.
+func sighub_intr_begin() bool {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	if sighub.intrCount == 0 {
+		var act sigaction_t
+		var errno int
+		if sigaction(int(unix.SIGURG), nil, &act, &errno) < 0 {
+			return false
+		}
+		act.sa_handler = signal_intr_handler_addr
+		sigaction_restart(&act, false)
+		if sigaction(intr_signal, &act, &sighub.intrSaved, &errno) < 0 {
+			return false
+		}
+	}
+	sighub.intrCount++
+	return true
+}
+
+// sighub_intr_end ends what sighub_intr_begin began.
+func sighub_intr_end() {
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	if sighub.intrCount--; sighub.intrCount == 0 {
+		var errno int
+		sigaction(intr_signal, &sighub.intrSaved, nil, &errno)
+	}
 }
 
 /* --- the run's event ---------------------------------------------------- */
@@ -1148,102 +1236,25 @@ func pthread_kill(ts *ThreadState, thread_id uint64, sig int) int {
 	return 0
 }
 
-// pthread_sigmask is the C library's pthread_sigmask for the run of ts:
-// it returns 0 or an errno value. The pending signals that it unblocks
-// take their actions before it returns.
-func pthread_sigmask(ts *ThreadState, how int, set sigset_t, oset *sigset_t) int {
-	state := sighub_state(ts.interp)
-	if state == nil {
-		*oset = 0
-		if how != SIG_BLOCK && how != SIG_UNBLOCK && how != SIG_SETMASK {
-			return int(unix.EINVAL)
-		}
-		return 0
-	}
-	sighub.mu.Lock()
-	*oset = state.mask
-	var mask sigset_t
-	switch how {
-	case SIG_BLOCK:
-		mask = state.mask | set
-	case SIG_UNBLOCK:
-		mask = state.mask &^ set
-	case SIG_SETMASK:
-		mask = set
-	default:
-		sighub.mu.Unlock()
-		return int(unix.EINVAL)
-	}
-	// The kernel never blocks SIGKILL and SIGSTOP; glibc never blocks its
-	// own signals.
-	mask.del(int(unix.SIGKILL))
-	mask.del(int(unix.SIGSTOP))
-	for sig := 1; sig < Py_NSIG; sig++ {
-		if !sigaddset_valid(sig) {
-			mask.del(sig)
-		}
-	}
-	changed := state.mask ^ mask
-	state.mask = mask
-	var unblocked []int
-	var infos []siginfo_t
-	for sig := 1; sig < Py_NSIG; sig++ {
-		if !changed.has(sig) {
-			continue
-		}
-		if state.pending.has(sig) && !state.held(sig) {
-			state.pending.del(sig)
-			unblocked = append(unblocked, sig)
-			infos = append(infos, state.pendinfo[sig])
-		}
-		sighub_apply(sig)
-	}
-	sighub.mu.Unlock()
-	for i, sig := range unblocked {
-		sighub_deliver(sig, state, true, infos[i])
-	}
-	return 0
-}
-
-// sighub_child_mask returns the mask for the child of a fork that starts
-// another program for the run of ts.
-func sighub_child_mask(ts *ThreadState) exec_child_mask {
-	state := sighub_state(ts.interp)
-	sighub.mu.Lock()
-	defer sighub.mu.Unlock()
-	return exec_child_sigset(sighub_program_mask(state))
-}
-
 // sighub_program_mask returns the mask with which a program starts that the
-// run of state (nil for a run without signals) starts: the signals that the
-// run blocks. The run of the command has taken over the mask that the
-// process inherited (sighub_inherit); in a program that embeds orochi, the
-// signals that the calling thread blocks are blocked too. The caller holds
+// thread of ts starts: the signals that the thread blocks. The main thread
+// of the command has taken over the mask that the process inherited
+// (sighub_inherit); in a program that embeds orochi, the signals that the
+// system's thread of the caller blocks are blocked too. The caller holds
 // sighub.mu.
-func sighub_program_mask(state *_signals_runtime_state) sigset_t {
+func sighub_program_mask(ts *ThreadState) sigset_t {
 	var mask sigset_t
 	if !sighub.command {
 		mask = exec_thread_getmask()
 	}
-	if state != nil {
-		mask |= state.mask
+	if state := sighub_state(ts.interp); state != nil {
+		mask |= state.thread_mask(ts)
 	}
 	return mask
 }
 
-// sigpending is the C library's sigpending for the run of ts.
-func sigpending(ts *ThreadState) sigset_t {
-	state := sighub_state(ts.interp)
-	if state == nil {
-		return 0
-	}
-	sighub.mu.Lock()
-	defer sighub.mu.Unlock()
-	return state.pending
-}
-
 // sigtimedwait waits, with the GIL released, until a signal of set is
-// pending for the run of ts, takes it and returns its number with *si
+// pending for the thread of ts, takes it and returns its number with *si
 // filled: C's sigtimedwait, sigwaitinfo (timeout negative) and sigwait
 // (eintr false). It returns -1 with ts.errno set to EAGAIN at the end of
 // timeout, or to EINTR when the hub tripped a signal for the run first
@@ -1267,28 +1278,23 @@ func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Dur
 		}
 	}
 	n := state.trips.Load()
+	ident := PyThread_get_thread_ident(ts)
 	sighub.mu.Lock()
-	for sig := 1; sig < Py_NSIG; sig++ {
-		if set.has(sig) {
-			state.waitcount[sig]++
-			sighub_apply(sig)
-		}
-	}
+	state.threads.get(ident).waiting = set
+	sighub_apply_set(set)
 	defer func() {
 		sighub.mu.Lock()
-		for sig := 1; sig < Py_NSIG; sig++ {
-			if set.has(sig) {
-				state.waitcount[sig]--
-				sighub_apply(sig)
-			}
-		}
+		state.threads.get(ident).waiting = 0
+		state.threads.tidy(ident)
+		sighub_apply_set(set)
 		sighub.mu.Unlock()
+		// One that came at the end of the wait, and that the thread does
+		// not block.
+		sighub_unhold(ts, state)
 	}()
-	for {
-		if p := state.pending & set; p != 0 {
-			sig := p.first()
-			state.pending.del(sig)
-			*si = state.pendinfo[sig]
+	for first := true; ; first = false {
+		if sig, info := state.sigwait_take(ts, set, first); sig != 0 {
+			*si = info
 			sighub.mu.Unlock()
 			return sig
 		}
@@ -1338,7 +1344,7 @@ func sighub_kill(sig int, self bool, send func() error) error {
 	var n uint64
 	if self {
 		sighub.mu.Lock()
-		wait = sighub.chans[sig] != nil && !sighub.systemIgnored[sig]
+		wait = sighub_caught(sig)
 		sighub.mu.Unlock()
 	}
 	if self && !sighub_notifiable(sig) {
@@ -1373,27 +1379,91 @@ func sighub_kill(sig int, self bool, send func() error) error {
 	if err := send(); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(time.Second)
+	// The signal comes, however busy the machine is, unless another thread
+	// changes its action meanwhile.
+	sighub_wait(sig, n, 30*time.Second)
+	return nil
+}
+
+// sighub_caught reports whether the hub catches sig. The caller holds
+// sighub.mu.
+func sighub_caught(sig int) bool {
+	return sighub.chans[sig] != nil && !sighub.systemIgnored[sig]
+}
+
+// sighub_wait waits until the hub has received sig, which it had received n
+// times, for at most limit, or until it no longer catches sig.
+func sighub_wait(sig int, n uint64, limit time.Duration) {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
 	for {
 		sighub.mu.Lock()
-		if sighub.received[sig] != n {
+		if sighub.received[sig] != n || !sighub_caught(sig) {
 			sighub.mu.Unlock()
-			return nil
+			return
 		}
 		if sighub.receivedEvent == nil {
 			sighub.receivedEvent = make(chan struct{})
 		}
 		ch := sighub.receivedEvent
 		sighub.mu.Unlock()
-		d := time.Until(deadline)
-		if d <= 0 {
-			return nil
-		}
-		t := time.NewTimer(d)
 		select {
 		case <-ch:
-		case <-t.C:
+		case <-timer.C:
+			return
 		}
-		t.Stop()
 	}
+}
+
+// sighub_alarm is the timer of SIGALRM (setitimer with ITIMER_REAL, alarm)
+// as orochi set it last, when that was, and when the hub last received the
+// signal. sighub.mu guards it.
+type sighub_alarm struct {
+	timer itimerval
+	set   time.Time
+	had   time.Time
+}
+
+// late reports whether the timer has sent a signal that the hub has not
+// received yet, by left, what the timer had left in a call at the time now.
+func (a *sighub_alarm) late(now time.Time, left *itimerval) bool {
+	duration := func(tv timeval) time.Duration {
+		return time.Duration(tv.tv_sec)*time.Second + time.Duration(tv.tv_usec)*time.Microsecond
+	}
+	value, interval := duration(a.timer.it_value), duration(a.timer.it_interval)
+	// The latest time at which it sent one: the first, or one interval
+	// before the next.
+	sent := a.set.Add(value)
+	if value == 0 || now.Before(sent) || interval == 0 && duration(left.it_value) != 0 {
+		return false
+	}
+	if last := now.Add(duration(left.it_value) - interval); interval != 0 && last.After(sent) {
+		sent = last
+	}
+	return a.had.Before(sent)
+}
+
+// sighub_set_alarm makes the call set, which sets the timer of SIGALRM to
+// timer, stores what it had left in left and returns 0 when it did. In C a
+// signal that the timer sent before the call has run its handler when the
+// call returns, so that a program that stops the timer may give SIGALRM its
+// default action next. Go's runtime can take some milliseconds to hand the
+// hub the signal: when one is on its way, sighub_set_alarm waits for it.
+func sighub_set_alarm(ts *ThreadState, timer itimerval, left *itimerval, set func() int) int {
+	const sig = int(unix.SIGALRM)
+	now := time.Now()
+	if r := set(); r != 0 {
+		return r
+	}
+	sighub.mu.Lock()
+	wait := sighub_caught(sig) && sighub.alarm.late(now, left)
+	n := sighub.received[sig]
+	sighub.alarm.timer, sighub.alarm.set = timer, now
+	sighub.mu.Unlock()
+	if wait {
+		save := PyEval_SaveThread(ts)
+		sighub_wait(sig, n, 200*time.Millisecond)
+		PyEval_RestoreThread(save)
+	}
+	return 0
 }

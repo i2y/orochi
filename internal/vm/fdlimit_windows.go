@@ -7,3 +7,6 @@ func UseCFileLimit() {}
 // UseCFileDescriptors does nothing on windows, whose Go runtime keeps
 // handles, not descriptors (startup_fds_unix.go).
 func UseCFileDescriptors() {}
+
+// own_fd is false: orochi opens no descriptor for itself here.
+func own_fd(fd int) bool { return false }

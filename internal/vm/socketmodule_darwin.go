@@ -1063,9 +1063,10 @@ var sock_methods_platform []PyMethodDef
 // others are when the signal's action has SA_RESTART (sbwait sleeps with
 // PCATCH, which gives ERESTART then).
 const (
-	sock_send_dontwait   = false
-	sock_accept_rcvtimeo = false
-	sock_timeo_restarts  = true
+	sock_send_dontwait    = false
+	sock_accept_rcvtimeo  = false
+	sock_timeo_restarts   = true
+	sock_connect_restarts = false
 )
 
 // sock_room tells the room of the send buffer of a stream socket, for a

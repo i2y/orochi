@@ -50,18 +50,28 @@
 //   - A call that blocks until a descriptor is ready waits so first
 //     (fd_wait_intr), then makes the call: the reads and writes of
 //     _Py_read and _Py_write (fileutils.go: os.read, os.write, FileIO, so
-//     input()). It does not wait for a descriptor that is ready or in
-//     non-blocking mode, nor for a regular file of FileIO, which is always
-//     ready. The calls of the blocking sockets wait so too
-//     (socketmodule_eintr.go), and the sockets with a timeout poll with
-//     poll_intr (internal_select).
+//     input()), and the other calls of os. It does not wait for a
+//     descriptor that is ready or in non-blocking mode, nor for a regular
+//     file of FileIO, which is always ready. The calls of the blocking
+//     sockets wait too (socketmodule_eintr.go), and the sockets with a
+//     timeout poll with poll_intr (internal_select).
+//   - A call that may block in the kernel all the same is made by
+//     intr_call: the trip, and the cancellation of a Run, interrupt the
+//     system call itself, with a signal sent to its thread. That is the call
+//     after such a wait, as another process may have read what there was, a
+//     write of more than PIPE_BUF bytes, the open of a FIFO, the lock of a
+//     file and connect. So the interruption of every call is an eintr, which
+//     either a wait watches or intr_call acts on, whether a signal or the
+//     cancellation causes it; the exceptions are the few calls that no
+//     signal ends.
 //   - os.waitpid waits for a helper goroutine that waits for the change of
 //     state with waitid and WNOWAIT, and on the run's event
 //     (waitpid_intr in posixmodule.go).
-//   - The pipe's descriptors are not open for Python code (intr_owns_fd,
-//     runtime_fds.go), as CPython has none at their numbers. But os.dup2
-//     may put another file on them, and the program that embeds the
-//     interpreter may close them. As CPython keeps the fd of
+//   - The pipe's descriptors are not open for Python code (runtime_fds.go),
+//     as CPython has none at their numbers, and they make way when os.dup2
+//     takes one of them (intr_fd_yield). But the Go program that embeds the
+//     interpreter can close them, and their numbers may be another file's
+//     then. As CPython keeps the fd of
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
 //     of each end (st_dev and st_ino) and checks it before each use: the
 //     wait makes a new pipe when it changed, and signal_handler_trip does
@@ -78,8 +88,11 @@
 package vm
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -143,6 +156,17 @@ func eintr_start_restartable(ts *ThreadState) eintr {
 		e = eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m}
 	}
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
+	return e
+}
+
+// eintr_start_open is eintr_start_restartable for open, which waits for
+// the other end of a FIFO: darwin's fails with EINTR for a signal whose
+// action has SA_RESTART too, as a C program shows.
+func eintr_start_open(ts *ThreadState) eintr {
+	e := eintr_start_restartable(ts)
+	if !open_restarts {
+		e = e.every()
+	}
 	return e
 }
 
@@ -294,57 +318,15 @@ func (id fd_identity) is(fd int) bool {
 // there is none), the identity of each, and the count of trips (of a run),
 // or the stage (of a cancellation), when the read end was last drained,
 // which mu guards. A run's and a cancellation's are made when a wait first
-// needs them.
+// needs them. A thread that blocks in a system call rather than in a wait
+// has the call here instead.
 type intrPipe struct {
 	mu      sync.Mutex
 	fd      [2]int
 	id      [2]fd_identity
 	drained uint64
-}
-
-// intr_fds are the ends of the interrupt fds of the process, by their
-// numbers.
-var intr_fds struct {
-	mu sync.RWMutex
-	id map[int]fd_identity
-	n  atomic.Int32 // len(id)
-}
-
-// intr_fds_set enters the ends fd of an interrupt fd in intr_fds.
-func intr_fds_set(fd [2]int, id [2]fd_identity) {
-	intr_fds.mu.Lock()
-	defer intr_fds.mu.Unlock()
-	if intr_fds.id == nil {
-		intr_fds.id = map[int]fd_identity{}
-	}
-	for i := range fd {
-		intr_fds.id[fd[i]] = id[i]
-	}
-	intr_fds.n.Store(int32(len(intr_fds.id)))
-}
-
-// intr_fds_delete takes the ends fd out of intr_fds, but not those of
-// another interrupt fd that has their numbers now.
-func intr_fds_delete(fd [2]int, id [2]fd_identity) {
-	intr_fds.mu.Lock()
-	defer intr_fds.mu.Unlock()
-	for i := range fd {
-		if got, ok := intr_fds.id[fd[i]]; ok && got == id[i] {
-			delete(intr_fds.id, fd[i])
-		}
-	}
-	intr_fds.n.Store(int32(len(intr_fds.id)))
-}
-
-// intr_owns_fd reports whether fd is an end of an interrupt fd.
-func intr_owns_fd(fd int) bool {
-	if intr_fds.n.Load() == 0 {
-		return false
-	}
-	intr_fds.mu.RLock()
-	id, ok := intr_fds.id[fd]
-	intr_fds.mu.RUnlock()
-	return ok && id.is(fd)
+	// call is the system call that the next write interrupts (intr_call).
+	call intrCall
 }
 
 // intr_fd returns the read end of the run's interrupt fd for the wait of
@@ -368,6 +350,9 @@ func (e eintr) intr_fd() int {
 			return -1
 		}
 		for i := range fds {
+			fds[i] = own_fd_high(fds[i])
+		}
+		for i := range fds {
 			id, ok := fd_identity_of(fds[i])
 			if !ok {
 				unix.Close(fds[0])
@@ -377,7 +362,8 @@ func (e eintr) intr_fd() int {
 			p.id[i] = id
 		}
 		p.fd = fds
-		intr_fds_set(fds, p.id)
+		own_fds_add(own_fd_entry{fds[0], p.id[0], p})
+		own_fds_add(own_fd_entry{fds[1], p.id[1], p})
 	} else if p.drained != n {
 		intr_drain(p.fd[0])
 	}
@@ -417,10 +403,20 @@ func (state *_signals_runtime_state) intr_write() {
 	state.intr.write()
 }
 
-// write writes a byte to the interrupt fd p (see intr_write).
+// write writes a byte to the interrupt fd p (see intr_write), and
+// interrupts the system call of intr_call.
 func (p *intrPipe) write() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.call.active {
+		p.interrupt_call()
+	}
+	p.write_byte()
+}
+
+// write_byte writes a byte to the interrupt fd p, when its write end is
+// still the pipe's. The caller holds p.mu.
+func (p *intrPipe) write_byte() {
 	fd := p.fd[1]
 	if fd < 0 || !p.id[1].is(fd) {
 		return
@@ -446,13 +442,222 @@ func (p *intrPipe) close() {
 // CPython forgets the fd of /dev/urandom that the program closed. The
 // caller holds p.mu.
 func (p *intrPipe) forget() {
-	intr_fds_delete(p.fd, p.id)
 	for i, fd := range p.fd {
-		if fd >= 0 && p.id[i].is(fd) {
+		if fd < 0 {
+			continue
+		}
+		ours := p.id[i].is(fd)
+		own_fds_remove(fd, p)
+		if ours {
 			unix.Close(fd)
 		}
 	}
 	p.fd = [2]int{-1, -1}
+}
+
+// intr_fd_yield gives up the number fd when an end of an interrupt fd has
+// it, for os.dup2, which replaces what fd is, and reports whether it did.
+// The end moves to another number. With no number left, the interrupt fd
+// goes, and the next wait makes one when it can.
+func intr_fd_yield(fd int) bool {
+	p := own_fd_find(fd).pipe
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := range p.fd {
+		if p.fd[i] != fd {
+			continue
+		}
+		high, err := -1, error(unix.EBADF)
+		if p.id[i].is(fd) {
+			high, err = own_fd_dup(fd)
+		}
+		if err != nil {
+			p.forget()
+			return true
+		}
+		own_fds_add(own_fd_entry{high, p.id[i], p})
+		own_fds_remove(fd, p)
+		p.fd[i] = high
+		p.write_byte() // a wait that watches the old number goes on with the new one
+		return true
+	}
+	return false
+}
+
+/* --- the calls that block in the kernel --------------------------------- */
+
+// intrMode says what a system call of intr_call does when a signal
+// interrupts it.
+type intrMode int
+
+const (
+	// intr_again: nothing, so that it can be made again (open, flock).
+	intr_again intrMode = iota
+	// intr_partial: it returns what it did so far when it did something,
+	// the count of the bytes written, for a signal whose action has
+	// SA_RESTART too.
+	intr_partial
+	// intr_once: it goes on without the caller, which must not make it
+	// again (connect).
+	intr_once
+)
+
+// intr_call_mask is the mask of the thread of an intr_partial call: the
+// signals of sigfillset but intr_signal and those of a fault, which end the
+// process when they are blocked.
+var intr_call_mask = func() sigset_t {
+	mask := sigfillset_mask()
+	for _, sig := range []syscall.Signal{syscall.Signal(intr_signal), unix.SIGILL, unix.SIGTRAP,
+		unix.SIGABRT, unix.SIGFPE, unix.SIGBUS, unix.SIGSEGV, unix.SIGSYS} {
+		mask.del(int(sig))
+	}
+	return mask
+}()
+
+// intr_blocked reports whether the threads of the process block intr_signal,
+// as those of a program whose parent blocked every signal do: a call needs a
+// mask of its own then.
+var intr_blocked = sync.OnceValue(func() bool {
+	mask := exec_thread_getmask()
+	return mask.has(int(intr_signal))
+})
+
+// intrCall is a system call that a thread makes and that a trip interrupts
+// (intr_call): whether there is one, its number among those of the pipe, its
+// interruption and mode, the thread, and whether a goroutine interrupts it
+// already. returned says that the call has returned: the thread takes the
+// signals that it was sent, and gets no more.
+type intrCall struct {
+	active       bool
+	interrupting bool
+	returned     bool
+	number       uint64
+	mode         intrMode
+	thread       uintptr
+	e            eintr
+}
+
+// intr_call makes call, a system call that blocks in the kernel and that e
+// interrupts, for a call that no wait on a descriptor can precede (its
+// descriptor is ready, or it has none, and it blocks all the same). It
+// returns what call returns: -1 with ts.errno set to EINTR when a signal
+// interrupted it, or its partial result, as the call does in C (mode). A
+// zero eintr makes the call alone.
+//
+// Go's runtime installs its signal handlers with SA_RESTART and takes most
+// signals on another thread, so none interrupts the call. The trip, which
+// comes once the hub has the signal, sends the thread of the call a signal
+// that nothing else uses (intr_signal), whose handler does nothing and has
+// no SA_RESTART: the kernel then ends the call as it ends one that a signal
+// of the program interrupts. The signal may come just before the thread
+// enters the kernel, where it interrupts nothing, so it is sent again until
+// the call is over.
+//
+// A signal of Go's runtime (SIGURG, with which it preempts goroutines) can
+// end the call too: one that did nothing is made again. One with a partial
+// result would return less than the signals of the program let it, so the
+// thread blocks the other signals while it makes it.
+func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
+	if e.none() {
+		return call()
+	}
+	p, _ := e.pipe()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	thread := intr_thread_self()
+	for {
+		p.mu.Lock()
+		p.call = intrCall{active: true, number: p.call.number + 1, mode: mode, thread: thread, e: e}
+		p.mu.Unlock()
+		n := -1
+		switch {
+		case e.interrupted():
+			ts.errno = EINTR
+		case mode == intr_partial || intr_blocked():
+			var old exec_thread_sigset
+			exec_thread_setmask(intr_call_mask, &old)
+			n = call()
+			exec_thread_setmask_back(&old)
+		default:
+			n = call()
+		}
+		p.mu.Lock()
+		if p.call.interrupting {
+			p.call.returned = true
+			p.mu.Unlock()
+			exec_thread_getmask() // the thread takes its signals at the latest in a system call
+			p.mu.Lock()
+		}
+		p.call.active = false
+		p.call.e = eintr{}
+		p.mu.Unlock()
+		if n < 0 && ts.errno == EINTR && mode != intr_once && !e.interrupted() {
+			continue
+		}
+		return n
+	}
+}
+
+// fd_call_intr makes call, a system call that waits until fd is ready for
+// events and that e interrupts: it waits with fd_wait_intr, which costs no
+// signal, and then makes the call as intr_call does, since it waits all the
+// same when another reader of the pipe or the socket took what there was. It
+// returns what call returns, or -1 with ts.errno EINTR.
+func fd_call_intr(ts *ThreadState, e eintr, fd int, events int16, call func() int) int {
+	if fd_wait_intr(ts, e, fd, events) < 0 {
+		return -1
+	}
+	return intr_call(ts, e, intr_again, call)
+}
+
+// fd_write_intr is fd_call_intr for a call that writes size bytes to fd. A
+// write of more than PIPE_BUF bytes may block though fd is writable, when
+// the pipe or the socket has less room, so there is no wait before it. When
+// a signal interrupts it, it returns the count of the bytes written, if it
+// wrote some.
+func fd_write_intr(ts *ThreadState, e eintr, fd int, size int, call func() int) int {
+	if size > PIPE_BUF {
+		return intr_call(ts, e, intr_partial, call)
+	}
+	if size == 0 {
+		return call()
+	}
+	return fd_call_intr(ts, e, fd, unix.POLLOUT, call)
+}
+
+// interrupt_call starts to interrupt the call of p, if the trip that has
+// come is one that interrupts it. The caller holds p.mu.
+func (p *intrPipe) interrupt_call() {
+	c := &p.call
+	if c.interrupting || c.mode != intr_partial && !c.e.interrupted() {
+		return
+	}
+	c.interrupting = true
+	go p.interrupt_run(c.number)
+}
+
+// interrupt_run sends intr_signal to the thread of the call of p with the
+// given number until the call is over.
+func (p *intrPipe) interrupt_run(number uint64) {
+	if !sighub_intr_begin() {
+		return
+	}
+	defer sighub_intr_end() // the thread has taken its signals by then
+	for wait := 50 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
+		p.mu.Lock()
+		over := !p.call.active || p.call.number != number
+		if !over && !p.call.returned {
+			intr_thread_kill(p.call.thread, intr_signal)
+		}
+		p.mu.Unlock()
+		if over {
+			return
+		}
+		time.Sleep(wait)
+	}
 }
 
 /* --- the waits on file descriptors ------------------------------------- */
@@ -652,15 +857,13 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 // (eintr_start_restartable): it waits until fd is ready, or until a signal
 // interrupts the wait, when it fails with EINTR (-1, ts.errno set), as the
 // call fails in C. It returns 0 when the call may go on: fd is ready, the
-// call does not block (fd is in non-blocking mode: the call fails with
-// EAGAIN as it would), the call fails at once (fd is not open, or not for
-// what the call does: EBADF; or a socket that is not connected) or the wait
+// call does not block (fd_waits: it fails at once, as it would) or the wait
 // cannot watch fd (the call then blocks as it would, and no signal
-// interrupts it). A zero eintr does not wait. The wait first checks,
-// without waiting, whether fd is ready, and asks for the mode of fd
-// (F_GETFL) only when it is not.
+// interrupts it). A zero eintr does not wait. The
+// wait first checks, without waiting, whether fd is ready, and asks for
+// the mode of fd only when it is not.
 func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
-	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_may_block(fd, events) {
+	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_waits(fd, events) {
 		return 0
 	}
 	if fd_wait_ready(ts, e, fd, events, -1) < 0 {
@@ -681,29 +884,34 @@ func fd_ready_now(ts *ThreadState, fd int, events int16) bool {
 	return ready || !ok
 }
 
-// fd_blocks reports whether fd is in blocking mode (no O_NONBLOCK). One
-// that is not open is not: the call fails with EBADF. The wait would not
-// notice: darwin's select ignores the numbers above the table of the
-// process, so it never returns for them.
+// fd_blocks reports whether fd is open and in blocking mode (no O_NONBLOCK).
+// A call on a number that is not open fails at once, where the wait might not
+// end: darwin's select reports no error for a number above its descriptor
+// table.
 func fd_blocks(fd int) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
 	return err == nil && flags&unix.O_NONBLOCK == 0
 }
 
-// fd_may_block is fd_blocks for a read (events unix.POLLIN) or a write
-// (unix.POLLOUT), which fails with EBADF when fd is open for the other one
-// only: the write end of a pipe never gets readable, nor the read end
-// writable. A stream socket that is not connected fails with ENOTCONN.
-func fd_may_block(fd int, events int16) bool {
+// fd_waits reports whether a read (events is unix.POLLIN) or a write
+// (unix.POLLOUT) of fd, which is not ready for it, waits. It fails at once
+// when fd is in non-blocking mode (EAGAIN), when fd is not open or open for
+// the other direction only (EBADF: the write end of a pipe is never
+// readable), and when it is a stream socket that is not connected
+// (ENOTCONN).
+func fd_waits(fd int, events int16) bool {
+	return fd_blocks(fd) && fd_opens(fd, events) && !sock_send_fails_now(fd)
+}
+
+// fd_opens reports whether fd is open for reading (events is unix.POLLIN) or
+// writing (unix.POLLOUT).
+func fd_opens(fd int, events int16) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
-	if err != nil || flags&unix.O_NONBLOCK != 0 {
-		return false
-	}
 	other := unix.O_WRONLY
-	if events&unix.POLLOUT != 0 {
+	if events == unix.POLLOUT {
 		other = unix.O_RDONLY
 	}
-	return flags&unix.O_ACCMODE != other && !sock_send_fails_now(fd)
+	return err == nil && flags&unix.O_ACCMODE != other
 }
 
 // fd_wait_ready waits until fd is ready for events, at most timeout

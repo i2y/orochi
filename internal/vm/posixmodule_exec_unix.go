@@ -28,17 +28,17 @@
 //         Python ignores gets SIG_IGN; one that the process ignores and
 //         Python does not gets SIG_DFL; the others are caught (execve resets
 //         them) or SIG_DFL already.
-//       - the mask. orochi's masks are the run's (pthread_sigmask of
-//         signalmodule_unix.go): the calling thread gets the run's mask, so
+//       - the mask. The hub has the masks (signalmodule_mask.go): the OS
+//         thread that calls execve gets the one of the calling thread, so
 //         that the new program starts with what signal.pthread_sigmask
 //         reports, but for SIGURG, Go's preemption signal: on darwin,
 //         syscall.Exec waits for the preemption signals that Go has sent
 //         and its threads have not received, so a thread that blocks
 //         SIGURG could make it wait forever, and a run of orochi never keeps
-//         Go's SIGURG pending (signalmodule_unix.go). The signals that the
-//         run keeps pending (sigpending) and blocks are sent to the calling
-//         thread, which blocks them, so that the new program has them
-//         pending as CPython's does.
+//         Go's SIGURG pending (signalmodule_unix.go). The signals that are
+//         pending for the calling thread (sigpending) and that it blocks are
+//         sent to the OS thread, so that the new program has them pending as
+//         CPython's does.
 //       - the descriptors. Go opens its own with O_CLOEXEC, as orochi opens
 //         Python's non-inheritable ones (_Py_open, os.pipe): execve closes
 //         them; nothing is to be done.
@@ -361,7 +361,7 @@ func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
 	state := sighub_state(ts.interp)
 	maskSet := false
 	if state != nil {
-		mask := sighub_program_mask(state)
+		mask := sighub_program_mask(ts)
 		mask.del(int(unix.SIGURG))
 		if errno := exec_thread_setmask(mask, &oldmask); errno == 0 {
 			maskSet = true
@@ -384,11 +384,12 @@ func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
 	set(ign, SIG_IGN)
 	set(dfl, SIG_DFL)
 
-	// The signals that the run keeps pending and blocks stay pending in
-	// the new program.
+	// The signals that are pending for the thread and that it blocks stay
+	// pending in the new program.
 	if maskSet {
+		pending := state.thread_pending(ts) & state.thread_mask(ts)
 		for sig := 1; sig < Py_NSIG; sig++ {
-			if state.pending.has(sig) && state.mask.has(sig) && sig != int(unix.SIGURG) {
+			if pending.has(sig) && sig != int(unix.SIGURG) {
 				exec_thread_kill(sig)
 			}
 		}
@@ -449,6 +450,44 @@ func exec_signal_actions() (ign, dfl []int) {
 		}
 	}
 	return ign, dfl
+}
+
+// exec_child_signals is the signal state that a child gives itself after
+// fork for the program that it executes, all of it allocated in the
+// parent: the actions that Python sees, which the process does not have
+// (exec_signal_actions), and the mask (sighub_program_mask).
+type exec_child_signals struct {
+	ign, dfl []int
+	mask     exec_child_mask
+}
+
+// exec_child_signals_of returns the signal state of a child of the thread
+// of ts.
+func exec_child_signals_of(ts *ThreadState) exec_child_signals {
+	var signals exec_child_signals
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	signals.ign, signals.dfl = exec_signal_actions()
+	signals.mask = exec_child_sigset(sighub_program_mask(ts))
+	return signals
+}
+
+// apply gives the child after fork, whose handlers Go's runtime has
+// cleared, the actions and the mask. As child_exec, it must not allocate,
+// take a lock or schedule.
+//
+//go:norace
+//go:nosplit
+func (signals *exec_child_signals) apply() {
+	for _, sig := range signals.ign {
+		act := sigaction_t{sa_handler: uintptr(SIG_IGN)}
+		posixsubprocess_child_sigaction(sig, &act)
+	}
+	for _, sig := range signals.dfl {
+		act := sigaction_t{sa_handler: uintptr(SIG_DFL)}
+		posixsubprocess_child_sigaction(sig, &act)
+	}
+	exec_child_setmask(&signals.mask)
 }
 
 /* --- os.system ---------------------------------------------------------- */
@@ -523,7 +562,7 @@ func posix_system(ts *ThreadState, command string, environ []string) int {
 			p.ignore.add(sig)
 		}
 	}
-	p.mask = exec_child_sigset(sighub_program_mask(state))
+	p.mask = exec_child_sigset(sighub_program_mask(ts))
 	sighub.systems++
 	sighub_system_ignore(int(unix.SIGINT))
 	sighub_system_ignore(int(unix.SIGQUIT))

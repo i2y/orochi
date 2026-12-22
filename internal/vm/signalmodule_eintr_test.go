@@ -150,6 +150,27 @@ print(seen)
 `)
 }
 
+// TestSignalInterruptsSemLock checks the semaphores of multiprocessing, with
+// and without a timeout. A wait whose timeout ends returns False though
+// handlers ran.
+func TestSignalInterruptsSemLock(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import _multiprocessing
+s = _multiprocessing.SemLock(1, 0, 1, '/orochi-eintr-%d' % posix.getpid(), True)
+raising('semaphore', s.acquire)
+raising('semaphore timeout', s.acquire, True, 10)
+t = soon(s.release)
+counting('semaphore', s.acquire)
+t.join()
+t = soon(s.release)
+counting('semaphore timeout', s.acquire, True, 10)
+t.join()
+counting('semaphore timeout over', s.acquire, True, 0.3)
+print(seen, len(got) > 0)
+`)
+}
+
 // TestSignalInterruptsSelect checks the waits of the select module:
 // select.select, the poll objects, kqueue.control and epoll.poll, and so
 // the selectors and asyncio's loop. A wait whose timeout ends while the
@@ -229,8 +250,8 @@ with asyncio.Runner() as runner:
 // TestSignalInterruptFdClosed checks the interrupt fd of the run
 // (signalmodule_eintr.go): its descriptors are not open for the program,
 // which cannot find, read, write or close them. When os.dup2 puts files on
-// their numbers the wait makes a new pipe, and the signals write nothing to
-// the program's files.
+// their numbers they make way, the signals still end the waits, and they
+// write nothing to the program's files.
 func TestSignalInterruptFdClosed(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+`
@@ -259,7 +280,7 @@ before = fds()
 # The numbers that nothing has now. On Linux Go's runtime may have another
 # descriptor: it keeps the CPU limit of its cgroup open for reading.
 free = []
-for fd in range(3, 64):
+for fd in [*range(3, 64), *range(250, 270)]:
     try:
         os.fstat(fd)
     except OSError:
@@ -310,7 +331,9 @@ raising('select again', select.select, [r], [], [], 10)
 // process) or to the main thread (pthread_kill) does. One that another
 // thread raises (raise_signal) runs its C handler on that thread, and
 // _thread.interrupt_main sends no signal, so neither does: the wait goes
-// on until its time is up, and the handler runs after it.
+// on until its time is up, and the handler runs after it. The kernel gives
+// a signal from another process to any thread that does not block it, now
+// and then to the sending one, so that one blocks it.
 func TestSignalInterruptsBySender(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+`
@@ -320,12 +343,15 @@ r, w = os.pipe()
 def boom1(n, f):
     raise Alarm('usr1')
 signal.signal(signal.SIGUSR1, boom1)
+def outside():
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+    subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()])
 senders = [
     ('interrupt_main', lambda: _thread.interrupt_main(signal.SIGUSR1)),
     ('raise_signal', lambda: signal.raise_signal(signal.SIGUSR1)),
     ('kill', lambda: os.kill(os.getpid(), signal.SIGUSR1)),
     ('pthread_kill', lambda: signal.pthread_kill(main, signal.SIGUSR1)),
-    ('outside', lambda: subprocess.run(['/bin/sh', '-c', 'kill -USR1 %d' % os.getpid()])),
+    ('outside', outside),
 ]
 lock = _thread.allocate_lock()
 lock.acquire()
@@ -415,6 +441,124 @@ for interrupt in (None, True, False):
     t.join()
     empty()
     print(seen)
+`)
+}
+
+// TestSignalInterruptsKernelCalls checks the calls that block in the kernel
+// though no wait on a descriptor can tell it (intr_call): the writes that
+// are larger than the room of a pipe or socket, which a signal ends with the
+// count of the bytes written, whatever the SA_RESTART of its action; the
+// open of a FIFO, flock, connect, a receive with MSG_WAITALL and a send with
+// ancillary data.
+func TestSignalInterruptsKernelCalls(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", eintrPrelude+`
+import os, fcntl, socket, tempfile, shutil
+r, w = os.pipe()
+big = b'x' * (1 << 20)
+def drain(fd=r):
+    # The number of the bytes in the pipe.
+    n = 0
+    os.set_blocking(fd, False)
+    try:
+        while data := os.read(fd, 1 << 16):
+            n += len(data)
+    except BlockingIOError:
+        pass
+    os.set_blocking(fd, True)
+    return n
+f = open(w, 'wb', buffering=0, closefd=False)
+b = open(w, 'wb', closefd=False)
+t = open(w, 'w', encoding='ascii', closefd=False)
+for interrupt in (None, True, False):
+    print('siginterrupt', interrupt)
+    raising('os.write', os.write, w, big, interrupt=interrupt)
+    print(drain())
+    counting('os.write', os.write, w, big, interrupt=interrupt)
+    print(drain())
+    counting('FileIO.write', f.write, big, interrupt=interrupt)
+    print(drain())
+    raising('BufferedWriter.write', b.write, big, interrupt=interrupt)
+    print(drain())
+    raising('TextIOWrapper.write', t.write, big.decode(), interrupt=interrupt)
+    print(drain())
+# A write that fits, and one that goes on until it is done.
+print(os.write(w, big[:20000]), drain())
+def reader(n):
+    while n > 0:
+        n -= len(os.read(r, 1 << 16))
+rd = soon(reader, len(big))
+counting('BufferedWriter.write', b.write, big)
+b.flush()
+rd.join()
+print(drain())
+
+d = tempfile.mkdtemp()
+try:
+    path = os.path.join(d, 'fifo')
+    os.system('mkfifo ' + path)
+    raising('os.open', os.open, path, os.O_RDONLY)
+    raising('open', open, path, 'rb')
+    raising('open write', open, path, 'wb')
+    del seen[:]
+    # The writer keeps the FIFO open until the reader has opened it: an open
+    # that a signal interrupts as the writer comes is made again.
+    opened = threading.Event()
+    def other(flags):
+        fd = os.open(path, flags)
+        opened.wait()
+        os.close(fd)
+    def reads(open, *args):
+        open(path, *args)
+        opened.set()
+    for interrupt in (None, False):
+        opened.clear()
+        t2 = soon(other, os.O_WRONLY)
+        counting('os.open', reads, os.open, os.O_RDONLY, interrupt=interrupt)
+        t2.join()
+        opened.clear()
+        t2 = soon(other, os.O_WRONLY)
+        counting('open', reads, open, 'rb', interrupt=interrupt)
+        t2.join()
+    print(seen)
+
+    fd1 = os.open(os.path.join(d, 'lock'), os.O_CREAT | os.O_RDWR)
+    fd2 = os.open(os.path.join(d, 'lock'), os.O_RDWR)
+    fcntl.flock(fd1, fcntl.LOCK_EX)
+    raising('flock', fcntl.flock, fd2, fcntl.LOCK_EX)
+    del seen[:]
+    t2 = soon(fcntl.flock, fd1, fcntl.LOCK_UN)
+    counting('flock', fcntl.flock, fd2, fcntl.LOCK_EX)
+    t2.join()
+    print(seen)
+finally:
+    shutil.rmtree(d)
+
+one, two = socket.socketpair()
+raising('os.write socket', os.write, one.fileno(), big)
+print(0 < drain(two.fileno()) < len(big))
+rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, r.to_bytes(4, sys.byteorder))]
+raising('sendmsg', one.sendmsg, [big], rights)
+print(0 < drain(two.fileno()) < len(big))
+one.send(b'abc')
+raising('MSG_WAITALL', two.recv, 10, socket.MSG_WAITALL)
+
+if sys.platform == 'darwin':
+    # An address of the loopback network that no interface has.
+    addr = ('127.0.0.2', 9)
+else:
+    # A server whose queue is full answers no more connections.
+    server = socket.create_server(('127.0.0.1', 0), backlog=1)
+    addr = server.getsockname()
+    clients = []
+    for i in range(30):
+        c = socket.socket()
+        c.setblocking(False)
+        c.connect_ex(addr)
+        clients.append(c)
+    time.sleep(0.2)
+c = socket.socket()
+raising('connect', c.connect, addr)
 `)
 }
 
@@ -624,5 +768,40 @@ for interrupt in (None, True, False):
     p.kill()
     os.waitpid(p.pid, 0)
     print(seen)
+`)
+}
+
+// TestSignalWaitWrongEnd checks that a read of a descriptor that is only
+// open for writing, a write of one that is only open for reading, and both of
+// a number that is not open, however high, fail at once in the thread that
+// handles signals, which waits for the descriptor first.
+func TestSignalWaitWrongEnd(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import fcntl, os, pty
+signal.signal(signal.SIGUSR1, lambda *args: None)
+signal.alarm(20)
+r, w = os.pipe()
+show('read of the write end', os.read, w, 1)
+show('write to the read end', os.write, r, b'x')
+os.write(w, b'x' * 10)
+show('write to the read end', os.write, r, b'x')
+show('read of the write end', os.read, w, 1)
+master, slave = pty.openpty()
+if sys.platform == 'darwin':
+    name = fcntl.fcntl(slave, fcntl.F_GETPATH, bytes(1024)).rstrip(b'\0')
+else:
+    name = os.readlink('/proc/self/fd/%d' % slave)
+for flags in os.O_RDONLY, os.O_WRONLY:
+    fd = os.open(name, flags | os.O_NOCTTY)
+    show('terminal', os.write if flags == os.O_RDONLY else os.read, fd, b'x' if flags == os.O_RDONLY else 1)
+for fd in [*range(20, 64), 200, 1000, 5000]:
+    show('read of %d' % fd, os.read, fd, 1)
+    show('write to %d' % fd, os.write, fd, b'x')
+import socket
+s = socket.socketpair()[0]
+os.close(s.fileno())
+show('recv', s.recv, 1)
+s.detach()
 `)
 }
