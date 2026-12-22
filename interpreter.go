@@ -502,33 +502,40 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 // Every later Run returns the error too. Close then closes what the
 // interpreter has open, without running atexit functions or finalizers or
 // flushing files. The other interpreters and the rest of the program are
-// unaffected. The orochi command ends instead, with Go's report of the fault
-// and the status 2, where python ends with the signal SIGBUS.
+// unaffected. When the Go code of a Run, or of a host function that it calls,
+// panics by itself meanwhile, its panic goes on, as it does without the end
+// of the interpreter. The orochi command ends instead, with Go's report of the
+// fault and the status 2, where python ends with the signal SIGBUS.
 var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended: its code read or wrote memory of a mapped file that is no longer there")
 
 // guardRun calls fn, and then done, if it is not nil, to end the use of ts:
 // also when fn panics, but not when the interpreter has ended, by a fault
-// of fn or of another thread: guardRun then returns ErrInterpreterEnded.
+// of fn or of another thread: guardRun then returns ErrInterpreterEnded. A
+// panic of the host's own Go code goes on in both cases.
 func guardRun(ts *vm.ThreadState, fn func() error, done func()) (err error) {
 	old := vm.PyThreadState_EnterRun(ts)
 	defer vm.PyThreadState_LeaveRun(ts, old)
 	defer func() {
-		r := recover()
-		if !vm.PyThreadState_RunEnded(ts, r) && done != nil {
+		ended, r := vm.PyThreadState_RunEnded(ts, recover())
+		if !ended && done != nil {
 			// The interpreter can end in done too: another thread's fault.
 			func() {
 				defer func() {
-					if r2 := recover(); r2 != nil && !vm.PyThreadState_RunEnded(ts, r2) {
-						panic(r2)
+					var other any
+					if ended, other = vm.PyThreadState_RunEnded(ts, recover()); other != nil {
+						panic(other)
 					}
 				}()
-				done()
+				if r == nil || vm.PyThreadState_HostPanicked(ts) {
+					done()
+				}
 			}()
 		}
-		if vm.PyThreadState_RunEnded(ts, nil) {
-			err = ErrInterpreterEnded
-		} else if r != nil {
+		if r != nil {
 			panic(r)
+		}
+		if ended {
+			err = ErrInterpreterEnded
 		}
 	}()
 	return fn()

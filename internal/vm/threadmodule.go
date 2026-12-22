@@ -342,12 +342,11 @@ func thread_run(boot_raw any) {
 		defer func() {
 			// Also when the thread is at its end: it can have held the GIL
 			// when the run ended (sqliteReleaseEnded).
-			r := recover()
-			if !PyThreadState_RunEnded(tstate, r) {
-				if r != nil {
-					panic(r)
-				}
-			} else if !returned {
+			ended, r := PyThreadState_RunEnded(tstate, recover())
+			if r != nil {
+				panic(r)
+			}
+			if ended && !returned {
 				thread_run_exit(interp, handle)
 			}
 		}()
@@ -371,6 +370,7 @@ func thread_run(boot_raw any) {
 		defer func() {
 			if r := recover(); r != nil {
 				if !run_is_fault(tstate, r) {
+					tstate.thread.hostPanic = run_host_panicked()
 					_Py_CrashHook(tstate.interp.config.runtime, tstate, r)
 				}
 				panic(r)

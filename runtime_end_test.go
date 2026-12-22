@@ -330,6 +330,44 @@ func TestMappedFileCutHostPanic(t *testing.T) {
 	}
 }
 
+// TestMappedFileCutHostPanicMeanwhile checks the panics of host functions that
+// come while the interpreter ends, or through a call of SQLite.
+func TestMappedFileCutHostPanicMeanwhile(t *testing.T) {
+	var it *testInterpreter
+	module := NewModule("host", Members{
+		"wait": Func("wait", func(th *Thread, args Args) (Object, error) {
+			th.Detach(func() {
+				for !vm.PyInterpreterState_HasEnded(it.vmInterp) {
+					time.Sleep(time.Millisecond)
+				}
+				panic("mine")
+			})
+			return None, nil
+		}),
+		"panic": Func("panic", func(*Thread, Args) (Object, error) { panic("mine") }),
+	})
+	run := func(code string) (r any, err error) {
+		defer func() { r = recover() }()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return nil, it.Exec(ctx, code)
+	}
+	it = startFaultInterpreter(t, func(o *Options) { o.Modules = []*Module{module} })
+	if r, err := run("import host; threading.Thread(target=lambda: (time.sleep(0.05), cut()[0])).start(); host.wait()"); r != "mine" {
+		t.Errorf("the panic of the host became %v, error %v", r, err)
+	}
+	checkEnded(t, it, it.Exec(context.Background(), "pass"))
+
+	it = startFaultInterpreter(t, func(o *Options) { o.Modules = []*Module{module} })
+	if r, err := run("import host, sqlite3; c = sqlite3.connect(':memory:'); c.create_function('f', 0, host.panic); c.execute('select f()')"); r != "mine" {
+		t.Errorf("the panic of the host through SQLite became %v, error %v", r, err)
+	}
+	if err := it.Exec(context.Background(), "x = 1"); err != nil {
+		t.Errorf("after the panic: %v", err)
+	}
+	closeSoon(t, it)
+}
+
 // TestMappedFileCutClose checks what Close gives back: descriptors, locks of
 // SQLite, goroutines and the memory of the interpreter. It runs no Python
 // code.

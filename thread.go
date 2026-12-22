@@ -46,13 +46,11 @@ func (t *Thread) check() {
 		panic("orochi: Thread used after its interpreter was closed")
 	}
 	if !vm.PyThreadState_IsAttached(t.ts) {
-		if !t.detached.Load() {
-			// The host recovered the panic that ended the interpreter.
-			vm.PyThreadState_ExitEnded(t.ts)
-		}
 		if t.detached.Load() {
 			panic("orochi: Thread used inside the function of Thread.Detach, which runs without the GIL; use it after Detach returns")
 		}
+		// The host can have recovered the panic that ended the interpreter.
+		vm.PyThreadState_ExitEnded(t.ts)
 		panic("orochi: Thread used while it does not hold the GIL (for example, inside the function of Thread.Detach)")
 	}
 }
@@ -154,12 +152,14 @@ func (t *Thread) Detach(fn func()) {
 	}
 	ts := t.ts
 	t.detached.Store(true)
-	vm.PyEval_SaveThread(ts)
+	vm.PyThreadState_HostRelease(ts)
+	returned := false
 	defer func() {
-		vm.PyEval_RestoreThread(ts)
 		t.detached.Store(false)
+		vm.PyThreadState_HostAcquire(ts, !returned)
 	}()
 	fn()
+	returned = true
 }
 
 func (t *Thread) wrap(v vm.Value) Object {

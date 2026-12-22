@@ -53,8 +53,10 @@ package vm
 
 import (
 	"errors"
+	"reflect"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -90,6 +92,16 @@ type runThread struct {
 	// panicOnFault is the setting of debug.SetPanicOnFault that the host
 	// gave the goroutine of a Run.
 	panicOnFault bool
+	// released is set while the host has released the GIL of the thread
+	// (PyThreadState_HostRelease).
+	released bool
+	// unwinding is set while the thread takes the GIL back for a panic of
+	// the host's (PyThreadState_HostAcquire): the end of the run must not
+	// take its place, neither with a runExit nor with runtime.Goexit.
+	unwinding bool
+	// hostPanic is set when the thread ends with a panic of the host's Go
+	// code (run_host_panicked), before the panic is raised again.
+	hostPanic bool
 	// gone is set while no goroutine runs the thread: the Run is over, or
 	// the thread has ended.
 	gone atomic.Bool
@@ -210,23 +222,59 @@ func PyThreadState_EnterRun(ts *ThreadState) (panicOnFault bool) {
 // PyThreadState_RunEnded is called by the deferred function of a Run with
 // the value r that it recovered: it reports whether the run of ts has
 // ended, by the fault that r is or before. The Run is then over: ts
-// holds no GIL, and the host must not use it again.
-func PyThreadState_RunEnded(ts *ThreadState, r any) bool {
+// holds no GIL, and the host must not use it again. other is r when it is
+// another panic, which the caller lets go on: one of the host's, or, if the run
+// has not ended, a mistake of orochi's. In a run that has ended such a mistake
+// can come from the state that the end left, so it is part of the end.
+func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 	rt := ts.interp.runtime
 	if r != nil {
 		if _, exit := r.(runExit); !exit {
-			if !run_is_fault(ts, r) {
+			if run_is_fault(ts, r) {
+				run_end(rt)
+			} else {
 				run_fatal(ts, r)
-				return false
+				other = r
 			}
-			run_end(rt)
 		}
 	}
 	if !rt.end.ended.Load() {
-		return false
+		return false, other
+	}
+	if other != nil && !ts.thread.hostPanic && !run_host_panicked() {
+		other = nil
 	}
 	run_thread_gone(ts)
-	return true
+	return true, other
+}
+
+// run_host_panicked reports whether the panic that the caller, or its caller,
+// has recovered began in Go code of the host: the innermost function of
+// orochi on its stack is then one of the package that the host uses, which
+// called that code, and not one of an internal package.
+func run_host_panicked() bool {
+	module := strings.TrimSuffix(reflect.TypeFor[runExit]().PkgPath(), "/internal/vm")
+	var pcs [64]uintptr
+	panicked := false
+	for skip := 1; ; skip += len(pcs) {
+		n := runtime.Callers(skip, pcs[:])
+		if n == 0 {
+			return true
+		}
+		for frames, more := runtime.CallersFrames(pcs[:n]), true; more; {
+			var frame runtime.Frame
+			frame, more = frames.Next()
+			if !panicked {
+				panicked = frame.Function == "runtime.gopanic"
+			} else if name, ok := strings.CutPrefix(frame.Function, module); ok {
+				if strings.HasPrefix(name, "/internal/") {
+					return false
+				} else if strings.HasPrefix(name, ".") {
+					return true
+				}
+			}
+		}
+	}
 }
 
 // PyThreadState_LeaveRun ends the use of ts by a Run, and gives the
@@ -246,7 +294,7 @@ func run_thread(ts *ThreadState, f func()) {
 		defer func() {
 			// Also when f returned: it can have held the GIL when the run
 			// ended (sqliteReleaseEnded).
-			if r := recover(); !PyThreadState_RunEnded(ts, r) && r != nil {
+			if _, r := PyThreadState_RunEnded(ts, recover()); r != nil {
 				panic(r)
 			}
 		}()
@@ -333,6 +381,50 @@ func PyThreadState_ExitEnded(ts *ThreadState) {
 	if run_has_ended(ts) {
 		_PyThreadState_HangThread(ts)
 	}
+}
+
+// PyThreadState_HostPanicked reports, after a panic of the host's Go code,
+// whether ts has the GIL, so that it can end as after any Run. The panic can
+// have come through a call that had released the GIL, as one of SQLite that
+// calls a host function, or from a subinterpreter: ts then stays as it is, and
+// the thread holds no GIL.
+func PyThreadState_HostPanicked(ts *ThreadState) bool {
+	if _PyThreadState_IsAttached(ts) {
+		return true
+	}
+	if t := ts.thread.attached; t != nil {
+		_PyThreadState_Detach(t)
+	}
+	run_abandon_cancel(ts)
+	return false
+}
+
+// PyThreadState_HostRelease is PyEval_SaveThread for the host.
+func PyThreadState_HostRelease(ts *ThreadState) {
+	PyEval_SaveThread(ts)
+	ts.thread.released = true
+}
+
+// PyThreadState_HostAcquire is PyEval_RestoreThread after
+// PyThreadState_HostRelease. unwinding is set in a deferred call that a panic
+// of the host's Go code, or runtime.Goexit, runs. If the run has ended,
+// PyThreadState_HostAcquire then returns without the GIL, and the panic goes
+// on.
+func PyThreadState_HostAcquire(ts *ThreadState, unwinding bool) {
+	thread := ts.thread
+	thread.released = false
+	if unwinding {
+		thread.unwinding = true
+		defer func() {
+			thread.unwinding = false
+			if r := recover(); r != nil {
+				if _, exit := r.(runExit); !exit {
+					panic(r)
+				}
+			}
+		}()
+	}
+	PyEval_RestoreThread(ts)
 }
 
 // restore_or is PyEval_RestoreThread for a thread that has something that
