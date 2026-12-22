@@ -772,7 +772,9 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   stream of the start-up, as in CPython. So a finalizer can use the modules that are loaded and
   cannot import another. The order is oldest first, then the io objects, newest first, but a file
   object always before the ones it holds: a BZ2File before the file that it compresses into,
-  whichever is older. What is left once the interpreter is cleared (the standard streams, objects
+  whichever is older. Of two file objects over one raw stream or descriptor the one with data goes
+  first, here and in the queue of a collection (`internal/vm/finalize_writers.go`): the other one
+  closes the stream. What is left once the interpreter is cleared (the standard streams, objects
   that finalizers made) is finalized after it. A file that was written and never closed is flushed,
   and with `-X dev` or `-W` it warns `unclosed file` (as `<sys>:0:` at exit). What a frame of a
   daemon thread still holds is not finalized, as in CPython, where such a thread never ends, except

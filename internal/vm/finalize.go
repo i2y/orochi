@@ -164,6 +164,9 @@ type finEntry struct {
 type finQueued struct {
 	o   *Object
 	seq uint64
+	// late is set when o closes a stream for which an object before it in the
+	// queue holds data (finalize_writers.go).
+	late bool
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
@@ -680,6 +683,11 @@ func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	return fs.runQueue(ts, yield)
 }
 
+// sortBySeq puts the oldest object first.
+func sortBySeq(list []finQueued) {
+	slices.SortStableFunc(list, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
+}
+
 // runQueue calls the finalizers of the queue, one after the other, until
 // none is left, or with yield until a handler is to run (runFinalizerQueue) or
 // ts has waited for a collection. A thread that needs one done meanwhile takes
@@ -692,9 +700,16 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		}
 		fs.mu.Lock()
 		if len(fs.batch) == 0 {
-			// The oldest object first.
-			fs.batch, fs.queue = fs.queue, nil
-			slices.SortStableFunc(fs.batch, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
+			queue := fs.queue
+			fs.queue = nil
+			fs.mu.Unlock()
+			sortQueued(ts, queue)
+			fs.mu.Lock()
+			if len(fs.batch) == 0 {
+				fs.batch = queue
+			} else { // of a thread that ran meanwhile
+				fs.batch = append(fs.batch, queue...)
+			}
 		}
 		if len(fs.batch) == 0 {
 			fs.batch = nil
@@ -734,11 +749,12 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 // runQueueWhere is runQueue for the objects for which may reports true.
 func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) bool) int {
 	var found []finQueued
+	waits := fs.waitsForWriter(ts, may)
 	fs.mu.Lock()
 	for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
 		left := (*list)[:0]
 		for _, q := range *list {
-			if may(&q) {
+			if may(&q) && !q.late && !waits[q.o] {
 				found = append(found, q)
 			} else {
 				left = append(left, q)
@@ -749,7 +765,7 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 	}
 	fs.nqueued.Add(-int32(len(found)))
 	fs.mu.Unlock()
-	slices.SortStableFunc(found, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
+	sortQueued(ts, found)
 	for i, q := range found {
 		found[i] = finQueued{}
 		q.run(ts)
