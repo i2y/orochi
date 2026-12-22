@@ -249,7 +249,7 @@ func TestInferredParams(t *testing.T) {
 		{"what-follows-from-a-guess-that-does-not-help", "class V:\n    def __init__(self, x):\n        self.x = x\ndef scale(v, k):\n    return V(v.x * k)\ndef f(t):\n    import os\n    return t\ndef g(v, t):\n    return scale(v, f(t))\ng(scale(V(1.5), 0.5), 2.5)\n",
 			"V.__init__(self: __main__:V, x: float) -> None; scale(v: __main__:V, k: float) -> __main__:V; f; g"},
 		// scale gets ints and floats, so that what it passes to V can be both.
-		{"ints-and-floats-through-another-function", "class V:\n    def __init__(self, x):\n        self.x = x\n    def scale(self, k):\n        return V(-(k * self.x))\ndef f():\n    return V(1).scale(0.5).scale(2)\nf()\n",
+		{"ints-and-floats-through-another-function", "class V:\n    def __init__(self, x):\n        self.x = x\n    def scale(self, k):\n        return V(-(k * self.x))\ndef f():\n    return V(1).scale(2).scale(0.5)\nf()\n",
 			"V.__init__(self: __main__:V, x: object) -> None; V.scale(self: __main__:V, k: object) -> __main__:V; f() -> __main__:V"},
 		// What a container holds follows from the stores of all the code that
 		// finds it in one place.
