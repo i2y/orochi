@@ -697,14 +697,15 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   CPython's module teardown finalizes the objects it drops. A registry of weak pointers holds
   them. The objects made while the modules are alive are finalized in `finalize_modules`, after
   `sys.path`, `sys.meta_path`, `sys.argv` and the like were set to None and `sys.stdout` to the
-  stream of the start-up, as in CPython, so a finalizer cannot import a module that is not loaded,
-  and before the modules are destroyed, so it can use those that are (oldest first, then the io objects, newest first, but a file object always before
-  the ones it holds: a BZ2File before the file that it compresses into, whichever is older), and
-  what is left once the interpreter is cleared (the standard streams, objects that finalizers
-  made) after it. A file that was written and never closed is flushed, and with `-X dev` or `-W`
-  it warns `unclosed file` (as `<sys>:0:` at exit). What a frame of a daemon thread still holds
-  is not finalized, as in CPython, where such a thread never ends, except that a file that the
-  thread holds and is not using is flushed (`internal/vm/finalize_order.go`).
+  stream of the start-up, as in CPython. So a finalizer can use the modules that are loaded and
+  cannot import another. The order is oldest first, then the io objects, newest first, but a file
+  object always before the ones it holds: a BZ2File before the file that it compresses into,
+  whichever is older. What is left once the interpreter is cleared (the standard streams, objects
+  that finalizers made) is finalized after it. A file that was written and never closed is flushed,
+  and with `-X dev` or `-W` it warns `unclosed file` (as `<sys>:0:` at exit). What a frame of a
+  daemon thread still holds is not finalized, as in CPython, where such a thread never ends, except
+  that a file that the thread holds and is not using is flushed
+  (`internal/vm/finalize_order.go`).
   This is what finalizes an object in a reference cycle. The collections of the finalization
   (the two of `finalize_modules`, the one of `finalize_interp_clear`, and the rounds that follow
   finalizers) run Go's collector only while it can change what the program sees: while it can
@@ -744,33 +745,58 @@ is freed as usual, cycles included. The cleanup queues the release on the same q
 it runs with the GIL after the finalizers of its batch; a sqlite3 Connection has
 `tp_finalize` and is registered.
 What the program dropped and still looks for (`internal/vm/dropped.go`): after
-`open(path, 'w').write(text)` the text is in the buffer of a file object that nothing refers to,
-and a program that reads the file next would find it empty without an error, where CPython has
-closed the file. So the calls that can see the difference collect first, when there is an object
-that may be dropped and holds data. The interpreter keeps the file objects that are open for
-writing by device and inode. Opening a file, reading, `stat`, `truncate`, `utime` and `mmap` look
-the file up there; starting a process, sending a signal, `os._exit` and `exec` look at all of
-them; reading a `BytesIO` and closing a file look for an object of a class with a finalizer that
-has it as an attribute (a `GzipFile`, a `ZipFile`); opening a file or a database looks for a shelf
-or a `dbm.dumb` database with changes. An object may be dropped when Go has cleared the weak
-pointer to it, or when it holds data and is no variable of the running functions nor a global of
-their modules. The collections that find nothing are limited to 20 ms and a fiftieth of the run
-time after that, so a program that keeps asking for the size of a file while it writes it does not
-slow down; it can then miss a dropped file object, as it did before. In a program that closes its
-files the cost is a map entry for each file opened for writing and, for the other calls, a look at
-an empty map. A call that finds no file descriptor left (`EMFILE`, `ENFILE`) and an `flock` that
-would wait collect too, and try once more. Not covered: a process that runs already and waits for the file, a program that is
-killed, a `ZipFile` whose `open(name, 'w')` was dropped before the `ZipFile` is closed (a
-`ValueError`), and the end of a pipe or socket that another process waits for.
+`open(path, 'w').write(text)` the text is in the buffer of a file object that nothing refers to.
+CPython has closed the file by then. Here a program that reads the file next would find it empty,
+without an error. So the calls that can see the difference first look for an object that may be
+dropped and holds data, and collect garbage when there is one:
+- Opening a file, reading, writing, `stat`, `truncate`, `utime` and `mmap` look for the file
+  objects that write the same file. The interpreter keeps those by device and inode.
+- Starting a process, sending a signal, `os._exit` and `exec` look at all of them.
+- The methods of a `BytesIO` and of a buffered file look for an object of a class with a finalizer
+  that has the file as an attribute (a `GzipFile`, a `ZipFile`).
+- Opening a file or a database looks for a shelf or a `dbm.dumb` database with changes.
+- A call that finds no file descriptor left (`EMFILE`, `ENFILE`) and an `flock` that would wait
+  collect too, and try once more.
+
+An object may be dropped when Go has cleared the weak pointer to it, or when it holds data and is no
+variable of the running functions nor a global of their modules. When another thread runs the
+finalizer of such an object, the call waits for it, half a second at most.
+
+What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then
+a fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and
+a fifth. What a file object of C holds needs no collection. Such calls get 20 ms and a hundredth,
+whatever they find. When that is used up, or when more than 64 MiB of the Go heap are alive, orochi
+writes the buffer to the file, whether the object is dropped or not (`fileWriter.flush`). A program
+can then see data of a live file object earlier than in CPython. For the other objects a call can
+miss one when the budget is used up. In a program that closes its files the cost is a map entry for
+each file opened for writing and a look at an empty map for the other calls.
+
+The finalizers that such a call runs are those of any object that Go has found, so they may be
+Python code. They do not run inside another finalizer, with the lock of a buffered file, or before
+the handler of a signal that has arrived. There only those of sockets and of file objects of C run,
+and the others wait for the next safe point.
+
+While all threads wait, Go does not collect, and the peer of a dropped socket or pipe would wait for
+its end for ever. So 50 ms after a program made a socket, a file object that writes or a cursor with
+a lock, and 50 ms after a thread ran while one of them was open, a goroutine looks whether all
+threads wait (`internal/vm/dropped_idle.go`). If so, it collects once, without the GIL, and closes
+what Go has found. The interpreters of a process share a budget for this, 20 ms and then a hundredth
+of the time. It runs no Python code. A program that closes what it opens has no such collections,
+and none run while nothing happens in the program.
+
+Not covered: a program that is killed, a `ZipFile` that is closed after the handle of its
+`open(name, 'w')` was dropped (a `ValueError`), and what only a finalizer in Python code closes
+while all threads wait.
+
 The same for `_sqlite3` (`internal/vm/sqlite3dropped.go`): a cursor that the program dropped with
-rows left has a statement that is not done, which keeps a lock and, in WAL mode, an old snapshot,
-and a dropped Blob keeps what it wrote uncommitted. The module keeps weak pointers to the cursors
-that once had rows left and to the Blobs. When a statement fails for a lock while one of them may
-be dropped, orochi collects and runs it again; the first try does not wait for the connection's
-timeout. Before a statement that starts a read it compares the header of the wal-index with that of
-the connection's snapshot, and collects when a dropped cursor keeps an old one. Closing a connection
-finalizes the statements of all its cursors, so SQLite closes the database at once. A process that
-runs already and meets the lock of a dropped cursor is not covered.
+rows left has a statement that is not done. It keeps a lock and, in WAL mode, an old snapshot. A
+dropped Blob keeps what it wrote uncommitted. The module keeps weak pointers to the cursors with rows
+left and to the Blobs. When a statement fails for a lock while one of them may be dropped, orochi
+collects and runs it again. The first try does not wait for the connection's timeout. Before a
+statement that starts a read, it compares the header of the wal-index with that of the connection's
+snapshot, and collects when a dropped cursor keeps an old one. Closing a connection finalizes the
+statements of all its cursors, so SQLite closes the database at once. A transaction that begins while
+the connection has a dropped cursor keeps the read lock of that cursor until it ends.
 How this differs from CPython:
 - An object with a finalizer that is part of a reference cycle (a `__del__` instance that
   refers to itself, a generator whose frame refers to an object that refers to the generator, a
