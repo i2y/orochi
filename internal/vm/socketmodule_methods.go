@@ -1973,6 +1973,9 @@ func sock_shutdown(ts *ThreadState, self, arg Value) Value {
 	if how == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
+	if sandboxDeniesValue(ts, how, unix.SHUT_RD, unix.SHUT_WR, unix.SHUT_RDWR) { // orochi: sandbox.go
+		return NULL
+	}
 	_save := PyEval_SaveThread(ts)
 	res = libc_shutdown(ts, get_sock_fd(s), how)
 	PyEval_RestoreThread(_save)

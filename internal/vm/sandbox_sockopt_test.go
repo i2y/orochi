@@ -245,24 +245,24 @@ func TestSandboxSocketKind(t *testing.T) {
 // TestSandboxMessages checks the flags and the ancillary data of messages.
 func TestSandboxMessages(t *testing.T) {
 	for _, flags := range []int{0, unix.MSG_OOB, unix.MSG_DONTWAIT, unix.MSG_NOSIGNAL | unix.MSG_DONTROUTE} {
-		if err := sandbox_send_check(flags); err != nil {
-			t.Errorf("send with the flags %#x: %v", flags, err)
+		if flags&^sandbox_send_flags != 0 {
+			t.Errorf("send with the flags %#x is refused", flags)
 		}
 	}
 	for _, flags := range []int{0, unix.MSG_PEEK, unix.MSG_WAITALL, unix.MSG_DONTWAIT | unix.MSG_OOB} {
-		if err := sandbox_recv_check(flags); err != nil {
-			t.Errorf("recv with the flags %#x: %v", flags, err)
+		if flags&^sandbox_recv_flags != 0 {
+			t.Errorf("recv with the flags %#x is refused", flags)
 		}
 	}
 	const zerocopy = 0x4000000 // Linux's MSG_ZEROCOPY
 	for _, flags := range []int{zerocopy, zerocopy | unix.MSG_DONTWAIT, 1 << 30, -1, unix.MSG_PEEK} {
-		if err := sandbox_send_check(flags); err != errSandboxForbidden {
-			t.Errorf("send with the flags %#x: %v", flags, err)
+		if flags&^sandbox_send_flags == 0 {
+			t.Errorf("send with the flags %#x is allowed", flags)
 		}
 	}
 	for _, flags := range []int{zerocopy, 1 << 29, -1, unix.MSG_DONTROUTE} {
-		if err := sandbox_recv_check(flags); err != errSandboxForbidden {
-			t.Errorf("recv with the flags %#x: %v", flags, err)
+		if flags&^sandbox_recv_flags == 0 {
+			t.Errorf("recv with the flags %#x is allowed", flags)
 		}
 	}
 	for _, c := range []struct {

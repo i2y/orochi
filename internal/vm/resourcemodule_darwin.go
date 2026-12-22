@@ -42,3 +42,6 @@ func resource_all_ins_constants() []resource_constant {
 func resource_platform_methods() []PyMethodDef {
 	return nil
 }
+
+// sandbox_rusage_who are the arguments of getrusage(2) that a sandbox allows.
+var sandbox_rusage_who = []int{unix.RUSAGE_SELF, unix.RUSAGE_CHILDREN}

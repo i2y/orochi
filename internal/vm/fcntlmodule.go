@@ -408,6 +408,9 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
+	if sandboxDeniesValue(ts, code&^LOCK_NB, LOCK_SH, LOCK_EX, LOCK_UN) { // orochi: sandbox.go
+		return NULL
+	}
 
 	if HAVE_FLOCK {
 		if flockDropped(ts, fd, code) { // orochi: dropped_files.go
@@ -493,6 +496,9 @@ func fcntl_lockf_impl(ts *ThreadState, module Value, fd int, code int, lenobj Va
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
+	if sandboxDeniesValue(ts, whence, unix.SEEK_SET, unix.SEEK_CUR, unix.SEEK_END) { // orochi: sandbox.go
+		return NULL
+	}
 
 	{
 		var l flock_t

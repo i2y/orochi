@@ -24,8 +24,6 @@ func TestSandboxCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(sb.Release)
-	var recorded []uint64
-	sb.record = func(command uint64) { recorded = append(recorded, command) }
 	out := &lockedBuffer{}
 	ts := newSubinterpRunWith(t, strings.NewReader(""), out, out.String, func(config *PyConfig) { config.Sandbox = sb })
 	host, err := os.Open(os.Args[0])
@@ -45,6 +43,8 @@ def call(which, command, arg):
 `, filepath.Join(rw, "f"), host.Fd())); e != "" {
 		t.Fatal(e)
 	}
+	var recorded []uint64
+	sb.record = func(command uint64) { recorded = append(recorded, command) }
 	const refused, passed, badFd = "('PermissionError', 1)", "('OSError', 22)", "('OSError', 9)"
 	call := func(which string, command uint64, arg, want string) {
 		t.Helper()

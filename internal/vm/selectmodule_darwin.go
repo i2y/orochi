@@ -1405,8 +1405,8 @@ const (
 // descriptor (read, write, vnode, except) take one of the code's, and the
 // filters whose identifier is not a descriptor of the process are those
 // of a timer, of a user event and of a signal; the others (a process, a
-// Mach port, the file systems, the memory) are refused. It returns the
-// function that ends the holds.
+// Mach port, the file systems, the memory) and unknown flags are refused
+// (sandbox_kevent_check). It returns the function that ends the holds.
 func sandbox_kevent_hold(sb *Sandbox, kq int, chl []struct_kevent) (func(), error) {
 	var held []int
 	release := func() {
@@ -1425,17 +1425,57 @@ func sandbox_kevent_hold(sb *Sandbox, kq int, chl []struct_kevent) (func(), erro
 		return release, errSandboxBadFd
 	}
 	for i := range chl {
+		if err := sandbox_kevent_check(&chl[i]); err != nil {
+			release()
+			return nil, err
+		}
 		switch chl[i].filter {
 		case EVFILT_READ, EVFILT_WRITE, EVFILT_VNODE, EVFILT_EXCEPT:
 			if chl[i].ident > math.MaxInt32 || !hold(int(chl[i].ident)) {
 				release()
 				return nil, errSandboxBadFd
 			}
-		case EVFILT_TIMER, EVFILT_USER, EVFILT_SIGNAL:
-		default:
+		}
+		if sb.record != nil { // a test, see sandboxRecords
+			sb.record(uint64(chl[i].fflags)<<16 | uint64(chl[i].flags))
 			release()
-			return nil, errSandboxForbidden
+			return nil, unix.EINVAL
 		}
 	}
 	return release, nil
+}
+
+// sandbox_kevent_check is the check of a change kev that the code of a
+// sandbox makes: nil when its filter, its flags and the flags of the filter
+// are ones of kqueue(2) that the sandbox allows. The bits of EV_SYSFLAGS,
+// which an event that the system reported can have, are cleared, as is what
+// the system does not use to delete an event.
+func sandbox_kevent_check(kev *struct_kevent) error {
+	kev.flags &^= EV_SYSFLAGS
+	if kev.flags&(EV_ADD|EV_DELETE) == EV_DELETE {
+		kev.fflags = 0
+	}
+	const flags = EV_ADD | EV_DELETE | EV_ENABLE | EV_DISABLE | EV_ONESHOT | EV_CLEAR | unix.EV_RECEIPT
+	var fflags uint32
+	switch kev.filter {
+	case EVFILT_READ, EVFILT_WRITE:
+		fflags = NOTE_LOWAT
+	case EVFILT_EXCEPT:
+		fflags = unix.NOTE_OOB
+	case EVFILT_VNODE:
+		fflags = NOTE_DELETE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_LINK | NOTE_RENAME | NOTE_REVOKE | unix.NOTE_FUNLOCK
+	case EVFILT_SIGNAL:
+	case EVFILT_TIMER:
+		fflags = unix.NOTE_SECONDS | unix.NOTE_USECONDS | unix.NOTE_NSECONDS | unix.NOTE_MACHTIME | unix.NOTE_ABSOLUTE |
+			unix.NOTE_LEEWAY | unix.NOTE_CRITICAL | unix.NOTE_BACKGROUND
+	case EVFILT_USER:
+		// The control bits and those that the code defines (<sys/event.h>).
+		fflags = unix.NOTE_TRIGGER | unix.NOTE_FFCTRLMASK | unix.NOTE_FFLAGSMASK
+	default:
+		return errSandboxForbidden
+	}
+	if kev.flags&^flags != 0 || kev.fflags&^fflags != 0 {
+		return errSandboxForbidden
+	}
+	return nil
 }

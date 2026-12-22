@@ -1177,6 +1177,9 @@ func _io_FileIO_seek_impl(ts *ThreadState, self *fileio, pos Value, whence int) 
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
+	if sandboxDeniesWhence(ts, whence) { // orochi: sandbox_unix.go
+		return NULL
+	}
 
 	return portable_lseek(ts, self, pos, whence, false)
 }

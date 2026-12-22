@@ -787,6 +787,18 @@ Mapped memory (`mmap`):
   `PermissionError`.
 - SQLite does not map database files: `PRAGMA mmap_size` has no effect.
 
+Flags and modes:
+
+- A sandbox gives the system only the flags, modes and numbers that it knows, which are those that
+  the modules have names for. An unknown one raises `EPERM`: in `os.open`, `os.pipe2`,
+  `os.lseek`, `seek` of a raw file, `posix._fcopyfile`, `fcntl.flock`, `fcntl.lockf`,
+  `socket.shutdown`, `epoll.register`, `kqueue.control`, `resource.getrusage` and the clocks of
+  `time`. `os.access` returns False for an unknown mode. `os.sysconf` raises `EINVAL` for an
+  unknown name.
+- Also refused: `O_ASYNC`, and what keeps the machine awake (`CLOCK_REALTIME_ALARM`,
+  `EPOLLWAKEUP`).
+- `os.open` never makes a terminal the controlling terminal of the process.
+
 Processes:
 
 - Without `Exec`, `subprocess`, `os.system`, `os.execv` and `os.execve` are refused, and so are

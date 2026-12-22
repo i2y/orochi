@@ -154,3 +154,6 @@ func resource_platform_methods() []PyMethodDef {
 		{MlName: "prlimit", MlMeth: methFastcall(resource_prlimit), MlFlags: METH_FASTCALL, MlDoc: resource_prlimit__doc__},
 	}
 }
+
+// sandbox_rusage_who are the arguments of getrusage(2) that a sandbox allows.
+var sandbox_rusage_who = []int{unix.RUSAGE_SELF, unix.RUSAGE_CHILDREN, unix.RUSAGE_THREAD}

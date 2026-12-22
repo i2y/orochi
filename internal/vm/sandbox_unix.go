@@ -1234,6 +1234,11 @@ func readRegularFile(ts *ThreadState, path string, limit int64) ([]byte, error) 
 	return readRegularFd(fd, path, limit)
 }
 
+// sandboxDeniesWhence is sandboxDeniesValue for the whence of lseek(2).
+func sandboxDeniesWhence(ts *ThreadState, whence int) bool {
+	return sandboxDeniesValue(ts, whence, unix.SEEK_SET, unix.SEEK_CUR, unix.SEEK_END, unix.SEEK_DATA, unix.SEEK_HOLE)
+}
+
 // sandboxFcntl returns what is known of the fcntl command cmd.
 func sandboxFcntl(cmd int) sbCommand { return sbFcntlCommands[cmd] }
 
