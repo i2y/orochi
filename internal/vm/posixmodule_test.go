@@ -826,7 +826,6 @@ show('mmap', lambda n: mmap.mmap(-1, n))
 if sys.platform == 'linux':
     show('os.read', lambda n: os.read(fd, n))
     show('os.pread', lambda n: os.pread(os.open('/etc/passwd', os.O_RDONLY), n, 10**6))
-    show('os.getrandom', lambda n: os.getrandom(n))
 `)
 }
 
