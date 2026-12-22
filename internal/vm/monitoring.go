@@ -106,9 +106,19 @@ const (
 	// while LINE is active, so the previous instruction for CPython's
 	// same-line suppression is exact.
 	monWrapTrack = 1 << 3
+	// monWrapJump is on the instruction after a comparison with
+	// bytecode.InstrFlagJumpAfter while JUMP is active.
+	monWrapJump = 1 << 4
 	// monWrapNotTaken is on the instruction after the SEND of an async for
 	// loop while BRANCH_LEFT is active: CPython's NOT_TAKEN after END_SEND.
-	monWrapNotTaken = 1 << 4
+	monWrapNotTaken = 1 << 5
+)
+
+// The values of a frame's monPending.
+const (
+	// monPendingJump: a comparison with bytecode.InstrFlagJumpAfter runs, and
+	// the JUMP event comes after it.
+	monPendingJump = 1 << 0
 )
 
 // monLineThrown is the monLine of a frame that throw() or close() has resumed
@@ -327,6 +337,17 @@ func updateActiveMonitors(interp *Interpreter, co *PyCodeObject, md *pyCodeMonit
 	}
 }
 
+// isComparisonOp reports whether op is one of the comparisons, to whose flags
+// bytecode.InstrFlagJumpAfter belongs.
+func isComparisonOp(op bytecode.Op) bool {
+	switch op {
+	case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
+		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn:
+		return true
+	}
+	return false
+}
+
 // isCallSpecializedOp reports whether op is one of the forms that the call
 // sites take at run time (the loader's rules do not make them).
 func isCallSpecializedOp(op bytecode.Op) bool {
@@ -424,7 +445,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		// and the loop-exit BRANCH_RIGHT edge that CPython gives POP_ITER.
 		switch in.Op {
 		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-			if md.active[PY_MONITORING_EVENT_BRANCH_LEFT] != 0 {
+			if md.active[PY_MONITORING_EVENT_BRANCH_LEFT] != 0 || in.Flags != 0 && md.active[PY_MONITORING_EVENT_JUMP] != 0 {
 				wrap[pc] |= monWrapEvent
 			}
 		case bytecode.OpForIter:
@@ -441,6 +462,12 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 					wrap[md.generic[send].C] |= monWrapNotTaken
 					any = true
 				}
+			}
+		default:
+			if in.Flags&bytecode.InstrFlagJumpAfter != 0 && isComparisonOp(in.Op) &&
+				md.active[PY_MONITORING_EVENT_JUMP] != 0 && pc+1 < len(wrap) {
+				wrap[pc] |= monWrapEvent
+				wrap[pc+1] |= monWrapJump
 			}
 		}
 		if wrap[pc] != 0 {
@@ -526,6 +553,7 @@ func instrumentExecutingCode(interp *Interpreter) {
 				co := asCode(frame.fExecutable)
 				if md := co.coMonitoring; md == nil || !md.inPlace || md.active[PY_MONITORING_EVENT_LINE] == 0 {
 					frame.monLine = monitoringLine(co, frame.instrPtr)
+					frame.monPending = 0
 				}
 			}
 		}
@@ -787,20 +815,36 @@ func monitoringFireProtected(ts *ThreadState, frame *_PyInterpreterFrame, event,
 }
 
 // monitoringJump fires a jump or branch event and returns the destination,
-// which a callback may have changed by assigning f_lineno, or -1 when a
-// callback raised.
+// which a callback may have changed by assigning f_lineno. When a callback
+// raised, the result is ^dest: as in INSTRUMENTED_JUMP, the traceback has the
+// jump, and the RAISE event and the search for a handler have the destination.
 func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, dest int) int {
 	if ts.tracing != 0 {
 		return dest
 	}
 	before := frame.instrPtr
 	if monitoringFire(ts, frame, event, src, monitoringOffset(dest)) != 0 {
-		return -1
+		if f := _PyFrame_GetFrameObject(frame); f != nil {
+			PyTraceBack_Here(ts, f)
+		}
+		monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, dest)
+		return ^dest
 	}
 	if frame.instrPtr != before {
 		return frame.instrPtr
 	}
 	return dest
+}
+
+// monitoringBranch fires the event of a conditional jump and, with jumpAfter,
+// the one of the JUMP that CPython has where the branch goes to: it ends a
+// chain of comparisons (bytecode.InstrFlagJumpAfterTaken).
+func monitoringBranch(ts *ThreadState, frame *_PyInterpreterFrame, event, src, dest int, jumpAfter bool) int {
+	to := monitoringJump(ts, frame, event, src, dest)
+	if jumpAfter && to == dest {
+		to = monitoringJump(ts, frame, PY_MONITORING_EVENT_JUMP, src, dest)
+	}
+	return to
 }
 
 // monitoringFrameEntry performs orochi's RESUME analogue: updates lazy
@@ -818,12 +862,14 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 		// when it is on RESUME's own line (an empty module, "def f(): pass")
 		// unless RESUME is instrumented, that is, unless a tool has PY_START.
 		frame.monLine = -1
+		frame.monPending = 0
 		if monitoringEventTools(co, PY_MONITORING_EVENT_PY_START, first) == 0 {
 			frame.monLine = monitoringLine(co, first)
 		}
 		at = first
 	} else if pc > 0 && pc <= len(co.code) && monitoringBaseOp(co, pc-1) == bytecode.OpYield {
 		at = pc - 1
+		frame.monPending = 0
 		frame.monLine = monitoringLine(co, at)
 		if monitoringEventTools(co, PY_MONITORING_EVENT_PY_RESUME, at) != 0 {
 			frame.monLine = -1
@@ -1411,6 +1457,9 @@ const (
 	monStepRun = iota
 	monStepRedirect
 	monStepFailed
+	// monStepUnwind is the failure of the event of a jump: the returned pc is
+	// the one to look for a handler at (monitoringJump).
+	monStepUnwind
 )
 
 // monitoringBeforeInstruction runs the events that precede an instrumented
@@ -1427,12 +1476,20 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		return pc, monStepFailed
 	}
 	kinds := md.wrappers[pc]
+	pending := frame.monPending
+	if pending != 0 {
+		frame.monPending = 0
+	}
 	frame.instrPtr = pc
 
-	if kinds&monWrapNotTaken != 0 {
-		dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, md.sendTo(pc), pc)
+	if pending&monPendingJump != 0 || kinds&monWrapNotTaken != 0 {
+		event, src := PY_MONITORING_EVENT_JUMP, pc-1
+		if pending&monPendingJump == 0 {
+			event, src = PY_MONITORING_EVENT_BRANCH_LEFT, md.sendTo(pc)
+		}
+		dest := monitoringJump(ts, frame, event, src, pc)
 		if dest < 0 {
-			return pc, monStepFailed
+			return ^dest, monStepUnwind
 		}
 		if dest != pc {
 			return dest, monStepRedirect
@@ -1492,13 +1549,15 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 					// Pretend jump as we need source offset for monitoring
 					dest := monitoringJump(ts, frame, event, asyncForSend(co, md.generic, pc), pc+1)
 					if dest < 0 {
-						return pc, monStepFailed
+						return ^dest, monStepUnwind
 					}
 					if dest != pc+1 {
 						return dest, monStepRedirect
 					}
 				}
 			}
+		} else if generic.Flags&bytecode.InstrFlagJumpAfter != 0 && isComparisonOp(generic.Op) {
+			frame.monPending |= monPendingJump
 		}
 	}
 	if frame.instrPtr != pc {
@@ -1572,6 +1631,7 @@ func monitoringExceptionHandled(ts *ThreadState, frame *_PyInterpreterFrame, pc 
 	co := asCode(frame.fExecutable)
 	raised := frame.instrPtr
 	frame.instrPtr = pc
+	frame.monPending = 0
 	// The previous instruction of the handler is the one that raised.
 	switch monitoringBaseOp(co, pc) {
 	case bytecode.OpPushExcInfo, bytecode.OpCleanupThrow, bytecode.OpEndAsyncFor:

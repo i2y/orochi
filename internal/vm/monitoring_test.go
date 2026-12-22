@@ -554,6 +554,141 @@ calls = [('bare', 0), ('bare', 1), ('bare_finally', 0), ('bare_nested', 0), ('no
 `+exceptionProbe)
 }
 
+// The lines, branches and jumps of every kind of condition, loop, match and try
+// statement are the ones of CPython's flow graph. The BRANCH and JUMP events print
+// their own line only: a jump of CPython can land on an operation on the stack
+// that orochi does not have, and the next LINE event shows where it goes.
+func TestMonitoringBranchEvents(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+mon = sys.monitoring
+E = mon.events
+log = []
+def start(f, events):
+    first = f.__code__.co_firstlineno
+    def record(name):
+        def cb(code, offset, *args):
+            line = sys._getframe(1).f_lineno
+            log.append((name, None if line is None else line - first))
+        return cb
+    mon.use_tool_id(1, 'a')
+    all = 0
+    for name in events.split():
+        event = getattr(E, name)
+        all |= event
+        if name == 'LINE':
+            mon.register_callback(1, event, lambda code, line: log.append(('LINE', line - first)))
+        else:
+            mon.register_callback(1, event, record(name))
+    mon.set_local_events(1, f.__code__, all)
+def stop(f):
+    mon.set_local_events(1, f.__code__, 0)
+    mon.free_tool_id(1)
+def show(f, *argss):
+    for events in ('LINE BRANCH_LEFT BRANCH_RIGHT JUMP', 'JUMP', 'BRANCH_LEFT BRANCH_RIGHT'):
+        for args in argss:
+            start(f, events)
+            try: r = f(*args)
+            except Exception as e: r = repr(e)
+            stop(f)
+            print(f.__name__, events, args, r)
+            for x in log: print('  ', *x)
+            log.clear()
+
+def chain_if(a, b, c):
+    if a < b < c:
+        x = 1
+    elif not a < b <= c:
+        x = 2
+    else:
+        x = 3
+    while (a <
+           b <
+           c):
+        a += 1
+    return x
+show(chain_if, (1, 2, 3), (3, 2, 1), (1, 2, 2))
+def chain_value(a, b, c):
+    x = a < b < c
+    y = (a < b < c) and x
+    z = [a < b < c < 9, a in (b, c) is False]
+    return a < b < c
+show(chain_value, (1, 2, 3), (3, 2, 1), (1, 2, 2))
+def logic(a, b, c):
+    if a and (b or not c) or c:
+        x = a or b or c
+    x = (a if b else c) or (b
+        and c)
+    return a and b or (not c and
+        a)
+show(logic, (1, 0, 0), (0, 1, 1), (0, 0, 0))
+def loops(n):
+    while True:
+        n -= 1
+        if n == 2: continue
+        if n < 0: break
+        for i in range(n):
+            if i: break
+        else:
+            continue
+        while n > 5: n -= 1
+        else: n -= 1
+    for x in (1, 2):
+        pass
+    return [x for x in range(3) if x if x != n]
+show(loops, (3,), (8,))
+def matching(x):
+    match x:
+        case 1 | 2:
+            return 'small'
+        case [a, b] if a > b:
+            r = a
+        case [a, (3 | 4) as b, *rest]:
+            r = b
+        case {'k': v, **rest}:
+            r = v
+        case int(real=r) | str(r):
+            pass
+        case _:
+            r = None
+    return r
+show(matching, (1,), (2,), ([5, 4],), ([1, 4, 5],), ({'k': 3},), (7,), ('x',), (None,))
+def trying(n):
+    for i in range(n):
+        try:
+            if i == 0: continue
+            if i == 1: raise ValueError
+            if i == 2: raise KeyError
+            if i == 3: return i
+        except ValueError:
+            pass
+        except KeyError as e:
+            break
+        finally:
+            n += 1
+    try:
+        raise ExceptionGroup('g', [ValueError(), KeyError()])
+    except* ValueError:
+        n += 1
+    except* (KeyError, TypeError) as e:
+        n += 2
+    with open('/dev/null') as f:
+        if n: return n
+show(trying, (1,), (2,), (3,))
+def constants(x):
+    while 1:
+        if 0: x = 3
+        if not 0: x = 4
+        if (1, 2): break
+    if x is None: return 1
+    if x is not None and not None: x += 1
+    for i in [1, 2, 3]: x += 1
+    for i in [x, x]: x += 1
+    return x in {1, 2} or x in [3, x] or x if 1 else 2
+show(constants, (3,))
+`)
+}
+
 // The branches of async for, as events and in co_branches().
 func TestMonitoringAsyncFor(t *testing.T) {
 	checkSameAsCPython(t, `
@@ -788,5 +923,96 @@ for name in 'LINE', 'PY_RETURN', 'JUMP':
         mon.set_local_events(1, code, 0)
         print('middle', name, log)
 mon.free_tool_id(1)
+`)
+}
+
+// The error of the callback of a jump has the traceback of the jump, and the
+// handler of the place that it goes to; a StopIteration of the callback of the
+// return of a generator becomes a RuntimeError.
+func TestMonitoringJumpErrors(t *testing.T) {
+	checkSameAsCPython(t, `
+# The error of the callback of a jump is one of the place that the jump goes to.
+import sys, traceback
+mon = sys.monitoring
+E = mon.events
+def f(n, xs):
+    try:
+        while n:
+            n -= 1
+            if n == 5: pass
+            for x in xs:
+                n = n
+    except KeyError:
+        return 'inside', n
+    for x in xs: pass
+    try:
+        if n: pass
+        return 'end'
+    except KeyError:
+        return 'last'
+def chain(a, b, c):
+    try:
+        if a < b < c: x = 1
+    except KeyError: return 'if'
+    try:
+        x = a < b < c
+        return x
+    except KeyError: return 'value'
+async def agen():
+    yield 1
+async def loop():
+    try:
+        async for x in agen():
+            pass
+        else: x = 2
+    except KeyError: return 'caught'
+    return x
+def run_loop():
+    try: loop().send(None)
+    except StopIteration as e: return e.value
+for g, args in (f, (2, (1,))), (f, (0, (1, 2))), (f, (1, ())), (chain, (1, 2, 3)), (chain, (1, 2, 2)), (loop, ()):
+    code = g.__code__
+    first = code.co_firstlineno
+    for name in ('JUMP', 'BRANCH_LEFT', 'BRANCH_RIGHT'):
+        for k in range(6):
+            n = 0
+            log = []
+            def cb(*a):
+                global n
+                n += 1
+                if n == k + 1: raise KeyError(k)
+            mon.use_tool_id(1, 'a')
+            mon.register_callback(1, getattr(E, name), cb)
+            mon.register_callback(1, E.RAISE, lambda c, o, e: log.append((c.co_name, repr(e), [x.tb_lineno - first for x in [e.__traceback__]])))
+            mon.set_local_events(1, code, getattr(E, name))
+            mon.set_events(1, E.RAISE)
+            try: r = run_loop() if g is loop else g(*args)
+            except KeyError as e: r = [(x.lineno - first, x.name) for x in traceback.extract_tb(e.__traceback__)][1:]
+            mon.set_events(1, 0)
+            mon.set_local_events(1, code, 0)
+            mon.free_tool_id(1)
+            print(g.__name__, args, name, k, n, r, [x for x in log if x[0] == g.__name__])
+# A StopIteration of the callback of a return.
+def gen():
+    yield 1
+def implicit():
+    x = 1
+def gen_return():
+    yield 1
+    return 2
+async def coro(): pass
+for g in gen, implicit, gen_return, coro:
+    def cb(code, offset, value):
+        raise StopIteration(3)
+    mon.use_tool_id(1, 'a')
+    mon.register_callback(1, E.PY_RETURN, cb)
+    mon.set_local_events(1, g.__code__, E.PY_RETURN)
+    try:
+        r = g()
+        if g is coro: r = r.send(None)
+        elif r is not None: r = list(r)
+    except Exception as e: r = repr(e), repr(e.__cause__)
+    print(g.__name__, r)
+    mon.free_tool_id(1)
 `)
 }

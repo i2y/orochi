@@ -56,6 +56,10 @@ type _PyInterpreterFrame struct {
 	// of its own (detachedGenFrame).
 	detached bool
 
+	// monPending is the event that the next instruction fires for the one that
+	// runs now (monPendingJump in monitoring.go).
+	monPending uint8
+
 	// monLine is the line of the frame's previous instruction while LINE is
 	// active (-1: it has none; line 0 is a line, of an empty module), for the
 	// LINE events that follow. It is bookkeeping of monitoring

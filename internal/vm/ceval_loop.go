@@ -253,7 +253,13 @@ resume:
 				// branches, calls) know this trip by runsGeneric.
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
+					pc = newpc
 					goto fail
+				}
+				if step == monStepUnwind {
+					pc = newpc
+					mode = loopUnwind
+					goto handle
 				}
 				if step == monStepRedirect {
 					pc = newpc
@@ -1565,7 +1571,9 @@ resume:
 				if runsGeneric(code, instrs) && int(in.A) > pc {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_JUMP, pc, int(in.A))
 					if dest < 0 {
-						goto fail
+						pc = ^dest
+						mode = loopUnwind
+						goto handle
 					}
 					pc = dest
 				} else {
@@ -1582,7 +1590,9 @@ resume:
 				if runsGeneric(code, instrs) {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_JUMP, pc, int(in.A))
 					if dest < 0 {
-						goto fail
+						pc = ^dest
+						mode = loopUnwind
+						goto handle
 					}
 					pc = dest
 				} else {
@@ -1607,9 +1617,12 @@ resume:
 				}
 				if truth == (in.Op == bytecode.OpJumpIfTrue) {
 					if runsGeneric(code, instrs) {
-						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
+						dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B),
+							in.Flags&bytecode.InstrFlagJumpAfterTaken != 0)
 						if dest < 0 {
-							goto fail
+							pc = ^dest
+							mode = loopUnwind
+							goto handle
 						}
 						pc = dest
 					} else {
@@ -1618,9 +1631,12 @@ resume:
 					continue
 				}
 				if runsGeneric(code, instrs) {
-					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+					dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1,
+						in.Flags&bytecode.InstrFlagJumpAfterNotTaken != 0)
 					if dest < 0 {
-						goto fail
+						pc = ^dest
+						mode = loopUnwind
+						goto handle
 					}
 					if dest != pc+1 {
 						pc = dest
@@ -1631,9 +1647,12 @@ resume:
 			case bytecode.OpJumpIfNone: // POP_JUMP_IF_NONE
 				if Is(regs[in.A], Py_None) {
 					if runsGeneric(code, instrs) {
-						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
+						dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B),
+							in.Flags&bytecode.InstrFlagJumpAfterTaken != 0)
 						if dest < 0 {
-							goto fail
+							pc = ^dest
+							mode = loopUnwind
+							goto handle
 						}
 						pc = dest
 					} else {
@@ -1642,9 +1661,12 @@ resume:
 					continue
 				}
 				if runsGeneric(code, instrs) {
-					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+					dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1,
+						in.Flags&bytecode.InstrFlagJumpAfterNotTaken != 0)
 					if dest < 0 {
-						goto fail
+						pc = ^dest
+						mode = loopUnwind
+						goto handle
 					}
 					if dest != pc+1 {
 						pc = dest
@@ -1655,9 +1677,12 @@ resume:
 			case bytecode.OpJumpIfNotNone: // POP_JUMP_IF_NOT_NONE
 				if !Is(regs[in.A], Py_None) {
 					if runsGeneric(code, instrs) {
-						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B))
+						dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B),
+							in.Flags&bytecode.InstrFlagJumpAfterTaken != 0)
 						if dest < 0 {
-							goto fail
+							pc = ^dest
+							mode = loopUnwind
+							goto handle
 						}
 						pc = dest
 					} else {
@@ -1666,9 +1691,12 @@ resume:
 					continue
 				}
 				if runsGeneric(code, instrs) {
-					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+					dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1,
+						in.Flags&bytecode.InstrFlagJumpAfterNotTaken != 0)
 					if dest < 0 {
-						goto fail
+						pc = ^dest
+						mode = loopUnwind
+						goto handle
 					}
 					if dest != pc+1 {
 						pc = dest
@@ -1788,7 +1816,9 @@ resume:
 					if runsGeneric(code, instrs) {
 						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.C))
 						if dest < 0 {
-							goto fail
+							pc = ^dest
+							mode = loopUnwind
+							goto handle
 						}
 						pc = dest
 					} else {
@@ -1800,7 +1830,9 @@ resume:
 				if runsGeneric(code, instrs) {
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
 					if dest < 0 {
-						goto fail
+						pc = ^dest
+						mode = loopUnwind
+						goto handle
 					}
 					if dest != pc+1 {
 						pc = dest
