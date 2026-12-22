@@ -128,3 +128,41 @@ time.sleep(0.02 + %d * 0.001); cut()[0]
 		}
 	}
 }
+
+// TestMappedFileCutSubinterpreterContext ends interpreters in a
+// subinterpreter, which has the cancellation of the Run then: nothing of it
+// stays.
+func TestMappedFileCutSubinterpreterContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	round := func(code string) {
+		it := startFaultInterpreter(t, nil)
+		if err := it.Exec(context.Background(), "PRELUDE = 'RW = ' + repr(RW) + '\\n' + "+pyStr(faultPrelude)); err != nil {
+			t.Fatal(err)
+		}
+		checkEnded(t, it, it.Exec(ctx, "from concurrent import interpreters; i = interpreters.create(); i.exec(PRELUDE + "+pyStr(code)+")"))
+	}
+	codes := []string{"time.sleep(0.001); cut()[0]", "import hashlib; hashlib.sha256(cut())",
+		"import sqlite3; c = sqlite3.connect(':memory:'); c.create_function('f', 0, lambda: cut()[0]); c.execute('select f()').fetchall()"}
+	for _, code := range codes {
+		round(code)
+	}
+	runtime.GC()
+	fds, goroutines := openFDs(), runtime.NumGoroutine()
+	for range 5 {
+		for _, code := range codes {
+			round(code)
+		}
+	}
+	for i := 0; i < 200 && (openFDs() > fds || runtime.NumGoroutine() > goroutines); i++ {
+		runtime.GC()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := openFDs(); n > fds {
+		t.Errorf("%d open descriptors, before %d", n, fds)
+	}
+	if n := runtime.NumGoroutine(); n > goroutines {
+		buf := make([]byte, 1<<20)
+		t.Errorf("%d goroutines, before %d\n%s", n, goroutines, buf[:runtime.Stack(buf, true)])
+	}
+}

@@ -177,18 +177,12 @@ func run_end(rt *_PyRuntimeState) {
 	}
 	close(e.ch)
 	// A thread state that is made from now on ends when it wants its GIL.
-	HEAD_LOCK(rt)
-	for interp := rt.interpreters.head; interp != nil; interp = interp.next {
-		HEAD_LOCK(interp)
-		for t := interp.threads.head; t != nil; t = t.next {
-			_Py_set_eval_breaker_bit(t, _PY_EVAL_PLEASE_STOP_BIT)
-			if c := t.cancelShared.Load(); c != nil {
-				c.end()
-			}
+	run_threads(rt, func(t *ThreadState) {
+		_Py_set_eval_breaker_bit(t, _PY_EVAL_PLEASE_STOP_BIT)
+		if c := t.cancelShared.Load(); c != nil {
+			c.end()
 		}
-		HEAD_UNLOCK(interp)
-	}
-	HEAD_UNLOCK(rt)
+	})
 	if sqliteEndInterrupt != nil {
 		sqliteEndInterrupt(rt)
 	}
@@ -252,12 +246,40 @@ func run_thread_gone(ts *ThreadState) {
 		tstate_set_detached(t, _Py_THREAD_DETACHED)
 		_PyEval_ReleaseLock(t.interp, t, 1)
 	}
-	cancel_abandon(ts)
+	run_abandon_cancel(ts)
 	thread.gone.Store(true)
 	// The databases of the run, whose locks other interpreters may wait for,
 	// unless another thread is in SQLite.
 	if sqliteEndRelease != nil {
 		sqliteEndRelease(ts.interp.runtime, ts)
+	}
+}
+
+// run_abandon_cancel ends the cancellation of the Run of ts, whose goroutine
+// has left the run (cancel_abandon). A thread state of a subinterpreter that
+// the thread was in can hold it.
+func run_abandon_cancel(ts *ThreadState) {
+	var c *ThreadCancel
+	run_threads(ts.interp.runtime, func(t *ThreadState) {
+		if tc := t.cancelShared.Load(); tc != nil && tc.home == ts {
+			c = tc
+		}
+	})
+	if c != nil {
+		c.abandon()
+	}
+}
+
+// run_threads calls f for every thread state of the run rt.
+func run_threads(rt *_PyRuntimeState, f func(t *ThreadState)) {
+	HEAD_LOCK(rt)
+	defer HEAD_UNLOCK(rt)
+	for interp := rt.interpreters.head; interp != nil; interp = interp.next {
+		HEAD_LOCK(interp)
+		for t := interp.threads.head; t != nil; t = t.next {
+			f(t)
+		}
+		HEAD_UNLOCK(interp)
 	}
 }
 
