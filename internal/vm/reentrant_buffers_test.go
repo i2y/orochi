@@ -448,3 +448,31 @@ t(b.clear)
 print(m.tobytes())
 `)
 }
+
+// TestTextIOWrapperInitDuringInit calls __init__ of a TextIOWrapper from the
+// seekable() of the buffer that its __init__ is given. When the inner call
+// fails, the outer one leaves a wrapper without a buffer.
+func TestTextIOWrapperInitDuringInit(t *testing.T) {
+	inChild(t, func() {
+		checkOutput(t, reentrantPrologue+`
+import io
+class Reader(io.BufferedReader):
+    def seekable(self): seekable(self); return True
+class Writer(io.BufferedWriter):
+    def seekable(self): seekable(self); return True
+def seekable(self):
+    if self.armed: self.armed = False; t(f.__init__, io.BytesIO(b'other'), 'no such codec')
+for cls in Reader, Writer:
+    b = cls(io.BytesIO(b'text')); b.armed = True
+    f = io.TextIOWrapper.__new__(io.TextIOWrapper)
+    f.__init__(b, 'ascii')
+    t(f.read); t(f.write, 'a'); t(f.close); t(lambda: f.closed); t(lambda: f.errors)
+    print(f)
+    f.__init__(b, 'ascii')
+    print(f)
+`, strings.Repeat("LookupError unknown encoding: no such codec\n"+
+			strings.Repeat("ValueError underlying buffer has been detached\n", 4)+
+			"ValueError I/O operation on uninitialized object\n"+
+			"<_io.TextIOWrapper encoding=<NULL>>\n<_io.TextIOWrapper encoding='ascii'>\n", 2))
+	})
+}

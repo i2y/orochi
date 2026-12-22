@@ -3734,6 +3734,12 @@ func _io_TextIOWrapper_errors_get_impl(ts *ThreadState, self *textio) Value {
 	if !textio_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
+	if self.errors.IsNULL() {
+		// orochi: a second __init__, called during the first, has failed; C
+		// reads through the NULL.
+		PyErr_SetString(ts, PyExc_ValueError, "I/O operation on uninitialized object")
+		return NULL
+	}
 	return self.errors
 }
 

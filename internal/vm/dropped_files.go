@@ -123,6 +123,9 @@ func fileWriterBuffered(self *buffered) {
 // fileWriterText records that self, a TextIOWrapper, writes to its buffer.
 func fileWriterText(self *textio) {
 	b := self.buffer
+	if b.IsNULL() { // the buffer's seekable() has called self.__init__, which failed
+		return
+	}
 	if !PyObject_TypeCheck(b, &PyBufferedWriter_Type) && !PyObject_TypeCheck(b, &PyBufferedRandom_Type) {
 		return
 	}
