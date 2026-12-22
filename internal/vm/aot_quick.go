@@ -101,12 +101,13 @@ func aotQuickInt(op bytecode.Op, a, b int64) (Value, bool) {
 		return MakeInt(m), true
 	case bytecode.OpPower:
 		if b < 0 {
-			return NULL, false
+			p, ok := AOTFloatPow(float64(a), float64(b))
+			return MakeFloat(p), ok
 		}
 		p, ok := AOTPowInt(a, b)
 		return MakeInt(p), ok
 	case bytecode.OpLshift:
-		if b < 0 || b >= 63 || a<<uint(b)>>uint(b) != a {
+		if b < 0 || b > 63 || a<<uint(b)>>uint(b) != a {
 			return MakeInt(0), a == 0 && b >= 0
 		}
 		return MakeInt(a << uint(b)), true
