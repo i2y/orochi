@@ -3,7 +3,14 @@ package orochi
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -122,6 +129,7 @@ var boundsForms = []boundsForm{
 	{name: "fcntl_setlkw", setup: "import fcntl, struct\nn = os.path.join(tmp, 'f'); a = open(n, 'w'); b = open(n, 'r+')\nlk = struct.pack('qqihh', 0, 0, 0, fcntl.F_WRLCK, 0) if sys.platform == 'darwin' else struct.pack('hhqqi4x', fcntl.F_WRLCK, 0, 0, 0, 0)\nfcntl.fcntl(a, fcntl.F_OFD_SETLK, lk)", src: "fcntl.fcntl(b, fcntl.F_OFD_SETLKW, lk)", waits: true},
 	{name: "fifo", setup: "p = os.path.join(tmp, 'f'); os.mkfifo(p)", src: "os.open(p, os.O_RDONLY)", waits: true},
 	{name: "fifo_open", setup: "p = os.path.join(tmp, 'f'); os.mkfifo(p)", src: "open(p)", waits: true},
+	{name: "fifo_unlinked", setup: "p = os.path.join(tmp, 'f'); os.mkfifo(p)\ndef drop():\n    time.sleep(0.05); os.unlink(p)\nthreading.Thread(target=drop).start()", src: "os.open(p, os.O_RDONLY)", waits: true},
 	{name: "sort", setup: "class L:\n    def __lt__(self, o): return swallow()", src: "sorted([L(), L()])"},
 	{name: "asyncgen", setup: "import asyncio\nasync def main():\n    while True:\n        try:\n            await asyncio.sleep(1e6)\n        except BaseException: pass", src: "asyncio.run(main())", waits: true},
 	{name: "pool", setup: "import concurrent.futures as cf\nex = cf.ThreadPoolExecutor(1)", src: "ex.submit(spin).result()", waits: true},
@@ -130,6 +138,42 @@ var boundsForms = []boundsForm{
 	{name: "handlers", setup: "", src: "def f():\n    try:\n        f()\n    except BaseException:\n        f()\nf()"},
 	{name: "genloop", setup: "def g():\n    while True:\n        try:\n            yield 1\n        except BaseException: pass", src: "x = g(); next(x)\nwhile True:\n    try: x.throw(ValueError)\n    except BaseException: pass"},
 	{name: "sqlite_script", setup: "import sqlite3", src: "con = sqlite3.connect(':memory:')\ncon.executescript('with recursive c(x) as (select 1 union all select x+1 from c) select count(*) from c')"},
+	{name: "late_readall", setup: "r, w = os.pipe(); f = open(r, 'rb'); os.write(w, b'x' * 10)", src: "try:\n    while True: pass\nexcept BaseException:\n    try:\n        while True: pass\n    except BaseException:\n        f.read()", waits: true},
+	{name: "late_recv", setup: "import socket\na, b = socket.socketpair(); f = b.makefile('rb'); a.send(b'x' * 10)", src: "try:\n    while True: pass\nexcept BaseException:\n    try:\n        while True: pass\n    except BaseException:\n        f.read()", waits: true},
+	{name: "pipe_write", setup: "r, w = os.pipe()", src: "os.write(w, bytes(1 << 22))", waits: true},
+	{name: "pipe_write_file", setup: "r, w = os.pipe(); f = open(w, 'wb', 0)", src: "f.write(bytes(1 << 22))", waits: true},
+	{name: "pipe_read_shared", setup: "r, w = os.pipe()\ndef take():\n    while True: os.read(r, 1)\nfor i in range(4): threading.Thread(target=take, daemon=True).start()", src: "while True:\n    os.write(w, b'x'); os.read(r, 1)", waits: true},
+	{name: "pipe_write_shared", setup: "r, w = os.pipe()\ndef put():\n    while True: os.write(w, bytes(512))\nfor i in range(4): threading.Thread(target=put, daemon=True).start()", src: "while True:\n    os.read(r, 512); os.write(w, bytes(512))", waits: true},
+	{name: "system", setup: "", src: "os.system('exec sleep 1000')", waits: true},
+	{name: "system_second", setup: "threading.Thread(target=os.system, args=('exec sleep 5',), daemon=True).start(); time.sleep(0.1)", src: "os.system('exec sleep 1000')", waits: true},
+	{name: "wait_shared", setup: "import subprocess\np = subprocess.Popen(['sleep', '1000'], process_group=0)\ndef reap():\n    while True: os.waitpid(-p.pid, 0)\nfor i in range(4): threading.Thread(target=reap, daemon=True).start()", src: "try:\n    while True:\n        c = subprocess.Popen(['true'], process_group=p.pid)\n        os.waitpid(-p.pid, 0)\nfinally:\n    p.kill()", waits: true},
+	{name: "connect", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(0); cs = []\nfor i in range(200):\n    c = socket.socket(); c.setblocking(False); c.connect_ex(l.getsockname()); cs.append(c)\ntime.sleep(0.1)", src: "while True:\n    c = socket.socket(); cs.append(c)\n    try: c.connect(l.getsockname())\n    except ConnectionError: pass", waits: true},
+	{name: "connect_sndtimeo", setup: "import socket, struct\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(0); cs = []\nfor i in range(200):\n    c = socket.socket(); c.setblocking(False); c.connect_ex(l.getsockname()); cs.append(c)\ntime.sleep(0.1)", src: "while True:\n    c = socket.socket(); cs.append(c); c.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack('ll', 10**6, 0))\n    try: c.connect(l.getsockname())\n    except ConnectionError: pass", waits: true},
+	{name: "connect_made_blocking", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(0); cs = []\nfor i in range(200):\n    c = socket.socket(); c.setblocking(False); c.connect_ex(l.getsockname()); cs.append(c)\ntime.sleep(0.1)", src: "while True:\n    c = socket.socket(); cs.append(c); c.settimeout(1e6); cs.append(c.dup()); cs[-1].setblocking(True)\n    try: c.connect(l.getsockname())\n    except ConnectionError: pass", waits: true},
+	{name: "connect_unix", setup: "import socket\nl = socket.socket(socket.AF_UNIX); cs = []\nif sys.platform == 'linux':\n    l.bind(os.path.join(tmp, 's')); l.listen(0)", src: "while sys.platform == 'linux':\n    c = socket.socket(socket.AF_UNIX); cs.append(c); c.connect(l.getsockname())\ntime.sleep(1e6)", waits: true},
+	{name: "accept_shared", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\ndef take():\n    while True: l.accept()[0].close()\nfor i in range(4): threading.Thread(target=take, daemon=True).start()", src: "while True:\n    with socket.socket() as c: c.connect(l.getsockname())\n    l.accept()[0].close()", waits: true},
+	{name: "recv_waitall", setup: "import socket\na, b = socket.socketpair(); a.send(b'x')", src: "b.recv(10, socket.MSG_WAITALL)", waits: true},
+	{name: "recv_waitall_peek", setup: "import socket\na, b = socket.socketpair(); a.send(b'x')", src: "b.recv(10, socket.MSG_WAITALL | socket.MSG_PEEK); time.sleep(1e6)", waits: true},
+	{name: "recv_waitall_replaced", setup: "import socket\na, b = socket.socketpair(); a.send(b'x'); r, w = os.pipe()\ndef drop():\n    time.sleep(0.05); os.dup2(r, b.fileno())\nthreading.Thread(target=drop).start()", src: "try: b.recv(10, socket.MSG_WAITALL)\nexcept OSError: time.sleep(1e6)", waits: true},
+	{name: "sendall", setup: "import socket\na, b = socket.socketpair()", src: "a.sendall(bytes(1 << 24))", waits: true},
+	{name: "send_oob", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\na = socket.create_connection(l.getsockname()); b = l.accept()[0]\n", src: "a.send(bytes(1 << 26), socket.MSG_OOB)\ntime.sleep(1e6)", waits: true},
+	{name: "send_dontwait", setup: "import socket\na, b = socket.socketpair()", src: "while True:\n    try: a.send(bytes(1 << 22), socket.MSG_DONTWAIT)\n    except BlockingIOError: pass", waits: true},
+	{name: "sendmsg_fds", setup: "import socket, array\na, b = socket.socketpair()", src: "while True: a.sendmsg([bytes(1 << 22)], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [a.fileno()]))])", waits: true},
+	{name: "send_shared", setup: "import socket\na, b = socket.socketpair()\ndef put():\n    while True: a.send(bytes(2048))\nfor i in range(4): threading.Thread(target=put, daemon=True).start()", src: "while True:\n    b.recv(2048); a.send(bytes(2048))", waits: true},
+	{name: "send_made_blocking", setup: "import socket\na, b = socket.socketpair(); c = a.dup()\na.settimeout(1e6); c.setblocking(True)", src: "a.sendall(bytes(1 << 24))", waits: true},
+	{name: "close_linger", setup: "import struct\nimport socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\na = socket.create_connection(l.getsockname()); b = l.accept()[0]\na.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 300))\na.setblocking(False)\ntry:\n    while True: a.send(bytes(65536))\nexcept BlockingIOError: pass\na.setblocking(True)\n", src: "a.close()\ntime.sleep(1e6)", waits: true},
+	{name: "close_linger_fd", setup: "import struct\nimport socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\na = socket.create_connection(l.getsockname()); b = l.accept()[0]\na.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 300))\na.setblocking(False)\ntry:\n    while True: a.send(bytes(65536))\nexcept BlockingIOError: pass\na.setblocking(True)\n", src: "os.close(a.detach())\ntime.sleep(1e6)", waits: true},
+	{name: "dup2_linger", setup: "import struct\nimport socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\na = socket.create_connection(l.getsockname()); b = l.accept()[0]\na.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 300))\na.setblocking(False)\ntry:\n    while True: a.send(bytes(65536))\nexcept BlockingIOError: pass\na.setblocking(True)\n", src: "os.dup2(b.fileno(), a.detach())\ntime.sleep(1e6)", waits: true},
+	{name: "tcdrain", setup: "import termios\nm, s = os.openpty(); os.write(s, b'x' * 100)", src: "termios.tcdrain(s)\ntime.sleep(1e6)", waits: true},
+	{name: "tcsetattr_drain", setup: "import termios\nm, s = os.openpty(); at = termios.tcgetattr(s); os.write(s, b'x' * 100)", src: "termios.tcsetattr(s, termios.TCSADRAIN, at)\ntime.sleep(1e6)", waits: true},
+	{name: "select_high_fds", setup: "import select, socket\na, b = socket.socketpair(); fs = [os.dup(a.fileno()) for i in range(1100)]", src: "try: select.select([b], [], [])\nfinally:\n    for f in fs: os.close(f)", waits: true},
+	{name: "pbkdf2", setup: "import hashlib", src: "hashlib.pbkdf2_hmac('sha512', b'', b'', 2**31 - 1, 1 << 20)"},
+	{name: "scrypt", setup: "import hashlib", src: "hashlib.scrypt(b'', salt=b'', n=1 << 14, r=8, p=1 << 20, maxmem=2**31 - 1)"},
+	{name: "ssl_handshake", setup: "import ssl, socket\na, b = socket.socketpair(); cc = ssl.create_default_context(); cc.check_hostname = False", src: "cc.wrap_socket(a)", waits: true},
+	{name: "ssl_read", setup: "import ssl, socket\na, b = socket.socketpair()\nsc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sc.load_cert_chain(os.path.join(tmp, 'cert.pem'))\ncc = ssl.create_default_context(cafile=os.path.join(tmp, 'cert.pem')); cc.check_hostname = False\nsrv = []\nt = threading.Thread(target=lambda: srv.append(sc.wrap_socket(b, server_side=True))); t.start()\nc = cc.wrap_socket(a); t.join()\n", src: "c.read()", waits: true},
+	{name: "ssl_read_shared", setup: "import ssl, socket\na, b = socket.socketpair()\nsc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sc.load_cert_chain(os.path.join(tmp, 'cert.pem'))\ncc = ssl.create_default_context(cafile=os.path.join(tmp, 'cert.pem')); cc.check_hostname = False\nsrv = []\nt = threading.Thread(target=lambda: srv.append(sc.wrap_socket(b, server_side=True))); t.start()\nc = cc.wrap_socket(a); t.join()\nthreading.Thread(target=c.read, daemon=True).start(); time.sleep(0.1)", src: "c.read()", waits: true},
+	{name: "ssl_write", setup: "import ssl, socket\na, b = socket.socketpair()\nsc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sc.load_cert_chain(os.path.join(tmp, 'cert.pem'))\ncc = ssl.create_default_context(cafile=os.path.join(tmp, 'cert.pem')); cc.check_hostname = False\nsrv = []\nt = threading.Thread(target=lambda: srv.append(sc.wrap_socket(b, server_side=True))); t.start()\nc = cc.wrap_socket(a); t.join()\n", src: "c.sendall(bytes(1 << 24))", waits: true},
+	{name: "ssl_write_shared", setup: "import ssl, socket\na, b = socket.socketpair()\nsc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sc.load_cert_chain(os.path.join(tmp, 'cert.pem'))\ncc = ssl.create_default_context(cafile=os.path.join(tmp, 'cert.pem')); cc.check_hostname = False\nsrv = []\nt = threading.Thread(target=lambda: srv.append(sc.wrap_socket(b, server_side=True))); t.start()\nc = cc.wrap_socket(a); t.join()\nthreading.Thread(target=c.sendall, args=(bytes(1 << 24),), daemon=True).start(); time.sleep(0.1)", src: "c.sendall(b'x')", waits: true},
 }
 
 // startBounds starts an interpreter for hostile code and closes it at the
@@ -179,6 +223,34 @@ func bounded(t *testing.T, what string, fn func()) bool {
 	}
 }
 
+// writeBoundsCert writes a certificate that signs itself, and its key, to
+// name.
+func writeBoundsCert(t *testing.T, name string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "localhost"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+	}
+	cert, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pems := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})...)
+	if err := os.WriteFile(name, pems, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunBounds(t *testing.T) {
 	for _, f := range boundsForms {
 		t.Run(f.name, func(t *testing.T) {
@@ -187,7 +259,11 @@ func TestRunBounds(t *testing.T) {
 			}
 			t.Parallel()
 			it := startBounds(t)
-			setup := "tmp = " + pyRepr(filepath.ToSlash(t.TempDir())) + "\n" + boundsPrelude + f.setup + "\n"
+			dir := t.TempDir()
+			if strings.HasPrefix(f.name, "ssl_") {
+				writeBoundsCert(t, filepath.Join(dir, "cert.pem"))
+			}
+			setup := "tmp = " + pyRepr(filepath.ToSlash(dir)) + "\n" + boundsPrelude + f.setup + "\n"
 			if err := it.Exec(context.Background(), setup); err != nil {
 				t.Fatal(tracebackOf(err))
 			}
@@ -238,6 +314,67 @@ func tracebackOf(err error) string {
 		return exc.Traceback
 	}
 	return err.Error()
+}
+
+// TestRunBoundsAfterReturn: the end of the thread state of a Run runs Python
+// code too, that of threading.local, after the function of the Run has
+// returned. It cannot change what Run returns.
+func TestRunBoundsAfterReturn(t *testing.T) {
+	const locals = "tl = threading.local(); tl.x = 1\nseen = []\n"
+	for name, src := range map[string]string{
+		// A callback for the end of the object that stands for the thread.
+		"callback": locals + `
+def walk(o, depth):
+    for r in gc.get_referents(o):
+        if isinstance(r, weakref.ref):
+            r = r()
+        if type(r).__name__ == '_localdummy':
+            seen.append(weakref.ref(r, spin))
+        elif depth and isinstance(r, (dict, set, tuple)):
+            walk(r, depth - 1)
+walk(tl, 3)`,
+		// Elements that are compared when the thread leaves the set.
+		"elements": locals + `
+class K:
+    def __init__(self, h): self.h = h
+    def __hash__(self): return self.h
+    def __eq__(self, o): spin()
+for r in gc.get_referents(tl):
+    if type(r) is set:
+        seen += r
+        r.clear()
+        for k in seen: r.add(K(hash(k)))`,
+	} {
+		for _, steps := range []int64{0, 100000} {
+			t.Run(name+map[bool]string{true: "_steps"}[steps != 0], func(t *testing.T) {
+				t.Parallel()
+				it := startBounds(t)
+				if err := it.Exec(context.Background(), boundsPrelude); err != nil {
+					t.Fatal(tracebackOf(err))
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if steps == 0 {
+					defer time.AfterFunc(200*time.Millisecond, cancel).Stop()
+				}
+				var err error
+				if !bounded(t, "Run", func() {
+					err = it.Run(ctx, func(th *Thread) error {
+						th.SetMaxSteps(steps)
+						return th.Exec(src)
+					})
+				}) {
+					return
+				}
+				if err != nil {
+					t.Errorf("Run returned %v", tracebackOf(err))
+				}
+				if err := it.Exec(context.Background(), "assert seen"); err != nil {
+					t.Error("the program did not find what it attacks")
+				}
+			})
+		}
+	}
 }
 
 // bufferedLockHeld leaves a buffered file whose lock a daemon thread holds
@@ -583,10 +720,25 @@ def get(p):
 		"semlock":  "import _multiprocessing\ns = _multiprocessing.SemLock(1, 0, 1, '/orochi_waits_%d' % os.getpid(), True)\nlater(s.release)\nassert s.acquire()\nassert not s.acquire(True, 0.05)",
 		"imports":  "import _imp\ngo = threading.Event()\ndef hold():\n    _imp.acquire_lock(); go.set(); time.sleep(0.05); _imp.release_lock()\nthreading.Thread(target=hold).start(); go.wait()\nimport colorsys",
 		"warnings": "import _warnings, warnings\ngo = threading.Event()\ndef hold():\n    _warnings._acquire_lock(); go.set(); time.sleep(0.05); _warnings._release_lock()\nthreading.Thread(target=hold).start(); go.wait()\nwarnings.simplefilter('ignore'); warnings.warn('x')",
+		"pipe":     "data = os.urandom(1 << 20)\ndef collect(r, out):\n    while b := os.read(r, 1 << 20): out.append(b)\nfor use_file in False, True:\n    r, w = os.pipe(); out = []\n    t = later(collect, r, out)\n    if use_file:\n        with open(w, 'wb') as f: assert f.write(data) == len(data)\n    else:\n        assert os.write(w, data) == len(data)\n        os.close(w)\n    t.join(); os.close(r)\n    assert b''.join(out) == data",
+		"system":   "assert os.waitstatus_to_exitcode(os.system('sleep 0.1; exit 3')) == 3",
+		"connect":  "import socket, errno\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\nc = socket.socket(); c.connect(l.getsockname())\nassert os.get_blocking(c.fileno()) and c.getpeername() == l.getsockname()\ntry: c.connect(l.getsockname())\nexcept OSError as e: assert e.errno == errno.EISCONN, e\nelse: assert False\ns = l.accept()[0]; later(c.sendall, b'abc')\nassert s.recv(3, socket.MSG_WAITALL) == b'abc'\nname = l.getsockname(); l.close()\nc = socket.socket()\ntry: c.connect(name)\nexcept ConnectionRefusedError: pass\nelse: assert False\nc = socket.socket()\nassert c.connect_ex(name) == errno.ECONNREFUSED\nu = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.connect(name)\ntry: socket.socket(socket.AF_UNIX).connect(os.path.join('/', 'nonexistent', 's'))\nexcept FileNotFoundError: pass\nelse: assert False",
+		"accept":   "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\nc = socket.socket(); later(c.connect, l.getsockname())\ns, a = l.accept()\nassert a == c.getsockname() and os.get_blocking(s.fileno())",
+		"send":     "import socket, array\ndata = os.urandom(1 << 20)\ndef collect(s, out, n):\n    while n:\n        b = s.recv(1 << 16); out.append(b); n -= len(b)\nr, w = os.pipe()\nfor send in (lambda a: a.sendall(data), lambda a: a.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [r]))])):\n    a, b = socket.socketpair(); out = []\n    t = later(collect, b, out, len(data))\n    n = send(a)\n    if n: a.sendall(data[n:])\n    t.join()\n    assert b''.join(out) == data",
+		"linger":   "import socket, struct\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\nc = socket.create_connection(l.getsockname()); s = l.accept()[0]\nc.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 60))\nc.setblocking(False); n = 0\ntry:\n    while True: n += c.send(bytes(65536))\nexcept BlockingIOError: pass\nc.setblocking(True); got = []\ndef collect():\n    while b := s.recv(1 << 16): got.append(len(b))\nt = later(collect); c.close(); t.join()\nassert sum(got) == n",
+		"terminal": "import termios\nm, s = os.openpty(); at = termios.tcgetattr(s)\nos.write(s, b'x'); t = later(os.read, m, 100)\ntermios.tcdrain(s); t.join()\nos.write(s, b'x'); t = later(os.read, m, 100)\ntermios.tcsetattr(s, termios.TCSADRAIN, at); t.join()",
+		"lookup":   "import socket\nassert socket.getaddrinfo('127.0.0.1', 80, type=socket.SOCK_STREAM)[0][4] == ('127.0.0.1', 80)\nassert '127.0.0.1' in socket.gethostbyname_ex('localhost')[2]\nassert socket.gethostbyname('localhost') == '127.0.0.1'\nassert socket.getnameinfo(('127.0.0.1', 80), socket.NI_NUMERICHOST | socket.NI_NUMERICSERV) == ('127.0.0.1', '80')\ntry: socket.getaddrinfo('127.0.0.1', 'no such service')\nexcept socket.gaierror as e: assert e.errno\nelse: assert False",
+		"children": "import subprocess\np = subprocess.Popen(['sleep', '0.1'])\nassert os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT).si_pid == p.pid\nassert os.waitpid(p.pid, 0) == (p.pid, 0)\ntry: os.waitpid(p.pid, 0)\nexcept ChildProcessError: p.returncode = 0\nelse: assert False\nassert subprocess.run(['echo', 'x'], capture_output=True).stdout == b'x\\n'",
+		"kdf":      "import hashlib\nassert hashlib.pbkdf2_hmac('sha256', b'passwordPASSWORDpassword', b'saltSALTsaltSALTsaltSALTsaltSALTsalt', 4096, 40).hex() == '348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9'\nassert hashlib.scrypt(b'password', salt=b'NaCl', n=1024, r=8, p=16).hex() == 'fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b3731622eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640'",
+		"ssl":      "import ssl, socket\na, b = socket.socketpair(); data = os.urandom(1 << 20); out = []\nsc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sc.load_cert_chain(os.path.join(tmp, 'cert.pem'))\ncc = ssl.create_default_context(cafile=os.path.join(tmp, 'cert.pem')); cc.check_hostname = False\ndef serve():\n    with sc.wrap_socket(b, server_side=True) as s:\n        while sum(map(len, out)) < len(data): out.append(s.recv(1 << 16))\n        s.sendall(b'done')\nt = later(serve)\nwith cc.wrap_socket(a) as c:\n    c.sendall(data)\n    assert c.recv(10) == b'done'\n    t.join()\nassert b''.join(out) == data",
 		"rlock":    "c = threading.Condition()\ndef notify():\n    with c:\n        c.notify(); time.sleep(0.05)\nwith c:\n    later(notify)\n    assert c.wait(60)\n    assert c._is_owned()",
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, cancellable := range []bool{false, true} {
+				dir := t.TempDir()
+				if name == "ssl" {
+					writeBoundsCert(t, filepath.Join(dir, "cert.pem"))
+				}
 				it := startTestInterpreter(t, nil)
 				ctx := context.Background()
 				if cancellable {
@@ -596,7 +748,7 @@ def get(p):
 				}
 				var err error
 				if !bounded(t, "Run", func() {
-					err = it.Exec(ctx, "tmp = "+pyRepr(t.TempDir())+later+src)
+					err = it.Exec(ctx, "tmp = "+pyRepr(dir)+later+src)
 				}) {
 					return
 				}
@@ -651,5 +803,52 @@ assert b.execute('pragma busy_timeout').fetchone() == (1000000,)
 a.close(); b.close()
 `); err != nil {
 		t.Error(tracebackOf(err))
+	}
+}
+
+// TestBoundsWithoutDescriptors: the end of ctx interrupts the waits on
+// descriptors also when the code left the process none for the pipe that
+// wakes them. Other tests cannot run then: this one is not parallel.
+func TestBoundsWithoutDescriptors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the waits of darwin and linux")
+	}
+	for name, src := range map[string]string{
+		"read":   "os.read(r, 1)",
+		"recv":   "b.recv(1)",
+		"accept": "l.accept()",
+		"select": "select.select([b], [], [])",
+		"poll":   "p = select.poll(); p.register(b, select.POLLIN); p.poll()",
+		"write":  "while True: os.write(w, bytes(4096))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			it := startBounds(t)
+			if err := it.Exec(context.Background(), `
+import os, socket, select, resource
+r, w = os.pipe(); a, b = socket.socketpair()
+l = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)
+def exhaust():
+    # As many descriptors as the limit lets the process have.
+    top = os.dup(r); os.close(top)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (top + 1, limit[1]))
+    try:
+        while True: os.dup(r)
+    except OSError: pass
+limit = resource.getrlimit(resource.RLIMIT_NOFILE)
+`); err != nil {
+				t.Fatal(tracebackOf(err))
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			var err error
+			if !bounded(t, "Run", func() {
+				err = it.Exec(ctx, "try:\n    exhaust()\n    "+src+"\nfinally:\n    resource.setrlimit(resource.RLIMIT_NOFILE, limit)")
+			}) {
+				t.Skip("the other cases need descriptors")
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Exec returned %v, want context.DeadlineExceeded", err)
+			}
+		})
 	}
 }
