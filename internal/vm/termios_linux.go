@@ -1,12 +1,7 @@
 //go:build darwin || linux
 
-// The linux terminal operations of termios.go: what the tc* and cf*
-// functions of glibc 2.39 do (sysdeps/unix/sysv/linux/tcgetattr.c,
-// tcsetattr.c and speed.c), over the ioctls of golang.org/x/sys/unix, and
-// the constants of the linux headers. The structure termios of glibc is not
-// the kernel's: it has NCCS (32) control characters, where the kernel has
-// 19, and the speeds are in c_cflag (the speed fields of the glibc
-// structure are not set from the kernel's, which has none).
+// The linux terminal operations of termios.go, over the ioctls of
+// golang.org/x/sys/unix, and the constants of the linux headers.
 
 package vm
 
@@ -16,8 +11,7 @@ import (
 
 // The indexes and flags of termios.go (linux's <termios.h>).
 const (
-	termiosNCCS   = 32 // glibc's NCCS (<bits/termios-c_cc.h>)
-	termiosKNCCS  = 19 // the kernel's, __KERNEL_NCCS
+	termiosNCCS   = 32
 	termiosVMIN   = 6
 	termiosVTIME  = 5
 	termiosICANON = 0x0002
@@ -41,23 +35,7 @@ const (
 	tcTCION  = 3
 )
 
-// The bits of c_cflag that hold the baud rate (<bits/termios-cbaud.h>:
-// CBAUD and CBAUDEX), the bit of c_iflag that glibc uses to remember that
-// the input speed was set to 0 (IBAUD0, in speed.c and tcsetattr.c), the
-// speeds that cfsetospeed and cfsetispeed take (B57600 to __MAX_BAUD) and
-// the value of the control characters that the kernel does not have
-// (_POSIX_VDISABLE).
-const (
-	termiosCBAUD     = 0o010017
-	termiosCBAUDEX   = 0o010000
-	termiosIBAUD0    = 0o20000000000
-	termiosB57600    = 0o010001
-	termiosMaxBaud   = 0o010017
-	termiosVDisable  = 0
-	termiosSpeedMask = termiosCBAUD | termiosCBAUDEX
-)
-
-// termiosMode is glibc's struct termios.
+// termiosMode is the struct termios of <termios.h>.
 type termiosMode struct {
 	Iflag  uint32
 	Oflag  uint32
@@ -67,47 +45,6 @@ type termiosMode struct {
 	Cc     [termiosNCCS]uint8
 	Ispeed uint32
 	Ospeed uint32
-}
-
-// termiosTcgetattr behaves as tcgetattr: the TCGETS ioctl on the kernel's
-// structure, with the 19 control characters of the kernel followed by
-// _POSIX_VDISABLE up to NCCS, and c_ispeed and c_ospeed taken from c_cflag.
-func termiosTcgetattr(fd int) (*termiosMode, int) {
-	k, err := unix.IoctlGetTermios(fd, unix.TCGETS)
-	if err != nil {
-		return nil, int(err.(unix.Errno))
-	}
-	mode := &termiosMode{Iflag: k.Iflag, Oflag: k.Oflag, Cflag: k.Cflag, Lflag: k.Lflag, Line: k.Line}
-	mode.Ispeed = k.Cflag & termiosSpeedMask
-	mode.Ospeed = k.Cflag & termiosSpeedMask
-	copy(mode.Cc[:termiosKNCCS], k.Cc[:])
-	for i := termiosKNCCS; i < termiosNCCS; i++ {
-		mode.Cc[i] = termiosVDisable
-	}
-	return mode, 0
-}
-
-// termiosTcsetattr behaves as tcsetattr: the TCSETS, TCSETSW or TCSETSF
-// ioctl of the action, EINVAL for another, with the kernel's structure
-// made of the first 19 control characters and without IBAUD0.
-func termiosTcsetattr(fd int, when int, mode *termiosMode) int {
-	var cmd uint
-	switch when {
-	case tcTCSANOW:
-		cmd = unix.TCSETS
-	case tcTCSADRAIN:
-		cmd = unix.TCSETSW
-	case tcTCSAFLUSH:
-		cmd = unix.TCSETSF
-	default:
-		return int(unix.EINVAL)
-	}
-	k := &unix.Termios{Iflag: mode.Iflag &^ termiosIBAUD0, Oflag: mode.Oflag, Cflag: mode.Cflag, Lflag: mode.Lflag, Line: mode.Line}
-	copy(k.Cc[:], mode.Cc[:termiosKNCCS])
-	if err := unix.IoctlSetTermios(fd, cmd, k); err != nil {
-		return int(err.(unix.Errno))
-	}
-	return 0
 }
 
 // termiosTcsendbreak behaves as tcsendbreak: the TCSBRK ioctl with a
@@ -165,56 +102,6 @@ func termiosTcgetwinsize(fd int) (*unix.Winsize, int) {
 func termiosTcsetwinsize(fd int, w *unix.Winsize) int {
 	if err := unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, w); err != nil {
 		return int(err.(unix.Errno))
-	}
-	return 0
-}
-
-// termiosCfgetospeed is cfgetospeed: the speed bits of c_cflag.
-func termiosCfgetospeed(mode *termiosMode) uint64 {
-	return uint64(mode.Cflag & termiosSpeedMask)
-}
-
-// termiosCfgetispeed is cfgetispeed: 0 when cfsetispeed was given 0
-// (IBAUD0 of c_iflag), else the speed bits of c_cflag.
-func termiosCfgetispeed(mode *termiosMode) uint64 {
-	if mode.Iflag&termiosIBAUD0 != 0 {
-		return 0
-	}
-	return uint64(mode.Cflag & termiosSpeedMask)
-}
-
-// termiosSpeedValid is the check of cfsetospeed and cfsetispeed.
-func termiosSpeedValid(speed uint32) bool {
-	return speed&^termiosCBAUD == 0 || (speed >= termiosB57600 && speed <= termiosMaxBaud)
-}
-
-// termiosCfsetospeed is cfsetospeed: EINVAL for a speed that is not a
-// baud rate constant, else c_ospeed and the speed bits of c_cflag.
-func termiosCfsetospeed(mode *termiosMode, speed int64) int {
-	s := uint32(speed) // (speed_t) ospeed
-	if !termiosSpeedValid(s) {
-		return int(unix.EINVAL)
-	}
-	mode.Ospeed = s
-	mode.Cflag &^= termiosSpeedMask
-	mode.Cflag |= s
-	return 0
-}
-
-// termiosCfsetispeed is cfsetispeed: as cfsetospeed, but 0 only sets
-// IBAUD0 of c_iflag, which cfgetispeed then reports.
-func termiosCfsetispeed(mode *termiosMode, speed int64) int {
-	s := uint32(speed) // (speed_t) ispeed
-	if !termiosSpeedValid(s) {
-		return int(unix.EINVAL)
-	}
-	mode.Ispeed = s
-	if s == 0 {
-		mode.Iflag |= termiosIBAUD0
-	} else {
-		mode.Iflag &^= termiosIBAUD0
-		mode.Cflag &^= termiosSpeedMask
-		mode.Cflag |= s
 	}
 	return 0
 }

@@ -3,16 +3,9 @@
 // The linux parts of socketmodule.go: the socket system calls, made as
 // the C library makes them for 64-bit linux, and name resolution.
 //
-// orochi: a pure-Go program on linux has no C library, so name resolution
-// is glibc's (getaddrinfo, getnameinfo and the gethostby* functions with
-// the name service switch of the hosts database), written in
-// socketmodule_linux_nss.go and socketmodule_linux_gai.go over the files
-// /etc/nsswitch.conf, /etc/hosts and /etc/host.conf and Go's DNS client for
-// the "dns" source; the other sources of the switch (modules of glibc that
-// need the C library) are not available. The EAI_* codes are glibc's, which
-// are negative. The interface is the one of socketmodule.go (addrinfo,
-// hostent and the EAI/h_errno codes). The socket system calls themselves
-// are the kernel's, exactly what the thin wrappers of the C library call.
+// orochi: a pure-Go program on linux has no C library. Name resolution is in
+// files of its own. The socket system calls are the kernel's, which the thin
+// wrappers of the C library call.
 
 package vm
 
@@ -611,7 +604,6 @@ func libc_inet_ntoa(src [4]byte) string {
 	return fmt.Sprintf("%d.%d.%d.%d", src[0], src[1], src[2], src[3])
 }
 
-/* Name resolution is in socketmodule_linux_nss.go and socketmodule_linux_gai.go. */
 
 /*
 /etc/services, as nss_files reads it: name port/protocol aliases, with
