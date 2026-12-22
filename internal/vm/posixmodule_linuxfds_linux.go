@@ -28,7 +28,7 @@ const (
 func new_fd(ts *ThreadState, fn func() (int, error)) Value {
 	_save := PyEval_SaveThread(ts)
 	fd := posix_result_n[int](ts)(fn())
-	PyEval_RestoreThread(_save)
+	restore_or_close(_save, fd)
 	if fd < 0 {
 		return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 	}

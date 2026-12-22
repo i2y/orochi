@@ -278,7 +278,7 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 	if fd == -1 {
 		_save := PyEval_SaveThread(ts)
 		self.epfd = epoll_create1(ts, EPOLL_CLOEXEC) // HAVE_EPOLL_CREATE1
-		PyEval_RestoreThread(_save)
+		restore_or_close(_save, self.epfd)
 		if self.epfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
 			self.epfd = epoll_create1(ts, EPOLL_CLOEXEC)
 		}

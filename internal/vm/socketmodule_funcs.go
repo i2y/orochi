@@ -364,8 +364,8 @@ func socket_dup(ts *ThreadState, self, fdobj Value) Value {
 		// orochi: a descriptor of the code (sandbox_fds.go).
 		return set_error(ts)
 	}
+	defer sandboxFdDone(ts, fd)
 	newfd := _Py_dup(ts, fd)
-	sandboxFdDone(ts, fd)
 	if newfd == INVALID_SOCKET {
 		return NULL
 	}
@@ -419,7 +419,11 @@ again:
 	} else {
 		ret = libc_socketpair(ts, family, type_, proto, &sv)
 	}
-	PyEval_RestoreThread(_save)
+	if ret >= 0 {
+		restore_or_close(_save, int(sv[0]), int(sv[1]))
+	} else {
+		PyEval_RestoreThread(_save)
+	}
 
 	if ret < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
 		collected = true

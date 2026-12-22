@@ -2059,6 +2059,14 @@ func _posix_listdir(ts *ThreadState, path *path_t, list Value) Value {
 	var return_str bool /* if false, return bytes */
 	fd := -1            // HAVE_FDOPENDIR
 
+	// orochi: the thread can end when it takes the GIL (restore_or).
+	closed := false
+	defer func() {
+		if dirp != nil && !closed {
+			unix.Close(dirp.fd)
+		}
+	}()
+
 	ts.errno = 0
 	if path.is_fd { // HAVE_FDOPENDIR
 		/* closedir() closes the FD, so we duplicate it */
@@ -2142,6 +2150,7 @@ exit:
 		if fd > -1 { // HAVE_FDOPENDIR
 			rewinddir(dirp)
 		}
+		closed = true
 		closedir(ts, dirp)
 		PyEval_RestoreThread(_save)
 	}
@@ -3150,7 +3159,7 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 				return posix_result_n[int](ts)(unix.Open(*path.narrow, flags, uint32(mode)))
 			})
 		}
-		PyEval_RestoreThread(_save)
+		restore_or_close(_save, fd)
 		if fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
 			collected = true
 			continue
@@ -3541,11 +3550,18 @@ func os_pipe_impl(ts *ThreadState, module Value) Value {
 	var fds [2]int
 	var res int
 	collected := false
+	restore := func(_save *ThreadState) {
+		if res == 0 {
+			restore_or_close(_save, fds[0], fds[1])
+		} else {
+			PyEval_RestoreThread(_save)
+		}
+	}
 
 	pipe := func() {
 		_save := PyEval_SaveThread(ts)
 		res = posix_result(ts, unix.Pipe(fds[:]))
-		PyEval_RestoreThread(_save)
+		restore(_save)
 
 		if res == 0 {
 			if _Py_set_inheritable(ts, fds[0], 0, nil) < 0 {
@@ -3567,7 +3583,7 @@ again:
 	if HAVE_PIPE2 {
 		_save := PyEval_SaveThread(ts)
 		res = pipe2(ts, fds[:], unix.O_CLOEXEC)
-		PyEval_RestoreThread(_save)
+		restore(_save)
 
 		if res != 0 && ts.errno == int(unix.ENOSYS) {
 			pipe()
@@ -6852,6 +6868,19 @@ func ScandirIterator_closedir(ts *ThreadState, iterator *ScandirIterator) {
 	}
 }
 
+// ScandirIterator_release closes the directory of iterator without the GIL,
+// unless a thread reads it, which closes it then (runtime_end.go).
+func ScandirIterator_release(iterator *ScandirIterator) {
+	if PyMutex_LockFast(&iterator.read_mutex) {
+		dirp := iterator.dirp
+		iterator.dirp = nil
+		PyMutex_Unlock(&iterator.read_mutex)
+		if dirp != nil {
+			unix.Close(dirp.fd)
+		}
+	}
+}
+
 // ScandirIterator_iternext returns the next DirEntry, or NULL at the end
 // (closing the directory) or with an exception.
 func ScandirIterator_iternext(ts *ThreadState, op Value) Value {
@@ -6871,7 +6900,12 @@ func ScandirIterator_iternext(ts *ThreadState, op Value) Value {
 		if direntp == nil {
 			err = ts.errno
 		}
-		PyEval_RestoreThread(_save)
+		restore_or(_save, func() {
+			PyMutex_Unlock(&iterator.read_mutex)
+			if iterator.closed.Load() {
+				ScandirIterator_release(iterator)
+			}
+		})
 
 		if direntp == nil {
 			break
@@ -7005,7 +7039,7 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 
 		_save := PyEval_SaveThread(ts)
 		iterator.dirp = fdopendir(ts, fd)
-		PyEval_RestoreThread(_save)
+		restore_or(_save, func() { ScandirIterator_release(iterator) })
 	} else {
 		if iterator.path.narrow != nil {
 			path_str = *iterator.path.narrow
@@ -7015,7 +7049,7 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 
 		_save := PyEval_SaveThread(ts)
 		iterator.dirp = opendir(ts, path_str)
-		PyEval_RestoreThread(_save)
+		restore_or(_save, func() { ScandirIterator_release(iterator) })
 		if iterator.dirp == nil && collectDescriptors(ts) { // orochi: dropped_files.go
 			iterator.dirp = opendir(ts, path_str)
 		}

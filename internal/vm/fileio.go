@@ -489,7 +489,11 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 					nfd = -1
 					ts.errno = posix_errno(e)
 				}
-				PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+				if sb == nil {
+					restore_or_close(_save, nfd) // Py_END_ALLOW_THREADS
+				} else {
+					PyEval_RestoreThread(_save)
+				}
 				self.fd = nfd
 				if self.fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
 					collected = true
@@ -1171,8 +1175,8 @@ func portable_lseek(ts *ThreadState, self *fileio, posobj Value, whence int, sup
 	}
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	off, e := unix.Seek(fd, pos, whence)
+	sandboxFdDone(ts, fd)       // before the GIL, at which the thread can end
 	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
-	sandboxFdDone(ts, fd)
 	if e != nil {
 		off = -1
 		ts.errno = posix_errno(e)

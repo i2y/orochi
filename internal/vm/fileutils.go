@@ -1177,7 +1177,7 @@ func _Py_open_impl(ts *ThreadState, pathname string, flags int, gil_held int) in
 			e := eintr_start_open(ts)
 			_save := PyEval_SaveThread(ts)
 			fd = intr_call(ts, e, intr_again, func() int { return libc_open(ts, pathname, flags) })
-			PyEval_RestoreThread(_save)
+			restore_or_close(_save, fd)
 			if !(fd < 0 && ts.errno == EINTR) {
 				break
 			}
@@ -1577,7 +1577,7 @@ func _Py_dup(ts *ThreadState, fd int) int {
 	// HAVE_FCNTL_H and F_DUPFD_CLOEXEC are defined.
 	_save := PyEval_SaveThread(ts)
 	newfd := libc_fcntl(ts, fd, unix.F_DUPFD_CLOEXEC, 0)
-	PyEval_RestoreThread(_save)
+	restore_or_close(_save, newfd)
 	if newfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
 		newfd = libc_fcntl(ts, fd, unix.F_DUPFD_CLOEXEC, 0)
 	}
