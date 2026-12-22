@@ -576,11 +576,9 @@ tracing. Snapshots that CPython saved can be loaded and compared. To see what
 uses the memory of a Go program that embeds orochi, take a heap profile with
 Go's `runtime/pprof`; it shows Go functions, not Python lines.
 
-Some functions of `os` are missing too: `fork` and `forkpty` (`subprocess`,
-`os.system`, `posix_spawn`, `posix_spawnp`, and the `spawn*` and `exec*`
-functions work), `readv`, `writev`, `pwrite`, `preadv`, `pwritev`,
-`sendfile`, and others. The full list is at the top of
-`internal/vm/posixmodule.go`.
+`os` has no `fork` and no `forkpty` (`subprocess`, `os.system`, `posix_spawn`,
+`posix_spawnp`, and the `spawn*` and `exec*` functions work). How the other
+functions differ from CPython's is at the top of `internal/vm/posixmodule.go`.
 
 The accelerator modules `_datetime`, `_elementtree` and `_zoneinfo` are built
 in (`internal/vm/datetimemodule.go`, `internal/vm/elementtreemodule.go` and
@@ -659,6 +657,8 @@ available.
   The other functions of the C library behave on Linux as in CPython built
   on Ubuntu 24.04: name resolution, terminal attributes and shared memory as
   in glibc 2.39, with the constants of the headers of Linux 6.8.
+  `os.confstr("CS_GNU_LIBC_VERSION")` is the version of the system's own
+  glibc; a system without one does not have the name.
 - **No `fork`.** A Go program cannot go on running in a forked child, so
   `os.fork`, `os.forkpty` and what calls them (`pty.fork`, `pty.spawn`,
   the `preexec_fn` of `subprocess`) do not work; `subprocess`, `os.system`,

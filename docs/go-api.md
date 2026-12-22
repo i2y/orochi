@@ -375,7 +375,7 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   such as `sum(itertools.count())` stops too, where `SIGINT` does not stop it in CPython, and a
   blocking wait, which the cancellation wakes as a signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
   `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes and sockets,
-  `os.waitpid` (so `subprocess`).
+  the locks of files (`fcntl.flock`, `fcntl.lockf`, `os.lockf`), `os.waitpid` (so `subprocess`).
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
@@ -416,6 +416,8 @@ What it does not interrupt:
   is the Run's `ctx`.
 - Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
   only the main thread in CPython.
+- System calls that wait after they have begun: a write of more bytes than a pipe or a socket has
+  room for, `fcntl.fcntl(fd, F_SETLKW, ...)`.
 - On Windows, the blocking waits: the interrupt is raised when they return.
 
 `Options.MaxSteps` is a budget of steps for each Run, as Starlark-go's `SetMaxExecutionSteps` is
@@ -625,18 +627,21 @@ Files:
   wherever it is, so a link swapped in during the call cannot redirect it. Paths outside the
   entries that lead into one (`/tmp` to `/private/tmp`) are resolved too.
 - Read: `open` without the flags that write or create, `os.stat`, `os.lstat`, `os.access` (which
-  returns False), `os.listdir`, `os.scandir`, `os.readlink`, `io.open_code` and the imports.
+  returns False), `os.listdir`, `os.scandir`, `os.readlink`, `os.statvfs`, `os.pathconf`,
+  `os.getxattr`, `os.listxattr`, `io.open_code` and the imports.
   `os.listdir` and `os.scandir` of a descriptor need a Read entry for the directory it names,
   and so does `DirEntry.stat` of their entries.
   Write: `open` for writing or creating, `os.mkdir`, `os.rmdir`, `os.unlink`, `os.remove`,
-  `os.truncate`, `os.chmod`, `os.chown`, `os.utime`, and for both paths `os.rename`,
+  `os.truncate`, `os.chmod`, `os.chown`, `os.utime`, `os.chflags`, `os.lchflags`,
+  `os.setxattr`, `os.removexattr`, and for both paths `os.rename`,
   `os.replace` and `os.link` (whose source needs a Write entry too, so that no read-only file is
-  linked into a writable directory). Never: `os.symlink`, `os.chdir`, `os.fchdir`.
+  linked into a writable directory). Never: `os.symlink`, `os.mkfifo`, `os.mknod`, `os.chdir`,
+  `os.fchdir`, `os.chroot`.
 - `dir_fd` is not available: it raises `NotImplementedError`, the `*at` functions are not in
   `os._have_functions`, and so `shutil.rmtree` uses paths. (`os.supports_dir_fd` still holds
   `os.lstat`, which `os.py` adds for `HAVE_LSTAT`.)
 - A change through a descriptor (`os.fchmod`, `os.fchown`, `os.ftruncate`, `FileIO.truncate`,
-  `os.utime` of a descriptor, `fcntl` and `ioctl` commands that change a file, the changes of
+  `os.posix_fallocate`, `os.utime`, `os.setxattr` and `os.removexattr` of a descriptor, `fcntl` and `ioctl` commands that change a file, the changes of
   `termios`) needs a Write entry for the file that the descriptor names when it is made
   (`F_GETPATH` on darwin, `/proc/self/fd` on Linux), and is refused when that path is not known.
   The `fcntl` and `ioctl` commands that act on other processes or terminals (`F_SETOWN`,
@@ -689,7 +694,8 @@ Descriptors:
 
 - The code may use its own descriptors only: those that the interpreter opened for it (`open`,
   `os.open`, `os.pipe`, `os.dup`, `os.openpty`, `fcntl`'s `F_DUPFD`, `socket`, `accept`,
-  `socketpair`, `socket.dup`, `select.kqueue`, `select.epoll`, and the descriptors that
+  `socketpair`, `socket.dup`, `select.kqueue`, `select.epoll`, `os.memfd_create`, `os.eventfd`,
+  `os.timerfd_create`, and the descriptors that
   `recvmsg` receives in `SCM_RIGHTS`), the standard streams when they are descriptors
   (`Options.Stdin`, `Stdout` and `Stderr` nil or an `*os.File`), and those that the host grants
   in `FDs`. Other descriptors of the process, such as the files, sockets and pipes that Go code
@@ -731,7 +737,7 @@ Processes:
   `faulthandler.register`, `faulthandler.dump_traceback_later(exit=True)`, `os._exit`, `os.setuid`,
   `os.setgroups`, `os.initgroups` and the other functions that set ids, `os.setpgid`, `os.setpgrp`,
   `os.setsid`, `os.tcsetpgrp`, `os.login_tty`, `os.nice`, `os.setpriority`, `os.sched_setscheduler`,
-  `os.sched_setparam`, `os.sched_setaffinity`, `os.setns`, `os.unshare`, `os.umask`,
+  `os.sched_setparam`, `os.sched_setaffinity`, `os.setns`, `os.unshare`, `os.umask`, `os.sync`,
   `resource.setrlimit`, `resource.prlimit`, `time.clock_settime`, `socket.sethostname`,
   `_posixshmem.shm_open` and `shm_unlink`.
 - Allowed: the environment, which is the interpreter's own (`os.environ`, `os.putenv`);
@@ -739,15 +745,17 @@ Processes:
   `signal.set_wakeup_fd` (of a descriptor of the code), which are the interpreter's; and
   information about the system: `os.uname`,
   `os.cpu_count`, `os.getpid`, `os.getuid` and the other ids, `os.getcwd`, `os.getloadavg`,
-  `os.sysconf`, `os.urandom`, `socket.gethostname`, the network interfaces (`socket.if_nameindex`,
+  `os.sysconf`, `os.confstr` (but not macOS's directories of the user; the version of glibc on
+  Linux is read from the system's `libc.so.6`, whatever the entries say), `os.urandom`,
+  `os.getrandom`, `socket.gethostname`, the network interfaces (`socket.if_nameindex`,
   `if_nametoindex`, `if_indextoname`), `pwd`, `grp`, the resolver's files (`/etc/services`,
   `/etc/protocols`), the proxy settings of macOS (`_scproxy`, which `urllib.request` reads), and the
   time zone files of the system.
 
-`TestSandboxClasses` lists the functions and methods of the built-in modules (3,684 on darwin):
+`TestSandboxClasses` lists the functions and methods of the built-in modules (3,949 on darwin):
 each has a class (pure, information, descriptor object, descriptor, path read, path write,
 descriptor change, network, subprocess, process), and the test calls each one of a checked class
-in a sandbox and expects the refusal, and calls the 22 functions of other classes that also take
+in a sandbox and expects the refusal, and calls the 25 functions of other classes that also take
 a descriptor with a descriptor of the host, which must give `EBADF`.
 
 What the sandbox does not cover:
@@ -769,6 +777,8 @@ What the sandbox does not cover:
   `os.link` can copy). On Linux the kernel is given the socket that the check found.
 - `setsockopt`: joining a multicast group is not checked.
 - Resources: time, memory, disk space, threads, descriptors (see "Cancellation and budgets").
+  The files of `os.memfd_create` on Linux are memory of the kernel, which `SetMemoryLimit` does
+  not count.
 - Information about the system, as listed above, and whether a link outside the entries leads
   into one.
 
