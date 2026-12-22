@@ -78,7 +78,10 @@ type fileio struct {
 	   issues / bugs. Both the underlying file descriptor and file may be
 	   modified outside of the fileio object / Python (ex. gh-90102, GH-121941,
 	   gh-109523). */
-	statAtopen  *_Py_stat_struct
+	statAtopen *_Py_stat_struct
+	// orochi: writer is the record of the file while it is open for writing
+	// (dropped_files.go).
+	writer      *fileWriter
 	weakreflist *weakrefList
 	dict        *DictObject
 }
@@ -124,6 +127,7 @@ func fileio_dealloc_warn(ts *ThreadState, op, source Value) Value {
 func internal_close(ts *ThreadState, self *fileio) int {
 	err := 0
 	save_errno := 0
+	fileWriterClosed(ts, self) // orochi: dropped_files.go
 	if self.fd >= 0 {
 		fd := self.fd
 		self.fd = -1
@@ -182,6 +186,7 @@ func _io_FileIO_close_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value
 	res = PyObject_CallMethodOneArg(ts, typeValue(state.PyRawIOBase_Type),
 		_Py_ID.close.value(), valueOf(self))
 	if !self.closefd {
+		fileWriterClosed(ts, self) // orochi: dropped_files.go
 		self.fd = -1
 		finalizerRelease(valueOf(self), iobase_finalize)
 		return res
@@ -439,6 +444,13 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 			goto error
 		}
 
+		// orochi: what the program dropped is written before the file is
+		// truncated, and before it is read (dropped.go).
+		settleDatabases(ts)
+		if flags&unix.O_TRUNC != 0 && Is(opener, Py_None) {
+			settlePath(ts, name)
+		}
+
 		ts.errno = 0
 		if Is(opener, Py_None) {
 			for {
@@ -519,7 +531,10 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 	fd = self.fd
 	_save = PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	fstat_result = _Py_fstat_noraise(ts, fd, statAtopen)
-	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+	PyEval_RestoreThread(_save)                               // Py_END_ALLOW_THREADS
+	if fstat_result == 0 && settleFile(ts, statAtopen, nil) { // orochi: dropped_files.go
+		fstat_result = _Py_fstat_noraise(ts, fd, statAtopen)
+	}
 	self.statAtopen = statAtopen
 	if fstat_result < 0 {
 		/* Tolerate fstat() errors other than EBADF.  See Issue #25717, where
@@ -556,6 +571,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		}
 	}
 
+	fileWriterOpened(ts, self) // orochi: dropped_files.go
 	goto done
 
 	// orochi: C's label bad_mode is inside the switch, where its first
@@ -721,6 +737,7 @@ func _io_FileIO_readinto_impl(ts *ThreadState, self *fileio, cls *TypeObject, bu
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
+	settleRead(ts, self) // orochi: dropped_files.go
 	n = _Py_read_ex(ts, self.fd, buffer.Buf[:buffer.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno
@@ -790,6 +807,7 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio) Value {
 	}
 	defer sandboxFdDone(ts, self.fd)
 
+	settleRead(ts, self) // orochi: dropped_files.go
 	if self.statAtopen != nil && int64(self.statAtopen.Size) < int64(_PY_READ_MAX) {
 		end = Py_off_t(self.statAtopen.Size)
 	} else {
@@ -965,6 +983,7 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
+	settleRead(ts, self) // orochi: dropped_files.go
 	n = _Py_read_ex(ts, self.fd, bytes, self.regular())
 	if n == -1 {
 		/* copy errno because Py_DECREF() can indirectly modify it */
@@ -1041,6 +1060,7 @@ func _io_FileIO_write_impl(ts *ThreadState, self *fileio, cls *TypeObject, b *Py
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
+	settleWrite(ts, self) // orochi: dropped_files.go
 	n = _Py_write_ex(ts, self.fd, b.Buf[:b.Len], self.regular())
 	/* copy errno because PyBuffer_Release() can indirectly modify it */
 	err = ts.errno

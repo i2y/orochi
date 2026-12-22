@@ -796,6 +796,7 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
+	settleBeforeClose(ts, self) // orochi: dropped_files.go
 	if !bufferedEnterInitialized(ts, self) {
 		return NULL
 	}
@@ -2560,6 +2561,7 @@ func _io_BufferedWriter___init___impl(ts *ThreadState, self *buffered, raw Value
 		self.fastClosedChecks = 1
 	}
 
+	fileWriterBuffered(self) // orochi: dropped_files.go
 	self.ok = 1
 	return 0
 }
@@ -3159,6 +3161,7 @@ func _io_BufferedRandom___init___impl(ts *ThreadState, self *buffered, raw Value
 		self.fastClosedChecks = 1
 	}
 
+	fileWriterBuffered(self) // orochi: dropped_files.go
 	self.ok = 1
 	return 0
 }

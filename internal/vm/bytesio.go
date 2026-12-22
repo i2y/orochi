@@ -67,6 +67,9 @@ type bytesio struct {
 	// orochi: bufShared stands in for the reference count of buf (see
 	// SHARED_BUF).
 	bufShared bool
+	// orochi: holderSeq is the number of the newest object that was looked
+	// at for a reference to the BytesIO (dropped_files.go).
+	holderSeq uint64
 }
 
 func bytesio_CAST(op Value) *bytesio { return cast[bytesio](op.O) }
@@ -482,6 +485,7 @@ func _io_BytesIO_getbuffer_impl(ts *ThreadState, self *bytesio, cls *TypeObject)
 	var buf *bytesiobuf
 	var view Value
 
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -509,6 +513,7 @@ func _io_BytesIO_getvalue(ts *ThreadState, self Value) Value {
 }
 
 func _io_BytesIO_getvalue_impl(ts *ThreadState, self *bytesio) Value {
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -626,6 +631,7 @@ skip_optional:
 func _io_BytesIO_read_impl(ts *ThreadState, self *bytesio, size int) Value {
 	var n int
 
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -708,6 +714,7 @@ skip_optional:
 func _io_BytesIO_readline_impl(ts *ThreadState, self *bytesio, size int) Value {
 	var n int
 
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -824,6 +831,7 @@ exit:
 func _io_BytesIO_readinto_impl(ts *ThreadState, self *bytesio, buffer *Py_buffer) Value {
 	var len, n int
 
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -974,6 +982,7 @@ skip_optional:
 }
 
 func _io_BytesIO_seek_impl(ts *ThreadState, self *bytesio, pos int, whence int) Value {
+	settleBytesIO(ts, self) // orochi: dropped_files.go
 	if check_closed(ts, self) != 0 {
 		return NULL
 	}
@@ -1286,6 +1295,7 @@ func _io_BytesIO___init___impl(ts *ThreadState, self *bytesio, initvalue Value) 
 	/* In case, __init__ is called multiple times. */
 	self.stringSize = 0
 	self.pos = 0
+	self.holderSeq = ts.interp.fin.lastHolder // orochi: dropped_files.go
 
 	if atomic.LoadInt64(&self.exports) > 0 {
 		// orochi: as check_exports.

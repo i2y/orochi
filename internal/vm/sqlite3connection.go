@@ -322,6 +322,10 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 		}
 	}
 
+	// orochi: a shelf that the program dropped may be over this database
+	// (dropped.go).
+	settleDatabases(ts)
+
 	path := PyBytes_AS_STRING(bytesV)
 	tls := sqliteThreadTLS(ts)
 	// orochi: SQLite's files in a sandbox (sqlite3sandbox.go).

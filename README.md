@@ -587,9 +587,16 @@ available.
   thread next reaches a safe point, or at `gc.collect()`, which runs Go's
   collector and then the pending finalizers. `del x` alone runs nothing. At
   exit, every live object that has a finalizer is finalized, except what a
-  daemon thread still holds. Code that relies
-  on prompt closing of files or on the order of `__del__` calls (for example
-  `open(...).read()` in a loop) should use `with` and explicit `close()`.
+  daemon thread still holds.
+- **Files that are not closed.** CPython writes and closes a file when the
+  program drops the file object. orochi does so before the program, or a
+  process that it starts, looks at the file: after
+  `open(path, 'w').write(text)` a read, `os.stat()`, a rename and a copy see
+  the text, and so do the archives and databases of the standard library
+  (`gzip`, `zipfile`, `wave`, `shelve` and so on). Another process that was
+  running before, or a crash, may find the file without its last data until
+  the next collection. Use `with` or `close()` where that matters, and where
+  the order of `__del__` calls does.
 - **Cycles with finalizers.** An object that has a finalizer and is part of a
   reference cycle is never freed by Go. Its finalizer runs at exit and its
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns

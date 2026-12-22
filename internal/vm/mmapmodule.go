@@ -1266,6 +1266,7 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 	mmap_fullfsync(ts, fd)
 
 	if fd != -1 {
+		settleFd(ts, fd) // orochi: dropped_files.go
 		_save := PyEval_SaveThread(ts)
 		fstat_result = _Py_fstat_noraise(ts, fd, &status)
 		PyEval_RestoreThread(_save)

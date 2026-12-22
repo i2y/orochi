@@ -2684,6 +2684,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 	// orochi: the objects made so far, the streams among them, are
 	// finalized after the modules are gone (finalizeLiveObjects).
 	tstate.interp.fin.stdioSeq = tstate.interp.fin.nextSeq
+	fileWritersForget(tstate) // orochi: dropped_files.go
 
 	goto done
 

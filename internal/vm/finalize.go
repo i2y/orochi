@@ -182,6 +182,10 @@ type finalizerState struct {
 
 	// The rest is guarded by the GIL.
 
+	// droppedState is what the search for dropped objects keeps
+	// (dropped.go).
+	droppedState
+
 	// daemons is the list of the thread states of the threads that still
 	// ran when the interpreter's finalization started, whose frames keep
 	// what they hold (finalizationOrder).
@@ -390,6 +394,7 @@ func registerFinalizer(ts *ThreadState, obj Value, kind finKind, goFinalizer boo
 	fs.registry = append(fs.registry, finEntry{
 		wp: weak.Make(obj.O), seq: fs.nextSeq, kind: kind, goFinalizer: goFinalizer,
 	})
+	fs.noteHolder(obj, kind, fs.nextSeq)
 	if goFinalizer {
 		wi := interpreterWeakPointer(ts.interp)
 		seq := fs.nextSeq

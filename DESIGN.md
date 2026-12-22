@@ -743,6 +743,24 @@ Releases without a finalizer: an object whose `tp_dealloc` frees a resource but 
 is freed as usual, cycles included. The cleanup queues the release on the same queue, where
 it runs with the GIL after the finalizers of its batch; a sqlite3 Connection has
 `tp_finalize` and is registered.
+What the program dropped and still looks for (`internal/vm/dropped.go`): after
+`open(path, 'w').write(text)` the text is in the buffer of a file object that nothing refers to,
+and a program that reads the file next would find it empty without an error, where CPython has
+closed the file. So the calls that can see the difference collect first, when there is an object
+that may be dropped and holds data. The interpreter keeps the file objects that are open for
+writing by device and inode. Opening a file, reading, `stat`, `truncate`, `utime` and `mmap` look
+the file up there; starting a process, sending a signal, `os._exit` and `exec` look at all of
+them; reading a `BytesIO` and closing a file look for an object of a class with a finalizer that
+has it as an attribute (a `GzipFile`, a `ZipFile`); opening a file or a database looks for a shelf
+or a `dbm.dumb` database with changes. An object may be dropped when Go has cleared the weak
+pointer to it, or when it holds data and is no variable of the running functions nor a global of
+their modules. The collections that find nothing are limited to 20 ms and a fiftieth of the run
+time after that, so a program that keeps asking for the size of a file while it writes it does not
+slow down; it can then miss a dropped file object, as it did before. In a program that closes its
+files the cost is a map entry for each file opened for writing and, for the other calls, a look at
+an empty map. Not covered: a process that runs already and waits for the file, a program that is
+killed, a `ZipFile` whose `open(name, 'w')` was dropped before the `ZipFile` is closed (a
+`ValueError`), and the end of a pipe or socket that another process waits for.
 How this differs from CPython:
 - An object with a finalizer that is part of a reference cycle (a `__del__` instance that
   refers to itself, a generator whose frame refers to an object that refers to the generator, a
