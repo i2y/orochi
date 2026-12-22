@@ -1,6 +1,9 @@
 package vm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Behavior that changed in Python/ and Parser/ between CPython 3.14 and 3.15.
 
@@ -18,4 +21,48 @@ for src in ("try: pass\nexcept E as e: pass", "try: pass\nexcept* E as e: pass")
         except Exception as e:
             print(type(e).__name__, e)
 `)
+}
+
+// TestASTNoneInLists checks that a None in a list of an AST object, through
+// which CPython reads a NULL pointer, raises ValueError.
+func TestASTNoneInLists(t *testing.T) {
+	out, _, _ := runOrochi(`
+import ast
+for src, path in (
+    ("try: pass\nexcept E: pass", "body[0].handlers"),
+    ("try: pass\nexcept* E: pass", "body[0].handlers"),
+    ("def f[T](): pass", "body[0].type_params"),
+    ("class C[T]: pass", "body[0].type_params"),
+    ("type X[T] = int", "body[0].type_params"),
+    ("match x:\n case [a]: pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case a.b | 1: pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case {1: a}: pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case {1: a}: pass", "body[0].cases[0].pattern.keys"),
+    ("match x:\n case C(a): pass", "body[0].cases[0].pattern.patterns"),
+    ("match x:\n case C(a=b): pass", "body[0].cases[0].pattern.kwd_patterns"),
+):
+    tree = ast.parse(src)
+    eval("tree." + path)[0] = None
+    try:
+        compile(tree, "f", "exec")
+        print("compiled", path)
+    except ValueError as e:
+        print(e)
+`)
+	want := strings.TrimLeft(`
+None disallowed in except handler list
+None disallowed in except handler list
+None disallowed in type parameter list
+None disallowed in type parameter list
+None disallowed in type parameter list
+None disallowed in pattern list
+None disallowed in pattern list
+None disallowed in pattern list
+None disallowed in expression list
+None disallowed in pattern list
+None disallowed in pattern list
+`, "\n")
+	if out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
 }

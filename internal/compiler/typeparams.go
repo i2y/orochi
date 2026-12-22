@@ -121,6 +121,11 @@ func (c *compiler) codegenTypeParams(tps []ast.TypeParamTy) (int32, *pyerr.Excep
 	seenDefault := false
 	values := make([]int32, len(tps))
 	for i, tp := range tps {
+		if tp == nil {
+			// orochi: only an AST object made by hand has a None here; C's
+			// _PyAST_Validate lets it pass and codegen_type_params crashes.
+			return 0, pyerr.Newf("ValueError", "None disallowed in type parameter list")
+		}
 		loc := LOC(tp)
 		var name string
 		var bound, def ast.ExprTy
