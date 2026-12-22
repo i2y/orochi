@@ -380,17 +380,6 @@ def walk(o, depth):
         elif depth and isinstance(r, (dict, set, tuple)):
             walk(r, depth - 1)
 walk(tl, 3)`,
-		// Elements that are compared when the thread leaves the set.
-		"elements": locals + `
-class K:
-    def __init__(self, h): self.h = h
-    def __hash__(self): return self.h
-    def __eq__(self, o): spin()
-for r in gc.get_referents(tl):
-    if type(r) is set:
-        seen += r
-        r.clear()
-        for k in seen: r.add(K(hash(k)))`,
 	} {
 		for _, steps := range []int64{0, 100000} {
 			t.Run(name+map[bool]string{true: "_steps"}[steps != 0], func(t *testing.T) {
@@ -421,6 +410,31 @@ for r in gc.get_referents(tl):
 				}
 			})
 		}
+	}
+}
+
+// TestLocalThreadsUnreachable: Python code cannot reach the set of the threads
+// and the dict of the dicts that a threading.local keeps. The end of a thread
+// state takes the thread out of both, after the function of the Run has
+// returned, which would compare it with elements that the code had put there.
+func TestLocalThreadsUnreachable(t *testing.T) {
+	it := startBounds(t)
+	err := it.Exec(context.Background(), `
+import gc, threading, weakref
+tl = threading.local(); tl.x = 1
+found, dummies, todo = [], [], [(tl, 4)]
+while todo:
+    o, depth = todo.pop()
+    for r in gc.get_referents(o):
+        if isinstance(r, weakref.ref): r = r()
+        if type(r).__name__ == '_localdummy': dummies.append(r)
+        if type(r) in (dict, set) and r is not tl.__dict__: found.append(r)
+        if depth and not isinstance(r, (type, int, str)): todo.append((r, depth - 1))
+assert not found, found
+assert dummies
+`)
+	if err != nil {
+		t.Error(tracebackOf(err))
 	}
 }
 
