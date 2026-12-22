@@ -353,10 +353,21 @@ func cuPrologue(in *codeUnitsInput) []*cuItem {
 	return items
 }
 
-// resumeLocation returns the location of a RESUME that orochi's instructions
-// leave out. orochi: code without any lines has none for it either, and code
-// that was compiled with -X no_debug_ranges has no columns.
+// resumeLocation returns the location of the RESUME that a frame starts at
+// (codegen_enter_scope). orochi: it is a NOP, which older pyc files do not have
+// where the instruction after it is on the same line. Code without any lines has
+// none for the RESUME either, and code that was compiled with
+// -X no_debug_ranges has no columns.
 func (in *codeUnitsInput) resumeLocation() bytecode.Position {
+	p := in.positions[in.first]
+	if p.Col == 0 && p.EndCol == 0 {
+		// The RESUME itself, or the end of a module without statements, which
+		// has the same location.
+		return p
+	}
+	if p.Col < 0 && (in.instrs[in.first].Op == bytecode.OpNop || int(p.Line) == in.firstlineno-1) {
+		return p // the same without columns; a module's is on the line 0
+	}
 	pos := noPosition
 	for _, p := range in.positions {
 		if p.Col >= 0 {
@@ -367,12 +378,6 @@ func (in *codeUnitsInput) resumeLocation() bytecode.Position {
 		}
 	}
 	return pos
-}
-
-// resumePosition reports whether p is the location of the RESUME of a scope
-// whose first line is firstlineno (codegen_enter_scope).
-func resumePosition(p bytecode.Position, firstlineno int) bool {
-	return (int(p.Line) == firstlineno || p.Line == 0) && p.Col == 0 && p.EndCol == 0
 }
 
 // makeCodeUnits translates the instructions of a code object.
@@ -695,7 +700,12 @@ func simpleProgram(in *codeUnitsInput, handlerAt []int32) *cuProgram {
 		if pc == 0 {
 			b.items = append(cuPrologue(in), b.items...)
 		}
-		if pc == in.first && !(ins.Op == bytecode.OpNop && resumePosition(in.positions[pc], in.firstlineno)) {
+		if pc == 0 && in.first > 1 {
+			// The GET_ITER of a generator expression comes before its
+			// RETURN_GENERATOR.
+			emit(b, pc, cpOpcode_RESUME, RESUME_AT_GEN_EXPR_START).pos = noPosition
+		}
+		if pc == in.first && ins.Op != bytecode.OpNop {
 			p.resume = emit(b, pc, cpOpcode_RESUME, RESUME_AT_FUNC_START)
 			p.resume.pos = in.resumeLocation()
 		}
@@ -706,8 +716,11 @@ func simpleProgram(in *codeUnitsInput, handlerAt []int32) *cuProgram {
 			case ins.Flags&bytecode.InstrFlagReturnGenerator != 0:
 				it = emit(b, pc, cpOpcode_RETURN_GENERATOR, 0)
 				emit(b, pc, cpOpcode_POP_TOP, 0)
-			case pc == in.first && p.resume == nil:
+			case pc == in.first:
+				// The RESUME, or in older pyc files a pass on its line, which
+				// CPython's compiler leaves out after it.
 				it = emit(b, pc, cpOpcode_RESUME, RESUME_AT_FUNC_START)
+				it.pos = in.resumeLocation()
 				p.resume = it
 			default:
 				it = emit(b, pc, cpOpcode_NOP, 0)
@@ -1233,9 +1246,9 @@ func readSource(con *marshalCodeConstructor, from *PyCodeObject) (*codeSource, *
 		}
 	}
 	u := &codeUnits{code: strings.Clone(code), main: s.main, exceptiontable: strings.Clone(entries)}
-	for i, op := range []byte(code) {
-		if i&1 == 0 && op == cpOpcode_RESUME {
-			u.resume = int32(i / 2)
+	for unit := range u.len() {
+		if u.opcode(unit) == cpOpcode_RESUME && code[2*unit+1] == RESUME_AT_FUNC_START {
+			u.resume = int32(unit)
 			break
 		}
 	}
