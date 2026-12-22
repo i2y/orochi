@@ -111,3 +111,24 @@ for tz in ['America/New_York', '', 'UTC', 'Asia/Tokyo', 'EST5EDT', '',
 		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr.String()))
 	}
 }
+
+// TestSandboxClocks checks that the clocks of a sandbox are those that the
+// module has names for: on Linux a number can name the clock of a process or
+// of a descriptor.
+func TestSandboxClocks(t *testing.T) {
+	for _, c := range time_clock_macros {
+		if !sandbox_clock_known(int32(c.value)) {
+			t.Errorf("%s is refused", c.name)
+		}
+	}
+	for _, pid := range []int32{1, 2, 4711} {
+		for typ := range int32(4) { // the kinds of clocks, one of them for descriptors
+			if id := ^pid<<3 | typ; sandbox_clock_known(id) {
+				t.Errorf("the clock %d of process or descriptor %d is allowed", typ, pid)
+			}
+		}
+	}
+	if sandbox_clock_known(12345) || sandbox_clock_known(-1) {
+		t.Error("an unknown clock is allowed")
+	}
+}
