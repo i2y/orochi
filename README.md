@@ -652,9 +652,16 @@ available.
   `f_lasti` count too: `dis`, `inspect.getclosurevars`, `modulefinder`,
   cloudpickle and the branch coverage of `coverage` work. `modulefinder` names
   the modules of the embedded standard library that a program imports, but does
-  not look into them for what they import. The listing of `dis`
-  is not CPython's: it leaves out the loads and stores of local variables that
-  are operands of an instruction. What runs is not `co_code`: `code()` and
+  not look into them for what they import. `dis` lists most functions as
+  CPython does. In 98% of the code objects of the standard library the
+  instructions and their arguments are the same but for one difference: the call
+  of a function of an imported module has the method form of `LOAD_ATTR`, where
+  CPython has `LOAD_ATTR` and `PUSH_NULL`. A few functions, such as very large
+  ones, are listed without the loads and stores of local variables. The
+  positions of some loads differ, and `co_stacksize` is not CPython's.
+  `sys.monitoring` and `f_trace_opcodes` have no event for the loads and stores
+  of local variables that are part of another instruction in orochi's bytecode.
+  What runs is not `co_code`: `code()` and
   `code.replace()` take the `co_code` of a code object together with its
   `co_exceptiontable`, which is therefore never empty, and raise `ValueError`
   for one that a program wrote or changed itself.
