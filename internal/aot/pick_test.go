@@ -302,9 +302,9 @@ def total(n: int) -> float:
 	wantStops(t, f, bytecode.OpCall, 4, StopPendingLocals, StopPendingBreaker)
 	wantStops(t, f, bytecode.OpGetIter, 4, StopLongRange)
 	wantStops(t, f, bytecode.OpForIter, 4)
-	// An int times a float has no two NaNs; s plus the product may.
+	// An int times a constant is no NaN; s and the product may be two.
 	wantStops(t, f, bytecode.OpMultiply, 5)
-	wantStops(t, f, bytecode.OpInplaceAdd, 5, StopNaNOperands)
+	wantStops(t, f, bytecode.OpInplaceAdd, 5, StopNaN)
 	wantStops(t, f, bytecode.OpJumpBackward, 5, StopPendingLocals, StopPendingBreaker)
 	call := f.Instrs[instrs(f, bytecode.OpCall, 4)[0]].Call
 	if call.Kind != CallBuiltin || call.Name != "range" || call.Result.Kind != KindRange {
@@ -354,7 +354,7 @@ def halve(x: float) -> float:
 	f = accepted(t, rep, "first_square_above", "(n: int) -> int")
 	wantStops(t, f, bytecode.OpMultiply, 13, StopIntOverflow)
 	f = accepted(t, rep, "halve", "(x: float) -> float")
-	wantStops(t, f, bytecode.OpInplaceTrueDivide, 20, StopZeroDivisor, StopNaNOperands)
+	wantStops(t, f, bytecode.OpInplaceTrueDivide, 20, StopZeroDivisor)
 	wantStops(t, f, bytecode.OpNegative, 22)
 }
 
@@ -418,10 +418,8 @@ def steps(x: float, n: int) -> int:
 	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
 	wantStops(t, f, bytecode.OpLoadMethod, 5, StopMathAttr)
 	wantStops(t, f, bytecode.OpCall, 5, StopCallCache, StopCRecursion, StopMathError, StopPendingLocals, StopPendingBreaker)
-	// x * x is one register twice, one NaN; the sum of the squares is two
-	// registers.
-	wantStops(t, f, bytecode.OpMultiply, 5)
-	wantStops(t, f, bytecode.OpAdd, 5, StopNaNOperands)
+	wantStops(t, f, bytecode.OpMultiply, 5, StopNaN)
+	wantStops(t, f, bytecode.OpAdd, 5, StopNaN)
 	if len(f.Globals) != 1 || f.Globals[0].Kind != GlobalMath || !slices.Equal(f.Globals[0].Attrs, []string{"sqrt"}) {
 		t.Errorf("globals %+v", f.Globals)
 	}
@@ -471,7 +469,7 @@ def power(n: int):
 	// The return type comes from the fixed point: the recursive call's
 	// result is float once the base case is known.
 	f := accepted(t, rep, "power", "(n: int) -> float")
-	wantStops(t, f, bytecode.OpMultiply, 14, StopNaNOperands)
+	wantStops(t, f, bytecode.OpMultiply, 14)
 }
 
 func TestAcceptedCall(t *testing.T) {
@@ -500,7 +498,7 @@ def later(n: int) -> int:
 			t.Errorf("call %d: %+v", pc, c)
 		}
 	}
-	wantStops(t, f, bytecode.OpAdd, 6, StopNaNOperands)
+	wantStops(t, f, bytecode.OpAdd, 6, StopNaN)
 	// The calls of compiled code have no pending check.
 	for _, pc := range pcs {
 		if slices.Contains(f.Instrs[pc].Stops, StopPendingLocals) {
@@ -735,14 +733,14 @@ def ranges(a: int, b: int, c: int) -> int:
 	f = accepted(t, rep, "add", "(a: int, b: int, x: float, y: float) -> float")
 	pcs := instrs(f, bytecode.OpAdd, 8)
 	if len(pcs) != 3 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopIntOverflow}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopNaNOperands}) || len(f.Instrs[pcs[2]].Stops) != 0 {
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopNaN}) || len(f.Instrs[pcs[2]].Stops) != 0 {
 		t.Errorf("add stops:\n%s", f.Dump())
 	}
 
 	f = accepted(t, rep, "power", "(a: int, b: int, x: float, y: float) -> float")
 	pcs = instrs(f, bytecode.OpPower, 11)
 	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopNegativeExponent, StopIntOverflow}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopNaNOperands, StopFloatPow}) {
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopNaN, StopFloatPow}) {
 		t.Errorf("power stops:\n%s", f.Dump())
 	}
 	if r := f.Instrs[pcs[0]].Result; !r.Equal(TypeInt) {
@@ -767,11 +765,11 @@ def ranges(a: int, b: int, c: int) -> int:
 	f = accepted(t, rep, "div", "(a: int, b: int, x: float, y: float) -> float")
 	pcs = instrs(f, bytecode.OpTrueDivide, 22)
 	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopZeroDivisor, StopWideDivide}) ||
-		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopZeroDivisor, StopNaNOperands}) {
+		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopZeroDivisor, StopNaN}) {
 		t.Errorf("true divide stops:\n%s", f.Dump())
 	}
 	pcs = instrs(f, bytecode.OpRemainder, 22)
-	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopZeroDivisor, StopNaNOperands}) ||
+	if len(pcs) != 2 || !slices.Equal(f.Instrs[pcs[0]].Stops, []StopKind{StopZeroDivisor, StopNaN}) ||
 		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopZeroDivisor}) {
 		t.Errorf("remainder stops:\n%s", f.Dump())
 	}
@@ -824,7 +822,7 @@ func TestRejected(t *testing.T) {
 		{"subscript", "def f(n: int) -> int:\n    return n[0]\n", "f", ReasonContainer, 2},
 		{"in", "def f(n: int, m: int) -> bool:\n    return n in m\n", "f", ReasonContainer, 2},
 		{"bytes", "def f(n: int) -> int:\n    s = b'x'\n    return n\n", "f", ReasonString, 2},
-		{"f-string", "def f(n: int) -> int:\n    s = f'{n}'\n    return n\n", "f", ReasonString, 2},
+		{"f-string", "def f(n: list[int]) -> int:\n    s = f'{n}'\n    return 1\n", "f", ReasonString, 2},
 		{"attribute", "def f(x: float) -> float:\n    return x.real\n", "f", ReasonAttribute, 2},
 		{"method-call", "def f(x: float) -> float:\n    return x.conjugate()\n", "f", ReasonAttribute, 2},
 		{"math-constant", "import math\ndef f(x: float) -> float:\n    return math.pi * x\n", "f", ReasonAttribute, 3},
@@ -847,7 +845,7 @@ func TestRejected(t *testing.T) {
 		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonComp, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
-		{"class-call", "class K:\n    pass\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonGlobal, 4},
+		{"class-call", "class K:\n    pass\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonUnsupportedOp, 4},
 		{"raise", "def f(n: int) -> int:\n    if n:\n        raise n\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"del-local", "def f(n: int) -> int:\n    k = n\n    del k\n    return n\n", "f", ReasonUnsupportedOp, 3},
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
@@ -1018,6 +1016,10 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpBinarySlice:        "def f(s: str, i: int):\n    return s[1:i]\n",
 	bytecode.OpBuildSlice:         "def f(s: str):\n    return s[::-1]\n",
 	bytecode.OpGetItem:            "def f(xs: list[int], i: int):\n    return xs[i]\n",
+	bytecode.OpFormatSimple:       "def f(i: int):\n    return f'{i}'\n",
+	bytecode.OpFormatWithSpec:     "def f(i: int):\n    return f'{i:5}'\n",
+	bytecode.OpConvertValue:       "def f(s: str):\n    return f'{s!r}'\n",
+	bytecode.OpBuildString:        "def f(i: int):\n    return f'{i}, {i}'\n",
 	bytecode.OpStoreItem:          "def f(xs: list[float], i: int, x: float):\n    xs[i] = x\n",
 	bytecode.OpUnpackSequence:     "def f(t: tuple[float, ...]):\n    x, y = t\n    return x * y\n",
 	bytecode.OpBuildTuple:         "def f(a: int, b: int):\n    return (a, b)\n",
@@ -1070,7 +1072,7 @@ def bad(n: int) -> int:
     return {n}
 `)
 	want := `t.py: 2 functions, 1 accepted
-t.py:2: fib: accepted (n: int) -> int; reads fib; stops: int64 overflow 3, global changed 2, callee code replaced 2, callee raised 2, callee result of another type 2, frame locals changed during the call 2, eval breaker after the call 2, frame locals changed by pending work 1, eval breaker after pending work 1
+t.py:2: fib: accepted, frameless (n: int) -> int; reads fib; stops: int64 overflow 3, recursion limit or pending work at a call 2, callee stopped 2
 t.py:7: bad: rejected [container] line 8: a set display (BuildSet)
 `
 	if got := rep.String(); got != want {

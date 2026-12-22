@@ -157,7 +157,7 @@ func TestForms(t *testing.T) {
 		{"never-returns", "def g():\n    raise ValueError\ndef f():\n    g()\n    return 1\n", "f",
 			[]string{"Call(function g, NULL)"}, "never"},
 	}
-	for _, tt := range append(tests, attributeForms...) {
+	for _, tt := range append(append(tests, attributeForms...), objectForms...) {
 		t.Run(tt.name, func(t *testing.T) {
 			a := codeNamed(t, analyzed(t, "m.py", []byte(tt.src)), tt.code)
 			got := forms(a)

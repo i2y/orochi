@@ -160,7 +160,7 @@ var (
 	gChain   = aotrt.Global{Kind: aotrt.GlobalFunc, Path: fastPath, Name: "chain", Func: &fastF[fastChain]}
 	gGuarded = aotrt.Global{Kind: aotrt.GlobalFunc, Path: fastPath, Name: "guarded", Func: &fastF[fastGuarded]}
 	gBump    = aotrt.Global{Kind: aotrt.GlobalFunc, Path: fastPath, Name: "bump", Func: &fastF[fastBump]}
-	gBumpBy  = aotrt.Global{Kind: aotrt.GlobalDefault, Of: &gBump, Index: 0}
+	gBumpBy  = aotrt.Global{Kind: aotrt.GlobalDefault, Of: &gBump, Index: 1}
 	gSTEP    = aotrt.Global{Kind: aotrt.GlobalInt, Path: fastPath, Name: "STEP", Int: 3}
 	gRATE    = aotrt.Global{Kind: aotrt.GlobalFloat, Path: fastPath, Name: "RATE", Float: 0.25}
 	gCount   = aotrt.Global{Kind: aotrt.GlobalVar, Path: fastPath, Name: "count"}

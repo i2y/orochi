@@ -11,10 +11,10 @@ import (
 
 // TestRules checks the table of the rules: each accepted operation has a
 // rule, each rule an emitter (but the last one of LoadAttr, which only says
-// why it is not compiled, and the one of LoadName, which gives types to the
-// code of a module, which is analyzed and not compiled).
+// why it is not compiled, the one of LoadName, which gives types to the code of
+// a module, which is analyzed and not compiled, and those of super()).
 func TestRules(t *testing.T) {
-	noEmitter := map[bytecode.Op]bool{bytecode.OpLoadAttr: true, bytecode.OpLoadName: true}
+	noEmitter := map[bytecode.Op]bool{bytecode.OpLoadAttr: true, bytecode.OpLoadName: true, bytecode.OpLoadDeref: true, bytecode.OpLoadSuperAttr: true}
 	for i, rules := range rulesOf {
 		op := bytecode.Op(i)
 		if acceptedOp[op] && len(rules) == 0 {
@@ -71,7 +71,7 @@ func TestGenericOperation(t *testing.T) {
 	}}
 	withRules(rules, func() {
 		m := genModule(t, "m", "m.py", "def f(s: str, i: int) -> int:\n    j = i + 1\n    if s[j] is not None:\n        i = 0\n    return j * (s[j] is None)\n")
-		src, err := Generate([]GenModule{m}, GenOptions{Package: "gen"})
+		src, err := Generate([]GenModule{m}, GenOptions{Package: "gen", Framed: true})
 		if err != nil {
 			t.Fatal(err)
 		}

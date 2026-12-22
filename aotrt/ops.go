@@ -203,14 +203,17 @@ func StoreName(ts *Thread, f *Frame, pc int, v Value) bool { return vm.AOTStoreN
 // hold its variables in Go variables, as it holds the locals of a function,
 // and write them where it writes the frame.
 //
-// It is good until Python code can have run, or a new name can have come into
-// the dict (StoreName, StoreGlobal): the code asks for it again after a
-// generic operation. It runs no Python code.
+// It is good until Python code can have run, a new name can have come into
+// the dict (StoreName, StoreGlobal), or a closure was checked (CheckFrame,
+// which can move the dict's table): the code asks for it after the check, and
+// again after a generic operation. What an ImportName gave is stored with
+// StoreName, because it can be a lazy import. It runs no Python code.
 func NameRef(ts *Thread, f *Frame, pc int) *Value { return vm.AOTNameRef(ts, f, pc) }
 
 // CellValue is the contents of the cell in register reg of f (LoadDeref), or
-// NULL when it is empty: the code then leaves before the instruction. It
-// runs no Python code.
+// NULL when it is empty: the code then leaves before the instruction. Other
+// code can write a cell whenever Python code runs: a variable that has one
+// is read again after a generic operation, or always. It runs no Python code.
 func CellValue(f *Frame, reg int) Value { return vm.AOTCellValue(f, reg) }
 
 // SetCell sets the contents of the cell in register reg of f (StoreDeref).
@@ -225,7 +228,8 @@ func Const(f *Frame, i int) Value { return vm.AOTLoadConst(f, i) }
 // also in register A of the instruction. The pending work of the end of a
 // call of a builtin is done.
 
-// Call is the Call at pc.
+// Call is the Call at pc. A Python function runs in the interpreter or in
+// its compiled code, whatever fits the arguments.
 func Call(ts *Thread, f *Frame, pc int) Value { return vm.AOTCall(ts, f, pc) }
 
 // CallKw is the CallKw at pc.
@@ -249,7 +253,8 @@ func IterNext(ts *Thread, f *Frame, pc int, it Value) (v Value, raised bool) {
 // Containers and strings. BuildList and BuildTuple are in aotrt.go: they run
 // no Python code.
 
-// BuildSet is the new set of items.
+// BuildSet is the new set of items. The items of BuildSet, BuildMap and
+// BuildString may be parts of an array of the caller's.
 func BuildSet(ts *Thread, f *Frame, pc int, items ...Value) Value {
 	return vm.AOTBuildSet(ts, f, pc, items...)
 }
@@ -261,7 +266,7 @@ func BuildMap(ts *Thread, f *Frame, pc int, items ...Value) Value {
 }
 
 // BuildString is the concatenation of items, which are strs. It runs no
-// Python code.
+// Python code, but can raise MemoryError.
 func BuildString(ts *Thread, f *Frame, pc int, items ...Value) Value {
 	return vm.AOTBuildString(ts, f, pc, items...)
 }
@@ -271,8 +276,10 @@ func BuildString(ts *Thread, f *Frame, pc int, items ...Value) Value {
 func BuildSlice(start, stop, step Value) Value { return vm.AOTBuildSlice(start, stop, step) }
 
 // ListAppend appends v to list, a list that a comprehension or a display
-// builds (ListAppend). It runs no Python code and does not raise.
-func ListAppend(ts *Thread, list, v Value) { vm.AOTListAppend(ts, list, v) }
+// builds (ListAppend). It runs no Python code. It reports whether it did it:
+// where the memory limit does not allow it, nothing is done, and the code
+// leaves before the instruction.
+func ListAppend(ts *Thread, list, v Value) bool { return vm.AOTListAppend(ts, list, v) }
 
 // SetAdd adds v to set (SetAdd).
 func SetAdd(ts *Thread, f *Frame, pc int, set, v Value) bool {

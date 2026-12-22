@@ -1,0 +1,203 @@
+package aot
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// This file chooses in which form a function is compiled.
+//
+// The frameless form (aotFast_<id>, gen_fast.go) is a Go function of the
+// arguments: it pushes no frame of the interpreter and calls other frameless
+// functions as Go calls functions. It can do what neither runs Python code nor
+// raises, and stops where the interpreter would do either; the frames of the
+// calls that are running are made then. The names that it and its callees
+// read are checked before it is entered (closure.go).
+//
+// The other form, the framed one (aotBody_<id>), has a frame.
+
+// chooseFrameless sets Function.Frameless of the functions of a program: of
+// those whose code allows it (framelessCode) and that call only frameless
+// ones. The functions of a recursion allow it to each other.
+func chooseFrameless(fns []*Function) {
+	for _, f := range fns {
+		f.Frameless = f.framelessCode()
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, f := range fns {
+			if f.Frameless && f.callsFramed() {
+				f.Frameless = false
+				changed = true
+			}
+		}
+	}
+}
+
+// framelessCode reports whether the code of f itself can do without a frame:
+// all of it is typed, and it has no loop. The eval breaker ends a frameless
+// loop, whatever is left of it: at the first signal, collection or switch of
+// threads the interpreter goes on with it.
+func (f *Function) framelessCode() bool {
+	for pc := range f.Instrs {
+		ti := &f.Instrs[pc]
+		if ti.Reachable && (ti.info.Class != opTyped || f.Code.Instrs[pc].Op == bytecode.OpJumpBackward) {
+			return false
+		}
+	}
+	_, err := f.statics()
+	return err == nil
+}
+
+// callsFramed reports whether f calls a function that has a frame.
+func (f *Function) callsFramed() bool {
+	return slices.ContainsFunc(f.Instrs, func(ti Instr) bool {
+		if !ti.Reachable || ti.Call == nil {
+			return false
+		}
+		callees := ti.Call.Callees()
+		return len(callees) == 0 && ti.Call.Kind == CallFunc || slices.ContainsFunc(callees, func(c *Function) bool { return !c.Frameless })
+	})
+}
+
+// A static is an object that a register holds and that a name says: a global
+// of the module, or the attribute attr of one that is a module; or it is the
+// constant konst-1 of the code. Code whose closure was checked needs no
+// variable for it.
+type static struct {
+	global *Global
+	attr   string
+	konst  int
+}
+
+// fn returns the function of the program that the static is, or nil.
+func (s static) fn() *Function {
+	switch {
+	case s.global == nil:
+		return nil
+	case s.attr == "":
+		return s.global.Func
+	}
+	if i := slices.Index(s.global.Attrs, s.attr); i >= 0 && i < len(s.global.AttrFuncs) {
+		return s.global.AttrFuncs[i]
+	}
+	return nil
+}
+
+// statics returns the statics that the registers hold before each instruction
+// that the code reaches. The error says which live register holds an object
+// that has not one name on all paths.
+func (f *Function) statics() ([]map[int32]static, error) {
+	n := len(f.Code.Instrs)
+	in := make([]map[int32]static, n)
+	if n == 0 {
+		return in, nil
+	}
+	in[0] = map[int32]static{}
+	for work := []int{0}; len(work) > 0; {
+		pc := work[len(work)-1]
+		work = work[:len(work)-1]
+		out := f.staticsAfter(pc, in[pc])
+		for _, s := range f.successors(pc) {
+			if s < 0 || s >= n {
+				return in, fmt.Errorf("instruction %d goes to %d, outside the code", pc, s)
+			}
+			if in[s] == nil {
+				in[s] = make(map[int32]static, len(out))
+				for r, x := range out {
+					in[s][r] = x
+				}
+				work = append(work, s)
+				continue
+			}
+			// The registers of which all paths say the same.
+			changed := false
+			for r, x := range in[s] {
+				if y, ok := out[r]; !ok || y != x {
+					delete(in[s], r)
+					changed = true
+				}
+			}
+			if changed {
+				work = append(work, s)
+			}
+		}
+	}
+	for pc := range f.Instrs {
+		if in[pc] == nil {
+			continue
+		}
+		for r, s := range f.Instrs[pc].In {
+			if _, ok := in[pc][int32(r)]; !ok && s.Type.Kind.isStatic() && containsReg(f.Instrs[pc].Live, int32(r)) {
+				return in, fmt.Errorf("instruction %d: r%d holds %s by several names", pc, r, s.Type)
+			}
+		}
+	}
+	return in, nil
+}
+
+// isStatic reports whether a value of kind k is an object that a name says,
+// and no data.
+func (k Kind) isStatic() bool {
+	switch k {
+	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin:
+		return true
+	}
+	return false
+}
+
+// staticsAfter returns the statics after the instruction pc.
+func (f *Function) staticsAfter(pc int, in map[int32]static) map[int32]static {
+	ins, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	out := make(map[int32]static, len(in)+1)
+	for r, x := range in {
+		out[r] = x
+	}
+	for _, ws := range [][]regType{ti.info.Writes, ti.info.Next, ti.info.Taken} {
+		for _, w := range ws {
+			delete(out, w.Reg)
+		}
+	}
+	if ins.Op == bytecode.OpLoadConst {
+		if _, ok := kwNamesOf(f.Code, pc); ok {
+			out[ins.A] = static{konst: int(ins.B) + 1}
+		}
+		return out
+	}
+	if !ti.Result.Kind.isStatic() {
+		return out
+	}
+	switch ins.Op {
+	case bytecode.OpLoadGlobal:
+		if ti.Global != nil {
+			out[ins.A] = static{global: ti.Global}
+		}
+	case bytecode.OpLoadMethod:
+		if owner, ok := in[ins.B]; ok && owner.attr == "" {
+			out[ins.A] = static{global: owner.global, attr: ti.Attr}
+		}
+	case bytecode.OpMove:
+		if x, ok := in[ins.B]; ok {
+			out[ins.A] = x
+		}
+	}
+	return out
+}
+
+// successors returns the instructions that the instruction pc goes to in the
+// compiled code: those of the control flow, without the ways that the types
+// decide.
+func (f *Function) successors(pc int) []int {
+	info := &f.Instrs[pc].info
+	var out []int
+	target, fall := bytecode.ControlFlow(&f.Code.Instrs[pc])
+	if fall && !info.NoNext {
+		out = append(out, pc+1)
+	}
+	if target >= 0 && !info.NoJump {
+		out = append(out, target)
+	}
+	return out
+}

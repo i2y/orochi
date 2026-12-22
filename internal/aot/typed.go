@@ -144,10 +144,24 @@ const (
 	// None is what stands for it (PySlice_Unpack). A register of the frame
 	// gets the slice of these ints, which selects the same items.
 	KindSlice
+	// KindClass is a class of the program, which LoadGlobal loaded
+	// (Type.Name: its key, as in the type of its instances). Only the Call
+	// reads it.
+	KindClass
+	// KindBound is the function that LoadMethod found for a method call on an
+	// instance of a class of the program: the method that Type.Name names (the
+	// key of the class, a dot and the name of the method), or one of its
+	// overrides. The register after it holds the object, or NULL for a static
+	// method. Only the Call reads it.
+	KindBound
+	// KindIntStr is the str of an int that FormatSimple made for the
+	// BuildString of the same f-string, the only instruction that reads it.
+	// Generated code holds the int, whose digits BuildString writes.
+	KindIntStr
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindSlice
+const lastKind = KindIntStr
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -177,6 +191,9 @@ var kindNames = [...]string{
 	KindMethod:     "method",
 	KindStrIter:    "str iterator",
 	KindSlice:      "slice",
+	KindClass:      "class",
+	KindBound:      "bound method",
+	KindIntStr:     "str of an int",
 }
 
 func (k Kind) String() string {
@@ -407,6 +424,10 @@ func (t Type) String() string {
 		return "builtin " + t.Name
 	case KindInstance, KindMethod:
 		return t.Name
+	case KindClass:
+		return "class " + t.Name
+	case KindBound:
+		return "method " + t.Name
 	}
 	if t.Elem == nil {
 		return t.Kind.String()
@@ -558,16 +579,20 @@ const (
 	// differs from dividing the converted operands, so the interpreter
 	// computes it.
 	StopWideDivide
-	// StopNaNOperands (Add, Subtract, Multiply, TrueDivide, FloorDivide,
-	// Remainder, Power and their in-place forms, of two floats in two
-	// registers): both operands are NaNs. Which NaN the operation gives
-	// (its sign and payload) is the one that the machine code puts first,
-	// and Go may order the operands of the interpreter's a + b otherwise,
-	// so the interpreter computes it. For + - * / the test follows the
-	// operation (the result is a NaN and both operands are); for // % **
-	// it precedes the call of the interpreter's core. One register read
-	// twice (x + x) is one NaN and has no such stop.
-	StopNaNOperands
+	// StopNaN (Add, Subtract, Multiply, TrueDivide, FloorDivide, Remainder,
+	// Power and their in-place forms, with a float): the machine code may
+	// give another NaN (its sign and payload) than the interpreter, which
+	// computes it instead. Of two NaNs the result is the one that the machine
+	// code puts first, and Go may order the operands of the interpreter's
+	// a + b otherwise: + and - test after the operation that the result and
+	// both operands are NaNs; // % ** test the operands before the call of
+	// the interpreter's core. One register read twice (x + x) is one NaN and
+	// has no such stop. A product or a quotient stops when it is a NaN: Go
+	// compiles x * -1.0 and (-x) * y to instructions that change the sign of
+	// the result, also of a NaN, and x * 1.0 to none, where the
+	// multiplication makes a signaling NaN a quiet one. One factor or divisor
+	// that is a constant of which that is not so has no such stop.
+	StopNaN
 	// StopGlobal (LoadGlobal): the name does not resolve to the object the
 	// code was compiled for (Instr.Global), which the runtime resolves once
 	// (design 3.2) and then compares by identity: for GlobalFunc the
@@ -773,8 +798,21 @@ const (
 	StopAttrType
 	// StopStr (an operation of a str): the interpreter raises, since the
 	// result is too large, there is no memory for it, or an operand has a
-	// value that the operation does not take (a step of 0).
+	// value that the operation does not take (a step of 0, a wrong format, no
+	// number in the str); or int makes an int past int64 of the str.
 	StopStr
+	// The stops of frameless code (Function.Frameless), which has none of the
+	// kinds that depend on a frame or on a name (StopKind.framed).
+
+	// StopCallRoom (Call of an accepted function in frameless code, before the
+	// call): the Python recursion has no room for the call, or the eval
+	// breaker is set. The interpreter makes the call: it raises
+	// RecursionError, or does the pending work at the callee's entry.
+	StopCallRoom
+	// StopCallLeft (Call of an accepted function in frameless code, after the
+	// call): the callee stopped. The interpreter finishes the callee, and then
+	// this function, from the result of the call.
+	StopCallLeft
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -806,7 +844,7 @@ var stopNames = [...]string{
 	StopCallResult:       "callee result of another type",
 	StopCallLocals:       "frame locals changed during the call",
 	StopCallBreaker:      "eval breaker after the call",
-	StopNaNOperands:      "two NaN operands",
+	StopNaN:              "NaN",
 	StopPendingLocals:    "frame locals changed by pending work",
 	StopPendingBreaker:   "eval breaker after pending work",
 	StopIndex:            "index out of range",
@@ -816,6 +854,8 @@ var stopNames = [...]string{
 	StopAttr:             "attribute for the interpreter",
 	StopAttrType:         "attribute of another type",
 	StopStr:              "str operation raises",
+	StopCallRoom:         "recursion limit or pending work at a call",
+	StopCallLeft:         "callee stopped",
 }
 
 func (k StopKind) String() string {
@@ -830,7 +870,20 @@ func (k StopKind) String() string {
 // breaker, rather than before the instruction.
 func (k StopKind) After() bool {
 	switch k {
-	case StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker:
+	case StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker, StopCallLeft:
+		return true
+	}
+	return false
+}
+
+// framed reports whether only code with a frame has stops of the kind k.
+// Frameless code reads no name and has no inline cache (what enters it has
+// checked its closure and the room of the C recursion), does no pending work,
+// and calls nothing that could change a frame.
+func (k StopKind) framed() bool {
+	switch k {
+	case StopGlobal, StopMathAttr, StopModuleAttr, StopCallee, StopCRecursion, StopCallCache,
+		StopCallError, StopCallResult, StopCallLocals, StopCallBreaker, StopPendingLocals, StopPendingBreaker:
 		return true
 	}
 	return false
@@ -858,6 +911,13 @@ const (
 	CallMath
 	// CallBuiltin: a builtin (Call.Name: one of Builtins).
 	CallBuiltin
+	// CallNew: a class of the program (Call.Name: its key), whose __init__ is
+	// Call.Func, or nil for a class that has none. The code makes the object
+	// and calls __init__ with it; the result is the object.
+	CallNew
+	// CallMethod: a method of an instance of a class of the program, Call.Func,
+	// or one of its overrides, Call.Others: which one, the object says.
+	CallMethod
 )
 
 func (k CallKind) String() string {
@@ -868,6 +928,10 @@ func (k CallKind) String() string {
 		return "math"
 	case CallBuiltin:
 		return "builtin"
+	case CallNew:
+		return "class"
+	case CallMethod:
+		return "method"
 	}
 	return fmt.Sprintf("CallKind(%d)", k)
 }
@@ -884,13 +948,19 @@ type Call struct {
 	// Func is the typed form of the callee (CallFunc only).
 	Func *Function
 	// Args are the static types of the arguments, in order. The last
-	// Keywords of them are those of the keywords.
+	// Keywords of them are those of the keywords. The first of a CallMethod is
+	// the object, which register B+1 holds, unless the method is static.
 	Args     []Type
 	Keywords int
+	// Self is set when register B+1 holds the first argument.
+	Self bool
 	// Params says where each parameter of the callee gets its value
-	// (CallFunc only). It is nil when the arguments are the parameters, in
-	// their order.
+	// (CallFunc, CallNew and CallMethod). It is nil when the arguments are the
+	// parameters, in their order.
 	Params []ArgSource
+	// Others are the overrides of the method that the object can have as well
+	// (CallMethod only).
+	Others []Override
 	// Result is the static type of the result written into register A:
 	// for CallFunc the callee's return type (KindNever when its compiled
 	// code never returns, in which case the instruction has no successor
@@ -899,6 +969,28 @@ type Call struct {
 
 	// ref is the picker's internal resolution of the callee, kept until
 	// the typed forms are linked.
+	ref *funcRef
+}
+
+// Callees returns the functions of the program that the call c can run.
+func (c *Call) Callees() []*Function {
+	if c == nil || c.Func == nil {
+		return nil
+	}
+	fns := []*Function{c.Func}
+	for i := range c.Others {
+		fns = append(fns, c.Others[i].Func)
+	}
+	return fns
+}
+
+// Override is another function that a CallMethod can call; its fields are as in
+// Call.
+type Override struct {
+	Name   string
+	Func   *Function
+	Params []ArgSource
+
 	ref *funcRef
 }
 
@@ -919,6 +1011,10 @@ const (
 	GlobalModule
 	// GlobalBuiltin: a builtin, a name the module never binds.
 	GlobalBuiltin
+	// GlobalClass: a class of the program, bound by its class statement at the
+	// top level of this module or by an import of it, the only binding of the
+	// name in this module.
+	GlobalClass
 )
 
 func (k GlobalKind) String() string {
@@ -931,6 +1027,8 @@ func (k GlobalKind) String() string {
 		return "module"
 	case GlobalBuiltin:
 		return "builtin"
+	case GlobalClass:
+		return "class"
 	}
 	return fmt.Sprintf("GlobalKind(%d)", k)
 }
@@ -1031,9 +1129,10 @@ type Instr struct {
 	// when the iterator gives a value; LoadMethod also writes KindNull
 	// into A+1.
 	Result Type
-	// Stops are the conditions the generated code tests (see StopKind), in
-	// the order given: the before-instruction kinds first, then the
-	// after-call kinds.
+	// Stops are the conditions that generated code with a frame tests (see
+	// StopKind), in the order given: the before-instruction kinds first, then
+	// the after-call kinds. (Function.Stops has those of the function's own
+	// form.)
 	Stops []StopKind
 	// Live are the temporaries live before the instruction (those a later
 	// instruction may read before writing them, bytecode.LiveInRegisters),
@@ -1089,13 +1188,35 @@ type Function struct {
 	// Callees are the references of the accepted functions it calls,
 	// sorted: qualnames for Pick, module:qualname in a Program.
 	Callees []string
+	// Frameless says that the function is compiled without a frame of the
+	// interpreter (product.go).
+	Frameless bool
+}
+
+// Stops returns the conditions that the compiled code of f tests at the
+// instruction pc.
+func (f *Function) Stops(pc int) []StopKind {
+	ti := &f.Instrs[pc]
+	if !f.Frameless {
+		return ti.Stops
+	}
+	var out []StopKind
+	for _, k := range ti.Stops {
+		if !k.framed() {
+			out = append(out, k)
+		}
+	}
+	if ti.Call != nil && ti.Call.Kind == CallFunc {
+		out = append(out, StopCallRoom, StopCallLeft)
+	}
+	return out
 }
 
 // NumStops counts the stop conditions of f's instructions by kind.
 func (f *Function) NumStops() map[StopKind]int {
 	n := make(map[StopKind]int)
-	for i := range f.Instrs {
-		for _, s := range f.Instrs[i].Stops {
+	for pc := range f.Instrs {
+		for _, s := range f.Stops(pc) {
 			n[s]++
 		}
 	}

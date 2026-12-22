@@ -314,7 +314,7 @@ def limit(label, f, args):
 		fmt.Fprintf(&prog, "limit(%q, cold.%s, %s)\n", tc.label, tc.name, tc.args)
 	}
 	coldMarks = map[string]counts{}
-	out, c := kernelCompare(t, prog.String())
+	out, c := framedCompare(t, prog.String())
 	for _, tc := range cases {
 		op := "CallNative"
 		if tc.name == "len_first" {

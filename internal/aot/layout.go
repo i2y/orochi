@@ -53,6 +53,8 @@ var layouts = [lastKind + 1]layout{
 	KindMathFunc:   valueLayout("", "", ""),
 	KindBuiltin:    valueLayout("", "", ""),
 	KindSelf:       valueLayout("", "", ""),
+	KindClass:      valueLayout("", "", ""),
+	KindBound:      valueLayout("", "", ""),
 
 	KindList:     valueLayout("%s", "AsList", "ArgList"),
 	KindTuple:    valueLayout("%s", "AsTuple", "ArgTuple"),
@@ -67,6 +69,8 @@ var layouts = [lastKind + 1]layout{
 	KindRange: {[]layoutVar{{"lo", "int64"}, {"hi", "int64"}, {"st", "int64"}}, "", "", "aotrt.SetRange(ts, f", "Range", ""},
 	// A slice: its start, stop and step.
 	KindSlice: {[]layoutVar{{"lo", "int64"}, {"hi", "int64"}, {"st", "int64"}}, "", "", "aotrt.SetSlice(f", "Slice", ""},
+	// The str of an int: the int.
+	KindIntStr: {[]layoutVar{{"n", "int64"}}, "aotrt.IntStr(%s)", "", "aotrt.SetIntStr(f", "IntStr", ""},
 	// The iterator of a range: the next item, the step, the items left.
 	KindRangeIter: {[]layoutVar{{"nx", "int64"}, {"sp", "int64"}, {"ln", "int64"}}, "", "", "aotrt.SetRangeIter(f", "RangeIter", ""},
 	KindListIter:  {seqIter, "", "", "aotrt.SetListIter(f", "ListIter", ""},

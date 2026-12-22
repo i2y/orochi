@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// The seed and the function count of the corpus that go generate writes in
-// testdata/gen/rand.py.
+// The seed and the function count of the corpus of the module
+// rand (gentest.Corpus).
 const (
 	Seed uint64 = 20261219
 	N           = 64

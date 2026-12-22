@@ -2,8 +2,7 @@ package gentest_test
 
 import (
 	"fmt"
-	"os"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/i2y/orochi/internal/aot"
@@ -48,26 +47,6 @@ func TestCorpusAccepted(t *testing.T) {
 	}
 }
 
-// TestGolden checks that the generated Go of the corpus is up to date.
-func TestGolden(t *testing.T) {
-	want, err := gentest.Golden(gentest.RootDir, gentest.LibDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(gentest.Generated)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) {
-		g, w := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
-		line := 0
-		for line < len(g) && line < len(w) && g[line] == w[line] {
-			line++
-		}
-		t.Errorf("%s is stale from line %d: run go generate ./internal/aot/gentest", gentest.Generated, line+1)
-	}
-}
-
 // TestCorpusCovers checks that the two corpora, the modules and the
 // program, have every operation of the picker's table, every stop kind,
 // every math function and builtin (range with one, two and three
@@ -91,7 +70,7 @@ func TestCorpusCovers(t *testing.T) {
 					continue
 				}
 				ops[fn.Code.Instrs[pc].Op] = true
-				for _, s := range in.Stops {
+				for _, s := range slices.Concat(in.Stops, fn.Stops(pc)) {
 					stops[s] = true
 				}
 				if c := in.Call; c != nil {

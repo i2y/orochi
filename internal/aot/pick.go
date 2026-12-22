@@ -278,6 +278,7 @@ func finishPickUnits(units []*pickUnit) {
 			c.def.verdict.At = 0
 		}
 	}
+	var fns []*Function
 	for _, unit := range units {
 		for _, c := range unit.cands {
 			if c.fn == nil {
@@ -311,12 +312,14 @@ func finishPickUnits(units []*pickUnit) {
 						}
 					}
 				}
-				if ti.Call != nil && ti.Call.Kind == CallFunc && ti.Call.ref != nil && ti.Call.ref.cand != nil {
-					ti.Call.Func = ti.Call.ref.cand.fn
+				if ti.Call != nil {
+					ti.Call.link()
 				}
 			}
+			fns = append(fns, f)
 		}
 	}
+	chooseFrameless(fns)
 }
 
 // reject gives the def of c a verdict: err, unless that is nil.
@@ -359,22 +362,74 @@ func (c *candidate) rejectedCallee() *rejection {
 			break
 		}
 		ti := &c.res.instrs[pc]
-		var ref *funcRef
-		load, isAttr := ti.info.Data.(*attrLoad)
+		var refs []*funcRef // the instruction needs one of them
+		switch load := ti.info.Data.(type) {
+		case *attrLoad:
+			refs = append(refs, load.ref)
+		case *classFunc:
+			refs = append(refs, load.ref)
+		case *boundMethod:
+			refs = load.refs
+		}
 		switch {
 		case ti.Global != nil && ti.Global.Kind == GlobalFunc:
-			ref = ti.Global.ref
-		case isAttr:
-			ref = load.ref
+			refs = append(refs, ti.Global.ref)
+		case ti.Call != nil && (ti.Call.Kind == CallNew || ti.Call.Kind == CallMethod):
+			refs = ti.Call.refs()
 		}
-		if ref == nil || c.res.err != nil && ref.cand != nil && (ref.cand == c || ref.cand.byCallee) {
-			continue
+		var first *rejection
+		for _, ref := range refs {
+			var err *rejection
+			if ref != nil && (c.res.err == nil || ref.cand == nil || ref.cand != c && !ref.cand.byCallee) {
+				err = rejectCallee(a, pc, ref)
+			}
+			if err == nil {
+				first = nil
+				break
+			}
+			if first == nil {
+				first = err
+			}
 		}
-		if err := rejectCallee(a, pc, ref); err != nil {
-			return err
+		if first != nil {
+			return first
 		}
 	}
 	return nil
+}
+
+// refs are the functions that the call can call.
+func (call *Call) refs() []*funcRef {
+	var refs []*funcRef
+	if call.ref != nil {
+		refs = append(refs, call.ref)
+	}
+	for i := range call.Others {
+		refs = append(refs, call.Others[i].ref)
+	}
+	return refs
+}
+
+// link sets the typed forms of the functions that the call calls, without
+// those that are rejected: the interpreter calls these.
+func (call *Call) link() {
+	if call.ref != nil && call.ref.cand != nil {
+		call.Func = call.ref.cand.fn
+	}
+	if call.Kind != CallMethod {
+		return
+	}
+	var others []Override
+	for _, o := range call.Others {
+		switch o.Func = o.ref.cand.fn; {
+		case o.Func == nil:
+		case call.Func == nil:
+			call.Name, call.Func, call.Params, call.ref = o.Name, o.Func, o.Params, o.ref
+		default:
+			others = append(others, o)
+		}
+	}
+	call.Others = others
 }
 
 // scanModule finds the bindings of the module's global names in its code
@@ -591,6 +646,8 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	}
 	for r, k := range code.LocalsPlusKinds {
 		switch {
+		case k&coFastFree != 0 && d.class != "" && code.LocalsPlusNames[r] == "__class__":
+			// The rules compile only its use in super().
 		case k&(coFastCell|coFastFree) != 0:
 			return rej(ReasonClosure, d.line, "the variable %s is a cell or a free variable (a closure)", code.LocalsPlusNames[r])
 		case k&coFastHidden != 0:

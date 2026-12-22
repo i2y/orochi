@@ -1,19 +1,28 @@
 // Package gentest tests the Go that internal/aot.Generate writes. It has
 // two corpora in ../testdata:
 //   - the modules gen/*.py, each picked on its own (aot.Pick), whose
-//     accepted functions the package compiled (in compiled/zz_generated.go,
-//     which go generate writes) translates;
+//     accepted functions the package compiled translates, and two random ones
+//     (package randgen);
 //   - the program prog/, whose entry is prog/main.py, picked as a whole
 //     (aot.PickProgram), whose accepted functions the package progcompiled
 //     translates.
 //
+// In these two packages every function has a frame of the interpreter
+// (aot.GenOptions.Framed). The packages mixed and progmixed are the same
+// corpora in the form that the compiler chooses for each function, and can be
+// made to stop at any test (aot.GenOptions.ForceStops).
+//
+// The generated Go is not in the repository: the four packages have a stub in
+// its place (Packages). TestMain generates the Go into a temporary directory
+// and runs the tests in a binary built with it; go test ./internal/aot/gentest
+// -args -generated=DIR leaves it in DIR to read.
+//
 // The tests run programs that import the modules from a directory gen (the
-// program from a directory prog), whose code objects bind to the Go, and
-// from a directory geni (progi), whose code objects do not, and compare
-// what the two print.
+// program from a directory prog), whose code objects bind to the Go, from a
+// directory mix (progm), whose code objects bind to that of the other two
+// packages, and from a directory geni (progi), whose code objects do not
+// bind, and compare what these print.
 package gentest
-
-//go:generate go run ./regen
 
 import (
 	"fmt"
@@ -23,26 +32,33 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/aot/gentest/randgen"
 	"github.com/i2y/orochi/internal/vm"
 )
 
 // The paths of the corpus and of the standard library (stdlib/lib, the
 // sources of the library that orochi embeds), relative to this package's
-// directory, and of the generated file.
+// directory.
 const (
 	RootDir   = "../testdata"
 	CorpusDir = "gen"
 	LibDir    = "../../../stdlib/lib"
-	Generated = "compiled/zz_generated.go"
+
+	// MixedDir is the directory of the modules whose code objects bind to
+	// package mixed.
+	MixedDir = "mix"
 
 	// ProgramDir is the directory of the program corpus in RootDir, and
 	// ProgramEntry its entry script there. The registrations of its
 	// functions have the paths ProgramDir/<path in the program>, so that
 	// the program's copy in a directory prog binds and the one in progi
 	// does not, as gen/<module>.py do for the other corpus.
-	ProgramDir       = "prog"
-	ProgramEntry     = "main.py"
-	ProgramGenerated = "progcompiled/zz_generated.go"
+	ProgramDir   = "prog"
+	ProgramEntry = "main.py"
+
+	// ProgramMixedDir is to package progmixed as ProgramDir is to
+	// progcompiled.
+	ProgramMixedDir = "progm"
 
 	// RandomModule is the module of the seeded random corpus, which may
 	// have rejected functions; the hand-written corpus is accepted in full.
@@ -75,25 +91,32 @@ type Module struct {
 	Src  []byte
 }
 
-// Corpus returns the modules of the corpus in root, sorted by name.
+// Corpus returns the modules of the corpus in root and the random ones, sorted
+// by name.
 func Corpus(root string) ([]Module, error) {
 	files, err := filepath.Glob(filepath.Join(root, CorpusDir, "*.py"))
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(files)
-	var mods []Module
+	mods := []Module{
+		{Name: RandomModule, Src: randgen.Module(randgen.Seed, randgen.N)},
+		{Name: SequencesModule, Src: randgen.Sequences(randgen.SequencesSeed, randgen.SequencesN)},
+	}
 	for _, file := range files {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			return nil, err
 		}
 		name := strings.TrimSuffix(filepath.Base(file), ".py")
-		mods = append(mods, Module{Name: name, Path: CorpusDir + "/" + name + ".py", Src: src})
+		mods = append(mods, Module{Name: name, Src: src})
 	}
-	if len(mods) == 0 {
+	if len(files) == 0 {
 		return nil, fmt.Errorf("no modules in %s", filepath.Join(root, CorpusDir))
 	}
+	for i := range mods {
+		mods[i].Path = CorpusDir + "/" + mods[i].Name + ".py"
+	}
+	sort.Slice(mods, func(i, j int) bool { return mods[i].Name < mods[j].Name })
 	return mods, nil
 }
 
@@ -136,7 +159,25 @@ func Golden(root, lib string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aot.Generate(prog, aot.GenOptions{Package: "compiled", Counters: true})
+	return aot.Generate(prog, aot.GenOptions{Package: "compiled", Counters: true, Framed: true})
+}
+
+// Mixed returns the generated Go of the corpus in root with the forms that
+// the compiler chooses: package mixed, whose functions have the paths
+// mix/<module>.py.
+func Mixed(root, lib string) ([]byte, error) {
+	mods, err := Corpus(root)
+	if err != nil {
+		return nil, err
+	}
+	for i := range mods {
+		mods[i].Path = MixedDir + "/" + mods[i].Name + ".py"
+	}
+	prog, err := Program(mods, lib)
+	if err != nil {
+		return nil, err
+	}
+	return aot.Generate(prog, aot.GenOptions{Package: "mixed", Counters: true, ForceStops: true})
 }
 
 // ProgramOf picks the program whose entry script is entry in the directory
@@ -229,7 +270,20 @@ func ProgramGolden(root, lib string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return aot.Generate(gen, aot.GenOptions{Package: "progcompiled", Counters: true})
+	return aot.Generate(gen, aot.GenOptions{Package: "progcompiled", Counters: true, Framed: true})
+}
+
+// ProgramMixed returns the generated Go of the program corpus in root with
+// the forms that the compiler chooses: package progmixed.
+func ProgramMixed(root, lib string) ([]byte, error) {
+	_, gen, err := TheProgram(root, lib)
+	if err != nil {
+		return nil, err
+	}
+	for i := range gen {
+		gen[i].Path = ProgramMixedDir + strings.TrimPrefix(gen[i].Path, ProgramDir)
+	}
+	return aot.Generate(gen, aot.GenOptions{Package: "progmixed", Counters: true, ForceStops: true})
 }
 
 // newThreadState starts an interpreter for the compiler: isolated, with the

@@ -109,9 +109,17 @@ STRS = ['a', 'z', ' ', '\0', '\x7f', '\x80', '\xe9', '\u3042', '\ud800', '\U0001
 TEXTS = ['ab', '', 'a', '\xe9', 'a\u3042b\U0001f600', 'hello world', SS('sub'), 'b', '\u3042', 'aXbXc', 'abc',
          '\U0001f600', '\ud800', 'ABab', '\xe9a\xff', ' \t a\n', '\x00', 'a', 'Hello, World! 123', 'a,b,,c',
          '\u65e5\u672c\u8a9e\u65e5\u672c', 'ab' * 20, 'ab' * 20 + '\u3042', 'x' * 300, '\u01c5\u03a3', 'aeiou', '-12', '3.5e2']
+# The strs of functions named spec_*, format specifications, format_*, formats
+# of %, and num_*, numbers and what looks like them.
+SPECS = ['', 'd', '5', '.2f', '05', '<5', '>8', '^7', '*^9', '+', ',', '_', 'x', '#x', 'X', 'o', 'b', 'c', 'n', 'e', '.3e', 'g', '%',
+         '.1%', '10.3f', 's', 'q', '.', '5.d', '9' * 20, '\u3042>7', '+,.2f', '=+8', 'z.1f', '#.0f', ' ', '{}']
+FORMATS = ['%d', '%s', 'x', '%5d|', '%-6s|', '%05.1f', '%x', '%#o', '%c', '%r', '%a', '%%', '%', '', '%s%s', '%(a)s', '%q', '\u3042%s', '%*d', '%+i', '%.3g']
+NUMBERS = ['0', '7', '-12', '+5', ' 42 ', '1_000', '_1', '', '-', 'ff', '0x1f', '101', 'zz', '3.5', '-1e3', '.5', '1e400', 'nan', '-inf', 'infinity', 'x',
+           '999999999999999999', '1000000000000000000', '9223372036854775807', '9223372036854775808', '-9223372036854775808', '1' * 30,
+           '\u0663\u0664', '7\xe9', '\t8\n', '1 2', '--1', '0b11', '1__0', '\ud800', SS('9'), '0.1', '2.2250738585072014e-308', '1e22']
 TUPLES_B = [(), (True,), (False, True), (True, 1), TS((True,)), (False, False), (True, False, True), (None,)]
 POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS,
-         'c': STRS, 'S': TEXTS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
+         'c': STRS, 'S': TEXTS, 'X': SPECS, 'R': FORMATS, 'N': NUMBERS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
 
 def fresh(args):
     return tuple(type(a)(a) if isinstance(a, list) else a for a in args)
@@ -147,13 +155,15 @@ def run(name, kinds):
 // diffKinds returns the pools of the arguments of fn: i, f and b for int,
 // float and bool parameters; s, small ints, for the int parameters of a
 // function with a loop or a call, which may run as often as an argument
-// says, or with a list, a tuple or a str parameter, which they index; h, shift
+// says, with a list, a tuple or a str parameter, which they index, or named
+// width_*, whose results are as long as they say; h, shift
 // counts and exponents, for the right operand of << and **, where the
 // interpreter would compute ints of 2**63 bits; c, strs, of one character
-// and of other lengths, for the functions of ord; S, other strs; L, F and B for lists of
-// ints, floats and bools, T, U and W for tuples of them.
+// and of other lengths, for the functions of ord; X, format specifications; R,
+// formats of %; N, numbers; S, other strs; L, F and B for lists of ints, floats
+// and bools, T, U and W for tuples of them.
 func diffKinds(fn *aot.Function) string {
-	small := false
+	small := strings.HasPrefix(fn.Name, "width_")
 	for _, p := range fn.Params {
 		if p.Kind == aot.KindList || p.Kind == aot.KindTuple || p.Kind == aot.KindStr {
 			small = true
@@ -178,6 +188,12 @@ func diffKinds(fn *aot.Function) string {
 			b.WriteByte(letters[map[aot.Kind]int{aot.KindInt: 0, aot.KindFloat: 1, aot.KindBool: 2}[p.Elem.Kind]])
 		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "ord_"):
 			b.WriteByte('c')
+		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "spec_"):
+			b.WriteByte('X')
+		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "format_") && i == 0:
+			b.WriteByte('R')
+		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "num_"):
+			b.WriteByte('N')
 		case p.Kind == aot.KindStr:
 			b.WriteByte('S')
 		case p.Kind == aot.KindFloat:

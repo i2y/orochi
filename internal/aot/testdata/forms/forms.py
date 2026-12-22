@@ -1,0 +1,62 @@
+"""One function for each form of the generated Go, which forms.go.golden shows."""
+
+import math
+
+
+class Point:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def norm(self) -> float:
+        return math.sqrt(self.x * self.x + self.y * self.y)
+
+
+# A loop of ints: int64 variables, and stops where a result leaves int64.
+def triangle(n: int) -> int:
+    total = 0
+    for i in range(n):
+        total += i
+    return total
+
+
+# Floats, and a stop before the ZeroDivisionError, which the interpreter raises.
+def mean(a: float, b: float, n: int) -> float:
+    return (a + b) / n
+
+
+# Calls of compiled functions, one of itself.
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+
+# The attributes of an object, whose type and shape are tested once.
+def move(p: Point, dx: float) -> float:
+    p.x += dx
+    return p.x - p.y
+
+
+# A str.
+def vowels(text: str) -> int:
+    n = 0
+    for c in text:
+        if c in "aeiou":
+            n += 1
+    return n
+
+
+# A list that the function changes.
+def double(xs: list[int]) -> None:
+    for i in range(len(xs)):
+        xs[i] = xs[i] * 2
+
+
+# A list from outside, whose items are tested when they are read.
+def largest(xs: list[int]) -> int:
+    best = xs[0]
+    for x in xs:
+        if x > best:
+            best = x
+    return best

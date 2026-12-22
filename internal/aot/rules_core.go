@@ -1,6 +1,7 @@
 package aot
 
 import (
+	"math"
 	"reflect"
 	"strings"
 
@@ -338,16 +339,56 @@ func inferBinary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok {
 		return st.refuseTypes(ReasonOperandTypes, []int32{in.B, in.C}, "%s of %s and %s", in.Op, l, r)
 	}
-	if l.Kind == KindFloat && r.Kind == KindFloat && in.B != in.C {
-		// Two NaNs, tested where the generated code tests them: before
-		// float_pow, after the zero divisor of the others.
+	if st.testsNaN(in, l.Kind, r.Kind) {
+		// Where the generated code tests it: before float_pow, after the
+		// zero divisor of the others.
 		if binaryBase(in.Op) == bytecode.OpPower {
-			stops = append([]StopKind{StopNaNOperands}, stops...)
+			stops = append([]StopKind{StopNaN}, stops...)
 		} else {
-			stops = append(append([]StopKind(nil), stops...), StopNaNOperands)
+			stops = append(append([]StopKind(nil), stops...), StopNaN)
 		}
 	}
 	return opInfo{Writes: []regType{{in.A, Type{Kind: k}}}, Stops: stops}, true
+}
+
+// testsNaN reports whether the compiled code of the arithmetic in, of operands
+// of the kinds l and r, has a StopNaN.
+func (st *state) testsNaN(in bytecode.Instr, l, r Kind) bool {
+	if l != KindFloat && r != KindFloat {
+		return false
+	}
+	switch binaryBase(in.Op) {
+	case bytecode.OpMultiply, bytecode.OpTrueDivide:
+		return !st.plainFactor(in.B) && !st.plainFactor(in.C)
+	}
+	return l == KindFloat && r == KindFloat && in.B != in.C
+}
+
+// plainFactor reports whether register r holds a constant whose product with
+// a float is a NaN only when that is one, and the one that the interpreter's
+// multiplication gives: not 1 and -1, of which Go makes no multiplication
+// (StopNaN), not 0 and no infinity, whose product with the other is a NaN too.
+func (st *state) plainFactor(r int32) bool {
+	if st.a.isLocal(r) {
+		return false // the instruction that wrote it may be far away
+	}
+	c, ok := st.constant(r)
+	if !ok {
+		return false
+	}
+	x := c.Float
+	switch c.Kind {
+	case bytecode.ConstFloat:
+	case bytecode.ConstInt:
+		if c.Big != nil {
+			return false
+		}
+		x = float64(c.Int)
+	default:
+		return false
+	}
+	x = math.Abs(x)
+	return x != 0 && x != 1 && x <= math.MaxFloat64
 }
 
 // operands returns the types of the operands B and C of a comparison.
@@ -545,8 +586,9 @@ func inferReturn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 // callInfo is the opInfo of the Call in, whose target is call and whose
 // stops are stops.
 func callInfo(in bytecode.Instr, call *Call, stops []StopKind) opInfo {
-	info := opInfo{Call: call, Stops: stops, Flushes: call.Kind == CallFunc}
-	if call.Kind != CallFunc {
+	compiled := call.Kind == CallFunc || call.Kind == CallNew || call.Kind == CallMethod
+	info := opInfo{Call: call, Stops: stops, Flushes: compiled}
+	if !compiled {
 		// CALL's check of pending work after the C function returned, whose
 		// work the compiled code does.
 		info.Stops = append(append([]StopKind(nil), stops...), StopPendingLocals, StopPendingBreaker)

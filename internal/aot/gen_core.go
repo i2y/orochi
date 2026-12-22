@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -55,6 +56,9 @@ func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	case g.Kind == GlobalModule && (g.Module == nil || ti.Result.Kind != KindModule):
 		return fmt.Errorf("the global %s of a module with no module", g.Name)
 	}
+	if !fg.framed() {
+		return fg.needName(pc, int(in.A))
+	}
 	// The value is checked where it is used: a module's attribute at
 	// the LoadMethod, a callable at the Call.
 	fg.line("%s, %s = aotrt.LoadGlobal(ts, f, %d, %d)", fg.scratch("v"), fg.scratch("ok"), pc, in.B)
@@ -65,6 +69,12 @@ func emitLoadGlobal(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func emitLoadMethod(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, B, C := int(in.A), int(in.B), int(in.C)
+	switch k := fg.kind(pc, B); k {
+	case KindMathModule, KindModule:
+		if !fg.framed() {
+			return fg.needName(pc, A)
+		}
+	}
 	switch k := fg.kind(pc, B); k {
 	case KindMathModule:
 		fg.line("%s, %s = aotrt.LoadModuleAttr(ts, f, %d, %d, %s)", fg.scratch("v"), fg.scratch("ok"), pc, C, fg.regVar(B, KindMathModule))
@@ -131,6 +141,9 @@ func emitJump(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 }
 
 func emitJumpBackward(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	if !fg.framed() {
+		return fmt.Errorf("a loop in code without a frame")
+	}
 	// The check of the eval breaker of JumpBackward, whose pending
 	// work the compiled code does, then jumps. There is no step budget
 	// to count the step of (StopPendingBreaker). The work goes on at
@@ -354,10 +367,10 @@ func (fg *funcGen) moduleAttrFunc(owner Type, attr string) (*Function, error) {
 
 // move writes Move A = B.
 func (fg *funcGen) move(pc, A, B int) {
-	if A == B {
+	k := fg.kind(pc, B)
+	if A == B || !fg.framed() && k.isStatic() {
 		return
 	}
-	k := fg.kind(pc, B)
 	if vars := layouts[k].vars; len(vars) > 1 {
 		for _, v := range vars {
 			fg.line("%s = %s", fg.declare(tempName(A, k, v.suffix), v.typ), fg.partVar(B, k, v.suffix))
@@ -441,7 +454,6 @@ func emitUnary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	op, A, B, C, res := binaryBase(in.Op), int(in.A), int(in.B), int(in.C), fg.fn.Instrs[pc].Result.Kind
 	lk, rk := fg.kind(pc, B), fg.kind(pc, C)
-	floats := lk == KindFloat && rk == KindFloat
 	switch res {
 	case KindFloat:
 		if op == bytecode.OpTrueDivide && lk != KindFloat && rk != KindFloat {
@@ -463,11 +475,8 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			return nil
 		}
 		a, b := fg.floatOf(pc, B), fg.floatOf(pc, C)
+		nans := slices.Contains(info.Stops, StopNaN)
 		nan2 := fmt.Sprintf("%s != %s && %s != %s", a, a, b, b)
-		// Two NaN operands: the result is the one that the machine code
-		// puts first, which may not be the interpreter's. One register
-		// twice is one NaN.
-		floats = floats && B != C
 		xf := fg.scratch("xf")
 		switch op {
 		case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpTrueDivide:
@@ -485,13 +494,16 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			case bytecode.OpTrueDivide:
 				fg.line("%s = %s / %s", xf, a, b)
 			}
-			if floats {
-				fg.stopIf(StopNaNOperands, fmt.Sprintf("%s != %s && %s", xf, xf, nan2), pc)
+			if cond := xf + " != " + xf; nans {
+				if op == bytecode.OpAdd || op == bytecode.OpSubtract {
+					cond += " && " + nan2
+				}
+				fg.stopIf(StopNaN, cond, pc)
 			}
 		case bytecode.OpFloorDivide, bytecode.OpRemainder:
 			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			if floats {
-				fg.stopIf(StopNaNOperands, nan2, pc)
+			if nans {
+				fg.stopIf(StopNaN, nan2, pc)
 			}
 			name := "FloatFloorDiv"
 			if op == bytecode.OpRemainder {
@@ -499,8 +511,8 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			}
 			fg.line("%s, _ = aotrt.%s(%s, %s)", xf, name, a, b)
 		case bytecode.OpPower:
-			if floats {
-				fg.stopIf(StopNaNOperands, nan2, pc)
+			if nans {
+				fg.stopIf(StopNaN, nan2, pc)
 			}
 			fg.line("%s, %s = aotrt.FloatPow(%s, %s)", xf, fg.scratch("ok"), a, b)
 			fg.stopIf(StopFloatPow, "!ok", pc)
@@ -590,12 +602,12 @@ func emitCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		}
 		// PyObject_RichCompare, which counts the C recursion; None equals
 		// only None (object's identity).
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
+		fg.compareRoom(pc)
 		fg.assign(A, KindBool, strconv.FormatBool((lk == rk) == (op == bytecode.OpEq)))
 	case lk == KindBool || rk == KindBool:
 		// PyObject_RichCompare too (a bool is not an exact int):
 		// long_richcompare, or float_richcompare of a float and 0 or 1.
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
+		fg.compareRoom(pc)
 		if lk == KindFloat || rk == KindFloat {
 			fg.assign(A, KindBool, fg.floatOf(pc, B)+" "+cop.goOp+" "+fg.floatOf(pc, C))
 		} else {
@@ -618,12 +630,25 @@ func emitCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			fop = cop.reflected
 		}
 		xb := fg.scratch("xb")
+		if !fg.framed() {
+			// There is room for the recursion (stopIf).
+			fg.line("if aotrt.Small48(%s) || !aotrt.Finite(%s) {\n%s = %s\n} else {\n%s, _ = aotrt.CompareFloatInt(ts, %s, %s, aotrt.%s)\n}",
+				i, x, xb, e, xb, x, i, compareOps[fop].cmp)
+			fg.assign(A, KindBool, "xb")
+			return nil
+		}
 		fg.line("if aotrt.Small48(%s) || !aotrt.Finite(%s) {\n%s = %s\n} else if %s, %s = aotrt.CompareFloatInt(ts, %s, %s, aotrt.%s); !ok {\n%s\n}",
 			i, x, xb, e, xb, fg.scratch("ok"), x, i, compareOps[fop].cmp, fg.gotoStop(StopCRecursion, pc, fmt.Sprintf("s%d", pc)))
 		fg.stops[pc] = true
 		fg.assign(A, KindBool, "xb")
 	}
 	return nil
+}
+
+// compareRoom writes the stop before the comparison at pc where the C
+// recursion has no room for it.
+func (fg *funcGen) compareRoom(pc int) {
+	fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
 }
 
 // callOf returns the target of the Call in at pc and the registers of its
@@ -638,82 +663,6 @@ func (fg *funcGen) callOf(pc int, in bytecode.Instr) (*Call, []int, error) {
 		args[i] = int(in.B) + 2 + i
 	}
 	return call, args, nil
-}
-
-// emitCallFunc writes the call of an accepted function.
-func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	call, _, err := fg.callOf(pc, in)
-	if err != nil {
-		return err
-	}
-	A, B := int(in.A), int(in.B)
-	callee := fg.g.byFunc[call.Func]
-	if callee == nil {
-		return fmt.Errorf("the callee %s is not a function of the program", call.Name)
-	}
-	// StopCallee: the callable is not the function that the code was
-	// compiled for, or the Python recursion has no room: the interpreter
-	// makes the call, from the state before it.
-	fg.line("%s = aotrt.Callee(%s, &%s)", fg.scratch("callee"), fg.regVar(B, KindFunc), callee.funcVar())
-	fg.stopIf(StopCallee, "callee == nil || !aotrt.CanCall(ts)", pc)
-	args, err := fg.callArgs(pc, in, call, callee.fn)
-	if err != nil {
-		return err
-	}
-	// The code that the callee runs can read the frame's locals and its
-	// line (a frame object, a traceback): the frame gets them. The
-	// temporaries are written only when the frame goes on in the
-	// interpreter after the call: those live after it, and the result.
-	fg.writeLocals(&fg.body, pc, fg.dirty[pc])
-	fg.line("aotrt.SetPC(f, %d)", pc)
-	fg.line("%s = %s(%s)", fg.scratch("r"), callee.body(), strings.Join(append([]string{"ts", "callee"}, args...), ", "))
-	var live bytes.Buffer
-	for _, r := range fg.fn.Instrs[pc].LiveAfter {
-		fg.setReg(&live, int(r), fg.slot(pc, int(r)).Type)
-	}
-	res := call.Result.Kind
-	// StopCallError and StopCallResult.
-	failed := fmt.Sprintf("if r.IsNULL() {\n%sreturn %s\n}\n%s%saotrt.SetValue(f, %d, r)\nreturn %s",
-		fg.countKind(StopCallError, pc), fg.unwind(pc), fg.countKind(StopCallResult, pc), live.String(), A, fg.after(pc))
-	var x string
-	switch l := &layouts[res]; {
-	case res == KindNever:
-		fg.line("%s", failed)
-		return nil
-	case res == KindNone:
-		fg.line("if !aotrt.IsNone(r) {\n%s\n}", failed)
-	case res.IsAny():
-		x = fg.scratch("xl")
-		fg.line("if %s = r; r.IsNULL() {\n%s\n}", x, failed)
-	case l.as == "":
-		return fmt.Errorf("a call that returns %s", res)
-	default:
-		x = fg.scratch("x" + strings.Replace(l.vars[0].suffix, "v", "l", 1))
-		fg.line("%s, %s = aotrt.%s(r)", x, fg.scratch("ok"), l.as)
-		fg.line("if !ok {\n%s\n}", failed)
-	}
-	// The block of the stops after the call.
-	fmt.Fprintf(&fg.tail, "c%d:\n%s", pc, live.String())
-	if res == KindNone {
-		fmt.Fprintf(&fg.tail, "aotrt.SetNone(f, %d)\n", A)
-	} else {
-		fmt.Fprintf(&fg.tail, "%s, %d, %s)\n", layouts[res].set, A, x)
-	}
-	fmt.Fprintf(&fg.tail, "return %s\n", fg.after(pc))
-	// StopCallLocals: the locals of the frame, which code that ran
-	// during the call may have written through a frame object's f_locals.
-	if reload := fg.reloadLocals(pc, A); reload != "" {
-		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload)
-	}
-	// StopCallBreaker: monitoring or a step budget, which the callee may
-	// have turned on.
-	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, fmt.Sprintf("c%d", pc)))
-	if res == KindNone {
-		fg.assign(A, KindNone, "")
-	} else {
-		fg.assign(A, res, x)
-	}
-	return nil
 }
 
 // mathConst is the aotrt constant of the math function name.
@@ -752,7 +701,7 @@ func (fg *funcGen) fillCall(pc, B int, args []int, cache, fill string, n int, fi
 	fg.line("if !%s {", cache)
 	fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.FillRoom(ts, %d)", n), pc)
 	for _, r := range regs {
-		fg.setReg(&fg.body, r, fg.slot(pc, r).Type)
+		fg.setReg(&fg.body, pc, r, fg.slot(pc, r).Type)
 	}
 	fg.stopIf(StopCallCache, "!"+fill, pc)
 	if first != nil {
@@ -771,8 +720,29 @@ func emitCallMath(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	if err := fg.callMath(pc, int(in.A), int(in.B), args, call); err != nil {
 		return err
 	}
-	fg.pendingAfter(pc)
+	if fg.framed() {
+		fg.pendingAfter(pc)
+	}
 	return nil
+}
+
+// mathCall is the call of the function name of aotrt that computes the math
+// function m: in frameless code that of its form without a frame.
+func (fg *funcGen) mathCall(name string, pc int, m string, args ...string) string {
+	first := []string{"ts", "f", strconv.Itoa(pc), m}
+	if !fg.framed() {
+		name = "Fast" + name
+		first = []string{"ts", m}
+		switch name {
+		case "FastSqrt":
+			first = nil
+		case "FastMathTest", "FastMathToInt":
+			first = []string{m}
+		}
+	} else if name == "Sqrt" {
+		first = first[:3]
+	}
+	return "aotrt." + name + "(" + strings.Join(append(first, args...), ", ") + ")"
 }
 
 func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
@@ -783,24 +753,40 @@ func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
 	// int.__floor__ and int.__ceil__, which the generic call of the first
 	// run counts after the call's own count). The runtime's functions below
 	// test the hit again.
-	fg.stopIf(StopMathAttr, fmt.Sprintf("!aotrt.IsMath(%s, %s)", fg.regVar(B, KindMathFunc), m), pc)
+	// Frameless code has no cache, and its closure says what is called.
 	intFloor := (call.Name == "floor" || call.Name == "ceil") && fg.kind(pc, args[0]) != KindFloat
-	depth := 1
-	if intFloor {
-		depth = 2
+	if fg.framed() {
+		fg.stopIf(StopMathAttr, fmt.Sprintf("!aotrt.IsMath(%s, %s)", fg.regVar(B, KindMathFunc), m), pc)
+		depth := 1
+		if intFloor {
+			depth = 2
+		}
+		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.MathCache(f, %d, %s)", pc, m), fmt.Sprintf("aotrt.MathFill(ts, f, %d, %s)", pc, m), depth, nil)
+		if intFloor {
+			// int.__floor__ and int.__ceil__ count the C recursion as a
+			// comparison does, after the call's own count.
+			fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
+		} else {
+			fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.MathRoom(ts, %s)", m), pc)
+		}
 	}
-	fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.MathCache(f, %d, %s)", pc, m), fmt.Sprintf("aotrt.MathFill(ts, f, %d, %s)", pc, m), depth, nil)
-	if intFloor {
-		// int.__floor__ and int.__ceil__ count the C recursion as a
-		// comparison does, after the call's own count.
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
-	} else {
-		fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.MathRoom(ts, %s)", m), pc)
+	kind := StopMathError
+	if mathFuncs[call.Name] != nil && mathFuncs[call.Name].Stop == 0 {
+		// copysign and fabs cannot fail, nor can the tests: ok is false only
+		// where the hit, tested above, is not. Frameless code has no hit.
+		kind = StopCallCache
+	}
+	fails := kind != StopCallCache || fg.framed()
+	okVar := func() string {
+		if !fails {
+			return "_"
+		}
+		return fg.scratch("ok")
 	}
 	switch call.Name {
 	case "floor", "ceil":
 		if !intFloor {
-			fg.line("%s, %s = aotrt.MathToInt(ts, f, %d, %s, %s)", fg.scratch("xi"), fg.scratch("ok"), pc, m, fg.data(pc, args[0]))
+			fg.line("%s, %s = %s", fg.scratch("xi"), okVar(), fg.mathCall("MathToInt", pc, m, fg.data(pc, args[0])))
 			fg.stopIf(StopIntConversion, "!ok", pc)
 			fg.assign(A, KindInt, "xi")
 			return nil
@@ -810,21 +796,23 @@ func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
 		fg.assign(A, KindInt, fg.intOf(pc, args[0]))
 		return nil
 	case "isfinite", "isinf", "isnan":
-		fg.line("%s, %s = aotrt.MathTest(ts, f, %d, %s, %s)", fg.scratch("xb"), fg.scratch("ok"), pc, m, fg.floatOf(pc, args[0]))
-		fg.stopIf(StopCallCache, "!ok", pc)
+		fg.line("%s, %s = %s", fg.scratch("xb"), okVar(), fg.mathCall("MathTest", pc, m, fg.floatOf(pc, args[0])))
+		if fails {
+			fg.stopIf(kind, "!ok", pc)
+		}
 		fg.assign(A, KindBool, "xb")
 		return nil
 	case "atan2", "copysign", "fmod", "pow":
 		if len(args) != 2 {
 			return fmt.Errorf("math.%s of %d arguments", call.Name, len(args))
 		}
-		fg.line("%s, %s = aotrt.Math2(ts, f, %d, %s, %s, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, m, fg.floatOf(pc, args[0]), fg.floatOf(pc, args[1]))
+		fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("Math2", pc, m, fg.floatOf(pc, args[0]), fg.floatOf(pc, args[1])))
 	case "sqrt":
-		fg.line("%s, %s = aotrt.Sqrt(ts, f, %d, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, fg.floatOf(pc, args[0]))
+		fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("Sqrt", pc, m, fg.floatOf(pc, args[0])))
 	case "log", "log2", "log10":
 		if k := fg.kind(pc, args[0]); k == KindInt || k == KindBool {
 			// loghelper's int path.
-			fg.line("%s, %s = aotrt.MathLogInt(ts, f, %d, %s, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, m, fg.intOf(pc, args[0]))
+			fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("MathLogInt", pc, m, fg.intOf(pc, args[0])))
 			break
 		}
 		fallthrough
@@ -832,15 +820,11 @@ func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
 		if mathFuncs[call.Name] == nil || len(args) != 1 {
 			return fmt.Errorf("math.%s of %d arguments", call.Name, len(args))
 		}
-		fg.line("%s, %s = aotrt.Math1(ts, f, %d, %s, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, m, fg.floatOf(pc, args[0]))
+		fg.line("%s, %s = %s", fg.scratch("xf"), okVar(), fg.mathCall("Math1", pc, m, fg.floatOf(pc, args[0])))
 	}
-	kind := StopMathError
-	if mathFuncs[call.Name] != nil && mathFuncs[call.Name].Stop == 0 {
-		// copysign and fabs cannot fail: ok is false only where the hit,
-		// tested above, is not.
-		kind = StopCallCache
+	if fails {
+		fg.stopIf(kind, "!ok", pc)
 	}
-	fg.stopIf(kind, "!ok", pc)
 	fg.assign(A, KindFloat, "xf")
 	return nil
 }
@@ -876,8 +860,13 @@ func styleStops(style callStyle) []StopKind {
 // result to register A. builtinCall writes what is around that: the test
 // that the callable is the builtin, the call's cache and the C recursion
 // (styleStops), and the check of the eval breaker that ends the
-// interpreter's call.
+// interpreter's call. Frameless code needs only the work: its closure says that
+// the name is the builtin.
 func (fg *funcGen) builtinCall(pc int, in bytecode.Instr, name string, style callStyle, compute func()) {
+	if !fg.framed() {
+		compute()
+		return
+	}
 	args := make([]int, in.C)
 	for i := range args {
 		args[i] = int(in.B) + 2 + i
@@ -967,7 +956,7 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 			// min_max: the second argument when it compares less (greater)
 			// than the first, through PyObject_RichCompareBool, which counts
 			// the C recursion.
-			fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
+			fg.compareRoom(pc)
 			k := fg.kind(pc, args[0])
 			a, b := fg.data(pc, args[0]), fg.data(pc, args[1])
 			ca, cb := a, b
@@ -994,12 +983,16 @@ func emitCallBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 // after the call, at q<pc>. The hit counts no recursion and has no such check
 // (bytecodes.c), so it goes on without one.
 func (fg *funcGen) callLen(pc, A, B int, args []int) {
-	callable := fg.regVar(B, KindBuiltin)
-	fg.stopIf(StopGlobal, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinLen)", callable), pc)
 	k := fg.kind(pc, args[0])
 	length := func() {
 		fg.assign(A, KindInt, fmt.Sprintf("aotrt.%sLen(%s)", seqName(k), fg.regVar(args[0], k)))
 	}
+	if !fg.framed() {
+		length()
+		return
+	}
+	callable := fg.regVar(B, KindBuiltin)
+	fg.stopIf(StopGlobal, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinLen)", callable), pc)
 	hit := fmt.Sprintf("(aotrt.HitLen(f, %d, %s) || aotrt.RefillLen(ts, f, %d, %s))", pc, callable, pc, callable)
 	first := fg.fillCall(pc, B, args, hit, fmt.Sprintf("aotrt.FillLen(ts, f, %d)", pc), 1, func() {
 		length()
@@ -1015,6 +1008,19 @@ func (fg *funcGen) callLen(pc, A, B int, args []int) {
 
 // ret writes Return A.
 func (fg *funcGen) ret(pc, A int) {
+	if !fg.framed() {
+		x := ""
+		switch goType(fg.fn.Return.Kind) {
+		case "aotrt.Value":
+			if len(layouts[fg.fn.Return.Kind].vars) != 0 {
+				x = fg.box(pc, A)
+			}
+		default:
+			x = fg.data(pc, A)
+		}
+		fg.line("%s", fg.fastReturn(x, "Returned"))
+		return
+	}
 	var dirty bytes.Buffer
 	fg.writeLocals(&dirty, pc, fg.dirty[pc])
 	if dirty.Len() > 0 {

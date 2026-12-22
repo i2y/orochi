@@ -84,7 +84,7 @@ func TestGenerateIdentifiers(t *testing.T) {
 		genModule(t, "__main__", "main.py", genSameNames),
 		genModule(t, "a_0b", "a_0b.py", genSameNames),
 	}
-	src, err := Generate(mods, GenOptions{Package: "gen"})
+	src, err := Generate(mods, GenOptions{Package: "gen", Framed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestIdentStem(t *testing.T) {
 func TestGenerateDeterministic(t *testing.T) {
 	gen := func(counters bool) []byte {
 		mods := []GenModule{genModule(t, "m", "m.py", genSameNames), genModule(t, "n", "pkg/n.py", genSameNames)}
-		src, err := Generate(mods, GenOptions{Package: "gen", Counters: counters})
+		src, err := Generate(mods, GenOptions{Package: "gen", Framed: true, Counters: counters})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,9 +187,9 @@ func TestGenerateErrors(t *testing.T) {
 		want string
 	}{
 		{[]GenModule{m}, GenOptions{Package: "1x"}, "not a Go package name"},
-		{[]GenModule{m, m}, GenOptions{Package: "gen"}, "module m is given twice"},
-		{[]GenModule{noHash}, GenOptions{Package: "gen"}, "no hash of n.F (line 6)"},
-		{[]GenModule{{Name: "x", Path: "x.py"}}, GenOptions{Package: "gen"}, "no name, path or report"},
+		{[]GenModule{m, m}, GenOptions{Package: "gen", Framed: true}, "module m is given twice"},
+		{[]GenModule{noHash}, GenOptions{Package: "gen", Framed: true}, "no hash of n.F (line 6)"},
+		{[]GenModule{{Name: "x", Path: "x.py"}}, GenOptions{Package: "gen", Framed: true}, "no name, path or report"},
 	} {
 		_, err := Generate(test.mods, test.opts)
 		if err == nil || !strings.Contains(err.Error(), test.want) {
@@ -223,7 +223,7 @@ func TestGenerateErrors(t *testing.T) {
 				}
 			}
 		}
-		_, err := Generate([]GenModule{m}, GenOptions{Package: "gen"})
+		_, err := Generate([]GenModule{m}, GenOptions{Package: "gen", Framed: true})
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("Generate returned %v, want an error with %q", err, test.want)
 		}
@@ -254,7 +254,7 @@ func TestGenerateCalleeByFunction(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("g has %d calls of compiled functions, want 1", n)
 	}
-	src, err := Generate([]GenModule{a, b}, GenOptions{Package: "gen"})
+	src, err := Generate([]GenModule{a, b}, GenOptions{Package: "gen", Framed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestGenerateCalleeByFunction(t *testing.T) {
 			c.Func = other
 		}
 	}
-	if _, err := Generate([]GenModule{a, b}, GenOptions{Package: "gen"}); err == nil || !strings.Contains(err.Error(), "not a function of the program") {
+	if _, err := Generate([]GenModule{a, b}, GenOptions{Package: "gen", Framed: true}); err == nil || !strings.Contains(err.Error(), "not a function of the program") {
 		t.Errorf("Generate of a call of a function outside the program returned %v", err)
 	}
 }
@@ -392,7 +392,7 @@ func TestGenModules(t *testing.T) {
 	// Generate refuses a path given twice: its functions would be
 	// registered twice, the second time under another module's name.
 	dup := append(append([]GenModule(nil), gen...), GenModule{Name: "main", Path: "main.py", Report: gen[0].Report, Hashes: gen[0].Hashes})
-	if _, err := Generate(dup, GenOptions{Package: "gen"}); err == nil || !strings.Contains(err.Error(), "the path main.py is given twice") {
+	if _, err := Generate(dup, GenOptions{Package: "gen", Framed: true}); err == nil || !strings.Contains(err.Error(), "the path main.py is given twice") {
 		t.Errorf("Generate of a path given twice returned %v", err)
 	}
 }
@@ -404,7 +404,7 @@ func TestGenModules(t *testing.T) {
 // *Function; a KindFunc's name in a Program (module:qualname) is not read.
 func TestGenerateProgram(t *testing.T) {
 	_, gen := genProgram(t, genProgramFiles)
-	src, err := Generate(gen, GenOptions{Package: "gen"})
+	src, err := Generate(gen, GenOptions{Package: "gen", Framed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestGenerateProgram(t *testing.T) {
 			}
 		}
 	}
-	again, err := Generate(gen, GenOptions{Package: "gen"})
+	again, err := Generate(gen, GenOptions{Package: "gen", Framed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +470,7 @@ func TestGenerateProgram(t *testing.T) {
 				test.change(&fn.Globals[i])
 			}
 		}
-		if _, err := Generate(gen, GenOptions{Package: "gen"}); err == nil || !strings.Contains(err.Error(), test.want) {
+		if _, err := Generate(gen, GenOptions{Package: "gen", Framed: true}); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("Generate returned %v, want an error with %q", err, test.want)
 		}
 	}

@@ -2,15 +2,12 @@ package gentest_test
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
-	"github.com/i2y/orochi/internal/aot/gentest/randgen"
 )
 
 // randomPrelude is the part of TestRandomDifferential's program that makes
@@ -105,30 +102,6 @@ def outcome_summary():
         print('OUTCOME raise %s %d' % (typ, OUTCOME_RAISES[typ]))
     print('OUTCOME functions %d always_raise %d varied %d' % (len(OUTCOME_FUNCS), always, varied))
 `
-
-// TestRandomStaleness checks the part of go generate that writes the random
-// corpora: the files in the tree are the output of the seed. TestGolden
-// checks the generated Go package against the same files.
-func TestRandomStaleness(t *testing.T) {
-	for name, want := range map[string][]byte{
-		gentest.RandomModule:    randgen.Module(randgen.Seed, randgen.N),
-		gentest.SequencesModule: randgen.Sequences(randgen.SequencesSeed, randgen.SequencesN),
-	} {
-		file := filepath.Join(gentest.RootDir, gentest.CorpusDir, name+".py")
-		got, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(got) != string(want) {
-			g, w := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
-			line := 0
-			for line < len(g) && line < len(w) && g[line] == w[line] {
-				line++
-			}
-			t.Errorf("%s is stale from line %d: run go generate ./internal/aot/gentest", file, line+1)
-		}
-	}
-}
 
 // TestRandomDifferential calls every accepted function of the random corpus
 // interpreted and compiled on the same 30 argument tuples, at a positional
@@ -259,7 +232,7 @@ func checkRandomFloors(t *testing.T, o randomOutcomes, accepted int, kinds map[a
 		aot.StopNegativeExponent,
 		aot.StopIntConversion,
 		aot.StopMathError,
-		aot.StopNaNOperands,
+		aot.StopNaN,
 	} {
 		if kinds[k] == 0 {
 			t.Errorf("the semantic stop %s did not fire", k)

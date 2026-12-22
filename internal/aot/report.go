@@ -60,6 +60,7 @@ const (
 	ReasonMathAttr       Reason = "math-attr"   // an attribute of math other than an accepted function, or not called
 	ReasonModuleAttr     Reason = "module-attr" // an attribute of a program module other than an accepted function
 	ReasonBuiltinCall    Reason = "builtin-call"
+	ReasonNew            Reason = "new"        // a call of a class that does more than to make an object and to call a compiled __init__
 	ReasonCallShape      Reason = "call-shape" // a call whose callable or self slot is not of an accepted kind
 )
 
@@ -112,7 +113,8 @@ func (r *Report) Verdict(qualname string) *Verdict {
 }
 
 // Format writes the report: a line per def, with the accepted functions'
-// signatures, globals and stops, and the rejected ones' reasons.
+// signatures, globals and stops, and the rejected ones' reasons. A function
+// that is compiled without a frame of the interpreter is "frameless".
 func (r *Report) Format(w io.Writer) {
 	accepted := 0
 	for _, v := range r.Verdicts {
@@ -127,7 +129,11 @@ func (r *Report) Format(w io.Writer) {
 			continue
 		}
 		f := v.Func
-		fmt.Fprintf(w, "%s:%d: %s: accepted %s", r.Filename, v.Line, v.QualName, f.Signature())
+		accepted := "accepted"
+		if f.Frameless {
+			accepted += ", frameless"
+		}
+		fmt.Fprintf(w, "%s:%d: %s: %s %s", r.Filename, v.Line, v.QualName, accepted, f.Signature())
 		if len(f.Globals) > 0 {
 			names := make([]string, len(f.Globals))
 			for i, g := range f.Globals {

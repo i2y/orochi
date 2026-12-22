@@ -161,15 +161,26 @@ func AOTRegister(f *AOTFunc) {
 // its key whose hash is co's. _PyCode_New calls it once the registry is not
 // empty.
 func aotBind(co *PyCodeObject) {
+	if co.coAOT = aotRegistered(co); co.coAOT == nil && aotTestCode != nil {
+		co.coAOT = aotTestCode(co)
+	}
+}
+
+// aotTestCode, which only tests set, returns compiled code for a code object
+// for which none is registered, or nil.
+var aotTestCode func(co *PyCodeObject) *AOTFunc
+
+// aotRegistered returns the registered compiled function of co, or nil.
+func aotRegistered(co *PyCodeObject) *AOTFunc {
 	if co.coQualname == nil || co.coFilename == nil {
-		return
+		return nil
 	}
 	key := aotKey{co.coQualname.goString(), co.coFirstlineno}
 	aotRegistry.mu.RLock()
 	funcs := aotRegistry.funcs[key]
 	aotRegistry.mu.RUnlock()
 	if len(funcs) == 0 {
-		return
+		return nil
 	}
 	filename := co.coFilename.goString()
 	if os.PathSeparator != '/' {
@@ -184,15 +195,15 @@ func aotBind(co *PyCodeObject) {
 		if !hashed {
 			h, ok := AOTCodeHash(co)
 			if !ok {
-				return
+				return nil
 			}
 			hash, hashed = h, true
 		}
 		if hash == f.Hash {
-			co.coAOT = f
-			return
+			return f
 		}
 	}
+	return nil
 }
 
 // AOTCodeHash returns the SHA-256 of what binds compiled code to the code
@@ -914,11 +925,16 @@ const (
 	AOTBuiltinLen
 	AOTBuiltinOrd
 	AOTBuiltinChr
+	AOTBuiltinIsinstance
+	AOTBuiltinSuper
+	AOTBuiltinStr
+	AOTBuiltinRepr
+	AOTBuiltinASCII
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
-// float, bool and range, and the builtin function of the module builtins
-// for abs, min, max and len.
+// float, bool, range and super, and the builtin function of the module builtins
+// for the others.
 func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	switch b {
 	case AOTBuiltinBool:
@@ -929,6 +945,10 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PyLong_Type))
 	case AOTBuiltinRange:
 		return Is(v, typeValue(&PyRange_Type))
+	case AOTBuiltinSuper:
+		return Is(v, typeValue(&PySuper_Type))
+	case AOTBuiltinStr:
+		return Is(v, typeValue(&PyUnicode_Type))
 	}
 	if v.O == nil || v.O.ObType != &PyCFunction_Type {
 		return false
@@ -944,9 +964,18 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinOrd:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ord)
+	case AOTBuiltinIsinstance:
+		meth, ok := ml.MlMeth.(methFastcall)
+		return ok && ml.MlFlags == METH_FASTCALL && isFunc(meth, builtin_isinstance)
 	case AOTBuiltinChr:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_chr)
+	case AOTBuiltinRepr:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_repr)
+	case AOTBuiltinASCII:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ascii)
 	case AOTBuiltinMax, AOTBuiltinMin:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
@@ -1554,55 +1583,37 @@ func AOTMathRoom(ts *ThreadState, m AOTMath) bool {
 // hit (AOTHitO, AOTHitFast) and where the math module raises: the
 // interpreter then makes the call.
 func AOTMath1(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (float64, bool) {
-	e := &aotMathTable[m]
-	if !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	switch e.how {
-	case aotMath1, aotMathLog1:
-		return math_1_value(ts, x, e.f1)
-	case aotMath1a:
-		return math_1a_value(ts, x, e.f1)
-	}
-	return 0, false
+	return AOTFastMath1(ts, m, x)
 }
 
 // AOTMathLogInt is AOTMath1 for log, log2 and log10 of an int i (a bool as
 // 0 or 1): loghelper's path of an int, which raises for one that is not
 // positive and otherwise computes the function of its double.
 func AOTMathLogInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, i int64) (float64, bool) {
-	e := &aotMathTable[m]
-	if e.how != aotMathLog1 || !aotMathHit(ts, frame, pc, e) || i <= 0 {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	return e.f1(ts, float64(i)), true
+	return AOTFastMathLogInt(ts, m, i)
 }
 
 // AOTMath2 is AOTMath1 for atan2, copysign, fmod and pow of the doubles x
 // and y: math_2, math_fmod_impl and math_pow_impl.
 func AOTMath2(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x, y float64) (float64, bool) {
-	e := &aotMathTable[m]
-	if !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	switch e.how {
-	case aotMath2:
-		return math_2_value(ts, x, y, e.f2)
-	case aotMathFmod:
-		return math_fmod_value(ts, x, y)
-	case aotMathPow:
-		return math_pow_value(ts, x, y)
-	}
-	return 0, false
+	return AOTFastMath2(ts, m, x, y)
 }
 
 // AOTMathTest is AOTMath1 for isfinite, isinf and isnan, which do not raise.
 func AOTMathTest(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (r, ok bool) {
-	e := &aotMathTable[m]
-	if e.how != aotMathTest || !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return false, false
 	}
-	return e.test(x), true
+	return AOTFastMathTest(m, x)
 }
 
 // AOTMathToInt is AOTMath1 for floor and ceil of a float x: the int of
@@ -1610,17 +1621,10 @@ func AOTMathTest(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64)
 // otherwise (a NaN, an infinity, or an int that the interpreter makes
 // through a big int).
 func AOTMathToInt(ts *ThreadState, frame *AOTFrame, pc int, m AOTMath, x float64) (int64, bool) {
-	e := &aotMathTable[m]
-	if !aotMathHit(ts, frame, pc, e) {
+	if !aotMathHit(ts, frame, pc, &aotMathTable[m]) {
 		return 0, false
 	}
-	switch e.how {
-	case aotMathFloor:
-		return longFromDoubleSmall(math.Floor(x))
-	case aotMathCeil:
-		return longFromDoubleSmall(math.Ceil(x))
-	}
-	return 0, false
+	return AOTFastMathToInt(m, x)
 }
 
 // AOTMathOfInt reports whether compiled code may compute floor or ceil

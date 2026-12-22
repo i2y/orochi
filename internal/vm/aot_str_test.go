@@ -186,3 +186,190 @@ func TestAOTChr(t *testing.T) {
 		aotSameStr(t, ts, fmt.Sprintf("chr(%d)", i), got, ok, builtin_chr(ts, NULL, MakeInt(i)))
 	}
 }
+
+// aotScalars are values of the types that str, format and % of compiled code
+// take.
+func aotScalars() []Value {
+	vs := []Value{Py_None, Py_True, Py_False}
+	for _, i := range []int64{0, 1, -1, 7, 9, 10, 11, 65, 99, 100, 101, -100, 12345, 0x1f600, 1e9, 999999999999999999, 1e18, math.MaxInt64, math.MinInt64, math.MinInt64 + 1} {
+		vs = append(vs, MakeInt(i))
+	}
+	for _, x := range []float64{0, math.Copysign(0, -1), 1, -1.5, 0.1, 1e16, 123456789.125, 1e-7, 1e300, 5e-324, math.Inf(1), math.Inf(-1), math.NaN()} {
+		vs = append(vs, MakeFloat(x))
+	}
+	return vs
+}
+
+// aotStrOf is str(v) as compiled code makes it.
+func aotStrOf(ts *ThreadState, v Value) (Value, bool) {
+	switch {
+	case Is(v, Py_None):
+		return AOTNoneStr(), true
+	case PyBool_Check(v):
+		return AOTBoolStr(Is(v, Py_True)), true
+	case PyFloat_CheckExact(v):
+		return AOTFloatStr(ts, PyFloat_AS_DOUBLE(v))
+	}
+	i, _ := longValue(v)
+	return AOTIntStr(i), true
+}
+
+func TestAOTStrOfNumbers(t *testing.T) {
+	ts := listThreadState(t)
+	for i := int64(1); i > 0 && i < math.MaxInt64/10; i *= 10 {
+		for _, j := range []int64{i - 1, i, i + 1, -i, 1 - i} {
+			got, want := AOTIntStr(j), long_to_decimal_string(ts, MakeInt(j))
+			aotSameStr(t, ts, fmt.Sprintf("str(%d)", j), got, true, want)
+		}
+	}
+	for _, v := range aotScalars() {
+		name := reprOf(t, ts, v)
+		got, ok := aotStrOf(ts, v)
+		aotSameStr(t, ts, "str of "+name, got, ok, PyObject_Str(ts, v))
+		aotSameStr(t, ts, "repr of "+name, got, ok, PyObject_Repr(ts, v))
+		aotSameStr(t, ts, "ascii of "+name, got, ok, PyObject_ASCII(ts, v))
+		aotSameStr(t, ts, "format of "+name, got, ok, PyObject_Format(ts, v, NULL))
+	}
+	for _, v := range aotTexts(ts) {
+		name := reprOf(t, ts, v)
+		got, ok := AOTStrRepr(ts, v)
+		aotSameStr(t, ts, "repr of "+name, got, ok, PyObject_Repr(ts, v), v)
+		got, ok = AOTStrASCII(ts, v)
+		aotSameStr(t, ts, "ascii of "+name, got, ok, PyObject_ASCII(ts, v), v)
+	}
+}
+
+// aotSpecs are format specifications, right and wrong ones.
+var aotSpecs = []string{
+	"", "d", "5", "05", "<5", ">5", "^5", "*^9", "+", " ", "-", "+d", "05d", "x", "#x", "#010x", "X", "o", "b", "#b", "c", "n", ",", "_", ",d", "_x", "10,",
+	"s", "5s", ".2", ".3s", "あ>7", "\U0001f600^8s", ".2f", "8.3f", "08.2f", "+.1f", ",.2f", "e", ".3e", "E", "g", ".4g", "G", "%", ".1%", "z.1f", "#.0f", "=+8", "0>4",
+	"q", "5q", "..", ".", "5.d", "99999999999999999999", ".99999999999999999999f", "{}", "<", "\x00<5", "1000",
+}
+
+func TestAOTFormatSpec(t *testing.T) {
+	ts := listThreadState(t)
+	for _, v := range append(aotScalars(), aotTexts(ts)...) {
+		for _, spec := range aotSpecs {
+			s := PyUnicode_FromString(spec)
+			got, ok := AOTFormatSpec(ts, v, s)
+			aotSameStr(t, ts, fmt.Sprintf("format(%s, %q)", reprOf(t, ts, v), spec), got, ok, PyObject_Format(ts, v, s), v)
+		}
+	}
+}
+
+func TestAOTStrPercent(t *testing.T) {
+	ts := listThreadState(t)
+	formats := []string{"", "x", "%", "%%", "%s", "[%s]", "%d", "%5d|", "%-5d|", "%05d", "%x", "%#X", "%o", "%i", "%c", "%r", "%a", "%.2f", "%8.3e", "%g", "%5s", "%.1s", "%s%s", "%s %d", "%(a)s", "%q", "%*d", "あ%s"}
+	for _, format := range formats {
+		f := PyUnicode_FromString(format)
+		check := func(args Value) {
+			got, ok := AOTStrPercent(ts, f, args)
+			aotSameStr(t, ts, fmt.Sprintf("%q %% %s", format, reprOf(t, ts, args)), got, ok, PyNumber_Remainder(ts, f, args), f, args)
+		}
+		values := append(aotScalars(), aotTexts(ts)...)
+		for _, v := range values {
+			check(v)
+			check(tupleFromRegs([]Value{v}).value())
+			check(tupleFromRegs([]Value{v, MakeInt(5)}).value())
+		}
+	}
+}
+
+func TestAOTStrBuild(t *testing.T) {
+	ts := listThreadState(t)
+	values := append(aotTexts(ts), MakeInt(0), MakeInt(7), MakeInt(-10), MakeInt(12345), MakeInt(math.MinInt64))
+	for _, a := range values {
+		for _, b := range values {
+			for _, items := range [][]Value{{a, b}, {a, b, a}, {b, a, MakeInt(3), b}} {
+				strs := make([]Value, len(items))
+				for i, v := range items {
+					if strs[i] = v; PyLong_Check(v) {
+						strs[i] = long_to_decimal_string(ts, v)
+					}
+				}
+				got, ok := AOTStrBuild(ts, items)
+				aotSameStr(t, ts, "an f-string of "+reprOf(t, ts, tupleFromRegs(items).value()), got, ok, _PyUnicode_JoinArray(ts, unicode_empty.value(), strs), items...)
+				if asStr(got).kind != asStr(_PyUnicode_JoinArray(ts, unicode_empty.value(), strs)).kind {
+					t.Errorf("the kind of %s is %d", reprOf(t, ts, got), asStr(got).kind)
+				}
+			}
+		}
+	}
+}
+
+func TestAOTStrToNumber(t *testing.T) {
+	ts := listThreadState(t)
+	texts := aotTexts(ts)
+	for _, s := range []string{
+		"0", "00", "-0", "+7", "-7", "+", "-", "--7", "+-7", " 7", "7 ", "\t7\n", "1_000", "_1", "1_", "1__0", "123456789012345678", "999999999999999999", "-999999999999999999",
+		"1000000000000000000", "9223372036854775807", "-9223372036854775808", "9223372036854775808", "123456789012345678901234567890", "٣٤", "7é", "0x1f", "0b101", "0o17", "1f", "zz", "1.5", "-1.5e3", ".5", "5.", "1e400", "-1e400",
+		"1e-400", "nan", "-inf", "Infinity", "infinit", "1_0.5", "1._5", "1e", "٣.٤", " 1.5 ", "0.1", "1e22", "123456789012345678901234567890.5", "7\x00",
+	} {
+		texts = append(texts, PyUnicode_FromString(s))
+	}
+	for _, v := range texts {
+		name := reprOf(t, ts, v)
+		check := func(name string, got int64, ok bool, want Value) {
+			t.Helper()
+			if PyErr_Occurred(ts) != nil {
+				if PyErr_Clear(ts); !want.IsNULL() {
+					t.Fatalf("%s: an exception is set", name)
+				}
+			}
+			covered, small := !want.IsNULL(), int64(0)
+			if covered {
+				i, large := longValue(want)
+				small, covered = i, large == nil
+			}
+			if ok != covered || ok && got != small {
+				t.Errorf("%s: %d, %t; the interpreter's is %d, %t", name, got, ok, small, covered)
+			}
+		}
+		got, ok := AOTStrInt(ts, v)
+		check("int("+name+")", got, ok, PyNumber_Long(ts, v))
+		for _, base := range []int64{-1, 0, 1, 2, 8, 10, 16, 36, 37, math.MaxInt64} {
+			got, ok := AOTStrIntBase(ts, v, base)
+			check(fmt.Sprintf("int(%s, %d)", name, base), got, ok, long_new_impl(ts, &PyLong_Type, v, MakeInt(base)))
+		}
+		x, ok := AOTStrFloat(ts, v)
+		if PyErr_Occurred(ts) != nil {
+			t.Fatalf("float(%s): an exception is set", name)
+		}
+		want := float_new_impl(ts, &PyFloat_Type, v)
+		PyErr_Clear(ts)
+		if ok == want.IsNULL() || ok && math.Float64bits(x) != math.Float64bits(PyFloat_AS_DOUBLE(want)) {
+			t.Errorf("float(%s): %v, %t", name, x, ok)
+		}
+	}
+}
+
+// TestAOTStrRoom checks that the interpreter's calls raise no RecursionError
+// where AOTStrRoom holds: its count is one less than that of compiled code.
+func TestAOTStrRoom(t *testing.T) {
+	ts := listThreadState(t)
+	saved := ts.cRecursionRemaining
+	defer func() { ts.cRecursionRemaining = saved }()
+	ts.cRecursionRemaining = 9
+	if !AOTStrRoom(ts) {
+		t.Fatal("no room at 9")
+	}
+	ts.cRecursionRemaining--
+	if AOTStrRoom(ts) {
+		t.Fatal("room at 8")
+	}
+	builtins := PyEval_GetBuiltins(ts)
+	for _, v := range append(aotScalars(), aotTexts(ts)...) {
+		for _, name := range []string{"repr", "ascii", "str", "format"} {
+			f := PyDict_GetItemString(ts, builtins, name)
+			if f.IsNULL() {
+				t.Fatalf("no builtin %s", name)
+			}
+			if r := PyObject_CallOneArg(ts, f, v); r.IsNULL() {
+				t.Fatalf("%s raises", name)
+			}
+		}
+		if PyObject_Format(ts, v, PyUnicode_FromString("")).IsNULL() || PyNumber_Remainder(ts, PyUnicode_FromString("%s%r"), tupleFromRegs([]Value{v, v}).value()).IsNULL() {
+			t.Fatal("format or % raises")
+		}
+	}
+}

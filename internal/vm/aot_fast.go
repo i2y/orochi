@@ -126,6 +126,12 @@ func (r *AOTRec) RangeIter(reg int, start, step, length int64) {
 	r.Value(reg, AOTRangeIter(start, step, length))
 }
 
+// Range writes to register reg of the record the range of the ints start, stop
+// and step (step not zero), as AOTSetRange.
+func (r *AOTRec) Range(ts *ThreadState, reg int, start, stop, step int64) {
+	r.Value(reg, valueOf(make_range_object(ts, &PyRange_Type, MakeInt(start), MakeInt(stop), MakeInt(step))))
+}
+
 // ListIter writes to register reg of the record a new iterator of the list
 // seq (AOTListIter).
 func (r *AOTRec) ListIter(reg int, seq Value, index int64) { r.Value(reg, AOTListIter(seq, index)) }

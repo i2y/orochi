@@ -36,8 +36,10 @@ import "github.com/i2y/orochi/internal/vm"
 // The registers of a record are those that the instruction and the rest of
 // the function read: the bound locals and the live temporaries, boxed.
 // Registers that are not set are NULL: an unbound local, the self slot of a
-// call. Registers of free variables need not be set: Materialize takes the
-// cells of the function. Setting a register that nothing reads is harmless.
+// call. The register of a cell variable gets the variable's value, for which
+// Materialize makes the cell. Registers of free variables need not be set:
+// Materialize takes the cells of the function. Setting a register that
+// nothing reads is harmless.
 
 // Status is the second result of a frameless function.
 type Status = vm.AOTStatus
@@ -74,6 +76,7 @@ type Rec = vm.AOTRec
 //	Bool(reg int, v bool)
 //	None(reg int)
 //	Value(reg int, v Value)
+//	Range(ts *Thread, reg int, start, stop, step int64) // range(start, stop, step), step not 0
 //	RangeIter(reg int, start, step, length int64)    // a new iterator: RangeIter
 //	ListIter(reg int, seq Value, index int64)        // ListIter
 //	TupleIter(reg int, seq Value, index int64)       // TupleIter

@@ -14,13 +14,17 @@ import "github.com/i2y/orochi/internal/vm"
 // code runs. Framed code keeps the result of the check until something ran
 // that can run Python code, and then checks again: a check costs about two
 // nanoseconds when nothing changed, whatever the number of names (a change
-// of a listed name is noticed where it happens).
+// of a listed name is noticed where it happens). The check of another closure
+// ends the result of an earlier one too, because what a name held last is
+// what GlobalValue and the frames of a stop use: a frame has one closure, for
+// all the frameless code that it calls.
 //
 // A name that the program assigns at run time (global x) is a GlobalVar:
 // any value may be there, the code reads it with GlobalValue each time and
 // tests it, and may store into it. All others are GlobalFunc, GlobalInt and
 // so on: a check fails when the name holds anything else, and the code reads
-// nothing.
+// nothing. A check that failed is remembered as one that succeeded, and costs
+// the same until something changes.
 
 // GlobalKind says what the name of a Global has to be.
 type GlobalKind = vm.AOTGlobalKind
@@ -54,9 +58,9 @@ const (
 	// Func, which gives frameless code the constants that are objects (a
 	// str, a tuple, an int past int64). Path and Name are not used.
 	GlobalConst = vm.AOTGlobalConst
-	// GlobalDefault is item Index of __defaults__ of the function that Of
-	// names, and GlobalKwDefault the item Name of its __kwdefaults__: any
-	// value, for a call that leaves the argument out.
+	// GlobalDefault is the default of the parameter Index of the function
+	// that Of names (Default), and GlobalKwDefault the item Name of its
+	// __kwdefaults__: any value, for a call that leaves the argument out.
 	GlobalDefault   = vm.AOTGlobalDefault
 	GlobalKwDefault = vm.AOTGlobalKwDefault
 )
@@ -66,7 +70,10 @@ const (
 //   - with Of nil, a global of the program's file Path (as in Func.Path), or
 //     a builtin that these globals do not hide;
 //   - with Of not nil, the attribute Name of the module or class that Of
-//     names.
+//     names, as the load of Of.Name gives it. A check fails for the
+//     data descriptors of type (X.__name__) and for descriptors of a class
+//     whose load makes an object or runs code (a classmethod): a function,
+//     a staticmethod's function, a property and plain values pass.
 //
 // The globals of a file are the globals of the function that is checked (or
 // of the frame) for Closure.Path, and for another file those of a function

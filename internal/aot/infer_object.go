@@ -1,0 +1,480 @@
+package aot
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// This file has the rules of the calls of classes and of the methods of their
+// instances, whose functions are compiled. gen_object.go has the emitters.
+//
+// As with attributes (infer_attr.go), the class of an object is a guess. The
+// code asks the object which function its method is (vm.AOTMemberMethod), and a
+// class whether a call of it makes a plain object and calls the compiled
+// __init__ (vm.AOTNew). Where the answer is another one, the interpreter goes
+// on.
+
+var objectRules = []rule{
+	{ops(bytecode.OpLoadGlobal, bytecode.OpLoadName), inferClassLoad, emitObject},
+	{ops(bytecode.OpLoadMethod), inferMethodLoad, emitObject},
+	{ops(bytecode.OpCall), inferObjectCall, emitObject},
+	{ops(bytecode.OpCall), inferIsInstance, emitObject},
+	{ops(bytecode.OpLoadDeref), inferClassCell, nil},
+	{ops(bytecode.OpLoadSuperAttr), inferSuperLoad, nil},
+}
+
+// notYet says that no Go is written for the instruction.
+func (st *state) notYet(what string) { st.not(ReasonUnsupportedOp, "%s", what) }
+
+func emitObject(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	return fmt.Errorf("no Go for %s", in.Op)
+}
+
+// maxOverrides is the most functions that a method call chooses between.
+const maxOverrides = 4
+
+// boundMethod is a method that LoadMethod loads from an instance: opInfo.Data.
+type boundMethod struct {
+	class *class
+	name  string
+	// refs are the functions that it can be, that of class first, as far as
+	// they are candidates. static says that they are static methods, and super
+	// that super().name finds them in a method of class.
+	refs          []*funcRef
+	static, super bool
+}
+
+// returnsFunction are the decorators, besides staticmethod, that return the
+// function itself.
+var returnsFunction = map[string]bool{
+	"abc.abstractmethod": true, "typing.final": true, "typing.override": true, "typing.no_type_check": true,
+}
+
+// plain reports whether calls of the attribute that d is in its class are calls
+// of its function: with the object as the first argument, or, for a static
+// method, without it.
+func (c *class) plain(d *defInfo) (static, ok bool) {
+	for _, e := range d.decorators() {
+		x, known := c.scope.symbol(e)
+		switch {
+		case !known:
+			return false, false
+		case x.name == "builtins.staticmethod":
+			static = true
+		case !returnsFunction[x.name]:
+			return false, false
+		}
+	}
+	switch d.name {
+	case "__new__", "__init_subclass__", "__class_getitem__":
+		return false, false
+	}
+	return static, true
+}
+
+// ref returns the reference of the method d of the class c.
+func (c *class) ref(d *defInfo) *funcRef {
+	return &funcRef{key: functionKey(c.scope.file, d.qualname), unit: d.cand.unit, def: d, cand: d.cand}
+}
+
+// superMethods returns the different defs that super().name finds in a method
+// of c: for c itself, and for the classes that derive from it.
+func (c *class) superMethods(name string) []*defInfo {
+	var ds []*defInfo
+	add := func(k *class) {
+		rest := *k
+		rest.mro = k.mro[slices.Index(k.mro, c)+1:]
+		if d := rest.method(name); d != nil && !slices.Contains(ds, d) {
+			ds = append(ds, d)
+		}
+	}
+	add(c)
+	for _, k := range c.family {
+		if slices.Contains(k.mro, c) {
+			add(k)
+		}
+	}
+	return ds
+}
+
+// boundMethod returns what the attribute name of the instances of c is in a
+// call, or with super what super().name is in a method of c. The string says
+// why compiled code does not call it.
+func (t *classTable) boundMethod(c *class, name string, super bool) (*boundMethod, string) {
+	key := boundName(c, name, super)
+	if m := t.bound[key]; m != nil {
+		return m, ""
+	}
+	defs := c.methods(name)
+	if super {
+		defs = c.superMethods(name)
+	}
+	switch {
+	case len(defs) == 0:
+		return nil, "which is no method of the class"
+	case len(defs) > maxOverrides:
+		return nil, "which has too many overrides"
+	}
+	m := &boundMethod{class: c, name: name, super: super}
+	for i, d := range defs {
+		static, ok := c.owner(d).plain(d)
+		if !ok || i > 0 && static != m.static {
+			return nil, "which has a decorator"
+		}
+		m.static = static
+		if d.cand != nil && d.cand.code.Flags&(coGenerator|coIterableCoroutine|coCoroutine|coAsyncGenerator) == 0 {
+			m.refs = append(m.refs, c.ref(d))
+		}
+	}
+	if len(m.refs) == 0 {
+		return nil, "which returns a generator or a coroutine, or has no code"
+	}
+	t.bound[key] = m
+	return m, ""
+}
+
+// boundName is the name of the type of what boundMethod returns.
+func boundName(c *class, name string, super bool) string {
+	if super {
+		return c.key + ".super." + name
+	}
+	return c.key + "." + name
+}
+
+// owner returns the class of the family of c in whose body the def d is.
+func (c *class) owner(d *defInfo) *class {
+	for _, k := range c.family {
+		if k.defs[d.name] == d || k.defs[k.mangle(d.name)] == d {
+			return k
+		}
+	}
+	return c
+}
+
+// classOfName returns the class of the program that the global name of the
+// module is, or nil.
+func (mi *moduleInfo) classOfName(name string) *class {
+	if mi.starImport || len(mi.writes[name]) != 1 || mi.otherWrites[name] || len(mi.topDefs[name]) > 0 || len(mi.imports[name]) > 1 {
+		return nil
+	}
+	return mi.scope.lookup(name, 0).class
+}
+
+func inferClassLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if in.Op == bytecode.OpLoadName && st.a.co != st.a.mod.code {
+		return opInfo{}, false
+	}
+	name := st.name(in.B)
+	c := st.a.mod.classOfName(name)
+	if c == nil {
+		return opInfo{}, false // the next rule says what it is
+	}
+	st.notYet("the class " + c.key)
+	return opInfo{
+		Writes: []regType{{in.A, Type{Kind: KindClass, Name: c.key}}},
+		Stops:  []StopKind{StopGlobal},
+		Global: &Global{Name: name, Kind: GlobalClass},
+	}, true
+}
+
+func inferMethodLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	switch t := st.typ(in.B); t.Kind {
+	case KindInstance, KindOptional, KindNone:
+	case KindClass:
+		return st.classMethod(in, st.a.mod.classes.classes[t.Name])
+	default:
+		return opInfo{}, false // the next rule
+	}
+	c, info, done := st.object(in.B)
+	switch {
+	case done:
+		st.notYet("a method of None")
+		return info, true
+	case c == nil:
+		return opInfo{}, false
+	case st.isLocal(in.A) || st.isLocal(in.A+1):
+		return st.refuse(ReasonUnsupportedOp, "LoadMethod into a local")
+	}
+	name := st.name(in.C)
+	m, why := c.table.boundMethod(c, name, false)
+	if m == nil {
+		return st.refuse(ReasonAttribute, "a call of the attribute %s of %s, %s", name, c.key, why)
+	}
+	self := st.typ(in.B)
+	if self.Kind == KindOptional {
+		self = *self.Elem
+	}
+	if m.static {
+		self = Type{Kind: KindNull}
+	}
+	if in.B == in.A || in.B == in.A+1 {
+		info.NextIs = nil
+	}
+	info.Writes = []regType{{in.A, Type{Kind: KindBound, Name: boundName(c, name, false)}}, {in.A + 1, self}}
+	st.notYet("the method " + name + " of " + c.key)
+	info.Data = m
+	return info, true
+}
+
+// classFunc is the function that a LoadMethod of a class loads, as in
+// A.__init__(self): opInfo.Data.
+type classFunc struct {
+	class *class
+	name  string
+	ref   *funcRef
+}
+
+// classMethod is the LoadMethod in of the class c. What it loads is the function
+// itself.
+func (st *state) classMethod(in bytecode.Instr, c *class) (opInfo, bool) {
+	name := st.name(in.C)
+	d := c.method(name)
+	if d == nil || d.cand == nil {
+		return st.refuse(ReasonAttribute, "a call of the attribute %s of the class %s, which is no method of it", name, c.key)
+	}
+	if _, ok := c.owner(d).plain(d); !ok {
+		return st.refuse(ReasonAttribute, "a call of the attribute %s of the class %s, which has a decorator", name, c.key)
+	}
+	if slices.ContainsFunc(c.mro, func(k *class) bool { return k.outside }) {
+		return st.refuse(ReasonAttribute, "a call of the attribute %s of the class %s, which may have a metaclass", name, c.key)
+	}
+	ref := c.ref(d)
+	st.a.mod.funcRefs[ref.key] = ref
+	st.notYet("the method " + name + " of the class " + c.key)
+	return opInfo{
+		Writes: []regType{{in.A, Type{Kind: KindFunc, Name: ref.key}}, {in.A + 1, Type{Kind: KindNull}}},
+		Data:   &classFunc{c, name, ref},
+	}, true
+}
+
+// superAt reports whether the instruction at pc is the LoadSuperAttr of a call
+// super().name(...) in a method of a class of the program, and returns that
+// class. The three instructions before it load super, the class and the object,
+// and have no effect: where the interpreter has to go on, it does at the first
+// of them.
+func (a *analysis) superAt(pc int) *class {
+	d, code := a.cand.def, a.co.Instrs
+	if pc < 3 || pc >= len(code) || d.class == "" || a.mod.classes == nil {
+		return nil
+	}
+	in, first := code[pc], code[pc-3]
+	if in.Op != bytecode.OpLoadSuperAttr || in.Flags != 1 || first.Op != bytecode.OpLoadGlobal || a.co.Names[first.B] != "super" || first.A != in.B ||
+		code[pc-2].Op != bytecode.OpLoadDeref || a.co.LocalsPlusNames[code[pc-2].B] != "__class__" || code[pc-2].A != in.B+1 ||
+		code[pc-1].Op != bytecode.OpMove || code[pc-1].A != in.B+2 || code[pc-1].B != 0 || a.target(pc) || a.target(pc-1) || a.target(pc-2) {
+		return nil
+	}
+	return a.mod.classes.classes[functionKey(a.mod.file, d.class)]
+}
+
+func inferClassCell(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	c := st.a.superAt(pc + 2)
+	if c == nil {
+		return opInfo{}, false
+	}
+	return opInfo{Writes: []regType{{in.A, Type{Kind: KindClass, Name: c.key}}}}, true
+}
+
+func inferSuperLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	c := st.a.superAt(pc)
+	if c == nil {
+		return st.refuse(ReasonAttribute, "super() that is not called without arguments in a method")
+	}
+	name, self := st.name(in.C), st.typ(in.B+2)
+	if callee := st.typ(in.B); callee.Kind != KindBuiltin || callee.Name != "super" {
+		return st.refuse(ReasonShadowed, "super is bound in the module")
+	}
+	if !self.Kind.IsData() || st.isLocal(in.A) || st.isLocal(in.A+1) {
+		return st.refuse(ReasonAttribute, "super() of %s", self)
+	}
+	m, why := c.table.boundMethod(c, name, true)
+	if m == nil || m.static {
+		return st.refuse(ReasonAttribute, "a call of super().%s in %s, %s", name, c.key, cmp.Or(why, "which is a static method"))
+	}
+	st.notYet("super()." + name)
+	return opInfo{
+		Writes: []regType{{in.A, Type{Kind: KindBound, Name: boundName(c, name, true)}}, {in.A + 1, self}},
+		Data:   m,
+	}, true
+}
+
+// inferIsInstance is the rule of the call isinstance(x, C) of a class of the
+// program.
+func inferIsInstance(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if callee := st.typ(in.B); callee.Kind != KindBuiltin || callee.Name != "isinstance" {
+		return opInfo{}, false
+	}
+	if in.C != 2 || st.typ(in.B+3).Kind != KindClass {
+		return st.refuse(ReasonBuiltinCall, "isinstance() with another argument than a class of the program")
+	}
+	t, ok := st.data(in.B + 2)
+	if !ok {
+		return opInfo{}, false
+	}
+	call := &Call{Kind: CallBuiltin, Name: "isinstance", Args: []Type{t, st.typ(in.B + 3)}, Result: TypeBool}
+	return callInfo(in, call, []StopKind{StopCallee}), true
+}
+
+func inferObjectCall(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	callee := st.typ(in.B)
+	if callee.Kind != KindClass && callee.Kind != KindBound {
+		return opInfo{}, false
+	}
+	return st.callObject(in, callee, nil)
+}
+
+// callObject is the call in, whose last arguments have the names kwnames, of
+// callee: a class or a method.
+func (st *state) callObject(in bytecode.Instr, callee Type, kwnames []string) (opInfo, bool) {
+	var args []Type
+	for i := range in.C {
+		t, ok := st.data(in.B + 2 + i)
+		if !ok {
+			return opInfo{}, false
+		}
+		args = append(args, t)
+	}
+	if callee.Kind == KindClass {
+		return st.callClass(in, st.a.mod.classes.classes[callee.Name], args, kwnames)
+	}
+	return st.callMethod(in, st.a.mod.classes.bound[callee.Name], args, kwnames)
+}
+
+// callMethod is the call in of the method m.
+func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwnames []string) (opInfo, bool) {
+	call := &Call{Kind: CallMethod, Keywords: len(kwnames), Self: !m.static}
+	if call.Self {
+		args = append([]Type{st.typ(in.B + 1)}, args...)
+	}
+	call.Args = args
+	var all argBinding
+	for _, ref := range m.refs {
+		b := st.bind(ref.key, ref, args, kwnames)
+		all.later = all.later || b.later
+		if !b.ok {
+			continue // the interpreter calls that one
+		}
+		all.defaults = all.defaults || b.defaults
+		call.Result = Join(call.Result, ref.cand.ret)
+		if call.ref == nil {
+			call.Name, call.Params, call.ref = ref.key, b.params, ref
+		} else {
+			call.Others = append(call.Others, Override{Name: ref.key, Params: b.params, ref: ref})
+		}
+	}
+	switch {
+	case call.ref != nil:
+		return callInfo(in, call, all.stops(StopCallee)), true
+	case all.later:
+		return laterCall(in), true
+	}
+	return opInfo{}, false
+}
+
+// callClass is the call in of the class c.
+func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []string) (opInfo, bool) {
+	var init *defInfo
+	for _, k := range c.mro {
+		switch x := k.attrs["__init__"]; {
+		case k.outside, k.enum, k.defs["__new__"] != nil, k.attrs["__new__"] != nil:
+			return st.refuse(ReasonNew, "a call of the class %s, which has a base, a decorator, a metaclass or a __new__ that may do more", c.key)
+		case init != nil:
+		case k.defs["__init__"] != nil:
+			init = k.defs["__init__"]
+			if static, ok := k.plain(init); static || !ok || init.cand == nil {
+				return st.refuse(ReasonNew, "a call of the class %s, whose __init__ has a decorator or no code", c.key)
+			}
+		case k.dataclass:
+			return st.refuse(ReasonNew, "a call of the data class %s", c.key)
+		case x != nil && x.value.Kind != KindNever:
+			return st.refuse(ReasonNew, "a call of the class %s, whose __init__ is no def", c.key)
+		}
+	}
+	call := &Call{Kind: CallNew, Name: c.key, Args: args, Keywords: len(kwnames), Result: InstanceOf(c.key)}
+	if init == nil {
+		if len(args) > 0 {
+			return st.refuse(ReasonCallArgs, "calls %s, which has no __init__, with arguments", c.key)
+		}
+		return callInfo(in, call, []StopKind{StopCallee}), true
+	}
+	call.ref = c.ref(init)
+	b := st.bind(call.ref.key, call.ref, append([]Type{InstanceOf(c.key)}, args...), kwnames)
+	switch {
+	case b.later:
+		return laterCall(in), true
+	case !b.ok:
+		return opInfo{}, false
+	}
+	switch ret := call.ref.cand.ret; ret.Kind {
+	case KindNone:
+	case KindNever:
+		call.Result = Type{} // __init__ never returns
+	default:
+		return st.refuse(ReasonNew, "a call of the class %s, whose __init__ returns %s", c.key, ret)
+	}
+	call.Params = newParams(b.params, len(args)+1)
+	return callInfo(in, call, b.stops(StopCallee)), true
+}
+
+// newParams returns the sources of the parameters of an __init__ from params,
+// those for a call whose first of n arguments is the new object: the arguments
+// are the others.
+func newParams(params []ArgSource, n int) []ArgSource {
+	if params == nil {
+		params = make([]ArgSource, n)
+		for i := range params {
+			params[i].Arg = i
+		}
+	}
+	out := make([]ArgSource, len(params))
+	for i, s := range params {
+		switch s.Kind {
+		case SourceArg:
+			if s.Arg--; s.Arg < 0 {
+				s = ArgSource{Kind: SourceNew}
+			}
+		case SourceRest, SourceKwRest:
+			rest := make([]int, len(s.Rest))
+			for j, arg := range s.Rest {
+				rest[j] = arg - 1 // -1, the object, in an __init__(*args)
+			}
+			s.Rest = rest
+		}
+		out[i] = s
+	}
+	return out
+}
+
+// expectedResult is the type that the result of the call in has when it is one
+// of a function, a method or a class of the program, where the interpreter
+// makes it.
+func (a *analysis) expectedResult(st *state, in bytecode.Instr) Type {
+	switch callee := st.typ(in.B); callee.Kind {
+	case KindClass:
+		if t, ok := a.mod.classes.classes[callee.Name].typ(); ok {
+			return t
+		}
+	case KindFunc:
+		if ref := a.mod.funcRefs[callee.Name]; ref != nil && ref.cand != nil {
+			return a.returned(ref)
+		}
+	case KindBound:
+		var t Type
+		for _, ref := range a.mod.classes.bound[callee.Name].refs {
+			t = Join(t, a.returned(ref))
+		}
+		return t
+	}
+	return TypeObject
+}
+
+// returned is the type of what a call of the function ref gives.
+func (a *analysis) returned(ref *funcRef) Type {
+	if ref.cand.code.Flags&(coGenerator|coIterableCoroutine|coCoroutine|coAsyncGenerator) != 0 {
+		return TypeObject
+	}
+	a.uses(ref.cand)
+	return ref.cand.ret
+}
