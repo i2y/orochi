@@ -24,6 +24,11 @@ import (
 
 // compile does what cfg asks for.
 func compile(cfg *config) error {
+	if cfg.types != "" {
+		if _, err := readTypes(cfg.types); err != nil {
+			return err
+		}
+	}
 	prog, gen, err := pickProgram(cfg.entry, cfg.report)
 	if err != nil {
 		return err

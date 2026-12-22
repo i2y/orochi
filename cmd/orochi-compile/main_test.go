@@ -40,7 +40,13 @@ const progDir = "../../internal/aot/testdata/prog"
 // asOrochi makes the test binary the orochi command.
 const asOrochi = "OROCHI_COMPILE_TEST_AS_OROCHI"
 
+// asCompile makes the test binary the orochi-compile command.
+const asCompile = "OROCHI_COMPILE_TEST_AS_COMPILE"
+
 func TestMain(m *testing.M) {
+	if os.Getenv(asCompile) == "1" {
+		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, nil))
+	}
 	if os.Getenv(asOrochi) == "1" {
 		os.Exit(orochiMain())
 	}
@@ -178,6 +184,11 @@ func TestArgs(t *testing.T) {
 		{"-report", "-orochi", ".", "a.py"},
 		{"-out", "x", "-work", "a.py"},
 		{"-report", "-counters", "a.py"},
+		{"-record", "t", "-counters", "a.py"},
+		{"-record", "t", "-types", "u", "a.py"},
+		{"-record", "t", "-report", "a.py"},
+		{"-record", "t"},
+		{"a.py", "-record", "t", "b.py"},
 		{"-version", "a.py"},
 		{"-version", "-report"},
 		{"-version", "-o", "app"},

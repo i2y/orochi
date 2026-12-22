@@ -206,6 +206,8 @@ func AOTCodeHash(co *PyCodeObject) (sum [32]byte, ok bool) {
 // event and writes the interned state of strings.
 type aotHashWriter struct {
 	buf []byte
+	// noLines leaves the first lines of the code objects out (AOTBodyHash).
+	noLines bool
 }
 
 func (w *aotHashWriter) tag(b byte)      { w.buf = append(w.buf, b) }
@@ -236,7 +238,9 @@ func (w *aotHashWriter) code(co *PyCodeObject, depth int) bool {
 	w.int(int64(co.coKwonlyargcount))
 	w.int(int64(co.coStacksize))
 	w.int(int64(co.coFlags))
-	w.int(int64(co.coFirstlineno))
+	if !w.noLines {
+		w.int(int64(co.coFirstlineno))
+	}
 	w.string(PyBytes_AS_STRING(marshal_code_bytes(co)))
 	w.string(PyBytes_AS_STRING(marshal_exceptiontable(co)))
 	if !w.object(co.coConsts.value(), depth+1) || !w.object(co.coNames.value(), depth+1) ||
@@ -308,7 +312,7 @@ func (w *aotHashWriter) object(v Value, depth int) bool {
 		var item Value
 		var hash Py_hash_t
 		for _PySet_NextEntryRef(v, &pos, &item, &hash) {
-			var iw aotHashWriter
+			iw := aotHashWriter{noLines: w.noLines}
 			if !iw.object(item, depth+1) {
 				return false
 			}

@@ -9,6 +9,7 @@
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -report app.py
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -out dir [-pkg name] app.py
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -o app app.py
+//	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -record types.json app.py args...
 //	go run github.com/i2y/orochi/cmd/orochi-compile@<version> -version
 //
 // The program is app.py and the modules that it imports from its directory,
@@ -68,6 +69,24 @@
 // profile-guided optimization), so that the code that runs in the
 // interpreter is as fast as in the orochi command.
 //
+// -record runs app.py with the arguments that follow it, in the interpreter,
+// as orochi app.py args... runs it, and writes to the file the types that the
+// functions of the program met: those of the arguments and results, of the
+// variables of the loops, and of the attributes of the program's classes. The
+// run is slower than without it. It is a tool of sys.monitoring with the id 4,
+// which the program can then not take; and as with every tool that watches
+// calls, a function given to sys.setprofile sees the c_return of the call of
+// sys.setprofile itself. A program that ends without
+// the end of the interpreter (os._exit, a signal that it does not handle)
+// leaves no file, and what the processes that it starts run is not recorded.
+//
+// -types gives such a file to -report, -out and -o, which then compile the
+// functions for the types in it where the program has no annotation. The
+// file is JSON, its order is the same for equal runs, and it is meant to be
+// kept with the program. The entry of a function that has changed since the
+// recording is not used. A type in the file is a guess: the compiled code
+// tests it, and a wrong one costs speed, not correctness.
+//
 // The flags are:
 //
 //	-report
@@ -84,6 +103,12 @@
 //		built from
 //	-work
 //		keep the temporary module of -o, and print its directory
+//	-record file
+//		run the program in the interpreter and write the types that its
+//		functions met to the file; all that follows the script is its
+//		command line, so the flag stands before the script
+//	-types file
+//		use the types that -record wrote
 //	-counters
 //		make the compiled code count, for each function, how often it ran,
 //		stopped and unwound after a callee's error: the package of -out
@@ -118,7 +143,10 @@ type config struct {
 	orochi   string // -orochi
 	work     bool
 	counters bool
-	entry    string // app.py
+	entry    string   // app.py
+	record   string   // -record
+	types    string   // -types
+	args     []string // the arguments of app.py (-record)
 
 	// printVersion is -version: print the version and do nothing else.
 	printVersion bool
@@ -149,6 +177,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		fmt.Fprintln(stderr, "usage: orochi-compile -report app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -out dir [-pkg name] [-counters] app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -o file [-orochi dir] [-work] [-counters] app.py")
+		fmt.Fprintln(stderr, "       orochi-compile -record file app.py [args...]")
 		fmt.Fprintln(stderr, "       orochi-compile -version")
 		flags.PrintDefaults()
 	}
@@ -159,6 +188,8 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 	flags.StringVar(&cfg.orochi, "orochi", "", "build the binary with the checkout of github.com/i2y/orochi in `dir`")
 	flags.BoolVar(&cfg.work, "work", false, "keep the temporary module of -o and print its directory")
 	flags.BoolVar(&cfg.counters, "counters", false, "count the runs, stops and unwinds of each compiled function")
+	flags.StringVar(&cfg.record, "record", "", "run the program in the interpreter and write the types that its functions met to the `file`")
+	flags.StringVar(&cfg.types, "types", "", "use the types in the `file` that -record wrote")
 	flags.BoolVar(&cfg.printVersion, "version", false, "print the version of orochi-compile and exit")
 	var positional []string
 	for {
@@ -171,15 +202,20 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		}
 		positional = append(positional, args[0])
 		args = args[1:]
+		if cfg.record != "" {
+			// What follows is the program's.
+			cfg.args = args
+			break
+		}
 	}
 	if cfg.printVersion {
-		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters {
+		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters || cfg.record != "" || cfg.types != "" {
 			return nil, errors.New("-version takes no other flags and no script")
 		}
 		return cfg, nil
 	}
 	modes := 0
-	for _, on := range []bool{cfg.report, cfg.out != "", cfg.binary != ""} {
+	for _, on := range []bool{cfg.report, cfg.out != "", cfg.binary != "", cfg.record != ""} {
 		if on {
 			modes++
 		}
@@ -190,13 +226,15 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		return nil, errors.New("give one Python script, the program's entry")
 	case modes != 1:
 		flags.Usage()
-		return nil, errors.New("give one of -report, -out and -o")
+		return nil, errors.New("give one of -report, -out, -o and -record, and -record before the script")
 	case cfg.pkg != "" && cfg.out == "":
 		return nil, errors.New("-pkg names the package of -out: give -out")
 	case (cfg.orochi != "" || cfg.work) && cfg.binary == "":
 		return nil, errors.New("-orochi and -work are for the build of -o")
-	case cfg.counters && cfg.report:
+	case cfg.counters && cfg.binary == "" && cfg.out == "":
 		return nil, errors.New("-counters is for -out and -o")
+	case cfg.types != "" && cfg.record != "":
+		return nil, errors.New("-types is for -report, -out and -o")
 	}
 	cfg.entry = positional[0]
 	return cfg, nil
@@ -258,6 +296,9 @@ func run(args []string, stdout, stderr io.Writer, env []string) int {
 		return 0
 	}
 	cfg.stdout, cfg.env = stdout, env
+	if cfg.record != "" {
+		return record(cfg)
+	}
 	if err := compile(cfg); err != nil {
 		fmt.Fprintln(stderr, "orochi-compile:", err)
 		return 1
