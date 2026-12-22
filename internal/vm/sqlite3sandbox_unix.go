@@ -161,6 +161,11 @@ func sqliteTempFile(tls *libc.TLS, path string, flags int32) bool {
 }
 
 func sqliteSandboxOpen(tls *libc.TLS, path uintptr, flags, mode int32) int32 {
+	if ts := sqliteTSOfTLS(tls); ts != nil && ts.cancel != nil {
+		// The open of a FIFO would wait for its other end, where nothing
+		// interrupts it. O_NONBLOCK means nothing for a regular file.
+		flags |= unix.O_NONBLOCK
+	}
 	if sb := sqliteSandboxOf(tls); sb != nil {
 		if p := libc.GoString(path); !sqliteTempFile(tls, p, flags) {
 			fd, err := sb.Open(p, int(flags), uint32(mode))

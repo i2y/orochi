@@ -35,6 +35,7 @@ type sqliteBlobHandle struct {
 	// is the handle that a close has left to the last of them.
 	users   int
 	closing uintptr
+	db      uintptr // the connection of blob, which lives as long as blob
 }
 
 var sqliteBlobType TypeObject
@@ -53,18 +54,23 @@ func sqliteCloseBlob(ts *ThreadState, self *sqliteBlobHandle) {
 			self.closing = blob
 			return
 		}
-		if con := self.con.Value(); con != nil {
+		con := self.con.Value()
+		if con != nil {
 			sqliteUseDB(con)
 			defer sqliteUnuseDB(ts, con)
 		}
-		sqliteCloseBlobHandle(ts, blob)
+		sqliteCloseBlobHandle(ts, blob, self.db, con != nil)
 	}
 }
 
-func sqliteCloseBlobHandle(ts *ThreadState, blob uintptr) {
+// sqliteCloseBlobHandle closes blob, a handle of the connection db. used says
+// that the caller keeps db open.
+func sqliteCloseBlobHandle(ts *ThreadState, blob, db uintptr, used bool) {
 	tls := sqliteThreadTLS(ts)
+	call := sqliteBlockClose(ts, db, used)
 	save := PyEval_SaveThread(ts)
 	sqlite3.Xsqlite3_blob_close(tls, blob)
+	call.end()
 	PyEval_RestoreThread(save)
 }
 
@@ -80,7 +86,7 @@ func sqliteUnuseBlob(ts *ThreadState, self *sqliteBlobHandle) {
 	if self.users == 0 && self.closing != 0 {
 		blob := self.closing
 		self.closing = 0
-		sqliteCloseBlobHandle(ts, blob)
+		sqliteCloseBlobHandle(ts, blob, self.db, true)
 	}
 }
 
@@ -206,8 +212,10 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 	db := sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
 	blob := sqliteUseBlob(self.sqliteBlobHandle)
+	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_blob_write(tls, blob, p, int32(len(data)), int32(offset))
+	call.end()
 	PyEval_RestoreThread(save)
 	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	libc.Xfree(tls, p)
@@ -520,9 +528,14 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	if self.db != db {
 		// orochi: another thread, or a finalizer, closed the connection.
 		if rc == sqlite3.SQLITE_OK {
-			sqliteCloseBlobHandle(ts, blob)
+			sqliteCloseBlobHandle(ts, blob, db, true)
 		}
 		sqliteSetErrorOfCall(ts, self, tls, db, rc)
+		return NULL
+	}
+	if rc != sqlite3.SQLITE_OK && _PyThreadState_CheckCancel(ts) != 0 {
+		// orochi: the cancellation of the Run ended the call, whose code is
+		// SQLITE_ERROR when it was reading the schema.
 		return NULL
 	}
 	if rc == sqlite3.SQLITE_MISUSE {
@@ -536,7 +549,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	v := PyType_GenericAlloc(ts, self.state.BlobType, 0)
 	obj := sqliteBlobCAST(v)
 	obj.connection = self
-	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, con: weak.Make(self), stmts: self.stmts}
+	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, db: db, con: weak.Make(self), stmts: self.stmts}
 	obj.offset = 0
 	sqliteOnCollect(ts, v, 1, sqliteCloseBlob, obj.sqliteBlobHandle)
 	// orochi: sqlite3dropped.go.
