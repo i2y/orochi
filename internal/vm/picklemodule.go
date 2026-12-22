@@ -6747,9 +6747,19 @@ _pickle.PicklerMemoProxy.clear
 Remove all items from memo.
 [clinic start generated code]*/
 
+// owner returns the Pickler whose memo self shows. orochi: a proxy that a
+// call of the type made has none, where C dereferences NULL: it shows the memo
+// of a Pickler of its own, which is empty.
+func (self *PicklerMemoProxyObject) owner() *PicklerObject {
+	if self.pickler.IsNULL() {
+		return &PicklerObject{}
+	}
+	return PicklerObject_CAST(self.pickler)
+}
+
 // _pickle_PicklerMemoProxy_clear_impl is PicklerMemoProxy.clear().
 func _pickle_PicklerMemoProxy_clear_impl(self *PicklerMemoProxyObject) Value {
-	if pickler := PicklerObject_CAST(self.pickler); pickler.memo != nil {
+	if pickler := self.owner(); pickler.memo != nil {
 		PyMemoTable_Clear(pickler.memo)
 	}
 	return Py_None
@@ -6769,7 +6779,7 @@ Copy the memo to a new object.
 
 // _pickle_PicklerMemoProxy_copy_impl is PicklerMemoProxy.copy().
 func _pickle_PicklerMemoProxy_copy_impl(ts *ThreadState, self *PicklerMemoProxyObject) Value {
-	memo := PicklerObject_CAST(self.pickler).memo
+	memo := self.owner().memo
 
 	newMemo := PyDict_New()
 	if memo == nil {
@@ -6874,7 +6884,7 @@ func Pickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 	}
 
 	if Py_IS_TYPE(obj, &PyPicklerMemoProxy_Type) {
-		pickler := PicklerObject_CAST(PicklerMemoProxyObject_CAST(obj).pickler)
+		pickler := PicklerMemoProxyObject_CAST(obj).owner()
 
 		newMemo = PyMemoTable_Copy(pickler.memo)
 	} else if PyDict_Check(obj) {
@@ -7015,9 +7025,18 @@ _pickle.UnpicklerMemoProxy.clear
 Remove all items from memo.
 [clinic start generated code]*/
 
+// owner returns the Unpickler whose memo self shows, as
+// PicklerMemoProxyObject.owner does.
+func (self *UnpicklerMemoProxyObject) owner() *UnpicklerObject {
+	if self.unpickler.IsNULL() {
+		return &UnpicklerObject{}
+	}
+	return UnpicklerObject_CAST(self.unpickler)
+}
+
 // _pickle_UnpicklerMemoProxy_clear_impl is UnpicklerMemoProxy.clear().
 func _pickle_UnpicklerMemoProxy_clear_impl(ts *ThreadState, self *UnpicklerMemoProxyObject) Value {
-	unpickler := UnpicklerObject_CAST(self.unpickler)
+	unpickler := self.owner()
 	memo := _Unpickler_NewMemo(unpickler.memoSize)
 	if memo == nil {
 		return NULL
@@ -7042,7 +7061,7 @@ Copy the memo to a new object.
 
 // _pickle_UnpicklerMemoProxy_copy_impl is UnpicklerMemoProxy.copy().
 func _pickle_UnpicklerMemoProxy_copy_impl(ts *ThreadState, self *UnpicklerMemoProxyObject) Value {
-	unpickler := UnpicklerObject_CAST(self.unpickler)
+	unpickler := self.owner()
 
 	newMemo := PyDict_New()
 
@@ -7144,7 +7163,7 @@ func Unpickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 	}
 
 	if Py_IS_TYPE(obj, &PyUnpicklerMemoProxy_Type) {
-		unpickler := UnpicklerObject_CAST(UnpicklerMemoProxyObject_CAST(obj).unpickler)
+		unpickler := UnpicklerMemoProxyObject_CAST(obj).owner()
 
 		newMemoSize = unpickler.memoSize
 		newMemo = _Unpickler_NewMemo(newMemoSize)

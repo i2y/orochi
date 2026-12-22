@@ -1203,3 +1203,33 @@ for convert in bytes, bytearray, memoryview:
         except Exception as e: print(type(e).__name__, e)
 `)
 }
+
+// A memo proxy that a call of its type made has no Pickler and no Unpickler,
+// which ends CPython; here its memo is empty.
+func TestPickleMemoProxyWithoutPickler(t *testing.T) {
+	stdout, stderr := runOrochiInChild(t, 0, `
+import io, pickle, _pickle
+for o in _pickle.Pickler(io.BytesIO()), _pickle.Unpickler(io.BytesIO()):
+    t = type(o.memo)
+    p = t()
+    print(t.__name__, p.copy(), p.__reduce__(), p.clear(), p.copy())
+    o.memo = p
+    print(o.memo.copy())
+f = io.BytesIO()
+p = _pickle.Pickler(f)
+p.memo = type(p.memo)()
+p.dump([1, [2]] * 2)
+u = _pickle.Unpickler(io.BytesIO(f.getvalue()))
+u.memo = type(u.memo)()
+print(u.load())
+`)
+	want := `PicklerMemoProxy {} (<class 'dict'>, ({},)) None {}
+{}
+UnpicklerMemoProxy {} (<class 'dict'>, ({},)) None {}
+{}
+[1, [2], 1, [2]]
+`
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%s", stdout, stderr)
+	}
+}
