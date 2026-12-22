@@ -15,6 +15,7 @@ def enter(x): return g(x)
 class A:
     K = 7
     __name__ = "zz"
+    def __init__(self): pass
     def m(self): return 1
     @staticmethod
     def s(x): return x
@@ -31,6 +32,7 @@ M.h = lambda: 0
 N, F, T, S, O, V = 10, 0.0, True, "abc", None, [1]
 orig = dict(globals())
 code_f, code_g, code_h, code_m, code_s = f.__code__, g.__code__, M.h.__code__, A.m.__code__, A.s.__code__
+code_init = A.__init__.__code__
 orig_math, orig_len, orig_sqrt = dict(math.__dict__), len, math.sqrt
 def is_f(v, code): return type(v) is types.FunctionType and v.__code__ == code and v.__globals__ is globals()
 def set_f(v):
@@ -55,7 +57,7 @@ def restore():
     m.__class__ = types.ModuleType
     m.K, m.h = 5, h0
     a = orig["A"]
-    a.K, a.m, a.s = 7, m0, s0
+    a.K, a.m, a.s, a.__init__ = 7, m0, s0, init0
     orig["B"].__bases__ = (a,)
     for name in "K", "m", "s", "p", "c":
         if name in orig["B"].__dict__:
@@ -67,7 +69,7 @@ def restore():
             d[name] = v
     for name in "len", "sqrt", "extra":
         d.pop(name, None)
-h0, m0, s0 = M.h, A.m, A.__dict__["s"]
+h0, m0, s0, init0 = M.h, A.m, A.__dict__["s"], A.__init__
 # The caches of the instructions are filled before the first check.
 for _ in range(100):
     set_f(f); set_N(10); set_V(V); set_K(M, 5); set_K(A, 7)
@@ -100,6 +102,7 @@ var closureChanges = []string{
 	"class D:\n    def __get__(self, obj, typ): return 7\nA.K = D()", "class D: pass\nA.K = d = D(); D.__get__ = lambda *a: 7",
 	"A.m = 1", "A.m = m0", "A.m = lambda self: 1", "A.m = staticmethod(m0)", "A.m = classmethod(m0)", "del A.m", "B.m = 4", "B.m = m0",
 	"A.s = 1", "A.s = staticmethod(m0)", "A.s = staticmethod(A.s)", "A.s = A.s", "A.s = classmethod(A.s)", "A.__dict__['s'].__init__(m0)", "del A.s",
+	"A.__init__ = m0", "del A.__init__", "A.__init__ = f",
 	"A.p = 1", "A.__name__ = 'Q'", "A.__doc__ = 'd'", "A = B", "A = 5", "del A", "del B", "B = A",
 	"B.__bases__ = (Other,)", "B.__bases__ = (Other, A)", "B.__bases__ = (A, Other)", "Other.K = 9",
 	"class Meta(type):\n    K = property(lambda cls: 9)\nclass A(metaclass=Meta):\n    K = 7",
@@ -122,7 +125,7 @@ func TestAOTClosureNames(t *testing.T) {
 	const path = "closure_test.py"
 	funcs := map[string]*AOTFunc{}
 	hashes := map[string][32]byte{}
-	for i, name := range []string{"f", "g", "enter", "<lambda>", "A.m", "A.s"} {
+	for i, name := range []string{"f", "g", "enter", "<lambda>", "A.m", "A.s", "A.__init__"} {
 		funcs[name] = &AOTFunc{Path: path, Qualname: name, Firstlineno: 1_000_000 + i, Hash: [32]byte{1}, Entry: func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value { return AOTRefused }}
 		AOTRegister(funcs[name])
 	}
@@ -151,7 +154,7 @@ func TestAOTClosureNames(t *testing.T) {
 	}
 	a.run(closureProgram)
 	enter := asFunction(a.eval("enter"))
-	helpers := a.eval("dict(is_f=is_f, types=types, A0=A, codes=(code_f, code_g, code_h, code_m, code_s), len0=len, sqrt0=math.sqrt)")
+	helpers := a.eval("dict(is_f=is_f, types=types, A0=A, codes=(code_f, code_g, code_h, code_m, code_s, code_init), len0=len, sqrt0=math.sqrt)")
 	_ = PyDict_SetItemString(a.ts, helpers, "__builtins__", PyDict_Copy(a.ts, a.eval("builtins.__dict__")))
 
 	// A name of a closure, the expression of its load, and whether v, its
@@ -192,6 +195,8 @@ func TestAOTClosureNames(t *testing.T) {
 			{&AOTGlobal{Kind: AOTGlobalInt, Of: ga, Name: "K", Int: 7}, "A.K", "type(v) is int and v == 7"},
 			{&AOTGlobal{Kind: AOTGlobalFunc, Of: ga, Name: "m", Func: funcs["A.m"]}, "A.m", "is_f(v, codes[3])"},
 			{&AOTGlobal{Kind: AOTGlobalFunc, Of: ga, Name: "s", Func: funcs["A.s"]}, "A.s", "is_f(v, codes[4])"},
+			// type has an __init__ too, which does not hide the class's.
+			{&AOTGlobal{Kind: AOTGlobalFunc, Of: ga, Name: "__init__", Func: funcs["A.__init__"]}, "A.__init__", "is_f(v, codes[5])"},
 		},
 		"inherited": {
 			{gb, "B", isClass},
