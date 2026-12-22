@@ -148,6 +148,9 @@ func DictClear(d Value) bool { return vm.AOTDictClear(d) }
 // DictCopy is d.copy() of the dict d.
 func DictCopy(ts *Thread, d Value) (Value, bool) { return vm.AOTDictCopy(ts, d) }
 
+// DictFrom is dict(d) of the dict d.
+func DictFrom(ts *Thread, d Value) (Value, bool) { return vm.AOTDictFrom(ts, d) }
+
 // DictKeys, DictValues and DictItems are the views of the dict d.
 func DictKeys(ts *Thread, d Value) Value   { return vm.AOTDictKeys(ts, d) }
 func DictValues(ts *Thread, d Value) Value { return vm.AOTDictValues(ts, d) }

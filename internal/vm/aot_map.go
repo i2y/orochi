@@ -162,7 +162,17 @@ func AOTDictClear(d Value) bool {
 	return true
 }
 
-// AOTDictCopy is d.copy(), and dict(d), of the dict d.
+// AOTDictFrom is dict(d) of the dict d, whose table is another one than that
+// of d.copy() where keys of d were deleted.
+func AOTDictFrom(ts *ThreadState, d Value) (Value, bool) {
+	e := PyDict_New()
+	if !AOTDictUpdate(ts, e, d) {
+		return NULL, false
+	}
+	return e, true
+}
+
+// AOTDictCopy is d.copy() of the dict d.
 func AOTDictCopy(ts *ThreadState, d Value) (Value, bool) {
 	mp := asDict(d)
 	if mp.maUsed < (mp.maKeys.dkNentries*2)/3 && !aotKeysSafe(mp) {
