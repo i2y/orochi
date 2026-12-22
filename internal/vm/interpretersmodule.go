@@ -482,6 +482,17 @@ func _make_call(tstate *ThreadState, call *interp_call,
 		return -1
 	}
 
+	// orochi: a subclass of tuple or dict is pickled, and its __reduce__
+	// can make something else of it; C takes it for a tuple or dict.
+	if !PyTuple_Check(args) {
+		PyErr_Format(tstate, PyExc_TypeError, "argument list must be a tuple, not %T", args)
+		return -1
+	}
+	if !kwargs.IsNULL() && !PyDict_Check(kwargs) {
+		PyErr_Format(tstate, PyExc_TypeError, "keyword list must be a dictionary, not %T", kwargs)
+		return -1
+	}
+
 	// Make the call.
 	var kwdict *DictObject
 	if !kwargs.IsNULL() {
