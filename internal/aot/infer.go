@@ -2,9 +2,12 @@ package aot
 
 import (
 	"fmt"
+	"math/big"
+	"reflect"
 	"sort"
 	"strings"
 
+	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
@@ -487,6 +490,9 @@ func (a *analysis) checkConst(pc int) *rejection {
 		switch {
 		case c.Kind == bytecode.ConstInt && c.Big == nil, c.Kind == bytecode.ConstFloat,
 			c.Kind == bytecode.ConstBool, c.Kind == bytecode.ConstNone:
+		case c.Kind == bytecode.ConstInt && !hasIntLiteral(reflect.ValueOf(a.cand.def.node), c.Big):
+			// The result of an operation of constants that the compiler
+			// folded: the load stops, as the operation would.
 		case c.Kind == bytecode.ConstStr, c.Kind == bytecode.ConstBytes:
 			return a.reject(pc, ReasonString, "the constant %s", constText(c))
 		case c.Kind == bytecode.ConstTuple, c.Kind == bytecode.ConstFrozenset:
@@ -496,6 +502,34 @@ func (a *analysis) checkConst(pc int) *rejection {
 		}
 	}
 	return nil
+}
+
+// hasIntLiteral reports whether the literal x is in the syntax tree node.
+func hasIntLiteral(node reflect.Value, x *big.Int) bool {
+	switch node.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if node.IsNil() {
+			return false
+		}
+		if k, ok := node.Interface().(*ast.Constant); ok {
+			v, ok := k.Value.(*big.Int)
+			return ok && v.Cmp(x) == 0
+		}
+		return hasIntLiteral(node.Elem(), x)
+	case reflect.Slice:
+		for i := range node.Len() {
+			if hasIntLiteral(node.Index(i), x) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range node.NumField() {
+			if hasIntLiteral(node.Field(i), x) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // cfgReachable marks the instructions that the control flow of co reaches
@@ -585,6 +619,13 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		switch c.Kind {
 		case bytecode.ConstInt:
 			t = TypeInt
+			if c.Big != nil {
+				// The compiled code always stops here, as the operation that
+				// the compiler folded into the constant would (checkConst). The code after
+				// it is typed as if it went on, so that the function and its
+				// callers have their types.
+				res.stops = []StopKind{StopIntOverflow}
+			}
 		case bytecode.ConstFloat:
 			t = TypeFloat
 		case bytecode.ConstBool:

@@ -1089,6 +1089,12 @@ func (fg *funcGen) instr(pc int) error {
 	case bytecode.OpMove:
 		fg.move(pc, A, B)
 	case bytecode.OpLoadConst:
+		if c := fg.co.Consts[B]; c.Kind == bytecode.ConstInt && c.Big != nil {
+			// The condition keeps the code after the stop reachable for vet.
+			fg.stopIf(StopIntOverflow, "true", pc)
+			fg.assign(A, KindInt, "0")
+			break
+		}
 		return fg.loadConst(A, fg.co.Consts[B])
 	case bytecode.OpLoadInt:
 		return fg.loadConst(A, bytecode.Const{Kind: bytecode.ConstInt, Int: int64(B)})

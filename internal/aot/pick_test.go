@@ -193,6 +193,34 @@ func checkTyped(t *testing.T, f *Function) {
 	}
 }
 
+// TestAcceptedFoldedConstants: an operation of constants whose result is
+// outside int64 stops where the folded constant is loaded, and the types go
+// on after it. The literal itself is not accepted (TestRejected).
+func TestAcceptedFoldedConstants(t *testing.T) {
+	rep := mustPick(t, `
+def f(a: int) -> int:
+    if a > 5:
+        return a & ((1 << 64) - 1)
+    if a > 4:
+        return a + (-(2 ** 63) - 1)
+    return a + (-(2 ** 63)) + (2 ** 63 - 1)
+def g(a: int) -> int:
+    return f(a) + 1
+def h(a: int) -> int:
+    if a > 5:
+        return a & ((1 << 64) - 1)
+    return a & 18446744073709551615
+`)
+	f := accepted(t, rep, "f", "(a: int) -> int")
+	wantStops(t, f, bytecode.OpLoadConst, 4, StopIntOverflow)
+	wantStops(t, f, bytecode.OpLoadConst, 6, StopIntOverflow)
+	wantStops(t, f, bytecode.OpLoadConst, 7)
+	accepted(t, rep, "g", "(a: int) -> int")
+	if v := rep.Verdict("h"); v == nil || v.Accepted || v.Reason != ReasonConst {
+		t.Errorf("h, with a literal outside int64: %v", v)
+	}
+}
+
 func TestAcceptedFib(t *testing.T) {
 	rep := mustPick(t, `
 def fib(n: int) -> int:

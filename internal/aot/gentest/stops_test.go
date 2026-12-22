@@ -124,6 +124,11 @@ show('exp', lambda: mathfns.m_exp(1000.0))
 show('range step', lambda: control.loop_range3(0, 10, 0))
 show('long range', lambda: control.loop_long(m, M))
 show('wide divide', lambda: ops.truediv_ii(2**53 + 1, 3))
+for a in 0, 1, 7, 101, 2**63 - 1, -101, -2**63, True:
+    show(f'folded {a}', lambda: ops.consts_wide(a))
+    show(f'folded caller {a}', lambda: ops.consts_caller(a))
+for n in 0, 1, 2, 40:
+    show(f'folded loop {n}', lambda: ops.consts_loop(n))
 show('callee raised', lambda: calls.inv_plus(1))
 show('callee result', lambda: calls.rec_fact(25))
 show('callee result, a temporary live', lambda: calls.live_across(25))
@@ -135,6 +140,8 @@ show('callee result, a temporary live', lambda: calls.live_across(25))
 		{"control", "maybe", aot.StopUnbound, 0, "before"},
 		{"control", "unbound", aot.StopUnbound, 0, "before"},
 		{"ops", "add_ii", aot.StopIntOverflow, 0, "before"},
+		{"ops", "consts_wide", aot.StopIntOverflow, bytecode.OpLoadConst, "before"},
+		{"ops", "consts_loop", aot.StopIntOverflow, bytecode.OpLoadConst, "before"},
 		{"ops", "mod_ii", aot.StopZeroDivisor, 0, "before"},
 		{"ops", "lshift_ii", aot.StopNegativeShift, 0, "before"},
 		{"ops", "pow_ii", aot.StopNegativeExponent, 0, "before"},

@@ -20,8 +20,8 @@ type OpInfo struct {
 // with flags (generic code has none on these operations). The compiler
 // emits OpPositive and OpToBool only outside function bodies of the
 // supported constructs (+x is OpIntrinsic1; ToBool ends a with statement),
-// so they are not in the set. The in-place forms of the binary operations are those of
-// augmented assignments; on int, float and bool, which have no in-place
+// so they are not in the set. The in-place forms of the binary operations
+// are those of augmented assignments; on int, float and bool, which have no in-place
 // methods, they compute what the binary operations compute. In Types, an
 // int operand of an arithmetic operation may also be a bool (True + 1 is
 // the int 2), and "with a float" means that either operand is a float and
@@ -29,7 +29,7 @@ type OpInfo struct {
 var AcceptedOps = []OpInfo{
 	{bytecode.OpNop, "the function's entry (RESUME), a line without code", "-"},
 	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
-	{bytecode.OpLoadConst, "a constant", "int in int64, float, bool, None"},
+	{bytecode.OpLoadConst, "a constant; an operation of constants whose result is outside int64 (1 << 64) always stops", "int in int64, float, bool, None"},
 	{bytecode.OpLoadInt, "an int from 0 to 255 (LOAD_SMALL_INT)", "int"},
 	{bytecode.OpLoadNone, "None, the implicit return None", "None"},
 	{bytecode.OpLoadCommonConstant, "the constants True, False and -1 (LOAD_COMMON_CONSTANT)", "bool, int"},
