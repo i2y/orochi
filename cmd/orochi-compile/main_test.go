@@ -128,6 +128,29 @@ func TestReportRunsNoCode(t *testing.T) {
 	}
 }
 
+// TestReportEncodings checks sources in encodings that Python code decodes,
+// and that a module whose encoding does not exist is named.
+func TestReportEncodings(t *testing.T) {
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"app.py":  "# coding: cp1252\nimport sjis, none\ns = '\x80'\n\n\ndef f(x: int) -> int:\n    return sjis.g(x)\n",
+		"sjis.py": "# coding: shift_jis\ns = '\x93\xfa\x96\x7b'\n\n\ndef g(x: int) -> int:\n    return x + 1\n",
+		"none.py": "# coding: none\n",
+	} {
+		writeFile(t, dir, name, src)
+	}
+	var stdout, stderr bytes.Buffer
+	if status := run([]string{"-report", filepath.Join(dir, "app.py")}, &stdout, &stderr, nil); status != 0 {
+		t.Fatalf("exit status %d\n%s", status, stderr.String())
+	}
+	for _, want := range []string{"app.py:6: f: accepted ", "sjis.py:5: g: accepted ",
+		"\nmodules that raise when the program imports them:\nnone.py: SyntaxError: unknown encoding: none (none.py)\n"} {
+		if strings.Count(stdout.String(), want) != 1 {
+			t.Errorf("-report does not say %q:\n%s", want, stdout.String())
+		}
+	}
+}
+
 // TestDefaultGoVersion checks that the go version of the module of a build
 // without a checkout is that of orochi's go.mod, which the version of orochi
 // that the module requires has: a lower one is refused by the go command

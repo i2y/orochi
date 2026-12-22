@@ -61,6 +61,7 @@ import (
 	"unsafe"
 
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/tokenizer"
 )
 
 // AOTArg is the representation that a parameter of a compiled function
@@ -1614,6 +1615,13 @@ func AOTInstrState(fn Value, pc int) (state string, ok bool) {
 type AOTCodeKey struct {
 	Qualname    string
 	Firstlineno int
+}
+
+// AOTCodecs returns the codecs of the interpreter of ts, which holds the
+// GIL, for the parser of orochi-compile: with them it reads a source whose
+// coding cookie names an encoding other than UTF-8, latin-1 and ASCII.
+func AOTCodecs(ts *ThreadState) tokenizer.Codecs {
+	return newFrontEnd(ts)
 }
 
 // AOTModuleHashes compiles src, the source of the module file filename,
