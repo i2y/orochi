@@ -1079,13 +1079,13 @@ func pause(ts *ThreadState, state *_signals_runtime_state, e eintr) {
 }
 
 // siginfo_self is the information of a signal sig that this process
-// sends itself, from the thread of ts (nil if none): code is SI_USER for
-// kill, si_code_raise for raise and pthread_kill.
-func siginfo_self(sig, code int, ts *ThreadState) siginfo_t {
+// sends itself with kill, raise or pthread_kill, from the thread of ts (nil
+// if none).
+func siginfo_self(sig int, ts *ThreadState) siginfo_t {
 	pid, uid := unix.Getpid(), uint32(unix.Getuid())
 	return siginfo_t{
 		si_signo: sig,
-		si_code:  code,
+		si_code:  SI_USER,
 		si_pid:   pid,
 		si_uid:   uid,
 		si_band:  si_band_kill(pid, uid),
@@ -1103,7 +1103,7 @@ func raise(ts *ThreadState, sig int) int {
 	if sig == 0 {
 		return 0
 	}
-	sighub_deliver(sig, sighub_state(ts.interp), true, siginfo_self(sig, si_code_raise, ts))
+	sighub_deliver(sig, sighub_state(ts.interp), true, siginfo_self(sig, ts))
 	return 0
 }
 
@@ -1131,7 +1131,7 @@ func pthread_kill(ts *ThreadState, thread_id uint64, sig int) int {
 	if sig == 0 {
 		return 0
 	}
-	sighub_deliver(sig, sighub_state(interp), true, siginfo_self(sig, si_code_raise, target))
+	sighub_deliver(sig, sighub_state(interp), true, siginfo_self(sig, target))
 	return 0
 }
 
@@ -1276,7 +1276,6 @@ func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Dur
 			sig := p.first()
 			state.pending.del(sig)
 			*si = state.pendinfo[sig]
-			si.si_code = sigwait_code(si.si_code)
 			sighub.mu.Unlock()
 			return sig
 		}
@@ -1299,7 +1298,7 @@ func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Dur
 // thread that ts runs (ts may be nil): its action runs before sighub_raise
 // returns.
 func sighub_raise(interp *Interpreter, sig int, ts *ThreadState) {
-	sighub_deliver(sig, sighub_state(interp), true, siginfo_self(sig, si_code_raise, ts))
+	sighub_deliver(sig, sighub_state(interp), true, siginfo_self(sig, ts))
 }
 
 // _PyOS_Kill is kill(pid, sig) for os.kill and os.killpg. orochi: when
@@ -1336,7 +1335,7 @@ func sighub_kill(sig int, self bool, send func() error) error {
 		chandler := sighub.set[sig] && sighub.disp[sig] == sig_chandler
 		sighub.mu.Unlock()
 		if chandler {
-			sighub_deliver(sig, nil, true, siginfo_self(sig, SI_USER, nil))
+			sighub_deliver(sig, nil, true, siginfo_self(sig, nil))
 			return nil
 		}
 	}
