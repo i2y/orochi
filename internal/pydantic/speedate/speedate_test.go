@@ -516,7 +516,7 @@ func TestDateTimeWithTzOffset(t *testing.T) {
 	equal(t, "none", must(z.WithTimezoneOffset(TzOffset{})).String(), "2022-01-01T12:13:14.567000")
 	naive := mustDateTime("2000-01-01T00:00:00")
 	equal(t, "+16", must(naive.WithTimezoneOffset(Offset(16*3600))).String(), "2000-01-01T00:00:00+16:00")
-	for _, seconds := range []int32{86_400, -86_400, math.MaxInt32, math.MinInt32} {
+	for _, seconds := range []int32{86_400, -86_400, math.MaxInt32, math.MinInt32 + 1} {
 		_, e := naive.WithTimezoneOffset(Offset(seconds))
 		equal(t, seconds, e, OutOfRangeTz)
 	}
@@ -970,4 +970,21 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestSmallestOffset: the crate checks an offset with abs(), and the abs() of
+// the smallest i32 is negative in a release build.
+func TestSmallestOffset(t *testing.T) {
+	now, e := NowAt(1_600_000_000, 0, math.MinInt32)
+	if e != NoError {
+		t.Fatal(e)
+	}
+	if want := (Date{Year: 1952, Month: 8, Day: 26}); now.Date != want {
+		t.Errorf("got %v, want %v", now.Date, want)
+	}
+	for _, offset := range []int32{math.MinInt32 + 1, -86400, 86400, math.MaxInt32} {
+		if _, e := NowAt(1_600_000_000, 0, offset); e != OutOfRangeTz {
+			t.Errorf("offset %d: %v", offset, e)
+		}
+	}
 }

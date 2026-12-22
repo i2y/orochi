@@ -210,7 +210,9 @@ func Offset(seconds int32) TzOffset { return TzOffset{true, seconds} }
 
 const maxTzOffset = 24 * 3600
 
-func tzOffsetInRange(seconds int32) bool { return -maxTzOffset < seconds && seconds < maxTzOffset }
+// tzOffsetInRange is abs(seconds) < 24 h. As in a release build of the crate,
+// the smallest int32 passes: its abs() is negative.
+func tzOffsetInRange(seconds int32) bool { return max(seconds, -seconds) < maxTzOffset }
 
 func isDigit(c byte) bool { return c-'0' <= 9 }
 
