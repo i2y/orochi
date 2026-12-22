@@ -387,9 +387,18 @@ func py_posix_spawn(ts *ThreadState, use_posix_spawnp bool, module Value, path *
 	if sandboxDeniesExec(ts, path.object) {
 		return NULL
 	}
+	child = posix_spawn_child_new(ts, argvlist, envlist)
+	child.paths = []*byte{posixsubprocess_nul(*path.narrow)}
+	if use_posix_spawnp && !strings.Contains(*path.narrow, "/") {
+		for _, dir := range posix_spawn_PATH(ts) {
+			child.paths = append(child.paths, posixsubprocess_nul(dir+"/"+*path.narrow))
+		}
+	}
+	if posixsubprocess_deniesHost(ts, child.paths, child.argv) {
+		return NULL
+	}
 	settleAllFiles(ts) // orochi: dropped_files.go
 
-	child = posix_spawn_child_new(ts, argvlist, envlist)
 	child.actions = &file_actions_buf
 	child.attr = &attr
 	if sb := ts.interp.sandbox; sb != nil {
@@ -831,6 +840,9 @@ func os_spawnvef(ts *ThreadState, module Value, mode, file, args, env Value, fn 
 	if child == nil {
 		PyErr_Clear(ts)
 		child = posix_spawn_child_new(ts, nil, nil)
+	}
+	if posixsubprocess_deniesHost(ts, child.paths, child.argv) {
+		return NULL
 	}
 	if sb := ts.interp.sandbox; sb != nil {
 		release, ok := child.sandbox_fds(ts, sb, nil)

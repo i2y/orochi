@@ -554,11 +554,23 @@ func do_fork_exec(params *posixsubprocessChildParams) (int, int) {
 	return -1, 0 // unreachable: the child execs or exits
 }
 
-// posixsubprocess_startsHost reports whether the command line argv, which
-// one of the paths of exec_array runs, starts a helper process of
-// multiprocessing with the executable of a Go program that embeds orochi.
-// orochi: sys.executable is that program, which would run again from its
-// start in place of the helper process, and start the next one.
+// posixsubprocess_deniesHost raises RuntimeError and returns true when the
+// command line argv, which one of the paths of exec_array runs, starts a
+// helper process of multiprocessing with the executable of a Go program that
+// embeds orochi. orochi: sys.executable is that program, which would run
+// again from its start in place of the helper process, and start the next
+// one.
+func posixsubprocess_deniesHost(ts *ThreadState, exec_array, argv []*byte) bool {
+	if !posixsubprocess_startsHost(ts, exec_array, argv) {
+		return false
+	}
+	PyErr_SetString(ts, PyExc_RuntimeError,
+		"multiprocessing cannot start processes with sys.executable, which is the Go program that runs this code "+
+			"and not a Python interpreter: give the path of an interpreter to multiprocessing.set_executable()")
+	return true
+}
+
+// posixsubprocess_startsHost is the check of posixsubprocess_deniesHost.
 func posixsubprocess_startsHost(ts *ThreadState, exec_array, argv []*byte) bool {
 	if ts.interp.runtime.isCommand {
 		return false
@@ -723,11 +735,7 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 			"preexec_fn not supported within subinterpreters")
 		return NULL
 	}
-	if posixsubprocess_startsHost(ts, exec_array, argv) {
-		// orochi: see posixsubprocess_startsHost.
-		PyErr_SetString(ts, PyExc_RuntimeError,
-			"multiprocessing cannot start processes with sys.executable, which is the Go program that runs this code "+
-				"and not a Python interpreter: give the path of an interpreter to multiprocessing.set_executable()")
+	if posixsubprocess_deniesHost(ts, exec_array, argv) {
 		return NULL
 	}
 	settleAllFiles(ts) // orochi: dropped_files.go
