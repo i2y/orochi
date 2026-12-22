@@ -275,9 +275,19 @@ func (s *server) thisInterp() (*web.Interp, error) {
 	}, nil
 }
 
+// setGC sets the GOGC of a server with several interpreters, unless the
+// environment does: each interpreter has an application of its own, 60 MB for
+// one of FastAPI, and the orochi command lets the heap grow to six times that.
+func (s *server) setGC() {
+	if s.opt.Interpreters > 1 && os.Getenv("GOGC") == "" {
+		vm.PyMem_SetGCPercent(200)
+	}
+}
+
 // serve starts the application, serves until stop, and ends it. Its error is
 // that of a start that failed, or of what ended the server otherwise.
 func (s *server) serve() error {
+	s.setGC()
 	starting, started := context.WithCancel(context.Background())
 	go func() {
 		select {

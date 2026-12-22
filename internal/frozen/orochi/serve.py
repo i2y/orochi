@@ -12,7 +12,10 @@ or, in a program,
 The server is Go's net/http, in this process. The application runs in one or
 more interpreters of its own, each with its own GIL, event loop and copy of
 the application: a global variable of the application is one per interpreter,
-as it is one per process with the worker processes of another server.
+as it is one per process with the worker processes of another server. With
+several interpreters, Go's garbage collector runs more often than it does in
+the orochi command, with GOGC=200, unless the environment variable GOGC is
+set: a higher number makes requests faster and takes more memory.
 
 SIGINT (Ctrl-C) and SIGTERM end it, once the requests that run have ended. A
 second SIGINT does not wait for them.
@@ -58,6 +61,9 @@ def run(app, *, host="127.0.0.1", port=8000, interpreters=1, threads=1,
 
     When the application cannot start, the reason goes to stderr, and
     SystemExit is raised.
+
+    When app is the application itself, and it computes for ever or does not
+    end its lifespan, the server does not end before the third SIGINT.
     """
     options = {
         "host": _text("host", host), "port": _number("port", port, 65535),
