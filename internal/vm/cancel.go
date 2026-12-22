@@ -591,8 +591,9 @@ func cancel_visit(ts *ThreadState) int { return cancel_visits(ts, 1) }
 // memoryVisits is the number of visits after which a visit raises the
 // MemoryError of _PY_MEMORY_BIT. Before that the eval breaker may get to it,
 // which first lets the finalizers of the dropped objects run and so the memory
-// go that these hold.
-const memoryVisits = 1 << 14
+// go that these hold. A visit can be a call that allocates a block below
+// memLargeAlloc, so these visits pass the limit by 8 MiB at most.
+const memoryVisits = 1 << 8
 
 // cancel_visits is cancel_visit for n visits.
 func cancel_visits(ts *ThreadState, n int) int {
