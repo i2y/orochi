@@ -608,6 +608,11 @@ func sqliteAuthorizerCall(tls *libc.TLS, ctx *sqliteCallbackContext, action int3
 				sqlitePrintOrClearTraceback(ts, ctx)
 				rc = int32(sqlite3.SQLITE_DENY)
 			}
+			if rc == sqlite3.SQLITE_IGNORE && action == sqlite3.SQLITE_ATTACH && sqliteVacuums(ctx.db) {
+				// orochi: VACUUM does not check that its ATTACH was ignored,
+				// and takes what follows the list of databases for one.
+				rc = int32(sqlite3.SQLITE_DENY)
+			}
 		} else {
 			rc = int32(sqlite3.SQLITE_DENY)
 		}

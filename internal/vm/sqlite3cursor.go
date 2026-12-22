@@ -1229,7 +1229,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	if !sqliteSettleReads(ts, self.connection) { // orochi: sqlite3dropped.go
 		return retErr()
 	}
-	if sqliteInCompilation(ts, db) && sqliteChangesSchema(tls, self.statement.st) { // orochi: sqlite3guard.go
+	if sqliteUsesSchema(ts, db) && sqliteChangesSchema(tls, self.statement.st) { // orochi: sqlite3guard.go
 		sqliteSchemaLockedError(ts, self.connection)
 		return retErr()
 	}
@@ -1425,9 +1425,9 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 			libc.Xfree(tls, cscript)
 			return NULL
 		}
-		compiles, refused := sqliteInCompilation(ts, db), false
+		inUse, refused := sqliteUsesSchema(ts, db), false
 		rc = sqliteRetry(ts, self.connection, sql, func(tls *libc.TLS) int32 {
-			if compiles && stmt == 0 {
+			if inUse && stmt == 0 {
 				rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
 				if rc != sqlite3.SQLITE_OK {
 					return rc

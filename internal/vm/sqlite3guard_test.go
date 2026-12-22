@@ -131,6 +131,63 @@ database schema has changed
 `)
 }
 
+// TestSqlite3CallbackInVacuum has callbacks that ignore the ATTACH of a VACUUM,
+// or change the list of databases while it runs.
+func TestSqlite3CallbackInVacuum(t *testing.T) {
+	checkRaisesHere(t, `
+import sqlite3
+def t(f, *args):
+    try: r = f(*args)
+    except Exception as e: print(type(e).__name__, e)
+    else: print(r.fetchall() if isinstance(r, sqlite3.Cursor) else r)
+con = sqlite3.connect(':memory:', isolation_level=None)
+def collation(a, b):
+    if acts: t(con.execute, acts.pop())
+    return (a > b) - (a < b)
+acts = []
+con.create_collation('c', collation)
+con.executescript("create table t(a text collate c); create index i on t(a); insert into t values ('x'), ('y'), ('z')")
+con.set_authorizer(lambda action, *args: sqlite3.SQLITE_IGNORE if action == sqlite3.SQLITE_ATTACH else sqlite3.SQLITE_OK)
+t(con.execute, 'vacuum')
+t(con.execute, "attach ':memory:' as m")
+con.set_authorizer(None)
+acts += ["attach ':memory:' as m", "attach ':memory:' as m", 'create table u(a)', 'select 1']
+while acts: t(con.execute, 'vacuum')
+def progress():
+    global calls
+    calls += 1
+    if calls == n:
+        try: con.execute("attach ':memory:' as m")
+        except sqlite3.OperationalError as e: errors.add(str(e))
+        else: attached.append(n)
+n = 0
+errors, attached = set(), []
+while True:
+    n += 1; calls = 0
+    con.set_progress_handler(progress, 1)
+    con.execute('vacuum')
+    con.set_progress_handler(None, 1)
+    if attached[-1:] == [n]: con.execute('detach m')
+    if calls < n: break
+print(n > 50, errors, len(attached) < 5)
+t(con.execute, 'select a from t')
+t(con.execute, 'pragma database_list')
+t(con.execute, 'pragma integrity_check')
+`, `DatabaseError authorization denied
+[]
+[(1,)]
+OperationalError database schema is locked
+[]
+OperationalError database schema is locked
+OperationalError database schema is locked
+[]
+True {'database schema is locked'} True
+[('x',), ('y',), ('z',)]
+[(0, 'main', '')]
+[('ok',)]
+`)
+}
+
 // TestSqlite3BackupTarget checks a progress callback that uses the connection
 // that the backup writes to.
 func TestSqlite3BackupTarget(t *testing.T) {
