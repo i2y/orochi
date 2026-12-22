@@ -26,6 +26,8 @@ func TestStaticMethodGetsNoSelf(t *testing.T) {
 			MlMeth: methFastcallKw(func(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value { return check(self) })},
 		{MlName: "varargs", MlFlags: METH_VARARGS | METH_STATIC,
 			MlMeth: methVarargs(func(ts *ThreadState, self Value, args *TupleObject) Value { return check(self) })},
+		{MlName: "varargs_keywords", MlFlags: METH_VARARGS | METH_KEYWORDS | METH_STATIC,
+			MlMeth: methVarargsKw(func(ts *ThreadState, self Value, args *TupleObject, kwargs *DictObject) Value { return check(self) })},
 	} {
 		if PyDict_SetItemString(ts, d, ml.MlName, PyCFunction_NewEx(ml, typeValue(&PyBaseObject_Type), NULL)) < 0 {
 			t.Fatal("PyDict_SetItemString failed")
@@ -43,13 +45,15 @@ def f():
         noargs(*())
         o(*(1,))
         fastcall_keywords(1, a=2)
+        varargs_keywords(1, a=2)
+        varargs_keywords(*(1,), **{'a': 2})
 f()
 `), "<test>", Py_file_input, nil, -1)
 	if code.IsNULL() || PyEval_EvalCode(ts, code, asDict(d), d).IsNULL() {
 		PyErr_Print(ts)
 		t.Fatal("the calls failed")
 	}
-	if calls != 8000 || withSelf != 0 {
-		t.Errorf("%d calls, %d of them with a self; want 8000 and 0", calls, withSelf)
+	if calls != 10000 || withSelf != 0 {
+		t.Errorf("%d calls, %d of them with a self; want 10000 and 0", calls, withSelf)
 	}
 }

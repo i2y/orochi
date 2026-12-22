@@ -126,7 +126,7 @@ func cfunction_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames
 // tuple and the dict of a call (_PyObject_Call).
 func cfunction_call(ts *ThreadState, func_ Value, args *TupleObject, kwargs *DictObject) Value {
 	f := cast[PyCFunctionObject](func_.O)
-	return f.mMl.MlMeth.(methVarargsKw)(ts, f.mSelf, args, kwargs)
+	return f.mMl.MlMeth.(methVarargsKw)(ts, PyCFunction_GET_SELF(func_), args, kwargs)
 }
 
 // callMethodDef calls the function of ml with self and the arguments.
