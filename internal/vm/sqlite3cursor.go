@@ -400,9 +400,22 @@ func sqliteLibcBytes(tls *libc.TLS, b []byte) uintptr {
 		return 0
 	}
 	if len(b) != 0 {
-		copy(libc.GoBytes(p, len(b)), b)
+		sqliteCopyBuffer(tls, p, b)
 	}
 	return p
+}
+
+// sqliteCopyBuffer copies b, the memory of a buffer, to p, which it frees
+// when a memory fault in b ends the thread (runtime_end.go).
+func sqliteCopyBuffer(tls *libc.TLS, p uintptr, b []byte) {
+	copied := false
+	defer func() {
+		if !copied {
+			libc.Xfree(tls, p)
+		}
+	}()
+	copy(libc.GoBytes(p, len(b)), b)
+	copied = true
 }
 
 func sqliteLibcStringBytes(tls *libc.TLS, s string) uintptr {
@@ -1467,6 +1480,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	// One copy of the script in C memory; each statement starts at the tail
 	// of the one before, as in C.
 	cscript := sqliteCString(tls, script)
+	defer libc.Xfree(tls, cscript)
 	out := tls.Alloc(2 * sqlitePtrBytes)
 	sql := cscript
 	rc := int32(sqlite3.SQLITE_OK)
@@ -1478,7 +1492,6 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 		if !sqliteCheckStatement(ts, self.connection, db, func() string { return sqliteGoString(sql) }) {
 			// orochi: sqlite3guard.go.
 			tls.Free(2 * sqlitePtrBytes)
-			libc.Xfree(tls, cscript)
 			return NULL
 		}
 		inUse, refused := sqliteUsesSchema(ts, db), false
@@ -1495,7 +1508,6 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 		})
 		if refused {
 			tls.Free(2 * sqlitePtrBytes)
-			libc.Xfree(tls, cscript)
 			sqliteSchemaLockedError(ts, self.connection)
 			return NULL
 		}
@@ -1514,7 +1526,6 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 		sql = tail
 	}
 	tls.Free(2 * sqlitePtrBytes)
-	libc.Xfree(tls, cscript)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorOfCall(ts, self.connection, tls, db, rc)
 		return NULL

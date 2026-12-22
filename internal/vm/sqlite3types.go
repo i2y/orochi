@@ -208,6 +208,7 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	}
 
 	csql := sqliteCString(tls, sqlC)
+	defer libc.Xfree(tls, csql)
 	out := tls.Alloc(2 * sqlitePtrBytes)
 	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
@@ -220,7 +221,6 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 	if tail != 0 && tail >= csql && tail-csql <= uintptr(len(sqlC)) {
 		tailOff = int(tail - csql)
 	}
-	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteSetErrorFromCall(ts, state, tls, db, rc)
 		return nil

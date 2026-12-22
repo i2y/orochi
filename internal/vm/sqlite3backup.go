@@ -345,7 +345,11 @@ func sqliteConnectionSerialize(ts *ThreadState, selfV Value, args []Value, kwnam
 	}
 	sqlite3.Xsqlite3_mutex_leave(tls, mutex)
 	call.end()
-	PyEval_RestoreThread(save)
+	restore_or(save, func() {
+		if flags&uint32(sqlite3.SQLITE_SERIALIZE_NOCOPY) == 0 {
+			sqlite3.Xsqlite3_free(tls, data)
+		}
+	})
 	tls.Free(8)
 	libc.Xfree(tls, zname)
 	if data == 0 {
@@ -441,7 +445,7 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 		return PyErr_NoMemory(ts)
 	}
 	if len(data) != 0 {
-		copy(libc.GoBytes(bufptr, len(data)), data)
+		sqliteCopyBuffer(tls, bufptr, data)
 	}
 	zname := sqliteCString(tls, name)
 	flags := uint32(sqlite3.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.SQLITE_DESERIALIZE_RESIZEABLE)

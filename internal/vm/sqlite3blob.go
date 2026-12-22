@@ -136,6 +136,7 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	if p == 0 {
 		return PyErr_NoMemory(ts)
 	}
+	defer libc.Xfree(tls, p)
 	// (A Blob whose row changed does not keep the database open.)
 	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
@@ -145,12 +146,10 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	PyEval_RestoreThread(save)
 	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	if rc != sqlite3.SQLITE_OK {
-		libc.Xfree(tls, p)
 		sqliteBlobSetError(ts, self, rc)
 		return NULL
 	}
 	s := sqliteGoStringN(p, int32(length))
-	libc.Xfree(tls, p)
 	return PyBytes_FromStringAndSize(s)
 }
 
@@ -208,6 +207,7 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 		PyErr_NoMemory(ts)
 		return -1
 	}
+	defer libc.Xfree(tls, p)
 	// (A Blob whose row changed does not keep the database open.)
 	sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
@@ -218,7 +218,6 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 	call.end()
 	PyEval_RestoreThread(save)
 	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
-	libc.Xfree(tls, p)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteBlobSetError(ts, self, rc)
 		return -1

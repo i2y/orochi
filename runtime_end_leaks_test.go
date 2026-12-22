@@ -6,9 +6,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -222,4 +225,54 @@ func runUntilFault(t *testing.T, code, certs string) weak.Pointer[vm.Interpreter
 	}
 	closeSoon(t, it)
 	return weak.Make(it.vmInterp)
+}
+
+// residentMemory returns the memory of the process, in bytes.
+func residentMemory(t *testing.T) int {
+	debug.FreeOSMemory()
+	out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(os.Getpid())).Output()
+	if err != nil {
+		t.Skip("no ps: ", err)
+	}
+	kb, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kb << 10
+}
+
+// TestMappedFileCutSQLiteMemory checks that a call of SQLite that the end of
+// its interpreter interrupts gives back its copy of a big buffer or of a big
+// text, which is not in Go's memory.
+func TestMappedFileCutSQLiteMemory(t *testing.T) {
+	const (
+		size  = 32 << 20
+		times = 6
+	)
+	setup := `
+import sqlite3
+f, m = mapped(` + strconv.Itoa(size) + ` // P)
+db = sqlite3.connect(':memory:', check_same_thread=False)
+def meanwhile(use):
+    threading.Thread(target=use, daemon=True).start()
+    time.sleep(0.01)
+    cut()[0]
+`
+	for _, tt := range []struct{ name, code string }{
+		{"deserialize", "f.truncate(len(m) // P // 2 * P); db.deserialize(m)"},
+		{"parameter", "f.truncate(len(m) // P // 2 * P); db.execute('SELECT length(?)', (m,))"},
+		{"statement", "sql = 'SELECT 1 --' + 'x' * len(m); meanwhile(lambda: db.execute(sql))"},
+		{"script", "sql = 'SELECT 1 --' + 'x' * len(m); meanwhile(lambda: db.executescript(sql))"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runUntilFault(t, setup+tt.code, t.TempDir())
+			before := residentMemory(t)
+			for range times {
+				runUntilFault(t, setup+tt.code, t.TempDir())
+			}
+			if more := residentMemory(t) - before; more > times*size/4 {
+				t.Errorf("%d MB more after %d interpreters", more>>20, times)
+			}
+		})
+	}
 }
