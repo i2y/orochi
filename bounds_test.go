@@ -156,7 +156,7 @@ var boundsForms = []boundsForm{
 	{name: "recv_waitall_peek", setup: "import socket\na, b = socket.socketpair(); a.send(b'x')", src: "b.recv(10, socket.MSG_WAITALL | socket.MSG_PEEK); time.sleep(1e6)", waits: true},
 	{name: "recv_waitall_replaced", setup: "import socket\na, b = socket.socketpair(); a.send(b'x'); r, w = os.pipe()\ndef drop():\n    time.sleep(0.05); os.dup2(r, b.fileno())\nthreading.Thread(target=drop).start()", src: "try: b.recv(10, socket.MSG_WAITALL)\nexcept OSError: time.sleep(1e6)", waits: true},
 	{name: "sendall", setup: "import socket\na, b = socket.socketpair()", src: "a.sendall(bytes(1 << 24))", waits: true},
-	{name: "send_oob", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\na = socket.create_connection(l.getsockname()); b = l.accept()[0]\n", src: "a.send(bytes(1 << 26), socket.MSG_OOB)\ntime.sleep(1e6)", waits: true},
+	{name: "send_oob", setup: "import socket, errno\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\na = socket.create_connection(l.getsockname()); b = l.accept()[0]\n", src: "while True:\n    try: a.send(bytes(1 << 26), socket.MSG_OOB)\n    except OSError as e: assert e.errno == errno.ENOBUFS", waits: true},
 	{name: "send_dontwait", setup: "import socket\na, b = socket.socketpair()", src: "while True:\n    try: a.send(bytes(1 << 22), socket.MSG_DONTWAIT)\n    except BlockingIOError: pass", waits: true},
 	{name: "sendmsg_fds", setup: "import socket, array\na, b = socket.socketpair()", src: "while True: a.sendmsg([bytes(1 << 22)], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [a.fileno()]))])", waits: true},
 	{name: "send_shared", setup: "import socket\na, b = socket.socketpair()\ndef put():\n    while True: a.send(bytes(2048))\nfor i in range(4): threading.Thread(target=put, daemon=True).start()", src: "while True:\n    b.recv(2048); a.send(bytes(2048))", waits: true},
@@ -831,6 +831,21 @@ a.execute('begin exclusive')
 a.execute('insert into t values (2)')
 a.execute('commit')
 b.execute('insert into t values (3)')
+rows = a.execute('values (1), (2)')
+assert next(rows) == (1,)
+`); err != nil {
+		t.Error(tracebackOf(err))
+	}
+	// A statement whose rows are still to fetch does not keep the
+	// interruption.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := it.Exec(ctx, "a.execute('with recursive c(x) as (select 1 union all select x+1 from c) select count(*) from c')"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the statement returned %v", err)
+	}
+	if err := it.Exec(context.Background(), `
+assert a.execute('select 3').fetchall() == [(3,)]
+assert rows.fetchall() == [(2,)]
 assert b.execute('select x from t order by x').fetchall() == [(2,), (3,)]
 assert b.execute('pragma busy_timeout').fetchone() == (1000000,)
 a.close(); b.close()

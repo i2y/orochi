@@ -383,11 +383,13 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   `os.system`, whose shell is killed, the open of a FIFO, the locks of files (`fcntl.flock`,
   `fcntl.lockf`, `os.lockf`), `signal.pause` and `sigwait`, and the statements of `sqlite3`, with
   their waits for a locked database. The computations of `hashlib.pbkdf2_hmac` and
-  `hashlib.scrypt` stop too.
+  `hashlib.scrypt` stop too, and so does the arithmetic of large ints: products, quotients, powers,
+  greatest common divisors, and the conversions from and to decimal digits.
 - For a call that waits in the kernel, the interpreter sends the thread of the call a signal that
   the program does not see (`SIGEMT` on macOS, `SIGSTKFLT` on Linux) and that no other code uses.
 - The lookup of a host name cannot be stopped where it waits, in the resolver. The Run gives it
-  up, and it goes on in a goroutine until it ends.
+  up, and it goes on in a goroutine until it ends. There are at most 64 of them for an interpreter:
+  past that, a lookup first waits until one ends, for as long as its own Run lasts.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
@@ -434,7 +436,8 @@ What it does not interrupt:
 
 - Go code: a host function, the function of `Thread.Detach`, a read from the `io.Reader` given as
   `Stdin` or a write to an `io.Writer` given as `Stdout` or `Stderr`, and the computations of
-  builtins written in Go that do not check the signals, such as the arithmetic of big integers.
+  builtins written in Go that do not check the signals, such as the arithmetic of `decimal` with a
+  precision of many millions of digits.
   The interrupt is raised when they return. A host function can watch `Thread.Context()`, which
   is the Run's `ctx`. A call on an SQLite connection that another thread uses waits like Go code,
   as long as the other thread is in a call on it (a function of `create_function` that does not
@@ -459,7 +462,8 @@ for a thread. A step is one of the checks that the interpreter makes as the code
   `itertools.repeat` take 1,024 at a time, once in 1,024 items (a `for` loop over a `range` takes
   its items itself, without these steps);
 - a check of the signals by Go code that runs long: the regular expression matcher makes one in
-  4,096 of its operations.
+  4,096 of its operations, and the arithmetic of ints of more than some 40,000 digits one in about
+  a millisecond of its work.
 
 So `for i in range(n): f(i)` takes 2n steps, n backward jumps and n calls of `f`, and every loop
 and every recursion takes steps. When the code takes more steps than the budget, the Run is
@@ -750,7 +754,7 @@ Descriptors:
 - A close takes the number from the code before it closes the descriptor, and a descriptor that
   another thread is reading, writing or waiting on is closed when that call returns: a number
   that the kernel gives back to the host is never the code's. The closes of finalizers go the
-  same way.
+  same way. What the code left open is closed when the interpreter ends (`Close`).
 - A subprocess gets the descriptors of `pass_fds` and its standard streams, which must be the
   code's; with `close_fds=False`, the code's inheritable descriptors, not the host's.
 
