@@ -949,6 +949,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	resetFailure := func() Value {
 		self.locked = 0
 		self.rowcount = -1
+		self.pending = nil
 		sqliteReleaseStatement(self)
 		sqliteCursorCannotResetStmtError(ts, self, false)
 		return NULL
@@ -956,6 +957,8 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	retErr := func() Value {
 		self.locked = 0
 		if PyErr_Occurred(ts) != nil {
+			// The unread rows go with the statement that C resets.
+			self.pending = nil
 			if self.statement != nil {
 				sqlite3State := sqlite3.Xsqlite3_errcode(sqliteThreadTLS(ts), self.connection.db)
 				// stmt_reset() may return a previously set exception,

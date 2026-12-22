@@ -986,6 +986,11 @@ cu = cn.execute('select x from t'); print(cu.fetchone())
 res = []
 th = threading.Thread(target=lambda: res.append(show(cu.execute, 'select 9')[0])); th.start(); th.join()
 print(res, show(cu.fetchall), cu.rowcount)
+for q in 'insert into t values(7),(8) returning x', 'select x from t':
+    for f in cu.execute, lambda q: cu.executemany(q, []):
+        cu.execute(q); print(cu.fetchone()); res = []
+        th = threading.Thread(target=lambda: res.append(show(f, 'select 9')[0])); th.start(); th.join()
+        print(res, show(cu.fetchall), cu.rowcount)
 cu = cn.execute('insert into t values(4)'); cu2 = cn.execute('select x from t'); cn.close()
 print(show(cu.execute, 'select 1'), cu.rowcount, show(cu2.execute, 'select 1'), cu2.rowcount, show(cu2.fetchone))
 
