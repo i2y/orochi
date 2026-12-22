@@ -10,17 +10,21 @@ import (
 
 	"golang.org/x/sys/unix"
 	"modernc.org/libc"
+	"modernc.org/libc/sys/types"
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // sqliteSyscalls holds the system calls of SQLite's unix VFSes (one table
 // for all of them) that name files, as they were before
 // sqliteInstallSandboxHooks replaced them: the replacements call them for
-// a thread whose interpreter has no sandbox.
+// a thread whose interpreter has no sandbox. mmap and mremap, which map a
+// WAL's index and, with PRAGMA mmap_size, the database, tell
+// runtime_end_maps.go what they mapped.
 var sqliteSyscalls struct {
 	once                                                      sync.Once
 	ok                                                        bool
 	open, access, stat, lstat, readlink, unlink, mkdir, rmdir uintptr
+	mmap, mremap                                              uintptr
 }
 
 // sqliteInstallSandboxHooks replaces those system calls, once. Every
@@ -54,16 +58,21 @@ func sqliteInstallSandboxHooks(tls *libc.TLS) {
 			{"unlink", &sqliteSyscalls.unlink, sqliteCFuncPointer(sqliteSandboxUnlink)},
 			{"mkdir", &sqliteSyscalls.mkdir, sqliteCFuncPointer(sqliteSandboxMkdir)},
 			{"rmdir", &sqliteSyscalls.rmdir, sqliteCFuncPointer(sqliteSandboxRmdir)},
+			{"mmap", &sqliteSyscalls.mmap, sqliteCFuncPointer(sqliteMmap)},
+			{"mremap", &sqliteSyscalls.mremap, sqliteCFuncPointer(sqliteMremap)},
 		}
 		for _, h := range hooks {
 			z := sqliteCString(tls, h.name)
 			*h.def = get(tls, vfs, z)
 			libc.Xfree(tls, z)
-			if *h.def == 0 {
+			if *h.def == 0 && h.def != &sqliteSyscalls.mremap {
 				return
 			}
 		}
 		for _, h := range hooks {
+			if *h.def == 0 {
+				continue // no mremap on macOS
+			}
 			z := sqliteCString(tls, h.name)
 			rc := set(tls, vfs, z, h.fn)
 			libc.Xfree(tls, z)
@@ -280,3 +289,21 @@ func sqliteSandboxRmdir(tls *libc.TLS, path uintptr) int32 {
 
 // sqliteStoreStat copies whole words.
 var _ = [1]struct{}{}[unsafe.Sizeof(unix.Stat_t{})%8]
+
+// sqliteMmap is SQLite's mmap.
+func sqliteMmap(tls *libc.TLS, addr uintptr, size types.Size_t, prot, flags, fd int32, offset types.Off_t) uintptr {
+	p := (*(*func(*libc.TLS, uintptr, types.Size_t, int32, int32, int32, types.Off_t) uintptr)(unsafe.Pointer(&struct{ uintptr }{sqliteSyscalls.mmap})))(tls, addr, size, prot, flags, fd, offset)
+	if p != ^uintptr(0) { // MAP_FAILED
+		mapped_add(p, uintptr(size))
+	}
+	return p
+}
+
+// sqliteMremap is SQLite's mremap.
+func sqliteMremap(tls *libc.TLS, addr uintptr, old, size types.Size_t, flags int32, va uintptr) uintptr {
+	p := (*(*func(*libc.TLS, uintptr, types.Size_t, types.Size_t, int32, uintptr) uintptr)(unsafe.Pointer(&struct{ uintptr }{sqliteSyscalls.mremap})))(tls, addr, old, size, flags, va)
+	if p != ^uintptr(0) {
+		mapped_add(p, uintptr(size))
+	}
+	return p
+}

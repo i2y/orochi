@@ -26,15 +26,16 @@
 //     what they release for any panic: a function that holds a lock of the
 //     process, one that other runs take too, while it touches the memory of
 //     a buffer must release it in a deferred call.
-//   - The boundary recovers this panic only, and marks the run as ended
-//     (run_end). From then on no thread of the run takes a GIL again:
-//     take_gil ends the thread, as the finalization of an interpreter ends
-//     its daemon threads (_PyThreadState_MustExit). The threads that run
-//     get there at their next check of the eval breaker, the threads that
-//     wait for a lock at once (the run's end wakes them, as their lock can
-//     be one that nobody releases any more), those of a Run or a thread
-//     with a context at once too, as its cancellation wakes them, and the
-//     others when their wait ends.
+//   - The boundary recovers this panic only, one whose address is in mapped
+//     memory (runtime_end_maps.go), and marks the run as ended (run_end).
+//     From then on no thread of the run takes a GIL again: take_gil ends the
+//     thread, as the finalization of an interpreter ends its daemon threads
+//     (_PyThreadState_MustExit). The threads that run get there at their
+//     next check of the eval breaker, the threads that wait for a lock at
+//     once (the run's end wakes them, as their lock can be one that nobody
+//     releases any more), those of a Run or a thread with a context at once
+//     too, as its cancellation wakes them, and the others when their wait
+//     ends.
 //   - A thread that Python code started ends with runtime.Goexit. The
 //     goroutine of a Run is the host's, so a panic (runExit) unwinds it to
 //     the boundary instead.
@@ -56,6 +57,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 )
 
 // runEnd is the end of a run (_PyRuntimeState.end).
@@ -81,6 +83,9 @@ type runThread struct {
 	// attached is the thread state that the thread has attached, or nil.
 	// Only the thread uses it.
 	attached *ThreadState
+	// panicOnFault is the setting of debug.SetPanicOnFault that the host
+	// gave the goroutine of a Run.
+	panicOnFault bool
 	// gone is set while no goroutine runs the thread: the Run is over, or
 	// the thread has ended.
 	gone atomic.Bool
@@ -128,16 +133,37 @@ func run_end_event(ts *ThreadState) <-chan struct{} {
 }
 
 // run_is_fault reports whether r, a recovered value, is a fault that ends
-// the run of ts: the runtime.Error of an access to an address, which the
-// nil pointer of a mistake in Go code is not.
+// the run of ts: the runtime.Error of an access to mapped memory
+// (runtime_end_maps.go), which neither the nil pointer nor the wild one of a
+// mistake in Go code is.
 func run_is_fault(ts *ThreadState, r any) bool {
 	err, ok := r.(runtime.Error)
 	if !ok || ts.interp.runtime.end.ch == nil {
 		return false
 	}
 	var fault interface{ Addr() uintptr }
-	return errors.As(err, &fault)
+	return errors.As(err, &fault) && mapped_has(fault.Addr())
 }
+
+// run_fatal ends the process with Go's report of the fault that r is, as the
+// runtime does without debug.SetPanicOnFault, unless the host had that set.
+// The deferred function that recovered r calls it, for the report to show
+// the stack of the fault. It returns for any other r.
+func run_fatal(ts *ThreadState, r any) {
+	err, ok := r.(runtime.Error)
+	if !ok || ts.interp.runtime.end.ch == nil || ts.thread.panicOnFault {
+		return
+	}
+	var fault interface{ Addr() uintptr }
+	if errors.As(err, &fault) {
+		addr := fault.Addr()
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(false))
+		runFatalByte = **(**byte)(unsafe.Pointer(&addr))
+	}
+}
+
+// runFatalByte keeps the compiler from dropping run_fatal's access.
+var runFatalByte byte
 
 // run_end marks the run rt as ended and stops its threads.
 func run_end(rt *_PyRuntimeState) {
@@ -179,7 +205,8 @@ func copyBuffer(dst, src []byte) { copy(dst, src) }
 func PyThreadState_EnterRun(ts *ThreadState) (panicOnFault bool) {
 	ts.thread.host = true
 	ts.thread.gone.Store(false)
-	return debug.SetPanicOnFault(ts.interp.runtime.end.ch != nil)
+	ts.thread.panicOnFault = debug.SetPanicOnFault(ts.interp.runtime.end.ch != nil)
+	return ts.thread.panicOnFault
 }
 
 // PyThreadState_RunEnded is called by the deferred function of a Run with
@@ -191,6 +218,7 @@ func PyThreadState_RunEnded(ts *ThreadState, r any) bool {
 	if r != nil {
 		if _, exit := r.(runExit); !exit {
 			if !run_is_fault(ts, r) {
+				run_fatal(ts, r)
 				return false
 			}
 			run_end(rt)
