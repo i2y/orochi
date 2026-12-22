@@ -1,0 +1,470 @@
+
+== uniform
+  "ArgsKwargs((1,), {'x': 2})" -> "((1,), {'x': 2})"
+  "ArgsKwargs((), {'a': 2})" -> "((), {'a': 2})"
+  "ArgsKwargs((1,), {b'x': 2})" -> '! invalid_key ("b\'x\'",) \'Keys should be strings\' input=b\'x\''
+  'ArgsKwargs((1,), {None: 2, (1, 2): 3, 5: 4, 1180591620717411303424: 1})' -> "! invalid_key ('None',) 'Keys should be strings' input=None\n      ! invalid_key ('(1, 2)',) 'Keys should be strings' input=(1, 2)\n      ! invalid_key (5,) 'Keys should be strings' input=5\n      ! invalid_key ('1180591620717411303424',) 'Keys should be strings' input=1180591620717411303424"
+  "ArgsKwargs((1,), {'\\ud800': 2})" -> "! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string' input='\\ud800'"
+  'ArgsKwargs((1, 2))' -> '((1, 2), {})'
+  "{'a': 1}" -> "((), {'a': 1})"
+  '(1, 2)' -> '((1, 2), {})'
+  '[1, 2]' -> '((1, 2), {})'
+  "ArgsKwargs((1,), {'x': 1})" -> "((1,), {'x': 1})"
+  "{'a': 1, 'x': 'y', 'z': 'w'}" -> "! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'\n      ! int_parsing ('z',) 'Input should be a valid integer, unable to parse string as an integer' input='w'"
+  'generator' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  '{1}' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "b'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  {"a": 1, "a": 2} -> ((), {'a': 2})
+  {"x": 1, "a": 1, "x": 2} -> ((), {'a': 1, 'x': 2})
+  {"x": "u", "a": 1, "x": 2, "": 5} -> ! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+  [1, 2, "x"] -> ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  [] -> ! missing_argument ('a',) 'Missing required argument' input=[]
+  "a" -> ! arguments_type () 'Arguments must be an array or an object' input='a'
+  {"a": {"a": 1}} -> ! int_type ('a',) 'Input should be a valid integer' input={'a': 1}
+  strings {'a': '1'} -> ! arguments_type () 'Arguments must be an array or an object'
+  strings a -> ! arguments_type () 'Arguments must be an array or an object'
+
+== unpacked
+  "ArgsKwargs((1,), {'x': 2})" -> "((1,), {'x': 2})"
+  "ArgsKwargs((), {'a': 2})" -> "((), {'a': 2})"
+  "ArgsKwargs((1,), {b'x': 2})" -> '! invalid_key ("b\'x\'",) \'Keys should be strings\' input=b\'x\''
+  'ArgsKwargs((1,), {None: 2, (1, 2): 3, 5: 4, 1180591620717411303424: 1})' -> "! invalid_key ('None',) 'Keys should be strings' input=None\n      ! invalid_key ('(1, 2)',) 'Keys should be strings' input=(1, 2)\n      ! invalid_key (5,) 'Keys should be strings' input=5\n      ! invalid_key ('1180591620717411303424',) 'Keys should be strings' input=1180591620717411303424"
+  "ArgsKwargs((1,), {'\\ud800': 2})" -> "! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string' input='\\ud800'"
+  'ArgsKwargs((1, 2))' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  "{'a': 1}" -> "((), {'a': 1})"
+  '(1, 2)' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  '[1, 2]' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  "ArgsKwargs((1,), {'x': 1})" -> "((1,), {'x': 1})"
+  "{'a': 1, 'x': 'y', 'z': 'w'}" -> "! int_parsing ('x',) 'Input should be a valid integer, unable to parse string as an integer' input='y'"
+  'generator' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  '{1}' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "b'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  {"a": 1, "a": 2} -> ((), {'a': 2})
+  {"x": 1, "a": 1, "x": 2} -> ((), {'a': 1, 'x': 2})
+  {"x": "u", "a": 1, "x": 2, "": 5} -> ((), {'a': 1, 'x': 2, '': 5})
+  [1, 2, "x"] -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2
+      ! unexpected_positional_argument (2,) 'Unexpected positional argument' input='x'
+  [] -> ! missing_argument ('a',) 'Missing required argument' input=[]
+  "a" -> ! arguments_type () 'Arguments must be an array or an object' input='a'
+  {"a": {"a": 1}} -> ! int_type ('a',) 'Input should be a valid integer' input={'a': 1}
+  strings {'a': '1'} -> ! arguments_type () 'Arguments must be an array or an object'
+  strings a -> ! arguments_type () 'Arguments must be an array or an object'
+
+== plain
+  "ArgsKwargs((1,), {'x': 2})" -> "! unexpected_keyword_argument ('x',) 'Unexpected keyword argument' input=2"
+  "ArgsKwargs((), {'a': 2})" -> "((), {'a': 2})"
+  "ArgsKwargs((1,), {b'x': 2})" -> '! invalid_key ("b\'x\'",) \'Keys should be strings\' input=b\'x\''
+  'ArgsKwargs((1,), {None: 2, (1, 2): 3, 5: 4, 1180591620717411303424: 1})' -> "! invalid_key ('None',) 'Keys should be strings' input=None\n      ! invalid_key ('(1, 2)',) 'Keys should be strings' input=(1, 2)\n      ! invalid_key (5,) 'Keys should be strings' input=5\n      ! invalid_key ('1180591620717411303424',) 'Keys should be strings' input=1180591620717411303424"
+  "ArgsKwargs((1,), {'\\ud800': 2})" -> "! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string' input='\\ud800'"
+  'ArgsKwargs((1, 2))' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  "{'a': 1}" -> "((), {'a': 1})"
+  '(1, 2)' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  '[1, 2]' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  "ArgsKwargs((1,), {'x': 1})" -> "! unexpected_keyword_argument ('x',) 'Unexpected keyword argument' input=1"
+  "{'a': 1, 'x': 'y', 'z': 'w'}" -> "! unexpected_keyword_argument ('x',) 'Unexpected keyword argument' input='y'\n      ! unexpected_keyword_argument ('z',) 'Unexpected keyword argument' input='w'"
+  'generator' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  '{1}' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "b'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  {"a": 1, "a": 2} -> ((), {'a': 2})
+  {"x": 1, "a": 1, "x": 2} -> ! unexpected_keyword_argument ('x',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('x',) 'Unexpected keyword argument' input=2
+  {"x": "u", "a": 1, "x": 2, "": 5} -> ! unexpected_keyword_argument ('x',) 'Unexpected keyword argument' input='u'
+      ! unexpected_keyword_argument ('x',) 'Unexpected keyword argument' input=2
+      ! unexpected_keyword_argument ('',) 'Unexpected keyword argument' input=5
+  [1, 2, "x"] -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2
+      ! unexpected_positional_argument (2,) 'Unexpected positional argument' input='x'
+  [] -> ! missing_argument ('a',) 'Missing required argument' input=[]
+  "a" -> ! arguments_type () 'Arguments must be an array or an object' input='a'
+  {"a": {"a": 1}} -> ! int_type ('a',) 'Input should be a valid integer' input={'a': 1}
+  strings {'a': '1'} -> ! arguments_type () 'Arguments must be an array or an object'
+  strings a -> ! arguments_type () 'Arguments must be an array or an object'
+
+== ignore
+  "ArgsKwargs((1,), {'x': 2})" -> '((1,), {})'
+  "ArgsKwargs((), {'a': 2})" -> "((), {'a': 2})"
+  "ArgsKwargs((1,), {b'x': 2})" -> '! invalid_key ("b\'x\'",) \'Keys should be strings\' input=b\'x\''
+  'ArgsKwargs((1,), {None: 2, (1, 2): 3, 5: 4, 1180591620717411303424: 1})' -> "! invalid_key ('None',) 'Keys should be strings' input=None\n      ! invalid_key ('(1, 2)',) 'Keys should be strings' input=(1, 2)\n      ! invalid_key (5,) 'Keys should be strings' input=5\n      ! invalid_key ('1180591620717411303424',) 'Keys should be strings' input=1180591620717411303424"
+  "ArgsKwargs((1,), {'\\ud800': 2})" -> "! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string' input='\\ud800'"
+  'ArgsKwargs((1, 2))' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  "{'a': 1}" -> "((), {'a': 1})"
+  '(1, 2)' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  '[1, 2]' -> "! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2"
+  "ArgsKwargs((1,), {'x': 1})" -> '((1,), {})'
+  "{'a': 1, 'x': 'y', 'z': 'w'}" -> "((), {'a': 1})"
+  'generator' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  '{1}' -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "b'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  "'a'" -> "! arguments_type () 'Arguments must be a tuple, list or a dictionary'"
+  {"a": 1, "a": 2} -> ((), {'a': 2})
+  {"x": 1, "a": 1, "x": 2} -> ((), {'a': 1})
+  {"x": "u", "a": 1, "x": 2, "": 5} -> ((), {'a': 1})
+  [1, 2, "x"] -> ! unexpected_positional_argument (1,) 'Unexpected positional argument' input=2
+      ! unexpected_positional_argument (2,) 'Unexpected positional argument' input='x'
+  [] -> ! missing_argument ('a',) 'Missing required argument' input=[]
+  "a" -> ! arguments_type () 'Arguments must be an array or an object' input='a'
+  {"a": {"a": 1}} -> ! int_type ('a',) 'Input should be a valid integer' input={'a': 1}
+  strings {'a': '1'} -> ! arguments_type () 'Arguments must be an array or an object'
+  strings a -> ! arguments_type () 'Arguments must be an array or an object'
+
+== the keys of the result are those of the input
+<class 'str'> False
+
+== extra in the call
+  arguments allow -> ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=2
+  v3 allow -> ((1,), {})
+  v3 allow -> ! invalid_key (3,) 'Keys should be strings' input=3
+  arguments ignore -> ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=2
+  v3 ignore -> ((1,), {})
+  v3 ignore -> ((1,), {})
+  arguments forbid -> ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=2
+  v3 forbid -> ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=2
+  v3 forbid -> ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+      ! invalid_key (3,) 'Keys should be strings' input=3
+  by_alias=True by_name=True ArgsKwargs((), {'a': 1}) -> ((), {'a': 1})
+  by_alias=True by_name=True ArgsKwargs((), {'A': 1}) -> ((), {'a': 1})
+  by_alias=True by_name=True {'a': 1} -> ((), {'a': 1})
+  by_alias=True by_name=True {'A': 1} -> ((), {'a': 1})
+  by_alias=True by_name=True ArgsKwargs(()) -> ! missing_argument ('A',) 'Missing required argument'
+  by_alias=True by_name=True ArgsKwargs((), {'a': 1}) -> ((), {'a': 1})
+  by_alias=True by_name=True ArgsKwargs((), {'A': 1}) -> ((), {'a': 1})
+  by_alias=True by_name=True {'a': 1} -> ((1,), {})
+  by_alias=True by_name=True {'A': 1} -> ((1,), {})
+  by_alias=True by_name=True ArgsKwargs(()) -> ! missing_argument ('A',) 'Missing required argument'
+  by_alias=True by_name=False ArgsKwargs((), {'a': 1}) -> ! missing_argument ('A',) 'Missing required argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+  by_alias=True by_name=False ArgsKwargs((), {'A': 1}) -> ((), {'a': 1})
+  by_alias=True by_name=False {'a': 1} -> ! missing_argument ('A',) 'Missing required argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+  by_alias=True by_name=False {'A': 1} -> ((), {'a': 1})
+  by_alias=True by_name=False ArgsKwargs(()) -> ! missing_argument ('A',) 'Missing required argument'
+  by_alias=True by_name=False ArgsKwargs((), {'a': 1}) -> ! missing_argument ('A',) 'Missing required argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+  by_alias=True by_name=False ArgsKwargs((), {'A': 1}) -> ((), {'a': 1})
+  by_alias=True by_name=False {'a': 1} -> ! missing_argument ('A',) 'Missing required argument'
+      ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+  by_alias=True by_name=False {'A': 1} -> ((1,), {})
+  by_alias=True by_name=False ArgsKwargs(()) -> ! missing_argument ('A',) 'Missing required argument'
+  by_alias=False by_name=True ArgsKwargs((), {'a': 1}) -> ((), {'a': 1})
+  by_alias=False by_name=True ArgsKwargs((), {'A': 1}) -> ! missing_argument ('a',) 'Missing required argument'
+      ! unexpected_keyword_argument ('A',) 'Unexpected keyword argument' input=1
+  by_alias=False by_name=True {'a': 1} -> ((), {'a': 1})
+  by_alias=False by_name=True {'A': 1} -> ! missing_argument ('a',) 'Missing required argument'
+      ! unexpected_keyword_argument ('A',) 'Unexpected keyword argument' input=1
+  by_alias=False by_name=True ArgsKwargs(()) -> ! missing_argument ('a',) 'Missing required argument'
+  by_alias=False by_name=True ArgsKwargs((), {'a': 1}) -> ((), {'a': 1})
+  by_alias=False by_name=True ArgsKwargs((), {'A': 1}) -> ! missing_argument ('a',) 'Missing required argument'
+      ! unexpected_keyword_argument ('A',) 'Unexpected keyword argument' input=1
+  by_alias=False by_name=True {'a': 1} -> ((1,), {})
+  by_alias=False by_name=True {'A': 1} -> ! missing_argument ('a',) 'Missing required argument'
+      ! extra_forbidden ('A',) 'Extra inputs are not permitted' input=1
+  by_alias=False by_name=True ArgsKwargs(()) -> ! missing_argument ('a',) 'Missing required argument'
+  by_alias=False by_name=False ArgsKwargs((), {'a': 1}) -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False ArgsKwargs((), {'A': 1}) -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False {'a': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False {'A': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False ArgsKwargs(()) -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False ArgsKwargs((), {'a': 1}) -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False ArgsKwargs((), {'A': 1}) -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False {'a': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False {'A': 1} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  by_alias=False by_name=False ArgsKwargs(()) -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+
+== loc_by_alias
+  ArgsKwargs((), {'x': [{'y': ['u']}], 'B': 'v'}) -> ! int_parsing ('x', 0, 'y', -1) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('B',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  ArgsKwargs(()) -> ! missing_argument ('x', 0, 'y', -1) 'Missing required argument'
+      ! missing_keyword_only_argument ('B',) 'Missing required keyword only argument'
+  ArgsKwargs((), {'a': 1, 'b': 1}) -> ! missing_argument ('x', 0, 'y', -1) 'Missing required argument'
+      ! missing_keyword_only_argument ('B',) 'Missing required keyword only argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=1
+  {'x': [{'y': [1, 'u']}], 'B': 'v'} -> ! int_parsing ('x', 0, 'y', -1) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('B',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  {} -> ! missing_argument ('x', 0, 'y', -1) 'Missing required argument'
+      ! missing_keyword_only_argument ('B',) 'Missing required keyword only argument'
+  ArgsKwargs((), {'x': [{'y': ['u']}], 'B': 'v'}) -> ! int_parsing ('x', 0, 'y', -1) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('B',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  ArgsKwargs(()) -> ! missing_argument ('x', 0, 'y', -1) 'Missing required argument'
+      ! missing_keyword_only_argument ('B',) 'Missing required keyword only argument'
+  ArgsKwargs((), {'a': 1, 'b': 1}) -> ! missing_argument ('x', 0, 'y', -1) 'Missing required argument'
+      ! missing_keyword_only_argument ('B',) 'Missing required keyword only argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=1
+  {'x': [{'y': [1, 'u']}], 'B': 'v'} -> ! int_parsing ('x', 0, 'y', -1) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('B',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  {} -> ! missing_argument ('x', 0, 'y', -1) 'Missing required argument'
+      ! missing_keyword_only_argument ('B',) 'Missing required keyword only argument'
+  ArgsKwargs((), {'x': [{'y': ['u']}], 'B': 'v'}) -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  ArgsKwargs(()) -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_keyword_only_argument ('b',) 'Missing required keyword only argument'
+  ArgsKwargs((), {'a': 1, 'b': 1}) -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_keyword_only_argument ('b',) 'Missing required keyword only argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=1
+  {'x': [{'y': [1, 'u']}], 'B': 'v'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  {} -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_keyword_only_argument ('b',) 'Missing required keyword only argument'
+  ArgsKwargs((), {'x': [{'y': ['u']}], 'B': 'v'}) -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  ArgsKwargs(()) -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_keyword_only_argument ('b',) 'Missing required keyword only argument'
+  ArgsKwargs((), {'a': 1, 'b': 1}) -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_keyword_only_argument ('b',) 'Missing required keyword only argument'
+      ! unexpected_keyword_argument ('a',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('b',) 'Unexpected keyword argument' input=1
+  {'x': [{'y': [1, 'u']}], 'B': 'v'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='u'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+  {} -> ! missing_argument ('a',) 'Missing required argument'
+      ! missing_keyword_only_argument ('b',) 'Missing required keyword only argument'
+
+== many parameters
+  all -> ((), {'p0': 1, 'p1': 1, 'p2': 1, 'p3': 1, 'p4': 1, 'p5': 1, 'p6': 1, 'p7': 1, 'p8': 1, 'p9': 1, 'p10': 1, 'p11': 1, 'p12': 1, 'p13': 1, 'p14': 1, 'p15': 1, 'p16': 1, 'p17': 1, 'p18': 1, 'p19': 1, 'p20': 1, 'p21': 1, 'p22': 1, 'p23': 1, 'p24': 1, 'p25': 1, 'p26': 1, 'p27': 1, 'p28': 1, 'p29': 1, 'p30': 1, 'p31': 1, 'p32': 1, 'p33': 1, 'p34': 1, 'p35': 1, 'p36': 1, 'p37': 1, 'p38': 1, 'p39': 1})
+  all and one -> ! unexpected_keyword_argument ('q',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('p1x',) 'Unexpected keyword argument' input=2
+  half -> ! int_parsing ('p20',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p21',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p22',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p23',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p24',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p25',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p26',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p27',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p28',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p29',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p30',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p31',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p32',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p33',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p34',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p35',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p36',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p37',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p38',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p39',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  dict -> ! unexpected_keyword_argument ('q',) 'Unexpected keyword argument' input=1
+  all -> ((), {'p0': 1, 'p1': 1, 'p2': 1, 'p3': 1, 'p4': 1, 'p5': 1, 'p6': 1, 'p7': 1, 'p8': 1, 'p9': 1, 'p10': 1, 'p11': 1, 'p12': 1, 'p13': 1, 'p14': 1, 'p15': 1, 'p16': 1, 'p17': 1, 'p18': 1, 'p19': 1, 'p20': 1, 'p21': 1, 'p22': 1, 'p23': 1, 'p24': 1, 'p25': 1, 'p26': 1, 'p27': 1, 'p28': 1, 'p29': 1, 'p30': 1, 'p31': 1, 'p32': 1, 'p33': 1, 'p34': 1, 'p35': 1, 'p36': 1, 'p37': 1, 'p38': 1, 'p39': 1})
+  all and one -> ! unexpected_keyword_argument ('q',) 'Unexpected keyword argument' input=1
+      ! unexpected_keyword_argument ('p1x',) 'Unexpected keyword argument' input=2
+  half -> ! int_parsing ('p20',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p21',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p22',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p23',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p24',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p25',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p26',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p27',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p28',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p29',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p30',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p31',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p32',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p33',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p34',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p35',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p36',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p37',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p38',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('p39',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  dict -> ! extra_forbidden ('q',) 'Extra inputs are not permitted' input=1
+
+== two parameters with one key
+  ArgsKwargs((), {'x': [1, 2]}) -> ((), {'a': 1, 'b': 2})
+  ArgsKwargs((), {'x': [1, 2], 'y': 3}) -> ! unexpected_keyword_argument ('y',) 'Unexpected keyword argument' input=3
+  ArgsKwargs((), {'x': [1]}) -> ! missing_argument ('x', 1) 'Missing required argument'
+  ArgsKwargs((1,), {'x': [1, 2]}) -> ! multiple_argument_values ('a',) 'Got multiple values for argument' input=1
+
+== order of errors and results
+  ArgsKwargs((1, 2, 3)) -> ! missing_keyword_only_argument ('a',) 'Missing required keyword only argument'
+  ArgsKwargs((1, 2, 3, 4), {'a': 5}) -> ((2, 3, 4), {'a': 5})
+  ArgsKwargs((), {'a': 5, 'b': 6}) -> ((5,), {'a': 5, 'b': 6})
+  ArgsKwargs(('x', 'y', 'z', 'w'), {'a': 'v', 'q': 1}) -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='v'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+      ! int_parsing (2,) 'Input should be a valid integer, unable to parse string as an integer' input='z'
+      ! int_parsing (3,) 'Input should be a valid integer, unable to parse string as an integer' input='w'
+      ! unexpected_keyword_argument ('q',) 'Unexpected keyword argument' input=1
+
+== names of the fields and defaults
+[(1, 'a', None), (2, 'b', None), (3, None, None), (1, 'a', None), (2, 'b', None), (3, None, None), (1, 'a', {'f': ((1,), {'b': 2, 'c': 3})}), (2, 'b', {'f': ((1,), {'b': 2, 'c': 3})}), (3, 'f', {'f': ((1,), {'b': 2, 'c': 3})}), (1, None, None), (2, None, None), (3, None, None), (1, None, None), (2, None, None), (3, None, None), (1, 'f', {'f': ((1,), {'b': 2, 'c': 3})}), (2, 'f', {'f': ((1,), {'b': 2, 'c': 3})}), (3, 'f', {'f': ((1,), {'b': 2, 'c': 3})})]
+  wrong default, positional_only -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  default, positional_only -> (([1],), {})
+  wrong default, positional_or_keyword -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  default, positional_or_keyword -> ((), {'a': [1]})
+  wrong default, keyword_only -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  default, keyword_only -> ((), {'a': [1]})
+  fail -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  fail, default -> ((3,), {})
+  fail, var_args -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  fail, in a list -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  omit -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  omit, default -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  omit, var_args -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  omit, in a list -> []
+
+== v3 from a dict
+  {} -> ((1, 2), {'k': 3})
+  {r: [4, '5', 'x', 'y']} -> ! int_parsing ('r', 2) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('r', 3) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  {r: (4,)} -> ((1, 2, 4), {'k': 3})
+  {r: set{4}} -> ((1, 2, 4), {'k': 3})
+  {r: list_iterator} -> ((1, 2, 4, 5), {'k': 3})
+  {r: 'ab'} -> ! tuple_type ('r',) 'Input should be a valid tuple' input='ab'
+  {r: {4: 5}} -> ! tuple_type ('r',) 'Input should be a valid tuple' input={4: 5}
+  {r: NoneType} -> ! tuple_type ('r',) 'Input should be a valid tuple' input=None
+  {w: {'q': 1, 'r': 'x', 3: 4, b'z': 1}} -> ! int_parsing ('w', 'r') 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! invalid_key ('w', 3) 'Keys should be strings' input=3
+      ! invalid_key ('w', "b'z'") 'Keys should be strings' input=b'z'
+  {w: Dict{'q': 1}} -> ((1, 2), {'k': 3, 'q': 1})
+  {w: []} -> ! dict_type ('w',) 'Input should be a valid dictionary' input=[]
+  {w: {'k': 9, 'a': 8}} -> ((1, 2), {'k': 9, 'a': 8})
+  {w: None} -> ! dict_type ('w',) 'Input should be a valid dictionary' input=None
+  {q: 1} -> ! extra_forbidden ('q',) 'Extra inputs are not permitted' input=1
+  {5: 1, None: 2} -> ! invalid_key (5,) 'Keys should be strings' input=5
+      ! invalid_key ('None',) 'Keys should be strings' input=None
+  {"a": 1, "b": 2, "k": 3, "r": [4, "x"], "w": {"z": 1, "y": 2, "z": 3}} -> ! int_parsing ('r', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  {"a": 1, "b": 2, "k": 3, "w": 5, "r": {}} -> ! tuple_type ('r',) 'Input should be a valid array' input={}
+      ! dict_type ('w',) 'Input should be an object' input=5
+  {"a": 1, "b": 2, "b": 3, "k": 4, "z": 5, "z": 6} -> ! extra_forbidden ('z',) 'Extra inputs are not permitted' input=5
+      ! extra_forbidden ('z',) 'Extra inputs are not permitted' input=6
+  {} -> ! missing_positional_only_argument ('a',) 'Missing required positional only argument' input={}
+      ! missing_argument ('b',) 'Missing required argument' input={}
+      ! missing_keyword_only_argument ('k',) 'Missing required keyword only argument' input={}
+  [] -> ! arguments_type () 'Arguments must be an array or an object' input=[]
+  strings {'a': '1', 'b': '2', 'k': '3'} -> ((1, 2), {'k': 3})
+  strings {'a': '1', 'b': '2', 'k': '3', 'w': {'x': '4'}} -> ((1, 2), {'k': 3, 'x': 4})
+  strings {'a': '1', 'b': '2', 'k': '3', 'r': '4'} -> ! tuple_type ('r',) 'Input should be a valid array' input='4'
+  strings {'a': '1', 'z': '1'} -> ! missing_argument ('b',) 'Missing required argument'
+      ! missing_keyword_only_argument ('k',) 'Missing required keyword only argument'
+      ! extra_forbidden ('z',) 'Extra inputs are not permitted' input='1'
+  strings a -> ! arguments_type () 'Arguments must be an array or an object'
+
+== v3, other mappings
+  UserDict -> ((1,), {})
+  OrderedDict -> ((1,), {})
+  mappingproxy -> ! extra_forbidden ('b',) 'Extra inputs are not permitted' input=2
+  Counter -> ((1,), {})
+
+== call
+  call[func]
+    -> (1, (), 5, {})
+    -> (1, (2,), 5, {'c': 3})
+  call[func]
+    -> (1, (), 7, {})
+    -> (1, (2,), 7, {'c': 3})
+  call[func]
+    -> (1, (2, 1), 5, {})
+    -> (1, (2, 1, 2), 5, {'c': 3})
+  call[method]
+    -> (1,)
+    -> raises TypeError: Callable.method() got an unexpected keyword argument 'c'
+  call[len]
+    -> raises TypeError: object of type 'int' has no len()
+    -> raises TypeError: len() takes no keyword arguments
+  call[dict]
+    -> raises TypeError: 'int' object is not iterable
+    -> raises TypeError: dict expected at most 1 argument, got 2
+  SchemaError Error building "call" validator:
+  AttributeError: 'Callable' object has no attribute '__name__'
+  call[<lambda>]
+    -> 1
+    -> raises TypeError: <lambda>() got an unexpected keyword argument 'c'
+  call[<unknown>]
+  SchemaError Error building "call" validator:
+  TypeError: 'int' object is not an instance of 'str'
+  call[<unknown>]
+  function_name 'x' -> 'call[x]'
+  function_name '' -> 'call[]'
+  function_name None -> SchemaError Error building "call" validator:
+        TypeError: 'None' is not an instance of 'str'
+  function_name 5 -> SchemaError Error building "call" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  arguments ((), {}) -> raises TypeError: func() missing 1 required positional argument: 'a'
+  arguments ((1,), {}) -> (1, (), 5, {})
+  arguments ((1,), 2) -> raises TypeError: Arguments validator should return a tuple of (args, kwargs) or a dict of kwargs
+  arguments ([1], {}) -> raises TypeError: Arguments validator should return a tuple of (args, kwargs) or a dict of kwargs
+  arguments ((1,), {}, 3) -> raises TypeError: Arguments validator should return a tuple of (args, kwargs) or a dict of kwargs
+  arguments {'a': 1} -> (1, (), 5, {})
+  arguments {1: 2} -> raises TypeError: keywords must be strings
+  arguments ((), {1: 2}) -> raises TypeError: keywords must be strings
+  arguments [] -> raises TypeError: Arguments validator should return a tuple of (args, kwargs) or a dict of kwargs
+  arguments None -> raises TypeError: Arguments validator should return a tuple of (args, kwargs) or a dict of kwargs
+  return -> ! dict_type (0, 'return') 'Input should be a valid dictionary' input=(1, (), 5, {})
+      ! int_parsing (1, 0) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  raises ValueError -> raises ValueError: v
+  raises AssertionError -> raises AssertionError: a
+  raises PydanticOmit -> raises PydanticOmit: PydanticOmit()
+  raises PydanticUseDefault -> raises PydanticUseDefault: PydanticUseDefault()
+  raises PydanticCustomError -> raises PydanticCustomError: m
+  raises TypeError -> raises TypeError: t
+
+== wrong schemas
+  {'type': 'arguments', 'arguments_schema': ()}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: 'tuple' object is not an instance of 'list'
+  {'type': 'arguments', 'arguments_schema': [{'name': 5, 'schema': {'type': 'int'}}]}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'arguments', 'arguments_schema': [{'name': 'a', 'mode': 5, 'schema': {'type': 'int'}}]}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'arguments', 'arguments_schema': [{'name': 'a', 'alias': 5, 'schema': {'type': 'int'}}]}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'int' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'int' object is not an instance of 'list'
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+  {'type': 'arguments', 'arguments_schema': [{'name': 'a', 'alias': [], 'schema': {'type': 'int'}}]}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+      - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'list' object is not an instance of 'str'
+      - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by SchemaError: Each alias path should have at least one element
+      - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by SchemaError: Lookup paths should have at least one element
+  {'type': 'arguments', 'arguments_schema': [{'name': 'a', 'mode': 'positional_only', 'alias': 5, 'schema': {'type': 'int'}}]}
+    SchemaValidator -> 'built'
+  {'type': 'arguments', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'on_error': 'omit'}}]}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        SchemaError: Parameter 'a': omit_on_error cannot be used with arguments
+  {'type': 'arguments', 'arguments_schema': [], 'var_args_schema': {'type': 'x'}}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        SchemaError: Unknown schema type: "x"
+  {'type': 'arguments', 'arguments_schema': [], 'var_args_schema': None}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: 'None' is not an instance of 'dict'
+  {'type': 'arguments', 'arguments_schema': [], 'var_kwargs_schema': {'type': 'x'}}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        SchemaError: Unknown schema type: "x"
+  {'type': 'arguments', 'arguments_schema': [], 'var_kwargs_mode': 5}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: 'int' object is not an instance of 'str'
+  {'type': 'arguments', 'arguments_schema': [], 'validate_by_name': 5}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        TypeError: 'int' object is not an instance of 'bool'
+  {'type': 'arguments', 'arguments_schema': [], 'extra_behavior': 'x'}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        SchemaError: Invalid extra_behavior: `x`
+  {'type': 'arguments', 'arguments_schema': [], 'extra_behavior': None}
+    SchemaValidator -> 'built'
+  {'type': 'arguments', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'arguments', 'arguments_schema': [{'name': 'b', 'schema': {'type': 'x'}}]}}]}
+    SchemaValidator -> SchemaError Error building "arguments" validator:
+        SchemaError: Parameter 'a':
+        SchemaError: Error building "arguments" validator:
+        SchemaError: Parameter 'b':
+        SchemaError: Unknown schema type: "x"
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'on_error': 'omit'}}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Parameter 'a': omit_on_error cannot be used with arguments
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'var_args'}, {'name': 'b', 'schema': {'type': 'int'}}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Positional or keyword parameter 'b' cannot follow variadic or keyword only parameters
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'keyword_only'}, {'name': 'b', 'schema': {'type': 'int'}, 'mode': 'var_args'}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Variadic positional parameter 'b' cannot follow variadic or keyword only parameters
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'var_kwargs_uniform'}, {'name': 'b', 'schema': {'type': 'int'}, 'mode': 'keyword_only'}]}
+    SchemaValidator -> SchemaError Error building "arguments-v3" validator:
+        SchemaError: Keyword only parameter 'b' cannot follow variadic keyword only parameter
+  {'type': 'arguments-v3', 'arguments_schema': [{'name': 'a', 'schema': {'type': 'int'}, 'mode': 'positional_only'}, {'name': 'b', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'default': 1}, 'mode': 'keyword_only'}, {'name': 'c', 'schema': {'type': 'int'}, 'mode': 'keyword_only'}]}
+    SchemaValidator -> 'built'
