@@ -216,6 +216,10 @@ with tempfile.TemporaryDirectory() as d:
     show("kept", lambda: kept.append(open(p)))
     kept.clear()
     show("again", lambda: open(p).read())
+    server = socket.create_server(("127.0.0.1", 0)); address = server.getsockname()
+    def accept():
+        with socket.create_connection(address): server.accept()
+    show("accept", accept)
 `, 1)
 }
 

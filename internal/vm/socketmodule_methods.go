@@ -97,6 +97,7 @@ func sock_accept(ts *ThreadState, self Value) Value {
 	ctx.addrlen = &addrlen
 	ctx.addrbuf = &addrbuf
 	ctx.result = INVALID_SOCKET
+	settleAccept(ts, int(get_sock_fd(s))) // orochi: dropped_files.go
 	if sock_call(ts, s, 0, sock_accept_impl, &ctx) < 0 {
 		return NULL
 	}

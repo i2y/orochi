@@ -481,6 +481,23 @@ func collectDescriptors(ts *ThreadState) bool {
 	})
 }
 
+// settleAccept is collectDescriptors before an accept of the socket fd. It
+// cannot come after it: macOS drops the connection for which there is no
+// descriptor.
+func settleAccept(ts *ThreadState, fd int) {
+	dup, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 0)
+	if err == nil {
+		unix.Close(dup)
+		return
+	}
+	errno := ts.errno
+	if e, ok := err.(unix.Errno); ok {
+		ts.errno = int(e)
+		collectDescriptors(ts)
+	}
+	ts.errno = errno
+}
+
 // flockDropped takes the flock lock code for fd when that needs no waiting,
 // and reports whether it did. A file object that the program dropped may have
 // the lock: a function that locks a file and returns without closing it would
