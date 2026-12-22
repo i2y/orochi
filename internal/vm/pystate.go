@@ -32,6 +32,9 @@ type Interpreter struct {
 	// The interned strings (CPython's interned dict) other than the static
 	// ones (staticInterned).
 	interned map[string]*StrObject
+	// internedOld are the interned strings that internedAge has moved out of
+	// interned, which hold no string alive.
+	internedOld map[string]weak.Pointer[StrObject]
 
 	// staticSubclasses are the subclasses of each static type that are
 	// heap types of this interpreter (CPython's managed static type state).

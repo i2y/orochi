@@ -49,6 +49,7 @@ import (
 	"strings"
 	"unicode/utf8"
 	"unsafe"
+	"weak"
 
 	"github.com/i2y/orochi/internal/gutf8"
 	"github.com/i2y/orochi/internal/pyunicode"
@@ -1273,9 +1274,41 @@ func internStr(interp *Interpreter, s *StrObject) *StrObject {
 	if t, ok := interp.interned[key]; ok {
 		return t
 	}
+	if len(interp.internedOld) != 0 {
+		if t := interp.internedOld[key].Value(); t != nil {
+			s = t
+		}
+	}
+	if len(interp.interned) >= max(internedMin, len(interp.internedOld)) && staticInterned != nil {
+		internedAge(interp)
+	}
 	s.interned = SSTATE_INTERNED_MORTAL
 	interp.interned[key] = s
 	return s
+}
+
+// internedMin is the number of strings in the table of the interned strings
+// below which internedAge does not run.
+const internedMin = 8192
+
+// internedAge lets Go free the interned strings that nothing else refers to.
+// orochi: C's unicode_dealloc removes a mortal interned string from the table,
+// which holds no reference; here the table holds the strings that were interned
+// lately, so that finding one costs nothing more, and each time it has got as
+// many new ones as there are old ones, they become old: a weak pointer holds
+// each until it is asked for again, or found freed here the next time.
+func internedAge(interp *Interpreter) {
+	old := make(map[string]weak.Pointer[StrObject], len(interp.interned))
+	for key, p := range interp.internedOld {
+		if p.Value() != nil {
+			old[key] = p
+		}
+	}
+	for key, s := range interp.interned {
+		// A copy: the key can be the data inside s, which would keep s alive.
+		old[strings.Clone(key)] = weak.Make(s)
+	}
+	interp.interned, interp.internedOld = make(map[string]*StrObject), old
 }
 
 // PyUnicode_InternFromString returns the interned str of the generalized
