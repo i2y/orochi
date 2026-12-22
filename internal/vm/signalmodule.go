@@ -1159,6 +1159,10 @@ func PyErr_CheckSignals(ts *ThreadState) int {
 	   Python code to ensure signals are handled. Checking for the GC here
 	   allows long running native code to clean cycles created using the C-API
 	   even if it doesn't run the evaluation loop */
+	// orochi: a memory fault has ended the run (runtime_end.go).
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_EVAL_PLEASE_STOP_BIT) {
+		PyThreadState_ExitEnded(tstate)
+	}
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)

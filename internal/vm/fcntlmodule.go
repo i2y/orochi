@@ -158,7 +158,7 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 			return NULL
 		}
 		if len_ <= FCNTL_BUFSZ {
-			copy(buf[:len_], view.Buf[:len_])
+			copyBuffer(buf[:len_], view.Buf[:len_])
 			copy(buf[len_:], fcntl_guard[:])
 			PyBuffer_Release(ts, &view)
 
@@ -195,7 +195,7 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 		// FCNTL_BUFSZ: no length limit, with the writer's trailing NUL as
 		// the overflow check.
 		large := make([]byte, len_+1)
-		copy(large[:len_], view.Buf[:len_])
+		copyBuffer(large[:len_], view.Buf[:len_])
 		PyBuffer_Release(ts, &view)
 		for {
 			e := eintr_start_restartable(ts)
@@ -331,7 +331,7 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 				var ptr unsafe.Pointer
 				copied := false
 				if len_ <= IOCTL_BUFSZ {
-					copy(buf[:len_], view.Buf[:len_])
+					copyBuffer(buf[:len_], view.Buf[:len_])
 					copy(buf[len_:], fcntl_guard[:])
 					ptr = unsafe.Pointer(&buf[0])
 					copied = true
@@ -358,7 +358,7 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 					return NULL
 				}
 				if copied {
-					copy(view.Buf[:len_], buf[:len_])
+					copyBuffer(view.Buf[:len_], buf[:len_])
 				}
 				PyBuffer_Release(ts, &view)
 				if copied && !bytes.Equal(buf[len_:len_+GUARDSZ], fcntl_guard[:]) {
@@ -387,7 +387,7 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 			return NULL
 		}
 		if len_ <= IOCTL_BUFSZ {
-			copy(buf[:len_], view.Buf[:len_])
+			copyBuffer(buf[:len_], view.Buf[:len_])
 			copy(buf[len_:], fcntl_guard[:])
 			PyBuffer_Release(ts, &view)
 
@@ -423,7 +423,7 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 		// As in fcntl_fcntl_impl: CPython 3.15 uses a PyBytesWriter for
 		// an argument larger than IOCTL_BUFSZ, with no length limit.
 		large := make([]byte, len_+1)
-		copy(large[:len_], view.Buf[:len_])
+		copyBuffer(large[:len_], view.Buf[:len_])
 		PyBuffer_Release(ts, &view)
 		for {
 			e := eintr_start_restartable(ts)

@@ -170,7 +170,7 @@ func cond_wait(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec, e eintr) int {
 	w := cond.enqueue()
 	mut.Unlock()
 	ev := e.event()
-	if reltime == nil && ev == nil {
+	if reltime == nil && ev == nil && e.end == nil {
 		// A wait that no signal interrupts (the zero eintr).
 		<-w.ch
 		mut.Lock()
@@ -201,6 +201,9 @@ func cond_wait(cond *PyCOND_T, mut *PyMUTEX_T, reltime *timespec, e eintr) int {
 			// A trip, or a signal kept pending: check again.
 			ev = e.event()
 			continue
+		case <-e.end:
+			// The run has ended: a spurious wakeup, as above.
+			cond.remove(w)
 		}
 		break
 	}
@@ -523,8 +526,11 @@ func drop_gil(interp *Interpreter, tstate *ThreadState, final_release int) {
 	   crash.  We can use final_release to indicate the thread is done with the
 	   GIL, and that's the only time we might delete the interpreter.  See
 	   https://github.com/python/cpython/issues/104341. */
+	// orochi: nor does the thread wait for the one that asked for the GIL
+	// when the run has ended (runtime_end.go): that one ends instead of
+	// taking it.
 	if final_release == 0 &&
-		_Py_eval_breaker_bit_is_set(tstate, _PY_GIL_DROP_REQUEST_BIT) {
+		_Py_eval_breaker_bit_is_set(tstate, _PY_GIL_DROP_REQUEST_BIT) && !run_has_ended(tstate) {
 		MUTEX_LOCK(&gil.switchMutex)
 		/* Not switched yet => wait */
 		if gil.lastHolder.Load() == tstate {

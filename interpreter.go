@@ -236,6 +236,7 @@ func New(opts Options) (*Interpreter, error) {
 
 	interp.vmInterp = vm.PyThreadState_GetInterpreter(ts)
 	interp.mainTS = ts
+	vm.PyInterpreterState_EndOnFault(interp.vmInterp)
 	if err := interp.cacheBuiltinTypes(); err != nil {
 		vm.Py_FinalizeEx(ts)
 		if sandbox != nil {
@@ -264,7 +265,9 @@ func (i *Interpreter) callAuditHook(ts *vm.ThreadState, event string, args vm.Va
 	for k := range objs {
 		objs[k] = thread.wrap(vm.PyTuple_GetItem(ts, args, k))
 	}
-	if err := i.audit(thread, event, objs); err != nil {
+	err := i.audit(thread, event, objs)
+	vm.PyThreadState_HostReturn(ts)
+	if err != nil {
 		thread.raiseHostError(err, "audit hook")
 		return -1
 	}
@@ -337,14 +340,23 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 	i.closing = true
 	i.stateMu.Unlock()
 
-	if ctx != nil {
-		vm.PyThreadState_WatchContext(i.mainTS, ctx, grace)
-	}
-	vm.PyEval_RestoreThread(i.mainTS)
-	vm.PyThreadState_LimitFinalization(i.mainTS, closeRounds)
-	rc := vm.Py_FinalizeEx(i.mainTS)
-	if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {
-		cancel.Release()
+	var rc int
+	err := guardRun(i.mainTS, func() error {
+		if ctx != nil {
+			vm.PyThreadState_WatchContext(i.mainTS, ctx, grace)
+		}
+		vm.PyEval_RestoreThread(i.mainTS)
+		vm.PyThreadState_LimitFinalization(i.mainTS, closeRounds)
+		rc = vm.Py_FinalizeEx(i.mainTS)
+		if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {
+			cancel.Release()
+		}
+		return nil
+	}, nil)
+	if err != nil {
+		// The interpreter has ended, before or in the finalization: no
+		// Python code runs any more.
+		vm.PyRuntime_CloseEnded(i.mainTS)
 	}
 	if i.sandbox != nil {
 		// The finalization ran Python code in the sandbox; its
@@ -412,6 +424,10 @@ func cancelGrace(d time.Duration) time.Duration {
 // wraps ErrMaxSteps and the Python exception. The formatting of the
 // tracebacks takes steps of the budget too, and 1,000,000 more when it runs
 // out.
+//
+// Run returns ErrInterpreterEnded when the code, or that of another thread
+// of the interpreter, read or wrote memory of a mapped file (mmap) that is
+// no longer there: see ErrInterpreterEnded.
 func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
@@ -437,15 +453,29 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		return fmt.Errorf("orochi: cannot create Python thread state")
 	}
 	thread.ts = ts
-	// The Run watches ctx before it takes the GIL, for which the program's
-	// threads can make it wait as long as sys.setswitchinterval says.
-	vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
-	vm.PyEval_AcquireThread(ts)
-	if i.maxSteps > 0 {
-		vm.PyThreadState_SetMaxSteps(ts, i.maxSteps, ErrMaxSteps)
-	}
-	thread.active.Store(true)
-	defer func() {
+	defer thread.active.Store(false)
+	return guardRun(ts, func() error {
+		// The Run watches ctx before it takes the GIL, for which the
+		// program's threads can make it wait as long as
+		// sys.setswitchinterval says.
+		vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
+		vm.PyEval_AcquireThread(ts)
+		if i.maxSteps > 0 {
+			vm.PyThreadState_SetMaxSteps(ts, i.maxSteps, ErrMaxSteps)
+		}
+		thread.active.Store(true)
+		err := fn(thread)
+		vm.PyThreadState_HostReturn(ts)
+		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
+			if cause := cancel.Interrupted(); cause != nil {
+				err = &interruptedError{cause: cause, err: err}
+			}
+		}
+		if err != nil {
+			formatExceptionTracebacks(thread, err)
+		}
+		return err
+	}, func() {
 		thread.active.Store(false)
 		// The bindings of the Run's classes end with it, while the GIL is
 		// held (PyThreadState_Clear would end them too).
@@ -458,17 +488,50 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		}
 		vm.PyEval_ReleaseThread(ts)
 		vm.PyThreadState_Delete(ts)
-	}()
-	err := fn(thread)
-	if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
-		if cause := cancel.Interrupted(); cause != nil {
-			err = &interruptedError{cause: cause, err: err}
+	})
+}
+
+// ErrInterpreterEnded is the error of a Run whose interpreter has ended: its
+// Python code, or that of another of its threads, read or wrote memory of a
+// mapped file (mmap) that is no longer there, because this program or
+// another one cut the file short, or its disk is full or failed. The code
+// that did it stopped in the middle, so nothing of the interpreter can run
+// any more, and its other Runs and threads stop too, each as soon as it
+// would run Python code again; a Run whose code waits for a socket or a pipe
+// stops at once when its ctx can be done, and otherwise when the wait ends.
+// Every later Run returns the error too. Close then closes what the
+// interpreter has open, without running atexit functions or finalizers or
+// flushing files. The other interpreters and the rest of the program are
+// unaffected; the orochi command, as python, ends with the signal SIGBUS
+// instead.
+var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended: its code read or wrote memory of a mapped file that is no longer there")
+
+// guardRun calls fn, and then done, if it is not nil, to end the use of ts:
+// also when fn panics, but not when the interpreter has ended, by a fault
+// of fn or of another thread: guardRun then returns ErrInterpreterEnded.
+func guardRun(ts *vm.ThreadState, fn func() error, done func()) (err error) {
+	old := vm.PyThreadState_EnterRun(ts)
+	defer vm.PyThreadState_LeaveRun(ts, old)
+	defer func() {
+		r := recover()
+		if !vm.PyThreadState_RunEnded(ts, r) && done != nil {
+			// The interpreter can end in done too: another thread's fault.
+			func() {
+				defer func() {
+					if r2 := recover(); r2 != nil && !vm.PyThreadState_RunEnded(ts, r2) {
+						panic(r2)
+					}
+				}()
+				done()
+			}()
 		}
-	}
-	if err != nil {
-		formatExceptionTracebacks(thread, err)
-	}
-	return err
+		if vm.PyThreadState_RunEnded(ts, nil) {
+			err = ErrInterpreterEnded
+		} else if r != nil {
+			panic(r)
+		}
+	}()
+	return fn()
 }
 
 // runMain is Run on the interpreter's main thread state, for the Executes
@@ -495,15 +558,27 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 
 	ts := i.mainTS
 	thread.ts = ts
-	vm.PyThreadState_WatchContext(ts, ctx, grace)
-	vm.PyEval_RestoreThread(ts)
-	start := vm.PyThreadState_Steps(ts)
-	if maxSteps > 0 {
-		vm.PyThreadState_SetMaxSteps(ts, maxSteps, ErrMaxSteps)
-	}
-	thread.active.Store(true)
+	defer thread.active.Store(false)
 	returned := false
-	defer func() {
+	err = guardRun(ts, func() error {
+		vm.PyThreadState_WatchContext(ts, ctx, grace)
+		vm.PyEval_RestoreThread(ts)
+		start := vm.PyThreadState_Steps(ts)
+		if maxSteps > 0 {
+			vm.PyThreadState_SetMaxSteps(ts, maxSteps, ErrMaxSteps)
+		}
+		thread.active.Store(true)
+		err := fn(thread)
+		vm.PyThreadState_HostReturn(ts)
+		steps = vm.PyThreadState_Steps(ts) - start
+		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
+			if cause := cancel.Interrupted(); cause != nil {
+				err = &interruptedError{cause: cause, err: err}
+			}
+		}
+		returned = true
+		return err
+	}, func() {
 		thread.active.Store(false)
 		vm.PyThreadState_SetMaxSteps(ts, 0, nil)
 		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
@@ -517,15 +592,7 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 			vm.PyThreadState_EndHostScope(ts)
 		}
 		vm.PyEval_SaveThread(ts)
-	}()
-	err = fn(thread)
-	steps = vm.PyThreadState_Steps(ts) - start
-	if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
-		if cause := cancel.Interrupted(); cause != nil {
-			err = &interruptedError{cause: cause, err: err}
-		}
-	}
-	returned = true
+	})
 	return err, steps
 }
 
@@ -563,6 +630,9 @@ func (i *Interpreter) enterRun(gid uint64, thread *Thread) error {
 	defer i.stateMu.Unlock()
 	if i.closing || i.closed {
 		return fmt.Errorf("orochi: interpreter is closed")
+	}
+	if vm.PyInterpreterState_HasEnded(i.vmInterp) {
+		return ErrInterpreterEnded
 	}
 	if outer := i.active[gid]; outer != nil {
 		if outer.ts == nil || vm.PyThreadState_IsAttached(outer.ts) {

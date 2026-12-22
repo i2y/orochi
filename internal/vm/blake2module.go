@@ -1177,7 +1177,7 @@ func _blake2_blake2b_update_impl(ts *ThreadState, self *Blake2Object, data Value
 	if self.use_mutex {
 		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 		// orochi: no thread state is attached here (C: no current one).
-		PyMutex_Lock(nil, &self.mutex)
+		PyMutex_LockFlags(ts, &self.mutex, _PY_LOCK_DETACHED)
 		blake2_update(self, buf.Buf, buf.Len)
 		PyMutex_Unlock(&self.mutex)
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS

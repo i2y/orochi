@@ -558,6 +558,7 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 			t := i.callbackThread(ts, &inst.binding)
 			defer t.active.Store(false)
 			res, err := get(t, inst.value)
+			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, getWhat)
 				return vm.NULL
@@ -578,7 +579,9 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 				}
 				t := i.callbackThread(ts, &inst.binding)
 				defer t.active.Store(false)
-				if err := set(t, inst.value, t.wrap(value)); err != nil {
+				err := set(t, inst.value, t.wrap(value))
+				vm.PyThreadState_HostReturn(ts)
+				if err != nil {
 					t.raiseHostError(err, setWhat)
 					return -1
 				}
@@ -604,6 +607,7 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 				t := i.callbackThread(ts, &inst.binding)
 				defer t.active.Store(false)
 				res, err := m(t, inst.value, Args{thread: t, values: args, kwnames: kwnames})
+				vm.PyThreadState_HostReturn(ts)
 				if err != nil {
 					t.raiseHostError(err, what)
 					return vm.NULL
@@ -628,6 +632,7 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 			t := i.callbackThread(ts, &inst.binding)
 			defer t.active.Store(false)
 			s, err := repr(t, inst.value)
+			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, what)
 				return vm.NULL
@@ -647,6 +652,7 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 			t := i.callbackThread(ts, nil)
 			defer t.active.Store(false)
 			v, err := newFn(t, tupleDictArgs(t, args, kwds))
+			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, what)
 				return vm.NULL
@@ -670,6 +676,7 @@ func (c *Class[T]) mappingSpec(i *Interpreter, m *Mapping[T], tpName string, rai
 			t := i.callbackThread(ts, &inst.binding)
 			defer t.active.Store(false)
 			res, found, err := m.Get(t, inst.value, t.wrap(key))
+			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, getWhat)
 				return vm.NULL, -1
@@ -692,6 +699,7 @@ func (c *Class[T]) mappingSpec(i *Interpreter, m *Mapping[T], tpName string, rai
 			t := i.callbackThread(ts, &inst.binding)
 			defer t.active.Store(false)
 			n, err := m.Len(t, inst.value)
+			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, lenWhat)
 				return -1
@@ -711,6 +719,7 @@ func (c *Class[T]) mappingSpec(i *Interpreter, m *Mapping[T], tpName string, rai
 			t := i.callbackThread(ts, &inst.binding)
 			defer t.active.Store(false)
 			keys, err := m.Keys(t, inst.value)
+			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, keysWhat)
 				return nil, false
@@ -734,7 +743,9 @@ func (c *Class[T]) mappingSpec(i *Interpreter, m *Mapping[T], tpName string, rai
 			}
 			t := i.callbackThread(ts, &inst.binding)
 			defer t.active.Store(false)
-			if err := set(t, inst.value, t.wrap(key), t.wrap(value)); err != nil {
+			err := set(t, inst.value, t.wrap(key), t.wrap(value))
+			vm.PyThreadState_HostReturn(ts)
+			if err != nil {
 				t.raiseHostError(err, what)
 				return -1
 			}
@@ -752,6 +763,7 @@ func (c *Class[T]) mappingSpec(i *Interpreter, m *Mapping[T], tpName string, rai
 			t := i.callbackThread(ts, &inst.binding)
 			defer t.active.Store(false)
 			found, err := del(t, inst.value, t.wrap(key))
+			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, what)
 				return -1

@@ -1278,6 +1278,22 @@ These details follow CPython or Go convention as shown:
    parallel, each with its own GIL, modules and host modules. An `Object` belongs to the
    interpreter that made it. "Process-wide state" says what they share. Direct use of
    `internal/vm` is internal and is not part of the API.
+10. **A mapped file that gets shorter ends the interpreter, not the program.** When a file that the
+    code has mapped (`mmap`) is cut short, by the code or by any other program, or a file with holes
+    is on a disk that is full, part of the mapped memory is gone. `python` and the `orochi` command
+    end with the signal `SIGBUS` when the code then uses that part. In a Go program:
+    - The `Run` returns `ErrInterpreterEnded`. The code does not see an exception, as it stopped in
+      the middle of an operation: no `except`, `finally` or `__exit__` runs.
+    - The interpreter has ended, with its subinterpreters. Its other Runs and its threads stop when
+      they next need the interpreter, and later Runs return the same error. A Run that waits
+      for a socket or a pipe stops at once only when its `ctx` can be done.
+    - `Close` closes the interpreter's files, sockets and databases, without running Python code:
+      `atexit` functions and finalizers do not run, and what files had buffered is lost.
+    - The other interpreters go on.
+    - The deferred functions of your host functions run as with any panic. A host function that
+      calls Python code should not recover panics that it does not know.
+    - On arm64, build your program with Go 1.27.4 or later if your own functions copy from the
+      memory of a mapping: an older Go can end the program there.
 
 ## Process-wide state
 

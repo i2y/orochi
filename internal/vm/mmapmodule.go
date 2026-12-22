@@ -1278,7 +1278,7 @@ func mmap_ass_subscript(ts *ThreadState, op, item, value Value) int {
 
 		if slicelen == 0 {
 		} else if step == 1 {
-			copy(mmap_data(self)[start:start+slicelen], vbuf.Buf[:vbuf.Len])
+			copyBuffer(mmap_data(self)[start:start+slicelen], vbuf.Buf[:vbuf.Len])
 		} else {
 			data := mmap_data(self)
 			for cur, i := start, 0; i < slicelen; cur, i = cur+step, i+1 {

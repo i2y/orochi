@@ -679,7 +679,7 @@ func _sha3_sha3_224_update_impl(ts *ThreadState, self *SHA3object, data Value) V
 	if self.use_mutex {
 		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 		// orochi: no thread state is attached here (C: no current one).
-		PyMutex_Lock(nil, &self.mutex)
+		PyMutex_LockFlags(ts, &self.mutex, _PY_LOCK_DETACHED)
 		sha3_update(self.hash_state, buf.Buf, buf.Len)
 		PyMutex_Unlock(&self.mutex)
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS

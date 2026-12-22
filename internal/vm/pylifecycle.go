@@ -243,6 +243,9 @@ type _PyRuntimeState struct {
 	// the program.
 	crashReported atomic.Bool
 
+	// end is the end of the run by a memory fault (runtime_end.go).
+	end runEnd
+
 	// xi is the run's cross-interpreter state (CPython's _PyRuntime.xi,
 	// crossinterp_session.go).
 	xi _PyXI_global_state_t

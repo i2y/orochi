@@ -356,7 +356,7 @@ func SHA1Type_update_impl(ts *ThreadState, self *SHA1object, obj Value) Value {
 	if self.use_mutex {
 		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 		// orochi: no thread state is attached here (C: no current one).
-		PyMutex_Lock(nil, &self.mutex)
+		PyMutex_LockFlags(ts, &self.mutex, _PY_LOCK_DETACHED)
 		sha1_update(self.hash_state, buf.Buf, buf.Len)
 		PyMutex_Unlock(&self.mutex)
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS

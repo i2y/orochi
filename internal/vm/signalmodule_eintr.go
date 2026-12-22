@@ -127,6 +127,10 @@ type eintr struct {
 	cancel *ThreadCancel
 	stage  uint32
 	pre    bool
+
+	// end is closed when a memory fault ends the run (runtime_end.go): the
+	// parking lot (lock.go) waits on it too.
+	end <-chan struct{}
 }
 
 // eintr_start returns the interruption of a wait of ts that starts now:

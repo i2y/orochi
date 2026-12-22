@@ -81,6 +81,7 @@ import (
 	"context"
 	"math"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -306,6 +307,7 @@ func thread_run(boot_raw any) {
 	boot := boot_raw.(*bootstate)
 	tstate := boot.tstate
 	var res Value
+	returned := false // orochi: the thread is at its end
 
 	// Wait until the handle is marked as running
 	// orochi: the thread has no thread state attached yet (C's current
@@ -332,6 +334,21 @@ func thread_run(boot_raw any) {
 		goto exit
 	}
 
+	// orochi: a memory fault of the thread, or of another, ends the run, not
+	// the process (runtime_end.go). The threads that wait for the end of
+	// this one can end too.
+	if interp.runtime.end.ch != nil {
+		debug.SetPanicOnFault(true)
+		defer func() {
+			r := recover()
+			if !returned && PyThreadState_RunEnded(tstate, r) {
+				thread_run_exit(interp, handle)
+			} else if r != nil {
+				panic(r)
+			}
+		}()
+	}
+
 	// orochi: the thread state takes the identifier of its thread, which
 	// ThreadHandle_start stored in the handle (see the top of the file).
 	tstate.threadId = handle.ident.Load()
@@ -349,7 +366,9 @@ func thread_run(boot_raw any) {
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				_Py_CrashHook(tstate.interp.config.runtime, tstate, r)
+				if !run_is_fault(tstate, r) {
+					_Py_CrashHook(tstate.interp.config.runtime, tstate, r)
+				}
 				panic(r)
 			}
 		}()
@@ -376,17 +395,24 @@ func thread_run(boot_raw any) {
 	_PyThreadState_DeleteCurrent(tstate)
 
 exit:
+	returned = true
+	thread_run_exit(interp, handle)
+
+	// bpo-44434: Don't call explicitly PyThread_exit_thread(). On Linux with
+	// the glibc, pthread_exit() can abort the whole process if dlopen() fails
+	// to open the libgcc_s.so library (ex: EMFILE error).
+	return
+}
+
+// thread_run_exit is the end of thread_run, also for a thread whose run has
+// ended.
+func thread_run_exit(interp *Interpreter, handle *ThreadHandle) {
 	sighub_thread_end(interp, handle.ident.Load()) // orochi: signalmodule_mask.go
 
 	// Don't need to wait for this thread anymore
 	remove_from_shutdown_handles(interp, handle)
 
 	_PyEvent_Notify(&handle.thread_is_exiting)
-
-	// bpo-44434: Don't call explicitly PyThread_exit_thread(). On Linux with
-	// the glibc, pthread_exit() can abort the whole process if dlopen() fails
-	// to open the libgcc_s.so library (ex: EMFILE error).
-	return
 }
 
 func force_done(ts *ThreadState, arg any) int {

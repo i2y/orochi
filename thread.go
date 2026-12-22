@@ -46,6 +46,10 @@ func (t *Thread) check() {
 		panic("orochi: Thread used after its interpreter was closed")
 	}
 	if !vm.PyThreadState_IsAttached(t.ts) {
+		if !t.detached.Load() {
+			// The host recovered the panic that ended the interpreter.
+			vm.PyThreadState_ExitEnded(t.ts)
+		}
 		if t.detached.Load() {
 			panic("orochi: Thread used inside the function of Thread.Detach, which runs without the GIL; use it after Detach returns")
 		}

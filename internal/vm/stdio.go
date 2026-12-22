@@ -37,6 +37,7 @@ package vm
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -170,7 +171,7 @@ func cStdioWriter(runtime *_PyRuntimeState, w io.Writer) io.Writer {
 	if !cStdioSameWriter(w, runtime.stdout) && cStdioSameWriter(w, runtime.stderr) {
 		mu = &runtime.stderrLock
 	}
-	return &cStdioLockedWriter{w: w, mu: mu}
+	return &cStdioLockedWriter{w: w, mu: mu, runtime: runtime}
 }
 
 // cStdioSameWriter reports whether a and b are the same Go writer, as a
@@ -190,17 +191,24 @@ func cStdioReader(runtime *_PyRuntimeState, r io.Reader) io.Reader {
 	if _, ok := r.(*os.File); ok || r == nil {
 		return r
 	}
-	return &cStdioLockedReader{r: r, mu: &runtime.stdinLock}
+	return &cStdioLockedReader{r: r, mu: &runtime.stdinLock, runtime: runtime}
 }
 
 // cStdioLockedWriter is a Go writer of a run's stdout or stderr that takes
 // the lock of its C stream (cStdioWriter).
 type cStdioLockedWriter struct {
-	w  io.Writer
-	mu *sync.Mutex
+	w       io.Writer
+	mu      *sync.Mutex
+	runtime *_PyRuntimeState
 }
 
 func (s *cStdioLockedWriter) Write(p []byte) (int, error) {
+	if s.runtime.end.ch != nil {
+		// p can be memory of a mapped file: its fault, which only the
+		// goroutine of the run survives, must not come in the host's code,
+		// which can hold a lock (runtime_end.go).
+		p = bytes.Clone(p)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.w.Write(p)
@@ -220,14 +228,22 @@ func (s *cStdioLockedWriter) Flush() error {
 // cStdioLockedReader is the Go reader of a run's stdin that takes the lock
 // of the run's input stream (cStdioReader).
 type cStdioLockedReader struct {
-	r  io.Reader
-	mu *sync.Mutex
+	r       io.Reader
+	mu      *sync.Mutex
+	runtime *_PyRuntimeState
 }
 
 func (s *cStdioLockedReader) Read(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.r.Read(p)
+	if s.runtime.end.ch == nil {
+		return s.r.Read(p)
+	}
+	// As Write: the host's code does not see p.
+	buf := make([]byte, min(len(p), 64<<10))
+	n, err := s.r.Read(buf)
+	copy(p, buf[:n])
+	return n, err
 }
 
 // stdioIsatty reports whether f, an io.Reader or io.Writer given to

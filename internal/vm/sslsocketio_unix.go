@@ -84,12 +84,12 @@ func sslBIODiscard(bio *PySSLMemoryBIO, n int) {
 
 func sslBIOWriteBytes(bio *PySSLMemoryBIO, data []byte) {
 	bio.mu.Lock()
+	defer bio.mu.Unlock()
 	if !bio.eofWritten {
 		bio.buf = append(bio.buf, data...)
 		bio.generation++
 		sslMemoryBIOSignal(bio)
 	}
-	bio.mu.Unlock()
 }
 
 func sslBIOWriteEOF(bio *PySSLMemoryBIO) {

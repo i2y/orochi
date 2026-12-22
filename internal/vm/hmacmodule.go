@@ -417,7 +417,7 @@ func _hmac_HMAC_update(ts *ThreadState, op Value, args []Value, kwnames *TupleOb
 	if msg.Len > HASHLIB_GIL_MINSIZE { // HASHLIB_EXTERNAL_INSTRUCTIONS_LOCKED
 		_save := PyEval_SaveThread(ts)
 		// orochi: no thread state is attached here (C: no current one).
-		PyMutex_Lock(nil, &self.mutex)
+		PyMutex_LockFlags(ts, &self.mutex, _PY_LOCK_DETACHED)
 		self.state.Write(msg.Buf[:msg.Len])
 		PyMutex_Unlock(&self.mutex)
 		PyEval_RestoreThread(_save)

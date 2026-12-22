@@ -240,7 +240,7 @@ func _bz2_BZ2Compressor_flush_impl(ts *ThreadState, self *BZ2Compressor) Value {
 func ACQUIRE_LOCK(ts *ThreadState, lock *zlibLock) {
 	if zlibAcquireLock(lock, 0) == 0 {
 		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-		zlibAcquireLock(lock, 1)
+		zlibWaitLock(ts, lock)
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	}
 }

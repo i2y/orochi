@@ -417,7 +417,7 @@ func sqliteStepTrampoline(tls *libc.TLS, context uintptr, argc int32, params uin
 }
 
 func sqliteFinalTrampoline(tls *libc.TLS, context uintptr) {
-	sqliteWithCallbackGIL(tls, sqlite3.Xsqlite3_context_db_handle(tls, context), func(ts *ThreadState) {
+	if !sqliteWithCallbackGIL(tls, sqlite3.Xsqlite3_context_db_handle(tls, context), func(ts *ThreadState) {
 		mem, id, instance := sqliteAggregateInstance(ts, tls, context, false)
 		if mem == 0 || id == 0 || instance.IsNULL() {
 			// No rows matched, or initialization failed before an instance
@@ -448,7 +448,12 @@ func sqliteFinalTrampoline(tls *libc.TLS, context uintptr) {
 		} else {
 			PyErr_SetRaisedException(ts, exc)
 		}
-	})
+	}) {
+		// The table does not keep the instance, which nobody finalizes.
+		if mem := sqlite3.Xsqlite3_aggregate_context(tls, context, 0); mem != 0 {
+			sqliteAggregateDelete(sqliteAggregateRead(mem))
+		}
+	}
 }
 
 func sqliteInverseTrampoline(tls *libc.TLS, context uintptr, argc int32, params uintptr) {
