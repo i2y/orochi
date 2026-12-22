@@ -41,9 +41,11 @@ class SE(enum.StrEnum):
     a = 'a'
 
 
-values = [None, True, False, 0, 1, 2, -1, 1.0, 0.0, D(1), 1 + 0j, 2**63 - 1, 2**63, -(2**63), 2**100, '', 'a', '1', 'é', '日本', 'a\ud800', b'a', b'', I(1), S('a'), E.one, SE.a, (), (1,), (True,), [], [1], {}, {'a': 1}, frozenset([1]), {1}, float('nan'), float('inf'), ..., int]
+# One NaN for all: whether two NaN objects are the same one is a matter of the interpreter.
+nan = float('nan')
+values = [None, True, False, 0, 1, 2, -1, 1.0, 0.0, D(1), 1 + 0j, 2**63 - 1, 2**63, -(2**63), 2**100, '', 'a', '1', 'é', '日本', 'a\ud800', b'a', b'', I(1), S('a'), E.one, SE.a, (), (1,), (True,), [], [1], {}, {'a': 1}, frozenset([1]), {1}, nan, float('inf'), ..., int]
 js = ['null', 'true', 'false', '0', '1', '2', '1.0', '0.0', '9223372036854775807', '9223372036854775808', '1267650600228229401496703205376', '""', '"a"', '"1"', '"\\u00e9"', '[]', '[1]', '[true]', '{}', '{"a": 1}', 'NaN', 'Infinity']
-sets = [[1], [True], [False, 1], [1, True], [True, 0], ['a'], ['a', 1], [S('a')], [I(1)], [E.one, 1], [1, E.one], [SE.a, 'a'], [1.0], [1.0, True], [D(1)], [2**63], [2**100, 1], [None], [b'a', 'a'], [()], [(1,)], [[]], [[1]], [[], 'a', 1], [{}], [{'a': 1}], [{1}], [frozenset([1])], [...], [int], ['é', '日本'], ['a', 'a', 1, 1], [float('nan')], [None, True, 2, 'x', 1.5, b'z', []]]
+sets = [[1], [True], [False, 1], [1, True], [True, 0], ['a'], ['a', 1], [S('a')], [I(1)], [E.one, 1], [1, E.one], [SE.a, 'a'], [1.0], [1.0, True], [D(1)], [2**63], [2**100, 1], [None], [b'a', 'a'], [()], [(1,)], [[]], [[1]], [[], 'a', 1], [{}], [{'a': 1}], [{1}], [frozenset([1])], [...], [int], ['é', '日本'], ['a', 'a', 1, 1], [nan], [None, True, 2, 'x', 1.5, b'z', []]]
 for expected in sets:
     title(show(expected))
     v = SchemaValidator({'type': 'literal', 'expected': expected})
@@ -56,9 +58,9 @@ for expected in sets:
     print('  ', outcome(v.validate_python, 'nothing'))
 
 title('identity')
-one_, nan, l = E.one, float('nan'), [1]
+one_, l = E.one, [1]
 v = SchemaValidator({'type': 'literal', 'expected': [one_, nan, l]})
-print(v.validate_python(1) is one_, v.validate_python(nan) is nan, v.validate_python([1]) is l, v.isinstance_python(float('nan')))
+print(v.validate_python(1) is one_, v.validate_python(nan) is nan, v.validate_python([1]) is l)
 
 title('Python code')
 for expected in [Odd('A', ['x'])], [Odd('F', fails=True)], [[Odd('L', ['x'])]], [[1], [2]], ['x'], [1]:

@@ -7,6 +7,10 @@ from decimal import Decimal as D
 from oraclelib import *
 
 
+# One NaN for all: whether two NaN objects are the same one is a matter of the interpreter.
+nan = float('nan')
+
+
 class Plain(enum.Enum):
     a = 'x'
     b = 1
@@ -30,7 +34,7 @@ class Strs(enum.StrEnum):
 class Floats(float, enum.Enum):
     half = 0.5
     one = 1.0
-    nan = float('nan')
+    nan = nan
 
 
 class Flags(enum.IntFlag):
@@ -52,7 +56,7 @@ class I(int):
     pass
 
 
-values = [None, True, False, 1, 1.0, 2.5, 0.5, 2**70, -3, 3, 'x', 'A', '1', ' 1 ', '0.5', b'x', b'A', (1, 2), [1], [2], S('x'), S('A'), S('1'), I(1), I(3), D(1), D('0.5'), 1j, float('nan'), float('inf'), Plain.a, Ints.one, Strs.a, Floats.half, 6, 'nothing', 'a\ud800', S('a\ud800')]
+values = [None, True, False, 1, 1.0, 2.5, 0.5, 2**70, -3, 3, 'x', 'A', '1', ' 1 ', '0.5', b'x', b'A', (1, 2), [1], [2], S('x'), S('A'), S('1'), I(1), I(3), D(1), D('0.5'), 1j, nan, float('inf'), Plain.a, Ints.one, Strs.a, Floats.half, 6, 'nothing', 'a\ud800', S('a\ud800')]
 js = ['null', 'true', '1', '1.0', '2.5', '0.5', '"x"', '"A"', '"1"', '"0.5"', '[1, 2]', '[1]', '6', '1180591620717411303424', '-3', '{}']
 for cls, sub in (Plain, None), (Ints, 'int'), (Ints, None), (Strs, 'str'), (Strs, None), (Floats, 'float'), (Floats, None), (Flags, 'int'), (Flags, None), (Alias, None), (Plain, 'str'), (Plain, 'int'), (Plain, 'float'):
     schema = {'type': 'enum', 'cls': cls, 'members': list(cls)}

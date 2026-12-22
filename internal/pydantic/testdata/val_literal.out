@@ -414,6 +414,7 @@
 
 == [nan]
   literal[nan]
+  py nan -> nan
    ! literal_error () 'Input should be nan' ctx={'expected': 'nan'}
 
 == [None, True, 2, 'x', 1.5, b'z', []]
@@ -445,7 +446,7 @@
    ! literal_error () "Input should be None, True, 2, 'x', 1.5, b'z' or []" ctx={'expected': "None, True, 2, 'x', 1.5, b'z' or []"}
 
 == identity
-True True True False
+True True True
 
 == Python code
 [A] x -> ! literal_error () 'Input should be A' ctx={'expected': 'A'}

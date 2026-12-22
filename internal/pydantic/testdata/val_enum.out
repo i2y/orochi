@@ -552,7 +552,7 @@
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
   py 1j -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
-  py nan -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  py nan -> Floats.nan
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
   py inf -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
@@ -653,7 +653,7 @@
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
   py 1j -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
-  py nan -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
+  py nan -> Floats.nan
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
   py inf -> ! enum () 'Input should be 0.5, 1.0 or nan' ctx={'expected': '0.5, 1.0 or nan'}
     strict -> ! is_instance_of () 'Input should be an instance of Floats' ctx={'class': 'Floats'}
