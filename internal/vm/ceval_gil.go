@@ -1152,6 +1152,11 @@ func Py_MakePendingCalls(tstate *ThreadState) int {
 	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
 		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
 		_Py_RunGC(tstate)
+		// The handler of a signal that came meanwhile runs before the wait
+		// goes on.
+		if signalHandlersPending(tstate) {
+			return _PyEval_MakePendingCalls(tstate)
+		}
 	}
 	return 0
 }

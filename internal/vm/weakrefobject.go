@@ -58,6 +58,7 @@ package vm
 
 import (
 	"runtime"
+	"slices"
 	"sync/atomic"
 	"unsafe"
 	"weak"
@@ -1321,7 +1322,12 @@ func weakrefListCleanup(list *weakrefList) {
 // The lists queued meanwhile are drained here, in order but without the
 // unbounded Python recursion that running each batch inside the previous
 // callback caused.
-func runPendingWeakrefCallbacks(ts *ThreadState) {
+func runPendingWeakrefCallbacks(ts *ThreadState) { runWeakrefQueue(ts, false) }
+
+// runWeakrefQueue is runPendingWeakrefCallbacks. With yield it stops before
+// the next list when a signal has arrived whose handler ts is to run
+// (_Py_RunGC): the lists that are left stay queued.
+func runWeakrefQueue(ts *ThreadState, yield bool) {
 	gcstate := &ts.interp.gc
 	gcstate.weakrefMu.Lock()
 	if gcstate.weakrefRunning {
@@ -1343,7 +1349,14 @@ func runPendingWeakrefCallbacks(ts *ThreadState) {
 			return
 		}
 		gcstate.weakrefMu.Unlock()
-		for _, list := range pending {
+		for i, list := range pending {
+			if yield && signalHandlersPending(ts) {
+				gcstate.weakrefMu.Lock()
+				gcstate.weakrefPending = append(slices.Clone(pending[i:]), gcstate.weakrefPending...)
+				gcstate.weakrefRunning = false
+				gcstate.weakrefMu.Unlock()
+				return
+			}
 			handle_callbacks(ts, list)
 		}
 	}

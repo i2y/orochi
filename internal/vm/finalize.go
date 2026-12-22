@@ -548,7 +548,12 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 // objects finalized. A finalizer can itself reach the eval breaker and so
 // _Py_RunGC again; that nested call returns while this one runs, and the
 // objects queued meanwhile are run here, in order.
-func runPendingFinalizers(ts *ThreadState) int {
+func runPendingFinalizers(ts *ThreadState) int { return runFinalizerQueue(ts, false) }
+
+// runFinalizerQueue is runPendingFinalizers. With yield it stops before the
+// next object when a signal has arrived whose handler ts is to run
+// (_Py_RunGC): the objects that are left stay queued.
+func runFinalizerQueue(ts *ThreadState, yield bool) int {
 	fs := &ts.interp.fin
 	fs.mu.Lock()
 	if fs.running || len(fs.queue) == 0 {
@@ -578,6 +583,13 @@ func runPendingFinalizers(ts *ThreadState) int {
 		// The oldest object first.
 		slices.SortStableFunc(batch, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
 		for i, q := range batch {
+			if yield && signalHandlersPending(ts) {
+				fs.mu.Lock()
+				fs.queue = append(slices.Clone(batch[i:]), fs.queue...)
+				fs.nqueued.Store(int32(len(fs.queue)))
+				fs.mu.Unlock()
+				return n
+			}
 			batch[i] = finQueued{}
 			if q.collected {
 				fs.afterCollection(ts)
