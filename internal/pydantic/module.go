@@ -128,6 +128,8 @@ type classSpec struct {
 	// textSignature is __text_signature__, such as "(value)".
 	textSignature string
 	// doc is __doc__; only a class that the module does not show has one.
+	// Without it, __doc__ is "" for a class that Python code can call and None
+	// for the others, as pyo3 has it.
 	doc string
 	// ready, when it is not nil, runs once the class is there: for class
 	// attributes. It returns false with an exception set on failure.
@@ -270,6 +272,7 @@ func makeClass(ts *TS, spec *classSpec) *vm.TypeObject {
 	if module == "" {
 		module = moduleName
 	}
+	callable := false
 	t := vm.PyType_FromTypeSpec(ts, vm.NULL, &vm.TypeSpec{
 		Name:      module + "." + spec.name,
 		Basicsize: spec.basicsize,
@@ -279,7 +282,8 @@ func makeClass(ts *TS, spec *classSpec) *vm.TypeObject {
 			if spec.slots != nil {
 				spec.slots(t)
 			}
-			if t.TpNew == nil {
+			callable = t.TpNew != nil
+			if !callable {
 				t.TpFlags |= vm.Py_TPFLAGS_DISALLOW_INSTANTIATION
 			}
 			if spec.textSignature != "" {
@@ -290,7 +294,11 @@ func makeClass(ts *TS, spec *classSpec) *vm.TypeObject {
 	if t == nil {
 		return nil
 	}
-	if vm.PyObject_SetAttrString(ts, vm.TypeValue(t), "__doc__", vm.PyUnicode_FromString(spec.doc)) < 0 {
+	doc := vm.Py_None
+	if callable || spec.doc != "" {
+		doc = vm.PyUnicode_FromString(spec.doc)
+	}
+	if vm.PyObject_SetAttrString(ts, vm.TypeValue(t), "__doc__", doc) < 0 {
 		return nil
 	}
 	if spec.ready != nil && !spec.ready(ts, t) {

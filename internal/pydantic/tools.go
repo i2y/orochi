@@ -223,6 +223,17 @@ const (
 	extraIgnore
 )
 
+// debugExtraBehavior is the derived Debug of an ExtraBehavior.
+func debugExtraBehavior(e extraBehavior) debugRaw {
+	switch e {
+	case extraAllow:
+		return "Allow"
+	case extraForbid:
+		return "Forbid"
+	}
+	return "Ignore"
+}
+
 // extraBehaviorOf is ExtraBehavior::from_str: false for an unknown text, for
 // which the caller raises the error.
 func extraBehaviorOf(s string) (extraBehavior, bool) {
