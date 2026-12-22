@@ -91,9 +91,10 @@ with tempfile.TemporaryDirectory() as d:
 
 // TestWrongEndOfPipe checks that a read or a write of a descriptor that is
 // not open for it, or not open at all, fails at once: it does not wait for
-// what never comes.
+// what never comes. The program has a process of its own, as an earlier test
+// can have left a file open at one of the numbers.
 func TestWrongEndOfPipe(t *testing.T) {
-	checkSameAsCPython(t, oddArgsPrologue+`
+	checkChildSameAsCPython(t, oddArgsPrologue+`
 import os
 r, w = os.pipe()
 t(os.read, w, 5)
