@@ -49,6 +49,9 @@ type PyMemberDef struct {
 	ReadOnly bool
 	EmptyDoc bool // C's doc is "", not NULL: __doc__ is '', not None
 
+	// The type and the offset, in the test modules (structmember_testcapi.go).
+	memberDefTestcapi
+
 	// ObjectSlot marks a member whose storage is one object slot of the
 	// instance (CPython's Py_T_OBJECT_EX or _Py_T_OBJECT). SlotIndex is its
 	// index in instExt.slots when the member is a Python __slots__ entry,

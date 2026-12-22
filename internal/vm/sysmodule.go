@@ -1401,12 +1401,7 @@ func get_hash_info(ts *ThreadState) Value {
 	if hash_info.IsNULL() {
 		return NULL
 	}
-	// orochi: PyHash_GetFuncDef() returns the definition of SipHash-1-3,
-	// the hash of pyhash.go: {"siphash13", 64, 128}; Py_HASH_CUTOFF is 0.
-	hashfunc := struct {
-		name                 string
-		hash_bits, seed_bits int
-	}{"siphash13", 64, 128}
+	hashfunc := PyHash_GetFuncDef()
 	const Py_HASH_CUTOFF = 0
 
 	SET_HASH_INFO_ITEM := func(item Value) {

@@ -57,6 +57,7 @@ type layout struct {
 // built-in base: the attribute dict (or shape storage), __slots__ and weak
 // references.
 type instExt struct {
+	instExtTestcapi
 	dict        *DictObject
 	slots       []Value
 	weaklist    *weakrefList

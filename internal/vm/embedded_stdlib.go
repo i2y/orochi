@@ -123,7 +123,8 @@ func embeddedVirtualIsFile(config *PyConfig, path string) bool {
 // embeddedVirtualIsDir answers getpath.py's isdir for the embedded
 // standard-library directory and its platform-dependent lib-dynload
 // landmark. lib-dynload is virtual even though the fs.FS has no such
-// directory: orochi's extension modules are built in.
+// directory: orochi's extension modules are built in. The testcapi build
+// has extension modules, in a real lib-dynload (testcapi.go).
 func embeddedVirtualIsDir(config *PyConfig, path string) bool {
 	prefix, inner, ok := embeddedStdlibSplit(config, path)
 	if ok {
@@ -134,7 +135,7 @@ func embeddedVirtualIsDir(config *PyConfig, path string) bool {
 			st, err := fs.Stat(config.EmbeddedStdlib, ".")
 			return err == nil && st.IsDir()
 		}
-		if !MS_WINDOWS && inner == "lib-dynload" {
+		if !MS_WINDOWS && !testcapiBuild && inner == "lib-dynload" {
 			// A real but incomplete installation keeps CPython's exec_prefix
 			// warning when the embedded library is only a fallback.
 			if config.EmbeddedStdlibIsFallback && embeddedRealStdlibAt(config, prefix) {

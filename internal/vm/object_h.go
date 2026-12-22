@@ -199,6 +199,10 @@ type TypeObject struct {
 	// inherits).
 	specSlots bool
 
+	// The fields that only the types of the test modules use
+	// (typeslots_testcapi.go).
+	typeTestcapi
+
 	// shapeRoot is the empty instance-attribute shape of the type's instances.
 	shapeRoot *instanceShape
 

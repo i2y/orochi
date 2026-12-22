@@ -18,6 +18,8 @@ import (
 
 // PyModuleDef describes a module written in Go.
 type PyModuleDef struct {
+	moduleDefTestcapi // nothing in a normal build (testcapi_off.go)
+
 	MName    string
 	MDoc     string
 	MMethods []PyMethodDef
@@ -91,10 +93,11 @@ var suggestionsModuleSlots = []PyModuleDef_Slot{
 // PyModuleObject is a module.
 type PyModuleObject struct {
 	Object
-	mdDict     *DictObject
-	mdDef      *PyModuleDef
-	mdState    any
-	mdWeaklist *weakrefList
+	mdDict         *DictObject
+	mdDef          *PyModuleDef
+	moduleTestcapi // nothing in a normal build (testcapi_off.go)
+	mdState        any
+	mdWeaklist     *weakrefList
 	// for logging purposes after md_dict is cleared
 	mdName Value
 }

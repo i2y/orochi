@@ -504,6 +504,20 @@ func getpath_real_executable() string {
 	return Py_DecodeLocale(exe)
 }
 
+// _Py_Get_Getpath_CodeObject returns the code object of getpath.py.
+func _Py_Get_Getpath_CodeObject(ts *ThreadState) Value {
+	if data, ok := embeddedMarshaledFrozenCode("getpath"); ok {
+		return PyMarshal_ReadTrustedObjectFromString(ts, data)
+	}
+	source, ok := frozen.Source("getpath.py")
+	if !ok {
+		PyErr_SetString(ts, PyExc_SystemError, "missing frozen getpath.py")
+		return NULL
+	}
+	noteFrozenSourceCompilation()
+	return Py_CompileStringObject(ts, source, PyUnicode_FromString("<frozen getpath>"), Py_file_input, nil, 0)
+}
+
 // calculate_path_impl calculates the path configuration.
 func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 	dict := PyDict_New()
@@ -561,18 +575,7 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 		return -1
 	}
 
-	var co Value
-	if data, ok := embeddedMarshaledFrozenCode("getpath"); ok {
-		co = PyMarshal_ReadTrustedObjectFromString(ts, data)
-	} else {
-		source, ok := frozen.Source("getpath.py")
-		if !ok {
-			PyErr_SetString(ts, PyExc_SystemError, "missing frozen getpath.py")
-			return -1
-		}
-		noteFrozenSourceCompilation()
-		co = Py_CompileStringObject(ts, source, PyUnicode_FromString("<frozen getpath>"), Py_file_input, nil, 0)
-	}
+	co := _Py_Get_Getpath_CodeObject(ts)
 	if co.IsNULL() {
 		return -1
 	}
