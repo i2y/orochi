@@ -77,6 +77,11 @@ type Rec = vm.AOTRec
 //	RangeIter(reg int, start, step, length int64)    // a new iterator: RangeIter
 //	ListIter(reg int, seq Value, index int64)        // ListIter
 //	TupleIter(reg int, seq Value, index int64)       // TupleIter
+//
+// and, for a record of AtCall whose callee is the __init__ of the new object
+// obj, called by the CALL of its class:
+//
+//	Init(obj Value)
 
 // Before appends the record of a call of fn that stops before the
 // instruction pc: the interpreter goes on there.
@@ -106,6 +111,13 @@ func AtCall(ts *Thread, fn *Func, pc int) *Rec { return vm.AOTAtCall(ts, fn, pc)
 // that it got. Code with a frame passes nil for a function that the closure
 // names, and Materialize takes the one that the check found.
 func Materialize(ts *Thread, fn *Function) Value { return vm.AOTMaterialize(ts, fn) }
+
+// MaterializeInit is Materialize for code that called the __init__ of the new
+// object obj at the CALL of its class: it returns obj in place of None. fn is
+// the function object of __init__, or nil where the closure names it.
+func MaterializeInit(ts *Thread, fn *Function, obj Value) Value {
+	return vm.AOTMaterializeInit(ts, fn, obj)
+}
 
 // Refused is what an Entry returns when it did nothing and the interpreter
 // has to make the call: a check of its own failed (the closure, the class of
