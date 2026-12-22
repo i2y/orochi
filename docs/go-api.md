@@ -389,18 +389,12 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   computations of `hashlib.pbkdf2_hmac` and `hashlib.scrypt` stop too, and so does the arithmetic of
   large ints: products, quotients, powers, greatest common divisors, and the conversions from and
   to decimal digits and `Decimal`.
-- A few of these calls cannot be stopped where they wait, in the kernel or in the resolver: a write
-  larger than the room of a pipe, a read whose bytes another thread takes first, `termios.tcdrain`
-  and `fcntl.ioctl` on a terminal, the open of a FIFO, the close of a socket with `SO_LINGER`, the
-  lookup of a host name. The Run
-  gives them up, and they go on in a goroutine until they end: a pipe that gets a reader later
-  still gets the bytes, and a read that goes on takes the next bytes, which are lost. Such a call
-  keeps the file that it was made for. It never reaches another file that gets the number of the
-  descriptor later, and an `os.dup2` over a terminal that it uses raises `EBUSY`. Each holds a
-  thread of the process, so there are at most 64 of them for an interpreter and 4,096 in the
-  process: past that, a call of this kind first waits until one ends, for as long as its own Run
-  lasts. A send or receive on a socket that waits in the kernel (`MSG_WAITALL`) ends with a
-  shutdown of the socket.
+- For a call that waits in the kernel, the interpreter sends the thread of the call a signal that
+  the program does not see (`SIGEMT` on macOS, `SIGSTKFLT` on Linux) and that no other code uses.
+- The lookup of a host name cannot be stopped where it waits, in the resolver. The Run gives it
+  up, and it goes on in a goroutine until it ends. There are at most 64 of them for an interpreter
+  and 4,096 in the process: past that, a lookup first waits until one ends, for as long as its own
+  Run lasts.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
