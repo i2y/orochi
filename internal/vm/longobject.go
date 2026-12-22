@@ -2705,9 +2705,11 @@ func LONG_TO_INT(ts *ThreadState, obj Value, buf []byte, type_name string) int {
 // exception.
 func PyLong_AsInt32(ts *ThreadState, obj Value, value *int32) int {
 	var buf [4]byte
-	r := LONG_TO_INT(ts, obj, buf[:], "C int32_t")
+	if LONG_TO_INT(ts, obj, buf[:], "C int32_t") < 0 {
+		return -1
+	}
 	*value = int32(binary.NativeEndian.Uint32(buf[:]))
-	return r
+	return 0
 }
 
 // PyLong_AsInt64 stores the int-like obj in *value, or returns -1 with an
@@ -2722,9 +2724,11 @@ func PyLong_AsInt64(ts *ThreadState, obj Value, value *int64) int {
 		}
 	}
 	var buf [8]byte
-	r := LONG_TO_INT(ts, obj, buf[:], "C int64_t")
+	if LONG_TO_INT(ts, obj, buf[:], "C int64_t") < 0 {
+		return -1
+	}
 	*value = int64(binary.NativeEndian.Uint64(buf[:]))
-	return r
+	return 0
 }
 
 // LONG_TO_UINT is the body of PyLong_AsUInt32 and PyLong_AsUInt64, which
@@ -2749,18 +2753,22 @@ func LONG_TO_UINT(ts *ThreadState, obj Value, buf []byte, type_name string) int 
 // exception.
 func PyLong_AsUInt32(ts *ThreadState, obj Value, value *uint32) int {
 	var buf [4]byte
-	r := LONG_TO_UINT(ts, obj, buf[:], "C uint32_t")
+	if LONG_TO_UINT(ts, obj, buf[:], "C uint32_t") < 0 {
+		return -1
+	}
 	*value = binary.NativeEndian.Uint32(buf[:])
-	return r
+	return 0
 }
 
 // PyLong_AsUInt64 stores the int-like obj in *value, or returns -1 with an
 // exception.
 func PyLong_AsUInt64(ts *ThreadState, obj Value, value *uint64) int {
 	var buf [8]byte
-	r := LONG_TO_UINT(ts, obj, buf[:], "C uint64_t")
+	if LONG_TO_UINT(ts, obj, buf[:], "C uint64_t") < 0 {
+		return -1
+	}
 	*value = binary.NativeEndian.Uint64(buf[:])
-	return r
+	return 0
 }
 
 const long_doc = "int([x]) -> integer\n" +
