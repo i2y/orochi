@@ -48,7 +48,8 @@ const (
 	// AOTMemberGetter asks which of Funcs is the getter of the property Name.
 	AOTMemberGetter
 	// AOTMemberSuper asks which of Funcs super().Name is in the compiled
-	// method In, where obj is its first argument.
+	// method In, where obj is its first argument (AOTView.Super). All of a
+	// site are for one method.
 	AOTMemberSuper
 	// AOTMemberIsInstance asks whether isinstance(obj, class) holds for the
 	// class that the global Class is: 1 or 0.
@@ -84,7 +85,14 @@ func AOTRegisterSite(s *AOTSite) {
 	if s == nil || len(s.Members) == 0 || len(s.Members) > aotMembers {
 		panic("orochi: AOTRegisterSite of a site without members, or with too many")
 	}
+	var in *AOTFunc
 	for _, m := range s.Members {
+		if m.In != nil {
+			if in != nil && in != m.In {
+				panic("orochi: AOTRegisterSite of a site with super() of two methods")
+			}
+			in = m.In
+		}
 		funcs := m.Kind == AOTMemberMethod || m.Kind == AOTMemberGetter || m.Kind == AOTMemberSuper
 		if (m.Kind == AOTMemberSuper) != (m.In != nil) || m.Kind < AOTMemberLoad || m.Kind > AOTMemberIsInstance || (m.Kind == AOTMemberIsInstance) != (m.Class != nil) ||
 			(m.Kind == AOTMemberIsInstance) == (m.Name != "") || funcs != (len(m.Funcs) > 0) || len(m.Funcs) >= aotNoIndex {
@@ -137,6 +145,11 @@ type aotViewCold struct {
 	next   uint8          // the view that the next new one replaces, when all are used
 	fails  uint8          // how often in a row a plan failed or replaced a view
 	skip   uint32         // so many misses make no plan
+	// cell is the cell __class__ of the method whose super() the site asks
+	// about, and class what it held when the views were made: any code that
+	// has the cell can change it, and nothing tells.
+	cell  *PyCellObject
+	class Value
 }
 
 // aotViewMore is what a view has besides its indexes.
@@ -213,9 +226,17 @@ func (v *AOTView) Store(values []Value, k uint8, x Value) bool {
 	return false
 }
 
-// Which returns the answer of the member k, which asks for a function or a
-// class, or a number that is none.
+// Which returns the answer of the member k, which asks for a method, a getter
+// or a class, or a number that is none.
 func (v *AOTView) Which(k uint8) uint16 { return v.index[k%aotMembers] }
+
+// Super is Which for a member that asks for a method of super().
+func (v *AOTView) Super(k uint8) uint16 {
+	if c := v.cold; c != nil && c.cell != nil && Is(c.cell.obRef, c.class) {
+		return v.index[k%aotMembers]
+	}
+	return aotNoIndex
+}
 
 // AOTFindView returns the view of the site s for obj after AOTViewHit has
 // found none: another one of the site, or a new one. It never returns nil:
@@ -317,12 +338,18 @@ func (env *aotEnv) dropViews(all bool) {
 			*v = aotNoView
 			continue
 		}
-		for j := range v.cold.others {
-			v.cold.others[j].version = aotNoVersion
-		}
-		v.version = aotNoVersion
-		v.cold.fails, v.cold.skip = 0, 0
+		v.forget()
 	}
+}
+
+// forget forgets the views of the site whose first view is v.
+func (v *AOTView) forget() {
+	c := v.cold
+	for i := range c.others {
+		c.others[i].version = aotNoVersion
+	}
+	v.version = aotNoVersion
+	c.fails, c.skip = 0, 0
 }
 
 // aotPlainNames reports whether looking a str up in the classes of tp's MRO
@@ -404,7 +431,15 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 				v.index[i] = aotEnvOf(ts).which(m.Funcs, cast[propertyobject](descr.O).propGet)
 			}
 		case AOTMemberSuper:
-			v.index[i] = aotEnvOf(ts).which(m.Funcs, aotEnvOf(ts).super(ts, tp, m.In, name))
+			if cell := aotEnvOf(ts).superCell(m.In); cell != nil {
+				if v.cold.cell != cell || !Is(v.cold.class, cell.obRef) {
+					ts.AOTViews()[s.slot].forget()
+					v.cold.cell, v.cold.class = cell, cell.obRef
+				}
+				if cls := cell.obRef; !cls.IsNULL() && PyType_Check(cls) && PyType_IsSubtype(tp, asType(cls)) && !PyType_IsSubtype(tp, &PyType_Type) {
+					v.index[i] = aotEnvOf(ts).which(m.Funcs, _super_lookup_descr(ts, asType(cls), tp, name.value()))
+				}
+			}
 		case AOTMemberIsInstance:
 			v.index[i] = aotEnvOf(ts).isInstance(ts, tp, m.Class)
 		}
@@ -443,30 +478,23 @@ func (env *aotEnv) which(funcs []*AOTFunc, f Value) uint16 {
 	return aotNoIndex
 }
 
-// super returns what super().name finds in the method in for an object of the
-// type tp, before it is bound, or NULL (_PySuper_Lookup). The class is the
-// one in the cell __class__ of the function object that the last check of a
-// closure found for in. No compiled method assigns to that cell, and
-// cell_contents of a cell that Python code sets starts a new epoch.
-func (env *aotEnv) super(ts *ThreadState, tp *TypeObject, in *AOTFunc, name *StrObject) Value {
-	if uint(in.slot) >= uint(len(env.funcs)) || env.funcs[in.slot].epoch != env.epoch || PyType_IsSubtype(tp, &PyType_Type) {
-		return NULL
+// superCell returns the cell __class__, whose class super() starts from, of
+// the function object that the last check of a closure found for in, or nil.
+func (env *aotEnv) superCell(in *AOTFunc) *PyCellObject {
+	if uint(in.slot) >= uint(len(env.funcs)) || env.funcs[in.slot].epoch != env.epoch {
+		return nil
 	}
 	fn := env.funcs[in.slot].fn
 	code := fn.funcCode
 	if fn.funcClosure == nil {
-		return NULL
+		return nil
 	}
 	for i, c := range fn.funcClosure.ObItem {
-		if !_PyUnicode_Equal(asStr(code.coLocalsplusnames.ObItem[code.coNlocalsplus-code.coNfreevars+i]), _Py_ID.__class__) {
-			continue
+		if _PyUnicode_Equal(asStr(code.coLocalsplusnames.ObItem[code.coNlocalsplus-code.coNfreevars+i]), _Py_ID.__class__) {
+			return asCell(c)
 		}
-		if cls := asCell(c).obRef; !cls.IsNULL() && PyType_Check(cls) && PyType_IsSubtype(tp, asType(cls)) {
-			return _super_lookup_descr(ts, asType(cls), tp, name.value())
-		}
-		break
 	}
-	return NULL
+	return nil
 }
 
 // isInstance returns 1 when the objects of the type tp are instances of the

@@ -57,7 +57,8 @@ const (
 	// MemberGetter: which of Funcs is the getter of the property Name.
 	MemberGetter = vm.AOTMemberGetter
 	// MemberSuper: which of Funcs super().Name(...) calls in the method In
-	// when the object is its first argument.
+	// when the object is its first argument (View.Super, with the results of
+	// Which). All of a site are for one method.
 	MemberSuper = vm.AOTMemberSuper
 	// MemberIsInstance: whether isinstance(obj, class) holds for the class
 	// that the global Class is (View.Which: 1, 0, or 1<<16 - 1 for unknown).
@@ -68,8 +69,8 @@ const (
 // variable of the generated code, registered with RegisterSite.
 type Site = vm.AOTSite
 
-// View is what a Site knows of an object. Its methods Values, Load, Store
-// and Which are described above.
+// View is what a Site knows of an object. Its methods Values, Load, Store,
+// Which and Super are described above.
 type View = vm.AOTView
 
 // RegisterSite registers s, in an init function. A site has at most 16

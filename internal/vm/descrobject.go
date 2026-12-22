@@ -1724,6 +1724,37 @@ func property_init(ts *ThreadState, self Value, args *TupleObject, kwargs *DictO
 	return property_init_impl(ts, cast[propertyobject](self.O), fget, fset, fdel, doc)
 }
 
+// property_getter_changed makes the types that hold the property prop count as
+// changed, since the inline caches and compiled code know its getter by the
+// version of the type. It looks at all types, for a property that is
+// initialized a second time.
+//
+// orochi: CPython goes on with the old getter where LOAD_ATTR is specialized.
+func property_getter_changed(ts *ThreadState, prop Value) {
+	seen := map[*TypeObject]bool{}
+	var visit func(t *TypeObject)
+	visit = func(t *TypeObject) {
+		if seen[t] {
+			return
+		}
+		seen[t] = true
+		if d := lookup_tp_dict(ts, t); d != nil && t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE == 0 {
+			var pos int
+			var value Value
+			for PyDict_Next(valueOf(d), &pos, nil, &value) {
+				if Is(value, prop) {
+					PyType_Modified(ts, t)
+					break
+				}
+			}
+		}
+		for _, s := range subclassesOf(ts, t) {
+			visit(s)
+		}
+	}
+	visit(&PyBaseObject_Type)
+}
+
 // property_init_impl initializes the property self.
 func property_init_impl(ts *ThreadState, self *propertyobject, fget, fset, fdel, doc Value) int {
 	if Is(fget, Py_None) {
@@ -1736,6 +1767,9 @@ func property_init_impl(ts *ThreadState, self *propertyobject, fget, fset, fdel,
 		fdel = NULL
 	}
 
+	if !self.propGet.IsNULL() && !Is(self.propGet, fget) {
+		property_getter_changed(ts, valueOf(self))
+	}
 	self.propGet = fget
 	self.propSet = fset
 	self.propDel = fdel
