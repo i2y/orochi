@@ -150,20 +150,11 @@ func TestInteractive(t *testing.T) {
 		{name: "stdin None", args: qi, env: startup,
 			stdin: "import sys\nsys.stdin = None\nx = '\xc3\xa9'\nx\n"},
 
-		// What differs, for reasons outside the loop.
+		// Errors that the parser and the compiler raise.
 		{name: "invalid UTF-8 without an encoding", args: qi, env: startup,
-			stdin:   "import sys\nsys.stdin = None\nx = \"\xe9\"\n",
-			differs: "the parser (string_parser.go) takes the invalid UTF-8 of a string literal that the input has when the tokenizer is given no encoding, where CPython's decode_unicode_with_escapes raises SyntaxError; the loop then cannot make a str of the source",
-			want: pymainResult{"", ">>> register <stdin-0> 'import sys\\n' <stdin>\n" +
-				">>> register <stdin-1> 'sys.stdin = None\\n' <stdin>\n" +
-				">>> excepthook: UnicodeDecodeError ('utf-8', b'x = \"\\xe9\"\\n', 5, 6, 'invalid continuation byte')\n" +
-				">>> \n", 0}},
+			stdin: "import sys\nsys.stdin = None\nx = \"\xe9\"\n"},
 		{name: "from __future__ import braces", args: qi, env: startup,
-			stdin:   "from __future__ import braces\n",
-			differs: "the parser (_PyPegen_checked_future_import in action_helpers.go) raises the SyntaxError of an unknown future feature, with the file name of the input and no text, where CPython's compiler raises it (future.c), with the file name of the statement's code and the text that the loop sets",
-			want: pymainResult{"", ">>> excepthook: SyntaxError ('not a chance',)\n" +
-				"   'not a chance' <stdin> 1 24 None 1 30\n" +
-				">>> \n", 0}},
+			stdin: "from __future__ import braces\n"},
 	}
 	runPymainCases(t, python, progname, cases)
 }
