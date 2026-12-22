@@ -198,6 +198,8 @@ type finalizerState struct {
 	// nqueued is the length of queue and batch, which a thread that takes
 	// the GIL reads.
 	nqueued atomic.Int32
+	// added changes when something comes to queue or batch.
+	added atomic.Uint64
 
 	// The rest is guarded by the GIL.
 
@@ -205,6 +207,11 @@ type finalizerState struct {
 	// that of all that have begun.
 	active  int
 	started uint64
+
+	// walks counts the calls of runQueueWhere, for tests.
+	walks uint64
+	// waiting says that runQueueWhere left one that waits for a writer.
+	waiting bool
 
 	// droppedState is what the search for dropped objects keeps
 	// (dropped.go).
@@ -645,6 +652,7 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 	first := len(fs.queue) == 0
 	fs.queue = append(fs.queue, q)
 	fs.nqueued.Add(1)
+	fs.added.Add(1)
 	fs.mu.Unlock()
 	if first {
 		HEAD_LOCK(interp)
@@ -745,21 +753,36 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 // runQueueNative is runQueue for the objects whose finalizers run no Python
 // code (finQueued.native). The others stay queued.
 func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
-	return fs.runQueueWhere(ts, (*finQueued).native)
+	// Each finalizer that uses a file looks here, and the queue can be long.
+	added := fs.added.Load()
+	if ts.noNative == added {
+		return 0
+	}
+	n := fs.runQueueWhere(ts, (*finQueued).native)
+	if n == 0 && !fs.waiting {
+		ts.noNative = added
+	}
+	return n
 }
 
 // runQueueWhere is runQueue for the objects for which may reports true.
 func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) bool) int {
+	fs.walks++
 	var found []finQueued
+	waiting := false
 	waits := fs.waitsForWriter(ts, may)
 	fs.mu.Lock()
 	for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
 		left := (*list)[:0]
 		for _, q := range *list {
-			if may(&q) && !q.late && !waits[q.o] {
-				found = append(found, q)
-			} else {
+			switch {
+			case !may(&q):
 				left = append(left, q)
+			case q.late || waits[q.o]:
+				waiting = true
+				left = append(left, q)
+			default:
+				found = append(found, q)
 			}
 		}
 		clear((*list)[len(left):])
@@ -767,6 +790,7 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 	}
 	fs.nqueued.Add(-int32(len(found)))
 	fs.mu.Unlock()
+	fs.waiting = waiting
 	sortQueued(ts, found)
 	for i, q := range found {
 		found[i] = finQueued{}

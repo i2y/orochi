@@ -593,6 +593,9 @@ type ThreadState struct {
 	finalizers int
 	finalizing *finalizerCall
 	rawFile    int
+	// noNative is finalizerState.added when this thread last found nothing in
+	// the queue for runQueueNative.
+	noNative uint64
 	// waitedFor is the number of a finalizer of another thread, and
 	// waitsInVain how often this one has waited for it and gone on without it
 	// (finalizerState.waitForOthers).

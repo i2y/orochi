@@ -799,3 +799,20 @@ def late():
 print(any(late() < 0.3 for _ in range(5)))
 `)
 }
+
+// TestDroppedBurst drops many file objects at once: the finalizer of each looks
+// for others, and must not go through the whole queue for that.
+func TestDroppedBurst(t *testing.T) {
+	g := newGILTest(t)
+	before := g.ts.interp.fin.walks
+	if err := g.run(g.ts, `
+import gc, io
+files = [io.BufferedWriter(io.BytesIO()) for _ in range(2000)]
+del files; gc.collect()
+`); err != "" {
+		t.Fatal(err)
+	}
+	if n := g.ts.interp.fin.walks - before; n > 200 {
+		t.Errorf("%d walks through the queue for 2000 objects", n)
+	}
+}
