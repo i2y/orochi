@@ -81,11 +81,8 @@ for tp in (H.HASH, H.HASHXOF, H.HMAC):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(tp.__text_signature__))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types: their flags lack
-    # Py_TPFLAGS_HEAPTYPE (1 << 9) and have _Py_TPFLAGS_STATIC_BUILTIN
-    # (1 << 1), and their dicts lack the __module__ of CPython's heap types.
-    print(hex(tp.__flags__ & ~(1 << 9 | 1 << 1)), tp.__flags__ & (1 << 10) != 0, tp.__hash__ is object.__hash__)
-    print(sorted(k for k in tp.__dict__ if k != '__module__'))
+    print(hex(tp.__flags__ & ~(1 << 19)), tp.__flags__ & (1 << 10) != 0, tp.__hash__ is object.__hash__)
+    print(sorted(tp.__dict__))
     for name in sorted(tp.__dict__):
         if name.startswith('__'):
             continue

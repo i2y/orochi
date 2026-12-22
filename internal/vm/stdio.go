@@ -943,6 +943,7 @@ func stdio_errors_get(ts *ThreadState, op Value, closure any) Value {
 func init() {
 	stdioTextStream_Type = TypeObject{
 		TpName:      "_io.TextIOWrapper",
+		specSlots:   true,
 		TpBasicsize: int(unsafe.Sizeof(stdioTextStream{})),
 		TpRepr:      stdio_repr,
 		TpGetattro:  PyObject_GenericGetAttr,

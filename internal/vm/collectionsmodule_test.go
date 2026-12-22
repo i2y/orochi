@@ -158,10 +158,7 @@ for tp in (deque, defaultdict, it_type, rit_type, _tuplegetter):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types (see collectionsmodule.go), whose
-    # dicts lack the __module__ and the __getattribute__ (of the
-    # Py_tp_getattro slot) of CPython's heap types.
-    print(sorted(k for k in tp.__dict__ if k not in ('__doc__', '__module__', '__getattribute__')))
+    print(sorted(tp.__dict__))
 print(deque.__hash__, defaultdict.__hash__)
 for name in sorted(k for k in deque.__dict__ if not k.startswith('__') or k in ('__copy__', '__reduce__', '__sizeof__', '__reversed__', '__class_getitem__')):
     m = getattr(deque, name)

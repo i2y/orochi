@@ -596,6 +596,7 @@ func sqliteConnectionBlobopen(ts *ThreadState, selfV Value, args []Value, kwname
 func init() {
 	sqliteBlobType = TypeObject{
 		TpName:           "sqlite3.Blob",
+		specSlots:        true,
 		TpBasicsize:      48,
 		TpMethods:        sqliteBlobMethods,
 		TpWeaklistoffset: 40,

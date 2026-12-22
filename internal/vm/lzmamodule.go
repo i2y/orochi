@@ -1232,6 +1232,7 @@ var lzmaCompressorType, lzmaDecompressorType TypeObject
 func init() {
 	lzmaCompressorType = TypeObject{
 		TpName:      "_lzma.LZMACompressor",
+		specSlots:   true,
 		TpBasicsize: 184, // sizeof(LZMACompressor)
 		TpMethods:   lzmaCompressorMethods,
 		TpNew:       lzmaCompressorNew,
@@ -1241,6 +1242,7 @@ func init() {
 	}
 	lzmaDecompressorType = TypeObject{
 		TpName:      "_lzma.LZMADecompressor",
+		specSlots:   true,
 		TpBasicsize: 224,
 		TpMethods:   lzmaDecompressorMethods,
 		TpMembers:   lzmaDecompressorMembers,

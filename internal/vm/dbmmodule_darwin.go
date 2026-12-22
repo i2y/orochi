@@ -514,7 +514,7 @@ var dbm_methods = []PyMethodDef{
 	{MlName: "__exit__", MlMeth: methVarargs(dbm__exit__), MlFlags: METH_VARARGS},
 }
 
-var dbmtype_spec = asyncio_type_spec{
+var dbmtype_spec = PyType_Spec{
 	name:      "_dbm.dbm",
 	basicsize: 32, // sizeof(dbmobject)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION |
@@ -615,7 +615,7 @@ var dbmmodule_methods = []PyMethodDef{
 func _dbm_exec(ts *ThreadState, module Value) int {
 	state := &_dbm_state{}
 	PyModule_SetState(module, state)
-	state.dbm_type = asyncio_type_from_spec(ts, module, &dbmtype_spec)
+	state.dbm_type = PyType_FromModuleAndSpec(ts, module, &dbmtype_spec, nil)
 	if state.dbm_type == nil {
 		return -1
 	}

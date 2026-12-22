@@ -19,12 +19,12 @@
 //     hashes keep hashing.
 //   - The types _sha3.sha3_224, sha3_256, sha3_384, sha3_512, shake_128 and
 //     shake_256 are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.14 makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE,
-//     their __dict__ has no __module__, and every _sha3 module object of
-//     every interpreter has the same types. Their Go names are SHA3_224type,
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython 3.14 makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _sha3 module object of every
+//     interpreter has the same types. Their Go names are SHA3_224type,
 //     SHA3_256type, SHA3_384type, SHA3_512type, SHAKE128type and
 //     SHAKE256type, the names of CPython's static types before they became
 //     heap types.
@@ -999,6 +999,7 @@ func PyInit__sha3(ts *ThreadState) Value {
 func SHA3_TYPE(type_name, type_doc string, type_methods []PyMethodDef, type_getseters []PyGetSetDef) TypeObject {
 	return TypeObject{
 		TpName:      "_sha3." + type_name,
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(SHA3object)
 		TpDoc:       type_doc,
 		TpMethods:   type_methods,

@@ -14,10 +14,10 @@
 //   - The types (sqlite3.Connection, sqlite3.Cursor, sqlite3.Row,
 //     sqlite3.Blob and sqlite3.PrepareProtocol) are static types shared by
 //     all interpreters, as zlib's are (zlibmodule.go). CPython makes
-//     them heap types per module object with PyType_FromModuleAndSpec,
-//     which orochi does not have. So their __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__, and every
-//     _sqlite3 module object of every interpreter has the same types.
+//     them heap types per module object with PyType_FromModuleAndSpec. They
+//     stand for those heap types (see specSlots of TypeObject): Python code
+//     sees the __flags__ and the __module__ of heap types, but every _sqlite3
+//     module object of every interpreter has the same types.
 //     sqlite3.Statement is not in the module namespace, as in CPython.
 //   - The module state is one per interpreter, made by sqlite_get_state
 //     (see zlibmodule.go for the pattern), so a second _sqlite3 module

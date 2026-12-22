@@ -128,6 +128,8 @@ var PySSLErrorType *TypeObject
 func sslInitErrorType() {
 	t := exceptionType(PyExc_OSError, "ssl.SSLError", sslErrorDoc)
 	t.TpFlags |= Py_TPFLAGS_IMMUTABLETYPE
+	t.specSlots = true
+	t.TpInit, t.TpNew = nil, nil // inherited
 	t.TpStr = sslErrorStr
 	PySSLErrorType = t
 	registerStaticType(t)
@@ -855,10 +857,10 @@ func sslContextSessionStats(ts *ThreadState, self Value) Value {
 func init() {
 	PySSLMemoryBIOType = TypeObject{
 		TpName:      "_ssl.MemoryBIO",
+		specSlots:   true,
 		TpBasicsize: 32,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE,
 		TpNew:       memoryBIONew,
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{
 			{MlName: "read", MlMeth: methFastcall(_ssl_MemoryBIO_read), MlFlags: METH_FASTCALL, MlDoc: "read($self, size=-1, /)\n--\n\nRead up to size bytes from the memory BIO.\n\nIf size is not specified, read the entire buffer.\nIf the return value is an empty bytes instance, this means either\nEOF or that no data is available. Use the \"eof\" property to\ndistinguish between the two."},
 			{MlName: "write", MlMeth: methO(_ssl_MemoryBIO_write), MlFlags: METH_O, MlDoc: "write($self, b, /)\n--\n\nWrites the bytes b into the memory BIO.\n\nReturns the number of bytes written."},
@@ -873,10 +875,10 @@ func init() {
 
 	PySSLContextType = TypeObject{
 		TpName:      "_ssl._SSLContext",
+		specSlots:   true,
 		TpBasicsize: 120, // sizeof(PySSLContext)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 		TpNew:       sslContextNew,
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{
 			{MlName: "_wrap_socket", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_socket), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_socket($self, /, sock, server_side, server_hostname=None, *,\n             owner=None, session=None)\n--\n\n"},
 			{MlName: "_wrap_bio", MlMeth: methFastcallKw(_ssl__SSLContext__wrap_bio), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "_wrap_bio($self, /, incoming, outgoing, server_side,\n          server_hostname=None, *, owner=None, session=None)\n--\n\n"},
@@ -1040,7 +1042,7 @@ func sslmoduleExec(ts *ThreadState, module Value) int {
 	if PyModule_AddStringConstant(ts, module, "OPENSSL_VERSION", "OpenSSL 3.6.4 compatible (Go crypto/tls)") < 0 ||
 		PyModule_AddStringConstant(ts, module, "_DEFAULT_CIPHERS", "@SECLEVEL=2:ECDH+AESGCM:ECDH+CHACHA20:ECDH+AES:DHE+AES:!aNULL:!eNULL:!aDSS:!SHA1:!AESCCM") < 0 ||
 		PyModule_Add(ts, module, "OPENSSL_VERSION_INFO", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(4), MakeInt(0))) < 0 ||
-		PyModule_Add(ts, module, "_OPENSSL_API_VERSION", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(3), MakeInt(0))) < 0 {
+		PyModule_Add(ts, module, "_OPENSSL_API_VERSION", PyTuple_Pack(MakeInt(3), MakeInt(6), MakeInt(0), MakeInt(4), MakeInt(0))) < 0 {
 		return -1
 	}
 	return 0

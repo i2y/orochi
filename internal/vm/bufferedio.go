@@ -3318,7 +3318,8 @@ func bufferedLayout() *layout {
 func init() {
 	/* Do not set Py_TPFLAGS_HAVE_GC so that tp_traverse and tp_clear are inherited */
 	PyBufferedIOBase_Type = TypeObject{
-		TpName: "_io._BufferedIOBase",
+		TpName:    "_io._BufferedIOBase",
+		specSlots: true,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_IMMUTABLETYPE,
 		TpDoc:     bufferediobase_doc,
@@ -3329,6 +3330,7 @@ func init() {
 
 	PyBufferedReader_Type = TypeObject{
 		TpName:      "_io.BufferedReader",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(buffered)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -3348,6 +3350,7 @@ func init() {
 
 	PyBufferedWriter_Type = TypeObject{
 		TpName:      "_io.BufferedWriter",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(buffered)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -3366,6 +3369,7 @@ func init() {
 
 	PyBufferedRWPair_Type = TypeObject{
 		TpName:      "_io.BufferedRWPair",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(rwpair)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -3382,6 +3386,7 @@ func init() {
 
 	PyBufferedRandom_Type = TypeObject{
 		TpName:      "_io.BufferedRandom",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(buffered)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,

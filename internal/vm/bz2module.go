@@ -20,12 +20,9 @@
 //     the chunks are formal only: they are the whole remaining input
 //     every time (and keep C's loop structure).
 //   - The types (_bz2.BZ2Compressor and _bz2.BZ2Decompressor) are static
-//     types (registerStaticType), shared by all interpreters, with
-//     CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE), sizes
-//     and docstrings, as zlibmodule.go's are; see its header. Their
-//     __flags__ lack Py_TPFLAGS_HEAPTYPE and have the static-builtin
-//     bits, and their __dict__ has no __module__ where CPython's heap
-//     types have one.
+//     types (registerStaticType), shared by all interpreters, with CPython's
+//     names, slots, flags, sizes and docstrings, as zlibmodule.go's are; see
+//     its header.
 //   - The lock of a compressor or decompressor object is a zlibLock
 //     (zlibmodule.go's translation of PyThread_type_lock). ACQUIRE_LOCK
 //     and RELEASE_LOCK are like zlibmodule.go's ENTER_ZLIB and
@@ -845,6 +842,7 @@ func init() {
 	// bz2_compressor_type_slots and bz2_compressor_type_spec.
 	BZ2CompressorType = TypeObject{
 		TpName:      "_bz2.BZ2Compressor",
+		specSlots:   true,
 		TpBasicsize: 104, // sizeof(BZ2Compressor)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: BZ2Compressor_methods,
@@ -862,6 +860,7 @@ func init() {
 	// bz2_decompressor_type_slots and bz2_decompressor_type_spec.
 	BZ2DecompressorType = TypeObject{
 		TpName:      "_bz2.BZ2Decompressor",
+		specSlots:   true,
 		TpBasicsize: 152, // sizeof(BZ2Decompressor)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: BZ2Decompressor_methods,

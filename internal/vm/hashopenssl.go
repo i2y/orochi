@@ -21,13 +21,12 @@
 //     "[lib] reason" are written out where they arise.
 //   - The types _hashlib.HASH, HASHXOF and HMAC are static types, shared by
 //     all interpreters (registerStaticType), with CPython's name, slots,
-//     flags (without Py_TPFLAGS_HEAPTYPE), size and docstrings. CPython
-//     makes them heap types per module object with PyType_FromSpec, which
-//     orochi does not have yet. So their __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__, and every
-//     _hashlib module object has the same types. The exception
-//     UnsupportedDigestmodError and the _constructors table belong to the
-//     module object, as in CPython.
+//     flags, size and docstrings. CPython makes them heap types per module
+//     object with PyType_FromSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _hashlib module object has the same
+//     types. The exception UnsupportedDigestmodError and the _constructors
+//     table belong to the module object, as in CPython.
 //   - Deallocation (EVP_dealloc, _hmac_dealloc), GC traversal and clearing
 //     (hashlib_traverse, hashlib_clear, hashlib_free) disappear: Go's
 //     collector frees the objects and the hash states.
@@ -2307,6 +2306,7 @@ func init() {
 	// EVPtype_slots and EVPtype_spec.
 	EVPtype = TypeObject{
 		TpName:      "_hashlib.HASH",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(EVPobject)
 		TpRepr:      EVP_repr,
 		TpDoc:       hashtype_doc,
@@ -2319,6 +2319,7 @@ func init() {
 	// PyType_FromSpecWithBases(&EVPXOFtype_spec, EVPtype).
 	EVPXOFtype = TypeObject{
 		TpName:      "_hashlib.HASHXOF",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(EVPobject)
 		TpBase:      &EVPtype,
 		TpDoc:       hashxoftype_doc,
@@ -2330,6 +2331,7 @@ func init() {
 	// HMACtype_slots and HMACtype_spec.
 	HMACtype = TypeObject{
 		TpName:      "_hashlib.HMAC",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(HMACobject)
 		TpDoc:       hmactype_doc,
 		TpRepr:      _hmac_repr,

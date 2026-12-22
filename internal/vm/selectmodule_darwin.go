@@ -713,9 +713,21 @@ func kqueue_event_richcompare(ts *ThreadState, lhs, rhs Value, op int) Value {
 	return Py_RETURN_RICHCOMPARE(result, 0, op)
 }
 
-// kqueue_event_Type is select.kevent (C's kqueue_event_Type_spec;
-// orochi: a static type, see selectmodule.go's header).
-var kqueue_event_Type TypeObject
+// kqueue_event_Type_spec is the spec of select.kevent.
+var kqueue_event_Type_spec = PyType_Spec{
+	name:      "select.kevent",
+	basicsize: 48, // sizeof(kqueue_event_Object)
+	flags:     Py_TPFLAGS_DEFAULT,
+	slots: func(t *TypeObject) {
+		t.TpDoc = kqueue_event_doc
+		t.TpInit = kqueue_event_init
+		t.TpMembers = kqueue_event_members
+		t.TpNew = PyType_GenericNew
+		t.TpRepr = kqueue_event_repr
+		t.TpRichcompare = kqueue_event_richcompare
+	},
+	layout: layoutOf[kqueue_event_Object](0),
+}
 
 func kqueue_queue_err_closed(ts *ThreadState) Value {
 	PyErr_SetString(ts, PyExc_ValueError, "I/O operation on closed kqueue object")
@@ -1302,21 +1314,32 @@ var kqueue_queue_methods = []PyMethodDef{
 	{MlName: "control", MlMeth: methFastcall(select_kqueue_control), MlFlags: METH_FASTCALL, MlDoc: select_kqueue_control__doc__},
 }
 
-// kqueue_queue_Type is select.kqueue (C's kqueue_queue_Type_spec;
-// orochi: a static type, see selectmodule.go's header).
-var kqueue_queue_Type TypeObject
+// kqueue_queue_Type_spec is the spec of select.kqueue.
+var kqueue_queue_Type_spec = PyType_Spec{
+	name:      "select.kqueue",
+	basicsize: 24, // sizeof(kqueue_queue_Object)
+	flags:     Py_TPFLAGS_DEFAULT,
+	slots: func(t *TypeObject) {
+		t.TpDoc = select_kqueue__doc__
+		t.TpGetset = kqueue_queue_getsetlist
+		t.TpMethods = kqueue_queue_methods
+		t.TpNew = select_kqueue
+		t.TpFinalize = kqueue_queue_finalize
+	},
+	layout: layoutOf[kqueue_queue_Object](0),
+}
 
 // _select_exec_platform is the #ifdef HAVE_KQUEUE block of _select_exec.
 func _select_exec_platform(ts *ThreadState, m Value, state *_selectstate) int {
 	state.kqueue_open_list = nil
 
-	state.kqueue_event_Type = &kqueue_event_Type
-	if PyModule_AddType(ts, m, state.kqueue_event_Type) < 0 {
+	state.kqueue_event_Type = PyType_FromModuleAndSpec(ts, m, &kqueue_event_Type_spec, nil)
+	if state.kqueue_event_Type == nil || PyModule_AddType(ts, m, state.kqueue_event_Type) < 0 {
 		return -1
 	}
 
-	state.kqueue_queue_Type = &kqueue_queue_Type
-	if PyModule_AddType(ts, m, state.kqueue_queue_Type) < 0 {
+	state.kqueue_queue_Type = PyType_FromModuleAndSpec(ts, m, &kqueue_queue_Type_spec, nil)
+	if state.kqueue_queue_Type == nil || PyModule_AddType(ts, m, state.kqueue_queue_Type) < 0 {
 		return -1
 	}
 
@@ -1380,34 +1403,6 @@ var select_kqueue_constants = []select_constant{
 }
 
 func init() {
-	// kqueue_event_Type_slots and kqueue_event_Type_spec.
-	kqueue_event_Type = TypeObject{
-		TpName:        "select.kevent",
-		TpBasicsize:   48, // sizeof(kqueue_event_Object)
-		TpFlags:       Py_TPFLAGS_DEFAULT,
-		TpDoc:         kqueue_event_doc,
-		TpInit:        kqueue_event_init,
-		TpMembers:     kqueue_event_members,
-		TpNew:         PyType_GenericNew,
-		TpRepr:        kqueue_event_repr,
-		TpRichcompare: kqueue_event_richcompare,
-		layout:        layoutOf[kqueue_event_Object](0),
-	}
-	registerStaticType(&kqueue_event_Type)
-
-	// kqueue_queue_Type_slots and kqueue_queue_Type_spec.
-	kqueue_queue_Type = TypeObject{
-		TpName:      "select.kqueue",
-		TpBasicsize: 24, // sizeof(kqueue_queue_Object)
-		TpFlags:     Py_TPFLAGS_DEFAULT,
-		TpDoc:       select_kqueue__doc__,
-		TpGetset:    kqueue_queue_getsetlist,
-		TpMethods:   kqueue_queue_methods,
-		TpNew:       select_kqueue,
-		TpFinalize:  kqueue_queue_finalize,
-		layout:      layoutOf[kqueue_queue_Object](0),
-	}
-	registerStaticType(&kqueue_queue_Type)
 	registerFinalizerKind(kqueue_queue_finalize, finOther)
 }
 

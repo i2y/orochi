@@ -15,15 +15,10 @@
 //     references. Nodes are reused per interpreter.
 //   - The debug offsets of the free-threaded build and the stop-the-world
 //     pauses are left out. The GIL serializes the task lists.
-//   - PyType_FromMetaclass has no general translation yet;
-//     asyncio_type_from_spec translates the steps that the four type specs
-//     of this module take, as typevarobject_type_from_spec does for
-//     typing's types.
 
 package vm
 
 import (
-	"strings"
 	"unsafe"
 	"weak"
 )
@@ -327,96 +322,6 @@ func asyncioTaskNodeRelease(ts *ThreadState, node *asyncioTaskNode) {
 	node.prev = nil
 	node.next = ts.interp.asyncioTaskNodeFree
 	ts.interp.asyncioTaskNodeFree = node
-}
-
-/* ----- heap types from this module's specs */
-
-// asyncio_type_spec describes one type spec of _asyncio.
-type asyncio_type_spec struct {
-	name      string
-	basicsize int
-	flags     uint64
-	slots     func(t *TypeObject)
-	layout    *layout
-	base      *TypeObject
-	// weaklistoffset is the offset of the __weaklistoffset__ member of
-	// spec's members, or 0.
-	weaklistoffset int
-}
-
-// asyncio_type_from_spec returns the heap type of spec, as
-// PyType_FromMetaclass(NULL, module, spec, base) does. orochi: the steps
-// that these four specs, and that of _zoneinfo, take; see
-// typevarobject_type_from_spec.
-func asyncio_type_from_spec(ts *ThreadState, module Value, spec *asyncio_type_spec) *TypeObject {
-	s := spec.name
-	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-		s = spec.name[i+1:]
-	}
-	htName := asStr(PyUnicode_FromString(s))
-
-	baseValue := typeValue(&PyBaseObject_Type)
-	if spec.base != nil {
-		baseValue = typeValue(spec.base)
-	}
-	bases := asTuple(PyTuple_Pack(baseValue))
-
-	metaclass := _PyType_CalculateMetaclass(ts, &PyType_Type, bases)
-	if metaclass == nil {
-		return nil
-	}
-	base := find_best_base(ts, bases)
-	if base == nil {
-		return nil
-	}
-
-	basicsize := spec.basicsize
-	if basicsize == 0 {
-		basicsize = base.TpBasicsize
-	}
-
-	resValue := PyType_GenericAlloc(ts, metaclass, 0)
-	if resValue.IsNULL() {
-		return nil
-	}
-	typ := asType(resValue)
-	typ.TpFlags = spec.flags | Py_TPFLAGS_HEAPTYPE
-	typ.HtModule = module
-	typ.TpBase = base
-	typ.TpBases = bases
-	typ.HtQualname = htName
-	typ.HtName = htName
-	typ.TpName = spec.name
-	typ.TpBasicsize = basicsize
-	typ.TpItemsize = 0
-	spec.slots(typ)
-	if spec.name == "_asyncio.Future" {
-		typ.TpVectorcall = asyncioFutureVectorcall
-	} else if spec.name == "_asyncio.Task" {
-		typ.TpVectorcall = asyncioTaskVectorcall
-	}
-	typ.layout = spec.layout
-	typ.TpWeaklistoffset = spec.weaklistoffset
-	typ.TpDictoffset = 0
-
-	if PyType_Ready(ts, typ) < 0 {
-		return nil
-	}
-
-	dict := lookup_tp_dict(ts, typ)
-	if typ.TpDoc != "" {
-		doc := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
-		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), doc) < 0 {
-			return nil
-		}
-	}
-	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-		modname := PyUnicode_FromString(spec.name[:i])
-		if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), modname) != 0 {
-			return nil
-		}
-	}
-	return typ
 }
 
 /* ----- helpers of Future and Task */
@@ -2803,7 +2708,7 @@ var taskTypeGetset = []PyGetSetDef{
 	{Name: "_fut_waiter", Get: _asyncio_Task__fut_waiter_get},
 }
 
-var futureTypeSpec = asyncio_type_spec{
+var futureTypeSpec = PyType_Spec{
 	name:      "_asyncio.Future",
 	basicsize: 112, // sizeof(FutureObj)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -2818,13 +2723,14 @@ var futureTypeSpec = asyncio_type_spec{
 		t.TpInit = _asyncio_Future___init__
 		t.TpNew = PyType_GenericNew
 		t.TpFinalize = FutureObj_finalize
+		t.TpVectorcall = asyncioFutureVectorcall
 		t.AmAwait = future_new_iter
 	},
 	layout: layoutOfWeak(unsafe.Offsetof(FutureObj{}.dict),
 		func(o *FutureObj) **weakrefList { return &o.weakreflist }),
 }
 
-var taskTypeSpec = asyncio_type_spec{
+var taskTypeSpec = PyType_Spec{
 	name:      "_asyncio.Task",
 	basicsize: 168, // sizeof(TaskObj)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE |
@@ -2839,13 +2745,14 @@ var taskTypeSpec = asyncio_type_spec{
 		t.TpInit = _asyncio_Task___init__
 		t.TpNew = PyType_GenericNew
 		t.TpFinalize = TaskObj_finalize
+		t.TpVectorcall = asyncioTaskVectorcall
 		t.AmAwait = future_new_iter
 	},
 	layout: layoutOfWeak(unsafe.Offsetof(TaskObj{}.dict),
 		func(o *TaskObj) **weakrefList { return &o.weakreflist }),
 }
 
-var futureIterTypeSpec = asyncio_type_spec{
+var futureIterTypeSpec = PyType_Spec{
 	name:      "_asyncio.FutureIter",
 	basicsize: 24, // sizeof(futureiterobject)
 	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
@@ -2859,7 +2766,7 @@ var futureIterTypeSpec = asyncio_type_spec{
 	layout: layoutOf[futureiterobject](0),
 }
 
-var taskStepMethWrapperTypeSpec = asyncio_type_spec{
+var taskStepMethWrapperTypeSpec = PyType_Spec{
 	name:      "_asyncio.TaskStepMethWrapper",
 	basicsize: 32, // sizeof(TaskStepMethWrapper)
 	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
@@ -3551,21 +3458,19 @@ func asyncioModuleExec(ts *ThreadState, mod Value) int {
 	PyModule_SetState(mod, state)
 	asyncioInitIDs(ts, state)
 
-	state.TaskStepMethWrapperType = asyncio_type_from_spec(ts, mod, &taskStepMethWrapperTypeSpec)
+	state.TaskStepMethWrapperType = PyType_FromModuleAndSpec(ts, mod, &taskStepMethWrapperTypeSpec, nil)
 	if state.TaskStepMethWrapperType == nil {
 		return -1
 	}
-	state.FutureIterType = asyncio_type_from_spec(ts, mod, &futureIterTypeSpec)
+	state.FutureIterType = PyType_FromModuleAndSpec(ts, mod, &futureIterTypeSpec, nil)
 	if state.FutureIterType == nil {
 		return -1
 	}
-	state.FutureType = asyncio_type_from_spec(ts, mod, &futureTypeSpec)
+	state.FutureType = PyType_FromModuleAndSpec(ts, mod, &futureTypeSpec, nil)
 	if state.FutureType == nil {
 		return -1
 	}
-	taskSpec := taskTypeSpec
-	taskSpec.base = state.FutureType
-	state.TaskType = asyncio_type_from_spec(ts, mod, &taskSpec)
+	state.TaskType = PyType_FromModuleAndSpec(ts, mod, &taskTypeSpec, state.FutureType)
 	if state.TaskType == nil {
 		return -1
 	}

@@ -1897,7 +1897,7 @@ var channelid_getsets = []PyGetSetDef{
 
 const channelid_doc = "A channel ID identifies a channel and may be used as an int."
 
-var channelid_typespec = asyncio_type_spec{
+var channelid_typespec = PyType_Spec{
 	name:      _interpchannels_MODULE_NAME_STR + ".ChannelID",
 	basicsize: 40, // sizeof(channelid)
 	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
@@ -1917,7 +1917,7 @@ var channelid_typespec = asyncio_type_spec{
 }
 
 func add_channelid_type(ts *ThreadState, mod Value) *TypeObject {
-	cls := asyncio_type_from_spec(ts, mod, &channelid_typespec)
+	cls := PyType_FromModuleAndSpec(ts, mod, &channelid_typespec, nil)
 	if cls == nil {
 		return nil
 	}

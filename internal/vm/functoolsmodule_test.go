@@ -147,10 +147,7 @@ for tp in (partial, _PlaceholderType, _lru_cache_wrapper, KeyWrapper):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types (see functoolsmodule.go), whose
-    # dicts lack the __module__ of CPython's heap types and the slot
-    # wrappers of their Py_tp_getattro and Py_tp_setattro slots.
-    print(sorted(k for k in tp.__dict__ if k not in ('__doc__', '__module__', '__getattribute__', '__setattr__', '__delattr__')))
+    print(sorted(tp.__dict__))
 describe(_functools, ['reduce', 'cmp_to_key'])
 describe(partial, ['__reduce__', '__setstate__', '__class_getitem__', '__get__', '__call__', '__repr__', '__new__'])
 describe(_PlaceholderType, ['__reduce__', '__repr__', '__new__'])

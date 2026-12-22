@@ -1491,7 +1491,7 @@ func _PySys_GetSizeOf(ts *ThreadState, o Value) int {
 	}
 
 	presize := 0
-	if !Py_IS_TYPE(o, &PyType_Type) || PyType_HasFeature(asType(o), Py_TPFLAGS_HEAPTYPE) {
+	if !Py_IS_TYPE(o, &PyType_Type) || _PyType_IsHeapType(asType(o)) {
 		/* Add the size of the pre-header if "o" is not a static type */
 		// orochi: _PyType_PreHeaderSize of Include/internal/pycore_object.h:
 		// sizeof(PyGC_Head) for a type with GC, and two pointers for one

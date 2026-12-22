@@ -858,13 +858,8 @@ func TestUnicodedataErrors(t *testing.T) {
 
 // unicodedataModuleProgram prints the module's names, constants and
 // documentation, and the unicodedata.UCD type and its instance ucd_3_2_0.
-// orochi: it leaves out what differs because unicodedata.UCD is a static
-// type and the module a built-in one (see the top of
-// unicodedatamodule.go): of the flags, Py_TPFLAGS_HEAPTYPE (1 << 9),
-// _Py_TPFLAGS_STATIC_BUILTIN (1 << 1) and Py_TPFLAGS_VALID_VERSION_TAG
-// (1 << 19); of the type's __dict__, __module__ and __getattribute__ (the
-// slot wrapper that add_operators does not give a static type for a slot
-// that object has); and the module's __file__.
+// It leaves out Py_TPFLAGS_VALID_VERSION_TAG (1 << 19) of the flags and, as
+// orochi's module is a built-in one, the module's __file__.
 const unicodedataModuleProgram = `
 import unicodedata
 
@@ -896,11 +891,11 @@ for name in ('decimal', 'digit', 'numeric', 'category', 'bidirectional',
     show(name + ' unbound', lambda: ascii(getattr(UCD, name)(ucd, 'a') if name not in ('lookup', 'is_normalized', 'normalize') else None))
 show('repr UCD', lambda: repr(UCD))
 show('UCD name', lambda: (UCD.__name__, UCD.__qualname__, UCD.__module__))
-show('UCD flags', lambda: hex(UCD.__flags__ & ~((1 << 9) | (1 << 1) | (1 << 19))))
+show('UCD flags', lambda: hex(UCD.__flags__ & ~(1 << 19)))
 show('UCD sizes', lambda: (UCD.__basicsize__, UCD.__itemsize__, UCD.__dictoffset__, UCD.__weakrefoffset__))
 show('UCD bases', lambda: (UCD.__bases__, UCD.__mro__))
 show('UCD doc', lambda: UCD.__doc__)
-show('UCD dict', lambda: sorted(n for n in UCD.__dict__ if n not in ('__module__', '__getattribute__')))
+show('UCD dict', lambda: sorted(UCD.__dict__))
 show('UCD()', lambda: UCD())
 show('UCD.__new__', lambda: UCD.__new__(UCD))
 show('object.__new__', lambda: object.__new__(UCD))

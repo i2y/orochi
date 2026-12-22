@@ -228,6 +228,27 @@ This section follows Ekuma's approach where Go and Python allow it.
   line: a function returns the zero Value (or -1) and the exception is stored in the
   thread state that every runtime function takes as its first argument.
 
+### The types of the C modules
+
+CPython makes most types of its extension modules from specs (`PyType_FromModuleAndSpec`): heap
+types, one per module object. orochi has two forms of them.
+
+- A type whose spec has `Py_TPFLAGS_IMMUTABLETYPE` is a static `TypeObject` with `specSlots` set.
+  The interpreters share it, as they share `int`, and no module state leads from a type to its
+  module. Python code sees the heap type that it stands for (`_PyType_IsHeapType`): `__flags__`
+  has `Py_TPFLAGS_HEAPTYPE` and not `_Py_TPFLAGS_STATIC_BUILTIN`, the dict has `__module__` and a
+  slot wrapper for each slot that the spec sets, `__annotations__` and `__annotate__` work, and
+  `sys.getsizeof`, `sys.getrefcount` and `gc.is_tracked` answer as for a heap type. So the fields of
+  such a `TypeObject` are the slots of the C spec and no more: a slot that the spec does not set
+  must not be set here either, or its wrapper appears in the dict.
+- A type whose attributes Python code can set (`ast.AST`, `_json.make_scanner`, `select.kqueue`,
+  `_csv.Error`, `_abc._abc_data`), or that has a managed dict (`_asyncio.Future`, `typing.TypeVar`), is
+  made with `PyType_FromModuleAndSpec` (`typefromspec.go`), one per interpreter.
+
+`TestSurface` (`internal/vm/surface_test.go`) compares every name, docstring, signature, flag, size
+and constant of the C modules and their types with CPython's. The differences that stay are listed
+there in groups, each with its reason.
+
 ### Type version tags and inline caches
 
 - Types carry version tags, invalidated when the type or a class in its MRO is modified, which

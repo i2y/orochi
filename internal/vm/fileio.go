@@ -1466,6 +1466,7 @@ var PyFileIO_Type TypeObject
 func init() {
 	PyFileIO_Type = TypeObject{
 		TpName:      "_io.FileIO",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(fileio)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,

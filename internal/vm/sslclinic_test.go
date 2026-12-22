@@ -31,9 +31,7 @@ package vm
 //   - get_ciphers and set_ciphers (the cipher tables of the library),
 //     get_default_verify_paths, set_default_verify_paths, load_verify_locations,
 //     get_ca_certs and cert_store_stats (the trust store) are not called.
-//   - __file__, __loader__, __spec__ of the module (_ssl is built in), and
-//     "__module__" in the __dict__ of the types (CPython's heap types keep it
-//     there, orochi's static types take it from the name).
+//   - __file__, __loader__, __spec__ of the module (_ssl is built in).
 //   - the default options of a context, SSLSession.time and random bytes: only
 //     their types are printed.
 //   - the tls-unique channel binding of a TLS 1.3 connection (crypto/tls has
@@ -235,12 +233,8 @@ for name in sorted(dir(_ssl)):
 
 for tname, t in types.items():
     out('== type', tname, repr(t.__doc__), t.__module__, t.__qualname__, flags(t), t.__text_signature__)
-    # '__module__' is not in the __dict__ of the static types of orochi (CPython makes
-    # these types from specs, so they keep it there); t.__module__ is compared above.
-    out('  names', sorted(k for k in vars(t) if k != '__module__'))
+    out('  names', sorted(vars(t)))
     for k in sorted(vars(t)):
-        if k == '__module__':
-            continue
         d = vars(t)[k]
         out(' ', k, type(d).__name__, repr(getattr(d, '__doc__', None)) if k != '__doc__' else repr(d),
             getattr(d, '__text_signature__', None))

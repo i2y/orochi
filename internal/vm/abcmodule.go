@@ -3,20 +3,12 @@
 // machinery (abc.py uses it when it can import it, else _py_abc).
 //
 // orochi: how this differs from CPython:
-//   - The type _abc_data is a static type, shared by all interpreters
-//     (registerStaticType), with CPython's name, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), size and docstring. CPython makes it a
-//     heap type per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So its __flags__ lack Py_TPFLAGS_HEAPTYPE
-//     and have the flags that PyType_Ready gives static types (among them
-//     Py_TPFLAGS_IMMUTABLETYPE, so its attributes cannot be set), __module__
-//     is not in its __dict__, and every _abc module object of every
-//     interpreter has the same type.
+//   - The type _abc_data is one per interpreter, a heap type made with
+//     PyType_FromModuleAndSpec as in CPython (Python code can set its
+//     attributes), where CPython makes one per module object.
 //   - The module state (_abcmodule_state) is one per interpreter, made when
-//     it is first needed (by _abcmodule_exec, or by abc_data_new, whose
-//     static type cannot lead to the module that C's
-//     _PyType_GetModuleState finds), and every _abc module object of the
-//     interpreter holds it. So a second _abc module object of an
+//     it is first needed (by _abcmodule_exec), and every _abc module object
+//     of the interpreter holds it. So a second _abc module object of an
 //     interpreter (after del sys.modules['_abc']) shares the
 //     abc_invalidation_counter of the first, where CPython gives it its own
 //     state, starting at 0, with a new _abc_data type. _abcmodule_exec does
@@ -61,9 +53,8 @@ var abcStates struct {
 }
 
 // _abc_get_state returns the state of the _abc module of the interpreter
-// of ts, making it the first time with the _abc_data type (made by
-// _abcmodule_exec in C) and the counter at 0. orochi: see the file's
-// comment.
+// of ts, making it the first time with the counter at 0. orochi: see the
+// file's comment.
 func _abc_get_state(ts *ThreadState) *_abcmodule_state {
 	interp := ts.interp
 	key := weak.Make(interp)
@@ -72,7 +63,7 @@ func _abc_get_state(ts *ThreadState) *_abcmodule_state {
 	if state := abcStates.m[key]; state != nil {
 		return state
 	}
-	state := &_abcmodule_state{_abc_data_type: &_abc_data_type}
+	state := &_abcmodule_state{}
 	if abcStates.m == nil {
 		abcStates.m = make(map[weak.Pointer[Interpreter]]*_abcmodule_state)
 	}
@@ -124,10 +115,6 @@ func set_cache_version(impl *_abc_data, version uint64) {
 	impl._abc_negative_cache_version = version
 }
 
-// _abc_data_type is _abc._abc_data (orochi: a static type, see the file's
-// comment).
-var _abc_data_type TypeObject
-
 // abc_data_new is _abc_data.__new__: new state of an ABC, whose negative
 // cache version is the current invalidation counter.
 func abc_data_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *DictObject) Value {
@@ -151,6 +138,19 @@ func abc_data_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *D
 }
 
 const abc_data_doc = "Internal state held by ABC machinery."
+
+// _abc_data_type_spec is the spec of _abc._abc_data
+// (_abc_data_type_spec_slots and _abc_data_type_spec).
+var _abc_data_type_spec = PyType_Spec{
+	name:      "_abc._abc_data",
+	basicsize: 48, // sizeof(_abc_data)
+	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+	slots: func(t *TypeObject) {
+		t.TpDoc = abc_data_doc
+		t.TpNew = abc_data_new
+	},
+	layout: layoutOf[_abc_data](0),
+}
 
 // _get_impl returns self._abc_impl, which must be an _abc_data, or nil
 // with an exception set.
@@ -982,14 +982,20 @@ var _abcmodule_methods = []PyMethodDef{
 // _abcmodule_exec fills in the _abc module.
 func _abcmodule_exec(ts *ThreadState, module Value) int {
 	// orochi: the state is the interpreter's, which _abc_get_state makes
-	// the first time with the counter at 0 (C sets it to 0 here) and the
-	// static _abc_data type (C makes it here with
-	// PyType_FromModuleAndSpec); see the file's comment.
+	// the first time with the counter at 0 (C sets it to 0 here); see the
+	// file's comment.
 	state := _abc_get_state(ts)
 	if state == nil {
 		return -1
 	}
 	PyModule_SetState(module, state)
+
+	if state._abc_data_type == nil {
+		state._abc_data_type = PyType_FromModuleAndSpec(ts, module, &_abc_data_type_spec, nil)
+		if state._abc_data_type == nil {
+			return -1
+		}
+	}
 
 	return 0
 }
@@ -1008,17 +1014,5 @@ func PyInit__abc(ts *ThreadState) Value {
 }
 
 func init() {
-	// _abc_data_type_spec_slots and _abc_data_type_spec.
-	_abc_data_type = TypeObject{
-		TpName:      "_abc._abc_data",
-		TpBasicsize: 48, // sizeof(_abc_data)
-		TpDoc:       abc_data_doc,
-		TpNew:       abc_data_new,
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		layout:      layoutOf[_abc_data](0),
-	}
-
-	registerStaticType(&_abc_data_type)
-
 	PyImport_AppendInittab("_abc", PyInit__abc)
 }

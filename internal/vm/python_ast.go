@@ -9,16 +9,10 @@
 // of Python/compile.c, which compile() runs on trees.
 //
 // orochi: how this differs from CPython:
-//   - ast.AST is a static type (AST_Type), shared by the interpreters and
-//     immutable once ready: CPython makes it per interpreter with
-//     PyType_FromSpec, which orochi does not have. So its __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE and have Py_TPFLAGS_IMMUTABLETYPE (setting an
-//     attribute of ast.AST raises TypeError), its __module__ is not in its
-//     __dict__, and its _fields, __match_args__ and _attributes go into its
-//     dict once per process, when the static types are ready
-//     (ast_init_type_dict), before any interpreter copies the dict. The
-//     node classes are heap types that each interpreter makes by calling
-//     type, as in CPython.
+//   - ast.AST is a heap type per interpreter, made with
+//     PyType_FromModuleAndSpec without a module, as CPython's is with
+//     PyType_FromSpec (AST_type_spec), and so are the node classes, which
+//     each interpreter makes by calling type.
 //   - ast_dealloc, ast_traverse and ast_clear are Go's collector's.
 //   - The tree is internal/ast's, not arena-allocated C structs (see
 //     tools/asdlgen/asdl_vm.py). Its identifiers and strings are Go strings
@@ -715,31 +709,26 @@ func ast_repr(ts *ThreadState, self Value) Value {
 	return ast_repr_max_depth(ts, self, 3)
 }
 
-// AST_Type is ast.AST: the type that CPython makes from AST_type_spec, with
-// the slots of AST_type_slots (Py_tp_dealloc, Py_tp_traverse, Py_tp_clear,
-// Py_tp_alloc and Py_tp_free are the defaults here).
-// orochi: a static type (see the top of the file).
-var AST_Type TypeObject
+// AST_type_spec is the spec of ast.AST.
+var AST_type_spec PyType_Spec
 
 func init() {
-	AST_Type = TypeObject{
-		TpName:      "ast.AST",
-		TpBasicsize: 24, // sizeof(AST_object)
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
-		TpRepr:      ast_repr,
-		TpGetattro:  PyObject_GenericGetAttr,
-		TpSetattro:  PyObject_GenericSetAttr,
-		TpMethods:   ast_type_methods,
-		TpGetset:    ast_type_getsets,
-		// ast_type_members: {"__dictoffset__", Py_T_PYSSIZET,
-		// offsetof(AST_object, dict), Py_READONLY}
-		TpDictoffset: 16,
-		TpInit:       ast_type_init,
-		TpNew:        PyType_GenericNew,
-		layout:       layoutOf[AST_object](unsafe.Offsetof(AST_object{}.dict)),
+	AST_type_spec = PyType_Spec{
+		name:      "ast.AST",
+		basicsize: 24, // sizeof(AST_object)
+		flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
+		slots: func(t *TypeObject) {
+			t.TpRepr = ast_repr
+			t.TpGetattro = PyObject_GenericGetAttr
+			t.TpSetattro = PyObject_GenericSetAttr
+			t.TpMethods = ast_type_methods
+			t.TpGetset = ast_type_getsets
+			t.TpInit = ast_type_init
+			t.TpNew = PyType_GenericNew
+		},
+		dictoffset: 16,
+		layout:     layoutOf[AST_object](unsafe.Offsetof(AST_object{}.dict)),
 	}
-	registerStaticType(&AST_Type)
-	registerStaticTypeInit(ast_init_type_dict)
 }
 
 // make_type returns a new node class named type, a subclass of base with
@@ -1061,24 +1050,14 @@ func astOptionalString(v Value) *string {
 	return &s
 }
 
-// ast_init_type_dict gives ast.AST its _fields, __match_args__ and
-// _attributes, all (), which add_ast_fields sets in C (see the top of the
-// file).
-func ast_init_type_dict(ts *ThreadState) int {
-	empty_tuple := PyTuple_New(0).value()
-	dict := _PyType_GetDict(ts, &AST_Type).value()
-	for _, name := range []string{"_fields", "__match_args__", "_attributes"} {
-		if PyDict_SetItem(ts, dict, PyUnicode_InternFromString(ts, name).value(), empty_tuple) < 0 {
-			return -1
-		}
-	}
-	return 0
-}
-
-// add_ast_fields gives ast.AST its _fields, __match_args__ and
-// _attributes. orochi: ast_init_type_dict has done it once for all
-// interpreters.
+// add_ast_fields gives ast.AST its _fields, __match_args__ and _attributes.
 func add_ast_fields(ts *ThreadState, state *ast_state) int {
+	empty_tuple := PyTuple_New(0).value()
+	if PyObject_SetAttrString(ts, state.AST_type, "_fields", empty_tuple) < 0 ||
+		PyObject_SetAttrString(ts, state.AST_type, "__match_args__", empty_tuple) < 0 ||
+		PyObject_SetAttrString(ts, state.AST_type, "_attributes", empty_tuple) < 0 {
+		return -1
+	}
 	return 0
 }
 

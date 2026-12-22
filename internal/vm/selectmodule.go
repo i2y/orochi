@@ -29,13 +29,11 @@
 //     kevent_intr, which watch the run's interrupt fd too and fail with
 //     EINTR when a signal tripped and no descriptor is ready. The code of
 //     CPython then handles EINTR.
-//   - The types (select.poll, select.epoll, select.kqueue, select.kevent)
-//     are static types, shared by all interpreters (registerStaticType), as
-//     posix's are (posixmodule.go). CPython makes them heap types per
-//     module object with PyType_FromModuleAndSpec, which orochi does not
-//     have. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is not
-//     in their __dict__, and all four are immutable, where CPython's kqueue
-//     and kevent (without Py_TPFLAGS_IMMUTABLETYPE) take new attributes.
+//   - The types select.kqueue and select.kevent are heap types per module
+//     object (PyType_FromModuleAndSpec), as in CPython. select.poll and
+//     select.epoll, which are immutable in CPython too, are static types
+//     shared by all interpreters (registerStaticType) that stand for its heap
+//     types (see specSlots of TypeObject), as posix's are (posixmodule.go).
 //   - The module state (_selectstate) is one per interpreter, made by the
 //     first _select_exec of the interpreter, not one per module object:
 //     get_select_state and _selectstate_by_type return it. It also holds
@@ -1028,6 +1026,7 @@ func init() {
 	// only frees memory.
 	poll_Type = TypeObject{
 		TpName:      "select.poll",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(pollObject)
 		TpMethods:   poll_methods,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,

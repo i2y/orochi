@@ -200,10 +200,7 @@ func ioPyStr(s string) string {
 
 // TestIOModule compares the module: its names, DEFAULT_BUFFER_SIZE,
 // UnsupportedOperation and BlockingIOError, the types' names, bases,
-// sizes, flags and docstrings. orochi: the flags leave out
-// Py_TPFLAGS_HEAPTYPE (1 << 9), which CPython's types have and orochi's
-// static types lack, and _Py_TPFLAGS_STATIC_BUILTIN (1 << 1), which
-// orochi's have (see iomodule.go's header).
+// sizes, flags (without Py_TPFLAGS_VALID_VERSION_TAG) and docstrings.
 func TestIOModule(t *testing.T) {
 	ioCheckProgram(t, `
 print(sorted(n for n in dir(_io) if n not in ('__loader__', '__spec__')))
@@ -219,13 +216,12 @@ for name in ['_IOBase', '_RawIOBase', '_BufferedIOBase', '_TextIOBase', 'FileIO'
              'IncrementalNewlineDecoder']:
     tp = getattr(_io, name)
     print(name, tp.__module__, tp.__qualname__, [b.__name__ for b in tp.__mro__],
-          tp.__flags__ & ~((1 << 9) | (1 << 1)), tp.__basicsize__, tp.__dictoffset__, tp.__weakrefoffset__)
+          tp.__flags__ & ~(1 << 19), tp.__basicsize__, tp.__dictoffset__, tp.__weakrefoffset__)
 for name in ['_IOBase', '_RawIOBase', 'FileIO', 'BytesIO']:
     tp = getattr(_io, name)
     print(name, repr(tp.__doc__))
     for k in sorted(tp.__dict__):
-        if k not in ('__module__', '__new__'):
-            print('   ', k, repr(getattr(tp.__dict__[k], '__doc__', None)))
+        print('   ', k, repr(getattr(tp.__dict__[k], '__doc__', None)))
 show('BytesIOBuffer()', lambda: _io._BytesIOBuffer())
 show('open.__doc__', lambda: _io.open.__doc__[:40])
 print(_io.open.__text_signature__, _io.open_code.__text_signature__, _io.text_encoding.__text_signature__)

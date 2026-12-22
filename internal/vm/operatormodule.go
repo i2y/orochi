@@ -6,15 +6,11 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE
-//     (and have the flags that PyType_Ready gives static types), their
-//     __dict__ has neither __module__ nor the __getattribute__ wrapper of
-//     their Py_tp_getattro slot (add_operators skips the slots of a static
-//     built-in type that equal its base's, as PyObject_GenericGetAttr
-//     equals object's), and every _operator module object of every
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _operator module object of every
 //     interpreter has the same types. The Go names of the types are those of
 //     the fields of the module state that hold them (itemgetter_type,
 //     attrgetter_type, methodcaller_type).

@@ -409,6 +409,30 @@ func PyType_GetFlags(t *TypeObject) uint64 {
 	return t.TpFlags
 }
 
+// _PyType_IsHeapType reports whether type is a heap type in CPython: one
+// that has Py_TPFLAGS_HEAPTYPE, or a static type that stands for a heap
+// type of a spec (specSlots).
+//
+// orochi: CPython makes the types of most extension modules from specs, once
+// per module object. orochi makes them once per process, as static types that
+// the interpreters share, and what Python code sees of them is what it sees
+// of the heap types: __flags__, __module__ in the dict, __annotations__,
+// __sizeof__(). The internal checks of Py_TPFLAGS_HEAPTYPE are about the
+// fields that only a type made at run time has.
+func _PyType_IsHeapType(t *TypeObject) bool {
+	return t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 || t.specSlots
+}
+
+// type_get_flags is type.__flags__.
+func type_get_flags(ts *ThreadState, tp Value) Value {
+	t := asType(tp)
+	flags := t.TpFlags
+	if t.specSlots {
+		flags = flags&^_Py_TPFLAGS_STATIC_BUILTIN | Py_TPFLAGS_HEAPTYPE
+	}
+	return MakeInt(int64(flags))
+}
+
 // PyType_GetModuleName returns type.__module__.
 func PyType_GetModuleName(ts *ThreadState, t *TypeObject) Value {
 	return type_module(ts, t)
@@ -1044,7 +1068,7 @@ func type_set_doc(ts *ThreadState, tp, value Value, closure any) int {
 // type_get_annotate is type.__annotate__.
 func type_get_annotate(ts *ThreadState, tp Value, closure any) Value {
 	type_ := asType(tp)
-	if type_.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+	if !_PyType_IsHeapType(type_) {
 		PyErr_Format(ts, PyExc_AttributeError, "type object '%s' has no attribute '__annotate__'", type_.TpName)
 		return NULL
 	}
@@ -1109,7 +1133,7 @@ func type_set_annotate(ts *ThreadState, tp, value Value, closure any) int {
 // type_get_annotations is type.__annotations__.
 func type_get_annotations(ts *ThreadState, tp Value, closure any) Value {
 	type_ := asType(tp)
-	if type_.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+	if !_PyType_IsHeapType(type_) {
 		PyErr_Format(ts, PyExc_AttributeError, "type object '%s' has no attribute '__annotations__'", type_.TpName)
 		return NULL
 	}
@@ -1152,7 +1176,10 @@ func type_get_annotations(ts *ThreadState, tp Value, closure any) Value {
 		if !annotations.IsNULL() {
 			if PyDict_SetItem(ts, dict, _Py_ID.__annotations_cache__.value(), annotations) != 0 {
 				annotations = NULL
-			} else {
+			} else if type_.staticIndex == 0 {
+				// orochi: the version tag of a static type that
+				// stands for a heap type is the interpreters', and
+				// no lookup goes to the key set here.
 				PyType_Modified(ts, type_)
 			}
 		}
@@ -3153,7 +3180,7 @@ func type___dir__(ts *ThreadState, self Value) Value {
 func type___sizeof__(ts *ThreadState, self Value) Value {
 	t := asType(self)
 	size := 0
-	if t.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+	if _PyType_IsHeapType(t) {
 		size = 944 // sizeof(PyHeapTypeObject)
 		// orochi: ht_cached_keys has no counterpart: orochi's instance
 		// attribute dicts do not share their keys through the type, so
@@ -3377,7 +3404,7 @@ func same_slots_added(a, b *TypeObject) bool {
 		size += 8
 	}
 	// Check slots compliance
-	if a.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || b.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+	if !_PyType_IsHeapType(a) || !_PyType_IsHeapType(b) {
 		return false
 	}
 	slotsA, slotsB := a.HtSlots, b.HtSlots
@@ -3643,7 +3670,7 @@ func init() {
 		TpMembers: []PyMemberDef{
 			{Name: "__basicsize__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpBasicsize)) }, ReadOnly: true},
 			{Name: "__itemsize__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpItemsize)) }, ReadOnly: true},
-			{Name: "__flags__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpFlags)) }, ReadOnly: true},
+			{Name: "__flags__", Get: type_get_flags, ReadOnly: true},
 			// Note that this value is misleading for static builtin
 			// types, since the memory at this offset will always be NULL.
 			{Name: "__weakrefoffset__", Get: func(ts *ThreadState, o Value) Value { return MakeInt(int64(asType(o).TpWeaklistoffset)) }, ReadOnly: true},

@@ -265,12 +265,12 @@ func sslSocketSessionGet(ts *ThreadState, obj Value, closure any) Value {
 func sslInitObjectTypes() {
 	PySSLCertificateType = TypeObject{
 		TpName:        "_ssl.Certificate",
+		specSlots:     true,
 		TpBasicsize:   32, // sizeof(PySSLCertificate)
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
 		TpRepr:        certificateRepr,
 		TpHash:        certificateHash,
 		TpRichcompare: certificateRichcompare,
-		TpGetattro:    PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{
 			{MlName: "public_bytes", MlMeth: methFastcallKw(_ssl_Certificate_public_bytes), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: "public_bytes($self, /, format=Encoding.PEM)\n--\n\n"},
 			{MlName: "get_info", MlMeth: methNoargs(certificateGetInfo), MlFlags: METH_NOARGS, MlDoc: "get_info($self, /)\n--\n\n"},
@@ -279,9 +279,9 @@ func sslInitObjectTypes() {
 	}
 	PySSLSessionType = TypeObject{
 		TpName:        "_ssl.SSLSession",
+		specSlots:     true,
 		TpBasicsize:   32, // sizeof(PySSLSession)
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-		TpGetattro:    PyObject_GenericGetAttr,
 		TpHash:        PyObject_HashNotImplemented,
 		TpRichcompare: sessionRichcompare,
 		TpGetset: []PyGetSetDef{
@@ -295,9 +295,9 @@ func sslInitObjectTypes() {
 	}
 	PySSLSocketType = TypeObject{
 		TpName:      "_ssl._SSLSocket",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(PySSLSocket)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods: []PyMethodDef{
 			{MlName: "do_handshake", MlMeth: methNoargs(sslSocketDoHandshake), MlFlags: METH_NOARGS, MlDoc: "do_handshake($self, /)\n--\n\n"},
 			{MlName: "write", MlMeth: methO(_ssl__SSLSocket_write), MlFlags: METH_O, MlDoc: "write($self, b, /)\n--\n\nWrites the bytes-like object b into the SSL object.\n\nReturns the number of bytes written."},

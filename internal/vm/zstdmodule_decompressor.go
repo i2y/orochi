@@ -564,6 +564,7 @@ var zstdDecompressorType TypeObject
 func init() {
 	zstdDecompressorType = TypeObject{
 		TpName:      "compression.zstd.ZstdDecompressor",
+		specSlots:   true,
 		TpBasicsize: 80, // sizeof(ZstdDecompressor)
 		TpMethods:   zstdDecompressor_methods,
 		TpMembers:   zstdDecompressor_members,

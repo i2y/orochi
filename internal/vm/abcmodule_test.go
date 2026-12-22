@@ -127,10 +127,10 @@ describe(_abc, [n for n in dir(_abc) if not n.startswith('__')])
 data = type(ABC._abc_impl)
 print(data, data.__name__, data.__qualname__, data.__module__, data.__mro__, repr(data.__doc__))
 print(data.__basicsize__, data.__itemsize__, data.__weakrefoffset__, data.__dictoffset__)
-# orochi: _abc_data is a static type (see abcmodule.go), whose dict lacks
-# the __module__ of CPython's heap types, and which is immutable where
-# CPython's is not, so that setting its attributes is not compared.
-print(sorted(k for k in data.__dict__ if k not in ('__doc__', '__module__')))
+print(sorted(data.__dict__), hex(data.__flags__ & ~(1 << 19)))
+data.x = 1
+print(data.x, ABC._abc_impl.x)
+del data.x
 print(type(data()).__name__, type(data(1, k=2)).__name__)
 show('subclass _abc_data', lambda: type('X', (data,), {}))
 show('ABC._abc_impl.x = 1', lambda: setattr(ABC._abc_impl, 'x', 1))

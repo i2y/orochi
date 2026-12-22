@@ -45,7 +45,7 @@ while todo:
         todo.extend(type.__subclasses__(t))
     except TypeError:
         pass
-    if not t.__flags__ & (1 << 9):
+    if t.__flags__ & (1 << 8): # Py_TPFLAGS_IMMUTABLETYPE: the static types
         static.append(t)
 for t in static:
     hash(t.__mro__)

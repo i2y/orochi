@@ -39,18 +39,16 @@
 //     allocates with new and make, which do not fail as C's allocation
 //     does with Z_MEM_ERROR; the branches of Z_MEM_ERROR stay.
 //   - The types (zlib.Compress, zlib.Decompress and zlib._ZlibDecompressor)
-//     are static types (registerStaticType), shared by all interpreters,
-//     with CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE),
-//     sizes and docstrings. CPython makes them heap types per module
-//     object with PyType_FromModuleAndSpec, which orochi does not have
-//     yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE and have
-//     _Py_TPFLAGS_STATIC_BUILTIN and Py_TPFLAGS_IMMUTABLETYPE, which
-//     PyType_Ready gives every static type (CPython's are immutable too
-//     since 3.15), their __dict__ has no __module__, and every zlib module
-//     object of every interpreter has the same types. The Go names of Compress and
-//     Decompress are those of the static types that CPython had before
-//     they became heap types (Comptype, Decomptype); _ZlibDecompressor's
-//     is the one its clinic class names (ZlibDecompressorType).
+//     are static types (registerStaticType), shared by all interpreters, with
+//     CPython's names, slots, flags, sizes and docstrings. CPython makes them
+//     heap types per module object with PyType_FromModuleAndSpec. They stand
+//     for those heap types (see specSlots of TypeObject): Python code sees
+//     the __flags__ and the __module__ of heap types, but every zlib module
+//     object of every interpreter has the same types. The Go names of
+//     Compress and Decompress are those of the static types that CPython had
+//     before they became heap types (Comptype, Decomptype);
+//     _ZlibDecompressor's is the one its clinic class names
+//     (ZlibDecompressorType).
 //   - The module state (zlibstate: the types and zlib.error) is one per
 //     interpreter, made when it is first needed (zlib_get_state, by
 //     zlib_exec, which makes zlib.error in C, or by a method, whose static
@@ -3446,6 +3444,7 @@ func init() {
 	// Comptype_slots and Comptype_spec.
 	Comptype = TypeObject{
 		TpName:      "zlib.Compress",
+		specSlots:   true,
 		TpBasicsize: 168, // sizeof(compobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: comp_methods,
@@ -3458,6 +3457,7 @@ func init() {
 	// Decomptype_slots and Decomptype_spec.
 	Decomptype = TypeObject{
 		TpName:      "zlib.Decompress",
+		specSlots:   true,
 		TpBasicsize: 168, // sizeof(compobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMethods: Decomp_methods,
@@ -3472,6 +3472,7 @@ func init() {
 	// ZlibDecompressor_type_slots and ZlibDecompressor_type_spec.
 	ZlibDecompressorType = TypeObject{
 		TpName:      "zlib._ZlibDecompressor",
+		specSlots:   true,
 		TpBasicsize: 184, // sizeof(ZlibDecompressor)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpMembers: ZlibDecompressor_members,

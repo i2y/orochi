@@ -475,14 +475,8 @@ print(PyCF_ONLY_AST, PyCF_TYPE_COMMENTS, PyCF_ALLOW_TOP_LEVEL_AWAIT, PyCF_OPTIMI
 print(AST.__name__, AST.__qualname__, AST.__module__, AST.__doc__, AST.__base__)
 print(AST._fields, AST._attributes, AST.__match_args__)
 print(AST.__dictoffset__, AST.__basicsize__, AST.__weakrefoffset__)
-# orochi: ast.AST is a static type (see python_ast.go): its flags lack
-# Py_TPFLAGS_HEAPTYPE and have Py_TPFLAGS_IMMUTABLETYPE and
-# _Py_TPFLAGS_STATIC_BUILTIN, its __module__ is not in its __dict__, and
-# neither are the wrappers of the slots it inherits from object
-# (add_operators leaves them out for a static type).
-static = {'__module__', '__getattribute__', '__setattr__', '__delattr__'}
-print(sorted(k for k in AST.__dict__ if k not in static))
-print(AST.__flags__ & ~(1 << 12 | 1 << 9 | 1 << 8 | 1 << 1))
+print(sorted(AST.__dict__))
+print(AST.__flags__ & ~(1 << 12))
 print(AST.__replace__.__doc__)
 print(AST.__reduce__.__doc__, AST.__init__.__doc__)
 for name in names:

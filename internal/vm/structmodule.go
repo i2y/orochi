@@ -6,19 +6,17 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE,
-//     their __dict__ has neither __module__ nor the wrappers of their
-//     Py_tp_getattro and Py_tp_setattro slots (add_operators skips the slots
-//     of a static built-in type that equal its base's), and every _struct
-//     module object of every interpreter has the same types. The Go names of
-//     the types are those that CPython gave its static types before they
-//     became heap types (PyStructType, unpackiter_type). The member
-//     __weaklistoffset__ of Struct (s_members), which PyType_FromMetaclass
-//     takes as tp_weaklistoffset, is the TpWeaklistoffset of the static type
-//     (C's offset; the layout has Go's).
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _struct module object of every
+//     interpreter has the same types. The Go names of the types are those
+//     that CPython gave its static types before they became heap types
+//     (PyStructType, unpackiter_type). The member __weaklistoffset__ of
+//     Struct (s_members), which PyType_FromMetaclass takes as
+//     tp_weaklistoffset, is the TpWeaklistoffset of the static type (C's
+//     offset; the layout has Go's).
 //   - The module state (_structmodulestate: the format cache, the types and
 //     struct.error) is one per interpreter, made when it is first needed
 //     (_struct_get_state, by _structmodule_exec, which makes the cache and
@@ -3471,6 +3469,7 @@ func init() {
 	// unpackiter_type_slots and unpackiter_type_spec.
 	unpackiter_type = TypeObject{
 		TpName:      "_struct.unpack_iterator",
+		specSlots:   true,
 		TpBasicsize: 112, // sizeof(unpackiterobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpGetattro: PyObject_GenericGetAttr,

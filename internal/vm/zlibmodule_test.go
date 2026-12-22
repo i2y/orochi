@@ -181,9 +181,7 @@ for tp in (type(c), type(d), zlib._ZlibDecompressor):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types (see zlibmodule.go), whose dicts
-    # lack the __module__ of CPython's heap types.
-    print(sorted(k for k in tp.__dict__ if k != '__module__'))
+    print(sorted(tp.__dict__))
     for name in sorted(tp.__dict__):
         if name in ('__module__', '__doc__', '__new__'):
             continue

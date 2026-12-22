@@ -2367,6 +2367,7 @@ func init() {
 	// sock_slots and sock_spec.
 	sock_type = TypeObject{
 		TpName:      "_socket.socket",
+		specSlots:   true,
 		TpBasicsize: socket_sizeof_PySocketSockObject,
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpRepr:     sock_repr,

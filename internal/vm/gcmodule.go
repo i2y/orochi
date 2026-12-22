@@ -747,7 +747,7 @@ func _PyObject_IS_GC(obj Value) bool {
 	// subclasses inherit), is the check of the types: those of the
 	// collector are the heap types.
 	return _PyType_IS_GC(typ) &&
-		(!PyType_Check(obj) || asType(obj).TpFlags&Py_TPFLAGS_HEAPTYPE != 0)
+		(!PyType_Check(obj) || _PyType_IsHeapType(asType(obj)))
 }
 
 // _PyObject_GC_IS_TRACKED reports whether the collector tracks obj, an

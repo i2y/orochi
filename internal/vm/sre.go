@@ -9,12 +9,12 @@
 // orochi: how this differs from CPython:
 //   - The types of the module (re.Pattern, re.Match, _sre.SRE_Scanner and
 //     _sre.SRE_Template) are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython 3.15 makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE,
-//     __module__ is not in their __dict__, and every _sre module object of
-//     every interpreter has the same types. The member __weaklistoffset__ of
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython 3.15 makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _sre module object of every
+//     interpreter has the same types. The member __weaklistoffset__ of
 //     re.Pattern, which PyType_FromMetaclass takes as tp_weaklistoffset and
 //     removes from the type's dict, is that field of the static type (C's
 //     offset; the layout has Go's).
@@ -4345,6 +4345,7 @@ func init() {
 	// pattern_slots and pattern_spec.
 	Pattern_Type = TypeObject{
 		TpName:           "re.Pattern",
+		specSlots:        true,
 		TpBasicsize:      96,              // sizeof(PatternObject)
 		TpItemsize:       SIZEOF_SRE_CODE, // sizeof(SRE_CODE)
 		TpRepr:           pattern_repr,
@@ -4363,6 +4364,7 @@ func init() {
 	// match_slots and match_spec.
 	Match_Type = TypeObject{
 		TpName:      "re.Match",
+		specSlots:   true,
 		TpBasicsize: 88, // sizeof(MatchObject)
 		TpItemsize:  8,  // sizeof(Py_ssize_t)
 		TpRepr:      match_repr,
@@ -4385,6 +4387,7 @@ func init() {
 	// scanner_slots and scanner_spec.
 	Scanner_Type = TypeObject{
 		TpName:      "_sre.SRE_Scanner",
+		specSlots:   true,
 		TpBasicsize: 264, // sizeof(ScannerObject)
 		TpMethods:   scanner_methods,
 		TpMembers:   scanner_members,
@@ -4396,6 +4399,7 @@ func init() {
 	// template_slots and template_spec.
 	Template_Type = TypeObject{
 		TpName:      "_sre.SRE_Template",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(TemplateObject)
 		TpItemsize:  16, // sizeof(((TemplateObject *)0)->items[0])
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE |

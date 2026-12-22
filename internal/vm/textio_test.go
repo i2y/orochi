@@ -473,7 +473,7 @@ for name in ['detach', 'read', 'readline', 'write']:
     show(name, lambda: (m.__doc__, m.__text_signature__))
 for name in ['encoding', 'newlines', 'errors']:
     show(name + ' doc', lambda: B.__dict__[name].__doc__)
-show('names', lambda: sorted(k for k in B.__dict__ if k != '__module__'))
+show('names', lambda: sorted(B.__dict__))
 show('mro', lambda: B.__mro__)
 class Sub(B):
     pass

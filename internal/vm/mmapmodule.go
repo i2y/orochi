@@ -11,9 +11,9 @@
 //     Windows-only.
 //   - mmap.mmap is a static type shared by all interpreters, as array.array
 //     is (arraymodule.go). CPython makes it a heap type per module
-//     object with PyType_FromModuleAndSpec, which orochi does not have. So
-//     its __flags__ lack Py_TPFLAGS_HEAPTYPE and __module__ is not in its
-//     __dict__.
+//     object with PyType_FromModuleAndSpec. It stands for that heap type (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of a heap type.
 //   - mmap_object_dealloc has no counterpart in the type (Go's collector
 //     frees the object). A Go cleanup (runtime.AddCleanup) closes the
 //     duplicated fd and unmaps the mapping of an object that is collected
@@ -1517,6 +1517,7 @@ func PyInit_mmap(ts *ThreadState) Value {
 func init() {
 	mmap_object_type = TypeObject{
 		TpName:      "mmap.mmap",
+		specSlots:   true,
 		TpBasicsize: 80, // sizeof(mmap_object)
 		TpRepr:      mmap__repr__method,
 		TpGetattro:  PyObject_GenericGetAttr,
@@ -1527,9 +1528,6 @@ func init() {
 		TpWeaklistoffset: 64, // offsetof(mmap_object, weakreflist)
 		TpGetset:         mmap_object_getset,
 		TpNew:            new_mmap_object,
-		// The spec sets Py_tp_getattro, so the heap type has the wrapper
-		// __getattribute__ in its dict.
-		specSlots: true,
 
 		/* as sequence */
 		PySequenceMethods: PySequenceMethods{

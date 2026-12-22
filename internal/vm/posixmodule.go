@@ -46,9 +46,9 @@
 //   - DirEntry and ScandirIterator are static types, shared by all
 //     interpreters (registerStaticType), as _io's types are (iomodule.go).
 //     CPython makes them heap types per module object with
-//     PyType_FromModuleAndSpec, which orochi does not have. So their
-//     __flags__ lack Py_TPFLAGS_HEAPTYPE and __module__ is not in their
-//     __dict__.
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types.
 //   - The module state (_posixstate) is one per interpreter, made by the
 //     first posixmodule_exec of the interpreter, not one per module
 //     object: get_posix_state returns it, also where C reaches the module
@@ -7386,9 +7386,9 @@ func init() {
 	// DirEntryType_slots and DirEntryType_spec.
 	DirEntry_Type = TypeObject{
 		TpName:      MODNAME + ".DirEntry",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(DirEntry)
 		TpRepr:      DirEntry_repr,
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpMethods:   DirEntry_methods,
 		TpMembers:   DirEntry_members,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,
@@ -7399,8 +7399,8 @@ func init() {
 	// ScandirIteratorType_slots and ScandirIteratorType_spec.
 	ScandirIterator_Type = TypeObject{
 		TpName:      MODNAME + ".ScandirIterator",
+		specSlots:   true,
 		TpBasicsize: 128, // sizeof(ScandirIterator)
-		TpGetattro:  PyObject_GenericGetAttr,
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  ScandirIterator_iternext,
 		TpMethods:   ScandirIterator_methods,

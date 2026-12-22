@@ -9,11 +9,6 @@
 //
 // orochi: how this differs from CPython:
 //   - The types are static types (see iomodule.go's header).
-//     IncrementalNewlineDecoder names object_new as its tp_new, as
-//     iobase.go's _IOBase does: CPython's heap type inherits object's, but
-//     a static type whose base is object would get
-//     Py_TPFLAGS_DISALLOW_INSTANTIATION (type_ready_set_new). So its
-//     __dict__ has a __new__, where CPython's has none.
 //   - incrementalnewlinedecoder_traverse/_clear/_dealloc and
 //     textiowrapper_traverse/_clear/_dealloc are left out: there is no
 //     reference counting or deallocation. textiowrapper_dealloc set
@@ -3862,7 +3857,8 @@ var (
 func init() {
 	/* Do not set Py_TPFLAGS_HAVE_GC so that tp_traverse and tp_clear are inherited */
 	PyTextIOBase_Type = TypeObject{
-		TpName: "_io._TextIOBase",
+		TpName:    "_io._TextIOBase",
+		specSlots: true,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_IMMUTABLETYPE,
 		TpDoc:     textiobase_doc,
@@ -3888,6 +3884,7 @@ func init() {
 
 	PyTextIOWrapper_Type = TypeObject{
 		TpName:      "_io.TextIOWrapper",
+		specSlots:   true,
 		TpBasicsize: 200, // sizeof(textio)
 		TpRepr:      textiowrapper_repr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |

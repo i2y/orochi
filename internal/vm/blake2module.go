@@ -24,16 +24,16 @@
 //     two fields.
 //   - The types _blake2.blake2b and _blake2.blake2s are static types, shared
 //     by all interpreters (registerStaticType), with CPython's names, slots,
-//     flags (without Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython
-//     3.14 makes them heap types per module object with
-//     PyType_FromModuleAndSpec, which orochi does not have yet. So their
-//     __flags__ lack Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__,
-//     and every _blake2 module object of every interpreter has the same
-//     types; SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE and MAX_DIGEST_SIZE,
-//     which blake2_exec adds to their dicts in C, are added once, to the
-//     dicts that the interpreters copy (blake2_init_type_dicts). Their
-//     Go names are PyBlake2_BLAKE2bType and PyBlake2_BLAKE2sType, the names
-//     of CPython's static types before they became heap types.
+//     flags, sizes and docstrings. CPython 3.14 makes them heap types per
+//     module object with PyType_FromModuleAndSpec. They stand for those heap
+//     types (see specSlots of TypeObject): Python code sees the __flags__ and
+//     the __module__ of heap types, but every _blake2 module object of every
+//     interpreter has the same types; SALT_SIZE, PERSON_SIZE, MAX_KEY_SIZE
+//     and MAX_DIGEST_SIZE, which blake2_exec adds to their dicts in C, are
+//     added once, to the dicts that the interpreters copy
+//     (blake2_init_type_dicts). Their Go names are PyBlake2_BLAKE2bType and
+//     PyBlake2_BLAKE2sType, the names of CPython's static types before they
+//     became heap types.
 //   - The module state (Blake2State) holds those static types and the CPU
 //     flags. Each module object has one (PyModule_SetState in blake2_exec,
 //     where C allocates m_size bytes with the module).
@@ -1298,6 +1298,7 @@ func init() {
 	// blake2b_type_spec, with blake2b_type_slots.
 	PyBlake2_BLAKE2bType = TypeObject{
 		TpName:      "_blake2.blake2b",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(Blake2Object)
 		TpDoc:       py_blake2b_new__doc__,
 		TpMethods:   py_blake2b_methods,
@@ -1311,6 +1312,7 @@ func init() {
 	// blake2s_type_spec, with blake2s_type_slots.
 	PyBlake2_BLAKE2sType = TypeObject{
 		TpName:      "_blake2.blake2s",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(Blake2Object)
 		TpDoc:       py_blake2s_new__doc__,
 		TpMethods:   py_blake2b_methods,

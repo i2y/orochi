@@ -6,22 +6,20 @@
 // calls (at the end of the file).
 //
 // orochi: how this differs from CPython:
-//   - CPython makes array.array and array.arrayiterator per module
-//     with PyType_FromModuleAndSpec (array_spec, arrayiter_spec), which
-//     orochi does not have yet: they are static types (Arraytype and
-//     PyArrayIter_Type, their names before CPython 3.10) with the specs'
-//     names, slots, flags (minus Py_TPFLAGS_HEAPTYPE), sizes and
-//     docstrings, as iomodule.go does. So their __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE, their dicts have no __module__ (type gives it
-//     from the name), and importing the module again gives the same types,
-//     where CPython makes new ones. The member __weaklistoffset__ of
-//     array_members, which PyType_FromSpec turns into tp_weaklistoffset,
-//     is TpWeaklistoffset; the Py_tp_alloc slot (PyType_GenericAlloc),
-//     which TypeObject does not have, is the tp_alloc that newarrayobject
-//     calls. The deallocators and traverse functions (array_dealloc,
-//     array_tp_traverse, arrayiter_dealloc, arrayiter_traverse) are
-//     dropped, and so are array_traverse, array_clear and array_free,
-//     which release the references of the module state.
+//   - CPython makes array.array and array.arrayiterator per module with
+//     PyType_FromModuleAndSpec (array_spec, arrayiter_spec), where they are
+//     static types here (Arraytype and PyArrayIter_Type, their names before
+//     CPython 3.10) with the specs' names, slots, flags, sizes and
+//     docstrings, as iomodule.go does. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types. The member __weaklistoffset__ of
+//     array_members, which PyType_FromSpec turns into tp_weaklistoffset, is
+//     TpWeaklistoffset; the Py_tp_alloc slot (PyType_GenericAlloc), which
+//     TypeObject does not have, is the tp_alloc that newarrayobject calls.
+//     The deallocators and traverse functions (array_dealloc,
+//     array_tp_traverse, arrayiter_dealloc, arrayiter_traverse) are dropped,
+//     and so are array_traverse, array_clear and array_free, which release
+//     the references of the module state.
 //   - The module state (array_state) is the interpreter's, as in
 //     zlibmodule.go: the static types are reachable without the module
 //     (object.__subclasses__()), so array_get_state makes it the first
@@ -4079,6 +4077,7 @@ func init() {
 	})
 	Arraytype = TypeObject{
 		TpName:      "array.array",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(arrayobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpRepr:        array_repr,
@@ -4127,6 +4126,7 @@ func init() {
 
 	PyArrayIter_Type = TypeObject{
 		TpName:      "array.arrayiterator",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(arrayiterobject)
 		// Py_tp_dealloc and Py_tp_traverse: see the header.
 		TpGetattro: PyObject_GenericGetAttr,

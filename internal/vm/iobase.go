@@ -1007,7 +1007,8 @@ func init() {
 
 	/* Do not set Py_TPFLAGS_HAVE_GC so that tp_traverse and tp_clear are inherited */
 	PyRawIOBase_Type = TypeObject{
-		TpName: "_io._RawIOBase",
+		TpName:    "_io._RawIOBase",
+		specSlots: true,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_IMMUTABLETYPE,
 		TpDoc:     rawiobase_doc,

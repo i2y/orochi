@@ -210,6 +210,7 @@ var zstdDictType TypeObject
 func init() {
 	zstdDictType = TypeObject{
 		TpName:      "compression.zstd.ZstdDict",
+		specSlots:   true,
 		TpBasicsize: 56, // sizeof(ZstdDict)
 		TpMembers:   zstdDict_members,
 		TpGetset:    zstdDict_getset,

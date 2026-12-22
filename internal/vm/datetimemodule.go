@@ -6,17 +6,16 @@
 //
 // orochi: how this differs from CPython:
 //   - The types are static types shared by all interpreters
-//     (registerStaticType), with the names, flags (minus
-//     Py_TPFLAGS_HEAPTYPE where C has none), docstrings and slots of the
-//     C types. IsoCalendarDate is a heap type per module in C
-//     (PyType_FromModuleAndSpec); here it is made once, by the first
-//     module exec, and kept in the package's state (datetime_st). The module
-//     state is that one state for every module object, as in
-//     randommodule.go, so CPython's current-module lookup
-//     (GET_CURRENT_STATE and the weak reference in the interpreter's dict)
-//     is a plain read of the state, and the epoch datetime and the
-//     attributes that C's module exec puts in the dicts of the types (min,
-//     max, resolution) are made once (datetime_st_init).
+//     (registerStaticType), with the names, flags, docstrings and slots of
+//     the C types. IsoCalendarDate is a heap type per module in C
+//     (PyType_FromModuleAndSpec); here it is made once, by the first module
+//     exec, and kept in the package's state (datetime_st). The module state
+//     is that one state for every module object, as in randommodule.go, so
+//     CPython's current-module lookup (GET_CURRENT_STATE and the weak
+//     reference in the interpreter's dict) is a plain read of the state, and
+//     the epoch datetime and the attributes that C's module exec puts in the
+//     dicts of the types (min, max, resolution) are made once
+//     (datetime_st_init).
 //   - The objects are Go structs whose first fields are those of the C
 //     structs (the data bytes are kept as C has them, as the pickles state
 //     is those bytes). tp_alloc's "aware" trick (a smaller struct without
@@ -7094,6 +7093,7 @@ func init() {
 
 	isocal_type = TypeObject{
 		TpName:      "datetime.IsoCalendarDate",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(PyDateTime_IsoCalendarDate)
 		TpRepr:      iso_calendar_date_repr,
 		TpDoc:       iso_calendar_date__doc__,

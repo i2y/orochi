@@ -192,9 +192,11 @@ type TypeObject struct {
 	layout *layout
 
 	// specSlots is set on a static type that stands for a heap type of
-	// PyType_FromSpec: a slot the spec sets gets its slot wrapper in the
-	// dict even when it equals the slot of the base (add_operators skips
-	// only the slots a static built-in type inherits).
+	// PyType_FromSpec (see _PyType_IsHeapType). Its __flags__ are those of
+	// a heap type, its dict holds __module__, and a slot the spec sets
+	// gets its slot wrapper in the dict even when it equals the slot of
+	// the base (add_operators skips only the slots a static built-in type
+	// inherits).
 	specSlots bool
 
 	// shapeRoot is the empty instance-attribute shape of the type's instances.

@@ -20,13 +20,13 @@
 //     hashes keep hashing.
 //   - The types _sha2.SHA224Type, SHA256Type, SHA384Type and SHA512Type are
 //     static types, shared by all interpreters (registerStaticType), with
-//     CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE), sizes and
-//     docstrings. CPython 3.14 makes them heap types per module object with
-//     PyType_FromModuleAndSpec, which orochi does not have yet. So their
-//     __flags__ lack Py_TPFLAGS_HEAPTYPE, their __dict__ has no __module__,
-//     and every _sha2 module object of every interpreter has the same types.
-//     Their Go names are SHA224type, SHA256type, SHA384type and SHA512type,
-//     the names of CPython's static types before they became heap types.
+//     CPython's names, slots, flags, sizes and docstrings. CPython 3.14 makes
+//     them heap types per module object with PyType_FromModuleAndSpec. They
+//     stand for those heap types (see specSlots of TypeObject): Python code
+//     sees the __flags__ and the __module__ of heap types, but every _sha2
+//     module object of every interpreter has the same types. Their Go names
+//     are SHA224type, SHA256type, SHA384type and SHA512type, the names of
+//     CPython's static types before they became heap types.
 //   - The module state (sha2_state) holds those static types. Each module
 //     object has one (PyModule_SetState in sha2_exec, where C allocates
 //     m_size bytes with the module). _PyType_GetModuleState(cls), which
@@ -1263,6 +1263,7 @@ func init() {
 	// sha224_type_spec, with sha256_types_slots.
 	SHA224type = TypeObject{
 		TpName:      "_sha2.SHA224Type",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(SHA256object)
 		TpMethods:   SHA256_methods,
 		TpGetset:    SHA256_getseters,
@@ -1274,6 +1275,7 @@ func init() {
 	// sha256_type_spec, with sha256_types_slots.
 	SHA256type = TypeObject{
 		TpName:      "_sha2.SHA256Type",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(SHA256object)
 		TpMethods:   SHA256_methods,
 		TpGetset:    SHA256_getseters,
@@ -1285,6 +1287,7 @@ func init() {
 	// sha384_type_spec, with sha512_type_slots.
 	SHA384type = TypeObject{
 		TpName:      "_sha2.SHA384Type",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(SHA512object)
 		TpMethods:   SHA512_methods,
 		TpGetset:    SHA512_getseters,
@@ -1296,6 +1299,7 @@ func init() {
 	// sha512_type_spec, with sha512_type_slots.
 	SHA512type = TypeObject{
 		TpName:      "_sha2.SHA512Type",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(SHA512object)
 		TpMethods:   SHA512_methods,
 		TpGetset:    SHA512_getseters,

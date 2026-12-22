@@ -6,20 +6,14 @@
 //
 // orochi: how this differs from CPython:
 //   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE
-//     (and have the flags that PyType_Ready gives static types), their
-//     __dict__ has neither __module__ nor the __getattribute__,
-//     __setattr__ and __delattr__ wrappers of the Py_tp_getattro and
-//     Py_tp_setattro slots of partial and KeyWrapper (add_operators skips
-//     the slots of a static built-in type that equal its base's, as
-//     PyObject_GenericGetAttr and PyObject_GenericSetAttr equal object's),
-//     and every _functools module object of every interpreter has the same
-//     types. The Go names of the types are those that CPython gave its
-//     static types before they became heap types (partial_type,
-//     keyobject_type, lru_list_elem_type, lru_cache_type), and
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _functools module object of every
+//     interpreter has the same types. The Go names of the types are those
+//     that CPython gave its static types before they became heap types
+//     (partial_type, keyobject_type, lru_list_elem_type, lru_cache_type), and
 //     placeholder_type for _PlaceholderType, which came later.
 //   - The members __dictoffset__ and __weaklistoffset__ of partial and
 //     _lru_cache_wrapper, which PyType_FromMetaclass takes as tp_dictoffset
@@ -1851,6 +1845,7 @@ func init() {
 	// placeholder_type_slots and placeholder_type_spec.
 	placeholder_type = TypeObject{
 		TpName:      "functools._PlaceholderType",
+		specSlots:   true,
 		TpBasicsize: 16, // sizeof(placeholderobject)
 		TpRepr:      placeholder_repr,
 		TpDoc:       placeholder_doc,
@@ -1887,6 +1882,7 @@ func init() {
 	// keyobject_type_slots and keyobject_type_spec.
 	keyobject_type = TypeObject{
 		TpName:        "functools.KeyWrapper",
+		specSlots:     true,
 		TpBasicsize:   32, // sizeof(keyobject)
 		TpCall:        keyobject_tp_call,
 		TpGetattro:    PyObject_GenericGetAttr,
@@ -1910,6 +1906,7 @@ func init() {
 	// lru_cache_type_slots and lru_cache_type_spec.
 	lru_cache_type = TypeObject{
 		TpName:           "functools._lru_cache_wrapper",
+		specSlots:        true,
 		TpBasicsize:      152, // sizeof(lru_cache_object)
 		TpCall:           lru_cache_tp_call,
 		TpDoc:            lru_cache_doc,

@@ -12,26 +12,23 @@
 // PyObject_GC_New is PyType_GenericAlloc. The types that CPython makes for
 // each interpreter with PyType_FromSpec (Generic, TypeVar, TypeVarTuple,
 // ParamSpec, ParamSpecArgs, ParamSpecKwargs and _ConstEvaluator, which
-// Interpreter.cachedObjects holds) are made by
-// typevarobject_type_from_spec, a translation of the steps of
-// PyType_FromMetaclass that their specs take; a spec's slots are a
-// function that sets them on the new type. The managed dict and the
-// managed list of weak references of TypeVar, ParamSpec and TypeVarTuple
-// (Py_TPFLAGS_MANAGED_DICT, Py_TPFLAGS_MANAGED_WEAKREF), which CPython keeps
-// before the object, are fields of their structs, and the weak references
-// of ParamSpecArgs and ParamSpecKwargs too. The docs that Argument Clinic
-// generates for the __new__ of the types (typevar_new__doc__ and the like)
-// are left out: CPython does not use them either (the types have docs of
-// their own). call_typing_func_object is unionobject.go's (unionobject.c
-// has the same function); type_check and make_union are
-// typevarobject_type_check and typevarobject_make_union here, as
-// unionobject.go has different functions of these names.
+// Interpreter.cachedObjects holds) are made by PyType_FromModuleAndSpec.
+// The managed dict and the managed list of weak references of TypeVar,
+// ParamSpec and TypeVarTuple (Py_TPFLAGS_MANAGED_DICT,
+// Py_TPFLAGS_MANAGED_WEAKREF), which CPython keeps before the object, are
+// fields of their structs, and the weak references of ParamSpecArgs and
+// ParamSpecKwargs too. The docs that Argument Clinic generates for the
+// __new__ of the types (typevar_new__doc__ and the like) are left out:
+// CPython does not use them either (the types have docs of their own).
+// call_typing_func_object is unionobject.go's (unionobject.c has the same
+// function); type_check and make_union are typevarobject_type_check and
+// typevarobject_make_union here, as unionobject.go has different functions
+// of these names.
 
 package vm
 
 import (
 	"math"
-	"strings"
 	"unsafe"
 )
 
@@ -787,10 +784,10 @@ const constevaluator_doc = "_ConstEvaluator()\n" +
 	"\n" +
 	"Internal type for implementing evaluation functions."
 
-var constevaluator_spec typevarobject_type_spec
+var constevaluator_spec PyType_Spec
 
 func init() {
-	constevaluator_spec = typevarobject_type_spec{
+	constevaluator_spec = PyType_Spec{
 		name:      "_typing._ConstEvaluator",
 		basicsize: 24, // sizeof(constevaluatorobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1338,10 +1335,10 @@ const typevar_doc = "Type variable.\n" +
 	"created type variables are invariant. See PEP 484 and PEP 695 for more\n" +
 	"details.\n"
 
-var typevar_spec typevarobject_type_spec
+var typevar_spec PyType_Spec
 
 func init() {
-	typevar_spec = typevarobject_type_spec{
+	typevar_spec = PyType_Spec{
 		name:      "typing.TypeVar",
 		basicsize: 80, // sizeof(typevarobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1441,10 +1438,10 @@ const paramspecargs_doc = "The args for a ParamSpec object.\n" +
 	"This type is meant for runtime introspection and has no special meaning\n" +
 	"to static type checkers.\n"
 
-var paramspecargs_spec typevarobject_type_spec
+var paramspecargs_spec PyType_Spec
 
 func init() {
-	paramspecargs_spec = typevarobject_type_spec{
+	paramspecargs_spec = PyType_Spec{
 		name:      "typing.ParamSpecArgs",
 		basicsize: 24, // sizeof(paramspecattrobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1508,10 +1505,10 @@ const paramspeckwargs_doc = "The kwargs for a ParamSpec object.\n" +
 	"This type is meant for runtime introspection and has no special meaning\n" +
 	"to static type checkers.\n"
 
-var paramspeckwargs_spec typevarobject_type_spec
+var paramspeckwargs_spec PyType_Spec
 
 func init() {
-	paramspeckwargs_spec = typevarobject_type_spec{
+	paramspeckwargs_spec = PyType_Spec{
 		name:      "typing.ParamSpecKwargs",
 		basicsize: 24, // sizeof(paramspecattrobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -1795,10 +1792,10 @@ const paramspec_doc = "Parameter specification variable.\n" +
 	"Note that only parameter specification variables defined in the global\n" +
 	"scope can be pickled.\n"
 
-var paramspec_spec typevarobject_type_spec
+var paramspec_spec PyType_Spec
 
 func init() {
-	paramspec_spec = typevarobject_type_spec{
+	paramspec_spec = PyType_Spec{
 		name:      "typing.ParamSpec",
 		basicsize: 56, // sizeof(paramspecobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE |
@@ -2071,10 +2068,10 @@ const typevartuple_doc = "Type variable tuple. A specialized form of type variab
 	"Note that only TypeVarTuples defined in the global scope can be\n" +
 	"pickled.\n"
 
-var typevartuple_spec typevarobject_type_spec
+var typevartuple_spec PyType_Spec
 
 func init() {
-	typevartuple_spec = typevarobject_type_spec{
+	typevartuple_spec = PyType_Spec{
 		name:      "typing.TypeVarTuple",
 		basicsize: 56, // sizeof(typevartupleobject)
 		flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_MANAGED_DICT |
@@ -2511,10 +2508,10 @@ var generic_methods = []PyMethodDef{
 		MlDoc:   "Function to initialize subclasses."},
 }
 
-var generic_spec typevarobject_type_spec
+var generic_spec PyType_Spec
 
 func init() {
-	generic_spec = typevarobject_type_spec{
+	generic_spec = PyType_Spec{
 		name:      "typing.Generic",
 		basicsize: 16, // sizeof(PyObject)
 		flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
@@ -2527,142 +2524,10 @@ func init() {
 	}
 }
 
-// typevarobject_type_spec is the PyType_Spec of a type that
-// _Py_initialize_generic makes. orochi: slots sets the slots of the spec
-// (C's PyType_Slot array, without Py_tp_dealloc, Py_tp_alloc, Py_tp_free,
-// Py_tp_traverse and Py_tp_clear) on the new type, and layout says how
-// Go lays out its instances (nil: as its base's); no spec has an itemsize.
-type typevarobject_type_spec struct {
-	name      string
-	basicsize int
-	flags     uint64
-	slots     func(t *TypeObject)
-	layout    *layout
-}
-
-// typevarobject_type_from_spec returns the heap type of spec, as
-// PyType_FromSpec(spec) does. orochi: it translates the steps of
-// PyType_FromMetaclass (Objects/typeobject.c) that the specs of this file
-// take: no metaclass, module or bases are given, no slot gives the bases
-// (so the only base is object), and no member sets a special offset
-// (__weaklistoffset__, __dictoffset__, __vectorcalloffset__).
-// check_basicsize_includes_size_and_offsets is left out: the layout, not
-// the basicsize, says how Go lays out the instances.
-func typevarobject_type_from_spec(ts *ThreadState, spec *typevarobject_type_spec) *TypeObject {
-	// Prepare the type name and qualname
-	s := spec.name
-	if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-		s = spec.name[i+1:]
-	}
-	ht_name := asStr(PyUnicode_FromString(s))
-
-	// Get a tuple of bases.
-	// orochi: get_bases_tuple(NULL, spec): (object,).
-	bases := asTuple(PyTuple_Pack(typeValue(&PyBaseObject_Type)))
-
-	// If this is an immutable type, check if all bases are also immutable,
-	// and (for now) fire a deprecation warning if not.
-	// orochi: object, the only base, is immutable.
-
-	// Calculate the metaclass
-	// orochi: type, which is a subclass of type with type's tp_new.
-	metaclass := _PyType_CalculateMetaclass(ts, &PyType_Type, bases)
-	if metaclass == nil {
-		return nil
-	}
-
-	// Calculate best base, and check that all bases are type objects
-	base := find_best_base(ts, bases)
-	if base == nil {
-		return nil
-	}
-
-	// Calculate sizes
-	basicsize := spec.basicsize
-	if basicsize == 0 {
-		// Inherit
-		basicsize = base.TpBasicsize
-	}
-	itemsize := 0
-
-	// Allocate the new type
-	//
-	// orochi: with no room for the members, which the type holds in
-	// TpMembers.
-	resValue := PyType_GenericAlloc(ts, metaclass, 0)
-	if resValue.IsNULL() {
-		return nil
-	}
-	typ := asType(resValue)
-
-	// The flags must be initialized early, before the GC traverses us
-	typ.TpFlags = spec.flags | Py_TPFLAGS_HEAPTYPE
-	typ.HtModule = NULL
-
-	// Set slots we have prepared
-	typ.TpBase = base
-	typ.TpBases = bases
-	typ.HtQualname = ht_name
-	typ.HtName = ht_name
-	typ.TpName = spec.name
-
-	// Copy the sizes
-	typ.TpBasicsize = basicsize
-	typ.TpItemsize = itemsize
-
-	// Copy all the ordinary slots
-	//
-	// orochi: the members are not copied: the PyMemberDefs of orochi's
-	// types are never written to.
-	spec.slots(typ)
-	typ.layout = spec.layout
-
-	// Set up offsets
-	typ.TpWeaklistoffset = 0
-	typ.TpDictoffset = 0
-
-	// Ready the type (which includes inheritance).
-	//
-	// After this call we should generally only touch up what's
-	// accessible to Python code, like __dict__.
-	if PyType_Ready(ts, typ) < 0 {
-		return nil
-	}
-
-	dict := lookup_tp_dict(ts, typ)
-	if typ.TpDoc != "" {
-		__doc__ := PyUnicode_FromString(_PyType_DocWithoutSignature(typ.TpName, typ.TpDoc))
-		if PyDict_SetItem(ts, dict.value(), _Py_ID.__doc__.value(), __doc__) < 0 {
-			return nil
-		}
-	}
-
-	// Set type.__module__
-	r := PyDict_Contains(ts, dict.value(), _Py_ID.__module__.value())
-	if r < 0 {
-		return nil
-	}
-	if r == 0 {
-		if i := strings.LastIndexByte(spec.name, '.'); i >= 0 {
-			modname := PyUnicode_FromString(spec.name[:i])
-			if PyDict_SetItem(ts, dict.value(), _Py_ID.__module__.value(), modname) != 0 {
-				return nil
-			}
-		} else {
-			if PyErr_WarnFormat(ts, PyExc_DeprecationWarning, 1,
-				"builtin type %.200s has no __module__ attribute", spec.name) != 0 {
-				return nil
-			}
-		}
-	}
-
-	return typ
-}
-
 // _Py_initialize_generic makes the types of interp's cachedObjects.
 func _Py_initialize_generic(ts *ThreadState, interp *Interpreter) int {
-	MAKE_TYPE := func(spec *typevarobject_type_spec, type_ **TypeObject) int {
-		t := typevarobject_type_from_spec(ts, spec)
+	MAKE_TYPE := func(spec *PyType_Spec, type_ **TypeObject) int {
+		t := PyType_FromModuleAndSpec(ts, NULL, spec, nil)
 		if t == nil {
 			return -1
 		}

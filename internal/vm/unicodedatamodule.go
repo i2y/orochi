@@ -20,28 +20,21 @@
 //     internal/pyunicode also has its own translation of unicodedata.c over
 //     runes and Go strings (unicodedata.go), for the parser, which runs
 //     before there are objects.
-//   - unicodedata.UCD is a static type (registerStaticType). CPython makes
-//     it with PyType_FromSpec, a heap type per module object, which
-//     orochi does not have yet. So its __flags__ lack Py_TPFLAGS_HEAPTYPE
-//     and have _Py_TPFLAGS_STATIC_BUILTIN, its __dict__ has neither
-//     __module__ nor __getattribute__ (add_operators gives a static type
-//     no slot wrapper for a slot that object has, here tp_getattro), and
-//     the module objects of all interpreters share one UCD type (each has
-//     its own ucd_3_2_0 and capsule). ucd_traverse (which 3.15 replaces
+//   - unicodedata.UCD is a static type (registerStaticType). CPython makes it
+//     with PyType_FromSpec, a heap type per module object. It stands for that
+//     heap type (see specSlots of TypeObject): Python code sees the __flags__
+//     and the __module__ of a heap type. ucd_traverse (which 3.15 replaces
 //     with _PyObject_VisitType) and ucd_dealloc are left out: there is no
 //     reference counting, and Go's collector frees UCD objects.
-//   - unicodedata.Segment and unicodedata.GraphemeBreakIterator are
-//     static types too, for the same reason. CPython makes them with
+//   - unicodedata.Segment and unicodedata.GraphemeBreakIterator are static
+//     types too, for the same reason. CPython makes them with
 //     PyType_FromModuleAndSpec and keeps them in the module state
-//     (unicodedatastate, m_size sizeof(unicodedatastate)) without adding
-//     them to the module's dict; orochi needs no module state for them
-//     (m_size 0), so unicodedata_traverse, unicodedata_clear and
-//     unicodedata_free have no counterpart, and GBI_iternext's
-//     PyType_GetModule is the static Segment type directly. Being static,
-//     their __flags__ and __dict__ differ as UCD's do, except that the
-//     slot wrappers of the slots their specs set (__repr__, __str__,
-//     __iter__ and __next__) are in their dicts (specSlots). Their
-//     dealloc and traverse functions are left out, as UCD's are.
+//     (unicodedatastate, m_size sizeof(unicodedatastate)) without adding them
+//     to the module's dict; orochi needs no module state for them (m_size 0),
+//     so unicodedata_traverse, unicodedata_clear and unicodedata_free have no
+//     counterpart, and GBI_iternext's PyType_GetModule is the static Segment
+//     type directly. Their dealloc and traverse functions are left out, as
+//     UCD's are.
 //   - The rearrangement of the PyMem_Resize of the canonical ordering's
 //     sortbuf and the cast of _getcode's namelen - prefixlen have no
 //     counterpart: orochi has no PyMem, and the lengths are ints already.
@@ -3045,6 +3038,7 @@ func init() {
 	// ucd_type_slots and ucd_type_spec.
 	unicodedata_UCD_Type = TypeObject{
 		TpName:      "unicodedata.UCD",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(PreviousDBVersion)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,

@@ -12,15 +12,14 @@
 //     PyThread_start_joinable_thread (CPython's bind_tstate asks the OS).
 //   - The types lock, RLock, _local, _localdummy and _ThreadHandle are static
 //     types, shared by all interpreters (registerStaticType), with CPython's
-//     names, slots, flags (without Py_TPFLAGS_HEAPTYPE), sizes and docs.
-//     CPython makes them heap types per module object with
-//     PyType_FromSpec and PyType_FromModuleAndSpec, which orochi does not
-//     have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is
-//     not in their __dict__, and every _thread module object of every
-//     interpreter has the same types. The Go names of the types are
-//     lock_type, rlock_type, local_type, local_dummy_type and
-//     ThreadHandle_Type, after the specs (C's statics lock_type_spec and so
-//     on). The weak references of lock and RLock
+//     names, slots, flags, sizes and docs. CPython makes them heap types
+//     per module object with PyType_FromSpec and PyType_FromModuleAndSpec.
+//     They stand for those heap types (see specSlots of TypeObject): Python
+//     code sees the __flags__ and the __module__ of heap types, but every
+//     _thread module object of every interpreter has the same types. The Go
+//     names of the types are lock_type, rlock_type, local_type,
+//     local_dummy_type and ThreadHandle_Type, after the specs (C's statics
+//     lock_type_spec and so on). The weak references of lock and RLock
 //     (Py_TPFLAGS_MANAGED_WEAKREF), which CPython keeps before the object,
 //     are a field of their structs; the __weaklistoffset__ members of _local
 //     and _localdummy, which PyType_FromSpec turns into tp_weaklistoffset,
@@ -2575,6 +2574,7 @@ func init() {
 	// ThreadHandle_Type_slots and ThreadHandle_Type_spec.
 	ThreadHandle_Type = TypeObject{
 		TpName:      "_thread._ThreadHandle",
+		specSlots:   true,
 		TpBasicsize: 24, // sizeof(PyThreadHandleObject)
 		TpRepr:      PyThreadHandleObject_repr,
 		TpGetset:    ThreadHandle_getsetlist,
@@ -2587,6 +2587,7 @@ func init() {
 	// lock_type_slots and lock_type_spec.
 	lock_type = TypeObject{
 		TpName:      "_thread.lock",
+		specSlots:   true,
 		TpBasicsize: 24, // sizeof(lockobject)
 		TpRepr:      lock_repr,
 		TpDoc:       lock_doc,
@@ -2600,6 +2601,7 @@ func init() {
 	// rlock_type_slots and rlock_type_spec.
 	rlock_type = TypeObject{
 		TpName:      "_thread.RLock",
+		specSlots:   true,
 		TpBasicsize: 40, // sizeof(rlockobject)
 		TpRepr:      rlock_repr,
 		TpMethods:   rlock_methods,
@@ -2624,6 +2626,7 @@ func init() {
 	// local_type_slots and local_type_spec.
 	local_type = TypeObject{
 		TpName:           "_thread._local",
+		specSlots:        true,
 		TpBasicsize:      56, // sizeof(localobject)
 		TpGetattro:       local_getattro,
 		TpSetattro:       local_setattro,

@@ -18,10 +18,10 @@
 //     streams of stdio.go.
 //   - The types of the module are static types, shared by all interpreters
 //     (registerStaticType). CPython makes them heap types per module
-//     object with PyType_FromModuleAndSpec, which orochi does not have.
-//     So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__ is not in
-//     their __dict__, and every _io module object of every interpreter
-//     has the same types.
+//     object with PyType_FromModuleAndSpec. They stand for those heap types
+//     (see specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _io module object of every
+//     interpreter has the same types.
 //   - The module state (_PyIO_State) is one per interpreter, made when it
 //     is first needed (iomodule_exec, or a method that needs it), not one
 //     per module object: get_io_state, get_io_state_by_cls and

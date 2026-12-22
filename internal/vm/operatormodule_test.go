@@ -67,10 +67,7 @@ for name in names:
         print(name, f, f.__name__, f.__qualname__, f.__module__, f.__mro__)
         print(repr(f.__doc__), repr(f.__text_signature__))
         print(f.__basicsize__, f.__itemsize__, f.__weakrefoffset__, f.__dictoffset__)
-        # orochi: the types are static types (see operatormodule.go),
-        # whose dicts lack the __module__ of CPython's heap types and the
-        # slot wrapper of their Py_tp_getattro slot.
-        print(sorted(k for k in f.__dict__ if k not in ('__doc__', '__module__', '__getattribute__')))
+        print(sorted(f.__dict__))
         describe(f, ['__reduce__', '__call__', '__repr__', '__new__'])
         d = f.__dict__['__vectorcalloffset__']
         print(type(d).__name__, repr(d.__doc__))

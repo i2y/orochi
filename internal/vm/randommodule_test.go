@@ -120,11 +120,8 @@ print([k for k in sorted(_random.__dict__) if not k.startswith('__')])
 print(R, R.__name__, R.__qualname__, R.__module__, R.__mro__, R.__base__)
 print(repr(R.__doc__), repr(R.__text_signature__))
 print(R.__basicsize__, R.__itemsize__, R.__weakrefoffset__, R.__dictoffset__)
-# orochi: the type is static (see randommodule.go), so __flags__ lacks
-# Py_TPFLAGS_HEAPTYPE and the type's __dict__ lacks __module__; compare
-# Py_TPFLAGS_BASETYPE only.
-print(bool(R.__flags__ & (1 << 10)))
-print(sorted(k for k in R.__dict__ if k != '__module__'))
+print(hex(R.__flags__ & ~(1 << 19))) # without Py_TPFLAGS_VALID_VERSION_TAG
+print(sorted(R.__dict__))
 for name in ('random', 'seed', 'getstate', 'setstate', 'getrandbits', '__init__', '__new__'):
     m = getattr(R, name)
     print(name, type(m).__name__, repr(m.__doc__), repr(m.__text_signature__))

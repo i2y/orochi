@@ -1270,6 +1270,7 @@ var PyStringIO_Type TypeObject
 func init() {
 	PyStringIO_Type = TypeObject{
 		TpName:      "_io.StringIO",
+		specSlots:   true,
 		TpBasicsize: 120, // sizeof(stringio)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,

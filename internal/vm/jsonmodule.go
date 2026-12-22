@@ -10,17 +10,9 @@
 // PyArg_ParseTupleAndKeywords.
 //
 // orochi: how this differs from CPython:
-//   - The types of the module are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
-//     heap types per module object with PyType_FromSpec, which orochi does
-//     not have yet. So their __flags__ lack Py_TPFLAGS_HEAPTYPE, __module__
-//     is not in their __dict__, and every _json module object of every
-//     interpreter has the same types. PyType_Ready makes a static type
-//     immutable (Py_TPFLAGS_IMMUTABLETYPE), so setting or deleting an
-//     attribute of _json.make_scanner or _json.make_encoder raises
-//     TypeError ("cannot set 'x' attribute of immutable type
-//     '_json.Scanner'"), which CPython's mutable heap types allow.
+//   - The types of the module are heap types per module object, made with
+//     PyType_FromModuleAndSpec from their specs, as in CPython, which makes
+//     them with PyType_FromSpec: Python code can set their attributes.
 //   - encoder_new compares the C function of a builtin function encoder
 //     (PyCFunction_GetFunction) with py_encode_basestring_ascii and
 //     py_encode_basestring to find its fast_encode. Go functions cannot be
@@ -1485,9 +1477,19 @@ bail:
 
 const scanner_doc = "JSON scanner object"
 
-// PyScannerType is _json.Scanner (C's PyScannerType_slots and
-// PyScannerType_spec; orochi: a static type, see the header and init).
-var PyScannerType TypeObject
+// PyScannerType_spec is the spec of _json.Scanner.
+var PyScannerType_spec = PyType_Spec{
+	name:      "_json.Scanner",
+	basicsize: 72, // sizeof(PyScannerObject)
+	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+	slots: func(t *TypeObject) {
+		t.TpDoc = scanner_doc
+		t.TpCall = scanner_tp_call
+		t.TpMembers = json_scanner_members
+		t.TpNew = scanner_new
+	},
+	layout: layoutOf[PyScannerObject](0),
+}
 
 // encoder_new is make_encoder(markers, default, encoder, indent,
 // key_separator, item_separator, sort_keys, skipkeys, allow_nan).
@@ -2085,9 +2087,19 @@ bail:
 
 const encoder_doc = "Encoder(markers, default, encoder, indent, key_separator, item_separator, sort_keys, skipkeys, allow_nan)"
 
-// PyEncoderType is _json.Encoder (C's PyEncoderType_slots and
-// PyEncoderType_spec; orochi: a static type, see the header and init).
-var PyEncoderType TypeObject
+// PyEncoderType_spec is the spec of _json.Encoder.
+var PyEncoderType_spec = PyType_Spec{
+	name:      "_json.Encoder",
+	basicsize: 80, // sizeof(PyEncoderObject)
+	flags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+	slots: func(t *TypeObject) {
+		t.TpDoc = encoder_doc
+		t.TpCall = encoder_tp_call
+		t.TpMembers = encoder_members
+		t.TpNew = encoder_new
+	},
+	layout: layoutOf[PyEncoderObject](0),
+}
 
 // speedups_methods are the functions of the _json module.
 var speedups_methods = []PyMethodDef{
@@ -2110,14 +2122,13 @@ const json_module_doc = "json speedups\n"
 
 // _json_exec adds the types make_scanner and make_encoder to the module.
 func _json_exec(ts *ThreadState, module Value) int {
-	// orochi: PyType_FromSpec(&PyScannerType_spec) and
-	// PyType_FromSpec(&PyEncoderType_spec) are the static types (see the
-	// header).
-	if PyModule_Add(ts, module, "make_scanner", typeValue(&PyScannerType)) < 0 {
+	PyScannerType := PyType_FromModuleAndSpec(ts, NULL, &PyScannerType_spec, nil)
+	if PyScannerType == nil || PyModule_Add(ts, module, "make_scanner", typeValue(PyScannerType)) < 0 {
 		return -1
 	}
 
-	if PyModule_Add(ts, module, "make_encoder", typeValue(&PyEncoderType)) < 0 {
+	PyEncoderType := PyType_FromModuleAndSpec(ts, NULL, &PyEncoderType_spec, nil)
+	if PyEncoderType == nil || PyModule_Add(ts, module, "make_encoder", typeValue(PyEncoderType)) < 0 {
 		return -1
 	}
 
@@ -2140,34 +2151,6 @@ func PyInit__json(ts *ThreadState) Value {
 }
 
 func init() {
-	// PyScannerType_slots and PyScannerType_spec.
-	PyScannerType = TypeObject{
-		TpName:      "_json.Scanner",
-		TpBasicsize: 72, // sizeof(PyScannerObject)
-		TpDoc:       scanner_doc,
-		// Py_tp_dealloc, Py_tp_traverse and Py_tp_clear: see the header.
-		TpCall:    scanner_tp_call,
-		TpMembers: json_scanner_members,
-		TpNew:     scanner_new,
-		TpFlags:   Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		layout:    layoutOf[PyScannerObject](0),
-	}
-
-	// PyEncoderType_slots and PyEncoderType_spec.
-	PyEncoderType = TypeObject{
-		TpName:      "_json.Encoder",
-		TpBasicsize: 80, // sizeof(PyEncoderObject)
-		TpDoc:       encoder_doc,
-		// Py_tp_dealloc, Py_tp_traverse and Py_tp_clear: see the header.
-		TpCall:    encoder_tp_call,
-		TpMembers: encoder_members,
-		TpNew:     encoder_new,
-		TpFlags:   Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		layout:    layoutOf[PyEncoderObject](0),
-	}
-
-	registerStaticType(&PyScannerType)
-	registerStaticType(&PyEncoderType)
 
 	PyImport_AppendInittab("_json", PyInit__json)
 }

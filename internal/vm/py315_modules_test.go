@@ -649,8 +649,8 @@ def show(label, f):
 z = zlib._ZlibDecompressor
 print('type', z.__name__, z.__qualname__, z.__module__, repr(z.__doc__), repr(getattr(z, '__text_signature__', '?')))
 print('new', repr(z.__new__.__doc__), repr(getattr(z.__new__, '__text_signature__', '?')))
-print('dict', sorted(k for k in z.__dict__ if k != '__module__'))
-for name in sorted(k for k in z.__dict__ if k != '__module__'):
+print('dict', sorted(z.__dict__))
+for name in sorted(z.__dict__):
     m = z.__dict__[name]
     print('member', name, type(m).__name__, repr(m.__doc__), repr(getattr(m, '__text_signature__', '?')))
 for expr in [

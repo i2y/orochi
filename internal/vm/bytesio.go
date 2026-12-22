@@ -1445,6 +1445,7 @@ var PyBytesIOBuffer_Type TypeObject
 func init() {
 	PyBytesIO_Type = TypeObject{
 		TpName:      "_io.BytesIO",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(bytesio)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
@@ -1467,6 +1468,7 @@ func init() {
 
 	PyBytesIOBuffer_Type = TypeObject{
 		TpName:      "_io._BytesIOBuffer",
+		specSlots:   true,
 		TpBasicsize: 24, // sizeof(bytesiobuf)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,

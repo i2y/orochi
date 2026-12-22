@@ -2209,12 +2209,11 @@ var zoneinfo_members = []PyMemberDef{
 	}, Flags: Py_READONLY, ReadOnly: true},
 }
 
-var zoneinfo_spec = asyncio_type_spec{
+var zoneinfo_spec = PyType_Spec{
 	name:           "zoneinfo.ZoneInfo",
 	basicsize:      sizeofPyZoneInfo_ZoneInfo,
 	flags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 	layout:         layoutOfWeak(0, func(o *PyZoneInfo_ZoneInfo) **weakrefList { return &o.weakreflist }),
-	base:           &PyDateTime_TZInfoType,
 	weaklistoffset: offsetofPyZoneInfo_ZoneInfoWeakreflist,
 	slots: func(t *TypeObject) {
 		t.TpRepr = zoneinfo_repr
@@ -2238,7 +2237,7 @@ func zoneinfomodule_exec(ts *ThreadState, m Value) int {
 
 	state := &zoneinfo_state{}
 	PyModule_SetState(m, state)
-	state.ZoneInfoType = asyncio_type_from_spec(ts, m, &zoneinfo_spec)
+	state.ZoneInfoType = PyType_FromModuleAndSpec(ts, m, &zoneinfo_spec, &PyDateTime_TZInfoType)
 	if state.ZoneInfoType == nil {
 		return -1
 	}

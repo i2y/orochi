@@ -7,15 +7,14 @@
 //
 // orochi: how this differs from CPython:
 //   - The types (Element, TreeBuilder, XMLParser and the element iterator)
-//     are static types (registerStaticType), shared by all interpreters,
-//     with CPython's names, slots, flags (without Py_TPFLAGS_HEAPTYPE),
-//     sizes and docstrings; see zlibmodule.go's header for what static
-//     types mean here. CPython makes them heap types of the module
-//     with PyType_FromModuleAndSpec. So Element_Type and the others are
-//     fixed, and Element_Check, Element_CheckExact and
-//     TreeBuilder_CheckExact take no module state, where C reaches it
-//     through get_elementtree_state_by_type and friends only to find the
-//     type.
+//     are static types (registerStaticType), shared by all interpreters, with
+//     CPython's names, slots, flags, sizes and docstrings; see
+//     zlibmodule.go's header for what static types mean here. CPython makes
+//     them heap types of the module with PyType_FromModuleAndSpec. So
+//     Element_Type and the others are fixed, and Element_Check,
+//     Element_CheckExact and TreeBuilder_CheckExact take no module state,
+//     where C reaches it through get_elementtree_state_by_type and friends
+//     only to find the type.
 //   - The module state (elementtreestate) is one per interpreter, made
 //     when it is first needed (elementtree_get_state), with ParseError and
 //     the interned strings; module_exec fills in the modules that it
@@ -4074,6 +4073,7 @@ func init() {
 		/* Using the module's name since the pure-Python implementation does not
 		   have such a type. */
 		TpName:      "_elementtree._element_iterator",
+		specSlots:   true,
 		TpBasicsize: 64, // sizeof(ElementIterObject)
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  elementiter_next,
@@ -4115,6 +4115,7 @@ func init() {
 	// treebuilder_spec and treebuilder_slots.
 	TreeBuilderType = TypeObject{
 		TpName:      "xml.etree.ElementTree.TreeBuilder",
+		specSlots:   true,
 		TpBasicsize: 168, // sizeof(TreeBuilderObject)
 		TpMethods:   treebuilder_methods,
 		TpInit:      _elementtree_TreeBuilder___init__,
@@ -4126,6 +4127,7 @@ func init() {
 	// xmlparser_spec and xmlparser_slots.
 	XMLParserType = TypeObject{
 		TpName:      "xml.etree.ElementTree.XMLParser",
+		specSlots:   true,
 		TpBasicsize: 136, // sizeof(XMLParserObject)
 		TpMethods:   xmlparser_methods,
 		TpMembers:   xmlparser_members,

@@ -4033,9 +4033,11 @@ func init_types(ts *ThreadState, arg any) int {
 	if init_identifiers(ts, state) < 0 {
 		return -1
 	}
-	// orochi: PyType_FromSpec(&AST_type_spec): ast.AST is the static
-	// type AST_Type (see python_ast.go).
-	state.AST_type = typeValue(&AST_Type)
+	AST_type := PyType_FromModuleAndSpec(ts, NULL, &AST_type_spec, nil)
+	if AST_type == nil {
+		return -1
+	}
+	state.AST_type = typeValue(AST_type)
 	state.abstract_types = PySet_New(ts, NULL)
 	if state.abstract_types.IsNULL() {
 		return -1

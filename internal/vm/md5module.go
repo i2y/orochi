@@ -11,13 +11,13 @@
 //     the module ignores (it would take more than a billion years to get
 //     there, says the comment of update); Go's hash keeps hashing.
 //   - The type _md5.md5 is a static type, shared by all interpreters
-//     (registerStaticType), with CPython's name, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), size and docstrings. CPython 3.14 makes it a heap
-//     type per module object with PyType_FromModuleAndSpec, which orochi
-//     does not have yet. So its __flags__ lack Py_TPFLAGS_HEAPTYPE, its
-//     __dict__ has no __module__, and every _md5 module object of every
-//     interpreter has the same type. Its Go name is MD5type, the name of
-//     CPython's static type before it became a heap type.
+//     (registerStaticType), with CPython's name, slots, flags, size and
+//     docstrings. CPython 3.14 makes it a heap type per module object with
+//     PyType_FromModuleAndSpec. It stands for that heap type (see specSlots
+//     of TypeObject): Python code sees the __flags__ and the __module__ of a
+//     heap type, but every _md5 module object of every interpreter has the
+//     same type. Its Go name is MD5type, the name of CPython's static type
+//     before it became a heap type.
 //   - The module state (MD5State) holds that static type. Each module object
 //     has one (PyModule_SetState in md5_exec, where C allocates m_size bytes
 //     with the module). PyType_GetModuleState(cls), which cannot find the
@@ -526,6 +526,7 @@ func init() {
 	// md5_type_slots and md5_type_spec.
 	MD5type = TypeObject{
 		TpName:      "_md5.md5",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(MD5object)
 		TpMethods:   MD5_methods,
 		TpGetset:    MD5_getseters,

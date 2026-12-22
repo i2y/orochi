@@ -4,16 +4,14 @@
 //
 // orochi: how this differs from CPython:
 //   - The type Random is a static type, shared by all interpreters
-//     (registerStaticType), with CPython's name, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), size and docstring. CPython makes it a heap
-//     type per module object with PyType_FromModuleAndSpec, which orochi
-//     does not have yet. So its __flags__ lack Py_TPFLAGS_HEAPTYPE and have
-//     the flags that PyType_Ready gives static types (among them
-//     Py_TPFLAGS_IMMUTABLETYPE, so its attributes cannot be set), __module__
-//     is not in its __dict__, and every _random module object of every
-//     interpreter has the same type. The Go name of the type is Random_Type,
-//     the name of its spec without _spec (and of CPython's static type
-//     before it became a heap type).
+//     (registerStaticType), with CPython's name, slots, flags, size and
+//     docstring. CPython makes it a heap type per module object with
+//     PyType_FromModuleAndSpec. It stands for that heap type (see specSlots
+//     of TypeObject): Python code sees the __flags__ and the __module__ of a
+//     heap type, but every _random module object of every interpreter has the
+//     same type. The Go name of the type is Random_Type, the name of its spec
+//     without _spec (and of CPython's static type before it became a heap
+//     type).
 //   - The module state (_randomstate) holds the type and int.__abs__, which
 //     are the same for every module object (int's dict, which holds
 //     __abs__, is shared by the interpreters too), so there is one state,
@@ -818,6 +816,7 @@ func init() {
 	// Random_Type_slots and Random_Type_spec.
 	Random_Type = TypeObject{
 		TpName:      "_random.Random",
+		specSlots:   true,
 		TpBasicsize: 2520, // sizeof(RandomObject)
 		TpDoc:       random_doc,
 		TpMethods:   random_methods,

@@ -461,7 +461,7 @@ for name in ['getvalue', 'tell', 'read', 'readline', 'truncate', 'seek', 'write'
     show(name, lambda: (m.__doc__, m.__text_signature__))
 for name in ['closed', 'newlines', 'line_buffering']:
     show(name, lambda: (type(S.__dict__[name]).__name__, S.__dict__[name].__doc__))
-show('names', lambda: sorted(k for k in S.__dict__ if k != '__module__'))
+show('names', lambda: sorted(S.__dict__))
 show('mro', lambda: S.__mro__)
 show('sizes', lambda: (S.__basicsize__, S.__dictoffset__, S.__weakrefoffset__))
 show('init text signature', lambda: S.__init__.__text_signature__)

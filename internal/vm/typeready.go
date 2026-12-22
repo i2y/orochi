@@ -524,7 +524,7 @@ func type_ready_set_new(ts *ThreadState, t *TypeObject) int {
 	//
 	// orochi: a static type that stands for a heap type of a spec
 	// (specSlots) inherits tp_new as that heap type does.
-	if t.TpNew == nil && base == &PyBaseObject_Type && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 && !t.specSlots {
+	if t.TpNew == nil && base == &PyBaseObject_Type && !_PyType_IsHeapType(t) {
 		t.TpFlags |= Py_TPFLAGS_DISALLOW_INSTANTIATION
 	}
 	if t.TpFlags&Py_TPFLAGS_DISALLOW_INSTANTIATION == 0 {
@@ -620,7 +620,28 @@ func PyType_Ready(ts *ThreadState, t *TypeObject) int {
 		}
 		t.TpFlags |= Py_TPFLAGS_IMMUTABLETYPE | _Py_TPFLAGS_STATIC_BUILTIN
 	}
-	return type_ready(ts, t)
+	if type_ready(ts, t) < 0 {
+		return -1
+	}
+	if t.specSlots {
+		return type_set_spec_module(ts, t)
+	}
+	return 0
+}
+
+// type_set_spec_module sets type.__module__ of a static type that stands
+// for a heap type of a spec, as type_from_slots_or_spec does for the heap
+// type once it is ready.
+func type_set_spec_module(ts *ThreadState, t *TypeObject) int {
+	dict := t.TpDict.value()
+	r := PyDict_Contains(ts, dict, _Py_ID.__module__.value())
+	if r != 0 {
+		return min(r, 0)
+	}
+	if i := strings.LastIndexByte(t.TpName, '.'); i >= 0 {
+		return PyDict_SetItem(ts, dict, _Py_ID.__module__.value(), PyUnicode_InternFromString(ts, t.TpName[:i]).value())
+	}
+	return 0
 }
 
 // tp_new_wrapper is the __new__ of types whose tp_new is Go: it checks

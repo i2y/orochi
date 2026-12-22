@@ -8,21 +8,13 @@
 // orochi: how this differs from CPython:
 //   - The types Dialect, Reader and Writer (_csv.Dialect, _csv.reader and
 //     _csv.writer) are static types, shared by all interpreters
-//     (registerStaticType), with CPython's names, slots, flags (without
-//     Py_TPFLAGS_HEAPTYPE), sizes and docstrings. CPython makes them
-//     heap types per module object with PyType_FromModuleAndSpec, which
-//     orochi does not have yet. So their __flags__ lack
-//     Py_TPFLAGS_HEAPTYPE (and have _Py_TPFLAGS_STATIC_BUILTIN), __module__
-//     is not in their __dict__, and every _csv module object of every
+//     (registerStaticType), with CPython's names, slots, flags, sizes and
+//     docstrings. CPython makes them heap types per module object with
+//     PyType_FromModuleAndSpec. They stand for those heap types (see
+//     specSlots of TypeObject): Python code sees the __flags__ and the
+//     __module__ of heap types, but every _csv module object of every
 //     interpreter has the same types. They are immutable in CPython too
 //     (Py_TPFLAGS_IMMUTABLETYPE).
-//   - _csv.Error is made by PyErr_NewException (a class that type() makes,
-//     as zlib.error is), where C makes it from error_spec with
-//     PyType_FromModuleAndSpec. It is a mutable heap type subclass of
-//     Exception named _csv.Error in both, but type() gives it a __weakref__
-//     (Py_TPFLAGS_MANAGED_WEAKREF): its instances can be weakly referenced,
-//     which CPython's cannot, and its __dict__ has the keys __module__,
-//     __weakref__ and __doc__, where CPython's has __doc__ and __module__.
 //   - The module state (_csvstate) is one per interpreter, made when it is
 //     first needed (_csv_get_state, by csv_exec, which makes it in C, or
 //     by a slot of a type, whose static type cannot lead to the module
@@ -81,6 +73,12 @@ const (
 	EOL     rune = -2 // (Py_UCS4)-2
 )
 
+// error_spec is the spec of _csv.Error.
+var error_spec = PyType_Spec{
+	name:  "_csv.Error",
+	flags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+}
+
 // _csvstate is the state of the _csv module (orochi: one per
 // interpreter, see the header).
 type _csvstate struct {
@@ -127,15 +125,15 @@ func _csv_get_state(ts *ThreadState) *_csvstate {
 	module_state.dialects = PyDict_New()
 
 	/* Add the CSV exception object to the module. */
-	// orochi: PyErr_NewException for PyType_FromModuleAndSpec(module,
-	// &error_spec, (Exception,)) (see the header).
-	module_state.error_obj = PyErr_NewException(ts, "_csv.Error", NULL, nil)
-	if module_state.error_obj.IsNULL() {
+	// orochi: with no module: the state is the interpreter's.
+	error_obj := PyType_FromModuleAndSpec(ts, NULL, &error_spec, PyExc_Exception)
+	if error_obj == nil {
 		// orochi: C's csv_exec fails the import of the module; the state
 		// is needed by slots that cannot fail for want of it, and making a
 		// class fails only when memory runs out.
 		panic("orochi: cannot make _csv.Error: " + formatExceptionForPanic(ts))
 	}
+	module_state.error_obj = typeValue(error_obj)
 
 	module_state.str_write = PyUnicode_InternFromString(ts, "write").value()
 
@@ -1609,9 +1607,6 @@ func _csv_field_size_limit_impl(ts *ThreadState, module, new_limit Value) Value 
 	return PyLong_FromSsize_t(old_limit)
 }
 
-// error_slots and error_spec: orochi: _csv.Error is PyErr_NewException's
-// (see the header and _csv_get_state).
-
 /*
  * MODULE
  */
@@ -1839,6 +1834,7 @@ func init() {
 	// Dialect_Type_slots and Dialect_Type_spec.
 	Dialect_Type = TypeObject{
 		TpName:      "_csv.Dialect",
+		specSlots:   true,
 		TpBasicsize: 48, // sizeof(DialectObj)
 		TpDoc:       Dialect_Type_doc,
 		TpMembers:   Dialect_memberlist,
@@ -1854,6 +1850,7 @@ func init() {
 	// Reader_Type_slots and Reader_Type_spec.
 	Reader_Type = TypeObject{
 		TpName:      "_csv.reader",
+		specSlots:   true,
 		TpBasicsize: 88, // sizeof(ReaderObj)
 		TpDoc:       Reader_Type_doc,
 		// Py_tp_traverse, Py_tp_clear and Py_tp_dealloc: see the header.
@@ -1869,6 +1866,7 @@ func init() {
 	// Writer_Type_slots and Writer_Type_spec.
 	Writer_Type = TypeObject{
 		TpName:      "_csv.writer",
+		specSlots:   true,
 		TpBasicsize: 72, // sizeof(WriterObj)
 		TpDoc:       Writer_Type_doc,
 		// Py_tp_traverse, Py_tp_clear and Py_tp_dealloc: see the header.

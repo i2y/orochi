@@ -526,6 +526,7 @@ func init() {
 	}
 	sqliteStatementType = TypeObject{
 		TpName:      "sqlite3.Statement",
+		specSlots:   true,
 		TpBasicsize: 32, // sizeof(pysqlite_Statement)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,
@@ -533,6 +534,7 @@ func init() {
 	}
 	sqliteRowType = TypeObject{
 		TpName:        "sqlite3.Row",
+		specSlots:     true,
 		TpBasicsize:   32,
 		TpHash:        sqliteRowHash,
 		TpMethods:     sqliteRowMethods,

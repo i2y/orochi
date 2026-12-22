@@ -191,11 +191,8 @@ for tp in (type(p), type(m), type(sc), type(tm)):
     print(tp, tp.__name__, tp.__qualname__, tp.__module__, tp.__mro__)
     print(repr(tp.__doc__), repr(getattr(tp, '__text_signature__', '?')))
     print(tp.__basicsize__, tp.__itemsize__, tp.__weakrefoffset__, tp.__dictoffset__)
-    # orochi: the types are static types (see sre.go), whose flags lack
-    # Py_TPFLAGS_HEAPTYPE and have _Py_TPFLAGS_STATIC_BUILTIN, and whose
-    # dicts lack the __module__ of CPython's heap types.
-    print(tp.__flags__ & ~(1 << 9 | 1 << 1))
-    print(sorted(k for k in tp.__dict__ if k != '__module__'))
+    print(tp.__flags__ & ~(1 << 19)) # without Py_TPFLAGS_VALID_VERSION_TAG
+    print(sorted(tp.__dict__))
     for k in sorted(tp.__dict__):
         if k in ('__module__', '__doc__'):
             continue
