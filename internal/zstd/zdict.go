@@ -223,12 +223,14 @@ func zdict_dictID(content []byte, params Params) uint32 {
 	return uint32(randomID%((1<<31)-32768)) + 32768
 }
 
+// ZDICT_HBUFFSIZE is HBUFFSIZE, a local constant in C.
+const ZDICT_HBUFFSIZE = 256 /* should prove large enough for all entropy headers */
+
 // finalizeDictionary is ZDICT_finalizeDictionary. customDictContent may be a
 // part of dictBuffer. It returns the size of the dictionary at the start of
 // dictBuffer.
 func finalizeDictionary(dictBuffer, customDictContent, samples []byte, samplesSizes []int, params Params) (int, ErrorCode) {
-	const HBUFFSIZE = 256 /* should prove large enough for all entropy headers */
-	var header [HBUFFSIZE]byte
+	var header [ZDICT_HBUFFSIZE]byte
 	compressionLevel := params.CompressionLevel
 	if compressionLevel == 0 {
 		compressionLevel = CLEVEL_DEFAULT

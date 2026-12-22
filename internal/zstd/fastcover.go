@@ -286,13 +286,15 @@ func FASTCOVER_ctx_init(samples []byte, samplesSizes []int, d uint32, splitPoint
 }
 
 // FASTCOVER_buildDictionary builds the dictionary from the prepared context.
-// It returns the index of its first byte in dict, which is filled from the
-// back.
-func FASTCOVER_buildDictionary(ctx *FASTCOVER_ctx, freqs []uint32, dict []byte,
-	parameters *zdict_cover_params, segmentFreqs []uint16) int {
-	tail := len(dict)
+// orochi: it returns the content, of at most dictBufferCapacity bytes. C fills a
+// buffer of the whole capacity from the back, of which it touches only the
+// content, but Go may have to clear the memory of a buffer.
+func FASTCOVER_buildDictionary(ctx *FASTCOVER_ctx, freqs []uint32, dictBufferCapacity int,
+	parameters *zdict_cover_params, segmentFreqs []uint16) []byte {
+	tail := dictBufferCapacity
+	var segments [][]byte
 	/* Divide the data into epochs. We will select one segment from each epoch. */
-	epochs := COVER_computeEpochs(uint32(len(dict)), uint32(ctx.nbDmers), parameters.k, 1)
+	epochs := COVER_computeEpochs(uint32(dictBufferCapacity), uint32(ctx.nbDmers), parameters.k, 1)
 	const maxZeroScoreRun = 10
 	zeroScoreRun := 0
 	/* Loop through the epochs until there are no more segments or the dictionary
@@ -326,9 +328,10 @@ func FASTCOVER_buildDictionary(ctx *FASTCOVER_ctx, freqs []uint32, dict []byte,
 		 * referenced with the smallest offsets.
 		 */
 		tail -= segmentSize
-		copy(dict[tail:tail+segmentSize], ctx.samples[segment.begin:])
+		segments = append(segments, ctx.samples[segment.begin:][:segmentSize])
 	}
-	return tail
+	slices.Reverse(segments)
+	return slices.Concat(segments...)
 }
 
 // FASTCOVER_tryParameters tries a set of parameters and updates the COVER_best
@@ -336,14 +339,12 @@ func FASTCOVER_buildDictionary(ctx *FASTCOVER_ctx, freqs []uint32, dict []byte,
 func FASTCOVER_tryParameters(ctx *FASTCOVER_ctx, best *COVER_best, dictBufferCapacity int, parameters *zdict_cover_params) {
 	/* Initialize array to keep track of frequency of dmer within activeSegment */
 	segmentFreqs := make([]uint16, 1<<ctx.f)
-	/* Allocate space for hash table, dict, and freqs */
-	dict := make([]byte, dictBufferCapacity)
 	/* Copy the frequencies because we need to modify them */
 	freqs := slices.Clone(ctx.freqs)
 	/* Build the dictionary */
-	tail := FASTCOVER_buildDictionary(ctx, freqs, dict, parameters, segmentFreqs)
+	dict := FASTCOVER_buildDictionary(ctx, freqs, dictBufferCapacity, parameters, segmentFreqs)
 	nbFinalizeSamples := ctx.nbTrainSamples * int(ctx.accelParams.finalize) / 100
-	selection := COVER_selectDict(dict[tail:], dictBufferCapacity, ctx.samples, ctx.samplesSizes,
+	selection := COVER_selectDict(dict, dictBufferCapacity, ctx.samples, ctx.samplesSizes,
 		nbFinalizeSamples, ctx.nbTrainSamples, parameters, ctx.offsets)
 	COVER_best_finish(best, parameters, selection)
 }

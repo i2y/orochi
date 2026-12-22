@@ -19,7 +19,10 @@
 
 package zstd
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // ZDICT_cover_params_t of zdict.h.
 type zdict_cover_params struct {
@@ -164,7 +167,9 @@ func COVER_dictSelectionError(err ErrorCode) COVER_dictSelection {
 func COVER_selectDict(customDictContent []byte, dictBufferCapacity int, samples []byte, samplesSizes []int,
 	nbFinalizeSamples, nbCheckSamples int, params *zdict_cover_params, offsets []int) COVER_dictSelection {
 	/* Initial dictionary size and compressed size */
-	largestDictbuffer := make([]byte, dictBufferCapacity)
+	// orochi: the buffer has no more than finalizeDictionary can fill: the
+	// header, the padding and the content.
+	largestDictbuffer := make([]byte, min(dictBufferCapacity, ZDICT_HBUFFSIZE+int(slices.Max(repStartValue[:]))+len(customDictContent)))
 	largestDict, err := finalizeDictionary(largestDictbuffer, customDictContent,
 		samples, samplesSizes[:nbFinalizeSamples], params.zParams)
 	if err != 0 {

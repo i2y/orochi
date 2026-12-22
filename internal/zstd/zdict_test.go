@@ -2,6 +2,7 @@ package zstd
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 )
 
@@ -90,5 +91,25 @@ func TestDictionaryBuilder(t *testing.T) {
 				t.Fatalf("size %d, hash %#x; want %d, %#x", size, hash, c.wantSize, c.wantHash)
 			}
 		})
+	}
+}
+
+// TestTrainFromBufferMemory checks that a capacity much larger than the samples
+// costs no memory but the caller's buffer.
+func TestTrainFromBufferMemory(t *testing.T) {
+	samples, sizes := zdictSamples(0, 300, 300)
+	dict := make([]byte, 1<<28)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	size, err := TrainFromBuffer(dict, samples, sizes)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size > 2*len(samples) {
+		t.Errorf("a dictionary of %d bytes from samples of %d bytes", size, len(samples))
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 200<<20 {
+		t.Errorf("it allocated %d MiB", got>>20)
 	}
 }
