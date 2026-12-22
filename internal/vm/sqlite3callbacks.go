@@ -724,6 +724,9 @@ func sqliteCreateFunctionImpl(ts *ThreadState, self *sqliteConnection, name stri
 	if deterministic {
 		flags |= sqlite3.SQLITE_DETERMINISTIC
 	}
+	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
+		return NULL
+	}
 	id := sqliteRegisterCallbackContext(fn, self.state)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
@@ -792,6 +795,9 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 	if !sqliteCheckNumParams(ts, self, db, narg, "n_arg") {
 		return NULL
 	}
+	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
+		return NULL
+	}
 	id := sqliteRegisterCallbackContext(unpacked[2], self.state)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
@@ -831,6 +837,9 @@ func sqliteConnectionCreateWindowFunction(ts *ThreadState, selfV Value, cls *Typ
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
 	if !sqliteCheckNumParams(ts, self, db, numParams, "num_params") {
+		return NULL
+	}
+	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		return NULL
 	}
 	tls := sqliteThreadTLS(ts)
@@ -874,6 +883,9 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
 	callable := unpacked[1]
+	if !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
+		return NULL
+	}
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	var rc int32

@@ -33,6 +33,8 @@ type sqliteBlobHandle struct {
 	// is the handle that a close has left to the last of them.
 	users   int
 	closing uintptr
+	// stmts is that of its connection.
+	stmts *sqliteStmtSet
 }
 
 var sqliteBlobType TypeObject
@@ -499,6 +501,9 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	if !sqliteSettleReads(ts, self) { // orochi: sqlite3dropped.go
+		return NULL
+	}
 	tls := sqliteThreadTLS(ts)
 	zdb := sqliteCString(tls, name)
 	ztable := sqliteCString(tls, table)
@@ -510,14 +515,18 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	out := tls.Alloc(sqlitePtrBytes)
 	db := sqliteUseDB(self)
 	defer sqliteUnuseDB(ts, self)
-	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_blob_open(tls, db, zdb, ztable, zcol, rowid, wr, out)
-	PyEval_RestoreThread(save)
+	rc := sqliteRetry(ts, self, db, 0, func(tls *libc.TLS) int32 {
+		return sqlite3.Xsqlite3_blob_open(tls, db, zdb, ztable, zcol, rowid, wr, out)
+	})
 	blob := sqliteLoadPtr(out)
 	tls.Free(sqlitePtrBytes)
 	libc.Xfree(tls, zdb)
 	libc.Xfree(tls, ztable)
 	libc.Xfree(tls, zcol)
+	if self.db != db {
+		sqliteSetErrorOfCall(ts, self, tls, db, rc)
+		return NULL
+	}
 	if rc == sqlite3.SQLITE_MISUSE {
 		sqliteSetErrorFromCode(ts, self.state, tls, rc)
 		return NULL
@@ -529,9 +538,11 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	v := PyType_GenericAlloc(ts, self.state.BlobType, 0)
 	obj := sqliteBlobCAST(v)
 	obj.connection = self
-	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, con: weak.Make(self)}
+	obj.sqliteBlobHandle = &sqliteBlobHandle{blob: blob, con: weak.Make(self), stmts: self.stmts}
 	obj.offset = 0
-	sqliteOnCollect(ts, v, sqliteCloseBlob, obj.sqliteBlobHandle)
+	sqliteOnCollect(ts, v, 1, sqliteCloseBlob, obj.sqliteBlobHandle)
+	// orochi: sqlite3dropped.go.
+	self.state.blobs.add(ts, self.state, sqliteHandle{obj: weak.Make(v.O), blob: obj.sqliteBlobHandle})
 	weakref := PyWeakref_NewRef(ts, v, NULL)
 	if weakref.IsNULL() || PyList_Append(ts, self.blobs, weakref) < 0 {
 		sqliteCloseBlob(ts, obj.sqliteBlobHandle)

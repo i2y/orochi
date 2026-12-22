@@ -106,6 +106,12 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	tls := sqliteThreadTLS(ts)
 	zdest := sqliteCString(tls, "main")
 	zsource := sqliteCString(tls, name)
+	// orochi: a dropped cursor of either connection (sqlite3dropped.go).
+	if !sqliteSettleReads(ts, self) || !sqliteSettleConnection(ts, target) {
+		libc.Xfree(tls, zdest)
+		libc.Xfree(tls, zsource)
+		return NULL
+	}
 	save := PyEval_SaveThread(ts)
 	backup := sqlite3.Xsqlite3_backup_init(tls, targetDB, zdest, db, zsource)
 	PyEval_RestoreThread(save)
@@ -136,6 +142,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		}
 
 		if rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED {
+			self.state.cursors.settle(ts, collectFailure, nil) // orochi: sqlite3dropped.go
 			save = PyEval_SaveThread(ts)
 			sqlite3.Xsqlite3_sleep(tls, int32(sleep*1000.0))
 			PyEval_RestoreThread(save)
@@ -252,7 +259,8 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 	}
 
 	self := sqliteConnectionCAST(selfV)
-	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) ||
+		!sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 		if haveView {
 			PyBuffer_Release(ts, &view)
 		}

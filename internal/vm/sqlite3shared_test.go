@@ -248,7 +248,7 @@ func TestSQLiteWaitingCallsHoldDatabase(t *testing.T) {
 			})},
 			{MlName: "stepping", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, _, cur Value) Value {
 				s := sqliteCursorCAST(cur).statement
-				return MakeInt(int64(s.stepping))
+				return MakeInt(int64(s.users))
 			})},
 		} {
 			if PyDict_SetItemString(ts, main, ml.MlName, PyCFunction_NewEx(ml, NULL, NULL)) < 0 {

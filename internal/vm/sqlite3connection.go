@@ -224,18 +224,28 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	tls := sqliteThreadTLS(ts)
 	csql := sqliteCString(tls, sql)
 	out := tls.Alloc(sqlitePtrBytes)
-	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
-	if rc == sqlite3.SQLITE_OK {
-		stmt := sqliteLoadPtr(out)
-		sqlite3.Xsqlite3_step(tls, stmt)
-		rc = sqlite3.Xsqlite3_finalize(tls, stmt)
+	if sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
+		// orochi: a transaction starts, with a snapshot of its own
+		// (sqlite3dropped.go).
+		if !sqliteSettleReads(ts, self) {
+			tls.Free(sqlitePtrBytes)
+			libc.Xfree(tls, csql)
+			return -1
+		}
 	}
-	PyEval_RestoreThread(save)
+	rc := sqliteRetry(ts, self, db, csql, func(tls *libc.TLS) int32 {
+		rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
+		if rc == sqlite3.SQLITE_OK {
+			stmt := sqliteLoadPtr(out)
+			sqlite3.Xsqlite3_step(tls, stmt)
+			rc = sqlite3.Xsqlite3_finalize(tls, stmt)
+		}
+		return rc
+	})
 	tls.Free(sqlitePtrBytes)
 	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromCall(ts, self.state, tls, db, rc)
+		sqliteSetErrorOfCall(ts, self, tls, db, rc)
 		return -1
 	}
 	return 0
@@ -364,10 +374,17 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	if self.initialized != 0 {
 		self.initialized = 0
 		sqliteConnectionDropStatements(ts, self)
+		if self.db != 0 && !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
+			return -1
+		}
 		if sqliteConnectionClose(ts, self) < 0 {
 			return -1
 		}
 	}
+
+	// orochi: a shelf that the program dropped may be over this database
+	// (dropped.go).
+	settleDatabases(ts)
 
 	path := PyBytes_AS_STRING(bytesV)
 	tls := sqliteThreadTLS(ts)
@@ -398,6 +415,19 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_open_v2(tls, cpath, out, flags, 0)
 	db := sqliteLoadPtr(out)
+	if rc == sqlite3.SQLITE_CANTOPEN && db != 0 {
+		// orochi: dropped files may have all descriptors (dropped_files.go).
+		errno := int(sqlite3.Xsqlite3_system_errno(tls, db))
+		PyEval_RestoreThread(save)
+		ts.errno = errno
+		again := collectDescriptors(ts)
+		save = PyEval_SaveThread(ts)
+		if again {
+			sqlite3.Xsqlite3_close(tls, db)
+			rc = sqlite3.Xsqlite3_open_v2(tls, cpath, out, flags, 0)
+			db = sqliteLoadPtr(out)
+		}
+	}
 	if rc == sqlite3.SQLITE_OK {
 		sqlite3.Xsqlite3_busy_timeout(tls, db, int32(timeout*1000))
 	}
@@ -570,6 +600,7 @@ func sqliteConnectionFinalize(ts *ThreadState, selfV Value) {
 			}
 		}
 	}
+	sqliteConnectionReleaseBlobs(ts, con) // orochi: sqlite3dropped.go
 	if sqliteConnectionClose(ts, con) < 0 {
 		if teardown {
 			PyErr_Clear(ts)
@@ -594,6 +625,7 @@ func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 		return NULL
 	}
 	sqliteCloseAllBlobs(ts, self)
+	sqliteConnectionReleaseBlobs(ts, self) // orochi: sqlite3dropped.go
 	sqliteConnectionDropStatements(ts, self)
 	rc := sqliteConnectionClose(ts, self)
 	sqliteConnectionDropUsedStatements(ts, self)
