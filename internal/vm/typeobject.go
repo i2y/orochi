@@ -286,14 +286,20 @@ func add_subclass(ts *ThreadState, base, typ *TypeObject) int {
 
 // appendSubclass appends typ to refs, the subclasses of a type. It drops the
 // ones that Go has freed before the list grows (C's type_dealloc_common removes
-// a type from the subclasses of its bases).
+// a type from the subclasses of its bases). A loop may still run over refs, so
+// what is kept is copied.
 func appendSubclass(refs []weak.Pointer[TypeObject], typ *TypeObject) []weak.Pointer[TypeObject] {
 	if len(refs) == cap(refs) && len(refs) >= 16 {
-		n := len(refs)
-		refs = slices.DeleteFunc(refs, func(r weak.Pointer[TypeObject]) bool { return r.Value() == nil })
-		if len(refs) > n/2 {
-			refs = slices.Grow(refs, len(refs))
+		live := make([]weak.Pointer[TypeObject], 0, len(refs))
+		for _, r := range refs {
+			if r.Value() != nil {
+				live = append(live, r)
+			}
 		}
+		if len(live) > len(refs)/2 {
+			live = slices.Grow(live, len(refs))
+		}
+		refs = live
 	}
 	return append(refs, weak.Make(typ))
 }
