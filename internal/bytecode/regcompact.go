@@ -20,123 +20,110 @@ type compactRun struct {
 	n    int32
 }
 
-// instrRuns calls run for the register runs whose relative layout in depends
-// on. It reports false when one lies outside the temporaries, which are the
-// registers from locals to total.
-func instrRuns(locals, total int, in Instr, run func(base, n int32)) bool {
+// compactRuns returns the register runs whose relative layout instructions
+// depend on. ok is false when one lies outside the temporary area; the
+// caller then leaves the code unchanged.
+func compactRuns(co *Code) (runs []compactRun, ok bool) {
+	locals := int32(len(co.LocalsPlusNames))
+	total := locals + int32(co.NRegs)
 	add := func(base, n int32) bool {
 		if n <= 0 {
 			return true
 		}
-		if int(base) < locals || int(base+n) > total {
+		if base < locals || base+n > total {
 			return false
 		}
-		run(base, n)
+		runs = append(runs, compactRun{base, n})
 		return true
 	}
-	switch in.Op {
-	case OpLoadMethod, OpLoadSpecial, OpCheckEgMatch:
-		if !add(in.A, 2) {
-			return false
-		}
-	case OpLoadSuperAttr:
-		if !add(in.B, 3) {
-			return false
-		}
-		if in.Flags&1 != 0 && !add(in.A, 2) {
-			return false
-		}
-	case OpCall:
-		if !add(in.B, in.C+2) {
-			return false
-		}
-	case OpCallKw:
-		if !add(in.B, in.C+3) {
-			return false
-		}
-	case OpCallEx:
-		if !add(in.B, 4) {
-			return false
-		}
-	case OpMakeFunction:
-		n := int32(0)
-		for _, bit := range []uint8{1, 2, 4, 8, 16} {
-			if in.Flags&bit != 0 {
-				n++
-			}
-		}
-		if in.C >= 0 && !add(in.C, n) {
-			return false
-		}
-	case OpIntrinsic2:
-		if !add(in.B, 2) {
-			return false
-		}
-	case OpBinarySlice:
-		if !add(in.C, 2) {
-			return false
-		}
-	case OpStoreSlice:
-		if !add(in.B, 2) {
-			return false
-		}
-	case OpBuildTuple, OpBuildList, OpBuildSet, OpBuildString, OpBuildSlice:
-		if !add(in.B, in.C) {
-			return false
-		}
-	case OpBuildMap:
-		if !add(in.B, 2*in.C) {
-			return false
-		}
-	case OpBuildInterpolation:
-		n := int32(2)
-		if in.Flags&1 != 0 {
-			n = 3
-		}
-		if !add(in.B, n) {
-			return false
-		}
-	case OpUnpackSequence:
-		if !add(in.A, in.C) {
-			return false
-		}
-	case OpUnpackEx:
-		if !add(in.A, int32(in.C&0xff)+1+int32(in.C>>8)) {
-			return false
-		}
-	case OpWithExceptStart:
-		if !add(in.B, 2) {
-			return false
-		}
-	case OpImportName:
-		if !add(in.C, 2) {
-			return false
-		}
-	case OpMatchClass:
-		if !add(in.B, 3) {
-			return false
-		}
-	}
-	return true
-}
-
-// compactRuns returns the register runs of co. ok is false when one lies
-// outside the temporary area; the caller then leaves the code unchanged.
-func compactRuns(co *Code) (runs []compactRun, ok bool) {
-	locals := len(co.LocalsPlusNames)
-	total := locals + co.NRegs
-	add := func(base, n int32) { runs = append(runs, compactRun{base, n}) }
 	for _, in := range co.Instrs {
-		if !instrRuns(locals, total, in, add) {
-			return nil, false
+		switch in.Op {
+		case OpLoadMethod, OpLoadSpecial, OpCheckEgMatch:
+			if !add(in.A, 2) {
+				return nil, false
+			}
+		case OpLoadSuperAttr:
+			if !add(in.B, 3) {
+				return nil, false
+			}
+			if in.Flags&1 != 0 && !add(in.A, 2) {
+				return nil, false
+			}
+		case OpCall:
+			if !add(in.B, in.C+2) {
+				return nil, false
+			}
+		case OpCallKw:
+			if !add(in.B, in.C+3) {
+				return nil, false
+			}
+		case OpCallEx:
+			if !add(in.B, 4) {
+				return nil, false
+			}
+		case OpMakeFunction:
+			n := int32(0)
+			for _, bit := range []uint8{1, 2, 4, 8, 16} {
+				if in.Flags&bit != 0 {
+					n++
+				}
+			}
+			if in.C >= 0 && !add(in.C, n) {
+				return nil, false
+			}
+		case OpIntrinsic2:
+			if !add(in.B, 2) {
+				return nil, false
+			}
+		case OpBinarySlice:
+			if !add(in.C, 2) {
+				return nil, false
+			}
+		case OpStoreSlice:
+			if !add(in.B, 2) {
+				return nil, false
+			}
+		case OpBuildTuple, OpBuildList, OpBuildSet, OpBuildString, OpBuildSlice:
+			if !add(in.B, in.C) {
+				return nil, false
+			}
+		case OpBuildMap:
+			if !add(in.B, 2*in.C) {
+				return nil, false
+			}
+		case OpBuildInterpolation:
+			n := int32(2)
+			if in.Flags&1 != 0 {
+				n = 3
+			}
+			if !add(in.B, n) {
+				return nil, false
+			}
+		case OpUnpackSequence:
+			if !add(in.A, in.C) {
+				return nil, false
+			}
+		case OpUnpackEx:
+			if !add(in.A, int32(in.C&0xff)+1+int32(in.C>>8)) {
+				return nil, false
+			}
+		case OpWithExceptStart:
+			if !add(in.B, 2) {
+				return nil, false
+			}
+		case OpImportName:
+			if !add(in.C, 2) {
+				return nil, false
+			}
+		case OpMatchClass:
+			if !add(in.B, 3) {
+				return nil, false
+			}
 		}
 	}
 	for _, h := range co.Handlers {
-		if h.Lasti {
-			if int(h.Reg) < locals || int(h.Reg+2) > total {
-				return nil, false
-			}
-			add(h.Reg, 2)
+		if h.Lasti && !add(h.Reg, 2) {
+			return nil, false
 		}
 	}
 	return runs, true
@@ -240,8 +227,57 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 			}
 		}
 	}
-	handlerDefs := handlerEntries(co, locals, first)
-	succ, hsucc := flowEdges(co, observer)
+	handlerDefs := bitsets(n, total-first)
+	for _, h := range co.Handlers {
+		// The exception value (and lasti when present) is written on the
+		// edge into the handler, so they are not live on the edge's input:
+		// the handler reads the exception just written there, not the
+		// temporary the protected body held in the register. The compactor
+		// keeps these registers apart from what is live at the handler's
+		// target (CompactRegisters), which the edge must not clobber.
+		if keepTemp(h.Reg) {
+			set(handlerDefs[int(h.Target)], h.Reg)
+		}
+		if h.Lasti && keepTemp(h.Reg+1) {
+			set(handlerDefs[int(h.Target)], h.Reg+1)
+		}
+	}
+
+	succ := make([][]int, n)
+	hsucc := make([][]int, n) // the handlers' targets, apart from succ
+	for pc := range co.Instrs {
+		ins := &co.Instrs[pc]
+		add := func(x int) {
+			if x >= 0 && x < n {
+				succ[pc] = append(succ[pc], x)
+			}
+		}
+		fall := true
+		switch ins.Op {
+		case OpJump, OpJumpBackward:
+			add(int(ins.A))
+			fall = false
+		case OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNone, OpJumpIfNotNone:
+			add(int(ins.B))
+		case OpForIter:
+			add(int(ins.C))
+		case OpSend:
+			add(int(ins.C))
+		case OpReturn, OpRaise, OpReraise:
+			fall = false
+		}
+		if fall {
+			add(pc + 1)
+		}
+		if observer && ins.Op == OpPushExcInfo {
+			continue
+		}
+		for _, h := range co.Handlers {
+			if int(h.Start) <= pc && pc < int(h.End) {
+				hsucc[pc] = append(hsucc[pc], int(h.Target))
+			}
+		}
+	}
 
 	// CPython keeps a for loop's iterator on the evaluation stack for the
 	// whole body, whether or not control can come back to the FOR_ITER:
@@ -290,73 +326,6 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 		}
 	}
 	return in, out
-}
-
-// handlerEntries returns, for each instruction, the temporaries that the edge
-// into a handler which starts there writes. The bit of the register r is
-// r - first.
-func handlerEntries(co *Code, locals, first int) [][]uint64 {
-	total := locals + co.NRegs
-	handlerDefs := bitsets(len(co.Instrs), total-first)
-	keepTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
-	set := func(bs []uint64, r int32) { setBit(bs, r-int32(first)) }
-	for _, h := range co.Handlers {
-		// The exception value (and lasti when present) is written on the
-		// edge into the handler, so they are not live on the edge's input:
-		// the handler reads the exception just written there, not the
-		// temporary the protected body held in the register. The compactor
-		// keeps these registers apart from what is live at the handler's
-		// target (CompactRegisters), which the edge must not clobber.
-		if keepTemp(h.Reg) {
-			set(handlerDefs[int(h.Target)], h.Reg)
-		}
-		if h.Lasti && keepTemp(h.Reg+1) {
-			set(handlerDefs[int(h.Target)], h.Reg+1)
-		}
-	}
-	return handlerDefs
-}
-
-// flowEdges returns the instructions that can follow each instruction, and
-// apart from them the handlers that protect it. observer is that of liveness.
-func flowEdges(co *Code, observer bool) (succ, hsucc [][]int) {
-	n := len(co.Instrs)
-	succ = make([][]int, n)
-	hsucc = make([][]int, n)
-	for pc := range co.Instrs {
-		ins := &co.Instrs[pc]
-		add := func(x int) {
-			if x >= 0 && x < n {
-				succ[pc] = append(succ[pc], x)
-			}
-		}
-		fall := true
-		switch ins.Op {
-		case OpJump, OpJumpBackward:
-			add(int(ins.A))
-			fall = false
-		case OpJumpIfTrue, OpJumpIfFalse, OpJumpIfNone, OpJumpIfNotNone:
-			add(int(ins.B))
-		case OpForIter:
-			add(int(ins.C))
-		case OpSend:
-			add(int(ins.C))
-		case OpReturn, OpRaise, OpReraise:
-			fall = false
-		}
-		if fall {
-			add(pc + 1)
-		}
-		if observer && ins.Op == OpPushExcInfo {
-			continue
-		}
-		for _, h := range co.Handlers {
-			if int(h.Start) <= pc && pc < int(h.End) {
-				hsucc[pc] = append(hsucc[pc], int(h.Target))
-			}
-		}
-	}
-	return succ, hsucc
 }
 
 // loopBodies finds the instructions of the bodies of for loops: those that run
@@ -514,25 +483,14 @@ const MaxCompactRegisters = 2048
 // CompactRegisters renumbers the temporary registers of co so that
 // non-overlapping lifetimes share space, and reduces NRegs accordingly.
 // co must already be valid. If the temporary area is too large for the
-// quadratic interference graph, co is left unchanged.
+// quadratic interference graph, or an unusual overlapping register run is
+// found, co is left unchanged.
 func CompactRegisters(co *Code) {
 	locals := len(co.LocalsPlusNames)
-	if co.NRegs <= 1 || co.NRegs > MaxCompactRegisters || len(co.Instrs) == 0 {
-		return
-	}
-	runs, ok := compactRuns(co)
-	if !ok {
-		return
-	}
-	liveIn, liveOut := compactLiveness(co, locals)
-	before := *co
-	if runs = longestRuns(runs); runsOverlap(runs) && splitRanges(co, locals, liveIn, liveOut) {
-		liveIn, liveOut = compactLiveness(co, locals)
-		runs, _ = compactRuns(co)
-		runs = longestRuns(runs)
-	}
-	runs = mergeRuns(runs)
 	nvirt := co.NRegs
+	if nvirt <= 1 || nvirt > MaxCompactRegisters || len(co.Instrs) == 0 {
+		return
+	}
 	total := locals + nvirt
 	temp := func(r int32) (int32, bool) {
 		if int(r) < locals || int(r) >= total {
@@ -540,6 +498,8 @@ func CompactRegisters(co *Code) {
 		}
 		return r - int32(locals), true
 	}
+
+	liveIn, liveOut := compactLiveness(co, locals)
 
 	// Build the interference graph of the original virtual temporaries.
 	inter := make([][]uint64, nvirt)
@@ -614,8 +574,27 @@ func CompactRegisters(co *Code) {
 		}
 	}
 
+	runs, ok := compactRuns(co)
+	if !ok || !nonOverlappingRuns(runs) {
+		return
+	}
+
+	// Keep only the longest run at each base after the compatible-prefix
+	// check above.
+	longest := make(map[int32]int32)
+	for _, r := range runs {
+		if longest[r.base] < r.n {
+			longest[r.base] = r.n
+		}
+	}
+	runs = runs[:0]
+	for base, n := range longest {
+		runs = append(runs, compactRun{base, n})
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].base < runs[j].base })
+
 	// Assign every original temporary to a block. A register can be in at
-	// most one run because overlapping runs were merged above.
+	// most one run because overlapping runs were rejected above.
 	owner := make([]int, nvirt)
 	for i := range owner {
 		owner[i] = -1
@@ -661,8 +640,6 @@ func CompactRegisters(co *Code) {
 		return degree[index[a]] > degree[index[b]]
 	})
 
-	// placed are the temporaries at each physical position so far.
-	var placed [][]int32
 	for _, b := range order {
 		// Test each position member by member. Two blocks may overlap partly
 		// when only some of their members interfere: a call argument commonly
@@ -671,45 +648,43 @@ func CompactRegisters(co *Code) {
 		// that and would keep a whole run apart from every interfering value.
 		p := int32(0)
 	place:
-		for ; ; p++ {
+		for ; p < int32(nvirt+int(b.size)); p++ {
 			for i, x := range b.members {
-				if phys := int(p) + i; phys < len(placed) {
-					for _, y := range placed[phys] {
-						if hasBit(inter[x], y) || hasBit(inter[y], x) {
-							continue place
-						}
+				phys := p + int32(i)
+				for _, other := range blocks {
+					if other.pos < 0 {
+						continue
+					}
+					j := phys - other.pos
+					if j < 0 || j >= other.size {
+						continue
+					}
+					y := other.members[j]
+					if hasBit(inter[x], y) || hasBit(inter[y], x) {
+						continue place
 					}
 				}
 			}
 			break
 		}
 		b.pos = p
-		for i, x := range b.members {
-			phys := int(p) + i
-			for phys >= len(placed) {
-				placed = append(placed, nil)
-			}
-			placed[phys] = append(placed[phys], x)
-		}
 	}
 
+	mapping := make([]int32, nvirt)
 	maxEnd := int32(0)
 	for _, b := range blocks {
-		maxEnd = max(maxEnd, b.pos+b.size)
-	}
-	if int(maxEnd) >= before.NRegs {
-		// Compaction should never grow the frame. The unchanged bytecode is
-		// already valid.
-		*co = before
-		return
-	}
-
-	maxEnd = rotateRegisters(co, blocks, owner, inter, maxEnd, int32(before.NRegs))
-	mapping := make([]int32, nvirt)
-	for _, b := range blocks {
+		if b.pos+b.size > maxEnd {
+			maxEnd = b.pos + b.size
+		}
 		for i, v := range b.members {
 			mapping[v] = b.pos + int32(i)
 		}
+	}
+	if int(maxEnd) >= nvirt {
+		// Compaction should never grow the frame. This is only a guard
+		// against a bug in the block constraints; the unchanged bytecode is
+		// already valid.
+		return
 	}
 
 	remap := func(r int32) int32 {
@@ -737,167 +712,20 @@ func CompactRegisters(co *Code) {
 	co.NRegs = int(maxEnd)
 }
 
-// maxRotated is the size of a packed frame up to which rotateRegisters works:
-// it looks at each position for each block.
-const maxRotated = 256
-
-// rotationRoom is the number of positions that a function with a loop gets for
-// rotateRegisters.
-const rotationRoom = 3
-
-// generatorFlags are CO_GENERATOR, CO_COROUTINE and CO_ASYNC_GENERATOR.
-const generatorFlags = 0x20 | 0x80 | 0x200
-
-// rotateRegisters moves the blocks, in the order of the code, to the position
-// among those free for them that was used the longest ago, and returns the
-// number of positions. In the packed frame, each instruction of a loop such as
-// d['a']; d['b'] writes the register that the next one reads and writes again,
-// and the loop takes half as many cycles again for the same instructions. size
-// is the number of positions of the packed frame, which grows only in a
-// function with a loop, by rotationRoom, and never to more than limit. The
-// frame of a generator is allocated for each one, so it does not grow.
-//
-// The output of an instruction takes the place of an operand that ends there,
-// if there is one. In another place, a value that nothing reads any more would
-// stay alive while the instruction runs, such as a deleted object during the
-// call of gc.collect(): the sweep of the registers must keep the outputs of the
-// instruction that runs (LiveInOrWrittenRegisters).
-//
-// The registers that a handler finds its exception in stay where they are, and
-// no other value moves there: the code units of a code object (codeunits.go in
-// internal/vm) take a value of the protected instructions in one of them for
-// one that the exception replaces.
-func rotateRegisters(co *Code, blocks []*compactBlock, owner []int, inter [][]uint64, size, limit int32) int32 {
-	locals, nvirt := int32(len(co.LocalsPlusNames)), int32(len(owner))
-	if size > maxRotated {
-		return size
-	}
-	room := size
-	if co.Flags&generatorFlags == 0 && slices.ContainsFunc(co.Instrs, func(in Instr) bool { return in.Op == OpJumpBackward }) {
-		room = min(size+rotationRoom, limit)
-	}
-	held := make([][]uint64, room) // the temporaries at each position
-	for p := range held {
-		held[p] = bitset(int(nvirt))
-	}
-	for _, b := range blocks {
-		for i, v := range b.members {
-			setBit(held[b.pos+int32(i)], v)
-		}
-	}
-	placed := make([]bool, len(blocks))
-	taken := make([]bool, room) // by the exception that a handler starts with
-	for _, h := range co.Handlers {
-		for r := h.Reg; r == h.Reg || h.Lasti && r == h.Reg+1; r++ {
-			if v := r - locals; v >= 0 && v < nvirt {
-				b := blocks[owner[v]]
-				placed[owner[v]] = true
-				taken[b.pos+v-b.members[0]] = true
+// nonOverlappingRuns rejects overlapping runs unless one is a prefix or a
+// duplicate of a run at the same base. The latter arise naturally when a
+// method load's output pair is the beginning of the call run that consumes
+// it; the longer run then supplies the contiguity constraint of both.
+func nonOverlappingRuns(runs []compactRun) bool {
+	for i, a := range runs {
+		for j := i + 1; j < len(runs); j++ {
+			b := runs[j]
+			if a.base < b.base+b.n && b.base < a.base+a.n && a.base != b.base {
+				return false
 			}
 		}
 	}
-	free := func(b *compactBlock, p int32) bool {
-		if p != b.pos && slices.Contains(taken[p:p+b.size], true) {
-			return false
-		}
-		for i, v := range b.members {
-			for w, x := range held[p+int32(i)] {
-				if x&inter[v][w] != 0 {
-					return false
-				}
-			}
-		}
-		return true
-	}
-	used := make([]int, room) // the last instruction that used each position, plus one
-	place := func(b *compactBlock, operands []int32) {
-		// The position that the block has is free for it, so there is one.
-		best, bestUse := b.pos, -1
-		for _, r := range operands {
-			if v := r - locals; v >= 0 && v < nvirt {
-				if p := blocks[owner[v]].pos + v - blocks[owner[v]].members[0]; p+b.size <= room && free(b, p) {
-					best, bestUse = p, 0
-					break
-				}
-			}
-		}
-		for p := int32(0); p+b.size <= room; p++ {
-			use := slices.Max(used[p : p+b.size])
-			if (bestUse < 0 || use < bestUse) && free(b, p) {
-				best, bestUse = p, use
-			}
-		}
-		for i, v := range b.members {
-			clearBit(held[b.pos+int32(i)], v)
-			setBit(held[best+int32(i)], v)
-		}
-		b.pos = best
-	}
-	for pc, in := range co.Instrs {
-		ef := regEffectsOf(co, in)
-		for i, regs := range [...][]int32{ef.read, ef.write} {
-			var operands []int32
-			if i == 1 {
-				operands = ef.read
-			}
-			for _, r := range regs {
-				v := r - locals
-				if v < 0 || v >= nvirt {
-					continue
-				}
-				b := blocks[owner[v]]
-				if !placed[owner[v]] {
-					placed[owner[v]] = true
-					place(b, operands)
-				}
-				used[b.pos+v-b.members[0]] = pc + 1
-			}
-		}
-	}
-	end := int32(0)
-	for _, b := range blocks {
-		end = max(end, b.pos+b.size)
-	}
-	return end
-}
-
-// longestRuns sorts runs, and keeps the longest one at each base. Runs with
-// the same base arise when a method load's output pair is the beginning of the
-// call run that consumes it; the longer run then supplies the contiguity
-// constraint of both.
-func longestRuns(runs []compactRun) []compactRun {
-	sort.Slice(runs, func(i, j int) bool {
-		if runs[i].base != runs[j].base {
-			return runs[i].base < runs[j].base
-		}
-		return runs[i].n > runs[j].n
-	})
-	return slices.CompactFunc(runs, func(a, b compactRun) bool { return a.base == b.base })
-}
-
-// runsOverlap reports whether two of runs, the result of longestRuns, have a
-// register in common.
-func runsOverlap(runs []compactRun) bool {
-	for i := 1; i < len(runs); i++ {
-		if runs[i].base < runs[i-1].base+runs[i-1].n {
-			return true
-		}
-	}
-	return false
-}
-
-// mergeRuns makes one run of those that overlap, whose registers must all stay
-// at their distances then.
-func mergeRuns(runs []compactRun) []compactRun {
-	merged := runs[:0]
-	for _, r := range runs {
-		if n := len(merged); n > 0 && r.base < merged[n-1].base+merged[n-1].n {
-			merged[n-1].n = max(merged[n-1].n, r.base+r.n-merged[n-1].base)
-		} else {
-			merged = append(merged, r)
-		}
-	}
-	return merged
+	return true
 }
 
 func popcount64(x uint64) uint64 {
