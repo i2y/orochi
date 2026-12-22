@@ -96,7 +96,10 @@ func checkInterrupted(t *testing.T, err error, cause error) {
 	if !errors.As(err, &exc) {
 		t.Fatalf("Run returned %v, which wraps no *Exception", err)
 	}
-	if exc.Type != "KeyboardInterrupt" {
+	// An interrupt while Condition.wait() takes its lock back leaves the lock
+	// to nobody, and the end of the with block around it says so, as in CPython.
+	unlocked := exc.Type == "RuntimeError" && exc.Message == "release unlocked lock"
+	if exc.Type != "KeyboardInterrupt" && !unlocked {
 		t.Fatalf("the Python exception is %s: %s, want KeyboardInterrupt", exc.Type, exc.Message)
 	}
 	if !strings.Contains(exc.Traceback, "KeyboardInterrupt") {
