@@ -355,7 +355,9 @@ var faulthandlerCrashPrograms = []struct {
 		signal: syscall.SIGSEGV, goPanic: true},
 	{name: "fatal_error_c_thread", src: "import faulthandler\nfaulthandler.enable()\nfaulthandler._fatal_error_c_thread()\n",
 		signal: syscall.SIGABRT, noCStack: true, anySig: true},
-	{name: "dump_traceback_later_exit", src: "import faulthandler, time\nfaulthandler.dump_traceback_later(0.2, exit=True)\ntime.sleep(10)\n",
+	// The collection runs the callbacks of importlib for the locks of the
+	// imported modules, one of which could be in the report otherwise.
+	{name: "dump_traceback_later_exit", src: "import faulthandler, gc, time\ngc.collect()\nfaulthandler.dump_traceback_later(0.2, exit=True)\ntime.sleep(10)\n",
 		signal: 0, noCStack: true},
 }
 
