@@ -515,7 +515,11 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		// thread only: that one reads the socket and wakes the next when it
 		// unlocks the pump, so what it saw before this one counted itself
 		// is looked at again.
+		// A thread that does not wait for input leaves the signal alone, as in
+		// waitForOpDone.
+		var inputWaitCh chan struct{}
 		if watchInput {
+			inputWaitCh = e.inputWaitCh
 			e.inputWaiters.Add(1)
 			again := false
 			if pumpBusy {
@@ -542,7 +546,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			PyEval_RestoreThread(save)
 		case <-op.done:
 			PyEval_RestoreThread(save)
-		case <-e.inputWaitCh:
+		case <-inputWaitCh:
 			PyEval_RestoreThread(save)
 		case <-e.outputWaitCh:
 			PyEval_RestoreThread(save)
