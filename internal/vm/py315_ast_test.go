@@ -196,3 +196,43 @@ show('reduce', lambda: x.__reduce__())
 show('repr', lambda: repr(x))
 `)
 }
+
+// TestASTTypeIsMutable sets and deletes the attributes of ast.AST, which
+// CPython makes with PyType_FromSpec without Py_TPFLAGS_IMMUTABLETYPE.
+func TestASTTypeIsMutable(t *testing.T) {
+	checkSameAsCPython(t, `
+import ast, warnings, pickle, copy
+warnings.simplefilter('ignore')
+print(ast.AST, repr(ast.AST.__module__), ast.AST.__flags__ & ~(1 << 12))
+ast.AST.extra = 5
+print(ast.Name.extra, ast.Name('x').extra)
+del ast.AST.extra
+print(hasattr(ast.Name, 'extra'))
+def show(f):
+    try:
+        print(f())
+    except Exception as e:
+        print(type(e).__name__, e)
+old = ast.AST._fields
+del ast.AST._fields
+show(lambda: ast.AST(arg1=123))
+show(lambda: ast.AST())
+show(lambda: ast.Name('x').id)
+ast.AST._fields = ('a', 'b')
+show(lambda: vars(ast.AST(1, b=2)))
+show(lambda: ast.AST(1, 2, 3))
+ast.AST._fields = 5
+show(lambda: ast.AST())
+ast.AST._fields = old
+old = ast.AST._attributes
+del ast.AST._attributes
+show(lambda: ast.AST(x=1))
+ast.AST._attributes = old
+class Node(ast.AST):
+    _fields = ('p', 'q')
+n = Node(1, q=2)
+print(vars(pickle.loads(pickle.dumps(ast.Name('x')))), vars(copy.copy(n)), n.__reduce__()[1:])
+print(ast.AST.__weakrefoffset__, ast.AST.__dictoffset__, ast.AST.__basicsize__)
+show(lambda: setattr(ast.AST, '__name__', 'X') or ast.AST)
+`)
+}
