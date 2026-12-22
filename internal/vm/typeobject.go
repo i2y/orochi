@@ -830,6 +830,11 @@ type mroUndo struct {
 // subclasses, and records each one it set in temp: 1 if it set type's MRO,
 // 0 if a reentrant call (a custom mro()) set it, -1 on error.
 func mro_hierarchy_for_complete_type(ts *ThreadState, t *TypeObject, temp *[]mroUndo) int {
+	// orochi: a subclass is visited once for each way to it, and a few tens
+	// of classes can have more ways than a computer walks.
+	if _Py_CheckVisit(ts) != 0 {
+		return -1
+	}
 	var oldMro *TupleObject
 	res := mro_internal(ts, t, &oldMro)
 	if res <= 0 {

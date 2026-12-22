@@ -1835,14 +1835,14 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 		}
 		return _steal_accumulate(ts, writer, encoded)
 	} else if PyList_Check(obj) || PyTuple_Check(obj) {
-		if _Py_EnterRecursiveCall(ts, " while encoding a JSON object") != 0 {
+		if _Py_CheckVisit(ts) != 0 || _Py_EnterRecursiveCallTstate(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
 		rv = encoder_listencode_list(ts, s, writer, obj, indent_level, indent_cache)
 		_Py_LeaveRecursiveCall(ts)
 		return rv
 	} else if PyAnyDict_Check(obj) {
-		if _Py_EnterRecursiveCall(ts, " while encoding a JSON object") != 0 {
+		if _Py_CheckVisit(ts) != 0 || _Py_EnterRecursiveCallTstate(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
 		rv = encoder_listencode_dict(ts, s, writer, obj, indent_level, indent_cache)
@@ -1872,7 +1872,7 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 			return -1
 		}
 
-		if _Py_EnterRecursiveCall(ts, " while encoding a JSON object") != 0 {
+		if _Py_CheckVisit(ts) != 0 || _Py_EnterRecursiveCallTstate(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
 		rv = encoder_listencode_obj(ts, s, writer, newobj, indent_level, indent_cache)

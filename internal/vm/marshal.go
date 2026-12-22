@@ -97,6 +97,8 @@ const (
 	WFERR_NOMEMORY         = 3
 	WFERR_CODE_NOT_ALLOWED = 4
 	WFERR_SET_CHANGED_SIZE = 5
+	// orochi: the interrupt of the cancelled Run is raised (_Py_CheckVisit).
+	WFERR_INTERRUPTED = 6
 )
 
 // marshal_BUFSIZ is C's BUFSIZ, the size of the buffer of
@@ -646,6 +648,10 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			w_pstring(PyBytes_AS_STRING(utf8), PyBytes_GET_SIZE(utf8), p)
 		}
 	} else if PyTuple_CheckExact(v) {
+		if _Py_CheckVisit(ts) != 0 {
+			p.error = WFERR_INTERRUPTED
+			return
+		}
 		items := asTuple(v).ObItem
 		n = len(items)
 		if p.version >= 4 && n < 256 {
@@ -661,19 +667,26 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			w_object(ts, items[i], p)
 		}
 	} else if PyList_CheckExact(v) {
+		if _Py_CheckVisit(ts) != 0 {
+			p.error = WFERR_INTERRUPTED
+			return
+		}
 		w_byte(TYPE_LIST|flag, p)
 		l := asList(v)
 		n = PyList_GET_SIZE(l)
 		if !W_SIZE(n, p) {
 			return
 		}
-		// orochi: C reads the size once. Writing runs no Python code, so
-		// the list keeps it, but the loop also stops at the list's end,
-		// past which C would read.
+		// orochi: C reads the size once. The loop also stops at the list's
+		// end, past which C would read when the list became shorter.
 		for i = 0; i < n && i < PyList_GET_SIZE(l); i++ {
 			w_object(ts, PyList_GET_ITEM(l, i), p)
 		}
 	} else if PyAnyDict_CheckExact(v) {
+		if _Py_CheckVisit(ts) != 0 {
+			p.error = WFERR_INTERRUPTED
+			return
+		}
 		var key, value Value
 		if PyFrozenDict_CheckExact(v) {
 			if p.version < 6 {
@@ -696,6 +709,10 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			w_complete(v, p)
 		}
 	} else if PyAnySet_CheckExact(v) {
+		if _Py_CheckVisit(ts) != 0 {
+			p.error = WFERR_INTERRUPTED
+			return
+		}
 		var value Value
 		pos := 0
 		var hash Py_hash_t
@@ -794,6 +811,10 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		w_byte(TYPE_STRING|flag, p)
 		w_pstring(view, len(view), p)
 	} else if PySlice_Check(v) {
+		if _Py_CheckVisit(ts) != 0 {
+			p.error = WFERR_INTERRUPTED
+			return
+		}
 		if p.version < 5 {
 			w_byte(TYPE_UNKNOWN, p)
 			p.error = WFERR_UNMARSHALLABLE
@@ -2073,6 +2094,7 @@ func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow
 	w_clear_refs(&wf)
 	if wf.error != WFERR_OK {
 		switch wf.error {
+		case WFERR_INTERRUPTED:
 		case WFERR_NOMEMORY:
 			PyErr_NoMemory(ts)
 		case WFERR_NESTEDTOODEEP:

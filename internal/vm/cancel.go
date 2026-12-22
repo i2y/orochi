@@ -10,9 +10,11 @@
 // backward jump, a call, a return from a builtin), in the code that checks
 // the signals while it runs long (PyErr_CheckSignals: the regular
 // expressions), in the iterators that can run without end and the
-// conversion of a value for another interpreter (_PyIter_CheckBounds), and
-// in a blocking wait, which the cancellation wakes as a signal does
-// (signalmodule_eintr.go). Go code that checks
+// conversion of a value for another interpreter (_PyIter_CheckBounds), at
+// each container that a comparison, repr(), hash() and the like visit in
+// another one (_Py_CheckVisit), and in a blocking wait, which the
+// cancellation wakes as a signal does (signalmodule_eintr.go). Go code that
+// checks
 // none of these, such as the arithmetic of big integers, runs to its end.
 // The step budget of the Run (steps.go) starts the cancellation too, when
 // it runs out: synchronously, at the check that took the last step, where
@@ -117,6 +119,11 @@ const (
 // (take_gil).
 const cancelGILWait = 50000
 
+// cancelHostVisits is the number of items of containers that the host can
+// visit after the cancellation has started (cancel_visit): some tens of
+// milliseconds.
+const cancelHostVisits = 1 << 20
+
 // ThreadCancel is the cancellation of the Run of a thread state by the
 // Run's context or by its step budget.
 type ThreadCancel struct {
@@ -156,6 +163,9 @@ type ThreadCancel struct {
 	// KeyboardInterrupt of each thread state, ThreadState.cancelExc). Only
 	// the thread uses it.
 	raised bool
+	// hostVisits counts the visits of cancel_visit outside Python code. Only
+	// the thread uses it.
+	hostVisits int
 	// budget says that the Run has a step budget (steps.go), whose counts
 	// are in the fields of ts, which has the bit _PY_STEPS_BIT; it goes
 	// with the cancellation (cancel_handover). Only the thread uses it.
@@ -396,6 +406,7 @@ func (c *ThreadCancel) start(err error) {
 		c.timer = time.AfterFunc(c.grace, c.harden)
 	}
 	_Py_set_eval_breaker_bit(c.ts, _PY_CANCEL_BIT)
+	c.ts.visitsLook.Store(true)
 	c.hub.wake()
 	c.kick()
 }
@@ -409,6 +420,7 @@ func (c *ThreadCancel) harden() {
 	}
 	c.armed.Store(true)
 	c.stage.Store(cancelHard)
+	c.ts.visitsLook.Store(true)
 	c.hub.wake()
 	c.kick()
 }
@@ -428,6 +440,7 @@ func (c *ThreadCancel) Release() {
 	}
 	c.unblockNone()
 	_Py_unset_eval_breaker_bit(ts, _PY_CANCEL_BIT)
+	ts.visitsLook.Store(false)
 	if ts.cancel == c {
 		ts.cancel = nil
 		ts.cancelShared.Store(nil)
@@ -513,6 +526,61 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 	return cancel_raise(ts, c)
 }
 
+// cancel_visit is the look of the visits of the items of containers
+// (_Py_CheckVisit): it raises the MemoryError of the memory limit
+// (memlimit.go) or the interrupt, and returns -1. While neither applies, and
+// while a handler of the interrupt runs, within the grace, it lets the visits
+// go on without a look (visits_rest).
+//
+// Outside Python code the program is over, and the host looks at what it
+// left, such as the text of its exception, whose arguments can be such a
+// container: there the first cancelHostVisits visits raise nothing.
+func cancel_visit(ts *ThreadState) int { return cancel_visits(ts, 1) }
+
+// memoryVisits is the number of visits after which a visit raises the
+// MemoryError of _PY_MEMORY_BIT. Before that the eval breaker may get to it,
+// which first lets the finalizers of the dropped objects run and so the memory
+// go that these hold.
+const memoryVisits = 1 << 14
+
+// cancel_visits is cancel_visit for n visits.
+func cancel_visits(ts *ThreadState, n int) int {
+	if ts.recursionHeadroom != 0 {
+		return 0
+	}
+	if _Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT) {
+		if ts.memoryVisits += n; ts.memoryVisits >= memoryVisits && _PyMem_HandleBit(ts) != 0 {
+			return -1
+		}
+	}
+	c := ts.cancel
+	if c == nil || c.stage.Load() == cancelNone {
+		visits_rest(ts, cancelNone)
+		return 0
+	}
+	if ts.currentFrame == nil && c.hostVisits < cancelHostVisits {
+		c.hostVisits++
+		return 0
+	}
+	if c.stage.Load() == cancelSoft && cancel_handling(ts, c) {
+		visits_rest(ts, cancelSoft)
+		return 0
+	}
+	return _PyThreadState_CheckCancel(ts)
+}
+
+// visits_rest lets the visits of ts go on without a look, while its
+// cancellation, if it has one, is in the stage stage. What asks for a look
+// first says why, in the stage or a bit of the eval breaker, and then sets
+// visitsLook: so when it comes at the same time, either it sets visitsLook
+// after this function, or this function sees why.
+func visits_rest(ts *ThreadState, stage uint32) {
+	ts.visitsLook.Store(false)
+	if c := ts.cancel; c != nil && c.stage.Load() != stage || _Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT) {
+		ts.visitsLook.Store(true)
+	}
+}
+
 // _PyIter_CheckBounds raises what orochi's bounds ask of ts, as its next
 // check of the eval breaker would: MemoryError past the memory limit
 // (memlimit.go) or the interrupt of the cancellation of its Run, and
@@ -590,8 +658,12 @@ func _PyThreadState_CancelSwallowed(ts *ThreadState, handled Value) int {
 // ts first raises it.
 func cancel_raise(ts *ThreadState, c *ThreadCancel) int {
 	c.armed.Store(true)
+	ts.visitsLook.Store(true)
 	if ts.cancelExc.IsNULL() {
+		// Nothing raises the interrupt while it is made (cancel_visit).
+		ts.recursionHeadroom++
 		exc := PyObject_CallNoArgs(ts, typeValue(PyExc_KeyboardInterrupt))
+		ts.recursionHeadroom--
 		if exc.IsNULL() {
 			return -1
 		}
@@ -655,6 +727,8 @@ func cancel_handover(from, to *ThreadState) {
 	if !c.released && c.stage.Load() != cancelNone {
 		_Py_unset_eval_breaker_bit(from, _PY_CANCEL_BIT)
 		_Py_set_eval_breaker_bit(to, _PY_CANCEL_BIT)
+		from.visitsLook.Store(false)
+		to.visitsLook.Store(true)
 	}
 	c.mu.Unlock()
 	// The steps that the thread takes in the interpreter of to are the

@@ -72,6 +72,9 @@ func ga_repr_items_list(ts *ThreadState, writer *PyUnicodeWriter, p Value) int {
 
 // ga_repr is repr(GenericAlias): list[int], *tuple[int], tuple[()].
 func ga_repr(ts *ThreadState, self Value) Value {
+	if _Py_CheckVisit(ts) != 0 {
+		return NULL
+	}
 	alias := cast[gaobject](self.O)
 	length := PyTuple_GET_SIZE(asTuple(alias.args))
 
@@ -185,7 +188,7 @@ func tuple_extend(dst *[]Value, dstindex int, src []Value) int {
 func _Py_make_parameters(ts *ThreadState, args Value) Value {
 	// orochi: Py_EnterRecursiveCall of CPython 3.15, whose check is the
 	// C stack depth; here the count stands in for it, as below.
-	if _Py_EnterRecursiveCall(ts, " in __parameter__ calculation") != 0 {
+	if _Py_EnterRecursiveVisit(ts, " in __parameter__ calculation") != 0 {
 		return NULL
 	}
 	defer _Py_LeaveRecursiveCall(ts) // orochi: see above
@@ -368,6 +371,9 @@ func _unpack_args(ts *ThreadState, item Value) Value {
 // self with the type variables parameters substituted by item, as
 // self[item] does.
 func _Py_subs_parameters(ts *ThreadState, self, args, parameters, item Value) Value {
+	if _Py_CheckVisit(ts) != 0 {
+		return NULL
+	}
 	nparams := PyTuple_GET_SIZE(asTuple(parameters))
 	if nparams == 0 {
 		return PyErr_Format(ts, PyExc_TypeError, "%R is not a generic class", self)
@@ -552,6 +558,9 @@ func ga_getitem(ts *ThreadState, self, item Value) Value {
 
 // ga_hash is hash(GenericAlias).
 func ga_hash(ts *ThreadState, self Value) Py_hash_t {
+	if _Py_CheckVisit(ts) != 0 {
+		return -1
+	}
 	alias := cast[gaobject](self.O)
 	// orochi: an alias can be the origin of an alias, and so on: CPython
 	// recurses here and in the functions below without a check.

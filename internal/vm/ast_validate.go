@@ -43,7 +43,7 @@ import (
 // true, with RecursionError set, when there are too many: the function
 // that uses it then returns 0, as C's macro does.
 func ENTER_RECURSIVE(ts *ThreadState) bool {
-	return _Py_EnterRecursiveCall(ts, " during compilation") != 0
+	return _Py_EnterRecursiveVisit(ts, " during compilation") != 0
 }
 
 // LEAVE_RECURSIVE ends a call that ENTER_RECURSIVE counted.

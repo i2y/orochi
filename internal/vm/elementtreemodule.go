@@ -683,7 +683,7 @@ func _elementtree_Element___deepcopy___impl(ts *ThreadState, self *ElementObject
 	var element *ElementObject
 	var attrib Value
 
-	if _Py_EnterRecursiveCall(ts, " in Element.__deepcopy__") != 0 {
+	if _Py_EnterRecursiveVisit(ts, " in Element.__deepcopy__") != 0 {
 		return NULL
 	}
 	defer _Py_LeaveRecursiveCall(ts)

@@ -83,7 +83,7 @@ func frozendict_hash(ts *ThreadState, op Value) Py_hash_t {
 	   is itself a frozendict, so guard the descent to raise RecursionError
 	   rather than overflow the C stack on a deeply nested frozendict.  Keys
 	   are safe: their hashes are already computed at construction time. */
-	if _Py_EnterRecursiveCallTstate(ts, " while hashing a frozendict") != 0 {
+	if _Py_EnterRecursiveVisit(ts, " while hashing a frozendict") != 0 {
 		return -1
 	}
 

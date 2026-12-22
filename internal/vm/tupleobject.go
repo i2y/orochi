@@ -367,7 +367,10 @@ func tuple_hash(ts *ThreadState, op Value) Py_hash_t {
 	   than overflow the C stack on a deeply nested tuple. */
 	// orochi: the count stands in for the C stack depth (see
 	// _Py_EnterRecursiveCallTstate).
-	if _Py_EnterRecursiveCall(ts, " while hashing a tuple") != 0 {
+	if _Py_CheckVisit(ts) != 0 {
+		return -1
+	}
+	if _Py_EnterRecursiveCallTstate(ts, " while hashing a tuple") != 0 {
 		return -1
 	}
 
@@ -644,6 +647,9 @@ func tuple_count_impl(ts *ThreadState, self *TupleObject, value Value) Value {
 
 // tuple_richcompare is tuple's tp_richcompare.
 func tuple_richcompare(ts *ThreadState, v, w Value, op int) Value {
+	if _Py_CheckVisit(ts) != 0 {
+		return NULL
+	}
 	var vt, wt *TupleObject
 	var i int
 	var vlen, wlen int

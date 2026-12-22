@@ -3063,6 +3063,9 @@ func list_richcompare_impl(ts *ThreadState, v, w Value, op int) Value {
 
 // list_richcompare is list's tp_richcompare.
 func list_richcompare(ts *ThreadState, v, w Value, op int) Value {
+	if _Py_CheckVisit(ts) != 0 {
+		return NULL
+	}
 	return list_richcompare_impl(ts, v, w, op)
 }
 

@@ -258,7 +258,11 @@ func _PyErr_ChainExceptions1(ts *ThreadState, exc Value) {
 	}
 	if !ts.currentException.IsNULL() {
 		exc2 := PyErr_GetRaisedException(ts)
-		PyException_SetContext(exc2, exc)
+		// orochi: the interrupt of a cancelled Run is one object, which can be
+		// raised again while it is saved in exc (cancel_raise).
+		if !Is(exc2, exc) {
+			PyException_SetContext(exc2, exc)
+		}
 		PyErr_SetRaisedException(ts, exc2)
 	} else {
 		PyErr_SetRaisedException(ts, exc)

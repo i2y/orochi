@@ -4358,7 +4358,7 @@ func save(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value, pers
 
 	/* We're only calling _Py_EnterRecursiveCall here so that atomic
 	   types above are pickled faster. */
-	if _Py_EnterRecursiveCall(ts, " while pickling an object") != 0 {
+	if _Py_CheckVisit(ts) != 0 || _Py_EnterRecursiveCallTstate(ts, " while pickling an object") != 0 {
 		return -1
 	}
 

@@ -199,6 +199,9 @@ func slice_new(ts *ThreadState, t *TypeObject, args *TupleObject, kw *DictObject
 
 // slice_repr is repr(slice).
 func slice_repr(ts *ThreadState, op Value) Value {
+	if _Py_CheckVisit(ts) != 0 {
+		return NULL
+	}
 	r := asSlice(op)
 	return PyUnicode_FromFormat(ts, "slice(%R, %R, %R)", r.start, r.stop, r.step)
 }
@@ -367,6 +370,9 @@ func slice_richcompare(ts *ThreadState, v, w Value, op int) Value {
 
 // slice_hash is hash(slice), computed as tuplehash() computes it.
 func slice_hash(ts *ThreadState, op Value) Py_hash_t {
+	if _Py_CheckVisit(ts) != 0 {
+		return -1
+	}
 	v := asSlice(op)
 	// orochi: a slice can hold a slice, and so on, as a tuple (tuple_hash).
 	if _Py_EnterRecursiveCall(ts, "") != 0 {
