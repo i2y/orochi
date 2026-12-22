@@ -445,6 +445,45 @@ func exec_signal_actions() (ign, dfl []int) {
 	return ign, dfl
 }
 
+// exec_child_signals is the signal state that a child gives itself after
+// fork for the program that it executes, all of it allocated in the
+// parent: the actions that Python sees, which the process does not have
+// (exec_signal_actions), and the mask (sighub_program_mask).
+type exec_child_signals struct {
+	ign, dfl []int
+	mask     exec_child_mask
+}
+
+// exec_child_signals_of returns the signal state of a child of the run of
+// ts.
+func exec_child_signals_of(ts *ThreadState) exec_child_signals {
+	var signals exec_child_signals
+	state := sighub_state(ts.interp)
+	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
+	signals.ign, signals.dfl = exec_signal_actions()
+	signals.mask = exec_child_sigset(sighub_program_mask(state))
+	return signals
+}
+
+// apply gives the child after fork, whose handlers Go's runtime has
+// cleared, the actions and the mask. As child_exec, it must not allocate,
+// take a lock or schedule.
+//
+//go:norace
+//go:nosplit
+func (signals *exec_child_signals) apply() {
+	for _, sig := range signals.ign {
+		act := sigaction_t{sa_handler: uintptr(SIG_IGN)}
+		posixsubprocess_child_sigaction(sig, &act)
+	}
+	for _, sig := range signals.dfl {
+		act := sigaction_t{sa_handler: uintptr(SIG_DFL)}
+		posixsubprocess_child_sigaction(sig, &act)
+	}
+	exec_child_setmask(&signals.mask)
+}
+
 /* --- os.system ---------------------------------------------------------- */
 
 // os_system_impl is os.system (HAVE_SYSTEM).

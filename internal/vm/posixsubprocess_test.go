@@ -228,3 +228,24 @@ except TypeError as e:
 	// Every call here fails in the parent before a child is forked.
 	checkSameAsCPython(t, src)
 }
+
+// TestPosixsubprocessSignals compares the signal state of the programs
+// that subprocess starts: the actions and the mask of the caller, and no
+// pending signals.
+func TestPosixsubprocessSignals(t *testing.T) {
+	signalChildCheck()
+	perl := posixExecPerl(t)
+	checkSignalProgram(t, "program", posixExecSignalSetup+fmt.Sprintf(`
+import subprocess
+def probe(**kw):
+    print(subprocess.run([%q, '-e', %q], stdout=subprocess.PIPE, text=True, **kw).stdout)
+probe()
+probe(restore_signals=False)
+S.pthread_sigmask(S.SIG_SETMASK, [S.SIGINT, S.SIGTERM, S.SIGHUP])
+S.signal(S.SIGUSR2, S.SIG_DFL)
+probe()
+S.pthread_sigmask(S.SIG_SETMASK, [])
+S.signal(S.SIGHUP, S.SIG_DFL)
+probe()
+`, perl, posixExecSigprobe))
+}

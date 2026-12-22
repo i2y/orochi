@@ -633,6 +633,9 @@ available.
     `signal.signal()` replaced the handler can run the new handler.
   - `SIGPROF` with the default action does nothing, where it ends CPython's
     process.
+  - A process that starts with `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT`
+    blocked has them unblocked: Go's runtime does this before orochi runs. One
+    that arrives while the process starts ends it.
   - On Linux, a lock wait is interrupted even when `signal.siginterrupt(sig,
     False)` gave the action `SA_RESTART`, where CPython's semaphore wait is
     restarted (on macOS, CPython's lock wait ends either way).

@@ -57,8 +57,9 @@
 //     signals for the run (the command's run starts with what is left of
 //     the mask that the process inherited, see UseCSignalDefaults), whose
 //     signals the hub then catches and keeps pending (sigpending) until
-//     they are unblocked, when they take their action (the default action of SIG_DFL too: terminating, stopping or
-//     ignoring as the C library's does); the system's rules for a blocked
+//     they are unblocked, when they take their action (the default action
+//     of SIG_DFL too: terminating, stopping or ignoring as the C library's
+//     does); the system's rules for a blocked
 //     signal that its action ignores hold (sig_discarded_when_blocked),
 //     and an action that ignores a signal discards its pending instances
 //     (sig_flushes_pending), as POSIX says; sigwait, sigwaitinfo and
@@ -68,6 +69,14 @@
 //     process are its threads, as it were); raise_signal and pthread_kill
 //     send a signal to the run that calls them, at once, as C's raise
 //     sends it to the calling thread: its action runs before they return.
+//   - A process inherits a mask from its parent. Go's runtime unblocks the
+//     signals that end a Go program (SIGINT, SIGTERM, SIGHUP and SIGQUIT
+//     among them) and the ones it needs before any code of orochi runs, so
+//     the program starts with them unblocked, and one that its parent sent
+//     it before ends it. The others stay blocked in all of the runtime's
+//     threads but the one of os/signal: the first run of the command starts
+//     with them in its mask, as in C, and a thread that blocks nothing takes
+//     them once the run unblocks them (sighub_inherit).
 //   - Go's runtime takes a signal on a thread of its own and restarts the
 //     system calls it interrupts, so no blocking call fails with EINTR.
 //     The waits that a signal ends watch the trips of the run instead:
@@ -966,6 +975,11 @@ func sig_default_action(sig int) {
 	var errno int
 	sigaction(sig, &act, nil, &errno)
 	sighub.mu.Unlock()
+	// The program may have inherited sig blocked, which then every thread
+	// blocks but that of os/signal: this one takes it.
+	runtime.LockOSThread()
+	var old exec_thread_sigset
+	exec_thread_setmask(0, &old)
 	unix.Kill(unix.Getpid(), syscall.Signal(sig))
 	// That should have killed us; a signal that the process cannot die by
 	// (SIGKILL goes through, SIGSTOP has its own case) ends it as Go's
@@ -1249,15 +1263,6 @@ func pthread_sigmask(ts *ThreadState, how int, set sigset_t, oset *sigset_t) int
 	return 0
 }
 
-// sighub_child_mask returns the mask for the child of a fork that starts
-// another program for the run of ts.
-func sighub_child_mask(ts *ThreadState) exec_child_mask {
-	state := sighub_state(ts.interp)
-	sighub.mu.Lock()
-	defer sighub.mu.Unlock()
-	return exec_child_sigset(sighub_program_mask(state))
-}
-
 // sighub_program_mask returns the mask with which a program starts that the
 // run of state (nil for a run without signals) starts: the signals that the
 // run blocks. The run of the command has taken over the mask that the
@@ -1367,12 +1372,16 @@ func _PyOS_Kill(pid int, sig int) error {
 // signal goes to the Go function that took its action.
 func sighub_kill(sig int, self bool, send func() error) error {
 	self = self && sig > 0 && sig < Py_NSIG
+	// The hub catches sig, by the mutex.
+	caught := func() bool {
+		return sighub.chans[sig] != nil && !sighub.systemIgnored[sig] ||
+			sig == int(unix.SIGPROF) && sighub.unwatchProf != nil
+	}
 	wait := false
 	var n uint64
 	if self {
 		sighub.mu.Lock()
-		wait = sighub.chans[sig] != nil && !sighub.systemIgnored[sig] ||
-			sig == int(unix.SIGPROF) && sighub.unwatchProf != nil
+		wait = caught()
 		n = sighub.received[sig]
 		sighub.mu.Unlock()
 	}
@@ -1396,10 +1405,12 @@ func sighub_kill(sig int, self bool, send func() error) error {
 	if !wait {
 		return nil
 	}
-	deadline := time.Now().Add(time.Second)
+	// The signal comes, however busy the machine is, unless another thread
+	// changes its action meanwhile.
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		sighub.mu.Lock()
-		if sighub.received[sig] != n {
+		if sighub.received[sig] != n || !caught() {
 			sighub.mu.Unlock()
 			return nil
 		}

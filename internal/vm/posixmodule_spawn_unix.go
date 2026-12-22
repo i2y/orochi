@@ -433,9 +433,7 @@ type posix_spawn_child struct {
 	attr    *posix_spawnattr_t
 
 	// The state that the process has for Python (posixmodule_exec_unix.go).
-	ign  []int
-	dfl  []int
-	mask exec_child_mask
+	signals exec_child_signals
 	// The RLIMIT_NOFILE to set, if restoreNofile (fdlimit_unix.go).
 	restoreNofile bool
 	nofile        unix.Rlimit
@@ -477,10 +475,7 @@ func posix_spawn_child_new(ts *ThreadState, argv, envp []string) *posix_spawn_ch
 	for i, entry := range envp {
 		child.envp[i] = posixsubprocess_nul(entry)
 	}
-	sighub.mu.Lock()
-	child.ign, child.dfl = exec_signal_actions()
-	sighub.mu.Unlock()
-	child.mask = sighub_child_mask(ts)
+	child.signals = exec_child_signals_of(ts)
 	child.nofile, child.restoreNofile = nofile_restore()
 	child.runtimeFds = runtime_child_fds()
 	return child
@@ -653,15 +648,7 @@ func posix_spawn_child_state(child *posix_spawn_child) {
 	// and give the thread its mask back, as child_exec does.
 	posixsubprocess_runtime_AfterForkInChild()
 	runtime_child_close(child.runtimeFds)
-	for _, sig := range child.ign {
-		act := sigaction_t{sa_handler: uintptr(SIG_IGN)}
-		posixsubprocess_child_sigaction(sig, &act)
-	}
-	for _, sig := range child.dfl {
-		act := sigaction_t{sa_handler: uintptr(SIG_DFL)}
-		posixsubprocess_child_sigaction(sig, &act)
-	}
-	exec_child_setmask(&child.mask)
+	child.signals.apply()
 	if child.closeFds {
 		posixsubprocess_close_open_fds(3, child.keepFds, child.maxFD, child.direntBuf)
 	}

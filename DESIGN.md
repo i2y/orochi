@@ -982,6 +982,14 @@ it (`signal.setitimer` with `ITIMER_PROF` sends it) the hub gets it in a way of 
 (`sighub_watch_sigprof`): on darwin from a kqueue (`EVFILT_SIGNAL`), which leaves the runtime's
 handler alone, and on linux from a handler in assembly that counts the signal and wakes a futex.
 
+The program that a process executes, or that a child of it does, starts with the actions and the
+mask that Python sees, which the process itself does not have: `os.execv`, `os.system`,
+`os.posix_spawn` and `_posixsubprocess` give them to it (`exec_child_signals`). In the other
+direction, a process that starts with signals blocked has them in the mask of its run
+(`sighub_inherit`), except for the signals that end a Go program (`SIGINT`, `SIGTERM`, `SIGHUP`,
+`SIGQUIT` and others): Go's runtime unblocks these before the first line of Go runs, so the program
+cannot know that they were blocked, and one that was sent before ends it.
+
 Go's runtime also has file descriptors of its own (its poller's, darwin's pipe for the signals and
 linux's file of the cgroup's CPU limit), and the process ends when one of the first two is closed
 under it. python3 has none, and a daemon closes every descriptor from 3 on. So the runtime's

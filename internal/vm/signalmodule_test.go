@@ -1211,3 +1211,53 @@ except ZeroDivisionError as e:
     print(e, time.monotonic() - t0 < 9)
 `)
 }
+
+// TestSignalInheritedMask compares a program that starts with signals
+// blocked, one of them pending: its mask, what it gets when it unblocks
+// them, and the default action of one after that. Go's runtime unblocks
+// some signals before orochi runs (see the top of signalmodule_unix.go);
+// these are not among them.
+func TestSignalInheritedMask(t *testing.T) {
+	signalChildCheck()
+	perl := posixExecPerl(t)
+	const start = `use POSIX ();
+my $set = POSIX::SigSet->new(POSIX::SIGUSR1(), POSIX::SIGUSR2(), POSIX::SIGALRM());
+POSIX::sigprocmask(POSIX::SIG_BLOCK(), $set) or die;
+kill 'USR1', $$;
+exec {$ARGV[0]} @ARGV or die;
+`
+	const src = signalPrelude + `
+names = {signal.SIGUSR1: 'USR1', signal.SIGUSR2: 'USR2', signal.SIGALRM: 'ALRM'}
+def blocked():
+    return [names.get(s, s) for s in sorted(signal.pthread_sigmask(signal.SIG_BLOCK, []))]
+print(sorted(blocked()))
+print(wait_for(lambda: signal.SIGUSR1 in signal.sigpending()))
+got = []
+for s in signal.SIGUSR1, signal.SIGUSR2:
+    signal.signal(s, lambda s, f: got.append(names[s]))
+posix.kill(posix.getpid(), signal.SIGUSR2)
+print(got, len(signal.sigpending()))
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGUSR1, signal.SIGUSR2])
+print(wait_for(lambda: len(got) == 2), sorted(got), blocked())
+posix.kill(posix.getpid(), signal.SIGALRM)
+print([names[s] for s in signal.sigpending()], flush=True)
+signal.sigwait([signal.SIGALRM])
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGALRM])
+print(blocked(), flush=True)
+posix.kill(posix.getpid(), signal.SIGALRM)
+time.sleep(10)
+print('alive')
+`
+	run := func(cmd *exec.Cmd) string {
+		cmd.Args = append([]string{perl, "-e", start, cmd.Path}, cmd.Args[1:]...)
+		cmd.Path = perl
+		stdout, stderr, end := signalRun(t, cmd)
+		return stdout + stderr + end
+	}
+	want := run(cpytest.Command(t, "-c", src))
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(cpytest.Env(), signalModeEnv+"=program", signalProgramEnv+"="+src)
+	if got := run(cmd); got != want {
+		t.Errorf("output differs:\n%s", lineDiff(got, want))
+	}
+}
