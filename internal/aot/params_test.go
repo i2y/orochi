@@ -175,6 +175,11 @@ class A:
     def f(self, n):
         return n + 1
 `, "A.f 1 self=app.py:B; n=int", "A.f(self: __main__:A, n: int) -> int"},
+		{"a name that is private to its class", `
+class A:
+    def f(self, __n):
+        return __n + 1
+`, "A.f 1 self=app.py:A; _A__n=int", "A.f(self: __main__:A, _A__n: int) -> int"},
 		{"a function that changed", `
 def f_changed(x):
     return x + 1

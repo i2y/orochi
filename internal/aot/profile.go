@@ -154,7 +154,7 @@ func (t *types) signatures(c *candidate, f *aotprofile.Function) ([]sigGuess, er
 			if p.kind == paramArgs || p.kind == paramKwargs {
 				continue
 			}
-			x, err := t.typeOf(call.Args[p.name])
+			x, err := t.typeOf(call.Args[c.code.LocalsPlusNames[i]])
 			if err != nil {
 				return nil, fmt.Errorf("%s:%d: %s: %v", f.Path, f.Line, f.Name, err)
 			}
