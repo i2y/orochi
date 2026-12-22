@@ -164,8 +164,8 @@ with tempfile.TemporaryDirectory() as d:
 }
 
 // TestPosixFileFailsAtOnce compares the reads and writes of the thread that
-// handles signals with descriptors that are never ready for them: they fail
-// at once and do not wait.
+// handles signals with descriptors that are never ready for them, or not
+// open: they fail at once and do not wait.
 func TestPosixFileFailsAtOnce(t *testing.T) {
 	checkSameAsCPython(t, `
 import os, signal, socket, sys
@@ -205,6 +205,13 @@ for label, readable, writable in (('empty', w, r), ('full', fw, fr), ('stream', 
     if sys.platform == 'linux':
         show(label + ' preadv', os.preadv, readable, [bytearray(1)], -1)
         show(label + ' pwritev', os.pwritev, writable, [b'x'], -1)
+for fd in (200, 1000, 1023, 1024, 5000, 2**31 - 1, -1):
+    show('closed %d read' % fd, os.read, fd, 1)
+    show('closed %d readv' % fd, os.readv, fd, [bytearray(1)])
+    show('closed %d write' % fd, os.write, fd, b'x')
+    show('closed %d writev' % fd, os.writev, fd, [b'x'])
+show('empty read of 0', os.read, w, 0)
+show('empty write of 0', os.write, r, b'')
 signal.signal(signal.SIGALRM, old)
 for x in (r, w, fr, fw):
     os.close(x)
