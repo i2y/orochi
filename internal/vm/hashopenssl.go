@@ -436,6 +436,12 @@ func py_digest_by_digestmod(ts *ThreadState, module, digestmod Value) *hashopens
 		return nil
 	}
 
+	// A program can change the dict: `_constructors | x` passes it to
+	// x.__ror__.
+	if !PyUnicode_Check(name_obj) { // PyUnicode_AsUTF8
+		PyErr_BadArgument(ts)
+		return nil
+	}
 	name, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(name_obj))
 	if !ok {
 		return nil

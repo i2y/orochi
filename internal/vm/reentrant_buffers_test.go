@@ -294,6 +294,25 @@ False
 	})
 }
 
+// TestHashlibConstructorsChanged changes the names of the digests in the dict
+// behind the proxy _hashlib._constructors, which a __ror__ is given.
+func TestHashlibConstructorsChanged(t *testing.T) {
+	inChild(t, func() {
+		checkSameAsCPython(t, reentrantPrologue+`
+import _hashlib
+class Get:
+    def __ror__(self, other): self.d = other
+g = Get()
+_hashlib._constructors | g
+f = _hashlib.openssl_sha256
+old = g.d[f]
+for new in 5, b'sha256', None, [], 'sha512', old:
+    g.d[f] = new
+    t(_hashlib.hmac_digest, b'k', b'm', f)
+`)
+	})
+}
+
 // TestMemoryviewReleasedInUse releases a memoryview of an mmap, and closes the
 // mmap, from the index of an assignment and from the __buffer__ of what the
 // view is compared with. CPython goes on with the memory that is gone.
