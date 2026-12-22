@@ -5,96 +5,13 @@ package vm
 // This file also has the runner of the programs of bisectmodule_test.go and
 // heapqmodule_test.go.
 
-import (
-	"bytes"
-	"fmt"
-	"runtime/debug"
-	"strings"
-	"sync"
-	"testing"
-)
+import "testing"
 
-// randBisectHeapqStartupImports reports whether the start-up installs the
-// import system, so that a program run by runOrochi imports _random,
-// _bisect and _heapq.
-var randBisectHeapqStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _random, _bisect, _heapq\n")
-	return status == 0
-})
-
-// checkRandBisectHeapqProgram runs src, which imports _random, _bisect or
-// _heapq, with orochi and with CPython 3.15 and fails the test when their
-// standard output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts the built-in modules _random, _bisect and _heapq in
-// sys.modules itself, and runs src as the -c command runs it; once the
-// start-up imports them, the test is checkSameAsCPython's. (A copy of
-// collectionsmodule_test.go's checkCollectionsProgram.)
+// checkRandBisectHeapqProgram runs src, which imports _random, _bisect or _heapq,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkRandBisectHeapqProgram(t *testing.T, src string) {
 	t.Helper()
-	if randBisectHeapqStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runRandBisectHeapqProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// runRandBisectHeapqProgram runs src in the __main__ module of a new
-// interpreter whose sys.modules has _random, _bisect and _heapq (see
-// checkRandBisectHeapqProgram), and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
-func runRandBisectHeapqProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{
-			{"_random", PyInit__random},
-			{"_bisect", PyInit__bisect},
-			{"_heapq", PyInit__heapq},
-		} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // randomPrelude imports the module and defines show(label, f), which
@@ -214,13 +131,8 @@ print(r.getstate() == R(3).getstate())
 }
 
 // TestRandomSeedBytearray compares the errors of seeding with a
-// bytearray, which cannot be hashed. orochi: bytearray
-// (Objects/bytearrayobject.c) is not translated yet; the test skips itself
-// until it is.
+// bytearray, which cannot be hashed.
 func TestRandomSeedBytearray(t *testing.T) {
-	if out, _ := runRandBisectHeapqProgram(t, "print('bytearray' in dir(__builtins__))\n"); out != "True\n" {
-		t.Skip("orochi has no bytearray yet")
-	}
 	checkRandBisectHeapqProgram(t, randomPrelude+`
 show('bytearray', lambda: R(bytearray(b'abc')))
 r = R(1)

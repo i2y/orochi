@@ -21,11 +21,7 @@ package vm
 // os.set_blocking), where BlockingIOError gets FileIO's errno (EAGAIN).
 
 import (
-	"bytes"
-	"fmt"
-	"runtime/debug"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -33,8 +29,7 @@ import (
 // bufferedPrelude defines show(label, f), which prints repr(f()), or the
 // type and message of the exception f raises with its cause or context,
 // with the addresses masked; Raw and RawAll, raw streams over bytes that
-// log the calls made on them; log(raw), which prints and clears the log;
-// and bytearray, where orochi's builtins do not have it yet.
+// log the calls made on them; and log(raw), which prints and clears the log.
 const bufferedPrelude = `import _io
 
 def mask(s):
@@ -201,96 +196,14 @@ def log(raw):
     print('  log:', '; '.join(raw.log))
     raw.log.clear()
 
-class _Grab(_io._RawIOBase):
-    def readinto(self, b):
-        global bytearray
-        bytearray = type(b)
-        return 0
-_Grab().read(1)
-
 keep = []
 `
 
-// bufferedStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports _io.
-var bufferedStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _io\n")
-	return status == 0
-})
-
 // bufferedCheckProgram runs bufferedPrelude followed by src with orochi
-// and with CPython 3.15 and fails the test when their standard output,
-// standard error or exit status differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts a new _io module in sys.modules itself and runs the
-// program as the -c command runs it (bufferedRunProgram); once the
-// start-up imports _io, the test is checkSameAsCPython's.
+// and with CPython 3.15 (checkSameAsCPython).
 func bufferedCheckProgram(t *testing.T, src string) {
 	t.Helper()
-	src = bufferedPrelude + src
-	if bufferedStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
-	gotOut, gotErr, gotStatus := bufferedRunProgram(t, src)
-	if gotStatus != wantStatus {
-		t.Errorf("exit status %d, want %d", gotStatus, wantStatus)
-	}
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// bufferedRunProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _io (see bufferedCheckProgram), and returns what
-// it wrote to the standard output and error and its exit status, as
-// Py_RunMain gives it: 1 when src raised an exception, 120 when the
-// finalization failed. A panic of the interpreter fails the test.
-func bufferedRunProgram(t *testing.T, src string) (string, string, int) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	exitcode := 0
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s", status.Func, status.ErrMsg)
-			return
-		}
-		mod := PyInit__io(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "_io", mod) < 0 {
-			failure = "module _io: " + formatExceptionForPanic(ts)
-			return
-		}
-		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
-			exitcode = 1
-		}
-		if Py_FinalizeEx(ts) < 0 {
-			exitcode = 120
-		}
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String(), exitcode
+	checkSameAsCPython(t, bufferedPrelude+src)
 }
 
 // TestBufferedReaderRead compares BufferedReader's reads (peek, read,

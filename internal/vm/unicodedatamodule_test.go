@@ -8,89 +8,21 @@ package vm
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/i2y/orochi/internal/pyunicode"
 )
 
-// unicodedataStartupImports reports whether the start-up installs the
-// import system, so that a program run by runOrochi imports unicodedata.
-var unicodedataStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import unicodedata\n")
-	return status == 0
-})
-
-// checkUnicodedataProgram runs src, which imports unicodedata, with
-// orochi and with CPython 3.15 and fails the test when their standard
-// output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts the module that PyInit_unicodedata makes in
-// sys.modules, and runs src as the -c command runs it; once the start-up
-// imports it, the test is checkSameAsCPython's.
+// checkUnicodedataProgram runs src, which imports unicodedata,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkUnicodedataProgram(t *testing.T, src string) {
 	t.Helper()
-	if unicodedataStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runUnicodedataProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// runUnicodedataProgram runs src in the __main__ module of a new
-// interpreter whose sys.modules has unicodedata (see
-// checkUnicodedataProgram), and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
-func runUnicodedataProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		mod := PyInit_unicodedata(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "unicodedata", mod) < 0 {
-			failure = "module unicodedata: " + formatExceptionForPanic(ts)
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // TestUnicodedataInittab checks that unicodedata is in the table of

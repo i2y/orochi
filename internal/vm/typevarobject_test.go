@@ -9,11 +9,12 @@ import (
 // The differential tests of typevarobject.go and typingmodule.go evaluate
 // Python expressions in orochi and print the same expressions with
 // CPython, and TestTypeParamsSource runs programs with the syntax of type
-// parameters in both. orochi cannot import the typing module
-// (Lib/typing.py) yet, as it needs the import system, so in both
-// interpreters sys.modules['typing'] is the module of typevarFakeTyping,
-// which has the helpers that typevarobject.c calls. TestTypevarIntrinsics
-// makes with the intrinsics, from Go, what CPython makes with the syntax.
+// parameters in both. In both interpreters of the first ones
+// sys.modules['typing'] is the module of typevarFakeTyping, whose versions
+// of the helpers that typevarobject.c calls return their arguments;
+// TestTypeParamsSource runs its programs with that module and with
+// Lib/typing.py. TestTypevarIntrinsics makes with the intrinsics, from Go,
+// what CPython makes with the syntax.
 
 // typevarFakeTyping is the source of the module that stands for typing in
 // both interpreters. Its _type_check returns its argument as typing's does
@@ -606,7 +607,7 @@ func TestTypevarIntrinsics(t *testing.T) {
 }
 
 // typevarSourcePrelude installs the module of typevarFakeTyping as typing
-// in a program (orochi cannot import modules yet) and defines report(),
+// in a program and defines report(),
 // which prints the outcome of a function as r() does.
 const typevarSourcePrelude = `import sys
 typing = type(sys)('typing')
@@ -623,6 +624,12 @@ def report(f):
 // and type aliases in orochi and CPython and compares what they print.
 func TestTypeParamsSource(t *testing.T) {
 	prelude := fmt.Sprintf(typevarSourcePrelude, typevarFakeTyping)
+	t.Run("helpers", func(t *testing.T) { testTypeParamsSource(t, prelude) })
+	_, report, _ := strings.Cut(prelude, "sys.modules['typing'] = typing\n")
+	t.Run("typing", func(t *testing.T) { testTypeParamsSource(t, "import sys, typing\n"+report) })
+}
+
+func testTypeParamsSource(t *testing.T, prelude string) {
 	t.Run("functions", func(t *testing.T) {
 		checkSameAsCPython(t, prelude+`def f[T: int, U: (int, str), V = int, *Ts = (int,), **P = [int]](): pass
 T, U, V, Ts, P = f.__type_params__
@@ -635,7 +642,9 @@ print(T.has_default(), V.has_default(), Ts.has_default(), P.has_default())
 print(T.evaluate_bound(1), U.evaluate_constraints(1), V.evaluate_default(1))
 print(Ts.evaluate_default(1), P.evaluate_default(1), T.evaluate_default, U.evaluate_bound)
 print(T.__reduce__(), Ts.__reduce__(), P.__reduce__())
-print(list(Ts), T.__typing_subst__(int), P.__typing_subst__(int))
+print(list(Ts), T.__typing_subst__(int))
+report(lambda: P.__typing_subst__(int))
+report(lambda: P.__typing_subst__([int, str]))
 report(lambda: Ts.__typing_subst__(int))
 report(lambda: T.__typing_prepare_subst__(list[T], ()))
 report(lambda: V.__typing_prepare_subst__(dict[T, V], (str,)))

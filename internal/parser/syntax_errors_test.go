@@ -195,10 +195,6 @@ func TestSyntaxErrors(t *testing.T) {
 		ok, why := compareWithExpected(it.src, it.mode, 0, 0, x)
 		if ok {
 			same++
-		} else if strings.Contains(it.src, "\x00") {
-			// internal/tokenizer does not yet reproduce CPython's unlocated
-			// null-byte error; keep the inputs here and report the tokenizer bug.
-			t.Logf("known tokenizer mismatch: mode %d source %q: %s", it.mode, it.src, why)
 		} else {
 			diff++
 			if len(details) < 100 {

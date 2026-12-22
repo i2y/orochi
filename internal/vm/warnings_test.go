@@ -4,16 +4,15 @@ package vm
 // compared with CPython 3.15.
 //
 // CPython shows a warning with the warnings module of the standard library
-// (warnings._showwarnmsg), which orochi cannot import yet (there is no
-// importlib): orochi shows warnings with show_warning, the fallback in C
-// that CPython takes when the warnings module cannot be imported. So the
-// CPython side of these tests runs with sys.modules['warnings'] = None,
-// which makes CPython take the same fallback, and calls _warnings, the
-// module in C, directly. Its calls run in Python frames, while the orochi
-// side calls from Go, where no Python code runs: so the CPython side passes
-// stack levels that go past all of its frames (100), and on both sides a
-// warning raised that way is attributed to "<sys>" line 0, in the module
-// sys, with the registry sys.__warningregistry__ (setup_context).
+// (warnings._showwarnmsg), and with show_warning, in C, when that cannot be
+// imported. These tests are of show_warning: their thread states have no
+// importlib, the CPython side runs with sys.modules['warnings'] = None, and
+// both call _warnings, the module in C, directly. The calls of CPython run
+// in Python frames, while the orochi side calls from Go, where no Python
+// code runs: so the CPython side passes stack levels that go past all of its
+// frames (100), and on both sides a warning raised that way is attributed to
+// "<sys>" line 0, in the module sys, with the registry
+// sys.__warningregistry__ (setup_context).
 
 import (
 	"encoding/hex"
@@ -1047,11 +1046,9 @@ func TestWarningsSourceLine(t *testing.T) {
 // TestWarningsLoaderSource checks the source lines that warn_explicit
 // gets from the loader of module_globals (get_source_line, through
 // importlib._bootstrap_external._bless_my_loader), and its errors, against
-// CPython's. It runs in an interpreter whose import system has the
-// importers of the file system (newImportTest), as get_source_line needs
-// importlib; it is skipped while that cannot be set up.
+// CPython's.
 func TestWarningsLoaderSource(t *testing.T) {
-	checkImportProgram(t, true, `import sys
+	checkSameAsCPython(t, `import sys
 sys.modules['warnings'] = None
 import _warnings
 class Loader:
@@ -1232,11 +1229,9 @@ print(sorted(k[2] for k in __warningregistry__ if k != 'version'))
 // levels go through frames (internal frames of importlib, frames skipped by
 // skip_file_prefixes, levels past all frames), with registries and modules
 // from the globals of frames, and compares what the program writes with
-// CPython's. It runs in an interpreter whose import system has the
-// importers of built-in modules (newImportTest), so that the program can
-// import _warnings; it is skipped while that cannot be set up.
+// CPython's.
 func TestWarningsFrames(t *testing.T) {
-	checkImportProgram(t, false, `import sys
+	checkSameAsCPython(t, `import sys
 sys.modules['warnings'] = None
 import _warnings
 def f(level):
@@ -1351,7 +1346,7 @@ for src in ["'\\N{}'", "'\\N{'", "'\\N'", "'\\N{zz}'", "'\\Nx'", "'ab\\N{}cd'", 
 // warn_explicit of 3.15 in the loader-source setting: the type error names
 // "a dict or a frozendict", and a frozendict is a valid module_globals.
 func TestWarningsLoaderSource315(t *testing.T) {
-	checkImportProgram(t, true, `import sys
+	checkSameAsCPython(t, `import sys
 sys.modules['warnings'] = None
 import _warnings
 class Loader:

@@ -30,12 +30,6 @@ func timeEnv(tz string) []string {
 
 // runTimeProgram runs src with orochi, with the environment env, and
 // returns its standard output and standard error.
-//
-// orochi: the start-up does not install the whole import system yet (see
-// the top of pylifecycle.go), so an import statement finds only the modules
-// in sys.modules. Until it does, the run starts an interpreter as the
-// start-up does, puts the built-in modules time, errno, _stat and atexit in
-// sys.modules itself, and runs src as the -c command runs it.
 func runTimeProgram(t *testing.T, env []string, src string) (string, string) {
 	t.Helper()
 	return runTimeProgramWith(t, env, nil, src)
@@ -66,21 +60,6 @@ func runTimeProgramWith(t *testing.T, env []string, setup func(*ThreadState), sr
 		if _PyStatus_EXCEPTION(status) {
 			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
 			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{
-			{"time", PyInit_time},
-			{"errno", PyInit_errno},
-			{"_stat", PyInit__stat},
-			{"atexit", PyInit_atexit},
-		} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
 		}
 		if setup != nil {
 			setup(ts)

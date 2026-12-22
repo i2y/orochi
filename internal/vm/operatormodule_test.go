@@ -159,13 +159,12 @@ for name in BINARY + INPLACE + UNARY + ['setitem', 'delitem']:
 func TestOperatorMisc(t *testing.T) {
 	checkFunctoolsProgram(t, functoolsPrelude+operatorPrelude+`
 cd = op._compare_digest
-# orochi: bytearray and memoryview (Objects/bytearrayobject.c,
-# Objects/memoryobject.c) are not translated yet: the buffers are bytes.
 for a, b in [('abc', 'abc'), ('abc', 'abd'), ('a', 'ab'), ('', ''), ('ab', 'a'),
              (b'abc', b'abc'), (b'abc', b'abd'), (b'', b'x'), (b'\xff' * 100, b'\xff' * 100),
              ('abc', b'abc'), (b'abc', 'abc'), ('é', 'é'), ('a', 'é'), ('é', 1), (1, 1),
-             ('abc', 1), (1, b'a'), (None, None), ([1], [1])]:
-    show('_compare_digest(%r, %r)' % (a, b), lambda: cd(a, b))
+             ('abc', 1), (1, b'a'), (None, None), ([1], [1]), (bytearray(b'abc'), b'abc'),
+             (b'abd', memoryview(b'abc')), (memoryview(b'abcdef')[::2], b'ace'), (bytearray(b'a'), 'a')]:
+    show('_compare_digest(%s, %s)' % (mask(repr(a)), mask(repr(b))), lambda: cd(a, b))
 class S(str):
     pass
 show('_compare_digest(S, str)', lambda: cd(S('ab'), 'ab'))

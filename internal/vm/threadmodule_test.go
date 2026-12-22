@@ -5,49 +5,18 @@ package vm
 // must be the same.
 
 import (
-	"bytes"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
-	"runtime/debug"
-	"strings"
-	"sync"
 	"testing"
-	"time"
-
-	"github.com/i2y/orochi/internal/cpytest"
 )
-
-// threadStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports threading.
-var threadStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import threading\n")
-	return status == 0
-})
 
 // checkThreadProgram runs src, which imports _thread or threading, with
 // orochi and with CPython 3.15 and fails the test when their standard
 // output, standard error or exit status differ, once the addresses in
 // them (" at 0x...") are masked.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts in sys.modules the modules that threading imports
-// (see runThreadProgram), and runs src as the -c command runs it; once the
-// start-up imports threading, the test is checkSameAsCPython's.
 func checkThreadProgram(t *testing.T, src string) {
 	t.Helper()
-	var gotOut, gotErr string
-	var gotStatus int
 	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
-	if threadStartupImports() {
-		gotOut, gotErr, gotStatus = runOrochi(src)
-	} else {
-		gotOut, gotErr, gotStatus = runThreadProgram(t, src)
-	}
+	gotOut, gotErr, gotStatus := runOrochi(src)
 	same := func(wantOut, wantErr string, wantStatus int) bool {
 		return gotStatus == wantStatus &&
 			threadMaskAddresses(gotOut) == threadMaskAddresses(wantOut) &&
@@ -73,177 +42,6 @@ var threadAddressRE = regexp.MustCompile(` at 0x[0-9a-f]+`)
 // from run to run, with " at 0x?".
 func threadMaskAddresses(s string) string {
 	return threadAddressRE.ReplaceAllString(s, " at 0x?")
-}
-
-// cpythonThreadingFiles caches cpythonThreadingFile by the path of CPython.
-var cpythonThreadingFiles sync.Map
-
-// cpythonThreadingFile returns the file name of the threading module of
-// CPython 3.15 (cpython), which the threading module of runThreadProgram
-// takes, so that the frames of tracebacks name the same file.
-func cpythonThreadingFile(t *testing.T) string {
-	t.Helper()
-	python := cpython(t)
-	if f, ok := cpythonThreadingFiles.Load(python); ok {
-		return f.(string)
-	}
-	cmd := exec.Command(python, "-P", "-s", "-B", "-c", "import threading; print(threading.__file__)")
-	cmd.Env = cpytest.Env()
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("python3: %v", err)
-	}
-	f := strings.TrimSpace(string(out))
-	cpythonThreadingFiles.Store(python, f)
-	return f
-}
-
-// threadTestTimeStart is the origin of the clock of the time stand-in.
-var threadTestTimeStart = time.Now()
-
-// threadTestModules are the stand-ins of runThreadProgram written in Go:
-// time.monotonic and time.sleep, which releases the GIL while it sleeps,
-// and _contextvars' Context.run, which calls its argument without a frame
-// of its own, as CPython's does.
-var threadTestModules = []PyMethodDef{
-	{MlName: "monotonic", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, module Value) Value {
-		return PyFloat_FromDouble(time.Since(threadTestTimeStart).Seconds())
-	})},
-	{MlName: "sleep", MlFlags: METH_O, MlMeth: methO(func(ts *ThreadState, module, arg Value) Value {
-		secs := PyFloat_AsDouble(ts, arg)
-		if secs == -1 && PyErr_Occurred(ts) != nil {
-			return NULL
-		}
-		save := PyEval_SaveThread(ts)
-		time.Sleep(time.Duration(secs * float64(time.Second)))
-		PyEval_RestoreThread(save)
-		return Py_None
-	})},
-	{MlName: "call", MlFlags: METH_VARARGS | METH_KEYWORDS, MlMeth: methVarargsKw(func(ts *ThreadState, module Value, args *TupleObject, kwargs *DictObject) Value {
-		rest := PyTuple_GetSlice(ts, args.value(), 1, len(args.ObItem))
-		if rest.IsNULL() {
-			return NULL
-		}
-		return PyObject_Call(ts, args.ObItem[0], asTuple(rest), kwargs)
-	})},
-}
-
-// threadTestStandIns is the source of the stand-ins of runThreadProgram
-// written in Python, run in a module that has the functions of
-// threadTestModules: the modules that threading imports and that orochi
-// does not have yet (os, time, _contextvars and types).
-const threadTestStandIns = `
-import sys
-def module(name, **attrs):
-    m = type(sys)(name)
-    for k, v in attrs.items():
-        setattr(m, k, v)
-    sys.modules[name] = m
-    return m
-
-module('os')
-module('time', monotonic=monotonic, sleep=sleep)
-
-class Context:
-    run = call
-module('_contextvars', Context=Context, copy_context=Context)
-module('types', GenericAlias=type(list[int]))
-`
-
-// runThreadProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _thread, _weakref, _collections and itertools, the
-// stand-ins of threadTestStandIns, and _weakrefset and threading run from
-// CPython's Lib (see checkThreadProgram). It returns what src wrote to the
-// standard output and error, and the exit status of the -c command (1 when
-// src raised an exception). A panic of the interpreter fails the test.
-func runThreadProgram(t *testing.T, src string) (string, string, int) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	lib := testLibDir()
-	weakrefset, err := os.ReadFile(filepath.Join(lib, "_weakrefset.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	threading, err := os.ReadFile(filepath.Join(lib, "threading.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	threadingFile := cpythonThreadingFile(t)
-	var failure string
-	status := 0
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, st := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(st) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", st.Func, st.ErrMsg, stderr.String())
-			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{
-			{"_thread", PyInit__thread},
-			{"_weakref", PyInit__weakref},
-			{"_collections", PyInit__collections},
-			{"itertools", PyInit_itertools},
-		} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
-		}
-		run := func(name, filename string, src []byte, funcs []PyMethodDef) bool {
-			mod := PyImport_AddModuleRef(ts, name)
-			if mod.IsNULL() {
-				failure = name + ": " + formatExceptionForPanic(ts)
-				return false
-			}
-			d := PyModule_GetDict(ts, mod)
-			if funcs != nil && PyModule_AddFunctions(ts, mod, funcs) < 0 {
-				failure = name + ": " + formatExceptionForPanic(ts)
-				return false
-			}
-			co := Py_CompileStringExFlags(ts, src, filename, Py_file_input, nil, -1)
-			if co.IsNULL() || PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
-				PyEval_EvalCode(ts, co, asDict(d), d).IsNULL() {
-				failure = name + ": " + formatExceptionForPanic(ts)
-				return false
-			}
-			return true
-		}
-		if !run("_lane_thread_standins", "<stand-ins>", []byte(threadTestStandIns), threadTestModules) ||
-			!run("_weakrefset", filepath.Join(filepath.Dir(threadingFile), "_weakrefset.py"), weakrefset, nil) ||
-			!run("threading", threadingFile, threading, nil) {
-			return
-		}
-		if PyRun_SimpleStringFlags(ts, []byte(src), nil) < 0 {
-			status = 1
-		}
-		if Py_FinalizeEx(ts) < 0 {
-			status = 120
-		}
-		// orochi: _Py_Finalize does not mark the thread states of the
-		// daemon threads still running as shutting down yet, which makes
-		// them end when they wait for the GIL: the test does it.
-		for p := _PyThreadState_RemoveExcept(ts); p != nil; p = p.next {
-			_PyThreadState_SetShuttingDown(p)
-		}
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String(), status
 }
 
 func TestThreadModuleAttributes(t *testing.T) {
@@ -602,13 +400,9 @@ print(_weakref.ref(w)() is w)
 }
 
 func TestThreadExceptHook(t *testing.T) {
-	// orochi: _PyErr_Display tries traceback._print_exception_bltin
-	// first, which orochi cannot import yet, then prints the exception
-	// itself to the file given (pythonrun_display.go). CPython's traceback
-	// module prints to sys.stderr (sys.__stderr__ when it is None) and
-	// shows the source lines of the -c command: the program prints to
-	// sys.stderr only, and its tracebacks have frames of code with no
-	// source.
+	// C's _thread._excepthook writes to the file of the thread, where the
+	// traceback module writes to sys.stderr (sys.__stderr__ when it is None):
+	// the program prints to sys.stderr only.
 	checkThreadProgram(t, `import _thread, sys`+threadShow+`
 A = _thread._ExceptHookArgs
 print(A.__name__, A.n_fields, A.n_sequence_fields, A.n_unnamed_fields)
@@ -1019,9 +813,9 @@ print('main done', _thread._count() >= 2)
 
 // TestThreadImportable imports _thread through the import system, which
 // importlib._bootstrap._setup imports first (its _thread, _warnings and
-// _weakref). It is skipped while importlib cannot be installed.
+// _weakref).
 func TestThreadImportable(t *testing.T) {
-	it := newImportTest(t, false)
+	it := impStartInterpreter(t)
 	ts := it.ts
 	mod := PyImport_ImportModule(ts, "_thread")
 	if mod.IsNULL() {

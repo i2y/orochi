@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"strconv"
 	"testing"
 )
 
@@ -587,47 +586,13 @@ for n in NAMES:
 `)
 }
 
-// TestCodecsModuleEncodings imports the encodings package (Lib/encodings
-// of CPython 3.15.3) through importlib, as _PyCodec_InitRegistry does at
-// start-up, and compares the codecs that it registers: the text codecs of
-// Python modules (charmap tables, cp*, iso8859_*, mac_*, utf_8_sig,
-// punycode, ...), the aliases and the non-text codec rot13, with str
-// methods and the codecs module. orochi: left out are the codecs whose
-// modules import C modules that orochi does not have yet: the CJK codecs
-// (_codecs_jp, ...), idna (unicodedata through stringprep), base64, hex,
-// quopri and uu (binascii), zlib and bz2.
+// TestCodecsModuleEncodings compares the codecs that the encodings package
+// (Lib/encodings) registers: the text codecs of Python modules (charmap
+// tables, cp*, iso8859_*, mac_*, utf_8_sig, punycode, idna, ...), those of
+// the _codecs_* extension modules, the aliases and the non-text codecs,
+// with str methods and the codecs module.
 func TestCodecsModuleEncodings(t *testing.T) {
-	lib := testLibDir()
-
-	it := newImportTest(t, true)
-	ts := it.ts
-	// The codecs of encodings and the modules they import come from
-	// CPython's sources.
-	if _, errOut := it.run(t, "import sys\nsys.path[:] = ["+strconv.Quote(lib)+"]\n"); errOut != "" {
-		t.Fatalf("sys.path: %s", errOut)
-	}
-	if ts.interp.codecs.initialized == 0 {
-		var status PyStatus
-		if p := impCatchPanic(func() { status = _PyCodec_InitRegistry(ts) }); p != "" {
-			t.Fatalf("_PyCodec_InitRegistry: %s", p)
-		}
-		if _PyStatus_EXCEPTION(status) {
-			it.flush()
-			t.Fatalf("_PyCodec_InitRegistry: %s: %s\n%s", status.ErrMsg, formatExceptionForPanic(ts), it.stderr.String())
-		}
-	} else if _, errOut := it.run(t, "import encodings\n"); errOut != "" {
-		// codecs_lazy_init made the codec state: what remains of
-		// _PyCodec_InitRegistry is the import
-		t.Fatalf("import encodings: %s", errOut)
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, codecsEncodingsProgram)
-	gotOut, gotErr := it.run(t, codecsEncodingsProgram)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
+	checkSameAsCPython(t, codecsEncodingsProgram)
 }
 
 // codecsEncodingsProgram is the program of TestCodecsModuleEncodings.
@@ -648,13 +613,14 @@ TEXT = 'Az\xe9\xff\u0100\u20ac\u3042\U0001f600\ud800'
 for name in ['utf-8', 'UTF8', 'utf_8_sig', 'utf-16', 'utf-16-le', 'utf-32', 'latin-1', 'ascii', 'cp1252',
              'cp437', 'iso8859-15', 'koi8-r', 'mac-roman', 'cp037', 'utf-7', 'unicode_escape',
              'raw_unicode_escape', 'punycode', 'palmos', 'hp-roman8', 'tis-620', 'charmap', 'undefined', 'mbcs',
-             'oem', 'cp65001', 'nonexistent']:
+             'oem', 'cp65001', 'idna', 'shift_jis', 'cp932', 'euc_jp', 'iso2022_jp', 'gb18030', 'hz', 'big5',
+             'big5hkscs', 'euc_kr', 'johab', 'nonexistent']:
     print(name)
     show(lambda: codecs.lookup(name).name)
     for errors in ['strict', 'replace', 'backslashreplace', 'xmlcharrefreplace', 'surrogateescape', 'ignore']:
         show(str.encode, TEXT, name, errors)
         show(str, b'Az\x80\x81\xe9\xff\xa4+AGE-\\x41', name, errors)
-for name in ['rot13', 'rot_13', 'ROT-13', 'unknown']:
+for name in ['rot13', 'rot_13', 'ROT-13', 'base64', 'hex', 'quopri', 'uu', 'zlib', 'bz2', 'unknown']:
     print(name)
     show(lambda: codecs.lookup(name).name)
     show(lambda: codecs.lookup(name)._is_text_encoding)

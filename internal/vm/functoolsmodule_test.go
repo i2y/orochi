@@ -6,98 +6,13 @@ package vm
 // (functoolsPrelude) also serve the tests of operatormodule.go and
 // abcmodule.go.
 
-import (
-	"bytes"
-	"fmt"
-	"runtime/debug"
-	"strings"
-	"sync"
-	"testing"
-)
+import "testing"
 
-// functoolsStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports the modules that the
-// programs of these tests import.
-var functoolsStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _functools, _operator, _abc, _weakref, gc\n")
-	return status == 0
-})
-
-// checkFunctoolsProgram runs src, which imports _functools, _operator or
-// _abc, with orochi and with CPython 3.15 and fails the test when their
-// standard output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts the built-in modules _functools, _operator and _abc
-// in sys.modules itself, with _weakref and gc, which the programs use to
-// check weak references, and runs src as the -c command runs it; once the
-// start-up imports them, the test is checkSameAsCPython's.
+// checkFunctoolsProgram runs src, which imports _functools, _operator or _abc,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkFunctoolsProgram(t *testing.T, src string) {
 	t.Helper()
-	if functoolsStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runFunctoolsProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// runFunctoolsProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _functools, _operator, _abc, _weakref and gc (see
-// checkFunctoolsProgram), and returns what it wrote to the standard output
-// and error. A panic of the interpreter fails the test.
-func runFunctoolsProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		for _, m := range []struct {
-			name string
-			init func(*ThreadState) Value
-		}{
-			{"_functools", PyInit__functools},
-			{"_operator", PyInit__operator},
-			{"_abc", PyInit__abc},
-			{"_weakref", PyInit__weakref},
-			{"gc", PyInit_gc},
-		} {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // functoolsPrelude starts each program: mask(s) masks the addresses in

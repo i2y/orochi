@@ -6,117 +6,14 @@ package vm
 // the helpers of this file.
 
 import (
-	"bytes"
-	"fmt"
-	"os"
-	"path/filepath"
-	"runtime/debug"
-	"strings"
-	"sync"
 	"testing"
 )
 
-// structStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports what the programs of
-// these tests import.
-var structStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _struct, struct, binascii, _weakref\n")
-	return status == 0
-})
-
-// checkStructProgram runs src, which imports _struct or struct, with
-// orochi and with CPython 3.15 and fails the test when their standard
-// output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run starts an interpreter as the
-// start-up does, puts the modules that the programs import in sys.modules
-// itself (the built-in modules _struct, binascii and _weakref, and struct,
-// run from CPython's Lib/struct.py), and runs src as the -c command runs
-// it; once the start-up imports them, the test is checkSameAsCPython's.
-// (A copy of collectionsmodule_test.go's checkCollectionsProgram.)
+// checkStructProgram runs src, which imports _struct or struct,
+// with orochi and with CPython 3.15 (checkSameAsCPython).
 func checkStructProgram(t *testing.T, src string) {
 	t.Helper()
-	if structStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	wantOut, wantErr, _ := runCPythonFull(t, src)
-	gotOut, gotErr := runStructProgram(t, src)
-	if gotOut != wantOut {
-		t.Errorf("stdout differs:\n%s", lineDiff(gotOut, wantOut))
-	}
-	if gotErr != wantErr {
-		t.Errorf("stderr differs:\n%s", lineDiff(gotErr, wantErr))
-	}
-}
-
-// structProgramModules are the built-in modules that runStructProgram puts
-// in sys.modules.
-var structProgramModules = []struct {
-	name string
-	init func(*ThreadState) Value
-}{
-	{"_struct", PyInit__struct},
-	{"binascii", PyInit_binascii},
-	{"_weakref", PyInit__weakref},
-}
-
-// runStructProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has the modules of structProgramModules and struct
-// (see checkStructProgram), and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
-func runStructProgram(t *testing.T, src string) (string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	structpy, err := os.ReadFile(filepath.Join(testLibDir(), "struct.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		for _, m := range structProgramModules {
-			mod := m.init(ts)
-			if mod.IsNULL() || _PyImport_SetModuleString(ts, m.name, mod) < 0 {
-				failure = fmt.Sprintf("module %s: %s", m.name, formatExceptionForPanic(ts))
-				return
-			}
-		}
-		mod := PyImport_AddModuleRef(ts, "struct")
-		if mod.IsNULL() {
-			failure = "struct: " + formatExceptionForPanic(ts)
-			return
-		}
-		d := PyModule_GetDict(ts, mod)
-		if PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts)) < 0 ||
-			PyRun_StringFlags(ts, structpy, Py_file_input, d, d, nil).IsNULL() {
-			failure = "struct: " + formatExceptionForPanic(ts)
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	checkSameAsCPython(t, src)
 }
 
 // structPrelude imports the modules and defines show(label, f), which
@@ -644,9 +541,10 @@ class V(Struct):
 print(repr(V('q')))
 class W(Struct):
     def __new__(cls, *args):
-        self = super().__new__(cls)
+        self = super().__new__(cls, *args)
         self.made = True
         return self
+show('W()', lambda: W())
 w = W('h')
 print(w.made, w.size, repr(w))
 s = Struct('i')
@@ -657,7 +555,7 @@ show('get missing', lambda: s.missing)
 show('vars', lambda: vars(s))
 
 u = Struct.__new__(Struct)
-print(u.size)
+show('size', lambda: u.size)
 show('format', lambda: u.format)
 show('repr', lambda: repr(u))
 show('pack', lambda: u.pack())

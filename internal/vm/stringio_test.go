@@ -586,7 +586,6 @@ show('sizes', lambda: (D.__basicsize__, D.__dictoffset__, D.__weakrefoffset__))
 // which pack the pending CR into the flags of the state (parsed with the
 // 'K' format unit of PyArg_ParseTuple, which masks the flags to 64 bits).
 func TestIncrementalNewlineDecoderState(t *testing.T) {
-	textioRequireK(t)
 	checkStringIOProgram(t, stringioDecoderPrelude+`
 for translate in [True, False]:
     d = D(None, translate)

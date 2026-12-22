@@ -695,15 +695,10 @@ print(f'{bytearray(b"f")}', '%s %r' % (bytearray(b's'), bytearray(b'r')), ascii(
 
 // TestByteArrayReduce checks __reduce__ and __reduce_ex__ of every
 // protocol: latin-1 str arguments below protocol 3, bytes from 3 on, the
-// empty bytearray, and the state of an instance with attributes. The
-// bytearrays are of a subclass that caches __slotnames__: object's
-// __getstate__ asks copyreg for the slot names of a class that does not
-// cache them, and orochi's start-up cannot import copyreg yet (it does
-// not install the import system).
+// empty bytearray, and the state of an instance with attributes.
 func TestByteArrayReduce(t *testing.T) {
 	checkSameAsCPython(t, byteArrayTestPrelude+`
-class R(bytearray):
-    __slotnames__ = []
+class R(bytearray): pass
 for v in (R(b'abc\xe9\x00'), R(), R(b'\xff' * 3)):
     print(v.__reduce__())
     for proto in range(6):
@@ -724,7 +719,6 @@ cls, args, state = v.__reduce_ex__(0)
 w = cls(*args)
 print(w)
 class R2(bytearray):
-    __slotnames__ = []
     def __getstate__(self): return ('custom', bytes(self))
 print(R2(b'z').__reduce_ex__(2), R2(b'z').__reduce_ex__(3))
 `)

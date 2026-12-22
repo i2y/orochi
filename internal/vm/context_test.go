@@ -10,38 +10,18 @@ import (
 	"fmt"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"testing"
 )
 
-// contextStartupImports reports whether the start-up installs the import
-// system, so that a program run by runOrochi imports what the programs of
-// these tests import.
-var contextStartupImports = sync.OnceValue(func() bool {
-	_, _, status := runOrochi("import _contextvars, _thread, _weakref, gc, sys\n" +
-		"assert repr(_contextvars.Token.MISSING) == '<Token.MISSING>'\n")
-	return status == 0
-})
-
-// checkContextProgram runs src, which imports _contextvars and maybe
-// _thread, _weakref, gc and sys, with orochi and with CPython 3.15 and
-// fails the test when their standard output or error differ.
-//
-// orochi: the start-up does not install the import system yet (see the
-// top of pylifecycle.go), so an import statement finds only the modules in
-// sys.modules. Until it does, the orochi run is runContextProgram's; once
-// the start-up imports them, the test is checkSameAsCPython's.
+// checkContextProgram runs src, which imports _contextvars, with orochi
+// and with CPython 3.15 (checkSameAsCPython).
 func checkContextProgram(t *testing.T, src string) {
 	t.Helper()
-	if contextStartupImports() {
-		checkSameAsCPython(t, src)
-		return
-	}
-	checkContextProgramInProcess(t, src)
+	checkSameAsCPython(t, src)
 }
 
 // checkContextProgramInProcess is checkContextProgram with the orochi
-// run always runContextProgram's, for the programs that import CPython's
+// run runContextProgram's, for the programs that import CPython's
 // test modules _testcapi and _testinternalcapi, of which the run has the
 // functions that the programs use.
 func checkContextProgramInProcess(t *testing.T, src string) {
@@ -57,9 +37,8 @@ func checkContextProgramInProcess(t *testing.T, src string) {
 }
 
 // runContextProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has _contextvars, _thread, _weakref and gc, and
-// _testinternalcapi and _testcapi with the functions of CPython's that the
-// programs use (contextTestModules), and returns what it wrote to the
+// whose sys.modules has _testinternalcapi and _testcapi with the functions
+// of CPython's that the programs use (contextTestModules), and returns what it wrote to the
 // standard output and error. A panic of the interpreter fails the test.
 func runContextProgram(t *testing.T, src string) (string, string) {
 	t.Helper()
@@ -87,10 +66,6 @@ func runContextProgram(t *testing.T, src string) (string, string) {
 			name string
 			init func(*ThreadState) Value
 		}{
-			{"_contextvars", PyInit__contextvars},
-			{"_thread", PyInit__thread},
-			{"_weakref", PyInit__weakref},
-			{"gc", PyInit_gc},
 			{"_testinternalcapi", func(ts *ThreadState) Value { return PyModule_FromDef(ts, testinternalcapi) }},
 			{"_testcapi", func(ts *ThreadState) Value { return PyModule_FromDef(ts, testcapi) }},
 		} {

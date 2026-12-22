@@ -51,40 +51,18 @@ show(lambda: c.__class__ is T)
 show(lambda: sorted(set(dir(T)) - set(dir(object))))
 show(lambda: sorted(T.__dict__))
 show(format, c, 'x')
+show(c.__reduce__)
+show(c.__reduce_ex__, 2)
 `
 
 // TestCapsuleType checks the capsule type from Python: its repr, its
 // attributes and flags, that it makes no instances and cannot be
 // subclassed or given attributes. Left out: gc.is_tracked, false in
 // CPython until _PyCapsule_SetTraverse; orochi's _PyObject_GC_IS_TRACKED
-// (gcmodule.go) is true for every object but tuples. And pickling
-// (__reduce__ and __reduce_ex__ raise "cannot pickle 'PyCapsule' object"
-// in copyreg, which the import system cannot import yet).
+// (gcmodule.go) is true for every object but tuples.
 func TestCapsuleType(t *testing.T) {
-	want := runCPython(t, "import datetime\nc = datetime.datetime_CAPI\n"+capsuleTypeProgram+"print('\\n'.join(out))\n")
-
-	ts := newInitializedThreadState(t)
-	globals := PyDict_New()
-	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {
-		t.Fatal(formatExceptionForPanic(ts))
-	}
-	var target int
-	c := mustOK(t, ts, PyCapsule_New(ts, &target, cstr("datetime.datetime_CAPI"), nil))
-	if PyDict_SetItemString(ts, globals, "c", c) < 0 {
-		t.Fatal(formatExceptionForPanic(ts))
-	}
-	mustOK(t, ts, PyRun_StringFlags(ts, []byte(capsuleTypeProgram), Py_file_input, globals, globals, nil))
-	var out Value
-	if PyDict_GetItemStringRef(ts, globals, "out", &out) <= 0 {
-		t.Fatal("no out")
-	}
-	got := asStr(mustOK(t, ts, PyUnicode_Join(ts, PyUnicode_FromString("\n"), out))).goString() + "\n"
-
-	got = capsuleAddress.ReplaceAllString(got, "0xADDR")
-	want = capsuleAddress.ReplaceAllString(want, "0xADDR")
-	if got != want {
-		t.Errorf("the capsule type differs:\n%s", lineDiff(got, want))
-	}
+	checkSameAsCPython(t, "import datetime, re\nc = datetime.datetime_CAPI\n"+capsuleTypeProgram+
+		"print(re.sub('0x[0-9a-f]{6,}', '0xADDR', '\\n'.join(out)))\n")
 }
 
 // TestCapsuleAPI checks the functions of the C API: the pointer, name,

@@ -705,7 +705,7 @@ def imf(stmt):
     try:
         ns = {}
         exec(stmt, ns)
-        return repr(ns['v'])
+        return repr(ns['v'].__name__)
     except ImportError as e:
         return f"ImportError: {e} name={e.name!r} path={e.path!r} name_from={e.name_from!r}"
 `
@@ -721,7 +721,7 @@ def imf(stmt):
 				PyErr_SetRaisedException(ts, exc)
 				return raisedOutcome(t, ts) + attrs
 			}
-			return reprOf(t, ts, v)
+			return reprOf(t, ts, mustOK(t, ts, PyObject_GetAttrString(ts, v, "__name__")))
 		}
 	}
 	cevalDiff(t, src, []cevalCase{

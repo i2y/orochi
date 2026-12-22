@@ -1,5 +1,5 @@
 // Tests of jsonmodule.go: programs that use _json, run by orochi and by
-// CPython 3.14, whose output must be the same. They are the cases of
+// CPython 3.15, whose output must be the same. They are the cases of
 // Lib/test/test_json that exercise the C paths (test_scanstring,
 // test_decode, test_fail, test_unicode, test_pass1, test_float,
 // test_indent, test_separators, test_default, test_dump, test_recursion,
@@ -10,68 +10,20 @@
 // json.encoder.JSONEncoder (Decoder, Encoder, loads and dumps in
 // jsonPrelude), which do with _json what Lib/json does.
 //
-// _json raises json.decoder.JSONDecodeError, which it imports. orochi
-// cannot import Lib/json yet, so jsonPrelude puts stand-in modules json
-// and json.decoder into sys.modules, whose JSONDecodeError is the class of
-// Lib/json/decoder.py (CPython 3.14.6), copied, and both interpreters run
-// the programs with them. TestJsonWithoutLibJson checks orochi without
-// them.
+// _json raises json.decoder.JSONDecodeError, which it imports.
 
 package vm
 
 import (
-	"bytes"
-	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/i2y/orochi/internal/cpytest"
 )
 
-// jsonPrelude starts each program of the tests: the stand-ins for json and
-// json.decoder (see the header) and the helpers of the programs.
+// jsonPrelude starts each program of the tests: the helpers of the
+// programs (see the header).
 const jsonPrelude = `import sys
 import _json
-
-# Stand-ins for the package json and its module json.decoder, whose
-# JSONDecodeError _json imports to raise its errors. The class is
-# Lib/json/decoder.py's (CPython 3.14.6), copied.
-_JSONDecodeError_source = r'''
-class JSONDecodeError(ValueError):
-    """Subclass of ValueError with the following additional properties:
-
-    msg: The unformatted error message
-    doc: The JSON document being parsed
-    pos: The start index of doc where parsing failed
-    lineno: The line corresponding to pos
-    colno: The column corresponding to pos
-
-    """
-    # Note that this exception is used from _json
-    def __init__(self, msg, doc, pos):
-        lineno = doc.count('\n', 0, pos) + 1
-        colno = pos - doc.rfind('\n', 0, pos)
-        errmsg = '%s: line %d column %d (char %d)' % (msg, lineno, colno, pos)
-        ValueError.__init__(self, errmsg)
-        self.msg = msg
-        self.doc = doc
-        self.pos = pos
-        self.lineno = lineno
-        self.colno = colno
-
-    def __reduce__(self):
-        return self.__class__, (self.msg, self.doc, self.pos)
-'''
-_json_package = type(sys)('json')
-_json_decoder = type(sys)('json.decoder')
-exec(_JSONDecodeError_source, _json_decoder.__dict__)
-_json_package.decoder = _json_decoder
-sys.modules['json'] = _json_package
-sys.modules['json.decoder'] = _json_decoder
-JSONDecodeError = _json_decoder.JSONDecodeError
+import json.decoder
+from json.decoder import JSONDecodeError
 
 NaN = float('nan')
 PosInf = float('inf')
@@ -222,43 +174,10 @@ def show(f, *args, **kw):
 `
 
 // checkJsonProgram runs jsonPrelude followed by src with orochi and with
-// CPython 3.14 (-P -s -B, in cpytest.Env()) and fails the test when their
-// standard output, standard error or exit status differ.
+// CPython 3.15 (checkSameAsCPython).
 func checkJsonProgram(t *testing.T, src string) {
 	t.Helper()
-	checkJsonProgramAs(t, src, cpytest.Command)
-}
-
-func checkJsonProgramAs(t *testing.T, src string, command func(testing.TB, ...string) *exec.Cmd) {
-	t.Helper()
-	file := filepath.Join(t.TempDir(), "prog.py")
-	if err := os.WriteFile(file, []byte(jsonPrelude+src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cmd := command(t, file)
-	var cout, cerr bytes.Buffer
-	cmd.Stdout = &cout
-	cmd.Stderr = &cerr
-	wantStatus := 0
-	if err := cmd.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			t.Fatalf("python3: %v", err)
-		}
-		wantStatus = exitErr.ExitCode()
-	}
-	var stdout, stderr bytes.Buffer
-	status := py_BytesMain([]string{"orochi", "-P", "-s", "-B", file},
-		strings.NewReader(""), &stdout, &stderr, cpytest.Env())
-	if got := processExitStatus(status); got != wantStatus {
-		t.Errorf("exit status %d, want %d", got, wantStatus)
-	}
-	if got, want := stdout.String(), cout.String(); got != want {
-		t.Errorf("stdout differs:\n%s", lineDiff(got, want))
-	}
-	if got, want := stderr.String(), cerr.String(); got != want {
-		t.Errorf("stderr differs:\n%s", lineDiff(got, want))
-	}
+	checkSameAsCPython(t, jsonPrelude+src)
 }
 
 // TestJsonModule checks the module, its functions and its types: names,
@@ -1325,9 +1244,8 @@ show(dumps, {'b': 1, 'a': 2, '\xe9': 3, '\u20ac': 4, '\U0001f600': 5, 'A': 6}, s
 }
 
 // TestJsonScannerOfLibraryDecoder makes scanners of the standard library's
-// JSONDecoder and of a subclass: their array_hook is None, which 3.15's
-// JSONDecoder sets and scanner_new gives the 3.14 decoder that orochi
-// embeds until the library is switched.
+// JSONDecoder and of a subclass, whose array_hook is None, and of an object
+// without the attribute.
 func TestJsonScannerOfLibraryDecoder(t *testing.T) {
 	checkSameAsCPython(t, `
 import json, json.decoder, _json
@@ -1699,42 +1617,17 @@ except JSONDecodeError as e:
 `)
 }
 
-// TestJsonWithoutLibJson checks raise_errmsg where json.decoder cannot be
-// imported, without the stand-ins of jsonPrelude: it raises the error of
-// the import, as C does when PyImport_ImportModuleAttr fails. Where
-// Lib/json can be imported (CPython, and orochi once it imports source
-// files), the error is json.decoder.JSONDecodeError.
+// TestJsonWithoutLibJson checks raise_errmsg where json.decoder was not
+// imported yet and where it cannot be imported: it raises the error of the
+// import, as C does when PyImport_ImportModuleAttr fails.
 func TestJsonWithoutLibJson(t *testing.T) {
-	const src = `import _json
-try:
-    import json.decoder
-except Exception as e:
-    error = e
-else:
-    error = None
+	for _, before := range []string{"", "sys.modules['json'] = None\n", "sys.modules['json.decoder'] = None\n", "sys.path[:] = sys.meta_path[2:] = []\n"} {
+		checkSameAsCPython(t, "import sys, _json\nprint('json' in sys.modules)\n"+before+`
 try:
     _json.scanstring('"abc', 1)
 except Exception as e:
-    if error is None:
-        print(type(e) is json.decoder.JSONDecodeError, e)
-    else:
-        print(type(e) is type(error), str(e) == str(error), type(e).__name__, e)
-`
-	want := []string{
-		"True True ModuleNotFoundError No module named 'json'\n",
-		"True Unterminated string starting at: line 1 column 1 (char 0)\n",
-	}
-	out, errOut, status := runCPythonFull(t, src)
-	if status != 0 || out != want[1] {
-		t.Fatalf("CPython: status %d, stdout %q, stderr %q", status, out, errOut)
-	}
-	var stdout, stderr bytes.Buffer
-	status = processExitStatus(py_BytesMain([]string{"orochi", "-P", "-s", "-B", "-c", src},
-		strings.NewReader(""), &stdout, &stderr, cpytest.Env()))
-	if status != 0 {
-		t.Fatalf("exit status %d\nstderr:\n%s", status, stderr.String())
-	}
-	if got := stdout.String(); got != want[0] && got != want[1] {
-		t.Errorf("stdout %q, want %q or %q", got, want[0], want[1])
+    print(type(e).__module__, type(e).__name__, e)
+print(sys.modules.get('json.decoder') is not None)
+`)
 	}
 }

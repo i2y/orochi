@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,8 +20,8 @@ import (
 
 // The tests of mathmodule.go and of the functions it added to libm.go.
 // Most are differential: a Python program that uses the math module runs
-// in CPython 3.15 and in a orochi interpreter whose sys.modules has the
-// module (runMathProgram), and they must print the same. A line that
+// in CPython 3.15 and in orochi (runMathProgram), and they must print the
+// same. A line that
 // starts with a number n other than 0 holds a result of the platform's
 // libm, which orochi rounds correctly and macOS's libm may not: its
 // floats may differ from CPython's by n units in the last place.
@@ -85,42 +84,12 @@ func mathTolerancesPy() string {
 	return b.String()
 }
 
-// runMathProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has math, and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
+// runMathProgram runs src with orochi and returns what it wrote to the
+// standard output and error.
 func runMathProgram(t *testing.T, src string) (string, string) {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		mod := PyInit_math(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "math", mod) < 0 {
-			failure = "module math: " + formatExceptionForPanic(ts)
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	out, errOut, _ := runOrochi(src)
+	return out, errOut
 }
 
 // checkMathProgram runs mathPrelude and src in CPython and in orochi and
@@ -189,7 +158,7 @@ for k in ['pi', 'e', 'tau', 'inf', 'nan']:
     r(0, lambda: getattr(math, k).hex())
 for k in sorted(dir(math)):
     f = getattr(math, k)
-    if callable(f):
+    if callable(f) and k != '__loader__':
         print(k, repr(f.__doc__), repr(f.__text_signature__), f.__name__, repr(f))
 `)
 }

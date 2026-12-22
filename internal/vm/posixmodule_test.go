@@ -3,52 +3,20 @@
 package vm
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// runPosixProgram runs src in the __main__ module of a new interpreter
-// whose sys.modules has posix, and returns what it wrote to the standard
-// output and error. A panic of the interpreter fails the test.
+// runPosixProgram runs src with orochi and returns what it wrote to the
+// standard output and error.
 func runPosixProgram(t *testing.T, src string) (string, string) {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
-	var failure string
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				failure = fmt.Sprintf("panic: %v\n%s", r, debug.Stack())
-			}
-		}()
-		var config PyConfig
-		PyConfig_InitIsolatedConfig(&config)
-		config.Stdin = strings.NewReader("")
-		config.Stdout = &stdout
-		config.Stderr = &stderr
-		config.WriteBytecode = 0
-		ts, status := Py_InitializeFromConfig(&config)
-		if _PyStatus_EXCEPTION(status) {
-			failure = fmt.Sprintf("start-up: %s: %s\n%s", status.Func, status.ErrMsg, stderr.String())
-			return
-		}
-		mod := PyInit_posix(ts)
-		if mod.IsNULL() || _PyImport_SetModuleString(ts, "posix", mod) < 0 {
-			failure = "module posix: " + formatExceptionForPanic(ts)
-			return
-		}
-		PyRun_SimpleStringFlags(ts, []byte(src), nil)
-		Py_FinalizeEx(ts)
-	}()
-	if failure != "" {
-		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", failure, stdout.String(), stderr.String())
-	}
-	return stdout.String(), stderr.String()
+	out, errOut, _ := runOrochi(src)
+	return out, errOut
 }
 
 // posixPrelude is the start of the programs of the posix tests: D is a
