@@ -8,6 +8,8 @@
 package compiler
 
 import (
+	"math/big"
+
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
@@ -40,7 +42,7 @@ func (c *compiler) codegenSetupAnnotationsScope(loc location, key any, name stri
 	// .format is the sole positional-only parameter and therefore fast local 0.
 	format := int32(0)
 	limit := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, limit, 2, 0)
+	c.emitLoadConst(loc, limit, big.NewInt(2))
 	cmp := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpGt, 0, cmp, format, limit)
 	body := c.u.seq.newLabel()

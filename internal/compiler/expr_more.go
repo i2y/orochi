@@ -46,6 +46,13 @@ func (c *compiler) validateKeywords(keywords []ast.KeywordTy) *pyerr.Exception {
 // codegenCall translates codegen_call_helper. orochi: the operand run is a
 // contiguous run of registers beginning at the callable, as OpCall requires;
 // CPython's PUSH_NULL / method-or-self pair occupies B and B+1.
+// needsExCall reports whether codegen_call_helper_impl goes to ex_call:
+// CALL and CALL_KW take neither * or ** arguments nor so many arguments
+// that they would use much of the stack.
+func needsExCall(args []ast.ExprTy, keywords []ast.KeywordTy) bool {
+	return len(args)+len(keywords)*2 > _PY_STACK_USE_GUIDELINE || hasStarred(args) || hasKwUnpack(keywords)
+}
+
 func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	if ex := c.validateKeywords(x.Keywords); ex != nil {
 		return ex
@@ -53,7 +60,7 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	if ex := c.checkCaller(x.Func); ex != nil {
 		return ex
 	}
-	if hasStarred(x.Args) || hasKwUnpack(x.Keywords) {
+	if needsExCall(x.Args, x.Keywords) {
 		return c.codegenCallEx(x, dst)
 	}
 	nargs, nkw := len(x.Args), len(x.Keywords)
@@ -237,8 +244,7 @@ func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
 	// Positional arguments are a tuple when possible, otherwise a list extended
 	// by starred iterables and finally converted to a tuple.
 	if len(x.Args) == 0 {
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple})
-		c.u.seq.emit(LOC(x), bytecode.OpLoadConst, 0, base+2, int32(idx), 0)
+		c.u.seq.emit(LOC(x), bytecode.OpBuildTuple, 0, base+2, base+2, 0)
 	} else if star, ok := x.Args[0].(*ast.Starred); ok && len(x.Args) == 1 {
 		// codegen_call_helper_impl: a lone *args is passed as it is, and
 		// CALL_FUNCTION_EX turns anything but an exact tuple into one (and
@@ -408,21 +414,12 @@ func (c *compiler) codegenFormattedValue(e *ast.FormattedValue, dst int32) *pyer
 // the tuple of the strings, with an empty string before an interpolation
 // that follows an interpolation or starts the template and after one that
 // ends it, and the tuple of the interpolations.
-//
-// orochi: flowgraph.c's fold_tuple_of_constants turns the strings'
-// LOAD_CONSTs and their BUILD_TUPLE into one LOAD_CONST of the tuple, at
-// the BUILD_TUPLE's location, when there are at most
-// _PY_STACK_USE_GUIDELINE of them; orochi folds them here, when every
-// string is a Constant, as it folds the tuples of codegen_defaults and of
-// Tuple displays. The BUILD_TUPLE of no interpolations folds into the
-// empty tuple the same way.
 func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exception {
 	loc := LOC(e)
 	values := e.Values
 
 	lastWasInterpolation := true
 	stringslen := 0
-	foldable := true
 	for _, value := range values {
 		if _, ok := value.(*ast.Interpolation); ok {
 			if lastWasInterpolation {
@@ -430,9 +427,6 @@ func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exce
 			}
 			lastWasInterpolation = true
 		} else {
-			if _, ok := value.(*ast.Constant); !ok {
-				foldable = false
-			}
 			stringslen++
 			lastWasInterpolation = false
 		}
@@ -441,49 +435,28 @@ func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exce
 		stringslen++
 	}
 	strings := c.u.regs.alloc()
-	if foldable && stringslen <= _PY_STACK_USE_GUIDELINE {
-		items := make([]bytecode.Const, 0, stringslen)
-		lastWasInterpolation = true
-		for _, value := range values {
-			if _, ok := value.(*ast.Interpolation); ok {
-				if lastWasInterpolation {
-					items = append(items, bytecode.Const{Kind: bytecode.ConstStr})
-				}
-				lastWasInterpolation = true
-			} else {
-				items = append(items, constFromPython(value.(*ast.Constant).Value))
-				lastWasInterpolation = false
-			}
-		}
-		if lastWasInterpolation {
-			items = append(items, bytecode.Const{Kind: bytecode.ConstStr})
-		}
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: items})
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, strings, int32(idx), 0)
-	} else {
-		run := c.u.regs.allocRun(stringslen)
-		i := int32(0)
-		lastWasInterpolation = true
-		for _, value := range values {
-			if _, ok := value.(*ast.Interpolation); ok {
-				if lastWasInterpolation {
-					c.emitLoadConst(loc, run+i, ast.Str(""))
-					i++
-				}
-				lastWasInterpolation = true
-			} else {
-				if ex := c.visitExpr(value, run+i); ex != nil {
-					return ex
-				}
+	run := c.u.regs.allocRun(stringslen)
+	i := int32(0)
+	lastWasInterpolation = true
+	for _, value := range values {
+		if _, ok := value.(*ast.Interpolation); ok {
+			if lastWasInterpolation {
+				c.emitLoadConst(loc, run+i, ast.Str(""))
 				i++
-				lastWasInterpolation = false
 			}
+			lastWasInterpolation = true
+		} else {
+			if ex := c.visitExpr(value, run+i); ex != nil {
+				return ex
+			}
+			i++
+			lastWasInterpolation = false
 		}
-		if lastWasInterpolation {
-			c.emitLoadConst(loc, run+i, ast.Str(""))
-		}
-		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, strings, run, int32(stringslen))
 	}
+	if lastWasInterpolation {
+		c.emitLoadConst(loc, run+i, ast.Str(""))
+	}
+	c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, strings, run, int32(stringslen))
 
 	interpolationslen := 0
 	for _, value := range values {
@@ -492,22 +465,17 @@ func (c *compiler) codegenTemplateStr(e *ast.TemplateStr, dst int32) *pyerr.Exce
 		}
 	}
 	interpolations := c.u.regs.alloc()
-	if interpolationslen == 0 {
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple})
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, interpolations, int32(idx), 0)
-	} else {
-		run := c.u.regs.allocRun(interpolationslen)
-		i := int32(0)
-		for _, value := range values {
-			if ip, ok := value.(*ast.Interpolation); ok {
-				if ex := c.codegenInterpolation(ip, run+i); ex != nil {
-					return ex
-				}
-				i++
+	run = c.u.regs.allocRun(interpolationslen)
+	i = 0
+	for _, value := range values {
+		if ip, ok := value.(*ast.Interpolation); ok {
+			if ex := c.codegenInterpolation(ip, run+i); ex != nil {
+				return ex
 			}
+			i++
 		}
-		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, interpolations, run, int32(interpolationslen))
 	}
+	c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, interpolations, run, int32(interpolationslen))
 	c.u.seq.emit(loc, bytecode.OpBuildTemplate, 0, dst, strings, interpolations)
 	return nil
 }

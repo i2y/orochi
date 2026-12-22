@@ -69,14 +69,32 @@ func CommonConstantOf(c Const) (int32, bool) {
 	return 0, false
 }
 
-// CommonConstantPoolIndex returns the index of the common constant b among
-// the values, from CommonConstantNone to CommonConstantMinusOne, if b is
-// one of them. The interpreter keeps those values, in that order, after
-// the constants of a code object whose specialized instructions load one
-// (Specialize).
-func CommonConstantPoolIndex(b int32) (int, bool) {
-	if b < CommonConstantNone || b > CommonConstantMinusOne {
-		return 0, false
+// PoolConst is a constant that a specialized instruction loads by an index
+// after those of the constants of its code object, since the generic
+// instruction loads it without one: the B of an OpLoadInt (which is not
+// negative), or the complement of the B of an OpLoadCommonConstant of a
+// value.
+type PoolConst int32
+
+// poolConstOf returns the PoolConst of the load in, if it is such a load.
+func poolConstOf(in *Instr) (PoolConst, bool) {
+	switch {
+	case in.Op == OpLoadInt && in.B >= 0:
+		return PoolConst(in.B), true
+	case in.Op == OpLoadCommonConstant && in.B >= CommonConstantNone && in.B <= CommonConstantMinusOne:
+		return PoolConst(^in.B), true
 	}
-	return int(b - CommonConstantNone), true
+	return 0, false
+}
+
+// Common returns the B of the OpLoadCommonConstant that p stands for, or
+// false for an int.
+func (p PoolConst) Common() (int32, bool) { return ^int32(p), p < 0 }
+
+// load returns the generic instruction that loads p into the register a.
+func (p PoolConst) load(a int32) Instr {
+	if b, ok := p.Common(); ok {
+		return Instr{Op: OpLoadCommonConstant, A: a, B: b}
+	}
+	return Instr{Op: OpLoadInt, A: a, B: int32(p)}
 }

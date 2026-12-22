@@ -337,7 +337,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	}
 
 	restoreCodeInstructions(co, md)
-	md.generic = bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+	md.generic = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 	if len(md.lineStarts) != len(md.generic) {
 		md.lineStarts = initializeMonitoringLines(co, md.generic)
 	}

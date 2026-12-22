@@ -4,6 +4,7 @@ package compiler
 
 import (
 	"math"
+	"slices"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
@@ -298,6 +299,14 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 	if !ok || len(tuple.Elts) != len(targets) {
 		return false, nil
 	}
+	if len(targets) > 3 && !slices.ContainsFunc(tuple.Elts, func(e ast.ExprTy) bool {
+		_, ok := e.(*ast.Constant)
+		return !ok
+	}) {
+		// optimize_basic_block leaves out the tuple for up to three
+		// targets; for more, the constants are folded into one.
+		return false, nil
+	}
 	for _, e := range tuple.Elts {
 		if _, starred := e.(*ast.Starred); starred {
 			return false, nil
@@ -355,7 +364,8 @@ func (c *compiler) codegenTupleAssign(x *ast.Assign) (bool, *pyerr.Exception) {
 	direct := make([]bool, len(targets))
 	if fast {
 		for i, e := range tuple.Elts {
-			if _, ok := e.(*ast.Constant); ok {
+			if k, ok := e.(*ast.Constant); ok {
+				c.addConst(constFromPython(k.Value)) // in the order of C's LOAD_CONSTs
 				continue
 			}
 			if _, ok := e.(*ast.Name); ok {
@@ -511,7 +521,7 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 	switch t := x.Target.(type) {
 	case *ast.Name:
 		loadTarget = func(r int32) *pyerr.Exception { c.loadName(LOC(t), string(t.Id), r); return nil }
-		storeTarget = func(r int32) *pyerr.Exception { c.storeName(loc, string(t.Id), r); return nil }
+		storeTarget = func(r int32) *pyerr.Exception { c.storeName(LOC(t), string(t.Id), r); return nil }
 	case *ast.Attribute:
 		obj := c.u.regs.alloc()
 		if ex := c.visitExpr(t.Value, obj); ex != nil {
@@ -539,7 +549,7 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 				return nil
 			}
 			storeTarget = func(r int32) *pyerr.Exception {
-				c.u.seq.emit(loc, bytecode.OpStoreSlice, 0, obj, base, r)
+				c.u.seq.emit(LOC(t), bytecode.OpStoreSlice, 0, obj, base, r)
 				return nil
 			}
 			break
@@ -551,8 +561,14 @@ func (c *compiler) codegenAugAssign(x *ast.AugAssign) *pyerr.Exception {
 		if ex := c.visitExpr(t.Slice, sl); ex != nil {
 			return ex
 		}
-		loadTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(LOC(t), bytecode.OpGetItem, 0, r, obj, sl); return nil }
-		storeTarget = func(r int32) *pyerr.Exception { c.u.seq.emit(loc, bytecode.OpStoreItem, 0, obj, sl, r); return nil }
+		loadTarget = func(r int32) *pyerr.Exception {
+			c.u.seq.emit(LOC(t), bytecode.OpGetItem, operandsReadAgain, r, obj, sl)
+			return nil
+		}
+		storeTarget = func(r int32) *pyerr.Exception {
+			c.u.seq.emit(LOC(t), bytecode.OpStoreItem, 0, obj, sl, r)
+			return nil
+		}
 	default:
 		return c.error(LOC(x.Target), "illegal expression for augmented assignment")
 	}
@@ -677,20 +693,29 @@ func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 	}
 	loc := LOC(x)
 	r := c.u.regs.alloc()
-	if x.Value != nil {
+	constant, _ := x.Value.(*ast.Constant)
+	preserveTos := x.Value != nil && constant == nil
+	if preserveTos {
 		if ex := c.visitExpr(x.Value, r); ex != nil {
 			return ex
 		}
-		if v, ok := x.Value.(*ast.Constant); ok && v.Loc.Lineno == loc.Lineno {
-			loc = LOC(x.Value)
-		}
-	} else {
+	} else if constant != nil {
+		/* Emit instruction with line number for return value */
+		loc = LOC(constant)
 		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
-		c.emitLoadNone(loc, r)
+	}
+	if x.Value == nil || LOC(x.Value).Lineno != LOC(x).Lineno {
+		loc = LOC(x)
+		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
 	}
 	end := c.u.seq.newLabel()
-	if ex := c.codegenUnwindFblockStack(&loc, true, nil, end); ex != nil {
+	if ex := c.codegenUnwindFblockStack(&loc, preserveTos, nil, end); ex != nil {
 		return ex
+	}
+	if x.Value == nil {
+		c.emitLoadNone(loc, r)
+	} else if constant != nil {
+		c.emitLoadConst(loc, r, constant.Value)
 	}
 	c.u.seq.emit(loc, bytecode.OpReturn, 0, r, 0, 0)
 	c.u.seq.useLabel(end)

@@ -1031,7 +1031,7 @@ def consts_f(x: float) -> float:
 
 
 def consts_i(a: int) -> int:
-    return a + 9223372036854775807 - 4611686018427387904 * 2 + 0 - 1
+    return a + 9223372036854775807 - 4611686018427387904 - 4611686018427387904 + 0 - 1
 
 
 def consts_b(a: bool) -> bool:

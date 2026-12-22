@@ -459,7 +459,7 @@ func TestThrowBeforeStartHandler(t *testing.T) {
 			x = inner
 		}
 		first := int32(co.coFirsttraceable)
-		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+		co.code = genericInstructions(co)
 		if first < 1 || len(co.coExceptiontable) == 0 {
 			t.Fatalf("%q: no RETURN_GENERATOR or no handler", src)
 		}

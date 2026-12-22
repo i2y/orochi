@@ -380,7 +380,7 @@ func (c *compiler) codegenPatternClass(p *ast.MatchClass, subject int32, pc *pat
 // orochi: fold is set when every key is a constant, whose LOAD_CONSTs and
 // BUILD_TUPLE flowgraph.c's fold_tuple_of_constants makes one LOAD_CONST of
 // the tuple of keys (see codegenPatternMapping).
-func (c *compiler) codegenPatternMappingKey(seen *[]ast.ConstantValue, p *ast.MatchMapping, i int, dst int32, fold bool) *pyerr.Exception {
+func (c *compiler) codegenPatternMappingKey(seen *[]ast.ConstantValue, p *ast.MatchMapping, i int, dst int32) *pyerr.Exception {
 	keys := p.Keys
 	patterns := p.Patterns
 	key := keys[i]
@@ -400,9 +400,6 @@ func (c *compiler) codegenPatternMappingKey(seen *[]ast.ConstantValue, p *ast.Ma
 		*seen = append(*seen, k.Value)
 	} else if _, ok := key.(*ast.Attribute); !ok {
 		return c.error(LOC(p), "mapping pattern keys may only match literals and attribute lookups")
-	}
-	if fold {
-		return nil
 	}
 	return c.visitExpr(key, dst)
 }
@@ -449,16 +446,10 @@ func (c *compiler) codegenPatternMapping(p *ast.MatchMapping, subject int32, pc 
 
 	// Maintaining a set of Constant_kind kind keys allows us to raise a
 	// SyntaxError in the case of duplicates.
-	fold := size <= _PY_STACK_USE_GUIDELINE
-	for _, key := range keys {
-		if _, ok := key.(*ast.Constant); !ok {
-			fold = false
-		}
-	}
 	var seen []ast.ConstantValue
 	run := c.u.regs.allocRun(max(size, 1))
 	for i := 0; i < size; i++ {
-		if ex := c.codegenPatternMappingKey(&seen, p, i, run+int32(i), fold); ex != nil {
+		if ex := c.codegenPatternMappingKey(&seen, p, i, run+int32(i)); ex != nil {
 			return ex
 		}
 	}
@@ -466,16 +457,7 @@ func (c *compiler) codegenPatternMapping(p *ast.MatchMapping, subject int32, pc 
 	// all keys have been checked; there are no duplicates
 
 	keysTuple := c.u.regs.alloc()
-	if fold {
-		items := make([]bytecode.Const, size)
-		for i, key := range keys {
-			items[i] = constFromPython(key.(*ast.Constant).Value)
-		}
-		idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: items})
-		c.u.seq.emit(LOC(p), bytecode.OpLoadConst, 0, keysTuple, int32(idx), 0)
-	} else {
-		c.u.seq.emit(LOC(p), bytecode.OpBuildTuple, 0, keysTuple, run, int32(size))
-	}
+	c.u.seq.emit(LOC(p), bytecode.OpBuildTuple, 0, keysTuple, run, int32(size))
 	values := c.u.regs.alloc()
 	c.u.seq.emit(LOC(p), bytecode.OpMatchKeys, 0, values, subject, keysTuple)
 	// There's now a tuple of keys and a tuple of values on top of the subject:

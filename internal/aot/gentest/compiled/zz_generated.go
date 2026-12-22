@@ -520,7 +520,7 @@ func init() {
 		Path:        "gen/aotmod.py",
 		Qualname:    "fib",
 		Firstlineno: 4,
-		Hash:        [32]byte{0x7d, 0x71, 0x2a, 0xff, 0xd9, 0x59, 0x95, 0x21, 0x23, 0x37, 0xf9, 0x64, 0xd1, 0x73, 0x7e, 0xdc, 0xed, 0xdd, 0x66, 0x3b, 0x76, 0x26, 0x4c, 0x15, 0x9a, 0x51, 0x3f, 0xe1, 0x22, 0x1a, 0x55, 0xac},
+		Hash:        [32]byte{0x06, 0x07, 0x09, 0xab, 0xf3, 0xed, 0x82, 0x85, 0x68, 0x64, 0xbf, 0x4d, 0xbb, 0x6f, 0xcf, 0x28, 0x82, 0xbf, 0x4d, 0xef, 0x6a, 0x94, 0x27, 0x97, 0x33, 0x77, 0x33, 0xd2, 0xc1, 0xe5, 0xd1, 0xf6},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_aotmod_Sfib,
 	}
@@ -565,7 +565,7 @@ func init() {
 		Path:        "gen/aotmod.py",
 		Qualname:    "idiv1",
 		Firstlineno: 27,
-		Hash:        [32]byte{0xb4, 0x2a, 0xa7, 0xd5, 0x6a, 0x1e, 0xa0, 0x8e, 0x6d, 0x97, 0x99, 0xd9, 0xb4, 0x21, 0xa0, 0x00, 0x75, 0xbf, 0xbc, 0xc2, 0x51, 0xdd, 0x45, 0x27, 0x07, 0x77, 0xd5, 0x29, 0xea, 0xb1, 0x4a, 0x60},
+		Hash:        [32]byte{0x0b, 0x59, 0x02, 0x1f, 0x11, 0xa6, 0xf8, 0x5f, 0xff, 0x3b, 0xea, 0xc3, 0xe1, 0x25, 0xf0, 0xa0, 0xe8, 0x00, 0x15, 0x1f, 0xef, 0xe0, 0x14, 0x07, 0x3f, 0xa1, 0x3f, 0x7c, 0x31, 0x73, 0xbd, 0x3c},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_aotmod_Sidiv1,
 	}
@@ -574,7 +574,7 @@ func init() {
 		Path:        "gen/aotmod.py",
 		Qualname:    "idiv2",
 		Firstlineno: 31,
-		Hash:        [32]byte{0x07, 0x62, 0x81, 0x68, 0xa9, 0xee, 0xab, 0x91, 0x35, 0xcf, 0x77, 0xad, 0x01, 0xf9, 0xd7, 0x5b, 0x02, 0x7d, 0xe5, 0x22, 0x92, 0x62, 0x32, 0xfb, 0x2f, 0xfc, 0x74, 0x8a, 0x37, 0x0e, 0xb6, 0x5e},
+		Hash:        [32]byte{0xdc, 0xb5, 0xcb, 0x71, 0x10, 0xaa, 0xf4, 0xbb, 0x75, 0xf6, 0x7e, 0x76, 0x7a, 0xd3, 0xa2, 0x83, 0x31, 0x21, 0xb7, 0x8c, 0x64, 0x88, 0xaf, 0x99, 0x4a, 0x00, 0x25, 0xde, 0xb0, 0x9d, 0x3e, 0xbf},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_aotmod_Sidiv2,
 	}
@@ -583,7 +583,7 @@ func init() {
 		Path:        "gen/aotmod.py",
 		Qualname:    "rec",
 		Firstlineno: 35,
-		Hash:        [32]byte{0x33, 0xc6, 0x58, 0xa5, 0x7f, 0x36, 0xfc, 0xac, 0xd2, 0xa8, 0x10, 0x9a, 0x2d, 0x16, 0x28, 0xf2, 0x26, 0xa6, 0x89, 0xca, 0x18, 0x63, 0x1d, 0xe7, 0x09, 0xe8, 0xe1, 0x3b, 0xa6, 0xc0, 0x88, 0xbf},
+		Hash:        [32]byte{0xd5, 0xbb, 0x4c, 0x5b, 0x76, 0xf5, 0xfa, 0xb5, 0x6d, 0xc0, 0x32, 0xc9, 0x8c, 0x60, 0xa8, 0x63, 0xb5, 0xe9, 0xfc, 0x5a, 0x55, 0x8f, 0xd2, 0x84, 0x8b, 0x33, 0xd0, 0x4b, 0x25, 0xf5, 0x57, 0x39},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_aotmod_Srec,
 	}
@@ -754,7 +754,7 @@ func init() {
 		Path:        "gen/blt.py",
 		Qualname:    "range_sum",
 		Firstlineno: 77,
-		Hash:        [32]byte{0xb3, 0x62, 0x77, 0x6e, 0x46, 0xf4, 0xbf, 0xb1, 0xf0, 0x1a, 0x40, 0xd0, 0x69, 0xac, 0x09, 0xd4, 0x72, 0xc9, 0x2b, 0xa4, 0xd4, 0xb1, 0xa6, 0x5c, 0x5b, 0xe1, 0xb7, 0x84, 0x6e, 0xc8, 0x3c, 0xd3},
+		Hash:        [32]byte{0xd3, 0xdb, 0x1b, 0xa4, 0x95, 0xeb, 0x4f, 0x84, 0xf4, 0xc0, 0xe3, 0x59, 0xc6, 0x8d, 0x5d, 0x0a, 0xbe, 0xcc, 0xc9, 0xb6, 0x50, 0x9f, 0x2c, 0xa0, 0x81, 0x48, 0x9d, 0x61, 0xe3, 0xe9, 0xc5, 0x12},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_blt_Srange__sum,
 	}
@@ -772,7 +772,7 @@ func init() {
 		Path:        "gen/blt.py",
 		Qualname:    "mixed",
 		Firstlineno: 90,
-		Hash:        [32]byte{0x76, 0x4f, 0x7d, 0xe4, 0xf5, 0xa9, 0x70, 0x67, 0x99, 0x2d, 0x8a, 0x86, 0x85, 0x7e, 0x5d, 0x73, 0xc4, 0xd8, 0x19, 0xc1, 0xff, 0xbb, 0x81, 0x7c, 0x81, 0xfb, 0x45, 0x34, 0x03, 0xc5, 0x34, 0x1d},
+		Hash:        [32]byte{0x0a, 0xc4, 0x4d, 0x3c, 0xf4, 0x29, 0x52, 0x51, 0x71, 0xa8, 0x0a, 0xee, 0x72, 0x85, 0x1b, 0x4d, 0x19, 0xe9, 0xb4, 0x4b, 0x08, 0x94, 0x25, 0xcc, 0xa3, 0xa4, 0x6f, 0x99, 0x7e, 0xef, 0xf3, 0xa9},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat},
 		Entry:       aotEntry_blt_Smixed,
 	}
@@ -799,7 +799,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "rec_fact",
 		Firstlineno: 17,
-		Hash:        [32]byte{0x42, 0xed, 0x19, 0x89, 0xab, 0x12, 0xa2, 0x3f, 0xa2, 0x8f, 0x73, 0x99, 0x0d, 0xe8, 0x9c, 0xf1, 0x3a, 0x2a, 0x6e, 0xb6, 0x61, 0x45, 0x65, 0x45, 0x73, 0x48, 0x8b, 0xe5, 0xe1, 0x02, 0x9c, 0x48},
+		Hash:        [32]byte{0xfc, 0x01, 0xb6, 0x01, 0x84, 0x08, 0x73, 0xc5, 0xd2, 0xa6, 0x42, 0xd1, 0x5a, 0x49, 0xd5, 0x01, 0xd1, 0x2b, 0x67, 0x69, 0x52, 0xbe, 0xe1, 0xa7, 0x55, 0x13, 0x30, 0xa5, 0x88, 0xcc, 0x89, 0x56},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Srec__fact,
 	}
@@ -808,7 +808,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "rec_even",
 		Firstlineno: 21,
-		Hash:        [32]byte{0x40, 0x4c, 0xc2, 0xa1, 0xda, 0x72, 0x05, 0x52, 0x2d, 0xb2, 0x1b, 0x43, 0xf3, 0x72, 0x9a, 0xe3, 0x29, 0x94, 0x0b, 0xe2, 0x0b, 0xb8, 0x7f, 0xd9, 0xd3, 0x88, 0x4c, 0xbc, 0xe3, 0xa4, 0xe4, 0x62},
+		Hash:        [32]byte{0x0d, 0x5b, 0x6a, 0x04, 0x1c, 0x85, 0x85, 0x0a, 0x55, 0x63, 0xbd, 0x02, 0x5a, 0x39, 0xa4, 0xab, 0x0c, 0x4d, 0xa2, 0x6c, 0xe4, 0x45, 0x8c, 0xfa, 0x3d, 0x1f, 0x95, 0x3e, 0xff, 0x14, 0x0f, 0xc6},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Srec__even,
 	}
@@ -817,7 +817,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "rec_odd",
 		Firstlineno: 25,
-		Hash:        [32]byte{0x7c, 0x04, 0x30, 0x49, 0x5d, 0x67, 0x15, 0x60, 0x0e, 0x7b, 0xfb, 0xda, 0x7c, 0xf3, 0x2b, 0x6d, 0x49, 0x80, 0x11, 0xef, 0xb9, 0xcc, 0x50, 0x4c, 0xf4, 0x97, 0xda, 0xc4, 0x39, 0xd4, 0xda, 0xea},
+		Hash:        [32]byte{0xe4, 0xd0, 0x90, 0x73, 0x4e, 0x37, 0x93, 0x78, 0x97, 0xff, 0x79, 0xfa, 0x39, 0x3a, 0xa1, 0x61, 0x91, 0xac, 0x62, 0xa5, 0x90, 0xfa, 0x6f, 0xd0, 0x81, 0xab, 0x40, 0x89, 0x06, 0x1c, 0x9c, 0xf6},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Srec__odd,
 	}
@@ -826,7 +826,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "rec_sum",
 		Firstlineno: 29,
-		Hash:        [32]byte{0xaf, 0x4b, 0x8b, 0x09, 0x24, 0xdb, 0x46, 0x88, 0x18, 0x68, 0x2f, 0x86, 0x17, 0x50, 0x31, 0x40, 0x36, 0x38, 0x55, 0xb2, 0xe5, 0x40, 0x14, 0xc9, 0xdb, 0xec, 0xb5, 0x97, 0x49, 0x13, 0x49, 0x18},
+		Hash:        [32]byte{0x9b, 0x15, 0x4e, 0x7d, 0x39, 0xaf, 0xa8, 0xe3, 0x4e, 0x56, 0x29, 0x5d, 0x6b, 0xbc, 0x96, 0x17, 0xb0, 0x48, 0x4a, 0xe4, 0x6d, 0x58, 0xf2, 0x2d, 0x2d, 0xd0, 0x4e, 0x11, 0x38, 0x28, 0xfb, 0x3b},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat},
 		Entry:       aotEntry_calls_Srec__sum,
 	}
@@ -844,7 +844,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "inv_plus",
 		Firstlineno: 39,
-		Hash:        [32]byte{0x0b, 0xad, 0xda, 0x92, 0x10, 0x55, 0x3d, 0x72, 0x78, 0x21, 0xb1, 0xe6, 0xc5, 0x35, 0x97, 0xa0, 0x99, 0x77, 0x25, 0x36, 0xed, 0x1d, 0x51, 0x06, 0x8e, 0x14, 0x40, 0xf5, 0x55, 0xfa, 0x4e, 0xda},
+		Hash:        [32]byte{0xac, 0x55, 0xfd, 0x4c, 0x19, 0x78, 0x58, 0xd8, 0x16, 0x54, 0xbb, 0xbd, 0xee, 0xf0, 0xb0, 0x0f, 0xff, 0x6d, 0xb8, 0x48, 0x71, 0xef, 0xca, 0xd1, 0x11, 0xae, 0xfc, 0x96, 0x5d, 0x36, 0x0b, 0xfb},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Sinv__plus,
 	}
@@ -853,7 +853,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "twice",
 		Firstlineno: 43,
-		Hash:        [32]byte{0x3c, 0xf0, 0x45, 0x43, 0xd2, 0x21, 0xea, 0xca, 0xdf, 0xb1, 0xdc, 0xdd, 0x87, 0x10, 0xf3, 0xce, 0xd6, 0x75, 0x3a, 0x87, 0xb8, 0x9e, 0x77, 0x9f, 0x58, 0x8d, 0x27, 0xea, 0x32, 0x25, 0xc0, 0xc2},
+		Hash:        [32]byte{0x5d, 0x50, 0x6e, 0x54, 0x37, 0x8b, 0x21, 0x18, 0x7d, 0xa9, 0x25, 0x94, 0x12, 0xd3, 0x49, 0x12, 0x18, 0x95, 0x66, 0xe1, 0x10, 0xa5, 0xd8, 0x00, 0xe4, 0xb8, 0x3f, 0x26, 0x66, 0xf4, 0xb7, 0x46},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Stwice,
 	}
@@ -871,7 +871,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "nothing",
 		Firstlineno: 51,
-		Hash:        [32]byte{0xed, 0x8b, 0xa4, 0xba, 0x20, 0x5b, 0x9f, 0xef, 0xa3, 0xd7, 0xaf, 0x8b, 0x3c, 0xa4, 0x5f, 0x80, 0xcd, 0xcf, 0x57, 0xa4, 0x98, 0x26, 0xa7, 0xca, 0x1f, 0x3c, 0xd2, 0xd8, 0x06, 0x8e, 0x49, 0xb4},
+		Hash:        [32]byte{0x7c, 0x3f, 0xa7, 0xea, 0x69, 0x06, 0xe9, 0x6c, 0x01, 0xf3, 0xf9, 0x59, 0x53, 0x01, 0x55, 0xa6, 0x50, 0x34, 0x75, 0x06, 0x93, 0x3f, 0xa8, 0x0c, 0xa5, 0x49, 0x24, 0xd3, 0x2c, 0xb8, 0x70, 0x0c},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Snothing,
 	}
@@ -880,7 +880,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "calls_nothing",
 		Firstlineno: 55,
-		Hash:        [32]byte{0x1c, 0x3a, 0x3a, 0xdc, 0xa9, 0x90, 0x42, 0xd0, 0xf0, 0xaa, 0x67, 0x3f, 0xe9, 0x9a, 0x30, 0xba, 0xe5, 0x6e, 0x7b, 0x3e, 0x82, 0x87, 0xbc, 0x4a, 0x2e, 0x0c, 0x32, 0x48, 0x98, 0xa2, 0x22, 0x91},
+		Hash:        [32]byte{0x3d, 0x9b, 0x2a, 0x18, 0x85, 0xd5, 0x11, 0xb4, 0xa3, 0x37, 0xd9, 0x2a, 0x70, 0xbc, 0xe9, 0x9d, 0x58, 0xa9, 0x7a, 0x09, 0xb7, 0x27, 0x75, 0xc0, 0xd4, 0xbd, 0xc8, 0x70, 0xb4, 0xb8, 0xd2, 0x5a},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Scalls__nothing,
 	}
@@ -889,7 +889,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "is_pos",
 		Firstlineno: 61,
-		Hash:        [32]byte{0x27, 0x38, 0x83, 0x53, 0xa3, 0xb8, 0x48, 0x1a, 0xd8, 0xfc, 0x51, 0x39, 0x3f, 0x4c, 0x08, 0xc1, 0xb3, 0x23, 0x67, 0x99, 0x3a, 0x1a, 0x26, 0xb6, 0x76, 0x6f, 0x32, 0xab, 0x98, 0xeb, 0xa7, 0x00},
+		Hash:        [32]byte{0xbf, 0x33, 0x84, 0x5f, 0x40, 0xa8, 0x2c, 0xc4, 0x71, 0xe3, 0x1c, 0xad, 0xa0, 0x70, 0x1d, 0x22, 0x1c, 0x70, 0x01, 0xdb, 0x41, 0x01, 0xbd, 0x7c, 0x83, 0x61, 0xc2, 0x7e, 0x67, 0xc4, 0x1c, 0xd0},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Sis__pos,
 	}
@@ -898,7 +898,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "count_pos",
 		Firstlineno: 65,
-		Hash:        [32]byte{0x9f, 0xc1, 0x05, 0x9e, 0xc6, 0x26, 0x2b, 0xa9, 0xf0, 0x23, 0xa5, 0x04, 0xc4, 0x9b, 0xfa, 0x21, 0x97, 0x59, 0x19, 0x15, 0xf2, 0xc8, 0x53, 0xbb, 0x15, 0x95, 0xc2, 0x3b, 0x79, 0xcc, 0x27, 0xb7},
+		Hash:        [32]byte{0xee, 0x25, 0x8a, 0x4c, 0xd5, 0xf8, 0x0b, 0xaa, 0x8a, 0x60, 0x9a, 0x92, 0x71, 0x79, 0x36, 0x1d, 0xfb, 0x34, 0x1b, 0x66, 0xee, 0xf0, 0x61, 0xa9, 0x40, 0x81, 0xfb, 0x57, 0xbf, 0xa6, 0xd2, 0x71},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Scount__pos,
 	}
@@ -916,7 +916,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "calls_never",
 		Firstlineno: 78,
-		Hash:        [32]byte{0xbe, 0x3d, 0xe4, 0x8f, 0x87, 0x62, 0x3b, 0xc5, 0x74, 0x36, 0x59, 0xff, 0x59, 0x58, 0x68, 0x03, 0x6f, 0x10, 0x1a, 0xc0, 0xfb, 0x10, 0x94, 0xe7, 0x49, 0x1c, 0x88, 0x52, 0x43, 0x63, 0x80, 0xb4},
+		Hash:        [32]byte{0x44, 0xa8, 0xbc, 0xb2, 0x10, 0xb2, 0x23, 0x3d, 0xc9, 0x0d, 0x60, 0xbd, 0xc7, 0x60, 0x01, 0x08, 0x98, 0xeb, 0x13, 0xa7, 0x63, 0xc3, 0x55, 0x8b, 0x87, 0x83, 0x7b, 0xfa, 0xc9, 0x1a, 0xa2, 0x06},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_calls_Scalls__never,
 	}
@@ -934,7 +934,7 @@ func init() {
 		Path:        "gen/calls.py",
 		Qualname:    "keep_locals",
 		Firstlineno: 91,
-		Hash:        [32]byte{0x0f, 0x37, 0x46, 0xb5, 0x9c, 0xd7, 0x4c, 0xf0, 0xe0, 0x72, 0xc6, 0x3c, 0xaa, 0x49, 0x39, 0xf3, 0x4b, 0x3b, 0x9f, 0xb3, 0x36, 0x19, 0x74, 0x1b, 0x52, 0xec, 0x48, 0xce, 0x39, 0xe8, 0x8e, 0xb3},
+		Hash:        [32]byte{0x49, 0x19, 0x61, 0x5e, 0x5e, 0x48, 0x64, 0x5a, 0xc3, 0x92, 0x6b, 0xbb, 0xca, 0xd2, 0x03, 0xdf, 0xcb, 0x8d, 0x5c, 0xe3, 0x54, 0x61, 0x53, 0x41, 0x2c, 0x36, 0xae, 0x87, 0x86, 0x43, 0x5f, 0xc7},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat},
 		Entry:       aotEntry_calls_Skeep__locals,
 	}
@@ -970,7 +970,7 @@ func init() {
 		Path:        "gen/cold.py",
 		Qualname:    "copysign_loop",
 		Firstlineno: 25,
-		Hash:        [32]byte{0x86, 0x92, 0xe3, 0xb9, 0x1a, 0x3e, 0x2c, 0x79, 0x06, 0x82, 0x14, 0x6f, 0x20, 0x87, 0x17, 0xf9, 0x10, 0x7b, 0x78, 0x6a, 0x19, 0x88, 0x60, 0x5a, 0x79, 0xd5, 0x8c, 0x16, 0x28, 0x37, 0xc5, 0xc0},
+		Hash:        [32]byte{0x74, 0x3d, 0xfc, 0x34, 0xf8, 0x07, 0xdd, 0xdd, 0x46, 0x36, 0x7d, 0x6b, 0xe4, 0x13, 0x66, 0x3a, 0x29, 0x2f, 0x5c, 0xb4, 0x01, 0x83, 0xeb, 0xb3, 0x59, 0xc7, 0xb4, 0x94, 0x85, 0x2f, 0x56, 0x8f},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_cold_Scopysign__loop,
 	}
@@ -979,7 +979,7 @@ func init() {
 		Path:        "gen/cold.py",
 		Qualname:    "abs_loop",
 		Firstlineno: 32,
-		Hash:        [32]byte{0x2a, 0x28, 0xe5, 0x94, 0xed, 0xbd, 0x4d, 0x4c, 0xc9, 0x53, 0x8f, 0x89, 0x06, 0xb4, 0x55, 0x99, 0x0c, 0x3f, 0x7a, 0xfe, 0x66, 0xa7, 0x72, 0x8e, 0xbc, 0x01, 0x7d, 0xc8, 0x1e, 0x2f, 0xa6, 0x02},
+		Hash:        [32]byte{0xa0, 0x9c, 0x4f, 0xc1, 0xc4, 0xab, 0x9c, 0xd8, 0x8c, 0xbf, 0x08, 0x5a, 0x03, 0xb4, 0x53, 0xaa, 0x7e, 0xfa, 0x41, 0x76, 0x2e, 0xb3, 0x91, 0x0e, 0x96, 0x82, 0x08, 0x24, 0x97, 0xa5, 0xb1, 0x6a},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_cold_Sabs__loop,
 	}
@@ -997,7 +997,7 @@ func init() {
 		Path:        "gen/cold.py",
 		Qualname:    "min_loop",
 		Firstlineno: 46,
-		Hash:        [32]byte{0xf3, 0xed, 0x50, 0x36, 0xb9, 0xbe, 0xc1, 0xad, 0x43, 0x46, 0xff, 0xab, 0x34, 0x90, 0x61, 0x86, 0x01, 0x60, 0xd9, 0x25, 0x2c, 0x60, 0x3e, 0x24, 0x96, 0xe7, 0x85, 0x38, 0x42, 0x93, 0x41, 0xda},
+		Hash:        [32]byte{0x84, 0x96, 0x91, 0x94, 0x8f, 0x20, 0xb4, 0xca, 0xdd, 0x39, 0x04, 0xb3, 0xb0, 0x43, 0xa8, 0xa6, 0x19, 0x63, 0x0c, 0x4b, 0x68, 0xf2, 0xc3, 0xd0, 0xbc, 0x16, 0x61, 0x77, 0x93, 0x69, 0xbf, 0x3a},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_cold_Smin__loop,
 	}
@@ -1015,7 +1015,7 @@ func init() {
 		Path:        "gen/cold.py",
 		Qualname:    "floor_loop",
 		Firstlineno: 60,
-		Hash:        [32]byte{0x70, 0x33, 0x6d, 0xee, 0x6b, 0x18, 0x04, 0x8e, 0xf7, 0x5b, 0x48, 0x26, 0x92, 0x37, 0x6e, 0xcd, 0x39, 0x40, 0xec, 0xa2, 0x8a, 0x30, 0x35, 0x01, 0xdc, 0x12, 0x07, 0xe0, 0xbb, 0xc7, 0x9a, 0xd7},
+		Hash:        [32]byte{0xbe, 0xf5, 0x45, 0xd8, 0x9b, 0x6a, 0x60, 0x3c, 0x0a, 0xc2, 0x39, 0x68, 0x21, 0xee, 0x40, 0xd0, 0xff, 0x18, 0x65, 0x57, 0x7e, 0x7f, 0x15, 0x76, 0x96, 0x05, 0xde, 0x60, 0x57, 0x10, 0x04, 0xf0},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_cold_Sfloor__loop,
 	}
@@ -1024,7 +1024,7 @@ func init() {
 		Path:        "gen/cold.py",
 		Qualname:    "mixed_loop",
 		Firstlineno: 67,
-		Hash:        [32]byte{0x85, 0xe6, 0xd4, 0x07, 0x18, 0x02, 0x54, 0x12, 0x7f, 0xc3, 0x25, 0x8c, 0x82, 0x21, 0xcd, 0x5b, 0xf0, 0x92, 0x8b, 0x0d, 0xe4, 0xb8, 0x36, 0x85, 0x08, 0xd8, 0x14, 0xe4, 0x9f, 0xbc, 0xe0, 0xf0},
+		Hash:        [32]byte{0xcb, 0x29, 0xd4, 0xdd, 0x0f, 0xee, 0x91, 0x81, 0xa1, 0x93, 0x8a, 0xae, 0x24, 0xdd, 0x77, 0x72, 0x68, 0xc1, 0x28, 0xbf, 0x1f, 0xdc, 0xc7, 0x70, 0x9e, 0x44, 0x6b, 0xe3, 0xeb, 0x77, 0x5e, 0x66},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_cold_Smixed__loop,
 	}
@@ -1105,7 +1105,7 @@ func init() {
 		Path:        "gen/cold.py",
 		Qualname:    "len_loop",
 		Firstlineno: 106,
-		Hash:        [32]byte{0x1a, 0xb0, 0x77, 0xfd, 0x20, 0x81, 0x32, 0x1c, 0x8d, 0xf7, 0x45, 0x2f, 0x22, 0x3f, 0xa8, 0xad, 0x6d, 0x49, 0x8e, 0x9c, 0x5a, 0xab, 0x5c, 0x75, 0xef, 0x38, 0xc2, 0x30, 0xe0, 0x03, 0x61, 0x5c},
+		Hash:        [32]byte{0x9d, 0x30, 0x21, 0x65, 0x83, 0x78, 0x96, 0x4e, 0x79, 0xbe, 0x53, 0x14, 0x08, 0xab, 0x17, 0x13, 0x47, 0x02, 0x5b, 0x83, 0x0d, 0xa8, 0xc6, 0x71, 0xf1, 0xf0, 0xe4, 0xf6, 0x31, 0x0e, 0x68, 0x67},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_cold_Slen__loop,
 	}
@@ -1123,7 +1123,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_while",
 		Firstlineno: 6,
-		Hash:        [32]byte{0x8a, 0x02, 0x4a, 0x2c, 0x42, 0x8e, 0x97, 0x7a, 0x8d, 0x3d, 0xf5, 0x6c, 0x60, 0x58, 0x90, 0x3e, 0x9d, 0x06, 0xe4, 0xd4, 0xa4, 0xe8, 0xd2, 0x29, 0xc3, 0xef, 0xf3, 0xe3, 0xe3, 0x25, 0x5f, 0xb8},
+		Hash:        [32]byte{0xc3, 0xd4, 0xb4, 0x3d, 0x81, 0x0f, 0x8a, 0x04, 0xd1, 0x65, 0x09, 0xd6, 0xa9, 0xb6, 0x71, 0x4a, 0xca, 0xdf, 0x1f, 0x48, 0x9c, 0xb6, 0xf4, 0xbe, 0xf1, 0xae, 0x18, 0x4b, 0xf1, 0xcb, 0xa1, 0x88},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__while,
 	}
@@ -1132,7 +1132,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_range1",
 		Firstlineno: 15,
-		Hash:        [32]byte{0x30, 0xd8, 0xb3, 0x6e, 0xf7, 0x9c, 0x5d, 0x25, 0xa0, 0xb8, 0xe1, 0x73, 0x50, 0xcc, 0xf9, 0xd5, 0xc8, 0x96, 0x68, 0x96, 0xb7, 0x30, 0x23, 0xd4, 0x01, 0x03, 0xba, 0xb0, 0x90, 0xad, 0x44, 0xa4},
+		Hash:        [32]byte{0x40, 0xa8, 0x99, 0x60, 0xc0, 0xa2, 0xcc, 0x01, 0x52, 0xad, 0x8c, 0x3a, 0xd9, 0x22, 0xab, 0xd2, 0x5c, 0xde, 0x19, 0x23, 0x08, 0x5d, 0xfc, 0x90, 0x18, 0x17, 0x28, 0xdf, 0x81, 0x2a, 0x65, 0x3a},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__range1,
 	}
@@ -1141,7 +1141,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_range2",
 		Firstlineno: 22,
-		Hash:        [32]byte{0xbb, 0xb6, 0x7e, 0x47, 0xc9, 0xdb, 0x0f, 0xc3, 0xd5, 0xfe, 0x7a, 0xed, 0x70, 0x01, 0x30, 0x7b, 0x85, 0xbb, 0xd5, 0x35, 0xfa, 0xb6, 0x8a, 0xe5, 0x9c, 0xa0, 0x7a, 0x54, 0x3a, 0xcb, 0x80, 0x6c},
+		Hash:        [32]byte{0x75, 0xd4, 0x10, 0x6a, 0x1d, 0xef, 0x37, 0xad, 0xd0, 0xb1, 0xd5, 0xfe, 0x90, 0x5c, 0xd5, 0x15, 0x8a, 0xbd, 0xc9, 0x81, 0x82, 0xca, 0x08, 0xf6, 0x04, 0x89, 0x9a, 0xc9, 0xec, 0xcf, 0xc1, 0x34},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__range2,
 	}
@@ -1150,7 +1150,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_range3",
 		Firstlineno: 29,
-		Hash:        [32]byte{0xd4, 0x55, 0xba, 0xbd, 0x63, 0xd9, 0x7d, 0x68, 0x20, 0x45, 0xcd, 0x13, 0x7a, 0x82, 0x59, 0xaa, 0xf1, 0xaf, 0xee, 0x70, 0xe4, 0x7f, 0x8f, 0x69, 0x83, 0x5c, 0x60, 0x84, 0xa7, 0x2f, 0x4c, 0x91},
+		Hash:        [32]byte{0x3c, 0xe5, 0x91, 0x57, 0x40, 0xe7, 0x23, 0x01, 0x5c, 0xc5, 0x07, 0x5d, 0xd5, 0x17, 0x4a, 0x31, 0xe7, 0xd4, 0x69, 0xf4, 0xfd, 0x5c, 0x52, 0xc3, 0x57, 0xbc, 0xb7, 0x53, 0xb0, 0x97, 0xe7, 0xcb},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__range3,
 	}
@@ -1168,7 +1168,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_break",
 		Firstlineno: 45,
-		Hash:        [32]byte{0xac, 0x7e, 0x61, 0x7f, 0x9d, 0xfa, 0xdd, 0x22, 0x8e, 0xf1, 0xd0, 0xd0, 0xfa, 0x8c, 0xfb, 0x31, 0xc4, 0x2d, 0x91, 0x64, 0x38, 0x2a, 0x02, 0x9e, 0xcf, 0xc8, 0x00, 0x24, 0xed, 0x6e, 0x76, 0xda},
+		Hash:        [32]byte{0x70, 0xef, 0xc5, 0xd3, 0xb3, 0xf9, 0x9e, 0xc5, 0xc3, 0x03, 0x4b, 0x92, 0x71, 0xc6, 0x89, 0xae, 0x0c, 0xb0, 0x4b, 0xc9, 0x02, 0x85, 0xd4, 0x69, 0x15, 0x35, 0x99, 0xe4, 0x46, 0x9d, 0x12, 0xe9},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__break,
 	}
@@ -1177,7 +1177,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_nested",
 		Firstlineno: 56,
-		Hash:        [32]byte{0x81, 0xc8, 0x39, 0x25, 0x4a, 0x66, 0x19, 0x4b, 0xec, 0x8d, 0x2f, 0x1d, 0x4b, 0x31, 0xfb, 0x21, 0xd9, 0x99, 0xc8, 0x8e, 0xa4, 0x61, 0x2c, 0x06, 0x6b, 0x1b, 0x23, 0x06, 0x79, 0x36, 0x21, 0xb3},
+		Hash:        [32]byte{0xd1, 0x37, 0x5a, 0x48, 0x62, 0xfd, 0x43, 0x49, 0x48, 0x6d, 0x75, 0xfa, 0x45, 0x32, 0xb0, 0x48, 0xd2, 0xae, 0xea, 0x4e, 0x8d, 0x6e, 0x9b, 0x1c, 0xb6, 0x4c, 0x79, 0xef, 0x2c, 0x35, 0x62, 0x9e},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__nested,
 	}
@@ -1186,7 +1186,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_while_else",
 		Firstlineno: 66,
-		Hash:        [32]byte{0x55, 0x0f, 0xf1, 0x9c, 0x1a, 0x71, 0x42, 0x07, 0xd4, 0x32, 0x56, 0xb1, 0x0f, 0x2b, 0xde, 0x94, 0x61, 0xb0, 0xdf, 0xa8, 0x35, 0x68, 0x0f, 0x6d, 0x59, 0x72, 0xae, 0x30, 0x16, 0xae, 0xcf, 0xc0},
+		Hash:        [32]byte{0x7f, 0x5d, 0xd9, 0xda, 0x66, 0x6c, 0x53, 0x3d, 0x44, 0x9d, 0x6c, 0x99, 0x08, 0x73, 0x3e, 0xfc, 0xb3, 0x36, 0x09, 0x2a, 0x93, 0x86, 0xf6, 0x84, 0xbc, 0xb8, 0xc5, 0x57, 0x8e, 0xa5, 0x2d, 0xc7},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__while__else,
 	}
@@ -1204,7 +1204,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_long",
 		Firstlineno: 83,
-		Hash:        [32]byte{0x75, 0xb5, 0x6d, 0xbc, 0x34, 0x7c, 0x5c, 0x63, 0x57, 0x7d, 0x28, 0x46, 0x3d, 0x17, 0xf8, 0x3c, 0xcb, 0x81, 0x38, 0x18, 0x58, 0x99, 0xa9, 0x7d, 0x93, 0xba, 0x80, 0xd9, 0x55, 0xa7, 0x89, 0xa4},
+		Hash:        [32]byte{0xcc, 0x87, 0xc0, 0x85, 0xaf, 0xe0, 0xbd, 0xc2, 0x08, 0x42, 0x0c, 0x1a, 0xd1, 0x84, 0x53, 0xb6, 0xc5, 0xcf, 0xb4, 0xac, 0x49, 0x4d, 0x07, 0xb7, 0xd7, 0x33, 0x81, 0x9e, 0x87, 0x98, 0x87, 0x77},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__long,
 	}
@@ -1213,7 +1213,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "loop_neg_step",
 		Firstlineno: 92,
-		Hash:        [32]byte{0x56, 0x17, 0xe0, 0x39, 0x5c, 0x3d, 0x63, 0x03, 0x5a, 0x66, 0x14, 0x3f, 0x5c, 0xb7, 0xc9, 0x1e, 0x0c, 0x3c, 0xd1, 0xf5, 0xab, 0x9b, 0xef, 0x1a, 0xe1, 0xb2, 0x9c, 0x74, 0xb3, 0xbc, 0x7e, 0x76},
+		Hash:        [32]byte{0xbd, 0xb5, 0xf2, 0xc7, 0x2d, 0x3e, 0x9d, 0x79, 0x44, 0x1d, 0xe1, 0xa9, 0xb3, 0x59, 0x9b, 0x06, 0xd0, 0x42, 0x8a, 0x2f, 0xff, 0xa0, 0xf6, 0xdc, 0xc5, 0xe7, 0x0d, 0x23, 0x32, 0x47, 0xf7, 0x28},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sloop__neg__step,
 	}
@@ -1240,7 +1240,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "unbound",
 		Firstlineno: 113,
-		Hash:        [32]byte{0x2e, 0x6a, 0x46, 0xef, 0x5d, 0xa7, 0x55, 0x52, 0x90, 0x9a, 0xcd, 0x9d, 0xdf, 0x2c, 0x09, 0x1a, 0x55, 0x22, 0xe5, 0x2b, 0xc9, 0x1f, 0x96, 0xe5, 0xd3, 0xb5, 0x94, 0xc0, 0x92, 0xb1, 0x19, 0xbd},
+		Hash:        [32]byte{0x7f, 0x2d, 0xd5, 0x6e, 0x9d, 0xf6, 0x79, 0xb7, 0x19, 0xc9, 0x0f, 0x82, 0xc9, 0xd1, 0x9b, 0xa4, 0x3d, 0x55, 0x8f, 0xf5, 0xee, 0x84, 0xcc, 0x59, 0xef, 0xc6, 0xf2, 0xf0, 0x5d, 0x26, 0x7d, 0x2f},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sunbound,
 	}
@@ -1249,7 +1249,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "branches",
 		Firstlineno: 120,
-		Hash:        [32]byte{0xe5, 0x9b, 0x5d, 0xa5, 0x02, 0xe0, 0xc1, 0x42, 0x3b, 0x2c, 0xfb, 0x21, 0xa1, 0x1e, 0x8e, 0x92, 0x73, 0x86, 0x4e, 0xfb, 0x0c, 0x63, 0xb1, 0x66, 0xd0, 0x60, 0x53, 0x33, 0x41, 0x46, 0x5b, 0x96},
+		Hash:        [32]byte{0x4a, 0x89, 0x31, 0x36, 0x2e, 0x69, 0x3b, 0xe6, 0xd3, 0x9b, 0x01, 0x29, 0x32, 0xcb, 0x79, 0x84, 0x20, 0xcb, 0x51, 0xde, 0xdc, 0x3f, 0x68, 0x92, 0x07, 0xa2, 0x5b, 0x5b, 0x8f, 0xcb, 0x56, 0xd3},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_control_Sbranches,
 	}
@@ -1258,7 +1258,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "sign",
 		Firstlineno: 130,
-		Hash:        [32]byte{0x90, 0x8d, 0xbe, 0x70, 0x52, 0x38, 0xa6, 0xa5, 0xfb, 0xf4, 0x36, 0x2a, 0x99, 0xda, 0x39, 0xf7, 0x49, 0x08, 0x1d, 0xa4, 0xae, 0x42, 0x6c, 0xe6, 0xe9, 0xe1, 0x69, 0xb6, 0xe5, 0x96, 0x9e, 0x30},
+		Hash:        [32]byte{0x77, 0x74, 0x38, 0x87, 0xc0, 0xa1, 0xf1, 0x9b, 0xb2, 0x23, 0xec, 0x57, 0xa7, 0x71, 0x83, 0x14, 0xf3, 0xbe, 0x5b, 0x75, 0x07, 0x83, 0x8a, 0xe6, 0x97, 0x0c, 0x0c, 0x91, 0xb1, 0x8c, 0x67, 0xe3},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_control_Ssign,
 	}
@@ -1267,7 +1267,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "truthy",
 		Firstlineno: 140,
-		Hash:        [32]byte{0xa5, 0xdd, 0x96, 0x49, 0x14, 0x2b, 0xc2, 0x6f, 0xa2, 0x4d, 0x48, 0x5d, 0xc2, 0x7e, 0x53, 0xcb, 0x40, 0x8f, 0x99, 0xf2, 0xe7, 0x00, 0xc9, 0xc6, 0x84, 0xf0, 0xf0, 0x51, 0x27, 0xbb, 0x41, 0x22},
+		Hash:        [32]byte{0x7d, 0x35, 0xda, 0x0a, 0x19, 0xbe, 0x69, 0xbd, 0xe8, 0x6d, 0xbf, 0x6c, 0x22, 0x90, 0xdb, 0x3e, 0xa8, 0x2a, 0xf6, 0xc0, 0xec, 0x92, 0x2f, 0x92, 0x85, 0xec, 0x86, 0x20, 0x4c, 0xef, 0xed, 0x00},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_control_Struthy,
 	}
@@ -1276,7 +1276,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "none_tests",
 		Firstlineno: 157,
-		Hash:        [32]byte{0x95, 0xb6, 0x66, 0xa3, 0xcf, 0x2c, 0xac, 0x93, 0xef, 0x0a, 0x51, 0x56, 0x8d, 0x90, 0xad, 0x58, 0xe9, 0xfd, 0x61, 0xc9, 0xf5, 0x21, 0xcd, 0x50, 0x8c, 0xd5, 0xed, 0xe8, 0x5d, 0x04, 0xa0, 0xed},
+		Hash:        [32]byte{0x63, 0x55, 0x7f, 0xf4, 0x04, 0xe4, 0xe7, 0x43, 0xf4, 0x2e, 0x89, 0xef, 0x34, 0xd9, 0x57, 0xab, 0xc9, 0xe3, 0x68, 0xf0, 0xe6, 0x4b, 0x64, 0x66, 0x47, 0x50, 0xca, 0xf5, 0x6c, 0x21, 0xf8, 0xa2},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Snone__tests,
 	}
@@ -1285,7 +1285,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "returns_none",
 		Firstlineno: 177,
-		Hash:        [32]byte{0x3c, 0xfe, 0x58, 0x0e, 0x32, 0xb5, 0xd8, 0xa3, 0x86, 0xf8, 0x3b, 0x44, 0x28, 0xf7, 0x50, 0x17, 0xf2, 0xfb, 0x3c, 0x6c, 0x4a, 0x6a, 0x5d, 0x50, 0x6a, 0x0f, 0x98, 0x28, 0x51, 0xae, 0x46, 0x22},
+		Hash:        [32]byte{0x50, 0x05, 0xdb, 0x51, 0xee, 0x32, 0x53, 0x08, 0x0b, 0x36, 0x9c, 0x99, 0x10, 0x76, 0x03, 0x20, 0xe1, 0xdf, 0xc5, 0x21, 0x84, 0xed, 0x01, 0x04, 0x34, 0xbe, 0x03, 0x07, 0x2d, 0x06, 0xe7, 0xa7},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sreturns__none,
 	}
@@ -1303,7 +1303,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "returns_bool",
 		Firstlineno: 188,
-		Hash:        [32]byte{0xd6, 0xdd, 0xb2, 0x18, 0x86, 0xe6, 0xd3, 0xf1, 0x9d, 0x14, 0xcb, 0x3a, 0xa9, 0x48, 0x01, 0x8e, 0x85, 0x70, 0xe2, 0xdc, 0x70, 0xf6, 0x94, 0x85, 0xea, 0x33, 0x57, 0x09, 0xeb, 0xd0, 0xb6, 0xab},
+		Hash:        [32]byte{0x31, 0x36, 0x7a, 0xaf, 0x1c, 0x36, 0xc1, 0x8c, 0x9f, 0x5f, 0xd5, 0x0f, 0xf2, 0x2e, 0x2e, 0xee, 0x73, 0x7d, 0x02, 0xf6, 0xf5, 0xda, 0x7a, 0x32, 0xba, 0x20, 0xc5, 0x98, 0x3a, 0xf5, 0x9b, 0xe9},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Sreturns__bool,
 	}
@@ -1312,7 +1312,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "local_none",
 		Firstlineno: 192,
-		Hash:        [32]byte{0xc3, 0xe3, 0xc8, 0x87, 0x1c, 0xfd, 0x2f, 0xf2, 0x7b, 0x2c, 0x7a, 0xb7, 0xdf, 0x08, 0xfe, 0x84, 0xb3, 0xc1, 0x67, 0x86, 0xcf, 0xc1, 0x86, 0xb9, 0xdf, 0x21, 0x1e, 0xb4, 0xd2, 0x35, 0x25, 0x2b},
+		Hash:        [32]byte{0x3d, 0xdb, 0x23, 0x0e, 0x22, 0x1d, 0xe9, 0x3d, 0x59, 0x52, 0x5d, 0x75, 0x42, 0x2e, 0xb8, 0x59, 0xfa, 0xf7, 0x6a, 0x6d, 0x97, 0x68, 0xc3, 0xc8, 0x48, 0xeb, 0x6c, 0x3c, 0xb8, 0x3a, 0x30, 0x5a},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Slocal__none,
 	}
@@ -1321,7 +1321,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "countdown",
 		Firstlineno: 200,
-		Hash:        [32]byte{0xf7, 0xbf, 0xf0, 0x9e, 0xd7, 0x70, 0x73, 0x37, 0x47, 0x49, 0x92, 0x81, 0x4d, 0xe4, 0xa6, 0x58, 0x30, 0xa2, 0x73, 0xd7, 0x85, 0x55, 0xad, 0x75, 0xdc, 0x83, 0xb2, 0x2f, 0x35, 0x01, 0x53, 0x34},
+		Hash:        [32]byte{0xd2, 0x14, 0x59, 0x57, 0xf9, 0x5c, 0x78, 0xed, 0x88, 0xc8, 0x42, 0x4c, 0x11, 0x18, 0x6d, 0xd6, 0x72, 0x77, 0x93, 0xcf, 0xeb, 0x6c, 0x68, 0xab, 0x75, 0x57, 0xae, 0x30, 0x38, 0xcf, 0x25, 0x7d},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Scountdown,
 	}
@@ -1330,7 +1330,7 @@ func init() {
 		Path:        "gen/control.py",
 		Qualname:    "collatz",
 		Firstlineno: 208,
-		Hash:        [32]byte{0xc9, 0xc0, 0xd9, 0x0c, 0x5a, 0xaf, 0x44, 0xa3, 0xda, 0x07, 0x67, 0x62, 0xab, 0x62, 0x2b, 0xa7, 0x67, 0x05, 0x93, 0x1f, 0x1d, 0xc9, 0x0e, 0x1d, 0x97, 0x60, 0xc1, 0x42, 0xd8, 0xbd, 0xe2, 0x53},
+		Hash:        [32]byte{0x24, 0xc7, 0xfa, 0x72, 0xa6, 0x5c, 0xa0, 0x35, 0x3f, 0xa3, 0x4c, 0x0c, 0x60, 0x85, 0xa7, 0x42, 0x1e, 0xde, 0x29, 0xe1, 0x58, 0x44, 0x53, 0xed, 0xc2, 0xf0, 0x59, 0xeb, 0x18, 0x9d, 0x18, 0x73},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_control_Scollatz,
 	}
@@ -1339,7 +1339,7 @@ func init() {
 		Path:        "gen/kernels.py",
 		Qualname:    "eval_A",
 		Firstlineno: 5,
-		Hash:        [32]byte{0xfd, 0x8c, 0x91, 0xba, 0x86, 0x0e, 0x01, 0x11, 0x89, 0x98, 0xed, 0x94, 0xb9, 0x32, 0x42, 0x53, 0xa2, 0x05, 0x56, 0x3c, 0x31, 0xbe, 0x1e, 0xb4, 0x56, 0xff, 0xad, 0x43, 0x95, 0x47, 0x7f, 0x0f},
+		Hash:        [32]byte{0xab, 0x02, 0xb7, 0x56, 0x2a, 0x7b, 0x4a, 0x2e, 0xde, 0xc1, 0xa9, 0xc4, 0x4c, 0x1c, 0x9a, 0x0e, 0x39, 0xe0, 0x48, 0xa0, 0x3e, 0x65, 0x19, 0x9f, 0xd3, 0xff, 0x09, 0x15, 0x77, 0x73, 0x93, 0x36},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_kernels_Seval__A,
 	}
@@ -1348,7 +1348,7 @@ func init() {
 		Path:        "gen/kernels.py",
 		Qualname:    "eval_A_loop",
 		Firstlineno: 9,
-		Hash:        [32]byte{0x69, 0xd3, 0x2d, 0xf9, 0x33, 0x0a, 0x57, 0xfb, 0x39, 0x41, 0x12, 0xb4, 0x83, 0x36, 0xa7, 0xcb, 0x1b, 0xb7, 0x01, 0x73, 0x25, 0x37, 0xb2, 0x40, 0xb1, 0x6b, 0x07, 0x9c, 0x67, 0xd2, 0xf8, 0x7c},
+		Hash:        [32]byte{0x4f, 0x14, 0x8d, 0x2d, 0x8c, 0xf2, 0x25, 0x99, 0x81, 0x83, 0x8c, 0xe3, 0x43, 0xa5, 0xe0, 0xd0, 0x3d, 0x9e, 0xe6, 0xe1, 0xce, 0x7a, 0x4f, 0x07, 0x41, 0x37, 0xc6, 0x8f, 0x7b, 0x8c, 0xf4, 0x56},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_kernels_Seval__A__loop,
 	}
@@ -1366,7 +1366,7 @@ func init() {
 		Path:        "gen/kernels.py",
 		Qualname:    "mandelbrot",
 		Firstlineno: 29,
-		Hash:        [32]byte{0x13, 0x02, 0x65, 0x6d, 0x28, 0x18, 0x7d, 0xc3, 0x82, 0x56, 0x29, 0x81, 0x4f, 0xbd, 0x6c, 0x5f, 0xc7, 0x03, 0xe2, 0x1c, 0xcd, 0xc5, 0xae, 0x9c, 0x01, 0xd4, 0x10, 0xa5, 0xd6, 0x57, 0x71, 0x01},
+		Hash:        [32]byte{0x3e, 0x11, 0x9d, 0x16, 0x2e, 0xba, 0xf0, 0x31, 0x83, 0x5c, 0xaa, 0x10, 0x69, 0x4c, 0x6e, 0x2f, 0xb8, 0xc8, 0xef, 0x7b, 0xc8, 0x5f, 0xf4, 0x64, 0x8a, 0x4b, 0x56, 0xa2, 0xfc, 0x31, 0x50, 0x50},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_kernels_Smandelbrot,
 	}
@@ -1420,7 +1420,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "ends",
 		Firstlineno: 27,
-		Hash:        [32]byte{0x0d, 0x47, 0xa1, 0x10, 0x37, 0x0b, 0x54, 0x3c, 0x05, 0x7d, 0xe2, 0x95, 0x4a, 0xdd, 0xc9, 0xac, 0x4e, 0x5a, 0x4c, 0x32, 0x17, 0x8d, 0xdc, 0xe1, 0xe7, 0xd7, 0x81, 0x3e, 0xeb, 0x00, 0xbe, 0x22},
+		Hash:        [32]byte{0xa4, 0xb8, 0xe2, 0x49, 0x14, 0xca, 0xfc, 0x0d, 0x16, 0xa8, 0x30, 0x51, 0x3b, 0xe7, 0xcd, 0x7c, 0xea, 0x8f, 0xe0, 0xe0, 0xab, 0x02, 0x43, 0xff, 0x85, 0x0e, 0x94, 0x47, 0xd7, 0xd4, 0x70, 0x7c},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Sends,
 	}
@@ -1492,7 +1492,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "sum_l",
 		Firstlineno: 61,
-		Hash:        [32]byte{0xb9, 0x8f, 0xe0, 0xf7, 0xf1, 0x96, 0xda, 0x4c, 0x4a, 0x4f, 0x9c, 0x1a, 0x69, 0x40, 0x9c, 0xb1, 0x62, 0x54, 0x22, 0x13, 0xe3, 0x76, 0xb5, 0x0c, 0xb8, 0x01, 0xf7, 0xb4, 0x94, 0x16, 0x7d, 0x18},
+		Hash:        [32]byte{0x22, 0x6e, 0xf0, 0xfe, 0x5d, 0xdc, 0xfd, 0x38, 0xfd, 0x82, 0x54, 0x11, 0xa6, 0xee, 0x10, 0x6d, 0x86, 0xa4, 0x41, 0x33, 0x53, 0x4d, 0x50, 0x5d, 0x2c, 0x71, 0x96, 0x5e, 0x33, 0xd9, 0xa5, 0x5c},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Ssum__l,
 	}
@@ -1510,7 +1510,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "count_true",
 		Firstlineno: 75,
-		Hash:        [32]byte{0xe5, 0x89, 0x6e, 0x45, 0x72, 0x8c, 0x1e, 0xc2, 0xbc, 0x54, 0x65, 0xb7, 0x81, 0xb0, 0x37, 0x66, 0x7c, 0xed, 0x6d, 0xb7, 0xf6, 0x19, 0x08, 0x83, 0x37, 0xab, 0x30, 0x15, 0x97, 0x62, 0xcd, 0xc5},
+		Hash:        [32]byte{0xed, 0x47, 0x3b, 0x72, 0x91, 0xed, 0x4e, 0x58, 0x93, 0x6b, 0xb8, 0xca, 0x61, 0x5f, 0x83, 0x16, 0x46, 0xb5, 0x37, 0xc8, 0x49, 0xda, 0x4f, 0xd8, 0x47, 0x4f, 0xcd, 0xac, 0xd1, 0x50, 0x45, 0x73},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Scount__true,
 	}
@@ -1519,7 +1519,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "sum_t",
 		Firstlineno: 83,
-		Hash:        [32]byte{0xc4, 0x2d, 0xaf, 0xd8, 0x16, 0x1d, 0x36, 0xd0, 0x6d, 0xf4, 0x92, 0xa9, 0x63, 0x60, 0x08, 0xa4, 0x64, 0xa8, 0xb6, 0x0d, 0xb0, 0x54, 0x70, 0xe1, 0x38, 0xf8, 0xfd, 0x7c, 0x95, 0xb4, 0x8c, 0xd7},
+		Hash:        [32]byte{0xea, 0xd0, 0xdc, 0x4c, 0xcf, 0x15, 0x5e, 0x48, 0xeb, 0xcb, 0xce, 0xb5, 0xa0, 0xe2, 0xcf, 0x8f, 0xec, 0x2c, 0xaf, 0xb9, 0x32, 0x5b, 0xeb, 0xf4, 0x0d, 0x05, 0x24, 0xa3, 0x37, 0x25, 0xd5, 0x09},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Ssum__t,
 	}
@@ -1546,7 +1546,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "scale",
 		Firstlineno: 104,
-		Hash:        [32]byte{0xcd, 0x40, 0xeb, 0x21, 0x3d, 0x4c, 0xd1, 0x7c, 0x90, 0xb5, 0x3f, 0xf6, 0xac, 0xfc, 0x16, 0x43, 0xae, 0xe7, 0x8d, 0x7e, 0x1b, 0x87, 0x7d, 0xad, 0xe3, 0x72, 0xbe, 0x01, 0x8c, 0x58, 0x48, 0xc6},
+		Hash:        [32]byte{0x50, 0xc8, 0xad, 0x69, 0x1e, 0x01, 0xea, 0x89, 0xd3, 0x07, 0x64, 0x98, 0x17, 0x72, 0x07, 0x1c, 0xe5, 0x0e, 0x73, 0xf4, 0xdc, 0x39, 0xe1, 0xa1, 0xc3, 0xe8, 0xf7, 0x92, 0xee, 0x84, 0xa4, 0x72},
 		Args:        []aotrt.Arg{aotrt.ArgList, aotrt.ArgFloat},
 		Entry:       aotEntry_lists_Sscale,
 	}
@@ -1555,7 +1555,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "nested_loops",
 		Firstlineno: 110,
-		Hash:        [32]byte{0x5d, 0x29, 0x19, 0x67, 0x8a, 0xb5, 0xdd, 0xe0, 0x2b, 0x87, 0x1a, 0xdb, 0xec, 0xb2, 0x97, 0x25, 0x6e, 0xe0, 0xd8, 0xe5, 0x91, 0xe8, 0xad, 0xfe, 0x82, 0xd4, 0x4c, 0x2c, 0x47, 0xac, 0x0b, 0x42},
+		Hash:        [32]byte{0x9e, 0x9c, 0x34, 0x54, 0x1e, 0x39, 0x25, 0xcc, 0xb7, 0x51, 0x29, 0x4d, 0x66, 0x61, 0x29, 0x36, 0xff, 0x63, 0xae, 0x6e, 0xb6, 0xa8, 0xa9, 0x18, 0xbc, 0x39, 0x25, 0xb5, 0x23, 0xea, 0x5d, 0x7e},
 		Args:        []aotrt.Arg{aotrt.ArgList, aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Snested__loops,
 	}
@@ -1564,7 +1564,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "unpack2",
 		Firstlineno: 118,
-		Hash:        [32]byte{0xcc, 0xaa, 0x2b, 0x24, 0x52, 0x2c, 0x0d, 0xf2, 0x02, 0xd5, 0x44, 0xc8, 0x5d, 0x15, 0x74, 0x22, 0xfd, 0xaf, 0x5a, 0x55, 0x0e, 0x66, 0x19, 0x8e, 0xbe, 0x52, 0x7f, 0x31, 0x62, 0xf4, 0x71, 0xea},
+		Hash:        [32]byte{0x39, 0x3c, 0xb2, 0x6d, 0x9a, 0x52, 0x53, 0x06, 0xcd, 0x63, 0xe7, 0x77, 0x8c, 0x11, 0xb8, 0xdf, 0xcd, 0xa0, 0xe1, 0x0d, 0x51, 0x03, 0xa7, 0x8e, 0xeb, 0x6b, 0xbf, 0x3e, 0x3a, 0x05, 0x1f, 0xac},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Sunpack2,
 	}
@@ -1663,7 +1663,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "rotate_twice",
 		Firstlineno: 168,
-		Hash:        [32]byte{0x64, 0x49, 0x06, 0xdb, 0x4a, 0xd5, 0x32, 0xe2, 0x2c, 0xd4, 0x7a, 0x03, 0x23, 0x46, 0xeb, 0xf5, 0x39, 0x7c, 0x8c, 0x25, 0x27, 0x2c, 0x9c, 0x72, 0xd4, 0x23, 0x3c, 0x9d, 0x37, 0xea, 0x92, 0xd0},
+		Hash:        [32]byte{0x6e, 0x1f, 0x2b, 0xd3, 0x7a, 0x46, 0x83, 0x65, 0xfa, 0xff, 0xa2, 0x42, 0xf9, 0x10, 0x4d, 0x7d, 0xd5, 0xbf, 0x8e, 0xde, 0xc6, 0xbf, 0x03, 0x8f, 0x87, 0xa2, 0xb4, 0x96, 0xfe, 0x50, 0x50, 0xe8},
 		Args:        []aotrt.Arg{aotrt.ArgTuple},
 		Entry:       aotEntry_lists_Srotate__twice,
 	}
@@ -1672,7 +1672,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "maybe_list",
 		Firstlineno: 174,
-		Hash:        [32]byte{0x57, 0xa1, 0xd9, 0x95, 0xe0, 0x19, 0xcb, 0x71, 0xa9, 0xaf, 0x21, 0xb6, 0xef, 0x5f, 0xa6, 0x84, 0xbe, 0x62, 0x9c, 0xf0, 0x24, 0xdc, 0xc2, 0x97, 0xe3, 0x31, 0x9d, 0x69, 0x49, 0x0a, 0x28, 0x85},
+		Hash:        [32]byte{0xfe, 0xd8, 0xc8, 0x23, 0x80, 0x36, 0xc9, 0x0a, 0xb3, 0xa2, 0x61, 0x0c, 0x3c, 0xe9, 0x1d, 0xad, 0xd1, 0x61, 0xe6, 0x68, 0x19, 0x51, 0x69, 0x21, 0x94, 0x44, 0x59, 0x5d, 0x19, 0x3a, 0xd4, 0x74},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_lists_Smaybe__list,
 	}
@@ -1708,7 +1708,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "iter_mutated",
 		Firstlineno: 192,
-		Hash:        [32]byte{0x72, 0xf1, 0x21, 0xa7, 0x0b, 0x08, 0xa2, 0x05, 0x77, 0x0e, 0x65, 0xe0, 0xe6, 0xd6, 0xa7, 0x56, 0x7a, 0xfc, 0xd0, 0x0e, 0xea, 0x46, 0xaf, 0xa2, 0x0a, 0x0e, 0xf4, 0xa7, 0xc7, 0xe2, 0xdf, 0x03},
+		Hash:        [32]byte{0xd7, 0x46, 0x6d, 0x00, 0xb2, 0x49, 0xec, 0xd5, 0x7d, 0x8f, 0xeb, 0x75, 0xb8, 0x6f, 0x2b, 0xf4, 0x91, 0x7c, 0x4a, 0x1c, 0x3d, 0x7b, 0x79, 0x75, 0x18, 0x0f, 0xe3, 0xcb, 0xc7, 0xff, 0x40, 0x42},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_lists_Siter__mutated,
 	}
@@ -1717,7 +1717,7 @@ func init() {
 		Path:        "gen/lists.py",
 		Qualname:    "triple_last",
 		Firstlineno: 203,
-		Hash:        [32]byte{0xe9, 0xe3, 0x13, 0x81, 0xa9, 0x8c, 0x6d, 0x59, 0x90, 0xa7, 0x7e, 0xc7, 0x62, 0x65, 0x57, 0xdb, 0x07, 0xc1, 0x8b, 0x77, 0x13, 0x41, 0x28, 0xac, 0x95, 0xdb, 0x2c, 0xb7, 0x03, 0x77, 0x74, 0x7e},
+		Hash:        [32]byte{0x4d, 0x49, 0x84, 0xef, 0xc4, 0x29, 0x2a, 0xee, 0x66, 0xf5, 0x40, 0x9f, 0x04, 0x77, 0x77, 0x39, 0xbe, 0x26, 0x70, 0x2f, 0x1a, 0xc1, 0x87, 0xe4, 0x15, 0x03, 0xe1, 0xa2, 0x05, 0x0c, 0xa5, 0x33},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_lists_Striple__last,
 	}
@@ -4246,7 +4246,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "consts_i",
 		Firstlineno: 1033,
-		Hash:        [32]byte{0xf5, 0xad, 0x82, 0x03, 0x80, 0x69, 0x8a, 0xef, 0x98, 0x37, 0x45, 0x4d, 0x17, 0x9f, 0x33, 0x72, 0xb2, 0xfc, 0x8e, 0xe7, 0xdc, 0x28, 0x09, 0xb2, 0xd0, 0x80, 0x80, 0x41, 0x87, 0xbe, 0x7a, 0x08},
+		Hash:        [32]byte{0x44, 0xe3, 0x42, 0x13, 0xc9, 0xf6, 0x8c, 0x90, 0x5a, 0xc1, 0xbc, 0xa4, 0x02, 0x89, 0x29, 0x12, 0x51, 0x0e, 0xd3, 0x45, 0x79, 0xa5, 0x82, 0x77, 0x00, 0x2f, 0xf3, 0xfe, 0x5e, 0xf4, 0x20, 0xbd},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sconsts__i,
 	}
@@ -4264,7 +4264,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "neg_zero",
 		Firstlineno: 1043,
-		Hash:        [32]byte{0xad, 0x98, 0x96, 0x10, 0xf9, 0x99, 0x55, 0x9e, 0x5e, 0xc2, 0x57, 0xbd, 0x03, 0x53, 0x89, 0x31, 0x9a, 0x72, 0xfc, 0xa5, 0x64, 0x8c, 0xf8, 0xfb, 0xd2, 0x1b, 0x3c, 0xea, 0x00, 0xbd, 0x4e, 0x69},
+		Hash:        [32]byte{0x10, 0x6d, 0x46, 0x40, 0xc4, 0x44, 0x2a, 0xfc, 0xe3, 0x14, 0x45, 0x21, 0xa1, 0xd0, 0xe5, 0xa4, 0x51, 0x3e, 0x83, 0x4c, 0x8a, 0x1f, 0x4f, 0x09, 0xe3, 0x90, 0x71, 0xa3, 0x00, 0xb2, 0xbb, 0xa9},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_ops_Sneg__zero,
 	}
@@ -4273,7 +4273,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "poly",
 		Firstlineno: 1047,
-		Hash:        [32]byte{0x31, 0x4d, 0xa2, 0x0b, 0x25, 0xcc, 0x3d, 0xdb, 0xb0, 0x17, 0x49, 0xf0, 0xe9, 0xea, 0xc5, 0xd5, 0x79, 0xbf, 0x84, 0x29, 0x2f, 0x5b, 0x3f, 0x1e, 0xeb, 0xc1, 0x8f, 0x0f, 0x20, 0xd9, 0xed, 0x26},
+		Hash:        [32]byte{0x52, 0xa5, 0xf5, 0x91, 0x36, 0x0d, 0x1b, 0x52, 0x53, 0x44, 0x73, 0xa5, 0xfd, 0x75, 0x48, 0x5d, 0x54, 0xe5, 0xb7, 0x1d, 0xa9, 0xdd, 0x31, 0x7b, 0xed, 0x49, 0xf9, 0xee, 0x16, 0xcc, 0xb4, 0x13},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Spoly,
 	}
@@ -4282,7 +4282,7 @@ func init() {
 		Path:        "gen/ops.py",
 		Qualname:    "ints",
 		Firstlineno: 1051,
-		Hash:        [32]byte{0x9b, 0xd5, 0x2b, 0x70, 0xd7, 0x12, 0x9d, 0x21, 0xa3, 0x80, 0x27, 0x6c, 0xfb, 0x88, 0x12, 0x67, 0x97, 0xa0, 0x7b, 0x75, 0xe2, 0x2e, 0xad, 0x17, 0x3c, 0x57, 0xf7, 0xad, 0x29, 0x8e, 0x71, 0x09},
+		Hash:        [32]byte{0x83, 0x6f, 0x42, 0xdd, 0xf0, 0x94, 0x4b, 0x3b, 0xf4, 0x6c, 0xa5, 0x91, 0xf9, 0xd3, 0x29, 0xae, 0x83, 0x6c, 0xb0, 0x43, 0xfb, 0x73, 0x8d, 0xaf, 0xe1, 0xdd, 0xc7, 0x93, 0x2e, 0x8a, 0x73, 0x32},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_ops_Sints,
 	}
@@ -4291,7 +4291,7 @@ func init() {
 		Path:        "gen/pending.py",
 		Qualname:    "edge",
 		Firstlineno: 7,
-		Hash:        [32]byte{0xd1, 0xde, 0xb5, 0x8f, 0x06, 0xe6, 0x20, 0x5d, 0x58, 0x46, 0x71, 0xa8, 0x92, 0x78, 0x41, 0xd6, 0xc3, 0xa4, 0x5f, 0x93, 0x80, 0x06, 0xdd, 0x46, 0xd6, 0x85, 0x3c, 0xd3, 0xbe, 0x11, 0xde, 0x09},
+		Hash:        [32]byte{0xea, 0xef, 0x40, 0xdc, 0xef, 0x2c, 0x79, 0xd7, 0x55, 0x39, 0xe0, 0xb4, 0x06, 0x25, 0x5f, 0x5c, 0x9e, 0xaf, 0x5a, 0x9e, 0xaa, 0xad, 0x31, 0x4c, 0x51, 0x73, 0x45, 0xf7, 0x5a, 0x7b, 0x9f, 0x12},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_pending_Sedge,
 	}
@@ -4300,7 +4300,7 @@ func init() {
 		Path:        "gen/pending.py",
 		Qualname:    "callee",
 		Firstlineno: 17,
-		Hash:        [32]byte{0x59, 0x35, 0xd4, 0x48, 0x84, 0x50, 0xcc, 0xc3, 0x0f, 0x97, 0x09, 0x05, 0xf2, 0x30, 0xdf, 0xc3, 0x65, 0xd3, 0xa4, 0xdc, 0x46, 0xbd, 0x6a, 0xcd, 0x22, 0x85, 0x40, 0xf6, 0x69, 0x63, 0x19, 0x9c},
+		Hash:        [32]byte{0xc7, 0x7b, 0x10, 0xb2, 0x81, 0xab, 0x8c, 0x93, 0xcf, 0x20, 0x35, 0xfe, 0xb7, 0x5c, 0xde, 0x56, 0xf9, 0xc8, 0x5a, 0x60, 0xb9, 0xc8, 0x58, 0x62, 0x9b, 0x4b, 0x1d, 0x44, 0x72, 0x31, 0xe5, 0x30},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_pending_Scallee,
 	}
@@ -4309,7 +4309,7 @@ func init() {
 		Path:        "gen/pending.py",
 		Qualname:    "caller",
 		Firstlineno: 22,
-		Hash:        [32]byte{0xed, 0x4b, 0xdd, 0x66, 0x89, 0x0f, 0xf3, 0x2d, 0x5d, 0x0e, 0x7e, 0xfd, 0x29, 0xc2, 0x8d, 0x3c, 0x93, 0xf5, 0x8e, 0x21, 0x9d, 0x8d, 0x93, 0x1d, 0xe9, 0x04, 0xa7, 0x51, 0x3f, 0x7f, 0xbb, 0x2f},
+		Hash:        [32]byte{0x10, 0x4b, 0x0b, 0x90, 0x44, 0x60, 0x37, 0x59, 0xe7, 0x41, 0x18, 0x99, 0xb9, 0x47, 0x2e, 0x1f, 0xeb, 0xd5, 0x29, 0xa0, 0x2a, 0xda, 0xaf, 0x3d, 0xc7, 0x7a, 0x70, 0x42, 0xbb, 0x21, 0x4f, 0xb4},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_pending_Scaller,
 	}
@@ -4318,7 +4318,7 @@ func init() {
 		Path:        "gen/pending.py",
 		Qualname:    "after",
 		Firstlineno: 32,
-		Hash:        [32]byte{0x02, 0x9d, 0x23, 0xc0, 0x64, 0xad, 0xdf, 0x2f, 0x18, 0x1f, 0xa1, 0x70, 0x8e, 0x35, 0xfc, 0x07, 0x66, 0xc2, 0x5f, 0x83, 0xc9, 0x93, 0x82, 0xf1, 0x18, 0xc6, 0x93, 0xf7, 0xdd, 0xc1, 0x79, 0x49},
+		Hash:        [32]byte{0x61, 0x32, 0xd7, 0x22, 0x66, 0xfb, 0x09, 0xce, 0x12, 0x0d, 0x85, 0x95, 0x83, 0xa4, 0xda, 0xa1, 0x91, 0x8c, 0x99, 0x75, 0x29, 0xad, 0xea, 0xa3, 0x07, 0x7b, 0x7a, 0x65, 0xca, 0xb0, 0x86, 0x58},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_pending_Safter,
 	}
@@ -4327,7 +4327,7 @@ func init() {
 		Path:        "gen/pending.py",
 		Qualname:    "grow",
 		Firstlineno: 46,
-		Hash:        [32]byte{0xd8, 0xd5, 0x4f, 0x42, 0x31, 0x3c, 0xeb, 0x3c, 0x5b, 0x1b, 0x9d, 0x3f, 0xc4, 0x1b, 0xb1, 0x1a, 0x9b, 0xb0, 0x90, 0x40, 0xd2, 0x4e, 0x84, 0x20, 0x26, 0x94, 0xff, 0xff, 0x1b, 0xd0, 0x8a, 0x94},
+		Hash:        [32]byte{0xbb, 0x9b, 0x2f, 0x99, 0x04, 0xe7, 0xc9, 0x8f, 0x64, 0x37, 0x6d, 0xe5, 0x3d, 0xea, 0x59, 0x8d, 0xf9, 0x4b, 0x66, 0x54, 0x95, 0x16, 0x67, 0xf4, 0x1c, 0x52, 0xee, 0xd8, 0x3d, 0x31, 0x1d, 0x02},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_pending_Sgrow,
 	}
@@ -4336,7 +4336,7 @@ func init() {
 		Path:        "gen/pending.py",
 		Qualname:    "lens",
 		Firstlineno: 58,
-		Hash:        [32]byte{0x8b, 0xa0, 0x8c, 0x4d, 0xbe, 0x1d, 0x0e, 0xdb, 0xee, 0x81, 0xfa, 0x65, 0x1c, 0x73, 0xb9, 0xc0, 0x6a, 0xa0, 0x5e, 0x85, 0x19, 0x78, 0x70, 0xe4, 0xff, 0x45, 0xd9, 0xbd, 0xb3, 0x0a, 0xd3, 0x9e},
+		Hash:        [32]byte{0x21, 0x17, 0x1e, 0xc3, 0x31, 0x9f, 0x49, 0xc3, 0xe5, 0xc7, 0x07, 0xa0, 0x14, 0x11, 0xdd, 0x08, 0xd4, 0x1e, 0xa0, 0xcb, 0xfb, 0x0d, 0xb2, 0xf6, 0xe1, 0xd3, 0x41, 0x65, 0x20, 0xf8, 0x8b, 0x2e},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_pending_Slens,
 	}
@@ -4345,7 +4345,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf000",
 		Firstlineno: 6,
-		Hash:        [32]byte{0xb4, 0x50, 0x3b, 0xc2, 0x14, 0x6d, 0xa7, 0xc2, 0x45, 0xaf, 0xcd, 0x35, 0x54, 0xdb, 0x7a, 0xd7, 0xe5, 0xb6, 0x9d, 0xef, 0xad, 0xb9, 0xdb, 0x11, 0x02, 0xdb, 0x78, 0xfc, 0x83, 0xb3, 0x3c, 0x4d},
+		Hash:        [32]byte{0x84, 0x5f, 0x45, 0x79, 0xe7, 0xa6, 0xf1, 0xfc, 0x76, 0xcb, 0x65, 0xa1, 0xa2, 0x45, 0x69, 0x9c, 0x57, 0x7a, 0xff, 0x24, 0x79, 0xea, 0x24, 0xd8, 0x03, 0xe4, 0x24, 0xd1, 0x77, 0xd7, 0x47, 0xa8},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf000,
 	}
@@ -4354,7 +4354,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf001",
 		Firstlineno: 14,
-		Hash:        [32]byte{0x8c, 0xce, 0x35, 0xa1, 0xab, 0x44, 0x97, 0x87, 0xd5, 0x71, 0xa8, 0xed, 0x7e, 0x0a, 0x30, 0x6e, 0x99, 0xaa, 0xa5, 0x23, 0x1b, 0x81, 0x59, 0x0f, 0x41, 0xc1, 0x9d, 0x65, 0x55, 0x2e, 0x84, 0xb1},
+		Hash:        [32]byte{0x6e, 0xe0, 0x37, 0x37, 0x55, 0x0b, 0xc5, 0xd1, 0x90, 0xf8, 0x4f, 0x89, 0x82, 0x0a, 0xf5, 0x5e, 0x9f, 0x4f, 0x08, 0x44, 0x34, 0xc6, 0xdf, 0x4f, 0x43, 0xea, 0x57, 0xf0, 0x24, 0xcf, 0xd9, 0x40},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf001,
 	}
@@ -4363,7 +4363,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf002",
 		Firstlineno: 23,
-		Hash:        [32]byte{0x04, 0xe8, 0x8e, 0xd7, 0x1e, 0x9c, 0xb2, 0x1d, 0x52, 0x20, 0x49, 0xbf, 0xa7, 0x76, 0x2e, 0xe4, 0x38, 0x6c, 0x30, 0xaa, 0x0f, 0xb6, 0x45, 0xf5, 0xc5, 0x9b, 0x3b, 0xbb, 0x8f, 0x15, 0x45, 0x9d},
+		Hash:        [32]byte{0xdc, 0xcb, 0x76, 0x56, 0xad, 0x77, 0x98, 0x87, 0xb9, 0x82, 0xf0, 0xd4, 0xbf, 0x56, 0xf2, 0xfb, 0x68, 0x91, 0xf1, 0x87, 0x90, 0xae, 0x8e, 0x80, 0xcd, 0x6e, 0x51, 0x14, 0xae, 0xab, 0xc0, 0x82},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf002,
 	}
@@ -4372,7 +4372,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf003",
 		Firstlineno: 30,
-		Hash:        [32]byte{0x43, 0x21, 0xa4, 0x59, 0x2f, 0xa9, 0x45, 0xe7, 0x76, 0x59, 0xfe, 0x87, 0x3b, 0xca, 0xcd, 0x23, 0xa3, 0x6d, 0x2f, 0x12, 0x9c, 0x96, 0x81, 0xeb, 0xd1, 0x67, 0x95, 0x72, 0x35, 0xb5, 0x4a, 0xd8},
+		Hash:        [32]byte{0x57, 0xd7, 0x18, 0xc2, 0x1d, 0xdf, 0x39, 0x09, 0x5a, 0xc6, 0x52, 0x7c, 0x66, 0x42, 0x09, 0x17, 0xb0, 0xa6, 0xb5, 0x27, 0x82, 0x90, 0x1e, 0x9e, 0xf4, 0x5e, 0xf8, 0x32, 0xe7, 0xfe, 0xcb, 0x1b},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf003,
 	}
@@ -4381,7 +4381,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf004",
 		Firstlineno: 40,
-		Hash:        [32]byte{0x09, 0x81, 0x2f, 0xb1, 0xb1, 0x98, 0x5a, 0xa7, 0x68, 0x38, 0x7d, 0x43, 0xff, 0x9d, 0xd7, 0xf7, 0x7e, 0xda, 0x46, 0x2b, 0x01, 0x15, 0x23, 0xe8, 0x79, 0xc4, 0x3a, 0xcb, 0x97, 0x51, 0xaf, 0x48},
+		Hash:        [32]byte{0x7d, 0x47, 0xb6, 0xad, 0xe8, 0xe5, 0x5c, 0x22, 0xe7, 0x24, 0x61, 0x23, 0x36, 0x07, 0xfe, 0xde, 0x70, 0x57, 0xd3, 0x69, 0x28, 0x4a, 0x2f, 0x28, 0x2d, 0xc6, 0x2b, 0xa7, 0x02, 0x07, 0x4a, 0x38},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf004,
 	}
@@ -4390,7 +4390,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf005",
 		Firstlineno: 49,
-		Hash:        [32]byte{0xc7, 0xa0, 0x9f, 0xac, 0x36, 0x0e, 0x8b, 0x78, 0x57, 0x38, 0x8f, 0x7a, 0x90, 0xc6, 0xc7, 0xae, 0x8b, 0xfb, 0x8a, 0xfe, 0xab, 0x57, 0xaf, 0xa9, 0xb3, 0xf7, 0x83, 0xcf, 0xcd, 0x0e, 0x83, 0x2a},
+		Hash:        [32]byte{0xdf, 0x88, 0xbf, 0xdc, 0xee, 0xe7, 0x21, 0x8a, 0x9d, 0xd8, 0xd6, 0x47, 0xe6, 0x44, 0x93, 0xa5, 0x0b, 0x1d, 0x02, 0xd6, 0xd9, 0x48, 0x9e, 0x65, 0x32, 0x7c, 0x2a, 0x71, 0x50, 0x2c, 0x91, 0xb4},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf005,
 	}
@@ -4399,7 +4399,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf006",
 		Firstlineno: 57,
-		Hash:        [32]byte{0x4c, 0x05, 0x71, 0x58, 0xae, 0x30, 0x6f, 0xe3, 0x72, 0xf6, 0x3b, 0x58, 0xbb, 0x3e, 0x51, 0xbc, 0x9d, 0x64, 0xd1, 0xc4, 0x9e, 0x22, 0xac, 0x97, 0xfc, 0x10, 0xc3, 0xf4, 0x04, 0xad, 0x02, 0x75},
+		Hash:        [32]byte{0xd3, 0x59, 0x5c, 0xb1, 0x91, 0x8f, 0x2d, 0xe9, 0x2a, 0x46, 0x41, 0x89, 0x8b, 0x1a, 0x77, 0x6e, 0xc2, 0x74, 0x7f, 0xca, 0xe7, 0xbb, 0x0e, 0x5c, 0x71, 0xcb, 0x48, 0x61, 0xe3, 0x08, 0x54, 0xa4},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf006,
 	}
@@ -4408,7 +4408,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf007",
 		Firstlineno: 64,
-		Hash:        [32]byte{0x80, 0x02, 0x36, 0x53, 0xf5, 0x63, 0x47, 0x49, 0x8b, 0x59, 0xae, 0x2a, 0xeb, 0x21, 0x62, 0x3c, 0xc7, 0xfc, 0xcc, 0xd3, 0x4f, 0xaf, 0xe3, 0xd0, 0x59, 0xd9, 0xee, 0x5f, 0xd3, 0xbd, 0xa9, 0xce},
+		Hash:        [32]byte{0xcf, 0x86, 0xa2, 0x48, 0xba, 0x35, 0x9b, 0xd0, 0x70, 0xc8, 0x4c, 0x41, 0xc1, 0x0a, 0x0d, 0x77, 0xe6, 0x57, 0x1e, 0x13, 0xf9, 0xe2, 0xb0, 0x73, 0xa1, 0x20, 0x28, 0x36, 0x28, 0xdc, 0x76, 0x1a},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf007,
 	}
@@ -4417,7 +4417,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf008",
 		Firstlineno: 71,
-		Hash:        [32]byte{0x24, 0x21, 0x26, 0xc5, 0xaf, 0x96, 0xa1, 0x59, 0xe4, 0x01, 0x5a, 0x5c, 0xcd, 0xa1, 0xf3, 0x91, 0xd5, 0x83, 0x26, 0x05, 0x43, 0x89, 0xb8, 0x3a, 0x40, 0x5a, 0x7c, 0xec, 0x12, 0xfe, 0x47, 0xfe},
+		Hash:        [32]byte{0x35, 0x40, 0xd2, 0x7a, 0xbb, 0x07, 0xce, 0xac, 0x42, 0x42, 0x3f, 0xf2, 0x09, 0x5b, 0xc3, 0x18, 0xdf, 0x55, 0x1e, 0x55, 0x68, 0x57, 0xef, 0x05, 0xc0, 0xa6, 0xcd, 0x04, 0xa1, 0xa1, 0x73, 0x9a},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgBool, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf008,
 	}
@@ -4426,7 +4426,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf009",
 		Firstlineno: 77,
-		Hash:        [32]byte{0x05, 0xb5, 0xb4, 0xf4, 0x89, 0x73, 0xf6, 0x03, 0x29, 0xfa, 0x55, 0xe2, 0xb7, 0x70, 0x40, 0x32, 0x60, 0x73, 0xdc, 0x01, 0xde, 0xd8, 0x8d, 0xa2, 0x50, 0xe8, 0x31, 0xce, 0x69, 0x9d, 0x45, 0x91},
+		Hash:        [32]byte{0x58, 0x9d, 0x47, 0x11, 0x7e, 0xf4, 0x3a, 0xdc, 0x4d, 0xfb, 0x98, 0x0d, 0xa2, 0xec, 0xec, 0x38, 0xde, 0xea, 0xa7, 0xfc, 0x3e, 0xeb, 0x03, 0x23, 0x57, 0x7e, 0xe8, 0x4c, 0x9d, 0x6c, 0x49, 0x90},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf009,
 	}
@@ -4435,7 +4435,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf010",
 		Firstlineno: 84,
-		Hash:        [32]byte{0xfa, 0x7e, 0x83, 0xfd, 0xcd, 0x1f, 0xeb, 0x0a, 0xce, 0x7d, 0x8e, 0x4c, 0xee, 0x77, 0xb1, 0x23, 0x50, 0x88, 0x5f, 0x31, 0x08, 0x54, 0xb3, 0xa2, 0xb8, 0xf6, 0x4f, 0x0d, 0xb0, 0x12, 0xda, 0x2a},
+		Hash:        [32]byte{0xae, 0x4a, 0xb6, 0xa5, 0x52, 0xaf, 0xff, 0xdf, 0xcc, 0x2c, 0x12, 0x0b, 0x04, 0x18, 0xff, 0xf9, 0xc6, 0x0e, 0x5d, 0xd4, 0xe8, 0xd8, 0x19, 0x2f, 0xa9, 0x66, 0x76, 0x16, 0x21, 0x99, 0x87, 0x36},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf010,
 	}
@@ -4444,7 +4444,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf011",
 		Firstlineno: 93,
-		Hash:        [32]byte{0x10, 0x57, 0x80, 0xb9, 0xde, 0x15, 0xa0, 0xa0, 0xf9, 0xf2, 0x96, 0xd7, 0x38, 0xc4, 0x1a, 0x95, 0x73, 0x7b, 0xea, 0x70, 0xc9, 0xe5, 0x10, 0x2e, 0x05, 0xae, 0xd8, 0x53, 0x2b, 0xf5, 0x06, 0x9f},
+		Hash:        [32]byte{0x33, 0x0a, 0x95, 0x2f, 0x0b, 0x86, 0xe9, 0x7e, 0xde, 0x44, 0xb8, 0x4e, 0x94, 0x8c, 0x30, 0x7e, 0x75, 0x29, 0x20, 0x04, 0x56, 0x41, 0xff, 0xb8, 0xd0, 0xf1, 0x97, 0xdc, 0xc7, 0xdf, 0x88, 0x87},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf011,
 	}
@@ -4453,7 +4453,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf012",
 		Firstlineno: 100,
-		Hash:        [32]byte{0xaa, 0x7c, 0x2d, 0xfb, 0x08, 0x14, 0x4f, 0x61, 0x11, 0xd0, 0x94, 0x20, 0x3d, 0x73, 0x49, 0xc0, 0xe1, 0x63, 0x53, 0xf7, 0x8e, 0x91, 0xf1, 0xbc, 0xa1, 0x27, 0x7b, 0xc6, 0xf8, 0x6e, 0x69, 0x9e},
+		Hash:        [32]byte{0xd3, 0x2b, 0x38, 0x0b, 0xd8, 0xbf, 0x81, 0xe4, 0x63, 0x5a, 0x7f, 0x83, 0x86, 0xf6, 0xa7, 0xa9, 0xbc, 0x1b, 0xc8, 0x6f, 0xdd, 0xb6, 0x4c, 0x75, 0x5a, 0x99, 0x73, 0xee, 0x5e, 0xd7, 0xbb, 0x95},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf012,
 	}
@@ -4462,7 +4462,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf013",
 		Firstlineno: 107,
-		Hash:        [32]byte{0x10, 0x64, 0xe7, 0x97, 0x55, 0x6b, 0xaa, 0xb7, 0x2f, 0xc5, 0xb5, 0x9d, 0xbd, 0xc6, 0xbd, 0x38, 0x89, 0x6d, 0xa7, 0x48, 0xb0, 0x28, 0xcb, 0x60, 0x95, 0xec, 0x00, 0x9c, 0xa6, 0x75, 0x1b, 0x7e},
+		Hash:        [32]byte{0x19, 0x14, 0xaf, 0x1b, 0x8d, 0x56, 0x20, 0xb9, 0x6c, 0x74, 0x2b, 0x29, 0xb6, 0xae, 0x44, 0xf6, 0xdf, 0x4c, 0x61, 0xe1, 0x9f, 0x88, 0xed, 0x38, 0x34, 0xb3, 0xef, 0xa4, 0xed, 0x17, 0x74, 0xe8},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf013,
 	}
@@ -4471,7 +4471,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf014",
 		Firstlineno: 114,
-		Hash:        [32]byte{0xb3, 0xa5, 0x3b, 0x43, 0xeb, 0x54, 0x9c, 0xf7, 0xca, 0xd6, 0xd9, 0xcc, 0x32, 0x6b, 0xea, 0xee, 0x57, 0x9b, 0x3a, 0xad, 0x94, 0x77, 0xfb, 0x2e, 0xd3, 0x47, 0x8c, 0xdd, 0x9e, 0xf0, 0x5f, 0x28},
+		Hash:        [32]byte{0xd5, 0x1f, 0xdb, 0xd4, 0x4c, 0xb0, 0x4f, 0xaa, 0x43, 0x36, 0x6f, 0x3a, 0xef, 0xd1, 0xc9, 0x7d, 0x8f, 0x13, 0x2b, 0x21, 0x03, 0x16, 0x27, 0x23, 0x32, 0x88, 0xad, 0x8b, 0xc4, 0x03, 0xd8, 0x07},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf014,
 	}
@@ -4480,7 +4480,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf015",
 		Firstlineno: 120,
-		Hash:        [32]byte{0x40, 0xf0, 0x43, 0x45, 0x41, 0xa5, 0xb1, 0x7e, 0x17, 0xa8, 0x6b, 0xbc, 0xd7, 0xb1, 0x95, 0x6f, 0xd5, 0x1e, 0xab, 0xf0, 0x3c, 0x5f, 0xbb, 0xa3, 0x72, 0x85, 0xed, 0xd5, 0xda, 0x26, 0x75, 0x46},
+		Hash:        [32]byte{0x34, 0x27, 0xf8, 0x24, 0xe2, 0x42, 0xa0, 0x8a, 0x04, 0x62, 0x31, 0xd9, 0x3e, 0x7c, 0x8b, 0xad, 0x3c, 0x6f, 0xd2, 0x80, 0x8b, 0xdd, 0x7a, 0x2b, 0x52, 0x09, 0x4b, 0xa7, 0xa0, 0x0b, 0x89, 0x07},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf015,
 	}
@@ -4489,7 +4489,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf016",
 		Firstlineno: 129,
-		Hash:        [32]byte{0xbb, 0x07, 0xca, 0x4a, 0xb4, 0xa2, 0x46, 0x95, 0x14, 0xfc, 0xfd, 0x21, 0x3b, 0x55, 0xa6, 0x55, 0x6c, 0xbd, 0xfa, 0x63, 0xa1, 0x57, 0x55, 0x91, 0xe3, 0xd4, 0x88, 0x55, 0x23, 0x9e, 0xa2, 0x55},
+		Hash:        [32]byte{0x09, 0x35, 0x41, 0xc3, 0x32, 0xfa, 0xd8, 0xf1, 0xa5, 0xf7, 0xe3, 0x43, 0x76, 0xa1, 0x09, 0x15, 0x62, 0xda, 0xa9, 0xd2, 0xdb, 0xc6, 0x55, 0xd8, 0x9a, 0x97, 0xdc, 0x4f, 0x79, 0x46, 0xf0, 0xea},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf016,
 	}
@@ -4498,7 +4498,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf017",
 		Firstlineno: 139,
-		Hash:        [32]byte{0xca, 0x74, 0xf3, 0xb7, 0x48, 0x15, 0xf9, 0xe4, 0x54, 0x26, 0xc6, 0xdb, 0x44, 0xac, 0xb7, 0xad, 0x15, 0x1f, 0x25, 0x2c, 0x4c, 0x59, 0xa2, 0x71, 0x82, 0x6f, 0xff, 0x50, 0x44, 0x59, 0x34, 0xba},
+		Hash:        [32]byte{0x71, 0xb3, 0x47, 0xdb, 0x97, 0x18, 0xb6, 0x8c, 0x03, 0xa7, 0xbe, 0x9e, 0x3e, 0x76, 0x0e, 0xb0, 0x3d, 0x44, 0xa6, 0x01, 0xa8, 0x9f, 0x32, 0x25, 0x5c, 0x90, 0xc6, 0x0b, 0x7e, 0x91, 0xcd, 0x66},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf017,
 	}
@@ -4507,7 +4507,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf018",
 		Firstlineno: 147,
-		Hash:        [32]byte{0x25, 0xce, 0xb3, 0x60, 0x9c, 0xca, 0x71, 0x3f, 0x8c, 0xf8, 0x46, 0xaa, 0x61, 0xfd, 0xbe, 0x79, 0x17, 0x09, 0x4c, 0x67, 0x2e, 0x61, 0x51, 0x37, 0x40, 0xad, 0x51, 0x20, 0xc7, 0xa7, 0x8f, 0x09},
+		Hash:        [32]byte{0xcd, 0x96, 0xf6, 0xc6, 0x4b, 0x17, 0xe9, 0xcd, 0xef, 0x4e, 0xe3, 0xc2, 0x08, 0xc8, 0x9c, 0xca, 0x59, 0xdd, 0xba, 0xa1, 0xac, 0x74, 0x71, 0x9a, 0x40, 0xe8, 0xaf, 0xd2, 0x8d, 0xc0, 0x09, 0x54},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf018,
 	}
@@ -4516,7 +4516,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf019",
 		Firstlineno: 155,
-		Hash:        [32]byte{0x59, 0x73, 0x00, 0x1d, 0x5e, 0x4a, 0x87, 0x3e, 0x2d, 0xef, 0x87, 0x95, 0x45, 0x0f, 0x30, 0x04, 0x94, 0x52, 0x50, 0x8a, 0x80, 0x9f, 0x25, 0xb8, 0xbd, 0xcc, 0xd0, 0x49, 0xb3, 0x37, 0xed, 0x3d},
+		Hash:        [32]byte{0x42, 0x3b, 0xda, 0x78, 0xc4, 0x4b, 0xcb, 0x16, 0xc1, 0xeb, 0xa7, 0x70, 0x50, 0x6d, 0xab, 0xbf, 0x97, 0xc7, 0x2c, 0x0f, 0x0f, 0xd1, 0x72, 0x3d, 0xa1, 0x54, 0x14, 0xd0, 0xd8, 0x4c, 0xb6, 0xe9},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf019,
 	}
@@ -4525,7 +4525,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf020",
 		Firstlineno: 165,
-		Hash:        [32]byte{0x08, 0x2a, 0x80, 0xbe, 0xf6, 0xd3, 0xbf, 0x2b, 0xc7, 0x71, 0x75, 0x55, 0x51, 0xba, 0x06, 0x93, 0xaa, 0x16, 0x65, 0x6f, 0x53, 0x91, 0xfb, 0x55, 0x3d, 0x7b, 0xfd, 0xe5, 0xb2, 0x9a, 0x69, 0x9d},
+		Hash:        [32]byte{0x21, 0x75, 0x48, 0xe7, 0x14, 0xe4, 0x7c, 0x86, 0x3a, 0xf6, 0x6c, 0xfd, 0xdf, 0x44, 0xa8, 0x09, 0x3f, 0xd0, 0xd4, 0x87, 0x80, 0xe9, 0x1b, 0xec, 0xa1, 0x56, 0xab, 0x88, 0x19, 0xbc, 0x79, 0x66},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf020,
 	}
@@ -4534,7 +4534,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf021",
 		Firstlineno: 172,
-		Hash:        [32]byte{0x30, 0x5f, 0x7d, 0xd1, 0x24, 0x3e, 0xaf, 0xe4, 0x6d, 0x55, 0x38, 0xdd, 0xf7, 0xa4, 0xd8, 0xc8, 0x36, 0x2c, 0xe0, 0x22, 0x23, 0x57, 0xe6, 0x5d, 0x5c, 0x7a, 0xd9, 0xdc, 0x78, 0x6b, 0x7c, 0x91},
+		Hash:        [32]byte{0xd4, 0x9f, 0xb5, 0x81, 0x5d, 0xe2, 0xe2, 0xbb, 0xde, 0xaf, 0x6d, 0x43, 0xd2, 0x27, 0x8d, 0xe8, 0xa1, 0x43, 0x26, 0xd1, 0x22, 0x92, 0x24, 0x97, 0x7b, 0x1d, 0x6b, 0x78, 0x14, 0x90, 0x8b, 0xc8},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf021,
 	}
@@ -4543,7 +4543,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf022",
 		Firstlineno: 180,
-		Hash:        [32]byte{0x3e, 0x3a, 0x43, 0xd6, 0xf0, 0x76, 0x91, 0x9e, 0xfd, 0x09, 0x37, 0x3e, 0x02, 0x38, 0x17, 0x72, 0xd2, 0x9c, 0x99, 0xfa, 0x92, 0x96, 0x29, 0xcd, 0xf6, 0xe2, 0x04, 0x37, 0x75, 0xfa, 0x3f, 0x13},
+		Hash:        [32]byte{0xcb, 0xde, 0x4f, 0xc7, 0x45, 0x1b, 0x3d, 0xcb, 0x63, 0x27, 0x6a, 0xc9, 0x4c, 0xc6, 0x05, 0xd3, 0xaa, 0x8c, 0x6d, 0x1b, 0x47, 0x01, 0x85, 0x54, 0xb4, 0x2f, 0x37, 0xea, 0xcc, 0x66, 0x34, 0xdd},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf022,
 	}
@@ -4552,7 +4552,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf023",
 		Firstlineno: 187,
-		Hash:        [32]byte{0x28, 0x7a, 0x6d, 0x96, 0x16, 0x4d, 0x4b, 0xb3, 0x00, 0x11, 0x02, 0x54, 0x2d, 0xb3, 0x66, 0x23, 0xc2, 0x61, 0xab, 0x69, 0x66, 0xe7, 0x81, 0x82, 0x54, 0xd8, 0x0b, 0xfc, 0xd8, 0xc1, 0xd7, 0x12},
+		Hash:        [32]byte{0xdd, 0x34, 0x89, 0xbb, 0x32, 0xec, 0xc6, 0xae, 0x3c, 0x32, 0x40, 0xaa, 0x8a, 0x3a, 0xc3, 0x6a, 0x82, 0xf9, 0x8c, 0x9a, 0xbd, 0x0d, 0x26, 0x2d, 0x67, 0x13, 0xdb, 0xa0, 0xb6, 0x90, 0x5c, 0xd1},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf023,
 	}
@@ -4561,7 +4561,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf024",
 		Firstlineno: 194,
-		Hash:        [32]byte{0x11, 0x69, 0xa9, 0xaa, 0xeb, 0xcb, 0x7c, 0x04, 0x5d, 0x30, 0x87, 0x89, 0x05, 0x88, 0x17, 0xfe, 0x85, 0x4a, 0xff, 0xac, 0x00, 0xde, 0xd0, 0x9d, 0x3a, 0x69, 0x81, 0x79, 0xd5, 0x53, 0xa3, 0x2b},
+		Hash:        [32]byte{0x10, 0x63, 0xae, 0xc6, 0xc0, 0xef, 0x54, 0x75, 0xed, 0xb2, 0x3d, 0xf4, 0x75, 0xf7, 0xaf, 0x75, 0x8b, 0x5c, 0x18, 0x97, 0x60, 0x4a, 0x1e, 0xac, 0x5a, 0x43, 0xfb, 0xba, 0x60, 0xb8, 0x9f, 0x76},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf024,
 	}
@@ -4570,7 +4570,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf026",
 		Firstlineno: 212,
-		Hash:        [32]byte{0xc5, 0x6d, 0xa2, 0x2f, 0x79, 0xf3, 0x00, 0x10, 0x1b, 0xe4, 0x2a, 0xea, 0xba, 0xb8, 0xb1, 0xe5, 0x22, 0xe3, 0xad, 0x6d, 0x6f, 0xe4, 0x3e, 0xd6, 0x6e, 0xa2, 0x83, 0x56, 0x52, 0x4b, 0x40, 0x09},
+		Hash:        [32]byte{0xf4, 0x8f, 0xf1, 0x02, 0xae, 0xd3, 0x01, 0xd8, 0xbd, 0x28, 0xbf, 0x22, 0x18, 0xd1, 0x25, 0xad, 0xda, 0x48, 0xfb, 0x54, 0x05, 0x91, 0xd3, 0x41, 0x49, 0xbd, 0x80, 0x86, 0xf2, 0xf8, 0xd9, 0xa1},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf026,
 	}
@@ -4579,7 +4579,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf027",
 		Firstlineno: 222,
-		Hash:        [32]byte{0x11, 0x10, 0x31, 0x35, 0xd8, 0xd5, 0x28, 0xff, 0x2d, 0xc2, 0x25, 0x72, 0xa8, 0xad, 0x7a, 0x09, 0xc3, 0x81, 0x53, 0xb3, 0xd3, 0xa0, 0x8f, 0x76, 0xfd, 0x57, 0x85, 0x8a, 0x33, 0xf1, 0x85, 0xf2},
+		Hash:        [32]byte{0xdc, 0xa0, 0xe4, 0xce, 0xe2, 0x7f, 0x44, 0x43, 0x30, 0x43, 0x3f, 0x57, 0x91, 0xfc, 0x5f, 0x66, 0xfa, 0x71, 0xd2, 0x8c, 0x71, 0x02, 0x04, 0x47, 0x45, 0xad, 0x79, 0xe0, 0xfb, 0x69, 0x5f, 0x66},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf027,
 	}
@@ -4588,7 +4588,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf028",
 		Firstlineno: 230,
-		Hash:        [32]byte{0x17, 0xba, 0x85, 0x6f, 0x06, 0xf7, 0x46, 0x27, 0xd4, 0x51, 0x65, 0x99, 0x53, 0x63, 0x75, 0x23, 0x0d, 0xc6, 0x44, 0xbf, 0x25, 0x2c, 0x1a, 0x7c, 0x1d, 0x07, 0x93, 0xa0, 0xdf, 0x74, 0x59, 0x1d},
+		Hash:        [32]byte{0x52, 0x7c, 0xab, 0x09, 0xd8, 0xcd, 0x49, 0x71, 0x40, 0xf7, 0xfd, 0xf9, 0x6b, 0x0a, 0x36, 0x39, 0x1e, 0x3d, 0xd5, 0x7c, 0x2c, 0x4c, 0xc0, 0x8e, 0x2e, 0x91, 0x30, 0x76, 0xda, 0xc4, 0x04, 0xc1},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf028,
 	}
@@ -4597,7 +4597,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf029",
 		Firstlineno: 238,
-		Hash:        [32]byte{0x08, 0x17, 0xfb, 0x64, 0xd9, 0x31, 0x29, 0x35, 0xb2, 0x16, 0x80, 0x9e, 0x28, 0xb1, 0x66, 0x90, 0x7b, 0x56, 0xd7, 0xff, 0x4c, 0xfa, 0xe4, 0xac, 0x74, 0xb0, 0xf3, 0x1f, 0x23, 0x2d, 0x2b, 0xc5},
+		Hash:        [32]byte{0x9e, 0xbc, 0xd6, 0x96, 0xff, 0x1a, 0xf4, 0x27, 0x1e, 0x16, 0xc3, 0x60, 0xf3, 0xf1, 0x46, 0xdd, 0x1c, 0x58, 0xac, 0x3c, 0x51, 0x6f, 0x05, 0x4a, 0xb6, 0x1a, 0xd0, 0x75, 0xa5, 0x47, 0x5a, 0xca},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf029,
 	}
@@ -4606,7 +4606,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf030",
 		Firstlineno: 246,
-		Hash:        [32]byte{0xd4, 0xcb, 0x7e, 0xd0, 0xa8, 0xac, 0xed, 0x66, 0x69, 0x10, 0x13, 0xb5, 0x52, 0x36, 0x97, 0xea, 0xf4, 0x25, 0xd6, 0x34, 0x8a, 0xc1, 0xc3, 0x27, 0x96, 0x83, 0x19, 0x1a, 0xa5, 0x22, 0xfc, 0xd6},
+		Hash:        [32]byte{0x86, 0xa7, 0x1e, 0xf2, 0x03, 0x13, 0xf1, 0xd9, 0xe3, 0x63, 0xab, 0x8c, 0xd1, 0x99, 0xea, 0xcc, 0x57, 0x4f, 0x53, 0x74, 0x4f, 0xfd, 0xc2, 0x38, 0x04, 0x2f, 0xfc, 0x53, 0xc4, 0x40, 0x10, 0x18},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf030,
 	}
@@ -4624,7 +4624,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf032",
 		Firstlineno: 259,
-		Hash:        [32]byte{0x92, 0x00, 0x4e, 0xd3, 0x50, 0x9a, 0x8f, 0xc4, 0x85, 0x0c, 0x49, 0xd0, 0x83, 0xb9, 0x38, 0xa4, 0xfe, 0x93, 0x89, 0xc0, 0xb2, 0x8c, 0xff, 0x8c, 0xb8, 0xff, 0x0b, 0xfd, 0x9a, 0x69, 0x90, 0xdd},
+		Hash:        [32]byte{0x10, 0xd7, 0x51, 0x9a, 0x87, 0x23, 0x06, 0x16, 0x66, 0xb0, 0x3b, 0xb0, 0x60, 0x06, 0x24, 0xba, 0x06, 0xc3, 0xd3, 0x57, 0xfc, 0xa2, 0xd8, 0x4c, 0x9e, 0x60, 0x00, 0x1c, 0xe2, 0x79, 0xea, 0x25},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf032,
 	}
@@ -4633,7 +4633,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf033",
 		Firstlineno: 268,
-		Hash:        [32]byte{0x2c, 0x3c, 0x9b, 0xb6, 0xe4, 0xf2, 0x6c, 0xc3, 0x25, 0xd2, 0x48, 0x3b, 0xb1, 0xab, 0x22, 0xdc, 0x95, 0x5a, 0x99, 0xa1, 0x08, 0xe7, 0xe3, 0x54, 0x32, 0x73, 0x04, 0x41, 0x96, 0xdb, 0xff, 0x01},
+		Hash:        [32]byte{0x27, 0xc0, 0x90, 0x6c, 0xe9, 0x86, 0x18, 0x83, 0x7f, 0xbc, 0x71, 0x8f, 0xe1, 0x03, 0x79, 0x07, 0x0e, 0x6a, 0x2c, 0x84, 0xf1, 0x41, 0xff, 0xdf, 0x31, 0x34, 0xb0, 0xe9, 0xe6, 0xaf, 0x96, 0xe2},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf033,
 	}
@@ -4642,7 +4642,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf034",
 		Firstlineno: 278,
-		Hash:        [32]byte{0xa6, 0x96, 0x37, 0xd5, 0x16, 0x9b, 0xb5, 0x4a, 0xb8, 0x40, 0x49, 0x53, 0x70, 0xd3, 0xd6, 0xf9, 0xe2, 0x68, 0x1b, 0x03, 0x47, 0xbb, 0x81, 0x8b, 0xd3, 0x6c, 0x1d, 0xbb, 0x34, 0xb4, 0xce, 0xb1},
+		Hash:        [32]byte{0x27, 0xc9, 0x45, 0xfa, 0xa2, 0xf1, 0x08, 0xaa, 0x91, 0xaa, 0x5f, 0xd4, 0x1f, 0xab, 0x79, 0xb3, 0x60, 0xdb, 0xa8, 0x4a, 0x11, 0xbc, 0xf6, 0x20, 0x9c, 0x48, 0xcb, 0xb2, 0xdf, 0x5d, 0xfe, 0xf3},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf034,
 	}
@@ -4651,7 +4651,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf035",
 		Firstlineno: 287,
-		Hash:        [32]byte{0x39, 0x96, 0x34, 0x61, 0xf3, 0x3c, 0xde, 0xcc, 0xb2, 0x88, 0x31, 0x91, 0xf1, 0x14, 0x66, 0x69, 0xfd, 0xa0, 0x9a, 0xdf, 0x22, 0x26, 0xf1, 0x53, 0x42, 0xf0, 0x13, 0xf0, 0x77, 0xcd, 0x0f, 0x9e},
+		Hash:        [32]byte{0x6b, 0xfd, 0x8f, 0xe2, 0x9f, 0xea, 0x7e, 0xb6, 0xcb, 0x85, 0xf9, 0x05, 0x1b, 0x54, 0x98, 0x49, 0x0a, 0xb1, 0xb9, 0xc8, 0x5e, 0x1a, 0x69, 0xee, 0xda, 0x8c, 0x8e, 0x67, 0xbb, 0xcf, 0xc9, 0xd3},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf035,
 	}
@@ -4660,7 +4660,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf036",
 		Firstlineno: 295,
-		Hash:        [32]byte{0x0e, 0xfb, 0xd7, 0xa7, 0x8e, 0xc3, 0x7d, 0xae, 0x38, 0x3e, 0x77, 0xc6, 0xa9, 0xcb, 0x26, 0x8b, 0x55, 0xac, 0x02, 0x28, 0x57, 0x66, 0xcc, 0xf8, 0x0f, 0x07, 0xec, 0xff, 0xe0, 0x65, 0x2c, 0x17},
+		Hash:        [32]byte{0x9b, 0x55, 0xbb, 0x84, 0x7f, 0x57, 0x42, 0xb9, 0xd0, 0xd1, 0x4b, 0x05, 0x47, 0x83, 0x9a, 0x25, 0xfa, 0xf8, 0x26, 0x17, 0xed, 0xd6, 0x32, 0x34, 0xe2, 0x33, 0x1b, 0x41, 0x70, 0x1a, 0x1c, 0x6c},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf036,
 	}
@@ -4669,7 +4669,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf037",
 		Firstlineno: 305,
-		Hash:        [32]byte{0x21, 0x31, 0xf9, 0xb5, 0xbc, 0xf7, 0x02, 0xc0, 0xb1, 0x43, 0x15, 0x8a, 0x39, 0xb7, 0x3d, 0x9d, 0xfa, 0x70, 0xe4, 0x73, 0x30, 0x8f, 0xfe, 0x2e, 0x86, 0x35, 0x5f, 0x3a, 0x53, 0xe3, 0x7b, 0x44},
+		Hash:        [32]byte{0xe3, 0x52, 0x4a, 0x58, 0x5c, 0xba, 0x8e, 0xae, 0x4f, 0xed, 0x9e, 0xab, 0x8d, 0x86, 0xac, 0xf9, 0xd2, 0x19, 0x6e, 0x7d, 0xb1, 0x42, 0x93, 0xc1, 0x81, 0xd3, 0x36, 0x09, 0x34, 0x55, 0xb3, 0xd9},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf037,
 	}
@@ -4678,7 +4678,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf038",
 		Firstlineno: 313,
-		Hash:        [32]byte{0x1f, 0x22, 0x69, 0x5f, 0xe0, 0xd8, 0x06, 0x0c, 0xa6, 0xf8, 0xcd, 0xac, 0xdd, 0x59, 0xbb, 0x72, 0xf6, 0x65, 0xdb, 0xc9, 0x7a, 0x6a, 0xea, 0xb2, 0x35, 0x07, 0x3b, 0xbe, 0x81, 0x7a, 0xeb, 0xba},
+		Hash:        [32]byte{0xc9, 0xc1, 0x16, 0x51, 0xf6, 0x93, 0x2c, 0xb5, 0xc3, 0xdc, 0xb0, 0x4b, 0x99, 0x4c, 0x86, 0x80, 0x7b, 0x86, 0xc6, 0xd2, 0x21, 0xf8, 0x99, 0xaa, 0xc6, 0x8a, 0x02, 0x40, 0x06, 0x35, 0x29, 0xcc},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf038,
 	}
@@ -4687,7 +4687,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf039",
 		Firstlineno: 321,
-		Hash:        [32]byte{0x8c, 0xa3, 0xec, 0x9d, 0xb9, 0x38, 0xdb, 0xa3, 0xa5, 0xf2, 0xf3, 0x06, 0x37, 0x40, 0xed, 0xbc, 0x73, 0x62, 0x04, 0x73, 0xae, 0x7b, 0x74, 0x8b, 0x5e, 0x24, 0xaf, 0x6a, 0x66, 0xe5, 0x5c, 0x84},
+		Hash:        [32]byte{0x23, 0x43, 0xe2, 0x73, 0xb0, 0x4f, 0xe9, 0x9d, 0x74, 0x66, 0x00, 0x43, 0x11, 0xfc, 0x4d, 0x27, 0x94, 0xbe, 0x52, 0x65, 0xdb, 0xf3, 0xbc, 0x98, 0xdc, 0x48, 0x2c, 0xe0, 0x65, 0x17, 0x98, 0x50},
 		Args:        []aotrt.Arg{aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf039,
 	}
@@ -4705,7 +4705,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf041",
 		Firstlineno: 336,
-		Hash:        [32]byte{0x97, 0x43, 0x2c, 0x81, 0x0e, 0x87, 0xa7, 0x79, 0x67, 0xff, 0x2b, 0x62, 0x55, 0x94, 0x0f, 0x9e, 0x43, 0x46, 0xea, 0x1f, 0xde, 0x1f, 0x82, 0x3e, 0xad, 0x88, 0xd4, 0x69, 0xf9, 0x8e, 0x10, 0xf9},
+		Hash:        [32]byte{0xad, 0x03, 0x1d, 0x6c, 0x3f, 0x24, 0x9f, 0x2b, 0xcd, 0xc0, 0xa6, 0xe5, 0x1a, 0x43, 0x25, 0x69, 0xfc, 0x29, 0x64, 0x5c, 0xfa, 0x8c, 0x46, 0xc3, 0x3a, 0x42, 0x42, 0xce, 0x60, 0x0f, 0x3f, 0xb0},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf041,
 	}
@@ -4714,7 +4714,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf042",
 		Firstlineno: 343,
-		Hash:        [32]byte{0x4a, 0x9d, 0xa3, 0x4c, 0x62, 0xe4, 0x06, 0x1b, 0x5f, 0x00, 0xf3, 0x4b, 0xde, 0x9a, 0x74, 0x3f, 0x04, 0x77, 0x42, 0x6b, 0x2b, 0x4f, 0x1f, 0x91, 0xb6, 0xd4, 0xce, 0x97, 0x4b, 0x03, 0x0e, 0xde},
+		Hash:        [32]byte{0x27, 0xdf, 0x53, 0x9e, 0x4c, 0x50, 0x33, 0x03, 0x63, 0x5e, 0x9b, 0x16, 0x5a, 0x59, 0x27, 0xa2, 0x49, 0x33, 0x3a, 0xde, 0xc1, 0xec, 0xc3, 0xce, 0x88, 0x55, 0x1a, 0xeb, 0x44, 0xfc, 0xb8, 0x22},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf042,
 	}
@@ -4723,7 +4723,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf043",
 		Firstlineno: 351,
-		Hash:        [32]byte{0x44, 0xeb, 0x9b, 0x11, 0x66, 0x7c, 0xa6, 0xcd, 0x2f, 0xa7, 0xe3, 0x18, 0x74, 0x18, 0x44, 0x3f, 0xd8, 0xb9, 0x2a, 0x1e, 0x2e, 0xcc, 0xad, 0x5e, 0x71, 0x65, 0x3e, 0xf3, 0xce, 0xca, 0x32, 0xe9},
+		Hash:        [32]byte{0xb3, 0xb5, 0x59, 0xba, 0xef, 0x74, 0x8e, 0xfd, 0x39, 0xe5, 0xbe, 0x77, 0x2a, 0x0a, 0xe1, 0x87, 0xf7, 0xa2, 0xa2, 0xc2, 0xcd, 0xc6, 0x16, 0x94, 0xde, 0xdd, 0x94, 0xbb, 0x16, 0x38, 0x2d, 0x7d},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf043,
 	}
@@ -4732,7 +4732,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf044",
 		Firstlineno: 358,
-		Hash:        [32]byte{0x37, 0x84, 0x23, 0x7f, 0x8b, 0xd4, 0xc3, 0x93, 0xd5, 0x52, 0x61, 0x8e, 0xdd, 0x26, 0xc8, 0xbe, 0xc2, 0xde, 0x33, 0x05, 0x77, 0x0f, 0x13, 0x1a, 0xad, 0x1f, 0x16, 0xca, 0x88, 0x1e, 0x6e, 0xf4},
+		Hash:        [32]byte{0xaf, 0x68, 0x37, 0x37, 0x9f, 0x77, 0x20, 0x36, 0x1f, 0xa1, 0x4a, 0x57, 0xb1, 0x05, 0xfa, 0xa6, 0x8f, 0x96, 0x5a, 0xd6, 0xbb, 0xf0, 0x81, 0x83, 0x8b, 0x60, 0xef, 0xfb, 0xd3, 0xfa, 0x49, 0xf9},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgBool, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf044,
 	}
@@ -4741,7 +4741,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf045",
 		Firstlineno: 366,
-		Hash:        [32]byte{0xf0, 0x0d, 0xf5, 0x73, 0xd3, 0xb5, 0xf8, 0xb3, 0xbc, 0xd9, 0x7c, 0x3b, 0x95, 0xe6, 0x54, 0xb5, 0x11, 0x57, 0xf3, 0x11, 0xdf, 0x2b, 0x4f, 0xc8, 0x95, 0x79, 0x12, 0xc1, 0xda, 0x92, 0x7e, 0x35},
+		Hash:        [32]byte{0xa2, 0x86, 0x45, 0x1b, 0xa7, 0xd2, 0xcd, 0x51, 0x9a, 0x21, 0xbc, 0x1d, 0x13, 0x7c, 0x10, 0xf0, 0xa8, 0x1f, 0x8e, 0x73, 0x0c, 0x23, 0xba, 0xc7, 0xea, 0xb0, 0x96, 0x40, 0xf4, 0xd4, 0x71, 0xc1},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf045,
 	}
@@ -4750,7 +4750,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf046",
 		Firstlineno: 373,
-		Hash:        [32]byte{0xc3, 0xb7, 0x02, 0x08, 0xad, 0x69, 0x8d, 0x8a, 0x8b, 0xa0, 0xa9, 0x72, 0x2c, 0xca, 0xe5, 0xb8, 0x22, 0xda, 0x18, 0x4c, 0x3f, 0x92, 0xe6, 0x6d, 0xf5, 0x44, 0xc0, 0xfd, 0x40, 0x18, 0xd9, 0xff},
+		Hash:        [32]byte{0xdd, 0x23, 0x21, 0x31, 0x38, 0xb0, 0x7f, 0xd4, 0x6d, 0xa6, 0xbf, 0x58, 0xdc, 0xc9, 0x36, 0xf2, 0x17, 0xac, 0x43, 0xc7, 0xd3, 0x16, 0x62, 0x35, 0x56, 0xff, 0x62, 0x67, 0xeb, 0xf7, 0x77, 0xc8},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf046,
 	}
@@ -4759,7 +4759,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf047",
 		Firstlineno: 381,
-		Hash:        [32]byte{0x97, 0x88, 0xca, 0xa0, 0x12, 0x1e, 0x5b, 0xcd, 0x33, 0xe8, 0x82, 0x04, 0x29, 0xa1, 0x62, 0x43, 0x15, 0xc8, 0x57, 0x43, 0xd0, 0xa0, 0x52, 0xc6, 0xa9, 0x3f, 0xbd, 0x18, 0x23, 0x8e, 0xdb, 0x0e},
+		Hash:        [32]byte{0x9c, 0x07, 0xf6, 0xd8, 0x28, 0x94, 0x2f, 0x6f, 0x54, 0x2c, 0xaa, 0x21, 0x67, 0xc4, 0xe6, 0x95, 0x8b, 0xa0, 0x92, 0x7b, 0x15, 0x4f, 0xd5, 0x17, 0x42, 0x24, 0xaa, 0xcf, 0x12, 0x35, 0x1c, 0x0a},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf047,
 	}
@@ -4768,7 +4768,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf048",
 		Firstlineno: 388,
-		Hash:        [32]byte{0x5a, 0x46, 0x04, 0x3d, 0xb2, 0xae, 0xb2, 0xa6, 0xb8, 0x68, 0xba, 0xf1, 0x94, 0xf3, 0xce, 0xf6, 0x33, 0xf3, 0x29, 0xab, 0xa0, 0xe6, 0x0d, 0x71, 0x6a, 0x42, 0xf7, 0x21, 0x3d, 0xf3, 0xb4, 0xf5},
+		Hash:        [32]byte{0xba, 0x7b, 0x32, 0xe4, 0x7f, 0xb7, 0x58, 0x64, 0xe1, 0x71, 0xa8, 0x3c, 0xc2, 0xa7, 0xb6, 0x73, 0xa3, 0xd6, 0xf4, 0x69, 0xb5, 0xd6, 0x39, 0x29, 0x0c, 0x97, 0x17, 0x4a, 0x18, 0x52, 0xe1, 0x1e},
 		Args:        []aotrt.Arg{aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf048,
 	}
@@ -4777,7 +4777,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf049",
 		Firstlineno: 398,
-		Hash:        [32]byte{0x46, 0x8a, 0x51, 0xf3, 0x69, 0x74, 0x2f, 0x93, 0x0f, 0xf4, 0xc6, 0x6d, 0x42, 0xd7, 0xa4, 0xac, 0x61, 0xad, 0x6b, 0x89, 0xe1, 0x6f, 0x50, 0x93, 0x40, 0xa1, 0xfd, 0xc0, 0x86, 0x07, 0xaa, 0x5e},
+		Hash:        [32]byte{0x64, 0xcf, 0xd5, 0x73, 0xdd, 0x94, 0x4e, 0x0f, 0x9c, 0x65, 0x0d, 0x6d, 0xf4, 0x4e, 0x68, 0x9c, 0xf4, 0x13, 0xae, 0x05, 0xe1, 0x41, 0xc5, 0xf3, 0xf7, 0xef, 0xaf, 0x39, 0x6f, 0xda, 0xf7, 0x01},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf049,
 	}
@@ -4795,7 +4795,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf051",
 		Firstlineno: 414,
-		Hash:        [32]byte{0x00, 0x9c, 0x69, 0xe1, 0x70, 0x65, 0x9e, 0x93, 0x09, 0xfe, 0xb3, 0xbb, 0xca, 0x6c, 0x19, 0xa3, 0xec, 0xc4, 0x0f, 0x4c, 0x25, 0x95, 0x54, 0x69, 0x2c, 0x15, 0x3e, 0xa6, 0xce, 0x09, 0x26, 0xcc},
+		Hash:        [32]byte{0x1f, 0x5e, 0xc6, 0xa5, 0x4a, 0xb3, 0x50, 0x60, 0x4d, 0xef, 0x61, 0x67, 0x3a, 0xa6, 0x76, 0xd0, 0x25, 0x9f, 0xde, 0x64, 0xe9, 0xa9, 0x7c, 0x56, 0x84, 0x5d, 0xb7, 0x08, 0xec, 0x06, 0x2b, 0xdf},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf051,
 	}
@@ -4804,7 +4804,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf052",
 		Firstlineno: 421,
-		Hash:        [32]byte{0xe2, 0xe5, 0xad, 0xf0, 0x99, 0xd3, 0x55, 0x7d, 0x84, 0x19, 0x2b, 0x20, 0x19, 0x85, 0x69, 0x61, 0xde, 0x6e, 0x87, 0xad, 0x48, 0x8f, 0xb6, 0xc9, 0xc4, 0x9d, 0x7d, 0xb0, 0x26, 0xeb, 0x06, 0x2c},
+		Hash:        [32]byte{0xe5, 0xea, 0xe2, 0x0a, 0x0e, 0x7b, 0xaa, 0x77, 0x76, 0x4b, 0xb6, 0x4f, 0xfb, 0x27, 0xb5, 0x76, 0x23, 0x08, 0xd4, 0x04, 0x30, 0x08, 0x10, 0x4a, 0x2c, 0xa7, 0x4b, 0xfa, 0x42, 0x51, 0xd0, 0xe8},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf052,
 	}
@@ -4813,7 +4813,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf053",
 		Firstlineno: 432,
-		Hash:        [32]byte{0xcf, 0x6e, 0xfb, 0x6a, 0xbf, 0x56, 0x56, 0x27, 0x19, 0xc6, 0x33, 0xbe, 0x91, 0xb0, 0x17, 0xa3, 0x35, 0xa4, 0x71, 0x95, 0x5e, 0xa2, 0x49, 0xc0, 0x00, 0xdd, 0x9e, 0x0b, 0xee, 0xc5, 0x87, 0xf2},
+		Hash:        [32]byte{0x74, 0x59, 0x3b, 0xaf, 0xeb, 0x7c, 0xc3, 0x28, 0x99, 0x0d, 0x6e, 0x2e, 0xae, 0x25, 0x75, 0xa1, 0x96, 0x93, 0x90, 0xdb, 0x11, 0x63, 0x76, 0x18, 0x94, 0x4b, 0x4f, 0x8b, 0xb7, 0xcc, 0x37, 0xc1},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf053,
 	}
@@ -4822,7 +4822,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf054",
 		Firstlineno: 441,
-		Hash:        [32]byte{0x2a, 0x20, 0x15, 0x9d, 0x92, 0xd9, 0x1a, 0x67, 0xa8, 0x5d, 0x3e, 0x9e, 0x7a, 0x53, 0x71, 0x4c, 0x87, 0x04, 0xcc, 0x39, 0x90, 0x0f, 0xc1, 0xb7, 0xe5, 0x49, 0x10, 0x1b, 0x91, 0xc1, 0x0f, 0x7a},
+		Hash:        [32]byte{0x2a, 0x0f, 0x16, 0x1d, 0xa8, 0xc7, 0xa9, 0xd7, 0x1d, 0x6f, 0x8d, 0x4d, 0x64, 0xd0, 0xa5, 0x69, 0xb0, 0x51, 0xf4, 0xa7, 0x37, 0x2a, 0xa7, 0x5d, 0x86, 0x5a, 0x1b, 0xa9, 0x0a, 0x33, 0x00, 0x84},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf054,
 	}
@@ -4831,7 +4831,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf056",
 		Firstlineno: 461,
-		Hash:        [32]byte{0xb5, 0x0d, 0x16, 0xb2, 0xd2, 0xf4, 0xf9, 0xd1, 0xd6, 0xa1, 0x94, 0xc9, 0xbb, 0xb8, 0x7c, 0xb4, 0x86, 0xfa, 0x60, 0xfc, 0x45, 0xab, 0xe8, 0x0a, 0x13, 0xba, 0x39, 0xa8, 0xd2, 0x74, 0x7a, 0x88},
+		Hash:        [32]byte{0x06, 0x28, 0xf2, 0x05, 0xb7, 0x21, 0x5f, 0xf1, 0x92, 0x4d, 0x92, 0xcf, 0x11, 0x3d, 0xd3, 0xca, 0x4e, 0x74, 0x2c, 0x6a, 0xb9, 0x5a, 0xf8, 0xcb, 0x91, 0x12, 0x98, 0x3d, 0xb1, 0x57, 0xc3, 0x31},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf056,
 	}
@@ -4840,7 +4840,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf057",
 		Firstlineno: 470,
-		Hash:        [32]byte{0xe1, 0x2c, 0x24, 0xe4, 0x0a, 0x91, 0xac, 0xc8, 0xb8, 0xf9, 0x54, 0x44, 0x6c, 0x31, 0x3f, 0xe6, 0x21, 0x83, 0x2a, 0x95, 0x42, 0x99, 0x92, 0x4b, 0xc7, 0xfe, 0x66, 0x43, 0x53, 0xa3, 0x5b, 0x13},
+		Hash:        [32]byte{0x34, 0x16, 0x27, 0xe7, 0x75, 0xf2, 0x51, 0x25, 0xbc, 0x92, 0x8f, 0x0c, 0xc6, 0xc4, 0x54, 0xef, 0xf9, 0xff, 0x24, 0x81, 0xfe, 0x73, 0x39, 0x73, 0xe7, 0xab, 0x3d, 0x62, 0xc8, 0x61, 0x31, 0x0e},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf057,
 	}
@@ -4849,7 +4849,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf058",
 		Firstlineno: 478,
-		Hash:        [32]byte{0x65, 0xfa, 0x13, 0x64, 0x21, 0xd1, 0x78, 0xc9, 0x96, 0xca, 0x85, 0x4e, 0x7f, 0xb0, 0x82, 0x84, 0xf9, 0x7e, 0x8d, 0x3c, 0xb2, 0x54, 0x62, 0x4f, 0x20, 0x88, 0xf9, 0xf0, 0x78, 0x4c, 0x97, 0xcf},
+		Hash:        [32]byte{0xcd, 0x07, 0x08, 0x40, 0x86, 0x8b, 0xc2, 0x98, 0xf2, 0xca, 0x30, 0x98, 0xf5, 0x9d, 0xb2, 0xe3, 0x27, 0x8a, 0xd6, 0x58, 0xbc, 0xc9, 0x0b, 0x12, 0xd6, 0x63, 0x38, 0xe3, 0xa0, 0xd5, 0x93, 0xa4},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgInt, aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf058,
 	}
@@ -4858,7 +4858,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf059",
 		Firstlineno: 485,
-		Hash:        [32]byte{0xe2, 0x26, 0x00, 0xce, 0x70, 0x9d, 0x0c, 0x5b, 0xff, 0x9b, 0x6a, 0x46, 0x94, 0xf6, 0x75, 0x09, 0xc7, 0xc4, 0xde, 0x9c, 0x14, 0xa2, 0xec, 0x5d, 0x0d, 0x30, 0x0c, 0x53, 0x4a, 0x9c, 0x20, 0x2e},
+		Hash:        [32]byte{0x15, 0x34, 0x20, 0xcd, 0xc4, 0x31, 0x21, 0xaa, 0xff, 0x67, 0xdf, 0x1c, 0x32, 0x69, 0x94, 0x3d, 0xe0, 0x3d, 0x88, 0xd9, 0xf6, 0x96, 0x25, 0x61, 0x2b, 0x95, 0xf0, 0xae, 0xc7, 0x2f, 0xb6, 0x55},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_rand_Srf059,
 	}
@@ -4867,7 +4867,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf060",
 		Firstlineno: 492,
-		Hash:        [32]byte{0xa2, 0x7a, 0x29, 0x80, 0xad, 0x98, 0x89, 0x6c, 0x76, 0xe9, 0xfc, 0x09, 0xa8, 0x75, 0x70, 0x8f, 0x3c, 0x02, 0x15, 0xb8, 0xf4, 0x77, 0xeb, 0x75, 0xef, 0x1b, 0xaa, 0x16, 0x98, 0xcb, 0x1f, 0x44},
+		Hash:        [32]byte{0x24, 0xb9, 0x06, 0xcd, 0x7a, 0x13, 0xa2, 0x53, 0x0b, 0x08, 0x02, 0xf7, 0x11, 0xfb, 0xf3, 0xe8, 0xb9, 0xa5, 0x67, 0xf3, 0xc0, 0xe4, 0xd8, 0x5d, 0x3a, 0x04, 0xa7, 0xb4, 0x75, 0x2e, 0x42, 0xb4},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgBool},
 		Entry:       aotEntry_rand_Srf060,
 	}
@@ -4876,7 +4876,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf061",
 		Firstlineno: 501,
-		Hash:        [32]byte{0xca, 0xb3, 0x54, 0xa2, 0xee, 0x52, 0xc2, 0x6f, 0x7e, 0xac, 0x40, 0x81, 0x16, 0xfd, 0x81, 0xd8, 0x93, 0x71, 0xb6, 0x16, 0x32, 0x52, 0x8b, 0x29, 0x7f, 0x9b, 0xa7, 0xbe, 0xd1, 0x0b, 0xac, 0x96},
+		Hash:        [32]byte{0x1f, 0x7b, 0x07, 0x21, 0xa9, 0x26, 0xb9, 0x81, 0x82, 0xe9, 0x8f, 0x28, 0x3c, 0x8e, 0x00, 0xa0, 0x55, 0x2b, 0x78, 0xfa, 0xa1, 0x24, 0x21, 0x60, 0x17, 0x26, 0x0a, 0xb4, 0xde, 0x59, 0x59, 0xdd},
 		Args:        []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgBool, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf061,
 	}
@@ -4885,7 +4885,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf062",
 		Firstlineno: 510,
-		Hash:        [32]byte{0x30, 0x43, 0xc6, 0xcd, 0x7a, 0x64, 0xc3, 0x1b, 0x21, 0x44, 0x9e, 0x9b, 0xf1, 0x06, 0x04, 0x7b, 0x56, 0xbb, 0xda, 0x49, 0xa9, 0xf7, 0xdd, 0x1f, 0xda, 0x5a, 0x1d, 0xcf, 0x8d, 0x5c, 0xf3, 0xc6},
+		Hash:        [32]byte{0xcd, 0xab, 0xc4, 0x78, 0xd6, 0xd9, 0x20, 0xb1, 0x53, 0xf7, 0x38, 0x37, 0x83, 0x6b, 0xd3, 0xd6, 0x35, 0x33, 0x72, 0xf9, 0x42, 0xba, 0x5c, 0x1d, 0xac, 0x0a, 0x55, 0xdc, 0x2c, 0xc9, 0xae, 0xb9},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf062,
 	}
@@ -4894,7 +4894,7 @@ func init() {
 		Path:        "gen/rand.py",
 		Qualname:    "rf063",
 		Firstlineno: 518,
-		Hash:        [32]byte{0x24, 0x17, 0x55, 0x73, 0x7f, 0xd0, 0x24, 0x11, 0xa3, 0x6f, 0x02, 0xac, 0x97, 0x67, 0x42, 0x81, 0x40, 0x27, 0x30, 0x38, 0x69, 0xb2, 0x61, 0x8c, 0xe5, 0x11, 0xb4, 0x7f, 0xbf, 0x5f, 0xdc, 0x3c},
+		Hash:        [32]byte{0x77, 0x4a, 0xe7, 0x9e, 0xd8, 0x44, 0xe5, 0xcc, 0xc0, 0x5e, 0x68, 0x71, 0xfa, 0x5a, 0xff, 0xfc, 0x9a, 0xe1, 0xd2, 0x26, 0x99, 0xb8, 0x3d, 0xb1, 0x69, 0xb7, 0x19, 0xff, 0x7f, 0xcc, 0xf2, 0x51},
 		Args:        []aotrt.Arg{aotrt.ArgBool, aotrt.ArgFloat, aotrt.ArgFloat},
 		Entry:       aotEntry_rand_Srf063,
 	}
@@ -4903,7 +4903,7 @@ func init() {
 		Path:        "gen/same_a.py",
 		Qualname:    "f",
 		Firstlineno: 5,
-		Hash:        [32]byte{0x43, 0x7c, 0x8e, 0xff, 0x65, 0xc0, 0xea, 0x8f, 0x91, 0xe6, 0xae, 0x77, 0xae, 0xb7, 0x27, 0x48, 0xcd, 0xef, 0x94, 0xb6, 0x17, 0xc6, 0x7c, 0x1d, 0x1f, 0x14, 0x59, 0x88, 0x46, 0xb5, 0xc2, 0xe2},
+		Hash:        [32]byte{0x97, 0x34, 0xe9, 0x05, 0x5a, 0x29, 0xe1, 0x95, 0xde, 0x8c, 0xf8, 0xfb, 0x7a, 0x81, 0xbc, 0x8f, 0x73, 0x22, 0xc7, 0xb1, 0x43, 0x0f, 0xe7, 0x24, 0xa5, 0x99, 0x06, 0x07, 0xa7, 0x09, 0x61, 0xe6},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_same__a_Sf,
 	}
@@ -4912,7 +4912,7 @@ func init() {
 		Path:        "gen/same_a.py",
 		Qualname:    "F",
 		Firstlineno: 9,
-		Hash:        [32]byte{0xfd, 0x09, 0x9d, 0xea, 0x21, 0x6c, 0x71, 0xc1, 0x45, 0x84, 0xf4, 0xd6, 0xce, 0x90, 0xa7, 0x42, 0x26, 0x68, 0x1a, 0x49, 0x5b, 0x2f, 0xf2, 0x7f, 0x46, 0x53, 0xbf, 0x21, 0x7a, 0xfa, 0x7f, 0x70},
+		Hash:        [32]byte{0x05, 0xa4, 0xf2, 0x6a, 0x13, 0x2a, 0x18, 0x4c, 0x95, 0x3e, 0x61, 0x3d, 0xb9, 0xa6, 0xf3, 0x9d, 0x4b, 0x52, 0x24, 0xb0, 0xd8, 0x2c, 0xe8, 0x02, 0xd2, 0x24, 0x98, 0xa8, 0x16, 0x7e, 0xb9, 0xc4},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_same__a_SF,
 	}
@@ -4921,7 +4921,7 @@ func init() {
 		Path:        "gen/same_a.py",
 		Qualname:    "g_h",
 		Firstlineno: 13,
-		Hash:        [32]byte{0x8a, 0x33, 0x6c, 0x29, 0x8d, 0x9b, 0x22, 0x29, 0x1a, 0x48, 0xaa, 0x93, 0x52, 0xae, 0x88, 0x75, 0xe9, 0xcd, 0xc1, 0x8b, 0x76, 0xc7, 0x84, 0x67, 0xa6, 0x70, 0x6d, 0x9a, 0x66, 0xa1, 0x12, 0xc3},
+		Hash:        [32]byte{0x3c, 0x11, 0xef, 0x0f, 0xba, 0x64, 0x45, 0xa4, 0x11, 0xd1, 0x92, 0xf3, 0x04, 0x02, 0x0b, 0x39, 0xde, 0xfe, 0xc1, 0xa2, 0x15, 0x53, 0x7a, 0x08, 0x07, 0xcc, 0x98, 0x24, 0x08, 0xb4, 0xa6, 0xf7},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_same__a_Sg__h,
 	}
@@ -4930,7 +4930,7 @@ func init() {
 		Path:        "gen/same_b.py",
 		Qualname:    "f",
 		Firstlineno: 4,
-		Hash:        [32]byte{0xe9, 0x14, 0xfd, 0xc0, 0xff, 0xea, 0x13, 0x38, 0xc3, 0xf5, 0x52, 0x14, 0x8f, 0x23, 0x53, 0x08, 0x12, 0x34, 0x56, 0x9f, 0x60, 0x41, 0x5a, 0xeb, 0xc1, 0xf6, 0xe0, 0x9c, 0xcc, 0x3a, 0x60, 0x58},
+		Hash:        [32]byte{0xdc, 0xef, 0x6c, 0x26, 0x5a, 0xf0, 0x1f, 0x1b, 0x43, 0x9b, 0x95, 0xda, 0x3a, 0x55, 0x7e, 0x38, 0xee, 0x5a, 0x21, 0x50, 0xc1, 0xcf, 0xc6, 0xc2, 0xd0, 0xcc, 0xd2, 0x87, 0xf4, 0x54, 0xa3, 0x1f},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_same__b_Sf,
 	}
@@ -4939,7 +4939,7 @@ func init() {
 		Path:        "gen/same_b.py",
 		Qualname:    "F",
 		Firstlineno: 8,
-		Hash:        [32]byte{0x99, 0x1d, 0xee, 0xf3, 0x0a, 0x3f, 0x6f, 0x55, 0x1e, 0x79, 0x52, 0xe0, 0x21, 0xba, 0x9b, 0xd8, 0x18, 0xe1, 0x28, 0x66, 0xc4, 0x70, 0x71, 0x89, 0xf0, 0x25, 0xc6, 0x7c, 0x5c, 0x4c, 0xd2, 0x76},
+		Hash:        [32]byte{0x80, 0x06, 0x25, 0xaa, 0x54, 0x1d, 0xc0, 0xbc, 0xbf, 0x1b, 0x11, 0x63, 0xec, 0x13, 0x49, 0x5a, 0xad, 0x55, 0x88, 0x4d, 0x5f, 0x88, 0x66, 0xae, 0x28, 0xe0, 0x49, 0x8f, 0xed, 0x85, 0x7f, 0x23},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_same__b_SF,
 	}
@@ -4957,7 +4957,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "hook",
 		Firstlineno: 9,
-		Hash:        [32]byte{0xc7, 0xbb, 0xb1, 0x2b, 0xb9, 0xc0, 0xc5, 0xdd, 0x66, 0x01, 0x0b, 0x87, 0xe3, 0x01, 0xc8, 0x53, 0x58, 0xba, 0x0a, 0x14, 0x15, 0xf8, 0xb3, 0x93, 0x40, 0x03, 0xbb, 0x4c, 0xd5, 0x99, 0x26, 0xd8},
+		Hash:        [32]byte{0xaa, 0x98, 0xa0, 0x0c, 0x2e, 0x13, 0xa5, 0x6a, 0x5a, 0xa3, 0x29, 0x29, 0x19, 0xb0, 0x9a, 0x6c, 0x9b, 0x32, 0xaa, 0xfd, 0x41, 0x7e, 0x06, 0x7a, 0xb7, 0x7c, 0x4e, 0xf9, 0xd7, 0xc4, 0x9c, 0x3e},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Shook,
 	}
@@ -4966,7 +4966,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "inner",
 		Firstlineno: 13,
-		Hash:        [32]byte{0xec, 0xf3, 0xe9, 0xbd, 0xa9, 0x5c, 0x27, 0x24, 0x13, 0xf9, 0xc5, 0xd9, 0x8b, 0x64, 0x56, 0xf2, 0x0f, 0xec, 0xd9, 0x01, 0x03, 0xad, 0x05, 0x8a, 0xc6, 0x54, 0x6c, 0x67, 0x92, 0x67, 0x74, 0xf2},
+		Hash:        [32]byte{0x54, 0x5d, 0xfe, 0xdb, 0xff, 0x98, 0xdf, 0x2a, 0x9d, 0xdf, 0x37, 0xea, 0x32, 0xa2, 0x10, 0x24, 0x06, 0x3f, 0xf1, 0x98, 0x7c, 0x3a, 0xc3, 0x17, 0x29, 0xd5, 0x1f, 0xe5, 0x03, 0x56, 0x90, 0x21},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Sinner,
 	}
@@ -4975,7 +4975,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "outer",
 		Firstlineno: 17,
-		Hash:        [32]byte{0x21, 0xf8, 0xc9, 0xda, 0xc9, 0x83, 0xe7, 0x7f, 0x82, 0x2a, 0x90, 0xab, 0xe3, 0xe3, 0x0e, 0x29, 0xe9, 0x0e, 0xef, 0xce, 0x1c, 0xb1, 0x17, 0xd7, 0xa1, 0x0d, 0x3d, 0x97, 0xf7, 0x04, 0x14, 0xcb},
+		Hash:        [32]byte{0x85, 0x54, 0x8a, 0xac, 0xab, 0x3f, 0x51, 0x42, 0x1c, 0x72, 0xae, 0xdf, 0x2b, 0x6c, 0xfa, 0x05, 0x84, 0xd7, 0xea, 0xf9, 0xf9, 0xb9, 0x43, 0xf2, 0x82, 0x67, 0xee, 0x55, 0x57, 0xd4, 0x5e, 0xbc},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Souter,
 	}
@@ -4993,7 +4993,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "spin",
 		Firstlineno: 25,
-		Hash:        [32]byte{0xb4, 0xf7, 0xdc, 0x10, 0xa1, 0x5a, 0xba, 0x40, 0x52, 0x41, 0x23, 0x30, 0x27, 0x1f, 0x09, 0x9d, 0x92, 0x0c, 0xf9, 0x9a, 0xf3, 0xbe, 0x95, 0xac, 0x37, 0xb9, 0x9f, 0x95, 0x6a, 0x9a, 0xfb, 0x5a},
+		Hash:        [32]byte{0xad, 0xdd, 0x7c, 0xcc, 0xa9, 0xc6, 0x07, 0x35, 0x23, 0x87, 0xad, 0xe5, 0x9d, 0xe1, 0x14, 0xd7, 0xa1, 0xf1, 0x38, 0xc1, 0x4d, 0x70, 0xab, 0x03, 0x8d, 0x10, 0x4d, 0x53, 0xfe, 0x92, 0xa9, 0x9a},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Sspin,
 	}
@@ -5002,7 +5002,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "watched",
 		Firstlineno: 32,
-		Hash:        [32]byte{0x22, 0xad, 0xda, 0x56, 0x90, 0x60, 0xc1, 0x62, 0x1c, 0x7f, 0xc6, 0xbf, 0xbe, 0x4a, 0x2e, 0x80, 0x23, 0x5c, 0x6f, 0x9b, 0xca, 0x27, 0x8d, 0xe2, 0x54, 0xd2, 0x54, 0x8a, 0xbb, 0xab, 0x78, 0x3a},
+		Hash:        [32]byte{0xdd, 0x2f, 0x3e, 0x0a, 0xdc, 0x4f, 0xa1, 0xd9, 0x10, 0xca, 0x4f, 0x26, 0x50, 0xdd, 0x70, 0x3a, 0x66, 0x81, 0xa1, 0x37, 0x47, 0x7d, 0x48, 0xd8, 0x87, 0x1d, 0xfc, 0x98, 0x91, 0xfe, 0xb4, 0x1f},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Swatched,
 	}
@@ -5011,7 +5011,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "watched_maybe",
 		Firstlineno: 39,
-		Hash:        [32]byte{0x25, 0x15, 0xf2, 0xde, 0x89, 0x5b, 0x03, 0xe8, 0xab, 0xc6, 0x08, 0xb6, 0xc0, 0xb2, 0x2a, 0x89, 0xbb, 0x99, 0xdf, 0xde, 0xa8, 0x22, 0x8c, 0x85, 0x1c, 0x6f, 0xe1, 0x3d, 0x78, 0xd9, 0x57, 0xdc},
+		Hash:        [32]byte{0x7e, 0x9c, 0xf0, 0x59, 0xc4, 0x7d, 0x8f, 0xaa, 0xfc, 0x30, 0x79, 0xb1, 0xba, 0x5a, 0x5c, 0x9f, 0xe7, 0x31, 0x60, 0x0d, 0x2e, 0x93, 0x3d, 0x02, 0x5f, 0xd7, 0x01, 0x24, 0x57, 0x57, 0x8b, 0x69},
 		Args:        []aotrt.Arg{aotrt.ArgInt, aotrt.ArgBool},
 		Entry:       aotEntry_stops_Swatched__maybe,
 	}
@@ -5020,7 +5020,7 @@ func init() {
 		Path:        "gen/stops.py",
 		Qualname:    "pending",
 		Firstlineno: 46,
-		Hash:        [32]byte{0xf1, 0x72, 0x50, 0x1e, 0x32, 0xb1, 0x39, 0x4b, 0xaf, 0xb6, 0x79, 0x4a, 0xff, 0x9f, 0x29, 0x9c, 0x90, 0xc4, 0x58, 0x13, 0x87, 0xaa, 0xc8, 0xc0, 0xf9, 0x0c, 0xd4, 0xaa, 0xac, 0x38, 0xab, 0x8b},
+		Hash:        [32]byte{0xbb, 0x19, 0x9f, 0x98, 0x89, 0x4e, 0x9e, 0x08, 0xfa, 0x02, 0x34, 0x2c, 0xce, 0xac, 0x80, 0xd2, 0x7d, 0x7b, 0xfa, 0x6f, 0x13, 0x38, 0xbc, 0x00, 0x86, 0xbd, 0xca, 0x83, 0x6a, 0xeb, 0xd0, 0xa9},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Entry:       aotEntry_stops_Spending,
 	}
@@ -5051,9 +5051,9 @@ var aotCountNames = [502]string{"aotmod.fib", "aotmod.floop", "aotmod.idiv", "ao
 // or the pending work of a check of the eval breaker); aotPendingAt are the
 // counts of the pending work that the compiled code did, by instruction.
 var (
-	aotStopsAt   = [502][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 22), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 44), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 33), make([]atomic.Int64, 6), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 12), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 13), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 21), make([]atomic.Int64, 19), make([]atomic.Int64, 18), make([]atomic.Int64, 9), make([]atomic.Int64, 10), make([]atomic.Int64, 9), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 8), make([]atomic.Int64, 16), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 2), make([]atomic.Int64, 7), make([]atomic.Int64, 27), make([]atomic.Int64, 15), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 17), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 31), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 48), make([]atomic.Int64, 45), make([]atomic.Int64, 29), make([]atomic.Int64, 58), make([]atomic.Int64, 37), make([]atomic.Int64, 55), make([]atomic.Int64, 50), make([]atomic.Int64, 56), make([]atomic.Int64, 16), make([]atomic.Int64, 43), make([]atomic.Int64, 28), make([]atomic.Int64, 13), make([]atomic.Int64, 40), make([]atomic.Int64, 47), make([]atomic.Int64, 25), make([]atomic.Int64, 50), make([]atomic.Int64, 53), make([]atomic.Int64, 15), make([]atomic.Int64, 32), make([]atomic.Int64, 36), make([]atomic.Int64, 37), make([]atomic.Int64, 51), make([]atomic.Int64, 15), make([]atomic.Int64, 38), make([]atomic.Int64, 15), make([]atomic.Int64, 43), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 31), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 23), make([]atomic.Int64, 48), make([]atomic.Int64, 36), make([]atomic.Int64, 56), make([]atomic.Int64, 38), make([]atomic.Int64, 24), make([]atomic.Int64, 51), make([]atomic.Int64, 37), make([]atomic.Int64, 29), make([]atomic.Int64, 21), make([]atomic.Int64, 24), make([]atomic.Int64, 18), make([]atomic.Int64, 30), make([]atomic.Int64, 12), make([]atomic.Int64, 30), make([]atomic.Int64, 41), make([]atomic.Int64, 54), make([]atomic.Int64, 49), make([]atomic.Int64, 10), make([]atomic.Int64, 44), make([]atomic.Int64, 70), make([]atomic.Int64, 43), make([]atomic.Int64, 36), make([]atomic.Int64, 30), make([]atomic.Int64, 65), make([]atomic.Int64, 44), make([]atomic.Int64, 12), make([]atomic.Int64, 45), make([]atomic.Int64, 46), make([]atomic.Int64, 61), make([]atomic.Int64, 64), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
-	aotAftersAt  = [502][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 22), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 44), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 33), make([]atomic.Int64, 6), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 12), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 13), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 21), make([]atomic.Int64, 19), make([]atomic.Int64, 18), make([]atomic.Int64, 9), make([]atomic.Int64, 10), make([]atomic.Int64, 9), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 8), make([]atomic.Int64, 16), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 2), make([]atomic.Int64, 7), make([]atomic.Int64, 27), make([]atomic.Int64, 15), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 17), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 31), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 48), make([]atomic.Int64, 45), make([]atomic.Int64, 29), make([]atomic.Int64, 58), make([]atomic.Int64, 37), make([]atomic.Int64, 55), make([]atomic.Int64, 50), make([]atomic.Int64, 56), make([]atomic.Int64, 16), make([]atomic.Int64, 43), make([]atomic.Int64, 28), make([]atomic.Int64, 13), make([]atomic.Int64, 40), make([]atomic.Int64, 47), make([]atomic.Int64, 25), make([]atomic.Int64, 50), make([]atomic.Int64, 53), make([]atomic.Int64, 15), make([]atomic.Int64, 32), make([]atomic.Int64, 36), make([]atomic.Int64, 37), make([]atomic.Int64, 51), make([]atomic.Int64, 15), make([]atomic.Int64, 38), make([]atomic.Int64, 15), make([]atomic.Int64, 43), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 31), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 23), make([]atomic.Int64, 48), make([]atomic.Int64, 36), make([]atomic.Int64, 56), make([]atomic.Int64, 38), make([]atomic.Int64, 24), make([]atomic.Int64, 51), make([]atomic.Int64, 37), make([]atomic.Int64, 29), make([]atomic.Int64, 21), make([]atomic.Int64, 24), make([]atomic.Int64, 18), make([]atomic.Int64, 30), make([]atomic.Int64, 12), make([]atomic.Int64, 30), make([]atomic.Int64, 41), make([]atomic.Int64, 54), make([]atomic.Int64, 49), make([]atomic.Int64, 10), make([]atomic.Int64, 44), make([]atomic.Int64, 70), make([]atomic.Int64, 43), make([]atomic.Int64, 36), make([]atomic.Int64, 30), make([]atomic.Int64, 65), make([]atomic.Int64, 44), make([]atomic.Int64, 12), make([]atomic.Int64, 45), make([]atomic.Int64, 46), make([]atomic.Int64, 61), make([]atomic.Int64, 64), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
-	aotPendingAt = [502][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 22), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 44), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 33), make([]atomic.Int64, 6), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 12), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 13), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 21), make([]atomic.Int64, 19), make([]atomic.Int64, 18), make([]atomic.Int64, 9), make([]atomic.Int64, 10), make([]atomic.Int64, 9), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 8), make([]atomic.Int64, 16), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 2), make([]atomic.Int64, 7), make([]atomic.Int64, 27), make([]atomic.Int64, 15), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 17), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 31), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 48), make([]atomic.Int64, 45), make([]atomic.Int64, 29), make([]atomic.Int64, 58), make([]atomic.Int64, 37), make([]atomic.Int64, 55), make([]atomic.Int64, 50), make([]atomic.Int64, 56), make([]atomic.Int64, 16), make([]atomic.Int64, 43), make([]atomic.Int64, 28), make([]atomic.Int64, 13), make([]atomic.Int64, 40), make([]atomic.Int64, 47), make([]atomic.Int64, 25), make([]atomic.Int64, 50), make([]atomic.Int64, 53), make([]atomic.Int64, 15), make([]atomic.Int64, 32), make([]atomic.Int64, 36), make([]atomic.Int64, 37), make([]atomic.Int64, 51), make([]atomic.Int64, 15), make([]atomic.Int64, 38), make([]atomic.Int64, 15), make([]atomic.Int64, 43), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 31), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 23), make([]atomic.Int64, 48), make([]atomic.Int64, 36), make([]atomic.Int64, 56), make([]atomic.Int64, 38), make([]atomic.Int64, 24), make([]atomic.Int64, 51), make([]atomic.Int64, 37), make([]atomic.Int64, 29), make([]atomic.Int64, 21), make([]atomic.Int64, 24), make([]atomic.Int64, 18), make([]atomic.Int64, 30), make([]atomic.Int64, 12), make([]atomic.Int64, 30), make([]atomic.Int64, 41), make([]atomic.Int64, 54), make([]atomic.Int64, 49), make([]atomic.Int64, 10), make([]atomic.Int64, 44), make([]atomic.Int64, 70), make([]atomic.Int64, 43), make([]atomic.Int64, 36), make([]atomic.Int64, 30), make([]atomic.Int64, 65), make([]atomic.Int64, 44), make([]atomic.Int64, 12), make([]atomic.Int64, 45), make([]atomic.Int64, 46), make([]atomic.Int64, 61), make([]atomic.Int64, 64), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
+	aotStopsAt   = [502][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 20), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 22), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 44), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 33), make([]atomic.Int64, 6), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 12), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 13), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 21), make([]atomic.Int64, 19), make([]atomic.Int64, 18), make([]atomic.Int64, 9), make([]atomic.Int64, 10), make([]atomic.Int64, 9), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 8), make([]atomic.Int64, 16), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 2), make([]atomic.Int64, 7), make([]atomic.Int64, 27), make([]atomic.Int64, 15), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 17), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 31), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 43), make([]atomic.Int64, 41), make([]atomic.Int64, 23), make([]atomic.Int64, 58), make([]atomic.Int64, 37), make([]atomic.Int64, 51), make([]atomic.Int64, 46), make([]atomic.Int64, 56), make([]atomic.Int64, 16), make([]atomic.Int64, 35), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 40), make([]atomic.Int64, 45), make([]atomic.Int64, 21), make([]atomic.Int64, 46), make([]atomic.Int64, 53), make([]atomic.Int64, 15), make([]atomic.Int64, 32), make([]atomic.Int64, 25), make([]atomic.Int64, 37), make([]atomic.Int64, 44), make([]atomic.Int64, 15), make([]atomic.Int64, 38), make([]atomic.Int64, 14), make([]atomic.Int64, 43), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 27), make([]atomic.Int64, 16), make([]atomic.Int64, 13), make([]atomic.Int64, 19), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 54), make([]atomic.Int64, 34), make([]atomic.Int64, 24), make([]atomic.Int64, 50), make([]atomic.Int64, 27), make([]atomic.Int64, 29), make([]atomic.Int64, 18), make([]atomic.Int64, 24), make([]atomic.Int64, 18), make([]atomic.Int64, 30), make([]atomic.Int64, 12), make([]atomic.Int64, 30), make([]atomic.Int64, 41), make([]atomic.Int64, 50), make([]atomic.Int64, 49), make([]atomic.Int64, 10), make([]atomic.Int64, 40), make([]atomic.Int64, 51), make([]atomic.Int64, 43), make([]atomic.Int64, 36), make([]atomic.Int64, 30), make([]atomic.Int64, 63), make([]atomic.Int64, 44), make([]atomic.Int64, 12), make([]atomic.Int64, 45), make([]atomic.Int64, 46), make([]atomic.Int64, 61), make([]atomic.Int64, 64), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
+	aotAftersAt  = [502][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 20), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 22), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 44), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 33), make([]atomic.Int64, 6), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 12), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 13), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 21), make([]atomic.Int64, 19), make([]atomic.Int64, 18), make([]atomic.Int64, 9), make([]atomic.Int64, 10), make([]atomic.Int64, 9), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 8), make([]atomic.Int64, 16), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 2), make([]atomic.Int64, 7), make([]atomic.Int64, 27), make([]atomic.Int64, 15), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 17), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 31), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 43), make([]atomic.Int64, 41), make([]atomic.Int64, 23), make([]atomic.Int64, 58), make([]atomic.Int64, 37), make([]atomic.Int64, 51), make([]atomic.Int64, 46), make([]atomic.Int64, 56), make([]atomic.Int64, 16), make([]atomic.Int64, 35), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 40), make([]atomic.Int64, 45), make([]atomic.Int64, 21), make([]atomic.Int64, 46), make([]atomic.Int64, 53), make([]atomic.Int64, 15), make([]atomic.Int64, 32), make([]atomic.Int64, 25), make([]atomic.Int64, 37), make([]atomic.Int64, 44), make([]atomic.Int64, 15), make([]atomic.Int64, 38), make([]atomic.Int64, 14), make([]atomic.Int64, 43), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 27), make([]atomic.Int64, 16), make([]atomic.Int64, 13), make([]atomic.Int64, 19), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 54), make([]atomic.Int64, 34), make([]atomic.Int64, 24), make([]atomic.Int64, 50), make([]atomic.Int64, 27), make([]atomic.Int64, 29), make([]atomic.Int64, 18), make([]atomic.Int64, 24), make([]atomic.Int64, 18), make([]atomic.Int64, 30), make([]atomic.Int64, 12), make([]atomic.Int64, 30), make([]atomic.Int64, 41), make([]atomic.Int64, 50), make([]atomic.Int64, 49), make([]atomic.Int64, 10), make([]atomic.Int64, 40), make([]atomic.Int64, 51), make([]atomic.Int64, 43), make([]atomic.Int64, 36), make([]atomic.Int64, 30), make([]atomic.Int64, 63), make([]atomic.Int64, 44), make([]atomic.Int64, 12), make([]atomic.Int64, 45), make([]atomic.Int64, 46), make([]atomic.Int64, 61), make([]atomic.Int64, 64), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
+	aotPendingAt = [502][]atomic.Int64{make([]atomic.Int64, 18), make([]atomic.Int64, 17), make([]atomic.Int64, 3), make([]atomic.Int64, 8), make([]atomic.Int64, 3), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 14), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 20), make([]atomic.Int64, 11), make([]atomic.Int64, 28), make([]atomic.Int64, 3), make([]atomic.Int64, 14), make([]atomic.Int64, 14), make([]atomic.Int64, 12), make([]atomic.Int64, 12), make([]atomic.Int64, 14), make([]atomic.Int64, 4), make([]atomic.Int64, 12), make([]atomic.Int64, 4), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 21), make([]atomic.Int64, 3), make([]atomic.Int64, 10), make([]atomic.Int64, 28), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 22), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 20), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 44), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 33), make([]atomic.Int64, 6), make([]atomic.Int64, 16), make([]atomic.Int64, 14), make([]atomic.Int64, 17), make([]atomic.Int64, 20), make([]atomic.Int64, 15), make([]atomic.Int64, 23), make([]atomic.Int64, 27), make([]atomic.Int64, 17), make([]atomic.Int64, 11), make([]atomic.Int64, 20), make([]atomic.Int64, 16), make([]atomic.Int64, 5), make([]atomic.Int64, 15), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 18), make([]atomic.Int64, 32), make([]atomic.Int64, 35), make([]atomic.Int64, 14), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 8), make([]atomic.Int64, 14), make([]atomic.Int64, 28), make([]atomic.Int64, 14), make([]atomic.Int64, 31), make([]atomic.Int64, 32), make([]atomic.Int64, 37), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 12), make([]atomic.Int64, 9), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 13), make([]atomic.Int64, 11), make([]atomic.Int64, 11), make([]atomic.Int64, 21), make([]atomic.Int64, 19), make([]atomic.Int64, 18), make([]atomic.Int64, 9), make([]atomic.Int64, 10), make([]atomic.Int64, 9), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 8), make([]atomic.Int64, 16), make([]atomic.Int64, 9), make([]atomic.Int64, 9), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 2), make([]atomic.Int64, 7), make([]atomic.Int64, 27), make([]atomic.Int64, 15), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 7), make([]atomic.Int64, 6), make([]atomic.Int64, 14), make([]atomic.Int64, 29), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 3), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 7), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 3), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 4), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 5), make([]atomic.Int64, 6), make([]atomic.Int64, 6), make([]atomic.Int64, 23), make([]atomic.Int64, 12), make([]atomic.Int64, 11), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 13), make([]atomic.Int64, 17), make([]atomic.Int64, 4), make([]atomic.Int64, 19), make([]atomic.Int64, 31), make([]atomic.Int64, 21), make([]atomic.Int64, 25), make([]atomic.Int64, 43), make([]atomic.Int64, 41), make([]atomic.Int64, 23), make([]atomic.Int64, 58), make([]atomic.Int64, 37), make([]atomic.Int64, 51), make([]atomic.Int64, 46), make([]atomic.Int64, 56), make([]atomic.Int64, 16), make([]atomic.Int64, 35), make([]atomic.Int64, 24), make([]atomic.Int64, 13), make([]atomic.Int64, 40), make([]atomic.Int64, 45), make([]atomic.Int64, 21), make([]atomic.Int64, 46), make([]atomic.Int64, 53), make([]atomic.Int64, 15), make([]atomic.Int64, 32), make([]atomic.Int64, 25), make([]atomic.Int64, 37), make([]atomic.Int64, 44), make([]atomic.Int64, 15), make([]atomic.Int64, 38), make([]atomic.Int64, 14), make([]atomic.Int64, 43), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 27), make([]atomic.Int64, 16), make([]atomic.Int64, 13), make([]atomic.Int64, 19), make([]atomic.Int64, 44), make([]atomic.Int64, 36), make([]atomic.Int64, 54), make([]atomic.Int64, 34), make([]atomic.Int64, 24), make([]atomic.Int64, 50), make([]atomic.Int64, 27), make([]atomic.Int64, 29), make([]atomic.Int64, 18), make([]atomic.Int64, 24), make([]atomic.Int64, 18), make([]atomic.Int64, 30), make([]atomic.Int64, 12), make([]atomic.Int64, 30), make([]atomic.Int64, 41), make([]atomic.Int64, 50), make([]atomic.Int64, 49), make([]atomic.Int64, 10), make([]atomic.Int64, 40), make([]atomic.Int64, 51), make([]atomic.Int64, 43), make([]atomic.Int64, 36), make([]atomic.Int64, 30), make([]atomic.Int64, 63), make([]atomic.Int64, 44), make([]atomic.Int64, 12), make([]atomic.Int64, 45), make([]atomic.Int64, 46), make([]atomic.Int64, 61), make([]atomic.Int64, 64), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 4), make([]atomic.Int64, 13), make([]atomic.Int64, 4), make([]atomic.Int64, 8), make([]atomic.Int64, 8), make([]atomic.Int64, 11), make([]atomic.Int64, 17), make([]atomic.Int64, 19), make([]atomic.Int64, 14), make([]atomic.Int64, 55), make([]atomic.Int64, 11)}
 )
 
 // aotKinds are the counts of the stops of each function by kind (an
@@ -5089,7 +5089,7 @@ var aotStopSites = [502][][2]int{
 	{{0, 23}, {0, 24}, {1, 13}, {4, 13}, {4, 23}, {4, 24}},
 	{{0, 23}, {0, 24}, {1, 13}, {4, 13}, {4, 23}, {4, 24}},
 	{{0, 23}, {0, 24}, {1, 13}, {4, 13}, {4, 23}, {4, 24}},
-	{{0, 23}, {0, 24}, {3, 13}, {8, 9}, {8, 13}, {8, 23}, {8, 24}, {9, 10}, {12, 2}, {17, 2}, {17, 5}, {21, 23}, {21, 24}},
+	{{0, 23}, {0, 24}, {3, 13}, {8, 9}, {8, 13}, {8, 23}, {8, 24}, {9, 10}, {12, 2}, {18, 23}, {18, 24}},
 	{{0, 23}, {0, 24}, {1, 13}, {4, 13}, {8, 13}, {8, 17}, {8, 18}, {8, 23}, {8, 24}, {9, 13}, {9, 17}, {9, 18}, {9, 23}, {9, 24}},
 	{{0, 23}, {0, 24}, {1, 13}, {3, 13}, {6, 13}, {6, 23}, {6, 24}, {7, 12}, {8, 13}, {8, 17}, {8, 18}, {8, 23}, {8, 24}, {9, 13}, {12, 12}, {13, 7}, {13, 13}, {13, 23}, {13, 24}, {15, 13}, {19, 13}, {19, 17}, {19, 18}, {19, 23}, {19, 24}, {21, 13}, {23, 2}, {25, 13}, {25, 17}, {25, 18}, {25, 23}, {25, 24}},
 	{{0, 23}, {0, 24}},
@@ -5477,7 +5477,7 @@ var aotStopSites = [502][][2]int{
 	{{0, 23}, {0, 24}},
 	{{0, 23}, {0, 24}},
 	{{0, 23}, {0, 24}, {2, 12}, {5, 12}, {8, 12}, {11, 12}, {13, 12}, {14, 12}, {15, 12}, {17, 12}, {19, 12}, {21, 12}},
-	{{0, 23}, {0, 24}, {2, 2}, {5, 2}, {6, 2}, {8, 2}, {10, 2}},
+	{{0, 23}, {0, 24}, {2, 2}, {4, 2}, {6, 2}, {8, 2}, {10, 2}},
 	{{0, 23}, {0, 24}},
 	{{0, 23}, {0, 24}, {2, 12}},
 	{{0, 23}, {0, 24}, {2, 12}, {4, 12}, {6, 3}, {6, 11}, {7, 12}, {8, 12}, {10, 3}, {13, 2}, {13, 3}, {16, 6}, {17, 12}},
@@ -5488,62 +5488,62 @@ var aotStopSites = [502][][2]int{
 	{{0, 23}, {0, 24}, {10, 13}, {13, 2}, {14, 2}, {14, 13}, {14, 17}, {14, 18}, {14, 23}, {14, 24}, {15, 2}, {18, 13}, {22, 13}, {22, 17}, {22, 18}, {22, 23}, {22, 24}, {23, 2}, {26, 2}, {28, 23}, {28, 24}, {29, 2}},
 	{{0, 23}, {0, 24}, {6, 13}, {9, 13}, {9, 17}, {9, 18}, {9, 23}, {9, 24}, {13, 25}, {13, 26}, {14, 2}, {17, 2}, {19, 23}, {19, 24}},
 	{{0, 23}, {0, 24}, {8, 13}, {11, 13}, {11, 17}, {11, 18}, {11, 23}, {11, 24}, {14, 13}, {16, 2}, {17, 2}, {17, 13}, {17, 17}, {17, 18}, {17, 23}, {17, 24}, {18, 2}, {21, 2}, {23, 23}, {23, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {10, 13}, {15, 2}, {15, 5}, {17, 2}, {19, 13}, {19, 23}, {19, 24}, {20, 12}, {22, 13}, {23, 14}, {25, 14}, {25, 17}, {25, 18}, {25, 23}, {25, 24}, {26, 13}, {27, 14}, {28, 13}, {31, 13}, {34, 13}, {37, 13}, {37, 23}, {37, 24}, {38, 13}, {38, 17}, {38, 18}, {38, 23}, {38, 24}, {39, 13}, {39, 17}, {39, 18}, {39, 23}, {39, 24}, {40, 7}, {40, 14}, {40, 17}, {40, 18}, {40, 23}, {40, 24}, {45, 12}, {46, 12}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {9, 13}, {9, 23}, {9, 24}, {13, 13}, {15, 13}, {18, 13}, {18, 23}, {18, 24}, {19, 13}, {19, 17}, {19, 18}, {19, 23}, {19, 24}, {21, 12}, {22, 3}, {25, 13}, {27, 2}, {28, 13}, {28, 23}, {28, 24}, {30, 13}, {33, 13}, {37, 2}, {37, 5}, {39, 2}, {40, 2}, {40, 13}, {40, 17}, {40, 18}, {40, 23}, {40, 24}, {41, 13}, {41, 17}, {41, 18}, {41, 23}, {41, 24}},
-	{{0, 23}, {0, 24}, {4, 2}, {4, 5}, {7, 13}, {10, 2}, {10, 13}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {11, 13}, {14, 2}, {14, 13}, {14, 17}, {14, 18}, {14, 23}, {14, 24}, {16, 2}, {19, 3}, {21, 2}, {22, 2}, {22, 5}, {23, 2}, {24, 2}, {27, 17}},
+	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {10, 13}, {14, 13}, {14, 23}, {14, 24}, {15, 12}, {17, 13}, {18, 14}, {20, 14}, {20, 17}, {20, 18}, {20, 23}, {20, 24}, {21, 13}, {22, 14}, {23, 13}, {26, 13}, {29, 13}, {32, 13}, {32, 23}, {32, 24}, {33, 13}, {33, 17}, {33, 18}, {33, 23}, {33, 24}, {34, 13}, {34, 17}, {34, 18}, {34, 23}, {34, 24}, {35, 7}, {35, 14}, {35, 17}, {35, 18}, {35, 23}, {35, 24}, {40, 12}, {41, 12}},
+	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {9, 13}, {9, 23}, {9, 24}, {13, 13}, {15, 13}, {18, 13}, {18, 23}, {18, 24}, {19, 13}, {19, 17}, {19, 18}, {19, 23}, {19, 24}, {21, 12}, {22, 3}, {25, 13}, {27, 2}, {28, 13}, {28, 23}, {28, 24}, {30, 13}, {33, 13}, {36, 2}, {36, 13}, {36, 17}, {36, 18}, {36, 23}, {36, 24}, {37, 13}, {37, 17}, {37, 18}, {37, 23}, {37, 24}},
+	{{0, 23}, {0, 24}, {5, 13}, {8, 2}, {8, 13}, {8, 17}, {8, 18}, {8, 23}, {8, 24}, {9, 13}, {12, 2}, {12, 13}, {12, 17}, {12, 18}, {12, 23}, {12, 24}, {14, 2}, {16, 2}, {16, 5}, {17, 2}, {18, 2}, {21, 17}},
 	{{0, 23}, {0, 24}, {1, 13}, {4, 13}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {7, 13}, {10, 2}, {10, 13}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {12, 2}, {13, 3}, {15, 13}, {18, 13}, {18, 23}, {18, 24}, {20, 13}, {24, 13}, {24, 17}, {24, 18}, {24, 23}, {24, 24}, {27, 13}, {29, 13}, {30, 14}, {33, 8}, {33, 14}, {33, 17}, {33, 18}, {33, 23}, {33, 24}, {34, 13}, {34, 23}, {34, 24}, {35, 12}, {38, 13}, {39, 14}, {40, 13}, {43, 2}, {43, 13}, {43, 17}, {43, 18}, {43, 23}, {43, 24}, {45, 2}, {47, 3}, {49, 2}, {50, 2}, {50, 5}, {52, 8}, {52, 14}, {52, 17}, {52, 18}, {52, 23}, {52, 24}, {53, 12}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {5, 17}, {8, 13}, {11, 2}, {11, 13}, {11, 17}, {11, 18}, {11, 23}, {11, 24}, {13, 2}, {15, 3}, {16, 2}, {16, 5}, {17, 17}, {20, 13}, {21, 14}, {23, 14}, {23, 17}, {23, 18}, {23, 23}, {23, 24}, {25, 13}, {28, 13}, {28, 23}, {28, 24}, {29, 13}, {32, 13}, {32, 23}, {32, 24}, {34, 12}, {35, 12}},
-	{{0, 23}, {0, 24}, {3, 13}, {5, 13}, {8, 13}, {11, 13}, {14, 13}, {14, 23}, {14, 24}, {15, 13}, {15, 17}, {15, 18}, {15, 23}, {15, 24}, {16, 13}, {16, 17}, {16, 18}, {16, 23}, {16, 24}, {17, 7}, {17, 13}, {17, 23}, {17, 24}, {19, 13}, {20, 14}, {23, 2}, {23, 5}, {25, 2}, {26, 14}, {26, 17}, {26, 18}, {26, 23}, {26, 24}, {27, 13}, {30, 13}, {30, 23}, {30, 24}, {31, 17}, {33, 13}, {36, 2}, {36, 13}, {36, 17}, {36, 18}, {36, 23}, {36, 24}, {37, 2}, {39, 13}, {41, 13}, {44, 13}, {47, 13}, {50, 13}, {50, 23}, {50, 24}, {51, 13}, {51, 17}, {51, 18}, {51, 23}, {51, 24}, {52, 13}, {52, 17}, {52, 18}, {52, 23}, {52, 24}, {53, 7}, {53, 13}, {53, 23}, {53, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 13}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {7, 13}, {10, 13}, {12, 2}, {13, 2}, {13, 13}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {15, 3}, {16, 2}, {17, 13}, {17, 23}, {17, 24}, {18, 10}, {22, 13}, {24, 13}, {27, 13}, {27, 23}, {27, 24}, {28, 13}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {30, 12}, {31, 3}, {33, 13}, {37, 2}, {37, 5}, {39, 2}, {40, 2}, {40, 13}, {40, 17}, {40, 18}, {40, 23}, {40, 24}, {42, 2}, {43, 3}, {46, 23}, {46, 24}, {48, 17}},
+	{{0, 23}, {0, 24}, {3, 13}, {5, 13}, {8, 13}, {11, 13}, {14, 13}, {14, 23}, {14, 24}, {15, 13}, {15, 17}, {15, 18}, {15, 23}, {15, 24}, {16, 13}, {16, 17}, {16, 18}, {16, 23}, {16, 24}, {17, 7}, {17, 13}, {17, 23}, {17, 24}, {19, 13}, {20, 14}, {22, 14}, {22, 17}, {22, 18}, {22, 23}, {22, 24}, {23, 13}, {26, 13}, {26, 23}, {26, 24}, {27, 17}, {29, 13}, {32, 2}, {32, 13}, {32, 17}, {32, 18}, {32, 23}, {32, 24}, {33, 2}, {35, 13}, {37, 13}, {40, 13}, {43, 13}, {46, 13}, {46, 23}, {46, 24}, {47, 13}, {47, 17}, {47, 18}, {47, 23}, {47, 24}, {48, 13}, {48, 17}, {48, 18}, {48, 23}, {48, 24}, {49, 7}, {49, 13}, {49, 23}, {49, 24}},
+	{{0, 23}, {0, 24}, {1, 13}, {5, 13}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {7, 13}, {10, 13}, {12, 2}, {13, 2}, {13, 13}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {15, 3}, {16, 2}, {17, 13}, {17, 23}, {17, 24}, {18, 10}, {22, 13}, {24, 13}, {27, 13}, {27, 23}, {27, 24}, {28, 13}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {30, 12}, {31, 3}, {33, 13}, {36, 2}, {36, 13}, {36, 17}, {36, 18}, {36, 23}, {36, 24}, {38, 2}, {39, 3}, {42, 23}, {42, 24}, {44, 17}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {5, 13}, {7, 13}, {10, 13}, {10, 23}, {10, 24}, {11, 13}, {11, 17}, {11, 18}, {11, 23}, {11, 24}, {13, 12}, {14, 3}, {17, 13}, {20, 13}, {22, 13}, {25, 13}, {25, 23}, {25, 24}, {26, 13}, {26, 17}, {26, 18}, {26, 23}, {26, 24}, {28, 12}, {29, 3}, {29, 12}, {31, 13}, {33, 13}, {36, 13}, {36, 23}, {36, 24}, {37, 13}, {37, 17}, {37, 18}, {37, 23}, {37, 24}, {39, 12}, {40, 3}, {41, 13}, {41, 17}, {41, 18}, {41, 23}, {41, 24}, {42, 12}, {44, 13}, {47, 13}, {47, 23}, {47, 24}, {48, 13}, {51, 13}, {51, 23}, {51, 24}, {53, 12}, {54, 12}},
 	{{0, 23}, {0, 24}, {4, 13}, {7, 2}, {8, 2}, {8, 13}, {8, 17}, {8, 18}, {8, 23}, {8, 24}, {10, 2}, {11, 2}, {11, 3}, {14, 17}},
-	{{0, 23}, {0, 24}, {3, 17}, {7, 2}, {7, 5}, {9, 2}, {10, 13}, {13, 2}, {13, 13}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {15, 2}, {18, 2}, {18, 5}, {20, 3}, {21, 2}, {21, 5}, {25, 13}, {26, 14}, {28, 14}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {29, 17}, {31, 13}, {34, 13}, {34, 23}, {34, 24}, {35, 13}, {38, 13}, {38, 23}, {38, 24}, {40, 12}, {41, 12}},
-	{{0, 23}, {0, 24}, {3, 2}, {3, 5}, {5, 2}, {13, 13}, {16, 13}, {16, 23}, {16, 24}, {17, 2}, {20, 2}, {22, 23}, {22, 24}, {23, 13}, {26, 13}, {26, 23}, {26, 24}},
+	{{0, 23}, {0, 24}, {3, 17}, {6, 13}, {9, 2}, {9, 13}, {9, 17}, {9, 18}, {9, 23}, {9, 24}, {11, 2}, {13, 2}, {13, 5}, {17, 13}, {18, 14}, {20, 14}, {20, 17}, {20, 18}, {20, 23}, {20, 24}, {21, 17}, {23, 13}, {26, 13}, {26, 23}, {26, 24}, {27, 13}, {30, 13}, {30, 23}, {30, 24}, {32, 12}, {33, 12}},
+	{{0, 23}, {0, 24}, {9, 13}, {12, 13}, {12, 23}, {12, 24}, {13, 2}, {16, 2}, {18, 23}, {18, 24}, {19, 13}, {22, 13}, {22, 23}, {22, 24}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {10, 3}, {10, 12}, {11, 12}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {4, 13}, {7, 13}, {9, 13}, {13, 16}, {13, 19}, {13, 20}, {13, 21}, {13, 22}, {14, 2}, {14, 13}, {14, 17}, {14, 18}, {14, 23}, {14, 24}, {16, 3}, {17, 2}, {18, 13}, {18, 23}, {18, 24}, {19, 10}, {22, 13}, {25, 13}, {25, 23}, {25, 24}, {27, 13}, {30, 2}, {30, 13}, {30, 17}, {30, 18}, {30, 23}, {30, 24}, {32, 2}, {33, 3}, {34, 2}, {36, 23}, {36, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {4, 13}, {4, 23}, {4, 24}, {6, 13}, {11, 2}, {12, 16}, {12, 19}, {12, 20}, {12, 21}, {12, 22}, {14, 13}, {16, 13}, {19, 13}, {22, 13}, {25, 12}, {26, 13}, {26, 23}, {26, 24}, {27, 13}, {27, 17}, {27, 18}, {27, 23}, {27, 24}, {28, 13}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {29, 7}, {29, 13}, {29, 23}, {29, 24}, {31, 13}, {33, 13}, {36, 13}, {39, 13}, {42, 13}, {42, 23}, {42, 24}, {43, 13}, {43, 17}, {43, 18}, {43, 23}, {43, 24}, {44, 13}, {44, 17}, {44, 18}, {44, 23}, {44, 24}, {45, 7}, {45, 13}, {45, 23}, {45, 24}},
-	{{0, 23}, {0, 24}, {4, 2}, {4, 5}, {6, 2}, {8, 13}, {10, 13}, {13, 13}, {13, 23}, {13, 24}, {14, 13}, {14, 17}, {14, 18}, {14, 23}, {14, 24}, {16, 12}, {17, 3}, {17, 12}, {18, 6}, {20, 13}, {23, 13}, {23, 23}, {23, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {6, 16}, {6, 19}, {6, 20}, {6, 21}, {6, 22}, {9, 13}, {12, 13}, {12, 23}, {12, 24}, {13, 2}, {21, 2}, {21, 5}, {23, 2}, {24, 13}, {27, 2}, {27, 13}, {27, 17}, {27, 18}, {27, 23}, {27, 24}, {29, 2}, {30, 3}, {31, 2}, {35, 13}, {37, 13}, {40, 13}, {40, 23}, {40, 24}, {41, 13}, {41, 17}, {41, 18}, {41, 23}, {41, 24}, {43, 12}, {44, 3}, {44, 12}, {45, 12}, {48, 17}},
+	{{0, 23}, {0, 24}, {1, 13}, {4, 13}, {4, 23}, {4, 24}, {6, 13}, {10, 16}, {10, 19}, {10, 20}, {10, 21}, {10, 22}, {12, 13}, {14, 13}, {17, 13}, {20, 13}, {23, 12}, {24, 13}, {24, 23}, {24, 24}, {25, 13}, {25, 17}, {25, 18}, {25, 23}, {25, 24}, {26, 13}, {26, 17}, {26, 18}, {26, 23}, {26, 24}, {27, 7}, {27, 13}, {27, 23}, {27, 24}, {29, 13}, {31, 13}, {34, 13}, {37, 13}, {40, 13}, {40, 23}, {40, 24}, {41, 13}, {41, 17}, {41, 18}, {41, 23}, {41, 24}, {42, 13}, {42, 17}, {42, 18}, {42, 23}, {42, 24}, {43, 7}, {43, 13}, {43, 23}, {43, 24}},
+	{{0, 23}, {0, 24}, {4, 13}, {6, 13}, {9, 13}, {9, 23}, {9, 24}, {10, 13}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {12, 12}, {13, 3}, {13, 12}, {14, 6}, {16, 13}, {19, 13}, {19, 23}, {19, 24}},
+	{{0, 23}, {0, 24}, {1, 13}, {6, 16}, {6, 19}, {6, 20}, {6, 21}, {6, 22}, {9, 13}, {12, 13}, {12, 23}, {12, 24}, {13, 2}, {20, 13}, {23, 2}, {23, 13}, {23, 17}, {23, 18}, {23, 23}, {23, 24}, {25, 2}, {26, 3}, {27, 2}, {31, 13}, {33, 13}, {36, 13}, {36, 23}, {36, 24}, {37, 13}, {37, 17}, {37, 18}, {37, 23}, {37, 24}, {39, 12}, {40, 3}, {40, 12}, {41, 12}, {44, 17}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {7, 13}, {10, 13}, {12, 13}, {13, 14}, {15, 14}, {15, 17}, {15, 18}, {15, 23}, {15, 24}, {16, 2}, {16, 13}, {16, 17}, {16, 18}, {16, 23}, {16, 24}, {18, 3}, {19, 2}, {20, 13}, {20, 23}, {20, 24}, {21, 10}, {25, 13}, {28, 16}, {28, 19}, {28, 20}, {28, 21}, {28, 22}, {31, 13}, {33, 13}, {37, 13}, {37, 17}, {37, 18}, {37, 23}, {37, 24}, {38, 13}, {38, 23}, {38, 24}, {40, 23}, {40, 24}, {44, 13}, {47, 2}, {47, 13}, {47, 17}, {47, 18}, {47, 23}, {47, 24}, {49, 2}, {50, 2}, {50, 3}, {51, 2}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {7, 13}, {9, 13}, {12, 16}, {12, 19}, {12, 20}, {12, 21}, {12, 22}, {13, 16}, {13, 19}, {13, 20}, {13, 21}, {13, 22}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {8, 13}, {9, 14}, {11, 14}, {11, 17}, {11, 18}, {11, 23}, {11, 24}, {14, 13}, {17, 13}, {17, 23}, {17, 24}, {18, 3}, {20, 13}, {23, 13}, {23, 23}, {23, 24}, {24, 13}, {27, 13}, {27, 23}, {27, 24}, {29, 3}, {29, 12}, {30, 12}},
-	{{0, 23}, {0, 24}, {3, 17}, {6, 2}, {7, 13}, {8, 14}, {11, 2}, {11, 5}, {13, 2}, {15, 8}, {15, 14}, {15, 17}, {15, 18}, {15, 23}, {15, 24}, {16, 17}, {22, 2}, {22, 5}, {24, 2}, {25, 2}, {31, 2}, {34, 17}},
+	{{0, 23}, {0, 24}, {3, 17}, {6, 13}, {7, 14}, {10, 8}, {10, 14}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {11, 17}, {15, 2}, {20, 2}, {23, 17}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {7, 14}, {8, 13}, {11, 13}, {14, 13}, {17, 13}, {17, 23}, {17, 24}, {18, 13}, {18, 17}, {18, 18}, {18, 23}, {18, 24}, {19, 13}, {19, 17}, {19, 18}, {19, 23}, {19, 24}, {20, 7}, {20, 14}, {20, 17}, {20, 18}, {20, 23}, {20, 24}, {23, 13}, {25, 13}, {26, 14}, {28, 14}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {29, 13}, {29, 23}, {29, 24}, {30, 2}, {34, 3}, {34, 12}, {35, 12}},
-	{{0, 23}, {0, 24}, {2, 13}, {6, 2}, {6, 5}, {7, 2}, {8, 2}, {8, 13}, {8, 17}, {8, 18}, {8, 23}, {8, 24}, {10, 2}, {11, 2}, {11, 3}, {13, 13}, {16, 13}, {16, 23}, {16, 24}, {18, 13}, {19, 14}, {20, 13}, {22, 13}, {26, 2}, {26, 5}, {28, 2}, {29, 13}, {29, 23}, {29, 24}, {30, 13}, {30, 17}, {30, 18}, {30, 23}, {30, 24}, {31, 8}, {31, 14}, {31, 17}, {31, 18}, {31, 23}, {31, 24}, {37, 13}, {40, 2}, {40, 13}, {40, 17}, {40, 18}, {40, 23}, {40, 24}, {42, 2}, {43, 2}, {43, 3}, {46, 13}, {49, 13}, {49, 23}, {49, 24}},
+	{{0, 23}, {0, 24}, {2, 13}, {5, 2}, {5, 13}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {7, 2}, {8, 2}, {8, 3}, {10, 13}, {13, 13}, {13, 23}, {13, 24}, {15, 13}, {16, 14}, {17, 13}, {19, 13}, {22, 13}, {22, 23}, {22, 24}, {23, 13}, {23, 17}, {23, 18}, {23, 23}, {23, 24}, {24, 8}, {24, 14}, {24, 17}, {24, 18}, {24, 23}, {24, 24}, {30, 13}, {33, 2}, {33, 13}, {33, 17}, {33, 18}, {33, 23}, {33, 24}, {35, 2}, {36, 2}, {36, 3}, {39, 13}, {42, 13}, {42, 23}, {42, 24}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {9, 16}, {9, 19}, {9, 20}, {9, 21}, {9, 22}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 7}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {7, 14}, {8, 13}, {11, 13}, {11, 23}, {11, 24}, {13, 3}, {13, 12}, {15, 12}, {16, 8}, {16, 14}, {16, 17}, {16, 18}, {16, 23}, {16, 24}, {18, 13}, {20, 13}, {24, 13}, {24, 17}, {24, 18}, {24, 23}, {24, 24}, {25, 2}, {25, 13}, {25, 17}, {25, 18}, {25, 23}, {25, 24}, {27, 2}, {28, 13}, {31, 13}, {31, 23}, {31, 24}, {33, 3}, {34, 2}, {34, 5}},
-	{{0, 23}, {0, 24}, {1, 12}, {4, 13}, {7, 2}, {8, 13}, {8, 23}, {8, 24}, {9, 12}, {13, 17}},
+	{{0, 23}, {0, 24}, {1, 12}, {4, 13}, {7, 13}, {7, 23}, {7, 24}, {8, 12}, {12, 17}},
 	{{0, 23}, {0, 24}, {1, 12}, {2, 13}, {3, 14}, {5, 8}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {6, 12}, {10, 13}, {13, 13}, {13, 23}, {13, 24}, {17, 13}, {18, 14}, {20, 14}, {20, 17}, {20, 18}, {20, 23}, {20, 24}, {21, 13}, {23, 13}, {26, 13}, {29, 13}, {32, 13}, {32, 23}, {32, 24}, {33, 13}, {33, 17}, {33, 18}, {33, 23}, {33, 24}, {34, 13}, {34, 17}, {34, 18}, {34, 23}, {34, 24}, {35, 7}, {35, 13}, {35, 23}, {35, 24}, {36, 3}, {40, 3}, {40, 12}, {41, 12}},
 	{{0, 23}, {0, 24}, {1, 12}, {2, 13}, {3, 14}, {5, 8}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {6, 12}, {9, 13}, {11, 13}, {14, 13}, {14, 23}, {14, 24}, {15, 13}, {15, 17}, {15, 18}, {15, 23}, {15, 24}, {17, 12}, {18, 3}, {20, 13}, {21, 14}, {23, 14}, {23, 17}, {23, 18}, {23, 23}, {23, 24}, {26, 13}, {28, 13}, {29, 14}, {31, 14}, {31, 17}, {31, 18}, {31, 23}, {31, 24}, {32, 13}, {37, 16}, {37, 19}, {37, 20}, {37, 21}, {37, 22}, {39, 16}, {39, 19}, {39, 20}, {39, 21}, {39, 22}},
 	{{0, 23}, {0, 24}, {1, 12}, {6, 13}, {10, 16}, {10, 19}, {10, 20}, {10, 21}, {10, 22}, {11, 13}, {15, 16}, {15, 19}, {15, 20}, {15, 21}, {15, 22}, {17, 12}, {20, 13}, {22, 13}, {25, 13}, {28, 13}, {31, 13}, {31, 23}, {31, 24}, {32, 13}, {32, 17}, {32, 18}, {32, 23}, {32, 24}, {33, 13}, {33, 17}, {33, 18}, {33, 23}, {33, 24}, {34, 7}, {34, 13}, {34, 23}, {34, 24}},
-	{{0, 23}, {0, 24}, {1, 12}, {5, 2}, {5, 5}, {7, 2}, {10, 13}, {11, 14}, {12, 13}, {15, 13}, {18, 13}, {20, 13}, {23, 13}, {23, 23}, {23, 24}, {24, 13}, {24, 23}, {24, 24}, {25, 13}, {25, 17}, {25, 18}, {25, 23}, {25, 24}, {26, 13}, {26, 17}, {26, 18}, {26, 23}, {26, 24}, {27, 7}, {27, 14}, {27, 17}, {27, 18}, {27, 23}, {27, 24}},
-	{{0, 23}, {0, 24}, {3, 13}, {8, 2}, {8, 5}, {9, 2}, {10, 16}, {10, 19}, {10, 20}, {10, 21}, {10, 22}, {16, 3}, {16, 12}, {17, 12}},
+	{{0, 23}, {0, 24}, {1, 12}, {6, 13}, {7, 14}, {8, 13}, {11, 13}, {14, 13}, {16, 13}, {19, 13}, {19, 23}, {19, 24}, {20, 13}, {20, 23}, {20, 24}, {21, 13}, {21, 17}, {21, 18}, {21, 23}, {21, 24}, {22, 13}, {22, 17}, {22, 18}, {22, 23}, {22, 24}, {23, 7}, {23, 14}, {23, 17}, {23, 18}, {23, 23}, {23, 24}},
+	{{0, 23}, {0, 24}, {3, 13}, {7, 16}, {7, 19}, {7, 20}, {7, 21}, {7, 22}, {13, 3}, {13, 12}, {14, 12}},
 	{{0, 23}, {0, 24}, {1, 12}, {3, 13}, {5, 13}, {8, 13}, {8, 17}, {8, 18}, {8, 23}, {8, 24}, {9, 16}, {9, 19}, {9, 20}, {9, 21}, {9, 22}},
-	{{0, 23}, {0, 24}, {6, 2}, {6, 5}, {8, 2}, {9, 2}, {12, 2}, {15, 13}, {18, 13}, {18, 17}, {18, 18}, {18, 23}, {18, 24}, {19, 17}},
-	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {12, 13}, {15, 13}, {17, 13}, {21, 2}, {21, 5}, {23, 2}, {24, 13}, {24, 23}, {24, 24}, {25, 13}, {25, 17}, {25, 18}, {25, 23}, {25, 24}, {27, 12}, {28, 3}, {28, 12}, {29, 16}, {29, 19}, {29, 20}, {29, 21}, {29, 22}, {33, 2}, {35, 23}, {35, 24}, {36, 13}, {39, 13}, {39, 23}, {39, 24}, {40, 13}, {43, 13}, {43, 23}, {43, 24}, {45, 12}, {46, 12}},
+	{{0, 23}, {0, 24}, {5, 2}, {8, 2}, {11, 13}, {14, 13}, {14, 17}, {14, 18}, {14, 23}, {14, 24}, {15, 17}},
+	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {12, 13}, {15, 13}, {17, 13}, {20, 13}, {20, 23}, {20, 24}, {21, 13}, {21, 17}, {21, 18}, {21, 23}, {21, 24}, {23, 12}, {24, 3}, {24, 12}, {25, 16}, {25, 19}, {25, 20}, {25, 21}, {25, 22}, {29, 2}, {31, 23}, {31, 24}, {32, 13}, {35, 13}, {35, 23}, {35, 24}, {36, 13}, {39, 13}, {39, 23}, {39, 24}, {41, 12}, {42, 12}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {10, 16}, {10, 19}, {10, 20}, {10, 21}, {10, 22}, {12, 13}, {16, 13}, {16, 17}, {16, 18}, {16, 23}, {16, 24}, {19, 12}, {22, 13}, {24, 13}, {27, 2}, {27, 13}, {27, 17}, {27, 18}, {27, 23}, {27, 24}, {28, 2}, {28, 13}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {29, 2}, {33, 12}, {34, 12}},
-	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {4, 3}, {5, 2}, {7, 13}, {9, 13}, {12, 13}, {12, 23}, {12, 24}, {13, 13}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {15, 3}, {15, 12}, {17, 12}, {20, 3}, {21, 6}, {23, 13}, {26, 17}, {28, 13}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {30, 13}, {33, 13}, {36, 2}, {36, 13}, {36, 17}, {36, 18}, {36, 23}, {36, 24}, {38, 2}, {39, 2}, {39, 3}, {41, 13}, {43, 13}, {46, 13}, {46, 23}, {46, 24}, {47, 13}, {47, 17}, {47, 18}, {47, 23}, {47, 24}, {49, 12}, {50, 3}, {51, 16}, {51, 19}, {51, 20}, {51, 21}, {51, 22}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {8, 2}, {8, 5}, {10, 2}, {12, 13}, {15, 13}, {18, 2}, {18, 13}, {18, 17}, {18, 18}, {18, 23}, {18, 24}, {19, 16}, {19, 19}, {19, 20}, {19, 21}, {19, 22}, {21, 13}, {23, 13}, {24, 14}, {26, 14}, {26, 17}, {26, 18}, {26, 23}, {26, 24}, {27, 13}, {27, 23}, {27, 24}, {31, 17}},
+	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {4, 3}, {5, 2}, {7, 13}, {9, 13}, {12, 13}, {12, 23}, {12, 24}, {13, 13}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {15, 3}, {15, 12}, {17, 12}, {19, 6}, {21, 13}, {24, 17}, {26, 13}, {26, 17}, {26, 18}, {26, 23}, {26, 24}, {28, 13}, {31, 13}, {34, 2}, {34, 13}, {34, 17}, {34, 18}, {34, 23}, {34, 24}, {36, 2}, {37, 2}, {37, 3}, {39, 13}, {41, 13}, {44, 13}, {44, 23}, {44, 24}, {45, 13}, {45, 17}, {45, 18}, {45, 23}, {45, 24}, {47, 12}, {48, 3}, {49, 16}, {49, 19}, {49, 20}, {49, 21}, {49, 22}},
+	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {8, 13}, {11, 13}, {14, 2}, {14, 13}, {14, 17}, {14, 18}, {14, 23}, {14, 24}, {15, 16}, {15, 19}, {15, 20}, {15, 21}, {15, 22}, {17, 13}, {19, 13}, {20, 14}, {22, 14}, {22, 17}, {22, 18}, {22, 23}, {22, 24}, {23, 13}, {23, 23}, {23, 24}, {27, 17}},
 	{{0, 23}, {0, 24}, {1, 12}, {6, 12}, {8, 13}, {10, 13}, {13, 13}, {16, 13}, {19, 13}, {19, 23}, {19, 24}, {20, 13}, {20, 17}, {20, 18}, {20, 23}, {20, 24}, {21, 13}, {21, 17}, {21, 18}, {21, 23}, {21, 24}, {22, 7}, {22, 13}, {22, 23}, {22, 24}},
-	{{0, 23}, {0, 24}, {1, 12}, {2, 13}, {3, 14}, {5, 8}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {6, 12}, {10, 13}, {13, 2}, {14, 16}, {14, 19}, {14, 20}, {14, 21}, {14, 22}, {15, 12}, {18, 13}, {19, 14}, {20, 13}, {23, 13}, {23, 23}, {23, 24}, {25, 3}, {25, 12}, {26, 8}, {26, 14}, {26, 17}, {26, 18}, {26, 23}, {26, 24}, {27, 13}, {29, 13}, {32, 13}, {35, 2}, {35, 13}, {35, 17}, {35, 18}, {35, 23}, {35, 24}, {37, 2}, {38, 3}, {39, 13}, {39, 23}, {39, 24}, {40, 13}, {40, 17}, {40, 18}, {40, 23}, {40, 24}, {42, 12}, {43, 3}, {43, 12}, {44, 12}, {48, 3}, {48, 12}, {49, 12}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 16}, {5, 19}, {5, 20}, {5, 21}, {5, 22}, {8, 13}, {10, 13}, {13, 13}, {13, 23}, {13, 24}, {14, 13}, {14, 23}, {14, 24}, {20, 2}, {20, 5}, {22, 2}, {24, 12}, {26, 13}, {28, 13}, {32, 2}, {32, 5}, {33, 2}, {34, 13}, {34, 23}, {34, 24}, {35, 13}, {35, 23}, {35, 24}},
+	{{0, 23}, {0, 24}, {1, 12}, {2, 13}, {3, 14}, {5, 8}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {6, 12}, {10, 13}, {13, 16}, {13, 19}, {13, 20}, {13, 21}, {13, 22}, {14, 12}, {17, 13}, {18, 14}, {19, 13}, {22, 13}, {22, 23}, {22, 24}, {24, 3}, {24, 12}, {25, 8}, {25, 14}, {25, 17}, {25, 18}, {25, 23}, {25, 24}, {26, 13}, {28, 13}, {31, 13}, {34, 2}, {34, 13}, {34, 17}, {34, 18}, {34, 23}, {34, 24}, {36, 2}, {37, 3}, {38, 13}, {38, 23}, {38, 24}, {39, 13}, {39, 17}, {39, 18}, {39, 23}, {39, 24}, {41, 12}, {42, 3}, {42, 12}, {43, 12}, {47, 3}, {47, 12}, {48, 12}},
+	{{0, 23}, {0, 24}, {1, 13}, {5, 16}, {5, 19}, {5, 20}, {5, 21}, {5, 22}, {8, 13}, {10, 13}, {13, 13}, {13, 23}, {13, 24}, {14, 13}, {14, 23}, {14, 24}, {17, 12}, {19, 13}, {21, 13}, {24, 13}, {24, 23}, {24, 24}, {25, 13}, {25, 23}, {25, 24}},
 	{{0, 23}, {0, 24}, {3, 13}, {4, 14}, {5, 13}, {6, 14}, {7, 13}, {9, 13}, {12, 13}, {12, 23}, {12, 24}, {13, 13}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {15, 12}, {16, 8}, {16, 14}, {16, 17}, {16, 18}, {16, 23}, {16, 24}, {17, 14}, {17, 17}, {17, 18}, {17, 23}, {17, 24}, {19, 13}, {22, 13}, {22, 23}, {22, 24}, {24, 13}, {27, 13}, {27, 23}, {27, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {9, 17}, {13, 2}, {13, 5}, {15, 13}, {15, 17}, {15, 18}, {15, 23}, {15, 24}},
+	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {9, 17}, {12, 13}, {12, 17}, {12, 18}, {12, 23}, {12, 24}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {4, 2}, {7, 13}, {8, 14}, {9, 13}, {12, 7}, {12, 13}, {12, 23}, {12, 24}, {13, 14}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {14, 2}, {17, 13}, {20, 7}, {20, 13}, {20, 23}, {20, 24}, {21, 2}, {22, 2}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {6, 13}, {9, 13}, {9, 23}, {9, 24}, {10, 13}, {13, 13}, {13, 23}, {13, 24}, {15, 12}, {16, 12}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {7, 13}, {10, 13}, {10, 23}, {10, 24}, {11, 17}, {13, 13}, {17, 17}, {18, 13}, {18, 23}, {18, 24}, {20, 13}, {23, 16}, {23, 19}, {23, 20}, {23, 21}, {23, 22}, {25, 13}, {28, 13}, {28, 23}, {28, 24}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {4, 3}, {5, 2}},
 	{{0, 23}, {0, 24}, {2, 13}, {5, 13}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {7, 13}, {10, 13}, {12, 13}, {15, 13}, {15, 23}, {15, 24}, {16, 13}, {16, 17}, {16, 18}, {16, 23}, {16, 24}, {18, 12}, {19, 3}, {20, 16}, {20, 19}, {20, 20}, {20, 21}, {20, 22}, {27, 3}, {27, 12}, {28, 12}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {7, 13}, {10, 13}, {10, 23}, {10, 24}, {11, 13}, {16, 16}, {16, 19}, {16, 20}, {16, 21}, {16, 22}, {20, 13}, {23, 13}, {23, 23}, {23, 24}, {25, 13}, {27, 13}, {30, 13}, {33, 13}, {36, 13}, {36, 23}, {36, 24}, {37, 13}, {37, 17}, {37, 18}, {37, 23}, {37, 24}, {38, 13}, {38, 17}, {38, 18}, {38, 23}, {38, 24}, {39, 7}, {39, 13}, {39, 23}, {39, 24}},
-	{{0, 23}, {0, 24}, {4, 13}, {6, 13}, {9, 13}, {9, 23}, {9, 24}, {10, 13}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {12, 12}, {13, 3}, {15, 13}, {18, 13}, {22, 2}, {22, 5}, {24, 2}, {25, 2}, {25, 13}, {25, 17}, {25, 18}, {25, 23}, {25, 24}, {27, 3}, {28, 2}, {29, 13}, {29, 23}, {29, 24}, {30, 10}, {34, 13}, {37, 13}, {37, 23}, {37, 24}, {39, 23}, {39, 24}, {42, 13}, {45, 13}, {45, 23}, {45, 24}, {46, 2}, {51, 3}, {51, 12}, {52, 12}},
+	{{0, 23}, {0, 24}, {4, 13}, {6, 13}, {9, 13}, {9, 23}, {9, 24}, {10, 13}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {12, 12}, {13, 3}, {15, 13}, {18, 13}, {21, 2}, {21, 13}, {21, 17}, {21, 18}, {21, 23}, {21, 24}, {23, 3}, {24, 2}, {25, 13}, {25, 23}, {25, 24}, {26, 10}, {30, 13}, {33, 13}, {33, 23}, {33, 24}, {35, 23}, {35, 24}, {38, 13}, {41, 13}, {41, 23}, {41, 24}, {42, 2}, {47, 3}, {47, 12}, {48, 12}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {4, 13}, {7, 13}, {7, 23}, {7, 24}, {9, 13}, {12, 16}, {12, 19}, {12, 20}, {12, 21}, {12, 22}, {14, 13}, {15, 14}, {16, 13}, {17, 14}, {20, 14}, {20, 17}, {20, 18}, {20, 23}, {20, 24}, {21, 14}, {21, 17}, {21, 18}, {21, 23}, {21, 24}, {25, 13}, {26, 14}, {27, 13}, {30, 13}, {33, 13}, {36, 13}, {36, 23}, {36, 24}, {37, 13}, {37, 17}, {37, 18}, {37, 23}, {37, 24}, {38, 13}, {38, 17}, {38, 18}, {38, 23}, {38, 24}, {39, 7}, {39, 14}, {39, 17}, {39, 18}, {39, 23}, {39, 24}, {40, 17}, {44, 2}, {46, 3}, {47, 2}, {47, 5}},
 	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}},
-	{{0, 23}, {0, 24}, {2, 17}, {4, 13}, {8, 16}, {8, 19}, {8, 20}, {8, 21}, {8, 22}, {9, 2}, {10, 17}, {12, 13}, {14, 13}, {17, 13}, {17, 23}, {17, 24}, {18, 13}, {18, 17}, {18, 18}, {18, 23}, {18, 24}, {20, 3}, {20, 12}, {22, 12}, {25, 2}, {25, 5}, {27, 2}, {28, 13}, {31, 2}, {31, 13}, {31, 17}, {31, 18}, {31, 23}, {31, 24}, {33, 2}, {34, 2}, {34, 3}, {36, 3}, {37, 6}, {41, 12}, {42, 12}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {10, 13}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {12, 13}, {14, 13}, {15, 14}, {17, 14}, {17, 17}, {17, 18}, {17, 23}, {17, 24}, {18, 13}, {18, 23}, {18, 24}, {20, 13}, {22, 13}, {25, 13}, {25, 23}, {25, 24}, {27, 16}, {27, 19}, {27, 20}, {27, 21}, {27, 22}, {30, 12}, {34, 2}, {34, 5}, {36, 2}, {37, 2}, {38, 17}, {42, 13}, {46, 2}, {46, 5}, {47, 16}, {47, 19}, {47, 20}, {47, 21}, {47, 22}, {48, 17}, {50, 13}, {55, 2}, {55, 5}, {56, 2}, {57, 2}, {57, 13}, {57, 17}, {57, 18}, {57, 23}, {57, 24}, {59, 2}, {62, 2}, {62, 5}, {64, 2}, {65, 2}, {67, 3}, {68, 2}, {68, 5}},
+	{{0, 23}, {0, 24}, {2, 17}, {4, 13}, {8, 16}, {8, 19}, {8, 20}, {8, 21}, {8, 22}, {9, 2}, {10, 17}, {12, 13}, {14, 13}, {17, 13}, {17, 23}, {17, 24}, {18, 13}, {18, 17}, {18, 18}, {18, 23}, {18, 24}, {20, 3}, {20, 12}, {22, 12}, {24, 13}, {27, 2}, {27, 13}, {27, 17}, {27, 18}, {27, 23}, {27, 24}, {29, 2}, {30, 2}, {30, 3}, {32, 3}, {33, 6}, {37, 12}, {38, 12}},
+	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 13}, {10, 13}, {10, 17}, {10, 18}, {10, 23}, {10, 24}, {12, 13}, {14, 13}, {15, 14}, {17, 14}, {17, 17}, {17, 18}, {17, 23}, {17, 24}, {18, 13}, {18, 23}, {18, 24}, {20, 13}, {22, 13}, {25, 13}, {25, 23}, {25, 24}, {27, 16}, {27, 19}, {27, 20}, {27, 21}, {27, 22}, {30, 12}, {32, 17}, {36, 13}, {39, 16}, {39, 19}, {39, 20}, {39, 21}, {39, 22}, {40, 17}, {42, 13}, {45, 2}, {45, 13}, {45, 17}, {45, 18}, {45, 23}, {45, 24}, {47, 2}, {49, 2}, {49, 5}},
 	{{0, 23}, {0, 24}, {1, 12}, {2, 13}, {3, 14}, {5, 8}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}, {6, 12}, {14, 13}, {16, 13}, {17, 14}, {19, 8}, {19, 14}, {19, 17}, {19, 18}, {19, 23}, {19, 24}, {20, 13}, {20, 23}, {20, 24}, {24, 2}, {26, 23}, {26, 24}, {27, 13}, {29, 13}, {32, 13}, {35, 13}, {38, 13}, {38, 23}, {38, 24}, {39, 13}, {39, 17}, {39, 18}, {39, 23}, {39, 24}, {40, 13}, {40, 17}, {40, 18}, {40, 23}, {40, 24}, {41, 7}, {41, 13}, {41, 23}, {41, 24}},
 	{{0, 23}, {0, 24}, {1, 12}, {4, 13}, {7, 13}, {7, 23}, {7, 24}, {13, 12}, {17, 17}, {22, 13}, {24, 13}, {29, 16}, {29, 19}, {29, 20}, {29, 21}, {29, 22}, {30, 2}, {30, 13}, {30, 17}, {30, 18}, {30, 23}, {30, 24}, {32, 2}, {33, 2}, {33, 3}, {34, 2}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {9, 13}, {12, 13}, {12, 23}, {12, 24}, {15, 2}, {17, 23}, {17, 24}, {18, 13}, {21, 13}, {21, 23}, {21, 24}, {22, 13}, {25, 13}, {25, 23}, {25, 24}, {27, 12}, {28, 12}},
-	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {5, 13}, {6, 14}, {7, 13}, {10, 13}, {10, 23}, {10, 24}, {12, 3}, {12, 12}, {13, 8}, {13, 14}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {14, 13}, {15, 14}, {16, 13}, {19, 13}, {19, 23}, {19, 24}, {21, 3}, {21, 12}, {22, 8}, {22, 14}, {22, 17}, {22, 18}, {22, 23}, {22, 24}, {25, 13}, {28, 2}, {28, 13}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {29, 13}, {31, 13}, {33, 13}, {37, 2}, {37, 5}, {38, 2}, {38, 13}, {38, 17}, {38, 18}, {38, 23}, {38, 24}, {40, 2}, {42, 3}, {43, 2}, {43, 5}, {44, 13}, {44, 23}, {44, 24}, {45, 13}, {45, 17}, {45, 18}, {45, 23}, {45, 24}, {47, 12}, {48, 3}, {50, 13}, {51, 14}, {52, 13}, {54, 13}, {55, 14}, {57, 7}, {57, 14}, {57, 17}, {57, 18}, {57, 23}, {57, 24}, {58, 13}, {58, 23}, {58, 24}, {60, 3}, {60, 12}, {62, 12}, {63, 8}, {63, 14}, {63, 17}, {63, 18}, {63, 23}, {63, 24}},
+	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {5, 13}, {6, 14}, {7, 13}, {10, 13}, {10, 23}, {10, 24}, {12, 3}, {12, 12}, {13, 8}, {13, 14}, {13, 17}, {13, 18}, {13, 23}, {13, 24}, {14, 13}, {15, 14}, {16, 13}, {19, 13}, {19, 23}, {19, 24}, {21, 3}, {21, 12}, {22, 8}, {22, 14}, {22, 17}, {22, 18}, {22, 23}, {22, 24}, {25, 13}, {28, 2}, {28, 13}, {28, 17}, {28, 18}, {28, 23}, {28, 24}, {29, 13}, {31, 13}, {33, 13}, {36, 2}, {36, 13}, {36, 17}, {36, 18}, {36, 23}, {36, 24}, {38, 2}, {40, 3}, {41, 2}, {41, 5}, {42, 13}, {42, 23}, {42, 24}, {43, 13}, {43, 17}, {43, 18}, {43, 23}, {43, 24}, {45, 12}, {46, 3}, {48, 13}, {49, 14}, {50, 13}, {52, 13}, {53, 14}, {55, 7}, {55, 14}, {55, 17}, {55, 18}, {55, 23}, {55, 24}, {56, 13}, {56, 23}, {56, 24}, {58, 3}, {58, 12}, {60, 12}, {61, 8}, {61, 14}, {61, 17}, {61, 18}, {61, 23}, {61, 24}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {5, 13}, {7, 13}, {10, 13}, {10, 23}, {10, 24}, {11, 13}, {11, 17}, {11, 18}, {11, 23}, {11, 24}, {13, 12}, {14, 3}, {14, 12}, {17, 13}, {19, 13}, {21, 13}, {25, 16}, {25, 19}, {25, 20}, {25, 21}, {25, 22}, {26, 13}, {26, 23}, {26, 24}, {27, 13}, {27, 17}, {27, 18}, {27, 23}, {27, 24}, {29, 12}, {30, 3}, {30, 12}, {32, 13}, {35, 13}, {35, 23}, {35, 24}, {36, 13}, {39, 13}, {39, 23}, {39, 24}, {41, 3}, {41, 12}, {42, 12}},
 	{{0, 23}, {0, 24}, {2, 2}, {2, 3}, {6, 13}, {9, 13}, {9, 23}, {9, 24}},
 	{{0, 23}, {0, 24}, {2, 13}, {6, 13}, {6, 17}, {6, 18}, {6, 23}, {6, 24}, {8, 13}, {11, 13}, {14, 2}, {15, 2}, {15, 13}, {15, 17}, {15, 18}, {15, 23}, {15, 24}, {17, 3}, {18, 2}, {19, 13}, {19, 23}, {19, 24}, {20, 10}, {24, 13}, {26, 13}, {31, 16}, {31, 19}, {31, 20}, {31, 21}, {31, 22}, {32, 13}, {32, 23}, {32, 24}, {36, 23}, {36, 24}, {37, 13}, {41, 16}, {41, 19}, {41, 20}, {41, 21}, {41, 22}, {42, 2}},
@@ -5611,19 +5611,19 @@ func aotCountUnwind(i int, ts *aotrt.Thread, f *aotrt.Frame, pc int) aotrt.Value
 // aotmod.fib (gen/aotmod.py, line 4): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=2 C=0
 //	  2 Lt A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=6 C=0
 //	  4 Move A=1 B=0 C=0
 //	  5 Jump A=17 B=0 C=0
 //	  6 LoadGlobal A=1 B=0 C=0
 //	  7 LoadNull A=2 B=0 C=0
-//	  8 LoadConst A=3 B=1 C=0
+//	  8 LoadInt A=3 B=1 C=0
 //	  9 Subtract A=3 B=0 C=3
 //	 10 Call A=4 B=1 C=1
 //	 11 LoadGlobal A=1 B=0 C=0
 //	 12 LoadNull A=2 B=0 C=0
-//	 13 LoadConst A=3 B=0 C=0
+//	 13 LoadInt A=3 B=2 C=0
 //	 14 Subtract A=3 B=0 C=3
 //	 15 Call A=1 B=1 C=1
 //	 16 Add A=1 B=4 C=1
@@ -6290,7 +6290,7 @@ s1:
 //	  3 Move A=4 B=0 C=0
 //	  4 Move A=5 B=1 C=0
 //	  5 Call A=2 B=2 C=2
-//	  6 LoadConst A=3 B=0 C=0
+//	  6 LoadInt A=3 B=1 C=0
 //	  7 Add A=2 B=2 C=3
 //	  8 Return A=2 B=0 C=0
 
@@ -6416,7 +6416,7 @@ s7:
 //	  3 Move A=4 B=0 C=0
 //	  4 Move A=5 B=1 C=0
 //	  5 Call A=2 B=2 C=2
-//	  6 LoadConst A=3 B=0 C=0
+//	  6 LoadInt A=3 B=2 C=0
 //	  7 Multiply A=2 B=2 C=3
 //	  8 Return A=2 B=0 C=0
 
@@ -6537,17 +6537,17 @@ s7:
 // aotmod.rec (gen/aotmod.py, line 35): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=0 C=0
 //	  2 Le A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=6 C=0
-//	  4 LoadConst A=1 B=0 C=0
+//	  4 LoadInt A=1 B=0 C=0
 //	  5 Jump A=13 B=0 C=0
 //	  6 LoadGlobal A=1 B=0 C=0
 //	  7 LoadNull A=2 B=0 C=0
-//	  8 LoadConst A=3 B=1 C=0
+//	  8 LoadInt A=3 B=1 C=0
 //	  9 Subtract A=3 B=0 C=3
 //	 10 Call A=1 B=1 C=1
-//	 11 LoadConst A=2 B=1 C=0
+//	 11 LoadInt A=2 B=1 C=0
 //	 12 Add A=1 B=1 C=2
 //	 13 Return A=1 B=0 C=0
 
@@ -8616,28 +8616,25 @@ s4:
 // blt.range_sum (gen/blt.py, line 77): (a: int, b: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=2 B=4 C=0
 //	  3 LoadGlobal A=4 B=0 C=0
 //	  4 LoadNull A=5 B=0 C=0
 //	  5 Move A=6 B=0 C=0
 //	  6 Move A=7 B=1 C=0
-//	  7 LoadConst A=8 B=1 C=0
+//	  7 LoadInt A=8 B=7 C=0
 //	  8 Call A=4 B=4 C=3
 //	  9 GetIter A=4 B=4 C=0
-//	 10 ForIter A=5 B=4 C=22
+//	 10 ForIter A=5 B=4 C=19
 //	 11 Move A=3 B=5 C=0
-//	 12 InplaceAdd A=5 B=2 C=5
-//	 13 Move A=2 B=5 C=0
-//	 14 Move A=5 B=5 C=0
-//	 15 LoadConst A=7 B=2 C=0
-//	 16 LoadConst A=6 B=3 C=0
-//	 17 Power A=6 B=7 C=6
-//	 18 Gt A=5 B=5 C=6
-//	 19 JumpIfFalse A=5 B=21 C=0
-//	 20 Jump A=22 B=0 C=0
-//	 21 JumpBackward A=10 B=0 C=0
-//	 22 Return A=2 B=0 C=0
+//	 12 InplaceAdd A=6 B=2 C=5
+//	 13 Move A=2 B=6 C=0
+//	 14 LoadConst A=5 B=1 C=0
+//	 15 Gt A=5 B=6 C=5
+//	 16 JumpIfFalse A=5 B=18 C=0
+//	 17 Jump A=19 B=0 C=0
+//	 18 JumpBackward A=10 B=0 C=0
+//	 19 Return A=2 B=0 C=0
 
 func aotEntry_blt_Srange__sum(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -8705,7 +8702,7 @@ q8:
 	t4nx, t4sp, t4ln = t4lo, t4st, xi
 L10:
 	if t4ln <= 0 {
-		goto L22
+		goto L19
 	}
 	t5i = t4nx
 	t4nx += t4sp
@@ -8717,32 +8714,21 @@ L10:
 		aotCountKind(26, 2) // int64 overflow
 		goto s12
 	}
-	t5i = xi
-	l2_s = t5i
-	t7i = 10
-	t6i = 9
-	if t6i < 0 {
-		aotCountKind(26, 5) // negative int exponent
-		goto s17
-	}
-	xi, ok = aotrt.PowInt(t7i, t6i)
-	if !ok {
-		aotCountKind(26, 2) // int64 overflow
-		goto s17
-	}
 	t6i = xi
-	t5b = t5i > t6i
+	l2_s = t6i
+	t5i = 1000000000
+	t5b = t6i > t5i
 	if !(t5b) {
-		goto L21
+		goto L18
 	}
-	goto L22
-L21:
+	goto L19
+L18:
 	if aotrt.Breaker(ts) {
-		goto p21
+		goto p18
 	}
-r21:
+r18:
 	goto L10
-L22:
+L19:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetInt(f, 0, l0_a)
 		aotrt.SetInt(f, 1, l1_b)
@@ -8751,7 +8737,7 @@ L22:
 			aotrt.SetInt(f, 3, l3_i)
 		}
 	}
-	aotrt.Pop(ts, f, 22)
+	aotrt.Pop(ts, f, 19)
 	return aotrt.Int(l2_s)
 p0:
 	aotCountPending(26, 0)
@@ -8789,26 +8775,26 @@ p8:
 	goto q8
 w8:
 	return aotCountAfter(26, ts, f, 8, 9)
-p21:
-	aotCountPending(26, 21)
+p18:
+	aotCountPending(26, 18)
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetInt(f, 1, l1_b)
 	aotrt.SetInt(f, 2, l2_s)
 	aotrt.SetInt(f, 3, l3_i)
 	aotrt.SetRangeIter(f, 4, t4nx, t4sp, t4ln)
-	switch aotrt.DoPending(ts, f, 21, 4) {
+	switch aotrt.DoPending(ts, f, 18, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(26, ts, f, 21)
+		return aotCountUnwind(26, ts, f, 18)
 	case aotrt.PendingLocals:
 		aotCountKind(26, 23) // frame locals changed by pending work
-		goto w21
+		goto w18
 	case aotrt.PendingBreaker:
 		aotCountKind(26, 24) // eval breaker after pending work
-		goto w21
+		goto w18
 	}
-	goto r21
-w21:
-	return aotCountAfter(26, ts, f, 21, 10)
+	goto r18
+w18:
+	return aotCountAfter(26, ts, f, 18, 10)
 s3:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetInt(f, 1, l1_b)
@@ -8838,16 +8824,6 @@ s12:
 	aotrt.SetRangeIter(f, 4, t4nx, t4sp, t4ln)
 	aotrt.SetInt(f, 5, t5i)
 	return aotCountStop(26, ts, f, 12)
-s17:
-	aotrt.SetInt(f, 0, l0_a)
-	aotrt.SetInt(f, 1, l1_b)
-	aotrt.SetInt(f, 2, l2_s)
-	aotrt.SetInt(f, 3, l3_i)
-	aotrt.SetRangeIter(f, 4, t4nx, t4sp, t4ln)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(26, ts, f, 17)
 }
 
 // blt.clamp (gen/blt.py, line 86): (x: float, lo: float, hi: float) -> float
@@ -9089,13 +9065,13 @@ s9:
 //	 15 LoadGlobal A=2 B=3 C=0
 //	 16 LoadNull A=3 B=0 C=0
 //	 17 Move A=4 B=0 C=0
-//	 18 LoadConst A=5 B=1 C=0
+//	 18 LoadInt A=5 B=3 C=0
 //	 19 Call A=2 B=2 C=2
 //	 20 Add A=6 B=6 C=2
 //	 21 LoadGlobal A=2 B=4 C=0
 //	 22 LoadNull A=3 B=0 C=0
 //	 23 Negative A=4 B=0 C=0
-//	 24 LoadConst A=5 B=2 C=0
+//	 24 LoadInt A=5 B=5 C=0
 //	 25 Call A=2 B=2 C=2
 //	 26 Subtract A=2 B=6 C=2
 //	 27 Return A=2 B=0 C=0
@@ -9831,15 +9807,15 @@ s12:
 // calls.rec_fact (gen/calls.py, line 17): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=1 C=0
 //	  2 Le A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=6 C=0
-//	  4 LoadConst A=1 B=0 C=0
+//	  4 LoadInt A=1 B=1 C=0
 //	  5 Jump A=13 B=0 C=0
 //	  6 Move A=4 B=0 C=0
 //	  7 LoadGlobal A=1 B=0 C=0
 //	  8 LoadNull A=2 B=0 C=0
-//	  9 LoadConst A=3 B=0 C=0
+//	  9 LoadInt A=3 B=1 C=0
 //	 10 Subtract A=3 B=0 C=3
 //	 11 Call A=1 B=1 C=1
 //	 12 Multiply A=1 B=4 C=1
@@ -9980,14 +9956,14 @@ s12:
 // calls.rec_even (gen/calls.py, line 21): (n: int) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=0 C=0
 //	  2 Eq A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=6 C=0
 //	  4 LoadCommonConstant A=1 B=9 C=0
 //	  5 Jump A=11 B=0 C=0
 //	  6 LoadGlobal A=1 B=0 C=0
 //	  7 LoadNull A=2 B=0 C=0
-//	  8 LoadConst A=3 B=1 C=0
+//	  8 LoadInt A=3 B=1 C=0
 //	  9 Subtract A=3 B=0 C=3
 //	 10 Call A=1 B=1 C=1
 //	 11 Return A=1 B=0 C=0
@@ -10111,14 +10087,14 @@ s10:
 // calls.rec_odd (gen/calls.py, line 25): (n: int) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=0 C=0
 //	  2 Eq A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=6 C=0
 //	  4 LoadCommonConstant A=1 B=10 C=0
 //	  5 Jump A=11 B=0 C=0
 //	  6 LoadGlobal A=1 B=0 C=0
 //	  7 LoadNull A=2 B=0 C=0
-//	  8 LoadConst A=3 B=1 C=0
+//	  8 LoadInt A=3 B=1 C=0
 //	  9 Subtract A=3 B=0 C=3
 //	 10 Call A=1 B=1 C=1
 //	 11 Return A=1 B=0 C=0
@@ -10242,15 +10218,15 @@ s10:
 // calls.rec_sum (gen/calls.py, line 29): (n: int, x: float) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=0 C=0
 //	  2 Le A=2 B=0 C=2
 //	  3 JumpIfFalse A=2 B=5 C=0
 //	  4 Return A=1 B=0 C=0
 //	  5 LoadGlobal A=2 B=0 C=0
 //	  6 LoadNull A=3 B=0 C=0
-//	  7 LoadConst A=4 B=1 C=0
+//	  7 LoadInt A=4 B=1 C=0
 //	  8 Subtract A=4 B=0 C=4
-//	  9 LoadConst A=5 B=2 C=0
+//	  9 LoadConst A=5 B=1 C=0
 //	 10 Multiply A=5 B=1 C=5
 //	 11 Call A=2 B=2 C=2
 //	 12 Add A=2 B=2 C=1
@@ -10480,7 +10456,7 @@ s2:
 //	  4 Call A=4 B=1 C=1
 //	  5 LoadGlobal A=1 B=0 C=0
 //	  6 LoadNull A=2 B=0 C=0
-//	  7 LoadConst A=3 B=0 C=0
+//	  7 LoadInt A=3 B=1 C=0
 //	  8 Subtract A=3 B=0 C=3
 //	  9 Call A=1 B=1 C=1
 //	 10 Add A=1 B=4 C=1
@@ -10651,7 +10627,7 @@ s10:
 // calls.twice (gen/calls.py, line 43): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=2 C=0
 //	  2 Multiply A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -10866,7 +10842,7 @@ s7:
 // calls.nothing (gen/calls.py, line 51): (a: int) -> None
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=1 C=0
 //	  2 Add A=2 B=0 C=2
 //	  3 Move A=1 B=2 C=0
 //	  4 LoadNone A=2 B=0 C=0
@@ -10935,7 +10911,7 @@ s2:
 //	  4 Call A=1 B=1 C=1
 //	  5 LoadGlobal A=1 B=0 C=0
 //	  6 LoadNull A=2 B=0 C=0
-//	  7 LoadConst A=3 B=0 C=0
+//	  7 LoadInt A=3 B=1 C=0
 //	  8 Add A=3 B=0 C=3
 //	  9 Call A=1 B=1 C=1
 //	 10 Return A=0 B=0 C=0
@@ -11084,7 +11060,7 @@ s9:
 // calls.is_pos (gen/calls.py, line 61): (a: int) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=0 C=0
 //	  2 Gt A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -11132,7 +11108,7 @@ w0:
 // calls.count_pos (gen/calls.py, line 65): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
@@ -11147,7 +11123,7 @@ w0:
 //	 13 Move A=5 B=2 C=0
 //	 14 Call A=3 B=3 C=1
 //	 15 JumpIfFalse A=3 B=19 C=0
-//	 16 LoadConst A=3 B=1 C=0
+//	 16 LoadInt A=3 B=1 C=0
 //	 17 InplaceAdd A=3 B=1 C=3
 //	 18 Move A=1 B=3 C=0
 //	 19 JumpBackward A=9 B=0 C=0
@@ -11441,7 +11417,7 @@ s1:
 // calls.calls_never (gen/calls.py, line 78): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=5 C=0
 //	  2 Gt A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=9 C=0
 //	  4 LoadGlobal A=1 B=0 C=0
@@ -11931,7 +11907,7 @@ s24:
 // calls.keep_locals (gen/calls.py, line 91): (a: int, x: float) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=3 C=0
 //	  2 Multiply A=5 B=0 C=5
 //	  3 Move A=2 B=5 C=0
 //	  4 LoadConst A=5 B=1 C=0
@@ -12873,7 +12849,7 @@ s16:
 //	 12 LoadMethod A=3 B=3 C=2
 //	 13 LoadConst A=5 B=1 C=0
 //	 14 Multiply A=5 B=2 C=5
-//	 15 LoadConst A=6 B=2 C=0
+//	 15 LoadInt A=6 B=2 C=0
 //	 16 Subtract A=6 B=6 C=2
 //	 17 Call A=3 B=3 C=2
 //	 18 InplaceAdd A=3 B=8 C=3
@@ -13165,7 +13141,7 @@ s18:
 // cold.abs_loop (gen/cold.py, line 32): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
@@ -13177,7 +13153,7 @@ s18:
 //	 10 Move A=7 B=1 C=0
 //	 11 LoadGlobal A=3 B=1 C=0
 //	 12 LoadNull A=4 B=0 C=0
-//	 13 LoadConst A=5 B=1 C=0
+//	 13 LoadInt A=5 B=5 C=0
 //	 14 Subtract A=5 B=2 C=5
 //	 15 Call A=3 B=3 C=1
 //	 16 InplaceAdd A=3 B=7 C=3
@@ -13709,7 +13685,7 @@ s16:
 // cold.min_loop (gen/cold.py, line 46): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
@@ -13722,7 +13698,7 @@ s16:
 //	 11 LoadGlobal A=3 B=1 C=0
 //	 12 LoadNull A=4 B=0 C=0
 //	 13 Move A=5 B=2 C=0
-//	 14 LoadConst A=6 B=1 C=0
+//	 14 LoadInt A=6 B=7 C=0
 //	 15 Call A=3 B=3 C=2
 //	 16 InplaceAdd A=3 B=8 C=3
 //	 17 Move A=1 B=3 C=0
@@ -14249,7 +14225,7 @@ s17:
 // cold.floor_loop (gen/cold.py, line 60): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
@@ -14658,26 +14634,26 @@ s21:
 //	 15 LoadGlobal A=3 B=1 C=0
 //	 16 LoadMethod A=3 B=3 C=3
 //	 17 Move A=5 B=2 C=0
-//	 18 LoadConst A=6 B=1 C=0
+//	 18 LoadInt A=6 B=2 C=0
 //	 19 Call A=3 B=3 C=2
 //	 20 Add A=6 B=9 C=3
 //	 21 LoadGlobal A=3 B=4 C=0
 //	 22 LoadNull A=4 B=0 C=0
-//	 23 LoadConst A=5 B=2 C=0
+//	 23 LoadInt A=5 B=3 C=0
 //	 24 Subtract A=5 B=2 C=5
 //	 25 Call A=3 B=3 C=1
 //	 26 Add A=9 B=6 C=3
 //	 27 LoadGlobal A=3 B=5 C=0
 //	 28 LoadNull A=4 B=0 C=0
 //	 29 Move A=5 B=2 C=0
-//	 30 LoadConst A=6 B=3 C=0
+//	 30 LoadInt A=6 B=4 C=0
 //	 31 Call A=3 B=3 C=2
 //	 32 Add A=9 B=9 C=3
 //	 33 LoadGlobal A=3 B=6 C=0
 //	 34 LoadNull A=4 B=0 C=0
-//	 35 LoadConst A=5 B=4 C=0
+//	 35 LoadConst A=5 B=1 C=0
 //	 36 Multiply A=5 B=2 C=5
-//	 37 LoadConst A=6 B=4 C=0
+//	 37 LoadConst A=6 B=1 C=0
 //	 38 Call A=3 B=3 C=2
 //	 39 Add A=3 B=9 C=3
 //	 40 InplaceAdd A=3 B=8 C=3
@@ -16345,15 +16321,15 @@ s5:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=5 B=0 C=0
-//	  2 LoadConst A=6 B=0 C=0
-//	  3 LoadConst A=7 B=1 C=0
+//	  2 LoadInt A=6 B=2 C=0
+//	  3 LoadInt A=7 B=3 C=0
 //	  4 BuildList A=5 B=5 C=3
 //	  5 Move A=1 B=5 C=0
 //	  6 Move A=5 B=0 C=0
-//	  7 LoadConst A=6 B=2 C=0
+//	  7 LoadInt A=6 B=1 C=0
 //	  8 BuildTuple A=5 B=5 C=2
 //	  9 Move A=2 B=5 C=0
-//	 10 LoadConst A=5 B=3 C=0
+//	 10 LoadInt A=5 B=0 C=0
 //	 11 Move A=3 B=5 C=0
 //	 12 LoadGlobal A=5 B=0 C=0
 //	 13 LoadNull A=6 B=0 C=0
@@ -16851,9 +16827,9 @@ s4:
 // control.loop_while (gen/control.py, line 6): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadConst A=3 B=0 C=0
+//	  3 LoadInt A=3 B=0 C=0
 //	  4 Move A=2 B=3 C=0
 //	  5 Lt A=3 B=1 C=0
 //	  6 JumpIfFalse A=3 B=15 C=0
@@ -16861,7 +16837,7 @@ s4:
 //	  8 Multiply A=4 B=1 C=1
 //	  9 InplaceAdd A=3 B=3 C=4
 //	 10 Move A=2 B=3 C=0
-//	 11 LoadConst A=3 B=1 C=0
+//	 11 LoadInt A=3 B=1 C=0
 //	 12 InplaceAdd A=3 B=1 C=3
 //	 13 Move A=1 B=3 C=0
 //	 14 JumpBackward A=5 B=0 C=0
@@ -16990,7 +16966,7 @@ s12:
 // control.loop_range1 (gen/control.py, line 15): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
@@ -17170,7 +17146,7 @@ s10:
 // control.loop_range2 (gen/control.py, line 22): (a: int, b: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=2 B=4 C=0
 //	  3 LoadGlobal A=4 B=0 C=0
 //	  4 LoadNull A=5 B=0 C=0
@@ -17180,7 +17156,7 @@ s10:
 //	  8 GetIter A=4 B=4 C=0
 //	  9 ForIter A=5 B=4 C=16
 //	 10 Move A=3 B=5 C=0
-//	 11 LoadConst A=5 B=1 C=0
+//	 11 LoadInt A=5 B=3 C=0
 //	 12 Multiply A=5 B=2 C=5
 //	 13 Add A=5 B=5 C=3
 //	 14 Move A=2 B=5 C=0
@@ -17380,7 +17356,7 @@ s13:
 // control.loop_range3 (gen/control.py, line 29): (a: int, b: int, c: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=0 C=0
 //	  2 Move A=3 B=5 C=0
 //	  3 LoadGlobal A=5 B=0 C=0
 //	  4 LoadNull A=6 B=0 C=0
@@ -17795,7 +17771,7 @@ s10:
 // control.loop_break (gen/control.py, line 45): (n: int, stop: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=2 B=4 C=0
 //	  3 LoadGlobal A=4 B=0 C=0
 //	  4 LoadNull A=5 B=0 C=0
@@ -17807,9 +17783,9 @@ s10:
 //	 10 Eq A=5 B=5 C=1
 //	 11 JumpIfFalse A=5 B=13 C=0
 //	 12 Jump A=22 B=0 C=0
-//	 13 LoadConst A=5 B=1 C=0
+//	 13 LoadInt A=5 B=3 C=0
 //	 14 Remainder A=6 B=3 C=5
-//	 15 LoadConst A=5 B=0 C=0
+//	 15 LoadInt A=5 B=0 C=0
 //	 16 Eq A=5 B=6 C=5
 //	 17 JumpIfFalse A=5 B=19 C=0
 //	 18 JumpBackward A=8 B=0 C=0
@@ -18045,7 +18021,7 @@ s19:
 // control.loop_nested (gen/control.py, line 56): (n: int, m: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=0 C=0
 //	  2 Move A=2 B=5 C=0
 //	  3 LoadGlobal A=5 B=0 C=0
 //	  4 LoadNull A=6 B=0 C=0
@@ -18405,16 +18381,16 @@ s22:
 // control.loop_while_else (gen/control.py, line 66): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 LoadCommonConstant A=2 B=9 C=0
-//	  4 LoadConst A=2 B=1 C=0
+//	  3 Nop A=0 B=0 C=0
+//	  4 LoadInt A=2 B=1 C=0
 //	  5 InplaceAdd A=2 B=1 C=2
 //	  6 Move A=1 B=2 C=0
 //	  7 Ge A=2 B=2 C=0
 //	  8 JumpIfFalse A=2 B=10 C=0
 //	  9 Return A=1 B=0 C=0
-//	 10 LoadConst A=2 B=2 C=0
+//	 10 LoadInt A=2 B=100 C=0
 //	 11 Gt A=2 B=1 C=2
 //	 12 JumpIfFalse A=2 B=14 C=0
 //	 13 Jump A=15 B=0 C=0
@@ -18444,7 +18420,6 @@ q0:
 	t2i = 0
 	l1_i = t2i
 L3:
-	t2b = true
 	t2i = 1
 	xi, ok = aotrt.AddInt(l1_i, t2i)
 	if !ok {
@@ -18697,7 +18672,7 @@ s9:
 // control.loop_long (gen/control.py, line 83): (a: int, b: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=2 B=4 C=0
 //	  3 LoadGlobal A=4 B=0 C=0
 //	  4 LoadNull A=5 B=0 C=0
@@ -18707,10 +18682,10 @@ s9:
 //	  8 GetIter A=4 B=4 C=0
 //	  9 ForIter A=5 B=4 C=19
 //	 10 Move A=3 B=5 C=0
-//	 11 LoadConst A=5 B=1 C=0
+//	 11 LoadInt A=5 B=1 C=0
 //	 12 InplaceAdd A=5 B=2 C=5
 //	 13 Move A=2 B=5 C=0
-//	 14 LoadConst A=6 B=2 C=0
+//	 14 LoadInt A=6 B=3 C=0
 //	 15 Ge A=5 B=5 C=6
 //	 16 JumpIfFalse A=5 B=18 C=0
 //	 17 Jump A=19 B=0 C=0
@@ -18904,7 +18879,7 @@ s12:
 // control.loop_neg_step (gen/control.py, line 92): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
@@ -19276,7 +19251,7 @@ s13:
 // control.unbound (gen/control.py, line 113): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=100 C=0
 //	  2 Gt A=2 B=0 C=2
 //	  3 JumpIfFalse A=2 B=5 C=0
 //	  4 Return A=0 B=0 C=0
@@ -19344,7 +19319,7 @@ s5:
 //	  5 Jump A=13 B=0 C=0
 //	  6 Eq A=3 B=0 C=1
 //	  7 JumpIfFalse A=3 B=11 C=0
-//	  8 LoadConst A=3 B=0 C=0
+//	  8 LoadInt A=3 B=0 C=0
 //	  9 Move A=2 B=3 C=0
 //	 10 Jump A=13 B=0 C=0
 //	 11 Subtract A=3 B=1 C=0
@@ -19440,7 +19415,7 @@ s11:
 //	  1 LoadConst A=1 B=0 C=0
 //	  2 Gt A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=6 C=0
-//	  4 LoadConst A=1 B=1 C=0
+//	  4 LoadInt A=1 B=1 C=0
 //	  5 Return A=1 B=0 C=0
 //	  6 LoadConst A=1 B=0 C=0
 //	  7 Lt A=1 B=0 C=1
@@ -19450,9 +19425,9 @@ s11:
 //	 11 LoadConst A=1 B=0 C=0
 //	 12 Eq A=1 B=0 C=1
 //	 13 JumpIfFalse A=1 B=16 C=0
-//	 14 LoadConst A=1 B=2 C=0
+//	 14 LoadInt A=1 B=0 C=0
 //	 15 Return A=1 B=0 C=0
-//	 16 LoadConst A=1 B=3 C=0
+//	 16 LoadInt A=1 B=2 C=0
 //	 17 Return A=1 B=0 C=0
 
 func aotEntry_control_Ssign(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -19535,33 +19510,33 @@ w0:
 // control.truthy (gen/control.py, line 140): (a: int, x: float, c: bool) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=3 B=4 C=0
 //	  3 JumpIfFalse A=0 B=7 C=0
-//	  4 LoadConst A=4 B=1 C=0
+//	  4 LoadInt A=4 B=1 C=0
 //	  5 InplaceAdd A=4 B=3 C=4
 //	  6 Move A=3 B=4 C=0
 //	  7 JumpIfFalse A=1 B=11 C=0
-//	  8 LoadConst A=4 B=2 C=0
+//	  8 LoadInt A=4 B=2 C=0
 //	  9 InplaceAdd A=4 B=3 C=4
 //	 10 Move A=3 B=4 C=0
 //	 11 JumpIfFalse A=2 B=15 C=0
-//	 12 LoadConst A=4 B=3 C=0
+//	 12 LoadInt A=4 B=4 C=0
 //	 13 InplaceAdd A=4 B=3 C=4
 //	 14 Move A=3 B=4 C=0
 //	 15 JumpIfTrue A=0 B=19 C=0
-//	 16 LoadConst A=4 B=4 C=0
+//	 16 LoadInt A=4 B=8 C=0
 //	 17 InplaceAdd A=4 B=3 C=4
 //	 18 Move A=3 B=4 C=0
 //	 19 JumpIfTrue A=1 B=23 C=0
-//	 20 LoadConst A=4 B=5 C=0
+//	 20 LoadInt A=4 B=16 C=0
 //	 21 InplaceAdd A=4 B=3 C=4
 //	 22 Move A=3 B=4 C=0
 //	 23 JumpIfFalse A=0 B=31 C=0
-//	 24 LoadConst A=4 B=6 C=0
+//	 24 LoadInt A=4 B=100 C=0
 //	 25 Lt A=4 B=3 C=4
 //	 26 JumpIfFalse A=4 B=31 C=0
-//	 27 LoadConst A=4 B=7 C=0
+//	 27 LoadInt A=4 B=32 C=0
 //	 28 InplaceAdd A=4 B=3 C=4
 //	 29 Move A=3 B=4 C=0
 //	 30 JumpBackward A=23 B=0 C=0
@@ -19766,34 +19741,34 @@ s28:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadNone A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadConst A=4 B=1 C=0
+//	  3 LoadInt A=4 B=0 C=0
 //	  4 Move A=2 B=4 C=0
 //	  5 JumpIfNotNone A=3 B=9 C=0
-//	  6 LoadConst A=3 B=2 C=0
+//	  6 LoadInt A=3 B=1 C=0
 //	  7 InplaceAdd A=3 B=2 C=3
 //	  8 Move A=2 B=3 C=0
 //	  9 JumpIfNone A=1 B=13 C=0
-//	 10 LoadConst A=3 B=3 C=0 (not compiled)
+//	 10 LoadInt A=3 B=2 C=0 (not compiled)
 //	 11 InplaceAdd A=3 B=2 C=3 (not compiled)
 //	 12 Move A=2 B=3 C=0 (not compiled)
 //	 13 JumpIfNotNone A=0 B=17 C=0
-//	 14 LoadConst A=3 B=4 C=0 (not compiled)
+//	 14 LoadInt A=3 B=4 C=0 (not compiled)
 //	 15 InplaceAdd A=3 B=2 C=3 (not compiled)
 //	 16 Move A=2 B=3 C=0 (not compiled)
 //	 17 JumpIfNone A=0 B=21 C=0
-//	 18 LoadConst A=3 B=5 C=0
+//	 18 LoadInt A=3 B=8 C=0
 //	 19 InplaceAdd A=3 B=2 C=3
 //	 20 Move A=2 B=3 C=0
 //	 21 JumpIfFalse A=1 B=25 C=0
-//	 22 LoadConst A=3 B=6 C=0 (not compiled)
+//	 22 LoadInt A=3 B=16 C=0 (not compiled)
 //	 23 InplaceAdd A=3 B=2 C=3 (not compiled)
 //	 24 Move A=2 B=3 C=0 (not compiled)
 //	 25 JumpIfTrue A=1 B=29 C=0
-//	 26 LoadConst A=3 B=7 C=0
+//	 26 LoadInt A=3 B=32 C=0
 //	 27 InplaceAdd A=3 B=2 C=3
 //	 28 Move A=2 B=3 C=0
 //	 29 JumpIfFalse A=1 B=34 C=0
-//	 30 LoadConst A=3 B=8 C=0 (not compiled)
+//	 30 LoadInt A=3 B=64 C=0 (not compiled)
 //	 31 InplaceAdd A=3 B=2 C=3 (not compiled)
 //	 32 Move A=2 B=3 C=0 (not compiled)
 //	 33 JumpBackward A=29 B=0 C=0 (not compiled)
@@ -19898,15 +19873,15 @@ s27:
 // control.returns_none (gen/control.py, line 177): (a: int) -> None
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=1 C=0
 //	  2 Add A=2 B=0 C=2
 //	  3 Move A=1 B=2 C=0
-//	  4 LoadConst A=3 B=1 C=0
+//	  4 LoadInt A=3 B=10 C=0
 //	  5 Gt A=2 B=2 C=3
 //	  6 JumpIfFalse A=2 B=9 C=0
 //	  7 LoadNone A=2 B=0 C=0
 //	  8 Return A=2 B=0 C=0
-//	  9 LoadConst A=2 B=2 C=0
+//	  9 LoadInt A=2 B=2 C=0
 //	 10 Multiply A=2 B=1 C=2
 //	 11 Move A=1 B=2 C=0
 //	 12 LoadNone A=2 B=0 C=0
@@ -20037,10 +20012,10 @@ w0:
 // control.returns_bool (gen/control.py, line 188): (a: int) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=0 C=0
 //	  2 Gt A=1 B=0 C=1
 //	  3 JumpIfFalse A=1 B=6 C=0
-//	  4 LoadConst A=1 B=1 C=0
+//	  4 LoadInt A=1 B=10 C=0
 //	  5 Lt A=1 B=0 C=1
 //	  6 Return A=1 B=0 C=0
 
@@ -20099,7 +20074,7 @@ w0:
 //	  3 Move A=2 B=3 C=0
 //	  4 JumpIfNotNone A=3 B=6 C=0
 //	  5 Return A=0 B=0 C=0
-//	  6 LoadConst A=3 B=1 C=0 (not compiled)
+//	  6 LoadInt A=3 B=0 C=0 (not compiled)
 //	  7 Return A=3 B=0 C=0 (not compiled)
 
 func aotEntry_control_Slocal__none(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -20142,15 +20117,15 @@ w0:
 // control.countdown (gen/control.py, line 200): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 LoadConst A=2 B=0 C=0
+//	  3 LoadInt A=2 B=0 C=0
 //	  4 Gt A=2 B=0 C=2
 //	  5 JumpIfFalse A=2 B=13 C=0
-//	  6 LoadConst A=2 B=1 C=0
+//	  6 LoadInt A=2 B=1 C=0
 //	  7 InplaceSubtract A=2 B=0 C=2
 //	  8 Move A=0 B=2 C=0
-//	  9 LoadConst A=2 B=2 C=0
+//	  9 LoadInt A=2 B=2 C=0
 //	 10 InplaceAdd A=2 B=1 C=2
 //	 11 Move A=1 B=2 C=0
 //	 12 JumpBackward A=3 B=0 C=0
@@ -20259,29 +20234,29 @@ s10:
 // control.collatz (gen/control.py, line 208): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=0 C=0
 //	  2 Move A=1 B=2 C=0
-//	  3 LoadConst A=2 B=1 C=0
+//	  3 LoadInt A=2 B=1 C=0
 //	  4 Gt A=2 B=0 C=2
 //	  5 JumpIfFalse A=2 B=27 C=0
-//	  6 LoadConst A=2 B=2 C=0
+//	  6 LoadConst A=2 B=1 C=0
 //	  7 Lt A=2 B=1 C=2
 //	  8 JumpIfFalse A=2 B=27 C=0
-//	  9 LoadConst A=2 B=3 C=0
+//	  9 LoadInt A=2 B=2 C=0
 //	 10 Remainder A=2 B=0 C=2
-//	 11 LoadConst A=3 B=0 C=0
+//	 11 LoadInt A=3 B=0 C=0
 //	 12 Eq A=2 B=2 C=3
 //	 13 JumpIfFalse A=2 B=18 C=0
-//	 14 LoadConst A=2 B=3 C=0
+//	 14 LoadInt A=2 B=2 C=0
 //	 15 FloorDivide A=2 B=0 C=2
 //	 16 Move A=0 B=2 C=0
 //	 17 Jump A=23 B=0 C=0
-//	 18 LoadConst A=2 B=4 C=0
+//	 18 LoadInt A=2 B=3 C=0
 //	 19 Multiply A=3 B=2 C=0
-//	 20 LoadConst A=2 B=1 C=0
+//	 20 LoadInt A=2 B=1 C=0
 //	 21 Add A=2 B=3 C=2
 //	 22 Move A=0 B=2 C=0
-//	 23 LoadConst A=2 B=1 C=0
+//	 23 LoadInt A=2 B=1 C=0
 //	 24 InplaceAdd A=2 B=1 C=2
 //	 25 Move A=1 B=2 C=0
 //	 26 JumpBackward A=3 B=0 C=0
@@ -20449,13 +20424,13 @@ s24:
 //	  1 LoadConst A=2 B=0 C=0
 //	  2 Add A=3 B=0 C=1
 //	  3 Add A=5 B=0 C=1
-//	  4 LoadConst A=4 B=1 C=0
+//	  4 LoadInt A=4 B=1 C=0
 //	  5 Add A=4 B=5 C=4
 //	  6 Multiply A=3 B=3 C=4
-//	  7 LoadConst A=4 B=2 C=0
+//	  7 LoadInt A=4 B=2 C=0
 //	  8 FloorDivide A=3 B=3 C=4
 //	  9 Add A=3 B=3 C=0
-//	 10 LoadConst A=4 B=1 C=0
+//	 10 LoadInt A=4 B=1 C=0
 //	 11 Add A=3 B=3 C=4
 //	 12 TrueDivide A=2 B=2 C=3
 //	 13 Return A=2 B=0 C=0
@@ -20640,7 +20615,7 @@ s12:
 //	 20 Move A=6 B=2 C=0
 //	 21 Move A=7 B=3 C=0
 //	 22 Call A=4 B=4 C=2
-//	 23 LoadConst A=5 B=1 C=0
+//	 23 LoadInt A=5 B=1 C=0
 //	 24 Add A=5 B=3 C=5
 //	 25 Multiply A=4 B=4 C=5
 //	 26 InplaceAdd A=4 B=10 C=4
@@ -21383,7 +21358,7 @@ s25:
 // kernels.mandelbrot (gen/kernels.py, line 29): (w: int, h: int, limit: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=6 B=0 C=0
+//	  1 LoadInt A=6 B=0 C=0
 //	  2 Move A=3 B=6 C=0
 //	  3 LoadGlobal A=6 B=0 C=0
 //	  4 LoadNull A=7 B=0 C=0
@@ -22237,7 +22212,7 @@ s1:
 // lists.ends (gen/lists.py, line 27): (xs: list[int]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=0 C=0
 //	  2 GetItem A=1 B=0 C=1
 //	  3 LoadCommonConstant A=2 B=11 C=0
 //	  4 GetItem A=2 B=0 C=2
@@ -23021,7 +22996,7 @@ s4:
 // lists.sum_l (gen/lists.py, line 61): (xs: list[int]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 Move A=3 B=0 C=0
 //	  4 GetIter A=3 B=3 C=0
@@ -23285,14 +23260,14 @@ s7:
 // lists.count_true (gen/lists.py, line 75): (xs: list[bool]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 Move A=3 B=0 C=0
 //	  4 GetIter A=3 B=3 C=0
 //	  5 ForIter A=4 B=3 C=12
 //	  6 Move A=2 B=4 C=0
 //	  7 JumpIfFalse A=4 B=11 C=0
-//	  8 LoadConst A=4 B=1 C=0
+//	  8 LoadInt A=4 B=1 C=0
 //	  9 InplaceAdd A=4 B=1 C=4
 //	 10 Move A=1 B=4 C=0
 //	 11 JumpBackward A=5 B=0 C=0
@@ -23426,7 +23401,7 @@ s9:
 // lists.sum_t (gen/lists.py, line 83): (t: tuple[int, ...]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 Move A=3 B=0 C=0
 //	  4 GetIter A=3 B=3 C=0
@@ -24025,7 +24000,7 @@ s17:
 //	 13 Move A=4 B=0 C=0
 //	 14 StoreItem A=4 B=2 C=5
 //	 15 JumpBackward A=9 B=0 C=0
-//	 16 LoadConst A=3 B=0 C=0
+//	 16 LoadInt A=3 B=0 C=0
 //	 17 GetItem A=3 B=0 C=3
 //	 18 Return A=3 B=0 C=0
 
@@ -24317,7 +24292,7 @@ s17:
 // lists.nested_loops (gen/lists.py, line 110): (xs: list[int], ys: tuple[int, ...]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=0 C=0
 //	  2 Move A=2 B=5 C=0
 //	  3 Move A=5 B=0 C=0
 //	  4 GetIter A=5 B=5 C=0
@@ -24559,7 +24534,7 @@ s13:
 //	  2 UnpackSequence A=3 B=3 C=2
 //	  3 Move A=1 B=3 C=0
 //	  4 Move A=2 B=4 C=0
-//	  5 LoadConst A=4 B=0 C=0
+//	  5 LoadInt A=4 B=10 C=0
 //	  6 Multiply A=3 B=3 C=4
 //	  7 Add A=3 B=3 C=2
 //	  8 Return A=3 B=0 C=0
@@ -25779,16 +25754,16 @@ s2:
 //	  8 Move A=5 B=1 C=0
 //	  9 Call A=4 B=3 C=1
 //	 10 Move A=2 B=4 C=0
-//	 11 LoadConst A=3 B=0 C=0
+//	 11 LoadInt A=3 B=0 C=0
 //	 12 GetItem A=4 B=4 C=3
-//	 13 LoadConst A=3 B=1 C=0
+//	 13 LoadInt A=3 B=100 C=0
 //	 14 Multiply A=3 B=4 C=3
-//	 15 LoadConst A=4 B=0 C=0
+//	 15 LoadInt A=4 B=0 C=0
 //	 16 GetItem A=5 B=1 C=4
-//	 17 LoadConst A=4 B=2 C=0
+//	 17 LoadInt A=4 B=10 C=0
 //	 18 Multiply A=4 B=5 C=4
 //	 19 Add A=3 B=3 C=4
-//	 20 LoadConst A=4 B=0 C=0
+//	 20 LoadInt A=4 B=0 C=0
 //	 21 GetItem A=4 B=0 C=4
 //	 22 Add A=3 B=3 C=4
 //	 23 Return A=3 B=0 C=0
@@ -26059,16 +26034,16 @@ s22:
 // lists.maybe_list (gen/lists.py, line 174): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=0 C=0
 //	  2 Gt A=2 B=0 C=2
 //	  3 JumpIfFalse A=2 B=9 C=0
 //	  4 Move A=2 B=0 C=0
-//	  5 LoadConst A=3 B=1 C=0
+//	  5 LoadInt A=3 B=1 C=0
 //	  6 Add A=3 B=0 C=3
 //	  7 BuildList A=2 B=2 C=2
 //	  8 Move A=1 B=2 C=0
 //	  9 CheckFast A=1 B=0 C=0
-//	 10 LoadConst A=2 B=0 C=0
+//	 10 LoadInt A=2 B=0 C=0
 //	 11 GetItem A=2 B=1 C=2
 //	 12 Return A=2 B=0 C=0
 
@@ -26372,15 +26347,15 @@ s5:
 // lists.iter_mutated (gen/lists.py, line 192): (xs: list[int]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=1 B=4 C=0
-//	  3 LoadConst A=4 B=0 C=0
+//	  3 LoadInt A=4 B=0 C=0
 //	  4 Move A=2 B=4 C=0
 //	  5 Move A=8 B=0 C=0
 //	  6 GetIter A=8 B=8 C=0
 //	  7 ForIter A=4 B=8 C=23
 //	  8 Move A=3 B=4 C=0
-//	  9 LoadConst A=4 B=1 C=0
+//	  9 LoadInt A=4 B=3 C=0
 //	 10 Multiply A=4 B=1 C=4
 //	 11 Add A=9 B=4 C=3
 //	 12 LoadGlobal A=4 B=0 C=0
@@ -26390,11 +26365,11 @@ s5:
 //	 16 Call A=4 B=4 C=2
 //	 17 Add A=4 B=9 C=4
 //	 18 Move A=1 B=4 C=0
-//	 19 LoadConst A=4 B=2 C=0
+//	 19 LoadInt A=4 B=1 C=0
 //	 20 InplaceAdd A=4 B=2 C=4
 //	 21 Move A=2 B=4 C=0
 //	 22 JumpBackward A=7 B=0 C=0
-//	 23 LoadConst A=4 B=3 C=0
+//	 23 LoadConst A=4 B=1 C=0
 //	 24 Multiply A=4 B=1 C=4
 //	 25 Add A=4 B=4 C=2
 //	 26 Return A=4 B=0 C=0
@@ -26674,7 +26649,7 @@ s25:
 //	  4 Move A=6 B=1 C=0
 //	  5 Call A=3 B=3 C=2
 //	  6 Move A=2 B=3 C=0
-//	  7 LoadConst A=4 B=0 C=0
+//	  7 LoadInt A=4 B=2 C=0
 //	  8 GetItem A=6 B=3 C=4
 //	  9 LoadGlobal A=3 B=1 C=0
 //	 10 LoadNull A=4 B=0 C=0
@@ -47061,12 +47036,12 @@ s21:
 //	  1 LoadConst A=1 B=0 C=0
 //	  2 Add A=1 B=0 C=1
 //	  3 LoadConst A=2 B=1 C=0
-//	  4 LoadConst A=3 B=2 C=0
-//	  5 Multiply A=2 B=2 C=3
+//	  4 Subtract A=1 B=1 C=2
+//	  5 LoadConst A=2 B=1 C=0
 //	  6 Subtract A=1 B=1 C=2
-//	  7 LoadConst A=2 B=3 C=0
+//	  7 LoadInt A=2 B=0 C=0
 //	  8 Add A=1 B=1 C=2
-//	  9 LoadConst A=2 B=4 C=0
+//	  9 LoadInt A=2 B=1 C=0
 //	 10 Subtract A=1 B=1 C=2
 //	 11 Return A=1 B=0 C=0
 
@@ -47081,7 +47056,6 @@ func aotBody_ops_Sconsts__i(ts *aotrt.Thread, fn *aotrt.Function, l0_a int64) ao
 	var (
 		t1i int64
 		t2i int64
-		t3i int64
 		ok  bool
 		xi  int64
 	)
@@ -47097,13 +47071,13 @@ q0:
 	}
 	t1i = xi
 	t2i = 4611686018427387904
-	t3i = 2
-	xi, ok = aotrt.MulInt(t2i, t3i)
+	xi, ok = aotrt.SubInt(t1i, t2i)
 	if !ok {
 		aotCountKind(414, 2) // int64 overflow
-		goto s5
+		goto s4
 	}
-	t2i = xi
+	t1i = xi
+	t2i = 4611686018427387904
 	xi, ok = aotrt.SubInt(t1i, t2i)
 	if !ok {
 		aotCountKind(414, 2) // int64 overflow
@@ -47149,12 +47123,11 @@ s2:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetInt(f, 1, t1i)
 	return aotCountStop(414, ts, f, 2)
-s5:
+s4:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetInt(f, 1, t1i)
 	aotrt.SetInt(f, 2, t2i)
-	aotrt.SetInt(f, 3, t3i)
-	return aotCountStop(414, ts, f, 5)
+	return aotCountStop(414, ts, f, 4)
 s6:
 	aotrt.SetInt(f, 0, l0_a)
 	aotrt.SetInt(f, 1, t1i)
@@ -47246,7 +47219,7 @@ w0:
 // ops.neg_zero (gen/ops.py, line 1043): (x: float) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadConst A=1 B=1 C=0
 //	  2 Multiply A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -47307,17 +47280,17 @@ s2:
 //	  2 Multiply A=2 B=0 C=2
 //	  3 Add A=2 B=2 C=1
 //	  4 Multiply A=2 B=2 C=0
-//	  5 LoadConst A=3 B=1 C=0
+//	  5 LoadInt A=3 B=7 C=0
 //	  6 TrueDivide A=3 B=1 C=3
 //	  7 Subtract A=2 B=2 C=3
 //	  8 Multiply A=2 B=2 C=0
-//	  9 LoadConst A=3 B=2 C=0
+//	  9 LoadInt A=3 B=5 C=0
 //	 10 Remainder A=3 B=1 C=3
 //	 11 Add A=2 B=2 C=3
-//	 12 LoadConst A=3 B=3 C=0
+//	 12 LoadInt A=3 B=3 C=0
 //	 13 FloorDivide A=3 B=1 C=3
 //	 14 Subtract A=2 B=2 C=3
-//	 15 LoadConst A=3 B=4 C=0
+//	 15 LoadInt A=3 B=2 C=0
 //	 16 Power A=3 B=0 C=3
 //	 17 Add A=2 B=2 C=3
 //	 18 Return A=2 B=0 C=0
@@ -47494,15 +47467,15 @@ s17:
 // ops.ints (gen/ops.py, line 1051): (a: int, b: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=31 C=0
 //	  2 Multiply A=2 B=0 C=2
 //	  3 Add A=2 B=2 C=1
-//	  4 LoadConst A=3 B=1 C=0
+//	  4 LoadInt A=3 B=3 C=0
 //	  5 Rshift A=3 B=0 C=3
 //	  6 Xor A=2 B=2 C=3
-//	  7 LoadConst A=3 B=2 C=0
+//	  7 LoadInt A=3 B=2 C=0
 //	  8 Lshift A=4 B=1 C=3
-//	  9 LoadConst A=3 B=3 C=0
+//	  9 LoadConst A=3 B=1 C=0
 //	 10 And A=3 B=4 C=3
 //	 11 Or A=2 B=2 C=3
 //	 12 Return A=2 B=0 C=0
@@ -47615,18 +47588,18 @@ s8:
 // pending.edge (gen/pending.py, line 7): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadConst A=3 B=0 C=0
+//	  3 LoadInt A=3 B=0 C=0
 //	  4 Move A=2 B=3 C=0
 //	  5 Lt A=3 B=2 C=0
 //	  6 JumpIfFalse A=3 B=16 C=0
 //	  7 Move A=3 B=1 C=0
-//	  8 LoadConst A=4 B=1 C=0
+//	  8 LoadInt A=4 B=3 C=0
 //	  9 And A=4 B=2 C=4
 //	 10 InplaceAdd A=3 B=3 C=4
 //	 11 Move A=1 B=3 C=0
-//	 12 LoadConst A=3 B=2 C=0
+//	 12 LoadInt A=3 B=1 C=0
 //	 13 InplaceAdd A=3 B=2 C=3
 //	 14 Move A=2 B=3 C=0
 //	 15 JumpBackward A=5 B=0 C=0
@@ -47746,7 +47719,7 @@ s13:
 // pending.callee (gen/pending.py, line 17): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=1 C=0
 //	  2 Add A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -47804,9 +47777,9 @@ s2:
 // pending.caller (gen/pending.py, line 22): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadConst A=3 B=0 C=0
+//	  3 LoadInt A=3 B=0 C=0
 //	  4 Move A=2 B=3 C=0
 //	  5 Lt A=3 B=2 C=0
 //	  6 JumpIfFalse A=3 B=18 C=0
@@ -47817,7 +47790,7 @@ s2:
 //	 11 Call A=3 B=3 C=1
 //	 12 InplaceAdd A=3 B=6 C=3
 //	 13 Move A=1 B=3 C=0
-//	 14 LoadConst A=3 B=1 C=0
+//	 14 LoadInt A=3 B=1 C=0
 //	 15 InplaceAdd A=3 B=2 C=3
 //	 16 Move A=2 B=3 C=0
 //	 17 JumpBackward A=5 B=0 C=0
@@ -47999,18 +47972,18 @@ s15:
 // pending.after (gen/pending.py, line 32): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=1 B=4 C=0
-//	  3 LoadConst A=4 B=0 C=0
+//	  3 LoadInt A=4 B=0 C=0
 //	  4 Move A=2 B=4 C=0
-//	  5 LoadConst A=4 B=0 C=0
+//	  5 LoadInt A=4 B=0 C=0
 //	  6 Move A=3 B=4 C=0
 //	  7 Lt A=4 B=3 C=0
 //	  8 JumpIfFalse A=4 B=29 C=0
 //	  9 Move A=7 B=1 C=0
 //	 10 LoadGlobal A=4 B=0 C=0
 //	 11 LoadNull A=5 B=0 C=0
-//	 12 LoadConst A=6 B=1 C=0
+//	 12 LoadInt A=6 B=5 C=0
 //	 13 Subtract A=6 B=3 C=6
 //	 14 Call A=4 B=4 C=1
 //	 15 InplaceAdd A=4 B=7 C=4
@@ -48019,11 +47992,11 @@ s15:
 //	 18 LoadGlobal A=4 B=1 C=0
 //	 19 LoadNull A=5 B=0 C=0
 //	 20 Move A=6 B=3 C=0
-//	 21 LoadConst A=7 B=2 C=0
+//	 21 LoadInt A=7 B=7 C=0
 //	 22 Call A=4 B=4 C=2
 //	 23 InplaceAdd A=4 B=8 C=4
 //	 24 Move A=1 B=4 C=0
-//	 25 LoadConst A=4 B=3 C=0
+//	 25 LoadInt A=4 B=1 C=0
 //	 26 InplaceAdd A=4 B=3 C=4
 //	 27 Move A=3 B=4 C=0
 //	 28 JumpBackward A=7 B=0 C=0
@@ -48350,9 +48323,9 @@ s29:
 // pending.grow (gen/pending.py, line 46): (xs: list[int]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
-//	  3 LoadConst A=3 B=0 C=0
+//	  3 LoadInt A=3 B=0 C=0
 //	  4 Move A=2 B=3 C=0
 //	  5 Move A=6 B=2 C=0
 //	  6 LoadGlobal A=3 B=0 C=0
@@ -48365,7 +48338,7 @@ s29:
 //	 13 GetItem A=3 B=0 C=2
 //	 14 InplaceAdd A=3 B=4 C=3
 //	 15 Move A=1 B=3 C=0
-//	 16 LoadConst A=3 B=1 C=0
+//	 16 LoadInt A=3 B=1 C=0
 //	 17 InplaceAdd A=3 B=2 C=3
 //	 18 Move A=2 B=3 C=0
 //	 19 JumpBackward A=5 B=0 C=0
@@ -48570,11 +48543,11 @@ s17:
 // pending.lens (gen/pending.py, line 58): (xs: list[int]) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=0 C=0
 //	  2 Move A=1 B=4 C=0
-//	  3 LoadConst A=4 B=0 C=0
+//	  3 LoadInt A=4 B=0 C=0
 //	  4 Move A=2 B=4 C=0
-//	  5 LoadConst A=4 B=1 C=0
+//	  5 LoadInt A=4 B=200 C=0
 //	  6 Lt A=4 B=2 C=4
 //	  7 JumpIfFalse A=4 B=24 C=0
 //	  8 LoadGlobal A=4 B=0 C=0
@@ -48589,7 +48562,7 @@ s17:
 //	 17 Call A=4 B=4 C=1
 //	 18 InplaceAdd A=4 B=7 C=4
 //	 19 Move A=1 B=4 C=0
-//	 20 LoadConst A=4 B=2 C=0
+//	 20 LoadInt A=4 B=1 C=0
 //	 21 InplaceAdd A=4 B=2 C=4
 //	 22 Move A=2 B=4 C=0
 //	 23 JumpBackward A=5 B=0 C=0
@@ -48885,51 +48858,46 @@ s21:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=3 B=0 C=0
 //	  2 LoadMethod A=3 B=3 C=1
-//	  3 LoadConst A=5 B=0 C=0
-//	  4 LoadConst A=6 B=1 C=0
-//	  5 Call A=3 B=3 C=2
-//	  6 Move A=2 B=3 C=0
-//	  7 LoadCommonConstant A=4 B=9 C=0
-//	  8 Move A=0 B=4 C=0
-//	  9 Move A=6 B=3 C=0
+//	  3 LoadConst A=5 B=4 C=0
+//	  4 LoadConst A=6 B=5 C=0
+//	  5 Call A=4 B=3 C=2
+//	  6 Move A=2 B=4 C=0
+//	  7 LoadCommonConstant A=3 B=9 C=0
+//	  8 Move A=0 B=3 C=0
+//	  9 Move A=6 B=4 C=0
 //	 10 LoadGlobal A=3 B=2 C=0
 //	 11 LoadNull A=4 B=0 C=0
-//	 12 Move A=5 B=2 C=0
-//	 13 LoadConst A=8 B=2 C=0
-//	 14 LoadConst A=7 B=3 C=0
-//	 15 Power A=8 B=8 C=7
-//	 16 LoadConst A=7 B=4 C=0
-//	 17 Subtract A=7 B=8 C=7
-//	 18 Subtract A=5 B=5 C=7
-//	 19 Call A=3 B=3 C=1
-//	 20 InplaceAdd A=3 B=6 C=3
-//	 21 Move A=2 B=3 C=0
-//	 22 LoadGlobal A=3 B=0 C=0
-//	 23 LoadMethod A=3 B=3 C=3
-//	 24 LoadCommonConstant A=5 B=11 C=0
-//	 25 Call A=15 B=3 C=1
-//	 26 LoadGlobal A=3 B=0 C=0
-//	 27 LoadMethod A=12 B=3 C=4
-//	 28 LoadGlobal A=3 B=5 C=0
-//	 29 LoadNull A=4 B=0 C=0
-//	 30 LoadConst A=5 B=5 C=0
-//	 31 LoadGlobal A=6 B=6 C=0
-//	 32 LoadNull A=7 B=0 C=0
-//	 33 LoadConst A=8 B=6 C=0
-//	 34 LoadGlobal A=9 B=2 C=0
-//	 35 LoadNull A=10 B=0 C=0
-//	 36 LoadConst A=11 B=7 C=0
-//	 37 Call A=9 B=9 C=1
-//	 38 Call A=6 B=6 C=2
-//	 39 Call A=14 B=3 C=2
-//	 40 Call A=3 B=12 C=1
-//	 41 Le A=3 B=15 C=3
-//	 42 Move A=0 B=3 C=0
-//	 43 Move A=3 B=1 C=0
-//	 44 LoadConst A=4 B=8 C=0
-//	 45 Multiply A=4 B=1 C=4
-//	 46 Add A=3 B=3 C=4
-//	 47 Return A=3 B=0 C=0
+//	 12 LoadConst A=5 B=6 C=0
+//	 13 Subtract A=5 B=2 C=5
+//	 14 Call A=3 B=3 C=1
+//	 15 InplaceAdd A=3 B=6 C=3
+//	 16 Move A=2 B=3 C=0
+//	 17 LoadGlobal A=3 B=0 C=0
+//	 18 LoadMethod A=3 B=3 C=3
+//	 19 LoadCommonConstant A=5 B=11 C=0
+//	 20 Call A=15 B=3 C=1
+//	 21 LoadGlobal A=3 B=0 C=0
+//	 22 LoadMethod A=12 B=3 C=4
+//	 23 LoadGlobal A=3 B=5 C=0
+//	 24 LoadNull A=4 B=0 C=0
+//	 25 LoadConst A=5 B=1 C=0
+//	 26 LoadGlobal A=6 B=6 C=0
+//	 27 LoadNull A=7 B=0 C=0
+//	 28 LoadConst A=8 B=7 C=0
+//	 29 LoadGlobal A=9 B=2 C=0
+//	 30 LoadNull A=10 B=0 C=0
+//	 31 LoadConst A=11 B=2 C=0
+//	 32 Call A=9 B=9 C=1
+//	 33 Call A=6 B=6 C=2
+//	 34 Call A=14 B=3 C=2
+//	 35 Call A=3 B=12 C=1
+//	 36 Le A=3 B=15 C=3
+//	 37 Move A=0 B=3 C=0
+//	 38 Move A=3 B=1 C=0
+//	 39 LoadConst A=4 B=3 C=0
+//	 40 Multiply A=4 B=1 C=4
+//	 41 Add A=3 B=3 C=4
+//	 42 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf000(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -48946,16 +48914,13 @@ func aotBody_rand_Srf000(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		t3f   float64
 		t3i   int64
 		t3v   aotrt.Value
-		t4b   bool
 		t4f   float64
 		t5f   float64
 		t5i   int64
 		t6f   float64
 		t6i   int64
 		t6v   aotrt.Value
-		t7i   int64
 		t8f   float64
-		t8i   int64
 		t9f   float64
 		t9v   aotrt.Value
 		t11f  float64
@@ -49012,161 +48977,142 @@ q0:
 		aotCountKind(425, 18) // call cache not the hit
 		goto s5
 	}
-	t3f = xf
+	t4f = xf
 	if aotrt.Pending(ts) {
 		goto p5
 	}
 q5:
-	l2_v0 = t3f
-	t4b = true
-	l0_p0 = t4b
-	t6f = t3f
+	l2_v0 = t4f
+	t3b = true
+	l0_p0 = t3b
+	t6f = t4f
 	v, ok = aotrt.LoadGlobal(ts, f, 10, 2)
 	if !ok {
 		aotCountKind(425, 13) // global changed
 		goto s10
 	}
 	t3v = v
-	t5f = l2_v0
-	t8i = 2
-	t7i = 31
-	if t7i < 0 {
-		aotCountKind(425, 5) // negative int exponent
-		goto s15
-	}
-	xi, ok = aotrt.PowInt(t8i, t7i)
-	if !ok {
-		aotCountKind(425, 2) // int64 overflow
-		goto s15
-	}
-	t8i = xi
-	t7i = 1
-	xi, ok = aotrt.SubInt(t8i, t7i)
-	if !ok {
-		aotCountKind(425, 2) // int64 overflow
-		goto s17
-	}
-	t7i = xi
-	xf = t5f - float64(t7i)
+	t5i = 2147483647
+	xf = l2_v0 - float64(t5i)
 	t5f = xf
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinFloat) {
 		aotCountKind(425, 13) // global changed
-		goto s19
+		goto s14
 	}
 	t3f = t5f
 	if aotrt.Pending(ts) {
-		goto p19
+		goto p14
 	}
-q19:
+q14:
 	xf = t6f + t3f
 	if xf != xf && t6f != t6f && t3f != t3f {
 		aotCountKind(425, 12) // two NaN operands
-		goto s20
+		goto s15
 	}
 	t3f = xf
 	l2_v0 = t3f
-	v, ok = aotrt.LoadGlobal(ts, f, 22, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 17, 0)
 	if !ok {
 		aotCountKind(425, 13) // global changed
-		goto s22
+		goto s17
 	}
 	t3v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 23, 3, t3v)
+	v, ok = aotrt.LoadModuleAttr(ts, f, 18, 3, t3v)
 	if !ok {
 		aotCountKind(425, 14) // math attribute changed
-		goto s23
+		goto s18
 	}
 	t3v = v
 	t5i = -1
 	if !aotrt.IsMath(t3v, aotrt.MathFloor) {
 		aotCountKind(425, 14) // math attribute changed
-		goto s25
+		goto s20
 	}
-	if !aotrt.MathCache(f, 25, aotrt.MathFloor) {
+	if !aotrt.MathCache(f, 20, aotrt.MathFloor) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(425, 17) // C recursion near the limit
-			goto s25
+			goto s20
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetInt(f, 5, t5i)
-		if !aotrt.MathFill(ts, f, 25, aotrt.MathFloor) {
+		if !aotrt.MathFill(ts, f, 20, aotrt.MathFloor) {
 			aotCountKind(425, 18) // call cache not the hit
-			goto s25
+			goto s20
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(425, 17) // C recursion near the limit
-		goto s25
+		goto s20
 	}
 	t15i = t5i
 	if aotrt.Pending(ts) {
-		goto p25
+		goto p20
 	}
-q25:
-	v, ok = aotrt.LoadGlobal(ts, f, 26, 0)
+q20:
+	v, ok = aotrt.LoadGlobal(ts, f, 21, 0)
+	if !ok {
+		aotCountKind(425, 13) // global changed
+		goto s21
+	}
+	t3v = v
+	v, ok = aotrt.LoadModuleAttr(ts, f, 22, 4, t3v)
+	if !ok {
+		aotCountKind(425, 14) // math attribute changed
+		goto s22
+	}
+	t12v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 23, 5)
+	if !ok {
+		aotCountKind(425, 13) // global changed
+		goto s23
+	}
+	t3v = v
+	t5f = 9e+18
+	v, ok = aotrt.LoadGlobal(ts, f, 26, 6)
 	if !ok {
 		aotCountKind(425, 13) // global changed
 		goto s26
 	}
-	t3v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 27, 4, t3v)
-	if !ok {
-		aotCountKind(425, 14) // math attribute changed
-		goto s27
-	}
-	t12v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 28, 5)
-	if !ok {
-		aotCountKind(425, 13) // global changed
-		goto s28
-	}
-	t3v = v
-	t5f = 9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 31, 6)
-	if !ok {
-		aotCountKind(425, 13) // global changed
-		goto s31
-	}
 	t6v = v
 	t8f = -9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 34, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 29, 2)
 	if !ok {
 		aotCountKind(425, 13) // global changed
-		goto s34
+		goto s29
 	}
 	t9v = v
 	t11f = 0.25
 	if !aotrt.IsBuiltin(t9v, aotrt.BuiltinFloat) {
 		aotCountKind(425, 13) // global changed
-		goto s37
+		goto s32
 	}
 	t9f = t11f
 	if aotrt.Pending(ts) {
-		goto p37
+		goto p32
 	}
-q37:
+q32:
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinMax) {
 		aotCountKind(425, 13) // global changed
-		goto s38
+		goto s33
 	}
-	if !aotrt.HitFastKw(f, 38) {
+	if !aotrt.HitFastKw(f, 33) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(425, 17) // C recursion near the limit
-			goto s38
+			goto s33
 		}
 		aotrt.SetValue(f, 6, t6v)
 		aotrt.SetNull(f, 7)
 		aotrt.SetFloat(f, 8, t8f)
 		aotrt.SetFloat(f, 9, t9f)
-		if !aotrt.FillFastKw(ts, f, 38) {
+		if !aotrt.FillFastKw(ts, f, 33) {
 			aotCountKind(425, 18) // call cache not the hit
-			goto s38
+			goto s33
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(425, 17) // C recursion near the limit
-		goto s38
+		goto s33
 	}
 	xf = t8f
 	if t9f > t8f {
@@ -49174,30 +49120,30 @@ q37:
 	}
 	t6f = xf
 	if aotrt.Pending(ts) {
-		goto p38
+		goto p33
 	}
-q38:
+q33:
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinMin) {
 		aotCountKind(425, 13) // global changed
-		goto s39
+		goto s34
 	}
-	if !aotrt.HitFastKw(f, 39) {
+	if !aotrt.HitFastKw(f, 34) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(425, 17) // C recursion near the limit
-			goto s39
+			goto s34
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetFloat(f, 5, t5f)
 		aotrt.SetFloat(f, 6, t6f)
-		if !aotrt.FillFastKw(ts, f, 39) {
+		if !aotrt.FillFastKw(ts, f, 34) {
 			aotCountKind(425, 18) // call cache not the hit
-			goto s39
+			goto s34
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(425, 17) // C recursion near the limit
-		goto s39
+		goto s34
 	}
 	xf = t5f
 	if t6f < t5f {
@@ -49205,40 +49151,40 @@ q38:
 	}
 	t14f = xf
 	if aotrt.Pending(ts) {
-		goto p39
+		goto p34
 	}
-q39:
+q34:
 	if !aotrt.IsMath(t12v, aotrt.MathCeil) {
 		aotCountKind(425, 14) // math attribute changed
-		goto s40
+		goto s35
 	}
-	if !aotrt.MathCache(f, 40, aotrt.MathCeil) {
+	if !aotrt.MathCache(f, 35, aotrt.MathCeil) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(425, 17) // C recursion near the limit
-			goto s40
+			goto s35
 		}
 		aotrt.SetValue(f, 12, t12v)
 		aotrt.SetNull(f, 13)
 		aotrt.SetFloat(f, 14, t14f)
-		if !aotrt.MathFill(ts, f, 40, aotrt.MathCeil) {
+		if !aotrt.MathFill(ts, f, 35, aotrt.MathCeil) {
 			aotCountKind(425, 18) // call cache not the hit
-			goto s40
+			goto s35
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathCeil) {
 		aotCountKind(425, 17) // C recursion near the limit
-		goto s40
+		goto s35
 	}
-	xi, ok = aotrt.MathToInt(ts, f, 40, aotrt.MathCeil, t14f)
+	xi, ok = aotrt.MathToInt(ts, f, 35, aotrt.MathCeil, t14f)
 	if !ok {
 		aotCountKind(425, 7) // float to int out of int64
-		goto s40
+		goto s35
 	}
 	t3i = xi
 	if aotrt.Pending(ts) {
-		goto p40
+		goto p35
 	}
-q40:
+q35:
 	t3b = t15i <= t3i
 	l0_p0 = t3b
 	t3f = l1_p1
@@ -49246,13 +49192,13 @@ q40:
 	xf = float64(l1_p1 * t4f)
 	if xf != xf && l1_p1 != l1_p1 && t4f != t4f {
 		aotCountKind(425, 12) // two NaN operands
-		goto s45
+		goto s40
 	}
 	t4f = xf
 	xf = t3f + t4f
 	if xf != xf && t3f != t3f && t4f != t4f {
 		aotCountKind(425, 12) // two NaN operands
-		goto s46
+		goto s41
 	}
 	t3f = xf
 	if aotrt.HasFrameObject(f) {
@@ -49260,7 +49206,7 @@ q40:
 		aotrt.SetFloat(f, 1, l1_p1)
 		aotrt.SetFloat(f, 2, l2_v0)
 	}
-	aotrt.Pop(ts, f, 47)
+	aotrt.Pop(ts, f, 42)
 	return aotrt.Float(t3f)
 p0:
 	aotCountPending(425, 0)
@@ -49283,7 +49229,7 @@ p5:
 	aotCountPending(425, 5)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetFloat(f, 3, t3f)
+	aotrt.SetFloat(f, 4, t4f)
 	switch aotrt.DoPending(ts, f, 5, 3) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(425, ts, f, 5)
@@ -49297,47 +49243,47 @@ p5:
 	goto q5
 w5:
 	return aotCountAfter(425, ts, f, 5, 6)
-p19:
-	aotCountPending(425, 19)
+p14:
+	aotCountPending(425, 14)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 6, t6f)
-	switch aotrt.DoPending(ts, f, 19, 3) {
+	switch aotrt.DoPending(ts, f, 14, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(425, ts, f, 19)
+		return aotCountUnwind(425, ts, f, 14)
 	case aotrt.PendingLocals:
 		aotCountKind(425, 23) // frame locals changed by pending work
-		goto w19
+		goto w14
 	case aotrt.PendingBreaker:
 		aotCountKind(425, 24) // eval breaker after pending work
-		goto w19
+		goto w14
 	}
-	goto q19
-w19:
-	return aotCountAfter(425, ts, f, 19, 20)
-p25:
-	aotCountPending(425, 25)
+	goto q14
+w14:
+	return aotCountAfter(425, ts, f, 14, 15)
+p20:
+	aotCountPending(425, 20)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetInt(f, 15, t15i)
-	switch aotrt.DoPending(ts, f, 25, 3) {
+	switch aotrt.DoPending(ts, f, 20, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(425, ts, f, 25)
+		return aotCountUnwind(425, ts, f, 20)
 	case aotrt.PendingLocals:
 		aotCountKind(425, 23) // frame locals changed by pending work
-		goto w25
+		goto w20
 	case aotrt.PendingBreaker:
 		aotCountKind(425, 24) // eval breaker after pending work
-		goto w25
+		goto w20
 	}
-	goto q25
-w25:
-	return aotCountAfter(425, ts, f, 25, 26)
-p37:
-	aotCountPending(425, 37)
+	goto q20
+w20:
+	return aotCountAfter(425, ts, f, 20, 21)
+p32:
+	aotCountPending(425, 32)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49351,21 +49297,21 @@ p37:
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	switch aotrt.DoPending(ts, f, 37, 3) {
+	switch aotrt.DoPending(ts, f, 32, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(425, ts, f, 37)
+		return aotCountUnwind(425, ts, f, 32)
 	case aotrt.PendingLocals:
 		aotCountKind(425, 23) // frame locals changed by pending work
-		goto w37
+		goto w32
 	case aotrt.PendingBreaker:
 		aotCountKind(425, 24) // eval breaker after pending work
-		goto w37
+		goto w32
 	}
-	goto q37
-w37:
-	return aotCountAfter(425, ts, f, 37, 38)
-p38:
-	aotCountPending(425, 38)
+	goto q32
+w32:
+	return aotCountAfter(425, ts, f, 32, 33)
+p33:
+	aotCountPending(425, 33)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49376,21 +49322,21 @@ p38:
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	switch aotrt.DoPending(ts, f, 38, 3) {
+	switch aotrt.DoPending(ts, f, 33, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(425, ts, f, 38)
+		return aotCountUnwind(425, ts, f, 33)
 	case aotrt.PendingLocals:
 		aotCountKind(425, 23) // frame locals changed by pending work
-		goto w38
+		goto w33
 	case aotrt.PendingBreaker:
 		aotCountKind(425, 24) // eval breaker after pending work
-		goto w38
+		goto w33
 	}
-	goto q38
-w38:
-	return aotCountAfter(425, ts, f, 38, 39)
-p39:
-	aotCountPending(425, 39)
+	goto q33
+w33:
+	return aotCountAfter(425, ts, f, 33, 34)
+p34:
+	aotCountPending(425, 34)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49398,39 +49344,39 @@ p39:
 	aotrt.SetNull(f, 13)
 	aotrt.SetFloat(f, 14, t14f)
 	aotrt.SetInt(f, 15, t15i)
-	switch aotrt.DoPending(ts, f, 39, 3) {
+	switch aotrt.DoPending(ts, f, 34, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(425, ts, f, 39)
+		return aotCountUnwind(425, ts, f, 34)
 	case aotrt.PendingLocals:
 		aotCountKind(425, 23) // frame locals changed by pending work
-		goto w39
+		goto w34
 	case aotrt.PendingBreaker:
 		aotCountKind(425, 24) // eval breaker after pending work
-		goto w39
+		goto w34
 	}
-	goto q39
-w39:
-	return aotCountAfter(425, ts, f, 39, 40)
-p40:
-	aotCountPending(425, 40)
+	goto q34
+w34:
+	return aotCountAfter(425, ts, f, 34, 35)
+p35:
+	aotCountPending(425, 35)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetInt(f, 15, t15i)
-	switch aotrt.DoPending(ts, f, 40, 3) {
+	switch aotrt.DoPending(ts, f, 35, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(425, ts, f, 40)
+		return aotCountUnwind(425, ts, f, 35)
 	case aotrt.PendingLocals:
 		aotCountKind(425, 23) // frame locals changed by pending work
-		goto w40
+		goto w35
 	case aotrt.PendingBreaker:
 		aotCountKind(425, 24) // eval breaker after pending work
-		goto w40
+		goto w35
 	}
-	goto q40
-w40:
-	return aotCountAfter(425, ts, f, 40, 41)
+	goto q35
+w35:
+	return aotCountAfter(425, ts, f, 35, 36)
 s1:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -49454,85 +49400,63 @@ s10:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 6, t6f)
 	return aotCountStop(425, ts, f, 10)
+s14:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
+	return aotCountStop(425, ts, f, 14)
 s15:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(425, ts, f, 15)
-s17:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(425, ts, f, 17)
-s19:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(425, ts, f, 19)
-s20:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(425, ts, f, 20)
-s22:
+	return aotCountStop(425, ts, f, 15)
+s17:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
-	return aotCountStop(425, ts, f, 22)
-s23:
+	return aotCountStop(425, ts, f, 17)
+s18:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
-	return aotCountStop(425, ts, f, 23)
-s25:
+	return aotCountStop(425, ts, f, 18)
+s20:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(425, ts, f, 25)
-s26:
+	return aotCountStop(425, ts, f, 20)
+s21:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 26)
-s27:
+	return aotCountStop(425, ts, f, 21)
+s22:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 27)
-s28:
+	return aotCountStop(425, ts, f, 22)
+s23:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 28)
-s31:
+	return aotCountStop(425, ts, f, 23)
+s26:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49542,8 +49466,8 @@ s31:
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 31)
-s34:
+	return aotCountStop(425, ts, f, 26)
+s29:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49556,8 +49480,8 @@ s34:
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 34)
-s37:
+	return aotCountStop(425, ts, f, 29)
+s32:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49573,8 +49497,8 @@ s37:
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 37)
-s38:
+	return aotCountStop(425, ts, f, 32)
+s33:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49588,8 +49512,8 @@ s38:
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 38)
-s39:
+	return aotCountStop(425, ts, f, 33)
+s34:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49600,8 +49524,8 @@ s39:
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetInt(f, 15, t15i)
-	return aotCountStop(425, ts, f, 39)
-s40:
+	return aotCountStop(425, ts, f, 34)
+s35:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -49609,21 +49533,21 @@ s40:
 	aotrt.SetNull(f, 13)
 	aotrt.SetFloat(f, 14, t14f)
 	aotrt.SetInt(f, 15, t15i)
+	return aotCountStop(425, ts, f, 35)
+s40:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetFloat(f, 3, t3f)
+	aotrt.SetFloat(f, 4, t4f)
 	return aotCountStop(425, ts, f, 40)
-s45:
+s41:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 4, t4f)
-	return aotCountStop(425, ts, f, 45)
-s46:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 4, t4f)
-	return aotCountStop(425, ts, f, 46)
+	return aotCountStop(425, ts, f, 41)
 }
 
 // rand.rf001 (gen/rand.py, line 14): (p0: bool, p1: float, p2: int) -> float
@@ -49640,16 +49564,16 @@ s46:
 //	  9 Call A=5 B=5 C=1
 //	 10 Move A=4 B=5 C=0
 //	 11 LoadConst A=11 B=0 C=0
-//	 12 LoadConst A=12 B=1 C=0
+//	 12 LoadInt A=12 B=13 C=0
 //	 13 LoadGlobal A=8 B=3 C=0
 //	 14 LoadNull A=9 B=0 C=0
 //	 15 LoadGlobal A=5 B=2 C=0
 //	 16 LoadNull A=6 B=0 C=0
 //	 17 Move A=7 B=4 C=0
 //	 18 Call A=10 B=5 C=1
-//	 19 Call A=5 B=8 C=1
-//	 20 LoadConst A=6 B=2 C=0
-//	 21 Add A=5 B=5 C=6
+//	 19 Call A=6 B=8 C=1
+//	 20 LoadConst A=5 B=1 C=0
+//	 21 Add A=5 B=6 C=5
 //	 22 TrueDivide A=5 B=12 C=5
 //	 23 Ge A=5 B=11 C=5
 //	 24 Move A=0 B=5 C=0
@@ -49663,16 +49587,12 @@ s46:
 //	 32 Move A=7 B=2 C=0
 //	 33 LoadGlobal A=8 B=3 C=0
 //	 34 LoadNull A=9 B=0 C=0
-//	 35 LoadConst A=11 B=3 C=0
-//	 36 LoadConst A=10 B=4 C=0
-//	 37 Power A=11 B=11 C=10
-//	 38 LoadConst A=10 B=5 C=0
-//	 39 Subtract A=10 B=11 C=10
-//	 40 Call A=8 B=8 C=1
-//	 41 Call A=5 B=5 C=2
-//	 42 Move A=2 B=5 C=0
-//	 43 Negative A=5 B=1 C=0
-//	 44 Return A=5 B=0 C=0
+//	 35 LoadConst A=10 B=2 C=0
+//	 36 Call A=8 B=8 C=1
+//	 37 Call A=5 B=5 C=2
+//	 38 Move A=2 B=5 C=0
+//	 39 Negative A=5 B=1 C=0
+//	 40 Return A=5 B=0 C=0
 
 func aotEntry_rand_Srf001(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -49699,7 +49619,6 @@ func aotBody_rand_Srf001(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		t10f  float64
 		t10i  int64
 		t11f  float64
-		t11i  int64
 		t12i  int64
 		ok    bool
 		v     aotrt.Value
@@ -49817,14 +49736,14 @@ q18:
 		aotCountKind(426, 17) // C recursion near the limit
 		goto s19
 	}
-	t5f = math.Abs(t10f)
+	t6f = math.Abs(t10f)
 	if aotrt.Pending(ts) {
 		goto p19
 	}
 q19:
-	t6f = 1.0
-	xf = t5f + t6f
-	if xf != xf && t5f != t5f && t6f != t6f {
+	t5f = 1.0
+	xf = t6f + t5f
+	if xf != xf && t6f != t6f && t5f != t5f {
 		aotCountKind(426, 12) // two NaN operands
 		goto s21
 	}
@@ -49872,77 +49791,59 @@ q28:
 		goto s33
 	}
 	t8v = v
-	t11i = 2
-	t10i = 31
-	if t10i < 0 {
-		aotCountKind(426, 5) // negative int exponent
-		goto s37
-	}
-	xi, ok = aotrt.PowInt(t11i, t10i)
-	if !ok {
-		aotCountKind(426, 2) // int64 overflow
-		goto s37
-	}
-	t11i = xi
-	t10i = 1
-	xi, ok = aotrt.SubInt(t11i, t10i)
-	if !ok {
-		aotCountKind(426, 2) // int64 overflow
-		goto s39
-	}
-	t10i = xi
+	t10i = 2147483647
 	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinAbs) {
 		aotCountKind(426, 13) // global changed
-		goto s40
+		goto s36
 	}
-	if !aotrt.CacheO(f, 40) {
+	if !aotrt.CacheO(f, 36) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(426, 17) // C recursion near the limit
-			goto s40
+			goto s36
 		}
 		aotrt.SetValue(f, 8, t8v)
 		aotrt.SetNull(f, 9)
 		aotrt.SetInt(f, 10, t10i)
-		if !aotrt.FillO(ts, f, 40) {
+		if !aotrt.FillO(ts, f, 36) {
 			aotCountKind(426, 18) // call cache not the hit
-			goto s40
+			goto s36
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(426, 17) // C recursion near the limit
-		goto s40
+		goto s36
 	}
 	xi, ok = aotrt.AbsInt(t10i)
 	if !ok {
 		aotCountKind(426, 2) // int64 overflow
-		goto s40
+		goto s36
 	}
 	t8i = xi
 	if aotrt.Pending(ts) {
-		goto p40
+		goto p36
 	}
-q40:
+q36:
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinMax) {
 		aotCountKind(426, 13) // global changed
-		goto s41
+		goto s37
 	}
-	if !aotrt.HitFastKw(f, 41) {
+	if !aotrt.HitFastKw(f, 37) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(426, 17) // C recursion near the limit
-			goto s41
+			goto s37
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetInt(f, 7, t7i)
 		aotrt.SetInt(f, 8, t8i)
-		if !aotrt.FillFastKw(ts, f, 41) {
+		if !aotrt.FillFastKw(ts, f, 37) {
 			aotCountKind(426, 18) // call cache not the hit
-			goto s41
+			goto s37
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(426, 17) // C recursion near the limit
-		goto s41
+		goto s37
 	}
 	xi = t7i
 	if t8i > t7i {
@@ -49950,9 +49851,9 @@ q40:
 	}
 	t5i = xi
 	if aotrt.Pending(ts) {
-		goto p41
+		goto p37
 	}
-q41:
+q37:
 	l2_p2 = t5i
 	t5f = -l1_p1
 	if aotrt.HasFrameObject(f) {
@@ -49962,7 +49863,7 @@ q41:
 		aotrt.SetFloat(f, 3, l3_v0)
 		aotrt.SetFloat(f, 4, l4_v1)
 	}
-	aotrt.Pop(ts, f, 44)
+	aotrt.Pop(ts, f, 40)
 	return aotrt.Float(t5f)
 p0:
 	aotCountPending(426, 0)
@@ -50053,7 +49954,7 @@ p19:
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetFloat(f, 4, l4_v1)
-	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetInt(f, 12, t12i)
 	switch aotrt.DoPending(ts, f, 19, 5) {
@@ -50090,8 +49991,8 @@ p28:
 	goto q28
 w28:
 	return aotCountAfter(426, ts, f, 28, 29)
-p40:
-	aotCountPending(426, 40)
+p36:
+	aotCountPending(426, 36)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
@@ -50101,40 +50002,40 @@ p40:
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
-	switch aotrt.DoPending(ts, f, 40, 5) {
+	switch aotrt.DoPending(ts, f, 36, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(426, ts, f, 40)
+		return aotCountUnwind(426, ts, f, 36)
 	case aotrt.PendingLocals:
 		aotCountKind(426, 23) // frame locals changed by pending work
-		goto w40
+		goto w36
 	case aotrt.PendingBreaker:
 		aotCountKind(426, 24) // eval breaker after pending work
-		goto w40
+		goto w36
 	}
-	goto q40
-w40:
-	return aotCountAfter(426, ts, f, 40, 41)
-p41:
-	aotCountPending(426, 41)
+	goto q36
+w36:
+	return aotCountAfter(426, ts, f, 36, 37)
+p37:
+	aotCountPending(426, 37)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetFloat(f, 4, l4_v1)
 	aotrt.SetInt(f, 5, t5i)
-	switch aotrt.DoPending(ts, f, 41, 5) {
+	switch aotrt.DoPending(ts, f, 37, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(426, ts, f, 41)
+		return aotCountUnwind(426, ts, f, 37)
 	case aotrt.PendingLocals:
 		aotCountKind(426, 23) // frame locals changed by pending work
-		goto w41
+		goto w37
 	case aotrt.PendingBreaker:
 		aotCountKind(426, 24) // eval breaker after pending work
-		goto w41
+		goto w37
 	}
-	goto q41
-w41:
-	return aotCountAfter(426, ts, f, 41, 42)
+	goto q37
+w37:
+	return aotCountAfter(426, ts, f, 37, 38)
 s1:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -50279,6 +50180,19 @@ s33:
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
 	return aotCountStop(426, ts, f, 33)
+s36:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_p2)
+	aotrt.SetFloat(f, 3, l3_v0)
+	aotrt.SetFloat(f, 4, l4_v1)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(426, ts, f, 36)
 s37:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -50288,82 +50202,35 @@ s37:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(426, ts, f, 37)
-s39:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetFloat(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(426, ts, f, 39)
-s40:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetFloat(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	return aotCountStop(426, ts, f, 40)
-s41:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetFloat(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(426, ts, f, 41)
+	return aotCountStop(426, ts, f, 37)
 }
 
 // rand.rf002 (gen/rand.py, line 23): (p0: int, p1: bool, p2: int) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=3 B=2 C=0
-//	  2 LoadConst A=4 B=0 C=0
-//	  3 LoadConst A=5 B=1 C=0
-//	  4 Power A=4 B=4 C=5
-//	  5 Move A=3 B=4 C=0
-//	  6 Move A=7 B=4 C=0
-//	  7 LoadGlobal A=4 B=0 C=0
-//	  8 LoadNull A=5 B=0 C=0
-//	  9 Move A=6 B=2 C=0
-//	 10 Call A=8 B=4 C=1
-//	 11 LoadGlobal A=4 B=0 C=0
-//	 12 LoadNull A=5 B=0 C=0
-//	 13 Move A=6 B=0 C=0
-//	 14 Call A=4 B=4 C=1
-//	 15 LoadConst A=5 B=2 C=0
-//	 16 Add A=4 B=4 C=5
-//	 17 LoadConst A=5 B=3 C=0
-//	 18 LoadConst A=6 B=4 C=0
-//	 19 Remainder A=5 B=5 C=6
-//	 20 LoadConst A=6 B=5 C=0
-//	 21 Subtract A=5 B=5 C=6
-//	 22 Power A=4 B=4 C=5
-//	 23 Multiply A=4 B=8 C=4
-//	 24 InplaceAdd A=4 B=7 C=4
-//	 25 Move A=3 B=4 C=0
-//	 26 LoadCommonConstant A=4 B=10 C=0
-//	 27 Ne A=4 B=1 C=4
-//	 28 Return A=4 B=0 C=0
+//	  2 LoadConst A=4 B=1 C=0
+//	  3 Move A=3 B=4 C=0
+//	  4 Move A=7 B=4 C=0
+//	  5 LoadGlobal A=4 B=0 C=0
+//	  6 LoadNull A=5 B=0 C=0
+//	  7 Move A=6 B=2 C=0
+//	  8 Call A=8 B=4 C=1
+//	  9 LoadGlobal A=4 B=0 C=0
+//	 10 LoadNull A=5 B=0 C=0
+//	 11 Move A=6 B=0 C=0
+//	 12 Call A=5 B=4 C=1
+//	 13 LoadInt A=4 B=1 C=0
+//	 14 Add A=4 B=5 C=4
+//	 15 LoadInt A=5 B=1 C=0
+//	 16 Power A=4 B=4 C=5
+//	 17 Multiply A=4 B=8 C=4
+//	 18 InplaceAdd A=4 B=7 C=4
+//	 19 Move A=3 B=4 C=0
+//	 20 LoadCommonConstant A=4 B=10 C=0
+//	 21 Ne A=4 B=1 C=4
+//	 22 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf002(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -50393,145 +50260,120 @@ func aotBody_rand_Srf002(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64, l1_p
 	}
 q0:
 	l3_v0 = l2_p2
-	t4i = 2
-	t5i = 62
-	if t5i < 0 {
-		aotCountKind(427, 5) // negative int exponent
-		goto s4
-	}
-	xi, ok = aotrt.PowInt(t4i, t5i)
-	if !ok {
-		aotCountKind(427, 2) // int64 overflow
-		goto s4
-	}
-	t4i = xi
+	t4i = 4611686018427387904
 	l3_v0 = t4i
 	t7i = t4i
-	v, ok = aotrt.LoadGlobal(ts, f, 7, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 5, 0)
 	if !ok {
 		aotCountKind(427, 13) // global changed
-		goto s7
+		goto s5
 	}
 	t4v = v
 	t6i = l2_p2
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinAbs) {
 		aotCountKind(427, 13) // global changed
-		goto s10
+		goto s8
 	}
-	if !aotrt.CacheO(f, 10) {
+	if !aotrt.CacheO(f, 8) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(427, 17) // C recursion near the limit
-			goto s10
+			goto s8
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetInt(f, 6, t6i)
-		if !aotrt.FillO(ts, f, 10) {
+		if !aotrt.FillO(ts, f, 8) {
 			aotCountKind(427, 18) // call cache not the hit
-			goto s10
+			goto s8
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(427, 17) // C recursion near the limit
-		goto s10
+		goto s8
 	}
 	xi, ok = aotrt.AbsInt(t6i)
 	if !ok {
 		aotCountKind(427, 2) // int64 overflow
-		goto s10
+		goto s8
 	}
 	t8i = xi
 	if aotrt.Pending(ts) {
-		goto p10
+		goto p8
 	}
-q10:
-	v, ok = aotrt.LoadGlobal(ts, f, 11, 0)
+q8:
+	v, ok = aotrt.LoadGlobal(ts, f, 9, 0)
 	if !ok {
 		aotCountKind(427, 13) // global changed
-		goto s11
+		goto s9
 	}
 	t4v = v
 	t6i = l0_p0
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinAbs) {
 		aotCountKind(427, 13) // global changed
-		goto s14
+		goto s12
 	}
-	if !aotrt.CacheO(f, 14) {
+	if !aotrt.CacheO(f, 12) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(427, 17) // C recursion near the limit
-			goto s14
+			goto s12
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetInt(f, 6, t6i)
-		if !aotrt.FillO(ts, f, 14) {
+		if !aotrt.FillO(ts, f, 12) {
 			aotCountKind(427, 18) // call cache not the hit
-			goto s14
+			goto s12
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(427, 17) // C recursion near the limit
-		goto s14
+		goto s12
 	}
 	xi, ok = aotrt.AbsInt(t6i)
+	if !ok {
+		aotCountKind(427, 2) // int64 overflow
+		goto s12
+	}
+	t5i = xi
+	if aotrt.Pending(ts) {
+		goto p12
+	}
+q12:
+	t4i = 1
+	xi, ok = aotrt.AddInt(t5i, t4i)
 	if !ok {
 		aotCountKind(427, 2) // int64 overflow
 		goto s14
 	}
 	t4i = xi
-	if aotrt.Pending(ts) {
-		goto p14
-	}
-q14:
 	t5i = 1
-	xi, ok = aotrt.AddInt(t4i, t5i)
+	if t5i < 0 {
+		aotCountKind(427, 5) // negative int exponent
+		goto s16
+	}
+	xi, ok = aotrt.PowInt(t4i, t5i)
 	if !ok {
 		aotCountKind(427, 2) // int64 overflow
 		goto s16
 	}
 	t4i = xi
-	t5i = -3
-	t6i = 7
-	if t6i == 0 {
-		aotCountKind(427, 3) // zero divisor
-		goto s19
-	}
-	xi = aotrt.ModInt(t5i, t6i)
-	t5i = xi
-	t6i = 3
-	xi, ok = aotrt.SubInt(t5i, t6i)
-	if !ok {
-		aotCountKind(427, 2) // int64 overflow
-		goto s21
-	}
-	t5i = xi
-	if t5i < 0 {
-		aotCountKind(427, 5) // negative int exponent
-		goto s22
-	}
-	xi, ok = aotrt.PowInt(t4i, t5i)
-	if !ok {
-		aotCountKind(427, 2) // int64 overflow
-		goto s22
-	}
-	t4i = xi
 	xi, ok = aotrt.MulInt(t8i, t4i)
 	if !ok {
 		aotCountKind(427, 2) // int64 overflow
-		goto s23
+		goto s17
 	}
 	t4i = xi
 	xi, ok = aotrt.AddInt(t7i, t4i)
 	if !ok {
 		aotCountKind(427, 2) // int64 overflow
-		goto s24
+		goto s18
 	}
 	t4i = xi
 	l3_v0 = t4i
 	t4b = false
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(427, 17) // C recursion near the limit
-		goto s27
+		goto s21
 	}
 	t4b = aotrt.BoolInt(l1_p1) != aotrt.BoolInt(t4b)
 	if aotrt.HasFrameObject(f) {
@@ -50540,7 +50382,7 @@ q14:
 		aotrt.SetInt(f, 2, l2_p2)
 		aotrt.SetInt(f, 3, l3_v0)
 	}
-	aotrt.Pop(ts, f, 28)
+	aotrt.Pop(ts, f, 22)
 	return aotrt.Bool(t4b)
 p0:
 	aotCountPending(427, 0)
@@ -50560,90 +50402,92 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(427, ts, f, 0, 1)
-p10:
-	aotCountPending(427, 10)
+p8:
+	aotCountPending(427, 8)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
-	switch aotrt.DoPending(ts, f, 10, 4) {
+	switch aotrt.DoPending(ts, f, 8, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(427, ts, f, 10)
+		return aotCountUnwind(427, ts, f, 8)
 	case aotrt.PendingLocals:
 		aotCountKind(427, 23) // frame locals changed by pending work
-		goto w10
+		goto w8
 	case aotrt.PendingBreaker:
 		aotCountKind(427, 24) // eval breaker after pending work
-		goto w10
+		goto w8
 	}
-	goto q10
-w10:
-	return aotCountAfter(427, ts, f, 10, 11)
-p14:
-	aotCountPending(427, 14)
+	goto q8
+w8:
+	return aotCountAfter(427, ts, f, 8, 9)
+p12:
+	aotCountPending(427, 12)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
-	switch aotrt.DoPending(ts, f, 14, 4) {
+	switch aotrt.DoPending(ts, f, 12, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(427, ts, f, 14)
+		return aotCountUnwind(427, ts, f, 12)
 	case aotrt.PendingLocals:
 		aotCountKind(427, 23) // frame locals changed by pending work
-		goto w14
+		goto w12
 	case aotrt.PendingBreaker:
 		aotCountKind(427, 24) // eval breaker after pending work
-		goto w14
+		goto w12
 	}
-	goto q14
-w14:
-	return aotCountAfter(427, ts, f, 14, 15)
-s4:
+	goto q12
+w12:
+	return aotCountAfter(427, ts, f, 12, 13)
+s5:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_p2)
+	aotrt.SetInt(f, 3, l3_v0)
+	aotrt.SetInt(f, 7, t7i)
+	return aotCountStop(427, ts, f, 5)
+s8:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_p2)
+	aotrt.SetInt(f, 3, l3_v0)
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetInt(f, 7, t7i)
+	return aotCountStop(427, ts, f, 8)
+s9:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_p2)
+	aotrt.SetInt(f, 3, l3_v0)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetInt(f, 8, t8i)
+	return aotCountStop(427, ts, f, 9)
+s12:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_p2)
+	aotrt.SetInt(f, 3, l3_v0)
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetInt(f, 8, t8i)
+	return aotCountStop(427, ts, f, 12)
+s14:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(427, ts, f, 4)
-s7:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(427, ts, f, 7)
-s10:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(427, ts, f, 10)
-s11:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(427, ts, f, 11)
-s14:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
 	return aotCountStop(427, ts, f, 14)
@@ -50657,62 +50501,30 @@ s16:
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
 	return aotCountStop(427, ts, f, 16)
-s19:
+s17:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(427, ts, f, 19)
+	return aotCountStop(427, ts, f, 17)
+s18:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_p2)
+	aotrt.SetInt(f, 3, l3_v0)
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 7, t7i)
+	return aotCountStop(427, ts, f, 18)
 s21:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(427, ts, f, 21)
-s22:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(427, ts, f, 22)
-s23:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(427, ts, f, 23)
-s24:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(427, ts, f, 24)
-s27:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, t4b)
-	return aotCountStop(427, ts, f, 27)
+	return aotCountStop(427, ts, f, 21)
 }
 
 // rand.rf003 (gen/rand.py, line 30): (p0: float, p1: int) -> bool
@@ -50728,7 +50540,7 @@ s27:
 //	  8 LoadNull A=5 B=0 C=0
 //	  9 Move A=6 B=1 C=0
 //	 10 Call A=4 B=4 C=1
-//	 11 LoadConst A=5 B=0 C=0
+//	 11 LoadInt A=5 B=1 C=0
 //	 12 Add A=4 B=4 C=5
 //	 13 Remainder A=4 B=7 C=4
 //	 14 Move A=3 B=4 C=0
@@ -50748,8 +50560,8 @@ s27:
 //	 28 LoadNull A=9 B=0 C=0
 //	 29 LoadGlobal A=4 B=4 C=0
 //	 30 LoadMethod A=4 B=4 C=5
-//	 31 LoadConst A=6 B=1 C=0
-//	 32 LoadConst A=7 B=2 C=0
+//	 31 LoadInt A=6 B=19 C=0
+//	 32 LoadConst A=7 B=1 C=0
 //	 33 Call A=10 B=4 C=2
 //	 34 Call A=4 B=8 C=1
 //	 35 InplaceAdd A=4 B=11 C=4
@@ -50761,18 +50573,18 @@ s27:
 //	 41 LoadNull A=7 B=0 C=0
 //	 42 Move A=8 B=3 C=0
 //	 43 Call A=7 B=6 C=1
-//	 44 LoadConst A=6 B=0 C=0
+//	 44 LoadInt A=6 B=1 C=0
 //	 45 Add A=6 B=7 C=6
-//	 46 LoadConst A=7 B=3 C=0
+//	 46 LoadInt A=7 B=7 C=0
 //	 47 Remainder A=7 B=3 C=7
-//	 48 LoadConst A=8 B=4 C=0
+//	 48 LoadInt A=8 B=3 C=0
 //	 49 Subtract A=7 B=7 C=8
 //	 50 Power A=6 B=6 C=7
 //	 51 Move A=7 B=3 C=0
 //	 52 Call A=4 B=4 C=2
 //	 53 InplaceAdd A=4 B=9 C=4
 //	 54 Move A=2 B=4 C=0
-//	 55 LoadConst A=4 B=5 C=0
+//	 55 LoadConst A=4 B=2 C=0
 //	 56 Lt A=4 B=0 C=4
 //	 57 Return A=4 B=0 C=0
 
@@ -51574,20 +51386,20 @@ s53:
 // rand.rf004 (gen/rand.py, line 40): (p0: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=2 C=0
 //	  2 FloorDivide A=3 B=0 C=3
 //	  3 Move A=1 B=3 C=0
 //	  4 LoadConst A=3 B=1 C=0
 //	  5 Lt A=3 B=0 C=3
 //	  6 Move A=2 B=3 C=0
-//	  7 LoadConst A=6 B=2 C=0
+//	  7 LoadConst A=6 B=3 C=0
 //	  8 LoadGlobal A=3 B=0 C=0
 //	  9 LoadNull A=4 B=0 C=0
 //	 10 Move A=5 B=1 C=0
-//	 11 Call A=4 B=3 C=1
-//	 12 LoadConst A=3 B=3 C=0
-//	 13 Add A=3 B=4 C=3
-//	 14 LoadConst A=4 B=4 C=0
+//	 11 Call A=3 B=3 C=1
+//	 12 LoadInt A=4 B=1 C=0
+//	 13 Add A=3 B=3 C=4
+//	 14 LoadInt A=4 B=4 C=0
 //	 15 Remainder A=4 B=0 C=4
 //	 16 Power A=3 B=3 C=4
 //	 17 Ne A=3 B=6 C=3
@@ -51595,7 +51407,7 @@ s53:
 //	 19 JumpIfFalse A=3 B=25 C=0
 //	 20 LoadGlobal A=3 B=1 C=0
 //	 21 LoadMethod A=3 B=3 C=2
-//	 22 LoadConst A=5 B=5 C=0
+//	 22 LoadConst A=5 B=4 C=0
 //	 23 Call A=3 B=3 C=1
 //	 24 Move A=2 B=3 C=0
 //	 25 LoadGlobal A=3 B=3 C=0
@@ -51606,7 +51418,7 @@ s53:
 //	 30 LoadNull A=4 B=0 C=0
 //	 31 Move A=5 B=0 C=0
 //	 32 Call A=3 B=3 C=1
-//	 33 LoadConst A=4 B=6 C=0
+//	 33 LoadConst A=4 B=2 C=0
 //	 34 Multiply A=3 B=3 C=4
 //	 35 Add A=3 B=6 C=3
 //	 36 Return A=3 B=0 C=0
@@ -51695,13 +51507,13 @@ q0:
 		aotCountKind(429, 2) // int64 overflow
 		goto s11
 	}
-	t4i = xi
+	t3i = xi
 	if aotrt.Pending(ts) {
 		goto p11
 	}
 q11:
-	t3i = 1
-	xi, ok = aotrt.AddInt(t4i, t3i)
+	t4i = 1
+	xi, ok = aotrt.AddInt(t3i, t4i)
 	if !ok {
 		aotCountKind(429, 2) // int64 overflow
 		goto s13
@@ -51854,7 +51666,7 @@ p11:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, l2_v1)
-	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetFloat(f, 6, t6f)
 	switch aotrt.DoPending(ts, f, 11, 3) {
 	case aotrt.PendingRaised:
@@ -52069,40 +51881,36 @@ s35:
 //	 18 Move A=2 B=3 C=0
 //	 19 LoadGlobal A=3 B=4 C=0
 //	 20 LoadMethod A=3 B=3 C=5
-//	 21 LoadConst A=6 B=3 C=0
-//	 22 LoadConst A=5 B=4 C=0
-//	 23 Power A=5 B=6 C=5
-//	 24 LoadConst A=6 B=5 C=0
-//	 25 Subtract A=5 B=5 C=6
-//	 26 Call A=6 B=3 C=1
-//	 27 LoadGlobal A=3 B=0 C=0
-//	 28 LoadNull A=4 B=0 C=0
-//	 29 LoadConst A=5 B=6 C=0
-//	 30 Call A=3 B=3 C=1
-//	 31 Gt A=3 B=6 C=3
-//	 32 JumpIfFalse A=3 B=39 C=0
-//	 33 LoadGlobal A=3 B=6 C=0
-//	 34 LoadNull A=4 B=0 C=0
-//	 35 Move A=5 B=2 C=0
-//	 36 Call A=3 B=3 C=1
-//	 37 Negative A=3 B=3 C=0
-//	 38 Move A=2 B=3 C=0
-//	 39 LoadGlobal A=12 B=0 C=0
-//	 40 LoadNull A=13 B=0 C=0
-//	 41 LoadGlobal A=3 B=1 C=0
-//	 42 LoadNull A=4 B=0 C=0
-//	 43 LoadConst A=5 B=1 C=0
-//	 44 LoadGlobal A=6 B=2 C=0
-//	 45 LoadNull A=7 B=0 C=0
-//	 46 LoadConst A=8 B=2 C=0
-//	 47 LoadGlobal A=9 B=3 C=0
-//	 48 LoadNull A=10 B=0 C=0
-//	 49 Move A=11 B=0 C=0
-//	 50 Call A=9 B=9 C=1
-//	 51 Call A=6 B=6 C=2
-//	 52 Call A=14 B=3 C=2
-//	 53 Call A=3 B=12 C=1
-//	 54 Return A=3 B=0 C=0
+//	 21 LoadConst A=5 B=3 C=0
+//	 22 Call A=6 B=3 C=1
+//	 23 LoadGlobal A=3 B=0 C=0
+//	 24 LoadNull A=4 B=0 C=0
+//	 25 LoadConst A=5 B=4 C=0
+//	 26 Call A=3 B=3 C=1
+//	 27 Gt A=3 B=6 C=3
+//	 28 JumpIfFalse A=3 B=35 C=0
+//	 29 LoadGlobal A=3 B=6 C=0
+//	 30 LoadNull A=4 B=0 C=0
+//	 31 Move A=5 B=2 C=0
+//	 32 Call A=3 B=3 C=1
+//	 33 Negative A=3 B=3 C=0
+//	 34 Move A=2 B=3 C=0
+//	 35 LoadGlobal A=12 B=0 C=0
+//	 36 LoadNull A=13 B=0 C=0
+//	 37 LoadGlobal A=3 B=1 C=0
+//	 38 LoadNull A=4 B=0 C=0
+//	 39 LoadConst A=5 B=1 C=0
+//	 40 LoadGlobal A=6 B=2 C=0
+//	 41 LoadNull A=7 B=0 C=0
+//	 42 LoadConst A=8 B=2 C=0
+//	 43 LoadGlobal A=9 B=3 C=0
+//	 44 LoadNull A=10 B=0 C=0
+//	 45 Move A=11 B=0 C=0
+//	 46 Call A=9 B=9 C=1
+//	 47 Call A=6 B=6 C=2
+//	 48 Call A=14 B=3 C=2
+//	 49 Call A=3 B=12 C=1
+//	 50 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf005(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -52122,7 +51930,6 @@ func aotBody_rand_Srf005(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64) ao
 		t5i   int64
 		t6b   bool
 		t6f   float64
-		t6i   int64
 		t6v   aotrt.Value
 		t8f   float64
 		t9f   float64
@@ -52267,183 +52074,165 @@ q17:
 		goto s20
 	}
 	t3v = v
-	t6i = 2
-	t5i = 31
-	if t5i < 0 {
-		aotCountKind(430, 5) // negative int exponent
-		goto s23
-	}
-	xi, ok = aotrt.PowInt(t6i, t5i)
-	if !ok {
-		aotCountKind(430, 2) // int64 overflow
-		goto s23
-	}
-	t5i = xi
-	t6i = 1
-	xi, ok = aotrt.SubInt(t5i, t6i)
-	if !ok {
-		aotCountKind(430, 2) // int64 overflow
-		goto s25
-	}
-	t5i = xi
+	t5i = 2147483647
 	if !aotrt.IsMath(t3v, aotrt.MathIsinf) {
 		aotCountKind(430, 14) // math attribute changed
-		goto s26
+		goto s22
 	}
-	if !aotrt.MathCache(f, 26, aotrt.MathIsinf) {
+	if !aotrt.MathCache(f, 22, aotrt.MathIsinf) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(430, 17) // C recursion near the limit
-			goto s26
+			goto s22
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetInt(f, 5, t5i)
-		if !aotrt.MathFill(ts, f, 26, aotrt.MathIsinf) {
+		if !aotrt.MathFill(ts, f, 22, aotrt.MathIsinf) {
 			aotCountKind(430, 18) // call cache not the hit
-			goto s26
+			goto s22
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathIsinf) {
 		aotCountKind(430, 17) // C recursion near the limit
-		goto s26
+		goto s22
 	}
-	xb, ok = aotrt.MathTest(ts, f, 26, aotrt.MathIsinf, float64(t5i))
+	xb, ok = aotrt.MathTest(ts, f, 22, aotrt.MathIsinf, float64(t5i))
 	if !ok {
 		aotCountKind(430, 18) // call cache not the hit
-		goto s26
+		goto s22
 	}
 	t6b = xb
 	if aotrt.Pending(ts) {
-		goto p26
+		goto p22
 	}
-q26:
-	v, ok = aotrt.LoadGlobal(ts, f, 27, 0)
+q22:
+	v, ok = aotrt.LoadGlobal(ts, f, 23, 0)
 	if !ok {
 		aotCountKind(430, 13) // global changed
-		goto s27
+		goto s23
 	}
 	t3v = v
 	t5i = -14
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinInt) {
 		aotCountKind(430, 13) // global changed
-		goto s30
+		goto s26
 	}
 	t3i = t5i
 	if aotrt.Pending(ts) {
-		goto p30
+		goto p26
 	}
-q30:
+q26:
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(430, 17) // C recursion near the limit
-		goto s31
+		goto s27
 	}
 	t3b = aotrt.BoolInt(t6b) > t3i
 	if !(t3b) {
-		goto L39
+		goto L35
 	}
-	v, ok = aotrt.LoadGlobal(ts, f, 33, 6)
+	v, ok = aotrt.LoadGlobal(ts, f, 29, 6)
 	if !ok {
 		aotCountKind(430, 13) // global changed
-		goto s33
+		goto s29
 	}
 	t3v = v
 	t5i = l2_v1
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinAbs) {
 		aotCountKind(430, 13) // global changed
-		goto s36
+		goto s32
 	}
-	if !aotrt.CacheO(f, 36) {
+	if !aotrt.CacheO(f, 32) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(430, 17) // C recursion near the limit
-			goto s36
+			goto s32
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetInt(f, 5, t5i)
-		if !aotrt.FillO(ts, f, 36) {
+		if !aotrt.FillO(ts, f, 32) {
 			aotCountKind(430, 18) // call cache not the hit
-			goto s36
+			goto s32
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(430, 17) // C recursion near the limit
-		goto s36
+		goto s32
 	}
 	xi, ok = aotrt.AbsInt(t5i)
 	if !ok {
 		aotCountKind(430, 2) // int64 overflow
-		goto s36
+		goto s32
 	}
 	t3i = xi
 	if aotrt.Pending(ts) {
-		goto p36
+		goto p32
 	}
-q36:
+q32:
 	xi, ok = aotrt.NegInt(t3i)
 	if !ok {
 		aotCountKind(430, 2) // int64 overflow
-		goto s37
+		goto s33
 	}
 	t3i = xi
 	l2_v1 = t3i
-L39:
-	v, ok = aotrt.LoadGlobal(ts, f, 39, 0)
+L35:
+	v, ok = aotrt.LoadGlobal(ts, f, 35, 0)
 	if !ok {
 		aotCountKind(430, 13) // global changed
-		goto s39
+		goto s35
 	}
 	t12v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 41, 1)
+	v, ok = aotrt.LoadGlobal(ts, f, 37, 1)
 	if !ok {
 		aotCountKind(430, 13) // global changed
-		goto s41
+		goto s37
 	}
 	t3v = v
 	t5f = 9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 44, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 40, 2)
 	if !ok {
 		aotCountKind(430, 13) // global changed
-		goto s44
+		goto s40
 	}
 	t6v = v
 	t8f = -9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 47, 3)
+	v, ok = aotrt.LoadGlobal(ts, f, 43, 3)
 	if !ok {
 		aotCountKind(430, 13) // global changed
-		goto s47
+		goto s43
 	}
 	t9v = v
 	t11f = l0_p0
 	if !aotrt.IsBuiltin(t9v, aotrt.BuiltinFloat) {
 		aotCountKind(430, 13) // global changed
-		goto s50
+		goto s46
 	}
 	t9f = t11f
 	if aotrt.Pending(ts) {
-		goto p50
+		goto p46
 	}
-q50:
+q46:
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinMax) {
 		aotCountKind(430, 13) // global changed
-		goto s51
+		goto s47
 	}
-	if !aotrt.HitFastKw(f, 51) {
+	if !aotrt.HitFastKw(f, 47) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(430, 17) // C recursion near the limit
-			goto s51
+			goto s47
 		}
 		aotrt.SetValue(f, 6, t6v)
 		aotrt.SetNull(f, 7)
 		aotrt.SetFloat(f, 8, t8f)
 		aotrt.SetFloat(f, 9, t9f)
-		if !aotrt.FillFastKw(ts, f, 51) {
+		if !aotrt.FillFastKw(ts, f, 47) {
 			aotCountKind(430, 18) // call cache not the hit
-			goto s51
+			goto s47
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(430, 17) // C recursion near the limit
-		goto s51
+		goto s47
 	}
 	xf = t8f
 	if t9f > t8f {
@@ -52451,30 +52240,30 @@ q50:
 	}
 	t6f = xf
 	if aotrt.Pending(ts) {
-		goto p51
+		goto p47
 	}
-q51:
+q47:
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinMin) {
 		aotCountKind(430, 13) // global changed
-		goto s52
+		goto s48
 	}
-	if !aotrt.HitFastKw(f, 52) {
+	if !aotrt.HitFastKw(f, 48) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(430, 17) // C recursion near the limit
-			goto s52
+			goto s48
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetFloat(f, 5, t5f)
 		aotrt.SetFloat(f, 6, t6f)
-		if !aotrt.FillFastKw(ts, f, 52) {
+		if !aotrt.FillFastKw(ts, f, 48) {
 			aotCountKind(430, 18) // call cache not the hit
-			goto s52
+			goto s48
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(430, 17) // C recursion near the limit
-		goto s52
+		goto s48
 	}
 	xf = t5f
 	if t6f < t5f {
@@ -52482,29 +52271,29 @@ q51:
 	}
 	t14f = xf
 	if aotrt.Pending(ts) {
-		goto p52
+		goto p48
 	}
-q52:
+q48:
 	if !aotrt.IsBuiltin(t12v, aotrt.BuiltinInt) {
 		aotCountKind(430, 13) // global changed
-		goto s53
+		goto s49
 	}
 	xi, ok = aotrt.FloatToInt(t14f)
 	if !ok {
 		aotCountKind(430, 7) // float to int out of int64
-		goto s53
+		goto s49
 	}
 	t3i = xi
 	if aotrt.Pending(ts) {
-		goto p53
+		goto p49
 	}
-q53:
+q49:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetFloat(f, 0, l0_p0)
 		aotrt.SetBool(f, 1, l1_v0)
 		aotrt.SetInt(f, 2, l2_v1)
 	}
-	aotrt.Pop(ts, f, 54)
+	aotrt.Pop(ts, f, 50)
 	return aotrt.Int(t3i)
 p0:
 	aotCountPending(430, 0)
@@ -52609,11 +52398,31 @@ p17:
 	goto q17
 w17:
 	return aotCountAfter(430, ts, f, 17, 18)
+p22:
+	aotCountPending(430, 22)
+	aotrt.SetFloat(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_v0)
+	aotrt.SetInt(f, 2, l2_v1)
+	aotrt.SetBool(f, 6, t6b)
+	switch aotrt.DoPending(ts, f, 22, 3) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(430, ts, f, 22)
+	case aotrt.PendingLocals:
+		aotCountKind(430, 23) // frame locals changed by pending work
+		goto w22
+	case aotrt.PendingBreaker:
+		aotCountKind(430, 24) // eval breaker after pending work
+		goto w22
+	}
+	goto q22
+w22:
+	return aotCountAfter(430, ts, f, 22, 23)
 p26:
 	aotCountPending(430, 26)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
+	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetBool(f, 6, t6b)
 	switch aotrt.DoPending(ts, f, 26, 3) {
 	case aotrt.PendingRaised:
@@ -52628,47 +52437,27 @@ p26:
 	goto q26
 w26:
 	return aotCountAfter(430, ts, f, 26, 27)
-p30:
-	aotCountPending(430, 30)
+p32:
+	aotCountPending(430, 32)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetBool(f, 6, t6b)
-	switch aotrt.DoPending(ts, f, 30, 3) {
+	switch aotrt.DoPending(ts, f, 32, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(430, ts, f, 30)
+		return aotCountUnwind(430, ts, f, 32)
 	case aotrt.PendingLocals:
 		aotCountKind(430, 23) // frame locals changed by pending work
-		goto w30
+		goto w32
 	case aotrt.PendingBreaker:
 		aotCountKind(430, 24) // eval breaker after pending work
-		goto w30
+		goto w32
 	}
-	goto q30
-w30:
-	return aotCountAfter(430, ts, f, 30, 31)
-p36:
-	aotCountPending(430, 36)
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetInt(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, t3i)
-	switch aotrt.DoPending(ts, f, 36, 3) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(430, ts, f, 36)
-	case aotrt.PendingLocals:
-		aotCountKind(430, 23) // frame locals changed by pending work
-		goto w36
-	case aotrt.PendingBreaker:
-		aotCountKind(430, 24) // eval breaker after pending work
-		goto w36
-	}
-	goto q36
-w36:
-	return aotCountAfter(430, ts, f, 36, 37)
-p50:
-	aotCountPending(430, 50)
+	goto q32
+w32:
+	return aotCountAfter(430, ts, f, 32, 33)
+p46:
+	aotCountPending(430, 46)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -52681,21 +52470,21 @@ p50:
 	aotrt.SetFloat(f, 9, t9f)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	switch aotrt.DoPending(ts, f, 50, 3) {
+	switch aotrt.DoPending(ts, f, 46, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(430, ts, f, 50)
+		return aotCountUnwind(430, ts, f, 46)
 	case aotrt.PendingLocals:
 		aotCountKind(430, 23) // frame locals changed by pending work
-		goto w50
+		goto w46
 	case aotrt.PendingBreaker:
 		aotCountKind(430, 24) // eval breaker after pending work
-		goto w50
+		goto w46
 	}
-	goto q50
-w50:
-	return aotCountAfter(430, ts, f, 50, 51)
-p51:
-	aotCountPending(430, 51)
+	goto q46
+w46:
+	return aotCountAfter(430, ts, f, 46, 47)
+p47:
+	aotCountPending(430, 47)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -52705,59 +52494,59 @@ p51:
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	switch aotrt.DoPending(ts, f, 51, 3) {
+	switch aotrt.DoPending(ts, f, 47, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(430, ts, f, 51)
+		return aotCountUnwind(430, ts, f, 47)
 	case aotrt.PendingLocals:
 		aotCountKind(430, 23) // frame locals changed by pending work
-		goto w51
+		goto w47
 	case aotrt.PendingBreaker:
 		aotCountKind(430, 24) // eval breaker after pending work
-		goto w51
+		goto w47
 	}
-	goto q51
-w51:
-	return aotCountAfter(430, ts, f, 51, 52)
-p52:
-	aotCountPending(430, 52)
+	goto q47
+w47:
+	return aotCountAfter(430, ts, f, 47, 48)
+p48:
+	aotCountPending(430, 48)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetFloat(f, 14, t14f)
-	switch aotrt.DoPending(ts, f, 52, 3) {
+	switch aotrt.DoPending(ts, f, 48, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(430, ts, f, 52)
+		return aotCountUnwind(430, ts, f, 48)
 	case aotrt.PendingLocals:
 		aotCountKind(430, 23) // frame locals changed by pending work
-		goto w52
+		goto w48
 	case aotrt.PendingBreaker:
 		aotCountKind(430, 24) // eval breaker after pending work
-		goto w52
+		goto w48
 	}
-	goto q52
-w52:
-	return aotCountAfter(430, ts, f, 52, 53)
-p53:
-	aotCountPending(430, 53)
+	goto q48
+w48:
+	return aotCountAfter(430, ts, f, 48, 49)
+p49:
+	aotCountPending(430, 49)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, t3i)
-	switch aotrt.DoPending(ts, f, 53, 3) {
+	switch aotrt.DoPending(ts, f, 49, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(430, ts, f, 53)
+		return aotCountUnwind(430, ts, f, 49)
 	case aotrt.PendingLocals:
 		aotCountKind(430, 23) // frame locals changed by pending work
-		goto w53
+		goto w49
 	case aotrt.PendingBreaker:
 		aotCountKind(430, 24) // eval breaker after pending work
-		goto w53
+		goto w49
 	}
-	goto q53
-w53:
-	return aotCountAfter(430, ts, f, 53, 54)
+	goto q49
+w49:
+	return aotCountAfter(430, ts, f, 49, 50)
 s3:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
@@ -52845,24 +52634,20 @@ s20:
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetValue(f, 3, t3v)
 	return aotCountStop(430, ts, f, 20)
+s22:
+	aotrt.SetFloat(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_v0)
+	aotrt.SetInt(f, 2, l2_v1)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetInt(f, 5, t5i)
+	return aotCountStop(430, ts, f, 22)
 s23:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetBool(f, 6, t6b)
 	return aotCountStop(430, ts, f, 23)
-s25:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetInt(f, 2, l2_v1)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(430, ts, f, 25)
 s26:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
@@ -52870,61 +52655,47 @@ s26:
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
+	aotrt.SetBool(f, 6, t6b)
 	return aotCountStop(430, ts, f, 26)
 s27:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
+	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetBool(f, 6, t6b)
 	return aotCountStop(430, ts, f, 27)
-s30:
+s29:
+	aotrt.SetFloat(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_v0)
+	aotrt.SetInt(f, 2, l2_v1)
+	return aotCountStop(430, ts, f, 29)
+s32:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetBool(f, 6, t6b)
-	return aotCountStop(430, ts, f, 30)
-s31:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetInt(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetBool(f, 6, t6b)
-	return aotCountStop(430, ts, f, 31)
+	return aotCountStop(430, ts, f, 32)
 s33:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
-	return aotCountStop(430, ts, f, 33)
-s36:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetInt(f, 2, l2_v1)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(430, ts, f, 36)
-s37:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, t3i)
-	return aotCountStop(430, ts, f, 37)
-s39:
+	return aotCountStop(430, ts, f, 33)
+s35:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
-	return aotCountStop(430, ts, f, 39)
-s41:
+	return aotCountStop(430, ts, f, 35)
+s37:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	return aotCountStop(430, ts, f, 41)
-s44:
+	return aotCountStop(430, ts, f, 37)
+s40:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -52933,8 +52704,8 @@ s44:
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	return aotCountStop(430, ts, f, 44)
-s47:
+	return aotCountStop(430, ts, f, 40)
+s43:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -52946,8 +52717,8 @@ s47:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	return aotCountStop(430, ts, f, 47)
-s50:
+	return aotCountStop(430, ts, f, 43)
+s46:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -52962,8 +52733,8 @@ s50:
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	return aotCountStop(430, ts, f, 50)
-s51:
+	return aotCountStop(430, ts, f, 46)
+s47:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -52976,8 +52747,8 @@ s51:
 	aotrt.SetFloat(f, 9, t9f)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	return aotCountStop(430, ts, f, 51)
-s52:
+	return aotCountStop(430, ts, f, 47)
+s48:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -52987,15 +52758,15 @@ s52:
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
-	return aotCountStop(430, ts, f, 52)
-s53:
+	return aotCountStop(430, ts, f, 48)
+s49:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetValue(f, 12, t12v)
 	aotrt.SetNull(f, 13)
 	aotrt.SetFloat(f, 14, t14f)
-	return aotCountStop(430, ts, f, 53)
+	return aotCountStop(430, ts, f, 49)
 }
 
 // rand.rf006 (gen/rand.py, line 57): (p0: int, p1: bool, p2: float) -> bool
@@ -53009,17 +52780,17 @@ s53:
 //	  6 Move A=3 B=5 C=0
 //	  7 LoadGlobal A=5 B=1 C=0
 //	  8 LoadNull A=6 B=0 C=0
-//	  9 LoadConst A=10 B=0 C=0
+//	  9 LoadInt A=10 B=1 C=0
 //	 10 LoadGlobal A=7 B=2 C=0
 //	 11 LoadNull A=8 B=0 C=0
 //	 12 Negative A=9 B=0 C=0
 //	 13 Call A=8 B=7 C=1
-//	 14 LoadConst A=7 B=1 C=0
+//	 14 LoadInt A=7 B=3 C=0
 //	 15 Remainder A=7 B=8 C=7
 //	 16 Add A=7 B=10 C=7
 //	 17 Call A=10 B=5 C=1
 //	 18 GetIter A=10 B=10 C=0
-//	 19 ForIter A=5 B=10 C=47
+//	 19 ForIter A=5 B=10 C=43
 //	 20 Move A=4 B=5 C=0
 //	 21 Move A=11 B=0 C=0
 //	 22 LoadGlobal A=5 B=2 C=0
@@ -53029,27 +52800,23 @@ s53:
 //	 26 Move A=9 B=4 C=0
 //	 27 Call A=7 B=7 C=1
 //	 28 Call A=6 B=5 C=1
-//	 29 LoadConst A=5 B=2 C=0
+//	 29 LoadConst A=5 B=1 C=0
 //	 30 Add A=5 B=6 C=5
 //	 31 TrueDivide A=8 B=11 C=5
-//	 32 LoadConst A=9 B=3 C=0
+//	 32 LoadConst A=9 B=2 C=0
 //	 33 LoadGlobal A=5 B=2 C=0
 //	 34 LoadNull A=6 B=0 C=0
-//	 35 LoadConst A=11 B=4 C=0
-//	 36 LoadConst A=7 B=5 C=0
-//	 37 Power A=11 B=11 C=7
-//	 38 LoadConst A=7 B=0 C=0
-//	 39 Subtract A=7 B=11 C=7
-//	 40 Call A=5 B=5 C=1
-//	 41 LoadConst A=6 B=0 C=0
-//	 42 Add A=5 B=5 C=6
-//	 43 Remainder A=5 B=9 C=5
-//	 44 Add A=5 B=8 C=5
-//	 45 Move A=2 B=5 C=0
-//	 46 JumpBackward A=19 B=0 C=0
-//	 47 LoadCommonConstant A=5 B=10 C=0
-//	 48 Ne A=5 B=1 C=5
-//	 49 Return A=5 B=0 C=0
+//	 35 LoadConst A=7 B=3 C=0
+//	 36 Call A=6 B=5 C=1
+//	 37 LoadInt A=5 B=1 C=0
+//	 38 Add A=5 B=6 C=5
+//	 39 Remainder A=5 B=9 C=5
+//	 40 Add A=5 B=8 C=5
+//	 41 Move A=2 B=5 C=0
+//	 42 JumpBackward A=19 B=0 C=0
+//	 43 LoadCommonConstant A=5 B=10 C=0
+//	 44 Ne A=5 B=1 C=5
+//	 45 Return A=5 B=0 C=0
 
 func aotEntry_rand_Srf006(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -53217,7 +52984,7 @@ q17:
 	t10nx, t10sp, t10ln = t10lo, t10st, xi
 L19:
 	if t10ln <= 0 {
-		goto L47
+		goto L43
 	}
 	t5i = t10nx
 	t10nx += t10sp
@@ -53293,66 +53060,48 @@ q28:
 		goto s33
 	}
 	t5v = v
-	t11i = 2
-	t7i = 31
-	if t7i < 0 {
-		aotCountKind(431, 5) // negative int exponent
-		goto s37
-	}
-	xi, ok = aotrt.PowInt(t11i, t7i)
-	if !ok {
-		aotCountKind(431, 2) // int64 overflow
-		goto s37
-	}
-	t11i = xi
-	t7i = 1
-	xi, ok = aotrt.SubInt(t11i, t7i)
-	if !ok {
-		aotCountKind(431, 2) // int64 overflow
-		goto s39
-	}
-	t7i = xi
+	t7i = 2147483647
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinAbs) {
 		aotCountKind(431, 13) // global changed
-		goto s40
+		goto s36
 	}
-	if !aotrt.CacheO(f, 40) {
+	if !aotrt.CacheO(f, 36) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(431, 17) // C recursion near the limit
-			goto s40
+			goto s36
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetInt(f, 7, t7i)
-		if !aotrt.FillO(ts, f, 40) {
+		if !aotrt.FillO(ts, f, 36) {
 			aotCountKind(431, 18) // call cache not the hit
-			goto s40
+			goto s36
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(431, 17) // C recursion near the limit
-		goto s40
+		goto s36
 	}
 	xi, ok = aotrt.AbsInt(t7i)
 	if !ok {
 		aotCountKind(431, 2) // int64 overflow
-		goto s40
+		goto s36
 	}
-	t5i = xi
+	t6i = xi
 	if aotrt.Pending(ts) {
-		goto p40
+		goto p36
 	}
-q40:
-	t6i = 1
-	xi, ok = aotrt.AddInt(t5i, t6i)
+q36:
+	t5i = 1
+	xi, ok = aotrt.AddInt(t6i, t5i)
 	if !ok {
 		aotCountKind(431, 2) // int64 overflow
-		goto s42
+		goto s38
 	}
 	t5i = xi
 	if t5i == 0 {
 		aotCountKind(431, 3) // zero divisor
-		goto s43
+		goto s39
 	}
 	xi = aotrt.ModInt(t9i, t5i)
 	t5i = xi
@@ -53360,15 +53109,15 @@ q40:
 	t5f = xf
 	l2_p2 = t5f
 	if aotrt.Breaker(ts) {
-		goto p46
+		goto p42
 	}
-r46:
+r42:
 	goto L19
-L47:
+L43:
 	t5b = false
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(431, 17) // C recursion near the limit
-		goto s48
+		goto s44
 	}
 	t5b = aotrt.BoolInt(l1_p1) != aotrt.BoolInt(t5b)
 	if aotrt.HasFrameObject(f) {
@@ -53380,7 +53129,7 @@ L47:
 			aotrt.SetInt(f, 4, l4_j0)
 		}
 	}
-	aotrt.Pop(ts, f, 49)
+	aotrt.Pop(ts, f, 45)
 	return aotrt.Bool(t5b)
 p0:
 	aotCountPending(431, 0)
@@ -53510,51 +53259,51 @@ p28:
 	goto q28
 w28:
 	return aotCountAfter(431, ts, f, 28, 29)
-p40:
-	aotCountPending(431, 40)
+p36:
+	aotCountPending(431, 36)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
 	aotrt.SetBool(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_j0)
-	aotrt.SetInt(f, 5, t5i)
+	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetInt(f, 9, t9i)
 	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
-	switch aotrt.DoPending(ts, f, 40, 5) {
+	switch aotrt.DoPending(ts, f, 36, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(431, ts, f, 40)
+		return aotCountUnwind(431, ts, f, 36)
 	case aotrt.PendingLocals:
 		aotCountKind(431, 23) // frame locals changed by pending work
-		goto w40
+		goto w36
 	case aotrt.PendingBreaker:
 		aotCountKind(431, 24) // eval breaker after pending work
-		goto w40
+		goto w36
 	}
-	goto q40
-w40:
-	return aotCountAfter(431, ts, f, 40, 41)
-p46:
-	aotCountPending(431, 46)
+	goto q36
+w36:
+	return aotCountAfter(431, ts, f, 36, 37)
+p42:
+	aotCountPending(431, 42)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
 	aotrt.SetBool(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_j0)
 	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
-	switch aotrt.DoPending(ts, f, 46, 5) {
+	switch aotrt.DoPending(ts, f, 42, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(431, ts, f, 46)
+		return aotCountUnwind(431, ts, f, 42)
 	case aotrt.PendingLocals:
 		aotCountKind(431, 23) // frame locals changed by pending work
-		goto w46
+		goto w42
 	case aotrt.PendingBreaker:
 		aotCountKind(431, 24) // eval breaker after pending work
-		goto w46
+		goto w42
 	}
-	goto r46
-w46:
-	return aotCountAfter(431, ts, f, 46, 19)
+	goto r42
+w42:
+	return aotCountAfter(431, ts, f, 42, 19)
 s1:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
@@ -53721,7 +53470,7 @@ s33:
 	aotrt.SetInt(f, 9, t9i)
 	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
 	return aotCountStop(431, ts, f, 33)
-s37:
+s36:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
@@ -53733,36 +53482,8 @@ s37:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetInt(f, 9, t9i)
 	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(431, ts, f, 37)
-s39:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_p2)
-	aotrt.SetBool(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, l4_j0)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(431, ts, f, 39)
-s40:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_p2)
-	aotrt.SetBool(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, l4_j0)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
-	return aotCountStop(431, ts, f, 40)
-s42:
+	return aotCountStop(431, ts, f, 36)
+s38:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
@@ -53773,8 +53494,8 @@ s42:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetInt(f, 9, t9i)
 	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
-	return aotCountStop(431, ts, f, 42)
-s43:
+	return aotCountStop(431, ts, f, 38)
+s39:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
@@ -53784,8 +53505,8 @@ s43:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetInt(f, 9, t9i)
 	aotrt.SetRangeIter(f, 10, t10nx, t10sp, t10ln)
-	return aotCountStop(431, ts, f, 43)
-s48:
+	return aotCountStop(431, ts, f, 39)
+s44:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
@@ -53794,13 +53515,13 @@ s48:
 		aotrt.SetInt(f, 4, l4_j0)
 	}
 	aotrt.SetBool(f, 5, t5b)
-	return aotCountStop(431, ts, f, 48)
+	return aotCountStop(431, ts, f, 44)
 }
 
 // rand.rf007 (gen/rand.py, line 64): (p0: int, p1: int, p2: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=2 C=0
 //	  2 FloorDivide A=5 B=2 C=5
 //	  3 Move A=3 B=5 C=0
 //	  4 Move A=10 B=5 C=0
@@ -54748,13 +54469,13 @@ s54:
 //	  0 Nop A=0 B=0 C=0
 //	  1 Lt A=4 B=2 C=2
 //	  2 Move A=3 B=4 C=0
-//	  3 LoadConst A=7 B=0 C=0
+//	  3 LoadConst A=7 B=1 C=0
 //	  4 LoadGlobal A=4 B=0 C=0
 //	  5 LoadNull A=5 B=0 C=0
-//	  6 LoadConst A=6 B=1 C=0
+//	  6 LoadInt A=6 B=16 C=0
 //	  7 Multiply A=6 B=2 C=6
 //	  8 Call A=5 B=4 C=1
-//	  9 LoadConst A=4 B=2 C=0
+//	  9 LoadInt A=4 B=1 C=0
 //	 10 Add A=4 B=5 C=4
 //	 11 FloorDivide A=4 B=7 C=4
 //	 12 Move A=2 B=4 C=0
@@ -54962,48 +54683,40 @@ s14:
 // rand.rf009 (gen/rand.py, line 77): (p0: bool, p1: bool) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=6 C=0
 //	  2 LoadCommonConstant A=3 B=9 C=0
 //	  3 Le A=3 B=4 C=3
 //	  4 Move A=2 B=3 C=0
-//	  5 LoadConst A=4 B=1 C=0
-//	  6 LoadConst A=3 B=2 C=0
-//	  7 Power A=3 B=4 C=3
-//	  8 LoadConst A=4 B=3 C=0
-//	  9 Subtract A=6 B=3 C=4
-//	 10 LoadGlobal A=3 B=0 C=0
-//	 11 LoadNull A=4 B=0 C=0
-//	 12 LoadConst A=5 B=4 C=0
-//	 13 Call A=4 B=3 C=1
-//	 14 LoadConst A=3 B=5 C=0
-//	 15 Add A=3 B=4 C=3
-//	 16 LoadConst A=5 B=1 C=0
-//	 17 LoadConst A=4 B=2 C=0
-//	 18 Power A=5 B=5 C=4
-//	 19 LoadConst A=4 B=6 C=0
-//	 20 Remainder A=4 B=5 C=4
-//	 21 Power A=3 B=3 C=4
-//	 22 Le A=3 B=6 C=3
-//	 23 JumpIfFalse A=3 B=31 C=0
-//	 24 LoadConst A=6 B=0 C=0
-//	 25 LoadGlobal A=3 B=1 C=0
-//	 26 LoadMethod A=3 B=3 C=2
-//	 27 LoadConst A=5 B=7 C=0
-//	 28 Call A=3 B=3 C=1
-//	 29 Gt A=3 B=6 C=3
-//	 30 Move A=2 B=3 C=0
-//	 31 LoadGlobal A=3 B=3 C=0
-//	 32 LoadNull A=4 B=0 C=0
-//	 33 Move A=5 B=1 C=0
-//	 34 Call A=6 B=3 C=1
-//	 35 LoadGlobal A=3 B=3 C=0
-//	 36 LoadNull A=4 B=0 C=0
-//	 37 Move A=5 B=1 C=0
-//	 38 Call A=4 B=3 C=1
-//	 39 LoadConst A=3 B=8 C=0
-//	 40 Multiply A=3 B=4 C=3
-//	 41 Add A=3 B=6 C=3
-//	 42 Return A=3 B=0 C=0
+//	  5 LoadConst A=6 B=3 C=0
+//	  6 LoadGlobal A=3 B=0 C=0
+//	  7 LoadNull A=4 B=0 C=0
+//	  8 LoadConst A=5 B=4 C=0
+//	  9 Call A=3 B=3 C=1
+//	 10 LoadInt A=4 B=1 C=0
+//	 11 Add A=3 B=3 C=4
+//	 12 LoadInt A=4 B=0 C=0
+//	 13 Power A=3 B=3 C=4
+//	 14 Le A=3 B=6 C=3
+//	 15 JumpIfFalse A=3 B=23 C=0
+//	 16 LoadInt A=6 B=6 C=0
+//	 17 LoadGlobal A=3 B=1 C=0
+//	 18 LoadMethod A=3 B=3 C=2
+//	 19 LoadConst A=5 B=1 C=0
+//	 20 Call A=3 B=3 C=1
+//	 21 Gt A=3 B=6 C=3
+//	 22 Move A=2 B=3 C=0
+//	 23 LoadGlobal A=3 B=3 C=0
+//	 24 LoadNull A=4 B=0 C=0
+//	 25 Move A=5 B=1 C=0
+//	 26 Call A=6 B=3 C=1
+//	 27 LoadGlobal A=3 B=3 C=0
+//	 28 LoadNull A=4 B=0 C=0
+//	 29 Move A=5 B=1 C=0
+//	 30 Call A=4 B=3 C=1
+//	 31 LoadConst A=3 B=2 C=0
+//	 32 Multiply A=3 B=4 C=3
+//	 33 Add A=3 B=6 C=3
+//	 34 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf009(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -55045,198 +54758,162 @@ q0:
 	}
 	t3b = t4i <= aotrt.BoolInt(t3b)
 	l2_v0 = t3b
-	t4i = 2
-	t3i = 62
-	if t3i < 0 {
-		aotCountKind(434, 5) // negative int exponent
-		goto s7
-	}
-	xi, ok = aotrt.PowInt(t4i, t3i)
-	if !ok {
-		aotCountKind(434, 2) // int64 overflow
-		goto s7
-	}
-	t3i = xi
-	t4i = -16
-	xi, ok = aotrt.SubInt(t3i, t4i)
-	if !ok {
-		aotCountKind(434, 2) // int64 overflow
-		goto s9
-	}
-	t6i = xi
-	v, ok = aotrt.LoadGlobal(ts, f, 10, 0)
+	t6i = 4611686018427387920
+	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
 		aotCountKind(434, 13) // global changed
-		goto s10
+		goto s6
 	}
 	t3v = v
 	t5i = -4
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinAbs) {
 		aotCountKind(434, 13) // global changed
-		goto s13
+		goto s9
 	}
-	if !aotrt.CacheO(f, 13) {
+	if !aotrt.CacheO(f, 9) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(434, 17) // C recursion near the limit
-			goto s13
+			goto s9
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetInt(f, 5, t5i)
-		if !aotrt.FillO(ts, f, 13) {
+		if !aotrt.FillO(ts, f, 9) {
 			aotCountKind(434, 18) // call cache not the hit
-			goto s13
+			goto s9
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(434, 17) // C recursion near the limit
-		goto s13
+		goto s9
 	}
 	xi, ok = aotrt.AbsInt(t5i)
 	if !ok {
 		aotCountKind(434, 2) // int64 overflow
-		goto s13
-	}
-	t4i = xi
-	if aotrt.Pending(ts) {
-		goto p13
-	}
-q13:
-	t3i = 1
-	xi, ok = aotrt.AddInt(t4i, t3i)
-	if !ok {
-		aotCountKind(434, 2) // int64 overflow
-		goto s15
+		goto s9
 	}
 	t3i = xi
-	t5i = 2
-	t4i = 62
-	if t4i < 0 {
-		aotCountKind(434, 5) // negative int exponent
-		goto s18
+	if aotrt.Pending(ts) {
+		goto p9
 	}
-	xi, ok = aotrt.PowInt(t5i, t4i)
+q9:
+	t4i = 1
+	xi, ok = aotrt.AddInt(t3i, t4i)
 	if !ok {
 		aotCountKind(434, 2) // int64 overflow
-		goto s18
+		goto s11
 	}
-	t5i = xi
-	t4i = 4
-	if t4i == 0 {
-		aotCountKind(434, 3) // zero divisor
-		goto s20
-	}
-	xi = aotrt.ModInt(t5i, t4i)
-	t4i = xi
+	t3i = xi
+	t4i = 0
 	if t4i < 0 {
 		aotCountKind(434, 5) // negative int exponent
-		goto s21
+		goto s13
 	}
 	xi, ok = aotrt.PowInt(t3i, t4i)
 	if !ok {
 		aotCountKind(434, 2) // int64 overflow
-		goto s21
+		goto s13
 	}
 	t3i = xi
 	t3b = t6i <= t3i
 	if !(t3b) {
-		goto L31
+		goto L23
 	}
 	t6i = 6
-	v, ok = aotrt.LoadGlobal(ts, f, 25, 1)
+	v, ok = aotrt.LoadGlobal(ts, f, 17, 1)
 	if !ok {
 		aotCountKind(434, 13) // global changed
-		goto s25
+		goto s17
 	}
 	t3v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 26, 2, t3v)
+	v, ok = aotrt.LoadModuleAttr(ts, f, 18, 2, t3v)
 	if !ok {
 		aotCountKind(434, 14) // math attribute changed
-		goto s26
+		goto s18
 	}
 	t3v = v
 	t5f = 1.5
 	if !aotrt.IsMath(t3v, aotrt.MathIsinf) {
 		aotCountKind(434, 14) // math attribute changed
-		goto s28
+		goto s20
 	}
-	if !aotrt.MathCache(f, 28, aotrt.MathIsinf) {
+	if !aotrt.MathCache(f, 20, aotrt.MathIsinf) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(434, 17) // C recursion near the limit
-			goto s28
+			goto s20
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetFloat(f, 5, t5f)
-		if !aotrt.MathFill(ts, f, 28, aotrt.MathIsinf) {
+		if !aotrt.MathFill(ts, f, 20, aotrt.MathIsinf) {
 			aotCountKind(434, 18) // call cache not the hit
-			goto s28
+			goto s20
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathIsinf) {
 		aotCountKind(434, 17) // C recursion near the limit
-		goto s28
+		goto s20
 	}
-	xb, ok = aotrt.MathTest(ts, f, 28, aotrt.MathIsinf, t5f)
+	xb, ok = aotrt.MathTest(ts, f, 20, aotrt.MathIsinf, t5f)
 	if !ok {
 		aotCountKind(434, 18) // call cache not the hit
-		goto s28
+		goto s20
 	}
 	t3b = xb
 	if aotrt.Pending(ts) {
-		goto p28
+		goto p20
 	}
-q28:
+q20:
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(434, 17) // C recursion near the limit
-		goto s29
+		goto s21
 	}
 	t3b = t6i > aotrt.BoolInt(t3b)
 	l2_v0 = t3b
-L31:
-	v, ok = aotrt.LoadGlobal(ts, f, 31, 3)
+L23:
+	v, ok = aotrt.LoadGlobal(ts, f, 23, 3)
 	if !ok {
 		aotCountKind(434, 13) // global changed
-		goto s31
+		goto s23
 	}
 	t3v = v
 	t5b = l1_p1
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinFloat) {
 		aotCountKind(434, 13) // global changed
-		goto s34
+		goto s26
 	}
 	t6f = aotrt.BoolFloat(t5b)
 	if aotrt.Pending(ts) {
-		goto p34
+		goto p26
 	}
-q34:
-	v, ok = aotrt.LoadGlobal(ts, f, 35, 3)
+q26:
+	v, ok = aotrt.LoadGlobal(ts, f, 27, 3)
 	if !ok {
 		aotCountKind(434, 13) // global changed
-		goto s35
+		goto s27
 	}
 	t3v = v
 	t5b = l1_p1
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinFloat) {
 		aotCountKind(434, 13) // global changed
-		goto s38
+		goto s30
 	}
 	t4f = aotrt.BoolFloat(t5b)
 	if aotrt.Pending(ts) {
-		goto p38
+		goto p30
 	}
-q38:
+q30:
 	t3f = 0.5
 	xf = float64(t4f * t3f)
 	if xf != xf && t4f != t4f && t3f != t3f {
 		aotCountKind(434, 12) // two NaN operands
-		goto s40
+		goto s32
 	}
 	t3f = xf
 	xf = t6f + t3f
 	if xf != xf && t6f != t6f && t3f != t3f {
 		aotCountKind(434, 12) // two NaN operands
-		goto s41
+		goto s33
 	}
 	t3f = xf
 	if aotrt.HasFrameObject(f) {
@@ -55244,7 +54921,7 @@ q38:
 		aotrt.SetBool(f, 1, l1_p1)
 		aotrt.SetBool(f, 2, l2_v0)
 	}
-	aotrt.Pop(ts, f, 42)
+	aotrt.Pop(ts, f, 34)
 	return aotrt.Float(t3f)
 p0:
 	aotCountPending(434, 0)
@@ -55263,112 +54940,98 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(434, ts, f, 0, 1)
-p13:
-	aotCountPending(434, 13)
+p9:
+	aotCountPending(434, 9)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetInt(f, 6, t6i)
-	switch aotrt.DoPending(ts, f, 13, 3) {
+	switch aotrt.DoPending(ts, f, 9, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(434, ts, f, 13)
+		return aotCountUnwind(434, ts, f, 9)
 	case aotrt.PendingLocals:
 		aotCountKind(434, 23) // frame locals changed by pending work
-		goto w13
+		goto w9
 	case aotrt.PendingBreaker:
 		aotCountKind(434, 24) // eval breaker after pending work
-		goto w13
+		goto w9
 	}
-	goto q13
-w13:
-	return aotCountAfter(434, ts, f, 13, 14)
-p28:
-	aotCountPending(434, 28)
+	goto q9
+w9:
+	return aotCountAfter(434, ts, f, 9, 10)
+p20:
+	aotCountPending(434, 20)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, t3b)
 	aotrt.SetInt(f, 6, t6i)
-	switch aotrt.DoPending(ts, f, 28, 3) {
+	switch aotrt.DoPending(ts, f, 20, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(434, ts, f, 28)
+		return aotCountUnwind(434, ts, f, 20)
 	case aotrt.PendingLocals:
 		aotCountKind(434, 23) // frame locals changed by pending work
-		goto w28
+		goto w20
 	case aotrt.PendingBreaker:
 		aotCountKind(434, 24) // eval breaker after pending work
-		goto w28
+		goto w20
 	}
-	goto q28
-w28:
-	return aotCountAfter(434, ts, f, 28, 29)
-p34:
-	aotCountPending(434, 34)
+	goto q20
+w20:
+	return aotCountAfter(434, ts, f, 20, 21)
+p26:
+	aotCountPending(434, 26)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetFloat(f, 6, t6f)
-	switch aotrt.DoPending(ts, f, 34, 3) {
+	switch aotrt.DoPending(ts, f, 26, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(434, ts, f, 34)
+		return aotCountUnwind(434, ts, f, 26)
 	case aotrt.PendingLocals:
 		aotCountKind(434, 23) // frame locals changed by pending work
-		goto w34
+		goto w26
 	case aotrt.PendingBreaker:
 		aotCountKind(434, 24) // eval breaker after pending work
-		goto w34
+		goto w26
 	}
-	goto q34
-w34:
-	return aotCountAfter(434, ts, f, 34, 35)
-p38:
-	aotCountPending(434, 38)
+	goto q26
+w26:
+	return aotCountAfter(434, ts, f, 26, 27)
+p30:
+	aotCountPending(434, 30)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 6, t6f)
-	switch aotrt.DoPending(ts, f, 38, 3) {
+	switch aotrt.DoPending(ts, f, 30, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(434, ts, f, 38)
+		return aotCountUnwind(434, ts, f, 30)
 	case aotrt.PendingLocals:
 		aotCountKind(434, 23) // frame locals changed by pending work
-		goto w38
+		goto w30
 	case aotrt.PendingBreaker:
 		aotCountKind(434, 24) // eval breaker after pending work
-		goto w38
+		goto w30
 	}
-	goto q38
-w38:
-	return aotCountAfter(434, ts, f, 38, 39)
+	goto q30
+w30:
+	return aotCountAfter(434, ts, f, 30, 31)
 s3:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 3, t3b)
 	aotrt.SetInt(f, 4, t4i)
 	return aotCountStop(434, ts, f, 3)
-s7:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(434, ts, f, 7)
-s9:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(434, ts, f, 9)
-s10:
+s6:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 10)
-s13:
+	return aotCountStop(434, ts, f, 6)
+s9:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
@@ -55376,55 +55039,37 @@ s13:
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 6, t6i)
+	return aotCountStop(434, ts, f, 9)
+s11:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_v0)
+	aotrt.SetInt(f, 3, t3i)
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 6, t6i)
+	return aotCountStop(434, ts, f, 11)
+s13:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_v0)
+	aotrt.SetInt(f, 3, t3i)
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 6, t6i)
 	return aotCountStop(434, ts, f, 13)
-s15:
+s17:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 15)
+	return aotCountStop(434, ts, f, 17)
 s18:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 18)
-s20:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 20)
-s21:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 21)
-s25:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 25)
-s26:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 26)
-s28:
+	return aotCountStop(434, ts, f, 18)
+s20:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
@@ -55432,89 +55077,85 @@ s28:
 	aotrt.SetNull(f, 4)
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 28)
-s29:
+	return aotCountStop(434, ts, f, 20)
+s21:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, t3b)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(434, ts, f, 29)
-s31:
+	return aotCountStop(434, ts, f, 21)
+s23:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
-	return aotCountStop(434, ts, f, 31)
-s34:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetBool(f, 5, t5b)
-	return aotCountStop(434, ts, f, 34)
-s35:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_v0)
-	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(434, ts, f, 35)
-s38:
+	return aotCountStop(434, ts, f, 23)
+s26:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetBool(f, 5, t5b)
+	return aotCountStop(434, ts, f, 26)
+s27:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(434, ts, f, 38)
-s40:
+	return aotCountStop(434, ts, f, 27)
+s30:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetBool(f, 5, t5b)
+	aotrt.SetFloat(f, 6, t6f)
+	return aotCountStop(434, ts, f, 30)
+s32:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(434, ts, f, 40)
-s41:
+	return aotCountStop(434, ts, f, 32)
+s33:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(434, ts, f, 41)
+	return aotCountStop(434, ts, f, 33)
 }
 
 // rand.rf010 (gen/rand.py, line 84): (p0: float, p1: bool) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
-//	  2 LoadConst A=5 B=1 C=0
-//	  3 Power A=5 B=4 C=5
-//	  4 LoadConst A=4 B=2 C=0
-//	  5 Subtract A=4 B=5 C=4
-//	  6 Move A=2 B=4 C=0
-//	  7 LoadConst A=4 B=3 C=0
-//	  8 Move A=3 B=4 C=0
-//	  9 LoadConst A=4 B=0 C=0
-//	 10 Lt A=4 B=3 C=4
-//	 11 JumpIfFalse A=4 B=23 C=0
-//	 12 Move A=7 B=2 C=0
-//	 13 LoadGlobal A=4 B=0 C=0
-//	 14 LoadNull A=5 B=0 C=0
-//	 15 Move A=6 B=2 C=0
-//	 16 Call A=4 B=4 C=1
-//	 17 InplaceAdd A=4 B=7 C=4
-//	 18 Move A=2 B=4 C=0
-//	 19 LoadConst A=4 B=2 C=0
-//	 20 InplaceAdd A=4 B=3 C=4
-//	 21 Move A=3 B=4 C=0
-//	 22 JumpBackward A=9 B=0 C=0
-//	 23 LoadGlobal A=4 B=0 C=0
-//	 24 LoadNull A=5 B=0 C=0
-//	 25 Move A=6 B=1 C=0
-//	 26 Call A=4 B=4 C=1
-//	 27 Return A=4 B=0 C=0
+//	  1 LoadConst A=4 B=1 C=0
+//	  2 Move A=2 B=4 C=0
+//	  3 LoadInt A=4 B=0 C=0
+//	  4 Move A=3 B=4 C=0
+//	  5 LoadInt A=4 B=2 C=0
+//	  6 Lt A=4 B=3 C=4
+//	  7 JumpIfFalse A=4 B=19 C=0
+//	  8 Move A=7 B=2 C=0
+//	  9 LoadGlobal A=4 B=0 C=0
+//	 10 LoadNull A=5 B=0 C=0
+//	 11 Move A=6 B=2 C=0
+//	 12 Call A=4 B=4 C=1
+//	 13 InplaceAdd A=4 B=7 C=4
+//	 14 Move A=2 B=4 C=0
+//	 15 LoadInt A=4 B=1 C=0
+//	 16 InplaceAdd A=4 B=3 C=4
+//	 17 Move A=3 B=4 C=0
+//	 18 JumpBackward A=5 B=0 C=0
+//	 19 LoadGlobal A=4 B=0 C=0
+//	 20 LoadNull A=5 B=0 C=0
+//	 21 Move A=6 B=1 C=0
+//	 22 Call A=4 B=4 C=1
+//	 23 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf010(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -55531,7 +55172,6 @@ func aotBody_rand_Srf010(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		t4b   bool
 		t4i   int64
 		t4v   aotrt.Value
-		t5i   int64
 		t6b   bool
 		t6i   int64
 		t7i   int64
@@ -55543,55 +55183,37 @@ func aotBody_rand_Srf010(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		goto p0
 	}
 q0:
-	t4i = 2
-	t5i = 31
-	if t5i < 0 {
-		aotCountKind(435, 5) // negative int exponent
-		goto s3
-	}
-	xi, ok = aotrt.PowInt(t4i, t5i)
-	if !ok {
-		aotCountKind(435, 2) // int64 overflow
-		goto s3
-	}
-	t5i = xi
-	t4i = 1
-	xi, ok = aotrt.SubInt(t5i, t4i)
-	if !ok {
-		aotCountKind(435, 2) // int64 overflow
-		goto s5
-	}
-	t4i = xi
+	t4i = 2147483647
 	l2_v0 = t4i
 	t4i = 0
 	l3_w0 = t4i
-L9:
+L5:
 	t4i = 2
 	t4b = l3_w0 < t4i
 	if !(t4b) {
-		goto L23
+		goto L19
 	}
 	t7i = l2_v0
-	v, ok = aotrt.LoadGlobal(ts, f, 13, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 9, 0)
 	if !ok {
 		aotCountKind(435, 13) // global changed
-		goto s13
+		goto s9
 	}
 	t4v = v
 	t6i = l2_v0
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinInt) {
 		aotCountKind(435, 13) // global changed
-		goto s16
+		goto s12
 	}
 	t4i = t6i
 	if aotrt.Pending(ts) {
-		goto p16
+		goto p12
 	}
-q16:
+q12:
 	xi, ok = aotrt.AddInt(t7i, t4i)
 	if !ok {
 		aotCountKind(435, 2) // int64 overflow
-		goto s17
+		goto s13
 	}
 	t4i = xi
 	l2_v0 = t4i
@@ -55599,39 +55221,39 @@ q16:
 	xi, ok = aotrt.AddInt(l3_w0, t4i)
 	if !ok {
 		aotCountKind(435, 2) // int64 overflow
-		goto s20
+		goto s16
 	}
 	t4i = xi
 	l3_w0 = t4i
 	if aotrt.Breaker(ts) {
-		goto p22
+		goto p18
 	}
-r22:
-	goto L9
-L23:
-	v, ok = aotrt.LoadGlobal(ts, f, 23, 0)
+r18:
+	goto L5
+L19:
+	v, ok = aotrt.LoadGlobal(ts, f, 19, 0)
 	if !ok {
 		aotCountKind(435, 13) // global changed
-		goto s23
+		goto s19
 	}
 	t4v = v
 	t6b = l1_p1
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinInt) {
 		aotCountKind(435, 13) // global changed
-		goto s26
+		goto s22
 	}
 	t4i = aotrt.BoolInt(t6b)
 	if aotrt.Pending(ts) {
-		goto p26
+		goto p22
 	}
-q26:
+q22:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetFloat(f, 0, l0_p0)
 		aotrt.SetBool(f, 1, l1_p1)
 		aotrt.SetInt(f, 2, l2_v0)
 		aotrt.SetInt(f, 3, l3_w0)
 	}
-	aotrt.Pop(ts, f, 27)
+	aotrt.Pop(ts, f, 23)
 	return aotrt.Int(t4i)
 p0:
 	aotCountPending(435, 0)
@@ -55650,33 +55272,53 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(435, ts, f, 0, 1)
-p16:
-	aotCountPending(435, 16)
+p12:
+	aotCountPending(435, 12)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, l3_w0)
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetInt(f, 7, t7i)
-	switch aotrt.DoPending(ts, f, 16, 4) {
+	switch aotrt.DoPending(ts, f, 12, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(435, ts, f, 16)
+		return aotCountUnwind(435, ts, f, 12)
 	case aotrt.PendingLocals:
 		aotCountKind(435, 23) // frame locals changed by pending work
-		goto w16
+		goto w12
 	case aotrt.PendingBreaker:
 		aotCountKind(435, 24) // eval breaker after pending work
-		goto w16
+		goto w12
 	}
-	goto q16
-w16:
-	return aotCountAfter(435, ts, f, 16, 17)
+	goto q12
+w12:
+	return aotCountAfter(435, ts, f, 12, 13)
+p18:
+	aotCountPending(435, 18)
+	aotrt.SetFloat(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetInt(f, 3, l3_w0)
+	switch aotrt.DoPending(ts, f, 18, 4) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(435, ts, f, 18)
+	case aotrt.PendingLocals:
+		aotCountKind(435, 23) // frame locals changed by pending work
+		goto w18
+	case aotrt.PendingBreaker:
+		aotCountKind(435, 24) // eval breaker after pending work
+		goto w18
+	}
+	goto r18
+w18:
+	return aotCountAfter(435, ts, f, 18, 5)
 p22:
 	aotCountPending(435, 22)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, l3_w0)
+	aotrt.SetInt(f, 4, t4i)
 	switch aotrt.DoPending(ts, f, 22, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(435, ts, f, 22)
@@ -55687,49 +55329,17 @@ p22:
 		aotCountKind(435, 24) // eval breaker after pending work
 		goto w22
 	}
-	goto r22
+	goto q22
 w22:
-	return aotCountAfter(435, ts, f, 22, 9)
-p26:
-	aotCountPending(435, 26)
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetInt(f, 4, t4i)
-	switch aotrt.DoPending(ts, f, 26, 4) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(435, ts, f, 26)
-	case aotrt.PendingLocals:
-		aotCountKind(435, 23) // frame locals changed by pending work
-		goto w26
-	case aotrt.PendingBreaker:
-		aotCountKind(435, 24) // eval breaker after pending work
-		goto w26
-	}
-	goto q26
-w26:
-	return aotCountAfter(435, ts, f, 26, 27)
-s3:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(435, ts, f, 3)
-s5:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(435, ts, f, 5)
-s13:
+	return aotCountAfter(435, ts, f, 22, 23)
+s9:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, l3_w0)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(435, ts, f, 13)
-s16:
+	return aotCountStop(435, ts, f, 9)
+s12:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -55738,29 +55348,29 @@ s16:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(435, ts, f, 16)
-s17:
+	return aotCountStop(435, ts, f, 12)
+s13:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, l3_w0)
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(435, ts, f, 17)
-s20:
+	return aotCountStop(435, ts, f, 13)
+s16:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, l3_w0)
 	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(435, ts, f, 20)
-s23:
+	return aotCountStop(435, ts, f, 16)
+s19:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetInt(f, 3, l3_w0)
-	return aotCountStop(435, ts, f, 23)
-s26:
+	return aotCountStop(435, ts, f, 19)
+s22:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -55768,7 +55378,7 @@ s26:
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetBool(f, 6, t6b)
-	return aotCountStop(435, ts, f, 26)
+	return aotCountStop(435, ts, f, 22)
 }
 
 // rand.rf011 (gen/rand.py, line 93): (p0: float, p1: bool, p2: bool) -> float
@@ -55779,7 +55389,7 @@ s26:
 //	  3 Move A=6 B=0 C=0
 //	  4 Call A=4 B=4 C=1
 //	  5 Move A=3 B=4 C=0
-//	  6 LoadCommonConstant A=4 B=9 C=0
+//	  6 Nop A=0 B=0 C=0
 //	  7 Move A=1 B=2 C=0
 //	  8 Move A=4 B=0 C=0
 //	  9 LoadConst A=5 B=1 C=0
@@ -55799,7 +55409,6 @@ func aotBody_rand_Srf011(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 	f := aotrt.Push(ts, fn)
 	var (
 		l3_v0 float64
-		t4b   bool
 		t4f   float64
 		t4v   aotrt.Value
 		t5f   float64
@@ -55808,7 +55417,6 @@ func aotBody_rand_Srf011(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		v     aotrt.Value
 		xf    float64
 	)
-	_ = t4b
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
@@ -55858,7 +55466,6 @@ q0:
 	}
 q4:
 	l3_v0 = t4f
-	t4b = true
 	l1_p1 = l2_p2
 	t4f = l0_p0
 	t5f = 4.0
@@ -55963,21 +55570,21 @@ s11:
 // rand.rf012 (gen/rand.py, line 100): (p0: int, p1: int) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=2 C=0
 //	  2 FloorDivide A=4 B=0 C=4
 //	  3 Move A=2 B=4 C=0
 //	  4 LoadGlobal A=8 B=0 C=0
 //	  5 LoadNull A=9 B=0 C=0
-//	  6 LoadConst A=13 B=1 C=0
+//	  6 LoadInt A=13 B=1 C=0
 //	  7 LoadGlobal A=10 B=1 C=0
 //	  8 LoadNull A=11 B=0 C=0
 //	  9 LoadGlobal A=4 B=2 C=0
 //	 10 LoadNull A=5 B=0 C=0
-//	 11 LoadConst A=6 B=2 C=0
+//	 11 LoadConst A=6 B=1 C=0
 //	 12 LoadCommonConstant A=7 B=10 C=0
 //	 13 Call A=12 B=4 C=2
 //	 14 Call A=4 B=10 C=1
-//	 15 LoadConst A=5 B=3 C=0
+//	 15 LoadInt A=5 B=3 C=0
 //	 16 Remainder A=4 B=4 C=5
 //	 17 Add A=10 B=13 C=4
 //	 18 Call A=7 B=8 C=1
@@ -55988,18 +55595,18 @@ s11:
 //	 23 LoadNull A=5 B=0 C=0
 //	 24 Move A=6 B=1 C=0
 //	 25 Call A=8 B=4 C=1
-//	 26 LoadConst A=9 B=4 C=0
+//	 26 LoadConst A=9 B=2 C=0
 //	 27 LoadGlobal A=4 B=1 C=0
 //	 28 LoadNull A=5 B=0 C=0
 //	 29 Move A=6 B=3 C=0
-//	 30 Call A=4 B=4 C=1
-//	 31 LoadConst A=5 B=1 C=0
-//	 32 Add A=4 B=4 C=5
+//	 30 Call A=5 B=4 C=1
+//	 31 LoadInt A=4 B=1 C=0
+//	 32 Add A=4 B=5 C=4
 //	 33 Remainder A=4 B=9 C=4
 //	 34 Multiply A=4 B=8 C=4
 //	 35 Move A=1 B=4 C=0
 //	 36 JumpBackward A=20 B=0 C=0
-//	 37 LoadConst A=4 B=1 C=0
+//	 37 LoadInt A=4 B=1 C=0
 //	 38 Lt A=4 B=0 C=4
 //	 39 Return A=4 B=0 C=0
 
@@ -56245,13 +55852,13 @@ q25:
 		aotCountKind(437, 2) // int64 overflow
 		goto s30
 	}
-	t4i = xi
+	t5i = xi
 	if aotrt.Pending(ts) {
 		goto p30
 	}
 q30:
-	t5i = 1
-	xi, ok = aotrt.AddInt(t4i, t5i)
+	t4i = 1
+	xi, ok = aotrt.AddInt(t5i, t4i)
 	if !ok {
 		aotCountKind(437, 2) // int64 overflow
 		goto s32
@@ -56369,7 +55976,7 @@ p30:
 	aotCountPending(437, 30)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 3, l3_j0)
-	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
@@ -56536,50 +56143,48 @@ s34:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=2 B=0 C=0
 //	  2 LoadNull A=3 B=0 C=0
-//	  3 LoadConst A=4 B=0 C=0
+//	  3 LoadConst A=4 B=4 C=0
 //	  4 Call A=2 B=2 C=1
 //	  5 Move A=1 B=2 C=0
 //	  6 LoadGlobal A=2 B=1 C=0
 //	  7 LoadNull A=3 B=0 C=0
 //	  8 LoadConst A=4 B=1 C=0
-//	  9 LoadConst A=6 B=2 C=0
-//	 10 LoadCommonConstant A=5 B=11 C=0
-//	 11 Multiply A=5 B=6 C=5
-//	 12 Call A=2 B=2 C=2
-//	 13 JumpIfFalse A=2 B=31 C=0
-//	 14 LoadGlobal A=11 B=2 C=0
-//	 15 LoadNull A=12 B=0 C=0
-//	 16 LoadGlobal A=2 B=3 C=0
-//	 17 LoadNull A=3 B=0 C=0
-//	 18 LoadConst A=4 B=3 C=0
-//	 19 LoadGlobal A=5 B=4 C=0
-//	 20 LoadNull A=6 B=0 C=0
-//	 21 LoadConst A=7 B=4 C=0
-//	 22 LoadGlobal A=8 B=5 C=0
-//	 23 LoadNull A=9 B=0 C=0
-//	 24 LoadConst A=10 B=5 C=0
-//	 25 Add A=10 B=0 C=10
-//	 26 Call A=8 B=8 C=1
-//	 27 Call A=5 B=5 C=2
-//	 28 Call A=13 B=2 C=2
-//	 29 Call A=2 B=11 C=1
-//	 30 Return A=2 B=0 C=0
-//	 31 LoadGlobal A=12 B=2 C=0
-//	 32 LoadNull A=13 B=0 C=0
-//	 33 LoadGlobal A=6 B=3 C=0
-//	 34 LoadNull A=7 B=0 C=0
-//	 35 LoadConst A=8 B=3 C=0
-//	 36 LoadGlobal A=2 B=4 C=0
-//	 37 LoadNull A=3 B=0 C=0
-//	 38 LoadConst A=4 B=4 C=0
-//	 39 LoadGlobal A=9 B=5 C=0
-//	 40 LoadNull A=10 B=0 C=0
-//	 41 Move A=11 B=0 C=0
-//	 42 Call A=5 B=9 C=1
-//	 43 Call A=9 B=2 C=2
-//	 44 Call A=14 B=6 C=2
-//	 45 Call A=2 B=12 C=1
-//	 46 Return A=2 B=0 C=0
+//	  9 LoadCommonConstant A=5 B=11 C=0
+//	 10 Call A=2 B=2 C=2
+//	 11 JumpIfFalse A=2 B=29 C=0
+//	 12 LoadGlobal A=11 B=2 C=0
+//	 13 LoadNull A=12 B=0 C=0
+//	 14 LoadGlobal A=2 B=3 C=0
+//	 15 LoadNull A=3 B=0 C=0
+//	 16 LoadConst A=4 B=2 C=0
+//	 17 LoadGlobal A=5 B=4 C=0
+//	 18 LoadNull A=6 B=0 C=0
+//	 19 LoadConst A=7 B=5 C=0
+//	 20 LoadGlobal A=8 B=5 C=0
+//	 21 LoadNull A=9 B=0 C=0
+//	 22 LoadConst A=10 B=3 C=0
+//	 23 Add A=10 B=0 C=10
+//	 24 Call A=8 B=8 C=1
+//	 25 Call A=5 B=5 C=2
+//	 26 Call A=13 B=2 C=2
+//	 27 Call A=2 B=11 C=1
+//	 28 Return A=2 B=0 C=0
+//	 29 LoadGlobal A=11 B=2 C=0
+//	 30 LoadNull A=12 B=0 C=0
+//	 31 LoadGlobal A=2 B=3 C=0
+//	 32 LoadNull A=3 B=0 C=0
+//	 33 LoadConst A=4 B=2 C=0
+//	 34 LoadGlobal A=5 B=4 C=0
+//	 35 LoadNull A=6 B=0 C=0
+//	 36 LoadConst A=7 B=5 C=0
+//	 37 LoadGlobal A=8 B=5 C=0
+//	 38 LoadNull A=9 B=0 C=0
+//	 39 Move A=10 B=0 C=0
+//	 40 Call A=8 B=8 C=1
+//	 41 Call A=5 B=5 C=2
+//	 42 Call A=13 B=2 C=2
+//	 43 Call A=2 B=11 C=1
+//	 44 Return A=2 B=0 C=0
 
 func aotEntry_rand_Srf013(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -56599,19 +56204,12 @@ func aotBody_rand_Srf013(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64) ao
 		t5f    float64
 		t5i    int64
 		t5v    aotrt.Value
-		t6i    int64
-		t6v    aotrt.Value
 		t7f    float64
 		t8f    float64
 		t8v    aotrt.Value
-		t9f    float64
-		t9v    aotrt.Value
 		t10f   float64
-		t11f   float64
 		t11v   aotrt.Value
-		t12v   aotrt.Value
 		t13f   float64
-		t14f   float64
 		callee *aotrt.Function
 		ok     bool
 		r      aotrt.Value
@@ -56648,114 +56246,107 @@ q4:
 	}
 	t2v = v
 	t4f = 1e-05
-	t6i = 1
 	t5i = -1
-	xi, ok = aotrt.MulInt(t6i, t5i)
-	if !ok {
-		aotCountKind(438, 2) // int64 overflow
-		goto s11
-	}
-	t5i = xi
 	callee = aotrt.Callee(t2v, &aotFunc_rand_Srf003)
 	if callee == nil || !aotrt.CanCall(ts) {
 		aotCountKind(438, 16) // callee code replaced
-		goto s12
+		goto s10
 	}
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetPC(f, 12)
+	aotrt.SetPC(f, 10)
 	r = aotBody_rand_Srf003(ts, callee, t4f, t5i)
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
 			aotCountKind(438, 19) // callee raised
-			return aotCountUnwind(438, ts, f, 12)
+			return aotCountUnwind(438, ts, f, 10)
 		}
 		aotCountKind(438, 20) // callee result of another type
 		aotrt.SetValue(f, 2, r)
-		return aotCountAfter(438, ts, f, 12, 13)
+		return aotCountAfter(438, ts, f, 10, 11)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_p0, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
 			aotCountKind(438, 21) // frame locals changed during the call
-			goto c12
+			goto c10
 		}
 		if l1_v0, ok = aotrt.AsBool(aotrt.Local(f, 1)); !ok {
 			aotCountKind(438, 21) // frame locals changed during the call
-			goto c12
+			goto c10
 		}
 	}
 	if aotrt.NoEntry(ts) {
 		aotCountKind(438, 22) // eval breaker after the call
-		goto c12
+		goto c10
 	}
 	t2b = xb
 	if !(t2b) {
-		goto L31
+		goto L29
 	}
-	v, ok = aotrt.LoadGlobal(ts, f, 14, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 12, 2)
+	if !ok {
+		aotCountKind(438, 13) // global changed
+		goto s12
+	}
+	t11v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 14, 3)
 	if !ok {
 		aotCountKind(438, 13) // global changed
 		goto s14
 	}
-	t11v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 16, 3)
-	if !ok {
-		aotCountKind(438, 13) // global changed
-		goto s16
-	}
 	t2v = v
 	t4f = 9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 19, 4)
+	v, ok = aotrt.LoadGlobal(ts, f, 17, 4)
 	if !ok {
 		aotCountKind(438, 13) // global changed
-		goto s19
+		goto s17
 	}
 	t5v = v
 	t7f = -9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 22, 5)
+	v, ok = aotrt.LoadGlobal(ts, f, 20, 5)
 	if !ok {
 		aotCountKind(438, 13) // global changed
-		goto s22
+		goto s20
 	}
 	t8v = v
 	t10f = 0.0
 	xf = l0_p0 + t10f
 	if xf != xf && l0_p0 != l0_p0 && t10f != t10f {
 		aotCountKind(438, 12) // two NaN operands
-		goto s25
+		goto s23
 	}
 	t10f = xf
 	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinFloat) {
 		aotCountKind(438, 13) // global changed
-		goto s26
+		goto s24
 	}
 	t8f = t10f
 	if aotrt.Pending(ts) {
-		goto p26
+		goto p24
 	}
-q26:
+q24:
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinMax) {
 		aotCountKind(438, 13) // global changed
-		goto s27
+		goto s25
 	}
-	if !aotrt.HitFastKw(f, 27) {
+	if !aotrt.HitFastKw(f, 25) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(438, 17) // C recursion near the limit
-			goto s27
+			goto s25
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetFloat(f, 7, t7f)
 		aotrt.SetFloat(f, 8, t8f)
-		if !aotrt.FillFastKw(ts, f, 27) {
+		if !aotrt.FillFastKw(ts, f, 25) {
 			aotCountKind(438, 18) // call cache not the hit
-			goto s27
+			goto s25
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(438, 17) // C recursion near the limit
-		goto s27
+		goto s25
 	}
 	xf = t7f
 	if t8f > t7f {
@@ -56763,30 +56354,30 @@ q26:
 	}
 	t5f = xf
 	if aotrt.Pending(ts) {
-		goto p27
+		goto p25
 	}
-q27:
+q25:
 	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) {
 		aotCountKind(438, 13) // global changed
-		goto s28
+		goto s26
 	}
-	if !aotrt.HitFastKw(f, 28) {
+	if !aotrt.HitFastKw(f, 26) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(438, 17) // C recursion near the limit
-			goto s28
+			goto s26
 		}
 		aotrt.SetValue(f, 2, t2v)
 		aotrt.SetNull(f, 3)
 		aotrt.SetFloat(f, 4, t4f)
 		aotrt.SetFloat(f, 5, t5f)
-		if !aotrt.FillFastKw(ts, f, 28) {
+		if !aotrt.FillFastKw(ts, f, 26) {
 			aotCountKind(438, 18) // call cache not the hit
-			goto s28
+			goto s26
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(438, 17) // C recursion near the limit
-		goto s28
+		goto s26
 	}
 	xf = t4f
 	if t5f < t4f {
@@ -56794,139 +56385,139 @@ q27:
 	}
 	t13f = xf
 	if aotrt.Pending(ts) {
-		goto p28
+		goto p26
 	}
-q28:
+q26:
 	if !aotrt.IsBuiltin(t11v, aotrt.BuiltinInt) {
 		aotCountKind(438, 13) // global changed
-		goto s29
+		goto s27
 	}
 	xi, ok = aotrt.FloatToInt(t13f)
 	if !ok {
 		aotCountKind(438, 7) // float to int out of int64
-		goto s29
+		goto s27
 	}
 	t2i = xi
 	if aotrt.Pending(ts) {
-		goto p29
+		goto p27
 	}
-q29:
-	aotrt.Pop(ts, f, 30)
+q27:
+	aotrt.Pop(ts, f, 28)
 	return aotrt.Int(t2i)
-L31:
-	v, ok = aotrt.LoadGlobal(ts, f, 31, 2)
+L29:
+	v, ok = aotrt.LoadGlobal(ts, f, 29, 2)
+	if !ok {
+		aotCountKind(438, 13) // global changed
+		goto s29
+	}
+	t11v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 31, 3)
 	if !ok {
 		aotCountKind(438, 13) // global changed
 		goto s31
 	}
-	t12v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 33, 3)
-	if !ok {
-		aotCountKind(438, 13) // global changed
-		goto s33
-	}
-	t6v = v
-	t8f = 9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 36, 4)
-	if !ok {
-		aotCountKind(438, 13) // global changed
-		goto s36
-	}
 	t2v = v
-	t4f = -9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 39, 5)
+	t4f = 9e+18
+	v, ok = aotrt.LoadGlobal(ts, f, 34, 4)
 	if !ok {
 		aotCountKind(438, 13) // global changed
-		goto s39
+		goto s34
 	}
-	t9v = v
-	t11f = l0_p0
-	if !aotrt.IsBuiltin(t9v, aotrt.BuiltinFloat) {
+	t5v = v
+	t7f = -9e+18
+	v, ok = aotrt.LoadGlobal(ts, f, 37, 5)
+	if !ok {
+		aotCountKind(438, 13) // global changed
+		goto s37
+	}
+	t8v = v
+	t10f = l0_p0
+	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinFloat) {
+		aotCountKind(438, 13) // global changed
+		goto s40
+	}
+	t8f = t10f
+	if aotrt.Pending(ts) {
+		goto p40
+	}
+q40:
+	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinMax) {
+		aotCountKind(438, 13) // global changed
+		goto s41
+	}
+	if !aotrt.HitFastKw(f, 41) {
+		if !aotrt.FillRoom(ts, 2) {
+			aotCountKind(438, 17) // C recursion near the limit
+			goto s41
+		}
+		aotrt.SetValue(f, 5, t5v)
+		aotrt.SetNull(f, 6)
+		aotrt.SetFloat(f, 7, t7f)
+		aotrt.SetFloat(f, 8, t8f)
+		if !aotrt.FillFastKw(ts, f, 41) {
+			aotCountKind(438, 18) // call cache not the hit
+			goto s41
+		}
+	}
+	if !aotrt.CompareRoom(ts) {
+		aotCountKind(438, 17) // C recursion near the limit
+		goto s41
+	}
+	xf = t7f
+	if t8f > t7f {
+		xf = t8f
+	}
+	t5f = xf
+	if aotrt.Pending(ts) {
+		goto p41
+	}
+q41:
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMin) {
 		aotCountKind(438, 13) // global changed
 		goto s42
 	}
-	t5f = t11f
-	if aotrt.Pending(ts) {
-		goto p42
-	}
-q42:
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinMax) {
-		aotCountKind(438, 13) // global changed
-		goto s43
-	}
-	if !aotrt.HitFastKw(f, 43) {
+	if !aotrt.HitFastKw(f, 42) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(438, 17) // C recursion near the limit
-			goto s43
+			goto s42
 		}
 		aotrt.SetValue(f, 2, t2v)
 		aotrt.SetNull(f, 3)
 		aotrt.SetFloat(f, 4, t4f)
 		aotrt.SetFloat(f, 5, t5f)
-		if !aotrt.FillFastKw(ts, f, 43) {
+		if !aotrt.FillFastKw(ts, f, 42) {
 			aotCountKind(438, 18) // call cache not the hit
-			goto s43
+			goto s42
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(438, 17) // C recursion near the limit
-		goto s43
+		goto s42
 	}
 	xf = t4f
-	if t5f > t4f {
+	if t5f < t4f {
 		xf = t5f
 	}
-	t9f = xf
+	t13f = xf
+	if aotrt.Pending(ts) {
+		goto p42
+	}
+q42:
+	if !aotrt.IsBuiltin(t11v, aotrt.BuiltinInt) {
+		aotCountKind(438, 13) // global changed
+		goto s43
+	}
+	xi, ok = aotrt.FloatToInt(t13f)
+	if !ok {
+		aotCountKind(438, 7) // float to int out of int64
+		goto s43
+	}
+	t2i = xi
 	if aotrt.Pending(ts) {
 		goto p43
 	}
 q43:
-	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinMin) {
-		aotCountKind(438, 13) // global changed
-		goto s44
-	}
-	if !aotrt.HitFastKw(f, 44) {
-		if !aotrt.FillRoom(ts, 2) {
-			aotCountKind(438, 17) // C recursion near the limit
-			goto s44
-		}
-		aotrt.SetValue(f, 6, t6v)
-		aotrt.SetNull(f, 7)
-		aotrt.SetFloat(f, 8, t8f)
-		aotrt.SetFloat(f, 9, t9f)
-		if !aotrt.FillFastKw(ts, f, 44) {
-			aotCountKind(438, 18) // call cache not the hit
-			goto s44
-		}
-	}
-	if !aotrt.CompareRoom(ts) {
-		aotCountKind(438, 17) // C recursion near the limit
-		goto s44
-	}
-	xf = t8f
-	if t9f < t8f {
-		xf = t9f
-	}
-	t14f = xf
-	if aotrt.Pending(ts) {
-		goto p44
-	}
-q44:
-	if !aotrt.IsBuiltin(t12v, aotrt.BuiltinInt) {
-		aotCountKind(438, 13) // global changed
-		goto s45
-	}
-	xi, ok = aotrt.FloatToInt(t14f)
-	if !ok {
-		aotCountKind(438, 7) // float to int out of int64
-		goto s45
-	}
-	t2i = xi
-	if aotrt.Pending(ts) {
-		goto p45
-	}
-q45:
-	aotrt.Pop(ts, f, 46)
+	aotrt.Pop(ts, f, 44)
 	return aotrt.Int(t2i)
 p0:
 	aotCountPending(438, 0)
@@ -56961,11 +56552,11 @@ p4:
 	goto q4
 w4:
 	return aotCountAfter(438, ts, f, 4, 5)
-c12:
+c10:
 	aotrt.SetBool(f, 2, xb)
-	return aotCountAfter(438, ts, f, 12, 13)
-p26:
-	aotCountPending(438, 26)
+	return aotCountAfter(438, ts, f, 10, 11)
+p24:
+	aotCountPending(438, 24)
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
@@ -56975,6 +56566,45 @@ p26:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
+	switch aotrt.DoPending(ts, f, 24, 2) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(438, ts, f, 24)
+	case aotrt.PendingLocals:
+		aotCountKind(438, 23) // frame locals changed by pending work
+		goto w24
+	case aotrt.PendingBreaker:
+		aotCountKind(438, 24) // eval breaker after pending work
+		goto w24
+	}
+	goto q24
+w24:
+	return aotCountAfter(438, ts, f, 24, 25)
+p25:
+	aotCountPending(438, 25)
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	switch aotrt.DoPending(ts, f, 25, 2) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(438, ts, f, 25)
+	case aotrt.PendingLocals:
+		aotCountKind(438, 23) // frame locals changed by pending work
+		goto w25
+	case aotrt.PendingBreaker:
+		aotCountKind(438, 24) // eval breaker after pending work
+		goto w25
+	}
+	goto q25
+w25:
+	return aotCountAfter(438, ts, f, 25, 26)
+p26:
+	aotCountPending(438, 26)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	aotrt.SetFloat(f, 13, t13f)
 	switch aotrt.DoPending(ts, f, 26, 2) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(438, ts, f, 26)
@@ -56990,12 +56620,7 @@ w26:
 	return aotCountAfter(438, ts, f, 26, 27)
 p27:
 	aotCountPending(438, 27)
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetValue(f, 11, t11v)
-	aotrt.SetNull(f, 12)
+	aotrt.SetInt(f, 2, t2i)
 	switch aotrt.DoPending(ts, f, 27, 2) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(438, ts, f, 27)
@@ -57009,51 +56634,56 @@ p27:
 	goto q27
 w27:
 	return aotCountAfter(438, ts, f, 27, 28)
-p28:
-	aotCountPending(438, 28)
+p40:
+	aotCountPending(438, 40)
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
-	aotrt.SetFloat(f, 13, t13f)
-	switch aotrt.DoPending(ts, f, 28, 2) {
+	switch aotrt.DoPending(ts, f, 40, 2) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(438, ts, f, 28)
+		return aotCountUnwind(438, ts, f, 40)
 	case aotrt.PendingLocals:
 		aotCountKind(438, 23) // frame locals changed by pending work
-		goto w28
+		goto w40
 	case aotrt.PendingBreaker:
 		aotCountKind(438, 24) // eval breaker after pending work
-		goto w28
+		goto w40
 	}
-	goto q28
-w28:
-	return aotCountAfter(438, ts, f, 28, 29)
-p29:
-	aotCountPending(438, 29)
-	aotrt.SetInt(f, 2, t2i)
-	switch aotrt.DoPending(ts, f, 29, 2) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(438, ts, f, 29)
-	case aotrt.PendingLocals:
-		aotCountKind(438, 23) // frame locals changed by pending work
-		goto w29
-	case aotrt.PendingBreaker:
-		aotCountKind(438, 24) // eval breaker after pending work
-		goto w29
-	}
-	goto q29
-w29:
-	return aotCountAfter(438, ts, f, 29, 30)
-p42:
-	aotCountPending(438, 42)
+	goto q40
+w40:
+	return aotCountAfter(438, ts, f, 40, 41)
+p41:
+	aotCountPending(438, 41)
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	switch aotrt.DoPending(ts, f, 41, 2) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(438, ts, f, 41)
+	case aotrt.PendingLocals:
+		aotCountKind(438, 23) // frame locals changed by pending work
+		goto w41
+	case aotrt.PendingBreaker:
+		aotCountKind(438, 24) // eval breaker after pending work
+		goto w41
+	}
+	goto q41
+w41:
+	return aotCountAfter(438, ts, f, 41, 42)
+p42:
+	aotCountPending(438, 42)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	aotrt.SetFloat(f, 13, t13f)
 	switch aotrt.DoPending(ts, f, 42, 2) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(438, ts, f, 42)
@@ -57069,12 +56699,7 @@ w42:
 	return aotCountAfter(438, ts, f, 42, 43)
 p43:
 	aotCountPending(438, 43)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetFloat(f, 9, t9f)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
+	aotrt.SetInt(f, 2, t2i)
 	switch aotrt.DoPending(ts, f, 43, 2) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(438, ts, f, 43)
@@ -57088,40 +56713,6 @@ p43:
 	goto q43
 w43:
 	return aotCountAfter(438, ts, f, 43, 44)
-p44:
-	aotCountPending(438, 44)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
-	aotrt.SetFloat(f, 14, t14f)
-	switch aotrt.DoPending(ts, f, 44, 2) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(438, ts, f, 44)
-	case aotrt.PendingLocals:
-		aotCountKind(438, 23) // frame locals changed by pending work
-		goto w44
-	case aotrt.PendingBreaker:
-		aotCountKind(438, 24) // eval breaker after pending work
-		goto w44
-	}
-	goto q44
-w44:
-	return aotCountAfter(438, ts, f, 44, 45)
-p45:
-	aotCountPending(438, 45)
-	aotrt.SetInt(f, 2, t2i)
-	switch aotrt.DoPending(ts, f, 45, 2) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(438, ts, f, 45)
-	case aotrt.PendingLocals:
-		aotCountKind(438, 23) // frame locals changed by pending work
-		goto w45
-	case aotrt.PendingBreaker:
-		aotCountKind(438, 24) // eval breaker after pending work
-		goto w45
-	}
-	goto q45
-w45:
-	return aotCountAfter(438, ts, f, 45, 46)
 s1:
 	aotrt.SetFloat(f, 0, l0_p0)
 	return aotCountStop(438, ts, f, 1)
@@ -57135,37 +56726,28 @@ s6:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	return aotCountStop(438, ts, f, 6)
-s11:
+s10:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(438, ts, f, 11)
+	return aotCountStop(438, ts, f, 10)
 s12:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 5, t5i)
 	return aotCountStop(438, ts, f, 12)
 s14:
-	return aotCountStop(438, ts, f, 14)
-s16:
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
-	return aotCountStop(438, ts, f, 16)
-s19:
+	return aotCountStop(438, ts, f, 14)
+s17:
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
-	return aotCountStop(438, ts, f, 19)
-s22:
+	return aotCountStop(438, ts, f, 17)
+s20:
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
@@ -57174,7 +56756,33 @@ s22:
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
-	return aotCountStop(438, ts, f, 22)
+	return aotCountStop(438, ts, f, 20)
+s23:
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	return aotCountStop(438, ts, f, 23)
+s24:
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	return aotCountStop(438, ts, f, 24)
 s25:
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
@@ -57182,9 +56790,7 @@ s25:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetFloat(f, 7, t7f)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
 	return aotCountStop(438, ts, f, 25)
@@ -57192,6 +56798,42 @@ s26:
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	return aotCountStop(438, ts, f, 26)
+s27:
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	aotrt.SetFloat(f, 13, t13f)
+	return aotCountStop(438, ts, f, 27)
+s29:
+	return aotCountStop(438, ts, f, 29)
+s31:
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	return aotCountStop(438, ts, f, 31)
+s34:
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	return aotCountStop(438, ts, f, 34)
+s37:
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	return aotCountStop(438, ts, f, 37)
+s40:
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetFloat(f, 7, t7f)
@@ -57200,8 +56842,8 @@ s26:
 	aotrt.SetFloat(f, 10, t10f)
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
-	return aotCountStop(438, ts, f, 26)
-s27:
+	return aotCountStop(438, ts, f, 40)
+s41:
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
@@ -57211,109 +56853,45 @@ s27:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetValue(f, 11, t11v)
 	aotrt.SetNull(f, 12)
-	return aotCountStop(438, ts, f, 27)
-s28:
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetValue(f, 11, t11v)
-	aotrt.SetNull(f, 12)
-	return aotCountStop(438, ts, f, 28)
-s29:
-	aotrt.SetValue(f, 11, t11v)
-	aotrt.SetNull(f, 12)
-	aotrt.SetFloat(f, 13, t13f)
-	return aotCountStop(438, ts, f, 29)
-s31:
-	return aotCountStop(438, ts, f, 31)
-s33:
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
-	return aotCountStop(438, ts, f, 33)
-s36:
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
-	return aotCountStop(438, ts, f, 36)
-s39:
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
-	return aotCountStop(438, ts, f, 39)
+	return aotCountStop(438, ts, f, 41)
 s42:
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetValue(f, 9, t9v)
-	aotrt.SetNull(f, 10)
-	aotrt.SetFloat(f, 11, t11f)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
 	return aotCountStop(438, ts, f, 42)
 s43:
-	aotrt.SetValue(f, 2, t2v)
-	aotrt.SetNull(f, 3)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	aotrt.SetFloat(f, 13, t13f)
 	return aotCountStop(438, ts, f, 43)
-s44:
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetFloat(f, 9, t9f)
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
-	return aotCountStop(438, ts, f, 44)
-s45:
-	aotrt.SetValue(f, 12, t12v)
-	aotrt.SetNull(f, 13)
-	aotrt.SetFloat(f, 14, t14f)
-	return aotCountStop(438, ts, f, 45)
 }
 
 // rand.rf014 (gen/rand.py, line 114): (p0: bool, p1: float, p2: bool) -> int
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=3 B=1 C=0
-//	  2 LoadConst A=5 B=0 C=0
-//	  3 LoadConst A=4 B=1 C=0
-//	  4 Power A=5 B=5 C=4
-//	  5 LoadConst A=4 B=2 C=0
-//	  6 Subtract A=9 B=5 C=4
-//	  7 LoadConst A=10 B=3 C=0
-//	  8 LoadGlobal A=4 B=0 C=0
-//	  9 LoadNull A=5 B=0 C=0
-//	 10 LoadGlobal A=6 B=1 C=0
-//	 11 LoadNull A=7 B=0 C=0
-//	 12 Move A=8 B=3 C=0
-//	 13 Call A=6 B=6 C=1
-//	 14 Call A=5 B=4 C=1
-//	 15 LoadConst A=4 B=4 C=0
-//	 16 Add A=4 B=5 C=4
-//	 17 Remainder A=4 B=10 C=4
-//	 18 Power A=4 B=9 C=4
-//	 19 Move A=3 B=4 C=0
-//	 20 LoadGlobal A=4 B=2 C=0
-//	 21 LoadNull A=5 B=0 C=0
-//	 22 Move A=6 B=0 C=0
-//	 23 Call A=4 B=4 C=1
-//	 24 Return A=4 B=0 C=0
+//	  2 LoadConst A=10 B=3 C=0
+//	  3 LoadConst A=11 B=1 C=0
+//	  4 LoadGlobal A=7 B=0 C=0
+//	  5 LoadNull A=8 B=0 C=0
+//	  6 LoadGlobal A=4 B=1 C=0
+//	  7 LoadNull A=5 B=0 C=0
+//	  8 Move A=6 B=3 C=0
+//	  9 Call A=9 B=4 C=1
+//	 10 Call A=5 B=7 C=1
+//	 11 LoadConst A=4 B=2 C=0
+//	 12 Add A=4 B=5 C=4
+//	 13 Remainder A=4 B=11 C=4
+//	 14 Power A=4 B=10 C=4
+//	 15 Move A=3 B=4 C=0
+//	 16 LoadGlobal A=4 B=2 C=0
+//	 17 LoadNull A=5 B=0 C=0
+//	 18 Move A=6 B=0 C=0
+//	 19 Call A=4 B=4 C=1
+//	 20 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf014(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -57331,138 +56909,118 @@ func aotBody_rand_Srf014(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		t4i   int64
 		t4v   aotrt.Value
 		t5f   float64
-		t5i   int64
 		t6b   bool
 		t6f   float64
-		t6v   aotrt.Value
-		t8f   float64
-		t9i   int64
-		t10f  float64
+		t7v   aotrt.Value
+		t9f   float64
+		t10i  int64
+		t11f  float64
 		ok    bool
 		v     aotrt.Value
 		xf    float64
-		xi    int64
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
 q0:
 	l3_v0 = l1_p1
-	t5i = 2
-	t4i = 63
-	if t4i < 0 {
-		aotCountKind(439, 5) // negative int exponent
-		goto s4
-	}
-	xi, ok = aotrt.PowInt(t5i, t4i)
-	if !ok {
-		aotCountKind(439, 2) // int64 overflow
-		goto s4
-	}
-	t5i = xi
-	t4i = 1
-	xi, ok = aotrt.SubInt(t5i, t4i)
-	if !ok {
-		aotCountKind(439, 2) // int64 overflow
-		goto s6
-	}
-	t9i = xi
-	t10f = 1.5
-	v, ok = aotrt.LoadGlobal(ts, f, 8, 0)
+	t10i = 9223372036854775807
+	t11f = 1.5
+	v, ok = aotrt.LoadGlobal(ts, f, 4, 0)
 	if !ok {
 		aotCountKind(439, 13) // global changed
-		goto s8
+		goto s4
+	}
+	t7v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 6, 1)
+	if !ok {
+		aotCountKind(439, 13) // global changed
+		goto s6
 	}
 	t4v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 10, 1)
-	if !ok {
+	t6f = l3_v0
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
+		aotCountKind(439, 13) // global changed
+		goto s9
+	}
+	t9f = t6f
+	if aotrt.Pending(ts) {
+		goto p9
+	}
+q9:
+	if !aotrt.IsBuiltin(t7v, aotrt.BuiltinAbs) {
 		aotCountKind(439, 13) // global changed
 		goto s10
 	}
-	t6v = v
-	t8f = l3_v0
-	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinFloat) {
-		aotCountKind(439, 13) // global changed
-		goto s13
-	}
-	t6f = t8f
-	if aotrt.Pending(ts) {
-		goto p13
-	}
-q13:
-	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinAbs) {
-		aotCountKind(439, 13) // global changed
-		goto s14
-	}
-	if !aotrt.CacheO(f, 14) {
+	if !aotrt.CacheO(f, 10) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(439, 17) // C recursion near the limit
-			goto s14
+			goto s10
 		}
-		aotrt.SetValue(f, 4, t4v)
-		aotrt.SetNull(f, 5)
-		aotrt.SetFloat(f, 6, t6f)
-		if !aotrt.FillO(ts, f, 14) {
+		aotrt.SetValue(f, 7, t7v)
+		aotrt.SetNull(f, 8)
+		aotrt.SetFloat(f, 9, t9f)
+		if !aotrt.FillO(ts, f, 10) {
 			aotCountKind(439, 18) // call cache not the hit
-			goto s14
+			goto s10
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(439, 17) // C recursion near the limit
-		goto s14
+		goto s10
 	}
-	t5f = math.Abs(t6f)
+	t5f = math.Abs(t9f)
 	if aotrt.Pending(ts) {
-		goto p14
+		goto p10
 	}
-q14:
+q10:
 	t4f = 1.0
 	xf = t5f + t4f
 	if xf != xf && t5f != t5f && t4f != t4f {
 		aotCountKind(439, 12) // two NaN operands
-		goto s16
+		goto s12
 	}
 	t4f = xf
 	if t4f == 0 {
 		aotCountKind(439, 3) // zero divisor
-		goto s17
+		goto s13
 	}
-	if t10f != t10f && t4f != t4f {
+	if t11f != t11f && t4f != t4f {
 		aotCountKind(439, 12) // two NaN operands
-		goto s17
+		goto s13
 	}
-	xf, _ = aotrt.FloatRem(t10f, t4f)
+	xf, _ = aotrt.FloatRem(t11f, t4f)
 	t4f = xf
-	xf, ok = aotrt.FloatPow(float64(t9i), t4f)
+	xf, ok = aotrt.FloatPow(float64(t10i), t4f)
 	if !ok {
 		aotCountKind(439, 6) // float pow error or complex result
-		goto s18
+		goto s14
 	}
 	t4f = xf
 	l3_v0 = t4f
-	v, ok = aotrt.LoadGlobal(ts, f, 20, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 16, 2)
 	if !ok {
 		aotCountKind(439, 13) // global changed
-		goto s20
+		goto s16
 	}
 	t4v = v
 	t6b = l0_p0
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinInt) {
 		aotCountKind(439, 13) // global changed
-		goto s23
+		goto s19
 	}
 	t4i = aotrt.BoolInt(t6b)
 	if aotrt.Pending(ts) {
-		goto p23
+		goto p19
 	}
-q23:
+q19:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetBool(f, 0, l0_p0)
 		aotrt.SetFloat(f, 1, l1_p1)
 		aotrt.SetBool(f, 2, l2_p2)
 		aotrt.SetFloat(f, 3, l3_v0)
 	}
-	aotrt.Pop(ts, f, 24)
+	aotrt.Pop(ts, f, 20)
 	return aotrt.Int(t4i)
 p0:
 	aotCountPending(439, 0)
@@ -57482,120 +57040,91 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(439, ts, f, 0, 1)
-p13:
-	aotCountPending(439, 13)
+p9:
+	aotCountPending(439, 9)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
-	switch aotrt.DoPending(ts, f, 13, 4) {
+	aotrt.SetValue(f, 7, t7v)
+	aotrt.SetNull(f, 8)
+	aotrt.SetFloat(f, 9, t9f)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
+	switch aotrt.DoPending(ts, f, 9, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(439, ts, f, 13)
+		return aotCountUnwind(439, ts, f, 9)
 	case aotrt.PendingLocals:
 		aotCountKind(439, 23) // frame locals changed by pending work
-		goto w13
+		goto w9
 	case aotrt.PendingBreaker:
 		aotCountKind(439, 24) // eval breaker after pending work
-		goto w13
+		goto w9
 	}
-	goto q13
-w13:
-	return aotCountAfter(439, ts, f, 13, 14)
-p14:
-	aotCountPending(439, 14)
+	goto q9
+w9:
+	return aotCountAfter(439, ts, f, 9, 10)
+p10:
+	aotCountPending(439, 10)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
-	switch aotrt.DoPending(ts, f, 14, 4) {
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
+	switch aotrt.DoPending(ts, f, 10, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(439, ts, f, 14)
+		return aotCountUnwind(439, ts, f, 10)
 	case aotrt.PendingLocals:
 		aotCountKind(439, 23) // frame locals changed by pending work
-		goto w14
+		goto w10
 	case aotrt.PendingBreaker:
 		aotCountKind(439, 24) // eval breaker after pending work
-		goto w14
+		goto w10
 	}
-	goto q14
-w14:
-	return aotCountAfter(439, ts, f, 14, 15)
-p23:
-	aotCountPending(439, 23)
+	goto q10
+w10:
+	return aotCountAfter(439, ts, f, 10, 11)
+p19:
+	aotCountPending(439, 19)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, t4i)
-	switch aotrt.DoPending(ts, f, 23, 4) {
+	switch aotrt.DoPending(ts, f, 19, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(439, ts, f, 23)
+		return aotCountUnwind(439, ts, f, 19)
 	case aotrt.PendingLocals:
 		aotCountKind(439, 23) // frame locals changed by pending work
-		goto w23
+		goto w19
 	case aotrt.PendingBreaker:
 		aotCountKind(439, 24) // eval breaker after pending work
-		goto w23
+		goto w19
 	}
-	goto q23
-w23:
-	return aotCountAfter(439, ts, f, 23, 24)
+	goto q19
+w19:
+	return aotCountAfter(439, ts, f, 19, 20)
 s4:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
 	return aotCountStop(439, ts, f, 4)
 s6:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
+	aotrt.SetValue(f, 7, t7v)
+	aotrt.SetNull(f, 8)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
 	return aotCountStop(439, ts, f, 6)
-s8:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
-	return aotCountStop(439, ts, f, 8)
-s10:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
-	return aotCountStop(439, ts, f, 10)
-s13:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
-	return aotCountStop(439, ts, f, 13)
-s14:
+s9:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -57603,43 +57132,56 @@ s14:
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
-	return aotCountStop(439, ts, f, 14)
-s16:
+	aotrt.SetValue(f, 7, t7v)
+	aotrt.SetNull(f, 8)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
+	return aotCountStop(439, ts, f, 9)
+s10:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_p2)
+	aotrt.SetFloat(f, 3, l3_v0)
+	aotrt.SetValue(f, 7, t7v)
+	aotrt.SetNull(f, 8)
+	aotrt.SetFloat(f, 9, t9f)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
+	return aotCountStop(439, ts, f, 10)
+s12:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
+	return aotCountStop(439, ts, f, 12)
+s13:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_p2)
+	aotrt.SetFloat(f, 3, l3_v0)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
+	return aotCountStop(439, ts, f, 13)
+s14:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_p2)
+	aotrt.SetFloat(f, 3, l3_v0)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(439, ts, f, 14)
+s16:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_p2)
+	aotrt.SetFloat(f, 3, l3_v0)
 	return aotCountStop(439, ts, f, 16)
-s17:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetFloat(f, 10, t10f)
-	return aotCountStop(439, ts, f, 17)
-s18:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(439, ts, f, 18)
-s20:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	return aotCountStop(439, ts, f, 20)
-s23:
+s19:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -57647,7 +57189,7 @@ s23:
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetBool(f, 6, t6b)
-	return aotCountStop(439, ts, f, 23)
+	return aotCountStop(439, ts, f, 19)
 }
 
 // rand.rf015 (gen/rand.py, line 120): (p0: bool) -> bool
@@ -57657,13 +57199,13 @@ s23:
 //	  2 LoadNull A=3 B=0 C=0
 //	  3 LoadCommonConstant A=4 B=9 C=0
 //	  4 LoadConst A=5 B=1 C=0
-//	  5 LoadConst A=6 B=2 C=0
+//	  5 LoadConst A=6 B=3 C=0
 //	  6 Call A=2 B=2 C=3
 //	  7 Move A=1 B=2 C=0
 //	  8 Move A=5 B=2 C=0
 //	  9 LoadGlobal A=2 B=1 C=0
 //	 10 LoadNull A=3 B=0 C=0
-//	 11 LoadConst A=4 B=3 C=0
+//	 11 LoadConst A=4 B=4 C=0
 //	 12 Call A=2 B=2 C=1
 //	 13 Negative A=2 B=2 C=0
 //	 14 InplaceAdd A=2 B=5 C=2
@@ -57671,37 +57213,33 @@ s23:
 //	 16 LoadConst A=2 B=1 C=0
 //	 17 Move A=1 B=2 C=0
 //	 18 Move A=5 B=2 C=0
-//	 19 LoadConst A=2 B=4 C=0
-//	 20 LoadConst A=3 B=5 C=0
-//	 21 Power A=3 B=2 C=3
-//	 22 LoadConst A=2 B=6 C=0
-//	 23 Subtract A=6 B=3 C=2
-//	 24 LoadGlobal A=2 B=2 C=0
-//	 25 LoadNull A=3 B=0 C=0
-//	 26 LoadConst A=4 B=4 C=0
-//	 27 Call A=3 B=2 C=1
-//	 28 LoadConst A=2 B=6 C=0
-//	 29 Add A=2 B=3 C=2
-//	 30 Remainder A=2 B=6 C=2
-//	 31 Negative A=2 B=2 C=0
-//	 32 InplaceAdd A=2 B=5 C=2
-//	 33 Move A=1 B=2 C=0
-//	 34 Move A=8 B=2 C=0
-//	 35 LoadGlobal A=5 B=2 C=0
-//	 36 LoadNull A=6 B=0 C=0
-//	 37 LoadGlobal A=2 B=3 C=0
-//	 38 LoadNull A=3 B=0 C=0
-//	 39 Move A=4 B=1 C=0
-//	 40 Call A=7 B=2 C=1
-//	 41 Call A=2 B=5 C=1
-//	 42 LoadConst A=3 B=7 C=0
-//	 43 Add A=2 B=2 C=3
-//	 44 FloorDivide A=2 B=8 C=2
-//	 45 Subtract A=2 B=2 C=1
-//	 46 Move A=1 B=2 C=0
-//	 47 LoadCommonConstant A=2 B=10 C=0
-//	 48 Ne A=2 B=0 C=2
-//	 49 Return A=2 B=0 C=0
+//	 19 LoadConst A=6 B=5 C=0
+//	 20 LoadGlobal A=2 B=2 C=0
+//	 21 LoadNull A=3 B=0 C=0
+//	 22 LoadInt A=4 B=2 C=0
+//	 23 Call A=3 B=2 C=1
+//	 24 LoadInt A=2 B=1 C=0
+//	 25 Add A=2 B=3 C=2
+//	 26 Remainder A=2 B=6 C=2
+//	 27 Negative A=2 B=2 C=0
+//	 28 InplaceAdd A=2 B=5 C=2
+//	 29 Move A=1 B=2 C=0
+//	 30 Move A=7 B=2 C=0
+//	 31 LoadGlobal A=2 B=2 C=0
+//	 32 LoadNull A=3 B=0 C=0
+//	 33 LoadGlobal A=4 B=3 C=0
+//	 34 LoadNull A=5 B=0 C=0
+//	 35 Move A=6 B=1 C=0
+//	 36 Call A=4 B=4 C=1
+//	 37 Call A=3 B=2 C=1
+//	 38 LoadConst A=2 B=2 C=0
+//	 39 Add A=2 B=3 C=2
+//	 40 FloorDivide A=2 B=7 C=2
+//	 41 Subtract A=2 B=2 C=1
+//	 42 Move A=1 B=2 C=0
+//	 43 LoadCommonConstant A=2 B=10 C=0
+//	 44 Ne A=2 B=0 C=2
+//	 45 Return A=2 B=0 C=0
 
 func aotEntry_rand_Srf015(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -57722,11 +57260,11 @@ func aotBody_rand_Srf015(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool) aotrt
 		t4b    bool
 		t4f    float64
 		t4i    int64
+		t4v    aotrt.Value
 		t5f    float64
-		t5v    aotrt.Value
+		t6f    float64
 		t6i    int64
 		t7f    float64
-		t8f    float64
 		callee *aotrt.Function
 		ok     bool
 		r      aotrt.Value
@@ -57810,168 +57348,150 @@ q12:
 	t2f = 0.25
 	l1_v0 = t2f
 	t5f = t2f
-	t2i = 2
-	t3i = 31
-	if t3i < 0 {
-		aotCountKind(440, 5) // negative int exponent
-		goto s21
-	}
-	xi, ok = aotrt.PowInt(t2i, t3i)
-	if !ok {
-		aotCountKind(440, 2) // int64 overflow
-		goto s21
-	}
-	t3i = xi
-	t2i = 1
-	xi, ok = aotrt.SubInt(t3i, t2i)
-	if !ok {
-		aotCountKind(440, 2) // int64 overflow
-		goto s23
-	}
-	t6i = xi
-	v, ok = aotrt.LoadGlobal(ts, f, 24, 2)
+	t6i = 2147483647
+	v, ok = aotrt.LoadGlobal(ts, f, 20, 2)
 	if !ok {
 		aotCountKind(440, 13) // global changed
-		goto s24
+		goto s20
 	}
 	t2v = v
 	t4i = 2
 	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinAbs) {
 		aotCountKind(440, 13) // global changed
-		goto s27
+		goto s23
 	}
-	if !aotrt.CacheO(f, 27) {
+	if !aotrt.CacheO(f, 23) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(440, 17) // C recursion near the limit
-			goto s27
+			goto s23
 		}
 		aotrt.SetValue(f, 2, t2v)
 		aotrt.SetNull(f, 3)
 		aotrt.SetInt(f, 4, t4i)
-		if !aotrt.FillO(ts, f, 27) {
+		if !aotrt.FillO(ts, f, 23) {
 			aotCountKind(440, 18) // call cache not the hit
-			goto s27
+			goto s23
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(440, 17) // C recursion near the limit
-		goto s27
+		goto s23
 	}
 	xi, ok = aotrt.AbsInt(t4i)
 	if !ok {
 		aotCountKind(440, 2) // int64 overflow
-		goto s27
+		goto s23
 	}
 	t3i = xi
 	if aotrt.Pending(ts) {
-		goto p27
+		goto p23
 	}
-q27:
+q23:
 	t2i = 1
 	xi, ok = aotrt.AddInt(t3i, t2i)
 	if !ok {
 		aotCountKind(440, 2) // int64 overflow
-		goto s29
+		goto s25
 	}
 	t2i = xi
 	if t2i == 0 {
 		aotCountKind(440, 3) // zero divisor
-		goto s30
+		goto s26
 	}
 	xi = aotrt.ModInt(t6i, t2i)
 	t2i = xi
 	xi, ok = aotrt.NegInt(t2i)
 	if !ok {
 		aotCountKind(440, 2) // int64 overflow
-		goto s31
+		goto s27
 	}
 	t2i = xi
 	xf = t5f + float64(t2i)
 	t2f = xf
 	l1_v0 = t2f
-	t8f = t2f
-	v, ok = aotrt.LoadGlobal(ts, f, 35, 2)
+	t7f = t2f
+	v, ok = aotrt.LoadGlobal(ts, f, 31, 2)
 	if !ok {
 		aotCountKind(440, 13) // global changed
-		goto s35
+		goto s31
 	}
-	t5v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 37, 3)
+	t2v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 33, 3)
 	if !ok {
+		aotCountKind(440, 13) // global changed
+		goto s33
+	}
+	t4v = v
+	t6f = l1_v0
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
+		aotCountKind(440, 13) // global changed
+		goto s36
+	}
+	t4f = t6f
+	if aotrt.Pending(ts) {
+		goto p36
+	}
+q36:
+	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinAbs) {
 		aotCountKind(440, 13) // global changed
 		goto s37
 	}
-	t2v = v
-	t4f = l1_v0
-	if !aotrt.IsBuiltin(t2v, aotrt.BuiltinFloat) {
-		aotCountKind(440, 13) // global changed
-		goto s40
-	}
-	t7f = t4f
-	if aotrt.Pending(ts) {
-		goto p40
-	}
-q40:
-	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinAbs) {
-		aotCountKind(440, 13) // global changed
-		goto s41
-	}
-	if !aotrt.CacheO(f, 41) {
+	if !aotrt.CacheO(f, 37) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(440, 17) // C recursion near the limit
-			goto s41
+			goto s37
 		}
-		aotrt.SetValue(f, 5, t5v)
-		aotrt.SetNull(f, 6)
-		aotrt.SetFloat(f, 7, t7f)
-		if !aotrt.FillO(ts, f, 41) {
+		aotrt.SetValue(f, 2, t2v)
+		aotrt.SetNull(f, 3)
+		aotrt.SetFloat(f, 4, t4f)
+		if !aotrt.FillO(ts, f, 37) {
 			aotCountKind(440, 18) // call cache not the hit
-			goto s41
+			goto s37
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(440, 17) // C recursion near the limit
-		goto s41
+		goto s37
 	}
-	t2f = math.Abs(t7f)
+	t3f = math.Abs(t4f)
 	if aotrt.Pending(ts) {
-		goto p41
+		goto p37
 	}
-q41:
-	t3f = 1.0
-	xf = t2f + t3f
-	if xf != xf && t2f != t2f && t3f != t3f {
+q37:
+	t2f = 1.0
+	xf = t3f + t2f
+	if xf != xf && t3f != t3f && t2f != t2f {
 		aotCountKind(440, 12) // two NaN operands
-		goto s43
+		goto s39
 	}
 	t2f = xf
 	if t2f == 0 {
 		aotCountKind(440, 3) // zero divisor
-		goto s44
+		goto s40
 	}
-	if t8f != t8f && t2f != t2f {
+	if t7f != t7f && t2f != t2f {
 		aotCountKind(440, 12) // two NaN operands
-		goto s44
+		goto s40
 	}
-	xf, _ = aotrt.FloatFloorDiv(t8f, t2f)
+	xf, _ = aotrt.FloatFloorDiv(t7f, t2f)
 	t2f = xf
 	xf = t2f - l1_v0
 	if xf != xf && t2f != t2f && l1_v0 != l1_v0 {
 		aotCountKind(440, 12) // two NaN operands
-		goto s45
+		goto s41
 	}
 	t2f = xf
 	l1_v0 = t2f
 	t2b = false
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(440, 17) // C recursion near the limit
-		goto s48
+		goto s44
 	}
 	t2b = aotrt.BoolInt(l0_p0) != aotrt.BoolInt(t2b)
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetFloat(f, 1, l1_v0)
 	}
-	aotrt.Pop(ts, f, 49)
+	aotrt.Pop(ts, f, 45)
 	return aotrt.Bool(t2b)
 p0:
 	aotCountPending(440, 0)
@@ -58010,63 +57530,63 @@ p12:
 	goto q12
 w12:
 	return aotCountAfter(440, ts, f, 12, 13)
-p27:
-	aotCountPending(440, 27)
+p23:
+	aotCountPending(440, 23)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetInt(f, 6, t6i)
-	switch aotrt.DoPending(ts, f, 27, 2) {
+	switch aotrt.DoPending(ts, f, 23, 2) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(440, ts, f, 27)
+		return aotCountUnwind(440, ts, f, 23)
 	case aotrt.PendingLocals:
 		aotCountKind(440, 23) // frame locals changed by pending work
-		goto w27
+		goto w23
 	case aotrt.PendingBreaker:
 		aotCountKind(440, 24) // eval breaker after pending work
-		goto w27
+		goto w23
 	}
-	goto q27
-w27:
-	return aotCountAfter(440, ts, f, 27, 28)
-p40:
-	aotCountPending(440, 40)
+	goto q23
+w23:
+	return aotCountAfter(440, ts, f, 23, 24)
+p36:
+	aotCountPending(440, 36)
 	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 7, t7f)
-	aotrt.SetFloat(f, 8, t8f)
-	switch aotrt.DoPending(ts, f, 40, 2) {
+	switch aotrt.DoPending(ts, f, 36, 2) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(440, ts, f, 40)
+		return aotCountUnwind(440, ts, f, 36)
 	case aotrt.PendingLocals:
 		aotCountKind(440, 23) // frame locals changed by pending work
-		goto w40
+		goto w36
 	case aotrt.PendingBreaker:
 		aotCountKind(440, 24) // eval breaker after pending work
-		goto w40
+		goto w36
 	}
-	goto q40
-w40:
-	return aotCountAfter(440, ts, f, 40, 41)
-p41:
-	aotCountPending(440, 41)
+	goto q36
+w36:
+	return aotCountAfter(440, ts, f, 36, 37)
+p37:
+	aotCountPending(440, 37)
 	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, t2f)
-	aotrt.SetFloat(f, 8, t8f)
-	switch aotrt.DoPending(ts, f, 41, 2) {
+	aotrt.SetFloat(f, 3, t3f)
+	aotrt.SetFloat(f, 7, t7f)
+	switch aotrt.DoPending(ts, f, 37, 2) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(440, ts, f, 41)
+		return aotCountUnwind(440, ts, f, 37)
 	case aotrt.PendingLocals:
 		aotCountKind(440, 23) // frame locals changed by pending work
-		goto w41
+		goto w37
 	case aotrt.PendingBreaker:
 		aotCountKind(440, 24) // eval breaker after pending work
-		goto w41
+		goto w37
 	}
-	goto q41
-w41:
-	return aotCountAfter(440, ts, f, 41, 42)
+	goto q37
+w37:
+	return aotCountAfter(440, ts, f, 37, 38)
 s1:
 	aotrt.SetBool(f, 0, l0_p0)
 	return aotCountStop(440, ts, f, 1)
@@ -58094,94 +57614,82 @@ s13:
 	aotrt.SetInt(f, 2, t2i)
 	aotrt.SetFloat(f, 5, t5f)
 	return aotCountStop(440, ts, f, 13)
-s21:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetInt(f, 2, t2i)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetFloat(f, 5, t5f)
-	return aotCountStop(440, ts, f, 21)
-s23:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetInt(f, 2, t2i)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetFloat(f, 5, t5f)
-	return aotCountStop(440, ts, f, 23)
-s24:
+s20:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(440, ts, f, 24)
-s27:
+	return aotCountStop(440, ts, f, 20)
+s23:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(440, ts, f, 27)
-s29:
+	return aotCountStop(440, ts, f, 23)
+s25:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, t2i)
 	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(440, ts, f, 29)
-s30:
+	return aotCountStop(440, ts, f, 25)
+s26:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, t2i)
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(440, ts, f, 30)
-s31:
+	return aotCountStop(440, ts, f, 26)
+s27:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, t2i)
 	aotrt.SetFloat(f, 5, t5f)
+	return aotCountStop(440, ts, f, 27)
+s31:
+	aotrt.SetFloat(f, 1, l1_v0)
+	aotrt.SetFloat(f, 7, t7f)
 	return aotCountStop(440, ts, f, 31)
-s35:
+s33:
 	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetFloat(f, 8, t8f)
-	return aotCountStop(440, ts, f, 35)
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetFloat(f, 7, t7f)
+	return aotCountStop(440, ts, f, 33)
+s36:
+	aotrt.SetFloat(f, 1, l1_v0)
+	aotrt.SetValue(f, 2, t2v)
+	aotrt.SetNull(f, 3)
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetFloat(f, 7, t7f)
+	return aotCountStop(440, ts, f, 36)
 s37:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetFloat(f, 8, t8f)
-	return aotCountStop(440, ts, f, 37)
-s40:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetValue(f, 2, t2v)
 	aotrt.SetNull(f, 3)
 	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetFloat(f, 8, t8f)
-	return aotCountStop(440, ts, f, 40)
-s41:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
 	aotrt.SetFloat(f, 7, t7f)
-	aotrt.SetFloat(f, 8, t8f)
-	return aotCountStop(440, ts, f, 41)
-s43:
+	return aotCountStop(440, ts, f, 37)
+s39:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, t2f)
 	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 8, t8f)
-	return aotCountStop(440, ts, f, 43)
+	aotrt.SetFloat(f, 7, t7f)
+	return aotCountStop(440, ts, f, 39)
+s40:
+	aotrt.SetFloat(f, 1, l1_v0)
+	aotrt.SetFloat(f, 2, t2f)
+	aotrt.SetFloat(f, 7, t7f)
+	return aotCountStop(440, ts, f, 40)
+s41:
+	aotrt.SetFloat(f, 1, l1_v0)
+	aotrt.SetFloat(f, 2, t2f)
+	return aotCountStop(440, ts, f, 41)
 s44:
 	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, t2f)
-	aotrt.SetFloat(f, 8, t8f)
-	return aotCountStop(440, ts, f, 44)
-s45:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, t2f)
-	return aotCountStop(440, ts, f, 45)
-s48:
-	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, t2b)
-	return aotCountStop(440, ts, f, 48)
+	return aotCountStop(440, ts, f, 44)
 }
 
 // rand.rf016 (gen/rand.py, line 129): (p0: float, p1: int) -> int
@@ -58195,7 +57703,7 @@ s48:
 //	  6 Move A=3 B=1 C=0
 //	  7 LoadGlobal A=5 B=2 C=0
 //	  8 LoadNull A=6 B=0 C=0
-//	  9 LoadConst A=12 B=0 C=0
+//	  9 LoadInt A=12 B=1 C=0
 //	 10 LoadGlobal A=7 B=3 C=0
 //	 11 LoadNull A=8 B=0 C=0
 //	 12 LoadGlobal A=9 B=0 C=0
@@ -58203,7 +57711,7 @@ s48:
 //	 14 Move A=11 B=3 C=0
 //	 15 Call A=9 B=9 C=1
 //	 16 Call A=7 B=7 C=1
-//	 17 LoadConst A=8 B=1 C=0
+//	 17 LoadInt A=8 B=3 C=0
 //	 18 Remainder A=7 B=7 C=8
 //	 19 Add A=7 B=12 C=7
 //	 20 Call A=12 B=5 C=1
@@ -58234,7 +57742,7 @@ s48:
 //	 45 LoadNull A=6 B=0 C=0
 //	 46 Move A=7 B=1 C=0
 //	 47 Call A=6 B=5 C=1
-//	 48 LoadConst A=5 B=0 C=0
+//	 48 LoadInt A=5 B=1 C=0
 //	 49 Add A=5 B=6 C=5
 //	 50 FloorDivide A=5 B=9 C=5
 //	 51 Add A=5 B=8 C=5
@@ -59047,7 +58555,7 @@ s51:
 // rand.rf017 (gen/rand.py, line 139): (p0: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=2 C=0
 //	  2 FloorDivide A=2 B=0 C=2
 //	  3 Move A=1 B=2 C=0
 //	  4 Nop A=0 B=0 C=0
@@ -59243,7 +58751,7 @@ s13:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=4 B=0 C=0
 //	  2 LoadMethod A=4 B=4 C=1
-//	  3 LoadConst A=6 B=0 C=0
+//	  3 LoadConst A=6 B=3 C=0
 //	  4 Call A=4 B=4 C=1
 //	  5 Move A=2 B=4 C=0
 //	  6 LoadConst A=4 B=1 C=0
@@ -59713,37 +59221,26 @@ s30:
 //	  2 Move A=2 B=4 C=0
 //	  3 Ne A=4 B=1 C=4
 //	  4 Move A=3 B=4 C=0
-//	  5 LoadConst A=4 B=1 C=0
-//	  6 Negative A=8 B=4 C=0
-//	  7 LoadGlobal A=4 B=0 C=0
-//	  8 LoadMethod A=4 B=4 C=1
-//	  9 LoadConst A=6 B=2 C=0
-//	 10 LoadConst A=7 B=3 C=0
-//	 11 Power A=7 B=6 C=7
-//	 12 LoadConst A=6 B=4 C=0
-//	 13 Subtract A=6 B=7 C=6
-//	 14 LoadConst A=7 B=5 C=0
-//	 15 Call A=4 B=4 C=2
-//	 16 Le A=4 B=8 C=4
-//	 17 Move A=3 B=4 C=0
-//	 18 Move A=4 B=1 C=0
-//	 19 Move A=5 B=1 C=0
-//	 20 LoadConst A=6 B=2 C=0
-//	 21 LoadConst A=7 B=3 C=0
-//	 22 Power A=6 B=6 C=7
-//	 23 LoadConst A=7 B=4 C=0
-//	 24 Subtract A=6 B=6 C=7
-//	 25 Multiply A=5 B=5 C=6
-//	 26 Ne A=4 B=4 C=5
-//	 27 JumpIfFalse A=4 B=33 C=0
-//	 28 LoadConst A=4 B=6 C=0
-//	 29 Negative A=4 B=4 C=0
-//	 30 Move A=2 B=4 C=0
-//	 31 InplaceAdd A=4 B=1 C=1
-//	 32 Move A=1 B=4 C=0
-//	 33 LoadCommonConstant A=4 B=10 C=0
-//	 34 Ne A=4 B=0 C=4
-//	 35 Return A=4 B=0 C=0
+//	  5 LoadInt A=8 B=16 C=0
+//	  6 LoadGlobal A=4 B=0 C=0
+//	  7 LoadMethod A=4 B=4 C=1
+//	  8 LoadConst A=6 B=3 C=0
+//	  9 LoadConst A=7 B=1 C=0
+//	 10 Call A=4 B=4 C=2
+//	 11 Le A=4 B=8 C=4
+//	 12 Move A=3 B=4 C=0
+//	 13 Move A=4 B=1 C=0
+//	 14 LoadConst A=5 B=3 C=0
+//	 15 Multiply A=5 B=1 C=5
+//	 16 Ne A=4 B=4 C=5
+//	 17 JumpIfFalse A=4 B=22 C=0
+//	 18 LoadConst A=4 B=2 C=0
+//	 19 Move A=2 B=4 C=0
+//	 20 InplaceAdd A=4 B=1 C=1
+//	 21 Move A=1 B=4 C=0
+//	 22 LoadCommonConstant A=4 B=10 C=0
+//	 23 Ne A=4 B=0 C=4
+//	 24 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf019(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -59764,7 +59261,6 @@ func aotBody_rand_Srf019(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		t5i   int64
 		t6i   int64
 		t7f   float64
-		t7i   int64
 		t8i   int64
 		ok    bool
 		v     aotrt.Value
@@ -59786,131 +59282,87 @@ q0:
 	}
 	t4b = xb
 	l3_v1 = t4b
-	t4i = -16
-	xi, ok = aotrt.NegInt(t4i)
-	if !ok {
-		aotCountKind(444, 2) // int64 overflow
-		goto s6
-	}
-	t8i = xi
-	v, ok = aotrt.LoadGlobal(ts, f, 7, 0)
+	t8i = 16
+	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
 		aotCountKind(444, 13) // global changed
+		goto s6
+	}
+	t4v = v
+	v, ok = aotrt.LoadModuleAttr(ts, f, 7, 1, t4v)
+	if !ok {
+		aotCountKind(444, 14) // math attribute changed
 		goto s7
 	}
 	t4v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 8, 1, t4v)
-	if !ok {
-		aotCountKind(444, 14) // math attribute changed
-		goto s8
-	}
-	t4v = v
-	t6i = 2
-	t7i = 31
-	if t7i < 0 {
-		aotCountKind(444, 5) // negative int exponent
-		goto s11
-	}
-	xi, ok = aotrt.PowInt(t6i, t7i)
-	if !ok {
-		aotCountKind(444, 2) // int64 overflow
-		goto s11
-	}
-	t7i = xi
-	t6i = 1
-	xi, ok = aotrt.SubInt(t7i, t6i)
-	if !ok {
-		aotCountKind(444, 2) // int64 overflow
-		goto s13
-	}
-	t6i = xi
+	t6i = 2147483647
 	t7f = 1.5
 	if !aotrt.IsMath(t4v, aotrt.MathAtan2) {
 		aotCountKind(444, 14) // math attribute changed
-		goto s15
+		goto s10
 	}
-	if !aotrt.MathCache(f, 15, aotrt.MathAtan2) {
+	if !aotrt.MathCache(f, 10, aotrt.MathAtan2) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(444, 17) // C recursion near the limit
-			goto s15
+			goto s10
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetInt(f, 6, t6i)
 		aotrt.SetFloat(f, 7, t7f)
-		if !aotrt.MathFill(ts, f, 15, aotrt.MathAtan2) {
+		if !aotrt.MathFill(ts, f, 10, aotrt.MathAtan2) {
 			aotCountKind(444, 18) // call cache not the hit
-			goto s15
+			goto s10
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathAtan2) {
 		aotCountKind(444, 17) // C recursion near the limit
-		goto s15
+		goto s10
 	}
-	xf, ok = aotrt.Math2(ts, f, 15, aotrt.MathAtan2, float64(t6i), t7f)
+	xf, ok = aotrt.Math2(ts, f, 10, aotrt.MathAtan2, float64(t6i), t7f)
 	if !ok {
 		aotCountKind(444, 8) // math domain or range error
-		goto s15
+		goto s10
 	}
 	t4f = xf
 	if aotrt.Pending(ts) {
-		goto p15
+		goto p10
 	}
-q15:
+q10:
 	if aotrt.Small48(t8i) || !aotrt.Finite(t4f) {
 		xb = float64(t8i) <= t4f
 	} else if xb, ok = aotrt.CompareFloatInt(ts, t4f, t8i, aotrt.CmpGe); !ok {
 		aotCountKind(444, 17) // C recursion near the limit
-		goto s16
+		goto s11
 	}
 	t4b = xb
 	l3_v1 = t4b
 	t4i = l1_p1
-	t5i = l1_p1
-	t6i = 2
-	t7i = 31
-	if t7i < 0 {
-		aotCountKind(444, 5) // negative int exponent
-		goto s22
-	}
-	xi, ok = aotrt.PowInt(t6i, t7i)
+	t5i = 2147483647
+	xi, ok = aotrt.MulInt(l1_p1, t5i)
 	if !ok {
 		aotCountKind(444, 2) // int64 overflow
-		goto s22
-	}
-	t6i = xi
-	t7i = 1
-	xi, ok = aotrt.SubInt(t6i, t7i)
-	if !ok {
-		aotCountKind(444, 2) // int64 overflow
-		goto s24
-	}
-	t6i = xi
-	xi, ok = aotrt.MulInt(t5i, t6i)
-	if !ok {
-		aotCountKind(444, 2) // int64 overflow
-		goto s25
+		goto s15
 	}
 	t5i = xi
 	t4b = t4i != t5i
 	if !(t4b) {
-		goto L33
+		goto L22
 	}
-	t4f = -0.25
-	t4f = -t4f
+	t4f = 0.25
 	l2_v0 = t4f
 	xi, ok = aotrt.AddInt(l1_p1, l1_p1)
 	if !ok {
 		aotCountKind(444, 2) // int64 overflow
-		goto s31
+		goto s20
 	}
 	t4i = xi
 	l1_p1 = t4i
-L33:
+L22:
 	t4b = false
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(444, 17) // C recursion near the limit
-		goto s34
+		goto s23
 	}
 	t4b = aotrt.BoolInt(l0_p0) != aotrt.BoolInt(t4b)
 	if aotrt.HasFrameObject(f) {
@@ -59919,7 +59371,7 @@ L33:
 		aotrt.SetFloat(f, 2, l2_v0)
 		aotrt.SetBool(f, 3, l3_v1)
 	}
-	aotrt.Pop(ts, f, 35)
+	aotrt.Pop(ts, f, 24)
 	return aotrt.Bool(t4b)
 p0:
 	aotCountPending(444, 0)
@@ -59938,27 +59390,27 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(444, ts, f, 0, 1)
-p15:
-	aotCountPending(444, 15)
+p10:
+	aotCountPending(444, 10)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetInt(f, 8, t8i)
-	switch aotrt.DoPending(ts, f, 15, 4) {
+	switch aotrt.DoPending(ts, f, 10, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(444, ts, f, 15)
+		return aotCountUnwind(444, ts, f, 10)
 	case aotrt.PendingLocals:
 		aotCountKind(444, 23) // frame locals changed by pending work
-		goto w15
+		goto w10
 	case aotrt.PendingBreaker:
 		aotCountKind(444, 24) // eval breaker after pending work
-		goto w15
+		goto w10
 	}
-	goto q15
-w15:
-	return aotCountAfter(444, ts, f, 15, 16)
+	goto q10
+w10:
+	return aotCountAfter(444, ts, f, 10, 11)
 s3:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
@@ -59970,46 +59422,17 @@ s6:
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 8, t8i)
 	return aotCountStop(444, ts, f, 6)
 s7:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
+	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetInt(f, 8, t8i)
 	return aotCountStop(444, ts, f, 7)
-s8:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(444, ts, f, 8)
-s11:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(444, ts, f, 11)
-s13:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(444, ts, f, 13)
-s15:
+s10:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
@@ -60019,57 +59442,36 @@ s15:
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(444, ts, f, 15)
-s16:
+	return aotCountStop(444, ts, f, 10)
+s11:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(444, ts, f, 16)
-s22:
+	return aotCountStop(444, ts, f, 11)
+s15:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(444, ts, f, 22)
-s24:
+	return aotCountStop(444, ts, f, 15)
+s20:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(444, ts, f, 24)
-s25:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(444, ts, f, 25)
-s31:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetBool(f, 3, l3_v1)
-	return aotCountStop(444, ts, f, 31)
-s34:
+	return aotCountStop(444, ts, f, 20)
+s23:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetBool(f, 4, t4b)
-	return aotCountStop(444, ts, f, 34)
+	return aotCountStop(444, ts, f, 23)
 }
 
 // rand.rf020 (gen/rand.py, line 165): (p0: bool, p1: float, p2: bool) -> float
@@ -60077,7 +59479,7 @@ s34:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=5 B=0 C=0
 //	  2 LoadMethod A=5 B=5 C=1
-//	  3 LoadConst A=7 B=0 C=0
+//	  3 LoadInt A=7 B=19 C=0
 //	  4 Call A=5 B=5 C=1
 //	  5 Move A=3 B=5 C=0
 //	  6 LoadGlobal A=5 B=0 C=0
@@ -60087,7 +59489,7 @@ s34:
 //	 10 LoadConst A=7 B=1 C=0
 //	 11 LoadGlobal A=8 B=3 C=0
 //	 12 LoadNull A=9 B=0 C=0
-//	 13 LoadConst A=10 B=2 C=0
+//	 13 LoadConst A=10 B=4 C=0
 //	 14 LoadGlobal A=11 B=4 C=0
 //	 15 LoadNull A=12 B=0 C=0
 //	 16 Move A=13 B=1 C=0
@@ -60101,13 +59503,13 @@ s34:
 //	 24 LoadNull A=6 B=0 C=0
 //	 25 LoadGlobal A=7 B=0 C=0
 //	 26 LoadMethod A=7 B=7 C=6
-//	 27 LoadConst A=9 B=3 C=0
+//	 27 LoadConst A=9 B=2 C=0
 //	 28 Call A=7 B=7 C=1
 //	 29 Call A=5 B=5 C=1
 //	 30 InplaceAdd A=5 B=10 C=5
 //	 31 Move A=3 B=5 C=0
 //	 32 Move A=5 B=1 C=0
-//	 33 LoadConst A=6 B=4 C=0
+//	 33 LoadConst A=6 B=3 C=0
 //	 34 TrueDivide A=6 B=1 C=6
 //	 35 Subtract A=5 B=5 C=6
 //	 36 Return A=5 B=0 C=0
@@ -60804,56 +60206,49 @@ s35:
 // rand.rf021 (gen/rand.py, line 172): (p0: bool, p1: float, p2: bool) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=8 B=0 C=0
+//	  1 LoadConst A=8 B=1 C=0
 //	  2 LoadGlobal A=5 B=0 C=0
 //	  3 LoadNull A=6 B=0 C=0
-//	  4 LoadConst A=7 B=1 C=0
-//	  5 LoadConst A=9 B=2 C=0
-//	  6 Power A=7 B=7 C=9
-//	  7 Negative A=7 B=7 C=0
-//	  8 Call A=6 B=5 C=1
-//	  9 LoadConst A=5 B=3 C=0
-//	 10 Add A=5 B=6 C=5
-//	 11 FloorDivide A=5 B=8 C=5
-//	 12 Move A=3 B=5 C=0
-//	 13 LoadGlobal A=5 B=1 C=0
-//	 14 LoadNull A=6 B=0 C=0
-//	 15 Move A=7 B=3 C=0
-//	 16 Call A=5 B=5 C=1
-//	 17 Move A=4 B=5 C=0
-//	 18 LoadGlobal A=5 B=2 C=0
-//	 19 LoadMethod A=5 B=5 C=3
-//	 20 LoadGlobal A=7 B=0 C=0
-//	 21 LoadNull A=8 B=0 C=0
-//	 22 LoadGlobal A=9 B=4 C=0
-//	 23 LoadNull A=10 B=0 C=0
-//	 24 LoadConst A=12 B=1 C=0
-//	 25 LoadConst A=11 B=2 C=0
-//	 26 Power A=12 B=12 C=11
-//	 27 LoadConst A=11 B=3 C=0
-//	 28 Subtract A=11 B=12 C=11
-//	 29 Call A=9 B=9 C=1
-//	 30 Call A=7 B=7 C=1
-//	 31 Call A=5 B=5 C=1
-//	 32 Add A=6 B=1 C=3
-//	 33 Eq A=5 B=5 C=6
-//	 34 JumpIfFalse A=5 B=46 C=0
-//	 35 Move A=8 B=3 C=0
-//	 36 Move A=9 B=3 C=0
-//	 37 LoadGlobal A=5 B=0 C=0
-//	 38 LoadNull A=6 B=0 C=0
-//	 39 Move A=7 B=3 C=0
-//	 40 Call A=5 B=5 C=1
-//	 41 LoadConst A=6 B=3 C=0
-//	 42 Add A=5 B=5 C=6
-//	 43 FloorDivide A=5 B=9 C=5
-//	 44 Gt A=5 B=8 C=5
-//	 45 Move A=2 B=5 C=0
-//	 46 LoadGlobal A=5 B=5 C=0
-//	 47 LoadNull A=6 B=0 C=0
-//	 48 Move A=7 B=0 C=0
-//	 49 Call A=5 B=5 C=1
-//	 50 Return A=5 B=0 C=0
+//	  4 LoadConst A=7 B=2 C=0
+//	  5 Call A=5 B=5 C=1
+//	  6 LoadInt A=6 B=1 C=0
+//	  7 Add A=5 B=5 C=6
+//	  8 FloorDivide A=5 B=8 C=5
+//	  9 Move A=3 B=5 C=0
+//	 10 LoadGlobal A=5 B=1 C=0
+//	 11 LoadNull A=6 B=0 C=0
+//	 12 Move A=7 B=3 C=0
+//	 13 Call A=5 B=5 C=1
+//	 14 Move A=4 B=5 C=0
+//	 15 LoadGlobal A=5 B=2 C=0
+//	 16 LoadMethod A=5 B=5 C=3
+//	 17 LoadGlobal A=7 B=0 C=0
+//	 18 LoadNull A=8 B=0 C=0
+//	 19 LoadGlobal A=9 B=4 C=0
+//	 20 LoadNull A=10 B=0 C=0
+//	 21 LoadConst A=11 B=3 C=0
+//	 22 Call A=9 B=9 C=1
+//	 23 Call A=7 B=7 C=1
+//	 24 Call A=6 B=5 C=1
+//	 25 Add A=5 B=1 C=3
+//	 26 Eq A=5 B=6 C=5
+//	 27 JumpIfFalse A=5 B=39 C=0
+//	 28 Move A=8 B=3 C=0
+//	 29 Move A=9 B=3 C=0
+//	 30 LoadGlobal A=5 B=0 C=0
+//	 31 LoadNull A=6 B=0 C=0
+//	 32 Move A=7 B=3 C=0
+//	 33 Call A=5 B=5 C=1
+//	 34 LoadInt A=6 B=1 C=0
+//	 35 Add A=5 B=5 C=6
+//	 36 FloorDivide A=5 B=9 C=5
+//	 37 Gt A=5 B=8 C=5
+//	 38 Move A=2 B=5 C=0
+//	 39 LoadGlobal A=5 B=5 C=0
+//	 40 LoadNull A=6 B=0 C=0
+//	 41 Move A=7 B=0 C=0
+//	 42 Call A=5 B=5 C=1
+//	 43 Return A=5 B=0 C=0
 
 func aotEntry_rand_Srf021(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -60883,7 +60278,6 @@ func aotBody_rand_Srf021(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		t9i   int64
 		t9v   aotrt.Value
 		t11i  int64
-		t12i  int64
 		ok    bool
 		v     aotrt.Value
 		xf    float64
@@ -60900,281 +60294,246 @@ q0:
 		goto s2
 	}
 	t5v = v
-	t7i = 2
-	t9i = 63
-	if t9i < 0 {
-		aotCountKind(446, 5) // negative int exponent
-		goto s6
-	}
-	xi, ok = aotrt.PowInt(t7i, t9i)
-	if !ok {
-		aotCountKind(446, 2) // int64 overflow
-		goto s6
-	}
-	t7i = xi
-	xi, ok = aotrt.NegInt(t7i)
-	if !ok {
-		aotCountKind(446, 2) // int64 overflow
-		goto s7
-	}
-	t7i = xi
+	t7i = -9223372036854775808
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinAbs) {
 		aotCountKind(446, 13) // global changed
-		goto s8
+		goto s5
 	}
-	if !aotrt.CacheO(f, 8) {
+	if !aotrt.CacheO(f, 5) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(446, 17) // C recursion near the limit
-			goto s8
+			goto s5
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetInt(f, 7, t7i)
-		if !aotrt.FillO(ts, f, 8) {
+		if !aotrt.FillO(ts, f, 5) {
 			aotCountKind(446, 18) // call cache not the hit
-			goto s8
+			goto s5
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(446, 17) // C recursion near the limit
-		goto s8
+		goto s5
 	}
 	xi, ok = aotrt.AbsInt(t7i)
 	if !ok {
 		aotCountKind(446, 2) // int64 overflow
-		goto s8
+		goto s5
 	}
-	t6i = xi
+	t5i = xi
 	if aotrt.Pending(ts) {
-		goto p8
+		goto p5
 	}
-q8:
-	t5i = 1
-	xi, ok = aotrt.AddInt(t6i, t5i)
+q5:
+	t6i = 1
+	xi, ok = aotrt.AddInt(t5i, t6i)
 	if !ok {
 		aotCountKind(446, 2) // int64 overflow
-		goto s10
+		goto s7
 	}
 	t5i = xi
 	if t5i == 0 {
 		aotCountKind(446, 3) // zero divisor
-		goto s11
+		goto s8
 	}
 	xi, ok = aotrt.FloorDivInt(t8i, t5i)
 	if !ok {
 		aotCountKind(446, 2) // int64 overflow
-		goto s11
+		goto s8
 	}
 	t5i = xi
 	l3_v0 = t5i
-	v, ok = aotrt.LoadGlobal(ts, f, 13, 1)
+	v, ok = aotrt.LoadGlobal(ts, f, 10, 1)
 	if !ok {
 		aotCountKind(446, 13) // global changed
-		goto s13
+		goto s10
 	}
 	t5v = v
 	t7i = l3_v0
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinBool) {
 		aotCountKind(446, 13) // global changed
-		goto s16
+		goto s13
 	}
 	t5b = t7i != 0
 	if aotrt.Pending(ts) {
-		goto p16
+		goto p13
 	}
-q16:
+q13:
 	l4_v1 = t5b
-	v, ok = aotrt.LoadGlobal(ts, f, 18, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 15, 2)
 	if !ok {
 		aotCountKind(446, 13) // global changed
-		goto s18
+		goto s15
 	}
 	t5v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 19, 3, t5v)
+	v, ok = aotrt.LoadModuleAttr(ts, f, 16, 3, t5v)
 	if !ok {
 		aotCountKind(446, 14) // math attribute changed
-		goto s19
+		goto s16
 	}
 	t5v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 20, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 17, 0)
 	if !ok {
 		aotCountKind(446, 13) // global changed
-		goto s20
+		goto s17
 	}
 	t7v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 22, 4)
+	v, ok = aotrt.LoadGlobal(ts, f, 19, 4)
 	if !ok {
+		aotCountKind(446, 13) // global changed
+		goto s19
+	}
+	t9v = v
+	t11i = 9223372036854775807
+	if !aotrt.IsBuiltin(t9v, aotrt.BuiltinFloat) {
 		aotCountKind(446, 13) // global changed
 		goto s22
 	}
-	t9v = v
-	t12i = 2
-	t11i = 63
-	if t11i < 0 {
-		aotCountKind(446, 5) // negative int exponent
-		goto s26
-	}
-	xi, ok = aotrt.PowInt(t12i, t11i)
-	if !ok {
-		aotCountKind(446, 2) // int64 overflow
-		goto s26
-	}
-	t12i = xi
-	t11i = 1
-	xi, ok = aotrt.SubInt(t12i, t11i)
-	if !ok {
-		aotCountKind(446, 2) // int64 overflow
-		goto s28
-	}
-	t11i = xi
-	if !aotrt.IsBuiltin(t9v, aotrt.BuiltinFloat) {
-		aotCountKind(446, 13) // global changed
-		goto s29
-	}
 	t9f = float64(t11i)
 	if aotrt.Pending(ts) {
-		goto p29
+		goto p22
 	}
-q29:
+q22:
 	if !aotrt.IsBuiltin(t7v, aotrt.BuiltinAbs) {
 		aotCountKind(446, 13) // global changed
-		goto s30
+		goto s23
 	}
-	if !aotrt.CacheO(f, 30) {
+	if !aotrt.CacheO(f, 23) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(446, 17) // C recursion near the limit
-			goto s30
+			goto s23
 		}
 		aotrt.SetValue(f, 7, t7v)
 		aotrt.SetNull(f, 8)
 		aotrt.SetFloat(f, 9, t9f)
-		if !aotrt.FillO(ts, f, 30) {
+		if !aotrt.FillO(ts, f, 23) {
 			aotCountKind(446, 18) // call cache not the hit
-			goto s30
+			goto s23
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(446, 17) // C recursion near the limit
-		goto s30
+		goto s23
 	}
 	t7f = math.Abs(t9f)
 	if aotrt.Pending(ts) {
-		goto p30
+		goto p23
 	}
-q30:
+q23:
 	if !aotrt.IsMath(t5v, aotrt.MathLog1p) {
 		aotCountKind(446, 14) // math attribute changed
-		goto s31
+		goto s24
 	}
-	if !aotrt.MathCache(f, 31, aotrt.MathLog1p) {
+	if !aotrt.MathCache(f, 24, aotrt.MathLog1p) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(446, 17) // C recursion near the limit
-			goto s31
+			goto s24
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetFloat(f, 7, t7f)
-		if !aotrt.MathFill(ts, f, 31, aotrt.MathLog1p) {
+		if !aotrt.MathFill(ts, f, 24, aotrt.MathLog1p) {
 			aotCountKind(446, 18) // call cache not the hit
-			goto s31
+			goto s24
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathLog1p) {
 		aotCountKind(446, 17) // C recursion near the limit
-		goto s31
+		goto s24
 	}
-	xf, ok = aotrt.Math1(ts, f, 31, aotrt.MathLog1p, t7f)
+	xf, ok = aotrt.Math1(ts, f, 24, aotrt.MathLog1p, t7f)
 	if !ok {
 		aotCountKind(446, 8) // math domain or range error
-		goto s31
+		goto s24
 	}
-	t5f = xf
-	if aotrt.Pending(ts) {
-		goto p31
-	}
-q31:
-	xf = l1_p1 + float64(l3_v0)
 	t6f = xf
-	t5b = t5f == t6f
+	if aotrt.Pending(ts) {
+		goto p24
+	}
+q24:
+	xf = l1_p1 + float64(l3_v0)
+	t5f = xf
+	t5b = t6f == t5f
 	if !(t5b) {
-		goto L46
+		goto L39
 	}
 	t8i = l3_v0
 	t9i = l3_v0
-	v, ok = aotrt.LoadGlobal(ts, f, 37, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 30, 0)
 	if !ok {
 		aotCountKind(446, 13) // global changed
-		goto s37
+		goto s30
 	}
 	t5v = v
 	t7i = l3_v0
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinAbs) {
 		aotCountKind(446, 13) // global changed
-		goto s40
+		goto s33
 	}
-	if !aotrt.CacheO(f, 40) {
+	if !aotrt.CacheO(f, 33) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(446, 17) // C recursion near the limit
-			goto s40
+			goto s33
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetInt(f, 7, t7i)
-		if !aotrt.FillO(ts, f, 40) {
+		if !aotrt.FillO(ts, f, 33) {
 			aotCountKind(446, 18) // call cache not the hit
-			goto s40
+			goto s33
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(446, 17) // C recursion near the limit
-		goto s40
+		goto s33
 	}
 	xi, ok = aotrt.AbsInt(t7i)
 	if !ok {
 		aotCountKind(446, 2) // int64 overflow
-		goto s40
+		goto s33
 	}
 	t5i = xi
 	if aotrt.Pending(ts) {
-		goto p40
+		goto p33
 	}
-q40:
+q33:
 	t6i = 1
 	xi, ok = aotrt.AddInt(t5i, t6i)
 	if !ok {
 		aotCountKind(446, 2) // int64 overflow
-		goto s42
+		goto s35
 	}
 	t5i = xi
 	if t5i == 0 {
 		aotCountKind(446, 3) // zero divisor
-		goto s43
+		goto s36
 	}
 	xi, ok = aotrt.FloorDivInt(t9i, t5i)
 	if !ok {
 		aotCountKind(446, 2) // int64 overflow
-		goto s43
+		goto s36
 	}
 	t5i = xi
 	t5b = t8i > t5i
 	l2_p2 = t5b
-L46:
-	v, ok = aotrt.LoadGlobal(ts, f, 46, 5)
+L39:
+	v, ok = aotrt.LoadGlobal(ts, f, 39, 5)
 	if !ok {
 		aotCountKind(446, 13) // global changed
-		goto s46
+		goto s39
 	}
 	t5v = v
 	t7b = l0_p0
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinInt) {
 		aotCountKind(446, 13) // global changed
-		goto s49
+		goto s42
 	}
 	t5i = aotrt.BoolInt(t7b)
 	if aotrt.Pending(ts) {
-		goto p49
+		goto p42
 	}
-q49:
+q42:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetBool(f, 0, l0_p0)
 		aotrt.SetFloat(f, 1, l1_p1)
@@ -61182,7 +60541,7 @@ q49:
 		aotrt.SetInt(f, 3, l3_v0)
 		aotrt.SetBool(f, 4, l4_v1)
 	}
-	aotrt.Pop(ts, f, 50)
+	aotrt.Pop(ts, f, 43)
 	return aotrt.Int(t5i)
 p0:
 	aotCountPending(446, 0)
@@ -61202,48 +60561,48 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(446, ts, f, 0, 1)
-p8:
-	aotCountPending(446, 8)
+p5:
+	aotCountPending(446, 5)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 8, t8i)
-	switch aotrt.DoPending(ts, f, 8, 5) {
+	switch aotrt.DoPending(ts, f, 5, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(446, ts, f, 8)
+		return aotCountUnwind(446, ts, f, 5)
 	case aotrt.PendingLocals:
 		aotCountKind(446, 23) // frame locals changed by pending work
-		goto w8
+		goto w5
 	case aotrt.PendingBreaker:
 		aotCountKind(446, 24) // eval breaker after pending work
-		goto w8
+		goto w5
 	}
-	goto q8
-w8:
-	return aotCountAfter(446, ts, f, 8, 9)
-p16:
-	aotCountPending(446, 16)
+	goto q5
+w5:
+	return aotCountAfter(446, ts, f, 5, 6)
+p13:
+	aotCountPending(446, 13)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetBool(f, 5, t5b)
-	switch aotrt.DoPending(ts, f, 16, 5) {
+	switch aotrt.DoPending(ts, f, 13, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(446, ts, f, 16)
+		return aotCountUnwind(446, ts, f, 13)
 	case aotrt.PendingLocals:
 		aotCountKind(446, 23) // frame locals changed by pending work
-		goto w16
+		goto w13
 	case aotrt.PendingBreaker:
 		aotCountKind(446, 24) // eval breaker after pending work
-		goto w16
+		goto w13
 	}
-	goto q16
-w16:
-	return aotCountAfter(446, ts, f, 16, 17)
-p29:
-	aotCountPending(446, 29)
+	goto q13
+w13:
+	return aotCountAfter(446, ts, f, 13, 14)
+p22:
+	aotCountPending(446, 22)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61254,21 +60613,21 @@ p29:
 	aotrt.SetValue(f, 7, t7v)
 	aotrt.SetNull(f, 8)
 	aotrt.SetFloat(f, 9, t9f)
-	switch aotrt.DoPending(ts, f, 29, 5) {
+	switch aotrt.DoPending(ts, f, 22, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(446, ts, f, 29)
+		return aotCountUnwind(446, ts, f, 22)
 	case aotrt.PendingLocals:
 		aotCountKind(446, 23) // frame locals changed by pending work
-		goto w29
+		goto w22
 	case aotrt.PendingBreaker:
 		aotCountKind(446, 24) // eval breaker after pending work
-		goto w29
+		goto w22
 	}
-	goto q29
-w29:
-	return aotCountAfter(446, ts, f, 29, 30)
-p30:
-	aotCountPending(446, 30)
+	goto q22
+w22:
+	return aotCountAfter(446, ts, f, 22, 23)
+p23:
+	aotCountPending(446, 23)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61277,42 +60636,42 @@ p30:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetFloat(f, 7, t7f)
-	switch aotrt.DoPending(ts, f, 30, 5) {
+	switch aotrt.DoPending(ts, f, 23, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(446, ts, f, 30)
+		return aotCountUnwind(446, ts, f, 23)
 	case aotrt.PendingLocals:
 		aotCountKind(446, 23) // frame locals changed by pending work
-		goto w30
+		goto w23
 	case aotrt.PendingBreaker:
 		aotCountKind(446, 24) // eval breaker after pending work
-		goto w30
+		goto w23
 	}
-	goto q30
-w30:
-	return aotCountAfter(446, ts, f, 30, 31)
-p31:
-	aotCountPending(446, 31)
+	goto q23
+w23:
+	return aotCountAfter(446, ts, f, 23, 24)
+p24:
+	aotCountPending(446, 24)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetFloat(f, 5, t5f)
-	switch aotrt.DoPending(ts, f, 31, 5) {
+	aotrt.SetFloat(f, 6, t6f)
+	switch aotrt.DoPending(ts, f, 24, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(446, ts, f, 31)
+		return aotCountUnwind(446, ts, f, 24)
 	case aotrt.PendingLocals:
 		aotCountKind(446, 23) // frame locals changed by pending work
-		goto w31
+		goto w24
 	case aotrt.PendingBreaker:
 		aotCountKind(446, 24) // eval breaker after pending work
-		goto w31
+		goto w24
 	}
-	goto q31
-w31:
-	return aotCountAfter(446, ts, f, 31, 32)
-p40:
-	aotCountPending(446, 40)
+	goto q24
+w24:
+	return aotCountAfter(446, ts, f, 24, 25)
+p33:
+	aotCountPending(446, 33)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61321,47 +60680,47 @@ p40:
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
-	switch aotrt.DoPending(ts, f, 40, 5) {
+	switch aotrt.DoPending(ts, f, 33, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(446, ts, f, 40)
+		return aotCountUnwind(446, ts, f, 33)
 	case aotrt.PendingLocals:
 		aotCountKind(446, 23) // frame locals changed by pending work
-		goto w40
+		goto w33
 	case aotrt.PendingBreaker:
 		aotCountKind(446, 24) // eval breaker after pending work
-		goto w40
+		goto w33
 	}
-	goto q40
-w40:
-	return aotCountAfter(446, ts, f, 40, 41)
-p49:
-	aotCountPending(446, 49)
+	goto q33
+w33:
+	return aotCountAfter(446, ts, f, 33, 34)
+p42:
+	aotCountPending(446, 42)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, l4_v1)
 	aotrt.SetInt(f, 5, t5i)
-	switch aotrt.DoPending(ts, f, 49, 5) {
+	switch aotrt.DoPending(ts, f, 42, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(446, ts, f, 49)
+		return aotCountUnwind(446, ts, f, 42)
 	case aotrt.PendingLocals:
 		aotCountKind(446, 23) // frame locals changed by pending work
-		goto w49
+		goto w42
 	case aotrt.PendingBreaker:
 		aotCountKind(446, 24) // eval breaker after pending work
-		goto w49
+		goto w42
 	}
-	goto q49
-w49:
-	return aotCountAfter(446, ts, f, 49, 50)
+	goto q42
+w42:
+	return aotCountAfter(446, ts, f, 42, 43)
 s2:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 8, t8i)
 	return aotCountStop(446, ts, f, 2)
-s6:
+s5:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61369,48 +60728,29 @@ s6:
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(446, ts, f, 6)
+	return aotCountStop(446, ts, f, 5)
 s7:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(446, ts, f, 7)
-s8:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(446, ts, f, 8)
-s10:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(446, ts, f, 10)
-s11:
+	return aotCountStop(446, ts, f, 7)
+s8:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(446, ts, f, 11)
-s13:
+	return aotCountStop(446, ts, f, 8)
+s10:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
-	return aotCountStop(446, ts, f, 13)
-s16:
+	return aotCountStop(446, ts, f, 10)
+s13:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61418,14 +60758,31 @@ s16:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(446, ts, f, 16)
-s18:
+	return aotCountStop(446, ts, f, 13)
+s15:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, l4_v1)
-	return aotCountStop(446, ts, f, 18)
+	return aotCountStop(446, ts, f, 15)
+s16:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_p2)
+	aotrt.SetInt(f, 3, l3_v0)
+	aotrt.SetBool(f, 4, l4_v1)
+	aotrt.SetValue(f, 5, t5v)
+	return aotCountStop(446, ts, f, 16)
+s17:
+	aotrt.SetBool(f, 0, l0_p0)
+	aotrt.SetFloat(f, 1, l1_p1)
+	aotrt.SetBool(f, 2, l2_p2)
+	aotrt.SetInt(f, 3, l3_v0)
+	aotrt.SetBool(f, 4, l4_v1)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	return aotCountStop(446, ts, f, 17)
 s19:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -61433,16 +60790,10 @@ s19:
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, l4_v1)
 	aotrt.SetValue(f, 5, t5v)
-	return aotCountStop(446, ts, f, 19)
-s20:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
-	return aotCountStop(446, ts, f, 20)
+	aotrt.SetValue(f, 7, t7v)
+	aotrt.SetNull(f, 8)
+	return aotCountStop(446, ts, f, 19)
 s22:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -61453,52 +60804,11 @@ s22:
 	aotrt.SetNull(f, 6)
 	aotrt.SetValue(f, 7, t7v)
 	aotrt.SetNull(f, 8)
+	aotrt.SetValue(f, 9, t9v)
+	aotrt.SetNull(f, 10)
+	aotrt.SetInt(f, 11, t11i)
 	return aotCountStop(446, ts, f, 22)
-s26:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetValue(f, 9, t9v)
-	aotrt.SetNull(f, 10)
-	aotrt.SetInt(f, 11, t11i)
-	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(446, ts, f, 26)
-s28:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetValue(f, 9, t9v)
-	aotrt.SetNull(f, 10)
-	aotrt.SetInt(f, 11, t11i)
-	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(446, ts, f, 28)
-s29:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetInt(f, 3, l3_v0)
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetValue(f, 9, t9v)
-	aotrt.SetNull(f, 10)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(446, ts, f, 29)
-s30:
+s23:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61509,8 +60819,8 @@ s30:
 	aotrt.SetValue(f, 7, t7v)
 	aotrt.SetNull(f, 8)
 	aotrt.SetFloat(f, 9, t9f)
-	return aotCountStop(446, ts, f, 30)
-s31:
+	return aotCountStop(446, ts, f, 23)
+s24:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61519,8 +60829,8 @@ s31:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(446, ts, f, 31)
-s37:
+	return aotCountStop(446, ts, f, 24)
+s30:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61528,8 +60838,8 @@ s37:
 	aotrt.SetBool(f, 4, l4_v1)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(446, ts, f, 37)
-s40:
+	return aotCountStop(446, ts, f, 30)
+s33:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61540,8 +60850,8 @@ s40:
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(446, ts, f, 40)
-s42:
+	return aotCountStop(446, ts, f, 33)
+s35:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61551,8 +60861,8 @@ s42:
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(446, ts, f, 42)
-s43:
+	return aotCountStop(446, ts, f, 35)
+s36:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61561,15 +60871,15 @@ s43:
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(446, ts, f, 43)
-s46:
+	return aotCountStop(446, ts, f, 36)
+s39:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, l4_v1)
-	return aotCountStop(446, ts, f, 46)
-s49:
+	return aotCountStop(446, ts, f, 39)
+s42:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -61578,7 +60888,7 @@ s49:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetBool(f, 7, t7b)
-	return aotCountStop(446, ts, f, 49)
+	return aotCountStop(446, ts, f, 42)
 }
 
 // rand.rf022 (gen/rand.py, line 180): (p0: float) -> bool
@@ -61591,7 +60901,7 @@ s49:
 //	  5 Move A=1 B=2 C=0
 //	  6 LoadGlobal A=2 B=2 C=0
 //	  7 LoadNull A=3 B=0 C=0
-//	  8 LoadConst A=4 B=0 C=0
+//	  8 LoadInt A=4 B=7 C=0
 //	  9 Call A=2 B=2 C=1
 //	 10 Move A=1 B=2 C=0
 //	 11 InplaceAdd A=2 B=2 C=2
@@ -61787,18 +61097,18 @@ s9:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=4 B=0 C=0
 //	  2 LoadMethod A=4 B=4 C=1
-//	  3 LoadConst A=6 B=0 C=0
+//	  3 LoadConst A=6 B=3 C=0
 //	  4 Call A=4 B=4 C=1
 //	  5 Move A=2 B=4 C=0
 //	  6 LoadGlobal A=4 B=0 C=0
 //	  7 LoadMethod A=4 B=4 C=2
 //	  8 LoadGlobal A=6 B=3 C=0
 //	  9 LoadNull A=7 B=0 C=0
-//	 10 LoadConst A=8 B=1 C=0
-//	 11 Call A=6 B=6 C=1
-//	 12 LoadConst A=7 B=2 C=0
-//	 13 Remainder A=7 B=6 C=7
-//	 14 LoadConst A=6 B=3 C=0
+//	 10 LoadInt A=8 B=17 C=0
+//	 11 Call A=7 B=6 C=1
+//	 12 LoadConst A=6 B=1 C=0
+//	 13 Remainder A=7 B=7 C=6
+//	 14 LoadConst A=6 B=2 C=0
 //	 15 Subtract A=6 B=7 C=6
 //	 16 Call A=4 B=4 C=1
 //	 17 Move A=3 B=4 C=0
@@ -61809,18 +61119,18 @@ s9:
 //	 22 Move A=6 B=2 C=0
 //	 23 Move A=7 B=2 C=0
 //	 24 Call A=10 B=4 C=2
-//	 25 Call A=4 B=8 C=1
-//	 26 LoadConst A=5 B=4 C=0
-//	 27 Add A=7 B=4 C=5
+//	 25 Call A=5 B=8 C=1
+//	 26 LoadInt A=4 B=1 C=0
+//	 27 Add A=7 B=5 C=4
 //	 28 LoadGlobal A=4 B=6 C=0
 //	 29 LoadNull A=5 B=0 C=0
 //	 30 LoadCommonConstant A=6 B=10 C=0
 //	 31 Call A=4 B=4 C=1
-//	 32 LoadConst A=5 B=5 C=0
+//	 32 LoadInt A=5 B=4 C=0
 //	 33 Remainder A=4 B=4 C=5
 //	 34 Power A=4 B=7 C=4
 //	 35 Move A=2 B=4 C=0
-//	 36 LoadConst A=4 B=6 C=0
+//	 36 LoadConst A=4 B=0 C=0
 //	 37 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf023(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
@@ -61925,21 +61235,21 @@ q4:
 		aotCountKind(448, 13) // global changed
 		goto s11
 	}
-	t6f = float64(t8i)
+	t7f = float64(t8i)
 	if aotrt.Pending(ts) {
 		goto p11
 	}
 q11:
-	t7f = 20.0
-	if t7f == 0 {
+	t6f = 20.0
+	if t6f == 0 {
 		aotCountKind(448, 3) // zero divisor
 		goto s13
 	}
-	if t6f != t6f && t7f != t7f {
+	if t7f != t7f && t6f != t6f {
 		aotCountKind(448, 12) // two NaN operands
 		goto s13
 	}
-	xf, _ = aotrt.FloatRem(t6f, t7f)
+	xf, _ = aotrt.FloatRem(t7f, t6f)
 	t7f = xf
 	t6f = 10.0
 	xf = t7f - t6f
@@ -62051,13 +61361,13 @@ q24:
 		aotCountKind(448, 2) // int64 overflow
 		goto s25
 	}
-	t4i = xi
+	t5i = xi
 	if aotrt.Pending(ts) {
 		goto p25
 	}
 q25:
-	t5i = 1
-	xi, ok = aotrt.AddInt(t4i, t5i)
+	t4i = 1
+	xi, ok = aotrt.AddInt(t5i, t4i)
 	if !ok {
 		aotCountKind(448, 2) // int64 overflow
 		goto s27
@@ -62148,7 +61458,7 @@ p11:
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
-	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetFloat(f, 7, t7f)
 	switch aotrt.DoPending(ts, f, 11, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(448, ts, f, 11)
@@ -62209,7 +61519,7 @@ p25:
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetInt(f, 5, t5i)
 	switch aotrt.DoPending(ts, f, 25, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(448, ts, f, 25)
@@ -62401,15 +61711,14 @@ s34:
 //	  3 Move A=7 B=2 C=0
 //	  4 LoadGlobal A=4 B=0 C=0
 //	  5 LoadNull A=5 B=0 C=0
-//	  6 LoadConst A=6 B=0 C=0
-//	  7 Negative A=6 B=6 C=0
-//	  8 Call A=4 B=4 C=1
-//	  9 InplaceAdd A=4 B=7 C=4
-//	 10 Move A=2 B=4 C=0
-//	 11 Move A=2 B=1 C=0
-//	 12 LoadCommonConstant A=4 B=10 C=0
-//	 13 Ne A=4 B=0 C=4
-//	 14 Return A=4 B=0 C=0
+//	  6 LoadInt A=6 B=5 C=0
+//	  7 Call A=4 B=4 C=1
+//	  8 InplaceAdd A=4 B=7 C=4
+//	  9 Move A=2 B=4 C=0
+//	 10 Move A=2 B=1 C=0
+//	 11 LoadCommonConstant A=4 B=10 C=0
+//	 12 Ne A=4 B=0 C=4
+//	 13 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf024(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -62431,7 +61740,6 @@ func aotBody_rand_Srf024(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		ok    bool
 		v     aotrt.Value
 		xf    float64
-		xi    int64
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
@@ -62451,26 +61759,20 @@ q0:
 		goto s4
 	}
 	t4v = v
-	t6i = -5
-	xi, ok = aotrt.NegInt(t6i)
-	if !ok {
-		aotCountKind(449, 2) // int64 overflow
-		goto s7
-	}
-	t6i = xi
+	t6i = 5
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
 		aotCountKind(449, 13) // global changed
-		goto s8
+		goto s7
 	}
 	t4f = float64(t6i)
 	if aotrt.Pending(ts) {
-		goto p8
+		goto p7
 	}
-q8:
+q7:
 	xf = t7f + t4f
 	if xf != xf && t7f != t7f && t4f != t4f {
 		aotCountKind(449, 12) // two NaN operands
-		goto s9
+		goto s8
 	}
 	t4f = xf
 	l2_p2 = t4f
@@ -62478,7 +61780,7 @@ q8:
 	t4b = false
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(449, 17) // C recursion near the limit
-		goto s13
+		goto s12
 	}
 	t4b = aotrt.BoolInt(l0_p0) != aotrt.BoolInt(t4b)
 	if aotrt.HasFrameObject(f) {
@@ -62487,7 +61789,7 @@ q8:
 		aotrt.SetFloat(f, 2, l2_p2)
 		aotrt.SetFloat(f, 3, l3_v0)
 	}
-	aotrt.Pop(ts, f, 14)
+	aotrt.Pop(ts, f, 13)
 	return aotrt.Bool(t4b)
 p0:
 	aotCountPending(449, 0)
@@ -62507,27 +61809,27 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(449, ts, f, 0, 1)
-p8:
-	aotCountPending(449, 8)
+p7:
+	aotCountPending(449, 7)
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 7, t7f)
-	switch aotrt.DoPending(ts, f, 8, 4) {
+	switch aotrt.DoPending(ts, f, 7, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(449, ts, f, 8)
+		return aotCountUnwind(449, ts, f, 7)
 	case aotrt.PendingLocals:
 		aotCountKind(449, 23) // frame locals changed by pending work
-		goto w8
+		goto w7
 	case aotrt.PendingBreaker:
 		aotCountKind(449, 24) // eval breaker after pending work
-		goto w8
+		goto w7
 	}
-	goto q8
-w8:
-	return aotCountAfter(449, ts, f, 8, 9)
+	goto q7
+w7:
+	return aotCountAfter(449, ts, f, 7, 8)
 s1:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -62555,26 +61857,16 @@ s8:
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(449, ts, f, 8)
-s9:
-	aotrt.SetBool(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(449, ts, f, 9)
-s13:
+	return aotCountStop(449, ts, f, 8)
+s12:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, t4b)
-	return aotCountStop(449, ts, f, 13)
+	return aotCountStop(449, ts, f, 12)
 }
 
 // rand.rf026 (gen/rand.py, line 212): (p0: float, p1: int, p2: float) -> float
@@ -62607,7 +61899,7 @@ s13:
 //	 25 LoadConst A=7 B=0 C=0
 //	 26 LoadGlobal A=8 B=6 C=0
 //	 27 LoadNull A=9 B=0 C=0
-//	 28 LoadConst A=10 B=1 C=0
+//	 28 LoadConst A=10 B=2 C=0
 //	 29 LoadGlobal A=11 B=7 C=0
 //	 30 LoadNull A=12 B=0 C=0
 //	 31 Move A=13 B=2 C=0
@@ -62618,7 +61910,7 @@ s13:
 //	 36 Remainder A=5 B=17 C=5
 //	 37 Move A=1 B=5 C=0
 //	 38 Move A=5 B=2 C=0
-//	 39 LoadConst A=6 B=2 C=0
+//	 39 LoadConst A=6 B=1 C=0
 //	 40 TrueDivide A=6 B=2 C=6
 //	 41 Subtract A=5 B=5 C=6
 //	 42 Return A=5 B=0 C=0
@@ -63356,12 +62648,12 @@ s41:
 //	 27 LoadNull A=6 B=0 C=0
 //	 28 LoadGlobal A=7 B=0 C=0
 //	 29 LoadMethod A=7 B=7 C=4
-//	 30 LoadConst A=9 B=3 C=0
+//	 30 LoadInt A=9 B=7 C=0
 //	 31 Call A=7 B=7 C=1
 //	 32 LoadGlobal A=8 B=6 C=0
 //	 33 LoadNull A=9 B=0 C=0
 //	 34 LoadCommonConstant A=10 B=9 C=0
-//	 35 LoadConst A=11 B=4 C=0
+//	 35 LoadConst A=11 B=3 C=0
 //	 36 LoadCommonConstant A=12 B=10 C=0
 //	 37 Call A=8 B=8 C=3
 //	 38 LoadCommonConstant A=9 B=9 C=0
@@ -64087,11 +63379,11 @@ s39:
 // rand.rf028 (gen/rand.py, line 230): (p0: float, p1: float) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 Add A=5 B=0 C=1
-//	  2 Move A=2 B=5 C=0
-//	  3 LoadCommonConstant A=4 B=10 C=0
-//	  4 Move A=3 B=4 C=0
-//	  5 Move A=8 B=5 C=0
+//	  1 Add A=4 B=0 C=1
+//	  2 Move A=2 B=4 C=0
+//	  3 LoadCommonConstant A=5 B=10 C=0
+//	  4 Move A=3 B=5 C=0
+//	  5 Move A=8 B=4 C=0
 //	  6 LoadGlobal A=4 B=0 C=0
 //	  7 LoadNull A=5 B=0 C=0
 //	  8 Move A=6 B=3 C=0
@@ -64100,7 +63392,7 @@ s39:
 //	 11 LoadGlobal A=4 B=1 C=0
 //	 12 LoadNull A=5 B=0 C=0
 //	 13 LoadConst A=6 B=1 C=0
-//	 14 LoadConst A=7 B=2 C=0
+//	 14 LoadConst A=7 B=3 C=0
 //	 15 Call A=4 B=4 C=2
 //	 16 Multiply A=4 B=9 C=4
 //	 17 InplaceAdd A=4 B=8 C=4
@@ -64110,7 +63402,7 @@ s39:
 //	 21 LoadNull A=14 B=0 C=0
 //	 22 LoadGlobal A=4 B=3 C=0
 //	 23 LoadNull A=5 B=0 C=0
-//	 24 LoadConst A=6 B=3 C=0
+//	 24 LoadConst A=6 B=2 C=0
 //	 25 LoadGlobal A=7 B=4 C=0
 //	 26 LoadNull A=8 B=0 C=0
 //	 27 LoadConst A=9 B=4 C=0
@@ -64135,11 +63427,10 @@ func aotBody_rand_Srf028(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 	var (
 		l2_v0  float64
 		l3_v1  bool
-		t4b    bool
 		t4f    float64
 		t4i    int64
 		t4v    aotrt.Value
-		t5f    float64
+		t5b    bool
 		t6b    bool
 		t6f    float64
 		t7b    bool
@@ -64169,11 +63460,11 @@ q0:
 		aotCountKind(452, 12) // two NaN operands
 		goto s1
 	}
-	t5f = xf
-	l2_v0 = t5f
-	t4b = false
-	l3_v1 = t4b
-	t8f = t5f
+	t4f = xf
+	l2_v0 = t4f
+	t5b = false
+	l3_v1 = t5b
+	t8f = t4f
 	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
 		aotCountKind(452, 13) // global changed
@@ -64638,34 +63929,30 @@ s34:
 //	  0 Nop A=0 B=0 C=0
 //	  1 Add A=5 B=0 C=1
 //	  2 Move A=3 B=5 C=0
-//	  3 LoadConst A=6 B=0 C=0
-//	  4 LoadConst A=5 B=1 C=0
-//	  5 Power A=6 B=6 C=5
-//	  6 LoadConst A=5 B=2 C=0
-//	  7 Subtract A=5 B=6 C=5
-//	  8 Move A=4 B=5 C=0
-//	  9 Move A=2 B=2 C=0
-//	 10 LoadGlobal A=5 B=0 C=0
-//	 11 LoadMethod A=16 B=5 C=1
-//	 12 LoadGlobal A=5 B=2 C=0
-//	 13 LoadNull A=6 B=0 C=0
-//	 14 LoadConst A=7 B=3 C=0
-//	 15 LoadGlobal A=8 B=3 C=0
-//	 16 LoadNull A=9 B=0 C=0
-//	 17 LoadConst A=10 B=4 C=0
-//	 18 LoadGlobal A=11 B=4 C=0
-//	 19 LoadNull A=12 B=0 C=0
-//	 20 LoadGlobal A=13 B=4 C=0
-//	 21 LoadNull A=14 B=0 C=0
-//	 22 Move A=15 B=2 C=0
-//	 23 Call A=13 B=13 C=1
-//	 24 Call A=11 B=11 C=1
-//	 25 Call A=8 B=8 C=2
-//	 26 Call A=18 B=5 C=2
-//	 27 Call A=5 B=16 C=1
-//	 28 Move A=4 B=5 C=0
-//	 29 Negative A=5 B=1 C=0
-//	 30 Return A=5 B=0 C=0
+//	  3 LoadConst A=5 B=2 C=0
+//	  4 Move A=4 B=5 C=0
+//	  5 Move A=2 B=2 C=0
+//	  6 LoadGlobal A=5 B=0 C=0
+//	  7 LoadMethod A=16 B=5 C=1
+//	  8 LoadGlobal A=5 B=2 C=0
+//	  9 LoadNull A=6 B=0 C=0
+//	 10 LoadConst A=7 B=1 C=0
+//	 11 LoadGlobal A=8 B=3 C=0
+//	 12 LoadNull A=9 B=0 C=0
+//	 13 LoadConst A=10 B=3 C=0
+//	 14 LoadGlobal A=11 B=4 C=0
+//	 15 LoadNull A=12 B=0 C=0
+//	 16 LoadGlobal A=13 B=4 C=0
+//	 17 LoadNull A=14 B=0 C=0
+//	 18 Move A=15 B=2 C=0
+//	 19 Call A=13 B=13 C=1
+//	 20 Call A=11 B=11 C=1
+//	 21 Call A=8 B=8 C=2
+//	 22 Call A=18 B=5 C=2
+//	 23 Call A=5 B=16 C=1
+//	 24 Move A=4 B=5 C=0
+//	 25 Negative A=5 B=1 C=0
+//	 26 Return A=5 B=0 C=0
 
 func aotEntry_rand_Srf029(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -64683,7 +63970,6 @@ func aotBody_rand_Srf029(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		t5f   float64
 		t5i   int64
 		t5v   aotrt.Value
-		t6i   int64
 		t7f   float64
 		t8f   float64
 		t8v   aotrt.Value
@@ -64711,104 +63997,86 @@ q0:
 	}
 	t5f = xf
 	l3_v0 = t5f
-	t6i = 2
-	t5i = 63
-	if t5i < 0 {
-		aotCountKind(453, 5) // negative int exponent
-		goto s5
-	}
-	xi, ok = aotrt.PowInt(t6i, t5i)
-	if !ok {
-		aotCountKind(453, 2) // int64 overflow
-		goto s5
-	}
-	t6i = xi
-	t5i = 1
-	xi, ok = aotrt.SubInt(t6i, t5i)
-	if !ok {
-		aotCountKind(453, 2) // int64 overflow
-		goto s7
-	}
-	t5i = xi
+	t5i = 9223372036854775807
 	l4_v1 = t5i
-	v, ok = aotrt.LoadGlobal(ts, f, 10, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
 		aotCountKind(453, 13) // global changed
-		goto s10
+		goto s6
 	}
 	t5v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 11, 1, t5v)
+	v, ok = aotrt.LoadModuleAttr(ts, f, 7, 1, t5v)
 	if !ok {
 		aotCountKind(453, 14) // math attribute changed
-		goto s11
+		goto s7
 	}
 	t16v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 12, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 8, 2)
 	if !ok {
 		aotCountKind(453, 13) // global changed
-		goto s12
+		goto s8
 	}
 	t5v = v
 	t7f = 9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 15, 3)
+	v, ok = aotrt.LoadGlobal(ts, f, 11, 3)
 	if !ok {
 		aotCountKind(453, 13) // global changed
-		goto s15
+		goto s11
 	}
 	t8v = v
 	t10f = -9e+18
-	v, ok = aotrt.LoadGlobal(ts, f, 18, 4)
+	v, ok = aotrt.LoadGlobal(ts, f, 14, 4)
 	if !ok {
 		aotCountKind(453, 13) // global changed
-		goto s18
+		goto s14
 	}
 	t11v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 20, 4)
+	v, ok = aotrt.LoadGlobal(ts, f, 16, 4)
 	if !ok {
 		aotCountKind(453, 13) // global changed
-		goto s20
+		goto s16
 	}
 	t13v = v
 	t15b = l2_p2
 	if !aotrt.IsBuiltin(t13v, aotrt.BuiltinFloat) {
 		aotCountKind(453, 13) // global changed
-		goto s23
+		goto s19
 	}
 	t13f = aotrt.BoolFloat(t15b)
 	if aotrt.Pending(ts) {
-		goto p23
+		goto p19
 	}
-q23:
+q19:
 	if !aotrt.IsBuiltin(t11v, aotrt.BuiltinFloat) {
 		aotCountKind(453, 13) // global changed
-		goto s24
+		goto s20
 	}
 	t11f = t13f
 	if aotrt.Pending(ts) {
-		goto p24
+		goto p20
 	}
-q24:
+q20:
 	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinMax) {
 		aotCountKind(453, 13) // global changed
-		goto s25
+		goto s21
 	}
-	if !aotrt.HitFastKw(f, 25) {
+	if !aotrt.HitFastKw(f, 21) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(453, 17) // C recursion near the limit
-			goto s25
+			goto s21
 		}
 		aotrt.SetValue(f, 8, t8v)
 		aotrt.SetNull(f, 9)
 		aotrt.SetFloat(f, 10, t10f)
 		aotrt.SetFloat(f, 11, t11f)
-		if !aotrt.FillFastKw(ts, f, 25) {
+		if !aotrt.FillFastKw(ts, f, 21) {
 			aotCountKind(453, 18) // call cache not the hit
-			goto s25
+			goto s21
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(453, 17) // C recursion near the limit
-		goto s25
+		goto s21
 	}
 	xf = t10f
 	if t11f > t10f {
@@ -64816,30 +64084,30 @@ q24:
 	}
 	t8f = xf
 	if aotrt.Pending(ts) {
-		goto p25
+		goto p21
 	}
-q25:
+q21:
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinMin) {
 		aotCountKind(453, 13) // global changed
-		goto s26
+		goto s22
 	}
-	if !aotrt.HitFastKw(f, 26) {
+	if !aotrt.HitFastKw(f, 22) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(453, 17) // C recursion near the limit
-			goto s26
+			goto s22
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetFloat(f, 7, t7f)
 		aotrt.SetFloat(f, 8, t8f)
-		if !aotrt.FillFastKw(ts, f, 26) {
+		if !aotrt.FillFastKw(ts, f, 22) {
 			aotCountKind(453, 18) // call cache not the hit
-			goto s26
+			goto s22
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(453, 17) // C recursion near the limit
-		goto s26
+		goto s22
 	}
 	xf = t7f
 	if t8f < t7f {
@@ -64847,40 +64115,40 @@ q25:
 	}
 	t18f = xf
 	if aotrt.Pending(ts) {
-		goto p26
+		goto p22
 	}
-q26:
+q22:
 	if !aotrt.IsMath(t16v, aotrt.MathFloor) {
 		aotCountKind(453, 14) // math attribute changed
-		goto s27
+		goto s23
 	}
-	if !aotrt.MathCache(f, 27, aotrt.MathFloor) {
+	if !aotrt.MathCache(f, 23, aotrt.MathFloor) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(453, 17) // C recursion near the limit
-			goto s27
+			goto s23
 		}
 		aotrt.SetValue(f, 16, t16v)
 		aotrt.SetNull(f, 17)
 		aotrt.SetFloat(f, 18, t18f)
-		if !aotrt.MathFill(ts, f, 27, aotrt.MathFloor) {
+		if !aotrt.MathFill(ts, f, 23, aotrt.MathFloor) {
 			aotCountKind(453, 18) // call cache not the hit
-			goto s27
+			goto s23
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathFloor) {
 		aotCountKind(453, 17) // C recursion near the limit
-		goto s27
+		goto s23
 	}
-	xi, ok = aotrt.MathToInt(ts, f, 27, aotrt.MathFloor, t18f)
+	xi, ok = aotrt.MathToInt(ts, f, 23, aotrt.MathFloor, t18f)
 	if !ok {
 		aotCountKind(453, 7) // float to int out of int64
-		goto s27
+		goto s23
 	}
 	t5i = xi
 	if aotrt.Pending(ts) {
-		goto p27
+		goto p23
 	}
-q27:
+q23:
 	l4_v1 = t5i
 	t5f = -l1_p1
 	if aotrt.HasFrameObject(f) {
@@ -64890,7 +64158,7 @@ q27:
 		aotrt.SetFloat(f, 3, l3_v0)
 		aotrt.SetInt(f, 4, l4_v1)
 	}
-	aotrt.Pop(ts, f, 30)
+	aotrt.Pop(ts, f, 26)
 	return aotrt.Float(t5f)
 p0:
 	aotCountPending(453, 0)
@@ -64910,8 +64178,8 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(453, ts, f, 0, 1)
-p23:
-	aotCountPending(453, 23)
+p19:
+	aotCountPending(453, 19)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -64928,21 +64196,21 @@ p23:
 	aotrt.SetFloat(f, 13, t13f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	switch aotrt.DoPending(ts, f, 23, 5) {
+	switch aotrt.DoPending(ts, f, 19, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(453, ts, f, 23)
+		return aotCountUnwind(453, ts, f, 19)
 	case aotrt.PendingLocals:
 		aotCountKind(453, 23) // frame locals changed by pending work
-		goto w23
+		goto w19
 	case aotrt.PendingBreaker:
 		aotCountKind(453, 24) // eval breaker after pending work
-		goto w23
+		goto w19
 	}
-	goto q23
-w23:
-	return aotCountAfter(453, ts, f, 23, 24)
-p24:
-	aotCountPending(453, 24)
+	goto q19
+w19:
+	return aotCountAfter(453, ts, f, 19, 20)
+p20:
+	aotCountPending(453, 20)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -64957,21 +64225,21 @@ p24:
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	switch aotrt.DoPending(ts, f, 24, 5) {
+	switch aotrt.DoPending(ts, f, 20, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(453, ts, f, 24)
+		return aotCountUnwind(453, ts, f, 20)
 	case aotrt.PendingLocals:
 		aotCountKind(453, 23) // frame locals changed by pending work
-		goto w24
+		goto w20
 	case aotrt.PendingBreaker:
 		aotCountKind(453, 24) // eval breaker after pending work
-		goto w24
+		goto w20
 	}
-	goto q24
-w24:
-	return aotCountAfter(453, ts, f, 24, 25)
-p25:
-	aotCountPending(453, 25)
+	goto q20
+w20:
+	return aotCountAfter(453, ts, f, 20, 21)
+p21:
+	aotCountPending(453, 21)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -64983,21 +64251,21 @@ p25:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	switch aotrt.DoPending(ts, f, 25, 5) {
+	switch aotrt.DoPending(ts, f, 21, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(453, ts, f, 25)
+		return aotCountUnwind(453, ts, f, 21)
 	case aotrt.PendingLocals:
 		aotCountKind(453, 23) // frame locals changed by pending work
-		goto w25
+		goto w21
 	case aotrt.PendingBreaker:
 		aotCountKind(453, 24) // eval breaker after pending work
-		goto w25
+		goto w21
 	}
-	goto q25
-w25:
-	return aotCountAfter(453, ts, f, 25, 26)
-p26:
-	aotCountPending(453, 26)
+	goto q21
+w21:
+	return aotCountAfter(453, ts, f, 21, 22)
+p22:
+	aotCountPending(453, 22)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65006,77 +64274,61 @@ p26:
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
 	aotrt.SetFloat(f, 18, t18f)
-	switch aotrt.DoPending(ts, f, 26, 5) {
+	switch aotrt.DoPending(ts, f, 22, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(453, ts, f, 26)
+		return aotCountUnwind(453, ts, f, 22)
 	case aotrt.PendingLocals:
 		aotCountKind(453, 23) // frame locals changed by pending work
-		goto w26
+		goto w22
 	case aotrt.PendingBreaker:
 		aotCountKind(453, 24) // eval breaker after pending work
-		goto w26
+		goto w22
 	}
-	goto q26
-w26:
-	return aotCountAfter(453, ts, f, 26, 27)
-p27:
-	aotCountPending(453, 27)
+	goto q22
+w22:
+	return aotCountAfter(453, ts, f, 22, 23)
+p23:
+	aotCountPending(453, 23)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetInt(f, 5, t5i)
-	switch aotrt.DoPending(ts, f, 27, 5) {
+	switch aotrt.DoPending(ts, f, 23, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(453, ts, f, 27)
+		return aotCountUnwind(453, ts, f, 23)
 	case aotrt.PendingLocals:
 		aotCountKind(453, 23) // frame locals changed by pending work
-		goto w27
+		goto w23
 	case aotrt.PendingBreaker:
 		aotCountKind(453, 24) // eval breaker after pending work
-		goto w27
+		goto w23
 	}
-	goto q27
-w27:
-	return aotCountAfter(453, ts, f, 27, 28)
+	goto q23
+w23:
+	return aotCountAfter(453, ts, f, 23, 24)
 s1:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	return aotCountStop(453, ts, f, 1)
-s5:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(453, ts, f, 5)
-s7:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetBool(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(453, ts, f, 7)
-s10:
+s6:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
-	return aotCountStop(453, ts, f, 10)
-s11:
+	return aotCountStop(453, ts, f, 6)
+s7:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetValue(f, 5, t5v)
-	return aotCountStop(453, ts, f, 11)
-s12:
+	return aotCountStop(453, ts, f, 7)
+s8:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65084,8 +64336,8 @@ s12:
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 12)
-s15:
+	return aotCountStop(453, ts, f, 8)
+s11:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65096,8 +64348,8 @@ s15:
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 15)
-s18:
+	return aotCountStop(453, ts, f, 11)
+s14:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65111,8 +64363,8 @@ s18:
 	aotrt.SetFloat(f, 10, t10f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 18)
-s20:
+	return aotCountStop(453, ts, f, 14)
+s16:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65128,8 +64380,8 @@ s20:
 	aotrt.SetNull(f, 12)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 20)
-s23:
+	return aotCountStop(453, ts, f, 16)
+s19:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65148,8 +64400,8 @@ s23:
 	aotrt.SetBool(f, 15, t15b)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 23)
-s24:
+	return aotCountStop(453, ts, f, 19)
+s20:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65166,8 +64418,8 @@ s24:
 	aotrt.SetFloat(f, 13, t13f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 24)
-s25:
+	return aotCountStop(453, ts, f, 20)
+s21:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65182,8 +64434,8 @@ s25:
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 25)
-s26:
+	return aotCountStop(453, ts, f, 21)
+s22:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65195,8 +64447,8 @@ s26:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
-	return aotCountStop(453, ts, f, 26)
-s27:
+	return aotCountStop(453, ts, f, 22)
+s23:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetBool(f, 2, l2_p2)
@@ -65205,7 +64457,7 @@ s27:
 	aotrt.SetValue(f, 16, t16v)
 	aotrt.SetNull(f, 17)
 	aotrt.SetFloat(f, 18, t18f)
-	return aotCountStop(453, ts, f, 27)
+	return aotCountStop(453, ts, f, 23)
 }
 
 // rand.rf030 (gen/rand.py, line 246): (p0: float) -> float
@@ -65216,19 +64468,16 @@ s27:
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
 //	  5 Move A=5 B=1 C=0
-//	  6 LoadConst A=7 B=1 C=0
-//	  7 LoadConst A=6 B=2 C=0
-//	  8 Power A=6 B=7 C=6
-//	  9 Negative A=6 B=6 C=0
-//	 10 Call A=3 B=3 C=2
-//	 11 Move A=2 B=3 C=0
-//	 12 LoadCommonConstant A=3 B=9 C=0
-//	 13 Move A=2 B=3 C=0
-//	 14 Move A=3 B=0 C=0
-//	 15 LoadConst A=4 B=3 C=0
-//	 16 TrueDivide A=4 B=0 C=4
-//	 17 Subtract A=3 B=3 C=4
-//	 18 Return A=3 B=0 C=0
+//	  6 LoadConst A=6 B=2 C=0
+//	  7 Call A=3 B=3 C=2
+//	  8 Move A=2 B=3 C=0
+//	  9 LoadCommonConstant A=3 B=9 C=0
+//	 10 Move A=2 B=3 C=0
+//	 11 Move A=3 B=0 C=0
+//	 12 LoadConst A=4 B=1 C=0
+//	 13 TrueDivide A=4 B=0 C=4
+//	 14 Subtract A=3 B=3 C=4
+//	 15 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf030(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -65247,14 +64496,12 @@ func aotBody_rand_Srf030(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64) ao
 		t4f    float64
 		t5b    bool
 		t6i    int64
-		t7i    int64
 		callee *aotrt.Function
 		ok     bool
 		r      aotrt.Value
 		v      aotrt.Value
 		xb     bool
 		xf     float64
-		xi     int64
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
@@ -65269,60 +64516,43 @@ q0:
 	}
 	t3v = v
 	t5b = l1_v0
-	t7i = 2
-	t6i = 63
-	if t6i < 0 {
-		aotCountKind(454, 5) // negative int exponent
-		goto s8
-	}
-	xi, ok = aotrt.PowInt(t7i, t6i)
-	if !ok {
-		aotCountKind(454, 2) // int64 overflow
-		goto s8
-	}
-	t6i = xi
-	xi, ok = aotrt.NegInt(t6i)
-	if !ok {
-		aotCountKind(454, 2) // int64 overflow
-		goto s9
-	}
-	t6i = xi
+	t6i = -9223372036854775808
 	callee = aotrt.Callee(t3v, &aotFunc_rand_Srf019)
 	if callee == nil || !aotrt.CanCall(ts) {
 		aotCountKind(454, 16) // callee code replaced
-		goto s10
+		goto s7
 	}
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetPC(f, 10)
+	aotrt.SetPC(f, 7)
 	r = aotBody_rand_Srf019(ts, callee, t5b, t6i)
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
 			aotCountKind(454, 19) // callee raised
-			return aotCountUnwind(454, ts, f, 10)
+			return aotCountUnwind(454, ts, f, 7)
 		}
 		aotCountKind(454, 20) // callee result of another type
 		aotrt.SetValue(f, 3, r)
-		return aotCountAfter(454, ts, f, 10, 11)
+		return aotCountAfter(454, ts, f, 7, 8)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_p0, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
 			aotCountKind(454, 21) // frame locals changed during the call
-			goto c10
+			goto c7
 		}
 		if l1_v0, ok = aotrt.AsBool(aotrt.Local(f, 1)); !ok {
 			aotCountKind(454, 21) // frame locals changed during the call
-			goto c10
+			goto c7
 		}
 		if !aotrt.Local(f, 2).IsNULL() {
 			aotCountKind(454, 21) // frame locals changed during the call
-			goto c10
+			goto c7
 		}
 	}
 	if aotrt.NoEntry(ts) {
 		aotCountKind(454, 22) // eval breaker after the call
-		goto c10
+		goto c7
 	}
 	t3b = xb
 	l2_v1 = t3b
@@ -65332,24 +64562,24 @@ q0:
 	t4f = 4.0
 	if t4f == 0 {
 		aotCountKind(454, 3) // zero divisor
-		goto s16
+		goto s13
 	}
 	xf = l0_p0 / t4f
 	if xf != xf && l0_p0 != l0_p0 && t4f != t4f {
 		aotCountKind(454, 12) // two NaN operands
-		goto s16
+		goto s13
 	}
 	t4f = xf
 	xf = t3f - t4f
 	if xf != xf && t3f != t3f && t4f != t4f {
 		aotCountKind(454, 12) // two NaN operands
-		goto s17
+		goto s14
 	}
 	t3f = xf
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetBool(f, 2, l2_v1)
 	}
-	aotrt.Pop(ts, f, 18)
+	aotrt.Pop(ts, f, 15)
 	return aotrt.Float(t3f)
 p0:
 	aotCountPending(454, 0)
@@ -65367,48 +64597,31 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(454, ts, f, 0, 1)
-c10:
+c7:
 	aotrt.SetBool(f, 3, xb)
-	return aotCountAfter(454, ts, f, 10, 11)
+	return aotCountAfter(454, ts, f, 7, 8)
 s3:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	return aotCountStop(454, ts, f, 3)
-s8:
+s7:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetBool(f, 5, t5b)
 	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(454, ts, f, 8)
-s9:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetBool(f, 5, t5b)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(454, ts, f, 9)
-s10:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetBool(f, 5, t5b)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(454, ts, f, 10)
-s16:
+	return aotCountStop(454, ts, f, 7)
+s13:
 	aotrt.SetBool(f, 2, l2_v1)
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 4, t4f)
-	return aotCountStop(454, ts, f, 16)
-s17:
+	return aotCountStop(454, ts, f, 13)
+s14:
 	aotrt.SetBool(f, 2, l2_v1)
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 4, t4f)
-	return aotCountStop(454, ts, f, 17)
+	return aotCountStop(454, ts, f, 14)
 }
 
 // rand.rf031 (gen/rand.py, line 253): (p0: float, p1: float, p2: bool) -> float
@@ -65643,25 +64856,21 @@ s9:
 //	  1 Move A=2 B=0 C=0
 //	  2 LoadCommonConstant A=4 B=9 C=0
 //	  3 Move A=3 B=4 C=0
-//	  4 LoadConst A=5 B=1 C=0
-//	  5 LoadConst A=4 B=2 C=0
-//	  6 Power A=5 B=5 C=4
-//	  7 LoadCommonConstant A=4 B=11 C=0
-//	  8 Add A=4 B=5 C=4
-//	  9 Add A=4 B=4 C=0
-//	 10 Move A=2 B=4 C=0
-//	 11 LoadConst A=4 B=3 C=0
-//	 12 InplaceAdd A=4 B=0 C=4
-//	 13 Move A=0 B=4 C=0
-//	 14 LoadCommonConstant A=7 B=10 C=0
-//	 15 LoadGlobal A=4 B=0 C=0
-//	 16 LoadNull A=5 B=0 C=0
-//	 17 LoadConst A=6 B=4 C=0
-//	 18 Call A=4 B=4 C=1
-//	 19 Gt A=4 B=7 C=4
-//	 20 Move A=3 B=4 C=0
-//	 21 LoadCommonConstant A=4 B=10 C=0
-//	 22 Return A=4 B=0 C=0
+//	  4 LoadConst A=4 B=2 C=0
+//	  5 Add A=4 B=4 C=0
+//	  6 Move A=2 B=4 C=0
+//	  7 LoadConst A=4 B=3 C=0
+//	  8 InplaceAdd A=4 B=0 C=4
+//	  9 Move A=0 B=4 C=0
+//	 10 LoadCommonConstant A=7 B=10 C=0
+//	 11 LoadGlobal A=4 B=0 C=0
+//	 12 LoadNull A=5 B=0 C=0
+//	 13 LoadConst A=6 B=1 C=0
+//	 14 Call A=4 B=4 C=1
+//	 15 Gt A=4 B=7 C=4
+//	 16 Move A=3 B=4 C=0
+//	 17 LoadCommonConstant A=4 B=10 C=0
+//	 18 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf032(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -65679,7 +64888,6 @@ func aotBody_rand_Srf032(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64, l1_p
 		t4f   float64
 		t4i   int64
 		t4v   aotrt.Value
-		t5i   int64
 		t6f   float64
 		t7b   bool
 		ok    bool
@@ -65693,29 +64901,11 @@ q0:
 	l2_v0 = l0_p0
 	t4b = true
 	l3_v1 = t4b
-	t5i = 2
-	t4i = 62
-	if t4i < 0 {
-		aotCountKind(456, 5) // negative int exponent
-		goto s6
-	}
-	xi, ok = aotrt.PowInt(t5i, t4i)
-	if !ok {
-		aotCountKind(456, 2) // int64 overflow
-		goto s6
-	}
-	t5i = xi
-	t4i = -1
-	xi, ok = aotrt.AddInt(t5i, t4i)
-	if !ok {
-		aotCountKind(456, 2) // int64 overflow
-		goto s8
-	}
-	t4i = xi
+	t4i = 4611686018427387903
 	xi, ok = aotrt.AddInt(t4i, l0_p0)
 	if !ok {
 		aotCountKind(456, 2) // int64 overflow
-		goto s9
+		goto s5
 	}
 	t4i = xi
 	l2_v0 = t4i
@@ -65723,47 +64913,47 @@ q0:
 	xi, ok = aotrt.AddInt(l0_p0, t4i)
 	if !ok {
 		aotCountKind(456, 2) // int64 overflow
-		goto s12
+		goto s8
 	}
 	t4i = xi
 	l0_p0 = t4i
 	t7b = false
-	v, ok = aotrt.LoadGlobal(ts, f, 15, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 11, 0)
 	if !ok {
 		aotCountKind(456, 13) // global changed
-		goto s15
+		goto s11
 	}
 	t4v = v
 	t6f = math.Float64frombits(0x0000000000000001)
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinAbs) {
 		aotCountKind(456, 13) // global changed
-		goto s18
+		goto s14
 	}
-	if !aotrt.CacheO(f, 18) {
+	if !aotrt.CacheO(f, 14) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(456, 17) // C recursion near the limit
-			goto s18
+			goto s14
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetFloat(f, 6, t6f)
-		if !aotrt.FillO(ts, f, 18) {
+		if !aotrt.FillO(ts, f, 14) {
 			aotCountKind(456, 18) // call cache not the hit
-			goto s18
+			goto s14
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(456, 17) // C recursion near the limit
-		goto s18
+		goto s14
 	}
 	t4f = math.Abs(t6f)
 	if aotrt.Pending(ts) {
-		goto p18
+		goto p14
 	}
-q18:
+q14:
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(456, 17) // C recursion near the limit
-		goto s19
+		goto s15
 	}
 	t4b = aotrt.BoolFloat(t7b) > t4f
 	l3_v1 = t4b
@@ -65774,7 +64964,7 @@ q18:
 		aotrt.SetInt(f, 2, l2_v0)
 		aotrt.SetBool(f, 3, l3_v1)
 	}
-	aotrt.Pop(ts, f, 22)
+	aotrt.Pop(ts, f, 18)
 	return aotrt.Bool(t4b)
 p0:
 	aotCountPending(456, 0)
@@ -65793,65 +64983,49 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(456, ts, f, 0, 1)
-p18:
-	aotCountPending(456, 18)
+p14:
+	aotCountPending(456, 14)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetBool(f, 7, t7b)
-	switch aotrt.DoPending(ts, f, 18, 4) {
+	switch aotrt.DoPending(ts, f, 14, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(456, ts, f, 18)
+		return aotCountUnwind(456, ts, f, 14)
 	case aotrt.PendingLocals:
 		aotCountKind(456, 23) // frame locals changed by pending work
-		goto w18
+		goto w14
 	case aotrt.PendingBreaker:
 		aotCountKind(456, 24) // eval breaker after pending work
-		goto w18
+		goto w14
 	}
-	goto q18
-w18:
-	return aotCountAfter(456, ts, f, 18, 19)
-s6:
+	goto q14
+w14:
+	return aotCountAfter(456, ts, f, 14, 15)
+s5:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(456, ts, f, 6)
+	return aotCountStop(456, ts, f, 5)
 s8:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetInt(f, 5, t5i)
 	return aotCountStop(456, ts, f, 8)
-s9:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(456, ts, f, 9)
-s12:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetBool(f, 3, l3_v1)
-	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(456, ts, f, 12)
-s15:
+s11:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetBool(f, 7, t7b)
-	return aotCountStop(456, ts, f, 15)
-s18:
+	return aotCountStop(456, ts, f, 11)
+s14:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -65860,67 +65034,63 @@ s18:
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetBool(f, 7, t7b)
-	return aotCountStop(456, ts, f, 18)
-s19:
+	return aotCountStop(456, ts, f, 14)
+s15:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetBool(f, 3, l3_v1)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetBool(f, 7, t7b)
-	return aotCountStop(456, ts, f, 19)
+	return aotCountStop(456, ts, f, 15)
 }
 
 // rand.rf033 (gen/rand.py, line 268): (p0: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=2 C=0
 //	  2 FloorDivide A=4 B=0 C=4
 //	  3 Move A=1 B=4 C=0
-//	  4 LoadConst A=4 B=1 C=0
+//	  4 LoadConst A=4 B=4 C=0
 //	  5 Move A=2 B=4 C=0
-//	  6 LoadConst A=4 B=2 C=0
+//	  6 LoadInt A=4 B=0 C=0
 //	  7 Move A=3 B=4 C=0
-//	  8 LoadConst A=4 B=0 C=0
+//	  8 LoadInt A=4 B=2 C=0
 //	  9 Lt A=4 B=3 C=4
-//	 10 JumpIfFalse A=4 B=36 C=0
+//	 10 JumpIfFalse A=4 B=32 C=0
 //	 11 Move A=11 B=2 C=0
 //	 12 LoadGlobal A=4 B=0 C=0
 //	 13 LoadNull A=5 B=0 C=0
-//	 14 LoadConst A=12 B=3 C=0
+//	 14 LoadConst A=12 B=1 C=0
 //	 15 LoadGlobal A=6 B=1 C=0
 //	 16 LoadNull A=7 B=0 C=0
 //	 17 LoadGlobal A=8 B=2 C=0
 //	 18 LoadNull A=9 B=0 C=0
-//	 19 LoadConst A=13 B=0 C=0
-//	 20 LoadConst A=10 B=4 C=0
-//	 21 Power A=10 B=13 C=10
-//	 22 LoadConst A=13 B=5 C=0
-//	 23 Add A=10 B=10 C=13
-//	 24 Call A=8 B=8 C=1
-//	 25 Call A=7 B=6 C=1
-//	 26 LoadConst A=6 B=6 C=0
-//	 27 Add A=6 B=7 C=6
-//	 28 Remainder A=6 B=12 C=6
-//	 29 Call A=4 B=4 C=1
-//	 30 InplaceAdd A=4 B=11 C=4
-//	 31 Move A=2 B=4 C=0
-//	 32 LoadConst A=4 B=5 C=0
-//	 33 InplaceAdd A=4 B=3 C=4
-//	 34 Move A=3 B=4 C=0
-//	 35 JumpBackward A=8 B=0 C=0
+//	 19 LoadConst A=10 B=5 C=0
+//	 20 Call A=8 B=8 C=1
+//	 21 Call A=7 B=6 C=1
+//	 22 LoadConst A=6 B=2 C=0
+//	 23 Add A=6 B=7 C=6
+//	 24 Remainder A=6 B=12 C=6
+//	 25 Call A=4 B=4 C=1
+//	 26 InplaceAdd A=4 B=11 C=4
+//	 27 Move A=2 B=4 C=0
+//	 28 LoadInt A=4 B=1 C=0
+//	 29 InplaceAdd A=4 B=3 C=4
+//	 30 Move A=3 B=4 C=0
+//	 31 JumpBackward A=8 B=0 C=0
+//	 32 LoadGlobal A=4 B=2 C=0
+//	 33 LoadNull A=5 B=0 C=0
+//	 34 Move A=6 B=0 C=0
+//	 35 Call A=7 B=4 C=1
 //	 36 LoadGlobal A=4 B=2 C=0
 //	 37 LoadNull A=5 B=0 C=0
 //	 38 Move A=6 B=0 C=0
-//	 39 Call A=7 B=4 C=1
-//	 40 LoadGlobal A=4 B=2 C=0
-//	 41 LoadNull A=5 B=0 C=0
-//	 42 Move A=6 B=0 C=0
-//	 43 Call A=4 B=4 C=1
-//	 44 LoadConst A=5 B=7 C=0
-//	 45 Multiply A=4 B=4 C=5
-//	 46 Add A=4 B=7 C=4
-//	 47 Return A=4 B=0 C=0
+//	 39 Call A=4 B=4 C=1
+//	 40 LoadConst A=5 B=3 C=0
+//	 41 Multiply A=4 B=4 C=5
+//	 42 Add A=4 B=7 C=4
+//	 43 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf033(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -65948,7 +65118,6 @@ func aotBody_rand_Srf033(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64) aotr
 		t10i   int64
 		t11f   float64
 		t12f   float64
-		t13i   int64
 		callee *aotrt.Function
 		ok     bool
 		r      aotrt.Value
@@ -65981,7 +65150,7 @@ L8:
 	t4i = 2
 	t4b = l3_w0 < t4i
 	if !(t4b) {
-		goto L36
+		goto L32
 	}
 	t11f = l2_v1
 	v, ok = aotrt.LoadGlobal(ts, f, 12, 0)
@@ -66003,120 +65172,102 @@ L8:
 		goto s17
 	}
 	t8v = v
-	t13i = 2
-	t10i = 53
-	if t10i < 0 {
-		aotCountKind(457, 5) // negative int exponent
-		goto s21
-	}
-	xi, ok = aotrt.PowInt(t13i, t10i)
-	if !ok {
-		aotCountKind(457, 2) // int64 overflow
-		goto s21
-	}
-	t10i = xi
-	t13i = 1
-	xi, ok = aotrt.AddInt(t10i, t13i)
-	if !ok {
-		aotCountKind(457, 2) // int64 overflow
-		goto s23
-	}
-	t10i = xi
+	t10i = 9007199254740993
 	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinFloat) {
 		aotCountKind(457, 13) // global changed
-		goto s24
+		goto s20
 	}
 	t8f = float64(t10i)
 	if aotrt.Pending(ts) {
-		goto p24
+		goto p20
 	}
-q24:
+q20:
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinAbs) {
 		aotCountKind(457, 13) // global changed
-		goto s25
+		goto s21
 	}
-	if !aotrt.CacheO(f, 25) {
+	if !aotrt.CacheO(f, 21) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(457, 17) // C recursion near the limit
-			goto s25
+			goto s21
 		}
 		aotrt.SetValue(f, 6, t6v)
 		aotrt.SetNull(f, 7)
 		aotrt.SetFloat(f, 8, t8f)
-		if !aotrt.FillO(ts, f, 25) {
+		if !aotrt.FillO(ts, f, 21) {
 			aotCountKind(457, 18) // call cache not the hit
-			goto s25
+			goto s21
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(457, 17) // C recursion near the limit
-		goto s25
+		goto s21
 	}
 	t7f = math.Abs(t8f)
 	if aotrt.Pending(ts) {
-		goto p25
+		goto p21
 	}
-q25:
+q21:
 	t6f = 1.0
 	xf = t7f + t6f
 	if xf != xf && t7f != t7f && t6f != t6f {
 		aotCountKind(457, 12) // two NaN operands
-		goto s27
+		goto s23
 	}
 	t6f = xf
 	if t6f == 0 {
 		aotCountKind(457, 3) // zero divisor
-		goto s28
+		goto s24
 	}
 	if t12f != t12f && t6f != t6f {
 		aotCountKind(457, 12) // two NaN operands
-		goto s28
+		goto s24
 	}
 	xf, _ = aotrt.FloatRem(t12f, t6f)
 	t6f = xf
 	callee = aotrt.Callee(t4v, &aotFunc_rand_Srf022)
 	if callee == nil || !aotrt.CanCall(ts) {
 		aotCountKind(457, 16) // callee code replaced
-		goto s29
+		goto s25
 	}
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetPC(f, 29)
+	aotrt.SetPC(f, 25)
 	r = aotBody_rand_Srf022(ts, callee, t6f)
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
 			aotCountKind(457, 19) // callee raised
-			return aotCountUnwind(457, ts, f, 29)
+			return aotCountUnwind(457, ts, f, 25)
 		}
 		aotCountKind(457, 20) // callee result of another type
 		aotrt.SetFloat(f, 11, t11f)
 		aotrt.SetValue(f, 4, r)
-		return aotCountAfter(457, ts, f, 29, 30)
+		return aotCountAfter(457, ts, f, 25, 26)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_p0, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
 			aotCountKind(457, 21) // frame locals changed during the call
-			goto c29
+			goto c25
 		}
 		if l1_v0, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
 			aotCountKind(457, 21) // frame locals changed during the call
-			goto c29
+			goto c25
 		}
 		if l2_v1, ok = aotrt.AsFloat(aotrt.Local(f, 2)); !ok {
 			aotCountKind(457, 21) // frame locals changed during the call
-			goto c29
+			goto c25
 		}
 		if l3_w0, ok = aotrt.AsInt(aotrt.Local(f, 3)); !ok {
 			aotCountKind(457, 21) // frame locals changed during the call
-			goto c29
+			goto c25
 		}
 	}
 	if aotrt.NoEntry(ts) {
 		aotCountKind(457, 22) // eval breaker after the call
-		goto c29
+		goto c25
 	}
 	t4b = xb
 	xf = t11f + aotrt.BoolFloat(t4b)
@@ -66126,16 +65277,32 @@ q25:
 	xi, ok = aotrt.AddInt(l3_w0, t4i)
 	if !ok {
 		aotCountKind(457, 2) // int64 overflow
-		goto s33
+		goto s29
 	}
 	t4i = xi
 	l3_w0 = t4i
 	if aotrt.Breaker(ts) {
+		goto p31
+	}
+r31:
+	goto L8
+L32:
+	v, ok = aotrt.LoadGlobal(ts, f, 32, 2)
+	if !ok {
+		aotCountKind(457, 13) // global changed
+		goto s32
+	}
+	t4v = v
+	t6i = l0_p0
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
+		aotCountKind(457, 13) // global changed
+		goto s35
+	}
+	t7f = float64(t6i)
+	if aotrt.Pending(ts) {
 		goto p35
 	}
-r35:
-	goto L8
-L36:
+q35:
 	v, ok = aotrt.LoadGlobal(ts, f, 36, 2)
 	if !ok {
 		aotCountKind(457, 13) // global changed
@@ -66147,38 +65314,22 @@ L36:
 		aotCountKind(457, 13) // global changed
 		goto s39
 	}
-	t7f = float64(t6i)
+	t4f = float64(t6i)
 	if aotrt.Pending(ts) {
 		goto p39
 	}
 q39:
-	v, ok = aotrt.LoadGlobal(ts, f, 40, 2)
-	if !ok {
-		aotCountKind(457, 13) // global changed
-		goto s40
-	}
-	t4v = v
-	t6i = l0_p0
-	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
-		aotCountKind(457, 13) // global changed
-		goto s43
-	}
-	t4f = float64(t6i)
-	if aotrt.Pending(ts) {
-		goto p43
-	}
-q43:
 	t5f = 0.5
 	xf = float64(t4f * t5f)
 	if xf != xf && t4f != t4f && t5f != t5f {
 		aotCountKind(457, 12) // two NaN operands
-		goto s45
+		goto s41
 	}
 	t4f = xf
 	xf = t7f + t4f
 	if xf != xf && t7f != t7f && t4f != t4f {
 		aotCountKind(457, 12) // two NaN operands
-		goto s46
+		goto s42
 	}
 	t4f = xf
 	if aotrt.HasFrameObject(f) {
@@ -66187,7 +65338,7 @@ q43:
 		aotrt.SetFloat(f, 2, l2_v1)
 		aotrt.SetInt(f, 3, l3_w0)
 	}
-	aotrt.Pop(ts, f, 47)
+	aotrt.Pop(ts, f, 43)
 	return aotrt.Float(t4f)
 p0:
 	aotCountPending(457, 0)
@@ -66205,8 +65356,8 @@ p0:
 	goto q0
 w0:
 	return aotCountAfter(457, ts, f, 0, 1)
-p24:
-	aotCountPending(457, 24)
+p20:
+	aotCountPending(457, 20)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -66218,21 +65369,21 @@ p24:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	switch aotrt.DoPending(ts, f, 24, 4) {
+	switch aotrt.DoPending(ts, f, 20, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(457, ts, f, 24)
+		return aotCountUnwind(457, ts, f, 20)
 	case aotrt.PendingLocals:
 		aotCountKind(457, 23) // frame locals changed by pending work
-		goto w24
+		goto w20
 	case aotrt.PendingBreaker:
 		aotCountKind(457, 24) // eval breaker after pending work
-		goto w24
+		goto w20
 	}
-	goto q24
-w24:
-	return aotCountAfter(457, ts, f, 24, 25)
-p25:
-	aotCountPending(457, 25)
+	goto q20
+w20:
+	return aotCountAfter(457, ts, f, 20, 21)
+p21:
+	aotCountPending(457, 21)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -66242,27 +65393,47 @@ p25:
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	switch aotrt.DoPending(ts, f, 25, 4) {
+	switch aotrt.DoPending(ts, f, 21, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(457, ts, f, 25)
+		return aotCountUnwind(457, ts, f, 21)
 	case aotrt.PendingLocals:
 		aotCountKind(457, 23) // frame locals changed by pending work
-		goto w25
+		goto w21
 	case aotrt.PendingBreaker:
 		aotCountKind(457, 24) // eval breaker after pending work
-		goto w25
+		goto w21
 	}
-	goto q25
-w25:
-	return aotCountAfter(457, ts, f, 25, 26)
-c29:
+	goto q21
+w21:
+	return aotCountAfter(457, ts, f, 21, 22)
+c25:
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetBool(f, 4, xb)
-	return aotCountAfter(457, ts, f, 29, 30)
-p35:
-	aotCountPending(457, 35)
+	return aotCountAfter(457, ts, f, 25, 26)
+p31:
+	aotCountPending(457, 31)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_w0)
+	switch aotrt.DoPending(ts, f, 31, 4) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(457, ts, f, 31)
+	case aotrt.PendingLocals:
+		aotCountKind(457, 23) // frame locals changed by pending work
+		goto w31
+	case aotrt.PendingBreaker:
+		aotCountKind(457, 24) // eval breaker after pending work
+		goto w31
+	}
+	goto r31
+w31:
+	return aotCountAfter(457, ts, f, 31, 8)
+p35:
+	aotCountPending(457, 35)
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_v0)
+	aotrt.SetFloat(f, 2, l2_v1)
+	aotrt.SetInt(f, 3, l3_w0)
+	aotrt.SetFloat(f, 7, t7f)
 	switch aotrt.DoPending(ts, f, 35, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(457, ts, f, 35)
@@ -66273,15 +65444,16 @@ p35:
 		aotCountKind(457, 24) // eval breaker after pending work
 		goto w35
 	}
-	goto r35
+	goto q35
 w35:
-	return aotCountAfter(457, ts, f, 35, 8)
+	return aotCountAfter(457, ts, f, 35, 36)
 p39:
 	aotCountPending(457, 39)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_w0)
+	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 7, t7f)
 	switch aotrt.DoPending(ts, f, 39, 4) {
 	case aotrt.PendingRaised:
@@ -66296,27 +65468,6 @@ p39:
 	goto q39
 w39:
 	return aotCountAfter(457, ts, f, 39, 40)
-p43:
-	aotCountPending(457, 43)
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 7, t7f)
-	switch aotrt.DoPending(ts, f, 43, 4) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(457, ts, f, 43)
-	case aotrt.PendingLocals:
-		aotCountKind(457, 23) // frame locals changed by pending work
-		goto w43
-	case aotrt.PendingBreaker:
-		aotCountKind(457, 24) // eval breaker after pending work
-		goto w43
-	}
-	goto q43
-w43:
-	return aotCountAfter(457, ts, f, 43, 44)
 s2:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 4, t4i)
@@ -66350,54 +65501,22 @@ s17:
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
 	return aotCountStop(457, ts, f, 17)
+s20:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_v0)
+	aotrt.SetFloat(f, 2, l2_v1)
+	aotrt.SetInt(f, 3, l3_w0)
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetValue(f, 6, t6v)
+	aotrt.SetNull(f, 7)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 11, t11f)
+	aotrt.SetFloat(f, 12, t12f)
+	return aotCountStop(457, ts, f, 20)
 s21:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	aotrt.SetFloat(f, 11, t11f)
-	aotrt.SetFloat(f, 12, t12f)
-	aotrt.SetInt(f, 13, t13i)
-	return aotCountStop(457, ts, f, 21)
-s23:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	aotrt.SetFloat(f, 11, t11f)
-	aotrt.SetFloat(f, 12, t12f)
-	aotrt.SetInt(f, 13, t13i)
-	return aotCountStop(457, ts, f, 23)
-s24:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	aotrt.SetFloat(f, 11, t11f)
-	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(457, ts, f, 24)
-s25:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -66409,8 +65528,8 @@ s25:
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(457, ts, f, 25)
-s27:
+	return aotCountStop(457, ts, f, 21)
+s23:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -66421,8 +65540,8 @@ s27:
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(457, ts, f, 27)
-s28:
+	return aotCountStop(457, ts, f, 23)
+s24:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -66432,8 +65551,8 @@ s28:
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(457, ts, f, 28)
-s29:
+	return aotCountStop(457, ts, f, 24)
+s25:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -66442,16 +65561,32 @@ s29:
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 11, t11f)
-	return aotCountStop(457, ts, f, 29)
-s33:
+	return aotCountStop(457, ts, f, 25)
+s29:
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(457, ts, f, 33)
+	return aotCountStop(457, ts, f, 29)
+s32:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_v0)
+	aotrt.SetFloat(f, 2, l2_v1)
+	aotrt.SetInt(f, 3, l3_w0)
+	return aotCountStop(457, ts, f, 32)
+s35:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_v0)
+	aotrt.SetFloat(f, 2, l2_v1)
+	aotrt.SetInt(f, 3, l3_w0)
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetInt(f, 6, t6i)
+	return aotCountStop(457, ts, f, 35)
 s36:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_w0)
+	aotrt.SetFloat(f, 7, t7f)
 	return aotCountStop(457, ts, f, 36)
 s39:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -66461,25 +65596,9 @@ s39:
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
+	aotrt.SetFloat(f, 7, t7f)
 	return aotCountStop(457, ts, f, 39)
-s40:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(457, ts, f, 40)
-s43:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetInt(f, 3, l3_w0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(457, ts, f, 43)
-s45:
+s41:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -66487,15 +65606,15 @@ s45:
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(457, ts, f, 45)
-s46:
+	return aotCountStop(457, ts, f, 41)
+s42:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_w0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(457, ts, f, 46)
+	return aotCountStop(457, ts, f, 42)
 }
 
 // rand.rf034 (gen/rand.py, line 278): (p0: bool, p1: float, p2: int) -> float
@@ -66509,17 +65628,17 @@ s46:
 //	  6 LoadGlobal A=5 B=2 C=0
 //	  7 LoadNull A=6 B=0 C=0
 //	  8 LoadConst A=7 B=0 C=0
-//	  9 LoadConst A=8 B=1 C=0
+//	  9 LoadConst A=8 B=3 C=0
 //	 10 Call A=5 B=5 C=2
 //	 11 Move A=4 B=5 C=0
 //	 12 LoadGlobal A=5 B=3 C=0
 //	 13 LoadNull A=6 B=0 C=0
 //	 14 Move A=7 B=3 C=0
 //	 15 Negative A=8 B=3 C=0
-//	 16 Call A=5 B=5 C=2
-//	 17 Move A=3 B=5 C=0
-//	 18 LoadConst A=6 B=2 C=0
-//	 19 InplaceAdd A=5 B=5 C=6
+//	 16 Call A=6 B=5 C=2
+//	 17 Move A=3 B=6 C=0
+//	 18 LoadConst A=5 B=1 C=0
+//	 19 InplaceAdd A=5 B=6 C=5
 //	 20 Move A=3 B=5 C=0
 //	 21 Move A=10 B=2 C=0
 //	 22 LoadGlobal A=5 B=4 C=0
@@ -66532,7 +65651,7 @@ s46:
 //	 29 InplaceAdd A=5 B=10 C=5
 //	 30 Move A=2 B=5 C=0
 //	 31 Move A=5 B=1 C=0
-//	 32 LoadConst A=6 B=3 C=0
+//	 32 LoadConst A=6 B=2 C=0
 //	 33 Multiply A=6 B=1 C=6
 //	 34 Add A=5 B=5 C=6
 //	 35 Return A=5 B=0 C=0
@@ -66708,15 +65827,15 @@ q4:
 	if t8f < t7f {
 		xf = t8f
 	}
-	t5f = xf
+	t6f = xf
 	if aotrt.Pending(ts) {
 		goto p16
 	}
 q16:
-	l3_v0 = t5f
-	t6f = 2.5
-	xf = t5f + t6f
-	if xf != xf && t5f != t5f && t6f != t6f {
+	l3_v0 = t6f
+	t5f = 2.5
+	xf = t6f + t5f
+	if xf != xf && t6f != t6f && t5f != t5f {
 		aotCountKind(458, 12) // two NaN operands
 		goto s19
 	}
@@ -66869,7 +65988,7 @@ c10:
 p16:
 	aotCountPending(458, 16)
 	aotrt.SetInt(f, 4, l4_v1)
-	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
 	switch aotrt.DoPending(ts, f, 16, 5) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(458, ts, f, 16)
@@ -67029,9 +66148,9 @@ s34:
 // rand.rf035 (gen/rand.py, line 287): (p0: int, p1: float) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=2 C=0
 //	  2 FloorDivide A=4 B=0 C=4
-//	  3 LoadConst A=5 B=1 C=0
+//	  3 LoadInt A=5 B=1 C=0
 //	  4 Remainder A=5 B=5 C=0
 //	  5 Add A=4 B=4 C=5
 //	  6 Move A=2 B=4 C=0
@@ -67039,51 +66158,49 @@ s34:
 //	  8 LoadNull A=8 B=0 C=0
 //	  9 LoadGlobal A=4 B=1 C=0
 //	 10 LoadNull A=5 B=0 C=0
-//	 11 LoadConst A=6 B=2 C=0
+//	 11 LoadConst A=6 B=5 C=0
 //	 12 Call A=9 B=4 C=1
 //	 13 Call A=5 B=7 C=1
-//	 14 LoadConst A=4 B=3 C=0
-//	 15 Remainder A=4 B=5 C=4
-//	 16 LoadConst A=5 B=4 C=0
-//	 17 Add A=4 B=4 C=5
-//	 18 LoadConst A=5 B=5 C=0
-//	 19 LoadConst A=6 B=6 C=0
-//	 20 Remainder A=5 B=5 C=6
-//	 21 Power A=4 B=4 C=5
-//	 22 Move A=3 B=4 C=0
-//	 23 LoadGlobal A=4 B=2 C=0
-//	 24 LoadNull A=5 B=0 C=0
-//	 25 LoadConst A=6 B=3 C=0
-//	 26 Lt A=6 B=2 C=6
-//	 27 LoadCommonConstant A=7 B=10 C=0
-//	 28 Call A=4 B=4 C=2
-//	 29 JumpIfFalse A=4 B=53 C=0
-//	 30 LoadGlobal A=4 B=3 C=0
-//	 31 LoadNull A=5 B=0 C=0
-//	 32 Move A=9 B=2 C=0
-//	 33 LoadGlobal A=6 B=0 C=0
-//	 34 LoadNull A=7 B=0 C=0
-//	 35 Move A=8 B=2 C=0
-//	 36 Call A=7 B=6 C=1
-//	 37 LoadConst A=6 B=1 C=0
-//	 38 Add A=6 B=7 C=6
-//	 39 FloorDivide A=6 B=9 C=6
-//	 40 LoadConst A=12 B=7 C=0
-//	 41 LoadGlobal A=7 B=0 C=0
-//	 42 LoadNull A=8 B=0 C=0
-//	 43 LoadGlobal A=9 B=1 C=0
-//	 44 LoadNull A=10 B=0 C=0
-//	 45 LoadConst A=11 B=8 C=0
-//	 46 Call A=9 B=9 C=1
-//	 47 Call A=8 B=7 C=1
-//	 48 LoadConst A=7 B=9 C=0
-//	 49 Add A=7 B=8 C=7
-//	 50 Remainder A=7 B=12 C=7
-//	 51 Call A=4 B=4 C=2
-//	 52 Move A=1 B=4 C=0
-//	 53 LoadConst A=4 B=7 C=0
-//	 54 Ne A=4 B=0 C=4
-//	 55 Return A=4 B=0 C=0
+//	 14 LoadConst A=4 B=1 C=0
+//	 15 Remainder A=5 B=5 C=4
+//	 16 LoadConst A=4 B=2 C=0
+//	 17 Add A=5 B=5 C=4
+//	 18 LoadInt A=4 B=0 C=0
+//	 19 Power A=4 B=5 C=4
+//	 20 Move A=3 B=4 C=0
+//	 21 LoadGlobal A=4 B=2 C=0
+//	 22 LoadNull A=5 B=0 C=0
+//	 23 LoadConst A=6 B=1 C=0
+//	 24 Lt A=6 B=2 C=6
+//	 25 LoadCommonConstant A=7 B=10 C=0
+//	 26 Call A=4 B=4 C=2
+//	 27 JumpIfFalse A=4 B=51 C=0
+//	 28 LoadGlobal A=4 B=3 C=0
+//	 29 LoadNull A=5 B=0 C=0
+//	 30 Move A=9 B=2 C=0
+//	 31 LoadGlobal A=6 B=0 C=0
+//	 32 LoadNull A=7 B=0 C=0
+//	 33 Move A=8 B=2 C=0
+//	 34 Call A=7 B=6 C=1
+//	 35 LoadInt A=6 B=1 C=0
+//	 36 Add A=6 B=7 C=6
+//	 37 FloorDivide A=6 B=9 C=6
+//	 38 LoadInt A=12 B=0 C=0
+//	 39 LoadGlobal A=7 B=0 C=0
+//	 40 LoadNull A=8 B=0 C=0
+//	 41 LoadGlobal A=9 B=1 C=0
+//	 42 LoadNull A=10 B=0 C=0
+//	 43 LoadConst A=11 B=3 C=0
+//	 44 Call A=9 B=9 C=1
+//	 45 Call A=8 B=7 C=1
+//	 46 LoadConst A=7 B=4 C=0
+//	 47 Add A=7 B=8 C=7
+//	 48 Remainder A=7 B=12 C=7
+//	 49 Call A=4 B=4 C=2
+//	 50 Move A=1 B=4 C=0
+//	 51 LoadInt A=4 B=0 C=0
+//	 52 Ne A=4 B=0 C=4
+//	 53 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf035(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -67213,33 +66330,26 @@ q13:
 		goto s15
 	}
 	xf, _ = aotrt.FloatRem(t5f, t4f)
-	t4f = xf
-	t5f = 0.5
-	xf = t4f + t5f
-	if xf != xf && t4f != t4f && t5f != t5f {
+	t5f = xf
+	t4f = 0.5
+	xf = t5f + t4f
+	if xf != xf && t5f != t5f && t4f != t4f {
 		aotCountKind(459, 12) // two NaN operands
 		goto s17
 	}
-	t4f = xf
-	t5i = 12
-	t6i = 4
-	if t6i == 0 {
-		aotCountKind(459, 3) // zero divisor
-		goto s20
-	}
-	xi = aotrt.ModInt(t5i, t6i)
-	t5i = xi
-	xf, ok = aotrt.FloatPow(t4f, float64(t5i))
+	t5f = xf
+	t4i = 0
+	xf, ok = aotrt.FloatPow(t5f, float64(t4i))
 	if !ok {
 		aotCountKind(459, 6) // float pow error or complex result
-		goto s21
+		goto s19
 	}
 	t4f = xf
 	l3_v1 = t4f
-	v, ok = aotrt.LoadGlobal(ts, f, 23, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 21, 2)
 	if !ok {
 		aotCountKind(459, 13) // global changed
-		goto s23
+		goto s21
 	}
 	t4v = v
 	t6f = 2.0
@@ -67247,31 +66357,31 @@ q13:
 		xb = float64(l2_v0) < t6f
 	} else if xb, ok = aotrt.CompareFloatInt(ts, t6f, l2_v0, aotrt.CmpGt); !ok {
 		aotCountKind(459, 17) // C recursion near the limit
-		goto s26
+		goto s24
 	}
 	t6b = xb
 	t7b = false
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinMax) {
 		aotCountKind(459, 13) // global changed
-		goto s28
+		goto s26
 	}
-	if !aotrt.HitFastKw(f, 28) {
+	if !aotrt.HitFastKw(f, 26) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(459, 17) // C recursion near the limit
-			goto s28
+			goto s26
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetBool(f, 6, t6b)
 		aotrt.SetBool(f, 7, t7b)
-		if !aotrt.FillFastKw(ts, f, 28) {
+		if !aotrt.FillFastKw(ts, f, 26) {
 			aotCountKind(459, 18) // call cache not the hit
-			goto s28
+			goto s26
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(459, 17) // C recursion near the limit
-		goto s28
+		goto s26
 	}
 	xb = t6b
 	if aotrt.BoolInt(t7b) > aotrt.BoolInt(t6b) {
@@ -67279,182 +66389,182 @@ q13:
 	}
 	t4b = xb
 	if aotrt.Pending(ts) {
-		goto p28
+		goto p26
 	}
-q28:
+q26:
 	if !(t4b) {
-		goto L53
+		goto L51
 	}
-	v, ok = aotrt.LoadGlobal(ts, f, 30, 3)
+	v, ok = aotrt.LoadGlobal(ts, f, 28, 3)
 	if !ok {
 		aotCountKind(459, 13) // global changed
-		goto s30
+		goto s28
 	}
 	t4v = v
 	t9i = l2_v0
-	v, ok = aotrt.LoadGlobal(ts, f, 33, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 31, 0)
 	if !ok {
 		aotCountKind(459, 13) // global changed
-		goto s33
+		goto s31
 	}
 	t6v = v
 	t8i = l2_v0
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinAbs) {
 		aotCountKind(459, 13) // global changed
-		goto s36
+		goto s34
 	}
-	if !aotrt.CacheO(f, 36) {
+	if !aotrt.CacheO(f, 34) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(459, 17) // C recursion near the limit
-			goto s36
+			goto s34
 		}
 		aotrt.SetValue(f, 6, t6v)
 		aotrt.SetNull(f, 7)
 		aotrt.SetInt(f, 8, t8i)
-		if !aotrt.FillO(ts, f, 36) {
+		if !aotrt.FillO(ts, f, 34) {
 			aotCountKind(459, 18) // call cache not the hit
-			goto s36
+			goto s34
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(459, 17) // C recursion near the limit
-		goto s36
+		goto s34
 	}
 	xi, ok = aotrt.AbsInt(t8i)
 	if !ok {
 		aotCountKind(459, 2) // int64 overflow
-		goto s36
+		goto s34
 	}
 	t7i = xi
 	if aotrt.Pending(ts) {
-		goto p36
+		goto p34
 	}
-q36:
+q34:
 	t6i = 1
 	xi, ok = aotrt.AddInt(t7i, t6i)
 	if !ok {
 		aotCountKind(459, 2) // int64 overflow
-		goto s38
+		goto s36
 	}
 	t6i = xi
 	if t6i == 0 {
 		aotCountKind(459, 3) // zero divisor
-		goto s39
+		goto s37
 	}
 	xi, ok = aotrt.FloorDivInt(t9i, t6i)
 	if !ok {
 		aotCountKind(459, 2) // int64 overflow
-		goto s39
+		goto s37
 	}
 	t6i = xi
 	t12i = 0
-	v, ok = aotrt.LoadGlobal(ts, f, 41, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 39, 0)
+	if !ok {
+		aotCountKind(459, 13) // global changed
+		goto s39
+	}
+	t7v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 41, 1)
 	if !ok {
 		aotCountKind(459, 13) // global changed
 		goto s41
-	}
-	t7v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 43, 1)
-	if !ok {
-		aotCountKind(459, 13) // global changed
-		goto s43
 	}
 	t9v = v
 	t11f = 1.5
 	if !aotrt.IsBuiltin(t9v, aotrt.BuiltinFloat) {
 		aotCountKind(459, 13) // global changed
-		goto s46
+		goto s44
 	}
 	t9f = t11f
 	if aotrt.Pending(ts) {
-		goto p46
+		goto p44
 	}
-q46:
+q44:
 	if !aotrt.IsBuiltin(t7v, aotrt.BuiltinAbs) {
 		aotCountKind(459, 13) // global changed
-		goto s47
+		goto s45
 	}
-	if !aotrt.CacheO(f, 47) {
+	if !aotrt.CacheO(f, 45) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(459, 17) // C recursion near the limit
-			goto s47
+			goto s45
 		}
 		aotrt.SetValue(f, 7, t7v)
 		aotrt.SetNull(f, 8)
 		aotrt.SetFloat(f, 9, t9f)
-		if !aotrt.FillO(ts, f, 47) {
+		if !aotrt.FillO(ts, f, 45) {
 			aotCountKind(459, 18) // call cache not the hit
-			goto s47
+			goto s45
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(459, 17) // C recursion near the limit
-		goto s47
+		goto s45
 	}
 	t8f = math.Abs(t9f)
 	if aotrt.Pending(ts) {
-		goto p47
+		goto p45
 	}
-q47:
+q45:
 	t7f = 1.0
 	xf = t8f + t7f
 	if xf != xf && t8f != t8f && t7f != t7f {
 		aotCountKind(459, 12) // two NaN operands
-		goto s49
+		goto s47
 	}
 	t7f = xf
 	if t7f == 0 {
 		aotCountKind(459, 3) // zero divisor
-		goto s50
+		goto s48
 	}
 	xf, _ = aotrt.FloatRem(float64(t12i), t7f)
 	t7f = xf
 	callee = aotrt.Callee(t4v, &aotFunc_rand_Srf023)
 	if callee == nil || !aotrt.CanCall(ts) {
 		aotCountKind(459, 16) // callee code replaced
-		goto s51
+		goto s49
 	}
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetPC(f, 51)
+	aotrt.SetPC(f, 49)
 	r = aotBody_rand_Srf023(ts, callee, t6i, t7f)
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
 			aotCountKind(459, 19) // callee raised
-			return aotCountUnwind(459, ts, f, 51)
+			return aotCountUnwind(459, ts, f, 49)
 		}
 		aotCountKind(459, 20) // callee result of another type
 		aotrt.SetValue(f, 4, r)
-		return aotCountAfter(459, ts, f, 51, 52)
+		return aotCountAfter(459, ts, f, 49, 50)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_p0, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
 			aotCountKind(459, 21) // frame locals changed during the call
-			goto c51
+			goto c49
 		}
 		if l1_p1, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
 			aotCountKind(459, 21) // frame locals changed during the call
-			goto c51
+			goto c49
 		}
 		if l2_v0, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
 			aotCountKind(459, 21) // frame locals changed during the call
-			goto c51
+			goto c49
 		}
 		if l3_v1, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
 			aotCountKind(459, 21) // frame locals changed during the call
-			goto c51
+			goto c49
 		}
 	}
 	if aotrt.NoEntry(ts) {
 		aotCountKind(459, 22) // eval breaker after the call
-		goto c51
+		goto c49
 	}
 	t4f = xf
 	l1_p1 = t4f
-L53:
+L51:
 	t4i = 0
 	t4b = l0_p0 != t4i
 	if aotrt.HasFrameObject(f) {
@@ -67463,7 +66573,7 @@ L53:
 		aotrt.SetInt(f, 2, l2_v0)
 		aotrt.SetFloat(f, 3, l3_v1)
 	}
-	aotrt.Pop(ts, f, 55)
+	aotrt.Pop(ts, f, 53)
 	return aotrt.Bool(t4b)
 p0:
 	aotCountPending(459, 0)
@@ -67522,28 +66632,28 @@ p13:
 	goto q13
 w13:
 	return aotCountAfter(459, ts, f, 13, 14)
-p28:
-	aotCountPending(459, 28)
+p26:
+	aotCountPending(459, 26)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetBool(f, 4, t4b)
-	switch aotrt.DoPending(ts, f, 28, 4) {
+	switch aotrt.DoPending(ts, f, 26, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(459, ts, f, 28)
+		return aotCountUnwind(459, ts, f, 26)
 	case aotrt.PendingLocals:
 		aotCountKind(459, 23) // frame locals changed by pending work
-		goto w28
+		goto w26
 	case aotrt.PendingBreaker:
 		aotCountKind(459, 24) // eval breaker after pending work
-		goto w28
+		goto w26
 	}
-	goto q28
-w28:
-	return aotCountAfter(459, ts, f, 28, 29)
-p36:
-	aotCountPending(459, 36)
+	goto q26
+w26:
+	return aotCountAfter(459, ts, f, 26, 27)
+p34:
+	aotCountPending(459, 34)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67552,21 +66662,21 @@ p36:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 9, t9i)
-	switch aotrt.DoPending(ts, f, 36, 4) {
+	switch aotrt.DoPending(ts, f, 34, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(459, ts, f, 36)
+		return aotCountUnwind(459, ts, f, 34)
 	case aotrt.PendingLocals:
 		aotCountKind(459, 23) // frame locals changed by pending work
-		goto w36
+		goto w34
 	case aotrt.PendingBreaker:
 		aotCountKind(459, 24) // eval breaker after pending work
-		goto w36
+		goto w34
 	}
-	goto q36
-w36:
-	return aotCountAfter(459, ts, f, 36, 37)
-p46:
-	aotCountPending(459, 46)
+	goto q34
+w34:
+	return aotCountAfter(459, ts, f, 34, 35)
+p44:
+	aotCountPending(459, 44)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67578,21 +66688,21 @@ p46:
 	aotrt.SetNull(f, 8)
 	aotrt.SetFloat(f, 9, t9f)
 	aotrt.SetInt(f, 12, t12i)
-	switch aotrt.DoPending(ts, f, 46, 4) {
+	switch aotrt.DoPending(ts, f, 44, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(459, ts, f, 46)
+		return aotCountUnwind(459, ts, f, 44)
 	case aotrt.PendingLocals:
 		aotCountKind(459, 23) // frame locals changed by pending work
-		goto w46
+		goto w44
 	case aotrt.PendingBreaker:
 		aotCountKind(459, 24) // eval breaker after pending work
-		goto w46
+		goto w44
 	}
-	goto q46
-w46:
-	return aotCountAfter(459, ts, f, 46, 47)
-p47:
-	aotCountPending(459, 47)
+	goto q44
+w44:
+	return aotCountAfter(459, ts, f, 44, 45)
+p45:
+	aotCountPending(459, 45)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67602,22 +66712,22 @@ p47:
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetInt(f, 12, t12i)
-	switch aotrt.DoPending(ts, f, 47, 4) {
+	switch aotrt.DoPending(ts, f, 45, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(459, ts, f, 47)
+		return aotCountUnwind(459, ts, f, 45)
 	case aotrt.PendingLocals:
 		aotCountKind(459, 23) // frame locals changed by pending work
-		goto w47
+		goto w45
 	case aotrt.PendingBreaker:
 		aotCountKind(459, 24) // eval breaker after pending work
-		goto w47
+		goto w45
 	}
-	goto q47
-w47:
-	return aotCountAfter(459, ts, f, 47, 48)
-c51:
+	goto q45
+w45:
+	return aotCountAfter(459, ts, f, 45, 46)
+c49:
 	aotrt.SetFloat(f, 4, xf)
-	return aotCountAfter(459, ts, f, 51, 52)
+	return aotCountAfter(459, ts, f, 49, 50)
 s2:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -67679,28 +66789,20 @@ s17:
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
 	return aotCountStop(459, ts, f, 17)
-s20:
+s19:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(459, ts, f, 20)
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetFloat(f, 5, t5f)
+	return aotCountStop(459, ts, f, 19)
 s21:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(459, ts, f, 21)
-s23:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, l3_v1)
-	return aotCountStop(459, ts, f, 23)
-s26:
+	return aotCountStop(459, ts, f, 21)
+s24:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67708,8 +66810,8 @@ s26:
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(459, ts, f, 26)
-s28:
+	return aotCountStop(459, ts, f, 24)
+s26:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67718,14 +66820,14 @@ s28:
 	aotrt.SetNull(f, 5)
 	aotrt.SetBool(f, 6, t6b)
 	aotrt.SetBool(f, 7, t7b)
-	return aotCountStop(459, ts, f, 28)
-s30:
+	return aotCountStop(459, ts, f, 26)
+s28:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, l3_v1)
-	return aotCountStop(459, ts, f, 30)
-s33:
+	return aotCountStop(459, ts, f, 28)
+s31:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67733,8 +66835,8 @@ s33:
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(459, ts, f, 33)
-s36:
+	return aotCountStop(459, ts, f, 31)
+s34:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67745,8 +66847,8 @@ s36:
 	aotrt.SetNull(f, 7)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(459, ts, f, 36)
-s38:
+	return aotCountStop(459, ts, f, 34)
+s36:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67756,8 +66858,8 @@ s38:
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(459, ts, f, 38)
-s39:
+	return aotCountStop(459, ts, f, 36)
+s37:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67766,8 +66868,8 @@ s39:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(459, ts, f, 39)
-s41:
+	return aotCountStop(459, ts, f, 37)
+s39:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67776,8 +66878,8 @@ s41:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(459, ts, f, 41)
-s43:
+	return aotCountStop(459, ts, f, 39)
+s41:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67788,8 +66890,8 @@ s43:
 	aotrt.SetValue(f, 7, t7v)
 	aotrt.SetNull(f, 8)
 	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(459, ts, f, 43)
-s46:
+	return aotCountStop(459, ts, f, 41)
+s44:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67803,8 +66905,8 @@ s46:
 	aotrt.SetNull(f, 10)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(459, ts, f, 46)
-s47:
+	return aotCountStop(459, ts, f, 44)
+s45:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67816,8 +66918,8 @@ s47:
 	aotrt.SetNull(f, 8)
 	aotrt.SetFloat(f, 9, t9f)
 	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(459, ts, f, 47)
-s49:
+	return aotCountStop(459, ts, f, 45)
+s47:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67828,8 +66930,8 @@ s49:
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetFloat(f, 8, t8f)
 	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(459, ts, f, 49)
-s50:
+	return aotCountStop(459, ts, f, 47)
+s48:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67839,8 +66941,8 @@ s50:
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetInt(f, 12, t12i)
-	return aotCountStop(459, ts, f, 50)
-s51:
+	return aotCountStop(459, ts, f, 48)
+s49:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -67849,7 +66951,7 @@ s51:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(459, ts, f, 51)
+	return aotCountStop(459, ts, f, 49)
 }
 
 // rand.rf036 (gen/rand.py, line 295): (p0: float) -> bool
@@ -67860,38 +66962,34 @@ s51:
 //	  3 Move A=5 B=0 C=0
 //	  4 Call A=3 B=3 C=1
 //	  5 Move A=1 B=3 C=0
-//	  6 LoadConst A=4 B=0 C=0
-//	  7 LoadConst A=3 B=1 C=0
-//	  8 Power A=4 B=4 C=3
-//	  9 LoadConst A=3 B=2 C=0
-//	 10 Add A=3 B=4 C=3
-//	 11 Move A=2 B=3 C=0
-//	 12 LoadGlobal A=3 B=2 C=0
-//	 13 LoadNull A=4 B=0 C=0
-//	 14 Move A=5 B=2 C=0
-//	 15 LoadGlobal A=6 B=3 C=0
-//	 16 LoadNull A=7 B=0 C=0
-//	 17 Move A=8 B=2 C=0
-//	 18 Call A=6 B=6 C=1
-//	 19 Call A=3 B=3 C=2
-//	 20 JumpIfFalse A=3 B=30 C=0
-//	 21 LoadGlobal A=3 B=4 C=0
-//	 22 LoadNull A=4 B=0 C=0
-//	 23 LoadGlobal A=5 B=0 C=0
-//	 24 LoadMethod A=5 B=5 C=5
-//	 25 Move A=7 B=2 C=0
-//	 26 Call A=5 B=5 C=1
-//	 27 Call A=3 B=3 C=1
-//	 28 Move A=1 B=3 C=0
-//	 29 Jump A=35 B=0 C=0
-//	 30 LoadCommonConstant A=3 B=10 C=0
-//	 31 Eq A=3 B=1 C=3
-//	 32 JumpIfFalse A=3 B=35 C=0
-//	 33 InplaceAdd A=3 B=1 C=2
-//	 34 Move A=1 B=3 C=0
-//	 35 LoadConst A=3 B=3 C=0
-//	 36 Lt A=3 B=0 C=3
-//	 37 Return A=3 B=0 C=0
+//	  6 LoadConst A=3 B=2 C=0
+//	  7 Move A=2 B=3 C=0
+//	  8 LoadGlobal A=3 B=2 C=0
+//	  9 LoadNull A=4 B=0 C=0
+//	 10 Move A=5 B=2 C=0
+//	 11 LoadGlobal A=6 B=3 C=0
+//	 12 LoadNull A=7 B=0 C=0
+//	 13 Move A=8 B=2 C=0
+//	 14 Call A=6 B=6 C=1
+//	 15 Call A=3 B=3 C=2
+//	 16 JumpIfFalse A=3 B=26 C=0
+//	 17 LoadGlobal A=3 B=4 C=0
+//	 18 LoadNull A=4 B=0 C=0
+//	 19 LoadGlobal A=5 B=0 C=0
+//	 20 LoadMethod A=5 B=5 C=5
+//	 21 Move A=7 B=2 C=0
+//	 22 Call A=5 B=5 C=1
+//	 23 Call A=3 B=3 C=1
+//	 24 Move A=1 B=3 C=0
+//	 25 Jump A=31 B=0 C=0
+//	 26 LoadCommonConstant A=3 B=10 C=0
+//	 27 Eq A=3 B=1 C=3
+//	 28 JumpIfFalse A=3 B=31 C=0
+//	 29 InplaceAdd A=3 B=1 C=2
+//	 30 Move A=1 B=3 C=0
+//	 31 LoadConst A=3 B=1 C=0
+//	 32 Lt A=3 B=0 C=3
+//	 33 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf036(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -67908,7 +67006,6 @@ func aotBody_rand_Srf036(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64) ao
 		t3f    float64
 		t3i    int64
 		t3v    aotrt.Value
-		t4i    int64
 		t5f    float64
 		t5i    int64
 		t5v    aotrt.Value
@@ -67973,189 +67070,171 @@ q0:
 	}
 q4:
 	l1_v0 = t3f
-	t4i = 2
-	t3i = 53
-	if t3i < 0 {
-		aotCountKind(460, 5) // negative int exponent
-		goto s8
-	}
-	xi, ok = aotrt.PowInt(t4i, t3i)
-	if !ok {
-		aotCountKind(460, 2) // int64 overflow
-		goto s8
-	}
-	t4i = xi
-	t3i = 1
-	xi, ok = aotrt.AddInt(t4i, t3i)
-	if !ok {
-		aotCountKind(460, 2) // int64 overflow
-		goto s10
-	}
-	t3i = xi
+	t3i = 9007199254740993
 	l2_v1 = t3i
-	v, ok = aotrt.LoadGlobal(ts, f, 12, 2)
+	v, ok = aotrt.LoadGlobal(ts, f, 8, 2)
 	if !ok {
 		aotCountKind(460, 13) // global changed
-		goto s12
+		goto s8
 	}
 	t3v = v
 	t5i = l2_v1
-	v, ok = aotrt.LoadGlobal(ts, f, 15, 3)
+	v, ok = aotrt.LoadGlobal(ts, f, 11, 3)
 	if !ok {
 		aotCountKind(460, 13) // global changed
-		goto s15
+		goto s11
 	}
 	t6v = v
 	t8i = l2_v1
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinAbs) {
 		aotCountKind(460, 13) // global changed
-		goto s18
+		goto s14
 	}
-	if !aotrt.CacheO(f, 18) {
+	if !aotrt.CacheO(f, 14) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(460, 17) // C recursion near the limit
-			goto s18
+			goto s14
 		}
 		aotrt.SetValue(f, 6, t6v)
 		aotrt.SetNull(f, 7)
 		aotrt.SetInt(f, 8, t8i)
-		if !aotrt.FillO(ts, f, 18) {
+		if !aotrt.FillO(ts, f, 14) {
 			aotCountKind(460, 18) // call cache not the hit
-			goto s18
+			goto s14
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(460, 17) // C recursion near the limit
-		goto s18
+		goto s14
 	}
 	xi, ok = aotrt.AbsInt(t8i)
 	if !ok {
 		aotCountKind(460, 2) // int64 overflow
-		goto s18
+		goto s14
 	}
 	t6i = xi
 	if aotrt.Pending(ts) {
-		goto p18
+		goto p14
 	}
-q18:
+q14:
 	callee = aotrt.Callee(t3v, &aotFunc_rand_Srf012)
 	if callee == nil || !aotrt.CanCall(ts) {
 		aotCountKind(460, 16) // callee code replaced
-		goto s19
+		goto s15
 	}
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
-	aotrt.SetPC(f, 19)
+	aotrt.SetPC(f, 15)
 	r = aotBody_rand_Srf012(ts, callee, t5i, t6i)
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
 			aotCountKind(460, 19) // callee raised
-			return aotCountUnwind(460, ts, f, 19)
+			return aotCountUnwind(460, ts, f, 15)
 		}
 		aotCountKind(460, 20) // callee result of another type
 		aotrt.SetValue(f, 3, r)
-		return aotCountAfter(460, ts, f, 19, 20)
+		return aotCountAfter(460, ts, f, 15, 16)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_p0, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
 			aotCountKind(460, 21) // frame locals changed during the call
-			goto c19
+			goto c15
 		}
 		if l1_v0, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
 			aotCountKind(460, 21) // frame locals changed during the call
-			goto c19
+			goto c15
 		}
 		if l2_v1, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
 			aotCountKind(460, 21) // frame locals changed during the call
-			goto c19
+			goto c15
 		}
 	}
 	if aotrt.NoEntry(ts) {
 		aotCountKind(460, 22) // eval breaker after the call
-		goto c19
+		goto c15
 	}
 	t3b = xb
 	if !(t3b) {
-		goto L30
+		goto L26
 	}
-	v, ok = aotrt.LoadGlobal(ts, f, 21, 4)
+	v, ok = aotrt.LoadGlobal(ts, f, 17, 4)
 	if !ok {
 		aotCountKind(460, 13) // global changed
-		goto s21
+		goto s17
 	}
 	t3v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 23, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 19, 0)
 	if !ok {
 		aotCountKind(460, 13) // global changed
-		goto s23
+		goto s19
 	}
 	t5v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 24, 5, t5v)
+	v, ok = aotrt.LoadModuleAttr(ts, f, 20, 5, t5v)
 	if !ok {
 		aotCountKind(460, 14) // math attribute changed
-		goto s24
+		goto s20
 	}
 	t5v = v
 	t7i = l2_v1
 	if !aotrt.IsMath(t5v, aotrt.MathFloor) {
 		aotCountKind(460, 14) // math attribute changed
-		goto s26
+		goto s22
 	}
-	if !aotrt.MathCache(f, 26, aotrt.MathFloor) {
+	if !aotrt.MathCache(f, 22, aotrt.MathFloor) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(460, 17) // C recursion near the limit
-			goto s26
+			goto s22
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetInt(f, 7, t7i)
-		if !aotrt.MathFill(ts, f, 26, aotrt.MathFloor) {
+		if !aotrt.MathFill(ts, f, 22, aotrt.MathFloor) {
 			aotCountKind(460, 18) // call cache not the hit
-			goto s26
+			goto s22
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(460, 17) // C recursion near the limit
-		goto s26
+		goto s22
 	}
 	t5i = t7i
 	if aotrt.Pending(ts) {
-		goto p26
+		goto p22
 	}
-q26:
+q22:
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinFloat) {
 		aotCountKind(460, 13) // global changed
-		goto s27
+		goto s23
 	}
 	t3f = float64(t5i)
 	if aotrt.Pending(ts) {
-		goto p27
+		goto p23
 	}
-q27:
+q23:
 	l1_v0 = t3f
-	goto L35
-L30:
+	goto L31
+L26:
 	t3b = false
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(460, 17) // C recursion near the limit
-		goto s31
+		goto s27
 	}
 	t3b = l1_v0 == aotrt.BoolFloat(t3b)
 	if !(t3b) {
-		goto L35
+		goto L31
 	}
 	xf = l1_v0 + float64(l2_v1)
 	t3f = xf
 	l1_v0 = t3f
-L35:
+L31:
 	t3f = 1.0
 	t3b = l0_p0 < t3f
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetFloat(f, 1, l1_v0)
 	}
-	aotrt.Pop(ts, f, 37)
+	aotrt.Pop(ts, f, 33)
 	return aotrt.Bool(t3b)
 p0:
 	aotCountPending(460, 0)
@@ -68190,8 +67269,8 @@ p4:
 	goto q4
 w4:
 	return aotCountAfter(460, ts, f, 4, 5)
-p18:
-	aotCountPending(460, 18)
+p14:
+	aotCountPending(460, 14)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -68199,56 +67278,56 @@ p18:
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 6, t6i)
-	switch aotrt.DoPending(ts, f, 18, 3) {
+	switch aotrt.DoPending(ts, f, 14, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(460, ts, f, 18)
+		return aotCountUnwind(460, ts, f, 14)
 	case aotrt.PendingLocals:
 		aotCountKind(460, 23) // frame locals changed by pending work
-		goto w18
+		goto w14
 	case aotrt.PendingBreaker:
 		aotCountKind(460, 24) // eval breaker after pending work
-		goto w18
+		goto w14
 	}
-	goto q18
-w18:
-	return aotCountAfter(460, ts, f, 18, 19)
-c19:
+	goto q14
+w14:
+	return aotCountAfter(460, ts, f, 14, 15)
+c15:
 	aotrt.SetBool(f, 3, xb)
-	return aotCountAfter(460, ts, f, 19, 20)
-p26:
-	aotCountPending(460, 26)
+	return aotCountAfter(460, ts, f, 15, 16)
+p22:
+	aotCountPending(460, 22)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
-	switch aotrt.DoPending(ts, f, 26, 3) {
+	switch aotrt.DoPending(ts, f, 22, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(460, ts, f, 26)
+		return aotCountUnwind(460, ts, f, 22)
 	case aotrt.PendingLocals:
 		aotCountKind(460, 23) // frame locals changed by pending work
-		goto w26
+		goto w22
 	case aotrt.PendingBreaker:
 		aotCountKind(460, 24) // eval breaker after pending work
-		goto w26
+		goto w22
 	}
-	goto q26
-w26:
-	return aotCountAfter(460, ts, f, 26, 27)
-p27:
-	aotCountPending(460, 27)
+	goto q22
+w22:
+	return aotCountAfter(460, ts, f, 22, 23)
+p23:
+	aotCountPending(460, 23)
 	aotrt.SetFloat(f, 3, t3f)
-	switch aotrt.DoPending(ts, f, 27, 3) {
+	switch aotrt.DoPending(ts, f, 23, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(460, ts, f, 27)
+		return aotCountUnwind(460, ts, f, 23)
 	case aotrt.PendingLocals:
 		aotCountKind(460, 23) // frame locals changed by pending work
-		goto w27
+		goto w23
 	case aotrt.PendingBreaker:
 		aotCountKind(460, 24) // eval breaker after pending work
-		goto w27
+		goto w23
 	}
-	goto q27
-w27:
-	return aotCountAfter(460, ts, f, 27, 28)
+	goto q23
+w23:
+	return aotCountAfter(460, ts, f, 23, 24)
 s1:
 	aotrt.SetFloat(f, 0, l0_p0)
 	return aotCountStop(460, ts, f, 1)
@@ -68265,29 +67344,17 @@ s4:
 s8:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(460, ts, f, 8)
-s10:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	return aotCountStop(460, ts, f, 10)
-s12:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
-	return aotCountStop(460, ts, f, 12)
-s15:
+	return aotCountStop(460, ts, f, 8)
+s11:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(460, ts, f, 15)
-s18:
+	return aotCountStop(460, ts, f, 11)
+s14:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -68297,8 +67364,8 @@ s18:
 	aotrt.SetValue(f, 6, t6v)
 	aotrt.SetNull(f, 7)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(460, ts, f, 18)
-s19:
+	return aotCountStop(460, ts, f, 14)
+s15:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetInt(f, 2, l2_v1)
@@ -68306,33 +67373,33 @@ s19:
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(460, ts, f, 19)
-s21:
-	return aotCountStop(460, ts, f, 21)
-s23:
+	return aotCountStop(460, ts, f, 15)
+s17:
+	return aotCountStop(460, ts, f, 17)
+s19:
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
-	return aotCountStop(460, ts, f, 23)
-s24:
+	return aotCountStop(460, ts, f, 19)
+s20:
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetValue(f, 5, t5v)
-	return aotCountStop(460, ts, f, 24)
-s26:
+	return aotCountStop(460, ts, f, 20)
+s22:
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(460, ts, f, 26)
-s27:
+	return aotCountStop(460, ts, f, 22)
+s23:
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(460, ts, f, 27)
-s31:
+	return aotCountStop(460, ts, f, 23)
+s27:
 	aotrt.SetBool(f, 3, t3b)
-	return aotCountStop(460, ts, f, 31)
+	return aotCountStop(460, ts, f, 27)
 }
 
 // rand.rf037 (gen/rand.py, line 305): (p0: float, p1: float) -> int
@@ -68340,9 +67407,9 @@ s31:
 //	  0 Nop A=0 B=0 C=0
 //	  1 Add A=4 B=0 C=1
 //	  2 Move A=2 B=4 C=0
-//	  3 LoadConst A=5 B=0 C=0
+//	  3 LoadInt A=5 B=16 C=0
 //	  4 Move A=3 B=5 C=0
-//	  5 LoadCommonConstant A=5 B=9 C=0
+//	  5 Nop A=0 B=0 C=0
 //	  6 InplaceAdd A=4 B=4 C=1
 //	  7 Move A=2 B=4 C=0
 //	  8 LoadGlobal A=13 B=0 C=0
@@ -68377,7 +67444,6 @@ func aotBody_rand_Srf037(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		t4f   float64
 		t4i   int64
 		t4v   aotrt.Value
-		t5b   bool
 		t5i   int64
 		t6f   float64
 		t7f   float64
@@ -68393,7 +67459,6 @@ func aotBody_rand_Srf037(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 float64, l1
 		xf    float64
 		xi    int64
 	)
-	_ = t5b
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
@@ -68407,7 +67472,6 @@ q0:
 	l2_v0 = t4f
 	t5i = 16
 	l3_v1 = t5i
-	t5b = true
 	xf = t4f + l1_p1
 	if xf != xf && t4f != t4f && l1_p1 != l1_p1 {
 		aotCountKind(461, 12) // two NaN operands
@@ -68766,45 +67830,44 @@ s22:
 //	  9 Move A=7 B=4 C=0
 //	 10 LoadGlobal A=4 B=2 C=0
 //	 11 LoadNull A=5 B=0 C=0
-//	 12 LoadConst A=6 B=0 C=0
-//	 13 Negative A=6 B=6 C=0
-//	 14 Call A=4 B=4 C=1
-//	 15 InplaceAdd A=4 B=7 C=4
-//	 16 Move A=2 B=4 C=0
-//	 17 Move A=11 B=3 C=0
-//	 18 LoadGlobal A=4 B=0 C=0
-//	 19 LoadMethod A=4 B=4 C=3
-//	 20 LoadGlobal A=6 B=4 C=0
-//	 21 LoadNull A=7 B=0 C=0
-//	 22 LoadCommonConstant A=8 B=10 C=0
-//	 23 Call A=6 B=6 C=1
-//	 24 LoadConst A=7 B=1 C=0
-//	 25 Remainder A=6 B=6 C=7
-//	 26 Call A=12 B=4 C=1
-//	 27 LoadGlobal A=4 B=5 C=0
-//	 28 LoadNull A=5 B=0 C=0
-//	 29 LoadGlobal A=6 B=4 C=0
-//	 30 LoadNull A=7 B=0 C=0
-//	 31 LoadConst A=13 B=2 C=0
-//	 32 LoadGlobal A=8 B=5 C=0
-//	 33 LoadNull A=9 B=0 C=0
-//	 34 LoadConst A=10 B=3 C=0
-//	 35 Call A=9 B=8 C=1
-//	 36 LoadConst A=8 B=4 C=0
-//	 37 Add A=8 B=9 C=8
-//	 38 Remainder A=8 B=13 C=8
-//	 39 Call A=6 B=6 C=1
-//	 40 Call A=5 B=4 C=1
-//	 41 LoadConst A=4 B=5 C=0
-//	 42 Add A=4 B=5 C=4
-//	 43 Remainder A=4 B=12 C=4
-//	 44 InplaceAdd A=4 B=11 C=4
-//	 45 Move A=3 B=4 C=0
-//	 46 Move A=4 B=0 C=0
-//	 47 LoadConst A=5 B=6 C=0
-//	 48 TrueDivide A=5 B=0 C=5
-//	 49 Subtract A=4 B=4 C=5
-//	 50 Return A=4 B=0 C=0
+//	 12 LoadInt A=6 B=10 C=0
+//	 13 Call A=4 B=4 C=1
+//	 14 InplaceAdd A=4 B=7 C=4
+//	 15 Move A=2 B=4 C=0
+//	 16 Move A=11 B=3 C=0
+//	 17 LoadGlobal A=4 B=0 C=0
+//	 18 LoadMethod A=4 B=4 C=3
+//	 19 LoadGlobal A=6 B=4 C=0
+//	 20 LoadNull A=7 B=0 C=0
+//	 21 LoadCommonConstant A=8 B=10 C=0
+//	 22 Call A=6 B=6 C=1
+//	 23 LoadConst A=7 B=1 C=0
+//	 24 Remainder A=6 B=6 C=7
+//	 25 Call A=12 B=4 C=1
+//	 26 LoadGlobal A=4 B=5 C=0
+//	 27 LoadNull A=5 B=0 C=0
+//	 28 LoadGlobal A=6 B=4 C=0
+//	 29 LoadNull A=7 B=0 C=0
+//	 30 LoadInt A=13 B=15 C=0
+//	 31 LoadGlobal A=8 B=5 C=0
+//	 32 LoadNull A=9 B=0 C=0
+//	 33 LoadConst A=10 B=4 C=0
+//	 34 Call A=8 B=8 C=1
+//	 35 LoadInt A=9 B=1 C=0
+//	 36 Add A=8 B=8 C=9
+//	 37 Remainder A=8 B=13 C=8
+//	 38 Call A=6 B=6 C=1
+//	 39 Call A=5 B=4 C=1
+//	 40 LoadConst A=4 B=2 C=0
+//	 41 Add A=4 B=5 C=4
+//	 42 Remainder A=4 B=12 C=4
+//	 43 InplaceAdd A=4 B=11 C=4
+//	 44 Move A=3 B=4 C=0
+//	 45 Move A=4 B=0 C=0
+//	 46 LoadConst A=5 B=3 C=0
+//	 47 TrueDivide A=5 B=0 C=5
+//	 48 Subtract A=4 B=4 C=5
+//	 49 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf038(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -68909,256 +67972,250 @@ q5:
 		goto s10
 	}
 	t4v = v
-	t6i = -10
-	xi, ok = aotrt.NegInt(t6i)
-	if !ok {
-		aotCountKind(462, 2) // int64 overflow
-		goto s13
-	}
-	t6i = xi
+	t6i = 10
 	callee = aotrt.Callee(t4v, &aotFunc_rand_Srf033)
 	if callee == nil || !aotrt.CanCall(ts) {
 		aotCountKind(462, 16) // callee code replaced
-		goto s14
+		goto s13
 	}
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetPC(f, 14)
+	aotrt.SetPC(f, 13)
 	r = aotBody_rand_Srf033(ts, callee, t6i)
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
 			aotCountKind(462, 19) // callee raised
-			return aotCountUnwind(462, ts, f, 14)
+			return aotCountUnwind(462, ts, f, 13)
 		}
 		aotCountKind(462, 20) // callee result of another type
 		aotrt.SetFloat(f, 7, t7f)
 		aotrt.SetValue(f, 4, r)
-		return aotCountAfter(462, ts, f, 14, 15)
+		return aotCountAfter(462, ts, f, 13, 14)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_p0, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
 			aotCountKind(462, 21) // frame locals changed during the call
-			goto c14
+			goto c13
 		}
 		if l1_p1, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
 			aotCountKind(462, 21) // frame locals changed during the call
-			goto c14
+			goto c13
 		}
 		if l2_v0, ok = aotrt.AsFloat(aotrt.Local(f, 2)); !ok {
 			aotCountKind(462, 21) // frame locals changed during the call
-			goto c14
+			goto c13
 		}
 		if l3_v1, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
 			aotCountKind(462, 21) // frame locals changed during the call
-			goto c14
+			goto c13
 		}
 	}
 	if aotrt.NoEntry(ts) {
 		aotCountKind(462, 22) // eval breaker after the call
-		goto c14
+		goto c13
 	}
 	t4f = xf
 	xf = t7f + t4f
 	if xf != xf && t7f != t7f && t4f != t4f {
 		aotCountKind(462, 12) // two NaN operands
-		goto s15
+		goto s14
 	}
 	t4f = xf
 	l2_v0 = t4f
 	t11f = l3_v1
-	v, ok = aotrt.LoadGlobal(ts, f, 18, 0)
+	v, ok = aotrt.LoadGlobal(ts, f, 17, 0)
 	if !ok {
 		aotCountKind(462, 13) // global changed
+		goto s17
+	}
+	t4v = v
+	v, ok = aotrt.LoadModuleAttr(ts, f, 18, 3, t4v)
+	if !ok {
+		aotCountKind(462, 14) // math attribute changed
 		goto s18
 	}
 	t4v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 19, 3, t4v)
-	if !ok {
-		aotCountKind(462, 14) // math attribute changed
-		goto s19
-	}
-	t4v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 20, 4)
+	v, ok = aotrt.LoadGlobal(ts, f, 19, 4)
 	if !ok {
 		aotCountKind(462, 13) // global changed
-		goto s20
+		goto s19
 	}
 	t6v = v
 	t8b = false
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinFloat) {
 		aotCountKind(462, 13) // global changed
-		goto s23
+		goto s22
 	}
 	t6f = aotrt.BoolFloat(t8b)
 	if aotrt.Pending(ts) {
-		goto p23
+		goto p22
 	}
-q23:
+q22:
 	t7f = 3.0
 	if t7f == 0 {
 		aotCountKind(462, 3) // zero divisor
-		goto s25
+		goto s24
 	}
 	if t6f != t6f && t7f != t7f {
 		aotCountKind(462, 12) // two NaN operands
-		goto s25
+		goto s24
 	}
 	xf, _ = aotrt.FloatRem(t6f, t7f)
 	t6f = xf
 	if !aotrt.IsMath(t4v, aotrt.MathSin) {
 		aotCountKind(462, 14) // math attribute changed
-		goto s26
+		goto s25
 	}
-	if !aotrt.MathCache(f, 26, aotrt.MathSin) {
+	if !aotrt.MathCache(f, 25, aotrt.MathSin) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(462, 17) // C recursion near the limit
-			goto s26
+			goto s25
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetFloat(f, 6, t6f)
-		if !aotrt.MathFill(ts, f, 26, aotrt.MathSin) {
+		if !aotrt.MathFill(ts, f, 25, aotrt.MathSin) {
 			aotCountKind(462, 18) // call cache not the hit
-			goto s26
+			goto s25
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathSin) {
 		aotCountKind(462, 17) // C recursion near the limit
-		goto s26
+		goto s25
 	}
-	xf, ok = aotrt.Math1(ts, f, 26, aotrt.MathSin, t6f)
+	xf, ok = aotrt.Math1(ts, f, 25, aotrt.MathSin, t6f)
 	if !ok {
 		aotCountKind(462, 8) // math domain or range error
-		goto s26
+		goto s25
 	}
 	t12f = xf
 	if aotrt.Pending(ts) {
-		goto p26
+		goto p25
 	}
-q26:
-	v, ok = aotrt.LoadGlobal(ts, f, 27, 5)
+q25:
+	v, ok = aotrt.LoadGlobal(ts, f, 26, 5)
 	if !ok {
 		aotCountKind(462, 13) // global changed
-		goto s27
+		goto s26
 	}
 	t4v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 29, 4)
+	v, ok = aotrt.LoadGlobal(ts, f, 28, 4)
 	if !ok {
 		aotCountKind(462, 13) // global changed
-		goto s29
+		goto s28
 	}
 	t6v = v
 	t13i = 15
-	v, ok = aotrt.LoadGlobal(ts, f, 32, 5)
+	v, ok = aotrt.LoadGlobal(ts, f, 31, 5)
 	if !ok {
 		aotCountKind(462, 13) // global changed
-		goto s32
+		goto s31
 	}
 	t8v = v
 	t10i = -20
 	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinAbs) {
 		aotCountKind(462, 13) // global changed
-		goto s35
+		goto s34
 	}
-	if !aotrt.CacheO(f, 35) {
+	if !aotrt.CacheO(f, 34) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(462, 17) // C recursion near the limit
-			goto s35
+			goto s34
 		}
 		aotrt.SetValue(f, 8, t8v)
 		aotrt.SetNull(f, 9)
 		aotrt.SetInt(f, 10, t10i)
-		if !aotrt.FillO(ts, f, 35) {
+		if !aotrt.FillO(ts, f, 34) {
 			aotCountKind(462, 18) // call cache not the hit
-			goto s35
+			goto s34
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(462, 17) // C recursion near the limit
-		goto s35
+		goto s34
 	}
 	xi, ok = aotrt.AbsInt(t10i)
 	if !ok {
 		aotCountKind(462, 2) // int64 overflow
-		goto s35
+		goto s34
 	}
-	t9i = xi
+	t8i = xi
 	if aotrt.Pending(ts) {
-		goto p35
+		goto p34
 	}
-q35:
-	t8i = 1
-	xi, ok = aotrt.AddInt(t9i, t8i)
+q34:
+	t9i = 1
+	xi, ok = aotrt.AddInt(t8i, t9i)
 	if !ok {
 		aotCountKind(462, 2) // int64 overflow
-		goto s37
+		goto s36
 	}
 	t8i = xi
 	if t8i == 0 {
 		aotCountKind(462, 3) // zero divisor
-		goto s38
+		goto s37
 	}
 	xi = aotrt.ModInt(t13i, t8i)
 	t8i = xi
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinFloat) {
 		aotCountKind(462, 13) // global changed
-		goto s39
+		goto s38
 	}
 	t6f = float64(t8i)
 	if aotrt.Pending(ts) {
-		goto p39
+		goto p38
 	}
-q39:
+q38:
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinAbs) {
 		aotCountKind(462, 13) // global changed
-		goto s40
+		goto s39
 	}
-	if !aotrt.CacheO(f, 40) {
+	if !aotrt.CacheO(f, 39) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(462, 17) // C recursion near the limit
-			goto s40
+			goto s39
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetFloat(f, 6, t6f)
-		if !aotrt.FillO(ts, f, 40) {
+		if !aotrt.FillO(ts, f, 39) {
 			aotCountKind(462, 18) // call cache not the hit
-			goto s40
+			goto s39
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(462, 17) // C recursion near the limit
-		goto s40
+		goto s39
 	}
 	t5f = math.Abs(t6f)
 	if aotrt.Pending(ts) {
-		goto p40
+		goto p39
 	}
-q40:
+q39:
 	t4f = 1.0
 	xf = t5f + t4f
 	if xf != xf && t5f != t5f && t4f != t4f {
 		aotCountKind(462, 12) // two NaN operands
-		goto s42
+		goto s41
 	}
 	t4f = xf
 	if t4f == 0 {
 		aotCountKind(462, 3) // zero divisor
-		goto s43
+		goto s42
 	}
 	if t12f != t12f && t4f != t4f {
 		aotCountKind(462, 12) // two NaN operands
-		goto s43
+		goto s42
 	}
 	xf, _ = aotrt.FloatRem(t12f, t4f)
 	t4f = xf
 	xf = t11f + t4f
 	if xf != xf && t11f != t11f && t4f != t4f {
 		aotCountKind(462, 12) // two NaN operands
-		goto s44
+		goto s43
 	}
 	t4f = xf
 	l3_v1 = t4f
@@ -69166,25 +68223,25 @@ q40:
 	t5f = 4.0
 	if t5f == 0 {
 		aotCountKind(462, 3) // zero divisor
-		goto s48
+		goto s47
 	}
 	xf = l0_p0 / t5f
 	if xf != xf && l0_p0 != l0_p0 && t5f != t5f {
 		aotCountKind(462, 12) // two NaN operands
-		goto s48
+		goto s47
 	}
 	t5f = xf
 	xf = t4f - t5f
 	if xf != xf && t4f != t4f && t5f != t5f {
 		aotCountKind(462, 12) // two NaN operands
-		goto s49
+		goto s48
 	}
 	t4f = xf
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetFloat(f, 2, l2_v0)
 		aotrt.SetFloat(f, 3, l3_v1)
 	}
-	aotrt.Pop(ts, f, 50)
+	aotrt.Pop(ts, f, 49)
 	return aotrt.Float(t4f)
 p0:
 	aotCountPending(462, 0)
@@ -69222,78 +68279,97 @@ p5:
 	goto q5
 w5:
 	return aotCountAfter(462, ts, f, 5, 6)
-c14:
+c13:
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetFloat(f, 4, xf)
-	return aotCountAfter(462, ts, f, 14, 15)
-p23:
-	aotCountPending(462, 23)
+	return aotCountAfter(462, ts, f, 13, 14)
+p22:
+	aotCountPending(462, 22)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 11, t11f)
-	switch aotrt.DoPending(ts, f, 23, 4) {
+	switch aotrt.DoPending(ts, f, 22, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(462, ts, f, 23)
+		return aotCountUnwind(462, ts, f, 22)
 	case aotrt.PendingLocals:
 		aotCountKind(462, 23) // frame locals changed by pending work
-		goto w23
+		goto w22
 	case aotrt.PendingBreaker:
 		aotCountKind(462, 24) // eval breaker after pending work
-		goto w23
+		goto w22
 	}
-	goto q23
-w23:
-	return aotCountAfter(462, ts, f, 23, 24)
-p26:
-	aotCountPending(462, 26)
+	goto q22
+w22:
+	return aotCountAfter(462, ts, f, 22, 23)
+p25:
+	aotCountPending(462, 25)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	switch aotrt.DoPending(ts, f, 26, 4) {
+	switch aotrt.DoPending(ts, f, 25, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(462, ts, f, 26)
+		return aotCountUnwind(462, ts, f, 25)
 	case aotrt.PendingLocals:
 		aotCountKind(462, 23) // frame locals changed by pending work
-		goto w26
+		goto w25
 	case aotrt.PendingBreaker:
 		aotCountKind(462, 24) // eval breaker after pending work
-		goto w26
+		goto w25
 	}
-	goto q26
-w26:
-	return aotCountAfter(462, ts, f, 26, 27)
-p35:
-	aotCountPending(462, 35)
+	goto q25
+w25:
+	return aotCountAfter(462, ts, f, 25, 26)
+p34:
+	aotCountPending(462, 34)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetValue(f, 6, t6v)
 	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 9, t9i)
+	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
 	aotrt.SetInt(f, 13, t13i)
-	switch aotrt.DoPending(ts, f, 35, 4) {
+	switch aotrt.DoPending(ts, f, 34, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(462, ts, f, 35)
+		return aotCountUnwind(462, ts, f, 34)
 	case aotrt.PendingLocals:
 		aotCountKind(462, 23) // frame locals changed by pending work
-		goto w35
+		goto w34
 	case aotrt.PendingBreaker:
 		aotCountKind(462, 24) // eval breaker after pending work
-		goto w35
+		goto w34
 	}
-	goto q35
-w35:
-	return aotCountAfter(462, ts, f, 35, 36)
-p39:
-	aotCountPending(462, 39)
+	goto q34
+w34:
+	return aotCountAfter(462, ts, f, 34, 35)
+p38:
+	aotCountPending(462, 38)
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetFloat(f, 11, t11f)
+	aotrt.SetFloat(f, 12, t12f)
+	switch aotrt.DoPending(ts, f, 38, 4) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(462, ts, f, 38)
+	case aotrt.PendingLocals:
+		aotCountKind(462, 23) // frame locals changed by pending work
+		goto w38
+	case aotrt.PendingBreaker:
+		aotCountKind(462, 24) // eval breaker after pending work
+		goto w38
+	}
+	goto q38
+w38:
+	return aotCountAfter(462, ts, f, 38, 39)
+p39:
+	aotCountPending(462, 39)
+	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
 	switch aotrt.DoPending(ts, f, 39, 4) {
@@ -69309,25 +68385,6 @@ p39:
 	goto q39
 w39:
 	return aotCountAfter(462, ts, f, 39, 40)
-p40:
-	aotCountPending(462, 40)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 11, t11f)
-	aotrt.SetFloat(f, 12, t12f)
-	switch aotrt.DoPending(ts, f, 40, 4) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(462, ts, f, 40)
-	case aotrt.PendingLocals:
-		aotCountKind(462, 23) // frame locals changed by pending work
-		goto w40
-	case aotrt.PendingBreaker:
-		aotCountKind(462, 24) // eval breaker after pending work
-		goto w40
-	}
-	goto q40
-w40:
-	return aotCountAfter(462, ts, f, 40, 41)
 s1:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -69375,35 +68432,25 @@ s13:
 	aotrt.SetFloat(f, 7, t7f)
 	return aotCountStop(462, ts, f, 13)
 s14:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(462, ts, f, 14)
-s15:
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 7, t7f)
-	return aotCountStop(462, ts, f, 15)
+	return aotCountStop(462, ts, f, 14)
+s17:
+	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetFloat(f, 11, t11f)
+	return aotCountStop(462, ts, f, 17)
 s18:
 	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetFloat(f, 11, t11f)
 	return aotCountStop(462, ts, f, 18)
 s19:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetFloat(f, 11, t11f)
-	return aotCountStop(462, ts, f, 19)
-s20:
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 11, t11f)
-	return aotCountStop(462, ts, f, 20)
-s23:
+	return aotCountStop(462, ts, f, 19)
+s22:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
@@ -69411,35 +68458,35 @@ s23:
 	aotrt.SetNull(f, 7)
 	aotrt.SetBool(f, 8, t8b)
 	aotrt.SetFloat(f, 11, t11f)
-	return aotCountStop(462, ts, f, 23)
-s25:
+	return aotCountStop(462, ts, f, 22)
+s24:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetFloat(f, 11, t11f)
-	return aotCountStop(462, ts, f, 25)
-s26:
+	return aotCountStop(462, ts, f, 24)
+s25:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 11, t11f)
-	return aotCountStop(462, ts, f, 26)
-s27:
+	return aotCountStop(462, ts, f, 25)
+s26:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(462, ts, f, 27)
-s29:
+	return aotCountStop(462, ts, f, 26)
+s28:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(462, ts, f, 29)
-s32:
+	return aotCountStop(462, ts, f, 28)
+s31:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
@@ -69448,8 +68495,8 @@ s32:
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
 	aotrt.SetInt(f, 13, t13i)
-	return aotCountStop(462, ts, f, 32)
-s35:
+	return aotCountStop(462, ts, f, 31)
+s34:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
@@ -69461,8 +68508,8 @@ s35:
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
 	aotrt.SetInt(f, 13, t13i)
-	return aotCountStop(462, ts, f, 35)
-s37:
+	return aotCountStop(462, ts, f, 34)
+s36:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
@@ -69470,6 +68517,17 @@ s37:
 	aotrt.SetNull(f, 7)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
+	aotrt.SetFloat(f, 11, t11f)
+	aotrt.SetFloat(f, 12, t12f)
+	aotrt.SetInt(f, 13, t13i)
+	return aotCountStop(462, ts, f, 36)
+s37:
+	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetValue(f, 4, t4v)
+	aotrt.SetNull(f, 5)
+	aotrt.SetValue(f, 6, t6v)
+	aotrt.SetNull(f, 7)
+	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
 	aotrt.SetInt(f, 13, t13i)
@@ -69483,30 +68541,25 @@ s38:
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	aotrt.SetInt(f, 13, t13i)
 	return aotCountStop(462, ts, f, 38)
 s39:
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetFloat(f, 11, t11f)
-	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(462, ts, f, 39)
-s40:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
-	return aotCountStop(462, ts, f, 40)
-s42:
+	return aotCountStop(462, ts, f, 39)
+s41:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 11, t11f)
+	aotrt.SetFloat(f, 12, t12f)
+	return aotCountStop(462, ts, f, 41)
+s42:
+	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 11, t11f)
 	aotrt.SetFloat(f, 12, t12f)
 	return aotCountStop(462, ts, f, 42)
@@ -69514,25 +68567,19 @@ s43:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 11, t11f)
-	aotrt.SetFloat(f, 12, t12f)
 	return aotCountStop(462, ts, f, 43)
-s44:
+s47:
 	aotrt.SetFloat(f, 2, l2_v0)
+	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 11, t11f)
-	return aotCountStop(462, ts, f, 44)
+	aotrt.SetFloat(f, 5, t5f)
+	return aotCountStop(462, ts, f, 47)
 s48:
 	aotrt.SetFloat(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
 	return aotCountStop(462, ts, f, 48)
-s49:
-	aotrt.SetFloat(f, 2, l2_v0)
-	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetFloat(f, 5, t5f)
-	return aotCountStop(462, ts, f, 49)
 }
 
 // rand.rf039 (gen/rand.py, line 321): (p0: bool) -> bool
@@ -69540,7 +68587,7 @@ s49:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=3 B=0 C=0
 //	  2 LoadNull A=4 B=0 C=0
-//	  3 LoadConst A=5 B=0 C=0
+//	  3 LoadConst A=5 B=2 C=0
 //	  4 LoadConst A=6 B=1 C=0
 //	  5 Call A=3 B=3 C=2
 //	  6 Move A=1 B=3 C=0
@@ -69552,28 +68599,18 @@ s49:
 //	 12 Move A=7 B=1 C=0
 //	 13 Call A=5 B=5 C=1
 //	 14 Call A=3 B=3 C=1
-//	 15 JumpIfFalse A=3 B=26 C=0
-//	 16 Move A=3 B=1 C=0
-//	 17 LoadConst A=4 B=2 C=0
-//	 18 LoadConst A=5 B=3 C=0
-//	 19 LoadConst A=6 B=4 C=0
-//	 20 Power A=6 B=5 C=6
-//	 21 LoadConst A=5 B=5 C=0
-//	 22 Subtract A=5 B=6 C=5
-//	 23 Subtract A=4 B=4 C=5
-//	 24 InplaceAdd A=3 B=3 C=4
-//	 25 Move A=1 B=3 C=0
-//	 26 LoadGlobal A=3 B=1 C=0
-//	 27 LoadNull A=4 B=0 C=0
-//	 28 LoadGlobal A=5 B=3 C=0
-//	 29 LoadNull A=6 B=0 C=0
-//	 30 LoadConst A=8 B=3 C=0
-//	 31 LoadConst A=7 B=6 C=0
-//	 32 Power A=7 B=8 C=7
-//	 33 Negative A=7 B=7 C=0
-//	 34 Call A=5 B=5 C=1
-//	 35 Call A=3 B=3 C=1
-//	 36 Return A=3 B=0 C=0
+//	 15 JumpIfFalse A=3 B=19 C=0
+//	 16 LoadConst A=3 B=3 C=0
+//	 17 InplaceAdd A=3 B=1 C=3
+//	 18 Move A=1 B=3 C=0
+//	 19 LoadGlobal A=3 B=1 C=0
+//	 20 LoadNull A=4 B=0 C=0
+//	 21 LoadGlobal A=5 B=3 C=0
+//	 22 LoadNull A=6 B=0 C=0
+//	 23 LoadConst A=7 B=4 C=0
+//	 24 Call A=5 B=5 C=1
+//	 25 Call A=3 B=3 C=1
+//	 26 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf039(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -69589,21 +68626,17 @@ func aotBody_rand_Srf039(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool) aotrt
 		t3b    bool
 		t3f    float64
 		t3v    aotrt.Value
-		t4f    float64
 		t5f    float64
 		t5i    int64
 		t5v    aotrt.Value
 		t6f    float64
-		t6i    int64
 		t7f    float64
 		t7i    int64
-		t8i    int64
 		callee *aotrt.Function
 		ok     bool
 		r      aotrt.Value
 		v      aotrt.Value
 		xf     float64
-		xi     int64
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
@@ -69688,92 +68721,53 @@ q13:
 	}
 q14:
 	if !(t3b) {
-		goto L26
+		goto L19
 	}
-	t3f = l1_v0
-	t4f = 1e-05
-	t5i = 2
-	t6i = 62
-	if t6i < 0 {
-		aotCountKind(463, 5) // negative int exponent
-		goto s20
-	}
-	xi, ok = aotrt.PowInt(t5i, t6i)
-	if !ok {
-		aotCountKind(463, 2) // int64 overflow
-		goto s20
-	}
-	t6i = xi
-	t5i = -2
-	xi, ok = aotrt.SubInt(t6i, t5i)
-	if !ok {
-		aotCountKind(463, 2) // int64 overflow
-		goto s22
-	}
-	t5i = xi
-	xf = t4f - float64(t5i)
-	t4f = xf
-	xf = t3f + t4f
-	if xf != xf && t3f != t3f && t4f != t4f {
+	t3f = -4.611686018427388e+18
+	xf = l1_v0 + t3f
+	if xf != xf && l1_v0 != l1_v0 && t3f != t3f {
 		aotCountKind(463, 12) // two NaN operands
-		goto s24
+		goto s17
 	}
 	t3f = xf
 	l1_v0 = t3f
-L26:
-	v, ok = aotrt.LoadGlobal(ts, f, 26, 1)
+L19:
+	v, ok = aotrt.LoadGlobal(ts, f, 19, 1)
 	if !ok {
 		aotCountKind(463, 13) // global changed
-		goto s26
+		goto s19
 	}
 	t3v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 28, 3)
+	v, ok = aotrt.LoadGlobal(ts, f, 21, 3)
 	if !ok {
 		aotCountKind(463, 13) // global changed
-		goto s28
+		goto s21
 	}
 	t5v = v
-	t8i = 2
-	t7i = 63
-	if t7i < 0 {
-		aotCountKind(463, 5) // negative int exponent
-		goto s32
-	}
-	xi, ok = aotrt.PowInt(t8i, t7i)
-	if !ok {
-		aotCountKind(463, 2) // int64 overflow
-		goto s32
-	}
-	t7i = xi
-	xi, ok = aotrt.NegInt(t7i)
-	if !ok {
-		aotCountKind(463, 2) // int64 overflow
-		goto s33
-	}
-	t7i = xi
+	t7i = -9223372036854775808
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinInt) {
 		aotCountKind(463, 13) // global changed
-		goto s34
+		goto s24
 	}
 	t5i = t7i
 	if aotrt.Pending(ts) {
-		goto p34
+		goto p24
 	}
-q34:
+q24:
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinBool) {
 		aotCountKind(463, 13) // global changed
-		goto s35
+		goto s25
 	}
 	t3b = t5i != 0
 	if aotrt.Pending(ts) {
-		goto p35
+		goto p25
 	}
-q35:
+q25:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetFloat(f, 1, l1_v0)
 		aotrt.SetBool(f, 2, l2_v1)
 	}
-	aotrt.Pop(ts, f, 36)
+	aotrt.Pop(ts, f, 26)
 	return aotrt.Bool(t3b)
 p0:
 	aotCountPending(463, 0)
@@ -69832,44 +68826,44 @@ p14:
 	goto q14
 w14:
 	return aotCountAfter(463, ts, f, 14, 15)
-p34:
-	aotCountPending(463, 34)
+p24:
+	aotCountPending(463, 24)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, l2_v1)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
-	switch aotrt.DoPending(ts, f, 34, 3) {
+	switch aotrt.DoPending(ts, f, 24, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(463, ts, f, 34)
+		return aotCountUnwind(463, ts, f, 24)
 	case aotrt.PendingLocals:
 		aotCountKind(463, 23) // frame locals changed by pending work
-		goto w34
+		goto w24
 	case aotrt.PendingBreaker:
 		aotCountKind(463, 24) // eval breaker after pending work
-		goto w34
+		goto w24
 	}
-	goto q34
-w34:
-	return aotCountAfter(463, ts, f, 34, 35)
-p35:
-	aotCountPending(463, 35)
+	goto q24
+w24:
+	return aotCountAfter(463, ts, f, 24, 25)
+p25:
+	aotCountPending(463, 25)
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, l2_v1)
 	aotrt.SetBool(f, 3, t3b)
-	switch aotrt.DoPending(ts, f, 35, 3) {
+	switch aotrt.DoPending(ts, f, 25, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(463, ts, f, 35)
+		return aotCountUnwind(463, ts, f, 25)
 	case aotrt.PendingLocals:
 		aotCountKind(463, 23) // frame locals changed by pending work
-		goto w35
+		goto w25
 	case aotrt.PendingBreaker:
 		aotCountKind(463, 24) // eval breaker after pending work
-		goto w35
+		goto w25
 	}
-	goto q35
-w35:
-	return aotCountAfter(463, ts, f, 35, 36)
+	goto q25
+w25:
+	return aotCountAfter(463, ts, f, 25, 26)
 s1:
 	aotrt.SetBool(f, 0, l0_p0)
 	return aotCountStop(463, ts, f, 1)
@@ -69906,73 +68900,37 @@ s14:
 	aotrt.SetNull(f, 4)
 	aotrt.SetFloat(f, 5, t5f)
 	return aotCountStop(463, ts, f, 14)
-s20:
+s17:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, l2_v1)
 	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(463, ts, f, 20)
-s22:
+	return aotCountStop(463, ts, f, 17)
+s19:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, l2_v1)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(463, ts, f, 22)
+	return aotCountStop(463, ts, f, 19)
+s21:
+	aotrt.SetFloat(f, 1, l1_v0)
+	aotrt.SetBool(f, 2, l2_v1)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	return aotCountStop(463, ts, f, 21)
 s24:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, l2_v1)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetInt(f, 7, t7i)
 	return aotCountStop(463, ts, f, 24)
-s26:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetBool(f, 2, l2_v1)
-	return aotCountStop(463, ts, f, 26)
-s28:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetBool(f, 2, l2_v1)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	return aotCountStop(463, ts, f, 28)
-s32:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetBool(f, 2, l2_v1)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(463, ts, f, 32)
-s33:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetBool(f, 2, l2_v1)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(463, ts, f, 33)
-s34:
-	aotrt.SetFloat(f, 1, l1_v0)
-	aotrt.SetBool(f, 2, l2_v1)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(463, ts, f, 34)
-s35:
+s25:
 	aotrt.SetFloat(f, 1, l1_v0)
 	aotrt.SetBool(f, 2, l2_v1)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
-	return aotCountStop(463, ts, f, 35)
+	return aotCountStop(463, ts, f, 25)
 }
 
 // rand.rf040 (gen/rand.py, line 329): (p0: int, p1: float, p2: bool) -> bool
@@ -70535,17 +69493,14 @@ s27:
 //	  7 LoadNull A=5 B=0 C=0
 //	  8 LoadCommonConstant A=6 B=9 C=0
 //	  9 Lt A=6 B=6 C=0
-//	 10 Move A=7 B=0 C=0
-//	 11 LoadConst A=9 B=1 C=0
-//	 12 LoadConst A=8 B=2 C=0
-//	 13 Power A=8 B=9 C=8
-//	 14 Lt A=7 B=7 C=8
-//	 15 Call A=4 B=4 C=2
-//	 16 JumpIfFalse A=4 B=18 C=0
-//	 17 Move A=3 B=3 C=0
-//	 18 LoadConst A=4 B=3 C=0
-//	 19 Ne A=4 B=0 C=4
-//	 20 Return A=4 B=0 C=0
+//	 10 LoadConst A=7 B=1 C=0
+//	 11 Lt A=7 B=0 C=7
+//	 12 Call A=4 B=4 C=2
+//	 13 JumpIfFalse A=4 B=15 C=0
+//	 14 Move A=3 B=3 C=0
+//	 15 LoadInt A=4 B=0 C=0
+//	 16 Ne A=4 B=0 C=4
+//	 17 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf041(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -70567,13 +69522,10 @@ func aotBody_rand_Srf041(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64, l1_p
 		t6f   float64
 		t7b   bool
 		t7i   int64
-		t8i   int64
-		t9i   int64
 		ok    bool
 		v     aotrt.Value
 		xb    bool
 		xf    float64
-		xi    int64
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
@@ -70636,41 +69588,29 @@ q4:
 		goto s9
 	}
 	t6b = aotrt.BoolInt(t6b) < l0_p0
-	t7i = l0_p0
-	t9i = 2
-	t8i = 62
-	if t8i < 0 {
-		aotCountKind(465, 5) // negative int exponent
-		goto s13
-	}
-	xi, ok = aotrt.PowInt(t9i, t8i)
-	if !ok {
-		aotCountKind(465, 2) // int64 overflow
-		goto s13
-	}
-	t8i = xi
-	t7b = t7i < t8i
+	t7i = 4611686018427387904
+	t7b = l0_p0 < t7i
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinMin) {
 		aotCountKind(465, 13) // global changed
-		goto s15
+		goto s12
 	}
-	if !aotrt.HitFastKw(f, 15) {
+	if !aotrt.HitFastKw(f, 12) {
 		if !aotrt.FillRoom(ts, 2) {
 			aotCountKind(465, 17) // C recursion near the limit
-			goto s15
+			goto s12
 		}
 		aotrt.SetValue(f, 4, t4v)
 		aotrt.SetNull(f, 5)
 		aotrt.SetBool(f, 6, t6b)
 		aotrt.SetBool(f, 7, t7b)
-		if !aotrt.FillFastKw(ts, f, 15) {
+		if !aotrt.FillFastKw(ts, f, 12) {
 			aotCountKind(465, 18) // call cache not the hit
-			goto s15
+			goto s12
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(465, 17) // C recursion near the limit
-		goto s15
+		goto s12
 	}
 	xb = t6b
 	if aotrt.BoolInt(t7b) < aotrt.BoolInt(t6b) {
@@ -70678,13 +69618,13 @@ q4:
 	}
 	t4b = xb
 	if aotrt.Pending(ts) {
-		goto p15
+		goto p12
 	}
-q15:
+q12:
 	if !(t4b) {
-		goto L18
+		goto L15
 	}
-L18:
+L15:
 	t4i = 0
 	t4b = l0_p0 != t4i
 	if aotrt.HasFrameObject(f) {
@@ -70693,7 +69633,7 @@ L18:
 		aotrt.SetInt(f, 2, l2_p2)
 		aotrt.SetFloat(f, 3, l3_v0)
 	}
-	aotrt.Pop(ts, f, 20)
+	aotrt.Pop(ts, f, 17)
 	return aotrt.Bool(t4b)
 p0:
 	aotCountPending(465, 0)
@@ -70732,26 +69672,26 @@ p4:
 	goto q4
 w4:
 	return aotCountAfter(465, ts, f, 4, 5)
-p15:
-	aotCountPending(465, 15)
+p12:
+	aotCountPending(465, 12)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetBool(f, 4, t4b)
-	switch aotrt.DoPending(ts, f, 15, 4) {
+	switch aotrt.DoPending(ts, f, 12, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(465, ts, f, 15)
+		return aotCountUnwind(465, ts, f, 12)
 	case aotrt.PendingLocals:
 		aotCountKind(465, 23) // frame locals changed by pending work
-		goto w15
+		goto w12
 	case aotrt.PendingBreaker:
 		aotCountKind(465, 24) // eval breaker after pending work
-		goto w15
+		goto w12
 	}
-	goto q15
-w15:
-	return aotCountAfter(465, ts, f, 15, 16)
+	goto q12
+w12:
+	return aotCountAfter(465, ts, f, 12, 13)
 s1:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -70786,19 +69726,7 @@ s9:
 	aotrt.SetNull(f, 5)
 	aotrt.SetBool(f, 6, t6b)
 	return aotCountStop(465, ts, f, 9)
-s13:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetFloat(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_p2)
-	aotrt.SetFloat(f, 3, l3_v0)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetBool(f, 6, t6b)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(465, ts, f, 13)
-s15:
+s12:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_p2)
@@ -70807,26 +69735,26 @@ s15:
 	aotrt.SetNull(f, 5)
 	aotrt.SetBool(f, 6, t6b)
 	aotrt.SetBool(f, 7, t7b)
-	return aotCountStop(465, ts, f, 15)
+	return aotCountStop(465, ts, f, 12)
 }
 
 // rand.rf042 (gen/rand.py, line 343): (p0: int, p1: int, p2: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=2 C=0
 //	  2 FloorDivide A=5 B=2 C=5
 //	  3 Move A=3 B=5 C=0
 //	  4 Add A=5 B=5 C=5
 //	  5 Move A=4 B=5 C=0
-//	  6 Move A=10 B=1 C=0
+//	  6 Move A=11 B=1 C=0
 //	  7 LoadGlobal A=5 B=0 C=0
-//	  8 LoadMethod A=5 B=5 C=1
-//	  9 LoadGlobal A=7 B=2 C=0
-//	 10 LoadNull A=8 B=0 C=0
-//	 11 LoadConst A=9 B=1 C=0
-//	 12 Call A=7 B=7 C=1
-//	 13 Call A=5 B=5 C=1
-//	 14 InplaceAdd A=5 B=10 C=5
+//	  8 LoadMethod A=8 B=5 C=1
+//	  9 LoadGlobal A=5 B=2 C=0
+//	 10 LoadNull A=6 B=0 C=0
+//	 11 LoadConst A=7 B=1 C=0
+//	 12 Call A=10 B=5 C=1
+//	 13 Call A=5 B=8 C=1
+//	 14 InplaceAdd A=5 B=11 C=5
 //	 15 Move A=1 B=5 C=0
 //	 16 Move A=1 B=0 C=0
 //	 17 LoadGlobal A=5 B=2 C=0
@@ -70854,10 +69782,9 @@ func aotBody_rand_Srf042(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64, l1_p
 		t5v   aotrt.Value
 		t6i   int64
 		t7f   float64
-		t7i   int64
-		t7v   aotrt.Value
-		t9f   float64
+		t8v   aotrt.Value
 		t10i  int64
+		t11i  int64
 		ok    bool
 		v     aotrt.Value
 		xi    int64
@@ -70885,7 +69812,7 @@ q0:
 	}
 	t5i = xi
 	l4_v1 = t5i
-	t10i = l1_p1
+	t11i = l1_p1
 	v, ok = aotrt.LoadGlobal(ts, f, 7, 0)
 	if !ok {
 		aotCountKind(466, 13) // global changed
@@ -70897,29 +69824,29 @@ q0:
 		aotCountKind(466, 14) // math attribute changed
 		goto s8
 	}
-	t5v = v
+	t8v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 9, 2)
 	if !ok {
 		aotCountKind(466, 13) // global changed
 		goto s9
 	}
-	t7v = v
-	t9f = -1e+308
-	if !aotrt.IsBuiltin(t7v, aotrt.BuiltinInt) {
+	t5v = v
+	t7f = -1e+308
+	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinInt) {
 		aotCountKind(466, 13) // global changed
 		goto s12
 	}
-	xi, ok = aotrt.FloatToInt(t9f)
+	xi, ok = aotrt.FloatToInt(t7f)
 	if !ok {
 		aotCountKind(466, 7) // float to int out of int64
 		goto s12
 	}
-	t7i = xi
+	t10i = xi
 	if aotrt.Pending(ts) {
 		goto p12
 	}
 q12:
-	if !aotrt.IsMath(t5v, aotrt.MathFloor) {
+	if !aotrt.IsMath(t8v, aotrt.MathFloor) {
 		aotCountKind(466, 14) // math attribute changed
 		goto s13
 	}
@@ -70928,9 +69855,9 @@ q12:
 			aotCountKind(466, 17) // C recursion near the limit
 			goto s13
 		}
-		aotrt.SetValue(f, 5, t5v)
-		aotrt.SetNull(f, 6)
-		aotrt.SetInt(f, 7, t7i)
+		aotrt.SetValue(f, 8, t8v)
+		aotrt.SetNull(f, 9)
+		aotrt.SetInt(f, 10, t10i)
 		if !aotrt.MathFill(ts, f, 13, aotrt.MathFloor) {
 			aotCountKind(466, 18) // call cache not the hit
 			goto s13
@@ -70940,12 +69867,12 @@ q12:
 		aotCountKind(466, 17) // C recursion near the limit
 		goto s13
 	}
-	t5i = t7i
+	t5i = t10i
 	if aotrt.Pending(ts) {
 		goto p13
 	}
 q13:
-	xi, ok = aotrt.AddInt(t10i, t5i)
+	xi, ok = aotrt.AddInt(t11i, t5i)
 	if !ok {
 		aotCountKind(466, 2) // int64 overflow
 		goto s14
@@ -71020,10 +69947,10 @@ p12:
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
 	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetInt(f, 11, t11i)
 	switch aotrt.DoPending(ts, f, 12, 5) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(466, ts, f, 12)
@@ -71045,7 +69972,7 @@ p13:
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetInt(f, 11, t11i)
 	switch aotrt.DoPending(ts, f, 13, 5) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(466, ts, f, 13)
@@ -71099,7 +70026,7 @@ s7:
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
-	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetInt(f, 11, t11i)
 	return aotCountStop(466, ts, f, 7)
 s8:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -71108,7 +70035,7 @@ s8:
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetInt(f, 11, t11i)
 	return aotCountStop(466, ts, f, 8)
 s9:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -71116,9 +70043,9 @@ s9:
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetInt(f, 11, t11i)
 	return aotCountStop(466, ts, f, 9)
 s12:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -71128,10 +70055,10 @@ s12:
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetFloat(f, 9, t9f)
-	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetInt(f, 11, t11i)
 	return aotCountStop(466, ts, f, 12)
 s13:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -71139,10 +70066,10 @@ s13:
 	aotrt.SetInt(f, 2, l2_p2)
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
 	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetInt(f, 11, t11i)
 	return aotCountStop(466, ts, f, 13)
 s14:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -71151,7 +70078,7 @@ s14:
 	aotrt.SetInt(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
 	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 10, t10i)
+	aotrt.SetInt(f, 11, t11i)
 	return aotCountStop(466, ts, f, 14)
 s17:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -71192,7 +70119,7 @@ s22:
 // rand.rf043 (gen/rand.py, line 351): (p0: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=2 C=0
 //	  2 FloorDivide A=2 B=0 C=2
 //	  3 Move A=1 B=2 C=0
 //	  4 Nop A=0 B=0 C=0
@@ -71399,7 +70326,7 @@ s16:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadGlobal A=4 B=0 C=0
 //	  2 LoadMethod A=4 B=4 C=1
-//	  3 LoadConst A=6 B=0 C=0
+//	  3 LoadInt A=6 B=13 C=0
 //	  4 Call A=4 B=4 C=1
 //	  5 Move A=3 B=4 C=0
 //	  6 Move A=7 B=0 C=0
@@ -71814,15 +70741,15 @@ s28:
 // rand.rf045 (gen/rand.py, line 366): (p0: int) -> bool
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=2 C=0
 //	  2 FloorDivide A=2 B=0 C=2
-//	  3 LoadConst A=3 B=1 C=0
+//	  3 LoadInt A=3 B=1 C=0
 //	  4 Remainder A=3 B=3 C=0
 //	  5 Add A=2 B=2 C=3
 //	  6 Move A=1 B=2 C=0
 //	  7 Nop A=0 B=0 C=0
 //	  8 Nop A=0 B=0 C=0
-//	  9 LoadConst A=2 B=1 C=0
+//	  9 LoadInt A=2 B=1 C=0
 //	 10 Lt A=2 B=0 C=2
 //	 11 Return A=2 B=0 C=0
 
@@ -71922,7 +70849,7 @@ s5:
 //	  6 Move A=2 B=3 C=0
 //	  7 LoadGlobal A=3 B=1 C=0
 //	  8 LoadNull A=4 B=0 C=0
-//	  9 LoadConst A=10 B=0 C=0
+//	  9 LoadInt A=10 B=1 C=0
 //	 10 LoadGlobal A=5 B=0 C=0
 //	 11 LoadNull A=6 B=0 C=0
 //	 12 LoadGlobal A=7 B=2 C=0
@@ -71935,11 +70862,11 @@ s5:
 //	 19 TrueDivide A=5 B=10 C=5
 //	 20 Call A=3 B=3 C=1
 //	 21 Move A=1 B=3 C=0
-//	 22 LoadConst A=4 B=2 C=0
+//	 22 LoadInt A=4 B=20 C=0
 //	 23 InplaceAdd A=3 B=3 C=4
 //	 24 Move A=1 B=3 C=0
 //	 25 Move A=3 B=0 C=0
-//	 26 LoadConst A=4 B=3 C=0
+//	 26 LoadConst A=4 B=2 C=0
 //	 27 TrueDivide A=4 B=0 C=4
 //	 28 Subtract A=3 B=3 C=4
 //	 29 Return A=3 B=0 C=0
@@ -72350,17 +71277,17 @@ s28:
 //	 19 Move A=1 B=2 C=0
 //	 20 LoadGlobal A=2 B=4 C=0
 //	 21 LoadNull A=3 B=0 C=0
-//	 22 LoadConst A=4 B=1 C=0
+//	 22 LoadInt A=4 B=2 C=0
 //	 23 Call A=2 B=2 C=1
 //	 24 Move A=1 B=2 C=0
 //	 25 LoadGlobal A=11 B=2 C=0
 //	 26 LoadNull A=12 B=0 C=0
 //	 27 LoadGlobal A=2 B=5 C=0
 //	 28 LoadNull A=3 B=0 C=0
-//	 29 LoadConst A=4 B=2 C=0
+//	 29 LoadConst A=4 B=1 C=0
 //	 30 LoadGlobal A=5 B=6 C=0
 //	 31 LoadNull A=6 B=0 C=0
-//	 32 LoadConst A=7 B=3 C=0
+//	 32 LoadConst A=7 B=2 C=0
 //	 33 LoadGlobal A=8 B=4 C=0
 //	 34 LoadNull A=9 B=0 C=0
 //	 35 Move A=10 B=0 C=0
@@ -72938,57 +71865,53 @@ s39:
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadCommonConstant A=4 B=10 C=0
 //	  2 Move A=1 B=4 C=0
-//	  3 LoadConst A=10 B=1 C=0
+//	  3 LoadInt A=10 B=0 C=0
 //	  4 LoadGlobal A=7 B=0 C=0
 //	  5 LoadNull A=8 B=0 C=0
 //	  6 LoadGlobal A=4 B=1 C=0
 //	  7 LoadNull A=5 B=0 C=0
 //	  8 Move A=6 B=1 C=0
 //	  9 Call A=9 B=4 C=1
-//	 10 Call A=5 B=7 C=1
-//	 11 LoadConst A=4 B=2 C=0
-//	 12 Add A=4 B=5 C=4
+//	 10 Call A=4 B=7 C=1
+//	 11 LoadConst A=5 B=1 C=0
+//	 12 Add A=4 B=4 C=5
 //	 13 TrueDivide A=4 B=10 C=4
 //	 14 Move A=2 B=4 C=0
 //	 15 LoadGlobal A=4 B=2 C=0
 //	 16 LoadNull A=5 B=0 C=0
-//	 17 LoadConst A=9 B=3 C=0
+//	 17 LoadInt A=9 B=1 C=0
 //	 18 LoadGlobal A=6 B=0 C=0
 //	 19 LoadNull A=7 B=0 C=0
-//	 20 LoadConst A=10 B=4 C=0
-//	 21 LoadConst A=8 B=5 C=0
-//	 22 Power A=8 B=10 C=8
-//	 23 LoadConst A=10 B=3 C=0
-//	 24 Subtract A=8 B=8 C=10
-//	 25 Call A=7 B=6 C=1
-//	 26 LoadConst A=6 B=6 C=0
-//	 27 Remainder A=6 B=7 C=6
-//	 28 Add A=6 B=9 C=6
-//	 29 Call A=7 B=4 C=1
-//	 30 GetIter A=7 B=7 C=0
-//	 31 ForIter A=4 B=7 C=40
-//	 32 Move A=3 B=4 C=0
-//	 33 JumpIfFalse A=1 B=39 C=0
-//	 34 LoadGlobal A=4 B=1 C=0
-//	 35 LoadNull A=5 B=0 C=0
-//	 36 Move A=6 B=1 C=0
-//	 37 Call A=4 B=4 C=1
-//	 38 Move A=2 B=4 C=0
-//	 39 JumpBackward A=31 B=0 C=0
-//	 40 Move A=7 B=2 C=0
-//	 41 LoadConst A=8 B=7 C=0
-//	 42 LoadGlobal A=4 B=3 C=0
-//	 43 LoadNull A=5 B=0 C=0
-//	 44 LoadConst A=6 B=3 C=0
-//	 45 Call A=4 B=4 C=1
-//	 46 Subtract A=4 B=8 C=4
-//	 47 InplaceAdd A=4 B=7 C=4
-//	 48 Move A=2 B=4 C=0
-//	 49 Move A=4 B=0 C=0
-//	 50 LoadConst A=5 B=8 C=0
-//	 51 TrueDivide A=5 B=0 C=5
-//	 52 Subtract A=4 B=4 C=5
-//	 53 Return A=4 B=0 C=0
+//	 20 LoadConst A=8 B=3 C=0
+//	 21 Call A=7 B=6 C=1
+//	 22 LoadInt A=6 B=3 C=0
+//	 23 Remainder A=6 B=7 C=6
+//	 24 Add A=6 B=9 C=6
+//	 25 Call A=7 B=4 C=1
+//	 26 GetIter A=7 B=7 C=0
+//	 27 ForIter A=4 B=7 C=36
+//	 28 Move A=3 B=4 C=0
+//	 29 JumpIfFalse A=1 B=35 C=0
+//	 30 LoadGlobal A=4 B=1 C=0
+//	 31 LoadNull A=5 B=0 C=0
+//	 32 Move A=6 B=1 C=0
+//	 33 Call A=4 B=4 C=1
+//	 34 Move A=2 B=4 C=0
+//	 35 JumpBackward A=27 B=0 C=0
+//	 36 Move A=7 B=2 C=0
+//	 37 LoadInt A=8 B=7 C=0
+//	 38 LoadGlobal A=4 B=3 C=0
+//	 39 LoadNull A=5 B=0 C=0
+//	 40 LoadInt A=6 B=1 C=0
+//	 41 Call A=4 B=4 C=1
+//	 42 Subtract A=4 B=8 C=4
+//	 43 InplaceAdd A=4 B=7 C=4
+//	 44 Move A=2 B=4 C=0
+//	 45 Move A=4 B=0 C=0
+//	 46 LoadConst A=5 B=2 C=0
+//	 47 TrueDivide A=5 B=0 C=5
+//	 48 Subtract A=4 B=4 C=5
+//	 49 Return A=4 B=0 C=0
 
 func aotEntry_rand_Srf048(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -73079,14 +72002,14 @@ q9:
 		aotCountKind(472, 17) // C recursion near the limit
 		goto s10
 	}
-	t5f = math.Abs(t9f)
+	t4f = math.Abs(t9f)
 	if aotrt.Pending(ts) {
 		goto p10
 	}
 q10:
-	t4f = 1.0
-	xf = t5f + t4f
-	if xf != xf && t5f != t5f && t4f != t4f {
+	t5f = 1.0
+	xf = t4f + t5f
+	if xf != xf && t4f != t4f && t5f != t5f {
 		aotCountKind(472, 12) // two NaN operands
 		goto s12
 	}
@@ -73111,87 +72034,69 @@ q10:
 		goto s18
 	}
 	t6v = v
-	t10i = 2
-	t8i = 63
-	if t8i < 0 {
-		aotCountKind(472, 5) // negative int exponent
-		goto s22
-	}
-	xi, ok = aotrt.PowInt(t10i, t8i)
-	if !ok {
-		aotCountKind(472, 2) // int64 overflow
-		goto s22
-	}
-	t8i = xi
-	t10i = 1
-	xi, ok = aotrt.SubInt(t8i, t10i)
-	if !ok {
-		aotCountKind(472, 2) // int64 overflow
-		goto s24
-	}
-	t8i = xi
+	t8i = 9223372036854775807
 	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinAbs) {
 		aotCountKind(472, 13) // global changed
-		goto s25
+		goto s21
 	}
-	if !aotrt.CacheO(f, 25) {
+	if !aotrt.CacheO(f, 21) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(472, 17) // C recursion near the limit
-			goto s25
+			goto s21
 		}
 		aotrt.SetValue(f, 6, t6v)
 		aotrt.SetNull(f, 7)
 		aotrt.SetInt(f, 8, t8i)
-		if !aotrt.FillO(ts, f, 25) {
+		if !aotrt.FillO(ts, f, 21) {
 			aotCountKind(472, 18) // call cache not the hit
-			goto s25
+			goto s21
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(472, 17) // C recursion near the limit
-		goto s25
+		goto s21
 	}
 	xi, ok = aotrt.AbsInt(t8i)
 	if !ok {
 		aotCountKind(472, 2) // int64 overflow
-		goto s25
+		goto s21
 	}
 	t7i = xi
 	if aotrt.Pending(ts) {
-		goto p25
+		goto p21
 	}
-q25:
+q21:
 	t6i = 3
 	if t6i == 0 {
 		aotCountKind(472, 3) // zero divisor
-		goto s27
+		goto s23
 	}
 	xi = aotrt.ModInt(t7i, t6i)
 	t6i = xi
 	xi, ok = aotrt.AddInt(t9i, t6i)
 	if !ok {
 		aotCountKind(472, 2) // int64 overflow
-		goto s28
+		goto s24
 	}
 	t6i = xi
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinRange) {
 		aotCountKind(472, 13) // global changed
-		goto s29
+		goto s25
 	}
 	t7lo, t7hi, t7st = 0, t6i, 1
 	if aotrt.Pending(ts) {
-		goto p29
+		goto p25
 	}
-q29:
+q25:
 	xi, ok = aotrt.RangeIterLength(t7lo, t7hi, t7st)
 	if !ok {
 		aotCountKind(472, 10) // range beyond the int64 iterator
-		goto s30
+		goto s26
 	}
 	t7nx, t7sp, t7ln = t7lo, t7st, xi
-L31:
+L27:
 	if t7ln <= 0 {
-		goto L40
+		goto L36
 	}
 	t4i = t7nx
 	t7nx += t7sp
@@ -73199,54 +72104,54 @@ L31:
 	l3_j0 = t4i
 	l3_j0ok = true
 	if !(l1_v0) {
-		goto L39
+		goto L35
 	}
-	v, ok = aotrt.LoadGlobal(ts, f, 34, 1)
+	v, ok = aotrt.LoadGlobal(ts, f, 30, 1)
 	if !ok {
 		aotCountKind(472, 13) // global changed
-		goto s34
+		goto s30
 	}
 	t4v = v
 	t6b = l1_v0
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinFloat) {
 		aotCountKind(472, 13) // global changed
-		goto s37
+		goto s33
 	}
 	t4f = aotrt.BoolFloat(t6b)
 	if aotrt.Pending(ts) {
-		goto p37
+		goto p33
 	}
-q37:
+q33:
 	l2_v1 = t4f
-L39:
+L35:
 	if aotrt.Breaker(ts) {
-		goto p39
+		goto p35
 	}
-r39:
-	goto L31
-L40:
+r35:
+	goto L27
+L36:
 	t7f = l2_v1
 	t8i = 7
-	v, ok = aotrt.LoadGlobal(ts, f, 42, 3)
+	v, ok = aotrt.LoadGlobal(ts, f, 38, 3)
 	if !ok {
 		aotCountKind(472, 13) // global changed
-		goto s42
+		goto s38
 	}
 	t4v = v
 	t6i = 1
 	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinInt) {
 		aotCountKind(472, 13) // global changed
-		goto s45
+		goto s41
 	}
 	t4i = t6i
 	if aotrt.Pending(ts) {
-		goto p45
+		goto p41
 	}
-q45:
+q41:
 	xi, ok = aotrt.SubInt(t8i, t4i)
 	if !ok {
 		aotCountKind(472, 2) // int64 overflow
-		goto s46
+		goto s42
 	}
 	t4i = xi
 	xf = t7f + float64(t4i)
@@ -73256,18 +72161,18 @@ q45:
 	t5f = 4.0
 	if t5f == 0 {
 		aotCountKind(472, 3) // zero divisor
-		goto s51
+		goto s47
 	}
 	xf = l0_p0 / t5f
 	if xf != xf && l0_p0 != l0_p0 && t5f != t5f {
 		aotCountKind(472, 12) // two NaN operands
-		goto s51
+		goto s47
 	}
 	t5f = xf
 	xf = t4f - t5f
 	if xf != xf && t4f != t4f && t5f != t5f {
 		aotCountKind(472, 12) // two NaN operands
-		goto s52
+		goto s48
 	}
 	t4f = xf
 	if aotrt.HasFrameObject(f) {
@@ -73278,7 +72183,7 @@ q45:
 			aotrt.SetInt(f, 3, l3_j0)
 		}
 	}
-	aotrt.Pop(ts, f, 53)
+	aotrt.Pop(ts, f, 49)
 	return aotrt.Float(t4f)
 p0:
 	aotCountPending(472, 0)
@@ -73321,7 +72226,7 @@ p10:
 	aotCountPending(472, 10)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetInt(f, 10, t10i)
 	switch aotrt.DoPending(ts, f, 10, 4) {
 	case aotrt.PendingRaised:
@@ -73336,8 +72241,8 @@ p10:
 	goto q10
 w10:
 	return aotCountAfter(472, ts, f, 10, 11)
-p25:
-	aotCountPending(472, 25)
+p21:
+	aotCountPending(472, 21)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73345,6 +72250,25 @@ p25:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 9, t9i)
+	switch aotrt.DoPending(ts, f, 21, 4) {
+	case aotrt.PendingRaised:
+		return aotCountUnwind(472, ts, f, 21)
+	case aotrt.PendingLocals:
+		aotCountKind(472, 23) // frame locals changed by pending work
+		goto w21
+	case aotrt.PendingBreaker:
+		aotCountKind(472, 24) // eval breaker after pending work
+		goto w21
+	}
+	goto q21
+w21:
+	return aotCountAfter(472, ts, f, 21, 22)
+p25:
+	aotCountPending(472, 25)
+	aotrt.SetFloat(f, 0, l0_p0)
+	aotrt.SetBool(f, 1, l1_v0)
+	aotrt.SetFloat(f, 2, l2_v1)
+	aotrt.SetRange(ts, f, 7, t7lo, t7hi, t7st)
 	switch aotrt.DoPending(ts, f, 25, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(472, ts, f, 25)
@@ -73358,68 +72282,49 @@ p25:
 	goto q25
 w25:
 	return aotCountAfter(472, ts, f, 25, 26)
-p29:
-	aotCountPending(472, 29)
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetRange(ts, f, 7, t7lo, t7hi, t7st)
-	switch aotrt.DoPending(ts, f, 29, 4) {
-	case aotrt.PendingRaised:
-		return aotCountUnwind(472, ts, f, 29)
-	case aotrt.PendingLocals:
-		aotCountKind(472, 23) // frame locals changed by pending work
-		goto w29
-	case aotrt.PendingBreaker:
-		aotCountKind(472, 24) // eval breaker after pending work
-		goto w29
-	}
-	goto q29
-w29:
-	return aotCountAfter(472, ts, f, 29, 30)
-p37:
-	aotCountPending(472, 37)
+p33:
+	aotCountPending(472, 33)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_j0)
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	switch aotrt.DoPending(ts, f, 37, 4) {
+	switch aotrt.DoPending(ts, f, 33, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(472, ts, f, 37)
+		return aotCountUnwind(472, ts, f, 33)
 	case aotrt.PendingLocals:
 		aotCountKind(472, 23) // frame locals changed by pending work
-		goto w37
+		goto w33
 	case aotrt.PendingBreaker:
 		aotCountKind(472, 24) // eval breaker after pending work
-		goto w37
+		goto w33
 	}
-	goto q37
-w37:
-	return aotCountAfter(472, ts, f, 37, 38)
-p39:
-	aotCountPending(472, 39)
+	goto q33
+w33:
+	return aotCountAfter(472, ts, f, 33, 34)
+p35:
+	aotCountPending(472, 35)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_j0)
 	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	switch aotrt.DoPending(ts, f, 39, 4) {
+	switch aotrt.DoPending(ts, f, 35, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(472, ts, f, 39)
+		return aotCountUnwind(472, ts, f, 35)
 	case aotrt.PendingLocals:
 		aotCountKind(472, 23) // frame locals changed by pending work
-		goto w39
+		goto w35
 	case aotrt.PendingBreaker:
 		aotCountKind(472, 24) // eval breaker after pending work
-		goto w39
+		goto w35
 	}
-	goto r39
-w39:
-	return aotCountAfter(472, ts, f, 39, 31)
-p45:
-	aotCountPending(472, 45)
+	goto r35
+w35:
+	return aotCountAfter(472, ts, f, 35, 27)
+p41:
+	aotCountPending(472, 41)
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73429,19 +72334,19 @@ p45:
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetInt(f, 8, t8i)
-	switch aotrt.DoPending(ts, f, 45, 4) {
+	switch aotrt.DoPending(ts, f, 41, 4) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(472, ts, f, 45)
+		return aotCountUnwind(472, ts, f, 41)
 	case aotrt.PendingLocals:
 		aotCountKind(472, 23) // frame locals changed by pending work
-		goto w45
+		goto w41
 	case aotrt.PendingBreaker:
 		aotCountKind(472, 24) // eval breaker after pending work
-		goto w45
+		goto w41
 	}
-	goto q45
-w45:
-	return aotCountAfter(472, ts, f, 45, 46)
+	goto q41
+w41:
+	return aotCountAfter(472, ts, f, 41, 42)
 s4:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
@@ -73498,7 +72403,7 @@ s18:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 9, t9i)
 	return aotCountStop(472, ts, f, 18)
-s22:
+s21:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73508,32 +72413,8 @@ s22:
 	aotrt.SetNull(f, 7)
 	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetInt(f, 10, t10i)
-	return aotCountStop(472, ts, f, 22)
-s24:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 9, t9i)
-	aotrt.SetInt(f, 10, t10i)
-	return aotCountStop(472, ts, f, 24)
-s25:
-	aotrt.SetFloat(f, 0, l0_p0)
-	aotrt.SetBool(f, 1, l1_v0)
-	aotrt.SetFloat(f, 2, l2_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(472, ts, f, 25)
-s27:
+	return aotCountStop(472, ts, f, 21)
+s23:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73542,8 +72423,8 @@ s27:
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 7, t7i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(472, ts, f, 27)
-s28:
+	return aotCountStop(472, ts, f, 23)
+s24:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73551,29 +72432,29 @@ s28:
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(472, ts, f, 28)
-s29:
+	return aotCountStop(472, ts, f, 24)
+s25:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(472, ts, f, 29)
-s30:
+	return aotCountStop(472, ts, f, 25)
+s26:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetRange(ts, f, 7, t7lo, t7hi, t7st)
-	return aotCountStop(472, ts, f, 30)
-s34:
+	return aotCountStop(472, ts, f, 26)
+s30:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
 	aotrt.SetInt(f, 3, l3_j0)
 	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	return aotCountStop(472, ts, f, 34)
-s37:
+	return aotCountStop(472, ts, f, 30)
+s33:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73582,8 +72463,8 @@ s37:
 	aotrt.SetNull(f, 5)
 	aotrt.SetBool(f, 6, t6b)
 	aotrt.SetRangeIter(f, 7, t7nx, t7sp, t7ln)
-	return aotCountStop(472, ts, f, 37)
-s42:
+	return aotCountStop(472, ts, f, 33)
+s38:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73592,8 +72473,8 @@ s42:
 	}
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(472, ts, f, 42)
-s45:
+	return aotCountStop(472, ts, f, 38)
+s41:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73605,8 +72486,8 @@ s45:
 	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(472, ts, f, 45)
-s46:
+	return aotCountStop(472, ts, f, 41)
+s42:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73616,8 +72497,8 @@ s46:
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetFloat(f, 7, t7f)
 	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(472, ts, f, 46)
-s51:
+	return aotCountStop(472, ts, f, 42)
+s47:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73626,8 +72507,8 @@ s51:
 	}
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
-	return aotCountStop(472, ts, f, 51)
-s52:
+	return aotCountStop(472, ts, f, 47)
+s48:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetBool(f, 1, l1_v0)
 	aotrt.SetFloat(f, 2, l2_v1)
@@ -73636,13 +72517,13 @@ s52:
 	}
 	aotrt.SetFloat(f, 4, t4f)
 	aotrt.SetFloat(f, 5, t5f)
-	return aotCountStop(472, ts, f, 52)
+	return aotCountStop(472, ts, f, 48)
 }
 
 // rand.rf049 (gen/rand.py, line 398): (p0: int, p1: bool) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=2 C=0
 //	  2 FloorDivide A=4 B=0 C=4
 //	  3 Move A=2 B=4 C=0
 //	  4 LoadGlobal A=4 B=0 C=0
@@ -73652,7 +72533,7 @@ s52:
 //	  8 Move A=3 B=4 C=0
 //	  9 LoadGlobal A=4 B=1 C=0
 //	 10 LoadNull A=5 B=0 C=0
-//	 11 LoadConst A=6 B=2 C=0
+//	 11 LoadConst A=6 B=5 C=0
 //	 12 Call A=4 B=4 C=1
 //	 13 Move A=3 B=4 C=0
 //	 14 LoadGlobal A=4 B=2 C=0
@@ -73660,33 +72541,33 @@ s52:
 //	 16 LoadGlobal A=4 B=2 C=0
 //	 17 LoadMethod A=4 B=4 C=4
 //	 18 Move A=6 B=1 C=0
-//	 19 LoadConst A=7 B=3 C=0
+//	 19 LoadConst A=7 B=2 C=0
 //	 20 Call A=10 B=4 C=2
 //	 21 Call A=4 B=8 C=1
 //	 22 JumpIfFalse A=4 B=43 C=0
-//	 23 Move A=16 B=3 C=0
-//	 24 LoadConst A=17 B=4 C=0
+//	 23 Move A=17 B=3 C=0
+//	 24 LoadConst A=18 B=6 C=0
 //	 25 LoadGlobal A=4 B=2 C=0
-//	 26 LoadMethod A=13 B=4 C=5
-//	 27 LoadGlobal A=4 B=6 C=0
-//	 28 LoadNull A=5 B=0 C=0
-//	 29 LoadConst A=6 B=5 C=0
-//	 30 LoadGlobal A=7 B=7 C=0
-//	 31 LoadNull A=8 B=0 C=0
-//	 32 LoadConst A=9 B=6 C=0
-//	 33 LoadGlobal A=10 B=0 C=0
-//	 34 LoadNull A=11 B=0 C=0
-//	 35 LoadConst A=12 B=7 C=0
-//	 36 Call A=10 B=10 C=1
-//	 37 Call A=7 B=7 C=2
-//	 38 Call A=15 B=4 C=2
-//	 39 Call A=4 B=13 C=1
-//	 40 Le A=4 B=17 C=4
-//	 41 InplaceAdd A=4 B=16 C=4
+//	 26 LoadMethod A=14 B=4 C=5
+//	 27 LoadGlobal A=8 B=6 C=0
+//	 28 LoadNull A=9 B=0 C=0
+//	 29 LoadConst A=10 B=3 C=0
+//	 30 LoadGlobal A=4 B=7 C=0
+//	 31 LoadNull A=5 B=0 C=0
+//	 32 LoadConst A=6 B=7 C=0
+//	 33 LoadGlobal A=11 B=0 C=0
+//	 34 LoadNull A=12 B=0 C=0
+//	 35 LoadConst A=13 B=4 C=0
+//	 36 Call A=7 B=11 C=1
+//	 37 Call A=11 B=4 C=2
+//	 38 Call A=16 B=8 C=2
+//	 39 Call A=4 B=14 C=1
+//	 40 Le A=4 B=18 C=4
+//	 41 InplaceAdd A=4 B=17 C=4
 //	 42 Move A=3 B=4 C=0
 //	 43 Move A=4 B=0 C=0
 //	 44 Negative A=6 B=0 C=0
-//	 45 LoadConst A=5 B=8 C=0
+//	 45 LoadInt A=5 B=4 C=0
 //	 46 Remainder A=5 B=6 C=5
 //	 47 Power A=4 B=4 C=5
 //	 48 Return A=4 B=0 C=0
@@ -73712,16 +72593,15 @@ func aotBody_rand_Srf049(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64, l1_p
 		t6f    float64
 		t6i    int64
 		t7f    float64
-		t7v    aotrt.Value
 		t8v    aotrt.Value
-		t9f    float64
 		t10f   float64
-		t10v   aotrt.Value
-		t12f   float64
-		t13v   aotrt.Value
-		t15f   float64
+		t11f   float64
+		t11v   aotrt.Value
+		t13f   float64
+		t14v   aotrt.Value
 		t16f   float64
 		t17f   float64
+		t18f   float64
 		callee *aotrt.Function
 		ok     bool
 		r      aotrt.Value
@@ -73907,8 +72787,8 @@ q21:
 	if !(t4b) {
 		goto L43
 	}
-	t16f = l3_v1
-	t17f = -100.0
+	t17f = l3_v1
+	t18f = -100.0
 	v, ok = aotrt.LoadGlobal(ts, f, 25, 2)
 	if !ok {
 		aotCountKind(473, 13) // global changed
@@ -73920,38 +72800,38 @@ q21:
 		aotCountKind(473, 14) // math attribute changed
 		goto s26
 	}
-	t13v = v
+	t14v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 27, 6)
 	if !ok {
 		aotCountKind(473, 13) // global changed
 		goto s27
 	}
-	t4v = v
-	t6f = 9e+18
+	t8v = v
+	t10f = 9e+18
 	v, ok = aotrt.LoadGlobal(ts, f, 30, 7)
 	if !ok {
 		aotCountKind(473, 13) // global changed
 		goto s30
 	}
-	t7v = v
-	t9f = -9e+18
+	t4v = v
+	t6f = -9e+18
 	v, ok = aotrt.LoadGlobal(ts, f, 33, 0)
 	if !ok {
 		aotCountKind(473, 13) // global changed
 		goto s33
 	}
-	t10v = v
-	t12f = math.Float64frombits(0x000012688b70e62b)
-	if !aotrt.IsBuiltin(t10v, aotrt.BuiltinFloat) {
+	t11v = v
+	t13f = math.Float64frombits(0x000012688b70e62b)
+	if !aotrt.IsBuiltin(t11v, aotrt.BuiltinFloat) {
 		aotCountKind(473, 13) // global changed
 		goto s36
 	}
-	t10f = t12f
+	t7f = t13f
 	if aotrt.Pending(ts) {
 		goto p36
 	}
 q36:
-	if !aotrt.IsBuiltin(t7v, aotrt.BuiltinMax) {
+	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinMax) {
 		aotCountKind(473, 13) // global changed
 		goto s37
 	}
@@ -73960,10 +72840,10 @@ q36:
 			aotCountKind(473, 17) // C recursion near the limit
 			goto s37
 		}
-		aotrt.SetValue(f, 7, t7v)
-		aotrt.SetNull(f, 8)
-		aotrt.SetFloat(f, 9, t9f)
-		aotrt.SetFloat(f, 10, t10f)
+		aotrt.SetValue(f, 4, t4v)
+		aotrt.SetNull(f, 5)
+		aotrt.SetFloat(f, 6, t6f)
+		aotrt.SetFloat(f, 7, t7f)
 		if !aotrt.FillFastKw(ts, f, 37) {
 			aotCountKind(473, 18) // call cache not the hit
 			goto s37
@@ -73973,16 +72853,16 @@ q36:
 		aotCountKind(473, 17) // C recursion near the limit
 		goto s37
 	}
-	xf = t9f
-	if t10f > t9f {
-		xf = t10f
+	xf = t6f
+	if t7f > t6f {
+		xf = t7f
 	}
-	t7f = xf
+	t11f = xf
 	if aotrt.Pending(ts) {
 		goto p37
 	}
 q37:
-	if !aotrt.IsBuiltin(t4v, aotrt.BuiltinMin) {
+	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinMin) {
 		aotCountKind(473, 13) // global changed
 		goto s38
 	}
@@ -73991,10 +72871,10 @@ q37:
 			aotCountKind(473, 17) // C recursion near the limit
 			goto s38
 		}
-		aotrt.SetValue(f, 4, t4v)
-		aotrt.SetNull(f, 5)
-		aotrt.SetFloat(f, 6, t6f)
-		aotrt.SetFloat(f, 7, t7f)
+		aotrt.SetValue(f, 8, t8v)
+		aotrt.SetNull(f, 9)
+		aotrt.SetFloat(f, 10, t10f)
+		aotrt.SetFloat(f, 11, t11f)
 		if !aotrt.FillFastKw(ts, f, 38) {
 			aotCountKind(473, 18) // call cache not the hit
 			goto s38
@@ -74004,16 +72884,16 @@ q37:
 		aotCountKind(473, 17) // C recursion near the limit
 		goto s38
 	}
-	xf = t6f
-	if t7f < t6f {
-		xf = t7f
+	xf = t10f
+	if t11f < t10f {
+		xf = t11f
 	}
-	t15f = xf
+	t16f = xf
 	if aotrt.Pending(ts) {
 		goto p38
 	}
 q38:
-	if !aotrt.IsMath(t13v, aotrt.MathCeil) {
+	if !aotrt.IsMath(t14v, aotrt.MathCeil) {
 		aotCountKind(473, 14) // math attribute changed
 		goto s39
 	}
@@ -74022,9 +72902,9 @@ q38:
 			aotCountKind(473, 17) // C recursion near the limit
 			goto s39
 		}
-		aotrt.SetValue(f, 13, t13v)
-		aotrt.SetNull(f, 14)
-		aotrt.SetFloat(f, 15, t15f)
+		aotrt.SetValue(f, 14, t14v)
+		aotrt.SetNull(f, 15)
+		aotrt.SetFloat(f, 16, t16f)
 		if !aotrt.MathFill(ts, f, 39, aotrt.MathCeil) {
 			aotCountKind(473, 18) // call cache not the hit
 			goto s39
@@ -74034,7 +72914,7 @@ q38:
 		aotCountKind(473, 17) // C recursion near the limit
 		goto s39
 	}
-	xi, ok = aotrt.MathToInt(ts, f, 39, aotrt.MathCeil, t15f)
+	xi, ok = aotrt.MathToInt(ts, f, 39, aotrt.MathCeil, t16f)
 	if !ok {
 		aotCountKind(473, 7) // float to int out of int64
 		goto s39
@@ -74044,14 +72924,14 @@ q38:
 		goto p39
 	}
 q39:
-	if aotrt.Small48(t4i) || !aotrt.Finite(t17f) {
-		xb = t17f <= float64(t4i)
-	} else if xb, ok = aotrt.CompareFloatInt(ts, t17f, t4i, aotrt.CmpLe); !ok {
+	if aotrt.Small48(t4i) || !aotrt.Finite(t18f) {
+		xb = t18f <= float64(t4i)
+	} else if xb, ok = aotrt.CompareFloatInt(ts, t18f, t4i, aotrt.CmpLe); !ok {
 		aotCountKind(473, 17) // C recursion near the limit
 		goto s40
 	}
 	t4b = xb
-	xf = t16f + aotrt.BoolFloat(t4b)
+	xf = t17f + aotrt.BoolFloat(t4b)
 	t4f = xf
 	l3_v1 = t4f
 L43:
@@ -74165,14 +73045,14 @@ p36:
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetFloat(f, 9, t9f)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
 	aotrt.SetFloat(f, 10, t10f)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	switch aotrt.DoPending(ts, f, 36, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(473, ts, f, 36)
@@ -74189,14 +73069,14 @@ w36:
 p37:
 	aotCountPending(473, 37)
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetFloat(f, 7, t7f)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetFloat(f, 11, t11f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	switch aotrt.DoPending(ts, f, 37, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(473, ts, f, 37)
@@ -74213,11 +73093,11 @@ w37:
 p38:
 	aotCountPending(473, 38)
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 15, t15f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 16, t16f)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	switch aotrt.DoPending(ts, f, 38, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(473, ts, f, 38)
@@ -74235,8 +73115,8 @@ p39:
 	aotCountPending(473, 39)
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetFloat(f, 16, t16f)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	switch aotrt.DoPending(ts, f, 39, 4) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(473, ts, f, 39)
@@ -74318,99 +73198,99 @@ s21:
 	return aotCountStop(473, ts, f, 21)
 s25:
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetFloat(f, 16, t16f)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 25)
 s26:
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetFloat(f, 16, t16f)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 26)
 s27:
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 27)
 s30:
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 30)
 s33:
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetFloat(f, 9, t9f)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 33)
 s36:
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetFloat(f, 9, t9f)
-	aotrt.SetValue(f, 10, t10v)
-	aotrt.SetNull(f, 11)
-	aotrt.SetFloat(f, 12, t12f)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetValue(f, 11, t11v)
+	aotrt.SetNull(f, 12)
+	aotrt.SetFloat(f, 13, t13f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 36)
 s37:
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetValue(f, 4, t4v)
 	aotrt.SetNull(f, 5)
 	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetValue(f, 7, t7v)
-	aotrt.SetNull(f, 8)
-	aotrt.SetFloat(f, 9, t9f)
+	aotrt.SetFloat(f, 7, t7f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
 	aotrt.SetFloat(f, 10, t10f)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 37)
 s38:
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetValue(f, 4, t4v)
-	aotrt.SetNull(f, 5)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetFloat(f, 7, t7f)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 16, t16f)
+	aotrt.SetValue(f, 8, t8v)
+	aotrt.SetNull(f, 9)
+	aotrt.SetFloat(f, 10, t10f)
+	aotrt.SetFloat(f, 11, t11f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 38)
 s39:
 	aotrt.SetFloat(f, 3, l3_v1)
-	aotrt.SetValue(f, 13, t13v)
-	aotrt.SetNull(f, 14)
-	aotrt.SetFloat(f, 15, t15f)
+	aotrt.SetValue(f, 14, t14v)
+	aotrt.SetNull(f, 15)
 	aotrt.SetFloat(f, 16, t16f)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 39)
 s40:
 	aotrt.SetFloat(f, 3, l3_v1)
 	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetFloat(f, 16, t16f)
 	aotrt.SetFloat(f, 17, t17f)
+	aotrt.SetFloat(f, 18, t18f)
 	return aotCountStop(473, ts, f, 40)
 s44:
 	aotrt.SetFloat(f, 3, l3_v1)
@@ -74584,7 +73464,7 @@ s4:
 //	  8 Call A=3 B=3 C=2
 //	  9 Multiply A=4 B=1 C=1
 //	 10 Le A=3 B=3 C=4
-//	 11 JumpIfFalse A=3 B=39 C=0
+//	 11 JumpIfFalse A=3 B=35 C=0
 //	 12 LoadGlobal A=3 B=1 C=0
 //	 13 LoadNull A=4 B=0 C=0
 //	 14 LoadGlobal A=5 B=2 C=0
@@ -74596,27 +73476,23 @@ s4:
 //	 20 Remainder A=3 B=4 C=3
 //	 21 LoadConst A=4 B=3 C=0
 //	 22 Add A=6 B=3 C=4
-//	 23 LoadConst A=4 B=4 C=0
-//	 24 LoadConst A=3 B=5 C=0
-//	 25 Power A=4 B=4 C=3
-//	 26 LoadConst A=3 B=6 C=0
-//	 27 Subtract A=7 B=4 C=3
-//	 28 LoadGlobal A=3 B=1 C=0
-//	 29 LoadNull A=4 B=0 C=0
-//	 30 LoadConst A=5 B=7 C=0
-//	 31 Call A=4 B=3 C=1
-//	 32 LoadConst A=3 B=6 C=0
-//	 33 Add A=3 B=4 C=3
-//	 34 FloorDivide A=4 B=7 C=3
-//	 35 LoadConst A=3 B=8 C=0
-//	 36 Remainder A=3 B=4 C=3
-//	 37 Power A=3 B=6 C=3
-//	 38 Return A=3 B=0 C=0
-//	 39 Move A=3 B=0 C=0
-//	 40 LoadConst A=4 B=3 C=0
-//	 41 Multiply A=4 B=0 C=4
-//	 42 Add A=3 B=3 C=4
-//	 43 Return A=3 B=0 C=0
+//	 23 LoadConst A=7 B=5 C=0
+//	 24 LoadGlobal A=3 B=1 C=0
+//	 25 LoadNull A=4 B=0 C=0
+//	 26 LoadConst A=5 B=4 C=0
+//	 27 Call A=4 B=3 C=1
+//	 28 LoadInt A=3 B=1 C=0
+//	 29 Add A=3 B=4 C=3
+//	 30 FloorDivide A=4 B=7 C=3
+//	 31 LoadInt A=3 B=4 C=0
+//	 32 Remainder A=3 B=4 C=3
+//	 33 Power A=3 B=6 C=3
+//	 34 Return A=3 B=0 C=0
+//	 35 Move A=3 B=0 C=0
+//	 36 LoadConst A=4 B=3 C=0
+//	 37 Multiply A=4 B=0 C=4
+//	 38 Add A=3 B=3 C=4
+//	 39 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf051(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsFloat(args[0])
@@ -74725,7 +73601,7 @@ q0:
 	}
 	t3b = xb
 	if !(t3b) {
-		goto L39
+		goto L35
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 12, 1)
 	if !ok {
@@ -74793,111 +73669,93 @@ q18:
 		goto s22
 	}
 	t6f = xf
-	t4i = 2
-	t3i = 63
-	if t3i < 0 {
-		aotCountKind(475, 5) // negative int exponent
-		goto s25
-	}
-	xi, ok = aotrt.PowInt(t4i, t3i)
-	if !ok {
-		aotCountKind(475, 2) // int64 overflow
-		goto s25
-	}
-	t4i = xi
-	t3i = 1
-	xi, ok = aotrt.SubInt(t4i, t3i)
-	if !ok {
-		aotCountKind(475, 2) // int64 overflow
-		goto s27
-	}
-	t7i = xi
-	v, ok = aotrt.LoadGlobal(ts, f, 28, 1)
+	t7i = 9223372036854775807
+	v, ok = aotrt.LoadGlobal(ts, f, 24, 1)
 	if !ok {
 		aotCountKind(475, 13) // global changed
-		goto s28
+		goto s24
 	}
 	t3v = v
 	t5i = 8438701236591377348
 	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinAbs) {
 		aotCountKind(475, 13) // global changed
-		goto s31
+		goto s27
 	}
-	if !aotrt.CacheO(f, 31) {
+	if !aotrt.CacheO(f, 27) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(475, 17) // C recursion near the limit
-			goto s31
+			goto s27
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetInt(f, 5, t5i)
-		if !aotrt.FillO(ts, f, 31) {
+		if !aotrt.FillO(ts, f, 27) {
 			aotCountKind(475, 18) // call cache not the hit
-			goto s31
+			goto s27
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(475, 17) // C recursion near the limit
-		goto s31
+		goto s27
 	}
 	xi, ok = aotrt.AbsInt(t5i)
 	if !ok {
 		aotCountKind(475, 2) // int64 overflow
-		goto s31
+		goto s27
 	}
 	t4i = xi
 	if aotrt.Pending(ts) {
-		goto p31
+		goto p27
 	}
-q31:
+q27:
 	t3i = 1
 	xi, ok = aotrt.AddInt(t4i, t3i)
 	if !ok {
 		aotCountKind(475, 2) // int64 overflow
-		goto s33
+		goto s29
 	}
 	t3i = xi
 	if t3i == 0 {
 		aotCountKind(475, 3) // zero divisor
-		goto s34
+		goto s30
 	}
 	xi, ok = aotrt.FloorDivInt(t7i, t3i)
 	if !ok {
 		aotCountKind(475, 2) // int64 overflow
-		goto s34
+		goto s30
 	}
 	t4i = xi
 	t3i = 4
 	if t3i == 0 {
 		aotCountKind(475, 3) // zero divisor
-		goto s36
+		goto s32
 	}
 	xi = aotrt.ModInt(t4i, t3i)
 	t3i = xi
 	xf, ok = aotrt.FloatPow(t6f, float64(t3i))
 	if !ok {
 		aotCountKind(475, 6) // float pow error or complex result
-		goto s37
+		goto s33
 	}
 	t3f = xf
-	aotrt.Pop(ts, f, 38)
+	aotrt.Pop(ts, f, 34)
 	return aotrt.Float(t3f)
-L39:
+L35:
 	t3f = l0_p0
 	t4f = 0.5
 	xf = float64(l0_p0 * t4f)
 	if xf != xf && l0_p0 != l0_p0 && t4f != t4f {
 		aotCountKind(475, 12) // two NaN operands
-		goto s41
+		goto s37
 	}
 	t4f = xf
 	xf = t3f + t4f
 	if xf != xf && t3f != t3f && t4f != t4f {
 		aotCountKind(475, 12) // two NaN operands
-		goto s42
+		goto s38
 	}
 	t3f = xf
-	aotrt.Pop(ts, f, 43)
+	aotrt.Pop(ts, f, 39)
 	return aotrt.Float(t3f)
 p0:
 	aotCountPending(475, 0)
@@ -74953,24 +73811,24 @@ p18:
 	goto q18
 w18:
 	return aotCountAfter(475, ts, f, 18, 19)
-p31:
-	aotCountPending(475, 31)
+p27:
+	aotCountPending(475, 27)
 	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetInt(f, 7, t7i)
-	switch aotrt.DoPending(ts, f, 31, 3) {
+	switch aotrt.DoPending(ts, f, 27, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(475, ts, f, 31)
+		return aotCountUnwind(475, ts, f, 27)
 	case aotrt.PendingLocals:
 		aotCountKind(475, 23) // frame locals changed by pending work
-		goto w31
+		goto w27
 	case aotrt.PendingBreaker:
 		aotCountKind(475, 24) // eval breaker after pending work
-		goto w31
+		goto w27
 	}
-	goto q31
-w31:
-	return aotCountAfter(475, ts, f, 31, 32)
+	goto q27
+w27:
+	return aotCountAfter(475, ts, f, 27, 28)
 s2:
 	aotrt.SetFloat(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
@@ -75023,55 +73881,45 @@ s22:
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 4, t4f)
 	return aotCountStop(475, ts, f, 22)
-s25:
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(475, ts, f, 25)
-s27:
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(475, ts, f, 27)
-s28:
+s24:
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(475, ts, f, 28)
-s31:
+	return aotCountStop(475, ts, f, 24)
+s27:
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(475, ts, f, 31)
+	return aotCountStop(475, ts, f, 27)
+s29:
+	aotrt.SetInt(f, 3, t3i)
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetInt(f, 7, t7i)
+	return aotCountStop(475, ts, f, 29)
+s30:
+	aotrt.SetInt(f, 3, t3i)
+	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetInt(f, 7, t7i)
+	return aotCountStop(475, ts, f, 30)
+s32:
+	aotrt.SetInt(f, 3, t3i)
+	aotrt.SetInt(f, 4, t4i)
+	aotrt.SetFloat(f, 6, t6f)
+	return aotCountStop(475, ts, f, 32)
 s33:
 	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
 	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetInt(f, 7, t7i)
 	return aotCountStop(475, ts, f, 33)
-s34:
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetFloat(f, 6, t6f)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(475, ts, f, 34)
-s36:
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(475, ts, f, 36)
 s37:
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetFloat(f, 3, t3f)
+	aotrt.SetFloat(f, 4, t4f)
 	return aotCountStop(475, ts, f, 37)
-s41:
+s38:
 	aotrt.SetFloat(f, 3, t3f)
 	aotrt.SetFloat(f, 4, t4f)
-	return aotCountStop(475, ts, f, 41)
-s42:
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 4, t4f)
-	return aotCountStop(475, ts, f, 42)
+	return aotCountStop(475, ts, f, 38)
 }
 
 // rand.rf052 (gen/rand.py, line 421): (p0: bool, p1: float, p2: bool) -> int
@@ -75092,7 +73940,7 @@ s42:
 //	 13 LoadNull A=6 B=0 C=0
 //	 14 LoadGlobal A=7 B=0 C=0
 //	 15 LoadMethod A=7 B=7 C=4
-//	 16 LoadConst A=9 B=0 C=0
+//	 16 LoadConst A=9 B=2 C=0
 //	 17 Call A=7 B=7 C=1
 //	 18 Call A=5 B=5 C=1
 //	 19 Move A=3 B=5 C=0
@@ -75100,52 +73948,33 @@ s42:
 //	 21 LoadNull A=6 B=0 C=0
 //	 22 LoadGlobal A=7 B=6 C=0
 //	 23 LoadNull A=8 B=0 C=0
-//	 24 LoadConst A=9 B=1 C=0
+//	 24 LoadConst A=9 B=3 C=0
 //	 25 Call A=7 B=7 C=1
 //	 26 Move A=8 B=3 C=0
 //	 27 Call A=5 B=5 C=2
-//	 28 JumpIfFalse A=5 B=41 C=0
-//	 29 LoadConst A=5 B=2 C=0
+//	 28 JumpIfFalse A=5 B=35 C=0
+//	 29 LoadConst A=5 B=1 C=0
 //	 30 Multiply A=5 B=1 C=5
-//	 31 LoadConst A=6 B=3 C=0
-//	 32 LoadConst A=7 B=4 C=0
-//	 33 LoadConst A=8 B=5 C=0
-//	 34 Power A=7 B=7 C=8
-//	 35 LoadConst A=8 B=6 C=0
-//	 36 Subtract A=7 B=7 C=8
-//	 37 Add A=6 B=6 C=7
-//	 38 Gt A=5 B=5 C=6
-//	 39 Move A=4 B=5 C=0
-//	 40 Jump A=50 B=0 C=0
-//	 41 Move A=8 B=2 C=0
-//	 42 LoadGlobal A=5 B=7 C=0
+//	 31 LoadConst A=6 B=4 C=0
+//	 32 Gt A=5 B=5 C=6
+//	 33 Move A=4 B=5 C=0
+//	 34 Jump A=42 B=0 C=0
+//	 35 Move A=8 B=2 C=0
+//	 36 LoadGlobal A=5 B=7 C=0
+//	 37 LoadNull A=6 B=0 C=0
+//	 38 LoadConst A=7 B=5 C=0
+//	 39 Call A=5 B=5 C=1
+//	 40 Le A=5 B=8 C=5
+//	 41 Move A=4 B=5 C=0
+//	 42 LoadGlobal A=5 B=8 C=0
 //	 43 LoadNull A=6 B=0 C=0
-//	 44 LoadConst A=7 B=4 C=0
-//	 45 LoadConst A=9 B=7 C=0
-//	 46 Power A=7 B=7 C=9
-//	 47 Call A=5 B=5 C=1
-//	 48 Le A=5 B=8 C=5
-//	 49 Move A=4 B=5 C=0
-//	 50 LoadGlobal A=5 B=8 C=0
-//	 51 LoadNull A=6 B=0 C=0
-//	 52 LoadCommonConstant A=7 B=11 C=0
-//	 53 LoadConst A=9 B=4 C=0
-//	 54 LoadConst A=8 B=7 C=0
-//	 55 Power A=8 B=9 C=8
-//	 56 Add A=7 B=7 C=8
-//	 57 Call A=5 B=5 C=1
-//	 58 LoadConst A=6 B=6 C=0
-//	 59 Add A=5 B=5 C=6
-//	 60 LoadConst A=7 B=4 C=0
-//	 61 LoadConst A=6 B=5 C=0
-//	 62 Power A=7 B=7 C=6
-//	 63 LoadConst A=6 B=6 C=0
-//	 64 Subtract A=6 B=7 C=6
-//	 65 Negative A=7 B=6 C=0
-//	 66 LoadConst A=6 B=8 C=0
-//	 67 Remainder A=6 B=7 C=6
-//	 68 Power A=5 B=5 C=6
-//	 69 Return A=5 B=0 C=0
+//	 44 LoadConst A=7 B=6 C=0
+//	 45 Call A=5 B=5 C=1
+//	 46 LoadInt A=6 B=1 C=0
+//	 47 Add A=5 B=5 C=6
+//	 48 LoadInt A=6 B=1 C=0
+//	 49 Power A=5 B=5 C=6
+//	 50 Return A=5 B=0 C=0
 
 func aotEntry_rand_Srf052(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsBool(args[0])
@@ -75171,7 +74000,6 @@ func aotBody_rand_Srf052(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 bool, l1_p1
 		t7v    aotrt.Value
 		t8b    bool
 		t8f    float64
-		t8i    int64
 		t9i    int64
 		callee *aotrt.Function
 		ok     bool
@@ -75398,7 +74226,7 @@ q25:
 	}
 	t5b = xb
 	if !(t5b) {
-		goto L41
+		goto L35
 	}
 	t5f = math.Float64frombits(0x7ff0000000000000)
 	xf = float64(l1_p1 * t5f)
@@ -75407,222 +74235,137 @@ q25:
 		goto s30
 	}
 	t5f = xf
-	t6i = 18
-	t7i = 2
-	t8i = 31
-	if t8i < 0 {
-		aotCountKind(476, 5) // negative int exponent
-		goto s34
-	}
-	xi, ok = aotrt.PowInt(t7i, t8i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s34
-	}
-	t7i = xi
-	t8i = 1
-	xi, ok = aotrt.SubInt(t7i, t8i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s36
-	}
-	t7i = xi
-	xi, ok = aotrt.AddInt(t6i, t7i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s37
-	}
-	t6i = xi
+	t6i = 2147483665
 	if aotrt.Small48(t6i) || !aotrt.Finite(t5f) {
 		xb = t5f > float64(t6i)
 	} else if xb, ok = aotrt.CompareFloatInt(ts, t5f, t6i, aotrt.CmpGt); !ok {
 		aotCountKind(476, 17) // C recursion near the limit
-		goto s38
+		goto s32
 	}
 	t5b = xb
 	l4_v1 = t5b
-	goto L50
-L41:
+	goto L42
+L35:
 	t8b = l2_p2
-	v, ok = aotrt.LoadGlobal(ts, f, 42, 7)
+	v, ok = aotrt.LoadGlobal(ts, f, 36, 7)
 	if !ok {
 		aotCountKind(476, 13) // global changed
-		goto s42
+		goto s36
 	}
 	t5v = v
-	t7i = 2
-	t9i = 62
-	if t9i < 0 {
-		aotCountKind(476, 5) // negative int exponent
-		goto s46
-	}
-	xi, ok = aotrt.PowInt(t7i, t9i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s46
-	}
-	t7i = xi
+	t7i = 4611686018427387904
 	callee = aotrt.Callee(t5v, &aotFunc_rand_Srf033)
 	if callee == nil || !aotrt.CanCall(ts) {
 		aotCountKind(476, 16) // callee code replaced
-		goto s47
+		goto s39
 	}
-	aotrt.SetPC(f, 47)
+	aotrt.SetPC(f, 39)
 	r = aotBody_rand_Srf033(ts, callee, t7i)
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
 			aotCountKind(476, 19) // callee raised
-			return aotCountUnwind(476, ts, f, 47)
+			return aotCountUnwind(476, ts, f, 39)
 		}
 		aotCountKind(476, 20) // callee result of another type
 		aotrt.SetBool(f, 8, t8b)
 		aotrt.SetValue(f, 5, r)
-		return aotCountAfter(476, ts, f, 47, 48)
+		return aotCountAfter(476, ts, f, 39, 40)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_p0, ok = aotrt.AsBool(aotrt.Local(f, 0)); !ok {
 			aotCountKind(476, 21) // frame locals changed during the call
-			goto c47
+			goto c39
 		}
 		if l1_p1, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
 			aotCountKind(476, 21) // frame locals changed during the call
-			goto c47
+			goto c39
 		}
 		if l2_p2, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
 			aotCountKind(476, 21) // frame locals changed during the call
-			goto c47
+			goto c39
 		}
 		if l3_v0, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
 			aotCountKind(476, 21) // frame locals changed during the call
-			goto c47
+			goto c39
 		}
 		if l4_v1, ok = aotrt.AsBool(aotrt.Local(f, 4)); !ok {
 			aotCountKind(476, 21) // frame locals changed during the call
-			goto c47
+			goto c39
 		}
 	}
 	if aotrt.NoEntry(ts) {
 		aotCountKind(476, 22) // eval breaker after the call
-		goto c47
+		goto c39
 	}
 	t5f = xf
 	if !aotrt.CompareRoom(ts) {
 		aotCountKind(476, 17) // C recursion near the limit
-		goto s48
+		goto s40
 	}
 	t5b = aotrt.BoolFloat(t8b) <= t5f
 	l4_v1 = t5b
-L50:
-	v, ok = aotrt.LoadGlobal(ts, f, 50, 8)
+L42:
+	v, ok = aotrt.LoadGlobal(ts, f, 42, 8)
 	if !ok {
 		aotCountKind(476, 13) // global changed
-		goto s50
+		goto s42
 	}
 	t5v = v
-	t7i = -1
-	t9i = 2
-	t8i = 62
-	if t8i < 0 {
-		aotCountKind(476, 5) // negative int exponent
-		goto s55
-	}
-	xi, ok = aotrt.PowInt(t9i, t8i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s55
-	}
-	t8i = xi
-	xi, ok = aotrt.AddInt(t7i, t8i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s56
-	}
-	t7i = xi
+	t7i = 4611686018427387903
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinAbs) {
 		aotCountKind(476, 13) // global changed
-		goto s57
+		goto s45
 	}
-	if !aotrt.CacheO(f, 57) {
+	if !aotrt.CacheO(f, 45) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(476, 17) // C recursion near the limit
-			goto s57
+			goto s45
 		}
 		aotrt.SetValue(f, 5, t5v)
 		aotrt.SetNull(f, 6)
 		aotrt.SetInt(f, 7, t7i)
-		if !aotrt.FillO(ts, f, 57) {
+		if !aotrt.FillO(ts, f, 45) {
 			aotCountKind(476, 18) // call cache not the hit
-			goto s57
+			goto s45
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(476, 17) // C recursion near the limit
-		goto s57
+		goto s45
 	}
 	xi, ok = aotrt.AbsInt(t7i)
 	if !ok {
 		aotCountKind(476, 2) // int64 overflow
-		goto s57
+		goto s45
 	}
 	t5i = xi
 	if aotrt.Pending(ts) {
-		goto p57
+		goto p45
 	}
-q57:
+q45:
 	t6i = 1
 	xi, ok = aotrt.AddInt(t5i, t6i)
 	if !ok {
 		aotCountKind(476, 2) // int64 overflow
-		goto s59
+		goto s47
 	}
 	t5i = xi
-	t7i = 2
-	t6i = 31
-	if t6i < 0 {
-		aotCountKind(476, 5) // negative int exponent
-		goto s62
-	}
-	xi, ok = aotrt.PowInt(t7i, t6i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s62
-	}
-	t7i = xi
 	t6i = 1
-	xi, ok = aotrt.SubInt(t7i, t6i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s64
-	}
-	t6i = xi
-	xi, ok = aotrt.NegInt(t6i)
-	if !ok {
-		aotCountKind(476, 2) // int64 overflow
-		goto s65
-	}
-	t7i = xi
-	t6i = 4
-	if t6i == 0 {
-		aotCountKind(476, 3) // zero divisor
-		goto s67
-	}
-	xi = aotrt.ModInt(t7i, t6i)
-	t6i = xi
 	if t6i < 0 {
 		aotCountKind(476, 5) // negative int exponent
-		goto s68
+		goto s49
 	}
 	xi, ok = aotrt.PowInt(t5i, t6i)
 	if !ok {
 		aotCountKind(476, 2) // int64 overflow
-		goto s68
+		goto s49
 	}
 	t5i = xi
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetBool(f, 4, l4_v1)
 	}
-	aotrt.Pop(ts, f, 69)
+	aotrt.Pop(ts, f, 50)
 	return aotrt.Int(t5i)
 p0:
 	aotCountPending(476, 0)
@@ -75751,27 +74494,27 @@ w25:
 c27:
 	aotrt.SetBool(f, 5, xb)
 	return aotCountAfter(476, ts, f, 27, 28)
-c47:
+c39:
 	aotrt.SetBool(f, 8, t8b)
 	aotrt.SetFloat(f, 5, xf)
-	return aotCountAfter(476, ts, f, 47, 48)
-p57:
-	aotCountPending(476, 57)
+	return aotCountAfter(476, ts, f, 39, 40)
+p45:
+	aotCountPending(476, 45)
 	aotrt.SetBool(f, 4, l4_v1)
 	aotrt.SetInt(f, 5, t5i)
-	switch aotrt.DoPending(ts, f, 57, 5) {
+	switch aotrt.DoPending(ts, f, 45, 5) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(476, ts, f, 57)
+		return aotCountUnwind(476, ts, f, 45)
 	case aotrt.PendingLocals:
 		aotCountKind(476, 23) // frame locals changed by pending work
-		goto w57
+		goto w45
 	case aotrt.PendingBreaker:
 		aotCountKind(476, 24) // eval breaker after pending work
-		goto w57
+		goto w45
 	}
-	goto q57
-w57:
-	return aotCountAfter(476, ts, f, 57, 58)
+	goto q45
+w45:
+	return aotCountAfter(476, ts, f, 45, 46)
 s1:
 	aotrt.SetBool(f, 0, l0_p0)
 	aotrt.SetFloat(f, 1, l1_p1)
@@ -75897,104 +74640,42 @@ s27:
 s30:
 	aotrt.SetFloat(f, 5, t5f)
 	return aotCountStop(476, ts, f, 30)
-s34:
+s32:
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(476, ts, f, 34)
+	return aotCountStop(476, ts, f, 32)
 s36:
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
+	aotrt.SetBool(f, 8, t8b)
 	return aotCountStop(476, ts, f, 36)
-s37:
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetInt(f, 6, t6i)
+s39:
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(476, ts, f, 37)
-s38:
+	aotrt.SetBool(f, 8, t8b)
+	return aotCountStop(476, ts, f, 39)
+s40:
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(476, ts, f, 38)
+	aotrt.SetBool(f, 8, t8b)
+	return aotCountStop(476, ts, f, 40)
 s42:
-	aotrt.SetBool(f, 8, t8b)
+	aotrt.SetBool(f, 4, l4_v1)
 	return aotCountStop(476, ts, f, 42)
-s46:
+s45:
+	aotrt.SetBool(f, 4, l4_v1)
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetBool(f, 8, t8b)
-	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(476, ts, f, 46)
+	return aotCountStop(476, ts, f, 45)
 s47:
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetBool(f, 8, t8b)
+	aotrt.SetBool(f, 4, l4_v1)
+	aotrt.SetInt(f, 5, t5i)
+	aotrt.SetInt(f, 6, t6i)
 	return aotCountStop(476, ts, f, 47)
-s48:
-	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetBool(f, 8, t8b)
-	return aotCountStop(476, ts, f, 48)
-s50:
-	aotrt.SetBool(f, 4, l4_v1)
-	return aotCountStop(476, ts, f, 50)
-s55:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 9, t9i)
-	return aotCountStop(476, ts, f, 55)
-s56:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	aotrt.SetInt(f, 8, t8i)
-	return aotCountStop(476, ts, f, 56)
-s57:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetValue(f, 5, t5v)
-	aotrt.SetNull(f, 6)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(476, ts, f, 57)
-s59:
+s49:
 	aotrt.SetBool(f, 4, l4_v1)
 	aotrt.SetInt(f, 5, t5i)
 	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(476, ts, f, 59)
-s62:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(476, ts, f, 62)
-s64:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(476, ts, f, 64)
-s65:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(476, ts, f, 65)
-s67:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	aotrt.SetInt(f, 7, t7i)
-	return aotCountStop(476, ts, f, 67)
-s68:
-	aotrt.SetBool(f, 4, l4_v1)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetInt(f, 6, t6i)
-	return aotCountStop(476, ts, f, 68)
+	return aotCountStop(476, ts, f, 49)
 }
 
 // rand.rf053 (gen/rand.py, line 432): (p0: float, p1: float, p2: float) -> int
@@ -76007,9 +74688,9 @@ s68:
 //	  5 Call A=5 B=5 C=1
 //	  6 Add A=5 B=8 C=5
 //	  7 Move A=3 B=5 C=0
-//	  8 LoadConst A=5 B=0 C=0
+//	  8 LoadInt A=5 B=0 C=0
 //	  9 Move A=4 B=5 C=0
-//	 10 LoadConst A=5 B=1 C=0
+//	 10 LoadInt A=5 B=4 C=0
 //	 11 Lt A=5 B=4 C=5
 //	 12 JumpIfFalse A=5 B=27 C=0
 //	 13 Move A=10 B=2 C=0
@@ -76022,7 +74703,7 @@ s68:
 //	 20 Call A=5 B=5 C=1
 //	 21 InplaceAdd A=5 B=10 C=5
 //	 22 Move A=2 B=5 C=0
-//	 23 LoadConst A=5 B=2 C=0
+//	 23 LoadInt A=5 B=1 C=0
 //	 24 InplaceAdd A=5 B=4 C=5
 //	 25 Move A=4 B=5 C=0
 //	 26 JumpBackward A=10 B=0 C=0
@@ -76030,10 +74711,10 @@ s68:
 //	 28 LoadNull A=15 B=0 C=0
 //	 29 LoadGlobal A=5 B=5 C=0
 //	 30 LoadNull A=6 B=0 C=0
-//	 31 LoadConst A=7 B=3 C=0
+//	 31 LoadConst A=7 B=1 C=0
 //	 32 LoadGlobal A=8 B=6 C=0
 //	 33 LoadNull A=9 B=0 C=0
-//	 34 LoadConst A=10 B=4 C=0
+//	 34 LoadConst A=10 B=2 C=0
 //	 35 LoadGlobal A=11 B=7 C=0
 //	 36 LoadNull A=12 B=0 C=0
 //	 37 Move A=13 B=0 C=0
@@ -76776,7 +75457,7 @@ s41:
 //	 28 LoadCommonConstant A=9 B=9 C=0
 //	 29 Call A=12 B=5 C=3
 //	 30 Call A=6 B=10 C=1
-//	 31 LoadConst A=5 B=1 C=0
+//	 31 LoadInt A=5 B=1 C=0
 //	 32 Add A=5 B=6 C=5
 //	 33 FloorDivide A=5 B=14 C=5
 //	 34 Add A=5 B=13 C=5
@@ -77159,12 +75840,12 @@ s34:
 // rand.rf056 (gen/rand.py, line 461): (p0: bool, p1: int, p2: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=2 C=0
 //	  2 FloorDivide A=5 B=1 C=5
 //	  3 Move A=3 B=5 C=0
-//	  4 LoadConst A=5 B=1 C=0
+//	  4 LoadInt A=5 B=0 C=0
 //	  5 Move A=4 B=5 C=0
-//	  6 LoadConst A=5 B=0 C=0
+//	  6 LoadInt A=5 B=2 C=0
 //	  7 Lt A=5 B=4 C=5
 //	  8 JumpIfFalse A=5 B=18 C=0
 //	  9 LoadGlobal A=5 B=0 C=0
@@ -77172,7 +75853,7 @@ s34:
 //	 11 Move A=7 B=4 C=0
 //	 12 Call A=5 B=5 C=1
 //	 13 Move A=2 B=5 C=0
-//	 14 LoadConst A=5 B=2 C=0
+//	 14 LoadInt A=5 B=1 C=0
 //	 15 InplaceAdd A=5 B=4 C=5
 //	 16 Move A=4 B=5 C=0
 //	 17 JumpBackward A=6 B=0 C=0
@@ -77184,7 +75865,7 @@ s34:
 //	 23 LoadNull A=6 B=0 C=0
 //	 24 Move A=7 B=1 C=0
 //	 25 Call A=6 B=5 C=1
-//	 26 LoadConst A=5 B=3 C=0
+//	 26 LoadConst A=5 B=1 C=0
 //	 27 Multiply A=5 B=6 C=5
 //	 28 Add A=5 B=8 C=5
 //	 29 Return A=5 B=0 C=0
@@ -77516,7 +76197,7 @@ s28:
 // rand.rf057 (gen/rand.py, line 470): (p0: int, p1: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=2 C=0
 //	  2 FloorDivide A=3 B=1 C=3
 //	  3 Move A=2 B=3 C=0
 //	  4 Move A=0 B=3 C=0
@@ -77525,9 +76206,9 @@ s28:
 //	  7 LoadGlobal A=5 B=2 C=0
 //	  8 LoadNull A=6 B=0 C=0
 //	  9 LoadConst A=7 B=1 C=0
-//	 10 Call A=6 B=5 C=1
-//	 11 LoadConst A=5 B=2 C=0
-//	 12 Remainder A=5 B=6 C=5
+//	 10 Call A=5 B=5 C=1
+//	 11 LoadConst A=6 B=2 C=0
+//	 12 Remainder A=5 B=5 C=6
 //	 13 Call A=8 B=3 C=1
 //	 14 LoadGlobal A=3 B=0 C=0
 //	 15 LoadMethod A=3 B=3 C=3
@@ -77539,47 +76220,45 @@ s28:
 //	 21 Remainder A=5 B=5 C=6
 //	 22 Call A=3 B=3 C=1
 //	 23 Le A=3 B=8 C=3
-//	 24 JumpIfFalse A=3 B=50 C=0
+//	 24 JumpIfFalse A=3 B=48 C=0
 //	 25 LoadGlobal A=3 B=4 C=0
 //	 26 LoadNull A=4 B=0 C=0
 //	 27 Move A=5 B=2 C=0
-//	 28 Call A=11 B=3 C=1
-//	 29 LoadGlobal A=6 B=4 C=0
-//	 30 LoadNull A=7 B=0 C=0
-//	 31 LoadGlobal A=3 B=2 C=0
-//	 32 LoadNull A=4 B=0 C=0
-//	 33 LoadGlobal A=8 B=4 C=0
-//	 34 LoadNull A=9 B=0 C=0
-//	 35 LoadConst A=10 B=0 C=0
-//	 36 LoadConst A=5 B=4 C=0
-//	 37 Power A=10 B=10 C=5
-//	 38 Call A=8 B=8 C=1
-//	 39 LoadConst A=5 B=5 C=0
-//	 40 Add A=5 B=8 C=5
-//	 41 LoadConst A=8 B=6 C=0
-//	 42 Remainder A=8 B=2 C=8
-//	 43 Power A=5 B=5 C=8
-//	 44 Call A=8 B=3 C=1
-//	 45 Call A=3 B=6 C=1
-//	 46 LoadConst A=4 B=7 C=0
-//	 47 Add A=3 B=3 C=4
-//	 48 TrueDivide A=3 B=11 C=3
-//	 49 Return A=3 B=0 C=0
-//	 50 LoadGlobal A=3 B=0 C=0
-//	 51 LoadMethod A=3 B=3 C=5
-//	 52 LoadGlobal A=5 B=2 C=0
-//	 53 LoadNull A=6 B=0 C=0
-//	 54 LoadGlobal A=7 B=0 C=0
-//	 55 LoadMethod A=7 B=7 C=6
-//	 56 LoadConst A=9 B=8 C=0
-//	 57 Call A=7 B=7 C=1
-//	 58 Call A=6 B=5 C=1
-//	 59 LoadConst A=5 B=3 C=0
-//	 60 Remainder A=5 B=6 C=5
-//	 61 LoadConst A=6 B=7 C=0
-//	 62 Subtract A=5 B=5 C=6
-//	 63 Call A=3 B=3 C=1
-//	 64 Return A=3 B=0 C=0
+//	 28 Call A=10 B=3 C=1
+//	 29 LoadGlobal A=3 B=4 C=0
+//	 30 LoadNull A=4 B=0 C=0
+//	 31 LoadGlobal A=5 B=2 C=0
+//	 32 LoadNull A=6 B=0 C=0
+//	 33 LoadGlobal A=7 B=4 C=0
+//	 34 LoadNull A=8 B=0 C=0
+//	 35 LoadConst A=9 B=5 C=0
+//	 36 Call A=8 B=7 C=1
+//	 37 LoadInt A=7 B=1 C=0
+//	 38 Add A=7 B=8 C=7
+//	 39 LoadInt A=8 B=4 C=0
+//	 40 Remainder A=8 B=2 C=8
+//	 41 Power A=7 B=7 C=8
+//	 42 Call A=5 B=5 C=1
+//	 43 Call A=4 B=3 C=1
+//	 44 LoadConst A=3 B=4 C=0
+//	 45 Add A=3 B=4 C=3
+//	 46 TrueDivide A=3 B=10 C=3
+//	 47 Return A=3 B=0 C=0
+//	 48 LoadGlobal A=3 B=0 C=0
+//	 49 LoadMethod A=3 B=3 C=5
+//	 50 LoadGlobal A=5 B=2 C=0
+//	 51 LoadNull A=6 B=0 C=0
+//	 52 LoadGlobal A=7 B=0 C=0
+//	 53 LoadMethod A=7 B=7 C=6
+//	 54 LoadConst A=9 B=6 C=0
+//	 55 Call A=7 B=7 C=1
+//	 56 Call A=6 B=5 C=1
+//	 57 LoadConst A=5 B=3 C=0
+//	 58 Remainder A=6 B=6 C=5
+//	 59 LoadConst A=5 B=4 C=0
+//	 60 Subtract A=5 B=6 C=5
+//	 61 Call A=3 B=3 C=1
+//	 62 Return A=3 B=0 C=0
 
 func aotEntry_rand_Srf057(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -77601,16 +76280,14 @@ func aotBody_rand_Srf057(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64, l1_p
 		t5i   int64
 		t5v   aotrt.Value
 		t6f   float64
-		t6v   aotrt.Value
 		t7f   float64
 		t7i   int64
 		t7v   aotrt.Value
 		t8f   float64
 		t8i   int64
-		t8v   aotrt.Value
 		t9f   float64
+		t9i   int64
 		t10i  int64
-		t11i  int64
 		ok    bool
 		v     aotrt.Value
 		xf    float64
@@ -77656,21 +76333,21 @@ q0:
 		aotCountKind(480, 13) // global changed
 		goto s10
 	}
-	t6f = t7f
+	t5f = t7f
 	if aotrt.Pending(ts) {
 		goto p10
 	}
 q10:
-	t5f = 3.0
-	if t5f == 0 {
+	t6f = 3.0
+	if t6f == 0 {
 		aotCountKind(480, 3) // zero divisor
 		goto s12
 	}
-	if t6f != t6f && t5f != t5f {
+	if t5f != t5f && t6f != t6f {
 		aotCountKind(480, 12) // two NaN operands
 		goto s12
 	}
-	xf, _ = aotrt.FloatRem(t6f, t5f)
+	xf, _ = aotrt.FloatRem(t5f, t6f)
 	t5f = xf
 	if !aotrt.IsMath(t3v, aotrt.MathSin) {
 		aotCountKind(480, 14) // math attribute changed
@@ -77775,7 +76452,7 @@ q19:
 q22:
 	t3b = t8f <= t3f
 	if !(t3b) {
-		goto L50
+		goto L48
 	}
 	v, ok = aotrt.LoadGlobal(ts, f, 25, 4)
 	if !ok {
@@ -77810,7 +76487,7 @@ q22:
 		aotCountKind(480, 2) // int64 overflow
 		goto s28
 	}
-	t11i = xi
+	t10i = xi
 	if aotrt.Pending(ts) {
 		goto p28
 	}
@@ -77820,268 +76497,257 @@ q28:
 		aotCountKind(480, 13) // global changed
 		goto s29
 	}
-	t6v = v
+	t3v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 31, 2)
 	if !ok {
 		aotCountKind(480, 13) // global changed
 		goto s31
 	}
-	t3v = v
+	t5v = v
 	v, ok = aotrt.LoadGlobal(ts, f, 33, 4)
 	if !ok {
 		aotCountKind(480, 13) // global changed
 		goto s33
 	}
-	t8v = v
-	t10i = 2
-	t5i = 62
-	if t5i < 0 {
-		aotCountKind(480, 5) // negative int exponent
-		goto s37
-	}
-	xi, ok = aotrt.PowInt(t10i, t5i)
-	if !ok {
-		aotCountKind(480, 2) // int64 overflow
-		goto s37
-	}
-	t10i = xi
-	if !aotrt.IsBuiltin(t8v, aotrt.BuiltinAbs) {
+	t7v = v
+	t9i = 4611686018427387904
+	if !aotrt.IsBuiltin(t7v, aotrt.BuiltinAbs) {
 		aotCountKind(480, 13) // global changed
-		goto s38
+		goto s36
 	}
-	if !aotrt.CacheO(f, 38) {
+	if !aotrt.CacheO(f, 36) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(480, 17) // C recursion near the limit
-			goto s38
+			goto s36
 		}
-		aotrt.SetValue(f, 8, t8v)
-		aotrt.SetNull(f, 9)
-		aotrt.SetInt(f, 10, t10i)
-		if !aotrt.FillO(ts, f, 38) {
+		aotrt.SetValue(f, 7, t7v)
+		aotrt.SetNull(f, 8)
+		aotrt.SetInt(f, 9, t9i)
+		if !aotrt.FillO(ts, f, 36) {
 			aotCountKind(480, 18) // call cache not the hit
-			goto s38
+			goto s36
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(480, 17) // C recursion near the limit
-		goto s38
+		goto s36
 	}
-	xi, ok = aotrt.AbsInt(t10i)
+	xi, ok = aotrt.AbsInt(t9i)
 	if !ok {
 		aotCountKind(480, 2) // int64 overflow
-		goto s38
+		goto s36
 	}
 	t8i = xi
 	if aotrt.Pending(ts) {
-		goto p38
+		goto p36
 	}
-q38:
-	t5i = 1
-	xi, ok = aotrt.AddInt(t8i, t5i)
+q36:
+	t7i = 1
+	xi, ok = aotrt.AddInt(t8i, t7i)
 	if !ok {
 		aotCountKind(480, 2) // int64 overflow
-		goto s40
+		goto s38
 	}
-	t5i = xi
+	t7i = xi
 	t8i = 4
 	if t8i == 0 {
 		aotCountKind(480, 3) // zero divisor
-		goto s42
+		goto s40
 	}
 	xi = aotrt.ModInt(l2_v0, t8i)
 	t8i = xi
 	if t8i < 0 {
 		aotCountKind(480, 5) // negative int exponent
-		goto s43
+		goto s41
 	}
-	xi, ok = aotrt.PowInt(t5i, t8i)
+	xi, ok = aotrt.PowInt(t7i, t8i)
 	if !ok {
 		aotCountKind(480, 2) // int64 overflow
+		goto s41
+	}
+	t7i = xi
+	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinFloat) {
+		aotCountKind(480, 13) // global changed
+		goto s42
+	}
+	t5f = float64(t7i)
+	if aotrt.Pending(ts) {
+		goto p42
+	}
+q42:
+	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinAbs) {
+		aotCountKind(480, 13) // global changed
 		goto s43
 	}
-	t5i = xi
-	if !aotrt.IsBuiltin(t3v, aotrt.BuiltinFloat) {
-		aotCountKind(480, 13) // global changed
-		goto s44
-	}
-	t8f = float64(t5i)
-	if aotrt.Pending(ts) {
-		goto p44
-	}
-q44:
-	if !aotrt.IsBuiltin(t6v, aotrt.BuiltinAbs) {
-		aotCountKind(480, 13) // global changed
-		goto s45
-	}
-	if !aotrt.CacheO(f, 45) {
+	if !aotrt.CacheO(f, 43) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(480, 17) // C recursion near the limit
-			goto s45
+			goto s43
 		}
-		aotrt.SetValue(f, 6, t6v)
-		aotrt.SetNull(f, 7)
-		aotrt.SetFloat(f, 8, t8f)
-		if !aotrt.FillO(ts, f, 45) {
+		aotrt.SetValue(f, 3, t3v)
+		aotrt.SetNull(f, 4)
+		aotrt.SetFloat(f, 5, t5f)
+		if !aotrt.FillO(ts, f, 43) {
 			aotCountKind(480, 18) // call cache not the hit
-			goto s45
+			goto s43
 		}
 	}
 	if !aotrt.CallRoom(ts) {
 		aotCountKind(480, 17) // C recursion near the limit
-		goto s45
+		goto s43
 	}
-	t3f = math.Abs(t8f)
+	t4f = math.Abs(t5f)
 	if aotrt.Pending(ts) {
-		goto p45
+		goto p43
 	}
-q45:
-	t4f = 1.0
-	xf = t3f + t4f
-	if xf != xf && t3f != t3f && t4f != t4f {
+q43:
+	t3f = 1.0
+	xf = t4f + t3f
+	if xf != xf && t4f != t4f && t3f != t3f {
 		aotCountKind(480, 12) // two NaN operands
-		goto s47
+		goto s45
 	}
 	t3f = xf
 	if t3f == 0 {
 		aotCountKind(480, 3) // zero divisor
-		goto s48
+		goto s46
 	}
-	xf = float64(t11i) / t3f
+	xf = float64(t10i) / t3f
 	t3f = xf
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetInt(f, 0, l0_p0)
 		aotrt.SetInt(f, 1, l1_p1)
 		aotrt.SetInt(f, 2, l2_v0)
 	}
-	aotrt.Pop(ts, f, 49)
+	aotrt.Pop(ts, f, 47)
 	return aotrt.Float(t3f)
-L50:
-	v, ok = aotrt.LoadGlobal(ts, f, 50, 0)
+L48:
+	v, ok = aotrt.LoadGlobal(ts, f, 48, 0)
+	if !ok {
+		aotCountKind(480, 13) // global changed
+		goto s48
+	}
+	t3v = v
+	v, ok = aotrt.LoadModuleAttr(ts, f, 49, 5, t3v)
+	if !ok {
+		aotCountKind(480, 14) // math attribute changed
+		goto s49
+	}
+	t3v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 50, 2)
 	if !ok {
 		aotCountKind(480, 13) // global changed
 		goto s50
 	}
-	t3v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 51, 5, t3v)
-	if !ok {
-		aotCountKind(480, 14) // math attribute changed
-		goto s51
-	}
-	t3v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 52, 2)
+	t5v = v
+	v, ok = aotrt.LoadGlobal(ts, f, 52, 0)
 	if !ok {
 		aotCountKind(480, 13) // global changed
 		goto s52
 	}
-	t5v = v
-	v, ok = aotrt.LoadGlobal(ts, f, 54, 0)
-	if !ok {
-		aotCountKind(480, 13) // global changed
-		goto s54
-	}
 	t7v = v
-	v, ok = aotrt.LoadModuleAttr(ts, f, 55, 6, t7v)
+	v, ok = aotrt.LoadModuleAttr(ts, f, 53, 6, t7v)
 	if !ok {
 		aotCountKind(480, 14) // math attribute changed
-		goto s55
+		goto s53
 	}
 	t7v = v
 	t9f = math.Float64frombits(0x8000000000000000)
 	if !aotrt.IsMath(t7v, aotrt.MathFloor) {
 		aotCountKind(480, 14) // math attribute changed
-		goto s57
+		goto s55
 	}
-	if !aotrt.MathCache(f, 57, aotrt.MathFloor) {
+	if !aotrt.MathCache(f, 55, aotrt.MathFloor) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(480, 17) // C recursion near the limit
-			goto s57
+			goto s55
 		}
 		aotrt.SetValue(f, 7, t7v)
 		aotrt.SetNull(f, 8)
 		aotrt.SetFloat(f, 9, t9f)
-		if !aotrt.MathFill(ts, f, 57, aotrt.MathFloor) {
+		if !aotrt.MathFill(ts, f, 55, aotrt.MathFloor) {
 			aotCountKind(480, 18) // call cache not the hit
-			goto s57
+			goto s55
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathFloor) {
 		aotCountKind(480, 17) // C recursion near the limit
-		goto s57
+		goto s55
 	}
-	xi, ok = aotrt.MathToInt(ts, f, 57, aotrt.MathFloor, t9f)
+	xi, ok = aotrt.MathToInt(ts, f, 55, aotrt.MathFloor, t9f)
 	if !ok {
 		aotCountKind(480, 7) // float to int out of int64
-		goto s57
+		goto s55
 	}
 	t7i = xi
 	if aotrt.Pending(ts) {
-		goto p57
+		goto p55
 	}
-q57:
+q55:
 	if !aotrt.IsBuiltin(t5v, aotrt.BuiltinFloat) {
 		aotCountKind(480, 13) // global changed
-		goto s58
+		goto s56
 	}
 	t6f = float64(t7i)
 	if aotrt.Pending(ts) {
-		goto p58
+		goto p56
 	}
-q58:
+q56:
 	t5f = 2.0
 	if t5f == 0 {
 		aotCountKind(480, 3) // zero divisor
-		goto s60
+		goto s58
 	}
 	if t6f != t6f && t5f != t5f {
 		aotCountKind(480, 12) // two NaN operands
-		goto s60
+		goto s58
 	}
 	xf, _ = aotrt.FloatRem(t6f, t5f)
-	t5f = xf
-	t6f = 1.0
-	xf = t5f - t6f
-	if xf != xf && t5f != t5f && t6f != t6f {
+	t6f = xf
+	t5f = 1.0
+	xf = t6f - t5f
+	if xf != xf && t6f != t6f && t5f != t5f {
 		aotCountKind(480, 12) // two NaN operands
-		goto s62
+		goto s60
 	}
 	t5f = xf
 	if !aotrt.IsMath(t3v, aotrt.MathAsin) {
 		aotCountKind(480, 14) // math attribute changed
-		goto s63
+		goto s61
 	}
-	if !aotrt.MathCache(f, 63, aotrt.MathAsin) {
+	if !aotrt.MathCache(f, 61, aotrt.MathAsin) {
 		if !aotrt.FillRoom(ts, 1) {
 			aotCountKind(480, 17) // C recursion near the limit
-			goto s63
+			goto s61
 		}
 		aotrt.SetValue(f, 3, t3v)
 		aotrt.SetNull(f, 4)
 		aotrt.SetFloat(f, 5, t5f)
-		if !aotrt.MathFill(ts, f, 63, aotrt.MathAsin) {
+		if !aotrt.MathFill(ts, f, 61, aotrt.MathAsin) {
 			aotCountKind(480, 18) // call cache not the hit
-			goto s63
+			goto s61
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathAsin) {
 		aotCountKind(480, 17) // C recursion near the limit
-		goto s63
+		goto s61
 	}
-	xf, ok = aotrt.Math1(ts, f, 63, aotrt.MathAsin, t5f)
+	xf, ok = aotrt.Math1(ts, f, 61, aotrt.MathAsin, t5f)
 	if !ok {
 		aotCountKind(480, 8) // math domain or range error
-		goto s63
+		goto s61
 	}
 	t3f = xf
 	if aotrt.Pending(ts) {
-		goto p63
+		goto p61
 	}
-q63:
+q61:
 	if aotrt.HasFrameObject(f) {
 		aotrt.SetInt(f, 0, l0_p0)
 		aotrt.SetInt(f, 1, l1_p1)
 		aotrt.SetInt(f, 2, l2_v0)
 	}
-	aotrt.Pop(ts, f, 64)
+	aotrt.Pop(ts, f, 62)
 	return aotrt.Float(t3f)
 p0:
 	aotCountPending(480, 0)
@@ -78107,7 +76773,7 @@ p10:
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
-	aotrt.SetFloat(f, 6, t6f)
+	aotrt.SetFloat(f, 5, t5f)
 	switch aotrt.DoPending(ts, f, 10, 3) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(480, ts, f, 10)
@@ -78187,7 +76853,7 @@ p28:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetInt(f, 11, t11i)
+	aotrt.SetInt(f, 10, t10i)
 	switch aotrt.DoPending(ts, f, 28, 3) {
 	case aotrt.PendingRaised:
 		return aotCountUnwind(480, ts, f, 28)
@@ -78201,74 +76867,74 @@ p28:
 	goto q28
 w28:
 	return aotCountAfter(480, ts, f, 28, 29)
-p38:
-	aotCountPending(480, 38)
+p36:
+	aotCountPending(480, 36)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 11, t11i)
-	switch aotrt.DoPending(ts, f, 38, 3) {
+	aotrt.SetInt(f, 10, t10i)
+	switch aotrt.DoPending(ts, f, 36, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(480, ts, f, 38)
+		return aotCountUnwind(480, ts, f, 36)
 	case aotrt.PendingLocals:
 		aotCountKind(480, 23) // frame locals changed by pending work
-		goto w38
+		goto w36
 	case aotrt.PendingBreaker:
 		aotCountKind(480, 24) // eval breaker after pending work
-		goto w38
+		goto w36
 	}
-	goto q38
-w38:
-	return aotCountAfter(480, ts, f, 38, 39)
-p44:
-	aotCountPending(480, 44)
+	goto q36
+w36:
+	return aotCountAfter(480, ts, f, 36, 37)
+p42:
+	aotCountPending(480, 42)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetInt(f, 11, t11i)
-	switch aotrt.DoPending(ts, f, 44, 3) {
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetInt(f, 10, t10i)
+	switch aotrt.DoPending(ts, f, 42, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(480, ts, f, 44)
+		return aotCountUnwind(480, ts, f, 42)
 	case aotrt.PendingLocals:
 		aotCountKind(480, 23) // frame locals changed by pending work
-		goto w44
+		goto w42
 	case aotrt.PendingBreaker:
 		aotCountKind(480, 24) // eval breaker after pending work
-		goto w44
+		goto w42
 	}
-	goto q44
-w44:
-	return aotCountAfter(480, ts, f, 44, 45)
-p45:
-	aotCountPending(480, 45)
+	goto q42
+w42:
+	return aotCountAfter(480, ts, f, 42, 43)
+p43:
+	aotCountPending(480, 43)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetInt(f, 11, t11i)
-	switch aotrt.DoPending(ts, f, 45, 3) {
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetInt(f, 10, t10i)
+	switch aotrt.DoPending(ts, f, 43, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(480, ts, f, 45)
+		return aotCountUnwind(480, ts, f, 43)
 	case aotrt.PendingLocals:
 		aotCountKind(480, 23) // frame locals changed by pending work
-		goto w45
+		goto w43
 	case aotrt.PendingBreaker:
 		aotCountKind(480, 24) // eval breaker after pending work
-		goto w45
+		goto w43
 	}
-	goto q45
-w45:
-	return aotCountAfter(480, ts, f, 45, 46)
-p57:
-	aotCountPending(480, 57)
+	goto q43
+w43:
+	return aotCountAfter(480, ts, f, 43, 44)
+p55:
+	aotCountPending(480, 55)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -78277,59 +76943,59 @@ p57:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
-	switch aotrt.DoPending(ts, f, 57, 3) {
+	switch aotrt.DoPending(ts, f, 55, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(480, ts, f, 57)
+		return aotCountUnwind(480, ts, f, 55)
 	case aotrt.PendingLocals:
 		aotCountKind(480, 23) // frame locals changed by pending work
-		goto w57
+		goto w55
 	case aotrt.PendingBreaker:
 		aotCountKind(480, 24) // eval breaker after pending work
-		goto w57
+		goto w55
 	}
-	goto q57
-w57:
-	return aotCountAfter(480, ts, f, 57, 58)
-p58:
-	aotCountPending(480, 58)
+	goto q55
+w55:
+	return aotCountAfter(480, ts, f, 55, 56)
+p56:
+	aotCountPending(480, 56)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetFloat(f, 6, t6f)
-	switch aotrt.DoPending(ts, f, 58, 3) {
+	switch aotrt.DoPending(ts, f, 56, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(480, ts, f, 58)
+		return aotCountUnwind(480, ts, f, 56)
 	case aotrt.PendingLocals:
 		aotCountKind(480, 23) // frame locals changed by pending work
-		goto w58
+		goto w56
 	case aotrt.PendingBreaker:
 		aotCountKind(480, 24) // eval breaker after pending work
-		goto w58
+		goto w56
 	}
-	goto q58
-w58:
-	return aotCountAfter(480, ts, f, 58, 59)
-p63:
-	aotCountPending(480, 63)
+	goto q56
+w56:
+	return aotCountAfter(480, ts, f, 56, 57)
+p61:
+	aotCountPending(480, 61)
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetFloat(f, 3, t3f)
-	switch aotrt.DoPending(ts, f, 63, 3) {
+	switch aotrt.DoPending(ts, f, 61, 3) {
 	case aotrt.PendingRaised:
-		return aotCountUnwind(480, ts, f, 63)
+		return aotCountUnwind(480, ts, f, 61)
 	case aotrt.PendingLocals:
 		aotCountKind(480, 23) // frame locals changed by pending work
-		goto w63
+		goto w61
 	case aotrt.PendingBreaker:
 		aotCountKind(480, 24) // eval breaker after pending work
-		goto w63
+		goto w61
 	}
-	goto q63
-w63:
-	return aotCountAfter(480, ts, f, 63, 64)
+	goto q61
+w61:
+	return aotCountAfter(480, ts, f, 61, 62)
 s2:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
@@ -78448,15 +77114,15 @@ s29:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetInt(f, 11, t11i)
+	aotrt.SetInt(f, 10, t10i)
 	return aotCountStop(480, ts, f, 29)
 s31:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 11, t11i)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetInt(f, 10, t10i)
 	return aotCountStop(480, ts, f, 31)
 s33:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -78464,136 +77130,11 @@ s33:
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 33)
-s37:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 37)
-s38:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetValue(f, 8, t8v)
-	aotrt.SetNull(f, 9)
-	aotrt.SetInt(f, 10, t10i)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 38)
-s40:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 40)
-s42:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 42)
-s43:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 8, t8i)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 43)
-s44:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetInt(f, 5, t5i)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 44)
-s45:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 6, t6v)
-	aotrt.SetNull(f, 7)
-	aotrt.SetFloat(f, 8, t8f)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 45)
-s47:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetFloat(f, 4, t4f)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 47)
-s48:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetFloat(f, 3, t3f)
-	aotrt.SetInt(f, 11, t11i)
-	return aotCountStop(480, ts, f, 48)
-s50:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	return aotCountStop(480, ts, f, 50)
-s51:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	return aotCountStop(480, ts, f, 51)
-s52:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	return aotCountStop(480, ts, f, 52)
-s54:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
-	return aotCountStop(480, ts, f, 54)
-s55:
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 33)
+s36:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -78602,8 +77143,119 @@ s55:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetValue(f, 7, t7v)
-	return aotCountStop(480, ts, f, 55)
-s57:
+	aotrt.SetNull(f, 8)
+	aotrt.SetInt(f, 9, t9i)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 36)
+s38:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetInt(f, 8, t8i)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 38)
+s40:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetInt(f, 8, t8i)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 40)
+s41:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetInt(f, 8, t8i)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 41)
+s42:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetInt(f, 7, t7i)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 42)
+s43:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 43)
+s45:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetFloat(f, 3, t3f)
+	aotrt.SetFloat(f, 4, t4f)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 45)
+s46:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetFloat(f, 3, t3f)
+	aotrt.SetInt(f, 10, t10i)
+	return aotCountStop(480, ts, f, 46)
+s48:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	return aotCountStop(480, ts, f, 48)
+s49:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	return aotCountStop(480, ts, f, 49)
+s50:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	return aotCountStop(480, ts, f, 50)
+s52:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	return aotCountStop(480, ts, f, 52)
+s53:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetValue(f, 5, t5v)
+	aotrt.SetNull(f, 6)
+	aotrt.SetValue(f, 7, t7v)
+	return aotCountStop(480, ts, f, 53)
+s55:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -78614,8 +77266,8 @@ s57:
 	aotrt.SetValue(f, 7, t7v)
 	aotrt.SetNull(f, 8)
 	aotrt.SetFloat(f, 9, t9f)
-	return aotCountStop(480, ts, f, 57)
-s58:
+	return aotCountStop(480, ts, f, 55)
+s56:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
@@ -78624,6 +77276,15 @@ s58:
 	aotrt.SetValue(f, 5, t5v)
 	aotrt.SetNull(f, 6)
 	aotrt.SetInt(f, 7, t7i)
+	return aotCountStop(480, ts, f, 56)
+s58:
+	aotrt.SetInt(f, 0, l0_p0)
+	aotrt.SetInt(f, 1, l1_p1)
+	aotrt.SetInt(f, 2, l2_v0)
+	aotrt.SetValue(f, 3, t3v)
+	aotrt.SetNull(f, 4)
+	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
 	return aotCountStop(480, ts, f, 58)
 s60:
 	aotrt.SetInt(f, 0, l0_p0)
@@ -78634,29 +77295,20 @@ s60:
 	aotrt.SetFloat(f, 5, t5f)
 	aotrt.SetFloat(f, 6, t6f)
 	return aotCountStop(480, ts, f, 60)
-s62:
+s61:
 	aotrt.SetInt(f, 0, l0_p0)
 	aotrt.SetInt(f, 1, l1_p1)
 	aotrt.SetInt(f, 2, l2_v0)
 	aotrt.SetValue(f, 3, t3v)
 	aotrt.SetNull(f, 4)
 	aotrt.SetFloat(f, 5, t5f)
-	aotrt.SetFloat(f, 6, t6f)
-	return aotCountStop(480, ts, f, 62)
-s63:
-	aotrt.SetInt(f, 0, l0_p0)
-	aotrt.SetInt(f, 1, l1_p1)
-	aotrt.SetInt(f, 2, l2_v0)
-	aotrt.SetValue(f, 3, t3v)
-	aotrt.SetNull(f, 4)
-	aotrt.SetFloat(f, 5, t5f)
-	return aotCountStop(480, ts, f, 63)
+	return aotCountStop(480, ts, f, 61)
 }
 
 // rand.rf058 (gen/rand.py, line 478): (p0: int, p1: int, p2: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=5 B=0 C=0
+//	  1 LoadInt A=5 B=2 C=0
 //	  2 FloorDivide A=5 B=1 C=5
 //	  3 Move A=3 B=5 C=0
 //	  4 LoadConst A=11 B=1 C=0
@@ -78664,14 +77316,14 @@ s63:
 //	  6 LoadNull A=9 B=0 C=0
 //	  7 LoadGlobal A=5 B=1 C=0
 //	  8 LoadNull A=6 B=0 C=0
-//	  9 LoadConst A=7 B=2 C=0
+//	  9 LoadConst A=7 B=4 C=0
 //	 10 Call A=10 B=5 C=1
 //	 11 Call A=5 B=8 C=1
-//	 12 LoadConst A=6 B=3 C=0
+//	 12 LoadConst A=6 B=2 C=0
 //	 13 Add A=5 B=5 C=6
 //	 14 Remainder A=5 B=11 C=5
 //	 15 Move A=4 B=5 C=0
-//	 16 LoadConst A=14 B=4 C=0
+//	 16 LoadConst A=14 B=5 C=0
 //	 17 LoadGlobal A=9 B=0 C=0
 //	 18 LoadNull A=10 B=0 C=0
 //	 19 LoadGlobal A=11 B=1 C=0
@@ -78682,9 +77334,9 @@ s63:
 //	 24 LoadCommonConstant A=8 B=9 C=0
 //	 25 Call A=13 B=5 C=2
 //	 26 Call A=11 B=11 C=1
-//	 27 Call A=5 B=9 C=1
-//	 28 LoadConst A=6 B=3 C=0
-//	 29 Add A=5 B=5 C=6
+//	 27 Call A=6 B=9 C=1
+//	 28 LoadConst A=5 B=2 C=0
+//	 29 Add A=5 B=6 C=5
 //	 30 Remainder A=5 B=14 C=5
 //	 31 Move A=4 B=5 C=0
 //	 32 LoadGlobal A=5 B=1 C=0
@@ -78695,7 +77347,7 @@ s63:
 //	 37 LoadNull A=6 B=0 C=0
 //	 38 Move A=7 B=1 C=0
 //	 39 Call A=6 B=5 C=1
-//	 40 LoadConst A=5 B=5 C=0
+//	 40 LoadConst A=5 B=3 C=0
 //	 41 TrueDivide A=5 B=6 C=5
 //	 42 Subtract A=5 B=8 C=5
 //	 43 Return A=5 B=0 C=0
@@ -78923,14 +77575,14 @@ q26:
 		aotCountKind(481, 17) // C recursion near the limit
 		goto s27
 	}
-	t5f = math.Abs(t11f)
+	t6f = math.Abs(t11f)
 	if aotrt.Pending(ts) {
 		goto p27
 	}
 q27:
-	t6f = 1.0
-	xf = t5f + t6f
-	if xf != xf && t5f != t5f && t6f != t6f {
+	t5f = 1.0
+	xf = t6f + t5f
+	if xf != xf && t6f != t6f && t5f != t5f {
 		aotCountKind(481, 12) // two NaN operands
 		goto s29
 	}
@@ -79091,7 +77743,7 @@ w26:
 	return aotCountAfter(481, ts, f, 26, 27)
 p27:
 	aotCountPending(481, 27)
-	aotrt.SetFloat(f, 5, t5f)
+	aotrt.SetFloat(f, 6, t6f)
 	aotrt.SetFloat(f, 14, t14f)
 	switch aotrt.DoPending(ts, f, 27, 5) {
 	case aotrt.PendingRaised:
@@ -79307,10 +77959,10 @@ s42:
 // rand.rf059 (gen/rand.py, line 485): (p0: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=2 B=0 C=0
+//	  1 LoadInt A=2 B=2 C=0
 //	  2 FloorDivide A=2 B=0 C=2
 //	  3 Move A=1 B=2 C=0
-//	  4 LoadCommonConstant A=2 B=9 C=0
+//	  4 Nop A=0 B=0 C=0
 //	  5 Nop A=0 B=0 C=0
 //	  6 LoadGlobal A=2 B=0 C=0
 //	  7 LoadNull A=3 B=0 C=0
@@ -79329,7 +77981,6 @@ func aotBody_rand_Srf059(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64) aotr
 	f := aotrt.Push(ts, fn)
 	var (
 		l1_v0 int64
-		t2b   bool
 		t2f   float64
 		t2i   int64
 		t2v   aotrt.Value
@@ -79338,7 +77989,6 @@ func aotBody_rand_Srf059(ts *aotrt.Thread, fn *aotrt.Function, l0_p0 int64) aotr
 		v     aotrt.Value
 		xi    int64
 	)
-	_ = t2b
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
@@ -79355,7 +78005,6 @@ q0:
 	}
 	t2i = xi
 	l1_v0 = t2i
-	t2b = true
 	v, ok = aotrt.LoadGlobal(ts, f, 6, 0)
 	if !ok {
 		aotCountKind(482, 13) // global changed
@@ -79436,19 +78085,19 @@ s9:
 //	  1 Move A=3 B=1 C=0
 //	  2 LoadGlobal A=6 B=0 C=0
 //	  3 LoadNull A=7 B=0 C=0
-//	  4 LoadConst A=8 B=0 C=0
-//	  5 LoadConst A=9 B=1 C=0
+//	  4 LoadConst A=8 B=4 C=0
+//	  5 LoadConst A=9 B=5 C=0
 //	  6 Call A=6 B=6 C=2
 //	  7 Move A=4 B=6 C=0
 //	  8 LoadGlobal A=6 B=1 C=0
 //	  9 LoadNull A=7 B=0 C=0
-//	 10 LoadConst A=11 B=2 C=0
+//	 10 LoadInt A=11 B=1 C=0
 //	 11 LoadGlobal A=8 B=2 C=0
 //	 12 LoadNull A=9 B=0 C=0
 //	 13 LoadCommonConstant A=10 B=11 C=0
 //	 14 Subtract A=10 B=10 C=4
 //	 15 Call A=9 B=8 C=1
-//	 16 LoadConst A=8 B=3 C=0
+//	 16 LoadInt A=8 B=3 C=0
 //	 17 Remainder A=8 B=9 C=8
 //	 18 Add A=8 B=11 C=8
 //	 19 Call A=14 B=6 C=1
@@ -79461,8 +78110,8 @@ s9:
 //	 26 LoadGlobal A=6 B=4 C=0
 //	 27 LoadNull A=7 B=0 C=0
 //	 28 Move A=8 B=2 C=0
-//	 29 LoadConst A=9 B=4 C=0
-//	 30 LoadConst A=10 B=5 C=0
+//	 29 LoadConst A=9 B=1 C=0
+//	 30 LoadConst A=10 B=2 C=0
 //	 31 Call A=13 B=6 C=3
 //	 32 Call A=6 B=11 C=1
 //	 33 InplaceAdd A=6 B=15 C=6
@@ -79471,8 +78120,8 @@ s9:
 //	 36 JumpBackward A=21 B=0 C=0
 //	 37 LoadGlobal A=6 B=5 C=0
 //	 38 LoadNull A=7 B=0 C=0
-//	 39 LoadConst A=8 B=5 C=0
-//	 40 LoadConst A=9 B=6 C=0
+//	 39 LoadConst A=8 B=2 C=0
+//	 40 LoadConst A=9 B=3 C=0
 //	 41 Call A=6 B=6 C=2
 //	 42 Subtract A=7 B=4 C=4
 //	 43 Le A=6 B=6 C=7
@@ -80134,17 +78783,17 @@ s42:
 //	  5 Call A=6 B=6 C=1
 //	  6 Add A=6 B=9 C=6
 //	  7 Move A=3 B=6 C=0
-//	  8 LoadConst A=6 B=0 C=0
+//	  8 LoadConst A=6 B=2 C=0
 //	  9 Move A=4 B=6 C=0
 //	 10 LoadGlobal A=6 B=2 C=0
 //	 11 LoadNull A=7 B=0 C=0
-//	 12 LoadConst A=11 B=1 C=0
+//	 12 LoadInt A=11 B=1 C=0
 //	 13 LoadGlobal A=8 B=3 C=0
 //	 14 LoadNull A=9 B=0 C=0
-//	 15 LoadConst A=10 B=1 C=0
-//	 16 Call A=9 B=8 C=1
-//	 17 LoadConst A=8 B=2 C=0
-//	 18 Remainder A=8 B=9 C=8
+//	 15 LoadInt A=10 B=1 C=0
+//	 16 Call A=8 B=8 C=1
+//	 17 LoadInt A=9 B=3 C=0
+//	 18 Remainder A=8 B=8 C=9
 //	 19 Add A=8 B=11 C=8
 //	 20 Call A=13 B=6 C=1
 //	 21 GetIter A=13 B=13 C=0
@@ -80159,14 +78808,14 @@ s42:
 //	 30 LoadGlobal A=9 B=6 C=0
 //	 31 LoadNull A=10 B=0 C=0
 //	 32 Move A=11 B=3 C=0
-//	 33 LoadConst A=12 B=3 C=0
+//	 33 LoadConst A=12 B=1 C=0
 //	 34 Call A=9 B=9 C=2
 //	 35 Call A=6 B=6 C=2
 //	 36 Move A=3 B=6 C=0
 //	 37 JumpBackward A=22 B=0 C=0
 //	 38 LoadGlobal A=6 B=6 C=0
 //	 39 LoadNull A=7 B=0 C=0
-//	 40 LoadConst A=8 B=4 C=0
+//	 40 LoadInt A=8 B=19 C=0
 //	 41 Add A=8 B=0 C=8
 //	 42 Move A=9 B=0 C=0
 //	 43 Call A=6 B=6 C=2
@@ -80315,17 +78964,17 @@ q5:
 		aotCountKind(484, 2) // int64 overflow
 		goto s16
 	}
-	t9i = xi
+	t8i = xi
 	if aotrt.Pending(ts) {
 		goto p16
 	}
 q16:
-	t8i = 3
-	if t8i == 0 {
+	t9i = 3
+	if t9i == 0 {
 		aotCountKind(484, 3) // zero divisor
 		goto s18
 	}
-	xi = aotrt.ModInt(t9i, t8i)
+	xi = aotrt.ModInt(t8i, t9i)
 	t8i = xi
 	xi, ok = aotrt.AddInt(t11i, t8i)
 	if !ok {
@@ -80557,7 +79206,7 @@ p16:
 	aotrt.SetFloat(f, 4, l4_v1)
 	aotrt.SetValue(f, 6, t6v)
 	aotrt.SetNull(f, 7)
-	aotrt.SetInt(f, 9, t9i)
+	aotrt.SetInt(f, 8, t8i)
 	aotrt.SetInt(f, 11, t11i)
 	switch aotrt.DoPending(ts, f, 16, 6) {
 	case aotrt.PendingRaised:
@@ -80928,7 +79577,7 @@ s43:
 //	  4 LoadNull A=6 B=0 C=0
 //	  5 LoadGlobal A=7 B=1 C=0
 //	  6 LoadNull A=8 B=0 C=0
-//	  7 LoadConst A=9 B=0 C=0
+//	  7 LoadConst A=9 B=3 C=0
 //	  8 Call A=7 B=7 C=1
 //	  9 LoadGlobal A=8 B=2 C=0
 //	 10 LoadNull A=9 B=0 C=0
@@ -80936,24 +79585,24 @@ s43:
 //	 12 Move A=11 B=1 C=0
 //	 13 LoadConst A=12 B=1 C=0
 //	 14 Call A=8 B=8 C=3
-//	 15 LoadConst A=9 B=2 C=0
+//	 15 LoadInt A=9 B=0 C=0
 //	 16 Call A=5 B=5 C=3
 //	 17 Move A=0 B=5 C=0
 //	 18 LoadGlobal A=5 B=3 C=0
 //	 19 LoadNull A=6 B=0 C=0
-//	 20 LoadConst A=12 B=3 C=0
+//	 20 LoadInt A=12 B=1 C=0
 //	 21 LoadGlobal A=7 B=4 C=0
 //	 22 LoadNull A=8 B=0 C=0
-//	 23 LoadConst A=13 B=0 C=0
+//	 23 LoadConst A=13 B=3 C=0
 //	 24 LoadGlobal A=9 B=4 C=0
 //	 25 LoadNull A=10 B=0 C=0
 //	 26 LoadConst A=11 B=4 C=0
-//	 27 Call A=9 B=9 C=1
-//	 28 LoadConst A=10 B=3 C=0
-//	 29 Add A=9 B=9 C=10
+//	 27 Call A=10 B=9 C=1
+//	 28 LoadInt A=9 B=1 C=0
+//	 29 Add A=9 B=10 C=9
 //	 30 Remainder A=9 B=13 C=9
 //	 31 Call A=8 B=7 C=1
-//	 32 LoadConst A=7 B=5 C=0
+//	 32 LoadInt A=7 B=3 C=0
 //	 33 Remainder A=7 B=8 C=7
 //	 34 Add A=7 B=12 C=7
 //	 35 Call A=8 B=5 C=1
@@ -80970,10 +79619,10 @@ s43:
 //	 46 LoadNull A=15 B=0 C=0
 //	 47 LoadGlobal A=5 B=6 C=0
 //	 48 LoadNull A=6 B=0 C=0
-//	 49 LoadConst A=7 B=6 C=0
+//	 49 LoadConst A=7 B=2 C=0
 //	 50 LoadGlobal A=8 B=7 C=0
 //	 51 LoadNull A=9 B=0 C=0
-//	 52 LoadConst A=10 B=7 C=0
+//	 52 LoadConst A=10 B=5 C=0
 //	 53 LoadGlobal A=11 B=5 C=0
 //	 54 LoadNull A=12 B=0 C=0
 //	 55 Move A=13 B=2 C=0
@@ -81220,13 +79869,13 @@ q8:
 		aotCountKind(485, 2) // int64 overflow
 		goto s27
 	}
-	t9i = xi
+	t10i = xi
 	if aotrt.Pending(ts) {
 		goto p27
 	}
 q27:
-	t10i = 1
-	xi, ok = aotrt.AddInt(t9i, t10i)
+	t9i = 1
+	xi, ok = aotrt.AddInt(t10i, t9i)
 	if !ok {
 		aotCountKind(485, 2) // int64 overflow
 		goto s29
@@ -81506,7 +80155,7 @@ p27:
 	aotrt.SetNull(f, 6)
 	aotrt.SetValue(f, 7, t7v)
 	aotrt.SetNull(f, 8)
-	aotrt.SetInt(f, 9, t9i)
+	aotrt.SetInt(f, 10, t10i)
 	aotrt.SetInt(f, 12, t12i)
 	aotrt.SetInt(f, 13, t13i)
 	switch aotrt.DoPending(ts, f, 27, 5) {
@@ -81969,26 +80618,26 @@ s59:
 //	  5 Call A=5 B=5 C=1
 //	  6 Add A=5 B=8 C=5
 //	  7 Move A=3 B=5 C=0
-//	  8 LoadConst A=8 B=0 C=0
+//	  8 LoadConst A=8 B=2 C=0
 //	  9 LoadGlobal A=5 B=2 C=0
 //	 10 LoadNull A=6 B=0 C=0
-//	 11 LoadConst A=7 B=1 C=0
+//	 11 LoadConst A=7 B=3 C=0
 //	 12 Call A=5 B=5 C=1
-//	 13 LoadConst A=6 B=2 C=0
+//	 13 LoadInt A=6 B=1 C=0
 //	 14 Add A=5 B=5 C=6
 //	 15 FloorDivide A=5 B=8 C=5
 //	 16 Move A=4 B=5 C=0
-//	 17 LoadConst A=8 B=3 C=0
+//	 17 LoadConst A=8 B=4 C=0
 //	 18 LoadGlobal A=5 B=2 C=0
 //	 19 LoadNull A=6 B=0 C=0
 //	 20 Move A=7 B=4 C=0
-//	 21 Call A=5 B=5 C=1
-//	 22 LoadConst A=6 B=2 C=0
-//	 23 Add A=5 B=5 C=6
+//	 21 Call A=6 B=5 C=1
+//	 22 LoadInt A=5 B=1 C=0
+//	 23 Add A=5 B=6 C=5
 //	 24 FloorDivide A=8 B=8 C=5
 //	 25 LoadGlobal A=5 B=3 C=0
 //	 26 LoadNull A=6 B=0 C=0
-//	 27 LoadConst A=7 B=4 C=0
+//	 27 LoadConst A=7 B=5 C=0
 //	 28 Call A=5 B=5 C=1
 //	 29 Eq A=5 B=8 C=5
 //	 30 Move A=0 B=5 C=0
@@ -82007,13 +80656,13 @@ s59:
 //	 43 Negative A=5 B=5 C=0
 //	 44 Move A=2 B=5 C=0
 //	 45 Jump A=48 B=0 C=0
-//	 46 LoadConst A=5 B=5 C=0
+//	 46 LoadConst A=5 B=6 C=0
 //	 47 Move A=4 B=5 C=0
 //	 48 LoadGlobal A=15 B=3 C=0
 //	 49 LoadNull A=16 B=0 C=0
 //	 50 LoadGlobal A=9 B=5 C=0
 //	 51 LoadNull A=10 B=0 C=0
-//	 52 LoadConst A=11 B=6 C=0
+//	 52 LoadConst A=11 B=1 C=0
 //	 53 LoadGlobal A=5 B=6 C=0
 //	 54 LoadNull A=6 B=0 C=0
 //	 55 LoadConst A=7 B=7 C=0
@@ -82212,13 +80861,13 @@ q12:
 		aotCountKind(486, 2) // int64 overflow
 		goto s21
 	}
-	t5i = xi
+	t6i = xi
 	if aotrt.Pending(ts) {
 		goto p21
 	}
 q21:
-	t6i = 1
-	xi, ok = aotrt.AddInt(t5i, t6i)
+	t5i = 1
+	xi, ok = aotrt.AddInt(t6i, t5i)
 	if !ok {
 		aotCountKind(486, 2) // int64 overflow
 		goto s23
@@ -82506,7 +81155,7 @@ p21:
 	aotrt.SetFloat(f, 2, l2_p2)
 	aotrt.SetFloat(f, 3, l3_v0)
 	aotrt.SetInt(f, 4, l4_v1)
-	aotrt.SetInt(f, 5, t5i)
+	aotrt.SetInt(f, 6, t6i)
 	aotrt.SetInt(f, 8, t8i)
 	switch aotrt.DoPending(ts, f, 21, 5) {
 	case aotrt.PendingRaised:
@@ -82952,7 +81601,7 @@ s62:
 // same_a.f (gen/same_a.py, line 5): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=1 C=0
 //	  2 Add A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -83010,7 +81659,7 @@ s2:
 // same_a.F (gen/same_a.py, line 9): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=10 C=0
 //	  2 Add A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -83072,7 +81721,7 @@ s2:
 //	  2 LoadNull A=2 B=0 C=0
 //	  3 Move A=3 B=0 C=0
 //	  4 Call A=1 B=1 C=1
-//	  5 LoadConst A=2 B=0 C=0
+//	  5 LoadInt A=2 B=100 C=0
 //	  6 Multiply A=4 B=1 C=2
 //	  7 LoadGlobal A=1 B=1 C=0
 //	  8 LoadNull A=2 B=0 C=0
@@ -83246,7 +81895,7 @@ s11:
 // same_b.f (gen/same_b.py, line 4): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=2 C=0
 //	  2 Add A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -83304,7 +81953,7 @@ s2:
 // same_b.F (gen/same_b.py, line 8): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=20 C=0
 //	  2 Add A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -83540,7 +82189,7 @@ s11:
 // stops.hook (gen/stops.py, line 9): (a: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=1 B=0 C=0
+//	  1 LoadInt A=1 B=1 C=0
 //	  2 Add A=1 B=0 C=1
 //	  3 Return A=1 B=0 C=0
 
@@ -83602,7 +82251,7 @@ s2:
 //	  2 LoadNull A=2 B=0 C=0
 //	  3 Move A=3 B=0 C=0
 //	  4 Call A=1 B=1 C=1
-//	  5 LoadConst A=2 B=0 C=0
+//	  5 LoadInt A=2 B=3 C=0
 //	  6 Multiply A=1 B=1 C=2
 //	  7 Return A=1 B=0 C=0
 
@@ -83715,7 +82364,7 @@ s6:
 //	  2 LoadNull A=2 B=0 C=0
 //	  3 Move A=3 B=0 C=0
 //	  4 Call A=1 B=1 C=1
-//	  5 LoadConst A=2 B=0 C=0
+//	  5 LoadInt A=2 B=1 C=0
 //	  6 Subtract A=1 B=1 C=2
 //	  7 Return A=1 B=0 C=0
 
@@ -84038,7 +82687,7 @@ s8:
 // stops.spin (gen/stops.py, line 25): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=3 B=0 C=0
+//	  1 LoadInt A=3 B=0 C=0
 //	  2 Move A=1 B=3 C=0
 //	  3 LoadGlobal A=3 B=0 C=0
 //	  4 LoadNull A=4 B=0 C=0
@@ -84048,7 +82697,7 @@ s8:
 //	  8 ForIter A=5 B=3 C=16
 //	  9 Move A=2 B=5 C=0
 //	 10 Move A=4 B=1 C=0
-//	 11 LoadConst A=6 B=1 C=0
+//	 11 LoadInt A=6 B=7 C=0
 //	 12 And A=5 B=5 C=6
 //	 13 InplaceAdd A=4 B=4 C=5
 //	 14 Move A=1 B=4 C=0
@@ -84227,7 +82876,7 @@ s13:
 // stops.watched (gen/stops.py, line 32): (n: int) -> int
 //
 //	  0 Nop A=0 B=0 C=0
-//	  1 LoadConst A=4 B=0 C=0
+//	  1 LoadInt A=4 B=1 C=0
 //	  2 Move A=1 B=4 C=0
 //	  3 LoadConst A=4 B=1 C=0
 //	  4 Move A=2 B=4 C=0
@@ -84236,7 +82885,7 @@ s13:
 //	  7 Move A=6 B=0 C=0
 //	  8 Call A=5 B=4 C=1
 //	  9 Move A=3 B=5 C=0
-//	 10 LoadConst A=4 B=2 C=0
+//	 10 LoadInt A=4 B=0 C=0
 //	 11 Multiply A=4 B=5 C=4
 //	 12 Add A=7 B=4 C=1
 //	 13 LoadGlobal A=4 B=1 C=0
@@ -84456,14 +83105,14 @@ s17:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 JumpIfFalse A=1 B=4 C=0
-//	  2 LoadConst A=4 B=0 C=0
+//	  2 LoadInt A=4 B=1 C=0
 //	  3 Move A=2 B=4 C=0
 //	  4 LoadGlobal A=4 B=0 C=0
 //	  5 LoadNull A=5 B=0 C=0
 //	  6 Move A=6 B=0 C=0
 //	  7 Call A=4 B=4 C=1
 //	  8 Move A=3 B=4 C=0
-//	  9 LoadConst A=5 B=1 C=0
+//	  9 LoadInt A=5 B=0 C=0
 //	 10 Multiply A=4 B=4 C=5
 //	 11 CheckFast A=2 B=0 C=0
 //	 12 Add A=4 B=4 C=2
@@ -84656,14 +83305,14 @@ s12:
 //	 14 Call A=7 B=4 C=1
 //	 15 LoadGlobal A=4 B=3 C=0
 //	 16 LoadNull A=5 B=0 C=0
-//	 17 LoadConst A=6 B=1 C=0
+//	 17 LoadInt A=6 B=5 C=0
 //	 18 Subtract A=6 B=2 C=6
 //	 19 Call A=4 B=4 C=1
 //	 20 Add A=10 B=7 C=4
 //	 21 LoadGlobal A=4 B=4 C=0
 //	 22 LoadNull A=5 B=0 C=0
 //	 23 Move A=6 B=2 C=0
-//	 24 LoadConst A=7 B=2 C=0
+//	 24 LoadInt A=7 B=7 C=0
 //	 25 Call A=4 B=4 C=2
 //	 26 Add A=7 B=10 C=4
 //	 27 LoadGlobal A=4 B=5 C=0
@@ -84673,21 +83322,21 @@ s12:
 //	 31 Add A=4 B=7 C=4
 //	 32 InplaceAdd A=5 B=9 C=4
 //	 33 Move A=1 B=5 C=0
-//	 34 LoadConst A=4 B=3 C=0
+//	 34 LoadConst A=4 B=1 C=0
 //	 35 Multiply A=5 B=5 C=4
-//	 36 LoadConst A=4 B=4 C=0
+//	 36 LoadConst A=4 B=2 C=0
 //	 37 Add A=5 B=5 C=4
 //	 38 Move A=3 B=5 C=0
 //	 39 Move A=4 B=1 C=0
-//	 40 LoadConst A=6 B=5 C=0
+//	 40 LoadConst A=6 B=3 C=0
 //	 41 Power A=5 B=5 C=6
-//	 42 LoadConst A=6 B=6 C=0
+//	 42 LoadConst A=6 B=4 C=0
 //	 43 Power A=6 B=3 C=6
 //	 44 Add A=5 B=5 C=6
-//	 45 LoadConst A=6 B=7 C=0
+//	 45 LoadConst A=6 B=5 C=0
 //	 46 Power A=6 B=3 C=6
 //	 47 Add A=5 B=5 C=6
-//	 48 LoadConst A=6 B=8 C=0
+//	 48 LoadConst A=6 B=6 C=0
 //	 49 Power A=6 B=3 C=6
 //	 50 Add A=5 B=5 C=6
 //	 51 InplaceAdd A=4 B=4 C=5

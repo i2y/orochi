@@ -43,7 +43,7 @@ def f(n):
 	walkTestCodeObjects(module, func(co *PyCodeObject) {
 		codeReady(co)
 		objects++
-		generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+		generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 		for i := range generic {
 			if generic[i] != co.code[i] {
 				specialized++
@@ -59,7 +59,7 @@ def f(n):
 			Names: make([]string, len(co.coNames.ObItem)), Instrs: slices.Clone(co.code),
 			Positions: co.positions(), Handlers: co.coExceptiontable,
 		}
-		if err := bytecode.ValidateSpecialized(bc); err != nil {
+		if err := bytecode.ValidateSpecialized(bc, codeConstantPool(co)); err != nil {
 			t.Errorf("%s: specialized code does not validate: %v", co.coQualname.goString(), err)
 		}
 		encoded, err := marshal_read_code(PyBytes_AS_STRING(marshal_code_bytes(co)))
@@ -120,14 +120,14 @@ def f(d):
 // pyc files carry generic instructions only.
 func TestMarshalRejectsSpecificOpcode(t *testing.T) {
 	ts := newInitializedThreadState(t)
-	co := marshalTestCompile(t, ts, "x = a + 1\n", "<specific>")
+	co := marshalTestCompile(t, ts, "x = a + 1000\n", "<specific>")
 	data := []byte(marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
 	codeBytes := PyBytes_AS_STRING(marshal_code_bytes(co))
 	payload := bytes.Index(data, []byte(codeBytes))
 	if payload < 0 {
 		t.Fatal("the marshaled code bytes do not occur in the data")
 	}
-	generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+	generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 	pc, pos, opAt := 0, 0, -1
 	for pc < len(co.code) && pos < len(codeBytes) {
 		start := pos
@@ -180,7 +180,7 @@ def f(x):
 				continue
 			}
 			found++
-			generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+			generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 			if generic[pc].Op != bytecode.OpLoadConst || generic[pc].A != in.C>>16 || generic[pc].B != in.C&0xffff {
 				t.Errorf("%s instruction %d: inverse is %v, want its packed LoadConst", co.coQualname.goString(), pc, generic[pc])
 			}
@@ -210,7 +210,7 @@ def f(xs):
 				continue
 			}
 			found++
-			generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+			generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 			if generic[pc].Op != bytecode.OpLoadConst || generic[pc].A != in.C>>16 || generic[pc].B != in.C&0xffff {
 				t.Errorf("%s instruction %d: inverse is %v, want its packed LoadConst", co.coQualname.goString(), pc, generic[pc])
 			}
@@ -240,13 +240,13 @@ def quickened_later(x):
 		t.Fatal("no function quickened_later in __main__")
 	}
 	co := asFunction(fn).funcCode
-	if co.coCaches != nil || !slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem))) {
+	if co.coCaches != nil || !slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))) {
 		t.Fatal("the code of a function that has not run has inline caches or specialized instructions")
 	}
 	if res := PyObject_Vectorcall(ts, fn, []Value{MakeInt(3)}, nil); res.IsNULL() {
 		t.Fatalf("call: %s", formatExceptionForPanic(ts))
 	}
-	if len(co.coCaches) != len(co.code) || slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem))) {
+	if len(co.coCaches) != len(co.code) || slices.Equal(co.code, bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))) {
 		t.Fatal("the first call did not specialize the code and make its inline caches")
 	}
 }
@@ -309,7 +309,7 @@ for i in range(8):
 	if found < 0 {
 		t.Fatal("caller did not specialize its simple positional call")
 	}
-	generic := bytecode.Generalize(callerCode.code, len(callerCode.coConsts.ObItem))
+	generic := bytecode.Generalize(callerCode.code, len(callerCode.coConsts.ObItem), codeConstantPool(callerCode))
 	if generic[found].Op != bytecode.OpCall {
 		t.Errorf("generic view at %d is %s, want Call", found, generic[found].Op)
 	}
@@ -399,7 +399,7 @@ for i in range(8):
 	warmAdaptiveCallCache(t, ts, measure, []Value{PyList_New(0).value()}, func() bool {
 		return cache.kind == cacheCallLen && !cache.value.isNULL()
 	})
-	generic := bytecode.Generalize(code.code, len(code.coConsts.ObItem))
+	generic := bytecode.Generalize(code.code, len(code.coConsts.ObItem), codeConstantPool(code))
 	if generic[found].Op != bytecode.OpCall {
 		t.Errorf("generic view at %d is %s, want Call", found, generic[found].Op)
 	}
@@ -427,7 +427,7 @@ func TestMarshalRejectsAdaptiveCallOpcode(t *testing.T) {
 	if payload < 0 {
 		t.Fatal("the marshaled code bytes do not occur in the data")
 	}
-	generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+	generic := bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
 	pc, pos, opAt := 0, 0, -1
 	for pc < len(co.code) && pos < len(codeBytes) {
 		start := pos

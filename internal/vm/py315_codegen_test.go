@@ -464,3 +464,210 @@ for s in srcs:
     print(sorted((wm.lineno, str(wm.message)) for wm in caught))
 `)
 }
+
+// TestCodegenAugassignPositions raises in the store of augmented
+// assignments, which is at the target, and in the operation, which is at
+// the statement.
+func TestCodegenAugassignPositions(t *testing.T) {
+	checkSameAsCPython(t, `
+class A:
+    __slots__ = ()
+    x = 1
+class S:
+    def __getitem__(self, k): return 1
+    def __add__(self, o): return 1/0
+class G(dict):
+    def __setitem__(self, k, v): 1/0
+for src in ['t[0] += 1', 't[0] += (\n 1)', 't[\n0] -= 1', 't[0:1] += (1,)', 'a.x += 1', '(a\n  .x) += 1', 's[0:1] += 1', 's += 1', 's[0] -= 1',
+            'def f():\n  global s\n  s += (\n   1)\nf()', 'a.y += 1', 'u += 1', 't[5] += 1', 's[0][1] += 1', '(1, 2)[0] += 1', 'exec("t[1] *= 2", {"t": t})']:
+    ns = {'t': (1, 2), 'a': A(), 's': S()}
+    try:
+        exec(compile(src, 'x', 'exec'), ns)
+    except Exception as e:
+        tb = e.__traceback__.tb_next
+        while tb.tb_next and tb.tb_next.tb_frame.f_code.co_filename == 'x': tb = tb.tb_next
+        print(repr(src), type(e).__name__, e, list(tb.tb_frame.f_code.co_positions())[tb.tb_lasti // 2])
+`)
+}
+
+// TestCodegenReturn is of the lines and the constants of return
+// statements: a constant is loaded after the finally blocks have run.
+func TestCodegenReturn(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+srcs = ['def f():\n  try: return 300\n  finally: x = 301', 'def f():\n  try:\n    return 300\n  finally:\n    x = 301',
+        'def f():\n  return (\n   300)', 'def f():\n  return (\n   x)', 'def f():\n  try:\n    return (\n     300)\n  finally:\n    x = 301',
+        'def f():\n  with c:\n    return 300', 'def f():\n  with c:\n    return (\n     300)', 'def f():\n  with c:\n    return x', 'def f():\n  with c:\n    return',
+        'def f():\n  for i in 1, 2:\n    try:\n      return 300\n    finally:\n      try:\n        return 301\n      finally:\n        x',
+        'def f():\n  try:\n    1/0\n  except E as e:\n    return 300\n  finally:\n    x', 'def f():\n  try:\n    1/0\n  except E as e:\n    return "a"',
+        'def f():\n  try:\n    return\n  finally:\n    x', 'def f():\n  yield\n  return 300', 'def f():\n  if x: return 300\n  return 301']
+class C:
+    def __enter__(self): pass
+    def __exit__(self, *a): pass
+for src in srcs:
+    ns = {'c': C(), 'x': 5, 'E': ZeroDivisionError}
+    exec(compile(src, 'x', 'exec'), ns)
+    f = ns['f']
+    lines = []
+    def trace(frame, event, arg):
+        if frame.f_code is not f.__code__: return
+        lines.append((event, frame.f_lineno, arg if event != 'exception' else 0))
+        return trace
+    sys.settrace(trace)
+    r = f()
+    if hasattr(r, 'send'): r = list(r)
+    sys.settrace(None)
+    print(repr(src), r, f.__code__.co_consts, sorted({l[2] or 0 for l in f.__code__.co_lines()}), lines)
+for src in ['async def f():\n  yield\n  return 300', 'async def f():\n  yield\n  return (\n    x)', 'async def f():\n  return 1; yield', 'return 5', 'class A: return x',
+            'def f():\n  try: pass\n  except* E:\n    return 5']:
+    try: compile(src, 'x', 'exec')
+    except SyntaxError as e: print(e, e.lineno, e.offset, e.end_lineno, e.end_offset)
+`)
+}
+
+// TestCodegenStaticAttributes is of __static_attributes__: the attributes
+// that a method stores in its first argument, whatever its name.
+func TestCodegenStaticAttributes(t *testing.T) {
+	checkSameAsCPython(t, `
+class C:
+    def f(self):
+        self.a = self.b = 42
+        self.c: int = 5
+        self.no_value: int
+        (self.q, *self.r) = 1, 2
+        for self.z in []: pass
+        with x as self.w: pass
+        self.aug += 1
+        self.sub[0] = 1
+        self.x.y = 1
+        del self.dd
+        self.load
+        other.o = 1
+        def g(): self.nested = 1
+        lambda: (self.lm)
+        [0 for self.comp in x]
+        try: pass
+        except E: self.exc = 1
+        match x:
+            case y: self.m = 1
+    def g(this): this.y = 1
+    @classmethod
+    def h(cls): cls.k = 1
+    @staticmethod
+    def s(first, self): self.s1 = 1; first.s2 = 1
+    def noargs(): self.n1 = 1
+    def star(*self): self.st = 1
+    def pos(self, /, *, k): self.pos1 = 1; k.pos2 = 1
+    async def m(self): self.async_ = 1
+    class D:
+        def i(self): self.inner = 1
+    __private = 1
+    def p(self): self.__priv = 1; self.__dunder__ = 1
+print(C.__static_attributes__, C.D.__static_attributes__)
+def outer():
+    class E:
+        def f(self):
+            self.x = 1
+            def u(): self.y = 2
+            def v(self): self.v = 2
+            class G:
+                def f(self): self.g1 = 1
+            return G
+    return E
+print(outer().__static_attributes__, outer().f(outer()).__static_attributes__)
+class Empty: pass
+class T[X]:
+    def f(self): self.t = 1
+print(Empty.__static_attributes__, T.__static_attributes__)
+`)
+}
+
+// TestCodegenGenexpIterator is of the iterator of a generator expression,
+// which its code makes when it is called: the errors of iter(), what the
+// frame shows, and its code in a function of its own.
+func TestCodegenGenexpIterator(t *testing.T) {
+	checkSameAsCPython(t, `
+import traceback, sys, types
+class I:
+    def __iter__(self):
+        print([sys._getframe(i).f_code.co_name for i in range(3)], sys._getframe(1).f_lineno)
+        return iter([1, 2])
+class Bad:
+    def __iter__(self): return 5
+    def __aiter__(self): return 5
+class Raise:
+    def __iter__(self): 1/0
+    def __aiter__(self): 1/0
+class AI:
+    def __aiter__(self): print('aiter'); return self
+    async def __anext__(self): raise StopAsyncIteration
+def f(o):
+    return (x
+         for x in
+           o)
+async def af(o):
+    return (x async
+         for x in
+           o)
+def arun(c):
+    try: c.send(None)
+    except StopIteration as e: return e.value
+g = f(I())
+print({k: type(v).__name__ for k, v in g.gi_frame.f_locals.items()}, g.gi_frame.f_lineno, g.gi_yieldfrom)
+print(next(g), {k: type(v).__name__ for k, v in g.gi_frame.f_locals.items()}, list(g))
+ag = arun(af(AI()))
+print(type(ag).__name__, {k: type(v).__name__ for k, v in ag.ag_frame.f_locals.items()})
+for o in 5, None, Bad(), Raise(), int, I:
+    for h in f, lambda o: arun(af(o)):
+        try: print(type(h(o)).__name__)
+        except Exception as e:
+            tb = e.__traceback__
+            rows = []
+            while tb: rows.append((tb.tb_frame.f_code.co_name, tb.tb_lineno)); tb = tb.tb_next
+            print(type(e).__name__, e, rows)
+def ng(g, *args, **kw):
+    return types.FunctionType(g.gi_code, {})(*args, **kw)
+for args in (1,), (None,), (object,), ([1, 2],), (iter([3]),), (range(2),), (), (1, 2), (I(),), (Raise(),):
+    for g in (x for x in range(3)), (x * y for x in range(3) for y in range(x)):
+        try:
+            g = ng(g, *args)
+            print(type(g).__name__, g.__name__, list(g))
+        except Exception as e: print(type(e).__name__, e)
+g = (x for x in [1, 2, 3])
+for c in g.gi_code, g.gi_code.replace(co_name='other'), g.gi_code.replace(co_firstlineno=50):
+    h = types.FunctionType(c, {})(iter('ab'))
+    print(h.__name__, list(h), h.gi_frame)
+def tr(fr, ev, arg):
+    print(ev, fr.f_code.co_name, fr.f_lineno - fr.f_code.co_firstlineno); return tr
+sys.settrace(tr)
+g = f([7])
+r = list(g)
+sys.settrace(None)
+print(r)
+print([sum(x for x in range(n)) for n in range(5)], dict((k, v) for k, v in zip('ab', (1, 2))), max((x for x in ()), default=9))
+def deep(n): return (x for x in deep(n - 1)) if n else iter([1])
+print(list(deep(20)))
+try: list(deep(100000))
+except RecursionError as e: print(type(e).__name__)
+`)
+}
+
+// TestCodegenGenexpFlags runs the code of a generator expression without
+// the flag that makes its call return a generator, which must not crash.
+func TestCodegenGenexpFlags(t *testing.T) {
+	out, stderr, _ := runOrochi(`
+import types
+g = (x for x in [1, 2])
+for flags in 0, 0x03, 0x13, 0x20, 0x80, 0x100, 0x200, 0x2b3:
+    try:
+        c = g.gi_code.replace(co_flags=flags)
+        r = types.FunctionType(c, {})([1, 2])
+        for close in 'close', '__await__':
+            getattr(r, close, lambda: 0)()
+    except BaseException as e: pass
+print('done')
+`)
+	if out != "done\n" {
+		t.Errorf("got %q, %q", out, stderr)
+	}
+}

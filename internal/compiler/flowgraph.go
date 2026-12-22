@@ -657,7 +657,7 @@ func propagateRegisterCopies(instrs []bytecode.Instr, handlers []bytecode.Handle
 	}
 	for pc := range instrs {
 		in := &instrs[pc]
-		if in.Op == bytecode.OpMove && in.A >= tempRegBase && in.A < cellRegBase && reads[in.A] == 0 {
+		if (in.Op == bytecode.OpMove || loadsConst(in.Op)) && in.A >= tempRegBase && in.A < cellRegBase && reads[in.A] == 0 {
 			in.Op = bytecode.OpNop
 			in.A, in.B, in.C = 0, 0, 0
 		}
@@ -920,19 +920,17 @@ func resolveExitLines(instrs []bytecode.Instr, positions []bytecode.Position, ha
 
 // optimizeRegisterSequence is the part of optimize_cfg that is implemented
 // so far, in C's order: remove_unreachable, resolve_line_numbers,
-// optimize_load_const (its conditional jumps), remove_unreachable again and
-// remove_redundant_nops_and_jumps. inline_small_or_no_lineno_blocks,
-// optimize_basic_block and remove_redundant_nops_and_pairs are not
-// translated yet.
-func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, consts ...[]bytecode.Const) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	var constTable []bytecode.Const
-	if len(consts) != 0 {
-		constTable = consts[0]
-	}
+// optimize_load_const (its conditional jumps), optimize_basic_block (the
+// folding of constants, constfold.go), remove_unreachable again and
+// remove_redundant_nops_and_jumps. inline_small_or_no_lineno_blocks and
+// remove_redundant_nops_and_pairs are not translated yet. The constants
+// that it makes are added to consts.
+func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, consts *constTable) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
 	instrs, positions, handlers = duplicateExitBlocks(instrs, positions, handlers)
 	propagateLineNumbers(instrs, positions, handlers)
-	foldConstantConditionalJumps(instrs, positions, handlers, constTable)
+	foldConstantConditionalJumps(instrs, positions, handlers, consts.order)
+	foldConstants(instrs, positions, handlers, consts)
 	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
 	// The effects model does not use localsplus metadata; the instruction
 	// slice is enough for copy propagation's register-identity comparisons.

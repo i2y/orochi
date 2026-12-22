@@ -18,10 +18,9 @@ type OpInfo struct {
 // one function per row and find the operation in its Disassemble). An
 // instruction of another operation rejects its function, and so does one
 // with flags (generic code has none on these operations). The compiler
-// emits OpPositive, OpToBool and OpLoadInt only outside function bodies of
-// the supported constructs (+x is OpIntrinsic1; ToBool ends a with
-// statement; LoadInt is in annotations and imports), so they are not in
-// the set. The in-place forms of the binary operations are those of
+// emits OpPositive and OpToBool only outside function bodies of the
+// supported constructs (+x is OpIntrinsic1; ToBool ends a with statement),
+// so they are not in the set. The in-place forms of the binary operations are those of
 // augmented assignments; on int, float and bool, which have no in-place
 // methods, they compute what the binary operations compute. In Types, an
 // int operand of an arithmetic operation may also be a bool (True + 1 is
@@ -31,6 +30,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpNop, "the function's entry (RESUME), a line without code", "-"},
 	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
 	{bytecode.OpLoadConst, "a constant", "int in int64, float, bool, None"},
+	{bytecode.OpLoadInt, "an int from 0 to 255 (LOAD_SMALL_INT)", "int"},
 	{bytecode.OpLoadNone, "None, the implicit return None", "None"},
 	{bytecode.OpLoadCommonConstant, "the constants True, False and -1 (LOAD_COMMON_CONSTANT)", "bool, int"},
 	{bytecode.OpLoadNull, "the empty self slot of a call f(...)", "NULL"},

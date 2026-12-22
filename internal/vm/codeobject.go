@@ -63,10 +63,9 @@ type PyCodeObject struct {
 
 	coConsts *TupleObject
 	// consts are the constants that the specialized instructions load by
-	// their index: those of coConsts, followed, when a combined form of
-	// the instructions reads a common constant that is a value, by the
-	// values of CONSTANT_NONE to CONSTANT_MINUS_ONE (codeConstantPool).
-	// They are set when co is quickened.
+	// their index: those of coConsts, followed by the small ints and the
+	// common constants that combined forms of the instructions read
+	// (bytecode.PoolConst). They are set when co is quickened.
 	consts           []Value
 	coNames          *TupleObject
 	coExceptiontable []bytecode.Handler
@@ -239,7 +238,7 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 	// their inline caches. The load-time forms of orochi's instructions
 	// likewise disappear here: their generic inverse is compared whole,
 	// operation, flags and operands.
-	coGeneric, cpGeneric = bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem)), bytecode.Generalize(monitoringBaseInstructions(cp), len(cp.coConsts.ObItem))
+	coGeneric, cpGeneric = genericInstructions(co), genericInstructions(cp)
 	for i := range coGeneric {
 		if coGeneric[i] != cpGeneric[i] {
 			goto unequal
@@ -343,7 +342,7 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 	// orochi: C scrambles in the operation and the argument of each
 	// instruction (see code_richcompare); here the generic inverse's
 	// operation, flags and operands.
-	for _, in := range bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem)) {
+	for _, in := range genericInstructions(co) {
 		SCRAMBLE_IN(uint64(in.Op))
 		SCRAMBLE_IN(uint64(in.Flags))
 		SCRAMBLE_IN(uint64(int64(in.A)))
@@ -546,7 +545,7 @@ func identify_unbound_names(ts *ThreadState, co *PyCodeObject,
 	// but for co_names.
 	var unbound co_unbound_counts
 	numdupes := 0
-	for _, inst := range bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem)) {
+	for _, inst := range genericInstructions(co) {
 		if inst.Op == bytecode.OpLoadAttr || inst.Op == bytecode.OpLoadMethod {
 			name := PyTuple_GET_ITEM(co.coNames, int(inst.C))
 			if r := PySet_Contains(ts, attrnames, name); r != 0 {
@@ -839,7 +838,7 @@ func code_returns_only_none(co *PyCodeObject) bool {
 	if !_PyCode_CheckPureFunction(co, nil) {
 		return false
 	}
-	instrs := bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem))
+	instrs := genericInstructions(co)
 	for i, inst := range instrs {
 		if inst.Op != bytecode.OpReturn {
 			continue
@@ -977,22 +976,46 @@ func codeReady(co *PyCodeObject) {
 // either way (bytecode.Generalize).
 func codeQuicken(co *PyCodeObject) {
 	co.consts = co.coConsts.ObItem
-	if bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)) {
-		co.consts = codeConstantPool(co.consts)
+	if pool := bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)); len(pool) != 0 {
+		consts := make([]Value, len(co.consts), len(co.consts)+len(pool))
+		copy(consts, co.consts)
+		common := commonConstantValues()
+		for _, p := range pool {
+			if b, ok := p.Common(); ok {
+				consts = append(consts, common[b-CONSTANT_NONE])
+			} else {
+				consts = append(consts, MakeInt(int64(p)))
+			}
+		}
+		co.consts = consts
 	}
 	co.coCaches = make([]inlineCache, len(co.code))
 }
 
-// codeConstantPool returns the constants that the specialized instructions
-// of a code object with the constants consts load by their index
-// (PyCodeObject.consts) when a combined form reads a common constant from
-// CONSTANT_NONE to CONSTANT_MINUS_ONE: consts, followed by the values of
-// those.
-func codeConstantPool(consts []Value) []Value {
-	values := commonConstantValues()
-	pool := make([]Value, len(consts), len(consts)+len(values))
-	copy(pool, consts)
-	return append(pool, values[:]...)
+// codeConstantPool returns what bytecode.Specialize returned for co: the
+// constants of co.consts after those of co_consts.
+func codeConstantPool(co *PyCodeObject) []bytecode.PoolConst {
+	n := len(co.coConsts.ObItem)
+	if len(co.consts) <= n {
+		return nil
+	}
+	common := commonConstantValues()
+	pool := make([]bytecode.PoolConst, 0, len(co.consts)-n)
+	for _, v := range co.consts[n:] {
+		if i := slices.IndexFunc(common[:], func(c Value) bool { return Is(c, v) }); i >= 0 {
+			pool = append(pool, bytecode.PoolConst(^(CONSTANT_NONE + i)))
+		} else {
+			pool = append(pool, bytecode.PoolConst(v.smallInt()))
+		}
+	}
+	return pool
+}
+
+// genericInstructions returns the generic instructions of co, which
+// co_code, marshal and code comparison see, without its specializations and
+// instrumentation.
+func genericInstructions(co *PyCodeObject) []bytecode.Instr {
+	return bytecode.Generalize(monitoringBaseInstructions(co), len(co.coConsts.ObItem), codeConstantPool(co))
 }
 
 // commonConstantValues returns the values of the common constants from

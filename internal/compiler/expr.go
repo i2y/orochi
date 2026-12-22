@@ -16,26 +16,6 @@ import (
 	"github.com/i2y/orochi/internal/symtable"
 )
 
-// negateConstant returns -v for a numeric constant. orochi: this is
-// flowgraph.c's unary-minus folding, done while the expression visitor still
-// sees the AST.
-func negateConstant(v ast.ConstantValue) (ast.ConstantValue, bool) {
-	switch x := v.(type) {
-	case *big.Int:
-		return new(big.Int).Neg(new(big.Int).Set(x)), true
-	case float64:
-		return -x, true
-	case complex128:
-		return -x, true
-	case bool:
-		if x {
-			return big.NewInt(-1), true
-		}
-		return big.NewInt(0), true
-	}
-	return nil, false
-}
-
 func (c *compiler) emitLoadConst(loc location, dst int32, v ast.ConstantValue) int32 {
 	idx := c.addConst(constFromPython(v))
 	c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
@@ -207,14 +187,6 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		c.u.seq.emit(loc, binop(x.Op), 0, dst, l, r)
 		return nil
 	case *ast.UnaryOp:
-		if x.Op == ast.USub {
-			if operand, ok := x.Operand.(*ast.Constant); ok {
-				if folded, ok := negateConstant(operand.Value); ok {
-					c.emitLoadConst(loc, dst, folded)
-					return nil
-				}
-			}
-		}
 		v := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Operand, v); ex != nil {
 			return ex
@@ -247,15 +219,6 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		}
 		return c.codegenStoreTarget(x.Target, dst)
 	case *ast.Tuple:
-		if allConstants(x.Elts) {
-			vals := make([]bytecode.Const, len(x.Elts))
-			for i, e := range x.Elts {
-				vals[i], _ = constantValue(e)
-			}
-			idx := c.addConst(bytecode.Const{Kind: bytecode.ConstTuple, Items: vals})
-			c.u.seq.emit(loc, bytecode.OpLoadConst, 0, dst, int32(idx), 0)
-			return nil
-		}
 		return c.codegenSeqLoc(x.Elts, dst, bytecode.OpBuildTuple, loc)
 	case *ast.List:
 		return c.codegenSeqLoc(x.Elts, dst, bytecode.OpBuildList, loc)
@@ -318,50 +281,6 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 		return c.error(loc, "can't use starred expression here")
 	}
 	return c.systemError("compiler: unhandled expression %T", e)
-}
-
-// constantValue is the constant that flowgraph.c's fold_tuple_of_constants
-// makes of an expression: a constant, or a tuple of such constants, however
-// deeply nested (each fold leaves the LOAD_CONST that the enclosing tuple's
-// fold takes).
-func constantValue(e ast.ExprTy) (bytecode.Const, bool) {
-	switch x := e.(type) {
-	case *ast.Constant:
-		return constFromPython(x.Value), true
-	case *ast.UnaryOp:
-		// The negation of a number is folded where it is visited (a
-		// LOAD_CONST that the enclosing tuple's fold takes).
-		if x.Op == ast.USub {
-			if operand, ok := x.Operand.(*ast.Constant); ok {
-				if folded, ok := negateConstant(operand.Value); ok {
-					return constFromPython(folded), true
-				}
-			}
-		}
-	case *ast.Tuple:
-		if x.Ctx != ast.Load {
-			return bytecode.Const{}, false
-		}
-		vals := make([]bytecode.Const, len(x.Elts))
-		for i, elt := range x.Elts {
-			v, ok := constantValue(elt)
-			if !ok {
-				return bytecode.Const{}, false
-			}
-			vals[i] = v
-		}
-		return bytecode.Const{Kind: bytecode.ConstTuple, Items: vals}, true
-	}
-	return bytecode.Const{}, false
-}
-
-func allConstants(xs []ast.ExprTy) bool {
-	for _, x := range xs {
-		if _, ok := constantValue(x); !ok {
-			return false
-		}
-	}
-	return len(xs) > 0
 }
 
 func (c *compiler) codegenBoolOp(x *ast.BoolOp, dst int32) *pyerr.Exception {
@@ -839,6 +758,10 @@ func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool
 	return true, nil
 }
 
+// maybeAddStaticAttributeToClass translates
+// _PyCompile_MaybeAddStaticAttributeToClass: the name of a stored attribute
+// of self goes to the __static_attributes__ of the innermost enclosing
+// class. orochi: codegenStoreTarget calls it, as visitExpr takes no targets.
 func (c *compiler) maybeAddStaticAttributeToClass(x *ast.Attribute) {
 	if x.Ctx != ast.Store {
 		return
@@ -882,7 +805,6 @@ func updateStartLocationToMatchAttr(loc location, attr *ast.Attribute) location 
 
 func (c *compiler) visitAttribute(x *ast.Attribute, dst int32) *pyerr.Exception {
 	loc := LOC(x)
-	c.maybeAddStaticAttributeToClass(x)
 	if x.Ctx == ast.Load {
 		if ok, ex := c.emitSuperAttr(x, dst, false); ok || ex != nil {
 			return ex
@@ -1012,27 +934,6 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 			seenStar = true
 			break
 		}
-	}
-	if !seenStar && n >= 3 && !big && (op == bytecode.OpBuildList || op == bytecode.OpBuildSet) && allConstants(xs) {
-		// flowgraph.c optimize_lists_and_sets: a constant list/set of at
-		// least three elements is rebuilt from one constant tuple/frozenset.
-		vals := make([]bytecode.Const, len(xs))
-		for i, x := range xs {
-			vals[i], _ = constantValue(x)
-		}
-		seed := bytecode.Const{Kind: bytecode.ConstTuple, Items: vals}
-		if op == bytecode.OpBuildSet {
-			seed.Kind = bytecode.ConstFrozenset
-		}
-		c.u.seq.emit(loc, op, 0, dst, dst, 0)
-		v := c.u.regs.alloc()
-		c.u.seq.emit(loc, bytecode.OpLoadConst, 0, v, int32(c.addConst(seed)), 0)
-		if op == bytecode.OpBuildList {
-			c.u.seq.emit(loc, bytecode.OpListExtend, 0, dst, v, 0)
-		} else {
-			c.u.seq.emit(loc, bytecode.OpSetUpdate, 0, dst, v, 0)
-		}
-		return nil
 	}
 	if !seenStar && !big {
 		if n == 0 {

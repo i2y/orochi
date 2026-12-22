@@ -465,6 +465,8 @@ func loadedConst(co *bytecode.Code, ins bytecode.Instr) (bytecode.Const, bool) {
 	switch ins.Op {
 	case bytecode.OpLoadConst:
 		return co.Consts[ins.B], true
+	case bytecode.OpLoadInt:
+		return bytecode.Const{Kind: bytecode.ConstInt, Int: int64(ins.B)}, true
 	case bytecode.OpLoadCommonConstant:
 		return bytecode.CommonConstantValue(ins.B)
 	}
@@ -577,7 +579,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		res.result = t
 		next(out)
 
-	case bytecode.OpLoadConst, bytecode.OpLoadCommonConstant:
+	case bytecode.OpLoadConst, bytecode.OpLoadInt, bytecode.OpLoadCommonConstant:
 		var t Type
 		c, _ := loadedConst(co, ins)
 		switch c.Kind {

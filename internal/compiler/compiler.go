@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/big"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -109,7 +110,8 @@ type constTable struct {
 func newConstTable() *constTable { return &constTable{index: make(map[string]int)} }
 func (t *constTable) add(c bytecode.Const) int {
 	key := constKey(c)
-	if i, ok := t.index[key]; ok {
+	// A NaN differs from every other object, so it is not merged.
+	if i, ok := t.index[key]; ok && !hasNaN(c) {
 		return i
 	}
 	if c.Kind == bytecode.ConstCode && c.Code != nil {
@@ -136,6 +138,10 @@ func (t *constTable) add(c bytecode.Const) int {
 		t.codes = append(t.codes, i)
 	}
 	return i
+}
+
+func hasNaN(c bytecode.Const) bool {
+	return c.Float != c.Float || c.Imag != c.Imag || slices.ContainsFunc(c.Items, hasNaN)
 }
 
 // constKey is a structural constant key. orochi: this deliberately keeps
@@ -855,7 +861,7 @@ func removeRedundantFastChecks(instrs []bytecode.Instr, positions []bytecode.Pos
 func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	u := c.u
 	md := u.metadata
-	instrs, positions, handlers, err := u.seq.resolve(md.consts.order)
+	instrs, positions, handlers, err := u.seq.resolve(md.consts)
 	if err != nil {
 		return nil, c.systemError("%s", err)
 	}

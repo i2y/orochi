@@ -121,7 +121,7 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 	checkCode = func(co *bytecode.Code, owner string) {
 		codeObjects++
 		specialized := slices.Clone(co.Instrs)
-		bytecode.Specialize(specialized, co.Handlers, len(co.Consts))
+		pool := bytecode.Specialize(specialized, co.Handlers, len(co.Consts))
 		legacy := slices.Clone(co.Instrs)
 		legacyMarkFusionFlags(legacy, co.Handlers)
 		// The forms the loader gained after the compiler's fusion moved
@@ -136,9 +136,10 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 			if withoutStage2Forms[i].Op == bytecode.OpForIter {
 				withoutStage2Forms[i].Flags &^= bytecode.InstrFlagForIterUnpack
 			}
-			// Nor have the loads of the common constants that are values,
-			// which the loader makes loads of constants after the code's
-			// constants, and the forms that those then take.
+			// Nor have the loads of the small ints and of the common
+			// constants that are values, which the loader makes loads of
+			// constants after the code's constants, and the forms that
+			// those then take.
 			nconsts := int32(len(co.Consts))
 			if in := withoutStage2Forms[i]; in.C&0xffff >= nconsts {
 				if _, ok := bytecode.ConstFormBase(in.Op); ok {
@@ -146,7 +147,10 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 				}
 			}
 			if in := withoutStage2Forms[i]; in.Op == bytecode.OpLoadConst && in.B >= nconsts {
-				withoutStage2Forms[i] = bytecode.Instr{Op: bytecode.OpLoadCommonConstant, A: in.A, B: in.B - nconsts + bytecode.CommonConstantNone}
+				withoutStage2Forms[i] = bytecode.Instr{Op: bytecode.OpLoadInt, A: in.A, B: int32(pool[in.B-nconsts])}
+				if b, ok := pool[in.B-nconsts].Common(); ok {
+					withoutStage2Forms[i] = bytecode.Instr{Op: bytecode.OpLoadCommonConstant, A: in.A, B: b}
+				}
 			}
 		}
 		if !slices.Equal(withoutStage2Forms, legacy) {
@@ -166,10 +170,10 @@ func TestSpecializeRoundTripLibCorpus(t *testing.T) {
 		}
 		sco := *co
 		sco.Instrs = specialized
-		if err := bytecode.ValidateSpecialized(&sco); err != nil {
+		if err := bytecode.ValidateSpecialized(&sco, pool); err != nil {
 			t.Errorf("%s: specialized code of %s is invalid: %v", owner, co.QualName, err)
 		}
-		if generalized := bytecode.Generalize(specialized, len(co.Consts)); !slices.Equal(generalized, co.Instrs) {
+		if generalized := bytecode.Generalize(specialized, len(co.Consts), pool); !slices.Equal(generalized, co.Instrs) {
 			for i := range generalized {
 				if generalized[i] != co.Instrs[i] {
 					t.Errorf("%s: %s instruction %d: generalize(specialize()) = %v, want %v",

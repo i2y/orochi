@@ -197,47 +197,49 @@ var specializationRules = []specializationRule{
 // the instructions at which control may enter other than by falling
 // through; pass the code object's exception handlers. nconsts is the
 // length of the code object's constants: the rules of constants apply to
-// an OpLoadCommonConstant of a value (CommonConstantValue) as to the
-// OpLoadConst of nconsts plus its index among those values, which the
-// interpreter then keeps after the constants (CommonConstantPoolIndex);
-// such a load that no rule combines stays an OpLoadCommonConstant. It
-// reports whether a combined form loads one of those values.
-func Specialize(instrs []Instr, handlers []Handler, nconsts int) (loadsCommon bool) {
+// an OpLoadInt and to an OpLoadCommonConstant of a value as to the
+// OpLoadConst of an index from nconsts on, and Specialize returns the
+// constants of those indices that a combined form loads, which the
+// interpreter then keeps after the constants. A load that no rule combines
+// stays as it is.
+func Specialize(instrs []Instr, handlers []Handler, nconsts int) (pool []PoolConst) {
 	if len(instrs) == 0 {
-		return false
+		return nil
 	}
 	s := &specializationState{instrs: instrs, entry: fusionEntries(instrs, handlers)}
 	for pc := range instrs {
 		// The rules look at the instructions from pc on, and those of
 		// constants match at the load: it is rewritten first.
 		in := &instrs[pc]
-		common := false
-		if in.Op == OpLoadCommonConstant {
-			if k, ok := CommonConstantPoolIndex(in.B); ok {
-				in.Op, in.B = OpLoadConst, int32(nconsts+k)
-				common = true
+		p, pooled := poolConstOf(in)
+		index := 0
+		if pooled {
+			if index = slices.Index(pool, p); index < 0 {
+				index = len(pool)
 			}
+			in.Op, in.B = OpLoadConst, int32(nconsts+index)
 		}
 		for i := range specializationRules {
 			if specializationRules[i].match(s, pc) {
 				specializationRules[i].rewrite(s, pc)
 			}
 		}
-		if common {
+		if pooled {
 			if in.Op == OpLoadConst && in.Flags == 0 {
-				in.Op, in.B = OpLoadCommonConstant, in.B-int32(nconsts)+CommonConstantNone
-			} else {
-				loadsCommon = true
+				*in = p.load(in.A)
+			} else if index == len(pool) {
+				pool = append(pool, p)
 			}
 		}
 	}
-	return loadsCommon
+	return pool
 }
 
 // GeneralizeInPlace applies the inverse of every specialization rule to
-// instrs, those of a code object with nconsts constants. It is the exact
-// inverse of Specialize for valid generic input.
-func GeneralizeInPlace(instrs []Instr, nconsts int) {
+// instrs, those of a code object with nconsts constants for which
+// Specialize returned pool. It is the exact inverse of Specialize for valid
+// generic input.
+func GeneralizeInPlace(instrs []Instr, nconsts int, pool []PoolConst) {
 	for pc := range instrs {
 		in := &instrs[pc]
 		if in.Op == OpCallPySimple || in.Op == OpCallLen || in.Op == OpCallNative {
@@ -246,16 +248,17 @@ func GeneralizeInPlace(instrs []Instr, nconsts int) {
 		for i := range specializationRules {
 			specializationRules[i].inverse(in)
 		}
-		if in.Op == OpLoadConst && int(in.B) >= nconsts && int(in.B) < nconsts+NumCommonConstantValues {
-			in.Op, in.B = OpLoadCommonConstant, in.B-int32(nconsts)+CommonConstantNone
+		if in.Op == OpLoadConst && int(in.B) >= nconsts && int(in.B) < nconsts+len(pool) {
+			*in = pool[int(in.B)-nconsts].load(in.A)
 		}
 	}
 }
 
 // Generalize returns the generic instructions of the specialized instrs,
-// those of a code object with nconsts constants.
-func Generalize(instrs []Instr, nconsts int) []Instr {
+// those of a code object with nconsts constants for which Specialize
+// returned pool.
+func Generalize(instrs []Instr, nconsts int, pool []PoolConst) []Instr {
 	out := slices.Clone(instrs)
-	GeneralizeInPlace(out, nconsts)
+	GeneralizeInPlace(out, nconsts, pool)
 	return out
 }

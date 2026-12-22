@@ -5,6 +5,8 @@
 package compiler
 
 import (
+	"math/big"
+
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -70,7 +72,7 @@ func (c *compiler) codegenImport(x *ast.Import) *pyerr.Exception {
 	loc := LOC(x)
 	for _, a := range x.Names {
 		levelrun := c.u.regs.allocRun(2)
-		c.u.seq.emit(loc, bytecode.OpLoadInt, 0, levelrun, 0, 0)
+		c.emitLoadConst(loc, levelrun, big.NewInt(0))
 		c.emitLoadNone(loc, levelrun+1)
 		ni := c.addopName(string(a.Name))
 		flags, ex := c.importNameFlags(x.IsLazy != 0, false, loc)
@@ -104,7 +106,7 @@ func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 	n := len(x.Names)
 
 	run := c.u.regs.allocRun(2)
-	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, run, int32(x.Level), 0)
+	c.emitLoadConst(loc, run, big.NewInt(int64(x.Level)))
 
 	/* build up the names */
 	names := make([]string, n)
@@ -192,7 +194,7 @@ func (c *compiler) codegenTypeAlias(x *ast.TypeAlias) *pyerr.Exception {
 	}
 	format := int32(0)
 	limit := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadInt, 0, limit, 2, 0)
+	c.emitLoadConst(loc, limit, big.NewInt(2))
 	cmp := c.u.regs.alloc()
 	c.u.seq.emit(loc, bytecode.OpGt, 0, cmp, format, limit)
 	body := c.u.seq.newLabel()

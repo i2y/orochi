@@ -281,7 +281,7 @@ func (r *regAlloc) releaseOverflow(mark int) {
 // into the sorted, non-overlapping exception table. When intervals nest, the
 // innermost interval owns the instruction, exactly as CPython's flowgraph
 // exception-table construction does.
-func (s *instrSequence) resolve(consts ...[]bytecode.Const) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler, error) {
+func (s *instrSequence) resolve(consts *constTable) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler, error) {
 	for _, fx := range s.fixups {
 		t, ok := s.labels[fx.lbl.id]
 		if !ok {
@@ -363,6 +363,6 @@ func (s *instrSequence) resolve(consts ...[]bytecode.Const) ([]bytecode.Instr, [
 		})
 	}
 	sort.SliceStable(handlers, func(i, j int) bool { return handlers[i].Start < handlers[j].Start })
-	instrs, positions, handlers := optimizeRegisterSequence(s.instrs, s.positions, handlers, consts...)
+	instrs, positions, handlers := optimizeRegisterSequence(s.instrs, s.positions, handlers, consts)
 	return instrs, positions, handlers, nil
 }
