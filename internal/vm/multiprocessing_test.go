@@ -16,6 +16,8 @@ import (
 const multiprocessingSemlockProgram = `import _multiprocessing as m
 import time
 
+print(m.__doc__)
+
 def show(label, fn):
     try:
         r = fn()

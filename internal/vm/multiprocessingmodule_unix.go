@@ -104,7 +104,6 @@ type multiprocessingConfigureFlag struct {
 
 var multiprocessingmodule = PyModuleDef{
 	MName:    "_multiprocessing",
-	MDoc:     "Multiprocessing support module",
 	MMethods: multiprocessing_methods,
 	MExec:    multiprocessing_exec,
 	MSlots:   perInterpreterGILModuleSlots,
