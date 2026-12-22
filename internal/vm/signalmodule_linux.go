@@ -28,6 +28,7 @@ package vm
 import (
 	"encoding/binary"
 	"math"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -691,3 +692,20 @@ const open_restarts = true
 // thread has in its sigpending(2), and takes when it unblocks them or waits
 // for them (signal(7)).
 const sigpend_process = true
+
+// signal_main_pending returns the blocked signals that no thread but the
+// main one can take: those that were sent to it alone, as raise(3) does
+// (the line SigPnd of proc_pid_status(5)).
+func signal_main_pending() sigset_t {
+	status, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return 0
+	}
+	_, line, _ := strings.Cut(string(status), "\nSigPnd:")
+	line, _, _ = strings.Cut(line, "\n")
+	set, err := strconv.ParseUint(strings.TrimSpace(line), 16, 64)
+	if err != nil {
+		return 0
+	}
+	return sigset_t(set)
+}

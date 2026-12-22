@@ -565,7 +565,9 @@ func sighub_register(tstate *ThreadState) *_signals_runtime_state {
 // the hub keeps the signals of it pending, as those that pthread_sigmask
 // blocks. The threads of the process still block them in the kernel, where
 // the hub would never see them, so a thread that blocks nothing is made to
-// receive them, for good. The caller holds sighub.mu.
+// receive them, for good. That thread gets the signals that are pending for
+// the process, but not those that only the main thread can take: they are
+// discarded and sent again. The caller holds sighub.mu.
 func sighub_inherit(state *_signals_runtime_state) {
 	mask := sighub.inherited
 	if mask == 0 {
@@ -581,6 +583,21 @@ func sighub_inherit(state *_signals_runtime_state) {
 		return
 	}
 	state.threads.get(state.threads.main).mask = mask
+	again := signal_main_pending() & mask
+	for sig := 1; sig < Py_NSIG; sig++ {
+		if !again.has(sig) {
+			continue
+		}
+		// SIG_IGN discards what is pending, blocked or not (sigaction(2)).
+		act := sigaction_make(uintptr(SIG_IGN))
+		var old sigaction_t
+		var errno int
+		if sigaction(sig, &act, &old, &errno) < 0 {
+			again.del(sig)
+			continue
+		}
+		sigaction(sig, &old, nil, &errno)
+	}
 	sighub_apply_set(mask)
 	ready := make(chan struct{})
 	go func() {
@@ -591,6 +608,11 @@ func sighub_inherit(state *_signals_runtime_state) {
 		select {}
 	}()
 	<-ready
+	for sig := 1; sig < Py_NSIG; sig++ {
+		if again.has(sig) {
+			unix.Kill(unix.Getpid(), syscall.Signal(sig))
+		}
+	}
 }
 
 // sighub_unregister removes the run of state from the hub, and gives the

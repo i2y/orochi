@@ -429,3 +429,20 @@ const open_restarts = false
 // thread takes the pending signals of every thread. That is what C programs
 // see on darwin.
 const sigpend_process = false
+
+var signal_sigpending_trampoline_addr uintptr
+
+//go:cgo_import_dynamic signal_libc_sigpending sigpending "/usr/lib/libSystem.B.dylib"
+
+// signal_start_pending are the signals that were pending when the program
+// started. The main thread alone shows them (sigpend_process), and the
+// variables of a package are initialized on it.
+var signal_start_pending = func() sigset_t {
+	var set uint32
+	posix_syscall(signal_sigpending_trampoline_addr, uintptr(unsafe.Pointer(&set)), 0, 0)
+	return sigset_t(set)
+}()
+
+// signal_main_pending returns the blocked signals that no thread but the
+// main one can take, when nothing has changed them since the start.
+func signal_main_pending() sigset_t { return signal_start_pending }

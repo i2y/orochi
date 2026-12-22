@@ -8,6 +8,11 @@ TEXT signal_sigaction_trampoline<>(SB),NOSPLIT,$0-0
 GLOBL	·signal_sigaction_trampoline_addr(SB), RODATA, $8
 DATA	·signal_sigaction_trampoline_addr(SB)/8, $signal_sigaction_trampoline<>(SB)
 
+TEXT signal_sigpending_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	signal_libc_sigpending(SB)
+GLOBL	·signal_sigpending_trampoline_addr(SB), RODATA, $8
+DATA	·signal_sigpending_trampoline_addr(SB)/8, $signal_sigpending_trampoline<>(SB)
+
 TEXT signal_alarm_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	signal_libc_alarm(SB)
 GLOBL	·signal_alarm_trampoline_addr(SB), RODATA, $8
