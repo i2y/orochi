@@ -197,9 +197,23 @@ func (a *analysis) solve() {
 
 // enter joins the state before the first instruction into that of its block.
 func (s *solver) enter() {
+	if a := s.a; a.in != nil {
+		s.flow(a.from, a.in, false)
+		return
+	}
 	entry, learns := s.a.entry()
 	s.lookAgain(s.a.items.learn(learns))
 	s.flow(0, entry, false)
+}
+
+// solveFrom finds the states of the code that follows the instruction start, the
+// first of a block, from the state entry before it, without that of the
+// handlers.
+func (a *analysis) solveFrom(start int, entry []aval) {
+	a.from, a.in = start, entry
+	s := &solver{a: a, cur: make([]aval, a.nregs), next: make([]aval, a.nregs)}
+	s.enter()
+	s.run()
 }
 
 // again has the block of the instruction pc gone through once more, or the

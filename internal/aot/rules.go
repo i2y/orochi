@@ -325,6 +325,14 @@ func init() {
 // apply returns the form of the instruction at pc, given the state in before
 // it: what the first rule that compiles it says, or else its generic form.
 func (a *analysis) apply(pc int, in []aval) form {
+	f := a.applyRules(pc, in)
+	if a.loop != nil {
+		a.loop.adapt(a, pc, in, &f)
+	}
+	return f
+}
+
+func (a *analysis) applyRules(pc int, in []aval) form {
 	ins := a.co.Instrs[pc]
 	st := &state{a: a, pc: pc, in: in}
 	unsupported := a.checkOp(pc)

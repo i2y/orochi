@@ -37,6 +37,21 @@ func (fg *funcGen) closureChecked(pc int) bool {
 	return ok
 }
 
+// staticsOf returns the registers of the code of gf whose objects the closure has
+// (genFunc.statics). Where a register has not one name, its use says so.
+func (g *generator) staticsOf(gf *genFunc) []map[int32]static {
+	in, _ := gf.fn.statics(func(pc int, out map[int32]static) {
+		switch ti := &gf.fn.Instrs[pc]; {
+		case gf.fast:
+		case g.runsPython(ti):
+			clear(out)
+		case g.asksNames(ti):
+			out[closureHolds] = static{}
+		}
+	})
+	return in
+}
+
 // keepNames finds the registers of code with a frame that need a variable for
 // an object that they got by a name: those that hold it while Python code runs,
 // or have it by several names, and the local variables.
@@ -45,8 +60,8 @@ func (fg *funcGen) keepNames() {
 	if !fg.framed() {
 		return
 	}
-	for r := range fg.nloc {
-		fg.kept[r] = true
+	for r := range fg.kept {
+		fg.kept[r] = r < fg.nloc || fg.loop != nil
 	}
 	for pc := range fg.fn.Instrs {
 		ti := &fg.fn.Instrs[pc]
@@ -109,7 +124,7 @@ func (fg *funcGen) checkNames(pc int, stop StopKind) {
 func (fg *funcGen) checkRoom(pc int, stop StopKind, changed string) {
 	room, noRoom := fg.roomTest()
 	fg.body.WriteString(room)
-	fg.stopIf(stop, anyOf(noRoom, changed), pc)
+	fg.stopIf(stop, anyOf(noRoom, fg.namesAfter(changed)), pc)
 	fg.line("checked = true\n}")
 }
 

@@ -23,8 +23,10 @@ import (
 	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
+	"github.com/i2y/orochi/internal/aot/gentest/looped"
 	"github.com/i2y/orochi/internal/aot/gentest/mixed"
 	"github.com/i2y/orochi/internal/aot/gentest/progcompiled"
+	"github.com/i2y/orochi/internal/aot/gentest/proglooped"
 	"github.com/i2y/orochi/internal/aot/gentest/progmixed"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/vm"
@@ -179,7 +181,22 @@ func compareProgMixed(t *testing.T, driver, want string, n int64) counts {
 	if got != want {
 		t.Errorf("the run with frameless code (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
 	}
+	noteFired(compareProgLooped(t, driver, want, n))
 	return c
+}
+
+// compareProgLooped is to package proglooped what compareLooped is to looped.
+func compareProgLooped(t *testing.T, driver, want string, n int64) counts {
+	t.Helper()
+	dir := filepath.Join(programDirs(t, gentest.ProgramLoopedDir), gentest.ProgramLoopedDir)
+	proglooped.Counters.Reset()
+	proglooped.Counters.StopEvery.Store(n)
+	got := runProgram(t, dir, driver)
+	proglooped.Counters.StopEvery.Store(0)
+	if got != want {
+		t.Errorf("the run with compiled loops (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
+	}
+	return mixedCounts(proglooped.Counters)
 }
 
 // kindCase is a stop kind that the compiled code of a function of the
@@ -637,11 +654,20 @@ for label, call in [
 func TestProgramSites(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	corpus := map[string]*aot.Report{}
+	byName := map[string]*aot.Function{}
+	// The packages of the loops have the functions in the form that the
+	// compiler chooses, before FramelessLoops.
+	chosen := func(name string, r *aot.Report) {
+		for _, fn := range r.Accepted() {
+			f := *fn
+			byName[name+"."+fn.QualName] = &f
+		}
+	}
 	for i, r := range reports {
 		corpus[mods[i].Name] = r
+		chosen("looped "+mods[i].Name, r)
 	}
 	gentest.FramelessLoops(corpus)
-	byName := map[string]*aot.Function{}
 	// add adds fn to the functions of the package framed, where it has a frame,
 	// and to those of mixed.
 	add := func(framed, mixed, name string, fn *aot.Function) {
@@ -650,7 +676,14 @@ func TestProgramSites(t *testing.T) {
 		f.Frameless = false
 		byName[framed+" "+name] = &f
 	}
+	loops := func(mixed, looped, name string, r *aot.Report) {
+		for _, l := range r.Loops {
+			name := fmt.Sprintf(" %s.%s loop %d", name, l.Func.QualName, l.Header)
+			byName[mixed+name], byName[looped+name] = l.Func, l.Func
+		}
+	}
 	for i, r := range reports {
+		loops("mixed", "looped", mods[i].Name, r)
 		for _, fn := range r.Accepted() {
 			add("compiled", "mixed", mods[i].Name+"."+fn.QualName, fn)
 		}
@@ -659,9 +692,11 @@ func TestProgramSites(t *testing.T) {
 	corpus = map[string]*aot.Report{}
 	for _, m := range prog.Modules {
 		corpus[m.Names[0]] = m.Report
+		chosen("proglooped "+m.Names[0], m.Report)
 	}
 	gentest.FramelessLoops(corpus)
 	for _, m := range prog.Modules {
+		loops("progmixed", "proglooped", m.Names[0], m.Report)
 		for _, fn := range m.Report.Accepted() {
 			add("progcompiled", "progmixed", m.Names[0]+"."+fn.QualName, fn)
 		}
@@ -684,6 +719,7 @@ func TestProgramSites(t *testing.T) {
 				case kind < aot.StopUnbound || int(kind) >= aot.NumStopKinds:
 					t.Errorf("%s: %s stops with kind %d at %d (%s)", pkg, name, kind, pc, op)
 				case slices.Contains(stops, kind):
+				case strings.Contains(name, " loop ") && kind == aot.StopGlobal: // the dict of the globals
 				default:
 					t.Errorf("%s: %s stops with %s at %d (%s), whose stops are %v", pkg, name, kind, pc, op, stops)
 				}
@@ -714,6 +750,8 @@ func TestProgramSites(t *testing.T) {
 	check("progcompiled", progcompiled.Names(), progcompiled.Sites)
 	check("mixed", mixed.Counters.Names, mixed.Sites)
 	check("progmixed", progmixed.Counters.Names, progmixed.Sites)
+	check("looped", looped.Counters.Names, looped.Sites)
+	check("proglooped", proglooped.Counters.Names, proglooped.Sites)
 	for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
 		if !emitted[k] {
 			t.Errorf("the generated code has no stop %s", k)

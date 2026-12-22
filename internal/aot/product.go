@@ -131,8 +131,12 @@ func (f *Function) statics(after func(pc int, out map[int32]static)) ([]map[int3
 	if n == 0 {
 		return in, nil
 	}
-	in[0] = map[int32]static{}
-	for work := []int{0}; len(work) > 0; {
+	start := 0
+	if f.loop != nil {
+		start = f.loop.Header
+	}
+	in[start] = map[int32]static{}
+	for work := []int{start}; len(work) > 0; {
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
 		out := f.staticsAfter(pc, in[pc])
@@ -243,4 +247,66 @@ func (f *Function) successors(pc int) []int {
 		out = append(out, target)
 	}
 	return out
+}
+
+// What an instruction of compiled code saves or costs (negative) against the
+// interpreter, in nanoseconds, as measured. One in its generic form costs more
+// than in the interpreter, since the registers are written to the frame and
+// taken out of it again.
+const (
+	savedMove    = 3   // of a register, a constant or a name that is known
+	savedTyped   = 10  // arithmetic, a comparison, an item, an attribute, a jump
+	savedCall    = 40  // of a compiled function
+	savedGeneric = -5  // any instruction in its generic form
+	savedAnyCall = -20 // a call in its generic form
+	savedLeave   = -80 // the interpreter goes on, and enters the loop again
+	leastSaved   = 20  // in a turn, below which the code is not worth its size
+	loopTurns    = 10  // the turns that a loop is taken to have
+)
+
+// saves returns what a turn of the loop saves against the interpreter. Each
+// loop inside it counts with loopTurns of its own turns.
+func (l *Loop) saves() int {
+	f, sum := l.Func, 0
+	own, _ := loopBody(f.Code, l.Header, l.Back)
+	inner := map[int][]int{} // the jumps back to each header
+	for pc, in := range f.Code.Instrs {
+		if h := int(in.A); in.Op == bytecode.OpJumpBackward && own[pc] && h != l.Header {
+			inner[h] = append(inner[h], pc)
+		}
+	}
+	times := make([]int, len(f.Instrs))
+	for pc := range times {
+		times[pc] = 1
+	}
+	for h, back := range inner {
+		body, _ := loopBody(f.Code, h, back)
+		for pc, ok := range body {
+			if ok {
+				times[pc] = min(times[pc]*loopTurns, loopTurns*loopTurns*loopTurns)
+			}
+		}
+	}
+	for pc := range f.Instrs {
+		ti := &f.Instrs[pc]
+		if !ti.Reachable || !own[pc] {
+			continue
+		}
+		saved := savedTyped
+		switch op := f.Code.Instrs[pc].Op; {
+		case ti.info.Class == opLeave:
+			saved = savedLeave
+		case ti.info.Class == opGeneric && ti.rule == nil:
+			saved = savedGeneric
+			if op == bytecode.OpCall || op == bytecode.OpCallKw || op == bytecode.OpCallEx {
+				saved = savedAnyCall
+			}
+		case ti.info.Call != nil:
+			saved = savedCall
+		case op == bytecode.OpMove || op == bytecode.OpLoadConst || op == bytecode.OpLoadInt || op == bytecode.OpLoadGlobal || op == bytecode.OpLoadNull || op == bytecode.OpJump:
+			saved = savedMove
+		}
+		sum += saved * times[pc]
+	}
+	return sum
 }

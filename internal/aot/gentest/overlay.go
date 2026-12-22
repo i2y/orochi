@@ -26,6 +26,8 @@ var Packages = []Package{
 	{"progcompiled", ProgramGolden},
 	{"mixed", Mixed},
 	{"progmixed", ProgramMixed},
+	{"looped", Looped},
+	{"proglooped", ProgramLooped},
 }
 
 const stubFile = "stub.go"

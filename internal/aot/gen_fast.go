@@ -254,11 +254,19 @@ func (fg *funcGen) assignResult(pc, A int, k Kind, x string) {
 // the code goes on with the result at n<pc>.
 func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) error {
 	res := callee.result()
+	dirty := fg.dirty[pc]
+	var stored []bool // the names that the loop takes again after the call
+	if fg.loop != nil {
+		var used, now []bool
+		used, stored = fg.namesOf(fg.fn.Instrs[pc].Call)
+		dirty, now = without(dirty, used)
+		fg.writeLocals(&fg.body, pc, now)
+	}
 	result := fg.fastCall(callee, "room-1", args)
 	w := &fg.tail
 	m, n, c := callee.at("m", pc), callee.at("n", pc), callee.at("c", pc)
 	fmt.Fprintf(w, "%s:\n", m)
-	fg.writeLocals(w, pc, fg.dirty[pc])
+	fg.writeLocals(w, pc, dirty)
 	fg.writeHeld(w, pc)
 	materialize := callee.returned("aotrt.Materialize(ts, nil)")
 	if callee.obj != "" {
@@ -280,10 +288,23 @@ func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) 
 	// What ran can have written the locals of the frame, when a frame object
 	// gives access to them, or turned monitoring or a step budget on, or
 	// changed what a name holds.
-	fmt.Fprintf(w, "if aotrt.HasFrameObject(f) {\n%s\n}\nif aotrt.NoEntry(ts) {\n%s\n}\n%sgoto %s\n",
-		fg.gotoStop(StopCallLocals, pc, c), fg.gotoStop(StopCallBreaker, pc, c),
-		fg.namesHold(pc, fg.fn.Instrs[pc].LiveAfter, !fg.g.runsPython(&fg.fn.Instrs[pc]), fg.gotoStop(StopCallee, pc, c)), n)
+	hold := fg.namesHold(pc, fg.fn.Instrs[pc].LiveAfter, !fg.g.runsPython(&fg.fn.Instrs[pc]), fg.gotoStop(StopCallee, pc, c))
+	if fg.loop != nil {
+		fmt.Fprintf(w, "%s%sgoto %s\n", hold, fg.loopSame(pc, stored, c), n)
+	} else {
+		fmt.Fprintf(w, "if aotrt.HasFrameObject(f) {\n%s\n}\nif aotrt.NoEntry(ts) {\n%s\n}\n%sgoto %s\n",
+			fg.gotoStop(StopCallLocals, pc, c), fg.gotoStop(StopCallBreaker, pc, c), hold, n)
+	}
 	fg.afterCall(pc, A, res, c)
+	if slices.Contains(stored, true) {
+		var changed bytes.Buffer
+		fg.writeLocals(&changed, pc, dirty)
+		for r, ok := range stored {
+			if ok {
+				fg.takeName(pc, r, changed.String()+fg.gotoStop(StopCallLocals, pc, c))
+			}
+		}
+	}
 	fg.assignResult(pc, A, res, result)
 	return nil
 }

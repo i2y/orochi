@@ -1324,6 +1324,9 @@ type Function struct {
 	// Frameless says that the function is compiled without a frame of the
 	// interpreter (product.go).
 	Frameless bool
+
+	// loop is set for the typed form of a loop.
+	loop *Loop
 }
 
 // Stops returns the conditions that the compiled code of f tests at the

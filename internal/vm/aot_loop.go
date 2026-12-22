@@ -92,6 +92,11 @@ func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 	return st
 }
 
+// AOTIsModuleFrame reports whether the locals of frame are its globals.
+func AOTIsModuleFrame(frame *AOTFrame) bool {
+	return frame.fGlobals != nil && frame.fLocals.O == &frame.fGlobals.Object
+}
+
 // aotInstall puts the private operations for the compiled code of co into
 // its instructions, which are the specialized ones, not instrumented.
 func aotInstall(co *PyCodeObject) {
@@ -179,4 +184,9 @@ func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject
 		return -1
 	}
 	return at
+}
+
+// AOTIsGlobals reports whether v is the dict of the globals of frame.
+func AOTIsGlobals(frame *AOTFrame, v Value) bool {
+	return frame.fGlobals != nil && v.O == &frame.fGlobals.Object
 }

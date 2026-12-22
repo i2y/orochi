@@ -23,6 +23,7 @@ import (
 	"github.com/i2y/orochi/internal/aot/gentest"
 	"github.com/i2y/orochi/internal/aot/gentest/compiled"
 	"github.com/i2y/orochi/internal/aot/gentest/counters"
+	"github.com/i2y/orochi/internal/aot/gentest/looped"
 	"github.com/i2y/orochi/internal/aot/gentest/mixed"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
@@ -283,7 +284,23 @@ func compareMixed(t *testing.T, prog, want string, n int64) counts {
 	if got != want {
 		t.Errorf("the run with frameless code (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
 	}
+	noteFired(compareLooped(t, prog, want, n))
 	return c
+}
+
+// compareLooped is compareMixed for package looped, of whose code the
+// interpreter enters only the loops.
+func compareLooped(t *testing.T, prog, want string, n int64) counts {
+	t.Helper()
+	dir := filepath.Join(corpusDirs(t, gentest.LoopedDir), gentest.LoopedDir)
+	looped.Counters.Reset()
+	looped.Counters.StopEvery.Store(n)
+	got := runIn(dir, prog)
+	looped.Counters.StopEvery.Store(0)
+	if got != want {
+		t.Errorf("the run with compiled loops (forced stops: %d) differs from the interpreted one's:\n%s", n, outputDiff(got, want))
+	}
+	return mixedCounts(looped.Counters)
 }
 
 // outputDiff shows the first lines where got and want differ.

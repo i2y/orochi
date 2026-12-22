@@ -188,6 +188,11 @@ func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) err
 	}
 	c := callee.at("c", pc)
 	fg.afterCall(pc, A, res, c)
+	if fg.loop != nil {
+		fg.loopAgain(pc, c)
+		fg.assignResult(pc, A, res, x)
+		return nil
+	}
 	// StopCallLocals: the locals of the frame, which code that ran
 	// during the call may have written through a frame object's f_locals.
 	if reload := fg.reloadLocals(pc, A, c); reload != "" {
@@ -239,6 +244,9 @@ func (fg *funcGen) afterCall(pc, A int, res Kind, c string) {
 // liveAfter returns the code that writes the temporaries that live across the
 // call at pc to the frame.
 func (fg *funcGen) liveAfter(pc int) string {
+	if fg.loop != nil {
+		return fg.loopLiveAfter(pc)
+	}
 	var live bytes.Buffer
 	for _, r := range fg.fn.Instrs[pc].LiveAfter {
 		fg.setRegAfter(&live, pc, int(r))

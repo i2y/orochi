@@ -160,10 +160,21 @@ type analysis struct {
 	// solved says that the types of the registers no longer grow.
 	solved bool
 
-	items itemSites  // what the containers that the code makes hold
+	items itemSites // what the containers that the code makes hold
+	// names are the values that the registers of names have before the first
+	// instruction. The analysis of a loop starts at the instruction from, with
+	// the state in.
+	names []aval
+	from  int
+	in    []aval
 	live  [][]uint64 // the registers that the code reads from each block on
 
 	targets []bool // the instructions where a jump or a handler lands
+
+	// loop is set in the analysis of a loop. In it and in the one that it
+	// starts from, the registers from firstName on are those of names (loop.go).
+	loop      *loopScope
+	firstName int
 }
 
 // result is the typed form of a code object.
@@ -182,6 +193,7 @@ type result struct {
 func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
 	a := &analysis{mod: mi, cand: c, co: c.code, nlocal: len(c.code.LocalsPlusNames)}
 	a.nregs = a.nlocal + a.co.NRegs
+	a.firstName = a.nregs
 	return a
 }
 
@@ -203,10 +215,15 @@ func (a *analysis) regName(r int32) string {
 	if r >= 0 && int(r) < a.nlocal {
 		return fmt.Sprintf("the local %s", a.co.LocalsPlusNames[r])
 	}
+	if int(r) >= a.firstName {
+		return "a variable of the module"
+	}
 	return fmt.Sprintf("the temporary r%d", r)
 }
 
-func (a *analysis) isLocal(r int32) bool { return r >= 0 && int(r) < a.nlocal }
+func (a *analysis) isLocal(r int32) bool {
+	return r >= 0 && int(r) < a.nlocal || int(r) >= a.firstName && int(r) < a.nregs
+}
 
 // target reports whether a jump of the code, or a handler, lands at pc.
 func (a *analysis) target(pc int) bool {
@@ -456,6 +473,7 @@ func (a *analysis) entry() (entry []aval, learns []learned) {
 			entry[r] = aval{unbound: true}
 		}
 	}
+	copy(entry[a.firstName:], a.names)
 	return entry, learns
 }
 
@@ -517,8 +535,8 @@ func (a *analysis) check() *result {
 	}
 	var rets aval
 	// The types of each local.
-	localKinds := make([]aval, a.nlocal)
-	for r := range localKinds {
+	localKinds := make([]aval, a.nregs)
+	for r := range a.nlocal {
 		if a.isCell(r) {
 			localKinds[r] = avalOf(Type{Kind: KindCell})
 		}
@@ -550,6 +568,11 @@ func (a *analysis) check() *result {
 			}
 		}
 		ti.Stops = info.Stops
+		if a.loop != nil && info.Class == opGeneric {
+			// After it, the loop takes the names, the iterators and the results
+			// again, which have to be of their types.
+			ti.Stops = append(slices.Clone(info.Stops), StopCallResult, StopCallLocals)
+		}
 		if pc == 0 {
 			// The function's entry: RESUME's check of the eval breaker,
 			// whose pending work the compiled code does before the first
@@ -622,11 +645,14 @@ func (a *analysis) check() *result {
 				}
 			}
 		}
-		if res.err != nil {
+		if res.err != nil && a.loop == nil {
 			return
 		}
 		for r, v := range in {
 			slots[r] = slotOf(v)
+			if a.loop != nil && v.typ.Kind != KindNever {
+				slots[r] = Slot{Type: v.typ, Binding: Set}
+			}
 		}
 		if !slices.EqualFunc(slots, state, Slot.Equal) {
 			state = slices.Clone(slots)
@@ -642,7 +668,7 @@ func (a *analysis) check() *result {
 			visit(b.start, in, &raises)
 		}
 	}
-	if res.err != nil {
+	if res.err != nil && a.loop == nil { // a loop leaves what it has no Go for to the interpreter
 		for pc := range res.instrs {
 			res.instrs[pc].In = nil
 		}

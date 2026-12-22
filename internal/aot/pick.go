@@ -297,45 +297,63 @@ func finishPickUnits(units []*pickUnit) {
 	var fns []*Function
 	for _, unit := range units {
 		for _, c := range unit.cands {
-			if c.fn == nil {
-				continue
+			if c.fn != nil {
+				c.fn.link()
+				fns = append(fns, c.fn)
 			}
-			f := c.fn
-			for i := range f.Globals {
-				g := &f.Globals[i]
-				switch g.Kind {
-				case GlobalFunc:
-					if g.ref != nil && g.ref.cand != nil {
-						g.Func = g.ref.cand.fn
-					}
-				case GlobalModule:
-					if len(g.AttrFuncs) != len(g.Attrs) {
-						g.AttrFuncs = make([]*Function, len(g.Attrs))
-					}
-					for i, attr := range g.Attrs {
-						if ref := g.attrRefs[attr]; ref != nil && ref.cand != nil {
-							g.AttrFuncs[i] = ref.cand.fn
-						}
-					}
+		}
+	}
+	for _, unit := range units {
+		unit.rep.Loops = nil
+		for _, c := range unit.cands {
+			if len(unit.mi.codes[FuncKey{c.code.QualName, c.code.FirstLineNo}]) > 1 {
+				continue // the key does not say which code object it is
+			}
+			for _, l := range makeLoops(c) {
+				l.Func.link()
+				unit.rep.Loops = append(unit.rep.Loops, l)
+				if c.fn != nil && l.Worth {
+					c.fn.Loops = append(c.fn.Loops, l.Header)
 				}
 			}
-			for pc := range f.Instrs {
-				ti := &f.Instrs[pc]
-				if ti.Global != nil {
-					for i := range f.Globals {
-						if f.Globals[i].Name == ti.Global.Name {
-							ti.Global = &f.Globals[i]
-						}
-					}
-				}
-				if ti.Call != nil {
-					ti.Call.link()
-				}
-			}
-			fns = append(fns, f)
 		}
 	}
 	chooseFrameless(fns)
+}
+
+// link sets the typed forms of the functions that f names, which are all made.
+func (f *Function) link() {
+	for i := range f.Globals {
+		g := &f.Globals[i]
+		switch g.Kind {
+		case GlobalFunc:
+			if g.ref != nil && g.ref.cand != nil {
+				g.Func = g.ref.cand.fn
+			}
+		case GlobalModule:
+			if len(g.AttrFuncs) != len(g.Attrs) {
+				g.AttrFuncs = make([]*Function, len(g.Attrs))
+			}
+			for i, attr := range g.Attrs {
+				if ref := g.attrRefs[attr]; ref != nil && ref.cand != nil {
+					g.AttrFuncs[i] = ref.cand.fn
+				}
+			}
+		}
+	}
+	for pc := range f.Instrs {
+		ti := &f.Instrs[pc]
+		if ti.Global != nil {
+			for i := range f.Globals {
+				if f.Globals[i].Name == ti.Global.Name {
+					ti.Global = &f.Globals[i]
+				}
+			}
+		}
+		if ti.Call != nil {
+			ti.Call.link()
+		}
+	}
 }
 
 // reject gives the def of c a verdict: err, unless that is nil.

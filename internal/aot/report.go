@@ -85,6 +85,9 @@ type Report struct {
 	// Module is the module's code object as compiled.
 	Module   *bytecode.Code
 	Verdicts []*Verdict
+	// Loops are the loops that are compiled on their own, of all the code
+	// objects of the module, in the order of their code objects.
+	Loops []*Loop
 }
 
 // Accepted returns the typed forms of the accepted functions, in source
