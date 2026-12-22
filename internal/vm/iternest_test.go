@@ -153,13 +153,15 @@ for i, f in enumerate(kinds):
     x = iter([1, 2])
     for _ in range(1000000): x = f(x)
     try: next(x)
-    except RecursionError as e: print(i, str(e)[:14], str(e)[-29:])
+    except RecursionError as e: print(i, str(e)[-29:])
     x = None
 print([*map(list, ['ab', (1,)])], [*filter(tuple, ['', 'a'])], [*starmap(max, [iter([1, 3])])], [*csv.reader(map(str, [1, 2]))])
 `)
 	want := ""
 	for i := range 20 {
-		want += strconv.Itoa(i) + " Stack overflow while calling a Python object\n"
+		// Most of them reach the limit of the stack first, and the call of
+		// list[int] that of nested calls.
+		want += strconv.Itoa(i) + " while calling a Python object\n"
 	}
 	want += "[['a', 'b'], [1]] ['a'] [3] [['1'], ['2']]\n"
 	if stdout != want || stderr != "" {
