@@ -791,6 +791,12 @@ type _PyXI_state_t struct {
 	data_lookup _PyXIData_lookup_t
 
 	exceptions xi_exceptions
+
+	// pickle holds pickle.dumps and pickle.loads, from their first use.
+	pickle struct {
+		dumps Value
+		loads Value
+	}
 }
 
 // xi_exceptions are the cross-interpreter exception types of an
@@ -824,6 +830,10 @@ func _Py_xi_global_state_fini(state *_PyXI_global_state_t) {
 }
 
 func _Py_xi_state_init(ts *ThreadState, state *_PyXI_state_t, interp *Interpreter) int {
+	// Initialize pickle function cache (before any fallible ops).
+	state.pickle.dumps = NULL
+	state.pickle.loads = NULL
+
 	xid_lookup_init(&state.data_lookup)
 
 	// Initialize exceptions.
@@ -841,6 +851,11 @@ func _Py_xi_state_init(ts *ThreadState, state *_PyXI_state_t, interp *Interprete
 }
 
 func _Py_xi_state_fini(state *_PyXI_state_t, interp *Interpreter) {
+	// Clear pickle function cache first: the cached functions may hold
+	// references to modules cleaned up by later finalization steps.
+	state.pickle.dumps = NULL
+	state.pickle.loads = NULL
+
 	fini_heap_exctypes(&state.exceptions)
 	if interp != nil {
 		fini_static_exctypes(&state.exceptions, interp)
@@ -899,7 +914,7 @@ func _PyXI_InitTypes(interp *Interpreter) PyStatus {
 			"failed to initialize the cross-interpreter exception types")
 	}
 	// We would initialize heap types here too but that leads to ref leaks.
-	// Instead, we intialize them in _PyXI_Init().
+	// Instead, we initialize them in _PyXI_Init().
 	return _PyStatus_OK()
 }
 

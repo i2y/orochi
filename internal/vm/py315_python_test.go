@@ -211,3 +211,31 @@ def nested():
 t("nested", nested)
 `)
 }
+
+// TestInterpretersPickleCached checks that the pickle functions that pass
+// objects between interpreters are those of the first use.
+func TestInterpretersPickleCached(t *testing.T) {
+	checkSameAsCPython(t, `
+import pickle, _interpreters, _interpqueues
+q = _interpqueues.create(0, 1)
+q = q if isinstance(q, int) else q[0]
+class A:
+    def __init__(self, x): self.x = x
+    def __eq__(self, other): return self.x == other.x
+def roundtrip(x):
+    try:
+        _interpqueues.put(q, x)
+        return _interpqueues.get(q)[0] == x
+    except BaseException as e:
+        return type(e).__name__, str(e)
+print(roundtrip([1, {2: 3}]))
+dumps, loads = pickle.dumps, pickle.loads
+def bad(*args): raise ValueError("replaced")
+pickle.dumps = pickle.loads = bad
+print(roundtrip([1, {2: 3}]))
+del pickle.dumps, pickle.loads
+print(roundtrip({4: [5]}))
+pickle.dumps, pickle.loads = dumps, loads
+print(roundtrip((1, [])))
+`)
+}

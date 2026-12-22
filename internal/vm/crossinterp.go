@@ -486,9 +486,47 @@ type _pickle_context struct {
 	tstate *ThreadState
 }
 
+/* Per-interpreter cache for pickle.dumps and pickle.loads.
+ *
+ * Each interpreter has its own cache in _PyXI_state_t.pickle, preserving
+ * interpreter isolation.  The cache is populated lazily on first use and
+ * cleared during interpreter finalization in _Py_xi_state_fini().
+ *
+ * Note: the cached references are captured at first use and not invalidated
+ * on module reload.  This matches the caching pattern used elsewhere in
+ * CPython (e.g. arraymodule.c, _decimal.c). */
+
+func _get_pickle_dumps(ts *ThreadState) Value {
+	state := _PyXI_GET_STATE(ts.interp)
+	dumps := state.pickle.dumps
+	if !dumps.IsNULL() {
+		return dumps
+	}
+	dumps = PyImport_ImportModuleAttrString(ts, "pickle", "dumps")
+	if dumps.IsNULL() {
+		return NULL
+	}
+	state.pickle.dumps = dumps
+	return dumps
+}
+
+func _get_pickle_loads(ts *ThreadState) Value {
+	state := _PyXI_GET_STATE(ts.interp)
+	loads := state.pickle.loads
+	if !loads.IsNULL() {
+		return loads
+	}
+	loads = PyImport_ImportModuleAttrString(ts, "pickle", "loads")
+	if loads.IsNULL() {
+		return NULL
+	}
+	state.pickle.loads = loads
+	return loads
+}
+
 func _PyPickle_Dumps(ctx *_pickle_context, obj Value) Value {
 	ts := ctx.tstate
-	dumps := PyImport_ImportModuleAttrString(ts, "pickle", "dumps")
+	dumps := _get_pickle_dumps(ts)
 	if dumps.IsNULL() {
 		return NULL
 	}
@@ -541,7 +579,7 @@ func _PyPickle_Loads(ctx *_unpickle_context, pickled Value) Value {
 	ts := ctx.tstate
 
 	var exc Value
-	loads := PyImport_ImportModuleAttrString(ts, "pickle", "loads")
+	loads := _get_pickle_loads(ts)
 	if loads.IsNULL() {
 		return NULL
 	}
