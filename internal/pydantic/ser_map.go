@@ -94,6 +94,11 @@ func castMapping(ts *TS, v Value) bool {
 // and else the key has none.
 func serMapping(ts *TS, pairs *serPairs, keySer, valueSer typeSerializer, filter *schemaFilter, out serMap, keysKeep bool, st *serState) Value {
 	given := st.incEx
+	unfiltered := filter == nil && given.empty()
+	switch keySer.(type) {
+	case anySerializer, strSerializer:
+		out.plainKeys = out.w != nil
+	}
 	for {
 		var key, value Value
 		switch pairs.next(ts, &key, &value) {
@@ -104,6 +109,12 @@ func serMapping(ts *TS, pairs *serPairs, keySer, valueSer typeSerializer, filter
 		}
 		if vm.X_Py_CheckVisit(ts) {
 			return vm.NULL
+		}
+		if unfiltered {
+			if !out.entry(ts, key, value, keySer, valueSer, given, st) {
+				return vm.NULL
+			}
+			continue
 		}
 		next, r := filter.keyFilter(ts, key, given)
 		if r == filterError {
@@ -128,6 +139,19 @@ func serMapping(ts *TS, pairs *serPairs, keySer, valueSer typeSerializer, filter
 // entry is serialize_entry: it serializes key with the include and exclude of
 // st, and value with next.
 func (m *serMap) entry(ts *TS, key, value Value, keySer, valueSer typeSerializer, next incEx, st *serState) bool {
+	if m.plainKeys && vm.PyUnicode_CheckExact(key) {
+		m.state = m.w.beginValue(m.state)
+		if !m.w.pyStr(ts, key) {
+			return false
+		}
+		m.w.colon()
+		st.incEx = next
+		if !serToJSON(ts, valueSer, value, m.w, st) {
+			return false
+		}
+		m.w.endValue()
+		return true
+	}
 	if m.w == nil && st.extra.mode != serModeJSON {
 		key = serToPython(ts, keySer, key, st)
 		if key.IsNULL() {

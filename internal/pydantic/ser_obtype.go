@@ -309,18 +309,27 @@ const (
 // obMultiHostUrl.
 func (l *obTypeLookup) isType(ts *TS, value Value, expected obType) isType {
 	t := vm.Py_TYPE(value)
-	if l.exact[t] == expected {
+	switch {
+	case t == &vm.PyLong_Type && expected == obInt,
+		t == &vm.PyFloat_Type && expected == obFloat,
+		t == &vm.PyBool_Type && expected == obBool:
 		return isTypeExact
-	}
-	if expected == obFloat && t == &vm.PyLong_Type {
+	case t == &vm.PyLong_Type && expected == obFloat:
 		// An int may be the value of a float serializer.
 		return isTypeSubclass
+	}
+	known, found := l.exact[t]
+	if found && known == expected {
+		return isTypeExact
 	}
 	for t = t.TpBase; t != nil; t = t.TpBase {
 		ob, found := l.exact[t]
 		if found && (ob == expected || expected == obFloat && ob == obInt) {
 			return isTypeSubclass
 		}
+	}
+	if found {
+		return isTypeFalse // the tests by isinstance() find the known type again
 	}
 	ob := l.fallbackIsInstance(ts, value)
 	switch ob {

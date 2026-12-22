@@ -4,6 +4,8 @@
 package pydantic
 
 import (
+	"sync"
+
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -30,6 +32,8 @@ func (s *schemaSerializerObject) GCTree() []any { return []any{s.serializer, s.d
 type serRun struct {
 	st serState
 	w  jsonWriter
+	// last is the size of the last JSON (expected_json_size).
+	last int
 }
 
 // serRunSlot holds a serRun that is free.
@@ -53,14 +57,20 @@ func newSerRun(ts *TS) *serRun {
 }
 
 // maxKeptBuffer is the largest buffer that waits for the next call.
-const maxKeptBuffer = 1 << 20
+const maxKeptBuffer = 1 << 18
+
+// largeBuffers keeps larger ones until the garbage collector runs.
+var largeBuffers sync.Pool // of *[]byte
 
 // release gives r back when nothing refers to it any more.
 func (r *serRun) release(ts *TS) {
-	buf, keys := r.w.buf, r.st.guard.keys
-	*r = serRun{}
+	buf, keys, last := r.w.buf, r.st.guard.keys, r.last
+	*r = serRun{last: last}
 	if cap(buf) <= maxKeptBuffer {
 		r.w.buf = buf[:0]
+	} else {
+		large := buf[:0]
+		largeBuffers.Put(&large)
 	}
 	r.st.guard.keys = keys[:0]
 	serRunSlot.Set(ts, r)
@@ -76,12 +86,18 @@ func (r *serRun) toJSON(ts *TS, value Value, s typeSerializer, indent int, ascii
 		return vm.PyErr_NoMemory(ts)
 	}
 	r.w.indent, r.w.ascii = indent, ascii
+	if r.last > cap(r.w.buf) {
+		if buf, ok := largeBuffers.Get().(*[]byte); ok {
+			r.w.buf = *buf
+		}
+	}
 	if !serToJSON(ts, s, value, &r.w, &r.st) {
 		return raiseJSONError(ts, &r.w)
 	}
 	if !r.st.warnings.finalCheck(ts) {
 		return vm.NULL
 	}
+	r.last = len(r.w.buf)
 	return vm.PyBytes_FromStringAndSize(string(r.w.buf))
 }
 

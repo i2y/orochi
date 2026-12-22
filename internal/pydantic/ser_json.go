@@ -8,6 +8,7 @@ package pydantic
 import (
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -171,6 +172,12 @@ func appendJSONString(b []byte, s string, ascii bool) []byte {
 	b = append(b, '"')
 	start := 0
 	for i := 0; i < len(s); {
+		if i+8 <= len(s) {
+			if x := load64(s[i : i+8]); !jsonSpecial(x) && (!ascii || x&highBits == 0) {
+				i += 8
+				continue
+			}
+		}
 		c := s[i]
 		esc := jsonEscapes[c]
 		if esc == 0 && (c < utf8.RuneSelf || !ascii) {
@@ -179,26 +186,82 @@ func appendJSONString(b []byte, s string, ascii bool) []byte {
 		}
 		b = append(b, s[start:i]...)
 		if esc != 0 {
-			if esc == 'u' {
-				b = append(b, '\\', 'u', '0', '0', lowerHex[c>>4], lowerHex[c&15])
-			} else {
-				b = append(b, '\\', esc)
-			}
+			b = appendJSONByte(b, esc, c)
 			i++
 		} else {
 			r, size := utf8.DecodeRuneInString(s[i:])
-			if r >= 0x10000 {
-				r -= 0x10000
-				b = appendJSONEscape(b, 0xd800+r>>10)
-				r = 0xdc00 + r&0x3ff
-			}
-			b = appendJSONEscape(b, r)
+			b = appendJSONRune(b, r)
 			i += size
 		}
 		start = i
 	}
 	b = append(b, s[start:]...)
 	return append(b, '"')
+}
+
+const (
+	lowBits  = 0x0101010101010101
+	highBits = 0x8080808080808080
+)
+
+// load64 returns the first eight bytes of s.
+func load64(s string) uint64 {
+	_ = s[7]
+	return uint64(s[0]) | uint64(s[1])<<8 | uint64(s[2])<<16 | uint64(s[3])<<24 |
+		uint64(s[4])<<32 | uint64(s[5])<<40 | uint64(s[6])<<48 | uint64(s[7])<<56
+}
+
+// jsonSpecial reports whether a byte of x has an entry in jsonEscapes. A borrow
+// can make it true without need, but never false.
+func jsonSpecial(x uint64) bool {
+	quote, backslash := x^'"'*lowBits, x^'\\'*lowBits
+	return ((x-0x20*lowBits)&^x|(quote-lowBits)&^quote|(backslash-lowBits)&^backslash)&highBits != 0
+}
+
+// appendJSONUnits appends the code units of a str in quotes. It returns false
+// for a lone surrogate.
+func appendJSONUnits[T uint8 | uint16 | uint32](b []byte, units []T, ascii bool) ([]byte, bool) {
+	b = append(slices.Grow(b, len(units)+len(units)/2+2), '"')
+	for _, u := range units {
+		c := rune(u)
+		switch {
+		case c < utf8.RuneSelf:
+			if esc := jsonEscapes[uint8(c)]; esc != 0 {
+				b = appendJSONByte(b, esc, uint8(c))
+			} else {
+				b = append(b, uint8(c))
+			}
+		case c >= 0xd800 && c < 0xe000:
+			return nil, false
+		case ascii:
+			b = appendJSONRune(b, c)
+		case c < 0x800:
+			b = append(b, 0xc0|uint8(c>>6), 0x80|uint8(c&0x3f))
+		case c < 0x10000:
+			b = append(b, 0xe0|uint8(c>>12), 0x80|uint8(c>>6&0x3f), 0x80|uint8(c&0x3f))
+		default:
+			b = utf8.AppendRune(b, c)
+		}
+	}
+	return append(b, '"'), true
+}
+
+// appendJSONByte appends the escape of c, whose entry in jsonEscapes is esc.
+func appendJSONByte(b []byte, esc, c byte) []byte {
+	if esc == 'u' {
+		return append(b, '\\', 'u', '0', '0', lowerHex[c>>4], lowerHex[c&15])
+	}
+	return append(b, '\\', esc)
+}
+
+// appendJSONRune appends the escape of r, which is not ASCII.
+func appendJSONRune(b []byte, r rune) []byte {
+	if r >= 0x10000 {
+		r -= 0x10000
+		b = appendJSONEscape(b, 0xd800+r>>10)
+		r = 0xdc00 + r&0x3ff
+	}
+	return appendJSONEscape(b, r)
 }
 
 // strOK writes s if ok is set, and returns ok.
@@ -215,12 +278,25 @@ func appendJSONEscape(b []byte, r rune) []byte {
 
 // pyStr writes the str v, or raises UnicodeEncodeError for a lone surrogate.
 func (w *jsonWriter) pyStr(ts *TS, v Value) bool {
-	s, ok := vm.PyUnicode_AsUTF8AndCheck(ts, vm.ObjectOf[vm.StrObject](v))
-	if !ok {
-		return false
+	s := vm.ObjectOf[vm.StrObject](v)
+	if !vm.PyUnicode_IS_ASCII(s) {
+		var buf []byte
+		ok := false
+		switch vm.PyUnicode_KIND(s) {
+		case vm.PyUnicode_1BYTE_KIND:
+			buf, ok = appendJSONUnits(w.buf, vm.PyUnicode_1BYTE_DATA(s), w.ascii)
+		case vm.PyUnicode_2BYTE_KIND:
+			buf, ok = appendJSONUnits(w.buf, vm.PyUnicode_2BYTE_DATA(s), w.ascii)
+		default:
+			buf, ok = appendJSONUnits(w.buf, vm.PyUnicode_4BYTE_DATA(s), w.ascii)
+		}
+		if ok {
+			w.buf = buf
+			return true
+		}
 	}
-	w.str(s)
-	return true
+	text, ok := vm.PyUnicode_AsUTF8AndCheck(ts, s) // raises for a surrogate
+	return w.strOK(text, ok)
 }
 
 // float writes v as serialize_f64 of PythonSerializer does.

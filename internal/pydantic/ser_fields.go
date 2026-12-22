@@ -211,7 +211,7 @@ func (s *fieldsSerializer) serialize(ts *TS, value Value, w *jsonWriter, st *ser
 // names is set, the attributes of model that have these names. extra is a dict
 // or NULL.
 func (s *fieldsSerializer) serializeItems(ts *TS, model Value, items []serItem, names []Value, extra Value, w *jsonWriter, st *serState) Value {
-	out := newSerMap(w)
+	out := newSerMap(w, max(len(items), len(names)))
 	missing, ok := missingSentinel(ts)
 	if !ok {
 		return vm.NULL

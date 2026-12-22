@@ -140,6 +140,18 @@ func seqLen(v Value) int {
 func serSequence(ts *TS, value Value, item typeSerializer, schema *schemaFilter, out *seqOut, st *serState) bool {
 	n := seqLen(value)
 	out.begin(n)
+	if schema == nil && st.incEx.empty() {
+		for i := range n {
+			v, ok := seqAt(value, i)
+			if !ok {
+				break
+			}
+			if vm.X_Py_CheckVisit(ts) || !out.add(ts, v, item, st) {
+				return false
+			}
+		}
+		return out.end()
+	}
 	filter := newSeqFilter(schema, st, n)
 	// Items that a list gets meanwhile do not count.
 	for i := 0; i < n; i++ {

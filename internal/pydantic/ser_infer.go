@@ -27,6 +27,9 @@ func inferToPythonKnown(ts *TS, ob obType, value Value, st *serState) Value {
 		}
 		return value
 	}
+	if ob == obFloat && !json {
+		return value
+	}
 	if vm.X_Py_CheckVisit(ts) {
 		return vm.NULL
 	}
@@ -282,6 +285,11 @@ func inferSerializeKnown(ts *TS, ob obType, value Value, w *jsonWriter, st *serS
 		default:
 			return w.pyStr(ts, value)
 		}
+		return true
+	}
+	if ob == obFloat && !st.guard.atDepthLimit() && vm.PyFloat_CheckExact(value) {
+		// A float is in no cycle, so the guard has nothing to remember.
+		st.config.infNan.write(w, vm.PyFloat_AS_DOUBLE(value))
 		return true
 	}
 	if vm.X_Py_CheckVisit(ts) {
@@ -631,7 +639,7 @@ func inferPairs(ts *TS, ob obType, value Value, w *jsonWriter, st *serState) Val
 	default:
 		pairs.dict = newSerDictIter(ts, value)
 	}
-	return serMapping(ts, &pairs, anySerializer{}, anySerializer{}, nil, newSerMap(w), true, st)
+	return serMapping(ts, &pairs, anySerializer{}, anySerializer{}, nil, newSerMap(w, pairs.dict.size), true, st)
 }
 
 // dataclassFieldSlot holds dataclasses._FIELD.
@@ -652,5 +660,5 @@ func inferDataclass(ts *TS, value Value, w *jsonWriter, st *serState) Value {
 		return vm.NULL
 	}
 	pairs := serPairs{dict: newSerDictIter(ts, fields), dataclass: value, marker: marker}
-	return serMapping(ts, &pairs, anySerializer{}, anySerializer{}, nil, newSerMap(w), true, st)
+	return serMapping(ts, &pairs, anySerializer{}, anySerializer{}, nil, newSerMap(w, pairs.dict.size), true, st)
 }
