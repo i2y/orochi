@@ -31,7 +31,11 @@ func TestDefs(t *testing.T) {
 		{"defaults", "def f(a: int, b: int = 1) -> int:\n    return a + b\n", "f", "(a: int, b: int) -> int"},
 		{"defaults-by-position", "def f(a: int = 1, /) -> int:\n    return a\n", "f", "(a: int) -> int"},
 		{"no-annotation", "def f(a, b: int):\n    return b\n", "f", "(a: object, b: int) -> int"},
-		{"other-annotation", "def f(a: bytes, b: 'int'):\n    return a\n", "f", "(a: object, b: object) -> object"},
+		{"other-annotation", "def f(a: bytes, b: list[bytes]):\n    return a\n", "f", "(a: object, b: list[object]) -> object"},
+		{"none-annotation", "def f(a: None):\n    return a\n", "f", "(a: object) -> object"},
+		{"quoted-annotation", "def f(a: 'int'):\n    return a\n", "f", "(a: int) -> int"},
+		{"dotted-annotation", "import builtins\ndef f(a: builtins.int):\n    return a\n", "f", "(a: int) -> int"},
+		{"class-annotation", "class K: pass\ndef f(a: K, b: 'K | None'):\n    return a\n", "f", "(a: K, b: K | None) -> K"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

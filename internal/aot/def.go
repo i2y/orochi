@@ -127,7 +127,11 @@ func (mi *moduleInfo) paramType(d *defInfo, i int) Type {
 	p := &d.sig[i]
 	t := TypeObject
 	if p.annotation != nil {
-		if a, ok := mi.annotation(p.annotation); ok {
+		// The annotation only chooses the specialization: the entry guards
+		// check the arguments (an exact list or tuple), and the compiled code
+		// checks each item that it reads. A kind without a guard is any
+		// object.
+		if a, ok := mi.scope.annotation(p.annotation); ok && layouts[a.Kind].arg != "" {
 			t = a
 		}
 	}

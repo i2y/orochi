@@ -142,8 +142,8 @@ func (st *state) refuseTypes(reason Reason, regs []int32, format string, args ..
 		case p.annotation == nil && (r > 0 || d.class == "") && p.kind != paramArgs && p.kind != paramKwargs:
 			err = &rejection{reason: ReasonMissingAnnotation, msg: "the parameter " + p.name + " has no annotation", pc: st.pc, line: p.line}
 		case p.annotation != nil && st.a.cand.params[r].Kind == KindObject:
-			err = &rejection{reason: ReasonAnnotation, pc: st.pc, line: p.annotation.GetLoc().Lineno,
-				msg: "the annotation of " + p.name + " is not one of int, float, bool, str, list[T], tuple[T, ...] and tuple[T, T, ..., T] (one T throughout), with T one of int, float, bool"}
+			err = &rejection{reason: ReasonAnnotation, msg: "the annotation of " + p.name + " names no type that compiled code knows",
+				pc: st.pc, line: p.annotation.GetLoc().Lineno}
 		default:
 			continue
 		}

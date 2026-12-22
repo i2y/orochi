@@ -24997,7 +24997,7 @@ s1:
 	return aotCountStop(124, ts, f, 1)
 }
 
-// lists.get_tf (gen/lists.py, line 23): (t: tuple[float, ...], i: int) -> float
+// lists.get_tf (gen/lists.py, line 23): (t: tuple[float, float], i: int) -> float
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 GetItem A=2 B=0 C=1
@@ -28245,7 +28245,7 @@ s7:
 	return aotCountStop(149, ts, f, 7)
 }
 
-// lists.norm2 (gen/lists.py, line 154): (t: tuple[float, ...]) -> float
+// lists.norm2 (gen/lists.py, line 154): (t: tuple[float, float]) -> float
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=3 B=0 C=0
@@ -28513,7 +28513,7 @@ s10:
 	return aotCountStop(151, ts, f, 10)
 }
 
-// lists.rotate (gen/lists.py, line 163): (t: tuple[int, ...]) -> tuple[int, ...]
+// lists.rotate (gen/lists.py, line 163): (t: tuple[int, int, int]) -> tuple[int, ...]
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 Move A=4 B=0 C=0

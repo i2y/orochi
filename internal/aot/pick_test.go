@@ -579,7 +579,7 @@ def call(a: int) -> float:
 	f = accepted(t, rep, "store", "(xs: list[bool], i: int, x: float) -> int")
 	wantStops(t, f, bytecode.OpStoreItem, 6, StopIndex)
 	wantStops(t, f, bytecode.OpCall, 7, StopCallCache, StopCRecursion, StopPendingLocals, StopPendingBreaker)
-	f = accepted(t, rep, "loop", "(xs: list[float], t: tuple[bool, ...]) -> float")
+	f = accepted(t, rep, "loop", "(xs: list[float], t: tuple[bool, bool, bool]) -> float")
 	wantStops(t, f, bytecode.OpGetIter, 11)
 	wantStops(t, f, bytecode.OpForIter, 11, StopItemType)
 	wantStops(t, f, bytecode.OpForIter, 13, StopItemType)
@@ -592,7 +592,7 @@ def call(a: int) -> float:
 			t.Errorf("the ForIter of a list[float] reads %s", it)
 		}
 	}
-	f = accepted(t, rep, "unpack", "(t: tuple[int, ...]) -> int")
+	f = accepted(t, rep, "unpack", "(t: tuple[int, int]) -> int")
 	wantStops(t, f, bytecode.OpUnpackSequence, 19, StopUnpackLength, StopItemType)
 	f = accepted(t, rep, "build", "(a: int, b: int) -> tuple[bool, ...]")
 	wantStops(t, f, bytecode.OpBuildTuple, 23)
@@ -816,16 +816,14 @@ func TestRejected(t *testing.T) {
 		// The signature.
 		{"missing-annotation", "def f(n) -> int:\n    return n + 1\n", "f", ReasonMissingAnnotation, 1},
 		{"bytes-annotation", "def f(n: bytes) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"quoted-annotation", "def f(n: 'int') -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"generic-annotation", "def f(n: list[str]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"bare-list-annotation", "def f(n: list) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
+		{"generic-annotation", "def f(n: list[str]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
+		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
+		{"bare-list-annotation", "def f(n: list) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
+		{"nested-list-annotation", "def f(n: list[list[int]]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
+		{"mixed-tuple-annotation", "def f(n: tuple[int, float]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
+		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
+		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n + 1\n", "f", ReasonOperandTypes, 2},
 		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"attribute-annotation", "import builtins\ndef f(n: builtins.int) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 2},
 		{"varargs", "def f(*args: int) -> int:\n    return 1\n", "f", ReasonVarargs, 1},
 		{"kwargs", "def f(**kw: int) -> int:\n    return 1\n", "f", ReasonKwargs, 1},
 		{"kwonly", "def f(a: int, *, b: int) -> int:\n    return a\n", "f", ReasonKwonly, 1},

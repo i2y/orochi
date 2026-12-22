@@ -428,6 +428,9 @@ func inferForIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case KindRangeIter:
 		return opInfo{Next: []regType{{in.A, TypeInt}}}, true
 	case KindListIter, KindTupleIter:
+		if !t.Elem.Kind.IsItem() {
+			return st.refuse(ReasonContainer, "iteration over %s (only over int, float or bool items)", t)
+		}
 		return opInfo{Next: []regType{{in.A, *t.Elem}}, Stops: []StopKind{StopItemType}}, true
 	}
 	return st.refuse(ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t)
@@ -441,6 +444,9 @@ func inferGetItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	index := st.typ(in.C)
 	if index.Kind != KindInt {
 		return st.refuseTypes(ReasonContainer, []int32{in.C}, "a subscript of %s by %s (only by an int)", seq, index)
+	}
+	if !seq.Elem.Kind.IsItem() {
+		return st.refuse(ReasonContainer, "a subscript of %s (only of int, float or bool items)", seq)
 	}
 	return opInfo{Writes: []regType{{in.A, *seq.Elem}}, Stops: []StopKind{StopIndex, StopItemType}}, true
 }
@@ -464,6 +470,9 @@ func inferUnpack(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	seq := st.typ(in.B)
 	if seq.Kind != KindList && seq.Kind != KindTuple {
 		return st.refuseTypes(ReasonContainer, []int32{in.B}, "unpacking of %s (only of a list or a tuple)", seq)
+	}
+	if !seq.Elem.Kind.IsItem() {
+		return st.refuse(ReasonContainer, "unpacking of %s (only of int, float or bool items)", seq)
 	}
 	info := opInfo{Stops: []StopKind{StopUnpackLength}}
 	for i := int32(0); i < in.C; i++ {
