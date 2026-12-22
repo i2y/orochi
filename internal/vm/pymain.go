@@ -885,6 +885,7 @@ func pymainMainEmbedded(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer
 	_PyRuntimeState_Init(runtime, stdin, stdout, stderr, environ)
 	runtime.embeddedStdlib = embeddedStdlib
 	runtime.embeddedStdlibCacheDir = cacheDir
+	runtime.isCommand = true
 	runtime.aotProgram = program
 	return runUnwindingExit(runtime, func() int {
 		tstate, status := pymain_init(runtime, args)

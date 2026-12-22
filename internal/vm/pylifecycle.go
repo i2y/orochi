@@ -195,6 +195,12 @@ type _PyRuntimeState struct {
 	embeddedStdlib         fs.FS
 	embeddedStdlibCacheDir string
 
+	// isCommand says that the run is that of a command line (pymain): the
+	// executable of the process runs as the python command does, or is a
+	// binary of orochi-compile. In other runs it is a Go program that embeds
+	// orochi.
+	isCommand bool
+
 	// aotProgram is the program of the run of a binary that orochi-compile
 	// built (AOTMain), nil in other runs.
 	aotProgram *aotProgram
