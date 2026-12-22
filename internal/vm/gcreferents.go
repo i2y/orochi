@@ -164,6 +164,9 @@ func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame
 			if int(word) >= len(live) || live[word]&(uint64(1)<<(uint(r)%64)) == 0 {
 				continue
 			}
+			if !v.IsNULL() {
+				v = virtualIterable(v)
+			}
 		}
 		s.visit(v)
 	}

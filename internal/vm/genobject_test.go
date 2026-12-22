@@ -157,3 +157,34 @@ seq.clear()
 print(g.gi_yieldfrom, next(g, 'end'))
 `)
 }
+
+// TestYieldFromSequenceReferents checks that gc.get_referents of a generator
+// in a yield from over a list, tuple, str or bytes object finds the object
+// itself, and leaves the other values of the frame as they are.
+func TestYieldFromSequenceReferents(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc
+
+def gen(x):
+    return (yield from x)
+
+def nested(x):
+    for i in range(1, 3):
+        with memoryview(b'z'):
+            yield from x
+
+def kept(x):
+    return [1, 1.5, True, (yield from x)]
+
+for v in ([1, 2], (1, [2]), [], ()):
+    for f in (gen, nested, kept):
+        g = f(v)
+        next(g, None)
+        found = gc.get_referents(g)
+        print(f.__name__, v, any(o is v for o in found[1:]),
+              sorted({type(o).__name__ for o in found if 'iterator' in type(o).__name__}))
+g = gen(iter([1, 2]))
+next(g)
+print([type(o).__name__ for o in gc.get_referents(g)][-2:])
+`)
+}

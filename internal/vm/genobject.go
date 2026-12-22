@@ -405,12 +405,12 @@ func _PyGen_yf(gen *PyGenObject) Value {
 // _tp_iteritem slot stay on the stack themselves, with an index above them,
 // so gi_yieldfrom and the message of a failed send show the sequence. orochi
 // keeps the iterator object, and marks the value in the register, which
-// only SEND and _PyGen_yf read.
+// SEND, _PyGen_yf and the traversal of the frame for gc.get_referents read.
 const virtualIterator = 1
 
-// virtualIterable returns the sequence that iter, the value of a register
-// GET_YIELD_FROM_ITER wrote, iterates over if iter is marked as a virtual
-// iterator, and iter if not.
+// virtualIterable returns the sequence that iter iterates over if iter is
+// marked as a virtual iterator, and iter if not. iter is the value of any
+// register: the N of an int or a float is its value, not a mark.
 func virtualIterable(iter Value) Value {
 	if iter.N != virtualIterator {
 		return iter
@@ -432,6 +432,8 @@ func virtualIterable(iter Value) Value {
 		if seq := cast[striterobject](iter.O).itSeq; seq != nil {
 			return valueOf(seq)
 		}
+	default:
+		return iter
 	}
 	return Value{O: iter.O}
 }
