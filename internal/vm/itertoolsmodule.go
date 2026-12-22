@@ -684,9 +684,12 @@ func groupby_next(ts *ThreadState, op Value) Value {
 
 			if rcmp == -1 {
 				return NULL
-			} else if rcmp == 0 {
+			} else if rcmp == 0 && !gbo.currkey.IsNULL() {
 				break
 			}
+			// orochi: an __eq__ that takes the current value out through a
+			// group leaves no current key, with which C crashes: the next
+			// value is compared then.
 		}
 
 		if groupby_step(ts, gbo) < 0 {
