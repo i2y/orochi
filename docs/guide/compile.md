@@ -128,7 +128,11 @@ Each line has a function's module and qualified name, then the three counts. A f
 
 ## Limits
 
-- **`sys.executable` is the binary.** `subprocess.run([sys.executable, ...])` runs the program again, not an interpreter. `multiprocessing` works with the `spawn` start method, the default on macOS: the binary recognizes the command lines that `multiprocessing` starts its processes with, and runs them as an interpreter would. As in CPython, the program needs `if __name__ == "__main__":` around what only the first process does. The `forkserver` start method, the default on Linux, needs `os.fork`, which orochi does not have: call `multiprocessing.set_start_method("spawn")`.
+- **`sys.executable` is the binary, not a Python interpreter.** A program that starts it runs itself again:
+    - `subprocess.run([sys.executable, __file__, "--worker"])` runs the program again with the argument `--worker`, as with `orochi app.py`.
+    - `[sys.executable, "-c", code]` and `[sys.executable, "-m", module]` do not run Python code. The new process ends with a message and exit status 1.
+    - A program that starts itself again and again, with the same arguments and environment, is stopped with a message (on macOS and Linux).
+- **`multiprocessing` needs the `spawn` start method.** `spawn` is the default on macOS, also for `ProcessPoolExecutor`. As in CPython, the program needs `if __name__ == "__main__":` around what only the first process does. `fork` and `forkserver`, the default on Linux, need `os.fork`, which orochi does not have: call `multiprocessing.set_start_method("spawn")`.
 - **Every `.py` file under the root goes in.** Build from the program's own directory, not from a directory such as your home directory.
 - **The binary pins its orochi version.** An `orochi-compile` installed with `go install ...@version` builds with that version. One built from a checkout of orochi needs `-orochi <dir>`, the checkout's directory.
 - **Not compiled yet:** attributes of objects, methods, and lists and tuples of other items than int, float and bool. A call that started in the interpreter cannot enter compiled code in the middle of a loop.

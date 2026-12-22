@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -385,6 +386,7 @@ func TestBinary(t *testing.T) {
 	checkProfile(t, app)
 
 	t.Run("multiprocessing", func(t *testing.T) { testMultiprocessing(t, root, src, bin) })
+	t.Run("selfstart", func(t *testing.T) { testSelfStart(t, root, src, bin) })
 
 	sep := string(os.PathSeparator)
 	// The binary run as ./app from its directory has the root
@@ -518,6 +520,115 @@ with multiprocessing.get_context('spawn').Pool(1) as pool:
     except ZeroDivisionError as e:
         print(type(e.__cause__) is RemoteTraceback, e.__cause__)
 print(twice.__module__, __name__)
+`
+
+// testSelfStart checks that a program that starts sys.executable, which is
+// the binary app in bin, does not run again and again.
+func testSelfStart(t *testing.T, root, src, bin string) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("the binary does not see which process started it")
+	}
+	app := filepath.Join(bin, "app")
+	driver := writeFile(t, root, "driver-selfstart.py", selfStartDriver)
+	run := func(t *testing.T, mode string, interpreted bool) (childRun, int) {
+		log := filepath.Join(root, "starts-"+mode+".txt")
+		defer os.Remove(log)
+		env := []string{"MODE=" + mode, "STARTS=" + log}
+		var r childRun
+		if interpreted {
+			r = runChild(t, src, os.Args[0], os.Args[0], []string{"main.py", driver}, append(env, asOrochi+"=1")...)
+		} else {
+			r = runChild(t, bin, app, app, []string{driver}, env...)
+		}
+		starts, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, bytes.Count(starts, []byte("\n"))
+	}
+	const interpreter = "but sys.executable is the program's binary, not a Python interpreter"
+	const endless = "the program starts itself without end"
+	for _, tc := range []struct {
+		mode    string
+		starts  int    // how often the program runs
+		message string // what the last process says
+	}{
+		{"command", 1, "the program started sys.executable with -c, " + interpreter},
+		{"module", 1, "the program started sys.executable with -m, " + interpreter},
+		{"shell", 1, "the program started sys.executable with -c, " + interpreter},
+		{"again", 2, endless},
+		{"file", 2, endless},
+		{"two", 3, endless},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r, starts := run(t, tc.mode, false)
+			if starts != tc.starts || !strings.Contains(r.stdout, tc.message) {
+				t.Errorf("the program ran %d times, want %d; %s\nstdout:\n%sstderr:\n%s", starts, tc.starts, r.status, r.stdout, r.stderr)
+			}
+		})
+	}
+	// Programs that end run as with orochi main.py.
+	for _, mode := range []string{"worker", "environ", "frozen"} {
+		t.Run(mode, func(t *testing.T) {
+			got, starts := run(t, mode, false)
+			if mode == "frozen" { // an interpreter has no --multiprocessing-fork
+				if got.stdout != "0\n" || got.stderr != "" || starts != 1 {
+					t.Errorf("%d starts, %s\nstdout:\n%sstderr:\n%s", starts, got.status, got.stdout, got.stderr)
+				}
+				return
+			}
+			want, wantStarts := run(t, mode, true)
+			if got.stdout != want.stdout || got.stderr != want.stderr || got.status != want.status || starts != wantStarts || starts < 2 {
+				t.Errorf("%d starts, %s, orochi main.py %d starts, %s\n%s\n%s", starts, got.status, wantStarts, want.status,
+					lineDiff(got.stdout, want.stdout), lineDiff(got.stderr, want.stderr))
+			}
+		})
+	}
+}
+
+// selfStartDriver starts the program again in the way that MODE names. It
+// notes each run in the file STARTS, and stops at the tenth.
+const selfStartDriver = `
+import os, subprocess
+with open(os.environ['STARTS'], 'a+') as f:
+    f.write('start\n')
+    f.seek(0)
+    if len(f.readlines()) >= 10:
+        os._exit(9)
+def start(*args, **kw):
+    p = subprocess.run([sys.executable, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+    print(p.stdout, end='')
+match os.environ['MODE']:
+    case 'command':
+        start('-I', '-X', 'utf8', '-c', 'print(1)')
+    case 'module':
+        start('-m', 'json')
+    case 'shell':
+        print(subprocess.run(f"'{sys.executable}' -c 'print(1)'; exit 0", shell=True, stderr=subprocess.PIPE, text=True).stderr)
+    case 'again':
+        start(sys.argv[1])
+    case 'file':
+        start(__file__, sys.argv[1])
+    case 'two':
+        ps = [subprocess.Popen([sys.executable, sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in '12']
+        for p in ps:
+            print(p.communicate()[0], end='')
+    case 'worker' if len(sys.argv) == 2:
+        start(__file__, sys.argv[1], '--worker', '-c')
+    case 'worker':
+        print(sys.argv[2:], len(sys.argv))
+    case 'environ':
+        n = int(os.environ.get('N', 0))
+        print(n)
+        if n < 4:
+            start(__file__, sys.argv[1], env={**os.environ, 'N': str(n + 1)})
+    case 'frozen':
+        import multiprocessing
+        sys.frozen = True
+        p = multiprocessing.get_context('spawn').Process(target=twice, args=(1,))
+        p.start()
+        p.join()
+        print(p.exitcode)
 `
 
 // binaryDriver starts the drivers of TestBinary. The lines that start

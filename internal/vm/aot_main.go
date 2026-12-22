@@ -34,6 +34,11 @@
 //     spawn method starts runs the program's entry script again as the
 //     module __mp_main__, from the program's files (embeddedProgramOpenCode),
 //     and then its task.
+//   - A program that starts sys.executable again with the path of its entry
+//     script ([sys.executable, __file__, ...]) gets the sys.argv that the
+//     orochi command gives it. One that starts it as an interpreter (-c, -m),
+//     or as it was started itself, would run its main program without end:
+//     such a process ends with a message (aotSelfStart, aot_selfstart.go).
 
 package vm
 
@@ -88,18 +93,8 @@ const (
 // that it writes (file descriptors, handles, process ids), so that the
 // command line of a binary cannot make it run other Python code.
 func multiprocessingHelper(args []string) mpHelper {
-	i := 1
-	for ; i < len(args) && args[i] != "-c"; i++ {
-		switch arg := args[i]; {
-		case arg == "-X":
-			i++
-		case strings.HasPrefix(arg, "-W"):
-		case len(arg) > 1 && arg[0] == '-' && strings.Trim(arg[1:], "OdBSvbqIEsP") == "":
-		default:
-			return mpNone
-		}
-	}
-	if i+1 >= len(args) {
+	i := skipInterpreterOptions(args, "OdBSvbqIEsP")
+	if i+1 >= len(args) || args[i] != "-c" {
 		return mpNone
 	}
 	command, rest := args[i+1], args[i+2:]
@@ -133,6 +128,44 @@ func multiprocessingHelper(args []string) mpHelper {
 	return mpNone
 }
 
+// skipInterpreterOptions returns the index in args, a command line, of the
+// first argument that is not an option of the interpreter: one or more of
+// the letters flags, -W with its value attached, or -X and its value.
+func skipInterpreterOptions(args []string, flags string) int {
+	i := 1
+	for ; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "-X":
+			i++
+		case strings.HasPrefix(arg, "-W"):
+		case len(arg) > 1 && arg[0] == '-' && strings.Trim(arg[1:], flags) == "":
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// frozenHelperArgs returns the command line of an interpreter for args, the
+// command line that multiprocessing writes for a process of the spawn method
+// when the program has set sys.frozen (spawn.get_command_line): the
+// executable, --multiprocessing-fork and the arguments of spawn_main. A
+// frozen program must call multiprocessing.freeze_support, which runs the
+// process, before it starts one. A binary does it for the program, which
+// otherwise starts processes without end. It returns args when they are no
+// such command line.
+func frozenHelperArgs(args []string) []string {
+	if len(args) < 3 || args[1] != "--multiprocessing-fork" {
+		return args
+	}
+	spawn := []string{args[0], "-c",
+		"from multiprocessing.spawn import spawn_main; spawn_main(" + strings.Join(args[2:], ", ") + ")", args[1]}
+	if multiprocessingHelper(spawn) != mpSpawn {
+		return args
+	}
+	return spawn
+}
+
 // isDecimal reports whether s is a string of decimal digits.
 func isDecimal(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
@@ -148,6 +181,7 @@ func isDecimal(s string) bool {
 // file for how the run shows the files.
 func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string) int {
 	argv0, root := aotProgramPath(args)
+	args = frozenHelperArgs(args)
 	helper := multiprocessingHelper(args)
 	if helper == mpForkserver {
 		// The server forks a process for each task: os.fork is missing.
@@ -156,9 +190,22 @@ func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library f
 		}
 		return 1
 	}
+	if helper == mpNone {
+		if message := aotSelfStart(args); message != "" {
+			if stderr != nil {
+				io.WriteString(stderr, argv0+": "+message+"\n")
+			}
+			return 1
+		}
+	}
 	argv := slices.Clone(args)
 	if len(argv) > 0 {
 		argv[0] = argv0
+	}
+	if len(argv) > 1 && filepath.Clean(argv[1]) == joinEmbeddedProgramPath(filepath.Clean(root), entry) {
+		// [sys.executable, __file__, ...]: no file on disk has this path, as
+		// the root is the executable.
+		argv = slices.Delete(argv, 1, 2)
 	}
 	_args := _PyArgv{
 		UseBytesArgv: 1,
