@@ -1097,8 +1097,6 @@ func monitoring_register_callback(ts *ThreadState, module Value, args []Value) V
 type _PyLegacyBranchEventHandler struct {
 	Object
 	handler Value
-	right   bool
-	toolID  int
 }
 
 var _PyLegacyBranchEventHandler_Type TypeObject
@@ -1121,13 +1119,14 @@ func init() {
 // monitoringIsInstrumented is is_instrumented for the branch at pc, whose own
 // event is the one that CPython reports from the branch itself: BRANCH_LEFT for
 // FOR_ITER (POP_ITER reports the other one) and BRANCH_RIGHT for a conditional
-// jump (NOT_TAKEN reports the other one).
+// jump (NOT_TAKEN reports the other one). The line event of a statement is at
+// the FOR_ITER, but before a conditional jump, at the load of its operand.
 func monitoringIsInstrumented(co *PyCodeObject, pc int) bool {
 	md := co.coMonitoring
 	if md == nil || !md.inPlace || pc < 0 || pc >= len(md.generic) {
 		return false
 	}
-	if md.lineStarts[pc] && md.generic[pc].Op != bytecode.OpSend && monitoringEventTools(co, PY_MONITORING_EVENT_LINE, pc) != 0 ||
+	if md.generic[pc].Op == bytecode.OpForIter && md.lineStarts[pc] && monitoringEventTools(co, PY_MONITORING_EVENT_LINE, pc) != 0 ||
 		monitoringEventTools(co, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
 		return true
 	}
@@ -1144,9 +1143,6 @@ func monitoringIsInstrumented(co *PyCodeObject, pc int) bool {
 
 func branch_handler_vectorcall(ts *ThreadState, op Value, args []Value, kwnames *TupleObject) Value {
 	self := asLegacyBranchEventHandler(op)
-	// Find the other instrumented instruction and remove tool
-	// The spec (PEP 669) allows spurious events after a DISABLE,
-	// so a best effort is good enough.
 	code := asCode(args[0])
 	offset, _ := longValue(args[1])
 	pc := int(offset / 2)
@@ -1154,33 +1150,14 @@ func branch_handler_vectorcall(ts *ThreadState, op Value, args []Value, kwnames 
 		/* Already disabled */
 		return monitoringDISABLE
 	}
-	res := PyObject_Vectorcall(ts, self.handler, args, kwnames)
-	if !res.IsNULL() && Is(res, monitoringDISABLE) {
-		// orochi: both events of a branch have the branch as their location,
-		// so the other one is disabled there.
-		otherEvent := PY_MONITORING_EVENT_BRANCH_RIGHT
-		if self.right {
-			otherEvent = PY_MONITORING_EVENT_BRANCH_LEFT
-		}
-		switch monitoringBaseOp(code, pc) {
-		case bytecode.OpForIter:
-			if !self.right {
-				// We don't know where the POP_ITER is, so
-				// we cannot de-instrument it.
-				return res
-			}
-		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		default:
-			// Orphaned NOT_TAKEN -- Jump removed by the compiler
-			return res
-		}
-		monitoringDisable(ts, code, self.toolID, otherEvent, pc)
-	}
-	return res
+	// orochi: C goes on, after a DISABLE, to remove the tool from the other
+	// instruction of the branch, but never does so: it compares the opcode, one
+	// of the instrumented ones, with FOR_ITER and the plain conditional jumps.
+	return PyObject_Vectorcall(ts, self.handler, args, kwnames)
 }
 
-func make_branch_handler(toolID int, handler Value, right bool) Value {
-	callback := &_PyLegacyBranchEventHandler{handler: handler, right: right, toolID: toolID}
+func make_branch_handler(handler Value) Value {
+	callback := &_PyLegacyBranchEventHandler{handler: handler}
 	callback.ObType = &_PyLegacyBranchEventHandler_Type
 	return valueOf(callback)
 }
@@ -1193,8 +1170,8 @@ func _PyMonitoring_RegisterCallback(ts *ThreadState, toolID, eventID int, obj Va
 	if eventID == PY_MONITORING_EVENT_BRANCH {
 		var left, right Value
 		if !obj.IsNULL() {
-			right = make_branch_handler(toolID, obj, true)
-			left = make_branch_handler(toolID, obj, false)
+			right = make_branch_handler(obj)
+			left = make_branch_handler(obj)
 		}
 		callables[PY_MONITORING_EVENT_BRANCH_RIGHT] = right
 		res = callables[PY_MONITORING_EVENT_BRANCH_LEFT]

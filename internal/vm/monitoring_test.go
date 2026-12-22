@@ -232,6 +232,7 @@ print(reg(E.BRANCH, one), reg(E.BRANCH, None), reg(E.BRANCH_LEFT, None), reg(E.B
 print(reg(E.BRANCH, one), reg(E.BRANCH_RIGHT, two), reg(E.BRANCH, None), reg(E.BRANCH_RIGHT, None))
 
 def branches(x, n=4):
+    z = None
     for i in range(n):
         if x:
             y = 1
