@@ -31,6 +31,9 @@ type instanceShape struct {
 	// for sharing; an equal uninterned key simply makes another transition,
 	// which is correct though less shared.
 	transitions []shapeTransition
+
+	// made is the number of the shapes under a root shape.
+	made int
 }
 
 // SHARED_KEYS_MAX_SIZE is the most attributes shape storage holds for an
@@ -40,6 +43,17 @@ type instanceShape struct {
 // full, so an instance with many attributes finds them by hash, not through
 // a long shape chain.
 const SHARED_KEYS_MAX_SIZE = 30
+
+// maxShapeTransitions and maxTypeShapes are the most shapes that add one
+// attribute to a shape, and the most shapes of a type. The shapes live as long
+// as their type, so a program that sets attributes with names from its data
+// (`setattr(obj, name, value)`), or in ever different orders, would make them
+// without end and look for each among all others. Past these limits an instance
+// gets a real dict, as with too many attributes.
+const (
+	maxShapeTransitions = 64
+	maxTypeShapes       = 4096
+)
 
 // shapeKeyEq reports whether the shape key k is the attribute name key. It
 // compares the hashes first when both are known, as a dict's probe does: a
@@ -115,7 +129,8 @@ func shapeLookup(ext *instExt, key *StrObject) (Value, bool) {
 
 // shapeStore stores the attribute key of obj in shape storage. It returns
 // false when obj is not in shape storage, or when key would be the
-// instance's attribute past SHARED_KEYS_MAX_SIZE; deletion (value NULL) is
+// instance's attribute past SHARED_KEYS_MAX_SIZE or need a shape past the
+// limits of its type; deletion (value NULL) is
 // left to the dict path after materialization.
 func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 	if value.IsNULL() {
@@ -152,6 +167,14 @@ func shapeStore(ts *ThreadState, obj Value, key *StrObject, value Value) bool {
 		}
 	}
 	if next == nil {
+		root := from
+		for root.parent != nil {
+			root = root.parent
+		}
+		if len(from.transitions) >= maxShapeTransitions || root.made >= maxTypeShapes {
+			return false
+		}
+		root.made++
 		next = &instanceShape{
 			parent: from,
 			key:    key,
