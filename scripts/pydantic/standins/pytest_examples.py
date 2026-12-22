@@ -29,7 +29,9 @@ class CodeExample:
         return self.path.suffix == '.py'
 
 
-def find_examples(*paths):
+def find_examples(*paths, skip=False):
+    if skip:
+        return
     for path in map(pathlib.Path, paths):
         for file in [path] if path.is_file() else sorted(p for p in path.rglob('*') if p.suffix in ('.py', '.md')):
             text = file.read_text('utf-8')
@@ -50,9 +52,9 @@ def _expected(source):
             out.append(line[3:])
         elif line == '#>':
             out.append('')
-        elif line == '"""' and i and not lines[i - 1].strip().endswith(('"""', '=')):
+        elif line in ('"""', "'''") and i and not lines[i - 1].strip().endswith((line, '=')):
             # The output of more than one line stands in a string after the call.
-            end = next((k for k in range(i + 1, len(lines)) if lines[k].strip() == '"""'), None)
+            end = next((k for k in range(i + 1, len(lines)) if lines[k].strip() == line), None)
             if end is not None:
                 indent = len(lines[i]) - len(lines[i].lstrip())
                 out += [x[indent:] for x in lines[i + 1 : end]]
@@ -61,11 +63,21 @@ def _expected(source):
     return '\n'.join(out)
 
 
+def _words(text):
+    # The package formats long values: white space and commas before a closing bracket are not compared.
+    return re.sub(r',(?=[)\]}])', '', re.sub(r'\s+', '', text))
+
+
 class EvalExample:
     update_examples = False
 
+    print_callback = None
+
+    def __init__(self):
+        self.config = types.SimpleNamespace(ruff_ignore=[])
+
     def set_config(self, **options):
-        pass
+        vars(self.config).update(options)
 
     def lint(self, example):
         ast.parse(example.source)
@@ -84,8 +96,10 @@ class EvalExample:
         out = io.StringIO()
         with redirect_stdout(out):
             result = self.run(example, module_globals=module_globals)
-        words = lambda text: ' '.join(text.split())  # noqa: E731
-        assert words(out.getvalue()) == words(_expected(example.source))
+        printed = out.getvalue()
+        if self.print_callback is not None:
+            printed = self.print_callback(printed)
+        assert _words(printed) == _words(_expected(example.source))
         return result
 
 

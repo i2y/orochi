@@ -1,10 +1,10 @@
-"""Runs the tests of pydantic-core, Pydantic or FastAPI under one Python and compares the state of every test with that under the original.
+"""Runs the tests of pydantic-core, Pydantic, its documentation (docs) or FastAPI under one Python and compares the state of every test with that under the original.
 
     python3.14 -I -B scripts/pydantic/suite.py --suite core --src SRC --path DIR --path DIR --work DIR --python BINARY [options] [file ...]
 
 SRC holds the folders pydantic-core, pydantic and fastapi of the source distributions. The folders --path hold pytest and the packages that the tests
 import; the folder standins of this script stands for the packages dirty_equals, hypothesis, inline_snapshot, pytest_benchmark,
-pytest_examples, pytest_mock and rpds. --record writes the states of the original to WORK/SUITE.json; without it they are compared with that
+pytest_examples, pytest_mock, pwdlib and rpds. --record writes the states of the original to WORK/SUITE.json; without it they are compared with that
 file. A file is a part of the path of a test file, such as validators/test_int. Every file runs in a process of its own; when the
 process ends in a test or a test takes too long, the state of the test is 'crash' or 'timeout', and the file goes on after it.
 """
@@ -22,13 +22,15 @@ import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
+Suite = collections.namedtuple('Suite', 'folder files leave_out first path', defaults=['', None])
+# leave_out: files that need a type checker or an installed plugin. first: what a process runs before pytest (tests/test_plugins.py expects that a
+# test before it has loaded the plugins). path: one more folder of sys.path.
 SUITES = {
-    'core': ('pydantic-core', 'tests', (), ''),
-    'pydantic': ('pydantic', 'tests', ('tests/mypy/', 'tests/typechecking/', 'tests/plugin/', 'tests/test_docs.py'), 'import pydantic; pydantic.TypeAdapter(int)'),
-    'fastapi': ('fastapi', 'tests', (), ''),
+    'core': Suite('pydantic-core', 'tests/**/test_*.py', ()),
+    'pydantic': Suite('pydantic', 'tests/**/test_*.py', ('tests/mypy/', 'tests/typechecking/', 'tests/plugin/', 'tests/test_docs.py'), 'import pydantic; pydantic.TypeAdapter(int)'),
+    'docs': Suite('pydantic', 'tests/test_docs.py', (), '', HERE / 'standins/docs'),
+    'fastapi': Suite('fastapi', 'tests/**/test_*.py', ()),
 }
-# The third item: files that need a type checker, an installed plugin or the documentation's tools. The fourth: what a process runs before
-# pytest (tests/test_plugins.py expects that a test before it has loaded the plugins).
 INI = """[pytest]
 xfail_strict = true
 filterwarnings =
@@ -73,8 +75,9 @@ def run_file(o, root, name, temp):
         args = [name, '-c', str(ini), f'--rootdir={root}', '-q', '--no-header', '--tb=short', '-p', 'no:cacheprovider', '-p', 'pytest_mock', '-p', 'pytest_benchmark.plugin', '-p', 'pytest_examples', '-p', 'anyio.pytest_plugin', f'--basetemp={temp / (name.replace("/", "_") + ".d")}']
         if o.k:
             args += ['-k', o.k]
-        paths = [str(HERE / 'standins'), *(str(pathlib.Path(p).resolve()) for p in o.path)]
-        job.write_text(json.dumps({'path': paths, 'cwd': str(root), 'out': str(out), 'done': done, 'args': args, 'long': o.long, 'first': SUITES[o.suite][3]}))
+        suite = SUITES[o.suite]
+        paths = [str(HERE / 'standins'), *([str(suite.path)] if suite.path else []), *(str(pathlib.Path(p).resolve()) for p in o.path)]
+        job.write_text(json.dumps({'path': paths, 'cwd': str(root), 'out': str(out), 'done': done, 'args': args, 'long': o.long, 'first': SUITES[o.suite].first}))
         env = {'PATH': '/usr/bin:/bin', 'HOME': str(temp), 'TMPDIR': str(temp), 'TZ': 'UTC', 'PYTHONHASHSEED': '0', 'PYTHONUTF8': '1', 'PYTHONNOUSERSITE': '1', 'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1'}
         env['PYTHONPATH'] = ':'.join(paths)  # for the tests that start sys.executable
         env['PYTHONPYCACHEPREFIX'] = str(pathlib.Path(o.work).resolve() / 'pycache')
@@ -150,10 +153,10 @@ def main():
     o = a.parse_args()
     if o.record and o.k:
         a.error('--record needs all tests of a file')
-    folder, tests, leave_out, _ = SUITES[o.suite]
-    root = (pathlib.Path(o.src) / folder).resolve()
-    names = sorted(str(p.relative_to(root)) for p in (root / tests).rglob('test_*.py'))
-    names = [n for n in names if not n.startswith(leave_out) and (not o.files or any(f in n for f in o.files))]
+    suite = SUITES[o.suite]
+    root = (pathlib.Path(o.src) / suite.folder).resolve()
+    names = sorted(str(p.relative_to(root)) for p in root.glob(suite.files))
+    names = [n for n in names if not n.startswith(suite.leave_out) and (not o.files or any(f in n for f in o.files))]
     if not names:
         sys.exit('no test file matches')
     reference = pathlib.Path(o.work) / f'{o.suite}.json'
