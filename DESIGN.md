@@ -905,7 +905,8 @@ dropped and holds data, and collect garbage when there is one:
 
 An object may be dropped when Go has cleared the weak pointer to it, or when it holds data and is no
 variable of the running functions nor a global of their modules. When another thread runs the
-finalizer of such an object, the call waits for it, half a second at most.
+finalizer of such an object, the call waits for it for half a second, longer when the threads get few
+turns, and less each time that it has waited for the same one in vain.
 
 What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then
 a fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and
