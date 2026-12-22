@@ -2,6 +2,7 @@ package asgi
 
 import (
 	"github.com/i2y/orochi/internal/vm"
+	"github.com/i2y/orochi/internal/web"
 )
 
 // workerMethods are the methods with which the driver (orochi._asgi) reaches
@@ -56,13 +57,13 @@ func workerStart(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
 
 // workerFail is fail(text): the start failed.
 func workerFail(ts *vm.ThreadState, self, text vm.Value) vm.Value {
-	workerOf(self).failure = str(ts, text)
+	workerOf(self).failure = web.Str(ts, text)
 	return vm.Py_None
 }
 
 // workerLog is log(text).
 func workerLog(ts *vm.ThreadState, self, text vm.Value) vm.Value {
-	workerOf(self).log(str(ts, text))
+	workerOf(self).log(web.Str(ts, text))
 	return vm.Py_None
 }
 

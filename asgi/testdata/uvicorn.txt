@@ -134,10 +134,16 @@ content-type: "text/plain"
 {"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope","query_string":"%6f","raw_path":"/sc%6fpe","root_path":"","scheme":"http","server":"address","type":"http"}
 [open]
 === escaped slash
-404 Not Found
+200 OK
 content-type: "text/plain"
 
-"no route /scope/../"
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope/../","query_string":"","raw_path":"/scope%2F..%2f","root_path":"","scheme":"http","server":"address","type":"http"}
+[open]
+=== escape and other bytes
+200 OK
+content-type: "text/plain"
+
+{"client":"address","headers":[["host","x"]],"http_version":"1.1","method":"GET","path":"/scope/../scope|x[1]\"{}^`","query_string":"","raw_path":"/scope/..%2Fscope|x[1]\"{}^`","root_path":"","scheme":"http","server":"address","type":"http"}
 [open]
 === escape not utf-8
 404 Not Found
@@ -616,6 +622,11 @@ content-type: "text/plain"
 
 "ab"
 [closed]
+=== equal lengths
+200 OK
+
+"abcd"
+[open]
 === headers of a response
 200 OK
 set-cookie: "a=1"

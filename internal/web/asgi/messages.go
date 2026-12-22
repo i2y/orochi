@@ -40,18 +40,7 @@ func messageType(ts *vm.ThreadState, n *names, message vm.Value) (string, bool) 
 	if s, ok := vm.PyUnicode_AsGoString(v); ok {
 		return s, true
 	}
-	return str(ts, v), true
-}
-
-// str returns str(v) for a message to a person.
-func str(ts *vm.ThreadState, v vm.Value) string {
-	s := vm.PyObject_Str(ts, v)
-	if s.IsNULL() {
-		vm.PyErr_Clear(ts)
-		return "?"
-	}
-	text, _ := vm.PyUnicode_AsGoString(s)
-	return text
+	return web.Str(ts, v), true
 }
 
 // messageFlag returns the truth of message.get(key, False).
@@ -156,14 +145,5 @@ func (w *worker) raiseGone(ts *vm.ThreadState) {
 // fromGone reports whether exc is a ClientDisconnected, or was raised while
 // one was handled.
 func (w *worker) fromGone(ts *vm.ThreadState, exc vm.Value) bool {
-	for range 100 {
-		if exc.IsNULL() || vm.Is(exc, vm.Py_None) {
-			return false
-		}
-		if vm.PyErr_GivenExceptionMatches(ts, exc, w.goneError) {
-			return true
-		}
-		exc = vm.PyException_GetContext(exc)
-	}
-	return false
+	return web.InContext(exc, func(e vm.Value) bool { return vm.PyErr_GivenExceptionMatches(ts, e, w.goneError) })
 }

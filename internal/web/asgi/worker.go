@@ -2,7 +2,6 @@ package asgi
 
 import (
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -50,13 +49,18 @@ type worker struct {
 	nlive int
 	// factory is the loop's task factory, when it has one (NULL or None:
 	// none).
-	factory vm.Value
-	heads   []*httpSession
-	spare   []event
-	timer   *time.Timer
-	watcher *vm.FDWatcher
-	keys    map[int]watchedKey
-	fdBuf   []vm.FDEvent
+	factory  vm.Value
+	heads    []*httpSession
+	oldHeads int // of heads, those that were there in the last select
+	// ts is the thread of the loop, and selecting says that it is in
+	// selectEvents.
+	ts        *vm.ThreadState
+	selecting bool
+	spare     []event
+	timer     *time.Timer
+	watcher   *vm.FDWatcher
+	keys      map[int]watchedKey
+	fdBuf     []vm.FDEvent
 
 	mu       sync.Mutex
 	inbox    []event
@@ -110,7 +114,10 @@ func (w *worker) post(kind eventKind, s *session) {
 func (w *worker) rouse() {
 	if w.sleeping {
 		w.sleeping = false
-		w.wake <- struct{}{} // the channel has room: one for each sleep
+		select {
+		case w.wake <- struct{}{}:
+		default: // not reached: awake takes what a sleep left
+		}
 	}
 }
 
@@ -150,16 +157,17 @@ func (w *worker) kick() {
 // serve is the Serve of the pool.
 func (w *worker) serve(ts *vm.ThreadState) error {
 	defer w.close()
+	w.ts = ts
 	if !w.names.init(ts) {
-		return pythonError(ts)
+		return web.PythonError(ts)
 	}
 	driver := vm.PyImport_ImportModule(ts, "orochi._asgi")
 	if driver.IsNULL() {
-		return pythonError(ts)
+		return web.PythonError(ts)
 	}
 	serve := vm.PyObject_GetAttrString(ts, driver, "serve")
 	if serve.IsNULL() {
-		return pythonError(ts)
+		return web.PythonError(ts)
 	}
 	c := &w.app.cfg
 	r := vm.PyObject_Vectorcall(ts, serve, []vm.Value{
@@ -167,7 +175,7 @@ func (w *worker) serve(ts *vm.ThreadState) error {
 		vm.PyBool_FromLong(w.base.Slot == 0),
 	}, nil)
 	if r.IsNULL() {
-		return pythonError(ts)
+		return web.PythonError(ts)
 	}
 	if w.failure != "" {
 		return errors.New(w.failure)
@@ -185,27 +193,24 @@ func (w *worker) close() {
 	}
 }
 
-// pythonError returns the Python exception of ts as a Go error, and clears
-// it.
-func pythonError(ts *vm.ThreadState) error {
-	exc := vm.PyErr_GetRaisedException(ts)
-	if exc.IsNULL() {
-		return errors.New("a function failed without an exception")
-	}
-	message := ""
-	if s := vm.PyObject_Str(ts, exc); !s.IsNULL() {
-		message, _ = vm.PyUnicode_AsGoString(s)
-	} else {
-		vm.PyErr_Clear(ts)
-	}
-	return errors.New(strings.TrimRight(vm.PyErr_FormatExceptionNoCode(ts, exc, message), "\n"))
-}
-
 // selectEvents is the select of the loop's selector: it handles the news of
 // the server and returns the list of the pairs of the descriptors that are
 // ready. It returns after timeout, and as soon as the loop has something to
 // do.
 func (w *worker) selectEvents(ts *vm.ThreadState, timeout vm.Value) vm.Value {
+	if ts != w.ts || w.selecting {
+		// The code of the application can reach it (loop._selector).
+		vm.PyErr_SetString(ts, vm.PyExc_RuntimeError, "select() is the event loop's, in its thread")
+		return vm.NULL
+	}
+	w.selecting = true
+	defer func() { w.selecting = false }()
+
+	// The starts that the last select saw have waited for a whole round of
+	// the loop: their body does not come at once.
+	w.flushHeads(w.oldHeads)
+	w.oldHeads = len(w.heads)
+
 	block, limited := true, false
 	var wait time.Duration
 	if !timeout.IsNULL() && !vm.Is(timeout, vm.Py_None) {
@@ -231,7 +236,7 @@ func (w *worker) selectEvents(ts *vm.ThreadState, timeout vm.Value) vm.Value {
 		if len(events) > 0 || kicked || !block {
 			return w.ready(ts, w.pollFDs())
 		}
-		w.flushHeads()
+		w.flushHeads(len(w.heads))
 		if fds := w.pollFDs(); len(fds) > 0 {
 			w.awake()
 			return w.ready(ts, fds)
@@ -371,7 +376,7 @@ func (w *worker) log(text string) { w.app.cfg.Logf("%s", text) }
 // logException writes text and the traceback of exc to the log.
 func (w *worker) logException(ts *vm.ThreadState, text string, exc vm.Value) {
 	if vm.PyObject_Vectorcall(ts, w.logError, []vm.Value{vm.PyUnicode_FromString(text), exc}, nil).IsNULL() {
-		err := pythonError(ts)
+		err := web.PythonError(ts)
 		w.log(text + "\n" + vm.PyErr_FormatExceptionNoCode(ts, exc, "") + "\nIts traceback could not be printed: " + err.Error())
 	}
 }

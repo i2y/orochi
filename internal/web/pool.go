@@ -21,8 +21,10 @@ type Interp struct {
 	// Main runs fn on the main thread state of the interpreter, holding its
 	// GIL, until fn returns or the interpreter ends (hostapi.RunMain).
 	Main func(ctx context.Context, fn func(ts *vm.ThreadState) error) error
-	// Close finalizes the interpreter.
-	Close func() error
+	// Close finalizes the interpreter: it runs the atexit functions and
+	// waits for the threads of the application. The end of ctx interrupts
+	// them.
+	Close func(ctx context.Context) error
 }
 
 // Config says what a pool runs.
@@ -221,7 +223,7 @@ func (p *Pool) run(w *Worker) error {
 	p.closes.Add(1)
 	go func() {
 		defer p.closes.Done()
-		interp.Close()
+		interp.Close(p.ctx)
 		p.count(-1)
 	}()
 	return err

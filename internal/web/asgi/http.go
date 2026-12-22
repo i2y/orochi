@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -67,6 +66,7 @@ type httpSession struct {
 	bodyEOF      bool
 	bodyErr      error
 	readDone     chan struct{} // readBody has returned; nil: it did not begin
+	wrapped      bool          // see serveHTTP
 	receiveWaits bool
 	room         sync.Cond // readBody waits for the body to be taken
 }
@@ -95,8 +95,11 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
 		h.bodyEOF = true
 	} else {
-		// The application may answer while it reads the body.
-		http.NewResponseController(rw).EnableFullDuplex()
+		// The application may answer while it reads the body. An error is
+		// from a ResponseWriter of somebody else that has no Unwrap: then
+		// nothing can end a read of the body either, and the connection has
+		// to end with the response.
+		h.wrapped = http.NewResponseController(rw).EnableFullDuplex() != nil
 	}
 	for {
 		w.post(evStart, &h.session)
@@ -161,6 +164,17 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 				if p.last && h.sized(p, header) {
 					header["Content-Length"] = []string{strconv.Itoa(len(p.body))}
 				}
+				if begun, all := h.bodyState(); h.r.ProtoMajor == 1 && !all {
+					if h.wrapped {
+						header["Connection"] = []string{"close"}
+					}
+					if begun && p.last && h.r.Header.Get("Expect") != "" {
+						// net/http is going to close the connection, but
+						// waits for a read of the body before it writes
+						// the headers.
+						http.NewResponseController(rw).SetReadDeadline(time.Now())
+					}
+				}
 				rw.WriteHeader(p.head.status)
 			}
 			if p.body != "" {
@@ -183,7 +197,7 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 			http.NewResponseController(rw).Flush()
 			panic(http.ErrAbortHandler)
 		case isDead:
-			writeError(rw, http.StatusInternalServerError)
+			web.WriteError(rw, http.StatusInternalServerError)
 			return false
 		}
 		h.mu.Lock()
@@ -220,6 +234,14 @@ func (h *httpSession) sized(p *part, header http.Header) bool {
 	return p.head.status != http.StatusNoContent && p.head.status != http.StatusNotModified
 }
 
+// bodyState reports whether the reading of the request's body has begun, and
+// whether all of it has come.
+func (h *httpSession) bodyState() (begun, all bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.readDone != nil, h.bodyEOF
+}
+
 // endBody ends readBody, which must not read any more when ServeHTTP has
 // returned. When it waits for the client, the connection cannot be used
 // again: with whole, the client gets its response first, and some time.
@@ -227,7 +249,9 @@ func (h *httpSession) endBody(rw http.ResponseWriter, whole bool) {
 	h.mu.Lock()
 	done := h.readDone
 	h.mu.Unlock()
-	if done == nil {
+	if done == nil || h.wrapped {
+		// Without a way to end its read, net/http does that when ServeHTTP
+		// has returned, and then closes the connection.
 		return
 	}
 	select {
@@ -247,8 +271,9 @@ func (h *httpSession) endBody(rw http.ResponseWriter, whole bool) {
 		case <-h.r.Context().Done():
 		}
 	}
-	rc.SetReadDeadline(time.Now())
-	<-done
+	if rc.SetReadDeadline(time.Now()) == nil {
+		<-done
+	}
 }
 
 // leave says that serve has returned: whatever the application still sends
@@ -267,15 +292,6 @@ func (h *httpSession) leave() {
 	if send {
 		h.w.post(evSend, &h.session)
 	}
-}
-
-// writeError writes a response of the server's own.
-func writeError(rw http.ResponseWriter, status int) {
-	header := rw.Header()
-	header.Set("Content-Type", "text/plain; charset=utf-8")
-	header.Set("Connection", "close")
-	rw.WriteHeader(status)
-	io.WriteString(rw, http.StatusText(status))
 }
 
 // readBody reads the body of the request, at most highWater bytes ahead of
@@ -452,17 +468,12 @@ func (h *httpSession) sendStart(ts *vm.ThreadState, message vm.Value) step {
 		return st
 	}
 	h.noBody = h.r.Method == http.MethodHead || status == http.StatusNoContent || status == http.StatusNotModified
-	for i := 0; i < len(hd.headers); i += 2 {
-		if strings.EqualFold(hd.headers[i], "Content-Length") {
-			length, err := strconv.ParseInt(hd.headers[i+1], 10, 64)
-			if err != nil || length < 0 {
-				vm.PyErr_SetString(ts, vm.PyExc_ValueError, "invalid Content-Length header")
-				return stepError
-			}
-			if !h.noBody {
-				h.length = length
-			}
-		}
+	var length int64
+	if hd.headers, length, ok = web.Framing(ts, hd.headers); !ok {
+		return stepError
+	}
+	if !h.noBody {
+		h.length = length
 	}
 	h.trailers = trailers
 	h.hasStart = true
@@ -568,18 +579,22 @@ func (h *httpSession) tell() {
 	}
 }
 
-// flushHeads hands on the starts whose body did not come in the same step of
-// the application: the client of a stream sees its headers before the first
-// event.
-func (w *worker) flushHeads() {
-	for i, h := range w.heads {
+// flushHeads hands on the first n of the starts whose body has not come: the
+// client of a stream sees its headers before the first event.
+func (w *worker) flushHeads(n int) {
+	if n == 0 {
+		return
+	}
+	for _, h := range w.heads[:n] {
 		h.inHeads = false
 		if h.head != nil {
 			h.hand(part{})
 		}
-		w.heads[i] = nil
 	}
-	w.heads = w.heads[:0]
+	rest := copy(w.heads, w.heads[n:])
+	clear(w.heads[rest:])
+	w.heads = w.heads[:rest]
+	w.oldHeads = 0
 }
 
 // ended ends the response after the application's return, or its exception.
@@ -597,7 +612,7 @@ func (h *httpSession) ended(ts *vm.ThreadState, result, exc vm.Value) {
 		}
 		h.w.logException(ts, "Exception in ASGI application", exc)
 	case !vm.Is(result, vm.Py_None):
-		h.w.log("ASGI callable should return None, but returned '" + str(ts, result) + "'.")
+		h.w.log("ASGI callable should return None, but returned '" + web.Str(ts, result) + "'.")
 	case lost || h.complete:
 	case !h.hasStart:
 		h.w.log("ASGI callable returned without starting response.")

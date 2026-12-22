@@ -7,10 +7,10 @@ and send(); worker is its object.
 """
 
 import asyncio
-import importlib
 import selectors
 import sys
-import traceback
+
+from orochi import _web
 
 
 class ClientDisconnected(OSError):
@@ -109,22 +109,6 @@ class _Loop(asyncio.SelectorEventLoop):
         return super().add_signal_handler(sig, callback, *args)
 
 
-def _load(name, factory):
-    """Import the application "module:attribute"."""
-    module_name, _, attributes = name.partition(":")
-    if not module_name or not attributes:
-        raise ValueError(
-            f'the application must be "<module>:<attribute>", not {name!r}')
-    app = importlib.import_module(module_name)
-    for attribute in attributes.split("."):
-        app = getattr(app, attribute)
-    if factory:
-        app = app()
-    if not callable(app):
-        raise TypeError(f"the application {name!r} is not callable")
-    return app
-
-
 class _Lifespan:
     """The lifespan protocol with the application."""
 
@@ -184,11 +168,11 @@ class _Lifespan:
             return f"the startup of the application failed: {self.failure}"
         if self.error is not None:
             if self.mode == "on":
-                return "the application failed in the lifespan protocol\n" + _text(self.error)
+                return "the application failed in the lifespan protocol\n" + _web.text(self.error)
             # An application that raises does not support the protocol.
             if talk:
                 self.log("The application appears not to support the ASGI "
-                         f"lifespan protocol: {_line(self.error)}")
+                         f"lifespan protocol: {_web.line(self.error)}")
         return None
 
     async def shutdown(self):
@@ -200,15 +184,7 @@ class _Lifespan:
         if self.failure is not None:
             self.log(f"The shutdown of the application failed: {self.failure}")
         elif self.error is not None:
-            self.log("Exception in the shutdown of the application\n" + _text(self.error))
-
-
-def _text(exc):
-    return "".join(traceback.format_exception(exc)).rstrip()
-
-
-def _line(exc):
-    return traceback.format_exception_only(exc)[-1].rstrip()
+            self.log("Exception in the shutdown of the application\n" + _web.text(self.error))
 
 
 async def _run(app, scope, receive, send, session):
@@ -224,11 +200,11 @@ async def _run(app, scope, receive, send, session):
 async def _serve(worker, name, factory, mode, talk):
     state = {}
     try:
-        app = _load(name, factory)
+        app = _web.load(name, factory)
         lifespan = _Lifespan(app, mode, state, worker.log)
         failure = await lifespan.startup(talk)
     except Exception as exc:
-        failure = _text(exc)
+        failure = _web.text(exc)
     except SystemExit as exc:
         failure = f"the application left with SystemExit: {exc}"
     if failure is not None:
@@ -236,7 +212,7 @@ async def _serve(worker, name, factory, mode, talk):
         return
 
     def log_error(text, exc):
-        worker.log(f"{text}\n{_text(exc)}")
+        worker.log(f"{text}\n{_web.text(exc)}")
 
     loop = asyncio.get_running_loop()
     stopped = loop.create_future()

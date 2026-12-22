@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
+	"strings"
 
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -61,6 +62,56 @@ func LowerName(name string) string {
 		}
 	}
 	return name
+}
+
+// Framing takes the headers that say how the body of a response ends out of
+// pairs, but for one Content-Length, whose value it returns, or -1. The
+// framing is the server's: Transfer-Encoding can only say that it is chunked,
+// which the server decides. It returns false with an exception set for
+// headers that contradict one another or have no meaning.
+func Framing(ts *vm.ThreadState, pairs []string) (rest []string, length int64, ok bool) {
+	length = -1
+	chunked := false
+	rest = pairs[:0]
+	for i := 0; i+1 < len(pairs); i += 2 {
+		name, value := pairs[i], strings.Trim(pairs[i+1], " \t")
+		switch {
+		case strings.EqualFold(name, "Content-Length"):
+			// No sign: ParseUint takes none.
+			n, err := strconv.ParseUint(value, 10, 63)
+			if err != nil {
+				vm.PyErr_SetString(ts, vm.PyExc_ValueError, "invalid Content-Length header")
+				return nil, 0, false
+			}
+			if length >= 0 {
+				if length != int64(n) {
+					vm.PyErr_SetString(ts, vm.PyExc_ValueError, "conflicting Content-Length headers")
+					return nil, 0, false
+				}
+				continue
+			}
+			length = int64(n)
+		case strings.EqualFold(name, "Transfer-Encoding"):
+			if !strings.EqualFold(value, "chunked") {
+				vm.PyErr_SetString(ts, vm.PyExc_ValueError, "a Transfer-Encoding other than chunked is not supported")
+				return nil, 0, false
+			}
+			chunked = true
+			continue
+		}
+		rest = append(rest, name, value)
+	}
+	if chunked && length >= 0 {
+		// Transfer-Encoding overrides it (RFC 9112, 6.3).
+		for i := 0; i < len(rest); i += 2 {
+			if strings.EqualFold(rest[i], "Content-Length") {
+				rest = append(rest[:i], rest[i+2:]...)
+				break
+			}
+		}
+		length = -1
+	}
+	return rest, length, true
 }
 
 // SetHeaders makes h the headers of a response, given as pairs of a name and

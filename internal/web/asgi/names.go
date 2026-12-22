@@ -68,16 +68,16 @@ func (n *names) init(ts *vm.ThreadState) bool {
 		"http.response.trailers": &n.trailersExt, "websocket.http.response": &n.wsResponseExt,
 		"done": &n.done, "set_result": &n.setResult, "throw": &n.throw, "create_task": &n.createTask,
 	} {
-		*v = intern(ts, text)
+		*v = web.Intern(ts, text)
 	}
 	n.empty = vm.PyTuple_Pack()
 	n.emptyBytes = vm.PyBytes_FromStringAndSize("")
-	n.kwLoop = vm.ObjectOf[vm.TupleObject](vm.PyTuple_Pack(intern(ts, "loop")))
-	n.kwTask = vm.ObjectOf[vm.TupleObject](vm.PyTuple_Pack(intern(ts, "loop"), intern(ts, "context"), intern(ts, "eager_start")))
-	n.kwContext = vm.ObjectOf[vm.TupleObject](vm.PyTuple_Pack(intern(ts, "context")))
+	n.kwLoop = vm.ObjectOf[vm.TupleObject](vm.PyTuple_Pack(web.Intern(ts, "loop")))
+	n.kwTask = vm.ObjectOf[vm.TupleObject](vm.PyTuple_Pack(web.Intern(ts, "loop"), web.Intern(ts, "context"), web.Intern(ts, "eager_start")))
+	n.kwContext = vm.ObjectOf[vm.TupleObject](vm.PyTuple_Pack(web.Intern(ts, "context")))
 	n.methods = make(map[string]vm.Value)
 	for _, m := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE"} {
-		n.methods[m] = intern(ts, m)
+		n.methods[m] = web.Intern(ts, m)
 	}
 	n.header = make(map[string]headerName)
 	n.httpASGI = n.versions(ts, httpSpec)
@@ -87,15 +87,11 @@ func (n *names) init(ts *vm.ThreadState) bool {
 
 func (n *names) versions(ts *vm.ThreadState, spec string) vm.Value {
 	d := vm.PyDict_New()
-	if vm.PyDict_SetItem(ts, d, n.version, intern(ts, asgiVersion)) < 0 ||
-		vm.PyDict_SetItem(ts, d, n.specVersion, intern(ts, spec)) < 0 {
+	if vm.PyDict_SetItem(ts, d, n.version, web.Intern(ts, asgiVersion)) < 0 ||
+		vm.PyDict_SetItem(ts, d, n.specVersion, web.Intern(ts, spec)) < 0 {
 		return vm.NULL
 	}
 	return d
-}
-
-func intern(ts *vm.ThreadState, s string) vm.Value {
-	return vm.ValueOf(vm.PyUnicode_InternFromString(ts, s))
 }
 
 // headerName returns the header name of net/http in lower case.

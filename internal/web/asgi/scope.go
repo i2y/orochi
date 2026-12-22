@@ -3,6 +3,7 @@ package asgi
 import (
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -79,7 +80,7 @@ func (s *session) commonScope(ts *vm.ThreadState, typ, versions, scheme vm.Value
 		n.scheme, scheme,
 		n.rootPath, vm.PyUnicode_FromString(root),
 		n.path, path,
-		n.rawPath, vm.PyBytes_FromStringAndSize(root+r.URL.EscapedPath()),
+		n.rawPath, vm.PyBytes_FromStringAndSize(root+rawPath(r.URL)),
 		n.queryString, vm.PyBytes_FromStringAndSize(r.URL.RawQuery),
 		n.headers, n.requestHeaders(r),
 		n.state, state,
@@ -87,6 +88,18 @@ func (s *session) commonScope(ts *vm.ThreadState, typ, versions, scheme vm.Value
 		return vm.NULL
 	}
 	return d
+}
+
+// rawPath returns the path as the client sent it. EscapedPath makes it anew
+// when it has a byte that a path should have escaped, such as "|", and then
+// loses the difference between "/" and "%2F".
+func rawPath(u *url.URL) string {
+	if u.RawPath != "" {
+		if path, err := url.PathUnescape(u.RawPath); err == nil && path == u.Path {
+			return u.RawPath
+		}
+	}
+	return u.EscapedPath()
 }
 
 func setItems(ts *vm.ThreadState, d vm.Value, pairs ...vm.Value) bool {
