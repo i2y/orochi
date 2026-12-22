@@ -318,8 +318,18 @@ var encodingAliases = map[string]string{
 	"utf8_ucs2": "utf_8", "utf8_ucs4": "utf_8",
 }
 
-func unicodeDecodeError(codec, msg string) *pyerr.Exception {
-	return &pyerr.Exception{Type: "UnicodeDecodeError", Msg: msg}
+func unicodeDecodeError(codec string, object []byte, start, end int, reason string) *pyerr.Exception {
+	var pos string
+	if end == start+1 {
+		pos = fmt.Sprintf("byte 0x%02x in position %d", object[start], start)
+	} else {
+		pos = fmt.Sprintf("bytes in position %d-%d", start, end-1)
+	}
+	return &pyerr.Exception{
+		Type:   "UnicodeDecodeError",
+		Msg:    fmt.Sprintf("'%s' codec can't decode %s: %s", codec, pos, reason),
+		Decode: &pyerr.DecodeError{Encoding: codec, Object: string(object), Start: start, End: end, Reason: reason},
+	}
 }
 
 func asciiDecode(data []byte, errors string) (string, *pyerr.Exception) {
@@ -330,7 +340,7 @@ func asciiDecode(data []byte, errors string) (string, *pyerr.Exception) {
 		if errors == "replace" {
 			continue
 		}
-		return "", unicodeDecodeError("ascii", fmt.Sprintf("'ascii' codec can't decode byte 0x%02x in position %d: ordinal not in range(128)", b, i))
+		return "", unicodeDecodeError("ascii", data, i, i+1, "ordinal not in range(128)")
 	}
 	if errors == "replace" {
 		var out strings.Builder
@@ -478,13 +488,7 @@ func utf8Decode(data []byte, errors string) (string, *pyerr.Exception) {
 			i += consume
 			continue
 		}
-		var pos string
-		if consume == 1 {
-			pos = fmt.Sprintf("byte 0x%02x in position %d", b0, i)
-		} else {
-			pos = fmt.Sprintf("bytes in position %d-%d", i, i+consume-1)
-		}
-		return "", unicodeDecodeError("utf-8", fmt.Sprintf("'utf-8' codec can't decode %s: %s", pos, reason))
+		return "", unicodeDecodeError("utf-8", data, i, i+consume, reason)
 	}
 	return out.String(), nil
 }
@@ -493,6 +497,17 @@ func utf8Decode(data []byte, errors string) (string, *pyerr.Exception) {
 // followed by PyUnicode_AsUTF8String of the result when utf8 is set. The
 // codecs of UTF-8, latin-1 and ASCII are decoded here, as PyUnicode_Decode
 // short-cuts them; any other goes through tok's Codecs.
+
+// DecodeUTF8 is PyUnicode_DecodeUTF8(s, len(s), NULL): the UnicodeDecodeError
+// of s, or nil for valid UTF-8.
+func DecodeUTF8(s string) *pyerr.Exception {
+	if utf8.ValidString(s) {
+		return nil
+	}
+	_, exc := utf8Decode([]byte(s), "strict")
+	return exc
+}
+
 // DecodeUTF8Replace is PyUnicode_DecodeUTF8(data, len(data), "replace"): each
 // maximal invalid subpart of the input becomes one U+FFFD.
 func DecodeUTF8Replace(data []byte) string {

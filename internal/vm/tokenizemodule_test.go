@@ -256,6 +256,10 @@ func TestTokenizeModule(t *testing.T) {
 		{"sources", tokenizeTestSources},
 		{"readline", tokenizeTestReadline},
 		{"type", tokenizeTestType},
+		// After the error at the invalid character, the lexer reads the last
+		// three bytes of the emoji as a name, and the decoding that
+		// verify_identifier does raises UnicodeDecodeError.
+		{"invalid identifier bytes", `run("\u20ac = '\U0001f600' + x\n", extra_tokens=False)` + "\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			src := tokenizeTestPrelude + c.src
@@ -263,40 +267,6 @@ func TestTokenizeModule(t *testing.T) {
 			got := tokenizeRun(t, src)
 			if got != want {
 				t.Errorf("output differs:\n%s", lineDiff(got, want))
-			}
-		})
-	}
-}
-
-// TestTokenizeModuleDifferences runs the programs whose output differs from
-// CPython's for a reason outside this module, and checks that it still
-// differs, with the output that the reason explains, so that the test fails
-// when the outputs come to match and the case can join TestTokenizeModule.
-func TestTokenizeModuleDifferences(t *testing.T) {
-	for _, c := range []struct{ name, src, want, reason string }{
-		{
-			// After the error at the invalid character, the lexer reads the
-			// last three bytes of the emoji as a name, and the decoding
-			// that verify_identifier does raises UnicodeDecodeError.
-			name: "invalid identifier bytes",
-			src:  `run("\u20ac = '\U0001f600' + x\n", extra_tokens=False)`,
-			want: "\"€ = '😀' + x\\n\" [('extra_tokens', False)]\n" +
-				"   SyntaxError (\"invalid character '€' (U+20AC)\", ('<string>', 1, 1, \"€ = '😀' + x\", 1, 1)) <string> 1 1 1 1 \"€ = '😀' + x\" invalid character '€' (U+20AC)\n" +
-				"   (22, '=', (1, 2), (1, 3), \"€ = '😀' + x\\n\")\n" +
-				"   SyntaxError ('unknown tokenization error', ('<string>', 1, 12, \"€ = '😀' + x\", None, None)) <string> 1 12 None None \"€ = '😀' + x\" unknown tokenization error\n" +
-				"   TypeError ('function takes exactly 5 arguments (1 given)',) - - - - - '-' -\n",
-			reason: "the Go lexer's UnicodeDecodeError is a pyerr.Exception, which holds only its message, so the frontEnd (pythonrun.go) calls UnicodeDecodeError with one argument, where C's lexer raises the exception of PyUnicode_DecodeUTF8",
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			src := tokenizeTestPrelude + c.src + "\n"
-			cpython := runCPython(t, src)
-			got := tokenizeRun(t, src)
-			if got == cpython {
-				t.Fatalf("the output is now CPython's; move the case to TestTokenizeModule (%s)", c.reason)
-			}
-			if got != c.want {
-				t.Errorf("output differs from the expected difference (%s):\n%s", c.reason, lineDiff(got, c.want))
 			}
 		})
 	}

@@ -4,6 +4,7 @@ package parser
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/pyerr"
@@ -95,7 +96,28 @@ func warn_invalid_escape_sequence(p *Parser, buffer string, firstInvalidEscape i
 
 func _PyPegen_decode_string(p *Parser, raw int, s string, t *Token) (ast.Str, *pyerr.Exception) {
 	if raw != 0 {
+		if exc := tokenizer.DecodeUTF8(s); exc != nil {
+			return "", exc
+		}
 		return ast.Str(s), nil
+	}
+	// orochi: C rewrites each run of non-ASCII bytes as \U escapes, for which
+	// it decodes the run (decode_unicode_with_escapes); here the unescaping
+	// takes UTF-8, and only the runs are checked.
+	if !utf8.ValidString(s) {
+		for i := 0; i < len(s); {
+			if s[i] < 0x80 {
+				i++
+				continue
+			}
+			start := i
+			for i < len(s) && s[i] >= 0x80 {
+				i++
+			}
+			if exc := tokenizer.DecodeUTF8(s[start:i]); exc != nil {
+				return "", exc
+			}
+		}
 	}
 	r := _PyUnicode_DecodeUnicodeEscapeInternal2(s)
 	if r.err != nil {
