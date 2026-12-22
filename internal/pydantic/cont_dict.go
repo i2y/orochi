@@ -110,7 +110,13 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 		return vm.NULL, err
 	}
 
-	output := vm.PyDict_New()
+	// orochi: the crate lets the dict grow; here it is made for the first item,
+	// with room for the others.
+	room := min(it.length(ts), 1024)
+	if v.limits.maxLength >= 0 {
+		room = min(room, v.limits.maxLength)
+	}
+	output := vm.NULL
 	var errors []lineError
 	allowPartial := st.allowPartial
 	it.enumerateLastPartial(allowPartial)
@@ -157,6 +163,9 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 		if outputKey.IsNULL() {
 			continue
 		}
+		if output.IsNULL() {
+			output = vm.PyDict_NewPresized(room, vm.PyUnicode_CheckExact(outputKey))
+		}
 		if vm.PyDict_SetItem(ts, output, outputKey, outputValue) < 0 {
 			return vm.NULL, errInternal
 		}
@@ -167,6 +176,9 @@ func (v *dictValidator) validate(ts *TS, in input, st *validationState) (Value, 
 	}
 	if len(errors) != 0 {
 		return vm.NULL, newValErrorLines(errors)
+	}
+	if output.IsNULL() {
+		output = vm.PyDict_New()
 	}
 	if err := checkMinLength(in, v.class.fieldType, v.limits.minLength, vm.PyDict_Size(ts, output)); err != nil {
 		return vm.NULL, err

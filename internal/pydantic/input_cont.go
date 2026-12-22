@@ -362,6 +362,17 @@ func (d *validatedDict) iterate(ts *TS) (dictIter, *valError) {
 	return it, nil
 }
 
+// length is the number of the items at the start.
+func (it *dictIter) length(ts *TS) int {
+	switch it.kind {
+	case dictJSON:
+		return len(it.js)
+	case dictMapping:
+		return vm.PyList_Size(ts, it.src)
+	}
+	return it.used
+}
+
 // next reads the next item. ok is false at the end and with an error. The key
 // of a JSON object is good until the next call.
 func (it *dictIter) next(ts *TS) (key, value input, ok bool, err *valError) {
@@ -729,10 +740,12 @@ type seqIter struct {
 	pos    int
 	length int // of the list at the start
 
-	// ahead is the item after the one that step returned last.
-	ahead   seqItem
-	started bool
-	partial bool
+	// ahead is the item after the one that step returned last; that of a list
+	// is aheadInList.
+	ahead       seqItem
+	aheadInList Value
+	started     bool
+	partial     bool
 	// internal says that the exception of next ends the validation.
 	internal bool
 }
@@ -798,13 +811,11 @@ func (it *seqIter) read(ts *TS) seqItem {
 		it.pos++
 		return seqItem{in: pythonInput(items[it.pos-1]), status: iterItem}
 	case seqList:
-		// A list that has grown ends at its first length.
-		items := vm.ObjectOf[vm.ListObject](it.src).ObItem
-		if it.pos >= min(it.length, len(items)) {
+		v := it.readList()
+		if v.IsNULL() {
 			return seqItem{}
 		}
-		it.pos++
-		return seqItem{in: pythonInput(items[it.pos-1]), status: iterItem}
+		return seqItem{in: pythonInput(v), status: iterItem}
 	}
 	v := vm.PyIter_Next(ts, it.src)
 	switch {
@@ -818,6 +829,17 @@ func (it *seqIter) read(ts *TS) seqItem {
 		return seqItem{status: iterInternal}
 	}
 	return seqItem{exc: vm.PyErr_GetRaisedException(ts), status: iterRaised}
+}
+
+// readList is the next item of a list, or NULL at the end. A list that has
+// grown ends at its first length.
+func (it *seqIter) readList() Value {
+	items := vm.ObjectOf[vm.ListObject](it.src).ObItem
+	if it.pos >= min(it.length, len(items)) {
+		return vm.NULL
+	}
+	it.pos++
+	return items[it.pos-1]
 }
 
 // enumerateLastPartial makes step report the last item, in a validation that
@@ -836,6 +858,21 @@ func (it *seqIter) step(ts *TS) (seqItem, bool) {
 	case seqTuple:
 		item := it.read(ts)
 		return item, it.partial && it.pos == len(vm.ObjectOf[vm.TupleObject](it.src).ObItem)
+	case seqList:
+		// As below, with nothing but the object to keep.
+		if vm.X_Py_CheckVisit(ts) {
+			return seqItem{status: iterInternal}, false
+		}
+		if !it.started {
+			it.started = true
+			it.aheadInList = it.readList()
+		}
+		v := it.aheadInList
+		if v.IsNULL() {
+			return seqItem{}, false
+		}
+		it.aheadInList = it.readList()
+		return seqItem{in: pythonInput(v), status: iterItem}, it.partial && it.aheadInList.IsNULL()
 	}
 	if !it.started {
 		it.started = true
