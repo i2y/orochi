@@ -127,6 +127,13 @@ func SameFunc[F any](a, b F) bool { return isFunc(a, b) }
 // for the object inst (whose identity hashes a NaN).
 func X_Py_HashDouble(inst Value, v float64) Py_hash_t { return _Py_HashDouble(inst, v) }
 
+// X_PyGen_SetStopIterationValue is CPython's _PyGen_SetStopIterationValue:
+// it sets StopIteration with value, whatever value is, for the send of an
+// awaitable that is done.
+func X_PyGen_SetStopIterationValue(ts *ThreadState, value Value) int {
+	return _PyGen_SetStopIterationValue(ts, value)
+}
+
 // Py_EnterRecursiveCall is CPython's Py_EnterRecursiveCall: it returns -1
 // with RecursionError set when the C recursion limit is reached.
 func Py_EnterRecursiveCall(ts *ThreadState, where string) int {
