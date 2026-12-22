@@ -339,10 +339,15 @@ func sslCheckFirstRecordHeader(hdr []byte, serverSide bool) (err error, alert []
 		// Longer than a record that is not encrypted can be.
 		return &sslRecordHeaderError{"RECORD_LAYER_FAILURE", "record layer failure"}, []byte{21, 3, version, 0, 2, 2, 22}
 	}
-	if hdr[0] != 22 && hdr[0] != 21 {
-		// Neither a handshake nor an alert, which ssl3_read_bytes rejects
-		// with an unexpected_message alert.
+	if hdr[0] != 22 && (serverSide || hdr[0] != 21) {
+		// Neither a handshake nor, from a server, an alert, which
+		// ssl3_read_bytes rejects with an unexpected_message alert.
 		return &sslRecordHeaderError{"UNEXPECTED_MESSAGE", "unexpected message"}, []byte{21, 3, version, 0, 2, 2, 10}
+	}
+	if hdr[0] == 21 && (hdr[3] != 0 || hdr[4] != 2) {
+		// Not the two bytes of an alert. No more of it is waited for: the
+		// peer may have sent all it has.
+		return &sslRecordHeaderError{"INVALID_ALERT", "invalid alert"}, []byte{21, 3, version, 0, 2, 2, 10}
 	}
 	return nil, nil
 }
@@ -374,9 +379,10 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 					}
 					return 0, err
 				}
-				// An alert is held until it is complete, for
-				// sslCloseNotifyFatal. The bytes leave the BIO, because the
-				// engine reads the body only once the header was consumed.
+				// An alert, of two bytes as checked, is held until it is
+				// complete, for sslCloseNotifyFatal. The bytes leave the
+				// BIO, because the engine reads the body only once the
+				// header was consumed.
 				t.holding = !serverSide && hdr[0] == 21
 			} else if !t.inbio.eofWritten {
 				// Wait for the whole header of the first record.

@@ -161,3 +161,43 @@ for alert in b'\x15\x03\x03\0\2\2\0', b'\x15\x03\x03\0\2\2\x28', b'\x15\x03\x03\
             print(alert, size, end, results)
 `)
 }
+
+// TestSSLFirstAlertLength tests a first record that is an alert of another
+// length than two bytes, which a client refuses without waiting for more, and
+// one of any length that a server gets.
+func TestSSLFirstAlertLength(t *testing.T) {
+	checkSameAsCPython(t, sslAlertPrelude+`
+import socket
+for body in b'', b'\2', b'\2\x28\0', b'\2\x28\2\x28', b'\2\x28', b'\1\0', b'\2\0':
+    record = b'\x15\x03\x03\0' + bytes([len(body)]) + body
+    for version in V2, V3:
+        for server_side in False, True:
+            cc, sc = contexts(version)
+            i, o = ssl.MemoryBIO(), ssl.MemoryBIO()
+            x = (sc if server_side else cc).wrap_bio(i, o, server_side=server_side)
+            i.write(record)
+            result = []
+            for _ in range(2):
+                try:
+                    x.do_handshake()
+                except ssl.SSLWantReadError:
+                    o.read()
+                    result.append('want read')
+                except ssl.SSLError as e:
+                    out = o.read()
+                    result.append((type(e).__name__, e.args[0], e.reason, out[-7:] if out[-7:-6] == b'\x15' else ''))
+                    break
+            print(record, version.name, server_side, result)
+
+# Over a socket the peer sends nothing after the record.
+a, b = socket.socketpair()
+a.settimeout(60)
+b.sendall(b'\x15\x03\x03\0\0')
+try:
+    contexts(V3)[0].wrap_socket(a)
+except OSError as e:
+    print(type(e).__name__, e.reason)
+a.close()
+b.close()
+`)
+}
