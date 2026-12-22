@@ -861,7 +861,14 @@ const (
 // plain is set for gethostbyname, and for getaddrinfo when it asks for no
 // more than gethostbyname tells: in a few cases these get other errors.
 func (l *name_lookup) host_by_name(name string, family int, plain bool, mapped mapped_addresses) lookup_result {
-	return l.ask_sources(plain, func(source string) (lookup_result, bool) {
+	sources, errno := l.host_sources()
+	if errno != 0 && errno != int(unix.EINTR) && !plain {
+		// orochi: the C library gives this error for a file that is not
+		// valid until the process makes a plain lookup, and from then on the
+		// errno. Here a lookup does not depend on those before it.
+		return lookup_failure(statusUnavailable, EAI_NONAME)
+	}
+	return l.ask_sources(sources, errno, plain, func(source string) (lookup_result, bool) {
 		var ask func(family int) lookup_result
 		switch source {
 		case "files":
@@ -923,7 +930,8 @@ func with_mapped_addresses(res lookup_result, mapped mapped_addresses, ask func(
 
 // host_by_address looks up the name of an address.
 func (l *name_lookup) host_by_address(a netip.Addr) lookup_result {
-	return l.ask_sources(false, func(source string) (lookup_result, bool) {
+	sources, errno := l.host_sources()
+	return l.ask_sources(sources, errno, false, func(source string) (lookup_result, bool) {
 		switch source {
 		case "files":
 			return l.hosts_file_by_address(a), true
@@ -934,18 +942,21 @@ func (l *name_lookup) host_by_address(a netip.Addr) lookup_result {
 	})
 }
 
-// ask_sources asks the sources of names in their order, until the action for
-// the status of one says to return. ask returns false for a source that
-// does not exist here.
+// ask_sources asks what host_sources returned, in this order, until the
+// action for the status of one says to return. ask returns false for a
+// source that does not exist here.
 //
 // orochi: a source other than files and dns is a module of the C library
 // that a program loads. Without a C library none can be loaded, so they are
 // unavailable, as one that is not installed is. Such a source at the end
 // does not hide the error of those before it, though: the C library has the
 // module where the file names it, and it does not know the name either.
-func (l *name_lookup) ask_sources(plain bool, ask func(source string) (lookup_result, bool)) lookup_result {
-	sources, errno := l.host_sources()
-	if errno != 0 {
+func (l *name_lookup) ask_sources(sources []name_source, errno int, plain bool, ask func(source string) (lookup_result, bool)) lookup_result {
+	switch errno {
+	case 0:
+	case int(unix.EINTR):
+		return lookup_interrupted()
+	default:
 		l.ts.errno = errno
 		return lookup_failure(statusUnavailable, EAI_SYSTEM)
 	}
