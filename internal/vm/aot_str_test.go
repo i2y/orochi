@@ -270,6 +270,12 @@ func TestAOTStrPercent(t *testing.T) {
 		for _, v := range values {
 			check(v)
 			check(tupleFromRegs([]Value{v}).value())
+			if strings.Contains(format, "*") && PyLong_Check(v) {
+				// The width of a result that would take gigabytes.
+				if width, big := longValue(v); big == nil && (width > 1000 || width < -1000) {
+					continue
+				}
+			}
 			check(tupleFromRegs([]Value{v, MakeInt(5)}).value())
 		}
 	}
