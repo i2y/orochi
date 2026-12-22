@@ -30,7 +30,7 @@ func testcapi_frame_check(ts *ThreadState, frame Value) *PyFrameObject {
 }
 
 func testcapi_frame_getlasti(ts *ThreadState, frame *PyFrameObject) Value {
-	lasti := PyFrame_GetLasti(frame)
+	lasti := PyFrame_GetLasti(ts, frame)
 	if lasti < 0 {
 		return Py_None
 	}

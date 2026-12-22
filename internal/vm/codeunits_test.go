@@ -136,7 +136,7 @@ def cond(a):
     return 2
 log = []
 def trace(f, event, arg):
-    if f.f_code.co_filename != __file__ and f.f_code.co_filename != gen.__code__.co_filename: return
+    if f.f_code.co_filename != gen.__code__.co_filename: return
     code, lasti = f.f_code.co_code, f.f_lasti
     if event == 'call': log.append((f.f_code.co_name, 'start' if code[lasti + 1] == 0 else 'resume'))
     if event == 'return': log.append((f.f_code.co_name, 'yields' if code[lasti + 2] == RESUME else 'returns'))
@@ -155,6 +155,60 @@ def jumps(fn):
         if i.jump_target is not None and not i.opname.startswith('JUMP'): r.add(i.line_number - first)
     return sorted(r)
 print(jumps(gen), jumps(cond))
+`)
+}
+
+// While the event of a resumption is reported, f_lasti is at the RESUME, also
+// for an exception that throw() or close() raises there.
+func TestCodeUnitsLastiOfResumption(t *testing.T) {
+	checkSameAsCPython(t, `
+import opcode, sys, types
+log = []
+def at(f):
+    code, i = f.f_code.co_code, f.f_lasti
+    return f.f_code.co_name, f.f_lineno - f.f_code.co_firstlineno, opcode.opname[code[i]], code[i + 1]
+def gen():
+    try:
+        x = yield 1
+        yield x
+    except KeyError:
+        yield 2
+def bare(): yield 1
+def outer(): return (yield from gen())
+@types.coroutine
+def wait(): yield 3
+async def ag():
+    yield 4
+    await wait()
+    yield 5
+async def co(): return [x async for x in ag()]
+names = {f.__name__ for f in (gen, bare, outer, wait, ag, co)}
+def hook(f, event, arg):
+    if f.f_code.co_name in names and event in ('call', 'return'): log.append((event, *at(f)))
+    if f.f_code.co_name == 'bare' and event == 'exception': log.append((event, *at(f)))
+    return hook
+def drive():
+    list(gen()); list(outer())
+    g = outer(); next(g); g.throw(KeyError()); g.close()
+    g = bare(); next(g)
+    try: g.throw(ValueError())
+    except ValueError as e: tb = e.__traceback__.tb_next; log.append(('tb', *at(tb.tb_frame), tb.tb_lasti == tb.tb_frame.f_lasti))
+    g = bare(); next(g); g.close()
+    c = co(); c.send(None)
+    try: c.send(None)
+    except StopIteration as e: log.append(e.value)
+for name in 'settrace', 'setprofile':
+    getattr(sys, name)(hook); drive(); getattr(sys, name)(None)
+    print(name, *log, sep='\n'); log.clear()
+M = sys.monitoring; E = M.events
+M.use_tool_id(3, 't')
+def cb(event):
+    def f(code, offset, *a):
+        if code.co_name in names: log.append((event, *at(sys._getframe(1)), event == 'PY_UNWIND' or offset == sys._getframe(1).f_lasti))
+    return f
+for e in 'PY_START', 'PY_RESUME', 'PY_THROW', 'PY_YIELD', 'PY_RETURN', 'PY_UNWIND': M.register_callback(3, getattr(E, e), cb(e))
+M.set_events(3, E.PY_START | E.PY_RESUME | E.PY_THROW | E.PY_YIELD | E.PY_RETURN | E.PY_UNWIND); drive(); M.set_events(3, 0)
+print('monitoring', *log, sep='\n')
 `)
 }
 

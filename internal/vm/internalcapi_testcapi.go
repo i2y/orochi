@@ -528,7 +528,7 @@ func testinternalcapi_iframe_getlasti(ts *ThreadState, self, frame Value) Value 
 		return NULL
 	}
 	f := asFrame(frame).fFrame
-	return PyLong_FromLong(int64(PyUnstable_InterpreterFrame_GetLasti(f)))
+	return PyLong_FromLong(int64(PyUnstable_InterpreterFrame_GetLasti(ts, f)))
 }
 
 func testinternalcapi_code_returns_only_none(ts *ThreadState, self, arg Value) Value {

@@ -258,10 +258,24 @@ func suspendedOffset(co *PyCodeObject, pc int) int {
 }
 
 // frameOffset returns the f_lasti of frame.
-func frameOffset(frame *_PyInterpreterFrame) int {
+func frameOffset(ts *ThreadState, frame *_PyInterpreterFrame) int {
 	co, pc := _PyFrame_GetCode(frame), _PyInterpreterFrame_LASTI(frame)
-	if frame.owner == FRAME_OWNED_BY_GENERATOR && _PyGen_GetGeneratorFromFrame(frame).giFrameState != FRAME_EXECUTING {
+	switch {
+	case frame.owner == FRAME_OWNED_BY_FRAME_OBJECT:
+		// The frame has ended: an exception left it if it was at a yield.
 		return suspendedOffset(co, pc)
+	case frame.owner == FRAME_OWNED_BY_GENERATOR && _PyGen_GetGeneratorFromFrame(frame).giFrameState != FRAME_EXECUTING:
+		return suspendedOffset(co, pc)
+	}
+	if frame == ts.whatFrame {
+		// While an event for the resumption is reported, CPython's instruction
+		// pointer is at the RESUME after the YIELD_VALUE; so it is for the
+		// events of an exception that throw() raised there.
+		switch ts.whatEvent {
+		case PY_MONITORING_EVENT_PY_RESUME, PY_MONITORING_EVENT_PY_THROW, PY_MONITORING_EVENT_RAISE,
+			PY_MONITORING_EVENT_RERAISE, PY_MONITORING_EVENT_PY_UNWIND:
+			return suspendedOffset(co, pc)
+		}
 	}
 	return codeOffset(co, pc)
 }

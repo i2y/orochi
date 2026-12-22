@@ -822,7 +822,7 @@ Return the index of the last attempted instruction in the frame.
 [clinic start generated code]*/
 
 func frame_lasti_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	lasti := PyUnstable_InterpreterFrame_GetLasti(self.fFrame)
+	lasti := PyUnstable_InterpreterFrame_GetLasti(ts, self.fFrame)
 	if lasti < 0 {
 		return PyLong_FromLong(-1)
 	}
@@ -2538,8 +2538,8 @@ func PyFrame_GetBuiltins(ts *ThreadState, frame *PyFrameObject) Value {
 }
 
 // PyFrame_GetLasti returns frame.f_lasti.
-func PyFrame_GetLasti(frame *PyFrameObject) int {
-	return frameOffset(frame.fFrame)
+func PyFrame_GetLasti(ts *ThreadState, frame *PyFrameObject) int {
+	return frameOffset(ts, frame.fFrame)
 }
 
 // PyFrame_GetGenerator returns frame.f_generator.

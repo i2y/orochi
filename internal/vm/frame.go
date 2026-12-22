@@ -490,8 +490,8 @@ func PyUnstable_InterpreterFrame_GetCode(frame *_PyInterpreterFrame) Value {
 
 // PyUnstable_InterpreterFrame_GetLasti returns the offset of the
 // instruction that frame runs, in co_code (codeunits.go).
-func PyUnstable_InterpreterFrame_GetLasti(frame *_PyInterpreterFrame) int {
-	return frameOffset(frame)
+func PyUnstable_InterpreterFrame_GetLasti(ts *ThreadState, frame *_PyInterpreterFrame) int {
+	return frameOffset(ts, frame)
 }
 
 // codeLine returns the line of the instruction pc of co, or -1. orochi: it is
