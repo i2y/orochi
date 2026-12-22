@@ -294,6 +294,36 @@ func runEmbeddedCacheProgram(t *testing.T, config *PyConfig, src string) (string
 	return stdout.String(), stderr.String(), result
 }
 
+// TestEmbeddedStdlibTracebacks checks that the traceback of an exception of
+// an import from embedded files has no frame of their importer, as that of
+// an import from files on disk has none of importlib.
+func TestEmbeddedStdlibTracebacks(t *testing.T) {
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	config.EmbeddedStdlib = embeddedTestOverlayFS{base: os.DirFS(testStdlibDir), overlay: fstest.MapFS{
+		"brkprobe":             &fstest.MapFile{Mode: fs.ModeDir},
+		"brkprobe/__init__.py": &fstest.MapFile{Data: []byte("")},
+		"brkprobe/syntax.py":   &fstest.MapFile{Data: []byte("x = 1 +\n")},
+		"brkprobe/zero.py":     &fstest.MapFile{Data: []byte("def f():\n    1/0\nf()\n")},
+	}, prefix: "brkprobe"}
+	const src = `import traceback
+for name in 'syntax', 'zero', 'missing':
+    try:
+        __import__('brkprobe.' + name)
+    except Exception as e:
+        print(type(e).__name__, [f.name for f in traceback.extract_tb(e.__traceback__)])
+`
+	const want = "SyntaxError ['<module>']\nZeroDivisionError ['<module>', '<module>', 'f']\nModuleNotFoundError ['<module>']\n"
+	stdout, stderr, result := runConfigProgram(t, config, src)
+	if result != 0 || stdout != want {
+		t.Fatalf("got result %d stdout %q stderr %q, want stdout %q", result, stdout, stderr, want)
+	}
+}
+
 func TestEmbeddedStdlibCacheDir(t *testing.T) {
 	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
 	PREFIX = filepath.Join(t.TempDir(), "missing")

@@ -2216,6 +2216,7 @@ func remove_importlib_frames(ts *ThreadState) {
 	const (
 		importlib_filename = "<frozen importlib._bootstrap>"
 		external_filename  = "<frozen importlib._bootstrap_external>"
+		embedded_filename  = "<embedded stdlib>"
 		remove_frames      = "_call_with_frames_removed"
 	)
 	always_trim := false
@@ -2246,8 +2247,11 @@ func remove_importlib_frames(ts *ThreadState) {
 		}
 		code := _PyFrame_GetCode(traceback.tbFrame.fFrame)
 
+		// orochi: the importer of embedded files (embedded_stdlib.py) stands
+		// for the loader of files on disk, which is importlib's.
 		now_in_importlib := _PyUnicode_EqualToASCIIString(code.coFilename, importlib_filename) ||
-			_PyUnicode_EqualToASCIIString(code.coFilename, external_filename)
+			_PyUnicode_EqualToASCIIString(code.coFilename, external_filename) ||
+			_PyUnicode_EqualToASCIIString(code.coFilename, embedded_filename)
 		if now_in_importlib && !in_importlib {
 			/* This is the link to this chunk of importlib tracebacks */
 			outer_link = prev_link
