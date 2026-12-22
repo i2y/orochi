@@ -195,3 +195,45 @@ None
 [(1,)]
 `)
 }
+
+// TestSqlite3StatementOfCall checks __call__ of a subclass of Connection that
+// makes no statement.
+func TestSqlite3StatementOfCall(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+class Connection(sqlite3.Connection):
+    result = 5
+    def __call__(self, sql):
+        return super().__call__(sql) if self.result is None else self.result
+con = Connection(':memory:')
+for i, con.result in enumerate([5, 'select 1', con, sqlite3.Row, None]):
+    t(con.execute, f'select {i}')
+`, `TypeError Connection.__call__() must return a statement, not int
+TypeError Connection.__call__() must return a statement, not str
+TypeError Connection.__call__() must return a statement, not Connection
+TypeError Connection.__call__() must return a statement, not type
+[(4,)]
+`)
+}
+
+// TestSqlite3CollationRaisesInExecutemany checks executemany() with a
+// collation that raises in a statement that succeeds. CPython calls __next__ of
+// the parameters with the exception set, which is a SystemError.
+func TestSqlite3CollationRaisesInExecutemany(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+con = sqlite3.connect(':memory:')
+def collation(a, b): raise ZeroDivisionError('collation')
+con.create_collation('c', collation)
+con.execute('create table t(a collate c)')
+con.execute('create index i on t(a)')
+def parameters():
+    for x in 'abc':
+        print('next', x)
+        yield x,
+t(con.executemany, 'insert into t values (?)', parameters())
+t(con.execute, 'select count(*) from t')
+`, `next a
+next b
+ZeroDivisionError collation
+[(2,)]
+`)
+}
