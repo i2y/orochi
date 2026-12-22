@@ -6,6 +6,7 @@ package pydantic
 import (
 	"math"
 	"math/bits"
+	"strings"
 
 	"github.com/i2y/orochi/internal/pydantic/jiter"
 	"github.com/i2y/orochi/internal/vm"
@@ -154,6 +155,11 @@ func countDigits(numDigits uint64, exponent int64) digitCounts {
 // decimal, and those without the zeros at its end. It returns false with an
 // exception set on failure.
 func extractDecimalDigitsInfo(ts *TS, decimal Value) (counts, normalized digitCounts, ok bool) {
+	if vm.PyDec_CheckExact(decimal) {
+		digits, exponent := vm.PyDec_Digits(decimal)
+		counts, normalized = digitsInfo(uint64(len(digits)), uint64(len(digits)-len(strings.TrimRight(digits, "0"))), exponent)
+		return counts, normalized, true
+	}
 	parts := vm.PyObject_CallMethodNoArgs(ts, decimal, strAsTuple.value(ts))
 	if parts.IsNULL() {
 		return counts, normalized, false
@@ -205,16 +211,31 @@ func extractDecimalDigitsInfo(ts *TS, decimal Value) (counts, normalized digitCo
 		return counts, normalized, true
 	}
 
+	counts, normalized = digitsInfo(numDigits, trailingZeros, exponent)
+	return counts, normalized, true
+}
+
+// digitsInfo returns the counts of a decimal, and those without the zeros at
+// its end.
+func digitsInfo(numDigits, trailingZeros uint64, exponent int64) (counts, normalized digitCounts) {
 	counts = countDigits(numDigits, exponent)
 	switch {
-	case isZero:
+	case trailingZeros == numDigits:
 		normalized = digitCounts{0, 1}
 	case exponent >= 0:
 		normalized = counts
 	default:
 		normalized = countDigits(numDigits-trailingZeros, exponent+int64(trailingZeros))
 	}
-	return counts, normalized, true
+	return counts, normalized
+}
+
+// decimalIsFinite is decimal.is_finite().
+func decimalIsFinite(ts *TS, decimal Value) (result, ok bool) {
+	if vm.PyDec_CheckExact(decimal) {
+		return vm.PyDec_IsFinite(decimal), true
+	}
+	return callBool(ts, decimal, strIsFinite)
 }
 
 func (v *decimalValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
@@ -225,7 +246,7 @@ func (v *decimalValidator) validate(ts *TS, in input, st *validationState) (Valu
 	st.floorExactness(e)
 
 	if !v.allowInfNaN || v.checkDigits {
-		finite, ok := callBool(ts, decimal, strIsFinite)
+		finite, ok := decimalIsFinite(ts, decimal)
 		if !ok {
 			return vm.NULL, errInternal
 		}
