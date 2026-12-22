@@ -359,9 +359,10 @@ const intr_signal = int(unix.SIGEMT)
 var signal_intr_handler_addr uintptr
 
 // intr_thread_self returns the thread that runs the calling goroutine,
-// which is locked to it, for intr_thread_kill.
+// which is locked to it, for intr_thread_kill. It does not block, so Go's
+// scheduler need not know of the call, as for the mask of the thread.
 func intr_thread_self() uintptr {
-	self, _, _ := posix_syscall(posix_exec_pthread_self_trampoline_addr, 0, 0, 0)
+	self, _, _ := posixsubprocess_rawSyscall(posix_exec_pthread_self_trampoline_addr, 0, 0, 0)
 	return self
 }
 
