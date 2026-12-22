@@ -131,9 +131,10 @@ func measure() error {
 		fmt.Printf("; uvicorn: %s", describe())
 	}
 	fmt.Println()
-	table(servers, fmt.Sprintf("Requests per second, %d connections", *conns), func(s *server) [][]float64 { return s.perSecond }, "%.0f")
-	table(servers, "Latency in µs (median), 1 connection", func(s *server) [][]float64 { return s.latency }, "%.0f")
-	fmt.Printf("| Memory in MB, after the load |")
+	table(servers, fmt.Sprintf("Requests per second, %d connections", *conns), func(s *server) [][]float64 { return s.perSecond })
+	table(servers, "Latency in µs, 1 connection", func(s *server) [][]float64 { return s.latency })
+	header(servers, "Memory")
+	fmt.Printf("| MB, after the load |")
 	for _, s := range servers {
 		fmt.Printf(" %.0f |", median(s.memory))
 	}
@@ -141,12 +142,16 @@ func measure() error {
 	return nil
 }
 
-func table(servers []*server, title string, of func(*server) [][]float64, format string) {
+func header(servers []*server, title string) {
 	fmt.Printf("\n| %s |", title)
 	for _, s := range servers {
 		fmt.Printf(" %s |", s.name)
 	}
 	fmt.Printf("\n|---|%s\n", strings.Repeat("---:|", len(servers)))
+}
+
+func table(servers []*server, title string, of func(*server) [][]float64) {
+	header(servers, title)
 	for i, r := range routes {
 		fmt.Printf("| %s |", r.name)
 		for _, s := range servers {
@@ -154,7 +159,7 @@ func table(servers []*server, title string, of func(*server) [][]float64, format
 			for _, round := range of(s) {
 				all = append(all, round[i])
 			}
-			fmt.Printf(" "+format+" |", median(all))
+			fmt.Printf(" %.0f |", median(all))
 		}
 		fmt.Println()
 	}
