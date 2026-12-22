@@ -284,7 +284,7 @@ func aotEnvOf(ts *ThreadState) *aotEnv {
 // grow makes room for what was registered since the last check.
 func (env *aotEnv) grow() {
 	aotRegistry.mu.RLock()
-	closures, globals, funcs := aotRegistry.closures, aotRegistry.globals, int(aotRegistry.n.Load())
+	closures, globals, funcs := aotRegistry.closures, aotRegistry.globals, aotRegistry.slots
 	aotRegistry.mu.RUnlock()
 	env.closures = growTo(env.closures, closures+1)
 	env.globals = growTo(env.globals, globals+1)

@@ -127,13 +127,14 @@ type aotKey struct {
 }
 
 // aotRegistry holds the registered compiled functions. n is their number,
-// which _PyCode_New reads before it looks a code object up; closures and
-// globals are the numbers of the registered AOTClosures and AOTGlobals.
+// which _PyCode_New reads before it looks a code object up; slots, closures and
+// globals are the numbers of the slots that AOTFuncs, AOTClosures and AOTGlobals
+// have got.
 var aotRegistry struct {
-	n                 atomic.Int32
-	mu                sync.RWMutex
-	funcs             map[aotKey][]*AOTFunc
-	closures, globals int
+	n                        atomic.Int32
+	mu                       sync.RWMutex
+	funcs                    map[aotKey][]*AOTFunc
+	slots, closures, globals int
 }
 
 // AOTRegister registers the compiled function f, for the code objects made
@@ -154,7 +155,9 @@ func AOTRegister(f *AOTFunc) {
 		aotRegistry.funcs = make(map[aotKey][]*AOTFunc)
 	}
 	aotRegistry.funcs[key] = append(aotRegistry.funcs[key], f)
-	f.slot = int(aotRegistry.n.Add(1))
+	aotRegistry.n.Add(1)
+	aotRegistry.slots++
+	f.slot = aotRegistry.slots
 }
 
 // aotBind binds co to its compiled function, if one is registered: one of
