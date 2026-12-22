@@ -581,9 +581,11 @@ shutil.rmtree(D)
 
 // TestDroppedWhileWaiting checks that what waits for the end of a socket or a
 // pipe goes on after the program dropped the other end, also when all threads
-// of the program wait.
+// of the program wait. It runs in a process of its own: the collections of
+// idleCollector may take a hundredth of the CPU time, so with the heap that the
+// tests before this one leave, each of the waits would last many seconds.
 func TestDroppedWhileWaiting(t *testing.T) {
-	checkSameAsCPython(t, droppedPrelude+`
+	src := droppedPrelude + `
 import socket, subprocess, threading, time
 def server(use):
     s = socket.create_server(("127.0.0.1", 0))
@@ -614,7 +616,9 @@ def other():
     t = threading.Thread(target=write); t.start()
     with p.stdout: return p.stdout.read(), p.wait(), t.join()
 show("other process", other)
-`)
+`
+	want, _, _ := runCPythonFull(t, src)
+	checkChildProgram(t, src, want)
 }
 
 // TestDroppedIdleServer counts the collections for a program with an open socket
@@ -625,6 +629,12 @@ func TestDroppedIdleServer(t *testing.T) {
 	idle := &g.ts.interp.fin.idle
 	run := func(src string) uint64 {
 		t.Helper()
+		// What the collections of the tests before this one, and of the last
+		// run, took: with a big heap it holds up the next one for longer than
+		// the timeout of the dropped socket below.
+		idleBudget.mu.Lock()
+		idleBudget.collectBudget = collectBudget{}
+		idleBudget.mu.Unlock()
 		before, start := idle.collections.Load(), time.Now()
 		if err := g.run(g.ts, src); err != "" {
 			t.Fatal(err)
