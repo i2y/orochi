@@ -86,8 +86,9 @@ type opInfo struct {
 	// always stops, the callee never returns, the types say that it always
 	// jumps), and NoJump where it never jumps.
 	NoNext, NoJump bool
-	// Flushes is set when the code writes the locals to the frame before the
-	// instruction, since Python code that runs in it can look at them.
+	// Flushes is set when the code always writes the locals to the frame
+	// before the instruction, since Python code that runs in it can look at
+	// them (generic, the call of a compiled function).
 	Flushes bool
 
 	// Call is the target of a call whose callee is known, and Global the
@@ -238,6 +239,7 @@ func init() {
 		// The rules of the features come first, a line for each. A rule here
 		// goes before the ones below it: it can compile an instruction that
 		// they compile otherwise.
+		ordRules, // ord.go
 		// The operations on numbers, lists and tuples, and calls.
 		coreRules, // rules_core.go
 	} {

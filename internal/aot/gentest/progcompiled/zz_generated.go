@@ -547,7 +547,7 @@ var (
 
 // aotKinds are the counts of the stops of each function by kind (an
 // internal/aot.StopKind; 0 for the stops that have none).
-var aotKinds [51][28]atomic.Int64
+var aotKinds [51][29]atomic.Int64
 
 // aotStopSites are the stops that the code of each function tests: the
 // instruction and the kind, sorted.

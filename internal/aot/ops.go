@@ -182,7 +182,8 @@ var mathFuncs = func() map[string]*MathFunc {
 //	bool(x)      int, float, bool, None -> bool (not of a list or a tuple)
 //	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
 //	len(xs)      list, tuple -> int
-var Builtins = []string{"abs", "bool", "float", "int", "len", "max", "min", "range"}
+//	ord(c)       str -> int (StopBuiltinError)
+var Builtins = []string{"abs", "bool", "float", "int", "len", "max", "min", "ord", "range"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

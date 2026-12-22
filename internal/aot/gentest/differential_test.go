@@ -101,9 +101,12 @@ TUPLES_I = [(), (0,), (1, 2, 3), (M, -1, m), (2**70, 1), (True, 2), TS((1, 2)), 
             (-7, 7), (1.5, 2), (M - 1, 1, 2), tuple(rng.randrange(-100, 101) for _ in range(7))]
 TUPLES_F = [(), (0.5,), (1.0, -0.0, 2.5), (NAN, INF, -INF), (1.0, 2), TS((1.0, 2.0)), (3.0, 4.0),
             (1e308, 2.0, 0.5), (-0.0, 0.0), (5e-324, 1.0, -1.0), tuple(rng.uniform(-10.0, 10.0) for _ in range(3))]
+class SS(str):
+    pass
+STRS = ['a', 'z', ' ', '\\0', '\\x7f', '\\x80', '\\xe9', '\\u3042', '\\ud800', '\\U0001f600', '\\U0010ffff', '', 'ab', SS('q')]
 TUPLES_B = [(), (True,), (False, True), (True, 1), TS((True,)), (False, False), (True, False, True), (None,)]
 POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS,
-         'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
+         'c': STRS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
 
 def fresh(args):
     return tuple(type(a)(a) if isinstance(a, list) else a for a in args)
@@ -141,7 +144,8 @@ def run(name, kinds):
 // function with a loop or a call, which may run as often as an argument
 // says, or with a list or a tuple parameter, which they index; h, shift
 // counts and exponents, for the right operand of << and **, where the
-// interpreter would compute ints of 2**63 bits; L, F and B for lists of
+// interpreter would compute ints of 2**63 bits; c, strs, of one character
+// and of other lengths; L, F and B for lists of
 // ints, floats and bools, T, U and W for tuples of them.
 func diffKinds(fn *aot.Function) string {
 	small := false
@@ -167,6 +171,8 @@ func diffKinds(fn *aot.Function) string {
 				letters = "TUW"
 			}
 			b.WriteByte(letters[map[aot.Kind]int{aot.KindInt: 0, aot.KindFloat: 1, aot.KindBool: 2}[p.Elem.Kind]])
+		case p.Kind == aot.KindStr:
+			b.WriteByte('c')
 		case p.Kind == aot.KindFloat:
 			b.WriteByte('f')
 		case p.Kind == aot.KindBool:

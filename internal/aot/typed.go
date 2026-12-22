@@ -60,7 +60,7 @@ const (
 	// after it.
 	KindMathFunc
 	// KindBuiltin is a builtin function or type, which LoadGlobal loaded
-	// (Type.Name: abs, min, max, int, float, bool, range or len).
+	// (Type.Name: one of Builtins).
 	KindBuiltin
 	// KindRange is the range object that a Call of the builtin range made
 	// of 1 to 3 arguments of KindInt. Only GetIter reads it.
@@ -175,6 +175,10 @@ func (k Kind) IsData() bool {
 func (k Kind) IsScalar() bool {
 	return k == KindInt || k == KindFloat || k == KindBool || k == KindNone
 }
+
+// mayBeNone reports whether a value of kind k can be None and can be
+// something else.
+func (k Kind) mayBeNone() bool { return k == KindObject || k == KindOptional }
 
 // IsSeq reports whether k is a sequence kind, list or tuple, or the
 // iterator of one.
@@ -678,6 +682,10 @@ const (
 	// sequence's length is not the count of the targets. The interpreter
 	// raises ValueError.
 	StopUnpackLength
+	// StopBuiltinError (Call of a builtin): the builtin raises for these
+	// arguments, before it has done anything: ord of a str that has not one
+	// character. The interpreter makes the call, which raises.
+	StopBuiltinError
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -714,6 +722,7 @@ var stopNames = [...]string{
 	StopIndex:            "index out of range",
 	StopItemType:         "item of another type",
 	StopUnpackLength:     "unpacking of another length",
+	StopBuiltinError:     "builtin raises",
 }
 
 func (k StopKind) String() string {
@@ -753,8 +762,7 @@ const (
 	CallFunc CallKind = iota + 1
 	// CallMath: a function of the module math (Call.Name).
 	CallMath
-	// CallBuiltin: a builtin (Call.Name: abs, min, max, int, float, bool,
-	// range, len).
+	// CallBuiltin: a builtin (Call.Name: one of Builtins).
 	CallBuiltin
 )
 

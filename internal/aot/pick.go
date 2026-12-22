@@ -502,7 +502,7 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		t, ok := annotationType(p.Annotation)
 		if !ok {
 			return rej(ReasonAnnotation, p.Annotation.GetLoc().Lineno,
-				"the annotation of %s is not one of int, float, bool, list[T], tuple[T, ...] and tuple[T, T, ..., T] (one T throughout), with T one of int, float, bool", p.Arg)
+				"the annotation of %s is not one of int, float, bool, str, list[T], tuple[T, ...] and tuple[T, T, ..., T] (one T throughout), with T one of int, float, bool", p.Arg)
 		}
 		params = append(params, t)
 	}
@@ -576,9 +576,9 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 }
 
 // annotationType returns the type of a parameter annotated with e: the
-// plain names int, float and bool; list[T], tuple[T, ...] and tuple[T, T,
-// ..., T] with one T throughout, which is the same type as tuple[T, ...],
-// where T is one of those names. The annotation only chooses the
+// plain names int, float, bool and str; list[T], tuple[T, ...] and tuple[T,
+// T, ..., T] with one T throughout, which is the same type as tuple[T, ...],
+// where T is int, float or bool. The annotation only chooses the
 // specialization: the entry guards check the arguments' representations
 // (an exact list or tuple), and the compiled code checks each item that it
 // reads.
@@ -600,6 +600,9 @@ func annotationType(e ast.ExprTy) (Type, bool) {
 	}
 	if t, ok := item(e); ok {
 		return t, true
+	}
+	if name, ok := e.(*ast.Name); ok && name.Id == "str" {
+		return TypeStr, true
 	}
 	sub, ok := e.(*ast.Subscript)
 	if !ok {

@@ -366,14 +366,15 @@ func compareCountsRecursion(l, r Kind) bool {
 	return false
 }
 
-// inferIs accepts only identities that do not depend on how values are
-// represented: None is a singleton, and so are True and False.
+// inferIs accepts identities that do not depend on how values are
+// represented (None is a singleton, and so are True and False), and those of
+// objects of unknown type, which the interpreter's own test decides.
 func inferIs(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	l, r, ok := st.operands(in)
 	if !ok {
 		return opInfo{}, false
 	}
-	if l.Kind != KindNone && r.Kind != KindNone && (l.Kind != KindBool || r.Kind != KindBool) {
+	if l.Kind != KindNone && r.Kind != KindNone && (l.Kind != KindBool || r.Kind != KindBool) && !l.Kind.mayBeNone() && !r.Kind.mayBeNone() {
 		return st.refuse(ReasonOperandTypes, "%s of %s and %s", in.Op, l, r)
 	}
 	return opInfo{Writes: []regType{{in.A, TypeBool}}}, true
@@ -397,6 +398,9 @@ func inferJumpIf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 
 func inferJumpIfNone(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	t, ok := st.data(in.A)
+	if t.Kind.mayBeNone() {
+		return opInfo{}, ok
+	}
 	return jumps((t.Kind == KindNone) == (in.Op == bytecode.OpJumpIfNone)), ok
 }
 
@@ -597,11 +601,7 @@ func inferCallBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	result, stops, ok := builtinType(callee.Name, args)
 	if !ok {
-		parts := make([]string, len(args))
-		for i, t := range args {
-			parts[i] = t.String()
-		}
-		return st.refuse(ReasonBuiltinCall, "%s(%s) is not an accepted call of the builtin", callee.Name, strings.Join(parts, ", "))
+		return st.refuse(ReasonBuiltinCall, "%s is not an accepted call of the builtin", callText(callee.Name, args))
 	}
 	return callInfo(in, &Call{Kind: CallBuiltin, Name: callee.Name, Args: args, Result: result}, stops), true
 }

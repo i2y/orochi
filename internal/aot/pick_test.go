@@ -821,7 +821,7 @@ func TestRejected(t *testing.T) {
 		{"import", "def f(n: int) -> int:\n    import math\n    return n\n", "f", ReasonUnsupportedOp, 2},
 		// The signature.
 		{"missing-annotation", "def f(n) -> int:\n    return 1\n", "f", ReasonMissingAnnotation, 1},
-		{"str-annotation", "def f(n: str) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
+		{"bytes-annotation", "def f(n: bytes) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
 		{"quoted-annotation", "def f(n: 'int') -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
 		{"generic-annotation", "def f(n: list[str]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
 		{"dict-annotation", "def f(n: dict[int, int]) -> int:\n    return 1\n", "f", ReasonAnnotation, 1},
