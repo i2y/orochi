@@ -260,7 +260,15 @@ func _PyPegen_get_last_nonnwhitespace_token(p *Parser) *Token {
 
 func _PyPegen_new_identifier(p *Parser, n string) ast.Identifier {
 	id := n
-	if !isASCIIString(id) {
+	if !isASCIIString(id) && p.Normalize != nil {
+		id2, exc := p.Normalize(id)
+		if exc != nil {
+			p.Tok.Err = exc
+			p.ErrorIndicator = 1
+			return ""
+		}
+		id = id2
+	} else if !isASCIIString(id) {
 		norm, err := pyunicode.NormalizeString("NFKC", id)
 		if err != nil {
 			p.Tok.Err = pyerr.New(PyExc_ValueError, err.Error())

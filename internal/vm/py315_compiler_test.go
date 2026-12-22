@@ -84,3 +84,33 @@ r = a.replace(co_consts=('other doc', 'extra'))
 print(r.co_consts, type(lambda: 0)(r, {})(), r == a)
 `)
 }
+
+// TestParserNormalize replaces unicodedata.normalize, which the parser
+// calls for each identifier that is not ASCII.
+func TestParserNormalize(t *testing.T) {
+	checkSameAsCPython(t, `
+import unicodedata, sys
+real = unicodedata.normalize
+calls = []
+class E(Exception): pass
+def raising(*a): raise E(*a)
+def recording(*a):
+    calls.append(a)
+    return real(*a)
+for f in recording, raising, lambda *a: None, lambda *a: 5, lambda *a: b'x', lambda *a: 'abc', lambda *a: 'None', lambda *a: '\ud800', lambda a: 'x', None:
+    unicodedata.normalize = f
+    for src in '\u03d5', 'x = \ufb01 + \ufb01', 'ascii', '"\u03d5"', 'def \u03d5(): (', 'f(\u03d5=1, \u03d5=2)', 'import \u212a.b as \ufb01':
+        try:
+            code = compile(src, 'x', 'exec')
+            print(ascii(src), ascii(code.co_names), calls)
+        except Exception as e:
+            print(ascii(src), type(e).__name__, ascii(str(e)), type(e.__context__))
+        calls.clear()
+del unicodedata.normalize
+try: compile('\u03d5', 'x', 'exec')
+except Exception as e: print(type(e).__name__, e)
+sys.modules['unicodedata'] = None
+try: compile('\u03d5', 'x', 'exec')
+except Exception as e: print(type(e).__name__, e)
+`)
+}

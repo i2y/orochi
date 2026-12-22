@@ -138,6 +138,8 @@ type Parser struct {
 	UcnhashCAPI     func() *pyerr.Exception // see ParserOptions
 	// ProgramText: see ParserOptions.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
+	// Normalize is C's normalize: see ParserOptions.
+	Normalize func(id string) (string, *pyerr.Exception)
 }
 
 // PyErr_Occurred returns the exception being raised, or nil.

@@ -55,6 +55,11 @@ type ParserOptions struct {
 	// text comes from the tokenizer's buffers.
 	ProgramText func(filename string, lineno int, encoding string) (string, bool)
 
+	// Normalize is a call of unicodedata.normalize("NFKC", id), of the
+	// attribute that the module has then: C imports it for the first
+	// identifier of a parse that is not ASCII. nil: the function itself.
+	Normalize func(id string) (string, *pyerr.Exception)
+
 	// PromptWriter is where the interactive input of a file writes its
 	// prompts: C's stderr, to which PyOS_StdioReadline writes them (nil:
 	// os.Stderr). WriteStderr is PySys_WriteStderr, with which it writes
@@ -89,6 +94,7 @@ func applyParserOptions(p *Parser, opts *ParserOptions) {
 	p.Tok.Codecs = opts.Codecs
 	p.ProgramText = opts.ProgramText
 	p.UcnhashCAPI = opts.UcnhashCAPI
+	p.Normalize = opts.Normalize
 	if opts.PromptWriter != nil {
 		p.Tok.PromptWriter = opts.PromptWriter
 	}

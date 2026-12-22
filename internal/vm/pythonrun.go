@@ -59,7 +59,7 @@ type PyCompilerFlags struct {
 // warnings, and raises their exceptions.
 type frontEnd struct {
 	ts *ThreadState
-	// raised holds the exceptions that the warnings machinery raised while
+	// raised holds the exceptions that Python code raised while
 	// the parser or the compiler ran, by the *pyerr.Exception that stood
 	// for each of them there.
 	raised map[*pyerr.Exception]Value
@@ -100,7 +100,7 @@ func (fe *frontEnd) parserOptions() *parser.ParserOptions {
 		digits = -1
 	}
 	return &parser.ParserOptions{Warn: fe.warn, IntMaxStrDigits: digits, Codecs: fe,
-		ProgramText: fe.programText, UcnhashCAPI: fe.ucnhashCAPI}
+		ProgramText: fe.programText, UcnhashCAPI: fe.ucnhashCAPI, Normalize: fe.normalizer()}
 }
 
 // ucnhashCAPI imports unicodedata for the \N escape of a string literal
@@ -111,6 +111,30 @@ func (fe *frontEnd) ucnhashCAPI() *pyerr.Exception {
 		return pyerr.New("UnicodeError", "\\N escapes not supported (can't load unicodedata module)")
 	}
 	return nil
+}
+
+// normalizer returns the calls of unicodedata.normalize of
+// _PyPegen_new_identifier, which imports the function once per parser
+// (init_normalization).
+func (fe *frontEnd) normalizer() func(id string) (string, *pyerr.Exception) {
+	normalize := NULL
+	return func(id string) (string, *pyerr.Exception) {
+		ts := fe.ts
+		if normalize.IsNULL() {
+			if normalize = PyImport_ImportModuleAttrString(ts, "unicodedata", "normalize"); normalize.IsNULL() {
+				return "", fe.standIn(PyErr_GetRaisedException(ts))
+			}
+		}
+		id2 := PyObject_Vectorcall(ts, normalize, []Value{PyUnicode_FromString("NFKC"), PyUnicode_FromString(id)}, nil)
+		if id2.IsNULL() {
+			return "", fe.standIn(PyErr_GetRaisedException(ts))
+		}
+		if !PyUnicode_Check(id2) {
+			PyErr_Format(ts, PyExc_TypeError, "unicodedata.normalize() must return a string, not %.200s", _PyType_Name(Py_TYPE(id2)))
+			return "", fe.standIn(PyErr_GetRaisedException(ts))
+		}
+		return PyUnicode_AsUTF8(asStr(id2)), nil
+	}
 }
 
 // warn issues a warning of the parser or the compiler as
