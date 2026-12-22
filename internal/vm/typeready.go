@@ -306,7 +306,9 @@ func inherit_slots(ts *ThreadState, t, base *TypeObject) int {
 const COLLECTION_FLAGS = Py_TPFLAGS_SEQUENCE | Py_TPFLAGS_MAPPING
 
 func type_ready_pre_checks(ts *ThreadState, t *TypeObject) int {
-	if t.TpName == "" {
+	// orochi: C's test is for a NULL tp_name; the name of a class can be
+	// empty.
+	if t.TpName == "" && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
 		PyErr_Format(ts, PyExc_SystemError, "Type does not define the tp_name field.")
 		return -1
 	}

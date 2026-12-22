@@ -1153,9 +1153,9 @@ func type___subclasscheck__(ts *ThreadState, self, subclass Value) Value {
 // type_repr is repr(type).
 func type_repr(ts *ThreadState, self Value) Value {
 	t := asType(self)
-	if t.TpName == "" {
+	if t.TpName == "" && t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
 		// type_repr() called before the type is fully initialized by
-		// PyType_Ready().
+		// PyType_Ready(). orochi: C's test is for a NULL tp_name.
 		return PyUnicode_FromFormat(ts, "<class at %p>", self)
 	}
 	mod := type_module(ts, t)

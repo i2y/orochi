@@ -196,3 +196,24 @@ print('end')
 		t.Errorf("got:\n%s%s", stdout, stderr)
 	}
 }
+
+// TestEmptyClassName makes classes whose name is empty.
+func TestEmptyClassName(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+C = type('', (), {'__module__': 'm', 'f': lambda self: 1})
+print(ascii(C), ascii(C.__name__), ascii(C.__qualname__), C().f())
+D = type('', (C, int), {'__slots__': ()})
+print(ascii(D), D(5) + 1, D.__mro__)
+t(D, 'a')
+t(len, C())
+C.__name__ = 'x'
+C.__name__ = ''
+print(ascii(C.__name__))
+class E: pass
+E.__name__ = ''
+t(type('', (E,), {}).g)
+t(type, '', (bool,), {})
+import enum, collections, typing
+t(type, 'a\0b', (), {})
+`)
+}
