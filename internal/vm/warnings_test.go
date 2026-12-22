@@ -1225,6 +1225,24 @@ print(sorted(k[2] for k in __warningregistry__ if k != 'version'))
 `)
 }
 
+// TestCompileWarningHandlerRaises: an exception that the handler of a warning
+// of the parser or the compiler raises is what compile() raises, where the
+// parser made a SyntaxError of any exception for an invalid escape sequence.
+func TestCompileWarningHandlerRaises(t *testing.T) {
+	checkSameAsCPython(t, `import warnings
+def show(msg):
+    raise KeyError(msg.lineno)
+warnings._showwarnmsg = show
+for action in 'always', 'error':
+    warnings.simplefilter(action)
+    for src in '"\\d"', 'f"\\d"', 'b"\\d"', '"\\777"', '1 is 1', '0in x', 'def f():\n  try: pass\n  finally: return':
+        try:
+            compile(src, 'x', 'exec')
+        except Exception as e:
+            print(action, repr(src), type(e).__name__, e)
+`)
+}
+
 // TestWarningsFrames runs warnings raised from Python code, whose stack
 // levels go through frames (internal frames of importlib, frames skipped by
 // skip_file_prefixes, levels past all frames), with registries and modules
