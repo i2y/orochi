@@ -153,6 +153,58 @@ grow()
 	}
 }
 
+// TestMemoryLimitLZMA checks that the dictionaries of LZMA, which grow with
+// the data, raise MemoryError at the limit, and that streams whose data fits
+// work under it, whatever size their dictionaries may get.
+func TestMemoryLimitLZMA(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	if err := it.Exec(context.Background(), `
+import lzma
+def filters(size):
+    return [{'id': lzma.FILTER_LZMA2, 'preset': 0, 'dict_size': size}]
+def compress(filters, mib):
+    c = lzma.LZMACompressor(lzma.FORMAT_RAW, filters=filters)
+    return b''.join([c.compress(bytes(1 << 20)) for i in range(mib)]) + c.flush()
+def decompress(data, size):
+    d = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=filters(size))
+    n = len(d.decompress(data, 1 << 20))
+    while not d.eof and not d.needs_input:
+        n += len(d.decompress(b'', 1 << 20))
+    return n
+long = compress(filters(1 << 16), 600)
+`); err != nil {
+		t.Fatal(err)
+	}
+	const headroom = 256 << 20
+	limit := setTestMemoryLimit(t, headroom)
+	for _, tc := range []struct{ name, src, want string }{
+		{"small", "str(len(compress([{'id': lzma.FILTER_LZMA2, 'preset': 9}], 1)) < 1000)", "True"},
+		{"decompress small", "str(decompress(compress(filters(1 << 30), 3), 1 << 30))", "3145728"},
+		{"decompress with a small dictionary", "str(decompress(long, 1 << 16))", "629145600"},
+		{"compress", "str(len(compress([{'id': lzma.FILTER_LZMA2, 'preset': 9}], 200)))", ""},
+		{"compress with a delta filter", "str(len(compress([{'id': lzma.FILTER_DELTA}, {'id': lzma.FILTER_LZMA2, 'preset': 9}], 200)))", ""},
+		{"hash", "str(len(compress([{'id': lzma.FILTER_LZMA2, 'dict_size': 1 << 30, 'mf': lzma.MF_BT4}], 1)))", ""},
+		{"decompress", "str(decompress(long, 1 << 30))", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := startPeakSampler()
+			err := it.Exec(context.Background(), "result = "+tc.src)
+			peak := p.end()
+			if tc.want == "" {
+				checkMemoryError(t, err)
+			} else if err != nil {
+				t.Fatal(err)
+			} else if got := evalString(t, it, "result"); got != tc.want {
+				t.Errorf("got %s, want %s", got, tc.want)
+			}
+			if peak > limit+headroom {
+				t.Errorf("the memory peaked %d MiB over the limit", (peak-limit)>>20)
+			}
+		})
+	}
+}
+
 // TestMemoryLimitThreads checks that a thread that takes the memory past
 // the limit raises MemoryError, and that the thread that waits for it goes
 // on once it has ended and its memory is free.
