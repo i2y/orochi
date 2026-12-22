@@ -368,9 +368,9 @@ type SRE_REPEAT struct {
 // data_stack_ctx (the first) and data_stack_ctxs (the others, by depth) and
 // the marks and last_ptr values that SRE(match) saves in data_stack_words,
 // in the order in which C's stack keeps them all; data_stack_len is the
-// number of contexts in use, and data_stack_size and data_stack_base count
-// C's bytes (sizeof_sre_match_context for a context, sre_sizeof_ptr for a
-// mark or a last_ptr). ctype is the C library's LC_CTYPE locale (see the
+// number of contexts in use, and data_stack_size counts C's bytes
+// (sizeof_sre_match_context for a context, sre_sizeof_ptr for a mark or a
+// last_ptr; see data_stack_reserve). ctype is the C library's LC_CTYPE locale (see the
 // header).
 type SRE_STATE struct {
 	/* string pointers */
@@ -400,7 +400,6 @@ type SRE_STATE struct {
 	data_stack_ctxs  []*sre_ucs_match_context
 	data_stack_words []int
 	data_stack_size  int
-	data_stack_base  int
 	data_stack_len   int
 	// data_stack_ctx is the first context of the data stack: the one every
 	// SRE(match) allocates. The contexts a DO_JUMP adds are data_stack_ctxs.
@@ -622,7 +621,6 @@ func data_stack_dealloc(state *SRE_STATE) {
 	// tell that the stack is not empty.
 	state.data_stack_len = 0
 	state.data_stack_size = 0
-	state.data_stack_base = 0
 }
 
 // sreKeepCtxs and sreKeepWords bound the memory of a data stack that a
@@ -633,9 +631,19 @@ const (
 	sreKeepWords = 4096
 )
 
-func data_stack_grow(state *SRE_STATE, size int) int {
-	var minsize, cursize int
-	minsize = state.data_stack_base + size
+// data_stack_reserve makes the data stack large enough for size more of C's
+// bytes: DATA_STACK_ALLOC and DATA_STACK_PUSH call it before they take new
+// memory. It returns 0 or SRE_ERROR_MEMORY.
+func data_stack_reserve(state *SRE_STATE, size int) int {
+	base := state.data_stack_len*sizeof_sre_match_context + len(state.data_stack_words)*sre_sizeof_ptr
+	if size > state.data_stack_size-base {
+		return data_stack_grow(state, base+size)
+	}
+	return 0
+}
+
+func data_stack_grow(state *SRE_STATE, minsize int) int {
+	var cursize int
 	cursize = state.data_stack_size
 	if cursize < minsize {
 		cursize = minsize + minsize/4 + 1024

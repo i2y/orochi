@@ -663,30 +663,26 @@ func LAST_PTR_POP(state *SRE_STATE, ctx *sre_ucs_match_context) {
 // moves, and contexts do not move here.
 func DATA_STACK_ALLOC(state *SRE_STATE) (*sre_ucs_match_context, int, int) {
 	alloc_pos := state.data_stack_len
-	if sizeof_sre_match_context > state.data_stack_size-state.data_stack_base {
-		j := data_stack_grow(state, sizeof_sre_match_context)
-		if j < 0 {
-			return nil, 0, j
-		}
-	}
-	state.data_stack_len++
 	if alloc_pos == 0 {
-		state.data_stack_base += sizeof_sre_match_context
+		state.data_stack_len = 1
 		return &state.data_stack_ctx, alloc_pos, 0
 	}
 	// orochi: data_stack_ctxs keeps every context ever used in this match
 	// at its index: a pop drops the depth only, so that the pushes and
 	// pops of backtracking neither write nor scan slice headers. len of
 	// the slice is the high-water depth, and every entry below it is
-	// non-nil.
+	// non-nil. Only a new context is counted against the size of C's stack.
 	i := alloc_pos - 1
 	if i < len(state.data_stack_ctxs) {
-		state.data_stack_base += sizeof_sre_match_context
+		state.data_stack_len++
 		return state.data_stack_ctxs[i], alloc_pos, 0
 	}
+	if j := data_stack_reserve(state, sizeof_sre_match_context); j < 0 {
+		return nil, 0, j
+	}
+	state.data_stack_len++
 	ptr := new(sre_ucs_match_context)
 	state.data_stack_ctxs = append(state.data_stack_ctxs, ptr)
-	state.data_stack_base += sizeof_sre_match_context
 	return ptr, alloc_pos, 0
 }
 
@@ -703,22 +699,19 @@ func DATA_STACK_LOOKUP_AT(state *SRE_STATE, pos int) *sre_ucs_match_context {
 // data stack (DATA_POP_DISCARD(ctx)).
 func DATA_STACK_POP_DISCARD_CONTEXT(state *SRE_STATE) {
 	state.data_stack_len--
-	state.data_stack_base -= sizeof_sre_match_context
 }
 
 // DATA_STACK_PUSH copies data, marks or a last_ptr, to the top of the data
 // stack. It returns 0, or the error that C's macro returns from
 // SRE(match).
 func DATA_STACK_PUSH(state *SRE_STATE, data []int) int {
-	size := len(data) * sre_sizeof_ptr
-	if size > state.data_stack_size-state.data_stack_base {
-		j := data_stack_grow(state, size)
-		if j < 0 {
+	// orochi: as for the contexts, only new memory is counted.
+	if len(data) > cap(state.data_stack_words)-len(state.data_stack_words) {
+		if j := data_stack_reserve(state, len(data)*sre_sizeof_ptr); j < 0 {
 			return j
 		}
 	}
 	state.data_stack_words = append(state.data_stack_words, data...)
-	state.data_stack_base += size
 	return 0
 }
 
@@ -733,7 +726,6 @@ func DATA_STACK_POP(state *SRE_STATE, data []int, discard bool) {
 	copy(data, state.data_stack_words[top:])
 	if discard {
 		state.data_stack_words = state.data_stack_words[:top]
-		state.data_stack_base -= len(data) * sre_sizeof_ptr
 	}
 }
 
@@ -741,7 +733,6 @@ func DATA_STACK_POP(state *SRE_STATE, data []int, discard bool) {
 // of the data stack.
 func DATA_STACK_POP_DISCARD(state *SRE_STATE, n int) {
 	state.data_stack_words = state.data_stack_words[:len(state.data_stack_words)-n]
-	state.data_stack_base -= n * sre_sizeof_ptr
 }
 
 // MARK_PUSH pushes the marks up to lastmark on the data stack. It returns
@@ -845,18 +836,10 @@ func sre_ucs_match[T ucs](ts *ThreadState, state *SRE_STATE, code []SRE_CODE, to
 	var jumpvalue, nextpattern, toplevel_ int
 	var nextctx *sre_ucs_match_context
 
-	// DATA_ALLOC(SRE(match_context), ctx). orochi: the first context of the
-	// stack, which an SRE(match) at the top allocates, is the one in the
-	// state; the rest is DATA_STACK_ALLOC's.
-	if state.data_stack_len == 0 && sizeof_sre_match_context <= state.data_stack_size-state.data_stack_base {
-		state.data_stack_len = 1
-		state.data_stack_base += sizeof_sre_match_context
-		ctx, alloc_pos = &state.data_stack_ctx, 0
-	} else {
-		ctx, alloc_pos, j = DATA_STACK_ALLOC(state)
-		if j < 0 {
-			return j
-		}
+	// DATA_ALLOC(SRE(match_context), ctx)
+	ctx, alloc_pos, j = DATA_STACK_ALLOC(state)
+	if j < 0 {
+		return j
 	}
 	ctx.last_ctx_pos = -1
 	ctx.jump = JUMP_NONE
@@ -877,11 +860,9 @@ do_jump:
 	// context at alloc_pos, which an earlier jump at the same depth left in
 	// the backing array when it was popped; the rest is DATA_STACK_ALLOC's.
 	alloc_pos = state.data_stack_len
-	if sizeof_sre_match_context <= state.data_stack_size-state.data_stack_base &&
-		alloc_pos > 0 && alloc_pos-1 < len(state.data_stack_ctxs) {
-		nextctx = state.data_stack_ctxs[alloc_pos-1]
-		state.data_stack_len++
-		state.data_stack_base += sizeof_sre_match_context
+	if i := alloc_pos - 1; uint(i) < uint(len(state.data_stack_ctxs)) {
+		nextctx = state.data_stack_ctxs[i]
+		state.data_stack_len = alloc_pos + 1
 	} else {
 		nextctx, alloc_pos, j = DATA_STACK_ALLOC(state)
 		if j < 0 {
