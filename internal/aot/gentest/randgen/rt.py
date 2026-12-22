@@ -2,8 +2,14 @@
 every run, and functions that look at the frames of their callers."""
 
 import gc
+import os
 import sys
 from _struct import pack
+
+try:
+    from _hook import emitted  # of a Go program that wants to know
+except ImportError:
+    emitted = None
 
 NAN = float("nan")
 MODULE = __name__
@@ -16,6 +22,8 @@ checksum = 0
 
 def write(line):
     global lines, checksum
+    if emitted is not None:
+        emitted()
     lines += 1
     if lines <= MOST:
         print(line)
@@ -159,3 +167,24 @@ def replaced(method):
         return method(self, *args, **kwargs)
 
     return call
+
+
+def pure(f):
+    """Says that f has no arguments and no side effects: whatever disturbs the
+    program may call it at any time."""
+    if disturb is not None:
+        disturb.pure.append(f)
+
+
+def invariants(**conditions):
+    """Gives functions of the locals of functions that must be true whenever
+    another thread or a handler looks at them."""
+    if disturb is not None:
+        disturb.invariants.update(conditions)
+
+
+disturb = None
+if os.environ.get("RT_DISTURB"):
+    import disturb
+
+    disturb.start(os.environ["RT_DISTURB"])

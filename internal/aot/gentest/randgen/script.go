@@ -291,7 +291,7 @@ func (g *programGen) program(seed uint64) string {
 	if g.has(Classes) {
 		g.line("from dataclasses import dataclass")
 	}
-	g.line("from rt import NAN, Boom, Manager, emit, limited, oops, peek, poke, replaced")
+	g.line("from rt import NAN, Boom, Manager, emit, limited, oops, peek, poke, pure, replaced")
 	g.line("")
 	if g.has(Globals) {
 		for range 2 + r.intn(3) {
@@ -322,6 +322,16 @@ func (g *programGen) program(seed uint64) string {
 	}
 	if g.has(Generators) {
 		g.generator()
+	}
+	if r.chance(30) {
+		n := 3 + r.intn(9)
+		g.line("def steady() -> int:")
+		g.line("    s = 0")
+		g.line("    for i in range(%d):", n)
+		g.line("        s += i * %d", n)
+		g.line("    return s")
+		g.line("")
+		g.line("pure(steady)")
 	}
 	g.main()
 	return g.b.String()
@@ -1409,7 +1419,11 @@ func (g *programGen) constant(t *typ) string {
 		}
 		fallthrough
 	case kObj:
-		cls := g.variantOf(t.cls)
+		cls := t.cls
+		if g.inExpr < 2 {
+			// A field of a derived class may have the type of its base.
+			cls = g.variantOf(cls)
+		}
 		var parts []string
 		g.inExpr++
 		for _, f := range cls.fields {
@@ -1432,6 +1446,9 @@ func (g *programGen) constInt() string {
 // variantOf returns c or a class that derives from it. The classes whose
 // methods are being written have no objects made yet: any may be named.
 func (g *programGen) variantOf(c *class) *class {
+	if g.inExpr > 1 {
+		return c
+	}
 	var out []*class
 	for _, d := range g.classes {
 		if d.isA(c) {
@@ -1787,7 +1804,7 @@ func (g *programGen) strOp(d int) string {
 	case 4:
 		return "str(" + g.expr(tInt, d) + ")"
 	case 5, 6:
-		spec := []string{"", ":5", ":>4", ":x", "!r"}[r.intn(5)]
+		spec := []string{"", ":5", ":>4", ":x", "!r:.30"}[r.intn(5)]
 		return "f'" + []string{"", "a", "{{"}[r.intn(3)] + "{" + g.leaf(tInt) + spec + "}-{" + g.leaf(tFloat) + ":.3f}'"
 	case 7:
 		return g.leaf(tStr) + []string{".upper()", ".lower()", ".strip()", ".replace('l', 'L')", ".title()"}[r.intn(5)]
@@ -1798,6 +1815,7 @@ func (g *programGen) strOp(d int) string {
 	case 9:
 		return "chr(97 + " + g.small(26) + ")"
 	case 10:
+		g.grew = true
 		return "(" + g.leaf(tStr) + " * " + fmt.Sprint(r.intn(3)) + ")"
 	}
 	return ""
@@ -1889,9 +1907,11 @@ func (g *programGen) objOp(t *typ, d int) string {
 	}
 	cls := g.variantOf(t.cls)
 	var parts []string
+	g.inExpr++
 	for _, f := range cls.fields {
 		parts = append(parts, g.wrapped(f.t, g.expr(f.t, min(d, 1))))
 	}
+	g.inExpr--
 	return cls.name + "(" + strings.Join(parts, ", ") + ")"
 }
 

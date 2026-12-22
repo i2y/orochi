@@ -46,18 +46,30 @@ func Child() {
 		panic(err)
 	}
 	debug.SetGCPercent(400)
+	vm.PyImport_AppendInittab("_disturb", func(ts *vm.ThreadState) vm.Value {
+		return vm.PyModule_FromDef(ts, &vm.PyModuleDef{
+			MName:    "_disturb",
+			MMethods: []vm.PyMethodDef{{MlName: "interrupt", MlMeth: interrupt, MlFlags: vm.METH_FASTCALL}},
+		})
+	})
 	go watchMemory()
 	out := json.NewEncoder(os.Stdout)
+	run := func(dir, name string, compiled bool) string {
+		if m.Embed != "" {
+			return embed(m.Embed, dir, name, m.Cache, compiled)
+		}
+		return runProgram(dir, name, m.Cache)
+	}
 	for i := first; i < len(m.Programs); i += step {
 		c := childResult{Index: i, Phase: "interpreted"}
 		out.Encode(c)
-		c.Want = runProgram(filepath.Join(m.Root, "aoti"), m.Programs[i], m.Cache)
+		c.Want = run(filepath.Join(m.Root, "aoti"), m.Programs[i], false)
 		out.Encode(childResult{Index: i, Phase: "compiled"})
 		for _, e := range m.Env {
 			name, value, _ := strings.Cut(e, "=")
 			os.Setenv(name, value)
 		}
-		c.Got = runProgram(filepath.Join(m.Root, "aotc"), m.Programs[i], m.Cache)
+		c.Got = run(filepath.Join(m.Root, m.Second), m.Programs[i], true)
 		for _, e := range m.Env {
 			name, _, _ := strings.Cut(e, "=")
 			os.Unsetenv(name)
@@ -68,6 +80,24 @@ func Child() {
 		c.Phase = "done"
 		out.Encode(c)
 	}
+}
+
+// interrupt is _disturb.interrupt(signum, microseconds): after that time the
+// interpreter gets the signal as from _thread.interrupt_main, which a thread
+// of Python could call only when it has the GIL.
+func interrupt(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
+	if len(args) != 2 {
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, "interrupt(signum, microseconds)")
+		return vm.NULL
+	}
+	signum := vm.PyLong_AsLong(ts, args[0])
+	delay := vm.PyLong_AsLong(ts, args[1])
+	if vm.PyErr_Occurred(ts) != nil {
+		return vm.NULL
+	}
+	interp := vm.PyThreadState_GetInterpreter(ts)
+	time.AfterFunc(time.Duration(delay)*time.Microsecond, func() { vm.PyErr_SetInterruptEx(interp, int(signum)) })
+	return vm.Py_None
 }
 
 // watchMemory ends the process when a program uses too much memory, before

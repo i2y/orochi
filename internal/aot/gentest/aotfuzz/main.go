@@ -26,7 +26,9 @@ var (
 	batch     = flag.Int("batch", 100, "programs in one binary")
 	features  = flag.String("features", "all", "the features that the programs may use, separated by commas; -name takes one out")
 	python    = flag.String("python", "", "CPython of the same version: compare the interpreter with it too")
-	disturb   = flag.String("disturb", "", "what disturbs the compiled runs (see the module rt)")
+	disturb   = flag.String("disturb", "", "what disturbs the compiled runs: a list of the names in the module disturb, or all")
+	control   = flag.Bool("control", false, "disturb a second interpreted run, not the compiled one")
+	embed     = flag.String("embed", "", "run the programs as a Go program that embeds orochi: "+strings.Join(progrun.EmbedModes, ", "))
 	keep      = flag.String("keep", "", "write the programs that fail to this directory, before and after their reduction")
 	dump      = flag.Bool("dump", false, "print the programs and run nothing")
 	reduce    = flag.Int("reduce", 3, "how many failing programs to reduce")
@@ -52,6 +54,9 @@ func main() {
 		// Their results are not CPython's by design, or not at every depth.
 		allowed &^= randgen.FloatDetails | randgen.Limits
 	}
+	if *disturb != "" || *embed != "" {
+		allowed &^= randgen.Limits // what disturbs needs frames as well
+	}
 	var programs []progrun.Program
 	for _, file := range flag.Args() {
 		src, err := os.ReadFile(file)
@@ -71,7 +76,7 @@ func main() {
 		}
 		return
 	}
-	opts := progrun.Options{Root: ".", Modules: map[string]string{"rt": randgen.Runtime}, Python: *python, Timeout: *timeout, Processes: *processes, Log: os.Stderr}
+	opts := progrun.Options{Root: ".", Modules: randgen.Runtime, Python: *python, Embed: *embed, Timeout: *timeout, Processes: *processes, Log: os.Stderr}
 	cache, err := os.MkdirTemp("", "aotfuzz-cache-")
 	if err != nil {
 		fatal(err)
@@ -80,6 +85,7 @@ func main() {
 	opts.Cache = cache
 	if *disturb != "" {
 		opts.Env = []string{"RT_DISTURB=" + *disturb}
+		opts.Control = *control
 	}
 	failures := map[string]int{}
 	var functions, accepted, ran int
@@ -99,7 +105,7 @@ func main() {
 				ran++
 			}
 			if *verbose {
-				fmt.Printf("%s: %d/%d functions, %d entries, %d stops, %d bytes of output %s\n", r.Name, r.Accepted, r.Functions, r.Entries, r.Stops, len(r.Want), r.Failure)
+				fmt.Printf("%s: %d/%d functions, %d entries, %d stops, %d bytes of output; %s %s\n", r.Name, r.Accepted, r.Functions, r.Entries, r.Stops, len(r.Want), r.Disturbed, r.Failure)
 			}
 			if r.Failure == progrun.Same {
 				continue

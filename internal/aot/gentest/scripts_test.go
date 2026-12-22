@@ -32,7 +32,7 @@ func runScripts(t *testing.T, programs []progrun.Program, env ...string) []progr
 
 func scriptOptions(t *testing.T, env []string) progrun.Options {
 	t.Helper()
-	return progrun.Options{Root: moduleRoot, Work: t.TempDir(), Modules: map[string]string{"rt": randgen.Runtime}, Env: env, Processes: 4}
+	return progrun.Options{Root: moduleRoot, Work: t.TempDir(), Modules: randgen.Runtime, Env: env, Processes: 4}
 }
 
 // TestRandomScripts runs random programs, numeric ones and ones of all
