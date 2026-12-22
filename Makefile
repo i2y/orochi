@@ -20,7 +20,7 @@ CPYTHON_SRC ?= third_party/cpython-src
 LINUX_IMAGE ?= orochi-linuxci:ci315-$(ARCH)
 
 .DEFAULT_GOAL := help
-.PHONY: help generate build install fmt fmt-check vet cross check fetch reference-python \
+.PHONY: help generate build install fmt fmt-check vet vet-testcapi cross check fetch reference-python \
 	test test-run race linux-image test-linux fetch-pyperformance bench pyperformance charts \
 	interpscale pgo release-check docs-serve docs-build clean
 
@@ -56,7 +56,10 @@ cross: ## Build the command for linux/arm64, darwin/amd64 and windows/amd64.
 	@for target in linux/arm64 darwin/amd64 windows/amd64; do echo "$$target"; \
 		GOOS=$${target%/*} GOARCH=$${target#*/} $(GO) build -o /dev/null ./cmd/orochi || exit 1; done
 
-check: fmt-check vet cross ## All of CI's lint job: fmt-check, vet and cross.
+vet-testcapi: ## go vet of the C API test modules, which only the build tag testcapi has.
+	$(GO) vet -tags testcapi ./internal/compiler ./internal/vm ./cmd/orochi
+
+check: fmt-check vet vet-testcapi cross ## All of CI's lint job: fmt-check, vet, vet-testcapi and cross.
 
 # Tests
 

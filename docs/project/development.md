@@ -53,6 +53,17 @@ $ make test-linux RUN=TestSandbox PKGS=.
 
 `ARCH=amd64` uses an x86-64 image instead. On Apple silicon, it runs under emulation.
 
+### The C API tests
+
+CPython tests its C API with extension modules written in C: `_testcapi`, `_testlimitedcapi`, `_testinternalcapi`, `_testbuffer`, `_testclinic` and others. orochi has Go translations of them, for the functions whose C API orochi's Go code has too, so that `test_capi`, `test_import`, `test_buffer`, `test_clinic` and others test that code. They are in the files `*testcapi*.go` of `internal/vm`, behind the build tag `testcapi`: the normal command has none of them.
+
+```console
+$ tools/build-testcapi.sh /tmp/testcapi              # the command, in /tmp/testcapi/bin/orochi
+$ PYTHONPATH=third_party/cpython-src/Lib /tmp/testcapi/bin/orochi -m test test_capi
+```
+
+The comment at the top of each file says how the file differs from C's and which functions it leaves out. A test of a function that is left out fails or is skipped. After a change to a Go function that has the name of a C API function, run `make vet-testcapi`, as CI does: the translations call many functions that nothing else calls.
+
 ## Continuous integration
 
 GitHub Actions runs the tests on every push to `main` and on every pull request:
@@ -60,7 +71,7 @@ GitHub Actions runs the tests on every push to `main` and on every pull request:
 - on Ubuntu 24.04 (x86-64), against setup-python's CPython 3.15.3;
 - on macOS 26 (arm64), against a CPython that `tools/build-cpython.sh` builds.
 
-It also checks formatting and runs `go vet` for Linux, macOS and Windows. It also builds the command for linux/arm64, darwin/amd64 and windows/amd64.
+It also checks formatting and runs `go vet` for Linux, macOS and Windows, and vets and loads the C API test modules. It also builds the command for linux/arm64, darwin/amd64 and windows/amd64.
 
 ## Measuring performance
 
