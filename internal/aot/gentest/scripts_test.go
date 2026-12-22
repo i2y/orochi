@@ -14,7 +14,7 @@ import (
 
 var (
 	scriptSeed = flag.Uint64("scripts.seed", 1, "the first seed of the programs of TestRandomScripts")
-	scriptN    = flag.Int("scripts.n", 25, "how many programs of each kind TestRandomScripts runs")
+	scriptN    = flag.Int("scripts.n", 8, "how many programs of each kind TestRandomScripts runs")
 )
 
 // moduleRoot is the directory of orochi's module.

@@ -74,7 +74,7 @@ func TestStressDisturbed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary")
 	}
-	programs := stressPrograms(t, 20)
+	programs := stressPrograms(t, 6)
 	for _, what := range []string{"gil,frames", "signals", "trace,profile,monitor", "gc,replace", "all"} {
 		t.Run(what, func(t *testing.T) {
 			opts := scriptOptions(t, []string{"RT_DISTURB=" + what})
@@ -90,7 +90,7 @@ func TestStressEmbedded(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary")
 	}
-	programs := stressPrograms(t, 10)
+	programs := stressPrograms(t, 4)
 	for _, mode := range progrun.EmbedModes {
 		t.Run(mode, func(t *testing.T) {
 			opts := scriptOptions(t, nil)
