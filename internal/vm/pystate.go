@@ -267,6 +267,9 @@ type Interpreter struct {
 	// (orochi's; PyInterpreterState_WatchThreads in cancel.go).
 	threadsCtx   context.Context
 	threadsGrace time.Duration
+
+	// dbm is the open databases of the _dbm module (dbmmodule_darwin.go).
+	dbm dbm_interp_state
 }
 
 // interpConfig holds the settings of an interpreter that the runtime reads:

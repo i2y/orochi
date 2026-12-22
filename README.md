@@ -551,7 +551,7 @@ These modules of CPython 3.15 are not available:
 - `curses` (`_curses`)
 - `readline`
 - `tkinter`
-- `_dbm` (so `dbm.gnu` and `dbm.ndbm`)
+- `_gdbm` (`dbm.gnu`), and on Linux `_dbm` (`dbm.ndbm`)
 - the parts of `_remote_debugging` that look into another process:
   `RemoteUnwinder` and the rest raise the errors of a platform where CPython
   does not support it, so `profiling.sampling` and `python -m asyncio ps` and

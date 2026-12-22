@@ -118,6 +118,8 @@ var sandboxClassTable = map[string]sbEntry{
 
 	// Information about the system.
 	"syslog":            {class: sbPure}, // closelog closes nothing: openlog is refused
+	"_dbm":              {class: sbPure}, // the methods of the objects, which only open makes
+	"_dbm.open":         {class: sbProcess, call: "_dbm.open('a', 'c')"},
 	"syslog.openlog":    {class: sbProcess, call: "syslog.openlog('a')"},
 	"syslog.syslog":     {class: sbProcess, call: "syslog.syslog('a')"},
 	"syslog.setlogmask": {class: sbProcess, call: "syslog.setlogmask(0)"},
@@ -497,6 +499,10 @@ func TestSandboxClasses(t *testing.T) {
 import posix, sys, _io, _socket, _ssl, _sqlite3, _thread, time, _signal, faulthandler
 import fcntl, termios, resource, _posixshmem, _multiprocessing, mmap, select, syslog
 try:
+    import _dbm
+except ImportError:
+    pass
+try:
     import _orochi_install
 except ImportError:
     pass
@@ -559,7 +565,7 @@ def ENTRY(name):
 func sandboxOtherPlatform(key string) bool {
 	switch key {
 	case "posix.lchmod", "posix._fcopyfile", "select.kqueue", "select.kqueue.fromfd",
-		"select.kqueue.control": // darwin
+		"select.kqueue.control", "_dbm.open": // darwin
 		return true
 	case "resource.prlimit", "_signal.pidfd_send_signal", "select.epoll", "select.epoll.fromfd",
 		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister",

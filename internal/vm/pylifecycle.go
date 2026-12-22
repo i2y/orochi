@@ -2003,6 +2003,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	// finalizers find the interpreter cleared, as CPython's find it while
 	// the interpreter is cleared, before it is deleted.
 	finalizeLiveObjects(tstate, 0)
+	dbm_fini(tstate)
 
 	// orochi: Go's collector frees the interpreter and its thread state,
 	// which this detaches and removes, once nothing refers to them.
@@ -2454,6 +2455,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	finalize_interp_clear(tstate)
 	// orochi: see above.
 	finalizeLiveObjects(tstate, 0)
+	dbm_fini(tstate)
 	finalize_interp_delete(tstate, tstate.interp)
 }
 
