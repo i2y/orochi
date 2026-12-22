@@ -641,16 +641,13 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 // NULL, although that of a StopIteration that was made without calling its
 // __init__ is): those are the loop's concern, as they are in CPython.
 //
-// orochi: the verifier accepts any object for three operands that the
-// loop takes as a tuple or a dict without checking, as CPython does: the
-// defaults and the keyword defaults of OpMakeFunction and the type
-// parameters of INTRINSIC_SUBSCRIPT_GENERIC. In the compiler's own code
-// they are variables (the arguments of the function of a generic function's
-// type parameters, and the cell .type_params), which other code can change:
+// orochi: the verifier accepts any object for the defaults and the keyword
+// defaults of OpMakeFunction and the type parameters of
+// INTRINSIC_SUBSCRIPT_GENERIC, whose types CPython only asserts: the loop
+// and the intrinsic check them. In the compiler's own code they are
+// variables (the arguments of the function of a generic function's type
+// parameters, and the cell .type_params), which other code can change:
 // calling the code object with other arguments, or writing frame.f_locals.
-// So the code that the compiler makes needs the loop to check those, and
-// marshal accepts what the compiler makes: until the loop checks them,
-// marshal data that passes another object there crashes the interpreter.
 type marshalVerifier struct {
 	instrs      []bytecode.Instr
 	handlers    []bytecode.Handler
