@@ -591,3 +591,35 @@ for interrupt in (None, True, False):
     print(seen)
 `)
 }
+
+// TestSignalWaitWrongEnd checks that a read of a descriptor that is only
+// open for writing, a write of one that is only open for reading, and both of
+// a number that is not open, however high, fail at once in the thread that
+// handles signals, which waits for the descriptor first.
+func TestSignalWaitWrongEnd(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import os, pty
+signal.signal(signal.SIGUSR1, lambda *args: None)
+signal.alarm(20)
+r, w = os.pipe()
+show('read of the write end', os.read, w, 1)
+show('write to the read end', os.write, r, b'x')
+os.write(w, b'x' * 10)
+show('write to the read end', os.write, r, b'x')
+show('read of the write end', os.read, w, 1)
+master, slave = pty.openpty()
+name = os.ttyname(slave)
+for flags in os.O_RDONLY, os.O_WRONLY:
+    fd = os.open(name, flags | os.O_NOCTTY)
+    show('terminal', os.write if flags == os.O_RDONLY else os.read, fd, b'x' if flags == os.O_RDONLY else 1)
+for fd in [*range(20, 64), 200, 1000, 5000]:
+    show('read of %d' % fd, os.read, fd, 1)
+    show('write to %d' % fd, os.write, fd, b'x')
+import socket
+s = socket.socketpair()[0]
+os.close(s.fileno())
+show('recv', s.recv, 1)
+s.detach()
+`)
+}

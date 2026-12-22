@@ -549,31 +549,34 @@ func fd_ready_now(ts *ThreadState, fd int, events int16) bool {
 	return ready || !ok
 }
 
-// fd_blocks reports whether fd is in blocking mode (no O_NONBLOCK), or
-// F_GETFL fails.
+// fd_blocks reports whether fd is open and in blocking mode (no O_NONBLOCK).
+// A call on a number that is not open fails at once, where the wait might not
+// end: darwin's select reports no error for a number above its descriptor
+// table.
 func fd_blocks(fd int) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
-	return err != nil || flags&unix.O_NONBLOCK == 0
+	return err == nil && flags&unix.O_NONBLOCK == 0
 }
 
 // fd_waits reports whether a read (events is unix.POLLIN) or a write
 // (unix.POLLOUT) of fd, which is not ready for it, waits. It fails at once
-// when fd is in non-blocking mode (EAGAIN), when fd is open for the other
-// direction only (EBADF: the write end of a pipe is never readable), and
-// when it is a stream socket that is not connected (ENOTCONN).
+// when fd is in non-blocking mode (EAGAIN), when fd is not open or open for
+// the other direction only (EBADF: the write end of a pipe is never
+// readable), and when it is a stream socket that is not connected
+// (ENOTCONN).
 func fd_waits(fd int, events int16) bool {
 	return fd_blocks(fd) && fd_opens(fd, events) && !sock_send_fails_now(fd)
 }
 
 // fd_opens reports whether fd is open for reading (events is unix.POLLIN) or
-// writing (unix.POLLOUT), or F_GETFL fails.
+// writing (unix.POLLOUT).
 func fd_opens(fd int, events int16) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
 	other := unix.O_WRONLY
 	if events == unix.POLLOUT {
 		other = unix.O_RDONLY
 	}
-	return err != nil || flags&unix.O_ACCMODE != other
+	return err == nil && flags&unix.O_ACCMODE != other
 }
 
 // fd_wait_ready waits until fd is ready for events, at most timeout
