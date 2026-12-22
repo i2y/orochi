@@ -245,6 +245,14 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 			typed = false
 		}
 	}
+	if in != nil && !keepsItems(ins.Op) {
+		reads, _ := bytecode.RegEffects(a.co, ins)
+		for _, r := range reads {
+			if r >= 0 && givesGlobals(in[r].typ.Kind) && valueVar(in[r].typ.Kind) == "" {
+				typed = false // no variable can be tested for the dict of the globals (globalsIn)
+			}
+		}
+	}
 	if ins.Op == bytecode.OpMove && in != nil && in[ins.B].typ.Kind == KindCell {
 		typed = false // no variable of the Go has the cell
 	}
@@ -291,8 +299,13 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 	entry := make([]aval, whole.nregs)
 	for r := range entry {
 		if t := state[r].typ; reads[r] {
-			if t.Kind == KindNever {
+			switch t.Kind {
+			case KindNever:
 				t = TypeObject
+			case KindEnum: // the object is the interpreter's, which other code can have
+				t = iterOf(KindIter, "enumerate", *t.Elem)
+			case KindZip:
+				t = iterOf(KindIter, "zip", *t.Elem)
 			}
 			entry[r] = avalOf(t)
 		}
@@ -360,7 +373,16 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 
 // loopEntry reports whether the Go of a loop can take a value of the type t
 // out of a register at its entry.
-func loopEntry(t Type) bool { return t.Kind == KindNone || t.Kind.isIter() || t.Kind.IsData() }
+func loopEntry(t Type) bool {
+	return t.Kind == KindNone || t.Kind.isIter() || t.Kind.IsData() || t.Kind == KindIter && entryIters[t.Name] != ""
+}
+
+// entryIters are the constants of aotrt for the interpreter's iterators, by
+// the name of the type (iterOf).
+var entryIters = map[string]string{
+	"dict": "IterKeys", "keys": "IterKeys", "values": "IterValues", "items": "IterItems", "set": "IterSet",
+	"enumerate": "IterEnumerate", "zip": "IterZip", "reversed": "IterReversed", "object": "IterAny",
+}
 
 // isIter reports whether k is an iterator whose fields the Go holds.
 func (k Kind) isIter() bool {

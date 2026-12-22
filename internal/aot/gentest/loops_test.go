@@ -391,6 +391,97 @@ for c in text * 4:
         n ^= x
 print(n, c, x)
 `,
+	// Loops over the interpreter's iterators, which it enters at any item: of
+	// dicts, sets and views, enumerate, zip and reversed, also of one that
+	// other code has, or that changes.
+	"steps": `
+d = {"k%d" % i: i for i in range(30)}
+xs = [i * 3 for i in range(25)]
+ys = tuple(range(40))
+n = 0
+for k in d:
+    n += len(k)
+for v in d.values():
+    n = n * 3 % 1000003 + v
+for k, v in d.items():
+    n += v * len(k)
+for i, x in enumerate(xs):
+    n = n * 5 % 1000003 + i * x
+for i, x in enumerate(ys, 100):
+    n += i - x
+for x, y in zip(xs, ys):
+    n = n * 7 % 1000003 + x * y
+for x, y, z in zip(xs, ys, ys):
+    n += x * y - z
+for x in reversed(xs):
+    n = n * 3 % 1000003 + x
+for t in enumerate(xs):
+    n += t[0] + t[1]
+print(n)
+s = {i * 7 for i in range(30)}
+for x in s:
+    n += x
+print(n, k, v, i, x, y, z, t)
+def shared(xs: list[int], ys: list[int]):
+    e = enumerate(xs)
+    out = 0
+    for i, x in e:
+        out += i * x
+        if i % 5 == 4:
+            j, y = next(e, (0, 0))
+            out += 1000 * j + y
+    q = zip(xs, ys)
+    for x, y in q:
+        out = out * 3 % 1000003 + x * y
+        if x == 21:
+            break
+    return out, list(q), list(e)
+print(shared(xs, xs[::-1]))
+def grow(d: dict[str, int], at: int):
+    n = 0
+    try:
+        for k, v in d.items():
+            n += v
+            if v == at:
+                d["new"] = n
+    except RuntimeError as e:
+        return n, str(e)
+    return n
+print(grow(dict(d), 20), grow(dict(d), 99))
+def nested(d: dict[str, int], xs: list[int]):
+    n = 0
+    for k, v in d.items():
+        for i, x in enumerate(xs):
+            n += i * x + v
+        for x in reversed(xs):
+            if x < v:
+                break
+            n -= 1
+    return n
+print(nested(d, xs))
+mixed = {1: "a", "b": 2.5, None: (1, 2)}
+for turn in range(12):
+    for k, v in mixed.items():
+        n += k == "b"
+        w = v
+print(n, w)
+`,
+	// Tests of which both ways lead to the next instruction.
+	"sameway": `
+def f(c: str | None, d):
+    x = 0
+    for i in range(30):
+        if (c or 2.0): x = i
+        if (d or "text"): x += 1
+        while d or 1:
+            break
+    return x
+class T:
+    def __bool__(self):
+        print("bool")
+        return False
+print(f("a", 1), f(None, None), f("", []), f("", T()))
+`,
 	// Loops that end in their first turn, whose variables nothing reads.
 	"unread": `
 def first(n: int) -> int:
@@ -464,6 +555,38 @@ for i in range(40):
     hidden["total"] = hidden["total"] - 1
     total += hidden["i"] + ("total" in hidden)
     total += put(hidden, "turns", total % 5) + turns
+print(total, turns)
+import sys
+module = sys.modules[__name__]
+module.total = total
+def reads(m): return m.total
+def stores(m, n):
+    m.total = n
+for i in range(30):
+    total += i
+    module.total = module.total + 1
+    total += reads(module)% 11
+    stores(module, total + 2)
+    total += getattr(module, "turns") % 3
+    setattr(module, "total", total + 5)
+    turns += 1
+print(total, turns)
+def biggest(d):
+    n = 0
+    for key, x in d.items():
+        if key == "total":
+            n = x
+    return n
+for i in range(20):
+    total += i
+    turns += biggest(space) % 5
+    for key, x in zip(space.keys(), space.values()):
+        if key == "total" and x != total:
+            print("old value", i, x, total)
+        if len(key) > 50:
+            break
+    for j, (key, x) in enumerate(list(hidden.items())):
+        turns += key == "total" and x == total
 print(total, turns)
 k = v = None
 for i in range(20):

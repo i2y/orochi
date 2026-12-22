@@ -45,27 +45,10 @@ func AOTQuickMethod(frame *AOTFrame, pc int, obj Value) (meth Value, ok bool) {
 }
 
 // AOTQuickNext is the step of the iterator it, as AOTNext makes it; state is
-// AOTIterStop for every other object, and for an iterator of the globals of
-// frame, of which compiled code can hold newer values.
-func AOTQuickNext(ts *ThreadState, frame *AOTFrame, it Value) (v Value, state int) {
-	if it.O == nil || aotIteratesGlobals(frame, it) {
+// AOTIterStop for every other object.
+func AOTQuickNext(ts *ThreadState, it Value) (v Value, state int) {
+	if it.O == nil {
 		return NULL, AOTIterStop
 	}
 	return AOTNext(ts, it)
-}
-
-func aotIteratesGlobals(frame *AOTFrame, it Value) bool {
-	switch it.O.ObType {
-	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
-		return cast[dictiterobject](it.O).diDict == frame.fGlobals
-	case &PyEnum_Type:
-		return aotIteratesGlobals(frame, cast[enumobject](it.O).en_sit)
-	case &PyZip_Type:
-		for _, x := range aotZipSafe(it) {
-			if aotIteratesGlobals(frame, x) {
-				return true
-			}
-		}
-	}
-	return false
 }

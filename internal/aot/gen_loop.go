@@ -111,8 +111,12 @@ func (fg *funcGen) analyzeLoop() error {
 		pc := work[len(work)-1]
 		work = work[:len(work)-1]
 		fg.succs[pc] = fn.successors(pc)
+		// The generic form of a test has its goto also where both ways lead to
+		// the next instruction.
+		target, _ := bytecode.ControlFlow(&fg.co.Instrs[pc])
+		same := target == pc+1 && fn.Instrs[pc].info.Class == opGeneric && fn.Instrs[pc].rule == nil
 		for _, s := range fg.succs[pc] {
-			if s != pc+1 || fg.isJump(pc) {
+			if s != pc+1 || fg.isJump(pc) || same {
 				fg.labels[s] = true
 			}
 			dirty, held := fg.loopAfter(pc, s)
@@ -296,35 +300,112 @@ func (l *loopGen) goodNames() []int {
 // leaveGlobals writes the leave before a typed instruction that takes the dict
 // of the globals, which has older values of the names than the Go.
 func (fg *funcGen) leaveGlobals(pc int) {
-	if len(fg.loop.goodNames()) == 0 {
-		return
-	}
-	for _, r := range dictsOf(fg.fn, pc) {
-		fg.stopIf(StopGlobal, fmt.Sprintf("aotrt.IsGlobals(f, %s)", fg.regVar(int(r), fg.slot(pc, int(r)).Type.Kind)), pc)
+	for _, v := range fg.globalsIn(pc) {
+		fg.stopIf(StopGlobal, fmt.Sprintf("aotrt.IsGlobals(f, %s)", v), pc)
 	}
 }
 
-// dictsOf returns the registers whose items the instruction pc of f takes or
-// stores where they have a dict, for one that is typed or quick.
-func dictsOf(f *Function, pc int) []int32 {
-	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
-	call := false
+// globalsIn returns the variables of the Go that have to be tested before the
+// instruction pc of a loop that holds names: they could be the dict of the
+// globals, or give its items.
+func (fg *funcGen) globalsIn(pc int) []string {
+	names := map[string]bool{}
+	for _, r := range fg.loop.goodNames() {
+		names[fg.co.Names[fg.loop.nameOfReg(r).index]] = true
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	var out []string
+	for _, r := range dictsOf(fg.fn, pc, names) {
+		k := fg.slot(pc, int(r)).Type.Kind
+		switch lay := &layouts[k]; {
+		case len(lay.vars) == 1:
+			out = append(out, fg.regVar(int(r), k))
+		case valueVar(k) != "":
+			out = append(out, fg.use(fg.loopVar(int(r), k, valueVar(k)), "aotrt.Value"))
+		}
+	}
+	return out
+}
+
+// valueVar returns the suffix of the first variable of a value of kind k that
+// is a Value.
+func valueVar(k Kind) string {
+	for _, v := range layouts[k].vars {
+		if v.typ == "aotrt.Value" {
+			return v.suffix
+		}
+	}
+	return ""
+}
+
+// givesGlobals reports whether a value of kind k can be the dict of the
+// globals of a module, a view or an iterator of it, or the module. It is true
+// for every kind that is not known to be something else.
+func givesGlobals(k Kind) bool {
+	switch k {
+	case KindNever, KindInt, KindFloat, KindBool, KindNone, KindNull, KindStr, KindIntStr, KindBytes, KindByteArray, KindSlice,
+		KindRange, KindRangeIter, KindList, KindTuple, KindSet, KindListIter, KindTupleIter, KindStrIter, KindBytesIter,
+		KindFunc, KindMathModule, KindMathFunc, KindBuiltin, KindClass, KindInstance, KindMethod, KindBound, KindCell,
+		KindPair, KindEnum, KindZip: // the last two are of lists and tuples
+		return false
+	case KindModule:
+		return false // loopScope.adapt and varsOf know which module it is
+	}
+	return true
+}
+
+// keepsItems reports whether an instruction of operation op, other than in its
+// generic form, neither reads nor stores the items of the dicts that it takes:
+// it moves references, or does what it does with numbers and strs only.
+func keepsItems(op bytecode.Op) bool {
+	switch op {
+	case bytecode.OpMove, bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpMakeCell, bytecode.OpLoadDeref, bytecode.OpStoreDeref,
+		bytecode.OpLoadName, bytecode.OpStoreName, bytecode.OpLoadGlobal, bytecode.OpStoreGlobal,
+		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpNot, bytecode.OpToBool, bytecode.OpNegative, bytecode.OpPositive, bytecode.OpInvert,
+		bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
+		bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone,
+		bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildMap, bytecode.OpListAppend, bytecode.OpMapAdd,
+		bytecode.OpReturn, bytecode.OpRaise:
+		return true
+	case bytecode.OpOr, bytecode.OpInplaceOr:
+		return false // of two dicts
+	}
+	return op >= bytecode.OpAdd && op <= bytecode.OpInplaceMatrixMultiply
+}
+
+// ofAttr returns the index of the name and the register of the object of an
+// instruction for an attribute.
+func ofAttr(in bytecode.Instr) (name, obj int32, ok bool) {
 	switch in.Op {
-	case bytecode.OpGetItem, bytecode.OpStoreItem, bytecode.OpDeleteItem, bytecode.OpIn, bytecode.OpNotIn, bytecode.OpGetIter,
-		bytecode.OpDictUpdate, bytecode.OpSetUpdate, bytecode.OpListExtend, bytecode.OpEq, bytecode.OpNe:
-	case bytecode.OpCall, bytecode.OpCallKw:
-		call = true
-	default:
+	case bytecode.OpLoadAttr, bytecode.OpLoadMethod, bytecode.OpImportFrom:
+		return in.C, in.B, true
+	case bytecode.OpStoreAttr, bytecode.OpDeleteAttr:
+		return in.B, in.A, true
+	}
+	return 0, 0, false
+}
+
+// dictsOf returns the registers that the instruction pc of f, typed or quick,
+// takes the items of a dict from or stores them in, where they have one that
+// can be the dict of the globals. An attribute counts when its name is one of
+// names: the object can be the module. The arguments of a call of compiled
+// functions are not among them (varsOf).
+func dictsOf(f *Function, pc int, names map[string]bool) []int32 {
+	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
+	if keepsItems(in.Op) || len(ti.Call.Callees()) > 0 {
 		return nil
 	}
 	reads, _ := bytecode.RegEffects(f.Code, in)
+	if name, obj, ok := ofAttr(in); ok {
+		if reads = []int32{obj}; !names[f.Code.Names[name]] {
+			return nil
+		}
+	}
 	var out []int32
 	for _, r := range reads {
-		if r < 0 || slices.Contains(out, r) {
-			continue
-		}
-		switch k := ti.In[r].Type.Kind; {
-		case k == KindDict || k == KindObject || k == KindOptional || k == KindSelf && call && len(ti.info.Call.Callees()) == 0:
+		if r >= 0 && !slices.Contains(out, r) && givesGlobals(ti.In[r].Type.Kind) {
 			out = append(out, r)
 		}
 	}
@@ -480,6 +561,10 @@ func (fg *funcGen) loopEntry(w *bytes.Buffer) {
 			fmt.Fprintf(w, "%s = %s\n%s, %s, %s = aotrt.%sIterFields(%s)\n", it, src,
 				fg.partVar(r, k, "sq"), fg.partVar(r, k, "ix"), ok(), seqName(k), it)
 			refuse("!ok")
+		case k == KindIter:
+			it := fg.regVar(r, k)
+			fmt.Fprintf(w, "%s = %s\n", it, src)
+			refuse(fmt.Sprintf("!aotrt.IterIs(%s, aotrt.%s)", it, entryIters[h.typ.Name]))
 		case k.IsAny():
 			x := fg.regVar(r, k)
 			fmt.Fprintf(w, "%s = %s\n", x, src)
@@ -743,10 +828,17 @@ func (g *generator) varsOf(f *Function) map[string]bool {
 				vars[fn.Code.Names[in.B]] = true
 			case in.Op == bytecode.OpLoadGlobal:
 				vars[fn.Code.Names[in.B]] = vars[fn.Code.Names[in.B]]
-			case in.Op == bytecode.OpLoadAttr:
-				vars[fn.Code.Names[in.C]] = vars[fn.Code.Names[in.C]]
+			case ti.info.Class == opGeneric && ti.rule == nil:
+				vars[anyName] = true // it can run any Python code
+			default:
+				if name, obj, ok := ofAttr(in); ok {
+					if k := ti.In[obj].Type.Kind; k == KindModule || givesGlobals(k) {
+						name := fn.Code.Names[name]
+						vars[name] = vars[name] || in.Op == bytecode.OpStoreAttr || in.Op == bytecode.OpDeleteAttr
+					}
+				}
 			}
-			if len(ti.Call.Callees()) == 0 && len(dictsOf(fn, pc)) > 0 {
+			if len(dictsOf(fn, pc, nil)) > 0 {
 				vars[anyName] = true // it could be the dict of the variables
 			}
 			for _, callee := range ti.Call.Callees() {

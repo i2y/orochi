@@ -71,10 +71,8 @@ func QuickMethod(f *Frame, pc int, obj Value) (meth Value, ok bool) {
 }
 
 // QuickNext is Next for any object: IterStop for one whose step can run Python
-// code or raise, and for an iterator of the globals of f.
-func QuickNext(ts *Thread, f *Frame, it Value) (v Value, state int) {
-	return vm.AOTQuickNext(ts, f, it)
-}
+// code or raise.
+func QuickNext(ts *Thread, it Value) (v Value, state int) { return vm.AOTQuickNext(ts, it) }
 
 // IsNull reports whether v is no object.
 func IsNull(v Value) bool { return v.IsNULL() }

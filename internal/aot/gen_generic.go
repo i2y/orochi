@@ -125,15 +125,13 @@ func (fg *funcGen) emitQuick(pc int) {
 		}
 		fg.setFlag(r)
 	}
-	if len(fg.loop.goodNames()) > 0 {
-		for _, r := range dictsOf(fg.fn, pc) {
-			fg.line("if aotrt.IsGlobals(f, %s) {\n%s\n}", box(r), slow)
-		}
+	for _, v := range fg.globalsIn(pc) {
+		fg.line("if aotrt.IsGlobals(f, %s) {\n%s\n}", v, slow)
 	}
 	switch op := in.Op; {
 	case op == bytecode.OpForIter:
 		x, state := fg.scratch("xv"), fg.use("step", "int")
-		fg.line("%s, %s = aotrt.QuickNext(ts, f, %s)\nif %s != aotrt.IterItem {\nif %s != aotrt.IterEnd {\n%s\n}\n%s\n}",
+		fg.line("%s, %s = aotrt.QuickNext(ts, %s)\nif %s != aotrt.IterItem {\nif %s != aotrt.IterEnd {\n%s\n}\n%s\n}",
 			x, state, box(in.B), state, state, slow, fg.goTo(pc, int(in.C)))
 		fg.line("%s = %s", fg.target(int(in.A), info.Next[0].Type.Kind), x)
 		fg.setFlag(int(in.A))

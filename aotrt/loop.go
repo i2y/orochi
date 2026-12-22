@@ -73,7 +73,8 @@ func Raised(f *Frame, pc int) int {
 // as a script.
 func IsModuleFrame(f *Frame) bool { return vm.AOTIsModuleFrame(f) }
 
-// IsGlobals reports whether v is the dict of the globals of f.
+// IsGlobals reports whether v is the dict of the globals of f, a view or an
+// iterator of it, or the module.
 func IsGlobals(f *Frame, v Value) bool { return vm.AOTIsGlobals(f, v) }
 
 // RangeIterIs reports whether the next item and the number of items left of
@@ -221,3 +222,19 @@ func BytesIterIs(v Value, index int64) bool {
 //		aotrt.SetRangeIterFields(it, k, 0)
 //		return 17
 //	}
+
+// The iterators that IterIs tells apart.
+const (
+	IterAny       = vm.AOTIterAny
+	IterKeys      = vm.AOTIterKeys
+	IterValues    = vm.AOTIterValues
+	IterItems     = vm.AOTIterItems
+	IterSet       = vm.AOTIterSet
+	IterEnumerate = vm.AOTIterEnumerate
+	IterZip       = vm.AOTIterZip
+	IterReversed  = vm.AOTIterReversed
+)
+
+// IterIs reports whether v is an iterator of the given kind: IterAny is any
+// object, for which Next is defined too.
+func IterIs(v Value, kind int) bool { return vm.AOTIterIs(v, kind) }
