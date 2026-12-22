@@ -83,6 +83,9 @@ type opInfo struct {
 	// instruction, an unbound local or a copy of one. One whose type there is
 	// KindNever always is.
 	MayNull []int32
+	// Learns are the items that the instruction stores into containers, or
+	// that another value has which goes on as the same object (sites.go).
+	Learns []learned
 	// Stops are the conditions that the code tests, in this order, those
 	// before the instruction first (StopKind.After).
 	Stops []StopKind
@@ -294,7 +297,10 @@ func init() {
 		attrRules,   // infer_attr.go
 		objectRules, // infer_object.go
 		strRules,    // rules_str.go
-		// The operations on numbers, lists and tuples, and calls.
+		// The operations and the methods of lists, tuples, dicts and sets.
+		methodRules,    // methods.go
+		containerRules, // infer_cont.go
+		// The operations on numbers, iteration, and calls.
 		coreRules, // rules_core.go
 	} {
 		for i := range set {

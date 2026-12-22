@@ -197,15 +197,26 @@ func (st *state) strSlice(r int32) (*strSlice, bool) {
 }
 
 // inferSliceOf accepts the slice of ints and None that the next instruction
-// takes of a str.
+// takes of a str, a list or a tuple, or, without a step, that it stores into
+// a list or deletes.
 func inferSliceOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	next := st.a.co.Instrs[pc+1]
-	if next.Op != bytecode.OpGetItem || next.C != in.A || next.B == in.A || st.isLocal(in.A) || st.typ(next.B).Kind != KindStr {
+	of, by, ok := int32(-1), int32(-1), false
+	switch next.Op {
+	case bytecode.OpGetItem:
+		of, by = next.B, next.C
+		k := st.typ(of).Kind
+		ok = k == KindStr || k == KindList || k == KindTuple
+	case bytecode.OpStoreItem, bytecode.OpDeleteItem:
+		of, by = next.A, next.B
+		ok = in.C == 2 && st.typ(of).Kind == KindList
+	}
+	if !ok || by != in.A || of == in.A || st.isLocal(in.A) {
 		return st.refuse(ReasonContainer, "a slice (%s)", in.Op)
 	}
 	for r := in.B; r < in.B+in.C; r++ {
 		if t := st.typ(r); !isIndex(t.Kind) && t.Kind != KindNone {
-			return st.refuseTypes(ReasonOperandTypes, []int32{r}, "a slice of a str with %s", t)
+			return st.refuseTypes(ReasonOperandTypes, []int32{r}, "a slice with %s", t)
 		}
 	}
 	return gives(in, Type{Kind: KindSlice})
@@ -226,8 +237,8 @@ func emitSliceOf(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 }
 
 func inferStrSlice(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	if t := st.typ(in.B); t.Kind != KindStr {
-		return st.refuseTypes(ReasonContainer, []int32{in.B}, "a slice of %s", t)
+	if st.typ(in.B).Kind != KindStr {
+		return opInfo{}, false
 	}
 	for r := in.C; r < in.C+2; r++ {
 		if t := st.typ(r); !isIndex(t.Kind) && t.Kind != KindNone {
@@ -407,7 +418,7 @@ func emitStrIs(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func inferStrIn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	sub, s := st.typ(in.B), st.typ(in.C)
 	if sub.Kind != KindStr || s.Kind != KindStr {
-		return st.refuseTypes(ReasonContainer, []int32{in.C, in.B}, "in or not in of %s and %s", sub, s)
+		return opInfo{}, false
 	}
 	info, _ := gives(in, TypeBool)
 	if c, ok := st.strConstant(in.C); ok {

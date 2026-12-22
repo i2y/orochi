@@ -1098,6 +1098,8 @@ func aotBody_forms_Sdouble(ts *aotrt.Thread, fn *aotrt.Function, l0_xs aotrt.Val
 		t6v    aotrt.Value
 		ok     bool
 		v      aotrt.Value
+		x0i    int64
+		x0v    aotrt.Value
 		xi     int64
 	)
 	if aotrt.Breaker(ts) {
@@ -1158,15 +1160,15 @@ L9:
 	t2ln--
 	l1_i = t3i
 	l1_iok = true
-	v, ok = aotrt.ListItem(l0_xs, l1_i)
+	x0v, ok = aotrt.ListItem(l0_xs, l1_i)
 	if !ok {
 		goto s11
 	}
-	xi, ok = aotrt.AsInt(v)
+	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s11
 	}
-	t3i = xi
+	t3i = x0i
 	t4i = 2
 	xi, ok = aotrt.MulInt(t3i, t4i)
 	if !ok {
@@ -1174,8 +1176,7 @@ L9:
 	}
 	t3i = xi
 	t4v = l0_xs
-	ok = aotrt.ListSetItem(t4v, l1_i, aotrt.Int(t3i))
-	if !ok {
+	if !aotrt.ListSetItem(t4v, l1_i, aotrt.Int(t3i)) {
 		goto s15
 	}
 	if aotrt.Breaker(ts) {
@@ -1332,38 +1333,38 @@ func aotBody_forms_Slargest(ts *aotrt.Thread, fn *aotrt.Function, l0_xs aotrt.Va
 		t4b     bool
 		t4i     int64
 		ok      bool
-		v       aotrt.Value
-		xi      int64
+		x0i     int64
+		x0v     aotrt.Value
 	)
 	if aotrt.Breaker(ts) {
 		goto p0
 	}
 q0:
 	t3i = 0
-	v, ok = aotrt.ListItem(l0_xs, t3i)
+	x0v, ok = aotrt.ListItem(l0_xs, t3i)
 	if !ok {
 		goto s2
 	}
-	xi, ok = aotrt.AsInt(v)
+	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s2
 	}
-	t3i = xi
+	t3i = x0i
 	l1_best = t3i
 	t3v = l0_xs
 	t3sq, t3ix = t3v, 0
 L6:
-	v, ok = aotrt.ListNext(t3sq, t3ix)
+	x0v, ok = aotrt.ListNext(t3sq, t3ix)
 	if !ok {
 		t3ix = -1
 		goto L13
 	}
-	xi, ok = aotrt.AsInt(v)
+	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s6
 	}
 	t3ix++
-	t4i = xi
+	t4i = x0i
 	l2_x = t4i
 	l2_xok = true
 	t4b = l2_x > l1_best

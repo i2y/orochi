@@ -197,7 +197,11 @@ func (c *candidate) setParams(step guessStep, params []Type) {
 // args, one for each parameter of c.
 func (a *analysis) called(c *candidate, args []Type) {
 	if p := a.mod.picker; p != nil && p.running && a.solved {
-		p.learn(c, args)
+		bare := make([]Type, len(args))
+		for i, t := range args {
+			bare[i] = t.bare()
+		}
+		p.learn(c, bare)
 		return
 	}
 	if a.quiet || c.step != guessOpen && c.step != guessWide {

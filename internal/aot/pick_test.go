@@ -198,12 +198,12 @@ func checkTyped(t *testing.T, f *Function) {
 			} else if s.Binding != Set || s.Type.Kind == KindNever {
 				t.Errorf("%s: %d %s reads r%d: %s %s", f.QualName, pc, in.Op, r, s.Binding, s.Type)
 			}
-			if int(r) < nlocal && !s.Type.Equal(f.Locals[r]) {
+			if int(r) < nlocal && !sameLocal(s.Type, f.Locals[r]) {
 				t.Errorf("%s: %d reads local %s as %s, its type is %s", f.QualName, pc, co.LocalsPlusNames[r], s.Type, f.Locals[r])
 			}
 		}
 		for r := 0; r < nlocal; r++ {
-			if s := ti.In[r]; s.Binding != Unset && !s.Type.Equal(f.Locals[r]) {
+			if s := ti.In[r]; s.Binding != Unset && !sameLocal(s.Type, f.Locals[r]) {
 				t.Errorf("%s: %d: local %s is %s, its type is %s", f.QualName, pc, co.LocalsPlusNames[r], s.Type, f.Locals[r])
 			}
 		}
@@ -668,12 +668,140 @@ def call(a: int) -> float:
 	}
 	f = accepted(t, rep, "unpack", "(t: tuple[int, int]) -> int")
 	wantStops(t, f, bytecode.OpUnpackSequence, 19, StopUnpackLength, StopItemType)
-	f = accepted(t, rep, "build", "(a: int, b: int) -> tuple[bool, ...]")
+	f = accepted(t, rep, "build", "(a: int, b: int) -> tuple[bool, bool]")
 	wantStops(t, f, bytecode.OpBuildTuple, 23)
 	f = accepted(t, rep, "make", "(a: int, b: int) -> list[int]")
 	wantStops(t, f, bytecode.OpBuildList, 26)
 	f = accepted(t, rep, "call", "(a: int) -> float")
 	wantLocals(t, f, map[string]Type{"xs": ListOf(TypeInt)})
+}
+
+// TestAcceptedContainers checks what the analysis knows of the items of the
+// containers that the code makes, and the stops of the operations.
+func TestAcceptedContainers(t *testing.T) {
+	rep := mustPick(t, `
+def grown(n: int):
+    xs = []
+    for i in range(n):
+        xs.append(i)
+    return xs
+
+def rows(n: int):
+    rows = []
+    for i in range(n):
+        row = []
+        for j in range(n):
+            row.append(i * 0.5)
+        rows.append(row)
+    return rows[0][0]
+
+def aliased(n: int) -> int:
+    xs = []
+    ys = xs
+    ys.append(n)
+    return xs[0]
+
+def nothing(n: int):
+    xs = []
+    return xs[n]
+
+def two(c: bool, n: int):
+    xs = [n]
+    if c:
+        xs = [1.5]
+    return xs[0]
+
+def rejoined(c: bool, n: int):
+    a = []
+    b = []
+    xs = a
+    if c:
+        xs = b
+    xs.append(n)
+    return a[0], b[0]
+
+def apart(n: int):
+    a, b = [n], [0.5]
+    for x in a:
+        n += x
+    for x in b:
+        n += 1
+    return n
+
+def filled(d: dict[int, list[int]]):
+    d = {}
+    d[1] = []
+    d[1].append(2)
+    return d
+
+def fill(xs: list[int], n: int) -> None:
+    xs[0] = n
+
+def calls(n: int):
+    xs = []
+    fill(xs, n)
+    return xs[0]
+
+def ops(xs: list[int], ys: list[int], d: dict[int, float], s: set[int], t: tuple[int, ...], n: int):
+    if xs and not ys and bool(d) and len(s) > 1:
+        del xs[0]
+    k = xs == ys or n in xs or n in d or n not in s or n in (1, 2)
+    d[n] = 0.5
+    x = d[n]
+    del d[n]
+    zs = (xs + ys) * 2
+    zs += t
+    zs *= 2
+    zs[1:n] = xs[n:]
+    return zs, t[::-1], xs[:2], [*xs, n], {*s, n}, {**d, n: 1.5}, k, x
+
+def methods(xs: list[int], d: dict[int, float], s: set[int], n: int):
+    xs.insert(0, n)
+    xs.extend((n, n))
+    xs.remove(n)
+    xs.reverse()
+    xs.sort()
+    a = xs.pop() + xs.pop(0) + xs.index(n) + xs.count(n)
+    ys = xs.copy()
+    xs.clear()
+    x = d.setdefault(n, 0.5) + d.pop(n) + d.pop(n, 0.5) + d.get(n, 0.5)
+    e = d.copy()
+    e.update(d)
+    d.clear()
+    s.add(n)
+    s.discard(n)
+    s.remove(n)
+    s.update(ys)
+    r = s.copy()
+    s.clear()
+    return a, ys, x, d.get(n), e, r, (n, n).index(n)
+`)
+	accepted(t, rep, "grown", "(n: int) -> list[int]")
+	f := accepted(t, rep, "rows", "(n: int) -> float")
+	wantLocals(t, f, map[string]Type{"rows": ListOf(ListOf(TypeFloat)), "row": ListOf(TypeFloat)})
+	accepted(t, rep, "aliased", "(n: int) -> int")
+	accepted(t, rep, "nothing", "(n: int) -> object")
+	f = accepted(t, rep, "two", "(c: bool, n: int) -> object")
+	wantStops(t, f, bytecode.OpGetItem, 31, StopIndex)
+	accepted(t, rep, "rejoined", "(c: bool, n: int) -> tuple[int, int]")
+	rejected(t, rep, "apart", ReasonMixedLocal, 46)
+	accepted(t, rep, "filled", "(d: dict[int, list[int]]) -> dict[int, list[int]]")
+	accepted(t, rep, "calls", "(n: int) -> int")
+	f = accepted(t, rep, "ops", "(xs: list[int], ys: list[int], d: dict[int, float], s: set[int], t: tuple[int, ...], n: int) -> "+
+		"tuple[list[int], tuple[int, ...], list[int], list[int], set[int], dict[int, float], bool, float]")
+	for op, want := range map[bytecode.Op][]StopKind{
+		bytecode.OpStoreItem: {StopKey}, bytecode.OpStoreSlice: {StopContainer}, bytecode.OpAdd: {StopContainer},
+		bytecode.OpMultiply: {StopContainer}, bytecode.OpInplaceAdd: {StopContainer}, bytecode.OpInplaceMultiply: {StopContainer},
+		bytecode.OpEq: {StopContainer}, bytecode.OpNotIn: {StopKey}, bytecode.OpBuildSet: {StopKey}, bytecode.OpListExtend: {StopContainer},
+	} {
+		for pc, in := range f.Code.Instrs {
+			if in.Op == op && !slices.Equal(f.Instrs[pc].Stops, want) {
+				t.Errorf("ops: %s has the stops %v, want %v", op, f.Instrs[pc].Stops, want)
+			}
+		}
+	}
+	accepted(t, rep, "methods", "(xs: list[int], d: dict[int, float], s: set[int], n: int) -> "+
+		"tuple[int, list[int], float, float | None, dict[int, float], set[int], int]")
 }
 
 // TestCRecursionStops checks the comparisons that have StopCRecursion: those
@@ -931,30 +1059,26 @@ func TestRejected(t *testing.T) {
 		line   int
 	}{
 		// The constructs that are not in v1.
-		{"list", "def f(n: int) -> int:\n    xs = []\n    return n\n", "f", ReasonContainer, 2},
-		{"tuple", "def f(n: int):\n    return (n, 1.5)\n", "f", ReasonContainer, 2},
-		{"list-mixed", "def f(n: int, b: bool) -> int:\n    xs = [n, b]\n    return n\n", "f", ReasonContainer, 2},
-		{"list-of-none", "def f(n: int) -> int:\n    xs = [None, None]\n    return n\n", "f", ReasonContainer, 2},
-		{"list-of-lists", "def f(xs: list[int]) -> int:\n    ys = [xs, xs]\n    return 1\n", "f", ReasonContainer, 2},
-		{"subscript-by-bool", "def f(xs: list[int], b: bool) -> int:\n    return xs[b]\n", "f", ReasonContainer, 2},
+		{"list-of-ranges", "def f(n: int) -> int:\n    xs = [range(n)]\n    return n\n", "f", ReasonOperandTypes, 2},
+		{"list-key", "def f(xs: list[int]) -> int:\n    d = {xs: 1}\n    return 1\n", "f", ReasonOperandTypes, 2},
+		{"dict-in-set", "def f(d: dict[int, int]) -> int:\n    s = {d}\n    return 1\n", "f", ReasonOperandTypes, 2},
+		{"dict-by-list", "def f(d: dict[int, int], xs: list[int]) -> int:\n    return d[xs]\n", "f", ReasonContainer, 2},
+		{"set-in-dict", "def f(d: dict[int, int], s: set[int]) -> bool:\n    return s in d\n", "f", ReasonContainer, 2},
+		{"slice-by-float", "def f(xs: list[int], x: float) -> int:\n    ys = xs[1:x]\n    return 1\n", "f", ReasonContainer, 2},
+		{"slice-of-dict", "def f(d: dict[int, int], n: int) -> int:\n    return d[1:n]\n", "f", ReasonContainer, 2},
+		{"slice-store-int", "def f(xs: list[int], n: int) -> int:\n    xs[n:] = n\n    return 1\n", "f", ReasonContainer, 2},
+		{"item-delete-tuple", "def f(t: tuple[int, ...]) -> int:\n    del t[0]\n    return 1\n", "f", ReasonContainer, 2},
+		{"append-two", "def f(xs: list[int]) -> int:\n    xs.append(1, 2)\n    return 1\n", "f", ReasonBuiltinCall, 2},
+		{"pop-float", "def f(xs: list[int], x: float) -> int:\n    return xs.pop(x)\n", "f", ReasonBuiltinCall, 2},
+		{"set-add-list", "def f(s: set[int], xs: list[int]) -> int:\n    s.add(xs)\n    return 1\n", "f", ReasonBuiltinCall, 2},
+		{"list-method", "def f(xs: list[int]) -> int:\n    return xs.__len__()\n", "f", ReasonAttribute, 2},
+		{"list-order-tuple", "def f(xs: list[int], t: tuple[int, ...]) -> bool:\n    return xs < t\n", "f", ReasonOperandTypes, 2},
+		{"list-add-tuple", "def f(xs: list[int], t: tuple[int, ...]):\n    return xs + t\n", "f", ReasonOperandTypes, 2},
+		{"dict-union", "def f(d: dict[int, int]):\n    return d | d\n", "f", ReasonOperandTypes, 2},
 		{"subscript-by-float", "def f(xs: list[int], x: float) -> int:\n    return xs[x]\n", "f", ReasonContainer, 2},
 		{"tuple-store", "def f(t: tuple[int, ...], i: int) -> int:\n    t[i] = 1\n    return i\n", "f", ReasonContainer, 2},
 		{"unpack-int", "def f(n: int) -> int:\n    a, b = n\n    return a\n", "f", ReasonContainer, 2},
-		{"slice", "def f(xs: list[int], n: int) -> int:\n    ys = xs[1:n]\n    return 1\n", "f", ReasonContainer, 2},
-		{"in-list", "def f(xs: list[int], n: int) -> bool:\n    return n in xs\n", "f", ReasonContainer, 2},
-		{"item-delete", "def f(xs: list[int]) -> int:\n    del xs[0]\n    return 1\n", "f", ReasonContainer, 2},
-		{"append", "def f(xs: list[int]) -> int:\n    xs.append(1)\n    return 1\n", "f", ReasonAttribute, 2},
-		{"list-truth", "def f(xs: list[int]) -> int:\n    if xs:\n        return 1\n    return 0\n", "f", ReasonOperandTypes, 2},
-		{"list-not", "def f(xs: list[int]) -> bool:\n    return not xs\n", "f", ReasonOperandTypes, 2},
-		{"list-eq", "def f(xs: list[int], ys: list[int]) -> bool:\n    return xs == ys\n", "f", ReasonOperandTypes, 2},
-		{"list-add", "def f(xs: list[int], ys: list[int]):\n    return xs + ys\n", "f", ReasonOperandTypes, 2},
-		{"list-bool", "def f(xs: list[int]) -> bool:\n    return bool(xs)\n", "f", ReasonBuiltinCall, 2},
 		{"len-int", "def f(n: int) -> int:\n    return len(n)\n", "f", ReasonBuiltinCall, 2},
-		{"list-elem-mixed-local", "def f(n: int) -> int:\n    xs = [n]\n    if n:\n        xs = [1.5]\n    return n\n", "f", ReasonMixedLocal, 4},
-		{"list-elem-mixed-return", "def f(n: int):\n    if n:\n        return [n]\n    return [1.5]\n", "f", ReasonMixedReturn, 4},
-		{"list-elem-mixed-read", "def f(n: int) -> int:\n    xs = [n]\n    if n:\n        xs = [True]\n    return xs[0]\n", "f", ReasonMixedLocal, 5},
-		{"tuple-const", "def f(n: int) -> int:\n    t = (1, 2)\n    return n\n", "f", ReasonContainer, 2},
-		{"dict", "def f(n: int) -> int:\n    d = {}\n    return n\n", "f", ReasonContainer, 2},
 		{"subscript", "def f(n: int) -> int:\n    return n[0]\n", "f", ReasonContainer, 2},
 		{"in", "def f(n: int, m: int) -> bool:\n    return n in m\n", "f", ReasonContainer, 2},
 		{"bytes", "def f(n: int) -> int:\n    s = b'x'\n    return n\n", "f", ReasonString, 2},
@@ -973,10 +1097,10 @@ func TestRejected(t *testing.T) {
 		{"generator", "def f(n: int) -> int:\n    yield n\n", "f", ReasonGenerator, 1},
 		{"async", "async def f(n: int) -> int:\n    return n\n", "f", ReasonAsync, 1},
 		{"await", "async def f(n: int) -> int:\n    await n\n    return n\n", "f", ReasonAsync, 1},
-		{"list-comprehension", "def f(n: int) -> int:\n    k = 0\n    xs = [i for i in range(n)]\n    return n\n", "f", ReasonComp, 3},
-		{"star-list-comprehension", "def f(xs: list[int]) -> int:\n    k = 0\n    for x in [*[y] for y in xs]:\n        k += x\n    return k\n", "f", ReasonContainer, 3},
-		{"star-set-comprehension", "def f(n: int) -> int:\n    xs = {*(i, n) for i in range(n)}\n    return n\n", "f", ReasonContainer, 2},
-		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonContainer, 2},
+		{"list-comprehension", "def f(n: int) -> int:\n    k = 0\n    xs = [i for i in range(n)]\n    return n\n", "f", ReasonUnboundRead, 3},
+		{"star-list-comprehension", "def f(xs: list[int]) -> int:\n    k = 0\n    for x in [*[y] for y in xs]:\n        k += x\n    return k\n", "f", ReasonUnboundRead, 3},
+		{"star-set-comprehension", "def f(n: int) -> int:\n    xs = {*(i, n) for i in range(n)}\n    return n\n", "f", ReasonUnboundRead, 2},
+		{"star-dict-comprehension", "def f(n: int) -> int:\n    d = {**{i: n} for i in range(n)}\n    return n\n", "f", ReasonUnboundRead, 2},
 		{"generator-expression", "def f(n: int) -> int:\n    s = sum(i for i in range(n))\n    return n\n", "f", ReasonComp, 2},
 		{"class-statement", "def f(n: int) -> int:\n    class K:\n        pass\n    return n\n", "f", ReasonClass, 2},
 		{"class-call", "class K:\n    def __new__(cls): return 1\ndef f(n: int) -> int:\n    k = K()\n    return n\n", "f", ReasonNew, 4},
@@ -1019,7 +1143,7 @@ func TestRejected(t *testing.T) {
 		{"call-builtin-keyword", "def f(n: int) -> int:\n    return min(n, key=n)\n", "f", ReasonCallShape, 2},
 		{"call-star", "def g(x: int) -> int:\n    return x\ndef f(t: tuple[int, ...]) -> int:\n    return g(*t)\n", "f", ReasonCallShape, 4},
 		{"call-number", "def f(n: int) -> int:\n    return n(1)\n", "f", ReasonCallShape, 2},
-		{"callee-rejected", "def g(x: int) -> int:\n    return {x}\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
+		{"callee-rejected", "def g(x: int) -> int:\n    return x[0]\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
 		{"call-list-for-tuple", "def g(t: tuple[int, ...]) -> int:\n    return 1\ndef f(xs: list[int]) -> int:\n    return g(xs)\n", "f", ReasonCallArgs, 4},
 		{"shadowed-builtin", "abs = None\ndef f(n: int) -> int:\n    return abs(n)\n", "f", ReasonShadowed, 3},
 		{"shadowed-by-global", "def f(n: int) -> int:\n    return max(n, n)\ndef g() -> None:\n    global max\n    max = None\n", "f", ReasonShadowed, 2},
@@ -1158,10 +1282,23 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpUnpackSequence:     "def f(t: tuple[float, ...]):\n    x, y = t\n    return x * y\n",
 	bytecode.OpBuildTuple:         "def f(a: int, b: int):\n    return (a, b)\n",
 	bytecode.OpBuildList:          "def f(x: float, y: float):\n    return [x, y]\n",
+	bytecode.OpDeleteItem:         "def f(xs: list[int]):\n    del xs[0]\n",
+	bytecode.OpListAppend:         "def f(xs: list[int], i: int):\n    return [*xs, i]\n",
+	bytecode.OpSetAdd:             "def f(xs: list[int], i: int):\n    return {*xs, i}\n",
+	bytecode.OpStoreSlice:         "def f(xs: list[int], i: int):\n    xs[:i] = xs\n",
+	bytecode.OpBuildMap:           "def f(a: int, b: int):\n    return {a: b}\n",
+	bytecode.OpBuildSet:           "def f(a: int, b: int):\n    return {a, b}\n",
+	bytecode.OpListExtend:         "def f():\n    return [1, 2, 3, 4]\n",
+	bytecode.OpSetUpdate:          "def f():\n    return {1, 2, 3, 4}\n",
+	bytecode.OpDictUpdate:         "def f(d: dict[int, int], a: int):\n    return {**d, a: a}\n",
 	bytecode.OpReturn:             "def f(a: int):\n    return a\n",
 	bytecode.OpLoadDeref:          "class A:\n    def f(self): return 1\nclass C(A):\n    def f(self): return super().f()\n",
 	bytecode.OpLoadSuperAttr:      "class A:\n    def f(self): return 1\nclass C(A):\n    def f(self): return super().f()\n",
 }
+
+// sameLocal reports whether a local whose type is want can have the type t at
+// an instruction: of a container, what is known of the items can change.
+func sameLocal(t, want Type) bool { return t.Equal(want) || t.Kind == want.Kind && t.Elem != nil }
 
 // TestAcceptedOps compiles the construct of each row of AcceptedOps, finds
 // the operation in the disassembly of the function f or C.f, and checks that the
@@ -1208,11 +1345,11 @@ def fib(n: int) -> int:
     return fib(n - 1) + fib(n - 2)
 
 def bad(n: int) -> int:
-    return {n}
+    return n[0]
 `)
 	want := `t.py: 2 functions, 1 accepted
 t.py:2: fib: accepted, frameless (n: int) -> int; reads fib; stops: int64 overflow 3, recursion limit or pending work at a call 2, callee stopped 2
-t.py:7: bad: rejected [container] line 8: a set display (BuildSet)
+t.py:7: bad: rejected [container] line 8: a subscript of int (only of a list, a tuple or a dict)
 `
 	if got := rep.String(); got != want {
 		t.Errorf("report:\n%s\nwant:\n%s", got, want)

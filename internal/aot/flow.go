@@ -16,6 +16,67 @@ import (
 // again, which tests what it relies on. Code that only handlers lead to has
 // states of its own (block.rare).
 
+// reads reports whether the code reads register r after it entered b, before
+// it writes it.
+func (a *analysis) reads(b *block, r int) bool {
+	if a.live == nil {
+		a.findLive()
+	}
+	return a.live[a.graph.at[b.start]][r/64]&(1<<(uint(r)%64)) != 0
+}
+
+// findLive finds the registers, locals too, that are read from each block on
+// (analysis.live). What a handler reads is read in all of its block.
+func (a *analysis) findLive() {
+	blocks, words := a.graph.blocks, (a.nregs+63)/64
+	a.live = make([][]uint64, len(blocks))
+	for i := range a.live {
+		a.live[i] = make([]uint64, words)
+	}
+	cur := make([]uint64, words)
+	for changed := true; changed; {
+		changed = false
+		for i := len(blocks) - 1; i >= 0; i-- {
+			b := &blocks[i]
+			clear(cur)
+			from := func(pc int) {
+				if pc >= 0 && pc < len(a.graph.at) {
+					for w, x := range a.live[a.graph.at[pc]] {
+						cur[w] |= x
+					}
+				}
+			}
+			target, fall := bytecode.ControlFlow(&a.co.Instrs[b.end-1])
+			from(target)
+			if fall {
+				from(b.end)
+			}
+			for pc := b.end - 1; pc >= b.start; pc-- {
+				reads, writes := bytecode.RegEffects(a.co, a.co.Instrs[pc])
+				for _, r := range writes {
+					if r >= 0 && int(r) < a.nregs {
+						cur[r/64] &^= 1 << (uint(r) % 64)
+					}
+				}
+				for _, r := range reads {
+					if r >= 0 && int(r) < a.nregs {
+						cur[r/64] |= 1 << (uint(r) % 64)
+					}
+				}
+			}
+			if b.handler != nil {
+				from(int(b.handler.Target))
+			}
+			for w, x := range cur {
+				if x&^a.live[i][w] != 0 {
+					a.live[i][w] |= x
+					changed = true
+				}
+			}
+		}
+	}
+}
+
 // block is a run of instructions that control enters at its first and leaves
 // after its last.
 type block struct {
@@ -108,7 +169,8 @@ type solver struct {
 	a     *analysis
 	queue []int32
 	// rare is set while the states of the code that only handlers lead to
-	// are found: those of the other blocks no longer change.
+	// are found. Those of the other blocks change then only where that code
+	// stores an item into a container that they know (sites.go).
 	rare bool
 	// cur and next are the memory of the states in step.
 	cur, next []aval
@@ -119,7 +181,7 @@ type solver struct {
 // solve finds the states, from the state entry before the first instruction.
 func (a *analysis) solve(entry []aval) {
 	s := &solver{a: a, cur: make([]aval, a.nregs), next: make([]aval, a.nregs)}
-	s.flow(0, entry)
+	s.flow(0, entry, false)
 	s.run()
 	if len(a.co.Handlers) == 0 {
 		return
@@ -143,30 +205,54 @@ func (s *solver) again(pc int) {
 }
 
 func (s *solver) run() {
-	for len(s.queue) > 0 {
-		b := &s.a.graph.blocks[s.queue[0]]
-		s.queue = s.queue[1:]
-		b.queued = false
-		s.step(b)
+	for {
+		for len(s.queue) > 0 {
+			b := &s.a.graph.blocks[s.queue[0]]
+			s.queue = s.queue[1:]
+			b.queued = false
+			s.step(b)
+		}
+		pcs := s.a.items.settle()
+		if len(pcs) == 0 {
+			return
+		}
+		s.lookAgain(pcs)
+	}
+}
+
+func (s *solver) lookAgain(pcs []int) {
+	for _, pc := range pcs {
+		s.again(pc)
+	}
+}
+
+// unite says that a value of register r in b can be the one that v has there
+// as well: two containers have one site then, unless nothing reads r.
+func (s *solver) unite(b *block, r int, v aval) {
+	if t := b.in[r].typ; t.Elem != nil && v.typ.Elem != nil && s.a.reads(b, r) {
+		s.lookAgain(s.a.items.unite(t, v.typ, nil))
 	}
 }
 
 // flow joins state into the one before the instruction pc, the first of a
-// block.
-func (s *solver) flow(pc int, state []aval) {
+// block. rare says that a handler, or code that only handlers lead to, leaves
+// it.
+func (s *solver) flow(pc int, state []aval, rare bool) {
 	if pc >= len(s.a.graph.at) {
 		return
 	}
 	i := s.a.graph.at[pc]
 	b := &s.a.graph.blocks[i]
 	switch {
-	case s.rare && b.in != nil && !b.rare:
+	case rare && b.in != nil && !b.rare:
 		return
 	case b.in == nil:
-		b.in, b.rare = slices.Clone(state), s.rare
+		b.in, b.rare = slices.Clone(state), rare
 	default:
-		changed := false
+		changed := b.rare && !rare
+		b.rare = rare
 		for r, v := range state {
+			s.unite(b, r, v)
 			if j := b.in[r].join(v); !j.equal(b.in[r]) {
 				b.in[r], changed = j, true
 			}
@@ -185,11 +271,12 @@ func (s *solver) flow(pc int, state []aval) {
 // the blocks that follow.
 func (s *solver) step(b *block) {
 	s.a.walk(b, s.cur, func(pc int, in []aval, f *form) {
+		s.lookAgain(s.a.items.learn(f.Learns))
 		if s.rare && b.handler != nil {
 			s.raise(b, pc, in, f)
 		}
 		if pc == b.end-1 {
-			s.a.after(pc, in, f, s.next, s.flow)
+			s.a.after(pc, in, f, s.next, func(to int, state []aval) { s.flow(to, state, b.rare) })
 		}
 	})
 }
@@ -221,7 +308,7 @@ func (s *solver) raise(b *block, pc int, in []aval, f *form) {
 		if h.Lasti {
 			s.next[h.Reg+1] = avalOf(TypeObject)
 		}
-		s.flow(int(h.Target), s.next)
+		s.flow(int(h.Target), s.next, true)
 	} else if t := &s.a.graph.blocks[s.a.graph.at[h.Target]]; t.rare {
 		// Only the registers that the instruction before wrote are others than
 		// at the start of the block.
@@ -230,6 +317,7 @@ func (s *solver) raise(b *block, pc int, in []aval, f *form) {
 			if r == h.Reg || h.Lasti && r == h.Reg+1 {
 				continue
 			}
+			s.unite(t, int(r), in[r])
 			if j := t.in[r].join(in[r]); !j.equal(t.in[r]) {
 				t.in[r], changed = j, true
 			}

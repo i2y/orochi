@@ -90,18 +90,18 @@ func TestForms(t *testing.T) {
 		{"method", "def f(a, b: int):\n    return a.m(b)\n", "f",
 			[]string{"LoadMethod(object) -> object, self slot generic", "Move(int) -> int", "Call(object, self slot, int) -> object generic"}, "object"},
 		{"known-results", "def f(a, b):\n    x = not a\n    y = a in b\n    return (x, y)\n", "f",
-			[]string{"Not(object) -> bool generic", "In(object, object) -> bool generic", "BuildTuple(bool, bool) -> tuple[bool, ...]"}, "tuple[bool, ...]"},
+			[]string{"Not(object) -> bool generic", "In(object, object) -> bool generic", "BuildTuple(bool, bool) -> tuple[bool, bool]"}, "tuple[bool, bool]"},
 		{"containers", "def f(a: int, b: str):\n    return [a, b], {a: b}, {b}, (a, b)\n", "f",
-			[]string{"BuildList(int, str) -> list[object] generic", "BuildMap(int, str) -> dict[int, str] generic", "BuildSet(str) -> set[str] generic", "BuildTuple(int, str) -> tuple[int, str] generic"},
+			[]string{"BuildList(int, str) -> list[object]", "BuildMap(int, str) -> dict[int, str]", "BuildSet(str) -> set[str]", "BuildTuple(int, str) -> tuple[int, str]"},
 			"tuple[list[object], dict[int, str], set[str], tuple[int, str]]"},
 		{"constants", "def f():\n    return ('a', (1, 2.5), None)\n", "f",
-			[]string{"LoadConst -> tuple[str, tuple[int, float], None] generic"}, "tuple[str, tuple[int, float], None]"},
+			[]string{"LoadConst -> tuple[str, tuple[int, float], None]"}, "tuple[str, tuple[int, float], None]"},
 		{"big-literal", "def f():\n    return 100000000000000000000\n", "f",
 			[]string{"LoadConst -> object generic"}, "object"},
 
 		// Paths that meet.
 		{"two-types", "def f(a: bool):\n    if a:\n        x = 1\n    else:\n        x = 'a'\n    a = (x, x)\n    return a\n", "f",
-			[]string{"Move(int or str) -> object", "BuildTuple(object, object) -> tuple[object, object] generic"}, "tuple[object, object]"},
+			[]string{"Move(int or str) -> object", "BuildTuple(object, object) -> tuple[object, object]"}, "tuple[object, object]"},
 		{"int-or-none", "def f(a: bool):\n    if a:\n        return 1\n    return None\n", "f", nil, "int | None"},
 		{"loop-widens", "def f(xs):\n    n = 0\n    for x in xs:\n        n = n + x\n    return n\n", "f",
 			[]string{"ForIter(object) -> object generic", "Add(int or object, object) -> object generic", "Return(int or object)"}, "object"},
@@ -110,7 +110,7 @@ func TestForms(t *testing.T) {
 		{"del", "def f(a: int):\n    x = a\n    del x\n    x = 1.5\n    return x\n", "f",
 			[]string{"DeleteFast(int) -> unbound generic", "Move(float) -> float", "Return(float)"}, "float"},
 		{"comprehension", "def f(xs: list[int]):\n    return [x + 1 for x in xs]\n", "f",
-			[]string{"Move(unbound) -> unbound", "ForIter(list iterator[int]) -> int", "Move(unbound) -> unbound"}, "list[object]"},
+			[]string{"Move(unbound) -> unbound", "ForIter(list iterator[int]) -> int", "ListAppend(list[int], int)", "Move(unbound) -> unbound"}, "list[int]"},
 
 		// Exceptions: what a handler assigns is not joined into the code after
 		// it, unless only handlers lead there.
@@ -127,11 +127,11 @@ func TestForms(t *testing.T) {
 		{"generator", "def f(n: int):\n    for i in range(n):\n        x = yield i\n    return x\n", "f",
 			[]string{"ForIter(range iterator) -> int", "Yield(int) -> object leave"}, "object"},
 		{"cell", "def f(a: int):\n    b = 1\n    def g():\n        return a + b\n    return g\n", "f",
-			[]string{"StoreDeref(int, object) generic", "BuildTuple(object, object) -> tuple[object, object] generic", "MakeFunction(tuple[object, object]) -> object generic"}, "object"},
+			[]string{"StoreDeref(int, object) generic", "BuildTuple(object, object) -> tuple[object, object]", "MakeFunction(tuple[object, object]) -> object generic"}, "object"},
 		{"free", "def f(a: int):\n    b = 1\n    def g():\n        return a + b\n    return g\n", "f.<locals>.g",
 			[]string{"LoadDeref(object) -> object generic", "Add(object, object) -> object generic"}, "object"},
 		{"lambda", "f = lambda x, *y: (x, y)\n", "<lambda>",
-			[]string{"BuildTuple(object, tuple[object, ...]) -> tuple[object, tuple[object, ...]] generic"}, "tuple[object, tuple[object, ...]]"},
+			[]string{"BuildTuple(object, tuple[object, ...]) -> tuple[object, tuple[object, ...]]"}, "tuple[object, tuple[object, ...]]"},
 		{"class-body", "class K:\n    n = 1\n    m = n\n", "K",
 			[]string{"StoreName(int) generic", "LoadName -> object generic"}, "None"},
 

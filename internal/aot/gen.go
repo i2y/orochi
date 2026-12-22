@@ -779,18 +779,6 @@ func (fg *funcGen) unboxInto(stop StopKind, pc int, k Kind, v, x string) string 
 	return x
 }
 
-// asItem is unbox of the item v of a sequence whose items are of kind elem
-// (StopItemType), into the scratch variable x.
-func (fg *funcGen) asItem(pc int, elem Kind, v, x string) string {
-	return fg.unboxInto(StopItemType, pc, elem, v, fg.use(x, goType(elem)))
-}
-
-// itemScratch is the scratch variable of an item of kind elem: xi, xf or
-// xb.
-func itemScratch(elem Kind) string {
-	return map[Kind]string{KindInt: "xi", KindFloat: "xf", KindBool: "xb"}[elem]
-}
-
 // regVar returns the variable of the value of register r, whose kind is k
 // (a data kind, an object kind), read.
 func (fg *funcGen) regVar(r int, k Kind) string {
@@ -835,13 +823,15 @@ func (fg *funcGen) floatOf(pc, r int) string {
 }
 
 // truth returns the Go expression of the truth of register r (int, float,
-// bool; None is handled by the callers): PyObject_IsTrue's.
+// bool, a container; None is handled by the callers): PyObject_IsTrue's.
 func (fg *funcGen) truth(pc, r int) string {
-	switch fg.kind(pc, r) {
-	case KindInt, KindFloat:
+	switch k := fg.kind(pc, r); {
+	case k == KindInt || k == KindFloat:
 		return fg.data(pc, r) + " != 0"
-	case KindBool:
+	case k == KindBool:
 		return fg.data(pc, r)
+	case isSized(k):
+		return fg.lenOf(pc, r) + " != 0"
 	}
 	panic(fmt.Sprintf("aot: the truth of r%d, %s, at %d", r, fg.kind(pc, r), pc))
 }
@@ -904,6 +894,9 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 	vars := func() []string {
 		switch len(l.vars) {
 		case 0:
+			if t.Kind == KindMethod {
+				return []string{fg.typeMethod(t)}
+			}
 			return nil
 		case 1:
 			return []string{fg.regVar(r, t.Kind)}
@@ -1023,7 +1016,8 @@ func (fg *funcGen) stopIf(kind StopKind, cond string, q int) {
 	}
 	fg.stops[q] = true
 	if fg.g.opts.ForceStops {
-		cond = "(" + cond + ") || aotForced()"
+		// First, since the operation can be done when cond does not hold.
+		cond = "aotForced() || " + cond
 	}
 	fg.line("if %s {\n%s\n}", cond, fg.gotoStop(kind, q, fmt.Sprintf("s%d", q)))
 }

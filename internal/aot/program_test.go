@@ -271,7 +271,7 @@ def call2(n: int) -> int:
     return badmod.bad(n)
 `,
 			"badmod.py": `def bad(n: int) -> int:
-    return len([])
+    return n[0]
 `,
 		},
 	},

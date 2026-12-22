@@ -60,15 +60,13 @@ func (v aval) equal(w aval) bool {
 func (v aval) join(w aval) aval {
 	r := aval{typ: Join(v.typ, w.typ), unbound: v.unbound || w.unbound, alts: v.alts}
 	switch {
-	case w.alts == nil && (w.typ.Kind == KindNever || v.typ.Equal(w.typ)):
+	case w.alts == nil && (w.typ.Kind == KindNever || v.alts == nil && v.typ.Equal(w.typ)):
 	case v.alts == nil && v.typ.Kind == KindNever:
 		r.alts = w.alts
 	default:
 		alts := slices.Clone(v.types())
 		for _, t := range w.types() {
-			if len(alts) < maxAlts && !slices.ContainsFunc(alts, t.Equal) {
-				alts = append(alts, t)
-			}
+			alts = addAlt(alts, t)
 		}
 		slices.SortFunc(alts, compareTypes)
 		r.alts = nil
@@ -77,6 +75,24 @@ func (v aval) join(w aval) aval {
 		}
 	}
 	return r
+}
+
+// addAlt adds t to the different types alts. Two containers of one kind are
+// not different: what their items are is a hint, and one type says it of both.
+func addAlt(alts []Type, t Type) []Type {
+	for i, u := range alts {
+		switch {
+		case u.Equal(t):
+			return alts
+		case u.Kind == t.Kind && t.Elem != nil:
+			alts[i] = Join(u, t)
+			return alts
+		}
+	}
+	if len(alts) < maxAlts {
+		alts = append(alts, t)
+	}
+	return alts
 }
 
 // compareTypes orders types by their kinds, and then by their names.
@@ -137,6 +153,9 @@ type analysis struct {
 	quiet bool
 	// solved says that the types of the registers no longer grow.
 	solved bool
+
+	items itemSites  // what the containers that the code makes hold
+	live  [][]uint64 // the registers that the code reads from each block on
 
 	targets []bool // the instructions where a jump or a handler lands
 }

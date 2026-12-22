@@ -51,7 +51,7 @@ var attributeForms = []formTest{
 	{"attribute-of-none", "def f():\n    v = None\n    v.x = 1\n    return v.x\n", "f",
 		[]string{"StoreAttr(None, int)"}, "never"},
 	{"optional", "class C:\n    x = 1\ndef f(c: C | None):\n    a = c.x\n    return a, c\n", "f",
-		[]string{"LoadAttr(C | None) -> int", "BuildTuple(int, C) -> tuple[int, C] generic"}, "tuple[int, C]"},
+		[]string{"LoadAttr(C | None) -> int", "BuildTuple(int, C) -> tuple[int, C]"}, "tuple[int, C]"},
 }
 
 // TestFieldRounds checks that the types of attributes start again from

@@ -358,6 +358,7 @@ func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwna
 			continue // the interpreter calls that one
 		}
 		all.defaults = all.defaults || b.defaults
+		all.learns = append(all.learns, b.learns...)
 		call.Result = Join(call.Result, ref.cand.ret)
 		if call.ref == nil {
 			call.Name, call.Params, call.ref = ref.key, b.params, ref
@@ -367,7 +368,7 @@ func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwna
 	}
 	switch {
 	case call.ref != nil:
-		return callInfo(in, call, all.stops(StopCallee)), true
+		return all.info(st, in, call, StopCallee), true
 	case all.later:
 		return laterCall(in), true
 	}
@@ -418,7 +419,7 @@ func (st *state) callClass(in bytecode.Instr, c *class, args []Type, kwnames []s
 		return st.refuse(ReasonNew, "a call of the class %s, whose __init__ returns %s", c.key, ret)
 	}
 	call.Params = newParams(b.params, len(args)+1)
-	info := callInfo(in, call, b.stops(StopCallee, StopNew))
+	info := b.info(st, in, call, StopCallee, StopNew)
 	info.Data = newObjectOf(c)
 	return info, true
 }

@@ -53,7 +53,7 @@ var objectForms = []formTest{
 	{"attribute-that-is-called", "class C:\n    def __init__(self, f):\n        self.g = f\ndef f(c: C):\n    return c.g()\n", "f",
 		[]string{"LoadMethod(C) -> object, self slot generic"}, "object"},
 	{"method-of-an-optional", "class C:\n    next: 'C | None'\n    def f(self): return 1\ndef f(c: C):\n    d = c.next\n    n = d.f()\n    return n, d\n", "f",
-		[]string{"LoadMethod(C | None) -> method C.f, C", "Call(method C.f, C) -> int", "BuildTuple(int, C) -> tuple[int, C] generic"}, "tuple[int, C]"},
+		[]string{"LoadMethod(C | None) -> method C.f, C", "Call(method C.f, C) -> int", "BuildTuple(int, C) -> tuple[int, C]"}, "tuple[int, C]"},
 	{"method-of-none", "def f():\n    v = None\n    return v.f()\n", "f",
 		[]string{"LoadMethod(None)"}, "never"},
 	{"method-with-keywords", "class C:\n    def f(self, a, b=2): return b\ndef f(c: C):\n    return c.f(b=1.5, a=1)\n", "f",
@@ -78,7 +78,7 @@ var objectForms = []formTest{
 		[]string{"LoadDeref(object) -> object generic"}, "object"},
 
 	{"isinstance", "class A: pass\ndef f(x, n: int):\n    return isinstance(x, A), isinstance(n, A)\n", "f",
-		[]string{"Call(builtin isinstance, NULL, object, class A) -> bool", "Call(builtin isinstance, NULL, int, class A) -> bool"}, "tuple[bool, ...]"},
+		[]string{"Call(builtin isinstance, NULL, object, class A) -> bool", "Call(builtin isinstance, NULL, int, class A) -> bool"}, "tuple[bool, bool]"},
 	{"isinstance-of-others", "class A: pass\ndef f(x):\n    return isinstance(x, (A, int)), isinstance(x, int)\n", "f",
 		[]string{"Call(builtin isinstance, NULL, object, tuple[object, object]) -> object generic", "Call(builtin isinstance, NULL, object, builtin int) -> object generic"}, "tuple[object, object]"},
 

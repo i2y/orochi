@@ -351,8 +351,13 @@ func AOTListReverse(v Value) {
 }
 
 // AOTListSlice is v[start:stop:step] of the list v. A bound that is not
-// there is the one that PySlice_Unpack puts in its place.
+// there is the one that PySlice_Unpack puts in its place (AOTSliceStart and
+// AOTSliceStop). ok is false for a step of 0.
 func AOTListSlice(ts *ThreadState, v Value, start, stop, step int64) (Value, bool) {
+	if step == 0 {
+		return NULL, false
+	}
+	step = max(step, -math.MaxInt64) // as PySlice_Unpack does
 	return aotDone(ts, list_slice_wrap(ts, asList(v), int(start), int(stop), int(step)))
 }
 
@@ -484,6 +489,10 @@ func aotSortable(ts *ThreadState, items []Value) bool {
 // AOTTupleSlice is v[start:stop:step] of the tuple v, with the bounds of
 // AOTListSlice.
 func AOTTupleSlice(ts *ThreadState, v Value, start, stop, step int64) (Value, bool) {
+	if step == 0 {
+		return NULL, false
+	}
+	step = max(step, -math.MaxInt64)
 	src := asTuple(v).ObItem
 	lo, hi := int(start), int(stop)
 	n := PySlice_AdjustIndices(len(src), &lo, &hi, int(step))

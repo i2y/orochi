@@ -137,8 +137,8 @@ func (p *picker) run() {
 		}
 		a := newAnalysis(c.unit.mi, c)
 		a.run()
-		c.handled = Join(c.handled, a.handled)
-		if t := Join(c.ret, a.ret); !t.Equal(c.ret) {
+		c.handled = Join(c.handled, a.handled.bare())
+		if t := Join(c.ret, a.ret.bare()); !t.Equal(c.ret) {
 			c.ret = t
 			p.changed(c)
 		}
@@ -187,7 +187,7 @@ func (p *picker) stores(a *analysis) {
 			return
 		}
 		v := a.mod.variable(a.co.Names[ins.B])
-		if t := Join(v.typ, dataType(in[ins.A].typ)); !t.Equal(v.typ) {
+		if t := Join(v.typ, dataType(in[ins.A].typ).bare()); !t.Equal(v.typ) {
 			v.typ = t
 			p.changed(v)
 		}

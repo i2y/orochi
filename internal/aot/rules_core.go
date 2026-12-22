@@ -3,14 +3,13 @@ package aot
 import (
 	"math"
 	"reflect"
-	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
-// This file has the rules of the operations on numbers, lists and tuples and
-// of the calls: what each accepts, its types and its stops. gen_core.go has
-// the emitters.
+// This file has the rules of the operations on numbers, of iteration and of
+// the calls: what each accepts, its types and its stops. gen_core.go has the
+// emitters.
 
 // The operations of one group, for the ops of a rule.
 var (
@@ -51,10 +50,6 @@ var coreRules = []rule{
 	{ops(bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone), inferJumpIfNone, emitJumpIfNone},
 	{ops(bytecode.OpGetIter), inferGetIter, emitGetIter},
 	{ops(bytecode.OpForIter), inferForIter, emitForIter},
-	{ops(bytecode.OpGetItem), inferGetItem, emitGetItem},
-	{ops(bytecode.OpStoreItem), inferStoreItem, emitStoreItem},
-	{ops(bytecode.OpUnpackSequence), inferUnpack, emitUnpack},
-	{ops(bytecode.OpBuildTuple, bytecode.OpBuildList), inferBuild, emitBuild},
 	{ops(bytecode.OpCall), inferCallFunc, emitCallFunc},
 	{ops(bytecode.OpCall), inferCallMath, emitCallMath},
 	{ops(bytecode.OpCall), inferCallBuiltin, emitCallBuiltin},
@@ -456,7 +451,8 @@ func inferJumpBackward(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	return opInfo{Stops: []StopKind{StopPendingLocals, StopPendingBreaker}}, true
 }
 
-// inferJumpIf accepts no list or tuple, whose truth is its length's.
+// inferJumpIf accepts no container, whose truth is its length's
+// (inferSizedJump).
 func inferJumpIf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	t, ok := st.scalar(in.A)
 	if t.Kind == KindNone {
@@ -482,11 +478,16 @@ func inferGetIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	switch t.Kind {
 	case KindRange:
 		return opInfo{Writes: []regType{{in.A, Type{Kind: KindRangeIter}}}, Stops: []StopKind{StopLongRange}}, true
-	case KindList:
-		// list_iter, which neither fails nor counts the recursion.
-		return opInfo{Writes: []regType{{in.A, typeOf(KindListIter, t.Elem, nil)}}}, true
-	case KindTuple:
-		return opInfo{Writes: []regType{{in.A, typeOf(KindTupleIter, t.Elem, nil)}}}, true
+	case KindList, KindTuple:
+		// list_iter and tuple_iter, which neither fail nor count the
+		// recursion.
+		kind := KindListIter
+		if t.Kind == KindTuple {
+			kind = KindTupleIter
+		}
+		it := typeOf(kind, t.Elem, nil)
+		it.site = t.site
+		return opInfo{Writes: []regType{{in.A, it}}}, true
 	}
 	return st.refuseTypes(ReasonUnsupportedOp, []int32{in.B}, "iteration over %s (only for ... in range(...), a list or a tuple)", t)
 }
@@ -498,84 +499,13 @@ func inferForIter(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case KindRangeIter:
 		return opInfo{Next: []regType{{in.A, TypeInt}}}, true
 	case KindListIter, KindTupleIter:
-		if !t.Elem.Kind.IsItem() {
-			return st.refuse(ReasonContainer, "iteration over %s (only over int, float or bool items)", t)
+		item, ok := st.item(t, *t.Elem)
+		if !ok {
+			return notYet, true
 		}
-		return opInfo{Next: []regType{{in.A, *t.Elem}}, Stops: []StopKind{StopItemType}}, true
+		return opInfo{Next: []regType{{in.A, item}}, Stops: itemStops(item)}, true
 	}
 	return st.refuse(ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t)
-}
-
-func inferGetItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	seq := st.typ(in.B)
-	if seq.Kind != KindList && seq.Kind != KindTuple {
-		return st.refuseTypes(ReasonContainer, []int32{in.B}, "a subscript of %s (only of a list or a tuple)", seq)
-	}
-	index := st.typ(in.C)
-	if index.Kind != KindInt {
-		return st.refuseTypes(ReasonContainer, []int32{in.C}, "a subscript of %s by %s (only by an int)", seq, index)
-	}
-	if !seq.Elem.Kind.IsItem() {
-		return st.refuse(ReasonContainer, "a subscript of %s (only of int, float or bool items)", seq)
-	}
-	return opInfo{Writes: []regType{{in.A, *seq.Elem}}, Stops: []StopKind{StopIndex, StopItemType}}, true
-}
-
-func inferStoreItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	seq := st.typ(in.A)
-	if seq.Kind != KindList {
-		return st.refuseTypes(ReasonContainer, []int32{in.A}, "an item assignment of %s (only of a list)", seq)
-	}
-	index := st.typ(in.B)
-	if index.Kind != KindInt {
-		return st.refuseTypes(ReasonContainer, []int32{in.B}, "an item assignment of %s by %s (only by an int)", seq, index)
-	}
-	if _, ok := st.data(in.C); !ok {
-		return opInfo{}, false
-	}
-	return opInfo{Stops: []StopKind{StopIndex}}, true
-}
-
-func inferUnpack(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	seq := st.typ(in.B)
-	if seq.Kind != KindList && seq.Kind != KindTuple {
-		return st.refuseTypes(ReasonContainer, []int32{in.B}, "unpacking of %s (only of a list or a tuple)", seq)
-	}
-	if !seq.Elem.Kind.IsItem() {
-		return st.refuse(ReasonContainer, "unpacking of %s (only of int, float or bool items)", seq)
-	}
-	info := opInfo{Stops: []StopKind{StopUnpackLength}}
-	for i := int32(0); i < in.C; i++ {
-		info.Writes = append(info.Writes, regType{in.A + i, *seq.Elem})
-	}
-	if in.C > 0 {
-		info.Stops = append(info.Stops, StopItemType)
-	}
-	return info, true
-}
-
-func inferBuild(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	what, kind := "a tuple", KindTuple
-	if in.Op == bytecode.OpBuildList {
-		what, kind = "a list display", KindList
-	}
-	if in.C <= 0 {
-		return st.refuse(ReasonContainer, "an empty %s (%s)", strings.TrimPrefix(what, "a "), in.Op)
-	}
-	var elem Type
-	for i := int32(0); i < in.C; i++ {
-		t, ok := st.data(in.B + i)
-		switch {
-		case !ok:
-			return opInfo{}, false
-		case !t.Kind.IsItem():
-			return st.refuse(ReasonContainer, "%s of %s (only of int, float or bool items)", what, t)
-		case i > 0 && !t.Equal(elem):
-			return st.refuse(ReasonContainer, "%s of %s and %s (only of items of one type)", what, elem, t)
-		}
-		elem = t
-	}
-	return opInfo{Writes: []regType{{in.A, typeOf(kind, &elem, nil)}}}, true
 }
 
 func inferReturn(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -713,13 +643,13 @@ func builtinType(name string, args []Type) (Type, []StopKind, bool) {
 			return TypeFloat, nil, true
 		}
 	case "bool":
-		if len(args) == 1 && args[0].Kind.IsScalar() {
+		if len(args) == 1 && (args[0].Kind.IsScalar() || isSized(args[0].Kind)) {
 			return TypeBool, nil, true
 		}
 	case "len":
 		// CALL_LEN's hit, which counts no recursion, or the first run of
 		// the Call, whose generic call of builtin_len counts it once.
-		if len(args) == 1 && (args[0].Kind == KindList || args[0].Kind == KindTuple) {
+		if len(args) == 1 && isSized(args[0].Kind) {
 			return TypeInt, []StopKind{StopCallCache, StopCRecursion}, true
 		}
 	case "range":

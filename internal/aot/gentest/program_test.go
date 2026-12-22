@@ -290,7 +290,7 @@ func TestProgramDifferential(t *testing.T) {
 		for _, name := range m.Names {
 			fmt.Fprintf(&driver, "mod = sys.modules[%q]\nprint('module', %q)\n", name, name)
 			for _, fn := range m.Report.Accepted() {
-				fmt.Fprintf(&driver, "run(%q, %q)\n", fn.Name, diffKinds(fn))
+				fmt.Fprintf(&driver, "run(%q, %s)\n", fn.Name, diffKinds(fn))
 			}
 		}
 	}

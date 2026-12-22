@@ -274,6 +274,10 @@ type Type struct {
 	Elem  *Type
 	Key   *Type
 	Items []Type
+
+	// site is where the code made the container (sites.go), or nil. It says
+	// nothing of the type: Equal does not look at it.
+	site *site
 }
 
 // The data types.
@@ -305,12 +309,18 @@ func TupleOf(elem Type) Type     { return typeOf(KindTuple, &elem, nil) }
 func SetOf(elem Type) Type       { return typeOf(KindSet, &elem, nil) }
 func DictOf(key, elem Type) Type { return typeOf(KindDict, &elem, &key) }
 
+// maxTupleItems is the most items of a tuple whose types are kept one by one.
+const maxTupleItems = 16
+
 // TupleOfItems returns the type of a tuple of as many items as there are
-// types, one for each.
+// types, one for each. Of a long tuple it says only what all items are.
 func TupleOfItems(items ...Type) Type {
 	var elem Type
 	for _, t := range items {
 		elem = Join(elem, t)
+	}
+	if len(items) > maxTupleItems {
+		return TupleOf(elem)
 	}
 	return Type{Kind: KindTuple, Elem: &elem, Items: append(make([]Type, 0, len(items)), items...)}.cut(maxTypeDepth)
 }
@@ -378,8 +388,10 @@ func Join(t, u Type) Type {
 	switch {
 	case t.Kind == KindNever:
 		return u
-	case u.Kind == KindNever, t.Equal(u):
+	case u.Kind == KindNever:
 		return t
+	case t.Equal(u):
+		return t.sameSite(u)
 	case t.Kind == KindNull || t.Kind == KindSelf || u.Kind == KindNull || u.Kind == KindSelf:
 		return Type{Kind: KindSelf}
 	case t.Kind == KindNone && u.Kind.IsData():
@@ -404,12 +416,20 @@ func Join(t, u Type) Type {
 		}
 		elem := Join(*t.Elem, *u.Elem)
 		if t.Key == nil || u.Key == nil {
-			return typeOf(t.Kind, &elem, nil)
+			return typeOf(t.Kind, &elem, nil).sameSite(t).sameSite(u)
 		}
 		key := Join(*t.Key, *u.Key)
-		return typeOf(t.Kind, &elem, &key)
+		return typeOf(t.Kind, &elem, &key).sameSite(t).sameSite(u)
 	}
 	return TypeObject
+}
+
+// sameSite returns t with the site of u where t has none.
+func (t Type) sameSite(u Type) Type {
+	if t.site == nil {
+		t.site = u.site
+	}
+	return t
 }
 
 func (t Type) String() string {
@@ -830,6 +850,18 @@ const (
 	// set. The interpreter does the pending work and goes on with the loop, in
 	// the loop's own compiled form (Function.Loops) where it has one.
 	StopLoopPending
+	// StopKey (an operation of a dict or a set): the dict or the set does not
+	// have the key (KeyError), or it cannot be looked up without running
+	// Python code or raising, for what the key is or what the keys of the
+	// table are. The stop is before the instruction, of which nothing is done.
+	StopKey
+	// StopContainer (an operation of a list, tuple, dict, set or an iterator):
+	// the interpreter raises (an item that is not there, a dict that changed
+	// size during iteration), compares items of types that can have an __eq__
+	// or an __lt__ of their own, has no memory, or does more than the compiled
+	// code knows. The stop is before the instruction, of which nothing is
+	// done.
+	StopContainer
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -877,6 +909,8 @@ var stopNames = [...]string{
 	StopCallRoom:         "recursion limit or pending work at a call",
 	StopCallLeft:         "callee stopped",
 	StopLoopPending:      "pending work at a back edge",
+	StopKey:              "key missing or not a plain one",
+	StopContainer:        "container operation of the interpreter",
 }
 
 func (k StopKind) String() string {
@@ -939,6 +973,9 @@ const (
 	// CallMethod: a method of an instance of a class of the program, Call.Func,
 	// or one of its overrides, Call.Others: which one, the object says.
 	CallMethod
+	// CallTypeMethod: a method of a builtin type (Call.Name: the type and the
+	// method, as in list.append), of a value of exactly that type.
+	CallTypeMethod
 )
 
 func (k CallKind) String() string {
@@ -953,6 +990,8 @@ func (k CallKind) String() string {
 		return "class"
 	case CallMethod:
 		return "method"
+	case CallTypeMethod:
+		return "method of a type"
 	}
 	return fmt.Sprintf("CallKind(%d)", k)
 }

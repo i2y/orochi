@@ -122,7 +122,7 @@ func (st *state) callFunc(in bytecode.Instr, name string, ref *funcRef, args []T
 		return opInfo{}, false
 	}
 	call := &Call{Kind: CallFunc, Name: name, Args: args, Keywords: len(kwnames), Params: b.params, Result: ref.cand.ret, ref: ref}
-	return callInfo(in, call, b.stops(StopCallee)), true
+	return b.info(st, in, call, StopCallee), true
 }
 
 // laterCall is what is known of the call in before the types of the
@@ -141,6 +141,20 @@ type argBinding struct {
 	// that the state has, or when later is set: the types of the parameters
 	// are not known yet.
 	ok, later bool
+	// learns is what the callee can store into the arguments.
+	learns []learned
+}
+
+// info is the opInfo of the call: the caller goes on with a container that the
+// callee returns, and with arguments that the callee may have changed.
+func (b *argBinding) info(st *state, in bytecode.Instr, call *Call, before ...StopKind) opInfo {
+	info := callInfo(in, call, b.stops(before...))
+	info.Learns = append(info.Learns, b.learns...)
+	if len(info.Writes) > 0 {
+		t, learns := st.remade(info.Writes[0].Type)
+		info.Writes[0].Type, info.Learns = t, append(info.Learns, learns...)
+	}
+	return info
 }
 
 // stops returns the stops of a call: those before, which are its own, that of
@@ -200,6 +214,12 @@ func (st *state) bind(name string, ref *funcRef, args []Type, kwnames []string) 
 	}
 	if !simple {
 		b.params = sources
+	}
+	// The callee stores into its arguments what its parameters say.
+	for i, t := range types {
+		if p := c.params[i]; sources[i].Kind == SourceArg && t.Kind == p.Kind && p.Elem != nil {
+			b.learns = append(b.learns, learnedFrom(t, p))
+		}
 	}
 	b.ok = true
 	return b
