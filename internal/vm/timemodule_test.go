@@ -124,10 +124,9 @@ func checkTimeProgram(t *testing.T, tz, src string) {
 }
 
 // timeDarwinOnly skips the tests whose results are those of the C library
-// where it is not Apple's: orochi's local time and strftime are Apple's on
-// every platform (timemodule_tz.go, timemodule_strftime.go), and glibc's and
-// the UCRT's differ from them, as does linux's time module, which has
-// pthread_getcpuclockid.
+// where it is not Apple's: orochi's local time is Apple's on every platform
+// (timemodule_tz.go), and linux's and the UCRT's differ from it, as does
+// linux's time module, which has pthread_getcpuclockid.
 func timeDarwinOnly(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "darwin" {
@@ -288,9 +287,16 @@ for x in [0, 1e9, 1710052200, 1730611800]:
 // around them, on tuples with tm_isdst unknown, off and on, in each zone of
 // a few.
 func TestTimeStrftime(t *testing.T) {
-	timeDarwinOnly(t)
+	if runtime.GOOS == "windows" {
+		timeDarwinOnly(t)
+	}
 	for _, tz := range []string{"UTC", "America/New_York", "Australia/Lord_Howe",
 		"Indian/Maldives", "Europe/Moscow", "", "XYZ5ABC,J60/2,J300/26"} {
+		if runtime.GOOS == "linux" && (tz == "" || tz == "Europe/Moscow") {
+			// orochi: the names of the local time are Apple's: linux calls the
+			// zone of an empty TZ Universal, and Moscow has no MSD in 2024.
+			continue
+		}
 		checkTimeProgram(t, tz, timePrelude+`
 formats = ['%' + c for c in 'aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ'] + [
     '%%', '%+', '%Ec', '%EC', '%Ex', '%EX', '%Ey', '%EY', '%Od', '%Oe', '%OH',
@@ -313,14 +319,53 @@ tuples = [(2024, 3, 9, 14, 5, 7, 5, 69, 0), (2024, 3, 9, 14, 5, 7, 5, 69, 1),
           (-2147481748, 1, 1, 0, 0, 0, 0, 1, 0), (2147483647, 1, 1, 0, 0, 0, 0, 1, 0),
           (2024, 0, 0, 0, 0, 0, 0, 0, 0), (2024, 1, 1, 12, 0, 0, 6, 1, 0),
           (2024, 1, 1, 0, 0, 0, 13, 1, 0)]
+numbers = [0, 1710052200, 1730611800, 1e10, -1e10]
+import sys
+if sys.platform == 'linux':
+    # orochi: the local time is Apple's: it has no local mean time before a
+    # zone's first change, and other limits of mktime(), which %s calls.
+    tuples = [tup for tup in tuples if abs(tup[0]) < 2147480000]
+    numbers.pop()
 for tup in tuples:
     print(tup)
     for f in formats:
         show(time.strftime, f, tup)
-for x in [0, 1710052200, 1730611800, 1e10, -1e10]:
+for x in numbers:
     s = time.localtime(x)
     for f in formats:
         show(time.strftime, f, s)
+`)
+	}
+}
+
+// TestTimeStrftimeFlags checks the flags, widths and modifiers that the C
+// library takes before a conversion, each with each character, and mktime()
+// before 1900 and with a tm_isdst that the zone does not have.
+func TestTimeStrftimeFlags(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		timeDarwinOnly(t)
+	}
+	for _, tz := range []string{"UTC", "Europe/London", "abc-3:30"} {
+		checkTimeProgram(t, tz, timePrelude+`
+import sys
+flags = ['', '-', '_', '0', '^', '#', '_^', '^#', '-#', '0-', 'E', 'O', '_E', '^E', '^O', '-O', '0E', '5', '05',
+         '_5', '-5', '^5', '#5', '012', '-12', '12E', '012E', '_12O', '00', '0_5', '5_', '5-', '5^', '+5', ':',
+         '::', '15:', 'E5', 'O5', 'EE', 'OO', '99999999999999999999']
+for tup in ((2026, 2, 3, 4, 5, 6, 1, 34, 0), (5, 12, 31, 13, 59, 60, 3, 365, -1), (-5, 3, 1, 0, 1, 1, 0, 60, 0),
+            (-1234, 1, 1, 0, 0, 0, 4, 1, 0), (2027, 1, 1, 12, 0, 0, 4, 1, 0)):
+    for flag in flags:
+        print(flag, [time.strftime('%' + flag + chr(c), tup) for c in range(32, 127)])
+        print(time.strftime('a%' + flag, tup))
+for year in -5, 1, 1850, 1899, 1900, 1969, 1970, 2026, 9000:
+    show(time.mktime, (year, 7, 1, 12, 0, 0, 0, 1, 0))
+if time.tzname[0] != 'GMT':
+    show(time.mktime, (2026, 7, 1, 12, 0, 0, 0, 1, 1))
+for zone in 'abc', '\xe9', '\u65e5\u672c', '':
+    for offset in 3600, -3599, -59, 45296, 2**31, -2**63:
+        s = time.struct_time((2026, 1, 2, 3, 4, 5, 4, 2, 0, zone, offset))
+        show(time.strftime, '%Z %^Z %#Z %9Z %-9Z %09Z', s)
+        if sys.platform == 'linux' or offset == 3600:
+            show(time.strftime, '%z %8z %_z %-z', s)
 `)
 	}
 }

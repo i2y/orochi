@@ -24,10 +24,6 @@ const TZDIR = "/usr/share/zoneinfo"
 // (<stdio.h>).
 const FILENAME_MAX = 4096
 
-// TM_GMTOFF says whether strftime's %z takes the offset from tm_gmtoff, as
-// the C library's does.
-const TM_GMTOFF = true
-
 // sizeof_time_char is sizeof(wchar_t).
 const sizeof_time_char = 4
 

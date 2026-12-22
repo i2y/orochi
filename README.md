@@ -637,9 +637,12 @@ available.
   and `cos`, 0.1% of `exp` and `pow`, 42% of `tan` and `erf` and 34% of
   `erfc` (by up to 5 units in the last place). `cmath`, `math.gamma` and
   `math.lgamma` compute their results from these functions, as CPython does.
-  Local time and `time.strftime` give the results of macOS's C library on
-  every platform. On Linux, CPython's come from glibc, which differs from
-  macOS's also in the signs of some NaNs and in some `strftime` formats.
+  Local time follows macOS's C library on every platform. On Linux, CPython's
+  differs from it in the time zone's name before the zone's first change
+  (`LMT`), in the name for an empty or invalid `TZ`, and in `time.mktime` of a
+  time whose `tm_isdst` the zone does not have then. `time.strftime` formats
+  as the C library of the platform does. The signs of some NaNs are macOS's
+  on Linux too.
   The other functions of the C library behave on Linux as in CPython built
   on Ubuntu 24.04: name resolution, terminal attributes and shared memory as
   in glibc 2.39, with the constants of the headers of Linux 6.8.
