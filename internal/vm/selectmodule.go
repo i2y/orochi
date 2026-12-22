@@ -252,6 +252,32 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 	var rfd2obj [FD_SETSIZE + 1]pylist
 	var wfd2obj [FD_SETSIZE + 1]pylist
 	var efd2obj [FD_SETSIZE + 1]pylist
+	rfd2obj[0].sentinel = -1
+	wfd2obj[0].sentinel = -1
+	efd2obj[0].sentinel = -1
+	if ts.interp.sandbox != nil {
+		return select_sandboxed(ts, rlist, wlist, xlist, timeout_obj, &rfd2obj, &wfd2obj, &efd2obj)
+	}
+	return select_lists(ts, rlist, wlist, xlist, timeout_obj, &rfd2obj, &wfd2obj, &efd2obj)
+}
+
+// select_sandboxed is select_lists in a sandbox. orochi: the holds of seq2set
+// end in a deferred call, as the thread can end in the wait or in a fileno
+// method (runtime_end.go). When select_lists returns, the lists are empty.
+func select_sandboxed(ts *ThreadState, rlist, wlist, xlist, timeout_obj Value,
+	rfd2obj, wfd2obj, efd2obj *[FD_SETSIZE + 1]pylist) Value {
+	defer func() {
+		select_fds_done(ts, rfd2obj)
+		select_fds_done(ts, wfd2obj)
+		select_fds_done(ts, efd2obj)
+	}()
+	return select_lists(ts, rlist, wlist, xlist, timeout_obj, rfd2obj, wfd2obj, efd2obj)
+}
+
+// select_lists is the rest of select_select_impl. (Its lists are not
+// variables that a deferred function uses: Go clears those twice, 73 KB.)
+func select_lists(ts *ThreadState, rlist, wlist, xlist, timeout_obj Value,
+	rfd2obj, wfd2obj, efd2obj *[FD_SETSIZE + 1]pylist) Value {
 	ret := NULL
 	var ifdset, ofdset, efdset fd_set
 	var tv timeval
@@ -285,26 +311,13 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 	/* Convert iterables to fd_sets, and get maximum fd number
 	 * propagates the Python exception set in seq2set()
 	 */
-	rfd2obj[0].sentinel = -1
-	wfd2obj[0].sentinel = -1
-	efd2obj[0].sentinel = -1
-	if ts.interp.sandbox != nil {
-		// orochi: deferred, as the thread can end in the wait or in a
-		// fileno method (runtime_end.go). After the calls below, the lists
-		// are empty.
-		defer func() {
-			select_fds_done(ts, &rfd2obj)
-			select_fds_done(ts, &wfd2obj)
-			select_fds_done(ts, &efd2obj)
-		}()
-	}
-	if imax = seq2set(ts, rlist, &ifdset, &rfd2obj); imax < 0 {
+	if imax = seq2set(ts, rlist, &ifdset, rfd2obj); imax < 0 {
 		goto finally
 	}
-	if omax = seq2set(ts, wlist, &ofdset, &wfd2obj); omax < 0 {
+	if omax = seq2set(ts, wlist, &ofdset, wfd2obj); omax < 0 {
 		goto finally
 	}
-	if emax = seq2set(ts, xlist, &efdset, &efd2obj); emax < 0 {
+	if emax = seq2set(ts, xlist, &efdset, efd2obj); emax < 0 {
 		goto finally
 	}
 
@@ -374,9 +387,9 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 		   convenient to test for this after all three calls... but
 		   is that acceptable?
 		*/
-		rlist = set2list(ts, &ifdset, &rfd2obj)
-		wlist = set2list(ts, &ofdset, &wfd2obj)
-		xlist = set2list(ts, &efdset, &efd2obj)
+		rlist = set2list(ts, &ifdset, rfd2obj)
+		wlist = set2list(ts, &ofdset, wfd2obj)
+		xlist = set2list(ts, &efdset, efd2obj)
 		if PyErr_Occurred(ts) != nil {
 			ret = NULL
 		} else {
@@ -385,12 +398,12 @@ func select_select_impl(ts *ThreadState, module Value, rlist Value, wlist Value,
 	}
 
 finally:
-	select_fds_done(ts, &rfd2obj)
-	select_fds_done(ts, &wfd2obj)
-	select_fds_done(ts, &efd2obj)
-	reap_obj(&rfd2obj)
-	reap_obj(&wfd2obj)
-	reap_obj(&efd2obj)
+	select_fds_done(ts, rfd2obj)
+	select_fds_done(ts, wfd2obj)
+	select_fds_done(ts, efd2obj)
+	reap_obj(rfd2obj)
+	reap_obj(wfd2obj)
+	reap_obj(efd2obj)
 	return ret
 }
 
