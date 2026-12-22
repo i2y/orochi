@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,11 +43,16 @@ func TestGetpathHelpers(t *testing.T) {
 		{[]Value{getpathStr("a" + sep), getpathStr("b")}, "a" + sep + "b"},
 		{[]Value{getpathStr(sep), getpathStr("b")}, sep + "b"},
 		// _Py_add_relfile adds the separator even when the relative
-		// part is empty, but not after a one-byte dirname.
-		{[]Value{getpathStr("aa"), getpathStr("")}, "aa" + sep},
+		// part is empty, but not after a one-byte dirname, and
+		// _Py_normpath removes a trailing one.
+		{[]Value{getpathStr("aa"), getpathStr("")}, "aa"},
 		{[]Value{getpathStr("a"), getpathStr("")}, "a"},
-		// joinpath concatenates; it does not normalize the result.
-		{[]Value{getpathStr("a" + sep + ".." + sep + "x"), getpathStr("y")}, "a" + sep + ".." + sep + "x" + sep + "y"},
+		// The result is normalized (_Py_normpath).
+		{[]Value{getpathStr("a" + sep + ".." + sep + "x"), getpathStr("y")}, "x" + sep + "y"},
+		{[]Value{getpathStr("aa"), getpathStr("." + sep + "b" + sep + sep + "c" + sep)}, "aa" + sep + "b" + sep + "c"},
+		{[]Value{getpathStr(sep + "aa" + sep + "b"), getpathStr("..")}, sep + "aa"},
+		{[]Value{getpathStr(sep + "aa"), getpathStr(".")}, sep + "aa"},
+		{[]Value{Py_None}, ""},
 		// The last absolute part discards the ones before it.
 		{[]Value{getpathStr("a"), getpathStr(sep + "b"), getpathStr("c"), getpathStr(sep + "d"), getpathStr("e")}, sep + "d" + sep + "e"},
 		{[]Value{Py_None, getpathStr("aa"), Py_None, getpathStr("b")}, "aa" + sep + "b"},
@@ -308,5 +314,69 @@ func TestGetpathWarnings(t *testing.T) {
 	got = runPymainOrochi(args[1:], "", env) // without -I
 	if !strings.HasPrefix(got.stderr, execWarning) || strings.HasPrefix(got.stderr, prefixWarning) {
 		t.Errorf("incomplete prefix stderr starts with %q, want only the exec_prefix warning", got.stderr)
+	}
+}
+
+// TestGetpathPth compares the sys.path that a ._pth file next to the
+// executable gives with CPython's.
+func TestGetpathPth(t *testing.T) {
+	if MS_WINDOWS {
+		t.Skip("the executable of CPython needs its DLL beside it")
+	}
+	const src = `import sys; print(sys.path, sys.prefix, sys.flags.no_site, sys.flags.isolated, sys.flags.ignore_environment)`
+	setup := func(exe []byte, stdlib string) (dir, executable string) {
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		executable = filepath.Join(dir, "bin", "python")
+		if err := os.MkdirAll(filepath.Dir(executable), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(executable, exe, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		lines := "# a comment\n\n" + stdlib + "\n.\n..\n./a//b/\nc/../d\n../../../e\n/x/../y\nf # g\n"
+		if err := os.WriteFile(executable+"._pth", []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir, executable
+	}
+	clean := func(out, dir, stdlib string) string {
+		out = strings.ReplaceAll(out, stdlib, "STDLIB")
+		// e is above dir, whose parents differ.
+		for i, d := 0, dir; i < 3; i, d = i+1, filepath.Dir(d) {
+			out = strings.ReplaceAll(out, "'"+d+"/e'", "'PARENT/e'")
+		}
+		return strings.ReplaceAll(out, dir, "DIR")
+	}
+
+	python := cpython(t)
+	exe, err := os.ReadFile(python)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdlib := strings.TrimSpace(runCPython(t, "import os; print(os.path.dirname(os.__file__))"))
+	dir, executable := setup(exe, stdlib)
+	cmd := exec.Command(executable, "-c", src)
+	cmd.Env = cpytest.Env()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Skipf("a copy of CPython's executable does not run here: %v", err)
+	}
+	want := clean(string(out), dir, stdlib)
+
+	dir, executable = setup([]byte("not a real interpreter\n"), testStdlibDir)
+	var config PyConfig
+	PyConfig_InitPythonConfig(&config)
+	config.ProgramName = &executable
+	config.Executable = &executable
+	config.Environ = []string{}
+	stdout, stderr, status := runConfigProgram(t, &config, src)
+	if status != 0 || stderr != "" {
+		t.Fatalf("exit status %d, stderr:\n%s", status, stderr)
+	}
+	if got := clean(stdout, dir, testStdlibDir); got != want {
+		t.Errorf("got  %swant %s", got, want)
 	}
 }

@@ -235,7 +235,7 @@ func getpath_joinpath(ts *ThreadState, self Value, args *TupleObject) Value {
 			final = getpath_joinpath_go(final, parts[i])
 		}
 	}
-	return PyUnicode_FromString(final)
+	return PyUnicode_FromString(_Py_normpath(final))
 }
 
 // getpathOSError returns the exception for a failed file operation.
