@@ -808,7 +808,13 @@ func descriptor_get_wrapped_attribute(ts *ThreadState, wrapped, obj Value, name 
 	if !res.IsNULL() {
 		return res
 	}
+	// orochi: C does not count this, and overflows its stack for a classmethod or
+	// staticmethod that __init__ made its own callable.
+	if _Py_EnterRecursiveCallTstate(ts, " while getting a wrapped attribute") != 0 {
+		return NULL
+	}
 	res = PyObject_GetAttr(ts, wrapped, internedValue(ts, name))
+	_Py_LeaveRecursiveCallTstate(ts)
 	if res.IsNULL() {
 		return NULL
 	}
