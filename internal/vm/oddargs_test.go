@@ -43,3 +43,26 @@ t(type, 1, 2, 3, 4, a=1)
 t(type, name='X', bases=(), dict={})
 `)
 }
+
+// TestOddArgsSequenceSuite checks the item access of types that have the
+// sequence suite because they are heap types: the index is converted, and
+// its errors raised, before the item access is refused.
+func TestOddArgsSequenceSuite(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import operator, decimal, sqlite3, io, _bz2, _struct, collections, functools, re, _thread, datetime, contextvars, types, weakref, sys, random, itertools, zlib, _csv, array, _queue, select, _asyncio, time
+class Plain: pass
+class Slots: __slots__ = ('a',)
+for o in Plain(), Slots(), ExceptionGroup('a', [ValueError()]), io.IOBase(), decimal.Context(), sqlite3.connect(':memory:'), io.BytesIO(), _bz2.BZ2Compressor(),
+          _struct.Struct('i'), functools.partial(len), re.compile('a'), re.match('a', 'a'), _thread.RLock(), datetime.date.today(), datetime.timezone.utc, contextvars.copy_context(),
+          contextvars.ContextVar('a'), types.SimpleNamespace(), list[int], weakref.ref(Plain), int | str, random.Random(), itertools.count(), zlib.compressobj(),
+          _csv.reader([]), _queue.SimpleQueue(), iter(collections.deque()), sys.flags, time.gmtime(0), iter(array.array('i')):
+    print(type(o).__name__)
+    for k in 5, 2**100, Index(3), Index(ZeroDivisionError('boom')), Index('a'), 'a', 1.5, slice(1, 2):
+        t(operator.delitem, o, k)
+        t(operator.setitem, o, k, 1)
+for o in 5, (), object(), None, 1.5, len:
+    for k in 5, 2**100, Index(3), 'a':
+        t(operator.delitem, o, k)
+        t(operator.setitem, o, k, 1)
+`)
+}
