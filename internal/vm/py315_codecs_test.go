@@ -90,3 +90,41 @@ except TypeError as e:
     print(e)
 `)
 }
+
+// A registered encoder that returns a bytearray gives bytes with a
+// RuntimeWarning.
+func TestRegisteredEncoderReturnsBytearray(t *testing.T) {
+	checkSameAsCPython(t, `
+import codecs, warnings
+
+class A(bytearray): pass
+class B(bytes): pass
+results = {'array': bytearray(b'xyz'), 'empty': bytearray(), 'sub': A(b'sub'), 'bytes': B(b'sub'),
+           'view': memoryview(b'xyz'), 'text': 'xyz', 'none': None}
+def search(name):
+    if name in results:
+        return codecs.CodecInfo(lambda s, errors='strict': (results[name], len(s)), None, name=name)
+codecs.register(search)
+
+def show(f, *args):
+    try:
+        r = f(*args)
+        print(' ', type(r).__name__, r.tobytes() if isinstance(r, memoryview) else r)
+    except Exception as e:
+        print(' ', type(e).__name__, e)
+for name in results:
+    for action in 'always', 'error':
+        print(name, action)
+        with warnings.catch_warnings(record=True) as shown:
+            warnings.simplefilter(action)
+            show('abc'.encode, name)
+            show(bytes, 'abc', name)
+            show(bytearray, 'abc', name)
+            show(codecs.encode, 'abc', name)
+        for w in shown:
+            print('  warning', w.category.__name__, w.message, w.lineno)
+r = 'abc'.encode('array')
+results['array'][:] = b'changed'
+print(r)
+`)
+}
