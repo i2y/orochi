@@ -498,7 +498,7 @@ func TestChildHardKill(t *testing.T) {
 	killGrace := childKillGrace(grace)
 	e := newChildExecutor(t, ExecOptions{Limits: Limits{Timeout: timeout}, CancelGrace: grace})
 	execute(t, e, "x = 1\nprint('lost')")
-	res := execute(t, e, "print('output of the lost run')\nx = 10 ** 10 ** 8")
+	res := execute(t, e, "print('output of the lost run')\nimport _stuck\nx = _stuck.wait()")
 	if res.Stop != StopTime || !res.SessionLost || res.Stdout != "" || res.Exception != nil || !strings.Contains(res.Hint, "killed") {
 		t.Fatalf("%s", resultJSON(res))
 	}
@@ -517,7 +517,7 @@ func TestChildHardKill(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(300*time.Millisecond, cancel)
 	start := time.Now()
-	res, err := e.Execute(ctx, "10 ** 10 ** 8")
+	res, err := e.Execute(ctx, "import _stuck\n_stuck.wait()")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +793,7 @@ func TestChildProcessGroup(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	if res, err = e.Execute(ctx, "10 ** 10 ** 8"); err != nil {
+	if res, err = e.Execute(ctx, "import _stuck\n_stuck.wait()"); err != nil {
 		t.Fatal(err)
 	}
 	if res.Stop != StopTime || !res.SessionLost {
@@ -886,7 +886,7 @@ func TestChildParentGone(t *testing.T) {
 	s.cur = &childExec{ctx: context.Background()}
 	s.mu.Unlock()
 	s.closing.Store(true)
-	s.send(&childMsg{Type: "execute", ID: 1, Code: bstr("10 ** 10 ** 8")})
+	s.send(&childMsg{Type: "execute", ID: 1, Code: bstr("import _stuck\n_stuck.wait()")})
 	time.Sleep(300 * time.Millisecond)
 	s.stdin.Close() // the host is gone
 	select {
@@ -922,7 +922,7 @@ func TestChildGoroutines(t *testing.T) {
 			t.Fatal(err)
 		}
 		execute(t, e, "import tools\ntools.add(1, 2)\nimport threading\nthreading.Thread(target=tools.wait, daemon=True).start()")
-		execute(t, e, "10 ** 10 ** 8") // killed
+		execute(t, e, "import _stuck\n_stuck.wait()") // killed
 		execute(t, e, "import os\nos._exit(1)")
 		execute(t, e, "1")
 		if err := e.Close(); err != nil {

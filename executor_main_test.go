@@ -3,7 +3,9 @@ package orochi
 import (
 	"os"
 	"testing"
+	"time"
 
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -12,4 +14,19 @@ import (
 func TestMain(m *testing.M) {
 	ChildMain(stdlib.FS)
 	os.Exit(m.Run())
+}
+
+// The test binary, and so the child processes that it runs, have a built-in
+// module _stuck whose function wait does not return: code that no interrupt
+// reaches.
+func init() {
+	vm.PyImport_AppendInittab("_stuck", func(ts *vm.ThreadState) vm.Value {
+		return vm.PyModule_FromDef(ts, &vm.PyModuleDef{
+			MName: "_stuck",
+			MMethods: []vm.PyMethodDef{{MlName: "wait", MlMeth: func(*vm.ThreadState, vm.Value, []vm.Value) vm.Value {
+				time.Sleep(time.Hour)
+				return vm.Py_None
+			}, MlFlags: vm.METH_FASTCALL}},
+		})
+	})
 }
