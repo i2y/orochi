@@ -653,10 +653,11 @@ func zlib_get_state(ts *ThreadState) *zlibstate {
 
 	state.ZlibError = PyErr_NewException(ts, "zlib.error", NULL, nil)
 	if state.ZlibError.IsNULL() {
-		// orochi: C's zlib_exec fails the import of the module; the
-		// state is needed by methods that cannot fail for want of it, and
-		// making a class fails only when memory runs out.
-		panic("orochi: cannot make zlib.error: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 
 	if prev := zlibStates.Get(ts); prev != nil {
@@ -1192,6 +1193,9 @@ func zlib_Compress_compress_impl(ts *ThreadState, self *compobject, cls *TypeObj
 	// orochi: PyType_GetModuleState(cls) is the interpreter's state (see
 	// the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	ENTER_ZLIB(ts, self.lock)
 
@@ -1321,6 +1325,9 @@ func zlib_Decompress_decompress_impl(ts *ThreadState, self *compobject, cls *Typ
 	// orochi: PyType_GetModule(cls), which cannot fail here, and its
 	// state are the interpreter's state (see the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	if max_length == 0 {
 		max_length = -1
 	}
@@ -1427,6 +1434,9 @@ func zlib_Compress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObject
 	// orochi: PyType_GetModuleState(cls) is the interpreter's state (see
 	// the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	/* Flushing with Z_NO_FLUSH is a no-op, so there's no point in
 	   doing any work at all; just return an empty string. */
 	if mode == Z_NO_FLUSH {
@@ -1511,6 +1521,9 @@ func zlib_Compress_copy_impl(ts *ThreadState, self *compobject, cls *TypeObject)
 	// orochi: PyType_GetModuleState(cls) is the interpreter's state (see
 	// the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	return_value := newcompobject(ts, state.Comptype)
 	if return_value == nil {
@@ -1589,6 +1602,9 @@ func zlib_Decompress_copy_impl(ts *ThreadState, self *compobject, cls *TypeObjec
 	// orochi: PyType_GetModuleState(cls) is the interpreter's state (see
 	// the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	return_value := newcompobject(ts, state.Decomptype)
 	if return_value == nil {
@@ -1678,6 +1694,9 @@ func zlib_Decompress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObje
 	// orochi: PyType_GetModule(cls), which cannot fail here, and its
 	// state are the interpreter's state (see the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	if length <= 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "length must be greater than zero")
@@ -1888,6 +1907,9 @@ func decompress_buf(ts *ThreadState, self *ZlibDecompressor, max_length int) Val
 	// orochi: PyType_GetModuleState(Py_TYPE(self)) is the interpreter's
 	// state (see the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	err := Z_OK
 
@@ -2144,6 +2166,9 @@ func zlib__ZlibDecompressor_impl(ts *ThreadState, type_ *TypeObject, wbits int, 
 	// orochi: PyType_GetModuleState(cls) is the interpreter's state (see
 	// the header).
 	state := zlib_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 
 	// orochi: PyType_GenericAlloc is every type's tp_alloc.
 	op := PyType_GenericAlloc(ts, type_, 0)
@@ -3365,6 +3390,9 @@ func zlib_exec(ts *ThreadState, mod Value) int {
 	// PyType_FromModuleAndSpec) and zlib.error (C's PyErr_NewException
 	// here); see the header.
 	state := zlib_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	PyModule_SetState(mod, state)
 
 	if PyModule_AddObjectRef(ts, mod, "error", state.ZlibError) < 0 {

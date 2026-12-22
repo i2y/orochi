@@ -133,10 +133,10 @@ func _PyIO_GetState(ts *ThreadState) *_PyIO_State {
 	state.unsupportedOperation = PyObject_Call(ts, typeValue(&PyType_Type), asTuple(args), nil)
 	if state.unsupportedOperation.IsNULL() ||
 		PyObject_SetAttrString(ts, state.unsupportedOperation, "__module__", _Py_ID.io.value()) < 0 {
-		// orochi: C's iomodule_exec fails the import of the module; the
-		// state is needed by methods that cannot fail for want of it, and
-		// making a class fails only when memory runs out.
-		panic("orochi: cannot make io.UnsupportedOperation: " + formatExceptionForPanic(ts))
+		// orochi: iomodule_exec fails, as C's does. The start of an
+		// interpreter imports _io, so everything that comes later finds the
+		// state.
+		return nil
 	}
 
 	state.PyIOBase_Type = &PyIOBase_Type
@@ -736,6 +736,9 @@ func ADD_TYPE(ts *ThreadState, m Value, typ *TypeObject) int {
 // iomodule_exec fills in the module m.
 func iomodule_exec(ts *ThreadState, m Value) int {
 	state := get_io_state(ts, m)
+	if state == nil {
+		return -1
+	}
 	PyModule_SetState(m, state)
 
 	/* DEFAULT_BUFFER_SIZE */

@@ -981,6 +981,9 @@ const socket_module_doc = "Implementation module for socket operations.\n\nSee t
 
 func socket_exec(ts *ThreadState, m Value) int {
 	state := socket_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	PyModule_SetState(m, state)
 	state.defaulttimeout.Store(_PYTIME_FROMSECONDS(-1))
 

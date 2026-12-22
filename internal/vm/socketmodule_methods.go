@@ -2183,6 +2183,9 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 	fdobj Value) int {
 	fd := INVALID_SOCKET
 	state := find_module_state_by_def(ts, Py_TYPE(valueOf(self)))
+	if state == nil {
+		return -1
+	}
 	var atomic_flag_works *int32
 	if HAVE_SOCK_CLOEXEC {
 		atomic_flag_works = &sock_cloexec_works

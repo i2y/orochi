@@ -49,6 +49,10 @@ const zstd_ZstdDict_new__doc__ = "ZstdDict(dict_content, /, *, is_raw=False)\n" 
 	"shared by multiple ZstdCompressor or ZstdDecompressor objects."
 
 func zstd_ZstdDict_new_impl(ts *ThreadState, type_ *TypeObject, dict_content *Py_buffer, is_raw bool) Value {
+	// orochi: the state that the methods of the object need.
+	if zstd_get_state(ts) == nil {
+		return NULL
+	}
 	/* All dictionaries must be at least 8 bytes */
 	if dict_content.Len < 8 {
 		PyErr_SetString(ts, PyExc_ValueError,

@@ -288,6 +288,9 @@ func sqliteCheckCursorLocked(ts *ThreadState, cur *sqliteCursor) bool {
 
 func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *DictObject) int {
 	state := sqlite_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	baseTp := state.CursorType
 	if (Py_TYPE(selfV) == baseTp || isFunc(Py_TYPE(selfV).TpNew, baseTp.TpNew)) && !_PyArg_NoKeywords(ts, "Cursor", kwds) {
 		return -1
@@ -329,6 +332,9 @@ func sqliteCursorInit(ts *ThreadState, selfV Value, args *TupleObject, kwds *Dic
 func sqliteCheckCursor(ts *ThreadState, cur *sqliteCursor) bool {
 	if cur.initialized == 0 {
 		state := sqlite_get_state(ts)
+		if state == nil {
+			return false
+		}
 		PyErr_SetString(ts, asType(state.ProgrammingError),
 			"Base Cursor.__init__ not called.")
 		return false
@@ -1638,6 +1644,9 @@ func sqliteCursorClose(ts *ThreadState, selfV Value) Value {
 	}
 	if self.connection == nil {
 		state := sqlite_get_state(ts)
+		if state == nil {
+			return NULL
+		}
 		PyErr_SetString(ts, asType(state.ProgrammingError),
 			"Base Cursor.__init__ not called.")
 		return NULL

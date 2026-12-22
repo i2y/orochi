@@ -42,12 +42,15 @@ func simplequeue_get_state(ts *ThreadState) *simplequeue_state {
 	dict := newDict()
 	doc := PyUnicode_FromString("Exception raised by Queue.get(block=0)/get_nowait().")
 	if PyDict_SetItemString(ts, dict.value(), "__doc__", doc) < 0 {
-		panic("orochi: cannot make _queue.Empty: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 	state.EmptyError = PyErr_NewException(ts, "_queue.Empty", NULL, dict)
 	if state.EmptyError.IsNULL() {
-		// orochi: see zlib_get_state.
-		panic("orochi: cannot make _queue.Empty: " + formatExceptionForPanic(ts))
+		return nil
 	}
 
 	if prev := simplequeueStates.Get(ts); prev != nil {
@@ -347,6 +350,9 @@ exit:
 // the state is the interpreter's (see the header).
 func queue_empty_error(ts *ThreadState) Value {
 	state := simplequeue_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	PyErr_SetNone(ts, asType(state.EmptyError))
 	return NULL
 }
@@ -603,6 +609,9 @@ const queue_module_doc = "C implementation of the Python queue module.\n" +
 // queuemodule_exec is the Py_mod_exec slot of the _queue module.
 func queuemodule_exec(ts *ThreadState, module Value) int {
 	state := simplequeue_get_state(ts)
+	if state == nil {
+		return -1
+	}
 
 	// orochi: SimpleQueueType is static and ready (registerStaticType).
 

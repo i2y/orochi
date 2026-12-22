@@ -72,7 +72,11 @@ func zstd_get_state(ts *ThreadState) *zstdModuleState {
 		cstr("An error occurred in the zstd library."),
 		NULL, nil)
 	if state.ZstdError.IsNULL() {
-		panic("orochi: cannot make compression.zstd.ZstdError: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
 	}
 	if prev := zstdStates.Get(ts); prev != nil {
 		return prev
@@ -708,6 +712,9 @@ var zstdMethods = []PyMethodDef{
 
 func zstd_exec(ts *ThreadState, m Value) int {
 	mod_state := zstd_get_state(ts)
+	if mod_state == nil {
+		return -1
+	}
 	PyModule_SetState(m, mod_state)
 
 	/* Reusable objects & variables */

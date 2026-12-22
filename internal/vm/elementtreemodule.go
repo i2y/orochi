@@ -16,15 +16,15 @@
 //     where C reaches it through get_elementtree_state_by_type and friends
 //     only to find the type.
 //   - The module state (elementtreestate) is one per interpreter, made
-//     when it is first needed (elementtree_get_state), with ParseError and
-//     the interned strings; module_exec fills in the modules that it
-//     imports. See zlibmodule.go's header. A TreeBuilder and an XMLParser
+//     when it is first needed (elementtree_get_state), with ParseError,
+//     the interned strings and the modules that module_exec imports in C.
+//     See zlibmodule.go's header. A TreeBuilder and an XMLParser
 //     keep the state of the interpreter that made them, as C keeps it for
 //     gh-111784, and they do not keep a reference to the module.
 //   - A second exec of the module in an interpreter (after a removal from
 //     sys.modules, as test.support.import_helper.import_fresh_module does)
 //     makes no state of its own, as C does with a new module object: the
-//     interpreter's state keeps what the first exec linked (copy.deepcopy,
+//     interpreter's state keeps what it linked when it was made (copy.deepcopy,
 //     xml.etree.ElementPath and pyexpat's table), which the types of every
 //     module object, being the same, use.
 //   - The tagged pointers of ElementObject (the join flag in the lowest bit
@@ -140,10 +140,16 @@ func elementtree_get_state(ts *ThreadState) *elementtreestate {
 	st.parseerror_obj = PyErr_NewException(ts,
 		"xml.etree.ElementTree.ParseError", typeValue(PyExc_SyntaxError), nil)
 	if st.parseerror_obj.IsNULL() {
-		// orochi: C's module_exec fails the import of the module; the state
-		// is needed by methods that cannot fail for want of it, and making
-		// a class fails only when memory runs out.
-		panic("orochi: cannot make xml.etree.ElementTree.ParseError: " + formatExceptionForPanic(ts))
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
+	}
+	// orochi: the modules that the state refers to are those of the first
+	// need in the interpreter; see the header.
+	if module_exec_link(ts, st) < 0 {
+		return nil
 	}
 
 	if prev := elementtreeStates.Get(ts); prev != nil {
@@ -683,6 +689,9 @@ func _elementtree_Element___deepcopy___impl(ts *ThreadState, self *ElementObject
 	defer _Py_LeaveRecursiveCall(ts)
 
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 	// The deepcopy() helper takes care of incrementing the refcount
 	// of the object to copy so to avoid use-after-frees.
 	tag := deepcopy(ts, st, self.tag, memo)
@@ -1011,6 +1020,9 @@ func _elementtree_Element___setstate___impl(ts *ThreadState, self *ElementObject
 		return NULL
 	}
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 	return element_setstate_from_Python(ts, st, self, state)
 }
 
@@ -1138,6 +1150,9 @@ func _elementtree_Element_find(ts *ThreadState, self Value, cls *TypeObject, arg
 
 func _elementtree_Element_find_impl(ts *ThreadState, self *ElementObject, cls *TypeObject, path Value, namespaces Value) Value {
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 
 	if checkpath(path) || !Is(namespaces, Py_None) {
 		return PyObject_CallMethodObjArgs(ts,
@@ -1194,6 +1209,9 @@ func _elementtree_Element_findtext(ts *ThreadState, self Value, cls *TypeObject,
 
 func _elementtree_Element_findtext_impl(ts *ThreadState, self *ElementObject, cls *TypeObject, path Value, default_value Value, namespaces Value) Value {
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 
 	if checkpath(path) || !Is(namespaces, Py_None) {
 		return PyObject_CallMethodObjArgs(ts,
@@ -1251,6 +1269,9 @@ func _elementtree_Element_findall(ts *ThreadState, self Value, cls *TypeObject, 
 
 func _elementtree_Element_findall_impl(ts *ThreadState, self *ElementObject, cls *TypeObject, path Value, namespaces Value) Value {
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 
 	if checkpath(path) || !Is(namespaces, Py_None) {
 		return PyObject_CallMethodObjArgs(ts,
@@ -1303,6 +1324,9 @@ func _elementtree_Element_iterfind(ts *ThreadState, self Value, cls *TypeObject,
 func _elementtree_Element_iterfind_impl(ts *ThreadState, self *ElementObject, cls *TypeObject, path Value, namespaces Value) Value {
 	tag := path
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 
 	return PyObject_CallMethodObjArgs(ts,
 		st.elementpath_obj, st.str_iterfind, self.value(), tag, namespaces)
@@ -1387,6 +1411,9 @@ func _elementtree_Element_iter_impl(ts *ThreadState, self *ElementObject, cls *T
 	}
 
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 	return create_elementiter(ts, st, self, tag, false)
 }
 
@@ -1412,6 +1439,9 @@ func _elementtree_Element_itertext(ts *ThreadState, self Value, cls *TypeObject,
 
 func _elementtree_Element_itertext_impl(ts *ThreadState, self *ElementObject, cls *TypeObject) Value {
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 	return create_elementiter(ts, st, self, Py_None, true)
 }
 
@@ -2283,6 +2313,9 @@ func treebuilder_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds
 		t.comment_event_obj, t.pi_event_obj = NULL, NULL
 		t.insert_comments, t.insert_pis = false, false
 		t.state = elementtree_get_state(ts)
+		if t.state == nil {
+			return NULL
+		}
 	}
 	return op
 }
@@ -2403,6 +2436,9 @@ func _elementtree__set_factories(ts *ThreadState, module Value, args []Value) Va
 
 func _elementtree__set_factories_impl(ts *ThreadState, module Value, comment_factory Value, pi_factory Value) Value {
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return NULL
+	}
 
 	if !PyCallable_Check(comment_factory) && !Is(comment_factory, Py_None) {
 		PyErr_Format(ts, PyExc_TypeError, "Comment factory must be callable, not %.100s",
@@ -3317,6 +3353,9 @@ func xmlparser_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *
 		self.handle_comment, self.handle_pi, self.handle_close = NULL, NULL, NULL
 		self.handle_doctype = NULL
 		self.state = elementtree_get_state(ts)
+		if self.state == nil {
+			return NULL
+		}
 	}
 	return op
 }
@@ -3965,6 +4004,8 @@ var _elementtree_functions = []PyMethodDef{
 	{MlName: "_set_factories", MlMeth: methFastcall(_elementtree__set_factories), MlFlags: METH_FASTCALL, MlDoc: _elementtree__set_factories__doc__},
 }
 
+// module_exec_link is the part of module_exec that finds what the state
+// needs of other modules.
 func module_exec_link(ts *ThreadState, st *elementtreestate) int {
 	deepcopy_obj := PyImport_ImportModuleAttrString(ts, "copy", "deepcopy")
 	if deepcopy_obj.IsNULL() {
@@ -4008,17 +4049,12 @@ func module_exec_link(ts *ThreadState, st *elementtreestate) int {
 
 func module_exec(ts *ThreadState, m Value) int {
 	st := elementtree_get_state(ts)
+	if st == nil {
+		return -1
+	}
 	PyModule_SetState(m, st)
 
 	/* Initialize object types: static types, readied at start-up */
-
-	// orochi: the modules that the state refers to are those of the first
-	// exec in the interpreter; see the header.
-	if st.expat_capi == nil {
-		if module_exec_link(ts, st) < 0 {
-			return -1
-		}
-	}
 
 	if PyModule_AddObjectRef(ts, m, "ParseError", st.parseerror_obj) < 0 {
 		return -1

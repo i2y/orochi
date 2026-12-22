@@ -91,9 +91,31 @@ type _lsprof_state struct {
 var lsprofStates = NewInterpSlot[_lsprof_state]()
 
 // lsprof_get_state returns the state of the module in the interpreter of
-// ts: that of its last execution, or nil before the first.
+// ts: that of its last execution. The type Profiler can be used before the
+// first: then the state is made here. It returns nil with an exception set
+// when that fails.
 func lsprof_get_state(ts *ThreadState) *_lsprof_state {
-	return lsprofStates.Get(ts)
+	state := lsprofStates.Get(ts)
+	if state == nil {
+		if state = lsprof_new_state(ts); state != nil {
+			lsprof_set_state(ts, state)
+		}
+	}
+	return state
+}
+
+// lsprof_new_state makes the types of the state, as _lsprof_exec does in C.
+func lsprof_new_state(ts *ThreadState) *_lsprof_state {
+	state := &_lsprof_state{}
+	state.stats_entry_type = PyStructSequence_NewType(ts, &profiler_entry_desc)
+	if state.stats_entry_type == nil {
+		return nil
+	}
+	state.stats_subentry_type = PyStructSequence_NewType(ts, &profiler_subentry_desc)
+	if state.stats_subentry_type == nil {
+		return nil
+	}
+	return state
 }
 
 // lsprof_set_state sets the state of the module in the interpreter of ts.
@@ -462,6 +484,9 @@ func statsForEntry(ts *ThreadState, node *rotating_node_t, collect *statscollect
 func _lsprof_Profiler_getstats_impl(ts *ThreadState, self *ProfilerObject) Value {
 	var collect statscollector_t
 	collect.state = lsprof_get_state(ts)
+	if collect.state == nil {
+		return NULL
+	}
 	if profiler_pending_exception(ts, self) != 0 {
 		return NULL
 	}
@@ -754,25 +779,20 @@ func profiler_init_impl(ts *ThreadState, self *ProfilerObject, timer Value, time
 }
 
 func _lsprof_exec(ts *ThreadState, module Value) int {
-	state := &_lsprof_state{}
+	state := lsprof_new_state(ts)
+	if state == nil {
+		return -1
+	}
 
 	// orochi: ProfilerType is static and ready (registerStaticType).
 	if PyModule_AddType(ts, module, &ProfilerType) < 0 {
 		return -1
 	}
 
-	state.stats_entry_type = PyStructSequence_NewType(ts, &profiler_entry_desc)
-	if state.stats_entry_type == nil {
-		return -1
-	}
 	if PyModule_AddType(ts, module, state.stats_entry_type) < 0 {
 		return -1
 	}
 
-	state.stats_subentry_type = PyStructSequence_NewType(ts, &profiler_subentry_desc)
-	if state.stats_subentry_type == nil {
-		return -1
-	}
 	if PyModule_AddType(ts, module, state.stats_subentry_type) < 0 {
 		return -1
 	}

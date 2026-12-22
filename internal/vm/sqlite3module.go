@@ -248,6 +248,9 @@ func sqlite_get_state(ts *ThreadState) *sqliteState {
 	if state := sqliteStates.Get(ts); state != nil {
 		return state
 	}
+	if sqliteInitialize(ts) < 0 {
+		return nil
+	}
 
 	state := &sqliteState{
 		BlobType:            &sqliteBlobType,
@@ -257,11 +260,13 @@ func sqlite_get_state(ts *ThreadState) *sqliteState {
 		RowType:             &sqliteRowType,
 		StatementType:       &sqliteStatementType,
 	}
+	failed := false
 	makeExc := func(name string, base Value) Value {
-		v := PyErr_NewException(ts, "sqlite3."+name, base, nil)
-		if v.IsNULL() {
-			panic("orochi: cannot make sqlite3." + name + ": " + formatExceptionForPanic(ts))
+		if failed {
+			return NULL
 		}
+		v := PyErr_NewException(ts, "sqlite3."+name, base, nil)
+		failed = v.IsNULL()
 		return v
 	}
 	state.Error = makeExc("Error", typeValue(PyExc_Exception))
@@ -274,6 +279,17 @@ func sqlite_get_state(ts *ThreadState) *sqliteState {
 	state.IntegrityError = makeExc("IntegrityError", state.DatabaseError)
 	state.DataError = makeExc("DataError", state.DatabaseError)
 	state.NotSupportedError = makeExc("NotSupportedError", state.DatabaseError)
+	if failed {
+		// orochi: C makes the state when the module is imported; here a method
+		// of a static type can be the first to need it. The caller fails with
+		// the exception that making the class raised, and the next one tries
+		// again.
+		return nil
+	}
+	state.lruCache = PyImport_ImportModuleAttrString(ts, "functools", "lru_cache")
+	if state.lruCache.IsNULL() {
+		return nil
+	}
 
 	state.converters = PyDict_New()
 	state.psycoAdapters = PyDict_New()
@@ -863,7 +879,8 @@ func sqliteAddException(ts *ThreadState, module Value, state *sqliteState, name 
 	return PyModule_AddObjectRef(ts, module, name, exc)
 }
 
-func sqlite_exec(ts *ThreadState, module Value) int {
+// sqliteInitialize is the part of module_exec that makes SQLite ready.
+func sqliteInitialize(ts *ThreadState) int {
 	tls := sqliteThreadTLS(ts)
 	if err := sqliteConfigureMutex(tls); err != nil {
 		PyErr_SetString(ts, PyExc_ImportError, err.Error())
@@ -877,15 +894,16 @@ func sqlite_exec(ts *ThreadState, module Value) int {
 		PyErr_SetString(ts, PyExc_ImportError, sqliteGoString(sqlite3.Xsqlite3_errstr(tls, rc)))
 		return -1
 	}
+	return 0
+}
 
+func sqlite_exec(ts *ThreadState, module Value) int {
 	state := sqlite_get_state(ts)
-	PyModule_SetState(module, state)
-	if state.lruCache.IsNULL() {
-		state.lruCache = PyImport_ImportModuleAttrString(ts, "functools", "lru_cache")
-		if state.lruCache.IsNULL() {
-			return -1
-		}
+	if state == nil {
+		return -1
 	}
+	PyModule_SetState(module, state)
+	tls := sqliteThreadTLS(ts)
 
 	for _, item := range []struct {
 		name string

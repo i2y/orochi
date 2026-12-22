@@ -146,6 +146,14 @@ func sqliteStateOfConnection(ts *ThreadState, self *sqliteConnection) *sqliteSta
 	return sqlite_get_state(ts)
 }
 
+// sqliteProgrammingError raises the ProgrammingError of the state of con
+// with message, or the exception that making the state raised.
+func sqliteProgrammingError(ts *ThreadState, con *sqliteConnection, message string) {
+	if state := sqliteStateOfConnection(ts, con); state != nil {
+		PyErr_SetString(ts, asType(state.ProgrammingError), message)
+	}
+}
+
 func sqliteCheckThread(ts *ThreadState, self *sqliteConnection) bool {
 	if self.checkSameThread != 0 {
 		ident := PyThread_get_thread_ident(ts)
@@ -161,13 +169,11 @@ func sqliteCheckThread(ts *ThreadState, self *sqliteConnection) bool {
 
 func sqliteCheckConnection(ts *ThreadState, con *sqliteConnection) bool {
 	if con.initialized == 0 {
-		PyErr_SetString(ts, asType(sqliteStateOfConnection(ts, con).ProgrammingError),
-			"Base Connection.__init__ not called.")
+		sqliteProgrammingError(ts, con, "Base Connection.__init__ not called.")
 		return false
 	}
 	if con.db == 0 {
-		PyErr_SetString(ts, asType(sqliteStateOfConnection(ts, con).ProgrammingError),
-			"Cannot operate on a closed database.")
+		sqliteProgrammingError(ts, con, "Cannot operate on a closed database.")
 		return false
 	}
 	return true
@@ -376,6 +382,10 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	if PySys_Audit(ts, "sqlite3.connect", database) < 0 {
 		return -1
 	}
+	state := sqlite_get_state(ts)
+	if state == nil {
+		return -1
+	}
 	var bytesV Value
 	if PyUnicode_FSConverter(ts, database, &bytesV) != Py_CLEANUP_SUPPORTED {
 		return -1
@@ -447,7 +457,6 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 		PyErr_NoMemory(ts)
 		return -1
 	}
-	state := sqlite_get_state(ts)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteFreeSandboxAuth(sandboxAuth)
 		if db != 0 {
@@ -630,8 +639,7 @@ func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 		return NULL
 	}
 	if self.initialized == 0 {
-		PyErr_SetString(ts, asType(sqliteStateOfConnection(ts, self).ProgrammingError),
-			"Base Connection.__init__ not called.")
+		sqliteProgrammingError(ts, self, "Base Connection.__init__ not called.")
 		return NULL
 	}
 	sqliteSettleClose(ts, self) // orochi: sqlite3dropped.go

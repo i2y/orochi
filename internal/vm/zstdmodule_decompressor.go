@@ -388,6 +388,10 @@ const zstd_ZstdDecompressor_new__doc__ = "ZstdDecompressor(zstd_dict=None, optio
 	"decompress() function instead."
 
 func zstd_ZstdDecompressor_new_impl(ts *ThreadState, type_ *TypeObject, zstd_dict, options Value) Value {
+	// orochi: the state that the methods of the object need.
+	if zstd_get_state(ts) == nil {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0)
 	if op.IsNULL() {
 		return NULL

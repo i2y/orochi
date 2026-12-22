@@ -88,6 +88,9 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 		}
 		if buffering != 0 {
 			state := _PyIO_GetState(tstate)
+			if state == nil {
+				goto error
+			}
 			bufferedType := state.PyBufferedReader_Type
 			if write_mode != 0 {
 				bufferedType = state.PyBufferedWriter_Type

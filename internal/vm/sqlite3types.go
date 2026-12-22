@@ -399,6 +399,9 @@ var sqliteRowType TypeObject
 
 func sqliteRowNew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObject) Value {
 	state := sqlite_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	baseTp := state.RowType
 	if (typ == baseTp || isFunc(typ.TpInit, baseTp.TpInit)) && !_PyArg_NoKeywords(ts, "Row", kwds) {
 		return NULL
@@ -542,6 +545,9 @@ func sqliteRowRichcompare(ts *ThreadState, op, other Value, opid int) Value {
 	}
 	self := cast[sqliteRow](op.O)
 	state := sqlite_get_state(ts)
+	if state == nil {
+		return NULL
+	}
 	if PyObject_TypeCheck(other, state.RowType) {
 		otherRow := cast[sqliteRow](other.O)
 		eq := PyObject_RichCompareBool(ts, self.description, otherRow.description, Py_EQ)

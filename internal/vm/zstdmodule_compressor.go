@@ -232,6 +232,10 @@ const zstd_ZstdCompressor_new__doc__ = "ZstdCompressor(level=None, options=None,
 	"compress() function instead."
 
 func zstd_ZstdCompressor_new_impl(ts *ThreadState, type_ *TypeObject, level, options, zstd_dict Value) Value {
+	// orochi: the state that the methods of the object need.
+	if zstd_get_state(ts) == nil {
+		return NULL
+	}
 	op := PyType_GenericAlloc(ts, type_, 0)
 	if op.IsNULL() {
 		return NULL
