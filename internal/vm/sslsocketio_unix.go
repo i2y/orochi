@@ -102,25 +102,42 @@ func sslBIOLen(bio *PySSLMemoryBIO) int {
 	return n
 }
 
+// sslEintr returns the interruption of a send or a recv of the pump: that of
+// the calls of a blocking socket (sock_call_impl), which a signal of the
+// thread that handles signals, or the cancellation of its run, interrupts.
+// The sockets with a timeout and the non-blocking ones do not wait in them.
+func sslEintr(ts *ThreadState, sock *PySocketSockObject) eintr {
+	if sock.sock_timeout < 0 {
+		return eintr_start_restartable(ts)
+	}
+	return eintr{}
+}
+
 func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
+	e := sslEintr(ts, sock)
 	save := PyEval_SaveThread(ts)
 	if sslInterrupted("send", sock) {
 		PyEval_RestoreThread(save)
 		return -1, int(unix.EINTR)
 	}
-	n := libc_send(ts, get_sock_fd(sock), data, 0)
+	n := sock_send_intr(ts, e, sock, len(data), 0, false, func(off, n, flags int) int {
+		return libc_send(ts, get_sock_fd(sock), data[off:off+n], flags)
+	})
 	errno := GET_SOCK_ERROR(ts)
 	PyEval_RestoreThread(save)
 	return n, errno
 }
 
 func sslRawRecv(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
+	e := sslEintr(ts, sock)
 	save := PyEval_SaveThread(ts)
 	if sslInterrupted("recv", sock) {
 		PyEval_RestoreThread(save)
 		return -1, int(unix.EINTR)
 	}
-	n := libc_recv(ts, get_sock_fd(sock), data, 0)
+	n := sock_recv_intr(ts, e, get_sock_fd(sock), 0, func(flags int) int {
+		return libc_recv(ts, get_sock_fd(sock), data, flags)
+	})
 	errno := GET_SOCK_ERROR(ts)
 	PyEval_RestoreThread(save)
 	return n, errno

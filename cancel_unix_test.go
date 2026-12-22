@@ -150,3 +150,45 @@ func TestRunCancelHandlerWaits(t *testing.T) {
 		})
 	}
 }
+
+// TestRunCancelTLS checks that a cancel ends the waits of a TLS socket
+// without a timeout: a handshake whose server never answers, or stops in the
+// middle of its first record, and a read, a write and an unwrap whose peer
+// does nothing.
+func TestRunCancelTLS(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	cert, err := filepath.Abs(filepath.Join("third_party", "cpython-src", "Lib", "test", "certdata", "keycert3.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect := "server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)\nserver.load_cert_chain('" + cert + "')\n" +
+		"y = server.wrap_socket(b, server_side=True, do_handshake_on_connect=False)\n" +
+		"th = threading.Thread(target=y.do_handshake)\nth.start()\nx.do_handshake()\nth.join()\n"
+	for _, test := range []struct{ name, before, call string }{
+		{"silent", "", "x.do_handshake()"},
+		{"part of a header", `b.sendall(b'\x15\x03')`, "x.do_handshake()"},
+		{"part of an alert", `b.sendall(b'\x15\x03\x03\0\2\2')`, "x.do_handshake()"},
+		{"recv", connect, "x.recv(1)"},
+		{"send", connect, "x.sendall(bytes(50_000_000))"},
+		{"unwrap", connect, "x.unwrap()"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			waiting := filepath.Join(t.TempDir(), "waiting")
+			src := "import os, socket, ssl, threading\n" +
+				"ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)\nctx.check_hostname = False\nctx.verify_mode = ssl.CERT_NONE\n" +
+				"a, b = socket.socketpair()\nx = ctx.wrap_socket(a, do_handshake_on_connect=False)\n" +
+				test.before + "\n" +
+				"os.close(os.open('" + waiting + "', os.O_WRONLY | os.O_CREAT, 0o600))\n" +
+				test.call + "\n"
+			err, after := runInterruptedWhen(t, it, src, func() bool {
+				_, err := os.Stat(waiting)
+				return err == nil
+			})
+			checkInterrupted(t, err, context.Canceled)
+			if after > 5*time.Second {
+				t.Fatalf("Run returned %v after the cancel", after)
+			}
+		})
+	}
+}
