@@ -331,3 +331,55 @@ def a_pop_at(a: bytearray, i: int) -> int:
 def a_clear(a: bytearray) -> bytearray:
     a.clear()
     return a
+
+
+def b_split(b: bytes, c: bytes) -> list[bytes]:
+    return b.split() + b.split(c) + b.rsplit(None, 1) + b.split(c, maxsplit=1) + b.rsplit(sep=c)
+
+
+def b_split_some(b: bytes, c: bytes, i: int) -> list[bytes]:
+    return b.split(c, i) + b.rsplit(c, i)
+
+
+def b_lines(b: bytes) -> int:
+    n = 0
+    for line in b.splitlines():
+        n = n * 3 + len(line)
+    for line in b.splitlines(keepends=True):
+        n = n * 3 + len(line)
+    return n
+
+
+def b_strip(b: bytes, c: bytes) -> bytes:
+    return b.strip() + b'|' + b.lstrip(None) + b'|' + b.rstrip(c) + b.strip(c) + b.lstrip(c)
+
+
+def b_strip_same(b: bytes) -> bool:
+    return b.strip() is b
+
+
+def b_cut(b: bytes, c: bytes) -> bytes:
+    return b.removeprefix(c) + b'|' + b.removesuffix(c)
+
+
+def b_partition(b: bytes, c: bytes) -> bytes:
+    head, sep, tail = b.partition(c)
+    x, y, z = b.rpartition(c)
+    return tail + b'1' + sep + b'2' + head + b'3' + x + b'4' + y + b'5' + z
+
+
+def b_replace(b: bytes, c: bytes) -> bytes:
+    return b.replace(c, b'Z') + b.replace(b'a', c, 1) + b.replace(b'b', b'', count=2)
+
+
+def b_case(b: bytes) -> str:
+    return (b.upper() + b.lower()).hex()
+
+
+def b_fields(b: bytes) -> dict[bytes, bytes]:
+    out: dict[bytes, bytes] = {}
+    for part in b.split(b';'):
+        key, sep, value = part.partition(b'=')
+        if sep:
+            out[key.strip().lower()] = value.strip()
+    return out
