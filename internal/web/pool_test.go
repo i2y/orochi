@@ -54,7 +54,7 @@ func (f *fake) config(n int) Config {
 					}
 					return err
 				},
-				Close: func() error { f.closed.Add(1); return nil },
+				Close: func(context.Context) error { f.closed.Add(1); return nil },
 			}, nil
 		},
 		Serve: func(_ *vm.ThreadState, w *Worker) error {

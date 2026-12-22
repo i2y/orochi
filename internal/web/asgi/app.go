@@ -85,7 +85,7 @@ func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 // client has left.
 func (a *App) unserved(rw http.ResponseWriter, r *http.Request) {
 	if r.Context().Err() == nil {
-		writeError(rw, http.StatusServiceUnavailable)
+		web.WriteError(rw, http.StatusServiceUnavailable)
 	}
 }
 

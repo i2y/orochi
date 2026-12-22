@@ -4,8 +4,6 @@
 package pydantic
 
 import (
-	"sync"
-
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -32,8 +30,8 @@ func (s *schemaSerializerObject) GCTree() []any { return []any{s.serializer, s.d
 type serRun struct {
 	st serState
 	w  jsonWriter
-	// last is the size of the last JSON (expected_json_size).
-	last int
+	// small counts the calls since one needed a good part of the buffer.
+	small int
 }
 
 // serRunSlot holds a serRun that is free.
@@ -56,22 +54,29 @@ func newSerRun(ts *TS) *serRun {
 	return r
 }
 
-// maxKeptBuffer is the largest buffer that waits for the next call.
-const maxKeptBuffer = 1 << 18
-
-// largeBuffers keeps larger ones until the garbage collector runs.
-var largeBuffers sync.Pool // of *[]byte
+const (
+	// maxKeptBuffer is the largest buffer that waits for the next call. A
+	// larger one becomes the result, if it fits (jsonWriter.bytes).
+	maxKeptBuffer = 1 << 20
+	// After maxSmallRuns calls that needed less than an eighth of a buffer of
+	// more than minLargeBuffer bytes, it goes.
+	minLargeBuffer = 1 << 16
+	maxSmallRuns   = 256
+)
 
 // release gives r back when nothing refers to it any more.
 func (r *serRun) release(ts *TS) {
-	buf, keys, last := r.w.buf, r.st.guard.keys, r.last
-	*r = serRun{last: last}
-	if cap(buf) <= maxKeptBuffer {
-		r.w.buf = buf[:0]
+	buf, keys, expect, small := r.w.buf, r.st.guard.keys, r.w.expect, r.small
+	if cap(buf) <= minLargeBuffer || len(buf) > cap(buf)/8 {
+		small = 0
 	} else {
-		large := buf[:0]
-		largeBuffers.Put(&large)
+		small++
 	}
+	if cap(buf) > maxKeptBuffer || small == maxSmallRuns {
+		buf, small = nil, 0
+	}
+	*r = serRun{small: small}
+	r.w.buf, r.w.seen, r.w.expect = buf[:0], cap(buf), expect
 	r.st.guard.keys = keys[:0]
 	serRunSlot.Set(ts, r)
 }
@@ -86,18 +91,13 @@ func (r *serRun) toJSON(ts *TS, value Value, s typeSerializer, indent int, ascii
 		return vm.PyErr_NoMemory(ts)
 	}
 	r.w.indent, r.w.ascii = indent, ascii
-	if r.last > cap(r.w.buf) {
-		if buf, ok := largeBuffers.Get().(*[]byte); ok {
-			r.w.buf = *buf
-		}
-	}
 	if !serToJSON(ts, s, value, &r.w, &r.st) {
 		return raiseJSONError(ts, &r.w)
 	}
 	if !r.st.warnings.finalCheck(ts) {
 		return vm.NULL
 	}
-	r.last = len(r.w.buf)
+	r.w.expect = len(r.w.buf)
 	text, ok := r.w.bytes(ts)
 	if !ok {
 		return vm.NULL

@@ -29,8 +29,9 @@
 //     callbacks before it returns. Values that are not heap objects (small
 //     ints, floats, None, True, False) never support weak references:
 //     their types have tp_weaklistoffset 0.
-//   - Callbacks. The first weak reference to a referent makes its list and
-//     registers runtime.AddCleanup(referent, weakrefListCleanup, list); the
+//   - Callbacks. The first weak reference to a referent makes its list, and
+//     the first one with a callback registers
+//     runtime.AddCleanup(referent, weakrefListCleanup, list); the
 //     list records the interpreter weakly and never refers to the referent,
 //     which would then never be collected. The cleanup runs on a goroutine
 //     of the Go runtime, which must not run Python code: it queues the
@@ -135,6 +136,9 @@ func PyWeakref_Check(op Value) bool { return PyWeakref_CheckRef(op) || PyWeakref
 type weakrefList struct {
 	refs []weak.Pointer[PyWeakReference]
 
+	// first is the room of refs for one weak reference, as most lists have.
+	first [1]weak.Pointer[PyWeakReference]
+
 	// interp is the interpreter of the weak references, to which the
 	// cleanup of the referent queues the list (weak: a list must not keep
 	// its interpreter, which may refer to the referent, alive).
@@ -144,10 +148,6 @@ type weakrefList struct {
 	// list; only such lists are queued when the referent dies. The
 	// cleanup reads it from another goroutine.
 	hasCallbacks atomic.Bool
-
-	// collectable is set when the referent has a cleanup, which a static
-	// type, never collected, has not.
-	collectable bool
 }
 
 // next returns the weak reference of l at index i or after it that Go has
@@ -451,14 +451,19 @@ func try_reuse_basic_ref(list *weakrefList, typ *TypeObject, callback Value) *Py
 	if !callback.IsNULL() {
 		return nil
 	}
+	if typ == &_PyWeakref_RefType {
+		// orochi: the basic ref is the head of the list if there is one;
+		// each weak reference that get_basic_refs looks at costs a call.
+		if head, _ := list.next(0); head != nil && is_basic_ref(head) {
+			return head
+		}
+		return nil
+	}
 
 	var ref, proxy *PyWeakReference
 	get_basic_refs(list, &ref, &proxy)
 
 	var cand *PyWeakReference
-	if typ == &_PyWeakref_RefType {
-		cand = ref
-	}
 	if (typ == &_PyWeakref_ProxyType) ||
 		(typ == &_PyWeakref_CallableProxyType) {
 		cand = proxy
@@ -541,8 +546,8 @@ func get_or_create_weakref(ts *ThreadState, typ *TypeObject, obj, callback Value
 	}
 
 	list := GET_WEAKREFS_LISTPTR(ts, obj)
-	// orochi: the first weak reference to obj makes its list, whose
-	// cleanup queues its callbacks when Go collects obj.
+	// orochi: the first weak reference to obj makes its list, which a
+	// cleanup of obj queues to run its callbacks when Go collects obj.
 	if *list == nil {
 		*list = newWeakrefList(ts, obj)
 	}
@@ -568,7 +573,7 @@ func get_or_create_weakref(ts *ThreadState, typ *TypeObject, obj, callback Value
 		insert_weakref(newref, list)
 	}
 	if !callback.IsNULL() {
-		(*list).setHasCallbacks()
+		(*list).setHasCallbacks(obj)
 	}
 	return newref
 }
@@ -1246,33 +1251,33 @@ func _PyWeakref_IsDead(weakref Value) bool {
 // whose referents Go has collected (see the file's comment).
 
 // newWeakrefList returns the new, empty list of the weak references to
-// obj, made with the first of them. A cleanup on obj queues the list to
-// the interpreter of ts once Go has found obj unreachable; static types,
-// which every interpreter shares and Go never collects, get none (their
-// lists are per interpreter).
+// obj, made with the first of them.
 func newWeakrefList(ts *ThreadState, obj Value) *weakrefList {
 	list := &weakrefList{interp: interpreterWeakPointer(ts.interp)}
-	if !(PyType_Check(obj) && asType(obj).TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0) {
-		list.collectable = true
-		runtime.AddCleanup(obj.O, weakrefListCleanup, list)
-	}
+	list.refs = list.first[:0]
 	return list
 }
 
-// setHasCallbacks records that a weak reference with a callback joined l.
-// The first time, a list whose referent Go can collect counts among the
-// lists of its interpreter whose callbacks a collection can still run
-// (callbackLists), until its cleanup queues it. The referent is alive while
-// a weak reference to it is made, so the cleanup runs after this.
-func (l *weakrefList) setHasCallbacks() {
+// setHasCallbacks records that a weak reference to obj with a callback joined
+// l, the list of obj. The first time, obj gets a cleanup, which queues the
+// list to its interpreter once Go has found obj unreachable, and the list
+// counts among those of the interpreter whose callbacks a collection can still
+// run (callbackLists), until then. Static types, which every interpreter
+// shares and Go never collects, get none (their lists are per interpreter). A
+// list without callbacks needs no cleanup, which costs as much as the weak
+// reference itself.
+func (l *weakrefList) setHasCallbacks(obj Value) {
 	if l.hasCallbacks.Load() || !l.hasCallbacks.CompareAndSwap(false, true) {
 		return
 	}
-	if l.collectable {
-		if interp := l.interp.Value(); interp != nil {
-			interp.gc.callbackLists.Add(1)
-		}
+	if PyType_Check(obj) && asType(obj).TpFlags&_Py_TPFLAGS_STATIC_BUILTIN != 0 {
+		return
 	}
+	if interp := l.interp.Value(); interp != nil {
+		interp.gc.callbackLists.Add(1)
+	}
+	runtime.AddCleanup(obj.O, weakrefListCleanup, l)
+	runtime.KeepAlive(obj.O)
 }
 
 // interpreterWeakPointer returns a weak pointer to interp, made once.

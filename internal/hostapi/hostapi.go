@@ -18,3 +18,8 @@ import (
 // ErrInterpreterEnded tells that the interpreter has ended. No two RunMains
 // of an interpreter run at once.
 var RunMain func(interp any, ctx context.Context, grace time.Duration, fn func(ts *vm.ThreadState) error) error
+
+// Close is Interpreter.Close of interp, whose Python code (the wait for the
+// threads that are not daemons, the atexit functions, the finalizers) the
+// end of ctx interrupts, with grace for its handlers.
+var Close func(interp any, ctx context.Context, grace time.Duration) error

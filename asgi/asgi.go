@@ -35,10 +35,8 @@ import (
 	"net/http"
 
 	"github.com/i2y/orochi"
-	"github.com/i2y/orochi/internal/hostapi"
-	"github.com/i2y/orochi/internal/vm"
-	"github.com/i2y/orochi/internal/web"
 	impl "github.com/i2y/orochi/internal/web/asgi"
+	"github.com/i2y/orochi/internal/web/embed"
 )
 
 // Config configures an App.
@@ -94,7 +92,6 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.Options.MaxSteps != 0 {
 		return nil, errors.New("asgi: Config.Options.MaxSteps must be 0")
 	}
-	grace := cfg.Options.CancelGrace
 	app, err := impl.New(ctx, impl.Config{
 		App:          cfg.App,
 		Factory:      cfg.Factory,
@@ -103,18 +100,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		Interpreters: cfg.Interpreters,
 		MaxRequests:  cfg.MaxRequests,
 		Logf:         cfg.Logf,
-		New: func() (*web.Interp, error) {
-			interp, err := orochi.New(cfg.Options)
-			if err != nil {
-				return nil, err
-			}
-			return &web.Interp{
-				Main: func(ctx context.Context, fn func(ts *vm.ThreadState) error) error {
-					return hostapi.RunMain(interp, ctx, grace, fn)
-				},
-				Close: interp.Close,
-			}, nil
-		},
+		New:          embed.New(cfg.Options),
 	})
 	if err != nil {
 		return nil, err

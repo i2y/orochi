@@ -107,7 +107,7 @@ func serMapping(ts *TS, pairs *serPairs, keySer, valueSer typeSerializer, filter
 		case 0:
 			return out.end()
 		}
-		if vm.X_Py_CheckVisit(ts) {
+		if out.stop(ts) {
 			return vm.NULL
 		}
 		if unfiltered {

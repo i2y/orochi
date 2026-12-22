@@ -314,6 +314,36 @@ func TestStream(t *testing.T) {
 	}
 }
 
+// TestBusyLoop looks that the start of a response goes out while the loop
+// never sleeps.
+func TestBusyLoop(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	resp, err := http.Get(srv.URL + "/busy") // returns with the headers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	get(t, srv.URL+"/open_gate")
+	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "late" {
+		t.Errorf("got %q, %v", body, err)
+	}
+}
+
+// TestSelect calls the select of the loop from a task that runs while the
+// loop selects, and from another thread.
+func TestSelect(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	_, body := get(t, srv.URL+"/selects")
+	if want := "selected\nselect() is the event loop's, in its thread"; body != want {
+		t.Errorf("got  %q\nwant %q", body, want)
+	}
+	if _, body := get(t, srv.URL+"/plain"); body != "Hello, World!" {
+		t.Errorf("then got %q", body)
+	}
+}
+
 func TestDisconnect(t *testing.T) {
 	cfg, l := testConfig(t, "apps:app")
 	_, srv := serve(t, cfg)
@@ -405,6 +435,9 @@ func TestBadMessages(t *testing.T) {
 		"length_long":  "RuntimeError: Response content longer than Content-Length",
 		"length_short": "RuntimeError: Response content shorter than Content-Length",
 		"length_bad":   "ValueError: invalid Content-Length header",
+		"length_sign":  "ValueError: invalid Content-Length header",
+		"length_two":   "ValueError: conflicting Content-Length headers",
+		"coding":       "ValueError: a Transfer-Encoding other than chunked is not supported",
 		"no_content":   "RuntimeError: a response with this status has no body",
 	} {
 		resp, err := http.Get(srv.URL + "/bad?" + name)
@@ -512,14 +545,16 @@ func TestFraming(t *testing.T) {
 	cfg, _ := testConfig(t, "apps:app")
 	_, srv := serve(t, cfg)
 	for request, want := range map[string]string{
-		"GET /plain":       "Content-Length: 13", // complete before the headers went out
-		"HEAD /plain":      "Content-Length: 13",
-		"GET /resp?empty":  "Content-Length: 0",
-		"HEAD /resp?empty": "", // the application says nothing about GET's
-		"GET /resp?length": "Content-Length: 4",
-		"GET /resp?stream": "Transfer-Encoding: chunked",
-		"GET /status?204":  "",
-		"GET /status?304":  "",
+		"GET /plain":        "Content-Length: 13", // complete before the headers went out
+		"HEAD /plain":       "Content-Length: 13",
+		"GET /resp?empty":   "Content-Length: 0",
+		"HEAD /resp?empty":  "", // the application says nothing about GET's
+		"GET /resp?length":  "Content-Length: 4",
+		"GET /resp?stream":  "Transfer-Encoding: chunked",
+		"GET /resp?lengths": "Content-Length: 4",
+		"GET /resp?both":    "Transfer-Encoding: chunked",
+		"GET /status?204":   "",
+		"GET /status?304":   "",
 	} {
 		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
 		if err != nil {
@@ -632,6 +667,63 @@ func TestBadBody(t *testing.T) {
 		if got := l.take(); want == "" && got != "" || !strings.HasSuffix(got, want) {
 			t.Errorf("%s: log %q, want %q", query, got, want)
 		}
+	}
+}
+
+// TestWrappedWriter puts a ResponseWriter between that has no more than the
+// interface, as some middleware does: a client that stops in its body gets its
+// answer, and the connection is not used again.
+func TestWrappedWriter(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	app, _ := serve(t, cfg)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		app.ServeHTTP(struct{ http.ResponseWriter }{rw}, r)
+	}))
+	defer srv.Close()
+	for _, body := range []string{"abc", "abcdefghij"} {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(20 * time.Second))
+		fmt.Fprintf(conn, "POST /first_part HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n%s", body)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Errorf("%s: %v", body, err)
+			conn.Close()
+			continue
+		}
+		got, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != 200 || len(body) < 10 && !resp.Close {
+			t.Errorf("%s: got %s %q, %v, Close %v", body, resp.Status, got, err, resp.Close)
+		}
+		conn.Close()
+	}
+}
+
+// TestExpectStalled stops in the body that it was told to send.
+func TestExpectStalled(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	_, srv := serve(t, cfg)
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	fmt.Fprint(conn, "POST /first_part HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 10\r\n\r\n")
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil || resp.StatusCode != http.StatusContinue {
+		t.Fatal(resp, err)
+	}
+	io.WriteString(conn, "abc")
+	resp, err = http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(resp.Body); err != nil || string(body) != "abc" || !resp.Close {
+		t.Errorf("got %q, %v, Close %v", body, err, resp.Close)
 	}
 }
 

@@ -67,6 +67,8 @@ async def app(scope, receive, send):
         return await lifespan(scope, receive, send)
     assert scope["type"] == "http"
     handler = routes.get(scope["path"])
+    if handler is None and scope["path"].startswith("/scope/"):
+        handler = routes["/scope"]
     if handler is None:
         return await respond(send, "no route " + scope["path"], 404)
     return await handler(scope, receive, send)
@@ -97,6 +99,34 @@ async def state(scope, receive, send):
 async def echo(scope, receive, send):
     body, _ = await read_body(receive)
     await respond(send, body)
+
+
+@route
+async def busy(scope, receive, send):
+    """Keeps the loop busy, and sends its body only when told to."""
+    gate = asyncio.get_running_loop().create_future()
+    gates.append(gate)
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    while not gate.done():
+        await asyncio.sleep(0)
+    await send({"type": "http.response.body", "body": b"late"})
+
+
+@route
+async def selects(scope, receive, send):
+    """The selector of the loop is not the application's."""
+    selector = asyncio.get_running_loop()._selector
+    out = []
+    for call in (lambda: selector.select(0.001), lambda: asyncio.to_thread(selector.select, 0.001)):
+        await asyncio.sleep(0)
+        try:
+            result = call()
+            if asyncio.iscoroutine(result):
+                result = await result
+            out.append("selected" if result in ((), []) else repr(result))
+        except RuntimeError as exc:
+            out.append(str(exc))
+    await respond(send, "\n".join(out))
 
 
 @route
@@ -258,6 +288,10 @@ BAD = {
     "length_short": [{"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"3")]},
                      {"type": "http.response.body", "body": b"12"}],
     "length_bad": [{"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"x")]}],
+    "length_sign": [{"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"+2")]}],
+    "length_two": [{"type": "http.response.start", "status": 200,
+                    "headers": [(b"content-length", b"2"), (b"content-length", b"3")]}],
+    "coding": [{"type": "http.response.start", "status": 200, "headers": [(b"transfer-encoding", b"gzip")]}],
     "no_content": [{"type": "http.response.start", "status": 204, "headers": []},
                    {"type": "http.response.body", "body": b"x"}],
 }
@@ -316,6 +350,8 @@ RESPONSES = {
     "empty": ([], [b""]),
     "chunked": ([(b"transfer-encoding", b"chunked")], [b"ab", b"cd"]),
     "close": ([(b"content-length", b"2"), (b"connection", b"close")], [b"ab"]),
+    "lengths": ([(b"content-length", b"4"), (b"Content-Length", b"4")], [b"abcd"]),
+    "both": ([(b"content-length", b"4"), (b"Transfer-Encoding", b"chunked")], [b"ab", b"cd"]),
     "headers": ([(b"Set-Cookie", b"a=1"), (b"x-empty", b""), (b"set-cookie", b"b=2"), (b"X-Bytes", b"\xe9\xff"),
                  (b"x-tab", b"a\tb"), (b"x_y", b"1"), (b"content-length", b"0")], [b""]),
 }

@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"slices"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -36,6 +37,10 @@ type jsonWriter struct {
 	// memory limit (see bytes). orochi: a few long strings pass the limit
 	// before the loops over the values look at it.
 	full bool
+	// seen is the capacity of buf that room has looked at, or -1 for a look.
+	seen int
+	// expect is the size of the last JSON (expected_json_size).
+	expect int
 }
 
 // jsonState is serde_json's State of an array or object that is written.
@@ -59,7 +64,12 @@ const jsonSpaces = "                                                            
 // newline begins a line of the current level.
 func (w *jsonWriter) newline() {
 	w.buf = append(w.buf, '\n')
-	for n := w.level * w.indent; n > 0; n -= len(jsonSpaces) {
+	n := w.level * w.indent
+	if n >= 1<<15 && !vm.X_PyMem_Fits(len(w.buf)+n) {
+		w.full, w.seen = true, -1
+		return
+	}
+	for ; n > 0; n -= len(jsonSpaces) {
 		w.buf = append(w.buf, jsonSpaces[:min(n, len(jsonSpaces))]...)
 	}
 }
@@ -170,15 +180,52 @@ const lowerHex = "0123456789abcdef"
 // str writes the string s, which is valid UTF-8.
 func (w *jsonWriter) str(s string) {
 	if n := len(w.buf) + len(s); len(s) >= 1<<15 && n > cap(w.buf) && !vm.X_PyMem_Fits(n) {
-		w.full = true
+		w.full, w.seen = true, -1
 		return
 	}
 	w.buf = appendJSONString(w.buf, s, w.ascii)
 }
 
-// bytes returns the text, or raises MemoryError when some of it is missing.
+// stop reports whether the loop over some values ends with an exception: the
+// end of the run, or the MemoryError of the memory limit, which counts when buf
+// has grown.
+func (w *jsonWriter) stop(ts *TS) bool {
+	return vm.X_Py_CheckVisit(ts) || cap(w.buf) != w.seen && !w.grown(ts)
+}
+
+// grown returns false with a MemoryError set when there is no room for more.
+func (w *jsonWriter) grown(ts *TS) bool {
+	size := cap(w.buf)
+	if size > minLargeBuffer && !w.full {
+		// It grows by a quarter each time, with a copy. When it has a sixteenth
+		// of the size of the last one, it probably becomes as large.
+		if want := w.expect + w.expect/16; size < want && size > want/16 && vm.X_PyMem_Fits(want) {
+			w.buf = slices.Grow(w.buf, want-len(w.buf))
+			size = cap(w.buf)
+		} else {
+			w.full = !vm.X_PyMem_Fits(size)
+		}
+	}
+	if w.full {
+		vm.PyErr_NoMemory(ts)
+		return false
+	}
+	w.seen = size
+	return true
+}
+
+// bytes returns the text, or raises MemoryError when some of it is missing. buf
+// itself becomes the text when it is too large to be kept, and has little space
+// left.
 func (w *jsonWriter) bytes(ts *TS) (string, bool) {
-	if w.full || !vm.X_PyMem_Fits(len(w.buf)) {
+	size := len(w.buf)
+	if !w.full && cap(w.buf) > maxKeptBuffer && size > cap(w.buf)/8*7 {
+		// Nothing writes to these bytes any more.
+		text := unsafe.String(unsafe.SliceData(w.buf), size)
+		w.buf = nil
+		return text, true
+	}
+	if w.full || !vm.X_PyMem_Fits(size) {
 		vm.PyErr_NoMemory(ts)
 		return "", false
 	}

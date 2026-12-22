@@ -292,7 +292,7 @@ func inferSerializeKnown(ts *TS, ob obType, value Value, w *jsonWriter, st *serS
 		st.config.infNan.write(w, vm.PyFloat_AS_DOUBLE(value))
 		return true
 	}
-	if vm.X_Py_CheckVisit(ts) {
+	if w.stop(ts) {
 		return false
 	}
 	if e := st.guard.enter(value, inferNode); e != recursionOK {
