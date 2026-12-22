@@ -34,10 +34,11 @@ func (gf *genFunc) addCall(callee *genFunc) {
 }
 
 // compares reports whether the frameless function gf, or one that it calls,
-// makes a comparison for which the interpreter counts the C recursion
+// has an instruction for which the interpreter counts the C recursion
 // (countsCompare). The recursion is the same in all calls of frameless code, so
-// what enters it tests the room for them once. Without the room, the
-// interpreter makes the call and raises.
+// what enters it tests the room for them once, that of aotrt.StrRoom, which is
+// enough for each of them. Without the room, the interpreter makes the call and
+// raises.
 func (g *generator) compares(gf *genFunc) bool {
 	seen := map[*Function]bool{}
 	var compares func(f *Function) bool
@@ -54,10 +55,11 @@ func (g *generator) compares(gf *genFunc) bool {
 }
 
 // countsCompare reports whether the interpreter may count the C recursion
-// twice in the instruction: in a comparison, also that of min and max, and in
-// int.__floor__ and int.__ceil__. An operation that counts it once (a math
-// function, a builtin of the style callO) needs no more than a running frame
-// leaves, once its inline cache is filled, as frameless code takes it to be.
+// twice in the instruction: in a comparison, also that of min and max, in
+// int.__floor__ and int.__ceil__, and where it makes a str of a value. An
+// operation that counts it once (a math function, a builtin of the style callO)
+// needs no more than a running frame leaves, once its inline cache is filled,
+// as frameless code takes it to be.
 func (ti *Instr) countsCompare() bool {
 	if !slices.Contains(ti.Stops, StopCRecursion) {
 		return false
@@ -285,7 +287,7 @@ func (fg *funcGen) assembleFast() {
 		refused = append(refused, fmt.Sprintf("!aotrt.Check(ts, fn, &%s)", gf.closure()))
 	}
 	if fg.g.compares(gf) {
-		refused = append(refused, "!aotrt.CompareRoom(ts)")
+		refused = append(refused, "!aotrt.StrRoom(ts)")
 	}
 	if fg.g.opts.ForceStops {
 		refused = append(refused, "aotForced()")

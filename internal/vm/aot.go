@@ -927,6 +927,9 @@ const (
 	AOTBuiltinChr
 	AOTBuiltinIsinstance
 	AOTBuiltinSuper
+	AOTBuiltinStr
+	AOTBuiltinRepr
+	AOTBuiltinASCII
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -944,6 +947,8 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PyRange_Type))
 	case AOTBuiltinSuper:
 		return Is(v, typeValue(&PySuper_Type))
+	case AOTBuiltinStr:
+		return Is(v, typeValue(&PyUnicode_Type))
 	}
 	if v.O == nil || v.O.ObType != &PyCFunction_Type {
 		return false
@@ -965,6 +970,12 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinChr:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_chr)
+	case AOTBuiltinRepr:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_repr)
+	case AOTBuiltinASCII:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ascii)
 	case AOTBuiltinMax, AOTBuiltinMin:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {

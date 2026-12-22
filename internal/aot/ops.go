@@ -48,7 +48,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float; str, int or int, str -> str (StopStr)"},
 	{bytecode.OpTrueDivide, "a / b", "int, int -> float (correctly rounded, StopWideDivide); with a float -> float"},
 	{bytecode.OpFloorDivide, "a // b", "int, int -> int; with a float -> float"},
-	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float"},
+	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float; str, one of int, float, bool, None and str -> str (StopStr)"},
 	{bytecode.OpPower, "a ** b", "int, int -> int; with a float -> float"},
 	{bytecode.OpLshift, "a << b", "int, int -> int"},
 	{bytecode.OpRshift, "a >> b", "int, int -> int"},
@@ -88,6 +88,10 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpGetItem, "xs[i]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType); str, int or constant slice -> str (StopIndex, StopStr)"},
 	{bytecode.OpBinarySlice, "s[i:j]", "str, ints or None -> str"},
 	{bytecode.OpBuildSlice, "s[i:j:k]", "ints or None -> slice, for a subscript of a str"},
+	{bytecode.OpFormatSimple, "f'{x}'", "int, float, bool, None, str -> str"},
+	{bytecode.OpFormatWithSpec, "f'{x:.2f}'", "int, float, bool, None or str, and the format -> str (StopStr)"},
+	{bytecode.OpConvertValue, "f'{x!r}'", "int, float, bool, None, str -> str"},
+	{bytecode.OpBuildString, "f'{x}, {y}'", "strs -> str (StopStr)"},
 	{bytecode.OpStoreItem, "xs[i] = x", "list[T], int, any data type (StopIndex)"},
 	{bytecode.OpUnpackSequence, "a, b = xs", "list[T] or tuple[T, ...] -> T in each target (StopUnpackLength, StopItemType)"},
 	{bytecode.OpBuildTuple, "(a, b), a, b", "one or more of one type of int, float, bool -> tuple[T, ...]"},
@@ -184,14 +188,17 @@ var mathFuncs = func() map[string]*MathFunc {
 //	             b if b < a else a (min_max's order, so NaNs and signed
 //	             zeros follow the arguments)
 //	max(a, b)    as min: b if b > a else a
-//	int(x)       int -> int, bool -> int, float -> int (StopIntConversion)
-//	float(x)     int, bool, float -> float
+//	int(x)       int -> int, bool -> int, float -> int (StopIntConversion),
+//	             str, and str and int -> int (StopStr)
+//	float(x)     int, bool, float -> float, str -> float (StopStr)
+//	str(x)       int, float, bool, None, str -> str
+//	repr(x)      as str(x); ascii(x) too
 //	bool(x)      int, float, bool, None, str -> bool (not of a list or a tuple)
 //	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
 //	len(xs)      list, tuple, str -> int
 //	chr(i)       int, bool -> str (StopBuiltinError)
 //	ord(c)       str -> int (StopBuiltinError)
-var Builtins = []string{"abs", "bool", "chr", "float", "int", "len", "max", "min", "ord", "range"}
+var Builtins = []string{"abs", "ascii", "bool", "chr", "float", "int", "len", "max", "min", "ord", "range", "repr", "str"}
 
 var builtinNames = func() map[string]bool {
 	m := map[string]bool{"isinstance": true, "super": true} // of objectRules

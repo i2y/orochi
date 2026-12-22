@@ -154,10 +154,14 @@ const (
 	// overrides. The register after it holds the object, or NULL for a static
 	// method. Only the Call reads it.
 	KindBound
+	// KindIntStr is the str of an int that FormatSimple made for the
+	// BuildString of the same f-string, the only instruction that reads it.
+	// Generated code holds the int, whose digits BuildString writes.
+	KindIntStr
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindBound
+const lastKind = KindIntStr
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -189,6 +193,7 @@ var kindNames = [...]string{
 	KindSlice:      "slice",
 	KindClass:      "class",
 	KindBound:      "bound method",
+	KindIntStr:     "str of an int",
 }
 
 func (k Kind) String() string {
@@ -793,7 +798,8 @@ const (
 	StopAttrType
 	// StopStr (an operation of a str): the interpreter raises, since the
 	// result is too large, there is no memory for it, or an operand has a
-	// value that the operation does not take (a step of 0).
+	// value that the operation does not take (a step of 0, a wrong format, no
+	// number in the str); or int makes an int past int64 of the str.
 	StopStr
 	// The stops of frameless code (Function.Frameless), which has none of the
 	// kinds that depend on a frame or on a name (StopKind.framed).

@@ -75,3 +75,41 @@ func SetStrIterIndex(v Value, index int64) { vm.AOTSetStrIterIndex(v, index) }
 func SetStrIter(f *Frame, i int, seq Value, index int64) {
 	vm.AOTSetStrIter(f, i, seq, index)
 }
+
+// Numbers and strs. The interpreter counts the recursion of C code in what
+// follows: StrRoom reports whether it would not raise RecursionError now
+// (StopCRecursion), and is tested before.
+func StrRoom(ts *Thread) bool { return vm.AOTStrRoom(ts) }
+
+// IntStr, FloatStr, BoolStr and NoneStr are str(x), repr(x), ascii(x) and
+// format(x) of an int, a float, a bool and None. StrRepr and StrASCII are
+// repr(v) and ascii(v) of a str.
+func IntStr(i int64) Value                              { return vm.AOTIntStr(i) }
+func FloatStr(ts *Thread, x float64) (r Value, ok bool) { return vm.AOTFloatStr(ts, x) }
+func BoolStr(b bool) Value                              { return vm.AOTBoolStr(b) }
+func NoneStr() Value                                    { return vm.AOTNoneStr() }
+func StrRepr(ts *Thread, v Value) (r Value, ok bool)    { return vm.AOTStrRepr(ts, v) }
+func StrASCII(ts *Thread, v Value) (r Value, ok bool)   { return vm.AOTStrASCII(ts, v) }
+
+// SetIntStr writes str(i) to register r of f.
+func SetIntStr(f *Frame, r int, i int64) { vm.AOTSetValue(f, r, vm.AOTIntStr(i)) }
+
+// FormatSpec is format(v, spec) of an int, a float, a bool, a str or None, and
+// StrPercent format % args of a str and one of these or a tuple of them; ok
+// is false where the format is wrong or not for the value.
+func FormatSpec(ts *Thread, v, spec Value) (r Value, ok bool) { return vm.AOTFormatSpec(ts, v, spec) }
+func StrPercent(ts *Thread, format, args Value) (r Value, ok bool) {
+	return vm.AOTStrPercent(ts, format, args)
+}
+
+// StrBuild is the str of an f-string of two or more items: strs, and ints that
+// stand for their digits.
+func StrBuild(ts *Thread, items []Value) (r Value, ok bool) { return vm.AOTStrBuild(ts, items) }
+
+// StrInt is int(v), StrIntBase int(v, base) and StrFloat float(v); ok is false
+// where v has no such number, or the int is past int64.
+func StrInt(ts *Thread, v Value) (i int64, ok bool) { return vm.AOTStrInt(ts, v) }
+func StrIntBase(ts *Thread, v Value, base int64) (i int64, ok bool) {
+	return vm.AOTStrIntBase(ts, v, base)
+}
+func StrFloat(ts *Thread, v Value) (x float64, ok bool) { return vm.AOTStrFloat(ts, v) }

@@ -3,7 +3,7 @@
 
 
 def bad(x: int) -> int:
-    return len(str(x))
+    return len(eval("str(x)"))
 
 
 def worse(x: int) -> int:

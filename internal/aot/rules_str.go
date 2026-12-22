@@ -4,20 +4,22 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/gutf8"
 )
 
 // This file has the operations on strs: constants, len, subscripts and slices,
-// + and *, the comparisons, in, iteration, truth, and chr. ord is in ord.go.
+// + and *, the comparisons, in, iteration, truth, chr, f-strings, %, str, repr
+// and the conversions to numbers. ord is in ord.go.
 //
 // All of them are typed operations. A KindStr is an exact str, whose
 // operations are the interpreter's own functions of the characters: they run no
 // Python code, and the functions of aotrt/str.go stop where they would raise.
-// None of them counts the recursion of C code but the equality of a str and a
-// value of another type. A result is the object that the interpreter's is, so
-// that `is` has its answer too.
+// The interpreter counts the recursion of C code for the equality of a str and
+// a value of another type, and where it formats a value. A result is the object
+// that the interpreter's is, so that `is` has its answer too.
 
 var strRules = []rule{
 	{ops(bytecode.OpLoadConst, bytecode.OpLoadCommonConstant), inferStrConst, emitStrConst},
@@ -34,6 +36,11 @@ var strRules = []rule{
 	{ops(bytecode.OpGetIter), inferStrIter, emitStrIter},
 	{ops(bytecode.OpForIter), inferStrNext, emitStrNext},
 	{ops(bytecode.OpCall), inferStrBuiltin, emitStrBuiltin},
+	{ops(bytecode.OpFormatSimple), inferFormat, emitFormat},
+	{ops(bytecode.OpFormatWithSpec), inferFormatSpec, emitFormatSpec},
+	{ops(bytecode.OpConvertValue), inferConvert, emitConvert},
+	{ops(bytecode.OpBuildString), inferBuildStr, emitBuildStr},
+	{ops(bytecode.OpRemainder, bytecode.OpInplaceRemainder), inferPercent, emitPercent},
 }
 
 // gives is the opInfo of an instruction that writes a value of type t to its
@@ -144,11 +151,11 @@ func inferStrItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 func emitStrItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, B, C := int(in.A), int(in.B), int(in.C)
 	if s, ok := info.Data.(*strSlice); ok {
-		fg.strResult(pc, in, "aotrt.StrSlice(ts, %s, %d, %d, %d)", fg.data(pc, B), s.start, s.stop, s.step)
+		fg.strResult(pc, int(in.A), "aotrt.StrSlice(ts, %s, %d, %d, %d)", fg.data(pc, B), s.start, s.stop, s.step)
 		return nil
 	}
 	if fg.kind(pc, C) == KindSlice {
-		fg.strResult(pc, in, "aotrt.StrSlice(ts, %s, %s, %s, %s)", fg.data(pc, B),
+		fg.strResult(pc, int(in.A), "aotrt.StrSlice(ts, %s, %s, %s, %s)", fg.data(pc, B),
 			fg.partVar(C, KindSlice, "lo"), fg.partVar(C, KindSlice, "hi"), fg.partVar(C, KindSlice, "st"))
 		return nil
 	}
@@ -254,17 +261,17 @@ func inferStrConcat(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 func emitStrConcat(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	fg.strResult(pc, in, "aotrt.StrConcat(ts, %s, %s)", fg.data(pc, int(in.B)), fg.data(pc, int(in.C)))
+	fg.strResult(pc, int(in.A), "aotrt.StrConcat(ts, %s, %s)", fg.data(pc, int(in.B)), fg.data(pc, int(in.C)))
 	return nil
 }
 
-// strResult writes A = the result of a function of aotrt that returns a str
-// and whether it made one, and the stop where it did not.
-func (fg *funcGen) strResult(pc int, in bytecode.Instr, call string, args ...any) {
+// strResult writes the register A = the result of a function of aotrt that
+// returns a str and whether it made one, and the stop where it did not.
+func (fg *funcGen) strResult(pc, A int, call string, args ...any) {
 	v := fg.temp("aotrt.Value")
 	fg.line("%s, %s = "+call, append([]any{v, fg.scratch("ok")}, args...)...)
 	fg.stopIf(StopStr, "!ok", pc)
-	fg.assign(int(in.A), KindStr, v)
+	fg.assign(A, KindStr, v)
 }
 
 func inferStrRepeat(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -280,7 +287,7 @@ func emitStrRepeat(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	if fg.kind(pc, s) != KindStr {
 		s, n = n, s
 	}
-	fg.strResult(pc, in, "aotrt.StrRepeat(ts, %s, %s)", fg.data(pc, s), fg.intOf(pc, n))
+	fg.strResult(pc, int(in.A), "aotrt.StrRepeat(ts, %s, %s)", fg.data(pc, s), fg.intOf(pc, n))
 	return nil
 }
 
@@ -455,19 +462,33 @@ func emitStrNext(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func inferStrBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	callee := st.typ(in.B)
-	if callee.Kind != KindBuiltin || in.C != 1 {
+	if callee.Kind != KindBuiltin || in.C < 1 || in.C > 2 {
 		return opInfo{}, false
 	}
 	arg := st.typ(in.B + 2)
+	name := callee.Name
 	var result Type
 	var stops []StopKind
 	switch {
-	case callee.Name == "chr" && isIndex(arg.Kind):
+	case in.C == 2:
+		if name != "int" || arg.Kind != KindStr || !isIndex(st.typ(in.B+3).Kind) {
+			return opInfo{}, false
+		}
+		result, stops = TypeInt, []StopKind{StopStr}
+	case name == "chr" && isIndex(arg.Kind):
 		result, stops = TypeStr, append(styleStops(callO), StopBuiltinError)
-	case callee.Name == "len" && arg.Kind == KindStr:
+	case name == "len" && arg.Kind == KindStr:
 		result, stops = TypeInt, styleStops(callO)
-	case callee.Name == "bool" && arg.Kind == KindStr:
+	case name == "bool" && arg.Kind == KindStr:
 		result = TypeBool
+	case name == "int" && arg.Kind == KindStr:
+		result, stops = TypeInt, []StopKind{StopStr}
+	case name == "float" && arg.Kind == KindStr:
+		result, stops = TypeFloat, []StopKind{StopStr}
+	case name == "str" && hasText(arg.Kind):
+		result, stops = TypeStr, []StopKind{StopCRecursion, StopStr}
+	case (name == "repr" || name == "ascii") && hasText(arg.Kind):
+		result, stops = TypeStr, append(styleStops(callO), StopStr)
 	default:
 		// No refusal: the rules after this one look at the call.
 		return opInfo{}, false
@@ -476,12 +497,12 @@ func inferStrBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok {
 		return opInfo{}, false
 	}
-	return callInfo(in, &Call{Kind: CallBuiltin, Name: callee.Name, Args: args, Result: result}, stops), true
+	return callInfo(in, &Call{Kind: CallBuiltin, Name: name, Args: args, Result: result}, stops), true
 }
 
 func emitStrBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, arg := int(in.A), int(in.B)+2
-	switch info.Call.Name {
+	switch name := info.Call.Name; name {
 	case "chr":
 		fg.builtinCall(pc, in, "Chr", callO, func() {
 			v := fg.temp("aotrt.Value")
@@ -493,8 +514,192 @@ func emitStrBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		fg.callLen(pc, A, int(in.B), []int{arg})
 	case "bool":
 		fg.builtinCall(pc, in, "Bool", callType, func() { fg.assign(A, KindBool, "aotrt.StrTruth("+fg.data(pc, arg)+")") })
+	case "int":
+		fg.builtinCall(pc, in, "Int", callType, func() {
+			call := fmt.Sprintf("aotrt.StrInt(ts, %s)", fg.data(pc, arg))
+			if in.C == 2 {
+				call = fmt.Sprintf("aotrt.StrIntBase(ts, %s, %s)", fg.data(pc, arg), fg.intOf(pc, arg+1))
+			}
+			fg.line("%s, %s = %s", fg.scratch("xi"), fg.scratch("ok"), call)
+			fg.stopIf(StopStr, "!ok", pc)
+			fg.assign(A, KindInt, "xi")
+		})
+	case "float":
+		fg.builtinCall(pc, in, "Float", callType, func() {
+			fg.line("%s, %s = aotrt.StrFloat(ts, %s)", fg.scratch("xf"), fg.scratch("ok"), fg.data(pc, arg))
+			fg.stopIf(StopStr, "!ok", pc)
+			fg.assign(A, KindFloat, "xf")
+		})
+	case "str":
+		fg.builtinCall(pc, in, "Str", callType, func() {
+			fg.room(pc)
+			fg.textOf(pc, A, arg, "")
+		})
+	case "repr":
+		fg.builtinCall(pc, in, "Repr", callO, func() {
+			fg.room(pc)
+			fg.textOf(pc, A, arg, "StrRepr")
+		})
+	case "ascii":
+		fg.builtinCall(pc, in, "Ascii", callO, func() {
+			fg.room(pc)
+			fg.textOf(pc, A, arg, "StrASCII")
+		})
 	default:
-		return fmt.Errorf("the builtin %s", info.Call.Name)
+		return fmt.Errorf("the builtin %s", name)
 	}
+	return nil
+}
+
+// Formatting: f-strings, str, repr, ascii and %, and the conversions of strs
+// to numbers. The values are ints, floats, bools, strs and None.
+
+// hasText reports whether a value of kind k has a str that aotrt makes.
+func hasText(k Kind) bool { return k.IsScalar() || k == KindStr }
+
+// room writes the stop before an instruction whose calls count the recursion
+// of C code in the interpreter.
+func (fg *funcGen) room(pc int) { fg.stopIf(StopCRecursion, "!aotrt.StrRoom(ts)", pc) }
+
+// inferFormat accepts format(x) of an f-string. The digits of an int that the
+// f-string takes next are not made to a str of their own (KindIntStr).
+func inferFormat(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	switch t := st.typ(in.B); {
+	case t.Kind == KindInt && st.isBuilt(pc, in.A):
+		return gives(in, Type{Kind: KindIntStr})
+	case t.Kind == KindInt || t.Kind == KindStr:
+		return gives(in, TypeStr)
+	case t.Kind == KindFloat:
+		return gives(in, TypeStr, StopCRecursion, StopStr)
+	case hasText(t.Kind):
+		return gives(in, TypeStr, StopCRecursion)
+	default:
+		return st.refuseTypes(ReasonString, []int32{in.B}, "an f-string with %s", t)
+	}
+}
+
+// isBuilt reports whether the BuildString of an f-string is the instruction
+// that reads the register r, which the instruction pc writes.
+func (st *state) isBuilt(pc int, r int32) bool {
+	if st.isLocal(r) {
+		return false
+	}
+	for _, in := range st.a.co.Instrs[pc+1:] {
+		reads, writes := bytecode.RegEffects(st.a.co, in)
+		if containsReg(reads, r) {
+			return in.Op == bytecode.OpBuildString
+		}
+		if containsReg(writes, r) {
+			return false
+		}
+	}
+	return false
+}
+
+func emitFormat(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	A, B := int(in.A), int(in.B)
+	if info.Writes[0].Type.Kind == KindIntStr {
+		fg.assign(A, KindIntStr, fg.data(pc, B))
+		return nil
+	}
+	if k := fg.kind(pc, B); k != KindInt && k != KindStr {
+		fg.room(pc)
+	}
+	fg.textOf(pc, A, B, "")
+	return nil
+}
+
+// textOf writes A = str(B). A str is itself, or what the function convert of
+// aotrt makes of it.
+func (fg *funcGen) textOf(pc, A, B int, convert string) {
+	call := ""
+	switch fg.kind(pc, B) {
+	case KindInt:
+		fg.assign(A, KindStr, "aotrt.IntStr("+fg.data(pc, B)+")")
+		return
+	case KindBool:
+		fg.assign(A, KindStr, "aotrt.BoolStr("+fg.data(pc, B)+")")
+		return
+	case KindNone:
+		fg.assign(A, KindStr, "aotrt.NoneStr()")
+		return
+	case KindFloat:
+		call = "FloatStr"
+	case KindStr:
+		if convert == "" {
+			fg.assign(A, KindStr, fg.data(pc, B))
+			return
+		}
+		call = convert
+	}
+	fg.strResult(pc, A, "aotrt.%s(ts, %s)", call, fg.data(pc, B))
+}
+
+// The conversions of ConvertValue (its C).
+var conversions = [...]string{1: "", 2: "StrRepr", 3: "StrASCII"}
+
+func inferConvert(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if t := st.typ(in.B); !hasText(t.Kind) {
+		return st.refuseTypes(ReasonString, []int32{in.B}, "an f-string with %s", t)
+	}
+	return gives(in, TypeStr, StopCRecursion, StopStr)
+}
+
+func emitConvert(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	fg.room(pc)
+	fg.textOf(pc, int(in.A), int(in.B), conversions[in.C])
+	return nil
+}
+
+func inferFormatSpec(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	t, spec := st.typ(in.B), st.typ(in.C)
+	if !hasText(t.Kind) || spec.Kind != KindStr {
+		return st.refuseTypes(ReasonString, []int32{in.B, in.C}, "an f-string with %s and the format %s", t, spec)
+	}
+	return gives(in, TypeStr, StopCRecursion, StopStr)
+}
+
+func emitFormatSpec(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	fg.room(pc)
+	fg.strResult(pc, int(in.A), "aotrt.FormatSpec(ts, %s, %s)", fg.box(pc, int(in.B)), fg.data(pc, int(in.C)))
+	return nil
+}
+
+func inferBuildStr(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	for r := in.B; r < in.B+in.C; r++ {
+		if t := st.typ(r); t.Kind != KindStr && t.Kind != KindIntStr {
+			return st.refuseTypes(ReasonString, []int32{r}, "an f-string with %s", t)
+		}
+	}
+	return gives(in, TypeStr, StopStr)
+}
+
+func emitBuildStr(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	items := make([]string, in.C)
+	for i := range items {
+		r := int(in.B) + i
+		if items[i] = fg.data(pc, r); fg.kind(pc, r) == KindIntStr {
+			items[i] = "aotrt.Int(" + items[i] + ")"
+		}
+	}
+	fg.strResult(pc, int(in.A), "aotrt.StrBuild(ts, []aotrt.Value{%s})", strings.Join(items, ", "))
+	return nil
+}
+
+// inferPercent accepts format % x of a str. A tuple is one of types that are
+// known, and not of any length.
+func inferPercent(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if st.typ(in.B).Kind != KindStr {
+		return opInfo{}, false
+	}
+	if t := st.typ(in.C); !hasText(t.Kind) {
+		return st.refuseTypes(ReasonString, []int32{in.C}, "%% of a str and %s", t)
+	}
+	return gives(in, TypeStr, StopCRecursion, StopStr)
+}
+
+func emitPercent(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	fg.room(pc)
+	fg.strResult(pc, int(in.A), "aotrt.StrPercent(ts, %s, %s)", fg.data(pc, int(in.B)), fg.box(pc, int(in.C)))
 	return nil
 }

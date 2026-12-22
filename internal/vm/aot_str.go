@@ -1,6 +1,10 @@
 package vm
 
-import "math"
+import (
+	"math"
+	"math/bits"
+	"strconv"
+)
 
 // The operations of compiled code on exact strs. They run no Python code: a
 // str of exactly the type str has no method that a program can replace, and
@@ -158,6 +162,9 @@ func (r *AOTRec) Slice(reg int, start, stop, step int64) {
 	r.Value(reg, PySlice_New(MakeInt(start), MakeInt(stop), MakeInt(step)))
 }
 
+// IntStr writes str(i) to register reg of the record.
+func (r *AOTRec) IntStr(reg int, i int64) { r.Value(reg, AOTIntStr(i)) }
+
 // AOTStrSlice is v[start:stop:step], where the bounds that are left out are
 // those of AOTSliceStart and AOTSliceStop; ok is false for a step of 0, and
 // where there is no memory.
@@ -246,4 +253,208 @@ func AOTChr(ts *ThreadState, i int64) (Value, bool) {
 		return NULL, false
 	}
 	return unicode_char(ts, rune(i)).value(), true
+}
+
+// Numbers and strs.
+//
+// The conversions between them, and the formats of int, float, bool, str and
+// None. None of these types can be changed by a program, so that what the
+// interpreter looks up on the way (__str__, __repr__, __format__, __int__) is
+// always the function that is called here. The interpreter counts the C
+// recursion there, and compiled code tests AOTStrRoom before.
+
+// AOTStrRoom reports whether str, repr, ascii, format and % of values of these
+// types raise no RecursionError now. The interpreter counts at most three
+// calls, one inside the other: that of the builtin, of the type's method, and
+// of the str that the method makes.
+func AOTStrRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 8 }
+
+// AOTIntStr is str(i), a new str.
+func AOTIntStr(i int64) Value {
+	s := newStrAlloc(aotDigits(i), PyUnicode_1BYTE_KIND, true)
+	strconv.AppendInt(PyUnicode_1BYTE_DATA(s)[:0], i, 10)
+	return s.value()
+}
+
+// aotPowers are the powers of 10 that a uint64 holds.
+var aotPowers = func() (p [20]uint64) {
+	p[0] = 1
+	for i := 1; i < len(p); i++ {
+		p[i] = 10 * p[i-1]
+	}
+	return p
+}()
+
+// aotDigits is the length of the decimal form of i.
+func aotDigits(i int64) int {
+	u, n := absUint64(i)|1, 1 // 0 has one digit too
+	if i < 0 {
+		n = 2
+	}
+	log := bits.Len64(u) * 1233 >> 12 // the logarithm, or one more
+	if u >= aotPowers[log] {
+		return n + log
+	}
+	return n + log - 1
+}
+
+// AOTFloatStr is str(x); ok is false when there is no memory for it.
+func AOTFloatStr(ts *ThreadState, x float64) (Value, bool) {
+	return aotDone(ts, float_repr(ts, MakeFloat(x)))
+}
+
+// AOTBoolStr is str(b), a shared str.
+func AOTBoolStr(b bool) Value {
+	if b {
+		return _Py_ID.True.value()
+	}
+	return _Py_ID.False.value()
+}
+
+// AOTNoneStr is str(None), a shared str.
+func AOTNoneStr() Value { return _Py_ID.None.value() }
+
+// AOTStrRepr is repr(v) of a str; ok is false where the result is too large.
+func AOTStrRepr(ts *ThreadState, v Value) (Value, bool) { return aotDone(ts, unicode_repr(ts, v)) }
+
+// AOTStrASCII is ascii(v) of a str; ok is false where the result is too large.
+func AOTStrASCII(ts *ThreadState, v Value) (Value, bool) { return aotDone(ts, PyObject_ASCII(ts, v)) }
+
+// AOTFormatSpec is format(v, spec) of an int, a float, a bool, a str or None;
+// ok is false where the interpreter raises: it reads spec again and does.
+func AOTFormatSpec(ts *ThreadState, v, spec Value) (Value, bool) {
+	empty := len(asStr(spec).data) == 0
+	switch {
+	case PyUnicode_CheckExact(v):
+		if empty {
+			return v, true
+		}
+		return aotDone(ts, unicode___format___impl(ts, v, spec))
+	case PyLong_CheckExact(v) && empty:
+		return aotDone(ts, long_to_decimal_string(ts, v))
+	case PyLong_Check(v):
+		return aotDone(ts, int___format___impl(ts, v, spec))
+	case PyFloat_CheckExact(v):
+		return aotDone(ts, float___format___impl(ts, v, spec))
+	case empty:
+		return AOTNoneStr(), true
+	}
+	return NULL, false
+}
+
+// AOTStrPercent is format % args of a str and an int, a float, a bool, a str,
+// None or a tuple of these; ok is false where the interpreter raises.
+func AOTStrPercent(ts *ThreadState, format, args Value) (Value, bool) {
+	return aotDone(ts, PyUnicode_Format(ts, format, args))
+}
+
+// AOTStrBuild is the str that BUILD_STRING makes of two or more items: exact
+// strs, and exact ints, each of which stands for the str of its digits, which
+// is then not made. ok is false where the result is too large.
+func AOTStrBuild(ts *ThreadState, items []Value) (Value, bool) {
+	n, kind, ascii := 0, uint8(PyUnicode_1BYTE_KIND), true
+	for i := range items {
+		size := 0
+		if PyLong_CheckExact(items[i]) {
+			small, _ := longValue(items[i])
+			size = aotDigits(small)
+		} else {
+			s := asStr(items[i])
+			size = PyUnicode_GET_LENGTH(s)
+			kind, ascii = max(kind, s.kind), ascii && s.ascii
+		}
+		if size > maxSsize-n {
+			return NULL, false
+		}
+		n += size
+	}
+	if kind != PyUnicode_1BYTE_KIND {
+		return aotStrBuildWide(ts, items)
+	}
+	var most rune = 127
+	if !ascii {
+		most = 255
+	}
+	r := PyUnicode_New(ts, n, most)
+	if r == nil {
+		PyErr_Clear(ts)
+		return NULL, false
+	}
+	data := PyUnicode_1BYTE_DATA(r)
+	for i := range items {
+		if PyLong_CheckExact(items[i]) {
+			small, _ := longValue(items[i])
+			data = data[len(strconv.AppendInt(data[:0], small, 10)):]
+		} else {
+			data = data[copy(data, asStr(items[i]).data):]
+		}
+	}
+	return r.value(), true
+}
+
+// aotStrBuildWide is AOTStrBuild of items with a character past Latin-1.
+func aotStrBuildWide(ts *ThreadState, items []Value) (Value, bool) {
+	strs := make([]Value, len(items))
+	for i, v := range items {
+		if PyLong_CheckExact(v) {
+			v = long_to_decimal_string(ts, v)
+		}
+		strs[i] = v
+	}
+	return aotDone(ts, _PyUnicode_JoinArray(ts, unicode_empty.value(), strs))
+}
+
+// AOTStrInt is int(v); ok is false where the interpreter raises, or its result
+// is past int64.
+func AOTStrInt(ts *ThreadState, v Value) (int64, bool) {
+	digits := asStr(v).data
+	if !asStr(v).ascii {
+		return AOTStrIntBase(ts, v, 10)
+	}
+	negative := false
+	if len(digits) > 1 && (digits[0] == '-' || digits[0] == '+') {
+		negative = digits[0] == '-'
+		digits = digits[1:]
+	}
+	// Up to 18 digits are in int64; spaces and _ are for the interpreter's
+	// function.
+	if len(digits) == 0 || len(digits) > 18 {
+		return AOTStrIntBase(ts, v, 10)
+	}
+	var i int64
+	for k := range len(digits) {
+		c := digits[k] - '0'
+		if c > 9 {
+			return AOTStrIntBase(ts, v, 10)
+		}
+		i = 10*i + int64(c)
+	}
+	if negative {
+		i = -i
+	}
+	return i, true
+}
+
+// AOTStrIntBase is int(v, base), as AOTStrInt.
+func AOTStrIntBase(ts *ThreadState, v Value, base int64) (int64, bool) {
+	if base != 0 && base < 2 || base > 36 {
+		return 0, false
+	}
+	r := PyLong_FromUnicodeObject(ts, v, int(base))
+	if r.IsNULL() {
+		PyErr_Clear(ts)
+		return 0, false
+	}
+	small, large := longValue(r)
+	return small, large == nil
+}
+
+// AOTStrFloat is float(v); ok is false where the interpreter raises.
+func AOTStrFloat(ts *ThreadState, v Value) (float64, bool) {
+	r := PyFloat_FromString(ts, v)
+	if r.IsNULL() {
+		PyErr_Clear(ts)
+		return 0, false
+	}
+	return PyFloat_AS_DOUBLE(r), true
 }

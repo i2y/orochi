@@ -1,6 +1,7 @@
 package gentest_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/aot"
@@ -117,4 +118,57 @@ for unit in 'a', 'xyz', '\xe9', '\u3042b', '\U0001f600':
           text.has(r, unit * 3), text.has(r, 'nothing'), text.chars_count(r, unit), text.length(text.repeat(r, 3)))
     print(text.concat_shared(r, unit), text.eq(r, unit * 5000), text.lt(r, r + 'a'), text.lt(r + 'a', r))
 `)
+}
+
+// TestFormatStops checks the stops of f-strings, % and the conversions of
+// strs to numbers, and what a deferred part of an f-string is when a later part
+// stops: the interpreter goes on with the strs of the parts before it.
+func TestFormatStops(t *testing.T) {
+	out, c := kernelCompare(t, `
+import traceback
+import formats
+
+def show(label, f):
+    try:
+        r = f()
+    except BaseException as e:
+        print(label, 'raises', type(e).__name__, e)
+        print(''.join(traceback.format_exception(e)), end='')
+    else:
+        print(label, type(r).__name__, ascii(r))
+
+show('int', lambda: formats.num_int('12x'))
+show('large int', lambda: formats.num_int('1' * 30))
+show('base', lambda: formats.num_base('12', 1))
+show('float', lambda: formats.num_float(''))
+show('spec', lambda: formats.f_spec_wrong('a'))
+show('spec of None', lambda: formats.f_spec_none(2))
+show('spec of the loop', lambda: formats.spec_int(5, '9' * 30))
+show('percent', lambda: formats.percent_wrong('a'))
+show('percent of a large float', lambda: formats.percent_int_of_float(1e300))
+show('percent of nan', lambda: formats.percent_int_of_float(float('nan')))
+show('later part', lambda: formats.f_quotient(12, 0))
+show('later call', lambda: formats.f_call(7, 0))
+show('large sum', lambda: formats.f_ints(2**63 - 1, 1))
+show('large square', lambda: formats.f_loop(3))
+
+print([formats.f_bool(b) is str(b) for b in (True, False)], [formats.str_bool(b) is repr(b) for b in (True, False)],
+      formats.f_none(), formats.str_none() is str(None), formats.str_int(5) is formats.str_int(5), str(5) is str(5),
+      [formats.format_text('%s', s) is s for s in ('a', 'ab', '')], ['%s' % s is s for s in ('a', 'ab', '')])
+`)
+	aotCheckOutput(t, out, "int raises ValueError invalid literal for int() with base 10: '12x'",
+		"large int int "+strings.Repeat("1", 30)+"\n", "later part raises ZeroDivisionError",
+		"later call raises ZeroDivisionError", "large sum str '9223372036854775807 + 1 = 9223372036854775808\\n'\n",
+		"percent raises TypeError format argument: %d requires a real number, not str")
+	checkStops(t, c, []stopCase{
+		{"formats", "num_int", aot.StopStr, 0, "before"},
+		{"formats", "num_base", aot.StopStr, 0, "before"},
+		{"formats", "num_float", aot.StopStr, 0, "before"},
+		{"formats", "f_spec_wrong", aot.StopStr, 0, "before"},
+		{"formats", "f_spec_none", aot.StopStr, 0, "before"},
+		{"formats", "spec_int", aot.StopStr, 0, "before"},
+		{"formats", "percent_wrong", aot.StopStr, 0, "before"},
+		{"formats", "f_quotient", aot.StopZeroDivisor, 0, "before"},
+		{"formats", "f_ints", aot.StopIntOverflow, 0, "before"},
+	})
 }

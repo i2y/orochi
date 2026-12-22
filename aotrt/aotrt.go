@@ -142,6 +142,9 @@ const (
 	BuiltinLen   = vm.AOTBuiltinLen
 	BuiltinOrd   = vm.AOTBuiltinOrd
 	BuiltinChr   = vm.AOTBuiltinChr
+	BuiltinStr   = vm.AOTBuiltinStr
+	BuiltinRepr  = vm.AOTBuiltinRepr
+	BuiltinAscii = vm.AOTBuiltinASCII
 
 	BuiltinIsinstance = vm.AOTBuiltinIsinstance
 	BuiltinSuper      = vm.AOTBuiltinSuper

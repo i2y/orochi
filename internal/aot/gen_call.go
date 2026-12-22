@@ -76,7 +76,7 @@ func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
 	default:
 		room := ""
 		if fg.g.compares(callee.gf) {
-			room = "!aotrt.CompareRoom(ts)"
+			room = "!aotrt.StrRoom(ts)"
 		}
 		fg.line("if !%s {", fg.scratch("checked"))
 		fg.stopIf(StopCallee, anyOf(fmt.Sprintf("!aotrt.CheckFrame(ts, f, &%s)", fg.gf.closure()), room), pc)
