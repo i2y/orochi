@@ -2158,6 +2158,20 @@ eval:
 									}
 								}
 							}
+						} else if ce.kind == cacheStoreAdd && !value.IsNULL() {
+							// The attributes that a constructor sets, while there
+							// is room for them. appendShapeValue, written out for
+							// this case: a call would make this function's frame
+							// larger and every loop slower.
+							if l := tp.layout; layoutHasManagedExtDict(l) {
+								ext, next := instExtOf(obj, l), cacheShape(ce)
+								if n := len(ext.shapeValues); next != nil && ext.shape != nil && next.parent == ext.shape && next.index == n && n < cap(ext.shapeValues) {
+									ext.shapeValues = ext.shapeValues[:n+1]
+									ext.shapeValues[n] = value
+									ext.shape = next
+									stored = true
+								}
+							}
 						}
 						continue
 					}

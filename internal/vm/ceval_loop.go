@@ -989,14 +989,7 @@ resume:
 						case cacheStoreAdd:
 							next := cacheShape(ce)
 							if next != nil && next.parent == ext.shape && next.index >= 0 {
-								if len(ext.shapeValues) == 0 && cap(ext.shapeValues) == 0 {
-									ext.shapeValues = make([]Value, 0, 4)
-								}
-								for len(ext.shapeValues) <= next.index {
-									ext.shapeValues = append(ext.shapeValues, NULL)
-								}
-								ext.shapeValues[next.index] = value
-								ext.shape = next
+								appendShapeValue(ext, next, value)
 								stored = true
 							}
 						}
