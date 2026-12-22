@@ -557,7 +557,10 @@ func _PyErr_ProgramDecodedTextObject(ts *ThreadState, filename Value, lineno int
 	}
 
 	var fp io.ReadSeeker
-	if ts.interp.sandbox != nil {
+	if data, ok := embeddedProgramSource(ts, asStr(filename).goString()); ok {
+		// orochi: a file of the program of an orochi-compile binary.
+		fp = bytes.NewReader(data)
+	} else if ts.interp.sandbox != nil {
 		// orochi: sandboxReadFile refuses a FIFO and a device, on which
 		// Py_fopen and the reads could wait for good.
 		var path Value
