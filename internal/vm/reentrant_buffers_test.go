@@ -7,6 +7,7 @@ package vm
 import (
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -260,4 +261,82 @@ for f in view, deeper:
         mapped.close()
 print('closed')
 `)
+}
+
+// TestMemoryviewCompareWithOtherStruct replaces struct.Struct, which
+// memoryview's comparison imports, by a class whose unpack_from returns other
+// objects than tuples. CPython reads them as tuples.
+func TestMemoryviewCompareWithOtherStruct(t *testing.T) {
+	inChild(t, func() {
+		checkOutput(t, reentrantPrologue+`
+import struct, array
+class S:
+    def __init__(self, fmt): pass
+    def unpack_from(self, view): return self.r
+a, b = (memoryview(array.array('w', 'ab')) for i in range(2))
+real = struct.Struct
+struct.Struct = S
+for S.r in [1], 5, 'x', None, {}, 1.5, (1,), (), (1, 2):
+    t(lambda: a == b)
+struct.Struct = real
+print(a == b)
+`, `TypeError unpack_from() should return a tuple, not list
+TypeError unpack_from() should return a tuple, not int
+TypeError unpack_from() should return a tuple, not str
+TypeError unpack_from() should return a tuple, not NoneType
+TypeError unpack_from() should return a tuple, not dict
+TypeError unpack_from() should return a tuple, not float
+True
+True
+True
+False
+`)
+	})
+}
+
+// TestMemoryviewReleasedInUse releases a memoryview of an mmap, and closes the
+// mmap, from the index of an assignment and from the __buffer__ of what the
+// view is compared with. CPython goes on with the memory that is gone.
+func TestMemoryviewReleasedInUse(t *testing.T) {
+	inChild(t, func() {
+		checkOutput(t, reentrantPrologue+`
+import mmap, struct
+def close():
+    m.release(); mm.close()
+class Index:
+    def __index__(self): close(); return 1
+class Compared:
+    def __buffer__(self, flags): t(close); return memoryview(bytes(4096))
+for f in 'c', 'B', 'b', '?', 'h', 'd':
+    mm = mmap.mmap(-1, 4096)
+    m = memoryview(mm).cast(f)
+    t(m.__setitem__, Index(), b'x' if f == 'c' else 1)
+    mm = mmap.mmap(-1, 4096)
+    m = memoryview(mm).cast(f)
+    t(m.__getitem__, Index())
+mm = mmap.mmap(-1, 4096)
+m = memoryview(mm)
+print(m == Compared(), m != Compared(), Compared() == m)
+class S:
+    def __init__(self, fmt): pass
+    def unpack_from(self, view):
+        global armed
+        if armed: armed = False; t(close)
+        return 1,
+real = struct.Struct
+struct.Struct = S
+armed = True
+print(m == m.cast('b'))
+armed = True
+print(m.cast('b') == m)
+struct.Struct = real
+t(close)
+print(m == m, m == Compared())
+`, func() string {
+			const released = "ValueError operation forbidden on released memoryview object\n"
+			const held = "BufferError memoryview has 1 exported buffer\n"
+			return strings.Repeat(released, 12) + held + held + held + "True False True\n" +
+				held + "True\n" + held + "True\nNone\nTrue False\n"
+		}())
+	})
 }
