@@ -204,10 +204,61 @@ func sqliteFreeSandboxAuth(a *sqliteSandboxAuth) {
 // leave out.
 var errSandboxIgnored = errors.New("ignored")
 
+// sqliteSandboxPragmas are the pragmas that a sandbox lets through, which act
+// on the connection and its databases, or tell about them.
+var sqliteSandboxPragmas = map[string]bool{
+	"analysis_limit": true, "application_id": true, "auto_vacuum": true, "automatic_index": true,
+	"busy_timeout": true, "cache_size": true, "cache_spill": true, "case_sensitive_like": true,
+	"cell_size_check": true, "checkpoint_fullfsync": true, "collation_list": true, "compile_options": true,
+	"count_changes": true, "data_version": true, "database_list": true, "default_cache_size": true,
+	"defer_foreign_keys": true, "empty_result_callbacks": true, "encoding": true, "foreign_key_check": true,
+	"foreign_key_list": true, "foreign_keys": true, "freelist_count": true, "full_column_names": true,
+	"fullfsync": true, "function_list": true, "ignore_check_constraints": true, "incremental_vacuum": true,
+	"index_info": true, "index_list": true, "index_xinfo": true, "integrity_check": true, "journal_mode": true,
+	"journal_size_limit": true, "legacy_alter_table": true, "locking_mode": true, "max_page_count": true,
+	"module_list": true, "optimize": true, "page_count": true, "page_size": true,
+	"pragma_list": true, "query_only": true, "quick_check": true, "read_uncommitted": true,
+	"recursive_triggers": true, "reverse_unordered_selects": true, "schema_version": true, "secure_delete": true,
+	"short_column_names": true, "shrink_memory": true, "synchronous": true, "table_info": true, "table_list": true,
+	"table_xinfo": true, "temp_store": true, "threads": true, "trusted_schema": true, "user_version": true,
+	"wal_autocheckpoint": true, "wal_checkpoint": true, "writable_schema": true,
+}
+
+// sqliteSandboxPragma is the check of the pragma name, in any case, with an
+// argument or without one: nil when SQLite may run it, errSandboxForbidden
+// for one that the sandbox refuses, and errSandboxIgnored for a name that it
+// does not know, as SQLite does nothing for one that it does not know.
+func sqliteSandboxPragma(name string, argument bool) error {
+	name = strings.ToLower(name)
+	switch name {
+	case "temp_store_directory", "data_store_directory", "soft_heap_limit", "hard_heap_limit":
+		// State of the whole process, which may be read.
+		if argument {
+			return errSandboxForbidden
+		}
+		return nil
+	case "lock_proxy_file":
+		// Locks by way of a file that it names (darwin).
+		return errSandboxForbidden
+	case "mmap_size":
+		// SQLite reads the file then, and maps no page of it that goes away
+		// when the code cuts the file: using one is a fault, which ends the
+		// process.
+		if argument {
+			return errSandboxIgnored
+		}
+		return nil
+	}
+	if !sqliteSandboxPragmas[name] {
+		return errSandboxIgnored
+	}
+	return nil
+}
+
 // check is the sandbox's part of the authorizer: ATTACH (and the one of
 // VACUUM INTO) by sqliteSandboxCheck, of a file name that SQLite knows when
-// it prepares the statement (not ATTACH ?), and the pragmas that set
-// process-wide state.
+// it prepares the statement (not ATTACH ?), and the pragmas
+// (sqliteSandboxPragma).
 func (a *sqliteSandboxAuth) check(action int32, arg1, arg2 uintptr) (error, string) {
 	switch action {
 	case sqlite3.SQLITE_ATTACH:
@@ -217,19 +268,10 @@ func (a *sqliteSandboxAuth) check(action int32, arg1, arg2 uintptr) (error, stri
 		name := sqliteGoString(arg1)
 		return sqliteSandboxCheck(a.sb, name, a.uri), name
 	case sqlite3.SQLITE_PRAGMA:
-		if arg1 == 0 || arg2 == 0 {
-			return nil, ""
-		}
-		switch strings.ToLower(sqliteGoString(arg1)) {
-		case "temp_store_directory", "data_store_directory", "soft_heap_limit", "hard_heap_limit":
+		if arg1 == 0 {
 			return errSandboxForbidden, ""
-		case "mmap_size":
-			// SQLite leaves a pragma out whose authorizer returns
-			// SQLITE_IGNORE. It reads the file then, and maps no page of it
-			// that goes away when the code cuts the file: using one is a
-			// fault, which ends the process.
-			return errSandboxIgnored, ""
 		}
+		return sqliteSandboxPragma(sqliteGoString(arg1), arg2 != 0), ""
 	}
 	return nil, ""
 }
