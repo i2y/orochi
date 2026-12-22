@@ -4,10 +4,12 @@
 //
 // orochi: argbuf and arglen are a []byte. bytes_per_sep_group is C's
 // Py_ssize_t (an int in 3.14). Py_hexdigits is bytesobject.go's (C's is in
-// Python/codecs.c). Left out of the 3.15 port: the shufflevector SIMD
-// hexlify, which changes only speed.
+// Python/codecs.c). The hexlify with vector instructions is one that works
+// on 64-bit words.
 
 package vm
+
+import "encoding/binary"
 
 /* Format bytes as hexadecimal */
 
@@ -91,13 +93,7 @@ func _Py_strhex_impl(ts *ThreadState, argbuf []byte,
 	var c byte
 
 	if bytes_per_sep_group == 0 {
-		for i, j = 0, 0; i < arglen; i++ {
-			c = argbuf[i]
-			retbuf[j] = Py_hexdigits[c>>4]
-			j++
-			retbuf[j] = Py_hexdigits[c&0x0f]
-			j++
-		}
+		_Py_hexlify(argbuf, retbuf)
 	} else {
 		/* The number of complete chunk+sep periods */
 		chunks := int(uint64(arglen-1) / abs_bytes_per_sep)
@@ -153,6 +149,36 @@ func _Py_strhex_impl(ts *ThreadState, argbuf []byte,
 	}
 
 	return retval
+}
+
+// _Py_hexlify writes the hex digits of the bytes of src to dst, which is
+// twice as long.
+//
+// orochi: _Py_hexlify_simd of C makes the digits of 16 bytes at once with
+// vector instructions; here they are made for 4 bytes at once in a uint64.
+func _Py_hexlify(src, dst []byte) {
+	for len(src) >= 8 && len(dst) >= 16 {
+		binary.LittleEndian.PutUint64(dst, hexlify4(binary.LittleEndian.Uint32(src)))
+		binary.LittleEndian.PutUint64(dst[8:], hexlify4(binary.LittleEndian.Uint32(src[4:])))
+		src, dst = src[8:], dst[16:]
+	}
+	for i, c := range src {
+		dst[2*i] = Py_hexdigits[c>>4]
+		dst[2*i+1] = Py_hexdigits[c&0x0f]
+	}
+}
+
+// hexlify4 returns the 8 hex digits of the 4 bytes of v, the lowest byte
+// first in both.
+func hexlify4(v uint32) uint64 {
+	const ones = 0x0101010101010101
+	x := uint64(v)
+	x = (x | x<<16) & 0x0000ffff0000ffff
+	x = (x | x<<8) & 0x00ff00ff00ff00ff
+	// Interleave the high and low digits.
+	x = x>>4&0x000f000f000f000f | x&0x000f000f000f000f<<8
+	letters := (x + 6*ones) >> 4 & ones // 1 for a digit over 9
+	return x + '0'*ones + letters*('a'-'0'-10)
 }
 
 // _Py_strhex returns a str() containing the hex representation of argbuf.
