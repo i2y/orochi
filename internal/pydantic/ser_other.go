@@ -434,7 +434,18 @@ func (s *definitionRefSerializer) enter(ts *TS, value Value, st *serState) bool 
 		raiseRecursion(ts, e)
 		return false
 	}
+	// orochi: 255 definitions of thousands of levels each are too much for the
+	// stack.
+	if vm.X_Py_EnterTreeCall(ts, whileSerializing) < 0 {
+		st.guard.leave(value, s.definition)
+		return false
+	}
 	return true
+}
+
+func (s *definitionRefSerializer) leave(ts *TS, value Value, st *serState) {
+	vm.Py_LeaveRecursiveCall(ts)
+	st.guard.leave(value, s.definition)
 }
 
 func (s *definitionRefSerializer) toPython(ts *TS, value Value, st *serState) Value {
@@ -442,14 +453,14 @@ func (s *definitionRefSerializer) toPython(ts *TS, value Value, st *serState) Va
 		return vm.NULL
 	}
 	result := s.definition.value.toPython(ts, value, st)
-	st.guard.leave(value, s.definition)
+	s.leave(ts, value, st)
 	return result
 }
 
 func (s *definitionRefSerializer) jsonKey(ts *TS, key Value, st *serState) (string, bool) {
 	// orochi: a definition can refer to itself directly, where the crate runs
 	// out of stack.
-	if vm.X_Py_CheckVisit(ts) || vm.Py_EnterRecursiveCall(ts, " while serializing a key") != 0 {
+	if vm.X_Py_EnterTreeCall(ts, " while serializing a key") < 0 {
 		return "", false
 	}
 	defer vm.Py_LeaveRecursiveCall(ts)
@@ -461,7 +472,7 @@ func (s *definitionRefSerializer) serJSON(ts *TS, value Value, w *jsonWriter, st
 		return false
 	}
 	ok := s.definition.value.serJSON(ts, value, w, st)
-	st.guard.leave(value, s.definition)
+	s.leave(ts, value, st)
 	return ok
 }
 
@@ -470,6 +481,9 @@ func (s *definitionRefSerializer) getName() string { return "definition-ref" }
 // retryWithLaxCheck is false while the definition is asked already.
 func (s *definitionRefSerializer) retryWithLaxCheck() bool {
 	if s.lax == unset && !s.asking {
+		if vm.X_Py_StackIsLow() {
+			return true
+		}
 		s.asking = true
 		s.lax = someBool(s.definition.value.retryWithLaxCheck())
 		s.asking = false

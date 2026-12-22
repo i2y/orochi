@@ -69,6 +69,7 @@ type definitionsBuilderOf[T any] struct {
 	// ended is set when the build ends for another reason than an error in the
 	// schema: it is too deep, or the run is over (see enterBuild).
 	ended bool
+	names *nameBudget
 }
 
 // enterBuild begins the build of a validator or a serializer, which the caller
@@ -88,8 +89,19 @@ func (b *definitionsBuilderOf[T]) enterBuild(ts *TS, where string) bool {
 	return true
 }
 
+// nameBudget limits the names that validators make when they are first asked for
+// them. orochi: definitions that refer to each other in a chain have names that
+// hold each other, a few GB for a schema of a few MB, and no thread state to look
+// at the memory limit with.
+type nameBudget struct {
+	left  int // bytes
+	depth int // of the call
+}
+
+const maxNameDepth = 1 << 16
+
 func newDefinitionsBuilder[T any](usePrebuilt bool) *definitionsBuilderOf[T] {
-	return &definitionsBuilderOf[T]{usePrebuilt: usePrebuilt}
+	return &definitionsBuilderOf[T]{usePrebuilt: usePrebuilt, names: &nameBudget{left: 64 << 20}}
 }
 
 // getDefinition is get_definition: the entry of reference, which may be filled

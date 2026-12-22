@@ -22,9 +22,11 @@ type listOptions struct {
 	itemValidator validator // nil takes anything
 	limits        lengthLimits
 	name          string // once it is known: see lazyName
+	names         *nameBudget
 }
 
 func (v *listOptions) build(ts *TS, schema, config Value, defs *definitionsBuilder) bool {
+	v.names = defs.names
 	var ok bool
 	if v.itemValidator, ok = getItemsSchema(ts, schema, config, defs); !ok {
 		return false
@@ -49,14 +51,21 @@ func (v *listOptions) lazyName(kind string) string {
 	if v.name != "" {
 		return v.name
 	}
+	b := v.names
+	if b.left <= 0 || b.depth >= maxNameDepth {
+		return kind + "[...]"
+	}
 	name := "any"
 	if v.itemValidator != nil {
+		b.depth++
 		name = v.itemValidator.getName()
+		b.depth--
 	}
-	if name == "..." {
+	if name == "..." || b.left < len(name) {
 		return kind + "[...]"
 	}
 	v.name = kind + "[" + name + "]"
+	b.left -= len(v.name)
 	return v.name
 }
 

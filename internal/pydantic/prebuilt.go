@@ -90,7 +90,14 @@ func prebuiltValidatorOf(ts *TS, typ string, schema Value) validator {
 }
 
 func (v *prebuiltValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
-	return v.validator.validate(ts, in, st)
+	// orochi: the validator of a class can hold that of another class, and so
+	// on, so the depth of a schema is no bound of the stack.
+	if vm.X_Py_EnterTreeCall(ts, " while validating") < 0 {
+		return vm.NULL, errInternal
+	}
+	r, err := v.validator.validate(ts, in, st)
+	vm.Py_LeaveRecursiveCall(ts)
+	return r, err
 }
 
 func (v *prebuiltValidator) getName() string { return v.validator.getName() }

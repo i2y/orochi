@@ -144,6 +144,21 @@ func Py_EnterRecursiveCall(ts *ThreadState, where string) int {
 // Py_LeaveRecursiveCall is CPython's Py_LeaveRecursiveCall.
 func Py_LeaveRecursiveCall(ts *ThreadState) { _Py_LeaveRecursiveCall(ts) }
 
+// X_Py_EnterTreeCall is Py_EnterRecursiveCall for the call of a tree of Go
+// nodes, such as a validator, that can be 10,000 levels deep and does not count
+// them: it looks at the size of the stack at every call, not at every 32nd, and
+// whether the run ends (X_Py_CheckVisit).
+func X_Py_EnterTreeCall(ts *ThreadState, where string) int {
+	if _Py_CheckVisit(ts) || native_stack_check(ts, where) < 0 {
+		return -1
+	}
+	return _Py_EnterRecursiveCall(ts, where)
+}
+
+// X_Py_StackIsLow reports whether X_Py_EnterTreeCall would raise RecursionError
+// for the size of the stack, for code without a thread state.
+func X_Py_StackIsLow() bool { return goroutine_stack_used() >= maxNativeStack }
+
 // FloatObjectSetValue sets the value of the float object f, an instance of
 // a float subtype that Go code allocated (C's f->ob_fval = v).
 func FloatObjectSetValue(f *FloatObject, v float64) { f.obFval = v }

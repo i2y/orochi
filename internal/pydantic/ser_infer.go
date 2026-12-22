@@ -596,7 +596,11 @@ func callPydanticSerializer(ts *TS, own *schemaSerializerObject, value Value, w 
 	old := st.config
 	st.config = own.config
 	// With serialize_as_any the other functions would come back here.
-	result := serNoInfer(ts, own.serializer, value, w, st)
+	result := vm.NULL
+	if vm.X_Py_EnterTreeCall(ts, whileSerializing) == 0 {
+		result = serNoInfer(ts, own.serializer, value, w, st)
+		vm.Py_LeaveRecursiveCall(ts)
+	}
 	st.config = old
 	return result
 }

@@ -207,6 +207,10 @@ func (s *unionSerializer) leftToRight(ts *TS, c *unionCall, st *serState) (resul
 		}
 		errors = append(errors, vm.PyErr_GetRaisedException(ts))
 	}
+	// The error of a union has the texts of all errors below it.
+	if vm.X_Py_CheckVisit(ts) {
+		return vm.NULL, false
+	}
 	if st.check != serCheckNone {
 		raiseUnionErrors(ts, append([]Value(nil), errors...))
 		return vm.NULL, false

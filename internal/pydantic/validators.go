@@ -114,6 +114,11 @@ func buildValidator(ts *TS, schema, config Value, defs *definitionsBuilder) (val
 		}
 		return nil, false
 	}
+	// Each level can have a name as long as all below it.
+	if vm.X_Py_CheckVisit(ts) {
+		defs.ended = true
+		return nil, false
+	}
 	return result, true
 }
 

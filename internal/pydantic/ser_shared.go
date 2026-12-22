@@ -21,6 +21,10 @@ func buildSerializer(ts *TS, schema, config Value, defs *serDefinitionsBuilder) 
 	if s == nil {
 		return nil
 	}
+	if vm.X_Py_CheckVisit(ts) {
+		defs.ended = true
+		return nil
+	}
 	return wrapPolymorphism(ts, s, schema)
 }
 
@@ -203,6 +207,8 @@ func (s *polymorphismTrampoline) retryWithLaxCheck() bool { return s.serializer.
 // model or dataclass has already.
 type prebuiltSerializer struct{ own *schemaSerializerObject }
 
+const whileSerializing = " while serializing"
+
 // prebuiltSerializerOf is try_get_from_schema.
 func prebuiltSerializerOf(ts *TS, typ string, schema Value) (typeSerializer, bool) {
 	v, ok := getPrebuilt(ts, typ, schema, strDunderPydanticSerializer)
@@ -220,20 +226,41 @@ func prebuiltSerializerOf(ts *TS, typ string, schema Value) (typeSerializer, boo
 	return prebuiltSerializer{own}, true
 }
 
+// orochi: the serializer of a class can hold that of another class, and so on, so
+// the depth of a schema is no bound of the stack.
+
 func (s prebuiltSerializer) toPython(ts *TS, value Value, st *serState) Value {
-	return s.own.serializer.toPython(ts, value, st)
+	if vm.X_Py_EnterTreeCall(ts, whileSerializing) < 0 {
+		return vm.NULL
+	}
+	result := s.own.serializer.toPython(ts, value, st)
+	vm.Py_LeaveRecursiveCall(ts)
+	return result
 }
 
 func (s prebuiltSerializer) jsonKey(ts *TS, key Value, st *serState) (string, bool) {
-	return s.own.serializer.jsonKey(ts, key, st)
+	if vm.X_Py_EnterTreeCall(ts, whileSerializing) < 0 {
+		return "", false
+	}
+	text, ok := s.own.serializer.jsonKey(ts, key, st)
+	vm.Py_LeaveRecursiveCall(ts)
+	return text, ok
 }
 
 func (s prebuiltSerializer) serJSON(ts *TS, value Value, w *jsonWriter, st *serState) bool {
-	return s.own.serializer.serJSON(ts, value, w, st)
+	if vm.X_Py_EnterTreeCall(ts, whileSerializing) < 0 {
+		return false
+	}
+	ok := s.own.serializer.serJSON(ts, value, w, st)
+	vm.Py_LeaveRecursiveCall(ts)
+	return ok
 }
 
-func (s prebuiltSerializer) getName() string         { return s.own.serializer.getName() }
-func (s prebuiltSerializer) retryWithLaxCheck() bool { return s.own.serializer.retryWithLaxCheck() }
+func (s prebuiltSerializer) getName() string { return s.own.serializer.getName() }
+
+func (s prebuiltSerializer) retryWithLaxCheck() bool {
+	return vm.X_Py_StackIsLow() || s.own.serializer.retryWithLaxCheck()
+}
 
 /* ----- any.rs */
 

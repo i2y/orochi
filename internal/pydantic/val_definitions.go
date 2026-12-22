@@ -58,19 +58,16 @@ func recursionErrorType(e recursionError) errorType {
 }
 
 func (v *definitionRefValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
-	// orochi: definitions whose unions refer to each other twice take a time that
-	// doubles with each of them, without Python code that could end the run.
-	if vm.X_Py_CheckVisit(ts) {
-		return vm.NULL, errInternal
-	}
 	// This validator does not support partial validation yet, so that is
 	// turned off, to avoid wrong results.
 	st.allowPartial = partialOff
 
 	// orochi: an input without an identity has no guard, so a definition that
 	// refers to itself without taking an item of the input never ends. The
-	// crate runs out of stack then.
-	if vm.Py_EnterRecursiveCall(ts, " while validating") < 0 {
+	// crate runs out of stack then. And definitions whose unions refer to each
+	// other twice take a time that doubles with each of them, without Python code
+	// that could end the run.
+	if vm.X_Py_EnterTreeCall(ts, " while validating") < 0 {
 		return vm.NULL, errInternal
 	}
 	r, err := v.validateGuarded(ts, in, st)
@@ -93,7 +90,7 @@ func (v *definitionRefValidator) validateGuarded(ts *TS, in input, st *validatio
 }
 
 func (v *definitionRefValidator) defaultValue(ts *TS, outerLoc *locItem, st *validationState) (Value, bool, *valError) {
-	if vm.Py_EnterRecursiveCall(ts, " while validating") < 0 {
+	if vm.X_Py_EnterTreeCall(ts, " while validating") < 0 {
 		return vm.NULL, false, errInternal
 	}
 	r, ok, err := defaultValue(ts, v.definition.value, outerLoc, st)
@@ -105,7 +102,11 @@ func (v *definitionRefValidator) validateAssignment(ts *TS, obj Value, field str
 	if e := st.recursion.enter(obj, v.definition); e != recursionOK {
 		return vm.NULL, newValError(recursionErrorType(e), pythonInput(obj))
 	}
-	r, err := validateAssignment(ts, v.definition.value, obj, field, value, st)
+	r, err := vm.NULL, errInternal
+	if vm.X_Py_EnterTreeCall(ts, " while validating") == 0 {
+		r, err = validateAssignment(ts, v.definition.value, obj, field, value, st)
+		vm.Py_LeaveRecursiveCall(ts)
+	}
 	st.recursion.leave(obj, v.definition)
 	return r, err
 }
