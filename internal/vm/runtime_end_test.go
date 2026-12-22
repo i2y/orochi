@@ -115,6 +115,35 @@ func TestRunEndGILs(t *testing.T) {
 	}
 }
 
+// TestRunEndDescriptor ends a run between the opening of a descriptor and the
+// GIL, which its thread wants next: the thread closes the descriptor.
+func TestRunEndDescriptor(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(ts.interp)
+	PyEval_SaveThread(ts)
+	var fds [2]int
+	if err := unix.Pipe(fds[:]); err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[0])
+	done := endedRun(ts, func(ts *ThreadState) {
+		save := PyEval_SaveThread(ts)
+		run_end(ts.interp.runtime)
+		restore_or_close(save, -1, fds[1])
+	})
+	if _, ok := within(t, "the thread", done).(runExit); !ok {
+		t.Error("the thread went on")
+	}
+	read := make(chan int, 1)
+	go func() {
+		n, _ := unix.Read(fds[0], make([]byte, 1))
+		read <- n
+	}()
+	if n := within(t, "the read of the pipe, whose other end is open", read); n != 0 {
+		t.Errorf("read %d bytes", n)
+	}
+}
+
 // TestRunEndPanics checks the panics of orochi itself: they go on, but in a
 // run that has ended they are part of the end.
 func TestRunEndPanics(t *testing.T) {

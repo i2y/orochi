@@ -29,8 +29,14 @@ func TestMappedFileCutExecutor(t *testing.T) {
 		if res = execute(t, e, code+"threading.Thread(target=lambda: (time.sleep(0.1), cut()[0]), daemon=True).start()"); res.Stop != StopFinished {
 			t.Errorf("a thread: %s", resultJSON(res))
 		}
-		time.Sleep(500 * time.Millisecond)
-		if res = execute(t, e, "print('ran')"); res.Stop != StopCrash || !res.SessionLost || strings.Contains(res.Stdout, "ran") {
+		// The thread ends the session soon.
+		for wait := 0; ; wait++ {
+			time.Sleep(500 * time.Millisecond)
+			if res = execute(t, e, "print('ran')"); res.Stop != StopFinished || wait == 40 {
+				break
+			}
+		}
+		if res.Stop != StopCrash || !res.SessionLost || strings.Contains(res.Stdout, "ran") {
 			t.Errorf("after the thread: %s", resultJSON(res))
 		}
 		if res = execute(t, e, "1 + 1"); res.Value != "2" {
