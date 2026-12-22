@@ -211,7 +211,8 @@ func toolsDescription(exec orochi.ExecOptions) string {
 			params = strings.Join(t.Params, ", ")
 		}
 		fmt.Fprintf(&b, " %s(%s)", t.Name, params)
-		if d := strings.Join(strings.Fields(t.Description), " "); d != "" {
+		// The ";" and the "." below end the entry, without a period of its own.
+		if d := strings.TrimSuffix(strings.Join(strings.Fields(t.Description), " "), "."); d != "" {
 			b.WriteString(": " + d)
 		}
 	}
