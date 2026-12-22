@@ -1,0 +1,599 @@
+package gentest_test
+
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/aot/gentest/progrun"
+)
+
+// genericPrograms are programs of functions in whose compiled code the
+// interpreter's own code does some of the instructions.
+var genericPrograms = map[string]string{
+	// What no rule compiles, between code that is typed.
+	"instructions": `
+import sys
+def imports(n):
+    import math
+    from collections import deque, OrderedDict as od
+    import os.path as p
+    s = 0
+    for i in range(n):
+        s += i * 2
+    d = deque([s, n])
+    return s, math.floor(s / 3), d, od([(1, s)]), p.basename("a/b")
+print(imports(5), imports(5.0) if False else None)
+def missing(n):
+    s = n + 1
+    from math import no_such_name
+    return s
+try:
+    missing(1)
+except ImportError as e:
+    print(type(e).__name__, e.__traceback__.tb_next.tb_lineno)
+def prints(a, b=2, *rest, c=3.5, **more):
+    s = a * b
+    print("prints", a, b, rest, c, sorted(more.items()), s, sep="|")
+    for x in rest:
+        s += x
+        print(x, end=";")
+    print()
+    return s + c
+print(prints(1), prints(1, 4), prints(1, 2, 3, 4, c=1), prints(b=5, a=2, z=1, y=[2]))
+def displays(a, b, c):
+    s = {a, b, *c}
+    d = {a: b, **{str(x): x for x in c}}
+    l = [a, *c, b]
+    t = (*c, a)
+    first, *mid, last = l
+    del d[a]
+    l[1:2] = [a + b] * 3
+    del l[0]
+    return sorted(s), d, l, t, first, mid, last, l[::-1], l[a:b]
+print(displays(1, 3, [5, 6]), displays(0, 2, (7,)))
+def strings(a, b, name):
+    x = a * b
+    y = f"{name!r:>8}|{x:5.1f}|{a=}"
+    return y + name.center(9, "*") + "%s-%d" % (name, a), name.join(["1", "2"])
+print(strings(2, 3, "ab"), strings(1, 0.5, "q"))
+def swaps(a, b):
+    a, b = b, a
+    print(a, b)
+    a, b = b + 1, a
+    del b
+    try:
+        return a, b
+    except UnboundLocalError as e:
+        print(e)
+    b = a
+    return a, b
+print(swaps(1, 2), swaps(1.5, 2))
+def deletes(n):
+    k = n * 2
+    if n > 1:
+        print("delete", k)
+        del k
+    n += 1
+    return k + n
+print(deletes(1))
+try:
+    deletes(2)
+except UnboundLocalError as e:
+    print(e, e.__traceback__.tb_next.tb_lineno)
+def matches(v, n):
+    n = n * 2
+    match v:
+        case [a, b]:
+            return a + b + n
+        case {"x": x, **rest}:
+            return x, rest, n
+        case str():
+            return v + str(n)
+        case _:
+            return n
+print(matches([1, 2], 3), matches({"x": 1, "y": 2}, 4), matches("s", 1), matches(3.5, 2))
+def lambdas(n):
+    k = 3
+    f = lambda x, y=n: x * y
+    g = [f(i) for i in range(n)]
+    return f(2) + n * k, g, sorted(g, key=lambda x: -x)
+print(lambdas(4))
+def big(n):
+    m = n * 123456789012345678901234567890
+    return m - n, n + 2j, n * 1.5
+print(big(2), big(True))
+def local_class(n):
+    class C:
+        k = 5
+        def get(self):
+            return self.k
+    return C().get() * n
+print(local_class(3))
+`,
+	// The calls of functions that do not compile, and what they return.
+	"calls": `
+import sys
+def interpreted(x):
+    yield x
+def makes(x):
+    return list(interpreted(x))
+async def never(): pass
+def plain(*a, **k):
+    exec("x = 1")
+    return len(a) + len(k)
+def typed(a, b):
+    return a * b + 1
+def caller(n):
+    s = 0
+    for i in range(n):
+        s += plain(i, k=i) + typed(i, n)
+    return s
+print(caller(5), caller(0))
+def kinds(n):
+    exec("pass")
+    return [n, n + 0.5, str(n), None, True, [n], {n: n}, (n,)][n]
+def uses(n):
+    r = kinds(n)
+    m = n * 2
+    return r, m, kinds(n + 1), typed(n, m)
+print([uses(i) for i in range(7)])
+def expects(n):
+    exec("pass")
+    return n + 1
+def result(n):
+    r = expects(n)
+    return r * 2 + n
+print(result(3), result(3.5), result(2**62), result(2**70), result(True))
+_old = expects
+def expects(n):
+    return "s" * n
+def changed(n):
+    r = expects(n)
+    return r * 2, n * 2
+print(changed(2))
+def swap(n):
+    global expects
+    a = expects(n)
+    expects = _old
+    b = expects(n)
+    return a, b, n * n
+print(swap(3), swap(3))
+class A:
+    k = 2
+    def __init__(self, v):
+        exec("pass")
+        self.v = v
+    def scaled(self, n):
+        return self.v * n * self.k
+    def shows(self, n):
+        print("shows", self.v, n)
+        return self.scaled(n) + n
+    @property
+    def twice(self):
+        return self.v * 2
+    @staticmethod
+    def static(n):
+        exec("pass")
+        return n + 1
+    @classmethod
+    def make(cls, n):
+        o = cls(n * 2)
+        o.extra = [n]
+        return o
+class B(A):
+    def __init__(self, v, w=1):
+        super().__init__(v)
+        self.w = w
+        print("B", v, w)
+    def scaled(self, n):
+        r = super().scaled(n)
+        print("scaled", r)
+        return r + self.w
+def objects(n):
+    a = A(n)
+    b = B(n + 1, w=n)
+    t = 0
+    for o in (a, b, B.make(n)):
+        t += o.shows(n) + o.twice + o.static(n)
+    return t, a.v, b.w, b.make(1).extra
+print(objects(3), objects(2.5))
+def recursion(n):
+    if n < 1:
+        import math
+        return math.pi
+    print("down", n)
+    return recursion(n - 1) + n
+print(recursion(3))
+def deep(n):
+    exec("pass")
+    return deep(n + 1) + 1
+try:
+    deep(0)
+except RecursionError as e:
+    print("deep", type(e).__name__)
+def mutual_a(n):
+    exec("pass")
+    return 0 if n <= 0 else mutual_b(n - 1) + n
+def mutual_b(n):
+    print("b", n)
+    return 0 if n <= 0 else mutual_a(n - 1) * n
+print(mutual_a(5))
+`,
+	// Exceptions in the interpreter's code, handlers, with and finally.
+	"exceptions": `
+import sys
+class Ctx:
+    def __init__(self, name, swallow=False):
+        self.name, self.swallow = name, swallow
+    def __enter__(self):
+        print("enter", self.name)
+        return self
+    def __exit__(self, t, v, tb):
+        print("exit", self.name, t and t.__name__, v, tb and tb.tb_lineno)
+        return self.swallow
+def withs(n, k):
+    s = n * 2
+    with Ctx("a") as a, Ctx("b", swallow=True):
+        s += k
+        if k > 2:
+            raise ValueError(s)
+        s += 100 // k
+    return s, a.name
+print(withs(1, 1), withs(1, 3), withs(1, 0))
+def returns(n):
+    with Ctx("r"):
+        for i in range(n):
+            if i == 2:
+                return i * n
+    return n
+print(returns(5), returns(1))
+def handlers(items, d):
+    done, bad = 0, []
+    for x in items:
+        try:
+            done += d[x]
+            done += int(x)
+        except KeyError as e:
+            bad.append(e.args[0])
+        except (ValueError, TypeError) as e:
+            bad.append(type(e).__name__)
+        else:
+            done += 1
+        finally:
+            done += 10
+    return done, bad
+print(handlers(["1", "2", "x", "q"], {"1": 1, "2": 2, "x": 3}))
+def nested(n):
+    out = []
+    k = n * 3
+    try:
+        try:
+            print(out[k])
+        except IndexError:
+            out.append(k)
+            print({}[k])
+        finally:
+            out.append("inner")
+    except KeyError as e:
+        out.append((k, e.args, type(e.__context__).__name__))
+    return out
+print(nested(2))
+def lines(n, what):
+    a = n + 1
+    if what == 0:
+        print(
+            undefined_name)
+    b = a * 2
+    if what == 1:
+        return {}[
+            b]
+    if what == 2:
+        a.no_attribute(b)
+    if what == 3:
+        "x".no_attribute = b
+    if what == 4:
+        a, b = [1, 2, 3], (yield_ := b)
+        x, y = a
+    if what == 5:
+        for x in b: pass
+    if what == 6:
+        assert b < 0, f"b is {b}"
+    if what == 7:
+        raise KeyError(b) from None
+    return b
+for what in range(9):
+    try:
+        print(lines(3, what))
+    except Exception as e:
+        tb = e.__traceback__.tb_next
+        print(what, type(e).__name__, e, tb.tb_lineno, tb.tb_lasti, sorted(tb.tb_frame.f_locals.items(), key=str))
+def rethrow(f, n):
+    c = n * 2
+    try:
+        r = f(c)
+    except ZeroDivisionError as e:
+        e.add_note("at %d" % c)
+        raise
+    return r
+def div(c):
+    exec("pass")
+    return 1 / (c - 4)
+print(rethrow(div, 1))
+try:
+    rethrow(div, 2)
+except ZeroDivisionError as e:
+    tb, n = e.__traceback__, []
+    while tb:
+        n.append((tb.tb_frame.f_code.co_name, tb.tb_lineno))
+        tb = tb.tb_next
+    print(e.__notes__, n)
+`,
+	// Python code that runs in the instructions sees the frame, and changes
+	// its locals, the names and what the containers hold.
+	"frames": `
+import sys
+def look(*a):
+    f = sys._getframe(1)
+    return f.f_code.co_name, f.f_lineno, sorted((k, v) for k, v in f.f_locals.items() if not callable(v))
+def seen(n, m=2.5):
+    a = n * 2
+    b = None
+    print(look(a))
+    for i in range(2):
+        a += i
+        c = a * m
+        print(look(c))
+    del b
+    print(look(), a, c)
+    return a + c
+print(seen(3))
+def poke(name, v):
+    sys._getframe(1).f_locals[name] = v
+    return v
+def poked(n):
+    a = n + 1
+    b = a * 2
+    poke("a", 100)
+    c = a + b
+    poke("b", "text")
+    d = str(b)
+    poke("n", None)
+    return a, b, c, d, n
+print(poked(1), poked(2))
+def poked_loop(n):
+    t = 0
+    for i in range(n):
+        t += i
+        if i == 2:
+            poke("t", 1000.5)
+        if i == 3:
+            poke("i", 7)
+        t += i
+    return t
+print(poked_loop(6))
+class Num:
+    def __init__(self, v): self.v = v
+    def __add__(self, o): print("add", sys._getframe(1).f_locals["k"]); return self.v + o
+    __radd__ = __add__
+    def __bool__(self): print("bool"); return self.v > 1
+    def __iter__(self): print("iter"); return iter([self.v, "x", None])
+    def __len__(self): return 3
+    def __getitem__(self, i): print("item", i); return self.v
+    def __contains__(self, i): print("contains", i); return i == self.v
+    def __eq__(self, o): print("eq"); return NotImplemented
+    def __hash__(self): print("hash"); return 1
+    def __call__(self, *a, **k): print("call", a, k); return self.v
+    def __getattr__(self, n): print("getattr", n); return n * 2
+def objects(x, k):
+    k += 1
+    r = [x + k, k + x]
+    if x:
+        r.append(k)
+    while not x:
+        k += 1
+        if k > 3:
+            break
+    for y in x:
+        r.append(y)
+    r += [x[k], k in x, x == k, {x: k}[x], x(k, z=1), x.name, x.method(k) if k > 100 else 0]
+    return r, k
+print(objects(Num(1), 1), objects(Num(2), 1))
+class Bad:
+    def __bool__(self): raise RuntimeError("bool")
+    def __iter__(self): return self
+    def __next__(self): raise OSError("next")
+def bad(x, n, what):
+    n *= 2
+    try:
+        if what == 0:
+            return n if x else 0
+        for y in x:
+            n += 1
+    except RuntimeError as e:
+        return n, "R", str(e)
+    return n
+print(bad(Bad(), 1, 0))
+try:
+    bad(Bad(), 1, 1)
+except OSError as e:
+    print(e, e.__traceback__.tb_next.tb_frame.f_locals["n"])
+import builtins
+def names(n):
+    a = len([n])
+    builtins.len = lambda x: 42
+    b = len([n])
+    del builtins.len
+    try:
+        len([n])
+    except NameError as e:
+        print(e)
+    builtins.len = _len
+    return a, b, n * 2, len([n])
+_len = len
+print(names(3), names(4))
+`,
+	// The cells of the variables of the functions around a function, which the
+	// functions made in it get.
+	"cells": `
+def outer(n):
+    base = 3
+    name = "x"
+    def inner(m: int, k: float):
+        t = 0
+        for i in range(m):
+            t += i * base
+        s = sum(base + j for j in range(4))
+        def add(x):
+            nonlocal base
+            base += x
+            return base, name, k
+        if m == 2:
+            t += add(m)[0]
+            t += base
+        return t, s, k * 2, add, [base * v for v in (1, 2)]
+    def lambdas(m: int):
+        t = 0
+        for i in range(m):
+            t += i * m
+        try:
+            return t, (lambda: name)(), sorted([3, 1, 2], key=lambda x: -x * base)
+        except NameError as e:
+            return t, type(e).__name__
+    t, s, k, add, l = inner(n, 1.5)
+    r = [t, s, k, add(4), base, l, lambdas(n)]
+    base = 1.5
+    r.append(add(2))
+    r.append(lambdas(n))
+    del name
+    r.append(lambdas(n))
+    return r
+print(outer(5), outer(2))
+def sums(m: int):
+    t = 0
+    for i in range(m):
+        t += i * m
+    return t, sum(x * 2 for x in range(m)), list(map(lambda x: x + 1, range(m)))
+print(sums(4))
+class Base:
+    def value(self, n):
+        return n * 2
+class Derived(Base):
+    def value(self, n: int):
+        t = 0
+        for i in range(n):
+            t += i * n
+        import sys
+        return t + super().value(n), (lambda: __class__.__name__)(), super(Derived, self).value(1)
+print(Derived().value(4))
+`,
+	// Iterators and loops over anything.
+	"iterators": `
+def gen(n):
+    for i in range(n):
+        yield i, i * i
+def pairs(n):
+    t = 0
+    for a, b in gen(n):
+        t += a * b
+    for i, x in enumerate("abc"):
+        t += i
+    for k, v in {1: 2, 3: 4}.items():
+        t += k * v
+    for x, y in zip([1, 2], (3.5, 4.5)):
+        t += x * y
+    for x in reversed([1, 2, 3]):
+        t -= x
+    for x in map(abs, [-1, -2]):
+        t += x
+    for x in {5}:
+        t += x
+    for x in b"ab":
+        t += x
+    return t
+print(pairs(4))
+def grows(n):
+    items = [n]
+    for x in items:
+        if len(items) < 6:
+            items.append(x + 1)
+            print(items)
+    return items
+print(grows(1))
+def anything(x, n):
+    c = 0
+    for y in x:
+        for z in y:
+            c += n
+        else:
+            c += 1
+        if c > 20:
+            break
+    else:
+        c = -c
+    return c
+print(anything([[1, 2], (3,), "abc", {4: 5}], 2), anything(["a" * 30, "b"], 1), anything([], 1), anything([range(3)] * 9, 2))
+def truths(x, n: int):
+    n *= 3
+    if x:
+        pass
+    print(n)
+    if not x or n > 5:
+        ...
+    return n
+class Truth:
+    def __bool__(self):
+        print("asked")
+        return True
+print(truths(Truth(), 1), truths([], 2), truths("", 3))
+def whiles(x, n):
+    c = 0
+    while x:
+        c += x.pop() * n
+        print(len(x), end=" ")
+    return c
+print(whiles([1, 2, 3], 2), whiles([], 1), whiles([1.5], 2))
+def comps(n, seq):
+    k = n * 2
+    a = [x * k for x in seq if x]
+    b = {x: k for x in seq}
+    c = {x + k for x in range(n)}
+    d = sum(x * n for x in seq)
+    print(a, b, sorted(c), d)
+    return k + d
+print(comps(2, [1, 0, 3]), comps(3, (2.5,)))
+`,
+}
+
+// TestGenericPrograms runs genericPrograms with every function compiled, and
+// again while a collector, signals, threads and switches of the thread disturb
+// them; and as orochi-compile chooses.
+func TestGenericPrograms(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a binary")
+	}
+	var programs []progrun.Program
+	for name, src := range genericPrograms {
+		programs = append(programs, progrun.Program{Name: name, Src: src})
+	}
+	for _, run := range []struct {
+		every bool
+		env   []string
+	}{{true, nil}, {true, []string{"RT_DISTURB=all"}}, {false, nil}} {
+		opts := scriptOptions(t, run.env)
+		opts.Every = run.every
+		results, err := progrun.Run(programs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range results {
+			if r.Failure != progrun.Same {
+				t.Errorf("%s (every: %t, %v): %s", r.Name, run.every, run.env, r.Explain())
+			}
+			if r.Entries == 0 {
+				t.Errorf("%s: no compiled code ran", r.Name)
+			}
+			if run.every {
+				t.Logf("%s: %d of %d functions, %d entries, %d stops", r.Name, r.Accepted, r.Functions, r.Entries, r.Stops)
+			}
+		}
+	}
+}

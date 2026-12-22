@@ -47,6 +47,7 @@ type Options struct {
 	Python    string            // CPython, to run the programs a third time, or ""
 	Timeout   time.Duration     // of one program
 	Processes int               // that run programs at the same time
+	Every     bool              // compile every function that can be (aot.ProgramOptions.Every)
 	Log       io.Writer         // progress, or nil
 }
 
@@ -166,7 +167,7 @@ func Run(programs []Program, opts Options) ([]Result, error) {
 	for k := range max(1, opts.Processes) {
 		generating.Go(func() {
 			for i := k; i < len(programs); i += max(1, opts.Processes) {
-				sources[i], failures[i] = generate(work, opts.Root, i, &results[i])
+				sources[i], failures[i] = generate(opts, work, i, &results[i])
 			}
 		})
 	}
@@ -255,13 +256,13 @@ func Run(programs []Program, opts Options) ([]Result, error) {
 }
 
 // generate returns the Go of program i of the directory aotc of work.
-func generate(work, root string, i int, r *Result) (src []byte, err error) {
+func generate(opts Options, work string, i int, r *Result) (src []byte, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v", p)
 		}
 	}()
-	prog, gen, err := gentest.ProgramOf(filepath.Join(work, "aotc"), r.Name+".py", filepath.Join(root, "stdlib", "lib"))
+	prog, gen, err := gentest.ProgramOf(filepath.Join(work, "aotc"), r.Name+".py", filepath.Join(opts.Root, "stdlib", "lib"), opts.Every)
 	if err != nil {
 		return nil, err
 	}

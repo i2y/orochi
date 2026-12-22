@@ -230,7 +230,7 @@ func TestInferredParams(t *testing.T) {
 		{"none-and-a-type", "def f(x):\n    return x is None\nf(None)\nf(1)\n", "f(x: int | None) -> bool"},
 		{"none-alone", "def f(x):\n    return x is None\nf(None)\n", "f(x: object) -> bool"},
 		{"unknown-and-a-type", "def f(x):\n    return x + 1\nf(int(input()))\nf(2)\n", "f(x: int) -> int"},
-		{"after-a-call-of-an-unknown", "def g(x):\n    return x + 1\ndef f():\n    g(int(input()))\n    return g(2)\nf()\n", "g(x: int) -> int; f"},
+		{"after-a-call-of-an-unknown", "def g(x):\n    return x + 1\ndef f():\n    g(int(input()))\n    return g(2)\nf()\n", "g(x: int) -> int; f() -> int"},
 		{"no-call", "def f(x):\n    return x\n", "f(x: object) -> object"},
 		{"no-call-and-a-default", "def f(x, n=2, m=None):\n    return n\n", "f(x: object, n: int, m: object) -> int"},
 		{"default-of-a-call", "def f(x, n=2):\n    return x * n\nf(1.5)\n", "f(x: float, n: int) -> float"},

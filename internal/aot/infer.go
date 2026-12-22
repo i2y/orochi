@@ -175,6 +175,9 @@ type analysis struct {
 	// starts from, the registers from firstName on are those of names (loop.go).
 	loop      *loopScope
 	firstName int
+	// mixed is set in the analysis of a function in which the interpreter's code
+	// does some of the instructions (mixed.go).
+	mixed *mixedScope
 }
 
 // result is the typed form of a code object.
@@ -496,11 +499,14 @@ func (a *analysis) check() *result {
 	// rather than a type that follows from it.
 	normal, ends := a.normalPath()
 	for pc := range co.Instrs {
-		if normal[a.graph.at[pc]] {
+		if normal[a.graph.at[pc]] && a.mixed == nil {
 			reject(a.checkOp(pc))
 		}
 	}
 	for pc := range co.Instrs {
+		if a.mixed != nil {
+			break
+		}
 		if _, isConst := loadedConst(co, co.Instrs[pc]); normal[a.graph.at[pc]] && (isConst || co.Instrs[pc].Op == bytecode.OpLoadCommonConstant) {
 			reject(a.apply(pc, nil).why)
 		}
@@ -554,10 +560,14 @@ func (a *analysis) check() *result {
 			}
 		}
 		ti.Stops = info.Stops
-		if a.loop != nil && info.Class == opGeneric {
-			// After it, the loop takes the names, the iterators and the results
-			// again, which have to be of their types.
+		generic := info.Class == opGeneric && f.rule == nil
+		if generic && (a.loop != nil || a.mixed != nil) {
+			// After it, the code takes the names, the iterators, the locals and
+			// the results again, which have to be of their types.
 			ti.Stops = append(slices.Clone(info.Stops), StopCallResult, StopCallLocals)
+			if a.mixed != nil {
+				ti.Stops = append(ti.Stops, StopCallBreaker)
+			}
 		}
 		if pc == 0 {
 			// The function's entry: RESUME's check of the eval breaker,
@@ -622,7 +632,7 @@ func (a *analysis) check() *result {
 		// A stop writes the live temporaries back from their types here
 		// (after a call: those live after it, with the result as it is), and
 		// an exception those of its handler.
-		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 {
+		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 || a.mixed != nil && generic {
 			for _, regs := range [][]int32{ti.Live, ti.LiveAfter} {
 				for _, r := range regs {
 					if s := slotOf(in[r]); s.Binding == Unset && !in[r].null() {

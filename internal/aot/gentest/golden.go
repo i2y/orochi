@@ -9,7 +9,8 @@
 //
 // In these two packages every function has a frame of the interpreter
 // (aot.GenOptions.Framed). The packages mixed and progmixed are the same
-// corpora with few frames (FramelessLoops), and can be made to stop at any test
+// corpora with few frames (FramelessLoops) and every function that can have
+// compiled code (aot.PickEvery), and can be made to stop at any test
 // (aot.GenOptions.ForceStops); in looped and proglooped the interpreter enters
 // only the loops.
 //
@@ -155,6 +156,10 @@ func Corpus(root string) ([]Module, error) {
 // their code objects, with an interpreter that finds the standard library
 // in lib, as orochi-compile does: the input of aot.Generate.
 func Program(mods []Module, lib string) ([]aot.GenModule, error) {
+	return program(mods, lib, aot.Pick)
+}
+
+func program(mods []Module, lib string, pick func(path string, src []byte) (*aot.Report, error)) ([]aot.GenModule, error) {
 	ts, err := newThreadState(lib)
 	if err != nil {
 		return nil, err
@@ -162,7 +167,7 @@ func Program(mods []Module, lib string) ([]aot.GenModule, error) {
 	defer vm.Py_FinalizeEx(ts)
 	var gen []aot.GenModule
 	for _, m := range mods {
-		report, err := aot.Pick(m.Path, m.Src)
+		report, err := pick(m.Path, m.Src)
 		if err != nil {
 			return nil, fmt.Errorf("picking %s: %v", m.Path, err)
 		}
@@ -214,7 +219,11 @@ func corpusIn(dir, root, lib string, opts aot.GenOptions) ([]byte, error) {
 	for i := range mods {
 		mods[i].Path = dir + "/" + mods[i].Name + ".py"
 	}
-	prog, err := Program(mods, lib)
+	pick := aot.PickEvery
+	if opts.OnlyLoops {
+		pick = aot.Pick
+	}
+	prog, err := program(mods, lib, pick)
 	if err != nil {
 		return nil, err
 	}
@@ -253,8 +262,9 @@ func framelessLoops(mods []aot.GenModule) {
 // internal/aot does), and the hashes of the code objects of each module
 // (vm.AOTModuleHashes, compiled as the module's path in the program names
 // it, as Program does for one module). The interpreter finds the standard
-// library in lib. It returns the program and the input of aot.Generate.
-func ProgramOf(dir, entry, lib string) (*aot.Program, []aot.GenModule, error) {
+// library in lib. It returns the program and the input of aot.Generate. every is
+// aot.ProgramOptions.Every.
+func ProgramOf(dir, entry, lib string, every bool) (*aot.Program, []aot.GenModule, error) {
 	ts, err := newThreadState(lib)
 	if err != nil {
 		return nil, nil, err
@@ -264,6 +274,7 @@ func ProgramOf(dir, entry, lib string) (*aot.Program, []aot.GenModule, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	opts.Every = every
 	prog, err := aot.PickProgram(filepath.Join(dir, entry), opts)
 	if err != nil {
 		return nil, nil, err
@@ -317,9 +328,10 @@ func programOptions(ts *vm.ThreadState) (aot.ProgramOptions, error) {
 }
 
 // TheProgram picks the program corpus in root and returns it and the input
-// of aot.Generate, with the paths of the registrations in ProgramDir.
-func TheProgram(root, lib string) (*aot.Program, []aot.GenModule, error) {
-	prog, gen, err := ProgramOf(filepath.Join(root, ProgramDir), ProgramEntry, lib)
+// of aot.Generate, with the paths of the registrations in ProgramDir. every is
+// aot.ProgramOptions.Every, which the package progmixed has.
+func TheProgram(root, lib string, every bool) (*aot.Program, []aot.GenModule, error) {
+	prog, gen, err := ProgramOf(filepath.Join(root, ProgramDir), ProgramEntry, lib, every)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -332,7 +344,7 @@ func TheProgram(root, lib string) (*aot.Program, []aot.GenModule, error) {
 // ProgramGolden returns the generated Go of the program corpus in root:
 // package progcompiled, with the counters.
 func ProgramGolden(root, lib string) ([]byte, error) {
-	_, gen, err := TheProgram(root, lib)
+	_, gen, err := TheProgram(root, lib, false)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +363,7 @@ func ProgramLooped(root, lib string) ([]byte, error) {
 }
 
 func programIn(dir, root, lib string, opts aot.GenOptions) ([]byte, error) {
-	_, gen, err := TheProgram(root, lib)
+	_, gen, err := TheProgram(root, lib, !opts.OnlyLoops)
 	if err != nil {
 		return nil, err
 	}

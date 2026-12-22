@@ -1,0 +1,476 @@
+package aot
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// This file compiles functions of which no rule compiles every instruction: the
+// interpreter's own code does the others (aotrt.Exec) on the registers of the
+// frame, as in a loop (gen_generic.go). So an import, a print or the call of a
+// function that does not compile costs that instruction, and not the function.
+//
+// Such code has a frame. It is taken where it is expected to save time (gain):
+// where the interpreter's code does most of a function, the interpreter is
+// faster.
+
+// mixedScope is what the analysis of such a function knows more than another.
+type mixedScope struct {
+	// compiles says whether a function of the program compiles.
+	compiles func(c *candidate) bool
+	// plainSuper says that the interpreter's code does every super() without
+	// arguments of the function: one of them has no typed form, and the
+	// instruction before it, which loads the class, has another result then.
+	plainSuper bool
+}
+
+// needs returns the functions of the program of which the form needs one that
+// compiles.
+func (f *form) needs() []*funcRef { return neededBy(&f.opInfo) }
+
+func neededBy(info *opInfo) []*funcRef {
+	var refs []*funcRef
+	if info.Call != nil {
+		refs = slices.Clone(info.Call.refs())
+	}
+	switch load := info.Data.(type) {
+	case *attrLoad:
+		if load.ref != nil {
+			refs = append(refs, load.ref)
+		}
+	case *classFunc:
+		refs = append(refs, load.ref)
+	case *boundMethod:
+		refs = append(refs, load.refs...)
+	}
+	return refs
+}
+
+// adapt changes the form f of the instruction pc to its generic form where
+// there is no Go of its types for the instruction, and where that calls a
+// function that does not compile. What has no generic form either is left to
+// the interpreter, and all that follows it.
+func (s *mixedScope) adapt(a *analysis, pc int, in []aval, f *form) {
+	if in == nil || f.Class == opLeave {
+		return
+	}
+	ins := a.co.Instrs[pc]
+	refs := f.needs()
+	typed := f.rule != nil && f.rule.emit != nil && f.why == nil &&
+		(len(refs) == 0 || slices.ContainsFunc(refs, func(ref *funcRef) bool { return ref != nil && ref.cand != nil && s.compiles(ref.cand) }))
+	switch {
+	case ins.Op == bytecode.OpLoadSuperAttr && ins.Flags&2 == 0:
+		s.plainSuper = s.plainSuper || !typed
+		typed = !s.plainSuper
+	case ins.Op == bytecode.OpLoadDeref && slices.ContainsFunc(f.Writes, func(w regType) bool { return w.Type.Kind == KindClass }):
+		typed = typed && !s.plainSuper
+	case ins.Op == bytecode.OpMakeFunction:
+		typed = typed && a.checkMakeFunction(pc) == nil
+	}
+	if typed {
+		return
+	}
+	st := &state{a: a, pc: pc, in: in}
+	if ins.Op == bytecode.OpLoadGlobal {
+		// Any other name is read as a variable is, which can hold anything.
+		v, t := a.variableOf(ins), TypeObject
+		if v != nil {
+			a.uses(v)
+			t = v.typ
+		}
+		info := st.loadVariable(ins, v, t)
+		info.Global = &Global{Name: a.co.Names[ins.B], Kind: GlobalVar}
+		*f = form{opInfo: info, rule: &globalRules[0]}
+		return
+	}
+	info := a.fallback(st, ins)
+	if ins.Op == bytecode.OpCall || ins.Op == bytecode.OpCallKw {
+		if f.rule != nil && f.why == nil && len(f.Writes) == 1 && len(info.Writes) == 1 && f.Writes[0].Type.Kind.IsData() {
+			// What the function is expected to return, which the code tests.
+			info.Writes[0].Type, info.Learns = f.Writes[0].Type, f.Learns
+		}
+	}
+	if genericIn(ins, &info) || ins.Op == bytecode.OpDeleteFast {
+		*f = form{opInfo: info}
+		return
+	}
+	*f = raises
+}
+
+// mixedForm is the typed form of a function that has generic instructions.
+type mixedForm struct {
+	res *result
+	// calls are the functions that its typed instructions need.
+	calls []*candidate
+	// generic is the number of the instructions that the interpreter's code
+	// does, or from which on the interpreter does all, and why says why the
+	// function has no other form.
+	generic int
+	why     Verdict
+}
+
+// acceptMixed accepts functions that are rejected for some of their
+// instructions, or for what they call, where their code is expected to be
+// faster than the interpreter; all is for every one that has such code.
+func acceptMixed(units []*pickUnit, all bool) {
+	var work []*candidate
+	mixed := map[*candidate]*mixedForm{}
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			if c.def.node != nil && c.refused == nil && c.def.verdict.Reason != "" && len(c.code.Instrs) <= maxLoopInstrs {
+				mixed[c] = nil
+				work = append(work, c)
+			}
+		}
+	}
+	list := slices.Clone(work)
+	compiles := func(c *candidate) bool {
+		if _, ok := mixed[c]; ok {
+			return true
+		}
+		return c.def.node != nil && c.refused == nil && c.def.verdict.Reason == ""
+	}
+	// Each is taken to compile until it is seen that it does not: then those
+	// that call it are looked at again.
+	callers := map[*candidate][]*candidate{}
+	for len(work) > 0 {
+		c := work[0]
+		work = work[1:]
+		if _, ok := mixed[c]; !ok {
+			continue
+		}
+		form := c.analyzeMixed(compiles, all)
+		if form == nil {
+			delete(mixed, c)
+			work = append(work, callers[c]...)
+			continue
+		}
+		mixed[c] = form
+		for _, callee := range form.calls {
+			if !slices.Contains(callers[callee], c) {
+				callers[callee] = append(callers[callee], c)
+			}
+		}
+	}
+	for _, c := range list {
+		if form := mixed[c]; form != nil {
+			v := c.def.verdict
+			form.why = *v
+			c.res, c.mixed = form.res, form
+			v.Reason, v.Message = "", ""
+		}
+	}
+}
+
+// analyzeMixed returns the form of c with generic instructions, or nil where it
+// has none, or none that is worth it.
+func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mixedForm {
+	s := &mixedScope{compiles: compiles}
+	var a *analysis
+	var res *result
+	for again := true; again; {
+		plain := s.plainSuper
+		a = newAnalysis(c.unit.mi, c)
+		a.mixed = s
+		a.quiet = true
+		a.run()
+		res = a.check()
+		again = s.plainSuper != plain
+	}
+	if res.err != nil {
+		return nil
+	}
+	form, rare := &mixedForm{res: res}, a.rareInstrs()
+	for pc := range res.instrs {
+		ti := &res.instrs[pc]
+		if !ti.Reachable {
+			continue
+		}
+		if ti.rule == nil && (ti.info.Class == opGeneric || ti.info.Class == opLeave && !rare[pc]) {
+			form.generic++
+		}
+		for _, ref := range neededBy(&ti.info) {
+			if ref != nil && ref.cand != nil {
+				form.calls = append(form.calls, ref.cand)
+			}
+		}
+	}
+	if form.generic > 0 && !all {
+		if f := (&Function{Code: c.code, Instrs: res.instrs}); f.gain(rare, f.ownLoops()) < leastGain {
+			return nil
+		}
+	}
+	return form
+}
+
+// ownLoops returns the headers of the loops of f that are worth Go of their own:
+// the interpreter enters that in a function that does not compile.
+func (f *Function) ownLoops() map[int]bool {
+	own := map[int]bool{}
+	for h, back := range f.loopsBack() {
+		of := *f
+		l := &Loop{Func: &of, Header: h, Back: back}
+		of.loop = l
+		own[h] = l.saves() >= leastSaved
+	}
+	return own
+}
+
+// loopsBack returns the jumps back to the header of each loop.
+func (f *Function) loopsBack() map[int][]int {
+	back := map[int][]int{}
+	for pc, in := range f.Code.Instrs {
+		if in.Op == bytecode.OpJumpBackward {
+			back[int(in.A)] = append(back[int(in.A)], pc)
+		}
+	}
+	return back
+}
+
+// rareInstrs returns the instructions from which the code comes to an exception
+// only.
+func (a *analysis) rareInstrs() []bool {
+	normal, _ := a.normalPath()
+	rare := make([]bool, len(a.co.Instrs))
+	for pc := range rare {
+		rare[pc] = !normal[a.graph.at[pc]]
+	}
+	return rare
+}
+
+// What the compiled code of a function gains on the interpreter in one run of
+// an instruction, or loses (negative), in nanoseconds, as measured on an M4 Max
+// with functions of a few instructions. A move, a constant and a name are
+// nothing in both, and a new container costs both the same.
+const (
+	gainEntry    = -15 // the call of the function
+	gainTyped    = 4   // arithmetic, a comparison, an item, an attribute, a jump back
+	gainJump     = 2   // a conditional jump
+	gainAny      = 1   // an operation on what can be any object (rules_any.go)
+	gainCall     = 12  // a call of a compiled function
+	gainBuiltin  = 8   // a call of a builtin or of a method of a builtin type
+	gainGeneric  = -3  // an instruction that the interpreter's code does
+	gainStep     = -6  // the step of an iterator in it: the interpreter has ways of its own for those of enumerate, zip and dicts
+	gainAnyCall  = -6  // a call in it
+	gainPlain    = -10 // a call in it of a Python function, or of a method of anything
+	gainLeave    = -80 // the interpreter goes on
+	leastGain    = 10  // below which the code is not worth its size
+	maxLoopTurns = 1000
+)
+
+// gain returns what one call of the function gains on the interpreter. Each loop
+// is taken to have loopTurns turns, but one where it has Go of its own, by its
+// header in own, which has that without the Go of the function too. The
+// instructions in rare do not count.
+func (f *Function) gain(rare []bool, own map[int]bool) int {
+	turns := slices.Repeat([]int{1}, len(f.Instrs))
+	for h, back := range f.loopsBack() {
+		if own[h] {
+			continue
+		}
+		body, _ := loopBody(f.Code, h, back)
+		for pc, ok := range body {
+			if ok {
+				turns[pc] = min(turns[pc]*loopTurns, maxLoopTurns)
+			}
+		}
+	}
+	sum := gainEntry
+	for pc := range f.Instrs {
+		switch ti, in := &f.Instrs[pc], f.Code.Instrs[pc]; {
+		case !ti.Reachable || rare[pc]:
+		default:
+			sum += ti.gain(in) * turns[pc]
+		}
+	}
+	return sum
+}
+
+// gain returns what the instruction ti, which is in in the code, gains.
+func (ti *Instr) gain(in bytecode.Instr) int {
+	switch {
+	case ti.info.Class == opLeave:
+		return gainLeave
+	case ti.info.Class == opGeneric && ti.rule == nil:
+		switch in.Op {
+		case bytecode.OpForIter:
+			return gainStep
+		case bytecode.OpCall, bytecode.OpCallKw:
+			if self := ti.In[in.B+1].Type.Kind; self == KindSelf {
+				return gainPlain
+			}
+			switch ti.In[in.B].Type.Kind {
+			case KindFunc, KindDef, KindClass, KindBound:
+				return gainPlain
+			}
+			return gainAnyCall
+		case bytecode.OpCallEx:
+			return gainPlain
+		}
+		return gainGeneric
+	case ti.info.Call != nil:
+		switch ti.info.Call.Kind {
+		case CallBuiltin, CallMath, CallTypeMethod:
+			return gainBuiltin
+		}
+		return gainCall
+	case in.Op == bytecode.OpLoadMethod && ti.info.Writes[0].Type.Kind == KindMethod:
+		return 0 // the call has it
+	case ti.ofAny():
+		return gainAny
+	}
+	switch in.Op {
+	case bytecode.OpNop, bytecode.OpMove, bytecode.OpLoadConst, bytecode.OpLoadInt, bytecode.OpLoadNone, bytecode.OpLoadCommonConstant, bytecode.OpLoadNull,
+		bytecode.OpLoadGlobal, bytecode.OpCheckFast, bytecode.OpJump, bytecode.OpReturn,
+		bytecode.OpBuildTuple, bytecode.OpBuildList, bytecode.OpBuildSet, bytecode.OpBuildMap, bytecode.OpBuildString, bytecode.OpBuildSlice, bytecode.OpMakeFunction:
+		return 0
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		return gainJump
+	}
+	return gainTyped
+}
+
+// ofAny reports whether the instruction works on a value of which nothing is
+// known, nor expected (rules_any.go).
+func (ti *Instr) ofAny() bool {
+	if _, ok := ti.info.Data.(*expected); ok || ti.rule == nil {
+		return false
+	}
+	for i := range anyRules {
+		if ti.rule == &anyRules[i] {
+			return true
+		}
+	}
+	return false
+}
+
+// explain says in the verdict of c, which is accepted, what the interpreter's
+// code does in it. It comes last, as a verdict with a reason is a rejection
+// before.
+func (c *candidate) explain() {
+	if v := c.def.verdict; c.mixed != nil && c.mixed.generic > 0 {
+		v.Interpreted = c.mixed.generic
+		v.Reason, v.Message, v.At = c.mixed.why.Reason, c.mixed.why.Message, c.mixed.why.At
+	}
+}
+
+// emitMixed writes the instruction pc of a function in its generic form. The
+// frame gets the locals, which the Python code that runs can see, and what the
+// instruction reads. The other temporaries are written where the frame goes on
+// in the interpreter, as at a call (callCompiled).
+func (fg *funcGen) emitMixed(pc int) error {
+	in, info := fg.co.Instrs[pc], &fg.fn.Instrs[pc].info
+	fg.writeLocals(&fg.body, pc, fg.dirty[pc])
+	switch in.Op {
+	case bytecode.OpForIter:
+		it := fg.objectAt(pc, int(in.B))
+		x, failed := fg.scratch("xv"), fg.scratch("ok")
+		fg.line("aotrt.SetPC(f, %d)", pc)
+		fg.line("%s, %s = aotrt.IterNext(ts, f, %d, %s)", x, failed, pc, it)
+		fg.line("if %s {\n%s\n}", failed, fg.raised(pc))
+		fg.line("if %s.IsNULL() {", x)
+		fg.afterMixed(pc, int(in.C), "e", nil)
+		fg.line("%s\n}", fg.goTo(pc, int(in.C)))
+		fg.line("aotrt.SetValue(f, %d, %s)", in.A, x)
+		fg.afterMixed(pc, pc+1, "g", info.Next)
+		return fg.takeMixed(pc, info.Next)
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
+		v, truth := fg.objectAt(pc, int(in.A)), fg.use("truth", "int")
+		fg.line("aotrt.SetPC(f, %d)", pc)
+		fg.line("%s = aotrt.Truth(ts, f, %d, %s)", truth, pc, v)
+		fg.line("if %s < 0 {\n%s\n}", truth, fg.raised(pc))
+		if int(in.B) == pc+1 {
+			fg.afterMixed(pc, pc+1, "g", nil)
+			return nil
+		}
+		op := "=="
+		if in.Op == bytecode.OpJumpIfTrue {
+			op = "!="
+		}
+		fg.line("if %s %s 0 {", truth, op)
+		fg.afterMixed(pc, int(in.B), "e", nil)
+		fg.line("%s\n}", fg.goTo(pc, int(in.B)))
+		fg.afterMixed(pc, pc+1, "g", nil)
+		return nil
+	}
+	if target, _ := bytecode.ControlFlow(&in); target >= 0 {
+		return fmt.Errorf("no generic form of %s", in.Op)
+	}
+	reads, _ := bytecode.RegEffects(fg.co, in)
+	for i, r := range reads {
+		if int(r) >= fg.nloc && !slices.Contains(reads[:i], r) {
+			fg.setTemp(&fg.body, pc, int(r))
+		}
+	}
+	fg.line("aotrt.SetPC(f, %d)", pc)
+	fg.line("if !aotrt.Exec(ts, f, %d) {\n%s\n}", pc, fg.raised(pc))
+	fg.afterMixed(pc, pc+1, "g", info.Writes)
+	return fg.takeMixed(pc, info.Writes)
+}
+
+// objectAt returns the Go of the object in register r before the generic
+// instruction pc.
+func (fg *funcGen) objectAt(pc, r int) string {
+	if layouts[fg.kind(pc, r)].box != "" {
+		return fg.box(pc, r)
+	}
+	fg.setTemp(&fg.body, pc, r)
+	return fmt.Sprintf("aotrt.Local(f, %d)", r)
+}
+
+// afterMixed writes what follows the generic instruction pc, which wrote the
+// registers written of the frame, on its way to the instruction next. Where the
+// compiled code cannot go on, the interpreter does, with next.
+func (fg *funcGen) afterMixed(pc, next int, label string, written []regType) {
+	stop := fmt.Sprintf("%s%d", label, pc)
+	writes := make([]int, len(written))
+	for i, w := range written {
+		writes[i] = int(w.Reg)
+	}
+	fg.body.WriteString(fg.ranPython())
+	if reload := fg.reloadLocals(pc, writes, stop); reload != "" {
+		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload)
+	}
+	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, stop))
+	var live bytes.Buffer
+	for _, r := range fg.fn.Instrs[next].Live {
+		if !slices.Contains(writes, int(r)) {
+			fg.setRegAfter(&live, pc, int(r))
+		}
+	}
+	fmt.Fprintf(&fg.tail, "%s:\n%sreturn %s\n", stop, live.String(), fg.afterAt(pc, next))
+}
+
+// takeMixed writes the code that takes the results of the generic instruction
+// pc, of the types ws, out of the frame.
+func (fg *funcGen) takeMixed(pc int, ws []regType) error {
+	stop := func() string { return fg.gotoStop(StopCallResult, pc, fmt.Sprintf("g%d", pc)) }
+	for _, w := range ws {
+		r, k := int(w.Reg), w.Type.Kind
+		if r >= fg.nloc && !containsReg(fg.fn.Instrs[pc+1].Live, int32(r)) {
+			continue
+		}
+		value := fmt.Sprintf("aotrt.Local(f, %d)", r)
+		switch lay := &layouts[k]; {
+		case k == KindNever: // deleted
+			if fg.flags[r] {
+				fg.line("%s = false", fg.declare(fg.flagName(r), "bool"))
+			}
+		case k == KindNone:
+			fg.line("if !aotrt.IsNone(%s) {\n%s\n}", value, stop())
+			fg.assign(r, k, "")
+		case lay.as != "":
+			x := fg.scratch(resultScratch(k))
+			fg.line("%s, %s = aotrt.%s(%s)\nif !ok {\n%s\n}", x, fg.scratch("ok"), lay.as, value, stop())
+			fg.assign(r, k, x)
+		case len(lay.vars) == 1 && lay.vars[0].typ == "aotrt.Value":
+			fg.assign(r, k, value)
+		default:
+			return fmt.Errorf("a generic %s gives %s", fg.co.Instrs[pc].Op, w.Type)
+		}
+	}
+	return nil
+}

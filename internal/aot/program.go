@@ -45,6 +45,8 @@ type ProgramOptions struct {
 	// of a file (vm.AOTProfileHashes).
 	Types      *aotprofile.Profile
 	CodeHashes func(path string, src []byte) (map[FuncKey][]string, error)
+	// Every accepts the functions that PickEvery does. For tests.
+	Every bool
 }
 
 // ImportReason is why discovery did not follow an import.
@@ -587,6 +589,7 @@ func (d *programDiscovery) pick() (*Program, error) {
 		}
 	}
 	analyzeLinked(units, classes)
+	acceptMixed(units, d.opts.Every)
 	finishPickUnits(units)
 	for _, f := range d.order {
 		f.module.Report = f.unit.rep
