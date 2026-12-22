@@ -3,8 +3,7 @@
 // Modules/pwdmodule.c: the pwd module of CPython 3.15.3, translated
 // function by function. orochi: the password database itself comes from
 // pwdmodule_darwin.go (libSystem's getpw*_r) or pwdmodule_linux.go
-// (/etc/passwd, as NSS's files source reads it), each of which has the
-// note of its differences.
+// (/etc/passwd), each of which has the note of its differences.
 //
 //   - The reentrant buffers of the getpw*_r calls are Go slices, so
 //     ERANGE growth cannot run out of memory (the C module's nomem path).
@@ -23,6 +22,10 @@ type pwdEntry struct {
 	pwGecos  string
 	pwDir    string
 	pwShell  string
+
+	// pwNameOnly is set for a line of linux's passwd(5) that is only a name
+	// ("+" or "-user", for NIS): the other strings are NULL in C.
+	pwNameOnly bool
 }
 
 var struct_pwd_type_fields = []PyStructSequence_Field{
@@ -83,9 +86,11 @@ func mkpwent(ts *ThreadState, module Value, p *pwdEntry) Value {
 	setIndex := 0
 
 	SET_STRING := func(s string) bool {
-		// orochi: the fields of the Go entry are never absent, so
-		// PyUnicode_DecodeFSDefault is the only call of SET_STRING.
-		item := PyUnicode_DecodeFSDefault(ts, s)
+		// orochi: a NULL in C, where the Go entry has pwNameOnly.
+		item := Py_None
+		if setIndex == 0 || !p.pwNameOnly {
+			item = PyUnicode_DecodeFSDefault(ts, s)
+		}
 		if item.IsNULL() {
 			return false
 		}

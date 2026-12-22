@@ -34,13 +34,14 @@ import (
 // resolver is where name resolution finds its files, and what a process
 // remembers between two lookups. Tests make their own.
 type resolver struct {
-	nsswitchPath string
-	hostsPath    string
-	hostConfPath string
-	resolvPath   string
-	gaiPath      string
-	servicesPath string
-	dnsPort      uint16
+	nsswitchPath                         string
+	hostsPath                            string
+	hostConfPath                         string
+	resolvPath                           string
+	gaiPath                              string
+	servicesPath                         string
+	protocolsPath, passwdPath, groupPath string
+	dnsPort                              uint16
 
 	// getenv looks up a variable of the environment.
 	//
@@ -69,15 +70,18 @@ type resolver struct {
 
 // system_resolver uses the files of the system.
 var system_resolver = &resolver{
-	nsswitchPath: "/etc/nsswitch.conf",
-	hostsPath:    "/etc/hosts",
-	hostConfPath: "/etc/host.conf",
-	resolvPath:   "/etc/resolv.conf",
-	gaiPath:      "/etc/gai.conf",
-	servicesPath: "/etc/services",
-	dnsPort:      53,
-	getenv:       os.LookupEnv,
-	hostname:     os.Hostname,
+	nsswitchPath:  "/etc/nsswitch.conf",
+	hostsPath:     "/etc/hosts",
+	hostConfPath:  "/etc/host.conf",
+	resolvPath:    "/etc/resolv.conf",
+	gaiPath:       "/etc/gai.conf",
+	servicesPath:  "/etc/services",
+	protocolsPath: "/etc/protocols",
+	passwdPath:    "/etc/passwd",
+	groupPath:     "/etc/group",
+	dnsPort:       53,
+	getenv:        os.LookupEnv,
+	hostname:      os.Hostname,
 }
 
 // name_lookup is one call of a function of name resolution. It runs without
@@ -615,7 +619,7 @@ func (l *name_lookup) sockets_for(service cstring, flags, socktype, protocol int
 		}
 		ports := l.service_ports(c_string(service.s))
 		for _, s := range socket_choices {
-			if p, ok := ports[s.service]; ok {
+			if p, ok := ports[s.service]; ok && s.service != "" {
 				s.port = p
 				out = append(out, s)
 			}

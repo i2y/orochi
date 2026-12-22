@@ -12,10 +12,9 @@ package vm
 import (
 	"fmt"
 	"net"
-	"os"
+	"net/netip"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"unsafe"
 
@@ -410,63 +409,6 @@ func libc_inet_pton(ts *ThreadState, family int, src string, dst []byte) int {
 	return 1
 }
 
-// inet_ntop6 is glibc's inet_ntop for AF_INET6 (resolv/inet_ntop.c, from
-// BIND): the longest run of two or more zero words, the first of equal
-// ones, is "::", and an address whose first 96 bits are zero or ::ffff ends
-// in the dotted IPv4 address (Go's netip writes only the latter so). The
-// notice of BIND's file is in section 5.10 of THIRD_PARTY_NOTICES.md.
-func inet_ntop6(src []byte) string {
-	var words [8]int
-	for i := 0; i < 16; i += 2 {
-		words[i/2] = int(src[i])<<8 | int(src[i+1])
-	}
-	bestBase, bestLen, curBase, curLen := -1, 0, -1, 0
-	for i := range words {
-		if words[i] == 0 {
-			if curBase == -1 {
-				curBase, curLen = i, 1
-			} else {
-				curLen++
-			}
-		} else if curBase != -1 {
-			if bestBase == -1 || curLen > bestLen {
-				bestBase, bestLen = curBase, curLen
-			}
-			curBase = -1
-		}
-	}
-	if curBase != -1 && (bestBase == -1 || curLen > bestLen) {
-		bestBase, bestLen = curBase, curLen
-	}
-	if bestBase != -1 && bestLen < 2 {
-		bestBase = -1
-	}
-	var b strings.Builder
-	for i := range words {
-		// Inside the best run of zeros.
-		if bestBase != -1 && i >= bestBase && i < bestBase+bestLen {
-			if i == bestBase {
-				b.WriteByte(':')
-			}
-			continue
-		}
-		if i != 0 {
-			b.WriteByte(':')
-		}
-		// An encapsulated IPv4 address.
-		if i == 6 && bestBase == 0 && (bestLen == 6 || (bestLen == 5 && words[5] == 0xffff)) {
-			fmt.Fprintf(&b, "%d.%d.%d.%d", src[12], src[13], src[14], src[15])
-			break
-		}
-		fmt.Fprintf(&b, "%x", words[i])
-	}
-	// A trailing run of zeros.
-	if bestBase != -1 && bestBase+bestLen == len(words) {
-		b.WriteByte(':')
-	}
-	return b.String()
-}
-
 func libc_inet_ntop(ts *ThreadState, family int, src []byte, size int) (string, bool) {
 	var s string
 	switch family {
@@ -481,7 +423,7 @@ func libc_inet_ntop(ts *ThreadState, family int, src []byte, size int) (string, 
 			ts.errno = int(unix.EAFNOSUPPORT)
 			return "", false
 		}
-		s = inet_ntop6(src[:16])
+		s = address_text(netip.AddrFrom16([16]byte(src[:16])))
 	default:
 		ts.errno = int(unix.EAFNOSUPPORT)
 		return "", false
@@ -563,160 +505,6 @@ func libc_inet_aton(src string, dst *[4]byte) int {
 
 func libc_inet_ntoa(src [4]byte) string {
 	return fmt.Sprintf("%d.%d.%d.%d", src[0], src[1], src[2], src[3])
-}
-
-/*
-/etc/services, as nss_files reads it: name port/protocol aliases, with
-
-	comments after '#'.
-*/
-type socketServiceEntry struct {
-	name    string
-	port    int
-	proto   string
-	aliases []string
-}
-
-var socketServices struct {
-	once sync.Once
-	list []socketServiceEntry
-}
-
-func socket_read_services() []socketServiceEntry {
-	data, err := os.ReadFile("/etc/services")
-	if err != nil {
-		return nil
-	}
-	var out []socketServiceEntry
-	for _, line := range strings.Split(string(data), "\n") {
-		if i := strings.IndexByte(line, '#'); i >= 0 {
-			line = line[:i]
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		pp := strings.Split(fields[1], "/")
-		if len(pp) != 2 {
-			continue
-		}
-		port, err := strconv.Atoi(pp[0])
-		if err != nil {
-			continue
-		}
-		out = append(out, socketServiceEntry{fields[0], port, pp[1], fields[2:]})
-	}
-	return out
-}
-
-func socket_services() []socketServiceEntry {
-	socketServices.once.Do(func() { socketServices.list = socket_read_services() })
-	return socketServices.list
-}
-
-func socket_find_service(name, proto string) *socketServiceEntry {
-	for i := range socket_services() {
-		s := &socket_services()[i]
-		if proto != "" && s.proto != proto {
-			continue
-		}
-		if s.name == name {
-			return s
-		}
-		for _, a := range s.aliases {
-			if a == name {
-				return s
-			}
-		}
-	}
-	return nil
-}
-
-func socket_service_name_by_port(port int, proto string) string {
-	for i := range socket_services() {
-		s := &socket_services()[i]
-		if s.port == port && s.proto == proto {
-			return s.name
-		}
-	}
-	return ""
-}
-
-func libc_getservbyname(ts *ThreadState, name string, proto cstring) *servent {
-	p := ""
-	if !proto.isNULL() {
-		p = proto.s
-	}
-	e := socket_find_service(name, p)
-	if e == nil {
-		return nil
-	}
-	return &servent{s_name: e.name, s_aliases: append([]string(nil), e.aliases...), s_port: int(htons(uint16(e.port))), s_proto: e.proto}
-}
-
-func libc_getservbyport(ts *ThreadState, port int, proto cstring) *servent {
-	p := ""
-	if !proto.isNULL() {
-		p = proto.s
-	}
-	hostport := int(ntohs(uint16(port)))
-	for i := range socket_services() {
-		e := &socket_services()[i]
-		if e.port == hostport && (p == "" || e.proto == p) {
-			return &servent{s_name: e.name, s_aliases: append([]string(nil), e.aliases...), s_port: port, s_proto: e.proto}
-		}
-	}
-	return nil
-}
-
-type socketProtocolEntry struct {
-	name    string
-	proto   int
-	aliases []string
-}
-
-var socketProtocols struct {
-	once sync.Once
-	list []socketProtocolEntry
-}
-
-func socket_protocols() []socketProtocolEntry {
-	socketProtocols.once.Do(func() {
-		data, err := os.ReadFile("/etc/protocols")
-		if err != nil {
-			return
-		}
-		for _, line := range strings.Split(string(data), "\n") {
-			if i := strings.IndexByte(line, '#'); i >= 0 {
-				line = line[:i]
-			}
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			n, err := strconv.Atoi(fields[1])
-			if err != nil {
-				continue
-			}
-			socketProtocols.list = append(socketProtocols.list, socketProtocolEntry{fields[0], n, fields[2:]})
-		}
-	})
-	return socketProtocols.list
-}
-
-func libc_getprotobyname(ts *ThreadState, name string) *protoent {
-	for i := range socket_protocols() {
-		e := &socket_protocols()[i]
-		if e.name == name {
-			return &protoent{p_name: e.name, p_aliases: append([]string(nil), e.aliases...), p_proto: e.proto}
-		}
-		for _, a := range e.aliases {
-			if a == name {
-				return &protoent{p_name: e.name, p_aliases: append([]string(nil), e.aliases...), p_proto: e.proto}
-			}
-		}
-	}
-	return nil
 }
 
 func libc_if_nameindex(ts *ThreadState) []if_nameindex_t {

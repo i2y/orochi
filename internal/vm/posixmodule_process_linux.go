@@ -159,7 +159,7 @@ func posix_setegid(egid uint32) error {
 // (grpmodule_linux.go) that name user as a member, each once.
 func posix_getgrouplist(user string, basegid uint32, ngroups int) ([]uint32, bool) {
 	groups := []uint32{basegid}
-	for _, entry := range readGroupEntries() {
+	for _, entry := range posix_getgrent_all() {
 		if slices.Contains(entry.grMem, user) && !slices.Contains(groups, entry.grGid) {
 			groups = append(groups, entry.grGid)
 		}

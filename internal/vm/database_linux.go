@@ -1,0 +1,461 @@
+//go:build linux
+
+// The databases of nsswitch.conf(5) other than hosts: which source answers a
+// lookup, and the readers of passwd(5), group(5), services(5) and
+// protocols(5). What the manual pages leave open follows from experiments
+// with the C library.
+//
+// orochi: the sources are files and, for passwd and group, compat. The
+// others are modules of the C library that a program loads (systemd, sss,
+// ldap, db, ...). There is no C library here, so they are unavailable, as
+// one that is not installed is, and what only they know is not found.
+
+package vm
+
+import (
+	"bytes"
+	"strconv"
+	"strings"
+)
+
+/* --- sources ------------------------------------------------------------------ */
+
+// find_entry asks the sources of a database for one entry. ask returns
+// false for a source that does not exist here, and nil with the status of a
+// source that does not have the entry. merge joins the entries of two
+// sources for the action merge; it is nil for a database that has none, in
+// which such a lookup fails.
+func find_entry[E any](l *name_lookup, database string, merge func(a, b *E) *E, ask func(source string) (*E, service_status, bool)) *E {
+	sources, errno := l.database_sources(database, "files")
+	if errno != 0 {
+		return nil
+	}
+	var found *E
+	merging := false // found waits for what the next source has
+	for _, s := range sources {
+		e, status, exists := ask(s.name)
+		if !exists {
+			if s.actions[statusUnavailable] != actionContinue {
+				break
+			}
+			continue
+		}
+		switch {
+		case merging && status == statusSuccess:
+			found = merge(found, e)
+		case merging:
+			status = statusSuccess
+		default:
+			found = e
+		}
+		merging = false
+		switch s.actions[status] {
+		case actionReturn:
+			return found
+		case actionMerge:
+			if status == statusSuccess {
+				if merge == nil {
+					return nil
+				}
+				merging = true
+			}
+		}
+	}
+	return found
+}
+
+// list_entries calls list for the sources of a database whose entries make
+// up its list, one after the other. list returns the status at the end of a
+// source.
+//
+// A source is opened, which succeeds when it exists, and the action for this
+// says whether its entries count: with [SUCCESS=continue] the list goes on
+// with the next source, if there is one.
+func list_entries(l *name_lookup, database string, exists func(source string) bool, list func(source string) service_status) {
+	sources, errno := l.database_sources(database, "files")
+	if errno != 0 {
+		return
+	}
+	for i, s := range sources {
+		if !exists(s.name) {
+			if s.actions[statusUnavailable] != actionContinue {
+				return
+			}
+			continue
+		}
+		if s.actions[statusSuccess] == actionContinue && i+1 < len(sources) {
+			continue
+		}
+		if s.actions[list(s.name)] == actionReturn {
+			return
+		}
+	}
+}
+
+// has_files reports whether the lookups in a database get to the source
+// files, for the databases that no other source here has.
+func (l *name_lookup) has_files(database string) bool {
+	yes := true
+	return find_entry(l, database, nil, func(source string) (*bool, service_status, bool) {
+		return &yes, statusSuccess, source == "files"
+	}) != nil
+}
+
+/* --- numbers -------------------------------------------------------------------- */
+
+// parse_id parses a user, group or protocol number: decimal, of 32 bits.
+// Spaces and a plus sign may precede it, and a minus sign may precede 0.
+func parse_id(text []byte) (uint32, bool) {
+	s := strings.TrimLeft(string(text), " \t\n\v\f\r")
+	s, negative := strings.CutPrefix(s, "-")
+	n, err := strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 32)
+	if negative && (n != 0 || strings.HasPrefix(s, "+")) {
+		return 0, false
+	}
+	return uint32(n), err == nil
+}
+
+/* --- passwd and group ------------------------------------------------------------- */
+
+// account is what the lines of passwd(5) and group(5) have in common.
+type account struct {
+	name string
+	id   uint32
+	// nis is set for a line that includes or excludes entries of NIS: its
+	// name starts with '+' or '-'. The source files lists such a line, but
+	// no lookup finds it.
+	nis bool
+}
+
+// split_account cuts a line of passwd(5) or group(5) into n fields, the last
+// of which may have colons. It returns nil for an empty line and a comment,
+// and one field for a line for NIS that has only a name: "+", "-user:".
+func split_account(line []byte, n int) (fields [][]byte, nis bool) {
+	if i := bytes.IndexByte(line, 0); i >= 0 {
+		line = line[:i] // a NUL ends a string
+	}
+	for len(line) > 0 && is_space(line[0]) {
+		line = line[1:]
+	}
+	if len(line) == 0 || line[0] == '#' {
+		return nil, false
+	}
+	fields = bytes.SplitN(line, []byte(":"), n)
+	nis = line[0] == '+' || line[0] == '-'
+	if nis && len(fields) == 2 && len(fields[1]) == 0 {
+		fields = fields[:1]
+	}
+	return fields, nis
+}
+
+// account_id parses the number in field i. In a line for NIS an empty one is
+// 0, if there is another field after it.
+func account_id(fields [][]byte, i int, nis bool) (uint32, bool) {
+	if i >= len(fields) {
+		return 0, false
+	}
+	if nis && len(fields[i]) == 0 && i+1 < len(fields) {
+		return 0, true
+	}
+	return parse_id(fields[i])
+}
+
+// parse_passwd_line parses a line of passwd(5):
+//
+//	name:password:UID:GID:GECOS:directory:shell
+//
+// The fields after the GID may be missing. ok is false for a line that is
+// none.
+func parse_passwd_line(line []byte) (p *pwdEntry, a account, ok bool) {
+	f, nis := split_account(line, 7)
+	if f == nil {
+		return nil, a, false
+	}
+	p = &pwdEntry{pwName: string(f[0])}
+	if nis && len(f) == 1 {
+		p.pwNameOnly = true
+		return p, account{name: p.pwName, nis: true}, true
+	}
+	uid, ok1 := account_id(f, 2, nis)
+	gid, ok2 := account_id(f, 3, nis)
+	if !ok1 || !ok2 {
+		return nil, a, false
+	}
+	p.pwPasswd, p.pwUid, p.pwGid = string(f[1]), uid, gid
+	for i, s := range []*string{&p.pwGecos, &p.pwDir, &p.pwShell} {
+		if 4+i < len(f) {
+			*s = string(f[4+i])
+		}
+	}
+	return p, account{p.pwName, uid, nis}, true
+}
+
+// parse_group_line parses a line of group(5):
+//
+//	name:password:GID:user,user...
+//
+// The users may be missing. Spaces before a user and empty names do not
+// count.
+func parse_group_line(line []byte) (g *grpEntry, a account, ok bool) {
+	f, nis := split_account(line, 4)
+	if f == nil {
+		return nil, a, false
+	}
+	g = &grpEntry{grName: string(f[0])}
+	if nis && len(f) == 1 {
+		g.grNameOnly = true
+		return g, account{name: g.grName, nis: true}, true
+	}
+	gid, ok := account_id(f, 2, nis)
+	if !ok {
+		return nil, a, false
+	}
+	g.grPasswd, g.grGid = string(f[1]), gid
+	if len(f) == 4 {
+		for _, user := range bytes.Split(f[3], []byte(",")) {
+			if user = bytes.TrimLeft(user, " \t\n\v\f\r"); len(user) != 0 {
+				g.grMem = append(g.grMem, string(user))
+			}
+		}
+	}
+	return g, account{g.grName, gid, nis}, true
+}
+
+// merge_groups is the action merge of nsswitch.conf(5): the group with the
+// members that both sources have for it, one after the other.
+func merge_groups(a, b *grpEntry) *grpEntry {
+	if a.grName != b.grName || a.grGid != b.grGid {
+		return a
+	}
+	a.grMem = append(a.grMem, b.grMem...)
+	return a
+}
+
+// account_database is the database of users or of groups.
+type account_database[E any] struct {
+	name  string
+	path  func(r *resolver) string
+	parse func(line []byte) (*E, account, bool)
+	merge func(a, b *E) *E
+	// idStops tells whether a line "+name" of the source compat ends a
+	// lookup by number, as "+" does.
+	idStops bool
+	// netgroupStops tells the same of a line "+@netgroup" and the list.
+	netgroupStops bool
+}
+
+var passwd_database = account_database[pwdEntry]{
+	name: "passwd", path: func(r *resolver) string { return r.passwdPath },
+	parse: parse_passwd_line, idStops: true, netgroupStops: true,
+}
+
+var group_database = account_database[grpEntry]{
+	name: "group", path: func(r *resolver) string { return r.groupPath },
+	parse: parse_group_line, merge: merge_groups,
+}
+
+// account_verdict is what a line means to a search.
+type account_verdict int
+
+const (
+	verdictSkip account_verdict = iota
+	verdictTake
+	verdictAbsent      // there is no such entry in the source
+	verdictUnavailable // the source would have to ask NIS
+)
+
+// scan reads the file of the database until judge decides on a line. A file
+// that cannot be read is an unavailable source.
+func (d *account_database[E]) scan(l *name_lookup, judge func(e *E, a account) account_verdict) (found *E, status service_status) {
+	status = statusNotFound
+	err := l.each_line(d.path(l.r), func(line []byte, _ bool) bool {
+		e, a, ok := d.parse(line)
+		if !ok {
+			return true
+		}
+		switch judge(e, a) {
+		case verdictSkip:
+			return true
+		case verdictTake:
+			found, status = e, statusSuccess
+		case verdictUnavailable:
+			status = statusUnavailable
+		}
+		return false
+	})
+	if err != nil && found == nil {
+		status = statusUnavailable
+	}
+	return found, status
+}
+
+func (d *account_database[E]) exists(source string) bool {
+	return source == "files" || source == "compat"
+}
+
+// by_name finds the first entry of a name.
+//
+// The source compat reads "-name" as the end of the search for that name.
+// For "+name" and "+" it would ask the source of passwd_compat or
+// group_compat, NIS unless the file says otherwise, which is unavailable.
+// There are no netgroups without NIS either, so that lines with an '@' say
+// nothing about a name.
+func (d *account_database[E]) by_name(l *name_lookup, name string) *E {
+	return find_entry(l, d.name, d.merge, func(source string) (*E, service_status, bool) {
+		if !d.exists(source) {
+			return nil, statusUnavailable, false
+		}
+		e, status := d.scan(l, func(e *E, a account) account_verdict {
+			switch {
+			case !a.nis:
+				if a.name == name {
+					return verdictTake
+				}
+			case source == "files":
+			case a.name == "+", a.name[0] == '+' && a.name[1:] == name:
+				return verdictUnavailable
+			case a.name[1:] == name && name != "":
+				return verdictAbsent
+			}
+			return verdictSkip
+		})
+		return e, status, true
+	})
+}
+
+// by_id finds the first entry of a number.
+func (d *account_database[E]) by_id(l *name_lookup, id uint32) *E {
+	return find_entry(l, d.name, d.merge, func(source string) (*E, service_status, bool) {
+		if !d.exists(source) {
+			return nil, statusUnavailable, false
+		}
+		e, status := d.scan(l, func(e *E, a account) account_verdict {
+			switch {
+			case !a.nis:
+				if a.id == id {
+					return verdictTake
+				}
+			case source == "compat" && a.name[0] == '+' && (a.name == "+" || d.idStops):
+				return verdictUnavailable
+			}
+			return verdictSkip
+		})
+		return e, status, true
+	})
+}
+
+// all returns the entries in the order of the sources and of the files,
+// duplicates included.
+func (d *account_database[E]) all(l *name_lookup) (out []*E) {
+	list_entries(l, d.name, d.exists, func(source string) service_status {
+		_, status := d.scan(l, func(e *E, a account) account_verdict {
+			switch {
+			case !a.nis || source == "files":
+				out = append(out, e)
+			case a.name[0] == '+' && (d.netgroupStops || !strings.HasPrefix(a.name, "+@")):
+				return verdictUnavailable
+			}
+			return verdictSkip
+		})
+		return status
+	})
+	return out
+}
+
+/* --- services and protocols --------------------------------------------------------- */
+
+// service_line is a line of services(5): name port/protocol alias...
+type service_line struct {
+	names    []byte // the name and the aliases
+	port     uint16
+	protocol []byte // may be empty
+}
+
+// each_service calls f for the lines of services(5), until it returns false.
+func (l *name_lookup) each_service(f func(s service_line) bool) {
+	if !l.has_files("services") {
+		return
+	}
+	l.each_line(l.r.servicesPath, func(line []byte, _ bool) bool {
+		name, rest := next_field(before_comment(line))
+		target, aliases := next_field(rest)
+		// The protocol may be missing at the end of a line.
+		number, protocol, given := bytes.Cut(target, []byte("/"))
+		port, ok := parse_c_number(string(number))
+		if len(name) == 0 || !ok || !given && len(aliases) != 0 {
+			return true
+		}
+		names := append(append(append([]byte(nil), name...), ' '), aliases...)
+		return f(service_line{names, uint16(port), bytes.TrimLeft(protocol, "/")})
+	})
+}
+
+// has_name reports whether a name is one of the words of names.
+func has_name(names []byte, name string) bool {
+	for {
+		var word []byte
+		if word, names = next_field(names); len(word) == 0 {
+			return false
+		}
+		if string(word) == name {
+			return true
+		}
+	}
+}
+
+// find_service returns the first service that matches, nil without one. A
+// protocol that is NULL stands for any.
+func (l *name_lookup) find_service(protocol cstring, matches func(s service_line) bool) (found *servent) {
+	l.each_service(func(s service_line) bool {
+		if !protocol.isNULL() && string(s.protocol) != c_string(protocol.s) || !matches(s) {
+			return true
+		}
+		words := bytes.Fields(s.names)
+		found = &servent{s_name: string(words[0]), s_port: int(htons(s.port)), s_proto: string(s.protocol)}
+		for _, alias := range words[1:] {
+			found.s_aliases = append(found.s_aliases, string(alias))
+		}
+		return false
+	})
+	return found
+}
+
+// find_protocol returns the first protocol of protocols(5) that has a name:
+// name number alias...
+func (l *name_lookup) find_protocol(name string) (found *protoent) {
+	if !l.has_files("protocols") {
+		return nil
+	}
+	l.each_line(l.r.protocolsPath, func(line []byte, _ bool) bool {
+		first, rest := next_field(before_comment(line))
+		number, aliases := next_field(rest)
+		n, ok := parse_id(number)
+		if len(first) == 0 || !ok || string(first) != name && !has_name(aliases, name) {
+			return true
+		}
+		// The number is an int in C.
+		found = &protoent{p_name: string(first), p_proto: int(int32(n))}
+		for _, alias := range bytes.Fields(aliases) {
+			found.p_aliases = append(found.p_aliases, string(alias))
+		}
+		return false
+	})
+	return found
+}
+
+/* --- the functions of the C library ------------------------------------- */
+
+func libc_getservbyname(ts *ThreadState, name string, proto cstring) *servent {
+	name = c_string(name)
+	return system_resolver.begin(ts).find_service(proto, func(s service_line) bool { return has_name(s.names, name) })
+}
+
+// libc_getservbyport takes the port in the byte order of the network.
+func libc_getservbyport(ts *ThreadState, port int, proto cstring) *servent {
+	want := ntohs(uint16(port))
+	return system_resolver.begin(ts).find_service(proto, func(s service_line) bool { return s.port == want })
+}
+
+func libc_getprotobyname(ts *ThreadState, name string) *protoent {
+	return system_resolver.begin(ts).find_protocol(c_string(name))
+}
