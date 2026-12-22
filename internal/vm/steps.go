@@ -12,6 +12,8 @@
 //     there;
 //   - an item of the iterators that can run without end, counted at their
 //     check (_PyIter_CheckBounds): n steps for a check once in n items;
+//   - a lookup in a dict or a set that starts again, as an __eq__ changed
+//     the table;
 //   - an item that is converted for another interpreter, and a few more
 //     where that fails (_get_xidata, _set_xid_lookup_failure and
 //     _PyObject_GetXIData);

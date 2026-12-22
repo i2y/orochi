@@ -655,6 +655,11 @@ func iobase_iter(ts *ThreadState, self Value) Value {
 }
 
 func iobase_iternext(ts *ThreadState, self Value) Value {
+	// orochi: a readline that is a builtin function can go on without end,
+	// and a loop of Go code over the lines has no other check.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return NULL
+	}
 	line := PyObject_CallMethodNoArgs(ts, self, _Py_ID.readline.value())
 
 	if line.IsNULL() {

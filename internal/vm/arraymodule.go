@@ -1878,6 +1878,9 @@ func array_iter_extend(ts *ThreadState, self *arrayobject, bb Value) int {
 	}
 
 	for v = PyIter_Next(ts, it); !v.IsNULL(); v = PyIter_Next(ts, it) {
+		if container_check_growth(ts, self.ob_size) != 0 {
+			return -1
+		}
 		if array_ins1(ts, self, self.ob_size, v) != 0 {
 			return -1
 		}
@@ -2157,6 +2160,9 @@ Insert a new item v into the array before position i.
 [clinic start generated code]*/
 
 func array_array_insert_impl(ts *ThreadState, self *arrayobject, i int, v Value) Value {
+	if container_check_growth(ts, self.ob_size) != 0 {
+		return NULL
+	}
 	return ins(ts, self, i, v)
 }
 
@@ -2195,6 +2201,9 @@ Append new value v to the end of the array.
 [clinic start generated code]*/
 
 func array_array_append_impl(ts *ThreadState, self *arrayobject, v Value) Value {
+	if container_check_growth(ts, self.ob_size) != 0 {
+		return NULL
+	}
 	return ins(ts, self, self.ob_size, v)
 }
 
