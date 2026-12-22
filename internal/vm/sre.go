@@ -2831,12 +2831,11 @@ bad_template:
 // code+skip-2 adds the unsigned skip and subtracts 2, while code[skip-2]
 // and code += skip-2 compute skip-2 as an SRE_CODE first, which wraps for
 // a skip below 2. Where crafted code (a skip that points backwards) makes
-// C read outside the code array, C reads other memory or crashes: the
-// IN family's check of code[skip-2] for a skip of 0 or 1 reads 16 GiB
-// past the array, which crashes CPython, and Go panics there (index out
-// of range); the overlap table of an INFO prefix whose skip points before
-// it is read past the end of the array, where C reads other memory before
-// it fails, and FAILs here (see SRE_OP_INFO).
+// C read outside the code array, C reads other memory or crashes, and the
+// functions here FAIL: the IN family's check of code[skip-2] for a skip of 0
+// or 1 reads 16 GiB past the array, which crashes CPython; the overlap table
+// of an INFO prefix whose skip points before it is read past the end of the
+// array, where C reads other memory before it fails.
 
 /* Defining this one enables tracing of the validator */
 // orochi: VVERBOSE is not defined (see the header).
@@ -3053,12 +3052,14 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 			if !GET_SKIP(c, &code, end, &skip) {
 				return -1
 			}
+			// orochi: C crashes for a skip of 0 or 1 (see above).
+			if skip < 2 {
+				return -1
+			}
 			/* Stop 1 before the end; we check the FAILURE below */
 			if _validate_charset(c, code, code+int(skip)-2) != 0 {
 				return -1
 			}
-			// orochi: a skip of 0 or 1 panics here, where C crashes (see
-			// above).
 			if c[code+int(skip-2)] != SRE_OP_FAILURE {
 				return -1
 			}
@@ -3148,7 +3149,11 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 					if c[newcode-1] != SRE_OP_FAILURE {
 						return -1
 					}
-					*sets = append(*sets, code)
+					// orochi: a skip can end before the charset, which is
+					// then the code after INFO too and stays as it is.
+					if newcode > code {
+						*sets = append(*sets, code)
+					}
 					code = newcode
 				} else if code != newcode {
 					return -1
