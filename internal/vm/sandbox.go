@@ -120,12 +120,14 @@ type sandboxSQLiteDenial struct {
 // with this sandbox shares it, and calls Release when it ends.
 func (sb *Sandbox) Retain() { sb.refs.Add(1) }
 
-// Release ends a use of sb; the last closes its directories. An operation
-// still in progress keeps them open until it ends, and any later one is
-// refused.
+// Release ends a use of sb; the last closes its directories and the
+// descriptors that the code left open, which the process of the host would
+// keep for good. An operation still in progress keeps them open until it
+// ends, and any later one is refused.
 func (sb *Sandbox) Release() {
 	if sb.refs.Add(-1) == 0 {
 		sb.files.close()
+		sb.fds.closeAll()
 		sandboxLive.Add(-1)
 	}
 }

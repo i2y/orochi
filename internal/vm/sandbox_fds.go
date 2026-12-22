@@ -30,6 +30,7 @@
 package vm
 
 import (
+	"math"
 	"sort"
 	"sync"
 	"syscall"
@@ -179,6 +180,14 @@ func (t *sandboxFds) close(fd int) error {
 	delete(t.m, fd)
 	t.mu.Unlock()
 	return sbCloseFd(fd)
+}
+
+// closeAll closes the descriptors of the table, as the code's close of each
+// does.
+func (t *sandboxFds) closeAll() {
+	for _, fd := range t.inRange(0, math.MaxInt) {
+		t.close(fd)
+	}
 }
 
 // inRange returns the numbers of the table from low to high, in order.

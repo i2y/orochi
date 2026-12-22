@@ -744,7 +744,7 @@ Descriptors:
 - A close takes the number from the code before it closes the descriptor, and a descriptor that
   another thread is reading, writing or waiting on is closed when that call returns: a number
   that the kernel gives back to the host is never the code's. The closes of finalizers go the
-  same way.
+  same way. What the code left open is closed when the interpreter ends (`Close`).
 - A subprocess gets the descriptors of `pass_fds` and its standard streams, which must be the
   code's; with `close_fds=False`, the code's inheritable descriptors, not the host's.
 
