@@ -117,16 +117,6 @@ func bytearrayToStr(ts *TS, v Value) Value {
 	return s
 }
 
-// exactStrPython is exact_str.
-//
-// orochi: int_type is what the crate gives here, although it is about a str.
-func (in input) exactStrPython() (eitherStr, *valError) {
-	if vm.PyUnicode_CheckExact(in.py) {
-		return eitherStr{py: in.py}, nil
-	}
-	return eitherStr{}, newValError(errIntType(), in)
-}
-
 /* ----- int */
 
 // intPython is validate_int.

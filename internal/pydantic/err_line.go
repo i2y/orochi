@@ -86,14 +86,6 @@ func (l *lineError) withOuterLocation(item locItem) {
 	l.loc = append(l.loc, item)
 }
 
-// firstLocItem is first_loc_item: the outermost item of the location.
-func (l *lineError) firstLocItem() (locItem, bool) {
-	if len(l.loc) == 0 {
-		return locItem{}, false
-	}
-	return l.loc[len(l.loc)-1], true
-}
-
 // inputValue is InputValue, the input that an error shows: a Python object, or
 // the JSON value js when that is not nil.
 type inputValue struct {

@@ -479,33 +479,24 @@ func pydanticVersion(ts *TS) string {
 
 /* ----- the errors as text */
 
+// validationErrorStr is ValidationError::display.
 func validationErrorStr(ts *TS, self Value) Value {
 	r := reportOf(self)
-	return r.display(ts, "", r.hideInput)
-}
-
-// display is ValidationError::display. prefix replaces the first line when it
-// is not "".
-func (r *errorReport) display(ts *TS, prefix string, hideInput bool) Value {
 	url := urlPrefix(ts, includeURLEnv(ts))
-	var b strings.Builder
-	if prefix != "" {
-		b.WriteString(prefix)
-	} else {
-		// orochi: the crate panics when the title is not a str that has a
-		// UTF-8 form.
-		title, ok := extractStr(ts, r.title)
-		if !ok {
-			return vm.NULL
-		}
-		b.WriteString(strconv.Itoa(len(r.lines)))
-		b.WriteString(" validation error")
-		if len(r.lines) != 1 {
-			b.WriteByte('s')
-		}
-		b.WriteString(" for ")
-		b.WriteString(title)
+	// orochi: the crate panics when the title is not a str that has a UTF-8
+	// form.
+	title, ok := extractStr(ts, r.title)
+	if !ok {
+		return vm.NULL
 	}
+	var b strings.Builder
+	b.WriteString(strconv.Itoa(len(r.lines)))
+	b.WriteString(" validation error")
+	if len(r.lines) != 1 {
+		b.WriteByte('s')
+	}
+	b.WriteString(" for ")
+	b.WriteString(title)
 	b.WriteByte('\n')
 	checked := 0
 	for i := range r.lines {
@@ -520,7 +511,7 @@ func (r *errorReport) display(ts *TS, prefix string, hideInput bool) Value {
 		if i != 0 {
 			b.WriteByte('\n')
 		}
-		r.lines[i].pretty(ts, &b, r.inputType, url, hideInput)
+		r.lines[i].pretty(ts, &b, r.inputType, url, r.hideInput)
 	}
 	return vm.PyUnicode_FromString(b.String())
 }

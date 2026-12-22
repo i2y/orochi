@@ -65,17 +65,6 @@ func (e eitherInt) intoI64(ts *TS) (int64, *valError) {
 	return i, nil
 }
 
-// asBool is as_bool: ok is false when the int is neither 0 nor 1.
-func (e eitherInt) asBool(ts *TS) (b, ok bool) {
-	i := e.i
-	if !e.py.IsNULL() || e.big != nil {
-		if i, ok = tryI64(ts, e.object()); !ok {
-			return false, false
-		}
-	}
-	return i == 1, i == 0 || i == 1
-}
-
 // eitherFloat is EitherFloat: the float object py, or f when py is NULL.
 type eitherFloat struct {
 	f  float64

@@ -35,15 +35,6 @@ func (in input) validateStrJSON(strict, coerceNumbers bool) (eitherStr, exactnes
 	return eitherStr{}, 0, newValError(errStringType(), in)
 }
 
-// exactStrJSON is exact_str.
-func (in input) exactStrJSON() (eitherStr, *valError) {
-	// A key is only "strict" as a str, which the default method refuses.
-	if in.kind == inputJSON && in.js.Kind() == jiter.Str {
-		return eitherStr{s: in.js.Str(), ascii: in.js.ASCII()}, nil
-	}
-	return eitherStr{}, newValError(errStringType(), in)
-}
-
 // validateBoolJSON is validate_bool.
 func (in input) validateBoolJSON(strict bool) (bool, exactness, *valError) {
 	v := in.js

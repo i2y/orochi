@@ -147,9 +147,8 @@ func (l *literalLookup[T]) find(ts *TS, in input) (int, *valError) {
 			// other types.
 			either, _, err = in.validateStr(ts, true, false)
 			ok = dropError(ts, err)
-		} else if vm.PyUnicode_CheckExact(in.py) {
-			either, err = in.exactStr(ts)
-			ok = dropError(ts, err)
+		} else if vm.PyUnicode_CheckExact(in.py) { // exact_str
+			either, ok = eitherStr{py: in.py}, true
 		}
 		if ok {
 			s, err := either.text(ts)

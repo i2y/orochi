@@ -92,18 +92,5 @@ func (s *recursionState) leave(obj Value, node any) {
 	s.keys = s.keys[:last]
 }
 
-// incrDepth is incr_depth: it reports whether the limit is reached; if not,
-// the caller calls decrDepth at the end.
-func (s *recursionState) incrDepth() bool {
-	if s.depth >= recursionGuardLimit {
-		return true
-	}
-	s.depth++
-	return false
-}
-
-// decrDepth is decr_depth.
-func (s *recursionState) decrDepth() { s.depth-- }
-
 // atDepthLimit is at_depth_limit.
 func (s *recursionState) atDepthLimit() bool { return s.depth >= recursionGuardLimit }
