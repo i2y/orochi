@@ -558,3 +558,24 @@ for v in C(), Deep.C(), 5, b'':
     t('a'.replace, v, 'b')
 `)
 }
+
+// TestOddLiterals checks integer literals of many zeros, which have no
+// limit, and the positions in the errors of escape sequences after
+// characters that are not ASCII.
+func TestOddLiterals(t *testing.T) {
+	checkSameAsCPython(t, `
+for s in ['0' * 5000, '0_0' * 3000, '0' * 5000 + 'j', '0x' + '0' * 5000, '0' * 5000 + '.', '1' + '0' * 5000, '1' * 4300, '1' * 4301, '0' * 4301 + 'e5']:
+    try:
+        print(eval(s, {}) == 0)
+    except SyntaxError as e:
+        print(e.msg, e.args[1][:3], e.args[1][4:])
+for s in [r"'\N{€}'", r"'\N{BU逳LLET}\x41'", r"'€\N{abc}'", r"'€\x4'", r"'\€ \u12'", r"'\€'", r"f'€\x4'", r"b'\x4'", r"'\N{😀'", r"'\N{a'",
+          r"'😀\U00110000'", r"'\N{😀}' '\x1'", r"t'\N{€}'", r"'\\€\x1'", r"'\n€\n\N'", r"f'€\{1}\x'", r"f'€\N{5}'", r"'\x€'", r"'\u1€€'",
+          r"'a\€\€\\€\\\x'", "'''\n€\n\\x1'''"]:
+    print(ascii(s))
+    try:
+        print(ascii(eval(s, {})))
+    except SyntaxError as e:
+        print(e.msg, e.args[1][:3], e.args[1][4:])
+`)
+}

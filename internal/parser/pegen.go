@@ -353,6 +353,10 @@ func parsePythonInt(s string, limit int) (*big.Int, *pyerr.Exception) {
 		}
 	}
 	if base == 10 {
+		if strings.Trim(digits, "0") == "" {
+			// PyOS_strtoul skips the zeros, whatever their number.
+			return new(big.Int), nil
+		}
 		ndigits := countPythonIntDigits(orig)
 		if limit > 0 && ndigits > limit && ndigits > 640 {
 			return nil, pyerr.Newf(PyExc_ValueError, "Exceeds the limit (%d digits) for integer string conversion: value has %d digits; use sys.set_int_max_str_digits() to increase the limit", limit, ndigits)
