@@ -628,6 +628,11 @@ available.
   [roadmap](#roadmap)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
 - **Threads.** A GIL serializes Python code, as in CPython.
+  `time.thread_time()` reads the clock of the system's thread that runs the
+  code at that moment. Go moves Python threads between the system's threads,
+  and its collector works on them too, so the difference of two calls can hold
+  the time of other work, or miss some of the code's own.
+  `time.process_time()` counts the whole process, as in CPython.
 - **Signals.** Go's runtime takes the signals, so orochi emulates the `EINTR`
   that a signal gives a blocking call in C (DESIGN.md, Signals). A signal with
   a Python handler interrupts the waits of the main thread for locks, thread
