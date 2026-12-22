@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // The helpers of the tests of compiled code (aot_test.go), which are in
@@ -34,11 +36,13 @@ func RunOrochiWith(src string, modules ...BuiltinModule) (stdout, stderr string,
 // AOTLibDir is testEmbeddedLibDir for package vm_test.
 func AOTLibDir() string { return testEmbeddedLibDir() }
 
-// AOTTestCode is the key of a code object that AOTTestFunctions compiled.
+// AOTTestCode is the key of a code object that AOTTestFunctions compiled, and
+// its instructions.
 type AOTTestCode struct {
 	Firstlineno int
 	Argcount    int
 	Hash        [32]byte
+	Code        []bytecode.Instr
 }
 
 // AOTTestFunctions compiles src as the module file filename with orochi's
@@ -59,7 +63,7 @@ func AOTTestFunctions(t testing.TB, src, filename string) map[string]AOTTestCode
 		}
 		fc := asCode(c)
 		if hash, ok := AOTCodeHash(fc); ok {
-			funcs[fc.coQualname.goString()] = AOTTestCode{Firstlineno: fc.coFirstlineno, Argcount: fc.coArgcount, Hash: hash}
+			funcs[fc.coQualname.goString()] = AOTTestCode{Firstlineno: fc.coFirstlineno, Argcount: fc.coArgcount, Hash: hash, Code: fc.code}
 		}
 	}
 	return funcs

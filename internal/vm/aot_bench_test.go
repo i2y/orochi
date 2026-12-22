@@ -113,12 +113,15 @@ def nested(n):
 func BenchmarkAOTEntry(b *testing.B) {
 	any1 := []AOTArg{AOTArgAny}
 	var f AOTFunc
+	// code is that of the function that is compiled, with the registers of its
+	// temporaries.
+	var code []bytecode.Instr
 	leaveAt := func(pc int) func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
 		return func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
 			r := AOTBefore(ts, &f, pc)
 			r.Value(0, args[0])
 			if pc == 3 {
-				r.Int(1, args[0].smallInt()+1)
+				r.Int(int(code[pc].A), args[0].smallInt()+1)
 			}
 			return AOTMaterialize(ts, fn)
 		}
@@ -145,7 +148,7 @@ func BenchmarkAOTEntry(b *testing.B) {
 			return AOTContinue(ts, frame, 1)
 		}}},
 		{"start/completes", "f", "calls", AOTFunc{Start: func(ts *ThreadState, frame *AOTFrame) int {
-			frame.localsplus[1] = MakeInt(frame.localsplus[0].smallInt() + 1)
+			frame.localsplus[code[3].A] = MakeInt(frame.localsplus[0].smallInt() + 1)
 			return 3
 		}}},
 		{"start/refuses", "f", "calls", AOTFunc{Start: func(ts *ThreadState, frame *AOTFrame) int { return AOTLoopRefused }}},
@@ -172,7 +175,7 @@ func BenchmarkAOTEntry(b *testing.B) {
 		{"inner/interpreted", "", "nested", AOTFunc{}},
 		{"inner/completes", "nested", "nested", AOTFunc{Loops: []AOTLoop{{Header: 15, Back: []int{19}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
 			regs := frame.localsplus
-			i, step, n, ok := AOTRangeIterFields(regs[4])
+			i, step, n, ok := AOTRangeIterFields(regs[code[15].B])
 			if !ok {
 				return AOTLoopRefused
 			}
@@ -182,7 +185,7 @@ func BenchmarkAOTEntry(b *testing.B) {
 				i += step
 				t += j
 			}
-			AOTSetRangeIterFields(regs[4], i, 0)
+			AOTSetRangeIterFields(regs[code[15].B], i, 0)
 			regs[1], regs[3] = MakeInt(t), MakeInt(j)
 			return 20
 		}}}}},
@@ -196,6 +199,7 @@ func BenchmarkAOTEntry(b *testing.B) {
 			aotRegistry.n.Add(1)
 			aotTestCode = func(co *PyCodeObject) *AOTFunc {
 				if co.coQualname.goString() == v.name1 {
+					code = co.code
 					return &f
 				}
 				return nil

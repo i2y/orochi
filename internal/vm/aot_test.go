@@ -25,12 +25,12 @@ import (
 
 	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/aotrt"
+	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/vm"
 )
 
-// aotModuleSource is the test module. The instruction indexes and the
-// registers in the comments of the Go below are those that orochi's
-// compiler makes of it.
+// aotModuleSource is the test module. The instruction indexes in the Go below
+// are those that orochi's compiler makes of it (aotForms).
 const aotModuleSource = `import math
 
 
@@ -86,6 +86,53 @@ const (
 )
 
 var aotNames = [aotNumFuncs]string{"fib", "floop", "idiv", "hyp", "iadd", "idiv1", "idiv2", "rec"}
+
+// aotForm is the code that Go written by hand is for. The Go names an instruction
+// by its index, which is checked with ops: the names of all of them in their
+// order, some with their index before them. The registers of temporaries it takes
+// from the instructions that write or read them (a, b and c): their numbers are
+// the affair of the bytecode compiler, those of the locals are fixed.
+type aotForm struct {
+	ops  string
+	code [64]bytecode.Instr
+}
+
+func (f *aotForm) a(pc int) int { return int(f.code[pc].A) }
+func (f *aotForm) b(pc int) int { return int(f.code[pc].B) }
+func (f *aotForm) c(pc int) int { return int(f.code[pc].C) }
+
+// of fills f with the instructions of the function name.
+func (f *aotForm) of(t testing.TB, name string, code []bytecode.Instr) {
+	t.Helper()
+	want := strings.Fields(f.ops)
+	same := len(want) == len(code)
+	for pc := 0; same && pc < len(code); pc++ {
+		op := code[pc].Op.String()
+		same = want[pc] == op || want[pc] == strconv.Itoa(pc)+":"+op
+	}
+	if !same {
+		var b strings.Builder
+		for pc, in := range code {
+			fmt.Fprintf(&b, " %d:%s", pc, in.Op)
+		}
+		t.Fatalf("the Go of %s is written for other instructions than the compiler makes; look at the indexes in it.\nThe Go:       %s\nThe compiler:%s", name, f.ops, b.String())
+	}
+	copy(f.code[:], code)
+}
+
+var aotForms = [aotNumFuncs]aotForm{
+	aotFibIdx: {ops: "Nop LoadInt Lt JumpIfFalse Move Return" +
+		" 6:LoadGlobal LoadNull 8:LoadInt Subtract 10:Call 11:LoadGlobal LoadNull 13:LoadInt Subtract 15:Call 16:Add 17:Return"},
+	aotFloopIdx: {ops: "Nop LoadConst Move 3:LoadGlobal LoadNull Move 6:Call GetIter" +
+		" 8:ForIter Move Move LoadConst Multiply 13:InplaceAdd Move 15:JumpBackward 16:Return"},
+	aotIdivIdx:  {ops: "Nop 1:FloorDivide 2:Return"},
+	aotHypIdx:   {ops: "Nop 1:LoadGlobal 2:LoadMethod Multiply Multiply 5:Add 6:Call 7:Return"},
+	aotIaddIdx:  {ops: "Nop 1:Add 2:Return"},
+	aotIdiv1Idx: {ops: "Nop 1:LoadGlobal LoadNull Move Move 5:Call 6:LoadInt Add 8:Return"},
+	aotIdiv2Idx: {ops: "Nop 1:LoadGlobal LoadNull Move Move 5:Call 6:LoadInt Multiply 8:Return"},
+	aotRecIdx: {ops: "Nop LoadInt Le JumpIfFalse LoadInt Return" +
+		" 6:LoadGlobal LoadNull 8:LoadInt Subtract 10:Call 11:LoadInt Add 13:Return"},
+}
 
 // The counts of the runs of the compiled code (entries), its stops
 // (Continue) and its unwinds after a callee's error (ContinueError), which
@@ -147,27 +194,29 @@ func registerAOT(t testing.TB) {
 		}
 		funcs := []struct {
 			f     *aotrt.Func
-			name  string
+			i     int
 			args  []aotrt.Arg
 			entry func(*aotrt.Thread, *aotrt.Function, []aotrt.Value) aotrt.Value
 		}{
-			{&aotFibFunc, "fib", ints(1), aotFibEntry},
-			{&aotFloopFunc, "floop", ints(1), aotFloopEntry},
-			{&aotIdivFunc, "idiv", ints(2), aotIdivEntry},
-			{&aotHypFunc, "hyp", []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat}, aotHypEntry},
-			{&aotIaddFunc, "iadd", ints(2), aotIaddEntry},
-			{&aotIdiv1Func, "idiv1", ints(2), aotIdiv1Entry},
-			{&aotIdiv2Func, "idiv2", ints(2), aotIdiv2Entry},
-			{&aotRecFunc, "rec", ints(1), aotRecEntry},
+			{&aotFibFunc, aotFibIdx, ints(1), aotFibEntry},
+			{&aotFloopFunc, aotFloopIdx, ints(1), aotFloopEntry},
+			{&aotIdivFunc, aotIdivIdx, ints(2), aotIdivEntry},
+			{&aotHypFunc, aotHypIdx, []aotrt.Arg{aotrt.ArgFloat, aotrt.ArgFloat}, aotHypEntry},
+			{&aotIaddFunc, aotIaddIdx, ints(2), aotIaddEntry},
+			{&aotIdiv1Func, aotIdiv1Idx, ints(2), aotIdiv1Entry},
+			{&aotIdiv2Func, aotIdiv2Idx, ints(2), aotIdiv2Entry},
+			{&aotRecFunc, aotRecIdx, ints(1), aotRecEntry},
 		}
 		for _, fn := range funcs {
-			code, ok := codes[fn.name]
+			name := aotNames[fn.i]
+			code, ok := codes[name]
 			if !ok || code.Argcount != len(fn.args) {
-				t.Fatalf("the test module has no function %s of %d parameters", fn.name, len(fn.args))
+				t.Fatalf("the test module has no function %s of %d parameters", name, len(fn.args))
 			}
+			aotForms[fn.i].of(t, name, code.Code)
 			*fn.f = aotrt.Func{
 				Path:        aotModulePath,
-				Qualname:    fn.name,
+				Qualname:    name,
 				Firstlineno: code.Firstlineno,
 				Hash:        code.Hash,
 				Args:        fn.args,
@@ -224,26 +273,7 @@ func aotFloorDiv(a, b int64) (int64, bool) {
 	return q, true
 }
 
-// fib (r0 n; co_names: fib):
-//
-//	 0 Nop
-//	 1 LoadConst r1 = 2      (LtConst)
-//	 2 Lt r1 = r0 < r1
-//	 3 JumpIfFalse r1, 6
-//	 4 Move r1 = r0
-//	 5 Jump 17
-//	 6 LoadGlobal r1 = fib   (with 7)
-//	 7 LoadNull r2
-//	 8 LoadConst r3 = 1      (SubtractConst)
-//	 9 Subtract r3 = r0 - r3
-//	10 Call r4 = r1(r3)
-//	11 LoadGlobal r1 = fib   (with 12)
-//	12 LoadNull r2
-//	13 LoadConst r3 = 2      (SubtractConst)
-//	14 Subtract r3 = r0 - r3
-//	15 Call r1 = r1(r3)
-//	16 Add r1 = r4 + r1
-//	17 Return r1
+// fib (r0 n; co_names: fib).
 
 func aotFibEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	n, _ := aotrt.AsInt(args[0])
@@ -252,6 +282,7 @@ func aotFibEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt
 
 func aotFib(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 	aotEnter(aotFibIdx)
+	in := &aotForms[aotFibIdx]
 	f := aotrt.Push(ts, fn)
 	aotrt.SetInt(f, 0, n)
 	if n < 2 {
@@ -262,13 +293,13 @@ func aotFib(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 	if !ok {
 		return aotStop(aotFibIdx, ts, f, 6)
 	}
-	aotrt.SetValue(f, 1, g)
-	aotrt.SetNull(f, 2)
+	aotrt.SetValue(f, in.a(6), g)
+	aotrt.SetNull(f, in.a(7))
 	a, ok := aotSub(n, 1)
 	if !ok {
 		return aotStop(aotFibIdx, ts, f, 8)
 	}
-	aotrt.SetInt(f, 3, a)
+	aotrt.SetInt(f, in.a(9), a)
 	callee := aotrt.Callee(g, &aotFibFunc)
 	if callee == nil || !aotrt.CanCall(ts) {
 		return aotStop(aotFibIdx, ts, f, 10)
@@ -280,10 +311,10 @@ func aotFib(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 		if r.IsNULL() {
 			return aotUnwind(aotFibIdx, ts, f, 10)
 		}
-		aotrt.SetValue(f, 4, r)
+		aotrt.SetValue(f, in.a(10), r)
 		return aotStop(aotFibIdx, ts, f, 11)
 	}
-	aotrt.SetInt(f, 4, x)
+	aotrt.SetInt(f, in.a(10), x)
 	if aotrt.Monitoring(ts) {
 		return aotStop(aotFibIdx, ts, f, 11)
 	}
@@ -291,13 +322,13 @@ func aotFib(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 	if !ok {
 		return aotStop(aotFibIdx, ts, f, 11)
 	}
-	aotrt.SetValue(f, 1, g)
-	aotrt.SetNull(f, 2)
+	aotrt.SetValue(f, in.a(11), g)
+	aotrt.SetNull(f, in.a(12))
 	b, ok := aotSub(n, 2)
 	if !ok {
 		return aotStop(aotFibIdx, ts, f, 13)
 	}
-	aotrt.SetInt(f, 3, b)
+	aotrt.SetInt(f, in.a(14), b)
 	callee = aotrt.Callee(g, &aotFibFunc)
 	if callee == nil || !aotrt.CanCall(ts) {
 		return aotStop(aotFibIdx, ts, f, 15)
@@ -309,41 +340,23 @@ func aotFib(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 		if r.IsNULL() {
 			return aotUnwind(aotFibIdx, ts, f, 15)
 		}
-		aotrt.SetValue(f, 1, r)
+		aotrt.SetValue(f, in.a(15), r)
 		return aotStop(aotFibIdx, ts, f, 16)
 	}
 	if aotrt.Monitoring(ts) {
-		aotrt.SetInt(f, 1, y)
+		aotrt.SetInt(f, in.a(15), y)
 		return aotStop(aotFibIdx, ts, f, 16)
 	}
 	sum, ok := aotAdd(x, y)
 	if !ok {
-		aotrt.SetInt(f, 1, y)
+		aotrt.SetInt(f, in.a(15), y)
 		return aotStop(aotFibIdx, ts, f, 16)
 	}
 	aotrt.Pop(ts, f, 17)
 	return aotrt.Int(sum)
 }
 
-// floop (r0 n, r1 s, r2 i; co_names: range):
-//
-//	 0 Nop
-//	 1 LoadConst r3 = 0.0
-//	 2 Move r1 = r3
-//	 3 LoadGlobal r3 = range (with 4)
-//	 4 LoadNull r4
-//	 5 Move r5 = r0
-//	 6 Call r3 = r3(r5)
-//	 7 GetIter r3 = iter(r3)
-//	 8 ForIter r5 = next(r3), else 16
-//	 9 Move r2 = r5
-//	10 Move r4 = r1
-//	11 LoadConst r6 = 0.5    (MultiplyConst)
-//	12 Multiply r5 = r5 * r6
-//	13 InplaceAdd r4 = r4 + r5
-//	14 Move r1 = r4
-//	15 JumpBackward 8
-//	16 Return r1
+// floop (r0 n, r1 s, r2 i; co_names: range).
 
 func aotFloopEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	n, _ := aotrt.AsInt(args[0])
@@ -352,6 +365,7 @@ func aotFloopEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aot
 
 func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 	aotEnter(aotFloopIdx)
+	in := &aotForms[aotFloopIdx]
 	f := aotrt.Push(ts, fn)
 	aotrt.SetInt(f, 0, n)
 	s := 0.0
@@ -361,9 +375,9 @@ func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 		return aotStop(aotFloopIdx, ts, f, 3)
 	}
 	if !aotrt.IsRange(g) {
-		aotrt.SetValue(f, 3, g)
-		aotrt.SetNull(f, 4)
-		aotrt.SetInt(f, 5, n)
+		aotrt.SetValue(f, in.a(3), g)
+		aotrt.SetNull(f, in.a(4))
+		aotrt.SetInt(f, in.a(5), n)
 		return aotStop(aotFloopIdx, ts, f, 6)
 	}
 	length := max(n, 0)
@@ -379,16 +393,16 @@ func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 			// Two NaNs (see aotHyp).
 			aotrt.SetFloat(f, 1, s)
 			aotrt.SetInt(f, 2, i)
-			aotrt.SetRangeIter(f, 3, k+1, 1, length-k-1)
-			aotrt.SetFloat(f, 4, s)
-			aotrt.SetFloat(f, 5, p)
+			aotrt.SetRangeIter(f, in.b(8), k+1, 1, length-k-1)
+			aotrt.SetFloat(f, in.b(13), s)
+			aotrt.SetFloat(f, in.c(13), p)
 			return aotStop(aotFloopIdx, ts, f, 13)
 		}
 		s = t
 		if aotrt.Breaker(ts) {
 			aotrt.SetFloat(f, 1, s)
 			aotrt.SetInt(f, 2, i)
-			aotrt.SetRangeIter(f, 3, k+1, 1, length-k-1)
+			aotrt.SetRangeIter(f, in.b(8), k+1, 1, length-k-1)
 			return aotStop(aotFloopIdx, ts, f, 15)
 		}
 	}
@@ -400,11 +414,7 @@ func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 	return aotrt.Float(s)
 }
 
-// idiv (r0 a, r1 b):
-//
-//	0 Nop
-//	1 FloorDivide r2 = r0 // r1
-//	2 Return r2
+// idiv (r0 a, r1 b).
 
 func aotIdivEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a, _ := aotrt.AsInt(args[0])
@@ -425,16 +435,7 @@ func aotIdiv(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 	return aotrt.Int(q)
 }
 
-// hyp (r0 x, r1 y; co_names: math, sqrt):
-//
-//	0 Nop
-//	1 LoadGlobal r2 = math
-//	2 LoadMethod r2, r3 = r2.sqrt
-//	3 Multiply r4 = r0 * r0
-//	4 Multiply r5 = r1 * r1
-//	5 Add r4 = r4 + r5
-//	6 Call r2 = r2(r4)
-//	7 Return r2
+// hyp (r0 x, r1 y; co_names: math, sqrt).
 
 func aotHypEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	x, _ := aotrt.AsFloat(args[0])
@@ -444,6 +445,7 @@ func aotHypEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt
 
 func aotHyp(ts *aotrt.Thread, fn *aotrt.Function, x, y float64) aotrt.Value {
 	aotEnter(aotHypIdx)
+	in := &aotForms[aotHypIdx]
 	f := aotrt.Push(ts, fn)
 	aotrt.SetFloat(f, 0, x)
 	aotrt.SetFloat(f, 1, y)
@@ -451,24 +453,24 @@ func aotHyp(ts *aotrt.Thread, fn *aotrt.Function, x, y float64) aotrt.Value {
 	if !ok {
 		return aotStop(aotHypIdx, ts, f, 1)
 	}
-	aotrt.SetValue(f, 2, m)
+	aotrt.SetValue(f, in.a(1), m)
 	sqrt, ok := aotrt.LoadModuleAttr(ts, f, 2, 1, m)
 	if !ok {
 		return aotStop(aotHypIdx, ts, f, 2)
 	}
-	aotrt.SetValue(f, 2, sqrt)
-	aotrt.SetNull(f, 3)
+	aotrt.SetValue(f, in.a(2), sqrt)
+	aotrt.SetNull(f, in.a(2)+1)
 	p := float64(x * x)
 	q := float64(y * y)
 	t := p + q
 	if t != t && p != p && q != q {
 		// Of two NaNs, a sum is the one that the machine code puts first,
 		// which Go chooses for the interpreter's a + b as it likes.
-		aotrt.SetFloat(f, 4, p)
-		aotrt.SetFloat(f, 5, q)
+		aotrt.SetFloat(f, in.b(5), p)
+		aotrt.SetFloat(f, in.c(5), q)
 		return aotStop(aotHypIdx, ts, f, 5)
 	}
-	aotrt.SetFloat(f, 4, t)
+	aotrt.SetFloat(f, in.a(5), t)
 	if !aotrt.IsMath(sqrt, aotrt.MathSqrt) {
 		return aotStop(aotHypIdx, ts, f, 6)
 	}
@@ -478,7 +480,7 @@ func aotHyp(ts *aotrt.Thread, fn *aotrt.Function, x, y float64) aotrt.Value {
 	}
 	// The check that ends the call of a builtin.
 	if aotrt.Pending(ts) {
-		aotrt.SetFloat(f, 2, r)
+		aotrt.SetFloat(f, in.a(6), r)
 		if aotrt.DoPending(ts, f, 6, 2) == aotrt.PendingRaised {
 			return aotUnwind(aotHypIdx, ts, f, 6)
 		}
@@ -488,11 +490,7 @@ func aotHyp(ts *aotrt.Thread, fn *aotrt.Function, x, y float64) aotrt.Value {
 	return aotrt.Float(r)
 }
 
-// iadd (r0 a, r1 b):
-//
-//	0 Nop
-//	1 Add r2 = r0 + r1
-//	2 Return r2
+// iadd (r0 a, r1 b).
 
 func aotIaddEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a, _ := aotrt.AsInt(args[0])
@@ -513,18 +511,7 @@ func aotIadd(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 	return aotrt.Int(sum)
 }
 
-// idiv1 (r0 a, r1 b; co_names: idiv), and idiv2 (co_names: idiv1), which
-// has Multiply in place of Add at 7:
-//
-//	0 Nop
-//	1 LoadGlobal r2 = idiv   (with 2)
-//	2 LoadNull r3
-//	3 Move r4 = r0
-//	4 Move r5 = r1
-//	5 Call r2 = r2(r4, r5)
-//	6 LoadConst r3 = 1       (AddConst)
-//	7 Add r2 = r2 + r3
-//	8 Return r2
+// idiv1 (r0 a, r1 b; co_names: idiv), and idiv2 (co_names: idiv1).
 
 func aotIdiv1Entry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a, _ := aotrt.AsInt(args[0])
@@ -534,6 +521,7 @@ func aotIdiv1Entry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aot
 
 func aotIdiv1(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 	aotEnter(aotIdiv1Idx)
+	in := &aotForms[aotIdiv1Idx]
 	f := aotrt.Push(ts, fn)
 	aotrt.SetInt(f, 0, a)
 	aotrt.SetInt(f, 1, b)
@@ -541,10 +529,10 @@ func aotIdiv1(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 	if !ok {
 		return aotStop(aotIdiv1Idx, ts, f, 1)
 	}
-	aotrt.SetValue(f, 2, g)
-	aotrt.SetNull(f, 3)
-	aotrt.SetInt(f, 4, a)
-	aotrt.SetInt(f, 5, b)
+	aotrt.SetValue(f, in.a(1), g)
+	aotrt.SetNull(f, in.a(2))
+	aotrt.SetInt(f, in.a(3), a)
+	aotrt.SetInt(f, in.a(4), b)
 	callee := aotrt.Callee(g, &aotIdivFunc)
 	if callee == nil || !aotrt.CanCall(ts) {
 		return aotStop(aotIdiv1Idx, ts, f, 5)
@@ -556,16 +544,16 @@ func aotIdiv1(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 		if r.IsNULL() {
 			return aotUnwind(aotIdiv1Idx, ts, f, 5)
 		}
-		aotrt.SetValue(f, 2, r)
+		aotrt.SetValue(f, in.a(5), r)
 		return aotStop(aotIdiv1Idx, ts, f, 6)
 	}
 	if aotrt.Monitoring(ts) {
-		aotrt.SetInt(f, 2, x)
+		aotrt.SetInt(f, in.a(5), x)
 		return aotStop(aotIdiv1Idx, ts, f, 6)
 	}
 	sum, ok := aotAdd(x, 1)
 	if !ok {
-		aotrt.SetInt(f, 2, x)
+		aotrt.SetInt(f, in.a(5), x)
 		return aotStop(aotIdiv1Idx, ts, f, 6)
 	}
 	aotrt.Pop(ts, f, 8)
@@ -580,6 +568,7 @@ func aotIdiv2Entry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aot
 
 func aotIdiv2(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 	aotEnter(aotIdiv2Idx)
+	in := &aotForms[aotIdiv2Idx]
 	f := aotrt.Push(ts, fn)
 	aotrt.SetInt(f, 0, a)
 	aotrt.SetInt(f, 1, b)
@@ -587,10 +576,10 @@ func aotIdiv2(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 	if !ok {
 		return aotStop(aotIdiv2Idx, ts, f, 1)
 	}
-	aotrt.SetValue(f, 2, g)
-	aotrt.SetNull(f, 3)
-	aotrt.SetInt(f, 4, a)
-	aotrt.SetInt(f, 5, b)
+	aotrt.SetValue(f, in.a(1), g)
+	aotrt.SetNull(f, in.a(2))
+	aotrt.SetInt(f, in.a(3), a)
+	aotrt.SetInt(f, in.a(4), b)
 	callee := aotrt.Callee(g, &aotIdiv1Func)
 	if callee == nil || !aotrt.CanCall(ts) {
 		return aotStop(aotIdiv2Idx, ts, f, 5)
@@ -602,38 +591,23 @@ func aotIdiv2(ts *aotrt.Thread, fn *aotrt.Function, a, b int64) aotrt.Value {
 		if r.IsNULL() {
 			return aotUnwind(aotIdiv2Idx, ts, f, 5)
 		}
-		aotrt.SetValue(f, 2, r)
+		aotrt.SetValue(f, in.a(5), r)
 		return aotStop(aotIdiv2Idx, ts, f, 6)
 	}
 	if aotrt.Monitoring(ts) {
-		aotrt.SetInt(f, 2, x)
+		aotrt.SetInt(f, in.a(5), x)
 		return aotStop(aotIdiv2Idx, ts, f, 6)
 	}
 	product, ok := aotMul(x, 2)
 	if !ok {
-		aotrt.SetInt(f, 2, x)
+		aotrt.SetInt(f, in.a(5), x)
 		return aotStop(aotIdiv2Idx, ts, f, 6)
 	}
 	aotrt.Pop(ts, f, 8)
 	return aotrt.Int(product)
 }
 
-// rec (r0 n; co_names: rec):
-//
-//	 0 Nop
-//	 1 LoadConst r1 = 0      (LeConst)
-//	 2 Le r1 = r0 <= r1
-//	 3 JumpIfFalse r1, 6
-//	 4 LoadConst r1 = 0
-//	 5 Jump 13
-//	 6 LoadGlobal r1 = rec   (with 7)
-//	 7 LoadNull r2
-//	 8 LoadConst r3 = 1      (SubtractConst)
-//	 9 Subtract r3 = r0 - r3
-//	10 Call r1 = r1(r3)
-//	11 LoadConst r2 = 1      (AddConst)
-//	12 Add r1 = r1 + r2
-//	13 Return r1
+// rec (r0 n; co_names: rec).
 
 func aotRecEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	n, _ := aotrt.AsInt(args[0])
@@ -642,6 +616,7 @@ func aotRecEntry(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt
 
 func aotRec(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 	aotEnter(aotRecIdx)
+	in := &aotForms[aotRecIdx]
 	f := aotrt.Push(ts, fn)
 	aotrt.SetInt(f, 0, n)
 	if n <= 0 {
@@ -652,13 +627,13 @@ func aotRec(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 	if !ok {
 		return aotStop(aotRecIdx, ts, f, 6)
 	}
-	aotrt.SetValue(f, 1, g)
-	aotrt.SetNull(f, 2)
+	aotrt.SetValue(f, in.a(6), g)
+	aotrt.SetNull(f, in.a(7))
 	a, ok := aotSub(n, 1)
 	if !ok {
 		return aotStop(aotRecIdx, ts, f, 8)
 	}
-	aotrt.SetInt(f, 3, a)
+	aotrt.SetInt(f, in.a(9), a)
 	callee := aotrt.Callee(g, &aotRecFunc)
 	if callee == nil || !aotrt.CanCall(ts) {
 		return aotStop(aotRecIdx, ts, f, 10)
@@ -670,16 +645,16 @@ func aotRec(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 		if r.IsNULL() {
 			return aotUnwind(aotRecIdx, ts, f, 10)
 		}
-		aotrt.SetValue(f, 1, r)
+		aotrt.SetValue(f, in.a(10), r)
 		return aotStop(aotRecIdx, ts, f, 11)
 	}
 	if aotrt.Monitoring(ts) {
-		aotrt.SetInt(f, 1, x)
+		aotrt.SetInt(f, in.a(10), x)
 		return aotStop(aotRecIdx, ts, f, 11)
 	}
 	sum, ok := aotAdd(x, 1)
 	if !ok {
-		aotrt.SetInt(f, 1, x)
+		aotrt.SetInt(f, in.a(10), x)
 		return aotStop(aotRecIdx, ts, f, 11)
 	}
 	aotrt.Pop(ts, f, 13)
