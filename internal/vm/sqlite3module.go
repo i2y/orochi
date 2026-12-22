@@ -371,7 +371,7 @@ func sqliteOnCollect[T any](ts *ThreadState, obj Value, release func(ts *ThreadS
 	wi := interpreterWeakPointer(ts.interp)
 	finalizerReleaseRegistered(ts)
 	runtime.AddCleanup(obj.O, func(arg T) {
-		finalizerEnqueueAction(wi, func(ts *ThreadState) { release(ts, arg) })
+		finalizerEnqueueAction(wi, 0, func(ts *ThreadState) { release(ts, arg) })
 	}, arg)
 }
 

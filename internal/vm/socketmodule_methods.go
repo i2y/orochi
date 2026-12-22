@@ -87,6 +87,7 @@ func sock_accept(ts *ThreadState, self Value) Value {
 	ctx.addrlen = &addrlen
 	ctx.addrbuf = &addrbuf
 	ctx.result = INVALID_SOCKET
+	settleAccept(ts, int(get_sock_fd(s))) // orochi: dropped_files.go
 	if sock_call(ts, s, 0, sock_accept_impl, &ctx) < 0 {
 		return NULL
 	}
@@ -2218,6 +2219,8 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 		}
 
 		/* UNIX */
+		collected := false
+	again:
 		_save := PyEval_SaveThread(ts)
 		if HAVE_SOCK_CLOEXEC && atomic.LoadInt32(&sock_cloexec_works) != 0 {
 			fd = libc_socket(ts, family, type_|SOCK_CLOEXEC, proto)
@@ -2235,6 +2238,10 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 		}
 		PyEval_RestoreThread(_save)
 
+		if fd == INVALID_SOCKET && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+			collected = true
+			goto again
+		}
 		if fd == INVALID_SOCKET {
 			set_error(ts)
 			return -1

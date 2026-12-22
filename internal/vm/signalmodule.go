@@ -376,6 +376,7 @@ func signal_raise_signal_impl(ts *ThreadState, module Value, signalnum int) Valu
 		// whole process (sandbox.go).
 		return sandboxForbid(ts)
 	}
+	settleAllFiles(ts)             // orochi: dropped_files.go
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	err = raise(ts, signalnum)
 	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS

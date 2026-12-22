@@ -1103,6 +1103,8 @@ func os_statx_impl(ts *ThreadState, module Value, path *path_t, mask uint32, fla
 
 	var err error
 	sb := ts.interp.sandbox
+	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
+again:
 	_save := PyEval_SaveThread(ts)
 	if sb != nil && path.is_fd {
 		// orochi: a descriptor of the code (sandbox_fds.go).
@@ -1126,6 +1128,13 @@ func os_statx_impl(ts *ThreadState, module Value, path *path_t, mask uint32, fla
 
 	self.rdev = unix.Mkdev(self.stx.Rdev_major, self.stx.Rdev_minor)
 	self.dev = unix.Mkdev(self.stx.Dev_major, self.stx.Dev_minor)
+
+	st := unix.Stat_t{Dev: self.dev, Ino: self.stx.Ino, Mode: uint32(self.stx.Mode)}
+	if !settled && (settleFile(ts, &st, nil) || written != ts.interp.fin.written) {
+		// orochi: the program dropped a file object with data for the file.
+		settled = true
+		goto again
+	}
 
 	return v
 }

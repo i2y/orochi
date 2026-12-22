@@ -661,6 +661,7 @@ func init_sockobject(ts *ThreadState, state *socket_state, s *PySocketSockObject
 		}
 	}
 	s.state = state
+	ts.interp.fin.noteSocket(ts, &s.Object) // orochi: dropped.go
 	return 0
 }
 

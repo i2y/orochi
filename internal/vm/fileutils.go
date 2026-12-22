@@ -1576,8 +1576,12 @@ func _Py_find_basename(filename string) int {
 func _Py_dup(ts *ThreadState, fd int) int {
 	// HAVE_FCNTL_H and F_DUPFD_CLOEXEC are defined.
 	_save := PyEval_SaveThread(ts)
-	fd = libc_fcntl(ts, fd, unix.F_DUPFD_CLOEXEC, 0)
+	newfd := libc_fcntl(ts, fd, unix.F_DUPFD_CLOEXEC, 0)
 	PyEval_RestoreThread(_save)
+	if newfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
+		newfd = libc_fcntl(ts, fd, unix.F_DUPFD_CLOEXEC, 0)
+	}
+	fd = newfd
 	if fd < 0 {
 		PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		return -1

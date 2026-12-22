@@ -1270,6 +1270,10 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 			return _PyStatus_ERR("can't initialize signals")
 		}
 	}
+	if tstate.interp.ceval.gil.idle == nil {
+		// orochi: a run without signals (idlegc.go).
+		idle_start(tstate, nil)
+	}
 
 	// orochi: the call of _PyTraceMalloc_Start is after init_sys_streams,
 	// as it can print a line; the perf trampoline: see the top of the file.
@@ -1988,6 +1992,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	tstate.interp.finalizing = 1
 
 	make_pre_finalization_calls(tstate, true /*subinterpreters*/)
+	idle_stop(tstate) // orochi: idlegc.go
 
 	// orochi: the copies of show_ref_count, dump_refs, dump_refs_file and
 	// malloc_stats: see the top of the file.
@@ -2544,6 +2549,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	interp.finalizing = 1
 
 	make_pre_finalization_calls(tstate, false /*subinterpreters*/)
+	idle_stop(tstate) // orochi: idlegc.go
 
 	// orochi: _PyEval_StopTheWorldAll, and _PyEval_StartTheWorldAll
 	// below, do nothing with the GIL: they stop the world of the
@@ -2814,6 +2820,7 @@ func init_sys_streams(tstate *ThreadState) PyStatus {
 	// orochi: the objects made so far, the streams among them, are
 	// finalized after the modules are gone (finalizeLiveObjects).
 	tstate.interp.fin.stdioSeq = tstate.interp.fin.nextSeq
+	fileWritersForget(tstate) // orochi: dropped_files.go
 
 	goto done
 

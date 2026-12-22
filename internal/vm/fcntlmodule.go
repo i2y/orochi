@@ -441,6 +441,9 @@ func fcntl_flock_impl(ts *ThreadState, module Value, fd int, code int) Value {
 	defer sandboxFdDone(ts, fd)
 
 	if HAVE_FLOCK {
+		if flockDropped(ts, fd, code) { // orochi: dropped_files.go
+			return Py_None
+		}
 		for {
 			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)

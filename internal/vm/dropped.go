@@ -1,0 +1,589 @@
+// Objects that the program dropped, but that still hold what it now looks
+// for.
+//
+// CPython frees an object with its last reference: after
+//
+//	open(path, 'w').write(text)
+//
+// the text is in the file. In orochi the file object lives until Go's
+// collector finds it, and until then its text is in its buffer. A program
+// that reads the file next, or starts another that does, would find it empty
+// without any error. So the calls that can see the difference look first for
+// an object that may be dropped and still holds what they are about to see,
+// and only when there is one do they collect garbage (collectDropped) and go
+// on:
+//
+//   - opening, reading, truncating, mapping or asking the size of a file that
+//     a file object of this interpreter writes (settleFile);
+//   - starting a process, sending a signal and ending the process with
+//     os._exit or exec (settleAllFiles);
+//   - reading a BytesIO, and closing a file, that a GzipFile or another
+//     object of a class with a finalizer still refers to (settleBytesIO,
+//     settleBeforeClose);
+//   - opening a file or a database while a shelf with writeback or a dbm.dumb
+//     database holds changes (settleDatabases).
+//
+// An object that may be dropped is one that Go has found dead, or one that is
+// alive, holds data and is not a variable of the running functions or of the
+// module that they were called from (framesHold). A collection stops the
+// program for as long as Go needs to trace the heap, so budgets bound the time
+// that they take (collectBudget), and what a file object of C holds is written
+// without one when a collection is dear (fileWriter.flush).
+//
+// The finalizers that such a call runs are those of any object that Go has
+// found, so they may be Python code. That code must not run while the thread
+// has the lock of a buffered file, which another thread may wait for that has
+// what the finalizer waits for, nor in another finalizer, whose depth has no
+// bound, nor before the handler of a signal that has arrived, which it would
+// run and whose exception it would swallow. There only the finalizers of
+// sockets and of file objects of C run (nativeFinalizer), and the others at
+// the next safe point.
+
+package vm
+
+import (
+	"runtime/metrics"
+	"slices"
+	"sort"
+	"sync/atomic"
+	"time"
+	"weak"
+)
+
+// fileKey names a file: its device and its inode.
+type fileKey struct{ dev, ino uint64 }
+
+// pipeKey stands for all pipes and sockets, whose two ends have numbers of
+// their own.
+var pipeKey = fileKey{^uint64(0), ^uint64(0)}
+
+// fileWriter is a FileIO that is open for writing, with the objects over it
+// that hold data for it.
+type fileWriter struct {
+	set *fileWriters
+	key fileKey
+	// seq is the number of the last object registered when the file was
+	// opened (finEntry.seq).
+	seq uint64
+	// holderSeq is the number up to which holder has found no object that has
+	// one of the file objects, of those that are newer than the file. rawHolders
+	// is for the calls of a FileIO without a buffer.
+	holderSeq  uint64
+	rawHolders holderMark
+	// raw is the FileIO, buf the BufferedWriter or BufferedRandom over it and
+	// text the TextIOWrapper over that. Go clears a weak pointer when it
+	// queues the finalizer of the object.
+	raw, buf, text weak.Pointer[Object]
+	// hasBuf and hasText say that buf and text are set.
+	hasBuf, hasText bool
+	// survived is set when a collection found the file object alive.
+	survived bool
+}
+
+// fileWriters are the writers of one file.
+type fileWriters struct{ list []*fileWriter }
+
+// droppedState is the part of finalizerState that this file uses. The GIL
+// guards it.
+type droppedState struct {
+	// writers are the files that file objects have open for writing.
+	writers map[fileKey]*fileWriters
+	// lastHolder is the sequence number of the newest object of a Python
+	// class with a finalizer, which may hold data for a file.
+	lastHolder uint64
+	// databases are the shelves and the databases of dbm.dumb, which write
+	// their changes in their finalizer.
+	databases []weak.Pointer[Object]
+	// sharedFds is set when a file object was opened for writing with
+	// closefd=False: the program goes on with the descriptor.
+	sharedFds bool
+
+	// settleLocks releases the locks that dropped cursors of sqlite3 have, if
+	// there was a cursor (sqlite3dropped.go).
+	settleLocks func(ts *ThreadState)
+	// idleWake is set when the idle run wakes the main thread (idlegc.go).
+	idleWake atomic.Bool
+	// locksHeld reports whether a cursor or a Blob of sqlite3 has a lock.
+	locksHeld func() bool
+	// sockets are the sockets, some of them closed.
+	sockets []weak.Pointer[Object]
+
+	// written counts the file objects that wrote what they held as they were
+	// closed, or that fileWriter.flush wrote. Another thread may do that
+	// while a call asks the system for the size of the file.
+	written uint64
+	// finalizersSlow is set when Go did not run its finalizers in time.
+	finalizersSlow bool
+
+	// collections counts the collections of collectDropped.
+	collections uint64
+
+	// lookups bounds the collections of the calls that go on without what
+	// they look for, flushes those of the calls for which fileWriter.flush can
+	// do the same, and failures those of the calls that would fail or wait, for
+	// a lock or for lack of descriptors.
+	lookups, flushes, failures collectBudget
+}
+
+// collectBudget bounds the time that collections take: a burst, then a share
+// of the time that passes. A collection may go over it, and the next one then
+// waits until the time has made up for it.
+type collectBudget struct {
+	left time.Duration
+	at   time.Time
+}
+
+const (
+	lookupsBurst  = 20 * time.Millisecond
+	lookupsShare  = 50 // a fiftieth
+	flushesBurst  = 20 * time.Millisecond
+	flushesShare  = 100
+	failuresBurst = 200 * time.Millisecond
+	failuresShare = 5
+)
+
+// allows reports whether a collection may start.
+func (b *collectBudget) allows(burst, share time.Duration) bool {
+	now := time.Now()
+	if b.at.IsZero() {
+		b.left = burst
+	} else {
+		b.left = min(burst, b.left+now.Sub(b.at)/share)
+	}
+	b.at = now
+	return b.left > 0
+}
+
+// dropState says what is known of an object that holds what a call looks for.
+type dropState uint8
+
+const (
+	// dropNone: there is none, or it holds nothing.
+	dropNone dropState = iota
+	// dropMaybe: it is alive, and the program may have dropped it.
+	dropMaybe
+	// dropGone: Go has found it dead. Its finalizer waits for its turn, or a
+	// thread runs it.
+	dropGone
+)
+
+// noteHolder records that obj, just registered with the number seq, may hold
+// data for a file or for a database.
+func (d *droppedState) noteHolder(obj Value, kind finKind, seq uint64) {
+	t := obj.O.ObType
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || kind != finDel && kind != finIO {
+		return
+	}
+	d.lastHolder = seq
+	if isDatabase(t) {
+		d.databases = append(d.databases, weak.Make(obj.O))
+	}
+}
+
+// isDatabase reports whether t is a class of the shelves or of the databases
+// of dbm.dumb.
+func isDatabase(t *TypeObject) bool {
+	for b := t; b != nil && b.TpFlags&Py_TPFLAGS_HEAPTYPE != 0; b = b.TpBase {
+		if b.TpName == "Shelf" || b.TpName == "_Database" {
+			return true
+		}
+	}
+	return false
+}
+
+// collectHow says what a call of collectDropped is for.
+type collectHow uint8
+
+const (
+	// collectLookup: the call goes on without what it looks for. The
+	// collections that do not help count.
+	collectLookup collectHow = iota
+	// collectFlushable is collectLookup where fileWriter.flush can do the
+	// same: every collection counts.
+	collectFlushable
+	// collectFailure: the call would fail or wait. The collections that do
+	// not help count.
+	collectFailure
+)
+
+// collectDropped finalizes what the program dropped, until state, which looks
+// at the objects that the caller asks for, returns dropNone, and reports
+// whether it did. It runs the finalizers that are queued, waits for one that
+// another thread runs, and then collects garbage, as gc.collect() does but
+// without its callbacks and without its generations.
+//
+// It does nothing at the end of the interpreter, which finalizes every object,
+// and it does not collect when the budget of how is used up.
+func collectDropped(ts *ThreadState, how collectHow, state func() dropState) bool {
+	fs := &ts.interp.fin
+	if _PyInterpreterState_GetFinalizing(ts.interp) != nil {
+		return false
+	}
+	errno := ts.errno
+	exc := PyErr_GetRaisedException(ts)
+	defer func() {
+		PyErr_SetRaisedException(ts, exc)
+		ts.errno = errno
+	}()
+
+	ran := 0
+	settled := func() bool {
+		ran = fs.runQueued(ts)
+		now := state()
+		if now != dropGone || fs.active <= ts.finalizers {
+			return now == dropNone
+		}
+		// Another thread runs the finalizer. It may wait for this thread, so
+		// half a second at most.
+		deadline := time.Now().Add(500 * time.Millisecond)
+		for wait := 20 * time.Microsecond; now == dropGone && fs.active > ts.finalizers && time.Now().Before(deadline); wait = min(2*wait, 2*time.Millisecond) {
+			save := PyEval_SaveThread(ts)
+			time.Sleep(wait)
+			PyEval_RestoreThread(save)
+			now = state()
+		}
+		return now == dropNone
+	}
+	if settled() {
+		return true
+	}
+	if state() == dropGone {
+		// Go is about to queue it.
+		fs.finalizersWait()
+		if settled() {
+			return true
+		}
+		if state() == dropGone {
+			// A collection does not help: its finalizer may not run here, or
+			// takes too long.
+			return false
+		}
+	}
+
+	budget, burst, share := &fs.lookups, lookupsBurst, time.Duration(lookupsShare)
+	switch how {
+	case collectFlushable:
+		budget, burst, share = &fs.flushes, flushesBurst, flushesShare
+	case collectFailure:
+		budget, burst, share = &fs.failures, failuresBurst, failuresShare
+	}
+	if !budget.allows(burst, share) {
+		return false
+	}
+	var spent time.Duration
+	for range 10 {
+		python_sweep_all_frames(ts)
+		start := time.Now()
+		collectGoGarbage()
+		fs.collections++
+		spent += time.Since(start)
+		if settled() {
+			if how == collectFlushable {
+				budget.left -= spent
+			}
+			return true
+		}
+		if ran == 0 {
+			break
+		}
+	}
+	budget.left -= spent
+	return false
+}
+
+// bigGoHeap is the size of the live heap from which a collection takes too
+// long to look for a file object that fileWriter.flush can do without.
+const bigGoHeap = 64 << 20
+
+// goHeapIsBig reports whether the heap of the process, which the interpreters
+// and the host share, has bigGoHeap bytes alive.
+func goHeapIsBig() bool {
+	sample := [1]metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+	metrics.Read(sample[:])
+	v := sample[0].Value
+	return v.Kind() == metrics.KindUint64 && v.Uint64() > bigGoHeap
+}
+
+// runQueued runs the finalizers that are queued, those that may run where ts
+// is (see the top of the file), and returns their number.
+func (fs *finalizerState) runQueued(ts *ThreadState) int {
+	if fs.finalizerQueueLen() == 0 {
+		return 0
+	}
+	if ts.finalizers > 0 || ts.rawFile > 0 || signalHandlersPending(ts) {
+		return fs.runQueueNative(ts)
+	}
+	n := fs.runQueue(ts, true)
+	if signalHandlersPending(ts) {
+		n += fs.runQueueNative(ts)
+	}
+	return n
+}
+
+// runInFileCall runs what is queued while ts has the lock of a buffered file
+// and calls its FileIO, which may wait for the other end of a pipe: the
+// finalizers that run no Python code, and when the whole run waits
+// (idlegc.go), what the call may wait for, also those that do and the
+// callbacks of the weak references. Those that would ask for the lock of a
+// buffered file that a thread has stay queued: it would refuse them.
+func (fs *finalizerState) runInFileCall(ts *ThreadState) {
+	if !fs.idleWake.Swap(false) {
+		fs.runQueueNative(ts)
+		return
+	}
+	fs.runQueueWhere(ts, func(q *finQueued) bool { return q.o == nil || !usesBusyFile(q.o) })
+	runWeakrefQueue(ts, true)
+}
+
+// settleQueue runs the finalizers that are queued before a call that looks
+// for a dropped object, and keeps errno and the exception.
+func settleQueue(ts *ThreadState) int {
+	fs := &ts.interp.fin
+	if fs.finalizerQueueLen() == 0 || _PyInterpreterState_GetFinalizing(ts.interp) != nil {
+		return 0
+	}
+	errno := ts.errno
+	exc := PyErr_GetRaisedException(ts)
+	n := fs.runQueued(ts)
+	PyErr_SetRaisedException(ts, exc)
+	ts.errno = errno
+	return n
+}
+
+// finalizingElsewhere reports whether another thread runs the finalizer of an
+// object that is accepts.
+func finalizingElsewhere(ts *ThreadState, is func(o *Object) bool) bool {
+	interp := ts.interp
+	if interp.fin.active <= ts.finalizers {
+		return false
+	}
+	var objs []*Object
+	HEAD_LOCK(interp)
+	for t := interp.threads.head; t != nil; t = t.next {
+		for c := t.finalizing; c != nil && t != ts; c = c.outer {
+			if c.o != nil {
+				objs = append(objs, c.o)
+			}
+		}
+	}
+	HEAD_UNLOCK(interp)
+	return slices.ContainsFunc(objs, is)
+}
+
+// framesHold reports whether o is the value of a variable of a function that
+// runs in ts, or of the module whose code called it. It looks at the hundred
+// innermost frames.
+func framesHold(ts *ThreadState, o *Object) bool {
+	frame := ts.currentFrame
+	for n := 0; frame != nil && n < 100; n, frame = n+1, frame.previous {
+		if !PyCode_Check(frame.fExecutable) {
+			continue
+		}
+		// The registers after the variables may still hold what an
+		// expression has used and dropped.
+		vars := frame.localsplus
+		vars = vars[:min(len(vars), _PyFrame_GetCode(frame).coNlocalsplus)]
+		for _, v := range vars {
+			if v.O == o {
+				return true
+			}
+			if v.O != nil && v.O.ObType == &PyCell_Type && cast[PyCellObject](v.O).obRef.O == o {
+				return true
+			}
+		}
+		if !frame.fLocals.IsNULL() && PyDict_Check(frame.fLocals) && dictHasValue(frame.fLocals, &fileObjects{o}) {
+			return true
+		}
+	}
+	return false
+}
+
+// dictHasValue reports whether one of files is one of the first 4096 values of
+// dict.
+func dictHasValue(dict Value, files *fileObjects) bool {
+	pos := 0
+	var key, value Value
+	for n := 0; n < 4096 && PyDict_Next(dict, &pos, &key, &value); n++ {
+		if value.O != nil && files.has(value.O) {
+			return true
+		}
+	}
+	return false
+}
+
+// instanceHas reports whether one of files is the value of an attribute in the
+// __dict__ of v.
+func instanceHas(v Value, files *fileObjects) bool {
+	if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
+		return dictHasValue((*dictptr).value(), files)
+	}
+	if ext, ok := instanceShapeStorage(v); ok {
+		for _, x := range ext.shapeValues {
+			if x.O != nil && files.has(x.O) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// fileObjects are the file objects that lie one over the other, some of them
+// nil.
+type fileObjects [3]*Object
+
+// has reports whether o, which is not nil, is one of them.
+func (f *fileObjects) has(o *Object) bool { return o == f[0] || o == f[1] || o == f[2] }
+
+// holderOf looks for the objects of a Python class with a finalizer that have
+// one of files as an attribute, among the limit newest objects registered with
+// the numbers after to last: a GzipFile, a ZipFile or a Wave_write writes what
+// it still holds when it is finalized. A closed one no longer refers to its
+// file. It reports whether there is one, and dropMaybe when the program may have
+// dropped one, or dropGone when a finalizer runs or waits that may be that of
+// one.
+func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int) (found bool, state dropState) {
+	fs := &ts.interp.fin
+	if fs.lastHolder <= after {
+		return false, dropNone
+	}
+	holds := func(o *Object) bool { return !files.has(o) && instanceHas(Value{O: o}, &files) }
+	if finalizingElsewhere(ts, holds) {
+		return true, dropGone
+	}
+	dead := false
+	end := len(fs.registry)
+	if last < fs.nextSeq {
+		end = sort.Search(end, func(i int) bool { return fs.registry[i].seq > last })
+	}
+	for i := end - 1; i >= 0 && limit > 0; i, limit = i-1, limit-1 {
+		e := &fs.registry[i]
+		if e.seq <= after {
+			break
+		}
+		if e.kind != finDel && e.kind != finIO {
+			continue
+		}
+		o := e.wp.Value()
+		if o == nil {
+			dead = true
+			continue
+		}
+		if o.ObType.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
+			continue
+		}
+		if o.ObType.TpName == "_TemporaryFileCloser" {
+			// The closer of a NamedTemporaryFile holds no data.
+			continue
+		}
+		if holds(o) && !isFinalizedObject(Value{O: o}) {
+			// The newest may be the one that reads what an older one left.
+			found = true
+			if !framesHold(ts, o) {
+				return true, dropMaybe
+			}
+		}
+	}
+	if dead && fs.finalizersWait() {
+		return true, dropGone
+	}
+	return found, dropNone
+}
+
+// finalizersWait reports whether finalizers of objects that Go has found dead
+// wait for their turn. An object whose weak pointer is nil may be one of them.
+// Go queues them a moment after it has cleared the pointers. When a finalizer
+// of the host keeps Go's goroutine busy, only the first call waits for it.
+func (fs *finalizerState) finalizersWait() bool {
+	limit := 100 * time.Millisecond
+	if fs.finalizersSlow {
+		limit = 0
+	}
+	fs.finalizersSlow = !waitGoFinalizers(limit)
+	return fs.finalizerQueueLen() > 0
+}
+
+// holderMark is what a file object remembers of the searches for the dropped
+// objects that still have to write to it.
+type holderMark struct {
+	// seq is the number up to which holderOf has found no object that refers
+	// to the file.
+	seq uint64
+}
+
+// settle finalizes what the program dropped and that still has to write to
+// self, the file object of m.
+func (m *holderMark) settle(ts *ThreadState, self *Object) {
+	pending := func() dropState {
+		last := ts.interp.fin.lastHolder
+		found, state := holderOf(ts, fileObjects{self}, m.seq, last, 64)
+		if !found {
+			// None of those that exist now refers to self.
+			m.seq = last
+		}
+		return state
+	}
+	settleQueue(ts)
+	if pending() != dropNone {
+		collectDropped(ts, collectLookup, pending)
+	}
+}
+
+// settleDatabases finalizes the shelves and the databases of dbm.dumb that
+// the program dropped and that hold changes: the caller opens a file, which
+// may be theirs.
+func settleDatabases(ts *ThreadState) {
+	fs := &ts.interp.fin
+	if len(fs.databases) == 0 {
+		return
+	}
+	pending := func() dropState {
+		state := dropNone
+		dead := false
+		live := fs.databases[:0]
+		for _, wp := range fs.databases {
+			o := wp.Value()
+			if o == nil {
+				dead = true
+				continue
+			}
+			live = append(live, wp)
+			if state == dropNone && databaseChanged(ts, Value{O: o}) && !framesHold(ts, o) {
+				state = dropMaybe
+			}
+		}
+		clear(fs.databases[len(live):])
+		fs.databases = live
+		if state == dropNone && dead && fs.finalizersWait() {
+			state = dropGone
+		}
+		if state == dropNone && finalizingElsewhere(ts, func(o *Object) bool { return isDatabase(o.ObType) && databaseChanged(ts, Value{O: o}) }) {
+			state = dropGone
+		}
+		return state
+	}
+	settleQueue(ts)
+	if pending() != dropNone {
+		collectDropped(ts, collectLookup, pending)
+	}
+}
+
+// databaseChanged reports whether v, a shelve.Shelf or a dbm.dumb database,
+// has something to write when it is finalized: the cache of a shelf with
+// writeback, or an index that changed.
+func databaseChanged(ts *ThreadState, v Value) bool {
+	attr := func(name string) Value {
+		var x Value
+		if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
+			if PyDict_GetItemStringRef(ts, (*dictptr).value(), name, &x) < 0 {
+				PyErr_Clear(ts)
+			}
+		} else if ext, ok := instanceShapeStorage(v); ok {
+			x, _, _ = shapeLookupSlot(ext, PyUnicode_InternFromString(ts, name))
+		}
+		return x
+	}
+	if cache := attr("cache"); !cache.IsNULL() && PyDict_Check(cache) && PyDict_Size(ts, cache) > 0 {
+		return true
+	}
+	return Is(attr("_modified"), Py_True)
+}

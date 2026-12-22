@@ -1549,6 +1549,7 @@ func _io_TextIOWrapper___init___impl(ts *ThreadState, self *textio, buffer Value
 		return -1
 	}
 
+	fileWriterText(self) // orochi: dropped_files.go
 	self.ok = 1
 	return 0
 }

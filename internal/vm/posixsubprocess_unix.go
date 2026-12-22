@@ -730,6 +730,7 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 				"and not a Python interpreter: give the path of an interpreter to multiprocessing.set_executable()")
 		return NULL
 	}
+	settleAllFiles(ts) // orochi: dropped_files.go
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: the descriptors that the child gets are the code's,
 		// held until it has its copies (sandbox_fds.go).

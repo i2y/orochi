@@ -485,7 +485,7 @@ func drop_gil_impl(tstate *ThreadState, gil *_gil_runtime_state) {
 		tstate.holdsGil = false
 	}
 	if gil.idle != nil {
-		gil.idle.released()
+		gil.idle.released(tstate)
 	}
 	COND_SIGNAL(&gil.cond)
 	MUTEX_UNLOCK(&gil.mutex)

@@ -346,6 +346,8 @@ func posix_exec(ts *ThreadState, path *path_t, argv, envp []string) {
 		defer sandboxFdDone(ts, path.fd)
 	}
 
+	settleAllFiles(ts) // orochi: dropped_files.go
+
 	// The mask and the pending signals are the calling thread's, which
 	// must be the one that calls execve.
 	runtime.LockOSThread()
@@ -502,6 +504,7 @@ func os_system_impl(ts *ThreadState, module Value, command Value) int {
 		return -1
 	}
 
+	settleAllFiles(ts) // orochi: dropped_files.go
 	environ := slices.Clone(posix_environ(ts))
 	_save := PyEval_SaveThread(ts)
 	result = posix_system(ts, bytes, environ)

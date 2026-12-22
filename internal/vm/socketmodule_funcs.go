@@ -403,6 +403,8 @@ func socket_socketpair(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 
+	collected := false
+again:
 	_save := PyEval_SaveThread(ts)
 	if HAVE_SOCK_CLOEXEC && atomic.LoadInt32(&sock_cloexec_works) != 0 {
 		ret = libc_socketpair(ts, family, type_|SOCK_CLOEXEC, proto, &sv)
@@ -419,6 +421,10 @@ func socket_socketpair(ts *ThreadState, self Value, args *TupleObject) Value {
 	}
 	PyEval_RestoreThread(_save)
 
+	if ret < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+		collected = true
+		goto again
+	}
 	if ret < 0 {
 		return set_error(ts)
 	}

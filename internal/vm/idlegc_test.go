@@ -31,6 +31,29 @@ def file():
     del f
     return open(r, 'rb').read()
 show('file', file)
+def buffered(use):
+    # A finalizer in Python code closes the other end of a buffered file, and
+    # one that has the file itself waits for the end of the call.
+    r, w = os.pipe()
+    f = open(r, 'rb')
+    use(f, Closer(w))
+    return f.read()
+show('buffered', buffered, lambda f, c: None)
+class Holder:
+    def __init__(self, f):
+        self.f = f
+    def __del__(self):
+        ended.append(self.f.read(1))
+ended = []
+def holder():
+    r, w = os.pipe()
+    f = open(r, 'rb')
+    Closer(w); Holder(f)
+    return f.read()
+show('holder', holder)
+while not ended:
+    time.sleep(0.05)
+print(ended)
 def sock():
     a, b = socket.socketpair()
     del b

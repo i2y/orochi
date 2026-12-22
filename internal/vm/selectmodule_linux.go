@@ -279,6 +279,9 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 		_save := PyEval_SaveThread(ts)
 		self.epfd = epoll_create1(ts, EPOLL_CLOEXEC) // HAVE_EPOLL_CREATE1
 		PyEval_RestoreThread(_save)
+		if self.epfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
+			self.epfd = epoll_create1(ts, EPOLL_CLOEXEC)
+		}
 		sandboxFdAdd(ts, self.epfd) // orochi: the code's (sandbox_fds.go)
 	} else if !sandboxFdKnown(ts, fd) {
 		// orochi: fromfd of a descriptor that is not the code's, which

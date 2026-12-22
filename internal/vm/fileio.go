@@ -79,7 +79,10 @@ type fileio struct {
 	   issues / bugs. Both the underlying file descriptor and file may be
 	   modified outside of the fileio object / Python (ex. gh-90102, GH-121941,
 	   gh-109523). */
-	statAtopen  *_Py_stat_struct
+	statAtopen *_Py_stat_struct
+	// orochi: writer is the record of the file while it is open for writing
+	// (dropped_files.go).
+	writer      *fileWriter
 	weakreflist *weakrefList
 	dict        *DictObject
 }
@@ -125,6 +128,7 @@ func fileio_dealloc_warn(ts *ThreadState, op, source Value) Value {
 func internal_close(ts *ThreadState, self *fileio) int {
 	err := 0
 	save_errno := 0
+	fileWriterClosed(ts, self) // orochi: dropped_files.go
 	if self.fd >= 0 {
 		fd := self.fd
 		self.fd = -1
@@ -179,10 +183,12 @@ func _io_FileIO_close(ts *ThreadState, self Value, cls *TypeObject, args []Value
 func _io_FileIO_close_impl(ts *ThreadState, self *fileio, cls *TypeObject) Value {
 	var res Value
 	var rc int
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	state := get_io_state_by_cls(ts, cls)
 	res = PyObject_CallMethodOneArg(ts, typeValue(state.PyRawIOBase_Type),
 		_Py_ID.close.value(), valueOf(self))
 	if !self.closefd {
+		fileWriterClosed(ts, self) // orochi: dropped_files.go
 		self.fd = -1
 		finalizerRelease(valueOf(self), iobase_finalize)
 		return res
@@ -442,8 +448,16 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 			goto error
 		}
 
+		// orochi: what the program dropped is written before the file is
+		// truncated, and before it is read (dropped.go).
+		settleDatabases(ts)
+		if flags&unix.O_TRUNC != 0 && Is(opener, Py_None) {
+			settlePath(ts, name)
+		}
+
 		ts.errno = 0
 		if Is(opener, Py_None) {
+			collected := false
 			for {
 				var nfd int
 				var e error
@@ -477,6 +491,10 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 				}
 				PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 				self.fd = nfd
+				if self.fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+					collected = true
+					continue
+				}
 				if !(self.fd < 0 && ts.errno == int(unix.EINTR)) {
 					break
 				}
@@ -541,7 +559,10 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 	fd = self.fd
 	_save = PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	fstat_result = _Py_fstat_noraise(ts, fd, statAtopen)
-	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+	PyEval_RestoreThread(_save)                               // Py_END_ALLOW_THREADS
+	if fstat_result == 0 && settleFile(ts, statAtopen, nil) { // orochi: dropped_files.go
+		fstat_result = _Py_fstat_noraise(ts, fd, statAtopen)
+	}
 	self.statAtopen = statAtopen
 	if fstat_result < 0 {
 		/* Tolerate fstat() errors other than EBADF.  See Issue #25717, where
@@ -578,6 +599,7 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		}
 	}
 
+	fileWriterOpened(ts, self) // orochi: dropped_files.go
 	goto done
 
 	// orochi: C's label bad_mode is inside the switch, where its first
@@ -731,6 +753,7 @@ func _io_FileIO_readinto_impl(ts *ThreadState, self *fileio, cls *TypeObject, bu
 	var n int
 	var err int
 
+	settleRead(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -811,6 +834,7 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio, cls *TypeObject) Val
 	var n int
 	var bufsize uint
 
+	settleRead(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1002,6 +1026,9 @@ skip_optional_posonly:
 func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size int) Value {
 	var n int
 
+	if size >= 0 {
+		settleRead(ts, self) // orochi: dropped_files.go
+	}
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1089,6 +1116,7 @@ func _io_FileIO_write_impl(ts *ThreadState, self *fileio, cls *TypeObject, b *Py
 	var n int
 	var err int
 
+	settleWrite(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1205,6 +1233,7 @@ skip_optional:
 }
 
 func _io_FileIO_seek_impl(ts *ThreadState, self *fileio, pos Value, whence int) Value {
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1225,6 +1254,7 @@ func _io_FileIO_tell(ts *ThreadState, self Value) Value {
 }
 
 func _io_FileIO_tell_impl(ts *ThreadState, self *fileio) Value {
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	if self.fd < 0 {
 		return err_closed(ts)
 	}
@@ -1272,6 +1302,7 @@ func _io_FileIO_truncate_impl(ts *ThreadState, self *fileio, cls *TypeObject, po
 	var ret int
 	var fd int
 
+	settleRawHolders(ts, self) // orochi: dropped_files.go
 	fd = self.fd
 	if fd < 0 {
 		return err_closed(ts)

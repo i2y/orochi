@@ -129,6 +129,38 @@ func TestLiveInRegistersHandlerEntryWrite(t *testing.T) {
 	}
 }
 
+// TestLiveInOrWrittenRegistersSavedException checks that a sweep may clear
+// the register in which PushExcInfo saves the handled exception until that
+// instruction has written it: the clean-up handler, which reads it, protects
+// PushExcInfo too, but PushExcInfo does not raise. In the handler's body the
+// register is live.
+func TestLiveInOrWrittenRegistersSavedException(t *testing.T) {
+	co := &Code{
+		NRegs: 4,
+		Instrs: []Instr{
+			{Op: OpNop},                  // 0
+			{Op: OpNop},                  // 1: protected by the handler at 3
+			{Op: OpReturn, A: 2},         // 2
+			{Op: OpPushExcInfo, A: 3},    // 3: r3 = the handled exception
+			{Op: OpNop},                  // 4: the body, protected like 3
+			{Op: OpPopExcept, A: 3},      // 5
+			{Op: OpReturn, A: 2},         // 6
+			{Op: OpPopExcept, A: 3},      // 7: the clean-up handler
+			{Op: OpReraise, A: 1, B: -1}, // 8
+		},
+		Handlers: []Handler{
+			{Start: 1, End: 2, Target: 3, Reg: 0},
+			{Start: 3, End: 5, Target: 7, Reg: 1},
+		},
+	}
+	swept, _ := LiveInOrWrittenRegisters(co, 0)
+	for pc, want := range []bool{false, false, false, true, true, true, false, true, false} {
+		if got := liveAt(swept, pc, 3); got != want {
+			t.Errorf("the saved exception r3 is kept at %d: %v, want %v", pc, got, want)
+		}
+	}
+}
+
 // TestForIterIteratorLiveThroughBody checks that a for loop's iterator is
 // live in the whole body, also when the body ends in a break or a return and
 // no path leads back to the FOR_ITER: CPython keeps the iterator on the

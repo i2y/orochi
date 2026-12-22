@@ -383,9 +383,22 @@ type buffered struct {
 
 	dict        *DictObject
 	weakreflist *weakrefList
+
+	// orochi: holders is what the search for dropped objects over the file
+	// remembers (dropped.go).
+	holders holderMark
 }
 
 func buffered_CAST(op Value) *buffered { return cast[buffered](op.O) }
+
+// rawFile is 1 when the raw stream is a FileIO, whose methods run no Python
+// code of their own, and 0 otherwise (ThreadState.rawFile).
+func (self *buffered) rawFile() int {
+	if self.raw.O != nil && self.raw.O.ObType == &PyFileIO_Type {
+		return 1
+	}
+	return 0
+}
 
 /*
    Implementation notes:
@@ -779,10 +792,12 @@ func _io__Buffered_close(ts *ThreadState, self Value) Value {
 }
 
 func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
+	var rawFile int
 	var res Value
 	var r int
 	var exc Value
 
+	settleBeforeClose(ts, self) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -821,7 +836,10 @@ func _io__Buffered_close_impl(ts *ThreadState, self *buffered) Value {
 		goto end
 	}
 
+	rawFile = self.rawFile() // orochi: dropped.go
+	ts.rawFile += rawFile
 	res = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.close.value())
+	ts.rawFile -= rawFile
 
 	if self.hasBuffer {
 		self.hasBuffer = false
@@ -1028,10 +1046,22 @@ func _buffered_check_blocking_error(ts *ThreadState) *int {
 	return &err.written
 }
 
+// buffered_CheckSignals is PyErr_CheckSignals with the lock of a buffered file
+// held. The finalizers that Go has queued wait for the end of the lock: they
+// may need it, or what another thread has that waits for it (dropped.go).
+func buffered_CheckSignals(ts *ThreadState) int {
+	ts.rawFile++
+	defer func() { ts.rawFile-- }()
+	return PyErr_CheckSignals(ts)
+}
+
 func _buffered_raw_tell(ts *ThreadState, self *buffered) Py_off_t {
 	var n Py_off_t
 	var res Value
+	rawFile := self.rawFile() // orochi: dropped.go
+	ts.rawFile += rawFile
 	res = PyObject_CallMethodNoArgs(ts, self.raw, _Py_ID.tell.value())
+	ts.rawFile -= rawFile
 	if res.IsNULL() {
 		return -1
 	}
@@ -1054,8 +1084,11 @@ func _buffered_raw_seek(ts *ThreadState, self *buffered, target Py_off_t, whence
 
 	posobj = PyLong_FromOff_t(target)
 	whenceobj = PyLong_FromLong(int64(whence))
+	rawFile := self.rawFile() // orochi: dropped.go
+	ts.rawFile += rawFile
 	res = PyObject_CallMethodObjArgs(ts, self.raw, _Py_ID.seek.value(),
 		posobj, whenceobj)
+	ts.rawFile -= rawFile
 	if res.IsNULL() {
 		return -1
 	}
@@ -1196,6 +1229,7 @@ func _io__Buffered_flush(ts *ThreadState, self Value) Value {
 func _io__Buffered_flush_impl(ts *ThreadState, self *buffered) Value {
 	var res Value
 
+	settleHolders(ts, self) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1248,6 +1282,7 @@ skip_optional:
 func _io__Buffered_peek_impl(ts *ThreadState, self *buffered, size int) Value {
 	var res Value
 
+	settleBufferedRead(ts, self, 1) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1300,6 +1335,7 @@ skip_optional:
 func _io__Buffered_read_impl(ts *ThreadState, self *buffered, n int) Value {
 	var res Value
 
+	settleBufferedRead(ts, self, n) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1390,6 +1426,7 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 	var have, r int
 	var res []byte // C's bytes object res (see bufferedNewBytes)
 
+	settleBufferedRead(ts, self, 1) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1447,6 +1484,7 @@ func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buff
 	var n, written, remaining int
 	var res Value
 
+	settleBufferedRead(ts, self, buffer.Len) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1593,6 +1631,7 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 	var n int
 	var start, s, end int // C's pointers into the buffer: indexes
 
+	settleBufferedRead(ts, self, 1) // orochi: dropped_files.go
 	if !buffered_CHECK_CLOSED(ts, self, "readline of closed file") {
 		return NULL
 	}
@@ -1756,6 +1795,7 @@ func _io__Buffered_tell(ts *ThreadState, self Value) Value {
 func _io__Buffered_tell_impl(ts *ThreadState, self *buffered) Value {
 	var pos Py_off_t
 
+	settleHolders(ts, self) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1822,6 +1862,7 @@ func _io__Buffered_seek_impl(ts *ThreadState, self *buffered, targetobj Value, w
 	var res Value
 	var state *_PyIO_State
 
+	settleHolders(ts, self) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1955,7 +1996,9 @@ skip_optional_posonly:
 
 func _io__Buffered_truncate_impl(ts *ThreadState, self *buffered, cls *TypeObject, pos Value) Value {
 	var res Value
+	var rawFile int
 
+	settleHolders(ts, self) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1976,7 +2019,10 @@ func _io__Buffered_truncate_impl(ts *ThreadState, self *buffered, cls *TypeObjec
 	}
 	res = NULL
 
+	rawFile = self.rawFile() // orochi: dropped.go
+	ts.rawFile += rawFile
 	res = PyObject_CallMethodOneArg(ts, self.raw, _Py_ID.truncate.value(), pos)
+	ts.rawFile -= rawFile
 	if res.IsNULL() {
 		goto end
 	}
@@ -2170,12 +2216,15 @@ func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len
 	   We then retry reading, ignoring the signal if no handler has
 	   raised (see issue #10956).
 	*/
+	rawFile := self.rawFile() // orochi: dropped.go
+	ts.rawFile += rawFile
 	for {
 		res = PyObject_CallMethodOneArg(ts, self.raw, _Py_ID.readinto.value(), memobj)
 		if !(res.IsNULL() && _PyIO_trap_eintr(ts) != 0) {
 			break
 		}
 	}
+	ts.rawFile -= rawFile
 	if res.IsNULL() {
 		return -1
 	}
@@ -2247,7 +2296,10 @@ func _bufferedreader_read_all(ts *ThreadState, self *buffered) Value {
 		goto cleanup
 	}
 	if !readall.IsNULL() {
+		rawFile := self.rawFile() // orochi: dropped.go
+		ts.rawFile += rawFile
 		tmp = _PyObject_CallNoArgs(ts, readall)
+		ts.rawFile -= rawFile
 		if tmp.IsNULL() {
 			goto cleanup
 		}
@@ -2588,6 +2640,7 @@ func _io_BufferedWriter___init___impl(ts *ThreadState, self *buffered, raw Value
 		self.fastClosedChecks = 1
 	}
 
+	fileWriterBuffered(self) // orochi: dropped_files.go
 	self.ok = 1
 	return 0
 }
@@ -2610,6 +2663,8 @@ func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, le
 	   We then retry writing, ignoring the signal if no handler has
 	   raised (see issue #10956).
 	*/
+	rawFile := self.rawFile() // orochi: dropped.go
+	ts.rawFile += rawFile
 	for {
 		ts.errno = 0
 		res = PyObject_CallMethodOneArg(ts, self.raw, _Py_ID.write.value(), memobj)
@@ -2618,6 +2673,7 @@ func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, le
 			break
 		}
 	}
+	ts.rawFile -= rawFile
 	if res.IsNULL() {
 		return -1
 	}
@@ -2672,7 +2728,7 @@ func _bufferedwriter_flush_unlocked(ts *ThreadState, self *buffered) Value {
 		/* Partial writes can return successfully when interrupted by a
 		   signal (see write(2)).  We must run signal handlers before
 		   blocking another time, possibly indefinitely. */
-		if PyErr_CheckSignals(ts) < 0 {
+		if buffered_CheckSignals(ts) < 0 {
 			goto error
 		}
 	}
@@ -2726,6 +2782,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 	var w *int
 	var r int
 
+	settleHolders(ts, self) // orochi: dropped_files.go
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -2853,7 +2910,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 		/* Partial writes can return successfully when interrupted by a
 		   signal (see write(2)).  We must run signal handlers before
 		   blocking another time, possibly indefinitely. */
-		if PyErr_CheckSignals(ts) < 0 {
+		if buffered_CheckSignals(ts) < 0 {
 			goto error
 		}
 	}
@@ -3199,6 +3256,7 @@ func _io_BufferedRandom___init___impl(ts *ThreadState, self *buffered, raw Value
 		self.fastClosedChecks = 1
 	}
 
+	fileWriterBuffered(self) // orochi: dropped_files.go
 	self.ok = 1
 	return 0
 }

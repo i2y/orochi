@@ -1437,6 +1437,8 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 	}
 
 	sb := ts.interp.sandbox
+	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
+again:
 	_save := PyEval_SaveThread(ts)
 	if sb != nil && path.is_fd {
 		// orochi: a descriptor of the code (sandbox_fds.go).
@@ -1463,6 +1465,11 @@ func posix_do_stat(ts *ThreadState, module Value, function_name string, path *pa
 		return path_error(ts, path)
 	}
 
+	if !settled && (settleFile(ts, &st, nil) || written != ts.interp.fin.written) {
+		// orochi: the program dropped a file object with data for the file.
+		settled = true
+		goto again
+	}
 	return _pystat_fromstructstat(ts, module, &st)
 }
 
@@ -2078,6 +2085,9 @@ func _posix_listdir(ts *ThreadState, path *path_t, list Value) Value {
 		_save := PyEval_SaveThread(ts)
 		dirp = opendir(ts, name)
 		PyEval_RestoreThread(_save)
+		if dirp == nil && collectDescriptors(ts) { // orochi: dropped_files.go
+			dirp = opendir(ts, name)
+		}
 	}
 
 	if dirp == nil {
@@ -2600,6 +2610,11 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 		return NULL
 	}
 
+	// orochi: a dropped file object that writes later would change the time
+	// again (dropped_files.go).
+	if !path.is_fd && dir_fd == DEFAULT_DIR_FD {
+		settlePath(ts, *path.narrow)
+	}
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if sb != nil && path.is_fd {
@@ -2653,6 +2668,7 @@ func os__exit_impl(ts *ThreadState, module Value, status int) Value {
 		// orochi: the process is the host's (sandbox.go).
 		return sandboxForbid(ts)
 	}
+	settleAllFiles(ts) // orochi: dropped_files.go
 	// orochi: Go's syscall.Exit is the C library's _exit (darwin) or the
 	// exit_group system call (linux, glibc's _exit).
 	syscall.Exit(status)
@@ -2786,6 +2802,7 @@ func os_kill_impl(ts *ThreadState, module Value, pid int, signal int) Value {
 		// orochi: the processes are the host's (sandbox.go).
 		return sandboxForbid(ts)
 	}
+	settleAllFiles(ts) // orochi: dropped_files.go
 	// orochi: _PyOS_Kill waits for the hub to trip a signal the process
 	// sends itself, as C's kill delivers it before returning
 	// (signalmodule_unix.go).
@@ -3087,7 +3104,15 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 		return -1
 	}
 
+	// orochi: what the program dropped is written before the file is
+	// truncated, and before it is read (dropped.go).
+	settleDatabases(ts)
+	if flags&unix.O_TRUNC != 0 && dir_fd == DEFAULT_DIR_FD && path.narrow != nil {
+		settlePath(ts, *path.narrow)
+	}
+
 	sb := ts.interp.sandbox
+	collected := false
 	for {
 		// orochi: a signal interrupts the open of a FIFO (intr_call), as
 		// EINTR does in C.
@@ -3107,6 +3132,10 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 			})
 		}
 		PyEval_RestoreThread(_save)
+		if fd < 0 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+			collected = true
+			continue
+		}
 		if !(fd < 0 && ts.errno == EINTR) {
 			break
 		}
@@ -3128,6 +3157,7 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 	}
 	// orochi: the code's descriptor (sandbox_fds.go).
 	sandboxFdAdd(ts, fd)
+	settleFd(ts, fd) // orochi: dropped_files.go
 
 	return fd
 }
@@ -3293,6 +3323,7 @@ func os_lseek_impl(ts *ThreadState, module Value, fd int, position int64, how in
 		return -1
 	}
 	defer sandboxFdDone(ts, fd)
+	settleSharedFd(ts, fd) // orochi: dropped_files.go
 	_save := PyEval_SaveThread(ts)
 	result = posix_result_n[int64](ts)(unix.Seek(fd, position, how))
 	PyEval_RestoreThread(_save)
@@ -3322,6 +3353,7 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
+	settleReadFd(ts, fd) // orochi: dropped_files.go
 	buffer := bufferedNewBytes(ts, read_size(fd, length))
 	if buffer == nil {
 		return NULL
@@ -3352,6 +3384,7 @@ func os_pread_impl(ts *ThreadState, module Value, fd int, length int, offset int
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
+	settleFd(ts, fd) // orochi: dropped_files.go
 	for {
 		_save := PyEval_SaveThread(ts)
 		var err error
@@ -3404,6 +3437,7 @@ func os_write_impl(ts *ThreadState, module Value, fd int, data *Py_buffer) int {
 		return -1
 	}
 	defer sandboxFdDone(ts, fd)
+	settleSharedFd(ts, fd) // orochi: dropped_files.go
 	return _Py_write(ts, fd, data.Buf[:data.Len])
 }
 
@@ -3418,6 +3452,7 @@ func os_fstat_impl(ts *ThreadState, module Value, fd int) Value {
 	}
 	defer sandboxFdDone(ts, fd)
 
+	written := ts.interp.fin.written // orochi: dropped_files.go
 	for {
 		_save := PyEval_SaveThread(ts)
 		res = posix_result(ts, unix.Fstat(fd, &st)) // FSTAT
@@ -3436,6 +3471,12 @@ func os_fstat_impl(ts *ThreadState, module Value, fd int) Value {
 		return NULL
 	}
 
+	if settleFile(ts, &st, nil) || written != ts.interp.fin.written { // orochi: dropped_files.go
+		if err := unix.Fstat(fd, &st); err != nil {
+			ts.errno = posix_errno(err)
+			return posix_error(ts)
+		}
+	}
 	return _pystat_fromstructstat(ts, module, &st)
 }
 
@@ -3458,6 +3499,7 @@ func os_isatty_impl(ts *ThreadState, module Value, fd int) int {
 func os_pipe_impl(ts *ThreadState, module Value) Value {
 	var fds [2]int
 	var res int
+	collected := false
 
 	pipe := func() {
 		_save := PyEval_SaveThread(ts)
@@ -3480,6 +3522,7 @@ func os_pipe_impl(ts *ThreadState, module Value) Value {
 		}
 	}
 
+again:
 	if HAVE_PIPE2 {
 		_save := PyEval_SaveThread(ts)
 		res = pipe2(ts, fds[:], unix.O_CLOEXEC)
@@ -3490,6 +3533,10 @@ func os_pipe_impl(ts *ThreadState, module Value) Value {
 		}
 	} else {
 		pipe()
+	}
+	if res == -1 && !collected && collectDescriptors(ts) { // orochi: dropped_files.go
+		collected = true
+		goto again
 	}
 	// orochi: -2 stands for the return NULL of C's failed
 	// _Py_set_inheritable, which happens inside the conditional code.
@@ -3544,6 +3591,7 @@ func os_ftruncate_impl(ts *ThreadState, module Value, fd int, length int64) Valu
 		}
 	}
 
+	settleFd(ts, fd) // orochi: dropped_files.go
 	for {
 		_save := PyEval_SaveThread(ts)
 		result = posix_result(ts, unix.Ftruncate(fd, length))
@@ -3576,6 +3624,7 @@ func os_truncate_impl(ts *ThreadState, module Value, path *path_t, length int64)
 		return NULL
 	}
 
+	settlePath(ts, *path.narrow) // orochi: dropped_files.go
 	sb := ts.interp.sandbox
 	_save := PyEval_SaveThread(ts)
 	if sb != nil {
@@ -3935,6 +3984,8 @@ func DirEntry_fetch_stat(ts *ThreadState, module Value, self *DirEntry, follow_s
 		return NULL
 	}
 	path := PyBytes_AS_STRING(ub)
+	settled, written := false, ts.interp.fin.written // orochi: dropped_files.go
+again:
 	if sb := ts.interp.sandbox; sb != nil {
 		// orochi: a Read entry (sandbox.go). An entry of scandir(fd) is
 		// in the directory that the descriptor names now, which the code
@@ -3979,6 +4030,11 @@ func DirEntry_fetch_stat(ts *ThreadState, module Value, self *DirEntry, follow_s
 		return NULL
 	}
 
+	if !settled && (settleFile(ts, &st, nil) || written != ts.interp.fin.written) {
+		// orochi: the program dropped a file object with data for the file.
+		settled = true
+		goto again
+	}
 	return _pystat_fromstructstat(ts, module, &st)
 }
 
@@ -6893,6 +6949,9 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 		_save := PyEval_SaveThread(ts)
 		iterator.dirp = opendir(ts, path_str)
 		PyEval_RestoreThread(_save)
+		if iterator.dirp == nil && collectDescriptors(ts) { // orochi: dropped_files.go
+			iterator.dirp = opendir(ts, path_str)
+		}
 	}
 
 	if iterator.dirp == nil {
