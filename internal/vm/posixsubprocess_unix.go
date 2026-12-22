@@ -41,6 +41,7 @@ package vm
 
 import (
 	"math"
+	"os"
 	"sort"
 	"syscall"
 	"unsafe"
@@ -543,6 +544,36 @@ func do_fork_exec(params *posixsubprocessChildParams) (int, int) {
 	return -1, 0 // unreachable: the child execs or exits
 }
 
+// posixsubprocess_startsHost reports whether the command line argv, which
+// one of the paths of exec_array runs, starts a helper process of
+// multiprocessing with the executable of a Go program that embeds orochi.
+// orochi: sys.executable is that program, which would run again from its
+// start in place of the helper process, and start the next one.
+func posixsubprocess_startsHost(ts *ThreadState, exec_array, argv []*byte) bool {
+	if ts.interp.runtime.isCommand {
+		return false
+	}
+	var args []string
+	for _, arg := range argv {
+		if arg != nil {
+			args = append(args, unix.BytePtrToString(arg))
+		}
+	}
+	if multiprocessingHelper(frozenHelperArgs(args)) == mpNone {
+		return false
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	for _, path := range exec_array {
+		if path != nil && sameFile(unix.BytePtrToString(path), exe) {
+			return true
+		}
+	}
+	return false
+}
+
 // subprocess_fork_exec_impl is the implementation of
 // _posixsubprocess.fork_exec.
 func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value,
@@ -679,6 +710,13 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 		return NULL
 	}
 	if sandboxDeniesExec(ts, NULL) {
+		return NULL
+	}
+	if posixsubprocess_startsHost(ts, exec_array, argv) {
+		// orochi: see posixsubprocess_startsHost.
+		PyErr_SetString(ts, PyExc_RuntimeError,
+			"multiprocessing cannot start processes with sys.executable, which is the Go program that runs this code "+
+				"and not a Python interpreter: give the path of an interpreter to multiprocessing.set_executable()")
 		return NULL
 	}
 	if sb := ts.interp.sandbox; sb != nil {
