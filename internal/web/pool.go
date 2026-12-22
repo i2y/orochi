@@ -36,6 +36,9 @@ type Config struct {
 	// MaxRequests is the number of requests that run at once in one
 	// interpreter; 0 is no limit. More requests wait.
 	MaxRequests int
+	// Once says that the end of an interpreter is the end of the pool: no
+	// new one can take its place.
+	Once bool
 	// New makes an interpreter.
 	New func() (*Interp, error)
 	// Init sets w.Data, before the interpreter of w exists.
@@ -175,6 +178,12 @@ func (p *Pool) slot(slot int, first chan<- error) {
 		case !closing:
 			if err == nil {
 				err = errors.New("it stopped serving")
+			}
+			if p.cfg.Once {
+				p.close()
+				closing = true
+				p.cfg.Logf("%s: the interpreter ended: %v", p.cfg.Name, err)
+				break
 			}
 			p.cfg.Logf("%s: interpreter %d ended: %v; a new one starts", p.cfg.Name, slot, err)
 		case err != nil && err != ErrClosed && p.ctx.Err() == nil:
@@ -419,17 +428,7 @@ func (p *Pool) wakeWaiting() {
 // returns when the interpreters are closed, or, with the error of ctx, five
 // seconds after the interruption.
 func (p *Pool) Shutdown(ctx context.Context) error {
-	p.mu.Lock()
-	if !p.closed {
-		p.closed = true
-		close(p.closing)
-		p.workers.Store(new([]*Worker))
-		for _, c := range p.waiting {
-			c <- nil
-		}
-		p.waiting = nil
-	}
-	p.mu.Unlock()
+	p.close()
 	p.stop(false)
 
 	done := make(chan struct{})
@@ -459,8 +458,28 @@ func (p *Pool) Shutdown(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// stop tells the servers of all workers to end.
-func (p *Pool) stop(force bool) {
+// close ends the taking of requests.
+func (p *Pool) close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
+	p.closed = true
+	close(p.closing)
+	p.workers.Store(new([]*Worker))
+	for _, c := range p.waiting {
+		c <- nil
+	}
+	p.waiting = nil
+}
+
+// Closed returns the channel that closes when the pool takes no requests
+// any more: with its Shutdown, or with the end of its interpreter (Once).
+func (p *Pool) Closed() <-chan struct{} { return p.closing }
+
+// Each calls f for each worker whose interpreter runs.
+func (p *Pool) Each(f func(w *Worker)) {
 	p.mu.Lock()
 	workers := make([]*Worker, 0, len(p.all))
 	for w := range p.all {
@@ -468,6 +487,11 @@ func (p *Pool) stop(force bool) {
 	}
 	p.mu.Unlock()
 	for _, w := range workers {
-		p.cfg.Stop(w, force)
+		f(w)
 	}
+}
+
+// stop tells the servers of all workers to end.
+func (p *Pool) stop(force bool) {
+	p.Each(func(w *Worker) { p.cfg.Stop(w, force) })
 }

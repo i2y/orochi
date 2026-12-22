@@ -24,8 +24,9 @@
 //	srv.Shutdown(ctx)
 //	app.Shutdown(ctx)
 //
-// Websockets are not among the requests that http.Server.Shutdown waits for:
-// App.Shutdown closes them.
+// Websockets come over HTTP/1.1, without compression. They are not among the
+// requests that http.Server.Shutdown waits for: App.Shutdown closes them, or
+// App.CloseWebSockets earlier, with srv.RegisterOnShutdown(app.CloseWebSockets).
 package asgi
 
 import (
@@ -33,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/i2y/orochi"
 	impl "github.com/i2y/orochi/internal/web/asgi"
@@ -66,6 +68,14 @@ type Config struct {
 	// MaxRequests is the number of requests that run at once in one
 	// interpreter; 0 is no limit. More requests wait until one has ended.
 	MaxRequests int
+	// WebSocketMaxSize is the size in bytes of the largest message that a
+	// client can send over a websocket; 0 is 16 MiB. A larger one ends the
+	// websocket with code 1009.
+	WebSocketMaxSize int64
+	// WebSocketPing is the time after which the client of a websocket that
+	// sends nothing gets a ping; 0 is 20 seconds, and with a negative time
+	// it gets none. One that does not answer in the same time is gone.
+	WebSocketPing time.Duration
 	// Logf logs the errors of the application, with their tracebacks, and
 	// the ends of interpreters. Nil is log.Printf.
 	Logf func(format string, args ...any)
@@ -89,18 +99,23 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	default:
 		return nil, fmt.Errorf("asgi: Config.Lifespan is %q, not \"auto\", \"on\" or \"off\"", cfg.Lifespan)
 	}
+	if cfg.WebSocketMaxSize < 0 {
+		return nil, errors.New("asgi: Config.WebSocketMaxSize is negative")
+	}
 	if cfg.Options.MaxSteps != 0 {
 		return nil, errors.New("asgi: Config.Options.MaxSteps must be 0")
 	}
 	app, err := impl.New(ctx, impl.Config{
-		App:          cfg.App,
-		Factory:      cfg.Factory,
-		Lifespan:     cfg.Lifespan,
-		RootPath:     cfg.RootPath,
-		Interpreters: cfg.Interpreters,
-		MaxRequests:  cfg.MaxRequests,
-		Logf:         cfg.Logf,
-		New:          embed.New(cfg.Options),
+		App:              cfg.App,
+		Factory:          cfg.Factory,
+		Lifespan:         cfg.Lifespan,
+		RootPath:         cfg.RootPath,
+		Interpreters:     cfg.Interpreters,
+		MaxRequests:      cfg.MaxRequests,
+		WebSocketMaxSize: cfg.WebSocketMaxSize,
+		WebSocketPing:    cfg.WebSocketPing,
+		Logf:             cfg.Logf,
+		New:              embed.New(cfg.Options),
 	})
 	if err != nil {
 		return nil, err
@@ -114,6 +129,9 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 // traceback goes to the log. When the response has begun, the connection is
 // cut off instead, as an http.Handler does with http.ErrAbortHandler.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) { a.impl.ServeHTTP(w, r) }
+
+// CloseWebSockets closes the websockets that are open now, with code 1012.
+func (a *App) CloseWebSockets() { a.impl.CloseWebSockets() }
 
 // Shutdown ends the App. New requests get status 503, those that run have
 // until the end of ctx, and websockets are closed with code 1012. Then the

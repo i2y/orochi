@@ -81,7 +81,7 @@ content-type: "text/plain; charset=utf-8"
 (a text of the server's own)
 [closed]
 === many headers
-net/http counts 2000 headers as more than its default MaxHeaderBytes, with what they take in memory.
+net/http takes at most 500 header values, unless its MaxHeaderValueCount is another.
 431
 content-type: "text/plain; charset=utf-8"
 (close)
