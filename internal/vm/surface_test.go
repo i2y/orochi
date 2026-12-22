@@ -73,6 +73,8 @@ var surfaceByDesign = []surfaceGroup{
 		"~ _ssl.HAS_PSK_TLS13 | value",
 		"~ _ssl.HAS_TLSv1 | value",
 		"~ _ssl.HAS_TLSv1_1 | value",
+		"- _ssl.PROTOCOL_TLSv1",
+		"- _ssl.PROTOCOL_TLSv1_1",
 		"~ _ssl.OPENSSL_VERSION | value",
 	}},
 	{"CPython readies the type of co_branches() by itself, not with its built-in types", []string{
@@ -108,8 +110,7 @@ var surfaceOtherTypes = map[string][]string{
 // surfaceNotYetModules are the modules that orochi does not have yet.
 // Remove a module from the list when it is there.
 var surfaceNotYetModules = strings.Fields(`
-_ctypes _curses _curses_panel _dbm _hmac _interpchannels _locale _uuid
-_zoneinfo _zstd readline syslog
+_ctypes _curses _curses_panel readline
 `)
 
 // surfaceNotYetPosix are the names of posix that orochi does not have yet.
