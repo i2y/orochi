@@ -26,8 +26,9 @@
 //     their order (PyModule_AddIntMacro is PyModule_AddIntConstant). C's
 //     guard and all_ins are fcntl_guard and fcntl_all_ins, module_doc is
 //     fcntl_module_doc: other files of the package use those names.
-//   - The calls that can wait for a lock (fcntl with F_SETLKW, flock, lockf)
-//     are made with intr_call (signalmodule_eintr.go), so that a signal
+//   - The calls that can wait, for a lock (fcntl with F_SETLKW, flock,
+//     lockf) or for a device (ioctl, such as TIOCDRAIN of a terminal), are
+//     made with intr_call (signalmodule_eintr.go), so that a signal
 //     interrupts them as EINTR does in C.
 //   - The module is built on darwin and linux only (the build constraint
 //     above): CPython has no fcntl module on Windows.
@@ -254,8 +255,9 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 		}
 
 		for {
+			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)
-			ret = ioctl(ts, fd, code, int_arg)
+			ret = intr_call(ts, e, intr_again, func() int { return ioctl(ts, fd, code, int_arg) })
 			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
@@ -297,8 +299,9 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 					ptr = unsafe.Pointer(&view.Buf[0])
 				}
 				for {
+					e := eintr_start_restartable(ts)
 					_save := PyEval_SaveThread(ts)
-					ret = ioctl_ptr(ts, fd, code, ptr)
+					ret = intr_call(ts, e, intr_again, func() int { return ioctl_ptr(ts, fd, code, ptr) })
 					PyEval_RestoreThread(_save)
 					if !(ret == -1 && ts.errno == EINTR) {
 						break
@@ -349,8 +352,9 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 		PyBuffer_Release(ts, &view)
 
 		for {
+			e := eintr_start_restartable(ts)
 			_save := PyEval_SaveThread(ts)
-			ret = ioctl_ptr(ts, fd, code, unsafe.Pointer(&buf[0]))
+			ret = intr_call(ts, e, intr_again, func() int { return ioctl_ptr(ts, fd, code, unsafe.Pointer(&buf[0])) })
 			PyEval_RestoreThread(_save)
 			if !(ret == -1 && ts.errno == EINTR) {
 				break
