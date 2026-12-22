@@ -128,6 +128,8 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"read", "import os\nr, w = os.pipe()\nos.read(r, 1)\n", true},
 		{"write", "import os\nr, w = os.pipe()\nwhile True:\n    os.write(w, b'x' * (1 << 20))\n", true},
 		{"socket", "import socket\na, b = socket.socketpair()\na.recv(1)\n", true},
+		{"sqlite3backup", "import os, sqlite3, tempfile\nd = tempfile.TemporaryDirectory()\np = os.path.join(d.name, 'a.db')\na = sqlite3.connect(p)\na.execute('begin exclusive')\ntry: sqlite3.connect(':memory:').backup(sqlite3.connect(p, timeout=0))\nfinally: a.rollback()\n", true},
+		{"sqlite3target", "import sqlite3, threading\nstarted, finish = threading.Event(), threading.Event()\ndef f():\n    started.set()\n    finish.wait()\na = sqlite3.connect(':memory:', check_same_thread=False)\na.create_function('f', 0, f)\nthreading.Thread(target=lambda: a.execute('select f()')).start()\nstarted.wait()\ntry: sqlite3.connect(':memory:').backup(a, pages=1)\nfinally: finish.set()\n", true},
 		{"regex", "import re\nre.match(r'(a+)+$', 'a' * 64 + 'b')\n", false},
 		// Loops of Go code over iterators that do not end.
 		{"count", "import itertools\nsum(itertools.count())\n", false},

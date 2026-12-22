@@ -899,7 +899,7 @@ func sqliteCursorBufferRows(ts *ThreadState, self *sqliteCursor) int {
 	}
 	var rc int32
 	if con.db == db && pending.isDML && sqlite3.Xsqlite3_get_autocommit(tls, db) != 0 {
-		rc = sqliteRetry(ts, con, sqlite3.Xsqlite3_sql(tls, st), run)
+		rc = sqliteRetryEntered(ts, con, sqlite3.Xsqlite3_sql(tls, st), false, run)
 	} else {
 		call := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
@@ -1030,7 +1030,12 @@ func sqliteStmtStep(ts *ThreadState, s *sqliteStmtState) int32 {
 func sqliteStmtFirstStep(ts *ThreadState, con *sqliteConnection, s *sqliteStmtState) int32 {
 	if len(con.state.cursors) == 0 && len(con.state.blobs) == 0 || con.db == 0 {
 		// A callback of the statement can have closed con for executemany.
-		return sqliteStmtStep(ts, s)
+		if !sqliteEnter(ts, con) {
+			return sqliteRefused
+		}
+		rc := sqliteStmtStep(ts, s)
+		sqliteLeave(con)
+		return rc
 	}
 	st := s.st
 	rc := sqliteRetry(ts, con, sqlite3.Xsqlite3_sql(sqliteThreadTLS(ts), st), func(tls *libc.TLS) int32 {
@@ -1289,6 +1294,9 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		}
 		rc := sqliteStmtFirstStep(ts, self.connection, self.statement.sqliteStmtState)
 		if rc != sqlite3.SQLITE_DONE && rc != sqlite3.SQLITE_ROW {
+			if rc == sqliteRefused {
+				return retErr()
+			}
 			if rc == sqlite3.SQLITE_MISUSE && self.connection.db != db && PyErr_Occurred(ts) != nil {
 				// orochi: a finalizer closed the connection (sqliteRetry).
 				return retErr()

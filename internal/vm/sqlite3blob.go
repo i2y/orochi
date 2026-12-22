@@ -536,6 +536,9 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		sqliteSetErrorOfCall(ts, self, tls, db, rc)
 		return NULL
 	}
+	if rc == sqliteRefused {
+		return NULL
+	}
 	if rc != sqlite3.SQLITE_OK && _PyThreadState_CheckCancel(ts) != 0 {
 		// orochi: the cancellation of the Run ended the call, whose code is
 		// SQLITE_ERROR when it was reading the schema.

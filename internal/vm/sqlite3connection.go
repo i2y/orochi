@@ -89,6 +89,9 @@ type sqliteConnection struct {
 	// backups counts the backups in progress that write to the database of the
 	// connection in more than one step (sqliteCheckNoTarget).
 	backups int
+	// entered counts the calls of SQLite that sqliteEnter let through and that
+	// have not returned.
+	entered int
 	// closedBy is the id of the thread state that closed the connection.
 	closedBy uint64
 }
@@ -302,6 +305,7 @@ func sqliteRunOnce(tls *libc.TLS, db, sql uintptr, n int, out, tail uintptr, stm
 // (sqliteRetry).
 func sqliteSetErrorOfCall(ts *ThreadState, con *sqliteConnection, tls *libc.TLS, db uintptr, rc int32) {
 	switch {
+	case rc == sqliteRefused:
 	case con.db != db && PyErr_Occurred(ts) != nil:
 	case sqliteClosedInCall(ts, con, db):
 		sqliteSetErrorFromCode(ts, con.state, tls, sqlite3.SQLITE_MISUSE)

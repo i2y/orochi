@@ -332,6 +332,150 @@ t(b.execute, 'select a from t')
 `)
 }
 
+// TestSqlite3BackupTargetInThreads starts backups to a connection while other
+// threads run statements with it: a backup waits for the calls that are on
+// their way into SQLite, and the later ones raise.
+func TestSqlite3BackupTargetInThreads(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3, threading, time
+source = sqlite3.connect(':memory:', isolation_level=None)
+source.executescript('create table t(a); insert into t values (1), (2)')
+target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+# A statement of another thread is in progress.
+started = threading.Event()
+def f():
+    started.set()
+    time.sleep(0.05)
+    return 5
+target.create_function('f', 0, f)
+rows = []
+thread = threading.Thread(target=lambda: rows.append(target.execute('select f()').fetchall()))
+thread.start()
+started.wait()
+print(source.backup(target), target.execute('select * from t').fetchall())
+thread.join()
+print(rows)
+# A statement of this thread is in progress.
+target = sqlite3.connect(':memory:', isolation_level=None)
+def f():
+    print(source.backup(target))
+    return 6
+target.create_function('f', 0, f)
+print(target.execute('select f()').fetchall(), target.execute('select * from t').fetchall())
+`)
+	checkRaisesHere(t, `
+import sqlite3, threading, time
+source = sqlite3.connect(':memory:', isolation_level=None)
+source.execute('create table t(a)')
+source.executemany('insert into t values (?)', [('x' * 600,)] * 100)
+target = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+others, backups = set(), 0
+def run(f):
+    while time.monotonic() < end:
+        try: f()
+        except sqlite3.Error: pass # the target is in use, or empty
+        except Exception as e: others.add(repr(e))
+end = time.monotonic() + 1.5
+threads = [threading.Thread(target=run, args=(f,)) for f in (
+    lambda: target.execute('select count(*) from t').fetchall(), lambda: target.executescript('select 1; select a from t'),
+    lambda: target.executemany('insert into t values (?)', iter([(1,), (2,)])), lambda: target.serialize())]
+for thread in threads: thread.start()
+def backup():
+    global backups
+    source.backup(target, pages=1, progress=lambda *args: None)
+    backups += 1
+run(backup)
+for thread in threads: thread.join()
+print(backups > 0, others, target.execute('pragma integrity_check').fetchall())
+
+# Statements that are compiled for a target without a schema.
+def read(target):
+    while not stop:
+        try: target.execute('select count(*) from t').fetchall()
+        except sqlite3.Error: pass
+        except Exception as e: others.add(repr(e))
+end = time.monotonic() + 2
+while time.monotonic() < end:
+    new = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+    stop = False
+    threads = [threading.Thread(target=read, args=(new,)) for i in range(4)]
+    for thread in threads: thread.start()
+    try:
+        for i in range(10):
+            try: source.backup(new, pages=7)
+            except sqlite3.Error: pass # a statement reads the target
+    finally: stop = True
+    for thread in threads: thread.join()
+print(others, new.execute('pragma integrity_check').fetchall())
+
+# Backups in both directions.
+one = sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)
+source.backup(one)
+end = time.monotonic() + 0.5
+threads = [threading.Thread(target=run, args=(f,)) for f in (
+    lambda: one.backup(target), lambda: target.backup(one), lambda: one.backup(target, pages=1), lambda: target.backup(one, pages=1))]
+for thread in threads: thread.start()
+for thread in threads: thread.join()
+print(others, one.execute('pragma integrity_check').fetchall())
+
+# Another thread closes the target while the backup waits for a call.
+started = threading.Event()
+def f():
+    started.set()
+    time.sleep(0.1)
+target.create_function('f', 0, f)
+threads = [threading.Thread(target=lambda: target.execute('select f()')), threading.Timer(0.03, target.close)]
+threads[0].start()
+started.wait()
+threads[1].start()
+try: source.backup(target, pages=1)
+except sqlite3.Error as e: print(type(e).__name__, e)
+for thread in threads: thread.join()
+source.backup(one, pages=1)
+`, `True set() [('ok',)]
+set() [('ok',)]
+set() [('ok',)]
+ProgrammingError Cannot operate on a closed database.
+`)
+}
+
+// TestSqlite3BackupTargetReads checks a backup in several steps to a connection
+// with a cursor over a temporary or an attached database, which the progress
+// callback uses. CPython crashes in the step after it.
+func TestSqlite3BackupTargetReads(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+source = sqlite3.connect(':memory:', isolation_level=None)
+source.execute('create table t(a)')
+source.executemany('insert into t values (?)', [('x' * 600,)] * 50)
+results = []
+for schema in 'temp', 'other':
+    for use in (lambda: cur[0].fetchone(), lambda: cur[0].fetchall(), lambda: cur[0].close(), lambda: cur.clear()):
+        target = sqlite3.connect(':memory:', isolation_level=None)
+        target.execute("attach ':memory:' as other")
+        target.execute('create table %s.x(a)' % schema)
+        target.executemany('insert into %s.x values (?)' % schema, [(1,), (2,), (3,)])
+        cur = [target.execute('select a from %s.x' % schema)]
+        cur[0].fetchone()
+        try: source.backup(target, pages=2, progress=lambda *args: use())
+        except sqlite3.OperationalError as e: results.append((str(e), e.sqlite_errorname))
+        cur[0].fetchall()
+        source.backup(target, pages=2, progress=lambda *args: use())
+        results += target.execute('select count(*) from t')
+print(results == [('destination database is in use', 'SQLITE_ERROR'), (50,)] * 8)
+# The end of deserialize() can start a backup.
+class Buffer:
+    def __buffer__(self, flags): return memoryview(data)
+    def __release_buffer__(self, view): print(source.backup(target, pages=1))
+data = source.serialize()
+target.deserialize(Buffer())
+# A cursor that reads no database can go on.
+target = sqlite3.connect(':memory:', isolation_level=None)
+cur = target.execute('values (1), (2), (3)')
+source.backup(target, pages=30, progress=lambda *args: print(cur.fetchone()))
+print(target.execute('select count(*) from t').fetchall())
+`, "True\nNone\n(1,)\n[(50,)]\n")
+}
+
 // TestSqlite3ExpiredBlobAndInit checks a Blob whose row has changed when a
 // second __init__ closes its database, which the Blob does not keep. CPython
 // uses the freed database when it reads or closes the Blob.
