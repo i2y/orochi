@@ -2105,6 +2105,10 @@ func chain_next(ts *ThreadState, op Value) Value {
 		}
 		/* lz->active is consumed, try with the next iterable. */
 		lz.active = NULL
+		// orochi: the same long list can be the next iterable a million times.
+		if _Py_CheckVisit(ts) {
+			return NULL
+		}
 	}
 	/* Everything had been consumed already. */
 	return NULL

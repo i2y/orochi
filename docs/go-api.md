@@ -403,7 +403,8 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   year. The builtins that call a function for each item, or add the items, stop between two items,
   also when the function is a builtin, as in `sum(map(numbers.count, numbers))`: `map`, `filter`,
   `sum`, `min`, `max`, `sort` and `sorted` with a key, `functools.reduce`, and the iterators of
-  `itertools` that call a function. `math.factorial`, `comb` and `perm` stop between two products.
+  `itertools` that call a function. `itertools.chain` stops between two iterables, and
+  `math.factorial`, `comb` and `perm` between two products.
   The parser of `compile`, `exec`, `eval` and `ast.parse` looks once in 256 tokens; the compiler
   that runs after it does not.
   As a call does, they all go on while a handler of the interrupt runs, within its grace. They
