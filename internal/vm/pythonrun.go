@@ -232,6 +232,9 @@ func (fe *frontEnd) exception(e *pyerr.Exception, filename Value) Value {
 		args = PyTuple_Pack(PyUnicode_FromString(e.Msg), loc)
 	} else if e.Type == "KeyboardInterrupt" && e.Msg == "" {
 		args = PyTuple_Pack()
+	} else if d := e.Decode; d != nil {
+		args = PyTuple_Pack(PyUnicode_FromString(d.Encoding), PyBytes_FromStringAndSize(d.Object),
+			MakeInt(int64(d.Start)), MakeInt(int64(d.End)), PyUnicode_FromString(d.Reason))
 	} else {
 		args = PyTuple_Pack(PyUnicode_FromString(e.Msg))
 	}

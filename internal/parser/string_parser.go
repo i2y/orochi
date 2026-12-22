@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
-	"github.com/i2y/orochi/internal/gutf8"
 	"github.com/i2y/orochi/internal/pyerr"
 	"github.com/i2y/orochi/internal/tokenizer"
 )
@@ -97,6 +96,9 @@ func warn_invalid_escape_sequence(p *Parser, buffer string, firstInvalidEscape i
 
 func _PyPegen_decode_string(p *Parser, raw int, s string, t *Token) (ast.Str, *pyerr.Exception) {
 	if raw != 0 {
+		if exc := tokenizer.DecodeUTF8(s); exc != nil {
+			return "", exc
+		}
 		return ast.Str(s), nil
 	}
 	return decode_unicode_with_escapes(p, s, t)
@@ -127,9 +129,19 @@ func decode_unicode_with_escapes(p *Parser, s string, t *Token) (ast.Str, *pyerr
 				}
 			}
 			if s[i]&0x80 != 0 {
-				chr, size := gutf8.DecodeRuneInString(s[i:])
-				buf = fmt.Appendf(buf, "\\U%08x", chr)
-				i += size
+				// decode_utf8
+				end := i
+				for end < len(s) && s[end]&0x80 != 0 {
+					end++
+				}
+				w := s[i:end]
+				if exc := tokenizer.DecodeUTF8(w); exc != nil {
+					return "", exc
+				}
+				for _, chr := range w {
+					buf = fmt.Appendf(buf, "\\U%08x", chr)
+				}
+				i = end
 			} else {
 				buf = append(buf, s[i])
 				i++

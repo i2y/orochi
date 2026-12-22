@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/pyunicode"
+	"github.com/i2y/orochi/internal/tokenizer"
 
 	"github.com/i2y/orochi/internal/ast"
 )
@@ -551,6 +552,10 @@ func _PyPegen_collect_call_seqs(p *Parser, a ast.AsdlExprSeq, b ast.AsdlSeq, lin
 }
 
 func _PyPegen_constant_from_token(p *Parser, tok *Token) ast.ExprTy {
+	if exc := tokenizer.DecodeUTF8(tok.Bytes); exc != nil {
+		pyErrSet(p, exc)
+		return nil
+	}
 	return ast.PyAST_Constant(ast.Str(tok.Bytes), nil, tok.Lineno, tok.ColOffset, tok.EndLineno, tok.EndColOffset)
 }
 func _PyPegen_decoded_constant_from_token(p *Parser, tok *Token) ast.ExprTy {
@@ -829,7 +834,16 @@ func _PyPegen_make_module(p *Parser, a ast.AsdlStmtSeq) ast.ModTy {
 	}
 	return ast.PyAST_Module(a, typeIgnores)
 }
-func _PyPegen_new_type_comment(p *Parser, s string) *string { return &s }
+
+// _PyPegen_new_type_comment returns the type comment s, or nil with an
+// exception set for one that is not valid UTF-8.
+func _PyPegen_new_type_comment(p *Parser, s string) *string {
+	if exc := tokenizer.DecodeUTF8(s); exc != nil {
+		pyErrSet(p, exc)
+		return nil
+	}
+	return &s
+}
 
 func _PyPegen_arguments_parsing_error(p *Parser, e ast.ExprTy) any {
 	kwargUnpacking := false
@@ -987,7 +1001,14 @@ func _PyPegen_add_type_comment_to_arg(p *Parser, a ast.ArgTy, tc *Token) ast.Arg
 	if tc == nil {
 		return a
 	}
-	return ast.PyAST_arg(a.Arg, a.Annotation, &tc.Bytes, a.Lineno, a.ColOffset, a.EndLineno, a.EndColOffset)
+	tco := _PyPegen_new_type_comment(p, tc.Bytes)
+	if tco == nil {
+		// orochi: C keeps parsing with the NULL argument of a parameter
+		// with a default value (_PyPegen_name_default_pair).
+		p.ErrorIndicator = 1
+		return nil
+	}
+	return ast.PyAST_arg(a.Arg, a.Annotation, tco, a.Lineno, a.ColOffset, a.EndLineno, a.EndColOffset)
 }
 
 func _PyPegen_get_expr_name(e ast.ExprTy) string {

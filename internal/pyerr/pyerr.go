@@ -55,8 +55,20 @@ type Exception struct {
 	EndLinenoSet bool
 	EndOffsetSet bool
 
+	// Decode holds the other arguments of a UnicodeDecodeError, whose Msg is
+	// its str(), where it is known: the parser raises some as they are.
+	Decode *DecodeError
+
 	// Cause is the exception this one replaced, if any (its __context__).
 	Cause *Exception
+}
+
+// DecodeError holds the arguments of a UnicodeDecodeError.
+type DecodeError struct {
+	Encoding   string
+	Object     string
+	Start, End int
+	Reason     string
 }
 
 // Matches reports whether e is of the class typ or of a subclass of it,
