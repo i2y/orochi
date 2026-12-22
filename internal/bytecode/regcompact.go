@@ -165,9 +165,22 @@ func clearBit(bs []uint64, r int32) { bs[uint(r)/64] &^= 1 << (uint(r) % 64) }
 // before every instruction it protects: when the instruction raises before
 // its write, the handler sees the old value. The edge into a handler
 // writes the handler's entry registers; CompactRegisters keeps them apart
-// from what is live at the handler's target.
+// from what is live at the handler's target. The bit sets start with the
+// first temporary: a function can have so many parameters that a bit for each
+// local at each instruction would take gigabytes.
 func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
-	return liveness(co, locals, false)
+	return liveness(co, locals, locals, false)
+}
+
+// bitsets returns n bit sets for regs registers, in one piece of memory.
+func bitsets(n, regs int) [][]uint64 {
+	words := (regs + 63) / 64
+	all := make([]uint64, n*words)
+	sets := make([][]uint64, n)
+	for i := range sets {
+		sets[i] = all[i*words : (i+1)*words : (i+1)*words]
+	}
+	return sets
 }
 
 // liveness is compactLiveness, which is also what an observer of the
@@ -190,37 +203,31 @@ func compactLiveness(co *Code, locals int) (in, out [][]uint64) {
 // no value that anything reads before it; the edge would make it live in the
 // whole try body, where its memory can have a value of an earlier call. The
 // compactor keeps the edge.
-func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
+//
+// The bit of the register r is r - first.
+func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	n := len(co.Instrs)
 	total := locals + co.NRegs
-	uses := make([][]uint64, n)
-	defs := make([][]uint64, n)
-	in = make([][]uint64, n)
-	out = make([][]uint64, n)
-	for i := range uses {
-		uses[i] = bitset(total)
-		defs[i] = bitset(total)
-		in[i] = bitset(total)
-		out[i] = bitset(total)
-	}
+	uses := bitsets(n, total-first)
+	defs := bitsets(n, total-first)
+	in = bitsets(n, total-first)
+	out = bitsets(n, total-first)
 	keepTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
+	set := func(bs []uint64, r int32) { setBit(bs, r-int32(first)) }
 	for pc, ins := range co.Instrs {
 		ef := regEffectsOf(co, ins)
 		for _, r := range ef.read {
 			if keepTemp(r) {
-				setBit(uses[pc], r)
+				set(uses[pc], r)
 			}
 		}
 		for _, r := range ef.write {
 			if keepTemp(r) {
-				setBit(defs[pc], r)
+				set(defs[pc], r)
 			}
 		}
 	}
-	handlerDefs := make([][]uint64, n)
-	for i := range handlerDefs {
-		handlerDefs[i] = bitset(total)
-	}
+	handlerDefs := bitsets(n, total-first)
 	for _, h := range co.Handlers {
 		// The exception value (and lasti when present) is written on the
 		// edge into the handler, so they are not live on the edge's input:
@@ -229,10 +236,10 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 		// keeps these registers apart from what is live at the handler's
 		// target (CompactRegisters), which the edge must not clobber.
 		if keepTemp(h.Reg) {
-			setBit(handlerDefs[int(h.Target)], h.Reg)
+			set(handlerDefs[int(h.Target)], h.Reg)
 		}
 		if h.Lasti && keepTemp(h.Reg+1) {
-			setBit(handlerDefs[int(h.Target)], h.Reg+1)
+			set(handlerDefs[int(h.Target)], h.Reg+1)
 		}
 	}
 
@@ -284,7 +291,7 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 	bodies := loopBodies{co: co, succ: succ, hsucc: hsucc}
 	for pc, ins := range co.Instrs {
 		if (ins.Op == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
-			bodies.each(pc, func(q int) { setBit(uses[q], ins.B) })
+			bodies.each(pc, func(q int) { set(uses[q], ins.B) })
 		}
 	}
 
@@ -293,7 +300,7 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 			dst[i] |= x &^ handlerDefs[target][i]
 		}
 	}
-	nextIn := bitset(total)
+	nextIn := bitset(total - first)
 	changed := true
 	for changed {
 		changed = false
@@ -426,7 +433,7 @@ func (l *loopBodies) pop() int {
 // instruction kills its register on the paths that leave the instruction
 // normally. The bit sets must not be changed.
 func LiveInRegisters(co *Code, locals int) [][]uint64 {
-	in, _ := liveness(co, locals, false)
+	in, _ := liveness(co, locals, 0, false)
 	return in
 }
 
@@ -440,7 +447,7 @@ func LiveInRegisters(co *Code, locals int) [][]uint64 {
 // has a value that nothing reads, which can be one that an earlier call left
 // in the memory of the frame.
 func LiveInOrWrittenRegisters(co *Code, locals int) (in [][]uint64, stale []int32) {
-	in, _ = liveness(co, locals, true)
+	in, _ = liveness(co, locals, 0, true)
 	stale = make([]int32, len(co.Instrs))
 	total := locals + co.NRegs
 	for pc, ins := range co.Instrs {
@@ -512,27 +519,20 @@ func CompactRegisters(co *Code) {
 	// live set often repeats from one instruction to the next; a repeat
 	// adds nothing.
 	var members []int32
-	mask := bitset(nvirt)
-	last := bitset(total)
+	last := bitset(nvirt)
 	addClique := func(bs []uint64) {
 		if bitsEqual(bs, last) {
 			return
 		}
 		copy(last, bs)
 		members = members[:0]
-		clear(mask)
-		eachBit(bs, func(r int32) {
-			if v, ok := temp(r); ok {
-				members = append(members, v)
-				setBit(mask, v)
-			}
-		})
+		eachBit(bs, func(v int32) { members = append(members, v) })
 		if len(members) < 2 {
 			return
 		}
 		for _, a := range members {
 			row := inter[a]
-			for i, w := range mask {
+			for i, w := range bs {
 				row[i] |= w
 			}
 			clearBit(row, a)
@@ -554,11 +554,7 @@ func CompactRegisters(co *Code) {
 			if !ok || int(h.Target) >= len(liveIn) {
 				continue
 			}
-			eachBit(liveIn[h.Target], func(x int32) {
-				if vx, ok := temp(x); ok {
-					addInter(ve, vx)
-				}
-			})
+			eachBit(liveIn[h.Target], func(vx int32) { addInter(ve, vx) })
 		}
 	}
 	for pc, ins := range co.Instrs {
@@ -574,11 +570,7 @@ func CompactRegisters(co *Code) {
 			if !ok {
 				continue
 			}
-			eachBit(liveOut[pc], func(r int32) {
-				if vr, ok := temp(r); ok {
-					addInter(vw, vr)
-				}
-			})
+			eachBit(liveOut[pc], func(vr int32) { addInter(vw, vr) })
 		}
 	}
 

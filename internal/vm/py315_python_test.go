@@ -418,3 +418,57 @@ func TestLivenessOfWideCode(t *testing.T) {
 		t.Errorf("got %q, %.2000q", out, stderr)
 	}
 }
+
+// TestLivenessOfWideGenerator checks the same for the registers that a yield
+// clears, for a jump of a trace function, which is refused as in CPython, and
+// for the events of single instructions; and that a function with many
+// parameters is compiled without a bit for each of them at each instruction.
+func TestLivenessOfWideGenerator(t *testing.T) {
+	src := `
+import gc, sys
+y = 1
+class A: pass
+exec("def g():\n    yield A()\n    x = t'" + "a{y}" * 20000 + "'\n    z = 1\n    yield len(x.interpolations)\n")
+it = g()
+print(type(next(it)).__name__, type(gc.get_referents(it.gi_frame)).__name__, next(it), next(it, 'end'))
+def trace(frame, event, arg):
+    if event == 'line' and frame.f_lineno == 4:
+        try:
+            frame.f_lineno = 2
+            print('jumped')
+        except ValueError as e:
+            print(e)
+    return trace
+it = g()
+sys.settrace(trace)
+next(it), next(it)
+sys.settrace(None)
+m = sys.monitoring
+m.use_tool_id(3, 'x')
+n = 0
+def count(*args):
+    global n
+    n += 1
+m.register_callback(3, m.events.INSTRUCTION, count)
+m.set_local_events(3, g.__code__, m.events.INSTRUCTION)
+it = g()
+next(it), next(it)
+m.set_local_events(3, g.__code__, 0)
+m.free_tool_id(3)
+print(n > 20000)
+args = ', '.join(f'a{i}' for i in range(20000))
+f = eval(f'lambda {args}: ({args})')
+print(f.__code__.co_argcount, len(f(*range(20000))))
+`
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out, stderr, _ := runOrochi(src)
+	runtime.ReadMemStats(&after)
+	if want := "A list 20000 end\nstack to deep to analyze\nTrue\n20000 20000\n"; out != want || stderr != "" {
+		t.Errorf("got %q, %.2000q, want %q", out, stderr, want)
+	}
+	got := (after.TotalAlloc - before.TotalAlloc) >> 20
+	if t.Logf("%d MB", got); got > 1000 {
+		t.Errorf("took %d MB", got)
+	}
+}

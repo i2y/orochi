@@ -1038,6 +1038,9 @@ func first_line_not_before(lines []int, length int, line int) int {
 // jumpLiveInRegisters returns the temporary registers that the paths from
 // each instruction read before they write, with the edges to handlers.
 func jumpLiveInRegisters(code *PyCodeObject, handlers []bytecode.Handler) [][]uint64 {
+	if code.livenessTooLarge() {
+		return everyRegisterLive(code)
+	}
 	return bytecode.LiveInRegisters(&bytecode.Code{
 		Instrs:   monitoringBaseInstructions(code),
 		NRegs:    code.coFramesize - code.coNlocalsplus,
@@ -1886,6 +1889,11 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		return -1
 	}
 
+	if code.livenessTooLarge() {
+		// orochi: mark_stacks needs to know which registers are live.
+		PyErr_SetString(ts, PyExc_ValueError, "stack to deep to analyze")
+		return -1
+	}
 	stacks := mark_stacks(code, instrs)
 
 	bestStack := int64(jumpOverflowed)

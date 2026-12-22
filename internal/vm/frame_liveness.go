@@ -5,7 +5,11 @@
 
 package vm
 
-import "github.com/i2y/orochi/internal/bytecode"
+import (
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // python_clear_dead_frame_registers drops the temporary registers of an
 // active frame that its bytecode does not read again. orochi: CPython's
@@ -123,6 +127,15 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 		dead: make([][]int32, len(code.code)),
 	}
 	base := monitoringBaseInstructions(code)
+	if code.livenessTooLarge() {
+		for pc, all := range everyRegisterLive(code) {
+			if base[pc].Op == bytecode.OpYield {
+				y.live[pc] = all
+			}
+		}
+		code.coYieldLiveness.Store(y)
+		return y
+	}
 	liveIn := bytecode.LiveInRegisters(&bytecode.Code{
 		Instrs:   base,
 		Handlers: code.coExceptiontable,
@@ -279,6 +292,21 @@ func python_sweep_all_frames(ts *ThreadState) {
 // objects of finished expressions until their registers are written again.
 const maxLivenessWords = 1 << 21
 
+// livenessTooLarge reports whether code is above maxLivenessWords.
+func (code *PyCodeObject) livenessTooLarge() bool {
+	return len(code.code)*((code.coNlocalsplus+code.coStacksize+63)/64) > maxLivenessWords
+}
+
+// everyRegisterLive returns the liveness of code when every register counts as
+// live at every instruction: the same bit set for all.
+func everyRegisterLive(code *PyCodeObject) [][]uint64 {
+	all := make([]uint64, (code.coNlocalsplus+code.coStacksize+63)/64)
+	for i := range all {
+		all[i] = ^uint64(0)
+	}
+	return slices.Repeat([][]uint64{all}, len(code.code))
+}
+
 // liveInRegisters is the per-instruction liveness of the code object's
 // temporary registers, computed once. The current instruction's outputs
 // count as live because its Go code may hold a slice of them. It is the same dataflow analysis the
@@ -308,15 +336,9 @@ func (l *codeLiveIn) frameRegisterHeld(pc, r int) bool {
 func (code *PyCodeObject) liveness() *codeLiveIn {
 	l := &code.lazy().live
 	l.once.Do(func() {
-		if n, words := len(code.code), (code.coNlocalsplus+code.coStacksize+63)/64; n*words > maxLivenessWords {
-			all := make([]uint64, words)
-			for i := range all {
-				all[i] = ^uint64(0)
-			}
-			l.regs, l.stale = make([][]uint64, n), make([]int32, n)
-			for pc := range l.regs {
-				l.regs[pc], l.stale[pc] = all, -1
-			}
+		if code.livenessTooLarge() {
+			l.regs = everyRegisterLive(code)
+			l.stale = slices.Repeat([]int32{-1}, len(l.regs))
 			return
 		}
 		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
