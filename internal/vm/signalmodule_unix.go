@@ -417,6 +417,11 @@ var sighub struct {
 	systems       int
 	systemIgnored [Py_NSIG]bool
 	systemSaved   [Py_NSIG]sigaction_t
+	// chldHold counts the calls of posix_system that keep SIGCHLD from the
+	// runs until they end, and chldHeld says that one came meanwhile
+	// (sighub_hold_chld).
+	chldHold int
+	chldHeld bool
 
 	// received counts the signals that os/signal handed to the hub;
 	// receivedEvent is closed (and made again) at each.
@@ -674,6 +679,30 @@ func sighub_system_restore(sig int) {
 	}
 }
 
+// sighub_hold_chld keeps the SIGCHLD of the process from the runs, as system
+// blocks it for the thread that calls it, until the function that it returns
+// is called: that delivers one that came meanwhile, unless the process has no
+// child left (system_drops_SIGCHLD).
+func sighub_hold_chld() (release func()) {
+	sighub.mu.Lock()
+	sighub.chldHold++
+	sighub.mu.Unlock()
+	return func() {
+		childless := waitid(waitid_P_ALL, 0, unix.WEXITED|unix.WNOHANG|unix.WNOWAIT) == int(unix.ECHILD)
+		sighub.mu.Lock()
+		sighub.chldHold--
+		held := sighub.chldHeld && sighub.chldHold == 0
+		if held {
+			sighub.chldHeld = false
+		}
+		sighub.mu.Unlock()
+		if held && !childless {
+			sig := int(unix.SIGCHLD)
+			sighub_deliver(sig, nil, false, siginfo_t{si_signo: sig, si_code: SI_USER})
+		}
+	}
+}
+
 // sighub_setraw gives sig the action handler (SIG_DFL or SIG_IGN) through
 // sigaction, keeping the runtime's action that it replaces. The caller
 // holds sighub.mu.
@@ -732,6 +761,12 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 	sighub.mu.Lock()
 	if directed && sighub.systemIgnored[sig] {
 		// posix_system waits: raise finds the process ignoring sig.
+		sighub.mu.Unlock()
+		return
+	}
+	if !directed && sig == int(unix.SIGCHLD) && sighub.chldHold > 0 {
+		sighub_received(sig)
+		sighub.chldHeld = true
 		sighub.mu.Unlock()
 		return
 	}

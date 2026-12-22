@@ -158,3 +158,32 @@ ended.acquire()
 		t.Error(out.String())
 	}
 }
+
+// TestPosixSystemSigchld checks when the handler of SIGCHLD runs for the
+// shell: on darwin not when the main thread calls os.system and the process
+// has no other child.
+func TestPosixSystemSigchld(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "main", `import subprocess
+hits = []
+signal.signal(signal.SIGCHLD, lambda n, f: hits.append(n))
+def run(label, command):
+    status = posix.system(command)
+    time.sleep(0.1)
+    print(label, status, len(hits), signal.SIGCHLD in signal.sigpending(), flush=True)
+    hits.clear()
+run('no other child', 'exit 3')
+run('again', 'sleep 0.05')
+child = subprocess.Popen(['/bin/sleep', '0.6'])
+run('another child', 'exit 3')
+child.wait()
+wait_for(lambda: hits)
+print('its end', len(hits), flush=True)
+hits.clear()
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGCHLD])
+run('blocked', 'exit 3')
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGCHLD])
+time.sleep(0.1)
+print('unblocked', len(hits), flush=True)
+`)
+}
