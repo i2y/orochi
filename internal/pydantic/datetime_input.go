@@ -514,11 +514,11 @@ func (f temporalFailure) valError(in input, wrongType func() errorType, parsing 
 }
 
 // temporalText returns the text of an input that is one: any str or bytes for
-// a Python input, a Str for JSON, and a str for the mode of strings. isText is
-// false for the others.
+// a Python input, a Str for JSON, which a key of a JSON object always is, and a
+// str for the mode of strings. isText is false for the others.
 func (in input) temporalText(ts *TS) (text string, isText bool, f temporalFailure) {
 	switch in.kind {
-	case inputJSON:
+	case inputJSON, inputJSONKey:
 		if in.js.Kind() == jiter.Str {
 			return in.js.Str(), true, f
 		}
@@ -539,9 +539,10 @@ func (in input) temporalText(ts *TS) (text string, isText bool, f temporalFailur
 	return text, true, f
 }
 
-// textExactness is the exactness of a value that was read from a text.
+// textExactness is the exactness of a value that was read from a text: lax for
+// the str of a Python input and for a key of a JSON object.
 func (in input) textExactness() exactness {
-	if in.kind == inputPython {
+	if in.kind == inputPython || in.kind == inputJSONKey {
 		return exactnessLax
 	}
 	return exactnessStrict
