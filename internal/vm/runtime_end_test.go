@@ -115,6 +115,26 @@ func TestRunEndGILs(t *testing.T) {
 	}
 }
 
+// TestRunEndPanics checks the panics of orochi itself: they go on, but in a
+// run that has ended they are part of the end.
+func TestRunEndPanics(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(ts.interp)
+	recovered := func() (ended bool, other any) {
+		old := PyThreadState_EnterRun(ts)
+		defer PyThreadState_LeaveRun(ts, old)
+		defer func() { ended, other = PyThreadState_RunEnded(ts, recover()) }()
+		panic("mistake")
+	}
+	if ended, other := recovered(); ended || other != "mistake" {
+		t.Errorf("before the end: %v, %v", ended, other)
+	}
+	run_end(ts.interp.runtime)
+	if ended, other := recovered(); !ended || other != nil {
+		t.Errorf("after the end: %v, %v", ended, other)
+	}
+}
+
 // TestRunEndSQLiteMutex ends a run while one of its threads, with the GIL,
 // waits for a mutex that SQLite has for the whole process: the call of
 // SQLite goes on to its end, and the thread ends after it.
@@ -222,7 +242,7 @@ func TestRunEndFaultElsewhere(t *testing.T) {
 	old := PyThreadState_EnterRun(ts)
 	defer PyThreadState_LeaveRun(ts, old)
 	defer func() {
-		if r := recover(); !PyThreadState_RunEnded(ts, r) {
+		if _, r := PyThreadState_RunEnded(ts, recover()); r != nil {
 			panic(r)
 		}
 	}()

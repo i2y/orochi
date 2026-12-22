@@ -1300,9 +1300,10 @@ func _PyThreadState_HangThread(tstate *ThreadState) {
 	// cancellation that the thread watches lets go of its context and its
 	// interrupt fd (cancel.go).
 	cancel_abandon(tstate)
-	if thread := tstate.thread; thread != nil && thread.host && run_has_ended(tstate) {
+	if thread := tstate.thread; thread != nil && (thread.host || thread.unwinding) && run_has_ended(tstate) {
 		// orochi: the goroutine of a Run is the host's: it goes back to
-		// the boundary of the Run (runtime_end.go).
+		// the boundary of the Run, and a panic of the host goes on
+		// (runtime_end.go).
 		panic(runExit{})
 	}
 	PyThread_hang_thread()
