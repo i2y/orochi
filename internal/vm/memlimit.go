@@ -325,7 +325,7 @@ const (
 // Python code can run: it runs the finalizers of what the program has dropped,
 // and collects what they let go, before it raises MemoryError.
 func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
-	if ts.rawFile > 0 || _PyInterpreterState_GetFinalizing(ts.interp) != nil {
+	if ts.rawFile > 0 || _PyInterpreterState_GetFinalizing(ts.interp) != nil || _Py_eval_breaker_bit_is_set(ts, _PY_CANCEL_BIT) {
 		return _PyMem_HandleBit(ts)
 	}
 	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
@@ -340,7 +340,9 @@ func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
 		mem_collect()
 		waitGoFinalizers(memFinalizersWait)
 		fs.queueDeadReports(ts)
-		if n := runPendingFinalizers(ts); memOver.Load() && (n == 0 || round == memRounds) {
+		// The finalizers can make new objects with finalizers each time: the
+		// end of the Run's context does not wait for the other rounds.
+		if n := runPendingFinalizers(ts); memOver.Load() && (n == 0 || round == memRounds || _Py_eval_breaker_bit_is_set(ts, _PY_CANCEL_BIT)) {
 			PyErr_NoMemory(ts)
 			return -1
 		}
