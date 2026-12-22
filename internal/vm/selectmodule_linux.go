@@ -527,6 +527,10 @@ func select_epoll_poll_impl(ts *ThreadState, self *pyEpoll_Object, timeout_obj V
 		return NULL
 	}
 
+	if allocTooLarge(maxevents * int(unsafe.Sizeof(unix.EpollEvent{}))) { // orochi: memlimit.go
+		PyErr_NoMemory(ts)
+		return NULL
+	}
 	evs = make([]unix.EpollEvent, maxevents) // PyMem_New(struct epoll_event, maxevents)
 
 	for {
