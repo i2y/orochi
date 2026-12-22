@@ -139,8 +139,8 @@ inline caches keyed on type versions. The loop is in two parts: a fast loop
 for the common instructions, and the general one for the rest. Objects are Go
 values that Go's garbage collector manages, without reference counts. A GIL
 serializes Python threads, as in CPython. CPython's C modules (`_pickle`,
-`_json`, `_sre`, `_decimal`, `_sqlite3`, `_lzma`, `_bz2`, `pyexpat` and
-others) are Go translations. The standard library is embedded in the binary,
+`_json`, `_sre`, `_decimal`, `_sqlite3`, `_lzma`, `_bz2`, `_zstd`, `pyexpat`
+and others) are Go translations. The standard library is embedded in the binary,
 with its compiled bytecode in the commits of release tags. See
 [DESIGN.md](DESIGN.md) for the architecture.
 
@@ -553,7 +553,6 @@ These modules of CPython 3.15 are not available:
 - `tkinter`
 - `_interpchannels`, the channels between interpreters that CPython's tests
   use (`concurrent.interpreters` and `InterpreterPoolExecutor` work without it)
-- `compression.zstd` (`_zstd`)
 - `_dbm` (so `dbm.gnu` and `dbm.ndbm`), `syslog`, `_uuid`
 - the parts of `_remote_debugging` that look into another process:
   `RemoteUnwinder` and the rest raise the errors of a platform where CPython
@@ -707,8 +706,8 @@ Differential tests compare orochi with a CPython 3.15 binary:
 They skip when none is found. They expect the results of CPython 3.15.3, which
 `tools/build-cpython.sh <prefix>` builds from the fetched sources (on macOS,
 linked as Homebrew's python@3.15 is, with its OpenSSL, SQLite, xz, zstd and
-mpdecimal); results that depend on the version of OpenSSL, SQLite or liblzma
-are compared only where the reference's version gives orochi's.
+mpdecimal); results that depend on the version of OpenSSL, SQLite, liblzma or
+zstd are compared only where the reference's version gives orochi's.
 
     tools/fetch-cpython.sh
     tools/fetch-bzip2-xz.sh

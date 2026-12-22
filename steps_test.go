@@ -57,6 +57,8 @@ func TestMaxStepsStops(t *testing.T) {
 		// The pattern is compiled first, so that the matcher takes the
 		// steps.
 		{"regex", "import re\np = re.compile(r'(a+)+$')", "p.match('a' * 64 + 'b')\n"},
+		// A small first input with a stable input buffer (key 1006).
+		{"zstd", "import _zstd\nc = _zstd.ZstdCompressor(options={1006: 1})", "c.compress(b'spam')\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			budget := int64(10_000)

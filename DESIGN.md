@@ -166,6 +166,30 @@ that programs can observe is translated from the C code of CPython 3.15.3
     no `__getitem__`, `keys` or `__missing__`. Only the `id` and `preset`
     lookups go through the mapping protocol.
 
+  zstd 1.6.0 is `internal/zstd` under `internal/vm/zstdmodule*.go` (`_zstd`). It
+  covers lib/common, lib/compress with the worker threads, lib/decompress and
+  lib/dictBuilder; its doc.go says what is left out. Its layout is:
+
+  - The compressed bytes and the trained dictionaries are the C library's, not
+    merely ones that decompress: the match finders, the parsers, the block
+    splitter and the entropy coders follow the order of the C. The tests compare
+    them with a CPython that links the same version of zstd.
+  - The package names what C names (`HUF_buildCTable_wksp`, `CompressStream2`), and a
+    C function that returns a size or an error code in one size_t returns the
+    two apart.
+  - Every int key of the `options` dict reaches the library, as in CPython, so
+    the experimental parameters of zstd.h work through their numbers. With
+    `ZSTD_c_stableInBuffer` a small first `compress()` never returns in C;
+    orochi's loop checks for signals, cancellation and the step budget.
+  - The tables and buffers of a compressor go back to a cache at the end of each
+    frame, and the next frame of any compressor takes them. As in
+    `internal/lzma`, the cache holds them through weak pointers, so it keeps
+    nothing alive. A decompressor gives its context back at the end of its
+    frame, after which only `unused_data` is left to read, or when the
+    collector finds it unreachable (`runtime.AddCleanup`), where C's deallocator
+    frees it. The digested dictionaries of a `ZstdDict` are shared by the
+    contexts that use them and are left to the collector.
+
 ## Values and objects
 
 This section follows Ekuma's approach where Go and Python allow it.

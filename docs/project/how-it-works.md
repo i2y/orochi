@@ -34,7 +34,7 @@ A global interpreter lock (GIL) serializes the Python threads of an interpreter,
 
 ## Built-in modules
 
-The modules that CPython writes in C are Go translations of that C: `_json`, `_pickle`, `_sre` (regular expressions), `_decimal`, `_datetime`, `_elementtree`, `_sqlite3`, `_lzma`, `_bz2`, `pyexpat` and others. `_ssl` is built on Go's `crypto/tls`. The C libraries behind them are Go code too: orochi translates mpdecimal, expat, bzip2, xz and zlib itself, and uses [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite), a Go translation of SQLite. That is why there is no cgo.
+The modules that CPython writes in C are Go translations of that C: `_json`, `_pickle`, `_sre` (regular expressions), `_decimal`, `_datetime`, `_elementtree`, `_sqlite3`, `_lzma`, `_bz2`, `_zstd`, `pyexpat` and others. `_ssl` is built on Go's `crypto/tls`. The C libraries behind them are Go code too: orochi translates mpdecimal, expat, bzip2, xz, zstd and zlib itself, and uses [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite), a Go translation of SQLite. That is why there is no cgo.
 
 The pure-Python standard library is embedded in the binary, with its compiled bytecode in release builds.
 
