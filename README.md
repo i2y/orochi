@@ -550,7 +550,7 @@ These modules of CPython 3.15 are not available:
 - `ctypes` (`_ctypes`)
 - `curses` (`_curses`)
 - `readline`
-- `tkinter`
+- `tkinter`, and `turtle`, which needs it
 - `_gdbm` (`dbm.gnu`), and on Linux `_dbm` (`dbm.ndbm`)
 - the parts of `_remote_debugging` that look into another process:
   `RemoteUnwinder` and the rest raise the errors of a platform where CPython
@@ -579,6 +579,8 @@ Go's `runtime/pprof`; it shows Go functions, not Python lines.
 `os` has no `fork` and no `forkpty` (`subprocess`, `os.system`, `posix_spawn`,
 `posix_spawnp`, and the `spawn*` and `exec*` functions work). How the other
 functions differ from CPython's is at the top of `internal/vm/posixmodule.go`.
+Without `fork`, `socketserver` has no `ForkingMixIn` and none of the servers
+made with it.
 
 The accelerator modules `_datetime`, `_elementtree` and `_zoneinfo` are built
 in (`internal/vm/datetimemodule.go`, `internal/vm/elementtreemodule.go` and
@@ -723,6 +725,8 @@ available.
   OpenSSL is built without these versions), and only the TLS 1.2 cipher suites that it
   implements securely (a default context lists 9 ciphers, CPython's 17; no
   DHE, CCM, ARIA or CAMELLIA suites), no X448 or finite-field groups, no
+  pre-shared keys and no post-handshake authentication (`HAS_PSK`,
+  `HAS_PSK_TLS13` and `HAS_PHA` are `False`), no
   `msg_callback`, and no TLS 1.3 channel binding. `num_tickets` and
   `OP_NO_TICKET` have no effect. `set_ciphersuites` does not restrict the TLS
   1.3 cipher suite of a connection, and `set_client_sigalgs` and
@@ -734,6 +738,9 @@ available.
   alerts differ: `bad_certificate` where OpenSSL sends `unknown_ca`, and
   `internal_error` for an exception in `sni_callback`.
   `ssl.OPENSSL_VERSION` is `OpenSSL 3.6.4 compatible (Go crypto/tls)`.
+- **`hashlib`.** It has the algorithms that every Python has, and `sha512_224`
+  and `sha512_256`. `ripemd160`, `sm3` and the like, which CPython takes from
+  OpenSSL, are not there.
 - **Not implemented.** The modules listed above.
 - **Asyncio.** `coroutine ... was never awaited`,
   `Task was destroyed but it is pending!` and

@@ -1,6 +1,6 @@
 # The orochi command
 
-`orochi` is a drop-in for the `python3` command: same options, same behavior, same interactive prompt.
+`orochi` is used like the `python3` command: it takes the same options and has the same interactive prompt.
 
 ```text
 orochi [option] ... [-c cmd | -m mod | file | -] [arg] ...
@@ -25,6 +25,8 @@ orochi supports these options of CPython's `python3`. `orochi --help` describes 
 
 | Option | Meaning |
 |---|---|
+| `-h`, `--help` | List the options |
+| `-V`, `-VV` | Print the version of Python, or of orochi too |
 | `-c cmd` | Run the code in `cmd` |
 | `-m mod` | Run a module as a script |
 | `-i` | Open the prompt after running the script |
@@ -43,13 +45,13 @@ orochi supports these options of CPython's `python3`. `orochi --help` describes 
 | `-q` | No version banner in the prompt |
 | `-x` | Skip the first line of the source |
 | `--check-hash-based-pycs` | How to check hash-based `.pyc` files |
-| `--help-env`, `--help-all` | Describe the environment variables, or everything |
+| `--help-env`, `--help-xoptions`, `--help-all` | Describe the environment variables, the `-X` options, or everything |
 
 One option is orochi's own: `orochi --mcp`, alone or with flags of its own after it, serves Python to MCP clients. [Use from MCP clients](mcp.md) describes it.
 
 ## The interactive prompt
 
-Run `orochi` with no arguments to start the interactive prompt (the REPL). It is CPython 3.15's own prompt, translated into Go, so it looks and works the same:
+Run `orochi` with no arguments to start the interactive prompt (the REPL). It is CPython 3.15's own prompt (the package `_pyrepl` of its library), so it looks and works the same:
 
 ```pycon
 $ orochi
