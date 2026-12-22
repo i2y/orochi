@@ -19,7 +19,6 @@ import (
 // is CPython's source tree, as the vm's tests do, so that the isolated
 // interpreters of the tests find it.
 func TestMain(m *testing.M) {
-	os.Setenv("PYTHONHASHSEED", "0")
 	root := ""
 	if lib, err := filepath.Abs("../../../third_party/cpython-src/Lib"); err == nil {
 		if r, err := os.MkdirTemp("", "orochi-pythonhome-"); err == nil {
@@ -100,6 +99,7 @@ func runProgram(src string) (output string, err error) {
 	}()
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
+	config.UseHashSeed = 1 // PYTHONHASHSEED=0, which an isolated configuration ignores
 	config.Stdin = strings.NewReader("")
 	config.Stdout = &out
 	config.Stderr = &out

@@ -177,6 +177,7 @@ func New(opts Options) (*Interpreter, error) {
 
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
+	vm.PyConfig_SetProcessHashSeed(&config)
 	// The host modules are built-in modules of this interpreter only.
 	for _, mod := range interp.modules {
 		m := mod

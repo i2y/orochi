@@ -10,9 +10,7 @@
 //   - errno is ts.errno, as in fileutils.go. getrandom and getentropy are
 //     the C library's, in posixmodule_linux.go and posixmodule_darwin.go.
 //   - The hash secret (_Py_HashSecret_Initialized, lcg_urandom and
-//     _Py_HashRandomization_Init) is pyhash.go's: the secret is the
-//     process's, set from PYTHONHASHSEED by hashSecretFromEnv in
-//     typeobject.go (see pylifecycle.go).
+//     _Py_HashRandomization_Init) is pyhash.go's.
 //   - win32_urandom is left out with Windows.
 //   - The buffers are slices, whose length is the size: pyurandom's check
 //     of a negative size is left out (os.urandom makes its own).

@@ -7,9 +7,7 @@
 package vm
 
 import (
-	"os"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -154,7 +152,10 @@ func registerStaticType(t *TypeObject) { staticTypes = append(staticTypes, t) }
 // initStaticTypes readies the static types once.
 func initStaticTypes() {
 	staticTypesOnce.Do(func() {
-		_Py_HashSecret = hashSecretFromEnv()
+		// The hashes of the static strings are made below, with the
+		// secret that the first run's configuration has set by now
+		// (pycore_init_runtime); it is random for a caller without one.
+		_Py_HashRandomization_Init(&PyConfig{})
 		interp := &Interpreter{
 			interned:         make(map[string]*StrObject),
 			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
@@ -219,20 +220,6 @@ func initStaticTypes() {
 		freezeSharedObjects(ts)
 		staticTypesReady = true
 	})
-}
-
-// hashSecretFromEnv returns the hash secret that PYTHONHASHSEED asks for:
-// random when it is unset, empty or "random", else from its integer.
-func hashSecretFromEnv() hashSecret {
-	seed := os.Getenv("PYTHONHASHSEED")
-	if seed == "" || seed == "random" {
-		return newHashSecret(false, 0)
-	}
-	n, err := strconv.ParseUint(seed, 10, 32)
-	if err != nil {
-		panic(`orochi: PYTHONHASHSEED must be "random" or an integer in range [0; 4294967295]`)
-	}
-	return newHashSecret(true, uint32(n))
 }
 
 // formatExceptionForPanic describes the exception being raised, for
