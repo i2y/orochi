@@ -76,7 +76,7 @@ const posixshmem_shm_open__doc__ = "shm_open($module, /, path, flags, mode=511)\
 // _posixshmem.shm_unlink.
 func posixshmem_shm_unlink_impl(ts *ThreadState, module Value, path Value) Value {
 	if !PyUnicode_Check(path) {
-		_PyArg_BadArgument(ts, "shm_unlink", "argument", "str", path)
+		PyErr_Format(ts, PyExc_TypeError, "shm_unlink() argument must be str, not %T", path)
 		return NULL
 	}
 	name, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(path))
