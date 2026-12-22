@@ -557,9 +557,12 @@ These modules of CPython 3.15 are not available:
   does not support it, so `profiling.sampling` and `python -m asyncio ps` and
   `pstree` only say so. `BinaryReader` and `BinaryWriter` are absent
 - `_locale` on Windows: `locale` falls back to its C-locale emulation there.
-  On Linux, `locale.setlocale` takes the names of the installed locales (and
-  `C.UTF-8` always), but only their encoding is used: numbers, dates and the
-  order of strings stay those of the C locale. On macOS the locales are complete
+  On macOS the locales are complete. On Linux, numbers, dates, money and the
+  order of strings have the C locale (`C`, `POSIX`, `C.UTF-8`) only:
+  `locale.setlocale` raises `locale.Error` for another name in those
+  categories and in `LC_ALL`. `LC_CTYPE` and `LC_MESSAGES` take the name of any
+  installed locale, for its encoding and its `gettext` catalogs, and
+  `setlocale(LC_ALL, "")` sets these two and leaves the others at `C`
 - `idlelib` and `turtledemo` are not embedded
 
 `tracemalloc` can be imported, but it cannot trace. CPython notes the Python

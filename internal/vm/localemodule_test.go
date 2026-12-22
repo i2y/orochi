@@ -70,7 +70,7 @@ for name in names:
     d = datetime.datetime(2026, 12, 22, 15, 4, 5)
     print(f(d.strftime, "%A %d %B %Y"), f(lambda: datetime.datetime.strptime(d.strftime("%c"), "%c")))
     if collation:
-        print([f(_locale.strcoll, a, b) for a in words for b in words])
+        print([order(f(_locale.strcoll, a, b)) for a in words for b in words])
         print([ascii(f(_locale.strxfrm, a)) for a in words])
     word = re.compile(rb"\w", re.L)
     print([i for i in range(256) if word.match(bytes([i]))])
@@ -79,14 +79,15 @@ for name in names:
 `
 
 func TestLocales(t *testing.T) {
-	head := `names = ["C", "POSIX", "C.UTF-8"]; collation = True`
+	// strcoll(3) of linux documents the sign of the result only.
+	head := `names = ["C", "POSIX", "C.UTF-8"]; collation = True; order = lambda n: (n > 0) - (n < 0)`
 	if runtime.GOOS == "darwin" {
 		// The machine's other locales: two that group digits in another
 		// way than by three, encodings of each kind.
 		head = `names = ["", "C", "POSIX", "C.UTF-8", "en_US.UTF-8", "fr_FR.UTF-8", "fr_FR", "de_DE.ISO8859-1",
     "hi_IN.UTF-8", "ar_SA.UTF-8", "ru_RU.KOI8-R", "ja_JP.UTF-8", "ja_JP.eucJP", "ja_JP.SJIS", "zh_TW.Big5",
     "cs_CZ.ISO8859-2", "UTF-8", "sv_SE.UTF-8", "C/fr_FR.UTF-8/C/de_DE.UTF-8", "fr_FR.UTF-8/C", "//", "C//en_US",
-    "C/C/C/C/C/C/C", "it_IT.UTF-8/"]; collation = True`
+    "C/C/C/C/C/C/C", "it_IT.UTF-8/"]; collation = True; order = lambda n: n`
 	}
 	checkSameAsCPython(t, head+localeCases)
 }

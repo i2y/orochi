@@ -8,11 +8,16 @@
 // (libc_setlocale_ctype).
 //   - "C" and "POSIX" are the POSIX locale, and "C.UTF-8", which is always
 //     there, is that locale with the codeset UTF-8.
-//   - The name of any other locale that is installed can be set too, and
-//     then gives its codeset. Its other categories have the data of the
-//     POSIX locale: a decimal point ".", no grouping, English names of days
-//     and months, and a collation by code points.
-//   - The names of locales that are not installed cannot be set.
+//   - LC_CTYPE and LC_MESSAGES take the name of any other locale that is
+//     installed. It gives its codeset, and the language of the catalogs of
+//     libintl; yesexpr and noexpr stay those of the POSIX locale.
+//   - LC_NUMERIC, LC_TIME, LC_COLLATE, LC_MONETARY, and so LC_ALL, do not:
+//     setlocale() fails for such a name, as for one that is not installed,
+//     so a program does not take the decimal point, the names of the days
+//     and the order of strings of the POSIX locale for another's.
+//   - setlocale(category, "") of a program that starts in such a locale
+//     succeeds, and leaves these four categories in the POSIX locale. The
+//     name that it returns says so.
 
 package vm
 
@@ -91,9 +96,17 @@ func (loc *libc_locale) name(category lc_category) string {
 // libc_new_categories finds the names of the categories that
 // setlocale(category, locale) sets (nil: not set).
 func libc_new_categories(environ []string, current *libc_locale, category lc_category, locale string) (names [libc_LC_LAST]*string, ok bool) {
+	ok = true
 	set := func(i lc_category, name string) {
 		if name == "" {
 			name = libc_locale_env(environ, libc_categories[i])
+			if !libc_has_locale_data(i, name) {
+				// See above: "C", if there is such a locale at all.
+				if libc_load_ctype(environ, name) == nil {
+					ok = false
+				}
+				name = "C"
+			}
 		}
 		if name == "POSIX" {
 			name = "C"
@@ -118,7 +131,17 @@ func libc_new_categories(environ []string, current *libc_locale, category lc_cat
 			set(i, name)
 		}
 	}
-	return names, true
+	return names, ok
+}
+
+// libc_has_locale_data reports whether orochi has the data of the locale
+// name for the category (see above).
+func libc_has_locale_data(category lc_category, name string) bool {
+	switch category {
+	case LC_CTYPE, LC_MESSAGES:
+		return true
+	}
+	return name == "C" || name == "POSIX" || name == "C.UTF-8" || name == "C.utf8"
 }
 
 // libc_load_ctype is libc_setlocale_ctype(environ, name) with the C.UTF-8
@@ -132,8 +155,11 @@ func libc_load_ctype(environ []string, name string) *libc_ctype {
 }
 
 // load sets category to the locale name, and returns false when there is no
-// such locale.
+// such locale, or none that orochi can use.
 func (loc *libc_locale) load(environ []string, category lc_category, name string) bool {
+	if !libc_has_locale_data(category, name) {
+		return false
+	}
 	ctype := libc_load_ctype(environ, name)
 	if ctype == nil {
 		return false
@@ -145,31 +171,32 @@ func (loc *libc_locale) load(environ []string, category lc_category, name string
 	return true
 }
 
-// The constants of <langinfo.h>. orochi: POSIX names them and leaves their
-// values to the C library. These are orochi's own.
+// The constants of <langinfo.h>. POSIX names them and leaves their values to
+// the C library: these are the ones that the _locale module of CPython has on
+// linux.
 const (
-	_CODESET = iota + 1
-	_RADIXCHAR
-	_THOUSEP
-	_CRNCYSTR
-	_YESEXPR
-	_NOEXPR
-	_D_T_FMT
-	_D_FMT
-	_T_FMT
-	_T_FMT_AMPM
-	__DATE_FMT
-	_AM_STR
-	_PM_STR
-	_ERA
-	_ERA_D_FMT
-	_ERA_D_T_FMT
-	_ERA_T_FMT
-	_ALT_DIGITS
-	_DAY_1
-	_ABDAY_1 = _DAY_1 + DAYSPERWEEK
-	_MON_1   = _ABDAY_1 + DAYSPERWEEK
-	_ABMON_1 = _MON_1 + MONSPERYEAR
+	_CODESET     = 14
+	_RADIXCHAR   = 0x10000
+	_THOUSEP     = 0x10001
+	_ABDAY_1     = 0x20000
+	_DAY_1       = 0x20007
+	_ABMON_1     = 0x2000e
+	_MON_1       = 0x2001a
+	_AM_STR      = 0x20026
+	_PM_STR      = 0x20027
+	_D_T_FMT     = 0x20028
+	_D_FMT       = 0x20029
+	_T_FMT       = 0x2002a
+	_T_FMT_AMPM  = 0x2002b
+	_ERA         = 0x2002c
+	_ERA_D_FMT   = 0x2002e
+	_ALT_DIGITS  = 0x2002f
+	_ERA_D_T_FMT = 0x20030
+	_ERA_T_FMT   = 0x20031
+	__DATE_FMT   = 0x2006c
+	_CRNCYSTR    = 0x4000f
+	_YESEXPR     = 0x50000
+	_NOEXPR      = 0x50001
 )
 
 // langinfo_platform are the constants of langinfo_constants that not every
@@ -212,6 +239,8 @@ func (loc *libc_locale) nl_langinfo(item int) string {
 		return time.am
 	case _PM_STR:
 		return time.pm
+	case _CRNCYSTR:
+		return "-" // no symbol, in front of the value
 	case _RADIXCHAR:
 		return loc.numeric.decimal_point
 	case _THOUSEP:
@@ -221,7 +250,7 @@ func (loc *libc_locale) nl_langinfo(item int) string {
 	case _NOEXPR:
 		return loc.messages.noexpr
 	}
-	// The POSIX locale has no currency symbol, eras or alternative digits.
+	// The POSIX locale has no eras and no alternative digits.
 	return ""
 }
 
