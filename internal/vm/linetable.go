@@ -21,6 +21,7 @@ package vm
 
 import (
 	"hash/crc32"
+	"math"
 	"slices"
 	"strings"
 
@@ -341,9 +342,12 @@ func remove_column_info_table(locations string) string {
 // take the instructions and the tables in marshal's encoding.
 func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, varnames Value, from *PyCodeObject) Value {
 	var u *codeUnits
-	if from != nil && con.code.IsNULL() && con.linetable.IsNULL() && con.exceptiontable.IsNULL() && !from.hasGivenUnits() {
-		con.code = marshal_code_bytes(from)
+	copied := from != nil && con.code.IsNULL() && con.linetable.IsNULL() && con.exceptiontable.IsNULL() && !from.hasGivenUnits()
+	if copied {
 		con.linetable = marshal_linetable_at(from, con.firstlineno)
+	}
+	if !con.linetable.IsNULL() && copied {
+		con.code = marshal_code_bytes(from)
 		con.exceptiontable = marshal_exceptiontable(from)
 	} else {
 		if !con.code.IsNULL() && PyBytes_GET_SIZE(con.code)%2 != 0 {
@@ -363,14 +367,18 @@ func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, v
 			u.linetable = strings.Clone(PyBytes_AS_STRING(con.linetable))
 		}
 		u.given = true
-		own := from != nil && source.from == from && u.linetable == code_linetable(from)
+		// A table that code() or replace() was given is read again, as the
+		// positions do not have the lines of it that wrapped around.
+		own := from != nil && source.from == from && !from.coRawLinetable && u.linetable == code_linetable(from)
 		known := !own && source.from == nil && crc32.ChecksumIEEE([]byte(u.linetable)) == source.crcLinetable
 		if _Py_GetConfig(ts).CodeDebugRanges == 0 {
 			u.linetable = remove_column_info_table(u.linetable)
 		}
+		con.linetable = NULL
 		if own {
 			con.linetable = marshal_linetable_at(from, con.firstlineno)
-		} else {
+		}
+		if con.linetable.IsNULL() {
 			positions := linetable_positions_at(u.linetable, con.firstlineno, u.main)
 			if known {
 				for i, p := range source.moved {
@@ -415,16 +423,21 @@ func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, v
 }
 
 // marshal_linetable_at returns the linetable that marshal writes of a copy of
-// co whose first line is firstlineno.
+// co whose first line is firstlineno, or NULL when a line of it is not in the
+// range of a C int (linetable_positions has them as CPython's line table does).
 func marshal_linetable_at(co *PyCodeObject, firstlineno int) Value {
 	if firstlineno == co.coFirstlineno {
 		return marshal_linetable(co)
 	}
-	delta := int32(firstlineno - co.coFirstlineno)
+	delta := firstlineno - co.coFirstlineno
 	positions := slices.Clone(co.positions())
 	for i := range positions {
 		if p := &positions[i]; p.Line >= 0 {
-			if p.Line, p.EndLine = p.Line+delta, p.EndLine+delta; p.Line < 0 {
+			line, endLine := int(p.Line)+delta, int(p.EndLine)+delta
+			if min(line, endLine) < math.MinInt32 || max(line, endLine) > math.MaxInt32 {
+				return NULL
+			}
+			if p.Line, p.EndLine = int32(line), int32(endLine); p.Line < 0 {
 				*p = noPosition
 			}
 		}

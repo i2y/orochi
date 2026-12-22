@@ -47,6 +47,25 @@ for src in ('', '# comment\n', 'pass', '\n\npass\npass\n', 'x = 1', '"doc"', 'de
 `)
 }
 
+// Lines past the end of a C int wrap around, as they do in CPython.
+func TestCodeUnitsFirstLine(t *testing.T) {
+	checkSameAsCPython(t, `
+def f(a):
+    return (a +
+        1)
+def merged(lines):
+    r = []
+    for _, _, l in lines:
+        if not r or r[-1] != l: r.append(l)
+    return r
+for first in 2**31 - 1, 2**31 - 2, 2**31 - 3, 2**31 - 4, 0, 1:
+    c = f.__code__.replace(co_firstlineno=first)
+    print(first, c.co_firstlineno, list(c.co_positions())[-1], merged(c.co_lines()), c == f.__code__)
+    c = c.replace(co_name='g', co_firstlineno=3)
+    print(list(c.co_positions())[-1], merged(c.co_lines()), c.co_code == f.__code__.co_code)
+`)
+}
+
 // A break or return in an except clause, or out of an async for loop, drops the
 // iterator with POP_TOPs, and the empty self of a call that is computed where an
 // iterator was is a PUSH_NULL.
