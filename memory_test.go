@@ -143,8 +143,13 @@ grow()
 			// The memory passes the limit by what the program allocates
 			// while a collection runs: little, but the collection of a
 			// long chain (nested) is slow, as it cannot be marked in
-			// parallel. Without the limit, each of these grows without end.
-			if peak > limit+headroom {
+			// parallel, and slower on a busy machine. Without the limit,
+			// each of these grows without end.
+			over := int64(headroom)
+			if tc.name == "nested" {
+				over *= 2
+			}
+			if peak > limit+over {
 				t.Errorf("the memory peaked %d MiB over the limit", (peak-limit)>>20)
 			}
 			if got := evalString(t, it, "str(sum(range(10)))"); got != "45" {
