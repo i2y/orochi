@@ -66,3 +66,34 @@ for o in 5, (), object(), None, 1.5, len:
         t(operator.setitem, o, k, 1)
 `)
 }
+
+// TestOddArgsCode checks the attributes of code objects that cannot be
+// written, and the methods that the clinic parses the arguments of.
+func TestOddArgsCode(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+def f(a, b=1, *c, d, **e):
+    x = 1
+    def g(): return x
+    return g
+c = f.__code__
+g = [k for k in c.co_consts if hasattr(k, 'co_code')][0]
+for n in 'co_varnames', 'co_cellvars', 'co_freevars', 'co_code', '_co_code_adaptive', 'co_argcount', 'co_name', 'co_linetable':
+    t(delattr, c, n)
+    t(setattr, c, n, 1)
+    print(n, type(type(c).__dict__[n]).__name__, type(c).__dict__[n].__doc__)
+print(c.co_varnames, c.co_cellvars, c.co_freevars, g.co_varnames, g.co_cellvars, g.co_freevars)
+v = c._varname_from_oparg
+t(v)
+t(v, 0)
+t(v, oparg=1)
+t(v, 0, oparg=1)
+t(v, 0, 1)
+t(v, x=1)
+t(v, 'a')
+t(v, 1000)
+t(v, -1)
+t(v, 2**40)
+t(c.__sizeof__, 1)
+print(c.__sizeof__() == object.__sizeof__(c), '__sizeof__' in type(c).__dict__)
+`)
+}
