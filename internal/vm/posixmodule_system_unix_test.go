@@ -26,7 +26,7 @@ func TestPosixSystemStatus(t *testing.T) {
 		{"kill -INT $PPID; sleep 0.1; kill -QUIT $PPID; exit 4", 0x400},
 		{strings.Repeat("x", 3000000), 0x7f00}, // execve: E2BIG
 	} {
-		if got := posix_system(ts, c.command); got != c.want {
+		if got := posix_system(ts, c.command, posix_environ(ts)); got != c.want {
 			t.Errorf("%.40q: status %#x errno %d, want %#x", c.command, got, ts.errno, c.want)
 		}
 	}
@@ -54,7 +54,7 @@ func TestPosixSystemThreads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			command := fmt.Sprintf(": > %s/%d; sleep 0.%d; kill -INT $PPID; exit %d", dir, i, 1+i%4, i)
-			if got := posix_system(ts, command); got != i<<8 {
+			if got := posix_system(ts, command, posix_environ(ts)); got != i<<8 {
 				t.Errorf("call %d: status %#x errno %d", i, got, ts.errno)
 			}
 		}()
@@ -99,7 +99,7 @@ func TestPosixSystemChildSignals(t *testing.T) {
 	want := status("/proc/self/status")
 	path := filepath.Join(t.TempDir(), "status")
 	ts := newTestThreadState(t)
-	if got := posix_system(ts, "exec cat /proc/self/status > '"+path+"'"); got != 0 {
+	if got := posix_system(ts, "exec cat /proc/self/status > '"+path+"'", posix_environ(ts)); got != 0 {
 		t.Fatalf("status %#x", got)
 	}
 	data, _ := os.ReadFile(path)
@@ -107,5 +107,54 @@ func TestPosixSystemChildSignals(t *testing.T) {
 		if !strings.Contains(string(data), line) {
 			t.Errorf("the shell does not have %q:\n%s", line, data)
 		}
+	}
+}
+
+// TestPosixSystemEnvironment checks that the shell has the environment of the
+// time of the call while another thread changes it: the variables that keep
+// their values are all there.
+func TestPosixSystemEnvironment(t *testing.T) {
+	const n = 3000
+	value := strings.Repeat("v", 150)
+	var out strings.Builder
+	var config PyConfig
+	PyConfig_InitIsolatedConfig(&config)
+	config.Stdin, config.Stdout, config.Stderr = strings.NewReader(""), &out, &out
+	config.WriteBytecode = 0
+	config.Environ = []string{"PATH=/usr/bin:/bin"}
+	for i := range n {
+		config.Environ = append(config.Environ, fmt.Sprintf("V%d=%s", i, value))
+	}
+	ts, status := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(status) {
+		t.Fatalf("start-up: %s: %s", status.Func, status.ErrMsg)
+	}
+	// Each step takes the first variable away and puts it at the end.
+	src := fmt.Sprintf(`import _thread, posix
+stop = False
+ended = _thread.allocate_lock()
+ended.acquire()
+def change():
+    i = 0
+    while not stop:
+        name = b'V%%d' %% (i %% %d)
+        posix.unsetenv(name)
+        posix.putenv(name, b'%s')
+        i += 1
+    ended.release()
+_thread.start_new_thread(change, ())
+for _ in range(40):
+    # One of them may be away.
+    r = posix.system('[ $(env | grep -c "^V[0-9]*=v*$") -ge %d ]')
+    if r:
+        print('variables are missing', r)
+        break
+stop = True
+ended.acquire()
+`, n, value, n-1)
+	failed := PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0
+	Py_FinalizeEx(ts) // flushes the output
+	if failed || out.Len() != 0 {
+		t.Error(out.String())
 	}
 }

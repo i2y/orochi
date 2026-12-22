@@ -60,8 +60,9 @@
 //     SIGCHLD is not blocked for the calling thread, as Go's runtime takes
 //     the signals on any thread: its Python handler runs once for the shell
 //     at the end of the call, as with the C library of linux; on darwin,
-//     CPython's main thread does not see the SIGCHLD of the shell. The
-//     shell starts as a program of os.execv does (above), without pending
+//     CPython's main thread does not see the SIGCHLD of the shell. The shell
+//     has the environment of the time of the call: another thread can change
+//     it as soon as the GIL is free. The shell starts as a program of os.execv does (above), without pending
 //     signals. The cancellation of the Run, which C does not have, kills
 //     the shell (not what it started), as subprocess.run does when an
 //     exception ends its wait.
@@ -73,6 +74,7 @@ package vm
 
 import (
 	"runtime"
+	"slices"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -455,8 +457,9 @@ func os_system_impl(ts *ThreadState, module Value, command Value) int {
 		return -1
 	}
 
+	environ := slices.Clone(posix_environ(ts))
 	_save := PyEval_SaveThread(ts)
-	result = posix_system(ts, bytes)
+	result = posix_system(ts, bytes, environ)
 	PyEval_RestoreThread(_save)
 	return result
 }
@@ -473,11 +476,11 @@ type posix_system_params struct {
 	restoreNofile bool
 }
 
-// posix_system is system(3): it runs command with /bin/sh and returns its
-// wait status, that of exit(127) when the shell cannot be run, or -1 with
-// ts.errno set when there is no child or its status is not to be had. The
-// caller does not hold the GIL.
-func posix_system(ts *ThreadState, command string) int {
+// posix_system is system(3) in the environment environ: it runs command with
+// /bin/sh and returns its wait status, that of exit(127) when the shell
+// cannot be run, or -1 with ts.errno set when there is no child or its status
+// is not to be had. The caller does not hold the GIL.
+func posix_system(ts *ThreadState, command string, environ []string) int {
 	// Only the cancellation interrupts the wait: C's goes on after a signal.
 	var e eintr
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
@@ -491,7 +494,7 @@ func posix_system(ts *ThreadState, command string) int {
 		p.argv = append(p.argv, posixsubprocess_nul(arg))
 	}
 	p.argv = append(p.argv, nil)
-	for _, entry := range posix_environ(ts) {
+	for _, entry := range environ {
 		p.envp = append(p.envp, posixsubprocess_nul(entry))
 	}
 	p.envp = append(p.envp, nil)
