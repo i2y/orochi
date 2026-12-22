@@ -383,6 +383,26 @@ func PyThreadState_ExitEnded(ts *ThreadState) {
 	}
 }
 
+// PyThreadState_HostUse is called when a function of the host uses ts without
+// the GIL. If it recovered the panic of the end of the run, or that of a fault
+// that came while the thread had released the GIL, the run and the thread end
+// there, as in PyThreadState_HostReturn. It returns if the function has
+// released the GIL itself, or uses ts on another goroutine, whose
+// debug.SetPanicOnFault is not set: both are mistakes of the host.
+func PyThreadState_HostUse(ts *ThreadState) {
+	if !run_has_ended(ts) {
+		if ts.interp.runtime.end.ch == nil || ts.thread.released {
+			return
+		}
+		set := debug.SetPanicOnFault(true)
+		debug.SetPanicOnFault(set)
+		if !set {
+			return
+		}
+	}
+	PyThreadState_HostReturn(ts)
+}
+
 // PyThreadState_HostPanicked reports, after a panic of the host's Go code,
 // whether ts has the GIL, so that it can end as after any Run. The panic can
 // have come through a call that had released the GIL, as one of SQLite that

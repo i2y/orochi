@@ -198,7 +198,9 @@ func (t *Thread) raiseHostError(err error, what string) {
 		vm.PyErr_SetRaisedException(t.ts, pyerr.Object.value)
 		return
 	}
-	t.setException(i.runtimeError, err.Error())
+	msg := err.Error() // the host's too
+	vm.PyThreadState_HostReturn(t.ts)
+	t.setException(i.runtimeError, msg)
 }
 
 // Args holds the arguments of a host function in the vectorcall layout:
