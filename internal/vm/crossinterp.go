@@ -765,6 +765,11 @@ func verify_script(ts *ThreadState, co *PyCodeObject, checked, pure bool) int {
 	}
 	if checked {
 		// C asserts that it is stateless.
+	} else if pure && !PyAnyDict_Check(builtins) {
+		// orochi: C reads any object as a dict here, which reads foreign
+		// memory; the error is that of _PyFunction_VerifyStateless.
+		PyErr_Format(ts, PyExc_TypeError, "unsupported builtins %R", builtins)
+		return -1
 	} else if _PyCode_VerifyStateless(ts, co, NULL, NULL, builtins) < 0 {
 		return -1
 	}

@@ -757,8 +757,7 @@ func func_vectorcall(ts *ThreadState, fn Value, args []Value, kwnames *TupleObje
 
 // _PyFunction_VerifyStateless raises unless the function func is
 // stateless: no defaults, closure or globals (but builtins), as its code
-// verifies (_PyCode_VerifyStateless). orochi: the globals and builtins of
-// a function are always dicts, so their checks always pass.
+// verifies (_PyCode_VerifyStateless).
 func _PyFunction_VerifyStateless(ts *ThreadState, fn Value) int {
 	op := asFunction(fn)
 	// Check the globals.
