@@ -1294,6 +1294,15 @@ eval:
 					continue
 				}
 				regs[in.A] = next
+				// The store of the loop's variable, which follows in most
+				// loops, is done here too: with a turn of its own, it read
+				// the register while the store above was still on its way to
+				// memory, and the next instructions, which use the register
+				// for values of other types, waited for both.
+				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
+					regs[store.A] = next
+					pc++
+				}
 				pc++
 				continue
 			}
