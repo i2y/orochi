@@ -1619,25 +1619,23 @@ func _buffered_readline(ts *ThreadState, self *buffered, limit int) Value {
 	if !ENTER_BUFFERED(ts, self) {
 		goto end_unlocked
 	}
-	if start != int(self.pos) || int(READAHEAD(self)) != n {
-		// orochi: another thread used the buffer while this one waited for
-		// the lock. C goes on with the old position and length, and returns
-		// bytes that the other thread has read. Here the search starts
-		// again, with the lock held.
-		n = int(READAHEAD(self))
-		if limit >= 0 && n > limit {
-			n = limit
-		}
-		start = int(self.pos)
-		s = bytes.IndexByte(self.readAhead(n), '\n')
-		if s >= 0 {
-			n = s + 1
-		}
-		if s >= 0 || n == limit {
-			res = PyBytes_FromStringAndSize(string(self.readAhead(n)))
-			self.pos += Py_off_t(n)
-			goto end
-		}
+	// orochi: another thread may have used the buffer while this one waited
+	// for the lock. C goes on with the old position and length, and returns
+	// bytes that the other thread has read, or a line with a newline inside.
+	// Here the search starts again, with the lock held.
+	n = int(READAHEAD(self))
+	if limit >= 0 && n > limit {
+		n = limit
+	}
+	start = int(self.pos)
+	s = bytes.IndexByte(self.readAhead(n), '\n')
+	if s >= 0 {
+		n = s + 1
+	}
+	if s >= 0 || n == limit {
+		res = PyBytes_FromStringAndSize(string(self.readAhead(n)))
+		self.pos += Py_off_t(n)
+		goto end
 	}
 
 	/* Now we try to get some more from the raw stream */

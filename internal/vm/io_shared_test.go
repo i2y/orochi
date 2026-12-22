@@ -191,3 +191,32 @@ for where in 'closed', 'read', 'write', 'tell', 'seek', 'flush', 'decode', 'gets
 print('done')
 `)
 }
+
+// Threads that share a BufferedReader get each line once, also when one waits for the lock while another reads. (In CPython 3.15.3 a thread that waited
+// goes on with the position from before the wait, and lines come twice or in parts, so the program checks itself.)
+func TestBufferedReadlineShared(t *testing.T) {
+	stdout, stderr, status := runOrochi(`import io, os, sys, tempfile, threading, collections
+sys.setswitchinterval(1e-6)
+class Raw(io.RawIOBase):
+    def __init__(self, data): self.data, self.pos = data, 0
+    def readable(self): return True
+    def readinto(self, b):
+        n = min(len(b), len(self.data) - self.pos); b[:n] = self.data[self.pos:self.pos + n]; self.pos += n
+        return n
+lines = [b'%d-%s\n' % (i, b'x' * (i % 23)) for i in range(6000)]
+bad = 0
+for i in range(10):
+    f = io.BufferedReader(Raw(b''.join(lines)), 16 + i)
+    got = [[] for _ in range(4)]
+    def work(mine):
+        while line := f.readline(): mine.append(line)
+    t = [threading.Thread(target=work, args=(g,)) for g in got]
+    for x in t: x.start()
+    for x in t: x.join()
+    bad += collections.Counter(l for g in got for l in g) != collections.Counter(lines)
+print('wrong', bad)
+`)
+	if stdout != "wrong 0\n" || status != 0 {
+		t.Errorf("status %d\n%s\n%.3000s", status, stdout, stderr)
+	}
+}
