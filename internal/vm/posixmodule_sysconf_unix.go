@@ -5,6 +5,12 @@
 
 package vm
 
+import (
+	"slices"
+
+	"golang.org/x/sys/unix"
+)
+
 // constdef is an entry of posixmodule.c's configuration-name tables.
 type constdef struct {
 	name  string
@@ -40,12 +46,25 @@ func conv_confname(ts *ThreadState, module Value, arg Value, tablename string) (
 	return value, true
 }
 
+// sandbox_denies_confname reports whether name is in none of the entries of
+// table, one of the module's tables. In a sandbox the system is not asked for
+// such a name, and the error is the one that it gives (EINVAL). The dict of
+// the module that has the names is the code's to change.
+func sandbox_denies_confname(ts *ThreadState, table []constdef, name int) bool {
+	return ts.interp.sandbox != nil && !slices.ContainsFunc(table, func(c constdef) bool { return c.value == name })
+}
+
 const os_sysconf__doc__ = "sysconf($module, name, /)\n--\n\nReturn an integer-valued system configuration variable."
 
 var OS_SYSCONF_METHODDEF = PyMethodDef{MlName: "sysconf", MlMeth: methO(os_sysconf), MlFlags: METH_O, MlDoc: os_sysconf__doc__}
 
 // os_sysconf_impl is os.sysconf.
 func os_sysconf_impl(ts *ThreadState, module Value, name int) int64 {
+	if sandbox_denies_confname(ts, posix_constants_sysconf, name) {
+		ts.errno = int(unix.EINVAL)
+		posix_error(ts)
+		return -1
+	}
 	value, errno := posix_sysconf(name)
 	if value == -1 && errno != 0 {
 		ts.errno = errno

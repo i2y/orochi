@@ -19,6 +19,15 @@ const sbOpenNoFollowFlags = unix.O_NOFOLLOW | unix.O_SYMLINK
 // sbOpenPathFlag is linux's O_PATH; darwin has none.
 const sbOpenPathFlag = 0
 
+// sandbox_open_flags are the flags of os.open that a sandbox allows, those of
+// open(2): Sandbox.openWith decides about each.
+const sandbox_open_flags = unix.O_ACCMODE | unix.O_APPEND | unix.O_CLOEXEC | unix.O_CREAT | unix.O_DIRECTORY |
+	unix.O_DSYNC | unix.O_EVTONLY | unix.O_EXCL | unix.O_EXEC | unix.O_EXLOCK | unix.O_NOCTTY | unix.O_NOFOLLOW |
+	unix.O_NOFOLLOW_ANY | unix.O_NONBLOCK | unix.O_SEARCH | unix.O_SHLOCK | unix.O_SYMLINK | unix.O_SYNC | unix.O_TRUNC
+
+// sandbox_pipe_flags are the flags of os.pipe2, which darwin does not have.
+const sandbox_pipe_flags = 0
+
 // sbMkdirNoTerminalSlash: darwin's mkdir follows a link named with a
 // slash at its end (Go's rootMkdir).
 const sbMkdirNoTerminalSlash = false
