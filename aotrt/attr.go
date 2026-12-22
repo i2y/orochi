@@ -86,6 +86,9 @@ const (
 	// when the object is its first argument (View.Super, with the results of
 	// Which). All of a site are for one method.
 	MemberSuper = vm.AOTMemberSuper
+	// MemberSuperOf: which of Funcs super(class, object).Name(...) calls, for the
+	// class that the global Class is.
+	MemberSuperOf = vm.AOTMemberSuperOf
 	// MemberIsInstance: whether isinstance(obj, class) holds for the class
 	// that the global Class is (View.Which: 1, 0, or 1<<16 - 1 for unknown).
 	MemberIsInstance = vm.AOTMemberIsInstance

@@ -182,6 +182,9 @@ func emitClassCell(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error { 
 func emitSuperLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	A, m, first := int(in.A), info.Data.(*boundMethod), pc-3
 	fns, self := fg.g.callFuncs(m), "&"+fg.gf.funcVar()
+	if in.Flags == 3 {
+		return fg.superOf(pc, in, info, m, fns)
+	}
 	if fg.framed() {
 		if fg.held(pc, int(in.B)) == "" {
 			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinSuper)", fg.regVar(int(in.B), KindBuiltin)), first)
@@ -195,6 +198,35 @@ func emitSuperLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	v, k := fg.member(pc, int(in.B)+2, fmt.Sprintf("{Kind: aotrt.MemberSuper, Name: %q, In: %s, Funcs: %s}", m.name, self, funcList(fns)))
 	fg.stopUnless(fg.methodIndex(A, fns), fmt.Sprintf("%s.Super(%d)", v.view(), k), len(fns), first)
 	fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, int(in.B)+2))
+	if fg.framed() {
+		fg.assign(A, KindBound, fg.methodValue(A, fns))
+	}
+	return nil
+}
+
+// superOf is emitSuperLoad for super(C, self).name, whose stops are before the
+// instruction itself.
+func (fg *funcGen) superOf(pc int, in bytecode.Instr, info opInfo, m *boundMethod, fns []*genFunc) error {
+	A, B := int(in.A), int(in.B)
+	class, err := fg.className(pc, B+1)
+	if err != nil {
+		return err
+	}
+	if fg.framed() {
+		if fg.held(pc, B) == "" {
+			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.BuiltinSuper)", fg.regVar(B, KindBuiltin)), pc)
+		}
+		if fg.held(pc, B+1) == "" {
+			fg.checkNames(pc, StopMethod)
+			fg.stopIf(StopMethod, fmt.Sprintf("!aotrt.Is(%s, %s)", fg.regVar(B+1, KindClass), class.value()), pc)
+		}
+		// What an earlier view found can be older than the check.
+		fg.dropViews()
+	}
+	fg.gf.asks = true
+	v, k := fg.member(pc, B+2, fmt.Sprintf("{Kind: aotrt.MemberSuperOf, Name: %q, Class: &%s, Funcs: %s}", m.name, class.name(), funcList(fns)))
+	fg.stopUnless(fg.methodIndex(A, fns), fmt.Sprintf("%s.Which(%d)", v.view(), k), len(fns), pc)
+	fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, B+2))
 	if fg.framed() {
 		fg.assign(A, KindBound, fg.methodValue(A, fns))
 	}

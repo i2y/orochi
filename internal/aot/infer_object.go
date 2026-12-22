@@ -271,7 +271,8 @@ func (st *state) classMethod(in bytecode.Instr, c *class) (opInfo, bool) {
 // LoadSuperAttr is at pc, in a method of a class of the program. The three
 // instructions before it load super, the class and the object, and have no
 // effect: where the interpreter has to make the call, it goes on at the first of
-// them, which has the stop of the LoadSuperAttr (StopMethod). The state is that before one of them or before the LoadSuperAttr.
+// them, which has the stop of the LoadSuperAttr (StopMethod). The state is that
+// before one of them or before the LoadSuperAttr.
 func (st *state) superCall(pc int) (m *boundMethod, ok bool) {
 	a := st.a
 	d, code := a.cand.def, a.co.Instrs
@@ -313,7 +314,33 @@ func inferClassCell(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	return opInfo{Writes: []regType{{in.A, Type{Kind: KindSelf}}}}, true
 }
 
+// superOf returns the method that the call super(C, self).name(...) calls whose
+// LoadSuperAttr is in, for a class C of the program.
+func (st *state) superOf(in bytecode.Instr) (m *boundMethod, ok bool) {
+	callee, class, self := st.typ(in.B), st.typ(in.B+1), st.typ(in.B+2)
+	if callee.Kind != KindBuiltin || callee.Name != "super" || class.Kind != KindClass || !self.Kind.IsAny() || st.isLocal(in.A) || st.isLocal(in.A+1) {
+		return nil, st.refused(ReasonAttribute, "super(%s, %s)", class, self)
+	}
+	c, name := st.a.mod.classes.classes[class.Name], st.name(in.C)
+	m, why := c.table.boundMethod(c, name, true)
+	if m == nil || m.static {
+		return nil, st.refused(ReasonAttribute, "a call of super(%s, self).%s, %s", c.key, name, cmp.Or(why, "which is a static method"))
+	}
+	return m, true
+}
+
 func inferSuperLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if in.Flags == 3 {
+		m, ok := st.superOf(in)
+		if !ok {
+			return opInfo{}, false
+		}
+		return opInfo{
+			Writes: []regType{{in.A, Type{Kind: KindBound, Name: boundName(m.class, m.name, true)}}, {in.A + 1, st.typ(in.B + 2)}},
+			Stops:  []StopKind{StopMethod},
+			Data:   m,
+		}, true
+	}
 	m, ok := st.superCall(pc)
 	if !ok {
 		return opInfo{}, false

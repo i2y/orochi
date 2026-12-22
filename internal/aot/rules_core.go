@@ -140,7 +140,7 @@ func inferLoadGlobal(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return st.refuseFor(err)
 	}
 	stops := []StopKind{StopGlobal}
-	if code := st.a.co.Instrs; t.Kind == KindBuiltin && t.Name == "super" && pc+3 < len(code) && code[pc+3].Op == bytecode.OpLoadSuperAttr {
+	if code := st.a.co.Instrs; t.Kind == KindBuiltin && t.Name == "super" && pc+3 < len(code) && code[pc+3].Op == bytecode.OpLoadSuperAttr && code[pc+3].Flags&2 == 0 {
 		stops = append(stops, StopMethod) // see superCall
 	}
 	return opInfo{Writes: []regType{{in.A, t}}, Stops: stops, Global: g}, true

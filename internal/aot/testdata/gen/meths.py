@@ -382,3 +382,39 @@ def unknown_set(o, v):
     o.scale = v
     o.side = v
     return o.scale, o.side
+
+
+# super() with arguments.
+class Step:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def cost(self, k: float) -> float:
+        return k + 1.5
+
+
+class Plan(Step):
+    def __init__(self, name: str, n: int) -> None:
+        super(Plan, self).__init__(name)
+        self.n = n
+
+    def cost(self, k: float) -> float:
+        return super(Plan, self).cost(k) + self.n
+
+
+class Detail(Plan):
+    def __init__(self, n: int) -> None:
+        super(Detail, self).__init__("detail", n + 1)
+
+    # It leaves out Plan.
+    def cost(self, k: float) -> float:
+        return super(Plan, self).cost(k) * 2.0
+
+
+def step_cost(s: Step, k: float) -> float:
+    return s.cost(k)
+
+
+def detail(n: int, k: float) -> float:
+    d = Detail(n)
+    return step_cost(d, k) + Plan("p", n).cost(k) + d.n

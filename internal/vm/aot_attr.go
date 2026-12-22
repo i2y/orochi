@@ -66,6 +66,9 @@ const (
 	// method In, where obj is its first argument (AOTView.Super). All of a
 	// site are for one method.
 	AOTMemberSuper
+	// AOTMemberSuperOf asks which of Funcs super(class, obj).Name is for the
+	// class that the global Class is.
+	AOTMemberSuperOf
 	// AOTMemberIsInstance asks whether isinstance(obj, class) holds for the
 	// class that the global Class is: 1 or 0.
 	AOTMemberIsInstance
@@ -108,8 +111,9 @@ func AOTRegisterSite(s *AOTSite) {
 			}
 			in = m.In
 		}
-		funcs := m.Kind >= AOTMemberMethod && m.Kind <= AOTMemberSuper
-		if (m.Kind == AOTMemberSuper) != (m.In != nil) || m.Kind < AOTMemberLoad || m.Kind > AOTMemberIsInstance || (m.Kind == AOTMemberIsInstance) != (m.Class != nil) ||
+		funcs := m.Kind >= AOTMemberMethod && m.Kind <= AOTMemberSuperOf
+		class := m.Kind == AOTMemberIsInstance || m.Kind == AOTMemberSuperOf
+		if (m.Kind == AOTMemberSuper) != (m.In != nil) || m.Kind < AOTMemberLoad || m.Kind > AOTMemberIsInstance || class != (m.Class != nil) ||
 			(m.Kind == AOTMemberIsInstance) == (m.Name != "") || funcs != (len(m.Funcs) > 0) || len(m.Funcs) >= aotNoIndex {
 			panic("orochi: AOTRegisterSite of an incomplete AOTMember " + m.Name)
 		}
@@ -481,6 +485,10 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 					v.index[i] = aotEnvOf(ts).which(m.Funcs, _super_lookup_descr(ts, asType(cls), tp, name.value()))
 				}
 			}
+		case AOTMemberSuperOf:
+			if cls := aotEnvOf(ts).classOf(m.Class); cls != nil && PyType_IsSubtype(tp, cls) && !PyType_IsSubtype(tp, &PyType_Type) {
+				v.index[i] = aotEnvOf(ts).which(m.Funcs, _super_lookup_descr(ts, cls, tp, name.value()))
+			}
 		case AOTMemberIsInstance:
 			v.index[i] = aotEnvOf(ts).isInstance(ts, tp, m.Class)
 		}
@@ -527,6 +535,18 @@ func (env *aotEnv) which(funcs []*AOTFunc, f Value) uint16 {
 		return aotNoIndex
 	}
 	return uint16(i)
+}
+
+// classOf returns the class that the last check of a closure found for the
+// global g, or nil.
+func (env *aotEnv) classOf(g *AOTGlobal) *TypeObject {
+	if uint(g.slot) >= uint(len(env.globals)) || env.globals[g.slot].epoch != env.epoch {
+		return nil
+	}
+	if cls := env.globals[g.slot].value; !cls.IsNULL() && PyType_Check(cls) {
+		return asType(cls)
+	}
+	return nil
 }
 
 // superCell returns the cell __class__, whose class super() starts from, of

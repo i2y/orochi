@@ -113,6 +113,11 @@ class Lazy(Strict):
 class Slow(Stricter):
     def __init__(self, n): super().__init__(n); self.need = lambda k: {}[k]
 
+class Middling(Step):
+    def cost(self, k): log.append('middling'); return super().cost(k) * 3.0
+class Further(Detail, Middling):
+    pass
+
 def shapes():
     yield Shape('s')
     yield Shape('s', 2.5)
@@ -180,6 +185,11 @@ def all_calls(rounds=1):
             for o in nodes():
                 show(f.__qualname__, lambda: f(o), o)
     for _ in range(rounds):
+        for o in (Step('s'), Plan('p', 1), Detail(2), Further(3), Shape('s'), None, 5, Detail):
+            for x in (0.5, 2, None):
+                show('step_cost', lambda: step_cost(o, x), o)
+                show('Plan.cost', lambda: Plan.cost(o, x), o)
+                show('Detail.cost', lambda: Detail.cost(o, x), o)
         for o in counters():
             for times in (0, 3, True, -1):
                 show('run', lambda: run(o, times), o)
@@ -193,6 +203,8 @@ def all_calls(rounds=1):
             show('make_tree', lambda: make_tree(x))
             show('sum_areas', lambda: sum_areas(x))
             show('tried_new', lambda: tried_new(x))
+            show('detail', lambda: detail(x, 0.5))
+            show('Detail', lambda: (Detail(x).name, Plan(x, x).cost(0.25)))
         for n, k in [(5, 3), (5, 5), (5, 6), (0, 1), (5.5, 1), (5, 'a')]:
             for s in (Strict(n), Stricter(n + 1), Lazy(n), Slow(n + 1)):
                 show('tried_need', lambda: tried_need(s, k), s)
@@ -260,6 +272,7 @@ def few():
         show('value', lambda: (value(n), value_twice(n)))
         show('path', lambda: path(n))
     show('run', lambda: run(Counter(2), 3))
+    show('detail', lambda: detail(2, 0.5))
     show('make', lambda: (make_square(2.0), make_circle(1.0), make_rect(1.0, 2.0), make_counter(3), make_options(5), make_filled(4),
                           make_empty(), make_tree(3), sum_areas(3), with_keywords(2.0)))
     for f in (make_square, make_circle, make_empty, make_filled, make_tree, make_counter):
@@ -319,6 +332,7 @@ func TestMethodChanges(t *testing.T) {
     (builtins, 'super', OtherSuper), (builtins, 'super', Swap), (Square, 'super', OtherSuper), (Shadow, 'super', OtherSuper),
     (meths, 'isinstance', lambda x, c: log.append(c is meths.Square) or True), (builtins, 'isinstance', lambda x, c: False),
     (meths, 'range', lambda n: [1, 2]),
+    (meths, 'Plan', Detail), (meths, 'Plan', Step), (meths, 'Plan', None), (Step, 'cost', frames), (Plan, 'cost', Swap), (Step, '__init__', init),
 `}
 	for _, changes := range parts {
 		kernelCompare(t, methodsPrelude+changesProgram+`

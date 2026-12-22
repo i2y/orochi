@@ -87,7 +87,7 @@ var objectForms = []formTest{
 	{"super-of-a-builtin", "class A(dict):\n    def f(self): return super().keys()\n", "A.f",
 		[]string{"LoadSuperAttr(builtin super, object, A) -> object, self slot generic"}, "object"},
 	{"super-with-arguments", "class A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return super(B, self).f()\n", "B.f",
-		[]string{"LoadSuperAttr(builtin super, class B, B) -> object, self slot generic"}, "object"},
+		[]string{"LoadSuperAttr(builtin super, class B, B) -> method B.super.f, B", "Call(method B.super.f, B) -> int"}, "int"},
 	{"super-rebound", "super = 1\nclass A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return super().f()\n", "B.f",
 		[]string{"LoadSuperAttr(int, object, B) -> object, self slot generic"}, "object"},
 	{"class-cell", "class A:\n    def f(self): return __class__\n", "A.f",

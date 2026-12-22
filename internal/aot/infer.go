@@ -335,7 +335,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 		flags &^= bytecode.InstrFlagJumpAfter
 	}
 	if ins.Op == bytecode.OpLoadSuperAttr {
-		flags &^= 1 // the load of a method
+		flags &^= 1 | 2 // the load of a method, and super with arguments
 	}
 	if flags != 0 {
 		return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
