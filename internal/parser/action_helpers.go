@@ -302,6 +302,7 @@ func decodeFStringPart(p *Parser, isRaw int, expr ast.ExprTy, b *Token) ast.Expr
 	v, exc := _PyPegen_decode_string(p, isRaw, string(s), b)
 	if exc != nil {
 		p.Tok.Err = exc
+		_Pypegen_raise_decode_error(p)
 		p.ErrorIndicator = 1
 		return nil
 	}
