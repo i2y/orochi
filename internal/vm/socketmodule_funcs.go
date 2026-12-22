@@ -108,7 +108,7 @@ finally:
 // sock_decode_hostname decodes a host name of the netdb library (UTF-8
 // outside Windows).
 func sock_decode_hostname(ts *ThreadState, name string) Value {
-	return PyUnicode_FromString(name)
+	return PyUnicode_DecodeUTF8(ts, name, cstring{})
 }
 
 // gethost_common is the common part of gethostbyname_ex and
@@ -141,7 +141,7 @@ func gethost_common(ts *ThreadState, state *socket_state, h hostent, herr int,
 	addr_list = PyList_New(0).value()
 
 	for _, host_alias := range h.h_aliases {
-		tmp := PyUnicode_FromString(host_alias)
+		tmp := PyUnicode_DecodeUTF8(ts, host_alias, cstring{})
 		if tmp.IsNULL() {
 			return NULL
 		}
@@ -323,7 +323,7 @@ func socket_getservbyport(ts *ThreadState, self Value, args *TupleObject) Value 
 		PyErr_SetString(ts, PyExc_OSError, "port/proto not found")
 		return NULL
 	}
-	return PyUnicode_FromString(sp.s_name)
+	return PyUnicode_DecodeUTF8(ts, sp.s_name, cstring{})
 }
 
 func socket_getprotobyname(ts *ThreadState, self Value, args *TupleObject) Value {
@@ -697,14 +697,14 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 		if addr.IsNULL() {
 			goto err
 		}
-		canon := ""
-		if !res.ai_canonname.isNULL() {
-			canon = res.ai_canonname.s
+		canon := sock_decode_hostname(ts, res.ai_canonname.s) // "" for NULL
+		if canon.IsNULL() {
+			goto err
 		}
 		single := PyTuple_Pack(PyLong_FromLong(int64(res.ai_family)),
 			PyLong_FromLong(int64(res.ai_socktype)),
 			PyLong_FromLong(int64(res.ai_protocol)),
-			PyUnicode_FromString(canon),
+			canon,
 			addr)
 		if single.IsNULL() {
 			goto err
@@ -813,7 +813,11 @@ func socket_getnameinfo(ts *ThreadState, self Value, args *TupleObject) Value {
 		if name.IsNULL() {
 			goto fail
 		}
-		return PyTuple_Pack(name, PyUnicode_FromString(serv))
+		service := PyUnicode_DecodeUTF8(ts, serv, cstring{})
+		if service.IsNULL() {
+			goto fail
+		}
+		return PyTuple_Pack(name, service)
 	}
 
 fail:
