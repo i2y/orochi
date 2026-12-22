@@ -379,6 +379,9 @@ func aotEnter(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
 	if fn.funcCode.coAOTEntry != aotEntryOn {
 		return aotEntryTiming(ts, fn, args)
 	}
+	if env := aotTimed(ts); env != nil {
+		return aotEnterWatched(ts, env, fn, args)
+	}
 	return fn.funcCode.coAOT.Entry(ts, fn, args)
 }
 
@@ -617,7 +620,7 @@ func AOTPop(ts *ThreadState, frame *AOTFrame, pc int) {
 // or NULL with the exception set. The registers that the instruction and
 // the rest of the code read are written. The interpreter pops the frame.
 func AOTContinue(ts *ThreadState, frame *AOTFrame, pc int) Value {
-	direct := aotLeft(ts, _PyFrame_GetCode(frame))
+	direct := aotLeft(ts, _PyFrame_GetCode(frame), 0, aotLeaveCost)
 	res := aotContinue(ts, frame, pc)
 	if direct {
 		aotResumed(ts)

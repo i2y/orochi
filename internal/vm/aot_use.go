@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,10 +43,6 @@ const (
 	// aotUseShare: entries whose costs are less than the time divided by this
 	// are not looked at any further.
 	aotUseShare = 32
-	// aotUseSpeed is how many times faster than the interpreter compiled code
-	// is taken to be: what is known is the time that it took.
-	aotUseSpeed = 3
-
 	// What it costs to enter a loop or a start and to go on in the
 	// interpreter after it, to make the frames of a call that stopped, and to
 	// make a call after compiled code refused it, against the interpreter
@@ -53,6 +50,20 @@ const (
 	aotEnterCost  = 6 * time.Nanosecond
 	aotLeaveCost  = 35 * time.Nanosecond
 	aotRefuseCost = 26 * time.Nanosecond
+	// aotLeaveMore is what each frame but the first costs, and aotLeaveReg each
+	// register that is written to them.
+	aotLeaveMore = 30 * time.Nanosecond
+	aotLeaveReg  = 3 * time.Nanosecond
+	// aotEntryTime is the time of an entry in which compiled code does nothing
+	// of what the interpreter would do: it reads its arguments or registers.
+	aotEntryTime = 4 * time.Nanosecond
+	// aotUseTries is the number of entries in which the calls that are timed
+	// have to stop often enough.
+	aotUseTries = 4096
+	// aotUseMost bounds what an entry that stops can save, in costs of the stop:
+	// a time that is longer can be that of a collection, of another thread or of
+	// the lookups after a sweep.
+	aotUseMost = 8
 
 	// aotUseWait is how long a way stays off at first; each time that it goes
 	// off again it is twice the time.
@@ -68,10 +79,11 @@ type aotUse struct {
 	off          bool
 	since        time.Duration // when the clock was read; 0: never
 	saved        time.Duration // what the timed entries saved; negative when they lost
-	// began is when the running call of an entry that is timed began, or 0,
-	// and spent the time to where it left.
-	began, spent time.Duration
-	wait, due    time.Duration // how long the way stays off, and until when
+	// running says that a call of an entry that is timed runs, and has not left.
+	// When it has, spent is the time that it worked, and lost what its stops cost.
+	running     bool
+	spent, lost time.Duration
+	wait, due   time.Duration // how long the way stays off, and until when
 }
 
 // The ways into the compiled code of a code object that are not a loop, whose
@@ -88,6 +100,135 @@ const (
 	aotEntryTimed // the calls go through aotEntryTiming
 	aotEntryOff
 )
+
+// aotMeter is the stopwatch of compiled code: while something is timed, it runs
+// when compiled code does. The entries from the interpreter start it (begin),
+// and so does the end of a call that compiled code made and the interpreter
+// finished (aotResumed); it stands from where compiled code stops.
+type aotMeter struct {
+	since time.Duration // when it was started; 0: it stands
+	depth int           // the entries that have begun and not ended
+	begun int           // the entries since the last way was timed whose calls are direct
+	// work is what it counted since a call by compiled code ended that had
+	// stopped, when again is set: compiled code went on after it. total is what
+	// it counted since the entry that is timed began, whose calls lost so much by
+	// their stops.
+	again             bool
+	work, total, lost time.Duration
+}
+
+// aotOuter is what the watch showed of the compiled code that called the
+// interpreter, when that enters compiled code again.
+type aotOuter struct {
+	running, again bool
+	work           time.Duration
+}
+
+// aotSaved is what compiled code saves that works for the time spent and then
+// stops at the given cost, or does not when that is 0. The interpreter is taken
+// to need two and a half times as long: ten times for sums of ints, less than
+// two for the items of objects of unknown types.
+func aotSaved(spent, cost time.Duration) time.Duration {
+	saved := spent + spent/2 - cost
+	if cost != 0 {
+		saved = min(saved, aotUseMost*cost)
+	}
+	return saved
+}
+
+// begin starts the watch at an entry.
+func (w *aotMeter) begin() (outer aotOuter) {
+	now := aotClock()
+	if w.depth != 0 && w.since != 0 {
+		w.stop(now)
+		outer = aotOuter{true, w.again, w.work}
+	}
+	w.again, w.work = false, 0
+	w.depth++
+	w.begun++
+	w.since = now + aotEntryTime
+	return outer
+}
+
+// end is the end of an entry, for which begin returned outer.
+func (w *aotMeter) end(outer aotOuter) {
+	now := aotClock()
+	w.stop(now)
+	w.depth--
+	w.again, w.work = outer.again, outer.work
+	if outer.running {
+		w.since = now
+	}
+}
+
+func (w *aotMeter) stop(now time.Duration) {
+	if w.since == 0 {
+		return
+	}
+	worked := max(now-w.since-aotClockCost(), 0)
+	w.work += worked
+	w.total += worked
+	w.since = 0
+}
+
+// time calls enter, an entry that is timed, and returns how long compiled code
+// worked in it, and what the stops of the calls that it made cost.
+func (env *aotEnv) time(enter func()) (spent, lost time.Duration) {
+	w := &env.meter
+	env.timed++
+	outer := w.begin()
+	total, before := w.total, w.lost
+	w.total, w.lost = 0, 0
+	enter()
+	w.end(outer)
+	env.timed--
+	spent, lost = w.total, w.lost
+	w.total, w.lost = total+spent, before+lost
+	return spent, lost
+}
+
+// timeDirect starts to time the calls that u counts, of a function that compiled
+// code calls.
+func (env *aotEnv) timeDirect(u *aotUse) {
+	env.direct = append(env.direct, u)
+	env.timed++
+	env.meter.begun = 0
+}
+
+// timedDirect is the end of what timeDirect started.
+func (env *aotEnv) timedDirect(u *aotUse) {
+	if i := slices.Index(env.direct, u); i >= 0 {
+		env.direct = slices.Delete(env.direct, i, i+1)
+		env.timed--
+	}
+}
+
+// aotTimed returns the aotEnv of ts when something is timed now, or nil.
+func aotTimed(ts *ThreadState) *aotEnv {
+	env := ts.aotEnv
+	if env == nil || env.timed == 0 {
+		return nil
+	}
+	if env.meter.begun > aotUseTries && len(env.direct) != 0 {
+		// The calls that are timed do not stop any more: they are counted again.
+		for _, u := range env.direct {
+			u.timing, u.count, u.since, u.limit = false, 0, 0, min(2*u.limit, aotUseMaxCount)
+		}
+		env.timed -= len(env.direct)
+		env.direct = nil
+	}
+	return env
+}
+
+// aotEnterWatched is aotEnter while something is timed.
+//
+//go:noinline
+func aotEnterWatched(ts *ThreadState, env *aotEnv, fn *PyFunctionObject, args []Value) Value {
+	outer := env.meter.begin()
+	res := fn.funcCode.coAOT.Entry(ts, fn, args)
+	env.meter.end(outer)
+	return res
+}
 
 // aotKeep, which tests set, keeps the compiled code that does not pay.
 var aotKeep atomic.Bool
@@ -150,7 +291,7 @@ func (u *aotUse) look(cost time.Duration) bool {
 
 // time starts to time the entries.
 func (u *aotUse) time() {
-	u.count, u.samples, u.timing, u.saved, u.began = u.limit, 0, true, 0, 0
+	u.count, u.samples, u.timing, u.saved, u.running = u.limit, 0, true, 0, false
 }
 
 // add takes the time that one more entry saved, and reports whether the way has
@@ -160,7 +301,7 @@ func (u *aotUse) add(saved time.Duration) (lost bool) {
 	if u.samples++; u.samples < aotUseSamples {
 		return false
 	}
-	u.timing, u.count, u.since, u.began = false, 0, 0, 0
+	u.timing, u.count, u.since, u.running = false, 0, 0, false
 	if u.saved < 0 {
 		return true
 	}
@@ -175,23 +316,33 @@ func (u *aotUse) add(saved time.Duration) (lost bool) {
 func aotRunCounted(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, l *aotLoopState, way int) int {
 	u := &l.use
 	if !u.timing && !u.look(aotEnterCost) {
-		return l.enter(ts, frame)
+		return aotRunLoop(ts, frame, l)
 	}
-	began := aotClock()
-	at := l.enter(ts, frame)
+	var at int
+	spent, lost := aotEnvOf(ts).time(func() { at = l.enter(ts, frame) })
 	// The code can have run the same loop in other frames, which ended the
 	// timing.
 	if !u.timing {
 		return at
 	}
-	saved := -aotEnterCost
-	if at != AOTLoopRefused {
-		saved += (aotUseSpeed - 1) * (aotClock() - began - aotClockCost())
+	if at == AOTLoopRefused {
+		spent = 0
 	}
-	if u.add(saved) {
+	if u.add(aotSaved(spent, aotEnterCost+lost)) {
 		aotSwitchOff(ts, code, u, way)
 	}
 	return at
+}
+
+// aotRunLoop runs the compiled code of l.
+func aotRunLoop(ts *ThreadState, frame *_PyInterpreterFrame, l *aotLoopState) int {
+	if env := aotTimed(ts); env != nil {
+		outer := env.meter.begin()
+		at := l.enter(ts, frame)
+		env.meter.end(outer)
+		return at
+	}
+	return l.enter(ts, frame)
 }
 
 // aotCodeStateOf returns the state of the compiled code of co.
@@ -203,22 +354,34 @@ func aotCodeStateOf(co *PyCodeObject) *aotCodeState {
 }
 
 // aotLeft counts a call of the compiled function co that goes on in the
-// interpreter now. It reports whether compiled code made the call, as far as
-// that is known: while the entries are timed, or off.
-func aotLeft(ts *ThreadState, co *PyCodeObject) (direct bool) {
+// interpreter now, which costs cost. The compiled code stopped at the time at,
+// or now when that is 0. It reports whether compiled code made the call, as far
+// as that is known: while the entries are timed, or off.
+func aotLeft(ts *ThreadState, co *PyCodeObject, at, cost time.Duration) (direct bool) {
 	if co.coAOT == nil {
 		return false
 	}
 	switch u := &aotCodeStateOf(co).entry; {
-	case u.timing && u.began != 0:
-		u.spent, u.began = aotClock()-u.began, 0
+	case u.timing && u.running:
+		if at == 0 {
+			at = aotClock()
+		}
+		w := &aotEnvOf(ts).meter
+		w.stop(at)
+		u.running, u.spent, u.lost = false, w.total, w.lost+cost
 	case u.timing || u.off:
-		aotStopped(ts, co)
+		aotStopped(ts, co, at, cost)
 		return true
 	default:
-		aotCountEntry(co, u, aotLeaveCost)
+		aotCountEntry(co, u, cost)
 	}
 	return false
+}
+
+// cost returns when the compiled code stopped whose records r holds, or 0 when
+// nothing is timed, and what it costs to make their frames.
+func (r *AOTRec) cost() (at, cost time.Duration) {
+	return r.stopped, aotLeaveCost + time.Duration(len(r.recs)-1)*aotLeaveMore + time.Duration(len(r.regs))*aotLeaveReg
 }
 
 // aotNoteRefused counts a call of the compiled function co that the
@@ -249,35 +412,43 @@ func aotCountEntry(co *PyCodeObject, u *aotUse, cost time.Duration) {
 }
 
 // aotStopped counts a call of the compiled function co, by compiled code that has
-// a frame, that goes on in the interpreter now. The caller goes on after it, so
-// that its own entry says nothing of what such calls cost. What they save is
-// the time that compiled code took since the last of them ended (aotResumed).
-func aotStopped(ts *ThreadState, co *PyCodeObject) {
+// a frame, that goes on in the interpreter now, as aotLeft. A caller that makes
+// many such calls goes on after each: what one saves is the time that the caller
+// worked since the last of them ended. What the calls of a caller cost that makes
+// few is a part of what the timing of its own entry says.
+func aotStopped(ts *ThreadState, co *PyCodeObject, at, cost time.Duration) {
 	env := aotEnvOf(ts)
-	since := env.resumed
-	env.resumed = 0
-	u := &aotCodeStateOf(co).direct
+	w, u := &env.meter, &aotCodeStateOf(co).direct
+	if env.timed != 0 {
+		if at == 0 {
+			at = aotClock()
+		}
+		w.stop(at)
+		w.lost += cost
+	}
 	switch {
 	case u.off:
 	case !u.timing:
-		if u.count++; u.count >= u.limit && u.look(aotLeaveCost) {
-			env.timed++
+		if u.count++; u.count >= u.limit && u.look(cost) {
+			env.timeDirect(u)
 		}
-	case since != 0:
-		lost := u.add((aotUseSpeed-1)*(aotClock()-since-aotClockCost()) - aotLeaveCost)
+	case w.again:
+		lost := u.add(aotSaved(w.work, cost))
 		if !u.timing {
-			env.timed--
+			env.timedDirect(u)
 		}
 		if lost {
 			aotSwitchOff(ts, co, u, aotWayDirect)
 		}
 	}
+	w.since, w.again, w.work = 0, false, 0
 }
 
 // aotResumed is called when a call that aotStopped counted has ended.
 func aotResumed(ts *ThreadState) {
-	if env := ts.aotEnv; env.timed != 0 {
-		env.resumed = aotClock()
+	if env := aotTimed(ts); env != nil {
+		w := &env.meter
+		w.since, w.again, w.work = aotClock(), true, 0
 	}
 }
 
@@ -292,26 +463,22 @@ func aotDirectOff(co *PyCodeObject) bool { return co.coAOTState != nil && co.coA
 func aotEntryTiming(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
 	co := fn.funcCode
 	u := &co.coAOTState.entry
-	outer := u.began
-	began := aotClock()
-	u.began = began
-	res := co.coAOT.Entry(ts, fn, args)
+	outer := u.running
+	u.running = true
+	var res Value
+	spent, lost := aotEnvOf(ts).time(func() { res = co.coAOT.Entry(ts, fn, args) })
 	if !u.timing {
 		return res // the calls inside this one were the last
 	}
-	var saved time.Duration
-	switch {
-	case aotIsRefused(res):
-		// The caller counts it.
-		u.began = outer
-		return res
-	case u.began == 0:
-		saved = (aotUseSpeed-1)*(u.spent-aotClockCost()) - aotLeaveCost
-	default:
-		saved = (aotUseSpeed - 1) * (aotClock() - began - aotClockCost())
+	left := !u.running
+	u.running = outer
+	if aotIsRefused(res) {
+		return res // the caller counts it
 	}
-	u.began = outer
-	if u.add(saved) {
+	if left {
+		spent, lost = u.spent, u.lost
+	}
+	if u.add(aotSaved(spent, lost)) {
 		aotSwitchOff(ts, co, u, aotWayEntry)
 	} else if !u.timing {
 		co.coAOTEntry = aotEntryOn
@@ -382,7 +549,7 @@ func (env *aotEnv) retry() {
 		case o.way == aotWayEntry:
 			co.coAOTEntry = aotEntryTimed
 		case o.way == aotWayDirect:
-			env.timed++
+			env.timeDirect(u)
 			env.changed()
 		case md == nil || !md.inPlace:
 			aotInstall(co)

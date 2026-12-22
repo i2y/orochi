@@ -1,6 +1,10 @@
 package vm
 
-import "github.com/i2y/orochi/internal/bytecode"
+import (
+	"time"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // The runtime of frameless compiled code: Go functions made from Python
 // functions whose normal path runs no Python code and raises nothing. They
@@ -82,6 +86,9 @@ type aotRecReg struct {
 type AOTRec struct {
 	recs []aotRecord
 	regs []aotRecReg
+	// stopped is when the first of the records was appended, or 0 when nothing is
+	// timed (aot_use.go).
+	stopped time.Duration
 	// operatorDone is the operand whose method the slot functions need not call
 	// while they finish an operator of compiled code; see aotOperatorDone.
 	operatorDone Value
@@ -93,6 +100,12 @@ func aotAppendRecord(ts *ThreadState, fn *AOTFunc, pc, mode int) *AOTRec {
 	if r == nil {
 		r = &AOTRec{}
 		ts.aotRec = r
+	}
+	if len(r.recs) == 0 {
+		r.stopped = 0
+		if aotTimed(ts) != nil {
+			r.stopped = aotClock()
+		}
 	}
 	r.recs = append(r.recs, aotRecord{fn: fn, pc: pc, mode: mode, first: len(r.regs)})
 	return r
@@ -195,10 +208,10 @@ func AOTMaterialize(ts *ThreadState, fn *PyFunctionObject) Value {
 	}
 	n := len(r.recs)
 	direct := fn == nil
-	if direct {
-		aotStopped(ts, aotRecordFunction(ts, &r.recs[n-1]).funcCode)
+	if at, cost := r.cost(); direct {
+		aotStopped(ts, aotRecordFunction(ts, &r.recs[n-1]).funcCode, at, cost)
 	} else {
-		aotLeft(ts, fn.funcCode)
+		aotLeft(ts, fn.funcCode, at, cost)
 	}
 	var calls []aotRecord // set when one is of a class or an operator; the outermost first
 	regs := r.regs

@@ -172,7 +172,7 @@ func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject
 	ts.cRecursionRemaining++
 	var at int
 	if l.use.count++; l.use.count < l.use.limit {
-		at = l.enter(ts, frame)
+		at = aotRunLoop(ts, frame, l)
 	} else {
 		at = aotRunCounted(ts, frame, code, l, way)
 	}
