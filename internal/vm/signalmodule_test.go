@@ -51,6 +51,9 @@ func signalChildCheck() {
 		return
 	case "program":
 		signalChild(os.Getenv(signalProgramEnv))
+	case "command":
+		UseCSignalDefaults() // as the orochi command does
+		signalChild(os.Getenv(signalProgramEnv))
 	case "main":
 		args := []string{"orochi", "-P", "-s", "-B", "-c", os.Getenv(signalProgramEnv)}
 		os.Exit(Py_BytesMain(args, os.Stdin, os.Stdout, os.Stderr))
@@ -1256,7 +1259,7 @@ print('alive')
 	}
 	want := run(cpytest.Command(t, "-c", src))
 	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
-	cmd.Env = append(cpytest.Env(), signalModeEnv+"=program", signalProgramEnv+"="+src)
+	cmd.Env = append(cpytest.Env(), signalModeEnv+"=command", signalProgramEnv+"="+src)
 	if got := run(cmd); got != want {
 		t.Errorf("output differs:\n%s", lineDiff(got, want))
 	}
