@@ -148,6 +148,9 @@ func (fe *frontEnd) raise(e *pyerr.Exception, filename Value) {
 	if exc.IsNULL() {
 		return
 	}
+	if e.Metadata != nil && PyType_IsSubtype(Py_TYPE(exc), PyExc_SyntaxError) {
+		cast[PySyntaxErrorObject](exc.O).metadata = fe.syntaxMetadata(e.Metadata)
+	}
 	if _, standIn := fe.raised[e]; !standIn && PyException_GetContext(exc).IsNULL() {
 		// The parser and the compiler raise with PyErr_SetObject, which
 		// makes the exception being handled the context of the error.
@@ -155,6 +158,25 @@ func (fe *frontEnd) raise(e *pyerr.Exception, filename Value) {
 		return
 	}
 	PyErr_SetRaisedException(fe.ts, exc)
+}
+
+// syntaxMetadata returns the tuple that _PyPegen_set_syntax_error_metadata
+// (Parser/pegen.c) makes of m.
+func (fe *frontEnd) syntaxMetadata(m *pyerr.SyntaxMetadata) Value {
+	ts := fe.ts
+	theSource := NULL
+	if m.SourceSet {
+		encoding := "utf-8"
+		if m.Encoding != "" {
+			encoding = m.Encoding
+		}
+		theSource = PyUnicode_Decode(ts, m.Source, cstr(encoding), cstring{})
+	}
+	if theSource.IsNULL() {
+		PyErr_Clear(ts)
+		theSource = Py_None
+	}
+	return PyTuple_Pack(MakeInt(int64(m.Lineno)), MakeInt(int64(m.ColOffset)), theSource)
 }
 
 // exception returns the exception object for e, or NULL with an

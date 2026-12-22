@@ -13,6 +13,7 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/cpytest"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 // The Python side of the differential tests. It is astjson.py's protocol,
@@ -134,6 +135,13 @@ func parseGoSource(data []byte, filename string, mode int, flags *PyCompilerFlag
 		return nil, pyerr.New(PyExc_SyntaxError, "source code string cannot contain null bytes"), warnings
 	}
 	m, e := ParseString(data, filename, mode, flags, opts)
+	if e == nil {
+		// compile() with PyCF_ONLY_AST checks the future features of the
+		// tree after the parse (_PyCompile_AstPreprocess, Python/compile.c).
+		if _, e = symtable.PyFutureFromAST(m, filename); e != nil {
+			m = nil
+		}
+	}
 	return m, e, warnings
 }
 

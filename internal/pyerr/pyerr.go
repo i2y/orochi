@@ -59,6 +59,10 @@ type Exception struct {
 	// its str(), where it is known: the parser raises some as they are.
 	Decode *DecodeError
 
+	// Metadata, when not nil, is what the parser sets as the _metadata of a
+	// SyntaxError (_PyPegen_set_syntax_error_metadata).
+	Metadata *SyntaxMetadata
+
 	// Cause is the exception this one replaced, if any (its __context__).
 	Cause *Exception
 }
@@ -69,6 +73,19 @@ type DecodeError struct {
 	Object     string
 	Start, End int
 	Reason     string
+}
+
+// SyntaxMetadata is the _metadata of a SyntaxError that the parser raises:
+// the start of the last statement that it parsed, and the source.
+type SyntaxMetadata struct {
+	Lineno    int
+	ColOffset int
+	// Source is the source in the tokenizer's memory, when SourceSet is
+	// true; the runtime decodes it from Encoding ("" for NULL: as UTF-8),
+	// and gives None for a source that is not set or does not decode.
+	Source    string
+	SourceSet bool
+	Encoding  string
 }
 
 // Matches reports whether e is of the class typ or of a subclass of it,

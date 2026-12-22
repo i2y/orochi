@@ -15,8 +15,10 @@ import (
 var dummy_name ast.ExprTy = &ast.Name{Loc: ast.Loc{Lineno: 1, ColOffset: 0, EndLineno: 1, EndColOffset: 0}, Id: "", Ctx: ast.Load}
 
 // dummy_stmt is the dummy name where it stands for a statement: an
-// expression statement of it.
-var dummy_stmt ast.StmtTy = ast.PyAST_Expr(dummy_name, 1, 0, 1, 0)
+// expression statement of it. orochi: C reads the location of a statement
+// past the end of the dummy name, where _PyRuntime has zeros
+// (_PyPegen_register_stmts).
+var dummy_stmt ast.StmtTy = ast.PyAST_Expr(dummy_name, 0, 0, 0, 0)
 
 // cast is C's conversion of a void * to T.
 //
