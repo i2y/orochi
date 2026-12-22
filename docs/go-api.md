@@ -991,10 +991,12 @@ The `Result` of an Execute:
   status, and the text of a code that is not an int in `Stderr`); `memory` (`MemoryError`); `time`
   (the `Timeout` or the deadline of `ctx`); `cancelled` (`ctx` was cancelled); `steps`;
   `tool_calls`; `result_size`; `crash` (with `ChildProcess`: the child process ended during the
-  Execute).
-- `SessionLost` (with `ChildProcess`): the child process of the session ended during the Execute,
-  and with it the names that the earlier code defined and the output of this Execute. `Stop` is
-  `time` or `cancelled` when the host killed it after the grace, and `crash` otherwise.
+  Execute; in process: the interpreter ended, as the code used memory of a mapped file that is no
+  longer there, see `ErrInterpreterEnded`).
+- `SessionLost`: the child process of the session, or in process its interpreter, ended during the
+  Execute, and with it the names that the earlier code defined and, with `ChildProcess`, the output
+  of this Execute. `Stop` is `time` or `cancelled` when the host killed the child after the grace,
+  and `crash` otherwise. The next Execute runs in a new session with the same options.
 - `Stdout` and `Stderr`, up to `MaxOutput`, cut at the start of a character, and
   `OutputDropped`. The output of the session's threads between two Executes comes at the start of
   the next `Result`. `sys.stdout` is buffered and `sys.stderr` is line-buffered, as with a pipe in
@@ -1289,7 +1291,7 @@ These details follow CPython or Go convention as shown:
       for a socket or a pipe stops at once only when its `ctx` can be done.
     - `Close` closes the interpreter's files, sockets and databases, without running Python code:
       `atexit` functions and finalizers do not run, and what files had buffered is lost.
-    - The other interpreters go on.
+    - The other interpreters go on. An `Executor` opens a new session (see `SessionLost`).
     - The deferred functions of your host functions run as with any panic. A host function that
       calls Python code should not recover panics that it does not know.
     - On arm64, build your program with Go 1.27.4 or later if your own functions copy from the

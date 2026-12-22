@@ -426,6 +426,7 @@ func (c *ThreadCancel) Release() {
 	if timer != nil {
 		timer.Stop()
 	}
+	c.unblockNone()
 	_Py_unset_eval_breaker_bit(ts, _PY_CANCEL_BIT)
 	if ts.cancel == c {
 		ts.cancel = nil
@@ -477,6 +478,7 @@ func cancel_abandon(ts *ThreadState) {
 	if timer != nil {
 		timer.Stop()
 	}
+	c.unblockNone()
 	c.hub.close()
 }
 
@@ -787,6 +789,15 @@ func (c *ThreadCancel) unblock(b *cancelBlocked) {
 		b.by.unblock()
 		time.AfterFunc(cancelUnblockInterval, func() { c.unblock(b) })
 	}
+}
+
+// unblockNone ends what is left of the calls that cancel_block began when a
+// panic unwound the thread past their end: nothing interrupts them any more,
+// and no call of unblock is under way when it returns.
+func (c *ThreadCancel) unblockNone() {
+	c.blockMu.Lock()
+	c.blocked = nil
+	c.blockMu.Unlock()
 }
 
 // cancel_moved reports whether the cancellation c, which was at stage
