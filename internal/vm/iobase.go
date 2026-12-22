@@ -307,6 +307,12 @@ func _io__IOBase_close_impl(ts *ThreadState, self Value) Value {
 	if rc1 < 0 || rc2 < 0 {
 		return NULL
 	}
+	// orochi: the finalizer has nothing left to do (iobase_finalize), unless
+	// the type has a `closed` of its own.
+	if Is(_PyType_Lookup(ts, Py_TYPE(self), _Py_ID.closed),
+		_PyType_Lookup(ts, &PyIOBase_Type, _Py_ID.closed)) {
+		finalizerRelease(self, iobase_finalize)
+	}
 
 	return Py_None
 }
