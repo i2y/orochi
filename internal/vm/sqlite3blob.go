@@ -532,6 +532,10 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		// orochi: another thread, or a finalizer, closed the connection.
 		if rc == sqlite3.SQLITE_OK {
 			sqliteCloseBlobHandle(ts, blob, db, true)
+			if PyErr_Occurred(ts) == nil {
+				sqliteSetErrorFromCode(ts, self.state, tls, sqlite3.SQLITE_MISUSE)
+			}
+			return NULL
 		}
 		sqliteSetErrorOfCall(ts, self, tls, db, rc)
 		return NULL
