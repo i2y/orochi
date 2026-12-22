@@ -678,11 +678,14 @@ Files:
   `os._have_functions`, and so `shutil.rmtree` uses paths. (`os.supports_dir_fd` still holds
   `os.lstat`, which `os.py` adds for `HAVE_LSTAT`.)
 - A change through a descriptor (`os.fchmod`, `os.fchown`, `os.ftruncate`, `FileIO.truncate`,
-  `os.posix_fallocate`, `os.utime`, `os.setxattr` and `os.removexattr` of a descriptor, `fcntl` and `ioctl` commands that change a file, the changes of
-  `termios`) needs a Write entry for the file that the descriptor names when it is made
+  `os.posix_fallocate`, `os.utime`, `os.setxattr` and `os.removexattr` of a descriptor, the changes
+  of `termios`) needs a Write entry for the file that the descriptor names when it is made
   (`F_GETPATH` on darwin, `/proc/self/fd` on Linux), and is refused when that path is not known.
-  The `fcntl` and `ioctl` commands that act on other processes or terminals (`F_SETOWN`,
-  `TIOCSTI`, ...) are never allowed.
+- `fcntl.fcntl` and `fcntl.ioctl` have a list of commands: the flags and copies of a descriptor
+  (`F_GETFL`, `F_SETFL`, `F_DUPFD_CLOEXEC`, ...), locks, a few queries (`FIONREAD`, `TIOCGWINSZ`,
+  `F_GETPATH`, ...), and with a Write entry for the file the changes that `termios` makes too,
+  `F_PREALLOCATE` and `FICLONE`. An argument must be of the kind and size that the command takes.
+  Every other command raises `PermissionError`.
 - `os.devnull` may be read and written without an entry. `/dev/fd/N` and `/proc/self/...` are
   paths like the others.
 - Imports read the directories and zip files of `sys.path` that Read entries cover; the others
