@@ -189,11 +189,14 @@ var (
 )
 
 // The counts of the runs: the entries from the interpreter that ran compiled
-// code and those that the closure refused, the chains of calls that stopped,
-// and the records by function and instruction.
+// code and those that were refused, for work that was pending (with its bits) or
+// by the closure, the chains of calls that stopped, and the records by function
+// and instruction.
 var (
 	fastEntries [fastNum]atomic.Int64
+	fastPending [fastNum]atomic.Int64
 	fastRefused [fastNum]atomic.Int64
+	fastBits    atomic.Uint64
 	fastDeopts  atomic.Int64
 	fastRecs    [fastNum][64]atomic.Int64
 )
@@ -234,7 +237,12 @@ func atCall(ts *aotrt.Thread, i, pc int) *aotrt.Rec {
 // enter is the test of the entries: the closure k of function i, and no
 // pending work.
 func enter(ts *aotrt.Thread, fn *aotrt.Function, i int, k *aotrt.Closure) bool {
-	if !aotrt.MayCall(ts, aotrt.Room(ts)) || !aotrt.Check(ts, fn, k) {
+	if !aotrt.MayCall(ts, aotrt.Room(ts)) {
+		fastPending[i].Add(1)
+		fastBits.Or(vm.AOTTestBreaker(ts))
+		return false
+	}
+	if !aotrt.Check(ts, fn, k) {
 		fastRefused[i].Add(1)
 		return false
 	}
@@ -1220,8 +1228,10 @@ func fastReset() {
 	fastAt.Store(0)
 	fastLooks.Store(0)
 	fastDeopts.Store(0)
+	fastBits.Store(0)
 	for i := range fastNum {
 		fastEntries[i].Store(0)
+		fastPending[i].Store(0)
 		fastRefused[i].Store(0)
 		for pc := range fastRecs[i] {
 			fastRecs[i][pc].Store(0)
@@ -1487,15 +1497,7 @@ add(chain, lambda: ([0] * 6, 5, 1))
 add(guarded, lambda: (6, 4, 0))
 add(far, lambda: (5,))
 add(bump2, lambda: (5,))
-`
 
-// TestAOTFastPending gives the interpreter pending work at every look of the
-// compiled functions. The work, which runs Python code, sees frames that the
-// interpreter has at one of its instructions, with their locals; an exception
-// that it raises has the traceback of these frames, and the call goes on with
-// the interpreter's result.
-func TestAOTFastPending(t *testing.T) {
-	fastCompare(t, fastStates+`
 def attempt(run, n, work):
     # Work that is pending at the end of run runs before the return, or in
     # the next call.
@@ -1507,7 +1509,15 @@ def attempt(run, n, work):
         r = 'outside'
         _aotfast.force(0)
     return r
+`
 
+// TestAOTFastPending gives the interpreter pending work at every look of the
+// compiled functions. The work, which runs Python code, sees frames that the
+// interpreter has at one of its instructions, with their locals; an exception
+// that it raises has the traceback of these frames, and the call goes on with
+// the interpreter's result.
+func TestAOTFastPending(t *testing.T) {
+	fastCompare(t, fastStates+`
 for name, run in runs:
     known = states(run)
     want = run()
@@ -1539,9 +1549,9 @@ for name, run in runs:
 `)
 	fastRan(t, fastFib, fastEven, fastTotal, fastFill, fastChain, fastGuarded, fastFar, fastBump2)
 	for i := range fastNum {
-		t.Logf("%s: %d entered, %d refused", fastNames[i], fastEntries[i].Load(), fastRefused[i].Load())
+		t.Logf("%s: %d entered, %d refused, %d for work", fastNames[i], fastEntries[i].Load(), fastRefused[i].Load(), fastPending[i].Load())
 	}
-	t.Logf("%d works", fastCount.Load())
+	t.Logf("%d works, pending at entries: %#x", fastCount.Load(), fastBits.Load())
 	if n := fastCount.Load(); n < 100 {
 		t.Errorf("the work ran %d times for the compiled code", n)
 	}
