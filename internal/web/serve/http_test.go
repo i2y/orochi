@@ -26,6 +26,12 @@ func TestProxies(t *testing.T) {
 		{"127.0.0.1", "127.0.0.1", "https", "no address", "https no address:0"},
 		{"::1", "::1", "https", "2001:db8::1", "https [2001:db8::1]:0"},
 		{"127.0.0.1", "::ffff:127.0.0.1", "https", "", "https [::ffff:127.0.0.1]:99"},
+		{"::ffff:127.0.0.1", "127.0.0.1", "https", "1.2.3.4", "https 1.2.3.4:0"},
+		// With ports, which uvicorn leaves in the address.
+		{"127.0.0.1", "127.0.0.1", "", "1.2.3.4:55", "http 1.2.3.4:0"},
+		{"127.0.0.1", "127.0.0.1", "", "[2001:db8::1]:55", "http [2001:db8::1]:0"},
+		{"*", "127.0.0.1", "", "[2001:db8::1]", "http [2001:db8::1]:0"},
+		{"127.0.0.1,10.0.0.0/8", "127.0.0.1", "", "6.6.6.6, 1.2.3.4:55, 10.0.0.1:443", "http 1.2.3.4:0"},
 	} {
 		p, err := newProxies(c.trusted)
 		if err != nil {
@@ -55,6 +61,19 @@ func TestProxies(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), r)
 		if got != c.want {
 			t.Errorf("%+v: got %s", c, got)
+		}
+	}
+}
+
+func TestProxiesErrors(t *testing.T) {
+	for _, list := range []string{"127.0.0.1,*", "*,*", "localhost", "10.0.0.0/33", "127.0.0.1:80"} {
+		if p, err := newProxies(list); err == nil {
+			t.Errorf("%s: got %+v", list, p)
+		}
+	}
+	for _, list := range []string{" * ", "", " , "} {
+		if p, err := newProxies(list); err != nil || (p != nil) != strings.Contains(list, "*") {
+			t.Errorf("%q: got %+v, %v", list, p, err)
 		}
 	}
 }
@@ -95,6 +114,14 @@ func TestAccessLog(t *testing.T) {
 			t.Errorf("got %q", line)
 		}
 		got = append(got, strings.TrimSpace(text))
+	}
+	// The client's address can be text of the client (X-Forwarded-For).
+	out.Reset()
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "1.2.3.4 - - \"GET /admin\x9b:0"
+	l.ServeHTTP(sink{}, r)
+	if line := out.String(); !strings.HasPrefix(line, `1.2.3.4\x20-\x20-\x20\"GET\x20/admin\x9b - - [`) {
+		t.Errorf("got %q", line)
 	}
 	want := []string{
 		`"GET / HTTP/1.1" 200 -`, `"GET /hints HTTP/1.1" 404 3`, `"GET /cut HTTP/1.1" 200 -`,
