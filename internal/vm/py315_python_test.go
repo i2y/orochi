@@ -239,3 +239,48 @@ pickle.dumps, pickle.loads = dumps, loads
 print(roundtrip((1, [])))
 `)
 }
+
+// TestYieldFromSequenceObject checks what a generator shows of the list, tuple, str
+// or bytes that it delegates to.
+func TestYieldFromSequenceObject(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc
+class L(list): pass
+class Seq:
+    def __getitem__(self, i): return "ab"[i]
+def delegate(x):
+    r = yield from x
+    yield "result", r
+def name(o): return type(o).__name__
+for x in ([1, 2, 3], (1, 2), "ab", "a\xe9", "\u65e5\u672c", b"ab", bytearray(b"ab"), range(2), L([1, 2]),
+          Seq(), iter([1, 2]), [], (), "", b""):
+    g = delegate(x)
+    print(ascii(next(g)), name(g.gi_yieldfrom), g.gi_yieldfrom is x, any(o is x for o in gc.get_referents(g)))
+    for call in (lambda: g.send(5), lambda: next(g)):
+        try:
+            print(ascii(call()))
+        except BaseException as e:
+            print(type(e).__name__, e)
+    g = delegate(x)
+    next(g)
+    try:
+        g.throw(KeyError("k"))
+    except KeyError as e:
+        print("thrown", e, g.gi_yieldfrom)
+    g = delegate(x)
+    next(g)
+    print(g.close(), g.gi_yieldfrom)
+    print(ascii(list(delegate(x))))
+def grow():
+    x = [1]
+    for v in delegate(x):
+        print(v)
+        if v == 1 and len(x) < 3:
+            x.append(len(x))
+    g = delegate(x)
+    next(g)
+    x.clear()
+    print(list(g))
+grow()
+`)
+}
