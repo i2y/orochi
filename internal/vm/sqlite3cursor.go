@@ -1025,8 +1025,12 @@ type sqliteCall struct {
 	ended   bool
 }
 
-// sqliteBusyTimeout is the offset of the timeout in the struct sqlite3.
-const sqliteBusyTimeout = unsafe.Offsetof(sqlite3.Tsqlite3{}.FbusyTimeout)
+// The offsets of the timeout and of u1.isInterrupted, the first member of a
+// union, in the struct sqlite3.
+const (
+	sqliteBusyTimeout   = unsafe.Offsetof(sqlite3.Tsqlite3{}.FbusyTimeout)
+	sqliteIsInterrupted = unsafe.Offsetof(sqlite3.Tsqlite3{}.Fu1)
+)
 
 // sqliteBlock begins a sqliteCall on db, nil for a Run without a
 // cancellation (cancel_block). db is 0 for a statement that is finalized.
@@ -1060,6 +1064,10 @@ func (call *sqliteCall) end() {
 	call.cancelBlocked.end()
 	if call.ended {
 		libc.AtomicStorePInt32(call.db+sqliteBusyTimeout, call.timeout)
+		// SQLite ends an interruption only when no statement of the
+		// connection is active: one whose rows the program has not fetched
+		// would make every later statement fail.
+		libc.AtomicStorePInt32(call.db+sqliteIsInterrupted, 0)
 	}
 }
 
