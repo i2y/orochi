@@ -343,7 +343,6 @@ func multiprocessingSemlock_rebuild(ts *ThreadState, cls Value, args []Value) Va
 	return multiprocessingNewSemLockObject(ts, asType(cls), fd, kind, maxvalue, storedName)
 }
 
-// semlockNoArgs is the implementation wrapper of the no-argument methods.
 func multiprocessingSemlock_count(ts *ThreadState, self Value) Value {
 	return PyLong_FromLong(int64(castSemLock(self.O).count))
 }

@@ -9,8 +9,8 @@
 // INTRINSIC_TYPEVAR_WITH_CONSTRAINTS, INTRINSIC_SET_TYPEPARAM_DEFAULT) call
 // the functions of Objects/typevarobject.c (typevarobject.go).
 //
-// orochi: PyUnstable_Exc_PrepReraiseStar, the checked C API entry of
-// _PyExc_PrepReraiseStar, is left out: nothing calls it.
+// PyUnstable_Exc_PrepReraiseStar, the checked C API entry of
+// _PyExc_PrepReraiseStar, is in capi_exceptions_testcapi.go.
 
 package vm
 

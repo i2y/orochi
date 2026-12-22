@@ -3,8 +3,9 @@
 // Include/internal/pycore_opcode_metadata.h (zopcode_metadata.go, made by
 // scripts/opcodemetagen) and the stack-effect functions of Python/flowgraph.c.
 //
-// orochi: orochi has no specializing or tier-2 interpreter, so
-// ENABLE_SPECIALIZATION is 0 and get_executor always raises the RuntimeError of a build without executors. Py_STATS is
+// orochi: orochi does not specialize CPython's instructions and has no tier 2,
+// so ENABLE_SPECIALIZATION is 0 and get_executor always raises the
+// RuntimeError of a build without executors. Py_STATS is
 // off, as in CPython's ordinary builds, so get_specialization_stats() is None.
 
 package vm
@@ -832,8 +833,7 @@ var opcode_functions = []PyMethodDef{
 	{MlName: "get_special_method_names", MlMeth: methNoargs(_opcode_get_special_method_names), MlFlags: METH_NOARGS, MlDoc: _opcode_get_special_method_names__doc__},
 }
 
-// orochi: orochi has no specializing interpreter (DESIGN.md: no inline
-// caches yet), so this build constant is 0.
+// orochi: 0, as the instructions that dis shows are never specialized.
 const ENABLE_SPECIALIZATION = 0
 
 func _opcode_exec(ts *ThreadState, m Value) int {

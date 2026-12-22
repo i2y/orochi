@@ -17,8 +17,7 @@
 //     orochi's os.environ and os.putenv do not change (they change the
 //     process's), so the UCRT's time zone is the one of the TZ that the
 //     process started with.
-//   - PyErr_SetFromWindowsErr is time_SetFromWindowsErr: errors.go has
-//     none yet. Its message is Go's FormatMessage (in US English, where
+//   - PyErr_SetFromWindowsErr is time_SetFromWindowsErr. Its message is Go's FormatMessage (in US English, where
 //     CPython's is in the user's language).
 //   - Only the main thread can be interrupted by SIGINT in CPython, through
 //     the event of _PyOS_SigintEvent, which orochi does not have: pysleep

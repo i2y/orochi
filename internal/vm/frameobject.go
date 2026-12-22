@@ -8,16 +8,11 @@
 // (framelocalsproxy_dealloc, framelocalsproxy_tp_clear,
 // framelocalsproxy_visit, frame_dealloc, frame_traverse: Go's collector),
 // add_overwritten_fast_local (reference counting: see PyFrameObject),
-// _Py_Executors_InvalidateDependency (orochi has no tier 2 executors),
-// _PyEval_SetOpcodeTrace (tracing is not translated), the critical
-// sections, and the jump analysis of the f_lineno setter: mark_stacks and
-// its helpers (the Kind enum, compatible_kind, push_value, pop_value,
-// top_of_stack, peek, stack_swap, pop_to_level, tos_char, print_stack,
-// print_stacks, compatible_stack, explain_incompatible_stack) model
-// CPython's value stack, which orochi's register bytecode does not have,
-// and only a trace function may jump, while tracing is not translated (see
-// frame_lineno_set_impl). f_lasti counts orochi's instructions, two bytes
-// each as CPython's code units, so that it indexes co_positions() and
+// _Py_Executors_InvalidateDependency (orochi has no tier 2 executors) and
+// the critical sections. The jump analysis of the f_lineno setter
+// (mark_stacks) finds the values that CPython's stack would have in the
+// registers of orochi's bytecode. f_lasti counts orochi's instructions, two
+// bytes each as CPython's code units, so that it indexes co_positions() and
 // co_lines() as CPython's does; the instructions are not CPython's.
 
 package vm
@@ -1935,7 +1930,7 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 
 	// Populate NULL locals that the compiler might have proven to exist at
 	// the target, warning as CPython does. Temporary registers are not
-	// Python locals and are checked by jumpRegisterState instead.
+	// Python locals and are checked with mark_stacks above.
 	unbound := 0
 	localsLimit := code.coNlocalsplus
 	if len(self.fFrame.localsplus) < localsLimit {

@@ -53,10 +53,9 @@
 //     (finalize.go keeps the set; CPython has a flag in the object's GC
 //     header) and False for any other.
 //   - The state of an interpreter's collector is set up on its first use
-//     (get_gc_state) where the interpreter's creation has not: nothing
-//     calls _PyGC_InitState yet (CPython's init_interpreter does), and an
+//     (get_gc_state) where the interpreter's creation has not: an
 //     interpreter that pylifecycle.go does not initialize misses
-//     _PyGC_Init too.
+//     _PyGC_Init.
 
 package vm
 

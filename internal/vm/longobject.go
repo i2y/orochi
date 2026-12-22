@@ -16,14 +16,13 @@
 // algorithms of the _pylong module for huge ints (WITH_PYLONG_MODULE),
 // which only make CPython faster, are math/big's too.
 //
-// orochi: left out are int.__format__ (Python/formatter_unicode.c
-// translates it), sys.int_info (PyLong_GetInfo, _PyLong_InitTypes and
-// _PyLong_FiniTypes: struct sequences come with the sys module),
-// PyLong_Export, PyLong_FreeExport, PyLong_GetNativeLayout, the
-// PyLongWriter functions, PyUnstable_Long_IsCompact and
-// PyUnstable_Long_CompactValue (C's access to the digits),
-// PyLong_FromVoidPtr and PyLong_AsVoidPtr (there are no C pointers), the
-// small int cache, the freelist and long_dealloc. PyLong_FromDouble is in
+// orochi: elsewhere are int.__format__ (formatter_unicode.go), sys.int_info
+// (PyLong_GetInfo, in sysmodule.go) and what only extension modules call:
+// PyLong_Export, PyLong_FreeExport, PyLong_GetNativeLayout and the
+// PyLongWriter functions (C's access to the digits: capi_long_testcapi.go),
+// PyLong_FromVoidPtr and PyLong_AsVoidPtr (typeslots_testcapi.go). Left out
+// are PyUnstable_Long_IsCompact and PyUnstable_Long_CompactValue, the small
+// int cache, the freelist and long_dealloc. PyLong_FromDouble is in
 // floatobject.go.
 
 package vm

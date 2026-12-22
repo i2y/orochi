@@ -11,9 +11,8 @@
 //     start-up of the interpreter (_PyUnicode_InitEncodings calls
 //     _PyCodec_InitRegistry), and the functions that use it assert that it
 //     is made. orochi also has interpreters without the start-up
-//     (newInterpreter alone, as the tests make them), and its start-up does
-//     not call _PyUnicode_InitEncodings yet (see pylifecycle.go): so those
-//     functions make the state first if nothing has (codecs_lazy_init),
+//     (newInterpreter alone, as the tests make them), so those functions
+//     make the state first if nothing has (codecs_lazy_init),
 //     with the built-in error handlers and without importing encodings,
 //     which registers the search function of the standard codecs.
 //   - The C strings that may be NULL (the encoding and errors arguments)

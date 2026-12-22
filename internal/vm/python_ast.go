@@ -500,7 +500,7 @@ cleanup:
 
 // ast_type_members: its one member, __dictoffset__, is how a type made by
 // PyType_FromSpec gives its tp_dictoffset (PyType_FromMetaclass deletes the
-// member from the type's dict); AST_Type has TpDictoffset.
+// member from the type's dict); AST_type_spec has the offset.
 
 var ast_type_methods = []PyMethodDef{
 	{MlName: "__reduce__", MlMeth: methNoargs(ast_type_reduce), MlFlags: METH_NOARGS},

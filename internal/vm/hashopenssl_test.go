@@ -580,7 +580,7 @@ for name in ('sha256', 'sha3_256', 'md5'):
 `)
 }
 
-// TestHashopensslSkipped makes sure that the digests Go lacks are
+// TestHashopensslUnsupportedDigests makes sure that the digests Go lacks are
 // unsupported, as in an OpenSSL without them (see hashopenssl.go).
 func TestHashopensslUnsupportedDigests(t *testing.T) {
 	out, _, status := runOrochi(`

@@ -198,9 +198,8 @@ func (c *compiler) enterTypeParametersScope(owner ast.Node, ownerName string, fi
 		symtable.TypeParamsSeqKey(owner), firstlineno, private, argcount, 0, 0)
 }
 
-// finishTypeParametersScope returns result from the wrapper, assembles it and
-// emits the outer closure construction plus its zero-argument call. This is
-// the common shape of generic classes and type aliases.
+// finishTypeParametersScopeCall returns result from the wrapper, assembles it
+// and emits the outer closure construction plus its call with args.
 func (c *compiler) finishTypeParametersScopeCall(loc location, result int32, args ...int32) (int32, *pyerr.Exception) {
 	c.u.seq.emit(noLocation, bytecode.OpReturn, 0, result, 0, 0)
 	co, ex := c.optimizeAndAssemble(false)

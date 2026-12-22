@@ -68,10 +68,6 @@ func checkStop(t *testing.T, res *Result, stop StopReason, excType string) {
 	}
 }
 
-// TestExecutorSession checks that the Executes of a session share their
-// names, as a notebook's cells do, and what each returns: the value of a
-// last expression, the output, the exceptions as the traceback module
-// formats them, and the exits.
 // TestExecutorImportsTraceback checks that a session starts with the
 // traceback module imported, so that describing its first exception does
 // not have to import it within the grace of the description.
@@ -83,6 +79,10 @@ func TestExecutorImportsTraceback(t *testing.T) {
 	}
 }
 
+// TestExecutorSession checks that the Executes of a session share their
+// names, as a notebook's cells do, and what each returns: the value of a
+// last expression, the output, the exceptions as the traceback module
+// formats them, and the exits.
 func TestExecutorSession(t *testing.T) {
 	e := newTestExecutor(t, ExecOptions{})
 	for _, c := range []struct {

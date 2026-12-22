@@ -41,8 +41,8 @@
 //     world (only that build sets _PY_EVAL_PLEASE_STOP_BIT; _Py_HandlePending
 //     keeps the branch), the JIT (_PY_EVAL_JIT_INVALIDATE_COLD_BIT is never
 //     set), the instrumentation version that update_eval_breaker_for_thread
-//     copies (copy_eval_breaker_bits; orochi has no sys.monitoring yet),
-//     Py_STATS, the remote debugger (_PyRunRemoteDebugger), fork
+//     copies (copy_eval_breaker_bits; monitoring.go tells the thread states
+//     of a change with _PY_MONITORING_ACTIVE_BIT), Py_STATS, the remote debugger (_PyRunRemoteDebugger), fork
 //     (recreate_gil, _PyEval_ReInitThreads) and the deprecated
 //     PyEval_InitThreads are left out.
 //   - DEFAULT_INTERVAL, which ceval_gil.c defines, is sysmodule.go's.

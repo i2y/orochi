@@ -164,7 +164,7 @@ show(len, memoryview(bytearray()) if False else s)
 `)
 }
 
-// TestArrayPickle compares the reconstruction interface: reduce and
+// TestArrayReduce compares the reconstruction interface: reduce and
 // _array_reconstructor, and array's resize behavior through insert/pop
 // and the errors of bad indices.
 func TestArrayReduce(t *testing.T) {

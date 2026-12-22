@@ -14,11 +14,10 @@
 // write_unraisable_exc, _PyErr_WriteUnraisableDefaultHook,
 // format_unraisable_v and format_unraisable).
 //
-// orochi: left out is the dumping of tracebacks
-// for faulthandler and fatal errors (_Py_DumpTraceback and the rest of the
-// second half of traceback.c), which other files translate where needed.
-// PyErr_FormatUnraisable and PyErr_WriteUnraisable of errors.c, which
-// call format_unraisable_v, are errors.go's. C's stdout
+// The dumping of tracebacks for faulthandler and fatal errors
+// (_Py_DumpTraceback and the rest of the second half of traceback.c) is in
+// traceback_dump.go. PyErr_FormatUnraisable and PyErr_WriteUnraisable of
+// errors.c, which call format_unraisable_v, are errors.go's. C's stdout
 // and stderr are the run's streams (sysConfigStdout, sysConfigStderr of
 // sysmodule.go).
 

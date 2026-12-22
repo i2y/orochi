@@ -1,6 +1,7 @@
 // Translates Python/modsupport.c of CPython 3.15.3, as far as orochi
-// needs it. orochi: Py_BuildValue and its format strings are not
-// translated: callers build their values with explicit calls. The
+// needs it. orochi: Py_BuildValue and its format strings are only in the
+// build with the _test modules (modsupport_buildvalue_testcapi.go): callers
+// build their values with explicit calls. The
 // PyModule_Add* functions are in moduleobject.go.
 
 package vm

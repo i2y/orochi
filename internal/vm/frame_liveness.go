@@ -62,8 +62,8 @@ func python_clear_dead_frame_registers_at(frame *_PyInterpreterFrame, pc int, pr
 	}
 }
 
-// python_suspended_yield_live_registers returns the temporaries live in a
-// frame suspended at the Yield at yieldPC. Normal resumption continues at
+// python_compute_suspended_yield_live_registers returns the temporaries live
+// in a frame suspended at the Yield at yieldPC. Normal resumption continues at
 // yieldPC+1 after writing the sent value to the Yield's output, so that
 // output is not live while the generator is suspended. close() and throw()
 // instead raise at the Yield itself, so the registers live into a handler

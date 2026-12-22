@@ -8,7 +8,7 @@ package vm
 
 import "io"
 
-// create_stdio returns the standard stream name ("<stdin>", "<stdout>" or
+// create_stdio_fallback returns the standard stream name ("<stdin>", "<stdout>" or
 // "<stderr>"), for writing when write_mode is set, with encoding and
 // errors. orochi: the io module is not translated for these platforms:
 // the stream is stdio.go's text stream over f, the Go reader or writer

@@ -2014,7 +2014,7 @@ func _hashlib_get_fips_mode_impl(ts *ThreadState, module Value) int {
 	return 0
 }
 
-// _tscmp compares a and b, in the time that depends on the length of b.
+// hashopenssl_tscmp compares a and b, in the time that depends on the length of b.
 func hashopenssl_tscmp(a, b []byte, len_a, len_b int) int {
 	/* loop count depends on length of b. Might leak very little timing
 	 * information if sizes are different.

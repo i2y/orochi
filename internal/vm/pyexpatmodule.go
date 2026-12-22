@@ -164,7 +164,7 @@ func pyexpat_get_state(ts *ThreadState) *pyexpatState {
 // (orochi: see the header).
 var pyexpatStates = NewInterpSlot[pyexpatState]()
 
-// set_xml_error is set_xml_error: build and raise an ExpatError with the
+// pyexpat_set_xml_error is set_xml_error: build and raise an ExpatError with the
 // code, lineno and offset attributes.
 func pyexpat_set_xml_error(ts *ThreadState, state *pyexpatState, code expat.XMLError, lineno, column uint64, errmsg string) {
 	var arg Value
@@ -261,7 +261,7 @@ func errorExternalEntityRefHandler(parser *expat.Parser, context, base, systemID
 // noopCharacterDataHandler drops character data (pyexpat.c's noop).
 func noopCharacterDataHandler(userData any, data []byte) {}
 
-// flagError is flag_error: clear every handler so that parsing stops
+// pyexpatFlagError is flag_error: clear every handler so that parsing stops
 // being interesting, with the external entity ref handler replaced.
 func pyexpatFlagError(self *xmlparseobject) {
 	pyexpatClearHandlers(self, false)
@@ -329,7 +329,7 @@ func pyexpatCallWithFrame(ts *ThreadState, typ int, args *TupleObject, self *xml
 	return res
 }
 
-// stringIntern is string_intern: intern the converted string in the
+// pyexpatStringIntern is string_intern: intern the converted string in the
 // interning dictionary when there is one.
 func pyexpatStringIntern(ts *ThreadState, self *xmlparseobject, s expat.XMLString) Value {
 	result := convStringToUnicode(ts, s)
@@ -361,7 +361,7 @@ func pyexpatTS(self *xmlparseobject) *ThreadState { return gilHolder(self.interp
 // _PyThreadState_GET().
 func gilHolder(interp *Interpreter) *ThreadState { return interp.ceval.gil.lastHolder.Load() }
 
-// callCharacterHandler is call_character_handler.
+// pyexpatCallCharacterHandler is call_character_handler.
 func pyexpatCallCharacterHandler(self *xmlparseobject, data []byte) int {
 	ts := pyexpatTS(self)
 	if !pyexpatHaveHandler(self, xhCharacterData) {
@@ -392,7 +392,7 @@ func pyexpatCallCharacterHandler(self *xmlparseobject, data []byte) int {
 	return 0
 }
 
-// flushCharacterBuffer is flush_character_buffer.
+// pyexpatFlushCharacterBuffer is flush_character_buffer.
 func pyexpatFlushCharacterBuffer(self *xmlparseobject) int {
 	if self.buffer == nil || self.bufferUsed == 0 {
 		return 0
@@ -517,7 +517,7 @@ func pyexpatBuildArgs(items []Value) *TupleObject {
 	return args
 }
 
-// invalid_expat_handler_rv adds the note that tells which handler returned
+// pyexpatInvalidHandlerRV adds the note that tells which handler returned
 // a value that cannot be converted, to the exception that is set.
 func pyexpatInvalidHandlerRV(ts *ThreadState, name string) {
 	exc := PyErr_GetRaisedException(ts)
@@ -640,7 +640,7 @@ func myXmlDeclHandler(userData any, version, encoding expat.XMLString, standalon
 	})
 }
 
-// convContentModel is conv_content_model: the (type, quant, name,
+// pyexpatConvContentModel is conv_content_model: the (type, quant, name,
 // children) tuples of the content model tree.
 func pyexpatConvContentModel(ts *ThreadState, model *expat.XMLContent) Value {
 	if model == nil {
@@ -1001,7 +1001,7 @@ func pyexpatClearHandlers(self *xmlparseobject, initial bool) {
 
 /* ---------- xmlparser methods ---------- */
 
-// getParseResult is get_parse_result.
+// pyexpatGetParseResult is get_parse_result.
 func pyexpatGetParseResult(ts *ThreadState, state *pyexpatState, self *xmlparseobject, rv int) Value {
 	if PyErr_Occurred(ts) != nil {
 		return NULL

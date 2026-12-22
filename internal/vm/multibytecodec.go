@@ -34,7 +34,7 @@ type mbErrorCallback struct {
 	custom Value // the str object, when kind is mbErrorCustom
 }
 
-// internal_error_callback is internal_error_callback.
+// mbInternalErrorCallback is internal_error_callback.
 func mbInternalErrorCallback(ts *ThreadState, errors string, noneOK bool) *mbErrorCallback {
 	if errors == "" {
 		return &mbErrorCallback{kind: mbErrorStrict}
@@ -84,7 +84,7 @@ func mbErrorsFromArg(ts *ThreadState, errors Value) *mbErrorCallback {
 	return mbInternalErrorCallback(ts, s, false)
 }
 
-// call_error_callback is call_error_callback.
+// mbCallErrorCallback is call_error_callback.
 func mbCallErrorCallback(ts *ThreadState, errors *mbErrorCallback, exc Value) Value {
 	cb := PyCodec_LookupError(ts, cstr(errors.customString(ts)))
 	if cb.IsNULL() {
@@ -475,7 +475,7 @@ func multibytecodec_encode(ts *ThreadState, codec *MultibyteCodec,
 	return PyBytes_FromStringAndSize(string(buf.out.buf[:buf.out.pos]))
 }
 
-// make_tuple is make_tuple.
+// mbMakeTuple is make_tuple.
 func mbMakeTuple(ts *ThreadState, object Value, length int) Value {
 	if object.IsNULL() {
 		return NULL

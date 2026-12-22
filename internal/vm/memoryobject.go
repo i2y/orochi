@@ -64,8 +64,8 @@
 //     fit a 32-bit long (longobject.go's functions take a long of 64 bits),
 //     as structmodule.go does. C's memcpy of a native value is
 //     UNPACK_SINGLE and PACK_SINGLE, generic over the Go type.
-//     PyLong_FromVoidPtr and PyLong_AsVoidPtr (Objects/longobject.c, not in
-//     the tree yet) are inlined into unpack_single and pack_single.
+//     PyLong_FromVoidPtr and PyLong_AsVoidPtr of Objects/longobject.c are
+//     inlined into unpack_single and pack_single.
 //   - memoryview.hex calls _Py_strhex_with_sep of Python/pystrhex.c, which
 //     pystrhex.go provides.
 //   - struct_get_unpacker imports the struct module (Lib/struct.py) for the

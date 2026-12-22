@@ -3,9 +3,9 @@
 // (internal/bytecode). Each case names the CPython instruction it stands
 // for; its behavior and error messages are that instruction's.
 //
-// orochi: no specialization, instrumentation (sys.monitoring, sys.settrace)
-// or tier 2 yet. Attribute, method and global instructions have
-// per-instruction inline caches (inlinecache.go).
+// orochi: there is no tier 2. Attribute, method and global instructions have
+// per-instruction inline caches (inlinecache.go); the events of
+// sys.monitoring and sys.settrace are monitoring.go's.
 
 package vm
 

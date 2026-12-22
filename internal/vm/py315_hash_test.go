@@ -116,7 +116,7 @@ print('done')
 `)
 }
 
-// TestPy315ScryptPbkdf2Errors checks the 3.15 messages of the scrypt and
+// TestPy315ScryptPbkdf2 checks the 3.15 messages of the scrypt and
 // pbkdf2_hmac parameter validation.
 func TestPy315ScryptPbkdf2(t *testing.T) {
 	checkSameAsCPython(t, `

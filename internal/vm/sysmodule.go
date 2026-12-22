@@ -3097,8 +3097,8 @@ err_occurred:
 
    Use UTF-8/backslashreplace and ignore EAGAIN errors. */
 //
-// orochi: the stdprinter of PyFile_NewStdPrinter is not translated; the
-// preliminary stderr is a standard stream of stdio.go over the
+// orochi: the stdprinter of PyFile_NewStdPrinter is only in the build with
+// the _test modules; the preliminary stderr is a standard stream of stdio.go over the
 // interpreter's standard error, with the stdprinter's encoding and error
 // handler, which writes each text at once, as the stdprinter does.
 func _PySys_SetPreliminaryStderr(ts *ThreadState, sysdict *DictObject) PyStatus {

@@ -1039,7 +1039,7 @@ func init() {
 	PyImport_AppendInittab("_sqlite3", PyInit__sqlite3)
 }
 
-// cFuncPointer converts a function defined by a function declaration to a
+// sqliteCFuncPointer converts a function defined by a function declaration to a
 // C pointer, exactly as modernc.org/sqlite's own trampoline support does.
 // The result of using it on closures is undefined.
 func sqliteCFuncPointer[T any](f T) uintptr {

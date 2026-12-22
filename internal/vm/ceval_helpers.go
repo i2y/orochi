@@ -14,11 +14,9 @@
 // their exception table as bytecode.Handler values); _Py_LoadAttr_StackRefSteal,
 // _PyObjectArray_FromStackRefArray, _PyObjectArray_Free and
 // _Py_FunctionAttributeOffsets (stack references and offsetof of the
-// specializing interpreter); PyEval_GetLocals and _PyEval_GetFrameLocals,
-// which need the FrameLocalsProxy of Objects/frameobject.c; the setters and
-// getters of the coroutine origin tracking depth and of the async generator
-// hooks, which need fields of the thread state that do not exist yet;
-// PyEval_EvalCode, PyEval_EvalCodeEx, PyEval_EvalFrame(Ex), PyEval_GetFrame
+// specializing interpreter); PyEval_GetLocals and _PyEval_GetFrameLocals
+// (frameobject.go); the setters and getters of the coroutine origin tracking
+// depth and of the async generator hooks (sysmodule.go); PyEval_EvalCode, PyEval_EvalCodeEx, PyEval_EvalFrame(Ex), PyEval_GetFrame
 // and the globals and builtins helpers (ceval.go); PyEval_MergeCompilerFlags
 // and PyUnstable_Eval_RequestCodeExtraIndex (C API without users here).
 

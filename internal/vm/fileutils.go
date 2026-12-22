@@ -950,8 +950,7 @@ func _Py_stat(ts *ThreadState, path Value, statbuf *unix.Stat_t) int {
 	}
 
 	/* check for embedded null bytes */
-	// orochi: the check of PyBytes_AsStringAndSize(bytes, &cpath, NULL),
-	// which bytesobject.go does not have yet.
+	// PyBytes_AsStringAndSize(bytes, &cpath, NULL)
 	cpath = PyBytes_AS_STRING(bytes)
 	if strings.IndexByte(cpath, 0) >= 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "embedded null byte")

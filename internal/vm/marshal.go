@@ -11,10 +11,6 @@
 //     above 1, which orochi cannot know: see w_uniquely_referenced.
 //   - C's FILE * is an io.Writer for writing and an io.Reader for reading;
 //     the readers take from it the bytes they need and no more.
-//   - marshal.load() calls the file's read() where CPython calls its
-//     readinto() with a memoryview, which orochi does not have yet (see
-//     r_string); marshal.loads() takes bytes, the only bytes-like objects
-//     of orochi yet.
 //   - MAX_MARSHAL_STACK_DEPTH is CPython's value for the platforms that
 //     are not Windows, WASI or iOS, on every platform.
 

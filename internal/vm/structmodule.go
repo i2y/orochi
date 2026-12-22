@@ -52,10 +52,7 @@
 //     s_pack_internal gets the rest of the buffer from the offset on and
 //     writes the byte only when it lies inside it, which leaves the same
 //     bytes as CPython where it can be seen.
-//   - getargs.go has no "w*" format unit yet: s_pack_into does what
-//     PyArg_Parse(args[0], "w*", &buffer) does (convertsimple's 'w' case
-//     and vgetargs1's error for a single argument). PyLong_FromVoidPtr and
-//     PyLong_AsVoidPtr (Objects/longobject.c, not in the tree yet) are
+//   - PyLong_FromVoidPtr and PyLong_AsVoidPtr of Objects/longobject.c are
 //     inlined into nu_void_p and np_void_p, the pointer being a uintptr.
 //     PyUnicode_FromStringAndSize of the format's bytes is
 //     PyUnicode_DecodeUTF8, which it calls in C.
@@ -3119,8 +3116,6 @@ var Struct_unpack_from_parser = _PyArg_Parser{
 	fname:    "unpack_from",
 }
 
-// Struct_unpack_from is the parsing of Struct.unpack_from's arguments that
-// Argument Clinic generates.
 // struct_unpack_from_fast is Struct_unpack_from for an exact bytes or
 // bytearray buffer: their memory is contiguous without a Py_buffer, but
 // a bytearray's exports still pin it while the offset conversion may run
@@ -3163,6 +3158,8 @@ func struct_unpack_from_fast(ts *ThreadState, self *PyStructObject, args []Value
 	return res
 }
 
+// Struct_unpack_from is the parsing of Struct.unpack_from's arguments that
+// Argument Clinic generates.
 func Struct_unpack_from(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
 	return_value := NULL
 	nargs := builtinNargs(args, kwnames)

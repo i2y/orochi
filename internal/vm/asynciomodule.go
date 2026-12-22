@@ -424,8 +424,8 @@ func future_ensure_alive(ts *ThreadState, fut *FutureObj) int {
 	return 0
 }
 
-// ENSURE_FUTURE_ALIVE returns from the calling wrapper when fut is not
-// initialized (CPython's macro).
+// ensure_future_alive_value is the test of the macro ENSURE_FUTURE_ALIVE:
+// false, with an exception set, when fut is not initialized.
 func ensure_future_alive_value(ts *ThreadState, fut *FutureObj) bool {
 	return future_ensure_alive(ts, fut) == 0
 }

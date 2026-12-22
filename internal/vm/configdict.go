@@ -2,8 +2,8 @@
 // Python/initconfig.c of CPython 3.15.3: the conversion of PyConfig to and
 // from a dict, which Modules/getpath.c uses to run Modules/getpath.py.
 //
-// orochi: the public PyConfig_Get and PyConfig_Set APIs are still left
-// out (see initconfig.go); the spec table is here for the two internal
+// orochi: PyConfig_Get and PyConfig_Set, which only extension modules call,
+// are in capi_config_testcapi.go; the spec table is here for the two internal
 // conversions. The global_var column of the table, which ties a member to
 // a legacy process-wide variable such as Py_BytesWarningFlag, is left out:
 // orochi has no such variables. Reflection reaches the fields of PyConfig, whose Go names

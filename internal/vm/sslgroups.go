@@ -314,7 +314,7 @@ func sslParseGroupsList(list string) (ids []tls.CurveID, ok bool) {
 	return ids, ret > 0
 }
 
-// sslClinicSetError is _setSSLError(state, msg, 0, __FILE__, __LINE__) for a
+// sslSetErrorMessage is _setSSLError(state, msg, 0, __FILE__, __LINE__) for a
 // message of the caller's own, with no library or reason.
 func sslSetErrorMessage(ts *ThreadState, msg string, line int) {
 	state := ssl_get_state(ts)
@@ -752,7 +752,7 @@ func _ssl__SSLSocket_sendfile(ts *ThreadState, self Value, args []Value) Value {
 	return NULL
 }
 
-// sslSuiteInfo are the TLS 1.3 cipher suites of OpenSSL 3.6 that
+// sslTLS13Suites are the TLS 1.3 cipher suites of OpenSSL 3.6 that
 // SSL_CTX_set_ciphersuites knows by their standard names.
 var sslTLS13Suites = []sslCipherInfo{
 	{id: 0x1302, name: "TLS_AES_256_GCM_SHA384"},

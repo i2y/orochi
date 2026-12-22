@@ -389,6 +389,5 @@ func cjkUnicodeWriterPrepare2(writer *PyUnicodeWriter, c1, c2 rune) bool {
 	return _PyUnicodeWriter_Prepare(nil, writer, 2, maxc) >= 0
 }
 
-// cjkUnsafeSizeof is unsafe.Sizeof, named where the translation speaks of
-// the size of MultibyteCodec_State.
+// cjkStateSize is the size of C's MultibyteCodec_State.
 const cjkStateSize = int(unsafe.Sizeof(MultibyteCodec_State{}.c))

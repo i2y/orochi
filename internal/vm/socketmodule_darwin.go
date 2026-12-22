@@ -349,7 +349,7 @@ func socket_copy(dst unsafe.Pointer, src uintptr, n uintptr) {
 	}
 }
 
-// cString makes the NUL-terminated memory of s. A cstring that is NULL
+// socket_cstr makes the NUL-terminated memory of s. A cstring that is NULL
 // is a nil pointer.
 func socket_cstr(s cstring) (*byte, error) {
 	if s.isNULL() {
@@ -688,7 +688,7 @@ func socket_read_c_struct[T any](dst *T, src uintptr) {
 	socket_memcpy(unsafe.Pointer(dst), src, unsafe.Sizeof(*dst))
 }
 
-// socket_ptr_array_next copies pointer i of a C pointer array.
+// socket_ptr_array_at copies pointer i of a C pointer array.
 func socket_ptr_array_at(array uintptr, i int) uintptr {
 	var p uintptr
 	socket_memcpy(unsafe.Pointer(&p), array+uintptr(i)*8, 8)

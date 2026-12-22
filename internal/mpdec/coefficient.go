@@ -242,7 +242,7 @@ func coeffDigits(c coefficient) int64 {
 	return int64(len(c.w)-1)*rdigits + smallDigits(c.w[len(c.w)-1])
 }
 
-// numberOfWords is the word count of a coefficient with the given digits.
+// digitsToWords is the word count of a coefficient with the given digits.
 func digitsToWords(digits int64) int64 {
 	return (digits + rdigits - 1) / rdigits
 }

@@ -385,7 +385,7 @@ func sslX509GetExt(exts []sslX509Ext, oid string) (*sslX509Ext, int) {
 	return found, 0
 }
 
-// sslX509GetExtByOID is X509_get_ext_by_NID(x, nid, -1) >= 0.
+// sslX509HasExt is X509_get_ext_by_NID(x, nid, -1) >= 0.
 func sslX509HasExt(exts []sslX509Ext, oid string) bool {
 	for _, e := range exts {
 		if e.oid == oid {

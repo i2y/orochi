@@ -32,12 +32,7 @@
 //     PyErr_SetObject takes the exception as a *TypeObject in orochi, so
 //     raise_errmsg raises _PyErr_SetObject's SystemError itself for a
 //     JSONDecodeError that is not a type (as _PyErr_SetNoneValue does in
-//     ceval_gil.go). Like C, raise_errmsg imports json.decoder: while
-//     orochi cannot import Lib/json (it has no importer of source files
-//     yet), the import fails unless sys.modules has json and json.decoder
-//     (PyImport_Import imports the package json too), and the error of the
-//     import (ModuleNotFoundError: No module named 'json') is raised in
-//     place of JSONDecodeError, which is what C does when the import fails.
+//     ceval_gil.go).
 //   - _Py_EnterRecursiveCall counts calls (ceval.go), where CPython
 //     measures the C stack: a document or an object nested too deep raises
 //     RecursionError at another depth, with the message "maximum recursion

@@ -1,9 +1,8 @@
 // Translates Objects/exceptions.c of CPython 3.15.3: BaseException and the
 // built-in exception hierarchy.
 //
-// orochi: not yet translated are BaseExceptionGroup.split and .subgroup
-// and _PyExc_PrepReraiseStar (except*), and MemoryError's preallocated
-// instances (Go cannot recover from running out of memory).
+// orochi: MemoryError's preallocated instances are left out (Go cannot
+// recover from running out of memory).
 
 package vm
 

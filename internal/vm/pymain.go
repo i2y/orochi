@@ -1086,7 +1086,7 @@ func PyRun_AnyFileExFlags(ts *ThreadState, fp io.Reader, filename string, closei
 // the errno that fopen set.
 // orochi: C's errno is the second result. The file is opened with
 // os.OpenFile, which retries on EINTR (without calling the signal
-// handlers: there are none yet) and makes the descriptor non-inheritable
+// handlers) and makes the descriptor non-inheritable
 // (set_inheritable); the modes are those of fopen: "r", "w", "a", with "+"
 // and "b".
 func Py_fopen(ts *ThreadState, path Value, mode string) (*os.File, int) {

@@ -1,6 +1,6 @@
 // Package vm is the orochi runtime: the object model (CPython's Objects/), the
 // interpreter (Python/ceval.c) and the built-in modules, translated from
-// CPython 3.14.6 as DESIGN.md describes.
+// CPython 3.15.3 as DESIGN.md describes.
 //
 // Errors follow CPython's convention, which keeps the translations line by
 // line: a function that fails sets the exception on the thread state it takes

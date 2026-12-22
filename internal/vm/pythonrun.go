@@ -343,9 +343,10 @@ func _PyParser_ASTFromString(ts *ThreadState, str []byte, filename Value, start 
 // _PyParser_ASTFromFile parses the file fp, named filename, from the
 // start symbol start (Parser/peg_api.c). It returns nil with an exception
 // set on error.
-// orochi: the encoding, the prompts of an interactive file and errcode
-// are not passed yet (the interactive loop is not translated); the file's
-// encoding comes from its coding cookie.
+// orochi: the encoding, the prompts of an interactive file and errcode are
+// not arguments: the interactive loop has a function of its own
+// (pythonrun_interactive.go), and the file's encoding comes from its coding
+// cookie.
 func _PyParser_ASTFromFile(ts *ThreadState, fp io.Reader, filename Value, start int, flags *PyCompilerFlags) ast.ModTy {
 	if PySys_Audit(ts, "compile", Py_None, filename) < 0 {
 		return nil

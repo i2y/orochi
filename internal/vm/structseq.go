@@ -11,8 +11,9 @@
 // process). The static struct sequence types of the runtime are readied
 // with the other static types, once per process (see
 // _PyStructSequence_InitBuiltinWithFlags). PyType_FromSpecWithBases is
-// not translated yet, so _PyStructSequence_NewType makes its heap type
-// itself (structseq_type_from_spec).
+// only in the build with the _test modules (typeslots_testcapi.go), so
+// _PyStructSequence_NewType makes its heap type itself
+// (structseq_type_from_spec).
 
 package vm
 
@@ -708,10 +709,9 @@ func PyStructSequence_NewType(ts *ThreadState, desc *PyStructSequence_Desc) *Typ
 // Py_tp_members (members).
 //
 // orochi: PyType_FromSpecWithBases (PyType_FromMetaclass of
-// Objects/typeobject.c) is not translated, and orochi has no PyType_Spec;
-// this follows PyType_FromMetaclass's steps for this spec, in its order,
-// and should become a call of PyType_FromSpecWithBases once typeobject.go
-// has it. Left out are the steps that this spec never takes: the
+// Objects/typeobject.c) is translated for the build with the tag testcapi
+// only (typeslots_testcapi.go); this follows PyType_FromMetaclass's steps
+// for this spec, in its order. Left out are the steps that this spec never takes: the
 // __weaklistoffset__, __dictoffset__ and __vectorcalloffset__ members
 // (no field of a struct sequence has those names), Py_RELATIVE_OFFSET,
 // the Py_tp_base(s) and Py_tp_token slots, metaclasses (the bases are

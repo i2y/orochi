@@ -3,13 +3,13 @@
 // PyFile_GetLine, PyFile_WriteObject, PyFile_WriteString,
 // PyObject_AsFileDescriptor and _PyFile_Flush.
 //
-// orochi: left out are PyFile_FromFd (it needs the _io module),
-// _PyLong_FileDescriptor_Converter (Argument Clinic's converter for C
-// callers), Py_UniversalNewlineFgets and _Py_UniversalNewlineFgetsWithSize
-// (they read C's FILE streams, which orochi does not have), the stdprinter
-// type of the interpreter's start-up (PyFile_NewStdPrinter) and the
+// The other parts of the file are elsewhere: _PyLong_FileDescriptor_Converter
+// in posixmodule.go, _Py_UniversalNewlineFgetsWithSize in errors.go, the
 // open_code hook (PyFile_SetOpenCodeHook, PyFile_OpenCodeObject,
-// PyFile_OpenCode), which come with the io module.
+// PyFile_OpenCode) in iomodule.go, and, in the build with the tag testcapi,
+// PyFile_FromFd in limitedcapi_file_testcapi.go and the stdprinter type
+// (PyFile_NewStdPrinter) in capi_file_testcapi.go. orochi:
+// Py_UniversalNewlineFgets is left out: orochi has no FILE streams of C.
 
 package vm
 

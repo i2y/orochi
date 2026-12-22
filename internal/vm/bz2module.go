@@ -825,7 +825,7 @@ func _bz2_exec(ts *ThreadState, module Value) int {
 	return 0
 }
 
-// _bz2module is the definition of the _bz2 module. _bz2_traverse,
+// _bz2moduleDef is the definition of the _bz2 module. _bz2_traverse,
 // _bz2_clear and _bz2_free: orochi: left out (see the header).
 var _bz2moduleDef = PyModuleDef{
 	MName:  "_bz2",

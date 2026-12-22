@@ -24,8 +24,7 @@
 //     create_builtin does not make sys and builtins again but reloads them
 //     from the interpreter's copies of their dicts (get_core_module_dict),
 //     as CPython does. Left out with it are the package context of shared
-//     libraries, the dlopen flags, _PyImport_ClearExtension (for
-//     _testinternalcapi), the switch to the main interpreter in
+//     libraries, the dlopen flags, the switch to the main interpreter in
 //     import_run_extension (which is for single-phase modules, whose init
 //     function runs once in the main interpreter), the GIL slots of the
 //     free-threaded build and the DTrace probes.

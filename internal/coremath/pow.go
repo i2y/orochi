@@ -50,7 +50,7 @@ import (
 // (CORE_MATH_NOCHECK_UNDERFLOW is not), so the code under #ifndef FAST is
 // kept, and the code under #ifdef FAST is dropped.
 
-// FLAG_T is the C's fexcept_t, the flags inexact and underflow; here the flag
+// pow_FLAG_T is the C's fexcept_t, the flags inexact and underflow; here the flag
 // of underflow only, as inexact is not tracked (fenv.go). The C's code for x86
 // reads the same flags with _mm_getcsr; this is its portable code.
 type pow_FLAG_T = fexcept_t

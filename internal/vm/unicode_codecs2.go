@@ -17,8 +17,9 @@
 //   - The UTF-16 and UTF-32 encoders build the bytes in a []byte whose code
 //     units are stored in the machine's byte order (binary.NativeEndian), as
 //     C stores them through unsigned short and uint32_t pointers.
-//   - The MBCS and code page codecs (MS_WINDOWS) are left out, as are the
-//     locale codecs (PyUnicode_DecodeLocale, PyUnicode_EncodeLocale).
+//   - The MBCS and code page codecs (MS_WINDOWS) are left out. The locale
+//     codecs (PyUnicode_DecodeLocale, PyUnicode_EncodeLocale) are in
+//     fileutils.go.
 
 package vm
 

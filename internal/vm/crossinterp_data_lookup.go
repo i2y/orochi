@@ -347,8 +347,8 @@ type _PyBytes_data_t struct {
 	bytes string
 }
 
-// bytesData returns the _PyBytes_data_t at the start of the data of a
-// wrapped bytes object (_PyBytes_GetXIDataWrapped).
+// bytesDataHolder is the data of a wrapped bytes object
+// (_PyBytes_GetXIDataWrapped), which starts with a _PyBytes_data_t.
 type bytesDataHolder interface {
 	bytesData() *_PyBytes_data_t
 }

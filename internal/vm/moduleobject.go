@@ -658,8 +658,8 @@ func _PyImport_ImportlibModuleRepr(ts *ThreadState, m Value) Value {
 }
 
 // module_repr_from_spec is _module_repr_from_spec of importlib: the repr
-// of a module from its spec. orochi: the namespace loader case comes with
-// importlib.
+// of a module from its spec. orochi: without the case of a namespace
+// loader, which only importlib makes.
 func module_repr_from_spec(ts *ThreadState, spec Value) Value {
 	attr := func(name string) Value { return PyObject_GetAttr(ts, spec, internedValue(ts, name)) }
 	repr := func(v Value) (string, bool) {

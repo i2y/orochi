@@ -1988,8 +1988,6 @@ func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	return Py_None
 }
 
-// sslSocketRead is _ssl__SSLSocket_read_impl; mem is the buffer of the
-// optional buffer argument (hasBuffer).
 // readRecord is the input operation of SSL_read, and of SSL_shutdown while
 // it waits for the peer's close_notify: crypto/tls reads one record, whose
 // plaintext goes to e.plain. User-visible reads may use a different size on
@@ -2042,6 +2040,8 @@ func (e *sslEngine) hasFailed() bool {
 	return e.failed
 }
 
+// sslSocketRead is _ssl__SSLSocket_read_impl; mem is the buffer of the
+// optional buffer argument (hasBuffer).
 func sslSocketRead(ts *ThreadState, self Value, size int, hasBuffer bool, mem []byte) Value {
 	for {
 		data, again := sslSocketReadOnce(ts, self, size, hasBuffer, mem)

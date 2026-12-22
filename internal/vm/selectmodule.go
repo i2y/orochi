@@ -39,9 +39,9 @@
 //   - The objects that own a file descriptor (epoll and kqueue objects)
 //     keep it in a struct of its own (pyEpoll_fds, kqueue_queue_fds), so
 //     that a Go cleanup (runtime.AddCleanup) can close it when the object
-//     is collected: orochi has no deallocators, and finalizers are not
-//     called (DESIGN.md, "Finalization"). pyepoll_dealloc and
-//     kqueue_queue_finalize close the descriptor in C.
+//     is collected: orochi has no deallocators (DESIGN.md,
+//     "Finalization"). pyepoll_dealloc and kqueue_queue_finalize close the
+//     descriptor in C.
 //   - fd_set is golang.org/x/sys/unix's FdSet, whose Set, IsSet and Zero
 //     are FD_SET, FD_ISSET and FD_ZERO; struct pollfd is its PollFd.
 //   - PyObject_DelAttrString(m, "poll") is PyObject_DelAttr with the str.

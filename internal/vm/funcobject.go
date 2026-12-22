@@ -423,7 +423,6 @@ func func_set_code(ts *ThreadState, self, value Value, closure any) int {
 	return 0
 }
 
-// func_get_name is function.__name__.
 // func_get_doc is function.__doc__: None when it was deleted.
 func func_get_doc(ts *ThreadState, self Value, closure any) Value {
 	doc := asFunction(self).funcDoc
@@ -457,6 +456,7 @@ func func_set_module(ts *ThreadState, self, value Value, closure any) int {
 	return 0
 }
 
+// func_get_name is function.__name__.
 func func_get_name(ts *ThreadState, self Value, closure any) Value { return asFunction(self).funcName }
 
 // func_set_name sets function.__name__.

@@ -6889,8 +6889,8 @@ func Pickler_setattr(ts *ThreadState, self Value, name *StrObject, value Value) 
 	return PyObject_GenericSetAttr(ts, self, name, value)
 }
 
-// picklerBinMember is the member bin of a Pickler (Py_T_INT), and
-// picklerFastMember its member fast.
+// picklerIntMember is a member of a Pickler of the type Py_T_INT: bin or
+// fast.
 func picklerIntMember(name string, field func(*PicklerObject) *int) PyMemberDef {
 	return PyMemberDef{
 		Name: name,

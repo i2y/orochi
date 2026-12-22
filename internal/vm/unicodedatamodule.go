@@ -64,8 +64,7 @@
 //   - The PyMem_ allocations and their failures (PyErr_NoMemory) are gone:
 //     a Go allocation does not fail.
 //   - PyOS_mystrnicmp of Python/pystrcmp.c (PyOS_strnicmp is a macro for
-//     it), which _getcode and find_syllable call, is translated here: it
-//     has no other user yet.
+//     it), which _getcode and find_syllable call, is translated here.
 
 package vm
 
@@ -2223,8 +2222,6 @@ const unicodedata_UCD_lookup__doc__ = "lookup($self, name, /)\n" +
 	"If a character with the given name is found, return the\n" +
 	"corresponding character.  If not found, KeyError is raised."
 
-// unicodedata_UCD_lookup is the parsing of lookup's argument that Argument
-// Clinic generates.
 const unicodedata_isxidstart__doc__ = "isxidstart($module, chr, /)\n" +
 	"--\n" +
 	"\n" +
@@ -2311,6 +2308,8 @@ func unicodedata_isxidcontinue_impl(ts *ThreadState, module Value, chr int) Valu
 	return PyBool_FromLong(_PyUnicode_IsXidContinue(rune(chr)))
 }
 
+// unicodedata_UCD_lookup is the parsing of lookup's argument that Argument
+// Clinic generates.
 func unicodedata_UCD_lookup(ts *ThreadState, self, arg Value) Value {
 	return_value := NULL
 	var name string

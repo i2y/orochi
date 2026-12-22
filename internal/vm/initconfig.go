@@ -18,9 +18,10 @@
 //     config_set_global_vars, preconfig_get_global_vars and
 //     preconfig_set_global_vars, PySys_AddWarnOption and PySys_AddXOption
 //     before the initialization (_PySys_ReadPreinitWarnOptions,
-//     _PySys_ReadPreinitXOptions), and the PyInitConfig, PyConfig_Get,
-//     PyConfig_Set, _PyConfig_AsDict and _PyConfig_FromDict APIs are left
-//     out. The pre-initialization is per run (see _PyRuntimeState in
+//     _PySys_ReadPreinitXOptions), and the PyInitConfig API are left out.
+//     PyConfig_Get and PyConfig_Set are in capi_config_testcapi.go,
+//     _PyConfig_AsDict and _PyConfig_FromDict in configdict.go. The
+//     pre-initialization is per run (see _PyRuntimeState in
 //     pylifecycle.go).
 //   - The locale: orochi decodes and encodes the command line, the
 //     environment and the file names as UTF-8 (CPython does so on macOS,

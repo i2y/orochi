@@ -7,7 +7,7 @@ package vm
 
 import "golang.org/x/sys/unix"
 
-// F_FULLFSYNC is <sys/fcntl.h>'s F_FULLFSYNC.
+// mmap_F_FULLFSYNC is <sys/fcntl.h>'s F_FULLFSYNC.
 const mmap_F_FULLFSYNC = 51
 
 // mmap_HAVE_MREMAP is CPython's HAVE_MREMAP on darwin.
