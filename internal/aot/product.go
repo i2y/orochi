@@ -254,13 +254,15 @@ func (f *Function) successors(pc int) []int {
 // than in the interpreter, since the registers are written to the frame and
 // taken out of it again.
 const (
-	savedMove    = 3   // of a register, a constant or a name that is known
-	savedTyped   = 10  // arithmetic, a comparison, an item, an attribute, a jump
-	savedCall    = 40  // of a compiled function
-	savedGeneric = -5  // any instruction in its generic form
-	savedAnyCall = -20 // a call in its generic form
-	savedLeave   = -80 // the interpreter goes on, and enters the loop again
-	leastSaved   = 20  // in a turn, below which the code is not worth its size
+	savedMove    = 0   // of a register, a constant or a name that is known
+	savedTyped   = 4   // arithmetic, a comparison, an item, an attribute, a jump
+	savedCall    = 10  // of a compiled function
+	savedQuick   = 1   // an instruction in its generic form that first tries the part without Python code
+	savedGeneric = -3  // any other instruction in its generic form
+	savedAnyIter = -6  // a step of an iterator in its generic form
+	savedAnyCall = -10 // a call in its generic form
+	savedLeave   = -40 // the interpreter goes on, and enters the loop again
+	leastSaved   = 6   // in a turn, below which the code is not worth its size
 	loopTurns    = 10  // the turns that a loop is taken to have
 )
 
@@ -296,10 +298,15 @@ func (l *Loop) saves() int {
 		switch op := f.Code.Instrs[pc].Op; {
 		case ti.info.Class == opLeave:
 			saved = savedLeave
+		case f.quick(pc):
+			saved = savedQuick
 		case ti.info.Class == opGeneric && ti.rule == nil:
 			saved = savedGeneric
-			if op == bytecode.OpCall || op == bytecode.OpCallKw || op == bytecode.OpCallEx {
+			switch op {
+			case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx:
 				saved = savedAnyCall
+			case bytecode.OpForIter:
+				saved = savedAnyIter
 			}
 		case ti.info.Call != nil:
 			saved = savedCall

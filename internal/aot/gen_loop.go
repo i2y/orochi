@@ -149,6 +149,8 @@ func (fg *funcGen) analyzeLoop() error {
 // on its way to s.
 func (fg *funcGen) loopAfter(pc, s int) (dirty, held []bool) {
 	in, info := fg.co.Instrs[pc], &fg.fn.Instrs[pc].info
+	quick := fg.fn.quick(pc)
+	whole := info.Class == opGeneric && !quick // the frame has all before it, and its results
 	dirty, held = slices.Clone(fg.dirty[pc]), slices.Clone(fg.loop.held[pc])
 	call := fg.fn.Instrs[pc].Call
 	fast := fg.g.callsFast(call)
@@ -158,11 +160,11 @@ func (fg *funcGen) loopAfter(pc, s int) (dirty, held []bool) {
 			dirty[r] = dirty[r] && !ok
 		}
 	}
-	if info.Flushes && !fast {
+	if info.Flushes && !quick && !fast {
 		// The frame has the locals, the names and the iterators, and before a
 		// generic instruction everything.
 		for r := range dirty {
-			if _, iter := fg.loop.iters[r]; iter || info.Class == opGeneric || !fg.loop.temporary(r) {
+			if _, iter := fg.loop.iters[r]; iter || whole || !fg.loop.temporary(r) {
 				dirty[r] = false
 			}
 		}
@@ -176,11 +178,11 @@ func (fg *funcGen) loopAfter(pc, s int) (dirty, held []bool) {
 	}
 	for _, ws := range lists {
 		for _, w := range ws {
-			dirty[w.Reg], held[w.Reg] = info.Class != opGeneric, true
+			dirty[w.Reg], held[w.Reg] = !whole, true
 		}
 	}
-	if in.Op == bytecode.OpForIter && info.Class != opGeneric {
-		dirty[in.B] = true // the step changes the iterator
+	if in.Op == bytecode.OpForIter && info.Class != opGeneric { // the step changes the iterator
+		dirty[in.B] = true
 	}
 	return dirty, held
 }
@@ -298,21 +300,35 @@ func (fg *funcGen) leaveGlobals(pc int) {
 		return
 	}
 	for _, r := range dictsOf(fg.fn, pc) {
-		fg.stopIf(StopGlobal, fmt.Sprintf("aotrt.IsGlobals(f, %s)", fg.regVar(int(r), KindDict)), pc)
+		fg.stopIf(StopGlobal, fmt.Sprintf("aotrt.IsGlobals(f, %s)", fg.regVar(int(r), fg.slot(pc, int(r)).Type.Kind)), pc)
 	}
 }
 
-// dictsOf returns the registers with a dict that the typed instruction pc of f
-// takes.
+// dictsOf returns the registers whose items the instruction pc of f takes or
+// stores where they have a dict, for one that is typed or quick.
 func dictsOf(f *Function, pc int) []int32 {
 	in, ti := f.Code.Instrs[pc], &f.Instrs[pc]
-	if ti.info.Class == opGeneric || ti.info.Class == opLeave || in.Op == bytecode.OpMove {
+	call := false
+	switch in.Op {
+	case bytecode.OpGetItem, bytecode.OpStoreItem, bytecode.OpDeleteItem, bytecode.OpIn, bytecode.OpNotIn, bytecode.OpGetIter,
+		bytecode.OpDictUpdate, bytecode.OpSetUpdate, bytecode.OpListExtend, bytecode.OpEq, bytecode.OpNe:
+	case bytecode.OpCall, bytecode.OpCallKw:
+		call = true
+	default:
 		return nil
 	}
 	reads, _ := bytecode.RegEffects(f.Code, in)
-	reads = slices.Clone(reads)
-	slices.Sort(reads)
-	return slices.DeleteFunc(slices.Compact(reads), func(r int32) bool { return r < 0 || ti.In[r].Type.Kind != KindDict })
+	var out []int32
+	for _, r := range reads {
+		if r < 0 || slices.Contains(out, r) {
+			continue
+		}
+		switch k := ti.In[r].Type.Kind; {
+		case k == KindDict || k == KindObject || k == KindOptional || k == KindSelf && call && len(ti.info.Call.Callees()) == 0:
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // sameNames returns the code that finds the places of the names again after
@@ -697,11 +713,14 @@ func (fg *funcGen) namesOf(call *Call) (used, stored []bool) {
 		u := fg.g.varsOf(f)
 		for _, r := range names {
 			store, ok := u[fg.co.Names[fg.loop.nameOfReg(r).index]]
-			used[r], stored[r] = used[r] || ok, stored[r] || store
+			used[r], stored[r] = used[r] || ok || u[anyName], stored[r] || store || u[anyName]
 		}
 	}
 	return used, stored
 }
+
+// anyName stands for all names in what varsOf returns.
+const anyName = ""
 
 // varsOf returns the names of the global variables that f and the functions
 // that it calls use, each with whether they store it.
@@ -726,6 +745,9 @@ func (g *generator) varsOf(f *Function) map[string]bool {
 				vars[fn.Code.Names[in.B]] = vars[fn.Code.Names[in.B]]
 			case in.Op == bytecode.OpLoadAttr:
 				vars[fn.Code.Names[in.C]] = vars[fn.Code.Names[in.C]]
+			}
+			if len(ti.Call.Callees()) == 0 && len(dictsOf(fn, pc)) > 0 {
+				vars[anyName] = true // it could be the dict of the variables
 			}
 			for _, callee := range ti.Call.Callees() {
 				if !seen[callee] {

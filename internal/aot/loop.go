@@ -227,6 +227,11 @@ func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 	case *boundMethod:
 		refs = append(refs, load.refs...)
 	}
+	if slices.Contains(f.Stops, StopOperand) {
+		if _, ok := f.Data.(*expected); !ok && f.rule != nil && quickOp(ins.Op) {
+			typed = false // the generic form goes on in the loop, whatever the operands are
+		}
+	}
 	if len(refs) > 0 && !slices.ContainsFunc(refs, func(ref *funcRef) bool { return ref != nil && ref.cand != nil && ref.cand.fn != nil }) {
 		typed = false
 	}
@@ -314,7 +319,7 @@ func makeLoop(whole *analysis, header int, back []int, state []aval, names []nam
 	}
 	// What the Go reads, without what only the code after a leave does.
 	reads = readFirst(code, header, a.nregs, func(pc int) []int { return f.successors(pc) },
-		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric })
+		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric && !f.quick(pc) })
 	used := make([]bool, len(names))
 	for pc := range f.Instrs {
 		if ti := &f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {

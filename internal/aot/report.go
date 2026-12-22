@@ -115,7 +115,10 @@ func (r *Report) Verdict(qualname string) *Verdict {
 
 // Format writes the report: a line per def, with the accepted functions'
 // signatures, globals and stops, and the rejected ones' reasons. A function
-// that is compiled without a frame of the interpreter is "frameless".
+// that is compiled without a frame of the interpreter is "frameless". The
+// loops that can be compiled on their own follow their function, those of the
+// module's code and of lambdas the last def: the interpreter enters them in a
+// function that is rejected too.
 func (r *Report) Format(w io.Writer) {
 	accepted := 0
 	for _, v := range r.Verdicts {
@@ -124,9 +127,27 @@ func (r *Report) Format(w io.Writer) {
 		}
 	}
 	fmt.Fprintf(w, "%s: %d functions, %d accepted\n", r.Filename, len(r.Verdicts), accepted)
+	shown := map[string]bool{}
+	loops := func(name string) {
+		if shown[name] {
+			return
+		}
+		shown[name] = true
+		for _, l := range r.Loops {
+			if l.Key.QualName == name {
+				l.format(w, r.Filename)
+			}
+		}
+	}
+	defer func() {
+		for _, l := range r.Loops {
+			loops(l.Key.QualName)
+		}
+	}()
 	for _, v := range r.Verdicts {
 		if !v.Accepted {
 			fmt.Fprintf(w, "%s:%d: %s: rejected [%s] line %d: %s\n", r.Filename, v.Line, v.QualName, v.Reason, v.At, v.Message)
+			loops(v.QualName)
 			continue
 		}
 		f := v.Func
@@ -162,7 +183,27 @@ func (r *Report) Format(w io.Writer) {
 			fmt.Fprintf(w, "; stops: %s", strings.Join(parts, ", "))
 		}
 		fmt.Fprintln(w)
+		loops(v.QualName)
 	}
+}
+
+// format writes the line of a loop.
+func (l *Loop) format(w io.Writer, file string) {
+	typed, generic := 0, 0
+	for pc := range l.Func.Instrs {
+		switch ti := &l.Func.Instrs[pc]; {
+		case !ti.Reachable || ti.info.Class == opLeave:
+		case ti.info.Class == opGeneric && ti.rule == nil:
+			generic++
+		default:
+			typed++
+		}
+	}
+	what := "compiled"
+	if !l.Worth {
+		what = "left to the interpreter, too little of it is typed"
+	}
+	fmt.Fprintf(w, "%s:%d: %s: loop %s: %d instructions typed, %d generic\n", file, l.Line, l.Key.QualName, what, typed, generic)
 }
 
 // String returns the report as Format writes it.

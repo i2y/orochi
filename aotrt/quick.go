@@ -54,6 +54,28 @@ func QuickHas(ts *Thread, o, x Value) (r, ok bool) { return vm.AOTQuickHas(ts, o
 func QuickSeq(o Value, n int) bool { return vm.AOTQuickSeq(o, n) }
 func QuickAt(o Value, i int) Value { return vm.AOTQuickAt(o, i) }
 
+// QuickSetAdd adds v to an exact set.
+func QuickSetAdd(ts *Thread, set, v Value) bool {
+	set, ok := vm.AOTAsSet(set)
+	return ok && vm.AOTSetPut(ts, set, v)
+}
+
+// QuickAttr is the LoadAttr at pc of f of the object obj, where its inline
+// cache has the place of the value in the instance.
+func QuickAttr(f *Frame, pc int, obj Value) (v Value, ok bool) { return vm.AOTQuickAttr(f, pc, obj) }
+
+// QuickMethod is the LoadMethod at pc of f, where its inline cache has the
+// function; the object is the first argument of its call.
+func QuickMethod(f *Frame, pc int, obj Value) (meth Value, ok bool) {
+	return vm.AOTQuickMethod(f, pc, obj)
+}
+
+// QuickNext is Next for any object: IterStop for one whose step can run Python
+// code or raise, and for an iterator of the globals of f.
+func QuickNext(ts *Thread, f *Frame, it Value) (v Value, state int) {
+	return vm.AOTQuickNext(ts, f, it)
+}
+
 // IsNull reports whether v is no object.
 func IsNull(v Value) bool { return v.IsNULL() }
 
