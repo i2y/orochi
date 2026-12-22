@@ -241,7 +241,8 @@ func TestRecycledArraysDoNotChangeOutput(t *testing.T) {
 			// with garbage and run again.
 			resetRecycled()
 			recycleEncode(t, c)
-			if poisonRecycled(r) == 0 {
+			// An encoder without data makes no arrays.
+			if poisonRecycled(r) == 0 && len(c.input) > 0 {
 				t.Fatalf("%s: nothing was recycled", c.name)
 			}
 			got := recycleEncode(t, c)
@@ -378,5 +379,36 @@ func TestRecycledArraysAreNotRetained(t *testing.T) {
 	got := recycleEncode(t, c)
 	if len(got) == 0 {
 		t.Fatal("no output")
+	}
+}
+
+// TestArraysGrowWithData checks that an encoder of a large dictionary, and
+// a decoder of a stream whose header asks for one, allocate for the data
+// that they get, not for the dictionary.
+func TestArraysGrowWithData(t *testing.T) {
+	allocated := func(f func()) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	resetRecycled()
+	if n := allocated(func() {
+		var s Stream
+		if ret := EasyEncoder(&s, 9, CheckCRC64); ret != OK {
+			t.Fatal(ret)
+		}
+		s.End()
+	}); n > 4<<20 {
+		t.Errorf("an encoder of preset 9 without data allocates %d bytes", n)
+	}
+	// The .lzma header: lc/lp/pb, a dictionary of 4 GiB - 1, no size.
+	input := append([]byte{0x5d, 0xff, 0xff, 0xff, 0xff}, bytes.Repeat([]byte{0xff}, 8)...)
+	input = append(input, 0, 0x3c, 0x6e, 0x9f, 0x07, 0xff, 0xff, 0xff)
+	if n := allocated(func() {
+		recycleDecode(func(s *Stream) Ret { return AloneDecoder(s, 1<<40) }, input)
+	}); n > 4<<20 {
+		t.Errorf("a decoder of a dictionary of 4 GiB allocates %d bytes for %d bytes of input", n, len(input))
 	}
 }

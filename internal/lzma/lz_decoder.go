@@ -36,6 +36,29 @@ type dict struct {
 	needReset  bool
 }
 
+// lzDictFirstSize is the size of the first array of a larger dictionary.
+const lzDictFirstSize = 1 << 20
+
+// grow makes room for limit bytes in d.buf. liblzma allocates the whole
+// dictionary at once, up to 4 GiB as the header of the stream says, but the
+// system gives the pages only when the decoder writes them. In Go a large
+// array can be cleared when it is made, and it counts for the pace of the
+// collector, so the array starts small and grows with the data. Up to the
+// first wrap only the bytes before d.pos are read, and a wrap needs the
+// whole array.
+func (d *dict) grow(limit int) {
+	size := max(len(d.buf), lzDictFirstSize)
+	for size < limit {
+		size *= 2
+	}
+	buf := lzDictionaryAlloc(min(size, d.size+lzDictExtra))
+	copy(buf, d.buf[:d.pos])
+	if d.buf != nil {
+		lzDictionaryRelease(d.buf)
+	}
+	d.buf = buf
+}
+
 type lzOptions struct {
 	beforeSize     int
 	dictSize       int
@@ -161,6 +184,9 @@ func decodeLZBuffer(coder *lzCoder, in []byte, inPos *int, inSize int, out []byt
 
 		dictStart := coder.dict.pos
 		coder.dict.limit = coder.dict.pos + min(outSize-*outPos, coder.dict.size-coder.dict.pos)
+		if coder.dict.limit > len(coder.dict.buf) {
+			coder.dict.grow(coder.dict.limit)
+		}
 		ret := coder.lz.code(coder.lz.coder, &coder.dict, in, inPos, inSize)
 
 		copySize := coder.dict.pos - dictStart
@@ -260,15 +286,17 @@ func lzDecoderInit(next *nextCoder, filters []filterInfo,
 	allocSize := options.dictSize + 2*lzDictRepeatMax
 
 	if coder.dict.size != allocSize {
-		coder.dict.size = 0
-		coder.dict.buf = lzDictionaryAlloc(allocSize + lzDictExtra)
 		coder.dict.size = allocSize
+		coder.dict.buf = lzDictionaryAlloc(min(allocSize+lzDictExtra, lzDictFirstSize))
 	}
 
 	lzDecoderReset(coder)
 
 	if len(options.presetDict) > 0 && options.presetDictSize > 0 {
 		copySize := min(int(options.presetDictSize), options.dictSize)
+		if lzDictInitPos+copySize > len(coder.dict.buf) {
+			coder.dict.grow(lzDictInitPos + copySize)
+		}
 		offset := int(options.presetDictSize) - copySize
 		copy(coder.dict.buf[coder.dict.pos:coder.dict.pos+copySize],
 			options.presetDict[offset:offset+copySize])
