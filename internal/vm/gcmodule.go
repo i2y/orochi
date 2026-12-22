@@ -534,48 +534,35 @@ func collectGoGarbage() {
 // whether it has.
 // One counts as executed once it has run.
 func waitGoFinalizers(limit time.Duration) bool {
-	samples := []metrics.Sample{
-		{Name: "/gc/cleanups/queued:cleanups"},
-		{Name: "/gc/cleanups/executed:cleanups"},
-		{Name: "/gc/finalizers/queued:finalizers"},
-		{Name: "/gc/finalizers/executed:finalizers"},
-	}
-	metrics.Read(samples)
-	var queued [2]uint64
-	for i := range queued {
-		if samples[2*i].Value.Kind() != metrics.KindUint64 {
-			return true
-		}
-		queued[i] = samples[2*i].Value.Uint64()
-	}
-	for wait := waitAtMost(limit); ; {
-		pending := false
-		for i := range queued {
-			v := samples[2*i+1].Value
-			if v.Kind() == metrics.KindUint64 && v.Uint64() < queued[i] {
-				pending = true
-			}
-		}
-		if !pending || wait.over() {
-			return !pending
+	queued, ran := goFinalizers()
+	for wait := waitAtMost(limit); ran[0] < queued[0] || ran[1] < queued[1]; _, ran = goFinalizers() {
+		if wait.over() {
+			return false
 		}
 		time.Sleep(50 * time.Microsecond)
-		metrics.Read(samples)
 	}
+	return true
 }
 
-// goFinalizersRun returns the number of the cleanups and finalizers that Go has
-// run.
-func goFinalizersRun() uint64 {
-	samples := [2]metrics.Sample{{Name: "/gc/cleanups/executed:cleanups"}, {Name: "/gc/finalizers/executed:finalizers"}}
+// goFinalizers returns how many cleanups, and how many finalizers, Go has queued
+// and run so far.
+func goFinalizers() (queued, ran [2]uint64) {
+	samples := [4]metrics.Sample{
+		{Name: "/gc/cleanups/queued:cleanups"},
+		{Name: "/gc/finalizers/queued:finalizers"},
+		{Name: "/gc/cleanups/executed:cleanups"},
+		{Name: "/gc/finalizers/executed:finalizers"},
+	}
 	metrics.Read(samples[:])
-	n := uint64(0)
 	for i := range samples {
-		if v := samples[i].Value; v.Kind() == metrics.KindUint64 {
-			n += v.Uint64()
+		if samples[i].Value.Kind() != metrics.KindUint64 {
+			return [2]uint64{}, [2]uint64{}
 		}
 	}
-	return n
+	for i := range queued {
+		queued[i], ran[i] = samples[i].Value.Uint64(), samples[2+i].Value.Uint64()
+	}
+	return queued, ran
 }
 
 // _PyGC_GetReferrers returns the list of the tracked objects that refer to

@@ -119,10 +119,10 @@ type droppedState struct {
 	// closed, or that fileWriter.flush wrote. Another thread may do that
 	// while a call asks the system for the size of the file.
 	written uint64
-	// finalizersSlow is set when Go did not run its finalizers in time, and
-	// finalizersRan is the number of those that it had run then.
-	finalizersSlow bool
-	finalizersRan  uint64
+	// finalizersSlow says which of Go's cleanups and finalizers did not all run
+	// in time, and finalizersRan how many had run then.
+	finalizersSlow [2]bool
+	finalizersRan  [2]uint64
 	// looking is set while collectDropped looks, and fresh are the numbers of
 	// the objects that this look has found, that the program may have dropped,
 	// and that are not in kept: those for which a collection has run, and which
@@ -629,12 +629,21 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 // of the host keeps Go's goroutine busy, only the first call waits for it.
 func (fs *finalizerState) finalizersWait() bool {
 	limit := 100 * time.Millisecond
-	if fs.finalizersSlow && fs.finalizersRan == goFinalizersRun() {
-		limit = 0
+	if fs.finalizersSlow != [2]bool{} {
+		_, ran := goFinalizers()
+		for i, slow := range fs.finalizersSlow {
+			if slow && ran[i] == fs.finalizersRan[i] {
+				limit = 0
+			}
+		}
 	}
-	fs.finalizersSlow = !waitGoFinalizers(limit)
-	if fs.finalizersSlow {
-		fs.finalizersRan = goFinalizersRun()
+	fs.finalizersSlow = [2]bool{}
+	if !waitGoFinalizers(limit) {
+		queued, ran := goFinalizers()
+		for i := range ran {
+			fs.finalizersSlow[i] = ran[i] < queued[i]
+		}
+		fs.finalizersRan = ran
 	}
 	return fs.finalizerQueueLen() > 0
 }

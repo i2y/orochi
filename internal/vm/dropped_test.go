@@ -716,3 +716,30 @@ app.all = [gzip.GzipFile(fileobj=io.BytesIO(), mode="wb") for _ in range(100)]
 		t.Error(err)
 	}
 }
+
+// TestDroppedFinalizerBlocks checks that a finalizer of the host that never ends
+// holds up the first look only, also when cleanups go on.
+func TestDroppedFinalizerBlocks(t *testing.T) {
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	started, end := make(chan struct{}), make(chan struct{})
+	runtime.SetFinalizer(&struct{ p *int }{}, func(any) { close(started); <-end })
+	runtime.GC()
+	<-started
+	defer waitGoFinalizers(10 * time.Second)
+	defer close(end)
+	// One that waits in the queue counts as not run.
+	runtime.SetFinalizer(&struct{ p *int }{}, func(any) {})
+	runtime.GC()
+	fs.finalizersWait()
+	for range 3 {
+		ran := make(chan struct{})
+		runtime.AddCleanup(&struct{ p *int }{}, func(c chan struct{}) { close(c) }, ran)
+		runtime.GC()
+		<-ran
+		start := time.Now()
+		if fs.finalizersWait(); time.Since(start) >= 100*time.Millisecond {
+			t.Fatalf("a look waited %v", time.Since(start))
+		}
+	}
+}
