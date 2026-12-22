@@ -136,11 +136,6 @@ type asyncReports struct {
 	coroSites [coroSitesLen]coroSite
 	// sentinel is set while a gcSentinel waits for the next collection.
 	sentinel bool
-	// heapBase is the live heap that the lists did not add to, and
-	// recollected says that afterCollection started the last collection
-	// itself (recollect).
-	heapBase    uint64
-	recollected bool
 }
 
 // coroRecord is what the warning about a coroutine that was never awaited
@@ -196,31 +191,7 @@ func (fs *finalizerState) afterCollection(ts *ThreadState) {
 	})
 	if waiting {
 		fs.armSentinel(ts)
-		fs.recollect()
-	}
-}
-
-// recollectMin is the live heap below which recollect does nothing.
-const recollectMin = 64 << 20
-
-// recollect starts another collection when the live heap has doubled in the
-// one that just ended. The objects of the lists were alive in it only because
-// they were young, with all they refer to, and Go lets the heap grow in
-// proportion to what a collection finds alive: six times as large in
-// cmd/orochi. A program that drops much data with such objects, as a server
-// whose tasks fail with nobody to look at them, would find a larger share of
-// a larger heap alive each time.
-func (fs *finalizerState) recollect() {
-	live := liveHeap()
-	switch {
-	case fs.recollected:
-		fs.recollected = false
-		fs.heapBase = live
-	case live >= max(recollectMin, 2*fs.heapBase):
-		fs.recollected = true
-		go runtime.GC()
-	default:
-		fs.heapBase = min(fs.heapBase, live)
+		fs.unwindIfGrown(ts)
 	}
 }
 

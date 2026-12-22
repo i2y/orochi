@@ -75,7 +75,8 @@
 // exceptions that nobody retrieved are in finalize_asyncio.go. Futures and
 // tasks (FutureObj_finalize, TaskObj_finalize) have no Go finalizer, and
 // generators and coroutines get theirs at the first collection they are
-// alive at.
+// alive at. What bounds the memory that dead objects hold until their
+// finalizers have run is in finalize_unwind.go.
 
 package vm
 
@@ -168,6 +169,9 @@ type finQueued struct {
 	// collected is set, and the rest empty, for the note that a collection
 	// of Go's has ended (gcSentinel).
 	collected bool
+	// unwound is set, with the highest seq, for the note that a collection of
+	// an unwinding has queued what it found (unwindRun.collect).
+	unwound *unwindRound
 }
 
 // finalizerState is the state of the finalizers of an interpreter
@@ -220,6 +224,14 @@ type finalizerState struct {
 	// (finalizerReleaseRegistered) that their objects' cleanups have not
 	// queued yet. A cleanup may decrement it on a goroutine of Go's.
 	releases atomic.Int64
+
+	// unwind is the last unwinding during which a finalizer ran, and unwindSeq
+	// the number of the newest object when that began (finalize_unwind.go).
+	unwind    *unwindRun
+	unwindSeq uint64
+	// unwindDue is set when a finalizer has run since the queue was last
+	// empty: runQueue can return before it is.
+	unwindDue bool
 
 	asyncReports
 }
@@ -518,6 +530,7 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 		return
 	}
 	interp.fin.enqueue(interp, finQueued{o: o, seq: seq})
+	unwindQueued(interp)
 }
 
 // finalizerEnqueueAction queues action to run with the GIL on a thread of
@@ -607,6 +620,10 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		if len(fs.batch) == 0 {
 			fs.batch = nil
 			fs.mu.Unlock()
+			if fs.unwindDue {
+				fs.unwindDue = false
+				fs.unwindIfGrown(ts)
+			}
 			return n
 		}
 		q := fs.batch[0]
@@ -615,7 +632,7 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		fs.nqueued.Add(-1)
 		fs.mu.Unlock()
 		q.run(ts)
-		if !q.collected {
+		if !q.collected && q.unwound == nil {
 			n++
 		}
 	}
@@ -692,9 +709,12 @@ func (q *finQueued) run(ts *ThreadState) {
 	switch {
 	case q.collected:
 		fs.afterCollection(ts)
+	case q.unwound != nil:
+		fs.unwindNext(ts, q.unwound)
 	case q.action != nil:
 		q.action(ts)
 	default:
+		fs.unwindFinalized(q.seq)
 		finalizeObject(ts, Value{O: q.o})
 	}
 }

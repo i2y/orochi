@@ -838,9 +838,27 @@ steps:
   result.
 - What is alive at exit is finalized itself, without stand-ins.
 - Young objects are alive in the first collection that finds them, with all they refer to, and
-  that collection sets the size of the heap at the next one. When the live heap has doubled, orochi
-  starts another collection at once (`recollect`), so that dead tasks with much data do not make
-  the heap grow without end.
+  that collection sets the size of the heap at the next one. The unwinding (below) bounds this too.
+
+Memory that waits for finalizers (`internal/vm/finalize_unwind.go`): Go frees an object with a
+finalizer, and all that it refers to, only after the finalizer has run, so a payload under `k` such
+objects that refer to each other survives `k` collections. If it is the share `f` of what the
+program allocates, and the heap may grow by `g` (GOGC / 100) times its live part between
+collections, the live heap multiplies with each collection when `f*g*k > 1`: with GOGC=500 one
+object with a `__del__` and a large attribute is enough, and so are the streams of asyncio over TLS.
+So when the finalizers that a collection queued have run and the live heap is 64 MB or more and
+twice the base (what the last unwinding left, or the smaller heap that a collection found since),
+orochi starts the next collection at once, and goes on as long as a collection still finds objects
+that are older than the start (50 times at most, as `gc.collect()`). The program goes on meanwhile,
+unless it makes garbage faster than these collections free it: then it waits for them. A program
+pays at most `k` markings each time its live heap doubles, and nothing when its collections queue no
+finalizers. An embedded interpreter does the same, one unwinding at a time for all interpreters of
+the process, which waits after each collection until the interpreters whose finalizers it queued
+have run them, 100 ms at most; the host's GOGC is never changed. The collection of an idle run
+(`idlegc.go`) and the unwinding do not start collections against each other: the idle timer waits
+while a collection of an unwinding runs, and then wakes the main thread for the finalizers that it
+queued.
+
 The differences that a program sees: the report comes at a collection or at exit; a stand-in has
 another identity, no callbacks, no context, and frames without local variables; and a pending task
 that waits inside a `try` or `with` of the program is reported only at exit, and keeps its memory

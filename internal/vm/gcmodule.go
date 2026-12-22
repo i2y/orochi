@@ -238,7 +238,8 @@ func startFrameSweepSentinel(interp *Interpreter) {
 
 // frameSweepCycle runs once per Go GC cycle and re-arms itself. It must not
 // run Python code or sweep frames here: it neither holds the GIL nor runs
-// on a Python thread. It also checks the memory limit (memlimit.go).
+// on a Python thread. It also checks the memory limit (memlimit.go) and lowers
+// the base of the unwindings (finalize_unwind.go).
 func frameSweepCycle(sentinel *frameSweepSentinel) {
 	interp := sentinel.interp.Value()
 	if interp == nil {
@@ -246,6 +247,7 @@ func frameSweepCycle(sentinel *frameSweepSentinel) {
 	}
 	_Py_set_eval_breaker_bit_all(interp, _PY_FRAME_SWEEP_BIT)
 	mem_cycle(interp)
+	unwindCycle()
 	runtime.SetFinalizer(sentinel, frameSweepCycle)
 }
 
