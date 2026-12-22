@@ -1065,6 +1065,12 @@ func _textiowrapper_set_decoder(ts *ThreadState, self *textio, codec_info Value,
 func _textiowrapper_decode(ts *ThreadState, state *_PyIO_State, decoder, bytes Value, eof int) Value {
 	var chars Value
 
+	// orochi: the read of the buffer may have run __init__ of the
+	// TextIOWrapper, which leaves no decoder when the new buffer is not
+	// readable; C crashes. This is the check of 3.15.
+	if decoder.IsNULL() {
+		return _textio_unsupported(ts, state, "not readable")
+	}
 	if Py_IS_TYPE(decoder, state.PyIncrementalNewlineDecoder_Type) {
 		chars = _PyIncrementalNewlineDecoder_decode(ts, decoder, bytes, eof)
 	} else {
@@ -2229,15 +2235,8 @@ func _io_TextIOWrapper_read_impl(ts *ThreadState, self *textio, n int) Value {
 			return NULL
 		}
 
-		state := self.state
-		if Py_IS_TYPE(self.decoder, state.PyIncrementalNewlineDecoder_Type) {
-			decoded = _PyIncrementalNewlineDecoder_decode(ts, self.decoder,
-				bytes, 1)
-		} else {
-			decoded = PyObject_CallMethodObjArgs(ts,
-				self.decoder, _Py_ID.decode.value(), bytes, Py_True)
-		}
-		if check_decoded(ts, decoded) < 0 {
+		decoded = _textiowrapper_decode(ts, self.state, self.decoder, bytes, 1)
+		if decoded.IsNULL() {
 			return NULL
 		}
 

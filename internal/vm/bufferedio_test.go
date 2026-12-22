@@ -1868,3 +1868,44 @@ close ValueError
 		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
 	}
 }
+
+// A TextIOWrapper whose __init__ runs inside the read of its buffer, with a
+// buffer that is not readable, has no decoder for what was read. CPython
+// 3.14.6 crashes; 3.15 raises the same error.
+func TestTextInitInsideRead(t *testing.T) {
+	stdout, stderr, code := runOrochi(`
+import io
+class Raw(io.BytesIO):
+    todo = None
+    def _run(self):
+        f, self.todo = self.todo, None
+        if f:
+            f()
+    def read(self, *a):
+        self._run()
+        return super().read(*a)
+    def read1(self, *a):
+        self._run()
+        return super().read1(*a)
+class WriteOnly(io.BytesIO):
+    def readable(self):
+        return False
+for name, args in ('read', ()), ('read', (3,)), ('readline', ()), ('__next__', ()):
+    raw = Raw(b'abc\ndef')
+    f = io.TextIOWrapper(raw, 'utf-8')
+    raw.todo = lambda: f.__init__(WriteOnly(), 'utf-8')
+    try:
+        r = getattr(f, name)(*args)
+    except Exception as e:
+        r = type(e).__name__, str(e)
+    print(name, r)
+`)
+	want := `read ('UnsupportedOperation', 'not readable')
+read ('UnsupportedOperation', 'not readable')
+readline ('UnsupportedOperation', 'not readable')
+__next__ ('UnsupportedOperation', 'not readable')
+`
+	if stdout != want || code != 0 {
+		t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nstderr:\n%s", code, stdout, want, stderr)
+	}
+}
