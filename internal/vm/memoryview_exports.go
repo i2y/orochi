@@ -407,6 +407,16 @@ func memoryview_buffer_has_release(buf *Py_buffer) bool {
 // sets __release_buffer__ of its class or assigns its __class__
 // (memoryview_release_buffer).
 func (st *memoryview_export_state) track(ts *ThreadState, exporter Value) {
+	if Py_IS_TYPE(exporter, &_PyBufferWrapper_Type) {
+		// The object whose method __buffer__ made the buffer. Without a
+		// method __release_buffer__ the release only gives back the export
+		// of the memoryview that __buffer__ returned.
+		bw := PyBufferWrapper_CAST(exporter)
+		if funcPtr(Py_TYPE(bw.obj).BfReleasebuffer) != funcPtr(slot_bf_releasebuffer) {
+			exporter = bw.mv
+			st.buffer.Obj = exporter
+		}
+	}
 	e := memoryview_exporter_for(exporter)
 	st.interp = interpreterWeakPointer(ts.interp)
 	if e == nil {

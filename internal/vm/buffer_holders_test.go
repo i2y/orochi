@@ -10,6 +10,9 @@ import array, gc, mmap, pickle, re, struct, weakref
 class Bytes(bytearray): pass
 class Array(array.array): pass
 class Map(mmap.mmap): pass
+class Method:
+    def __init__(self): self.data = bytearray(b'abcdabcd')
+    def __buffer__(self, flags): return memoryview(self.data)
 def cycle(new, hold):
     b = new()
     b.holder = hold(b)
@@ -33,7 +36,19 @@ def run(new):
 def bytes(): return Bytes(b'abcdabcd')
 def array_(): return Array('B', b'abcdabcd')
 def map(): return Map(-1, 64)
-for new in bytes, array_, map: run(new)
+for new in bytes, array_, map, Method: run(new)
+def close(hold):
+    class Hands:
+        def __init__(self, data): self.data = data
+        def __buffer__(self, flags): return memoryview(self.data)
+    m = mmap.mmap(-1, 64)
+    h = hold(Hands(m))
+    try: m.close()
+    except BufferError as e: print(e)
+    del h
+    m.close()
+    print(m.closed)
+for hold in holders.values(): close(hold)
 `)
 }
 
