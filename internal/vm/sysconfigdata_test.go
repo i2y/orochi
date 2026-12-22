@@ -69,3 +69,17 @@ import zoneinfo
 print('imports', asyncio.__name__, mmap.__name__, subprocess.__name__, urllib.request.__name__, zoneinfo.__name__)
 `)
 }
+
+func TestSysconfigModuleSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import _sysconfig, sysconfig
+print(_sysconfig.__doc__, [n for n in dir(_sysconfig) if n not in ('__file__', '__loader__', '__spec__')])
+f = _sysconfig.config_vars
+print(f.__doc__, f.__text_signature__, f.__module__, f())
+print(f() is f(), all(sysconfig.get_config_var(k) == v for k, v in f().items()))
+try:
+    f(1)
+except TypeError as e:
+    print(e)
+`)
+}
