@@ -34,6 +34,7 @@ import (
 // section 9).
 type zipFS struct {
 	r    io.ReaderAt // the whole zip
+	all  string      // the bytes of the whole zip, or empty
 	size int64
 	cd   string   // the central directory
 	offs []uint32 // the offset in cd of the header of each entry
@@ -81,6 +82,7 @@ func newZipFS(r io.ReaderAt, size int64, whole string) (*zipFS, error) {
 	}
 	z := &zipFS{r: r, size: size, offs: make([]uint32, 0, count)}
 	if whole != "" {
+		z.all = whole
 		z.cd = whole[cdOff : cdOff+cdSize]
 	} else {
 		buf := make([]byte, cdSize)
@@ -364,6 +366,30 @@ func (z *zipFS) Open(name string) (fs.File, error) {
 		return &zipDir{z: z, entry: dirEntry{z, i}, name: name, lo: lo, hi: hi, next: lo}, nil
 	}
 	return z.openFile(i)
+}
+
+// ReadString returns the data of the file name as a part of the zip in
+// memory, or false when the file is not stored as it is, the zip is not in
+// memory, the checksum is wrong, or there is no such file.
+func (z *zipFS) ReadString(name string) (string, bool) {
+	if z.all == "" || !fs.ValidPath(name) {
+		return "", false
+	}
+	i, err := z.find(name)
+	if err != nil || i < 0 || strings.HasSuffix(z.name(i), "/") {
+		return "", false
+	}
+	h := z.cd[z.offs[i]:]
+	size := int64(le32(h[20:]))
+	body, err := z.bodyOffset(i)
+	if err != nil || le16(h[10:]) != zip.Store || int64(le32(h[24:])) != size || body+size > int64(len(z.all)) {
+		return "", false
+	}
+	data := z.all[body : body+size]
+	if crc32.ChecksumIEEE(unsafe.Slice(unsafe.StringData(data), len(data))) != le32(h[16:]) {
+		return "", false
+	}
+	return data, true
 }
 
 // Stat is fs.Stat without the reader of a file's data.

@@ -26,7 +26,7 @@ func interruptOf(ts *TS, size int) func() bool {
 	if size <= jiter.InterruptEvery {
 		return nil
 	}
-	return func() bool { return vm.X_Py_CheckVisit(ts) }
+	return func() bool { return vm.X_Py_CheckVisits(ts, jiter.InterruptEvery) }
 }
 
 // errRaised is the error of a parse that ended with a Python exception set.

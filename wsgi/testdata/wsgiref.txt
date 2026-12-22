@@ -1,0 +1,230 @@
+=== plain
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+=== head
+200 OK
+content-length: "13"
+content-type: "text/plain"
+
+""
+=== no route
+404 Not Found
+content-type: "text/plain"
+
+"no route /nowhere"
+=== environ
+200 OK
+content-type: "text/plain"
+
+{"HTTP_ACCEPT":"*/*","HTTP_HOST":"x","HTTP_X_A":"1","HTTP_X_B":"2,1","PATH_INFO":"/environ","QUERY_STRING":"a=1&b=%20&&c","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ 1.0
+200 OK
+content-type: "text/plain"
+
+{"PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.0","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, own method
+200 OK
+content-type: "text/plain"
+
+{"HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"BREW","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, small method
+200 OK
+content-type: "text/plain"
+
+{"HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"get","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, question marks
+200 OK
+content-type: "text/plain"
+
+{"HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"a?b#c","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, empty query
+200 OK
+content-type: "text/plain"
+
+{"HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, escapes
+404 Not Found
+content-type: "text/plain"
+
+"no route /environ/Ã©ÿ"
+=== environ, raw bytes
+404 Not Found
+content-type: "text/plain"
+
+"no route /environ/Ã©"
+=== environ, two slashes
+200 OK
+content-type: "text/plain"
+
+{"HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, dots
+404 Not Found
+content-type: "text/plain"
+
+"no route /environ/../x//y"
+=== environ, header values
+200 OK
+content-type: "text/plain"
+
+{"HTTP_A":"1 2","HTTP_B":"","HTTP_C":"éÿ","HTTP_D":"a:b","HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, cookies
+200 OK
+content-type: "text/plain"
+
+{"HTTP_COOKIE":"a=1,b=2","HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, underscore
+200 OK
+content-type: "text/plain"
+
+{"HTTP_A_B":"1,2","HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"GET","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== environ, body
+200 OK
+content-type: "text/plain"
+
+{"CONTENT_LENGTH":"3","CONTENT_TYPE":"a/b; c=d","HTTP_HOST":"x","PATH_INFO":"/environ","QUERY_STRING":"","REMOTE_ADDR":"127.0.0.1","REQUEST_METHOD":"POST","SCRIPT_NAME":"","SERVER_PROTOCOL":"HTTP/1.1","wsgi.errors":"an object","wsgi.file_wrapper":"an object","wsgi.input":"an object","wsgi.multiprocess":false,"wsgi.multithread":false,"wsgi.run_once":false,"wsgi.url_scheme":"http","wsgi.version":[1,0]}
+=== echo
+200 OK
+content-type: "text/plain"
+
+"hello"
+=== echo empty
+200 OK
+content-type: "text/plain"
+
+""
+=== echo in pieces
+200 OK
+content-type: "text/plain"
+
+"hello"
+=== body not read
+200 OK
+content-type: "text/plain"
+
+"Hello, World!"
+=== generator
+200 OK
+content-type: "text/plain"
+
+"one two"
+=== writes
+201 Made
+x-a: "1"
+
+"by write and returned"
+=== closing
+200 OK
+
+"abcd"
+=== closing raises
+200 OK
+
+"abcd"
+=== file wrapper
+200 OK
+
+"01234567890123456789"... 100000 bytes
+=== headers
+200 OK
+set-cookie: "a=1"
+set-cookie: "b=2"
+x-empty: ""
+x-latin: "\xe9\xff"
+
+""
+=== headers changed later
+200 OK
+x-a: "1"
+x-b: "2"
+
+"ok"
+=== hop by hop
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+=== empty
+200 OK
+
+""
+=== empty head
+200 OK
+content-length: "0"
+
+""
+=== no content
+204 No Content
+
+""
+=== status 201
+201 Made it
+
+"ok"
+=== status 299
+299 
+
+"ok"
+=== status 404
+404 Not Found
+
+"ok"
+=== status 599
+599 x
+
+"ok"
+=== raises
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+=== raises first
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+=== raises late
+200 OK
+
+"12345"
+body: the end of the connection
+=== exc_info
+500 Oops
+x-b: "2"
+
+"error page"
+=== exc_info late
+200 OK
+
+"12345"
+body: the end of the connection
+=== nothing
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+=== none
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+=== start twice
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+=== text block
+500 Internal Server Error
+content-type: "text/plain; charset=utf-8"
+
+"Internal Server Error"
+=== short
+200 OK
+
+"12345"
+body: the end of the connection
+=== long
+200 OK
+
+"123"

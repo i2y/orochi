@@ -184,6 +184,9 @@ func (c *collectWarnings) finalCheck(ts *TS) bool {
 	}
 	texts := make([]string, len(c.list))
 	for i, w := range c.list {
+		if vm.X_Py_CheckVisit(ts) {
+			return false
+		}
 		texts[i] = w.repr(ts)
 	}
 	message := "Pydantic serializer warnings:\n  " + strings.Join(texts, "\n  ")

@@ -2095,7 +2095,7 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	 * XXX but I'm unclear on exactly how that one happens.  In any case,
 	 * XXX I haven't seen a real-life report of either of these.
 	 */
-	PyGC_Collect(tstate)
+	finalizeCollect(tstate) // orochi: PyGC_Collect
 
 	/* Destroy all modules */
 	finalizeLiveImports(tstate) // orochi: see there.

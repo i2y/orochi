@@ -163,6 +163,25 @@ func (p *Pool) slot(slot int, first chan<- error) {
 			}
 		}
 		err := p.run(w)
+		closing := false
+		select {
+		case <-p.closing:
+			closing = true
+		default:
+		}
+		// The log has the reason before the requests of w learn of its end.
+		switch {
+		case first != nil: // the caller of Start gets it
+		case !closing:
+			if err == nil {
+				err = errors.New("it stopped serving")
+			}
+			p.cfg.Logf("%s: interpreter %d ended: %v; a new one starts", p.cfg.Name, slot, err)
+		case err != nil && err != ErrClosed && p.ctx.Err() == nil:
+			// Not the pool ended it: it would have no error then.
+			p.cfg.Logf("%s: interpreter %d ended: %v", p.cfg.Name, slot, err)
+		}
+		p.bury(w)
 		if first != nil {
 			if err == nil {
 				err = fmt.Errorf("%s: the interpreter ended while it started", p.cfg.Name)
@@ -170,21 +189,14 @@ func (p *Pool) slot(slot int, first chan<- error) {
 			first <- err
 			return
 		}
-		select {
-		case <-p.closing:
+		if closing {
 			return
-		default:
 		}
-		switch {
-		case err == nil:
-			err = errors.New("its event loop stopped")
-		case w.isReady && time.Since(w.started) >= restartCalm:
+		if w.isReady && time.Since(w.started) >= restartCalm {
 			delay = 0
-		}
-		if !w.isReady || time.Since(w.started) < restartCalm {
+		} else {
 			delay = min(max(2*delay, restartDelayMin), restartDelayMax)
 		}
-		p.cfg.Logf("%s: interpreter %d ended: %v; a new one starts", p.cfg.Name, slot, err)
 		select {
 		case <-p.closing:
 			return
@@ -203,12 +215,6 @@ func (p *Pool) run(w *Worker) error {
 	}
 	p.all[w] = struct{}{}
 	p.mu.Unlock()
-	defer func() {
-		close(w.dead)
-		p.mu.Lock()
-		delete(p.all, w)
-		p.mu.Unlock()
-	}()
 
 	p.count(1)
 	interp, err := p.cfg.New()
@@ -227,6 +233,15 @@ func (p *Pool) run(w *Worker) error {
 		p.count(-1)
 	}()
 	return err
+}
+
+// bury tells the requests of w, whose run has returned, that nobody answers
+// them.
+func (p *Pool) bury(w *Worker) {
+	close(w.dead)
+	p.mu.Lock()
+	delete(p.all, w)
+	p.mu.Unlock()
 }
 
 func (p *Pool) count(n int) {

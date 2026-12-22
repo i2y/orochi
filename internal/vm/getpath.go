@@ -507,7 +507,7 @@ func getpath_real_executable() string {
 // _Py_Get_Getpath_CodeObject returns the code object of getpath.py.
 func _Py_Get_Getpath_CodeObject(ts *ThreadState) Value {
 	if data, ok := embeddedMarshaledFrozenCode("getpath"); ok {
-		return PyMarshal_ReadTrustedObjectFromString(ts, data)
+		return PyMarshal_ReadTrustedObjectFromString(ts, data, true)
 	}
 	source, ok := frozen.Source("getpath.py")
 	if !ok {

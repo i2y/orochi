@@ -929,6 +929,12 @@ type RFILE struct {
 	// as trusted as the executable itself; it skips the hostile-input
 	// bytecode verification of marshal.loads.
 	trustedCode bool
+	// static is set when data is part of the executable, which is never
+	// freed: strs and bytes objects then refer to it instead of a copy.
+	static bool
+	// borrow is set while r_code_object reads a field that it only decodes:
+	// a bytes object may then refer to data.
+	borrow bool
 }
 
 // r_string reads n bytes. orochi: it returns them, and false where C
@@ -1452,7 +1458,13 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 			}
 			// Get a singleton for 1-byte string. orochi: as above, the
 			// bytes are read before the object is made.
-			retval = PyBytes_FromStringAndSize(ptr)
+			if p.static || p.borrow {
+				retval = PyBytes_FromStringAndSize(ptr)
+			} else {
+				// A copy, so that a small object does not keep all the data
+				// alive.
+				retval = bytesCopy(ptr)
+			}
 			if flag != 0 {
 				retval = r_ref(ts, retval, flag, p)
 			}
@@ -1739,7 +1751,12 @@ func r_read_ascii(ts *ThreadState, n int, is_interned int, flag int, p *RFILE) V
 	if !ok {
 		return NULL
 	}
-	v := PyUnicode_FromKindAndData(ts, PyUnicode_1BYTE_KIND, ucsSlice[uint8](ptr))
+	var v Value
+	if p.static && n > strInlineSize && ucs1lib_find_max_char(ucsSlice[uint8](ptr)) < 128 {
+		v = (&StrObject{Object: Object{ObType: &PyUnicode_Type}, data: ptr, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}).value()
+	} else {
+		v = PyUnicode_FromKindAndData(ts, PyUnicode_1BYTE_KIND, ucsSlice[uint8](ptr))
+	}
 	if v.IsNULL() {
 		return NULL
 	}
@@ -1799,6 +1816,14 @@ func r_read_tuple(ts *ThreadState, n int, flag int, p *RFILE) Value {
 	return v
 }
 
+// r_object_borrowed is r_object for an object that is decoded and dropped.
+func r_object_borrowed(ts *ThreadState, p *RFILE) Value {
+	p.borrow = true
+	v := r_object(ts, p)
+	p.borrow = false
+	return v
+}
+
 // r_code_object reads the rest of a TYPE_CODE with the flag flag: the case
 // TYPE_CODE of r_object, in a function of its own as the code object's
 // fields need. orochi: _PyCode_Validate is marshal_code.go's
@@ -1846,7 +1871,7 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	if flags == -1 && PyErr_Occurred(ts) != nil {
 		goto code_error
 	}
-	code = r_object(ts, p)
+	code = r_object_borrowed(ts, p)
 	if code.IsNULL() {
 		goto code_error
 	}
@@ -1882,11 +1907,11 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	if firstlineno == -1 && PyErr_Occurred(ts) != nil {
 		goto code_error
 	}
-	linetable = r_object(ts, p)
+	linetable = r_object_borrowed(ts, p)
 	if linetable.IsNULL() {
 		goto code_error
 	}
-	exceptiontable = r_object(ts, p)
+	exceptiontable = r_object_borrowed(ts, p)
 	if exceptiontable.IsNULL() {
 		goto code_error
 	}
@@ -1935,7 +1960,7 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 			PyErr_BadInternalCall(ts)
 			goto code_error
 		}
-		if err := marshal_decode_trusted_code(&con); err != nil {
+		if err := marshal_decode_trusted_code(&con, p.static); err != nil {
 			PyErr_SetString(ts, PyExc_ValueError, "bad marshal data ("+err.Error()+")")
 			goto code_error
 		}
@@ -2071,8 +2096,10 @@ func PyMarshal_ReadObjectFromString(ts *ThreadState, str string) Value {
 // for marshal data embedded in the executable. Its code objects skip the
 // verification against hostile input: embedded data is part of the
 // executable, not input.
-func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string) Value {
+// static says that str is itself part of the executable, not a copy.
+func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string, static bool) Value {
 	var rf RFILE
+	rf.static = static
 	rf.allow_code = 1
 	rf.trustedCode = true
 	rf.fp = nil

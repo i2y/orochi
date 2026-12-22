@@ -555,6 +555,50 @@ func initializeLocalsSimple(fn *PyFunctionObject, localsplus []Value, args []Val
 	return true
 }
 
+// namesNoParameter reports whether the keywords are exact strs of which none
+// names a parameter of co that can be given by keyword: they all go to the
+// **kwargs.
+func namesNoParameter(co *PyCodeObject, keywords []Value) bool {
+	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+co.coKwonlyargcount]
+	for _, keyword := range keywords {
+		if keyword.O == nil || keyword.O.ObType != &PyUnicode_Type {
+			return false
+		}
+		for _, name := range params {
+			if name.O == keyword.O {
+				return false
+			}
+		}
+	}
+	for _, keyword := range keywords {
+		for _, name := range params {
+			if shapeKeyEq(asStr(name), asStr(keyword)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// kwargsNameNoParameter reports whether kwdict, the dict that a call with **
+// made for its keyword arguments, can be the **kwargs of fn itself: its keys
+// are exact strs, none names a parameter, and its table is as large as that of
+// a new dict of the same items. Nothing else has the dict.
+func kwargsNameNoParameter(fn *PyFunctionObject, kwdict *DictObject) bool {
+	co, dk := fn.funcCode, kwdict.maKeys
+	if co.coFlags&CO_VARKEYWORDS == 0 || dk.dkKind == DICT_KEYS_GENERAL || dk.dkNentries != kwdict.maUsed ||
+		dk.dkLog2Size != estimate_log2_keysize(kwdict.maUsed) {
+		return false
+	}
+	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+co.coKwonlyargcount]
+	for _, name := range params {
+		if name.O.ObType != &PyUnicode_Type || unicodekeys_lookup_unicode(dk, name, unicodeHash(asStr(name))) != DKIX_EMPTY {
+			return false
+		}
+	}
+	return true
+}
+
 // initialize_locals binds the arguments of a call of fn to its parameters
 // in localsplus: args holds argcount positional arguments and then the
 // values of the keyword arguments kwnames names (nil: none). It returns 0,
@@ -564,7 +608,10 @@ func initializeLocalsSimple(fn *PyFunctionObject, localsplus []Value, args []Val
 // that are cell variables are made after the binding
 // (_PyFrame_MakeCellsAndFreeVars). The fail_* labels only released the
 // references of args, so their gotos return -1, as kw_fail does.
-func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value, args []Value, argcount int, kwnames *TupleObject) int {
+//
+// When kwargs is not nil, it is the dict for the **kwargs of fn with the
+// keyword arguments of the call, and kwnames is nil (kwargsNameNoParameter).
+func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value, args []Value, argcount int, kwnames *TupleObject, kwargs *DictObject) int {
 	co := fn.funcCode
 	if initializeLocalsSimple(fn, localsplus, args, argcount, kwnames) {
 		return 0
@@ -579,7 +626,18 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 	var kwdict Value
 	var i int
 	if co.coFlags&CO_VARKEYWORDS != 0 {
-		kwdict = PyDict_New()
+		if kwnames != nil && namesNoParameter(co, kwnames.ObItem) {
+			// orochi: no keyword is looked at twice when all go to the dict.
+			kwargs = dictFromStrs(kwnames.ObItem, args[argcount:], 1, len(kwnames.ObItem))
+			if kwargs != nil {
+				kwnames = nil
+			}
+		}
+		if kwargs != nil {
+			kwdict = kwargs.value()
+		} else {
+			kwdict = PyDict_New()
+		}
 		i = totalArgs
 		if co.coFlags&CO_VARARGS != 0 {
 			i++

@@ -258,58 +258,43 @@ func sre_ucs_charset(state *SRE_STATE, set []SRE_CODE, ch SRE_CODE) bool {
 // sre_ucs_charset_find returns the index of the first character of
 // data[ptr:end] that is a member of the set set (SRE(charset)), or end: the
 // loop of SRE(search), while (ptr < end && !SRE(charset)(...)) ptr++.
-// orochi: C's compiler puts SRE(charset), a LOCAL (inline) function, in
-// the loop; Go does not inline a function of its size, so the loop walks
-// the set itself for the common operations, and asks sre_ucs_charset about
-// the whole set for a character that meets another.
 func sre_ucs_charset_find[T ucs](state *SRE_STATE, set []SRE_CODE, data []T, ptr, end int) int {
-	data = data[:end]
-	for ; ptr < len(data); ptr++ {
-		ch := SRE_CODE(data[ptr])
-		member := false
-		ok := true
-		s := 0
-	walk:
-		for {
-			op := set[s]
-			s++
-			switch op {
-			case SRE_OP_FAILURE:
-				member = !ok
-				break walk
-			case SRE_OP_LITERAL:
-				if ch == set[s] {
-					member = ok
-					break walk
-				}
-				s++
-			case SRE_OP_CATEGORY:
-				if sre_category(state, set[s], ch) {
-					member = ok
-					break walk
-				}
-				s++
-			case SRE_OP_CHARSET:
-				if ch < 256 &&
-					(set[s+int(ch/SRE_CODE_BITS)]&(1<<(ch&(SRE_CODE_BITS-1)))) != 0 {
-					member = ok
-					break walk
-				}
-				s += 256 / SRE_CODE_BITS
-			case SRE_OP_RANGE:
-				if set[s] <= ch && ch <= set[s+1] {
-					member = ok
-					break walk
-				}
-				s += 2
-			case SRE_OP_NEGATE:
-				ok = !ok
-			default:
-				member = sre_ucs_charset(state, set, ch)
-				break walk
-			}
+	if set[0] != SRE_OP_SET {
+		for ptr < end && !sre_ucs_charset(state, set, SRE_CODE(data[ptr])) {
+			ptr++
 		}
-		if member {
+		return ptr
+	}
+	latin1 := &state.sets[set[1]].latin1
+	for data = data[:end]; ptr < len(data); ptr++ {
+		if ch := SRE_CODE(data[ptr]); ch < 256 {
+			if latin1.has(uint8(ch)) {
+				break
+			}
+		} else if sre_in_code(state, set, ch) {
+			break
+		}
+	}
+	return ptr
+}
+
+// sre_ucs_charset_span returns the index of the first character of
+// data[ptr:end] that is not a member of the set set, or end: the loop of
+// SRE(count).
+func sre_ucs_charset_span[T ucs](state *SRE_STATE, set []SRE_CODE, data []T, ptr, end int) int {
+	if set[0] != SRE_OP_SET {
+		for ptr < end && sre_ucs_charset(state, set, SRE_CODE(data[ptr])) {
+			ptr++
+		}
+		return ptr
+	}
+	latin1 := &state.sets[set[1]].latin1
+	for data = data[:end]; ptr < len(data); ptr++ {
+		if ch := SRE_CODE(data[ptr]); ch < 256 {
+			if !latin1.has(uint8(ch)) {
+				break
+			}
+		} else if !sre_in_code(state, set, ch) {
 			break
 		}
 	}
@@ -408,9 +393,7 @@ func sre_ucs_count[T ucs](ts *ThreadState, state *SRE_STATE, pattern []SRE_CODE,
 
 	case SRE_OP_IN:
 		/* repeated set */
-		for ptr < end && sre_ucs_charset(state, pattern[2:], SRE_CODE(data[ptr])) {
-			ptr++
-		}
+		ptr = sre_ucs_charset_span(state, pattern[2:], data, ptr, end)
 
 	case SRE_OP_ANY:
 		/* repeated dot wildcard. */
@@ -1013,8 +996,15 @@ TARGET_SRE_OP_ANY_ALL:
 TARGET_SRE_OP_IN:
 	/* match set member (or non_member) */
 	/* <IN> <skip> <set> */
-	if ptr >= end ||
-		!sre_ucs_charset(state, code[pattern+1:], SRE_CODE(data[ptr])) {
+	if ptr >= end {
+		goto RETURN_FAILURE
+	}
+	// orochi: sre_in, written out as Go does not inline it.
+	if ch := SRE_CODE(data[ptr]); ch < 256 && code[pattern+1] == SRE_OP_SET {
+		if !state.sets[code[pattern+2]].latin1.has(uint8(ch)) {
+			goto RETURN_FAILURE
+		}
+	} else if !sre_in_code(state, code[pattern+1:], ch) {
 		goto RETURN_FAILURE
 	}
 	pattern += int(code[pattern])
@@ -1077,7 +1067,7 @@ TARGET_SRE_OP_NOT_LITERAL_LOC_IGNORE:
 
 TARGET_SRE_OP_IN_IGNORE:
 	if ptr >= end ||
-		!sre_ucs_charset(state, code[pattern+1:],
+		!sre_in(state, code, pattern+1,
 			sre_lower_ascii(uint32(data[ptr]))) {
 		goto RETURN_FAILURE
 	}
@@ -1087,7 +1077,7 @@ TARGET_SRE_OP_IN_IGNORE:
 
 TARGET_SRE_OP_IN_UNI_IGNORE:
 	if ptr >= end ||
-		!sre_ucs_charset(state, code[pattern+1:],
+		!sre_in(state, code, pattern+1,
 			sre_lower_unicode(uint32(data[ptr]))) {
 		goto RETURN_FAILURE
 	}
@@ -1135,8 +1125,7 @@ branch_cond:
 	}
 	if code[pattern+1] == SRE_OP_IN &&
 		(ptr >= end ||
-			!sre_ucs_charset(state, code[pattern+3:],
-				SRE_CODE(data[ptr]))) {
+			!sre_in(state, code, pattern+3, SRE_CODE(data[ptr]))) {
 		goto branch_next // continue
 	}
 	state.ptr = ptr
