@@ -144,6 +144,48 @@ func TestCompactSplitsReusedRegisters(t *testing.T) {
 	}
 }
 
+// TestCompactRotatesRegisters checks that the values of a loop do not all pass
+// through one register, and that a result takes the place of an operand.
+func TestCompactRotatesRegisters(t *testing.T) {
+	// for r1 in r0: r0['a']; r0['b'], without the iteration
+	code := func(flags int) *Code {
+		return &Code{
+			Flags:           flags,
+			LocalsPlusNames: []string{"d"},
+			LocalsPlusKinds: []byte{0},
+			Consts:          []Const{{}, {}},
+			NRegs:           10,
+			Instrs: []Instr{
+				{Op: OpLoadConst, A: 1, B: 0},
+				{Op: OpGetItem, A: 2, B: 0, C: 1},
+				{Op: OpLoadConst, A: 3, B: 1},
+				{Op: OpGetItem, A: 4, B: 0, C: 3},
+				{Op: OpJumpBackward, A: 0},
+			},
+		}
+	}
+	co := code(0)
+	CompactRegisters(co)
+	in := co.Instrs
+	if in[0].A == in[2].A || co.NRegs != 2 {
+		t.Errorf("the two keys have r%d and r%d in a frame of %d, want two registers: %v", in[0].A, in[2].A, co.NRegs, in)
+	}
+	// A dead value in another output register would live while GetItem runs.
+	if in[1].A != in[0].A || in[3].A != in[2].A {
+		t.Errorf("a result has another register than the key, which ends there: %v", in)
+	}
+	if in[1].C != in[0].A || in[3].C != in[2].A || in[1].B != 0 || in[3].B != 0 {
+		t.Errorf("a value is read from another register than it was written to: %v", in)
+	}
+
+	// A generator has the smallest frame, as one is allocated for each.
+	co = code(0x20)
+	CompactRegisters(co)
+	if co.NRegs != 1 {
+		t.Errorf("NRegs of a generator = %d after compaction, want 1", co.NRegs)
+	}
+}
+
 // TestCompactHandlerEntryRegister checks that the register the edge into a
 // handler writes the exception to is not shared with a temporary that is
 // live at the handler's target, also when the handler never reads the

@@ -693,21 +693,23 @@ func CompactRegisters(co *Code) {
 		}
 	}
 
-	mapping := make([]int32, nvirt)
 	maxEnd := int32(0)
 	for _, b := range blocks {
-		if b.pos+b.size > maxEnd {
-			maxEnd = b.pos + b.size
-		}
-		for i, v := range b.members {
-			mapping[v] = b.pos + int32(i)
-		}
+		maxEnd = max(maxEnd, b.pos+b.size)
 	}
 	if int(maxEnd) >= before.NRegs {
 		// Compaction should never grow the frame. The unchanged bytecode is
 		// already valid.
 		*co = before
 		return
+	}
+
+	maxEnd = rotateRegisters(co, blocks, owner, inter, maxEnd, int32(before.NRegs))
+	mapping := make([]int32, nvirt)
+	for _, b := range blocks {
+		for i, v := range b.members {
+			mapping[v] = b.pos + int32(i)
+		}
 	}
 
 	remap := func(r int32) int32 {
@@ -733,6 +735,130 @@ func CompactRegisters(co *Code) {
 		co.Handlers[i].Reg = remap(co.Handlers[i].Reg)
 	}
 	co.NRegs = int(maxEnd)
+}
+
+// maxRotated is the size of a packed frame up to which rotateRegisters works:
+// it looks at each position for each block.
+const maxRotated = 256
+
+// rotationRoom is the number of positions that a function with a loop gets for
+// rotateRegisters.
+const rotationRoom = 3
+
+// generatorFlags are CO_GENERATOR, CO_COROUTINE and CO_ASYNC_GENERATOR.
+const generatorFlags = 0x20 | 0x80 | 0x200
+
+// rotateRegisters moves the blocks, in the order of the code, to the position
+// among those free for them that was used the longest ago, and returns the
+// number of positions. In the packed frame, each instruction of a loop such as
+// d['a']; d['b'] writes the register that the next one reads and writes again,
+// and the loop takes half as many cycles again for the same instructions. size
+// is the number of positions of the packed frame, which grows only in a
+// function with a loop, by rotationRoom, and never to more than limit. The
+// frame of a generator is allocated for each one, so it does not grow.
+//
+// The output of an instruction takes the place of an operand that ends there,
+// if there is one. In another place, a value that nothing reads any more would
+// stay alive while the instruction runs, such as a deleted object during the
+// call of gc.collect(): the sweep of the registers must keep the outputs of the
+// instruction that runs (LiveInOrWrittenRegisters).
+//
+// The registers that a handler finds its exception in stay where they are, and
+// no other value moves there: the code units of a code object (codeunits.go in
+// internal/vm) take a value of the protected instructions in one of them for
+// one that the exception replaces.
+func rotateRegisters(co *Code, blocks []*compactBlock, owner []int, inter [][]uint64, size, limit int32) int32 {
+	locals, nvirt := int32(len(co.LocalsPlusNames)), int32(len(owner))
+	if size > maxRotated {
+		return size
+	}
+	room := size
+	if co.Flags&generatorFlags == 0 && slices.ContainsFunc(co.Instrs, func(in Instr) bool { return in.Op == OpJumpBackward }) {
+		room = min(size+rotationRoom, limit)
+	}
+	held := make([][]uint64, room) // the temporaries at each position
+	for p := range held {
+		held[p] = bitset(int(nvirt))
+	}
+	for _, b := range blocks {
+		for i, v := range b.members {
+			setBit(held[b.pos+int32(i)], v)
+		}
+	}
+	placed := make([]bool, len(blocks))
+	taken := make([]bool, room) // by the exception that a handler starts with
+	for _, h := range co.Handlers {
+		for r := h.Reg; r == h.Reg || h.Lasti && r == h.Reg+1; r++ {
+			if v := r - locals; v >= 0 && v < nvirt {
+				b := blocks[owner[v]]
+				placed[owner[v]] = true
+				taken[b.pos+v-b.members[0]] = true
+			}
+		}
+	}
+	free := func(b *compactBlock, p int32) bool {
+		if p != b.pos && slices.Contains(taken[p:p+b.size], true) {
+			return false
+		}
+		for i, v := range b.members {
+			for w, x := range held[p+int32(i)] {
+				if x&inter[v][w] != 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	used := make([]int, room) // the last instruction that used each position, plus one
+	place := func(b *compactBlock, operands []int32) {
+		// The position that the block has is free for it, so there is one.
+		best, bestUse := b.pos, -1
+		for _, r := range operands {
+			if v := r - locals; v >= 0 && v < nvirt {
+				if p := blocks[owner[v]].pos + v - blocks[owner[v]].members[0]; p+b.size <= room && free(b, p) {
+					best, bestUse = p, 0
+					break
+				}
+			}
+		}
+		for p := int32(0); p+b.size <= room; p++ {
+			use := slices.Max(used[p : p+b.size])
+			if (bestUse < 0 || use < bestUse) && free(b, p) {
+				best, bestUse = p, use
+			}
+		}
+		for i, v := range b.members {
+			clearBit(held[b.pos+int32(i)], v)
+			setBit(held[best+int32(i)], v)
+		}
+		b.pos = best
+	}
+	for pc, in := range co.Instrs {
+		ef := regEffectsOf(co, in)
+		for i, regs := range [...][]int32{ef.read, ef.write} {
+			var operands []int32
+			if i == 1 {
+				operands = ef.read
+			}
+			for _, r := range regs {
+				v := r - locals
+				if v < 0 || v >= nvirt {
+					continue
+				}
+				b := blocks[owner[v]]
+				if !placed[owner[v]] {
+					placed[owner[v]] = true
+					place(b, operands)
+				}
+				used[b.pos+v-b.members[0]] = pc + 1
+			}
+		}
+	}
+	end := int32(0)
+	for _, b := range blocks {
+		end = max(end, b.pos+b.size)
+	}
+	return end
 }
 
 // longestRuns sorts runs, and keeps the longest one at each base. Runs with

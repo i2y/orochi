@@ -510,8 +510,9 @@ func callResultUnused(code *PyCodeObject, pc int) bool {
 
 // registerUnused reports whether the value that reg, a temporary register
 // of code, holds before the instruction at pc is never read. It follows the
-// code until every path writes the register or ends, and gives up (false)
-// after a number of instructions.
+// code until every path writes the register or ends, which is a few
+// instructions nearly always, and asks the liveness of the whole code when it
+// is more.
 func registerUnused(code *PyCodeObject, pc int, reg int32) bool {
 	if int(reg) < code.coNlocalsplus {
 		return false
@@ -519,11 +520,15 @@ func registerUnused(code *PyCodeObject, pc int, reg int32) bool {
 	var pathBuf [16]int
 	var readBuf, writeBuf [8]int32
 	paths := append(pathBuf[:0], pc)
+	start := pc
 	for steps := 0; len(paths) > 0; steps++ {
 		pc = paths[len(paths)-1]
 		paths = paths[:len(paths)-1]
-		if steps == 256 || uint(pc) >= uint(len(code.code)) {
+		if uint(pc) >= uint(len(code.code)) {
 			return false
+		}
+		if steps == 64 {
+			return !code.liveness().frameRegisterHeld(start, int(reg))
 		}
 		in := &code.code[pc]
 		if int(in.Op) >= bytecode.OpCount {
