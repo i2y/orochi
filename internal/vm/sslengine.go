@@ -30,12 +30,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"weak"
 )
@@ -235,29 +237,55 @@ func (s *sslRecordScanner) scan(p []byte, record func(typ byte)) {
 	}
 }
 
-// sslKeylogMu is the module's keylog_lock: it serializes the lines of all
-// connections and the replacement of a context's keylog file.
-var sslKeylogMu sync.Mutex
-
 // sslKeyLogWriter is _PySSL_keylog_callback: OpenSSL calls it through the
 // context the SSL object has when a secret is logged (SSL_set_SSL_CTX and
 // the context attribute change it), which writes the line to that
-// context's keylog file, if it has one at that moment.
+// context's keylog file, if it has one at that moment. orochi: crypto/tls
+// holds a lock of the whole process while it logs, and the write waits when
+// the file is a pipe that is full, so the thread of the SSL call writes the
+// line, before the call returns (keylogFlush).
 type sslKeyLogWriter struct{ e *sslEngine }
 
 func (w sslKeyLogWriter) Write(line []byte) (int, error) {
-	ctx := w.e.keylogContext.Load()
-	if ctx == nil {
-		return len(line), nil
-	}
-	sslKeylogMu.Lock()
-	defer sslKeylogMu.Unlock()
-	if ctx.keylogFile != nil {
-		// CPython raises a failed write after the SSL call; crypto/tls
-		// would fail the handshake instead, so the line is dropped.
-		_, _ = ctx.keylogFile.Write(line)
+	if ctx := w.e.keylogContext.Load(); ctx != nil {
+		if f := ctx.keylogFile.Load(); f != nil {
+			w.e.keylogMu.Lock()
+			w.e.keylogEntries = append(w.e.keylogEntries, sslKeylogEntry{file: f, line: string(line)})
+			w.e.keylogPending.Store(true)
+			w.e.keylogMu.Unlock()
+		}
 	}
 	return len(line), nil
+}
+
+// sslKeylogEntry is a line that the engine left to keylogFlush.
+type sslKeylogEntry struct {
+	file *os.File
+	line string
+}
+
+// keylogFlush writes the lines that the engine left. It returns false with
+// the exception set when the cancellation of the Run of ts interrupts the
+// write to a pipe that is full. CPython raises the exception of another
+// write that fails after the SSL call; here the line is dropped.
+func (e *sslEngine) keylogFlush(ts *ThreadState) bool {
+	for e.keylogPending.Load() {
+		e.keylogMu.Lock()
+		if len(e.keylogEntries) == 0 {
+			e.keylogPending.Store(false)
+			e.keylogMu.Unlock()
+			return true
+		}
+		entry := e.keylogEntries[0]
+		e.keylogEntries = e.keylogEntries[1:]
+		e.keylogMu.Unlock()
+		for errors.Is(write_file(ts, entry.file, entry.line), syscall.EINTR) {
+			if PyErr_CheckSignals(ts) != 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // sslRecordHeaderError is a record header that OpenSSL's record layer
@@ -510,6 +538,11 @@ type sslEngine struct {
 	// keylogContext is the context of the SSL object, which its context
 	// attribute changes, for sslKeyLogWriter.
 	keylogContext atomic.Pointer[PySSLContext]
+	// keylogEntries are the lines that the engine left to keylogFlush, if
+	// keylogPending.
+	keylogMu      sync.Mutex
+	keylogEntries []sslKeylogEntry
+	keylogPending atomic.Bool
 	serverSide    bool
 	hostname      string
 
@@ -1539,7 +1572,17 @@ func sslCancelEvent(ts *ThreadState) (event <-chan struct{}, raised bool) {
 	return event, false
 }
 
+// waitForOp waits until op is done, or cannot go on without input or room in
+// the output (false), and writes the lines of the keylog file.
 func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
+	res, complete := e.waitForOpDone(ts, op, watchInput, sends)
+	if res.err != errSSLPumpRaised && !e.keylogFlush(ts) {
+		return sslOpResult{err: errSSLPumpRaised}, true
+	}
+	return res, complete
+}
+
+func (e *sslEngine) waitForOpDone(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
 	if e.hasSocket {
 		return e.waitForSocketOp(ts, op, watchInput, sends)
 	}

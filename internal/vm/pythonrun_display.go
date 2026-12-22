@@ -695,7 +695,7 @@ func display_read_file(ts *ThreadState, filename Value, path string) (result []b
 		PyErr_Clear(ts)
 		return nil, false
 	}
-	result, err := sandboxReadFile(ts, path)
+	result, err := readSourceFile(ts, path)
 	return result, err == nil
 }
 

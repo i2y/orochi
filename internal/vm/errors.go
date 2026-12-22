@@ -538,8 +538,8 @@ func _PyErr_ProgramDecodedTextObject(ts *ThreadState, filename Value, lineno int
 	if data, ok := embeddedProgramSource(ts, asStr(filename).goString()); ok {
 		// orochi: a file of the program of an orochi-compile binary.
 		fp = bytes.NewReader(data)
-	} else if ts.interp.sandbox != nil {
-		// orochi: sandboxReadFile refuses a FIFO and a device, on which
+	} else if ts.interp.sandbox != nil || ts.cancel != nil {
+		// orochi: readSourceFile refuses a FIFO and a device, on which
 		// Py_fopen and the reads could wait for good.
 		var path Value
 		if PySys_Audit(ts, "open", filename, PyUnicode_FromString("rb"), MakeInt(0)) < 0 ||
@@ -547,7 +547,7 @@ func _PyErr_ProgramDecodedTextObject(ts *ThreadState, filename Value, lineno int
 			PyErr_Clear(ts)
 			return NULL
 		}
-		data, err := sandboxReadFile(ts, PyBytes_AS_STRING(path))
+		data, err := readSourceFile(ts, PyBytes_AS_STRING(path))
 		if err != nil {
 			return NULL
 		}

@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"weak"
 )
 
@@ -481,7 +482,7 @@ type PySSLContext struct {
 	sniCallback    Value
 	keylogFilename Value
 	msgCallback    Value
-	keylogFile     *os.File
+	keylogFile     atomic.Pointer[os.File]
 
 	sessionStats     map[string]int
 	sessionTicketKey [32]byte

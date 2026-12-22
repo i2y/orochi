@@ -135,20 +135,42 @@ type sslBIO struct {
 }
 
 // sslOpenFile is BIO_new_file(path, "r"), or "rb" on Windows: the error
-// is the system error of opening the file. orochi: sb is the sandbox of
-// the interpreter whose code named the file, or nil (the default paths).
-func sslOpenFile(sb *Sandbox, path string) (*sslBIO, error) {
-	var f *os.File
-	var err error
-	if sb != nil {
-		f, err = sb.openFile(path)
-	} else {
-		f, err = os.Open(path)
-	}
+// is the system error of opening the file.
+func sslOpenFile(path string) (*sslBIO, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	return &sslBIO{f: f, file: bufio.NewReader(f)}, nil
+}
+
+// sslOpenDirFile is sslOpenFile for a file that the directory lookup finds:
+// a regular file only, as the lookup runs in a handshake, with the lock of
+// the store. sb is the sandbox of the interpreter whose code named the
+// directory, or nil.
+func sslOpenDirFile(sb *Sandbox, path string) (*sslBIO, error) {
+	if sb != nil {
+		data, err := sb.readFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return &sslBIO{file: bufio.NewReader(bytes.NewReader(data))}, nil
+	}
+	f, err := open_regular(path)
+	if err != nil {
+		return nil, err
+	}
+	return &sslBIO{f: f, file: bufio.NewReader(f)}, nil
+}
+
+// sslReadFile is sslOpenFile for a file that the code of ts names, and reads
+// it (sandboxReadFile).
+func sslReadFile(ts *ThreadState, path string) (*sslBIO, error) {
+	data, err := sandboxReadFile(ts, path)
+	if err != nil {
+		return nil, err
+	}
+	return &sslBIO{file: bufio.NewReader(bytes.NewReader(data))}, nil
 }
 
 // close is BIO_free of a file BIO.
@@ -1187,7 +1209,7 @@ func (b *sslBIO) errnoOr(err error) error {
 // X509_FILETYPE_PEM): the number of objects added, and the error: an
 // *sslOSSLErr, or the system error of opening or reading the file.
 func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
-	inf, err := sslReadX509InfoFile(nil, file)
+	inf, err := sslReadX509InfoFile(file)
 	if err != nil {
 		return 0, err
 	}
@@ -1196,13 +1218,17 @@ func (st *sslX509Store) loadCertCRLFileLocked(file string) (int, error) {
 
 // sslReadX509InfoFile is the part of X509_load_cert_crl_file_ex that reads
 // file, which takes no lock: the certificates and CRLs of the file, at least
-// one. sb is the sandbox of the interpreter whose code names the file (nil
-// for none).
-func sslReadX509InfoFile(sb *Sandbox, file string) ([]*sslX509Info, error) {
-	in, err := sslOpenFile(sb, file)
+// one.
+func sslReadX509InfoFile(file string) ([]*sslX509Info, error) {
+	in, err := sslOpenFile(file)
 	if err != nil {
 		return nil, err
 	}
+	return sslReadX509Info(in)
+}
+
+// sslReadX509Info is sslReadX509InfoFile for an open file, which it closes.
+func sslReadX509Info(in *sslBIO) ([]*sslX509Info, error) {
 	inf, ok := sslPEMX509InfoReadBio(in)
 	in.close()
 	if !ok {
@@ -1236,7 +1262,7 @@ func (st *sslX509Store) addX509InfoLocked(inf []*sslX509Info) int {
 // loadCertFileLocked is X509_load_cert_file_ex(ctx, file,
 // X509_FILETYPE_PEM), which the directory lookup uses.
 func (st *sslX509Store) loadCertFileLocked(sb *Sandbox, file string) int {
-	in, err := sslOpenFile(sb, file)
+	in, err := sslOpenDirFile(sb, file)
 	if err != nil {
 		return 0
 	}
@@ -1258,7 +1284,7 @@ func (st *sslX509Store) loadCertFileLocked(sb *Sandbox, file string) int {
 
 // loadCRLFileLocked is X509_load_crl_file(ctx, file, X509_FILETYPE_PEM).
 func (st *sslX509Store) loadCRLFileLocked(sb *Sandbox, file string) int {
-	in, err := sslOpenFile(sb, file)
+	in, err := sslOpenDirFile(sb, file)
 	if err != nil {
 		return 0
 	}
@@ -1461,7 +1487,7 @@ func (st *sslX509Store) setDefaultPaths() {
 	if f, ok := os.LookupEnv("SSL_CERT_FILE"); ok {
 		cafile = f
 	}
-	inf, _ := sslReadX509InfoFile(nil, cafile)
+	inf, _ := sslReadX509InfoFile(cafile)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.hasFile = true

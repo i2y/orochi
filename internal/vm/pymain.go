@@ -1006,8 +1006,9 @@ func PyRun_AnyFileExFlags(ts *ThreadState, fp io.Reader, filename string, closei
 // orochi: C's errno is the second result. The file is opened with
 // os.OpenFile, which retries on EINTR (without calling the signal
 // handlers: there are none yet) and makes the descriptor non-inheritable
-// (set_inheritable); the modes are those of fopen: "r", "w", "a", with "+"
-// and "b".
+// (set_inheritable), or as os.open does in a Run that can be cancelled
+// (fopen_file); the modes are those of fopen: "r", "w", "a", with "+" and
+// "b".
 func Py_fopen(ts *ThreadState, path Value, mode string) (*os.File, int) {
 	if PySys_Audit(ts, "open", path, PyUnicode_FromString(mode), MakeInt(0)) < 0 {
 		return nil, 0
@@ -1040,20 +1041,9 @@ func Py_fopen(ts *ThreadState, path Value, mode string) (*os.File, int) {
 	}
 	if saved_errno == 0 {
 		var err error
-		sb := ts.interp.sandbox
-		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-		if sb != nil {
-			// orochi: a Read entry, or a Write entry for the modes that
-			// write (sandbox.go).
-			var fd int
-			fd, err = sb.Open(path_bytes, flag|syscall.O_CLOEXEC, 0o666)
-			if err == nil {
-				f = os.NewFile(uintptr(fd), path_bytes)
-			}
-		} else {
-			f, err = os.OpenFile(path_bytes, flag, 0o666)
-		}
-		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+		// orochi: with the GIL released; in a sandbox a Read entry, or a
+		// Write entry for the modes that write (sandbox.go).
+		f, err = fopen_file(ts, path_bytes, flag)
 		if err != nil {
 			if errno, ok := sandboxErrno(err); ok {
 				PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, errno, path)

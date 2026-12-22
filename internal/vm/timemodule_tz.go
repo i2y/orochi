@@ -1312,7 +1312,7 @@ func gmtload(sp *tzstate) {
 // (a name in TZDIR, /etc/localtime) are information the sandbox allows.
 func tzload_open(sb *Sandbox, s string, doaccess bool) (*os.File, error) {
 	if sb == nil || !doaccess {
-		return os.Open(s)
+		return open_regular(s)
 	}
 	fd, err := sb.Open(s, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
