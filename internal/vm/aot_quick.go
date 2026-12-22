@@ -1,0 +1,327 @@
+package vm
+
+import (
+	"math"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// The operations of compiled code on values of unknown type that run no
+// Python code and raise nothing: frameless code may use them. Each reports
+// ok false, with nothing done, for the values that it does not cover, where
+// the caller makes the generic operation or stops. A result is the
+// interpreter's, bit for bit.
+//
+// orochi: none of this is CPython's.
+
+// AOTQuickBinary is a op b for two ints whose result fits in an int64, two
+// floats, or an int and a float. The in-place operations are the others: ints
+// and floats are immutable. ok is false for two NaNs (see aot.go), where the
+// interpreter raises, and for the quotient of ints past 2**53.
+func AOTQuickBinary(op bytecode.Op, a, b Value) (r Value, ok bool) {
+	if op >= bytecode.OpInplaceAdd {
+		op -= bytecode.OpInplaceAdd - bytecode.OpAdd
+	}
+	var x, y float64
+	switch {
+	case a.O == smallIntObject && b.O == smallIntObject:
+		return aotQuickInt(op, int64(a.N), int64(b.N))
+	case a.O == floatObject && b.O == floatObject:
+		x, y = a.inlineFloat(), b.inlineFloat()
+		if x != x && y != y {
+			return NULL, false
+		}
+	case a.O == floatObject && b.O == smallIntObject:
+		x, y = a.inlineFloat(), float64(int64(b.N))
+	case a.O == smallIntObject && b.O == floatObject:
+		x, y = float64(int64(a.N)), b.inlineFloat()
+	default:
+		return NULL, false
+	}
+	switch op {
+	case bytecode.OpAdd:
+		return MakeFloat(x + y), true
+	case bytecode.OpSubtract:
+		return MakeFloat(x - y), true
+	case bytecode.OpMultiply:
+		return MakeFloat(x * y), true
+	case bytecode.OpTrueDivide:
+		if y == 0 {
+			return NULL, false
+		}
+		return MakeFloat(x / y), true
+	case bytecode.OpFloorDivide:
+		q, ok := AOTFloatFloorDiv(x, y)
+		return MakeFloat(q), ok
+	case bytecode.OpRemainder:
+		m, ok := AOTFloatRem(x, y)
+		return MakeFloat(m), ok
+	case bytecode.OpPower:
+		p, ok := AOTFloatPow(x, y)
+		return MakeFloat(p), ok
+	}
+	return NULL, false
+}
+
+// aotQuickInt is AOTQuickBinary for the ints a and b.
+func aotQuickInt(op bytecode.Op, a, b int64) (Value, bool) {
+	switch op {
+	case bytecode.OpAdd:
+		s := a + b
+		return MakeInt(s), (a^s)&(b^s) >= 0
+	case bytecode.OpSubtract:
+		d := a - b
+		return MakeInt(d), (a^b)&(a^d) >= 0
+	case bytecode.OpMultiply:
+		p, ok := mulInt64(a, b)
+		return MakeInt(p), ok
+	case bytecode.OpTrueDivide:
+		const exact = 1 << 53
+		if b == 0 || a < -exact || a > exact || b < -exact || b > exact {
+			return NULL, false
+		}
+		return MakeFloat(float64(a) / float64(b)), true
+	case bytecode.OpFloorDivide:
+		if b == 0 || b == -1 {
+			return MakeInt(-a), b == -1 && a != math.MinInt64
+		}
+		q := a / b
+		if m := a - q*b; m != 0 && (m < 0) != (b < 0) {
+			q--
+		}
+		return MakeInt(q), true
+	case bytecode.OpRemainder:
+		if b == 0 {
+			return NULL, false
+		}
+		m := a % b
+		if m != 0 && (m < 0) != (b < 0) {
+			m += b
+		}
+		return MakeInt(m), true
+	case bytecode.OpPower:
+		if b < 0 {
+			return NULL, false
+		}
+		p, ok := AOTPowInt(a, b)
+		return MakeInt(p), ok
+	case bytecode.OpLshift:
+		if b < 0 || b >= 63 || a<<uint(b)>>uint(b) != a {
+			return MakeInt(0), a == 0 && b >= 0
+		}
+		return MakeInt(a << uint(b)), true
+	case bytecode.OpRshift:
+		if b < 0 {
+			return NULL, false
+		}
+		return MakeInt(a >> min(uint64(b), 63)), true
+	case bytecode.OpAnd:
+		return MakeInt(a & b), true
+	case bytecode.OpOr:
+		return MakeInt(a | b), true
+	case bytecode.OpXor:
+		return MakeInt(a ^ b), true
+	}
+	return NULL, false
+}
+
+// AOTQuickCompare is the comparison op (Py_LT, ...) of two ints, two floats,
+// an int of at most 53 bits and a float, or, for Py_EQ and Py_NE, two strs.
+func AOTQuickCompare(op int, a, b Value) (r, ok bool) {
+	var x, y float64
+	switch {
+	case a.O == smallIntObject && b.O == smallIntObject:
+		return aotOrdered(op, int64(a.N), int64(b.N)), true
+	case a.O == floatObject && b.O == floatObject:
+		x, y = a.inlineFloat(), b.inlineFloat()
+	case a.O == floatObject && b.O == smallIntObject && aotExact53(int64(b.N)):
+		x, y = a.inlineFloat(), float64(int64(b.N))
+	case a.O == smallIntObject && b.O == floatObject && aotExact53(int64(a.N)):
+		x, y = float64(int64(a.N)), b.inlineFloat()
+	case (op == Py_EQ || op == Py_NE) && a.O != nil && b.O != nil && a.O.ObType == &PyUnicode_Type && b.O.ObType == &PyUnicode_Type:
+		return unicode_eq(asStr(a), asStr(b)) == (op == Py_EQ), true
+	default:
+		return false, false
+	}
+	return aotOrdered(op, x, y), true
+}
+
+// aotExact53 reports whether float64(i) is i.
+func aotExact53(i int64) bool { return i >= -1<<53 && i <= 1<<53 }
+
+// aotOrdered is the comparison op of two ints or two floats.
+func aotOrdered[T int64 | float64](op int, a, b T) bool {
+	switch op {
+	case Py_LT:
+		return a < b
+	case Py_LE:
+		return a <= b
+	case Py_EQ:
+		return a == b
+	case Py_NE:
+		return a != b
+	case Py_GT:
+		return a > b
+	}
+	return a >= b
+}
+
+// AOTQuickTruth is bool(v) for a bool, None, an int, a float, a str, and an
+// exact list, tuple, dict or set.
+func AOTQuickTruth(v Value) (r, ok bool) {
+	switch v.O {
+	case Py_True.O:
+		return true, true
+	case Py_False.O, Py_None.O:
+		return false, true
+	case smallIntObject:
+		return v.N != 0, true
+	case floatObject:
+		return v.inlineFloat() != 0, true
+	}
+	n, ok := AOTQuickLen(v)
+	return n != 0, ok
+}
+
+// AOTQuickLen is len(v) for a str and for an exact list, tuple, dict, set or
+// frozenset.
+func AOTQuickLen(v Value) (n int64, ok bool) {
+	if v.O == nil || v.O == smallIntObject || v.O == floatObject {
+		return 0, false
+	}
+	switch v.O.ObType {
+	case &PyList_Type:
+		return int64(len(asList(v).ObItem)), true
+	case &PyTuple_Type:
+		return int64(len(asTuple(v).ObItem)), true
+	case &PyUnicode_Type:
+		return int64(PyUnicode_GET_LENGTH(asStr(v))), true
+	case &PyDict_Type:
+		return int64(asDict(v).maUsed), true
+	case &PySet_Type, &PyFrozenSet_Type:
+		return int64(asSet(v).used), true
+	}
+	return 0, false
+}
+
+// The iterators of loops. An iterator object can be shared with other code,
+// so compiled code that holds its fields in variables writes them back into
+// the same object.
+
+// AOTRangeIter is a new range_iterator whose next item is start, followed by
+// length-1 more, step apart.
+func AOTRangeIter(start, step, length int64) Value { return fast_range_iter(start, 0, step, length) }
+
+// AOTRangeIterFields returns the fields of the range_iterator v.
+func AOTRangeIterFields(v Value) (start, step, length int64, ok bool) {
+	if v.O == nil || v.O.ObType != &PyRangeIter_Type {
+		return 0, 0, 0, false
+	}
+	it := cast[_PyRangeIterObject](v.O)
+	return it.start, it.step, max(it.len, 0), true
+}
+
+// AOTSetRangeIterFields sets the fields of the range_iterator v that a loop
+// changes.
+func AOTSetRangeIterFields(v Value, start, length int64) {
+	it := cast[_PyRangeIterObject](v.O)
+	it.start, it.len = start, length
+}
+
+// AOTListIter is a new list_iterator of the exact list seq whose next item
+// is at index; index -1 is the exhausted iterator, whose list ForIter has
+// dropped.
+func AOTListIter(seq Value, index int64) Value {
+	it := &_PyListIterObject{Object: Object{ObType: &PyListIter_Type}}
+	if index < 0 {
+		it.itIndex = -1
+	} else {
+		it.itIndex = int(index)
+		it.itSeq = asList(seq)
+	}
+	return valueOf(it)
+}
+
+// AOTListIterFields returns the fields of the list_iterator v of an exact
+// list: the list and the index of the next item, or NULL and -1 when it is
+// exhausted.
+func AOTListIterFields(v Value) (seq Value, index int64, ok bool) {
+	if v.O == nil || v.O.ObType != &PyListIter_Type {
+		return NULL, 0, false
+	}
+	it := cast[_PyListIterObject](v.O)
+	if it.itSeq == nil {
+		return NULL, -1, true
+	}
+	if it.itIndex < 0 || it.itSeq.ObType != &PyList_Type {
+		// __setstate__(-1) ends an iterator that keeps its list, and that
+		// another __setstate__ can bring back.
+		return NULL, 0, false
+	}
+	return it.itSeq.value(), int64(it.itIndex), true
+}
+
+// AOTSetListIterIndex sets the index of the next item of the list_iterator
+// v; -1 exhausts it.
+func AOTSetListIterIndex(v Value, index int64) {
+	it := cast[_PyListIterObject](v.O)
+	if index < 0 {
+		it.itIndex = -1
+		it.itSeq = nil
+		return
+	}
+	it.itIndex = int(index)
+}
+
+// AOTTupleIter is AOTListIter for the exact tuple seq. The exhausted form,
+// index -1, has no tuple and the index at which ForIter found it exhausted:
+// the tuple's length.
+func AOTTupleIter(seq Value, index int64) Value {
+	t := asTuple(seq)
+	it := &_PyTupleIterObject{Object: Object{ObType: &PyTupleIter_Type}}
+	if index < 0 {
+		it.itIndex = len(t.ObItem)
+	} else {
+		it.itIndex = int(index)
+		it.itSeq = t
+	}
+	return valueOf(it)
+}
+
+// AOTTupleIterFields is AOTListIterFields for a tuple_iterator of an exact
+// tuple.
+func AOTTupleIterFields(v Value) (seq Value, index int64, ok bool) {
+	if v.O == nil || v.O.ObType != &PyTupleIter_Type {
+		return NULL, 0, false
+	}
+	it := cast[_PyTupleIterObject](v.O)
+	if it.itSeq == nil {
+		return NULL, -1, true
+	}
+	if it.itSeq.ObType != &PyTuple_Type {
+		return NULL, 0, false
+	}
+	return it.itSeq.value(), int64(it.itIndex), true
+}
+
+// AOTSetTupleIterIndex is AOTSetListIterIndex for a tuple_iterator.
+func AOTSetTupleIterIndex(v Value, index int64) {
+	it := cast[_PyTupleIterObject](v.O)
+	if index < 0 {
+		if it.itSeq != nil {
+			it.itIndex = len(it.itSeq.ObItem)
+		}
+		it.itSeq = nil
+		return
+	}
+	it.itIndex = int(index)
+}
+
+// AOTAsStr returns v and whether v is an exact str.
+func AOTAsStr(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PyUnicode_Type }
+
+// AOTAsDict returns v and whether v is an exact dict.
+func AOTAsDict(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PyDict_Type }
+
+// AOTAsSet returns v and whether v is an exact set.
+func AOTAsSet(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PySet_Type }

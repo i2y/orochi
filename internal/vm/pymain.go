@@ -742,6 +742,10 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 		goto error
 	}
 
+	if r := interp.runtime.aotRecorder; r != nil {
+		r.install(ts)
+	}
+
 	if config.RunCommand != nil {
 		*exitcode = pymain_run_command(ts, *config.RunCommand)
 	} else if config.RunModule != nil {

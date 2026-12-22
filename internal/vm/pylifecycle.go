@@ -211,6 +211,10 @@ type _PyRuntimeState struct {
 	// built (AOTMain), nil in other runs.
 	aotProgram *aotProgram
 
+	// aotRecorder records the types of the run of orochi-compile -record
+	// (aot_record.go), or is nil.
+	aotRecorder *AOTRecorder
+
 	// lc_ctype is the C library's LC_CTYPE locale of the run (see
 	// setlocale): its name, setlocale(LC_CTYPE, NULL), and its codeset,
 	// nl_langinfo(CODESET).

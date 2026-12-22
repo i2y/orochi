@@ -139,10 +139,10 @@ except RecursionError as e:
 	}
 }
 
-// TestGenericKeywordCallsUnchanged leaves CALL_KW out of the generic entry:
-// the keyword calls of a megamorphic site bind and run as before. The
-// positional calls count the functions' entries; the keyword calls add none.
-func TestGenericKeywordCallsUnchanged(t *testing.T) {
+// TestGenericKeywordCalls checks that the keyword calls of a megamorphic site
+// enter the compiled code as its positional calls do (aotEnterBound): each
+// function has the entries of both.
+func TestGenericKeywordCalls(t *testing.T) {
 	out, c := kernelCompare(t, `
 import calls
 
@@ -170,8 +170,8 @@ print('keyword', kw_total)
 		t.Errorf("the keyword calls did not run:\n%s", out)
 	}
 	for _, name := range []string{"calls.twice", "calls.inv", "calls.is_pos"} {
-		if entries := c.entries[funcIndex(name)]; entries != 20 {
-			t.Errorf("%s: %d entries, want 20 (the keyword calls enter no compiled code)", name, entries)
+		if entries := c.entries[funcIndex(name)]; entries != 40 {
+			t.Errorf("%s: %d entries, want 40 (20 positional calls and 20 with a keyword)", name, entries)
 		}
 	}
 }

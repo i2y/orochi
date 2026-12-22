@@ -100,8 +100,8 @@ for n in [0, 1, 5, 500, -3, m, M]:
 // TestKernelEntries checks which calls run compiled code: a call site
 // (CALL_PY_AOT; the first call in the driver's loop, the next ones in
 // evalFast), a call with f(*args) (CALL_FUNCTION_EX) and a call from Go
-// (_PyFunction_Vectorcall), and not the calls with keywords, which the
-// interpreter binds itself.
+// (_PyFunction_Vectorcall), and the calls with keywords, whose arguments
+// aotBindArgs binds.
 func TestKernelEntries(t *testing.T) {
 	resetEntryProbes()
 	probeDeadline = time.Now().Add(2 * time.Minute)
@@ -135,10 +135,13 @@ while True:
         break
 print(unpack_result)
 
-before = _aotprobe.entries('aotmod.idiv')
-print(aotmod.idiv(7, b=2), aotmod.idiv(a=7, b=2))
-after = _aotprobe.entries('aotmod.idiv')
-_aotprobe.entry_zero('keywords', after - before)
+while True:
+    before = _aotprobe.entries('aotmod.idiv')
+    keyword_result = aotmod.idiv(7, b=2), aotmod.idiv(a=7, b=2)
+    after = _aotprobe.entries('aotmod.idiv')
+    if _aotprobe.entry_done('keywords', after - before, 2):
+        break
+print(keyword_result)
 
 while True:
     before = _aotprobe.entries('aotmod.iadd')
@@ -162,7 +165,7 @@ print(map_iadd_result)
 	check("site", 3)
 	check("map idiv", 1)
 	check("unpack", 1)
-	check("keywords", 0)
+	check("keywords", 2)
 	check("map iadd", 3)
 }
 

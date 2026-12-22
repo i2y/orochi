@@ -239,6 +239,7 @@ func PyFunction_SetDefaults(ts *ThreadState, op, defaults Value) int {
 		return -1
 	}
 	asFunction(op).funcDefaults = d
+	aotChanged(ts)
 	return 0
 }
 
@@ -272,6 +273,7 @@ func PyFunction_SetKwDefaults(ts *ThreadState, op, defaults Value) int {
 		return -1
 	}
 	asFunction(op).funcKwdefaults = d
+	aotChanged(ts)
 	return 0
 }
 
@@ -413,6 +415,7 @@ func func_set_code(ts *ThreadState, self, value Value, closure any) int {
 		}
 	}
 	op.funcCode = asCode(value)
+	aotChanged(ts)
 	return 0
 }
 
@@ -510,11 +513,13 @@ func func_set_defaults(ts *ThreadState, self, value Value, closure any) int {
 			return -1
 		}
 		op.funcDefaults = asTuple(value)
+		aotChanged(ts)
 	} else {
 		if PySys_Audit(ts, "object.__delattr__", self, "__defaults__") < 0 {
 			return -1
 		}
 		op.funcDefaults = nil
+		aotChanged(ts)
 	}
 	return 0
 }
@@ -548,11 +553,13 @@ func func_set_kwdefaults(ts *ThreadState, self, value Value, closure any) int {
 			return -1
 		}
 		op.funcKwdefaults = asDict(value)
+		aotChanged(ts)
 	} else {
 		if PySys_Audit(ts, "object.__delattr__", self, "__kwdefaults__") < 0 {
 			return -1
 		}
 		op.funcKwdefaults = nil
+		aotChanged(ts)
 	}
 	return 0
 }

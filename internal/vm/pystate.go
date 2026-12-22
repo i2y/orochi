@@ -93,6 +93,10 @@ type Interpreter struct {
 	// function references the frame sweep must drop.
 	simpleCallCaches map[pythonCallSimpleCacheKey]struct{}
 
+	// aotEnv is what the closures of compiled code found and watch
+	// (aot_closure.go); nil until the first check.
+	aotEnv *aotEnv
+
 	// importlib is the importlib._bootstrap module once the import system
 	// is set up (CPython's interp->imports.importlib), else NULL.
 	importlib Value
@@ -519,6 +523,9 @@ type ThreadState struct {
 	frameChunks *frameChunk
 	framestack  *frameChunk
 
+	// aotArgs is the buffer of aotArgs (aot_callx.go).
+	aotArgs []Value
+
 	// sortState is the MergeState that the thread's next list.sort uses
 	// (list_sort_impl).
 	sortState *MergeState
@@ -621,6 +628,14 @@ type ThreadState struct {
 	// one: PyThreadState_HostScope makes it, and PyThreadState_Clear and
 	// PyThreadState_EndHostScope end it.
 	hostScope *HostScope
+
+	// aotRec is the deopt buffer of the frameless compiled code that runs on
+	// the thread (aot_fast.go), nil until its first record.
+	aotRec *AOTRec
+
+	// aotEnv is the interpreter's (aot_closure.go), nil until the thread's
+	// first check.
+	aotEnv *aotEnv
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

@@ -75,6 +75,11 @@ const (
 	AOTArgBool                    // True or False
 	AOTArgList                    // an exact list (not a subclass's instance); its items are checked where they are read
 	AOTArgTuple                   // an exact tuple; its items are checked where they are read
+	AOTArgAny                     // any object: nothing is checked
+	AOTArgStr                     // an exact str
+	AOTArgDict                    // an exact dict
+	AOTArgSet                     // an exact set
+	aotArgKinds
 )
 
 // AOTFunc is a function that orochi-compile translated to Go: the key of the
@@ -90,12 +95,25 @@ type AOTFunc struct {
 	Firstlineno int
 	// Hash is AOTCodeHash of the code object.
 	Hash [32]byte
-	// Args are the representations of the positional parameters.
+	// Args are the representations of the parameters, in the order of their
+	// registers: those by position, the keyword-only ones, *args (a tuple)
+	// and **kwargs (a dict).
 	Args []AOTArg
-	// Entry runs the function on args, whose representations are Args, in
-	// a frame that it pushes, and returns its result, or NULL with the
-	// exception set.
+	// Entry runs the function on args, whose representations are Args, and
+	// returns its result, or NULL with the exception set, or AOTRefused
+	// when it did nothing and the interpreter has to make the call. It is
+	// nil for a code object of which only loops are compiled. It reads args
+	// before anything else runs.
 	Entry func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value
+	// Start runs the code object from its first instruction in the frame that
+	// the interpreter has pushed for it, for the calls that Entry does not
+	// take and for code that no call runs. Its results are those of
+	// AOTLoop.Enter. It is nil where there is none.
+	Start func(ts *ThreadState, frame *AOTFrame) int
+	// Loops are the compiled loops of the code object.
+	Loops []AOTLoop
+
+	slot int // its index in aotEnv.funcs; 0 before AOTRegister
 }
 
 // aotKey is the part of a code object's key that the registry is indexed by.
@@ -105,39 +123,41 @@ type aotKey struct {
 }
 
 // aotRegistry holds the registered compiled functions. n is their number,
-// which _PyCode_New reads before it looks a code object up.
+// which _PyCode_New reads before it looks a code object up; closures and
+// globals are the numbers of the registered AOTClosures and AOTGlobals.
 var aotRegistry struct {
-	n     atomic.Int32
-	mu    sync.RWMutex
-	funcs map[aotKey][]*AOTFunc
+	n                 atomic.Int32
+	mu                sync.RWMutex
+	funcs             map[aotKey][]*AOTFunc
+	closures, globals int
 }
 
 // AOTRegister registers the compiled function f, for the code objects made
 // from then on.
 func AOTRegister(f *AOTFunc) {
-	if f == nil || f.Entry == nil || f.Path == "" || f.Qualname == "" {
+	if f == nil || f.Entry == nil && f.Start == nil && len(f.Loops) == 0 || f.Path == "" || f.Qualname == "" {
 		panic("orochi: AOTRegister of an incomplete AOTFunc")
 	}
 	for _, a := range f.Args {
-		if a < AOTArgInt || a > AOTArgTuple {
+		if a < AOTArgInt || a >= aotArgKinds {
 			panic("orochi: AOTRegister of an AOTFunc with an unknown AOTArg")
 		}
 	}
 	key := aotKey{f.Qualname, f.Firstlineno}
 	aotRegistry.mu.Lock()
+	defer aotRegistry.mu.Unlock()
 	if aotRegistry.funcs == nil {
 		aotRegistry.funcs = make(map[aotKey][]*AOTFunc)
 	}
 	aotRegistry.funcs[key] = append(aotRegistry.funcs[key], f)
-	aotRegistry.mu.Unlock()
-	aotRegistry.n.Add(1)
+	f.slot = int(aotRegistry.n.Add(1))
 }
 
 // aotBind binds co to its compiled function, if one is registered: one of
 // its key whose hash is co's. _PyCode_New calls it once the registry is not
 // empty.
 func aotBind(co *PyCodeObject) {
-	if !co.coSimpleCall || co.coQualname == nil || co.coFilename == nil {
+	if co.coQualname == nil || co.coFilename == nil {
 		return
 	}
 	key := aotKey{co.coQualname.goString(), co.coFirstlineno}
@@ -154,7 +174,7 @@ func aotBind(co *PyCodeObject) {
 	var hash [32]byte
 	hashed := false
 	for _, f := range funcs {
-		if len(f.Args) != co.coArgcount || filename != f.Path && !strings.HasSuffix(filename, "/"+f.Path) {
+		if f.Entry != nil && !aotCanEnter(co, len(f.Args)) || filename != f.Path && !strings.HasSuffix(filename, "/"+f.Path) {
 			continue
 		}
 		if !hashed {
@@ -192,6 +212,8 @@ func AOTCodeHash(co *PyCodeObject) (sum [32]byte, ok bool) {
 // event and writes the interned state of strings.
 type aotHashWriter struct {
 	buf []byte
+	// noLines leaves the first lines of the code objects out (AOTBodyHash).
+	noLines bool
 }
 
 func (w *aotHashWriter) tag(b byte)      { w.buf = append(w.buf, b) }
@@ -222,7 +244,9 @@ func (w *aotHashWriter) code(co *PyCodeObject, depth int) bool {
 	w.int(int64(co.coKwonlyargcount))
 	w.int(int64(co.coStacksize))
 	w.int(int64(co.coFlags))
-	w.int(int64(co.coFirstlineno))
+	if !w.noLines {
+		w.int(int64(co.coFirstlineno))
+	}
 	w.string(PyBytes_AS_STRING(marshal_code_bytes(co)))
 	w.string(PyBytes_AS_STRING(marshal_exceptiontable(co)))
 	if !w.object(co.coConsts.value(), depth+1) || !w.object(co.coNames.value(), depth+1) ||
@@ -294,7 +318,7 @@ func (w *aotHashWriter) object(v Value, depth int) bool {
 		var item Value
 		var hash Py_hash_t
 		for _PySet_NextEntryRef(v, &pos, &item, &hash) {
-			var iw aotHashWriter
+			iw := aotHashWriter{noLines: w.noLines}
 			if !iw.object(item, depth+1) {
 				return false
 			}
@@ -322,6 +346,11 @@ func (w *aotHashWriter) object(v Value, depth int) bool {
 
 // The calls of compiled code.
 
+// aotHasEntry reports whether a call of a function whose code is co can run
+// compiled code (AOTFunc.Entry): aotEnterGeneric makes it when it is a simple
+// positional one (coSimpleCall), and aotEnterBound otherwise.
+func aotHasEntry(co *PyCodeObject) bool { return co.coAOT != nil && co.coAOT.Entry != nil }
+
 // AOTNoEntry reports whether compiled code may not run now: monitoring is
 // on (the interpreter fires the events of the frame's code, and PY_START at
 // its entry), or the thread's Run has a step budget (the interpreter counts
@@ -340,8 +369,9 @@ func AOTNoEntry(ts *ThreadState) bool {
 // the representations of f's parameters. The C count is the compiled one:
 // a call from Go has the interpreter's, whose _PyEval_EvalFrameDefault
 // would count one and raise at zero, and CALL_PY_AOT has counted one back.
+// Compiled code also needs room on the goroutine's stack (aotStackRoom).
 func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
-	if AOTNoEntry(ts) || ts.pyRecursionRemaining <= 0 || ts.cRecursionRemaining <= 1 || len(args) != len(f.Args) {
+	if AOTNoEntry(ts) || ts.pyRecursionRemaining <= 0 || ts.cRecursionRemaining <= 1 || len(args) != len(f.Args) || !aotStackRoom() {
 		return false
 	}
 	for i, a := range f.Args {
@@ -365,6 +395,19 @@ func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
 			}
 		case AOTArgTuple:
 			if v.O == nil || v.O.ObType != &PyTuple_Type {
+				return false
+			}
+		case AOTArgAny:
+		case AOTArgStr:
+			if v.O == nil || v.O.ObType != &PyUnicode_Type {
+				return false
+			}
+		case AOTArgDict:
+			if v.O == nil || v.O.ObType != &PyDict_Type {
+				return false
+			}
+		case AOTArgSet:
+			if v.O == nil || v.O.ObType != &PySet_Type {
 				return false
 			}
 		default:
@@ -396,7 +439,7 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 	}
 	fn := asFunction(callable)
 	code := fn.funcCode
-	if !c.entry.is(unsafe.Pointer(code)) || int(total) != code.coArgcount || code.coAOT == nil {
+	if !c.entry.is(unsafe.Pointer(code)) || int(total) != code.coArgcount || !aotHasEntry(code) {
 		return nativeCallMiss
 	}
 	if !exec {
@@ -416,6 +459,9 @@ func aotCallSite(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr
 	if res.IsNULL() {
 		// The driver unwinds from frame.instrPtr, this instruction.
 		return nativeCallFail
+	}
+	if aotIsRefused(res) {
+		return nativeCallRefused
 	}
 	regStore(regs, in.A, res)
 	return nativeCallHit
@@ -439,6 +485,9 @@ func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *Py
 	frame.instrPtr = pc
 	res = code.coAOT.Entry(ts, fn, args)
 	ts.cRecursionRemaining--
+	if aotIsRefused(res) {
+		return NULL, false
+	}
 	return res, true
 }
 
@@ -457,7 +506,11 @@ func aotVectorcall(ts *ThreadState, fn *PyFunctionObject, args []Value) (res Val
 	if len(args) != fn.funcCode.coArgcount || !aotEntryGuards(ts, f, args) {
 		return NULL, false
 	}
-	return f.Entry(ts, fn, slices.Clone(args)), true
+	res = f.Entry(ts, fn, slices.Clone(args))
+	if aotIsRefused(res) {
+		return NULL, false
+	}
+	return res, true
 }
 
 // The API of the generated code (package aotrt). The functions are small, so
@@ -566,10 +619,22 @@ func AOTSetPC(frame *AOTFrame, pc int) { frame.instrPtr = pc }
 // tests them where they can come on, after its pending work and after its
 // calls of code that runs in the interpreter (AOTNoEntry), where it stops.
 // So the call does not test them. The callee does pending work at its
-// entry.
+// entry. The goroutine's stack has room as well (aotStackRoom).
 func AOTCanCall(ts *ThreadState) bool {
-	return ts.pyRecursionRemaining > 0
+	return ts.pyRecursionRemaining > 0 && aotStackRoom()
 }
+
+// aotMaxStack is the size of a goroutine's stack up to which the interpreter
+// enters compiled code. The interpreter runs the calls of Python functions in
+// one Go frame, and compiled code nests Go frames: its own, and those of the
+// interpreter that goes on where it stops. Go ends the process when a stack
+// gets too large (maxNativeStack), which a recursion limit set high enough
+// would reach.
+const aotMaxStack = 64 << 20
+
+// aotStackRoom reports whether compiled code may run at the present depth of
+// the goroutine's stack; where it may not, the interpreter makes the call.
+func aotStackRoom() bool { return goroutine_stack_used() < aotMaxStack }
 
 // AOTMonitoring reports whether monitoring is on: after a call returns,
 // compiled code stops when a callee turned it on.
@@ -853,6 +918,7 @@ const (
 	AOTBuiltinMin
 	AOTBuiltinRange
 	AOTBuiltinLen
+	AOTBuiltinOrd
 )
 
 // AOTIsBuiltin reports whether v is the builtin b: the type itself for int,
@@ -880,6 +946,9 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 	case AOTBuiltinLen:
 		meth, ok := ml.MlMeth.(methO)
 		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_len)
+	case AOTBuiltinOrd:
+		meth, ok := ml.MlMeth.(methO)
+		return ok && ml.MlFlags == METH_O && isFunc(meth, builtin_ord)
 	case AOTBuiltinMax, AOTBuiltinMin:
 		meth, ok := ml.MlMeth.(methFastcallKw)
 		if !ok || ml.MlFlags != METH_FASTCALL|METH_KEYWORDS {
@@ -1238,29 +1307,14 @@ func AOTTupleNext(v Value, index int64) (Value, bool) {
 // it and ForIter advances it; index -1 is the exhausted iterator, whose
 // list ForIter has dropped.
 func AOTSetListIter(frame *AOTFrame, i int, seq Value, index int64) {
-	it := &_PyListIterObject{Object: Object{ObType: &PyListIter_Type}}
-	if index < 0 {
-		it.itIndex = -1
-	} else {
-		it.itIndex = int(index)
-		it.itSeq = asList(seq)
-	}
-	frame.localsplus[i] = valueOf(it)
+	frame.localsplus[i] = AOTListIter(seq, index)
 }
 
 // AOTSetTupleIter is AOTSetListIter for the tuple_iterator of the exact
 // tuple seq (tuple_iter). Its exhausted form, index -1, has no tuple and the
 // index at which ForIter found it exhausted: the tuple's length.
 func AOTSetTupleIter(frame *AOTFrame, i int, seq Value, index int64) {
-	t := asTuple(seq)
-	it := &_PyTupleIterObject{Object: Object{ObType: &PyTupleIter_Type}}
-	if index < 0 {
-		it.itIndex = len(t.ObItem)
-	} else {
-		it.itIndex = int(index)
-		it.itSeq = t
-	}
-	frame.localsplus[i] = valueOf(it)
+	frame.localsplus[i] = AOTTupleIter(seq, index)
 }
 
 // AOTBuildList is BuildList of items (listFromRegs, which copies them).

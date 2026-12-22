@@ -241,6 +241,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					monitoringNotRun(code, regs, pc)
 					goto fail
 				}
 				if step == monStepUnwind {
@@ -2138,11 +2139,21 @@ resume:
 				if Py_IS_TYPE(callable, &PyFunction_Type) {
 					fn := asFunction(callable)
 					if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
+						if code := fn.funcCode; aotHasEntry(code) && (kwnames != nil || positional != code.coArgcount || !code.coSimpleCall) {
+							if res, entered := aotEnterBound(ts, frame, pc, fn, args, kwnames); entered {
+								if res.IsNULL() {
+									goto fail
+								}
+								regs[in.A] = res
+								pc++
+								continue
+							}
+						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
 							code := fn.funcCode
 							if positional == code.coArgcount && code.coSimpleCall {
-								if code.coAOT != nil {
+								if aotHasEntry(code) {
 									if res, entered := aotEnterGeneric(ts, frame, pc, fn, args); entered {
 										if res.IsNULL() {
 											goto fail
@@ -2552,10 +2563,20 @@ resume:
 							}
 							args = stack
 						}
+						if code := pyfn.funcCode; aotHasEntry(code) && (kwnames != nil || positional != code.coArgcount || !code.coSimpleCall) {
+							if res, entered := aotEnterBound(ts, frame, pc, pyfn, args, kwnames); entered {
+								if res.IsNULL() {
+									goto fail
+								}
+								regs[in.A] = res
+								pc++
+								continue
+							}
+						}
 						var newFrame *_PyInterpreterFrame
 						if kwnames == nil {
 							code := pyfn.funcCode
-							if positional == code.coArgcount && code.coSimpleCall && code.coAOT != nil {
+							if positional == code.coArgcount && code.coSimpleCall && aotHasEntry(code) {
 								if res, entered := aotEnterGeneric(ts, frame, pc, pyfn, args); entered {
 									if res.IsNULL() {
 										goto fail

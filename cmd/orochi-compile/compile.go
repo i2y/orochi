@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/aotprofile"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -24,7 +25,14 @@ import (
 
 // compile does what cfg asks for.
 func compile(cfg *config) error {
-	prog, gen, err := pickProgram(cfg.entry, cfg.report)
+	var types *aotprofile.Profile
+	if cfg.types != "" {
+		var err error
+		if types, err = readTypes(cfg.types); err != nil {
+			return err
+		}
+	}
+	prog, gen, err := pickProgram(cfg.entry, types, cfg.report)
 	if err != nil {
 		return err
 	}
@@ -45,8 +53,9 @@ func compile(cfg *config) error {
 // orochi's import system and, unless reportOnly, the hashes of the code
 // objects of each module, compiled by orochi's compiler as the binary
 // compiles them. The interpreter that lists the names and compiles the
-// code runs none of the program's code.
-func pickProgram(entry string, reportOnly bool) (*aot.Program, []aot.GenModule, error) {
+// code runs none of the program's code. types is the profile of -types, or
+// nil.
+func pickProgram(entry string, types *aotprofile.Profile, reportOnly bool) (*aot.Program, []aot.GenModule, error) {
 	ts, out, err := newThreadState()
 	if err != nil {
 		return nil, nil, err
@@ -55,6 +64,18 @@ func pickProgram(entry string, reportOnly bool) (*aot.Program, []aot.GenModule, 
 	opts, err := programOptions(ts)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%v\n%s", err, out.String())
+	}
+	opts.Types = types
+	opts.CodeHashes = func(path string, src []byte) (map[aot.FuncKey][]string, error) {
+		hashes, err := vm.AOTProfileHashes(ts, src, path)
+		if err != nil {
+			return nil, err
+		}
+		keyed := make(map[aot.FuncKey][]string, len(hashes))
+		for k, h := range hashes {
+			keyed[aot.FuncKey{QualName: k.Qualname, FirstLineNo: k.Firstlineno}] = h
+		}
+		return keyed, nil
 	}
 	prog, err := aot.PickProgram(entry, opts)
 	if err != nil {

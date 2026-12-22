@@ -1,0 +1,738 @@
+package vm
+
+import "unsafe"
+
+// The attributes and the methods of objects in compiled code.
+//
+// Compiled code has no inline caches of its own: the caches of a code object
+// belong to its instructions, and frameless code runs none. What it has is
+// sites. A site is a place in the code that looks at one object, with the
+// list of what the code wants to know of it there: where some attributes
+// are, which compiled function a method is, whether the object is an
+// instance of a class. A view is the answer for the objects of one type
+// version and one shape, kept in the interpreter by the number of the site.
+// The generated code tests once that the view is the one of the object
+// (AOTViewHit), and then reads the values with one bounds check each:
+//
+//	v := AOTViewHit(views, site, obj)
+//	if v == nil {
+//		v = AOTFindView(ts, site, obj)
+//	}
+//	values := v.Values(obj)
+//	x := v.Load(values, 0)
+//
+// The version of the type proves what the class has, and the shape what the
+// object has, as for the inline caches (inlinecache.go); the plan of a view
+// follows planInstanceAttrCache. Everything that the interpreter does by
+// running Python code, or that the two do not prove, has no answer here, and
+// the generated code leaves it to the interpreter. So nothing here runs
+// Python code.
+//
+// A view is of use as long as the object keeps its type and shape: until
+// Python code runs, or an attribute is added to an object.
+//
+// orochi: none of this is CPython's.
+
+// AOTMemberKind says what a member of a site asks.
+type AOTMemberKind uint8
+
+// The kinds of AOTMember.
+const (
+	// AOTMemberLoad asks for the value of the attribute Name.
+	AOTMemberLoad AOTMemberKind = iota + 1
+	// AOTMemberStore asks where a store of the attribute Name puts the value.
+	AOTMemberStore
+	// AOTMemberMethod asks which of Funcs obj.Name(...) calls with obj as the
+	// first argument.
+	AOTMemberMethod
+	// AOTMemberGetter asks which of Funcs is the getter of the property Name.
+	AOTMemberGetter
+	// AOTMemberSuper asks which of Funcs super().Name is in the compiled
+	// method In, where obj is its first argument.
+	AOTMemberSuper
+	// AOTMemberIsInstance asks whether isinstance(obj, class) holds for the
+	// class that the global Class is: 1 or 0.
+	AOTMemberIsInstance
+)
+
+// AOTMember is one question of a site.
+type AOTMember struct {
+	Kind  AOTMemberKind
+	Name  string
+	Funcs []*AOTFunc
+	In    *AOTFunc
+	Class *AOTGlobal
+}
+
+// aotMembers is the most members of a site.
+const aotMembers = 16
+
+// AOTSite is a place in compiled code that looks at an object.
+type AOTSite struct {
+	Members []AOTMember
+
+	slot int // its index in aotEnv.views; 0 before AOTRegisterSite
+}
+
+// aotSites is the number of the sites that were registered. Only
+// AOTRegisterSite writes it, before any compiled code runs.
+var aotSites int
+
+// AOTRegisterSite registers s. It is for the init functions of compiled
+// code.
+func AOTRegisterSite(s *AOTSite) {
+	if s == nil || len(s.Members) == 0 || len(s.Members) > aotMembers {
+		panic("orochi: AOTRegisterSite of a site without members, or with too many")
+	}
+	for _, m := range s.Members {
+		funcs := m.Kind == AOTMemberMethod || m.Kind == AOTMemberGetter || m.Kind == AOTMemberSuper
+		if (m.Kind == AOTMemberSuper) != (m.In != nil) || m.Kind < AOTMemberLoad || m.Kind > AOTMemberIsInstance || (m.Kind == AOTMemberIsInstance) != (m.Class != nil) ||
+			(m.Kind == AOTMemberIsInstance) == (m.Name != "") || funcs != (len(m.Funcs) > 0) || len(m.Funcs) >= aotNoIndex {
+			panic("orochi: AOTRegisterSite of an incomplete AOTMember " + m.Name)
+		}
+	}
+	if s.slot == 0 {
+		aotSites++
+		s.slot = aotSites
+	}
+}
+
+// AOTView is what a site knows of the objects of one type and shape.
+type AOTView struct {
+	// version is the type's version tag, or aotNoVersion.
+	version uint64
+	// shape is what the word at shapeAt of the object has to be: the shape
+	// of its attributes, or its type where the type gives its instances no
+	// instExt.
+	shape   unsafe.Pointer
+	shapeAt uint32
+	// valuesAt is the offset of the slice that holds the attributes with an
+	// index: instExt.shapeValues or instExt.slots; 0 for none.
+	valuesAt uint32
+	// index is the answer for each member: the index of the attribute among
+	// the values, the function among Funcs, 1 or 0; or aotNoIndex.
+	index [aotMembers]uint16
+	// cold is what the calls that are not inlined use.
+	cold *aotViewCold
+}
+
+const (
+	aotNoVersion = 1 << 32 // the version of no type
+	aotNoIndex   = 1<<16 - 1
+)
+
+// aotNoView is the view of an object of which nothing is known.
+var aotNoView = AOTView{version: aotNoVersion, index: [aotMembers]uint16{
+	aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex,
+	aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex,
+}}
+
+// aotViewCold is the rest of the view of a site in an interpreter, for the
+// view itself and the other views of the site: a site sees objects of a few
+// types.
+type aotViewCold struct {
+	names  [aotMembers]*StrObject
+	others [3]AOTView
+	more   [4]aotViewMore // of the view of the site, and of others
+	next   uint8          // the view that the next new one replaces, when all are used
+	fails  uint8          // how often in a row a plan failed or replaced a view
+	skip   uint32         // so many misses make no plan
+}
+
+// aotViewMore is what a view has besides its indexes.
+type aotViewMore struct {
+	// class are the values of the attributes that the class has and the
+	// object does not. The view proves that they are alive (inlineCache).
+	class [aotMembers]cacheValue
+	// add are the shapes that a store of an attribute that the object does
+	// not have leads to.
+	add [aotMembers]*instanceShape
+	// all is the shape after the stores of all the members, when each adds
+	// an attribute (AOTStoreMembers).
+	all *instanceShape
+}
+
+// AOTViews returns the views of the sites in the interpreter of ts, for
+// AOTViewHit. It is a method so that Go inlines it into compiled code: a
+// function of aotrt that calls it would be too large.
+func (ts *ThreadState) AOTViews() []AOTView {
+	if env := ts.aotEnv; env != nil && len(env.views) > aotSites {
+		return env.views
+	}
+	return aotGrowViews(ts)
+}
+
+//go:noinline
+func aotGrowViews(ts *ThreadState) []AOTView {
+	env := aotEnvOf(ts)
+	for len(env.views) <= aotSites {
+		env.views = append(env.views, aotNoView)
+	}
+	return env.views
+}
+
+// AOTViewHit returns the view of the site s when it is the one of obj, or
+// nil. views are those of the interpreter (AOTViews).
+func AOTViewHit(views []AOTView, s *AOTSite, obj Value) *AOTView {
+	v := &views[s.slot]
+	if uint64(obj.O.ObType.TpVersionTag) != v.version || *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(obj.O), v.shapeAt)) != v.shape {
+		return nil
+	}
+	return v
+}
+
+// holds reports whether v is a view of obj.
+func (v *AOTView) holds(obj Value) bool {
+	return uint64(obj.O.ObType.TpVersionTag) == v.version && *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(obj.O), v.shapeAt)) == v.shape
+}
+
+// Values returns the values of the attributes of obj, whose view v is.
+func (v *AOTView) Values(obj Value) []Value {
+	if v.valuesAt == 0 {
+		return nil
+	}
+	return *(*[]Value)(unsafe.Add(unsafe.Pointer(obj.O), v.valuesAt))
+}
+
+// Load returns the attribute that the member k asks for, or NULL
+// (AOTLoadMember).
+func (v *AOTView) Load(values []Value, k uint8) Value {
+	if i := int(v.index[k%aotMembers]); i < len(values) {
+		return values[i]
+	}
+	return NULL
+}
+
+// Store sets the attribute that the member k asks for to x and reports
+// whether it did (AOTStoreMember).
+func (v *AOTView) Store(values []Value, k uint8, x Value) bool {
+	if i := int(v.index[k%aotMembers]); i < len(values) {
+		values[i] = x
+		return true
+	}
+	return false
+}
+
+// Which returns the answer of the member k, which asks for a function or a
+// class, or a number that is none.
+func (v *AOTView) Which(k uint8) uint16 { return v.index[k%aotMembers] }
+
+// AOTFindView returns the view of the site s for obj after AOTViewHit has
+// found none: another one of the site, or a new one. It never returns nil:
+// a view that knows nothing has no answer to any member. It may replace a
+// view of the site, whose earlier views are not good any more.
+//
+//go:noinline
+func AOTFindView(ts *ThreadState, s *AOTSite, obj Value) *AOTView {
+	v := &ts.AOTViews()[s.slot]
+	c := v.cold
+	if c == nil {
+		c = &aotViewCold{}
+		for i := range c.others {
+			c.others[i] = aotNoView
+			c.others[i].cold = c
+		}
+		for i, m := range s.Members {
+			if m.Name != "" {
+				c.names[i] = PyUnicode_InternFromString(ts, m.Name)
+			}
+		}
+		v.cold = c
+	}
+	if v.holds(obj) {
+		return v // the code found another view in between
+	}
+	for i := range c.others {
+		if c.others[i].holds(obj) {
+			return &c.others[i]
+		}
+	}
+	if c.skip > 0 {
+		c.skip--
+		return &aotNoView
+	}
+	view := AOTView{version: aotNoVersion, index: aotNoView.index, cold: c}
+	var more aotViewMore
+	if !aotPlanView(ts, s, obj, &view, &more) {
+		c.failed()
+		return &aotNoView
+	}
+	// An unused view, else each in turn.
+	at := -1
+	if v.version == aotNoVersion {
+		at = 0
+	}
+	for i := range c.others {
+		if at < 0 && c.others[i].version == aotNoVersion {
+			at = i + 1
+		}
+	}
+	if at < 0 {
+		at = int(c.next) % len(c.more)
+		c.next++
+		c.failed()
+	} else {
+		c.fails = 0
+	}
+	if at > 0 {
+		v = &c.others[at-1]
+	}
+	*v, c.more[at] = view, more
+	return v
+}
+
+// failed makes the next misses plan nothing, more of them each time.
+func (c *aotViewCold) failed() {
+	if c.fails < 12 {
+		c.fails++
+	}
+	if c.fails > 4 {
+		c.skip = 1 << c.fails
+	}
+}
+
+// more returns what the view v has besides its indexes.
+func (v *AOTView) more() *aotViewMore {
+	c := v.cold
+	if c == nil {
+		return nil
+	}
+	for i := range c.others {
+		if v == &c.others[i] {
+			return &c.more[i+1]
+		}
+	}
+	return &c.more[0]
+}
+
+// dropViews forgets the views that depend on what the checks of closures
+// found, or with all every view.
+func (env *aotEnv) dropViews(all bool) {
+	for i := range env.views {
+		v := &env.views[i]
+		if v.cold == nil {
+			continue
+		}
+		if all {
+			*v = aotNoView
+			continue
+		}
+		for j := range v.cold.others {
+			v.cold.others[j].version = aotNoVersion
+		}
+		v.version = aotNoVersion
+		v.cold.fails, v.cold.skip = 0, 0
+	}
+}
+
+// aotPlainNames reports whether looking a str up in the classes of tp's MRO
+// runs no Python code: all their names are str.
+func aotPlainNames(ts *ThreadState, tp *TypeObject) bool {
+	if tp.TpMro == nil {
+		return false
+	}
+	for _, b := range tp.TpMro.ObItem {
+		if d := lookup_tp_dict(ts, asType(b)); d == nil || !DK_IS_UNICODE(d.maKeys) {
+			return false
+		}
+	}
+	return true
+}
+
+// aotPlanView makes the view of the site s for the objects of the type and
+// the shape of obj.
+func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotViewMore) bool {
+	tp := Py_TYPE(obj)
+	if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) || !assign_version_tag(ts, tp) {
+		return false
+	}
+	l := tp.layout
+	var ext *instExt
+	v.shapeAt, v.shape = uint32(unsafe.Offsetof(obj.O.ObType)), unsafe.Pointer(tp)
+	if l != nil && l.extOffset != 0 {
+		ext = instExtOf(obj, l)
+		v.shapeAt, v.shape = uint32(l.extOffset+unsafe.Offsetof(ext.shape)), unsafe.Pointer(ext.shape)
+	} else if tp.TpFlags&Py_TPFLAGS_IMMUTABLETYPE == 0 {
+		return false // the view would keep the type alive
+	}
+	// Whether the version and the shape prove which attributes obj has: not
+	// for an object with a real dict.
+	known := l == nil || l.dictOffset == 0 || layoutHasManagedExtDict(l) && ext.shape != nil
+	getattr, setattr := isFunc(tp.TpGetattro, PyObject_GenericGetAttr), isFunc(tp.TpSetattro, PyObject_GenericSetAttr)
+
+	var slots, shaped [aotMembers]int // the index of each member, or -1
+	nslots, nshaped := 0, 0
+	for i, m := range s.Members {
+		slots[i], shaped[i] = -1, -1
+		name := v.cold.names[i]
+		var descr Value
+		if name != nil {
+			descr = _PyType_Lookup(ts, tp, name)
+			if !descr.IsNULL() && !cacheableClassAttr(descr) {
+				continue // it can become a descriptor, or stop being one
+			}
+		}
+		data := !descr.IsNULL() && PyDescr_IsData(descr)
+		own := -1 // the index of the object's own attribute
+		if name != nil && known && ext != nil && ext.shape != nil {
+			if _, index, found := shapeLookupSlot(ext, name); found {
+				own = index
+			}
+		}
+		switch m.Kind {
+		case AOTMemberLoad, AOTMemberStore:
+			store := m.Kind == AOTMemberStore
+			switch {
+			case store && !setattr || !store && !getattr:
+			case data:
+				if index, ok := pythonObjectSlot(descr, obj, store); ok && ext != nil {
+					slots[i] = index
+					nslots++
+				}
+			case own >= 0:
+				shaped[i] = own
+				nshaped++
+			case !store && known && !descr.IsNULL() && Py_TYPE(descr).TpDescrGet == nil:
+				more.class[i] = cacheValueOf(descr)
+			}
+		case AOTMemberMethod:
+			if getattr && known && own < 0 && !descr.IsNULL() {
+				v.index[i] = aotEnvOf(ts).which(m.Funcs, descr)
+			}
+		case AOTMemberGetter:
+			if getattr && data && Py_IS_TYPE(descr, &PyProperty_Type) {
+				v.index[i] = aotEnvOf(ts).which(m.Funcs, cast[propertyobject](descr.O).propGet)
+			}
+		case AOTMemberSuper:
+			v.index[i] = aotEnvOf(ts).which(m.Funcs, aotEnvOf(ts).super(ts, tp, m.In, name))
+		case AOTMemberIsInstance:
+			v.index[i] = aotEnvOf(ts).isInstance(ts, tp, m.Class)
+		}
+	}
+	index := &shaped
+	switch {
+	case nslots > nshaped:
+		index = &slots
+		v.valuesAt = uint32(l.extOffset + unsafe.Offsetof(ext.slots))
+	case nshaped > 0:
+		v.valuesAt = uint32(l.extOffset + unsafe.Offsetof(ext.shapeValues))
+	}
+	for i, m := range s.Members {
+		if x := index[i]; x >= 0 && x < aotNoIndex && (m.Kind == AOTMemberLoad || m.Kind == AOTMemberStore) {
+			v.index[i] = uint16(x)
+		}
+	}
+	v.version = uint64(tp.TpVersionTag)
+	return true
+}
+
+// which returns the index of the compiled function among funcs that f is,
+// or aotNoIndex. f has to be the function object that the last check of a
+// closure found for it: the records of the calls are for that one
+// (aotRecordFunction).
+func (env *aotEnv) which(funcs []*AOTFunc, f Value) uint16 {
+	if f.IsNULL() || !Py_IS_TYPE(f, &PyFunction_Type) {
+		return aotNoIndex
+	}
+	fn := asFunction(f)
+	for i, x := range funcs {
+		if fn.funcCode.coAOT == x && uint(x.slot) < uint(len(env.funcs)) && env.funcs[x.slot].fn == fn && env.funcs[x.slot].epoch == env.epoch {
+			return uint16(i)
+		}
+	}
+	return aotNoIndex
+}
+
+// super returns what super().name finds in the method in for an object of the
+// type tp, before it is bound, or NULL (_PySuper_Lookup). The class is the
+// one in the cell __class__ of the function object that the last check of a
+// closure found for in. No compiled method assigns to that cell, and
+// cell_contents of a cell that Python code sets starts a new epoch.
+func (env *aotEnv) super(ts *ThreadState, tp *TypeObject, in *AOTFunc, name *StrObject) Value {
+	if uint(in.slot) >= uint(len(env.funcs)) || env.funcs[in.slot].epoch != env.epoch || PyType_IsSubtype(tp, &PyType_Type) {
+		return NULL
+	}
+	fn := env.funcs[in.slot].fn
+	code := fn.funcCode
+	if fn.funcClosure == nil {
+		return NULL
+	}
+	for i, c := range fn.funcClosure.ObItem {
+		if !_PyUnicode_Equal(asStr(code.coLocalsplusnames.ObItem[code.coNlocalsplus-code.coNfreevars+i]), _Py_ID.__class__) {
+			continue
+		}
+		if cls := asCell(c).obRef; !cls.IsNULL() && PyType_Check(cls) && PyType_IsSubtype(tp, asType(cls)) {
+			return _super_lookup_descr(ts, asType(cls), tp, name.value())
+		}
+		break
+	}
+	return NULL
+}
+
+// isInstance returns 1 when the objects of the type tp are instances of the
+// class that the last check of a closure found for g, 0 when they are not,
+// and aotNoIndex when it takes Python code to say.
+func (env *aotEnv) isInstance(ts *ThreadState, tp *TypeObject, g *AOTGlobal) uint16 {
+	if uint(g.slot) >= uint(len(env.globals)) || env.globals[g.slot].epoch != env.epoch {
+		return aotNoIndex
+	}
+	cls := env.globals[g.slot].value
+	if cls.IsNULL() || !Py_IS_TYPE(cls, &PyType_Type) {
+		return aotNoIndex
+	}
+	if PyType_IsSubtype(tp, asType(cls)) {
+		return 1
+	}
+	// object_isinstance asks obj.__class__ next, which is the type unless
+	// the class has one of its own.
+	if isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && descriptorIsClass(ts, _PyType_Lookup(ts, tp, _Py_ID.__class__), _Py_ID.__class__) {
+		return 0
+	}
+	return aotNoIndex
+}
+
+// AOTStoreMembers does the stores of the members of the site s, all of them
+// AOTMemberStore, in their order, with the values xs: those of consecutive
+// store instructions of an __init__ between which nothing else happens. It
+// returns how many it did; when that is less than all, the interpreter goes
+// on at the next one. The views of obj are not good any more.
+func AOTStoreMembers(ts *ThreadState, s *AOTSite, obj Value, xs ...Value) int {
+	v := AOTViewHit(ts.AOTViews(), s, obj)
+	if v == nil {
+		v = AOTFindView(ts, s, obj)
+	}
+	more := v.more()
+	if more != nil && more.all != nil {
+		// Each store adds an attribute.
+		ext := instExtOf(obj, Py_TYPE(obj).layout)
+		if n := len(ext.shapeValues) + len(xs); n == more.all.count {
+			if n > cap(ext.shapeValues) {
+				values := make([]Value, len(ext.shapeValues), n)
+				copy(values, ext.shapeValues)
+				ext.shapeValues = values
+			}
+			ext.shapeValues = append(ext.shapeValues, xs...)
+			ext.shape = more.all
+			return len(xs)
+		}
+	}
+	for k, x := range xs {
+		// The attributes that the view knows keep their index when others are
+		// added.
+		if !v.Store(v.Values(obj), uint8(k), x) && !AOTStoreMember(ts, s, v, uint8(k), obj, x) {
+			return k
+		}
+	}
+	if more == nil {
+		return len(xs)
+	}
+	if ext, ok := instanceShapeStorage(obj); ok && len(xs) == len(s.Members) {
+		before := ext.shape
+		for range xs {
+			if before != nil {
+				before = before.parent
+			}
+		}
+		if before != nil && unsafe.Pointer(before) == v.shape && uint64(Py_TYPE(obj).TpVersionTag) == v.version {
+			more.all = ext.shape
+		}
+	}
+	return len(xs)
+}
+
+// AOTNewSite is a call of a class in compiled code: the class that the global
+// Class is, whose __init__ is the compiled function Init, or which has none
+// when Init is nil (the call has no arguments then).
+type AOTNewSite struct {
+	Class *AOTGlobal
+	Init  *AOTFunc
+	// Values is how many attributes the object is expected to get.
+	Values int
+
+	slot int // its index in aotEnv.news; 0 before AOTRegisterNew
+}
+
+// aotNewSites is the number of the AOTNewSites that were registered, as
+// aotSites.
+var aotNewSites int
+
+// AOTRegisterNew registers s, as AOTRegisterSite does.
+func AOTRegisterNew(s *AOTNewSite) {
+	if s == nil || s.Class == nil || s.Class.Kind != AOTGlobalClass || s.Values < 0 {
+		panic("orochi: AOTRegisterNew of an incomplete AOTNewSite")
+	}
+	if s.slot == 0 {
+		aotNewSites++
+		s.slot = aotNewSites
+	}
+}
+
+// aotNewState is what a site knows of its class in an epoch: the class when
+// its call is CALL_ALLOC_AND_ENTER_INIT, else nil.
+type aotNewState struct {
+	epoch uint64
+	t     *TypeObject
+}
+
+// AOTNew returns a new object of the class of s as the call of the class
+// makes it before __init__ runs, or NULL when the interpreter has to make
+// the call. The closure of the code names the class and its __init__, and
+// was checked.
+func AOTNew(ts *ThreadState, s *AOTNewSite) Value {
+	env := ts.aotEnv
+	if env == nil || s.slot >= len(env.news) || env.news[s.slot].epoch != env.epoch {
+		env = aotEnvOf(ts)
+		env.findNew(ts, s)
+	}
+	t := env.news[s.slot].t
+	if t == nil {
+		return NULL
+	}
+	obj := PyType_GenericAlloc(ts, t, 0)
+	if s.Values > 0 {
+		if ext := instExtOf(obj, t.layout); ext.shape != nil {
+			ext.shapeValues = make([]Value, 0, s.Values)
+		}
+	}
+	return obj
+}
+
+// findNew finds what AOTNew needs for s.
+//
+//go:noinline
+func (env *aotEnv) findNew(ts *ThreadState, s *AOTNewSite) {
+	env.news = growTo(env.news, aotNewSites+1)
+	state := &env.news[s.slot]
+	*state = aotNewState{epoch: env.epoch}
+	if uint(s.Class.slot) >= uint(len(env.globals)) || env.globals[s.Class.slot].epoch != env.epoch {
+		return
+	}
+	cls := env.globals[s.Class.slot].value
+	if cls.IsNULL() || !Py_IS_TYPE(cls, &PyType_Type) {
+		return
+	}
+	t := asType(cls)
+	if !isFunc(t.TpNew, object_new) || t.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || t.layout == nil || t.layout.extOffset == 0 || !aotPlainNames(ts, t) {
+		return
+	}
+	if s.Init == nil {
+		if !isFunc(t.TpInit, object_init) {
+			return
+		}
+	} else if !isFunc(t.TpInit, slot_tp_init) || env.which([]*AOTFunc{s.Init}, _PyType_Lookup(ts, t, _Py_ID.__init__)) != 0 {
+		return
+	}
+	state.t = t
+}
+
+// AOTLoadMember returns the attribute that the member k of the site s asks
+// for, after the view v of obj had no index for it (AOTView.Load): one of
+// the class, or of an object whose attributes no view can tell. ok is false
+// when the interpreter has to load it.
+//
+//go:noinline
+func AOTLoadMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj Value) (x Value, ok bool) {
+	if more := v.more(); more != nil {
+		if c := &more.class[k%aotMembers]; !c.isNULL() {
+			return c.get(), true
+		}
+	}
+	tp := Py_TYPE(obj)
+	if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) {
+		return NULL, false
+	}
+	name := aotMemberName(ts, s, k)
+	switch plan := planInstanceAttrCache(ts, obj, name, false); plan.kind {
+	case cacheAttrInstance:
+		x = instExtOf(obj, tp.layout).shapeValues[plan.index]
+	case cacheAttrClass, cacheAttrClassWithDict:
+		x = plan.value
+	case cacheAttrSlot:
+		if slots := instExtOf(obj, tp.layout).slots; plan.index < len(slots) {
+			x = slots[plan.index]
+		}
+	case cacheAttrDictHint:
+		if ep := instanceDictHintEntry(obj, tp.layout, int32(plan.index), name.value()); ep != nil {
+			x = ep.meValue
+		}
+	}
+	return x, !x.IsNULL()
+}
+
+// aotMemberName returns the name of the member k of the site s.
+func aotMemberName(ts *ThreadState, s *AOTSite, k uint8) *StrObject {
+	if c := ts.AOTViews()[s.slot].cold; c != nil && c.names[k%aotMembers] != nil {
+		return c.names[k%aotMembers]
+	}
+	return PyUnicode_InternFromString(ts, s.Members[k].Name)
+}
+
+// AOTStoreMember sets the attribute that the member k of the site s asks for
+// to x, after the view v of obj had no index for it (AOTView.Store), and
+// reports whether it did: when it returns false, nothing happened, and the
+// interpreter has to store it. It can add an attribute to obj, so that the
+// views of obj are not good any more.
+//
+//go:noinline
+func AOTStoreMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj, x Value) bool {
+	tp := Py_TYPE(obj)
+	more := v.more()
+	var ext *instExt
+	if l := tp.layout; l != nil && l.extOffset != 0 {
+		ext = instExtOf(obj, l)
+	}
+	if more != nil && ext != nil {
+		if next := more.add[k%aotMembers]; next != nil && next.parent == ext.shape && uint64(tp.TpVersionTag) == v.version {
+			addShapeValue(ext, next, x)
+			return true
+		}
+	}
+	if !_PyType_IsReady(tp) || !isFunc(tp.TpSetattro, PyObject_GenericSetAttr) || !aotPlainNames(ts, tp) || !assign_version_tag(ts, tp) {
+		return false
+	}
+	name := aotMemberName(ts, s, k)
+	descr := _PyType_Lookup(ts, tp, name)
+	if !descr.IsNULL() {
+		if !cacheableClassAttr(descr) {
+			return false
+		}
+		if Py_TYPE(descr).TpDescrSet != nil {
+			index, ok := pythonObjectSlot(descr, obj, true)
+			if !ok || ext == nil || index >= len(ext.slots) {
+				return false
+			}
+			ext.slots[index] = x
+			return true
+		}
+	}
+	if _, shaped := instanceShapeStorage(obj); shaped {
+		before := ext.shape
+		if !shapeStore(ts, obj, name, x) {
+			return false
+		}
+		if more != nil && ext.shape != before && uint64(tp.TpVersionTag) == v.version && unsafe.Pointer(before) == v.shape {
+			more.add[k%aotMembers] = ext.shape
+		}
+		return true
+	}
+	if index := instanceDictHint(ts, obj, name); index >= 0 && !PyLazyImport_CheckExact(x) {
+		if ep := instanceDictHintStoreEntry(obj, tp.layout, int32(index), name.value()); ep != nil {
+			ep.meValue = x
+			return true
+		}
+	}
+	return false
+}
+
+// addShapeValue adds the attribute x to the object whose extension is ext and
+// whose shape is the parent of next.
+func addShapeValue(ext *instExt, next *instanceShape, x Value) {
+	if cap(ext.shapeValues) == 0 {
+		ext.shapeValues = make([]Value, 0, 4)
+	}
+	for len(ext.shapeValues) < next.index {
+		ext.shapeValues = append(ext.shapeValues, NULL)
+	}
+	ext.shapeValues = append(ext.shapeValues[:next.index], x)
+	ext.shape = next
+}

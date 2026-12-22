@@ -1,6 +1,10 @@
 package vm
 
-import "testing"
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
 
 // The helpers of the tests of compiled code (aot_test.go), which are in
 // package vm_test so that they reach the runtime through package aotrt, as
@@ -8,6 +12,24 @@ import "testing"
 
 // RunOrochi is runOrochi for package vm_test.
 func RunOrochi(src string) (stdout, stderr string, status int) { return runOrochi(src) }
+
+// RunOrochiWith is RunOrochi with built-in modules that only this run has.
+func RunOrochiWith(src string, modules ...BuiltinModule) (stdout, stderr string, status int) {
+	var out, errs bytes.Buffer
+	src += "\n"
+	var config PyConfig
+	PyConfig_InitPythonConfig(&config)
+	config.Stdin, config.Stdout, config.Stderr = strings.NewReader(""), &out, &errs
+	config.SafePath, config.UserSiteDirectory, config.WriteBytecode = 1, 0, 0
+	config.RunCommand = &src
+	config.BuiltinModules = modules
+	ts, st := Py_InitializeFromConfig(&config)
+	if _PyStatus_EXCEPTION(st) {
+		return "", "start-up: " + st.ErrMsg, 1
+	}
+	status = Py_RunMain(ts)
+	return out.String(), errs.String(), processExitStatus(status)
+}
 
 // AOTLibDir is testEmbeddedLibDir for package vm_test.
 func AOTLibDir() string { return testEmbeddedLibDir() }
@@ -41,4 +63,18 @@ func AOTTestFunctions(t testing.TB, src, filename string) map[string]AOTTestCode
 		}
 	}
 	return funcs
+}
+
+// AOTTestPend returns a function that makes a call of callable pending work
+// of the interpreter of ts, whose exception is that of the work.
+func AOTTestPend(ts *ThreadState, callable Value) func() {
+	interp := ts.interp
+	return func() {
+		Py_AddPendingCall(interp, func(ts *ThreadState, arg any) int {
+			if PyObject_CallNoArgs(ts, callable).IsNULL() {
+				return -1
+			}
+			return 0
+		}, nil)
+	}
 }

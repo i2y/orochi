@@ -1,9 +1,12 @@
 package aot
 
-// This file is the Go generator of Hybrid AOT: it translates the typed form
-// of the accepted functions of a program's modules (typed.go) to Go that
-// runs on package aotrt, in the shape of the hand-written kernels of
-// internal/vm/aot_test.go.
+// This file is the Go generator of compiled code: it translates the typed
+// form of the functions of a program (typed.go) to Go that runs on package
+// aotrt. rules.go has the rules by which the instructions are compiled,
+// gen_core.go the Go of the operations on numbers, lists and tuples and of
+// the calls, layout.go how the Go holds the values of each kind.
+//
+// # The Go of a function
 //
 // The Go of a function is one body function with a typed Go variable for
 // each local and for each temporary register and kind, and one instruction
@@ -18,12 +21,128 @@ package aot
 // block at the end of the function, which the tests of the conditions jump
 // to. An entry function unpacks the arguments for the runtime (Func.Entry);
 // a call of compiled code calls the callee's body.
+//
+// # How to add an operation
+//
+// An operation is added in a file of its own, as ord.go adds ord(c):
+//
+//   - A rule: the operations of the bytecode that it is for; infer, which
+//     says for the types of the operands what the compiled code does; and
+//     emit, which writes the Go. The list at the end of rules.go gets one
+//     line for the rules of the file. The rules of an operation are tried in
+//     the order of that list, and the first that accepts compiles it.
+//   - What the Go calls: functions in package aotrt and in internal/vm, in
+//     files of their own too. aotrt.go, quick.go and ops.go there have many.
+//   - A row in layouts for a new kind, a line in stopNames and a comment in
+//     typed.go for a new StopKind, the name in Builtins for a builtin.
+//   - Tests: functions in testdata/gen that do the operation on each type
+//     that the rule accepts. `go generate ./internal/aot/gentest` compiles
+//     them, and TestDifferential there runs each function interpreted and
+//     compiled on the values of its pools and compares. Each StopKind must
+//     hold in some test (TestMain).
+//
+// Write down first what the interpreter does for the instruction
+// (internal/vm, ceval_fast.go and ceval_loop.go) in each case: the types, the
+// results, what raises, what has already happened when it raises, whether
+// Python code can run. Then choose the class of the operation (opClass):
+//
+//   - opTyped: the Go computes what the interpreter computes, runs no Python
+//     code and raises nothing. Where the interpreter would do either, or has
+//     a result of another type, the Go stops before the instruction
+//     (stopIf), and the interpreter does it. Such an operation needs nothing
+//     of the frame, so all code can have it; the few parts that a frame has
+//     and frameless code has not (the inline caches, the check of pending
+//     work) are in primitives like builtinCall, or stand under framed().
+//   - opGeneric: the Go calls the function that the interpreter calls for
+//     the instruction (aotrt/ops.go), which can run any Python code and
+//     raise: generic writes that call and all that belongs around it. Only
+//     code with a frame can have it.
+//   - opLeave: there is no Go; the code stops before the instruction.
+//
+// The rule that decides everything: when a stop holds, nothing of the
+// instruction has happened. The interpreter does the whole instruction
+// again. So every test comes before the first effect, and a stop may stand
+// after an effect only at the next instruction.
+//
+// # What infer can ask and say
+//
+// infer gets the state before the instruction and the instruction. It is
+// called again and again until the types no longer change, with types that
+// only grow (Join): it must be a function of its arguments, and accept with
+// a wider or an equal type whatever it accepted before with narrower ones, or
+// refuse. The operands A, B and C are registers as the comments of package
+// bytecode say; a register can be a local variable as well as a temporary.
+//
+//	st.typ(r)       the type of register r
+//	st.data(r)      the same, for an operand that must be data; false when it is not
+//	st.scalar(r)    the same, for an int, a float, a bool or None
+//	st.constant(r)  the constant that r holds, when the code just loaded one
+//	st.call(in)     the callee and the types of the arguments of a Call
+//	st.name(i)      a name of the code (co_names)
+//	st.refuse(...)  why the instruction is not compiled, for the report
+//
+// It returns an opInfo: Class; Writes, the registers that the instruction
+// writes with their types, the one of register A first (Next and Taken for
+// those written on one of the two ways only); Stops, all kinds that emit
+// tests, in their order; for a Call, what callInfo makes; and Data, anything
+// that emit needs. What it returns has to be true of the Go that emit
+// writes: the types of Writes are what the code after the instruction relies
+// on, and nothing tests them again.
+//
+// # What emit can use
+//
+// emit writes the Go of one instruction. The value of a register is in Go
+// variables that depend on its kind; emit gets them from these functions and
+// never makes their names itself:
+//
+//	fg.kind(pc, r), fg.slot(pc, r).Type
+//	                 the kind and the type of register r before the instruction
+//	fg.data(pc, r)   the Go expression of its value: an int64, a float64, a
+//	                 bool, or the aotrt.Value for the kinds that are objects
+//	fg.box(pc, r)    the expression of its aotrt.Value, for every kind of data
+//	fg.intOf, fg.floatOf, fg.truth, fg.isZero
+//	                 the int64 of an int or a bool, the float64 of a number,
+//	                 the conditions that it is true, or zero
+//	fg.partVar(r, kind, part)
+//	                 a variable of a kind that has several (layout.go)
+//	fg.assign(r, kind, expr)
+//	                 writes the expression, of the Go type of kind, to register
+//	                 r. The operands may share a register with the results:
+//	                 read them all before the first assign.
+//	fg.unbox(stop, pc, type, v)
+//	                 tests that the Value v is of the type, stops with the kind
+//	                 stop where it is not, and returns the expression of its
+//	                 value. Everything that comes out of a container, an
+//	                 attribute or a call of unknown code goes through it.
+//	fg.temp(gotype)  a new variable for the instruction's own use
+//	fg.scratch("ok") the bool that receives the second result of the runtime's
+//	                 functions
+//	fg.line(...)     a line of Go
+//	fg.stopIf(kind, cond, pc)
+//	                 stops before the instruction pc where cond holds
+//	fg.goTo(pc, target)
+//	                 the statement that jumps to the instruction target, which
+//	                 ends an `if` or stands alone
+//	fg.builtinCall(pc, in, name, style, compute)
+//	                 the Call of a builtin: compute writes the builtin's work
+//	fg.generic(pc, op)
+//	                 a generic operation
+//	fg.framed()      whether the code has the frame f. Without it, a function
+//	                 of aotrt that takes a Frame cannot be called.
+//
+// Rules for the Go: it declares no variable outside a block of its own
+// (Go's goto must not jump over a declaration, so all others are declared at
+// the top: temp, assign), has no label (they stand at the top level only),
+// allocates only what the interpreter's instruction allocates, and writes
+// float64(a*b) for a product, which Go would otherwise fuse with an addition.
+// A loop over the data of the program that can be long tests aotrt.Breaker
+// as the interpreter's own function does, or is not opTyped.
 
 import (
 	"bytes"
 	"fmt"
 	"go/format"
-	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -277,7 +396,7 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		fn := gf.fn
 		args := make([]string, len(fn.Params))
 		for i, p := range fn.Params {
-			args[i] = argRep(p.Kind)
+			args[i] = "aotrt." + layouts[p.Kind].arg
 		}
 		hash := make([]string, len(gf.hash))
 		for i, c := range gf.hash {
@@ -367,21 +486,6 @@ func aotCountUnwind(i int, ts *aotrt.Thread, f *aotrt.Frame, pc int) aotrt.Value
 	return b.Bytes()
 }
 
-// argRep is the aotrt.Arg of a parameter of kind k.
-func argRep(k Kind) string {
-	switch k {
-	case KindFloat:
-		return "aotrt.ArgFloat"
-	case KindBool:
-		return "aotrt.ArgBool"
-	case KindList:
-		return "aotrt.ArgList"
-	case KindTuple:
-		return "aotrt.ArgTuple"
-	}
-	return "aotrt.ArgInt"
-}
-
 // funcGen generates the Go of one function.
 type funcGen struct {
 	g    *generator
@@ -395,6 +499,7 @@ type funcGen struct {
 	body bytes.Buffer // the instructions of the body
 
 	succs  [][]int
+	live   [][]uint64 // the live registers before each instruction (liveTemps)
 	reach  []bool
 	dirty  [][]bool // per instruction: the locals whose variables may differ from the frame
 	labels map[int]bool
@@ -403,6 +508,7 @@ type funcGen struct {
 	vars   map[string]string // declared variables: their Go types
 	read   map[string]bool   // variables the code reads
 	params map[string]bool
+	ntemps map[string]int  // the temps of the instruction, by Go type
 	stops  map[int]bool    // the states whose stop blocks are used
 	sites  map[[2]int]bool // the stops by instruction and kind
 	tail   bytes.Buffer    // the blocks after the code: stops, after-call and pending
@@ -419,6 +525,7 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 		vars:   make(map[string]string),
 		read:   make(map[string]bool),
 		params: make(map[string]bool),
+		ntemps: make(map[string]int),
 		stops:  make(map[int]bool),
 		sites:  make(map[[2]int]bool),
 	}
@@ -449,22 +556,32 @@ func (fg *funcGen) use(name, typ string) string {
 	return name
 }
 
-// scratch returns the scratch variable of Go type typ, read.
+// temp returns a variable of Go type typ for the values that the code of the
+// instruction computes: another one at each call. The next instruction uses
+// the same variables again.
+func (fg *funcGen) temp(typ string) string {
+	n := fg.ntemps[typ]
+	fg.ntemps[typ] = n + 1
+	letter, ok := map[string]string{"int64": "i", "float64": "f", "bool": "b", "aotrt.Value": "v"}[typ]
+	if !ok {
+		panic("aot: a variable of the Go type " + typ)
+	}
+	return fg.use(fmt.Sprintf("x%d%s", n, letter), typ)
+}
+
+// scratch returns one of the scratch variables that all instructions share,
+// read: ok, a bool; v and r, Values; xi, xf, xb and xl, an int64, a float64, a
+// bool and a Value; callee, a function.
 func (fg *funcGen) scratch(name string) string {
 	typ := map[string]string{"ok": "bool", "v": "aotrt.Value", "r": "aotrt.Value", "callee": "*aotrt.Function",
 		"xi": "int64", "xf": "float64", "xb": "bool", "xl": "aotrt.Value"}[name]
 	return fg.use(name, typ)
 }
 
-// goType is the Go type of a value of kind k.
+// goType is the Go type of a value of kind k that one variable holds.
 func goType(k Kind) string {
-	switch k {
-	case KindInt:
-		return "int64"
-	case KindFloat:
-		return "float64"
-	case KindBool:
-		return "bool"
+	if vars := layouts[k].vars; len(vars) == 1 {
+		return vars[0].typ
 	}
 	return "aotrt.Value"
 }
@@ -483,20 +600,14 @@ func (fg *funcGen) localName(r int) string {
 func (fg *funcGen) flagName(r int) string { return fg.localName(r) + "ok" }
 
 // tempName is the variable of temporary r holding a value of kind k, with
-// the suffix part for the kinds of several variables (a range: lo, hi and
-// st; a range iterator: nx, sp and ln; a list or tuple iterator: sq, the
-// sequence, and ix, the index of its next item or -1).
+// the suffix part for the kinds of several variables (layouts).
 func tempName(r int, k Kind, part string) string {
 	base := "t" + strconv.Itoa(r)
-	switch k {
-	case KindInt:
-		return base + "i"
-	case KindFloat:
-		return base + "f"
-	case KindBool:
-		return base + "b"
-	case KindRange, KindRangeIter, KindListIter, KindTupleIter:
+	if part != "" {
 		return base + part
+	}
+	if vars := layouts[k].vars; len(vars) == 1 {
+		return base + vars[0].suffix
 	}
 	return base + "v"
 }
@@ -518,35 +629,49 @@ func seqName(k Kind) string {
 
 // box returns the Go expression of the Value of register r before pc, as
 // the interpreter holds it in a register: an int or a float inline, True or
-// False, None, the list or tuple object.
+// False, None, the object.
 func (fg *funcGen) box(pc, r int) string {
-	switch k := fg.kind(pc, r); k {
-	case KindInt:
-		return "aotrt.Int(" + fg.data(pc, r) + ")"
-	case KindFloat:
-		return "aotrt.Float(" + fg.data(pc, r) + ")"
-	case KindBool:
-		return "aotrt.Bool(" + fg.data(pc, r) + ")"
-	case KindNone:
-		return "aotrt.None()"
-	case KindList, KindTuple:
-		return fg.data(pc, r)
-	default:
+	k := fg.kind(pc, r)
+	l := &layouts[k]
+	if l.box == "" {
 		panic(fmt.Sprintf("aot: a box of r%d, %s, at %d", r, k, pc))
 	}
+	if len(l.vars) == 0 {
+		return l.box
+	}
+	return fmt.Sprintf(l.box, fg.data(pc, r))
 }
 
-// asItem writes the test of the item v (an aotrt.Value) of a sequence whose
-// items are of kind elem, StopItemType before pc, into the scratch
-// variable x, of elem's Go type, which it returns.
-func (fg *funcGen) asItem(pc int, elem Kind, v, x string) string {
-	as := map[Kind]string{KindInt: "AsInt", KindFloat: "AsFloat", KindBool: "AsBool"}[elem]
-	if as == "" {
-		panic(fmt.Sprintf("aot: an item of kind %s at %d", elem, pc))
+// unbox writes the test that the Value v (a Go expression) is of type t, a
+// stop of kind stop before pc where it is not, and returns the Go expression
+// of the value as t is held. Of a container it tests the container alone: its
+// items are tested where they are read. Of a type that any object can have
+// (Kind.IsAny) it tests nothing.
+func (fg *funcGen) unbox(stop StopKind, pc int, t Type, v string) string {
+	switch {
+	case t.Kind.IsAny():
+		return v
+	case t.Kind == KindNone:
+		fg.stopIf(stop, "!aotrt.IsNone("+v+")", pc)
+		return ""
 	}
-	fg.line("%s, %s = aotrt.%s(%s)", fg.use(x, goType(elem)), fg.scratch("ok"), as, v)
-	fg.stopIf(StopItemType, "!ok", pc)
+	return fg.unboxInto(stop, pc, t.Kind, v, fg.temp(goType(t.Kind)))
+}
+
+func (fg *funcGen) unboxInto(stop StopKind, pc int, k Kind, v, x string) string {
+	as := layouts[k].as
+	if as == "" {
+		panic(fmt.Sprintf("aot: no test of a %s at %d", k, pc))
+	}
+	fg.line("%s, %s = aotrt.%s(%s)", x, fg.scratch("ok"), as, v)
+	fg.stopIf(stop, "!ok", pc)
 	return x
+}
+
+// asItem is unbox of the item v of a sequence whose items are of kind elem
+// (StopItemType), into the scratch variable x.
+func (fg *funcGen) asItem(pc int, elem Kind, v, x string) string {
+	return fg.unboxInto(StopItemType, pc, elem, v, fg.use(x, goType(elem)))
 }
 
 // itemScratch is the scratch variable of an item of kind elem: xi, xf or
@@ -620,20 +745,32 @@ func (fg *funcGen) isZero(pc, r int) string {
 
 // assign writes expr, of kind k, to register r: its variable, and the
 // bound flag of a local. A None, a NULL and the result of a call that
-// never returns have no variable.
+// never returns have no variable. (A kind of several variables is assigned
+// variable by variable: partVar.)
 func (fg *funcGen) assign(r int, k Kind, expr string) {
-	switch k {
-	case KindInt, KindFloat, KindBool, KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin, KindList, KindTuple:
+	switch vars := layouts[k].vars; len(vars) {
+	case 0:
+	case 1:
 		if name := fg.regName(r, k); expr != name {
 			fg.line("%s = %s", fg.declare(name, goType(k)), expr)
 		}
-	case KindNone, KindNull, KindNever:
 	default:
 		panic(fmt.Sprintf("aot: an assignment of %s to r%d", k, r))
 	}
 	if r < fg.nloc && fg.flags[r] {
 		fg.line("%s = true", fg.declare(fg.flagName(r), "bool"))
 	}
+}
+
+// partVar returns the variable with the suffix part of the value of kind k in
+// register r, which the code reads or writes.
+func (fg *funcGen) partVar(r int, k Kind, part string) string {
+	for _, v := range layouts[k].vars {
+		if v.suffix == part {
+			return fg.use(tempName(r, k, part), v.typ)
+		}
+	}
+	panic(fmt.Sprintf("aot: a %s has no variable %s", k, part))
 }
 
 // regName is the variable of register r of kind k (not a range or an
@@ -648,31 +785,21 @@ func (fg *funcGen) regName(r int, k Kind) string {
 // setReg writes the code that writes register r, of type t, from its
 // variables to the frame.
 func (fg *funcGen) setReg(w *bytes.Buffer, r int, t Type) {
-	switch t.Kind {
-	case KindInt:
-		fmt.Fprintf(w, "aotrt.SetInt(f, %d, %s)\n", r, fg.regVar(r, KindInt))
-	case KindFloat:
-		fmt.Fprintf(w, "aotrt.SetFloat(f, %d, %s)\n", r, fg.regVar(r, KindFloat))
-	case KindBool:
-		fmt.Fprintf(w, "aotrt.SetBool(f, %d, %s)\n", r, fg.regVar(r, KindBool))
-	case KindNone:
-		fmt.Fprintf(w, "aotrt.SetNone(f, %d)\n", r)
-	case KindNull:
-		fmt.Fprintf(w, "aotrt.SetNull(f, %d)\n", r)
-	case KindFunc, KindMathModule, KindModule, KindMathFunc, KindBuiltin, KindList, KindTuple:
-		fmt.Fprintf(w, "aotrt.SetValue(f, %d, %s)\n", r, fg.regVar(r, t.Kind))
-	case KindListIter, KindTupleIter:
-		seq, index := fg.iterVars(r, t.Kind)
-		fmt.Fprintf(w, "aotrt.Set%sIter(f, %d, %s, %s)\n", seqName(t.Kind), r, seq, index)
-	case KindRange:
-		fmt.Fprintf(w, "aotrt.SetRange(ts, f, %d, %s, %s, %s)\n", r,
-			fg.use(tempName(r, KindRange, "lo"), "int64"), fg.use(tempName(r, KindRange, "hi"), "int64"), fg.use(tempName(r, KindRange, "st"), "int64"))
-	case KindRangeIter:
-		fmt.Fprintf(w, "aotrt.SetRangeIter(f, %d, %s, %s, %s)\n", r,
-			fg.use(tempName(r, KindRangeIter, "nx"), "int64"), fg.use(tempName(r, KindRangeIter, "sp"), "int64"), fg.use(tempName(r, KindRangeIter, "ln"), "int64"))
-	default:
+	l := &layouts[t.Kind]
+	if l.set == "" {
 		panic(fmt.Sprintf("aot: write back r%d of %s", r, t))
 	}
+	args := []string{strconv.Itoa(r)}
+	switch len(l.vars) {
+	case 0:
+	case 1:
+		args = append(args, fg.regVar(r, t.Kind))
+	default:
+		for _, v := range l.vars {
+			args = append(args, fg.partVar(r, t.Kind, v.suffix))
+		}
+	}
+	fmt.Fprintf(w, "%s, %s)\n", l.set, strings.Join(args, ", "))
 }
 
 // writeLocals writes the code that writes the locals of dirty that are
@@ -763,6 +890,14 @@ func (fg *funcGen) stopIf(kind StopKind, cond string, q int) {
 	fg.line("if %s {\n%s\n}", cond, fg.gotoStop(kind, q, fmt.Sprintf("s%d", q)))
 }
 
+// framed reports whether the code that is generated has a frame of the
+// interpreter, the variable f.
+func (fg *funcGen) framed() bool { return true }
+
+// goTo returns the statement that jumps from the instruction pc to the
+// instruction target, which is one of its successors.
+func (fg *funcGen) goTo(pc, target int) string { return fmt.Sprintf("goto L%d", target) }
+
 // stopNow writes an unconditional stop of kind before instruction q.
 func (fg *funcGen) stopNow(kind StopKind, q int) {
 	fg.stops[q] = true
@@ -774,6 +909,11 @@ func (fg *funcGen) generate() error {
 	fn := fg.fn
 	if len(fn.Instrs) != len(fg.co.Instrs) || len(fn.Locals) != fg.nloc || len(fn.Params) > fg.nloc {
 		return fmt.Errorf("the typed form does not match the code")
+	}
+	for _, p := range fn.Params {
+		if layouts[p.Kind].arg == "" {
+			return fmt.Errorf("a parameter of type %s", p)
+		}
 	}
 	for pc := range fn.Instrs {
 		if fn.Instrs[pc].Reachable && len(fn.Instrs[pc].In) != fg.nreg {
@@ -804,7 +944,12 @@ func (fg *funcGen) generate() error {
 		if fg.labels[pc] {
 			fg.line("L%d:", pc)
 		}
-		if err := fg.instr(pc); err != nil {
+		clear(fg.ntemps)
+		ti := &fn.Instrs[pc]
+		if ti.rule == nil || ti.rule.emit == nil {
+			return fmt.Errorf("instruction %d (%s) has no rule", pc, fg.co.Instrs[pc].Op)
+		}
+		if err := ti.rule.emit(fg, pc, fg.co.Instrs[pc], ti.info); err != nil {
 			return fmt.Errorf("instruction %d (%s): %v", pc, fg.co.Instrs[pc].Op, err)
 		}
 	}
@@ -927,74 +1072,39 @@ func (fg *funcGen) isJump(pc int) bool {
 // successors returns the instructions that instruction pc goes to in the
 // generated code.
 func (fg *funcGen) successors(pc int) []int {
-	ins := fg.co.Instrs[pc]
-	ti := &fg.fn.Instrs[pc]
-	switch ins.Op {
-	case bytecode.OpJump, bytecode.OpJumpBackward:
-		return []int{int(ins.A)}
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
-		if ti.In[ins.A].Type.Kind == KindNone {
-			// None is false.
-			if ins.Op == bytecode.OpJumpIfFalse {
-				return []int{int(ins.B)}
-			}
-			return []int{pc + 1}
-		}
-		return []int{pc + 1, int(ins.B)}
-	case bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		isNone := ti.In[ins.A].Type.Kind == KindNone
-		if isNone == (ins.Op == bytecode.OpJumpIfNone) {
-			return []int{int(ins.B)}
-		}
-		return []int{pc + 1}
-	case bytecode.OpForIter:
-		return []int{pc + 1, int(ins.C)}
-	case bytecode.OpReturn:
-		return nil
-	case bytecode.OpCheckFast:
-		if ti.In[ins.A].Binding == Unset {
-			return nil
-		}
-	case bytecode.OpCall:
-		if ti.Call == nil || ti.Call.Result.Kind == KindNever {
-			return nil
-		}
+	info := &fg.fn.Instrs[pc].info
+	var out []int
+	target, fall := bytecode.ControlFlow(&fg.co.Instrs[pc])
+	if fall && !info.NoNext {
+		out = append(out, pc+1)
 	}
-	return []int{pc + 1}
-}
-
-// writesA reports whether the instruction writes its register A.
-func writesA(op bytecode.Op) bool {
-	switch op {
-	case bytecode.OpNop, bytecode.OpCheckFast, bytecode.OpJump, bytecode.OpJumpBackward,
-		bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone,
-		bytecode.OpReturn, bytecode.OpStoreItem:
-		return false
+	if target >= 0 && !info.NoJump {
+		out = append(out, target)
 	}
-	return true
+	return out
 }
 
 // dirtyOut returns the dirty locals after instruction pc on its way to s.
 func (fg *funcGen) dirtyOut(pc, s int) []bool {
-	ins := fg.co.Instrs[pc]
+	info := &fg.fn.Instrs[pc].info
 	out := append([]bool(nil), fg.dirty[pc]...)
-	if ins.Op == bytecode.OpCall && fg.fn.Instrs[pc].Call.Kind == CallFunc {
-		// The locals are written before the call, and the frame's are
-		// the truth after it.
-		for r := range out {
-			out[r] = false
-		}
+	if info.Flushes {
+		// The locals are written before the instruction, and the frame's
+		// are the truth after it.
+		clear(out)
 	}
-	if ins.Op == bytecode.OpForIter && s == int(ins.C) && s != pc+1 {
-		return out
+	written := [][]regType{info.Writes}
+	if s == pc+1 {
+		written = append(written, info.Next)
 	}
-	if writesA(ins.Op) && int(ins.A) < fg.nloc {
-		out[ins.A] = true
+	if target, _ := bytecode.ControlFlow(&fg.co.Instrs[pc]); s == target {
+		written = append(written, info.Taken)
 	}
-	if ins.Op == bytecode.OpUnpackSequence {
-		// The targets A to A+C-1.
-		for r := int(ins.A); r < int(ins.A)+int(ins.C) && r < fg.nloc; r++ {
-			out[r] = true
+	for _, regs := range written {
+		for _, w := range regs {
+			if int(w.Reg) < fg.nloc {
+				out[w.Reg] = true
+			}
 		}
 	}
 	return out
@@ -1019,15 +1129,11 @@ func (fg *funcGen) assemble() {
 	for i, p := range fn.Params {
 		name := fmt.Sprintf("a%d", i)
 		params[i] = name
-		switch p.Kind {
-		case KindInt:
-			fmt.Fprintf(w, "%s, _ := aotrt.AsInt(args[%d])\n", name, i)
-		case KindFloat:
-			fmt.Fprintf(w, "%s, _ := aotrt.AsFloat(args[%d])\n", name, i)
-		case KindBool:
-			fmt.Fprintf(w, "%s, _ := aotrt.AsBool(args[%d])\n", name, i)
-		case KindList, KindTuple:
+		if goType(p.Kind) == "aotrt.Value" {
 			fmt.Fprintf(w, "%s := args[%d]\n", name, i)
+		} else {
+			// The guard of Func.Args holds.
+			fmt.Fprintf(w, "%s, _ := aotrt.%s(args[%d])\n", name, layouts[p.Kind].as, i)
 		}
 	}
 	fmt.Fprintf(w, "return %s(%s)\n}\n\n", gf.body(), strings.Join(append([]string{"ts", "fn"}, params...), ", "))
@@ -1080,603 +1186,6 @@ func varOrder(name string) string {
 	return "z" + name
 }
 
-// instr writes the code of instruction pc.
-func (fg *funcGen) instr(pc int) error {
-	ins := fg.co.Instrs[pc]
-	ti := &fg.fn.Instrs[pc]
-	A, B, C := int(ins.A), int(ins.B), int(ins.C)
-	switch op := ins.Op; op {
-	case bytecode.OpNop, bytecode.OpLoadNull:
-	case bytecode.OpMove:
-		fg.move(pc, A, B)
-	case bytecode.OpLoadConst:
-		if c := fg.co.Consts[B]; c.Kind == bytecode.ConstInt && c.Big != nil {
-			// The condition keeps the code after the stop reachable for vet.
-			fg.stopIf(StopIntOverflow, "true", pc)
-			fg.assign(A, KindInt, "0")
-			break
-		}
-		return fg.loadConst(A, fg.co.Consts[B])
-	case bytecode.OpLoadInt:
-		return fg.loadConst(A, bytecode.Const{Kind: bytecode.ConstInt, Int: int64(B)})
-	case bytecode.OpLoadCommonConstant:
-		c, ok := bytecode.CommonConstantValue(ins.B)
-		if !ok {
-			return fmt.Errorf("the common constant %d", ins.B)
-		}
-		return fg.loadConst(A, c)
-	case bytecode.OpLoadNone:
-		fg.assign(A, KindNone, "")
-	case bytecode.OpCheckFast:
-		switch ti.In[A].Binding {
-		case MaybeSet:
-			fg.stopIf(StopUnbound, "!"+fg.use(fg.flagName(A), "bool"), pc)
-		case Unset:
-			fg.stopNow(StopUnbound, pc)
-		}
-	case bytecode.OpLoadGlobal:
-		// A kind that a newer picker resolves is an error, not wrong code.
-		switch g := ti.Global; {
-		case g == nil:
-			return fmt.Errorf("a global with no resolution")
-		case g.Kind != GlobalFunc && g.Kind != GlobalMath && g.Kind != GlobalModule && g.Kind != GlobalBuiltin:
-			return fmt.Errorf("the global %s of kind %s", g.Name, g.Kind)
-		case g.Kind == GlobalModule && (g.Module == nil || ti.Result.Kind != KindModule):
-			return fmt.Errorf("the global %s of a module with no module", g.Name)
-		}
-		// The value is checked where it is used: a module's attribute at
-		// the LoadMethod, a callable at the Call.
-		fg.line("%s, %s = aotrt.LoadGlobal(ts, f, %d, %d)", fg.scratch("v"), fg.scratch("ok"), pc, B)
-		fg.stopIf(StopGlobal, "!ok", pc)
-		fg.assign(A, ti.Result.Kind, "v")
-	case bytecode.OpLoadMethod:
-		switch k := fg.kind(pc, B); k {
-		case KindMathModule:
-			fg.line("%s, %s = aotrt.LoadModuleAttr(ts, f, %d, %d, %s)", fg.scratch("v"), fg.scratch("ok"), pc, C, fg.regVar(B, KindMathModule))
-			fg.stopIf(StopMathAttr, "!ok", pc)
-			fg.assign(A, KindMathFunc, "v")
-		case KindModule:
-			return fg.moduleAttr(pc, A, B, C)
-		default:
-			return fmt.Errorf("an attribute of %s", k)
-		}
-	case bytecode.OpNegative, bytecode.OpIntrinsic1, bytecode.OpInvert:
-		return fg.unary(pc, op, A, B, ti.Result.Kind)
-	case bytecode.OpNot:
-		var e string
-		switch fg.kind(pc, B) {
-		case KindNone:
-			e = "true"
-		case KindBool:
-			e = "!" + fg.data(pc, B)
-		default:
-			e = fg.data(pc, B) + " == 0"
-		}
-		fg.assign(A, KindBool, e)
-	case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpTrueDivide,
-		bytecode.OpFloorDivide, bytecode.OpRemainder, bytecode.OpPower, bytecode.OpLshift,
-		bytecode.OpRshift, bytecode.OpAnd, bytecode.OpOr, bytecode.OpXor,
-		bytecode.OpInplaceAdd, bytecode.OpInplaceSubtract, bytecode.OpInplaceMultiply,
-		bytecode.OpInplaceTrueDivide, bytecode.OpInplaceFloorDivide, bytecode.OpInplaceRemainder,
-		bytecode.OpInplacePower, bytecode.OpInplaceLshift, bytecode.OpInplaceRshift,
-		bytecode.OpInplaceAnd, bytecode.OpInplaceOr, bytecode.OpInplaceXor:
-		return fg.binary(pc, binaryBase(op), A, B, C, ti.Result.Kind)
-	case bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe, bytecode.OpEq, bytecode.OpNe:
-		return fg.compare(pc, op, A, B, C)
-	case bytecode.OpIs, bytecode.OpIsNot:
-		lk, rk := fg.kind(pc, B), fg.kind(pc, C)
-		var e string
-		switch {
-		case lk == KindNone || rk == KindNone:
-			e = strconv.FormatBool((lk == rk) == (op == bytecode.OpIs))
-		case lk == KindBool && rk == KindBool:
-			goOp := "=="
-			if op == bytecode.OpIsNot {
-				goOp = "!="
-			}
-			e = fg.data(pc, B) + " " + goOp + " " + fg.data(pc, C)
-		default:
-			return fmt.Errorf("an identity of %s and %s", lk, rk)
-		}
-		fg.assign(A, KindBool, e)
-	case bytecode.OpJump:
-		fg.line("goto L%d", A)
-	case bytecode.OpJumpBackward:
-		// The check of the eval breaker of JumpBackward, whose pending
-		// work the compiled code does, then jumps. There is no step budget
-		// to count the step of (StopPendingBreaker). The work goes on at
-		// r<pc>, the jump, so that the loop's header has one back edge,
-		// the form in which the Go compiler finds the loop's induction
-		// variables (their bounds take overflow and sign tests out of the
-		// loop).
-		fg.line("if aotrt.Breaker(ts) {\ngoto p%d\n}\nr%d:", pc, pc)
-		fg.line("goto L%d", A)
-		fmt.Fprintf(&fg.tail, "p%d:\n", pc)
-		fg.pendingWork(pc, pc, A, fmt.Sprintf("r%d", pc))
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
-		if B == pc+1 {
-			// A jump to the next instruction.
-			break
-		}
-		if fg.kind(pc, A) == KindNone {
-			if op == bytecode.OpJumpIfFalse {
-				fg.line("goto L%d", B)
-			}
-			break
-		}
-		cond := fg.truth(pc, A)
-		if op == bytecode.OpJumpIfFalse {
-			cond = "!(" + cond + ")"
-		}
-		fg.line("if %s {\ngoto L%d\n}", cond, B)
-	case bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		if B != pc+1 && (fg.kind(pc, A) == KindNone) == (op == bytecode.OpJumpIfNone) {
-			fg.line("goto L%d", B)
-		}
-	case bytecode.OpGetIter:
-		if k := fg.kind(pc, B); k == KindList || k == KindTuple {
-			// list_iter, tuple_iter: the iterator at the first item.
-			it := ti.Result.Kind
-			fg.line("%s, %s = %s, 0", fg.declare(tempName(A, it, "sq"), "aotrt.Value"), fg.declare(tempName(A, it, "ix"), "int64"), fg.regVar(B, k))
-			break
-		}
-		lo, hi, st := fg.use(tempName(B, KindRange, "lo"), "int64"), fg.use(tempName(B, KindRange, "hi"), "int64"), fg.use(tempName(B, KindRange, "st"), "int64")
-		fg.line("%s, %s = aotrt.RangeIterLength(%s, %s, %s)", fg.scratch("xi"), fg.scratch("ok"), lo, hi, st)
-		fg.stopIf(StopLongRange, "!ok", pc)
-		fg.line("%s, %s, %s = %s, %s, xi", fg.declare(tempName(A, KindRangeIter, "nx"), "int64"), fg.declare(tempName(A, KindRangeIter, "sp"), "int64"),
-			fg.declare(tempName(A, KindRangeIter, "ln"), "int64"), lo, st)
-	case bytecode.OpForIter:
-		if k := fg.kind(pc, B); k == KindListIter || k == KindTupleIter {
-			fg.forIterSeq(pc, A, B, C, k)
-			break
-		}
-		nx, sp, ln := fg.use(tempName(B, KindRangeIter, "nx"), "int64"), fg.use(tempName(B, KindRangeIter, "sp"), "int64"), fg.use(tempName(B, KindRangeIter, "ln"), "int64")
-		fg.line("if %s <= 0 {\ngoto L%d\n}", ln, C)
-		fg.assign(A, KindInt, nx)
-		fg.line("%s += %s", nx, sp)
-		fg.line("%s--", ln)
-	case bytecode.OpGetItem:
-		k := fg.kind(pc, B)
-		elem := fg.slot(pc, B).Type.Elem
-		fg.line("%s, %s = aotrt.%sItem(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), fg.regVar(B, k), fg.data(pc, C))
-		fg.stopIf(StopIndex, "!ok", pc)
-		fg.assign(A, elem, fg.asItem(pc, elem, "v", itemScratch(elem)))
-	case bytecode.OpStoreItem:
-		fg.line("%s = aotrt.ListSetItem(%s, %s, %s)", fg.scratch("ok"), fg.regVar(A, KindList), fg.data(pc, B), fg.box(pc, C))
-		fg.stopIf(StopIndex, "!ok", pc)
-	case bytecode.OpUnpackSequence:
-		fg.unpack(pc, A, B, C)
-	case bytecode.OpBuildTuple, bytecode.OpBuildList:
-		items := make([]string, C)
-		for i := range items {
-			items[i] = fg.box(pc, B+i)
-		}
-		name := "BuildTuple"
-		if op == bytecode.OpBuildList {
-			name = "BuildList"
-		}
-		fg.assign(A, ti.Result.Kind, fmt.Sprintf("aotrt.%s(%s)", name, strings.Join(items, ", ")))
-	case bytecode.OpCall:
-		return fg.call(pc, A, B, C)
-	case bytecode.OpReturn:
-		fg.ret(pc, A)
-	default:
-		return fmt.Errorf("no code for %s", op)
-	}
-	return nil
-}
-
-// forIterSeq writes the ForIter A = next(B) of a list or tuple iterator
-// (of kind k) that jumps to C at its end: the interpreter's step of
-// list_iterator and tuple_iterator (the list's length is read at each
-// item, as the list may have changed), and the test of the item
-// (StopItemType, before the step: the iterator is written back at the
-// item, which the interpreter's ForIter then takes). At the end the
-// iterator is exhausted (index -1), as the interpreter's step leaves it.
-func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
-	seq, index := fg.iterVars(B, k)
-	elem := fg.slot(pc, B).Type.Elem
-	fg.line("%s, %s = aotrt.%sNext(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), seq, index)
-	fg.line("if !ok {\n%s = -1\ngoto L%d\n}", index, C)
-	x := fg.asItem(pc, elem, "v", itemScratch(elem))
-	fg.line("%s++", index)
-	fg.assign(A, elem, x)
-}
-
-// unpack writes the UnpackSequence A..A+C-1 = the items of B, a list or a
-// tuple: the test of the length (StopUnpackLength) and of each item
-// (StopItemType), all before the targets are written, since B may be one of
-// them and the stop writes the state before the instruction.
-func (fg *funcGen) unpack(pc, A, B, C int) {
-	k := fg.kind(pc, B)
-	elem := fg.slot(pc, B).Type.Elem
-	seq := fg.regVar(B, k)
-	fg.stopIf(StopUnpackLength, fmt.Sprintf("aotrt.%sLen(%s) != %d", seqName(k), seq, C), pc)
-	xs := make([]string, C)
-	for i := range xs {
-		xs[i] = fg.asItem(pc, elem, fmt.Sprintf("aotrt.%sAt(%s, %d)", seqName(k), seq, i), fmt.Sprintf("u%d%s", i, itemScratch(elem)[1:]))
-	}
-	for i, x := range xs {
-		fg.assign(A+i, elem, x)
-	}
-}
-
-// moduleAttr writes the LoadMethod A = B.<name C> of a module of the
-// program (StopModuleAttr): the attribute through the instruction's cache
-// when B is exactly a module that has it in its dict, and then only when it
-// is a function whose code is compiled to the accepted function that the
-// picker resolved the attribute to (Global.AttrFuncs). The interpreter
-// otherwise loads whatever the attribute is.
-func (fg *funcGen) moduleAttr(pc, A, B, C int) error {
-	ti := &fg.fn.Instrs[pc]
-	attr, owner := ti.Attr, fg.slot(pc, B).Type
-	if attr == "" || attr != fg.co.Names[C] {
-		return fmt.Errorf("the attribute %q of %s is not the instruction's name %q", attr, owner, fg.co.Names[C])
-	}
-	target, err := fg.moduleAttrFunc(owner, attr)
-	if err != nil {
-		return err
-	}
-	callee := fg.g.byFunc[target]
-	if callee == nil {
-		return fmt.Errorf("%s.%s is not a function of the program", owner.Name, attr)
-	}
-	if ti.Result.Kind != KindFunc {
-		return fmt.Errorf("%s.%s gives %s", owner.Name, attr, ti.Result)
-	}
-	fg.line("%s, %s = aotrt.LoadModuleAttr(ts, f, %d, %d, %s)", fg.scratch("v"), fg.scratch("ok"), pc, C, fg.regVar(B, KindModule))
-	fg.stopIf(StopModuleAttr, "!ok", pc)
-	fg.stopIf(StopModuleAttr, fmt.Sprintf("aotrt.Callee(v, &%s) == nil", callee.funcVar()), pc)
-	fg.assign(A, KindFunc, "v")
-	return nil
-}
-
-// moduleAttrFunc returns the typed form of the attribute attr of the module
-// owner (a KindModule) that the function reads: the one of the globals of
-// that module, which all have the same Attrs and AttrFuncs. The module is
-// known by the name of its Type, the first name of Global.Module other than
-// __main__.
-func (fg *funcGen) moduleAttrFunc(owner Type, attr string) (*Function, error) {
-	var found *Function
-	for i := range fg.fn.Globals {
-		g := &fg.fn.Globals[i]
-		if g.Kind != GlobalModule || g.Module == nil || moduleDisplayName(g.Module.Names) != owner.Name {
-			continue
-		}
-		if len(g.AttrFuncs) != len(g.Attrs) {
-			return nil, fmt.Errorf("the global %s has %d attributes and %d functions", g.Name, len(g.Attrs), len(g.AttrFuncs))
-		}
-		for j, a := range g.Attrs {
-			if a != attr {
-				continue
-			}
-			fn := g.AttrFuncs[j]
-			switch {
-			case fn == nil:
-				return nil, fmt.Errorf("%s.%s has no typed form", owner.Name, attr)
-			case found != nil && found != fn:
-				return nil, fmt.Errorf("%s.%s resolves to two functions", owner.Name, attr)
-			}
-			found = fn
-		}
-	}
-	if found == nil {
-		return nil, fmt.Errorf("no global of %s has the attribute %s", owner, attr)
-	}
-	return found, nil
-}
-
-// move writes Move A = B.
-func (fg *funcGen) move(pc, A, B int) {
-	if A == B {
-		return
-	}
-	k := fg.kind(pc, B)
-	switch k {
-	case KindRange:
-		for _, part := range []string{"lo", "hi", "st"} {
-			fg.line("%s = %s", fg.declare(tempName(A, k, part), "int64"), fg.use(tempName(B, k, part), "int64"))
-		}
-	case KindRangeIter:
-		for _, part := range []string{"nx", "sp", "ln"} {
-			fg.line("%s = %s", fg.declare(tempName(A, k, part), "int64"), fg.use(tempName(B, k, part), "int64"))
-		}
-	case KindListIter, KindTupleIter:
-		seq, index := fg.iterVars(B, k)
-		fg.line("%s, %s = %s, %s", fg.declare(tempName(A, k, "sq"), "aotrt.Value"), fg.declare(tempName(A, k, "ix"), "int64"), seq, index)
-	case KindNone, KindNull:
-		fg.assign(A, k, "")
-	default:
-		fg.assign(A, k, fg.regVar(B, k))
-	}
-}
-
-// loadConst writes LoadConst A = c.
-func (fg *funcGen) loadConst(A int, c bytecode.Const) error {
-	switch c.Kind {
-	case bytecode.ConstNone:
-		fg.assign(A, KindNone, "")
-	case bytecode.ConstBool:
-		fg.assign(A, KindBool, strconv.FormatBool(c.Bool))
-	case bytecode.ConstInt:
-		if c.Big != nil {
-			return fmt.Errorf("an int constant past int64")
-		}
-		fg.assign(A, KindInt, strconv.FormatInt(c.Int, 10))
-	case bytecode.ConstFloat:
-		fg.assign(A, KindFloat, fg.floatLit(c.Float))
-	default:
-		return fmt.Errorf("a constant of kind %d", c.Kind)
-	}
-	return nil
-}
-
-// floatLit returns the Go expression of the float x, with its bits: a
-// decimal literal that converts to x for a positive zero and a normal
-// number, math.Float64frombits otherwise.
-func (fg *funcGen) floatLit(x float64) string {
-	if x == 0 && !math.Signbit(x) || !math.IsInf(x, 0) && !math.IsNaN(x) && math.Abs(x) >= 0x1p-1022 {
-		s := strconv.FormatFloat(x, 'g', -1, 64)
-		if !strings.ContainsAny(s, ".e") {
-			s += ".0"
-		}
-		return s
-	}
-	fg.g.useMath = true
-	return fmt.Sprintf("math.Float64frombits(0x%016x)", math.Float64bits(x))
-}
-
-// unary writes Negative, Intrinsic1 (+x) and Invert.
-func (fg *funcGen) unary(pc int, op bytecode.Op, A, B int, res Kind) error {
-	k := fg.kind(pc, B)
-	switch {
-	case op == bytecode.OpInvert && k == KindInt:
-		fg.assign(A, KindInt, "^"+fg.data(pc, B))
-	case k == KindFloat && op == bytecode.OpNegative:
-		fg.assign(A, KindFloat, "-"+fg.data(pc, B))
-	case k == KindFloat && op == bytecode.OpIntrinsic1:
-		fg.assign(A, KindFloat, fg.data(pc, B))
-	case k == KindInt && op == bytecode.OpNegative:
-		fg.line("%s, %s = aotrt.NegInt(%s)", fg.scratch("xi"), fg.scratch("ok"), fg.data(pc, B))
-		fg.stopIf(StopIntOverflow, "!ok", pc)
-		fg.assign(A, KindInt, "xi")
-	case k == KindInt && op == bytecode.OpIntrinsic1:
-		fg.assign(A, KindInt, fg.data(pc, B))
-	case k == KindBool && op == bytecode.OpNegative:
-		fg.assign(A, KindInt, "-"+fg.intOf(pc, B))
-	case k == KindBool && op == bytecode.OpIntrinsic1:
-		fg.assign(A, KindInt, fg.intOf(pc, B))
-	default:
-		return fmt.Errorf("%s of %s", op, k)
-	}
-	if res != KindInt && res != KindFloat {
-		return fmt.Errorf("%s of %s gives %s", op, k, res)
-	}
-	return nil
-}
-
-// binary writes the binary operation op (its base: Add for InplaceAdd) of
-// registers B and C into A, whose result kind is res.
-func (fg *funcGen) binary(pc int, op bytecode.Op, A, B, C int, res Kind) error {
-	lk, rk := fg.kind(pc, B), fg.kind(pc, C)
-	floats := lk == KindFloat && rk == KindFloat
-	switch res {
-	case KindFloat:
-		if op == bytecode.OpTrueDivide && lk != KindFloat && rk != KindFloat {
-			// int / int: the quotient of the doubles, where both convert
-			// exactly (long_true_divide's fast path).
-			a, b := fg.intOf(pc, B), fg.intOf(pc, C)
-			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			var wide []string
-			if lk == KindInt {
-				wide = append(wide, "!aotrt.Exact53("+a+")")
-			}
-			if rk == KindInt {
-				wide = append(wide, "!aotrt.Exact53("+b+")")
-			}
-			if len(wide) > 0 {
-				fg.stopIf(StopWideDivide, strings.Join(wide, " || "), pc)
-			}
-			fg.assign(A, KindFloat, fmt.Sprintf("float64(%s) / float64(%s)", a, b))
-			return nil
-		}
-		a, b := fg.floatOf(pc, B), fg.floatOf(pc, C)
-		nan2 := fmt.Sprintf("%s != %s && %s != %s", a, a, b, b)
-		// Two NaN operands: the result is the one that the machine code
-		// puts first, which may not be the interpreter's. One register
-		// twice is one NaN.
-		floats = floats && B != C
-		xf := fg.scratch("xf")
-		switch op {
-		case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpTrueDivide:
-			if op == bytecode.OpTrueDivide {
-				fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			}
-			switch op {
-			case bytecode.OpAdd:
-				fg.line("%s = %s + %s", xf, a, b)
-			case bytecode.OpSubtract:
-				fg.line("%s = %s - %s", xf, a, b)
-			case bytecode.OpMultiply:
-				// Converted, so that Go fuses it with no addition.
-				fg.line("%s = float64(%s * %s)", xf, a, b)
-			case bytecode.OpTrueDivide:
-				fg.line("%s = %s / %s", xf, a, b)
-			}
-			if floats {
-				fg.stopIf(StopNaNOperands, fmt.Sprintf("%s != %s && %s", xf, xf, nan2), pc)
-			}
-		case bytecode.OpFloorDivide, bytecode.OpRemainder:
-			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			if floats {
-				fg.stopIf(StopNaNOperands, nan2, pc)
-			}
-			name := "FloatFloorDiv"
-			if op == bytecode.OpRemainder {
-				name = "FloatRem"
-			}
-			fg.line("%s, _ = aotrt.%s(%s, %s)", xf, name, a, b)
-		case bytecode.OpPower:
-			if floats {
-				fg.stopIf(StopNaNOperands, nan2, pc)
-			}
-			fg.line("%s, %s = aotrt.FloatPow(%s, %s)", xf, fg.scratch("ok"), a, b)
-			fg.stopIf(StopFloatPow, "!ok", pc)
-		default:
-			return fmt.Errorf("%s of %s and %s", op, lk, rk)
-		}
-		fg.assign(A, KindFloat, "xf")
-	case KindInt:
-		a, b := fg.intOf(pc, B), fg.intOf(pc, C)
-		xi := fg.scratch("xi")
-		switch op {
-		case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply:
-			name := map[bytecode.Op]string{bytecode.OpAdd: "AddInt", bytecode.OpSubtract: "SubInt", bytecode.OpMultiply: "MulInt"}[op]
-			fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
-			fg.stopIf(StopIntOverflow, "!ok", pc)
-		case bytecode.OpFloorDivide:
-			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			fg.line("%s, %s = aotrt.FloorDivInt(%s, %s)", xi, fg.scratch("ok"), a, b)
-			fg.stopIf(StopIntOverflow, "!ok", pc)
-		case bytecode.OpRemainder:
-			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			fg.line("%s = aotrt.ModInt(%s, %s)", xi, a, b)
-		case bytecode.OpPower:
-			fg.stopIf(StopNegativeExponent, b+" < 0", pc)
-			fg.line("%s, %s = aotrt.PowInt(%s, %s)", xi, fg.scratch("ok"), a, b)
-			fg.stopIf(StopIntOverflow, "!ok", pc)
-		case bytecode.OpLshift:
-			fg.stopIf(StopNegativeShift, b+" < 0", pc)
-			fg.line("%s, %s = aotrt.LshiftInt(%s, %s)", xi, fg.scratch("ok"), a, b)
-			fg.stopIf(StopIntOverflow, "!ok", pc)
-		case bytecode.OpRshift:
-			fg.stopIf(StopNegativeShift, b+" < 0", pc)
-			fg.line("%s = aotrt.RshiftInt(%s, %s)", xi, a, b)
-		case bytecode.OpAnd:
-			fg.line("%s = %s & %s", xi, a, b)
-		case bytecode.OpOr:
-			fg.line("%s = %s | %s", xi, a, b)
-		case bytecode.OpXor:
-			fg.line("%s = %s ^ %s", xi, a, b)
-		default:
-			return fmt.Errorf("%s of %s and %s", op, lk, rk)
-		}
-		fg.assign(A, KindInt, "xi")
-	case KindBool:
-		a, b := fg.data(pc, B), fg.data(pc, C)
-		var e string
-		switch op {
-		case bytecode.OpAnd:
-			e = a + " && " + b
-		case bytecode.OpOr:
-			e = a + " || " + b
-		case bytecode.OpXor:
-			e = a + " != " + b
-		default:
-			return fmt.Errorf("%s of %s and %s", op, lk, rk)
-		}
-		fg.assign(A, KindBool, e)
-	default:
-		return fmt.Errorf("%s gives %s", op, res)
-	}
-	return nil
-}
-
-// compareOps are the Go operators and the aotrt constants of the
-// comparisons, and the reflection of each.
-var compareOps = map[bytecode.Op]struct {
-	goOp, cmp string
-	reflected bytecode.Op
-}{
-	bytecode.OpLt: {"<", "CmpLt", bytecode.OpGt},
-	bytecode.OpLe: {"<=", "CmpLe", bytecode.OpGe},
-	bytecode.OpGt: {">", "CmpGt", bytecode.OpLt},
-	bytecode.OpGe: {">=", "CmpGe", bytecode.OpLe},
-	bytecode.OpEq: {"==", "CmpEq", bytecode.OpEq},
-	bytecode.OpNe: {"!=", "CmpNe", bytecode.OpNe},
-}
-
-// compare writes the comparison op of registers B and C into A.
-func (fg *funcGen) compare(pc int, op bytecode.Op, A, B, C int) error {
-	lk, rk := fg.kind(pc, B), fg.kind(pc, C)
-	cop := compareOps[op]
-	switch {
-	case lk == KindNone || rk == KindNone:
-		if op != bytecode.OpEq && op != bytecode.OpNe {
-			return fmt.Errorf("%s of %s and %s", op, lk, rk)
-		}
-		// PyObject_RichCompare, which counts the C recursion; None equals
-		// only None (object's identity).
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
-		fg.assign(A, KindBool, strconv.FormatBool((lk == rk) == (op == bytecode.OpEq)))
-	case lk == KindBool || rk == KindBool:
-		// PyObject_RichCompare too (a bool is not an exact int):
-		// long_richcompare, or float_richcompare of a float and 0 or 1.
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
-		if lk == KindFloat || rk == KindFloat {
-			fg.assign(A, KindBool, fg.floatOf(pc, B)+" "+cop.goOp+" "+fg.floatOf(pc, C))
-		} else {
-			fg.assign(A, KindBool, fg.intOf(pc, B)+" "+cop.goOp+" "+fg.intOf(pc, C))
-		}
-	case lk == rk:
-		fg.assign(A, KindBool, fg.data(pc, B)+" "+cop.goOp+" "+fg.data(pc, C))
-	default:
-		// A float and an int: float_richcompare, of the float and the int
-		// with the operator reflected when the int is on the left. Its
-		// comparison of the doubles is exact for an int of at most 48
-		// bits or a float that is not finite; otherwise the runtime calls
-		// it.
-		x, i := fg.data(pc, B), fg.data(pc, C)
-		e := x + " " + cop.goOp + " float64(" + i + ")"
-		fop := op
-		if lk == KindInt {
-			x, i = i, x
-			e = "float64(" + i + ") " + cop.goOp + " " + x
-			fop = cop.reflected
-		}
-		xb := fg.scratch("xb")
-		fg.line("if aotrt.Small48(%s) || !aotrt.Finite(%s) {\n%s = %s\n} else if %s, %s = aotrt.CompareFloatInt(ts, %s, %s, aotrt.%s); !ok {\n%s\n}",
-			i, x, xb, e, xb, fg.scratch("ok"), x, i, compareOps[fop].cmp, fg.gotoStop(StopCRecursion, pc, fmt.Sprintf("s%d", pc)))
-		fg.stops[pc] = true
-		fg.assign(A, KindBool, "xb")
-	}
-	return nil
-}
-
-// call writes Call A = B(B+2, ..., B+1+C).
-func (fg *funcGen) call(pc, A, B, C int) error {
-	ti := &fg.fn.Instrs[pc]
-	call := ti.Call
-	if call == nil || len(call.Args) != C {
-		return fmt.Errorf("no call target")
-	}
-	args := make([]int, C)
-	for i := range args {
-		args[i] = B + 2 + i
-	}
-	switch call.Kind {
-	case CallFunc:
-		return fg.callFunc(pc, A, B, args, call)
-	case CallMath:
-		if err := fg.callMath(pc, A, B, args, call); err != nil {
-			return err
-		}
-	case CallBuiltin:
-		if err := fg.callBuiltin(pc, A, B, args, call); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("a call of kind %s", call.Kind)
-	}
-	if call.Kind == CallBuiltin && call.Name == "len" {
-		// CALL_LEN has no _CHECK_PERIODIC (bytecodes.c): callBuiltin
-		// writes the check of the first run of len, a generic CALL.
-		return nil
-	}
-	fg.pendingAfter(pc)
-	return nil
-}
-
 // pendingAfter writes the check that ends the interpreter's call of a
 // builtin at pc (_CHECK_PERIODIC): the work is done with the call's result
 // written, and the code goes on at the next instruction, at q<pc>.
@@ -1711,97 +1220,73 @@ func (fg *funcGen) pendingWork(pc, state, next int, resume string) {
 	fmt.Fprintf(w, "%s:\nreturn %s\n", stop, fg.afterAt(pc, next))
 }
 
-// callFunc writes the call of an accepted function.
-func (fg *funcGen) callFunc(pc, A, B int, args []int, call *Call) error {
-	callee := fg.g.byFunc[call.Func]
-	if callee == nil {
-		return fmt.Errorf("the callee %s is not a function of the program", call.Name)
-	}
-	if len(args) != len(callee.fn.Params) {
-		return fmt.Errorf("%d arguments for %d parameters", len(args), len(callee.fn.Params))
-	}
-	// StopCallee: the callable is not the function that the code was
-	// compiled for, or the Python recursion has no room: the interpreter
-	// makes the call, from the state before it.
-	fg.line("%s = aotrt.Callee(%s, &%s)", fg.scratch("callee"), fg.regVar(B, KindFunc), callee.funcVar())
-	fg.stopIf(StopCallee, "callee == nil || !aotrt.CanCall(ts)", pc)
-	argExprs := []string{"ts", "callee"}
-	for i, r := range args {
-		if fg.kind(pc, r) != callee.fn.Params[i].Kind {
-			return fmt.Errorf("argument %d is %s for a parameter %s", i, fg.kind(pc, r), callee.fn.Params[i])
-		}
-		argExprs = append(argExprs, fg.data(pc, r))
-	}
-	// The code that the callee runs can read the frame's locals and its
-	// line (a frame object, a traceback): the frame gets them. The
-	// temporaries are written only when the frame goes on in the
-	// interpreter after the call: those live after it, and the result.
+// A genericOp is an operation that a function of the interpreter does, which
+// can run Python code and raise: a call of a function of aotrt/ops.go.
+type genericOp struct {
+	// Call is the statement of the call. It assigns the results to variables
+	// (temp).
+	Call string
+	// Raised is the Go condition that it raised.
+	Raised string
+	// Operands are the registers that the function reads in the frame, for
+	// those whose comment says so (Call, CallKw, Exec): they are written
+	// before the call. The others take their operands as arguments.
+	Operands []int32
+	// Results are the registers that the instruction writes, and the Go
+	// expression of the Value of each, which holds after the call.
+	Results []regValue
+}
+
+type regValue struct {
+	Reg   int
+	Value string
+}
+
+// generic writes the generic operation op of the instruction pc: what the
+// frame has to hold, since the code that runs can look at it (the locals and
+// the instruction), the call, the way of an exception, which unwinds the
+// frame in the interpreter from pc, and the test that the code may go on
+// after it. Where it may not (monitoring or a step budget is on, or other
+// code wrote a local of the frame), the results are written to their
+// registers and the interpreter goes on after the instruction. After
+// generic, emit assigns the results to the registers (assign).
+//
+// The rule sets Flushes, when generic is called on every path of the
+// instruction's code: the frame then has the locals after it.
+func (fg *funcGen) generic(pc int, op genericOp) {
 	fg.writeLocals(&fg.body, pc, fg.dirty[pc])
+	for _, r := range op.Operands {
+		fg.setReg(&fg.body, int(r), fg.slot(pc, int(r)).Type)
+	}
 	fg.line("aotrt.SetPC(f, %d)", pc)
-	fg.line("%s = %s(%s)", fg.scratch("r"), callee.body(), strings.Join(argExprs, ", "))
-	var live bytes.Buffer
-	for _, r := range fg.fn.Instrs[pc].LiveAfter {
-		fg.setReg(&live, int(r), fg.slot(pc, int(r)).Type)
+	fg.line("%s", op.Call)
+	fg.line("if %s {\nreturn %s\n}", op.Raised, fg.unwind(pc))
+	fg.line("if !aotrt.GoOn(ts, f) {\ngoto g%d\n}", pc)
+	fmt.Fprintf(&fg.tail, "g%d:\n", pc)
+	for _, r := range fg.liveTemps(pc + 1) {
+		if !slices.ContainsFunc(op.Results, func(res regValue) bool { return res.Reg == r }) {
+			fg.setReg(&fg.tail, r, fg.slot(pc, r).Type)
+		}
 	}
-	res := call.Result.Kind
-	// StopCallError and StopCallResult.
-	failed := fmt.Sprintf("if r.IsNULL() {\n%sreturn %s\n}\n%s%saotrt.SetValue(f, %d, r)\nreturn %s",
-		fg.countKind(StopCallError, pc), fg.unwind(pc), fg.countKind(StopCallResult, pc), live.String(), A, fg.after(pc))
-	var x string
-	switch res {
-	case KindNever:
-		fg.line("%s", failed)
-		return nil
-	case KindInt:
-		x = fg.scratch("xi")
-		fg.line("%s, %s = aotrt.AsInt(r)", x, fg.scratch("ok"))
-		fg.line("if !ok {\n%s\n}", failed)
-	case KindFloat:
-		x = fg.scratch("xf")
-		fg.line("%s, %s = aotrt.AsFloat(r)", x, fg.scratch("ok"))
-		fg.line("if !ok {\n%s\n}", failed)
-	case KindBool:
-		x = fg.scratch("xb")
-		fg.line("%s, %s = aotrt.AsBool(r)", x, fg.scratch("ok"))
-		fg.line("if !ok {\n%s\n}", failed)
-	case KindNone:
-		fg.line("if !aotrt.IsNone(r) {\n%s\n}", failed)
-	case KindList, KindTuple:
-		x = fg.scratch("xl")
-		fg.line("%s, %s = aotrt.As%s(r)", x, fg.scratch("ok"), seqName(res))
-		fg.line("if !ok {\n%s\n}", failed)
-	default:
-		return fmt.Errorf("a call that returns %s", res)
-	}
-	// The block of the stops after the call.
-	fmt.Fprintf(&fg.tail, "c%d:\n%s", pc, live.String())
-	switch res {
-	case KindNone:
-		fmt.Fprintf(&fg.tail, "aotrt.SetNone(f, %d)\n", A)
-	case KindInt:
-		fmt.Fprintf(&fg.tail, "aotrt.SetInt(f, %d, xi)\n", A)
-	case KindFloat:
-		fmt.Fprintf(&fg.tail, "aotrt.SetFloat(f, %d, xf)\n", A)
-	case KindBool:
-		fmt.Fprintf(&fg.tail, "aotrt.SetBool(f, %d, xb)\n", A)
-	case KindList, KindTuple:
-		fmt.Fprintf(&fg.tail, "aotrt.SetValue(f, %d, xl)\n", A)
+	for _, res := range op.Results {
+		fmt.Fprintf(&fg.tail, "aotrt.SetValue(f, %d, %s)\n", res.Reg, res.Value)
 	}
 	fmt.Fprintf(&fg.tail, "return %s\n", fg.after(pc))
-	// StopCallLocals: the locals of the frame, which code that ran
-	// during the call may have written through a frame object's f_locals.
-	if reload := fg.reloadLocals(pc, A); reload != "" {
-		fg.line("if aotrt.HasFrameObject(f) {\n%s}", reload)
+}
+
+// liveTemps returns the temporaries that are live before the instruction pc,
+// in increasing order.
+func (fg *funcGen) liveTemps(pc int) []int {
+	if fg.live == nil {
+		fg.live = bytecode.LiveInRegisters(fg.co, fg.nloc)
 	}
-	// StopCallBreaker: monitoring or a step budget, which the callee may
-	// have turned on.
-	fg.line("if aotrt.NoEntry(ts) {\n%s\n}", fg.gotoStop(StopCallBreaker, pc, fmt.Sprintf("c%d", pc)))
-	if res == KindNone {
-		fg.assign(A, KindNone, "")
-	} else {
-		fg.assign(A, res, x)
+	var out []int
+	for r := fg.nloc; pc < len(fg.live) && r < fg.nreg; r++ {
+		if fg.live[pc][r/64]&(1<<(uint(r)%64)) != 0 {
+			out = append(out, r)
+		}
 	}
-	return nil
+	return out
 }
 
 // reloadLocals returns the code that reloads from the frame the locals of
@@ -1836,267 +1321,17 @@ func (fg *funcGen) reloadLocals(pc, skip int) string {
 // frame's value v after a call, and goes to the block c<pc> when v does not
 // have the representation of k.
 func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int) string {
-	switch k {
-	case KindNone:
+	if k == KindNone {
 		return fmt.Sprintf("if !aotrt.IsNone(%s) {\n%s\n}\n", v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
-	case KindInt, KindFloat, KindBool, KindList, KindTuple:
-		as := map[Kind]string{KindInt: "AsInt", KindFloat: "AsFloat", KindBool: "AsBool", KindList: "AsList", KindTuple: "AsTuple"}[k]
-		return fmt.Sprintf("if %s, %s = aotrt.%s(%s); !ok {\n%s\n}\n", fg.regVar(r, k), fg.scratch("ok"), as, v, fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc)))
 	}
-	panic(fmt.Sprintf("aot: a local of %s", k))
-}
-
-// mathConst is the aotrt constant of the math function name.
-func mathConst(name string) string {
-	return "aotrt.Math" + strings.ToUpper(name[:1]) + name[1:]
-}
-
-// fillCall writes the test of cache, the cache condition of the hit of the
-// Call at pc of a builtin function (a math function, abs, min, max or len) whose
-// callable is in register B and whose arguments are in args, and the first
-// run of the Call where it does not hold. The interpreter's first run of a
-// Call whose cache is empty fills the cache and then makes the call on its
-// generic path, which counts the C recursion n times, one inside the other:
-// the code stops before the fill where that would raise RecursionError
-// (StopCRecursion, aotrt.FillRoom); otherwise it writes the call's
-// registers (the callable, the NULL of the self slot and the arguments: the
-// fill and its dry run read them, as the interpreter's do), fills the cache
-// with the interpreter's own code (fill), and stops where the cache is not
-// the hit after all (StopCallCache). Then the hit's tests that follow hold,
-// and the code computes the call as at the hit, or, where first is not nil,
-// what first writes at the end of the block of the first run: the first run
-// of len computes the length and checks the eval breaker there, which its
-// hit does not. fillCall reports whether it wrote that block. Nothing else of the frame
-// is written: no Python code runs in the fill. The registers are
-// temporaries, which the code writes to the frame only here and where it
-// stops; the interpreter's run of the Call has the same values there. (A
-// Call whose registers were locals would stop at its first run.)
-func (fg *funcGen) fillCall(pc, B int, args []int, cache, fill string, n int, first func()) bool {
-	regs := append([]int{B, B + 1}, args...)
-	for _, r := range regs {
-		if r < fg.nloc {
-			fg.stopIf(StopCallCache, "!"+cache, pc)
-			return false
-		}
+	stop := fg.gotoStop(StopCallLocals, pc, fmt.Sprintf("c%d", pc))
+	if k.IsAny() {
+		x := fg.regVar(r, k)
+		return fmt.Sprintf("if %s = %s; %s.IsNULL() {\n%s\n}\n", x, v, x, stop)
 	}
-	fg.line("if !%s {", cache)
-	fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.FillRoom(ts, %d)", n), pc)
-	for _, r := range regs {
-		fg.setReg(&fg.body, r, fg.slot(pc, r).Type)
+	as := layouts[k].as
+	if as == "" {
+		panic(fmt.Sprintf("aot: a local of %s", k))
 	}
-	fg.stopIf(StopCallCache, "!"+fill, pc)
-	if first != nil {
-		first()
-	}
-	fg.line("}")
-	return true
-}
-
-// callMath writes the call of a function of the math module.
-func (fg *funcGen) callMath(pc, A, B int, args []int, call *Call) error {
-	m := mathConst(call.Name)
-	// The callable (StopMathAttr: the attribute was math's function when it
-	// was loaded, but the call tests what the register holds), the cache
-	// of the CALL, or its first run, and the C recursion of its hit (and of
-	// int.__floor__ and int.__ceil__, which the generic call of the first
-	// run counts after the call's own count). The runtime's functions below
-	// test the hit again.
-	fg.stopIf(StopMathAttr, fmt.Sprintf("!aotrt.IsMath(%s, %s)", fg.regVar(B, KindMathFunc), m), pc)
-	intFloor := (call.Name == "floor" || call.Name == "ceil") && fg.kind(pc, args[0]) != KindFloat
-	depth := 1
-	if intFloor {
-		depth = 2
-	}
-	fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.MathCache(f, %d, %s)", pc, m), fmt.Sprintf("aotrt.MathFill(ts, f, %d, %s)", pc, m), depth, nil)
-	if intFloor {
-		// int.__floor__ and int.__ceil__ count the C recursion as a
-		// comparison does, after the call's own count.
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
-	} else {
-		fg.stopIf(StopCRecursion, fmt.Sprintf("!aotrt.MathRoom(ts, %s)", m), pc)
-	}
-	switch call.Name {
-	case "floor", "ceil":
-		if !intFloor {
-			fg.line("%s, %s = aotrt.MathToInt(ts, f, %d, %s, %s)", fg.scratch("xi"), fg.scratch("ok"), pc, m, fg.data(pc, args[0]))
-			fg.stopIf(StopIntConversion, "!ok", pc)
-			fg.assign(A, KindInt, "xi")
-			return nil
-		}
-		// int.__floor__ and int.__ceil__ return the int (aotrt.MathOfInt's
-		// conditions, tested above one by one).
-		fg.assign(A, KindInt, fg.intOf(pc, args[0]))
-		return nil
-	case "isfinite", "isinf", "isnan":
-		fg.line("%s, %s = aotrt.MathTest(ts, f, %d, %s, %s)", fg.scratch("xb"), fg.scratch("ok"), pc, m, fg.floatOf(pc, args[0]))
-		fg.stopIf(StopCallCache, "!ok", pc)
-		fg.assign(A, KindBool, "xb")
-		return nil
-	case "atan2", "copysign", "fmod", "pow":
-		if len(args) != 2 {
-			return fmt.Errorf("math.%s of %d arguments", call.Name, len(args))
-		}
-		fg.line("%s, %s = aotrt.Math2(ts, f, %d, %s, %s, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, m, fg.floatOf(pc, args[0]), fg.floatOf(pc, args[1]))
-	case "sqrt":
-		fg.line("%s, %s = aotrt.Sqrt(ts, f, %d, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, fg.floatOf(pc, args[0]))
-	case "log", "log2", "log10":
-		if k := fg.kind(pc, args[0]); k == KindInt || k == KindBool {
-			// loghelper's int path.
-			fg.line("%s, %s = aotrt.MathLogInt(ts, f, %d, %s, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, m, fg.intOf(pc, args[0]))
-			break
-		}
-		fallthrough
-	default:
-		if mathFuncs[call.Name] == nil || len(args) != 1 {
-			return fmt.Errorf("math.%s of %d arguments", call.Name, len(args))
-		}
-		fg.line("%s, %s = aotrt.Math1(ts, f, %d, %s, %s)", fg.scratch("xf"), fg.scratch("ok"), pc, m, fg.floatOf(pc, args[0]))
-	}
-	kind := StopMathError
-	if mathFuncs[call.Name] != nil && mathFuncs[call.Name].Stop == 0 {
-		// copysign and fabs cannot fail: ok is false only where the hit,
-		// tested above, is not.
-		kind = StopCallCache
-	}
-	fg.stopIf(kind, "!ok", pc)
-	fg.assign(A, KindFloat, "xf")
-	return nil
-}
-
-// callBuiltin writes the call of a builtin.
-func (fg *funcGen) callBuiltin(pc, A, B int, args []int, call *Call) error {
-	callable := fg.regVar(B, KindBuiltin)
-	is := func(b string) string { return fmt.Sprintf("!aotrt.IsBuiltin(%s, aotrt.Builtin%s)", callable, b) }
-	switch call.Name {
-	case "range":
-		fg.stopIf(StopGlobal, is("Range"), pc)
-		lo, hi, st := "0", "", "1"
-		switch len(args) {
-		case 1:
-			hi = fg.intOf(pc, args[0])
-		case 2, 3:
-			lo, hi = fg.intOf(pc, args[0]), fg.intOf(pc, args[1])
-			if len(args) == 3 {
-				st = fg.intOf(pc, args[2])
-				fg.stopIf(StopRangeZeroStep, st+" == 0", pc)
-			}
-		default:
-			return fmt.Errorf("range of %d arguments", len(args))
-		}
-		fg.line("%s, %s, %s = %s, %s, %s", fg.declare(tempName(A, KindRange, "lo"), "int64"), fg.declare(tempName(A, KindRange, "hi"), "int64"),
-			fg.declare(tempName(A, KindRange, "st"), "int64"), lo, hi, st)
-		if A < fg.nloc {
-			return fmt.Errorf("a range in a local")
-		}
-	case "int":
-		fg.stopIf(StopGlobal, is("Int"), pc)
-		switch fg.kind(pc, args[0]) {
-		case KindFloat:
-			fg.line("%s, %s = aotrt.FloatToInt(%s)", fg.scratch("xi"), fg.scratch("ok"), fg.data(pc, args[0]))
-			fg.stopIf(StopIntConversion, "!ok", pc)
-			fg.assign(A, KindInt, "xi")
-		default:
-			fg.assign(A, KindInt, fg.intOf(pc, args[0]))
-		}
-	case "float":
-		fg.stopIf(StopGlobal, is("Float"), pc)
-		fg.assign(A, KindFloat, fg.floatOf(pc, args[0]))
-	case "bool":
-		fg.stopIf(StopGlobal, is("Bool"), pc)
-		if fg.kind(pc, args[0]) == KindNone {
-			fg.assign(A, KindBool, "false")
-		} else {
-			fg.assign(A, KindBool, fg.truth(pc, args[0]))
-		}
-	case "abs":
-		// The callable (StopGlobal: the call tests what the global's
-		// register holds), CALL_BUILTIN_O's cache, or the first run of the
-		// call, and the C recursion of its hit.
-		fg.stopIf(StopGlobal, is("Abs"), pc)
-		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.CacheO(f, %d)", pc), fmt.Sprintf("aotrt.FillO(ts, f, %d)", pc), 1, nil)
-		fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
-		switch fg.kind(pc, args[0]) {
-		case KindInt:
-			fg.line("%s, %s = aotrt.AbsInt(%s)", fg.scratch("xi"), fg.scratch("ok"), fg.data(pc, args[0]))
-			fg.stopIf(StopIntOverflow, "!ok", pc)
-			fg.assign(A, KindInt, "xi")
-		case KindBool:
-			fg.assign(A, KindInt, fg.intOf(pc, args[0]))
-		case KindFloat:
-			fg.g.useMath = true
-			fg.assign(A, KindFloat, "math.Abs("+fg.data(pc, args[0])+")")
-		}
-	case "min", "max":
-		name := "Min"
-		goOp := "<"
-		if call.Name == "max" {
-			name, goOp = "Max", ">"
-		}
-		// min_max: the second argument when it compares less (greater)
-		// than the first, through PyObject_RichCompareBool. The first run
-		// of the call counts the C recursion in cfunction_vectorcall, and
-		// again in the comparison.
-		fg.stopIf(StopGlobal, is(name), pc)
-		fg.fillCall(pc, B, args, fmt.Sprintf("aotrt.HitFastKw(f, %d)", pc), fmt.Sprintf("aotrt.FillFastKw(ts, f, %d)", pc), 2, nil)
-		fg.stopIf(StopCRecursion, "!aotrt.CompareRoom(ts)", pc)
-		k := fg.kind(pc, args[0])
-		a, b := fg.data(pc, args[0]), fg.data(pc, args[1])
-		ca, cb := a, b
-		if k == KindBool {
-			ca, cb = fg.intOf(pc, args[0]), fg.intOf(pc, args[1])
-		}
-		x := map[Kind]string{KindInt: "xi", KindFloat: "xf", KindBool: "xb"}[k]
-		fg.line("%s = %s\nif %s %s %s {\n%s = %s\n}", fg.scratch(x), a, cb, goOp, ca, x, b)
-		fg.assign(A, k, x)
-	case "len":
-		// CALL_LEN's cache, which compiled code refills where the frame
-		// sweep dropped it, as the interpreter does (RefillLen), or the
-		// first run of the call, whose generic call counts the C recursion
-		// once and ends with CALL's _CHECK_PERIODIC: the block of the first
-		// run computes the length, makes that check and goes on after the
-		// call, at q<pc>. The hit counts no recursion and has no such check
-		// (bytecodes.c), so it goes on without one.
-		fg.stopIf(StopGlobal, is("Len"), pc)
-		k := fg.kind(pc, args[0])
-		length := func() {
-			fg.assign(A, KindInt, fmt.Sprintf("aotrt.%sLen(%s)", seqName(k), fg.regVar(args[0], k)))
-		}
-		hit := fmt.Sprintf("(aotrt.HitLen(f, %d, %s) || aotrt.RefillLen(ts, f, %d, %s))", pc, callable, pc, callable)
-		first := fg.fillCall(pc, B, args, hit, fmt.Sprintf("aotrt.FillLen(ts, f, %d)", pc), 1, func() {
-			length()
-			fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\ngoto q%d", pc, pc)
-		})
-		length()
-		if first {
-			fg.line("q%d:", pc)
-			fmt.Fprintf(&fg.tail, "p%d:\n", pc)
-			fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
-		}
-	default:
-		return fmt.Errorf("the builtin %s", call.Name)
-	}
-	return nil
-}
-
-// ret writes Return A.
-func (fg *funcGen) ret(pc, A int) {
-	var dirty bytes.Buffer
-	fg.writeLocals(&dirty, pc, fg.dirty[pc])
-	if dirty.Len() > 0 {
-		// A frame object of the frame takes the locals.
-		fg.line("if aotrt.HasFrameObject(f) {\n%s}", dirty.String())
-	}
-	fg.line("aotrt.Pop(ts, f, %d)", pc)
-	switch k := fg.kind(pc, A); k {
-	case KindInt:
-		fg.line("return aotrt.Int(%s)", fg.data(pc, A))
-	case KindFloat:
-		fg.line("return aotrt.Float(%s)", fg.data(pc, A))
-	case KindBool:
-		fg.line("return aotrt.Bool(%s)", fg.data(pc, A))
-	case KindList, KindTuple:
-		fg.line("return %s", fg.data(pc, A))
-	default:
-		fg.line("return aotrt.None()")
-	}
+	return fmt.Sprintf("if %s, %s = aotrt.%s(%s); !ok {\n%s\n}\n", fg.regVar(r, k), fg.scratch("ok"), as, v, stop)
 }

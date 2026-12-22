@@ -378,6 +378,9 @@ func type_modified_unlocked(ts *ThreadState, t *TypeObject) {
 	if t.TpVersionTag == 0 {
 		return
 	}
+	if t.aotWatch != nil {
+		t.aotWatch.changed()
+	}
 	// Cannot modify static builtin types.
 	for _, s := range subclassesOf(ts, t) {
 		type_modified_unlocked(ts, s)
@@ -3474,6 +3477,9 @@ func object_set_class(ts *ThreadState, self, value Value, closure any) int {
 	// orochi: the instance keeps its Go struct; compatible_for_assignment
 	// has checked that the two types lay out their instances alike.
 	self.O.ObType = newto
+	if PyType_IsSubtype(oldto, &PyModule_Type) || PyType_IsSubtype(oldto, &PyType_Type) {
+		aotChanged(ts)
+	}
 	return 0
 }
 
