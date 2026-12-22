@@ -252,16 +252,3 @@ func appendJSONFloat(b []byte, v float64) []byte {
 	}
 	return b
 }
-
-// rustFloatText is Rust's Display of an f64, which never has an exponent.
-func rustFloatText(v float64) string {
-	switch {
-	case v != v:
-		return "NaN"
-	case math.IsInf(v, 1):
-		return "inf"
-	case math.IsInf(v, -1):
-		return "-inf"
-	}
-	return strconv.FormatFloat(v, 'f', -1, 64)
-}

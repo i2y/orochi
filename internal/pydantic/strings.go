@@ -205,6 +205,7 @@ var (
 	strUrlPreserveEmptyPath               = newInterned("url_preserve_empty_path")
 	strUsername                           = newInterned("username")
 	strUtcoffset                          = newInterned("utcoffset")
+	strUtf8                               = newInterned("utf-8")
 	strValJsonBytes                       = newInterned("val_json_bytes")
 	strValTemporalUnit                    = newInterned("val_temporal_unit")
 	strValidateByAlias                    = newInterned("validate_by_alias")

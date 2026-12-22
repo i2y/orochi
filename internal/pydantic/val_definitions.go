@@ -58,6 +58,11 @@ func recursionErrorType(e recursionError) errorType {
 }
 
 func (v *definitionRefValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
+	// orochi: definitions whose unions refer to each other twice take a time that
+	// doubles with each of them, without Python code that could end the run.
+	if vm.X_Py_CheckVisit(ts) {
+		return vm.NULL, errInternal
+	}
 	// This validator does not support partial validation yet, so that is
 	// turned off, to avoid wrong results.
 	st.allowPartial = partialOff

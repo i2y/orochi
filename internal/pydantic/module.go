@@ -62,6 +62,7 @@ type moduleState struct {
 	classes   [numClasses]*vm.TypeObject
 	interned  []Value
 	undefined Value // PydanticUndefined
+	enumMeta  Value // enum.EnumMeta (ENUM_META_OBJECT), or NULL
 	// validation is the state of the last validation, for the next one
 	// (takeState).
 	validation *validationState

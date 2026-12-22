@@ -92,11 +92,18 @@ func runPrograms(t *testing.T, patterns ...string) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				// The .out files of these programs are written without a module
+				// pydantic (scripts/pydantic/oracle.py), whose version is in the links.
+				hide := ""
+				if strings.HasPrefix(filepath.Base(program), "oracle_") {
+					hide = "sys.modules['pydantic'] = None"
+				}
 				got, err := runPython(fmt.Sprintf(`import runpy, sys
 sys.path[:0] = [%s, %s]
+%s
 sys.argv = [%s]
 runpy.run_path(sys.argv[0], run_name='__main__')
-`, strconv.Quote(folder), strconv.Quote(filepath.Join(folder, "site")), strconv.Quote(program)))
+`, strconv.Quote(folder), strconv.Quote(filepath.Join(folder, "site")), hide, strconv.Quote(program)))
 				if err != nil {
 					t.Errorf("%v", err)
 				}

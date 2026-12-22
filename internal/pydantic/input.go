@@ -112,41 +112,76 @@ func maybeAsString(ts *TS, v Value, unicodeError func() errorType) (string, bool
 	return "", false, nil
 }
 
-/* ----- bool */
+/* ----- the scalars
+
+The methods choose between the kinds of input: input_python.go, input_json.go
+and input_string.go have the conversions. */
+
+// validateStr is validate_str.
+func (in input) validateStr(ts *TS, strict, coerceNumbersToStr bool) (eitherStr, exactness, *valError) {
+	switch in.kind {
+	case inputPython:
+		return in.strPython(ts, strict, coerceNumbersToStr)
+	case inputStrings:
+		return in.validateStrStrings(ts)
+	}
+	return in.validateStrJSON(strict, coerceNumbersToStr)
+}
+
+// exactStr is exact_str: the text of an input that is a str, not of one that
+// becomes a str.
+func (in input) exactStr(ts *TS) (eitherStr, *valError) {
+	switch in.kind {
+	case inputPython:
+		return in.exactStrPython()
+	case inputStrings:
+		return in.exactStrStrings(ts)
+	}
+	return in.exactStrJSON()
+}
 
 // validateBool is validate_bool.
 func (in input) validateBool(ts *TS, strict bool) (bool, exactness, *valError) {
 	switch in.kind {
 	case inputPython:
-		return in.pythonBool(ts, strict)
+		return in.boolPython(ts, strict)
 	case inputStrings:
 		return in.validateBoolStrings(ts)
 	}
 	return in.validateBoolJSON(strict)
 }
 
-func (in input) pythonBool(ts *TS, strict bool) (bool, exactness, *valError) {
-	if vm.PyBool_Check(in.py) {
-		return vm.Is(in.py, vm.Py_True), exactnessExact, nil
+// validateInt is validate_int.
+func (in input) validateInt(ts *TS, strict bool) (eitherInt, exactness, *valError) {
+	switch in.kind {
+	case inputPython:
+		return in.intPython(ts, strict)
+	case inputStrings:
+		return in.validateIntStrings(ts)
 	}
-	if !strict {
-		s, ok, err := maybeAsString(ts, in.py, errBoolParsing)
-		if err != nil {
-			return false, 0, err
-		}
-		if ok {
-			return in.strAsBool(s, exactnessLax)
-		}
-		if i, ok := tryI64(ts, in.py); ok {
-			return in.intAsBool(i)
-		}
-		if f, ok := tryF64(ts, in.py); ok {
-			if i, err := in.floatAsInt(f); err == nil {
-				return in.intAsBool(i)
-			}
-		}
+	return in.validateIntJSON(strict)
+}
+
+// exactInt is exact_int.
+func (in input) exactInt(ts *TS) (eitherInt, *valError) {
+	switch in.kind {
+	case inputPython:
+		return in.exactIntPython()
+	case inputStrings:
+		return in.exactIntStrings(ts)
 	}
-	return false, 0, newValError(errBoolType(), in)
+	return in.exactIntJSON()
+}
+
+// validateFloat is validate_float.
+func (in input) validateFloat(ts *TS, strict bool) (eitherFloat, exactness, *valError) {
+	switch in.kind {
+	case inputPython:
+		return in.floatPython(ts, strict)
+	case inputStrings:
+		return in.validateFloatStrings(ts)
+	}
+	return in.validateFloatJSON(strict)
 }
 
 // tryF64 is extract::<f64> without the exception: the value of a float or of
