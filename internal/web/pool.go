@@ -253,6 +253,10 @@ func (w *Worker) Ready() {
 	}
 }
 
+// Retire says that w takes no requests any more: it ends. Serve can call it
+// before it returns.
+func (w *Worker) Retire() { w.pool.remove(w) }
+
 // Dead returns the channel that closes when the interpreter of w runs no
 // code any more: its requests get no answer from it.
 func (w *Worker) Dead() <-chan struct{} { return w.dead }

@@ -119,9 +119,11 @@ func workerWake(ts *vm.ThreadState, self vm.Value) vm.Value {
 }
 
 // workerClosing is closing(): the loop has ended, and its tasks will be
-// cancelled.
+// cancelled. Requests that have not begun go to another worker.
 func workerClosing(ts *vm.ThreadState, self vm.Value) vm.Value {
-	workerOf(self).closing = true
+	w := workerOf(self)
+	w.closing = true
+	w.base.Retire()
 	return vm.Py_None
 }
 

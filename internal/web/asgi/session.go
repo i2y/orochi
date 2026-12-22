@@ -44,8 +44,11 @@ type protocol interface {
 	// failed says that the application was not called: the server could not
 	// make the scope or the task.
 	failed()
-	// refuse answers a session that came too late, when the server has shut
-	// down.
+	// began says that the session has reached the loop: from now on only
+	// this worker can answer it.
+	began()
+	// refuse gives back a session that came too late, when the loop had
+	// ended: another worker gets it.
 	refuse()
 	// goingAway says that the server is shutting down.
 	goingAway()
@@ -73,6 +76,7 @@ func (w *worker) begin(ts *vm.ThreadState, s *session) bool {
 	s.prev, s.next = w.live.prev, &w.live
 	s.prev.next, s.next.prev = s, s
 	w.nlive++
+	s.proto.began()
 
 	scope := s.proto.scope(ts)
 	if scope.IsNULL() {

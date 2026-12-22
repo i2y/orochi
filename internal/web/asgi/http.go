@@ -52,6 +52,8 @@ type httpSession struct {
 	sendWaits bool
 	finished  bool // nothing more comes
 	abort     bool // the response is cut off
+	hasBegun  bool // the loop has taken the request
+	refused   bool // the loop did not take it
 	gone      bool // the client is gone, or serve has returned
 
 	// The request's body: what receive did not take yet, whether that is all,
@@ -95,8 +97,20 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 			go h.readBody()
 		}
 	}
-	w.post(evStart, &h.session)
-	h.serve(rw)
+	for {
+		w.post(evStart, &h.session)
+		if !h.serve(rw) {
+			return
+		}
+		// Its interpreter ended before it took the request.
+		var err error
+		if base, err = a.pool.Acquire(r.Context()); err != nil {
+			a.unserved(rw, r)
+			return
+		}
+		w = base.Data.(*worker)
+		h.w = w
+	}
 }
 
 // expectsContinue reports whether the client waits for 100 Continue, which
@@ -107,8 +121,9 @@ func expectsContinue(r *http.Request) bool {
 }
 
 // serve writes the response as its parts come, until its end, the client's
-// or the interpreter's.
-func (h *httpSession) serve(rw http.ResponseWriter) {
+// or the interpreter's. It returns true when the interpreter has not taken
+// the request: another one can.
+func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 	var (
 		client = h.r.Context().Done()
 		dead   = h.w.base.Dead()
@@ -116,12 +131,16 @@ func (h *httpSession) serve(rw http.ResponseWriter) {
 		begun  bool
 		parts  []part
 	)
-	defer h.leave()
+	defer func() {
+		if !again {
+			h.leave()
+		}
+	}()
 	for {
 		select {
 		case <-h.notify:
 		case <-client:
-			return
+			return false
 		case <-dead:
 			isDead = true // its last parts can still be here
 		}
@@ -129,7 +148,12 @@ func (h *httpSession) serve(rw http.ResponseWriter) {
 		parts, h.parts = h.parts, parts[:0]
 		finished, abort := h.finished, h.abort
 		wrote := h.pending
+		again = h.refused || isDead && !h.hasBegun
+		h.refused = false
 		h.mu.Unlock()
+		if again {
+			return true
+		}
 
 		for i := range parts {
 			p := &parts[i]
@@ -140,7 +164,7 @@ func (h *httpSession) serve(rw http.ResponseWriter) {
 			}
 			if p.body != "" {
 				if _, err := io.WriteString(rw, p.body); err != nil && !errors.Is(err, http.ErrBodyNotAllowed) {
-					return
+					return false
 				}
 			}
 			for j := 0; j+1 < len(p.trailers); j += 2 {
@@ -150,7 +174,7 @@ func (h *httpSession) serve(rw http.ResponseWriter) {
 		}
 		switch {
 		case finished && !abort:
-			return
+			return false
 		case begun && (abort || isDead):
 			// The client gets what there is, and then the end of the
 			// connection instead of the end of the response.
@@ -158,7 +182,7 @@ func (h *httpSession) serve(rw http.ResponseWriter) {
 			panic(http.ErrAbortHandler)
 		case isDead:
 			writeError(rw, http.StatusInternalServerError)
-			return
+			return false
 		}
 		h.mu.Lock()
 		h.pending -= wrote
@@ -173,7 +197,7 @@ func (h *httpSession) serve(rw http.ResponseWriter) {
 		}
 		if !more {
 			if err := http.NewResponseController(rw).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
-				return
+				return false
 			}
 		}
 	}
@@ -550,7 +574,18 @@ func (h *httpSession) ended(ts *vm.ThreadState, result, exc vm.Value) {
 
 func (h *httpSession) failed() { h.complete = true; h.fail(http.StatusInternalServerError) }
 
-func (h *httpSession) refuse() { h.complete = true; h.fail(http.StatusServiceUnavailable) }
+func (h *httpSession) began() {
+	h.mu.Lock()
+	h.hasBegun = true
+	h.mu.Unlock()
+}
+
+func (h *httpSession) refuse() {
+	h.mu.Lock()
+	h.refused = true
+	h.mu.Unlock()
+	h.tell()
+}
 
 func (h *httpSession) goingAway() {}
 

@@ -304,9 +304,9 @@ func (w *worker) handle(ts *vm.ThreadState, events []event) bool {
 		ok := true
 		switch e.kind {
 		case evStart:
-			if w.over {
-				e.s.proto.refuse()
+			if w.over || w.closing {
 				w.base.Release()
+				e.s.proto.refuse()
 				continue
 			}
 			ok = w.begin(ts, e.s)

@@ -75,12 +75,18 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w, err := a.pool.Acquire(r.Context())
 	if err != nil {
-		if r.Context().Err() == nil {
-			writeError(rw, http.StatusServiceUnavailable)
-		}
+		a.unserved(rw, r)
 		return
 	}
 	a.serveHTTP(w, rw, r)
+}
+
+// unserved answers a request that no worker took: the App shuts down, or the
+// client has left.
+func (a *App) unserved(rw http.ResponseWriter, r *http.Request) {
+	if r.Context().Err() == nil {
+		writeError(rw, http.StatusServiceUnavailable)
+	}
 }
 
 // Shutdown ends the App. See the public package.

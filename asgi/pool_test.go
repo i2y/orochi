@@ -77,8 +77,11 @@ func TestReplacement(t *testing.T) {
 	if got := <-running; got != "500 Internal Server Error" {
 		t.Errorf("/forever: got %q", got)
 	}
-	if status, body := get(t, srv.URL+"/plain"); status != 200 || body != "Hello, World!" {
-		t.Errorf("after the replacement: got %d %q", status, body)
+	// The old loop still runs while its tasks end: it takes no request.
+	for range 5 {
+		if status, body := get(t, srv.URL+"/plain"); status != 200 || body != "Hello, World!" {
+			t.Errorf("after the replacement: got %d %q", status, body)
+		}
 	}
 	if got := l.take(); !strings.HasPrefix(got, "asgi: interpreter 0 ended: Traceback") ||
 		!strings.HasSuffix(got, "\nRuntimeError: Event loop stopped before Future completed.; a new one starts") {
