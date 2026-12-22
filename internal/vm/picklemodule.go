@@ -1127,6 +1127,9 @@ func _Unpickler_SetStringInput(ts *ThreadState, self *UnpicklerObject, input Val
 		PyBuffer_Release(ts, &self.buffer)
 	}
 	if PyObject_GetBuffer(ts, input, &self.buffer, PyBUF_CONTIG_RO) < 0 {
+		// orochi: C keeps the pointer into the buffer released above, and
+		// the next load() reads the memory of an mmap that is closed since.
+		_Unpickler_DropInput(self)
 		return -1
 	}
 	self.inputBuffer = self.buffer.Buf[:self.buffer.Len]
@@ -1147,13 +1150,22 @@ func _Unpickler_ReleaseInput(ts *ThreadState, self *UnpicklerObject) {
 		self.frameEnd >= 0 && self.savedInputLen != self.inputLen {
 		return
 	}
+	if self.prefetchedIdx < self.nextReadIdx {
+		// The next read skips these bytes of peek() in the file first.
+		return
+	}
+	_Unpickler_DropInput(self)
+	PyBuffer_Release(ts, &self.buffer)
+}
+
+// _Unpickler_DropInput makes the input of self empty.
+func _Unpickler_DropInput(self *UnpicklerObject) {
 	self.inputBuffer = nil
 	self.inputLen = 0
 	self.nextReadIdx = 0
 	self.prefetchedIdx = 0
 	self.frameEnd = -1
 	self.savedInputLen = 0
-	PyBuffer_Release(ts, &self.buffer)
 }
 
 // bad_readline raises the UnpicklingError of a truncated input.
@@ -3314,8 +3326,8 @@ func batch_dict_exact(ts *ThreadState, st *PickleState, self *PicklerObject, obj
 	for {
 		if dictSize-total == 1 {
 			if !PyDict_Next(obj, &ppos, &key, &value) {
-				// orochi: C ignores that the dict has no item left (see
-				// below) and saves the last one once more.
+				// orochi: C does not look whether the dict has an item left
+				// (see below), and crashes.
 				PyErr_Format(ts,
 					PyExc_RuntimeError,
 					"dictionary changed size during iteration")
