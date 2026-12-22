@@ -1427,6 +1427,10 @@ func mbstreamwriter_writelines(ts *ThreadState, self Value, cls *TypeObject, arg
 	}
 	for i := 0; i < PySequence_Length(ts, lines); i++ {
 		// length can be changed even within this loop
+		// orochi: the __len__ and the __getitem__ can be builtin functions.
+		if i&1023 == 1023 && _PyIter_CheckBounds(ts, 1024) != 0 {
+			return NULL
+		}
 		strobj := PySequence_GetItem(ts, lines, i)
 		if strobj.IsNULL() {
 			return NULL

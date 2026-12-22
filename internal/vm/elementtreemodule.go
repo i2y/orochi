@@ -3737,6 +3737,10 @@ func _elementtree_XMLParser__parse_whole_impl(ts *ThreadState, self *XMLParserOb
 	st := self.state
 	first := true
 	for {
+		// orochi: as in RawIOBase.readall.
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			return NULL
+		}
 
 		buffer = PyObject_CallOneArg(ts, reader, PyLong_FromLong(64*1024))
 

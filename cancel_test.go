@@ -183,6 +183,19 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"seekstringio", "import io\nf = io.StringIO('0')\nany(map(f.seek, map(int, f)))\n", false},
 		{"seekbuffered", "import io\nf = io.BufferedReader(io.BytesIO(b'\\0'))\nany(map(f.seek, map(int.from_bytes, f)))\n", false},
 		{"seektext", "import io\nf = io.TextIOWrapper(io.BytesIO(b'0'), encoding='euc_jp')\nany(map(f.seek, map(int, f)))\n", false},
+		// Files whose read, readinto or readline is Go code.
+		{"readall", "import io\nclass R(io.RawIOBase):\n    readinto = staticmethod(len)\n    def readable(s): return True\nR().readall()\n", false},
+		{"readallbuffered", "import functools, io\nclass R:\n    closed = False\n    readable = seekable = staticmethod(functools.partial(bool, 1))\n    tell = staticmethod(int)\n    read = staticmethod(functools.partial(bytes, 9))\nio.BufferedReader(R()).read()\n", false},
+		{"readlinebuffered", "import io\nclass R(io.RawIOBase):\n    readinto = staticmethod(len)\n    def readable(s): return True\nio.BufferedReader(R()).readline()\n", false},
+		{"readlineiobase", "import io\nclass R(io.IOBase): read = staticmethod(bytes)\nR().readline()\n", false},
+		{"readlinetext", "import functools, io, operator\nclass R(io.BufferedIOBase):\n    read1 = read = staticmethod(functools.partial(operator.mul, b'a'))\n    def readable(s): return True\n    def writable(s): return False\n    def seekable(s): return False\nio.TextIOWrapper(R(), encoding='euc_jp').readline()\n", false},
+		{"unpickler", "import functools, operator, pickle\nclass F: read = staticmethod(functools.partial(operator.mul, b'('))\nF.readline = staticmethod(functools.partial(bytes, 1))\npickle.Unpickler(F()).load()\n", false},
+		{"expat", "import functools, operator\nclass F: read = staticmethod(functools.partial(operator.mul, b' '))\nimport pyexpat\npyexpat.ParserCreate().ParseFile(F())\n", false},
+		{"xmlparser", "import functools, operator\nclass F: read = staticmethod(functools.partial(operator.mul, b' '))\nimport _elementtree\n_elementtree.XMLParser()._parse_whole(F())\n", false},
+		{"tokenizer", "import _tokenize, collections, functools\ncollections.deque(_tokenize.TokenizerIter(functools.partial(str, '\\\\\\n'), extra_tokens=True), 0)\n", false},
+		// Sequences whose __getitem__ is Go code.
+		{"importstar", "import sys\nclass S: __getitem__ = staticmethod(str)\nclass M:\n    __all__ = S()\n    __getattr__ = staticmethod(len)\nsys.modules['endless'] = M()\nfrom endless import *\n", false},
+		{"writelines", "import _codecs_jp, _multibytecodec, functools\nclass S:\n    __getitem__ = staticmethod(str)\n    __len__ = staticmethod(functools.partial(int, 1 << 62))\nclass W(_multibytecodec.MultibyteStreamWriter): codec = _codecs_jp.getcodec('euc_jp')\nclass F: write = staticmethod(len)\nW(F()).writelines(S())\n", false},
 		// Iterators of classes whose methods are Go code.
 		{"next", "class I:\n    __iter__ = lambda s: s\n    __next__ = staticmethod(int)\nsum(I())\n", false},
 		{"nextgenerator", "import collections\nclass I:\n    __iter__ = lambda s: s\n    def __next__(self):\n        yield\ncollections.deque(I(), maxlen=0)\n", false},

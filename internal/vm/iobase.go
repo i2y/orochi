@@ -564,6 +564,11 @@ func _io__IOBase_readline_impl(ts *ThreadState, self Value, limit int) Value {
 		nreadahead := 1
 		var b Value
 
+		// orochi: as in readall below.
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			goto fail
+		}
+
 		if !peek.IsNULL() {
 			readahead := PyObject_CallOneArg(ts, peek, _PyLong_GetOne())
 			if readahead.IsNULL() {
@@ -944,6 +949,11 @@ func _io__RawIOBase_readall_impl(ts *ThreadState, self Value) Value {
 	var result Value
 
 	for {
+		// orochi: a read that is a builtin function can go on without end, and
+		// this loop has no other check.
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			return NULL
+		}
 		// orochi: _PyObject_CallMethod(self, "read", "i",
 		// DEFAULT_BUFFER_SIZE) builds the arguments from its format.
 		data := PyObject_CallMethodOneArg(ts, self, _Py_ID.read.value(), MakeInt(DEFAULT_BUFFER_SIZE))

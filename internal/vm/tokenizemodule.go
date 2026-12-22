@@ -171,6 +171,11 @@ var tokenizeriter_readline_failed = errors.New("_tokenize: readline raised an ex
 func (self *tokenizeriterobject) tokenizeriter_readline() ([]byte, error) {
 	ts := self.ts
 	var line Value
+	// orochi: a readline that is a builtin function can go on without end, and
+	// a loop of Go code over the tokens has no other check.
+	if _PyIter_CheckBounds(ts, 1) != 0 {
+		return nil, tokenizeriter_readline_failed
+	}
 	raw_line := PyObject_CallNoArgs(ts, self.readline)
 	if raw_line.IsNULL() {
 		if PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
