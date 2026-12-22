@@ -65,6 +65,7 @@ func multiprocessingSemlock_acquire_impl(ts *ThreadState, self *SemLockObject, b
 
 	acquired, errno := multiprocessingSemTryAcquire(self.handle)
 	if errno == 0 && !acquired && blocking != 0 {
+		e := eintr_start(ts)
 		save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 		delay := time.Millisecond
 		for {
@@ -88,6 +89,14 @@ func multiprocessingSemlock_acquire_impl(ts *ThreadState, self *SemLockObject, b
 			time.Sleep(sleep)
 			if delay < 10*time.Millisecond {
 				delay *= 2
+			}
+			if e.interrupted() {
+				PyEval_RestoreThread(save)
+				if PyErr_CheckSignals(ts) != 0 {
+					return NULL
+				}
+				e = eintr_start(ts)
+				PyEval_SaveThread(ts)
 			}
 		}
 		PyEval_RestoreThread(save) // Py_END_ALLOW_THREADS

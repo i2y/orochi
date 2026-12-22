@@ -164,7 +164,22 @@ func (e eintr) interrupted() bool {
 	if e.state != nil && e.count.Load() != e.m {
 		return true
 	}
+	return e.cancelled()
+}
+
+// cancelled reports whether the cancellation interrupts the wait of e.
+func (e eintr) cancelled() bool {
 	return e.cancel != nil && (e.pre || cancel_moved(e.cancel, e.stage))
+}
+
+// cancel_event returns the event that the next stage of the cancellation
+// closes (nil without a cancellation). A wait takes it before it checks
+// cancelled, as it takes event before interrupted.
+func (e eintr) cancel_event() <-chan struct{} {
+	if e.cancel == nil {
+		return nil
+	}
+	return e.cancel.hub.event()
 }
 
 // event returns the run's event, which the next trip closes (nil, which

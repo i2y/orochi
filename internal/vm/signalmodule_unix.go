@@ -971,9 +971,10 @@ func _PyOS_SignalEvent(ts *ThreadState) <-chan struct{} {
 }
 
 // signal_wait waits, with the GIL released, until the hub trips a signal
-// for the run of state or keeps one pending, or until deadline (when it
-// is not zero). It returns false at the deadline.
-func signal_wait(ts *ThreadState, ch <-chan struct{}, deadline time.Time) bool {
+// for the run of state or keeps one pending, until the cancellation of the
+// Run closes cev, or until deadline (when it is not zero). It returns false
+// at the deadline.
+func signal_wait(ts *ThreadState, ch, cev <-chan struct{}, deadline time.Time) bool {
 	var timer <-chan time.Time
 	if !deadline.IsZero() {
 		d := time.Until(deadline)
@@ -989,6 +990,8 @@ func signal_wait(ts *ThreadState, ch <-chan struct{}, deadline time.Time) bool {
 	select {
 	case <-ch:
 		return true
+	case <-cev:
+		return true
 	case <-timer:
 		return false
 	}
@@ -997,19 +1000,30 @@ func signal_wait(ts *ThreadState, ch <-chan struct{}, deadline time.Time) bool {
 /* --- the C library's functions, for the run ---------------------------- */
 
 // pause waits until a signal's Python handler is tripped for the run of
-// ts: C's pause, which returns when a handler has run. The caller has
+// ts: C's pause, which returns when a handler has run. It returns too when
+// the cancellation of the Run interrupts the wait e. The caller has
 // released the GIL.
-func pause(ts *ThreadState, state *_signals_runtime_state) {
-	if state == nil {
-		select {}
+func pause(ts *ThreadState, state *_signals_runtime_state, e eintr) {
+	var n uint64
+	if state != nil {
+		n = state.trips.Load()
 	}
-	n := state.trips.Load()
 	for {
-		ch := state.signal_event()
-		if state.trips.Load() != n {
+		var ch <-chan struct{}
+		if state != nil {
+			ch = state.signal_event()
+			if state.trips.Load() != n {
+				return
+			}
+		}
+		cev := e.cancel_event()
+		if e.cancelled() {
 			return
 		}
-		<-ch
+		select {
+		case <-ch:
+		case <-cev:
+		}
 	}
 }
 
@@ -1143,17 +1157,24 @@ func sigpending(ts *ThreadState) sigset_t {
 // filled: C's sigtimedwait, sigwaitinfo (timeout negative) and sigwait
 // (eintr false). It returns -1 with ts.errno set to EAGAIN at the end of
 // timeout, or to EINTR when the hub tripped a signal for the run first
-// (when eintr is true).
+// (when eintr is true) or the cancellation of the Run interrupts the wait.
 func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Duration, eintr bool) int {
+	e := eintr_start(ts)
 	state := sighub_state(ts.interp)
 	var deadline time.Time
 	if timeout >= 0 {
 		deadline = time.Now().Add(timeout)
 	}
-	if state == nil {
-		signal_wait(ts, nil, deadline)
-		ts.errno = int(unix.EAGAIN)
-		return -1
+	for state == nil {
+		cev := e.cancel_event()
+		if e.cancelled() {
+			ts.errno = int(unix.EINTR)
+			return -1
+		}
+		if !signal_wait(ts, nil, cev, deadline) {
+			ts.errno = int(unix.EAGAIN)
+			return -1
+		}
 	}
 	n := state.trips.Load()
 	sighub.mu.Lock()
@@ -1184,11 +1205,12 @@ func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Dur
 		}
 		ch := state.signal_event()
 		sighub.mu.Unlock()
-		if eintr && state.trips.Load() != n {
+		cev := e.cancel_event()
+		if eintr && state.trips.Load() != n || e.cancelled() {
 			ts.errno = int(unix.EINTR)
 			return -1
 		}
-		if !signal_wait(ts, ch, deadline) {
+		if !signal_wait(ts, ch, cev, deadline) {
 			ts.errno = int(unix.EAGAIN)
 			return -1
 		}

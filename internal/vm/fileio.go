@@ -442,28 +442,18 @@ func _io_FileIO___init___impl(ts *ThreadState, self *fileio, nameobj Value, mode
 		ts.errno = 0
 		if Is(opener, Py_None) {
 			for {
-				var nfd int
-				var e error
-				sb := ts.interp.sandbox
-				_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-				if sb != nil {
-					// orochi: a Read entry, or a Write entry for the modes
-					// that write (sandbox.go).
-					nfd, e = sb.Open(name, flags, 0666)
-					if e == nil {
-						// The code's, held until the end of __init__
-						// (sandbox_fds.go).
-						sb.fds.addHeld(nfd)
-						defer sb.fds.done(nfd)
-					}
-				} else {
-					nfd, e = unix.Open(name, flags, 0666)
-				}
+				// orochi: in a sandbox, a Read entry, or a Write entry for
+				// the modes that write (sandbox.go).
+				nfd, e := open_file(ts, DEFAULT_DIR_FD, name, flags, 0666)
 				if e != nil {
 					nfd = -1
 					ts.errno = posix_errno(e)
+				} else if sb := ts.interp.sandbox; sb != nil {
+					// The code's, held until the end of __init__
+					// (sandbox_fds.go).
+					sb.fds.addHeld(nfd)
+					defer sb.fds.done(nfd)
 				}
-				PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 				self.fd = nfd
 				if !(self.fd < 0 && ts.errno == int(unix.EINTR)) {
 					break

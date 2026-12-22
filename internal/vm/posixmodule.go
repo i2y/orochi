@@ -3096,19 +3096,10 @@ func os_open_impl(ts *ThreadState, module Value, path *path_t, flags int, mode i
 		return -1
 	}
 
-	sb := ts.interp.sandbox
 	for {
-		_save := PyEval_SaveThread(ts)
-		if sb != nil {
-			// orochi: a Read entry, or a Write entry for the flags that
-			// write or create (sandbox.go).
-			fd = posix_result_n[int](ts)(sb.Open(*path.narrow, flags, uint32(mode)))
-		} else if dir_fd != DEFAULT_DIR_FD { // HAVE_OPENAT
-			fd = posix_result_n[int](ts)(unix.Openat(dir_fd, *path.narrow, flags, uint32(mode)))
-		} else {
-			fd = posix_result_n[int](ts)(unix.Open(*path.narrow, flags, uint32(mode)))
-		}
-		PyEval_RestoreThread(_save)
+		// orochi: in a sandbox, a Read entry, or a Write entry for the flags
+		// that write or create (sandbox.go).
+		fd = posix_result_n[int](ts)(open_file(ts, dir_fd, *path.narrow, flags, uint32(mode)))
 		if !(fd < 0 && ts.errno == EINTR) {
 			break
 		}
