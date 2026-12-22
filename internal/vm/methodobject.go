@@ -115,11 +115,7 @@ func PyCFunction_NewEx(ml *PyMethodDef, self Value, module Value) Value {
 // the function object.
 func cfunction_vectorcall(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
 	f := cast[PyCFunctionObject](callable.O)
-	self := f.mSelf
-	if f.mMl.MlFlags&METH_STATIC != 0 { // PyCFunction_GET_SELF
-		self = NULL
-	}
-	return callMethodDefClass(ts, f.mMl, self, f.mClass, callable, args, kwnames)
+	return callMethodDefClass(ts, f.mMl, f.mSelf, f.mClass, callable, args, kwnames)
 }
 
 // cfunction_call calls a METH_VARARGS | METH_KEYWORDS function with the
@@ -136,7 +132,8 @@ func callMethodDef(ts *ThreadState, ml *PyMethodDef, self, callable Value, args 
 }
 
 // callMethodDefClass is callMethodDef for a function that may get the
-// class that defines it, cls (METH_METHOD).
+// class that defines it, cls (METH_METHOD). A static method gets NULL as its
+// self, whatever self is.
 func callMethodDefClass(ts *ThreadState, ml *PyMethodDef, self Value, cls *TypeObject, callable Value, args []Value, kwnames *TupleObject) Value {
 	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
 		return NULL
@@ -147,7 +144,9 @@ func callMethodDefClass(ts *ThreadState, ml *PyMethodDef, self Value, cls *TypeO
 		nkw = len(kwnames.ObItem)
 	}
 	nargs := len(args) - nkw
-	switch ml.MlFlags & (METH_VARARGS | METH_FASTCALL | METH_NOARGS | METH_O | METH_KEYWORDS | METH_METHOD) {
+	flags := ml.MlFlags & (METH_VARARGS | METH_FASTCALL | METH_NOARGS | METH_O | METH_KEYWORDS | METH_METHOD | METH_STATIC)
+call:
+	switch flags {
 	case METH_NOARGS:
 		if nkw > 0 {
 			return cfunctionNoKwargs(ts, callable)
@@ -191,6 +190,13 @@ func callMethodDefClass(ts *ThreadState, ml *PyMethodDef, self Value, cls *TypeO
 			kwdict = _PyStack_AsDict(ts, args[nargs:], kwnames)
 		}
 		return ml.MlMeth.(methVarargsKw)(ts, self, argstuple, kwdict)
+	}
+	if flags&METH_STATIC != 0 {
+		// PyCFunction_GET_SELF. The switch has no case for the flag, so that
+		// the other calls have no test for it.
+		self = NULL
+		flags &^= METH_STATIC
+		goto call
 	}
 	PyErr_SetString(ts, PyExc_SystemError, "Bad call flags for builtin function")
 	return NULL
