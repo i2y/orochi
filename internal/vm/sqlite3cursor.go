@@ -1220,6 +1220,9 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		}
 		sqliteReleaseStatement(self)
 	}
+	if PyUnicode_Check(operation) && !sqliteCheckStatement(ts, self.connection, db, func() string { return PyUnicode_AsUTF8(asStr(operation)) }) {
+		return retErr() // orochi: sqlite3guard.go
+	}
 	cached := sqliteGetStatementFromCache(ts, self, operation)
 	if cached == nil {
 		return retErr()
@@ -1397,6 +1400,9 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	tls := sqliteThreadTLS(ts)
 	db := sqliteUseDB(self.connection)
 	defer sqliteUnuseDB(ts, self.connection)
+	if !sqliteCheckNoTarget(ts, self.connection) { // orochi: sqlite3guard.go
+		return NULL
+	}
 	sqlLen := len(script)
 	maxLength := sqlite3.Xsqlite3_limit(tls, db, sqlite3.SQLITE_LIMIT_SQL_LENGTH, -1)
 	if uint64(sqlLen) > uint64(uint32(maxLength)) {
@@ -1427,6 +1433,12 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 		if self.connection.db == db && !sqliteSettleReads(ts, self.connection) { // orochi: sqlite3dropped.go
 			rc = sqlite3.SQLITE_MISUSE
 			break
+		}
+		if !sqliteCheckStatement(ts, self.connection, db, func() string { return sqliteGoString(sql) }) {
+			// orochi: sqlite3guard.go.
+			tls.Free(2 * sqlitePtrBytes)
+			libc.Xfree(tls, cscript)
+			return NULL
 		}
 		rc = sqliteRetry(ts, self.connection, db, sql, func(tls *libc.TLS) int32 {
 			rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)

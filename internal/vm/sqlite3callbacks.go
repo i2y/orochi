@@ -54,6 +54,8 @@ type sqliteCallbackContext struct {
 	callable     Value
 	state        *sqliteState
 	registration uintptr
+	// db is the connection of a trace, progress or authorizer callback.
+	db uintptr
 }
 
 var sqliteCallbacks struct {
@@ -583,6 +585,7 @@ func sqliteAuthorizerTrampoline(tls *libc.TLS, context uintptr, action int32, ar
 func sqliteAuthorizerCall(tls *libc.TLS, ctx *sqliteCallbackContext, action int32, arg1, arg2, dbname, source uintptr) int32 {
 	rc := int32(sqlite3.SQLITE_DENY)
 	sqliteWithCallbackGIL(tls, func(ts *ThreadState) {
+		defer sqliteUnlockSchema(ctx.db, sqliteLockSchema(ctx.db)) // orochi: sqlite3guard.go
 		// PyObject_CallFunction(callable, "issss", ...): a string that is
 		// not UTF-8 fails the call.
 		var strs [4]Value
@@ -620,6 +623,7 @@ func sqliteProgressTrampoline(tls *libc.TLS, context uintptr) int32 {
 		if ctx == nil {
 			return
 		}
+		defer sqliteUnlockSchema(ctx.db, sqliteLockSchema(ctx.db)) // orochi: sqlite3guard.go
 		ret := PyObject_CallNoArgs(ts, ctx.callable)
 		if ret.IsNULL() {
 			rc = -1
@@ -642,6 +646,7 @@ func sqliteTraceTrampoline(tls *libc.TLS, typ uint32, context uintptr, stmt, sql
 		if ctx == nil {
 			return
 		}
+		defer sqliteUnlockSchema(ctx.db, sqliteLockSchema(ctx.db)) // orochi: sqlite3guard.go
 		var pyStatement Value
 		expanded := sqlite3.Xsqlite3_expanded_sql(tls, stmt)
 		if expanded == 0 {
@@ -922,9 +927,10 @@ func sqliteReplaceConnectionCallback(slot **sqliteCallbackContext, ctx *sqliteCa
 }
 
 // sqliteNewConnectionCallback makes the context of a connection's trace,
-// progress or authorizer callback, which the connection holds.
-func sqliteNewConnectionCallback(callable Value, state *sqliteState) *sqliteCallbackContext {
-	ctx := &sqliteCallbackContext{callable: callable, state: state}
+// progress or authorizer callback, which the connection holds. db is the
+// connection's handle.
+func sqliteNewConnectionCallback(callable Value, state *sqliteState, db uintptr) *sqliteCallbackContext {
+	ctx := &sqliteCallbackContext{callable: callable, state: state, db: db}
 	sqliteCallbacks.Lock()
 	if sqliteCallbacks.weakm == nil {
 		sqliteCallbacks.weakm = make(map[uintptr]weak.Pointer[sqliteCallbackContext])
@@ -955,7 +961,7 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 		// its own checks (sqlite3sandbox.go).
 		var ctx *sqliteCallbackContext
 		if !Is(callable, Py_None) {
-			ctx = sqliteNewConnectionCallback(callable, self.state)
+			ctx = sqliteNewConnectionCallback(callable, self.state, db)
 		}
 		a.user.Store(ctx)
 		sqliteReplaceConnectionCallback(&self.authorizerCtx, ctx)
@@ -967,7 +973,7 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 		rc = sqlite3.Xsqlite3_set_authorizer(tls, db, 0, 0)
 		sqliteReplaceConnectionCallback(&self.authorizerCtx, nil)
 	} else {
-		ctx := sqliteNewConnectionCallback(callable, self.state)
+		ctx := sqliteNewConnectionCallback(callable, self.state, db)
 		rc = sqlite3.Xsqlite3_set_authorizer(tls, db, sqliteAuthorizerPtr, ctx.registration)
 		sqliteReplaceConnectionCallback(&self.authorizerCtx, ctx)
 	}
@@ -1003,7 +1009,7 @@ func sqliteConnectionSetProgressHandler(ts *ThreadState, selfV Value, cls *TypeO
 		sqlite3.Xsqlite3_progress_handler(tls, db, 0, 0, 0)
 		sqliteReplaceConnectionCallback(&self.progressCtx, nil)
 	} else {
-		ctx := sqliteNewConnectionCallback(callable, self.state)
+		ctx := sqliteNewConnectionCallback(callable, self.state, db)
 		sqlite3.Xsqlite3_progress_handler(tls, db, int32(n), sqliteProgressPtr, ctx.registration)
 		sqliteReplaceConnectionCallback(&self.progressCtx, ctx)
 	}
@@ -1030,7 +1036,7 @@ func sqliteConnectionSetTraceCallback(ts *ThreadState, selfV Value, cls *TypeObj
 		sqlite3.Xsqlite3_trace_v2(tls, db, uint32(sqlite3.SQLITE_TRACE_STMT), 0, 0)
 		sqliteReplaceConnectionCallback(&self.traceCtx, nil)
 	} else {
-		ctx := sqliteNewConnectionCallback(callable, self.state)
+		ctx := sqliteNewConnectionCallback(callable, self.state, db)
 		sqlite3.Xsqlite3_trace_v2(tls, db, uint32(sqlite3.SQLITE_TRACE_STMT), sqliteTracePtr, ctx.registration)
 		sqliteReplaceConnectionCallback(&self.traceCtx, ctx)
 	}
