@@ -608,10 +608,8 @@ func mainSource(cfg *config, prog *aot.Program, folders []*packageFolder, goPack
 package main
 
 import (
-	"archive/zip"
 	_ "embed"
 	"os"
-	"strings"
 
 	"github.com/i2y/orochi/aotrt"
 	"github.com/i2y/orochi/stdlib"
@@ -637,7 +635,7 @@ import (
 var program string
 
 func main() {
-	files, err := zip.NewReader(strings.NewReader(program), int64(len(program)))
+	files, err := stdlib.OpenZip(program)
 	if err != nil {
 		panic("program.zip: " + err.Error())
 	}

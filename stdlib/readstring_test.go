@@ -1,9 +1,13 @@
 package stdlib
 
 import (
+	"bytes"
 	"io/fs"
 	"testing"
 	"testing/fstest"
+	"unsafe"
+
+	"github.com/i2y/orochi/internal/stdlibzip"
 )
 
 // TestReadString: the string of a stored file is what fs.ReadFile reads; a
@@ -84,5 +88,35 @@ func TestEmbeddedData(t *testing.T) {
 	}
 	if got := embeddedData(m, 1); got != "" {
 		t.Errorf("embeddedData of another file system gives %q", got)
+	}
+}
+
+// TestOpenZip: the string of a stored file is a part of the zip, not a copy.
+func TestOpenZip(t *testing.T) {
+	var b bytes.Buffer
+	if err := stdlibzip.Write(&b, []stdlibzip.File{{Name: ".p/a.pyc", Data: []byte("stored"), Stored: true}, {Name: ".p/a.py", Data: []byte("deflated")}}); err != nil {
+		t.Fatal(err)
+	}
+	data := b.String()
+	f, err := OpenZip(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := f.(interface{ ReadString(string) (string, bool) })
+	s, ok := r.ReadString(".p/a.pyc")
+	if !ok || s != "stored" {
+		t.Fatalf("the string of the stored file: %q, %v", s, ok)
+	}
+	if off := uintptr(unsafe.Pointer(unsafe.StringData(s))) - uintptr(unsafe.Pointer(unsafe.StringData(data))); off >= uintptr(len(data)) {
+		t.Error("the string is a copy")
+	}
+	if _, ok := r.ReadString(".p/a.py"); ok {
+		t.Error("the deflated file has a string")
+	}
+	if got, err := fs.ReadFile(f, ".p/a.py"); err != nil || string(got) != "deflated" {
+		t.Errorf("the deflated file: %q, %v", got, err)
+	}
+	if _, err := OpenZip("no zip"); err == nil {
+		t.Error("no error for data that is not a zip")
 	}
 }

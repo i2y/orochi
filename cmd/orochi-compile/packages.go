@@ -238,7 +238,9 @@ func writeFolders(w io.Writer, folders []*packageFolder) {
 
 // withBytecode returns files and the bytecode of the .py files among them,
 // which the importer runs in place of compiling them at each start. A file
-// that does not compile has none: its import raises the SyntaxError.
+// that does not compile has none: its import raises the SyntaxError. The
+// bytecode is stored without compression: the binary is larger, but its
+// interpreters share the strs and tables in it (stdlib.OpenZip).
 func withBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
 	c, err := stdlibzip.NewCompiler(stdlib.FS)
 	if err != nil {
@@ -251,7 +253,7 @@ func withBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
 			continue
 		}
 		if pyc, err := c.Pyc(f.Name, f.Data); err == nil {
-			out = append(out, stdlibzip.File{Name: stdlibzip.PycName(f.Name), Data: pyc})
+			out = append(out, stdlibzip.File{Name: stdlibzip.PycName(f.Name), Data: pyc, Stored: true})
 		}
 	}
 	return out, nil
