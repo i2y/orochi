@@ -266,10 +266,14 @@ type PatternObject struct {
 	/* pattern code */
 	codesize int
 	code     []SRE_CODE
+	// run is the code that the engine runs, and sets are the sets of its
+	// SRE_OP_SET operations (see sre_charset.go).
+	run  []SRE_CODE
+	sets []sre_set
 }
 
-// PatternObject_GetCode returns the code of the pattern o.
-func PatternObject_GetCode(o *PatternObject) []SRE_CODE { return o.code }
+// PatternObject_GetCode returns the code of the pattern o for the engine.
+func PatternObject_GetCode(o *PatternObject) []SRE_CODE { return o.run }
 
 // MatchObject is the result of a match: re.Match.
 type MatchObject struct {
@@ -342,6 +346,8 @@ type SRE_STATE struct {
 	match_all    int
 	must_advance int
 	debug        int
+	// sets are those of the pattern.
+	sets []sre_set
 	/* marks */
 	lastmark  int
 	lastindex int
@@ -983,6 +989,7 @@ func state_init(ts *ThreadState, state *SRE_STATE, pattern *PatternObject, strin
 	state.match_all = 0
 	state.must_advance = 0
 	state.debug = b2i((pattern.flags & SRE_FLAG_DEBUG) != 0)
+	state.sets = pattern.sets
 
 	state.beginning = ptr
 
@@ -2746,7 +2753,9 @@ func _validate_charset(c []SRE_CODE, code, end int) int {
 }
 
 /* Returns 0 on success, -1 on failure, and 1 if the last op is JUMP. */
-func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
+// orochi: it appends the index of each set of IN, IN_IGNORE, IN_UNI_IGNORE and
+// INFO to sets, for sre_prepare.
+func _validate_inner(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 	/* Some variables are manipulated by the macros above */
 	var op SRE_CODE
 	var arg SRE_CODE
@@ -2831,6 +2840,9 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			if c[code+int(skip-2)] != SRE_OP_FAILURE {
 				return -1
 			}
+			if op != SRE_OP_IN_LOC_IGNORE {
+				*sets = append(*sets, code)
+			}
 			code += int(skip - 1)
 
 		case SRE_OP_INFO:
@@ -2914,6 +2926,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 					if c[newcode-1] != SRE_OP_FAILURE {
 						return -1
 					}
+					*sets = append(*sets, code)
 					code = newcode
 				} else if code != newcode {
 					return -1
@@ -2931,7 +2944,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 						break
 					}
 					/* Stop 2 before the end; we check the JUMP below */
-					if _validate_inner(c, code, code+int(skip)-3, groups) != 0 {
+					if _validate_inner(c, code, code+int(skip)-3, groups, sets) != 0 {
 						return -1
 					}
 					code += int(skip - 3)
@@ -2979,7 +2992,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if max > SRE_MAXREPEAT {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-4, groups) != 0 {
+				if _validate_inner(c, code, code+int(skip)-4, groups, sets) != 0 {
 					return -1
 				}
 				code += int(skip - 4)
@@ -3013,7 +3026,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if max > SRE_MAXREPEAT {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-3, groups) != 0 {
+				if _validate_inner(c, code, code+int(skip)-3, groups, sets) != 0 {
 					return -1
 				}
 				code += int(skip - 3)
@@ -3036,7 +3049,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
 				}
-				if _validate_inner(c, code, code+int(skip)-2, groups) != 0 {
+				if _validate_inner(c, code, code+int(skip)-2, groups, sets) != 0 {
 					return -1
 				}
 				code += int(skip - 2)
@@ -3098,13 +3111,13 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			   to allow arbitrary jumps anywhere in the code; so we just look
 			   for a JUMP opcode preceding our skip target.
 			*/
-			rc := _validate_inner(c, code+1, code+int(skip)-1, groups)
+			rc := _validate_inner(c, code+1, code+int(skip)-1, groups, sets)
 			if rc == 1 {
 				code += int(skip - 2) /* Position after JUMP, at <skipno> */
 				if !GET_SKIP(c, &code, end, &skip) {
 					return -1
 				}
-				rc = _validate_inner(c, code, code+int(skip)-1, groups)
+				rc = _validate_inner(c, code, code+int(skip)-1, groups, sets)
 			}
 			if rc != 0 {
 				return -1
@@ -3121,7 +3134,7 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 			}
 			code-- /* Back up over arg to simplify math below */
 			/* Stop 1 before the end; we check the SUCCESS below */
-			if _validate_inner(c, code+1, code+int(skip)-2, groups) != 0 {
+			if _validate_inner(c, code+1, code+int(skip)-2, groups, sets) != 0 {
 				return -1
 			}
 			code += int(skip - 2)
@@ -3147,19 +3160,22 @@ func _validate_inner(c []SRE_CODE, code, end int, groups int) int {
 	return 0
 }
 
-func _validate_outer(c []SRE_CODE, code, end int, groups int) int {
+func _validate_outer(c []SRE_CODE, code, end int, groups int, sets *[]int) int {
 	if groups < 0 || uint64(groups) > uint64(SRE_MAXGROUPS) ||
 		code >= end || c[end-1] != SRE_OP_SUCCESS {
 		return -1
 	}
-	return _validate_inner(c, code, end-1, groups)
+	return _validate_inner(c, code, end-1, groups, sets)
 }
 
 func _validate(ts *ThreadState, self *PatternObject) bool {
-	if _validate_outer(self.code, 0, self.codesize, self.groups) != 0 {
+	var buf [16]int
+	sets := buf[:0]
+	if _validate_outer(self.code, 0, self.codesize, self.groups, &sets) != 0 {
 		PyErr_SetString(ts, PyExc_RuntimeError, "invalid SRE code")
 		return false
 	}
+	sre_prepare(self, sets)
 	return true
 }
 
