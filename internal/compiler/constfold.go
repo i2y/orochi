@@ -32,17 +32,15 @@ import (
 
 // operandsReadAgain, in the flags of an OpGetItem or of a comparison that the
 // codegen emits, says that a later instruction reads its operands too (the
-// COPYs of codegen_augassign and of a chain of comparisons). The passes clear it before the code is assembled.
+// COPYs of codegen_augassign and of a chain of comparisons). foldConstants
+// takes it off.
 const operandsReadAgain = 0x80
 
-const minConstSequenceSize = 3 // MIN_CONST_SEQUENCE_SIZE
-
-// constFolder is the state of the pass over one code unit.
+// constFolder is the state of the pass, which goes over one basic block at a
+// time.
 type constFolder struct {
-	instrs    []bytecode.Instr
-	positions []bytecode.Position
-	leader    []bool
-	consts    *constTable
+	consts *constTable
+	instrs []cfgInstr // of the block
 	// loaded says of an instruction that the codegen made it load a
 	// constant, so that basicblock_optimize_load_const, which runs first,
 	// has done the TO_BOOL that follows it.
@@ -52,7 +50,7 @@ type constFolder struct {
 // getConstValue is get_const_value of an instruction that loads a constant
 // into a temporary; ok is false for any other (loads_const).
 func (f *constFolder) getConstValue(pc int) (c bytecode.Const, ok bool) {
-	in := &f.instrs[pc]
+	in := &f.instrs[pc].in
 	if in.A < tempRegBase || in.A >= cellRegBase {
 		return c, false
 	}
@@ -79,14 +77,14 @@ func (f *constFolder) getConstLoadingInstrs(pc int, regs ...int32) []int {
 	instrs := make([]int, len(regs))
 	size := len(regs)
 	for size > 0 {
-		if f.leader[pc] {
+		if pc == 0 {
 			return nil
 		}
 		pc--
-		if f.instrs[pc].Op == bytecode.OpNop {
+		if isNop(&f.instrs[pc]) {
 			continue
 		}
-		if _, ok := f.getConstValue(pc); !ok || f.instrs[pc].A != regs[size-1] {
+		if _, ok := f.getConstValue(pc); !ok || f.instrs[pc].in.A != regs[size-1] {
 			return nil
 		}
 		size--
@@ -98,15 +96,15 @@ func (f *constFolder) getConstLoadingInstrs(pc int, regs ...int32) []int {
 // nopOut is nop_out.
 func (f *constFolder) nopOut(instrs ...int) {
 	for _, pc := range instrs {
-		f.instrs[pc] = bytecode.Instr{Op: bytecode.OpNop}
-		f.positions[pc] = posOf(noLocation)
+		f.instrs[pc].setNop()
+		f.instrs[pc].loc = posOf(noLocation)
 	}
 }
 
 // makeLoadConst is instr_make_load_const: the instruction at pc loads
 // newconst into its first operand.
 func (f *constFolder) makeLoadConst(pc int, newconst bytecode.Const) {
-	in := &f.instrs[pc]
+	in := &f.instrs[pc].in
 	if v, ok := smallInt(newconst); ok {
 		*in = bytecode.Instr{Op: bytecode.OpLoadInt, A: in.A, B: v}
 		return
@@ -148,7 +146,7 @@ func (f *constFolder) constTuple(instrs []int) bytecode.Const {
 
 // foldTupleOfConstants is fold_tuple_of_constants.
 func (f *constFolder) foldTupleOfConstants(pc int) {
-	in := f.instrs[pc]
+	in := f.instrs[pc].in
 	if in.C > _PY_STACK_USE_GUIDELINE {
 		return
 	}
@@ -166,11 +164,11 @@ func (f *constFolder) foldTupleOfConstants(pc int) {
 // comparisons a SWAP and a COPY stand before C's CONTAINS_OP, and the
 // display stays a list or a set for the next comparison.
 func (f *constFolder) containsOrIter(pc int, reg int32) bool {
-	if pc+1 >= len(f.instrs) || f.leader[pc+1] {
+	if pc+1 >= len(f.instrs) {
 		return false
 	}
-	switch next := &f.instrs[pc+1]; next.Op {
-	case bytecode.OpGetIter:
+	switch next := &f.instrs[pc+1].in; next.Op {
+	case bytecode.OpGetIter, bytecode.OpGetYieldFromIter:
 		return next.B == reg
 	case bytecode.OpIn, bytecode.OpNotIn:
 		return next.C == reg && next.B != reg && next.Flags&operandsReadAgain == 0
@@ -182,7 +180,7 @@ func (f *constFolder) containsOrIter(pc int, reg int32) bool {
 // instruction at pc is INTRINSIC_LIST_TO_TUPLE or the last LIST_APPEND or
 // SET_ADD of a display of more than _PY_STACK_USE_GUIDELINE elements.
 func (f *constFolder) foldConstantSeqIntoLoadConst(pc int) {
-	target := f.instrs[pc]
+	target := f.instrs[pc].in
 	expectedAppend := target.Op == bytecode.OpIntrinsic1
 	appendOp, buildOp := bytecode.OpListAppend, bytecode.OpBuildList
 	if target.Op == bytecode.OpSetAdd {
@@ -197,10 +195,10 @@ func (f *constFolder) foldConstantSeqIntoLoadConst(pc int) {
 	var loads []int
 	expectAppend := expectedAppend
 	valueReg := target.B // of the append whose load comes next
-	for pos := pc; !f.leader[pos]; {
+	for pos := pc; pos > 0; {
 		pos--
-		in := f.instrs[pos]
-		if in.Op == bytecode.OpNop {
+		in := f.instrs[pos].in
+		if isNop(&f.instrs[pos]) {
 			continue
 		}
 		if in.Op == buildOp && in.C == 0 && in.A == seq {
@@ -214,7 +212,7 @@ func (f *constFolder) foldConstantSeqIntoLoadConst(pc int) {
 				newconst = frozensetConst(newconst.Items)
 			}
 			for p := pos; p < pc; p++ {
-				if f.instrs[p].Op != bytecode.OpNop {
+				if !isNop(&f.instrs[p]) {
 					f.nopOut(p)
 				}
 			}
@@ -254,7 +252,7 @@ func frozensetConst(items []bytecode.Const) bytecode.Const {
 
 // optimizeListsAndSets is optimize_lists_and_sets.
 func (f *constFolder) optimizeListsAndSets(pc int) {
-	in := f.instrs[pc]
+	in := f.instrs[pc].in
 	containsOrIter := f.containsOrIter(pc, in.A)
 	seqSize := int(in.C)
 	if seqSize > _PY_STACK_USE_GUIDELINE || seqSize < minConstSequenceSize && !containsOrIter {
@@ -264,7 +262,7 @@ func (f *constFolder) optimizeListsAndSets(pc int) {
 	if instrs == nil { /* not a const sequence */
 		if containsOrIter && in.Op == bytecode.OpBuildList {
 			/* iterate over a tuple instead of list */
-			f.instrs[pc].Op = bytecode.OpBuildTuple
+			f.instrs[pc].in.Op = bytecode.OpBuildTuple
 		}
 		return
 	}
@@ -275,22 +273,22 @@ func (f *constFolder) optimizeListsAndSets(pc int) {
 	index := int32(f.consts.add(constResult))
 	f.nopOut(instrs...)
 	if containsOrIter {
-		f.instrs[pc] = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.A, B: index}
+		f.instrs[pc].in = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.A, B: index}
 		return
 	}
 	extend := bytecode.OpListExtend
 	if in.Op == bytecode.OpBuildSet {
 		extend = bytecode.OpSetUpdate
 	}
-	f.positions[pc-2] = f.positions[pc]
-	f.instrs[pc-2] = bytecode.Instr{Op: in.Op, A: in.A, B: in.A}
-	f.instrs[pc-1] = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.B, B: index}
-	f.instrs[pc] = bytecode.Instr{Op: extend, A: in.A, B: in.B}
+	f.instrs[pc-2].loc = f.instrs[pc].loc
+	f.instrs[pc-2].in = bytecode.Instr{Op: in.Op, A: in.A, B: in.A}
+	f.instrs[pc-1].in = bytecode.Instr{Op: bytecode.OpLoadConst, A: in.B, B: index}
+	f.instrs[pc].in = bytecode.Instr{Op: extend, A: in.A, B: in.B}
 }
 
 // foldConstBinop is fold_const_binop.
 func (f *constFolder) foldConstBinop(pc int) {
-	in := f.instrs[pc]
+	in := f.instrs[pc].in
 	if in.B == in.C || in.Flags&operandsReadAgain != 0 {
 		return
 	}
@@ -310,7 +308,7 @@ func (f *constFolder) foldConstBinop(pc int) {
 
 // foldConstUnaryop is fold_const_unaryop.
 func (f *constFolder) foldConstUnaryop(pc int) {
-	in := f.instrs[pc]
+	in := f.instrs[pc].in
 	operand := f.getConstLoadingInstrs(pc, in.B)
 	if operand == nil {
 		return /* not a const */
@@ -328,26 +326,17 @@ func (f *constFolder) foldConstUnaryop(pc int) {
 	f.loaded[pc] = in.Op == bytecode.OpNot // a bool needs no TO_BOOL
 }
 
-// foldConstants is optimize_basic_block of each block, for the cases that
-// fold constants and the UNARY_NOT of a comparison. The rest of it threads
-// jumps and removes SWAPs. orochi: jumps are not threaded yet, and registers
-// need no SWAP.
-func foldConstants(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, consts *constTable) {
-	f := &constFolder{instrs: instrs, positions: positions, leader: blockLeaders(instrs, handlers), consts: consts,
-		loaded: make([]bool, len(instrs))}
-	// basicblock_optimize_load_const makes the LOAD_SMALL_INTs first, so
-	// that the constants they load are not kept.
-	for pc := range instrs {
-		in := &instrs[pc]
-		f.loaded[pc] = loadsConst(in.Op)
-		if in.Op == bytecode.OpLoadConst && int(in.B) < len(consts.order) {
-			if v, ok := smallInt(consts.order[in.B]); ok {
-				in.Op, in.B = bytecode.OpLoadInt, v
-			}
-		}
+// foldConstants is optimize_basic_block of the block b, for the cases that
+// fold constants and the UNARY_NOT of a comparison. The threading of jumps is
+// in basicblock.optimize, and registers need no SWAP.
+func (f *constFolder) foldConstants(b *basicblock) {
+	f.instrs = b.instr
+	f.loaded = slices.Grow(f.loaded[:0], len(b.instr))[:len(b.instr)]
+	for pc := range b.instr {
+		f.loaded[pc] = loadsConst(b.instr[pc].in.Op)
 	}
-	for pc := range instrs {
-		in := &instrs[pc]
+	for pc := range b.instr {
+		in := &b.instr[pc].in
 		switch in.Op {
 		case bytecode.OpBuildTuple:
 			f.foldTupleOfConstants(pc)
@@ -365,9 +354,11 @@ func foldConstants(instrs []bytecode.Instr, positions []bytecode.Position, handl
 				f.foldConstUnaryop(pc)
 			case INTRINSIC_LIST_TO_TUPLE:
 				f.foldConstantSeqIntoLoadConst(pc)
-				if in.Op == bytecode.OpIntrinsic1 && in.A == in.B && f.containsOrIter(pc, in.A) &&
-					instrs[pc+1].Op == bytecode.OpGetIter {
-					*in = bytecode.Instr{Op: bytecode.OpNop}
+				if in.Op == bytecode.OpIntrinsic1 && in.A == in.B && f.containsOrIter(pc, in.A) {
+					switch b.instr[pc+1].in.Op {
+					case bytecode.OpGetIter, bytecode.OpGetYieldFromIter:
+						b.instr[pc].setNop()
+					}
 				}
 			}
 		case bytecode.OpListAppend, bytecode.OpSetAdd:
@@ -391,12 +382,12 @@ func foldConstants(instrs []bytecode.Instr, positions []bytecode.Position, handl
 // where the TO_BOOL was. An error of the comparison then has the location
 // of the "not".
 func (f *constFolder) comparisonNot(pc int) {
-	in := f.instrs[pc]
-	if pc+1 >= len(f.instrs) || f.leader[pc+1] {
+	in := f.instrs[pc].in
+	if pc+1 >= len(f.instrs) {
 		return
 	}
 	next := &f.instrs[pc+1]
-	if next.Op != bytecode.OpNot || next.B != in.A || in.A < tempRegBase || in.A >= cellRegBase {
+	if next.in.Op != bytecode.OpNot || next.in.B != in.A || in.A < tempRegBase || in.A >= cellRegBase {
 		return
 	}
 	switch in.Op {
@@ -409,12 +400,12 @@ func (f *constFolder) comparisonNot(pc int) {
 	case bytecode.OpIsNot:
 		in.Op = bytecode.OpIs
 	default:
-		f.positions[pc] = f.positions[pc+1]
+		f.instrs[pc].loc = next.loc
 		return
 	}
-	in.A = next.A
-	*next = in
-	f.instrs[pc] = bytecode.Instr{Op: bytecode.OpNop}
+	in.A = next.in.A
+	next.in = in
+	f.instrs[pc].setNop()
 }
 
 /* The evaluation of constant operations */

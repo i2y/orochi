@@ -459,7 +459,16 @@ func (a *analysis) checkOpOnly(pc int) *rejection {
 		}
 		return a.reject(pc, r.reason, "%s (%s)", r.what, ins.Op)
 	}
-	if ins.Flags != 0 {
+	flags := ins.Flags
+	switch ins.Op {
+	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+		// These are for monitoring only.
+		flags &^= bytecode.InstrFlagJumpAfterTaken | bytecode.InstrFlagJumpAfterNotTaken
+	case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
+		bytecode.OpIs, bytecode.OpIsNot:
+		flags &^= bytecode.InstrFlagJumpAfter
+	}
+	if flags != 0 {
 		return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
 	}
 	if ins.Op == bytecode.OpIntrinsic1 && ins.C != intrinsicUnaryPositive {

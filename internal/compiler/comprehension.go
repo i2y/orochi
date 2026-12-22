@@ -219,14 +219,15 @@ func (c *compiler) codegenPopInlinedComprehensionLocals(loc location, state *inl
 		return nil
 	}
 	c.u.seq.useLabel(state.bodyEnd)
+	c.emitNop(noLocation) // POP_BLOCK
 	c.popFBlock(fblockInlinedComprehension, state.cleanup)
 	end := c.u.seq.newLabel()
 	c.u.seq.emitJumpNoInterrupt(noLocation, end)
 
+	// cleanup from an exception inside the comprehension
 	c.u.seq.useLabel(state.cleanup)
-	// The incomplete comprehension result need not be discarded explicitly:
-	// unlike a value stack, a register frame does not have values beneath the
-	// exception that must be popped before control can continue.
+	// discard incomplete comprehension result (beneath exc on stack)
+	c.stackOps(noLocation, 2) // SWAP 2; POP_TOP
 	if ex := c.restoreInlinedComprehensionLocals(loc, state); ex != nil {
 		return ex
 	}
@@ -310,6 +311,7 @@ func (c *compiler) codegenComprehensionOutput(kind int, elt, val ast.ExprTy, con
 				c.u.seq.emit(eltLoc, bytecode.OpIntrinsic1, 0, v, v, INTRINSIC_ASYNC_GEN_WRAP)
 			}
 			c.u.seq.emit(eltLoc, bytecode.OpYield, 0, v, v, -1)
+			c.stackOps(eltLoc, 1) // POP_TOP
 		}
 		if isStarred {
 			c.u.seq.emit(eltLoc, bytecode.OpGetIter, 0, e, e, 0)
@@ -320,6 +322,7 @@ func (c *compiler) codegenComprehensionOutput(kind int, elt, val ast.ExprTy, con
 			yield(item)
 			c.u.seq.emitJump(noLocation, bytecode.OpJump, start, 0, 0)
 			c.u.seq.useLabel(end)
+			c.stackOps(noLocation, 2) // END_FOR, POP_ITER
 		} else {
 			yield(e)
 		}
@@ -426,8 +429,7 @@ func (c *compiler) codegenSyncComprehensionGenerator(loc location, gens []ast.Co
 		eltLoc := LOC(elt)
 		c.u.seq.emitJump(eltLoc, bytecode.OpJump, start, 0, 0)
 		c.u.seq.useLabel(anchor)
-		// END_FOR and POP_ITER only balance CPython's value stack; abandoning
-		// the iterator register has the same effect here.
+		c.stackOps(noLocation, 2) // END_FOR, POP_ITER
 	}
 	return nil
 }
@@ -606,10 +608,10 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 		exc := c.u.regs.allocRun(2)
 		c.u.seq.labels[start.id] = int32(c.u.seq.firstTraceable())
 		c.u.seq.protect(start, end, handler, exc, true)
-		c.u.seq.useLabel(end)
 		ret := c.u.regs.alloc()
 		c.emitLoadNone(noLocation, ret)
 		c.u.seq.emit(noLocation, bytecode.OpReturn, 0, ret, 0, 0)
+		c.u.seq.useLabel(end)
 		c.u.seq.useLabel(handler)
 		out := c.u.regs.alloc()
 		c.u.seq.emit(noLocation, bytecode.OpIntrinsic1, 0, out, exc, INTRINSIC_STOPITERATION_ERROR)

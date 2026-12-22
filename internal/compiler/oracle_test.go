@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -40,6 +42,8 @@ type oracleCode struct {
 	Docstring       any           `json:"docstring"`
 	Lines           []int         `json:"lines"`
 	HandlerShape    []int         `json:"handlershape"`
+	LineSteps       [][2]int      `json:"linesteps"`
+	Branches        [][3]int      `json:"branches"`
 	Nested          []*oracleCode `json:"nested"`
 }
 
@@ -163,7 +167,80 @@ func orochiOracleCode(co *bytecode.Code) *oracleCode {
 		ArgCount: co.ArgCount, PosOnlyArgCount: co.PosOnlyArgCount, KwOnlyArgCount: co.KwOnlyArgCount,
 		Flags: co.Flags, Varnames: varnames, Cellvars: cellvars, Freevars: freevars,
 		LocalsPlusNames: append([]string(nil), co.LocalsPlusNames...), LocalsPlusKinds: kinds,
-		Names: append([]string(nil), co.Names...), Docstring: doc, Lines: lines, HandlerShape: shape, Nested: nested}
+		Names: append([]string(nil), co.Names...), Docstring: doc, Lines: lines, HandlerShape: shape,
+		LineSteps: orochiLineSteps(co), Branches: orochiBranchLines(co), Nested: nested}
+}
+
+// orochiLineSteps is line_steps of oracle.py.
+func orochiLineSteps(co *bytecode.Code) [][2]int {
+	steps := make(map[[2]int]bool)
+	step := func(from, to int) {
+		if a, b := int(co.Positions[from].Line), int(co.Positions[to].Line); a != b {
+			steps[[2]int{a, b}] = true
+		}
+	}
+	for pc := range co.Instrs {
+		in := &co.Instrs[pc]
+		switch {
+		case isUnconditionalJump(in.Op):
+			step(pc, int(in.A))
+		case isConditionalJump(in.Op):
+			step(pc, int(in.B))
+		case in.Op == bytecode.OpForIter || in.Op == bytecode.OpSend:
+			step(pc, int(in.C))
+		}
+		if !isUnconditionalJump(in.Op) && !isScopeExit(in.Op) {
+			step(pc, pc+1)
+		}
+	}
+	for _, h := range co.Handlers {
+		for _, in := range co.Instrs[h.Start:h.End] {
+			if in.Op != bytecode.OpNop && in.Op != bytecode.OpPushExcInfo {
+				steps[[2]int{-2, int(co.Positions[h.Target].Line)}] = true
+			}
+		}
+	}
+	out := slices.Collect(maps.Keys(steps))
+	slices.SortFunc(out, func(a, b [2]int) int { return slices.Compare(a[:], b[:]) })
+	return out
+}
+
+// orochiBranchLines is branch_lines of oracle.py.
+func orochiBranchLines(co *bytecode.Code) [][3]int {
+	var out [][3]int
+	line := func(pc int32) int { return int(co.Positions[pc].Line) }
+	landing := func(pc int32, from int) int {
+		for line(pc) == from {
+			// A NOP can stand for operations on the stack, as do moves from
+			// one temporary to another before a jump (the names of a pattern).
+			next := pc
+			for temp := int32(len(co.LocalsPlusNames)); co.Instrs[next].Op == bytecode.OpMove && co.Instrs[next].A >= temp && co.Instrs[next].B >= temp; {
+				next++
+			}
+			if co.Instrs[next].Op == bytecode.OpJump {
+				pc = next
+			}
+			if co.Instrs[pc].Op == bytecode.OpNop {
+				pc++
+			} else if co.Instrs[pc].Op == bytecode.OpJump {
+				pc = co.Instrs[pc].A
+			} else {
+				break
+			}
+		}
+		return line(pc)
+	}
+	for pc := range co.Instrs {
+		in, pc := &co.Instrs[pc], int32(pc)
+		switch in.Op {
+		case bytecode.OpForIter:
+			out = append(out, [3]int{line(pc), line(pc + 1), -1})
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			out = append(out, [3]int{line(pc), landing(pc+1, line(pc)), landing(in.B, line(pc))})
+		}
+	}
+	slices.SortFunc(out, func(a, b [3]int) int { return slices.Compare(a[:], b[:]) })
+	return out
 }
 
 func eqAny(a, b any) bool {
@@ -199,6 +276,8 @@ func diffOracle(prefix string, want, got *oracleCode) []string {
 	cmp("names", want.Names, got.Names)
 	cmp("docstring", want.Docstring, got.Docstring)
 	cmp("lines", want.Lines, got.Lines)
+	cmp("linesteps", want.LineSteps, got.LineSteps)
+	cmp("branches", want.Branches, got.Branches)
 	if len(want.Nested) != len(got.Nested) {
 		diffs = append(diffs, fmt.Sprintf("%s.nested count %d != %d", prefix, len(want.Nested), len(got.Nested)))
 	} else {

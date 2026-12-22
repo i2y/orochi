@@ -839,7 +839,7 @@ func TestRejected(t *testing.T) {
 		{"mixed-param", "def f(n: int) -> int:\n    n = n / 2\n    return 1\n", "f", ReasonMixedLocal, 2},
 		{"and-two-types", "def f(a: int, b: float) -> float:\n    return a and b\n", "f", ReasonMixedType, 2},
 		{"or-two-types", "def f(a: int, b: bool) -> int:\n    return a or b\n", "f", ReasonMixedType, 2},
-		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return a if c else x\n", "f", ReasonMixedType, 2},
+		{"ifexp-two-types", "def f(c: bool, a: int, x: float) -> float:\n    return (a if c else x) * 2 * 2 * 2\n", "f", ReasonMixedType, 2},
 		{"mixed-return", "def f(n: int):\n    if n:\n        return 1\n    return 1.5\n", "f", ReasonMixedReturn, 4},
 		// The implicit return None is on the line of the if whose false
 		// branch reaches it.
@@ -971,7 +971,7 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpNe:                 "def f(a: int, b: int):\n    return a != b\n",
 	bytecode.OpIs:                 "def f(a: int):\n    return a is None\n",
 	bytecode.OpIsNot:              "def f(a: int):\n    return a is not None\n",
-	bytecode.OpJump:               "def f(a: int, b: int, c: bool):\n    return a if c else b\n",
+	bytecode.OpJump:               "def f(a: int, b: int, c: bool):\n    return (a if c else b) * a * a * a\n",
 	bytecode.OpJumpBackward:       "def f(a: int):\n    while a > 0:\n        a -= 1\n    return a\n",
 	bytecode.OpJumpIfTrue:         "def f(a: int, b: int):\n    return a or b\n",
 	bytecode.OpJumpIfFalse:        "def f(a: int, b: int):\n    return a and b\n",

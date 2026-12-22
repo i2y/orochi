@@ -21,6 +21,7 @@ import (
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/symtable"
 )
 
 // patternContext is codegen.c's pattern_context.
@@ -81,7 +82,7 @@ func (c *compiler) emitLoadSsize(loc location, dst int32, n int) {
 // emitStackOp stands for C's COPY, SWAP and POP_TOP in pattern code: a NOP
 // at loc (see the comment at the top of the file).
 func (c *compiler) emitStackOp(loc location) {
-	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+	c.stackOps(loc, 1)
 }
 
 // reprName is %R of an identifier: its repr.
@@ -775,9 +776,10 @@ func (c *compiler) codegenMatchInner(s *ast.Match, pc *patternContext) *pyerr.Ex
 			}
 		}
 		// Success! Pop the subject off, we're done with it:
-		// orochi: C's POP_TOP here has NEXT_LOCATION, the location of the
-		// instruction after it, so it leaves no line of its own; nothing
-		// stands for it.
+		if i != cases-hasDefault-1 {
+			/* Use the next location to give better locations for branch events */
+			c.emitStackOp(symtable.NEXT_LOCATION)
+		}
 		if ex := c.codegenStmtSeq(m.Body); ex != nil {
 			return ex
 		}

@@ -157,9 +157,9 @@ func TestLibCorpusOracle(t *testing.T) {
 	waitOracle()
 	t.Logf("Lib corpus: %d files; %d exact, %d different, %d compile errors, %d rejected by CPython", len(files), exact, different, compileErrors, rejected)
 	for _, x := range compileExamples {
-		t.Log(x)
+		t.Error(x)
 	}
 	for _, x := range examples {
-		t.Log(x)
+		t.Error(x)
 	}
 }

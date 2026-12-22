@@ -1877,6 +1877,15 @@ func (v *marshalVerifier) precheck() error {
 			if pc == bytecode.FirstTraceable(v.instrs, true)-1 {
 				maxFlags, ok = bytecode.InstrFlagReturnGenerator, in.Flags == bytecode.InstrFlagReturnGenerator
 			}
+		case bytecode.OpEndAsyncFor:
+			maxFlags = bytecode.InstrFlagNotTaken
+		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			maxFlags = bytecode.InstrFlagJumpAfterTaken | bytecode.InstrFlagJumpAfterNotTaken
+			ok = in.Flags&1 == 0
+		case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
+			bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn:
+			maxFlags = bytecode.InstrFlagJumpAfter
+			ok = in.Flags&^bytecode.InstrFlagJumpAfter == 0
 		case bytecode.OpLoadCommonConstant:
 			ok = b >= 0 && b < int64(v.ncommon)
 		case bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpDeleteDeref:

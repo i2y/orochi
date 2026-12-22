@@ -1,8 +1,8 @@
 // Translated from CPython 3.15.3 Python/codegen.c: frame blocks and their
 // unwinding (codegen_unwind_fblock and codegen_unwind_fblock_stack).
 //
-// orochi: the value stack preservation done there with SWAP/POP_TOP is not
-// needed here. A value being returned already owns a temporary register, and
+// orochi: the value stack preservation done there with SWAP/POP_TOP has no
+// effect here (stackOps), and is not in the finished code. A value being returned already owns a temporary register, and
 // temporaries allocated while the inlined finally/with cleanup is compiled are
 // distinct registers. POP_BLOCK likewise has no runtime form because orochi's
 // handler table, rather than a runtime block stack, selects handlers: an
@@ -70,8 +70,22 @@ func (c *compiler) emitExitWithNones(loc location, exitbase int32, async bool, d
 	return nil
 }
 
-// codegenUnwindFblock is codegen_unwind_fblock. preserve_tos is implicit in
-// the register discipline, as described at the top of this file. end labels
+// emitNop emits a NOP at loc. It stands for a POP_BLOCK too, which
+// label_exception_targets makes a NOP.
+func (c *compiler) emitNop(loc location) {
+	c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+}
+
+// stackOps stands for n operations of C that only move or drop stack entries
+// (POP_TOP, SWAP, END_FOR, POP_ITER).
+func (c *compiler) stackOps(loc location, n int) {
+	for range n {
+		c.u.seq.emit(loc, bytecode.OpNop, nopStackOp, 0, 0, 0)
+	}
+}
+
+// codegenUnwindFblock is codegen_unwind_fblock. The SWAPs of preserve_tos
+// (preserve) move nothing, as described at the top of this file. end labels
 // the end of the unwinding statement, after its return or jump: the block's
 // POP_BLOCK takes the instructions up to there out of its ranges.
 func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bool, end label) *pyerr.Exception {
@@ -82,12 +96,27 @@ func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bo
 			c.u.seq.popBlock(r, at, end) // POP_BLOCK
 		}
 	}
+	swap := boolInt(preserve) // SWAP
 	switch fb.typ {
 	case fblockWhileLoop, fblockExceptionHandler, fblockExceptionGroupHandler,
-		fblockAsyncComprehensionGenerator, fblockInlinedComprehension, fblockStopIteration, fblockForLoop,
-		fblockTryExcept, fblockPopValue:
+		fblockAsyncComprehensionGenerator, fblockInlinedComprehension, fblockStopIteration:
+		return nil
+	case fblockForLoop:
+		/* Pop the iterator */
+		c.stackOps(*loc, swap+1)
+		if fb.iterReg != 0 {
+			c.stackOps(*loc, 1) // the index or NULL of COMPILE_FBLOCK_FOR_LOOP
+		}
+		return nil
+	case fblockTryExcept:
+		c.emitNop(*loc) // POP_BLOCK
+		return nil
+	case fblockPopValue:
+		c.stackOps(*loc, swap+1)
 		return nil
 	case fblockFinallyTry:
+		/* This POP_BLOCK gets the line number of the unwinding statement */
+		c.emitNop(*loc)
 		body, _ := fb.datum.([]ast.StmtTy)
 		if ex := c.codegenStmtSeq(body); ex != nil {
 			return ex
@@ -98,26 +127,37 @@ func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bo
 		*loc = noLocation
 		return nil
 	case fblockFinallyEnd:
+		c.stackOps(*loc, swap+1+swap) // POP_TOP: exc_value
+		c.emitNop(*loc)               // POP_BLOCK
 		if fb.saveReg >= 0 {
 			c.u.seq.emit(*loc, bytecode.OpPopExcept, 0, fb.saveReg, 0, 0)
 		}
 		return nil
 	case fblockWith, fblockAsyncWith:
 		*loc = fb.loc
+		c.emitNop(*loc) // POP_BLOCK
+		c.stackOps(*loc, 2*swap)
 		dst := c.u.regs.alloc()
 		if ex := c.emitExitWithNones(*loc, fb.exitReg, fb.typ == fblockAsyncWith, dst); ex != nil {
 			return ex
 		}
+		c.stackOps(*loc, 1) // POP_TOP
 		// The exit block should appear to execute after the statement
 		// causing the unwinding, so make the unwinding instruction
 		// artificial.
 		*loc = noLocation
 		return nil
 	case fblockHandlerCleanup:
+		name, ok := fb.datum.(string)
+		if ok && name != "" {
+			c.emitNop(*loc) // POP_BLOCK
+		}
+		c.stackOps(*loc, swap)
+		c.emitNop(*loc) // POP_BLOCK
 		if fb.saveReg >= 0 {
 			c.u.seq.emit(*loc, bytecode.OpPopExcept, 0, fb.saveReg, 0, 0)
 		}
-		if name, ok := fb.datum.(string); ok && name != "" {
+		if ok && name != "" {
 			r := c.u.regs.alloc()
 			c.emitLoadNone(*loc, r)
 			c.storeName(*loc, name, r)

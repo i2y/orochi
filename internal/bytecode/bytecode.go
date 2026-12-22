@@ -34,6 +34,18 @@ const (
 	InstrFlagFusedBranch = 0x02 // the conditional branch after a comparison has its fusible shape
 	InstrFlagMoveChain   = 0x02 // on Move, the next instruction is another non-entry Move
 	InstrFlagFusedCall   = 0x04 // on LoadMethod, the next instruction is its non-entry positional Call
+	// On a conditional jump, CPython has a JUMP after it, on the path of the
+	// jump or on the one of the next instruction, over or after the POP_TOP that
+	// ends a chain of comparisons. orochi goes to its target directly, and
+	// monitoring fires the JUMP event.
+	InstrFlagJumpAfterTaken    = 0x02
+	InstrFlagJumpAfterNotTaken = 0x04
+	// On a comparison, the last one of a chain whose value is used: the same
+	// JUMP comes after it.
+	InstrFlagJumpAfter = 0x08
+	// On EndAsyncFor, the loop is a statement: CPython has a NOT_TAKEN after
+	// its SEND, and monitoring fires the BRANCH_LEFT event of it.
+	InstrFlagNotTaken = 0x01
 	// On ForIter, the next instruction is a non-entry UnpackSequence of the
 	// iterated value into registers that include the value's own.
 	InstrFlagForIterUnpack = 0x01

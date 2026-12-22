@@ -64,8 +64,7 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 		return c.codegenCallEx(x, dst)
 	}
 	nargs, nkw := len(x.Args), len(x.Keywords)
-	total := nargs + nkw
-	runLen := total + 2
+	runLen := nargs + nkw + 2
 	end := c.u.seq.newLabel()
 	optimized := false
 	if nkw != 0 {
@@ -73,27 +72,29 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 	}
 	base := c.u.regs.allocRun(runLen)
 	loc := LOC(x)
-	// A method call whose attribute is on another line than the call starts
-	// at the attribute name (update_start_location_to_match_attr).
-	methLoc := loc
+	kwLoc := loc
 	if at, ok := x.Func.(*ast.Attribute); ok {
-		loc = updateStartLocationToMatchAttr(loc, at)
-		methLoc = updateStartLocationToMatchAttr(LOC(at), at)
-	}
-	if at, ok := x.Func.(*ast.Attribute); ok {
-		usedSuper := false
-		if ok, ex := c.emitSuperAttr(at, base, true); ex != nil {
+		ok, ex := c.emitSuperAttr(at, base, true)
+		if ex != nil {
 			return ex
-		} else if ok {
-			usedSuper = true
 		}
-		if !usedSuper {
+		if !ok {
 			obj := c.u.regs.alloc()
 			if ex := c.visitExpr(at.Value, obj); ex != nil {
 				return ex
 			}
-			ni := c.addopName(string(at.Attr))
-			c.u.seq.emit(methLoc, bytecode.OpLoadMethod, 0, base, obj, ni)
+			c.u.seq.emit(updateStartLocationToMatchAttr(LOC(at), at), bytecode.OpLoadMethod, 0, base, obj, c.addopName(string(at.Attr)))
+		}
+		if c.maybeOptimizeMethodCall(x, at) {
+			// A method call whose attribute is on another line than the call
+			// starts at the attribute name.
+			loc = updateStartLocationToMatchAttr(loc, at)
+			kwLoc = updateStartLocationToMatchAttr(LOC(at), at)
+		} else {
+			// orochi: the attribute is loaded as a method here, too, and
+			// where C has LOAD_ATTR and PUSH_NULL only the locations are
+			// those of codegen_call.
+			c.stackOps(LOC(at), 1) // PUSH_NULL
 		}
 	} else {
 		if ex := c.visitExpr(x.Func, base); ex != nil {
@@ -105,29 +106,75 @@ func (c *compiler) codegenCall(x *ast.Call, dst int32) *pyerr.Exception {
 		}
 		c.u.seq.emit(LOC(x.Func), bytecode.OpLoadNull, 0, base+1, 0, 0)
 	}
-	for i, a := range x.Args {
-		if ex := c.visitExpr(a, base+2+int32(i)); ex != nil {
-			return ex
-		}
-	}
-	kwnames := make([]string, nkw)
-	for i, kw := range x.Keywords {
-		if ex := c.visitExpr(kw.Value, base+2+int32(nargs+i)); ex != nil {
-			return ex
-		}
-		kwnames[i] = string(kw.Arg)
-	}
-	if nkw == 0 {
-		c.u.seq.emit(loc, bytecode.OpCall, 0, dst, base, int32(total))
-	} else {
-		// The tuple of keyword names is the extra register after the argument run.
-		idx := c.addConst(tupleConstStrings(kwnames))
-		c.u.seq.emit(methLoc, bytecode.OpLoadConst, 0, base+2+int32(total), int32(idx), 0)
-		c.u.seq.emit(loc, bytecode.OpCallKw, 0, dst, base, int32(total))
+	if ex := c.callHelper(loc, kwLoc, dst, base, base+2, x.Args, "", x.Keywords); ex != nil {
+		return ex
 	}
 	if optimized {
 		c.u.seq.useLabel(end)
 	}
+	return nil
+}
+
+// maybeOptimizeMethodCall is the test of maybe_optimize_method_call: whether C
+// makes LOAD_METHOD and CALL of the call e of the attribute meth. The caller
+// has looked for * and ** arguments.
+func (c *compiler) maybeOptimizeMethodCall(e *ast.Call, meth *ast.Attribute) bool {
+	/* Check that the base object is not something that is imported */
+	if c.isImportOriginated(meth.Value) {
+		return false
+	}
+	/* Check that there aren't too many arguments */
+	argsl, kwdsl := len(e.Args), len(e.Keywords)
+	return argsl+kwdsl+boolInt(kwdsl != 0) < _PY_STACK_USE_GUIDELINE
+}
+
+// isImportOriginated is is_import_originated.
+func (c *compiler) isImportOriginated(e ast.ExprTy) bool {
+	/* Check whether the global scope has an import named
+	e, if it is a Name object. For not traversing all the
+	scope stack every time this function is called, it will
+	only check the global scope to determine whether something
+	is imported or not. */
+	name, ok := e.(*ast.Name)
+	if !ok {
+		return false
+	}
+	flags, _ := c.st.StTop.SteSymbols.Get(string(name.Id))
+	return flags&symtable.DEF_IMPORT != 0
+}
+
+// callHelper is the faster calling sequence of codegen_call_helper_impl, for
+// calls with no * or ** args. orochi: the callable is in the register base, its
+// self or NULL and the arguments that are there already in those up to next,
+// and the other arguments go to those from next on. kwLoc is the location of
+// the names of the keywords.
+func (c *compiler) callHelper(loc, kwLoc location, dst, base, next int32, args []ast.ExprTy, injectedArg string, keywords []ast.KeywordTy) *pyerr.Exception {
+	for _, a := range args {
+		if ex := c.visitExpr(a, next); ex != nil {
+			return ex
+		}
+		next++
+	}
+	if injectedArg != "" {
+		c.loadName(loc, injectedArg, next)
+		next++
+	}
+	if len(keywords) == 0 {
+		c.u.seq.emit(loc, bytecode.OpCall, 0, dst, base, next-base-2)
+		return nil
+	}
+	kwnames := make([]string, len(keywords))
+	for i, kw := range keywords {
+		if ex := c.visitExpr(kw.Value, next); ex != nil {
+			return ex
+		}
+		kwnames[i] = string(kw.Arg)
+		next++
+	}
+	// The tuple of keyword names is the extra register after the argument run.
+	idx := c.addConst(tupleConstStrings(kwnames))
+	c.u.seq.emit(kwLoc, bytecode.OpLoadConst, 0, next, int32(idx), 0)
+	c.u.seq.emit(loc, bytecode.OpCallKw, 0, dst, base, next-base-2)
 	return nil
 }
 
@@ -241,28 +288,35 @@ func (c *compiler) codegenCallEx(x *ast.Call, dst int32) *pyerr.Exception {
 		return ex
 	}
 	c.u.seq.emit(LOC(x.Func), bytecode.OpLoadNull, 0, base+1, 0, 0)
-	// Positional arguments are a tuple when possible, otherwise a list extended
-	// by starred iterables and finally converted to a tuple.
-	if len(x.Args) == 0 {
-		c.u.seq.emit(LOC(x), bytecode.OpBuildTuple, 0, base+2, base+2, 0)
-	} else if star, ok := x.Args[0].(*ast.Starred); ok && len(x.Args) == 1 {
-		// codegen_call_helper_impl: a lone *args is passed as it is, and
-		// CALL_FUNCTION_EX turns anything but an exact tuple into one (and
-		// names the function when the object is not iterable).
-		if ex := c.visitExpr(star.Value, base+2); ex != nil {
+	return c.callHelperEx(LOC(x), dst, base, nil, x.Args, "", x.Keywords)
+}
+
+// callHelperEx is the ex_call part of codegen_call_helper_impl. orochi: the
+// callable and NULL are in the registers base and base+1, and pushed are the
+// registers of the arguments that C has on the stack already.
+func (c *compiler) callHelperEx(loc location, dst, base int32, pushed []int32, args []ast.ExprTy, injectedArg string, keywords []ast.KeywordTy) *pyerr.Exception {
+	/* Do positional arguments. */
+	if len(pushed)+len(args) == 0 && injectedArg == "" {
+		c.u.seq.emit(loc, bytecode.OpBuildTuple, 0, base+2, base+2, 0)
+	} else if len(pushed) == 0 && len(args) == 1 && hasStarred(args) {
+		// A lone *args is passed as it is, and CALL_FUNCTION_EX turns
+		// anything but an exact tuple into one (and names the function when
+		// the object is not iterable).
+		if ex := c.visitExpr(args[0].(*ast.Starred).Value, base+2); ex != nil {
 			return ex
 		}
-	} else if ex := c.codegenSeqLoc(x.Args, base+2, bytecode.OpBuildTuple, LOC(x)); ex != nil {
+	} else if ex := c.starunpackHelperImpl(args, base+2, bytecode.OpBuildTuple, loc, pushed, injectedArg); ex != nil {
 		return ex
 	}
-	if len(x.Keywords) != 0 {
-		if ex := c.codegenCallExKeywords(LOC(x), x.Keywords, base+3, base); ex != nil {
+	/* Then keyword arguments */
+	if len(keywords) != 0 {
+		if ex := c.codegenCallExKeywords(loc, keywords, base+3, base); ex != nil {
 			return ex
 		}
 	} else {
-		c.u.seq.emit(LOC(x), bytecode.OpLoadNull, 0, base+3, 0, 0)
+		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, base+3, 0, 0)
 	}
-	c.u.seq.emit(LOC(x), bytecode.OpCallEx, 0, dst, base, 0)
+	c.u.seq.emit(loc, bytecode.OpCallEx, 0, dst, base, 0)
 	return nil
 }
 
@@ -573,13 +627,13 @@ func (c *compiler) emitYieldFromReady(loc location, iter, dst int32, await bool)
 	c.u.seq.useLabel(ystart)
 	c.u.seq.emit(loc, bytecode.OpYield, 1, send, send, iter)
 	c.u.seq.useLabel(yend)
-	c.u.seq.emitJumpNoInterrupt(noLocation, loop)
+	c.u.seq.emitJumpNoInterrupt(loc, loop)
 	c.u.seq.protect(ystart, yend, cleanup, exc, false)
 	c.u.seq.useLabel(cleanup)
-	c.u.seq.emit(noLocation, bytecode.OpCleanupThrow, 0, send, exc, 0)
+	c.u.seq.emit(loc, bytecode.OpCleanupThrow, 0, send, exc, 0)
 	c.u.seq.useLabel(exit)
 	if dst != send {
-		c.u.seq.emit(noLocation, bytecode.OpMove, 0, dst, send, 0)
+		c.u.seq.emit(loc, bytecode.OpMove, 0, dst, send, 0) // END_SEND
 	}
 	return nil
 }

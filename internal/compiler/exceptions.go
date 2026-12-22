@@ -6,8 +6,8 @@
 // by the Handler interval that the vm searches when an instruction raises.
 // Runtime block-stack operations are therefore absent, but PUSH_EXC_INFO,
 // POP_EXCEPT, RERAISE and the lasti register have the same meanings as in
-// CPython. Explicit registers also remove the COPY/SWAP/POP_TOP stack repair
-// in the C shapes.
+// CPython. With explicit registers the COPY/SWAP/POP_TOP stack repair in the C
+// shapes does nothing (stackOps).
 
 package compiler
 
@@ -46,8 +46,9 @@ func (c *compiler) codegenTryFinally(x *ast.Try) *pyerr.Exception {
 			return ex
 		}
 	}
-	c.popFBlock(fblockFinallyTry, bodyStart)
 	c.u.seq.useLabel(bodyEnd)
+	c.emitNop(noLocation) // POP_BLOCK
+	c.popFBlock(fblockFinallyTry, bodyStart)
 	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
 	}
@@ -106,6 +107,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 	}
 	c.popFBlock(fblockTryExcept, bodyStart)
 	c.u.seq.useLabel(bodyEnd)
+	c.emitNop(noLocation) // POP_BLOCK
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
@@ -125,7 +127,6 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 		if h.Type == nil && i != len(x.Handlers)-1 {
 			return c.error(LOC(h), "default 'except:' must be last")
 		}
-		c.u.seq.emit(LOC(h), bytecode.OpNop, 0, 0, 0, 0)
 		next := c.u.seq.newLabel()
 		if h.Type != nil {
 			t := c.u.regs.alloc()
@@ -139,6 +140,11 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 		name := string(h.Name)
 		if name != "" {
 			c.storeName(LOC(h), name, exc)
+		} else if h.Type == nil {
+			c.emitNop(LOC(h)) // POP_TOP: exc_value
+		} else {
+			// The jump before it has the line, too.
+			c.stackOps(LOC(h), 1) // POP_TOP: exc_value
 		}
 
 		var innerStart, innerEnd, innerCleanup label
@@ -159,7 +165,8 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 		}
 		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 		if name != "" {
-			c.u.seq.useLabel(innerEnd) // POP_BLOCK
+			c.u.seq.useLabel(innerEnd)
+			c.emitNop(noLocation) // POP_BLOCK
 		}
 		// Normal completion of the handler leaves the cleanup range (POP_BLOCK),
 		// restores the previously handled exception and clears the `as`
@@ -167,6 +174,7 @@ func (c *compiler) codegenTry(x *ast.Try) *pyerr.Exception {
 		popped, done := c.u.seq.newLabel(), c.u.seq.newLabel()
 		c.u.seq.useLabel(popped)
 		c.u.seq.popBlock(outerRange, popped, done)
+		c.emitNop(noLocation) // POP_BLOCK
 		c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
 		if name != "" {
 			r := c.u.regs.alloc()
@@ -238,7 +246,8 @@ func (c *compiler) codegenTryStarFinally(x *ast.TryStar) *pyerr.Exception {
 			return ex
 		}
 	}
-	c.u.seq.useLabel(bodyEnd) // POP_BLOCK
+	c.u.seq.useLabel(bodyEnd)
+	c.emitNop(noLocation) // POP_BLOCK
 	c.popFBlock(fblockFinallyTry, body)
 	if ex := c.codegenStmtSeq(x.Finalbody); ex != nil {
 		return ex
@@ -301,7 +310,8 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		return ex
 	}
 	c.popFBlock(fblockTryExcept, body)
-	c.u.seq.useLabel(bodyEnd) // POP_BLOCK
+	c.u.seq.useLabel(bodyEnd)
+	c.emitNop(noLocation) // POP_BLOCK
 	c.u.seq.emitJumpNoInterrupt(noLocation, orelse)
 	n := len(x.Handlers)
 
@@ -363,8 +373,9 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		name := string(handler.Name)
 		if name != "" {
 			c.storeName(loc, name, match)
+		} else {
+			c.stackOps(loc, 1) // POP_TOP: match
 		}
-		// else: POP_TOP the match
 
 		/*
 		  try:
@@ -398,7 +409,8 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		}
 		c.popFBlock(fblockHandlerCleanup, cleanup_body)
 		/* name = None; del name; # artificial */
-		c.u.seq.useLabel(cleanup_bodyEnd) // POP_BLOCK
+		c.u.seq.useLabel(cleanup_bodyEnd)
+		c.emitNop(noLocation) // POP_BLOCK
 		if name != "" {
 			r := c.u.regs.alloc()
 			c.emitLoadNone(noLocation, r)
@@ -420,7 +432,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 
 		/* add exception raised to the res list */
 		c.u.seq.emit(noLocation, bytecode.OpListAppend, 0, res, innerExc, 0) // LIST_APPEND 3: exc
-		// POP_TOP: lasti
+		c.stackOps(noLocation, 1)                                            // POP_TOP: lasti
 		c.u.seq.emitJumpNoInterrupt(noLocation, except_with_error)
 
 		c.u.seq.useLabel(except)
@@ -428,7 +440,7 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 		c.u.seq.emitJumpNoInterrupt(noLocation, except_with_error)
 
 		c.u.seq.useLabel(no_match)
-		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0) // POP_TOP: match (None)
+		c.stackOps(loc, 1) // POP_TOP: match (None)
 
 		c.u.seq.useLabel(except_with_error)
 
@@ -453,12 +465,14 @@ func (c *compiler) codegenTryStarExcept(x *ast.TryStar) *pyerr.Exception {
 	c.u.seq.useLabel(cleanupEnd)
 
 	/* Nothing to reraise */
-	// POP_TOP; POP_BLOCK
+	c.stackOps(noLocation, 1) // POP_TOP
+	c.emitNop(noLocation)     // POP_BLOCK
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
 	c.u.seq.emitJumpNoInterrupt(noLocation, end)
 
 	c.u.seq.useLabel(reraise)
-	// POP_BLOCK; SWAP 2
+	c.emitNop(noLocation)     // POP_BLOCK
+	c.stackOps(noLocation, 1) // SWAP 2
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, -1, 0) // RERAISE 0
 
@@ -524,17 +538,26 @@ func (c *compiler) codegenWithItems(items []ast.WithitemTy, body []ast.StmtTy, a
 		if ex := c.codegenStoreTarget(item.OptionalVars, entered); ex != nil {
 			return ex
 		}
+	} else {
+		/* Discard result from context.__enter__() */
+		c.stackOps(loc, 1) // POP_TOP
 	}
 	if ex := c.codegenWithItems(items[1:], body, async); ex != nil {
 		return ex
 	}
-	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	c.u.seq.useLabel(endp)
+	if async {
+		c.emitNop(loc) // POP_BLOCK
+	} else {
+		c.emitNop(noLocation) // POP_BLOCK
+	}
+	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 	// Successful outcome: __exit__(None, None, None), awaiting it for async with.
 	exitres := c.u.regs.alloc()
 	if ex := c.emitExitWithNones(loc, exitbase, async, exitres); ex != nil {
 		return ex
 	}
+	c.stackOps(loc, 1) // POP_TOP
 	c.u.seq.emitJump(loc, bytecode.OpJump, done, 0, 0)
 
 	// Exceptional outcome: preserve the old handled exception, call __exit__
@@ -561,7 +584,10 @@ func (c *compiler) codegenWithItems(items []ast.WithitemTy, body []ast.StmtTy, a
 	c.u.seq.emit(noLocation, bytecode.OpReraise, 0, exc, exc+1, 0) // RERAISE 2
 	c.u.seq.useLabel(exitEnd)
 	c.u.seq.useLabel(suppress)
+	c.stackOps(noLocation, 1) // POP_TOP: exc_value
+	c.emitNop(noLocation)     // POP_BLOCK
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
+	c.stackOps(noLocation, 3) // POP_TOP
 	c.u.seq.emitJumpNoInterrupt(noLocation, done)
 	c.u.seq.useLabel(cleanup)
 	c.u.seq.emit(noLocation, bytecode.OpPopExcept, 0, save, 0, 0)
@@ -601,6 +627,7 @@ func (c *compiler) codegenAsyncFor(x *ast.AsyncFor) *pyerr.Exception {
 		return ex
 	}
 	c.u.seq.useLabel(anextEnd)
+	c.emitNop(loc) // POP_BLOCK: for SETUP_FINALLY
 	if ex := c.codegenStoreTarget(x.Target, awaitable); ex != nil {
 		return ex
 	}
@@ -611,7 +638,7 @@ func (c *compiler) codegenAsyncFor(x *ast.AsyncFor) *pyerr.Exception {
 	c.popFBlock(fblockForLoop, start)
 	c.u.seq.useLabel(except)
 	eloc := LOC(x.Iter)
-	c.u.seq.emit(eloc, bytecode.OpEndAsyncFor, 0, exc, iter, 0)
+	c.u.seq.emit(eloc, bytecode.OpEndAsyncFor, bytecode.InstrFlagNotTaken, exc, iter, 0)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}

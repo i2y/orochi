@@ -132,7 +132,11 @@ func (c *compiler) codegenStmtExpr(loc location, value ast.ExprTy) *pyerr.Except
 	}
 
 	r := c.u.regs.alloc()
-	return c.visitExpr(value, r)
+	if ex := c.visitExpr(value, r); ex != nil {
+		return ex
+	}
+	c.stackOps(noLocation, 1) // POP_TOP
+	return nil
 }
 
 // isInteractiveTopLevel is IS_INTERACTIVE_TOP_LEVEL: interactive input,
@@ -166,7 +170,10 @@ func (c *compiler) codegenStmt1(st ast.StmtTy) *pyerr.Exception {
 		if ex := c.visitExpr(x.Value, v); ex != nil {
 			return ex
 		}
-		for _, t := range x.Targets {
+		for i, t := range x.Targets {
+			if i < len(x.Targets)-1 {
+				c.stackOps(loc, 1) // COPY 1
+			}
 			if ex := c.codegenStoreTarget(t, v); ex != nil {
 				return ex
 			}
@@ -611,24 +618,29 @@ func (c *compiler) codegenWhile(x *ast.While) *pyerr.Exception {
 
 func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 	loc := LOC(x)
-	iter := c.u.regs.alloc()
-	if ex := c.visitExpr(x.Iter, iter); ex != nil {
-		return ex
-	}
-	iterLoc := LOC(x.Iter)
-	c.u.seq.emit(iterLoc, bytecode.OpGetIter, 0, iter, iter, 0)
 	loop, end, elseStart := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 	if ex := c.pushFBlock(loc, fblockForLoop, loop, end, nil); ex != nil {
 		return ex
 	}
+	iter := c.u.regs.alloc()
 	c.currentFBlock().iterReg = iter
+	if ex := c.visitExpr(x.Iter, iter); ex != nil {
+		return ex
+	}
+
+	loc = LOC(x.Iter)
+	c.u.seq.emit(loc, bytecode.OpGetIter, 0, iter, iter, 0)
+
 	c.u.seq.useLabel(loop)
 	val := c.u.regs.alloc()
 	// Exhaustion enters the else clause; break jumps directly to end.
-	c.u.seq.emitJump(iterLoc, bytecode.OpForIter, elseStart, val, iter)
-	// A NOP for the line of the target of a for statement of several lines;
-	// it is removed later when it is redundant.
-	c.u.seq.emit(LOC(x.Target), bytecode.OpNop, 0, 0, 0, 0)
+	c.u.seq.emitJump(loc, bytecode.OpForIter, elseStart, val, iter)
+
+	/* Add NOP to ensure correct line tracing of multiline for statements.
+	 * It will be removed later if redundant.
+	 */
+	c.emitNop(LOC(x.Target))
+
 	if ex := c.codegenStoreTarget(x.Target, val); ex != nil {
 		return ex
 	}
@@ -636,10 +648,11 @@ func (c *compiler) codegenFor(x *ast.For) *pyerr.Exception {
 		return ex
 	}
 	c.u.seq.emitJump(noLocation, bytecode.OpJump, loop, 0, 0)
+	c.u.seq.useLabel(elseStart)
+	c.stackOps(noLocation, 2) // END_FOR, POP_ITER
 	// The else clause is outside the loop, so that break and continue there
 	// belong to an enclosing loop: codegen_for pops the block before it.
 	c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
-	c.u.seq.useLabel(elseStart)
 	if ex := c.codegenStmtSeq(x.Orelse); ex != nil {
 		return ex
 	}
@@ -693,20 +706,20 @@ func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 	}
 	loc := LOC(x)
 	r := c.u.regs.alloc()
-	constant, _ := x.Value.(*ast.Constant)
-	preserveTos := x.Value != nil && constant == nil
+	constant, isConstant := x.Value.(*ast.Constant)
+	preserveTos := x.Value != nil && !isConstant
 	if preserveTos {
 		if ex := c.visitExpr(x.Value, r); ex != nil {
 			return ex
 		}
-	} else if constant != nil {
+	} else if x.Value != nil {
 		/* Emit instruction with line number for return value */
-		loc = LOC(constant)
-		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		loc = LOC(x.Value)
+		c.emitNop(loc)
 	}
 	if x.Value == nil || LOC(x.Value).Lineno != LOC(x).Lineno {
 		loc = LOC(x)
-		c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		c.emitNop(loc)
 	}
 	end := c.u.seq.newLabel()
 	if ex := c.codegenUnwindFblockStack(&loc, preserveTos, nil, end); ex != nil {
@@ -714,7 +727,7 @@ func (c *compiler) codegenReturn(x *ast.Return) *pyerr.Exception {
 	}
 	if x.Value == nil {
 		c.emitLoadNone(loc, r)
-	} else if constant != nil {
+	} else if !preserveTos {
 		c.emitLoadConst(loc, r, constant.Value)
 	}
 	c.u.seq.emit(loc, bytecode.OpReturn, 0, r, 0, 0)
@@ -765,22 +778,16 @@ func (c *compiler) codegenAssert(x *ast.Assert) *pyerr.Exception {
 		return ex
 	}
 	loc := LOC(x)
-	err := c.u.regs.alloc()
-	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, err, 0, 0)
-	base := c.u.regs.allocRun(3)
-	if err != base {
-		c.u.seq.emit(loc, bytecode.OpMove, 0, base, err, 0)
-	}
-	c.u.seq.emit(loc, bytecode.OpLoadNull, 0, base+1, 0, 0)
+	exc := c.u.regs.allocRun(3)
+	c.u.seq.emit(loc, bytecode.OpLoadCommonConstant, 0, exc, 0, 0)
 	if x.Msg != nil {
-		if ex := c.visitExpr(x.Msg, base+2); ex != nil {
+		c.u.seq.emit(loc, bytecode.OpLoadNull, 0, exc+1, 0, 0)
+		if ex := c.visitExpr(x.Msg, exc+2); ex != nil {
 			return ex
 		}
-		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 1)
-	} else {
-		c.u.seq.emit(loc, bytecode.OpCall, 0, base, base, 0)
+		c.u.seq.emit(loc, bytecode.OpCall, 0, exc, exc, 1)
 	}
-	c.u.seq.emit(LOC(x.Test), bytecode.OpRaise, 0, base, -1, 0)
+	c.u.seq.emit(LOC(x.Test), bytecode.OpRaise, 0, exc, -1, 0)
 	c.u.seq.useLabel(end)
 	return nil
 }

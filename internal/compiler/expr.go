@@ -207,8 +207,16 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 	case *ast.Compare:
 		return c.codegenCompare(x, dst)
 	case *ast.IfExp:
-		end := c.u.seq.newLabel()
-		if ex := c.codegenIfExp(x, dst, end, nil); ex != nil {
+		elseLbl, end := c.u.seq.newLabel(), c.u.seq.newLabel()
+		if ex := c.codegenJumpIf(x.Test, elseLbl, false); ex != nil {
+			return ex
+		}
+		if ex := c.visitExpr(x.Body, dst); ex != nil {
+			return ex
+		}
+		c.u.seq.emitJumpNoInterrupt(noLocation, end)
+		c.u.seq.useLabel(elseLbl)
+		if ex := c.visitExpr(x.Orelse, dst); ex != nil {
 			return ex
 		}
 		c.u.seq.useLabel(end)
@@ -284,120 +292,24 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 }
 
 func (c *compiler) codegenBoolOp(x *ast.BoolOp, dst int32) *pyerr.Exception {
-	end := c.u.seq.newLabel()
-	if ex := c.codegenBoolOpTo(x, dst, end, nil); ex != nil {
-		return ex
-	}
-	c.u.seq.useLabel(end)
-	return nil
-}
-
-// boolTest is the test that a BoolOp makes of the value of one of its
-// operands, right after the code of that operand.
-//
-// orochi: C's operands jump to the end of their own expression, and
-// jump_thread of flowgraph.c leads a jump that arrives at such a test past
-// it, as the truth is known there: (a or b) and c asks the truth of a once.
-// Here the jump is made with its last target (emitBoolJump).
-type boolTest struct {
-	loc  location    // of the BoolOp
-	op   bytecode.Op // the test: OpJumpIfFalse (and) or OpJumpIfTrue (or)
-	end  label       // where it jumps to: the end of the BoolOp
-	then *boolTest   // the test that is at end, or nil
-	next label       // after the test, where the next operand starts
-	line bool        // whether a jump from another line arrives at next
-}
-
-// emitBoolJump emits the test op of dst of a BoolOp at loc, which jumps to
-// end, where the test then is (or no test, if it is nil). It returns the
-// location that the test has in the end.
-func (c *compiler) emitBoolJump(loc location, op bytecode.Op, dst int32, end label, then *boolTest) location {
-	for ; then != nil; end, then = then.end, then.then {
-		if then.op != op {
-			if then.loc.Lineno != loc.Lineno {
-				then.line = true
-			}
-			end = then.next
-			break
-		}
-		// jump_thread makes the jump one of the target's line, and leaves
-		// a NOP for the line of the jump that it replaces.
-		if then.loc.Lineno != loc.Lineno {
-			c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
-		}
-		loc = then.loc
-	}
-	c.u.seq.emitJump(loc, op, end, dst, 0)
-	return loc
-}
-
-// codegenBoolOpTo compiles x, whose value goes to dst. end is the label after
-// x, which the caller places, and then the test that the caller makes there,
-// or nil.
-func (c *compiler) codegenBoolOpTo(x *ast.BoolOp, dst int32, end label, then *boolTest) *pyerr.Exception {
 	loc := LOC(x)
+	end := c.u.seq.newLabel()
 	jumpOp := bytecode.OpJumpIfFalse
 	if x.Op == ast.Or {
 		jumpOp = bytecode.OpJumpIfTrue
 	}
-	last := len(x.Values) - 1
-	for _, v := range x.Values[:last] {
-		test := &boolTest{loc: loc, op: jumpOp, end: end, then: then, next: c.u.seq.newLabel()}
-		after := c.u.seq.newLabel()
-		if ex := c.visitBoolOperand(v, dst, after, test); ex != nil {
+	for i, v := range x.Values {
+		if ex := c.visitExpr(v, dst); ex != nil {
 			return ex
 		}
-		c.u.seq.useLabel(after)
-		at := then
-		if _, ok := v.(*ast.Constant); ok {
-			// The test of a constant is folded before jump_thread runs: it
-			// goes, or becomes a JUMP, which does not pass a test.
-			at = nil
-		}
-		testLoc := c.emitBoolJump(loc, jumpOp, dst, end, at)
-		c.u.seq.useLabel(test.next)
-		if test.line || testLoc.Lineno != loc.Lineno {
-			// C has a POP_TOP of the line of x here, which begins it again
-			// after a test or a jump on another line.
-			c.u.seq.emit(loc, bytecode.OpNop, 0, 0, 0, 0)
+		if i != len(x.Values)-1 {
+			pc := c.u.seq.emitJump(loc, jumpOp, end, dst, 0)
+			c.u.seq.instrs[pc].Flags = jumpKeepsValue
+			c.stackOps(loc, 1) // POP_TOP
 		}
 	}
-	return c.visitBoolOperand(x.Values[last], dst, end, then)
-}
-
-// visitBoolOperand is visitExpr for an expression whose value is tested by
-// then at the label end, which is right after it (see codegenBoolOpTo).
-func (c *compiler) visitBoolOperand(e ast.ExprTy, dst int32, end label, then *boolTest) *pyerr.Exception {
-	switch e.(type) {
-	case *ast.BoolOp, *ast.IfExp:
-	default:
-		return c.visitExpr(e, dst)
-	}
-	if c.depth >= pyerr.CompileRecursionLimit {
-		return pyerr.CompileRecursionError()
-	}
-	c.depth++
-	defer func() { c.depth-- }()
-	if x, ok := e.(*ast.IfExp); ok {
-		return c.codegenIfExp(x, dst, end, then)
-	}
-	return c.codegenBoolOpTo(e.(*ast.BoolOp), dst, end, then)
-}
-
-// codegenIfExp compiles x, whose value goes to dst (see codegenBoolOpTo for
-// end and then).
-func (c *compiler) codegenIfExp(x *ast.IfExp, dst int32, end label, then *boolTest) *pyerr.Exception {
-	orelse := c.u.seq.newLabel()
-	if ex := c.codegenJumpIf(x.Test, orelse, false); ex != nil {
-		return ex
-	}
-	// jump_thread does not follow the JUMP_NO_INTERRUPT after the body.
-	if ex := c.visitExpr(x.Body, dst); ex != nil {
-		return ex
-	}
-	c.u.seq.emitJumpNoInterrupt(noLocation, end)
-	c.u.seq.useLabel(orelse)
-	return c.visitBoolOperand(x.Orelse, dst, end, then)
+	c.u.seq.useLabel(end)
+	return nil
 }
 
 // codegenJumpIf is codegen_jump_if. orochi: a conditional jump tests a
@@ -482,9 +394,8 @@ func (c *compiler) codegenJumpIf(e ast.ExprTy, next label, cond bool) *pyerr.Exc
 			end := c.u.seq.newLabel()
 			c.u.seq.emitJumpNoInterrupt(noLocation, end)
 
-			// orochi: the POP_TOP of the operand kept for the next
-			// comparison is left out; registers are not popped.
 			c.u.seq.useLabel(cleanup)
+			c.stackOps(loc, 1) // POP_TOP
 			if !cond {
 				c.u.seq.emitJumpNoInterrupt(noLocation, next)
 			}
@@ -671,17 +582,14 @@ func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 		c.u.seq.emit(loc, cmpop(x.Ops[0]), 0, dst, l, r)
 		return nil
 	}
-	// orochi: res is the comparison result C keeps on the stack. The value
-	// of the chain is the first false one or the last; either way it ends in
-	// res, so the JUMP_NO_INTERRUPT over the cleanup (SWAP 2, POP_TOP, which
-	// registers do not need) is left out.
+	// orochi: dst has the comparison result that C keeps on the stack. The
+	// value of the chain is the first false one or the last.
 	cleanup := c.u.seq.newLabel()
 	// The chain keeps two operands at a time, as C's stack does: the one
 	// compared and the next. The temporaries of an operand's expression are
 	// free once it is evaluated, and the register of the operand that has
 	// been compared is the next one's.
 	left := c.u.regs.alloc()
-	res := c.u.regs.alloc()
 	right := c.u.regs.alloc()
 	if ex := c.visitOperand(x.Left, left); ex != nil {
 		return ex
@@ -691,20 +599,22 @@ func (c *compiler) codegenCompare(x *ast.Compare, dst int32) *pyerr.Exception {
 			return ex
 		}
 		// COPY 2 leaves the operand on the stack for the next comparison.
-		c.u.seq.emit(loc, cmpop(x.Ops[i]), operandsReadAgain, res, left, right)
+		c.u.seq.emit(loc, cmpop(x.Ops[i]), operandsReadAgain, dst, left, right)
 		// COPY 1, TO_BOOL, POP_JUMP_IF_FALSE
-		c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, res, 0)
+		c.u.seq.emitJump(loc, bytecode.OpJumpIfFalse, cleanup, dst, 0)
 		left, right = right, left
 	}
 	if ex := c.visitOperand(x.Comparators[n], right); ex != nil {
 		return ex
 	}
-	c.u.seq.emit(loc, cmpop(x.Ops[n]), 0, res, left, right)
+	c.u.seq.emit(loc, cmpop(x.Ops[n]), 0, dst, left, right)
+	end := c.u.seq.newLabel()
+	c.u.seq.emitJumpNoInterrupt(noLocation, end)
 
 	c.u.seq.useLabel(cleanup)
-	if dst != res {
-		c.u.seq.emit(loc, bytecode.OpMove, 0, dst, res, 0)
-	}
+	c.stackOps(loc, 2) // SWAP 2, POP_TOP
+
+	c.u.seq.useLabel(end)
 	return nil
 }
 
@@ -738,7 +648,7 @@ func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool
 			return false, nil
 		}
 	}
-	c.loadName(loc, "super", base)
+	c.loadName(LOC(fn), "super", base)
 	if two {
 		flags |= 2
 		if ex := c.visitExpr(call.Args[0], base+1); ex != nil {
@@ -749,13 +659,14 @@ func (c *compiler) emitSuperAttr(x *ast.Attribute, dst int32, method bool) (bool
 		}
 	} else {
 		cd := c.cellOperand("__class__")
-		c.u.seq.emit(loc, bytecode.OpLoadDeref, 0, base+1, cd, 0)
+		c.u.seq.emit(LOC(call), bytecode.OpLoadDeref, 0, base+1, cd, 0)
 		// the first parameter, loaded as its name is (CPython's
 		// load_args_for_super): a deleted one raises UnboundLocalError and a
 		// cell is read through its cell
-		c.loadName(loc, c.u.metadata.varnames.order[0], base+2)
+		c.loadName(LOC(call), c.u.metadata.varnames.order[0], base+2)
 	}
 	c.u.seq.emit(loc, bytecode.OpLoadSuperAttr, flags, dst, base, c.addopName(string(x.Attr)))
+	c.emitNop(updateStartLocationToMatchAttr(loc, x))
 	return true, nil
 }
 
@@ -913,14 +824,24 @@ func (c *compiler) visitSubscript(x *ast.Subscript, dst int32) *pyerr.Exception 
 // display or call may use before codegen builds it incrementally.
 const _PY_STACK_USE_GUIDELINE = 30
 
-// codegenSeqLoc translates starunpack_helper_impl for the displays (pushed 0,
-// no injected argument). op is the display's BUILD_TUPLE, BUILD_LIST or
-// BUILD_SET; a tuple is built as C builds it, with BUILD_LIST, LIST_APPEND
-// and LIST_EXTEND, and INTRINSIC_LIST_TO_TUPLE at the end. orochi: the
-// elements C pushes before it builds the sequence are a register run.
+// codegenSeqLoc is starunpack_helper: the elements xs of a display.
 func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc location) *pyerr.Exception {
+	return c.starunpackHelperImpl(xs, dst, op, loc, nil, "")
+}
+
+// starunpackHelperImpl translates starunpack_helper_impl. op is the display's
+// BUILD_TUPLE, BUILD_LIST or BUILD_SET; a tuple is built as C builds it, with
+// BUILD_LIST, LIST_APPEND and LIST_EXTEND, and INTRINSIC_LIST_TO_TUPLE at the
+// end. orochi: pushed are the registers of the elements that C has on the stack
+// already, and those that C pushes before it builds the sequence are a register
+// run.
+func (c *compiler) starunpackHelperImpl(xs []ast.ExprTy, dst int32, op bytecode.Op, loc location, pushed []int32, injectedArg string) *pyerr.Exception {
 	n := len(xs)
-	big := n > _PY_STACK_USE_GUIDELINE
+	total := len(pushed) + n
+	if injectedArg != "" {
+		total++
+	}
+	big := total > _PY_STACK_USE_GUIDELINE
 	seenStar := false
 	for _, elt := range xs {
 		if _, ok := elt.(*ast.Starred); ok {
@@ -929,19 +850,28 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 		}
 	}
 	if !seenStar && !big {
-		if n == 0 {
+		if total == 0 {
 			// There are no operands, and a run of none has no register to
 			// begin at that is certain to exist.
 			c.u.seq.emit(loc, op, 0, dst, dst, 0)
 			return nil
 		}
-		base := c.u.regs.allocRun(n)
-		for i, elt := range xs {
-			if ex := c.visitExpr(elt, base+int32(i)); ex != nil {
+		base := c.u.regs.allocRun(total)
+		next := base
+		for _, r := range pushed {
+			c.u.seq.emit(loc, bytecode.OpMove, 0, next, r, 0)
+			next++
+		}
+		for _, elt := range xs {
+			if ex := c.visitExpr(elt, next); ex != nil {
 				return ex
 			}
+			next++
 		}
-		c.u.seq.emit(loc, op, 0, dst, base, int32(n))
+		if injectedArg != "" {
+			c.loadName(loc, injectedArg, next)
+		}
+		c.u.seq.emit(loc, op, 0, dst, base, int32(total))
 		return nil
 	}
 	build, add, extend := bytecode.OpBuildList, bytecode.OpListAppend, bytecode.OpListExtend
@@ -950,28 +880,33 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 	}
 	sequenceBuilt := false
 	if big {
-		c.u.seq.emit(loc, build, 0, dst, dst, 0)
+		c.buildPushed(loc, build, dst, pushed)
 		sequenceBuilt = true
 	}
 	// The elements before the first starred one, which C leaves on the stack
 	// for the build.
-	pushed := 0
+	leading := 0
 	if !sequenceBuilt {
 		for _, elt := range xs {
 			if _, ok := elt.(*ast.Starred); ok {
 				break
 			}
-			pushed++
+			leading++
 		}
 	}
-	base := c.u.regs.allocRun(pushed)
+	base := dst
+	if len(pushed)+leading != 0 {
+		base = c.u.regs.allocRun(len(pushed) + leading)
+	}
+	if !sequenceBuilt {
+		for i, r := range pushed {
+			c.u.seq.emit(loc, bytecode.OpMove, 0, base+int32(i), r, 0)
+		}
+	}
 	for i, elt := range xs {
 		if s, ok := elt.(*ast.Starred); ok {
 			if !sequenceBuilt {
-				if i == 0 {
-					base = dst
-				}
-				c.u.seq.emit(loc, build, 0, dst, base, int32(i))
+				c.u.seq.emit(loc, build, 0, dst, base, int32(i+len(pushed)))
 				sequenceBuilt = true
 			}
 			mark := c.u.regs.mark()
@@ -989,14 +924,31 @@ func (c *compiler) codegenSeqLoc(xs []ast.ExprTy, dst int32, op bytecode.Op, loc
 			}
 			c.u.seq.emit(loc, add, 0, dst, v, 0)
 			c.u.regs.release(mark)
-		} else if ex := c.visitExpr(elt, base+int32(i)); ex != nil {
+		} else if ex := c.visitExpr(elt, base+int32(len(pushed)+i)); ex != nil {
 			return ex
 		}
+	}
+	if injectedArg != "" {
+		v := c.u.regs.alloc()
+		c.loadName(loc, injectedArg, v)
+		c.u.seq.emit(loc, add, 0, dst, v, 0)
 	}
 	if op == bytecode.OpBuildTuple {
 		c.u.seq.emit(loc, bytecode.OpIntrinsic1, 0, dst, dst, INTRINSIC_LIST_TO_TUPLE)
 	}
 	return nil
+}
+
+// buildPushed makes the sequence of the elements that C has on the stack.
+func (c *compiler) buildPushed(loc location, build bytecode.Op, dst int32, pushed []int32) {
+	base := dst
+	if len(pushed) != 0 {
+		base = c.u.regs.allocRun(len(pushed))
+		for i, r := range pushed {
+			c.u.seq.emit(loc, bytecode.OpMove, 0, base+int32(i), r, 0)
+		}
+	}
+	c.u.seq.emit(loc, build, 0, dst, base, int32(len(pushed)))
 }
 
 // codegenSubdict is codegen_subdict: the items begin..end-1 of x, which have

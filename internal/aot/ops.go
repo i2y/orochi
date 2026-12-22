@@ -19,8 +19,8 @@ type OpInfo struct {
 // instruction of another operation rejects its function, and so does one
 // with flags (generic code has none on these operations). The compiler
 // emits OpPositive and OpToBool only outside function bodies of the
-// supported constructs (+x is OpIntrinsic1; ToBool ends a with statement),
-// so they are not in the set. The in-place forms of the binary operations
+// supported constructs (+x is OpIntrinsic1; ToBool ends a with statement or
+// a condition of a comprehension), so they are not in the set. The in-place forms of the binary operations
 // are those of augmented assignments; on int, float and bool, which have no in-place
 // methods, they compute what the binary operations compute. In Types, an
 // int operand of an arithmetic operation may also be a bool (True + 1 is

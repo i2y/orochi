@@ -1,18 +1,102 @@
-// Translated from CPython 3.15.3 Python/flowgraph.c: the control-flow and
-// line-number cleanup passes, adapted to orochi's register instruction
-// sequence.
+// Translated from CPython 3.15.3 Python/flowgraph.c: the control-flow graph
+// of a code object and the passes over it.
 //
-// orochi: CPython mutates a graph of basic blocks in place. The register
-// sequence is linear, so transformations that delete instructions compact it
-// and retarget jumps and exception-table entries. The passes preserve the
-// observable control-flow decisions of the C passes rather than C's pointer
-// structure.
+// orochi: the instructions are those of the register machine, so the passes
+// that rewrite the value stack (swaptimize, apply_static_swaps,
+// insert_superinstructions, optimize_load_fast) have no counterpart, and copy
+// propagation, which C does not have, takes out the moves that stand for
+// LOAD_FASTs. SETUP_FINALLY, SETUP_CLEANUP and SETUP_WITH are no instructions:
+// code generation gives the range of every handler, from which newCfgBuilder
+// makes i_except (label_exception_targets) and the block pushes.
 
 package compiler
 
 import (
+	"fmt"
+	"math/bits"
+	"slices"
+
 	"github.com/i2y/orochi/internal/bytecode"
 )
+
+// cfgInstr is cfg_instr. The jump operand of in is not set before the graph is
+// made a sequence again: target stands for it.
+type cfgInstr struct {
+	in     bytecode.Instr    // i_opcode, i_oparg
+	loc    bytecode.Position // i_loc
+	target *basicblock       // i_target (if jump instruction)
+	except *exceptHandler    // i_except (target block when exception is raised)
+}
+
+// exceptHandler is a handler and the registers it receives the exception in.
+type exceptHandler struct {
+	target *basicblock
+	reg    int32
+	lasti  bool // b_preserve_lasti
+}
+
+// basicblock is a node of the graph.
+type basicblock struct {
+	instr []cfgInstr
+	// next is the next block in layout order. Normal control flow either
+	// jumps to a block or falls through to the next one.
+	next *basicblock
+	// pushes are the handlers whose ranges start in the block, the targets of
+	// its SETUP_* instructions.
+	pushes []*exceptHandler
+	// predecessors is the number of predecessors that a block has.
+	predecessors int
+	// exceptHandler is set for the target of a handler.
+	exceptHandler bool
+	// cold is set for a block that is not perf critical (like an exception
+	// handler), warm for one that is not cold.
+	cold, warm bool
+	// visited is used by the passes that walk over the graph.
+	visited bool
+	// popped is set for a block that lost operations on the stack when the
+	// code was finished (removeStackOps).
+	popped bool
+}
+
+// cfgBuilder is cfg_builder.
+type cfgBuilder struct {
+	entryblock *basicblock
+	nblocks    int
+	consts     *constTable
+}
+
+// The flags that the code generator gives an instruction that is a
+// pseudo-operation or another operation of C. toInstructionSequence takes them
+// off.
+const (
+	// minConstSequenceSize is MIN_CONST_SEQUENCE_SIZE.
+	minConstSequenceSize = 3
+
+	// jumpNoInterrupt makes an OpJump C's pseudo-operation JUMP_NO_INTERRUPT;
+	// an OpJump without it is C's JUMP.
+	jumpNoInterrupt = 1
+	// jumpKeepsValue makes a conditional jump C's pseudo-operation
+	// JUMP_IF_FALSE or JUMP_IF_TRUE, which leave the value that they test as
+	// the result of the expression. Without it, it is a POP_JUMP_IF_*.
+	jumpKeepsValue = 1
+	// nopResume makes an OpNop C's RESUME.
+	nopResume = 1
+	// nopStackOp makes an OpNop an operation of C that only moves or drops
+	// stack entries (compiler.stackOps). The passes see it as C's do, as an
+	// instruction that has a line and a place in its block, and the finished
+	// code does not have it.
+	nopStackOp = 2
+)
+
+func isNop(in *cfgInstr) bool { return in.in.Op == bytecode.OpNop && in.in.Flags == 0 }
+
+func isResume(in cfgInstr) bool { return in.in.Op == bytecode.OpNop && in.in.Flags&nopResume != 0 }
+
+// setNop is INSTR_SET_OP0(instr, NOP).
+func (i *cfgInstr) setNop() {
+	i.in = bytecode.Instr{Op: bytecode.OpNop}
+	i.target = nil
+}
 
 func isUnconditionalJump(op bytecode.Op) bool {
 	return op == bytecode.OpJump || op == bytecode.OpJumpBackward
@@ -20,24 +104,463 @@ func isUnconditionalJump(op bytecode.Op) bool {
 func isConditionalJump(op bytecode.Op) bool {
 	return op == bytecode.OpJumpIfTrue || op == bytecode.OpJumpIfFalse || op == bytecode.OpJumpIfNone || op == bytecode.OpJumpIfNotNone
 }
-func isJumpOp(op bytecode.Op) bool {
+
+// isJump is is_jump: the operations that have a jump target.
+//
+// orochi: OpEndAsyncFor has none (C's END_ASYNC_FOR has the SEND of the loop,
+// for the source of its BRANCH_RIGHT event), but ends its block all the same.
+func isJump(op bytecode.Op) bool {
 	return isUnconditionalJump(op) || isConditionalJump(op) || op == bytecode.OpForIter || op == bytecode.OpSend
 }
 func isScopeExit(op bytecode.Op) bool {
 	return op == bytecode.OpReturn || op == bytecode.OpRaise || op == bytecode.OpReraise
 }
-func noFallthrough(op bytecode.Op) bool { return isUnconditionalJump(op) || isScopeExit(op) }
 
-func jumpTarget(in bytecode.Instr) (int32, bool) {
-	switch in.Op {
-	case bytecode.OpJump, bytecode.OpJumpBackward:
-		return in.A, true
-	case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-		return in.B, true
-	case bytecode.OpForIter, bytecode.OpSend:
-		return in.C, true
+// isTerminator is IS_TERMINATOR_OPCODE: the operations that must be last in a
+// basic block.
+func isTerminator(op bytecode.Op) bool {
+	return isJump(op) || isScopeExit(op) || op == bytecode.OpEndAsyncFor
+}
+
+// hasEvalBreak is OPCODE_HAS_EVAL_BREAK.
+func hasEvalBreak(in *cfgInstr) bool {
+	switch in.in.Op {
+	case bytecode.OpCall, bytecode.OpCallEx:
+		return true
+	case bytecode.OpJump:
+		return in.in.Flags&jumpNoInterrupt == 0
+	case bytecode.OpNop:
+		return in.in.Flags&nopResume != 0
 	}
-	return 0, false
+	return false
+}
+
+func (g *cfgBuilder) newBlock() *basicblock {
+	g.nblocks++
+	return &basicblock{}
+}
+
+// lastInstr is basicblock_last_instr.
+func (b *basicblock) lastInstr() *cfgInstr {
+	if len(b.instr) == 0 {
+		return nil
+	}
+	return &b.instr[len(b.instr)-1]
+}
+
+// nofallthrough is basicblock_nofallthrough.
+func (b *basicblock) nofallthrough() bool {
+	last := b.lastInstr()
+	return last != nil && (isScopeExit(last.in.Op) || isUnconditionalJump(last.in.Op))
+}
+
+// exitsScope is basicblock_exits_scope.
+func (b *basicblock) exitsScope() bool {
+	last := b.lastInstr()
+	return last != nil && isScopeExit(last.in.Op)
+}
+
+// hasEvalBreak is basicblock_has_eval_break.
+func (b *basicblock) hasEvalBreak() bool {
+	for i := range b.instr {
+		if hasEvalBreak(&b.instr[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasNoLineno is basicblock_has_no_lineno.
+func (b *basicblock) hasNoLineno() bool {
+	for i := range b.instr {
+		if b.instr[i].loc.Line >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// nextNonemptyBlock is next_nonempty_block.
+func nextNonemptyBlock(b *basicblock) *basicblock {
+	for b != nil && len(b.instr) == 0 {
+		b = b.next
+	}
+	return b
+}
+
+/***** CFG construction and modification *****/
+
+// newCfgBuilder makes the graph of the sequence of the code generator:
+// _PyCfg_FromInstructionSequence, with translate_jump_labels_to_targets,
+// mark_except_handlers and label_exception_targets. Where the ranges of handlers
+// nest, the innermost one has the instruction.
+func newCfgBuilder(s *instrSequence, consts *constTable) (*cfgBuilder, error) {
+	n := len(s.instrs)
+	at := func(l label) (int, error) {
+		pc, ok := s.labels[l.id]
+		if !ok {
+			return 0, fmt.Errorf("compiler: unresolved label %d", l.id)
+		}
+		return int(pc), nil
+	}
+	leader := make([]bool, n+1)
+	leader[0] = true
+	targets := make([]int, len(s.fixups))
+	for i, fx := range s.fixups {
+		t, err := at(fx.lbl)
+		if err != nil {
+			return nil, err
+		}
+		if t >= n {
+			return nil, fmt.Errorf("compiler: label %d at the end of the code", fx.lbl.id)
+		}
+		targets[i] = t
+		leader[t] = true
+	}
+	for pc := range s.instrs {
+		if isTerminator(s.instrs[pc].Op) {
+			leader[pc+1] = true
+		}
+	}
+	type handlerRange struct{ start, end, target int }
+	ranges := make([]handlerRange, len(s.ranges))
+	for i, rr := range s.ranges {
+		var r handlerRange
+		var err error
+		if r.start, err = at(rr.start); err != nil {
+			return nil, err
+		}
+		if r.end, err = at(rr.end); err != nil {
+			return nil, err
+		}
+		if r.target, err = at(rr.target); err != nil {
+			return nil, err
+		}
+		if r.start >= n || r.target >= n {
+			return nil, fmt.Errorf("compiler: a handler's range or target is at the end of the code")
+		}
+		ranges[i] = r
+		leader[r.target] = true
+	}
+
+	g := &cfgBuilder{consts: consts}
+	instrs := make([]cfgInstr, n)
+	blockAt := make([]*basicblock, n)
+	var last *basicblock
+	for start := 0; start < n; {
+		end := start + 1
+		for end < n && !leader[end] {
+			end++
+		}
+		b := g.newBlock()
+		// Appending to a block copies it: the blocks share instrs.
+		b.instr = instrs[start:end:end]
+		for pc := start; pc < end; pc++ {
+			blockAt[pc] = b
+		}
+		if last == nil {
+			g.entryblock = b
+		} else {
+			last.next = b
+		}
+		last = b
+		start = end
+	}
+	for pc := range instrs {
+		instrs[pc].in, instrs[pc].loc = s.instrs[pc], s.positions[pc]
+	}
+	for i, fx := range s.fixups {
+		instrs[fx.pc].target = blockAt[targets[i]]
+	}
+
+	width := make([]int, n)
+	for i, rr := range s.ranges {
+		r := ranges[i]
+		h := &exceptHandler{target: blockAt[r.target], reg: rr.reg, lasti: rr.lasti}
+		h.target.exceptHandler = true
+		blockAt[r.start].pushes = append(blockAt[r.start].pushes, h)
+		w := r.end - r.start
+		pc := r.start
+		cover := func(end int) {
+			for ; pc < end; pc++ {
+				if instrs[pc].except == nil || w <= width[pc] {
+					instrs[pc].except, width[pc] = h, w
+				}
+			}
+		}
+		// The popped spans are in the order of the code and may overlap.
+		for _, sp := range rr.popped {
+			start, err := at(sp.start)
+			if err != nil {
+				return nil, err
+			}
+			end, err := at(sp.end)
+			if err != nil {
+				return nil, err
+			}
+			cover(min(start, r.end))
+			pc = max(pc, end)
+		}
+		cover(r.end)
+	}
+	return g, nil
+}
+
+/***** CFG optimizations *****/
+
+// removeUnreachable is remove_unreachable.
+func (g *cfgBuilder) removeUnreachable() {
+	for b := g.entryblock; b != nil; b = b.next {
+		b.predecessors = 0
+		b.visited = false
+	}
+	stack := make([]*basicblock, 0, 16)
+	push := func(b *basicblock) {
+		if !b.visited {
+			stack = append(stack, b)
+			b.visited = true
+		}
+		b.predecessors++
+	}
+	push(g.entryblock)
+	for len(stack) != 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if b.next != nil && !b.nofallthrough() {
+			push(b.next)
+		}
+		for _, h := range b.pushes {
+			push(h.target)
+		}
+		if last := b.lastInstr(); last != nil && last.target != nil {
+			push(last.target)
+		}
+	}
+
+	/* Delete unreachable instructions */
+	for b := g.entryblock; b != nil; b = b.next {
+		if b.predecessors == 0 {
+			b.instr = nil
+			b.pushes = nil
+			b.exceptHandler = false
+		}
+	}
+}
+
+// removeRedundantNops is basicblock_remove_redundant_nops.
+func (b *basicblock) removeRedundantNops() int {
+	/* Remove NOPs when legal to do so. */
+	dest := 0
+	prevLineno := int32(-1)
+	for src := range b.instr {
+		lineno := b.instr[src].loc.Line
+		if isNop(&b.instr[src]) {
+			/* Eliminate no-op if it doesn't have a line number */
+			if lineno < 0 {
+				continue
+			}
+			/* or, if the previous instruction had the same line number. */
+			if prevLineno == lineno {
+				continue
+			}
+			/* or, if the next instruction has same line number or no line number */
+			if src < len(b.instr)-1 {
+				nextLineno := b.instr[src+1].loc.Line
+				if nextLineno == lineno {
+					continue
+				}
+				if nextLineno < 0 {
+					b.instr[src+1].loc = b.instr[src].loc
+					continue
+				}
+			} else if next := nextNonemptyBlock(b.next); next != nil {
+				/* or if last instruction in BB and next BB has same line number */
+				nextLineno := int32(-1)
+				for i := range next.instr {
+					if isNop(&next.instr[i]) && next.instr[i].loc.Line < 0 {
+						/* Skip over NOPs without a location, they will be removed */
+						continue
+					}
+					nextLineno = next.instr[i].loc.Line
+					break
+				}
+				if lineno == nextLineno {
+					continue
+				}
+			}
+		}
+		if dest != src {
+			b.instr[dest] = b.instr[src]
+		}
+		dest++
+		prevLineno = lineno
+	}
+	numRemoved := len(b.instr) - dest
+	b.instr = b.instr[:dest]
+	return numRemoved
+}
+
+// removeRedundantNops is remove_redundant_nops.
+func (g *cfgBuilder) removeRedundantNops() int {
+	changes := 0
+	for b := g.entryblock; b != nil; b = b.next {
+		changes += b.removeRedundantNops()
+	}
+	return changes
+}
+
+// removeRedundantJumps is remove_redundant_jumps.
+func (g *cfgBuilder) removeRedundantJumps() int {
+	/* If a non-empty block ends with a jump instruction, check if the next
+	 * non-empty block reached through normal flow control is the target
+	 * of that jump. If it is, then the jump instruction is redundant and
+	 * can be deleted.
+	 */
+	changes := 0
+	for b := g.entryblock; b != nil; b = b.next {
+		last := b.lastInstr()
+		if last == nil || !isUnconditionalJump(last.in.Op) {
+			continue
+		}
+		if nextNonemptyBlock(last.target) == nextNonemptyBlock(b.next) {
+			changes++
+			last.setNop()
+		}
+	}
+	return changes
+}
+
+// removeRedundantNopsAndJumps is remove_redundant_nops_and_jumps.
+func (g *cfgBuilder) removeRedundantNopsAndJumps() {
+	/* Convergence is guaranteed because the number of
+	 * redundant jumps and nops only decreases.
+	 */
+	for g.removeRedundantNops()+g.removeRedundantJumps() > 0 {
+	}
+}
+
+// size is b_iused: the number of instructions that C has for the block.
+//
+// orochi: a load of a local that may be unbound is a CheckFast and a Move, Not
+// has no TO_BOOL, and MakeFunction has the code object and the attributes of
+// the function.
+func (b *basicblock) size() int {
+	n := len(b.instr)
+	for i := range b.instr {
+		switch in := &b.instr[i].in; in.Op {
+		case bytecode.OpMakeFunction:
+			n += 1 + bits.OnesCount8(in.Flags)
+		case bytecode.OpCheckFast:
+			if i+1 < len(b.instr) && b.instr[i+1].in.Op == bytecode.OpMove && b.instr[i+1].in.B == in.A {
+				n--
+			}
+		case bytecode.OpNot:
+			n++
+		}
+	}
+	return n
+}
+
+// maxCopySize is MAX_COPY_SIZE: the maximum size of basic block that should be
+// copied in optimizer.
+const maxCopySize = 4
+
+// inlineIntoBlock is
+// basicblock_inline_small_or_no_lineno_blocks: if this block ends with an
+// unconditional jump to a small exit block or a block that has no line numbers
+// (and no fallthrough), then remove the jump and extend this block with the
+// target. It reports whether it extended it.
+func (g *cfgBuilder) inlineIntoBlock(b *basicblock) bool {
+	last := b.lastInstr()
+	if last == nil || !isUnconditionalJump(last.in.Op) {
+		return false
+	}
+	target := last.target
+	smallExitBlock := target.exitsScope() && target.size() <= maxCopySize
+	noLinenoNoFallthrough := target.hasNoLineno() && target.nofallthrough()
+	if !smallExitBlock && !noLinenoNoFallthrough {
+		return false
+	}
+	removedJump := last.in
+	last.setNop()
+	b.instr = append(b.instr, target.instr...)
+	b.pushes = append(b.pushes, target.pushes...)
+	if noLinenoNoFallthrough {
+		last = b.lastInstr()
+		if isUnconditionalJump(last.in.Op) && removedJump.Flags&jumpNoInterrupt == 0 {
+			/* Make sure we don't lose eval breaker checks */
+			last.in.Flags &^= jumpNoInterrupt
+		}
+	}
+	target.predecessors--
+	return true
+}
+
+// inlineSmallOrNoLinenoBlocks is inline_small_or_no_lineno_blocks.
+func (g *cfgBuilder) inlineSmallOrNoLinenoBlocks() {
+	for changes := true; changes; { /* every change removes a jump, ensuring convergence */
+		changes = false
+		for b := g.entryblock; b != nil; b = b.next {
+			if g.inlineIntoBlock(b) {
+				changes = true
+			}
+		}
+	}
+}
+
+// jumpThread is jump_thread: attempt to eliminate jumps to jumps by updating
+// the last instruction of b to jump to the target of target, the jump that it
+// jumps to. It reports whether the optimization was successful.
+//
+// orochi: C has a TO_BOOL before a POP_JUMP_IF_FALSE or POP_JUMP_IF_TRUE, which
+// keeps its location: a __bool__ that raises does so on the line of the
+// condition. Here the conversion is part of the jump, which so keeps the
+// location that it has when that is on the line of target, and an OpToBool
+// stands for the TO_BOOL when it is not.
+func (b *basicblock) jumpThread(target *cfgInstr) bool {
+	inst := b.lastInstr()
+	// bpo-45773: If inst->i_target == target->i_target, then nothing actually
+	// changes (and we fall into an infinite loop):
+	if inst.target == target.target {
+		return false
+	}
+	/* Change inst to NOP and append a jump to target->i_target. The
+	 * NOP will be removed later if it's not needed for the lineno.
+	 */
+	jump := cfgInstr{in: inst.in, loc: target.loc, target: target.target, except: target.except}
+	if isUnconditionalJump(inst.in.Op) && target.in.Flags&jumpNoInterrupt == 0 {
+		jump.in.Flags &^= jumpNoInterrupt
+	}
+	if (inst.in.Op == bytecode.OpJumpIfFalse || inst.in.Op == bytecode.OpJumpIfTrue) && inst.in.Flags&jumpKeepsValue == 0 {
+		if target.loc.Line < 0 || target.loc.Line == inst.loc.Line {
+			jump.loc = inst.loc
+		} else if r := inst.in.A; !b.endsWithBool(r) {
+			inst.in = bytecode.Instr{Op: bytecode.OpToBool, A: r, B: r}
+			inst.target = nil
+			b.instr = append(b.instr, jump)
+			return true
+		}
+	}
+	inst.setNop()
+	b.instr = append(b.instr, jump)
+	return true
+}
+
+// endsWithBool reports whether the instruction before the last one of b leaves
+// a bool in the register r: C has no TO_BOOL after it.
+func (b *basicblock) endsWithBool(r int32) bool {
+	for i := len(b.instr) - 2; i >= 0; i-- {
+		switch in := &b.instr[i]; in.in.Op {
+		case bytecode.OpNop:
+			if isNop(in) {
+				continue
+			}
+		case bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn, bytecode.OpNot, bytecode.OpToBool:
+			return in.in.A == r
+		}
+		return false
+	}
+	return false
 }
 
 func constTruth(c bytecode.Const) (bool, bool) {
@@ -67,465 +590,156 @@ func constTruth(c bytecode.Const) (bool, bool) {
 	return false, false
 }
 
-// blockLeaders marks the instructions that start a basic block: the first,
-// every jump target, the instruction after an instruction that does not fall
-// through, and the bounds of every exception-table range (where C's SETUP_*
-// and POP_BLOCK pseudo-instructions split blocks).
-func blockLeaders(instrs []bytecode.Instr, handlers []bytecode.Handler) []bool {
-	n := len(instrs)
-	leader := make([]bool, n)
-	if n != 0 {
-		leader[0] = true
-	}
-	for i, in := range instrs {
-		if t, ok := jumpTarget(in); ok && int(t) >= 0 && int(t) < n {
-			leader[t] = true
-		}
-		if (noFallthrough(in.Op) || isJumpOp(in.Op)) && i+1 < n {
-			leader[i+1] = true
-		}
-	}
-	for _, h := range handlers {
-		for _, x := range []int32{h.Start, h.End, h.Target} {
-			if int(x) > 0 && int(x) < n {
-				leader[x] = true
-			}
-		}
-	}
-	return leader
-}
-
-// foldConstantConditionalJumps is the conditional-jump part of
-// basicblock_optimize_load_const. In the register sequence the jump names the
-// value register explicitly; the constant load and the jump must be adjacent
-// in one basic block, as C looks at the next instruction of the same block
-// only. A jump that is itself a jump target is reached with other values.
-func foldConstantConditionalJumps(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, consts []bytecode.Const) {
-	leader := blockLeaders(instrs, handlers)
-	for i := 0; i+1 < len(instrs); i++ {
-		if leader[i+1] {
-			continue
-		}
-		in := &instrs[i]
-		truth, ok := false, false
-		switch in.Op {
+// optimizeLoadConst is basicblock_optimize_load_const without the folding of
+// TO_BOOL. orochi: an instruction names the register of
+// its operand, and TO_BOOL is part of the jump. reads has the number of reads of
+// every register, or is nil where the code compares nothing with None.
+func (b *basicblock) optimizeLoadConst(consts []bytecode.Const, reads map[int32]int) {
+	for i := range b.instr {
+		inst := &b.instr[i]
+		isTrue, ok := false, false
+		switch inst.in.Op {
 		case bytecode.OpLoadConst:
-			if int(in.B) >= 0 && int(in.B) < len(consts) {
-				truth, ok = constTruth(consts[in.B])
+			c := consts[inst.in.B]
+			if v, ok := smallInt(c); ok {
+				inst.in.Op, inst.in.B = bytecode.OpLoadInt, v
 			}
+			isTrue, ok = constTruth(c)
 		case bytecode.OpLoadInt:
-			truth, ok = in.B != 0, true
+			isTrue, ok = inst.in.B != 0, true
 		case bytecode.OpLoadNone:
-			truth, ok = false, true
+			isTrue, ok = false, true
 		}
-		if !ok {
+		if !ok || i+1 == len(b.instr) {
 			continue
 		}
-		j := &instrs[i+1]
-		if j.A != in.A || (j.Op != bytecode.OpJumpIfFalse && j.Op != bytecode.OpJumpIfTrue) {
-			continue
-		}
-		// orochi: unlike CPython's POP_JUMP, the register jump does not consume
-		// the value. Boolean operators use the same register as their result, so
-		// the load itself must remain even when the branch outcome is constant.
-		jumpIfTrue := j.Op == bytecode.OpJumpIfTrue
-		if truth == jumpIfTrue {
-			j.Op = bytecode.OpJump
-			j.A, j.B, j.C = j.B, 0, 0
-		} else {
-			j.Op = bytecode.OpNop
-			j.A, j.B, j.C = 0, 0, 0
-		}
-	}
-}
-
-// removeUnreachable translates remove_unreachable for a linear sequence. The
-// exception table contributes edges to handler targets, as block pushes do in
-// CPython's CFG.
-func removeUnreachable(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	n := len(instrs)
-	if n == 0 {
-		return instrs, positions, handlers
-	}
-	reachable := make([]bool, n)
-	queue := []int{0}
-	reachable[0] = true
-	// A handler is reachable when any instruction in its protected interval is.
-	// Recompute the seed set until the reachable closure is stable.
-	for changed := true; changed; {
-		changed = false
-		for len(queue) != 0 {
-			pc := queue[0]
-			queue = queue[1:]
-			in := instrs[pc]
-			if target, ok := jumpTarget(in); ok && int(target) >= 0 && int(target) < n && !reachable[target] {
-				reachable[target] = true
-				queue = append(queue, int(target))
-				changed = true
-			}
-			if !noFallthrough(in.Op) && pc+1 < n && !reachable[pc+1] {
-				reachable[pc+1] = true
-				queue = append(queue, pc+1)
-				changed = true
-			}
-		}
-		for _, h := range handlers {
-			any := false
-			for pc := int(h.Start); pc < int(h.End) && pc < n; pc++ {
-				if pc >= 0 && reachable[pc] {
-					any = true
-					break
-				}
-			}
-			if any && int(h.Target) >= 0 && int(h.Target) < n && !reachable[h.Target] {
-				reachable[h.Target] = true
-				queue = append(queue, int(h.Target))
-				changed = true
-			}
-		}
-	}
-	oldToNew := make([]int32, n)
-	kept := make([]bool, n)
-	newInstrs := make([]bytecode.Instr, 0, n)
-	newPositions := make([]bytecode.Position, 0, n)
-	for i := range instrs {
-		if reachable[i] {
-			oldToNew[i] = int32(len(newInstrs))
-			kept[i] = true
-			newInstrs = append(newInstrs, instrs[i])
-			newPositions = append(newPositions, positions[i])
-		} else {
-			oldToNew[i] = -1
-		}
-	}
-	// Rewrite jump targets. A reachable jump to a deleted target should not be
-	// possible once all control-flow edges are seeding reachability; fall back
-	// to the next kept instruction only as a safety net.
-	for i := range newInstrs {
-		for _, field := range []int{0, 1, 2} {
-			kinds := bytecode.OperandKinds[newInstrs[i].Op]
-			if kinds[field] != bytecode.OperandJump {
+		next := &b.instr[i+1]
+		switch next.in.Op {
+		case bytecode.OpJumpIfFalse, bytecode.OpJumpIfTrue:
+			if next.in.A != inst.in.A {
 				continue
 			}
-			var old int32
-			switch field {
-			case 0:
-				old = newInstrs[i].A
-			case 1:
-				old = newInstrs[i].B
-			case 2:
-				old = newInstrs[i].C
+			/* Remove LOAD_CONST const; conditional jump */
+			jumpIfTrue := next.in.Op == bytecode.OpJumpIfTrue
+			if next.in.Flags&jumpKeepsValue == 0 {
+				/* POP_JUMP_IF_FALSE or POP_JUMP_IF_TRUE */
+				inst.setNop()
 			}
-			if int(old) < 0 || int(old) >= n {
-				continue
-			}
-			nt := oldToNew[old]
-			if nt < 0 {
-				for j := int(old) + 1; j < n; j++ {
-					if kept[j] {
-						nt = oldToNew[j]
-						break
-					}
-				}
-			}
-			switch field {
-			case 0:
-				newInstrs[i].A = nt
-			case 1:
-				newInstrs[i].B = nt
-			case 2:
-				newInstrs[i].C = nt
-			}
-		}
-	}
-	var newHandlers []bytecode.Handler
-	for _, h := range handlers {
-		first, last := -1, -1
-		for pc := int(h.Start); pc < int(h.End) && pc < n; pc++ {
-			if pc >= 0 && kept[pc] {
-				if first < 0 {
-					first = pc
-				}
-				last = pc
-			}
-		}
-		if first < 0 || int(h.Target) >= n || !kept[h.Target] {
-			continue
-		}
-		newHandlers = append(newHandlers, bytecode.Handler{
-			Start: oldToNew[first], End: oldToNew[last] + 1, Target: oldToNew[h.Target], Reg: h.Reg, Lasti: h.Lasti,
-		})
-	}
-	return newInstrs, newPositions, newHandlers
-}
-
-type lineBlock struct {
-	start, end int
-	preds      int
-}
-
-func splitLineBlocks(instrs []bytecode.Instr, handlers []bytecode.Handler) []lineBlock {
-	n := len(instrs)
-	leader := blockLeaders(instrs, handlers)
-	var blocks []lineBlock
-	for i := 0; i < n; {
-		j := i + 1
-		for j < n && !leader[j] {
-			j++
-		}
-		blocks = append(blocks, lineBlock{start: i, end: j})
-		i = j
-	}
-	blockAt := make([]int, n)
-	for bi, b := range blocks {
-		for pc := b.start; pc < b.end; pc++ {
-			blockAt[pc] = bi
-		}
-	}
-	for bi, b := range blocks {
-		last := instrs[b.end-1]
-		if t, ok := jumpTarget(last); ok && int(t) >= 0 && int(t) < n {
-			blocks[blockAt[t]].preds++
-		}
-		if !noFallthrough(last.Op) && b.end < n {
-			blocks[blockAt[b.end]].preds++
-		}
-		_ = bi
-	}
-	// CPython's CFG has an explicit block-push edge for every protected
-	// interval. orochi records the interval only in the exception table, but
-	// the edge still counts as a predecessor for line propagation and exit
-	// duplication.
-	for _, h := range handlers {
-		if h.Target >= 0 && int(h.Target) < n {
-			blocks[blockAt[h.Target]].preds++
-		}
-	}
-	return blocks
-}
-
-func blockHasNoLineno(positions []bytecode.Position, b lineBlock) bool {
-	for pc := b.start; pc < b.end; pc++ {
-		if positions[pc].Line >= 0 {
-			return false
-		}
-	}
-	return true
-}
-
-// propagateLineNumbers translates propagate_line_numbers. It copies a missing
-// line from the preceding instruction in a block, and across a fallthrough or
-// jump edge when the successor block has one predecessor.
-func propagateLineNumbers(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) {
-	blocks := splitLineBlocks(instrs, handlers)
-	handlerTarget := make([]bool, len(instrs))
-	for _, h := range handlers {
-		if h.Target >= 0 && int(h.Target) < len(instrs) {
-			handlerTarget[h.Target] = true
-		}
-	}
-	blockAt := make([]int, len(instrs))
-	for bi, b := range blocks {
-		for pc := b.start; pc < b.end; pc++ {
-			blockAt[pc] = bi
-		}
-	}
-	for _, b := range blocks {
-		prev := bytecode.Position{Line: -1, EndLine: -1, Col: -1, EndCol: -1}
-		for pc := b.start; pc < b.end; pc++ {
-			if positions[pc].Line < 0 {
-				positions[pc] = prev
+			if isTrue == jumpIfTrue {
+				next.in = bytecode.Instr{Op: bytecode.OpJump}
 			} else {
-				prev = positions[pc]
+				next.setNop()
 			}
-		}
-		last := instrs[b.end-1]
-		if !noFallthrough(last.Op) && b.end < len(instrs) {
-			nb := blockAt[b.end]
-			if blocks[nb].preds == 1 && positions[b.end].Line < 0 && !handlerTarget[b.end] {
-				positions[b.end] = prev
-			}
-		}
-		if t, ok := jumpTarget(last); ok && int(t) >= 0 && int(t) < len(instrs) {
-			tb := blockAt[t]
-			if blocks[tb].preds == 1 && positions[t].Line < 0 && !handlerTarget[t] {
-				positions[t] = prev
-			}
-		}
-	}
-}
-
-// removeRedundantNops translates basicblock_remove_redundant_nops. It also
-// compacts the sequence once, because orochi does not retain NOP-only gaps as
-// CPython's cfg blocks do. Positions of surviving instructions are unchanged.
-func removeRedundantNops(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	blocks := splitLineBlocks(instrs, handlers)
-	isTarget := make([]bool, len(instrs))
-	for _, in := range instrs {
-		if t, ok := jumpTarget(in); ok && int(t) >= 0 && int(t) < len(instrs) {
-			isTarget[t] = true
-		}
-	}
-	remove := make([]bool, len(instrs))
-	for bi, b := range blocks {
-		prevLine := int32(-1)
-		for pc := b.start; pc < b.end; pc++ {
-			line := positions[pc].Line
-			if instrs[pc].Op == bytecode.OpNop && instrs[pc].Flags&bytecode.InstrFlagReturnGenerator != 0 {
-				// RETURN_GENERATOR, which is no NOP in C, as the RESUME
-				// after it is none.
+		case bytecode.OpIs, bytecode.OpIsNot:
+			// Fold to POP_JUMP_IF_NONE:
+			// - LOAD_CONST(None) IS_OP(0) POP_JUMP_IF_TRUE
+			// - LOAD_CONST(None) IS_OP(1) POP_JUMP_IF_FALSE
+			// Fold to POP_JUMP_IF_NOT_NONE:
+			// - LOAD_CONST(None) IS_OP(0) POP_JUMP_IF_FALSE
+			// - LOAD_CONST(None) IS_OP(1) POP_JUMP_IF_TRUE
+			if inst.in.Op != bytecode.OpLoadNone || i+2 >= len(b.instr) {
 				continue
 			}
-			if instrs[pc].Op == bytecode.OpNop {
-				if line < 0 || prevLine == line {
-					remove[pc] = true
-				} else if pc+1 < b.end {
-					nextLine := positions[pc+1].Line
-					if nextLine == line {
-						remove[pc] = true
-					} else if nextLine < 0 {
-						// A line-bearing NOP that is itself a jump target is
-						// the line boundary for the edge that enters it. Moving
-						// its line onto the next instruction would also manufacture
-						// that boundary on edges that bypass the NOP (notably the
-						// shared cleanup exits of except* handlers).
-						if !isTarget[pc] {
-							positions[pc+1] = positions[pc]
-							remove[pc] = true
-						}
-					}
-				} else if bi+1 < len(blocks) {
-					nb := blocks[bi+1]
-					nextLine := int32(-1)
-					for npc := nb.start; npc < nb.end; npc++ {
-						if instrs[npc].Op == bytecode.OpNop && positions[npc].Line < 0 {
-							continue
-						}
-						nextLine = positions[npc].Line
-						break
-					}
-					if nextLine == line {
-						remove[pc] = true
-					}
-				}
-			}
-			if !remove[pc] {
-				prevLine = line
-			}
-		}
-	}
-	return compactInstructions(instrs, positions, handlers, remove)
-}
-
-func compactInstructions(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, remove []bool) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	n := len(instrs)
-	oldToNew := make([]int32, n)
-	outI := make([]bytecode.Instr, 0, n)
-	outP := make([]bytecode.Position, 0, n)
-	for i := range instrs {
-		if remove[i] {
-			oldToNew[i] = -1
-			continue
-		}
-		oldToNew[i] = int32(len(outI))
-		outI = append(outI, instrs[i])
-		outP = append(outP, positions[i])
-	}
-	mapTarget := func(t int32) int32 {
-		if int(t) < 0 || int(t) >= n {
-			return t
-		}
-		if x := oldToNew[t]; x >= 0 {
-			return x
-		}
-		for j := int(t); j < n; j++ {
-			if !remove[j] {
-				return oldToNew[j]
-			}
-		}
-		return int32(len(outI))
-	}
-	for i := range outI {
-		kinds := bytecode.OperandKinds[outI[i].Op]
-		for field := 0; field < 3; field++ {
-			if kinds[field] != bytecode.OperandJump {
+			jump := &b.instr[i+2]
+			if jump.in.Op != bytecode.OpJumpIfTrue && jump.in.Op != bytecode.OpJumpIfFalse || jump.in.Flags&jumpKeepsValue != 0 {
 				continue
 			}
-			switch field {
-			case 0:
-				outI[i].A = mapTarget(outI[i].A)
-			case 1:
-				outI[i].B = mapTarget(outI[i].B)
-			case 2:
-				outI[i].C = mapTarget(outI[i].C)
+			// The None and the result of the comparison are on C's stack,
+			// which the comparison and the jump pop: temporaries that nothing
+			// else reads.
+			if next.in.C != inst.in.A || jump.in.A != next.in.A || inst.in.A < tempRegBase || next.in.A < tempRegBase ||
+				reads[inst.in.A] != 1 || reads[next.in.A] != 1 {
+				continue
+			}
+			if (jump.in.Op == bytecode.OpJumpIfTrue) == (next.in.Op == bytecode.OpIs) {
+				jump.in.Op = bytecode.OpJumpIfNone
+			} else {
+				jump.in.Op = bytecode.OpJumpIfNotNone
+			}
+			jump.in.A = next.in.B
+			inst.setNop()
+			next.setNop()
+		}
+	}
+}
+
+// optimizeLoadConst is optimize_load_const.
+func (g *cfgBuilder) optimizeLoadConst() {
+	var reads map[int32]int
+scan:
+	for b := g.entryblock; b != nil; b = b.next {
+		for i := range b.instr {
+			if op := b.instr[i].in.Op; op == bytecode.OpIs || op == bytecode.OpIsNot {
+				reads = g.registerReads()
+				break scan
 			}
 		}
 	}
-	var outH []bytecode.Handler
-	for _, h := range handlers {
-		first, last := -1, -1
-		for pc := int(h.Start); pc < int(h.End) && pc < n; pc++ {
-			if pc >= 0 && !remove[pc] {
-				if first < 0 {
-					first = pc
+	for b := g.entryblock; b != nil; b = b.next {
+		b.optimizeLoadConst(g.consts.order, reads)
+	}
+}
+
+// registerReads counts the reads of every register.
+func (g *cfgBuilder) registerReads() map[int32]int {
+	reads := make(map[int32]int)
+	// The effects do not depend on the code object's metadata.
+	var co bytecode.Code
+	for b := g.entryblock; b != nil; b = b.next {
+		for i := range b.instr {
+			rs, _ := bytecode.RegEffects(&co, b.instr[i].in)
+			for _, r := range rs {
+				reads[r]++
+			}
+		}
+	}
+	return reads
+}
+
+// optimize is optimize_basic_block: the threading of jumps.
+//
+// orochi: JUMP_IF_FALSE and JUMP_IF_TRUE test the top of C's stack, which a jump
+// that they lead to finds there unchanged. Here that jump tests the same value
+// only if it names the same register.
+func (b *basicblock) optimize() {
+	for i := 0; i < len(b.instr); i++ {
+		inst := &b.instr[i]
+		if inst.target == nil {
+			continue
+		}
+		target := &inst.target.instr[0]
+		switch inst.in.Op {
+		case bytecode.OpJumpIfFalse, bytecode.OpJumpIfTrue:
+			if inst.in.Flags&jumpKeepsValue != 0 {
+				if isConditionalJump(target.in.Op) && (target.in.Flags&jumpKeepsValue == 0 || target.in.A != inst.in.A) {
+					continue
 				}
-				last = pc
+				switch target.in.Op {
+				case bytecode.OpJump, inst.in.Op:
+					if b.jumpThread(target) {
+						i--
+					}
+				case bytecode.OpJumpIfFalse, bytecode.OpJumpIfTrue:
+					// No need to check for loops here, a block's b_next
+					// cannot point to itself.
+					inst.target = inst.target.next
+					i--
+				}
+				continue
+			}
+			if target.in.Op == bytecode.OpJump && target.in.Flags&jumpNoInterrupt == 0 && b.jumpThread(target) {
+				i--
+			}
+		case bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+			if target.in.Op == bytecode.OpJump && target.in.Flags&jumpNoInterrupt == 0 && b.jumpThread(target) {
+				i--
+			}
+		case bytecode.OpJump:
+			if target.in.Op == bytecode.OpJump && b.jumpThread(target) {
+				i--
 			}
 		}
-		if first < 0 {
-			continue
-		}
-		outH = append(outH, bytecode.Handler{Start: oldToNew[first], End: oldToNew[last] + 1, Target: mapTarget(h.Target), Reg: h.Reg, Lasti: h.Lasti})
 	}
-	return outI, outP, outH
-}
-
-// removeRedundantJumpInstructions translates remove_redundant_jumps: an
-// unconditional jump whose target is the next non-empty instruction in normal
-// order is redundant. At this stage NOPs are the gaps left by optimization.
-func removeRedundantJumpInstructions(instrs []bytecode.Instr, positions []bytecode.Position) int {
-	changes := 0
-	nextNonNop := func(at int) int {
-		for at < len(instrs) && instrs[at].Op == bytecode.OpNop && positions[at].Line < 0 {
-			at++
-		}
-		return at
-	}
-	for i := range instrs {
-		if !isUnconditionalJump(instrs[i].Op) {
-			continue
-		}
-		target := int(instrs[i].A)
-		if target < 0 || target >= len(instrs) {
-			continue
-		}
-		target = nextNonNop(target)
-		next := nextNonNop(i + 1)
-		if target == next {
-			instrs[i].Op = bytecode.OpNop
-			instrs[i].A, instrs[i].B, instrs[i].C = 0, 0, 0
-			changes++
-		}
-	}
-	return changes
-}
-
-// removeRedundantNopsAndJumps translates remove_redundant_nops_and_jumps.
-func removeRedundantNopsAndJumps(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	for {
-		before := len(instrs)
-		instrs, positions, handlers = removeRedundantNops(instrs, positions, handlers)
-		jumpChanges := removeRedundantJumpInstructions(instrs, positions)
-		if len(instrs) == before && jumpChanges == 0 {
-			break
-		}
-		if jumpChanges == 0 {
-			// NOP removal alone may expose another redundant jump, but it cannot
-			// expose another removable NOP; continue once more to notice that jump.
-			continue
-		}
-	}
-	return instrs, positions, handlers
 }
 
 // copyScalarReadFields are the scalar register operands into which copy
@@ -591,45 +805,86 @@ func copyPropagationBarrier(op bytecode.Op) bool {
 	return true
 }
 
+// jumpLines returns the lines of the jumps to each block that a jump or an
+// exception goes to: the line that they all have, or -1.
+func (g *cfgBuilder) jumpLines() map[*basicblock]int32 {
+	lines := make(map[*basicblock]int32)
+	for b := g.entryblock; b != nil; b = b.next {
+		for i := range b.instr {
+			instr := &b.instr[i]
+			if instr.target != nil {
+				if line, ok := lines[instr.target]; !ok {
+					lines[instr.target] = instr.loc.Line
+				} else if line != instr.loc.Line {
+					lines[instr.target] = -1
+				}
+			}
+			if instr.except != nil {
+				lines[instr.except.target] = -1
+			}
+		}
+	}
+	return lines
+}
+
+// jumpTargets returns the blocks that a jump or an exception goes to. The
+// others are reached only from the block before them.
+func (g *cfgBuilder) jumpTargets() map[*basicblock]bool {
+	targets := make(map[*basicblock]bool)
+	for b := g.entryblock; b != nil; b = b.next {
+		for i := range b.instr {
+			instr := &b.instr[i]
+			if instr.target != nil {
+				targets[instr.target] = true
+			}
+			if instr.except != nil {
+				targets[instr.except.target] = true
+			}
+		}
+	}
+	return targets
+}
+
 // propagateRegisterCopies performs copy propagation inside basic blocks and
 // then turns dead stores to temporaries into NOPs. A Move copies a reference
 // at its own point of execution. Substituting its source for the temporary
-// is valid only while neither register is written; copies therefore do not
-// cross block boundaries and are invalidated by every write in the block.
+// is valid only while neither register is written; copies therefore go into the
+// next block only when nothing jumps to it, and are invalidated by every write.
 // This is the register-machine counterpart of CPython leaving a loaded value
 // on its stack: it avoids one MOVE for most loads of a fast local.
-func propagateRegisterCopies(instrs []bytecode.Instr, handlers []bytecode.Handler, co *bytecode.Code) {
-	leader := blockLeaders(instrs, handlers)
-	for start := 0; start < len(instrs); {
-		end := start + 1
-		for end < len(instrs) && !leader[end] {
-			end++
+func (g *cfgBuilder) propagateRegisterCopies() {
+	jumpedTo := g.jumpTargets()
+	var co bytecode.Code
+	copies := make(map[int32]int32)
+	for b := g.entryblock; b != nil; b = b.next {
+		if jumpedTo[b] {
+			clear(copies)
 		}
-		copies := make(map[int32]int32)
-		for pc := start; pc < end; pc++ {
-			in := &instrs[pc]
-			useA, useB, useC := copyScalarReadFields(in.Op)
-			if useA {
-				if src, ok := copies[in.A]; ok {
-					in.A = src
+		for i := range b.instr {
+			in := &b.instr[i].in
+			if len(copies) != 0 {
+				useA, useB, useC := copyScalarReadFields(in.Op)
+				if useA {
+					if src, ok := copies[in.A]; ok {
+						in.A = src
+					}
 				}
-			}
-			if useB {
-				if src, ok := copies[in.B]; ok {
-					in.B = src
+				if useB {
+					if src, ok := copies[in.B]; ok {
+						in.B = src
+					}
 				}
-			}
-			if useC {
-				if src, ok := copies[in.C]; ok {
-					in.C = src
+				if useC {
+					if src, ok := copies[in.C]; ok {
+						in.C = src
+					}
 				}
-			}
-
-			_, writes := bytecode.RegEffects(co, *in)
-			for _, w := range writes {
-				for dst, src := range copies {
-					if dst == w || src == w {
-						delete(copies, dst)
+				_, writes := bytecode.RegEffects(&co, *in)
+				for _, w := range writes {
+					for dst, src := range copies {
+						if dst == w || src == w {
+							delete(copies, dst)
+						}
 					}
 				}
 			}
@@ -645,298 +900,661 @@ func propagateRegisterCopies(instrs []bytecode.Instr, handlers []bytecode.Handle
 				clear(copies)
 			}
 		}
-		start = end
-	}
-
-	reads := make(map[int32]int)
-	for _, in := range instrs {
-		rs, _ := bytecode.RegEffects(co, in)
-		for _, r := range rs {
-			reads[r]++
+		if b.nofallthrough() {
+			clear(copies)
 		}
 	}
-	for pc := range instrs {
-		in := &instrs[pc]
-		if (in.Op == bytecode.OpMove || loadsConst(in.Op)) && in.A >= tempRegBase && in.A < cellRegBase && reads[in.A] == 0 {
-			in.Op = bytecode.OpNop
-			in.A, in.B, in.C = 0, 0, 0
+
+	reads := g.registerReads()
+	for b := g.entryblock; b != nil; b = b.next {
+		for i := range b.instr {
+			in := &b.instr[i].in
+			if (in.Op == bytecode.OpMove || loadsConst(in.Op)) && in.A >= tempRegBase && in.A < cellRegBase && reads[in.A] == 0 {
+				b.instr[i].setNop()
+			}
+		}
+		// Nothing reads a temporary after the return of another register.
+		if n := len(b.instr); n > 1 && b.instr[n-1].in.Op == bytecode.OpReturn {
+			move := &b.instr[n-2]
+			if move.in.Op == bytecode.OpMove && move.in.A >= tempRegBase && move.in.A < cellRegBase && move.in.A != b.instr[n-1].in.A {
+				move.setNop()
+			}
 		}
 	}
 }
 
-// foldIdentityNoneJumps folds the register form of
-// LOAD_NONE; IS_OP; conditional jump into JumpIfNone or JumpIfNotNone.
-// The comparison's exact boolean temporary and the None temporary must have
-// no other use: then the only observable effect of the three instructions is
-// the identity branch. Neither LOAD_NONE nor IS_OP can raise, and the jump's
-// input is already an exact bool, so no truth-conversion behavior is lost.
-func foldIdentityNoneJumps(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	if len(instrs) < 3 {
-		return instrs, positions, handlers
-	}
-	reads := make(map[int32]int)
-	effectsCode := &bytecode.Code{Instrs: instrs}
-	for _, in := range instrs {
-		rs, _ := bytecode.RegEffects(effectsCode, in)
-		for _, r := range rs {
-			reads[r]++
-		}
-	}
-	leader := blockLeaders(instrs, handlers)
-	remove := make([]bool, len(instrs))
-	changed := false
-	for pc := 0; pc+2 < len(instrs); pc++ {
-		// The first two instructions are deleted, so entering them from
-		// another edge would make the rewrite visible. The jump itself is
-		// replaced in place and may remain a control-flow target.
-		if leader[pc] || leader[pc+1] {
-			continue
-		}
-		load := instrs[pc]
-		cmp := instrs[pc+1]
-		jump := instrs[pc+2]
-		if load.Op != bytecode.OpLoadNone || (cmp.Op != bytecode.OpIs && cmp.Op != bytecode.OpIsNot) ||
-			(jump.Op != bytecode.OpJumpIfTrue && jump.Op != bytecode.OpJumpIfFalse) {
-			continue
-		}
-		if cmp.C != load.A || jump.A != cmp.A {
-			continue
-		}
-		// Fresh temporaries are the only registers whose absence cannot
-		// change the fast-local binding state. One read of the None register
-		// is the comparison; one read of the boolean is this jump.
-		if load.A < tempRegBase || cmp.A < tempRegBase || reads[load.A] != 1 || reads[cmp.A] != 1 {
-			continue
-		}
-		jumpOnNone := (jump.Op == bytecode.OpJumpIfTrue) == (cmp.Op == bytecode.OpIs)
-		if jumpOnNone {
-			instrs[pc+2].Op = bytecode.OpJumpIfNone
-		} else {
-			instrs[pc+2].Op = bytecode.OpJumpIfNotNone
-		}
-		instrs[pc+2].A = cmp.B
-		// NOPs that keep their positions, not deletions: the caller's
-		// removeRedundantNopsAndJumps keeps one that is the sole instruction
-		// of its line (the `None` on the line of its own in a multi-line
-		// condition), which carries that line's event as CPython's does.
-		remove[pc], remove[pc+1] = true, true
-		changed = true
-		pc += 2
-	}
-	if !changed {
-		return instrs, positions, handlers
-	}
-	return nopOutInstructions(instrs, positions, handlers, remove)
-}
-
-// exitDuplicator holds what duplicateExitBlocksWithoutLineno needs while it
-// appends copies: the blocks of the original code, split once, and the
-// instructions and positions with the copies appended.
+// optimizeCfg is optimize_cfg: perform optimizations on a control flow graph.
 //
-// Retargeting a jump to a copy changes only that jump's operand and adds
-// leaders at or beyond the original length, so the split of the original code
-// stays valid for the walk over trampolines: a trampoline ends in a jump, which
-// always ends its block, and a block that a retargeted jump stopped
-// delimiting could only have been merged into a block that is no trampoline.
-type exitDuplicator struct {
-	n       int
-	blocks  []lineBlock
-	blockAt []int
-	outI    []bytecode.Instr
-	outP    []bytecode.Position
-	seen    []int
+// Code transformations that reduce code size initially fill the gaps with
+// NOPs.  Later those NOPs are removed.
+func (g *cfgBuilder) optimizeCfg() {
+	g.inlineSmallOrNoLinenoBlocks()
+	g.removeUnreachable()
+	g.resolveLineNumbers()
+	g.optimizeLoadConst()
+	f := &constFolder{consts: g.consts}
+	for b := g.entryblock; b != nil; b = b.next { // optimize_basic_block
+		f.foldConstants(b)
+		b.optimize()
+	}
+	g.propagateRegisterCopies()
+	g.removeRedundantNops() // remove_redundant_nops_and_pairs, whose pairs propagateRegisterCopies has found
+	g.removeUnreachable()
+	g.removeRedundantNopsAndJumps()
 }
 
-// resolveNoLineJumpTrampoline follows a chain of blocks that contain only
-// NO_LOCATION jumps and NOPs. The structured-statement compiler creates such
-// trampolines at the end of nested if/try blocks; CPython's CFG duplication
-// sees through them when it assigns the predecessor line of a shared exit.
-// A pc in a copy, which is never a trampoline, is returned as it is.
-func (d *exitDuplicator) resolveNoLineJumpTrampoline(pc int) int {
-	d.seen = d.seen[:0]
-walk:
-	for pc >= 0 && pc < d.n {
-		for _, s := range d.seen {
-			if s == pc {
-				break walk
-			}
-		}
-		d.seen = append(d.seen, pc)
-		b := d.blocks[d.blockAt[pc]]
-		for at := b.start; at < b.end; at++ {
-			op := d.outI[at].Op
-			if d.outP[at].Line >= 0 || (op != bytecode.OpNop && op != bytecode.OpJump && op != bytecode.OpJumpBackward) {
-				return pc
-			}
-		}
-		last := d.outI[b.end-1]
-		next, ok := jumpTarget(last)
-		if !ok || !isUnconditionalJump(last.Op) {
-			return pc
-		}
-		pc = int(next)
-	}
-	return pc
-}
-
-// duplicateExitBlocks is duplicateExitBlocksWithoutLineno; a test replaces it
-// to compare the pass with a simpler one.
-var duplicateExitBlocks = duplicateExitBlocksWithoutLineno
-
-// duplicateExitBlocksWithoutLineno translates the exit half of
-// duplicate_exits_without_lineno. CPython inserts each copy beside its
-// original CFG block. orochi can append it instead because a basic block has
-// no internal jumps and an exit block has no fallthrough successor; numeric
-// jump operands make its physical address irrelevant.
-func duplicateExitBlocksWithoutLineno(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	n := len(instrs)
-	if n == 0 {
-		return instrs, positions, handlers
-	}
-	blocks := splitLineBlocks(instrs, handlers)
-	blockAt := make([]int, n)
-	for bi, b := range blocks {
-		for pc := b.start; pc < b.end; pc++ {
-			blockAt[pc] = bi
-		}
-	}
-	d := &exitDuplicator{
-		n:       n,
-		blocks:  blocks,
-		blockAt: blockAt,
-		outI:    append([]bytecode.Instr(nil), instrs...),
-		outP:    append([]bytecode.Position(nil), positions...),
-	}
-	// A block is copied when more than one edge enters it, it has no line
-	// and it ends in a scope exit. The handlers that cover such a block are
-	// collected in one pass, in the order of the handler table, instead of
-	// one pass per copy.
-	wanted := make([]bool, len(blocks))
-	anyWanted := false
-	for bi, b := range blocks {
-		if b.preds > 1 && isScopeExit(instrs[b.end-1].Op) && blockHasNoLineno(positions, b) {
-			wanted[bi] = true
-			anyWanted = true
-		}
-	}
-	if !anyWanted {
-		return d.outI, d.outP, handlers
-	}
-	covering := make(map[int][]bytecode.Handler)
-	for _, h := range handlers {
-		if h.Start >= h.End || int(h.Start) >= n {
-			continue
-		}
-		for bi := blockAt[max(int(h.Start), 0)]; bi < len(blocks) && blocks[bi].start < int(h.End); bi++ {
-			if wanted[bi] {
-				covering[bi] = append(covering[bi], h)
-			}
-		}
-	}
-	for _, b := range blocks {
-		last := d.outI[b.end-1]
-		targetPC, ok := jumpTarget(last)
-		if !ok || int(targetPC) < 0 || int(targetPC) >= n {
-			continue
-		}
-		targetPC = int32(d.resolveNoLineJumpTrampoline(int(targetPC)))
-		if int(targetPC) < 0 || int(targetPC) >= n {
-			continue
-		}
-		tb := blockAt[targetPC]
-		if !wanted[tb] {
-			continue
-		}
-		target := blocks[tb]
-		copyAt := len(d.outI)
-		for pc := target.start; pc < target.end; pc++ {
-			d.outI = append(d.outI, d.outI[pc])
-			d.outP = append(d.outP, d.outP[pc])
-		}
-		d.outP[copyAt] = d.outP[b.end-1]
-		// The copy is the same logical exit as its original, so a handler
-		// that covered the original covers the copy too: the exceptional
-		// exit of a finally inside an outer try must stay inside the outer
-		// try's protection wherever it physically stands.
-		for _, h := range covering[tb] {
-			lo := max(int(h.Start), target.start)
-			hi := min(int(h.End), target.end)
-			if lo < hi {
-				handlers = append(handlers, bytecode.Handler{
-					Start:  int32(copyAt + lo - target.start),
-					End:    int32(copyAt + hi - target.start),
-					Target: h.Target,
-					Reg:    h.Reg,
-					Lasti:  h.Lasti,
-				})
-			}
-		}
-		switch last.Op {
-		case bytecode.OpJump, bytecode.OpJumpBackward:
-			d.outI[b.end-1].A = int32(copyAt)
-		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-			d.outI[b.end-1].B = int32(copyAt)
-		case bytecode.OpForIter, bytecode.OpSend:
-			d.outI[b.end-1].C = int32(copyAt)
-		}
-	}
-	// The copies are deliberately unreachable from instruction zero in the
-	// linear reachability pass unless their predecessor was retargeted above.
-	// Retargeting uses the copy's absolute pc, so appending beyond the
-	// original length is not a problem for the later compaction passes.
-	return d.outI, d.outP, handlers
-}
-
-// resolveExitLines is guarantee_lineno_for_exits: a block that ends in a
-// return that has no location gets the line of the last block, in layout
-// order, whose last instruction has one (the first line of the code before
-// any). Other exits keep what they have: the RERAISE that ends a cleanup
-// handler has no location in CPython, and a line event at the handler would
-// be an event that CPython does not make.
-func resolveExitLines(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, firstLine int32) {
-	if len(instrs) == 0 {
+// removeRedundantFastChecks is add_checks_for_loads_of_uninitialized_variables,
+// with maybe_push and scan_block_for_locals. orochi: code generation has checked
+// every load of a local (LOAD_FAST_CHECK), and the pass takes away the checks of
+// the locals that are bound where they are loaded. It analyzes all locals, where
+// C looks at those after the first 64 one basic block at a time.
+//
+// A CheckFast becomes a NOP that keeps its location: a check that has the line
+// of a load in an expression of more than one line (`f(a,\n b)`) would otherwise
+// take the line, and its line event and co_lines entry, with it.
+func (g *cfgBuilder) removeRedundantFastChecks(nlocals, nparams int) {
+	if nlocals == 0 {
 		return
 	}
-	line := firstLine
-	for _, b := range splitLineBlocks(instrs, handlers) {
-		if b.end <= b.start {
-			continue
+	words := (nlocals + 63) / 64
+	masks := make(map[*basicblock][]uint64, g.nblocks) // b_unsafe_locals_mask
+	for b := g.entryblock; b != nil; b = b.next {
+		b.visited = false
+	}
+	var stack []*basicblock
+	maybePush := func(b *basicblock, unsafeMask []uint64) {
+		// Push b if the unsafe mask is giving us any new information.
+		// To avoid overflowing the stack, only allow each block once.
+		// Use b.visited to mean that b is currently on the stack.
+		mask := masks[b]
+		if mask == nil {
+			mask = make([]uint64, words)
+			masks[b] = mask
 		}
-		last := b.end - 1
-		if positions[last].Line >= 0 {
-			line = positions[last].Line
-			continue
+		changed := false
+		for i, w := range unsafeMask {
+			if mask[i]|w != mask[i] {
+				mask[i] |= w
+				changed = true
+			}
 		}
-		if instrs[last].Op != bytecode.OpReturn {
-			continue
+		// More work left to do.
+		if changed && !b.visited {
+			// not on the stack, so push it.
+			stack = append(stack, b)
+			b.visited = true
 		}
-		for pc := b.start; pc < b.end; pc++ {
-			if positions[pc].Line < 0 {
-				positions[pc] = bytecode.Position{Line: line, EndLine: line, Col: -1, EndCol: -1}
+	}
+	unsafeMask := make([]uint64, words)
+	unsafeLoads := make(map[*cfgInstr]bool)
+	isLocal := func(r int32) bool { return r >= 0 && int(r) < nlocals }
+	scan := func(b *basicblock) {
+		// bit i is set if local i is potentially uninitialized
+		if mask := masks[b]; mask != nil {
+			copy(unsafeMask, mask)
+		} else {
+			clear(unsafeMask)
+		}
+		var pushed *exceptHandler
+		for i := range b.instr {
+			instr := &b.instr[i]
+			if instr.except != nil && instr.except != pushed {
+				maybePush(instr.except.target, unsafeMask)
+				pushed = instr.except
+			}
+			in := &instr.in
+			if !isLocal(in.A) {
+				continue
+			}
+			w, bit := in.A/64, uint64(1)<<(in.A%64)
+			switch in.Op {
+			case bytecode.OpDeleteFast, bytecode.OpLoadNull: // LOAD_FAST_AND_CLEAR's clearing of the local
+				unsafeMask[w] |= bit
+				pushed = nil
+			case bytecode.OpMove: // STORE_FAST
+				if in.Flags&storeFastMaybeNull != 0 {
+					unsafeMask[w] |= bit
+					pushed = nil
+				} else {
+					unsafeMask[w] &^= bit
+				}
+			case bytecode.OpCheckFast:
+				if unsafeMask[w]&bit != 0 {
+					unsafeLoads[instr] = true
+				}
+				// If this doesn't raise, then the local is defined.
+				unsafeMask[w] &^= bit
+			}
+		}
+		if b.next != nil && !b.nofallthrough() {
+			maybePush(b.next, unsafeMask)
+		}
+		if last := b.lastInstr(); last != nil && last.target != nil {
+			maybePush(last.target, unsafeMask)
+		}
+	}
+
+	// First origin of being uninitialized:
+	// The non-parameter locals in the entry block.
+	startMask := make([]uint64, words)
+	for i := nparams; i < nlocals; i++ {
+		startMask[i/64] |= 1 << (i % 64)
+	}
+	maybePush(g.entryblock, startMask)
+
+	// Second origin of being uninitialized:
+	// There could be DELETE_FAST somewhere, so
+	// be sure to scan each basicblock at least once.
+	for b := g.entryblock; b != nil; b = b.next {
+		scan(b)
+	}
+	// Now propagate the uncertainty from the origins we found.
+	for len(stack) != 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		// mark as no longer on stack
+		b.visited = false
+		scan(b)
+	}
+
+	for b := g.entryblock; b != nil; b = b.next {
+		for i := range b.instr {
+			instr := &b.instr[i]
+			if instr.in.Op == bytecode.OpCheckFast && isLocal(instr.in.A) && !unsafeLoads[instr] {
+				instr.setNop()
+			}
+			// storeFastMaybeNull has had its reader.
+			if instr.in.Op == bytecode.OpMove {
+				instr.in.Flags &^= storeFastMaybeNull
 			}
 		}
 	}
 }
 
-// optimizeRegisterSequence is the part of optimize_cfg that is implemented
-// so far, in C's order: remove_unreachable, resolve_line_numbers,
-// optimize_load_const (its conditional jumps), optimize_basic_block (the
-// folding of constants, constfold.go), remove_unreachable again and
-// remove_redundant_nops_and_jumps. inline_small_or_no_lineno_blocks and
-// remove_redundant_nops_and_pairs are not translated yet. The constants
-// that it makes are added to consts.
-func optimizeRegisterSequence(instrs []bytecode.Instr, positions []bytecode.Position, handlers []bytecode.Handler, consts *constTable) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
-	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
-	instrs, positions, handlers = duplicateExitBlocks(instrs, positions, handlers)
-	propagateLineNumbers(instrs, positions, handlers)
-	foldConstantConditionalJumps(instrs, positions, handlers, consts.order)
-	foldConstants(instrs, positions, handlers, consts)
-	instrs, positions, handlers = removeUnreachable(instrs, positions, handlers)
-	// The effects model does not use localsplus metadata; the instruction
-	// slice is enough for copy propagation's register-identity comparisons.
-	effectsCode := &bytecode.Code{Instrs: instrs}
-	propagateRegisterCopies(instrs, handlers, effectsCode)
-	instrs, positions, handlers = foldIdentityNoneJumps(instrs, positions, handlers)
-	instrs, positions, handlers = removeRedundantNopsAndJumps(instrs, positions, handlers)
+// optimizeCodeUnit is _PyCfg_OptimizeCodeUnit. The constants that no instruction
+// uses are removed later (removeUnusedConsts).
+func (g *cfgBuilder) optimizeCodeUnit(nlocals, nparams int) {
+	g.optimizeCfg()
+	g.removeRedundantFastChecks(nlocals, nparams)
+	g.pushColdBlocksToEnd()
+	g.resolveLineNumbers()
+}
+
+// markWarm is mark_warm.
+func (g *cfgBuilder) markWarm() {
+	for b := g.entryblock; b != nil; b = b.next {
+		b.visited = false
+	}
+	stack := []*basicblock{g.entryblock}
+	g.entryblock.visited = true
+	push := func(b *basicblock) {
+		if !b.visited {
+			b.visited = true
+			stack = append(stack, b)
+		}
+	}
+	for len(stack) != 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		b.warm = true
+		if b.next != nil && !b.nofallthrough() {
+			push(b.next)
+		}
+		if last := b.lastInstr(); last != nil && last.target != nil {
+			push(last.target)
+		}
+	}
+}
+
+// markCold is mark_cold.
+func (g *cfgBuilder) markCold() {
+	g.markWarm()
+	var stack []*basicblock
+	for b := g.entryblock; b != nil; b = b.next {
+		b.visited = b.exceptHandler
+		if b.exceptHandler {
+			stack = append(stack, b)
+		}
+	}
+	push := func(b *basicblock) {
+		if !b.warm && !b.visited {
+			b.visited = true
+			stack = append(stack, b)
+		}
+	}
+	for len(stack) != 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		b.cold = true
+		if b.next != nil && !b.nofallthrough() {
+			push(b.next)
+		}
+		if last := b.lastInstr(); last != nil && last.target != nil {
+			push(last.target)
+		}
+	}
+}
+
+// pushColdBlocksToEnd is push_cold_blocks_to_end.
+func (g *cfgBuilder) pushColdBlocksToEnd() {
+	entryblock := g.entryblock
+	if entryblock.next == nil {
+		/* single basicblock, no need to reorder */
+		return
+	}
+	g.markCold()
+
+	/* If we have a cold block with fallthrough to a warm block, add */
+	/* an explicit jump instead of fallthrough */
+	for b := entryblock; b != nil; b = b.next {
+		if b.cold && !b.nofallthrough() && b.next != nil && b.next.warm {
+			explicitJump := g.newBlock()
+			explicitJump.instr = []cfgInstr{{
+				in:     bytecode.Instr{Op: bytecode.OpJump, Flags: jumpNoInterrupt},
+				loc:    posOf(noLocation),
+				target: b.next,
+			}}
+			explicitJump.cold = true
+			explicitJump.next = b.next
+			explicitJump.predecessors = 1
+			b.next = explicitJump
+		}
+	}
+
+	var coldBlocks, coldBlocksTail *basicblock
+	b := entryblock
+	for b.next != nil {
+		for b.next != nil && !b.next.cold {
+			b = b.next
+		}
+		if b.next == nil {
+			/* no more cold blocks */
+			break
+		}
+		/* b->b_next is the beginning of a cold streak */
+		end := b.next
+		for end.next != nil && end.next.cold {
+			end = end.next
+		}
+		/* b_end is the end of the cold streak */
+		if coldBlocks == nil {
+			coldBlocks = b.next
+		} else {
+			coldBlocksTail.next = b.next
+		}
+		coldBlocksTail = end
+		b.next = end.next
+		end.next = nil
+	}
+	b.next = coldBlocks
+
+	if coldBlocks != nil {
+		g.removeRedundantNopsAndJumps()
+	}
+}
+
+// isExitOrEvalCheckWithoutLineno is is_exit_or_eval_check_without_lineno.
+func (b *basicblock) isExitOrEvalCheckWithoutLineno() bool {
+	return (b.exitsScope() || b.hasEvalBreak()) && b.hasNoLineno()
+}
+
+// duplicateExitsWithoutLineno is duplicate_exits_without_lineno.
+//
+// PEP 626 mandates that the f_lineno of a frame is correct after a frame
+// terminates. It would be prohibitively expensive to continuously update the
+// f_lineno field at runtime, so we make sure that all exiting instruction
+// (raises and returns) have a valid line number, allowing us to compute f_lineno
+// lazily. We can do this by duplicating the exit blocks without line number so
+// that none have more than one predecessor. We can then safely copy the line
+// number from the sole predecessor block.
+func (g *cfgBuilder) duplicateExitsWithoutLineno() {
+	/* Copy all exit blocks without line number that are targets of a jump.
+	 */
+	for b := g.entryblock; b != nil; b = b.next {
+		last := b.lastInstr()
+		if last == nil || last.target == nil {
+			continue
+		}
+		target := nextNonemptyBlock(last.target)
+		if target.predecessors > 1 && target.isExitOrEvalCheckWithoutLineno() {
+			// copy_basicblock
+			newTarget := g.newBlock()
+			newTarget.instr = append([]cfgInstr(nil), target.instr...)
+			newTarget.pushes = append([]*exceptHandler(nil), target.pushes...)
+			newTarget.instr[0].loc = last.loc
+			last.target = newTarget
+			target.predecessors--
+			newTarget.predecessors = 1
+			newTarget.next = target.next
+			target.next = newTarget
+		}
+	}
+
+	/* Any remaining reachable exit blocks without line number can only be reached by
+	 * fall through, and thus can only have a single predecessor */
+	for b := g.entryblock; b != nil; b = b.next {
+		if b.next != nil && len(b.instr) > 0 && !b.nofallthrough() && b.next.isExitOrEvalCheckWithoutLineno() {
+			b.next.instr[0].loc = b.lastInstr().loc
+		}
+	}
+}
+
+// propagateLineNumbers is propagate_line_numbers.
+//
+// If an instruction has no line number, but it's predecessor in the BB does,
+// then copy the line number. If a successor block has no line number, and only
+// one predecessor, then inherit the line number.
+// This ensures that all exit blocks (with one predecessor) receive a line number.
+// Also reduces the size of the line number table,
+// but has no impact on the generated line number events.
+func (g *cfgBuilder) propagateLineNumbers() {
+	maybePropagateLocation := func(i *cfgInstr, loc bytecode.Position) {
+		if i.loc.Line == int32(noLocation.Lineno) {
+			i.loc = loc
+		}
+	}
+	for b := g.entryblock; b != nil; b = b.next {
+		last := b.lastInstr()
+		if last == nil {
+			continue
+		}
+		prevLocation := posOf(noLocation)
+		for i := range b.instr {
+			maybePropagateLocation(&b.instr[i], prevLocation)
+			prevLocation = b.instr[i].loc
+		}
+		if b.next != nil && !b.nofallthrough() && b.next.predecessors == 1 && len(b.next.instr) > 0 {
+			maybePropagateLocation(&b.next.instr[0], prevLocation)
+		}
+		if last.target != nil {
+			target := last.target
+			for len(target.instr) == 0 && target.predecessors == 1 {
+				target = target.next
+			}
+			if target.predecessors == 1 {
+				maybePropagateLocation(&target.instr[0], prevLocation)
+			}
+		}
+	}
+}
+
+// resolveLineNumbers is resolve_line_numbers.
+func (g *cfgBuilder) resolveLineNumbers() {
+	g.duplicateExitsWithoutLineno()
+	g.propagateLineNumbers()
+}
+
+// normalizeJumps is normalize_jumps: a conditional jump goes forward, or to the
+// block after a jump backwards that has its condition reversed.
+func (g *cfgBuilder) normalizeJumps() {
+	for b := g.entryblock; b != nil; b = b.next {
+		b.visited = false
+	}
+	for b := g.entryblock; b != nil; b = b.next {
+		b.visited = true
+		last := b.lastInstr()
+		if last == nil || !isConditionalJump(last.in.Op) || !last.target.visited {
+			continue
+		}
+		/* transform 'conditional jump T' to
+		 * 'reversed_jump b_next' followed by 'jump_backwards T'
+		 */
+		backwardsJump := g.newBlock()
+		backwardsJump.instr = []cfgInstr{{in: bytecode.Instr{Op: bytecode.OpJump}, loc: last.loc, target: last.target, except: last.except}}
+		switch last.in.Op {
+		case bytecode.OpJumpIfNotNone:
+			last.in.Op = bytecode.OpJumpIfNone
+		case bytecode.OpJumpIfNone:
+			last.in.Op = bytecode.OpJumpIfNotNone
+		case bytecode.OpJumpIfFalse:
+			last.in.Op = bytecode.OpJumpIfTrue
+		case bytecode.OpJumpIfTrue:
+			last.in.Op = bytecode.OpJumpIfFalse
+		}
+		last.target = b.next
+		backwardsJump.cold = b.cold
+		backwardsJump.next = b.next
+		b.next = backwardsJump
+	}
+}
+
+// removeStackOps takes the operations on the stack out of the finished block.
+// One that is all there is of its line stays as a NOP, for the LINE event.
+// prevLineno is the line of the instruction that runs before the block, or -1
+// when it can have different lines. It returns the line of the last instruction.
+func (b *basicblock) removeStackOps(prevLineno int32) int32 {
+	kept := b.instr[:0]
+	for src := range b.instr {
+		instr := &b.instr[src]
+		lineno := instr.loc.Line
+		if instr.in.Op == bytecode.OpNop && instr.in.Flags&nopStackOp != 0 {
+			nextLineno := int32(-1)
+			if src < len(b.instr)-1 {
+				nextLineno = b.instr[src+1].loc.Line
+			} else if next := nextNonemptyBlock(b.next); next != nil {
+				nextLineno = next.instr[0].loc.Line
+			}
+			if lineno < 0 || lineno == prevLineno || lineno == nextLineno {
+				b.popped = true
+				continue
+			}
+			instr.in.Flags = 0
+		}
+		kept = append(kept, *instr)
+		prevLineno = lineno
+	}
+	b.instr = kept
+	return prevLineno
+}
+
+// passChainCleanups takes jumps out of the condition of a chain of comparisons.
+// C has
+//
+//	  compare the last operands; POP_JUMP_IF_FALSE next
+//	  JUMP end
+//	cleanup:
+//	  POP_TOP
+//	  JUMP next
+//	end:
+//
+// for `if a < b < c`. There is nothing to pop here, so the jumps to cleanup go
+// to next themselves, the last comparison goes on to end, and marks on the
+// conditional jumps keep the JUMP events of the two jumps that are gone. A
+// cleanup that cannot go away (one that jumps back, or holds a copy of an exit)
+// moves out of the way, after the next instruction that does not go on.
+//
+// In `x = a < b < c` cleanup goes on to end, and the last comparison has the
+// mark.
+func (g *cfgBuilder) passChainCleanups(jumpLines map[*basicblock]int32) {
+	var jumpers map[*basicblock][]*cfgInstr
+	for b := g.entryblock; b != nil; b = b.next {
+		last := b.lastInstr()
+		if n := len(b.instr); n > 1 && last.in.Op == bytecode.OpJump && isComparison(b.instr[n-2].in.Op) &&
+			b.next != nil && b.next.popped && len(b.next.instr) == 0 &&
+			nextNonemptyBlock(b.next) == nextNonemptyBlock(last.target) {
+			b.instr = b.instr[:n-1]
+			b.instr[n-2].in.Flags |= bytecode.InstrFlagJumpAfter
+			continue
+		}
+		if last == nil || !isConditionalJump(last.in.Op) {
+			continue
+		}
+		over := nextNonemptyBlock(b.next)
+		if over == nil || len(over.instr) != 1 {
+			continue
+		}
+		if _, jumpedTo := jumpLines[over]; jumpedTo {
+			continue
+		}
+		jump := &over.instr[0]
+		if jump.in.Op != bytecode.OpJump || jump.loc.Line != last.loc.Line {
+			continue
+		}
+		cleanup := over.next
+		if cleanup == nil || !cleanup.popped {
+			continue
+		}
+		end := nextNonemptyBlock(jump.target)
+		if len(cleanup.instr) != 0 {
+			if !cleanup.nofallthrough() || nextNonemptyBlock(cleanup.next) != end {
+				continue
+			}
+			if jumpers == nil {
+				jumpers = make(map[*basicblock][]*cfgInstr)
+				for b := g.entryblock; b != nil; b = b.next {
+					if last := b.lastInstr(); last != nil && last.target != nil {
+						jumpers[last.target] = append(jumpers[last.target], last)
+					}
+				}
+			}
+			if exit := &cleanup.instr[0]; len(cleanup.instr) == 1 && exit.in.Op == bytecode.OpJump && isAfter(exit.target, cleanup) &&
+				allConditionalAt(jumpers[cleanup], exit.loc.Line) {
+				for _, j := range jumpers[cleanup] {
+					j.target = exit.target
+					j.in.Flags |= bytecode.InstrFlagJumpAfterTaken
+				}
+				cleanup.instr = nil
+			} else {
+				after := end
+				for after != nil && !after.nofallthrough() {
+					after = after.next
+				}
+				if after == nil {
+					continue
+				}
+				over.next = cleanup.next
+				cleanup.next = after.next
+				after.next = cleanup
+			}
+		} else if nextNonemptyBlock(cleanup) != end {
+			continue
+		}
+		over.instr = nil
+		last.in.Flags |= bytecode.InstrFlagJumpAfterNotTaken
+	}
+}
+
+// isComparison reports whether op is one of cmpop.
+func isComparison(op bytecode.Op) bool {
+	switch op {
+	case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
+		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn:
+		return true
+	}
+	return false
+}
+
+// isAfter reports whether the block target comes after b.
+func isAfter(target, b *basicblock) bool {
+	for b = b.next; b != nil; b = b.next {
+		if b == target {
+			return true
+		}
+	}
+	return false
+}
+
+// allConditionalAt reports whether all jumps are conditional ones of the line.
+func allConditionalAt(jumps []*cfgInstr, line int32) bool {
+	for _, j := range jumps {
+		if !isConditionalJump(j.in.Op) || j.loc.Line != line {
+			return false
+		}
+	}
+	return true
+}
+
+// toInstructionSequence is _PyCfg_OptimizedCfgToInstructionSequence, with the
+// jumps, the locations and the exception table of assemble.c.
+func (g *cfgBuilder) toInstructionSequence() ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
+	g.removeRedundantNopsAndJumps() // convert_pseudo_ops
+
+	/* Order of basic blocks must have been determined by now */
+	g.normalizeJumps()
+
+	// orochi: a RESUME on the line of the instruction after it is left out: the
+	// start of the frame stands for it (monitoringFrameEntry).
+	e := g.entryblock
+	if resume := slices.IndexFunc(e.instr, isResume); resume >= 0 {
+		next := e
+		at := resume + 1
+		if at == len(e.instr) {
+			next, at = nextNonemptyBlock(e.next), 0
+		}
+		if next != nil && next.instr[at].loc.Line == e.instr[resume].loc.Line {
+			e.instr = slices.Delete(e.instr, resume, resume+1)
+		}
+	}
+
+	jumpLines := g.jumpLines()
+	lineno := int32(-1) // that of the block before, when it goes on to b
+	goesOn := false
+	for b := g.entryblock; b != nil; b = b.next {
+		if line, ok := jumpLines[b]; ok {
+			if goesOn && line != lineno {
+				line = -1
+			}
+			lineno, goesOn = line, true
+		}
+		if len(b.instr) != 0 {
+			lineno = b.removeStackOps(lineno)
+			goesOn = !b.nofallthrough()
+		}
+	}
+	g.passChainCleanups(jumpLines)
+
+	n := 0
+	pcs := make(map[*basicblock]int32, g.nblocks)
+	for b := g.entryblock; b != nil; b = b.next {
+		pcs[b] = int32(n)
+		n += len(b.instr)
+	}
+	instrs := make([]bytecode.Instr, 0, n)
+	positions := make([]bytecode.Position, 0, n)
+	var handlers []bytecode.Handler
+	var handler *exceptHandler
+	for b := g.entryblock; b != nil; b = b.next {
+		for i := range b.instr {
+			instr := &b.instr[i]
+			in := instr.in
+			pc := int32(len(instrs))
+			if instr.target != nil {
+				target := pcs[instr.target]
+				switch in.Op {
+				case bytecode.OpJump:
+					// resolve_unconditional_jumps
+					if target <= pc && in.Flags&jumpNoInterrupt == 0 {
+						in.Op = bytecode.OpJumpBackward
+					}
+					in.A = target
+				case bytecode.OpForIter, bytecode.OpSend:
+					in.C = target
+				default:
+					in.B = target
+				}
+				if isConditionalJump(in.Op) {
+					in.Flags &= bytecode.InstrFlagJumpAfterTaken | bytecode.InstrFlagJumpAfterNotTaken
+				} else if isUnconditionalJump(in.Op) {
+					in.Flags = 0
+				}
+			} else if in.Op == bytecode.OpNop {
+				in.Flags &= bytecode.InstrFlagReturnGenerator
+			}
+			if h := instr.except; h != handler {
+				if handler != nil {
+					handlers[len(handlers)-1].End = pc
+				}
+				if h != nil {
+					handlers = append(handlers, bytecode.Handler{Start: pc, Target: pcs[h.target], Reg: h.reg, Lasti: h.lasti})
+				}
+				handler = h
+			}
+			instrs = append(instrs, in)
+			positions = append(positions, instr.loc)
+		}
+	}
+	if handler != nil {
+		handlers[len(handlers)-1].End = int32(len(instrs))
+	}
 	return instrs, positions, handlers
 }
