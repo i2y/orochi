@@ -311,3 +311,24 @@ print(socket.gethostbyname_ex('127.0.0.1')[2])
 print(socket.gethostbyaddr('127.0.0.1')[2])
 `)
 }
+
+// With MSG_TRUNC, Linux returns the length of the whole datagram, which can be more than the buffer has.
+func TestSocketMsgTruncDifferential(t *testing.T) {
+	checkSameAsCPython(t, `import socket
+a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+b.settimeout(5)
+for size in (0, 1, 10, 499, 500, 501, 1000):
+    for call in (b.recv, b.recvfrom, lambda n, flags: b.recvmsg(n, 0, flags), lambda n, flags: b.recv_into(bytearray(n), n, flags),
+                 lambda n, flags: b.recvmsg_into([bytearray(n)], 0, flags)):
+        a.send(b'x' * 500)
+        try: print(size, call(size, socket.MSG_TRUNC))
+        except Exception as e: print(size, type(e).__name__, e)
+        b.setblocking(False)
+        try:
+            while True: b.recv(1000)
+        except BlockingIOError: pass
+        b.settimeout(5)
+a.close()
+b.close()
+`)
+}

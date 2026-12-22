@@ -433,8 +433,7 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	if res < 0 {
 		return s.errorhandler(ts)
 	}
-	_PyBytes_Resize(ts, &buf, int(buflen))
-	return buf
+	return sock_finish_bytes(ts, buf, int(buflen))
 }
 
 //doc:getsockopt_doc
@@ -840,13 +839,7 @@ func sock_recv(ts *ThreadState, self Value, args *TupleObject) Value {
 		   error. */
 		return NULL
 	}
-	if outlen != recvlen {
-		/* We did not read as many bytes as we anticipated, resize the
-		   string if possible and be successful. */
-		_PyBytes_Resize(ts, &buf, outlen)
-	}
-
-	return buf
+	return sock_finish_bytes(ts, buf, outlen)
 }
 
 //doc:recv_doc
@@ -1009,13 +1002,9 @@ func sock_recvfrom(ts *ThreadState, self Value, args *TupleObject) Value {
 		goto finally
 	}
 
-	if outlen != recvlen {
-		/* We did not read as many bytes as we anticipated, resize the
-		   string if possible and be successful. */
-		if _PyBytes_Resize(ts, &buf, outlen) < 0 {
-			/* Oopsy, not so successful after all. */
-			goto finally
-		}
+	buf = sock_finish_bytes(ts, buf, outlen)
+	if buf.IsNULL() {
+		goto finally
 	}
 
 	ret = PyTuple_Pack(buf, addr)
@@ -1308,10 +1297,23 @@ func make_iovecs(iov []iovec) []unix.Iovec {
 
 func makeval_recvmsg(ts *ThreadState, received int, data any) Value {
 	buf := data.(*Value)
-	if received < PyBytes_GET_SIZE(*buf) {
-		_PyBytes_Resize(ts, buf, received)
-	}
+	*buf = sock_finish_bytes(ts, *buf, received)
 	return *buf
+}
+
+// sock_finish_bytes is PyBytesWriter_FinishWithSize for the bytes object buf
+// that a call has filled: it returns the first size bytes, or NULL with an
+// exception when size is more than buf has (with MSG_TRUNC, Linux gives the
+// length of the whole datagram).
+func sock_finish_bytes(ts *ThreadState, buf Value, size int) Value {
+	if size > PyBytes_GET_SIZE(buf) {
+		PyErr_SetString(ts, PyExc_ValueError, "size larger than allocated size")
+		return NULL
+	}
+	if size != PyBytes_GET_SIZE(buf) && _PyBytes_Resize(ts, &buf, size) < 0 {
+		return NULL
+	}
+	return buf
 }
 
 /* s.recvmsg(bufsize[, ancbufsize[, flags]]) method */
