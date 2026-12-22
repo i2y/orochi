@@ -102,6 +102,58 @@ print(subprocess.run(args, start_new_session=True).returncode, flush=True)
 	}
 }
 
+// The command closes and replaces descriptors that it did not open, as
+// daemons do, and those of Go's runtime are not among them: its timers, its
+// threads and its signals go on.
+func TestCommandKeepsRuntimeDescriptors(t *testing.T) {
+	src := `import errno, os, signal, subprocess, sys, threading, time
+def close(fd):
+    try:
+        os.close(fd)
+    except OSError as e:
+        assert e.errno == errno.EBADF, e
+if sys.argv[1] == 'closerange':
+    os.closerange(3, 256)
+    os.closerange(3, 1024)
+elif sys.argv[1] == 'close':
+    for fd in range(3, 1024):
+        close(fd)
+elif sys.argv[1] == 'listing':
+    for fd in os.listdir('/dev/fd'):
+        if int(fd) > 2:
+            close(int(fd))
+elif sys.argv[1] == 'dup2':
+    null = os.dup2(os.open('/dev/null', os.O_RDONLY), 1000)
+    busy = []
+    for fd in range(3, 1000):
+        try:
+            os.dup2(null, fd)
+        except OSError as e:
+            assert e.errno == errno.EBADF, e
+            busy.append(fd)
+    assert len(busy) <= 3 and min(busy) > 200, busy
+    os.closerange(3, 1024)
+for i in range(3):
+    thread = threading.Thread(target=time.sleep, args=(0.01,))
+    thread.start()
+    thread.join()
+    got = []
+    signal.signal(signal.SIGUSR1, lambda *args: got.append(args[0]))
+    os.kill(os.getpid(), signal.SIGUSR1)
+    time.sleep(0.01)
+    assert got == [signal.SIGUSR1], got
+    assert subprocess.check_output(['/bin/echo', 'child']) == b'child\n'
+print('done')
+`
+	for _, mode := range []string{"closerange", "close", "listing", "dup2"} {
+		cmd := exec.Command(os.Args[0], "-I", "-c", src, mode)
+		cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
+		if out, err := cmd.CombinedOutput(); err != nil || string(out) != "done\n" {
+			t.Errorf("%s: %v, output:\n%.2000s", mode, err, out)
+		}
+	}
+}
+
 // orochi -m venv DIR makes an environment with pip, as CPython's does: venv
 // starts DIR/bin/orochi-main -m ensurepip, which installs the pip wheel that
 // the embedded standard library carries. The environment's python is a

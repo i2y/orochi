@@ -218,6 +218,9 @@ func os_login_tty_impl(ts *ThreadState, module Value, fd int) Value {
 		// orochi: the session and the standard streams are the process's.
 		return sandboxForbid(ts)
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: runtime_fds.go
+		return NULL
+	}
 	if posix_result(ts, login_tty(fd)) == -1 {
 		return posix_error(ts)
 	}

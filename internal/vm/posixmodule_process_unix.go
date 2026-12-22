@@ -290,6 +290,9 @@ func os_tcsetpgrp_impl(ts *ThreadState, module Value, fd int, pgid int) Value {
 		// orochi: as fcntl.ioctl refuses TIOCSPGRP (sandbox.go).
 		return sandboxForbid(ts)
 	}
+	if !sandboxFdUse(ts, fd) { // orochi: runtime_fds.go
+		return NULL
+	}
 	if posix_result(ts, tcsetpgrp(fd, pgid)) < 0 {
 		return posix_error(ts)
 	}

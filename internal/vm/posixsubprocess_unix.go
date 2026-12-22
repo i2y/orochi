@@ -248,6 +248,7 @@ type posixsubprocessChildParams struct {
 	restoreNofile   bool        // set nofile before exec
 	nofile          unix.Rlimit // RLIMIT_NOFILE (fdlimit_unix.go)
 	mask            exec_child_mask
+	runtimeFds      []int // startup_fds_unix.go
 }
 
 // posixsubprocess_charp_data returns the argv/envp pointer of a
@@ -347,6 +348,8 @@ func child_exec(params *posixsubprocessChildParams) {
 	var saved_errno int
 	var errno int
 	err_msg := "noexec"
+
+	runtime_child_close(params.runtimeFds)
 
 	if errno = make_inheritable(params.fdsToKeep, params.errpipe_write); errno != 0 {
 		goto error
@@ -730,6 +733,7 @@ func subprocess_fork_exec_impl(ts *ThreadState, module Value, process_args Value
 
 	params.nofile, params.restoreNofile = nofile_restore()
 	params.mask = sighub_child_mask(ts)
+	params.runtimeFds = runtime_child_fds()
 
 	pid, errno := do_fork_exec(params)
 	if errno != 0 {

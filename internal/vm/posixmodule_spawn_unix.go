@@ -453,7 +453,10 @@ type posix_spawn_child struct {
 
 	maxFD     int
 	direntBuf []byte
-	pid       int32 // where posix_spawn stores a pid (darwin)
+
+	runtimeFds []int // startup_fds_unix.go
+
+	pid int32 // where posix_spawn stores a pid (darwin)
 }
 
 // posix_spawn_child_new returns a child with the arguments argv and the
@@ -479,6 +482,7 @@ func posix_spawn_child_new(ts *ThreadState, argv, envp []string) *posix_spawn_ch
 	sighub.mu.Unlock()
 	child.mask = sighub_child_mask(ts)
 	child.nofile, child.restoreNofile = nofile_restore()
+	child.runtimeFds = runtime_child_fds()
 	return child
 }
 
@@ -648,6 +652,7 @@ func posix_spawn_child_state(child *posix_spawn_child) {
 	// Go's runtime blocked the signals in BeforeFork: clear its handlers
 	// and give the thread its mask back, as child_exec does.
 	posixsubprocess_runtime_AfterForkInChild()
+	runtime_child_close(child.runtimeFds)
 	for _, sig := range child.ign {
 		act := sigaction_t{sa_handler: uintptr(SIG_IGN)}
 		posixsubprocess_child_sigaction(sig, &act)
