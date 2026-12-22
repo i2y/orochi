@@ -225,7 +225,8 @@ func validate_constant(ts *ThreadState, value ast.ConstantValue) int {
 					break
 				}
 
-				if validate_constant(ts, astConstant(item)) == 0 {
+				constant, ok := astConstant(ts, item)
+				if !ok || validate_constant(ts, constant) == 0 {
 					return 0
 				}
 			}

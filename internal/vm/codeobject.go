@@ -1156,6 +1156,11 @@ func intern_strings(ts *ThreadState, tuple *TupleObject) int {
    constants. */
 // orochi: the default build's.
 func intern_constants(ts *ThreadState, tuple *TupleObject, modified *bool) int {
+	// orochi: C recurses into the tuples without a check.
+	if _Py_EnterRecursiveCall(ts, " during compilation") != 0 {
+		return -1
+	}
+	defer _Py_LeaveRecursiveCall(ts)
 	for i := PyTuple_GET_SIZE(tuple) - 1; i >= 0; i-- {
 		v := tuple.ObItem[i]
 		if PyUnicode_CheckExact(v) {
@@ -1893,6 +1898,14 @@ func init() {
 // compares the keys of the constants.
 func _PyCode_ConstantKey(ts *ThreadState, op Value) Value {
 	var key Value
+
+	if PyTuple_CheckExact(op) || PyFrozenSet_CheckExact(op) || PySlice_Check(op) {
+		// orochi: C recurses into the items without a check.
+		if _Py_EnterRecursiveCall(ts, " during compilation") != 0 {
+			return NULL
+		}
+		defer _Py_LeaveRecursiveCall(ts)
+	}
 
 	/* Py_None and Py_Ellipsis are singletons. */
 	if Is(op, Py_None) || Is(op, Py_Ellipsis) ||

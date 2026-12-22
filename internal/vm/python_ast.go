@@ -1007,7 +1007,11 @@ func obj2ast_object(ts *ThreadState, state *ast_state, obj Value, out *Value) in
 // (astConstant), and any other object is stored as it is, a Value, which
 // validate_constant rejects with C's message.
 func obj2ast_constant(ts *ThreadState, state *ast_state, obj Value, out *ast.ConstantValue) int {
-	*out = astConstant(obj)
+	constant, ok := astConstant(ts, obj)
+	if !ok {
+		return -1
+	}
+	*out = constant
 	return 0
 }
 
@@ -1048,17 +1052,23 @@ func obj2ast_int(ts *ThreadState, state *ast_state, obj Value, out *int) int {
 
 // astConstant returns the internal/ast constant of the object obj when
 // validate_constant accepts obj (all the way down its tuples and
-// frozensets), else obj itself (see obj2ast_constant).
-func astConstant(obj Value) ast.ConstantValue {
-	if c, ok := astConstantValue(obj); ok {
-		return c
+// frozensets), else obj itself (see obj2ast_constant). It returns false,
+// with the RecursionError of validate_constant set, when these are nested
+// too deeply.
+func astConstant(ts *ThreadState, obj Value) (ast.ConstantValue, bool) {
+	c, ok := astConstantValue(ts, obj)
+	if ok {
+		return c, true
 	}
-	return obj
+	if PyErr_Occurred(ts) != nil {
+		return nil, false
+	}
+	return obj, true
 }
 
 // astConstantValue returns the internal/ast constant of obj and true, or
-// false when validate_constant rejects obj.
-func astConstantValue(obj Value) (ast.ConstantValue, bool) {
+// false when validate_constant rejects obj or raises RecursionError.
+func astConstantValue(ts *ThreadState, obj Value) (ast.ConstantValue, bool) {
 	switch {
 	case Is(obj, Py_None):
 		return ast.None, true
@@ -1082,10 +1092,14 @@ func astConstantValue(obj Value) (ast.ConstantValue, bool) {
 	case PyBytes_CheckExact(obj):
 		return ast.Bytes(PyBytes_AS_STRING(obj)), true
 	case PyTuple_CheckExact(obj):
+		if ENTER_RECURSIVE(ts) {
+			return nil, false
+		}
+		defer LEAVE_RECURSIVE(ts)
 		items := asTuple(obj).ObItem
 		t := make(ast.ConstTuple, len(items))
 		for i, item := range items {
-			c, ok := astConstantValue(item)
+			c, ok := astConstantValue(ts, item)
 			if !ok {
 				return nil, false
 			}
@@ -1093,12 +1107,16 @@ func astConstantValue(obj Value) (ast.ConstantValue, bool) {
 		}
 		return t, true
 	case PyFrozenSet_CheckExact(obj):
+		if ENTER_RECURSIVE(ts) {
+			return nil, false
+		}
+		defer LEAVE_RECURSIVE(ts)
 		t := ast.ConstFrozenSet{}
 		pos := 0
 		var key Value
 		var hash Py_hash_t
 		for _PySet_NextEntry(obj, &pos, &key, &hash) {
-			c, ok := astConstantValue(key)
+			c, ok := astConstantValue(ts, key)
 			if !ok {
 				return nil, false
 			}
