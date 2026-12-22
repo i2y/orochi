@@ -1651,7 +1651,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 // PY_RESUME. Instrumentation may swap the code array, so the caller reads
 // code.code again.
 func monitoringResumeAndPending(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int) (int, bool) {
-	if at, ok := resumeChecksPeriodic(code, code.code, pc); ok && ts.evalBreaker() {
+	if at, ok := resumeChecksPeriodic(code, pc); ok && ts.evalBreaker() {
 		frame.instrPtr = at
 		if _Py_HandlePendingStep(ts) != 0 {
 			return at, true

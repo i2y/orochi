@@ -181,36 +181,23 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		_, _, regs, pc = loadFrame(frame)
 	} else {
 		// start_frame:
-		_, entryInstrs, r, atPC := loadFrame(frame)
-		regs, pc = r, atPC
+		pc = frame.instrPtr
 		ts.pyRecursionRemaining--
+		// The breaker word holds the monitoring bit too, so the frame entries
+		// of the driver, like evalFast's, test one load when there is neither
+		// pending work nor monitoring.
 		if ts.pyRecursionRemaining < 0 && _Py_CheckRecursiveCallPy(ts) != 0 {
 			mode = loopExitUnwind
-		} else {
-			// The breaker word holds the monitoring bit too, so the frame
-			// entries of the driver, like evalFast's, test one load when
-			// there is neither pending work nor monitoring.
-			if ts.entryBreaker() {
-				if ts.monitoringActive {
-					var entryFailed bool
-					pc, entryFailed = monitoringResumeAndPending(ts, frame, asCode(frame.fExecutable), pc)
-					entryInstrs = asCode(frame.fExecutable).code
-					if entryFailed {
-						mode = loopError
-					}
-				} else if ts.evalBreaker() {
-					if at, ok := resumeChecksPeriodic(asCode(frame.fExecutable), entryInstrs, pc); ok {
-						frame.instrPtr = at
-						if _Py_HandlePendingStep(ts) != 0 {
-							pc = at
-							mode = loopError
-						}
-					}
-				}
+		} else if ts.entryBreaker() {
+			var entryFailed bool
+			pc, entryFailed = resumeWork(ts, frame, pc)
+			if entryFailed {
+				mode = loopError
 			}
 		}
+		regs = frame.localsplus
 		if mode < 0 {
-			pc = skipInitialNop(entryInstrs, pc)
+			pc = skipInitialNop(instrAt(asCode(frame.fExecutable).code, pc), pc)
 		}
 	}
 
@@ -858,7 +845,7 @@ resume:
 								code = callcode
 								instrs = code.code
 								regs = frame.localsplus
-								pc = skipInitialNop(instrs, 0)
+								pc = skipInitialNop(instrAt(instrs, 0), 0)
 								continue resume
 							}
 						}
@@ -1061,7 +1048,7 @@ resume:
 							code = callcode
 							instrs = code.code
 							regs = frame.localsplus
-							pc = skipInitialNop(instrs, 0)
+							pc = skipInitialNop(instrAt(instrs, 0), 0)
 							continue
 						}
 					}
@@ -1745,26 +1732,15 @@ resume:
 							goto handle
 						}
 						if ts.entryBreaker() {
-							if ts.monitoringActive {
-								var entryFailed bool
-								pc, entryFailed = monitoringResumeAndPending(ts, frame, code, pc)
-								instrs = code.code
-								if entryFailed {
-									mode = loopError
-									goto handle
-								}
-							} else if ts.evalBreaker() {
-								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
-									frame.instrPtr = at
-									if _Py_HandlePendingStep(ts) != 0 {
-										pc = at
-										mode = loopError
-										goto handle
-									}
-								}
+							var entryFailed bool
+							pc, entryFailed = resumeWork(ts, frame, pc)
+							instrs = code.code
+							if entryFailed {
+								mode = loopError
+								goto handle
 							}
 						}
-						pc = skipInitialNop(instrs, pc)
+						pc = skipInitialNop(instrAt(instrs, pc), pc)
 						continue
 					}
 				}
@@ -1948,7 +1924,7 @@ resume:
 							code = asCode(frame.fExecutable)
 							instrs = code.code
 							regs = frame.localsplus
-							pc = skipInitialNop(instrs, frame.instrPtr)
+							pc = skipInitialNop(instrAt(instrs, frame.instrPtr), frame.instrPtr)
 							continue
 						}
 					}
@@ -2016,24 +1992,14 @@ resume:
 							goto handle
 						}
 						if ts.entryBreaker() {
-							if ts.monitoringActive {
-								var entryFailed bool
-								pc, entryFailed = monitoringResumeAndPending(ts, frame, code, pc)
-								instrs = code.code
-								if entryFailed {
-									goto fail
-								}
-							} else if ts.evalBreaker() {
-								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
-									frame.instrPtr = at
-									if _Py_HandlePendingStep(ts) != 0 {
-										pc = at
-										goto fail
-									}
-								}
+							var entryFailed bool
+							pc, entryFailed = resumeWork(ts, frame, pc)
+							instrs = code.code
+							if entryFailed {
+								goto fail
 							}
 						}
-						pc = skipInitialNop(instrs, pc)
+						pc = skipInitialNop(instrAt(instrs, pc), pc)
 						continue
 					}
 					// A full data or frame stack is not a guard failure: the
@@ -2125,7 +2091,7 @@ resume:
 						code = asCode(frame.fExecutable)
 						instrs = code.code
 						regs = frame.localsplus
-						pc = skipInitialNop(instrs, frame.instrPtr)
+						pc = skipInitialNop(instrAt(instrs, frame.instrPtr), frame.instrPtr)
 						continue
 					}
 				}
@@ -2276,24 +2242,14 @@ resume:
 						// The RESUME of the new frame (RESUME_AT_FUNC_START):
 						// _CHECK_PERIODIC_IF_NOT_YIELD_FROM.
 						if ts.entryBreaker() {
-							if ts.monitoringActive {
-								var entryFailed bool
-								pc, entryFailed = monitoringResumeAndPending(ts, frame, code, pc)
-								instrs = code.code
-								if entryFailed {
-									goto fail
-								}
-							} else if ts.evalBreaker() {
-								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
-									frame.instrPtr = at
-									if _Py_HandlePendingStep(ts) != 0 {
-										pc = at
-										goto fail
-									}
-								}
+							var entryFailed bool
+							pc, entryFailed = resumeWork(ts, frame, pc)
+							instrs = code.code
+							if entryFailed {
+								goto fail
 							}
 						}
-						pc = skipInitialNop(instrs, pc)
+						pc = skipInitialNop(instrAt(instrs, pc), pc)
 						continue
 					}
 				}
@@ -2388,24 +2344,14 @@ resume:
 									goto handle
 								}
 								if ts.entryBreaker() {
-									if ts.monitoringActive {
-										var entryFailed bool
-										pc, entryFailed = monitoringResumeAndPending(ts, frame, code, pc)
-										instrs = code.code
-										if entryFailed {
-											goto fail
-										}
-									} else if ts.evalBreaker() {
-										if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
-											frame.instrPtr = at
-											if _Py_HandlePendingStep(ts) != 0 {
-												pc = at
-												goto fail
-											}
-										}
+									var entryFailed bool
+									pc, entryFailed = resumeWork(ts, frame, pc)
+									instrs = code.code
+									if entryFailed {
+										goto fail
 									}
 								}
-								pc = skipInitialNop(instrs, pc)
+								pc = skipInitialNop(instrAt(instrs, pc), pc)
 								continue
 							}
 						}
@@ -2647,24 +2593,14 @@ resume:
 						// The RESUME of the new frame (RESUME_AT_FUNC_START):
 						// _CHECK_PERIODIC_IF_NOT_YIELD_FROM.
 						if ts.entryBreaker() {
-							if ts.monitoringActive {
-								var entryFailed bool
-								pc, entryFailed = monitoringResumeAndPending(ts, frame, code, pc)
-								instrs = code.code
-								if entryFailed {
-									goto fail
-								}
-							} else if ts.evalBreaker() {
-								if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
-									frame.instrPtr = at
-									if _Py_HandlePendingStep(ts) != 0 {
-										pc = at
-										goto fail
-									}
-								}
+							var entryFailed bool
+							pc, entryFailed = resumeWork(ts, frame, pc)
+							instrs = code.code
+							if entryFailed {
+								goto fail
 							}
 						}
-						pc = skipInitialNop(instrs, pc)
+						pc = skipInitialNop(instrAt(instrs, pc), pc)
 						continue
 					}
 				}
@@ -3083,26 +3019,15 @@ resume:
 						goto handle
 					}
 					if ts.entryBreaker() {
-						if ts.monitoringActive {
-							var entryFailed bool
-							pc, entryFailed = monitoringResumeAndPending(ts, frame, code, pc)
-							instrs = code.code
-							if entryFailed {
-								mode = loopError
-								goto handle
-							}
-						} else if ts.evalBreaker() {
-							if at, ok := resumeChecksPeriodic(code, instrs, pc); ok {
-								frame.instrPtr = at
-								if _Py_HandlePendingStep(ts) != 0 {
-									pc = at
-									mode = loopError
-									goto handle
-								}
-							}
+						var entryFailed bool
+						pc, entryFailed = resumeWork(ts, frame, pc)
+						instrs = code.code
+						if entryFailed {
+							mode = loopError
+							goto handle
 						}
 					}
-					pc = skipInitialNop(instrs, pc)
+					pc = skipInitialNop(instrAt(instrs, pc), pc)
 					continue
 				}
 				var retval Value
@@ -3396,8 +3321,29 @@ handle:
 	}
 }
 
-// loadFrame returns what the loop caches of frame: its code, instructions,
-// registers and the index of the instruction to run.
+// resumeWork is what RESUME does at the instruction pc, where frame goes on,
+// when the breaker word is set (entryBreaker): the pending work, and with
+// monitoring on the instrumentation of the code and its events. It returns the
+// instruction to go on at, or, with an exception set, the one that raised it
+// and true. The instructions of the code may be other ones after it.
+//
+//go:noinline
+func resumeWork(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (int, bool) {
+	code := asCode(frame.fExecutable)
+	if ts.monitoringActive {
+		return monitoringResumeAndPending(ts, frame, code, pc)
+	}
+	if ts.evalBreaker() {
+		if at, ok := resumeChecksPeriodic(code, pc); ok {
+			frame.instrPtr = at
+			if _Py_HandlePendingStep(ts) != 0 {
+				return at, true
+			}
+		}
+	}
+	return pc, false
+}
+
 // resumeChecksPeriodic reports whether the RESUME a frame that starts at pc
 // runs first checks the eval breaker (_CHECK_PERIODIC_IF_NOT_YIELD_FROM:
 // RESUME_AT_FUNC_START and RESUME_AFTER_YIELD do, the RESUME after the
@@ -3407,31 +3353,33 @@ handle:
 // RESUME (compiler.go), and a generator resumes after its Yield, which has
 // the location of the RESUME after it and, as for throw(), stands for it;
 // its Flags&1 marks a yield from or an await.
-func resumeChecksPeriodic(code *PyCodeObject, instrs []bytecode.Instr, pc int) (int, bool) {
+func resumeChecksPeriodic(code *PyCodeObject, pc int) (int, bool) {
 	if pc == int(code.coFirsttraceable) {
 		return pc, true
 	}
-	prev := &instrs[pc-1]
+	prev := &code.code[pc-1]
 	return pc - 1, instrBaseOp(code, prev, pc-1) == bytecode.OpYield && prev.Flags&1 == 0
 }
 
 // skipInitialNop steps over the NOP that carries RESUME's position, which is
-// at the index coFirsttraceable (0 to 2). This is not a dispatch optimization
-// of user code: the instruction cannot fail or have another effect, and
-// compiler-generated control flow never jumps back to it. The caller does it
-// only after the entry eval-breaker check. A NOP after a yield at such an
-// index is one without events, which has no effect either.
+// at the index coFirsttraceable (0 to 2): in is the instruction at pc. This is
+// not a dispatch optimization of user code: the instruction cannot fail or
+// have another effect, and compiler-generated control flow never jumps back
+// to it. The caller does it only after the entry eval-breaker check. A NOP
+// after a yield at such an index is one without events, which has no effect
+// either.
 //
 // The compiler inlines it in _PyEval_EvalFrameDefault only while it is this
-// small. pc is the index of an instruction, as control never runs past the
-// last one.
-func skipInitialNop(instrs []bytecode.Instr, pc int) int {
-	if pc <= 2 && instrs[pc].Op == bytecode.OpNop {
+// small.
+func skipInitialNop(in *bytecode.Instr, pc int) int {
+	if in.Op == bytecode.OpNop && pc <= 2 {
 		return pc + 1
 	}
 	return pc
 }
 
+// loadFrame returns what the loop caches of frame: its code, instructions,
+// registers and the index of the instruction to run.
 func loadFrame(frame *_PyInterpreterFrame) (*PyCodeObject, []bytecode.Instr, []Value, int) {
 	code := _PyFrame_GetCode(frame)
 	pc := frame.instrPtr
