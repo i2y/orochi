@@ -262,14 +262,29 @@ func PyObject_GetAttr(ts *ThreadState, v Value, name Value) Value {
 // io.BufferedReader. orochi: held can be the object itself, or the first of
 // millions, so the call counts as a recursive one. CPython has no check
 // there and crashes.
+//
+// Calls that nest more than heldDepthMax deep raise the interrupt of a cancelled
+// Run when it is due. The files that such a Run and the end of an Executor still
+// close can be a million, one over the other: each asks for closed all the way
+// down. A file with more than heldDepthMax files under it is then not closed,
+// neither by its finalizer, to which closed raises, nor by its close method, so
+// what it holds is lost. The files below it are closed and written.
 func held_getattr(ts *ThreadState, held, name Value) Value {
 	if _Py_EnterRecursiveCall(ts, "") != 0 {
 		return NULL
 	}
-	res := PyObject_GetAttr(ts, held, name)
+	var res Value
+	ts.heldDepth++
+	if ts.heldDepth <= heldDepthMax || _PyThreadState_CheckCancel(ts) == 0 {
+		res = PyObject_GetAttr(ts, held, name)
+	}
+	ts.heldDepth--
 	_Py_LeaveRecursiveCall(ts)
 	return res
 }
+
+// heldDepthMax is more than the files that a program puts one over the other.
+const heldDepthMax = 32
 
 // pyObjectGetAttr calls the tp_getattro of tp.
 func pyObjectGetAttr(ts *ThreadState, tp *TypeObject, v Value, name *StrObject) Value {
