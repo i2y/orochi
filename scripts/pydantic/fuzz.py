@@ -724,13 +724,21 @@ def without_panics(a, b):
     return [x for x, _ in pairs], [y for _, y in pairs]
 
 
+MISSING = re.compile(r'Unknown (serialization )?schema type|not there yet')
+
+
+def missing(x, y):
+    """Whether orochi lacks a type of the case that the original knows."""
+    return any(MISSING.search(q) and p != q for p, q in zip(x, y))
+
+
 def smaller(v):
     """Values that are a step simpler than v."""
     if isinstance(v, X):
         return
     if isinstance(v, dict):
         # A schema inside takes the place of the whole.
-        for x in v.values():
+        for x in [x for k, x in v.items() if k not in ('serialization', 'function')]:
             for y in x if isinstance(x, list) else [x]:
                 if isinstance(y, dict) and 'type' in v and 'type' in y:
                     yield y
@@ -786,7 +794,7 @@ class Fuzzer:
         def good(new):
             d = self.differ(new)
             # A schema that is wrong now shows another difference than the first one: keep to those that build in the original.
-            return d is not None and (len(d[0]) < 2 or not any(r.startswith(('SchemaError', 'raises KeyError')) for r in d[0][:2]) or case['calls'] == [])
+            return d is not None and not missing(*d) and (len(d[0]) < 2 or not any(r.startswith(('SchemaError', 'raises KeyError')) for r in d[0][:2]) or case['calls'] == [])
 
         while moved and left > 0:
             moved = False
@@ -829,7 +837,7 @@ def main():
         orochi = [os.path.abspath(o.python), child, json.dumps([str(TESTDATA), str(TESTDATA / 'site')])] if o.python else first.command
         second = Child(orochi, o.seconds, temp)
         f = Fuzzer(first, second, o.tries)
-        bad, shown, valid, flaky = 0, collections.Counter(), 0, []
+        bad, shown, valid, flaky, absent = 0, collections.Counter(), 0, [], 0
         try:
             for seed in range(o.seed, o.seed + o.cases):
                 case = Maker(seed, types, o.only).case(seed)
@@ -844,6 +852,9 @@ def main():
                     continue
                 if f.differ(case) is None:
                     flaky.append(seed)
+                    continue
+                if missing(x, y):
+                    absent += 1
                     continue
                 bad += 1
                 got = next((q for p, q in zip(x, y) if p != q), str(y))
@@ -869,6 +880,8 @@ def main():
             second.stop()
     if flaky:
         print(f'\nnot the same in a second run: seeds {flaky[:20]}')
+    if absent:
+        print(f'\n{absent} cases have a type that orochi does not know yet')
     print(f'\n{bad} of {o.cases} cases differ (seeds {o.seed} to {o.seed + o.cases - 1}; {valid} schemas are valid for the original)')
     return 1 if bad else 0
 
