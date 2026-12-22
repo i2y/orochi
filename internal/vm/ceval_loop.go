@@ -104,8 +104,8 @@ func inlineGenFrame(ts *ThreadState, frame *_PyInterpreterFrame, receiver, v Val
 		code := _PyFrame_GetCode(genFrame)
 		yield := code.code[genFrame.instrPtr]
 		genFrame.localsplus[yield.A] = v
-		genFrame.instrPtr++
 	}
+	genFrame.instrPtr++
 	gen.giFrameState = FRAME_EXECUTING
 	gen.giExcState.previous = ts.excInfo
 	ts.excInfo = &gen.giExcState
@@ -1851,22 +1851,8 @@ resume:
 				}
 
 			case bytecode.OpGetAIter: // GET_AITER
-				obj := regs[in.B]
-				t := Py_TYPE(obj)
-				getter := t.AmAiter
-				if getter == nil {
-					PyErr_Format(ts, PyExc_TypeError,
-						"'async for' requires an object with __aiter__ method, got %.100s", t.TpName)
-					goto fail
-				}
-				iter := getter(ts, obj)
+				iter := _PyEval_GetAIter(ts, regs[in.B])
 				if iter.IsNULL() {
-					goto fail
-				}
-				if Py_TYPE(iter).AmAnext == nil {
-					PyErr_Format(ts, PyExc_TypeError,
-						"'async for' received an object from __aiter__ that does not implement __anext__: %.100s",
-						Py_TYPE(iter).TpName)
 					goto fail
 				}
 				regs[in.A] = iter
@@ -3356,20 +3342,26 @@ handle:
 // the location of the RESUME after it and, as for throw(), stands for it;
 // its Flags&1 marks a yield from or an await.
 func resumeChecksPeriodic(code *PyCodeObject, instrs []bytecode.Instr, pc int) (int, bool) {
-	if pc == 0 {
-		return 0, true
+	if pc == int(code.coFirsttraceable) {
+		return pc, true
 	}
 	prev := &instrs[pc-1]
 	return pc - 1, instrBaseOp(code, prev, pc-1) == bytecode.OpYield && prev.Flags&1 == 0
 }
 
-// skipInitialNop steps over the NOP that carries RESUME's position. This
-// is not a dispatch optimization of user code: the instruction cannot fail
-// or have another effect, and compiler-generated control flow never jumps
-// back to it. The caller does it only after the entry eval-breaker check.
+// skipInitialNop steps over the NOP that carries RESUME's position, which is
+// at the index coFirsttraceable (0 to 2). This is not a dispatch optimization
+// of user code: the instruction cannot fail or have another effect, and
+// compiler-generated control flow never jumps back to it. The caller does it
+// only after the entry eval-breaker check. A NOP after a yield at such an
+// index is one without events, which has no effect either.
+//
+// The compiler inlines it in _PyEval_EvalFrameDefault only while it is this
+// small. pc is the index of an instruction, as control never runs past the
+// last one.
 func skipInitialNop(instrs []bytecode.Instr, pc int) int {
-	if pc == 0 && len(instrs) != 0 && instrs[0].Op == bytecode.OpNop {
-		return 1
+	if pc <= 2 && instrs[pc].Op == bytecode.OpNop {
+		return pc + 1
 	}
 	return pc
 }

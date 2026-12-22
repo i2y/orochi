@@ -371,6 +371,11 @@ func removeRedundantNops(instrs []bytecode.Instr, positions []bytecode.Position,
 		prevLine := int32(-1)
 		for pc := b.start; pc < b.end; pc++ {
 			line := positions[pc].Line
+			if instrs[pc].Op == bytecode.OpNop && instrs[pc].Flags&bytecode.InstrFlagReturnGenerator != 0 {
+				// RETURN_GENERATOR, which is no NOP in C, as the RESUME
+				// after it is none.
+				continue
+			}
 			if instrs[pc].Op == bytecode.OpNop {
 				if line < 0 || prevLine == line {
 					remove[pc] = true

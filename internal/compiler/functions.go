@@ -57,11 +57,11 @@ func (c *compiler) compileFunctionBody(key any, name string, args ast.ArgumentsT
 	if addStop {
 		c.u.fblocks = c.u.fblocks[:len(c.u.fblocks)-1]
 		// codegen_wrap_in_stopiteration_handler. SETUP_CLEANUP is the handler
-		// interval itself in orochi; it starts at instruction zero and ends at
-		// the implicit fall-through return.
+		// interval itself in orochi; it starts after RETURN_GENERATOR and ends
+		// at the implicit fall-through return.
 		start, end, handler := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 		exc := c.u.regs.allocRun(2)
-		c.u.seq.labels[start.id] = 0
+		c.u.seq.labels[start.id] = int32(c.u.seq.firstTraceable())
 		c.u.seq.protect(start, end, handler, exc, true)
 		c.u.seq.useLabel(end)
 		r := c.u.regs.alloc()

@@ -1223,10 +1223,8 @@ eval:
 					}
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
-					genPC := genFrame.instrPtr
-					if gen.giFrameState != FRAME_CREATED {
-						genPC++
-					}
+					genPC := genFrame.instrPtr + 1
+					created := gen.giFrameState == FRAME_CREATED
 					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
 					// pending is for the driver, except for a resumption after a
 					// yield from. INSTRUMENTED_RESUME has no such exception: with
@@ -1234,19 +1232,19 @@ eval:
 					// yield. (With none, the instructions are the plain ones.)
 					enter := !ts.entryBreaker()
 					if !enter && !ts.monitoringActive {
-						periodic := genPC == 0
-						if genPC > 0 {
+						periodic := created
+						if !created {
 							prev := instrAt(genInstrs, genPC-1)
 							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 						}
 						enter = !periodic
 					}
 					if enter {
-						if genPC != 0 { // not FRAME_CREATED
+						if !created {
 							yieldInstr := instrAt(genInstrs, genPC-1)
 							regStore(genFrame.localsplus, yieldInstr.A, Py_None)
-							genFrame.instrPtr = genPC
 						}
+						genFrame.instrPtr = genPC
 						gen.giFrameState = FRAME_EXECUTING
 						gen.giExcState.previous = ts.excInfo
 						ts.excInfo = &gen.giExcState
@@ -1259,8 +1257,8 @@ eval:
 						instrs = genInstrs
 						regs = frame.localsplus
 						pc = genPC
-						if pc == 0 && len(instrs) != 0 && instrAt(instrs, 0).Op == bytecode.OpNop {
-							pc = 1
+						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
+							pc++
 						}
 						continue
 					}
@@ -1338,10 +1336,8 @@ eval:
 					}
 					genCode := asCode(genFrame.fExecutable)
 					genInstrs := genCode.code
-					genPC := genFrame.instrPtr
-					if gen.giFrameState != FRAME_CREATED {
-						genPC++
-					}
+					genPC := genFrame.instrPtr + 1
+					created := gen.giFrameState == FRAME_CREATED
 					// RESUME's _CHECK_PERIODIC_IF_NOT_YIELD_FROM: work that is
 					// pending is for the driver, except for a resumption after a
 					// yield from. INSTRUMENTED_RESUME has no such exception: with
@@ -1349,23 +1345,23 @@ eval:
 					// yield. (With none, the instructions are the plain ones.)
 					enter := !ts.entryBreaker()
 					if !enter && !ts.monitoringActive {
-						periodic := genPC == 0
-						if genPC > 0 {
+						periodic := created
+						if !created {
 							prev := instrAt(genInstrs, genPC-1)
 							periodic = prev.Op == bytecode.OpYield && prev.Flags&1 == 0
 						}
 						enter = !periodic
 					}
 					if enter {
-						if genPC != 0 { // not FRAME_CREATED
+						if !created {
 							v := regs[in.A]
 							if v.IsNULL() {
 								v = Py_None
 							}
 							yieldInstr := instrAt(genInstrs, genPC-1)
 							regStore(genFrame.localsplus, yieldInstr.A, v)
-							genFrame.instrPtr = genPC
 						}
+						genFrame.instrPtr = genPC
 						gen.giFrameState = FRAME_EXECUTING
 						gen.giExcState.previous = ts.excInfo
 						ts.excInfo = &gen.giExcState
@@ -1378,8 +1374,8 @@ eval:
 						instrs = genInstrs
 						regs = frame.localsplus
 						pc = genPC
-						if pc == 0 && len(instrs) != 0 && instrAt(instrs, 0).Op == bytecode.OpNop {
-							pc = 1
+						if created && pc < len(instrs) && instrAt(instrs, pc).Op == bytecode.OpNop {
+							pc++
 						}
 						continue
 					}

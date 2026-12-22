@@ -462,6 +462,14 @@ This section follows Ekuma's approach where Go and Python allow it.
 - Generators and coroutines are shallow in Python, as in JavaScript: a suspended generator
   keeps its registers and pc on the heap, as Ekuma's generator does. The generator object and
   the registers of its frame are one allocation for frames of up to 33 registers.
+- A call of a generator, coroutine or async generator function makes the object from the flags
+  of the code (`makeGenerator`), without entering the loop. CPython's `RETURN_GENERATOR` is a
+  NOP in the code, marked by a flag: a frame that has not started waits at it, starts at the
+  instruction after it (`bytecode.FirstTraceable`, C's `_co_firsttraceable`), and raises the
+  exception of a `throw()` there, outside every handler of the code. In a generator expression
+  the `GET_ITER` (`GET_AITER`) of its outermost iterable comes before it, as in CPython 3.15:
+  the call runs that one instruction (`genexpr_get_iter`), the argument `.0` stays the
+  iterable, and the iterator has a register of its own.
 - `SEND` runs an exact generator or coroutine, and `FOR_ITER` an exact generator, in the
   caller's loop when its frame is not executing, as CPython's `SEND_GEN` and `FOR_ITER_GEN`
   do. The generator's frame is linked behind the caller's and is not an entry frame. A yield

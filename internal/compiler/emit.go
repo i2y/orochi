@@ -12,6 +12,7 @@ package compiler
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/i2y/orochi/internal/ast"
@@ -133,6 +134,29 @@ func (s *instrSequence) insertUnlabeledSequence(pos int, ann *instrSequence) {
 		}
 	}
 }
+
+// insertInstruction translates _PyInstructionSequence_InsertInstruction: it
+// inserts an instruction at pos, and every label at or after pos moves with
+// its instruction.
+func (s *instrSequence) insertInstruction(pos int, loc location, op bytecode.Op, flags uint8, a, b, c int32) {
+	s.instrs = slices.Insert(s.instrs, pos, bytecode.Instr{Op: op, Flags: flags, A: a, B: b, C: c})
+	s.positions = slices.Insert(s.positions, pos, posOf(loc))
+	// fix the labels map
+	for id, pc := range s.labels {
+		if int(pc) >= pos {
+			s.labels[id] = pc + 1
+		}
+	}
+	for i := range s.fixups {
+		if s.fixups[i].pc >= pos {
+			s.fixups[i].pc++
+		}
+	}
+}
+
+// firstTraceable returns the index of the instruction after the one that
+// stands for RETURN_GENERATOR, which the unit has.
+func (s *instrSequence) firstTraceable() int { return bytecode.FirstTraceable(s.instrs, true) }
 
 func (s *instrSequence) emit(loc location, op bytecode.Op, flags uint8, a, b, c int32) int {
 	s.instrs = append(s.instrs, bytecode.Instr{Op: op, Flags: flags, A: a, B: b, C: c})

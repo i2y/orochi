@@ -393,6 +393,13 @@ func (c *compiler) enterScope(name string, scopeType int, key any, lineno int, p
 	if scopeType != COMPILE_SCOPE_MODULE {
 		c.setQualname()
 	}
+	// Add the generator prefix instructions. orochi: the call makes the
+	// generator from the flags of the code (makeGenerator), so
+	// RETURN_GENERATOR is a NOP, with its location, that a generator which
+	// has not started waits at; there is no POP_TOP of the generator.
+	if ste.SteCoroutine || ste.SteGenerator {
+		c.u.seq.emit(location{Lineno: lineno, EndLineno: lineno, ColOffset: -1, EndColOffset: -1}, bytecode.OpNop, bytecode.InstrFlagReturnGenerator, 0, 0, 0)
+	}
 	// orochi has no RESUME operation because register frames do not need its
 	// stack-depth side effect. A leading NOP carries the same observable line
 	// number (0 for modules, the definition line for functions and classes).

@@ -37,7 +37,33 @@ const (
 	// On ForIter, the next instruction is a non-entry UnpackSequence of the
 	// iterated value into registers that include the value's own.
 	InstrFlagForIterUnpack = 0x01
+	// On Nop, the place of RETURN_GENERATOR (FirstTraceable).
+	InstrFlagReturnGenerator = 0x01
 )
+
+// FirstTraceable returns the index of the instruction at which a frame of a
+// code object with the instructions instrs starts: CPython's
+// _co_firsttraceable, the first RESUME that is not RESUME_AT_GEN_EXPR_START.
+// It is 0 but for the code of a generator, coroutine or async generator
+// (generator says whether the code has one of their flags), where the
+// instructions before it are those that CPython runs before a frame belongs
+// to the generator: the GET_ITER or GET_AITER of a generator expression and
+// RETURN_GENERATOR, which is a Nop here (InstrFlagReturnGenerator).
+func FirstTraceable(instrs []Instr, generator bool) int {
+	if !generator {
+		return 0
+	}
+	for pc := 0; pc < 2 && pc+1 < len(instrs); pc++ {
+		in := instrs[pc]
+		if in.Op == OpNop && in.Flags&InstrFlagReturnGenerator != 0 {
+			return pc + 1
+		}
+		if in.Op != OpGetIter && in.Op != OpGetAIter {
+			break
+		}
+	}
+	return 0
+}
 
 // Position is the source span of an instruction: lines from 1, columns as
 // UTF-8 byte offsets from 0, as CPython's co_positions(). A line of -1
@@ -103,8 +129,9 @@ type Const struct {
 // registers of the free variables: what CPython's MAKE_CELL and
 // COPY_FREE_VARS do at the start of the code. Calling a generator,
 // coroutine or async generator function makes the generator object without
-// running the code (CPython's RETURN_GENERATOR); the first instruction runs
-// when it is first resumed.
+// running the code (CPython's RETURN_GENERATOR), but for the instruction
+// that makes the iterator of a generator expression; the instructions from
+// FirstTraceable on run when it is first resumed.
 type Code struct {
 	Name, QualName, Filename string
 

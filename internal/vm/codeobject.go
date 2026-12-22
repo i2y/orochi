@@ -90,6 +90,9 @@ type PyCodeObject struct {
 	// optimized, and without cell or free variables. The properties are
 	// immutable, so the eval loop need not re-test each one per call.
 	coSimpleCall bool
+	// coFirsttraceable is the index of the instruction that a frame of the
+	// code starts at (_co_firsttraceable, bytecode.FirstTraceable).
+	coFirsttraceable uint8
 
 	coLocalsplusnames *TupleObject
 	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
@@ -1288,6 +1291,7 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	} else {
 		co.code = slices.Clone(con.code)
 	}
+	co.coFirsttraceable = uint8(bytecode.FirstTraceable(co.code, co.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0))
 	// orochi: the instructions are specialized and the inline caches made
 	// when a frame first runs the code (codeReady), not here.
 }

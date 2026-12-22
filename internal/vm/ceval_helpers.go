@@ -1535,6 +1535,33 @@ func _PyEval_FormatAwaitableError(ts *ThreadState, typ *TypeObject, oparg int) {
 	}
 }
 
+// _PyEval_GetAIter is GET_AITER: the asynchronous iterator of obj, or NULL
+// with an exception set. orochi: C has the code in the instruction; here the
+// call that makes an asynchronous generator expression runs it too.
+func _PyEval_GetAIter(ts *ThreadState, obj Value) Value {
+	typ := Py_TYPE(obj)
+	getter := typ.AmAiter
+	if getter == nil {
+		PyErr_Format(ts, PyExc_TypeError,
+			"'async for' requires an object with "+
+				"__aiter__ method, got %.100s",
+			typ.TpName)
+		return NULL
+	}
+	iter := getter(ts, obj)
+	if iter.IsNULL() {
+		return NULL
+	}
+	if Py_TYPE(iter).AmAnext == nil {
+		PyErr_Format(ts, PyExc_TypeError,
+			"'async for' received an object from __aiter__ "+
+				"that does not implement __anext__: %.100s",
+			Py_TYPE(iter).TpName)
+		return NULL
+	}
+	return iter
+}
+
 // _PyEval_GetANext is GET_ANEXT: the awaitable of aiter.__anext__().
 func _PyEval_GetANext(ts *ThreadState, aiter Value) Value {
 	var getter unaryfunc

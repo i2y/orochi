@@ -1180,7 +1180,7 @@ func jumpCopyForMissing(code *PyCodeObject, frame *_PyInterpreterFrame, sourceLi
 
 // jumpForHead returns the OpForIter of the innermost for loop whose body pc
 // is in, or -1. The loop-exit operand of OpForIter delimits the body.
-func jumpForHead(instrs []bytecode.Instr, pc int) int {
+func jumpForHead(code *PyCodeObject, instrs []bytecode.Instr, pc int) int {
 	best := -1
 	for head, in := range instrs {
 		if in.Op != bytecode.OpForIter {
@@ -1198,6 +1198,11 @@ func jumpForHead(instrs []bytecode.Instr, pc int) int {
 			continue
 		}
 		start := head + 1
+		if first := int(code.coFirsttraceable); head < first {
+			// The RETURN_GENERATOR and RESUME of a generator expression
+			// come between them.
+			start = skipInitialNop(instrs, first)
+		}
 		for tail, x := range instrs[start:] {
 			if (x.Op == bytecode.OpJump || x.Op == bytecode.OpJumpBackward) && int(x.A) == start {
 				end := start + tail
@@ -1278,8 +1283,8 @@ func jumpNormallyReachable(instrs []bytecode.Instr) []bool {
 // jumpIncompatibleMessage chooses CPython's explanation for the closest
 // register-form restriction.
 func jumpIncompatibleMessage(code *PyCodeObject, instrs []bytecode.Instr, reach []bool, source, target int, missing int32) string {
-	sourceFor := jumpForHead(instrs, source)
-	targetFor := jumpForHead(instrs, target)
+	sourceFor := jumpForHead(code, instrs, source)
+	targetFor := jumpForHead(code, instrs, target)
 	if targetFor >= 0 && targetFor != sourceFor {
 		return "can't jump into the body of a for loop"
 	}
@@ -1933,9 +1938,7 @@ func PyFrame_New(ts *ThreadState, code *PyCodeObject, globals *DictObject, local
 	f.fFrame = frame
 	f.fFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
 	// This frame needs to be "complete", so pretend that the first RESUME ran:
-	// orochi: orochi's code has no prologue: the frame is complete at its
-	// first instruction.
-	f.fFrame.instrPtr = 0
+	f.fFrame.instrPtr = int(code.coFirsttraceable)
 	return f
 }
 

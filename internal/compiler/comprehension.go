@@ -250,12 +250,8 @@ func (c *compiler) popInlinedComprehensionState(loc location, state *inlinedComp
 }
 
 // iterStackPosition is CPython's IterStackPosition: where the outermost
-// iterable of a comprehension is when its generator starts.
-//
-// orochi: the registers of a frame play the value stack. A generator
-// expression's iterator is made by its caller, since orochi's call of a
-// generator function runs no code of the generator's frame (CPython's
-// RETURN_GENERATOR prefix does), so its iterator is the argument .0.
+// iterable of a comprehension is when its generator starts. orochi: the
+// registers of a frame play the value stack.
 const (
 	iterableInLocal = iota // ITERABLE_IN_LOCAL: the iterable is the argument .0
 	iterableOnStack        // ITERABLE_ON_STACK: an inlined comprehension's iterable register
@@ -544,8 +540,19 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 			return c.err
 		}
 		if kind == compGenexp {
+			// Insert GET_ITER before RETURN_GENERATOR.
+			// https://docs.python.org/3/reference/expressions.html#generator-expressions
+			//
+			// orochi: the call that makes the generator runs it
+			// (genexpr_get_iter). RESUME_AT_GEN_EXPR_START and LOAD_FAST 0
+			// have no instructions of their own.
+			op := bytecode.OpGetIter
+			if outermost.IsAsync != 0 {
+				op = bytecode.OpGetAIter
+			}
+			outerIter = c.u.regs.alloc()
+			c.u.seq.insertInstruction(0, LOC(outermost.Iter), op, 0, outerIter, 0, 0)
 			iterPos = iteratorOnStack
-			outerIter = 0
 		}
 	}
 
@@ -592,7 +599,7 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 		// codegen_wrap_in_stopiteration_handler for generator expressions.
 		start, end, handler := c.u.seq.newLabel(), c.u.seq.newLabel(), c.u.seq.newLabel()
 		exc := c.u.regs.allocRun(2)
-		c.u.seq.labels[start.id] = 0
+		c.u.seq.labels[start.id] = int32(c.u.seq.firstTraceable())
 		c.u.seq.protect(start, end, handler, exc, true)
 		c.u.seq.useLabel(end)
 		ret := c.u.regs.alloc()
@@ -637,17 +644,6 @@ func (c *compiler) codegenComprehension(owner ast.ExprTy, elt, val ast.ExprTy, g
 	outer := c.u.regs.alloc()
 	if ex := c.codegenComprehensionIter(outermost, outer); ex != nil {
 		return ex
-	}
-	if kind == compGenexp {
-		// CPython makes the iterator of a generator expression before
-		// RETURN_GENERATOR, in the frame of the call that has not started
-		// yet: an error of it is raised at the call, whose location is the
-		// whole expression. orochi makes it here, at that location.
-		if outermost.IsAsync != 0 {
-			c.u.seq.emit(loc, bytecode.OpGetAIter, 0, outer, outer, 0)
-		} else {
-			c.u.seq.emit(loc, bytecode.OpGetIter, 0, outer, outer, 0)
-		}
 	}
 	c.emitCallRun(loc, dst, fn, outer)
 	if isAsyncComprehension && kind != compGenexp {

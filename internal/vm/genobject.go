@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"unsafe"
 	"weak"
+
+	"github.com/i2y/orochi/internal/bytecode"
 )
 
 // The states of a generator's frame (CPython's PyFrameState). The free
@@ -301,14 +303,14 @@ func gen_send_ex(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value) P
 	if FRAME_STATE_SUSPENDED(frameState) {
 		// Push arg onto the frame's value stack. orochi: a suspended frame
 		// waits at its Yield, whose register A receives the sent value, and
-		// goes on after it; a frame that has not started takes no value, and
-		// a thrown exception is raised at the Yield itself.
+		// goes on after it; a frame that has not started takes no value and
+		// goes on after its RETURN_GENERATOR, and a thrown exception is raised
+		// at the Yield or RETURN_GENERATOR itself.
 		argObj := arg
 		if argObj.IsNULL() {
 			argObj = Py_None
 		}
 		frame.localsplus[_PyFrame_GetCode(frame).code[frame.instrPtr].A] = argObj
-		frame.instrPtr++
 	} else {
 		*presult = NULL
 		if (frameState == FRAME_CREATED || frameState == FRAME_CREATED_RECORDED) && !arg.IsNULL() && !Is(arg, Py_None) {
@@ -341,6 +343,7 @@ func gen_send_ex(ts *ThreadState, gen *PyGenObject, arg Value, presult *Value) P
 			ts.interp.fin.coroutineStarts(ts, gen)
 		}
 	}
+	frame.instrPtr++
 	gen.giFrameState = FRAME_EXECUTING
 	return gen_send_ex2(ts, gen, frame, arg, presult, false)
 }
@@ -1013,6 +1016,13 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	_PyFrame_Initialize(ts, genFrame, fn, locals, code, nil)
 	_PyFrame_MakeCellsAndFreeVars(genFrame, code, fn)
 	framestressPoisonFrame(genFrame)
+	if code.coFirsttraceable > 1 && !genexpr_get_iter(ts, genFrame, code) {
+		return NULL
+	}
+	// The frame waits at RETURN_GENERATOR and starts at the instruction
+	// after it. orochi: C's waits at the POP_TOP after it, but raises the
+	// exception of a throw() at RETURN_GENERATOR.
+	genFrame.instrPtr = int(code.coFirsttraceable) - 1
 	gen.giFrameState = FRAME_CREATED
 	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	genFrame.gen = gen
@@ -1027,6 +1037,36 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 		ts.interp.fin.trackYoung(ts, gen)
 	}
 	return genv
+}
+
+// genexpr_get_iter runs the instruction of a generator expression that
+// comes before CPython's RETURN_GENERATOR: the GET_ITER, or GET_AITER, of
+// its outermost iterable, which the argument .0 of the frame holds. It
+// reports whether it succeeded.
+//
+// orochi: C runs it in the frame of the call, which is incomplete until its
+// first RESUME that is not RESUME_AT_GEN_EXPR_START (_PyFrame_IsIncomplete):
+// no traceback, f_back or sys._getframe() sees it. Here the frame, already
+// the generator's own, is not linked while the instruction runs. The events
+// of an error, which C reports for the incomplete frame, name its code.
+func genexpr_get_iter(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject) bool {
+	in := &code.code[0]
+	var iter Value
+	if in.Op == bytecode.OpGetIter {
+		iter = PyObject_GetIter(ts, frame.localsplus[in.B])
+	} else {
+		iter = _PyEval_GetAIter(ts, frame.localsplus[in.B])
+	}
+	if iter.IsNULL() {
+		if ts.monitoringActive {
+			ensureCodeInstrumentation(ts.interp, code)
+			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, 0)
+			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_UNWIND, 0)
+		}
+		return false
+	}
+	frame.localsplus[in.A] = iter
+	return true
 }
 
 // Coroutine Object

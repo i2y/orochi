@@ -203,16 +203,19 @@ func monitoringLine(co *PyCodeObject, pc int) int32 {
 }
 
 // initializeMonitoringLines translates initialize_lines for orochi's
-// one-position-per-instruction table. The first NOP is orochi's RESUME.
+// one-position-per-instruction table. The first NOP is orochi's RESUME. The
+// instructions before it have no events.
 func initializeMonitoringLines(co *PyCodeObject, instrs []bytecode.Instr) []bool {
 	starts := make([]bool, len(instrs))
 	currentLine := int32(-1)
-	for pc, in := range instrs {
+	first := int(co.coFirsttraceable)
+	for pc, in := range instrs[first:] {
+		pc += first
 		line := monitoringLine(co, pc)
 		// RESUME, END_FOR, END_SEND, END_ASYNC_FOR and POP_ITER cannot start
 		// line events in CPython. orochi has only RESUME's initial NOP; the
 		// others are parts of compound register instructions.
-		if pc == 0 && in.Op == bytecode.OpNop {
+		if pc == first && in.Op == bytecode.OpNop {
 			continue
 		}
 		if line >= 0 && line != currentLine {
@@ -354,8 +357,9 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	lineActive := md.active[PY_MONITORING_EVENT_LINE] != 0
 	instructionActive := md.active[PY_MONITORING_EVENT_INSTRUCTION] != 0
 	any := false
+	first := int(co.coFirsttraceable)
 	for pc, in := range md.generic {
-		if pc == 0 && in.Op == bytecode.OpNop {
+		if pc < first || pc == first && in.Op == bytecode.OpNop {
 			continue
 		}
 		if lineActive {
@@ -721,20 +725,21 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 	co := asCode(frame.fExecutable)
 	ensureCodeInstrumentation(ts.interp, co)
 	at := -1
-	if pc == 0 {
+	first := int(co.coFirsttraceable)
+	if pc == first {
 		// A new frame (or the first resumption of a generator): whatever
 		// state the frame struct held belongs to its previous use.
 		// CPython does not fire the line event of the instruction after RESUME
 		// when it is on RESUME's own line (an empty module, "def f(): pass")
 		// unless RESUME is instrumented, that is, unless a tool has PY_START.
 		frame.monLine = -1
-		if monitoringEventTools(co, PY_MONITORING_EVENT_PY_START, 0) == 0 {
-			frame.monLine = monitoringLine(co, 0)
+		if monitoringEventTools(co, PY_MONITORING_EVENT_PY_START, first) == 0 {
+			frame.monLine = monitoringLine(co, first)
 		}
 		if ts.monLinesFired != nil {
 			delete(ts.monLinesFired, frame)
 		}
-		at = 0
+		at = first
 	} else if pc > 0 && pc <= len(co.code) && monitoringBaseOp(co, pc-1) == bytecode.OpYield {
 		at = pc - 1
 	}
@@ -742,7 +747,7 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 		return pc, false
 	}
 	event := PY_MONITORING_EVENT_PY_START
-	if at != 0 {
+	if at != first {
 		event = PY_MONITORING_EVENT_PY_RESUME
 	}
 	if monitoringEventTools(co, event, at) == 0 {

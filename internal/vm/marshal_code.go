@@ -1220,9 +1220,9 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	in := &v.instrs[pc]
 	v.pc = pc
 	v.steps++
-	if pc == 0 && v.codeYields() {
-		// throw() into a generator that has not started raises at its
-		// first instruction (gen_send_ex2).
+	if v.codeYields() && pc == bytecode.FirstTraceable(v.instrs, true) {
+		// An exception of the work that RESUME does (a signal handler, the
+		// callback of a tool) is raised at the first instruction.
 		v.raises()
 	}
 	obj := avObj
@@ -1856,6 +1856,10 @@ func (v *marshalVerifier) precheck() error {
 			// on. Flag 2 is the loader's move-chain specialization, which
 			// generic marshal data must not contain.
 			maxFlags = 1
+		case bytecode.OpNop:
+			if pc == bytecode.FirstTraceable(v.instrs, true)-1 {
+				maxFlags = bytecode.InstrFlagReturnGenerator
+			}
 		case bytecode.OpLoadCommonConstant:
 			ok = b >= 0 && b < int64(v.ncommon)
 		case bytecode.OpCheckFast, bytecode.OpDeleteFast, bytecode.OpDeleteDeref:
