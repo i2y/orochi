@@ -120,3 +120,45 @@ with tempfile.TemporaryDirectory() as d:
         t.join()
 `)
 }
+
+// TestAllowThreadsFopen opens FIFOs whose other end another thread opens with
+// the functions of ssl that use Py_fopen.
+func TestAllowThreadsFopen(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, ssl, subprocess, tempfile, threading, time
+
+def later(f):
+    def run():
+        time.sleep(0.05)
+        f()
+    t = threading.Thread(target=run)
+    t.start()
+    return t
+
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'f')
+    subprocess.check_call(['mkfifo', path])
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    def write():
+        fd = os.open(path, os.O_WRONLY)
+        time.sleep(0.05)
+        os.write(fd, b'text\n')
+        os.close(fd)
+    t = later(write)
+    try:
+        ctx.load_dh_params(path)
+    except ssl.SSLError as e:
+        print(e.reason)
+    t.join()
+    got = []
+    def read():
+        with open(path, 'rb') as f:
+            got.append(f.read())
+    t = later(read)
+    ctx.keylog_filename = path
+    print(ctx.keylog_filename == path)
+    ctx.keylog_filename = None
+    t.join()
+    print(got)
+`)
+}
