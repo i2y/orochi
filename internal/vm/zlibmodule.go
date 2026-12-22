@@ -255,7 +255,24 @@ func _BlocksOutputBuffer_InitWithSize(ts *ThreadState, buffer *_BlocksOutputBuff
 
 	// ensure .list was set to NULL
 
-	// the first block
+	// the first block. orochi: of at most initBlockMax bytes. The system
+	// gives C only the pages that the output fills, but Go can clear the
+	// whole block, so a large size (bufsize and length, which the program
+	// chooses) would take that memory for a small output. The buffer grows
+	// when the output is larger. A size that C cannot allocate is still an
+	// error.
+	const initBlockMax = 16 * 1024 * 1024
+	if init_size > initBlockMax {
+		if uint(init_size) > uint(maxSsize)-PyBytesObject_SIZE {
+			PyErr_SetString(ts, PyExc_OverflowError, "byte string is too large")
+			return -1
+		}
+		if allocTooLarge(init_size) {
+			PyErr_NoMemory(ts)
+			return -1
+		}
+		init_size = initBlockMax
+	}
 	b = PyBytes_FromStringAndSizeNULL(ts, init_size)
 	if b.IsNULL() {
 		return -1

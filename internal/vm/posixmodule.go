@@ -3321,15 +3321,14 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 	// orochi: C reads into the memory of a new bytes object of length
 	// bytes and shrinks it (_PyBytes_Resize); the bytes object is made
 	// from the bytes read.
-	buffer := bufferedNewBytes(ts, length)
-	if buffer == nil {
-		return NULL
-	}
-
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
 	defer sandboxFdDone(ts, fd)
+	buffer := bufferedNewBytes(ts, read_size(fd, length))
+	if buffer == nil {
+		return NULL
+	}
 	n = _Py_read(ts, fd, buffer)
 	if n == -1 {
 		return NULL

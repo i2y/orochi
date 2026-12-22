@@ -254,6 +254,17 @@ func bytesFromSlice(b []byte) Value {
 	return PyBytes_FromStringAndSize(unsafe.String(unsafe.SliceData(b), len(b)))
 }
 
+// bytesFromPart returns a bytes object of the first n bytes of b, which the
+// caller no longer uses: C's _PyBytes_Resize of a new object to a smaller
+// size. It copies them unless most of b is used, as the object would keep
+// all of b.
+func bytesFromPart(b []byte, n int) Value {
+	if len(b)-n > len(b)/8 {
+		return PyBytes_FromStringAndSize(string(b[:n]))
+	}
+	return bytesFromSlice(b[:n])
+}
+
 // bytesLikeContents returns the bytes of obj, a bytes-like object, or
 // raises TypeError as PyObject_GetBuffer does. orochi: a shortcut for
 // the callers in other files that want the bytes as a string

@@ -1413,6 +1413,7 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 		n = min(have, n)
 		return _bufferedreader_read_fast(ts, self, n)
 	}
+	n = _bufferedreader_read_size(self, n, 0)
 	res = bufferedNewBytes(ts, n)
 	if res == nil {
 		return NULL
@@ -1437,10 +1438,7 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 	if r == -2 {
 		r = 0
 	}
-	if n > r {
-		res = res[:r] // _PyBytes_Resize(&res, r)
-	}
-	return bytesFromSlice(res)
+	return bytesFromPart(res, r) // _PyBytes_Resize(&res, r)
 }
 
 func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buffer, readinto1 bool) Value {
@@ -2338,7 +2336,9 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		return _bufferedreader_read_fast(ts, self, n)
 	}
 
-	res = bufferedNewBytes(ts, n)
+	// orochi: the memory for what a large n finds in the file, which grows
+	// when there is more (see read_size).
+	res = bufferedNewBytes(ts, _bufferedreader_read_size(self, n, current_size))
 	if res == nil {
 		goto error
 	}
@@ -2366,6 +2366,15 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		if r == 0 {
 			break
 		}
+		if len(out) < n {
+			if written == len(out) {
+				if out = growBytes(ts, out, n); out == nil {
+					goto error
+				}
+				res = out
+			}
+			r = min(r, len(out)-written)
+		}
 		r = _bufferedreader_raw_read(ts, self, out[written:], r)
 		if r == -1 {
 			goto error
@@ -2373,12 +2382,20 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		if r == 0 || r == -2 {
 			/* EOF occurred or read() would block. */
 			if r == 0 || written > 0 {
-				return bytesFromSlice(res[:written]) // _PyBytes_Resize(&res, written)
+				return bytesFromPart(res, written) // _PyBytes_Resize(&res, written)
 			}
 			return Py_None
 		}
 		remaining -= r
 		written += r
+	}
+	if len(out) < n {
+		out = bufferedNewBytes(ts, n)
+		if out == nil {
+			goto error
+		}
+		copy(out, res[:written])
+		res = out
 	}
 	self.pos = 0
 	self.rawPos = 0
@@ -2394,7 +2411,7 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		if r == 0 || r == -2 {
 			/* EOF occurred or read() would block. */
 			if r == 0 || written > 0 {
-				return bytesFromSlice(res[:written]) // _PyBytes_Resize(&res, written)
+				return bytesFromPart(res, written) // _PyBytes_Resize(&res, written)
 			}
 			return Py_None
 		}
@@ -2418,6 +2435,31 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 
 error:
 	return NULL
+}
+
+// _bufferedreader_read_size is the size of the first memory for a read of n
+// bytes, of which the buffer holds current_size: n, but for a large n of an
+// exact FileIO, whose read makes one read of the system.
+func _bufferedreader_read_size(self *buffered, n, current_size int) int {
+	if n <= read_size_first || self.fastClosedChecks == 0 {
+		return n
+	}
+	raw := PyFileIO_CAST(self.raw)
+	if raw.fd < 0 {
+		return n
+	}
+	return min(n, current_size+read_size(raw.fd, n))
+}
+
+// growBytes returns more memory for the bytes b, at most size, or nil with
+// MemoryError.
+func growBytes(ts *ThreadState, b []byte, size int) []byte {
+	grown := bufferedNewBytes(ts, min(size, max(2*len(b), read_size_first)))
+	if grown == nil {
+		return nil
+	}
+	copy(grown, b)
+	return grown
 }
 
 func _bufferedreader_peek_unlocked(ts *ThreadState, self *buffered) Value {

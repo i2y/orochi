@@ -641,3 +641,32 @@ for kw in {}, {'preset': 1}, {'preset': 9}, {'format': lzma.FORMAT_ALONE}, {'fil
         print(got == data, d.eof)
 `)
 }
+
+// TestZlibLargeBufsize gives sizes of the output buffer beyond the output,
+// and outputs beyond the first block of the buffer.
+func TestZlibLargeBufsize(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import zlib
+data = b'0123456789abcdef' * (20 << 16)
+c = zlib.compress(data)
+s = zlib.compress(b'abc' * 100)
+for n in 0, 1, 100, 1 << 20, (1 << 24) - 1, 1 << 24, (1 << 24) + 1, len(data) - 1, len(data), len(data) + 1, 1 << 31, 1 << 32:
+    print(n)
+    if n > 1000: print(zlib.decompress(c, 15, n) == data)
+    t(zlib.decompress, s, 15, n)
+    t(zlib.decompress, s[:-1], 15, n)
+    t(zlib.decompress, b'abc', 15, n)
+    d = zlib.decompressobj()
+    d.decompress(s, 5)
+    t(d.flush, n)
+    if n > 1000:
+        d = zlib.decompressobj()
+        x = d.decompress(c, 5)
+        print(x + d.flush(n) == data, d.eof)
+for n in 1 << 62, (1 << 63) - 34, (1 << 63) - 33, (1 << 63) - 32, (1 << 63) - 1, 1 << 63, -1:
+    t(zlib.decompress, s, 15, n)
+    d = zlib.decompressobj()
+    d.decompress(s, 5)
+    t(d.flush, n)
+`)
+}

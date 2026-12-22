@@ -914,6 +914,39 @@ func _io_FileIO_readall_impl(ts *ThreadState, self *fileio, cls *TypeObject) Val
 	return bytesFromSlice(result)
 }
 
+// read_size_first is the size from which read_size looks at the file.
+const read_size_first = 1 << 20
+
+// read_size is the size of the memory for a read of size bytes from fd.
+// orochi: C allocates size bytes and shrinks the object afterwards, and the
+// system gives only the pages that the read fills. In Go a large array can
+// be cleared when it is made, and it counts for the pace of the collector,
+// so a program that reads a short file with a size of gigabytes (as one
+// that an archive names) would use that memory. So a large size becomes
+// what one read can return: the rest of a regular file (at least
+// read_size_first bytes, as the files of procfs have the size 0), or the
+// room of a pipe.
+func read_size(fd, size int) int {
+	if size <= read_size_first {
+		return size
+	}
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil {
+		return size
+	}
+	switch st.Mode & unix.S_IFMT {
+	case unix.S_IFIFO:
+		return read_size_first
+	case unix.S_IFREG:
+		pos, err := unix.Seek(fd, 0, unix.SEEK_CUR)
+		if err != nil || pos < 0 {
+			return size
+		}
+		return min(size, max(read_size_first, int(max(st.Size-pos, 0))))
+	}
+	return size
+}
+
 /*[clinic input]
 _io.FileIO.read
     cls: defining_class
@@ -980,15 +1013,14 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 	// immutable here: bytes is that memory, which becomes the bytes object
 	// (PyBytes_FromStringAndSize(NULL, size) with its errors:
 	// bufferedNewBytes in bufferedio.go).
-	bytes := bufferedNewBytes(ts, size)
-	if bytes == nil {
-		return NULL
-	}
-
 	if !sandboxFdUse(ts, self.fd) { // orochi: sandbox_fds.go
 		return NULL
 	}
 	defer sandboxFdDone(ts, self.fd)
+	bytes := bufferedNewBytes(ts, read_size(self.fd, size))
+	if bytes == nil {
+		return NULL
+	}
 	n = _Py_read_ex(ts, self.fd, bytes, self.regular())
 	if n == -1 {
 		/* copy errno because Py_DECREF() can indirectly modify it */
@@ -1000,12 +1032,7 @@ func _io_FileIO_read_impl(ts *ThreadState, self *fileio, cls *TypeObject, size i
 		return NULL
 	}
 
-	if n != size {
-		// _PyBytes_Resize(&bytes, n)
-		return PyBytes_FromStringAndSize(string(bytes[:n]))
-	}
-
-	return bytesFromSlice(bytes)
+	return bytesFromPart(bytes, n) // _PyBytes_Resize(&bytes, n)
 }
 
 /*[clinic input]
