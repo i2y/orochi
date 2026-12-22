@@ -31,10 +31,10 @@ else:
 '''
 def others(fd, what):
     return [subprocess.Popen([python, '-S', '-c', other, str(fd), what], pass_fds=[fd]) for _ in range(2)]
-def feed(send):
-    for i in range(200):
+def feed(send, times):
+    for i in range(times):
         send(b'a')
-        time.sleep(0.0005)
+        time.sleep(0.1 / times)
 def stop(procs, send):
     for p in procs:
         while p.poll() is None:
@@ -43,10 +43,10 @@ def stop(procs, send):
 def forever(f, *args):
     while True:
         f(*args)
-def contended(label, send, f, *args):
+def contended(label, send, f, *args, times=200):
     results = set()
     for i in range(5):
-        th = threading.Thread(target=feed, args=(send,))
+        th = threading.Thread(target=feed, args=(send, times))
         th.start()
         signal.signal(signal.SIGALRM, boom)
         armed[0] = 0
@@ -66,7 +66,8 @@ def connect(b):
     with socket.create_connection(server.getsockname()) as c:
         c.send(b)
 procs = others(server.fileno(), 'accept')
-contended('accept', connect, lambda: server.accept()[0].close())
+# Each connection takes a port of the machine for a while.
+contended('accept', connect, lambda: server.accept()[0].close(), times=100)
 stop(procs, connect)
 `)
 }

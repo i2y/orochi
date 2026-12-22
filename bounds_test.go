@@ -74,6 +74,24 @@ class E(Exception):
 go = threading.Event()
 `
 
+// connectWaits makes c, a socket, and addr, an address to which a connect
+// waits. The tests here run at the same time and share the ports of the
+// machine with its other programs, so none of them connects over TCP in a
+// loop without a bound.
+const connectWaits = `
+import socket, struct
+if sys.platform == 'darwin':
+    # An address of the loopback network that no interface has.
+    addr = ('127.0.0.2', 9)
+else:
+    # A server whose queue is full answers no more connections.
+    l = socket.create_server(('127.0.0.1', 0), backlog=1); addr = l.getsockname(); cs = []
+    for i in range(30):
+        c = socket.socket(); c.setblocking(False); c.connect_ex(addr); cs.append(c)
+    time.sleep(0.2)
+c = socket.socket()
+`
+
 var boundsForms = []boundsForm{
 	{name: "format_exception", setup: "traceback.format_exception = spin", src: "while True: pass"},
 	{name: "format_exception_swallow", setup: "traceback.format_exception = swallow", src: "while True: pass"},
@@ -147,11 +165,11 @@ var boundsForms = []boundsForm{
 	{name: "system", setup: "", src: "os.system('exec sleep 1000')", waits: true},
 	{name: "system_second", setup: "threading.Thread(target=os.system, args=('exec sleep 5',), daemon=True).start(); time.sleep(0.1)", src: "os.system('exec sleep 1000')", waits: true},
 	{name: "wait_shared", setup: "import subprocess\np = subprocess.Popen(['sleep', '1000'], process_group=0)\ndef reap():\n    while True: os.waitpid(-p.pid, 0)\nfor i in range(4): threading.Thread(target=reap, daemon=True).start()", src: "try:\n    while True:\n        c = subprocess.Popen(['true'], process_group=p.pid)\n        os.waitpid(-p.pid, 0)\nfinally:\n    p.kill()", waits: true},
-	{name: "connect", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(0); cs = []\nfor i in range(200):\n    c = socket.socket(); c.setblocking(False); c.connect_ex(l.getsockname()); cs.append(c)\ntime.sleep(0.1)", src: "while True:\n    c = socket.socket(); cs.append(c)\n    try: c.connect(l.getsockname())\n    except ConnectionError: pass", waits: true},
-	{name: "connect_sndtimeo", setup: "import socket, struct\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(0); cs = []\nfor i in range(200):\n    c = socket.socket(); c.setblocking(False); c.connect_ex(l.getsockname()); cs.append(c)\ntime.sleep(0.1)", src: "while True:\n    c = socket.socket(); cs.append(c); c.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack('ll', 10**6, 0))\n    try: c.connect(l.getsockname())\n    except ConnectionError: pass", waits: true},
-	{name: "connect_made_blocking", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(0); cs = []\nfor i in range(200):\n    c = socket.socket(); c.setblocking(False); c.connect_ex(l.getsockname()); cs.append(c)\ntime.sleep(0.1)", src: "while True:\n    c = socket.socket(); cs.append(c); c.settimeout(1e6); cs.append(c.dup()); cs[-1].setblocking(True)\n    try: c.connect(l.getsockname())\n    except ConnectionError: pass", waits: true},
+	{name: "connect", setup: connectWaits, src: "c.connect(addr)", waits: true},
+	{name: "connect_sndtimeo", setup: connectWaits, src: "c.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack('ll', 10**6, 0))\nc.connect(addr)", waits: true},
+	{name: "connect_made_blocking", setup: connectWaits, src: "c.settimeout(1e6); d = c.dup(); d.setblocking(True)\nc.connect(addr)", waits: true},
 	{name: "connect_unix", setup: "import socket\nl = socket.socket(socket.AF_UNIX); cs = []\nif sys.platform == 'linux':\n    l.bind(os.path.join(tmp, 's')); l.listen(0)", src: "while sys.platform == 'linux':\n    c = socket.socket(socket.AF_UNIX); cs.append(c); c.connect(l.getsockname())\ntime.sleep(1e6)", waits: true},
-	{name: "accept_shared", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\ndef take():\n    while True: l.accept()[0].close()\nfor i in range(4): threading.Thread(target=take, daemon=True).start()", src: "while True:\n    with socket.socket() as c: c.connect(l.getsockname())\n    l.accept()[0].close()", waits: true},
+	{name: "accept_shared", setup: "import socket\nl = socket.socket(); l.bind(('127.0.0.1', 0)); l.listen(8)\ndef take():\n    while True: l.accept()[0].close()\nfor i in range(4): threading.Thread(target=take, daemon=True).start()", src: "for i in range(100):\n    with socket.socket() as c: c.connect(l.getsockname())\n    l.accept()[0].close()\ntime.sleep(1e6)", waits: true},
 	{name: "recv_waitall", setup: "import socket\na, b = socket.socketpair(); a.send(b'x')", src: "b.recv(10, socket.MSG_WAITALL)", waits: true},
 	{name: "recv_waitall_peek", setup: "import socket\na, b = socket.socketpair(); a.send(b'x')", src: "b.recv(10, socket.MSG_WAITALL | socket.MSG_PEEK); time.sleep(1e6)", waits: true},
 	{name: "recv_waitall_replaced", setup: "import socket\na, b = socket.socketpair(); a.send(b'x'); r, w = os.pipe()\ndef drop():\n    time.sleep(0.05); os.dup2(r, b.fileno())\nthreading.Thread(target=drop).start()", src: "try: b.recv(10, socket.MSG_WAITALL)\nexcept OSError: time.sleep(1e6)", waits: true},
