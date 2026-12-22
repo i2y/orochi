@@ -215,6 +215,21 @@ TypeError Connection.__call__() must return a statement, not type
 `)
 }
 
+// TestSqlite3FactoriesBeforeInit checks the factories of a Connection whose
+// __init__ never ran.
+func TestSqlite3FactoriesBeforeInit(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+con = sqlite3.Connection.__new__(sqlite3.Connection)
+t(lambda: con.row_factory)
+t(lambda: con.text_factory)
+con.row_factory = con.text_factory = 5
+print(con.row_factory, con.text_factory)
+`, `ProgrammingError Base Connection.__init__ not called.
+ProgrammingError Base Connection.__init__ not called.
+5 5
+`)
+}
+
 // TestSqlite3CollationRaisesInExecutemany checks executemany() with a
 // collation that raises in a statement that succeeds. CPython calls __next__ of
 // the parameters with the exception set, which is a SystemError.

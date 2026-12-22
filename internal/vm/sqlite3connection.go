@@ -1026,7 +1026,17 @@ func sqliteConnectionSetAutocommit(ts *ThreadState, obj, val Value, closure any)
 }
 
 func sqliteConnectionGetRowFactory(ts *ThreadState, obj Value, closure any) Value {
-	return sqliteConnectionCAST(obj).rowFactory
+	return sqliteConnectionFactory(ts, sqliteConnectionCAST(obj), sqliteConnectionCAST(obj).rowFactory)
+}
+
+// sqliteConnectionFactory returns factory, the row_factory or text_factory of
+// self. orochi: before __init__ it is NULL, which C dereferences.
+func sqliteConnectionFactory(ts *ThreadState, self *sqliteConnection, factory Value) Value {
+	if factory.IsNULL() {
+		PyErr_SetString(ts, asType(sqliteStateOfConnection(ts, self).ProgrammingError),
+			"Base Connection.__init__ not called.")
+	}
+	return factory
 }
 
 func sqliteConnectionSetRowFactory(ts *ThreadState, obj, value Value, closure any) int {
@@ -1039,7 +1049,7 @@ func sqliteConnectionSetRowFactory(ts *ThreadState, obj, value Value, closure an
 }
 
 func sqliteConnectionGetTextFactory(ts *ThreadState, obj Value, closure any) Value {
-	return sqliteConnectionCAST(obj).textFactory
+	return sqliteConnectionFactory(ts, sqliteConnectionCAST(obj), sqliteConnectionCAST(obj).textFactory)
 }
 
 func sqliteConnectionSetTextFactory(ts *ThreadState, obj, value Value, closure any) int {
