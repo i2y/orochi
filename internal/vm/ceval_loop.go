@@ -2712,11 +2712,9 @@ resume:
 				regs[in.A] = set
 
 			case bytecode.OpBuildMap: // BUILD_MAP
-				d := PyDict_New()
-				for i := int(in.B); i < int(in.B)+2*int(in.C); i += 2 {
-					if PyDict_SetItem(ts, d, regs[i], regs[i+1]) != 0 {
-						goto fail
-					}
+				d := dictFromPairs(ts, regs[in.B:int(in.B)+2*int(in.C)])
+				if d.IsNULL() {
+					goto fail
 				}
 				regs[in.A] = d
 
