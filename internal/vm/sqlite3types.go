@@ -188,7 +188,8 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 		return nil
 	}
 	tls := sqliteThreadTLS(ts)
-	db := connection.db
+	db := sqliteUseDB(connection)
+	defer sqliteUnuseDB(ts, connection)
 	maxLength := sqlite3.Xsqlite3_limit(tls, db, sqlite3.SQLITE_LIMIT_SQL_LENGTH, -1)
 	if len(sqlC) > int(maxLength) {
 		PyErr_SetString(ts, asType(connection.state.DataError), "query string is too large")

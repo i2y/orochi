@@ -78,6 +78,43 @@ type sqliteConnection struct {
 
 	// stmts is the set of the statements of db that are not finalized.
 	stmts *sqliteStmtSet
+
+	// users counts the calls that use a database handle of the connection
+	// (sqliteUseDB), and closing holds the handles that close() or a second
+	// __init__ has left to them.
+	users   int
+	closing []uintptr
+}
+
+// sqliteUseDB returns the database handle of self for a call that releases
+// the GIL while it uses the handle, or that runs Python code before it uses it
+// again. sqliteUnuseDB ends the use.
+//
+// orochi: C reads self->db again after each such point, where another thread
+// (check_same_thread=False) or a callback can have closed the connection: the
+// handle is NULL or freed then, and the process crashes. Here the last user
+// closes the handle. Both functions need the GIL, which guards users.
+func sqliteUseDB(self *sqliteConnection) uintptr {
+	self.users++
+	return self.db
+}
+
+func sqliteUnuseDB(ts *ThreadState, self *sqliteConnection) {
+	self.users--
+	for self.users == 0 && len(self.closing) > 0 {
+		db := self.closing[0]
+		self.closing = self.closing[1:]
+		sqliteCloseDB(ts, db)
+	}
+}
+
+func sqliteCloseDB(ts *ThreadState, db uintptr) {
+	tls := sqliteThreadTLS(ts)
+	save := PyEval_SaveThread(ts)
+	// The v2 close call always returns SQLITE_OK if given a valid database
+	// pointer (which we do), so we can safely ignore the return value.
+	sqlite3.Xsqlite3_close_v2(tls, db)
+	PyEval_RestoreThread(save)
 }
 
 func sqliteConnectionCAST(op Value) *sqliteConnection { return cast[sqliteConnection](op.O) }
@@ -165,11 +202,18 @@ func sqliteAutocommitConverter(ts *ThreadState, val Value) (int, bool) {
 }
 
 func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql string) int {
+	// orochi: another thread can have closed the connection after the caller's
+	// check of it (see sqliteUseDB).
+	if !sqliteCheckConnection(ts, self) {
+		return -1
+	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	tls := sqliteThreadTLS(ts)
 	csql := sqliteCString(tls, sql)
 	out := tls.Alloc(sqlitePtrBytes)
 	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_prepare_v2(tls, self.db, csql, int32(len(sql)+1), out, 0)
+	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
 	if rc == sqlite3.SQLITE_OK {
 		stmt := sqliteLoadPtr(out)
 		sqlite3.Xsqlite3_step(tls, stmt)
@@ -179,7 +223,7 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	tls.Free(sqlitePtrBytes)
 	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		sqliteSetErrorFromDB(ts, self.state, tls, db)
 		return -1
 	}
 	return 0
@@ -436,11 +480,11 @@ func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection) int {
 
 	db := self.db
 	self.db = 0
-	save := PyEval_SaveThread(ts)
-	// The v2 close call always returns SQLITE_OK if given a valid database
-	// pointer (which we do), so we can safely ignore the return value.
-	sqlite3.Xsqlite3_close_v2(tls, db)
-	PyEval_RestoreThread(save)
+	if self.users > 0 {
+		self.closing = append(self.closing, db)
+	} else {
+		sqliteCloseDB(ts, db)
+	}
 	sqliteFreeCallbackContexts(self)
 	return rc
 }

@@ -25,6 +25,10 @@ type sqliteBlob struct {
 
 type sqliteBlobHandle struct {
 	blob uintptr
+	// users counts the calls that use the handle without the GIL, and closing
+	// is the handle that a close has left to the last of them.
+	users   int
+	closing uintptr
 }
 
 var sqliteBlobType TypeObject
@@ -32,14 +36,41 @@ var sqliteBlobType TypeObject
 func sqliteBlobCAST(op Value) *sqliteBlob { return cast[sqliteBlob](op.O) }
 
 // sqliteCloseBlob is close_blob.
+//
+// orochi: when another thread reads or writes the blob, C frees the handle
+// under it. Here that thread closes the handle (sqliteUnuseBlob).
 func sqliteCloseBlob(ts *ThreadState, self *sqliteBlobHandle) {
 	if self.blob != 0 {
 		blob := self.blob
 		self.blob = 0
-		tls := sqliteThreadTLS(ts)
-		save := PyEval_SaveThread(ts)
-		sqlite3.Xsqlite3_blob_close(tls, blob)
-		PyEval_RestoreThread(save)
+		if self.users > 0 {
+			self.closing = blob
+			return
+		}
+		sqliteCloseBlobHandle(ts, blob)
+	}
+}
+
+func sqliteCloseBlobHandle(ts *ThreadState, blob uintptr) {
+	tls := sqliteThreadTLS(ts)
+	save := PyEval_SaveThread(ts)
+	sqlite3.Xsqlite3_blob_close(tls, blob)
+	PyEval_RestoreThread(save)
+}
+
+// sqliteUseBlob returns the handle of self for a call that releases the GIL
+// while it uses the handle. sqliteUnuseBlob ends the use.
+func sqliteUseBlob(self *sqliteBlobHandle) uintptr {
+	self.users++
+	return self.blob
+}
+
+func sqliteUnuseBlob(ts *ThreadState, self *sqliteBlobHandle) {
+	self.users--
+	if self.users == 0 && self.closing != 0 {
+		blob := self.closing
+		self.closing = 0
+		sqliteCloseBlobHandle(ts, blob)
 	}
 }
 
@@ -86,9 +117,11 @@ func sqliteBlobReadMultiple(ts *ThreadState, self *sqliteBlob, length, offset in
 	if p == 0 {
 		return PyErr_NoMemory(ts)
 	}
+	blob := sqliteUseBlob(self.sqliteBlobHandle)
 	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_blob_read(tls, self.blob, p, int32(length), int32(offset))
+	rc := sqlite3.Xsqlite3_blob_read(tls, blob, p, int32(length), int32(offset))
 	PyEval_RestoreThread(save)
+	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	if rc != sqlite3.SQLITE_OK {
 		libc.Xfree(tls, p)
 		sqliteBlobSetError(ts, self, rc)
@@ -153,9 +186,11 @@ func sqliteBlobInnerWrite(ts *ThreadState, self *sqliteBlob, data []byte, offset
 		PyErr_NoMemory(ts)
 		return -1
 	}
+	blob := sqliteUseBlob(self.sqliteBlobHandle)
 	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_blob_write(tls, self.blob, p, int32(len(data)), int32(offset))
+	rc := sqlite3.Xsqlite3_blob_write(tls, blob, p, int32(len(data)), int32(offset))
 	PyEval_RestoreThread(save)
+	sqliteUnuseBlob(ts, self.sqliteBlobHandle)
 	libc.Xfree(tls, p)
 	if rc != sqlite3.SQLITE_OK {
 		sqliteBlobSetError(ts, self, rc)
@@ -459,8 +494,10 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		wr = 0
 	}
 	out := tls.Alloc(sqlitePtrBytes)
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_blob_open(tls, self.db, zdb, ztable, zcol, rowid, wr, out)
+	rc := sqlite3.Xsqlite3_blob_open(tls, db, zdb, ztable, zcol, rowid, wr, out)
 	PyEval_RestoreThread(save)
 	blob := sqliteLoadPtr(out)
 	tls.Free(sqlitePtrBytes)
@@ -472,7 +509,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 		return NULL
 	}
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		sqliteSetErrorFromDB(ts, self.state, tls, db)
 		return NULL
 	}
 	v := PyType_GenericAlloc(ts, self.state.BlobType, 0)
