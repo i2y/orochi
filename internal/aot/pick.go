@@ -207,7 +207,7 @@ func analyzePickUnits(units []*pickUnit) {
 					changed = true
 					continue
 				}
-				if res.ret != c.ret {
+				if !res.ret.Equal(c.ret) {
 					c.ret = res.ret
 					changed = true
 				}
@@ -583,23 +583,23 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 // (an exact list or tuple), and the compiled code checks each item that it
 // reads.
 func annotationType(e ast.ExprTy) (Type, bool) {
-	item := func(e ast.ExprTy) (Kind, bool) {
+	item := func(e ast.ExprTy) (Type, bool) {
 		name, ok := e.(*ast.Name)
 		if !ok {
-			return 0, false
+			return Type{}, false
 		}
 		switch name.Id {
 		case "int":
-			return KindInt, true
+			return TypeInt, true
 		case "float":
-			return KindFloat, true
+			return TypeFloat, true
 		case "bool":
-			return KindBool, true
+			return TypeBool, true
 		}
-		return 0, false
+		return Type{}, false
 	}
-	if k, ok := item(e); ok {
-		return Type{Kind: k}, true
+	if t, ok := item(e); ok {
+		return t, true
 	}
 	sub, ok := e.(*ast.Subscript)
 	if !ok {
@@ -611,31 +611,31 @@ func annotationType(e ast.ExprTy) (Type, bool) {
 	}
 	switch base.Id {
 	case "list":
-		k, ok := item(sub.Slice)
-		return Type{Kind: KindList, Elem: k}, ok
+		t, ok := item(sub.Slice)
+		return ListOf(t), ok
 	case "tuple":
-		if k, ok := item(sub.Slice); ok {
-			return Type{Kind: KindTuple, Elem: k}, true
+		if t, ok := item(sub.Slice); ok {
+			return TupleOf(t), true
 		}
 		elts, ok := sub.Slice.(*ast.Tuple)
 		if !ok || len(elts.Elts) == 0 {
 			return Type{}, false
 		}
-		k, ok := item(elts.Elts[0])
+		t, ok := item(elts.Elts[0])
 		if !ok {
 			return Type{}, false
 		}
 		if len(elts.Elts) == 2 {
 			if c, isConst := elts.Elts[1].(*ast.Constant); isConst && c.Value == ast.Ellipsis {
-				return Type{Kind: KindTuple, Elem: k}, true
+				return TupleOf(t), true
 			}
 		}
 		for _, x := range elts.Elts[1:] {
-			if xk, ok := item(x); !ok || xk != k {
+			if xt, ok := item(x); !ok || !xt.Equal(t) {
 				return Type{}, false
 			}
 		}
-		return Type{Kind: KindTuple, Elem: k}, true
+		return TupleOf(t), true
 	}
 	return Type{}, false
 }

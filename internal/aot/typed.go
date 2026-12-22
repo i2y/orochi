@@ -21,10 +21,9 @@ import (
 // Kind is the kind of a static type.
 type Kind uint8
 
-// The kinds. The data kinds (KindInt, KindFloat, KindBool, KindNone,
-// KindList and KindTuple) are the only ones a local, an argument or a return
-// value has; the others are held only by temporaries between the
-// instruction that makes them and the one that consumes them.
+// The kinds. The data kinds (IsData) are the only ones a local, an argument
+// or a return value has; the others are held only by temporaries between
+// the instruction that makes them and the one that consumes them.
 const (
 	// KindNever is no type: a register that holds no value the compiled
 	// code knows of (see Slot), or the return type of a function whose
@@ -99,10 +98,33 @@ const (
 	// KindListIter is. The index -1 is the exhausted iterator, whose itSeq
 	// is NULL.
 	KindTupleIter
+	// KindObject is any object, not NULL, of which nothing is known: a
+	// value that came from code that the picker cannot type, or one that has
+	// different types on the paths that meet. Generated code holds its Value.
+	KindObject
+	// KindStr is an exact str. Generated code holds its Value.
+	KindStr
+	// KindDict is an exact dict whose keys and values are meant to be of the
+	// types Type.Key and Type.Elem, as a list's items are of its Elem: each
+	// one is checked where it is read. Generated code holds its Value.
+	KindDict
+	// KindSet is an exact set whose items are meant to be of the type
+	// Type.Elem, checked where they are read. Generated code holds its Value.
+	KindSet
+	// KindInstance is an object whose class is the class Type.Name of the
+	// program or derives from it. Generated code holds its Value.
+	KindInstance
+	// KindOptional is None or a value of the type Type.Elem, which is
+	// neither None nor an Optional. Generated code holds its Value.
+	KindOptional
+	// KindSelf is the self slot that the interpreter's own lookup of a
+	// method fills: the object of the method, or NULL. Only the Call reads
+	// it. Generated code holds its Value, which may be NULL.
+	KindSelf
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindTupleIter
+const lastKind = KindSelf
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -122,6 +144,13 @@ var kindNames = [...]string{
 	KindTuple:      "tuple",
 	KindListIter:   "list iterator",
 	KindTupleIter:  "tuple iterator",
+	KindObject:     "object",
+	KindStr:        "str",
+	KindDict:       "dict",
+	KindSet:        "set",
+	KindInstance:   "instance",
+	KindOptional:   "optional",
+	KindSelf:       "self slot",
 }
 
 func (k Kind) String() string {
@@ -131,10 +160,14 @@ func (k Kind) String() string {
 	return fmt.Sprintf("Kind(%d)", k)
 }
 
-// IsData reports whether k is a data kind: int, float, bool, None, list or
-// tuple.
+// IsData reports whether k is a data kind, one that a local can have: int,
+// float, bool, None, a container, a str, an instance, or any object.
 func (k Kind) IsData() bool {
-	return k.IsScalar() || k == KindList || k == KindTuple
+	switch k {
+	case KindList, KindTuple, KindObject, KindStr, KindDict, KindSet, KindInstance, KindOptional:
+		return true
+	}
+	return k.IsScalar()
 }
 
 // IsScalar reports whether k is int, float, bool or None: the data kinds
@@ -144,19 +177,22 @@ func (k Kind) IsScalar() bool {
 }
 
 // IsSeq reports whether k is a sequence kind, list or tuple, or the
-// iterator of one: the kinds whose Type has an Elem.
+// iterator of one.
 func (k Kind) IsSeq() bool {
 	return k == KindList || k == KindTuple || k == KindListIter || k == KindTupleIter
 }
 
-// IsItem reports whether k can be the Elem of a sequence: int, float or
-// bool.
+// IsItem reports whether k is a kind of the items that the compiled code
+// unpacks from a sequence: int, float or bool.
 func (k Kind) IsItem() bool { return k == KindInt || k == KindFloat || k == KindBool }
 
 // Type is a static type: a kind and, for the kinds that name one object
-// (KindFunc, KindMathFunc, KindModule and KindBuiltin), the object's name,
-// and for the sequence kinds (KindList, KindTuple and their iterators) the
-// kind of their items, Elem: KindInt, KindFloat or KindBool.
+// (KindFunc, KindMathFunc, KindModule and KindBuiltin) or a class
+// (KindInstance), the name; for the kinds that hold objects (KindList,
+// KindTuple and their iterators, KindDict, KindSet and KindOptional) the
+// type of these, Elem, and for KindDict the type of the keys, Key. Types
+// are compared with Equal, not with ==, which would compare Elem and Key by
+// address (the compiler refuses it).
 // For KindFunc in a Program the name is module:qualname, so that functions
 // of one qualname in two modules are different types; for a Report made by
 // Pick it is the qualname alone. For KindModule it is the module name under
@@ -176,9 +212,11 @@ func (k Kind) IsItem() bool { return k == KindInt || k == KindFloat || k == Kind
 // back as the interpreter's list_iterator or tuple_iterator of the same
 // sequence at the same index (aotrt.SetListIter, aotrt.SetTupleIter).
 type Type struct {
+	_    [0]func()
 	Kind Kind
 	Name string
-	Elem Kind
+	Elem *Type
+	Key  *Type
 }
 
 // The data types.
@@ -187,7 +225,110 @@ var (
 	TypeFloat = Type{Kind: KindFloat}
 	TypeBool  = Type{Kind: KindBool}
 	TypeNone  = Type{Kind: KindNone}
+
+	TypeObject = Type{Kind: KindObject}
+	TypeStr    = Type{Kind: KindStr}
 )
+
+// maxTypeDepth is how deep types are nested: a type inside this many others
+// is any object, so that the analysis of code that nests a container in
+// itself ends.
+const maxTypeDepth = 4
+
+// typeOf returns the type of kind k whose Elem is elem and, for a dict,
+// whose Key is key, cut at maxTypeDepth.
+func typeOf(k Kind, elem, key *Type) Type {
+	return Type{Kind: k, Elem: elem, Key: key}.cut(maxTypeDepth)
+}
+
+// ListOf, TupleOf, SetOf and DictOf return the types of a list, a tuple and
+// a set of items of the type elem, and of a dict.
+func ListOf(elem Type) Type      { return typeOf(KindList, &elem, nil) }
+func TupleOf(elem Type) Type     { return typeOf(KindTuple, &elem, nil) }
+func SetOf(elem Type) Type       { return typeOf(KindSet, &elem, nil) }
+func DictOf(key, elem Type) Type { return typeOf(KindDict, &elem, &key) }
+
+// InstanceOf returns the type of an instance of the class name of the
+// program.
+func InstanceOf(name string) Type { return Type{Kind: KindInstance, Name: name} }
+
+// OptionalOf returns the type of None or a t: t itself where it says that
+// already.
+func OptionalOf(t Type) Type {
+	switch t.Kind {
+	case KindNever:
+		return TypeNone
+	case KindNone, KindOptional, KindObject:
+		return t
+	}
+	return typeOf(KindOptional, &t, nil)
+}
+
+// cut returns t with every type below the depth n made any object.
+func (t Type) cut(n int) Type {
+	if t.Elem == nil && t.Key == nil {
+		return t
+	}
+	if n <= 1 {
+		return TypeObject
+	}
+	if t.Elem != nil {
+		e := t.Elem.cut(n - 1)
+		t.Elem = &e
+	}
+	if t.Key != nil {
+		k := t.Key.cut(n - 1)
+		t.Key = &k
+	}
+	return t
+}
+
+// Equal reports whether t and u are one type.
+func (t Type) Equal(u Type) bool {
+	return t.Kind == u.Kind && t.Name == u.Name && equalTypes(t.Elem, u.Elem) && equalTypes(t.Key, u.Key)
+}
+
+func equalTypes(t, u *Type) bool {
+	if t == u {
+		return true
+	}
+	return t != nil && u != nil && t.Equal(*u)
+}
+
+// Join returns the type of a value that is a t on some paths and a u on the
+// others: the one type of both, a container of the join of the items, an
+// Optional of a type and None, and any object otherwise. KindNever, no
+// value, adds nothing.
+func Join(t, u Type) Type {
+	switch {
+	case t.Kind == KindNever:
+		return u
+	case u.Kind == KindNever, t.Equal(u):
+		return t
+	case t.Kind == KindNull || t.Kind == KindSelf || u.Kind == KindNull || u.Kind == KindSelf:
+		return Type{Kind: KindSelf}
+	case t.Kind == KindNone && u.Kind.IsData():
+		return OptionalOf(u)
+	case u.Kind == KindNone && t.Kind.IsData():
+		return OptionalOf(t)
+	case t.Kind == KindOptional || u.Kind == KindOptional:
+		if t.Kind == KindOptional {
+			t = *t.Elem
+		}
+		if u.Kind == KindOptional {
+			u = *u.Elem
+		}
+		return OptionalOf(Join(t, u))
+	case t.Kind == u.Kind && t.Elem != nil && u.Elem != nil:
+		elem := Join(*t.Elem, *u.Elem)
+		if t.Key == nil || u.Key == nil {
+			return typeOf(t.Kind, &elem, nil)
+		}
+		key := Join(*t.Key, *u.Key)
+		return typeOf(t.Kind, &elem, &key)
+	}
+	return TypeObject
+}
 
 func (t Type) String() string {
 	switch t.Kind {
@@ -199,16 +340,22 @@ func (t Type) String() string {
 		return "module " + t.Name
 	case KindBuiltin:
 		return "builtin " + t.Name
-	case KindList:
-		return "list[" + t.Elem.String() + "]"
-	case KindTuple:
-		return "tuple[" + t.Elem.String() + ", ...]"
-	case KindListIter:
-		return "list iterator[" + t.Elem.String() + "]"
-	case KindTupleIter:
-		return "tuple iterator[" + t.Elem.String() + "]"
+	case KindInstance:
+		return t.Name
 	}
-	return t.Kind.String()
+	if t.Elem == nil {
+		return t.Kind.String()
+	}
+	switch elem := t.Elem.String(); t.Kind {
+	case KindTuple:
+		return "tuple[" + elem + ", ...]"
+	case KindDict:
+		return "dict[" + t.Key.String() + ", " + elem + "]"
+	case KindOptional:
+		return elem + " | None"
+	default:
+		return t.Kind.String() + "[" + elem + "]"
+	}
 }
 
 // Binding says whether a register holds a value before an instruction.
@@ -248,6 +395,9 @@ type Slot struct {
 	Type    Type
 	Binding Binding
 }
+
+// Equal reports whether s and u say the same.
+func (s Slot) Equal(u Slot) bool { return s.Binding == u.Binding && s.Type.Equal(u.Type) }
 
 // StopKind is a condition on which the compiled code stops: it writes the
 // registers back to the frame (every local that is Set or MaybeSet and

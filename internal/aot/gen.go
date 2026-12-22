@@ -1237,7 +1237,7 @@ func (fg *funcGen) instr(pc int) error {
 		fg.line("%s--", ln)
 	case bytecode.OpGetItem:
 		k := fg.kind(pc, B)
-		elem := fg.slot(pc, B).Type.Elem
+		elem := fg.slot(pc, B).Type.Elem.Kind
 		fg.line("%s, %s = aotrt.%sItem(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), fg.regVar(B, k), fg.data(pc, C))
 		fg.stopIf(StopIndex, "!ok", pc)
 		fg.assign(A, elem, fg.asItem(pc, elem, "v", itemScratch(elem)))
@@ -1275,7 +1275,7 @@ func (fg *funcGen) instr(pc int) error {
 // iterator is exhausted (index -1), as the interpreter's step leaves it.
 func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
 	seq, index := fg.iterVars(B, k)
-	elem := fg.slot(pc, B).Type.Elem
+	elem := fg.slot(pc, B).Type.Elem.Kind
 	fg.line("%s, %s = aotrt.%sNext(%s, %s)", fg.scratch("v"), fg.scratch("ok"), seqName(k), seq, index)
 	fg.line("if !ok {\n%s = -1\ngoto L%d\n}", index, C)
 	x := fg.asItem(pc, elem, "v", itemScratch(elem))
@@ -1289,7 +1289,7 @@ func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
 // them and the stop writes the state before the instruction.
 func (fg *funcGen) unpack(pc, A, B, C int) {
 	k := fg.kind(pc, B)
-	elem := fg.slot(pc, B).Type.Elem
+	elem := fg.slot(pc, B).Type.Elem.Kind
 	seq := fg.regVar(B, k)
 	fg.stopIf(StopUnpackLength, fmt.Sprintf("aotrt.%sLen(%s) != %d", seqName(k), seq, C), pc)
 	xs := make([]string, C)

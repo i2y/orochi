@@ -13,112 +13,90 @@ import (
 )
 
 // The abstract interpretation of one function. The abstract value of a
-// register is the set of the kinds it may hold, from the parameters'
-// annotated types through the instructions, joined (united) where paths
-// meet; a read needs exactly one kind. Edges are not pruned by the values
-// of conditions, so every path of the control-flow graph is followed,
-// except the normal successors of instructions that the compiled code
-// never completes: a CheckFast of a local unbound on every path, and a
-// Call of a function whose compiled code never returns.
+// register is the join of the types that it has on the paths, from the
+// parameters' types through the instructions; a read needs one type. Edges
+// are not pruned by the values of conditions, so every path of the
+// control-flow graph is followed, except the normal successors of
+// instructions that the compiled code never completes: a CheckFast of a
+// local unbound on every path, and a Call of a function whose compiled code
+// never returns.
 
-// aval is an abstract value: a set of kinds as bits (1 << Kind), with
-// bitUnbound for a local that may be unbound (NULL) and bitConflict for two
-// different objects of the named kinds, or two sequences of different item
-// kinds; name is the object's name for the named kinds (KindFunc,
-// KindMathFunc, KindModule, KindBuiltin), elem the item kind for the
-// sequence kinds (KindList, KindTuple and their iterators).
+// aval is an abstract value: what the analysis knows of a register.
 type aval struct {
-	bits uint32
-	name string
-	elem Kind
+	// typ is the join of the types that the paths give the register:
+	// KindNever when no path writes it.
+	typ Type
+	// unbound is set for a local that is unbound (NULL) on a path.
+	unbound bool
+	// alts are the different types of the paths, when there are several (of
+	// which typ is the join), sorted; at most maxAlts of them.
+	alts []Type
 }
 
-const (
-	bitUnbound  uint32 = 1 << 30
-	bitConflict uint32 = 1 << 31
-	namedBits          = 1<<KindFunc | 1<<KindMathFunc | 1<<KindModule | 1<<KindBuiltin
-	seqBits            = 1<<KindList | 1<<KindTuple | 1<<KindListIter | 1<<KindTupleIter
-	kindBits           = 1<<30 - 1
-)
+// maxAlts is the most types that an aval keeps for its messages.
+const maxAlts = 6
 
-func avalOf(t Type) aval { return aval{bits: 1 << t.Kind, name: t.Name, elem: t.Elem} }
+func avalOf(t Type) aval { return aval{typ: t} }
 
-// unbound returns v without its bit of an unbound local.
-func (v aval) unbound() aval { return aval{bits: v.bits &^ bitUnbound, name: v.name, elem: v.elem} }
+// types returns the different types of v.
+func (v aval) types() []Type {
+	switch {
+	case v.alts != nil:
+		return v.alts
+	case v.typ.Kind == KindNever:
+		return nil
+	}
+	return []Type{v.typ}
+}
+
+func (v aval) equal(w aval) bool {
+	return v.unbound == w.unbound && v.typ.Equal(w.typ) && slices.EqualFunc(v.alts, w.alts, Type.Equal)
+}
 
 func (v aval) join(w aval) aval {
-	r := aval{bits: v.bits | w.bits}
-	vs, ws := v.bits&seqBits != 0, w.bits&seqBits != 0
+	r := aval{typ: Join(v.typ, w.typ), unbound: v.unbound || w.unbound, alts: v.alts}
 	switch {
-	case vs && ws:
-		r.elem = v.elem
-		if v.elem != w.elem {
-			r.bits |= bitConflict
+	case w.alts == nil && (w.typ.Kind == KindNever || v.typ.Equal(w.typ)):
+	case v.alts == nil && v.typ.Kind == KindNever:
+		r.alts = w.alts
+	default:
+		alts := slices.Clone(v.types())
+		for _, t := range w.types() {
+			if len(alts) < maxAlts && !slices.ContainsFunc(alts, t.Equal) {
+				alts = append(alts, t)
+			}
 		}
-	case vs:
-		r.elem = v.elem
-	case ws:
-		r.elem = w.elem
-	}
-	vn, wn := v.bits&namedBits != 0, w.bits&namedBits != 0
-	switch {
-	case vn && wn:
-		r.name = v.name
-		if v.name != w.name {
-			r.bits |= bitConflict
+		slices.SortFunc(alts, compareTypes)
+		r.alts = nil
+		if len(alts) > 1 {
+			r.alts = alts
 		}
-	case vn:
-		r.name = v.name
-	case wn:
-		r.name = w.name
 	}
 	return r
 }
 
-// kinds returns the kinds of v, in increasing order.
-func (v aval) kinds() []Kind {
-	var ks []Kind
-	for k := KindInt; k <= lastKind; k++ {
-		if v.bits&(1<<k) != 0 {
-			ks = append(ks, k)
-		}
+// compareTypes orders types by their kinds, and then by their names.
+func compareTypes(t, u Type) int {
+	if t.Kind != u.Kind {
+		return int(t.Kind) - int(u.Kind)
 	}
-	return ks
+	return strings.Compare(t.String(), u.String())
 }
 
-// single returns the one type of v: one kind, no unbound, no conflict.
+// single returns the one type of v: one on every path, and never unbound.
 func (v aval) single() (Type, bool) {
-	if v.bits&(bitUnbound|bitConflict) != 0 {
+	if v.unbound || v.alts != nil || v.typ.Kind == KindNever {
 		return Type{}, false
 	}
-	ks := v.kinds()
-	if len(ks) != 1 || v.bits&kindBits != 1<<ks[0] {
-		return Type{}, false
-	}
-	t := Type{Kind: ks[0]}
-	if v.bits&namedBits != 0 {
-		t.Name = v.name
-	}
-	if v.bits&seqBits != 0 {
-		t.Elem = v.elem
-	}
-	return t, true
+	return v.typ, true
 }
 
 func (v aval) describe() string {
 	var parts []string
-	for _, k := range v.kinds() {
-		if k.IsSeq() && v.bits&bitConflict == 0 {
-			parts = append(parts, Type{Kind: k, Elem: v.elem}.String())
-			continue
-		}
-		if k.IsSeq() {
-			parts = append(parts, k.String()+" of several item types")
-			continue
-		}
-		parts = append(parts, k.String())
+	for _, t := range v.types() {
+		parts = append(parts, t.String())
 	}
-	if v.bits&bitUnbound != 0 {
+	if v.unbound {
 		parts = append(parts, "unbound")
 	}
 	if len(parts) == 0 {
@@ -210,10 +188,10 @@ func (a *analysis) read(pc int, in []aval, r int32) (Type, *rejection) {
 		return Type{}, a.reject(pc, ReasonUnsupportedOp, "register r%d outside the frame", r)
 	}
 	v := in[r]
-	if v.bits&bitUnbound != 0 {
+	if v.unbound {
 		return Type{}, a.reject(pc, ReasonUnboundRead, "%s may be unbound where it is read without a check", a.regName(r))
 	}
-	if v.bits&kindBits == 0 {
+	if v.typ.Kind == KindNever {
 		return Type{}, a.reject(pc, ReasonUnsupportedOp, "%s is read before it is written", a.regName(r))
 	}
 	t, ok := v.single()
@@ -676,7 +654,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 			return fail(a.reject(pc, ReasonUnsupportedOp, "CheckFast of a temporary"))
 		}
 		v := in[ins.A]
-		if v.bits&bitUnbound == 0 {
+		if !v.unbound {
 			if _, err := a.readData(pc, in, ins.A); err != nil {
 				return fail(err)
 			}
@@ -684,8 +662,9 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 			break
 		}
 		res.stops = []StopKind{StopUnbound}
-		bound := v.unbound()
-		if bound.bits == 0 {
+		bound := v
+		bound.unbound = false
+		if bound.typ.Kind == KindNever {
 			// Unbound on every path: the compiled code always stops here.
 			break
 		}
@@ -914,9 +893,9 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 			res.stops = []StopKind{StopLongRange}
 		case KindList:
 			// list_iter, which neither fails nor counts the recursion.
-			it = Type{Kind: KindListIter, Elem: t.Elem}
+			it = typeOf(KindListIter, t.Elem, nil)
 		case KindTuple:
-			it = Type{Kind: KindTupleIter, Elem: t.Elem}
+			it = typeOf(KindTupleIter, t.Elem, nil)
 		default:
 			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t))
 		}
@@ -936,7 +915,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		switch t.Kind {
 		case KindRangeIter:
 		case KindListIter, KindTupleIter:
-			item = Type{Kind: t.Elem}
+			item = *t.Elem
 			res.stops = []StopKind{StopItemType}
 		default:
 			return fail(a.reject(pc, ReasonUnsupportedOp, "iteration over %s (only for ... in range(...), a list or a tuple)", t))
@@ -965,7 +944,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		if index.Kind != KindInt {
 			return fail(a.reject(pc, ReasonContainer, "a subscript of %s by %s (only by an int)", seq, index))
 		}
-		item := Type{Kind: seq.Elem}
+		item := *seq.Elem
 		out := clone()
 		if err := a.write(pc, out, ins.A, item, &res); err != nil {
 			return fail(err)
@@ -1003,7 +982,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		if seq.Kind != KindList && seq.Kind != KindTuple {
 			return fail(a.reject(pc, ReasonContainer, "unpacking of %s (only of a list or a tuple)", seq))
 		}
-		item := Type{Kind: seq.Elem}
+		item := *seq.Elem
 		out := clone()
 		for i := int32(0); i < ins.C; i++ {
 			if err := a.write(pc, out, ins.A+i, item, &res); err != nil {
@@ -1026,7 +1005,7 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 		if ins.C <= 0 {
 			return fail(a.reject(pc, ReasonContainer, "an empty %s (%s)", strings.TrimPrefix(what, "a "), op))
 		}
-		var elem Kind
+		var elem Type
 		for i := int32(0); i < ins.C; i++ {
 			t, err := a.readData(pc, in, ins.B+i)
 			if err != nil {
@@ -1035,12 +1014,12 @@ func (a *analysis) step(pc int, in []aval) (res stepResult) {
 			switch {
 			case !t.Kind.IsItem():
 				return fail(a.reject(pc, ReasonContainer, "%s of %s (only of int, float or bool items)", what, t))
-			case i > 0 && t.Kind != elem:
+			case i > 0 && !t.Equal(elem):
 				return fail(a.reject(pc, ReasonContainer, "%s of %s and %s (only of items of one type)", what, elem, t))
 			}
-			elem = t.Kind
+			elem = t
 		}
-		t := Type{Kind: kind, Elem: elem}
+		t := typeOf(kind, &elem, nil)
 		out := clone()
 		if err := a.write(pc, out, ins.A, t, &res); err != nil {
 			return fail(err)
@@ -1110,7 +1089,7 @@ func (a *analysis) stepCall(pc int, in []aval) (res stepResult) {
 		for i, t := range args {
 			// A list (tuple) parameter takes a list (tuple) of any item
 			// type: the callee checks the items that it reads.
-			if t != c.params[i] && !(t.Kind.IsSeq() && t.Kind == c.params[i].Kind) {
+			if !t.Equal(c.params[i]) && !(t.Kind.IsSeq() && t.Kind == c.params[i].Kind) {
 				return fail(a.reject(pc, ReasonCallArgs, "calls %s with %s for the parameter %s: %s", callee.Name, t, c.code.LocalsPlusNames[i], c.params[i]))
 			}
 		}
@@ -1214,7 +1193,7 @@ func (a *analysis) builtinCall(pc int, name string, args []Type) (Type, []StopKi
 			return TypeFloat, []StopKind{StopCallCache, StopCRecursion}, nil
 		}
 	case "min", "max":
-		if len(args) != 2 || args[0] != args[1] || !isNum(args[0].Kind) {
+		if len(args) != 2 || !args[0].Equal(args[1]) || !isNum(args[0].Kind) {
 			return bad()
 		}
 		// min_max compares the arguments with PyObject_RichCompareBool.
@@ -1313,7 +1292,7 @@ func (a *analysis) run() *result {
 	}
 	entry := make([]aval, a.nregs)
 	for r := 0; r < a.nlocal; r++ {
-		entry[r] = aval{bits: bitUnbound}
+		entry[r] = aval{unbound: true}
 	}
 	for i, t := range a.cand.params {
 		entry[i] = avalOf(t)
@@ -1340,7 +1319,7 @@ func (a *analysis) run() *result {
 				changed := false
 				for r := range s.state {
 					j := a.in[s.pc][r].join(s.state[r])
-					if j != a.in[s.pc][r] {
+					if !j.equal(a.in[s.pc][r]) {
 						a.in[s.pc][r] = j
 						changed = true
 					}
@@ -1380,13 +1359,13 @@ func (a *analysis) check() *result {
 		return out
 	}
 	var rets aval
-	firstReturn := map[Type]int{} // the first Return of each type
+	var firstReturn []typeAt // the first Return of each type
 	// The types of each local and the first instruction that gave each.
 	localKinds := make([]aval, a.nlocal)
-	firstWrite := make([]map[Type]int, a.nlocal)
+	firstWrite := make([][]typeAt, a.nlocal)
 	for i, t := range a.cand.params {
 		localKinds[i] = avalOf(t)
-		firstWrite[i] = map[Type]int{t: -1}
+		firstWrite[i] = []typeAt{{t, -1}}
 	}
 	globals := map[string]*Global{}
 	callees := map[string]bool{}
@@ -1451,19 +1430,12 @@ func (a *analysis) check() *result {
 			}
 		}
 		if co.Instrs[pc].Op == bytecode.OpReturn {
-			if _, ok := firstReturn[st.ret]; !ok {
-				firstReturn[st.ret] = pc
-			}
+			firstReturn = addTypeAt(firstReturn, st.ret, pc)
 			rets = rets.join(avalOf(st.ret))
 		}
 		for _, w := range st.writes {
 			localKinds[w.reg] = localKinds[w.reg].join(avalOf(w.t))
-			if firstWrite[w.reg] == nil {
-				firstWrite[w.reg] = map[Type]int{}
-			}
-			if _, ok := firstWrite[w.reg][w.t]; !ok {
-				firstWrite[w.reg][w.t] = pc
-			}
+			firstWrite[w.reg] = addTypeAt(firstWrite[w.reg], w.t, pc)
 		}
 		// A stop writes the live temporaries back from their types here
 		// (after a call: those live after it, with the result as it is).
@@ -1479,13 +1451,13 @@ func (a *analysis) check() *result {
 	}
 	// Every local holds one type.
 	for r := 0; r < a.nlocal; r++ {
-		if _, ok := localKinds[r].single(); ok || localKinds[r].bits&kindBits == 0 {
+		if _, ok := localKinds[r].single(); ok || localKinds[r].typ.Kind == KindNever {
 			continue
 		}
 		var parts []string
 		at := -1
-		for _, t := range typesByFirst(firstWrite[r]) {
-			pc := firstWrite[r][t]
+		for _, w := range firstWrite[r] {
+			t, pc := w.t, w.pc
 			if pc < 0 {
 				parts = append(parts, fmt.Sprintf("%s (the parameter's annotation)", t))
 				continue
@@ -1505,15 +1477,14 @@ func (a *analysis) check() *result {
 		}
 	}
 	// One return type.
-	if rets.bits != 0 {
+	if len(firstReturn) != 0 {
 		t, ok := rets.single()
 		if !ok {
 			var parts []string
 			at := -1
-			for _, t := range typesByFirst(firstReturn) {
-				pc := firstReturn[t]
-				parts = append(parts, fmt.Sprintf("%s (line %d)", t, a.line(pc)))
-				at = max(at, pc)
+			for _, r := range firstReturn {
+				parts = append(parts, fmt.Sprintf("%s (line %d)", r.t, a.line(r.pc)))
+				at = max(at, r.pc)
 			}
 			res.err = a.reject(at, ReasonMixedReturn, "the function returns %s", strings.Join(parts, " and "))
 			return res
@@ -1566,32 +1537,27 @@ func (a *analysis) check() *result {
 	return res
 }
 
-// typesByFirst returns the types of first in the order of their first
-// instructions (-1, a parameter's annotation, first), the same instruction
-// by kind.
-func typesByFirst(first map[Type]int) []Type {
-	ts := make([]Type, 0, len(first))
-	for t := range first {
-		ts = append(ts, t)
+// typeAt is a type and the first instruction that gave it (-1: a
+// parameter's annotation).
+type typeAt struct {
+	t  Type
+	pc int
+}
+
+// addTypeAt adds t, which the instruction pc gives, to ts, the types in the
+// order of their first instructions, unless it is there.
+func addTypeAt(ts []typeAt, t Type, pc int) []typeAt {
+	if slices.ContainsFunc(ts, func(w typeAt) bool { return w.t.Equal(t) }) {
+		return ts
 	}
-	sort.Slice(ts, func(i, j int) bool {
-		a, b := ts[i], ts[j]
-		if first[a] != first[b] {
-			return first[a] < first[b]
-		}
-		if a.Kind != b.Kind {
-			return a.Kind < b.Kind
-		}
-		return a.Elem < b.Elem
-	})
-	return ts
+	return append(ts, typeAt{t, pc})
 }
 
 // slotOf converts an abstract value to the typed form's Slot.
 func slotOf(v aval) Slot {
-	if v.bits&bitUnbound != 0 {
-		t, ok := v.unbound().single()
-		if ok {
+	if v.unbound {
+		v.unbound = false
+		if t, ok := v.single(); ok {
 			return Slot{Type: t, Binding: MaybeSet}
 		}
 		return Slot{}

@@ -166,7 +166,7 @@ func diffKinds(fn *aot.Function) string {
 			if p.Kind == aot.KindTuple {
 				letters = "TUW"
 			}
-			b.WriteByte(letters[map[aot.Kind]int{aot.KindInt: 0, aot.KindFloat: 1, aot.KindBool: 2}[p.Elem]])
+			b.WriteByte(letters[map[aot.Kind]int{aot.KindInt: 0, aot.KindFloat: 1, aot.KindBool: 2}[p.Elem.Kind]])
 		case p.Kind == aot.KindFloat:
 			b.WriteByte('f')
 		case p.Kind == aot.KindBool:

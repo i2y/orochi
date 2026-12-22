@@ -89,11 +89,14 @@ func wantLocals(t *testing.T, f *Function, want map[string]Type) {
 			t.Errorf("%s: no local %s", f.QualName, name)
 			continue
 		}
-		if f.Locals[i] != typ {
+		if !f.Locals[i].Equal(typ) {
 			t.Errorf("%s: local %s: %s, want %s", f.QualName, name, f.Locals[i], typ)
 		}
 	}
 }
+
+// sameTypes reports whether ts and us are the same types in one order.
+func sameTypes(ts, us []Type) bool { return slices.EqualFunc(ts, us, Type.Equal) }
 
 var callStops = []StopKind{StopCallee, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker}
 
@@ -112,7 +115,7 @@ func checkTyped(t *testing.T, f *Function) {
 		t.Errorf("%s: %d params, code has %d arguments", f.QualName, len(f.Params), co.ArgCount)
 	}
 	for i, p := range f.Params {
-		if f.Locals[i] != p {
+		if !f.Locals[i].Equal(p) {
 			t.Errorf("%s: parameter %d: local type %s, param %s", f.QualName, i, f.Locals[i], p)
 		}
 	}
@@ -137,12 +140,12 @@ func checkTyped(t *testing.T, f *Function) {
 			} else if s.Binding != Set || s.Type.Kind == KindNever {
 				t.Errorf("%s: %d %s reads r%d: %s %s", f.QualName, pc, in.Op, r, s.Binding, s.Type)
 			}
-			if int(r) < nlocal && s.Type != f.Locals[r] {
+			if int(r) < nlocal && !s.Type.Equal(f.Locals[r]) {
 				t.Errorf("%s: %d reads local %s as %s, its type is %s", f.QualName, pc, co.LocalsPlusNames[r], s.Type, f.Locals[r])
 			}
 		}
 		for r := 0; r < nlocal; r++ {
-			if s := ti.In[r]; s.Binding != Unset && s.Type != f.Locals[r] {
+			if s := ti.In[r]; s.Binding != Unset && !s.Type.Equal(f.Locals[r]) {
 				t.Errorf("%s: %d: local %s is %s, its type is %s", f.QualName, pc, co.LocalsPlusNames[r], s.Type, f.Locals[r])
 			}
 		}
@@ -170,10 +173,10 @@ func checkTyped(t *testing.T, f *Function) {
 				t.Errorf("%s: %d: %d argument types for %d arguments", f.QualName, pc, len(ti.Call.Args), in.C)
 			}
 			if ti.Call.Kind == CallFunc {
-				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !slices.Equal(ti.Call.Func.Params, ti.Call.Args) {
+				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !sameTypes(ti.Call.Func.Params, ti.Call.Args) {
 					t.Errorf("%s: %d: call of %s: callee %v", f.QualName, pc, ti.Call.Name, ti.Call.Func)
 				}
-				if ti.Call.Result != ti.Call.Func.Return {
+				if !ti.Call.Result.Equal(ti.Call.Func.Return) {
 					t.Errorf("%s: %d: result %s, callee returns %s", f.QualName, pc, ti.Call.Result, ti.Call.Func.Return)
 				}
 				if !slices.Equal(ti.Stops, callStops) {
@@ -235,7 +238,7 @@ def fib(n: int) -> int:
 	wantStops(t, f, bytecode.OpLoadGlobal, 5, StopGlobal)
 	wantStops(t, f, bytecode.OpCall, 5, callStops...)
 	for _, pc := range instrs(f, bytecode.OpCall, 5) {
-		if c := f.Instrs[pc].Call; c.Func != f || c.Result != TypeInt {
+		if c := f.Instrs[pc].Call; c.Func != f || !c.Result.Equal(TypeInt) {
 			t.Errorf("call %d: %+v", pc, c)
 		}
 	}
@@ -389,7 +392,7 @@ def steps(x: float, n: int) -> int:
 		t.Errorf("globals %+v", f.Globals)
 	}
 	for _, pc := range instrs(f, bytecode.OpCall, 8) {
-		if c := f.Instrs[pc].Call; c.Kind != CallMath || c.Result != TypeFloat || !slices.Equal(c.Args, []Type{TypeFloat}) {
+		if c := f.Instrs[pc].Call; c.Kind != CallMath || !c.Result.Equal(TypeFloat) || !sameTypes(c.Args, []Type{TypeFloat}) {
 			t.Errorf("call %d: %+v", pc, c)
 		}
 	}
@@ -455,7 +458,7 @@ def later(n: int) -> int:
 	}
 	for _, pc := range pcs {
 		c := f.Instrs[pc].Call
-		if c.Kind != CallFunc || c.Func != sq || c.Result != TypeFloat || !slices.Equal(c.Args, []Type{TypeFloat}) {
+		if c.Kind != CallFunc || c.Func != sq || !c.Result.Equal(TypeFloat) || !sameTypes(c.Args, []Type{TypeFloat}) {
 			t.Errorf("call %d: %+v", pc, c)
 		}
 	}
@@ -467,7 +470,7 @@ def later(n: int) -> int:
 		}
 	}
 	// The stop after the first call writes back its live result.
-	if after := f.Instrs[pcs[1]].LiveAfter; len(after) != 1 || f.Instrs[pcs[1]].In[after[0]] != (Slot{TypeFloat, Set}) {
+	if after := f.Instrs[pcs[1]].LiveAfter; len(after) != 1 || !f.Instrs[pcs[1]].In[after[0]].Equal(Slot{TypeFloat, Set}) {
 		t.Errorf("live after the second call: %v", after)
 	}
 	f = accepted(t, rep, "caller", "(n: int) -> int")
@@ -581,11 +584,11 @@ def call(a: int) -> float:
 	wantStops(t, f, bytecode.OpForIter, 11, StopItemType)
 	wantStops(t, f, bytecode.OpForIter, 13, StopItemType)
 	for _, pc := range instrs(f, bytecode.OpForIter, 11) {
-		if r := f.Instrs[pc].Result; r != TypeFloat {
+		if r := f.Instrs[pc].Result; !r.Equal(TypeFloat) {
 			t.Errorf("the ForIter of a list[float] gives %s", r)
 		}
 		it := f.Instrs[pc].In[f.Code.Instrs[pc].B].Type
-		if it != (Type{Kind: KindListIter, Elem: KindFloat}) {
+		if !it.Equal(Type{Kind: KindListIter, Elem: &TypeFloat}) {
 			t.Errorf("the ForIter of a list[float] reads %s", it)
 		}
 	}
@@ -596,7 +599,7 @@ def call(a: int) -> float:
 	f = accepted(t, rep, "make", "(a: int, b: int) -> list[int]")
 	wantStops(t, f, bytecode.OpBuildList, 26)
 	f = accepted(t, rep, "call", "(a: int) -> float")
-	wantLocals(t, f, map[string]Type{"xs": {Kind: KindList, Elem: KindInt}})
+	wantLocals(t, f, map[string]Type{"xs": ListOf(TypeInt)})
 }
 
 // TestCRecursionStops checks the comparisons that have StopCRecursion: those
@@ -704,7 +707,7 @@ def ranges(a: int, b: int, c: int) -> int:
 		!slices.Equal(f.Instrs[pcs[1]].Stops, []StopKind{StopNaNOperands, StopFloatPow}) {
 		t.Errorf("power stops:\n%s", f.Dump())
 	}
-	if r := f.Instrs[pcs[0]].Result; r != TypeInt {
+	if r := f.Instrs[pcs[0]].Result; !r.Equal(TypeInt) {
 		t.Errorf("int ** int on the compiled path: %s", r)
 	}
 
@@ -716,10 +719,10 @@ def ranges(a: int, b: int, c: int) -> int:
 	wantStops(t, f, bytecode.OpCheckFast, 19, StopUnbound)
 	pc := instrs(f, bytecode.OpCheckFast, 19)[0]
 	v := slices.Index(f.Code.LocalsPlusNames, "v")
-	if s := f.Instrs[pc].In[v]; s != (Slot{TypeInt, MaybeSet}) {
+	if s := f.Instrs[pc].In[v]; !s.Equal(Slot{TypeInt, MaybeSet}) {
 		t.Errorf("v before the CheckFast: %+v", s)
 	}
-	if s := f.Instrs[pc+1].In[v]; s != (Slot{TypeInt, Set}) {
+	if s := f.Instrs[pc+1].In[v]; !s.Equal(Slot{TypeInt, Set}) {
 		t.Errorf("v after the CheckFast: %+v", s)
 	}
 
