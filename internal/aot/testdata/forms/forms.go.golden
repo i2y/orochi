@@ -677,7 +677,7 @@ func aotFast_forms_Smean(ts *aotrt.Thread, room int, l0_a float64, l1_b float64,
 	if l2_n == 0 {
 		goto s2
 	}
-	xf = t3f / float64(l2_n)
+	xf = float64(t3f / float64(l2_n))
 	if xf != xf {
 		goto s2
 	}

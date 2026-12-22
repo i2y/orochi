@@ -418,7 +418,7 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			if len(wide) > 0 {
 				fg.stopIf(StopWideDivide, strings.Join(wide, " || "), pc)
 			}
-			fg.assign(A, KindFloat, fmt.Sprintf("float64(%s) / float64(%s)", a, b))
+			fg.assign(A, KindFloat, fmt.Sprintf("float64(float64(%s) / float64(%s))", a, b))
 			return nil
 		}
 		a, b := fg.floatOf(pc, B), fg.floatOf(pc, C)
@@ -439,7 +439,8 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 				// Converted, so that Go fuses it with no addition.
 				fg.line("%s = float64(%s * %s)", xf, a, b)
 			case bytecode.OpTrueDivide:
-				fg.line("%s = %s / %s", xf, a, b)
+				// A quotient by a power of two is a product to Go.
+				fg.line("%s = float64(%s / %s)", xf, a, b)
 			}
 			if cond := xf + " != " + xf; nans {
 				if op == bytecode.OpAdd || op == bytecode.OpSubtract {

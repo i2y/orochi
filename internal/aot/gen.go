@@ -134,7 +134,8 @@ package aot
 // (Go's goto must not jump over a declaration, so all others are declared at
 // the top: temp, assign), has no label (they stand at the top level only),
 // allocates only what the interpreter's instruction allocates, and writes
-// float64(a*b) for a product, which Go would otherwise fuse with an addition.
+// float64(a*b) for a product and float64(a/b) for a quotient, which Go would
+// otherwise fuse with an addition.
 // A loop over the data of the program that can be long tests aotrt.Breaker
 // as the interpreter's own function does, or is not opTyped.
 
