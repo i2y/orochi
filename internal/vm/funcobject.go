@@ -1042,6 +1042,12 @@ func sm_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) i
 
 // sm_call calls the callable.
 func sm_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
+	// orochi: C's PyObject_Call and _PyObject_MakeTpCall count the call: a
+	// staticmethod can be made to hold itself.
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+	defer _Py_LeaveRecursiveCall(ts)
 	return PyObject_Vectorcall(ts, cast[staticmethod](callable.O).smCallable, args, kwnames)
 }
 

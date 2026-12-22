@@ -823,3 +823,32 @@ for e in tree(2):
             exec(c, g); print(repr(s), bits, g['r'], out)
 `)
 }
+
+// TestObjectsThatHoldThemselves calls objects that an __init__ or a
+// __setstate__ made to hold themselves. CPython runs out of its stack for
+// all of them but the staticmethod.
+func TestObjectsThatHoldThemselves(t *testing.T) {
+	stdout, stderr, _ := runOrochi(`
+import functools, io, types
+def t(f, *args):
+    try: print(f(*args))
+    except RecursionError as e: print('RecursionError')
+s = staticmethod(len); s.__init__(s)
+c = classmethod(len); c.__init__(c)
+p = property(); p.__init__(p, p, p)
+f = functools.partial(len); f.__setstate__((f, (), {}, {}))
+g = functools.partial(len); g.__setstate__((types.MethodType(g, 1), (), {}, {}))
+h = functools.partial(len); h.__setstate__((staticmethod(h), (1,), {'a': 1}, {}))
+b = io.BufferedRWPair(io.BytesIO(b'abc'), io.BytesIO()); b.__init__(b, b)
+for x in s, f, g, h: t(x)
+for x in s, c, p: t(lambda: x.__isabstractmethod__)
+for x in b.read, b.flush, b.close, b.readable, b.peek, b.isatty: t(x)
+t(b.write, b'a')
+t(lambda: b.closed)
+print('end')
+`)
+	want := strings.Repeat("RecursionError\n", 15) + "end\n"
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%s", stdout, stderr)
+	}
+}

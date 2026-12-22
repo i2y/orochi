@@ -848,6 +848,13 @@ func _PyObject_IsAbstract(ts *ThreadState, obj Value) int {
 	if obj.IsNULL() {
 		return 0
 	}
+	// orochi: a property, classmethod or staticmethod can be made to hold
+	// itself, and its __isabstractmethod__ then recurses without end. C has
+	// no check here and runs out of its stack.
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1
+	}
+	defer _Py_LeaveRecursiveCall(ts)
 	var isabstract Value
 	res := PyObject_GetOptionalAttr(ts, obj, _Py_ID.__isabstractmethod__.value(), &isabstract)
 	if res > 0 {

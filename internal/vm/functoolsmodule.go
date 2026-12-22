@@ -418,6 +418,13 @@ func partial_descr_get(ts *ThreadState, self, obj, type_ Value) Value {
 // the partial holds when the call starts, as code run by a hash or an
 // equality of a keyword can change the partial (partial.__setstate__).
 func partial_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value {
+	// orochi: __setstate__ can make a partial object that calls itself. C
+	// has no check here and runs out of its stack; so would Go, which ends
+	// the process.
+	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+	defer _Py_LeaveRecursiveCall(ts)
 	pto := partialobject_CAST(self)
 	nargs := builtinNargs(args, kwnames) // PyVectorcall_NARGS(nargsf)
 
