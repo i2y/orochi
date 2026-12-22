@@ -1417,7 +1417,7 @@ func cleanDoc(doc string) string {
 		for i < len(line) && line[i] == ' ' {
 			i++
 		}
-		if i < len(line) && line[i] != '\n' && line[i] != '\x00' {
+		if i < len(line) && line[i] != '\n' {
 			if margin < 0 || i < margin {
 				margin = i
 			}

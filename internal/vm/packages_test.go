@@ -57,3 +57,14 @@ for n in 'yw':
     except Exception as e: show(n, e)
 `)
 }
+
+// A NUL character in a docstring is a character like others when the common
+// indentation of its lines is searched.
+func TestDocstringWithNUL(t *testing.T) {
+	checkSameAsCPython(t, `
+for doc in ('a\n    b\n\0\n    c', 'a\n    b\n    \0\n      c', 'a\n  \0', '\0\n  b', '  a\0\n    b\0\n  \0c', 'a\n    b\n\0', ' \0', 'a\n  b\n \0\t c'):
+    ns = {}
+    exec('def f():\n    """' + doc.replace('\0', '\\0') + '"""', ns)
+    print(ascii(ns['f'].__doc__))
+`)
+}
