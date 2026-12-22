@@ -2260,7 +2260,7 @@ func _PyDict_FromKeys(ts *ThreadState, cls, iterable, value Value) Value {
 	// keys go into a copy of it, and the result is cls(that copy).
 	// orochi: there is no GC tracking to distinguish the exact-type case
 	// with; what matters is only whether cls itself produced d.
-	if PyFrozenDict_Check(d) && asType(cls) != &PyFrozenDict_Type {
+	if !PyDict_CheckExact(d) && PyFrozenDict_Check(d) && asType(cls) != &PyFrozenDict_Type {
 		needCopy = true
 
 		copy := new_frozendict(Py_EMPTY_KEYS, 0)
@@ -2835,10 +2835,6 @@ func dict_merge(ts *ThreadState, a, b Value, override int, dupkey *Value) int {
 	 * things quite efficiently.  For the latter, we only require that
 	 * PyMapping_Keys() and PyObject_GetItem() be supported.
 	 */
-	if a.IsNULL() || b.IsNULL() {
-		PyErr_BadInternalCall(ts)
-		return -1
-	}
 	mp = asDict(a)
 	res := 0
 	if PyAnyDict_Check(b) && isFunc(Py_TYPE(b).TpIter, getiterfunc(dict_iter)) {
@@ -2968,17 +2964,13 @@ func copy_lock_held(ts *ThreadState, o Value, asFrozendict bool) Value {
 	var copy Value
 	var mp *DictObject
 
-	newExact := func() Value {
+	mp = asDict(o)
+	if mp.maUsed == 0 {
+		/* The dict is empty; just return a new dict. */
 		if asFrozendict {
 			return new_frozendict(Py_EMPTY_KEYS, 0)
 		}
 		return PyDict_New()
-	}
-
-	mp = asDict(o)
-	if mp.maUsed == 0 {
-		/* The dict is empty; just return a new dict. */
-		return newExact()
 	}
 
 	if isFunc(Py_TYPE(o).TpIter, getiterfunc(dict_iter)) &&
@@ -3014,7 +3006,11 @@ func copy_lock_held(ts *ThreadState, o Value, asFrozendict bool) Value {
 		return new
 	}
 
-	copy = newExact()
+	if asFrozendict {
+		copy = new_frozendict(Py_EMPTY_KEYS, 0)
+	} else {
+		copy = PyDict_New()
+	}
 	if dict_merge(ts, copy, o, 1, nil) == 0 {
 		return copy
 	}
@@ -3024,7 +3020,9 @@ func copy_lock_held(ts *ThreadState, o Value, asFrozendict bool) Value {
 // anydict_copy copies o as PyDict_Copy does, but as a frozendict when o
 // is one.
 func anydict_copy(ts *ThreadState, o Value) Value {
-	return copy_lock_held(ts, o, PyFrozenDict_Check(o))
+	// orochi: o is a dict or a frozendict, and only the check of the first
+	// is one test.
+	return copy_lock_held(ts, o, !PyDict_Check(o))
 }
 
 // _PyDict_CopyAsDict copies o, a dict or a frozendict, into a new dict.
@@ -3555,10 +3553,6 @@ Return the size of the dict in memory, in bytes.
 
 func dict___sizeof___impl(ts *ThreadState, self *DictObject) Value {
 	return PyLong_FromSsize_t(_PyDict_SizeOf(self))
-}
-
-func dict_or(ts *ThreadState, self, other Value) Value {
-	return _PyDict_Or(ts, self, other)
 }
 
 // _PyDict_Or is the nb_or of dict and the shared union of the two types:
@@ -4820,7 +4814,7 @@ func init() {
 		TpBasicsize: sizeofPyDictObject,
 		TpRepr:      dict_repr,
 		PyNumberMethods: PyNumberMethods{
-			NbOr:        dict_or,
+			NbOr:        _PyDict_Or,
 			NbInplaceOr: dict_ior,
 		},
 		/* Hack to implement "key in dict" */

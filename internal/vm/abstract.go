@@ -1711,9 +1711,17 @@ func PyAIter_Check(obj Value) bool {
 	return tp.AmAnext != nil && !isFunc(tp.AmAnext, unaryfunc(_PyObject_NextNotImplemented))
 }
 
-// iternext calls the tp_iternext of iter.
+// iternext calls the tp_iternext of iter. orochi: the check of
+// PyIter_NextItem is made here, so that PyIter_NextItem is small enough to
+// inline.
 func iternext(ts *ThreadState, iter Value, item *Value) int {
-	*item = Py_TYPE(iter).TpIternext(ts, iter)
+	tp_iternext := Py_TYPE(iter).TpIternext
+	if tp_iternext == nil {
+		*item = NULL
+		PyErr_Format(ts, PyExc_TypeError, "expected an iterator, got '%T'", iter)
+		return -1
+	}
+	*item = tp_iternext(ts, iter)
 	if !item.IsNULL() {
 		return 1
 	}
@@ -1734,11 +1742,6 @@ func iternext(ts *ThreadState, iter Value, item *Value) int {
 // success. Return 0 and set 'item' to NULL when there are no remaining
 // values. Return -1, set 'item' to NULL and set an exception on error.
 func PyIter_NextItem(ts *ThreadState, iter Value, item *Value) int {
-	if Py_TYPE(iter).TpIternext == nil {
-		*item = NULL
-		PyErr_Format(ts, PyExc_TypeError, "expected an iterator, got '%T'", iter)
-		return -1
-	}
 	return iternext(ts, iter, item)
 }
 
