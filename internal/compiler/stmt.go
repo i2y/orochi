@@ -422,6 +422,7 @@ func (c *compiler) codegenStoreTarget(t ast.ExprTy, value int32) *pyerr.Exceptio
 		c.storeName(loc, string(x.Id), value)
 		return nil
 	case *ast.Attribute:
+		c.maybeAddStaticAttributeToClass(x)
 		obj := c.u.regs.alloc()
 		if ex := c.visitExpr(x.Value, obj); ex != nil {
 			return ex
