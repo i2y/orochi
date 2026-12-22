@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -240,21 +238,6 @@ func fillAndSetSSLError(ts *ThreadState, state *sslmoduleState, exc Value, errno
 		}
 	}
 	PyErr_SetObject(ts, sslErrorType(state, exc), err)
-}
-
-func setSSLErrorString(ts *ThreadState, state *sslmoduleState, exc Value, msg string, line int) {
-	fillAndSetSSLError(ts, state, exc, 1, msg, "SSL", "SSL_ERROR_SSL", -1, "", line)
-}
-
-func sslErrNoMemory(ts *ThreadState) {
-	PyErr_NoMemory(ts)
-}
-
-func sslIndexBool(v Value) int {
-	if Is(v, Py_True) {
-		return 1
-	}
-	return 0
 }
 
 // ---- RAND helpers -------------------------------------------------------
@@ -1059,26 +1042,4 @@ var sslmoduleDef = PyModuleDef{
 
 func PyInit__ssl(ts *ThreadState) Value {
 	return PyModule_FromDef(ts, &sslmoduleDef)
-}
-
-func sslTuple2(a, b Value) Value { return PyTuple_Pack(a, b) }
-
-func sslStringOrNone(s string, ok bool) Value {
-	if !ok {
-		return Py_None
-	}
-	return PyUnicode_FromString(s)
-}
-
-func sslParsePositiveInt(v Value) (int, error) {
-	if !PyLong_Check(v) {
-		return 0, fmt.Errorf("not int")
-	}
-	n, err := strconv.Atoi(fmt.Sprint(v))
-	_ = n
-	return 0, err
-}
-
-func sslHasTLSServerName(indicator string) bool {
-	return strings.TrimSpace(indicator) != ""
 }

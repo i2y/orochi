@@ -17,13 +17,11 @@ package vm
 import (
 	"bytes"
 	"crypto/x509"
-	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"math"
 	"math/big"
-	"net"
 	"runtime"
 	"strconv"
 	"strings"
@@ -379,15 +377,6 @@ func sslDecodeNameDER(ts *ThreadState, der []byte) (Value, error) {
 	return PyTuple_Pack(rdns...), nil
 }
 
-func sslFindExtension(cert *x509.Certificate, oid asn1.ObjectIdentifier) []byte {
-	for _, ext := range cert.Extensions {
-		if ext.Id.Equal(oid) {
-			return ext.Value
-		}
-	}
-	return nil
-}
-
 func sslDecodeGeneralNames(ts *ThreadState, der []byte) ([]Value, error) {
 	top, rest, err := sslParseDER(der)
 	if err != nil {
@@ -544,24 +533,6 @@ func sslSerialStringInfo(info *sslCertInfo) string {
 		return "00"
 	}
 	s := strings.ToUpper(new(big.Int).Abs(n).Text(16))
-	if len(s)%2 != 0 {
-		s = "0" + s
-	}
-	if n.Sign() < 0 {
-		s = "-" + s
-	}
-	return s
-}
-
-func sslSerialString(cert *x509.Certificate) string {
-	n := cert.SerialNumber
-	if n == nil {
-		return "00"
-	}
-	if n.Sign() == 0 {
-		return "00"
-	}
-	s := strings.ToUpper(n.Text(16))
 	if len(s)%2 != 0 {
 		s = "0" + s
 	}
@@ -854,14 +825,6 @@ func sslParsePEMCertificateDER(data []byte) ([]byte, error) {
 	return nil, errors.New("no PEM certificate")
 }
 
-func sslParsePEMCertificate(data []byte) (*x509.Certificate, error) {
-	der, err := sslParsePEMCertificateDER(data)
-	if err != nil {
-		return nil, err
-	}
-	return x509.ParseCertificate(der)
-}
-
 func sslTestDecodeCert(ts *ThreadState, path string) Value {
 	state := ssl_get_state(ts)
 	if state == nil {
@@ -1002,11 +965,4 @@ func sslGetDefaultVerifyPaths(ts *ThreadState, self Value) Value {
 		PyUnicode_FromString("SSL_CERT_FILE"), PyUnicode_FromString(cafile),
 		PyUnicode_FromString("SSL_CERT_DIR"), PyUnicode_FromString(capath),
 	)
-}
-
-func sslCanonicalIP(s string) string {
-	if ip := net.ParseIP(s); ip != nil {
-		return ip.String()
-	}
-	return s
 }

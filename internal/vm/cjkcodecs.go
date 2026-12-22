@@ -275,17 +275,6 @@ func find_pairencmap(body ucs2_t, modifier rune, haystack []pair_encodemap) DBCH
 	return DBCINV
 }
 
-// cjkWriteASCII writes ASCII bytes of an escape sequence.
-func cjkWriteASCII(out *cjkOut, s string) bool {
-	if !out.require(len(s)) {
-		return false
-	}
-	for i := range s {
-		out.outbyte(i, int(s[i]))
-	}
-	return true
-}
-
 // cjkcodecsModuleDef makes one of the _codecs_* modules. orochi: their
 // state is the static tables; register_maps exports the same capsules as C.
 func cjkcodecsModuleDef(name string) *PyModuleDef {
@@ -374,19 +363,6 @@ func cjkModuleInit(name string) func(ts *ThreadState) Value {
 		}
 		return PyModule_FromDef(ts, def)
 	}
-}
-
-// cjkCodecCommonInit gives a codec the imported maps that its module
-// state would hold in C.
-func cjkCodecCommonInit(codec *MultibyteCodec) int { return 0 }
-
-// cjkUnicodeWriterPrepare2 is OUTCHAR2's reservation of two code points.
-func cjkUnicodeWriterPrepare2(writer *PyUnicodeWriter, c1, c2 rune) bool {
-	maxc := c1
-	if c2 > maxc {
-		maxc = c2
-	}
-	return _PyUnicodeWriter_Prepare(nil, writer, 2, maxc) >= 0
 }
 
 // cjkStateSize is the size of C's MultibyteCodec_State.

@@ -899,10 +899,6 @@ func mbiencoder_reset(ts *ThreadState, self Value) Value {
 	return Py_None
 }
 
-func mbiencoder_noargs_encode(ts *ThreadState, self Value, method func(*ThreadState, Value) Value) Value {
-	return method(ts, self)
-}
-
 var mbiencoder_methods = []PyMethodDef{
 	{MlName: "encode", MlMeth: methFastcallKw(mbiencoder_encode_method),
 		MlFlags: METH_FASTCALL | METH_KEYWORDS,

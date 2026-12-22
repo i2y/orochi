@@ -41,68 +41,6 @@ import (
 	"syscall"
 )
 
-func sslKeywordValues(ts *ThreadState, fname string, args *TupleObject, kwargs *DictObject, names []string, minargs int) ([]Value, bool) {
-	vals := make([]Value, len(names))
-	for i := range vals {
-		vals[i] = Py_None
-	}
-	if len(args.ObItem) > len(names) {
-		PyErr_Format(ts, PyExc_TypeError, "%s() takes at most %d arguments (%d given)", fname, len(names), len(args.ObItem))
-		return nil, false
-	}
-	copy(vals, args.ObItem)
-	if kwargs != nil {
-		pos := 0
-		var key, value Value
-		for PyDict_Next(kwargs.value(), &pos, &key, &value) {
-			if !PyUnicode_Check(key) {
-				PyErr_Format(ts, PyExc_TypeError, "keywords must be strings")
-				return nil, false
-			}
-			ks := PyUnicode_AsUTF8(asStr(key))
-			idx := -1
-			for i, n := range names {
-				if n == ks {
-					idx = i
-					break
-				}
-			}
-			if idx < 0 {
-				PyErr_Format(ts, PyExc_TypeError, "%s() got an unexpected keyword argument '%s'", fname, ks)
-				return nil, false
-			}
-			if idx < len(args.ObItem) {
-				PyErr_Format(ts, PyExc_TypeError, "%s() got multiple values for argument '%s'", fname, ks)
-				return nil, false
-			}
-			vals[idx] = value
-		}
-	}
-	for i := 0; i < minargs; i++ {
-		if vals[i].IsNULL() {
-			PyErr_Format(ts, PyExc_TypeError, "%s() missing required argument '%s'", fname, names[i])
-			return nil, false
-		}
-	}
-	return vals, true
-}
-
-func sslFSPath(ts *ThreadState, v Value, what string) (string, bool) {
-	var bytesv Value
-	if PyUnicode_FSConverter(ts, v, &bytesv) == 0 {
-		if PyErr_ExceptionMatches(ts, PyExc_TypeError) {
-			PyErr_Clear(ts)
-			PyErr_Format(ts, PyExc_TypeError, "%s should be a valid filesystem path", what)
-		}
-		return "", false
-	}
-	s, ok := PyBytes_AsString(ts, bytesv)
-	if !ok {
-		return "", false
-	}
-	return s, true
-}
-
 // sslGoErrno returns the errno that a Go file error carries.
 func sslGoErrno(err error) int {
 	if errno, ok := sandboxErrno(err); ok {
@@ -1147,15 +1085,4 @@ func sslContextGetCiphers(ts *ThreadState, self Value) Value {
 		PyList_SET_ITEM(lst, i, v)
 	}
 	return lst.value()
-}
-
-func sslSelectedCipherIDs(ctx *PySSLContext) []uint16 {
-	selected := sslSelectCiphers(ctx.cipherString)
-	ids := make([]uint16, 0, len(selected))
-	for _, c := range selected {
-		if c.goName != "" {
-			ids = append(ids, c.id)
-		}
-	}
-	return ids
 }

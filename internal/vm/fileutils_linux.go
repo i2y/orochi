@@ -523,11 +523,6 @@ func libc_codeset_enc(codeset string) libc_encoding {
 	return libc_enc_unsupported
 }
 
-// isspace_C is isspace() in the C locale.
-func isspace_C(c rune) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
-}
-
 // fs_encoding_is_utf8 says whether _Py_DecodeLocaleEx and encode_locale_ex
 // with current_locale 0 are UTF-8: where the UTF-8 Mode is on
 // (_PyRuntime.preconfig.utf8_mode >= 1). Otherwise they use the locale, as

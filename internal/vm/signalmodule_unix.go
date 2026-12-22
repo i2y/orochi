@@ -246,22 +246,6 @@ type sighub_sigaction struct {
 	restart bool
 }
 
-// sighub_getaction returns the action of sig as C's sigaction reads it, or
-// false with ts.errno set.
-func sighub_getaction(ts *ThreadState, sig int) (sighub_sigaction, bool) {
-	var context sigaction_t
-	if sigaction(sig, nil, &context, &ts.errno) == -1 {
-		return sighub_sigaction{disp: SIG_ERR}, false
-	}
-	sighub.mu.Lock()
-	defer sighub.mu.Unlock()
-	a := sighub_sigaction{disp: sighub_c_disp(sig, &context), restart: sighub.restart[sig]}
-	if a.disp == sig_chandler {
-		a.fn = sighub.chandler[sig]
-	}
-	return a, true
-}
-
 // sighub_setaction sets the action of sig to a and returns its previous
 // action, or false with ts.errno set (C's errno): C's sigaction(sig, &a,
 // &old).

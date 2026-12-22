@@ -474,14 +474,6 @@ func ttyname_r(fd int) (string, int) {
 	return "", int(unix.ENODEV)
 }
 
-// charbuf_bytes returns the bytes of a char array up to its first NUL.
-func charbuf_bytes(b []byte) []byte {
-	if i := bytes.IndexByte(b, 0); i >= 0 {
-		return b[:i]
-	}
-	return b
-}
-
 // dup2 behaves as the C function dup2: fd2, or -1 with ts.errno set. The
 // system call dup3 refuses fd == fd2, where dup2 must succeed with fd2 if
 // fd is open, so that case only checks that fd is open (EBADF if not).

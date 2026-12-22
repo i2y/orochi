@@ -161,9 +161,6 @@ var _PyParser_TokenNames = []string{
 	"<N_TOKENS>",
 }
 
-// TokenNames is the exported spelling of _PyParser_TokenNames.
-var TokenNames = _PyParser_TokenNames
-
 /* Return the token corresponding to a single character */
 func _PyToken_OneChar(c1 int) int {
 	switch c1 {

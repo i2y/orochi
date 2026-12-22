@@ -3253,8 +3253,9 @@ func _PyImport_ClearCore(interp *Interpreter) {
 	interp.importlib = NULL
 	interp.importFunc = NULL
 	importsOf(interp).lazyImportFunc = NULL
-	importsOf(interp).lazyPendingSubmodules = nil
-	importsOf(interp).lazyModules = NULL
+	// orochi: C's finalize_modules clears these before the last destructors
+	// run, whose lazy imports then read a NULL pointer.
+	_PyImport_ClearLazyModules(interp)
 	importsOf(interp).lazyImportsFilter = NULL
 	// orochi: and the code of the frozen modules (unmarshal_frozen_code).
 	importsOf(interp).frozenCodeMu.Lock()

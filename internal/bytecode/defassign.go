@@ -242,7 +242,6 @@ func RegEffects(co *Code, in Instr) (read, write []int32) {
 func bitset(n int) []uint64            { return make([]uint64, (n+63)/64) }
 func hasBit(bs []uint64, r int32) bool { return bs[uint(r)/64]&(1<<(uint(r)%64)) != 0 }
 func setBit(bs []uint64, r int32)      { bs[uint(r)/64] |= 1 << (uint(r) % 64) }
-func copyBits(bs []uint64) []uint64    { out := append([]uint64(nil), bs...); return out }
 func unionInto(dst, src []uint64) bool {
 	ch := false
 	for i := range dst {

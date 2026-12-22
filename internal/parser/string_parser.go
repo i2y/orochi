@@ -11,18 +11,6 @@ import (
 	"github.com/i2y/orochi/internal/tokenizer"
 )
 
-type parsedString struct {
-	value      ast.ConstantValue
-	isBytes    bool
-	err        error
-	exception  *pyerr.Exception
-	knownToken *Token
-	lineno     int
-	colOffset  int
-	endCol     int
-	msg        string
-}
-
 func warn_invalid_escape_sequence(p *Parser, buffer string, firstInvalidEscape int, t *Token) int {
 	if p.CallInvalidRules != 0 {
 		return 0

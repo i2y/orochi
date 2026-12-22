@@ -13,12 +13,6 @@ import (
 	"github.com/i2y/orochi/internal/pyerr"
 )
 
-func identifierLastPart(s string) string {
-	if i := strings.LastIndexByte(s, '.'); i >= 0 {
-		return s[i+1:]
-	}
-	return s
-}
 func identifierFirstPart(s string) string {
 	if i := strings.IndexByte(s, '.'); i >= 0 {
 		return s[:i]
@@ -141,16 +135,6 @@ func (c *compiler) codegenImportFrom(x *ast.ImportFrom) *pyerr.Exception {
 		}
 
 		c.storeName(loc, storeName, v)
-	}
-	return nil
-}
-
-func (c *compiler) codegenAnnotationStatement(x *ast.AnnAssign) *pyerr.Exception {
-	// With no future/PEP649 implementation yet, annotations still need evaluation
-	// for non-simple module and class annotations. Simple module annotations are
-	// entered into __annotations__ by the VM's SETUP_ANNOTATIONS machinery.
-	if x.Value != nil {
-		return nil
 	}
 	return nil
 }

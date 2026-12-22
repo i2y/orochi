@@ -137,14 +137,6 @@ func (sb *Sandbox) Release() {
 	}
 }
 
-// SetSandbox makes sb the sandbox of the interpreter of ts. orochi: the
-// sandbox is the interpreter's, so a subinterpreter inherits its
-// creator's with this one assignment (and a Retain).
-func (interp *Interpreter) SetSandbox(sb *Sandbox) { interp.sandbox = sb }
-
-// GetSandbox returns the sandbox of interp, or nil.
-func (interp *Interpreter) GetSandbox() *Sandbox { return interp.sandbox }
-
 // sandboxErrnoFlag marks an errno that the sandbox set (ts.errno): the
 // OSError that PyErr_SetFromErrnoWithFilenameObjects raises for it has
 // the errno without the flag and says that the sandbox refused. No
@@ -223,12 +215,6 @@ func sandboxRaise(ts *ThreadState, err error, filename Value) Value {
 // sandboxed interpreter never allows, and returns NULL.
 func sandboxForbid(ts *ThreadState) Value {
 	return sandboxRaise(ts, errSandboxForbidden, NULL)
-}
-
-// sandboxForbidExec raises the PermissionError of a subprocess or an exec
-// when the sandbox does not allow them, and returns NULL.
-func sandboxForbidExec(ts *ThreadState, filename Value) Value {
-	return sandboxRaise(ts, errSandboxDenied, filename)
 }
 
 // posix_COPYFILE_DATA is <copyfile.h>'s COPYFILE_DATA (posix._COPYFILE_DATA):
@@ -351,9 +337,6 @@ func SandboxRefuses(ts *ThreadState) bool {
 	sandboxForbid(ts)
 	return true
 }
-
-// AllowsExec reports whether the sandbox allows subprocesses and exec.
-func (sb *Sandbox) AllowsExec() bool { return sb.exec }
 
 // sandboxDeniesExec raises the PermissionError of a subprocess, an exec or
 // a wait for a child when the interpreter of ts has a sandbox without

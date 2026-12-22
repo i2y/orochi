@@ -589,15 +589,6 @@ func (t *Thread) assignPythonStruct(obj Object, rv reflect.Value, depth int) err
 	return nil
 }
 
-func (t *Thread) mappingStringItem(obj Object, name string) (vm.Value, bool, error) {
-	var value vm.Value
-	res := vm.PyMapping_GetOptionalItemString(t.ts, obj.value, name, &value)
-	if res < 0 {
-		return vm.NULL, false, t.pyError()
-	}
-	return value, res > 0, nil
-}
-
 func (t *Thread) pythonAsAny(obj Object, depth int) (any, error) {
 	if depth > 100 {
 		return nil, fmt.Errorf("orochi: recursive Python value")

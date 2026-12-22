@@ -46,18 +46,6 @@ func decFlagsAsList(ts *ThreadState, state *decimalState, flags uint32) Value {
 	return valueOf(list)
 }
 
-func decSignalsAsList(ts *ThreadState, state *decimalState, flags uint32) Value {
-	list := PyList_New(0)
-	for i := range state.signalMap {
-		if flags&state.signalMap[i].flag != 0 {
-			if PyList_Append(ts, valueOf(list), state.signalMap[i].ex) < 0 {
-				return NULL
-			}
-		}
-	}
-	return valueOf(list)
-}
-
 func decListAsFlags(ts *ThreadState, state *decimalState, list Value) uint32 {
 	flags := uint32(0)
 	l := asList(list)

@@ -145,15 +145,6 @@ func memoryview_exporter_for(obj Value) *memoryview_exporter {
 	return nil
 }
 
-// memoryview_exports_for_object returns the exact-mode state list of the
-// exporter obj, or nil.
-func memoryview_exports_for_object(obj Value) *memoryview_exports {
-	if e := memoryview_exporter_for(obj); e != nil {
-		return e.exports(obj.O)
-	}
-	return nil
-}
-
 type memoryview_export_kind uint8
 
 const (

@@ -1063,64 +1063,6 @@ func PyArg_ParseArray(ts *ThreadState, args []Value, format string, ptrs ...any)
 	return cleanreturn(ts, vgetargs1_impl(ts, NULL, args, format, va, false), va)
 }
 
-// parseObjectArgs is PyArg_ParseTupleAndKeywords(args, kwargs, format,
-// kwlist, out...), or with a nil kwlist PyArg_ParseTuple(args, format,
-// out...), for a format whose units are all O, such as "O|OO". A call
-// without keywords that passes as many arguments as the format takes, which
-// the parser stores without a conversion or a check that can fail, is
-// stored through out here, leaving the variables of the arguments it does
-// not pass as they are, as the parser does; any other call goes through the
-// parser, for its keywords and its errors.
-// orochi: the parser takes its variables as any, and its O& converters and
-// its cleanups make Go's escape analysis move them to the heap at every call
-// of the caller, which C's locals are not; here they stay in its frame.
-func parseObjectArgs(ts *ThreadState, args *TupleObject, kwargs *DictObject, format string, kwlist []string, out ...*Value) bool {
-	min, max := 0, 0
-	optional := false
-	for i := 0; i < len(format) && !isEndOfFormat(format[i]); i++ {
-		switch format[i] {
-		case 'O':
-			if !optional {
-				min++
-			}
-			max++
-		case '|':
-			optional = true
-		default:
-			return parseObjectArgsParser(ts, args, kwargs, format, kwlist, out)
-		}
-	}
-	nargs := len(args.ObItem)
-	if max != len(out) || nargs < min || nargs > max || (kwargs != nil && PyDict_GET_SIZE(kwargs) != 0) {
-		return parseObjectArgsParser(ts, args, kwargs, format, kwlist, out)
-	}
-	for i, arg := range args.ObItem {
-		*out[i] = arg
-	}
-	return true
-}
-
-// parseObjectArgsParser is parseObjectArgs by the parser, through copies of
-// the variables of out.
-func parseObjectArgsParser(ts *ThreadState, args *TupleObject, kwargs *DictObject, format string, kwlist []string, out []*Value) bool {
-	vals := make([]Value, len(out))
-	ptrs := make([]any, len(out))
-	for i, p := range out {
-		vals[i] = *p
-		ptrs[i] = &vals[i]
-	}
-	var ok bool
-	if kwlist == nil {
-		ok = PyArg_ParseTuple(ts, args, format, ptrs...)
-	} else {
-		ok = PyArg_ParseTupleAndKeywords(ts, args, kwargs, format, kwlist, ptrs...)
-	}
-	for i, p := range out {
-		*p = vals[i]
-	}
-	return ok
-}
-
 // isEndOfFormat is IS_END_OF_FORMAT.
 func isEndOfFormat(c byte) bool { return c == 0 || c == ';' || c == ':' }
 

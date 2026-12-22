@@ -400,13 +400,12 @@ type funcGen struct {
 	labels map[int]bool
 	flags  []bool // per local: it has a bound flag
 
-	vars     map[string]string // declared variables: their Go types
-	read     map[string]bool   // variables the code reads
-	params   map[string]bool
-	stops    map[int]bool    // the states whose stop blocks are used
-	sites    map[[2]int]bool // the stops by instruction and kind
-	tail     bytes.Buffer    // the blocks after the code: stops, after-call and pending
-	maxState int
+	vars   map[string]string // declared variables: their Go types
+	read   map[string]bool   // variables the code reads
+	params map[string]bool
+	stops  map[int]bool    // the states whose stop blocks are used
+	sites  map[[2]int]bool // the stops by instruction and kind
+	tail   bytes.Buffer    // the blocks after the code: stops, after-call and pending
 }
 
 func newFuncGen(g *generator, gf *genFunc) *funcGen {

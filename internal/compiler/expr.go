@@ -120,8 +120,6 @@ func cmpop(op ast.CmpopTy) bytecode.Op {
 	return bytecode.OpEq
 }
 
-func constInt(i int64) ast.ConstantValue { return big.NewInt(i) }
-
 // codegenExpression is compile.c's Expression case: evaluate the expression
 // and return it.
 func (c *compiler) codegenExpression(e ast.ExprTy) *pyerr.Exception {

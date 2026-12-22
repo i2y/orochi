@@ -2020,12 +2020,6 @@ func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int,
 var errSSLWouldBlock = errors.New("SSL operation would block")
 var errSNICallback = errors.New("sni callback failed")
 
-func (e *sslEngine) handshakeState() tls.ConnectionState {
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
-	return e.state
-}
-
 func sslSocketDoHandshake(ts *ThreadState, self Value) Value {
 	obj := sslSocketCast(self)
 	e := obj.engine

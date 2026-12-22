@@ -55,8 +55,6 @@ func asComplex(v Value) *PyComplexObject { return cast[PyComplexObject](v.O) }
 
 // elementary operations on complex numbers
 
-var c_1 = Py_complex{1., 0.}
-
 func _Py_c_sum(a, b Py_complex) Py_complex {
 	var r Py_complex
 	r.real = a.real + b.real

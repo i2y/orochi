@@ -176,11 +176,6 @@ func sslSocketCast(op Value) *PySSLSocket { return cast[PySSLSocket](op.O) }
 
 var PySSLSocketType TypeObject
 
-func sslNotYet(ts *ThreadState, self Value, args *TupleObject) Value {
-	PyErr_SetString(ts, PyExc_NotImplementedError, "SSL transport is not implemented yet")
-	return NULL
-}
-
 func sslSocketContextGet(ts *ThreadState, obj Value, closure any) Value {
 	return sslSocketCast(obj).ctxValue
 }

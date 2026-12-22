@@ -381,13 +381,6 @@ func _pickle_get_state(ts *ThreadState) *PickleState {
 	return state
 }
 
-// get_pickle_state returns the state of the module object module (C's
-// _PyModule_GetState).
-func get_pickle_state(module Value) *PickleState {
-	state := asModule(module).mdState
-	return state.(*PickleState)
-}
-
 /* Helper for calling a function with a single argument quickly.
 
    This function steals the reference of the given argument. */
@@ -4943,24 +4936,6 @@ func load_counted_binstring(ts *ThreadState, st *PickleState, self *UnpicklerObj
 
 	Pdata_push(self.stack, obj)
 	return 0
-}
-
-// _Unpickler_TruncatedMemory reports whether a read of size bytes from the
-// in-memory input of self (no read callable) can only end in "pickle data
-// was truncated"; it then consumes the input and sets the error, as
-// _Unpickler_ReadInto would after C's allocation. C allocates the
-// destination first, and its malloc of untouched pages is lazy; Go's
-// allocation of the declared size is not free and past about 8 GiB raises
-// MemoryError, so the truncated input is detected before the allocation.
-func _Unpickler_TruncatedMemory(ts *ThreadState, st *PickleState, self *UnpicklerObject, size int) bool {
-	if !self.read.IsNULL() || size <= self.inputLen-self.nextReadIdx {
-		return false
-	}
-	if self.inputLen > self.nextReadIdx {
-		self.nextReadIdx = self.inputLen
-	}
-	bad_readline(ts, st)
-	return true
 }
 
 // load_counted_binbytes pushes the bytes of a BINBYTES, SHORT_BINBYTES or

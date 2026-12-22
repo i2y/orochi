@@ -1070,16 +1070,6 @@ func PyWeakref_GetObject(ts *ThreadState, ref Value) Value {
 	return obj // borrowed reference
 }
 
-// PyWeakref_GET_OBJECT returns the referent of ref_obj, or None when it is
-// dead (deprecated since 3.13).
-func PyWeakref_GET_OBJECT(ref_obj Value) Value {
-	obj := _PyWeakref_GET_REF(ref_obj)
-	if obj.IsNULL() {
-		return Py_None
-	}
-	return obj
-}
-
 // _PyWeakref_GET_REF returns the referent of the weak reference ref_obj,
 // or NULL when it is dead.
 func _PyWeakref_GET_REF(ref_obj Value) Value {

@@ -2461,9 +2461,6 @@ func _Py_IsPrivateName(ident string) bool {
 	return true
 }
 
-// PyIsPrivateName is the exported spelling of _Py_IsPrivateName.
-func PyIsPrivateName(ident string) bool { return _Py_IsPrivateName(ident) }
-
 func _Py_Mangle(privateobj, ident string) string {
 	/* Name mangling: __private becomes _classname__private. This is
 	   independent from how the name is used. */
@@ -2497,12 +2494,6 @@ func PyMangle(privateobj, ident string) string {
 
 // _PySymtable_Free is a no-op: Go's garbage collector owns the table.
 func _PySymtable_Free(st *Symtable) {}
-
-// PySymtableFree is the exported spelling of _PySymtable_Free.
-func PySymtableFree(st *Symtable) { _PySymtable_Free(st) }
-
-// PySTGetSymbol is the exported spelling of _PyST_GetSymbol.
-func PySTGetSymbol(ste *PySTEntryObject, name string) int64 { return _PyST_GetSymbol(ste, name) }
 
 // PySTGetScope is the exported spelling of _PyST_GetScope.
 func PySTGetScope(ste *PySTEntryObject, name string) int64 { return _PyST_GetScope(ste, name) }

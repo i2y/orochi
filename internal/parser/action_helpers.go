@@ -393,17 +393,6 @@ func interpolationConversion(debug *Token, conversion *ResultTokenWithMetadata, 
 	return -1
 }
 
-func stripInterpolationExpression(s string) string {
-	start, end := 0, len(s)
-	for start < end && (s[start] == ' ' || s[start] == '\t' || s[start] == '\n' || s[start] == '\r') {
-		start++
-	}
-	for end > start && (s[end-1] == ' ' || s[end-1] == '\t' || s[end-1] == '\n' || s[end-1] == '\r' || s[end-1] == '=') {
-		end--
-	}
-	return s[start:end]
-}
-
 func metadataString(m *string) string {
 	if m == nil {
 		return ""
@@ -588,14 +577,6 @@ func _PyPegen_constant_from_string(p *Parser, tok *Token) ast.ExprTy {
 	return ast.PyAST_Constant(v, kind, tok.Lineno, tok.ColOffset, tok.EndLineno, tok.EndColOffset)
 }
 
-func constantString(c ast.ExprTy) (ast.Str, *string, bool) {
-	x, ok := c.(*ast.Constant)
-	if !ok {
-		return "", nil, false
-	}
-	s, ok := x.Value.(ast.Str)
-	return s, x.Kind, ok
-}
 func buildConcatenatedStr(stringsSeq ast.AsdlExprSeq) ast.AsdlExprSeq {
 	flat := make(ast.AsdlExprSeq, 0)
 	for _, e := range stringsSeq {

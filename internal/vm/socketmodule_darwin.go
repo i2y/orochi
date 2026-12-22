@@ -315,12 +315,6 @@ var socket_memcpy_trampoline_addr uintptr
 
 //go:cgo_import_dynamic socket_libc_memcpy memcpy "/usr/lib/libSystem.B.dylib"
 
-// socket_call0 calls the libSystem function fn with no argument.
-func socket_call0(fn uintptr) (uintptr, syscall.Errno) {
-	r1, _, e := posix_syscall(fn, 0, 0, 0)
-	return r1, e
-}
-
 // socket_memcpy copies n bytes of the C library's memory at src into dst.
 func socket_memcpy(dst unsafe.Pointer, src uintptr, n uintptr) {
 	if n != 0 {
@@ -340,13 +334,6 @@ func socket_cstring(ptr uintptr) string {
 	buf := make([]byte, n)
 	socket_memcpy(unsafe.Pointer(&buf[0]), ptr, n)
 	return string(buf)
-}
-
-// socket_copy copies n bytes of the C memory at src into dst.
-func socket_copy(dst unsafe.Pointer, src uintptr, n uintptr) {
-	if n != 0 {
-		socket_memcpy(dst, src, n)
-	}
 }
 
 // socket_cstr makes the NUL-terminated memory of s. A cstring that is NULL

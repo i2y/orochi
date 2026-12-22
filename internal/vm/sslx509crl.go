@@ -469,11 +469,6 @@ func (crl *sslX509CRL) setupIDP(idp *sslIssuingDistPoint) bool {
 	return ret
 }
 
-// sslX509CRLCmp is X509_CRL_cmp: by issuer name.
-func sslX509CRLCmp(a, b *sslX509CRL) int {
-	return sslX509NameCmp(a.issuerCan, b.issuerCan)
-}
-
 // sslX509CRLMatch is X509_CRL_match: by SHA-1 fingerprint.
 func sslX509CRLMatch(a, b *sslX509CRL) int {
 	return bytes.Compare(a.sha1Hash[:], b.sha1Hash[:])

@@ -105,9 +105,6 @@ func Normalization_3_2_0(n rune) rune { return normalization_3_2_0(n) }
 // NamedSequence is named_sequence.
 type NamedSequence = namedSequence
 
-// DerivedNameRange is derived_name_range.
-type DerivedNameRange = derivedNameRange
-
 // The private use area code points that stand for the aliases and the
 // named sequences: aliases_start, aliases_end, named_sequences_start and
 // named_sequences_end.

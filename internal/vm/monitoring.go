@@ -199,8 +199,6 @@ func (md *pyCodeMonitoring) sendTo(pc int) int {
 	return slices.IndexFunc(md.generic, func(in bytecode.Instr) bool { return in.Op == bytecode.OpSend && int(in.C) == pc })
 }
 
-func monitoringBit(v uint32) uint16 { return uint16(1) << v }
-
 // monitoringPopcount is _Py_popcount32.
 func monitoringPopcount(x int) int { return bits.OnesCount32(uint32(x)) }
 

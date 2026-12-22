@@ -280,12 +280,6 @@ func pyObjectGetAttr(ts *ThreadState, tp *TypeObject, v Value, name *StrObject) 
 	return NULL
 }
 
-// PyObject_GetAttrStr returns getattr(v, name) for a name that is a str
-// object.
-func PyObject_GetAttrStr(ts *ThreadState, v Value, name *StrObject) Value {
-	return pyObjectGetAttr(ts, Py_TYPE(v), v, name)
-}
-
 // PyObject_GetAttrString returns getattr(v, name).
 func PyObject_GetAttrString(ts *ThreadState, v Value, name string) Value {
 	return pyObjectGetAttr(ts, Py_TYPE(v), v, PyUnicode_InternFromString(ts, name))

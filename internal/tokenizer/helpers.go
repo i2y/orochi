@@ -233,13 +233,6 @@ func cstringLenBytes(s []byte) int {
 	return len(s)
 }
 
-func cstringLenString(s string) int {
-	if i := strings.IndexByte(s, 0); i >= 0 {
-		return i
-	}
-	return len(s)
-}
-
 func cstrlenAt(buf []byte, pos int) int {
 	if pos < 0 {
 		return 0

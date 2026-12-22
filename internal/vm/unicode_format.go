@@ -561,32 +561,12 @@ func (w *PyUnicodeWriter) WriteASCII(s string) int {
 	return _PyUnicodeWriter_WriteASCIIString(nil, w, s)
 }
 
-// WriteUTF8 writes the generalized UTF-8 string s (lone surrogates encoded
-// on their own). orochi: unlike PyUnicodeWriter_WriteUTF8, it never
-// fails; Go code uses it for strings it made.
-func (w *PyUnicodeWriter) WriteUTF8(s string) int {
-	if isASCIIString(s) {
-		return w.WriteASCII(s)
-	}
-	return w.WriteStr(unicodeFromString(s))
-}
-
 // WriteStr writes the str s (_PyUnicodeWriter_WriteStr).
 func (w *PyUnicodeWriter) WriteStr(s *StrObject) int { return _PyUnicodeWriter_WriteStr(nil, w, s) }
 
 // WriteSubstring writes s[start:end] (_PyUnicodeWriter_WriteSubstring).
 func (w *PyUnicodeWriter) WriteSubstring(s *StrObject, start, end int) int {
 	return _PyUnicodeWriter_WriteSubstring(nil, w, s, start, end)
-}
-
-// WriteObjStr writes str(obj) (PyUnicodeWriter_WriteStr).
-func (w *PyUnicodeWriter) WriteObjStr(ts *ThreadState, obj Value) int {
-	return PyUnicodeWriter_WriteStr(ts, w, obj)
-}
-
-// WriteRepr writes repr(obj) (PyUnicodeWriter_WriteRepr).
-func (w *PyUnicodeWriter) WriteRepr(ts *ThreadState, obj Value) int {
-	return PyUnicodeWriter_WriteRepr(ts, w, obj)
 }
 
 // fill writes n copies of ch.
@@ -604,16 +584,6 @@ func (w *PyUnicodeWriter) Finish() Value { return _PyUnicodeWriter_Finish(nil, w
 
 // Discard drops what was written (_PyUnicodeWriter_Dealloc).
 func (w *PyUnicodeWriter) Discard() { _PyUnicodeWriter_Dealloc(w) }
-
-// isASCIIString reports whether every byte of s is ASCII.
-func isASCIIString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
 
 // The flags of a printf-style conversion (Include/internal/pycore_format.h),
 // for PyUnicode_FromFormat and the % operator of str and bytes.

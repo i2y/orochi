@@ -2299,14 +2299,6 @@ func (x *sslX509) checkPurposeCRLSign(nonLeaf bool) int {
 	return 1
 }
 
-// sslX509CheckIssued is X509_check_issued.
-func sslX509CheckIssued(issuer, subject *sslX509) int {
-	if ret := sslX509LikelyIssued(issuer, subject); ret != X509_V_OK {
-		return ret
-	}
-	return sslX509SigningAllowed(issuer, subject)
-}
-
 // sslX509LikelyIssued is ossl_x509_likely_issued.
 func sslX509LikelyIssued(issuer, subject *sslX509) int {
 	if sslX509NameCmp(issuer.subjectCan, subject.issuerCan) != 0 {
