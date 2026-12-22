@@ -1116,3 +1116,43 @@ data = b'\xff'
 t(_pickle.loads, Buffer())
 `)
 }
+
+// TestPickleInputAfterError checks an Unpickler that is used again after its
+// file returned something that is no buffer, when nothing of the released
+// buffer may be read, and after an error at the end of the bytes of peek(),
+// which the next read has to skip in the file.
+func TestPickleInputAfterError(t *testing.T) {
+	// CPython reads the memory of the released buffer.
+	checkRaisesHere(t, `
+import _pickle
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+class File:
+    data = [bytearray(b'\x80\x04(K\x01J\x01\x01'), 5, bytearray(b'\x80\x04K\x07.')]
+    def read(self, n): return self.data.pop(0)
+    readline = None
+u = _pickle.Unpickler(File())
+t(u.load)
+t(u.load)
+`, `TypeError a bytes-like object is required, not 'int'
+7
+`)
+	checkSameAsCPython(t, `
+import _pickle
+class File:
+    def __init__(self, data, convert): self.data = data; self.pos = 0; self.convert = convert
+    def peek(self, n): return self.convert(self.data[self.pos:self.pos + 9])
+    def read(self, n):
+        data = self.data[self.pos:self.pos + n]
+        self.pos += n
+        return self.convert(data)
+    readline = None
+bad = b'\x80\x02]K\x01K\x02)R'
+for convert in bytes, bytearray, memoryview:
+    u = _pickle.Unpickler(File(bad + b'\x80\x02K\x07.' + b'\x80\x02K\x08.', convert))
+    for i in range(4):
+        try: print(u.load())
+        except Exception as e: print(type(e).__name__, e)
+`)
+}
