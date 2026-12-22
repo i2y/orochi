@@ -1435,7 +1435,19 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 				copy(callargs[1:], args)
 			}
 		}
-		res := PyObject_Vectorcall(ts, meth, callargs, kwnames)
+		var res Value
+		if Py_IS_TYPE(meth, &PyFunction_Type) {
+			res = PyObject_Vectorcall(ts, meth, callargs, kwnames)
+		} else {
+			// CPython counts every call of a type (_PyObject_MakeTpCall).
+			// The frame of a Python function counts itself; an __init__
+			// that is a class (A.__init__ = A) would recurse without end.
+			if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+				return NULL
+			}
+			res = PyObject_Vectorcall(ts, meth, callargs, kwnames)
+			_Py_LeaveRecursiveCallTstate(ts)
+		}
 		if res.IsNULL() {
 			return NULL
 		}
@@ -3186,7 +3198,20 @@ func type_prepare(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 
 // merge_class_dict merges the __dict__ of aclass and of its bases
 // (recursively) into dict.
+//
+// orochi: C does not count the recursion, and overflows its stack for an
+// object whose __bases__ holds the object itself. dir() raises RecursionError
+// here.
 func merge_class_dict(ts *ThreadState, dict, aclass Value) int {
+	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+		return -1
+	}
+	res := merge_class_dict_counted(ts, dict, aclass)
+	_Py_LeaveRecursiveCallTstate(ts)
+	return res
+}
+
+func merge_class_dict_counted(ts *ThreadState, dict, aclass Value) int {
 	// Merge in the type's dict (if any).
 	var classdict Value
 	if PyObject_GetOptionalAttr(ts, aclass, _Py_ID.__dict__.value(), &classdict) < 0 {
