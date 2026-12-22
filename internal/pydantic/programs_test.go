@@ -32,7 +32,11 @@ func TestMain(m *testing.M) {
 
 // runPython runs src as __main__ in a new interpreter and returns what it
 // writes, with an error when it raises.
-func runPython(src string) (output string, err error) {
+func runPython(src string) (output string, err error) { return runPythonEnv(src, nil) }
+
+// runPythonEnv is runPython with the environment environ; nil is that of the
+// process.
+func runPythonEnv(src string, environ []string) (output string, err error) {
 	var out bytes.Buffer
 	defer func() {
 		if r := recover(); r != nil {
@@ -43,6 +47,7 @@ func runPython(src string) (output string, err error) {
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
 	config.UseHashSeed = 1 // PYTHONHASHSEED=0
+	config.Environ = environ
 	config.Stdin = strings.NewReader("")
 	config.Stdout = &out
 	config.Stderr = &out

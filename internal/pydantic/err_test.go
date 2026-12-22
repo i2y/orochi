@@ -1,6 +1,8 @@
 package pydantic
 
 import (
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -59,4 +61,43 @@ func testValidateList(ts *TS, _ Value, args []Value, kwnames *vm.TupleObject) Va
 		return raiseValError(ts, a[2], inputPython, newValErrorLines(lines), nil, hideInput, cause)
 	}
 	return vm.ValueOf(list)
+}
+
+// TestErrorLinks checks the variables that turn the links in str() of an error
+// off (include_url_env), and that errors() does not look at them.
+func TestErrorLinks(t *testing.T) {
+	site, err := filepath.Abs("testdata/site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const links = "True\n"
+	const noLinks = "False\n"
+	const warned = "PYDANTIC_ERRORS_OMIT_URL is deprecated, use PYDANTIC_ERRORS_INCLUDE_URL instead\n"
+	for _, c := range []struct {
+		environ []string
+		want    string
+	}{
+		{[]string{}, links},
+		{[]string{"PYDANTIC_ERRORS_INCLUDE_URL=1"}, links},
+		{[]string{"PYDANTIC_ERRORS_INCLUDE_URL=TRUE"}, links},
+		{[]string{"PYDANTIC_ERRORS_INCLUDE_URL="}, noLinks},
+		{[]string{"PYDANTIC_ERRORS_INCLUDE_URL=yes"}, noLinks},
+		{[]string{"PYDANTIC_ERRORS_INCLUDE_URLS=0", "PYDANTIC_ERRORS_INCLUDE_UR=0"}, links},
+		{[]string{"PYDANTIC_ERRORS_OMIT_URL="}, warned + links},
+		{[]string{"PYDANTIC_ERRORS_INCLUDE_URL=1", "PYDANTIC_ERRORS_OMIT_URL=0"}, warned + noLinks},
+	} {
+		got, err := runPythonEnv(`import sys, warnings
+sys.path.insert(0, `+strconv.Quote(site)+`)
+from pydantic_core import ValidationError
+warnings.simplefilter('always')
+warnings.showwarning = lambda message, *args: print(message)
+e = ValidationError.from_exception_data('T', [{'type': 'missing'}])
+s = str(e)
+assert str(e) == s and 'url' in e.errors()[0]
+print('/v/missing' in s)
+`, c.environ)
+		if err != nil || got != c.want {
+			t.Errorf("%q: got %q, %v, want %q", c.environ, got, err, c.want)
+		}
+	}
 }
