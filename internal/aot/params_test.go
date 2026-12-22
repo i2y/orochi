@@ -128,6 +128,26 @@ def f(x, n):
         return x
     return f(1.5, n - 1)
 `, "f 9 x=int; n=int", "f(x: object, n: int) -> object"},
+		{"a call with another type leaves nothing of the guess", `
+def f(x: float):
+    return x
+def g(y: float):
+    return f(y)
+`, "f 9 x=int", "f(x: float) -> float\ng(y: float) -> float"},
+		{"a call with another type in the module's code", `
+def f(x):
+    return x + 1
+f(1.5)
+`, "f 9 x=int", "f(x: int) -> int"},
+		{"a caller of a function that does not compile with the guess", `
+def g(x, y, n: int):
+    if n > 0:
+        return y
+    return x
+def f(a, n: int):
+    g(1, 2.5, n)
+    return a + 1
+`, "g 3 x=int; y=float; n=int\nf 3 a=int; n=int", "g(x: object, y: object, n: int) -> object\nf(a: int, n: int) -> int"},
 		{"recursion", `
 def fib(n):
     return n if n < 2 else fib(n - 1) + fib(n - 2)

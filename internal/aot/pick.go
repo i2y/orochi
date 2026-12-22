@@ -55,22 +55,34 @@ type defInfo struct {
 	cand           *candidate
 }
 
-// candidate is a def whose structure the picker accepts: its instructions
-// are analyzed.
+// candidate is a code object of the program: that of a def, or one that no def
+// makes (otherCode), whose def then has no node.
 type candidate struct {
+	unit    *pickUnit
 	def     *defInfo
 	code    *bytecode.Code
 	storePC int    // the instruction of the module's code that binds the def's name to the function, or -1
 	params  []Type // the types of the parameters, in the order of def.sig
 	// base are the types that the def gives the parameters, guess those that
-	// are guessed, and step says which of them params are (params.go).
+	// are guessed, and step says which of them params are (params.go). other
+	// are the parameters for which calls in code that compiles have arguments
+	// of other types.
 	base, guess []Type
 	step        guessStep
-	starts      int // how often params were changed
-	ret         Type
-	rejected    bool
-	res         *result
-	fn          *Function
+	other       []bool
+	// ret is the type of what the code returns, as far as the analysis has
+	// come: KindNever when it does not return.
+	ret Type
+	// refused is why the structure of the def does not allow a compiled
+	// function, and nil when it does.
+	refused *rejection
+	// byCallee says that the def is rejected for a function that it calls.
+	byCallee bool
+	res      *result
+	fn       *Function
+
+	queued bool
+	facts  map[any]bool // what its analyses read (analysis.uses)
 }
 
 // programPick is the whole program whose modules are analyzed together.
@@ -138,6 +150,12 @@ type moduleInfo struct {
 	scope *classScope
 	// classes are the classes of the program.
 	classes classTable
+	// vars are the variables of the module that its code assigns, as far as
+	// an analysis asked for them (variable).
+	vars map[string]*variable
+	// byCode are the candidates of the module's code objects.
+	byCode map[*bytecode.Code]*candidate
+	picker *picker
 	// imports are the live module-level import bindings by local name.
 	imports map[string][]*importBinding
 	// funcRefs and moduleRefs are the cross-module resolutions made during
@@ -185,6 +203,7 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 			mi.topDefs[d.name] = append(mi.topDefs[d.name], d)
 		}
 		if c := judgeStructure(mi, d); c != nil {
+			c.unit = unit
 			d.cand = c
 			unit.cands = append(unit.cands, c)
 			if mi.byQual[d.qualname] == nil {
@@ -198,66 +217,50 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 		}
 	}
 	unit.defs = defs
+	unit.cands = append(unit.cands, mi.otherCode(unit)...)
+	for _, c := range unit.cands {
+		mi.byCode[c.code] = c
+	}
 	return unit
 }
 
-// analyzePickUnits runs the fixed point over the call graph of all the
-// modules: analyze every candidate with the return types known so far,
-// until no return type changes and no candidate is newly rejected. Return
-// types only grow (from KindNever to one type) and rejections are final, so
-// this ends. (A candidate with guessed parameters can start again with other
-// ones, a few times at most: guessStep.) A rejection of a callee in one module propagates to its
-// callers in the other modules here, at the same fixed point.
-func analyzePickUnits(units []*pickUnit) {
-	linkClasses(units)
-	for {
-		changed := false
-		for _, unit := range units {
-			for _, c := range unit.cands {
-				if c.rejected {
-					continue
-				}
-				a := &analysis{mod: unit.mi, cand: c, co: c.code}
-				starts := c.starts
-				res := a.run()
-				changed = changed || a.widened
-				if c.starts != starts {
-					continue // a call of c itself widened it: res is of the types before
-				}
-				c.res = res
-				if res.err != nil {
-					if changed = true; c.retry() {
-						continue
-					}
-					c.rejected = true
-					c.def.verdict.Reason = res.err.reason
-					c.def.verdict.Message = res.err.msg
-					c.def.verdict.At = res.err.line
-					continue
-				}
-				if !res.ret.Equal(c.ret) {
-					c.ret = res.ret
-					changed = true
-				}
-			}
-		}
-		if !changed {
-			break
+// judge gives the defs their verdicts, after the analyses.
+func judge(units []*pickUnit) {
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			c.res, c.byCallee, c.other = nil, false, nil
 		}
 	}
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			if c.def.node == nil {
+				continue
+			}
+			v := c.def.verdict
+			v.Reason, v.Message, v.At = "", "", c.def.line
+			err := c.refused
+			if err == nil {
+				a := newAnalysis(unit.mi, c)
+				a.run()
+				c.res = a.check()
+				err = c.res.err
+			}
+			if reason, msg, line := c.def.noEntry(); err == nil && reason != "" {
+				err = &rejection{reason: reason, msg: msg, line: line}
+			}
+			c.reject(err)
+		}
+	}
+	rejectCallers(units)
 }
 
-// finishPickUnits makes the typed forms of every accepted function, then
-// links them across the whole program.
+// finishPickUnits makes the typed forms of the accepted defs and links these
+// across the whole program.
 func finishPickUnits(units []*pickUnit) {
 	for _, unit := range units {
 		for _, c := range unit.cands {
-			if c.rejected {
-				continue
-			}
-			if reason, msg, line := c.def.noEntry(); reason != "" {
-				v := c.def.verdict
-				v.Reason, v.Message, v.At = reason, msg, line
+			if c.def.node == nil || c.def.verdict.Reason != "" {
+				c.res = nil
 				continue
 			}
 			c.fn = &Function{
@@ -312,13 +315,71 @@ func finishPickUnits(units []*pickUnit) {
 	}
 }
 
+// reject gives the def of c a verdict: err, unless that is nil.
+func (c *candidate) reject(err *rejection) {
+	if err != nil {
+		v := c.def.verdict
+		v.Reason, v.Message, v.At = err.reason, err.msg, err.line
+	}
+}
+
+// rejectCallers rejects the defs that call one that is rejected, and those
+// that call these.
+func rejectCallers(units []*pickUnit) {
+	for changed := true; changed; {
+		changed = false
+		for _, unit := range units {
+			for _, c := range unit.cands {
+				if c.def.node == nil || c.res == nil || c.res.construct || c.byCallee {
+					continue
+				}
+				if err := c.rejectedCallee(); err != nil {
+					c.reject(err)
+					c.byCallee = true
+					changed = true
+				}
+			}
+		}
+	}
+}
+
+// rejectedCallee returns the rejection of c at the first instruction that
+// loads a function which is rejected, or nil. When c is rejected itself, that
+// counts only before the instruction that is the reason, whose types may
+// follow from the call, and not when the function is rejected for what it
+// calls.
+func (c *candidate) rejectedCallee() *rejection {
+	a := newAnalysis(c.unit.mi, c)
+	for pc := range c.res.instrs {
+		if c.res.err != nil && pc >= c.res.err.pc {
+			break
+		}
+		ti := &c.res.instrs[pc]
+		var ref *funcRef
+		load, isAttr := ti.info.Data.(*attrLoad)
+		switch {
+		case ti.Global != nil && ti.Global.Kind == GlobalFunc:
+			ref = ti.Global.ref
+		case isAttr:
+			ref = load.ref
+		}
+		if ref == nil || c.res.err != nil && ref.cand != nil && (ref.cand == c || ref.cand.byCallee) {
+			continue
+		}
+		if err := rejectCallee(a, pc, ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // scanModule finds the bindings of the module's global names in its code
 // objects.
 func scanModule(filename string, m *ast.Module, code *bytecode.Code, packageName string) *moduleInfo {
 	mi := &moduleInfo{
 		filename: filename, code: code, writes: map[string][]int{}, otherWrites: map[string]bool{}, mathPC: -1,
 		imports: scanImportBindings(m, code, packageName), funcRefs: map[string]*funcRef{}, moduleRefs: map[string]*moduleRef{},
-		codes: map[FuncKey][]*bytecode.Code{},
+		codes: map[FuncKey][]*bytecode.Code{}, vars: map[string]*variable{}, byCode: map[*bytecode.Code]*candidate{},
 	}
 	for pc, in := range code.Instrs {
 		switch in.Op {
@@ -481,32 +542,22 @@ func newDef(name, prefix string, line int, node ast.StmtTy, ctx defCtx) *defInfo
 
 // judgeStructure finds the code object of the def and checks its structure.
 // It returns the candidate, or nil after setting the rejection in the
-// verdict.
+// verdict when there is no such object.
 func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
-	v := d.verdict
-	rej := func(reason Reason, line int, format string, args ...any) *candidate {
-		v.Reason, v.Message, v.At = reason, fmt.Sprintf(format, args...), line
+	c := &candidate{def: d, storePC: -1}
+	noCode := func(format string, args ...any) *candidate {
+		c.reject(&rejection{reason: ReasonNoCode, msg: fmt.Sprintf(format, args...), line: d.line})
 		return nil
-	}
-	fd, ok := d.node.(*ast.FunctionDef)
-	if !ok {
-		return rej(ReasonAsync, d.line, "async def")
-	}
-	if fd.Name == "__annotate__" {
-		return rej(ReasonReserved, d.line, "the name of the compiler's annotation functions")
 	}
 	codes := mi.codes[FuncKey{d.qualname, d.firstLine()}]
 	if len(codes) != 1 {
-		return rej(ReasonNoCode, d.line, "%d code objects of the def were found", len(codes))
+		return noCode("%d code objects of the def were found", len(codes))
 	}
 	code := codes[0]
-	switch {
-	case code.Flags&(coCoroutine|coAsyncGenerator) != 0:
-		return rej(ReasonAsync, d.line, "a coroutine")
-	case code.Flags&(coGenerator|coIterableCoroutine) != 0:
-		return rej(ReasonGenerator, d.line, "a generator (yield in the body)")
-	}
-	d.sig = signature(fd.Args)
+	c.code = code
+	c.storePC = mi.storeOf(code)
+	args, body := d.parts()
+	d.sig = signature(args)
 	nparams := code.ArgCount + code.KwOnlyArgCount
 	for _, flag := range []int{coVarargs, coVarkeywords} {
 		if code.Flags&flag != 0 {
@@ -514,11 +565,25 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		}
 	}
 	if nparams != len(d.sig) || nparams > len(code.LocalsPlusNames) {
-		return rej(ReasonNoCode, d.line, "the code object has %d parameters, the def %d", nparams, len(d.sig))
+		return noCode("the code object has %d parameters, the def %d", nparams, len(d.sig))
 	}
-	params := make([]Type, len(d.sig))
-	for i := range params {
-		params[i] = mi.paramType(d, i)
+	c.params = make([]Type, len(d.sig))
+	for i := range c.params {
+		c.params[i] = mi.paramType(d, i)
+	}
+	rej := func(reason Reason, line int, format string, args ...any) *candidate {
+		c.refused = &rejection{reason: reason, msg: fmt.Sprintf(format, args...), pc: -1, line: line}
+		return c
+	}
+	switch _, async := d.node.(*ast.AsyncFunctionDef); {
+	case async:
+		return rej(ReasonAsync, d.line, "async def")
+	case d.name == "__annotate__":
+		return rej(ReasonReserved, d.line, "the name of the compiler's annotation functions")
+	case code.Flags&(coCoroutine|coAsyncGenerator) != 0:
+		return rej(ReasonAsync, d.line, "a coroutine")
+	case code.Flags&(coGenerator|coIterableCoroutine) != 0:
+		return rej(ReasonGenerator, d.line, "a generator (yield in the body)")
 	}
 	for r, k := range code.LocalsPlusKinds {
 		switch {
@@ -531,7 +596,7 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 	if len(code.Handlers) > 0 {
 		// The construct that made the exception table, for the report: a
 		// try or with statement of the body, else an inlined comprehension.
-		if reason, line := handlerStmt(fd.Body); reason != "" {
+		if reason, line := handlerStmt(body); reason != "" {
 			return rej(reason, line, "a %s statement (the code has an exception table)", reason)
 		}
 		for pc, in := range code.Instrs {
@@ -548,7 +613,7 @@ func judgeStructure(mi *moduleInfo, d *defInfo) *candidate {
 		}
 		return rej(ReasonHandlers, line, "the code has an exception table")
 	}
-	return &candidate{def: d, code: code, storePC: mi.storeOf(code), params: params}
+	return c
 }
 
 // storeOf returns the instruction of the module's code that binds a name to
@@ -637,14 +702,10 @@ func (mi *moduleInfo) programModuleRef(local string, file *programFile) (Type, *
 	}
 }
 
-// funcRefVerdict is the rejection of the function ref points to, when it
-// is known. A candidate not yet rejected has no verdict: its analysis is
-// still in progress at the fixed point.
+// funcRefVerdict is the rejection of the function ref points to, or "" for
+// one that is accepted, or not judged yet.
 func funcRefVerdict(ref *funcRef) Reason {
 	if ref == nil || ref.def == nil || ref.def.verdict == nil {
-		return ""
-	}
-	if ref.cand != nil && !ref.cand.rejected {
 		return ""
 	}
 	return ref.def.verdict.Reason
@@ -801,9 +862,6 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 				continue
 			}
 			ref := mi.localFuncRef(d)
-			if rej := rejectCallee(a, pc, ref); rej != nil {
-				return Type{}, nil, rej
-			}
 			return Type{Kind: KindFunc, Name: ref.key}, &Global{Name: name, Kind: GlobalFunc, ref: ref}, nil
 		}
 		d := defs[0]
@@ -831,10 +889,8 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 		t, g, ref, state := mi.resolveImportBinding(name, bindings[0])
 		switch state {
 		case importResolved:
-			if ref != nil {
-				if rej := rejectCallee(a, pc, ref); rej != nil {
-					return Type{}, nil, rej
-				}
+			if ref != nil && ref.cand == nil {
+				return Type{}, nil, rejectCallee(a, pc, ref)
 			}
 			return t, g, nil
 		case importUnresolved:

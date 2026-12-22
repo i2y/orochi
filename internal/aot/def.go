@@ -157,6 +157,15 @@ func (d *defInfo) takesClass() bool {
 	return d.decorated("staticmethod") || d.decorated("classmethod")
 }
 
+// parts returns the parameters and the body of the def.
+func (d *defInfo) parts() (*ast.Arguments, []ast.StmtTy) {
+	if fd, ok := d.node.(*ast.AsyncFunctionDef); ok {
+		return fd.Args, fd.Body
+	}
+	fd := d.node.(*ast.FunctionDef)
+	return fd.Args, fd.Body
+}
+
 // decorated reports whether the def has the decorator name, a plain name.
 func (d *defInfo) decorated(name string) bool {
 	for _, e := range d.decorators() {

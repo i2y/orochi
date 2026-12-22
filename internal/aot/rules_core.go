@@ -1,6 +1,7 @@
 package aot
 
 import (
+	"reflect"
 	"strings"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -35,6 +36,7 @@ var coreRules = []rule{
 	{ops(bytecode.OpLoadNull), inferLoadNull, emitNop},
 	{ops(bytecode.OpCheckFast), inferCheckFast, emitCheckFast},
 	{ops(bytecode.OpLoadGlobal), inferLoadGlobal, emitLoadGlobal},
+	{ops(bytecode.OpLoadName), inferLoadName, nil},
 	{ops(bytecode.OpLoadAttr), inferLoadAttr, nil},
 	{ops(bytecode.OpLoadMethod), inferLoadMethod, emitLoadMethod},
 	{unaryOps, inferUnary, emitUnary},
@@ -61,35 +63,53 @@ var coreRules = []rule{
 func inferNop(st *state, pc int, in bytecode.Instr) (opInfo, bool) { return opInfo{}, true }
 
 func inferMove(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	return opInfo{Writes: []regType{{in.A, st.typ(in.B)}}}, true
+	info := opInfo{Writes: []regType{{in.A, st.typ(in.B)}}}
+	if v := st.in[in.B]; v.unbound {
+		info.MayNull = []int32{in.A}
+		if v.typ.Kind == KindNever {
+			info.Writes[0].Type = Type{}
+		}
+	}
+	return info, true
 }
 
 func inferConst(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	c, _ := loadedConst(st.a.co, in)
+	c, ok := loadedConst(st.a.co, in)
+	if !ok {
+		return st.refuse(ReasonUnsupportedOp, "assert or a builtin constant (%s)", in.Op)
+	}
 	switch c.Kind {
 	case bytecode.ConstInt:
 		info := opInfo{Writes: []regType{{in.A, TypeInt}}}
-		if c.Big != nil {
-			// The compiled code always stops here, as the operation that
-			// the compiler folded into the constant would (checkConst). The
-			// code after it is typed as if it went on, so that the function
-			// and its callers have their types.
-			info.Stops = []StopKind{StopIntOverflow}
+		if c.Big == nil {
+			return info, true
 		}
-		return info, true
+		if node := st.a.cand.def.node; node != nil && !hasIntLiteral(reflect.ValueOf(node), c.Big) {
+			// The result of an operation of constants that the compiler
+			// folded. The compiled code always stops here, as the operation
+			// would. The code after it is typed as if it went on, so that the
+			// function and its callers have their types.
+			info.Stops = []StopKind{StopIntOverflow}
+			return info, true
+		}
 	case bytecode.ConstFloat:
 		return opInfo{Writes: []regType{{in.A, TypeFloat}}}, true
 	case bytecode.ConstBool:
 		return opInfo{Writes: []regType{{in.A, TypeBool}}}, true
 	case bytecode.ConstNone:
 		return opInfo{Writes: []regType{{in.A, TypeNone}}}, true
+	case bytecode.ConstStr, bytecode.ConstBytes:
+		return st.refuse(ReasonString, "the constant %s", constText(c))
+	case bytecode.ConstTuple, bytecode.ConstFrozenset:
+		return st.refuse(ReasonContainer, "the constant %s", constText(c))
 	}
 	return st.refuse(ReasonConst, "the constant %s is not an int in int64, a float, a bool or None", constText(c))
 }
 
 func inferLoadNull(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if st.isLocal(in.A) {
-		return st.refuse(ReasonUnsupportedOp, "clears %s (an inlined comprehension)", st.a.regName(in.A))
+		st.not(ReasonUnsupportedOp, "clears %s (an inlined comprehension)", st.a.regName(in.A))
+		return opInfo{Writes: []regType{{in.A, Type{}}}, MayNull: []int32{in.A}}, true
 	}
 	return opInfo{Writes: []regType{{in.A, Type{Kind: KindNull}}}}, true
 }
@@ -122,6 +142,15 @@ func inferLoadGlobal(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return st.refuseFor(err)
 	}
 	return opInfo{Writes: []regType{{in.A, t}}, Stops: []StopKind{StopGlobal}, Global: g}, true
+}
+
+// inferLoadName is inferLoadGlobal for the code of the module, whose locals
+// are the globals.
+func inferLoadName(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if st.a.co != st.a.mod.code {
+		return st.refuse(ReasonUnsupportedOp, "a name of a class body")
+	}
+	return inferLoadGlobal(st, pc, in)
 }
 
 // inferLoadAttr accepts nothing: it says why the attribute is not accepted.
@@ -166,8 +195,8 @@ func inferLoadMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		if state != exportFunc {
 			return st.refuse(ReasonModuleAttr, "%s.%s is not an accepted function of the module", owner.Name, attr)
 		}
-		if rej := rejectCallee(a, pc, ref); rej != nil {
-			return st.refuseFor(rej)
+		if ref.cand == nil {
+			return st.refuseFor(rejectCallee(a, pc, ref))
 		}
 		a.mod.funcRefs[ref.key] = ref
 		t, stop = Type{Kind: KindFunc, Name: ref.key}, StopModuleAttr
@@ -543,24 +572,21 @@ func inferCallFunc(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return opInfo{}, false
 	}
 	ref := a.mod.funcRefs[callee.Name]
-	if ref == nil || ref.cand == nil || funcRefVerdict(ref) != "" {
-		if ref != nil {
-			if rej := rejectCallee(a, pc, ref); rej != nil {
-				return st.refuseFor(rej)
-			}
-		}
+	if ref == nil || ref.cand == nil {
 		return st.refuse(ReasonCalleeRejected, "calls %s, which is not accepted", callee.Name)
 	}
 	c := ref.cand
+	if c.code.Flags&(coGenerator|coIterableCoroutine|coCoroutine|coAsyncGenerator) != 0 {
+		return st.refuse(ReasonGenerator, "calls %s, which returns a generator or a coroutine", callee.Name)
+	}
+	a.uses(c)
 	if reason, msg, _ := c.def.noEntry(); reason != "" {
 		return st.refuse(ReasonCalleeRejected, "calls %s, which is not accepted (%s: %s)", callee.Name, reason, msg)
 	}
 	if len(args) != len(c.params) {
 		return st.refuse(ReasonCallArgs, "calls %s with %d arguments; it has %d parameters", callee.Name, len(args), len(c.params))
 	}
-	if c.widen(args) {
-		a.widened = true
-	}
+	a.called(c, args)
 	for i, t := range args {
 		if !passes(t, c.params[i]) {
 			return st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", callee.Name, t, c.code.LocalsPlusNames[i], c.params[i])

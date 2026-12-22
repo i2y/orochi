@@ -79,6 +79,10 @@ type opInfo struct {
 	// has a type that is part of the one it had (a CheckFast proves a local
 	// bound, a test of x is None that x is, or is not).
 	NextIs, TakenIs []regType
+	// MayNull are registers of Writes that can be NULL as well after the
+	// instruction, an unbound local or a copy of one. One whose type there is
+	// KindNever always is.
+	MayNull []int32
 	// Stops are the conditions that the code tests, in this order, those
 	// before the instruction first (StopKind.After).
 	Stops []StopKind
@@ -99,6 +103,17 @@ type opInfo struct {
 	Data any
 }
 
+// form is what compiled code does for an instruction.
+type form struct {
+	opInfo
+	// rule is the rule that compiles the instruction, or nil for an
+	// instruction in its generic form, or with none (Class).
+	rule *rule
+	// why is why the instruction is not typed code with one type in each
+	// register that it reads, or nil when it is.
+	why *rejection
+}
+
 // state is what the analysis knows before an instruction: what a rule can
 // ask.
 type state struct {
@@ -106,8 +121,9 @@ type state struct {
 	pc int
 	in []aval
 	// refusal is why no rule compiles the instruction: the first reason
-	// that was given. mixed is why it is not compiled although a rule would:
-	// a register that it reads has not one type.
+	// that was given. mixed is why the instruction is none of a function that
+	// is typed code throughout although a rule compiles it: a register that
+	// it reads has not one type, or what not says.
 	refusal, mixed *rejection
 }
 
@@ -152,6 +168,14 @@ func (st *state) refuseTypes(reason Reason, regs []int32, format string, args ..
 	return st.refuse(reason, format, args...)
 }
 
+// not says that the instruction, which a rule compiles, is none of a function
+// that is typed code throughout.
+func (st *state) not(reason Reason, format string, args ...any) {
+	if st.mixed == nil {
+		st.mixed = st.a.reject(st.pc, reason, format, args...)
+	}
+}
+
 // typ returns the type of register r, which the instruction reads: any
 // object (KindObject) for one that has different types on different paths.
 func (st *state) typ(r int32) Type {
@@ -161,19 +185,21 @@ func (st *state) typ(r int32) Type {
 	}
 	v := st.in[r]
 	t, ok := v.single()
-	if ok {
+	switch {
+	case ok:
 		return t
-	}
-	if st.mixed == nil {
+	case st.a.quiet:
+		st.mixed = &someRejection
+	default:
 		switch name := st.a.regName(r); {
 		case v.unbound:
-			st.mixed = st.a.reject(st.pc, ReasonUnboundRead, "%s may be unbound where it is read without a check", name)
+			st.not(ReasonUnboundRead, "%s may be unbound where it is read without a check", name)
 		case v.typ.Kind == KindNever:
-			st.mixed = st.a.reject(st.pc, ReasonUnsupportedOp, "%s is read before it is written", name)
+			st.not(ReasonUnsupportedOp, "%s is read before it is written", name)
 		case st.isLocal(r):
-			st.mixed = st.a.reject(st.pc, ReasonMixedLocal, "%s holds %s where it is read", name, v.describe())
+			st.not(ReasonMixedLocal, "%s holds %s where it is read", name, v.describe())
 		default:
-			st.mixed = st.a.reject(st.pc, ReasonMixedType, "%s holds %s where it is read", name, v.describe())
+			st.not(ReasonMixedType, "%s holds %s where it is read", name, v.describe())
 		}
 	}
 	if v.typ.Kind == KindNever {
@@ -275,36 +301,57 @@ func init() {
 	}
 }
 
-// apply returns what the first rule that compiles the instruction at pc says
-// of it, given the state in before it, and the rule; or why none does.
-func (a *analysis) apply(pc int, in []aval) (opInfo, *rule, *rejection) {
+// apply returns the form of the instruction at pc, given the state in before
+// it: what the first rule that compiles it says, or else its generic form.
+func (a *analysis) apply(pc int, in []aval) form {
 	ins := a.co.Instrs[pc]
 	st := &state{a: a, pc: pc, in: in}
-	for _, r := range rulesOf[ins.Op] {
-		info, ok := r.infer(st, pc, ins)
-		if !ok {
-			continue
-		}
-		if st.mixed != nil {
-			return info, nil, st.mixed
-		}
-		for _, ws := range [][]regType{info.Writes, info.Next, info.Taken} {
-			for _, w := range ws {
-				if w.Reg < 0 || int(w.Reg) >= a.nregs {
-					return info, nil, a.reject(pc, ReasonUnsupportedOp, "register r%d outside the frame", w.Reg)
-				}
-				if a.isLocal(w.Reg) && !w.Type.Kind.IsData() {
-					return info, nil, a.reject(pc, ReasonOperandTypes, "%s would hold %s; locals hold only int, float, bool or None", a.regName(w.Reg), w.Type)
-				}
+	unsupported := a.checkOp(pc)
+	if unsupported == nil {
+		for _, r := range rulesOf[ins.Op] {
+			info, ok := r.infer(st, pc, ins)
+			if !ok {
+				continue
 			}
+			ok, err := a.checkWrites(pc, &info)
+			if ok {
+				return form{info, r, firstRejection(st.mixed, err)}
+			}
+			st.refuseFor(err)
 		}
-		return info, r, nil
 	}
-	switch {
-	case st.mixed != nil:
-		return opInfo{}, nil, st.mixed
-	case st.refusal != nil:
-		return opInfo{}, nil, st.refusal
+	return form{a.fallback(st, ins), nil,
+		firstRejection(unsupported, st.mixed, st.refusal, a.reject(pc, ReasonUnsupportedOp, "%s", ins.Op))}
+}
+
+func firstRejection(list ...*rejection) *rejection {
+	for _, r := range list {
+		if r != nil {
+			return r
+		}
 	}
-	return opInfo{}, nil, a.reject(pc, ReasonUnsupportedOp, "%s", ins.Op)
+	return nil
+}
+
+// checkWrites checks the registers that the rule of the instruction at pc
+// says are written. A local holds only data: what else is one Value becomes
+// any object there. It returns false for a rule that would put something else
+// into a local, and in both cases why the instruction is no typed code.
+func (a *analysis) checkWrites(pc int, info *opInfo) (ok bool, err *rejection) {
+	for _, ws := range [][]regType{info.Writes, info.Next, info.Taken} {
+		for i, w := range ws {
+			if w.Reg < 0 || int(w.Reg) >= a.nregs {
+				return false, a.reject(pc, ReasonUnsupportedOp, "register r%d outside the frame", w.Reg)
+			}
+			if !a.isLocal(w.Reg) || w.Type.Kind.IsData() || w.Type.Kind == KindNever && containsReg(info.MayNull, w.Reg) {
+				continue
+			}
+			err = a.reject(pc, ReasonOperandTypes, "%s would hold %s; locals hold only int, float, bool or None", a.regName(w.Reg), w.Type)
+			if l := &layouts[w.Type.Kind]; len(l.vars) != 1 || l.vars[0].typ != "aotrt.Value" {
+				return false, err
+			}
+			ws[i].Type = TypeObject
+		}
+	}
+	return true, err
 }

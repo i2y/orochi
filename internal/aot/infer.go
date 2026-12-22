@@ -12,14 +12,18 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
-// The abstract interpretation of one function. The abstract value of a
+// The abstract interpretation of one code object. The abstract value of a
 // register is the join of the types that it has on the paths, from the
-// parameters' types through the instructions; a read needs one type. Edges
-// are not pruned by the values of conditions, so every path of the
-// control-flow graph is followed, except the normal successors of
-// instructions that the compiled code never completes: a CheckFast of a
-// local unbound on every path, and a Call of a function whose compiled code
-// never returns.
+// parameters' types through the instructions. Edges are not pruned by the
+// values of conditions, so every path of the control-flow graph is followed,
+// except the normal successors of instructions that the compiled code never
+// completes: a CheckFast of a local unbound on every path, and a Call of a
+// function that never returns. (flow.go has the paths and the fixed point.)
+//
+// Nothing is rejected on the way: every instruction has a form (form), and
+// what no rule compiles goes on with what the interpreter's own code of the
+// instruction gives (fallback.go). check says whether the code is typed code
+// throughout.
 
 // aval is an abstract value: what the analysis knows of a register.
 type aval struct {
@@ -113,29 +117,44 @@ type rejection struct {
 	line   int
 }
 
-// analysis is the state of the analysis of one function.
+// someRejection stands for every rejection while the reasons do not matter
+// (analysis.quiet).
+var someRejection rejection
+
+// analysis is the state of the analysis of one code object.
 type analysis struct {
 	mod    *moduleInfo
 	cand   *candidate
 	co     *bytecode.Code
 	nlocal int
 	nregs  int
-	in     [][]aval // the state before each instruction; nil when unreached
-	// widened says that a call made a callee take more types than were
-	// guessed, so that all candidates are analyzed again.
-	widened bool
+	graph  *graph
+	// ret is the join of the types of the values that the code returns, and
+	// KindNever when it does not return.
+	ret Type
+	// quiet is set while the reasons of rejections do not matter.
+	quiet bool
 
 	targets []bool // the instructions where a jump or a handler lands
 }
 
-// result is the outcome of the analysis of one function.
+// result is the typed form of a code object.
 type result struct {
-	err     *rejection
-	ret     Type
-	instrs  []Instr
-	locals  []Type
-	globals []Global
-	callees []string
+	// err is why it is not typed code throughout, with one type in each
+	// register; construct says that an operation or a constant is the reason,
+	// whatever the types.
+	err       *rejection
+	construct bool
+	instrs    []Instr
+	locals    []Type
+	globals   []Global
+	callees   []string
+}
+
+func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
+	a := &analysis{mod: mi, cand: c, co: c.code, nlocal: len(c.code.LocalsPlusNames)}
+	a.nregs = a.nlocal + a.co.NRegs
+	return a
 }
 
 func (a *analysis) line(pc int) int {
@@ -146,6 +165,9 @@ func (a *analysis) line(pc int) int {
 }
 
 func (a *analysis) reject(pc int, reason Reason, format string, args ...any) *rejection {
+	if a.quiet {
+		return &someRejection
+	}
 	return &rejection{reason: reason, msg: fmt.Sprintf(format, args...), pc: pc, line: a.line(pc)}
 }
 
@@ -224,18 +246,9 @@ type rejectedOp struct {
 	what   string
 }
 
-// checkOp checks the operation of the instruction at pc, its flags and
-// immediates, and then its constant, whatever the types of its operands.
+// checkOp checks the operation of the instruction at pc, its flags and its
+// immediates: no rule compiles one that it rejects.
 func (a *analysis) checkOp(pc int) *rejection {
-	if err := a.checkOpOnly(pc); err != nil {
-		return err
-	}
-	return a.checkConst(pc)
-}
-
-// checkOpOnly checks the operation of the instruction at pc, its flags
-// and its immediates.
-func (a *analysis) checkOpOnly(pc int) *rejection {
 	co := a.co
 	ins := co.Instrs[pc]
 	if ins.Op == bytecode.OpLoadAttr {
@@ -319,34 +332,6 @@ func loadedConst(co *bytecode.Code, ins bytecode.Instr) (bytecode.Const, bool) {
 	return bytecode.Const{}, false
 }
 
-// checkConst checks the constant of a LoadConst or a LoadCommonConstant at
-// pc.
-func (a *analysis) checkConst(pc int) *rejection {
-	co := a.co
-	ins := co.Instrs[pc]
-	if ins.Op == bytecode.OpLoadCommonConstant {
-		if _, ok := bytecode.CommonConstantValue(ins.B); !ok {
-			return a.reject(pc, ReasonUnsupportedOp, "assert or a builtin constant (%s)", ins.Op)
-		}
-	}
-	if c, ok := loadedConst(co, ins); ok {
-		switch {
-		case c.Kind == bytecode.ConstInt && c.Big == nil, c.Kind == bytecode.ConstFloat,
-			c.Kind == bytecode.ConstBool, c.Kind == bytecode.ConstNone:
-		case c.Kind == bytecode.ConstInt && !hasIntLiteral(reflect.ValueOf(a.cand.def.node), c.Big):
-			// The result of an operation of constants that the compiler
-			// folded: the load stops, as the operation would.
-		case c.Kind == bytecode.ConstStr, c.Kind == bytecode.ConstBytes:
-			return a.reject(pc, ReasonString, "the constant %s", constText(c))
-		case c.Kind == bytecode.ConstTuple, c.Kind == bytecode.ConstFrozenset:
-			return a.reject(pc, ReasonContainer, "the constant %s", constText(c))
-		default:
-			return a.reject(pc, ReasonConst, "the constant %s is not an int in int64, a float, a bool or None", constText(c))
-		}
-	}
-	return nil
-}
-
 // hasIntLiteral reports whether the literal x is in the syntax tree node.
 func hasIntLiteral(node reflect.Value, x *big.Int) bool {
 	switch node.Kind() {
@@ -375,83 +360,6 @@ func hasIntLiteral(node reflect.Value, x *big.Int) bool {
 	return false
 }
 
-// cfgReachable marks the instructions that the control flow of co reaches
-// from its entry, whatever the values.
-func cfgReachable(co *bytecode.Code) []bool {
-	n := len(co.Instrs)
-	seen := make([]bool, n)
-	stack := []int{0}
-	push := func(pc int) {
-		if pc >= 0 && pc < n && !seen[pc] {
-			seen[pc] = true
-			stack = append(stack, pc)
-		}
-	}
-	if n == 0 {
-		return seen
-	}
-	seen[0] = true
-	for len(stack) > 0 {
-		pc := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		in := co.Instrs[pc]
-		fall := true
-		switch in.Op {
-		case bytecode.OpJump, bytecode.OpJumpBackward:
-			push(int(in.A))
-			fall = false
-		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
-			push(int(in.B))
-		case bytecode.OpForIter, bytecode.OpSend:
-			push(int(in.C))
-		case bytecode.OpReturn, bytecode.OpRaise, bytecode.OpReraise:
-			fall = false
-		}
-		if fall {
-			push(pc + 1)
-		}
-		for _, h := range co.Handlers {
-			if int(h.Start) <= pc && pc < int(h.End) {
-				push(int(h.Target))
-			}
-		}
-	}
-	return seen
-}
-
-// succ is a successor of an instruction and the state it flows there with.
-type succ struct {
-	pc    int
-	state []aval
-}
-
-// flow returns the successors of the instruction at pc, of which its rule
-// said info, with the states that it makes of the state in before it.
-func (a *analysis) flow(pc int, in []aval, info *opInfo) []succ {
-	target, fall := bytecode.ControlFlow(&a.co.Instrs[pc])
-	set := func(state []aval, ws ...[]regType) []aval {
-		copied := false
-		for _, regs := range ws {
-			for _, w := range regs {
-				if !copied {
-					state, copied = slices.Clone(state), true
-				}
-				state[w.Reg] = avalOf(w.Type)
-			}
-		}
-		return state
-	}
-	out := set(in, info.Writes)
-	var succs []succ
-	if target >= 0 && target < len(a.co.Instrs) && !info.NoJump {
-		succs = append(succs, succ{target, set(out, info.Taken, info.TakenIs)})
-	}
-	if fall && pc+1 < len(a.co.Instrs) && !info.NoNext {
-		succs = append(succs, succ{pc + 1, set(out, info.Next, info.NextIs)})
-	}
-	return succs
-}
-
 func constText(c bytecode.Const) string {
 	switch c.Kind {
 	case bytecode.ConstInt:
@@ -478,85 +386,79 @@ func constText(c bytecode.Const) string {
 	return "?"
 }
 
-// run analyzes the function: the fixed point of the states, then the
-// checks of every reachable instruction against its final state.
-func (a *analysis) run() *result {
-	co := a.co
-	n := len(co.Instrs)
-	a.nlocal = len(co.LocalsPlusNames)
-	a.nregs = a.nlocal + co.NRegs
-	a.in = make([][]aval, n)
-	if n == 0 {
-		return &result{err: a.reject(-1, ReasonUnsupportedOp, "the function has no instructions")}
+// run finds the states before the instructions, and ret.
+func (a *analysis) run() {
+	a.graph = newGraph(a.co)
+	if len(a.co.Instrs) == 0 {
+		return
 	}
-	// The operations first, on every instruction that the control flow
-	// reaches whatever the values, so that a rejection names the construct
-	// rather than a type that follows from it.
-	reach := cfgReachable(co)
-	for _, check := range []func(int) *rejection{a.checkOpOnly, a.checkConst} {
-		for pc, ok := range reach {
-			if ok {
-				if err := check(pc); err != nil {
-					return &result{err: err}
-				}
-			}
+	a.quiet = true
+	a.solve(a.entry())
+	a.each(func(pc int, in []aval, f *form) {
+		if ins := a.co.Instrs[pc]; ins.Op == bytecode.OpReturn {
+			a.ret = Join(a.ret, dataType(in[ins.A].typ))
 		}
-	}
-	entry := make([]aval, a.nregs)
-	for r := 0; r < a.nlocal; r++ {
-		entry[r] = aval{unbound: true}
-	}
-	for i, t := range a.cand.params {
-		entry[i] = avalOf(t)
-	}
-	a.in[0] = entry
-	queued := make([]bool, n)
-	queue := []int{0}
-	queued[0] = true
-	for len(queue) > 0 {
-		pc := queue[0]
-		queue = queue[1:]
-		queued[pc] = false
-		if a.checkOp(pc) != nil {
-			continue
-		}
-		info, _, err := a.apply(pc, a.in[pc])
-		if err != nil {
-			continue
-		}
-		for _, s := range a.flow(pc, a.in[pc], &info) {
-			if a.in[s.pc] == nil {
-				a.in[s.pc] = append([]aval(nil), s.state...)
-			} else {
-				changed := false
-				for r := range s.state {
-					j := a.in[s.pc][r].join(s.state[r])
-					if !j.equal(a.in[s.pc][r]) {
-						a.in[s.pc][r] = j
-						changed = true
-					}
-				}
-				if !changed {
-					continue
-				}
-			}
-			if !queued[s.pc] {
-				queued[s.pc] = true
-				queue = append(queue, s.pc)
-			}
-		}
-	}
-	return a.check()
+	})
+	a.quiet = false
 }
 
-// check runs every reachable instruction once more on its final state,
-// collects the typed form and rejects the function at the first
-// instruction (in index order) that is not supported.
+// entry returns the state before the first instruction: the arguments are in
+// their registers, and the cells, which the call makes, in theirs.
+func (a *analysis) entry() []aval {
+	entry := make([]aval, a.nregs)
+	for r := range a.nlocal {
+		switch {
+		case a.co.LocalsPlusKinds[r]&(coFastCell|coFastFree) != 0:
+			entry[r] = avalOf(TypeObject)
+		case r < len(a.cand.params):
+			entry[r] = avalOf(a.cand.params[r])
+		default:
+			entry[r] = aval{unbound: true}
+		}
+	}
+	return entry
+}
+
+// dataType returns t as the type of a value outside its register: what is no
+// data is any object there.
+func dataType(t Type) Type {
+	if t.Kind == KindNever || t.Kind.IsData() {
+		return t
+	}
+	return TypeObject
+}
+
+// check makes the typed form after run, and finds the first reason why the
+// code is not typed code throughout: an operation that no rule compiles, then
+// a constant, and then the first instruction, by its index, that is not.
 func (a *analysis) check() *result {
 	co := a.co
 	n := len(co.Instrs)
-	reach := cfgReachable(co)
 	res := &result{instrs: make([]Instr, n)}
+	reject := func(err *rejection) {
+		if res.err == nil {
+			res.err = err
+		}
+	}
+	if n == 0 {
+		reject(a.reject(-1, ReasonUnsupportedOp, "the function has no instructions"))
+		return res
+	}
+	// The operations come first, on every instruction that the control flow
+	// reaches whatever the values, so that a rejection names the construct
+	// rather than a type that follows from it.
+	reach := a.graph.reachable(co)
+	for pc, ok := range reach {
+		if ok {
+			reject(a.checkOp(pc))
+		}
+	}
+	for pc, ok := range reach {
+		if _, isConst := loadedConst(co, co.Instrs[pc]); ok && (isConst || co.Instrs[pc].Op == bytecode.OpLoadCommonConstant) {
+			reject(a.apply(pc, nil).why)
+		}
+	}
+	res.construct = res.err != nil
 	live := bytecode.LiveInRegisters(co, a.nlocal)
 	liveRegs := func(pc int) []int32 {
 		var out []int32
@@ -583,29 +485,23 @@ func (a *analysis) check() *result {
 	callees := map[string]bool{}
 	mathAttrs := map[string]bool{}
 	moduleAttrs := map[string]map[string]*funcRef{}
-	for pc := 0; pc < n; pc++ {
-		in := a.in[pc]
-		if in == nil {
+	unreached := func(from, to int) {
+		for pc := from; pc < to; pc++ {
 			if reach[pc] && co.Instrs[pc].Op == bytecode.OpLoadAttr {
-				res.err = a.reject(pc, ReasonAttribute, "an attribute")
-				return res
+				reject(a.reject(pc, ReasonAttribute, "an attribute"))
 			}
-			continue
 		}
-		err := a.checkOp(pc)
-		if err != nil {
-			res.err = err
-			return res
-		}
-		info, rule, err := a.apply(pc, in)
-		if err != nil {
-			res.err = err
-			return res
-		}
+	}
+	next := 0
+	a.each(func(pc int, in []aval, f *form) {
+		unreached(next, pc)
+		next = pc + 1
+		reject(f.why)
+		info := &f.opInfo
 		ins := co.Instrs[pc]
 		ti := &res.instrs[pc]
 		ti.Reachable = true
-		ti.info, ti.rule = info, rule
+		ti.info, ti.rule = *info, f.rule
 		for _, ws := range [][]regType{info.Writes, info.Next} {
 			if len(ws) > 0 && ws[0].Reg == ins.A && ti.Result.Kind == KindNever {
 				ti.Result = ws[0].Type
@@ -653,13 +549,13 @@ func (a *analysis) check() *result {
 			}
 		}
 		if ins.Op == bytecode.OpReturn {
-			ret, _ := in[ins.A].single()
-			firstReturn = addTypeAt(firstReturn, ret, pc)
-			rets = rets.join(avalOf(ret))
+			t := dataType(in[ins.A].typ)
+			firstReturn = addTypeAt(firstReturn, t, pc)
+			rets = rets.join(avalOf(t))
 		}
 		for _, ws := range [][]regType{info.Writes, info.Next, info.Taken} {
 			for _, w := range ws {
-				if a.isLocal(w.Reg) {
+				if a.isLocal(w.Reg) && w.Type.Kind != KindNever {
 					localKinds[w.Reg] = localKinds[w.Reg].join(avalOf(w.Type))
 					firstWrite[w.Reg] = addTypeAt(firstWrite[w.Reg], w.Type, pc)
 				}
@@ -668,15 +564,20 @@ func (a *analysis) check() *result {
 		// A stop writes the live temporaries back from their types here
 		// (after a call: those live after it, with the result as it is).
 		if len(info.Stops) > 0 {
-			check := append(append([]int32(nil), ti.Live...), ti.LiveAfter...)
-			for _, r := range check {
-				if _, ok := in[r].single(); !ok {
-					res.err = a.reject(pc, ReasonWriteBack, "the live temporary r%d holds %s where the code may stop", r, in[r].describe())
-					return res
+			for _, regs := range [][]int32{ti.Live, ti.LiveAfter} {
+				for _, r := range regs {
+					if _, ok := in[r].single(); !ok {
+						reject(a.reject(pc, ReasonWriteBack, "the live temporary r%d holds %s where the code may stop", r, in[r].describe()))
+					}
 				}
 			}
 		}
-	}
+		ti.In = make([]Slot, a.nregs)
+		for r, v := range in {
+			ti.In[r] = slotOf(v)
+		}
+	})
+	unreached(next, n)
 	// Every local holds one type.
 	for r := 0; r < a.nlocal; r++ {
 		if _, ok := localKinds[r].single(); ok || localKinds[r].typ.Kind == KindNever {
@@ -695,8 +596,7 @@ func (a *analysis) check() *result {
 				at = pc
 			}
 		}
-		res.err = a.reject(at, ReasonMixedLocal, "the local %s holds %s", co.LocalsPlusNames[r], strings.Join(parts, " and "))
-		return res
+		reject(a.reject(at, ReasonMixedLocal, "the local %s holds %s", co.LocalsPlusNames[r], strings.Join(parts, " and ")))
 	}
 	res.locals = make([]Type, a.nlocal)
 	for r := range res.locals {
@@ -705,32 +605,14 @@ func (a *analysis) check() *result {
 		}
 	}
 	// One return type.
-	if len(firstReturn) != 0 {
-		t, ok := rets.single()
-		if !ok {
-			var parts []string
-			at := -1
-			for _, r := range firstReturn {
-				parts = append(parts, fmt.Sprintf("%s (line %d)", r.t, a.line(r.pc)))
-				at = max(at, r.pc)
-			}
-			res.err = a.reject(at, ReasonMixedReturn, "the function returns %s", strings.Join(parts, " and "))
-			return res
+	if _, ok := rets.single(); !ok && len(firstReturn) != 0 {
+		var parts []string
+		at := -1
+		for _, r := range firstReturn {
+			parts = append(parts, fmt.Sprintf("%s (line %d)", r.t, a.line(r.pc)))
+			at = max(at, r.pc)
 		}
-		res.ret = t
-	}
-	// The state of every register of every reachable instruction, and the
-	// temporaries live after the calls.
-	for pc := 0; pc < n; pc++ {
-		in := a.in[pc]
-		if in == nil {
-			continue
-		}
-		slots := make([]Slot, a.nregs)
-		for r, v := range in {
-			slots[r] = slotOf(v)
-		}
-		res.instrs[pc].In = slots
+		reject(a.reject(at, ReasonMixedReturn, "the function returns %s", strings.Join(parts, " and ")))
 	}
 	names := make([]string, 0, len(globals))
 	for name := range globals {

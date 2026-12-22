@@ -1,0 +1,222 @@
+package aot
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// This file runs the analyses of a program's code objects to their common
+// fixed point. An analysis reads what others found (the type that a function
+// returns, the types that a module's variable is given), and runs again when
+// that changes. All of these only grow, so this ends.
+
+// picker is the state of the fixed point.
+type picker struct {
+	units []*pickUnit
+	queue []*candidate
+	// users are the candidates whose analysis read a fact.
+	users map[any][]*candidate
+}
+
+// uses says that the analysis read the fact what, a pointer that names it:
+// when picker.changed is called for it, the code is analyzed again.
+func (a *analysis) uses(what any) {
+	p, c := a.mod.picker, a.cand
+	if p == nil || c.facts[what] {
+		return
+	}
+	if c.facts == nil {
+		c.facts = map[any]bool{}
+	}
+	c.facts[what] = true
+	p.users[what] = append(p.users[what], c)
+}
+
+// changed has the candidates that read the fact what analyzed again.
+func (p *picker) changed(what any) {
+	for _, c := range p.users[what] {
+		p.push(c)
+	}
+}
+
+func (p *picker) push(c *candidate) {
+	if !c.queued {
+		c.queued = true
+		p.queue = append(p.queue, c)
+	}
+}
+
+// analyzePickUnits analyzes all the candidates of the modules and judges the
+// defs. The types of parameters that are guessed (params.go) change when a
+// call in code that compiles has other ones, or when a def does not compile
+// with them. Then the analyses start again from nothing, for what they share
+// only grows, and what followed from the types before would stay. Each
+// candidate changes a few times at most (guessStep), so this ends.
+func analyzePickUnits(units []*pickUnit) {
+	linkClasses(units)
+	for {
+		fixedPoint(units)
+		judge(units)
+		if !changeGuesses(units) {
+			return
+		}
+	}
+}
+
+// fixedPoint runs the analyses of all the candidates until nothing changes
+// that they share.
+func fixedPoint(units []*pickUnit) {
+	p := &picker{units: units, users: map[any][]*candidate{}}
+	for _, unit := range units {
+		unit.mi.picker, unit.mi.vars = p, map[string]*variable{}
+		for _, c := range unit.cands {
+			c.ret, c.facts = Type{}, nil
+			p.push(c)
+		}
+	}
+	p.run()
+	// A variable that no code that runs gives a value has one that the
+	// analysis does not see.
+	for _, unit := range units {
+		names := make([]string, 0, len(unit.mi.vars))
+		for name := range unit.mi.vars {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, name := range names {
+			if v := unit.mi.vars[name]; v.typ.Kind == KindNever {
+				v.typ = TypeObject
+				p.changed(v)
+			}
+		}
+	}
+	p.run()
+}
+
+func (p *picker) run() {
+	for len(p.queue) > 0 {
+		c := p.queue[0]
+		p.queue = p.queue[1:]
+		c.queued = false
+		a := newAnalysis(c.unit.mi, c)
+		a.run()
+		if t := Join(c.ret, a.ret); !t.Equal(c.ret) {
+			c.ret = t
+			p.changed(c)
+		}
+		p.stores(a)
+	}
+}
+
+// variable is a global variable of a module, the type of whose values is the
+// join of those that the module's code gives it.
+type variable struct {
+	name string
+	typ  Type
+}
+
+// variable returns the global variable name of the module, or nil when none of
+// its code assigns one. What it says is a guess: any code can assign it.
+func (mi *moduleInfo) variable(name string) *variable {
+	if v := mi.vars[name]; v != nil {
+		return v
+	}
+	if len(mi.writes[name]) == 0 && !mi.otherWrites[name] {
+		return nil
+	}
+	v := &variable{name: name}
+	if mi.starImport {
+		v.typ = TypeObject
+	}
+	mi.vars[name] = v
+	return v
+}
+
+// stores joins the types that the analyzed code gives the module's variables
+// into theirs.
+func (p *picker) stores(a *analysis) {
+	stores := slices.ContainsFunc(a.co.Instrs, func(in bytecode.Instr) bool {
+		return in.Op == bytecode.OpStoreGlobal || in.Op == bytecode.OpStoreName && a.co == a.mod.code
+	})
+	if !stores {
+		return
+	}
+	a.quiet = true
+	a.each(func(pc int, in []aval, f *form) {
+		ins := a.co.Instrs[pc]
+		if ins.Op != bytecode.OpStoreGlobal && (ins.Op != bytecode.OpStoreName || a.co != a.mod.code) {
+			return
+		}
+		v := a.mod.variable(a.co.Names[ins.B])
+		if t := Join(v.typ, dataType(in[ins.A].typ)); !t.Equal(v.typ) {
+			v.typ = t
+			p.changed(v)
+		}
+	})
+	a.quiet = false
+}
+
+// otherCode returns the candidates of the code objects of the module that no
+// def of unit makes: the module's own, class bodies, lambdas, generator expressions
+// and the functions that compute annotations, by their places in the code.
+func (mi *moduleInfo) otherCode(unit *pickUnit) []*candidate {
+	seen := map[*bytecode.Code]bool{}
+	for _, c := range unit.cands {
+		seen[c.code] = true
+	}
+	var out []*candidate
+	add := func(co *bytecode.Code) {
+		if seen[co] {
+			return
+		}
+		seen[co] = true
+		d := &defInfo{name: co.Name, qualname: co.QualName, line: co.FirstLineNo, where: ctxFunction, sig: codeSignature(co)}
+		c := &candidate{unit: unit, def: d, code: co, storePC: -1, params: make([]Type, len(d.sig))}
+		for i := range c.params {
+			c.params[i] = mi.paramType(d, i)
+		}
+		c.refused = &rejection{reason: ReasonNested, msg: "code of no def", pc: -1, line: d.line}
+		d.cand = c
+		out = append(out, c)
+	}
+	add(mi.code)
+	var codes []*bytecode.Code
+	for _, list := range mi.codes {
+		codes = append(codes, list...)
+	}
+	slices.SortStableFunc(codes, func(x, y *bytecode.Code) int {
+		return cmp.Or(cmp.Compare(x.FirstLineNo, y.FirstLineNo), cmp.Compare(x.QualName, y.QualName))
+	})
+	for _, co := range codes {
+		add(co)
+	}
+	return out
+}
+
+// codeSignature returns the parameters of the code object co, without what
+// only a def says.
+func codeSignature(co *bytecode.Code) []param {
+	n := co.ArgCount + co.KwOnlyArgCount
+	var sig []param
+	for i := range min(n, len(co.LocalsPlusNames)) {
+		kind := paramPlain
+		switch {
+		case i < co.PosOnlyArgCount:
+			kind = paramPosOnly
+		case i >= co.ArgCount:
+			kind = paramKwOnly
+		}
+		sig = append(sig, param{name: co.LocalsPlusNames[i], kind: kind, line: co.FirstLineNo})
+	}
+	for _, x := range []struct {
+		flag int
+		kind paramKind
+	}{{coVarargs, paramArgs}, {coVarkeywords, paramKwargs}} {
+		if co.Flags&x.flag != 0 && len(sig) < len(co.LocalsPlusNames) {
+			sig = append(sig, param{name: co.LocalsPlusNames[len(sig)], kind: x.kind, line: co.FirstLineNo})
+		}
+	}
+	return sig
+}

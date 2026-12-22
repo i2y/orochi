@@ -11,18 +11,20 @@ import (
 
 // TestRules checks the table of the rules: each accepted operation has a
 // rule, each rule an emitter (but the one of LoadAttr, which only says why
-// it is not compiled).
+// it is not compiled, and the one of LoadName, which gives types to the code
+// of a module, which is analyzed and not compiled).
 func TestRules(t *testing.T) {
+	noEmitter := map[bytecode.Op]bool{bytecode.OpLoadAttr: true, bytecode.OpLoadName: true}
 	for i, rules := range rulesOf {
 		op := bytecode.Op(i)
 		if acceptedOp[op] && len(rules) == 0 {
 			t.Errorf("no rule for the accepted operation %s", op)
 		}
-		if !acceptedOp[op] && len(rules) > 0 && op != bytecode.OpLoadAttr {
+		if !acceptedOp[op] && len(rules) > 0 && !noEmitter[op] {
 			t.Errorf("a rule for %s, which is not in AcceptedOps", op)
 		}
 		for _, r := range rules {
-			if r.infer == nil || r.emit == nil && op != bytecode.OpLoadAttr {
+			if r.infer == nil || r.emit == nil && !noEmitter[op] {
 				t.Errorf("a rule for %s without its half", op)
 			}
 		}
