@@ -449,4 +449,20 @@ func TestUnwindingOfHeapInUse(t *testing.T) {
 		t.Error("no later unwinding has started")
 	}
 	g.unwindSettle()
+
+	// One that made the heap a quarter smaller has found garbage: the next one
+	// is not held back.
+	live := liveHeap()
+	for _, start := range []uint64{live, live + live/3} {
+		gcUnwind.Lock()
+		run := &unwindRun{start: start, low: start, goal: start, until: unwindPatience, rounds: 1, began: time.Now()}
+		gcUnwind.run.Store(run)
+		run.next(true)
+		used := gcUnwind.used
+		gcUnwind.Unlock()
+		if (used != 0) != (start == live) {
+			t.Errorf("%d bytes in use after an unwinding from %d to %d bytes", used, start, live)
+		}
+	}
+	unwindAgain()
 }

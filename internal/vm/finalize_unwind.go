@@ -88,8 +88,8 @@ var gcUnwind struct {
 	// run is the unwinding that runs, or nil. It and base are changed under
 	// the mutex.
 	run atomic.Pointer[unwindRun]
-	// used is the live heap that the last unwinding left if that was most of what
-	// there was: until next, a heap of that size is not taken for garbage.
+	// used is the live heap that the last unwinding left if it freed less than an
+	// eighth: until next, a heap of that size is not taken for garbage.
 	used uint64
 	next time.Time
 	// ran is the number of the finalizers that have run in the process, and
@@ -314,7 +314,7 @@ func (run *unwindRun) next(all bool) bool {
 	case found == 0, run.rounds >= run.until && found < run.first/4, run.rounds == unwindRoundsMax:
 		gcUnwind.base.Store(run.low)
 		gcUnwind.used = 0
-		if run.low > run.start/2 {
+		if run.low > run.start-run.start/8 {
 			now := time.Now()
 			gcUnwind.used, gcUnwind.next = run.low, now.Add(unwindCost*now.Sub(run.began))
 		}
@@ -354,7 +354,7 @@ func (fs *finalizerState) unwindNext(ts *ThreadState, r *unwindRound) bool {
 	}
 	// A program that makes garbage faster than the collections free it has to
 	// wait for them.
-	wait := liveHeap() > r.run.start+r.run.start/4
+	wait := liveHeap() > r.run.start
 	r.run.collect(wait)
 	return wait
 }

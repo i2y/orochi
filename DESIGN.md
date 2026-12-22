@@ -858,8 +858,8 @@ collections queue no finalizers. Two rules keep it so when the heap is in use an
 object that the program drops during the unwinding looks like part of a chain, so after 8
 collections that made the heap less than a quarter smaller, it goes on only while each finds many
 objects (a quarter of what the collection before the unwinding found). And after an unwinding that
-left more than half of the heap, no other one starts for 50 times as long as it took, unless the
-heap gets a quarter larger than what it left.
+freed less than an eighth of the heap, no other one starts for 50 times as long as it took, unless
+the heap gets a quarter larger than what it left.
 
 An embedded interpreter does the same, one unwinding at a time for all interpreters of the process.
 It goes on when the interpreters whose finalizers a collection queued have run them, or without
