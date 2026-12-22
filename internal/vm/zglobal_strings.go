@@ -260,6 +260,7 @@ var _Py_ID struct {
 	fileno                              *StrObject
 	fillvalue                           *StrObject
 	find_class                          *StrObject
+	flags                               *StrObject
 	flush                               *StrObject
 	format_spec                         *StrObject
 	future                              *StrObject
@@ -621,6 +622,7 @@ var globalStrings = [...]struct {
 	{&_Py_ID.fileno, "fileno"},
 	{&_Py_ID.fillvalue, "fillvalue"},
 	{&_Py_ID.find_class, "find_class"},
+	{&_Py_ID.flags, "flags"},
 	{&_Py_ID.flush, "flush"},
 	{&_Py_ID.format_spec, "format_spec"},
 	{&_Py_ID.future, "future"},

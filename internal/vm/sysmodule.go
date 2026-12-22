@@ -2582,7 +2582,7 @@ func sys_set_flag(flags Value, pos int, value Value) {
 
 // _PySys_SetFlagObj sets sys.flags to a copy with value in the field pos.
 func _PySys_SetFlagObj(ts *ThreadState, pos int, value Value) int {
-	flags_str := internedValue(ts, "flags")
+	flags_str := _Py_ID.flags.value()
 
 	old_flags := _PySys_GetRequiredAttr(ts, flags_str)
 	if old_flags.IsNULL() {
@@ -3132,7 +3132,7 @@ func _PySys_UpdateConfig(ts *ThreadState) int {
 	if set_flags_from_config(ts, interp, flags) < 0 {
 		return -1
 	}
-	if _PySys_SetAttr(ts, internedValue(ts, "flags"), flags) < 0 {
+	if _PySys_SetAttr(ts, _Py_ID.flags.value(), flags) < 0 {
 		return -1
 	}
 

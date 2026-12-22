@@ -375,7 +375,7 @@ func TestPureScriptBuiltins(t *testing.T) {
 	if code.IsNULL() {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
-	for _, builtins := range []Value{PyDictProxy_New(ts, PyDict_New()), PyLong_FromLong(5), internedValue(ts, "print")} {
+	for _, builtins := range []Value{PyDictProxy_New(ts, PyDict_New()), PyLong_FromLong(5), PyUnicode_FromString("print")} {
 		saved := ts.interp.builtins
 		ts.interp.builtins = builtinsField(builtins)
 		r := verify_script(ts, asCode(code), false, true)
