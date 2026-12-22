@@ -40,9 +40,19 @@ func stressPrograms(t *testing.T, n int) []progrun.Program {
 	return programs
 }
 
-func checkStress(t *testing.T, opts progrun.Options, programs []progrun.Program) {
+// buildStress builds the programs once for all the ways in which they run.
+func buildStress(t *testing.T, programs []progrun.Program) *progrun.Built {
 	t.Helper()
-	results, err := progrun.Run(programs, opts)
+	built, err := progrun.Build(programs, scriptOptions(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return built
+}
+
+func checkStress(t *testing.T, built *progrun.Built, opts progrun.Options) {
+	t.Helper()
+	results, err := built.Run(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,11 +84,10 @@ func TestStressDisturbed(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary")
 	}
-	programs := stressPrograms(t, 6)
+	built := buildStress(t, stressPrograms(t, 6))
 	for _, what := range []string{"gil,frames", "signals", "trace,profile,monitor", "gc,replace", "all"} {
 		t.Run(what, func(t *testing.T) {
-			opts := scriptOptions(t, []string{"RT_DISTURB=" + what})
-			checkStress(t, opts, programs)
+			checkStress(t, built, progrun.Options{Env: []string{"RT_DISTURB=" + what}})
 		})
 	}
 }
@@ -90,12 +99,10 @@ func TestStressEmbedded(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a binary")
 	}
-	programs := stressPrograms(t, 4)
+	built := buildStress(t, stressPrograms(t, 4))
 	for _, mode := range progrun.EmbedModes {
 		t.Run(mode, func(t *testing.T) {
-			opts := scriptOptions(t, nil)
-			opts.Embed = mode
-			checkStress(t, opts, programs)
+			checkStress(t, built, progrun.Options{Embed: mode})
 		})
 	}
 }
