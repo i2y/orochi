@@ -219,17 +219,27 @@ func liveness(co *Code, locals int, observer bool) (in, out [][]uint64) {
 	// an iterator that holds a buffer, or an object a weak reference watches,
 	// is still referenced while a body that ends in break or return runs.
 	// The registers have no stack to say so, and a body that cannot reach
-	// the next FOR_ITER does not read the iterator again, so the iterator
-	// counts as used by every instruction of the body, which ends where
-	// FOR_ITER goes on exhaustion. The register is then neither reused
-	// by the compactor nor treated as dead by an observer of the frame.
+	// the next FOR_ITER or GET_ANEXT does not read the iterator again, so the
+	// iterator counts as used by every instruction of the body, which ends
+	// where FOR_ITER goes on exhaustion, and in an async for loop at
+	// END_ASYNC_FOR, the handler of the exception of GET_ANEXT. The register is
+	// then neither reused by the compactor nor treated as dead by an observer
+	// of the frame.
 	for pc, ins := range co.Instrs {
-		if ins.Op != OpForIter || !keepTemp(ins.B) {
-			continue
+		end := 0
+		switch ins.Op {
+		case OpForIter:
+			end = min(int(ins.C), n)
+		case OpGetANext:
+			for _, h := range co.Handlers {
+				if t := int(h.Target); int(h.Start) <= pc && pc < int(h.End) && t < n &&
+					co.Instrs[t].Op == OpEndAsyncFor && co.Instrs[t].B == ins.B {
+					end = t
+				}
+			}
 		}
-		end := int(ins.C)
-		if end > n {
-			end = n
+		if end == 0 || !keepTemp(ins.B) {
+			continue
 		}
 		for q := pc + 1; q < end; q++ {
 			setBit(uses[q], ins.B)
