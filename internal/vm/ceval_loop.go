@@ -1733,8 +1733,11 @@ resume:
 				// The driver's own call is for the generators evalFast leaves
 				// to it: one already executing, at the recursion limit, or
 				// with the eval breaker set.
-				if Py_TYPE(iter).fastIter == fastIterGen && !(runsGeneric(code, instrs) && monitoringHasEventWrapper(code, pc)) {
-					if genFrame := inlineGenFrame(ts, frame, iter, Py_None, true); genFrame != nil {
+				inlined := false // whether CPython runs the generator's frame inline
+				if Py_TYPE(iter).fastIter == fastIterGen {
+					if runsGeneric(code, instrs) && monitoringHasEventWrapper(code, pc) {
+						inlined = monitoringForIterGen(code, pc, iter)
+					} else if genFrame := inlineGenFrame(ts, frame, iter, Py_None, true); genFrame != nil {
 						frame = genFrame
 						code, instrs, regs, pc = loadFrame(frame)
 						if _Py_EnterRecursivePy(ts) {
@@ -1807,10 +1810,15 @@ resume:
 						if !PyErr_ExceptionMatches(ts, PyExc_StopIteration) {
 							goto fail
 						}
-						if ts.monitoringActive && monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc) != 0 {
+						if ts.monitoringActive && !inlined && monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc) != 0 {
 							goto fail
 						}
-						PyErr_Clear(ts)
+						if !inlined {
+							PyErr_Clear(ts)
+						}
+					}
+					if inlined && monitoringEndForIterGen(ts, frame, pc) != 0 {
+						goto fail
 					}
 					// iterator ended normally
 					if runsGeneric(code, instrs) {
@@ -2982,6 +2990,20 @@ resume:
 					} else if parentOp != bytecode.OpForIter {
 						PyErr_Format(ts, PyExc_SystemError, "orochi: generator returned to %s", parentInstr.Op.String())
 						goto fail
+					} else if md := code.coMonitoring; ts.monitoringActive && md != nil && md.inPlace {
+						// END_FOR and POP_ITER have events since the
+						// generator began to run.
+						if monitorStopIteration(ts, frame, pc, retval) != 0 {
+							goto fail
+						}
+						dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(parentInstr.C))
+						if dest < 0 {
+							pc = ^dest
+							mode = loopUnwind
+							goto handle
+						}
+						pc = dest
+						continue
 					}
 					pc = int(parentInstr.C)
 					continue

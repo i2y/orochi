@@ -1241,3 +1241,86 @@ print(*out)
 M.free_tool_id(3)
 `)
 }
+
+// A FOR_ITER over a generator ends with a STOP_ITERATION event, or with a RAISE
+// event of a StopIteration with a value where FOR_ITER itself has events. (The
+// loops run at least twice: CPython specializes FOR_ITER at its second run.)
+func TestMonitoringForIterGenerator(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+M = sys.monitoring; E = M.events
+def g(n, r, call=None, m=0):
+    for i in range(n):
+        if i == m and call: call()
+        yield i
+    return r
+def one(n, r): 
+    for x in g(n, r): pass
+def two(n, r):
+    for x in g(n, r):
+        x += 1
+    return x
+def old(n, r):
+    it = g(n, r)
+    for x in it: pass
+    for x in it: x = 9
+def comp(n, r): return [x for x in g(n, r)]
+def full(n, r): return sum(x for x in g(n, r))
+def wrong(n, r):
+    try:
+        for x in g(n, r, lambda: 1 // 0, 1): pass
+    except ZeroDivisionError: pass
+fs = one, two, old, comp, full, wrong
+names = {f.__name__ for f in fs} | {"<genexpr>"}
+M.use_tool_id(3, "t")
+out = []
+def on(event):
+    def f(code, offset, *args):
+        if code.co_name in names: out.append((event, code.co_name, *(repr(a) for a in args if isinstance(a, BaseException))))
+    M.register_callback(3, getattr(E, event), f)
+for e in "STOP_ITERATION", "RAISE", "BRANCH_RIGHT": on(e)
+def mon(events, f, *args):
+    out.clear()
+    M.set_events(3, events)
+    try: f(*args)
+    finally: M.set_events(3, 0)
+    print(f.__name__, *args, *out)
+def traced(f, *args):
+    log = []
+    def tr(fr, e, a):
+        if fr.f_code is f.__code__: log.append((e, repr(a[1]) if e == "exception" else fr.f_lineno - f.__code__.co_firstlineno))
+        return tr
+    sys.settrace(tr)
+    try: f(*args)
+    finally: sys.settrace(None)
+    print(f.__name__, *args, *log)
+for events in E.STOP_ITERATION, E.RAISE, E.STOP_ITERATION | E.RAISE, E.STOP_ITERATION | E.RAISE | E.BRANCH_RIGHT:
+    print(events)
+    for f in fs:
+        for n in 2, 3:
+            for r in None, 5, (1, 2):
+                mon(events, f, n, r)
+for f in fs:
+    for r in None, 5: traced(f, 3, r)
+
+# The events begin while the generator runs, and a callback raises.
+def late(events, r):
+    out.clear()
+    for x in g(3, r, lambda: M.set_events(3, events), 1): pass
+    M.set_events(3, 0)
+    print("late", *out)
+names.add("late")
+for events in E.STOP_ITERATION, E.STOP_ITERATION | E.BRANCH_RIGHT, E.RAISE:
+    for r in None, 5: late(events, r)
+def fail(code, offset, exc):
+    if code.co_name in names: raise KeyError(repr(exc))
+M.register_callback(3, E.STOP_ITERATION, fail)
+for f in one, two, comp:
+    try: mon(E.STOP_ITERATION, f, 2, 5)
+    except KeyError as e:
+        tb = e.__traceback__
+        while tb.tb_frame.f_code is not f.__code__: tb = tb.tb_next
+        print(f.__name__, repr(e), tb.tb_lineno - f.__code__.co_firstlineno)
+M.free_tool_id(3)
+`)
+}

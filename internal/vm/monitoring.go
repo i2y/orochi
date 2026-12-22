@@ -1787,6 +1787,30 @@ func monitoringHasEventWrapper(co *PyCodeObject, pc int) bool {
 	return md != nil && md.inPlace && pc >= 0 && pc < len(md.wrappers) && md.wrappers[pc]&monWrapEvent != 0
 }
 
+// monitoringForIterGen reports whether the FOR_ITER at pc, which has events,
+// runs the frame of the generator iter as FOR_ITER_GEN: when the generator
+// ends, INSTRUMENTED_END_FOR then has a STOP_ITERATION event, and otherwise
+// FOR_ITER has a RAISE event for a StopIteration with a value. A FOR_ITER with
+// an event of its own (BRANCH_LEFT, LINE, INSTRUCTION) stays what it is.
+// orochi: specialize() turns a FOR_ITER into FOR_ITER_GEN when it runs for the
+// second time; here it is one from the start.
+func monitoringForIterGen(code *PyCodeObject, pc int, iter Value) bool {
+	md := code.coMonitoring
+	return PyGen_CheckExact(iter) && _PyGen_CAST(iter).giFrameState < FRAME_EXECUTING &&
+		md.wrappers[pc]&(monWrapLine|monWrapInstruction) == 0 && md.active[PY_MONITORING_EVENT_BRANCH_LEFT] == 0
+}
+
+// monitoringEndForIterGen is INSTRUMENTED_END_FOR after a generator that the
+// FOR_ITER at pc has run (monitoringForIterGen), which ended with a
+// StopIteration that has its return value, or with no exception for None.
+func monitoringEndForIterGen(ts *ThreadState, frame *_PyInterpreterFrame, pc int) int {
+	value := Py_None
+	if PyErr_Occurred(ts) != nil && _PyGen_FetchStopIterationValue(ts, &value) != 0 {
+		return -1
+	}
+	return monitorStopIteration(ts, frame, pc, value)
+}
+
 // monitorStopIteration is monitor_stop_iteration: report a StopIteration
 // that optimized generator completion did not actually materialize.
 func monitorStopIteration(ts *ThreadState, frame *_PyInterpreterFrame, pc int, value Value) int {
