@@ -638,7 +638,8 @@ available.
   reference cycle is never freed by Go. Its finalizer runs at exit and its
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns
   0. CPython's tests of such cycles (test_finalization, parts of test_gc)
-  fail for this reason.
+  fail for this reason. A subprocess of `asyncio` with `stdin=PIPE` leaves such
+  a cycle: about 6 kB stay for each one that a program starts.
 - **Identity of numbers.** Most ints and floats are not objects of their own,
   so `is` compares their values: `float("nan") is float("nan")` is True, and a
   list, set or dict takes two NaNs with the same bits for the same one.
