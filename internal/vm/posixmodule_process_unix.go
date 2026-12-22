@@ -26,6 +26,7 @@
 package vm
 
 import (
+	"os"
 	"runtime"
 
 	"golang.org/x/sys/unix"
@@ -126,6 +127,9 @@ var os_getpgid_parser = _PyArg_Parser{keywords: []string{"pid"}, fname: "getpgid
 
 // os_getpgid_impl is os.getpgid (HAVE_GETPGID).
 func os_getpgid_impl(ts *ThreadState, module Value, pid int) Value {
+	if sandboxDeniesPid(ts, pid) {
+		return NULL
+	}
 	pgid := posix_result_n[int](ts)(unix.Getpgid(pid))
 	if pgid < 0 {
 		return posix_error(ts)
@@ -222,6 +226,9 @@ const os_getsid__doc__ = "getsid($module, pid, /)\n" +
 func os_getsid(ts *ThreadState, module Value, arg Value) Value {
 	var pid int
 	if !pid_t_converter(ts, arg, &pid) {
+		return NULL
+	}
+	if sandboxDeniesPid(ts, pid) {
 		return NULL
 	}
 	sid := posix_result_n[int](ts)(unix.Getsid(pid))
@@ -364,6 +371,15 @@ var os_getpriority_parser = _PyArg_Parser{keywords: []string{"which", "who"}, fn
 
 // os_getpriority_impl is os.getpriority (HAVE_GETPRIORITY).
 func os_getpriority_impl(ts *ThreadState, module Value, which int, who int) Value {
+	// orochi: the own process and the own process group only; a user is a
+	// question about other processes (sandboxDeniesPid).
+	if sb := ts.interp.sandbox; sb != nil && !sb.exec {
+		own := which == unix.PRIO_PROCESS && who == os.Getpid() ||
+			which == unix.PRIO_PGRP && who == unix.Getpgrp()
+		if which != unix.PRIO_PROCESS && which != unix.PRIO_PGRP || who != 0 && !own {
+			return sandboxForbid(ts)
+		}
+	}
 	retval, errno := posix_getpriority(which, who)
 	if errno != 0 {
 		ts.errno = errno

@@ -133,6 +133,9 @@ const os_sched_getscheduler__doc__ = "sched_getscheduler($module, pid, /)\n" +
 // os_sched_getscheduler_impl is os.sched_getscheduler
 // (HAVE_SCHED_SETSCHEDULER).
 func os_sched_getscheduler_impl(ts *ThreadState, module Value, pid int) Value {
+	if sandboxDeniesPid(ts, pid) {
+		return NULL
+	}
 	policy, _, e := unix.Syscall(unix.SYS_SCHED_GETSCHEDULER, uintptr(pid), 0, 0)
 	if e != 0 {
 		ts.errno = int(e)
@@ -209,6 +212,9 @@ const os_sched_getparam__doc__ = "sched_getparam($module, pid, /)\n" +
 
 // os_sched_getparam_impl is os.sched_getparam (HAVE_SCHED_SETPARAM).
 func os_sched_getparam_impl(ts *ThreadState, module Value, pid int) Value {
+	if sandboxDeniesPid(ts, pid) {
+		return NULL
+	}
 	var param sched_param
 	if posix_result(ts, posix_syscall_err(unix.SYS_SCHED_GETPARAM, uintptr(pid), uintptr(unsafe.Pointer(&param)), 0)) != 0 {
 		return posix_error(ts)
@@ -280,6 +286,9 @@ const os_sched_rr_get_interval__doc__ = "sched_rr_get_interval($module, pid, /)\
 // os_sched_rr_get_interval_impl is os.sched_rr_get_interval
 // (HAVE_SCHED_RR_GET_INTERVAL): -1.0 with an exception.
 func os_sched_rr_get_interval_impl(ts *ThreadState, module Value, pid int) float64 {
+	if sandboxDeniesPid(ts, pid) {
+		return -1.0
+	}
 	var interval unix.Timespec
 	if posix_result(ts, posix_syscall_err(unix.SYS_SCHED_RR_GET_INTERVAL, uintptr(pid), uintptr(unsafe.Pointer(&interval)), 0)) != 0 {
 		posix_error(ts)
@@ -413,6 +422,9 @@ const os_sched_getaffinity__doc__ = "sched_getaffinity($module, pid, /)\n" +
 // os_sched_getaffinity_impl is os.sched_getaffinity
 // (HAVE_SCHED_SETAFFINITY).
 func os_sched_getaffinity_impl(ts *ThreadState, module Value, pid int) Value {
+	if sandboxDeniesPid(ts, pid) {
+		return NULL
+	}
 	ncpus := NCPUS_START
 	var mask cpu_set_t
 

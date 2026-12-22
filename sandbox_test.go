@@ -444,6 +444,49 @@ t('mkdir in ro', os.mkdir, D + '/l/new')
 	`)
 }
 
+// TestSandboxOtherProcesses checks that the code learns nothing about the
+// other processes of the machine without Exec: the answer is the same
+// error for a process that exists and for one that does not.
+func TestSandboxOtherProcesses(t *testing.T) {
+	code := `
+import os, resource
+asks = [(n, getattr(os, n)) for n in ('getpgid', 'getsid', 'sched_getscheduler', 'sched_getparam',
+        'sched_rr_get_interval', 'sched_getaffinity') if hasattr(os, n)]
+asks.append(('getpriority', lambda pid: os.getpriority(os.PRIO_PROCESS, pid)))
+if hasattr(resource, 'prlimit'):
+    asks.append(('prlimit', lambda pid: resource.prlimit(pid, resource.RLIMIT_NOFILE)))
+for name, ask in asks:
+    for pid in {os.getppid(), 1, 2 ** 31 - 1} - {os.getpid()}:
+        try:
+            print(name, pid, ask(pid))
+        except PermissionError as e:
+            if e.errno != 1:
+                print(name, pid, e)
+        except OSError as e:
+            print(name, pid, e)
+    for pid in (0, os.getpid()):
+        try:
+            ask(pid)
+        except OSError as e:
+            # The policy of the process may have no interval.
+            if name != 'sched_rr_get_interval' or e.errno == 1:
+                print(name, 'own', e)
+t('own group', lambda: os.getpriority(os.PRIO_PGRP, 0) == os.getpriority(os.PRIO_PGRP, os.getpgrp()))
+for which, who in ((os.PRIO_PGRP, 2 ** 31 - 2), (os.PRIO_PGRP, 2 ** 31 - 1), (os.PRIO_USER, 0),
+                   (os.PRIO_USER, os.getuid()), (os.PRIO_USER, 12345)):
+    t('getpriority', os.getpriority, which, who)
+`
+	refused := strings.Repeat("getpriority: PermissionError 1\n", 5)
+	checkLines(t, runSandboxed(t, Sandbox{}, nil, nil, code), "own group: ok True\n"+refused)
+	checkLines(t, runSandboxed(t, Sandbox{Exec: true}, nil, nil, `
+t('getpgid', lambda: os.getpgid(os.getppid()) > 0)
+t('getpriority', lambda: type(os.getpriority(os.PRIO_USER, os.getuid())))
+`), `
+		getpgid: ok True
+		getpriority: ok <class 'int'>
+	`)
+}
+
 // TestSandboxProcesses checks the subprocesses and the operations on the
 // whole process.
 func TestSandboxProcesses(t *testing.T) {

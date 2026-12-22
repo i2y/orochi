@@ -771,6 +771,10 @@ Processes:
   `os.posix_spawnp`, the `os.spawn*` functions and `os.pidfd_open` are refused, and so are
   `os.wait`, `os.waitpid` and the other waits, which reap the children of the whole process, and
   `multiprocessing`'s semaphores. A child process is not sandboxed.
+- Without `Exec`, code may ask only about its own process: `os.getpgid`, `os.getsid`,
+  `os.getpriority`, `os.sched_getscheduler`, `os.sched_getparam`, `os.sched_rr_get_interval`,
+  `os.sched_getaffinity` and `resource.prlimit` raise `EPERM` for the pid of another one, whether
+  it exists or not, and `os.getpriority` for another process group and for a user.
 - Never allowed, as they change the whole process: `os.kill`, `os.killpg`, `os.abort`,
   `signal.pthread_kill`, `signal.raise_signal`, `signal.pidfd_send_signal`, `signal.signal`,
   `signal.siginterrupt`, `signal.alarm`, `signal.setitimer`, `faulthandler.enable`,
