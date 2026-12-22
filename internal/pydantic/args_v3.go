@@ -186,7 +186,8 @@ func (a *argumentsV3Validator) validateMapping(ts *TS, in input, dict *validated
 	if !ok {
 		return vm.NULL, errInternal
 	}
-	r := callResult{args: make([]Value, 0, a.call.positionalCount), kwargs: vm.PyDict_New()}
+	r := callResult{kwargs: vm.PyDict_New()}
+	r.expect(a.call.positionalCount)
 	r.used.init(&a.call.keys)
 	extra := st.extraBehaviorOr(a.call.extra)
 	for i := range a.parameters {

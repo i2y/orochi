@@ -91,10 +91,20 @@ func (c *callParameters) buildOptions(ts *TS, schema, config Value) bool {
 
 // callResult collects what the validation of arguments gives.
 type callResult struct {
+	// args are the positional arguments, in the items of tuple as long as
+	// they have room there.
 	args   []Value
+	tuple  *vm.TupleObject
 	kwargs Value // a dict
 	used   usedKeys
 	errors fieldErrors
+}
+
+// expect makes the tuple for n positional arguments. When there are more, from
+// defaults, or fewer, finish makes another one.
+func (r *callResult) expect(n int) {
+	r.tuple = vm.PyTuple_New(n)
+	r.args = r.tuple.ObItem[:0]
 }
 
 func (r *callResult) setKwarg(ts *TS, key, value Value) *valError {
@@ -123,9 +133,11 @@ func (r *callResult) finish() (Value, *valError) {
 	if err := r.errors.err(); err != nil {
 		return vm.NULL, err
 	}
-	args := vm.PyTuple_New(len(r.args))
-	copy(args.ObItem, r.args)
-	return vm.PyTuple_Pack(vm.ValueOf(args), r.kwargs), nil
+	if len(r.args) != len(r.tuple.ObItem) {
+		r.tuple = vm.PyTuple_New(len(r.args))
+		copy(r.tuple.ObItem, r.args)
+	}
+	return vm.PyTuple_Pack(vm.ValueOf(r.tuple), r.kwargs), nil
 }
 
 // validate validates the arguments a, which are those of the input in.
@@ -136,11 +148,17 @@ func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validation
 	if !ok {
 		return vm.NULL, errInternal
 	}
-	r := callResult{kwargs: vm.PyDict_New()}
-	r.used.init(&c.keys)
-	if a.hasArgs {
-		r.args = make([]Value, 0, c.positionalCount)
+	size := 0
+	if a.hasKwargs {
+		size = a.kwargsLen(ts)
 	}
+	r := callResult{kwargs: vm.X_PyDict_NewPresized(size)}
+	r.used.init(&c.keys)
+	given := a.argsLen()
+	if c.varArgs == nil {
+		given = min(given, c.positionalCount)
+	}
+	r.expect(given)
 
 	fieldName := st.fieldName
 	for i := range c.parameters {
@@ -180,8 +198,9 @@ func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validation
 	if c.unpacked {
 		remaining = vm.PyDict_New()
 	}
-	if a.hasKwargs && a.kwargsLen(ts) > r.used.count {
-		for it := a.iterKwargs(ts); ; {
+	if size > r.used.count {
+		it, _ := a.kwargs.iterate(ts) // which fails for other kinds only
+		for {
 			key, value, ok, err := it.next(ts)
 			if err != nil {
 				return vm.NULL, err

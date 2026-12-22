@@ -219,3 +219,18 @@ schemas(
     {'type': 'arguments-v3', 'arguments_schema': [p3('a', i, mode='positional_only'), p3('b', d(i, default=1), mode='keyword_only'), p3('c', i, mode='keyword_only')]},
     classes=(SchemaValidator,),
 )
+
+title('many parameters')
+names = [f'n{k}' for k in range(70)]
+for count in 63, 64, 65, 70:
+    values = {n: k for k, n in enumerate(names[:count])}
+    for v in (
+        SchemaValidator(cs.arguments_schema([p(n, i) for n in names[:count]], var_kwargs_schema=i)),
+        SchemaValidator(cs.arguments_v3_schema([p3(n, i) for n in names[:count]] + [p3('k', i, mode='var_kwargs_uniform')])),
+    ):
+        args, kwargs = v.validate_python(A((), {**values, 'z': 5}))
+        print(count, args, kwargs == {**values, 'z': 5}, list(kwargs)[-2:])
+        say('  positional and keyword', v.validate_python, A((1,), {'z': 5, **{n: 0 for n in names[count - 2 : count]}, 'n0': 1}))
+    v = SchemaValidator(cs.typed_dict_schema({n: cs.typed_dict_field(i) for n in names[:count]}, extra_behavior='forbid'))
+    print(v.validate_python(values) == values)
+    say('  extra', v.validate_python, {**values, 'n99': 1})
