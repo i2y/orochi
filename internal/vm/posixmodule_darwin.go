@@ -590,6 +590,13 @@ const (
 	waitid_passed_options = 0
 )
 
+// The options that waitpid and wait4 know, with EINVAL for others: the C
+// library's waitpid checks them, wait4 and the kernel do not.
+const (
+	waitpid_options = unix.WNOHANG | unix.WUNTRACED | unix.WCONTINUED
+	wait4_options   = -1
+)
+
 // waitid is the C library's waitid for waitpid_intr: it returns 0 or an
 // errno value. orochi: the siginfo_t that it fills (104 bytes) is not
 // read.

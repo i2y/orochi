@@ -844,6 +844,13 @@ const (
 	waitid_passed_options = unix.WALL | unix.WCLONE | unix.WNOTHREAD
 )
 
+// The options that waitpid and wait4 know, with EINVAL for others, which is
+// the kernel's check for both.
+const (
+	waitpid_options = unix.WNOHANG | unix.WUNTRACED | unix.WCONTINUED | waitid_passed_options
+	wait4_options   = waitpid_options
+)
+
 // waitid is the system call waitid for waitpid_intr: it returns 0 or an
 // errno value. The siginfo_t that it fills is not read.
 func waitid(idtype int, id int, options int) int {
