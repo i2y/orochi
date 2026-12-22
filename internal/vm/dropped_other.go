@@ -2,6 +2,11 @@
 
 package vm
 
+import "time"
+
+// processCPUTime is dropped_files.go's.
+func processCPUTime() time.Duration { return 0 }
+
 // fileWritersForget does nothing: there are no files here (dropped_files.go).
 func fileWritersForget(ts *ThreadState) {}
 

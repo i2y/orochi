@@ -9,9 +9,9 @@
 // wait. Then it collects garbage once, without the GIL, and closes what Go has
 // found. It runs no Python code for that (finalizerState.runQueueNative):
 // other finalizers wait for a thread of the program. Its collections have a
-// budget of their own, which the interpreters of the process share, as those
-// that wait are not limited by the processors. A program that closes what it
-// opens has none.
+// budget of CPU time of their own, which the interpreters of the process
+// share, as those that wait are not limited by the processors. A program that
+// closes what it opens has none.
 
 package vm
 
@@ -26,7 +26,7 @@ const (
 	// idleDelay is the time after which idleCollector looks at the threads.
 	idleDelay = 50 * time.Millisecond
 	idleBurst = 20 * time.Millisecond
-	idleShare = 100 // a hundredth
+	idleShare = 50 // a fiftieth
 )
 
 // idleBudget bounds the collections of all idleCollectors.
@@ -118,11 +118,12 @@ func (c *idleCollector) run(interp *Interpreter) {
 	if !collect {
 		return
 	}
-	start := time.Now()
+	start := startCollection()
 	runtime.GC()
 	waitGoFinalizers(time.Second)
+	_, took := start.took()
 	idleBudget.mu.Lock()
-	idleBudget.left -= time.Since(start)
+	idleBudget.left -= took
 	idleBudget.mu.Unlock()
 	c.attached(interp, func(ts *ThreadState) {
 		interp.fin.runQueueNative(ts)

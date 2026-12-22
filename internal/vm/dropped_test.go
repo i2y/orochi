@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"runtime"
 	"testing"
 	"time"
 )
@@ -382,6 +383,118 @@ shutil.rmtree(D)
 	}
 	if fs.collections != before {
 		t.Errorf("%d collections, want none", fs.collections-before)
+	}
+}
+
+// TestDroppedCollectionsCPU checks that the budget of the collections that look
+// for a file object which holds data counts the CPU time of all processors, not
+// the duration.
+func TestDroppedCollectionsCPU(t *testing.T) {
+	cpu := goCollectorTime()
+	runtime.GC()
+	if goCollectorTime() <= cpu {
+		t.Error("a collection takes no CPU time")
+	}
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	before := fs.collections
+	if err := g.run(g.ts, droppedPrelude+`
+live = [[str(i)] for i in range(50000)]
+class App:
+    def __init__(self): self.log = open(P("log"), "w")
+app = App()
+for i in range(100):
+    app.log.write("line\n"); os.path.getsize(P("log"))
+app.log.close(); shutil.rmtree(D)
+`); err != "" {
+		t.Fatal(err)
+	}
+	n := fs.collections - before
+	t.Logf("%d collections, %v of the budget left, %d MB alive", n, fs.flushes.left, goHeapAlive()>>20)
+	if n > 2 {
+		t.Errorf("%d collections, want one or two", n)
+	}
+}
+
+// TestDroppedHolderWithoutCollection checks that a program sees what it has
+// written through an object of a Python class that it dropped also when the
+// budget of the collections is used up, and that an object which it keeps costs
+// one collection then.
+func TestDroppedHolderWithoutCollection(t *testing.T) {
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	fs.lookups = collectBudget{left: -time.Hour, at: time.Now()}
+	before := fs.collections
+	if err := g.run(g.ts, droppedPrelude+`
+import gzip, dbm.dumb
+out = []
+for i in range(3):
+    gzip.open(P("a"), "wb").write(b"a" * i)
+    with gzip.open(P("a")) as f: out.append(len(f.read()))
+dbm.dumb.open(P("db"), "c")["k"] = "v"
+with open(P("db.dir")) as f: out.append("k" in f.read())
+class App:
+    def __init__(self): self.log = gzip.open(P("log"), "wb")
+app = App()
+for i in range(50):
+    app.log.write(b"line"); os.stat(P("log"))
+app.log.close(); shutil.rmtree(D)
+`); err != "" {
+		t.Fatal(err)
+	}
+	if got, want := reprOf(t, g.ts, g.get("out")), "[0, 1, 2, True]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if n := fs.collections - before; n > 12 {
+		t.Errorf("%d collections, want one for each object", n)
+	}
+}
+
+// TestDroppedAtLoad checks the same with one processor that another goroutine
+// keeps busy: a collection, and the finalizers after it, then take many times
+// as long. A wait that gets few turns goes on after its time.
+func TestDroppedAtLoad(t *testing.T) {
+	ran := make(chan struct{})
+	runtime.SetFinalizer(&struct{ p *int }{}, func(any) { time.Sleep(2 * time.Millisecond); close(ran) })
+	runtime.GC()
+	if !waitGoFinalizers(time.Microsecond) {
+		t.Error("did not wait for a finalizer that runs")
+	}
+	<-ran
+
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			for start := time.Now(); time.Since(start) < time.Millisecond; {
+			}
+			runtime.Gosched()
+		}
+	}()
+	start := startCollection()
+	runtime.GC()
+	if pause, cpu := start.took(); pause <= 0 || pause > cpu || cpu > time.Since(start.at) {
+		t.Errorf("a collection took %v, %v of all processors, in %v", pause, cpu, time.Since(start.at))
+	}
+	g := newGILTest(t)
+	if err := g.run(g.ts, droppedPrelude+`
+import gzip
+out = []
+for i in range(4):
+    gzip.open(P("a"), "wb").write(b"a" * i)
+    with gzip.open(P("a")) as f: out.append(len(f.read()))
+shutil.rmtree(D)
+`); err != "" {
+		t.Fatal(err)
+	}
+	if got, want := reprOf(t, g.ts, g.get("out")), "[0, 1, 2, 3]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
 	}
 }
 

@@ -789,14 +789,18 @@ An object may be dropped when Go has cleared the weak pointer to it, or when it 
 variable of the running functions nor a global of their modules. When another thread runs the
 finalizer of such an object, the call waits for it, half a second at most.
 
-What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then
-a fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and
-a fifth. What a file object of C holds needs no collection. Such calls get 20 ms and a hundredth,
-whatever they find. When that is used up, or when more than 64 MiB of the Go heap are alive, orochi
-writes the buffer to the file, whether the object is dropped or not (`fileWriter.flush`). A program
-can then see data of a live file object earlier than in CPython. For the other objects a call can
-miss one when the budget is used up. In a program that closes its files the cost is a map entry for
-each file opened for writing and a look at an empty map for the other calls.
+What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then a
+fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and a
+fifth. A collection for an object that is newer than the last one is always allowed, so a program
+that writes a file, drops it and reads it sees its data. What a file object of C holds needs no
+collection. Such calls get 20 ms and a hundredth, whatever they find, and the CPU time of all
+processors counts for them, which is many times the duration. The time that a collection waits for a
+processor on a busy machine does not count (`collectcost.go`). When that is used up, or when more
+than 64 MiB of the Go heap are alive, orochi writes the buffer to the file, whether the object is
+dropped or not (`fileWriter.flush`). A program can then see data of a live file object earlier than
+in CPython. For the other objects a call can miss one when the budget is used up. In a program that
+closes its files the cost is a map entry for each file opened for writing and a look at an empty map
+for the other calls.
 
 The finalizers that such a call runs are those of any object that Go has found, so they may be
 Python code. They do not run inside another finalizer, with the lock of a buffered file, or before
@@ -807,9 +811,10 @@ While all threads wait, Go does not collect, and the peer of a dropped socket or
 its end for ever. So 50 ms after a program made a socket, a file object that writes or a cursor with
 a lock, and 50 ms after a thread ran while one of them was open, a goroutine looks whether all
 threads wait (`internal/vm/dropped_idle.go`). If so, it collects once, without the GIL, and closes
-what Go has found. The interpreters of a process share a budget for this, 20 ms and then a hundredth
-of the time. It runs no Python code. A program that closes what it opens has no such collections,
-and none run while nothing happens in the program.
+what Go has found. The interpreters of a process share a budget of CPU time for this, 20 ms and then
+a fiftieth of the time that passes: with 200 MB alive a collection takes about 130 ms, so the next
+one comes 6 s later. It runs no Python code. A program that closes what it opens has no such
+collections, and none run while nothing happens in the program.
 
 Not covered: a program that is killed, a `ZipFile` that is closed after the handle of its
 `open(name, 'w')` was dropped (a `ValueError`), and what only a finalizer in Python code closes

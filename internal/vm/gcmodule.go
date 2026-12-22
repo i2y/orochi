@@ -510,7 +510,8 @@ func collectGoGarbage() {
 }
 
 // waitGoFinalizers waits until Go has run the cleanups and finalizers that a
-// collection has queued, but no longer than limit, and reports whether it has.
+// collection has queued, but no longer than limit (patience), and reports
+// whether it has.
 // One counts as executed once it has run.
 func waitGoFinalizers(limit time.Duration) bool {
 	samples := []metrics.Sample{
@@ -527,8 +528,7 @@ func waitGoFinalizers(limit time.Duration) bool {
 		}
 		queued[i] = samples[2*i].Value.Uint64()
 	}
-	deadline := time.Now().Add(limit)
-	for {
+	for wait := waitAtMost(limit); ; {
 		pending := false
 		for i := range queued {
 			v := samples[2*i+1].Value
@@ -536,12 +536,26 @@ func waitGoFinalizers(limit time.Duration) bool {
 				pending = true
 			}
 		}
-		if !pending || !time.Now().Before(deadline) {
+		if !pending || wait.over() {
 			return !pending
 		}
 		time.Sleep(50 * time.Microsecond)
 		metrics.Read(samples)
 	}
+}
+
+// goFinalizersRun returns the number of the cleanups and finalizers that Go has
+// run.
+func goFinalizersRun() uint64 {
+	samples := [2]metrics.Sample{{Name: "/gc/cleanups/executed:cleanups"}, {Name: "/gc/finalizers/executed:finalizers"}}
+	metrics.Read(samples[:])
+	n := uint64(0)
+	for i := range samples {
+		if v := samples[i].Value; v.Kind() == metrics.KindUint64 {
+			n += v.Uint64()
+		}
+	}
+	return n
 }
 
 // _PyGC_GetReferrers returns the list of the tracked objects that refer to
