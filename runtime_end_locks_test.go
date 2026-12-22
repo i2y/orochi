@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -127,6 +129,75 @@ time.sleep(0.02 + %d * 0.001); cut()[0]
 			t.Fatalf("the other interpreter: %v", err)
 		}
 	}
+}
+
+// TestMappedFileCutSQLiteLater ends an interpreter while a thread that has not
+// used SQLite yet holds the GIL. The thread uses a connection before it looks
+// whether the interpreter has ended: the database is still open then, and
+// closed when the thread has ended, before Close.
+func TestMappedFileCutSQLiteLater(t *testing.T) {
+	path := pyStr(filepath.Join(t.TempDir(), "db"))
+	other := startFaultInterpreter(t, noSandbox)
+	defer closeSoon(t, other)
+	if err := execSoon(t, other, "import sqlite3; o = sqlite3.connect("+path+", isolation_level=None, check_same_thread=False); o.execute('create table t(x)')"); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		var it *testInterpreter
+		var held atomic.Bool
+		goOn, used := make(chan struct{}), make(chan string, 1)
+		hold := Func("hold", func(th *Thread, args Args) (Object, error) {
+			held.Store(true)
+			for !vm.PyInterpreterState_HasEnded(it.vmInterp) {
+				time.Sleep(time.Millisecond)
+			}
+			<-goOn
+			v, err := th.Attr(args.Arg(0), "in_transaction")
+			if err != nil {
+				used <- err.Error()
+				return None, nil
+			}
+			text, _ := th.Repr(v)
+			used <- text
+			return None, nil
+		})
+		it = startFaultInterpreter(t, func(o *Options) {
+			noSandbox(o)
+			o.Modules = []*Module{NewModule("host", Members{"hold": hold})}
+		})
+		// The thread takes the GIL when the hash releases it, and the fault
+		// comes at the half of the memory.
+		err := execSoon(t, it, `
+import _thread, hashlib, host, sqlite3
+db = sqlite3.connect(`+path+`, isolation_level=None, check_same_thread=False)
+db.execute('begin exclusive')
+size = 128 << 20
+f, m = mapped(size // P)
+f.truncate(size // 2)
+_thread.start_new_thread(host.hold, (db,))
+hashlib.sha256(m)
+`)
+		if !errors.Is(err, ErrInterpreterEnded) {
+			t.Fatalf("error %v", err)
+		}
+		if !held.Load() {
+			closeSoon(t, it)
+			continue // the thread was late
+		}
+		if err := execSoon(t, other, "o.execute('pragma busy_timeout = 100')\ntry: o.execute('begin exclusive')\nexcept sqlite3.OperationalError: pass\nelse: o.execute('rollback'); raise Exception('closed')"); err != nil {
+			t.Errorf("the database under a thread that can use it: %v", err)
+		}
+		close(goOn)
+		if got := <-used; got != "True" {
+			t.Errorf("in_transaction: %s", got)
+		}
+		if err := execSoon(t, other, "o.execute('pragma busy_timeout = 20000'); o.execute('begin exclusive'); o.execute('rollback')"); err != nil {
+			t.Errorf("the database after the thread: %v", err)
+		}
+		checkEnded(t, it, err)
+		return
+	}
+	t.Error("the thread never had the GIL when the interpreter ended")
 }
 
 // TestMappedFileCutSubinterpreterContext ends interpreters in a

@@ -730,6 +730,8 @@ func init_own_gil(interp *Interpreter, gil *_gil_runtime_state) {
 // creates, or the main interpreter's when own_gil is 0, and attaches
 // tstate, which takes it.
 func _PyEval_InitGIL(tstate *ThreadState, own_gil int) {
+	// orochi: run_holds_gil reads the GILs of the run (runtime_end.go).
+	HEAD_LOCK(tstate.interp.runtime)
 	if own_gil == 0 {
 		/* The interpreter will share the main interpreter's instead. */
 		main_interp := _PyInterpreterState_Main(tstate.interp.runtime)
@@ -739,6 +741,7 @@ func _PyEval_InitGIL(tstate *ThreadState, own_gil int) {
 		PyThread_init_thread()
 		init_own_gil(tstate.interp, &tstate.interp._gil)
 	}
+	HEAD_UNLOCK(tstate.interp.runtime)
 
 	// Lock the GIL and mark the current thread as attached.
 	_PyThreadState_Attach(tstate)
@@ -746,6 +749,8 @@ func _PyEval_InitGIL(tstate *ThreadState, own_gil int) {
 
 // _PyEval_FiniGIL destroys the GIL of interp.
 func _PyEval_FiniGIL(interp *Interpreter) {
+	HEAD_LOCK(interp.runtime) // orochi: see _PyEval_InitGIL
+	defer HEAD_UNLOCK(interp.runtime)
 	gil := interp.ceval.gil
 	if gil == nil {
 		/* It was already finalized (or hasn't been initialized yet). */

@@ -242,15 +242,15 @@ func PyThreadState_LeaveRun(ts *ThreadState, panicOnFault bool) {
 // end of the run ends f.
 func run_thread(ts *ThreadState, f func()) {
 	if ts.interp.runtime.end.ch != nil {
-		returned := false
 		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 		defer func() {
-			if r := recover(); !returned && !PyThreadState_RunEnded(ts, r) && r != nil {
+			// Also when f returned: it can have held the GIL when the run
+			// ended (sqliteReleaseEnded).
+			if r := recover(); !PyThreadState_RunEnded(ts, r) && r != nil {
 				panic(r)
 			}
 		}()
 		f()
-		returned = true
 		return
 	}
 	f()
@@ -301,6 +301,18 @@ func run_threads(rt *_PyRuntimeState, f func(t *ThreadState)) {
 		}
 		HEAD_UNLOCK(interp)
 	}
+}
+
+// run_holds_gil reports whether a thread holds a GIL of the run rt.
+func run_holds_gil(rt *_PyRuntimeState) bool {
+	HEAD_LOCK(rt)
+	defer HEAD_UNLOCK(rt)
+	for interp := rt.interpreters.head; interp != nil; interp = interp.next {
+		if gil := interp.ceval.gil; gil != nil && gil.locked.Load() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // PyThreadState_HostReturn is called when a function of the host returned

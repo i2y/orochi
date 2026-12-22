@@ -8,8 +8,10 @@
 // thread of an ended run does. SQLite's file locks are the process's, so an
 // open database would keep other interpreters, and the host, from the
 // file. So the run keeps the numbers of its open databases, and closes them
-// once no thread of the run is in SQLite any more: a thread can be in a long
-// query, which the end of the run interrupts.
+// once no thread of the run can use one any more: a thread can be in a long
+// query, which the end of the run interrupts, or hold the GIL in a long
+// operation, after which it uses a connection before it looks whether the
+// run has ended.
 //
 // The fault, or the end of the run in a function of the program that SQLite
 // calls, leaves a call of SQLite in the middle, with the mutexes that it
@@ -95,13 +97,21 @@ func sqliteOwnerGone(id int32) bool {
 }
 
 // sqliteReleaseEnded closes the databases of the ended run rt with the
-// thread of ts and returns true, unless another thread that used SQLite still
-// runs: the last of them does it then (run_thread_gone). A thread that runs
-// Python code when the run ends can still open a database before it notices:
-// each thread that ends closes those that there are.
+// thread of ts, which holds no GIL, and returns true, unless another thread
+// holds a GIL of the run, or has used SQLite and still runs: the last of them
+// does it then (run_thread_gone). A thread that runs Python code when the run
+// ends can still open a database before it notices: each thread that ends
+// closes those that there are.
 func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	rt.end.releaseMu.Lock()
 	defer rt.end.releaseMu.Unlock()
+	// The GILs first. A thread that takes one from now on finds that the run
+	// has ended (take_gil), but in the middle of a call of SQLite
+	// (sqliteAttach): that one has a TLS, and so has each thread that
+	// released its GIL to call SQLite.
+	if run_holds_gil(rt) {
+		return false
+	}
 	// The TLSs of the run, by number.
 	tlss := map[int32]*libc.TLS{}
 	busy := false
