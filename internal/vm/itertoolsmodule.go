@@ -1333,10 +1333,15 @@ func cycle_next(ts *ThreadState, op Value) Value {
 		lz.it = NULL // Py_CLEAR(lz->it), as the build with the GIL does
 	}
 	saved := asList(lz.saved).ObItem
-	if index >= len(saved) { // only an empty list has no item for index
+	if len(saved) == 0 {
 		return NULL
 	}
-	item = saved[index] // PyList_GetItemRef(lz->saved, index)
+	if index < len(saved) {
+		item = saved[index] // PyList_GetItemRef(lz->saved, index)
+	} else {
+		// Code that found the list with gc.get_referents took items from it.
+		item = PyList_GetItemRef(ts, lz.saved, index)
+	}
 	index++
 	if index >= len(saved) {
 		index = 0

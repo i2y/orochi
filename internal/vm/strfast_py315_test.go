@@ -294,3 +294,20 @@ for exc in (TypeError('eq'), ValueError('eq'), KeyError('eq')):
                 print('  ', show(lambda: s.copy().discard(key)), str(show(lambda: s.copy().remove(key)))[:60])
 `)
 }
+
+// TestCycleSavedItems checks itertools.cycle when code takes items from the
+// list that it keeps.
+func TestCycleSavedItems(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, itertools
+def show(f):
+    try: return f()
+    except Exception as e: return type(e).__name__, str(e)
+for size in (0, 1, 2, 3):
+    for asked in range(7):
+        c = itertools.cycle([1, 2, 3]); got = [next(c) for _ in range(asked)]
+        saved = [o for o in gc.get_referents(c) if type(o) is list and o[:asked] == got[:3]]
+        for l in saved: del l[size:]
+        print(size, asked, got, [show(lambda: next(c)) for _ in range(5)])
+`)
+}
