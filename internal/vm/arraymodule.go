@@ -1973,6 +1973,9 @@ func array_iter_extend(ts *ThreadState, self *arrayobject, bb Value) int {
 }
 
 func array_do_extend(ts *ThreadState, state *array_state, self *arrayobject, bb Value) int {
+	if container_check_growth(ts, self.ob_size) != 0 {
+		return -1
+	}
 	var size, oldsize, bbsize int
 
 	if !array_Check(bb, state) {
@@ -2531,6 +2534,9 @@ Append items to array from list.
 [clinic start generated code]*/
 
 func array_array_fromlist_impl(ts *ThreadState, self *arrayobject, list Value) Value {
+	if container_check_growth(ts, self.ob_size) != 0 {
+		return NULL
+	}
 	var n int
 
 	if !PyList_Check(list) {
@@ -2589,6 +2595,10 @@ error:
 }
 
 func frombytes(ts *ThreadState, self *arrayobject, buffer *Py_buffer) Value {
+	if container_check_growth(ts, self.ob_size) != 0 {
+		PyBuffer_Release(ts, buffer)
+		return NULL
+	}
 	itemsize := self.ob_descr.itemsize
 	var n int
 	if buffer.Itemsize != 1 {
@@ -2663,6 +2673,9 @@ data to an array of some other type.
 [clinic start generated code]*/
 
 func array_array_fromunicode_impl(ts *ThreadState, self *arrayobject, ustr Value) Value {
+	if container_check_growth(ts, self.ob_size) != 0 {
+		return NULL
+	}
 	typecode := self.ob_descr.typecode
 	if typecode != "u" && typecode != "w" {
 		PyErr_SetString(ts, PyExc_ValueError,
@@ -3436,6 +3449,9 @@ func array_subscr(ts *ThreadState, op, item Value) Value {
 func array_ass_subscr(ts *ThreadState, op, item, value Value) int {
 	var start, stop, step, slicelength, needed int
 	self := arrayobject_CAST(op)
+	if PySlice_Check(item) && container_check_growth(ts, self.ob_size) != 0 {
+		return -1
+	}
 	var other *arrayobject
 	var itemsize int
 
@@ -3945,6 +3961,9 @@ Set state information for unpickling.
 [clinic start generated code]*/
 
 func array_arrayiterator___setstate___impl(ts *ThreadState, self *arrayiterobject, state Value) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	index := PyLong_AsSsize_t(ts, state)
 	if index == -1 && PyErr_Occurred(ts) != nil {
 		return NULL

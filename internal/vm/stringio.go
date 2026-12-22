@@ -667,6 +667,9 @@ Returns the new absolute position.
 [clinic start generated code]*/
 
 func _io_StringIO_seek_impl(ts *ThreadState, self *stringio, pos int, whence int) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	if !stringio_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
@@ -1074,6 +1077,9 @@ _io.StringIO.__setstate__
 [clinic start generated code]*/
 
 func _io_StringIO___setstate___impl(ts *ThreadState, self *stringio, state Value) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	var initarg Value
 	var position_obj Value
 	var dict Value

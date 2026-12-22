@@ -615,6 +615,9 @@ func bytearray_iconcat_slow(ts *ThreadState, op Value, other Value) Value {
 }
 
 func bytearray_iconcat(ts *ThreadState, op Value, other Value) Value {
+	if container_check_growth(ts, PyByteArray_GET_SIZE(op)) != 0 {
+		return NULL
+	}
 	var ret Value
 	ret = bytearray_iconcat_lock_held(ts, op, other)
 	return ret
@@ -1068,6 +1071,9 @@ func bytearray_ass_subscript_lock_held(ts *ThreadState, op Value, index Value, v
 }
 
 func bytearray_ass_subscript(ts *ThreadState, op Value, index Value, values Value) int {
+	if PySlice_Check(index) && container_check_growth(ts, PyByteArray_GET_SIZE(op)) != 0 {
+		return -1
+	}
 	var ret int
 	ret = bytearray_ass_subscript_lock_held(ts, op, index, values)
 	return ret
@@ -2530,6 +2536,9 @@ func bytearray_extend(ts *ThreadState, self Value, iterable_of_ints Value) Value
 }
 
 func bytearray_extend_impl(ts *ThreadState, self Value, iterable_of_ints Value) Value {
+	if container_check_growth(ts, PyByteArray_GET_SIZE(self)) != 0 {
+		return NULL
+	}
 	obj := _PyByteArray_CAST(self)
 	var it, item, bytearray_obj Value
 
@@ -3448,6 +3457,9 @@ func bytearrayiter_reduce(ts *ThreadState, self Value) Value {
 }
 
 func bytearrayiter_setstate(ts *ThreadState, self Value, state Value) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	index := PyLong_AsSsize_t(ts, state)
 	if index == -1 && PyErr_Occurred(ts) != nil {
 		return NULL

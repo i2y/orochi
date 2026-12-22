@@ -380,6 +380,9 @@ func reversed_reduce(ts *ThreadState, op Value) Value {
 
 // reversed_setstate is the iterator's __setstate__().
 func reversed_setstate(ts *ThreadState, op, state Value) Value {
+	if _PyIter_CheckReset(ts) != 0 {
+		return NULL
+	}
 	ro := _reversedobject_CAST(op)
 	index := PyLong_AsSsize_t(ts, state)
 	if index == -1 && PyErr_Occurred(ts) != nil {

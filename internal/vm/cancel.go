@@ -533,6 +533,14 @@ func _PyIter_CheckBounds(ts *ThreadState, n int64) int {
 	return _PyIter_HandleBounds(ts, n)
 }
 
+// _PyIter_CheckReset is _PyIter_CheckBounds for a method that can set an
+// iterator back to items that it returned before, which counts a step:
+// __setstate__() of an iterator, and seek() of a file. A loop of Go code that
+// calls it for each item, as any(map(it.__setstate__, it)) does, has no end
+// and no other check. The method calls it first, as another thread can run in
+// it.
+func _PyIter_CheckReset(ts *ThreadState) int { return _PyIter_CheckBounds(ts, 1) }
+
 // _PyIter_HandleBounds is _PyIter_CheckBounds when a bit is set.
 func _PyIter_HandleBounds(ts *ThreadState, n int64) int {
 	if _PyMem_HandleBit(ts) != 0 {
