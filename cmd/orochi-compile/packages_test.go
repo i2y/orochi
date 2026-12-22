@@ -78,8 +78,9 @@ var otherPackages = map[string]string{
 	"greet_kit-9.dist-info/METADATA": metadata("greet-kit", "9"),
 }
 
-// packagesProgram prints what a program sees of its packages. PACKAGES has
-// their folders in the run of orochi main.py.
+// packagesProgram imports packagesShow. PACKAGES has the folders of the
+// packages in the run of orochi main.py. The children of multiprocessing
+// import the script, but not the module.
 const packagesProgram = `
 import importlib.metadata as metadata
 import importlib.util
@@ -89,10 +90,18 @@ if 'PACKAGES' in os.environ:
     sys.path += os.environ['PACKAGES'].split(os.pathsep)
 elif importlib.util.find_spec('pip') or any(d.name == 'pip' for d in metadata.distributions()):
     sys.exit('pip is in the binary')
+if __name__ == '__main__':
+    import show
+`
+
+// packagesShow prints what a program sees of its packages.
+const packagesShow = `
+import importlib.metadata as metadata
 import importlib.resources as resources
 import inspect
 import json
 import pkgutil
+import sys
 import traceback
 
 import greet
@@ -137,6 +146,21 @@ print([(e.group, e.name, e.load()) for e in metadata.distribution('greet-kit').e
 print([f.name for f in metadata.files('greet-kit')], metadata.distribution('greet-kit').read_text('licenses/LICENSE'))
 print([e.load().WORD for e in metadata.entry_points(group='greet.plugins')])
 print([m.name for m in pkgutil.iter_modules(greet.__path__) if m.name != '_speed'])
+
+# Other interpreters and processes import the packages from the same files.
+from concurrent import interpreters
+import multiprocessing
+seen = 'import sys, greet, importlib.metadata as m; print(greet.WORD, greet.__file__, m.version("greet-kit"), flush=True)'
+sys.stdout.flush()
+for _ in range(2):
+    interp = interpreters.create()
+    interp.exec(f'import sys; sys.path[:] = {sys.path}; import helper; print(helper.X)')
+    interp.exec(seen)
+    interp.close()
+p = multiprocessing.get_context('spawn').Process(target=exec, args=(seen, {}))
+p.start()
+p.join()
+print(p.exitcode)
 `
 
 // TestPackages builds a binary with two folders of packages, one of them in a
@@ -158,7 +182,8 @@ func TestPackages(t *testing.T) {
 	writeTree(t, second, otherPackages)
 	writeTree(t, src, map[string]string{
 		// What orochi main.py sees of the folder, and the binary does not.
-		"main.py":          "LEFT_OUT = '__pycache__', 'py.typed', 'words.pyi', '_speed.cpython-315.so', '.libs'\n" + packagesProgram,
+		"show.py":          "LEFT_OUT = '__pycache__', 'py.typed', 'words.pyi', '_speed.cpython-315.so', '.libs'\n" + packagesShow,
+		"main.py":          packagesProgram,
 		"helper.py":        "X = 'helper of the program'\n",
 		"env/pyvenv.cfg":   "home = " + root + "\n",
 		"env/activate.py":  "",
@@ -172,7 +197,7 @@ func TestPackages(t *testing.T) {
 		t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
 	}
 	for _, want := range []string{
-		"embedded 2 .py files under " + src + ",",
+		"embedded 3 .py files under " + src + ",",
 		"left out the virtual environment " + filepath.Join(src, "env") + "\n",
 		"embedded 16 files of packages under " + site + ",",
 		"embedded 5 files of packages under " + second + ",",
@@ -205,6 +230,9 @@ func TestPackages(t *testing.T) {
 	sep := string(os.PathSeparator)
 	got = strings.NewReplacer(app+sep+".site-packages-2", "<second>", app+sep+".site-packages", "<first>", app, "<root>").Replace(got)
 	want = strings.NewReplacer(second, "<second>", site, "<first>", src, "<root>").Replace(want)
+	if child := "hello first folder <first>/greet/__init__.py 1.2\n"; !strings.HasSuffix(filepath.ToSlash(got), strings.Repeat("helper of the program\n"+child, 2)+child+"0\n") {
+		t.Errorf("the other interpreters and the process printed another text:\n%s", got)
+	}
 	if got != want {
 		t.Errorf("the binary prints another text than orochi main.py: %s", lineDiff(got, want))
 	}
