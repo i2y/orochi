@@ -228,6 +228,39 @@ print('end')
 	}
 }
 
+// TestBytesIOTruncateIndex truncates a BytesIO to a size whose __index__
+// closes the BytesIO or exports its buffer. CPython 3.14 crashes; the
+// expected output is that of CPython 3.15.
+func TestBytesIOTruncateIndex(t *testing.T) {
+	checkChild(t, `
+import io
+class I:
+    def __init__(self, f): self.f = f
+    def __index__(self):
+        self.f()
+        return 200
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+b = io.BytesIO(b'abc\n' * 1000)
+t(b.truncate, I(b.close))
+b = io.BytesIO(b'abc\n' * 1000)
+def export():
+    global view
+    view = b.getbuffer()
+t(b.truncate, I(export))
+print(len(view), view[3999], len(b.getvalue()))
+view.release()
+t(b.truncate, I(lambda: None))
+print(len(b.getvalue()))
+`, `ValueError I/O operation on closed file.
+BufferError Existing exports of data: object cannot be re-sized
+4000 10 4000
+200
+200
+`, "", 0)
+}
+
 // TestEmptyClassName makes classes whose name is empty.
 func TestEmptyClassName(t *testing.T) {
 	checkSameAsCPython(t, oddArgsPrologue+`

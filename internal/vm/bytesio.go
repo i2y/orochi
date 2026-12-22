@@ -905,11 +905,21 @@ func _io_BytesIO_truncate_impl(ts *ThreadState, self *bytesio, size Value) Value
 			return PyErr_Format(ts, PyExc_ValueError,
 				"negative size value %zd", new_size)
 		}
+		// orochi: the size's __index__ can close or export the buffer. C
+		// checks it again from 3.15 on.
+		if check_closed(ts, self) != 0 {
+			return NULL
+		}
+		if check_exports(ts, self) != 0 {
+			return NULL
+		}
 	}
 
 	if new_size < self.stringSize {
+		old_string_size := self.stringSize
 		self.stringSize = new_size
 		if resize_buffer_lock_held(ts, self, uint(new_size)) < 0 {
+			self.stringSize = old_string_size
 			return NULL
 		}
 	}
