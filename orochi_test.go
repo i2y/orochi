@@ -2083,7 +2083,10 @@ class Finalizer:
     def __del__(self):
         _imp.acquire_lock()
         _imp.release_lock()
-        import colorsys
+        try:
+            import colorsys
+        except ImportError as e:
+            print(e)
         warnings.warn("at Close")
         print("finalized")
 finalizer = Finalizer()
@@ -2157,8 +2160,10 @@ time.sleep(0.1)
 			case <-time.After(30 * time.Second):
 				t.Fatal("Close did not end")
 			}
-			if got := it.stdout.String(); got != "finalized\n" {
-				t.Errorf("stdout %q, want %q", got, "finalized\n")
+			// The import takes the lock, and fails as in CPython.
+			const want = "sys.meta_path is None, Python is likely shutting down\nfinalized\n"
+			if got := it.stdout.String(); got != want {
+				t.Errorf("stdout %q, want %q", got, want)
 			}
 			if got := it.stderr.String(); !strings.Contains(got, "UserWarning: at Close") {
 				t.Errorf("stderr %q, want the warning of the finalizer", got)
@@ -2190,10 +2195,13 @@ class Finalizer:
     def __del__(self):
         _imp.acquire_lock()
         _imp.release_lock()
-        import colorsys
-        warnings.warn("at the end")
-        with open(` + strconv.Quote(path) + `, "w") as f:
-            f.write("finalized")
+        with open(` + strconv.Quote(path) + `, "w", encoding="utf-8") as f:
+            try:
+                import colorsys
+            except ImportError as e:
+                f.write(str(e))
+            warnings.warn("at the end")
+            f.write("\\nfinalized")
 finalizer = Finalizer()
 t = threading.Thread(target=_imp.acquire_lock)
 t.start()
@@ -2211,7 +2219,9 @@ sub.close()
 	case <-time.After(30 * time.Second):
 		t.Fatal("the end of the subinterpreter did not end")
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "finalized" {
-		t.Errorf("the finalizer wrote %q (%v), want %q", data, err, "finalized")
+	// The import takes the lock, and fails as in CPython.
+	const want = "sys.meta_path is None, Python is likely shutting down\nfinalized"
+	if data, err := os.ReadFile(path); err != nil || string(data) != want {
+		t.Errorf("the finalizer wrote %q (%v), want %q\nstderr: %s", data, err, want, it.stderr.String())
 	}
 }
