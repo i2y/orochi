@@ -4,6 +4,9 @@ orochi runs **pure-Python packages**: those whose wheels are `py3-none-any`, as 
 
 ```pycon
 >>> import pandas
+Traceback (most recent call last):
+  File "<python-input-0>", line 1, in <module>
+    import pandas
 ModuleNotFoundError: No module named 'pandas'
 ```
 

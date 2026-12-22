@@ -582,6 +582,9 @@ functions differ from CPython's is at the top of `internal/vm/posixmodule.go`.
 Without `fork`, `socketserver` has no `ForkingMixIn` and none of the servers
 made with it.
 
+`sys.activate_stack_trampoline` raises `ValueError`: there is no support for
+Linux's `perf`.
+
 The accelerator modules `_datetime`, `_elementtree` and `_zoneinfo` are built
 in (`internal/vm/datetimemodule.go`, `internal/vm/elementtreemodule.go` and
 `internal/vm/zoneinfomodule.go`, translated from `_datetimemodule.c`,
@@ -602,7 +605,8 @@ available.
   the program waits (for input, a lock, a sleep), the `orochi` command
   collects after 100 ms, so a socket that was dropped is closed then. At
   exit, every live object that has a finalizer is finalized, except what a
-  daemon thread still holds.
+  daemon thread still holds. `gc.get_objects()` and `gc.get_referrers()` return
+  empty lists, as Go's collector does not tell which objects exist.
 - **Files that are not closed.** CPython writes and closes a file when the
   program drops the file object. orochi does so before the program, or a
   process that it starts, looks at the file: after

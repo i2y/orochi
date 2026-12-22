@@ -48,7 +48,7 @@ Here is what such code meets:
 
 ```python
 open("data/in.txt").read()          # allowed
-open("/etc/passwd")                 # PermissionError: Permission denied by the sandbox: '/etc/passwd'
+open("/etc/passwd")                 # PermissionError: [Errno 13] Permission denied by the sandbox: '/etc/passwd'
 open("data/new.txt", "w")           # PermissionError: data/ is read-only
 open("out/new.txt", "w")            # allowed
 socket.create_connection(("example.org", 80))  # PermissionError: not in Net

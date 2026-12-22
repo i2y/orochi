@@ -503,7 +503,7 @@ waits, which take no steps (`time.sleep(1e9)`): only a `ctx` that ends does.
   tight loop of calls up to 1.7 times slower (2026-12-17).
 
 ```go
-interp, err := orochi.New(orochi.Options{MaxSteps: 10_000_000})
+interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, MaxSteps: 10_000_000})
 if err != nil {
     return err
 }
@@ -544,7 +544,7 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   collection that frees what it can: the repetition of a `str`, `bytes` or a list, a huge `int`,
   the growth of a list, `dict`, `set` or `bytearray`, the reading of a whole file. The tables and
   windows of zstd are checked too (700 MB for a compressor of level 22): there the error is a
-  `ZstdError` ("not enough memory"), as in CPython.
+  `ZstdError` ("Allocation error : not enough memory"), as in CPython.
 - A structure that grows by small objects is found by the collections. When one leaves the memory
   over the limit, the threads that run Python code then raise `MemoryError` at their next check (a
   loop's backward jump, a call, the iterators that can run without end, the code that checks the
