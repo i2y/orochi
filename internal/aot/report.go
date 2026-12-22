@@ -32,10 +32,6 @@ const (
 	ReasonClass     Reason = "class" // a class statement in the function
 
 	// The signature.
-	ReasonVarargs           Reason = "varargs"
-	ReasonKwargs            Reason = "kwargs"
-	ReasonKwonly            Reason = "kwonly"
-	ReasonDefaults          Reason = "defaults"
 	ReasonMissingAnnotation Reason = "missing-annotation"
 	ReasonAnnotation        Reason = "annotation" // a parameter annotation other than the plain names int, float, bool
 

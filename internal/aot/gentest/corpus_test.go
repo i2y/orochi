@@ -37,7 +37,7 @@ func pickCorpus(t testing.TB) ([]gentest.Module, []*aot.Report) {
 func TestCorpusAccepted(t *testing.T) {
 	mods, reports := pickCorpus(t)
 	for i, r := range reports {
-		if mods[i].Name == gentest.RandomModule || mods[i].Name == gentest.DefsModule {
+		if mods[i].Name == gentest.RandomModule || mods[i].Name == gentest.DefsModule || mods[i].Name == gentest.ArgsModule {
 			continue
 		}
 		for _, v := range r.Verdicts {

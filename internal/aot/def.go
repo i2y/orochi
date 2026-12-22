@@ -195,20 +195,3 @@ func (d *defInfo) firstLine() int {
 	}
 	return d.line
 }
-
-// noEntry returns why no call reaches compiled code of the def, or "": a call
-// enters it with positional arguments, one for each parameter
-// (aotrt.Func.Entry).
-func (d *defInfo) noEntry() (reason Reason, msg string, line int) {
-	for i := range d.sig {
-		switch p := &d.sig[i]; p.kind {
-		case paramArgs:
-			return ReasonVarargs, "the parameter *" + p.name, p.line
-		case paramKwargs:
-			return ReasonKwargs, "the parameter **" + p.name, p.line
-		case paramKwOnly:
-			return ReasonKwonly, "the keyword-only parameter " + p.name, p.line
-		}
-	}
-	return "", "", 0
-}

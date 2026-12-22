@@ -245,9 +245,6 @@ func judge(units []*pickUnit) {
 				c.res = a.check()
 				err = c.res.err
 			}
-			if reason, msg, line := c.def.noEntry(); err == nil && reason != "" {
-				err = &rejection{reason: reason, msg: msg, line: line}
-			}
 			c.reject(err)
 		}
 	}

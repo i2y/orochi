@@ -594,6 +594,10 @@ const (
 	// compiled code runs (StopPendingBreaker, StopCallBreaker), and pending
 	// work does not stop the call: the callee does it at its entry.
 	StopCallee
+	// StopDefault (the same, before the call): a parameter for which the
+	// call has no argument has no default now, or one of another type than
+	// the parameter was compiled for. The interpreter makes the call.
+	StopDefault
 	// StopCRecursion: an operation that the interpreter performs through a
 	// call that counts the C recursion (_Py_EnterRecursiveCallTstate) and
 	// raises RecursionError when too little of it is left. The C count of
@@ -767,6 +771,7 @@ var stopNames = [...]string{
 	StopMathAttr:         "math attribute changed",
 	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
+	StopDefault:          "default of another type",
 	StopCRecursion:       "C recursion near the limit",
 	StopCallCache:        "call cache not the hit",
 	StopCallError:        "callee raised",
@@ -847,8 +852,14 @@ type Call struct {
 	Name string
 	// Func is the typed form of the callee (CallFunc only).
 	Func *Function
-	// Args are the static types of the arguments, in order.
-	Args []Type
+	// Args are the static types of the arguments, in order. The last
+	// Keywords of them are those of the keywords.
+	Args     []Type
+	Keywords int
+	// Params says where each parameter of the callee gets its value
+	// (CallFunc only). It is nil when the arguments are the parameters, in
+	// their order.
+	Params []ArgSource
 	// Result is the static type of the result written into register A:
 	// for CallFunc the callee's return type (KindNever when its compiled
 	// code never returns, in which case the instruction has no successor

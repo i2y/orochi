@@ -100,6 +100,34 @@ func sameTypes(ts, us []Type) bool { return slices.EqualFunc(ts, us, Type.Equal)
 
 var callStops = []StopKind{StopCallee, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker}
 
+// checkArgs reports whether the arguments of the call of a function fit the
+// parameters: each argument goes to one, and has a type that it takes.
+func checkArgs(t *testing.T, call *Call) bool {
+	t.Helper()
+	if call.Params == nil {
+		return slices.EqualFunc(call.Args, call.Func.Params, passes)
+	}
+	used := make([]int, len(call.Args))
+	for i, s := range call.Params {
+		p := call.Func.Params[i]
+		switch s.Kind {
+		case SourceArg:
+			used[s.Arg]++
+			if !passes(call.Args[s.Arg], p) {
+				t.Errorf("the argument %d is %s for the parameter %d: %s", s.Arg, call.Args[s.Arg], i, p)
+			}
+		case SourceRest, SourceKwRest:
+			for _, arg := range s.Rest {
+				used[arg]++
+			}
+			if want := map[SourceKind]Kind{SourceRest: KindTuple, SourceKwRest: KindDict}[s.Kind]; p.Kind != want {
+				t.Errorf("the parameter %d is %s for the rest of the arguments", i, p)
+			}
+		}
+	}
+	return len(call.Params) == len(call.Func.Params) && !slices.ContainsFunc(used, func(n int) bool { return n != 1 })
+}
+
 // checkTyped checks the invariants that the doc comments of the typed form
 // state: every register an instruction reads is set with one type, the
 // live temporaries at a stop are set, the stops are ordered, and the call
@@ -111,8 +139,14 @@ func checkTyped(t *testing.T, f *Function) {
 	if len(f.Instrs) != len(co.Instrs) || len(f.Locals) != nlocal {
 		t.Fatalf("%s: %d typed instructions for %d, %d locals for %d", f.QualName, len(f.Instrs), len(co.Instrs), len(f.Locals), nlocal)
 	}
-	if len(f.Params) != co.ArgCount {
-		t.Errorf("%s: %d params, code has %d arguments", f.QualName, len(f.Params), co.ArgCount)
+	nparams := co.ArgCount + co.KwOnlyArgCount
+	for _, flag := range []int{coVarargs, coVarkeywords} {
+		if co.Flags&flag != 0 {
+			nparams++
+		}
+	}
+	if len(f.Params) != nparams {
+		t.Errorf("%s: %d params, code has %d", f.QualName, len(f.Params), nparams)
 	}
 	for i, p := range f.Params {
 		if !f.Locals[i].Equal(p) {
@@ -165,7 +199,7 @@ func checkTyped(t *testing.T, f *Function) {
 			}
 		}
 		switch in.Op {
-		case bytecode.OpCall:
+		case bytecode.OpCall, bytecode.OpCallKw:
 			if ti.Call == nil {
 				t.Fatalf("%s: %d: Call without a target", f.QualName, pc)
 			}
@@ -173,14 +207,18 @@ func checkTyped(t *testing.T, f *Function) {
 				t.Errorf("%s: %d: %d argument types for %d arguments", f.QualName, pc, len(ti.Call.Args), in.C)
 			}
 			if ti.Call.Kind == CallFunc {
-				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !slices.EqualFunc(ti.Call.Args, ti.Call.Func.Params, passes) {
+				if ti.Call.Func == nil || ti.Call.Func.QualName != ti.Call.Name || !checkArgs(t, ti.Call) {
 					t.Errorf("%s: %d: call of %s: callee %v", f.QualName, pc, ti.Call.Name, ti.Call.Func)
 				}
 				if !ti.Call.Result.Equal(ti.Call.Func.Return) {
 					t.Errorf("%s: %d: result %s, callee returns %s", f.QualName, pc, ti.Call.Result, ti.Call.Func.Return)
 				}
-				if !slices.Equal(ti.Stops, callStops) {
-					t.Errorf("%s: %d: call stops %v", f.QualName, pc, ti.Stops)
+				stops := callStops
+				if slices.ContainsFunc(ti.Call.Params, func(s ArgSource) bool { return s.Kind == SourceDefault || s.Kind == SourceKwDefault }) {
+					stops = slices.Insert(slices.Clone(callStops), 1, StopDefault)
+				}
+				if !slices.Equal(ti.Stops, stops) {
+					t.Errorf("%s: %d: call stops %v, want %v", f.QualName, pc, ti.Stops, stops)
 				}
 				if !slices.Contains(f.Callees, ti.Call.Name) {
 					t.Errorf("%s: %d: %s not in the callees %v", f.QualName, pc, ti.Call.Name, f.Callees)
@@ -824,9 +862,6 @@ func TestRejected(t *testing.T) {
 		{"ellipsis-first-annotation", "def f(n: tuple[..., int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
 		{"long-ellipsis-annotation", "def f(n: tuple[int, int, ...]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
 		{"list-two-annotation", "def f(n: list[int, int]) -> int:\n    return n + 1\n", "f", ReasonAnnotation, 1},
-		{"varargs", "def f(*args: int) -> int:\n    return 1\n", "f", ReasonVarargs, 1},
-		{"kwargs", "def f(**kw: int) -> int:\n    return 1\n", "f", ReasonKwargs, 1},
-		{"kwonly", "def f(a: int, *, b: int) -> int:\n    return a\n", "f", ReasonKwonly, 1},
 		// The types.
 		{"mixed-local", "def f(n: int) -> int:\n    x = 1\n    if n:\n        x = 1.5\n    return 1\n", "f", ReasonMixedLocal, 4},
 		{"mixed-param", "def f(n: int) -> int:\n    n = n / 2\n    return 1\n", "f", ReasonMixedLocal, 2},
@@ -847,7 +882,10 @@ func TestRejected(t *testing.T) {
 		// The globals and the calls.
 		{"call-arg-types", "def g(x: float) -> float:\n    return x\ndef f(n: int) -> float:\n    return g(n)\n", "f", ReasonCallArgs, 4},
 		{"call-arg-count", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(n, n)\n", "f", ReasonCallArgs, 4},
-		{"call-keyword", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(x=n)\n", "f", ReasonCallShape, 4},
+		{"call-other-keyword", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(y=n)\n", "f", ReasonCallArgs, 4},
+		{"call-keyword-twice", "def g(x: int) -> int:\n    return x\ndef f(n: int) -> int:\n    return g(n, x=n)\n", "f", ReasonCallArgs, 4},
+		{"call-builtin-keyword", "def f(n: int) -> int:\n    return min(n, key=n)\n", "f", ReasonCallShape, 2},
+		{"call-star", "def g(x: int) -> int:\n    return x\ndef f(t: tuple[int, ...]) -> int:\n    return g(*t)\n", "f", ReasonCallShape, 4},
 		{"call-number", "def f(n: int) -> int:\n    return n(1)\n", "f", ReasonCallShape, 2},
 		{"callee-rejected", "def g(x: int) -> int:\n    return {x}\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonCalleeRejected, 4},
 		{"call-list-for-tuple", "def g(t: tuple[int, ...]) -> int:\n    return 1\ndef f(xs: list[int]) -> int:\n    return g(xs)\n", "f", ReasonCallArgs, 4},
@@ -971,6 +1009,7 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpJumpIfNotNone:      "def f(a: int):\n    x = None\n    if x is None:\n        return 1\n    return a\n",
 	bytecode.OpGetIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
 	bytecode.OpForIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
+	bytecode.OpCallKw:             "def g(a: int):\n    return a\ndef f(a: int):\n    return g(a=a)\n",
 	bytecode.OpCall:               "def f(a: int, b: int):\n    return min(a, b)\n",
 	bytecode.OpGetItem:            "def f(xs: list[int], i: int):\n    return xs[i]\n",
 	bytecode.OpStoreItem:          "def f(xs: list[float], i: int, x: float):\n    xs[i] = x\n",

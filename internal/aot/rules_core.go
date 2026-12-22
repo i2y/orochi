@@ -563,7 +563,6 @@ func callInfo(in bytecode.Instr, call *Call, stops []StopKind) opInfo {
 
 // inferCallFunc is the rule of the call of an accepted function.
 func inferCallFunc(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
-	a := st.a
 	if st.typ(in.B).Kind != KindFunc {
 		return opInfo{}, false
 	}
@@ -571,29 +570,11 @@ func inferCallFunc(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok {
 		return opInfo{}, false
 	}
-	ref := a.mod.funcRefs[callee.Name]
-	if ref == nil || ref.cand == nil {
-		return st.refuse(ReasonCalleeRejected, "calls %s, which is not accepted", callee.Name)
+	ref, ok := st.callee(callee)
+	if !ok {
+		return opInfo{}, false
 	}
-	c := ref.cand
-	if c.code.Flags&(coGenerator|coIterableCoroutine|coCoroutine|coAsyncGenerator) != 0 {
-		return st.refuse(ReasonGenerator, "calls %s, which returns a generator or a coroutine", callee.Name)
-	}
-	a.uses(c)
-	if reason, msg, _ := c.def.noEntry(); reason != "" {
-		return st.refuse(ReasonCalleeRejected, "calls %s, which is not accepted (%s: %s)", callee.Name, reason, msg)
-	}
-	if len(args) != len(c.params) {
-		return st.refuse(ReasonCallArgs, "calls %s with %d arguments; it has %d parameters", callee.Name, len(args), len(c.params))
-	}
-	a.called(c, args)
-	for i, t := range args {
-		if !passes(t, c.params[i]) {
-			return st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", callee.Name, t, c.code.LocalsPlusNames[i], c.params[i])
-		}
-	}
-	call := &Call{Kind: CallFunc, Name: callee.Name, Args: args, Result: c.ret, ref: ref}
-	return callInfo(in, call, []StopKind{StopCallee, StopCallError, StopCallResult, StopCallLocals, StopCallBreaker}), true
+	return st.callFunc(in, callee.Name, ref, args, nil)
 }
 
 // passes reports whether an argument of type arg can be given to a parameter

@@ -29,7 +29,7 @@ type OpInfo struct {
 var AcceptedOps = []OpInfo{
 	{bytecode.OpNop, "the function's entry (RESUME), a line without code", "-"},
 	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
-	{bytecode.OpLoadConst, "a constant; an operation of constants whose result is outside int64 (1 << 64) always stops", "int in int64, float, bool, None"},
+	{bytecode.OpLoadConst, "a constant; an operation of constants whose result is outside int64 (1 << 64) always stops", "int in int64, float, bool, None; the names of keyword arguments"},
 	{bytecode.OpLoadInt, "an int from 0 to 255 (LOAD_SMALL_INT)", "int"},
 	{bytecode.OpLoadNone, "None, the implicit return None", "None"},
 	{bytecode.OpLoadCommonConstant, "the constants True, False and -1 (LOAD_COMMON_CONSTANT)", "bool, int"},
@@ -87,6 +87,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpBuildTuple, "(a, b), a, b", "one or more of one type of int, float, bool -> tuple[T, ...]"},
 	{bytecode.OpBuildList, "[a, b]", "one or more of one type of int, float, bool -> list[T]"},
 	{bytecode.OpCall, "f(...) of an accepted function, math.f(...), a builtin", "see the call tables"},
+	{bytecode.OpCallKw, "f(..., name=...) of an accepted function", "as OpCall of the function"},
 	{bytecode.OpReturn, "return, the end of the function", "int, float, bool, None"},
 }
 
