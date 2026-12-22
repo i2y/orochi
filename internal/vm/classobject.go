@@ -111,7 +111,7 @@ func method___reduce__(ts *ThreadState, self Value) Value {
 // default __doc__ which should only be used for the class, not for
 // instances.
 func method_get_doc(ts *ThreadState, self Value, context any) Value {
-	return PyObject_GetAttr(ts, asMethod(self).imFunc, _Py_ID.__doc__.value())
+	return held_getattr(ts, asMethod(self).imFunc, _Py_ID.__doc__.value())
 }
 
 // method_getattro looks name up on the method type, then on the function.

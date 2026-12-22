@@ -1039,7 +1039,7 @@ func buffer_getattr(ts *ThreadState, self *textio, attr_name Value) Value {
 	if buffer.IsNULL() {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, buffer, attr_name)
+	return held_getattr(ts, buffer, attr_name)
 }
 
 func buffer_callmethod_noargs(ts *ThreadState, self *textio, name Value) Value {
@@ -3704,8 +3704,16 @@ func _io_TextIOWrapper_newlines_get_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	if self.decoder.IsNULL() ||
-		PyObject_GetOptionalAttr(ts, self.decoder, _Py_ID.newlines.value(), &res) == 0 {
+	if self.decoder.IsNULL() {
+		return Py_None
+	}
+	// orochi: counted as held_getattr is.
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return NULL
+	}
+	found := PyObject_GetOptionalAttr(ts, self.decoder, _Py_ID.newlines.value(), &res)
+	_Py_LeaveRecursiveCall(ts)
+	if found == 0 {
 		return Py_None
 	}
 	return res

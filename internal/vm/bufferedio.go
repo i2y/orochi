@@ -776,7 +776,7 @@ func buffered_closed(ts *ThreadState, self *buffered) int {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return -1
 	}
-	res = PyObject_GetAttr(ts, self.raw, _Py_ID.closed.value())
+	res = held_getattr(ts, self.raw, _Py_ID.closed.value())
 	if res.IsNULL() {
 		return -1
 	}
@@ -798,7 +798,7 @@ func _io__Buffered_closed_get_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.raw, _Py_ID.closed.value())
+	return held_getattr(ts, self.raw, _Py_ID.closed.value())
 }
 
 /*[clinic input]
@@ -980,7 +980,7 @@ func _io__Buffered_name_get_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.raw, _Py_ID.name.value())
+	return held_getattr(ts, self.raw, _Py_ID.name.value())
 }
 
 /*[clinic input]
@@ -997,7 +997,7 @@ func _io__Buffered_mode_get_impl(ts *ThreadState, self *buffered) Value {
 	if !buffered_CHECK_INITIALIZED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.raw, _Py_ID.mode.value())
+	return held_getattr(ts, self.raw, _Py_ID.mode.value())
 }
 
 /* Lower-level APIs */
@@ -3172,7 +3172,7 @@ func bufferedrwpair_closed_get(ts *ThreadState, op Value, _ any) Value {
 	if _Py_EnterRecursiveCall(ts, " while calling a Python object") != 0 {
 		return NULL
 	}
-	res := PyObject_GetAttr(ts, self.writer, _Py_ID.closed.value())
+	res := held_getattr(ts, self.writer, _Py_ID.closed.value())
 	_Py_LeaveRecursiveCall(ts)
 	return res
 }
