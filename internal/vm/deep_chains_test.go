@@ -31,6 +31,7 @@ for name, f, x, ops in [
     ('method', lambda x: MethodType(x, 1), fn, 'attr doc call callkw hash'),
     ('proxy', MappingProxyType, H({1: 2}), 'len item in iter or hash'),
     ('slice', slice, 1, 'hash'),
+    ('tuple', lambda x: (x,), 1, 'hash'),
     ('ref', ref, Ref, 'hash'),
 ]:
     small, deep = chain(f, x, 100), chain(f, x, 20000)
@@ -59,6 +60,7 @@ proxy iter maximum recursion depth exceeded
 proxy or maximum recursion depth exceeded
 proxy hash maximum recursion depth exceeded
 slice hash maximum recursion depth exceeded
+tuple hash maximum recursion depth exceeded while hashing a tuple
 ref hash maximum recursion depth exceeded
 `
 	if got != want || gotErr != "" || status != 0 {

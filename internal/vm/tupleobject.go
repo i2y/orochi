@@ -361,16 +361,25 @@ func tuple_hash(ts *ThreadState, op Value) Py_hash_t {
 
 	length := len(v.ObItem)
 	item := v.ObItem
+
+	// orochi: an item that is a tuple recurses back into tuple_hash. CPython
+	// checks the depth since 3.15, with this message.
+	if _Py_EnterRecursiveCall(ts, " while hashing a tuple") != 0 {
+		return -1
+	}
+
 	acc = _PyTuple_HASH_XXPRIME_5
 	for i := 0; i < length; i++ {
 		lane := uint64(PyObject_Hash(ts, item[i]))
 		if lane == ^uint64(0) {
+			_Py_LeaveRecursiveCall(ts)
 			return -1
 		}
 		acc += lane * _PyTuple_HASH_XXPRIME_2
 		acc = _PyTuple_HASH_XXROTATE(acc)
 		acc *= _PyTuple_HASH_XXPRIME_1
 	}
+	_Py_LeaveRecursiveCall(ts)
 
 	/* Add input length, mangled to keep the historical value of hash(()). */
 	acc += uint64(length) ^ (_PyTuple_HASH_XXPRIME_5 ^ 3527539)
