@@ -708,6 +708,7 @@ func encoder_encode_stateful(ts *ThreadState, ctx *mbEncoderCtx, unistr Value, f
 				PyUnicode_FromString(ctx.codec.encoding), inbuf,
 				PyLong_FromSsize_t(inpos), PyLong_FromSsize_t(datalen),
 				PyUnicode_FromString("pending buffer overflow"))
+			*ctx.state = origstate
 			if excobj.IsNULL() {
 				return NULL
 			}
@@ -729,7 +730,7 @@ func mbencFlags(final bool) int {
 type mbDecoderCtx struct {
 	codec       *MultibyteCodec
 	state       *MultibyteCodec_State
-	errors      *mbErrorCallback
+	errors      **mbErrorCallback // the object's, which an error handler can change
 	pending     *[MAXDECPENDING]byte
 	pendingsize *int
 }
@@ -763,7 +764,7 @@ func decoder_feed_buffer(ts *ThreadState, ctx *mbDecoderCtx, buf *mbDecodeBuffer
 		r := ctx.codec.decode(ctx.state, ctx.codec, &buf.in, inleft, buf.writer)
 		if r == 0 || r == MBERR_TOOFEW {
 			break
-		} else if multibytecodec_decerror(ts, ctx.codec, ctx.state, buf, ctx.errors, r) != 0 {
+		} else if multibytecodec_decerror(ts, ctx.codec, ctx.state, buf, *ctx.errors, r) != 0 {
 			return -1
 		}
 	}
@@ -986,7 +987,7 @@ func mbidecoder_decode_impl(ts *ThreadState, selfV Value, input Value, final boo
 
 	decoder_prepare_buffer(&buf, wdata)
 	dctx := &mbDecoderCtx{
-		codec: selfo.codec, state: &selfo.state, errors: selfo.errors,
+		codec: selfo.codec, state: &selfo.state, errors: &selfo.errors,
 		pending: &selfo.pending, pendingsize: &selfo.pendingsize,
 	}
 	if decoder_feed_buffer(ts, dctx, &buf) != 0 {
@@ -1176,7 +1177,7 @@ func mbstreamreader_iread(ts *ThreadState, selfV Value, method string, sizehint 
 		rsize := len(cbytes)
 		decoder_prepare_buffer(&buf, []byte(cbytes))
 		dctx := &mbDecoderCtx{
-			codec: selfo.codec, state: &selfo.state, errors: selfo.errors,
+			codec: selfo.codec, state: &selfo.state, errors: &selfo.errors,
 			pending: &selfo.pending, pendingsize: &selfo.pendingsize,
 		}
 		if rsize > 0 && decoder_feed_buffer(ts, dctx, &buf) != 0 {
