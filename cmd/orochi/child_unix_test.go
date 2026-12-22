@@ -44,7 +44,7 @@ func TestExecutorChildCommand(t *testing.T) {
 	if res := run("x"); res.Value != "42" {
 		t.Fatalf("%+v", res)
 	}
-	if res := run("10 ** 10 ** 8"); res.Stop != orochi.StopTime && res.Stop != orochi.StopCrash || !res.SessionLost {
+	if res := run("import _stuck\n_stuck.wait()"); res.Stop != orochi.StopTime && res.Stop != orochi.StopCrash || !res.SessionLost {
 		t.Fatalf("%+v", res)
 	}
 	if res := run("x"); res.Exception == nil || res.Exception.Type != "NameError" {

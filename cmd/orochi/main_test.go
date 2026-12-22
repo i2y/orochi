@@ -4,6 +4,9 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
+
+	"github.com/i2y/orochi/internal/vm"
 )
 
 // The test binary runs as the command when OROCHI_TEST_MAIN is set, or when an
@@ -15,6 +18,21 @@ func TestMain(m *testing.M) {
 		return
 	}
 	os.Exit(m.Run())
+}
+
+// The test binary, and so the child processes that it runs, have a built-in
+// module _stuck whose function wait does not return: code that no interrupt
+// reaches.
+func init() {
+	vm.PyImport_AppendInittab("_stuck", func(ts *vm.ThreadState) vm.Value {
+		return vm.PyModule_FromDef(ts, &vm.PyModuleDef{
+			MName: "_stuck",
+			MMethods: []vm.PyMethodDef{{MlName: "wait", MlMeth: func(*vm.ThreadState, vm.Value, []vm.Value) vm.Value {
+				time.Sleep(time.Hour)
+				return vm.Py_None
+			}, MlFlags: vm.METH_FASTCALL}},
+		})
+	})
 }
 
 func runCommand(t *testing.T, args ...string) error {

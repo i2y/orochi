@@ -443,7 +443,7 @@ What it does not interrupt:
 - Go code: a host function, the function of `Thread.Detach`, a read from the `io.Reader` given as
   `Stdin` or a write to an `io.Writer` given as `Stdout` or `Stderr`, and the computations of
   builtins written in Go that do not check the signals, such as the arithmetic of `decimal` with a
-  precision of many millions of digits.
+  precision of a million digits.
   The interrupt is raised when they return. A host function can watch `Thread.Context()`, which
   is the Run's `ctx`. A call on an SQLite connection that another thread uses waits like Go code,
   as long as the other thread is in a call on it (a function of `create_function` that does not
@@ -491,7 +491,7 @@ waits, which take no steps (`time.sleep(1e9)`): only a `ctx` that ends does.
   a budget of the same size: it bounds them, and they do not move the place where the program
   stops. When they take more steps than it, the Run is cancelled too, at a place that depends on
   when Go collected.
-- Not counted: Go code that makes none of these checks, such as the arithmetic of big integers,
+- Not counted: Go code that makes none of these checks, such as the arithmetic of `decimal`,
   host functions and the function of `Thread.Detach` (the deadline of `ctx` and the memory limit
   bound them), and the threads that the Python code starts, which the cancellation does not
   interrupt either.
@@ -981,9 +981,9 @@ What the Executor does not cover, beside what "What the sandbox does not cover" 
   `RecursionError`, and the passes of the compiler, `repr()`, `==`, `json`, `pickle`, `copy` and
   `re` stop deep nesting with it, without growing Go's stack. A fatal error of Go, such as a stack
   overflow, ends the process: with `ChildProcess`, the child, and the session is lost.
-- Go code that runs long without checks, such as the arithmetic of big integers
-  (`10 ** 10 ** 8`), is interrupted only when it returns, as `SIGINT` waits for C code in
-  CPython. With `ChildProcess` the host kills the child when the grace after the limit is over.
+- Go code that runs long without checks, such as `decimal` with a precision of a million digits
+  (`Context(prec=10**6).exp(1)`), is interrupted only when it returns, as `SIGINT` waits for C code
+  in CPython. With `ChildProcess` the host kills the child when the grace after the limit is over.
 - The threads that the code leaves running between Executes take CPU time until `Close`.
 
 #### The ChildProcess backend
