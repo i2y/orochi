@@ -11,7 +11,6 @@ package vm
 import (
 	"math"
 	"os"
-	"slices"
 	"strconv"
 	"syscall"
 
@@ -156,15 +155,9 @@ func posix_setegid(egid uint32) error {
 
 // posix_getgrouplist is getgrouplist(3) for os.getgrouplist, whose loop it
 // does not need: basegid and the groups of the group database
-// (grpmodule_linux.go) that name user as a member, each once.
+// (database_linux.go) that have user as a member.
 func posix_getgrouplist(user string, basegid uint32, ngroups int) ([]uint32, bool) {
-	groups := []uint32{basegid}
-	for _, entry := range posix_getgrent_all() {
-		if slices.Contains(entry.grMem, user) && !slices.Contains(groups, entry.grGid) {
-			groups = append(groups, entry.grGid)
-		}
-	}
-	return groups, true
+	return system_resolver.begin(nil).group_list(user, basegid), true
 }
 
 // posix_initgroups is initgroups(3): the process gets the groups of

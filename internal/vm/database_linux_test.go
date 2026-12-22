@@ -269,6 +269,57 @@ func TestDatabaseServicesProtocols(t *testing.T) {
 	}
 }
 
+// TestDatabaseGroupList checks getgrouplist(3). The expected lists are those
+// of os.getgrouplist of CPython with the same files.
+func TestDatabaseGroupList(t *testing.T) {
+	r := new_test_resolver(t)
+	const files = "-b\nb:x:2:u\na:x:1:u,u\nc:x:1:u\nd:x:3:v\nd:x:3:v\n+\ne:x:4:u,w\nf:x:4:u,w\ng:x:2:w\nh:x:99:u\n"
+	const all, part, none = "[99 2 1 1 4 4] [99 3 3] [99 4 4 2] [99]", "[99 2 1 1] [99 3 3] [99] [99]", "[99] [99] [99] [99]"
+	for _, c := range []struct{ nsswitch, group, want string }{
+		{"", files, all},
+		{"group: files\n", files, all},
+		{"group: compat\n", files, part},
+		{"group: nosuch\n", files, none},
+		{"group: files files\n", files, all},
+		{"group: compat files\n", files, all},
+		{"group: compat [SUCCESS=return] files\n", files, all},
+		{"group: nosuch [UNAVAIL=return] files\n", files, none},
+		{"group: nosuch [UNAVAIL=merge] files\n", files, all},
+		{"initgroups: compat files\n", files, part},
+		{"initgroups: compat [SUCCESS=continue] files\n", files, all},
+		{"initgroups: compat [SUCCESS=merge] files\n", files, all},
+		{"initgroups: compat [NOTFOUND=continue UNAVAIL=continue] files\n", files, part},
+		{"initgroups: nosuch files\n", files, all},
+		{"group: files\ninitgroups: compat\n", files, part},
+		{"initgroups: files\ngroup: nosuch\n", files, all},
+		{"group: files\ninitgroups:\n", files, none},
+		{"group: files\ninitgroups: nosuch\n", files, none},
+		// A file that is not valid.
+		{"group: nosuch\ninitgroups: files [\n", files, all},
+		{"initgroups: nosuch\npasswd: files [\n", files, all},
+		// The lines for NIS.
+		{"group: files\n", "+b:::u\n-c:x:7:u\nb:x:2: u,v,w \n", "[99 0 7 2] [99 2] [99] [99]"},
+		{"group: compat\n", "-c:x:7:u\n+@n\nb:x:2: u,v,w \n+b:x:3:u\na:x:1:u\n", "[99 2] [99 2] [99] [99]"},
+		{"group: files\n", "a:x:4294967295:u:x\nb:x:zz:u\nc:x:3:v\\,u", "[99 3] [99] [99] [99]"},
+	} {
+		r.write("nsswitch.conf", c.nsswitch)
+		r.write("group", c.group)
+		var got []string
+		for _, user := range []string{"u", "v", "w", ""} {
+			got = append(got, fmt.Sprint(r.lookup().group_list(user, 99)))
+		}
+		if got := strings.Join(got, " "); got != c.want {
+			t.Errorf("%q with %q:\n got  %s\n want %s", c.nsswitch, c.group, got, c.want)
+		}
+	}
+	if err := os.Remove(filepath.Join(r.dir, "group")); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.lookup().group_list("u", 7); len(got) != 1 || got[0] != 7 {
+		t.Errorf("without the file: %v", got)
+	}
+}
+
 // TestDatabaseNsswitchNotValid checks that a line that is not valid counts
 // for every database, when it is for one that the C library knows.
 func TestDatabaseNsswitchNotValid(t *testing.T) {
