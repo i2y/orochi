@@ -142,26 +142,35 @@ func TestObjectSizeofHamt(t *testing.T) {
 	}
 }
 
-// TestTypeSizeof compares type.__sizeof__ with CPython's for the types
-// whose sizes agree: static types (sizeof(PyTypeObject)) and heap types
-// with __slots__, whose keys CPython does not cache. A class with a dict
-// differs: CPython adds the _PyDict_KeysSize of ht_cached_keys, which has
-// no counterpart in orochi (typeobject.go's type___sizeof__).
+// TestTypeSizeof compares type.__sizeof__ with CPython's: static types
+// (sizeof(PyTypeObject)), and heap types, where the keys that the dicts of the
+// instances share in CPython count (typeobject.go's type___sizeof__).
 func TestTypeSizeof(t *testing.T) {
 	checkSameAsCPython(t, `
-import sys
+import enum, sys, types
 print(type.__sizeof__(int), type.__sizeof__(type), type.__sizeof__(str), type.__sizeof__(bytes),
       type.__sizeof__(tuple), type.__sizeof__(list), type.__sizeof__(dict))
 class Sl: __slots__ = ('a', 'b')
 class Sl2: __slots__ = ()
 class Sub(Sl): __slots__ = ('c',)
 print(type.__sizeof__(Sl), type.__sizeof__(Sl2), type.__sizeof__(Sub))
-print(type.__sizeof__(int) == type.__sizeof__(type) == type.__sizeof__(Sl) - (type.__sizeof__(Sl) - type.__sizeof__(int)))
-# A class with a dict: ht_cached_keys is orochi's documented departure,
-# so only that orochi's size is C's without the keys is checked here.
-class NoSl: pass
-sz = type.__sizeof__(NoSl)
-print(sz in (944, 1712), type.__sizeof__(Sl) <= sz <= type.__sizeof__(Sl) + 900)
+class Plain: pass
+class Derived(Plain): __slots__ = ()
+class WithDict: __slots__ = ('__dict__',)
+class WithWeakref: __slots__ = ('__weakref__',)
+class SlotsAndDict(Sl): pass
+class Int(int): pass
+class Tuple(tuple): pass
+class Dict(dict): pass
+class Error(Exception): pass
+class Meta(type): pass
+class Made(metaclass=Meta): pass
+class Color(enum.Enum): red = 1
+for c in (Plain, Derived, WithDict, WithWeakref, SlotsAndDict, Int, Tuple, Dict, Error, Meta, Made, Color,
+          types.SimpleNamespace):
+    print(c.__name__, type.__sizeof__(c), sys.getsizeof(c))
+Plain().x = 1
+print(sys.getsizeof(Plain))
 `)
 }
 

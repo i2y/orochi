@@ -3221,12 +3221,14 @@ func type___sizeof__(ts *ThreadState, self Value) Value {
 	size := 0
 	if _PyType_IsHeapType(t) {
 		size = 944 // sizeof(PyHeapTypeObject)
-		// orochi: ht_cached_keys has no counterpart: orochi's instance
-		// attribute dicts do not share their keys through the type, so
-		// there is no _PyDict_KeysSize to add. CPython therefore reports
-		// more for a class whose instances have a dict (1712 where orochi
-		// reports 944); a class with __slots__, whose keys CPython does not
-		// cache either, reports the same in both.
+		if t.TpFlags&Py_TPFLAGS_MANAGED_DICT != 0 {
+			// orochi: the _PyDict_KeysSize of ht_cached_keys, which has no
+			// counterpart here: the dicts of the instances do not share their
+			// keys through the type. _PyDict_NewKeysForClass makes them, of
+			// one size for all classes.
+			const slots = 1 << 6 // NEXT_LOG2_SHARED_KEYS_MAX_SIZE
+			size += sizeofPyDictKeysObject + slots + USABLE_FRACTION(slots)*sizeofPyDictUnicodeEntry
+		}
 	} else {
 		size = 424 // sizeof(PyTypeObject)
 	}
