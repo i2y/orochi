@@ -1,0 +1,9 @@
+{% extends "shop/base.html" %}{% load i18n humanize l10n tz %}
+{% block body %}<form>{{ form.as_p }}</form>
+{% for book in books %}<li class="{% cycle 'a' 'b' %}"><a href="{{ book.get_absolute_url }}">{{ book|title }}</a> {{ book.price|floatformat:2 }} {{ book.get_kind_display }}
+{% ifchanged book.publisher_id %}{{ book.publisher }} {{ book.publisher.founded|date:"DATE_FORMAT" }}{% endifchanged %} {% blocktranslate count n=book.orders %}{{ n }} item{% plural %}{{ n }} items{% endblocktranslate %}</li>
+{% empty %}<p>{% trans "None" %}</p>{% endfor %}
+{% regroup books by get_kind_display as kinds %}{% for k in kinds %}{{ k.grouper }}: {{ k.list|length }}; {% endfor %}
+{% if is_paginated %}{% blocktrans with a=page_obj.number b=paginator.num_pages %}Page {{ a }} of {{ b }}{% endblocktrans %}{% if page_obj.has_next %} <a href="?page={{ page_obj.next_page_number }}">{% trans "Next" %}</a>{% endif %}{% endif %}
+{{ when|date:"l j F Y H:i e" }} {{ when|utc|time }} {{ n|intcomma }} {{ n|unlocalize }} {{ n|filesizeformat }} {{ 3|apnumber }} {{ "<a&b>"|escapejs }} {{ "one two three four"|truncatewords:2 }} {{ "x"|add:"y"|center:5 }}|
+{% endblock %}
