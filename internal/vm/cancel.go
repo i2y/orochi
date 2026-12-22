@@ -711,6 +711,7 @@ func _PyThreadState_CancelSwallowed(ts *ThreadState, handled Value) int {
 // cancel_raise raises the interrupt in ts, a KeyboardInterrupt made when
 // ts first raises it.
 func cancel_raise(ts *ThreadState, c *ThreadCancel) int {
+	ts.interp.fin.dropInterrupted(ts)
 	c.armed.Store(true)
 	ts.visitsLook.Store(true)
 	if ts.cancelExc.IsNULL() {

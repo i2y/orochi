@@ -1185,7 +1185,8 @@ func handle_callbacks(ts *ThreadState, list *weakrefList) {
 
 	for i := 0; i < len(tuple); i += 2 {
 		callback := tuple[i+1]
-		if !callback.IsNULL() {
+		// orochi: see dropInterrupted (finalize.go).
+		if !callback.IsNULL() && (PyCFunction_Check(callback) || !PyThreadState_CancelPending(ts)) {
 			weakref := tuple[i]
 			handle_callback(ts, _PyWeakref_CAST(weakref), callback)
 		}
@@ -1354,6 +1355,24 @@ func runWeakrefQueue(ts *ThreadState, yield bool) {
 				return
 			}
 			handle_callbacks(ts, list)
+		}
+	}
+}
+
+// dropPendingWeakrefCallbacks drops the callbacks in Python code that wait for
+// runWeakrefQueue (dropInterrupted in finalize.go).
+func dropPendingWeakrefCallbacks(interp *Interpreter) {
+	gcstate := &interp.gc
+	gcstate.weakrefMu.Lock()
+	defer gcstate.weakrefMu.Unlock()
+	if gcstate.weakrefRunning {
+		return
+	}
+	for _, list := range gcstate.weakrefPending {
+		for _, ref := range list.refs {
+			if wr := ref.Value(); wr != nil && !wr.wrCallback.IsNULL() && !PyCFunction_Check(wr.wrCallback) {
+				wr.wrCallback = NULL
+			}
 		}
 	}
 }

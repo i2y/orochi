@@ -170,6 +170,9 @@ type finQueued struct {
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
+	// report says that action reports a coroutine, a task or a future
+	// (finalize_asyncio.go), which calls Python code.
+	report bool
 	// collected is set, and the rest empty, for the note that a collection
 	// of Go's has ended (gcSentinel).
 	collected bool
@@ -735,6 +738,10 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 		fs.batch = fs.batch[1:]
 		fs.nqueued.Add(-1)
 		fs.mu.Unlock()
+		if PyThreadState_CancelPending(ts) && q.dropPython() {
+			n++
+			continue // see dropInterrupted
+		}
 		waited := q.run(ts)
 		if waited && yield {
 			// Other threads, a signal and the end of a Run have their turn
@@ -748,6 +755,53 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 			n++
 		}
 	}
+}
+
+// dropInterrupted takes the finalizers in Python code and the callbacks of
+// weak references off the queues when ts is about to raise the interrupt of its
+// cancelled Run. Each of them would raise it where it starts, and the except
+// and finally blocks of the program would wait for them within their grace. The
+// objects count as finalized. A weakref.finalize object whose callback does not
+// run stays registered: weakref calls it at the exit of the interpreter.
+//
+// runQueue and handle_callbacks do the same for what they come to while the
+// interrupt is due.
+func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
+	if fs.finalizerQueueLen() != 0 {
+		fs.mu.Lock()
+		if !fs.running {
+			for _, list := range [...]*[]finQueued{&fs.batch, &fs.queue} {
+				n := len(*list)
+				*list = slices.DeleteFunc(*list, func(q finQueued) bool { return q.dropPython() })
+				fs.nqueued.Add(int32(len(*list) - n))
+			}
+		}
+		fs.mu.Unlock()
+	}
+	dropPendingWeakrefCallbacks(ts.interp)
+}
+
+// dropPython reports whether the finalizer of q is Python code or ends in Python
+// code: a __del__ method, a generator, or a report. If so, it does not run any
+// more.
+func (q *finQueued) dropPython() bool {
+	if q.o == nil {
+		return q.report
+	}
+	if !pythonFinalizer(q.o) {
+		return false
+	}
+	markFinalized(Value{O: q.o})
+	return true
+}
+
+// pythonFinalizer reports whether the finalizer of o is a __del__ method or
+// that of a generator, a task or a future. Those of file objects, sockets and
+// other handles are not Python code, though they call some for some objects.
+func pythonFinalizer(o *Object) bool {
+	f := o.ObType.TpFinalize
+	return isFunc(f, slot_tp_finalize) || isFunc(f, _PyGen_Finalize) ||
+		isFunc(f, TaskObj_finalize) || isFunc(f, FutureObj_finalize)
 }
 
 // runQueueNative is runQueue for the objects whose finalizers run no Python
@@ -976,6 +1030,9 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 				// put one in sys.stdout, closes that buffer.
 				flush_std_files(ts)
 				ran = false
+			}
+			if PyThreadState_CancelPending(ts) && pythonFinalizer(v.O) {
+				continue // see dropInterrupted
 			}
 			finalizeObject(ts, v)
 			ran = ran || !isFileObject(v)
