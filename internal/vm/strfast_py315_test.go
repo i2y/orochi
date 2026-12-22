@@ -239,3 +239,28 @@ m = memoryview(a)
 print(show(lambda: set_(a, slice(0, 1), array('i'))), show(lambda: del_(a, 0)), a)
 `)
 }
+
+// TestBytesTranslateBufferRelease checks when bytes.translate reads and
+// releases the table and the deleted bytes, whose __release_buffer__ can write
+// to the other one.
+func TestBytesTranslateBufferRelease(t *testing.T) {
+	checkSameAsCPython(t, `
+log = []
+class Buf:
+    def __init__(self, name, data): self.name, self.data, self.act = name, bytearray(data), None
+    def __buffer__(self, flags): log.append('get ' + self.name); return memoryview(self.data)
+    def __release_buffer__(self, view):
+        log.append('release ' + self.name); view.release()
+        if self.act: self.act()
+def change(o, i, v): o.data[i] = v
+for s in (b'', b'abc', b'abc' * 9):
+    for dele in (b'', b'c', b'cx'):
+        for who in ('table', 'delete', 'none'):
+            table, delete = Buf('table', range(256)), Buf('delete', dele)
+            if who == 'delete': delete.act = lambda: change(table, 97, 90)
+            if who == 'table' and dele: table.act = lambda: change(delete, 0, 98)
+            log.clear(); print(s, dele, who, s.translate(table, delete), log)
+            log.clear(); print(s.translate(None, delete), log)
+            log.clear(); print(s.translate(table, dele), s.translate(bytes(range(255, -1, -1)), delete), log)
+`)
+}

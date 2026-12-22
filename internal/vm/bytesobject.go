@@ -2613,7 +2613,9 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 	deletechars Value) Value {
 	var input string
 	var output []byte
-	var table_view, del_table_view Py_buffer
+	// orochi: a Py_buffer that an object fills is allocated on the heap, so
+	// only an argument that is not a bytes object has one.
+	var table_view, del_table_view *Py_buffer
 	var table_chars []byte
 	input_obj := self
 	var del_table_chars []byte
@@ -2629,7 +2631,8 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 		table_chars = nil
 		tablen = 256
 	} else {
-		if PyObject_GetBuffer(ts, table, &table_view, PyBUF_SIMPLE) != 0 {
+		table_view = new(Py_buffer)
+		if PyObject_GetBuffer(ts, table, table_view, PyBUF_SIMPLE) != 0 {
 			return NULL
 		}
 		table_chars = table_view.Buf[:table_view.Len]
@@ -2639,7 +2642,7 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 	if tablen != 256 {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"translation table must be 256 characters long")
-		PyBuffer_Release(ts, &table_view)
+		bytes_translate_release(ts, table_view)
 		return NULL
 	}
 
@@ -2648,8 +2651,9 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 			del_table_chars = ucsSlice[uint8](PyBytes_AS_STRING(deletechars))
 			dellen = PyBytes_GET_SIZE(deletechars)
 		} else {
-			if PyObject_GetBuffer(ts, deletechars, &del_table_view, PyBUF_SIMPLE) != 0 {
-				PyBuffer_Release(ts, &table_view)
+			del_table_view = new(Py_buffer)
+			if PyObject_GetBuffer(ts, deletechars, del_table_view, PyBUF_SIMPLE) != 0 {
+				bytes_translate_release(ts, table_view)
 				return NULL
 			}
 			del_table_chars = del_table_view.Buf[:del_table_view.Len]
@@ -2663,8 +2667,8 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 	inlen = PyBytes_GET_SIZE(input_obj)
 	result = PyBytes_FromStringAndSizeNULL(ts, inlen)
 	if result.IsNULL() {
-		PyBuffer_Release(ts, &del_table_view)
-		PyBuffer_Release(ts, &table_view)
+		bytes_translate_release(ts, del_table_view)
+		bytes_translate_release(ts, table_view)
 		return NULL
 	}
 	output = bytesData(result)
@@ -2692,21 +2696,33 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 		if PyBytes_CheckExact(input_obj) && string(output) == input {
 			result = input_obj
 		}
-		PyBuffer_Release(ts, &del_table_view)
-		PyBuffer_Release(ts, &table_view)
+		bytes_translate_release(ts, del_table_view)
+		bytes_translate_release(ts, table_view)
 		return result
 	}
 
 	// orochi: C puts the table and a mark for the deleted characters into one
 	// table of 256 ints. Here the marks are a table of their own, so that
-	// a short input does not pay for a copy of the table.
+	// a short input does not pay for a copy of the table. Only the table
+	// of a buffer is copied: releasing one buffer can run Python code
+	// (__release_buffer__) that writes to the other, so each is read and
+	// released in turn, as in C.
+	var tbl *[256]byte
+	if table_chars != nil {
+		tbl = (*[256]byte)(table_chars)
+	}
+	if table_view != nil {
+		copied := *tbl
+		tbl = &copied
+		PyBuffer_Release(ts, table_view)
+	}
 	var deleted [256]bool
 	for _, c := range del_table_chars {
 		deleted[c] = true
 	}
-	PyBuffer_Release(ts, &del_table_view)
+	bytes_translate_release(ts, del_table_view)
 
-	if table_chars == nil {
+	if tbl == nil {
 		for i := 0; i < len(input); i++ {
 			if c := input[i]; !deleted[c] {
 				output[out] = c
@@ -2714,7 +2730,6 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 			}
 		}
 	} else {
-		tbl := (*[256]byte)(table_chars)
 		for i := 0; i < len(input); i++ {
 			if c := input[i]; !deleted[c] {
 				output[out] = tbl[c]
@@ -2722,7 +2737,6 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 			}
 		}
 	}
-	PyBuffer_Release(ts, &table_view)
 
 	if out == inlen && PyBytes_CheckExact(input_obj) && string(output) == input {
 		return input_obj
@@ -2732,6 +2746,13 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 		_PyBytes_Resize(ts, &result, out)
 	}
 	return result
+}
+
+// bytes_translate_release releases view, if there is one.
+func bytes_translate_release(ts *ThreadState, view *Py_buffer) {
+	if view != nil {
+		PyBuffer_Release(ts, view)
+	}
 }
 
 const bytes_maketrans__doc__ = "maketrans(frm, to, /)\n" +
