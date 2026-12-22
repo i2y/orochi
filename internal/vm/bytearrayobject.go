@@ -2288,6 +2288,9 @@ exit:
 }
 
 func bytearray_insert_impl(ts *ThreadState, self Value, index int, item int) Value {
+	if container_check_growth(ts, PyByteArray_GET_SIZE(self)) != 0 {
+		return NULL
+	}
 	n := PyByteArray_GET_SIZE(self)
 	var buf []byte
 
@@ -2478,6 +2481,9 @@ exit:
 }
 
 func bytearray_append_impl(ts *ThreadState, self Value, item int) Value {
+	if container_check_growth(ts, PyByteArray_GET_SIZE(self)) != 0 {
+		return NULL
+	}
 	n := PyByteArray_GET_SIZE(self)
 
 	if bytearray_resize_lock_held(ts, self, n+1) < 0 {

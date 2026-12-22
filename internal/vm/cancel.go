@@ -488,7 +488,8 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 // Go code and that can run without end, or for very long, call it
 // (itertools' count, repeat, cycle, product, combinations,
 // combinations_with_replacement and permutations, the callable iterator,
-// and the iterators of range), so that a loop of Go code over them, such
+// those of range and of objects with a __getitem__, and those of classes
+// whose __next__ or readline() is Go code), so that a loop of Go code over them, such
 // as sum(itertools.count()) or collections.deque(itertools.count()), stops
 // as a Python loop does. CPython checks nothing there, and a SIGINT does
 // not stop such a loop: the signals are left so.

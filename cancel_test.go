@@ -155,6 +155,13 @@ func TestRunCancelInterrupts(t *testing.T) {
 		{"append", "l = [0]\nany(map(l.append, l))\n", false},
 		{"insert", "import functools\nl = [0]\nany(map(functools.partial(l.insert, 0), l))\n", false},
 		{"setslice", "import functools\nx = []\nx.append(x)\nl = [x]\nany(map(functools.partial(l.__setitem__, slice(0, 0)), l))\n", false},
+		{"arrayextend", "import array\na = array.array('i', [0])\na.extend(map(abs, a))\n", false},
+		{"arrayappend", "import array\na = array.array('i', [0])\nany(map(a.append, a))\n", false},
+		{"bytearray", "b = bytearray(1)\nany(map(b.append, b))\n", false},
+		// Iterators of classes whose methods are Go code.
+		{"next", "class I:\n    __iter__ = lambda s: s\n    __next__ = staticmethod(int)\nsum(I())\n", false},
+		{"nextgenerator", "import collections\nclass I:\n    __iter__ = lambda s: s\n    def __next__(self):\n        yield\ncollections.deque(I(), maxlen=0)\n", false},
+		{"readline", "import collections, functools, io\nclass R(io.IOBase):\n    readline = staticmethod(functools.partial(bytes, 1))\ncollections.deque(R(), maxlen=0)\n", false},
 		// Lookups that start again as an __eq__ of Go code changed the table.
 		{"setlookup", "import functools, operator\np = functools.partial\nclass K(int):\n    __hash__ = int.__hash__\n    __eq__ = operator.methodcaller('change')\n" +
 			"class I:\n    __iter__ = staticmethod(p(map, K, (0,)))\ns = {K(0)}\nK.change = staticmethod(p(s.__init__, I()))\nK(0) in s\n", false},

@@ -1120,7 +1120,22 @@ func slot_tp_iter(ts *ThreadState, self Value) Value {
 	return PySeqIter_New(ts, self)
 }
 
-func slot_tp_iternext(ts *ThreadState, self Value) Value { return slot0(ts, self, _Py_ID.__next__) }
+func slot_tp_iternext(ts *ThreadState, self Value) Value {
+	var fn Value
+	unbound := lookup_method(ts, self, _Py_ID.__next__, &fn)
+	if unbound < 0 {
+		return NULL
+	}
+	// orochi: the frame of a function checks the bounds of the Run and takes a
+	// step. Another __next__, or one that makes a generator, can go on without
+	// end in a loop of Go code, which has no other check.
+	if !PyFunction_Check(fn) || asFunction(fn).funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 {
+		if _PyIter_CheckBounds(ts, 1) != 0 {
+			return NULL
+		}
+	}
+	return vectorcall_unbound(ts, unbound, fn, []Value{self})
+}
 
 func slot_tp_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 	tp := Py_TYPE(self)
