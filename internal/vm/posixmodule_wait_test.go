@@ -10,9 +10,11 @@ import "testing"
 func TestWaitWithReplacedStructRusage(t *testing.T) {
 	t.Parallel()
 	checkChild(t, `
-import os, resource, sys, types
+import os, resource, subprocess, sys, types
 def child():
-    return os.posix_spawn('/usr/bin/true', ['true'], {})
+    p = subprocess.Popen(['/usr/bin/true'])
+    p.returncode = 0
+    return p.pid
 real = resource.struct_rusage
 class Few(tuple):
     n_fields = n_sequence_fields = 16
