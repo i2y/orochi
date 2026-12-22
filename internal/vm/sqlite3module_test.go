@@ -1120,3 +1120,19 @@ c.close()
 t('closed', c.execute, '')
 `)
 }
+
+func TestSQLiteBlobOfChangedRowSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3
+def show(f, *args):
+    try: return f(*args)
+    except Exception as e: return type(e).__name__, str(e)
+for sql in "update b set d = x'00'", "update b set d = x''", "delete from b":
+    cn = sqlite3.connect(':memory:')
+    cn.executescript("create table b(d); insert into b values(x'0001020304')")
+    b = cn.blobopen('b', 'd', 1); b.seek(3)
+    cn.execute(sql)
+    print([show(f) for f in (b.read, b.read, lambda: b.read(2), lambda: b.read(0), lambda: b[0], b.tell, b.__len__)])
+    b.close()
+`)
+}

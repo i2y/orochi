@@ -1,6 +1,11 @@
 package vm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
+)
 
 // The names, the types and the argument errors of _remote_debugging are
 // CPython's. What needs another process is in TestRemoteDebuggingUnsupported.
@@ -92,5 +97,15 @@ print(r.is_python_process(os.getpid()), r.zstd_available())
 `)
 	if got != want || stderr != "" || status != 0 {
 		t.Errorf("exit status %d, stderr %q, stdout:\n%s", status, stderr, lineDiff(got, want))
+	}
+}
+
+// python -m asyncio runs what awaits at its prompt.
+func TestAsyncioREPL(t *testing.T) {
+	var stdout, stderr strings.Builder
+	status := py_BytesMain([]string{"orochi", "-m", "asyncio"},
+		strings.NewReader("await asyncio.sleep(0, 'slept')\nx = await asyncio.sleep(0, 5)\nx + 1\n"), &stdout, &stderr, cpytest.Env())
+	if status != 0 || !strings.Contains(stdout.String(), "'slept'") || !strings.Contains(stdout.String(), "6") {
+		t.Errorf("exit status %d, stdout %q, stderr %q", status, stdout.String(), stderr.String())
 	}
 }
