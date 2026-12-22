@@ -19,9 +19,11 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,8 +41,41 @@ var (
 	bench   = flag.String("bench", "bench/compiled", "the directory of the programs")
 	python  = flag.String("python", "python3", "the CPython executable")
 	repeats = flag.Int("n", 5, "runs of each program")
+	reasons = flag.Bool("reasons", false, "also print why functions are not compiled")
+	short   = flag.Bool("short", false, "print a table for readers: what each program does and its times, compiled without annotations")
 	only    = flag.String("run", "", "only the programs whose names match this regular expression")
 )
+
+// about says what the programs do, for -short.
+var about = map[string]string{
+	"01_fib":                 "recursive Fibonacci numbers",
+	"02_loop_arithmetic":     "sums of ints in a loop",
+	"03_leibniz":             "a series for pi",
+	"04_mandelbrot":          "the Mandelbrot set, floats in nested loops",
+	"05_integrate":           "numerical integration by Simpson's rule",
+	"06_collatz":             "the longest Collatz sequence",
+	"07_recursion":           "tak, Ackermann, Hanoi and other recursive functions",
+	"08_helpers":             "small functions called in loops",
+	"09_nbody_objects":       "planets as objects of a class",
+	"10_nbody_lists":         "planets as lists",
+	"11_vectors":             "a vector class with operators",
+	"12_raytracer":           "a ray tracer: classes, inheritance, floats",
+	"13_messages":            "a simulated scheduler: objects that pass messages",
+	"14_matmul":              "matrix multiplication with lists of lists",
+	"15_dynamic_programming": "tables of dynamic programming",
+	"16_sieve":               "prime sieves",
+	"17_wordcount":           "word and letter counts of a text",
+	"18_tokenizer":           "a tokenizer, character by character",
+	"19_stack_machine":       "an interpreter of a stack machine",
+	"20_graph_search":        "breadth-first searches in a grid",
+	"21_dataclasses":         "records as data classes",
+	"22_generators":          "chains of generators",
+	"23_module_loops":        "loops outside of functions",
+	"24_closures":            "closures, nonlocal, lambdas, eight queens",
+	"25_exceptions":          "exceptions raised and caught in loops",
+	"26_heap":                "a binary heap, heapsort, shortest paths",
+	"27_parser":              "a recursive descent parser of JSON",
+}
 
 // program is a program and what is known about its two forms.
 type program struct {
@@ -49,8 +84,10 @@ type program struct {
 }
 
 type form struct {
-	File      string // the copy of the program in the directory of -dir
-	Accepted  string // compiled n of m functions
+	File      string   // the copy of the program in the directory of -dir
+	Accepted  string   // compiled n of m functions
+	Frameless int      // compiled functions without a frame
+	Rejected  []string // the reason for each other function
 	Lines     int
 	CompileMS int64 // go build of the generated package
 	Size      int64 // of the binary, less the size of one with an empty program
@@ -213,6 +250,49 @@ func build() error {
 
 var summary = regexp.MustCompile(`compiled (\d+) of the (\d+) functions`)
 
+var (
+	rejection = regexp.MustCompile(`(?m): rejected \[([^]]*)\] (?:line \d+: )?(.*)$`)
+	// names are the parts of a message that name something of the program.
+	names = regexp.MustCompile(`\b(global|class|method|function|local|attribute|parameter|name) \S+|\S*:\S+`)
+)
+
+// reason makes the messages of rejections equal that differ only in names.
+func reason(code, message string) string {
+	message = names.ReplaceAllStringFunc(message, func(m string) string {
+		if word, _, ok := strings.Cut(m, " "); ok {
+			return word + " …"
+		}
+		return "…"
+	})
+	return code + ": " + message
+}
+
+// writeRejected prints why functions of the annotated programs are not
+// compiled, the most frequent reasons first.
+func writeRejected(programs []program) {
+	count, where := map[string]int{}, map[string][]string{}
+	functions, accepted, frameless := 0, 0, 0
+	for _, p := range programs {
+		f := p.Forms[0]
+		var n, m int
+		fmt.Sscanf(f.Accepted, "%d/%d", &n, &m)
+		accepted, functions, frameless = accepted+n, functions+m, frameless+f.Frameless
+		for _, r := range f.Rejected {
+			count[r]++
+			if name, _, _ := strings.Cut(p.Name, "_"); !slices.Contains(where[r], name) {
+				where[r] = append(where[r], name)
+			}
+		}
+	}
+	sorted := slices.SortedFunc(maps.Keys(count), func(a, b string) int {
+		return cmp.Or(count[b]-count[a], strings.Compare(a, b))
+	})
+	fmt.Printf("\n%d of %d functions compiled, %d of them without a frame. The others:\n\n| functions | first reason | programs |\n|---:|---|---|\n", accepted, functions, frameless)
+	for _, r := range sorted {
+		fmt.Printf("| %d | %s | %s |\n", count[r], strings.ReplaceAll(r, "|", "\\|"), strings.Join(where[r], " "))
+	}
+}
+
 // generate writes the package pkg of the program of f.
 func generate(compiler, pkg string, f *form) error {
 	out := filepath.Join(*dir, pkg)
@@ -224,6 +304,14 @@ func generate(compiler, pkg string, f *form) error {
 	}
 	if m := summary.FindStringSubmatch(stderr.String()); m != nil {
 		f.Accepted = m[1] + "/" + m[2]
+	}
+	report, err := exec.Command(compiler, "-report", filepath.Join(*dir, "src", f.File)).Output()
+	if err != nil {
+		return fmt.Errorf("the report of %s: %v", f.File, err)
+	}
+	f.Frameless = bytes.Count(report, []byte(": accepted, frameless "))
+	for _, m := range rejection.FindAllSubmatch(report, -1) {
+		f.Rejected = append(f.Rejected, reason(string(m[1]), string(m[2])))
 	}
 	name := filepath.Join(out, "zz_generated.go")
 	src, err := os.ReadFile(name)
@@ -276,8 +364,13 @@ func measure() error {
 	}
 	defer os.RemoveAll(home)
 	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "OROCHI_PROGRAMS=" + root}
-	fmt.Println("| program | orochi ms | compiled ms | plain ms | CPython ms | orochi/compiled | orochi/plain | CPython/compiled | functions | plain | lines | plain | compile s | plain | KB | plain |")
-	fmt.Println("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+	if *short {
+		fmt.Println("| program | what it does | orochi, interpreted | orochi, compiled | CPython | interpreted / compiled | CPython / compiled |\n|---|---|---:|---:|---:|---:|---:|")
+	} else {
+		fmt.Println("| program | orochi ms | compiled ms | plain ms | CPython ms | orochi/compiled | orochi/plain | CPython/compiled | functions | plain | frameless | plain | lines | plain | compile s | plain | KB | plain |")
+		fmt.Println("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+	}
+	var differ []string // the programs whose two forms are not equally fast
 	failed := false
 	for _, p := range programs {
 		if !pattern.MatchString(p.Name) {
@@ -315,10 +408,26 @@ func measure() error {
 			}
 		}
 		a, b := p.Forms[0], p.Forms[1]
-		fmt.Printf("| %s | %.1f | %.1f | %.1f | %.1f | %.2f | %.2f | %.2f | %s | %s | %d | %d | %.1f | %.1f | %d | %d |\n",
+		if *short {
+			_, name, _ := strings.Cut(p.Name, "_")
+			name = strings.ReplaceAll(name, "_", " ")
+			fmt.Printf("| %s | %s | %.1f ms | %.1f ms | %.1f ms | %.1f | %.1f |\n", name, about[p.Name],
+				medians[0], medians[2], medians[3], medians[0]/medians[2], medians[3]/medians[2])
+			if max(medians[1], medians[2]) > 1.05*min(medians[1], medians[2]) {
+				differ = append(differ, fmt.Sprintf("%s (%.1f ms with, %.1f ms without)", name, medians[1], medians[2]))
+			}
+			continue
+		}
+		fmt.Printf("| %s | %.1f | %.1f | %.1f | %.1f | %.2f | %.2f | %.2f | %s | %s | %d | %d | %d | %d | %.1f | %.1f | %d | %d |\n",
 			p.Name, medians[0], medians[1], medians[2], medians[3],
 			medians[0]/medians[1], medians[0]/medians[2], medians[3]/medians[1],
-			a.Accepted, b.Accepted, a.Lines, b.Lines, float64(a.CompileMS)/1000, float64(b.CompileMS)/1000, a.Size/1024, b.Size/1024)
+			a.Accepted, b.Accepted, a.Frameless, b.Frameless, a.Lines, b.Lines, float64(a.CompileMS)/1000, float64(b.CompileMS)/1000, a.Size/1024, b.Size/1024)
+	}
+	if len(differ) != 0 {
+		fmt.Printf("\nThe compiled programs have no annotations. With annotations these differ by more than 5%%: %s.\n", strings.Join(differ, ", "))
+	}
+	if *reasons {
+		writeRejected(programs)
 	}
 	if failed {
 		return fmt.Errorf("programs failed")
