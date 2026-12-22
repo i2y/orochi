@@ -168,6 +168,14 @@ func _PyObject_Call(ts *ThreadState, callable Value, args *TupleObject, kwargs *
 	if kwargs == nil || PyDict_GET_SIZE(kwargs) == 0 {
 		return _Py_CheckFunctionResult(ts, callable, fn(ts, callable, args.ObItem, nil), "")
 	}
+	if call := tupleDictCall(callable); call != nil {
+		if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+			return NULL
+		}
+		result := call(ts, callable, args, kwargs)
+		_Py_LeaveRecursiveCallTstate(ts)
+		return _Py_CheckFunctionResult(ts, callable, result, "")
+	}
 	// Convert arguments & call
 	stack, kwnames := _PyStack_UnpackDict(ts, args.ObItem, kwargs)
 	if kwnames == nil {
@@ -175,6 +183,38 @@ func _PyObject_Call(ts *ThreadState, callable Value, args *TupleObject, kwargs *
 	}
 	result := fn(ts, callable, stack, kwnames)
 	return _Py_CheckFunctionResult(ts, callable, result, "")
+}
+
+// tupleDictCall returns the tp_call that C's _PyObject_Call gives the tuple
+// and the dict of a call to, for a callable that has no vectorcall there,
+// or nil. orochi: TpCall takes the vectorcall convention, which has only
+// str keywords (_PyStack_UnpackDict), but such a tp_call sees every key of
+// the dict: OrderedDict(**{1: 2}) works, and the error of other types is
+// their own.
+func tupleDictCall(callable Value) func(ts *ThreadState, callable Value, args *TupleObject, kwargs *DictObject) Value {
+	tp_call := Py_TYPE(callable).TpCall
+	switch {
+	case isFunc(tp_call, type_tp_call):
+		// The vectorcall of the types named here is orochi's own.
+		vc := asType(callable).TpVectorcall
+		if vc == nil || isFunc(vc, bytes_vectorcall) || isFunc(vc, memoryview_vectorcall) ||
+			isFunc(vc, asyncioFutureVectorcall) || isFunc(vc, asyncioTaskVectorcall) {
+			return type_call
+		}
+	case isFunc(tp_call, cfunction_vectorcall):
+		if cast[PyCFunctionObject](callable.O).mMl.MlFlags&(METH_VARARGS|METH_FASTCALL|METH_KEYWORDS) == METH_VARARGS|METH_KEYWORDS {
+			return cfunction_call
+		}
+	case isFunc(tp_call, wrapper_tp_call):
+		return wrapper_call
+	case isFunc(tp_call, wrapperdescr_tp_call):
+		return wrapperdescr_call
+	case isFunc(tp_call, classmethoddescr_tp_call):
+		return classmethoddescr_call
+	case isFunc(tp_call, lru_cache_tp_call):
+		return lru_cache_call
+	}
+	return nil
 }
 
 // PyObject_Call calls callable(*args, **kwargs); kwargs may be nil.
