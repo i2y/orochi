@@ -744,12 +744,13 @@ type PicklerObject struct {
 	outputBuffer []byte /* Write into a local byte buffer before
 	   flushing to the stream. orochi: a []byte in
 	   place of C's bytes object. */
-	outputLen    int  /* Length of output_buffer. */
-	maxOutputLen int  /* Allocation size of output_buffer. */
-	proto        int  /* Pickle protocol number, >= 0 */
-	bin          int  /* Boolean, true if proto > 0 */
-	framing      bool /* True when framing is enabled, proto >= 4 */
-	frameStart   int  /* Position in output_buffer where the
+	outputLen    int /* Length of output_buffer. */
+	maxOutputLen int /* Allocation size of output_buffer. orochi: outputBuffer
+	   can be shorter (_Pickler_ClearBuffer). */
+	proto      int  /* Pickle protocol number, >= 0 */
+	bin        int  /* Boolean, true if proto > 0 */
+	framing    bool /* True when framing is enabled, proto >= 4 */
+	frameStart int  /* Position in output_buffer where the
 	   current frame begins. -1 if there
 	   is no frame currently open. */
 	bufSize int /* Size of the current buffered pickle data */
@@ -859,8 +860,13 @@ var PyUnpicklerMemoProxy_Type TypeObject
 
 // _Pickler_ClearBuffer resets the output buffer of self.
 func _Pickler_ClearBuffer(self *PicklerObject) {
-	self.outputBuffer = pickleGetOutputBuf()
-	self.maxOutputLen = len(self.outputBuffer)
+	// orochi: C allocates maxOutputLen bytes, as much as the largest pickle of
+	// self has needed. The buffer of the pool can be smaller; it grows then
+	// (_Pickler_Write). It is never larger. A Pickler whose __init__ failed
+	// has no maxOutputLen yet.
+	self.maxOutputLen = max(self.maxOutputLen, WRITE_BUF_SIZE)
+	buf := pickleGetOutputBuf()
+	self.outputBuffer = buf[:min(len(buf), self.maxOutputLen)]
 	self.outputLen = 0
 	self.frameStart = -1
 }
@@ -987,10 +993,13 @@ func _Pickler_Write(ts *ThreadState, self *PicklerObject, s []byte) int {
 	}
 
 	required := self.outputLen + n
-	if required > self.maxOutputLen {
+	if required > len(self.outputBuffer) {
 		/* Make place in buffer for the pickle chunk */
-		self.maxOutputLen = (self.outputLen + n) / 2 * 3
-		newBuffer := make([]byte, self.maxOutputLen)
+		size := (self.outputLen + n) / 2 * 3
+		if required > self.maxOutputLen {
+			self.maxOutputLen = size
+		}
+		newBuffer := make([]byte, min(size, self.maxOutputLen))
 		copy(newBuffer, self.outputBuffer[:self.outputLen])
 		self.outputBuffer = newBuffer
 	}
@@ -1032,7 +1041,7 @@ func _Pickler_New(ts *ThreadState) *PicklerObject {
 	self := PicklerObject_CAST(selfv)
 
 	self.memo = memo
-	self.outputBuffer = outputBuffer
+	self.outputBuffer = outputBuffer[:maxOutputLen]
 	self.outputLen = 0
 	self.maxOutputLen = maxOutputLen
 	self.proto = 0
