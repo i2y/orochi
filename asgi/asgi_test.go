@@ -774,9 +774,48 @@ func TestLimitedBody(t *testing.T) {
 	}
 }
 
+// slowHeader is a ResponseWriter that takes its time to give the headers.
+type slowHeader struct {
+	http.ResponseWriter
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (w *slowHeader) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *slowHeader) Header() http.Header {
+	w.once.Do(func() {
+		close(w.asked)
+		time.Sleep(200 * time.Millisecond)
+	})
+	return w.ResponseWriter.Header()
+}
+
+// TestLimitedBodyHeaders sends the rest of a body that is too large while the
+// headers of the response are being set: a test for the race detector.
+func TestLimitedBodyHeaders(t *testing.T) {
+	cfg, _ := testConfig(t, "apps:app")
+	app, _ := serve(t, cfg)
+	asked := make(chan struct{})
+	srv := httptest.NewServer(http.MaxBytesHandler(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		app.ServeHTTP(&slowHeader{ResponseWriter: rw, asked: asked}, r)
+	}), 5))
+	defer srv.Close()
+	conn := dialSend(t, srv, "POST /first_part HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc")
+	defer conn.Close()
+	<-asked
+	io.WriteString(conn, "defghij")
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != 200 || string(body) != "abc" {
+		t.Errorf("got %s %q, %v", resp.Status, body, err)
+	}
+}
+
 // TestLimitedBodyLate has bodies that turn out to be too large about when the
-// response starts, or later: the race detector looks at the response, which
-// both the reader of the body and the writer of the response change.
+// response starts, or later.
 func TestLimitedBodyLate(t *testing.T) {
 	cfg, l := testConfig(t, "apps:app")
 	app, _ := serve(t, cfg)
