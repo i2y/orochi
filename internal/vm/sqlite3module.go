@@ -368,13 +368,16 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 	if ts == nil || run_has_ended(ts) {
 		return false
 	}
-	_PyThreadState_Attach(ts)
+	sqliteAttach(ts)
 	defer func() {
 		// A panic of fun can have left ts detached.
 		if _PyThreadState_IsAttached(ts) {
 			_PyThreadState_Detach(ts)
 		}
 	}()
+	if run_has_ended(ts) {
+		return false
+	}
 	defer sqliteUnlockSchema(db, sqliteLockSchema(db))
 	fun(ts)
 	return true

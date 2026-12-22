@@ -82,6 +82,9 @@ func sqliteUseBlob(self *sqliteBlobHandle) uintptr {
 }
 
 func sqliteUnuseBlob(ts *ThreadState, self *sqliteBlobHandle) {
+	if !_PyThreadState_IsAttached(ts) {
+		return // orochi: as sqliteUnuseDB
+	}
 	self.users--
 	if self.users == 0 && self.closing != 0 {
 		blob := self.closing

@@ -8,10 +8,79 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+	"modernc.org/libc"
+	sqlite3 "modernc.org/sqlite/lib"
 )
+
+// endedRun starts a goroutine that runs f with a new thread state of the run
+// of ts, as a Run of a host does, and returns a channel with what f
+// panicked with, or nil.
+func endedRun(ts *ThreadState, f func(ts *ThreadState)) <-chan any {
+	done := make(chan any, 1)
+	go func() {
+		t := PyThreadState_New(ts.interp)
+		old := PyThreadState_EnterRun(t)
+		defer PyThreadState_LeaveRun(t, old)
+		defer func() {
+			r := recover()
+			PyThreadState_RunEnded(t, r)
+			done <- r
+		}()
+		PyEval_AcquireThread(t)
+		f(t)
+		PyEval_ReleaseThread(t)
+	}()
+	return done
+}
+
+// within fails the test when c gives nothing for long.
+func within[T any](t *testing.T, what string, c <-chan T) (v T) {
+	t.Helper()
+	select {
+	case v = <-c:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("%s: no end", what)
+	}
+	return v
+}
+
+// TestRunEndSQLiteMutex ends a run while one of its threads, with the GIL,
+// waits for a mutex that SQLite has for the whole process: the call of
+// SQLite goes on to its end, and the thread ends after it.
+func TestRunEndSQLiteMutex(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(ts.interp)
+	PyEval_SaveThread(ts)
+	const mem = uintptr(sqlite3.SQLITE_MUTEX_STATIC_MEM) + 1
+	holder := libc.NewTLS()
+	defer holder.Close()
+	sqliteMutexEnter(holder, mem)
+	left := false
+	done := endedRun(ts, func(ts *ThreadState) {
+		tls := sqliteThreadTLS(ts)
+		sqliteMutexEnter(tls, mem)
+		if !ts.holdsGil || sqliteMutexHeld(tls, mem) == 0 {
+			t.Error("the thread is in SQLite without the GIL or the mutex")
+		}
+		sqliteMutexLeave(tls, mem)
+		left = true
+		PyErr_CheckSignals(ts)
+	})
+	time.Sleep(50 * time.Millisecond)
+	run_end(ts.interp.runtime)
+	time.Sleep(150 * time.Millisecond)
+	sqliteMutexLeave(holder, mem)
+	if _, ok := within(t, "the thread", done).(runExit); !ok || !left {
+		t.Errorf("the thread ended with %v, after the mutex: %v", ok, left)
+	}
+	free := make(chan struct{})
+	go func() { sqliteMutexEnter(holder, mem); sqliteMutexLeave(holder, mem); close(free) }()
+	within(t, "the mutex after the thread", free)
+}
 
 // TestRunEndFaultAddress checks that a fault ends the run only when its
 // address is in memory that the run's code can have mapped.

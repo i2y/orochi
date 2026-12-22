@@ -57,6 +57,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 
@@ -72,6 +73,9 @@ type runEnd struct {
 	closed bool
 	// databases are the open databases of _sqlite3 (sqlite3end.go).
 	databases map[uintptr]struct{}
+
+	// releaseMu is held while the databases are closed.
+	releaseMu sync.Mutex
 }
 
 // runThread is what the thread states of one thread share (they take it
@@ -101,7 +105,7 @@ func (runExit) Error() string { return "orochi: the interpreter has ended" }
 // that sqlite3end.go does, nil in a build without SQLite.
 var (
 	sqliteEndInterrupt func(rt *_PyRuntimeState)
-	sqliteEndRelease   func(rt *_PyRuntimeState, ts *ThreadState)
+	sqliteEndRelease   func(rt *_PyRuntimeState, ts *ThreadState) (done bool)
 )
 
 // PyInterpreterState_EndOnFault makes a memory fault of the code of the run
@@ -250,16 +254,10 @@ func run_thread_gone(ts *ThreadState) {
 	}
 	cancel_abandon(ts)
 	thread.gone.Store(true)
-	// The databases of an ended run that Close could not close, as this
-	// thread was in SQLite.
-	rt := ts.interp.runtime
+	// The databases of the run, whose locks other interpreters may wait for,
+	// unless another thread is in SQLite.
 	if sqliteEndRelease != nil {
-		rt.end.mu.Lock()
-		closed := rt.end.closed
-		rt.end.mu.Unlock()
-		if closed {
-			sqliteEndRelease(rt, ts)
-		}
+		sqliteEndRelease(ts.interp.runtime, ts)
 	}
 }
 
@@ -324,7 +322,11 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 		t.closesEnded = false
 	}
 	if sqliteEndRelease != nil {
-		sqliteEndRelease(rt, ts)
+		// The threads that are in SQLite end soon: the end of the run has
+		// interrupted them.
+		for wait := time.Duration(0); !sqliteEndRelease(rt, ts) && wait < time.Second; wait += time.Millisecond {
+			time.Sleep(time.Millisecond)
+		}
 	}
 	// The last use of a sandbox closes the descriptors of the code: that of
 	// the main interpreter is the host's (Interpreter.Close).
