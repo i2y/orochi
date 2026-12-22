@@ -239,8 +239,10 @@ func sqliteAutocommitConverter(ts *ThreadState, val Value) (int, bool) {
 
 func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql string) int {
 	// orochi: another thread can have closed the connection after the caller's
-	// check of it (see sqliteUseDB).
-	if !sqliteCheckConnection(ts, self) {
+	// check of it (see sqliteUseDB). A second __init__ has cleared initialized
+	// when it closes the connection.
+	if self.db == 0 {
+		sqliteProgrammingError(ts, self, "Cannot operate on a closed database.")
 		return -1
 	}
 	db := sqliteUseDB(self)
@@ -406,6 +408,15 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 		sqliteConnectionDropStatements(ts, self)
 		if self.db != 0 && !sqliteSettleConnection(ts, self) { // orochi: sqlite3dropped.go
 			return -1
+		}
+		if self.db != 0 && self.autocommit == sqliteAUTOCOMMIT_DISABLED {
+			// connection_clear drops the callbacks. orochi: so the ROLLBACK
+			// calls none with a connection that is half closed. SQLite still
+			// has them in C, where the ROLLBACK crashes or, with an
+			// authorizer, fails.
+			tls, db := sqliteThreadTLS(ts), sqliteUseDB(self)
+			sqliteRemoveCallbacks(tls, db)
+			sqliteUnuseDB(ts, self)
 		}
 		if sqliteConnectionClose(ts, self) < 0 {
 			return -1

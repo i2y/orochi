@@ -498,6 +498,36 @@ None
 `)
 }
 
+// TestSqlite3SecondInitWithoutAutocommit checks a second __init__ of a
+// connection with autocommit=False, which rolls back and closes the first one.
+func TestSqlite3SecondInitWithoutAutocommit(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, sqlite3, tempfile
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'a.db')
+    con = sqlite3.connect(path, autocommit=False)
+    con.execute('create table t(a)')
+    con.commit()
+    for autocommit in False, True, False, sqlite3.LEGACY_TRANSACTION_CONTROL:
+        con.execute('insert into t values (1)')
+        con.__init__(path, autocommit=autocommit)
+        print(con.autocommit, con.in_transaction, con.execute('select * from t').fetchall())
+    con.close()
+`)
+	// The callbacks are those of the first __init__. CPython crashes, or raises
+	// DatabaseError with the authorizer.
+	checkRaisesHere(t, sqliteGuardPrologue+`
+def callback(*args):
+    print('callback', args)
+    con.__init__(':memory:')
+for name, args in ('set_trace_callback', ()), ('set_progress_handler', (1,)), ('set_authorizer', ()):
+    con = sqlite3.connect(':memory:', autocommit=False)
+    getattr(con, name)(callback, *args)
+    con.__init__(':memory:', autocommit=False)
+    t(con.execute, 'select 1')
+`, "[(1,)]\n[(1,)]\n[(1,)]\n")
+}
+
 // TestSqlite3StatementOfCall checks __call__ of a subclass of Connection that
 // makes no statement.
 func TestSqlite3StatementOfCall(t *testing.T) {
