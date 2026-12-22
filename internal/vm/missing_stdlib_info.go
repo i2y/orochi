@@ -4,8 +4,9 @@
 // standard library module that this build lacks to the message that
 // traceback prints for its ModuleNotFoundError. orochi: the module is built
 // in, and holds the modules that exist only on Windows, which an orochi
-// build lacks on every other platform, and the two other modules that the
-// reference build of CPython lacks and orochi does too; there is no configure
+// build lacks on every other platform, _scproxy, which exists only on macOS,
+// and the two other modules that the reference build of CPython lacks and
+// orochi does too; there is no configure
 // step, so no other disabled module has an entry.
 
 package vm
@@ -17,12 +18,13 @@ import (
 
 // missingStdlibMessages are the messages of the modules that an orochi
 // build lacks, in the order check_extension_modules.py writes them
-// (pformat sorts the keys): the modules that exist only on Windows, _tkinter,
-// which a build without Tk lacks, and _gdbm, which CPython's build leaves
-// disabled where gdbm is not found.
+// (pformat sorts the keys): the modules that exist only on Windows, _scproxy,
+// which exists only on macOS, _tkinter, which a build without Tk lacks, and
+// _gdbm, which CPython's build leaves disabled where gdbm is not found.
 var missingStdlibMessages = []struct{ name, message string }{
 	{"_gdbm", "Standard library module disabled during build '_gdbm' was not found"},
 	{"_overlapped", "Unsupported platform for Windows-only standard library module '_overlapped'"},
+	{"_scproxy", "Unsupported platform for standard library module '_scproxy'"},
 	{"_testconsole", "Unsupported platform for Windows-only standard library module '_testconsole'"},
 	{"_tkinter", "Unsupported platform for standard library module '_tkinter'"},
 	{"_winapi", "Unsupported platform for Windows-only standard library module '_winapi'"},
@@ -42,6 +44,9 @@ func missing_stdlib_info_exec(ts *ThreadState, module Value) int {
 	}
 	for _, m := range missingStdlibMessages {
 		if runtime.GOOS == "windows" && strings.HasPrefix(m.message, "Unsupported platform for Windows-only") {
+			continue
+		}
+		if runtime.GOOS == "darwin" && m.name == "_scproxy" {
 			continue
 		}
 		msg := PyUnicode_FromString(m.message)
