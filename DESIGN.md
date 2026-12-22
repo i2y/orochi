@@ -1089,7 +1089,7 @@ views it does not find are released at once, so the operation proceeds. This del
 differs from CPython when the only reference to a view is somewhere else: in a deep
 structure, past the first items of a long list, in a global of another module, in the
 dict of a class, in the default of a parameter, or in an object that the search does not
-look into, such as a deque, an iterator, a slice, a bound method, a functools.partial or
+look into, such as an iterator, a slice, a bound method, a functools.partial or
 an exception. CPython keeps the export and raises BufferError at the resize; orochi
 cannot tell that object graph from garbage without a collection, so the operation
 proceeds, the view becomes a released view, and using it raises ValueError with

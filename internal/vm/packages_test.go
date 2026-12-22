@@ -120,3 +120,36 @@ class D: a, b = [v for v in range(3)], (vv := 3); print(a, b, vv)
 print([k for k in vars(D) if k[0] != '_'])
 `)
 }
+
+// A queue of memoryviews, as tornado's streams have, keeps the buffers under
+// them from being resized.
+func TestResizeWithViewInDeque(t *testing.T) {
+	checkSameAsCPython(t, `
+import collections
+def resize(data, name):
+    try: data += b'!'; print(name, 'resized')
+    except BufferError as e: print(name, e)
+class Buffers:
+    def __init__(self, *a): self.q = collections.deque(*a)
+    def append(self, data): self.q.append((True, memoryview(data)))
+class Queue(collections.deque): pass
+def run(n, make, wrap):
+    a = bytearray(b'a' * 20)
+    q = make()
+    for i in range(n): q.append(None)
+    q.append(wrap(memoryview(a)))
+    if n: q.rotate(1)
+    resize(a, (n, make.__name__, 'in the queue'))
+    x = q.popleft() if n else q.pop()
+    x = x[-1] if type(x) is tuple else x
+    resize(a, (n, make.__name__, 'popped'))
+    print(bytes(x[:3])); x.release()
+    resize(a, (n, make.__name__, 'released'))
+for make in collections.deque, Queue, list:
+    if make is list: run(0, make, lambda v: v); continue
+    for n in 0, 1, 70, 130:
+        run(n, make, lambda v: v); run(n, make, lambda v: (1, v))
+b = Buffers(); a = bytearray(b'a' * 20); b.append(a); resize(a, 'attribute')
+b.q[0][1].release(); resize(a, 'attribute released'); print(a)
+`)
+}

@@ -23,7 +23,7 @@
 // This deliberately differs from CPython when the only references to the
 // view are objects farther from the running code: a deep structure, a long
 // list, a global of a module whose frame is not running, an object of a kind
-// that near does not look into (a class, a deque, an iterator, a bound method,
+// that near does not look into (a class, an iterator, a bound method,
 // an exception), or any of them in a program where a thousand conflicts in a
 // row have found none. CPython keeps the
 // export and raises BufferError at the resize; orochi cannot distinguish that
@@ -648,7 +648,7 @@ func (s *memoryview_scan) near(v Value, depth int) bool {
 	isInstance := tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 && tp.layout != nil && tp.layout.extOffset != 0
 	isGenerator := tp == &PyGen_Type || tp == &PyCoro_Type || tp == &PyAsyncGen_Type
 	if !isInstance && !isGenerator && !PyTuple_Check(v) && !PyList_Check(v) &&
-		!PyDict_Check(v) && !PyFunction_Check(v) || PyType_Check(v) {
+		!PyDict_Check(v) && !PyFunction_Check(v) && !PyObject_TypeCheck(v, &deque_type) || PyType_Check(v) {
 		return false
 	}
 	for _, o := range s.seen[:s.nseen] {
@@ -672,6 +672,10 @@ func (s *memoryview_scan) near(v Value, depth int) bool {
 		}
 	} else if PyDict_Check(v) {
 		if s.dict(asDict(v), depth) {
+			return true
+		}
+	} else if PyObject_TypeCheck(v, &deque_type) {
+		if s.deque(dequeobject_CAST(v), depth) {
 			return true
 		}
 	}
@@ -716,6 +720,21 @@ func (s *memoryview_scan) items(items []Value, depth int) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// deque is near for the first items of a deque, which are where a queue of
+// buffers has those that are still to be written.
+func (s *memoryview_scan) deque(d *dequeobject, depth int) bool {
+	n := min(d.obSize, memoryviewScanItems)
+	index := d.leftindex
+	for b := d.leftblock; n > 0; b, index = b.rightlink, 0 {
+		k := min(n, BLOCKLEN-index)
+		if s.items(b.data[index:index+k], depth) {
+			return true
+		}
+		n -= k
 	}
 	return false
 }
