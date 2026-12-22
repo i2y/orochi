@@ -37,7 +37,7 @@ runpy.run_path(program, run_name='__main__')
 
 
 def run(command, zone, folder, home):
-    env = {'PATH': '/usr/bin:/bin', 'HOME': home, 'TZ': zone, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1', 'PYTHONPATH': str(TESTDATA / 'site')}  # typing_extensions; -I ignores it
+    env = {'PATH': '/usr/bin:/bin', 'HOME': home, 'TZ': zone, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUTF8': '1'}
     p = subprocess.run(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     if p.returncode != 0:
         # Without the error text, a program that ends early would look like a difference only.
@@ -61,7 +61,7 @@ def main():
         for name in names:
             program, expected = TESTDATA / f'{name}.py', TESTDATA / f'{name}.out'
             if o.orochi:
-                got, more = run([os.path.abspath(o.orochi), str(program)], 'UTC', str(TESTDATA), os.environ.get('HOME', other))
+                got, more = run([os.path.abspath(o.orochi), '-c', RUN, str(TESTDATA / 'site'), str(TESTDATA), str(program), VERSION], 'UTC', str(TESTDATA), os.environ.get('HOME', other))
             else:
                 command = [sys.executable, '-I', '-B', '-X', 'utf8', '-c', RUN, os.path.abspath(o.site), str(TESTDATA), str(program), VERSION]
                 got, more = run(command, 'UTC', str(TESTDATA), other)

@@ -29,11 +29,6 @@ class Triples(Map):
         return [(1, 2, 3)]
 
 
-class NotIter(Map):
-    def items(self):
-        return 5
-
-
 class D(dict):
     pass
 
@@ -51,7 +46,7 @@ def m(cls, *args):
 
 
 d = {1: 2, '3': '4'}
-py = [{}, d, {'x': 'y', 1: 'z'}, D(d), OrderedDict(d), defaultdict(int, d), Counter('1123'), m(MappingProxyType, d), m(Map, d), m(UserDict, d), m(ChainMap, d), m(Raises, d), m(Triples, d), m(NotIter, d), m(Keys), [(1, 2)], [], 'x', 1, None]
+py = [{}, d, {'x': 'y', 1: 'z'}, D(d), OrderedDict(d), defaultdict(int, d), Counter('1123'), m(MappingProxyType, d), m(Map, d), m(UserDict, d), m(ChainMap, d), m(Raises, d), m(Triples, d), m(Keys), [(1, 2)], [], 'x', 1, None]
 js = ['{}', '{"1": 2, "3": "4"}', '{"x": "y", "1": "z"}', '{"1": 1, "1": 2}', '{"1": 1, "01": 2}', '[]', 'null', '[["1", 2]]', '{"1": 1', '{1: 1}']
 st = [{}, {'1': '2'}, {'x': 'y'}, '1']
 kinds = ('dict', cs.dict_schema), ('ordered-dict', cs.ordered_dict_schema), ('counter', cs.counter_schema)

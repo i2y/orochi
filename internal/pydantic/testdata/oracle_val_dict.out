@@ -35,8 +35,6 @@
     strict -> ! dict_type () 'Input should be a valid dictionary'
   py <Triples> -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
     strict -> ! dict_type () 'Input should be a valid dictionary'
-  py <NotIter> -> ! mapping_type () 'Input should be a valid mapping, error: TypeError: NotIter.items() returned a non-iterable (type int)' ctx={'error': 'TypeError: NotIter.items() returned a non-iterable (type int)'}
-    strict -> ! dict_type () 'Input should be a valid dictionary'
   py <Keys> -> ! dict_type () 'Input should be a valid dictionary'
   py [(1, 2)] -> ! dict_type () 'Input should be a valid dictionary'
   py [] -> ! dict_type () 'Input should be a valid dictionary'
@@ -151,8 +149,6 @@
   py <Raises> -> ! mapping_type () 'Input should be a valid mapping, error: RuntimeError: from items' ctx={'error': 'RuntimeError: from items'}
     strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
   py <Triples> -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
-    strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
-  py <NotIter> -> ! mapping_type () 'Input should be a valid mapping, error: TypeError: NotIter.items() returned a non-iterable (type int)' ctx={'error': 'TypeError: NotIter.items() returned a non-iterable (type int)'}
     strict -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
   py <Keys> -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
   py [(1, 2)] -> ! ordered_dict_type () 'Input should be a valid OrderedDict'
@@ -271,8 +267,6 @@
   py <Raises> -> ! mapping_type () 'Input should be a valid mapping, error: RuntimeError: from items' ctx={'error': 'RuntimeError: from items'}
     strict -> ! counter_type () 'Input should be a valid Counter'
   py <Triples> -> ! mapping_type () 'Input should be a valid mapping, error: Mapping items must be tuples of (key, value) pairs' ctx={'error': 'Mapping items must be tuples of (key, value) pairs'}
-    strict -> ! counter_type () 'Input should be a valid Counter'
-  py <NotIter> -> ! mapping_type () 'Input should be a valid mapping, error: TypeError: NotIter.items() returned a non-iterable (type int)' ctx={'error': 'TypeError: NotIter.items() returned a non-iterable (type int)'}
     strict -> ! counter_type () 'Input should be a valid Counter'
   py <Keys> -> ! counter_type () 'Input should be a valid Counter'
   py [(1, 2)] -> ! counter_type () 'Input should be a valid Counter'

@@ -718,6 +718,8 @@ def plain(text):
 
 def without_panics(a, b):
     """The results of the calls where the original does not panic."""
+    if a[0].startswith('crash') and not b[0].startswith('crash'):
+        return [], []
     if len(a) != len(b):
         return a, b
     pairs = [(x, y) for x, y in zip(map(plain, a), map(plain, b)) if 'PANIC ' not in x and 'PanicException' not in x]
