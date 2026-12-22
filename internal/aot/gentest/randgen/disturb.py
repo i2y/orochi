@@ -53,8 +53,9 @@ def ours(frame):
     return frame.f_globals.get("__name__") == "__main__"
 
 
-def look(frame):
-    """Reads the locals of a frame and of its callers."""
+def look(frame, other=None):
+    """Reads the locals of a frame and of its callers: frames of this thread,
+    or of the other one with that number, which goes on meanwhile."""
     n = 0
     conditions = True
     while frame is not None and n < 40:
@@ -71,9 +72,7 @@ def look(frame):
                     fine = check(values)
                 except KeyError:
                     fine = True  # a local that is not bound yet
-                if not fine and moved(frame, values):
-                    # The thread of the frame went on after its locals were
-                    # read, and before a list among them was looked at.
+                if not fine and other is not None and moved(other, frame, values):
                     counts["moved"] += 1
                 elif not fine:
                     counts["broken"] += 1
@@ -88,8 +87,21 @@ def look(frame):
         n += 1
 
 
-def moved(frame, values):
-    """Says whether values are no longer the locals of a frame."""
+def moved(other, frame, values):
+    """Says whether a condition on values, the locals of a frame of another
+    thread, need not hold: that thread went on after they were read, or before
+    a list among them was looked at, or it is in a function that is called at
+    any point of the program, between two statements that make the condition
+    true together."""
+    top = sys._current_frames().get(other)
+    while top is not None and top is not frame:
+        if top.f_code in ANYWHERE:
+            return True
+        top = top.f_back
+    if top is None:
+        return True  # the frame has ended
+    # The locals are read after the place: if they are still the same, they
+    # were so when the thread was there.
     now = dict(frame.f_locals)
     return now.keys() != values.keys() or any([now[name] is not values[name] for name in now])
 
@@ -297,7 +309,7 @@ def reads_frames():
         counts["frames"] += 1
         for thread, frame in sys._current_frames().items():
             if thread != me:
-                look(frame)
+                look(frame, thread)
 
 
 def stop():
