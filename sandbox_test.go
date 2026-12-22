@@ -1426,3 +1426,37 @@ t('sched_setaffinity', os.sched_setaffinity, 0, cpus())
 `)
 	checkLines(t, got, `sched_setaffinity: PermissionError 1`)
 }
+
+// TestSandboxSourceLineFIFO checks that a SyntaxError in a source that Python
+// code gives the name of a FIFO does not wait for a writer to read the line
+// from there.
+func TestSandboxSourceLineFIFO(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	it := startTestInterpreter(t, func(o *Options) { o.Sandbox = &Sandbox{Read: []string{testLib(t), dir}} })
+	defer closeTestInterpreter(t, it)
+	waited := time.AfterFunc(10*time.Second, func() {
+		// A writer lets the open and then the read of the FIFO end.
+		if f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+	})
+	err := it.Exec(context.Background(), fmt.Sprintf(`
+try:
+    compile('a b', %q, 'exec')
+except SyntaxError as e:
+    text = repr(e.text)
+`, fifo))
+	if !waited.Stop() {
+		t.Error("compile() waited for a writer of the FIFO")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := evalString(t, it, "text"); got != `'a b\n'` {
+		t.Errorf("text = %s, want that of the source", got)
+	}
+}

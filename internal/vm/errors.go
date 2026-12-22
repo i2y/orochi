@@ -5,6 +5,7 @@ package vm
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"os"
 
@@ -548,12 +549,30 @@ func _PyErr_ProgramDecodedTextObject(ts *ThreadState, filename Value, lineno int
 		return NULL
 	}
 
-	fp, _ := Py_fopen(ts, filename, "rb")
-	if fp == nil {
-		PyErr_Clear(ts)
-		return NULL
+	var fp io.ReadSeeker
+	if ts.interp.sandbox != nil {
+		// orochi: sandboxReadFile refuses a FIFO and a device, on which
+		// Py_fopen and the reads could wait for good.
+		var path Value
+		if PySys_Audit(ts, "open", filename, PyUnicode_FromString("rb"), MakeInt(0)) < 0 ||
+			PyUnicode_FSConverter(ts, filename, &path) == 0 {
+			PyErr_Clear(ts)
+			return NULL
+		}
+		data, err := sandboxReadFile(ts, PyBytes_AS_STRING(path))
+		if err != nil {
+			return NULL
+		}
+		fp = bytes.NewReader(data)
+	} else {
+		f, _ := Py_fopen(ts, filename, "rb")
+		if f == nil {
+			PyErr_Clear(ts)
+			return NULL
+		}
+		defer f.Close()
+		fp = f
 	}
-	defer fp.Close()
 	if encoding == "" {
 		encoding = tokenizer.FindEncodingFilename(fp, asStr(filename).goString(), newFrontEnd(ts))
 		if encoding == "" {
