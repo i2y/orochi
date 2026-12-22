@@ -74,7 +74,8 @@ one('after with info', cs.with_info_after_validator_function(with_info, i), [1],
 one('plain with info', cs.with_info_plain_validator_function(with_info), [1], ['1'], ['1'], **kw)
 one('wrap with info', cs.with_info_wrap_validator_function(wrap_info, i), [1, 'x'], ['1'], ['1'], **kw)
 one('info without config and context', cs.with_info_plain_validator_function(with_info), [1])
-one('field_name (deprecated)', cs.with_info_plain_validator_function(with_info, field_name='old'), [1])
+one('field_name (deprecated)', {'type': 'function-plain', 'function': {'type': 'with-info', 'function': with_info, 'field_name': 'old'}}, [1])
+say('field_name warns', lambda: cs.with_info_plain_validator_function(with_info, field_name='old')['function']['field_name'])
 
 title('info in the fields of a model')
 fields = cs.model_fields_schema({k: f(x) for k, x in {

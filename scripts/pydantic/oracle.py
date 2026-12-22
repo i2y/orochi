@@ -74,6 +74,10 @@ def main():
                 print(f'{name}: REFUSED, a panic of the original is not a result', *[l for l in got.splitlines() if 'PANIC' in l], sep='\n')
                 bad += 1
                 continue
+            if got is not None and more:
+                print(f'{name}: REFUSED, it writes to the standard error', *more.splitlines()[: o.lines], sep='\n')
+                bad += 1
+                continue
             if got is None:
                 print(f'{name}: FAILED', *more.splitlines()[-o.lines :], sep='\n')
                 bad += 1
