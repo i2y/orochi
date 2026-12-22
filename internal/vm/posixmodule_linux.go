@@ -791,8 +791,6 @@ var all_ins_constants = []posix_int_constant{
 	{"RWF_HIPRI", unix.RWF_HIPRI},
 	{"RWF_SYNC", unix.RWF_SYNC},
 	{"RWF_NOWAIT", unix.RWF_NOWAIT},
-	{"RWF_DONTCACHE", unix.RWF_DONTCACHE},
-	{"RWF_ATOMIC", unix.RWF_ATOMIC},
 	{"RWF_APPEND", unix.RWF_APPEND},
 	{"SPLICE_F_MOVE", unix.SPLICE_F_MOVE},
 	{"SPLICE_F_NONBLOCK", unix.SPLICE_F_NONBLOCK},
@@ -873,9 +871,6 @@ var all_ins_constants = []posix_int_constant{
 	{"STATX_MNT_ID", unix.STATX_MNT_ID},
 	{"STATX_DIOALIGN", unix.STATX_DIOALIGN},
 	{"STATX_MNT_ID_UNIQUE", unix.STATX_MNT_ID_UNIQUE},
-	{"STATX_SUBVOL", unix.STATX_SUBVOL},
-	{"STATX_WRITE_ATOMIC", unix.STATX_WRITE_ATOMIC},
-	{"STATX_DIO_READ_ALIGN", unix.STATX_DIO_READ_ALIGN},
 	{"AT_STATX_SYNC_AS_STAT", unix.AT_STATX_SYNC_AS_STAT},
 	{"AT_STATX_FORCE_SYNC", unix.AT_STATX_FORCE_SYNC},
 	{"AT_STATX_DONT_SYNC", unix.AT_STATX_DONT_SYNC},
@@ -974,10 +969,14 @@ func waitid(idtype int, id int, options int) int {
 
 // _Py_STATX_KNOWN is the mask of the STATX_* bits that the struct statx
 // of the kernel headers has, which os.statx masks its argument with so
-// that future bits cannot name memory beyond the struct.
+// that future bits cannot name memory beyond the struct. The headers are
+// those of Linux 6.8, as in the other linux files (fcntlmodule_linux.go),
+// so STATX_SUBVOL (Linux 6.10), STATX_WRITE_ATOMIC (6.11) and
+// STATX_DIO_READ_ALIGN (6.14) are not among them, nor are the members of
+// os.statx_result that they fill; RWF_ATOMIC (6.11) and RWF_DONTCACHE
+// (6.14) are not among the constants above.
 const _Py_STATX_KNOWN = uint32(unix.STATX_BASIC_STATS | unix.STATX_BTIME |
-	unix.STATX_MNT_ID | unix.STATX_DIOALIGN | unix.STATX_MNT_ID_UNIQUE |
-	unix.STATX_SUBVOL | unix.STATX_WRITE_ATOMIC | unix.STATX_DIO_READ_ALIGN)
+	unix.STATX_MNT_ID | unix.STATX_DIOALIGN | unix.STATX_MNT_ID_UNIQUE)
 
 // Py_statx_result is the object of os.statx_result.
 type Py_statx_result struct {
@@ -1121,12 +1120,6 @@ var pystatx_result_getset = []PyGetSetDef{
 	statxGetset("stx_mnt_id", statxGetUlonglong(unix.STATX_MNT_ID, func(stx *unix.Statx_t) uint64 { return stx.Mnt_id }), "mount ID"),
 	statxGetset("stx_dio_mem_align", statxGetUint(unix.STATX_DIOALIGN, func(stx *unix.Statx_t) uint32 { return stx.Dio_mem_align }), "direct I/O memory buffer alignment"),
 	statxGetset("stx_dio_offset_align", statxGetUint(unix.STATX_DIOALIGN, func(stx *unix.Statx_t) uint32 { return stx.Dio_offset_align }), "direct I/O file offset alignment"),
-	statxGetset("stx_subvol", statxGetUlonglong(unix.STATX_SUBVOL, func(stx *unix.Statx_t) uint64 { return stx.Subvol }), "subvolume ID"),
-	statxGetset("stx_atomic_write_unit_min", statxGetUint(unix.STATX_WRITE_ATOMIC, func(stx *unix.Statx_t) uint32 { return stx.Atomic_write_unit_min }), "minimum size for direct I/O with torn-write protection"),
-	statxGetset("stx_atomic_write_unit_max", statxGetUint(unix.STATX_WRITE_ATOMIC, func(stx *unix.Statx_t) uint32 { return stx.Atomic_write_unit_max }), "maximum size for direct I/O with torn-write protection"),
-	statxGetset("stx_atomic_write_segments_max", statxGetUint(unix.STATX_WRITE_ATOMIC, func(stx *unix.Statx_t) uint32 { return stx.Atomic_write_segments_max }), "maximum iovecs for direct I/O with torn-write protection"),
-	statxGetset("stx_dio_read_offset_align", statxGetUint(unix.STATX_DIO_READ_ALIGN, func(stx *unix.Statx_t) uint32 { return stx.Dio_read_offset_align }), "direct I/O file offset alignment for reads"),
-	statxGetset("stx_atomic_write_unit_max_opt", statxGetUint(unix.STATX_WRITE_ATOMIC, func(stx *unix.Statx_t) uint32 { return stx.Atomic_write_unit_max_opt }), "maximum optimized size for direct I/O with torn-write protection"),
 }
 
 // pystatx_result_repr is the tp_repr of os.statx_result.

@@ -88,7 +88,7 @@ else:
         try:
             print(label, repr(f(*args, **kw)))
         except BaseException as e:
-            print(label, 'EXC', type(e).__name__, str(e))
+            print(label, 'EXC', type(e).__name__, str(e).replace(p, 'FILE'))
     import tempfile, os
     fd, p = tempfile.mkstemp()
     os.write(fd, b'hello')
@@ -109,23 +109,23 @@ else:
         r2 = posix.statx(p, mask)
         print('mask', mask, r2.stx_mode is None, r2.stx_nlink is None,
               r2.stx_atime is None, r2.stx_size is None, r2.stx_mnt_id is None,
-              r2.stx_dio_mem_align is None, r2.stx_subvol is None,
-              r2.stx_atomic_write_unit_min is None, r2.stx_dio_read_offset_align is None,
-              r2.stx_atomic_write_unit_max_opt is None)
+              r2.stx_dio_mem_align is None)
+    # the names that come from the headers of the kernel
+    print([n for n in dir(posix.statx_result) if n.startswith('stx_')])
     r3 = posix.statx(p, posix.STATX_BASIC_STATS, follow_symlinks=False)
     print('nofollow', r3.stx_size)
     fd2 = os.open(p, os.O_RDONLY)
     r4 = posix.statx(fd2, posix.STATX_BASIC_STATS)
     print('fd', r4.stx_size)
     os.close(fd2)
-    show('symlink flag', posix.statx, p, posix.STATX_BASIC_STATS, flags=posix.AT_SYMLINK_NOFOLLOW)
-    show('empty path flag', posix.statx, p, posix.STATX_BASIC_STATS, flags=posix.AT_EMPTY_PATH)
+    show('symlink flag', posix.statx, p, posix.STATX_BASIC_STATS, flags=0x100)  # AT_SYMLINK_NOFOLLOW
+    show('empty path flag', posix.statx, p, posix.STATX_BASIC_STATS, flags=0x1000)  # AT_EMPTY_PATH
     show('fd with follow', posix.statx, fd2, posix.STATX_BASIC_STATS, follow_symlinks=False)
     show('fd with dirfd', posix.statx, fd2, posix.STATX_BASIC_STATS, dir_fd=1)
     show('missing', posix.statx, p + '/nonexistent', posix.STATX_BASIC_STATS)
-    show('big mask', posix.statx, p, 2**32 + posix.STATX_BASIC_STATS)
-    show('huge mask', posix.statx, p, 2**64)
-    show('neg mask', posix.statx, p, -1)
+    show('big mask', lambda: posix.statx(p, 2**32 + posix.STATX_BASIC_STATS).stx_mask)
+    show('huge mask', lambda: posix.statx(p, 2**64).stx_mask)
+    show('neg mask', lambda: posix.statx(p, -1).stx_mask)
     os.unlink(p)
 `)
 }
@@ -418,12 +418,12 @@ def show(label, f, *args):
         print(label, repr(f(*args)))
     except BaseException as e:
         print(label, 'EXC', type(e).__name__, str(e))
-show('host nul', socket.getaddrinfo, 'a\\x00b', 80)
-show('host nul none port', socket.getaddrinfo, 'a\\x00b', None)
-show('port nul', socket.getaddrinfo, 'localhost', '8\\x00')
-show('host none port nul', socket.getaddrinfo, None, '8\\x00')
+show('host nul', socket.getaddrinfo, 'a\x00b', 80)
+show('host nul none port', socket.getaddrinfo, 'a\x00b', None)
+show('port nul', socket.getaddrinfo, 'localhost', '8\x00')
+show('host none port nul', socket.getaddrinfo, None, '8\x00')
 show('host ok', lambda: type(socket.getaddrinfo('localhost', None, proto=socket.IPPROTO_TCP)[0][0]).__name__)
-show('host unicode nul', socket.getaddrinfo, '\\u1234\\x00', 80)
+show('host unicode nul', socket.getaddrinfo, '\u1234\x00', 80)
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 show('sendmsg gen', s.sendmsg, (x for x in [b'x']))
 show('sendmsg str buf', s.sendmsg, ['abc'])
@@ -438,6 +438,7 @@ show('sendmsg anc inner', s.sendmsg, [b'x'], [(socket.SOL_SOCKET, socket.SO_REUS
 show('sendmsg anc 2tuple', s.sendmsg, [b'x'], [(1, 2)])
 show('sendmsg anc 4tuple', s.sendmsg, [b'x'], [(1, 2, 3, 4)])
 show('sendmsg nargs', s.sendmsg)
+s.setblocking(False)  # Linux waits for a datagram even where there is no buffer
 show('recvmsg int', s.recvmsg_into, 1)
 show('recvmsg none', s.recvmsg_into, None)
 show('recvmsg empty', s.recvmsg_into, [])
