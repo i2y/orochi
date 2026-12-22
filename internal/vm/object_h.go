@@ -197,6 +197,10 @@ type TypeObject struct {
 	// only the slots a static built-in type inherits).
 	specSlots bool
 
+	// iterNests is set on the iterators over iterators, which know their
+	// depth (iternest.go).
+	iterNests bool
+
 	// shapeRoot is the empty instance-attribute shape of the type's instances.
 	shapeRoot *instanceShape
 

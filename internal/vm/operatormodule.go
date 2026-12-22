@@ -1825,7 +1825,7 @@ func itemgetter_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *
 // property(attrgetter('a')), A.__getitem__ = itemgetter(x)). Go would end the
 // process.
 func operator_enter_call(ts *ThreadState) int {
-	return _Py_EnterRecursiveCall(ts, " while calling a Python object")
+	return _Py_EnterRecursiveCallTstate(ts, " while calling a Python object")
 }
 
 // itemgetter_call_impl returns the item or the tuple of items of obj.
