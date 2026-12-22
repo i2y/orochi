@@ -82,7 +82,9 @@ func inferBuiltin(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	for i := range c.args {
 		r := c.first + int32(i)
-		if c.args[i] = st.typ(r); c.name == "isinstance" && i == 1 {
+		c.args[i] = st.typ(r)
+		k := c.args[i].Kind
+		if c.name == "isinstance" && i == 1 || i == 0 && (k == KindView && reduces[c.name] || k == KindRange && c.name == "sum") {
 			continue
 		}
 		if _, ok := st.data(r); !ok {
@@ -122,18 +124,33 @@ func emitBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func (c *builtinCall) itemOf(st *state, i int) (item Type, known, ok bool) {
 	t := c.args[i]
 	switch t.Kind {
-	case KindList, KindTuple, KindSet:
+	case KindList, KindTuple, KindSet, KindView:
 		item = *t.Elem
 	case KindDict:
 		item = *t.Key
 	case KindStr:
 		return TypeStr, true, true
+	case KindRange:
+		return TypeInt, true, true
 	default:
 		return Type{}, false, false
 	}
 	item, known = st.item(t, item)
 	return item, known, true
 }
+
+// items returns the Go expression of the Value of the first argument, an
+// iterable.
+func (c *builtinCall) items(fg *funcGen, pc int) string {
+	if fg.kind(pc, int(c.first)) == KindView {
+		return fg.iterable(pc, int(c.first))
+	}
+	return c.box(fg, pc, 0)
+}
+
+// reduces are the builtins that take the items of an iterable. An iterator is
+// left to the interpreter: where the code stops, its items must still be there.
+var reduces = map[string]bool{"all": true, "any": true, "max": true, "min": true, "sorted": true, "sum": true}
 
 // value writes the call of a function of aotrt that returns the Value of the
 // result, and the test of its type.
@@ -156,6 +173,12 @@ func inferSum(st *state, c *builtinCall) (opInfo, bool) {
 		return opInfo{}, false
 	case !known:
 		return notYet, true
+	case c.args[0].Kind == KindRange:
+		// The runtime computes it: a list of the items can be too large.
+		if start.Kind != KindInt {
+			return opInfo{}, false
+		}
+		return c.returns(TypeInt, StopBuiltinError)
 	case start.Kind == KindFloat && (isNum(item.Kind) || item.Kind.IsAny()):
 		return c.returns(TypeFloat, itemStops(TypeFloat, StopBuiltinError)...)
 	case item.Kind == KindInt || item.Kind == KindBool:
@@ -170,11 +193,18 @@ func inferSum(st *state, c *builtinCall) (opInfo, bool) {
 }
 
 func emitSum(fg *funcGen, pc int, c *builtinCall) string {
+	if r := int(c.first); c.args[0].Kind == KindRange {
+		start := "0"
+		if i := c.optional(1, "start"); i >= 0 {
+			start = c.data(fg, pc, i)
+		}
+		return c.pair(fg, pc, "int64", "aotrt.SumRange(%s, %s, %s, %s)", fg.partVar(r, KindRange, "lo"), fg.partVar(r, KindRange, "hi"), fg.partVar(r, KindRange, "st"), start)
+	}
 	start := "aotrt.Int(0)"
 	if i := c.optional(1, "start"); i >= 0 {
 		start = c.box(fg, pc, i)
 	}
-	return c.value(fg, pc, "aotrt.Sum(ts, %s, %s)", c.box(fg, pc, 0), start)
+	return c.value(fg, pc, "aotrt.Sum(ts, %s, %s)", c.items(fg, pc), start)
 }
 
 // extreme is min(v) or max(v), also with default=x.
@@ -201,7 +231,7 @@ func extreme(number, function string) *builtin {
 			if i := c.keyword("default"); i >= 0 {
 				other = c.box(fg, pc, i)
 			}
-			return c.value(fg, pc, "aotrt.%s(ts, %s, %s)", function, c.box(fg, pc, 0), other)
+			return c.value(fg, pc, "aotrt.%s(ts, %s, %s)", function, c.items(fg, pc), other)
 		},
 	}
 }
@@ -216,7 +246,7 @@ func truths(number, function string) *builtin {
 			return c.returns(TypeBool, StopBuiltinError)
 		},
 		func(fg *funcGen, pc int, c *builtinCall) string {
-			return c.pair(fg, pc, "bool", "aotrt.%s(ts, %s)", function, c.box(fg, pc, 0))
+			return c.pair(fg, pc, "bool", "aotrt.%s(ts, %s)", function, c.items(fg, pc))
 		},
 	}
 }
@@ -256,7 +286,7 @@ func emitSorted(fg *funcGen, pc int, c *builtinCall) string {
 	if i := c.keyword("reverse"); i >= 0 {
 		reverse = c.data(fg, pc, i)
 	}
-	return fg.get(StopBuiltinError, pc, "aotrt.Sorted(ts, %s, %s)", c.box(fg, pc, 0), reverse)
+	return fg.get(StopBuiltinError, pc, "aotrt.Sorted(ts, %s, %s)", c.items(fg, pc), reverse)
 }
 
 // inferDivmod is divmod(a, b) of two numbers.

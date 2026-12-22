@@ -231,6 +231,7 @@ var mathFuncs = func() map[string]*MathFunc {
 //	sum(v), sum(v, start)  of an iterable of numbers (StopBuiltinError)
 //	min(v), max(v), any(v), all(v), sorted(v)  of an iterable (StopBuiltinError),
 //	             min and max with default=, sorted with reverse=
+//	             These and sum also of d.keys(), d.values() and d.items(), sum of a range
 //	divmod(a, b), pow(a, b), pow(a, b, m), round(x), round(x, n)  numbers
 //	isinstance(x, t)  t one of bool, float, int, str -> bool
 //	isinstance(x, C)  any data type, a class of the program -> bool (StopMethod)
