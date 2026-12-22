@@ -24,6 +24,11 @@ type schemaValidatorObject struct {
 	cacheStr   stringCacheMode
 }
 
+// GCTree is impl_py_gc_traverse!(SchemaValidator): the validators are the
+// object's own. The handlers of wrap functions and the iterators of generators
+// share them and do not have this method.
+func (v *schemaValidatorObject) GCTree() []any { return []any{v.validator, v.definitions} }
+
 func init() {
 	method := func(name, parameters string, f vm.MethFastcallKw) vm.PyMethodDef {
 		return vm.PyMethodDef{

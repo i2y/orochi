@@ -19,6 +19,10 @@ type schemaSerializerObject struct {
 	pySchema, pyConfig Value
 }
 
+// GCTree is impl_py_gc_traverse!(SchemaSerializer), as that of the
+// SchemaValidator.
+func (s *schemaSerializerObject) GCTree() []any { return []any{s.serializer, s.definitions} }
+
 /* ----- one serialization */
 
 // serRun is what one call needs: the state and the writer, which a next call

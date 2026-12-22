@@ -22,13 +22,13 @@ type literalLookup[T any] struct {
 	expectedStr     map[string]int
 	// expectedPyDict is a dict for the other keys that have a hash, such as
 	// members of an Enum and bytes, or NULL.
-	expectedPyDict Value
+	expectedPyDict Value `gc:"items"`
 	// expectedPyValues are the keys without a hash.
 	expectedPyValues []literalKey
 	// expectedPyPrimitives is a dict for the ints, bools and strs again, or
 	// NULL. It is the last resort, with the hashes and the equality of Python;
 	// the keys of expectedPyDict could be equal to some of its keys.
-	expectedPyPrimitives Value
+	expectedPyPrimitives Value `gc:"items"`
 
 	values []T
 }

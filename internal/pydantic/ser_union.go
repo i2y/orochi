@@ -20,7 +20,7 @@ type unionSerializer struct {
 	name    string // made at the first use for a tagged union
 
 	discriminator *discriminator
-	lookup        Value // the dict of the tags and the indexes of the choices
+	lookup        Value `gc:"items"` // the dict of the tags and the indexes of the choices
 	tags          []unionTag
 }
 
