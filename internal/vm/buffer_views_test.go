@@ -37,8 +37,9 @@ def norm(r):
     if isinstance(r, memoryview): return r.tobytes()
     return r
 def show(f, v):
-    try: return repr(norm(f(v)))
-    except Exception as e: return type(e).__name__ + ': ' + str(e)
+    try: r = repr(norm(f(v)))
+    except Exception as e: r = type(e).__name__ + ': ' + str(e)
+    return re.sub('0x[0-9a-f]+', '0x', r)
 def check(name, f, data):
     want = show(f, data)
     print(name, want if len(want) < 300 else want[:300])
@@ -79,7 +80,7 @@ for name, f in {
     'endswith': lambda v: bytearray(b'q' + D).endswith((b'z', v)),
     'split': lambda v: (b'1' + D + b'2').split(v),
     'rsplit': lambda v: (b'1' + D + b'2').rsplit(v, 1),
-    'partition': lambda v: [bytes(x) for x in (b'1' + D + b'2').partition(v)],
+    'partition': lambda v: (b'1' + D + b'2').partition(v),
     'rpartition': lambda v: bytearray(b'1' + D + b'2').rpartition(v),
     'replace': lambda v: (b'1' + D + b'2').replace(v, v[:3]),
     'strip': lambda v: b'0a1zz4141'.strip(v),
