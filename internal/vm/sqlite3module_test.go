@@ -900,3 +900,27 @@ for cu in C, D:
 		t.Errorf("got %q, stderr %q, want %q", got, errout, want)
 	}
 }
+
+func TestSQLiteFailedCallsSameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sqlite3, threading
+def show(f, *args):
+    try: return f(*args)
+    except Exception as e: return type(e).__name__, str(e)
+def con():
+    cn = sqlite3.connect(':memory:')
+    cn.executescript("create table t(x); insert into t values(1),(2),(3); create table b(d); insert into b values(x'0001020304')")
+    return cn
+
+# execute that fails before it runs anything sets rowcount to -1
+cn = con(); cu = cn.execute('insert into t values(4)'); print(cu.rowcount); cu.close()
+print(show(cu.execute, 'select 1'), cu.rowcount)
+cu = cn.execute('insert into t values(5)'); print(show(cu.executemany, 'insert into t values(?)', 5), cu.rowcount)
+cu = cn.execute('select x from t'); print(cu.fetchone())
+res = []
+th = threading.Thread(target=lambda: res.append(show(cu.execute, 'select 9')[0])); th.start(); th.join()
+print(res, show(cu.fetchall), cu.rowcount)
+cu = cn.execute('insert into t values(4)'); cu2 = cn.execute('select x from t'); cn.close()
+print(show(cu.execute, 'select 1'), cu.rowcount, show(cu2.execute, 'select 1'), cu2.rowcount, show(cu2.fetchone))
+`)
+}
