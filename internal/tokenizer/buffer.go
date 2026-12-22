@@ -53,10 +53,18 @@ func _PyLexer_tok_reserve_buf(tok *State, size int) int {
 		// grows, so the C rebasing steps are unnecessary. The allocation size
 		// and all offset arithmetic remain the same.
 		need := tok.BufPos + newsize
-		if len(tok.Buf) < need {
-			nbuf := make([]byte, need)
-			copy(nbuf, tok.Buf)
-			tok.Buf = nbuf
+		if have := len(tok.Buf); have < need {
+			// orochi: with each line that a string or a bracket adds, newsize
+			// is above the end that the last call set, and C reallocates,
+			// mostly in place. The spare capacity keeps the copies of the
+			// buffer few.
+			if need > cap(tok.Buf) {
+				nbuf := make([]byte, have, 2*need)
+				copy(nbuf, tok.Buf)
+				tok.Buf = nbuf
+			}
+			tok.Buf = tok.Buf[:need]
+			clear(tok.Buf[have:])
 		}
 		tok.Cur = tok.BufPos + cur
 		tok.Inp = tok.BufPos + oldsize
