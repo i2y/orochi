@@ -53,3 +53,54 @@ print(sum(getattr(c, "name_" + str(i)) for i in range(30_000)))
 print(c.name_29999, len(vars(c)))
 `)
 }
+
+// TestInternedStringsKeepTheirIdentity: a string that something still refers to
+// stays the interned one, whatever holds it, when many others are interned.
+func TestInternedStringsKeepTheirIdentity(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+import sys
+def name(kind): return "_".join(["identity", kind])
+kept = sys.intern(name("kept"))
+table = {sys.intern(name("key")): 1}
+class T: pass
+setattr(T, name("type"), 1)
+class S: pass
+shaped = S()
+setattr(shaped, name("shape"), 1)
+code = compile("def f(): return 'identity_const'\nx.identity_name", "m", "exec")
+holders = {
+    "kept": lambda: kept,
+    "key": lambda: next(iter(table)),
+    "type": lambda: next(k for k in vars(T) if k.startswith("identity")),
+    "shape": lambda: next(iter(vars(S.__new__(S)) or vars(shaped))),
+    "const": lambda: next(c for c in code.co_consts[0].co_consts if c),
+    "name": lambda: next(n for n in code.co_names if n.startswith("identity")),
+}
+ids = {kind: id(get()) for kind, get in holders.items()}
+def add(start):
+    for i in range(start, start + 20_000):
+        sys.intern(f"other-{i}")
+def same():
+    for kind, get in holders.items():
+        s = get()
+        assert s == name(kind), (kind, s)
+        assert id(s) == ids[kind], kind
+        assert sys._is_interned(s), kind
+        assert sys.intern(name(kind)) is s, kind
+`); err != "" {
+		t.Fatal(err)
+	}
+	for _, start := range []string{"0", "20000", "40000"} {
+		if err := g.run(g.ts, "add("+start+")"); err != "" {
+			t.Fatal(err)
+		}
+		runtime.GC()
+		if err := g.run(g.ts, "same()"); err != "" {
+			t.Fatal(err)
+		}
+	}
+	if len(g.ts.interp.internedOld) == 0 {
+		t.Error("no string has become old")
+	}
+}
