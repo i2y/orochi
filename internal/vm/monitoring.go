@@ -105,7 +105,16 @@ const (
 	// while LINE is active, so the previous instruction for CPython's
 	// same-line suppression is exact.
 	monWrapTrack = 1 << 3
+	// monWrapAfterCall is on the instruction after a call whose result nothing
+	// reads, or that is written to a local variable, while INSTRUCTION is
+	// active: CPython has a POP_TOP or STORE_FAST on the line of the call,
+	// where a trace function that the call has set sees the first opcode event.
+	monWrapAfterCall = 1 << 4
 )
+
+// monPendingInstruction, in a frame's monPending: a call runs that is before an
+// instruction with monWrapAfterCall.
+const monPendingInstruction = 1 << 0
 
 // opMonitoring is the private opcode of every instrumented instruction. It
 // is deliberately outside the operations (bytecode.OpCount is its value):
@@ -139,6 +148,15 @@ type pyCodeMonitoring struct {
 	inPlace    bool
 	// registered is set while the code object is in monitoringState.instrumented.
 	registered bool
+}
+
+// pendingInstruction returns monPendingInstruction for a call at pc that has
+// monWrapAfterCall on the instruction after it, and else 0.
+func (md *pyCodeMonitoring) pendingInstruction(pc int) uint8 {
+	if pc+1 < len(md.wrappers) && md.wrappers[pc+1]&monWrapAfterCall != 0 {
+		return monPendingInstruction
+	}
+	return 0
 }
 
 func (co *PyCodeObject) monitoring() *pyCodeMonitoring {
@@ -294,6 +312,36 @@ func updateActiveMonitors(interp *Interpreter, co *PyCodeObject, md *pyCodeMonit
 	}
 }
 
+// monitoringDropsResult reports whether the instruction at pc is a call whose
+// result is not in live, the registers that are read after it. jump is the last
+// conditional jump before it that goes to the instruction after it, or -1.
+func monitoringDropsResult(co *PyCodeObject, instrs []bytecode.Instr, pc int, live []uint64, jump int) bool {
+	in := &instrs[pc]
+	switch in.Op {
+	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx:
+	default:
+		if !isCallSpecializedOp(in.Op) {
+			return false
+		}
+	}
+	if int(in.A) < co.coNlocalsplus {
+		return true
+	}
+	if jumpBitSet(live, int(in.A)) {
+		return false
+	}
+	if jump < 0 {
+		return true
+	}
+	// In a statement like a and f() the jump of the first operand, whose
+	// position is that of the whole expression, goes behind the call. The
+	// POP_TOP that both ways reach has no line in CPython.
+	positions := co.positions()
+	call, whole := positions[pc], positions[jump]
+	return whole.Line > call.Line || whole.Line == call.Line && whole.Col > call.Col ||
+		whole.EndLine < call.EndLine || whole.EndLine == call.EndLine && whole.EndCol < call.EndCol
+}
+
 // isCallSpecializedOp reports whether op is one of the forms that the call
 // sites take at run time (the loader's rules do not make them).
 func isCallSpecializedOp(op bytecode.Op) bool {
@@ -354,6 +402,12 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	lineActive := md.active[PY_MONITORING_EVENT_LINE] != 0
 	instructionActive := md.active[PY_MONITORING_EVENT_INSTRUCTION] != 0
 	any := false
+	var liveIn [][]uint64
+	var jumpTo []int // the last conditional jump to an instruction, plus one
+	if instructionActive {
+		liveIn = jumpLiveInRegisters(co, true)
+		jumpTo = make([]int, len(md.generic)+1)
+	}
 	for pc, in := range md.generic {
 		if pc == 0 && in.Op == bytecode.OpNop {
 			continue
@@ -366,6 +420,15 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		}
 		if instructionActive {
 			wrap[pc] |= monWrapInstruction
+			if pc != 0 && monitoringDropsResult(co, md.generic, pc-1, liveIn[pc], jumpTo[pc]-1) {
+				wrap[pc] |= monWrapAfterCall
+			}
+			switch in.Op {
+			case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
+				if to := int(in.B); to >= 0 && to < len(jumpTo) {
+					jumpTo[to] = pc + 1
+				}
+			}
 		}
 		if event, ok := monitoringEventForOp(in.Op); ok && md.active[event] != 0 {
 			// A backward OpJump is JUMP_BACKWARD_NO_INTERRUPT (the yield from
@@ -454,7 +517,13 @@ func instrumentExecutingCode(interp *Interpreter, fresh bool) {
 		for frame := t.currentFrame; frame != nil; frame = frame.previous {
 			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
 				co := asCode(frame.fExecutable)
+				if md := co.coMonitoring; fresh || md == nil || !md.inPlace {
+					frame.monPending = 0 // of an earlier use of the frame
+				}
 				updateCodeInstrumentation(interp, co)
+				if md := co.coMonitoring; md != nil {
+					frame.monPending |= md.pendingInstruction(frame.instrPtr)
+				}
 				if fresh {
 					// The instruction that runs now (the call that turned the
 					// tool on) is the previous instruction of the next one.
@@ -696,6 +765,7 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 		// when it is on RESUME's own line (an empty module, "def f(): pass")
 		// unless RESUME is instrumented, that is, unless a tool has PY_START.
 		frame.monLine = -1
+		frame.monPending = 0
 		if monitoringEventTools(co, PY_MONITORING_EVENT_PY_START, 0) == 0 {
 			frame.monLine = monitoringLine(co, 0)
 		}
@@ -705,6 +775,7 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 		at = 0
 	} else if pc > 0 && pc <= len(co.code) && monitoringBaseOp(co, pc-1) == bytecode.OpYield {
 		at = pc - 1
+		frame.monPending = 0
 	}
 	if at < 0 {
 		return pc, false
@@ -1277,6 +1348,20 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		return pc, monStepFailed
 	}
 	kinds := md.wrappers[pc]
+	if pending := frame.monPending; pending != 0 {
+		frame.monPending = 0
+		if kinds&monWrapAfterCall != 0 {
+			frame.instrPtr = pc - 1
+			if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1) != 0 {
+				return pc - 1, monStepFailed
+			}
+			if pc < len(md.wrappers) {
+				kinds = md.wrappers[pc]
+			} else {
+				kinds = 0
+			}
+		}
+	}
 	frame.instrPtr = pc
 
 	if kinds&monWrapLine != 0 {
@@ -1320,6 +1405,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
 			return pc, monStepFailed
 		}
+		frame.monPending |= md.pendingInstruction(pc)
 	}
 
 	generic := &md.generic[pc]
@@ -1436,6 +1522,7 @@ func monitoringFinishCCall(ts *ThreadState, frame *_PyInterpreterFrame, pc int, 
 func monitoringExceptionHandled(ts *ThreadState, frame *_PyInterpreterFrame, pc int, reg int) int {
 	raised := frame.instrPtr
 	frame.instrPtr = pc
+	frame.monPending = 0
 	exc := frame.localsplus[reg]
 	if exc.IsNULL() {
 		return 0

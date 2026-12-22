@@ -45,6 +45,9 @@ type _PyInterpreterFrame struct {
 	frameObj *PyFrameObject
 	instrPtr int // Instruction currently executing (or about to begin)
 	owner    int8
+	// monPending is the event that the next instruction fires for the one that
+	// runs now (monPendingInstruction in monitoring.go).
+	monPending uint8
 
 	// isEntry is set on a frame that the interpreter loop was entered with
 	// (from Go): the loop returns when it leaves the frame. orochi:
@@ -109,6 +112,7 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.frameObj = src.frameObj
 	dest.instrPtr = src.instrPtr
 	dest.initObj = src.initObj
+	dest.monPending = src.monPending
 	dest.monLine = src.monLine
 	dest.localsplus = make([]Value, len(src.localsplus))
 	// A frame object exposes only fast locals, cells and free variables;

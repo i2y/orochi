@@ -185,3 +185,102 @@ for events in 1 << 18, 1 << 18 | E.LINE, 1 << 16, 1 << 16 | E.CALL, 1 << 15 | 1 
 mon.free_tool_id(1)
 `)
 }
+
+// The first opcode event after a call that sets the trace function is on the line
+// of the call: pdb.set_trace() stops there.
+func TestOpcodeEventAfterCall(t *testing.T) {
+	checkSameAsCPython(t, `
+# The first opcode event after a call that sets the trace function.
+import sys
+def show(f, *args):
+    log = []
+    first = f.__code__.co_firstlineno
+    def trace(frame, event, arg):
+        # The POP_TOP that both ways of x and f() reach has no line, and is no
+        # instruction of orochi.
+        if frame.f_code is f.__code__ and frame.f_lineno:
+            log.append((event, frame.f_lineno and frame.f_lineno - first))
+            if event == 'opcode' and len(log) > 1 and log[-1] == log[-2]: log.pop()
+            frame.f_trace_opcodes = True
+        return trace
+    def start():
+        frame = sys._getframe(1)
+        while frame.f_code is not f.__code__: frame = frame.f_back
+        frame.f_trace = trace
+        frame.f_trace_opcodes = True
+        sys.settrace(trace)
+    try: r = f(start, *args)
+    except Exception as e: r = repr(e)
+    sys.settrace(None)
+    print(f.__name__, r, *log)
+def statement(start):
+    x = 1
+    start()
+    y = 2
+    return y
+show(statement)
+def stored(start):
+    x = start()
+    y = 2
+show(stored)
+def last(start):
+    if 1:
+        start()
+show(last)
+def keywords(start):
+    max(1, 2, key=lambda x: start() or x)
+    (lambda *a, **k: start())(*[1], **{})
+    return 1
+show(keywords)
+def loop(start):
+    for i in range(2):
+        start()
+    while i < 3:
+        i += 1; start()
+show(loop)
+def used(start):
+    return [start(),
+            start()]
+show(used)
+def trying(start):
+    try:
+        start()
+    except ValueError: pass
+    try:
+        start(); 1 / 0
+    except ZeroDivisionError: start()
+    finally: start()
+show(trying)
+def both(start):
+    x = []
+    x and start(); y = 1
+    y and start()
+    y = 2
+    x or start()
+    y = 3
+    (y and
+     start())
+    y = 4
+    if y: start()
+    y = 5
+    if y and x is not None:
+        start()
+    y = 6
+    y and (x or start())
+    return y
+show(both)
+def raising(start):
+    def bad(frame, event, arg):
+        if event == 'opcode': raise KeyError(frame.f_lineno - raising.__code__.co_firstlineno)
+        return bad
+    def go():
+        f = sys._getframe(1)
+        f.f_trace = bad; f.f_trace_opcodes = True
+        sys.settrace(bad)
+    try:
+        go()
+    except KeyError as e: return 'caught', e.args, e.__traceback__.tb_lineno - raising.__code__.co_firstlineno
+    return 'not caught'
+print(raising(None))
+`)
+}

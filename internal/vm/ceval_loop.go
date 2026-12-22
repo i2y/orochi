@@ -256,6 +256,7 @@ resume:
 				// branches, calls) know this trip by runsGeneric.
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
+					pc = newpc
 					goto fail
 				}
 				if step == monStepRedirect {
