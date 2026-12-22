@@ -87,17 +87,27 @@ func decHash(ts *ThreadState, self Value) int64 {
 	return d.hash
 }
 
-// decIntegralValue returns the exact integer of a finite integral Mpd as a
-// big.Int.
-func decIntegralValue(d *mpdec.Mpd) *big.Int {
-	x := new(big.Int).Set(d.Coeff.Big())
-	if d.Exp >= 0 {
-		x.Mul(x, new(big.Int).Exp(big.NewInt(10), big.NewInt(d.Exp), nil))
-	} else {
-		x.Quo(x, new(big.Int).Exp(big.NewInt(10), big.NewInt(-d.Exp), nil))
+// decIntegralValue returns the int of a finite integral Mpd, or NULL with
+// MemoryError when it is too large, or with the exception of a signal
+// handler.
+func decIntegralValue(ts *ThreadState, d *mpdec.Mpd) Value {
+	x := PyLong_FromBig(new(big.Int).Set(d.Coeff.Big()))
+	if d.Exp != 0 && !_PyLong_IsZero(x) {
+		scale := long_pow(ts, PyLong_FromLong(10), PyLong_FromInt64(max(d.Exp, -d.Exp)), Py_None)
+		if scale.IsNULL() {
+			return NULL
+		}
+		if d.Exp > 0 {
+			x = _PyLong_Multiply(ts, x, scale)
+		} else {
+			x = long_div(ts, x, scale)
+		}
+		if x.IsNULL() {
+			return NULL
+		}
 	}
 	if d.Isnegative() {
-		x.Neg(x)
+		x = long_neg(ts, x)
 	}
 	return x
 }
@@ -120,7 +130,7 @@ func decAsLong(ts *ThreadState, self Value, context Value, round int) Value {
 	if decAddstatus(ts, context, status) != 0 {
 		return NULL
 	}
-	return PyLong_FromBig(decIntegralValue(&x))
+	return decIntegralValue(ts, &x)
 }
 
 func nmDecAsLong(ts *ThreadState, self Value) Value {

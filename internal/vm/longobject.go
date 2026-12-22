@@ -1208,14 +1208,16 @@ func _PyLong_UInt64_Converter(ts *ThreadState, obj Value, ptr *uint64) int {
 // long_divrem returns the quotient and the remainder of a / b truncated
 // towards zero: the quotient has the sign of a*b, the remainder the sign of
 // a, so that a = b*div + rem. It raises ZeroDivisionError when b is zero.
-// orochi: the division is math/big's (CPython's divrem1 and x_divrem).
+// orochi: the division is math/big's (CPython's divrem1 and x_divrem),
+// which a signal can interrupt (longWork).
 func long_divrem(ts *ThreadState, a, b Value) (pdiv, prem *big.Int, ok bool) {
 	if _PyLong_IsZero(b) {
 		PyErr_SetString(ts, PyExc_ZeroDivisionError, "division by zero")
 		return nil, nil, false
 	}
-	pdiv, prem = new(big.Int).QuoRem(longBig(a), longBig(b), new(big.Int))
-	return pdiv, prem, true
+	w := longWork{ts: ts}
+	pdiv, prem = w.quoRem(longBig(a), longBig(b))
+	return pdiv, prem, !w.failed
 }
 
 // Get a C double from an int object.  Rounds to the nearest double,
@@ -1454,7 +1456,12 @@ func _PyLong_Multiply(ts *ThreadState, a, b Value) Value {
 	if !long_alloc_size(ts, _PyLong_DigitCount(a)+_PyLong_DigitCount(b)) {
 		return NULL
 	}
-	return PyLong_FromBig(new(big.Int).Mul(longBig(a), longBig(b)))
+	w := longWork{ts: ts}
+	z := w.mul(longBig(a), longBig(b))
+	if w.failed {
+		return NULL
+	}
+	return PyLong_FromBig(z)
 }
 
 // long_mul is int * int (CPython's long_mul_method).
@@ -1787,7 +1794,11 @@ func long_divmod(ts *ThreadState, a, b Value) Value {
 // orochi: the inverse is math/big's, in [0, n); long_pow reduces CPython's
 // modulo n, which gives the same.
 func long_invmod(ts *ThreadState, a, n Value) Value {
-	inv := new(big.Int).ModInverse(longBig(a), longBig(n))
+	w := longWork{ts: ts}
+	inv := w.modInverse(longBig(a), longBig(n))
+	if w.failed {
+		return NULL
+	}
 	if inv == nil {
 		// a != 1; we don't have an inverse.
 		PyErr_SetString(ts, PyExc_ValueError, "base is not invertible for the given modulus")
@@ -1883,10 +1894,12 @@ func long_pow(ts *ThreadState, v, w, x Value) Value {
 	// exponentiation of HAC Algorithm 14.85), with a fast path for an
 	// int64 result. Without a modulus, a result past maxLongBits raises
 	// MemoryError, as CPython's allocation of its digits fails.
+	work := longWork{ts: ts}
 	var z *big.Int
 	if !c.IsNULL() {
-		z = new(big.Int).Exp(longBig(a), longBig(b), longBig(c))
+		z = work.powMod(longBig(a), longBig(b), longBig(c))
 	} else {
+		nbits := 0.0
 		base, bb := longValue(a)
 		exp, eb := longValue(b)
 		if bb == nil && eb == nil {
@@ -1901,11 +1914,14 @@ func long_pow(ts *ThreadState, v, w, x Value) Value {
 			if eb != nil {
 				return PyErr_NoMemory(ts)
 			}
-			if nbits := float64(exp) * (float64(e) + math.Log2(math.Abs(m))); nbits > maxLongBits || allocTooLarge(int(nbits/8)) {
+			if nbits = float64(exp) * (float64(e) + math.Log2(math.Abs(m))); nbits > maxLongBits || allocTooLarge(int(nbits/8)) {
 				return PyErr_NoMemory(ts)
 			}
 		}
-		z = new(big.Int).Exp(longBig(a), longBig(b), nil)
+		z = work.pow(longBig(a), longBig(b), nbits)
+	}
+	if work.failed {
+		return NULL
 	}
 
 	if negativeOutput && z.Sign() != 0 {
@@ -2161,8 +2177,8 @@ func long_long(ts *ThreadState, v Value) Value {
 
 // _PyLong_GCD returns the greatest common divisor of the ints aarg and
 // barg, which is not negative. orochi: CPython's Lehmer's algorithm is
-// math/big's GCD, after the Euclidean algorithm for ints that fit in an
-// int64.
+// math/big's GCD, or longWork's for large ints, after the Euclidean algorithm
+// for ints that fit in an int64.
 func _PyLong_GCD(ts *ThreadState, aarg, barg Value) Value {
 	x, xb := longValue(aarg)
 	y, yb := longValue(barg)
@@ -2176,7 +2192,12 @@ func _PyLong_GCD(ts *ThreadState, aarg, barg Value) Value {
 	}
 	a := new(big.Int).Abs(longBig(aarg))
 	b := new(big.Int).Abs(longBig(barg))
-	return PyLong_FromBig(new(big.Int).GCD(nil, nil, a, b))
+	w := longWork{ts: ts}
+	g, _ := w.gcd(a, b, false)
+	if w.failed {
+		return NULL
+	}
+	return PyLong_FromBig(g)
 }
 
 // long_float is float(int).
