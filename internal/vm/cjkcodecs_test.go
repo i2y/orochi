@@ -567,3 +567,28 @@ for name in ('gb2312', 'iso2022_jp'):
             print(name, type(e).__name__, e)
 `)
 }
+
+// The codes of JIS X 0213 in all four codecs, and a decoder whose errors attribute changes during the call.
+func TestMultibyteCodecJISX0213AndErrors(t *testing.T) {
+	checkSameAsCPython(t, `import codecs, io
+print(ascii(b'\x1b$(P};\x1b(B'.decode('iso2022_jp_3')))
+for name in 'iso2022_jp_3', 'iso2022_jp_2004', 'euc_jisx0213', 'shift_jisx0213':
+    for a in range(0x21, 0x7f):
+        codes = [bytes((a, b)) for b in range(0x21, 0x7f)]
+        if name.startswith('iso2022'):
+            escapes = (b'$(O', b'$(P') if name.endswith('3') else (b'$(Q', b'$(P')
+            texts = [b'\x1b' + e + c + b'\x1b(B' for e in escapes for c in codes]
+        else: texts = [bytes(x | 0x80 for x in c) for c in codes]
+        print(name, a, ascii(''.join(t.decode(name, 'replace') for t in texts)))
+# An error handler that changes the errors attribute of the decoder that calls it.
+def handler(e):
+    target[0].errors = 'ignore'
+    return '<', e.start + 1
+codecs.register_error('test.changes', handler)
+target = [codecs.lookup('gb2312').incrementaldecoder('test.changes')]
+print(target[0].decode(b'\xff\xff\xffa', True), target[0].errors)
+target = [codecs.lookup('gb2312').streamreader(io.BytesIO(b'\xff\xff\xffa\xff'), 'test.changes')]
+print(target[0].read(), target[0].errors)
+# An encoder is not tested: C uses the handler after it has freed it there.
+`)
+}

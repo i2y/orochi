@@ -665,10 +665,8 @@ func jisx0213_2000_1_decoder(codec *MultibyteCodec, data []byte) rune {
 
 func jisx0213_2000_2_decoder(codec *MultibyteCodec, data []byte) rune {
 	c1, c2 := data[0], data[1]
-	// EMULATE_JISX0213_2000_DECODE_PLANE2_CHAR
-	if c1 == 0x7d && c2 == 0x3b {
-		return 0x9b1d
-	}
+	// EMULATE_JISX0213_2000_DECODE_PLANE2_CHAR has no effect: C sets u to
+	// U+9B1D for 0x7d3b, and then the map overwrites it.
 	if u, ok := trymap_dec(&jisx0213_2_bmp_decmap, c1, c2); ok {
 		return u
 	} else if u, ok := trymap_dec(&jisx0213_2_emp_decmap, c1, c2); ok {
