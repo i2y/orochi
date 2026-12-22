@@ -1070,9 +1070,11 @@ func (fg *funcGen) moves(pc, s int) string {
 	}
 	var b strings.Builder
 	info := &fg.fn.Instrs[pc].info
-	written := [][]regType{info.Writes, info.Next, info.NextIs}
+	// What the instruction only proves (opInfo.NextIs) leaves the variable of
+	// the Value as it is.
+	written := [][]regType{info.Writes, info.Next}
 	if target, _ := bytecode.ControlFlow(&fg.co.Instrs[pc]); s == target {
-		written = [][]regType{info.Writes, info.Taken, info.TakenIs}
+		written = [][]regType{info.Writes, info.Taken}
 	}
 	live := fg.fn.Instrs[s].Live
 	for r, to := range fg.fn.Instrs[s].In {

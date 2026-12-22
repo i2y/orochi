@@ -468,12 +468,24 @@ func inferJumpIf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	return opInfo{}, ok
 }
 
+// inferJumpIfNone: where an object is None, its type is None, and where a T |
+// None is not, it is T, which the instruction tests.
 func inferJumpIfNone(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	t, ok := st.data(in.A)
-	if t.Kind.IsAny() {
-		return opInfo{}, ok
+	if !t.Kind.IsAny() {
+		return jumps((t.Kind == KindNone) == (in.Op == bytecode.OpJumpIfNone)), ok
 	}
-	return jumps((t.Kind == KindNone) == (in.Op == bytecode.OpJumpIfNone)), ok
+	info := opInfo{TakenIs: []regType{{in.A, TypeNone}}}
+	if t.Kind == KindOptional {
+		info.NextIs = []regType{{in.A, *t.Elem}}
+		if !t.Elem.Kind.IsAny() {
+			info.Stops = []StopKind{StopOperand}
+		}
+	}
+	if in.Op == bytecode.OpJumpIfNotNone {
+		info.NextIs, info.TakenIs = info.TakenIs, info.NextIs
+	}
+	return info, ok
 }
 
 // jumps is the opInfo of a conditional jump that the types decide.

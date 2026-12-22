@@ -23,6 +23,11 @@ func TestMixedTypes(t *testing.T) {
 		{"conditional", "def f(c: bool, a: int):\n    return (a if c else None) is None\n", "(c: bool, a: int) -> bool"},
 		{"results", "def f(n: int):\n    if n:\n        return 1\n    return 1.5\n", "(n: int) -> object"},
 		{"end-of-the-function", "def f(n: int):\n    if n:\n        return 1\n", "(n: int) -> int | None"},
+		{"none-or-int", "def f(xs: list[int]):\n    best = None\n    for x in xs:\n        if best is None or x > best:\n            best = x\n    return best\n", "(xs: list[int]) -> int | None"},
+		{"not-none", "def f(d: dict[str, int], k: str):\n    v = d.get(k)\n    if v is None:\n        return 0\n    return v + 1\n", "(d: dict[str, int], k: str) -> int"},
+		{"default-none", "def f(x: int | None = None):\n    if x is None:\n        x = 10\n    return x * 2\n", "(x: int | None) -> int"},
+		{"default-none-list", "def f(x: int, xs: list[int] | None = None):\n    if xs is not None:\n        return xs[x]\n    return x\n", "(x: int, xs: list[int] | None) -> int"},
+		{"while-not-none", "class N:\n    def __init__(self, n: int):\n        self.n = n\n        self.next = None\ndef g(a: N, b: N):\n    a.next = b\ndef f(node: N | None):\n    s = 0\n    while node is not None:\n        s += node.n\n        node = node.next\n    return s\n", "(node: N | None) -> int"},
 		{"containers", "def f(n: int):\n    x = [n]\n    if n:\n        x = (n,)\n    return x\n", "(n: int) -> object"},
 	}
 	for _, tt := range tests {

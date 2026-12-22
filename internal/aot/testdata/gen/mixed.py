@@ -159,3 +159,79 @@ def kinds(n: int, x: float, s: str):
         elif i == 5:
             v = (v, x)
     return v
+
+
+def largest(xs: list[int]):
+    best = None
+    for x in xs:
+        if best is None or x > best:
+            best = x
+    return best
+
+
+def nearest(points: list[float], x: float):
+    found = None
+    distance = None
+    for p in points:
+        d = (p - x) * (p - x)
+        if distance is None or d < distance:
+            found = p
+            distance = d
+    return found, distance
+
+
+def or_zero(d: dict[str, int], k: str):
+    v = d.get(k)
+    if v is None:
+        return 0
+    return v + 1
+
+
+def or_ten(x: int | None = None):
+    if x is None:
+        x = 10
+    return x * 2
+
+
+def longer(s: str | None, t: str | None):
+    if s is None:
+        return t
+    if t is not None and len(t) > len(s):
+        s = t
+    return s + "!"
+
+
+def grown(x: int, xs: list[int] | None = None):
+    if xs is None:
+        xs = []
+    xs.append(x)
+    return xs
+
+
+def both(a: float | None, b: float | None):
+    if a is not None and b is not None:
+        return a * b
+    if a is None and b is None:
+        return None
+    return a if b is None else b
+
+
+def forgotten(x: int | None, n: int):
+    # What is known of x ends with its next value.
+    s = 0
+    for i in range(n & 7):
+        if x is None:
+            x = i
+        else:
+            s += x
+            x = None if i & 1 else x + 1
+    return s, x
+
+
+def tested(x: object):
+    if x is None:
+        return x
+    y = x
+    if y is not None:
+        return y
+    return 1

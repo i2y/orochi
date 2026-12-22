@@ -182,16 +182,28 @@ func emitJumpIfNone(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	k := fg.kind(pc, A)
 	switch {
 	case B == pc+1:
+	case k.IsAny() && in.Op == bytecode.OpJumpIfNone:
+		fg.line("if aotrt.IsNone(%s) {\n%s\n}", fg.box(pc, A), fg.goTo(pc, B))
+		fg.narrow(pc, info.NextIs)
 	case k.IsAny():
-		cond := "aotrt.IsNone(" + fg.box(pc, A) + ")"
-		if in.Op == bytecode.OpJumpIfNotNone {
-			cond = "!" + cond
-		}
-		fg.line("if %s {\n%s\n}", cond, fg.goTo(pc, B))
+		fg.line("if !aotrt.IsNone(%s) {", fg.box(pc, A))
+		fg.narrow(pc, info.TakenIs)
+		fg.line("%s\n}", fg.goTo(pc, B))
 	case (k == KindNone) == (in.Op == bytecode.OpJumpIfNone):
 		fg.line("%s", fg.goTo(pc, B))
 	}
 	return nil
+}
+
+// narrow tests that the objects in the registers of is have the types there,
+// which the instruction pc expects them to have where the code goes on, and
+// holds them as these types are held.
+func (fg *funcGen) narrow(pc int, is []regType) {
+	for _, w := range is {
+		if r := int(w.Reg); fg.kind(pc, r).IsAny() && !w.Type.Kind.IsAny() && w.Type.Kind != KindNone {
+			fg.assign(r, w.Type.Kind, fg.unbox(StopOperand, pc, w.Type, fg.box(pc, r)))
+		}
+	}
 }
 
 func emitGetIter(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {

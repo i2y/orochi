@@ -912,6 +912,14 @@ const (
 	// code knows. The stop is before the instruction, of which nothing is
 	// done.
 	StopContainer
+	// StopOperand: an operand of which nothing is known, or that could be
+	// None, is not of a type that the compiled code knows there: no int that
+	// an int64 holds and no float where a number is expected, and in a
+	// comparison, a test of the truth, len, int and float none of the types
+	// whose operation runs no Python code; or the operation of the two numbers
+	// is one that the interpreter does (int64 overflow, a zero divisor, two
+	// NaNs). The stop is before the instruction, of which nothing is done.
+	StopOperand
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -963,6 +971,7 @@ var stopNames = [...]string{
 	StopLoopPending:      "pending work at a back edge",
 	StopKey:              "key missing or not a plain one",
 	StopContainer:        "container operation of the interpreter",
+	StopOperand:          "operand of another type",
 }
 
 func (k StopKind) String() string {
