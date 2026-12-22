@@ -1,3 +1,5 @@
+import os as _os
+import pathlib as _pathlib
 from importlib import metadata as _metadata
 
 
@@ -7,6 +9,9 @@ class _EmbeddedDistribution(_metadata.Distribution):
 
     def __init__(self, info):
         self._info = info
+        # pip reads _path of a PathDistribution, for the location that its
+        # messages show and to see that the environment does not own the files.
+        self._path = _pathlib.Path(_embedded_root, info)
 
     def read_text(self, filename):
         rel = self._info + '/' + str(filename)
@@ -19,8 +24,11 @@ class _EmbeddedDistribution(_metadata.Distribution):
 
 
 def _find_distributions(context=None):
-    # A search of given directories does not find what is in none of them.
-    if context is not None and 'path' in vars(context):
+    # A search of given directories finds the packages with the directory of the
+    # standard library, in which theirs is. So pip, which asks for one entry of
+    # sys.path after the other, sees them installed outside of the environment.
+    if (context is not None and 'path' in vars(context)
+            and _os.path.dirname(_embedded_root) not in context.path):
         return
     name = None if context is None else context.name
     if name is not None:
