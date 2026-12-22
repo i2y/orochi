@@ -1,6 +1,8 @@
 package vm
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -318,4 +320,47 @@ for o in (P(), P, 5, Int(5), object(), (1,), "a", None, [1], {1}):
             except Exception as e:
                 print(f.__name__, type(o).__name__, type(k).__name__, type(e).__name__, e)
 `)
+}
+
+// TestDiscoverEmbeddedModules checks that the finder of the embedded standard
+// library discovers its modules as FileFinder does, which gives traceback the
+// names for "Did you mean".
+func TestDiscoverEmbeddedModules(t *testing.T) {
+	src := `import sys, traceback
+from importlib.machinery import PathFinder
+from importlib.util import find_spec
+for name in 'json', 'email.mime', 'xml', 'asyncio':
+    specs = list(PathFinder.discover(find_spec(name)))
+    print(sorted((s.name, bool(s.submodule_search_locations)) for s in specs))
+top = {s.name for s in PathFinder.discover()}
+print(top >= {'json', 'os', 'xml'}, '__pycache__' in top)
+try:
+    list(PathFinder.discover(find_spec('os')))
+except ValueError as e:
+    print('ValueError', str(e).endswith('is not a package module'))
+for name in 'jsn', 'json.foo', 'json.decodr', 'email.mime.txt', 'zzzzzzzzzz', 'os.x':
+    try:
+        __import__(name)
+    except ImportError as e:
+        print(*traceback.format_exception_only(e))
+`
+	script := filepath.Join(t.TempDir(), "discover.py")
+	if err := os.WriteFile(script, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want, wantErr, wantStatus := runCPythonScript(t, script)
+	if wantErr != "" || wantStatus != 0 {
+		t.Fatalf("CPython: %d %s", wantStatus, wantErr)
+	}
+
+	oldPrefix, oldExecPrefix := PREFIX, EXEC_PREFIX
+	PREFIX = filepath.Join(t.TempDir(), "missing")
+	EXEC_PREFIX = PREFIX
+	defer func() { PREFIX, EXEC_PREFIX = oldPrefix, oldExecPrefix }()
+	config := embeddedTestConfig(t, filepath.Join(t.TempDir(), "install"))
+	config.SiteImport = 1 // or the messages say that it is off
+	got, gotErr, gotStatus := runConfigProgram(t, config, src)
+	if got != want || gotErr != "" || gotStatus != 0 {
+		t.Errorf("got %d\n%s%s\nwant\n%s", gotStatus, got, gotErr, want)
+	}
 }
