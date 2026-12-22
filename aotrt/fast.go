@@ -119,6 +119,33 @@ func MaterializeInit(ts *Thread, fn *Function, obj Value) Value {
 	return vm.AOTMaterializeInit(ts, fn, obj)
 }
 
+// Resume is Materialize for a Start (or a loop) that called a frameless
+// function for its own frame f, the current frame: the outermost record is that
+// of f. It writes the record's registers to f, runs the calls that f made, and
+// returns what the Start returns: the index of the instruction where the
+// interpreter goes on in f, or LoopRaised. With it a function whose calls can
+// have keywords or defaults needs no other body:
+//
+//	func aotStart_f(ts *aotrt.Thread, f *aotrt.Frame) (next int) {
+//		a, ok := aotrt.AsInt(aotrt.Local(f, 0))
+//		if !ok || !aotrt.CheckFrame(ts, f, &aotK_f) || !aotrt.MayCall(ts, aotrt.Room(ts)+1) {
+//			return aotrt.LoopRefused
+//		}
+//		r, st := aotFast_f(ts, aotrt.Room(ts), a)
+//		if st != aotrt.Returned {
+//			return aotrt.Resume(ts, f)
+//		}
+//		aotrt.SetInt(f, 2, r)
+//		return 9 // Return r2
+//	}
+func Resume(ts *Thread, f *Frame) (next int) { return vm.AOTResume(ts, f) }
+
+// MakeCells makes the cells of the frame that Push has pushed for a function
+// with cell or free variables, once the arguments are in their registers: a
+// cell variable's register then holds a cell with what the register held, and
+// that of a free variable the function's cell (CellValue, SetCell).
+func MakeCells(f *Frame) { vm.AOTMakeCells(f) }
+
 // Refused is what an Entry returns when it did nothing and the interpreter
 // has to make the call: a check of its own failed (the closure, the class of
 // an argument).

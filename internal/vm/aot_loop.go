@@ -1,9 +1,19 @@
 package vm
 
-// The loops of compiled code: the interpreter enters the Go code of a loop
-// where a JUMP_BACKWARD goes back to the loop's header, in the frame that
-// runs the code, whatever kind of code it is: a function, a generator, a
-// module.
+import (
+	"slices"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
+
+// The loops and starts of compiled code: the interpreter enters the Go code
+// of a loop where a JUMP_BACKWARD goes back to the loop's header, and that of
+// a start where a frame begins, in the frame that runs the code, whatever kind
+// of code it is: a function, a generator, a module.
+//
+// Where compiled code can take a frame, the instruction in the code object's
+// memory is a private one: code objects that are not compiled have none, so
+// that the interpreter tests nothing for them.
 //
 // orochi: none of this is CPython's.
 
@@ -14,10 +24,147 @@ type AOTLoop struct {
 	Enter  func(ts *ThreadState, frame *AOTFrame) int
 }
 
-// The results of AOTLoop.Enter that are not an instruction.
+// The results of AOTLoop.Enter and AOTFunc.Start that are not an instruction.
 const (
 	// AOTLoopRefused: the code did nothing.
 	AOTLoopRefused = -1
 	// AOTLoopRaised: the instruction at instrPtr raised.
 	AOTLoopRaised = -2
 )
+
+// The private operations, after the one of instrumentation (opMonitoring).
+// They stand in the instructions of a code object with compiled code while
+// it is not instrumented. Every reader of its instructions sees those that
+// they stand for (monitoringBaseInstructions).
+const (
+	// opJumpBackwardAOT is a JumpBackward to the header of a compiled loop: A
+	// is its target, and B the index of the loop (aotCodeState.loops).
+	opJumpBackwardAOT = bytecode.Op(bytecode.OpCount + 1 + iota)
+	// opStartAOT is the Nop at the start of code with a compiled start.
+	opStartAOT
+)
+
+// aotCodeState is what a code object with compiled loops or a compiled start
+// knows of them.
+type aotCodeState struct {
+	start aotLoopState
+	loops []aotLoopState // in the order of AOTFunc.Loops
+}
+
+// aotLoopState is a compiled loop, or a compiled start, of a code object.
+type aotLoopState struct {
+	// enter is nil when there is no code, or none that may run.
+	enter func(ts *ThreadState, frame *AOTFrame) int
+	back  []int
+}
+
+// newAOTCodeState returns the state of the compiled loops and the start of
+// co. A loop whose back edges are not those of the code is left out: the hash
+// of the code says that there is none.
+func newAOTCodeState(co *PyCodeObject) *aotCodeState {
+	f := co.coAOT
+	st := &aotCodeState{loops: make([]aotLoopState, len(f.Loops))}
+	if co.coEntry == 1 {
+		st.start.enter = f.Start
+	}
+	for i := range f.Loops {
+		l := &f.Loops[i]
+		back := slices.DeleteFunc(slices.Clone(l.Back), func(pc int) bool {
+			return pc < 0 || pc >= len(co.code) || co.code[pc] != bytecode.Instr{Op: bytecode.OpJumpBackward, A: int32(l.Header)}
+		})
+		if len(back) != 0 {
+			st.loops[i] = aotLoopState{enter: l.Enter, back: back}
+		}
+	}
+	return st
+}
+
+// aotInstall puts the private operations for the compiled code of co into
+// its instructions, which are the specialized ones, not instrumented.
+func aotInstall(co *PyCodeObject) {
+	if f := co.coAOT; f.Start == nil && len(f.Loops) == 0 {
+		return
+	}
+	st := co.coAOTState
+	if st == nil {
+		st = newAOTCodeState(co)
+		co.coAOTState = st
+	}
+	if st.start.enter != nil {
+		co.code[0].Op = opStartAOT
+		co.coEntry = 0
+	}
+	for i := range st.loops {
+		if l := &st.loops[i]; l.enter != nil {
+			for _, pc := range l.back {
+				co.code[pc].Op, co.code[pc].B = opJumpBackwardAOT, int32(i)
+			}
+		}
+	}
+}
+
+// aotUninstall is the inverse of aotInstall.
+func aotUninstall(co *PyCodeObject) {
+	st := co.coAOTState
+	if st == nil {
+		return
+	}
+	aotBaseInstructions(st, co.code)
+	if st.start.enter != nil {
+		co.coEntry = 1
+	}
+}
+
+// aotBaseInstructions replaces the private operations in instrs, the
+// instructions of a code object with the state st, by those that they stand
+// for.
+func aotBaseInstructions(st *aotCodeState, instrs []bytecode.Instr) {
+	if instrs[0].Op == opStartAOT {
+		instrs[0].Op = bytecode.OpNop
+	}
+	for i := range st.loops {
+		for _, pc := range st.loops[i].back {
+			if instrs[pc].Op == opJumpBackwardAOT {
+				instrs[pc].Op, instrs[pc].B = bytecode.OpJumpBackward, 0
+			}
+		}
+	}
+}
+
+// aotRunFrame runs the private operation at pc of frame, the current frame:
+// the work of a JUMP_BACKWARD, and then the compiled code of the loop or of the
+// start, if it takes the frame. It returns the instruction where the
+// interpreter goes on, or -1 with an exception set, which the instruction at
+// frame.instrPtr raised.
+//
+//go:noinline
+func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int) int {
+	in := code.code[pc]
+	st := code.coAOTState
+	l, next := &st.start, pc+1
+	if in.Op == opJumpBackwardAOT {
+		l, next = &st.loops[in.B], int(in.A)
+		if ts.evalBreaker() && _Py_HandlePendingStep(ts) != 0 {
+			return -1
+		}
+	}
+	// The pending work can have turned monitoring on.
+	if l.enter == nil || AOTNoEntry(ts) || !aotStackRoom() {
+		return next
+	}
+	if f := frame.frameObj; f != nil {
+		f.fLocalsWritten = false
+	}
+	// The compiled count of the C recursion is one more than the
+	// interpreter's (aot.go).
+	ts.cRecursionRemaining++
+	at := l.enter(ts, frame)
+	ts.cRecursionRemaining--
+	switch at {
+	case AOTLoopRefused:
+		return next
+	case AOTLoopRaised:
+		return -1
+	}
+	return at
+}

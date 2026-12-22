@@ -55,6 +55,13 @@ const (
 	// DefsModule is the module of the defs of every form, which TestDefs
 	// calls: methods, defs in functions, defaults. It has rejected defs too.
 	DefsModule = "defs"
+
+	// ArgsModule is the module of the calls with defaults, keywords, *args
+	// and **kwargs, which TestArguments makes. Those that raise are rejected.
+	ArgsModule = "args"
+	// ObjectsModule is the module of the attributes of objects, for
+	// TestObjects.
+	ObjectsModule = "objs"
 )
 
 // Module is a module of the corpus.

@@ -1562,6 +1562,15 @@ resume:
 				}
 				continue
 
+			case opJumpBackwardAOT, opStartAOT:
+				// orochi: compiled code can take the frame here (aot_loop.go).
+				pc = aotRunFrame(ts, frame, code, pc)
+				if pc < 0 {
+					pc = frame.instrPtr
+					goto fail
+				}
+				continue
+
 			case bytecode.OpJumpBackward: // JUMP_BACKWARD
 				if ts.evalBreaker() {
 					if _Py_HandlePendingStep(ts) != 0 {

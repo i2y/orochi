@@ -149,7 +149,7 @@ type moduleInfo struct {
 	// scope is what the module says of the names of types and classes.
 	scope *classScope
 	// classes are the classes of the program.
-	classes classTable
+	classes *classTable
 	// vars are the variables of the module that its code assigns, as far as
 	// an analysis asked for them (variable).
 	vars map[string]*variable
@@ -244,9 +244,6 @@ func judge(units []*pickUnit) {
 				a.run()
 				c.res = a.check()
 				err = c.res.err
-			}
-			if reason, msg, line := c.def.noEntry(); err == nil && reason != "" {
-				err = &rejection{reason: reason, msg: msg, line: line}
 			}
 			c.reject(err)
 		}

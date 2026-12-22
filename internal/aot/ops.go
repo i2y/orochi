@@ -29,7 +29,7 @@ type OpInfo struct {
 var AcceptedOps = []OpInfo{
 	{bytecode.OpNop, "the function's entry (RESUME), a line without code", "-"},
 	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
-	{bytecode.OpLoadConst, "a constant; an operation of constants whose result is outside int64 (1 << 64) always stops", "int in int64, float, bool, None"},
+	{bytecode.OpLoadConst, "a constant; an operation of constants whose result is outside int64 (1 << 64) always stops", "int in int64, float, bool, None; the names of keyword arguments"},
 	{bytecode.OpLoadInt, "an int from 0 to 255 (LOAD_SMALL_INT)", "int"},
 	{bytecode.OpLoadNone, "None, the implicit return None", "None"},
 	{bytecode.OpLoadCommonConstant, "the constants True, False and -1 (LOAD_COMMON_CONSTANT)", "bool, int"},
@@ -37,6 +37,8 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpCheckFast, "a read of a local that may be unbound", "stop if unbound"},
 	{bytecode.OpLoadGlobal, "a global name: an accepted function, math, a builtin", "function, module math, builtin"},
 	{bytecode.OpLoadMethod, "math.f in math.f(...)", "module math -> math function, NULL"},
+	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
+	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
 	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float"},
 	{bytecode.OpIntrinsic1, "+x (INTRINSIC_UNARY_POSITIVE only)", "int -> int, bool -> int, float -> float"},
 	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)"},
@@ -87,6 +89,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpBuildTuple, "(a, b), a, b", "one or more of one type of int, float, bool -> tuple[T, ...]"},
 	{bytecode.OpBuildList, "[a, b]", "one or more of one type of int, float, bool -> list[T]"},
 	{bytecode.OpCall, "f(...) of an accepted function, math.f(...), a builtin", "see the call tables"},
+	{bytecode.OpCallKw, "f(..., name=...) of an accepted function", "as OpCall of the function"},
 	{bytecode.OpReturn, "return, the end of the function", "int, float, bool, None"},
 }
 

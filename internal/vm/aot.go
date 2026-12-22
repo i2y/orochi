@@ -669,39 +669,29 @@ const (
 // _Py_HandlePendingStep of the entry and the back edge is the
 // _Py_HandlePending of the call. The work can run Python code (a signal
 // handler, a finalizer, another thread while the GIL is dropped), which can
-// write the frame's locals, its first nlocals registers, through a frame
-// object's f_locals, a frame object that the work itself can make (the
-// frame of a signal handler). So the locals are kept before the work, and
-// when the frame has a frame object after it, a local that is not the
-// object it was (Is) is AOTPendingLocals. Is tells apart exactly the values
-// that compiled code tells apart: every int of int64 and every float is
-// held in the Value itself, so the same int or float is the same Value, and
-// a bool, None, a list or a tuple is its object. Monitoring or a step budget
-// that is on after the work (AOTNoEntry) is AOTPendingBreaker.
-func AOTDoPending(ts *ThreadState, frame *AOTFrame, pc, nlocals int) int {
-	var buf [16]Value
-	var before []Value
-	if nlocals <= len(buf) {
-		before = buf[:nlocals]
-	} else {
-		before = make([]Value, nlocals)
-	}
-	copy(before, frame.localsplus[:nlocals])
+// write the frame's locals through a frame object's f_locals, a frame object
+// that the work itself can make (the frame of a signal handler): that is
+// AOTPendingLocals. Monitoring or a step budget that is on after the work
+// (AOTNoEntry) is AOTPendingBreaker.
+func AOTDoPending(ts *ThreadState, frame *AOTFrame, pc, _ int) int {
 	frame.instrPtr = pc
 	if _Py_HandlePending(ts) != 0 {
 		return AOTPendingRaised
 	}
-	if frame.frameObj != nil {
-		for i, v := range before {
-			if !Is(v, frame.localsplus[i]) {
-				return AOTPendingLocals
-			}
-		}
+	if aotLocalsWritten(frame) {
+		return AOTPendingLocals
 	}
 	if AOTNoEntry(ts) {
 		return AOTPendingBreaker
 	}
 	return AOTPendingGoOn
+}
+
+// aotLocalsWritten reports whether a register of frame was written through
+// f_locals since the frame's compiled code began.
+func aotLocalsWritten(frame *AOTFrame) bool {
+	f := frame.frameObj
+	return f != nil && f.fLocalsWritten
 }
 
 // AOTCallee returns the function v when it is a function whose code is
@@ -1694,8 +1684,9 @@ func AOTCodecs(ts *ThreadState) tokenizer.Codecs {
 
 // AOTModuleHashes compiles src, the source of the module file filename,
 // with orochi's compiler, as the import system compiles a module's source,
-// and returns AOTCodeHash of each code object of the module's functions,
-// at any depth, that the hash covers, by its key: what orochi-compile
+// and returns AOTCodeHash of each code object of the module, its own
+// (<module>) and those of its functions and classes at any depth, that the
+// hash covers, by its key: what orochi-compile
 // gives the generator (internal/aot.Generate), which does not import the
 // VM. ts is the thread state of an initialized interpreter, which holds
 // the GIL. The error is the exception of the compiler.
@@ -1720,6 +1711,10 @@ func AOTModuleHashes(ts *ThreadState, src []byte, filename string) (map[AOTCodeK
 			walk(fc)
 		}
 	}
-	walk(asCode(co))
+	module := asCode(co)
+	if hash, ok := AOTCodeHash(module); ok {
+		hashes[AOTCodeKey{module.coQualname.goString(), module.coFirstlineno}] = hash
+	}
+	walk(module)
 	return hashes, nil
 }

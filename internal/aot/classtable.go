@@ -14,8 +14,15 @@ import (
 // object is and what an attribute holds.
 
 // classTable is the classes of a program (or of the module that Pick
-// picks), by their keys.
-type classTable map[string]*class
+// picks).
+type classTable struct {
+	classes map[string]*class // by their keys
+	order   []*class          // in the order of the modules and of the qualnames
+	// loose are the types of the values that the program stores in the
+	// attributes of objects of which the analysis does not know the class, by
+	// the names of the attributes.
+	loose map[string]*attribute
+}
 
 // attribute is what is known of the attribute that a class statement and its
 // methods name.
@@ -30,7 +37,8 @@ type attribute struct {
 	// store in the attribute of instances of the class. It grows while they
 	// are analyzed.
 	stored Type
-	// any is set when the attribute is read, and nothing says what it holds.
+	// any is set when the program reads the attribute and nothing says that
+	// it is there.
 	any bool
 }
 
@@ -47,9 +55,8 @@ var enumBases = map[string]bool{
 }
 
 // linkClasses makes the class table of the modules.
-func linkClasses(units []*pickUnit) classTable {
-	table := classTable{}
-	var order []*class
+func linkClasses(units []*pickUnit) *classTable {
+	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}}
 	for _, u := range units {
 		defs := map[ast.StmtTy]*defInfo{}
 		for _, d := range u.defs {
@@ -63,29 +70,36 @@ func linkClasses(units []*pickUnit) classTable {
 		slices.Sort(names)
 		for _, q := range names {
 			c := scope.classes[q]
+			c.table = table
 			c.link(defs)
-			table[c.key] = c
-			order = append(order, c)
+			table.classes[c.key] = c
+			table.order = append(table.order, c)
 		}
 		u.mi.classes = table
 	}
-	for _, c := range order {
+	for _, c := range table.order {
 		for _, b := range c.bases {
 			b.subs = append(b.subs, c)
 		}
 	}
-	for _, c := range order {
+	for _, c := range table.order {
 		c.linearize(map[*class]bool{})
 	}
-	for _, c := range order {
-		c.family = slices.Clone(c.mro)
+	for _, c := range table.order {
+		seen := map[*class]bool{}
 		var add func(d *class)
 		add = func(d *class) {
-			for _, s := range d.subs {
-				if !slices.Contains(c.family, s) {
-					c.family = append(c.family, s)
-					add(s)
+			if seen[d] {
+				return
+			}
+			seen[d] = true
+			for _, b := range d.mro {
+				if !slices.Contains(c.family, b) {
+					c.family = append(c.family, b)
 				}
+			}
+			for _, s := range d.subs {
+				add(s)
 			}
 		}
 		add(c)
@@ -360,29 +374,36 @@ func (c *class) methods(name string) []*defInfo {
 }
 
 // field returns the type of what the attribute name of the instances of c
-// holds: a guess, KindNever as long as nothing says what it holds. ok is
-// false when the class statements know no such attribute, or when it is a
-// method.
+// holds: a guess, and KindNever as long as nothing says what it holds. ok is
+// false for a method and for what is found in another way than in the object
+// or its class, as far as the class statements of the program tell.
 func (c *class) field(name string) (t Type, ok bool) {
 	var declared, seen Type
+	known := false
 	for _, k := range c.family {
-		if k.defs[name] != nil {
+		if k.defs[name] != nil || k.defs["__getattr__"] != nil || k.defs["__getattribute__"] != nil {
 			return TypeObject, false
 		}
 		x := k.attrs[name]
 		if x == nil {
 			continue
 		}
-		ok = true
 		if x.any {
-			seen = TypeObject
+			return TypeObject, false
 		}
+		known = true
 		if declared.Kind == KindNever {
 			declared = x.declared
 		}
 		seen = Join(Join(seen, x.value), x.stored)
 	}
-	return refine(declared, seen), ok
+	if !known {
+		return Type{}, true
+	}
+	if x := c.table.loose[name]; x != nil {
+		seen = Join(seen, x.stored)
+	}
+	return refine(declared, seen), true
 }
 
 // refine returns the better guess of what an attribute holds that is

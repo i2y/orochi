@@ -156,7 +156,10 @@ type PyCodeObject struct {
 
 	// coAOT is the compiled function of the code (orochi's; aot.go), or nil.
 	// It is set when the code object is made and does not change.
-	coAOT *AOTFunc
+	// coAOTState, set when the code first runs, is for one with compiled loops
+	// or a compiled start (aot_loop.go).
+	coAOT      *AOTFunc
+	coAOTState *aotCodeState
 }
 
 // codeLiveIn is the liveness of a code object, computed once under once.
@@ -997,6 +1000,9 @@ func codeQuicken(co *PyCodeObject) {
 		co.consts = consts
 	}
 	co.coCaches = make([]inlineCache, len(co.code))
+	if co.coAOT != nil {
+		aotInstall(co)
+	}
 }
 
 // codeConstantPool returns what bytecode.Specialize returned for co: the

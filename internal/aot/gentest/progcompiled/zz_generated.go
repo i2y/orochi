@@ -547,62 +547,62 @@ var (
 
 // aotKinds are the counts of the stops of each function by kind (an
 // internal/aot.StopKind; 0 for the stops that have none).
-var aotKinds [51][29]atomic.Int64
+var aotKinds [51][32]atomic.Int64
 
 // aotStopSites are the stops that the code of each function tests: the
 // instruction and the kind, sorted.
 var aotStopSites = [51][][2]int{
-	{{0, 23}, {0, 24}, {2, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 16}, {5, 19}, {5, 20}, {5, 21}, {5, 22}, {7, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 16}, {5, 19}, {5, 20}, {5, 21}, {5, 22}, {7, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {5, 16}, {5, 19}, {5, 20}, {5, 21}, {5, 22}, {7, 12}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {5, 13}, {6, 15}, {8, 16}, {8, 19}, {8, 20}, {8, 21}, {8, 22}, {9, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 16}, {5, 19}, {5, 20}, {5, 21}, {5, 22}, {7, 12}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}, {7, 13}, {8, 15}, {10, 16}, {10, 19}, {10, 20}, {10, 21}, {10, 22}, {11, 2}, {12, 13}, {15, 16}, {15, 19}, {15, 20}, {15, 21}, {15, 22}, {16, 2}, {17, 13}, {18, 15}, {20, 16}, {20, 19}, {20, 20}, {20, 21}, {20, 22}, {21, 2}, {22, 13}, {23, 15}, {25, 16}, {25, 19}, {25, 20}, {25, 21}, {25, 22}, {26, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 16}, {5, 19}, {5, 20}, {5, 21}, {5, 22}, {7, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {3, 13}, {6, 13}, {6, 23}, {6, 24}, {7, 10}, {11, 13}, {12, 15}, {14, 16}, {14, 19}, {14, 20}, {14, 21}, {14, 22}, {15, 13}, {16, 15}, {18, 16}, {18, 19}, {18, 20}, {18, 21}, {18, 22}, {19, 2}, {20, 2}, {22, 23}, {22, 24}},
-	{{0, 23}, {0, 24}, {3, 13}, {4, 15}, {6, 16}, {6, 19}, {6, 20}, {6, 21}, {6, 22}, {9, 12}, {11, 13}, {12, 15}, {15, 16}, {15, 19}, {15, 20}, {15, 21}, {15, 22}, {18, 12}, {20, 13}, {21, 15}, {24, 16}, {24, 19}, {24, 20}, {24, 21}, {24, 22}, {27, 12}, {30, 13}, {31, 15}, {34, 16}, {34, 19}, {34, 20}, {34, 21}, {34, 22}, {36, 13}, {37, 15}, {40, 16}, {40, 19}, {40, 20}, {40, 21}, {40, 22}, {41, 12}, {42, 13}, {43, 15}, {45, 16}, {45, 19}, {45, 20}, {45, 21}, {45, 22}, {47, 13}, {48, 15}, {50, 16}, {50, 19}, {50, 20}, {50, 21}, {50, 22}, {52, 13}, {53, 15}, {56, 16}, {56, 19}, {56, 20}, {56, 21}, {56, 22}, {57, 12}},
-	{{0, 23}, {0, 24}, {1, 17}, {3, 17}, {4, 17}, {6, 17}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {6, 13}, {7, 15}, {9, 2}, {10, 16}, {10, 19}, {10, 20}, {10, 21}, {10, 22}, {12, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {5, 12}, {6, 8}, {6, 14}, {6, 17}, {6, 18}, {6, 23}, {6, 24}},
-	{{0, 23}, {0, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {1, 2}},
-	{{0, 23}, {0, 24}, {1, 12}},
-	{{0, 23}, {0, 24}, {1, 2}},
-	{{0, 23}, {0, 24}, {2, 17}},
-	{{0, 23}, {0, 24}, {1, 17}},
-	{{0, 23}, {0, 24}, {1, 17}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 13}, {5, 17}, {5, 18}, {5, 23}, {5, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {5, 13}, {5, 17}, {5, 18}, {5, 23}, {5, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {4, 2}, {4, 13}, {4, 17}, {4, 18}, {4, 23}, {4, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 17}, {5, 18}, {5, 23}, {5, 24}},
-	{{0, 23}, {0, 24}, {2, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {2, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {2, 2}},
-	{{0, 23}, {0, 24}, {2, 2}},
-	{{0, 23}, {0, 24}, {1, 2}},
-	{{0, 23}, {0, 24}, {1, 2}},
-	{{0, 23}, {0, 24}, {1, 2}, {1, 3}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 17}, {4, 18}, {4, 23}, {4, 24}, {6, 12}},
-	{{0, 23}, {0, 24}, {3, 13}, {6, 13}, {6, 23}, {6, 24}, {7, 10}, {11, 13}, {12, 15}, {14, 16}, {14, 19}, {14, 20}, {14, 21}, {14, 22}, {15, 2}, {17, 23}, {17, 24}},
-	{{0, 23}, {0, 24}, {1, 13}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {5, 13}, {8, 16}, {8, 19}, {8, 20}, {8, 21}, {8, 22}, {9, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {6, 2}},
-	{{0, 23}, {0, 24}, {6, 13}, {9, 2}, {10, 16}, {10, 19}, {10, 20}, {10, 21}, {10, 22}, {12, 2}},
-	{{0, 23}, {0, 24}, {1, 13}, {2, 15}, {4, 16}, {4, 19}, {4, 20}, {4, 21}, {4, 22}, {5, 13}, {8, 16}, {8, 19}, {8, 20}, {8, 21}, {8, 22}, {9, 2}},
-	{{0, 23}, {0, 24}, {1, 12}},
-	{{0, 23}, {0, 24}, {2, 2}},
-	{{0, 23}, {0, 24}, {2, 2}},
-	{{0, 23}, {0, 24}},
+	{{0, 24}, {0, 25}, {2, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {5, 16}, {5, 20}, {5, 21}, {5, 22}, {5, 23}, {7, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {5, 16}, {5, 20}, {5, 21}, {5, 22}, {5, 23}, {7, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {5, 16}, {5, 20}, {5, 21}, {5, 22}, {5, 23}, {7, 12}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {5, 13}, {6, 15}, {8, 16}, {8, 20}, {8, 21}, {8, 22}, {8, 23}, {9, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {5, 16}, {5, 20}, {5, 21}, {5, 22}, {5, 23}, {7, 12}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}, {7, 13}, {8, 15}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {11, 2}, {12, 13}, {15, 16}, {15, 20}, {15, 21}, {15, 22}, {15, 23}, {16, 2}, {17, 13}, {18, 15}, {20, 16}, {20, 20}, {20, 21}, {20, 22}, {20, 23}, {21, 2}, {22, 13}, {23, 15}, {25, 16}, {25, 20}, {25, 21}, {25, 22}, {25, 23}, {26, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {5, 16}, {5, 20}, {5, 21}, {5, 22}, {5, 23}, {7, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {3, 13}, {6, 13}, {6, 24}, {6, 25}, {7, 10}, {11, 13}, {12, 15}, {14, 16}, {14, 20}, {14, 21}, {14, 22}, {14, 23}, {15, 13}, {16, 15}, {18, 16}, {18, 20}, {18, 21}, {18, 22}, {18, 23}, {19, 2}, {20, 2}, {22, 24}, {22, 25}},
+	{{0, 24}, {0, 25}, {3, 13}, {4, 15}, {6, 16}, {6, 20}, {6, 21}, {6, 22}, {6, 23}, {9, 12}, {11, 13}, {12, 15}, {15, 16}, {15, 20}, {15, 21}, {15, 22}, {15, 23}, {18, 12}, {20, 13}, {21, 15}, {24, 16}, {24, 20}, {24, 21}, {24, 22}, {24, 23}, {27, 12}, {30, 13}, {31, 15}, {34, 16}, {34, 20}, {34, 21}, {34, 22}, {34, 23}, {36, 13}, {37, 15}, {40, 16}, {40, 20}, {40, 21}, {40, 22}, {40, 23}, {41, 12}, {42, 13}, {43, 15}, {45, 16}, {45, 20}, {45, 21}, {45, 22}, {45, 23}, {47, 13}, {48, 15}, {50, 16}, {50, 20}, {50, 21}, {50, 22}, {50, 23}, {52, 13}, {53, 15}, {56, 16}, {56, 20}, {56, 21}, {56, 22}, {56, 23}, {57, 12}},
+	{{0, 24}, {0, 25}, {1, 18}, {3, 18}, {4, 18}, {6, 18}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {6, 13}, {7, 15}, {9, 2}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {12, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 14}, {5, 12}, {6, 8}, {6, 14}, {6, 18}, {6, 19}, {6, 24}, {6, 25}},
+	{{0, 24}, {0, 25}},
+	{{0, 24}, {0, 25}, {1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {1, 2}},
+	{{0, 24}, {0, 25}, {1, 12}},
+	{{0, 24}, {0, 25}, {1, 2}},
+	{{0, 24}, {0, 25}, {2, 18}},
+	{{0, 24}, {0, 25}, {1, 18}},
+	{{0, 24}, {0, 25}, {1, 18}},
+	{{0, 24}, {0, 25}, {1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}, {5, 25}},
+	{{0, 24}, {0, 25}, {1, 13}, {5, 13}, {5, 18}, {5, 19}, {5, 24}, {5, 25}},
+	{{0, 24}, {0, 25}, {1, 13}, {4, 2}, {4, 13}, {4, 18}, {4, 19}, {4, 24}, {4, 25}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 14}, {4, 14}, {4, 18}, {4, 19}, {4, 24}, {4, 25}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}, {4, 25}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 14}, {5, 8}, {5, 14}, {5, 18}, {5, 19}, {5, 24}, {5, 25}},
+	{{0, 24}, {0, 25}, {2, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {2, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {2, 2}},
+	{{0, 24}, {0, 25}, {2, 2}},
+	{{0, 24}, {0, 25}, {1, 2}},
+	{{0, 24}, {0, 25}, {1, 2}},
+	{{0, 24}, {0, 25}, {1, 2}, {1, 3}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 14}, {4, 8}, {4, 14}, {4, 18}, {4, 19}, {4, 24}, {4, 25}, {6, 12}},
+	{{0, 24}, {0, 25}, {3, 13}, {6, 13}, {6, 24}, {6, 25}, {7, 10}, {11, 13}, {12, 15}, {14, 16}, {14, 20}, {14, 21}, {14, 22}, {14, 23}, {15, 2}, {17, 24}, {17, 25}},
+	{{0, 24}, {0, 25}, {1, 13}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {5, 13}, {8, 16}, {8, 20}, {8, 21}, {8, 22}, {8, 23}, {9, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {6, 2}},
+	{{0, 24}, {0, 25}, {6, 13}, {9, 2}, {10, 16}, {10, 20}, {10, 21}, {10, 22}, {10, 23}, {12, 2}},
+	{{0, 24}, {0, 25}, {1, 13}, {2, 15}, {4, 16}, {4, 20}, {4, 21}, {4, 22}, {4, 23}, {5, 13}, {8, 16}, {8, 20}, {8, 21}, {8, 22}, {8, 23}, {9, 2}},
+	{{0, 24}, {0, 25}, {1, 12}},
+	{{0, 24}, {0, 25}, {2, 2}},
+	{{0, 24}, {0, 25}, {2, 2}},
+	{{0, 24}, {0, 25}},
 }
 
 func aotCountEnter(i int) {
@@ -689,10 +689,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(0, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(0, 23) // frame locals changed by pending work
+		aotCountKind(0, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(0, 24) // eval breaker after pending work
+		aotCountKind(0, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -761,25 +761,25 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(1, 19) // callee raised
+			aotCountKind(1, 20) // callee raised
 			return aotCountUnwind(1, ts, f, 5)
 		}
-		aotCountKind(1, 20) // callee result of another type
+		aotCountKind(1, 21) // callee result of another type
 		aotrt.SetValue(f, 2, r)
 		return aotCountAfter(1, ts, f, 5, 6)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(1, 21) // frame locals changed during the call
+			aotCountKind(1, 22) // frame locals changed during the call
 			goto c5
 		}
 		if l1_b, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
-			aotCountKind(1, 21) // frame locals changed during the call
+			aotCountKind(1, 22) // frame locals changed during the call
 			goto c5
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(1, 22) // eval breaker after the call
+		aotCountKind(1, 23) // eval breaker after the call
 		goto c5
 	}
 	t2i = xi
@@ -800,10 +800,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(1, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(1, 23) // frame locals changed by pending work
+		aotCountKind(1, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(1, 24) // eval breaker after pending work
+		aotCountKind(1, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -887,25 +887,25 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(2, 19) // callee raised
+			aotCountKind(2, 20) // callee raised
 			return aotCountUnwind(2, ts, f, 5)
 		}
-		aotCountKind(2, 20) // callee result of another type
+		aotCountKind(2, 21) // callee result of another type
 		aotrt.SetValue(f, 2, r)
 		return aotCountAfter(2, ts, f, 5, 6)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(2, 21) // frame locals changed during the call
+			aotCountKind(2, 22) // frame locals changed during the call
 			goto c5
 		}
 		if l1_b, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
-			aotCountKind(2, 21) // frame locals changed during the call
+			aotCountKind(2, 22) // frame locals changed during the call
 			goto c5
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(2, 22) // eval breaker after the call
+		aotCountKind(2, 23) // eval breaker after the call
 		goto c5
 	}
 	t2i = xi
@@ -926,10 +926,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(2, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(2, 23) // frame locals changed by pending work
+		aotCountKind(2, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(2, 24) // eval breaker after pending work
+		aotCountKind(2, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -1023,25 +1023,25 @@ q0:
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(3, 19) // callee raised
+			aotCountKind(3, 20) // callee raised
 			return aotCountUnwind(3, ts, f, 5)
 		}
-		aotCountKind(3, 20) // callee result of another type
+		aotCountKind(3, 21) // callee result of another type
 		aotrt.SetValue(f, 2, r)
 		return aotCountAfter(3, ts, f, 5, 6)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
-			aotCountKind(3, 21) // frame locals changed during the call
+			aotCountKind(3, 22) // frame locals changed during the call
 			goto c5
 		}
 		if l1_y, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(3, 21) // frame locals changed during the call
+			aotCountKind(3, 22) // frame locals changed during the call
 			goto c5
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(3, 22) // eval breaker after the call
+		aotCountKind(3, 23) // eval breaker after the call
 		goto c5
 	}
 	t2f = xf
@@ -1062,10 +1062,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(3, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(3, 23) // frame locals changed by pending work
+		aotCountKind(3, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(3, 24) // eval breaker after pending work
+		aotCountKind(3, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -1162,21 +1162,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(4, 19) // callee raised
+			aotCountKind(4, 20) // callee raised
 			return aotCountUnwind(4, ts, f, 4)
 		}
-		aotCountKind(4, 20) // callee result of another type
+		aotCountKind(4, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(4, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(4, 21) // frame locals changed during the call
+			aotCountKind(4, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(4, 22) // eval breaker after the call
+		aotCountKind(4, 23) // eval breaker after the call
 		goto c4
 	}
 	t4i = xi
@@ -1207,22 +1207,22 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(4, 19) // callee raised
+			aotCountKind(4, 20) // callee raised
 			return aotCountUnwind(4, ts, f, 8)
 		}
-		aotCountKind(4, 20) // callee result of another type
+		aotCountKind(4, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(4, ts, f, 8, 9)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(4, 21) // frame locals changed during the call
+			aotCountKind(4, 22) // frame locals changed during the call
 			goto c8
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(4, 22) // eval breaker after the call
+		aotCountKind(4, 23) // eval breaker after the call
 		goto c8
 	}
 	t1i = xi
@@ -1241,10 +1241,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(4, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(4, 23) // frame locals changed by pending work
+		aotCountKind(4, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(4, 24) // eval breaker after pending work
+		aotCountKind(4, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -1344,21 +1344,21 @@ q0:
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(5, 19) // callee raised
+			aotCountKind(5, 20) // callee raised
 			return aotCountUnwind(5, ts, f, 5)
 		}
-		aotCountKind(5, 20) // callee result of another type
+		aotCountKind(5, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(5, ts, f, 5, 6)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsFloat(aotrt.Local(f, 0)); !ok {
-			aotCountKind(5, 21) // frame locals changed during the call
+			aotCountKind(5, 22) // frame locals changed during the call
 			goto c5
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(5, 22) // eval breaker after the call
+		aotCountKind(5, 23) // eval breaker after the call
 		goto c5
 	}
 	t1f = xf
@@ -1378,10 +1378,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(5, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(5, 23) // frame locals changed by pending work
+		aotCountKind(5, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(5, 24) // eval breaker after pending work
+		aotCountKind(5, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -1468,21 +1468,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(6, 19) // callee raised
+			aotCountKind(6, 20) // callee raised
 			return aotCountUnwind(6, ts, f, 4)
 		}
-		aotCountKind(6, 20) // callee result of another type
+		aotCountKind(6, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(6, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(6, 21) // frame locals changed during the call
+			aotCountKind(6, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(6, 22) // eval breaker after the call
+		aotCountKind(6, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -1502,10 +1502,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(6, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(6, 23) // frame locals changed by pending work
+		aotCountKind(6, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(6, 24) // eval breaker after pending work
+		aotCountKind(6, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -1616,21 +1616,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(7, 19) // callee raised
+			aotCountKind(7, 20) // callee raised
 			return aotCountUnwind(7, ts, f, 4)
 		}
-		aotCountKind(7, 20) // callee result of another type
+		aotCountKind(7, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(7, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(7, 21) // frame locals changed during the call
+			aotCountKind(7, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(7, 22) // eval breaker after the call
+		aotCountKind(7, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -1668,22 +1668,22 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(7, 19) // callee raised
+			aotCountKind(7, 20) // callee raised
 			return aotCountUnwind(7, ts, f, 10)
 		}
-		aotCountKind(7, 20) // callee result of another type
+		aotCountKind(7, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(7, ts, f, 10, 11)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(7, 21) // frame locals changed during the call
+			aotCountKind(7, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(7, 22) // eval breaker after the call
+		aotCountKind(7, 23) // eval breaker after the call
 		goto c10
 	}
 	t1i = xi
@@ -1710,22 +1710,22 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(7, 19) // callee raised
+			aotCountKind(7, 20) // callee raised
 			return aotCountUnwind(7, ts, f, 15)
 		}
-		aotCountKind(7, 20) // callee result of another type
+		aotCountKind(7, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(7, ts, f, 15, 16)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(7, 21) // frame locals changed during the call
+			aotCountKind(7, 22) // frame locals changed during the call
 			goto c15
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(7, 22) // eval breaker after the call
+		aotCountKind(7, 23) // eval breaker after the call
 		goto c15
 	}
 	t1i = xi
@@ -1762,22 +1762,22 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(7, 19) // callee raised
+			aotCountKind(7, 20) // callee raised
 			return aotCountUnwind(7, ts, f, 20)
 		}
-		aotCountKind(7, 20) // callee result of another type
+		aotCountKind(7, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(7, ts, f, 20, 21)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(7, 21) // frame locals changed during the call
+			aotCountKind(7, 22) // frame locals changed during the call
 			goto c20
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(7, 22) // eval breaker after the call
+		aotCountKind(7, 23) // eval breaker after the call
 		goto c20
 	}
 	t1i = xi
@@ -1814,22 +1814,22 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(7, 19) // callee raised
+			aotCountKind(7, 20) // callee raised
 			return aotCountUnwind(7, ts, f, 25)
 		}
-		aotCountKind(7, 20) // callee result of another type
+		aotCountKind(7, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(7, ts, f, 25, 26)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(7, 21) // frame locals changed during the call
+			aotCountKind(7, 22) // frame locals changed during the call
 			goto c25
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(7, 22) // eval breaker after the call
+		aotCountKind(7, 23) // eval breaker after the call
 		goto c25
 	}
 	t1i = xi
@@ -1848,10 +1848,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(7, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(7, 23) // frame locals changed by pending work
+		aotCountKind(7, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(7, 24) // eval breaker after pending work
+		aotCountKind(7, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -2016,25 +2016,25 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(8, 19) // callee raised
+			aotCountKind(8, 20) // callee raised
 			return aotCountUnwind(8, ts, f, 5)
 		}
-		aotCountKind(8, 20) // callee result of another type
+		aotCountKind(8, 21) // callee result of another type
 		aotrt.SetValue(f, 2, r)
 		return aotCountAfter(8, ts, f, 5, 6)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(8, 21) // frame locals changed during the call
+			aotCountKind(8, 22) // frame locals changed during the call
 			goto c5
 		}
 		if l1_b, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
-			aotCountKind(8, 21) // frame locals changed during the call
+			aotCountKind(8, 22) // frame locals changed during the call
 			goto c5
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(8, 22) // eval breaker after the call
+		aotCountKind(8, 23) // eval breaker after the call
 		goto c5
 	}
 	t2i = xi
@@ -2055,10 +2055,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(8, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(8, 23) // frame locals changed by pending work
+		aotCountKind(8, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(8, 24) // eval breaker after pending work
+		aotCountKind(8, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -2147,21 +2147,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(9, 19) // callee raised
+			aotCountKind(9, 20) // callee raised
 			return aotCountUnwind(9, ts, f, 4)
 		}
-		aotCountKind(9, 20) // callee result of another type
+		aotCountKind(9, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(9, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(9, 21) // frame locals changed during the call
+			aotCountKind(9, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(9, 22) // eval breaker after the call
+		aotCountKind(9, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -2181,10 +2181,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(9, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(9, 23) // frame locals changed by pending work
+		aotCountKind(9, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(9, 24) // eval breaker after pending work
+		aotCountKind(9, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -2337,10 +2337,10 @@ L8:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(10, 19) // callee raised
+			aotCountKind(10, 20) // callee raised
 			return aotCountUnwind(10, ts, f, 14)
 		}
-		aotCountKind(10, 20) // callee result of another type
+		aotCountKind(10, 21) // callee result of another type
 		aotrt.SetRangeIter(f, 6, t6nx, t6sp, t6ln)
 		aotrt.SetInt(f, 7, t7i)
 		aotrt.SetValue(f, 8, r)
@@ -2348,20 +2348,20 @@ L8:
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(10, 21) // frame locals changed during the call
+			aotCountKind(10, 22) // frame locals changed during the call
 			goto c14
 		}
 		if l1_s, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
-			aotCountKind(10, 21) // frame locals changed during the call
+			aotCountKind(10, 22) // frame locals changed during the call
 			goto c14
 		}
 		if l2_i, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
-			aotCountKind(10, 21) // frame locals changed during the call
+			aotCountKind(10, 22) // frame locals changed during the call
 			goto c14
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(10, 22) // eval breaker after the call
+		aotCountKind(10, 23) // eval breaker after the call
 		goto c14
 	}
 	t8i = xi
@@ -2392,10 +2392,10 @@ L8:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(10, 19) // callee raised
+			aotCountKind(10, 20) // callee raised
 			return aotCountUnwind(10, ts, f, 18)
 		}
-		aotCountKind(10, 20) // callee result of another type
+		aotCountKind(10, 21) // callee result of another type
 		aotrt.SetRangeIter(f, 6, t6nx, t6sp, t6ln)
 		aotrt.SetInt(f, 7, t7i)
 		aotrt.SetInt(f, 8, t8i)
@@ -2404,20 +2404,20 @@ L8:
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(10, 21) // frame locals changed during the call
+			aotCountKind(10, 22) // frame locals changed during the call
 			goto c18
 		}
 		if l1_s, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
-			aotCountKind(10, 21) // frame locals changed during the call
+			aotCountKind(10, 22) // frame locals changed during the call
 			goto c18
 		}
 		if l2_i, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
-			aotCountKind(10, 21) // frame locals changed during the call
+			aotCountKind(10, 22) // frame locals changed during the call
 			goto c18
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(10, 22) // eval breaker after the call
+		aotCountKind(10, 23) // eval breaker after the call
 		goto c18
 	}
 	t3i = xi
@@ -2453,10 +2453,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(10, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(10, 23) // frame locals changed by pending work
+		aotCountKind(10, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(10, 24) // eval breaker after pending work
+		aotCountKind(10, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -2471,10 +2471,10 @@ p6:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(10, ts, f, 6)
 	case aotrt.PendingLocals:
-		aotCountKind(10, 23) // frame locals changed by pending work
+		aotCountKind(10, 24) // frame locals changed by pending work
 		goto w6
 	case aotrt.PendingBreaker:
-		aotCountKind(10, 24) // eval breaker after pending work
+		aotCountKind(10, 25) // eval breaker after pending work
 		goto w6
 	}
 	goto q6
@@ -2499,10 +2499,10 @@ p22:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(10, ts, f, 22)
 	case aotrt.PendingLocals:
-		aotCountKind(10, 23) // frame locals changed by pending work
+		aotCountKind(10, 24) // frame locals changed by pending work
 		goto w22
 	case aotrt.PendingBreaker:
-		aotCountKind(10, 24) // eval breaker after pending work
+		aotCountKind(10, 25) // eval breaker after pending work
 		goto w22
 	}
 	goto r22
@@ -2710,33 +2710,33 @@ q0:
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 6)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 6, 7)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c6
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c6
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c6
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c6
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c6
 	}
 	t4b = xb
@@ -2781,33 +2781,33 @@ L11:
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 15)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 15, 16)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c15
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c15
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c15
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c15
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c15
 	}
 	t4b = xb
@@ -2852,33 +2852,33 @@ L20:
 	xb, ok = aotrt.AsBool(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 24)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 24, 25)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c24
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c24
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c24
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c24
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c24
 	}
 	t4b = xb
@@ -2924,34 +2924,34 @@ L29:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 34)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetFloat(f, 8, t8f)
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 34, 35)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c34
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c34
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c34
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c34
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c34
 	}
 	t4i = xi
@@ -2985,34 +2985,34 @@ L29:
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 40)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetFloat(f, 8, t8f)
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 40, 41)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c40
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c40
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c40
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c40
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c40
 	}
 	t4f = xf
@@ -3049,34 +3049,34 @@ L29:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 45)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetFloat(f, 7, t7f)
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 45, 46)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c45
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c45
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c45
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c45
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c45
 	}
 	t4i = xi
@@ -3109,34 +3109,34 @@ L29:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 50)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetFloat(f, 7, t7f)
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 50, 51)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c50
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c50
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c50
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c50
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c50
 	}
 	t4i = xi
@@ -3170,34 +3170,34 @@ L29:
 	xf, ok = aotrt.AsFloat(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(11, 19) // callee raised
+			aotCountKind(11, 20) // callee raised
 			return aotCountUnwind(11, ts, f, 56)
 		}
-		aotCountKind(11, 20) // callee result of another type
+		aotCountKind(11, 21) // callee result of another type
 		aotrt.SetFloat(f, 8, t8f)
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(11, ts, f, 56, 57)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_a, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c56
 		}
 		if l1_x, ok = aotrt.AsFloat(aotrt.Local(f, 1)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c56
 		}
 		if l2_p, ok = aotrt.AsBool(aotrt.Local(f, 2)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c56
 		}
 		if l3_k, ok = aotrt.AsFloat(aotrt.Local(f, 3)); !ok {
-			aotCountKind(11, 21) // frame locals changed during the call
+			aotCountKind(11, 22) // frame locals changed during the call
 			goto c56
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(11, 22) // eval breaker after the call
+		aotCountKind(11, 23) // eval breaker after the call
 		goto c56
 	}
 	t4f = xf
@@ -3218,10 +3218,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(11, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(11, 23) // frame locals changed by pending work
+		aotCountKind(11, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(11, 24) // eval breaker after pending work
+		aotCountKind(11, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -3430,17 +3430,17 @@ q0:
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_x) {
 		xb = float64(l0_a) < l1_x
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_x, l0_a, aotrt.CmpGt); !ok {
-		aotCountKind(12, 17) // C recursion near the limit
+		aotCountKind(12, 18) // C recursion near the limit
 		goto s1
 	}
 	t3b = xb
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(12, 17) // C recursion near the limit
+		aotCountKind(12, 18) // C recursion near the limit
 		goto s3
 	}
 	t4b = false
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(12, 17) // C recursion near the limit
+		aotCountKind(12, 18) // C recursion near the limit
 		goto s4
 	}
 	t3b = aotrt.BoolInt(t3b) == aotrt.BoolInt(t4b)
@@ -3448,7 +3448,7 @@ q0:
 		goto L7
 	}
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(12, 17) // C recursion near the limit
+		aotCountKind(12, 18) // C recursion near the limit
 		goto s6
 	}
 	t3b = aotrt.BoolInt(l2_p) < l0_a
@@ -3469,10 +3469,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(12, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(12, 23) // frame locals changed by pending work
+		aotCountKind(12, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(12, 24) // eval breaker after pending work
+		aotCountKind(12, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -3566,21 +3566,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(13, 19) // callee raised
+			aotCountKind(13, 20) // callee raised
 			return aotCountUnwind(13, ts, f, 4)
 		}
-		aotCountKind(13, 20) // callee result of another type
+		aotCountKind(13, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(13, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(13, 21) // frame locals changed during the call
+			aotCountKind(13, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(13, 22) // eval breaker after the call
+		aotCountKind(13, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -3600,10 +3600,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(13, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(13, 23) // frame locals changed by pending work
+		aotCountKind(13, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(13, 24) // eval breaker after pending work
+		aotCountKind(13, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -3718,21 +3718,21 @@ L6:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(14, 19) // callee raised
+			aotCountKind(14, 20) // callee raised
 			return aotCountUnwind(14, ts, f, 10)
 		}
-		aotCountKind(14, 20) // callee result of another type
+		aotCountKind(14, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(14, ts, f, 10, 11)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(14, 21) // frame locals changed during the call
+			aotCountKind(14, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(14, 22) // eval breaker after the call
+		aotCountKind(14, 23) // eval breaker after the call
 		goto c10
 	}
 	t1i = xi
@@ -3752,10 +3752,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(14, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(14, 23) // frame locals changed by pending work
+		aotCountKind(14, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(14, 24) // eval breaker after pending work
+		aotCountKind(14, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -3850,19 +3850,19 @@ q0:
 	}
 	if !aotrt.MathCache(f, 6, aotrt.MathSqrt) {
 		if !aotrt.FillRoom(ts, 1) {
-			aotCountKind(15, 17) // C recursion near the limit
+			aotCountKind(15, 18) // C recursion near the limit
 			goto s6
 		}
 		aotrt.SetValue(f, 2, t2v)
 		aotrt.SetNull(f, 3)
 		aotrt.SetFloat(f, 4, t4f)
 		if !aotrt.MathFill(ts, f, 6, aotrt.MathSqrt) {
-			aotCountKind(15, 18) // call cache not the hit
+			aotCountKind(15, 19) // call cache not the hit
 			goto s6
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
-		aotCountKind(15, 17) // C recursion near the limit
+		aotCountKind(15, 18) // C recursion near the limit
 		goto s6
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 6, t4f)
@@ -3889,10 +3889,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(15, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(15, 23) // frame locals changed by pending work
+		aotCountKind(15, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(15, 24) // eval breaker after pending work
+		aotCountKind(15, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -3907,10 +3907,10 @@ p6:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(15, ts, f, 6)
 	case aotrt.PendingLocals:
-		aotCountKind(15, 23) // frame locals changed by pending work
+		aotCountKind(15, 24) // frame locals changed by pending work
 		goto w6
 	case aotrt.PendingBreaker:
-		aotCountKind(15, 24) // eval breaker after pending work
+		aotCountKind(15, 25) // eval breaker after pending work
 		goto w6
 	}
 	goto q6
@@ -3971,10 +3971,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(16, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(16, 23) // frame locals changed by pending work
+		aotCountKind(16, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(16, 24) // eval breaker after pending work
+		aotCountKind(16, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4034,21 +4034,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(17, 19) // callee raised
+			aotCountKind(17, 20) // callee raised
 			return aotCountUnwind(17, ts, f, 4)
 		}
-		aotCountKind(17, 20) // callee result of another type
+		aotCountKind(17, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(17, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(17, 21) // frame locals changed during the call
+			aotCountKind(17, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(17, 22) // eval breaker after the call
+		aotCountKind(17, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -4068,10 +4068,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(17, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(17, 23) // frame locals changed by pending work
+		aotCountKind(17, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(17, 24) // eval breaker after pending work
+		aotCountKind(17, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4136,10 +4136,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(18, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(18, 23) // frame locals changed by pending work
+		aotCountKind(18, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(18, 24) // eval breaker after pending work
+		aotCountKind(18, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4193,10 +4193,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(19, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(19, 23) // frame locals changed by pending work
+		aotCountKind(19, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(19, 24) // eval breaker after pending work
+		aotCountKind(19, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4249,10 +4249,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(20, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(20, 23) // frame locals changed by pending work
+		aotCountKind(20, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(20, 24) // eval breaker after pending work
+		aotCountKind(20, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4286,7 +4286,7 @@ func aotBody_kern_Seq__none(ts *aotrt.Thread, fn *aotrt.Function, l0_x int64) ao
 	}
 q0:
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(21, 17) // C recursion near the limit
+		aotCountKind(21, 18) // C recursion near the limit
 		goto s2
 	}
 	t1b = false
@@ -4302,10 +4302,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(21, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(21, 23) // frame locals changed by pending work
+		aotCountKind(21, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(21, 24) // eval breaker after pending work
+		aotCountKind(21, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4340,7 +4340,7 @@ func aotBody_kern_Slt__bool(ts *aotrt.Thread, fn *aotrt.Function, l0_p bool, l1_
 	}
 q0:
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(22, 17) // C recursion near the limit
+		aotCountKind(22, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = aotrt.BoolInt(l0_p) < l1_a
@@ -4358,10 +4358,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(22, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(22, 23) // frame locals changed by pending work
+		aotCountKind(22, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(22, 24) // eval breaker after pending work
+		aotCountKind(22, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4400,7 +4400,7 @@ q0:
 	if aotrt.Small48(l0_a) || !aotrt.Finite(l1_x) {
 		xb = float64(l0_a) < l1_x
 	} else if xb, ok = aotrt.CompareFloatInt(ts, l1_x, l0_a, aotrt.CmpGt); !ok {
-		aotCountKind(23, 17) // C recursion near the limit
+		aotCountKind(23, 18) // C recursion near the limit
 		goto s1
 	}
 	t2b = xb
@@ -4418,10 +4418,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(23, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(23, 23) // frame locals changed by pending work
+		aotCountKind(23, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(23, 24) // eval breaker after pending work
+		aotCountKind(23, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4479,7 +4479,7 @@ q0:
 	}
 	if !aotrt.HitFastKw(f, 5) {
 		if !aotrt.FillRoom(ts, 2) {
-			aotCountKind(24, 17) // C recursion near the limit
+			aotCountKind(24, 18) // C recursion near the limit
 			goto s5
 		}
 		aotrt.SetValue(f, 2, t2v)
@@ -4487,12 +4487,12 @@ q0:
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetInt(f, 5, t5i)
 		if !aotrt.FillFastKw(ts, f, 5) {
-			aotCountKind(24, 18) // call cache not the hit
+			aotCountKind(24, 19) // call cache not the hit
 			goto s5
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(24, 17) // C recursion near the limit
+		aotCountKind(24, 18) // C recursion near the limit
 		goto s5
 	}
 	xi = t4i
@@ -4518,10 +4518,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(24, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(24, 23) // frame locals changed by pending work
+		aotCountKind(24, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(24, 24) // eval breaker after pending work
+		aotCountKind(24, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4536,10 +4536,10 @@ p5:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(24, ts, f, 5)
 	case aotrt.PendingLocals:
-		aotCountKind(24, 23) // frame locals changed by pending work
+		aotCountKind(24, 24) // frame locals changed by pending work
 		goto w5
 	case aotrt.PendingBreaker:
-		aotCountKind(24, 24) // eval breaker after pending work
+		aotCountKind(24, 25) // eval breaker after pending work
 		goto w5
 	}
 	goto q5
@@ -4605,7 +4605,7 @@ q0:
 	}
 	if !aotrt.HitFastKw(f, 5) {
 		if !aotrt.FillRoom(ts, 2) {
-			aotCountKind(25, 17) // C recursion near the limit
+			aotCountKind(25, 18) // C recursion near the limit
 			goto s5
 		}
 		aotrt.SetValue(f, 2, t2v)
@@ -4613,12 +4613,12 @@ q0:
 		aotrt.SetFloat(f, 4, t4f)
 		aotrt.SetFloat(f, 5, t5f)
 		if !aotrt.FillFastKw(ts, f, 5) {
-			aotCountKind(25, 18) // call cache not the hit
+			aotCountKind(25, 19) // call cache not the hit
 			goto s5
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(25, 17) // C recursion near the limit
+		aotCountKind(25, 18) // C recursion near the limit
 		goto s5
 	}
 	xf = t4f
@@ -4644,10 +4644,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(25, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(25, 23) // frame locals changed by pending work
+		aotCountKind(25, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(25, 24) // eval breaker after pending work
+		aotCountKind(25, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4662,10 +4662,10 @@ p5:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(25, ts, f, 5)
 	case aotrt.PendingLocals:
-		aotCountKind(25, 23) // frame locals changed by pending work
+		aotCountKind(25, 24) // frame locals changed by pending work
 		goto w5
 	case aotrt.PendingBreaker:
-		aotCountKind(25, 24) // eval breaker after pending work
+		aotCountKind(25, 25) // eval breaker after pending work
 		goto w5
 	}
 	goto q5
@@ -4727,19 +4727,19 @@ q0:
 	}
 	if !aotrt.CacheO(f, 4) {
 		if !aotrt.FillRoom(ts, 1) {
-			aotCountKind(26, 17) // C recursion near the limit
+			aotCountKind(26, 18) // C recursion near the limit
 			goto s4
 		}
 		aotrt.SetValue(f, 1, t1v)
 		aotrt.SetNull(f, 2)
 		aotrt.SetInt(f, 3, t3i)
 		if !aotrt.FillO(ts, f, 4) {
-			aotCountKind(26, 18) // call cache not the hit
+			aotCountKind(26, 19) // call cache not the hit
 			goto s4
 		}
 	}
 	if !aotrt.CallRoom(ts) {
-		aotCountKind(26, 17) // C recursion near the limit
+		aotCountKind(26, 18) // C recursion near the limit
 		goto s4
 	}
 	xi, ok = aotrt.AbsInt(t3i)
@@ -4764,10 +4764,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(26, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(26, 23) // frame locals changed by pending work
+		aotCountKind(26, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(26, 24) // eval breaker after pending work
+		aotCountKind(26, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4781,10 +4781,10 @@ p4:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(26, ts, f, 4)
 	case aotrt.PendingLocals:
-		aotCountKind(26, 23) // frame locals changed by pending work
+		aotCountKind(26, 24) // frame locals changed by pending work
 		goto w4
 	case aotrt.PendingBreaker:
-		aotCountKind(26, 24) // eval breaker after pending work
+		aotCountKind(26, 25) // eval breaker after pending work
 		goto w4
 	}
 	goto q4
@@ -4848,19 +4848,19 @@ q0:
 	}
 	if !aotrt.MathCache(f, 4, aotrt.MathFloor) {
 		if !aotrt.FillRoom(ts, 2) {
-			aotCountKind(27, 17) // C recursion near the limit
+			aotCountKind(27, 18) // C recursion near the limit
 			goto s4
 		}
 		aotrt.SetValue(f, 1, t1v)
 		aotrt.SetNull(f, 2)
 		aotrt.SetInt(f, 3, t3i)
 		if !aotrt.MathFill(ts, f, 4, aotrt.MathFloor) {
-			aotCountKind(27, 18) // call cache not the hit
+			aotCountKind(27, 19) // call cache not the hit
 			goto s4
 		}
 	}
 	if !aotrt.CompareRoom(ts) {
-		aotCountKind(27, 17) // C recursion near the limit
+		aotCountKind(27, 18) // C recursion near the limit
 		goto s4
 	}
 	t1i = t3i
@@ -4880,10 +4880,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(27, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(27, 23) // frame locals changed by pending work
+		aotCountKind(27, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(27, 24) // eval breaker after pending work
+		aotCountKind(27, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -4897,10 +4897,10 @@ p4:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(27, ts, f, 4)
 	case aotrt.PendingLocals:
-		aotCountKind(27, 23) // frame locals changed by pending work
+		aotCountKind(27, 24) // frame locals changed by pending work
 		goto w4
 	case aotrt.PendingBreaker:
-		aotCountKind(27, 24) // eval breaker after pending work
+		aotCountKind(27, 25) // eval breaker after pending work
 		goto w4
 	}
 	goto q4
@@ -4969,19 +4969,19 @@ q0:
 	}
 	if !aotrt.MathCache(f, 4, aotrt.MathSqrt) {
 		if !aotrt.FillRoom(ts, 1) {
-			aotCountKind(28, 17) // C recursion near the limit
+			aotCountKind(28, 18) // C recursion near the limit
 			goto s4
 		}
 		aotrt.SetValue(f, 1, t1v)
 		aotrt.SetNull(f, 2)
 		aotrt.SetFloat(f, 3, t3f)
 		if !aotrt.MathFill(ts, f, 4, aotrt.MathSqrt) {
-			aotCountKind(28, 18) // call cache not the hit
+			aotCountKind(28, 19) // call cache not the hit
 			goto s4
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
-		aotCountKind(28, 17) // C recursion near the limit
+		aotCountKind(28, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 4, t3f)
@@ -5006,10 +5006,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(28, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(28, 23) // frame locals changed by pending work
+		aotCountKind(28, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(28, 24) // eval breaker after pending work
+		aotCountKind(28, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5023,10 +5023,10 @@ p4:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(28, ts, f, 4)
 	case aotrt.PendingLocals:
-		aotCountKind(28, 23) // frame locals changed by pending work
+		aotCountKind(28, 24) // frame locals changed by pending work
 		goto w4
 	case aotrt.PendingBreaker:
-		aotCountKind(28, 24) // eval breaker after pending work
+		aotCountKind(28, 25) // eval breaker after pending work
 		goto w4
 	}
 	goto q4
@@ -5099,7 +5099,7 @@ q0:
 	}
 	if !aotrt.MathCache(f, 5, aotrt.MathAtan2) {
 		if !aotrt.FillRoom(ts, 1) {
-			aotCountKind(29, 17) // C recursion near the limit
+			aotCountKind(29, 18) // C recursion near the limit
 			goto s5
 		}
 		aotrt.SetValue(f, 2, t2v)
@@ -5107,12 +5107,12 @@ q0:
 		aotrt.SetFloat(f, 4, t4f)
 		aotrt.SetFloat(f, 5, t5f)
 		if !aotrt.MathFill(ts, f, 5, aotrt.MathAtan2) {
-			aotCountKind(29, 18) // call cache not the hit
+			aotCountKind(29, 19) // call cache not the hit
 			goto s5
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathAtan2) {
-		aotCountKind(29, 17) // C recursion near the limit
+		aotCountKind(29, 18) // C recursion near the limit
 		goto s5
 	}
 	xf, ok = aotrt.Math2(ts, f, 5, aotrt.MathAtan2, t4f, t5f)
@@ -5139,10 +5139,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(29, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(29, 23) // frame locals changed by pending work
+		aotCountKind(29, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(29, 24) // eval breaker after pending work
+		aotCountKind(29, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5157,10 +5157,10 @@ p5:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(29, ts, f, 5)
 	case aotrt.PendingLocals:
-		aotCountKind(29, 23) // frame locals changed by pending work
+		aotCountKind(29, 24) // frame locals changed by pending work
 		goto w5
 	case aotrt.PendingBreaker:
-		aotCountKind(29, 24) // eval breaker after pending work
+		aotCountKind(29, 25) // eval breaker after pending work
 		goto w5
 	}
 	goto q5
@@ -5228,10 +5228,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(30, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(30, 23) // frame locals changed by pending work
+		aotCountKind(30, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(30, 24) // eval breaker after pending work
+		aotCountKind(30, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5295,21 +5295,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(31, 19) // callee raised
+			aotCountKind(31, 20) // callee raised
 			return aotCountUnwind(31, ts, f, 4)
 		}
-		aotCountKind(31, 20) // callee result of another type
+		aotCountKind(31, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(31, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(31, 21) // frame locals changed during the call
+			aotCountKind(31, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(31, 22) // eval breaker after the call
+		aotCountKind(31, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -5329,10 +5329,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(31, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(31, 23) // frame locals changed by pending work
+		aotCountKind(31, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(31, 24) // eval breaker after pending work
+		aotCountKind(31, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5399,10 +5399,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(32, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(32, 23) // frame locals changed by pending work
+		aotCountKind(32, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(32, 24) // eval breaker after pending work
+		aotCountKind(32, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5466,21 +5466,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(33, 19) // callee raised
+			aotCountKind(33, 20) // callee raised
 			return aotCountUnwind(33, ts, f, 4)
 		}
-		aotCountKind(33, 20) // callee result of another type
+		aotCountKind(33, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(33, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(33, 21) // frame locals changed during the call
+			aotCountKind(33, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(33, 22) // eval breaker after the call
+		aotCountKind(33, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -5500,10 +5500,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(33, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(33, 23) // frame locals changed by pending work
+		aotCountKind(33, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(33, 24) // eval breaker after pending work
+		aotCountKind(33, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5570,10 +5570,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(34, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(34, 23) // frame locals changed by pending work
+		aotCountKind(34, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(34, 24) // eval breaker after pending work
+		aotCountKind(34, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5628,10 +5628,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(35, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(35, 23) // frame locals changed by pending work
+		aotCountKind(35, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(35, 24) // eval breaker after pending work
+		aotCountKind(35, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5687,10 +5687,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(36, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(36, 23) // frame locals changed by pending work
+		aotCountKind(36, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(36, 24) // eval breaker after pending work
+		aotCountKind(36, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5746,10 +5746,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(37, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(37, 23) // frame locals changed by pending work
+		aotCountKind(37, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(37, 24) // eval breaker after pending work
+		aotCountKind(37, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5809,10 +5809,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(38, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(38, 23) // frame locals changed by pending work
+		aotCountKind(38, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(38, 24) // eval breaker after pending work
+		aotCountKind(38, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -5886,21 +5886,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(39, 19) // callee raised
+			aotCountKind(39, 20) // callee raised
 			return aotCountUnwind(39, ts, f, 4)
 		}
-		aotCountKind(39, 20) // callee result of another type
+		aotCountKind(39, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(39, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(39, 21) // frame locals changed during the call
+			aotCountKind(39, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(39, 22) // eval breaker after the call
+		aotCountKind(39, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -5920,10 +5920,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(39, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(39, 23) // frame locals changed by pending work
+		aotCountKind(39, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(39, 24) // eval breaker after pending work
+		aotCountKind(39, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -6003,21 +6003,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(40, 19) // callee raised
+			aotCountKind(40, 20) // callee raised
 			return aotCountUnwind(40, ts, f, 4)
 		}
-		aotCountKind(40, 20) // callee result of another type
+		aotCountKind(40, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(40, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(40, 21) // frame locals changed during the call
+			aotCountKind(40, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(40, 22) // eval breaker after the call
+		aotCountKind(40, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -6037,10 +6037,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(40, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(40, 23) // frame locals changed by pending work
+		aotCountKind(40, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(40, 24) // eval breaker after pending work
+		aotCountKind(40, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -6115,19 +6115,19 @@ q0:
 	}
 	if !aotrt.MathCache(f, 4, aotrt.MathSqrt) {
 		if !aotrt.FillRoom(ts, 1) {
-			aotCountKind(41, 17) // C recursion near the limit
+			aotCountKind(41, 18) // C recursion near the limit
 			goto s4
 		}
 		aotrt.SetValue(f, 1, t1v)
 		aotrt.SetNull(f, 2)
 		aotrt.SetFloat(f, 3, t3f)
 		if !aotrt.MathFill(ts, f, 4, aotrt.MathSqrt) {
-			aotCountKind(41, 18) // call cache not the hit
+			aotCountKind(41, 19) // call cache not the hit
 			goto s4
 		}
 	}
 	if !aotrt.MathRoom(ts, aotrt.MathSqrt) {
-		aotCountKind(41, 17) // C recursion near the limit
+		aotCountKind(41, 18) // C recursion near the limit
 		goto s4
 	}
 	xf, ok = aotrt.Sqrt(ts, f, 4, t3f)
@@ -6159,10 +6159,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(41, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(41, 23) // frame locals changed by pending work
+		aotCountKind(41, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(41, 24) // eval breaker after pending work
+		aotCountKind(41, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -6176,10 +6176,10 @@ p4:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(41, ts, f, 4)
 	case aotrt.PendingLocals:
-		aotCountKind(41, 23) // frame locals changed by pending work
+		aotCountKind(41, 24) // frame locals changed by pending work
 		goto w4
 	case aotrt.PendingBreaker:
-		aotCountKind(41, 24) // eval breaker after pending work
+		aotCountKind(41, 25) // eval breaker after pending work
 		goto w4
 	}
 	goto q4
@@ -6324,10 +6324,10 @@ L8:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(42, 19) // callee raised
+			aotCountKind(42, 20) // callee raised
 			return aotCountUnwind(42, ts, f, 14)
 		}
-		aotCountKind(42, 20) // callee result of another type
+		aotCountKind(42, 21) // callee result of another type
 		aotrt.SetRangeIter(f, 6, t6nx, t6sp, t6ln)
 		aotrt.SetInt(f, 7, t7i)
 		aotrt.SetValue(f, 3, r)
@@ -6335,20 +6335,20 @@ L8:
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(42, 21) // frame locals changed during the call
+			aotCountKind(42, 22) // frame locals changed during the call
 			goto c14
 		}
 		if l1_s, ok = aotrt.AsInt(aotrt.Local(f, 1)); !ok {
-			aotCountKind(42, 21) // frame locals changed during the call
+			aotCountKind(42, 22) // frame locals changed during the call
 			goto c14
 		}
 		if l2_i, ok = aotrt.AsInt(aotrt.Local(f, 2)); !ok {
-			aotCountKind(42, 21) // frame locals changed during the call
+			aotCountKind(42, 22) // frame locals changed during the call
 			goto c14
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(42, 22) // eval breaker after the call
+		aotCountKind(42, 23) // eval breaker after the call
 		goto c14
 	}
 	t3i = xi
@@ -6378,10 +6378,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(42, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(42, 23) // frame locals changed by pending work
+		aotCountKind(42, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(42, 24) // eval breaker after pending work
+		aotCountKind(42, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -6396,10 +6396,10 @@ p6:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(42, ts, f, 6)
 	case aotrt.PendingLocals:
-		aotCountKind(42, 23) // frame locals changed by pending work
+		aotCountKind(42, 24) // frame locals changed by pending work
 		goto w6
 	case aotrt.PendingBreaker:
-		aotCountKind(42, 24) // eval breaker after pending work
+		aotCountKind(42, 25) // eval breaker after pending work
 		goto w6
 	}
 	goto q6
@@ -6418,10 +6418,10 @@ p17:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(42, ts, f, 17)
 	case aotrt.PendingLocals:
-		aotCountKind(42, 23) // frame locals changed by pending work
+		aotCountKind(42, 24) // frame locals changed by pending work
 		goto w17
 	case aotrt.PendingBreaker:
-		aotCountKind(42, 24) // eval breaker after pending work
+		aotCountKind(42, 25) // eval breaker after pending work
 		goto w17
 	}
 	goto r17
@@ -6530,21 +6530,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(43, 19) // callee raised
+			aotCountKind(43, 20) // callee raised
 			return aotCountUnwind(43, ts, f, 4)
 		}
-		aotCountKind(43, 20) // callee result of another type
+		aotCountKind(43, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(43, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(43, 21) // frame locals changed during the call
+			aotCountKind(43, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(43, 22) // eval breaker after the call
+		aotCountKind(43, 23) // eval breaker after the call
 		goto c4
 	}
 	t4i = xi
@@ -6565,22 +6565,22 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(43, 19) // callee raised
+			aotCountKind(43, 20) // callee raised
 			return aotCountUnwind(43, ts, f, 8)
 		}
-		aotCountKind(43, 20) // callee result of another type
+		aotCountKind(43, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(43, ts, f, 8, 9)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(43, 21) // frame locals changed during the call
+			aotCountKind(43, 22) // frame locals changed during the call
 			goto c8
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(43, 22) // eval breaker after the call
+		aotCountKind(43, 23) // eval breaker after the call
 		goto c8
 	}
 	t1i = xi
@@ -6599,10 +6599,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(43, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(43, 23) // frame locals changed by pending work
+		aotCountKind(43, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(43, 24) // eval breaker after pending work
+		aotCountKind(43, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -6701,21 +6701,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(44, 19) // callee raised
+			aotCountKind(44, 20) // callee raised
 			return aotCountUnwind(44, ts, f, 4)
 		}
-		aotCountKind(44, 20) // callee result of another type
+		aotCountKind(44, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(44, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_x, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(44, 21) // frame locals changed during the call
+			aotCountKind(44, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(44, 22) // eval breaker after the call
+		aotCountKind(44, 23) // eval breaker after the call
 		goto c4
 	}
 	t1i = xi
@@ -6735,10 +6735,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(44, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(44, 23) // frame locals changed by pending work
+		aotCountKind(44, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(44, 24) // eval breaker after pending work
+		aotCountKind(44, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -6843,21 +6843,21 @@ L6:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(45, 19) // callee raised
+			aotCountKind(45, 20) // callee raised
 			return aotCountUnwind(45, ts, f, 10)
 		}
-		aotCountKind(45, 20) // callee result of another type
+		aotCountKind(45, 21) // callee result of another type
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(45, ts, f, 10, 11)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(45, 21) // frame locals changed during the call
+			aotCountKind(45, 22) // frame locals changed during the call
 			goto c10
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(45, 22) // eval breaker after the call
+		aotCountKind(45, 23) // eval breaker after the call
 		goto c10
 	}
 	t1i = xi
@@ -6877,10 +6877,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(45, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(45, 23) // frame locals changed by pending work
+		aotCountKind(45, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(45, 24) // eval breaker after pending work
+		aotCountKind(45, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -6975,21 +6975,21 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(46, 19) // callee raised
+			aotCountKind(46, 20) // callee raised
 			return aotCountUnwind(46, ts, f, 4)
 		}
-		aotCountKind(46, 20) // callee result of another type
+		aotCountKind(46, 21) // callee result of another type
 		aotrt.SetValue(f, 4, r)
 		return aotCountAfter(46, ts, f, 4, 5)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(46, 21) // frame locals changed during the call
+			aotCountKind(46, 22) // frame locals changed during the call
 			goto c4
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(46, 22) // eval breaker after the call
+		aotCountKind(46, 23) // eval breaker after the call
 		goto c4
 	}
 	t4i = xi
@@ -7010,22 +7010,22 @@ q0:
 	xi, ok = aotrt.AsInt(r)
 	if !ok {
 		if r.IsNULL() {
-			aotCountKind(46, 19) // callee raised
+			aotCountKind(46, 20) // callee raised
 			return aotCountUnwind(46, ts, f, 8)
 		}
-		aotCountKind(46, 20) // callee result of another type
+		aotCountKind(46, 21) // callee result of another type
 		aotrt.SetInt(f, 4, t4i)
 		aotrt.SetValue(f, 1, r)
 		return aotCountAfter(46, ts, f, 8, 9)
 	}
 	if aotrt.HasFrameObject(f) {
 		if l0_n, ok = aotrt.AsInt(aotrt.Local(f, 0)); !ok {
-			aotCountKind(46, 21) // frame locals changed during the call
+			aotCountKind(46, 22) // frame locals changed during the call
 			goto c8
 		}
 	}
 	if aotrt.NoEntry(ts) {
-		aotCountKind(46, 22) // eval breaker after the call
+		aotCountKind(46, 23) // eval breaker after the call
 		goto c8
 	}
 	t1i = xi
@@ -7044,10 +7044,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(46, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(46, 23) // frame locals changed by pending work
+		aotCountKind(46, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(46, 24) // eval breaker after pending work
+		aotCountKind(46, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -7131,10 +7131,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(47, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(47, 23) // frame locals changed by pending work
+		aotCountKind(47, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(47, 24) // eval breaker after pending work
+		aotCountKind(47, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -7189,10 +7189,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(48, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(48, 23) // frame locals changed by pending work
+		aotCountKind(48, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(48, 24) // eval breaker after pending work
+		aotCountKind(48, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -7247,10 +7247,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(49, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(49, 23) // frame locals changed by pending work
+		aotCountKind(49, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(49, 24) // eval breaker after pending work
+		aotCountKind(49, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0
@@ -7291,10 +7291,10 @@ p0:
 	case aotrt.PendingRaised:
 		return aotCountUnwind(50, ts, f, 0)
 	case aotrt.PendingLocals:
-		aotCountKind(50, 23) // frame locals changed by pending work
+		aotCountKind(50, 24) // frame locals changed by pending work
 		goto w0
 	case aotrt.PendingBreaker:
-		aotCountKind(50, 24) // eval breaker after pending work
+		aotCountKind(50, 25) // eval breaker after pending work
 		goto w0
 	}
 	goto q0

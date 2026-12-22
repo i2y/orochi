@@ -1538,6 +1538,10 @@ for name, run in runs:
     print(name, bad)
 `)
 	fastRan(t, fastFib, fastEven, fastTotal, fastFill, fastChain, fastGuarded, fastFar, fastBump2)
+	for i := range fastNum {
+		t.Logf("%s: %d entered, %d refused", fastNames[i], fastEntries[i].Load(), fastRefused[i].Load())
+	}
+	t.Logf("%d works", fastCount.Load())
 	if n := fastCount.Load(); n < 100 {
 		t.Errorf("the work ran %d times for the compiled code", n)
 	}

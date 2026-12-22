@@ -642,7 +642,7 @@ func (fg *funcGen) callOf(pc int, in bytecode.Instr) (*Call, []int, error) {
 
 // emitCallFunc writes the call of an accepted function.
 func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
-	call, args, err := fg.callOf(pc, in)
+	call, _, err := fg.callOf(pc, in)
 	if err != nil {
 		return err
 	}
@@ -651,24 +651,14 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	if callee == nil {
 		return fmt.Errorf("the callee %s is not a function of the program", call.Name)
 	}
-	if len(args) != len(callee.fn.Params) {
-		return fmt.Errorf("%d arguments for %d parameters", len(args), len(callee.fn.Params))
-	}
 	// StopCallee: the callable is not the function that the code was
 	// compiled for, or the Python recursion has no room: the interpreter
 	// makes the call, from the state before it.
 	fg.line("%s = aotrt.Callee(%s, &%s)", fg.scratch("callee"), fg.regVar(B, KindFunc), callee.funcVar())
 	fg.stopIf(StopCallee, "callee == nil || !aotrt.CanCall(ts)", pc)
-	argExprs := []string{"ts", "callee"}
-	for i, r := range args {
-		switch t, p := fg.slot(pc, r).Type, callee.fn.Params[i]; {
-		case !passes(t, p):
-			return fmt.Errorf("argument %d is %s for a parameter %s", i, t, p)
-		case p.Kind.IsAny():
-			argExprs = append(argExprs, fg.box(pc, r))
-		default:
-			argExprs = append(argExprs, fg.data(pc, r))
-		}
+	args, err := fg.callArgs(pc, in, call, callee.fn)
+	if err != nil {
+		return err
 	}
 	// The code that the callee runs can read the frame's locals and its
 	// line (a frame object, a traceback): the frame gets them. The
@@ -676,7 +666,7 @@ func emitCallFunc(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	// interpreter after the call: those live after it, and the result.
 	fg.writeLocals(&fg.body, pc, fg.dirty[pc])
 	fg.line("aotrt.SetPC(f, %d)", pc)
-	fg.line("%s = %s(%s)", fg.scratch("r"), callee.body(), strings.Join(argExprs, ", "))
+	fg.line("%s = %s(%s)", fg.scratch("r"), callee.body(), strings.Join(append([]string{"ts", "callee"}, args...), ", "))
 	var live bytes.Buffer
 	for _, r := range fg.fn.Instrs[pc].LiveAfter {
 		fg.setReg(&live, int(r), fg.slot(pc, int(r)).Type)

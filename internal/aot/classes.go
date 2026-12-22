@@ -33,8 +33,10 @@ type class struct {
 	// enum is set for an enumeration, whose attributes are its members.
 	enum bool
 	// mro are the class and its bases in the order in which an attribute is
-	// looked up. family is mro and the classes that derive from the class.
+	// looked up. family is mro and the classes that derive from the class,
+	// with theirs: all whose methods an instance of the class can have.
 	mro, family []*class
+	table       *classTable
 	// defs are the methods, and attrs what is known of the other attributes
 	// that the statements of the class and of its methods name.
 	defs  map[string]*defInfo

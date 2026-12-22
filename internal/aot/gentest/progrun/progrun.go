@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/i2y/orochi/internal/aot"
@@ -41,6 +42,8 @@ type Options struct {
 	Cache     string            // a directory for the bytecode of the standard library, "": in Work
 	Modules   map[string]string // the sources of modules that the programs import, which stay interpreted
 	Env       []string          // more environment of the runs with compiled code (Disturb...)
+	Control   bool              // apply Env to a second interpreted run in place of the compiled one
+	Embed     string            // one of EmbedModes, to run the programs as a Go program that embeds orochi, or ""
 	Python    string            // CPython, to run the programs a third time, or ""
 	Timeout   time.Duration     // of one program
 	Processes int               // that run programs at the same time
@@ -68,6 +71,7 @@ type Result struct {
 	Accepted  int    // functions with compiled code
 	Entries   int64  // how often compiled code was entered
 	Stops     int64  // how often it stopped
+	Disturbed string // what disturbed the second run, and how often
 }
 
 // childResult is what the binary prints for a program: a line before each of
@@ -82,9 +86,11 @@ type childResult struct {
 
 type manifest struct {
 	Root     string // has the directories aotc and aoti
+	Second   string // the directory of the second run
 	Cache    string
 	Programs []string
 	Env      []string
+	Embed    string
 }
 
 const mainSource = `package main
@@ -213,7 +219,11 @@ func Run(programs []Program, opts Options) ([]Result, error) {
 	if cache == "" {
 		cache = filepath.Join(work, "cache")
 	}
-	data, err := json.Marshal(manifest{Root: work, Cache: cache, Programs: names, Env: opts.Env})
+	second := "aotc"
+	if opts.Control {
+		second = "aoti"
+	}
+	data, err := json.Marshal(manifest{Root: work, Second: second, Cache: cache, Programs: names, Env: opts.Env, Embed: opts.Embed})
 	if err != nil {
 		return nil, err
 	}
@@ -361,15 +371,26 @@ read:
 			}
 			r := &results[c.Index]
 			r.Want, r.Entries, r.Stops = c.Want, c.Entries, c.Stops
+			if m := disturbedLine.FindStringSubmatch(c.Got); m != nil {
+				r.Disturbed = m[1]
+				c.Got = strings.Replace(c.Got, m[0], "", 1)
+			}
 			if r.Failure == Same {
 				r.Got = c.Got
+				if (len(opts.Env) != 0 || opts.Embed != "") && strings.Contains(c.Want, "RecursionError") {
+					continue // what disturbs it needs room as well
+				}
 				if c.Got != c.Want {
 					r.Failure = Differs
 				}
 			}
 		case <-timer.C:
 			hung = true
-			cmd.Process.Kill()
+			// SIGQUIT makes Go print the stacks of all goroutines.
+			if cmd.Process.Signal(syscall.SIGQUIT) != nil {
+				cmd.Process.Kill()
+			}
+			time.AfterFunc(5*time.Second, func() { cmd.Process.Kill() })
 			break read
 		}
 	}
@@ -399,6 +420,9 @@ read:
 	}
 	return index + step, nil
 }
+
+// disturbedLine is the line that the module disturb prints at the end.
+var disturbedLine = regexp.MustCompile(`(?m)^#disturbed (.*)\n`)
 
 // limitedWriter keeps the first n bytes.
 type limitedWriter struct {
@@ -481,7 +505,7 @@ func Diff(got, want string) string {
 			fmt.Fprintf(&b, "line %d: %.300s\n", i, w[min(i, len(w))-1])
 		}
 		fmt.Fprintf(&b, "line %d:\n  got:  %.300s\n  want: %.300s\n", i+1, gl, wl)
-		if shown++; shown == 4 {
+		if shown++; shown == 12 {
 			b.WriteString("...\n")
 			break
 		}
@@ -497,5 +521,18 @@ func (r *Result) Explain() string {
 	case Differs, Original:
 		return r.Failure + ":\n" + Diff(r.Got, r.Want)
 	}
-	return fmt.Sprintf("%s:\n%.3000s", r.Failure, r.Got)
+	return fmt.Sprintf("%s:\n%s", r.Failure, activeStacks(r.Got))
+}
+
+// activeStacks shortens the output of a process that Go ended: it leaves out
+// the stacks of goroutines of the Go runtime that wait.
+func activeStacks(s string) string {
+	parts := strings.Split(s, "\n\n")
+	kept := parts[:0]
+	for _, p := range parts {
+		if !strings.HasPrefix(p, "goroutine ") || strings.Contains(p, "github.com/i2y/orochi") || !strings.Contains(p, "gopark") {
+			kept = append(kept, p)
+		}
+	}
+	return fmt.Sprintf("%.12000s", strings.Join(kept, "\n\n"))
 }

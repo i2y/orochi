@@ -594,6 +594,10 @@ const (
 	// compiled code runs (StopPendingBreaker, StopCallBreaker), and pending
 	// work does not stop the call: the callee does it at its entry.
 	StopCallee
+	// StopDefault (the same, before the call): a parameter for which the
+	// call has no argument has no default now, or one of another type than
+	// the parameter was compiled for. The interpreter makes the call.
+	StopDefault
 	// StopCRecursion: an operation that the interpreter performs through a
 	// call that counts the C recursion (_Py_EnterRecursiveCallTstate) and
 	// raises RecursionError when too little of it is left. The C count of
@@ -743,6 +747,16 @@ const (
 	// arguments, before it has done anything: ord of a str that has not one
 	// character. The interpreter makes the call, which raises.
 	StopBuiltinError
+	// StopAttr (LoadAttr and StoreAttr): the object has no such attribute,
+	// or the interpreter has to load or store it: a property or another
+	// descriptor, a class with attribute functions of its own, an object
+	// that is no instance of the class that it was expected to be and gets
+	// its attributes in another way. Nothing has happened then.
+	StopAttr
+	// StopAttrType (LoadAttr): the value of the attribute is not of the type
+	// that the analysis found. The interpreter loads it again, which has no
+	// side effects.
+	StopAttrType
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -767,6 +781,7 @@ var stopNames = [...]string{
 	StopMathAttr:         "math attribute changed",
 	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
+	StopDefault:          "default of another type",
 	StopCRecursion:       "C recursion near the limit",
 	StopCallCache:        "call cache not the hit",
 	StopCallError:        "callee raised",
@@ -780,6 +795,8 @@ var stopNames = [...]string{
 	StopItemType:         "item of another type",
 	StopUnpackLength:     "unpacking of another length",
 	StopBuiltinError:     "builtin raises",
+	StopAttr:             "attribute for the interpreter",
+	StopAttrType:         "attribute of another type",
 }
 
 func (k StopKind) String() string {
@@ -847,8 +864,14 @@ type Call struct {
 	Name string
 	// Func is the typed form of the callee (CallFunc only).
 	Func *Function
-	// Args are the static types of the arguments, in order.
-	Args []Type
+	// Args are the static types of the arguments, in order. The last
+	// Keywords of them are those of the keywords.
+	Args     []Type
+	Keywords int
+	// Params says where each parameter of the callee gets its value
+	// (CallFunc only). It is nil when the arguments are the parameters, in
+	// their order.
+	Params []ArgSource
 	// Result is the static type of the result written into register A:
 	// for CallFunc the callee's return type (KindNever when its compiled
 	// code never returns, in which case the instruction has no successor

@@ -216,7 +216,6 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonContainer, "in or not in", bytecode.OpIn, bytecode.OpNotIn)
 	add(ReasonString, "an f-string", bytecode.OpBuildString, bytecode.OpFormatSimple, bytecode.OpFormatWithSpec, bytecode.OpConvertValue)
 	add(ReasonString, "a t-string", bytecode.OpBuildInterpolation, bytecode.OpBuildTemplate)
-	add(ReasonAttribute, "an attribute assignment", bytecode.OpStoreAttr)
 	add(ReasonAttribute, "an attribute deletion", bytecode.OpDeleteAttr)
 	add(ReasonAttribute, "super()", bytecode.OpLoadSuperAttr)
 	add(ReasonWith, "with", bytecode.OpLoadSpecial, bytecode.OpWithExceptStart)
@@ -226,7 +225,6 @@ var opRejection = func() map[bytecode.Op]rejectedOp {
 	add(ReasonAsync, "await or async for", bytecode.OpGetAwaitable, bytecode.OpGetAIter, bytecode.OpGetANext, bytecode.OpEndAsyncFor)
 	add(ReasonComp, "a comprehension", bytecode.OpListAppend, bytecode.OpSetAdd, bytecode.OpMapAdd)
 	add(ReasonClass, "a class statement", bytecode.OpLoadBuildClass)
-	add(ReasonCallShape, "a call with keyword arguments", bytecode.OpCallKw)
 	add(ReasonCallShape, "a call with * or ** arguments", bytecode.OpCallEx)
 	add(ReasonUnsupportedOp, "raise or assert", bytecode.OpRaise)
 	add(ReasonUnsupportedOp, "del of a local", bytecode.OpDeleteFast)
@@ -541,7 +539,7 @@ func (a *analysis) check() *result {
 		if info.Call != nil && info.Call.Kind == CallFunc {
 			callees[info.Call.Name] = true
 		}
-		if ins.Op == bytecode.OpCall || info.Class == opGeneric {
+		if ins.Op == bytecode.OpCall || ins.Op == bytecode.OpCallKw || info.Class == opGeneric {
 			for _, r := range liveRegs(pc + 1) {
 				if !slices.ContainsFunc(info.Writes, func(w regType) bool { return w.Reg == r }) && r != ins.A {
 					ti.LiveAfter = append(ti.LiveAfter, r)
