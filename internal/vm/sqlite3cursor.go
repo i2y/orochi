@@ -57,6 +57,7 @@ package vm
 import (
 	"strings"
 	"sync/atomic"
+	"unsafe"
 
 	"modernc.org/libc"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -661,12 +662,65 @@ func sqliteFetchOneRow(ts *ThreadState, self *sqliteCursor) Value {
 	return row
 }
 
-func sqliteStmtStep(ts *ThreadState, statement uintptr) int32 {
+func sqliteStmtStep(ts *ThreadState, db, statement uintptr) int32 {
 	tls := sqliteThreadTLS(ts)
+	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_step(tls, statement)
+	call.end()
 	PyEval_RestoreThread(save)
 	return rc
+}
+
+// sqliteCall is a call of SQLite that can run for as long as the program
+// likes: a statement, or the wait for a lock of the database that another
+// connection holds. The cancellation of a Run interrupts it as
+// Connection.interrupt does, and ends the wait for the lock, which SQLite's
+// own interruption leaves alone, as if the timeout of the connection had
+// passed.
+type sqliteCall struct {
+	*cancelBlocked
+	db      uintptr
+	timeout int32 // the connection's
+	ended   bool
+}
+
+// sqliteBusyTimeout is the offset of the timeout in the struct sqlite3.
+const sqliteBusyTimeout = unsafe.Offsetof(sqlite3.Tsqlite3{}.FbusyTimeout)
+
+// sqliteBlock begins a sqliteCall on db, nil for a Run without a
+// cancellation (cancel_block).
+func sqliteBlock(ts *ThreadState, db uintptr) *sqliteCall {
+	if ts.cancel == nil {
+		return nil
+	}
+	call := &sqliteCall{db: db}
+	call.cancelBlocked = cancel_block(ts, call)
+	return call
+}
+
+func (call *sqliteCall) unblock() {
+	if !call.ended {
+		call.ended = true
+		call.timeout = libc.AtomicLoadPInt32(call.db + sqliteBusyTimeout)
+		libc.AtomicStorePInt32(call.db+sqliteBusyTimeout, 0)
+	}
+	// Not the thread's TLS, which the call uses.
+	tls := libc.NewTLS()
+	sqlite3.Xsqlite3_interrupt(tls, call.db)
+	tls.Close()
+}
+
+// end ends the call. The caller calls it before it finalizes the statement:
+// a statement keeps the memory of a connection that a callback closed.
+func (call *sqliteCall) end() {
+	if call == nil {
+		return
+	}
+	call.cancelBlocked.end()
+	if call.ended {
+		libc.AtomicStorePInt32(call.db+sqliteBusyTimeout, call.timeout)
+	}
 }
 
 func sqlitePrintOrClearCallbackError(ts *ThreadState, state *sqliteState) {
@@ -783,7 +837,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		if PyErr_Occurred(ts) != nil {
 			return retErr()
 		}
-		rc := sqliteStmtStep(ts, self.statement.st)
+		rc := sqliteStmtStep(ts, self.connection.db, self.statement.st)
 		if rc != sqlite3.SQLITE_DONE && rc != sqlite3.SQLITE_ROW {
 			if PyErr_Occurred(ts) != nil {
 				sqlitePrintOrClearCallbackError(ts, state)
@@ -891,8 +945,10 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	// Commit if needed
 	if self.connection.autocommit == sqliteAUTOCOMMIT_LEGACY && sqlite3.Xsqlite3_get_autocommit(tls, db) == 0 {
 		commit := sqliteCString(tls, "COMMIT")
+		call := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
 		rc := sqlite3.Xsqlite3_exec(tls, db, commit, 0, 0, 0)
+		call.end()
 		PyEval_RestoreThread(save)
 		libc.Xfree(tls, commit)
 		if rc != sqlite3.SQLITE_OK {
@@ -908,6 +964,7 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 	sql := cscript
 	rc := int32(sqlite3.SQLITE_OK)
 	for {
+		call := sqliteBlock(ts, db)
 		save := PyEval_SaveThread(ts)
 		rc = sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
 		if rc == sqlite3.SQLITE_OK {
@@ -918,7 +975,10 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 					break
 				}
 			}
+			call.end()
 			rc = sqlite3.Xsqlite3_finalize(tls, stmt)
+		} else {
+			call.end()
 		}
 		PyEval_RestoreThread(save)
 		if rc != sqlite3.SQLITE_OK {
@@ -958,7 +1018,7 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 	if row.IsNULL() {
 		return NULL
 	}
-	rc := sqliteStmtStep(ts, stmt)
+	rc := sqliteStmtStep(ts, self.connection.db, stmt)
 	tls := sqliteThreadTLS(ts)
 	if rc == sqlite3.SQLITE_DONE {
 		if self.statement.isDML != 0 {

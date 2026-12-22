@@ -658,6 +658,11 @@ func sqliteSetErrorFromDB(ts *ThreadState, state *sqliteState, tls *libc.TLS, db
 		// orochi: the sandbox's authorizer refused (sqlite3sandbox.go).
 		return
 	}
+	if code := errorcode & 0xff; (code == sqlite3.SQLITE_INTERRUPT || code == sqlite3.SQLITE_BUSY) &&
+		_PyThreadState_CheckCancel(ts) != 0 {
+		// orochi: the cancellation of the Run ended the call (sqliteBlock).
+		return
+	}
 	excClass := sqliteExceptionClass(ts, state, errorcode)
 	if excClass.IsNULL() {
 		return

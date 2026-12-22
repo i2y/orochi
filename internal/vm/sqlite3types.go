@@ -202,8 +202,10 @@ func sqliteStatementCreate(ts *ThreadState, connection *sqliteConnection, sql Va
 
 	csql := sqliteCString(tls, sqlC)
 	out := tls.Alloc(2 * sqlitePtrBytes)
+	call := sqliteBlock(ts, db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sqlC)+1), out, out+sqlitePtrSize)
+	call.end()
 	PyEval_RestoreThread(save)
 	stmt, tail := sqliteLoadPtr(out), sqliteLoadPtr(out+sqlitePtrSize)
 	tls.Free(2 * sqlitePtrBytes)

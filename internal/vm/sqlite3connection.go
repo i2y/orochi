@@ -167,12 +167,16 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 	tls := sqliteThreadTLS(ts)
 	csql := sqliteCString(tls, sql)
 	out := tls.Alloc(sqlitePtrBytes)
+	call := sqliteBlock(ts, self.db)
 	save := PyEval_SaveThread(ts)
 	rc := sqlite3.Xsqlite3_prepare_v2(tls, self.db, csql, int32(len(sql)+1), out, 0)
 	if rc == sqlite3.SQLITE_OK {
 		stmt := sqliteLoadPtr(out)
 		sqlite3.Xsqlite3_step(tls, stmt)
+		call.end()
 		rc = sqlite3.Xsqlite3_finalize(tls, stmt)
+	} else {
+		call.end()
 	}
 	PyEval_RestoreThread(save)
 	tls.Free(sqlitePtrBytes)

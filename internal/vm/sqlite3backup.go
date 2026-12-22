@@ -133,9 +133,21 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 		}
 
 		if rc == sqlite3.SQLITE_BUSY || rc == sqlite3.SQLITE_LOCKED {
-			save = PyEval_SaveThread(ts)
-			sqlite3.Xsqlite3_sleep(tls, int32(sleep*1000.0))
-			PyEval_RestoreThread(save)
+			// orochi: the cancellation of the Run ends the wait and the
+			// backup, which C tries again for ever.
+			ms := int32(sleep * 1000.0)
+			if ts.cancel != nil {
+				if pysleep(ts, PyTime_t(max(ms, 1))*1000000) < 0 || _PyThreadState_CheckCancel(ts) != 0 {
+					save = PyEval_SaveThread(ts)
+					sqlite3.Xsqlite3_backup_finish(tls, backup)
+					PyEval_RestoreThread(save)
+					return NULL
+				}
+			} else {
+				save = PyEval_SaveThread(ts)
+				sqlite3.Xsqlite3_sleep(tls, ms)
+				PyEval_RestoreThread(save)
+			}
 		}
 		if rc != sqlite3.SQLITE_OK && rc != sqlite3.SQLITE_BUSY && rc != sqlite3.SQLITE_LOCKED {
 			break
