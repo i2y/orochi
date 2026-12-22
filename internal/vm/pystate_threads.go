@@ -744,7 +744,14 @@ func PyThreadState_Clear(tstate *ThreadState) {
 		writeStderr("PyThreadState_Clear: warning: thread still has a generator\n")
 	}
 
-	// orochi: no profile and trace functions in the thread state yet.
+	if !tstate.profileObj.IsNULL() {
+		tstate.interp.sysProfilingThreads--
+		tstate.profileObj = NULL
+	}
+	if !tstate.traceObj.IsNULL() {
+		tstate.interp.sysTracingThreads--
+		tstate.traceObj = NULL
+	}
 
 	tstate.asyncGenFirstiter = NULL
 	tstate.asyncGenFinalizer = NULL
