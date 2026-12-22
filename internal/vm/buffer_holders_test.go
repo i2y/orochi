@@ -36,3 +36,28 @@ def map(): return Map(-1, 64)
 for new in bytes, array_, map: run(new)
 `)
 }
+
+// TestResizeDuringViewIteration resizes an exporter in a loop over a view of
+// it, which only the iterator refers to.
+func TestResizeDuringViewIteration(t *testing.T) {
+	checkSameAsCPython(t, `
+import array
+class Sub(bytearray):
+    def __buffer__(self, flags): return super().__buffer__(flags)
+def loop(b):
+    try:
+        for x in memoryview(b): b.append(x)
+    except BufferError as e: print(e)
+    b.append(99)
+    print(b)
+def kept(b):
+    it = iter(memoryview(b))
+    try: b.pop()
+    except BufferError as e: print(e)
+    print(next(it), list(it))
+    b.pop()
+    print(b)
+for new in bytearray, Sub, lambda x: array.array('B', x):
+    loop(new(b'abcd')); kept(new(b'abcd'))
+`)
+}

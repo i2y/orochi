@@ -593,9 +593,9 @@ func memoryview_release_dead_exports(ts *ThreadState, l *memoryview_exports) {
 // memoryview_scan_value reports whether v is a memoryview or another
 // object-held export of the exporter the scan is for. A cell counts as its
 // contents, because a cell or free variable is the variable the frame
-// holds, and so does the callable iterator that finditer() returns, through
-// its bound search method to its scanner. The scan deliberately does not
-// traverse containers or other object attributes: those references are the
+// holds, and so do the iterator of a memoryview and the callable iterator that
+// finditer() returns, through its bound search method to its scanner. The scan
+// deliberately does not traverse containers or other object attributes: those references are the
 // object-graph cases of the deliberate difference described at the top of
 // this file.
 //
@@ -630,6 +630,14 @@ func memoryview_scan_value(v Value, counters *memoryview_counters, l *memoryview
 		}
 		if PyCell_Check(v) {
 			v = PyCell_GET(asCell(v))
+			continue
+		}
+		if Py_IS_TYPE(v, &_PyMemoryIter_Type) {
+			seq := cast[memoryiterobject](v.O).itSeq
+			if seq == nil {
+				return false
+			}
+			v = valueOf(seq)
 			continue
 		}
 		if st := memoryview_holder_state(v); st != nil {
