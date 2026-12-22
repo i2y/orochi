@@ -753,6 +753,11 @@ def without_panics(a, b):
     return [x for x, _ in pairs], [y for _, y in pairs]
 
 
+def order_only(x, y):
+    """Whether the results differ only in the order of their characters: a set with NaN or with objects whose hash is their address."""
+    return len(x) == len(y) and all(sorted(p) == sorted(q) for p, q in zip(x, y))
+
+
 MISSING = re.compile(r'Unknown (serialization )?schema type|not there yet')
 
 
@@ -866,7 +871,7 @@ def main():
         orochi = [os.path.abspath(o.python), child, json.dumps([str(TESTDATA), str(TESTDATA / 'site')])] if o.python else first.command
         second = Child(orochi, o.seconds, temp)
         f = Fuzzer(first, second, o.tries)
-        bad, shown, valid, flaky, absent = 0, collections.Counter(), 0, [], 0
+        bad, shown, valid, flaky, absent, order = 0, collections.Counter(), 0, [], 0, 0
         try:
             for seed in range(o.seed, o.seed + o.cases):
                 case = Maker(seed, types, o.only).case(seed)
@@ -884,6 +889,9 @@ def main():
                     continue
                 if missing(x, y):
                     absent += 1
+                    continue
+                if ("'set'" in t['schema'] or "'frozenset'" in t['schema']) and order_only(x, y):
+                    order += 1
                     continue
                 bad += 1
                 got = next((q for p, q in zip(x, y) if p != q), str(y))
@@ -909,6 +917,8 @@ def main():
             second.stop()
     if flaky:
         print(f'\nnot the same in a second run: seeds {flaky[:20]}')
+    if order:
+        print(f'\n{order} cases differ in the order of a set only')
     if absent:
         print(f'\n{absent} cases have a type that orochi does not know yet')
     print(f'\n{bad} of {o.cases} cases differ (seeds {o.seed} to {o.seed + o.cases - 1}; {valid} schemas are valid for the original)')
