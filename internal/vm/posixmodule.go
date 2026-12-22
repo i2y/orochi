@@ -40,9 +40,6 @@
 //     where C sets and reads errno.
 //   - Py_BEGIN_ALLOW_THREADS and Py_END_ALLOW_THREADS are
 //     PyEval_SaveThread and PyEval_RestoreThread (ceval_gil.go).
-//   - An unclosed scandir iterator cannot raise its ResourceWarning when
-//     it is collected: orochi has no finalizers. A Go cleanup closes its
-//     directory instead (ScandirIterator_cleanup).
 //   - DirEntry and ScandirIterator are static types, shared by all
 //     interpreters (registerStaticType), as _io's types are (iomodule.go).
 //     CPython makes them heap types per module object with
@@ -1962,9 +1959,6 @@ type posix_DIR struct {
 	buf      []byte
 	pos, end int
 	basep    uintptr // getdirentries64's position (darwin)
-	// closed is set by closedir. orochi: ScandirIterator_cleanup reads
-	// it, on the goroutine of Go's cleanups.
-	closed atomic.Bool
 }
 
 // posix_dirent is the part of the C library's struct dirent that
@@ -2062,7 +2056,6 @@ func rewinddir(dirp *posix_DIR) {
 // closedir is the C library's closedir: it closes dirp and its
 // descriptor, returning 0, or -1 with ts.errno set.
 func closedir(ts *ThreadState, dirp *posix_DIR) int {
-	dirp.closed.Store(true)
 	return posix_result(ts, unix.Close(dirp.fd))
 }
 
@@ -6732,6 +6725,7 @@ func ScandirIterator_closedir(ts *ThreadState, iterator *ScandirIterator) {
 		}
 		closedir(ts, dirp)
 		PyEval_RestoreThread(_save)
+		finalizerRelease(valueOf(iterator), ScandirIterator_finalize)
 	}
 }
 
@@ -6817,27 +6811,32 @@ func ScandirIterator_exit(ts *ThreadState, op Value, args *TupleObject) Value {
 	return Py_None
 }
 
-// ScandirIterator_cleanup stands for ScandirIterator_finalize: it closes
-// the directory stream dirp of a scandir iterator that was collected
-// while open. orochi: orochi has no finalizers (see the header), so a
-// Go cleanup (runtime.AddCleanup) runs this, outside Python: it cannot
-// raise the ResourceWarning "unclosed scandir iterator %R" that
-// ScandirIterator_finalize raises.
-func ScandirIterator_cleanup(c scandir_cleanup) {
-	if c.dirp.closed.Load() {
-		return
-	}
-	var ts ThreadState // a closedir that fails only sets errno
-	if c.rewind {      // HAVE_FDOPENDIR
-		rewinddir(c.dirp)
-	}
-	closedir(&ts, c.dirp)
-}
+// ScandirIterator_finalize is the tp_finalize of ScandirIterator: it closes
+// the directory, with a ResourceWarning when it was open.
+func ScandirIterator_finalize(ts *ThreadState, op Value) {
+	iterator := ScandirIterator_CAST(op)
+	/* Save the current exception, if any. */
+	exc := PyErr_GetRaisedException(ts)
 
-// scandir_cleanup is what ScandirIterator_cleanup needs of an iterator.
-type scandir_cleanup struct {
-	dirp   *posix_DIR
-	rewind bool
+	was_closed := ScandirIterator_is_closed(iterator)
+
+	ScandirIterator_closedir(ts, iterator)
+
+	if !was_closed {
+		if PyErr_ResourceWarning(ts, op, 1,
+			"unclosed scandir iterator %R", op) != 0 {
+			/* Spurious errors can appear at shutdown */
+			if PyErr_ExceptionMatches(ts, PyExc_Warning) {
+				PyErr_FormatUnraisable(ts, "Exception ignored while finalizing "+
+					"scandir iterator %R", op)
+			}
+		}
+	}
+
+	path_cleanup(&iterator.path)
+
+	/* Restore the saved exception. */
+	PyErr_SetRaisedException(ts, exc)
 }
 
 var ScandirIterator_methods = []PyMethodDef{
@@ -6906,9 +6905,8 @@ func os_scandir_impl(ts *ThreadState, module Value, path *path_t) Value {
 		goto error
 	}
 
-	// orochi: see ScandirIterator_cleanup.
-	runtime.AddCleanup(iterator, ScandirIterator_cleanup,
-		scandir_cleanup{dirp: iterator.dirp, rewind: iterator.path.is_fd})
+	// orochi: the iterator has a finalizer from here on (PyObject_New).
+	finalizerAllocated(ts, asType(ScandirIteratorType), valueOf(iterator))
 
 	iterator.closed.Store(false)
 
@@ -7404,6 +7402,7 @@ func init() {
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  ScandirIterator_iternext,
 		TpMethods:   ScandirIterator_methods,
+		TpFinalize:  ScandirIterator_finalize,
 		// bpo-40549: Py_TPFLAGS_BASETYPE should not be used, since
 		// PyType_GetModule(Py_TYPE(self)) doesn't work on a subclass instance.
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_FINALIZE |
@@ -7411,6 +7410,7 @@ func init() {
 		layout: layoutOf[ScandirIterator](0),
 	}
 	registerStaticType(&ScandirIterator_Type)
+	registerFinalizerKind(ScandirIterator_finalize, finOther)
 
 	PyImport_AppendInittab(MODNAME, PyInit_posix)
 }

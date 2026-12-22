@@ -310,9 +310,10 @@ func codeGenFinalizableSlow(code *PyCodeObject) bool {
 	return yes
 }
 
-// finalizerRelease takes the Go finalizer off obj, an io object or a socket
-// that has just been closed, if its type's tp_finalize is f (iobase_finalize
-// or sock_finalize, which do nothing to a closed object): the object is then
+// finalizerRelease takes the Go finalizer off obj, an io object, a socket or
+// a scandir iterator that has just been closed, if its type's tp_finalize is
+// f (iobase_finalize, sock_finalize or ScandirIterator_finalize, which do
+// nothing to a closed object): the object is then
 // freed by the next collection, without a trip through the finalizer queue.
 // A type that has its own `__del__` keeps its finalizer. The registry's
 // entry stays until its object is freed; the finalization at exit finds
