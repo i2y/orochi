@@ -19,15 +19,6 @@ func init() {
 
 /* ----- options */
 
-// strictFromSchema is is_strict.
-func strictFromSchema(ts *TS, schema, config Value) (strict, ok bool) {
-	v, ok := schemaOrConfig(ts, schema, config, strStrict, strStrict)
-	if !ok || v.IsNULL() {
-		return false, ok
-	}
-	return extractBool(ts, v)
-}
-
 // temporalUnitFromConfig is TemporalUnitMode::from_config.
 func temporalUnitFromConfig(ts *TS, config Value) (speedate.TimestampUnit, bool) {
 	v, ok := schemaGet(ts, config, strValTemporalUnit)
@@ -296,7 +287,7 @@ func (*dateValidator) getName() string { return "date" }
 func buildDateValidator(ts *TS, schema, config Value, _ *definitionsBuilder) (validator, bool) {
 	d := &dateValidator{}
 	var ok bool
-	if d.strict, ok = strictFromSchema(ts, schema, config); !ok {
+	if d.strict, ok = isStrict(ts, schema, config); !ok {
 		return nil, false
 	}
 	if !d.bounds.build(ts, schema, "date", func(ts *TS, in input) (r speedate.Date, f temporalFailure, ok bool) {
@@ -404,7 +395,7 @@ func (*timeValidator) getName() string { return "time" }
 func buildTimeValidator(ts *TS, schema, config Value, _ *definitionsBuilder) (validator, bool) {
 	t := &timeValidator{}
 	var ok bool
-	if t.strict, ok = strictFromSchema(ts, schema, config); !ok {
+	if t.strict, ok = isStrict(ts, schema, config); !ok {
 		return nil, false
 	}
 	if !t.bounds.build(ts, schema, "time", func(ts *TS, in input) (r speedate.Time, f temporalFailure, ok bool) {
@@ -464,7 +455,7 @@ func (*dateTimeValidator) getName() string { return "datetime" }
 func buildDateTimeValidator(ts *TS, schema, config Value, _ *definitionsBuilder) (validator, bool) {
 	d := &dateTimeValidator{}
 	var ok bool
-	if d.strict, ok = strictFromSchema(ts, schema, config); !ok {
+	if d.strict, ok = isStrict(ts, schema, config); !ok {
 		return nil, false
 	}
 	if !d.bounds.build(ts, schema, "datetime", func(ts *TS, in input) (r speedate.DateTime, f temporalFailure, ok bool) {

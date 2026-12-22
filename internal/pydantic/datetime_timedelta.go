@@ -42,7 +42,7 @@ func buildTimedeltaValidator(ts *TS, schema, config Value, _ *definitionsBuilder
 	if !d.bounds.build(ts, schema, "timedelta", read) {
 		return nil, false
 	}
-	if d.strict, ok = strictFromSchema(ts, schema, config); !ok {
+	if d.strict, ok = isStrict(ts, schema, config); !ok {
 		return nil, false
 	}
 	if d.precision, ok = microsecondsPrecision(ts, schema, config); !ok {

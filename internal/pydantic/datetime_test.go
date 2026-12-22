@@ -12,5 +12,5 @@ func TestTemporalValidators(t *testing.T) {
 		validatorBuilders["union"] == nil || serializerBuilders["timedelta"] == nil {
 		t.Skip("SchemaValidator, SchemaSerializer or a schema type that the programs use is not translated yet")
 	}
-	runPrograms(t, "datetime_date", "datetime_time", "datetime_datetime", "datetime_timedelta")
+	runPrograms(t, "datetime_inside", "datetime_date", "datetime_time", "datetime_datetime", "datetime_timedelta")
 }
