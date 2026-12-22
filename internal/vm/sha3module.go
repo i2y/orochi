@@ -20,7 +20,7 @@
 //   - The types _sha3.sha3_224, sha3_256, sha3_384, sha3_512, shake_128 and
 //     shake_256 are static types, shared by all interpreters
 //     (registerStaticType), with CPython's names, slots, flags, sizes and
-//     docstrings. CPython 3.14 makes them heap types per module object with
+//     docstrings. CPython makes them heap types per module object with
 //     PyType_FromModuleAndSpec. They stand for those heap types (see
 //     specSlots of TypeObject): Python code sees the __flags__ and the
 //     __module__ of heap types, but every _sha3 module object of every

@@ -7,7 +7,7 @@ package vm
 // _Py_EnterRecursiveCallTstate counts a call of Go code that can recurse
 // (repr of nested containers, comparisons, calls through slots) and raises
 // RecursionError when too many are running; _Py_LeaveRecursiveCallTstate
-// undoes the count. orochi: CPython 3.14 compares the machine stack
+// undoes the count. orochi: CPython compares the machine stack
 // pointer with the stack's limits; goroutine stacks grow until Go aborts
 // the program, so a count of the recursing calls stands in for the stack
 // depth, as CPython 3.12's c_recursion_remaining did (with its message).

@@ -490,7 +490,7 @@ func set_flags_recursive(ts *ThreadState, self *TypeObject, mask, flags uint64) 
 // subclasses that mask selects with flags.
 func _PyType_SetFlagsRecursive(ts *ThreadState, self *TypeObject, mask, flags uint64) {
 	/* Ideally, changing flags and invalidating the old version tag would happen
-	   in one step. In 3.14, invalidate first while holding TYPE_LOCK so readers
+	   in one step. Invalidate first while holding TYPE_LOCK so readers
 	   cannot assign a fresh tag from stale flags. Immutable types are skipped by
 	   set_flags_recursive(). */
 	if !PyType_HasFeature(self, Py_TPFLAGS_IMMUTABLETYPE) &&
@@ -1361,7 +1361,7 @@ func type_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject)
 // define __call__: a type's own vectorcall when it has one (CPython reaches
 // it through tp_vectorcall_offset), else type_call. The ordinary Python
 // class case (object.__new__ and the __init__ slot wrapper) is vectorcall's
-// counterpart of CPython 3.14's CALL_ALLOC_AND_ENTER_INIT: it allocates no
+// counterpart of CPython's CALL_ALLOC_AND_ENTER_INIT: it allocates no
 // argument tuple or keyword dict before entering __init__.
 func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
 	t := asType(callable)

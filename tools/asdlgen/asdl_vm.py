@@ -907,7 +907,7 @@ class ObjVisitor(PickleVisitor):
         self.emit("result = PyType_GenericNew(ts, tp, nil, nil)", 1)
         self.emit("if result.IsNULL() {", 1)
         self.emit("// orochi: C returns without Py_LeaveRecursiveCall, which does", 2)
-        self.emit("// nothing in 3.14; orochi counts the calls.", 2)
+        self.emit("// nothing in CPython; orochi counts the calls.", 2)
         self.emit("_Py_LeaveRecursiveCall(ts)", 2)
         self.emit("return NULL", 2)
         self.emit("}", 1)

@@ -7606,7 +7606,7 @@ func ast2obj_comprehension(ts *ThreadState, state *ast_state, o ast.Comprehensio
 	result = PyType_GenericNew(ts, tp, nil, nil)
 	if result.IsNULL() {
 		// orochi: C returns without Py_LeaveRecursiveCall, which does
-		// nothing in 3.14; orochi counts the calls.
+		// nothing in CPython; orochi counts the calls.
 		_Py_LeaveRecursiveCall(ts)
 		return NULL
 	}
@@ -7732,7 +7732,7 @@ func ast2obj_arguments(ts *ThreadState, state *ast_state, o ast.ArgumentsTy) Val
 	result = PyType_GenericNew(ts, tp, nil, nil)
 	if result.IsNULL() {
 		// orochi: C returns without Py_LeaveRecursiveCall, which does
-		// nothing in 3.14; orochi counts the calls.
+		// nothing in CPython; orochi counts the calls.
 		_Py_LeaveRecursiveCall(ts)
 		return NULL
 	}
@@ -7805,7 +7805,7 @@ func ast2obj_arg(ts *ThreadState, state *ast_state, o ast.ArgTy) Value {
 	result = PyType_GenericNew(ts, tp, nil, nil)
 	if result.IsNULL() {
 		// orochi: C returns without Py_LeaveRecursiveCall, which does
-		// nothing in 3.14; orochi counts the calls.
+		// nothing in CPython; orochi counts the calls.
 		_Py_LeaveRecursiveCall(ts)
 		return NULL
 	}
@@ -7878,7 +7878,7 @@ func ast2obj_keyword(ts *ThreadState, state *ast_state, o ast.KeywordTy) Value {
 	result = PyType_GenericNew(ts, tp, nil, nil)
 	if result.IsNULL() {
 		// orochi: C returns without Py_LeaveRecursiveCall, which does
-		// nothing in 3.14; orochi counts the calls.
+		// nothing in CPython; orochi counts the calls.
 		_Py_LeaveRecursiveCall(ts)
 		return NULL
 	}
@@ -7944,7 +7944,7 @@ func ast2obj_alias(ts *ThreadState, state *ast_state, o ast.AliasTy) Value {
 	result = PyType_GenericNew(ts, tp, nil, nil)
 	if result.IsNULL() {
 		// orochi: C returns without Py_LeaveRecursiveCall, which does
-		// nothing in 3.14; orochi counts the calls.
+		// nothing in CPython; orochi counts the calls.
 		_Py_LeaveRecursiveCall(ts)
 		return NULL
 	}
@@ -8010,7 +8010,7 @@ func ast2obj_withitem(ts *ThreadState, state *ast_state, o ast.WithitemTy) Value
 	result = PyType_GenericNew(ts, tp, nil, nil)
 	if result.IsNULL() {
 		// orochi: C returns without Py_LeaveRecursiveCall, which does
-		// nothing in 3.14; orochi counts the calls.
+		// nothing in CPython; orochi counts the calls.
 		_Py_LeaveRecursiveCall(ts)
 		return NULL
 	}
@@ -8048,7 +8048,7 @@ func ast2obj_match_case(ts *ThreadState, state *ast_state, o ast.MatchCaseTy) Va
 	result = PyType_GenericNew(ts, tp, nil, nil)
 	if result.IsNULL() {
 		// orochi: C returns without Py_LeaveRecursiveCall, which does
-		// nothing in 3.14; orochi counts the calls.
+		// nothing in CPython; orochi counts the calls.
 		_Py_LeaveRecursiveCall(ts)
 		return NULL
 	}

@@ -24,7 +24,7 @@
 //     two fields.
 //   - The types _blake2.blake2b and _blake2.blake2s are static types, shared
 //     by all interpreters (registerStaticType), with CPython's names, slots,
-//     flags, sizes and docstrings. CPython 3.14 makes them heap types per
+//     flags, sizes and docstrings. CPython makes them heap types per
 //     module object with PyType_FromModuleAndSpec. They stand for those heap
 //     types (see specSlots of TypeObject): Python code sees the __flags__ and
 //     the __module__ of heap types, but every _blake2 module object of every

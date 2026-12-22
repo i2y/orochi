@@ -6,7 +6,7 @@
 // orochi: how this differs from CPython:
 //   - TokenizerIter is a static type, shared by all interpreters
 //     (registerStaticType), with CPython's name, slots and flags and its size
-//     for __basicsize__. CPython 3.14 makes it a heap type per module object
+//     for __basicsize__. CPython makes it a heap type per module object
 //     with PyType_FromModuleAndSpec. It stands for that heap type (see
 //     specSlots of TypeObject): Python code sees the __flags__ and the
 //     __module__ of a heap type, but every _tokenize module object has the

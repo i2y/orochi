@@ -12,7 +12,7 @@
 //     there, says the comment of update); Go's hash keeps hashing.
 //   - The type _sha1.sha1 is a static type, shared by all interpreters
 //     (registerStaticType), with CPython's name, slots, flags, size and
-//     docstrings. CPython 3.14 makes it a heap type per module object with
+//     docstrings. CPython makes it a heap type per module object with
 //     PyType_FromModuleAndSpec. It stands for that heap type (see specSlots
 //     of TypeObject): Python code sees the __flags__ and the __module__ of a
 //     heap type, but every _sha1 module object of every interpreter has the

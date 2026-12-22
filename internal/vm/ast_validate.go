@@ -15,7 +15,7 @@
 //   - ENTER_RECURSIVE() and LEAVE_RECURSIVE() bracket validate_constant,
 //     validate_expr, validate_pattern and validate_stmt, and their early
 //     returns (return 0 after ENTER_RECURSIVE()) skip LEAVE_RECURSIVE():
-//     Py_LeaveRecursiveCall does nothing in 3.14, whose recursion checks
+//     Py_LeaveRecursiveCall does nothing in CPython, whose recursion checks
 //     compare the stack pointer with the stack's limit. orochi counts the
 //     calls (ceval.go), so LEAVE_RECURSIVE() is deferred right after
 //     ENTER_RECURSIVE() and runs on every return; and the message of the
