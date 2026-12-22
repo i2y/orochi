@@ -2615,15 +2615,12 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 	var output []byte
 	var table_view, del_table_view Py_buffer
 	var table_chars []byte
-	var i, c int
-	changed := 0
 	input_obj := self
 	var del_table_chars []byte
 	var inlen, tablen int
 	dellen := 0
 	var result Value
-	var trans_table [256]int
-	var in, out int
+	var out int
 
 	if PyBytes_Check(table) {
 		table_chars = ucsSlice[uint8](PyBytes_AS_STRING(table))
@@ -2700,35 +2697,34 @@ func bytes_translate_impl(ts *ThreadState, self Value, table Value,
 		return result
 	}
 
+	// orochi: C puts the table and a mark for the deleted characters into one
+	// table of 256 ints. Here the marks are a table of their own, so that
+	// a short input does not pay for a copy of the table.
+	var deleted [256]bool
+	for _, c := range del_table_chars {
+		deleted[c] = true
+	}
+	PyBuffer_Release(ts, &del_table_view)
+
 	if table_chars == nil {
-		for i = 0; i < 256; i++ {
-			trans_table[i] = i
+		for i := 0; i < len(input); i++ {
+			if c := input[i]; !deleted[c] {
+				output[out] = c
+				out++
+			}
 		}
 	} else {
-		for i = 0; i < 256; i++ {
-			trans_table[i] = int(table_chars[i])
+		tbl := (*[256]byte)(table_chars)
+		for i := 0; i < len(input); i++ {
+			if c := input[i]; !deleted[c] {
+				output[out] = tbl[c]
+				out++
+			}
 		}
 	}
 	PyBuffer_Release(ts, &table_view)
 
-	for i = 0; i < dellen; i++ {
-		trans_table[del_table_chars[i]] = -1
-	}
-	PyBuffer_Release(ts, &del_table_view)
-
-	for i = inlen - 1; i >= 0; i-- {
-		c = int(input[in])
-		in++
-		if trans_table[c] != -1 {
-			output[out] = byte(trans_table[c])
-			out++
-			if int(output[out-1]) == c {
-				continue
-			}
-		}
-		changed = 1
-	}
-	if changed == 0 && PyBytes_CheckExact(input_obj) {
+	if out == inlen && PyBytes_CheckExact(input_obj) && string(output) == input {
 		return input_obj
 	}
 	/* Fix the size of the resulting byte string */

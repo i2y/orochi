@@ -36,6 +36,14 @@ for n in range(28):
     y = x.translate(b)
     print(type(y).__name__, y is x, y == s, bytearray(s).translate(rev))
 print(b.translate(rev).translate(rev) == b, b.translate(b) is b)
+for n in (0, 1, 5, 9, 256):
+    s = b[:n]
+    for table in (None, b, rev, one):
+        for delete in (b'', b'\x07', b'\x00\x01\x02', b'zz', b[128:], b, bytearray(b'\x03'), memoryview(b'\x04\x04')):
+            r = s.translate(table, delete=delete)
+            print(n, r is s, hash(r) == hash(bytes(r)), r if n < 256 else sum(r) * 1000 + len(r))
+            x = S(s).translate(table, delete)
+            print(type(x).__name__, x == r, bytearray(s).translate(table, delete) == r)
 for bad in (b[:255], b + b'x', b'', 'x' * 256, 5):
     try: print(b.translate(bad))
     except Exception as e: print(type(e).__name__, e)
