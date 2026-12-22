@@ -52,6 +52,7 @@ def stable(results):
     out = {}
     for k, v in results.items():
         base = re.sub(r'SchemaSerializer\(serializer=.*definitions=\[\]\)', 'SchemaSerializer(..)', re.sub(r'0x[0-9a-f]+', '0x..', k), flags=re.S)
+        base = re.sub(r"\['/[^\]]*\]", '[paths]', base)
         base = new = re.sub(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}', 'uuid', base)
         n = 1
         while new in out:
