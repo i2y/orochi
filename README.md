@@ -421,20 +421,22 @@ under the isolation and the resource limits of the operating system. docs/go-api
 Windows. A budget of stack depth is on the [roadmap](#roadmap).
 
 `orochi.Executor` puts these together for the code that an AI agent writes,
-as CodeAct and code mode have a model write code that calls its tools:
-`Execute` runs the code in a session that keeps its names, as a notebook does,
-under a sandbox that allows nothing unless the host gives a `Sandbox` or says
-`NoSandbox`, with a time limit, a step budget and limits on the output and on
-the calls of the Go functions it offers as tools, and returns a `Result` that
-encodes to JSON: why the code stopped, its output, the `repr()` of its last
-expression, its exception with the traceback as CPython formats it, and what
-it used. The `ChildProcess` backend runs each session in a child process of
-its own, with the same API: the child has a memory limit of its own, is
-killed when the grace runs out, and is confined to the sandbox by the
-operating system before it runs any code (Landlock and seccomp on Linux,
-Seatbelt on macOS). The executor limits the tool calls that run at once
-(`Limits.MaxConcurrentToolCalls`), and keeps a call of a tool that changes state
-apart from the calls that touch the same keys (`Tool.Mutating` and
+as CodeAct and code mode have a model write code that calls its tools.
+`Execute` runs the code in a session that keeps its names, as a notebook does.
+The sandbox allows nothing unless the host gives a `Sandbox` or says
+`NoSandbox`. There are limits on the time, the steps, the output and the calls
+of the Go functions that the code gets as tools. `Execute` returns a `Result`,
+which encodes to JSON: why the code stopped, its output, the `repr()` of its
+last expression, its exception with the traceback, and what it used.
+
+The `ChildProcess` backend runs each session in a child process of its own,
+with the same API. The child has a memory limit of its own, is killed when the
+grace runs out, and is confined to the sandbox by the operating system before
+it runs any code (Landlock and seccomp on Linux, Seatbelt on macOS).
+
+The executor limits the tool calls that run at once
+(`Limits.MaxConcurrentToolCalls`), and keeps a call of a tool that changes
+state apart from the calls that touch the same keys (`Tool.Mutating` and
 `Tool.Keys`). `orochi.RunCode` runs one program in a fresh interpreter
 (docs/go-api.md, "Running code from AI agents"). `orochi --mcp` serves an
 executor to MCP clients, such as Claude Desktop and Claude Code, over its
@@ -644,7 +646,9 @@ available.
   `co_code` is made from it for the programs that read it, in the code units
   of CPython 3.15, which the lines, positions, jumps, exception table and
   `f_lasti` count too: `dis`, `inspect.getclosurevars`, `modulefinder`,
-  cloudpickle and the branch coverage of `coverage` work. The listing of `dis`
+  cloudpickle and the branch coverage of `coverage` work. `modulefinder` names
+  the modules of the embedded standard library that a program imports, but does
+  not look into them for what they import. The listing of `dis`
   is not CPython's: it leaves out the loads and stores of local variables that
   are operands of an instruction. What runs is not `co_code`: `code()` and
   `code.replace()` take the `co_code` of a code object together with its
