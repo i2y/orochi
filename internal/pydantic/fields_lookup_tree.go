@@ -4,7 +4,14 @@
 
 package pydantic
 
-import "github.com/i2y/orochi/internal/pydantic/jiter"
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/i2y/orochi/internal/pydantic/jiter"
+)
 
 // lookupTree is LookupTree, with the simplest of three forms that the fields
 // allow. Exactly one of its fields is set.
@@ -327,4 +334,72 @@ func (n *nestedLookupNode) enter(value *jiter.Value, candidates []*jiter.Value, 
 		}
 	}
 	return f
+}
+
+/* ----- repr */
+
+// debugNode shows the keys in their order; that of the crate's maps is a
+// different one in every run.
+func (t *lookupTree) debugNode() any {
+	switch {
+	case t.noAliases != nil:
+		return debugTuple{"NoAliases", []any{debugPathKeys(t.noAliases)}}
+	case t.flat != nil:
+		inner := make(map[string]debugList, len(t.flat))
+		for key, infos := range t.flat {
+			inner[key] = debugFieldInfos(infos)
+		}
+		return debugTuple{"Flat", []any{debugStruct{"FlatLookup", []debugField{{"inner", debugPathKeys(inner)}}}}}
+	}
+	return debugTuple{"Nested", []any{debugStruct{"NestedLookup", []debugField{
+		{"inner", debugPathKeys(t.nested.members)}, {"paths", debugFieldInfos(t.nested.paths)}, {"branch_count", t.nested.branches},
+	}}}}
+}
+
+// debugPathKeys is a map with the keys PathItemString.
+func debugPathKeys[T any](m map[string]T) debugEntries {
+	entries := make(debugEntries, 0, len(m))
+	for _, key := range slices.Sorted(maps.Keys(m)) {
+		entries = append(entries, debugEntry{debugTuple{"PathItemString", []any{key}}, m[key]})
+	}
+	return entries
+}
+
+func debugFieldInfos(infos []lookupFieldInfo) debugList {
+	list := make(debugList, 0, len(infos))
+	for _, i := range infos {
+		list = append(list, debugStruct{"LookupFieldInfo", []debugField{
+			{"field_index", i.fieldIndex},
+			{"lookup_priority", debugStruct{"LookupFieldPriority", []debugField{{"lookup_type", i.lookupType}, {"alias_index", i.alias}}}},
+		}})
+	}
+	return list
+}
+
+func (t lookupType) debugNode() any {
+	switch t {
+	case lookupName:
+		return debugRaw("Name")
+	case lookupAlias:
+		return debugRaw("Alias")
+	}
+	return debugRaw("Both")
+}
+
+func (n *nestedLookupNode) debugNode() any {
+	items := slices.Clone(n.items)
+	slices.SortFunc(items, func(a, b nestedLookupItem) int { return cmp.Compare(a.index, b.index) })
+	list := make(debugEntries, 0, len(items))
+	for _, item := range items {
+		list = append(list, debugEntry{item.index, item.node})
+	}
+	return debugStruct{"NestedLookupNode", []debugField{
+		{"fields", debugRange(n.fields, n.fieldsEnd)}, {"subtree_end", n.subtreeEnd}, {"branches", debugRange(n.branch, n.branchEnd)},
+		{"map", debugPathKeys(n.members)}, {"list", list},
+	}}
+}
+
+// debugRange is a Range.
+func debugRange(from, to int) debugRaw {
+	return debugRaw(strconv.Itoa(from) + ".." + strconv.Itoa(to))
 }

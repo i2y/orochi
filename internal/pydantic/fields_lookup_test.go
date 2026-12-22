@@ -126,3 +126,34 @@ func TestLookupTree(t *testing.T) {
 		t.Errorf("the test does not reach everything: %v, %d found", forms, found)
 	}
 }
+
+// TestLookupTreeRepr compares with the part "lookup" of the original's repr of
+// model-fields, whose keys are put in order.
+func TestLookupTreeRepr(t *testing.T) {
+	name := func(s string) lookupPath { return lookupPath{first: pathItem{kind: pathStr, text: s}} }
+	nested := func(index uint64, kind pathItemKind) lookupPath {
+		p := name("b")
+		p.rest = []pathItem{{kind: pathStr, text: "c"}, {kind: kind, n: index}}
+		return p
+	}
+	for _, c := range []struct {
+		paths []lookupPath
+		want  string
+	}{
+		{[]lookupPath{name("a")}, `NoAliases({PathItemString("a"): 0})`},
+		{[]lookupPath{name("b"), name("a")}, `Flat(FlatLookup { inner: {` +
+			`PathItemString("a"): [LookupFieldInfo { field_index: 0, lookup_priority: LookupFieldPriority { lookup_type: Name, alias_index: 0 } }], ` +
+			`PathItemString("b"): [LookupFieldInfo { field_index: 0, lookup_priority: LookupFieldPriority { lookup_type: Alias, alias_index: 0 } }]} })`},
+		{[]lookupPath{nested(0, pathPos), name("a")}, `Nested(NestedLookup { inner: {` +
+			`PathItemString("a"): NestedLookupNode { fields: 0..1, subtree_end: 1, branches: 0..0, map: {}, list: {} }, ` +
+			`PathItemString("b"): NestedLookupNode { fields: 1..1, subtree_end: 2, branches: 0..2, map: {` +
+			`PathItemString("c"): NestedLookupNode { fields: 1..1, subtree_end: 2, branches: 1..2, map: {}, list: {` +
+			`0: NestedLookupNode { fields: 1..2, subtree_end: 2, branches: 2..2, map: {}, list: {} }} }}, list: {} }}, paths: [` +
+			`LookupFieldInfo { field_index: 0, lookup_priority: LookupFieldPriority { lookup_type: Name, alias_index: 0 } }, ` +
+			`LookupFieldInfo { field_index: 0, lookup_priority: LookupFieldPriority { lookup_type: Alias, alias_index: 0 } }], branch_count: 2 })`},
+	} {
+		if got := debugText(newLookupTree([]*lookupPathCollection{{paths: c.paths}}), false); got != c.want {
+			t.Errorf("got  %s\nwant %s", got, c.want)
+		}
+	}
+}

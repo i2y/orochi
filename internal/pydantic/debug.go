@@ -55,6 +55,11 @@ type (
 // debugMap is a HashMap: the name of an entry is the text of its key.
 type debugMap []debugField
 
+// debugEntries is a HashMap whose keys are nodes.
+type debugEntries []debugEntry
+
+type debugEntry struct{ key, value any }
+
 const debugNone = debugRaw("None")
 
 // debugVariant is the variant of CombinedValidator or CombinedSerializer that
@@ -151,6 +156,12 @@ func (w *debugWriter) write(v any) {
 	case debugMap:
 		w.group("{", "}", "", len(v), func(i int) {
 			w.b.WriteString(v[i].name + ": ")
+			w.write(v[i].value)
+		})
+	case debugEntries:
+		w.group("{", "}", "", len(v), func(i int) {
+			w.write(v[i].key)
+			w.b.WriteString(": ")
 			w.write(v[i].value)
 		})
 	case debugger:
