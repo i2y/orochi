@@ -72,6 +72,38 @@ MISSING
 
 `open()`, the standard streams and file names use UTF-8, whatever the locale of the machine says. Pass `encoding="locale"` where you need the locale's encoding, or start `orochi` with `-X utf8=0` for the old behavior.
 
+## Modules that orochi did not have before
+
+These parts of the standard library are new in orochi with this version:
+
+| Module | What it does |
+|---|---|
+| `compression.zstd` | Reads and writes Zstandard. `tarfile`, `zipfile` and `shutil` use it for `.tar.zst` files and for the entries of ZIP files |
+| `cProfile`, with the new name `profiling.tracing` | Shows where a program spends its time |
+| `locale` | `locale.setlocale` and the formats that follow it: all locales of the system on macOS, the C locale on Linux |
+| `syslog` | Writes to the log of the system |
+| `dbm.ndbm` | Opens the database files of macOS's `ndbm` |
+
+`compression.zstd` gives the same bytes as CPython with version 1.6.0 of the zstd library, at every level:
+
+```python
+import shutil
+from compression import zstd
+
+log = b"GET /index.html 200\n" * 10_000
+print(len(log), len(zstd.compress(log)))      # 200000 52
+
+shutil.make_archive("backup", "zstdtar", "logs")   # writes backup.tar.zst
+```
+
+To profile a program, start it with the profiler and sort the functions by the time that they took:
+
+```console
+$ orochi -m profiling.tracing -s cumtime app.py
+```
+
+`tracemalloc` can be imported now, so programs that only ask whether it is active work. `tracemalloc.start()` raises `NotImplementedError`, because the Go runtime allocates orochi's objects and does not know the Python line that asked for them.
+
 ## What orochi leaves out
 
 - `profiling.sampling`, the new sampling profiler, reads the memory of a running CPython process, which orochi's processes do not resemble. `sys.remote_exec`, which runs code in another process, is off for the same reason.
