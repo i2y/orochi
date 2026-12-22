@@ -311,8 +311,8 @@ func (fg *funcGen) callFastInFrame(pc, A int, callee calledFunc, args []string) 
 	return nil
 }
 
-// ranPython returns the code that says that Python code has run since the
-// closure was checked.
+// ranPython returns the code that says that the closure has to be checked again:
+// Python code has run since the last check, or a variable was stored.
 func (fg *funcGen) ranPython() string {
 	if fg.entersFast {
 		return "checked = false\n"

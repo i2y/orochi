@@ -291,6 +291,9 @@ func checkTyped(t *testing.T, f *Function) {
 			if ti.Global != nil && ti.Global.Name == "super" {
 				stops = append(stops, StopMethod)
 			}
+			if ti.Global != nil && ti.Global.Kind == GlobalVar && !ti.Result.Kind.IsAny() {
+				stops = append(stops, StopGlobalType)
+			}
 			if ti.Global == nil || !slices.Equal(ti.Stops, stops) {
 				t.Errorf("%s: %d: LoadGlobal %v stops %v", f.QualName, pc, ti.Global, ti.Stops)
 			} else if i := slices.IndexFunc(f.Globals, func(g Global) bool { return g.Name == ti.Global.Name }); i < 0 || ti.Global != &f.Globals[i] {
@@ -639,6 +642,53 @@ def conv(a: int, x: float, b: bool) -> float:
 			t.Errorf("call %d: stops %v, want %v", i, stops[i], want[i])
 		}
 	}
+}
+
+// TestAcceptedGlobals checks the types and the stops of the variables of the
+// module.
+func TestAcceptedGlobals(t *testing.T) {
+	rep := mustPick(t, `
+import math
+from math import tau
+N = 3
+LAST = None
+count = 0
+name = "a"
+sum = 1.5
+
+def f(n: int) -> int:
+    return n * N
+
+def g(x: float) -> float:
+    return x * math.pi + tau + sum
+
+def h(n: int) -> int:
+    global count, name
+    count += n
+    return count
+
+def last(n: int):
+    global LAST
+    LAST = n
+    return LAST
+
+def other():
+    global name
+    name = 2
+    return name
+`)
+	load := []StopKind{StopGlobal, StopGlobalType}
+	f := accepted(t, rep, "f", "(n: int) -> int")
+	wantStops(t, f, bytecode.OpLoadGlobal, 11, load...)
+	if len(f.Globals) != 1 || f.Globals[0].Name != "N" || f.Globals[0].Kind != GlobalVar {
+		t.Errorf("globals %+v", f.Globals)
+	}
+	g := accepted(t, rep, "g", "(x: float) -> float")
+	wantStops(t, g, bytecode.OpLoadAttr, 14, StopMathAttr, StopGlobalType)
+	h := accepted(t, rep, "h", "(n: int) -> int")
+	wantStops(t, h, bytecode.OpStoreGlobal, 18, StopGlobal)
+	accepted(t, rep, "last", "(n: int) -> int | None")
+	accepted(t, rep, "other", "() -> object")
 }
 
 // TestAcceptedLists checks the types and stops of the operations on lists
@@ -1113,11 +1163,10 @@ func TestRejected(t *testing.T) {
 		{"f-string", "def f(n: list[int]) -> int:\n    s = f'{n}'\n    return 1\n", "f", ReasonString, 2},
 		{"attribute", "def f(x: float) -> float:\n    return x.real\n", "f", ReasonAttribute, 2},
 		{"method-call", "def f(x: float) -> float:\n    return x.conjugate()\n", "f", ReasonAttribute, 2},
-		{"math-constant", "import math\ndef f(x: float) -> float:\n    return math.pi * x\n", "f", ReasonAttribute, 3},
+		{"math-function-not-called", "import math\ndef f(x: float) -> float:\n    g = math.sqrt\n    return g(x)\n", "f", ReasonAttribute, 3},
 		{"math-other", "import math\ndef f(x: float) -> float:\n    return math.gamma(x)\n", "f", ReasonMathAttr, 3},
 		{"math-hypot", "import math\ndef f(x: float, y: float) -> float:\n    return math.hypot(x, y)\n", "f", ReasonMathAttr, 3},
 		{"with", "def f(n: int) -> int:\n    with n:\n        pass\n    return n\n", "f", ReasonWith, 2},
-		{"global-write", "G = 0\ndef f(n: int) -> int:\n    global G\n    G = n\n    return n\n", "f", ReasonGlobalWrite, 4},
 		{"global-delete", "G = 0\ndef f(n: int) -> int:\n    global G\n    del G\n    return n\n", "f", ReasonGlobalWrite, 4},
 		{"closure", "def f(n: int) -> int:\n    def g():\n        return n\n    return n\n", "f", ReasonClosure, 1},
 		{"nested-def", "def f(n: int) -> int:\n    def g():\n        return 1\n    return n\n", "f", ReasonNested, 2},
@@ -1191,7 +1240,7 @@ func TestRejected(t *testing.T) {
 		{"math-global-write", "import math\ndef g() -> None:\n    global math\n    math = None\ndef f(x: float) -> float:\n    return math.sqrt(x)\n", "f", ReasonMathBinding, 6},
 		{"math-alias", "import math as m\ndef f(x: float) -> float:\n    return m.sqrt(x)\n", "f", ReasonGlobal, 3},
 		{"from-math", "from math import sqrt\ndef f(x: float) -> float:\n    return sqrt(x)\n", "f", ReasonGlobal, 3},
-		{"module-variable", "K = 3\ndef f(n: int) -> int:\n    return n * K\n", "f", ReasonGlobal, 3},
+		{"module-variable-of-two-types", "K = 3\nK = 'a'\ndef f(n: int) -> int:\n    return n * K\n", "f", ReasonOperandTypes, 4},
 		{"def-rebound", "def g(x: int) -> int:\n    return x\ng = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 5},
 		{"def-twice", "def g(x: int) -> int:\n    return x\ndef g(x: int) -> int:\n    return -x\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 6},
 		{"def-written-by-function", "def g(x: int) -> int:\n    return x\ndef h() -> None:\n    global g\n    g = None\ndef f(n: int) -> int:\n    return g(n)\n", "f", ReasonGlobalRebound, 7},
@@ -1295,6 +1344,7 @@ var opSamples = map[bytecode.Op]string{
 	bytecode.OpJumpIfNotNone:      "def f(a: int):\n    x = None\n    if x is None:\n        return 1\n    return a\n",
 	bytecode.OpGetIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
 	bytecode.OpForIter:            "def f(n: int):\n    k = 0\n    for i in range(n):\n        k += i\n    return k\n",
+	bytecode.OpStoreGlobal:        "def f(a: int):\n    global x\n    x = a\n",
 	bytecode.OpCallKw:             "def g(a: int):\n    return a\ndef f(a: int):\n    return g(a=a)\n",
 	bytecode.OpCall:               "def f(a: int, b: int):\n    return min(a, b)\n",
 	bytecode.OpIn:                 "def f(a: str, b: str):\n    return a in b\n",

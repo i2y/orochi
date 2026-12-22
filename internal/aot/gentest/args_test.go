@@ -277,3 +277,140 @@ func TestCallSites(t *testing.T) {
 		}
 	}
 }
+
+// varsProgram calls the functions of the module vars, whose variables other
+// code writes between the calls: values of other types, no value, a value from
+// an exec, a module of another type.
+const varsProgram = `
+import math, sys, traceback, types
+import vars as mod
+
+def show(what, call):
+    try:
+        r = call()
+    except BaseException as e:
+        tb = [(f.name, f.lineno) for f in traceback.extract_tb(e.__traceback__)]
+        print(what, type(e).__name__, e, tb[-3:])
+    else:
+        print(what, repr(r), type(r).__name__)
+
+calls = [
+    ('limit', lambda: (mod.limit(5), mod.limit(500))),
+    ('close', lambda: (mod.close(1.0, 1.0000001), mod.close(1.0, 2.0))),
+    ('scaled', lambda: mod.scaled(1.5)),
+    ('flagged', lambda: mod.flagged(4)),
+    ('name', mod.name),
+    ('entry', lambda: mod.entry(1)),
+    ('pair', mod.pair),
+    ('nothing', mod.nothing),
+    ('area', lambda: mod.area(2.0)),
+    ('turns', lambda: mod.turns(3.0)),
+    ('constants', mod.constants),
+    ('count', lambda: mod.count(3)),
+    ('add', lambda: mod.add(1.25)),
+    ('remember', lambda: (mod.remember(1), mod.remember('x'), mod.remember(2.5), mod.remember(None))),
+    ('grow', lambda: [mod.grow(n) for n in range(8, -1, -1)]),
+    ('swap', lambda: mod.swap(5)),
+    ('new_name', lambda: mod.new_name(3)),
+]
+
+def everything(when):
+    print('--', when)
+    for what, call in calls:
+        for _ in range(2):
+            show(what, call)
+    print([getattr(mod, n, 'absent') for n in ('counter', 'total', 'last', 'big')])
+
+everything('as the module made them')
+
+class I(int):
+    def __mul__(self, other):
+        return 'I*'
+    def __radd__(self, other):
+        return ('radd', other)
+
+names = ['LIMIT', 'EPS', 'SCALE', 'NEG', 'FLAG', 'NAME', 'TABLE', 'PAIR', 'NOTHING', 'counter', 'total', 'last', 'big', 'created',
+         'PI', 'tau']
+saved = {n: getattr(mod, n) for n in names}
+for value in (7, 2**70, 0.5, False, None, 'text', [9, 8.5], (3,), I(4), 1j, print):
+    for n in names:
+        setattr(mod, n, value)
+    everything(repr(value))
+for n in names:
+    delattr(mod, n)
+everything('without the names')
+vars(mod).update(saved)
+everything('as they were')
+
+# The dict of the module grows in makes.
+for start in range(12):
+    for k in range(start):
+        setattr(mod, 'pad%d_%d' % (start, k), k)
+    for k in range(40):
+        for n in ('made_a', 'made_b', 'made_c'):
+            vars(mod).pop(n, None)
+        setattr(mod, 'filler%d_%d' % (start, k), k)
+        mod.kept = 0
+        mod.anything = [start, k, 'x', None][k % 4]
+        size = sys.getsizeof(vars(mod))
+        show('makes', lambda: (mod.makes(2), mod.kept, mod.made_a, mod.made_c))
+        if sys.getsizeof(vars(mod)) != size:
+            print('the dict grew in makes', start, k)
+
+# A builtin under the name of a variable that is gone.
+import builtins
+del mod.LIMIT
+builtins.LIMIT = 3
+everything('LIMIT is a builtin')
+builtins.LIMIT = 3.5
+everything('LIMIT is a float builtin')
+del builtins.LIMIT
+mod.LIMIT = 100
+
+# The module math with another value, and another module.
+pi = math.pi
+math.pi = 3
+everything('math.pi = 3')
+math.pi = pi
+real, mod.math = mod.math, types.SimpleNamespace(pi=2.0, e=1.0, inf=1.0, nan=1.0)
+everything('another math')
+mod.math = real
+
+# Keys of the globals that are no strs, whose comparison is Python code.
+class K:
+    def __init__(self, name):
+        self.name = name
+    def __hash__(self):
+        return hash(self.name)
+    def __eq__(self, other):
+        log.append(other)
+        return False
+log = []
+vars(mod)[K('counter')] = 1
+everything('a key that is no str')
+print(len(log) > 0)
+
+# The same code with other globals.
+for g in ({'counter': 5, 'range': range}, {'counter': 1.5, '__builtins__': {'range': range}}, {}):
+    f = types.FunctionType(mod.count.__code__, g)
+    show('count in other globals', lambda: (f(2), f(2)))
+    print(g.get('counter'))
+`
+
+// TestGlobals compares the functions of the module vars in compiled and
+// interpreted code.
+func TestGlobals(t *testing.T) {
+	out, c := kernelCompare(t, varsProgram)
+	aotCheckOutput(t, out, "the dict grew in makes")
+	mods, reports := pickCorpus(t)
+	for i, m := range mods {
+		if m.Name != gentest.VarsModule {
+			continue
+		}
+		for _, v := range reports[i].Verdicts {
+			if v.Accepted && c.entries[funcIndex(m.Name+"."+v.QualName)] == 0 {
+				t.Errorf("the compiled code of %s did not run", v.QualName)
+			}
+		}
+	}
+}

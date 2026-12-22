@@ -642,6 +642,10 @@ const (
 	// call, and at the LoadGlobal only read the outcome; the same holds for
 	// StopMathAttr and StopCallee.
 	StopGlobal
+	// StopGlobalType (LoadGlobal or LoadAttr of a variable of a module of
+	// the program): the value is of another type than those that the code of
+	// the module stores (GlobalVar).
+	StopGlobalType
 	// StopMathAttr (LoadMethod): the module's type is not exactly
 	// ModuleType (a module's __class__ can be set to a subclass, whose
 	// descriptors take precedence over the module's dict), or its dict does
@@ -897,6 +901,7 @@ var stopNames = [...]string{
 	StopLongRange:        "range beyond the int64 iterator",
 	StopWideDivide:       "int / int beyond 2**53",
 	StopGlobal:           "global changed",
+	StopGlobalType:       "global of another type",
 	StopMathAttr:         "math attribute changed",
 	StopModuleAttr:       "module attribute changed",
 	StopCallee:           "callee code replaced",
@@ -947,7 +952,7 @@ func (k StopKind) After() bool {
 }
 
 // framed reports whether only code with a frame has stops of the kind k.
-// Frameless code reads no name and has no inline cache (what enters it has
+// Frameless code looks no name up and has no inline cache (what enters it has
 // checked its closure and the room of the C recursion), does no pending work,
 // and calls nothing that could change a frame.
 func (k StopKind) framed() bool {
@@ -1099,6 +1104,8 @@ const (
 	// top level of this module or by an import of it, the only binding of the
 	// name in this module.
 	GlobalClass
+	// GlobalVar: a variable, whose value the code tests where it reads it.
+	GlobalVar
 )
 
 func (k GlobalKind) String() string {
@@ -1113,6 +1120,8 @@ func (k GlobalKind) String() string {
 		return "builtin"
 	case GlobalClass:
 		return "class"
+	case GlobalVar:
+		return "variable"
 	}
 	return fmt.Sprintf("GlobalKind(%d)", k)
 }

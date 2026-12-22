@@ -681,7 +681,7 @@ func TestProgramDoubleBinding(t *testing.T) {
 func TestProgramGlobalStore(t *testing.T) {
 	prog, _ := pickProgramCase(t, "global-store")
 	requireRejected(t, prog, "app.py", "call", aot.ReasonGlobalRebound)
-	requireRejected(t, prog, "app.py", "evil", aot.ReasonGlobalWrite)
+	requireAccepted(t, prog, "app.py", "evil")
 }
 
 func TestProgramStarImport(t *testing.T) {

@@ -234,7 +234,7 @@ func TestProgramPicked(t *testing.T) {
 	}
 	want := []string{"__main__|main=main.py", "back=back.py", "cyc_a=cyc_a.py", "geom=geom.py", "geom2=geom2.py", "kern=kern.py",
 		"rejects=rejects.py", "twin_a=twin_a.py", "twin_b=twin_b.py", "pkg=pkg/__init__.py", "pkg.sub=pkg/sub/__init__.py",
-		"pkg.sub.deep=pkg/sub/deep.py", "arith=arith.py", "lzy=lzy.py", "cyc_b=cyc_b.py", "pkg.impl=pkg/impl.py",
+		"pkg.sub.deep=pkg/sub/deep.py", "arith=arith.py", "settings=settings.py", "limits=limits.py", "lzy=lzy.py", "cyc_b=cyc_b.py", "pkg.impl=pkg/impl.py",
 		"lzy_mod=lzy_mod.py", "lzy_bad=lzy_bad.py"}
 	if !slices.Equal(names, want) {
 		t.Errorf("modules %v, want %v", names, want)
@@ -473,6 +473,57 @@ show('via_back restored', lambda: via_back(3))
 	if at != 2 {
 		t.Errorf("loop_attr stopped %d times at the LoadMethod of area, want 2: %v", at, c)
 	}
+}
+
+// TestProgramVariables compares the reads of the variables of other modules,
+// as m.x and by from m import x, while the driver gives them other values,
+// deletes them and replaces the module.
+func TestProgramVariables(t *testing.T) {
+	out, c := progCompare(t, showPrelude+`
+def everything(when):
+    print('--', when)
+    show('by_variable', lambda: by_variable(2.0))
+    show('by_constant', lambda: by_constant(1))
+    show('bumps', lambda: bumps(5))
+    show('any_variable', any_variable)
+
+everything('as they are')
+saved = dict(vars(settings))
+saved_names = {n: globals()[n] for n in ('R', 'DEPTH', 'TOP')}
+for value in (3, 2**80, 0.25, True, None, 'text', [1], 2j):
+    for n in ('RATE', 'TOP', 'WHAT', 'count'):
+        setattr(settings, n, value)
+    everything(f'the attributes are {value!r}')
+    vars(settings).update(saved)
+    globals().update(dict.fromkeys(saved_names, value))
+    everything(f'the names are {value!r}')
+    globals().update(saved_names)
+for n in ('RATE', 'TOP', 'WHAT', 'count'):
+    delattr(settings, n)
+everything('no attributes')
+settings.__getattr__ = lambda name: 11
+everything('a module with __getattr__')
+del settings.__getattr__
+vars(settings).update(saved)
+real = settings
+settings = types.SimpleNamespace(RATE=0.5, TOP=1, WHAT='w', count=9, bump=lambda n: None)
+everything('no module')
+settings = real
+del R, DEPTH
+everything('no names')
+globals().update(saved_names)
+everything('restored')
+`)
+	aotCheckOutput(t, out, "by_variable float 4.5\n", "by_constant int 205\n", "bumps int 5\n", "any_variable NoneType None\n",
+		"by_variable raises AttributeError module 'settings' has no attribute 'RATE'\n", "by_variable float 14.0\n",
+		"by_constant raises NameError name 'DEPTH' is not defined\n")
+	checkKinds(t, c, []kindCase{
+		{"__main__.by_variable", aot.StopModuleAttr, true},
+		{"__main__.by_variable", aot.StopGlobalType, true},
+		{"__main__.by_constant", aot.StopGlobal, true},
+		{"__main__.any_variable", aot.StopModuleAttr, true},
+		{"settings.bump", aot.StopGlobalType, true},
+	})
 }
 
 // TestProgramSysModules checks that compiled code does not read

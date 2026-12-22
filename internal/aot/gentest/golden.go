@@ -90,6 +90,10 @@ const (
 	// NestModule is the module of the calls inside calls, for
 	// TestNestedArguments.
 	NestModule = "nest"
+
+	// VarsModule is the module of the global variables, which TestGlobals
+	// changes between the calls.
+	VarsModule = "vars"
 )
 
 // Module is a module of the corpus.

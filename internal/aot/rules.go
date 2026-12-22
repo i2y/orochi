@@ -302,6 +302,8 @@ func init() {
 		containerRules, // infer_cont.go
 		// The operations on numbers, iteration, and calls.
 		coreRules, // rules_core.go
+		// The global variables, whose names the rules before do not know.
+		globalRules, // globals.go
 	} {
 		for i := range set {
 			for _, op := range set[i].ops {

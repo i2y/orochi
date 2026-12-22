@@ -88,6 +88,30 @@ def kern_here(a: int, x: float, p: bool) -> bool:
     return (a < x) == (p == None) or p < a
 
 
+import settings
+from limits import TOP
+from settings import DEPTH, RATE as R
+
+
+def by_variable(x: float) -> float:
+    return x * R + settings.RATE
+
+
+def by_constant(n: int) -> int:
+    return n + DEPTH + TOP + settings.TOP
+
+
+def bumps(n: int) -> int:
+    # The variable changes between its two reads.
+    before = settings.count
+    settings.bump(n)
+    return settings.count - before
+
+
+def any_variable():
+    return settings.WHAT
+
+
 if __name__ == "__main__":
     with open(sys.argv[1]) as driver:
         exec(driver.read())
