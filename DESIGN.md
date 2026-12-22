@@ -12,7 +12,9 @@ and interpreters, each with its own GIL, run in parallel on goroutines.
 - **CPython 3.15 semantics.** The language, the built-in types and the error messages behave as
   CPython 3.15.3's do. Where they differ, the difference is recorded with its reason in this
   document. The pure-Python standard library runs unmodified.
-- **Pure Go.** No cgo, no assembly. Every Go target.
+- **Pure Go.** No cgo. Assembly only where Go has no other way: to call the system's library on
+  macOS, to handle signals, to read the floating-point flags and the size of a goroutine's
+  stack. The README names the supported targets.
 - **Cheap interpreters.** The goal is that creating an interpreter costs microseconds and tens of
   KiB, that calls between Go and Python cost nanoseconds, and that many interpreters run on many
   goroutines. This is met in part: interpreters run in parallel, eight of them doing seven times
@@ -693,8 +695,7 @@ This section follows Ekuma's approach where Go and Python allow it.
   analysis reads all three registers of the instruction in both forms. A zero-argument call in
   a function whose first parameter is a cell, or with no positional parameter, takes the
   general call. The driver cases of `LOAD_SUPER_ATTR`, `BUILD_TUPLE` and `BUILD_LIST` are
-  calls of `go:noinline` functions: the inline code grew the driver's frame by 16 bytes
-  (1600 to 1616), and with the three calls it is 1568.
+  calls of `go:noinline` functions: the inline code grew the driver's frame.
 - One thread runs Python code of an interpreter at a time (a GIL with an eval breaker). The
   source of parallelism is many interpreters on goroutines, as with Ekuma's VMs and
   `concurrent.interpreters` (PEP 734): the Go embedding API opens interpreters that run in
@@ -1118,31 +1119,28 @@ Python/legacy_tracing.c of CPython 3.15.3.
 - The wrapper `opMonitoring` is `bytecode.OpCount`, the first value past the operations, and
   a case of the driver's own switch: it fires the events of the instruction
   (`monitoringBeforeInstruction`), then runs the generic form read from the code's `generic`
-  array in the same dispatch. No other instruction pays a test for it. The driver's frame is
-  1584 bytes against 1552 without monitoring, and evalFast's stays 128: every cold path of the
-  monitoring is a function of monitoring.go. The state of the line events is two things
-  that are not in the driver: `_PyInterpreterFrame.monLine`, the last line of the frame, in
-  the padding of the frame's flags (a frame is still 144 bytes and still pushed without being
-  cleared; the entry of a frame that monitoring sees resets it), and a map of the lines
-  already fired, for the re-raise copies of a line.
+  array in the same dispatch. No other instruction pays a test for it. The driver's frame
+  grew by 32 bytes for it, and evalFast's stayed 128: every cold path of the monitoring is a
+  function of monitoring.go. The state of the events is in the padding of the frame's flags
+  (a frame is still 144 bytes and still pushed without being cleared; the entry of a frame that
+  monitoring sees resets it): `_PyInterpreterFrame.monLine`, the line of the frame's previous
+  instruction, and `monPending`, the event that the next instruction fires for this one.
 - LINE events follow `initialize_lines`: the compiler's position table is reduced to the
-  set of line starts, and a line event fires when execution crosses one. orochi's register
-  CFG duplicates exception-cleanup regions, so a frame remembers its last positive line and
-  the lines it already reported; the re-raise copies of one logical line do not repeat its
-  events. Instruction offsets in callbacks are orochi's own instruction indexes times two,
+  set of line starts, and a line event fires at one of them when the instruction before was on
+  another line or there was none. Instruction offsets in callbacks are orochi's own instruction indexes times two,
   consistent with `f_lasti`, `co_positions` and `co_lines`.
-- `sys.settrace` and `sys.setprofile` are tools 5 and 6 of the monitoring machinery
-  (PY_MONITORING_SYS_TRACE_ID/PROFILE_ID), as in legacy_tracing.c: their callbacks translate
+- `sys.settrace` and `sys.setprofile` are tools 7 and 6 of the monitoring machinery
+  (PY_MONITORING_SYS_TRACE_ID and PY_MONITORING_SYS_PROFILE_ID), as in legacy_tracing.c: their callbacks translate
   the monitoring events into call/line/return/exception/opcode and c_call/c_return/
   c_exception. A hook that raises turns its own kind of tracing off. `f_trace`,
   `f_trace_lines` and `f_trace_opcodes` drive the per-frame local events of the tool.
-- Assigning `f_lineno` validates the jump as CPython's `frame_jump` does: the target must be
-  a line start, not jump into or out of `finally`/with bodies or exception handlers, and the
-  value stack must be compatible. orochi's analogue of CPython's `mark_stacks` is the set
-  and type shape of the live temporary registers, computed by a liveness analysis whose
-  jump-target view uses normal-flow liveness (handler-only values do not constrain the
-  target) while the jump source keeps full liveness so live values survive. A jump never
-  fires the line event of its landing line, as in CPython.
+- Assigning `f_lineno` validates the jump as CPython's `frame_lineno_set_impl` does: the
+  target must be a line start, and the evaluation stack there must be compatible with the one
+  that the frame has. orochi has no such stack, so `mark_stacks` (`frameobject.go`) finds for
+  each instruction the values that CPython would have on it, and the registers that hold them:
+  the iterator of a loop, the `__exit__` of a `with`, the exception that the end of a handler
+  restores, and the temporaries that are read later. A jump that is refused has CPython's
+  message. A jump never fires the line event of its landing line, as in CPython.
   Only the frame whose event is being reported can be jumped (`ts.whatFrame`; CPython
   crashes on the older frames and orochi raises ValueError), and a jump out of an except
   block gives back the exception state that block saved in its register (the register
@@ -1160,24 +1158,16 @@ Python/legacy_tracing.c of CPython 3.15.3.
   attribute (`update_start_location_to_match_attr`), nested tuples of constants and negated
   numbers fold to one constant at the line of the enclosing tuple or def (the defaults of a
   multi-line `def` are no line events), and the exits and handler entries that have no
-  location take the line of the block before (`guarantee_lineno_for_exits`). Over the 12387
-  code objects of 171 standard library files, the sets of lines of `co_lines()` differ from
-  CPython's in 12: what is left is the constant folding of binary
-  operations, which orochi does not do, and test_unparse's multi-line string constants.
+  location take the line of the block before (`guarantee_lineno_for_exits`). Constants are
+  folded as C's flow graph folds them (`internal/compiler/constfold.go`), and a small exit
+  block is copied to the jumps that go to it (`inline_small_or_no_lineno_blocks`).
 - Where orochi differs from CPython, observably: a generator or an object whose last
   reference goes away is finalized when the collector finds it, not at the statement (the
   `GeneratorExit` throw of an abandoned generator, which test_sys_settrace's test_13_genexp
   expects at the end of `any(gen())`, and the `__del__` of test_reentrancy's trace object);
   the finalizers run Python code at the safe points, traced like any call by the thread that
   reaches the point (events are off inside callbacks, so a tracer that makes finalizable
-  objects itself does not recurse); orochi does not copy a small exit block into the jumps
-  that go to it (`inline_small_or_no_lineno_blocks`), so a jump to a `return` after a try
-  statement or an if chain is one more JUMP event; and a dict display creates the dict before
-  its elements, so its line comes first (`1 2 3 1` against CPython's `2 3 1` for a
-  multi-line dict literal).
-  `pdb.set_trace()` stops at the next instruction (bdb's `set_stepinstr`), which is the
-  call statement's POP_TOP in CPython and the next line's first instruction in orochi, so a
-  pdb session starts one line later than CPython's (most of test_pdb's doctests).
+  objects itself does not recurse).
 - `threading.settrace`/`setprofile` and their `_all_threads` forms walk the interpreter's
   thread states as `PyThreadState` does.
 
@@ -1336,7 +1326,7 @@ it):
   `co_exceptiontable` are bytes in orochi's encoding of its register bytecode: zigzag LEB128
   numbers; an instruction as its operation and flags bytes and A, B, C; each instruction's
   position as four deltas; each exception table entry as four numbers. The format has no
-  version of its own: `PYC_MAGIC_NUMBER` (`import.go`, currently 0x7780) versions it, and changes
+  version of its own: `PYC_MAGIC_NUMBER` (`import.go`) versions it, and changes
   whenever the format or the meaning of an instruction changes, and whenever the compiler's output
   changes so that pyc files written before would be wrong or would fail the verifier (a new
   operation or instruction flag, a corrected translation of a construct, new line information for
