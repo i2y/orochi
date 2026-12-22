@@ -204,6 +204,12 @@ func ExceptionLayoutOf[T any]() *Layout { return exceptionLayout[T]() }
 // It takes a few instructions.
 func X_Py_CheckVisit(ts *ThreadState) bool { return _Py_CheckVisit(ts) }
 
+// X_Py_CheckVisits is X_Py_CheckVisit for code that looks once in n items, so
+// that the memory limit, which lets some visits go on, counts all of them.
+func X_Py_CheckVisits(ts *ThreadState, n int) bool {
+	return ts.visitsLook.Load() && cancel_visits(ts, n) != 0
+}
+
 // X_PyErr_Clear is PyErr_Clear for code that goes on after any exception, as
 // that of a Rust extension does (see X_PyErr_Dropped).
 func X_PyErr_Clear(ts *ThreadState) {

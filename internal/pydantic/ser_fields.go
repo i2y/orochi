@@ -226,7 +226,7 @@ func (s *fieldsSerializer) serializeItems(ts *TS, model Value, items []serItem, 
 	// order of the schema.
 	next := 0
 	for i := range max(len(items), len(names)) {
-		if i&63 == 63 && out.stop(ts) {
+		if i&63 == 63 && (vm.X_Py_CheckVisits(ts, 63) || out.stop(ts)) {
 			return vm.NULL
 		}
 		var key, value Value
