@@ -1946,7 +1946,7 @@ resume:
 						}
 					}
 					if simpleFrame != nil {
-						codeReady(callcode)
+						codeReady(ts, callcode)
 						simpleFrame.fExecutable = callcode.value()
 						simpleFrame.previous = frame
 						simpleFrame.fFuncobj = valueOf(fn)
@@ -2174,7 +2174,7 @@ resume:
 									}
 								}
 								if simpleFrame != nil {
-									codeReady(code)
+									codeReady(ts, code)
 									simpleFrame.fExecutable = code.value()
 									simpleFrame.previous = frame
 									simpleFrame.fFuncobj = valueOf(fn)
@@ -3706,6 +3706,7 @@ func _PyEvalFramePushAndInit(ts *ThreadState, fn *PyFunctionObject, locals Value
 		clear_thread_frame(ts, frame)
 		return nil
 	}
+	codeReady(ts, code) // the comparison of a keyword may have run other functions
 	_PyFrame_MakeCellsAndFreeVars(frame, code, fn)
 	framestressPoisonFrame(frame)
 	return frame
@@ -3726,6 +3727,7 @@ func pushFrameWithKwargs(ts *ThreadState, fn *PyFunctionObject, args []Value, kw
 		clear_thread_frame(ts, frame)
 		return nil
 	}
+	codeReady(ts, code) // the comparison of a keyword may have run other functions
 	_PyFrame_MakeCellsAndFreeVars(frame, code, fn)
 	framestressPoisonFrame(frame)
 	return frame

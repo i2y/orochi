@@ -122,7 +122,8 @@ type PyCodeObject struct {
 	// code holds the instructions. coCaches is their per-instruction
 	// inline-cache side array (DESIGN.md); keeping it out of Instr leaves
 	// the bytecode format unchanged. It is nil until a frame first runs
-	// the code (codeReady), which specializes the instructions then.
+	// the code (codeReady), which specializes the instructions then, and
+	// after the caches were dropped (codecaches.go).
 	//
 	// coInstrs is the encoding of the instructions (marshal_code.go), of
 	// which the code object that marshal read from the executable or from a
@@ -156,6 +157,13 @@ type PyCodeObject struct {
 	// it is collected suspended, can do anything but free it: 0 is not
 	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
 	coGenFinalize atomic.Uint32
+
+	// coQuickened is whether the instructions are specialized, which they stay
+	// when the caches are dropped, coCacheDrops counts that, and coRunning
+	// marks the code of the running frames meanwhile (codecaches.go).
+	coQuickened  bool
+	coRunning    bool
+	coCacheDrops uint8
 
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.
@@ -974,9 +982,9 @@ const codeFirstInstrs = 3
 
 // codeReady makes co ready to run, the first time a frame is set up to
 // run it: codeQuicken.
-func codeReady(co *PyCodeObject) {
+func codeReady(ts *ThreadState, co *PyCodeObject) {
 	if co.coCaches == nil {
-		codeQuicken(co)
+		codeQuicken(ts, co)
 	}
 }
 
@@ -992,7 +1000,12 @@ func codeReady(co *PyCodeObject) {
 // would not be inlined where frames are set up, and each would call it.
 //
 //go:noinline
-func codeQuicken(co *PyCodeObject) {
+func codeQuicken(ts *ThreadState, co *PyCodeObject) {
+	if co.coQuickened {
+		co.makeCaches(ts)
+		return
+	}
+	co.coQuickened = true
 	co.code = co.instructions()
 	co.consts = co.coConsts.ObItem
 	if pool := bytecode.Specialize(co.code, co.coExceptiontable, len(co.consts)); len(pool) != 0 {
@@ -1008,7 +1021,7 @@ func codeQuicken(co *PyCodeObject) {
 		}
 		co.consts = consts
 	}
-	co.coCaches = make([]inlineCache, len(co.code))
+	co.makeCaches(ts)
 }
 
 // instructions returns the instructions of co, which it decodes, without

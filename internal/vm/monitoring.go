@@ -419,7 +419,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		return
 	}
 	// The instrumentation is made over the specialized instructions.
-	codeReady(co)
+	codeReady(nil, co)
 	md := co.monitoring()
 	was := md.active
 	updateActiveMonitors(interp, co, md)
