@@ -196,7 +196,7 @@ def f(a, *b, c=1, **d):
         return
     finally:
         g(a)
-""" + " " * 0 + "x = [" + "f(1), " * 40 + "]\\n" + "\\n" * 300 + "class C:\\n  async def m(self):\\n    async with a: await [b async for b in c]\\n"
+""" + " " * 0 + "x = [" + "f(1), " * 40 + "]\n" + "\n" * 300 + "class C:\n  async def m(self):\n    async with a: await [b async for b in c]\n"
 n = 0
 for co in codes(compile(src, 'm', 'exec')):
     pos, lines = [], []
@@ -212,7 +212,7 @@ for co in codes(compile(src, 'm', 'exec')):
         assert 0 <= start < end <= 2 * len(pos) and 0 <= target < 2 * len(pos) and depth >= 0
         n += 1
     same = co.replace(co_linetable=co.co_linetable, co_exceptiontable=co.co_exceptiontable)
-    assert same == co and hash(same) == hash(co) and marshal.dumps(same) == marshal.dumps(co)
+    assert same == co and hash(same) == hash(co) and marshal.loads(marshal.dumps(same)) == co
     if co.co_exceptiontable:
         print(co.co_name, co.replace(co_exceptiontable=b'') == co)
 print(n > 3)

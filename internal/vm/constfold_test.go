@@ -6,8 +6,9 @@ import "testing"
 // co_consts.
 
 const constfoldShow = `
-import warnings
+import sys, warnings
 warnings.simplefilter('ignore')
+sys.set_int_max_str_digits(0)
 def show(k):
     if type(k) is tuple:
         return '(' + ','.join(map(show, k)) + ')'
@@ -38,8 +39,8 @@ values = ['0', '1', '2', '7', '255', '256', '1000', '(10**20)', '(-3)', '(-1)', 
 for op in '+', '-', '*', '/', '//', '%', '**', '<<', '>>', '&', '|', '^':
     for a in values:
         for b in values:
-            if op == '**' and (b == '(10**20)' or a[:2] == '(-' and b in ('1.5', '(-2.5)')):
-                continue # too much to compute, or a complex power
+            if op == '**' and (b == '(10**20)' or a[:2] == '(-' and b in ('1.5', '(-2.5)', '5e-324')):
+                continue # too much to compute, or a complex power, which is left to the run
             result(f'{a} {op} {b}')
 `)
 }
