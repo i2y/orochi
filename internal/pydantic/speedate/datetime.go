@@ -27,7 +27,10 @@ func (dt DateTime) Compare(o DateTime) int {
 	if dt.Time.TzOffset.Valid && o.Time.TzOffset.Valid {
 		return cmp.Or(cmp.Compare(dt.TimestampTz(), o.TimestampTz()), cmp.Compare(dt.Time.Microsecond, o.Time.Microsecond))
 	}
-	return cmp.Or(dt.Date.Compare(o.Date), dt.Time.Compare(o.Time))
+	if c := dt.Date.Compare(o.Date); c != 0 {
+		return c
+	}
+	return dt.Time.Compare(o.Time)
 }
 
 // ParseDateTimeRFC3339 reads a date and a time with T, t, _ or a space between them.

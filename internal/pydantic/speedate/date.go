@@ -36,9 +36,10 @@ func (d Date) String() string {
 }
 
 // Compare returns -1, 0 or 1.
-func (d Date) Compare(o Date) int {
-	return cmp.Or(cmp.Compare(d.Year, o.Year), cmp.Compare(d.Month, o.Month), cmp.Compare(d.Day, o.Day))
-}
+func (d Date) Compare(o Date) int { return cmp.Compare(d.number(), o.number()) }
+
+// number is a number that orders the dates.
+func (d Date) number() uint32 { return uint32(d.Year)<<16 | uint32(d.Month)<<8 | uint32(d.Day) }
 
 // ParseDateRFC3339 reads YYYY-MM-DD.
 func ParseDateRFC3339(s string) (Date, ParseError) {
