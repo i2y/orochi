@@ -365,3 +365,20 @@ def need_or_raise(s: Strict, k: int) -> int:
     finally:
         s.n += 1
     return n
+
+
+# Objects of which nothing is known.
+def unknown_area(s):
+    return s.area() + s.scale
+
+
+def unknown_next(c, times: int):
+    for _ in range(times):
+        c.next()
+    return c.n
+
+
+def unknown_set(o, v):
+    o.scale = v
+    o.side = v
+    return o.scale, o.side

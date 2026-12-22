@@ -35,8 +35,10 @@ type boundMethod struct {
 	// refs are the functions that it can be, that of class first, as far as
 	// they are candidates. static says that they are static methods, and super
 	// that super().name finds them in a method of class.
-	refs          []*funcRef
-	static, super bool
+	// any says that they are those of all classes that have a method of the
+	// name.
+	refs               []*funcRef
+	static, super, any bool
 }
 
 // returnsFunction are the decorators, besides staticmethod, that return the
@@ -128,6 +130,14 @@ func (t *classTable) boundMethod(c *class, name string, super bool) (*boundMetho
 	return m, ""
 }
 
+// key is the name of the type of m.
+func (m *boundMethod) key() string {
+	if m.any {
+		return "*." + m.name
+	}
+	return boundName(m.class, m.name, m.super)
+}
+
 // boundName is the name of the type of what boundMethod returns.
 func boundName(c *class, name string, super bool) string {
 	if super {
@@ -176,6 +186,23 @@ func inferMethodLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	case KindInstance, KindOptional, KindNone:
 	case KindClass:
 		return st.classMethod(in, st.a.mod.classes.classes[t.Name])
+	case KindObject:
+		m, c := st.a.mod.classes.unknownMethod(st.name(in.C))
+		if m == nil || st.isLocal(in.A) || st.isLocal(in.A+1) {
+			return opInfo{}, false
+		}
+		info, self := opInfo{Stops: []StopKind{StopMethod}, Data: m}, TypeObject
+		if c != nil {
+			self = c.instance()
+			if in.B != in.A && in.B != in.A+1 {
+				info.NextIs = []regType{{in.B, self}}
+			}
+		}
+		if m.static {
+			self = Type{Kind: KindNull}
+		}
+		info.Writes = []regType{{in.A, Type{Kind: KindBound, Name: m.key()}}, {in.A + 1, self}}
+		return info, true
 	default:
 		return opInfo{}, false // the next rule
 	}
@@ -358,6 +385,12 @@ func (st *state) callFuncs(in bytecode.Instr, call *Call, m *boundMethod, args [
 	var all argBinding
 	others := false
 	for _, ref := range m.refs {
+		args := args
+		if call.Self && args[0].Kind == KindObject {
+			// The method was found in the class of the object.
+			args = slices.Clone(args)
+			args[0] = ref.cand.params[0]
+		}
 		b := st.bind(ref.key, ref, args, kwnames)
 		all.later = all.later || b.later
 		if !b.ok {

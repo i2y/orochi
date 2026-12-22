@@ -166,7 +166,7 @@ def counters():
     yield More(2)
 
 SHAPES = [(area,), (describe, 2.0), (describe, 2), (chained,), (clamped,), (which,), (call_or_not, True), (call_or_not, False),
-          (base_call, 0.5)]
+          (base_call, 0.5), (unknown_area,), (unknown_set, 2.0), (unknown_set, None), (unknown_next, 2)]
 METHODS = [(Shape.describe,), (Shape.grown, 3.0), (Shape.clamped,), (Square.grow, 1.0), (Square.area,), (Rect.area,), (Shadow.corners,),
            (Shape.corners,)]
 
@@ -183,6 +183,7 @@ def all_calls(rounds=1):
         for o in counters():
             for times in (0, 3, True, -1):
                 show('run', lambda: run(o, times), o)
+                show('unknown_next', lambda: unknown_next(o, times), o)
         for x in (1.0, 2, True, None, 'a', 1e308):
             for f in (make_square, make_circle, make_counter, make_options, make_no_options, make_filled, with_keywords, Square, Circle, Empty, Filled):
                 show(f.__name__, lambda: f(x))
@@ -253,6 +254,8 @@ def few():
         show('clamped', lambda: clamped(s), s)
         show('which', lambda: which(s))
         show('base_call', lambda: base_call(s, 0.5), s)
+        show('unknown_area', lambda: unknown_area(s), s)
+        show('unknown_set', lambda: unknown_set(s, 1.5), s)
     for n in (IntNode(5), FloatNode(1.5), LoopNode(4), Middle(), Other(), Bottom()):
         show('value', lambda: (value(n), value_twice(n)))
         show('path', lambda: path(n))

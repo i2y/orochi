@@ -45,8 +45,11 @@ var attributeForms = []formTest{
 		[]string{"LoadAttr(A) -> int"}, "int"},
 
 	// Stores into objects of which nothing is known.
-	{"attribute-of-any-object", "class C:\n    def __init__(self):\n        self.x = 1\n        self.y = 2\ndef put(o, v):\n    o.x = 1.5\n    o.y = v\ndef f(c: C):\n    return c.x, c.y\n", "f",
+	{"attribute-of-any-object", "class C:\n    def __init__(self):\n        self.x = 1\n        self.y = 2\nclass D:\n    x = 1\n    y = 2\ndef put(o, v):\n    o.x = 1.5\n    o.y = v\ndef f(c: C):\n    return c.x, c.y\n", "f",
 		[]string{"LoadAttr(C) -> object", "LoadAttr(C) -> int"}, "tuple[object, int]"},
+	// Only C has an attribute x, so o is one, and y gets any object.
+	{"attribute-of-a-guessed-object", "class C:\n    def __init__(self):\n        self.x = 1\n        self.y = 2\ndef put(o, v):\n    o.x = 1.5\n    o.y = v\ndef f(c: C):\n    return c.x, c.y\n", "f",
+		[]string{"LoadAttr(C) -> object", "LoadAttr(C) -> object"}, "tuple[object, object]"},
 
 	{"attribute-of-none", "def f():\n    v = None\n    v.x = 1\n    return v.x\n", "f",
 		[]string{"StoreAttr(None, int)"}, "never"},
