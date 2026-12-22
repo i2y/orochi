@@ -58,3 +58,41 @@ for sub in (b'<![IGNORE[ x ]]>\n<!ENTITY e "&#x;">', b'<![IGNORE[ x ]]><!ENTITY 
             except pyexpat.ExpatError as e: print(e)
 `)
 }
+
+// A handler that is removed, or ordered_attributes that changes, while the arguments of the handler are made. CPython 3.14.6 crashes in all of them.
+func TestPyexpatHandlerRemoved(t *testing.T) {
+	out, stderr, status := runOrochi(`import pyexpat
+class Key(str):
+    __hash__ = str.__hash__
+    def __eq__(self, other):
+        if actions: actions.pop()()
+        return str.__eq__(self, other)
+def run(name, action, handlers, text=False):
+    p = pyexpat.ParserCreate(intern={Key('aa'): 'aa', Key('bb'): 'bb'})
+    got = []
+    p.buffer_text = True
+    for h in handlers:
+        setattr(p, h, lambda *a, h=h: got.append(h))
+    if text:
+        p.CharacterDataHandler = lambda s: action(p)
+    else:
+        actions.append(lambda: action(p))
+    print(name, p.Parse(b'<!DOCTYPE aa [<!ELEMENT aa ANY>]><aa bb="1">text<?bb x?><dd/></aa>', True), got)
+actions = []
+def remove(*names):
+    def action(p):
+        for n in names: setattr(p, n, None)
+    return action
+run('start', remove('StartElementHandler'), ['StartElementHandler', 'EndElementHandler'])
+run('ordered', lambda p: setattr(p, 'ordered_attributes', True), ['StartElementHandler'])
+run('element', remove('ElementDeclHandler'), ['ElementDeclHandler', 'StartElementHandler'])
+run('instruction', remove('ProcessingInstructionHandler'), ['ProcessingInstructionHandler', 'EndElementHandler'], True)
+`)
+	want := "start 1 ['EndElementHandler', 'EndElementHandler']\n" +
+		"ordered 1 ['StartElementHandler', 'StartElementHandler']\n" +
+		"element 1 ['StartElementHandler', 'StartElementHandler']\n" +
+		"instruction 1 ['EndElementHandler', 'EndElementHandler']\n"
+	if status != 0 || out != want {
+		t.Errorf("status %d\n%s\n%.3000s", status, out, stderr)
+	}
+}

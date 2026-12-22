@@ -340,6 +340,10 @@ const pyexpatFile = "./Modules/pyexpat.c"
 // stop the parser. C passes the function's name and __LINE__; here they
 // are the handler's name without "Handler" (DefaultHandlerExpand has no
 // such suffix) and pyexpatHandlerLines.
+//
+// orochi: a handler can be removed while its arguments are made, by the
+// character data handler, by an __eq__ of a key of the intern dict or by
+// another thread; C calls NULL then. The callers check again before the call.
 func pyexpatCallWithFrame(ts *ThreadState, typ int, args *TupleObject, self *xmlparseobject) Value {
 	res := PyObject_Call(ts, self.handlers[typ], args, nil)
 	if res.IsNULL() {
@@ -472,8 +476,11 @@ func myStartElementHandler(userData any, name expat.XMLString, atts []expat.XMLS
 			max += 2
 		}
 	}
+	// orochi: an __eq__ of a key of the intern dict can change the mode in the
+	// loop, where C crashes.
+	orderedAttributes := self.orderedAttributes
 	var container Value
-	if self.orderedAttributes != 0 {
+	if orderedAttributes != 0 {
 		container = PyList_New(max).value()
 	} else {
 		container = PyDict_New()
@@ -493,7 +500,7 @@ func myStartElementHandler(userData any, name expat.XMLString, atts []expat.XMLS
 			pyexpatFlagError(self)
 			return
 		}
-		if self.orderedAttributes != 0 {
+		if orderedAttributes != 0 {
 			asList(container).ObItem[i] = n
 			asList(container).ObItem[i+1] = v
 		} else if PyDict_SetItem(ts, container, n, v) != 0 {
@@ -508,6 +515,9 @@ func myStartElementHandler(userData any, name expat.XMLString, atts []expat.XMLS
 	args := PyTuple_New(2)
 	args.ObItem[0] = nameObj
 	args.ObItem[1] = container
+	if !pyexpatHaveHandler(self, xhStartElement) {
+		return // removed since the check above
+	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, xhStartElement, args, self)
 	self.inCallback = 0
@@ -549,6 +559,9 @@ func pyexpatVoidHandler(self *xmlparseobject, typ int, buildArgs func(ts *Thread
 		pyexpatFlagError(self)
 		return
 	}
+	if !pyexpatHaveHandler(self, typ) {
+		return // removed since the check above
+	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, typ, args, self)
 	self.inCallback = 0
@@ -574,6 +587,9 @@ func pyexpatIntHandler(self *xmlparseobject, typ int, buildArgs func(ts *ThreadS
 	if args == nil {
 		pyexpatFlagError(self)
 		return rc
+	}
+	if !pyexpatHaveHandler(self, typ) {
+		return rc // removed since the check above
 	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, typ, args, self)
@@ -699,6 +715,9 @@ func myElementDeclHandler(userData any, name expat.XMLString, model *expat.XMLCo
 	args := PyTuple_New(2)
 	args.ObItem[0] = nameObj
 	args.ObItem[1] = modelObj
+	if !pyexpatHaveHandler(self, xhElementDecl) {
+		return // removed since the check above
+	}
 	self.inCallback = 1
 	rv := pyexpatCallWithFrame(ts, xhElementDecl, args, self)
 	self.inCallback = 0
