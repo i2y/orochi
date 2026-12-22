@@ -8,6 +8,7 @@ package vm
 
 import (
 	"slices"
+	"strings"
 	"unsafe"
 
 	"modernc.org/libc"
@@ -15,8 +16,10 @@ import (
 )
 
 // sqliteCompiles reports whether SQLite compiles a statement with db, or reads
-// its schema. It calls the authorizer and the progress handler then, and keeps
-// pointers to tables, indexes and databases of the parsed schema meanwhile.
+// its schema. It calls the authorizer and the progress handler then, and, where
+// the planner compares with the samples of ANALYZE, collations and
+// deterministic functions; it keeps pointers to tables, indexes, triggers and
+// databases of the parsed schema meanwhile.
 func sqliteCompiles(db uintptr) bool {
 	return sqliteLoadPtr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FpParse)) != 0 ||
 		libc.AtomicLoadNUint8(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.Finit1)+unsafe.Offsetof(sqlite3.Tsqlite3InitInfo{}.Fbusy), 0) != 0
@@ -69,7 +72,12 @@ func sqliteCheckStatement(ts *ThreadState, self *sqliteConnection, db uintptr, s
 	if !sqliteInCompilation(ts, db) {
 		return true
 	}
-	s := sqliteLStripSQL(sql())
+	s := sql()
+	// SQLite skips empty statements and byte order marks too.
+	for n := -1; n != len(s); s = strings.TrimLeft(s, ";\ufeff") {
+		s = sqliteLStripSQL(s)
+		n = len(s)
+	}
 	// A rollback takes back the tables that the transaction made.
 	const schemaChange = 1 // DBFLAG_SchemaChange
 	refused := sqliteHasPrefixFold(s, "rollback") &&
@@ -81,6 +89,30 @@ func sqliteCheckStatement(ts *ThreadState, self *sqliteConnection, db uintptr, s
 		sqliteSchemaLockedError(ts, self)
 	}
 	return !refused
+}
+
+// sqliteChangesSchema reports whether the program of the prepared statement
+// stmt changes the parsed schema, its version or its statistics. A callback of
+// a compilation may not run it, whatever its text is: PRAGMA optimize runs
+// ANALYZE.
+func sqliteChangesSchema(tls *libc.TLS, stmt uintptr) bool {
+	if stmt == 0 || sqlite3.Xsqlite3_stmt_isexplain(tls, stmt) != 0 {
+		return false
+	}
+	op := sqliteLoadPtr(stmt + unsafe.Offsetof(sqlite3.TVdbe{}.FaOp))
+	for range libc.AtomicLoadNInt32(stmt+unsafe.Offsetof(sqlite3.TVdbe{}.FnOp), 0) {
+		switch libc.AtomicLoadNUint8(op+unsafe.Offsetof(sqlite3.TVdbeOp{}.Fopcode), 0) {
+		case sqlite3.OP_ParseSchema, sqlite3.OP_DropTable, sqlite3.OP_DropIndex, sqlite3.OP_DropTrigger,
+			sqlite3.OP_LoadAnalysis, sqlite3.OP_Vacuum, sqlite3.OP_SqlExec:
+			return true
+		case sqlite3.OP_SetCookie:
+			if libc.AtomicLoadNInt32(op+unsafe.Offsetof(sqlite3.TVdbeOp{}.Fp2), 0) == sqlite3.BTREE_SCHEMA_VERSION {
+				return true
+			}
+		}
+		op += unsafe.Sizeof(sqlite3.TVdbeOp{})
+	}
+	return false
 }
 
 // sqliteSchemaLockedError raises the error of a change of the schema that a
