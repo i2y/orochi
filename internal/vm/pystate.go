@@ -1147,7 +1147,7 @@ func _PyInterpreterState_ReinitRunningMain(ts *ThreadState) {
 func _Py_GetMainModule(ts *ThreadState) Value {
 	// We return None to indicate "not found" or "bogus".
 	modules := _PyImport_GetModulesRef(ts, ts.interp)
-	if Is(modules, Py_None) {
+	if modules.IsNULL() || Is(modules, Py_None) {
 		return modules
 	}
 	var module Value

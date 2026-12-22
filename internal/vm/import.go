@@ -214,9 +214,11 @@ func _IMPORT_TIME_HEADER(interp *Interpreter) {
    in different threads to return with a partially loaded module.
    These calls are serialized by the global interpreter lock. */
 
-// _PyImport_AcquireLock takes the import lock for ts.
-func _PyImport_AcquireLock(ts *ThreadState, interp *Interpreter) {
-	_PyRecursiveMutex_Lock(ts, &interp.importLock)
+// _PyImport_AcquireLock takes the import lock for ts and returns 0. orochi:
+// or -1, with the interrupt of the Run of ts raised, when its cancellation
+// ends the wait for a thread that holds the lock.
+func _PyImport_AcquireLock(ts *ThreadState, interp *Interpreter) int {
+	return _PyRecursiveMutex_LockCancel(ts, &interp.importLock, _PY_LOCK_CANCEL)
 }
 
 // _PyImport_ReleaseLock releases the import lock, which ts holds.
@@ -245,9 +247,12 @@ func _PyImport_GetModules(interp *Interpreter) Value {
 }
 
 // _PyImport_GetModulesRef returns sys.modules, or None before the
-// interpreter has it.
+// interpreter has it. orochi: or NULL with an exception set
+// (_PyImport_AcquireLock).
 func _PyImport_GetModulesRef(ts *ThreadState, interp *Interpreter) Value {
-	_PyImport_AcquireLock(ts, interp)
+	if _PyImport_AcquireLock(ts, interp) < 0 {
+		return NULL
+	}
 	modules := interp.modules
 	var result Value
 	if modules == nil {

@@ -572,6 +572,7 @@ func take_gil(tstate *ThreadState) {
 	MUTEX_LOCK(&gil.mutex)
 
 	drop_requested := 0
+	var waited uint64 // orochi: see below
 	for gil.locked.Load() != 0 {
 		saved_switchnum := gil.switchNumber
 
@@ -579,7 +580,22 @@ func take_gil(tstate *ThreadState) {
 		if interval < 1 {
 			interval = 1
 		}
-		timed_out := COND_TIMED_WAIT(&gil.cond, &gil.mutex, interval)
+		// orochi: a program can make the switch interval as long as it
+		// likes. The thread of a Run that can be cancelled waits for a
+		// longer one in parts, and no longer once its cancellation has
+		// started (cancel.go).
+		timeout := interval
+		if tstate.cancel != nil {
+			timeout = min(interval, cancelGILWait)
+		}
+		timed_out := COND_TIMED_WAIT(&gil.cond, &gil.mutex, timeout)
+		if timeout < interval && timed_out != 0 && gil.switchNumber == saved_switchnum {
+			waited += timeout
+			if waited < interval && tstate.cancel.stage.Load() == cancelNone {
+				continue
+			}
+		}
+		waited = 0
 
 		/* If we timed out and no switch occurred in the meantime, it is time
 		   to ask the GIL-holding thread to drop it. */

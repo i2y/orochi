@@ -462,6 +462,25 @@ func _enter_buffered_busy(ts *ThreadState, self *buffered) int {
 	}
 	interp := ts.interp
 	relax_locking = _Py_IsInterpreterFinalizing(interp)
+	if ts.cancel != nil || interp.config.Embedded != 0 {
+		// orochi: a thread that holds the lock for good, in a read that
+		// never returns, does not keep the thread of a Run whose context is
+		// done (cancel.go). In the process of a host, the end of the grace
+		// period below is no fatal error, which would end the process.
+		timeout := PyTime_t(-1)
+		if relax_locking {
+			timeout = 1e9
+		}
+		st = _PyMutex_LockTimed(ts, &self.lock.mu, timeout, _PY_LOCK_DETACH|_PY_LOCK_CANCEL)
+		if st == PY_LOCK_FAILURE {
+			PyErr_SetString(ts, PyExc_RuntimeError, "could not acquire lock for a buffered file "+
+				"at interpreter shutdown, possibly due to daemon threads")
+		}
+		if st != PY_LOCK_ACQUIRED {
+			return 0
+		}
+		return 1
+	}
 	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	if !relax_locking {
 		st = PyLockStatus(bufferedAcquireLock(self.lock, 1))
