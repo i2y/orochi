@@ -155,3 +155,25 @@ func TestSandboxLearn(t *testing.T) {
 		}
 	}
 }
+
+// TestSandboxZones checks which zones an address may have where a host name
+// can stand: those that can name an interface.
+func TestSandboxZones(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("NewSandbox refuses a sandbox on windows")
+	}
+	sb, err := NewSandbox(SandboxConfig{Net: []string{"*.example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sb.Release()
+	for name, want := range map[string]bool{
+		"127.0.0.1": true, "::1": true, "fe80::1%lo0": true, "fe80::1%en10": true, "fe80::1%3": true, "fe80::1%br-ab_c": true,
+		"fe80::1%x.example.org": false, "::1%x.example.com": false, "::1%0123456789abcdef": false, "::1%a b": false,
+		"::1%a/b": false, "www.example.com": true, "www.example.org": false,
+	} {
+		if got := sb.AllowsName(name); got != want {
+			t.Errorf("AllowsName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
