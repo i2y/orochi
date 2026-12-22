@@ -351,6 +351,13 @@ var faulthandlerCrashPrograms = []struct {
 		signal: syscall.SIGSEGV},
 	{name: "no_c_stack", src: "import faulthandler\nfaulthandler.enable(c_stack=False)\nfaulthandler._sigsegv()\n",
 		signal: syscall.SIGSEGV},
+	{name: "extension_modules", src: "import faulthandler, math, signal, sys\nfaulthandler.enable(c_stack=False)\n" +
+		"for n in 'math.foo', 'mathx', 'q.r', '', 'time.':\n    sys.modules[n] = math\nsignal.raise_signal(signal.SIGABRT)\n",
+		signal: syscall.SIGABRT, noCStack: true},
+	{name: "extension_modules_names", src: "import faulthandler, math, signal, sys\nfaulthandler.enable(c_stack=False)\n" +
+		"sys.stdlib_module_names = frozenset(['ma', 'math.f', 3, 'sys', 'builtins'])\n" +
+		"for n in 'math.f', 'math.f.g', 'math.fg', 'ma.':\n    sys.modules[n] = math\nsignal.raise_signal(signal.SIGABRT)\n",
+		signal: syscall.SIGABRT, noCStack: true},
 	{name: "fatal_error_c_thread", src: "import faulthandler\nfaulthandler.enable()\nfaulthandler._fatal_error_c_thread()\n",
 		signal: syscall.SIGABRT, noCStack: true, anySig: true},
 	{name: "dump_traceback_later_exit", src: "import faulthandler, time\nfaulthandler.dump_traceback_later(0.2, exit=True)\ntime.sleep(10)\n",

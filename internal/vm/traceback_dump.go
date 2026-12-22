@@ -406,10 +406,24 @@ func _Py_DumpExtensionModules(fd io.Writer, interp *Interpreter) {
 			var hash Py_hash_t
 			// if stdlib_module_names is not NULL, it is always a frozenset.
 			for _PySet_NextEntry(stdlib_module_names, &i, &item, &hash) {
-				if PyUnicode_Check(item) &&
-					dump_str_equal(asStr(key), asStr(item)) {
-					is_stdlib_ext = true
-					break
+				if !PyUnicode_Check(item) {
+					continue
+				}
+				length := PyUnicode_GET_LENGTH(asStr(item))
+				if dump_str_startswith(asStr(key), asStr(item)) {
+					key_len := PyUnicode_GET_LENGTH(asStr(key))
+					if key_len == length {
+						is_stdlib_ext = true
+						break
+					}
+
+					// Ignore sub-modules of stdlib packages. For example,
+					// ignore "math.integer" if key starts with "math.".
+					ch := PyUnicode_READ_CHAR(asStr(key), length)
+					if ch == '.' {
+						is_stdlib_ext = true
+						break
+					}
 				}
 			}
 			if is_stdlib_ext {
@@ -437,11 +451,11 @@ func _Py_DumpExtensionModules(fd io.Writer, interp *Interpreter) {
 	}
 }
 
-// dump_str_equal reports whether the strs a and b are equal, as
-// PyUnicode_Compare(a, b) == 0 does, without a thread state.
-func dump_str_equal(a, b *StrObject) bool {
-	n := PyUnicode_GET_LENGTH(a)
-	if n != PyUnicode_GET_LENGTH(b) {
+// dump_str_startswith reports whether the str a starts with b, as
+// PyUnicode_Tailmatch(a, b, 0, len(b), -1) == 1 does, without a thread state.
+func dump_str_startswith(a, b *StrObject) bool {
+	n := PyUnicode_GET_LENGTH(b)
+	if n > PyUnicode_GET_LENGTH(a) {
 		return false
 	}
 	for i := 0; i < n; i++ {
