@@ -106,6 +106,10 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 		"SOABI":              soabi,
 		"TZPATH":             "/usr/share/zoneinfo:/usr/lib/zoneinfo:/usr/share/lib/zoneinfo:/etc/zoneinfo",
 		"VERSION":            version,
+
+		// configure's --with-builtin-hashlib-hashes: the hashes of the
+		// built-in modules, which hashlib has without _hashlib.
+		"PY_BUILTIN_HASHLIB_HASHES": "md5,sha1,sha2,sha3,blake2",
 	}
 	longDoubleSize := int64(8) // darwin/arm64
 	if runtime.GOOS == "linux" || runtime.GOARCH == "amd64" {
@@ -118,9 +122,12 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 		"DOUBLE_IS_LITTLE_ENDIAN_IEEE754": 1,
 		"ENABLE_IPV6":                     1,
 		"HAVE_LONG_DOUBLE":                1,
+		"PY_COERCE_C_LOCALE":              1,
+		"PY_SSL_DEFAULT_CIPHERS":          1,
 		"Py_DEBUG":                        0,
 		"Py_ENABLE_SHARED":                0,
 		"Py_GIL_DISABLED":                 0,
+		"Py_HASH_ALGORITHM":               0,
 		"SIZEOF_DOUBLE":                   8,
 		"SIZEOF_FLOAT":                    4,
 		"SIZEOF_INT":                      4,
