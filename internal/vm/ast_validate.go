@@ -1082,10 +1082,11 @@ func validate_type_params(ts *ThreadState, tps []ast.TypeParamTy) int {
 	var i int
 	for i = 0; i < len(tps); i++ {
 		tp := tps[i]
-		if tp != nil {
-			if validate_typeparam(ts, tp) == 0 {
-				return 0
-			}
+		if tp == nil {
+			return none_disallowed(ts, "type parameter")
+		}
+		if validate_typeparam(ts, tp) == 0 {
+			return 0
 		}
 	}
 	return 1
