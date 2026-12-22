@@ -1014,8 +1014,8 @@ func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject) Value {
 // call of fn with the arguments args (argcount positional ones, then the
 // values of kwnames). orochi: CPython runs the function's frame up to its
 // RETURN_GENERATOR instruction, which makes the generator and moves the
-// frame into it; orochi's code has no such instruction, so the call binds
-// the arguments in the generator's own frame.
+// frame into it; the call makes the generator here, binds the arguments in
+// its own frame and runs the GET_ITER of a generator expression.
 func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []Value, argcount int, kwnames *TupleObject) Value {
 	code := fn.funcCode
 	genv := _Py_MakeCoro(ts, fn)

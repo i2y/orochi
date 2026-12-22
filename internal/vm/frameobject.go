@@ -973,8 +973,15 @@ func marklines(code *PyCodeObject, length int) []int {
 	// orochi: C walks the address ranges of the line table
 	// (_PyLineTable_NextAddressRange); orochi's are the runs of
 	// instructions on one line of co_positions(), as co_lines() gives them.
+	//
+	// The runs start where a frame does: a jump cannot go to the
+	// instructions before it (the GET_ITER of a generator expression and
+	// RETURN_GENERATOR), which would iterate over the iterable again. C's
+	// jump prefers the FOR_ITER on the line of a GET_ITER, as its value
+	// stack is deeper, and runs RETURN_GENERATOR again, which its frame does
+	// not survive, when the line starts nowhere else.
 	positions := code.positions()
-	for start := 0; start < length; {
+	for start := int(code.coFirsttraceable); start < length; {
 		line := int(positions[start].Line)
 		end := start + 1
 		for end < length && int(positions[end].Line) == line {

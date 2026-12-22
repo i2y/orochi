@@ -397,6 +397,46 @@ for f in (one_line, two_lines, decorated, argument, lam, genexpr, genexpr2, coro
 `)
 }
 
+// TestJumpToLineOfGenexprIterable checks an assignment to f_lineno that goes
+// to the line of the outermost iterable, on which lie the instruction that
+// makes the iterator, which has run, and the head of the loop: the loop goes
+// on and does not start again.
+func TestJumpToLineOfGenexprIterable(t *testing.T) {
+	checkSameAsCPython(t, `import sys
+def new(it):
+    return (
+        a
+        for a in it
+        if a)
+def run(event, source, target):
+    done = False
+    def trace(frame, what, arg):
+        nonlocal done
+        if frame.f_code.co_name == '<genexpr>' and not done:
+            line = frame.f_code.co_firstlineno
+            if what == event and frame.f_lineno == line + source and frame.f_locals.get('a'):
+                done = True
+                frame.f_lineno = line + target
+        return trace
+    result = []
+    g = new([1, 2, 3, 0, 4])
+    sys.settrace(trace)
+    try:
+        for x in g:
+            result.append(x)
+            if len(result) > 9:
+                break
+    except ValueError as e:
+        print(e)
+    finally:
+        sys.settrace(None)
+    print(event, source, target, done, result)
+# C's jumps from the element or from a yield to that line pop the iterator,
+# which ends the loop.
+run('line', 3, 2)
+`)
+}
+
 // TestThrowBeforeStartHandler checks that the verifier of marshal data
 // follows the exception of a throw() into a generator that has not started
 // to a handler that covers its RETURN_GENERATOR, as no code of the compiler
