@@ -79,7 +79,21 @@ const (
 	initBufferSize  = 1024
 	initDataBufSize = 1024
 	initAttsSize    = 16
-	xmlContextBytes = 1024
+	initTagBufSize  = 32
+	expandSpare     = 24
+
+	// The sizes of C's allocations on a 64-bit system, for the limit of
+	// allocations: the header of expat_malloc and the structs.
+	mallocHeader         = 16
+	attributeAllocSize   = 32 // ATTRIBUTE
+	tagAllocSize         = 96 // TAG
+	bindingAllocSize     = 56 // BINDING
+	nsAttAllocSize       = 24 // NS_ATT
+	prefixAllocSize      = 16 // PREFIX
+	attributeIDAllocSize = 24 // ATTRIBUTE_ID
+	elementTypeAllocSize = 72 // ELEMENT_TYPE
+	entityAllocSize      = 96 // ENTITY
+	xmlContextBytes      = 1024
 
 	expatBillionLaughsMaxAmplificationDefault float32 = 100.0
 	expatBillionLaughsThresholdDefault        uint64  = 8388608
@@ -221,6 +235,7 @@ func (p *Parser) trackAlloc(increase int) bool {
 	if !p.allocIncreaseTolerable(uint64(increase)) {
 		return false
 	}
+	p.ownBytesAllocated += uint64(increase)
 	root.allocTracker.bytesAllocated += uint64(increase)
 	if root.allocTracker.bytesAllocated > root.allocTracker.peakBytesAllocated {
 		root.allocTracker.peakBytesAllocated = root.allocTracker.bytesAllocated
@@ -228,8 +243,25 @@ func (p *Parser) trackAlloc(increase int) bool {
 	return true
 }
 
-func dtdCreate() *dtd {
+// trackFree takes back trackAlloc(decrease) of the same parser.
+func (p *Parser) trackFree(decrease int) {
+	n := min(uint64(decrease), p.ownBytesAllocated)
+	p.ownBytesAllocated -= n
+	p.root().allocTracker.bytesAllocated -= n
+}
+
+// releaseAllocs stands for the frees of XML_ParserFree. orochi: Go's
+// collector frees a parser some time after its last use, so
+// callExternalEntityRefHandler calls this for the parsers of the entity when
+// the handler returns, which is where they are freed in C.
+func (p *Parser) releaseAllocs() {
+	p.root().allocTracker.bytesAllocated -= p.ownBytesAllocated
+	p.ownBytesAllocated = 0
+}
+
+func dtdCreate(p *Parser) *dtd {
 	return &dtd{
+		owner:           p,
 		generalEntities: make(map[string]*entity),
 		elementTypes:    make(map[string]*elementType),
 		attributeIDs:    make(map[string]*attributeID),
@@ -248,6 +280,9 @@ func parserCreate(encodingName xmlString, namespaceSeparator byte, useNS bool, s
 		// Only the root's counters are used.
 		p.allocTracker = parent.root().allocTracker
 	}
+	if !p.trackAlloc(initAttsSize*attributeAllocSize + initDataBufSize + 2*mallocHeader) {
+		return nil
+	}
 	p.attsSize = initAttsSize
 	p.atts = make([]xmlAttribute, p.attsSize)
 	p.appAtts = make([]xmlString, p.attsSize*2)
@@ -255,7 +290,9 @@ func parserCreate(encodingName xmlString, namespaceSeparator byte, useNS bool, s
 	if sharedDTD != nil {
 		p.dtd = sharedDTD
 	} else {
-		p.dtd = dtdCreate()
+		p.dtd = dtdCreate(p)
+		p.dtd.pool.init(p)
+		p.dtd.entityValuePool.init(p)
 	}
 	p.namespaceSeparator = '!'
 	p.ns = useNS
@@ -265,8 +302,6 @@ func parserCreate(encodingName xmlString, namespaceSeparator byte, useNS bool, s
 	} else {
 		p.internalEncoding = xmlGetUtf8InternalEncoding(false)
 	}
-	p.dtd.pool.init(p)
-	p.dtd.entityValuePool.init(p)
 	p.tempPool.init(p)
 	p.temp2Pool.init(p)
 	p.init(encodingName)

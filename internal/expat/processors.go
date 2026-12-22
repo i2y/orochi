@@ -212,7 +212,7 @@ func processXmlDecl(p *Parser, isGeneralTextEntity bool, data []byte, s, next in
 				}
 			}
 			result := p.handleUnknownEncoding(storedEncName)
-			p.temp2Pool.discard()
+			p.temp2Pool.clear()
 			if result == XML_ERROR_UNKNOWN_ENCODING {
 				p.eventPtr = encodingNamePos
 			}
@@ -220,7 +220,7 @@ func processXmlDecl(p *Parser, isGeneralTextEntity bool, data []byte, s, next in
 		}
 	}
 	if storedEncName != nil || storedVersion != nil {
-		p.temp2Pool.discard()
+		p.temp2Pool.clear()
 	}
 	return XML_ERROR_NONE
 }

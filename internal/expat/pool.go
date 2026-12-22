@@ -73,50 +73,85 @@
 
 package expat
 
+// stringPool is a STRING_POOL. orochi: the finished strings are copies that
+// Go's collector frees, so blocks, freeBlocks and room stand for the memory
+// that C's pool has: they are counted for the limit of allocations.
 type stringPool struct {
-	active []byte
+	active []byte // the bytes between C's start and ptr
 	parser *Parser
+
+	blocks     []int // the sizes of C's blocks, the current one last
+	freeBlocks []int // and of its freeBlocks, the next one last
+	room       int   // C's end - start
+	whole      bool  // C's start == blocks->s
+	lastFinish int   // the bytes that the last finish took from room
 }
 
+const (
+	poolInitBlockSize = 1024 // INIT_BLOCK_SIZE
+	poolBlockHeader   = 16   // offsetof(BLOCK, s)
+)
+
+// init is poolInit.
 func (p *stringPool) init(parser *Parser) {
-	p.active = nil
-	p.parser = parser
+	*p = stringPool{parser: parser}
 }
 
-func (p *stringPool) noteGrowth(add int) bool {
-	// Go's slices do not expose allocation failure. Account the same order of
-	// logical allocation as expat so the allocation-amplification limiter keeps
-	// its externally visible behavior.
-	if p.parser != nil && add > 0 && !p.parser.trackAlloc(add) {
+// grow is poolGrow.
+func (p *stringPool) grow() bool {
+	if n := len(p.freeBlocks); n != 0 {
+		if size := p.freeBlocks[n-1]; len(p.blocks) == 0 || p.room < size {
+			p.freeBlocks = p.freeBlocks[:n-1]
+			p.blocks = append(p.blocks, size)
+			p.room = size
+			p.whole = true
+			return true
+		}
+	}
+	if n := len(p.blocks); n != 0 && p.whole {
+		if !p.parser.trackAlloc(p.room) {
+			return false
+		}
+		p.room *= 2
+		p.blocks[n-1] = p.room
+		return true
+	}
+	size := 2 * p.room
+	if p.room < poolInitBlockSize {
+		size = poolInitBlockSize
+	}
+	if !p.parser.trackAlloc(size + poolBlockHeader + mallocHeader) {
 		return false
+	}
+	p.blocks = append(p.blocks, size)
+	p.room = size
+	p.whole = true
+	return true
+}
+
+// growUntil is poolGrowUntil.
+func (p *stringPool) growUntil(needed int) bool {
+	for p.room-len(p.active) < needed {
+		if !p.grow() {
+			return false
+		}
 	}
 	return true
 }
 
 func (p *stringPool) appendChar(c byte) bool {
-	if len(p.active) == cap(p.active) {
-		n := 2 * cap(p.active)
-		if n < 1024 {
-			n = 1024
-		}
-		if !p.noteGrowth(n - cap(p.active)) {
-			return false
-		}
-		old := p.active
-		na := make([]byte, len(old), n)
-		copy(na, old)
-		p.active = na
+	if len(p.active) >= p.room && !p.grow() {
+		return false
 	}
 	p.active = append(p.active, c)
 	return true
 }
 
 func (p *stringPool) appendBytes(b []byte) bool {
-	for _, c := range b {
-		if !p.appendChar(c) {
-			return false
-		}
+	if !p.growUntil(len(b)) {
+		return false
 	}
+	p.active = append(p.active, b...)
 	return true
 }
 
@@ -147,7 +182,23 @@ func (p *stringPool) lastChar() byte { return p.active[len(p.active)-1] }
 
 func (p *stringPool) chop() { p.active = p.active[:len(p.active)-1] }
 
+// discard is poolDiscard.
 func (p *stringPool) discard() { p.active = p.active[:0] }
+
+// clear is poolClear.
+func (p *stringPool) clear() {
+	for i := len(p.blocks) - 1; i >= 0 && len(p.freeBlocks) != 0; i-- {
+		p.freeBlocks = append(p.freeBlocks, p.blocks[i])
+		p.blocks = p.blocks[:i]
+	}
+	if len(p.blocks) != 0 {
+		p.blocks, p.freeBlocks = p.freeBlocks, p.blocks
+	}
+	p.active = p.active[:0]
+	p.room = 0
+	p.whole = false
+	p.lastFinish = 0
+}
 
 func (p *stringPool) start() xmlString {
 	out := make(xmlString, len(p.active))
@@ -158,10 +209,27 @@ func (p *stringPool) start() xmlString {
 	return out
 }
 
+// finish is poolFinish of the string and of the null character that C
+// appends to it.
 func (p *stringPool) finish() xmlString {
 	out := p.start()
+	if n := len(p.active); n != 0 {
+		// Without room for the null character the limit is reached, which the
+		// next allocation reports.
+		p.growUntil(1)
+		p.lastFinish = min(n+1, p.room)
+		p.room -= p.lastFinish
+		p.whole = false
+	}
 	p.active = p.active[:0]
 	return out
+}
+
+// undoFinish is C's poolDiscard of a string that the last storeString or
+// copyString returned: C finishes the string only when it keeps it.
+func (p *stringPool) undoFinish() {
+	p.room += p.lastFinish
+	p.lastFinish = 0
 }
 
 func (p *stringPool) copyString(s xmlString) xmlString {
@@ -197,6 +265,7 @@ func (p *stringPool) copyStringN(s []byte, n int) []byte {
 }
 
 func (p *stringPool) storeString(enc *encoding, data []byte, ptr, end int) xmlString {
+	p.lastFinish = 0
 	before := len(p.active)
 	if !p.append(enc, data, ptr, end) {
 		p.active = p.active[:before]

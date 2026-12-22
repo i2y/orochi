@@ -187,7 +187,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				p.startDoctypeDeclHandler(p.handlerArg, p.doctypeName, p.doctypeSysid, p.doctypePubid, 1)
 				p.afterHandler()
 				p.doctypeName = nil
-				p.tempPool.discard()
+				p.tempPool.clear()
 				handleDefault = false
 			}
 
@@ -250,7 +250,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				p.beforeHandler()
 				p.startDoctypeDeclHandler(p.handlerArg, p.doctypeName, p.doctypeSysid, p.doctypePubid, 0)
 				p.afterHandler()
-				p.tempPool.discard()
+				p.tempPool.clear()
 				handleDefault = false
 			}
 			// doctypeSysid non-NULL indicates an external subset even without handler
@@ -413,7 +413,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					handleDefault = false
 				}
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 
 		case XML_ROLE_DEFAULT_ATTRIBUTE_VALUE, XML_ROLE_FIXED_ATTRIBUTE_VALUE:
 			if dtd.keepProcessing {
@@ -441,7 +441,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					p.beforeHandler()
 					p.attlistDeclHandler(p.handlerArg, p.declElementType.name, p.declAttributeID.name, p.declAttributeType, attVal, isreq)
 					p.afterHandler()
-					p.tempPool.discard()
+					p.tempPool.clear()
 					handleDefault = false
 				}
 			}
@@ -577,7 +577,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					return next, XML_ERROR_NO_MEMORY
 				}
 				if existed {
-					dtd.pool.discard()
+					dtd.pool.undoFinish()
 					p.declEntity = nil
 				} else {
 					dtd.pool.finish()
@@ -635,7 +635,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				p.afterHandler()
 				handleDefault = false
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 
 		case XML_ROLE_NOTATION_NO_SYSTEM_ID:
 			if p.declNotationPublicID != nil && p.notationDeclHandler != nil {
@@ -645,7 +645,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 				p.afterHandler()
 				handleDefault = false
 			}
-			p.tempPool.discard()
+			p.tempPool.clear()
 
 		case XML_ROLE_ERROR:
 			switch tok {
@@ -738,7 +738,7 @@ func doProlog(p *Parser, enc *encoding, data []byte, s, end, tok, next int, have
 					return next, XML_ERROR_NO_MEMORY
 				}
 				ent := dtd.paramEntities[xkey(name)]
-				dtd.pool.discard()
+				dtd.pool.undoFinish()
 				// first, determine if a check for an existing declaration is needed;
 				// if yes, check that the entity exists, and that it is internal,
 				// otherwise call the skipped entity handler

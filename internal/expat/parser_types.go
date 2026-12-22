@@ -98,7 +98,7 @@ type binding struct {
 	nextTagBinding    *binding
 	prevPrefixBinding *binding
 	attID             *attributeID
-	uri               []byte // this slice has length uriLen; uriAlloc is Go's cap
+	uri               []byte // of length uriLen, in a buffer of uriAlloc bytes
 	uriLen            int
 	uriAlloc          int
 }
@@ -121,6 +121,7 @@ type tag struct {
 	parent        *tag
 	rawName       []byte
 	rawNameLength int
+	bufSize       int // the size of C's buffer of the names
 	name          tagName
 	bindings      *binding
 }
@@ -196,6 +197,7 @@ type elementType struct {
 type dtd struct {
 	pool            stringPool
 	entityValuePool stringPool
+	owner           *Parser // the parser that made the dtd, whose allocations its are
 	generalEntities map[string]*entity
 	elementTypes    map[string]*elementType
 	attributeIDs    map[string]*attributeID
@@ -401,7 +403,7 @@ type Parser struct {
 	appAtts                       []xmlString
 	nsAtts                        []nsAtt
 	nsAttsVersion                 uint64
-	nsAttsPower                   byte
+	nsAttsPower                   uint8
 	tempPool                      stringPool
 	temp2Pool                     stringPool
 	groupConnector                []byte
@@ -416,6 +418,9 @@ type Parser struct {
 	hashSecretSaltSet             bool
 	accounting                    accounting
 	allocTracker                  mallocTracker
+	ownBytesAllocated             uint64    // what trackAlloc of this parser added to the root's count
+	entityParsers                 []*Parser // the parsers that the running external entity reference handler made
+	inEntityRefHandler            int
 	entityStats                   entityStats
 	reenter                       bool
 }

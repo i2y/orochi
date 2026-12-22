@@ -244,6 +244,7 @@ func (p *Parser) reportProcessingInstruction(enc *encoding, data []byte, start, 
 	p.beforeHandler()
 	p.processingInstructionHandler(p.handlerArg, target, d)
 	p.afterHandler()
+	p.tempPool.clear()
 	return true
 }
 
@@ -262,6 +263,7 @@ func (p *Parser) reportComment(enc *encoding, data []byte, start, end int) bool 
 	p.beforeHandler()
 	p.commentHandler(p.handlerArg, d)
 	p.afterHandler()
+	p.tempPool.clear()
 	return true
 }
 
@@ -387,9 +389,17 @@ func processEntity(p *Parser, ent *entity, betweenDecl bool, typ entityType) XML
 // callExternalEntityRefHandler calls the external entity reference handler
 // as a handler (see beforeHandler); it returns the handler's status.
 func (p *Parser) callExternalEntityRefHandler(context, base, systemID, publicID xmlString) int {
+	outer := p.entityParsers
+	p.entityParsers = nil
+	p.inEntityRefHandler++
 	p.beforeHandler()
 	status := p.externalEntityRefHandler(p.externalEntityRefHandlerArg, context, base, systemID, publicID)
 	p.afterHandler()
+	p.inEntityRefHandler--
+	for _, parser := range p.entityParsers {
+		parser.releaseAllocs()
+	}
+	p.entityParsers = outer
 	return status
 }
 

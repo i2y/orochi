@@ -103,7 +103,7 @@ func defineAttribute(typ *elementType, attID *attributeID, isCdata, isID bool, v
 			typ.idAtt = attID
 		}
 	}
-	if !p.trackAlloc(32) {
+	if !p.dtd.owner.trackAlloc(32) {
 		return false
 	}
 	typ.defaultAtts = append(typ.defaultAtts, defaultAttribute{id: attID, value: value, isCdata: isCdata})
@@ -128,11 +128,16 @@ func getElementType(p *Parser, enc *encoding, data []byte, ptr, end int) *elemen
 	key := xkey(name)
 	ret := p.dtd.elementTypes[key]
 	if ret == nil {
+		if !p.dtd.owner.trackAlloc(elementTypeAllocSize + mallocHeader) {
+			return nil
+		}
 		ret = newElementType(xdup(name))
 		p.dtd.elementTypes[key] = ret
 		if p.ns && !setElementTypePrefix(p, ret) {
 			return nil
 		}
+	} else {
+		p.dtd.pool.undoFinish()
 	}
 	return ret
 }
@@ -171,6 +176,7 @@ func (p *Parser) storeEntityValue(enc *encoding, data []byte, entityTextPtr, ent
 					return endEntityValue()
 				}
 				ent := dtd.paramEntities[xkey(name)]
+				p.tempPool.undoFinish()
 				if ent == nil {
 					dtd.keepProcessing = dtd.standalone
 					return endEntityValue()

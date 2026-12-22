@@ -136,7 +136,9 @@ func dtdCopy(oldParser *Parser, newDtd *dtd, oldDtd *dtd) bool {
 		if name == nil {
 			return false
 		}
-		lookupPrefixInTable(newDtd, name)
+		if lookupPrefixInTable(newDtd, name) == nil {
+			return false
+		}
 	}
 
 	// Copy the attribute id table. The "scratch byte before the name" of C
@@ -149,6 +151,9 @@ func dtdCopy(oldParser *Parser, newDtd *dtd, oldDtd *dtd) bool {
 		key := xkey(name)
 		newA := newDtd.attributeIDs[key]
 		if newA == nil {
+			if !newDtd.owner.trackAlloc(attributeIDAllocSize + mallocHeader) {
+				return false
+			}
 			newA = &attributeID{name: xdup(name)}
 			newDtd.attributeIDs[key] = newA
 		}
@@ -172,6 +177,9 @@ func dtdCopy(oldParser *Parser, newDtd *dtd, oldDtd *dtd) bool {
 		key := xkey(name)
 		newE := newDtd.elementTypes[key]
 		if newE == nil {
+			if !newDtd.owner.trackAlloc(elementTypeAllocSize + mallocHeader) {
+				return false
+			}
 			newE = newElementType(xdup(name))
 			newDtd.elementTypes[key] = newE
 		}
@@ -202,10 +210,10 @@ func dtdCopy(oldParser *Parser, newDtd *dtd, oldDtd *dtd) bool {
 	}
 
 	// Copy the entity tables.
-	if !copyEntityTable(oldParser, &newDtd.generalEntities, &newDtd.pool, oldDtd.generalEntities) {
+	if !copyEntityTable(newDtd.owner, &newDtd.generalEntities, &newDtd.pool, oldDtd.generalEntities) {
 		return false
 	}
-	if !copyEntityTable(oldParser, &newDtd.paramEntities, &newDtd.pool, oldDtd.paramEntities) {
+	if !copyEntityTable(newDtd.owner, &newDtd.paramEntities, &newDtd.pool, oldDtd.paramEntities) {
 		return false
 	}
 	newDtd.paramEntityRead = oldDtd.paramEntityRead
@@ -230,6 +238,9 @@ func lookupPrefixInTable(d *dtd, name xmlString) *prefixT {
 	if pr := d.prefixes[key]; pr != nil {
 		return pr
 	}
+	if !d.owner.trackAlloc(prefixAllocSize + mallocHeader) {
+		return nil
+	}
 	pr := &prefixT{name: xdup(name)}
 	d.prefixes[key] = pr
 	return pr
@@ -250,6 +261,10 @@ func (oldParser *Parser) ExternalEntityParserCreate(context, encodingName xmlStr
 	}
 	if parser == nil {
 		return nil
+	}
+
+	if oldParser.inEntityRefHandler != 0 {
+		oldParser.entityParsers = append(oldParser.entityParsers, parser)
 	}
 
 	parser.startElementHandler = oldParser.startElementHandler
