@@ -407,6 +407,19 @@ func _get_xidata(ts *ThreadState, obj Value, fallback xidata_fallback_t, xidata 
 	}
 	if res != 0 {
 		cause := PyErr_GetRaisedException(ts)
+		// orochi: a RecursionError or a MemoryError from the getdata func
+		// is a resource limit, not a sign that obj has no cross-interpreter
+		// form, so keep it raised rather than wrapping it as a lookup
+		// failure. The full-fallback path re-raises such an error instead of
+		// trying to pickle obj (see _PyObject_GetXIData); wrapping it would
+		// hide it there and make a deeply nested container pickle at every
+		// level of the recursion as it unwinds, an uninterruptible O(n^2)
+		// loop that holds the GIL and hangs the process.
+		if PyErr_GivenExceptionMatches(ts, cause, typeValue(PyExc_RecursionError)) ||
+			PyErr_GivenExceptionMatches(ts, cause, typeValue(PyExc_MemoryError)) {
+			PyErr_SetRaisedException(ts, cause)
+			return -1
+		}
 		_set_xid_lookup_failure(ts, obj, cstring{}, cause)
 		return -1
 	}
@@ -439,6 +452,23 @@ func _PyObject_GetXIData(ts *ThreadState, obj Value, fallback xidata_fallback_t,
 			return 0
 		}
 		exc := PyErr_GetRaisedException(ts)
+		// orochi: a RecursionError or a MemoryError from the structured
+		// conversion means the object is too deeply nested or too large to
+		// convert, not that its type has no cross-interpreter form, so the
+		// function and pickle fallbacks would only fail the same way. They
+		// must be skipped: the structured conversion of a nested container
+		// (a tuple) fails at every level as the recursion unwinds, so each
+		// level would retry the pickle on its own sub-object, which is
+		// O(n^2) attempts for a container nested n deep, each holding the
+		// GIL with no interruption, and hangs the whole process. Re-raise at
+		// once. CPython compares the machine stack pointer rather than a
+		// count (_Py_EnterRecursiveCallTstate), so it reaches a shallow
+		// object's fallback but not this one.
+		if PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_RecursionError)) ||
+			PyErr_GivenExceptionMatches(ts, exc, typeValue(PyExc_MemoryError)) {
+			PyErr_SetRaisedException(ts, exc)
+			return -1
+		}
 		if PyFunction_Check(obj) {
 			if _PyFunction_GetXIData(ts, obj, xidata) == 0 {
 				return 0
