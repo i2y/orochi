@@ -341,11 +341,15 @@ func thread_run(boot_raw any) {
 	if interp.runtime.end.ch != nil {
 		debug.SetPanicOnFault(true)
 		defer func() {
+			// Also when the thread is at its end: it can have held the GIL
+			// when the run ended (sqliteReleaseEnded).
 			r := recover()
-			if !returned && PyThreadState_RunEnded(tstate, r) {
+			if !PyThreadState_RunEnded(tstate, r) {
+				if r != nil {
+					panic(r)
+				}
+			} else if !returned {
 				thread_run_exit(interp, handle)
-			} else if r != nil {
-				panic(r)
 			}
 		}()
 	}

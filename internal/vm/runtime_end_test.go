@@ -92,6 +92,29 @@ func TestRunEndFinalization(t *testing.T) {
 	}
 }
 
+// TestRunEndGILs checks that the end of a run finds a thread that holds the
+// GIL of any of its interpreters, before it closes the databases.
+func TestRunEndGILs(t *testing.T) {
+	main, _ := newSubinterpRun(t)
+	rt := main.interp.runtime
+	held := func(what string, want bool) {
+		if got := run_holds_gil(rt); got != want {
+			t.Errorf("%s: %v", what, got)
+		}
+	}
+	held("the main interpreter runs", true)
+	for _, config := range []PyInterpreterConfig{_PyInterpreterConfig_INIT(), _PyInterpreterConfig_LEGACY_INIT()} {
+		sub := newSubinterp(t, main, config)
+		held("a subinterpreter runs", true)
+		PyEval_SaveThread(sub)
+		held("nothing runs", false)
+		PyEval_RestoreThread(sub)
+		Py_EndInterpreter(sub)
+		held("no interpreter is current", false)
+		PyEval_RestoreThread(main)
+	}
+}
+
 // TestRunEndSQLiteMutex ends a run while one of its threads, with the GIL,
 // waits for a mutex that SQLite has for the whole process: the call of
 // SQLite goes on to its end, and the thread ends after it.

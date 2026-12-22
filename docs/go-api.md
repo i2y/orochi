@@ -1268,6 +1268,11 @@ These details follow CPython or Go convention as shown:
       for a socket or a pipe stops at once only when its `ctx` can be done.
     - `Close` closes the interpreter's files, sockets and databases, without running Python code:
       `atexit` functions and finalizers do not run, and what files had buffered is lost.
+    - A database of `sqlite3` stays open, with its locks, until each thread of the interpreter that
+      has used `sqlite3` has ended. A thread in a wait that does not stop, as a `time.sleep` without
+      a `ctx`, or a host function in `Thread.Detach`, can keep it open after `Close`. Another
+      interpreter then gets "database is locked", and with `cache=shared` it can wait until the
+      thread has ended.
     - The other interpreters go on. An `Executor` opens a new session (see `SessionLost`).
     - The deferred functions of your host functions run as with any panic. A host function that
       calls Python code should not recover panics that it does not know.
