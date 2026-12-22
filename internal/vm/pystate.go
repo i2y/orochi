@@ -577,9 +577,10 @@ type ThreadState struct {
 	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
 
-	// sandboxPins are the descriptors that the AF_UNIX address of a
-	// socket call names while it runs, in a sandbox (sandbox_unix.go's
-	// UnixAddr): the call's caller closes them (sandboxUnpin).
+	// sandboxPins are the descriptors that the AF_UNIX addresses of the
+	// socket calls that run name, in a sandbox (sandbox_unix.go's
+	// UnixAddr), those of a call within another one last: each call closes
+	// its own (sandboxUnpin).
 	sandboxPins []int
 
 	// sandboxSQLite is the last refusal of the SQLite authorizer of a
