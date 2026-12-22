@@ -604,8 +604,10 @@ available.
   its end a moment later, when the threads of the program wait, or after the
   next collection. What only Python code releases waits for the next
   collection: a lock or a transaction in the `with` statement of a generator
-  that a program leaves before its end, and a dropped `TemporaryDirectory`.
-  Close them.
+  that a program leaves before its end, a dropped `TemporaryDirectory` and the
+  connection of a dropped `http.client.HTTPResponse`. While all threads wait
+  there is no such collection, so a thread that waits for one of these can wait
+  for ever. Close them.
 - **sqlite3 cursors with rows left.** A cursor that the program drops before
   it has fetched all rows of a query keeps its lock on the database until the
   next collection. orochi collects when a call of the same program meets the
@@ -616,7 +618,8 @@ available.
   reference cycle is never freed by Go. Its finalizer runs at exit and its
   memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns
   0. CPython's tests of such cycles (test_finalization, parts of test_gc)
-  fail for this reason.
+  fail for this reason. A subprocess of `asyncio` with `stdin=PIPE` leaves such
+  a cycle: about 6 kB stay for each one that a program starts.
 - **Bytecode.** orochi compiles to its own register bytecode: `co_code` is
   not CPython's, and the `.pyc` magic number is orochi's own (compiled files
   are not shared with CPython). Modules that decode `co_code` with CPython's
