@@ -522,13 +522,13 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 // (eintr_start_restartable): it waits until fd is ready, or until a signal
 // interrupts the wait, when it fails with EINTR (-1, ts.errno set), as the
 // call fails in C. It returns 0 when the call may go on: fd is ready, the
-// call does not block (fd is in non-blocking mode: the call fails with
-// EAGAIN as it would) or the wait cannot watch fd (the call then blocks as
-// it would, and no signal interrupts it). A zero eintr does not wait. The
+// call does not block (fd_waits: it fails at once, as it would) or the wait
+// cannot watch fd (the call then blocks as it would, and no signal
+// interrupts it). A zero eintr does not wait. The
 // wait first checks, without waiting, whether fd is ready, and asks for
-// the mode of fd (F_GETFL) only when it is not.
+// the mode of fd only when it is not.
 func fd_wait_intr(ts *ThreadState, e eintr, fd int, events int16) int {
-	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_blocks(fd) {
+	if e.none() || fd < 0 || fd_ready_now(ts, fd, events) || !fd_waits(fd, events) {
 		return 0
 	}
 	if fd_wait_ready(ts, e, fd, events, -1) < 0 {
@@ -554,6 +554,26 @@ func fd_ready_now(ts *ThreadState, fd int, events int16) bool {
 func fd_blocks(fd int) bool {
 	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
 	return err != nil || flags&unix.O_NONBLOCK == 0
+}
+
+// fd_waits reports whether a read (events is unix.POLLIN) or a write
+// (unix.POLLOUT) of fd, which is not ready for it, waits. It fails at once
+// when fd is in non-blocking mode (EAGAIN), when fd is open for the other
+// direction only (EBADF: the write end of a pipe is never readable), and
+// when it is a stream socket that is not connected (ENOTCONN).
+func fd_waits(fd int, events int16) bool {
+	return fd_blocks(fd) && fd_opens(fd, events) && !sock_send_fails_now(fd)
+}
+
+// fd_opens reports whether fd is open for reading (events is unix.POLLIN) or
+// writing (unix.POLLOUT), or F_GETFL fails.
+func fd_opens(fd int, events int16) bool {
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	other := unix.O_WRONLY
+	if events == unix.POLLOUT {
+		other = unix.O_RDONLY
+	}
+	return err != nil || flags&unix.O_ACCMODE != other
 }
 
 // fd_wait_ready waits until fd is ready for events, at most timeout

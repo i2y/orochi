@@ -190,6 +190,14 @@ var sandboxClassTable = map[string]sbEntry{
 	// not is as one that is not open: EBADF, not a terminal, and nothing
 	// to close in a range (the host's stays open: checkHostFile).
 	"posix.close":             {class: sbFD, call: "posix.close(HOST)"},
+	"posix.readv":             {class: sbFD, call: "posix.readv(HOST, [bytearray(1)])"},
+	"posix.writev":            {class: sbFD, call: "posix.writev(HOST, [b'x'])"},
+	"posix.pwrite":            {class: sbFD, call: "posix.pwrite(HOST, b'x', 0)"},
+	"posix.preadv":            {class: sbFD, call: "posix.preadv(HOST, [bytearray(1)], 0)"},
+	"posix.pwritev":           {class: sbFD, call: "posix.pwritev(HOST, [b'x'], 0)"},
+	"posix.sendfile":          {class: sbFD, call: "posix.sendfile(S.fileno(), HOST, 0, 1)", fd: "posix.sendfile(HOST, FD_RO, 0, 1)"},
+	"posix.copy_file_range":   {class: sbFD, call: "posix.copy_file_range(HOST, FD_RO, 1)", fd: "posix.copy_file_range(FD_RO, HOST, 1)"},
+	"posix.splice":            {class: sbFD, call: "posix.splice(HOST, FD_RO, 1)", fd: "posix.splice(FD_RO, HOST, 1)"},
 	"posix.closerange":        {class: sbFD, call: "posix.closerange(HOST, HOST + 1)", want: "ok None"},
 	"posix.dup":               {class: sbFD, call: "posix.dup(HOST)"},
 	"posix.dup2":              {class: sbFD, call: "posix.dup2(FD_RO, HOST)"},

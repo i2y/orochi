@@ -602,3 +602,10 @@ func posix_add_statx(ts *ThreadState, m Value, state *_posixstate, newState bool
 
 // OS_STATX_METHODDEF is empty where HAVE_STATX is false.
 var OS_STATX_METHODDEF PyMethodDef
+
+// The functions that linux has and darwin does not: their definitions are
+// empty.
+var (
+	OS_COPY_FILE_RANGE_METHODDEF PyMethodDef
+	OS_SPLICE_METHODDEF          PyMethodDef
+)

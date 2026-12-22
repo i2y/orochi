@@ -78,6 +78,11 @@ TEXT posix_fcopyfile_trampoline<>(SB),NOSPLIT,$0-0
 GLOBL	·posix_fcopyfile_trampoline_addr(SB), RODATA, $8
 DATA	·posix_fcopyfile_trampoline_addr(SB)/8, $posix_fcopyfile_trampoline<>(SB)
 
+TEXT posix_sendfile_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	posix_libc_sendfile(SB)
+GLOBL	·posix_sendfile_trampoline_addr(SB), RODATA, $8
+DATA	·posix_sendfile_trampoline_addr(SB)/8, $posix_sendfile_trampoline<>(SB)
+
 TEXT posix_sysconf_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	posix_libc_sysconf(SB)
 GLOBL	·posix_sysconf_trampoline_addr(SB), RODATA, $8
