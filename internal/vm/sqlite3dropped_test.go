@@ -187,3 +187,31 @@ with tempfile.TemporaryDirectory() as d:
 		t.Errorf("status %d, stdout %q, want %q\nstderr: %s", status, out, want, errOut)
 	}
 }
+
+// TestSQLiteStatementInUse checks that a statement that a call uses without
+// the GIL, as the release of a dropped cursor does, is finalized at the end of
+// the call and not by a close() of the connection in another thread.
+func TestSQLiteStatementInUse(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, `
+import sqlite3
+con = sqlite3.connect(':memory:')
+cur = con.execute('select 1 union select 2')
+`); err != "" {
+		t.Fatal(err)
+	}
+	s := sqliteCursorCAST(g.get("cur")).statement.sqliteStmtState
+	st := sqliteStmtUse(s)
+	if err := g.run(g.ts, "con.close()"); err != "" {
+		t.Fatal(err)
+	}
+	if s.st != st {
+		t.Error("close() finalized the statement")
+	} else if rc := sqliteStmtReset(g.ts, s); rc != 0 || s.st != st {
+		t.Errorf("reset: %d", rc)
+	}
+	sqliteStmtUnuse(g.ts, s)
+	if s.st != 0 || len(s.set.m) != 0 {
+		t.Error("the statement is not finalized after its use")
+	}
+}

@@ -1092,13 +1092,6 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 		return retErr()
 	}
 	self.locked = 1
-	var used *sqliteStmtState
-	defer func() {
-		if used != nil {
-			used.users--
-		}
-		sqliteReleaseClosed(ts, self.connection)
-	}()
 
 	if multiple {
 		if PyIter_Check(secondArgument) {
@@ -1147,8 +1140,9 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	} else {
 		sqliteAdoptStatement(self, cached)
 	}
-	used = self.statement.sqliteStmtState
-	used.users++
+	used := self.statement.sqliteStmtState
+	sqliteStmtUse(used)
+	defer sqliteStmtUnuse(ts, used)
 	if multiple && sqlite3.Xsqlite3_stmt_readonly(tls, self.statement.st) != 0 {
 		PyErr_SetString(ts, asType(state.ProgrammingError),
 			"executemany() can only execute DML statements.")
@@ -1381,11 +1375,8 @@ func sqliteCursorIternext(ts *ThreadState, op Value) Value {
 		return NULL
 	}
 	used := self.statement.sqliteStmtState
-	used.users++
-	defer func() {
-		used.users--
-		sqliteReleaseClosed(ts, self.connection)
-	}()
+	sqliteStmtUse(used)
+	defer sqliteStmtUnuse(ts, used)
 	self.locked = 1
 	row := sqliteFetchOneRow(ts, self)
 	self.locked = 0

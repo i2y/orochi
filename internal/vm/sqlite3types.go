@@ -122,10 +122,11 @@ type sqliteStmtState struct {
 	// second cursor cannot take the same cached statement in that window,
 	// and closing the connection does not finalize it.
 	ownerToken uint64
-	// users counts the calls that use the statement: closing the connection
-	// leaves it to them.
-	users int
-	set   *sqliteStmtSet
+	// users counts the calls that use the statement (sqliteStmtUse), and
+	// closing says that one that finalizes it meanwhile left it to them.
+	users   int
+	closing bool
+	set     *sqliteStmtSet
 }
 
 // sqliteStmtSet holds the statements of one database handle that are not
@@ -319,16 +320,39 @@ func sqliteStmtReset(ts *ThreadState, s *sqliteStmtState) int32 {
 		return sqlite3.SQLITE_OK
 	}
 	tls := sqliteThreadTLS(ts)
+	st := sqliteStmtUse(s)
 	save := PyEval_SaveThread(ts)
-	rc := sqlite3.Xsqlite3_reset(tls, s.st)
+	rc := sqlite3.Xsqlite3_reset(tls, st)
 	PyEval_RestoreThread(save)
+	sqliteStmtUnuse(ts, s)
 	return rc
 }
 
+// sqliteStmtUse returns the handle of s for a call that releases the GIL while
+// it uses the handle, or that runs Python code before it uses it again.
+// sqliteStmtUnuse ends the use. In between another thread, or that code, can
+// close the connection.
+func sqliteStmtUse(s *sqliteStmtState) uintptr {
+	s.users++
+	return s.st
+}
+
+func sqliteStmtUnuse(ts *ThreadState, s *sqliteStmtState) {
+	s.users--
+	if s.users == 0 && s.closing {
+		sqliteStmtFinalize(ts, s)
+	}
+}
+
 // sqliteStmtFinalize finalizes the handle of s, once: stmt_dealloc, which
-// the Go cleanup of a collected statement runs.
+// the Go cleanup of a collected statement runs. The last call that uses s does
+// it, if there is one.
 func sqliteStmtFinalize(ts *ThreadState, s *sqliteStmtState) {
 	if s.st == 0 {
+		return
+	}
+	if s.users > 0 {
+		s.closing = true
 		return
 	}
 	st := s.st
