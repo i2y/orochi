@@ -198,7 +198,7 @@ func PyErr_GivenExceptionMatches(ts *ThreadState, err, exc Value) bool {
 	if PyTuple_Check(exc) {
 		// orochi: _Py_ReachedRecursionLimitWithMargin(tstate, 2); the
 		// count stands in for the C stack depth (see
-		// _Py_EnterRecursiveCallTstate).
+		// _Py_EnterRecursiveCallTstate), so it goes down with each tuple.
 		if ts.cRecursionRemaining <= 2 {
 			excValue := PyErr_GetRaisedException(ts)
 			PyErr_SetString(ts, PyExc_RecursionError,
@@ -210,6 +210,7 @@ func PyErr_GivenExceptionMatches(ts *ThreadState, err, exc Value) bool {
 			return false
 		}
 		res := false
+		ts.cRecursionRemaining--
 		for _, item := range asTuple(exc).ObItem {
 			// Note that this function is recursive.
 			if PyErr_GivenExceptionMatches(ts, err, item) {
@@ -217,6 +218,7 @@ func PyErr_GivenExceptionMatches(ts *ThreadState, err, exc Value) bool {
 				break
 			}
 		}
+		ts.cRecursionRemaining++
 		return res
 	}
 	// err might be an instance, so check its class.
