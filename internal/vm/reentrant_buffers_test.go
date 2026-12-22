@@ -415,3 +415,36 @@ print(m == m, m == Compared())
 		}())
 	})
 }
+
+// TestResizeBehindOtherView resizes a bytearray whose memory a variable holds
+// through one more object: the memoryview that a method __buffer__ returned,
+// or a memoryview that a finditer() or an iter_unpack() reads.
+func TestResizeBehindOtherView(t *testing.T) {
+	checkSameAsCPython(t, reentrantPrologue+`
+import re, struct, pickle
+class Sub(bytearray):
+    def __buffer__(self, flags): return super().__buffer__(flags)
+class Hands:
+    def __init__(self, data): self.data = data
+    def __buffer__(self, flags): return memoryview(self.data)
+def held(name, make, b):
+    print(name)
+    m = make(b)
+    t(b.append, 97)
+    t(b.clear)
+    del m
+    t(b.append, 98)
+    print(b)
+makes = (('memoryview', memoryview), ('finditer', lambda x: re.finditer(b'a', x)),
+         ('iter_unpack', lambda x: struct.iter_unpack('b', x)), ('PickleBuffer', pickle.PickleBuffer))
+for name, make in makes:
+    held(name + ' of a subclass', make, Sub(b'aaaa'))
+    held(name + ' of a memoryview', lambda b: make(memoryview(b)), bytearray(b'aaaa'))
+    held(name + ' of a __buffer__', lambda b: make(Hands(b)), bytearray(b'aaaa'))
+    held(name + ' of a slice of a __buffer__', lambda b: make(memoryview(Hands(b))[1:]), bytearray(b'aaaa'))
+b = Sub(b'abc')
+m = b.__buffer__(0)
+t(b.clear)
+print(m.tobytes())
+`)
+}
