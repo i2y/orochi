@@ -465,31 +465,30 @@ pure-Python standard library runs unmodified.
 
 ### CPython's tests
 
-Compatibility is checked by running CPython 3.14.6's own tests under orochi
+Compatibility is checked by running CPython 3.15.3's own tests under orochi
 and by comparing orochi's output with CPython's. Some results of CPython's test
-modules, each run as `orochi -m unittest test.<name>` from the `Lib` directory
-of CPython's sources (2026-12-16 to 2026-12-18, darwin/arm64, tests counted
-by unittest):
+modules, each run with `-m test` (2026-12-22, darwin/arm64, tests counted by
+unittest, with the skipped ones):
 
 | module | tests | result |
 |---|---:|---|
-| test_argparse | 1893 | OK |
-| test_datetime | 3608 | OK, 56 skipped; runs the pure-Python and the `_datetime` halves |
-| test_pickle | 999 | OK, 78 skipped |
-| test_unittest | 948 | 14 failures, 5 skipped (AsyncMock assertions, one command-line test) |
-| test_decimal | 732 | OK, 10 skipped |
-| test_sqlite3 | 508 | OK, 10 skipped (CPython: 6 skipped) |
-| test_zipfile | 380 | OK, 36 skipped |
-| test_functools | 325 | 2 failures (`test_lru_cache_weakrefable`), 3 skipped |
-| test_pyrepl | 244 | OK, 25 skipped (CPython: 254 tests, 20 skipped; the others need `readline` or `_curses`) |
-| test_ssl | 196 | 5 failures, 37 skipped (alerts, `msg_callback`, the key log) |
-| test_re | 165 | OK, 13 skipped |
-| test_hmac | 147 | OK, 3 skipped (the tests of CPython 3.15.3) |
-| test_str | 138 | OK, 8 skipped |
-| test_dict | 120 | 1 failure, 10 skipped |
-| test_hashlib | 82 | OK, 3 skipped |
-| test_list | 68 | 1 failure (`test_free_after_iterating`), 2 skipped |
-| test_faulthandler | 48 | OK, 9 skipped (CPython: 5 skipped) |
+| test_argparse | 1970 | OK |
+| test_datetime | 1160 | OK, 56 skipped (CPython: 33); runs the pure-Python and the `_datetime` halves |
+| test_pickle | 1083 | OK, 65 skipped (CPython: 47) |
+| test_unittest | 1102 | 1 failure (the warning about a coroutine that was never awaited comes later), 3 skipped |
+| test_decimal | 673 | 1 failure (`test_signaldict_repr`), 11 skipped |
+| test_sqlite3 | 517 | OK, 10 skipped (CPython: 6) |
+| test_zipfile | 391 | OK, 3 skipped |
+| test_pyrepl | 369 | OK, 23 skipped (CPython: 19) |
+| test_functools | 338 | OK, 3 skipped |
+| test_ssl | 224 | 9 failures, 39 skipped (TLS 1.3 cipher suites, signature algorithms, an alert, `msg_callback`, the key log) |
+| test_re | 170 | OK, 14 skipped |
+| test_hmac | 147 | OK, 3 skipped |
+| test_dict | 146 | 1 failure (`test_oob_indexing_dictiter_iternextitem`), 13 skipped |
+| test_str | 139 | OK, 11 skipped |
+| test_hashlib | 94 | OK, 16 skipped |
+| test_list | 69 | 3 failures (`test_free_after_iterating`, a reference count, a module of CPython's own tests), 2 skipped |
+| test_faulthandler | 51 | OK, 10 skipped (CPython: 6) |
 
 Most failures come from the difference in object lifetime described under
 [Differences from CPython](#differences-from-cpython).
