@@ -759,8 +759,8 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   when it is idle (`internal/vm/idlegc.go`): when nobody holds the GIL for 100 ms, Go's collector
   runs on a goroutine, and if it queued something, the wait of the main thread runs the queue and
   goes on (`signal_wake`). It costs a program that
-  does not release the GIL nothing. Between two such collections there is 50 times the time that
-  one takes, and up to 10 s when they find nothing. The goroutine does not run the finalizers
+  does not release the GIL nothing. Between two such collections there is 50 times the CPU
+  time that one takes on all processors, and up to 10 s when they find nothing. The goroutine does not run the finalizers
   itself: they would find a thread that the program does not know.
 - At the end of the run (`Py_FinalizeEx`, so the `orochi` command's exit and
   `Interpreter.Close`): every object that is registered and still alive is finalized, as

@@ -24,14 +24,18 @@
 //
 // It costs a program that does not wait nothing, as it never releases the
 // GIL, and one that waits often little: between two collections there is
-// idle_cost times the time that the last one took, and collections that
-// find nothing come at longer and longer intervals (idle_backoff_max).
+// idle_cost times the CPU time that the last one took on all processors, and
+// collections that find nothing come at longer and longer intervals
+// (idle_backoff_max).
 // A run without signals, as those of an embedding program, does not
 // collect so, as Go's collector is the whole program's.
 
 package vm
 
-import "time"
+import (
+	"runtime/metrics"
+	"time"
+)
 
 const (
 	idle_interval    = 100 * time.Millisecond
@@ -134,9 +138,9 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	MUTEX_UNLOCK(&gil.mutex)
 
 	if !queued {
-		start := time.Now()
+		start, cpu := time.Now(), idle_gc_cpu()
 		collectGoGarbage()
-		took := time.Since(start)
+		took := max(time.Since(start), idle_gc_cpu()-cpu)
 		if queued = idle_queued(interp); queued {
 			c.backoff = 0
 		} else {
@@ -156,6 +160,18 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	if queued {
 		c.wake()
 	}
+}
+
+// idle_gc_cpu returns the CPU time that Go's collector has taken so far. It
+// marks on many processors at once when the run is idle, so a collection of a
+// big heap takes many times its duration.
+func idle_gc_cpu() time.Duration {
+	sample := []metrics.Sample{{Name: "/cpu/classes/gc/total:cpu-seconds"}}
+	metrics.Read(sample)
+	if sample[0].Value.Kind() != metrics.KindFloat64 {
+		return 0
+	}
+	return time.Duration(sample[0].Value.Float64() * float64(time.Second))
 }
 
 // idle_queued reports whether finalizers or callbacks of weak references
