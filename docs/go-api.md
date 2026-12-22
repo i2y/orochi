@@ -382,14 +382,17 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   blocking wait, which the cancellation wakes as a signal does: `time.sleep`, locks, conditions, events, queues, joins of threads, `select`, `poll`,
   `kqueue` and `epoll` (so asyncio's event loop), reads and writes of pipes, terminals and sockets
   (those of `ssl` too), connects, the lookup of a host name, `os.waitpid` (so `subprocess`) and
-  `os.system`, whose shell is killed, the open of a FIFO, `fcntl.flock` and `lockf`, `signal.pause`
-  and `sigwait`, and the statements of `sqlite3`, with their waits for a locked database. The
+  `os.system`, whose shell is killed, the open of a FIFO, also by the functions that read a file
+  themselves (`ssl`'s certificates, for example), `fcntl.flock`, `lockf` and `ioctl`, `signal.pause`
+  and `sigwait`, and the statements of `sqlite3`, its backups and Blobs, with their waits for a
+  locked database. The
   computations of `hashlib.pbkdf2_hmac` and `hashlib.scrypt` stop too, and so does the arithmetic of
   large ints: products, quotients, powers, greatest common divisors, and the conversions from and
-  to decimal digits.
+  to decimal digits and `Decimal`.
 - A few of these calls cannot be stopped where they wait, in the kernel or in the resolver: a write
-  larger than the room of a pipe, a read whose bytes another thread takes first, `termios.tcdrain`,
-  the open of a FIFO, the close of a socket with `SO_LINGER`, the lookup of a host name. The Run
+  larger than the room of a pipe, a read whose bytes another thread takes first, `termios.tcdrain`
+  and `fcntl.ioctl` on a terminal, the open of a FIFO, the close of a socket with `SO_LINGER`, the
+  lookup of a host name. The Run
   gives them up, and they go on in a goroutine until they end: a pipe that gets a reader later
   still gets the bytes, and a read that goes on takes the next bytes, which are lost. Such a call
   keeps the file that it was made for. It never reaches another file that gets the number of the
@@ -418,8 +421,8 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   or make slow (`traceback.format_exception`, the `__str__` of its exceptions), so it is part of
   the Run. When `ctx` is done, before the formatting or during it, the formatting may take one
   second and 1,000,000 steps more. Then it is interrupted, and the traceback is one that orochi
-  makes without running Python code: the same lines without the `~~~^^^` marks, the notes and the
-  `str()` of the program's own classes. An error that the code raised before it was interrupted is
+  makes without running Python code: the same lines without the `~~~^^^` marks, the hints such as
+  `Did you mean`, the notes and the `str()` of the program's own classes. An error that the code raised before it was interrupted is
   returned as it is: the end of `ctx` during the formatting adds nothing to it.
 - So `Run` returns within `CancelGrace` and one second of the end of `ctx`, whatever the Python
   code does, apart from the Go code listed below that runs at that time.
