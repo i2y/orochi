@@ -458,7 +458,8 @@ func pysleep(ts *ThreadState, timeout PyTime_t) int {
 
 // pysleepWait sleeps for timeout nanoseconds, with the GIL released. It
 // returns true when the time passed, and false when the hub tripped a
-// signal of the run of ts, or kept one pending, first, or when the
+// signal of the run of ts, kept one pending, or tripped one that was sent
+// to the thread of ts (signal.pthread_kill), first, or when the
 // cancellation of the Run of ts interrupts the sleep (cancel.go).
 func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 	var ev, cev <-chan struct{}
@@ -467,6 +468,7 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 	if state = sighub_state(ts.interp); state != nil {
 		n = state.trips.Load()
 	}
+	intrs := ts.sigIntrs.Load()
 	c, stage, pre := cancel_wait(ts)
 	if pre {
 		return false
@@ -480,7 +482,7 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 	for {
 		if state != nil {
 			ev = state.signal_event()
-			if state.trips.Load() != n {
+			if state.trips.Load() != n || ts.sigIntrs.Load() != intrs {
 				return false
 			}
 		}

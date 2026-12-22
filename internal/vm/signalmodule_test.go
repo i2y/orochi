@@ -682,6 +682,62 @@ except ZeroDivisionError as e:
 `)
 }
 
+// TestSignalSleepThread checks that signal.pthread_kill interrupts the
+// time.sleep of another thread, as EINTR does in C: the exception that
+// PyThreadState_SetAsyncExc asked that thread for is raised then, and
+// without one the sleep goes on.
+func TestSignalSleepThread(t *testing.T) {
+	g := newGILTest(t)
+	if sighub_state(g.ts.interp) == nil && _PySignal_Init(g.ts, 0) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	setup := "import signal, time\nclass Stop(Exception):\n    pass\n" +
+		"old = signal.signal(signal.SIGUSR1, lambda n, f: None)\nstarted = False\ncaught = slept = None\n"
+	if e := g.run(g.ts, setup); e != "" {
+		t.Fatal(e)
+	}
+	defer func() {
+		if e := g.run(g.ts, "signal.signal(signal.SIGUSR1, old)\n"); e != "" {
+			t.Error(e)
+		}
+	}()
+	tstate, done := g.startThread(func(ts *ThreadState) {
+		src := "started = True\nt0 = time.monotonic()\ntime.sleep(0.5)\nslept = time.monotonic() - t0\n" +
+			"started = False\ntry:\n    time.sleep(60)\nexcept Stop as e:\n    caught = e\n"
+		if e := g.run(ts, src); e != "" {
+			t.Error(e)
+		}
+	})
+	if e := g.run(g.ts, "while not started:\n    time.sleep(0.001)\n"); e != "" {
+		t.Fatal(e)
+	}
+	if PyDict_SetItemString(g.ts, g.globals, "ident", PyLong_FromUnsignedLong(tstate.threadId)) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	// The signals of the first sleep do not end it.
+	kill := "while started:\n    signal.pthread_kill(ident, signal.SIGUSR1)\n    time.sleep(0.05)\n"
+	if e := g.run(g.ts, kill); e != "" {
+		t.Fatal(e)
+	}
+	if e := g.run(g.ts, "assert slept >= 0.5, slept\n"); e != "" {
+		t.Fatal(e)
+	}
+	stop := g.get("Stop")
+	if n := PyThreadState_SetAsyncExc(g.ts, tstate.threadId, stop); n != 1 {
+		t.Fatalf("SetAsyncExc = %d", n)
+	}
+	kill = "end = time.monotonic() + 30\nwhile caught is None and time.monotonic() < end:\n" +
+		"    try:\n        signal.pthread_kill(ident, signal.SIGUSR1)\n    except ProcessLookupError:\n        break\n" +
+		"    time.sleep(0.05)\n"
+	if e := g.run(g.ts, kill); e != "" {
+		t.Fatal(e)
+	}
+	if caught := g.get("caught"); !PyObject_TypeCheck(caught, asType(stop)) {
+		t.Fatal("the signal did not interrupt the sleep of the thread")
+	}
+	g.wait(done)
+}
+
 // TestSignalPause checks pause, which returns when a handler has run.
 func TestSignalPause(t *testing.T) {
 	signalChildCheck()

@@ -949,8 +949,9 @@ func sig_default_action(sig int) {
 // EINTR does in C (signalmodule_eintr.go): it counts a trip of the run
 // (and one of eintrs when its action has no SA_RESTART), closes the run's
 // event and writes to the interrupt fd. In C, a signal sent to another
-// thread interrupts the call of that thread, which orochi does not
-// interrupt (signalmodule_eintr.go), and PyErr_SetInterruptEx calls
+// thread interrupts the call of that thread: orochi interrupts its
+// time.sleep, which watches the count of the thread (sigIntrs), and no
+// other call (signalmodule_eintr.go). PyErr_SetInterruptEx calls
 // trip_signal alone, which interrupts nothing. The caller holds sighub.mu.
 func signal_handler_trip(state *_signals_runtime_state, sig_num int, to *ThreadState) {
 	// orochi: errno is the thread state's, which a goroutine of the hub
@@ -963,6 +964,9 @@ func signal_handler_trip(state *_signals_runtime_state, sig_num int, to *ThreadS
 		state.trips.Add(1)
 		state.fire_event()
 		state.intr_write()
+	} else {
+		to.sigIntrs.Add(1)
+		state.fire_event()
 	}
 }
 

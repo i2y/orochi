@@ -351,6 +351,12 @@ type ThreadState struct {
 	// it (PyThreadState_SetAsyncExc).
 	asyncExc atomic.Pointer[Value]
 
+	// sigIntrs counts the signals with a Python handler that were sent to
+	// this thread (signal.pthread_kill) when it is not the thread that
+	// handles signals: each ends the wait of its time.sleep, which then
+	// checks the signals and goes on, as EINTR does in C.
+	sigIntrs atomic.Uint64
+
 	// threadId is the identifier of the thread the thread state is bound
 	// to, and nativeThreadId its native identifier (CPython's thread_id
 	// and native_thread_id; see PyThread_get_thread_ident).
