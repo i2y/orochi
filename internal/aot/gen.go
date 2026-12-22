@@ -148,6 +148,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -787,7 +788,24 @@ func (fg *funcGen) temp(typ string) string {
 	if !ok {
 		panic("aot: a variable of the Go type " + typ)
 	}
-	return fg.use(fmt.Sprintf("x%d%s", n, letter), typ)
+	return fg.declare(fmt.Sprintf("x%d%s", n, letter), typ)
+}
+
+var tempNames = regexp.MustCompile(`\bx[0-9]+[ifbvc]\b`)
+
+// readTemps marks the variables of temp that the code reads: nothing reads the
+// value of an instruction whose result no other needs.
+func (fg *funcGen) readTemps() {
+	for _, text := range [][]byte{fg.head.Bytes(), fg.body.Bytes(), fg.tail.Bytes()} {
+		for line := range bytes.Lines(text) {
+			if left, right, ok := bytes.Cut(line, []byte(" = ")); ok && !bytes.ContainsAny(left, "([{;") && !bytes.HasPrefix(bytes.TrimSpace(left), []byte("if ")) {
+				line = right
+			}
+			for _, name := range tempNames.FindAll(line, -1) {
+				fg.read[string(name)] = true
+			}
+		}
+	}
 }
 
 // scratch returns one of the scratch variables that all instructions share,
@@ -1628,6 +1646,7 @@ func (fg *funcGen) writeCode(w *bytes.Buffer) {
 		names = append(names, name)
 	}
 	sort.Slice(names, func(i, j int) bool { return varOrder(names[i]) < varOrder(names[j]) })
+	fg.readTemps()
 	if len(names) > 0 {
 		w.WriteString("var (\n")
 		for _, name := range names {

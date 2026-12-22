@@ -3,10 +3,12 @@ package aot
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	gotypes "go/types"
 	"math"
 	"os"
 	"path/filepath"
@@ -114,6 +116,58 @@ for i in range(1000):
 			t.Fatalf("%d loops have code after %d lost a rule", n, i+1)
 		}
 	}
+}
+
+// TestUnreadResults generates code for operations whose results nothing reads.
+// Go takes no variable that is only assigned.
+func TestUnreadResults(t *testing.T) {
+	const params = "a, b, n: int, x: float, i: int | None, f: float | None, t: bool | None, l: list, m: list[int], u: tuple[int, float], d: dict[str, int], s: str, c: C, o: C | None"
+	src := "class C:\n    def __init__(self, x, y: int):\n        self.x = x\n        self.y = y\n"
+	statements := []string{
+		"z = i * i", "z = i + n", "z = n - i", "z = n // i", "z = f / n", "z = x - f", "z = -i", "z = -f", "z = not t", "z = i < n", "z = f == x",
+		"z = a + b", "z = a * n", "z = n - a", "z = a / x", "z = -a", "z = not a", "z = a < n", "z = a == b", "z = n in a", "z = a[n]", "z = a[b]",
+		"z = len(a)", "z = abs(a)", "z = float(a)", "z = int(a)", "z = bool(a)", "p, q = a", "if a:\n        pass", "for z in a:\n        pass",
+		"z = l[n]", "z = m[n]", "z = l[i]", "p, q = l", "p, q = u", "z = d[s]", "z = d.get(s)", "z = s[n]", "z = l.pop()", "z = m.pop()", "z = m.index(n)",
+		"z = s.find(s)", "for z in l:\n        pass", "for z in m:\n        pass", "for z in d:\n        pass", "for z in s:\n        pass",
+		"z = c.x", "z = c.y", "z = o.x", "z = o.y", "z = o.y + n", "z = c.x + n", "z = C(n, n)", "z = f0(a, b, n, x, i, f, t, l, m, u, d, s, c, o)",
+	}
+	for i, statement := range statements {
+		src += fmt.Sprintf("def f%d(%s):\n    %s\n", i, params, statement)
+	}
+	rep := mustPick(t, src)
+	m := GenModule{Name: "m", Path: "m.py", Report: rep, Hashes: map[FuncKey][32]byte{}}
+	for _, fn := range rep.Accepted() {
+		m.Hashes[FuncKey{fn.QualName, fn.FirstLineNo}] = sha256.Sum256([]byte(fn.QualName))
+	}
+	for _, l := range rep.Loops {
+		m.Hashes[l.Key] = sha256.Sum256([]byte(l.Key.QualName))
+	}
+	t.Logf("%d of %d functions compile", len(rep.Accepted()), len(rep.Verdicts))
+	for _, opts := range []GenOptions{{}, {Framed: true}, {AllLoops: true}, {OnlyLoops: true, AllLoops: true}} {
+		opts.Package = "gen"
+		out, err := Generate([]GenModule{m}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, "gen.go", out, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf := gotypes.Config{Importer: noImporter{}, Error: func(err error) {
+			if strings.Contains(err.Error(), "declared and not used") {
+				t.Errorf("%+v: %v", opts, err)
+			}
+		}}
+		conf.Check("gen", fset, []*ast.File{file}, nil)
+	}
+}
+
+// noImporter imports no package: what the code has from others is not known.
+type noImporter struct{}
+
+func (noImporter) Import(path string) (*gotypes.Package, error) {
+	return nil, errors.New("not imported")
 }
 
 // TestGenerateIdentifiers checks the Go names of the functions of several
