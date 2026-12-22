@@ -539,7 +539,14 @@ func SRE_UNI_IS_DIGIT(ch uint32) bool     { return Py_UNICODE_ISDECIMAL(rune(ch)
 func SRE_UNI_IS_SPACE(ch uint32) bool     { return Py_UNICODE_ISSPACE(rune(ch)) }
 func SRE_UNI_IS_LINEBREAK(ch uint32) bool { return Py_UNICODE_ISLINEBREAK(rune(ch)) }
 func SRE_UNI_IS_ALNUM(ch uint32) bool     { return Py_UNICODE_ISALNUM(rune(ch)) }
-func SRE_UNI_IS_WORD(ch uint32) bool      { return SRE_UNI_IS_ALNUM(ch) || ch == '_' }
+
+// SRE_UNI_IS_WORD reports whether ch is alphanumeric or an underscore.
+func SRE_UNI_IS_WORD(ch uint32) bool {
+	if ch < 256 {
+		return sre_latin1_categories[SRE_CATEGORY_UNI_WORD].has(uint8(ch))
+	}
+	return SRE_UNI_IS_ALNUM(ch)
+}
 
 func sre_lower_unicode(ch uint32) uint32 {
 	return uint32(Py_UNICODE_TOLOWER(rune(ch)))
