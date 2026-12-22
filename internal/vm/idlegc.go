@@ -42,7 +42,6 @@
 package vm
 
 import (
-	"runtime/metrics"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -225,9 +224,9 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	MUTEX_UNLOCK(&gil.mutex)
 
 	if !queued {
-		start, cpu := time.Now(), idle_gc_cpu()
+		start := startCollection()
 		collectGoGarbage()
-		took := max(time.Since(start), idle_gc_cpu()-cpu)
+		_, took := start.took()
 		if c.wake == nil {
 			idleBudget.mu.Lock()
 			idleBudget.left -= took
@@ -258,18 +257,6 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		interp.fin.idleWake.Store(true)
 		c.wake()
 	}
-}
-
-// idle_gc_cpu returns the CPU time that Go's collector has taken so far. It
-// marks on many processors at once when the run is idle, so a collection of a
-// big heap takes many times its duration.
-func idle_gc_cpu() time.Duration {
-	sample := []metrics.Sample{{Name: "/cpu/classes/gc/total:cpu-seconds"}}
-	metrics.Read(sample)
-	if sample[0].Value.Kind() != metrics.KindFloat64 {
-		return 0
-	}
-	return time.Duration(sample[0].Value.Float64() * float64(time.Second))
 }
 
 // closeNative closes what the last collection of a run without signals found,

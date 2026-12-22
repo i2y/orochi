@@ -9,6 +9,7 @@ package vm
 
 import (
 	"slices"
+	"time"
 	"weak"
 
 	"golang.org/x/sys/unix"
@@ -24,6 +25,16 @@ func fileKeyOf(st *unix.Stat_t) (fileKey, bool) {
 		return pipeKey, true
 	}
 	return fileKey{}, false
+}
+
+// processCPUTime returns the CPU time that the process has used, or 0 when the
+// system does not say.
+func processCPUTime() time.Duration {
+	var t unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_PROCESS_CPUTIME_ID, &t) != nil {
+		return 0
+	}
+	return time.Duration(t.Nano())
 }
 
 // fileWriterOpened records self, a FileIO that __init__ has opened, when it
@@ -246,7 +257,7 @@ func (w *fileWriter) state(ts *ThreadState) dropState {
 		return state
 	}
 	if dirty && !framesHold(ts, top) {
-		return dropMaybe
+		return ts.interp.fin.maybe(w.seq)
 	}
 	return dropNone
 }
@@ -735,7 +746,7 @@ func settleBeforeClose(ts *ThreadState, self *buffered) {
 			return w.gone(ts)
 		}
 		if t := cast[textio](text); t.detached == 0 && t.pending_bytes_count > 0 && !framesHold(ts, text) {
-			return dropMaybe
+			return ts.interp.fin.maybe(w.seq)
 		}
 		return dropNone
 	}

@@ -83,6 +83,13 @@ type fileWriter struct {
 // fileWriters are the writers of one file.
 type fileWriters struct{ list []*fileWriter }
 
+// droppedDatabase is one of droppedState.databases, with its number in the
+// registry.
+type droppedDatabase struct {
+	obj weak.Pointer[Object]
+	seq uint64
+}
+
 // droppedState is the part of finalizerState that this file uses. The GIL
 // guards it.
 type droppedState struct {
@@ -93,7 +100,7 @@ type droppedState struct {
 	lastHolder uint64
 	// databases are the shelves and the databases of dbm.dumb, which write
 	// their changes in their finalizer.
-	databases []weak.Pointer[Object]
+	databases []droppedDatabase
 	// sharedFds is set when a file object was opened for writing with
 	// closefd=False: the program goes on with the descriptor.
 	sharedFds bool
@@ -112,8 +119,14 @@ type droppedState struct {
 	// closed, or that fileWriter.flush wrote. Another thread may do that
 	// while a call asks the system for the size of the file.
 	written uint64
-	// finalizersSlow is set when Go did not run its finalizers in time.
+	// finalizersSlow is set when Go did not run its finalizers in time, and
+	// finalizersRan is the number of those that it had run then.
 	finalizersSlow bool
+	finalizersRan  uint64
+	// newest is the number of the newest object that a look has found and that
+	// the program may have dropped, and looked that of the newest object there
+	// was when the last collection for one began.
+	newest, looked uint64
 
 	// collections counts the collections of collectDropped.
 	collections uint64
@@ -167,6 +180,12 @@ const (
 	dropGone
 )
 
+// maybe is dropMaybe, for the object with the number seq.
+func (d *droppedState) maybe(seq uint64) dropState {
+	d.newest = max(d.newest, seq)
+	return dropMaybe
+}
+
 // noteHolder records that obj, just registered with the number seq, may hold
 // data for a file or for a database.
 func (d *droppedState) noteHolder(obj Value, kind finKind, seq uint64) {
@@ -176,7 +195,7 @@ func (d *droppedState) noteHolder(obj Value, kind finKind, seq uint64) {
 	}
 	d.lastHolder = seq
 	if isDatabase(t) {
-		d.databases = append(d.databases, weak.Make(obj.O))
+		d.databases = append(d.databases, droppedDatabase{weak.Make(obj.O), seq})
 	}
 }
 
@@ -213,7 +232,9 @@ const (
 // without its callbacks and without its generations.
 //
 // It does nothing at the end of the interpreter, which finalizes every object,
-// and it does not collect when the budget of how is used up.
+// and it does not collect when the budget of how is used up. Only for an object
+// that is newer than the last collection collectLookup always does: a program
+// that writes a file, drops it and reads it sees what it has written.
 func collectDropped(ts *ThreadState, how collectHow, state func() dropState) bool {
 	fs := &ts.interp.fin
 	if _PyInterpreterState_GetFinalizing(ts.interp) != nil {
@@ -227,6 +248,7 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 	}()
 
 	ran := 0
+	fs.newest = 0
 	settled := func() bool {
 		ran = fs.runQueued(ts)
 		now := state()
@@ -235,8 +257,8 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 		}
 		// Another thread runs the finalizer. It may wait for this thread, so
 		// half a second at most.
-		deadline := time.Now().Add(500 * time.Millisecond)
-		for wait := 20 * time.Microsecond; now == dropGone && fs.active > ts.finalizers && time.Now().Before(deadline); wait = min(2*wait, 2*time.Millisecond) {
+		atMost := waitAtMost(500 * time.Millisecond)
+		for wait := 20 * time.Microsecond; now == dropGone && fs.active > ts.finalizers && !atMost.over(); wait = min(2*wait, 2*time.Millisecond) {
 			save := PyEval_SaveThread(ts)
 			time.Sleep(wait)
 			PyEval_RestoreThread(save)
@@ -267,16 +289,22 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 	case collectFailure:
 		budget, burst, share = &fs.failures, failuresBurst, failuresShare
 	}
-	if !budget.allows(burst, share) {
+	if !budget.allows(burst, share) && (how != collectLookup || fs.newest <= fs.looked) {
 		return false
 	}
 	var spent time.Duration
 	for range 10 {
 		python_sweep_all_frames(ts)
-		start := time.Now()
+		fs.looked = fs.nextSeq
+		start := startCollection()
 		collectGoGarbage()
 		fs.collections++
-		spent += time.Since(start)
+		took, cpu := start.took()
+		if how == collectFlushable {
+			// Such a call loses nothing without a collection.
+			took = cpu
+		}
+		spent += took
 		if settled() {
 			if how == collectFlushable {
 				budget.left -= spent
@@ -297,11 +325,16 @@ const bigGoHeap = 64 << 20
 
 // goHeapIsBig reports whether the heap of the process, which the interpreters
 // and the host share, has bigGoHeap bytes alive.
-func goHeapIsBig() bool {
+func goHeapIsBig() bool { return goHeapAlive() > bigGoHeap }
+
+// goHeapAlive returns the size of what the last collection found alive.
+func goHeapAlive() uint64 {
 	sample := [1]metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 	metrics.Read(sample[:])
-	v := sample[0].Value
-	return v.Kind() == metrics.KindUint64 && v.Uint64() > bigGoHeap
+	if sample[0].Value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+	return sample[0].Value.Uint64()
 }
 
 // runQueued runs the finalizers that are queued, those that may run where ts
@@ -482,7 +515,7 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 			// The newest may be the one that reads what an older one left.
 			found = true
 			if !framesHold(ts, o) {
-				return true, dropMaybe
+				return true, fs.maybe(e.seq)
 			}
 		}
 	}
@@ -498,10 +531,13 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 // of the host keeps Go's goroutine busy, only the first call waits for it.
 func (fs *finalizerState) finalizersWait() bool {
 	limit := 100 * time.Millisecond
-	if fs.finalizersSlow {
+	if fs.finalizersSlow && fs.finalizersRan == goFinalizersRun() {
 		limit = 0
 	}
 	fs.finalizersSlow = !waitGoFinalizers(limit)
+	if fs.finalizersSlow {
+		fs.finalizersRan = goFinalizersRun()
+	}
 	return fs.finalizerQueueLen() > 0
 }
 
@@ -543,15 +579,15 @@ func settleDatabases(ts *ThreadState) {
 		state := dropNone
 		dead := false
 		live := fs.databases[:0]
-		for _, wp := range fs.databases {
-			o := wp.Value()
+		for _, d := range fs.databases {
+			o := d.obj.Value()
 			if o == nil {
 				dead = true
 				continue
 			}
-			live = append(live, wp)
-			if state == dropNone && databaseChanged(ts, Value{O: o}) && !framesHold(ts, o) {
-				state = dropMaybe
+			live = append(live, d)
+			if databaseChanged(ts, Value{O: o}) && !framesHold(ts, o) {
+				state = fs.maybe(d.seq)
 			}
 		}
 		clear(fs.databases[len(live):])
