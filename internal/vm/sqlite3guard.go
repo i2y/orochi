@@ -134,7 +134,8 @@ func sqliteSchemaLockedError(ts *ThreadState, self *sqliteConnection) {
 // sqliteCheckNoTarget reports whether no backup to the database of self is in
 // progress, or raises SQLite's error for a second one. The end of any
 // statement of self that reads a database would end the transaction of the
-// backup, and SQLite's next step dereferences NULL.
+// backup, and SQLite's next step dereferences NULL. A backup in one step does
+// not count (sqliteBackupAtOnce).
 func sqliteCheckNoTarget(ts *ThreadState, self *sqliteConnection) bool {
 	if self.backups != 0 {
 		PyErr_SetString(ts, asType(self.state.OperationalError), "destination database is in use")

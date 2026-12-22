@@ -293,6 +293,20 @@ func sqliteMutexLeave(tls *libc.TLS, mp uintptr) {
 	}
 }
 
+// sqliteMutexEnterBoth enters the mutexes a and b of two databases. It never
+// waits for one while it holds the other: a thread that holds the other one can
+// run a callback that uses the first.
+func sqliteMutexEnterBoth(tls *libc.TLS, a, b uintptr) {
+	for {
+		sqliteMutexEnter(tls, a)
+		if sqliteMutexTry(tls, b) == sqlite3.SQLITE_OK {
+			return
+		}
+		sqliteMutexLeave(tls, a)
+		a, b = b, a
+	}
+}
+
 func sqliteMutexHeld(tls *libc.TLS, mp uintptr) int32 {
 	if mp == 0 {
 		return 1
