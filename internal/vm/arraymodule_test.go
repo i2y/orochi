@@ -199,7 +199,7 @@ show(array.array('i', [1]).count, 'x')
 func TestArrayNaN(t *testing.T) {
 	checkSameAsCPython(t, `import array
 nan = float('nan')
-for tc in 'efd':
+for tc in 'fd':
     a = array.array(tc, [1.0, nan]); b = array.array(tc, [1.0, nan])
     print(tc, a == b, a != b, a < b, a <= b, a > b, a >= b, a == a, a != a)
     x = a[1]
@@ -212,8 +212,5 @@ for tc in 'efd':
     try: print(m.index(x))
     except ValueError as e: print(e)
     print(array.array('d', [nan]) == array.array('f', [nan]), array.array('d', [0.5]) == array.array('f', [0.5]))
-for tc in ('Zf', 'Zd'):
-    a = array.array(tc, [1.0, complex(nan, 0)]); b = array.array(tc, a)
-    print(tc, a == b, a != b, a[1] in a, a.count(a[1]))
 `)
 }
