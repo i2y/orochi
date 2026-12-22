@@ -212,6 +212,9 @@ type _import_state struct {
 	// the interpreter, by frozen id (see unmarshal_frozen_code).
 	frozenCode   map[string]Value
 	frozenCodeMu sync.Mutex
+
+	// frozenFuncs are some functions of those modules (abccheck.go).
+	frozenFuncs frozenFunctions
 }
 
 // importsOf returns the import state of interp: CPython's interp->imports.
@@ -1875,6 +1878,7 @@ func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info)
 				importsOf(interp).frozenCode = make(map[string]Value)
 			}
 			importsOf(interp).frozenCode[info.frozenid] = co
+			importsOf(interp).frozenFuncs.note(info.frozenid, co)
 		}
 		importsOf(interp).frozenCodeMu.Unlock()
 	}
@@ -3261,6 +3265,7 @@ func _PyImport_ClearCore(interp *Interpreter) {
 	// orochi: and the code of the frozen modules (unmarshal_frozen_code).
 	importsOf(interp).frozenCodeMu.Lock()
 	importsOf(interp).frozenCode = nil
+	importsOf(interp).frozenFuncs = frozenFunctions{}
 	importsOf(interp).frozenCodeMu.Unlock()
 }
 

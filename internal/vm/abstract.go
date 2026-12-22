@@ -1590,6 +1590,9 @@ func callSpecialCheck(ts *ThreadState, checker, self, arg Value) Value {
 	if self.IsNULL() {
 		return PyObject_CallOneArg(ts, checker, arg)
 	}
+	if res := cachedSpecialCheck(ts, checker, self, arg); !res.IsNULL() {
+		return res
+	}
 	return vectorcall_unbound(ts, 1, checker, []Value{self, arg})
 }
 

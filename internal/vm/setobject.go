@@ -542,6 +542,33 @@ func set_contains_entry(ts *ThreadState, so *PySetObject, key Value, hash Py_has
 	return -1
 }
 
+// setHasWeakrefTo reports whether so has a weak reference to obj, whose hash
+// is hash and which is equal to no other object. It is set_lookkey without a
+// comparison that can call Python code.
+func setHasWeakrefTo(so *PySetObject, obj Value, hash Py_hash_t) bool {
+	table, mask := so.table, uint64(so.mask)
+	perturb := uint64(hash)
+	i := uint64(hash) & mask
+	for {
+		probes := uint64(0)
+		if i+LINEAR_PROBES <= mask {
+			probes = LINEAR_PROBES
+		}
+		for j := i; j <= i+probes; j++ {
+			entry := &table[j]
+			if entry.hash == 0 && entry.key.IsNULL() {
+				return false
+			}
+			if entry.hash == hash && Py_IS_TYPE(entry.key, &_PyWeakref_RefType) &&
+				_PyWeakref_CAST(entry.key).wrObject.Value() == obj.O {
+				return true
+			}
+		}
+		perturb >>= PERTURB_SHIFT
+		i = (i*5 + 1 + perturb) & mask
+	}
+}
+
 // The results of set_discard_entry and set_discard_key.
 const (
 	DISCARD_NOTFOUND = 0
