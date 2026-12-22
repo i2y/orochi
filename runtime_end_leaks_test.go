@@ -245,6 +245,9 @@ func residentMemory(t *testing.T) int {
 // its interpreter interrupts gives back its copy of a big buffer or of a big
 // text, which is not in Go's memory.
 func TestMappedFileCutSQLiteMemory(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector keeps memory for each address that was in use")
+	}
 	const (
 		size  = 32 << 20
 		times = 6
@@ -265,10 +268,18 @@ def meanwhile(use):
 		{"script", "sql = 'SELECT 1 --' + 'x' * len(m); meanwhile(lambda: db.executescript(sql))"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			runUntilFault(t, setup+tt.code, t.TempDir())
+			// The interpreters are collected before the memory is read.
+			run := func() {
+				interp := runUntilFault(t, setup+tt.code, t.TempDir())
+				for i := 0; i < 200 && interp.Value() != nil; i++ {
+					runtime.GC()
+					time.Sleep(10 * time.Millisecond)
+				}
+			}
+			run()
 			before := residentMemory(t)
 			for range times {
-				runUntilFault(t, setup+tt.code, t.TempDir())
+				run()
 			}
 			if more := residentMemory(t) - before; more > times*size/4 {
 				t.Errorf("%d MB more after %d interpreters", more>>20, times)
