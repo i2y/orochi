@@ -447,6 +447,12 @@ func (a *analysis) checkOpOnly(pc int) *rejection {
 			}
 			return a.reject(pc, ReasonNested, "the nested def %s (MakeFunction)", name)
 		}
+		for i := pc; i <= pc+2 && i < len(co.Instrs); i++ {
+			// The level and the names of an import are loaded before it.
+			if co.Instrs[i].Op == bytecode.OpImportName {
+				return a.reject(pc, ReasonUnsupportedOp, "an import statement (%s)", co.Instrs[i].Op)
+			}
+		}
 		r, ok := opRejection[ins.Op]
 		if !ok {
 			r = rejectedOp{ReasonUnsupportedOp, "an operation outside the supported set"}
