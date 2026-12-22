@@ -404,6 +404,12 @@ func readonlyValueMember[T any](name string, get func(*T) Value) PyMemberDef {
 	}
 }
 
+// withDoc returns the member m with the docstring doc.
+func withDoc(m PyMemberDef, doc string) PyMemberDef {
+	m.Doc = doc
+	return m
+}
+
 // _PyLocals_GetKind returns the kind of the local variable i.
 func _PyLocals_GetKind(kinds []byte, i int) byte { return kinds[i] }
 
@@ -1601,83 +1607,85 @@ func code__varname_from_oparg(ts *ThreadState, self Value, args []Value, kwnames
 	return co.coLocalsplusnames.ObItem[index]
 }
 
-// code_positions is code.co_positions(): an iterator of the (line,
-// end_line, column, end_column) of each instruction, with None where it
-// has none. orochi: one entry per instruction, which tb_lasti and f_lasti
-// count in units of two, as CPython's code units.
-func code_positions(ts *ThreadState, self Value) Value {
-	co := asCode(self)
-	positions := co.positions()
-	items := make([]Value, len(positions))
-	opt := func(v int32) Value {
-		if v < 0 {
-			return Py_None
-		}
-		return MakeInt(int64(v))
-	}
-	for i, p := range positions {
-		if p.Line < 0 {
-			items[i] = tupleFromSlice([]Value{Py_None, Py_None, Py_None, Py_None}).value()
-			continue
-		}
-		items[i] = tupleFromSlice([]Value{opt(p.Line), opt(p.EndLine), opt(p.Col), opt(p.EndCol)}).value()
-	}
-	return PyObject_GetIter(ts, listFromSlice(items).value())
+// lineiterator is the iterator that code.co_lines() returns. orochi: li_line
+// is the index of the next instruction, not a position in the line table.
+type lineiterator struct {
+	Object
+	li_code *PyCodeObject
+	li_line int
 }
 
-// code_lines is code.co_lines(): an iterator of (start, end, line) for the
-// runs of instructions on one line, in bytes (two per instruction).
-func code_lines(ts *ThreadState, self Value) Value {
-	co := asCode(self)
-	positions := co.positions()
-	var items []Value
-	start := 0
-	for i := 1; i <= len(positions); i++ {
-		if i < len(positions) && positions[i].Line == positions[start].Line {
-			continue
-		}
-		line := Py_None
-		if l := positions[start].Line; l >= 0 {
-			line = MakeInt(int64(l))
-		}
-		items = append(items, tupleFromSlice([]Value{MakeInt(int64(2 * start)), MakeInt(int64(2 * i)), line}).value())
-		start = i
+// sourceOffset is _source_offset_converter: a line or column, or None for
+// a negative one.
+func sourceOffset(v int32) Value {
+	if v < 0 {
+		return Py_None
 	}
-	return PyObject_GetIter(ts, listFromSlice(items).value())
+	return MakeInt(int64(v))
 }
 
-// branchesiterator is the iterator of code.co_branches(), of
-// Python/instrumentation.c.
+// lineiter_next returns the (start, end, line) of the next run of
+// instructions on one line, in bytes (two per instruction).
+func lineiter_next(ts *ThreadState, self Value) Value {
+	li := cast[lineiterator](self.O)
+	positions := li.li_code.positions()
+	start := li.li_line
+	if start >= len(positions) {
+		return NULL
+	}
+	end := start + 1
+	for end < len(positions) && positions[end].Line == positions[start].Line {
+		end++
+	}
+	li.li_line = end
+	return tupleFromSlice([]Value{MakeInt(int64(2 * start)), MakeInt(int64(2 * end)), sourceOffset(positions[start].Line)}).value()
+}
+
+// positionsiterator is the iterator that code.co_positions() returns.
+// orochi: pi_offset is the index of the next instruction.
+type positionsiterator struct {
+	Object
+	pi_code   *PyCodeObject
+	pi_offset int
+}
+
+// positionsiter_next returns the (line, end_line, column, end_column) of the
+// next instruction, with None where it has none. orochi: one entry per
+// instruction, which tb_lasti and f_lasti count in units of two, as
+// CPython's code units.
+func positionsiter_next(ts *ThreadState, self Value) Value {
+	pi := cast[positionsiterator](self.O)
+	positions := pi.pi_code.positions()
+	if pi.pi_offset >= len(positions) {
+		return NULL
+	}
+	p := positions[pi.pi_offset]
+	pi.pi_offset++
+	if p.Line < 0 {
+		return tupleFromSlice([]Value{Py_None, Py_None, Py_None, Py_None}).value()
+	}
+	return tupleFromSlice([]Value{sourceOffset(p.Line), sourceOffset(p.EndLine), sourceOffset(p.Col), sourceOffset(p.EndCol)}).value()
+}
+
+// branchesiterator is the iterator that code.co_branches() returns
+// (branchesiterator of Python/instrumentation.c, whose type is named
+// line_iterator too).
 type branchesiterator struct {
 	Object
 	bi_code   *PyCodeObject
 	bi_offset int
 }
 
-// _PyBranchesIterator is the type of the iterator of co_branches().
-var _PyBranchesIterator TypeObject
-
-func init() {
-	_PyBranchesIterator = TypeObject{
-		TpName:      "line_iterator",
-		TpBasicsize: 32, // sizeof(branchesiterator)
-		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
-		TpIter:      PyObject_SelfIter,
-		TpIternext:  branchesiter_next,
-		layout:      layoutOf[branchesiterator](0),
-	}
-	registerStaticType(&_PyBranchesIterator)
-}
-
 // branchesiter_next returns the (src, left, right) byte offsets of the next
 // conditional jump, the fall-through edge first, as CPython's branch events
-// number them. orochi: the offsets are its own instruction indexes times
-// two, the same units as co_lines and f_lasti.
+// number them. orochi's offsets are its own instruction indexes times two,
+// the same units as co_lines and f_lasti.
 func branchesiter_next(ts *ThreadState, self Value) Value {
 	bi := cast[branchesiterator](self.O)
 	code := bi.bi_code.code
-	for offset := bi.bi_offset; offset < len(code); offset++ {
-		in := &code[offset]
+	for bi.bi_offset < len(code) {
+		pc, in := bi.bi_offset, code[bi.bi_offset]
+		bi.bi_offset++
 		var target int32
 		switch in.Op {
 		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
@@ -1687,22 +1695,67 @@ func branchesiter_next(ts *ThreadState, self Value) Value {
 		default:
 			continue
 		}
-		bi.bi_offset = offset + 1
 		return tupleFromSlice([]Value{
-			MakeInt(int64(2 * offset)),
-			MakeInt(int64(2 * (offset + 1))),
+			MakeInt(int64(2 * pc)),
+			MakeInt(int64(2 * (pc + 1))),
 			MakeInt(int64(2 * target)),
 		}).value()
 	}
-	bi.bi_offset = len(code)
 	return NULL
 }
 
-// code_branches is code.co_branches().
-func code_branches(ts *ThreadState, self Value) Value {
-	bi := cast[branchesiterator](PyType_GenericAlloc(ts, &_PyBranchesIterator, 0).O)
-	bi.bi_code = asCode(self)
-	return valueOf(bi)
+var (
+	_PyLineIterator      TypeObject
+	_PyPositionsIterator TypeObject
+	_PyBranchesIterator  TypeObject
+)
+
+func init() {
+	_PyLineIterator = TypeObject{
+		TpName:      "line_iterator",
+		TpBasicsize: 64, // sizeof(lineiterator)
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  lineiter_next,
+		layout:      layoutOf[lineiterator](0),
+	}
+	_PyPositionsIterator = TypeObject{
+		TpName:      "positions_iterator",
+		TpBasicsize: 80, // sizeof(positionsiterator)
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  positionsiter_next,
+		layout:      layoutOf[positionsiterator](0),
+	}
+	_PyBranchesIterator = TypeObject{
+		TpName:      "line_iterator",
+		TpBasicsize: 32, // sizeof(branchesiterator)
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  branchesiter_next,
+		layout:      layoutOf[branchesiterator](0),
+	}
+	registerStaticType(&_PyLineIterator)
+	registerStaticType(&_PyPositionsIterator)
+	registerStaticType(&_PyBranchesIterator)
+}
+
+// code_linesiterator is code.co_lines().
+func code_linesiterator(ts *ThreadState, self Value) Value {
+	li := &lineiterator{Object: Object{ObType: &_PyLineIterator}, li_code: asCode(self)}
+	return Value{O: &li.Object}
+}
+
+// code_positionsiterator is code.co_positions().
+func code_positionsiterator(ts *ThreadState, self Value) Value {
+	pi := &positionsiterator{Object: Object{ObType: &_PyPositionsIterator}, pi_code: asCode(self)}
+	return Value{O: &pi.Object}
+}
+
+// code_branchesiterator is code.co_branches().
+func code_branchesiterator(ts *ThreadState, self Value) Value {
+	bi := &branchesiterator{Object: Object{ObType: &_PyBranchesIterator}, bi_code: asCode(self)}
+	return Value{O: &bi.Object}
 }
 
 // code_replace_parser is the parser of code.replace's keyword-only
@@ -1972,9 +2025,9 @@ func init() {
 	}
 	PyCode_Type.TpMethods = append(PyCode_Type.TpMethods,
 		PyMethodDef{MlName: "__sizeof__", MlMeth: methNoargs(code_sizeof), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positions), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_lines), MlFlags: METH_NOARGS},
-		PyMethodDef{MlName: "co_branches", MlMeth: methNoargs(code_branches), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "co_positions", MlMeth: methNoargs(code_positionsiterator), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "co_lines", MlMeth: methNoargs(code_linesiterator), MlFlags: METH_NOARGS},
+		PyMethodDef{MlName: "co_branches", MlMeth: methNoargs(code_branchesiterator), MlFlags: METH_NOARGS},
 		PyMethodDef{MlName: "_varname_from_oparg", MlMeth: methFastcallKw(code__varname_from_oparg), MlFlags: METH_FASTCALL | METH_KEYWORDS,
 			MlDoc: code__varname_from_oparg__doc__},
 		PyMethodDef{MlName: "replace", MlMeth: methFastcallKw(code_replace), MlFlags: METH_FASTCALL | METH_KEYWORDS, MlDoc: code_replace__doc__},
