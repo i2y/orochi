@@ -1,6 +1,11 @@
 package vm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // Tests of the iterator of a generator expression's outermost iterable: the
 // GET_ITER (GET_AITER for async for) that codegen_comprehension of
@@ -390,4 +395,45 @@ for f in (one_line, two_lines, decorated, argument, lam, genexpr, genexpr2, coro
         print(repr(e))
     sys.settrace(None)
 `)
+}
+
+// TestThrowBeforeStartHandler checks that the verifier of marshal data
+// follows the exception of a throw() into a generator that has not started
+// to a handler that covers its RETURN_GENERATOR, as no code of the compiler
+// has: the instructions of that handler run with the registers of that place.
+func TestThrowBeforeStartHandler(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	for _, src := range []string{"def f(a):\n    yield a\n", "async def f(a):\n    return a\n", "async def f(a):\n    yield a\n", "f = lambda a: (x for x in a)\n"} {
+		module := marshalTestCompile(t, ts, src, "<marshal>")
+		var co *PyCodeObject
+		for x := module; x != nil; {
+			var inner *PyCodeObject
+			for _, c := range x.coConsts.ObItem {
+				if PyCode_Check(c) {
+					inner = asCode(c)
+				}
+			}
+			if inner != nil {
+				co = inner
+			}
+			x = inner
+		}
+		first := int32(co.coFirsttraceable)
+		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem))
+		if first < 1 || len(co.coExceptiontable) == 0 {
+			t.Fatalf("%q: no RETURN_GENERATOR or no handler", src)
+		}
+		h := co.coExceptiontable[len(co.coExceptiontable)-1]
+		h.Start, h.End = first-1, first
+		co.coExceptiontable = []bytecode.Handler{h}
+		if v, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)); v.IsNULL() {
+			t.Errorf("%q: a handler of RETURN_GENERATOR alone: %s", src, msg)
+		}
+		// The argument is no cell.
+		co.code[h.Target] = bytecode.Instr{Op: bytecode.OpLoadDeref, A: h.Reg, B: 0}
+		v, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+		if !v.IsNULL() || !strings.Contains(msg, "bad marshal data") {
+			t.Errorf("%q: a handler of RETURN_GENERATOR that reads the argument as a cell loads: %s", src, msg)
+		}
+	}
 }

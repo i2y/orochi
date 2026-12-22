@@ -1220,10 +1220,15 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 	in := &v.instrs[pc]
 	v.pc = pc
 	v.steps++
-	if v.codeYields() && pc == bytecode.FirstTraceable(v.instrs, true) {
-		// An exception of the work that RESUME does (a signal handler, the
-		// callback of a tool) is raised at the first instruction.
-		v.raises()
+	if v.codeYields() {
+		// throw() into a generator that has not started raises at its
+		// RETURN_GENERATOR, and an exception of the work that RESUME does (a
+		// signal handler, the callback of a tool) is raised at the
+		// instruction after it. The compiler's handlers do not cover
+		// RETURN_GENERATOR, but those of other marshal data may.
+		if first := bytecode.FirstTraceable(v.instrs, true); pc == first || pc == first-1 {
+			v.raises()
+		}
 	}
 	obj := avObj
 	effects := v.mode == vmEffects
