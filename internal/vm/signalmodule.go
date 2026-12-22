@@ -92,24 +92,22 @@ type _signals_runtime_state struct {
 
 	// orochi: the run in the hub (signalmodule_unix.go): its interpreter
 	// (C's _PyInterpreterState_Main(), weak so that the hub does not keep
-	// the run alive), its signal mask, its pending signals and what they
-	// carry, the count of the waits for each signal (sigwait and the
-	// others), the count of its trips and the event that wakes its waits.
-	// The hub's mutex guards mask, pending, pendinfo and waitcount. eintrs
-	// counts the trips of the signals whose action has no SA_RESTART
-	// (sighub.restart), which interrupt the calls that C restarts under
-	// SA_RESTART (signalmodule_eintr.go). wakes counts the times that
-	// finalizers woke the main thread's wait (signal_wake).
-	interp    weak.Pointer[Interpreter]
-	mask      sigset_t
-	pending   sigset_t
-	pendinfo  [Py_NSIG]siginfo_t
-	waitcount [Py_NSIG]int
-	trips     atomic.Uint64
-	eintrs    atomic.Uint64
-	wakes     atomic.Uint64
-	eventMu   sync.Mutex
-	event     atomic.Pointer[chan struct{}]
+	// the run alive), the signals that are pending for the process and the
+	// masks and the pending signals of its threads (signalmodule_mask.go),
+	// the count of its trips and the event that wakes its waits. The hub's
+	// mutex guards pend and threads. eintrs counts the trips of the signals
+	// whose action has no SA_RESTART (sighub.restart), which interrupt the
+	// calls that C restarts under SA_RESTART (signalmodule_eintr.go). wakes
+	// counts the times that finalizers woke the main thread's wait
+	// (signal_wake).
+	interp  weak.Pointer[Interpreter]
+	pend    sigpend
+	threads sigthreads
+	trips   atomic.Uint64
+	eintrs  atomic.Uint64
+	wakes   atomic.Uint64
+	eventMu sync.Mutex
+	event   atomic.Pointer[chan struct{}]
 
 	// orochi: the run's interrupt fd (signalmodule_eintr.go).
 	intr intrPipe

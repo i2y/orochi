@@ -685,3 +685,9 @@ func sighub_watch_sigprof() func() {
 // is restarted after a signal whose action has SA_RESTART
 // (eintr_start_open), as signal(7) says of an open that can block.
 const open_restarts = true
+
+// sigpend_process says where a signal that is sent to the process waits when
+// all threads block it: here for the process, whose pending signals every
+// thread has in its sigpending(2), and takes when it unblocks them or waits
+// for them (signal(7)).
+const sigpend_process = true

@@ -130,6 +130,11 @@ func _PyOS_IsMainThread(ts *ThreadState) int {
 	return 0
 }
 
+// sighub_thread_start and sighub_thread_end tell the hub of the signals of
+// a thread (signalmodule_mask.go): there is none here.
+func sighub_thread_start(ts *ThreadState, ident PyThread_ident_t)   {}
+func sighub_thread_end(interp *Interpreter, ident PyThread_ident_t) {}
+
 // interp_signals is what an interpreter keeps of the signals of its run:
 // nothing here.
 type interp_signals struct{}

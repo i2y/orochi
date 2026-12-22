@@ -422,3 +422,10 @@ func sighub_watch_sigprof() func() {
 // is restarted after a signal whose action has SA_RESTART
 // (eintr_start_open).
 const open_restarts = false
+
+// sigpend_process says where a signal that is sent to the process waits when
+// all threads block it: here for the main thread, which alone has it in its
+// sigpending and takes it when it unblocks it, though a sigwait of any
+// thread takes the pending signals of every thread. That is what C programs
+// see on darwin.
+const sigpend_process = false

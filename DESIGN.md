@@ -911,9 +911,11 @@ test_finalization, test_gc and test_generators that are left are the cycles abov
 Go's runtime takes every signal on a thread of its own and installs its handlers with
 `SA_RESTART`. The `_signal` module emulates C's handling with a hub
 (`internal/vm/signalmodule_unix.go`): it receives the signals through `os/signal`, keeps the
-handlers, masks and pending signals of each run, and trips a signal for a run as C's
-`signal_handler` does. The Python handler runs when the main thread next checks the signals, as
-in CPython. A signal that the process sends itself (`os.kill`, and `signal.pidfd_send_signal` on
+handlers of each run and the masks and pending signals of its threads
+(`internal/vm/signalmodule_mask.go`), and trips a signal for a run as C's `signal_handler` does.
+The Python handler runs when the main thread next checks the signals, as in CPython. A signal sent
+to the process is pending only while every thread blocks it, and the main thread takes it unless it
+blocks it. A signal that the process sends itself (`os.kill`, and `signal.pidfd_send_signal` on
 linux) is tripped before the call returns, as the kernel delivers it before the system call
 returns.
 
