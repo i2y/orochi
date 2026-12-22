@@ -76,7 +76,8 @@ for name in names:
     mask |= event
     def callback(code, *args, name=name):
         if code.co_name == 'gen':
-            log.append((name, [repr(a) for a in args[1:]]))
+            tb = args[1].__traceback__ if len(args) > 1 and isinstance(args[1], BaseException) else None
+            log.append((name, [repr(a) for a in args[1:]], tb and (tb.tb_next or tb).tb_frame.f_code.co_name))
     mon.register_callback(1, event, callback)
 mon.set_events(1, mask)
 for exc in (StopIteration, ValueError):
@@ -92,7 +93,7 @@ for entry in log:
 log = []
 def trace(frame, event, arg):
     if frame.f_code.co_name == 'gen':
-        log.append((event, frame.f_lineno - frame.f_code.co_firstlineno, arg and repr(arg[:2])))
+        log.append((event, frame.f_lineno - frame.f_code.co_firstlineno, arg and (repr(arg[:2]), arg[2] and arg[2].tb_frame.f_code.co_name)))
     return trace
 g = gen()
 sys.settrace(trace)

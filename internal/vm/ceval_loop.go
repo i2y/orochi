@@ -175,8 +175,10 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 			// the one that turns StopIteration into RuntimeError.
 			// orochi: neither instruction exists; the NOP of the first
 			// RESUME, which that handler covers, stands for them here.
+			if f := _PyFrame_GetFrameObject(frame); f != nil {
+				PyTraceBack_Here(ts, f)
+			}
 			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RAISE, pc)
-			PyTraceBack_Here(ts, _PyFrame_GetFrameObject(frame))
 			monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_UNWIND, pc)
 			mode = loopExitUnwind
 		}
