@@ -45,7 +45,7 @@
 //     directory instead (ScandirIterator_cleanup).
 //   - DirEntry and ScandirIterator are static types, shared by all
 //     interpreters (registerStaticType), as _io's types are (iomodule.go).
-//     CPython 3.14 makes them heap types per module object with
+//     CPython makes them heap types per module object with
 //     PyType_FromModuleAndSpec, which orochi does not have. So their
 //     __flags__ lack Py_TPFLAGS_HEAPTYPE and __module__ is not in their
 //     __dict__.
@@ -3324,7 +3324,10 @@ func os_read_impl(ts *ThreadState, module Value, fd int, length int) Value {
 	// orochi: C reads into the memory of a new bytes object of length
 	// bytes and shrinks it (_PyBytes_Resize); the bytes object is made
 	// from the bytes read.
-	buffer := make([]byte, length)
+	buffer := bufferedNewBytes(ts, length)
+	if buffer == nil {
+		return NULL
+	}
 
 	if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 		return NULL
@@ -3781,6 +3784,12 @@ func os_get_terminal_size_impl(ts *ThreadState, module Value, fd int) Value {
 	{
 		if !sandboxFdUse(ts, fd) { // orochi: sandbox_fds.go
 			return NULL
+		}
+		/* The ioctl of some devices that are no terminals fails with
+		 * another error or succeeds. */
+		if isatty(ts, fd) == 0 {
+			sandboxFdDone(ts, fd)
+			return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
 		}
 		w, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
 		sandboxFdDone(ts, fd)

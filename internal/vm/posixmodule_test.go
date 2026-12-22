@@ -752,3 +752,90 @@ show('splitroot null', posix._path_splitroot_ex, 'a\0b')
 show('splitroot keyword', posix._path_splitroot_ex, p='/a')
 `, nil)
 }
+
+// os.stat, os.lstat, os.fstat and DirEntry.stat of times before 1970 and of times whose nanoseconds need more than 64 bits.
+func TestPosixStatTimesRange(t *testing.T) {
+	checkSameAsCPython(t, `import os, tempfile, sys
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, 'f')
+    open(p, 'w').close()
+    fd = os.open(p, os.O_RDONLY)
+    G = 10**9
+    for ns in (0, 1, -1, G - 1, G, -G, -G + 1, 1700000000123456789, -1700000000123456789, 2**63 - 1, 2**63, -2**63, -2**63 - 1, 9223372036 * G, 9223372035 * G + 999999999,
+               9223372036854775807 - G, -9223372036 * G, -9223372037 * G, -9223372037 * G + 1, 2**33 * G, 2**34 * G + 5, 2**40 * G + 123456789, -2**40 * G, 2**63 * G - 1, 2**62 * G):
+        try: os.utime(p, ns=(ns, ns))
+        except (OSError, OverflowError) as e: print(ns, type(e).__name__, e.args[0]); continue
+        with os.scandir(d) as it: entry = next(it)
+        for st in (os.stat(p), os.lstat(p), os.fstat(fd), entry.stat(), entry.stat(follow_symlinks=False)):
+            print(ns, st.st_mtime_ns, st.st_atime_ns, st.st_mtime, st.st_atime, st[7], st[8], type(st.st_mtime_ns).__name__, st.st_ctime_ns // G == st[9] == int(st.st_ctime), len(st), st.n_fields == len(os.stat_result.__match_args__) + st.n_fields - st.n_sequence_fields)
+        if hasattr(st, 'st_birthtime'): print(st.st_birthtime if ns < 0 else st.st_birthtime > 1.7e9)
+    os.close(fd)
+`)
+}
+
+// os.get_terminal_size checks that the descriptor is a terminal before it asks for the size.
+func TestPosixTerminalSizeOfOtherFiles(t *testing.T) {
+	checkSameAsCPython(t, `import os
+for dev in ('/dev/null', '/dev/zero', '/dev/random', '/', '/etc/hosts'):
+    fd = os.open(dev, os.O_RDONLY)
+    try: print(dev, os.get_terminal_size(fd))
+    except OSError as e: print(dev, e)
+    os.close(fd)
+for fd in -1, 9999:
+    try: print(os.get_terminal_size(fd))
+    except OSError as e: print(e)
+r, w = os.pipe()
+try: print(os.get_terminal_size(w))
+except OSError as e: print(e)
+a, b = os.openpty()
+print(os.get_terminal_size(a), os.get_terminal_size(b))
+`)
+}
+
+// Reads of more bytes than any allocation can have.
+func TestPosixHugeSizes(t *testing.T) {
+	checkSameAsCPython(t, `import os, sys, socket, mmap, select, random, io, zlib, tempfile, _random
+# Sizes that no allocation can have: MemoryError or OverflowError.
+def show(name, f):
+    for n in sizes:
+        try: r = f(n)
+        except (MemoryError, OverflowError, ValueError, OSError) as e: r = type(e).__name__
+        else: r = type(r).__name__
+        print(name, n, r)
+sizes = (2**62, 2**63 - 40, 2**63 - 1)
+fd = os.open(os.devnull, os.O_RDWR)
+a, b = socket.socketpair()
+b.setblocking(False)
+show('recv', b.recv)
+show('recvfrom', b.recvfrom)
+show('recvmsg', b.recvmsg)
+show('recvmsg anc', lambda n: b.recvmsg(1, n))
+show('getsockopt', lambda n: b.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE, n))
+show('getrandbits', random.getrandbits)
+show('randbytes', random.randbytes)
+show('urandom', os.urandom)
+show('zlib.decompress', lambda n: zlib.decompress(zlib.compress(b'x'), bufsize=n))
+show('decompressobj', lambda n: zlib.decompressobj().decompress(zlib.compress(b'x'), n))
+show('flush', lambda n: zlib.decompressobj().flush(n))
+show('BytesIO.read', lambda n: io.BytesIO(b'x').read(n))
+show('truncate', lambda n: io.BytesIO(b'x').seek(n))
+m = mmap.mmap(-1, 100)
+show('mmap.read', m.read)
+show('mmap.madvise', lambda n: m.madvise(mmap.MADV_NORMAL, 0, n))
+show('mmap', lambda n: mmap.mmap(-1, n))
+if sys.platform == 'linux':
+    show('os.read', lambda n: os.read(fd, n))
+    show('os.pread', lambda n: os.pread(os.open('/etc/passwd', os.O_RDONLY), n, 10**6))
+    show('os.getrandom', lambda n: os.getrandom(n))
+`)
+}
+
+// A negative descriptor for os.execve, where the C library checks it.
+func TestPosixExecveNegativeFd(t *testing.T) {
+	checkSameAsCPython(t, `import os
+if os.execve in os.supports_fd:
+    for fd in -1, -5, 9999:
+        try: os.execve(fd, ['a'], {})
+        except OSError as e: print(fd, e)
+`)
+}
