@@ -331,7 +331,7 @@ func batched_new_impl(ts *ThreadState, type_ *TypeObject, iterable Value, n int,
 	}
 
 	/* create batchedobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -479,7 +479,7 @@ func pairwise_new_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Value
 	if it.IsNULL() {
 		return NULL
 	}
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -645,7 +645,7 @@ func itertools_groupby_impl(ts *ThreadState, type_ *TypeObject, it, keyfunc Valu
 	if gbo.it.IsNULL() {
 		return NULL
 	}
-	if gbo.depth = iterator_depth_over(ts, gbo.it); gbo.depth < 0 {
+	if gbo.depth, gbo.it = iterator_depth_over(ts, gbo.it); gbo.depth < 0 {
 		return NULL
 	}
 	gbo.checks = call_iterates(keyfunc)
@@ -1091,6 +1091,7 @@ const teecopy_doc = "Returns an independent iterator."
 func tee_fromiterable(ts *ThreadState, state *itertools_state, iterable Value) Value {
 	var to *teeobject
 	var it, dataobj Value
+	var depth int32
 
 	it = PyObject_GetIter(ts, iterable)
 	if it.IsNULL() {
@@ -1101,7 +1102,7 @@ func tee_fromiterable(ts *ThreadState, state *itertools_state, iterable Value) V
 		goto done
 	}
 
-	if iterator_depth_over(ts, it) < 0 {
+	if depth, it = iterator_depth_over(ts, it); depth < 0 {
 		return NULL
 	}
 	dataobj = teedataobject_newinternal(ts, state, it)
@@ -1325,7 +1326,7 @@ func itertools_cycle_impl(ts *ThreadState, type_ *TypeObject, iterable Value) Va
 	saved = PyList_New(0).value()
 
 	/* create cycleobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -1466,7 +1467,7 @@ func itertools_dropwhile_impl(ts *ThreadState, type_ *TypeObject, func_, seq Val
 	}
 
 	/* create dropwhileobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -1596,7 +1597,7 @@ func itertools_takewhile_impl(ts *ThreadState, type_ *TypeObject, func_, seq Val
 	}
 
 	/* create takewhileobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -1759,7 +1760,7 @@ func islice_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Dic
 	}
 
 	/* create isliceobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -1906,7 +1907,7 @@ func itertools_starmap_impl(ts *ThreadState, type_ *TypeObject, func_, seq Value
 	}
 
 	/* create starmapobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -1973,6 +1974,7 @@ type chainobject struct {
 	active Value /* Currently running input iterator */
 	depth  int32 // see iternest.go
 	nested bool  // active has a depth
+	guard  bool  // see iterator_guard
 }
 
 // chainobject_CAST returns the chain op refers to.
@@ -1982,7 +1984,7 @@ func chainobject_CAST(op Value) *chainobject { return cast[chainobject](op.O) }
 func chain_new_internal(ts *ThreadState, type_ *TypeObject, source Value) Value {
 	var lz *chainobject
 
-	depth := iterator_depth_over(ts, source)
+	depth, source := iterator_depth_over(ts, source)
 	if depth < 0 {
 		return NULL
 	}
@@ -2073,6 +2075,9 @@ func chain_next(ts *ThreadState, op Value) Value {
 		}
 		if lz.nested {
 			item = chain_next_nested(ts, lz)
+			if lz.guard {
+				return item
+			}
 		} else {
 			item = Py_TYPE(lz.active).TpIternext(ts, lz.active)
 		}
@@ -2096,7 +2101,11 @@ func chain_next(ts *ThreadState, op Value) Value {
 // chain_next_nested returns the next item of the iterator over iterators that
 // lz has come to. orochi: see iternest.go.
 func chain_next_nested(ts *ThreadState, lz *chainobject) Value {
-	if iterator_stack_check(ts, " in a chain of iterators") < 0 {
+	where := " in a chain of iterators"
+	if lz.guard {
+		where = " in nested iterators"
+	}
+	if iterator_stack_check(ts, where) < 0 {
 		return NULL
 	}
 	return Py_TYPE(lz.active).TpIternext(ts, lz.active)
@@ -3185,7 +3194,7 @@ func itertools_accumulate_impl(ts *ThreadState, type_ *TypeObject, iterable, bin
 	}
 
 	/* create accumulateobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -3321,6 +3330,7 @@ func itertools_compress_impl(ts *ThreadState, type_ *TypeObject, seq1, seq2 Valu
 	var lz *compressobject
 	var op Value
 	var depth int32
+	var its [2]Value
 
 	data = PyObject_GetIter(ts, seq1)
 	if data.IsNULL() {
@@ -3330,15 +3340,16 @@ func itertools_compress_impl(ts *ThreadState, type_ *TypeObject, seq1, seq2 Valu
 	if selectors.IsNULL() {
 		goto fail
 	}
-	if depth = iterator_depth_over_all(ts, []Value{data, selectors}); depth < 0 {
+	its = [2]Value{data, selectors}
+	if depth = iterator_depth_over_all(ts, its[:]); depth < 0 {
 		goto fail
 	}
 
 	/* create compressobject structure */
 	op = PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	lz = compressobject_CAST(op)
-	lz.data = data
-	lz.selectors = selectors
+	lz.data = its[0]
+	lz.selectors = its[1]
 	lz.depth = depth
 	return op
 
@@ -3464,7 +3475,7 @@ func itertools_filterfalse_impl(ts *ThreadState, type_ *TypeObject, func_, seq V
 	}
 
 	/* create filterfalseobject structure */
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}

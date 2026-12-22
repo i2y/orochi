@@ -691,7 +691,7 @@ func filter_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictO
 	if it.IsNULL() {
 		return NULL
 	}
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -728,7 +728,7 @@ func filter_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleO
 	if it.IsNULL() {
 		return NULL
 	}
-	depth := iterator_depth_over(ts, it)
+	depth, it := iterator_depth_over(ts, it)
 	if depth < 0 {
 		return NULL
 	}
@@ -787,7 +787,7 @@ func filter_next(ts *ThreadState, self Value) Value {
 // filter_reduce is filter.__reduce__().
 func filter_reduce(ts *ThreadState, self Value) Value {
 	lz := _filterobject_CAST(self)
-	return PyTuple_Pack(typeValue(Py_TYPE(self)), PyTuple_Pack(lz.fn, lz.it))
+	return PyTuple_Pack(typeValue(Py_TYPE(self)), PyTuple_Pack(lz.fn, iterator_unguarded(lz.it)))
 }
 
 // orochi: reduce_doc, "Return state information for pickling.", is
@@ -1938,7 +1938,7 @@ func map_reduce(ts *ThreadState, self Value) Value {
 	args.ObItem[0] = lz.fn
 	for i := 0; i < numargs; i++ {
 		it := PyTuple_GET_ITEM(asTuple(lz.iters), i)
-		args.ObItem[i+1] = it
+		args.ObItem[i+1] = iterator_unguarded(it)
 	}
 
 	if lz.strict != 0 {
@@ -3651,10 +3651,11 @@ check:
 func zip_reduce(ts *ThreadState, self Value) Value {
 	lz := _zipobject_CAST(self)
 	/* Just recreate the zip with the internal iterator tuple */
+	ittuple := iterators_unguarded(lz.ittuple)
 	if lz.strict != 0 {
-		return PyTuple_Pack(typeValue(Py_TYPE(self)), lz.ittuple, Py_True)
+		return PyTuple_Pack(typeValue(Py_TYPE(self)), ittuple, Py_True)
 	}
-	return PyTuple_Pack(typeValue(Py_TYPE(self)), lz.ittuple)
+	return PyTuple_Pack(typeValue(Py_TYPE(self)), ittuple)
 }
 
 // zip_setstate is zip.__setstate__().

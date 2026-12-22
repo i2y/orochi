@@ -78,7 +78,7 @@ func enum_new_impl(ts *ThreadState, typ *TypeObject, iterable, start Value) Valu
 	if en.en_sit.IsNULL() {
 		return NULL
 	}
-	if en.depth = iterator_depth_over(ts, en.en_sit); en.depth < 0 {
+	if en.depth, en.en_sit = iterator_depth_over(ts, en.en_sit); en.depth < 0 {
 		return NULL
 	}
 	return op
@@ -201,10 +201,11 @@ func enum_next(ts *ThreadState, op Value) Value {
 func enum_reduce(ts *ThreadState, op Value) Value {
 	en := _enumobject_CAST(op)
 	var result Value
+	it := iterator_unguarded(en.en_sit)
 	if !en.en_longindex.IsNULL() {
-		result = PyTuple_Pack(typeValue(Py_TYPE(op)), PyTuple_Pack(en.en_sit, en.en_longindex))
+		result = PyTuple_Pack(typeValue(Py_TYPE(op)), PyTuple_Pack(it, en.en_longindex))
 	} else {
-		result = PyTuple_Pack(typeValue(Py_TYPE(op)), PyTuple_Pack(en.en_sit, PyLong_FromSsize_t(en.en_index)))
+		result = PyTuple_Pack(typeValue(Py_TYPE(op)), PyTuple_Pack(it, PyLong_FromSsize_t(en.en_index)))
 	}
 	return result
 }

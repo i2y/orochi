@@ -17,6 +17,13 @@
 // one that runs over the chain itself. chain_next checks the stack before it
 // calls an iterator that has a depth.
 //
+// One nest takes little of the stack, but the function or the generator that
+// takes its items can be called for the item of another nest, and so on, with
+// a look at the stack at every 32nd of these calls only. So the nests look at
+// the stack themselves: every 1000 levels an iterator runs over a guard
+// (iterator_guard) and not over the iterator that it was made over. The
+// iterators of fewer levels pay nothing for it.
+//
 // Iterators that run Python code or call an object for their items (the
 // instances of classes with a __next__ method, generators, iter(f, x)) have
 // no depth: these calls are counted, and check the stack.
@@ -33,6 +40,9 @@ package vm
 // maxIteratorDepth is the depth of the deepest iterator over iterators. The
 // calls for its next item take less than 128 MB of stack.
 const maxIteratorDepth = 200000
+
+// iteratorGuardStep is the number of levels between two guards.
+const iteratorGuardStep = 1000
 
 func init() {
 	registerStaticTypeInit(func(ts *ThreadState) int {
@@ -112,24 +122,29 @@ func iterator_depth(it Value) int32 {
 }
 
 // iterator_depth_over returns the depth of an iterator that runs over it, or
-// -1 with RecursionError set when that is too deep.
-func iterator_depth_over(ts *ThreadState, it Value) int32 {
+// -1 with RecursionError set when that is too deep, and the iterator that it
+// has to run over: it, or a guard over it.
+func iterator_depth_over(ts *ThreadState, it Value) (int32, Value) {
 	if !iterator_nests(it) {
-		return 1
+		return 1, it
 	}
 	return iterator_depth_over_nested(ts, it)
 }
 
-func iterator_depth_over_nested(ts *ThreadState, it Value) int32 {
-	depth := iterator_depth(it) + 1
-	if depth > maxIteratorDepth {
+func iterator_depth_over_nested(ts *ThreadState, it Value) (int32, Value) {
+	d := iterator_depth(it)
+	if d >= maxIteratorDepth {
 		PyErr_SetString(ts, PyExc_RecursionError, "maximum depth of iterators over iterators exceeded")
-		return -1
+		return -1, it
 	}
-	return depth
+	if iterator_needs_guard(d+1, d) {
+		it = iterator_guard(ts, it, d)
+	}
+	return d + 1, it
 }
 
-// iterator_depth_over_all is iterator_depth_over for the iterators of its.
+// iterator_depth_over_all is iterator_depth_over for the iterators of its,
+// where it puts the guards.
 func iterator_depth_over_all(ts *ThreadState, its []Value) int32 {
 	for _, it := range its {
 		if iterator_nests(it) {
@@ -142,13 +157,66 @@ func iterator_depth_over_all(ts *ThreadState, its []Value) int32 {
 func iterator_depth_over_all_nested(ts *ThreadState, its []Value) int32 {
 	depth := int32(1)
 	for _, it := range its {
-		d := iterator_depth_over(ts, it)
-		if d < 0 {
-			return -1
+		depth = max(depth, iterator_depth(it)+1)
+	}
+	if depth > maxIteratorDepth {
+		PyErr_SetString(ts, PyExc_RecursionError, "maximum depth of iterators over iterators exceeded")
+		return -1
+	}
+	for i, it := range its {
+		if d := iterator_depth(it); iterator_needs_guard(depth, d) {
+			its[i] = iterator_guard(ts, it, d)
 		}
-		depth = max(depth, d)
 	}
 	return depth
+}
+
+// iterator_needs_guard reports whether a multiple of iteratorGuardStep lies
+// between depth, that of an iterator, and d, that of one that it runs over.
+// The iterators of zip(a, b) can have different depths, so a way down through
+// a nest need not meet each depth. A group puts no guard over the groupby that
+// it takes its items from, whose depth is d-1.
+func iterator_needs_guard(depth, d int32) bool {
+	return d > 0 && depth/iteratorGuardStep != (d-1)/iteratorGuardStep
+}
+
+// iterator_guard returns an iterator with the depth and the items of it, that
+// checks the stack before it takes each of them: a chain that never goes on to
+// its source. So Python code that comes to it, by gc.get_referents, finds an
+// object of a type that it knows.
+func iterator_guard(ts *ThreadState, it Value, depth int32) Value {
+	op := PyType_GenericAlloc(ts, &chain_type, 0)
+	lz := chainobject_CAST(op)
+	lz.source = it
+	lz.active = it
+	lz.depth = depth
+	lz.nested = true
+	lz.guard = true
+	return op
+}
+
+// iterator_unguarded returns the iterator that it is a guard over, or it.
+func iterator_unguarded(it Value) Value {
+	if Py_IS_TYPE(it, &chain_type) && chainobject_CAST(it).guard {
+		return chainobject_CAST(it).active
+	}
+	return it
+}
+
+// iterators_unguarded is iterator_unguarded for a tuple of iterators.
+func iterators_unguarded(its Value) Value {
+	items := asTuple(its).ObItem
+	for i, it := range items {
+		if !Is(iterator_unguarded(it), it) {
+			t := PyTuple_New(len(items))
+			copy(t.ObItem, items)
+			for ; i < len(items); i++ {
+				t.ObItem[i] = iterator_unguarded(items[i])
+			}
+			return t.value()
+		}
+	}
+	return its
 }
 
 // call_iterates reports whether fn is one of the types whose call runs over
