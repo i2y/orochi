@@ -1507,7 +1507,9 @@ func monitoringCallArguments(ts *ThreadState, regs []Value, in *bytecode.Instr) 
 func monitoringThrown(frame *_PyInterpreterFrame, pc int) {
 	co := asCode(frame.fExecutable)
 	md := co.coMonitoring
-	if md == nil || pc >= len(md.resumed) || !md.resumed[pc] || monitoringEventTools(co, PY_MONITORING_EVENT_PY_RESUME, pc) != 0 {
+	// A generator without an instruction for RETURN_GENERATOR (code of older
+	// pyc files) waits at -1 before its start.
+	if md == nil || pc < 0 || pc >= len(md.resumed) || !md.resumed[pc] || monitoringEventTools(co, PY_MONITORING_EVENT_PY_RESUME, pc) != 0 {
 		frame.monLine = monLineThrown
 	}
 }

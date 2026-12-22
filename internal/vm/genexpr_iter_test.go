@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -475,5 +476,97 @@ func TestThrowBeforeStartHandler(t *testing.T) {
 		if !v.IsNULL() || !strings.Contains(msg, "bad marshal data") {
 			t.Errorf("%q: a handler of RETURN_GENERATOR that reads the argument as a cell loads: %s", src, msg)
 		}
+	}
+}
+
+// TestGeneratorCodeWithoutReturnGenerator runs code of generators and
+// coroutines that has no instruction for RETURN_GENERATOR, as pyc files and
+// marshal data of before it have: throw(), close() and the events before the
+// start are those of code that has it.
+func TestGeneratorCodeWithoutReturnGenerator(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, "def f(a):\n    yield a\n    yield 2\nasync def g(a):\n    return a\nasync def h(a):\n    yield a\n", "<old>")
+	var with, without []string
+	for _, c := range module.coConsts.ObItem {
+		if !PyCode_Check(c) {
+			continue
+		}
+		co := asCode(c)
+		with = append(with, fmt.Sprintf("bytes.fromhex('%x')", marshalTestDump(t, ts, c, Py_MARSHAL_VERSION)))
+		if co.coFirsttraceable != 1 {
+			t.Fatalf("%s: the frame starts at %d", co.coName.goString(), co.coFirsttraceable)
+		}
+		positions := co.positions()[1:]
+		co.code = genericInstructions(co)[1:]
+		handlers := append([]bytecode.Handler(nil), co.coExceptiontable...)
+		for i := range handlers {
+			handlers[i].Start--
+			handlers[i].End--
+			handlers[i].Target--
+		}
+		co.coExceptiontable = handlers
+		co.coPositions.Store(&positions)
+		co.coLinetable = ""
+		without = append(without, fmt.Sprintf("bytes.fromhex('%x')", marshalTestDump(t, ts, c, Py_MARSHAL_VERSION)))
+	}
+	run := func(codes []string) string {
+		out, stderr, _ := runOrochi("codes = [" + strings.Join(codes, ", ") + "]\n" + `import gc, inspect, marshal, sys, traceback, types
+functions = [types.FunctionType(marshal.loads(c), {}) for c in codes]
+def frame(g):
+    return getattr(g, 'gi_frame', None) or getattr(g, 'cr_frame', None) or getattr(g, 'ag_frame', None)
+def throw(g, e):
+    try:
+        if hasattr(g, 'athrow'):
+            g.athrow(e).send(None)
+        else:
+            g.throw(e)
+    except BaseException as x:
+        print(repr(x), [(f.name, f.lineno) for f in traceback.extract_tb(x.__traceback__)][1:])
+def finish(g):
+    if hasattr(g, 'close'):
+        g.close()
+    else:
+        try:
+            g.aclose().send(None)
+        except StopIteration:
+            pass
+def all():
+    for f in functions:
+        for e in KeyError(1), StopIteration(2), GeneratorExit():
+            throw(f(1), e)
+        g = f(1)
+        print(frame(g).f_lineno, frame(g).f_locals, len(gc.get_referents(g)) > 0)
+        finish(g)
+        print(frame(g))
+        if hasattr(g, 'gi_frame'):
+            print(list(f(1)))
+all()
+def trace(frame, event, arg):
+    if frame.f_code.co_filename == '<old>':
+        print(frame.f_code.co_name, event, frame.f_lineno)
+    return trace
+sys.settrace(trace)
+all()
+sys.settrace(None)
+M = sys.monitoring
+M.use_tool_id(3, 'test')
+events = 0
+for name in 'PY_START', 'PY_RETURN', 'PY_YIELD', 'PY_THROW', 'PY_UNWIND', 'RAISE', 'LINE', 'BRANCH_LEFT', 'JUMP':
+    def callback(code, *args, name=name):
+        if code.co_filename == '<old>':
+            print(code.co_name, name)
+    event = getattr(M.events, name)
+    events |= event
+    M.register_callback(3, event, callback)
+M.set_events(3, events)
+all()
+M.set_events(3, 0)
+M.free_tool_id(3)
+`)
+		return out + stderr
+	}
+	want, got := run(with), run(without)
+	if got != want || !strings.Contains(want, "PY_THROW") {
+		t.Errorf("without RETURN_GENERATOR:\n%s\nwith it:\n%s", got, want)
 	}
 }
