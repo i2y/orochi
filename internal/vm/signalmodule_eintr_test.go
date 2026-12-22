@@ -227,9 +227,10 @@ with asyncio.Runner() as runner:
 }
 
 // TestSignalInterruptFdClosed checks the interrupt fd of the run
-// (signalmodule_eintr.go) when the program closes its descriptors and
-// opens others, which take their numbers: the wait makes a new pipe, and
-// the signals write nothing to the program's files.
+// (signalmodule_eintr.go): its descriptors are not open for the program,
+// which cannot find, read, write or close them. When os.dup2 puts files on
+// their numbers the wait makes a new pipe, and the signals write nothing to
+// the program's files.
 func TestSignalInterruptFdClosed(t *testing.T) {
 	signalChildCheck()
 	checkSignalProgram(t, "program", eintrPrelude+`
@@ -255,10 +256,44 @@ def check(pipes):
             print('empty')
 r, w = os.pipe()
 before = fds()
+# The numbers that nothing has now. On Linux Go's runtime may have another
+# descriptor: it keeps the CPU limit of its cgroup open for reading.
+free = []
+for fd in range(3, 64):
+    try:
+        os.fstat(fd)
+    except OSError:
+        free.append(fd)
 select.select([r], [], [], 0.01)
-for fd in sorted(fds() - before):
+print('new', fds() - before)
+def errors(f, *args):
+    got = set()
+    for fd in free:
+        try:
+            f(fd, *args)
+            got.add('no error')
+        except OSError as e:
+            got.add(e.errno)
+    print(f.__name__, got)
+for args in (os.read, 10), (os.write, b'x'), (os.fstat,), (os.set_blocking, False), (os.dup,), (os.close,):
+    errors(*args)
+os.closerange(max(free) - 1, max(free) + 1)
+fr, fw = os.pipe()
+os.set_blocking(fr, False)
+taken = []
+for fd in free:
+    if fd not in (fr, fw):
+        try:
+            taken.append(os.dup2(fw, fd))
+        except OSError:
+            pass # a descriptor of the Go runtime
+pipes = [(fr, fw)]
+check(pipes)
+raising('select on taken numbers', select.select, [r], [], [], 10)
+check(pipes)
+for fd in taken:
     os.close(fd)
-pipes = [os.pipe() for i in range(2)]
+pipes += [os.pipe() for i in range(2)]
 signal.signal(signal.SIGALRM, lambda n, f: None)
 signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
 time.sleep(0.3)

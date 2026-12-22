@@ -216,10 +216,10 @@ func sandboxFdAddHeld(ts *ThreadState, fd int) {
 
 // sandboxFdHold checks that the code of ts may use fd and holds it until
 // sandboxFdDone. Without a sandbox the code may use every number but those
-// of the Go runtime (runtime_fds.go). It returns false, with ts.errno set to
-// EBADF (of the sandbox, if there is one), for a number that the code may
-// not use: the caller raises its error as for a descriptor that is not
-// open.
+// of the Go runtime and of orochi's interrupt fds (runtime_fds.go). It
+// returns false, with ts.errno set to EBADF (of the sandbox, if there is
+// one), for a number that the code may not use: the caller raises its error
+// as for a descriptor that is not open.
 func sandboxFdHold(ts *ThreadState, fd int) bool {
 	if sandboxFdKnown(ts, fd) {
 		sb := ts.interp.sandbox
@@ -265,7 +265,7 @@ func sandboxFdKnown(ts *ThreadState, fd int) bool {
 	if sb := ts.interp.sandbox; sb != nil {
 		return sb.fds.has(fd)
 	}
-	return !runtime_owns_fd(fd)
+	return !hidden_fd(fd)
 }
 
 // WithFd runs fn while it holds fd, a descriptor that the code passed: it

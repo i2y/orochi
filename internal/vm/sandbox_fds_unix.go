@@ -25,13 +25,13 @@ func sandboxDupFd(ts *ThreadState, fd int) int {
 
 // sandboxClose closes fd, a descriptor of the code, for the interpreter
 // of ts: through the table of its sandbox, or with libc_close without
-// one, which leaves the descriptors of the Go runtime open
-// (runtime_fds.go). It returns 0, or -1 with ts.errno set.
+// one, which leaves the descriptors of the Go runtime and of orochi's
+// interrupt fds open (runtime_fds.go). It returns 0, or -1 with ts.errno set.
 func sandboxClose(ts *ThreadState, fd int) int {
 	if ts.interp.sandbox != nil {
 		return sandboxFdClose(ts, fd)
 	}
-	if runtime_owns_fd(fd) {
+	if hidden_fd(fd) {
 		sandboxSetBadFd(ts)
 		return -1
 	}

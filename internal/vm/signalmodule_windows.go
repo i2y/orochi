@@ -158,3 +158,6 @@ func (e eintr) interrupted() bool { return false }
 // event returns the channel that the next trip closes: nil, which never
 // fires.
 func (e eintr) event() <-chan struct{} { return nil }
+
+// intr_owns_fd is false: the waits have no interrupt fd on windows.
+func intr_owns_fd(fd int) bool { return false }
