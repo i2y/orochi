@@ -307,3 +307,23 @@ for f in w.write, w.writelines, w.reset:
 t(w.writelines, ['a', 5])
 `)
 }
+
+// TestOddArgsLock checks that the errors of lock.acquire_lock name it.
+func TestOddArgsLock(t *testing.T) {
+	checkSameAsCPython(t, oddArgsPrologue+`
+import _thread
+l = _thread.allocate_lock()
+r = _thread.RLock()
+for f in l.acquire, l.acquire_lock, r.acquire:
+    t(f, 1, 2, 3)
+    t(f, x=1)
+    t(f, 1, blocking=1)
+    t(f, False, 1)
+    t(f, Bool())
+    t(f, True, -2)
+    t(f, True, 1e300)
+    t(f, True, 'a')
+    t(f, timeout=0.001)
+    t(f, False)
+`)
+}
