@@ -33,12 +33,9 @@
 //     object (PyType_FromModuleAndSpec), as in CPython. select.poll and
 //     select.epoll, which are immutable in CPython too, are static types
 //     shared by all interpreters (registerStaticType) that stand for its heap
-//     types (see specSlots of TypeObject), as posix's are (posixmodule.go).
-//   - The module state (_selectstate) is one per interpreter, made by the
-//     first _select_exec of the interpreter, not one per module object:
-//     get_select_state and _selectstate_by_type return it. It also holds
-//     the module whose exec made it, where C calls PyType_GetModule
-//     (kqueue_tracking_add, kqueue_tracking_remove).
+//     types (see specSlots of TypeObject), as posix's are (posixmodule.go):
+//     no module state leads from them to the module, so epoll.__exit__ does
+//     not take the interned "close" from it.
 //   - The objects that own a file descriptor (epoll and kqueue objects)
 //     keep it in a struct of its own (pyEpoll_fds, kqueue_queue_fds), so
 //     that a Go cleanup (runtime.AddCleanup) can close it when the object
@@ -51,10 +48,6 @@
 package vm
 
 import (
-	"runtime"
-	"sync"
-	"weak"
-
 	"golang.org/x/sys/unix"
 )
 
@@ -69,63 +62,21 @@ type fd_set = unix.FdSet
 
 // _selectstate is the state of the select module.
 type _selectstate struct {
-	close               Value
 	poll_Type           *TypeObject
 	devpoll_Type        *TypeObject
 	pyEpoll_Type        *TypeObject
 	_selectstate_kqueue // HAVE_KQUEUE: the fields of selectmodule_darwin.go
-
-	// orochi: module is the select module whose exec made the state (see
-	// the header).
-	module Value
 }
 
-// selectStates holds the select state of each interpreter. orochi: see
-// the header.
-var selectStates struct {
-	sync.Mutex
-	m map[weak.Pointer[Interpreter]]*_selectstate
+// get_select_state returns the state of the select module module.
+func get_select_state(module Value) *_selectstate {
+	return asModule(module).mdState.(*_selectstate) // PyModule_GetState(module)
 }
 
-// get_select_state returns the state of the select module of the
-// interpreter of ts (orochi: see the header), or nil before the module
-// is made.
-func get_select_state(ts *ThreadState, module Value) *_selectstate {
-	key := weak.Make(ts.interp)
-	selectStates.Lock()
-	state := selectStates.m[key]
-	selectStates.Unlock()
-	return state
-}
-
-// _selectstate_by_type returns the state of the select module that
-// defines type_: C's get_select_state(PyType_GetModule(type)). orochi:
-// the state of the interpreter of ts (see the header).
-func _selectstate_by_type(ts *ThreadState, type_ *TypeObject) *_selectstate {
-	return get_select_state(ts, NULL)
-}
-
-// set_select_state makes state the state of the select module of the
-// interpreter of ts, unless it has one, and returns the one it has.
-// orochi: see the header.
-func set_select_state(ts *ThreadState, state *_selectstate) *_selectstate {
-	interp := ts.interp
-	key := weak.Make(interp)
-	selectStates.Lock()
-	defer selectStates.Unlock()
-	if prev := selectStates.m[key]; prev != nil {
-		return prev
-	}
-	if selectStates.m == nil {
-		selectStates.m = make(map[weak.Pointer[Interpreter]]*_selectstate)
-	}
-	selectStates.m[key] = state
-	runtime.AddCleanup(interp, func(key weak.Pointer[Interpreter]) {
-		selectStates.Lock()
-		delete(selectStates.m, key)
-		selectStates.Unlock()
-	}, key)
-	return state
+// _selectstate_by_type returns the state of the select module that defines
+// the heap type type_.
+func _selectstate_by_type(type_ *TypeObject) *_selectstate {
+	return get_select_state(type_.HtModule) // PyType_GetModule(type)
 }
 
 /*[clinic input]
@@ -716,7 +667,7 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 // newPollObject makes a polling object.
 func newPollObject(ts *ThreadState, module Value) *pollObject {
 	var self *pollObject
-	self = &pollObject{Object: Object{ObType: get_select_state(ts, module).poll_Type}} // PyObject_New
+	self = &pollObject{Object: Object{ObType: get_select_state(module).poll_Type}} // PyObject_New
 	/* ufd_uptodate is a Boolean, denoting whether the
 	   array pointed to by ufds matches the contents of the dictionary. */
 	self.ufd_uptodate = 0
@@ -964,9 +915,9 @@ const select_module_doc = "This module supports asynchronous I/O on multiple fil
 // _select_exec_platform, of selectmodule_linux.go and
 // selectmodule_darwin.go.
 func _select_exec(ts *ThreadState, m Value) int {
-	state := set_select_state(ts, &_selectstate{module: m})
+	state := &_selectstate{}
+	PyModule_SetState(m, state)
 
-	state.close = PyUnicode_InternFromString(ts, "close").value()
 	if PyModule_AddObjectRef(ts, m, "error", typeValue(PyExc_OSError)) < 0 {
 		return -1
 	}

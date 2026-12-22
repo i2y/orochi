@@ -108,3 +108,40 @@ show('None == None', lambda: type(None).__eq__(None, None))
 show('None < None', lambda: type(None).__lt__(None, None))
 `)
 }
+
+// TestSelectModuleTwice compares the types of two module objects of select,
+// which each has its own of, as in CPython: the first go on working after the
+// second import.
+func TestSelectModuleTwice(t *testing.T) {
+	checkSameAsCPython(t, heapTypesPrelude+`
+import os, sys, select as first
+del sys.modules['select']
+import select as second
+r, w = os.pipe()
+os.write(w, b'x')
+if hasattr(first, 'kqueue'):
+    print(first.kqueue is second.kqueue, first.kevent is second.kevent)
+    for m, other in (first, second), (second, first):
+        k = m.kqueue()
+        show('kevent', lambda: len(k.control([m.kevent(r)], 1, 0)))
+        show('kevent of the other module', lambda: k.control([other.kevent(r)], 1, 0))
+        show('the events', lambda: type(k.control(None, 1, 0)[0]) is m.kevent)
+        show('eq', lambda: (m.kevent(1) == m.kevent(1), m.kevent(1) == other.kevent(1)))
+        show('lt', lambda: m.kevent(1) < m.kevent(2))
+        show('lt of the other module', lambda: m.kevent(1) < other.kevent(2))
+        n = m.kqueue.fromfd(os.dup(k.fileno()))
+        print(type(n) is m.kqueue, k.closed, k.close(), k.closed, n.close())
+        os.write(w, b'x')
+if hasattr(first, 'epoll'):
+    for m in first, second:
+        with m.epoll() as e:
+            e.register(r, m.EPOLLIN)
+            print(e.poll(0) == [(r, m.EPOLLIN)], e.closed)
+        print(e.closed)
+for m in first, second:
+    if hasattr(m, 'poll'):
+        p = m.poll()
+        p.register(r, m.POLLIN)
+        print(p.poll(0) == [(r, m.POLLIN)])
+`)
+}

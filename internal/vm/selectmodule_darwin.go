@@ -686,7 +686,7 @@ func kqueue_event_CMP[T int16 | uint16 | uint32 | int64 | uint64](a, b T) int {
 func kqueue_event_richcompare(ts *ThreadState, lhs, rhs Value, op int) Value {
 	var result int
 	s := kqueue_event_Object_CAST(lhs)
-	state := _selectstate_by_type(ts, Py_TYPE(lhs))
+	state := _selectstate_by_type(Py_TYPE(lhs))
 
 	if !kqueue_event_Check(rhs, state) {
 		return Py_NotImplemented
@@ -735,7 +735,7 @@ func kqueue_queue_err_closed(ts *ThreadState) Value {
 }
 
 func kqueue_tracking_after_fork(ts *ThreadState, module Value) Value {
-	state := get_select_state(ts, module)
+	state := get_select_state(module)
 	state.kqueue_open_list_mutex.Lock() // orochi: see the header
 	item := state.kqueue_open_list
 	state.kqueue_open_list = nil
@@ -757,7 +757,7 @@ var kqueue_tracking_after_fork_def = PyMethodDef{
 }
 
 func kqueue_tracking_init(ts *ThreadState, module Value) {
-	state := get_select_state(ts, module)
+	state := get_select_state(module)
 	// Register a callback to invalidate kqueues with open fds after fork.
 	register_at_fork, cb, kwargs, result := NULL, NULL, NULL, NULL
 	var args *TupleObject
@@ -804,7 +804,7 @@ func kqueue_tracking_add_lock_held(state *_selectstate, self *kqueue_queue_Objec
 
 func kqueue_tracking_add(ts *ThreadState, state *_selectstate, self *kqueue_queue_Object) int {
 	var ret int
-	module := state.module // PyType_GetModule(Py_TYPE(self))
+	module := Py_TYPE(valueOf(self)).HtModule // PyType_GetModule(Py_TYPE(self))
 	if !state.kqueue_tracking_initialized {
 		kqueue_tracking_init(ts, module)
 	}
@@ -841,7 +841,7 @@ func kqueue_queue_internal_close(ts *ThreadState, self *kqueue_queue_Object) int
 	if self.kqfd >= 0 {
 		kqfd := self.kqfd
 		self.kqfd = -1
-		state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
+		state := _selectstate_by_type(Py_TYPE(valueOf(self)))
 		kqueue_tracking_remove(state, self)
 		_save := PyEval_SaveThread(ts)
 		if sandboxClose(ts, kqfd) < 0 { // orochi: libc_close (sandbox_fds.go)
@@ -915,7 +915,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		}
 	}
 
-	state := _selectstate_by_type(ts, type_)
+	state := _selectstate_by_type(type_)
 	if kqueue_tracking_add(ts, state, self) < 0 {
 		kqueue_queue_finalize(ts, valueOf(self)) // Py_DECREF(self)
 		return NULL
@@ -1042,7 +1042,7 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 	var timeoutspec timespec
 	var ptimeoutspec *timespec
 	var timeout, deadline PyTime_t = 0, 0
-	state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
+	state := _selectstate_by_type(Py_TYPE(valueOf(self)))
 
 	if self.kqfd < 0 {
 		return kqueue_queue_err_closed(ts)
@@ -1093,7 +1093,7 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 		nchanges = len(PySequence_Fast_ITEMS(seq))
 
 		chl = make([]struct_kevent, nchanges) // PyMem_New(struct kevent, nchanges)
-		state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
+		state := _selectstate_by_type(Py_TYPE(valueOf(self)))
 		for i = 0; i < nchanges; i++ {
 			ei = PySequence_Fast_ITEMS(seq)[i]
 			if !kqueue_event_Check(ei, state) {
@@ -1206,7 +1206,7 @@ const select_kqueue__doc__ = "kqueue()\n" +
 // select.kqueue.__new__.
 func select_kqueue(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwargs *DictObject) Value {
 	return_value := NULL
-	base_tp := _selectstate_by_type(ts, type_).kqueue_queue_Type
+	base_tp := _selectstate_by_type(type_).kqueue_queue_Type
 
 	if (type_ == base_tp || isFunc(type_.TpInit, base_tp.TpInit)) &&
 		!_PyArg_NoPositional(ts, "kqueue", args) {

@@ -670,8 +670,8 @@ select.epoll.__exit__
 
 func select_epoll___exit___impl(ts *ThreadState, self *pyEpoll_Object, exc_type Value,
 	exc_value Value, exc_tb Value) Value {
-	state := _selectstate_by_type(ts, Py_TYPE(valueOf(self)))
-	return PyObject_CallMethodObjArgs(ts, valueOf(self), state.close)
+	// orochi: state->close in C (see selectmodule.go's header).
+	return PyObject_CallMethodObjArgs(ts, valueOf(self), _Py_ID.close.value())
 }
 
 var pyepoll_getsetlist = []PyGetSetDef{
