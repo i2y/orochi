@@ -215,3 +215,53 @@ cur = con.execute('select 1 union select 2')
 		t.Error("the statement is not finalized after its use")
 	}
 }
+
+// TestSQLiteCloseWithDroppedGenerator checks that closing a connection closes
+// the generators that the program dropped and that have one of its cursors,
+// before, so that they say nothing, and leaves the others alone.
+func TestSQLiteCloseWithDroppedGenerator(t *testing.T) {
+	for name, src := range map[string]string{
+		"dbm": `
+import dbm.sqlite3
+for i in range(3):
+    db = dbm.sqlite3.open(P("a"), "c"); db["a"] = "1"; db["b"] = "2"
+    print(len(next(iter(db)))); db.close()
+`,
+		"shelve": `
+import shelve
+s = shelve.open(P("s")); s["a"] = 1; s["b"] = 2
+print(len(next(iter(s)))); print(len(next(iter(s.dict)))); print(s.popitem()[1] in (1, 2)); s.close()
+`,
+		"generator": `
+import sqlite3
+from contextlib import closing
+con = sqlite3.connect(":memory:")
+con.executescript("create table t(a); insert into t values (1), (2), (3)")
+def rows():
+    with closing(con.execute("select a from t")) as cu:
+        for r in cu: yield r
+def outer():
+    try: yield from rows()
+    finally: out.append("closed")
+out = []; print(next(rows()), next(outer())); con.close()
+print(out)
+`,
+		"alive": `
+import sqlite3
+from contextlib import closing
+def rows(con):
+    try:
+        with closing(con.execute("select a from t")) as cu:
+            for r in cu: yield r
+    except sqlite3.ProgrammingError as e: print(e)
+class C: pass
+c = C(); c.con = sqlite3.connect(":memory:")
+c.con.executescript("create table t(a); insert into t values (1), (2), (3)")
+g = rows(c.con); c.h = rows(c.con); print(next(g), next(c.h)); c.con.close()
+print(list(g), list(c.h))
+`} {
+		t.Run(name, func(t *testing.T) {
+			checkSameAsCPython(t, droppedPrelude+src+"import gc; gc.collect(); print('end')\n")
+		})
+	}
+}

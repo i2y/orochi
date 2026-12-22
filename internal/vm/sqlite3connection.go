@@ -675,6 +675,7 @@ func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 			"Base Connection.__init__ not called.")
 		return NULL
 	}
+	sqliteSettleClose(ts, self) // orochi: sqlite3dropped.go
 	sqliteCloseAllBlobs(ts, self)
 	sqliteConnectionDropStatements(ts, self)
 	if sqliteConnectionClose(ts, self, self.stmts) < 0 {

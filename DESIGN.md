@@ -782,6 +782,8 @@ dropped and holds data, and collect garbage when there is one:
 - The methods of a `BytesIO` and of a buffered file look for an object of a class with a finalizer
   that has the file as an attribute (a `GzipFile`, a `ZipFile`).
 - Opening a file or a database looks for a shelf or a `dbm.dumb` database with changes.
+- Closing a connection of `sqlite3` looks for a suspended generator that has one of its cursors, with
+  rows left to fetch, as a variable: a `with closing(cursor)` in it would raise an error later.
 - A call that finds no file descriptor left (`EMFILE`, `ENFILE`) and an `flock` that would wait
   collect too, and try once more.
 
