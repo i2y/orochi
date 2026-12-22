@@ -60,7 +60,14 @@ func lock_mutex(ts *ThreadState, mu *sync.Mutex) bool {
 	if !mu.TryLock() {
 		_save := PyEval_SaveThread(ts)
 		mu.Lock()
+		attached := false
+		defer func() {
+			if !attached {
+				mu.Unlock() // the thread ends (runtime_end.go)
+			}
+		}()
 		PyEval_RestoreThread(_save)
+		attached = true
 	}
 	return true
 }

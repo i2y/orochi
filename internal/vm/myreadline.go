@@ -236,13 +236,16 @@ func PyOS_Readline(ts *ThreadState, sys_stdin *bufio.Reader, sys_stdout io.Write
 	if !lock_mutex(ts, &_PyOS_ReadlineLock) {
 		return nil, false
 	}
+	// orochi: deferred, as the lock is the process's, and the thread can end
+	// when it takes the GIL (runtime_end.go).
+	defer func() {
+		_PyOS_ReadlineTState.Store(nil)
+		_PyOS_ReadlineLock.Unlock()
+	}()
 	_save := PyEval_SaveThread(ts)
 	_PyOS_ReadlineTState.Store(tstate)
 	rv, ok := PyOS_StdioReadline(sys_stdin, sys_stdout, prompt)
 	PyEval_RestoreThread(_save)
-
-	_PyOS_ReadlineTState.Store(nil)
-	_PyOS_ReadlineLock.Unlock()
 
 	return rv, ok
 }
