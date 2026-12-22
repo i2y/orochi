@@ -773,6 +773,7 @@ class Child:
 def plain(text):
     """A result without the repr of ValidatorIterator, which shows the structs of the original, and without the words for too deep recursion."""
     text = re.sub(r'ValidatorIterator\(index=.*', 'ValidatorIterator(..', text, flags=re.S)
+    text = re.sub(r'input_value=SerializationIterator\(ind.*?, input_type', 'input_value=SerializationIterator(.., input_type', text, flags=re.S)  # it ends with an address
     return re.sub(r'(RecursionError: )(Stack overflow \(used \d+ kB\)|maximum recursion depth exceeded).*', r'\1..', text)
 
 
