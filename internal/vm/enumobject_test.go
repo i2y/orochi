@@ -126,3 +126,34 @@ func TestReversed(t *testing.T) {
 		{"type(reversed((1,))).__name__", func() Value { return b.attr(typeValue(Py_TYPE(rev(b.tuple(i(1))))), "__name__") }},
 	})
 }
+
+// TestReversedReentrant runs a reversed object to its end from the
+// __getitem__ or the __len__ of its sequence and then uses what
+// __reduce__ gives. Its tuple held no object where the sequence was.
+func TestReversedReentrant(t *testing.T) {
+	src := `
+def t(f, *args):
+    try: r = f(*args)
+    except Exception as e: print(type(e).__name__, e)
+    else: print(r)
+class S:
+    armed = None
+    def end(self):
+        it, S.armed = S.armed, None
+        if it: print('in', list(it))
+    def __len__(self): self.end(); return 4
+    def __getitem__(self, i): self.end(); return i
+def again(it):
+    f, args, *state = it.__reduce__()
+    r = f(*args)
+    if state: r.__setstate__(*state)
+    return list(r)
+for f in next, lambda it: it.__setstate__(2):
+    for g in again, lambda it: it.__length_hint__(), next, list:
+        it = reversed(S())
+        S.armed = it
+        t(f, it); t(g, it); t(next, it, 'end'); t(again, it)
+`
+	runOrochiInChild(t, 0, src)
+	checkSameAsCPython(t, src)
+}

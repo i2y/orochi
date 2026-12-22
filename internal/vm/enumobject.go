@@ -355,6 +355,13 @@ func reversed_reduce(ts *ThreadState, op Value) Value {
 	ro := _reversedobject_CAST(op)
 	index := ro.index
 	if index != -1 {
+		if ro.seq.IsNULL() {
+			// A __getitem__ or a __len__ ran the iterator to its end before
+			// reversed_next or reversed_setstate stored the index.
+			// Py_BuildValue checks this in C.
+			PyErr_SetString(ts, PyExc_SystemError, "NULL object passed to Py_BuildValue")
+			return NULL
+		}
 		return PyTuple_Pack(typeValue(Py_TYPE(op)), PyTuple_Pack(ro.seq), PyLong_FromSsize_t(ro.index))
 	} else {
 		return PyTuple_Pack(typeValue(Py_TYPE(op)), PyTuple_Pack(emptyTuple.value()))
