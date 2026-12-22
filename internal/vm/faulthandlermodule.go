@@ -66,6 +66,7 @@
 package vm
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -361,25 +362,54 @@ func faulthandler_dump_traceback_py(ts *ThreadState, self Value, args *TupleObje
 	defer sandboxFdDone(ts, fd)
 
 	tstate := ts
+	w, end := faulthandler_writer(ts, fd)
 
 	if all_threads != 0 {
 		// gh-128400: Accessing other thread states while they're running
 		// isn't safe if those threads are running: the GIL, which this
 		// thread holds, keeps the others from running Python code.
-		errmsg := _Py_DumpTracebackThreads(fdWriter(fd), nil, tstate)
+		errmsg := _Py_DumpTracebackThreads(w, nil, tstate)
 		if errmsg != "" {
 			PyErr_SetString(ts, PyExc_RuntimeError, errmsg)
 			return NULL
 		}
 	} else {
-		_Py_DumpTraceback(fdWriter(fd), tstate)
+		_Py_DumpTraceback(w, tstate)
 	}
 
-	if PyErr_CheckSignals(ts) != 0 {
+	if !end() || PyErr_CheckSignals(ts) != 0 {
 		return NULL
 	}
 
 	return Py_None
+}
+
+// faulthandler_writer returns the writer into the descriptor fd of a dump of
+// ts, and end, which ends the dump: false with an exception set when it was
+// interrupted. orochi: the dump, which has the GIL, waits when fd is a pipe
+// that is full. That of a Run that can be cancelled goes to memory first, and
+// end writes it as os.write does, but without an error.
+func faulthandler_writer(ts *ThreadState, fd int) (w io.Writer, end func() bool) {
+	if ts.cancel == nil {
+		return fdWriter(fd), func() bool { return true }
+	}
+	var buf bytes.Buffer
+	return &buf, func() bool {
+		for buf.Len() != 0 {
+			e := eintr_start_restartable(ts)
+			_save := PyEval_SaveThread(ts)
+			n := write_intr(ts, e, fd, buf.Bytes())
+			PyEval_RestoreThread(_save)
+			if n >= 0 {
+				buf.Next(n)
+			} else if ts.errno != EINTR {
+				break
+			} else if PyErr_CheckSignals(ts) != 0 {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 var faulthandler_dump_c_stack_kwlist = []string{"file"}
@@ -403,9 +433,10 @@ func faulthandler_dump_c_stack_py(ts *ThreadState, self Value, args *TupleObject
 	}
 	defer sandboxFdDone(ts, fd)
 
-	_Py_DumpStack(fdWriter(fd))
+	w, end := faulthandler_writer(ts, fd)
+	_Py_DumpStack(w)
 
-	if PyErr_CheckSignals(ts) != 0 {
+	if !end() || PyErr_CheckSignals(ts) != 0 {
 		return NULL
 	}
 
@@ -646,6 +677,56 @@ func faulthandler_is_enabled(ts *ThreadState, self Value) Value {
 	return PyBool_FromLong(fh.fatal_error.enabled)
 }
 
+// faulthandlerLaterWriter is the fdWriter of a dump of dump_traceback_later.
+// orochi: cancel_dump_traceback_later and the end of the interpreter wait
+// for the dump. When cancel is closed, the dump into a pipe that stays full
+// for a second ends, where C waits for good.
+type faulthandlerLaterWriter struct {
+	fd     int
+	cancel <-chan struct{}
+	failed error
+}
+
+func (w *faulthandlerLaterWriter) Write(p []byte) (int, error) {
+	total := 0
+	for len(p) > 0 && w.failed == nil {
+		if !w.wait() {
+			w.failed = unix.EAGAIN
+			break
+		}
+		// A write of PIPE_BUF bytes does not wait after wait.
+		n, err := unix.Write(w.fd, p[:min(len(p), PIPE_BUF)])
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			w.failed = err
+			break
+		}
+		total += n
+		p = p[n:]
+	}
+	return total, w.failed
+}
+
+// wait waits until the descriptor is writable, or the write fails at once.
+// It returns false when cancel has been closed for a second.
+func (w *faulthandlerLaterWriter) wait() bool {
+	const step = 20 // ms
+	for left := 1000; left > 0; {
+		fds := [1]unix.PollFd{{Fd: int32(w.fd), Events: unix.POLLOUT}}
+		if n, err := unix.Poll(fds[:], step); n != 0 && err != unix.EINTR {
+			return true
+		}
+		select {
+		case <-w.cancel:
+			left -= step
+		default:
+		}
+	}
+	return false
+}
+
 // faulthandler_thread_run is the watchdog thread.
 func faulthandler_thread_run(fh *faulthandlerState, th *faulthandler_thread) {
 	defer close(th.done)
@@ -664,7 +745,7 @@ func faulthandler_thread_run(fh *faulthandlerState, th *faulthandler_thread) {
 		// it, and the dump writes nothing into it (sandbox_fds.go).
 		ok := true
 		if sb := th.interp.sandbox; sb == nil || sb.fds.use(th.fd) {
-			fd := fdWriter(th.fd)
+			fd := &faulthandlerLaterWriter{fd: th.fd, cancel: th.cancel}
 			putsNoraise(fd, th.header)
 
 			errmsg := ""
