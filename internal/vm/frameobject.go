@@ -929,10 +929,8 @@ func frame_trace_opcodes_get(ts *ThreadState, self Value, closure any) Value {
 frame.f_trace_opcodes as frame_trace_opcodes
 [clinic start generated code]*/
 
-// frame_trace_opcodes_set_impl sets frame.f_trace_opcodes. orochi: C
-// then turns the INSTRUCTION event of sys.settrace's tool on or off for
-// the frame's code (_PyEval_SetOpcodeTrace of Python/legacy_tracing.c);
-// tracing is not translated, so there is nothing to turn on or off.
+// frame_trace_opcodes_set_impl sets frame.f_trace_opcodes, and turns the
+// INSTRUCTION event of sys.settrace's tool on or off for the frame's code.
 func frame_trace_opcodes_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
 	if !PyBool_Check(value) {
 		PyErr_SetString(ts, PyExc_TypeError,
@@ -942,11 +940,11 @@ func frame_trace_opcodes_set_impl(ts *ThreadState, self *PyFrameObject, value Va
 	if Is(value, Py_True) {
 		self.fTraceOpcodes = true
 		if !self.fTrace.IsNULL() {
-			return legacySetOpcodeTrace(ts, self, true)
+			return _PyEval_SetOpcodeTrace(ts, self, true)
 		}
 	} else {
 		self.fTraceOpcodes = false
-		return legacySetOpcodeTrace(ts, self, false)
+		return _PyEval_SetOpcodeTrace(ts, self, false)
 	}
 	return 0
 }
@@ -1659,9 +1657,8 @@ frame.f_trace as frame_trace
 [clinic start generated code]*/
 
 // frame_trace_set_impl sets (or, with NULL, deletes) frame.f_trace.
-// orochi: when f_trace_opcodes is set, C turns the INSTRUCTION event of
-// sys.settrace's tool on for the frame's code; tracing is not translated,
-// so there is nothing to turn on.
+// When f_trace_opcodes is set, it turns the INSTRUCTION event of
+// sys.settrace's tool on for the frame's code.
 func frame_trace_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int {
 	if Is(value, Py_None) {
 		value = NULL
@@ -1669,7 +1666,7 @@ func frame_trace_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int
 	if !Is(value, self.fTrace) {
 		self.fTrace = value
 		if !value.IsNULL() && self.fTraceOpcodes {
-			return legacySetOpcodeTrace(ts, self, true)
+			return _PyEval_SetOpcodeTrace(ts, self, true)
 		}
 	}
 	return 0

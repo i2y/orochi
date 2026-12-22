@@ -249,3 +249,84 @@ except ZeroDivisionError as e:
     print(e)
 `)
 }
+
+// The argument of the c_ events of a method descriptor is the builtin method,
+// and an error of the function turns tracing or profiling off with an audit
+// event.
+func TestLegacyProfileMethodDescriptors(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+log = []
+def show(x):
+    r = repr(x)
+    return r.split(' at 0x')[0]
+def prof(frame, event, arg):
+    if event[:2] == 'c_':
+        log.append((event, show(arg), type(arg).__name__))
+def calls():
+    l = [3, 1]
+    l.append(2)
+    'a'.upper()
+    str.upper('b')
+    list.sort(l, key=len) if 0 else l.sort()
+    int.from_bytes(b'a', 'big')
+    bytes.fromhex('00')
+    {}.get(1)
+    dict.fromkeys([1])
+    for f in (str.upper, list.append, len):
+        try: f()
+        except TypeError: pass
+    try: str.upper(3)
+    except TypeError: pass
+    try: l.index(9)
+    except ValueError: pass
+    getattr(l, 'copy')()
+    ' '.join(map(str, l))
+    object().__repr__()
+    (1).__add__(2)
+sys.setprofile(prof)
+calls()
+sys.setprofile(None)
+for x in log: print(x)
+
+hooks = []
+def hook(event, args):
+    if event in ('sys.settrace', 'sys.setprofile'):
+        hooks.append((event, args))
+sys.addaudithook(hook)
+def bad(frame, event, arg):
+    raise KeyError(event)
+def f():
+    return 1
+def g():
+    for i in range(3): len('a')
+for install, get in ((sys.settrace, sys.gettrace), (sys.setprofile, sys.getprofile)):
+    for fn in (f, g):
+        install(bad)
+        try:
+            fn()
+        except KeyError as e:
+            print(fn.__name__, repr(e), get())
+        else:
+            print('no error')
+        install(None)
+        print(hooks)
+        hooks.clear()
+
+# A hook that refuses the audit event: the trace function stays.
+refuse = False
+def refusing(event, args):
+    if refuse and event in ('sys.settrace', 'sys.setprofile'):
+        raise RuntimeError(event)
+sys.addaudithook(refusing)
+def quiet(frame, event, arg): pass
+for install, get in ((sys.settrace, sys.gettrace), (sys.setprofile, sys.getprofile)):
+    install(quiet)
+    refuse = True
+    try: install(None)
+    except RuntimeError as e: print(e, get() is quiet)
+    refuse = False
+    install(None)
+    print(get())
+`)
+}

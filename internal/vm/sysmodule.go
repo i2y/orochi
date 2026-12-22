@@ -8,14 +8,8 @@
 // list of Python/stdlib_module_names.h.
 //
 // orochi: left out are
-//   - the calling of trace and profile functions: sys.settrace and
-//     sys.setprofile audit and keep the function, which sys.gettrace and
-//     sys.getprofile return, but the interpreter loop does not call it
-//     (call_trampoline, profile_trampoline, trace_trampoline and the
-//     callbacks of Python/legacy_tracing.c are left out);
-//   - sys._settraceallthreads and sys._setprofileallthreads, which set the
-//     trace and profile functions of every thread state: orochi keeps
-//     one of each for the interpreter (see sysState);
+//   - call_trampoline, profile_trampoline and trace_trampoline, which are
+//     in legacy_tracing.go;
 //   - the functions of other platforms and builds: gettotalrefcount,
 //     getwindowsversion, _enablelegacywindowsfsencoding,
 //     getandroidapilevel, _emscripten_info, mdebug, the Py_STATS
@@ -58,20 +52,11 @@ import (
 // PyInterpreterState and PyThreadState and Interpreter and ThreadState do
 // not have.
 //
-// orochi: sysStateOf makes it when it is first needed. CPython keeps the
-// trace and profile functions per thread state (tstate->c_traceobj,
-// c_profileobj); orochi keeps one of each for the interpreter, which the
-// interpreter loop does not call (see the top of the file), so a thread's
-// sys.gettrace() and sys.getprofile() return what any thread set last.
+// orochi: sysStateOf makes it when it is first needed.
 type sysState struct {
 	// auditHooks is interp->audit_hooks: the list of the hooks that
 	// sys.addaudithook added, or NULL.
 	auditHooks Value
-
-	// traceObj and profileObj are the functions of sys.settrace() and
-	// sys.setprofile(), or NULL.
-	traceObj   Value
-	profileObj Value
 
 	// unsupportedOperation is the io.UnsupportedOperation of the
 	// standard streams of stdio.go, made when first needed.
@@ -1017,13 +1002,10 @@ func sys__is_interned_impl(ts *ThreadState, module, string Value) int {
 // sys_settrace is sys.settrace(function): sets the debug tracing function
 // of the current thread.
 func sys_settrace(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.settrace") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetTrace(ts, function) < 0 {
+	if _PyEval_SetTrace(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -1041,13 +1023,10 @@ func sys_gettrace_impl(ts *ThreadState, module Value) Value {
 
 // sys__settraceallthreads is sys._settraceallthreads(function).
 func sys__settraceallthreads(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.settrace") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetTraceAllThreads(ts, function) < 0 {
+	if _PyEval_SetTraceAllThreads(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -1056,13 +1035,10 @@ func sys__settraceallthreads(ts *ThreadState, module, function Value) Value {
 // sys_setprofile is sys.setprofile(function): sets the profiling function of
 // the current thread.
 func sys_setprofile(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.setprofile") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetProfile(ts, function) < 0 {
+	if _PyEval_SetProfile(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
@@ -1080,13 +1056,10 @@ func sys_getprofile_impl(ts *ThreadState, module Value) Value {
 
 // sys__setprofileallthreads is sys._setprofileallthreads(function).
 func sys__setprofileallthreads(ts *ThreadState, module, function Value) Value {
-	if _PySys_Audit(ts, "sys.setprofile") < 0 {
-		return NULL
-	}
 	if Is(function, Py_None) {
 		function = NULL
 	}
-	if legacySetProfileAllThreads(ts, function) < 0 {
+	if _PyEval_SetProfileAllThreads(ts, function) < 0 {
 		return NULL
 	}
 	return Py_None
