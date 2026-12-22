@@ -116,9 +116,7 @@ func Py_TOUPPER(c byte) byte {
 // PyUnicode_AsEncodedString encodes the str unicode with encoding (NULL is
 // UTF-8) and the error handler errors (NULL is strict): UTF-8, UTF-16,
 // UTF-32, ASCII and Latin-1 directly, the other codecs through the codec
-// registry (_PyCodec_EncodeText). orochi: PyByteArray_Check: there is no
-// bytearray type yet, so an encoder that returns a bytearray gets the
-// TypeError at the end.
+// registry (_PyCodec_EncodeText).
 func PyUnicode_AsEncodedString(ts *ThreadState, unicode Value, encoding, errors cstring) Value {
 	var v Value
 
@@ -178,7 +176,15 @@ func PyUnicode_AsEncodedString(ts *ThreadState, unicode Value, encoding, errors 
 	}
 
 	/* If the codec returns a buffer, raise a warning and convert to bytes */
-	// orochi: PyByteArray_Check, see above.
+	if PyByteArray_Check(v) {
+		if PyErr_WarnFormat(ts, PyExc_RuntimeWarning, 1,
+			"encoder %s returned bytearray instead of bytes; "+
+				"use codecs.encode() to encode to arbitrary types",
+			encoding.s) != 0 {
+			return NULL
+		}
+		return PyBytes_FromStringAndSize(string(PyByteArray_AS_STRING(v)[:PyByteArray_GET_SIZE(v)]))
+	}
 
 	PyErr_Format(ts, PyExc_TypeError,
 		"'%.400s' encoder returned '%.400s' instead of 'bytes'; "+
