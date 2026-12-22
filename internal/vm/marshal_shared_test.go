@@ -2,31 +2,22 @@ package vm
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 	"unsafe"
+	"weak"
 )
 
 // TestCodeDataShared: the interpreters of a process that read the same data
 // refer to one copy, which goes when none does.
 func TestCodeDataShared(t *testing.T) {
-	entries := func(p *byte) int {
-		sharedCode.Lock()
-		defer sharedCode.Unlock()
-		n := 0
-		for _, e := range sharedCode.data {
-			if q := e.p.Value(); q != nil && (p == nil || p == q) {
-				n++
-			}
-		}
-		return n
-	}
-	runtime.GC()
-	before := entries(nil)
-	func() {
+	// Not the data of another test, whose interpreter may not be collected yet.
+	source := strings.ReplaceAll(sharedCodeSource, "a constant that", "another constant that")
+	data := func() weak.Pointer[byte] {
 		var first *byte
 		for range 2 {
 			g := newGILTest(t)
-			if err := g.run(g.ts, sharedCodeSource); err != "" {
+			if err := g.run(g.ts, source); err != "" {
 				t.Fatal(err)
 			}
 			p := unsafe.StringData(asCode(g.get("mod")).coInstrs)
@@ -45,13 +36,15 @@ func TestCodeDataShared(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		w := weak.Make(first)
 		runtime.KeepAlive(first)
+		return w
 	}()
 	for range 20 {
 		runtime.GC()
-		if entries(nil) <= before {
+		if data.Value() == nil {
 			return
 		}
 	}
-	t.Errorf("%d data that nothing refers to are alive, %d before", entries(nil), before)
+	t.Error("the data is alive when nothing refers to it")
 }
