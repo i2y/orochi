@@ -68,6 +68,12 @@ type frontEnd struct {
 
 func newFrontEnd(ts *ThreadState) *frontEnd { return &frontEnd{ts: ts} }
 
+// enter looks at the size of the stack before the parser or the compiler
+// calls Python code: their own recursion, thousands of calls deep, is in no
+// count, and the Python code can compile again (_Py_EnterRecursiveCallTstate
+// looks at each 32nd count only). It returns false with RecursionError.
+func (fe *frontEnd) enter() bool { return native_stack_check(fe.ts, " during compilation") == 0 }
+
 // warningModule is the opaque representation of a Python module object in
 // the VM-independent parser and compiler packages.
 type warningModule struct{ value Value }
@@ -107,6 +113,9 @@ func (fe *frontEnd) parserOptions() *parser.ParserOptions {
 // ucnhashCAPI imports unicodedata for the \N escape of a string literal
 // (parser.ParserOptions.UcnhashCAPI).
 func (fe *frontEnd) ucnhashCAPI() *pyerr.Exception {
+	if !fe.enter() {
+		return fe.standIn(PyErr_GetRaisedException(fe.ts))
+	}
 	if _PyUnicode_GetNameCAPI(fe.ts) == nil {
 		PyErr_Clear(fe.ts)
 		return pyerr.New("UnicodeError", "\\N escapes not supported (can't load unicodedata module)")
@@ -121,6 +130,9 @@ func (fe *frontEnd) normalizer() func(id string) (string, *pyerr.Exception) {
 	normalize := NULL
 	return func(id string) (string, *pyerr.Exception) {
 		ts := fe.ts
+		if !fe.enter() {
+			return "", fe.standIn(PyErr_GetRaisedException(ts))
+		}
 		if normalize.IsNULL() {
 			if normalize = PyImport_ImportModuleAttrString(ts, "unicodedata", "normalize"); normalize.IsNULL() {
 				return "", fe.standIn(PyErr_GetRaisedException(ts))
@@ -151,7 +163,7 @@ func (fe *frontEnd) warn(category, msg, filename string, lineno int, module any)
 	typ := builtinExceptionByName(category)
 	if typ == nil {
 		PyErr_Format(ts, PyExc_SystemError, "orochi: unknown warning category %s", category)
-	} else if PyErr_WarnExplicitObject(ts, typ, PyUnicode_FromString(msg), PyUnicode_FromString(filename), lineno, warningModuleValue(module), NULL) == 0 {
+	} else if fe.enter() && PyErr_WarnExplicitObject(ts, typ, PyUnicode_FromString(msg), PyUnicode_FromString(filename), lineno, warningModuleValue(module), NULL) == 0 {
 		return nil
 	}
 	exc := PyErr_GetRaisedException(ts)
