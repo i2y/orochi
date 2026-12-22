@@ -554,3 +554,75 @@ print(p(b=3, c=4), p(7, c=5, a=6))
 print(partial(old_function, a=1)(*range(20), **{"k%d" % i: i for i in range(20)}))
 `)
 }
+
+// TestFunctoolsPartialCallReentrant changes a partial from the __eq__ of a
+// keyword in the merge of the keywords, for a function that had no __call__
+// when the partial was made, whose calls take another way.
+func TestFunctoolsPartialCallReentrant(t *testing.T) {
+	checkChildProgram(t, `
+from functools import partial, Placeholder as P
+class A:
+    def __call__(self, *args, **kwargs): return args, kwargs
+class K(str):
+    armed = None
+    __hash__ = str.__hash__
+    def __eq__(self, other):
+        f, K.armed = K.armed, None
+        if f: f()
+        return str.__eq__(self, other)
+call = A.__call__
+def no_call(): del A.__call__
+def make(*args):
+    K.armed = no_call
+    p = partial(partial(A(), x=1), *args, **{K('x'): 2})
+    A.__call__ = call
+    return p
+for args, new in ((P, 1), (P, P, P, 1)), ((1,), (P, P, 1)), ((P, 2), ()):
+    p = make(*args)
+    print(p('a'))
+    K.armed = lambda: p.__setstate__((len, new, {'x': 3}, None))
+    print(p('a', 'b', **{K('x'): 5}))
+`, `(('a', 1), {'x': 2})
+(('a', 1, 'b'), {'x': 5})
+((1, 'a'), {'x': 2})
+((1, 'a', 'b'), {'x': 5})
+(('a', 2), {'x': 2})
+(('a', 2, 'b'), {'x': 5})
+`)
+}
+
+// TestFunctoolsPartialSetstateTuple gives partial.__setstate__ a tuple whose
+// __iter__ has other items than the tuple: they are the arguments, and their
+// placeholders count. CPython counts those of the tuple and reads past the
+// end of the arguments.
+func TestFunctoolsPartialSetstateTuple(t *testing.T) {
+	checkChildProgram(t, `
+from functools import partial, Placeholder as P
+def g(*args): return args
+class T(tuple):
+    def __iter__(self): return iter(self.items)
+def t(new, items, *args):
+    p = partial(g)
+    a = T(new)
+    a.items = items
+    try:
+        p.__setstate__((g, a, None, None))
+        print(p(*args), end=' ')
+    except Exception as e: print(type(e).__name__, e, end=' ')
+    print(type(p.args).__name__, len(p.args))
+t((P, 1), (P, P, 1), 5)
+t((P, 1), (P, P, 1), 5, 6)
+t((P, 1), (P, P, 1), 5, 6, 7)
+t((P, P, 1), (1,), 5)
+t((1, 2), (1, 2, P), 5)
+t((1, P), (P, 2), 5)
+t((1, 2), 5)
+`, `TypeError missing positional arguments in 'partial' call; expected at least 2, got 1 tuple 3
+(5, 6, 1) tuple 3
+(5, 6, 1, 7) tuple 3
+(1, 5) tuple 1
+TypeError trailing Placeholders are not allowed tuple 0
+(5, 2) tuple 2
+TypeError 'int' object is not iterable tuple 0
+`)
+}
