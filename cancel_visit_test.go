@@ -206,7 +206,11 @@ func TestCancelVisitsOfErrors(t *testing.T) {
 			if !errors.As(err, &exc) || exc.Type != "ValueError" {
 				t.Errorf("Run returned %.300v", err)
 			}
-			if late > 20*time.Second { // about 2 s on an idle machine
+			limit := 20 * time.Second // about 2 s on an idle machine
+			if raceEnabled {
+				limit = 2 * time.Minute
+			}
+			if late > limit {
 				t.Errorf("the Run ended %v after its context", late)
 			}
 		})
