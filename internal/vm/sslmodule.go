@@ -306,6 +306,9 @@ type PySSLMemoryBIO struct {
 	buf        []byte
 	off        int
 	eofWritten bool
+	// notify is closed by the next write to the BIO: the connections that
+	// wait for input made it, and it wakes all of them, as several can read
+	// from one BIO. It is nil while none waits.
 	notify     chan struct{}
 	generation uint64
 }
@@ -349,11 +352,7 @@ func memoryBIONew(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *Dic
 	if (typ == baseTp || isFunc(typ.TpInit, baseTp.TpInit)) && !_PyArg_NoKeywords(ts, "MemoryBIO", kwds) {
 		return NULL
 	}
-	obj := PyType_GenericAlloc(ts, typ, 0)
-	if !obj.IsNULL() {
-		sslMemoryBIOCast(obj).notify = make(chan struct{}, 1)
-	}
-	return obj
+	return PyType_GenericAlloc(ts, typ, 0)
 }
 
 func memoryBIOPendingGet(ts *ThreadState, obj Value, closure any) Value {
@@ -385,12 +384,12 @@ func _ssl_MemoryBIO_read_impl(ts *ThreadState, self Value, length int) Value {
 	return PyBytes_FromStringAndSize(out)
 }
 
+// sslMemoryBIOSignal wakes the connections that wait for input of bio, whose
+// mu the caller holds.
 func sslMemoryBIOSignal(bio *PySSLMemoryBIO) {
 	if bio.notify != nil {
-		select {
-		case bio.notify <- struct{}{}:
-		default:
-		}
+		close(bio.notify)
+		bio.notify = nil
 	}
 }
 
