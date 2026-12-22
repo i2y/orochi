@@ -1792,6 +1792,16 @@ func aotLoop_forms_Striangle_8(ts *aotrt.Thread, f *aotrt.Frame) int {
 		ok         bool
 		xi         int64
 	)
+	_ = l1_total_i
+	_ = l2_i_i
+	_ = l2_iok
+	_ = t3it
+	_ = t3ln
+	_ = t3nx
+	_ = t3sp
+	_ = t4i
+	_ = ok
+	_ = xi
 	l1_total_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
 	if !ok {
 		return aotrt.LoopRefused
@@ -1882,6 +1892,19 @@ func aotLoop_forms_Svowels_5(ts *aotrt.Thread, f *aotrt.Frame) int {
 		v      aotrt.Value
 		xi     int64
 	)
+	_ = l1_n_i
+	_ = l2_c_v
+	_ = l2_cok
+	_ = t3it
+	_ = t3ix
+	_ = t3sq
+	_ = t4b
+	_ = t4i
+	_ = t4v
+	_ = k1
+	_ = ok
+	_ = v
+	_ = xi
 	k1 = aotrt.Const(f, 1)
 	l1_n_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
 	if !ok {
@@ -2004,6 +2027,20 @@ func aotLoop_forms_Sdouble_9(ts *aotrt.Thread, f *aotrt.Frame) int {
 		x0v     aotrt.Value
 		xi      int64
 	)
+	_ = l0_xs_v
+	_ = l1_i_i
+	_ = l1_iok
+	_ = t2it
+	_ = t2ln
+	_ = t2nx
+	_ = t2sp
+	_ = t3i
+	_ = t4i
+	_ = t4v
+	_ = ok
+	_ = x0i
+	_ = x0v
+	_ = xi
 	l0_xs_v, ok = aotrt.AsList(aotrt.Local(f, 0))
 	if !ok {
 		return aotrt.LoopRefused
@@ -2111,6 +2148,17 @@ func aotLoop_forms_Slargest_6(ts *aotrt.Thread, f *aotrt.Frame) int {
 		x0i       int64
 		x0v       aotrt.Value
 	)
+	_ = l1_best_i
+	_ = l2_x_i
+	_ = l2_xok
+	_ = t3it
+	_ = t3ix
+	_ = t3sq
+	_ = t4b
+	_ = t4i
+	_ = ok
+	_ = x0i
+	_ = x0v
 	l1_best_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
 	if !ok {
 		return aotrt.LoopRefused
