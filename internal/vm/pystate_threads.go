@@ -816,6 +816,9 @@ func tstate_delete_common(tstate *ThreadState, release_gil int) {
 	clear_datastack(tstate)
 
 	if release_gil != 0 {
+		if thread := tstate.thread; thread != nil {
+			thread.attached = nil // orochi: see runtime_end.go
+		}
 		_PyEval_ReleaseLock(tstate.interp, tstate, 1)
 	}
 

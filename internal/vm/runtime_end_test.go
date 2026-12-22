@@ -115,6 +115,32 @@ func TestRunEndGILs(t *testing.T) {
 	}
 }
 
+// TestRunEndDeletedThread ends a run between the end of a thread, which has
+// deleted its thread state and given the GIL back, and its look for the end of
+// the run: the thread that holds the GIL meanwhile keeps it.
+func TestRunEndDeletedThread(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(ts.interp)
+	rt := ts.interp.runtime
+	PyEval_SaveThread(ts)
+	ended := PyThreadState_New(ts.interp)
+	PyEval_AcquireThread(ended)
+	PyThreadState_Clear(ended)
+	_PyThreadState_DeleteCurrent(ended)
+	PyEval_RestoreThread(ts)
+	run_end(rt)
+	if end, r := PyThreadState_RunEnded(ended, nil); !end || r != nil {
+		t.Errorf("RunEnded: %v, %v", end, r)
+	}
+	if !run_holds_gil(rt) {
+		t.Error("the thread that has ended released the GIL of another one")
+	}
+	PyThreadState_RunEnded(ts, nil)
+	if run_holds_gil(rt) {
+		t.Error("the GIL is still held")
+	}
+}
+
 // TestRunEndDescriptor ends a run between the opening of a descriptor and the
 // GIL, which its thread wants next: the thread closes the descriptor.
 func TestRunEndDescriptor(t *testing.T) {
