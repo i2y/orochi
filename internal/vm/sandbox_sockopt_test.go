@@ -178,36 +178,67 @@ func TestSandboxSocketProtocols(t *testing.T) {
 	}
 }
 
-// TestSandboxListenAddress checks that a listen that chooses a port needs
-// the Net entry that a bind to port 0 of that address needs.
+// TestSandboxListenAddress checks that a listen that chooses a port, or that
+// is at the address of every interface, needs the Net entry that a bind to
+// its address needs.
 func TestSandboxListenAddress(t *testing.T) {
-	in4 := func(port uint16) *sock_addr_t {
-		a := &sock_addr_t{}
-		a.in().Family = unix.AF_INET
-		a.in().Port = port
-		return a
+	in4 := func(addr string, port int) unix.Sockaddr {
+		return &unix.SockaddrInet4{Addr: netip.MustParseAddr(addr).As4(), Port: port}
 	}
-	in6 := func(port uint16) *sock_addr_t {
-		a := &sock_addr_t{}
-		a.in6().Family = unix.AF_INET6
-		a.in6().Port = port
-		return a
+	in6 := func(addr string, port int) unix.Sockaddr {
+		return &unix.SockaddrInet6{Addr: netip.MustParseAddr(addr).As16(), Port: port}
 	}
 	one, any4 := sandboxNetOf(t, "127.0.0.1", "0.0.0.0:80"), sandboxNetOf(t, "0.0.0.0")
 	for _, c := range []struct {
 		name string
 		sb   *Sandbox
-		addr *sock_addr_t
+		addr unix.Sockaddr
 		want error
 	}{
-		{"bound", one, in4(80), nil},
-		{"not bound", one, in4(0), errSandboxDenied},
-		{"not bound, 6", any4, in6(0), errSandboxDenied},
-		{"not bound, with an entry", any4, in4(0), nil},
+		{"at an address", one, in4("192.0.2.1", 80), nil},
+		{"at an address without a port", one, in4("192.0.2.1", 0), errSandboxDenied},
+		{"at an allowed address without a port", one, in4("127.0.0.1", 0), nil},
+		{"everywhere", one, in4("0.0.0.0", 80), nil},
+		{"everywhere, at another port", one, in4("0.0.0.0", 81), errSandboxDenied},
+		{"everywhere without a port", one, in4("0.0.0.0", 0), errSandboxDenied},
+		{"everywhere, 6", any4, in6("::", 80), errSandboxDenied},
+		{"everywhere without a port, 6", any4, in6("::", 0), errSandboxDenied},
+		{"everywhere, 4 as 6", one, in6("::ffff:0.0.0.0", 81), errSandboxDenied},
+		{"everywhere without a port, with an entry", any4, in4("0.0.0.0", 0), nil},
+		{"everywhere, with an entry", any4, in4("0.0.0.0", 81), nil},
+		{"unix", one, &unix.SockaddrUnix{Name: "s"}, nil},
 	} {
 		if err := sandbox_listen_check(c.sb, c.addr); err != c.want {
 			t.Errorf("listen %s: %v, want %v", c.name, err, c.want)
 		}
+	}
+}
+
+// TestSandboxSocketKind checks that the kind of a socket is the one that the
+// system tells, not that of the family that the socket object has.
+func TestSandboxSocketKind(t *testing.T) {
+	for _, c := range []struct {
+		family, typ int
+		want        sandbox_sock_kinds
+	}{
+		{unix.AF_INET, unix.SOCK_STREAM, sandbox_sock_tcp4},
+		{unix.AF_INET, unix.SOCK_DGRAM, sandbox_sock_udp4},
+		{unix.AF_INET6, unix.SOCK_STREAM, sandbox_sock_tcp6},
+		{unix.AF_INET6, unix.SOCK_DGRAM, sandbox_sock_udp6},
+		{unix.AF_UNIX, unix.SOCK_STREAM, sandbox_sock_unix},
+		{unix.AF_UNIX, unix.SOCK_DGRAM, sandbox_sock_unix},
+	} {
+		fd, err := unix.Socket(c.family, c.typ, 0)
+		if err != nil {
+			t.Logf("socket(%d, %d): %v", c.family, c.typ, err) // no IPv6
+			continue
+		}
+		for _, family := range []int{unix.AF_INET, unix.AF_INET6, unix.AF_UNIX} {
+			if kind, err := sandbox_sock_kind_of(fd, unix.IPPROTO_IP, family); kind != c.want || err != nil {
+				t.Errorf("socket(%d, %d) in an object of family %d: kind %d, %v; want %d", c.family, c.typ, family, kind, err, c.want)
+			}
+		}
+		unix.Close(fd)
 	}
 }
 

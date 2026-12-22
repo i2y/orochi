@@ -51,6 +51,42 @@ t('SO_TYPE', a.getsockopt, socket.SOL_SOCKET, socket.SO_TYPE)
 	`)
 }
 
+// TestSandboxReplacedSocket checks that the checks of a socket are those of
+// the socket that its descriptor names now, whatever the object was made for.
+func TestSandboxReplacedSocket(t *testing.T) {
+	got := runSandboxed(t, Sandbox{Net: []string{"127.0.0.1"}}, nil, nil, `
+import socket
+def replaced(family, call):
+    with socket.socket() as new, socket.socket(family) as s:
+        os.dup2(new.fileno(), s.fileno())
+        return call(s)
+nodelay = lambda s: s.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)
+t('option', replaced, socket.AF_UNIX, nodelay)
+t('option of inet6', replaced, socket.AF_INET6, nodelay)
+t('listen', replaced, socket.AF_UNIX, lambda s: s.listen())
+t('bind', replaced, socket.AF_UNIX, lambda s: s.bind('/no/such/path'))
+t('bind of inet6', replaced, socket.AF_INET6, lambda s: s.bind(('::ffff:127.0.0.1', 0)))
+def closed(call):
+    s = socket.socket()
+    os.close(s.fileno())
+    try:
+        call(s)
+    finally:
+        s.detach()
+t('closed', closed, nodelay)
+t('listen of a closed one', closed, lambda s: s.listen())
+`)
+	checkLines(t, got, `
+		option: ok 0
+		option of inet6: ok 0
+		listen: PermissionError 13
+		bind: PermissionError 1
+		bind of inet6: PermissionError 1
+		closed: OSError 9
+		listen of a closed one: OSError 9
+	`)
+}
+
 // TestSandboxWithoutNet checks that code without a Net entry makes no socket
 // of the internet, and that what does not need one works.
 func TestSandboxWithoutNet(t *testing.T) {
@@ -143,6 +179,24 @@ def listen():
 t('create_server', listen)
 t('listen without a bind', lambda: socket.socket().listen())
 t('listen without a bind, inet6', lambda: socket.socket(socket.AF_INET6).listen())
+def refused():
+    # Linux tells the port that the connection had, which the socket lost.
+    with socket.create_server(('127.0.0.1', 0)) as s:
+        address = s.getsockname()
+    with socket.socket() as c:
+        try:
+            c.connect(address)
+        except ConnectionRefusedError:
+            pass
+        try:
+            c.listen()
+        except OSError as e:
+            return e.errno == (13 if sys.platform == 'linux' else 22)
+t('listen after a refused connection', refused)
+def again():
+    with socket.create_server(('127.0.0.1', 0)) as s:
+        s.listen(3)
+t('listen again', again)
 def adopt():
     with socket.create_server(('127.0.0.1', 0)) as s, socket.create_connection(s.getsockname()) as c, s.accept()[0] as d:
         with socket.socket(fileno=os.dup(d.fileno())) as e:
@@ -157,6 +211,8 @@ t('adopt', adopt)
 		create_server: ok '127.0.0.1'
 		listen without a bind: PermissionError 13
 		listen without a bind, inet6: PermissionError 13
+		listen after a refused connection: ok True
+		listen again: ok None
 		adopt: ok (b'x', 0)
 	`)
 }

@@ -2,7 +2,11 @@
 
 package vm
 
-import "golang.org/x/sys/unix"
+import (
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
 
 // The lengths of the values of IP_MULTICAST_IF and of the memberships: a
 // struct ip_mreqn, the older struct ip_mreq, and for IP_MULTICAST_IF also a
@@ -31,7 +35,9 @@ var sandbox_sockopts_system = []sandbox_sockopt{
 	{sandbox_sock_all, unix.SOL_SOCKET, unix.SO_PROTOCOL, sandbox_sockopt_get, nil},
 	{sandbox_sock_all, unix.SOL_SOCKET, unix.SO_TIMESTAMP, sandbox_sockopt_both, nil},
 	{sandbox_sock_all, unix.SOL_SOCKET, unix.SO_TIMESTAMPNS, sandbox_sockopt_both, nil},
-	{sandbox_sock_unix, unix.SOL_SOCKET, unix.SO_PASSCRED, sandbox_sockopt_both, nil},
+	// Setting SO_PASSCRED gives a socket without a name an abstract one, which
+	// other programs reach.
+	{sandbox_sock_unix, unix.SOL_SOCKET, unix.SO_PASSCRED, sandbox_sockopt_get, nil},
 	{sandbox_sock_unix, unix.SOL_SOCKET, unix.SO_PEERCRED, sandbox_sockopt_get, nil},
 	{sandbox_sock_unix, unix.SOL_SOCKET, unix.SO_PEERSEC, sandbox_sockopt_get, nil},
 
@@ -59,4 +65,20 @@ var sandbox_sockopts_system = []sandbox_sockopt{
 	{sandbox_sock_ip6, unix.IPPROTO_IPV6, unix.IPV6_MTU, sandbox_sockopt_get, nil},
 	{sandbox_sock_ip6, unix.IPPROTO_IPV6, unix.IPV6_MTU_DISCOVER, sandbox_sockopt_both, nil},
 	{sandbox_sock_ip6, unix.IPPROTO_IPV6, unix.IPV6_RECVERR, sandbox_sockopt_both, nil},
+}
+
+// sandbox_sys_getsockopt is getsockopt(2), for a descriptor that the code
+// does not have.
+func sandbox_sys_getsockopt(fd, level, opt int, value unsafe.Pointer, optlen *socklen_t) error {
+	_, _, e := unix.Syscall6(unix.SYS_GETSOCKOPT, uintptr(fd), uintptr(level), uintptr(opt), uintptr(value), uintptr(unsafe.Pointer(optlen)), 0)
+	if e != 0 {
+		return e
+	}
+	return nil
+}
+
+// sandbox_sys_setsockopt is setsockopt(2), for a descriptor that the code
+// does not have.
+func sandbox_sys_setsockopt(fd, level, opt int, value []byte) error {
+	return unix.SetsockoptString(fd, level, opt, string(value))
 }
