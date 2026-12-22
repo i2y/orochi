@@ -185,7 +185,7 @@ func (f *packageFolder) add(name, file string, d fs.DirEntry) error {
 	if err != nil {
 		return err
 	}
-	f.files = append(f.files, stdlibzip.File{Name: f.dir + "/" + name, Data: data})
+	f.files = append(f.files, stdlibzip.File{Name: f.dir + "/" + name, Data: data, ModTime: info.ModTime()})
 	f.size += len(data)
 	return nil
 }
@@ -253,7 +253,7 @@ func withBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
 			continue
 		}
 		if pyc, err := c.Pyc(f.Name, f.Data); err == nil {
-			out = append(out, stdlibzip.File{Name: stdlibzip.PycName(f.Name), Data: pyc, Stored: true})
+			out = append(out, stdlibzip.File{Name: stdlibzip.PycName(f.Name), Data: pyc, Stored: true, ModTime: f.ModTime})
 		}
 	}
 	return out, nil

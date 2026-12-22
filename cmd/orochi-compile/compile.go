@@ -356,16 +356,27 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	for _, f := range folders {
 		all = append(all, f.files...)
 	}
+	binary, err := absPath(cfg.binary)
+	if err != nil {
+		return err
+	}
+	data, dataSize, err := dataFiles(cfg.data, prog.Root, binary, embedded)
+	if err != nil {
+		return err
+	}
 	withPyc, err := withBytecode(all)
 	if err != nil {
 		return err
 	}
 	var zipData bytes.Buffer
-	if err := stdlibzip.Write(&zipData, withPyc); err != nil {
+	if err := stdlibzip.Write(&zipData, append(withPyc, data...)); err != nil {
 		return err
 	}
 	fmt.Fprintf(cfg.stderr, "orochi-compile: embedded %d .py files under %s, %d bytes (program.zip: %d bytes)\n",
 		len(embedded), prog.Root, size, zipData.Len())
+	if cfg.data != nil {
+		fmt.Fprintf(cfg.stderr, "orochi-compile: embedded %d data files, %d bytes\n", len(data), dataSize)
+	}
 	writeFolders(cfg.stderr, folders)
 	fmt.Fprintf(cfg.stderr, "orochi-compile: %s\n", summary(prog))
 	writeBroken(cfg.stderr, prog)
@@ -714,7 +725,7 @@ func programFiles(root string, folders []*packageFolder, w io.Writer) ([]stdlibz
 		if err != nil {
 			return err
 		}
-		files = append(files, stdlibzip.File{Name: filepath.ToSlash(rel), Data: data})
+		files = append(files, stdlibzip.File{Name: filepath.ToSlash(rel), Data: data, ModTime: info.ModTime()})
 		size += len(data)
 		return nil
 	})
