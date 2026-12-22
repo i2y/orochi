@@ -1564,3 +1564,32 @@ for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
     print(version, 'sni', pump(*objs), len(objs[0].get_unverified_chain()))
 `)
 }
+
+// Data that arrives together with the peer's close_notify is read before the
+// end of the stream, also after unwrap() has sent a close_notify of its own.
+func TestSSLReadBeforeCloseNotifySameAsCPython(t *testing.T) {
+	checkSameAsCPython(t, sslMemoryTestPrelude+`
+for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
+    for first in (True, False):
+        for size in (1, 5, 100):
+            cc, sc = contexts(version)
+            ci, co, si, so = ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO(), ssl.MemoryBIO()
+            c = cc.wrap_bio(ci, co, server_hostname='localhost')
+            s = sc.wrap_bio(si, so, server_side=True)
+            print(version, first, size, pump(c, s, ci, co, si, so))
+            show('drain', lambda: c.read(1))
+            s.write(b'hello')
+            if first:
+                show('unwrap', c.unwrap)
+            show('peer unwrap', s.unwrap)
+            ci.write(so.read())
+            for i in range(7):
+                show('read', lambda: c.read(size))
+            show('unwrap', c.unwrap)
+            show('write', lambda: c.write(b'x'))
+    # A client that reads its own records.
+    b = ssl.MemoryBIO()
+    c = cc.wrap_bio(b, b, server_hostname='localhost')
+    show('own hello', c.do_handshake)
+`)
+}
