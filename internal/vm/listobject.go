@@ -2653,7 +2653,10 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 		}
 
 		for i = 0; i < saved_ob_size; i++ {
-			keys[i] = PyObject_CallOneArg(ts, keyfunc, saved_ob_item[i])
+			keys[i] = NULL
+			if _Py_CheckVisit(ts) == 0 {
+				keys[i] = PyObject_CallOneArg(ts, keyfunc, saved_ob_item[i])
+			}
 			if keys[i].IsNULL() {
 				goto keyfunc_fail
 			}

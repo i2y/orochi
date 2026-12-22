@@ -404,7 +404,11 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   `repr()`, `hash()`, `isinstance()` and `issubclass()` with tuples, `json`, `pickle`, `marshal`,
   `ExceptionGroup.split`, the compilation of an `ast` tree. A list that holds the same list twice,
   and so on for sixty levels, takes a few kilobytes and has more items than a computer visits in a
-  year. As a call does, they go on while a handler of the interrupt runs, within its grace. They
+  year. The builtins that call a function for each item, or add the items, stop between two items,
+  also when the function is a builtin, as in `sum(map(numbers.count, numbers))`: `map`, `filter`,
+  `sum`, `min`, `max`, `sort` and `sorted` with a key, `functools.reduce`, and the iterators of
+  `itertools` that call a function. `math.factorial`, `comb` and `perm` stop between two products.
+  As a call does, they all go on while a handler of the interrupt runs, within its grace. They
   take no steps of `Options.MaxSteps`: only a `ctx` that ends stops them.
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
