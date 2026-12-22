@@ -62,6 +62,26 @@ func mmap_add_platform_constants(ts *ThreadState, module Value) int {
 	return 0
 }
 
+// mmapSandboxFlags are the flags of mmap that a sandboxed interpreter may
+// use. Not among them: MAP_FIXED, which replaces the mappings that are
+// there, and MAP_JIT and MAP_TPRO, whose pages are read-only for a thread
+// until it says otherwise.
+const mmapSandboxFlags = unix.MAP_SHARED | unix.MAP_PRIVATE | unix.MAP_ANON |
+	unix.MAP_NORESERVE | unix.MAP_NOEXTEND | unix.MAP_HASSEMAPHORE | unix.MAP_NOCACHE |
+	unix.MAP_RESILIENT_CODESIGN | unix.MAP_RESILIENT_MEDIA | unix.MAP_32BIT |
+	0x40000 // MAP_UNIX03
+
+// mmapSandboxAdvice reports whether a sandboxed interpreter may give the
+// advice option to madvise: the ones that the module names.
+func mmapSandboxAdvice(option int) bool {
+	switch option {
+	case unix.MADV_NORMAL, unix.MADV_RANDOM, unix.MADV_SEQUENTIAL, unix.MADV_WILLNEED,
+		unix.MADV_DONTNEED, unix.MADV_FREE, unix.MADV_FREE_REUSABLE, unix.MADV_FREE_REUSE:
+		return true
+	}
+	return false
+}
+
 func mmap_add_madvise_constants(ts *ThreadState, module Value) int {
 	constants := []struct {
 		name  string

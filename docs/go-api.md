@@ -765,6 +765,15 @@ Descriptors:
 - A subprocess gets the descriptors of `pass_fds` and its standard streams, which must be the
   code's; with `close_fds=False`, the code's inheritable descriptors, not the host's.
 
+Mapped memory (`mmap`):
+
+- The memory of a mapping is always readable, whatever `prot` says.
+- `mmap.mmap`, `madvise` and `flush` have a list of flags. `MAP_FIXED`, which would replace memory
+  of the program, the flags and the advice that take memory of the whole machine, such as
+  `MAP_HUGETLB`, `MAP_LOCKED` and `MADV_HWPOISON`, and every value that is not in the list raise
+  `PermissionError`.
+- SQLite does not map database files: `PRAGMA mmap_size` has no effect.
+
 Processes:
 
 - Without `Exec`, `subprocess`, `os.system`, `os.execv`, `os.execve`, `os.posix_spawn`,

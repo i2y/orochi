@@ -641,6 +641,12 @@ func mmap_mmap_flush_impl(ts *ThreadState, self *mmap_object, offset, size, flag
 	if flags == 0 {
 		flags = unix.MS_SYNC
 	}
+	if ts.interp.sandbox != nil && flags&^(unix.MS_SYNC|unix.MS_ASYNC|unix.MS_INVALIDATE) != 0 {
+		return sandboxForbid(ts) // orochi: a flag that the sandbox does not know
+	}
+	if sandboxRecords(ts, uint64(flags)) {
+		return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+	}
 	if err := mmap_msync(mmap_data(self), offset, size, flags); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
 		return NULL
@@ -992,6 +998,12 @@ func mmap_mmap_madvise_impl(ts *ThreadState, self *mmap_object, option, start in
 	if !mmap_check_valid(ts, self) {
 		return NULL
 	}
+	if ts.interp.sandbox != nil && !mmapSandboxAdvice(option) {
+		return sandboxForbid(ts) // orochi: advice about the machine's memory
+	}
+	if sandboxRecords(ts, uint64(option)) {
+		return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+	}
 	if err := unix.Madvise(mmap_data(self)[start:start+length], option); err != nil {
 		PyErr_SetFromErrno(ts, PyExc_OSError, posix_errno(err))
 		return NULL
@@ -1341,6 +1353,19 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 
 	if PySys_Audit(ts, "mmap.__new__", fd, map_size, access, offset) < 0 {
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: MAP_FIXED would replace memory of the program, and
+		// the other flags that are refused take memory of the machine. The
+		// methods of the mapping read pages of every prot, so in a sandbox
+		// all pages are readable: reading one that is not is a fault.
+		if flags&^mmapSandboxFlags != 0 || prot&^(unix.PROT_READ|unix.PROT_WRITE|unix.PROT_EXEC) != 0 {
+			return sandboxForbid(ts)
+		}
+		if sandboxRecords(ts, uint64(flags)) {
+			return PyErr_SetFromErrno(ts, PyExc_OSError, ts.errno)
+		}
+		prot |= unix.PROT_READ
 	}
 	if fd != -1 {
 		// orochi: a descriptor of the code, held until it is mapped

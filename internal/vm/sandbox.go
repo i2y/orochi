@@ -79,7 +79,8 @@ type Sandbox struct {
 	refs atomic.Int32
 
 	// record is for tests: it takes the place of the system calls of
-	// fcntl.fcntl and fcntl.ioctl, which then fail (sandboxRecords).
+	// fcntl.fcntl, fcntl.ioctl and the mmap module, which then fail
+	// (sandboxRecords).
 	record func(command uint64)
 }
 
@@ -290,7 +291,8 @@ const (
 )
 
 // sandboxRecords reports whether a test records the command of fcntl or
-// ioctl instead of the system call, which no unknown command must reach.
+// ioctl, or the flags or the advice for mmap, msync or madvise, instead of
+// the system call, which no unknown one must reach.
 func sandboxRecords(ts *ThreadState, command uint64) bool {
 	sb := ts.interp.sandbox
 	if sb == nil || sb.record == nil {
