@@ -14,12 +14,11 @@
 //     BinaryWriter and BinaryReader, the file format of
 //     profiling.sampling, are not there.
 //   - RemoteUnwinder and GCMonitor are static types that the interpreters
-//     share, as in the other modules (queuemodule.go); the struct sequence types
+//     share and stand for the heap types of C (see specSlots of TypeObject),
+//     as in the other modules (queuemodule.go); the struct sequence types
 //     belong to the module, as in C.
 
 package vm
-
-import "unsafe"
 
 // Flags of the status of a thread in ThreadInfo (_remote_debugging.h).
 const (
@@ -309,17 +308,18 @@ func init() {
 	for _, t := range []struct {
 		typ       *TypeObject
 		name, doc string
+		basicsize int
 		init      func(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) int
 	}{
-		{&RemoteDebugging_Type, "_remote_debugging.RemoteUnwinder", "RemoteUnwinder(pid): Inspect stack of a remote Python process.", _remote_debugging_RemoteUnwinder___init__},
-		{&GCMonitor_Type, "_remote_debugging.GCMonitor", "GCMonitor(pid): Monitor GC events of a remote Python process.", _remote_debugging_GCMonitor___init__},
+		{&RemoteDebugging_Type, "_remote_debugging.RemoteUnwinder", "RemoteUnwinder(pid): Inspect stack of a remote Python process.", 18712 /* sizeof(RemoteUnwinderObject) on macOS */, _remote_debugging_RemoteUnwinder___init__},
+		{&GCMonitor_Type, "_remote_debugging.GCMonitor", "GCMonitor(pid): Monitor GC events of a remote Python process.", 17328 /* sizeof(GCMonitorObject) on macOS */, _remote_debugging_GCMonitor___init__},
 	} {
 		*t.typ = TypeObject{
 			TpName:      t.name,
-			TpBasicsize: int(unsafe.Sizeof(remoteDebuggingObject{})),
+			specSlots:   true,
+			TpBasicsize: t.basicsize,
 			TpDoc:       t.doc,
 			TpInit:      t.init,
-			TpNew:       PyType_GenericNew,
 			TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE,
 			layout:      layoutOf[remoteDebuggingObject](0),
 		}

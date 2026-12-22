@@ -52,6 +52,19 @@ var surfaceByDesign = []surfaceGroup{
 		"- type sqlite3.Connection.enable_load_extension",
 		"- type sqlite3.Connection.load_extension",
 	}},
+	{"orochi has no process that it could read: the types that need one have no methods", []string{
+		"- _remote_debugging.BinaryReader",
+		"- _remote_debugging.BinaryWriter",
+		"- type _remote_debugging.BinaryReader*",
+		"- type _remote_debugging.BinaryWriter*",
+		"- type _remote_debugging.GCMonitor.get_gc_stats",
+		"- type _remote_debugging.RemoteUnwinder.get_all_awaited_by",
+		"- type _remote_debugging.RemoteUnwinder.get_async_stack_trace",
+		"- type _remote_debugging.RemoteUnwinder.get_stack_trace",
+		"- type _remote_debugging.RemoteUnwinder.get_stats",
+		"- type _remote_debugging.RemoteUnwinder.pause_threads",
+		"- type _remote_debugging.RemoteUnwinder.resume_threads",
+	}},
 	{"Go's crypto/tls and crypto packages stand for OpenSSL: no TLS 1.0 and 1.1, " +
 		"no pre-shared keys, no post-handshake authentication, fewer digests", []string{
 		"~ _hashlib.openssl_md_meth_names | value",
