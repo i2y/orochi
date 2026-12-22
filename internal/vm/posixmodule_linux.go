@@ -106,7 +106,7 @@ func posix_mkfifoat(ts *ThreadState, dirfd int, path string, mode uint32) int {
 }
 
 // posix_mknodat is the C library's mknodat: 0, or -1 with ts.errno set
-// (EINVAL for a device number of more than 32 bits, as glibc has it).
+// (EINVAL for a device number of more than 32 bits, as was observed).
 func posix_mknodat(ts *ThreadState, dirfd int, path string, mode uint32, dev dev_t) int {
 	if dev>>32 != 0 {
 		ts.errno = int(unix.EINVAL)
