@@ -100,6 +100,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   - `Close` runs `atexit` handlers and finalizes the interpreter, as `Py_FinalizeEx` does. It has
     no bounds: it waits for the non-daemon threads and for the code of the handlers, whatever they
     do (see "Cancellation and budgets").
+  - Close every interpreter: one that is not closed stays in memory, also when the program no
+    longer refers to it.
 - `Run(ctx, func(*Thread) error) error` takes the GIL on the calling goroutine, runs the
   function, and releases the GIL.
   - Several goroutines may call `Run` at once. They take turns on the GIL, as Python threads do,
