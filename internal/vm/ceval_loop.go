@@ -2290,26 +2290,19 @@ resume:
 							// not failed attribute plans (noteAttrCacheFailure), so
 							// an empty cache always fills.
 							mayFill = callCache.kind == cacheEmpty || attrCacheMayFill(callCache)
+							// Without the __get__ of a descriptor, which the
+							// generic call below runs, as it makes the object
+							// of an __init__ that is no function.
+							meth = _PyType_Lookup(ts, t, _Py_ID.__init__)
 						}
-						obj := PyType_GenericAlloc(ts, t, 0)
-						if obj.IsNULL() {
-							goto fail
-						}
-						unbound := 1
-						if !cacheHit {
-							unbound = lookup_method(ts, obj, _Py_ID.__init__, &meth)
-							if unbound < 0 {
-								goto fail
-							}
-						}
-						if unbound != 0 && Py_IS_TYPE(meth, &PyFunction_Type) {
+						if !meth.IsNULL() && Py_IS_TYPE(meth, &PyFunction_Type) {
 							fn := asFunction(meth)
 							if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
 								if !cacheHit && mayFill && t.TpVersionTag != 0 {
 									// Borrowed: the class is the callable,
 									// and while its version holds, its MRO
-									// holds the __init__ that lookup_method
-									// found there.
+									// holds the __init__ that was found
+									// there.
 									callCache.publishBorrowed(unsafe.Pointer(callable.O), nil, meth)
 									callCache.shapeOrBuiltins = nil
 									callCache.version = uint64(t.TpVersionTag)
@@ -2317,6 +2310,10 @@ resume:
 									callCache.index = 0
 									callCache.kind = cacheCallInit
 									noteAttrCacheFill(callCache)
+								}
+								obj := PyType_GenericAlloc(ts, t, 0)
+								if obj.IsNULL() {
+									goto fail
 								}
 								regs[base+1] = obj
 								initArgs := regs[base+1 : base+2+nargs]
