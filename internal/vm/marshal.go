@@ -21,7 +21,6 @@ import (
 	"io/fs"
 	"math/big"
 	"math/bits"
-	"strings"
 	"unsafe"
 )
 
@@ -2294,9 +2293,8 @@ const codeDataMin = 1024
 
 // marshal_loads_impl reads an object from bytes. orochi: C's Py_buffer is
 // the bytes of the bytes object given, or, when own is set, a copy of those of
-// another object. The code object of a module refers to its data (a bytes object
-// may be a part of a larger string or of the executable, and is copied), other
-// objects have copies.
+// another object. The code object of a module refers to its data, which the
+// interpreters share (shareCodeData), other objects have copies.
 func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, allow_code int) Value {
 	var rf RFILE
 	rf.allow_code = allow_code
@@ -2308,10 +2306,7 @@ func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, a
 	rf.depth = 0
 	rf.refs = PyList_New(0)
 	if len(bytes) >= codeDataMin && bytes[0]&^FLAG_REF == TYPE_CODE {
-		if !own {
-			bytes = strings.Clone(bytes)
-		}
-		rf.data, rf.static = bytes, true
+		rf.data, rf.static = shareCodeData(bytes, own), true
 	}
 	result := read_object(ts, &rf)
 	return result
