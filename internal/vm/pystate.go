@@ -567,6 +567,11 @@ type ThreadState struct {
 	finalizers int
 	finalizing *finalizerCall
 	rawFile    int
+	// waitedFor is the number of a finalizer of another thread, and
+	// waitsInVain how often this one has waited for it and gone on without it
+	// (finalizerState.waitForOthers).
+	waitedFor   uint64
+	waitsInVain int
 	// idleCollector says that the thread state is one of dropped_idle.go.
 	idleCollector bool
 

@@ -732,3 +732,34 @@ func TestDroppedFinalizerBlocks(t *testing.T) {
 		}
 	}
 }
+
+// TestDroppedFinalizerWaitsForReader checks that a thread that reads files while
+// a finalizer in another thread waits for a lock that it has does not wait for
+// that finalizer again and again.
+func TestDroppedFinalizerWaitsForReader(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, droppedPrelude+`
+import gc, gzip, threading, time
+lock = threading.Lock(); inside = threading.Event()
+class G(gzip.GzipFile):
+    def __del__(self):
+        inside.set()
+        with lock: pass
+        super().__del__()
+def drop():
+    g = G(P("a"), "wb"); g.write(b"text"); del g
+    gc.collect()
+times = []
+with lock:
+    thread = threading.Thread(target=drop); thread.start()
+    assert inside.wait(60)
+    for i in range(3):
+        start = time.monotonic(); read("a"); times.append(time.monotonic() - start)
+assert times[2] < times[0] * 2 / 3, times
+thread.join()
+with gzip.open(P("a")) as f: assert f.read() == b"text"
+shutil.rmtree(D)
+`); err != "" {
+		t.Fatal(err)
+	}
+}

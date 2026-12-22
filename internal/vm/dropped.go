@@ -291,14 +291,16 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 		if now != dropGone || fs.active <= ts.finalizers {
 			return now == dropNone
 		}
-		// Another thread runs the finalizer. It may wait for this thread, so
-		// half a second at most.
-		atMost := waitAtMost(500 * time.Millisecond)
+		// Another thread runs the finalizer.
+		atMost := fs.waitForOthers(ts)
 		for wait := 20 * time.Microsecond; now == dropGone && fs.active > ts.finalizers && !atMost.over(); wait = min(2*wait, 2*time.Millisecond) {
 			save := PyEval_SaveThread(ts)
 			time.Sleep(wait)
 			PyEval_RestoreThread(save)
 			now = look()
+		}
+		if now == dropGone {
+			ts.waitsInVain = min(ts.waitsInVain+1, 4)
 		}
 		return now == dropNone
 	}
@@ -392,6 +394,27 @@ func settleQueue(ts *ThreadState) int {
 	PyErr_SetRaisedException(ts, exc)
 	ts.errno = errno
 	return n
+}
+
+// waitForOthers returns how long ts waits for the finalizers that other threads
+// run: half a second, and half as long each time that it has waited for the same
+// one in vain, 31 ms at least. That one may wait for a lock that ts has, and a
+// program that opens and reads a file looks twenty times.
+func (fs *finalizerState) waitForOthers(ts *ThreadState) patience {
+	newest := uint64(0)
+	HEAD_LOCK(ts.interp)
+	for t := ts.interp.threads.head; t != nil; t = t.next {
+		if t != ts && t.finalizing != nil {
+			newest = max(newest, t.finalizing.n)
+		}
+	}
+	HEAD_UNLOCK(ts.interp)
+	if newest != ts.waitedFor {
+		ts.waitedFor, ts.waitsInVain = newest, 0
+	}
+	p := waitAtMost(500 * time.Millisecond >> ts.waitsInVain)
+	p.turns = patienceTurns - patienceTurns>>ts.waitsInVain
+	return p
 }
 
 // finalizingElsewhere reports whether another thread runs the finalizer of an

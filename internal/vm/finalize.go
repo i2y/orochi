@@ -196,8 +196,10 @@ type finalizerState struct {
 
 	// The rest is guarded by the GIL.
 
-	// active is the number of finalizers that the threads run now.
-	active int
+	// active is the number of finalizers that the threads run now, and started
+	// that of all that have begun.
+	active  int
+	started uint64
 
 	// droppedState is what the search for dropped objects keeps
 	// (dropped.go).
@@ -720,10 +722,12 @@ func (q *finQueued) native() bool {
 }
 
 // finalizerCall is a finalizer that a thread runs: its object (nil for a
-// release) and the finalizer that it runs in.
+// release), the finalizer that it runs in, and its number in the order in which
+// they began.
 type finalizerCall struct {
 	o     *Object
 	outer *finalizerCall
+	n     uint64
 }
 
 // run calls the finalizer of q.
@@ -731,7 +735,8 @@ func (q *finQueued) run(ts *ThreadState) {
 	fs := &ts.interp.fin
 	// orochi: their steps are counted apart (steps.go).
 	steps_enter_collector(ts)
-	call := finalizerCall{o: q.o, outer: ts.finalizing}
+	fs.started++
+	call := finalizerCall{o: q.o, outer: ts.finalizing, n: fs.started}
 	ts.finalizing = &call
 	fs.active++
 	ts.finalizers++
