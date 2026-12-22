@@ -98,7 +98,8 @@ type _signals_runtime_state struct {
 	// The hub's mutex guards mask, pending, pendinfo and waitcount. eintrs
 	// counts the trips of the signals whose action has no SA_RESTART
 	// (sighub.restart), which interrupt the calls that C restarts under
-	// SA_RESTART (signalmodule_eintr.go).
+	// SA_RESTART (signalmodule_eintr.go). wakes counts the times that
+	// finalizers woke the main thread's wait (signal_wake).
 	interp    weak.Pointer[Interpreter]
 	mask      sigset_t
 	pending   sigset_t
@@ -106,6 +107,7 @@ type _signals_runtime_state struct {
 	waitcount [Py_NSIG]int
 	trips     atomic.Uint64
 	eintrs    atomic.Uint64
+	wakes     atomic.Uint64
 	eventMu   sync.Mutex
 	event     atomic.Pointer[chan struct{}]
 
@@ -1084,6 +1086,7 @@ func _PySignal_Fini(tstate *ThreadState) {
 	if state == nil {
 		return
 	}
+	idle_stop(tstate)
 	sighub_unregister(state)
 	// orochi: the run's interrupt fd (signalmodule_eintr.go).
 	state.intr_close()
@@ -1343,6 +1346,8 @@ func _PySignal_Init(tstate *ThreadState, install_signal_handlers int) int {
 		if signal_install_handlers(tstate) < 0 {
 			return -1
 		}
+		// orochi: what the program drops is finalized while it waits.
+		idle_start(tstate, state.signal_wake)
 	}
 
 	return 0

@@ -1,0 +1,171 @@
+// The collection of an idle run.
+//
+// orochi: CPython finalizes most objects when their last reference goes: a
+// socket that the program dropped is closed at once, and its peer sees the
+// end of the connection. orochi finalizes them after a collection of Go's
+// collector (finalize.go), which comes when the program allocates. A
+// program that waits allocates nothing, so what it dropped before the wait
+// stayed open for as long as it waited, and for ever when it waited for
+// what the finalizer does: for a server thread that reads from the dropped
+// socket, or for another process.
+//
+// So a run whose signals are initialized (the command's: _PySignal_Init)
+// collects when it becomes idle. A release of the GIL starts a timer of
+// idle_interval, unless it runs already. When the timer finds that no
+// thread holds the GIL, and that it was released idle_drops times at most
+// meanwhile (a program that polls with short sleeps is idle), it drops the
+// dead registers of the frames, as gc.collect() does, and runs Go's
+// collector on its own goroutine. When that queued finalizers or callbacks
+// of weak references, it wakes the wait of the main thread (signal_wake in
+// signalmodule_eintr.go), which runs them, then goes on with the time that
+// remains; the program sees nothing of it. They run on the main
+// thread and not on a thread of the collector, which the program does not
+// know (threading.local, an sqlite3 connection's check of its thread).
+//
+// It costs a program that does not wait nothing, as it never releases the
+// GIL, and one that waits often little: between two collections there is
+// idle_cost times the time that the last one took, and collections that
+// find nothing come at longer and longer intervals (idle_backoff_max).
+// A run without signals, as those of an embedding program, does not
+// collect so, as Go's collector is the whole program's.
+
+package vm
+
+import "time"
+
+const (
+	idle_interval    = 100 * time.Millisecond
+	idle_drops       = 20
+	idle_cost        = 50
+	idle_backoff_max = 10 * time.Second
+)
+
+// idleCollector is the collection of a run when it is idle. The mutex of
+// its GIL guards armed, drops and sampled; next and backoff are the
+// timer's function's (tick), of which one runs at a time.
+type idleCollector struct {
+	// tstate is the run's main thread, and wake ends its wait.
+	tstate *ThreadState
+	wake   func()
+	timer  *time.Timer
+
+	// armed says that the timer runs, or tick; drops counts the releases
+	// of the GIL, sampled those that tick has seen.
+	armed   bool
+	drops   uint64
+	sampled uint64
+
+	// next is the time from which tick may collect again, and backoff the
+	// time that it waits after a collection that found nothing.
+	next    time.Time
+	backoff time.Duration
+}
+
+// idle_start makes the run whose main thread is tstate collect when it is
+// idle, and call wake then.
+func idle_start(tstate *ThreadState, wake func()) {
+	gil := tstate.interp.ceval.gil
+	c := &idleCollector{tstate: tstate, wake: wake}
+	c.timer = time.AfterFunc(time.Hour, func() { c.tick(gil) })
+	c.timer.Stop()
+	MUTEX_LOCK(&gil.mutex)
+	gil.idle = c
+	MUTEX_UNLOCK(&gil.mutex)
+}
+
+// idle_stop ends what idle_start began.
+func idle_stop(tstate *ThreadState) {
+	gil := tstate.interp.ceval.gil
+	MUTEX_LOCK(&gil.mutex)
+	c := gil.idle
+	gil.idle = nil
+	MUTEX_UNLOCK(&gil.mutex)
+	if c != nil {
+		c.timer.Stop()
+	}
+}
+
+// released counts a release of the GIL. The caller holds its mutex.
+func (c *idleCollector) released() {
+	c.drops++
+	if !c.armed {
+		c.arm()
+	}
+}
+
+// arm starts the timer. The caller holds the mutex of the GIL.
+func (c *idleCollector) arm() {
+	c.armed = true
+	c.sampled = c.drops
+	c.timer.Reset(idle_interval)
+}
+
+// tick is the timer's function.
+func (c *idleCollector) tick(gil *_gil_runtime_state) {
+	interp := c.tstate.interp
+	MUTEX_LOCK(&gil.mutex)
+	if gil.idle != c || gil.locked.Load() != 0 {
+		// The run is over, or a thread runs: it releases the GIL before
+		// the run is idle, which starts the timer.
+		c.armed = false
+		MUTEX_UNLOCK(&gil.mutex)
+		return
+	}
+	drops := c.drops - c.sampled
+	c.sampled = c.drops
+	queued := idle_queued(interp)
+	wait := idle_interval
+	if drops <= idle_drops {
+		wait = 0
+		if !queued {
+			wait = max(time.Until(c.next), 0)
+		}
+	}
+	if wait > 0 {
+		c.timer.Reset(wait)
+		MUTEX_UNLOCK(&gil.mutex)
+		return
+	}
+	if !queued {
+		// No thread runs Python code while the mutex is held, so that the
+		// frames can be swept as with the GIL.
+		python_sweep_all_frames(c.tstate)
+	}
+	MUTEX_UNLOCK(&gil.mutex)
+
+	if !queued {
+		start := time.Now()
+		collectGoGarbage()
+		took := time.Since(start)
+		if queued = idle_queued(interp); queued {
+			c.backoff = 0
+		} else {
+			c.backoff = min(max(2*c.backoff, idle_interval), idle_backoff_max)
+		}
+		c.next = time.Now().Add(max(idle_cost*took, c.backoff))
+	}
+
+	MUTEX_LOCK(&gil.mutex)
+	c.armed = false
+	if gil.idle != c {
+		queued = false
+	} else if c.drops != c.sampled {
+		c.arm()
+	}
+	MUTEX_UNLOCK(&gil.mutex)
+	if queued {
+		c.wake()
+	}
+}
+
+// idle_queued reports whether finalizers or callbacks of weak references
+// of interp wait for a thread to run them (_Py_RunGC).
+func idle_queued(interp *Interpreter) bool {
+	if interp.fin.nqueued.Load() != 0 {
+		return true
+	}
+	gcstate := &interp.gc
+	gcstate.weakrefMu.Lock()
+	defer gcstate.weakrefMu.Unlock()
+	return len(gcstate.weakrefPending) != 0
+}

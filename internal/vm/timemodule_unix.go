@@ -469,6 +469,8 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 		n = state.trips.Load()
 	}
 	intrs := ts.sigIntrs.Load()
+	// The finalizers of an idle run wake the main thread (idlegc.go).
+	e := eintr_start(ts)
 	c, stage, pre := cancel_wait(ts)
 	if pre {
 		return false
@@ -482,7 +484,7 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 	for {
 		if state != nil {
 			ev = state.signal_event()
-			if state.trips.Load() != n || ts.sigIntrs.Load() != intrs {
+			if state.trips.Load() != n || ts.sigIntrs.Load() != intrs || e.interrupted() {
 				return false
 			}
 		}

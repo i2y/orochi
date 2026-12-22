@@ -899,6 +899,9 @@ func waitid_intr(ts *ThreadState, e eintr, idtype int, id uint32, si *waitid_sig
 				ts.errno = EINTR
 				return -1
 			}
+			if e.finalize(ts) {
+				continue
+			}
 			select {
 			case <-done:
 				waiting = false

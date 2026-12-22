@@ -596,7 +596,9 @@ available.
   `__del__` methods, weakref callbacks and file closing do not run at that
   moment. A finalizer runs when Go has found the object unreachable and a
   thread next reaches a safe point, or at `gc.collect()`, which runs Go's
-  collector and then the pending finalizers. `del x` alone runs nothing. At
+  collector and then the pending finalizers. `del x` alone runs nothing. While
+  the program waits (for input, a lock, a sleep), the `orochi` command
+  collects after 100 ms, so a socket that was dropped is closed then. At
   exit, every live object that has a finalizer is finalized. Code that relies
   on prompt closing of files or on the order of `__del__` calls (for example
   `open(...).read()` in a loop) should use `with` and explicit `close()`.

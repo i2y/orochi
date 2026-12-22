@@ -257,7 +257,7 @@ type posixsubprocessChildParams struct {
 	signals         exec_child_signals
 	restoreNofile   bool        // set nofile before exec
 	nofile          unix.Rlimit // RLIMIT_NOFILE (fdlimit_unix.go)
-	runtimeFds      []int // startup_fds_unix.go
+	runtimeFds      []int       // startup_fds_unix.go
 }
 
 // posixsubprocess_charp_data returns the argv/envp pointer of a

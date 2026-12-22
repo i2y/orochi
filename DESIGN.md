@@ -753,6 +753,15 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   reference whose referent was finalized), so after it returns `__del__` has run for what the
   program dropped, as `support.gc_collect()` followed by a check expects. The `evalFast` fast
   path is untouched.
+  Go's collector runs when the program allocates, and a program that waits does not: a socket
+  that it dropped would stay open while it waits, and the wait would never end when it is for
+  what the other end does then. So a run with signal handlers (the `orochi` command) collects
+  when it is idle (`internal/vm/idlegc.go`): when nobody holds the GIL for 100 ms, Go's collector
+  runs on a goroutine, and if it queued something, the wait of the main thread runs the queue and
+  goes on (`signal_wake`). It costs a program that
+  does not release the GIL nothing. Between two such collections there is 50 times the time that
+  one takes, and up to 10 s when they find nothing. The goroutine does not run the finalizers
+  itself: they would find a thread that the program does not know.
 - At the end of the run (`Py_FinalizeEx`, so the `orochi` command's exit and
   `Interpreter.Close`): every object that is registered and still alive is finalized, as
   CPython's module teardown finalizes the objects it drops. A registry of weak pointers holds

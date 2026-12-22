@@ -74,6 +74,14 @@
 //     F_NOSIGPIPE flag of the open file), which a pipe that the program
 //     made on the numbers lacks. A pipe whose ends fail the check is
 //     forgotten without closing them: their numbers are the program's.
+//   - The finalizers of what an idle program dropped (idlegc.go) wake a
+//     wait too (signal_wake). A wait that C never restarts ends with EINTR
+//     for them, as for a signal: the code above it runs them where it checks
+//     the signals, and waits again. A call that C restarts must not return
+//     for them, as a signal with SA_RESTART would have its handler run
+//     before the call is over then, and a send would return the count of
+//     the bytes that it sent so far: its wait runs them itself (finalize)
+//     and goes on.
 //   - The waits of the other threads are not interrupted, as signals reach
 //     the main thread in CPython; nor are those of a run without signals.
 //     A wait whose call cannot block (a timeout of 0) needs no
@@ -96,8 +104,9 @@ import (
 // eintr is the interruption of a wait by the signals of a run: the run's
 // signal state and its count of trips when the wait started, and the count
 // that interrupts the wait (the trips, or the run's eintrs) with its value
-// then. orochi: and by the cancellation of the Run of the thread
-// (cancel.go): the cancellation, its stage when the wait started, and
+// then; and the count of the run's wakes then (signal_wake), and whether
+// one ends the wait. orochi: and by the cancellation of the Run of the
+// thread (cancel.go): the cancellation, its stage when the wait started, and
 // whether it interrupts the wait at once. The zero value interrupts
 // nothing: the wait of a thread that does not handle signals, or of a run
 // without signals, in a Run without a cancellation.
@@ -106,6 +115,8 @@ type eintr struct {
 	n     uint64
 	count *atomic.Uint64
 	m     uint64
+	wakes uint64
+	wake  bool
 
 	cancel *ThreadCancel
 	stage  uint32
@@ -121,7 +132,7 @@ func eintr_start(ts *ThreadState) eintr {
 	var e eintr
 	if state := eintr_state(ts); state != nil {
 		n := state.trips.Load()
-		e = eintr{state: state, n: n, count: &state.trips, m: n}
+		e = eintr{state: state, n: n, count: &state.trips, m: n, wakes: state.wakes.Load(), wake: true}
 	}
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
 	return e
@@ -136,7 +147,7 @@ func eintr_start_restartable(ts *ThreadState) eintr {
 	var e eintr
 	if state := eintr_state(ts); state != nil {
 		m := state.eintrs.Load()
-		e = eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m}
+		e = eintr{state: state, n: state.trips.Load(), count: &state.eintrs, m: m, wakes: state.wakes.Load()}
 	}
 	e.cancel, e.stage, e.pre = cancel_wait(ts)
 	return e
@@ -179,8 +190,38 @@ func (e eintr) every() eintr {
 }
 
 // interrupted reports whether a signal that interrupts the wait tripped
-// for the run since the wait started, or the cancellation interrupts it.
+// for the run since the wait started, or the cancellation interrupts it,
+// or finalizers wait for the thread and end the wait (signal_wake).
 func (e eintr) interrupted() bool {
+	return e.wake && e.woken() || e.signaled()
+}
+
+// woken reports whether finalizers wait for the thread since the wait
+// started.
+func (e eintr) woken() bool {
+	return e.state != nil && e.state.wakes.Load() != e.wakes
+}
+
+// finalize runs the finalizers that woke the wait of e, one that does not
+// end for them, on its thread ts, which waits without the GIL. It returns
+// whether there was a wake. _Py_RunGC leaves them for later while the
+// handler of a signal waits for the call to return.
+func (e *eintr) finalize(ts *ThreadState) bool {
+	if !e.woken() {
+		return false
+	}
+	e.wakes = e.state.wakes.Load()
+	errno := ts.errno
+	PyEval_RestoreThread(ts) // Py_BLOCK_THREADS
+	_Py_RunGC(ts)
+	PyEval_SaveThread(ts) // Py_UNBLOCK_THREADS
+	ts.errno = errno
+	return true
+}
+
+// signaled is interrupted without the finalizers, for a system call that
+// goes on when they come (intr_call).
+func (e eintr) signaled() bool {
 	if e.state != nil && e.count.Load() != e.m {
 		return true
 	}
@@ -212,6 +253,25 @@ func (e eintr) pipe() (*intrPipe, uint64) {
 		return &e.cancel.hub.pipe, uint64(e.stage)
 	}
 	return nil, 0
+}
+
+// signal_wake has the thread that handles the signals of the run of state
+// run the finalizers that wait (_Py_RunGC) when it waits (see the top of
+// the file). The idle run calls it (idlegc.go). A system call that
+// intr_call makes goes on.
+//
+// It leaves the wait alone while the handler of a signal waits for its end:
+// a signal that another thread took, or _thread.interrupt_main(), does not
+// interrupt the wait, and the check of the signals after a wake would run
+// the handler early. _Py_RunGC leaves the finalizers for after the handler
+// too.
+func (state *_signals_runtime_state) signal_wake() {
+	if state.is_tripped.Load() != 0 {
+		return
+	}
+	state.wakes.Add(1)
+	state.fire_event()
+	state.intr.wake()
 }
 
 /* --- the interrupt fd ---------------------------------------------------- */
@@ -339,6 +399,13 @@ func (p *intrPipe) write() {
 	if p.call != nil {
 		p.call.interrupt()
 	}
+	p.write_byte()
+}
+
+// wake writes a byte to the interrupt fd p (signal_wake).
+func (p *intrPipe) wake() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.write_byte()
 }
 
@@ -492,7 +559,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		p.mu.Unlock()
 		n := -1
 		switch {
-		case e.interrupted():
+		case e.signaled():
 			ts.errno = EINTR
 		case mode == intr_partial:
 			var old exec_thread_sigset
@@ -508,7 +575,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 		p.mu.Lock()
 		p.call = nil
 		p.mu.Unlock()
-		if n < 0 && ts.errno == EINTR && mode != intr_once && !e.interrupted() {
+		if n < 0 && ts.errno == EINTR && mode != intr_once && !e.signaled() {
 			continue
 		}
 		return n
@@ -518,7 +585,7 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 // interrupt starts to interrupt the call c, if the trip that has come is
 // one that interrupts it. The caller holds the mutex of the interrupt fd.
 func (c *intrCall) interrupt() {
-	if c.mode != intr_partial && !c.e.interrupted() {
+	if c.mode != intr_partial && !c.e.signaled() {
 		return
 	}
 	c.mu.Lock()
@@ -803,6 +870,9 @@ func fd_wait_ready(ts *ThreadState, e eintr, fd int, events int16, timeout int) 
 		deadline = _PyDeadline_Init(PyTime_t(timeout) * 1000000)
 	}
 	rfd := e.intr_fd()
+	if e.finalize(ts) {
+		rfd = e.intr_fd() // they may wait too
+	}
 	for rfd >= 0 {
 		if e.interrupted() {
 			ts.errno = EINTR
@@ -822,8 +892,10 @@ func fd_wait_ready(ts *ThreadState, e eintr, fd int, events int16, timeout int) 
 			}
 			// The byte of a trip that does not interrupt the wait: one
 			// before it started, or of a signal whose action has
-			// SA_RESTART. Wait again.
+			// SA_RESTART; or that of finalizers. Wait again.
 			e.intr_drain_stale()
+			for e.finalize(ts) {
+			}
 			rfd = e.intr_fd()
 		default:
 			return 1

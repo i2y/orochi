@@ -2878,6 +2878,9 @@ func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, opti
 				ts.errno = EINTR
 				return -1
 			}
+			if e.finalize(ts) {
+				continue
+			}
 			select {
 			case <-done:
 				waiting = false

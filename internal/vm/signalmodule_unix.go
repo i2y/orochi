@@ -1140,10 +1140,14 @@ func pause(ts *ThreadState, state *_signals_runtime_state) {
 		select {}
 	}
 	n := state.trips.Load()
+	e := eintr_start_restartable(ts) // for the finalizers of an idle run
 	for {
 		ch := state.signal_event()
 		if state.trips.Load() != n {
 			return
+		}
+		if e.finalize(ts) {
+			continue
 		}
 		<-ch
 	}

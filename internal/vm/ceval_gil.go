@@ -232,6 +232,9 @@ type _gil_runtime_state struct {
 	   a GIL-awaiting thread to be scheduled and take the GIL. */
 	switchCond  PyCOND_T
 	switchMutex PyMUTEX_T
+	// orochi: idle collects when no thread holds the GIL for a while
+	// (idlegc.go); nil for a GIL whose run does not. mutex guards it.
+	idle *idleCollector
 }
 
 /* --- Include/internal/pycore_interp_structs.h ------------------------- */
@@ -480,6 +483,9 @@ func drop_gil_impl(tstate *ThreadState, gil *_gil_runtime_state) {
 	gil.locked.Store(0)
 	if tstate != nil {
 		tstate.holdsGil = false
+	}
+	if gil.idle != nil {
+		gil.idle.released()
 	}
 	COND_SIGNAL(&gil.cond)
 	MUTEX_UNLOCK(&gil.mutex)
@@ -1138,7 +1144,16 @@ func Py_MakePendingCalls(tstate *ThreadState) int {
 	if !_Py_IsMainThread(tstate) || !_Py_IsMainInterpreter(tstate.interp) {
 		return 0
 	}
-	return _PyEval_MakePendingCalls(tstate)
+	if res := _PyEval_MakePendingCalls(tstate); res != 0 {
+		return res
+	}
+	// orochi: the finalizers and callbacks for which a wait on a lock was
+	// woken (idlegc.go), as PyErr_CheckSignals runs them for other waits.
+	if _Py_eval_breaker_bit_is_set(tstate, _PY_GC_SCHEDULED_BIT) {
+		_Py_unset_eval_breaker_bit(tstate, _PY_GC_SCHEDULED_BIT)
+		_Py_RunGC(tstate)
+	}
+	return 0
 }
 
 // _PyEval_InitState initializes the evaluation state of interp: its GIL,
