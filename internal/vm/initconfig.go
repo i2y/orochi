@@ -744,6 +744,12 @@ type PyConfig struct {
 	EmbeddedStdlibIsFallback bool
 	EmbeddedStdlibTrusted    bool
 
+	// NoPathFiles says that the path configuration reads none of the files
+	// that it looks for next to the executable: ._pth, pyvenv.cfg and
+	// pybuilddir.txt. It is orochi's, not a PyConfig member: the executable
+	// of an embedding is a program of its own, whose Options name its paths.
+	NoPathFiles bool
+
 	// EmbeddedProgram is the program of a binary that orochi-compile built
 	// (AOTMain), or nil: its files, rooted at the program's root, which a
 	// second importer of the embedded standard library's kind serves at

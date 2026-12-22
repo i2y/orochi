@@ -191,6 +191,7 @@ func New(opts Options) (*Interpreter, error) {
 	}
 	config.ModuleSearchPaths = append([]string(nil), opts.Path...)
 	config.ModuleSearchPathsSet = 1
+	config.NoPathFiles = true
 	config.EmbeddedStdlib = opts.Stdlib
 	config.EmbeddedStdlibCacheDir = opts.StdlibCacheDir
 	if opts.Site {

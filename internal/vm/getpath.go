@@ -319,6 +319,14 @@ func getpath_readlines(ts *ThreadState, self Value, args *TupleObject) Value {
 	return r
 }
 
+// getpath_noreadlines is getpath_readlines where no file exists
+// (PyConfig.NoPathFiles).
+func getpath_noreadlines(ts *ThreadState, self Value, args *TupleObject) Value {
+	return PyErr_SetFromErrno(ts, PyExc_OSError, int(syscall.ENOENT))
+}
+
+var getpathNoreadlinesMethod = PyMethodDef{MlName: "readlines", MlMeth: methVarargs(getpath_noreadlines), MlFlags: METH_VARARGS}
+
 // getpath_realpath resolves symlinks in path. As CPython's HAVE_READLINK
 // implementation, it resolves the final component and does not resolve
 // the other path segments.
@@ -400,9 +408,12 @@ var getpathWarnMethod = PyMethodDef{MlName: "warn", MlMeth: methVarargs(getpath_
 var getpathNowarnMethod = PyMethodDef{MlName: "warn", MlMeth: methVarargs(getpath_nowarn), MlFlags: METH_VARARGS}
 
 // funcs_to_dict adds the helper functions to dict.
-func funcs_to_dict(ts *ThreadState, dict Value, warnings int) int {
+func funcs_to_dict(ts *ThreadState, dict Value, config *PyConfig) int {
 	for i := range getpathMethods {
 		m := &getpathMethods[i]
+		if config.NoPathFiles && m.MlName == getpathNoreadlinesMethod.MlName {
+			m = &getpathNoreadlinesMethod
+		}
 		f := PyCFunction_NewEx(m, NULL, NULL)
 		if f.IsNULL() {
 			return 0
@@ -412,7 +423,7 @@ func funcs_to_dict(ts *ThreadState, dict Value, warnings int) int {
 		}
 	}
 	m := &getpathNowarnMethod
-	if warnings != 0 {
+	if config.PathconfigWarnings != 0 {
 		m = &getpathWarnMethod
 	}
 	f := PyCFunction_NewEx(m, NULL, NULL)
@@ -539,7 +550,7 @@ func calculate_path_impl(ts *ThreadState, config *PyConfig) int {
 	if !config_to_dict(ts, dict, config) {
 		return -1
 	}
-	if funcs_to_dict(ts, dict, config.PathconfigWarnings) == 0 {
+	if funcs_to_dict(ts, dict, config) == 0 {
 		return -1
 	}
 	builtins := PyEval_GetBuiltins(ts)
