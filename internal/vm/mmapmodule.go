@@ -35,6 +35,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -1358,7 +1359,8 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 		// orochi: MAP_FIXED would replace memory of the program, and
 		// the other flags that are refused take memory of the machine. The
 		// methods of the mapping read pages of every prot, so in a sandbox
-		// all pages are readable: reading one that is not is a fault.
+		// all pages are readable: reading one that is not is a fault, which
+		// ends the interpreter (runtime_end.go).
 		if flags&^mmapSandboxFlags != 0 || prot&^(unix.PROT_READ|unix.PROT_WRITE|unix.PROT_EXEC) != 0 {
 			return sandboxForbid(ts)
 		}
@@ -1437,6 +1439,9 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 
 	_save := PyEval_SaveThread(ts)
 	data, err := unix.Mmap(fd, offset, map_size, prot, flags)
+	if err == nil {
+		mapped_add(uintptr(unsafe.Pointer(unsafe.SliceData(data))), uintptr(len(data))) // orochi: runtime_end_maps.go
+	}
 	PyEval_RestoreThread(_save)
 
 	if err != nil {

@@ -242,8 +242,7 @@ func sqliteSandboxPragma(name string, argument bool) error {
 		return errSandboxForbidden
 	case "mmap_size":
 		// SQLite reads the file then, and maps no page of it that goes away
-		// when the code cuts the file: using one is a fault, which ends the
-		// process.
+		// when the code cuts the file (runtime_end.go).
 		if argument {
 			return errSandboxIgnored
 		}

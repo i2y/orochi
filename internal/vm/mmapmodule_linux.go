@@ -17,7 +17,11 @@ const mmap_HAVE_MREMAP = true
 
 // mmap_mremap is mremap(old, old_size, new_size, MREMAP_MAYMOVE) of Linux.
 func mmap_mremap(data []byte, new_size int) ([]byte, error) {
-	return unix.Mremap(data, new_size, unix.MREMAP_MAYMOVE)
+	data, err := unix.Mremap(data, new_size, unix.MREMAP_MAYMOVE)
+	if err == nil {
+		mapped_add(uintptr(unsafe.Pointer(unsafe.SliceData(data))), uintptr(len(data)))
+	}
+	return data, err
 }
 
 // mmap_msync is msync of size bytes at offset of data. A size of 0 is one
