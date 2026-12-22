@@ -257,6 +257,20 @@ func PyObject_GetAttr(ts *ThreadState, v Value, name Value) Value {
 	return pyObjectGetAttr(ts, tp, v, asStr(name))
 }
 
+// held_getattr is PyObject_GetAttr(held, name) for a getter that asks the
+// object that its own object holds for an attribute, such as closed of
+// io.BufferedReader. orochi: held can be the object itself, or the first of
+// millions, so the call counts as a recursive one. CPython has no check
+// there and crashes.
+func held_getattr(ts *ThreadState, held, name Value) Value {
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return NULL
+	}
+	res := PyObject_GetAttr(ts, held, name)
+	_Py_LeaveRecursiveCall(ts)
+	return res
+}
+
 // pyObjectGetAttr calls the tp_getattro of tp.
 func pyObjectGetAttr(ts *ThreadState, tp *TypeObject, v Value, name *StrObject) Value {
 	if tp.TpGetattro != nil {

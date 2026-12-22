@@ -1461,7 +1461,14 @@ func property_name(ts *ThreadState, prop *propertyobject, name *Value) int {
 		*name = NULL
 		return 0
 	}
-	return PyObject_GetOptionalAttr(ts, prop.propGet, _Py_ID.__name__.value(), name)
+	// orochi: the function can be a property, or the property itself; the
+	// count is that of held_getattr.
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return -1
+	}
+	res := PyObject_GetOptionalAttr(ts, prop.propGet, _Py_ID.__name__.value(), name)
+	_Py_LeaveRecursiveCall(ts)
+	return res
 }
 
 // property_descr_get is property.__get__.

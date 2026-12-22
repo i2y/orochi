@@ -3636,7 +3636,7 @@ func _io_TextIOWrapper_name_get_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.buffer, _Py_ID.name.value())
+	return held_getattr(ts, self.buffer, _Py_ID.name.value())
 }
 
 func _io_TextIOWrapper_closed_get(ts *ThreadState, self Value, context any) Value {
@@ -3653,7 +3653,7 @@ func _io_TextIOWrapper_closed_get_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	return PyObject_GetAttr(ts, self.buffer, _Py_ID.closed.value())
+	return held_getattr(ts, self.buffer, _Py_ID.closed.value())
 }
 
 func _io_TextIOWrapper_newlines_get(ts *ThreadState, self Value, context any) Value {
@@ -3671,8 +3671,16 @@ func _io_TextIOWrapper_newlines_get_impl(ts *ThreadState, self *textio) Value {
 	if !CHECK_ATTACHED(ts, self) {
 		return NULL
 	}
-	if self.decoder.IsNULL() ||
-		PyObject_GetOptionalAttr(ts, self.decoder, _Py_ID.newlines.value(), &res) == 0 {
+	if self.decoder.IsNULL() {
+		return Py_None
+	}
+	// orochi: counted as held_getattr is.
+	if _Py_EnterRecursiveCall(ts, "") != 0 {
+		return NULL
+	}
+	found := PyObject_GetOptionalAttr(ts, self.decoder, _Py_ID.newlines.value(), &res)
+	_Py_LeaveRecursiveCall(ts)
+	if found == 0 {
 		return Py_None
 	}
 	return res
