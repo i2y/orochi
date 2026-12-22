@@ -495,10 +495,6 @@ func coroutineDiscarded(frame *_PyInterpreterFrame, in *bytecode.Instr, fn *PyFu
 // callResultUnused reports whether the instruction of code at pc is a call
 // whose result is never read.
 func callResultUnused(code *PyCodeObject, pc int) bool {
-	if code.coAOT != nil {
-		// The registers of a compiled function are not in its frame.
-		return false
-	}
 	in := &code.code[pc]
 	switch in.Op {
 	case bytecode.OpCall, bytecode.OpCallPySimple, bytecode.OpCallKw, bytecode.OpCallEx:
@@ -525,6 +521,10 @@ func registerUnused(code *PyCodeObject, pc int, reg int32) bool {
 			return false
 		}
 		in := &code.code[pc]
+		if in.Op == opJumpBackwardAOT {
+			paths = append(paths, int(in.A))
+			continue
+		}
 		if int(in.Op) >= bytecode.OpCount {
 			return false // an instrumented instruction (monitoring.go)
 		}

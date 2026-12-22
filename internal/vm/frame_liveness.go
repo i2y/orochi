@@ -199,6 +199,10 @@ func python_sweep_thread_frames(ts *ThreadState) {
 	if interp := ts.interp; interp != nil && interp.aotEnv != nil {
 		interp.aotEnv.drop()
 	}
+	// The entries that got their arguments in this buffer have read them.
+	if len(ts.aotArgs) != 0 {
+		clear(ts.aotArgs)
+	}
 	if interp := ts.interp; interp != nil && len(interp.simpleCallCaches) != 0 {
 		for key := range interp.simpleCallCaches {
 			code := key.code.Value()

@@ -12,11 +12,11 @@ package vm
 
 // aotCanEnter reports whether a call can enter compiled code that takes
 // nargs arguments (AOTFunc.Args), one for each parameter of co: *args as a
-// tuple and **kwargs as a dict. A generator or coroutine starts otherwise,
-// and nothing makes the cells of a closure.
+// tuple and **kwargs as a dict. A generator or coroutine starts otherwise.
+// The compiled code itself makes the cells of its frame (AOTMakeCells).
 func aotCanEnter(co *PyCodeObject, nargs int) bool {
 	return co.coFlags&(CO_OPTIMIZED|CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == CO_OPTIMIZED &&
-		co.coNcellvars == 0 && co.coNfreevars == 0 && nargs == aotNumParams(co)
+		nargs == aotNumParams(co)
 }
 
 // aotNumParams is the number of the parameters of co, *args and **kwargs
@@ -65,13 +65,15 @@ func aotVectorcallBound(ts *ThreadState, fn *PyFunctionObject, args []Value, kwn
 
 // aotArgs returns the thread's buffer for the arguments of an entry, n NULLs.
 // An entry (AOTFunc.Entry) reads its arguments before anything else runs, so
-// that the calls that the compiled code makes can use the buffer again, and
-// clearing it after the call only drops what they have left there.
+// that the calls that the compiled code makes can use the buffer again. While
+// they run it still holds the arguments of the outer one.
 func aotArgs(ts *ThreadState, n int) []Value {
 	if n > len(ts.aotArgs) {
 		ts.aotArgs = make([]Value, max(n, 16))
 	}
-	return ts.aotArgs[:n:n]
+	args := ts.aotArgs[:n:n]
+	clear(args)
+	return args
 }
 
 // aotBindArgs writes the parameters of a call of fn with the arguments args,
