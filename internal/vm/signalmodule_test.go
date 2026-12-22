@@ -1478,3 +1478,27 @@ for fill in finalizers, callbacks:
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
+
+// TestSignalElementIter checks that a signal's handler interrupts the walk
+// of iter() and itertext() over an ElementTree that has no match and never
+// ends in practice, as each element is twice in the next one.
+func TestSignalElementIter(t *testing.T) {
+	signalChildCheck()
+	got, gotErr, end := signalRunChild(t, "main", signalPrelude+`
+import _elementtree
+e = _elementtree.Element('a')
+for i in range(60):
+    p = _elementtree.Element('a')
+    p.append(e)
+    p.append(e)
+    e = p
+def handler(*args): raise TimeoutError('interrupted')
+signal.signal(signal.SIGALRM, handler)
+for f in lambda: next(e.iter('b')), lambda: next(e.itertext()):
+    signal.setitimer(signal.ITIMER_REAL, 0.05)
+    show('walk', f)
+`)
+	if want := "walk EXC TimeoutError interrupted\nwalk EXC TimeoutError interrupted\n"; got != want || gotErr != "" || end != "exit 0" {
+		t.Errorf("%s, stdout:\n%s\nstderr:\n%s", end, got, gotErr)
+	}
+}
