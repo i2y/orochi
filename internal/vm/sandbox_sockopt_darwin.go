@@ -2,7 +2,11 @@
 
 package vm
 
-import "golang.org/x/sys/unix"
+import (
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
 
 // The lengths of the values of IP_MULTICAST_IF (a struct in_addr) and of the
 // memberships (a struct ip_mreq): ip(4).
@@ -36,4 +40,23 @@ var sandbox_sockopts_system = []sandbox_sockopt{
 	{sandbox_sock_udp4, unix.IPPROTO_IP, unix.IP_RECVDSTADDR, sandbox_sockopt_both, nil},
 
 	{sandbox_sock_unix, unix.SOL_LOCAL, unix.LOCAL_PEERCRED, sandbox_sockopt_get, nil},
+}
+
+// sandbox_sys_getsockopt is getsockopt(2), for a descriptor that the code
+// does not have.
+func sandbox_sys_getsockopt(fd, level, opt int, value unsafe.Pointer, optlen *socklen_t) error {
+	r, _, e := posix_syscall6(socket_getsockopt_trampoline_addr, uintptr(fd), uintptr(level), uintptr(opt), uintptr(value), uintptr(unsafe.Pointer(optlen)), 0)
+	if int32(r) == -1 {
+		return e
+	}
+	return nil
+}
+
+// sandbox_sys_setsockopt is setsockopt(2), for a descriptor that the code
+// does not have.
+func sandbox_sys_setsockopt(fd, level, opt int, value []byte) error {
+	if level == unix.SOL_SOCKET && (opt == unix.SO_LINGER || opt == unix.SO_LINGER_SEC) {
+		sock_linger_used.Store(true)
+	}
+	return unix.SetsockoptString(fd, level, opt, string(value))
 }

@@ -286,8 +286,6 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	var flag int
 	var optlen uint32
 	var optval Value
-	var value []byte // orochi: what the sandbox checked (sandbox_sockopt.go)
-	var ok bool
 
 	if !PyArg_ParseTuple(ts, args, "iiO|I:setsockopt",
 		&level, &optname, &optval, &optlen) {
@@ -329,11 +327,16 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 		if !PyArg_Parse(ts, optval, "i", &flag) {
 			return NULL
 		}
-		value = binary.NativeEndian.AppendUint32(nil, uint32(int32(flag)))
-		if value, ok = sandbox_setsockopt(ts, s, level, optname, value); !ok {
-			return NULL
+		cflag := int32(flag)
+		if ts.interp.sandbox != nil {
+			// orochi: the options of a sandbox (sandbox_sockopt.go).
+			if !sandbox_setsockopt(ts, s, level, optname, binary.NativeEndian.AppendUint32(nil, uint32(cflag))) {
+				return NULL
+			}
+			goto done
 		}
-		res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(value), uint32(len(value)))
+		res = libc_setsockopt(ts, get_sock_fd(s), level, optname,
+			unsafe.Pointer(&cflag), uint32(unsafe.Sizeof(cflag)))
 		goto done
 	}
 
@@ -354,11 +357,16 @@ func sock_setsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 		if !PyArg_Parse(ts, optval, "y*", &buffer) {
 			return NULL
 		}
-		if value, ok = sandbox_setsockopt(ts, s, level, optname, buffer.Buf[:buffer.Len]); !ok {
+		if ts.interp.sandbox != nil {
+			// orochi: the options of a sandbox (sandbox_sockopt.go).
+			ok := sandbox_setsockopt(ts, s, level, optname, buffer.Buf[:buffer.Len])
 			PyBuffer_Release(ts, &buffer)
-			return NULL
+			if !ok {
+				return NULL
+			}
+			goto done
 		}
-		res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(value), uint32(len(value)))
+		res = libc_setsockopt(ts, get_sock_fd(s), level, optname, bufferPointer(buffer.Buf), uint32(buffer.Len))
 		PyBuffer_Release(ts, &buffer)
 		goto done
 	}
@@ -414,9 +422,6 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	}
 	// orochi: C parses buflen, a socklen_t, with i.
 	buflen := socklen_t(int32(ibuflen))
-	if !sandbox_getsockopt(ts, s, level, optname) { // orochi: sandbox_sockopt.go
-		return NULL
-	}
 
 	if buflen == 0 {
 		if HAVE_AF_VSOCK && s.sock_family == AF_VSOCK {
@@ -430,6 +435,14 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 			return PyLong_FromUnsignedLong(vflag)
 		}
 		flagsize = socklen_t(unsafe.Sizeof(flag))
+		if ts.interp.sandbox != nil {
+			// orochi: the options of a sandbox (sandbox_sockopt.go).
+			var value [4]byte
+			if _, ok := sandbox_getsockopt(ts, s, level, optname, value[:]); !ok {
+				return NULL
+			}
+			return PyLong_FromLong(int64(int32(binary.NativeEndian.Uint32(value[:]))))
+		}
 		res = libc_getsockopt(ts, get_sock_fd(s), level, optname,
 			unsafe.Pointer(&flag), &flagsize)
 		if res < 0 {
@@ -450,6 +463,14 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 	buf = PyBytes_FromStringAndSizeNULL(ts, int(buflen))
 	if buf.IsNULL() {
 		return NULL
+	}
+	if ts.interp.sandbox != nil {
+		// orochi: the options of a sandbox (sandbox_sockopt.go).
+		n, ok := sandbox_getsockopt(ts, s, level, optname, bytesData(buf))
+		if !ok {
+			return NULL
+		}
+		return sock_finish_bytes(ts, buf, n)
 	}
 	res = libc_getsockopt(ts, get_sock_fd(s), level, optname,
 		bufferPointer(bytesData(buf)), &buflen)
@@ -776,8 +797,12 @@ func sock_listen(ts *ThreadState, self Value, args *TupleObject) Value {
 		return NULL
 	}
 
-	if !sandbox_listen(ts, s) { // orochi: sandbox_socket.go
-		return NULL
+	if ts.interp.sandbox != nil {
+		// orochi: the listen of a sandbox (sandbox_socket.go).
+		if !sandbox_listen(ts, s, max(backlog, 0)) {
+			return NULL
+		}
+		return Py_None
 	}
 	_save := PyEval_SaveThread(ts)
 	/* To avoid problems on systems that don't allow a negative backlog
@@ -1847,6 +1872,9 @@ func _socket_socket_sendmsg_impl(ts *ThreadState, s *PySocketSockObject, data_ar
 	/* Save level, type and Py_buffer for each control message,
 	   and calculate total size. */
 	if ncmsgs > 0 {
+		if ts.interp.sandbox != nil && !sandbox_sock_family(ts, s) {
+			goto finally // orochi: sandbox_socket.go
+		}
 		cmsgs = make([]cmsginfo, ncmsgs)
 	}
 	controllen, controllen_last = 0, 0

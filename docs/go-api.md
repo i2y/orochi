@@ -720,7 +720,8 @@ Network:
   an entry without a port. `accept`, and `send` and `recv` on a connected socket, need nothing.
 - `listen` on a socket that `bind` gave no address listens on every interface, at a free port. It
   needs an entry without a port that holds `0.0.0.0` (`::` for `AF_INET6`), as `bind` to that
-  address does.
+  address does. A socket that is bound to `0.0.0.0` needs the entry of its port, also when the
+  host made it, unless it listens already.
 - `setsockopt` and `getsockopt` take a fixed list of options: the common ones of `SOL_SOCKET`,
   those of TCP for delays, keep-alive and buffers, and those of IP for the type of service, the
   hop limit, the path MTU, `IPV6_V6ONLY` and multicast. All others raise `EPERM`, and so does a

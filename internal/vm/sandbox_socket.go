@@ -131,37 +131,46 @@ func sandbox_allowed(ts *ThreadState, err error) bool {
 	return err == nil
 }
 
-// sandbox_listen checks a listen of s: a socket of the internet that has no
-// address yet gets one then, a free port of every interface, which needs the
-// Net entry that a bind to it needs. It returns false with an exception
-// raised.
-func sandbox_listen(ts *ThreadState, s *PySocketSockObject) bool {
-	sb := ts.interp.sandbox
-	if sb == nil || s.sock_family == unix.AF_UNIX {
-		return true
-	}
-	var addrbuf sock_addr_t
-	addrlen := socklen_t(unsafe.Sizeof(addrbuf))
-	if libc_getsockname(ts, get_sock_fd(s), &addrbuf, &addrlen) < 0 {
-		s.errorhandler(ts)
-		return false
-	}
-	return sandbox_allowed(ts, sandbox_listen_check(sb, &addrbuf))
+// sandbox_listen is listen(2) of the socket of s in a sandbox. It returns
+// false with an exception raised.
+func sandbox_listen(ts *ThreadState, s *PySocketSockObject, backlog int) bool {
+	return sandbox_sock_use(ts, s, func(fd int) error {
+		addr, err := unix.Getsockname(fd)
+		if err != nil {
+			return err
+		}
+		if err := sandbox_listen_check(ts.interp.sandbox, addr); err != nil {
+			// A socket that listens already gets another backlog.
+			if on, e := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_ACCEPTCONN); e != nil || on == 0 {
+				return err
+			}
+		}
+		_save := PyEval_SaveThread(ts)
+		defer PyEval_RestoreThread(_save)
+		return unix.Listen(fd, backlog)
+	})
 }
 
-// sandbox_listen_check is the check of a listen of a socket with the address
-// addr.
-func sandbox_listen_check(sb *Sandbox, addr *sock_addr_t) error {
-	var port uint16
-	switch sockaddr_family(addr) {
-	case unix.AF_INET:
-		port = addr.in().Port
-	case unix.AF_INET6:
-		port = addr.in6().Port
+// sandbox_listen_check is the check of a listen of a socket that has the
+// address addr and does not listen yet. A socket of the internet without a
+// port gets a free one then, of every interface if it has no address, which
+// needs the Net entry that a bind to it needs. One with a port and the
+// address of every interface needs the entry too: linux still tells the port
+// of a connection that failed, but the socket has lost it, and gets another.
+func sandbox_listen_check(sb *Sandbox, addr unix.Sockaddr) error {
+	var ip netip.Addr
+	var port int
+	switch addr := addr.(type) {
+	case *unix.SockaddrUnix:
+		return nil
+	case *unix.SockaddrInet4:
+		ip, port = netip.AddrFrom4(addr.Addr), addr.Port
+	case *unix.SockaddrInet6:
+		ip, port = netip.AddrFrom16(addr.Addr), addr.Port
 	default:
 		return errSandboxForbidden
 	}
-	if ip, ok := sandbox_sockaddr_ip(addr); port == 0 && (!ok || !sb.AllowsAddr(ip, 0)) {
+	if (port == 0 || ip.Unmap().IsUnspecified()) && !sb.AllowsAddr(ip, port) {
 		return errSandboxDenied
 	}
 	return nil
@@ -222,6 +231,9 @@ func sandbox_hostent_addrs(h hostent) []netip.Addr {
 func sandbox_sockaddr(ts *ThreadState, s *PySocketSockObject, args Value,
 	addrbuf *sock_addr_t, len_ret *int, caller string) int {
 	sb := ts.interp.sandbox
+	if !sandbox_sock_family(ts, s) {
+		return 0
+	}
 	switch s.sock_family {
 	case unix.AF_INET, unix.AF_INET6:
 		ip, ok := sandbox_sockaddr_ip(addrbuf)
@@ -263,6 +275,23 @@ func sandbox_sockaddr(ts *ThreadState, s *PySocketSockObject, args Value,
 	// The sandbox has no sockets of other families (sock_initobj_impl).
 	sandboxForbid(ts)
 	return 0
+}
+
+// sandbox_sock_family checks that the socket of s has the family that s has,
+// which an address and ancillary data are made for: the code can put another
+// socket at its number (os.dup2). It returns false with an exception raised.
+func sandbox_sock_family(ts *ThreadState, s *PySocketSockObject) bool {
+	var addr sock_addr_t
+	addrlen := socklen_t(unsafe.Sizeof(addr))
+	if libc_getsockname(ts, get_sock_fd(s), &addr, &addrlen) < 0 {
+		s.errorhandler(ts)
+		return false
+	}
+	if sockaddr_family(&addr) != s.sock_family {
+		sandboxForbid(ts)
+		return false
+	}
+	return true
 }
 
 // sandbox_unix_name returns the path of an AF_UNIX address of length

@@ -204,46 +204,89 @@ func sandbox_setsockopt_check(sb *Sandbox, kind sandbox_sock_kinds, level, opt i
 	return nil
 }
 
-// sandbox_sock_kind_of returns the kind of s. Its family is the one of the
-// descriptor (sock_initobj_impl); its type is asked for, as the code may
-// have given another one with a descriptor. ok is false, with errno set, when
-// the descriptor is closed.
-func sandbox_sock_kind_of(ts *ThreadState, s *PySocketSockObject) (kind sandbox_sock_kinds, ok bool) {
-	var typ int32
-	size := socklen_t(unsafe.Sizeof(typ))
-	if libc_getsockopt(ts, get_sock_fd(s), unix.SOL_SOCKET, unix.SO_TYPE, unsafe.Pointer(&typ), &size) != 0 {
-		return 0, false
-	}
-	return sandbox_sock_kind(s.sock_family, int(typ)), true
-}
-
-// sandbox_getsockopt checks an option of s that the code reads. It returns
-// false with an exception raised.
-func sandbox_getsockopt(ts *ThreadState, s *PySocketSockObject, level, opt int) bool {
-	if ts.interp.sandbox == nil {
-		return true
-	}
-	kind, ok := sandbox_sock_kind_of(ts, s)
-	if !ok {
-		s.errorhandler(ts)
+// sandbox_sock_use calls fn with a descriptor of the socket of s: for a check
+// of what the socket is, and the call that the check is for. It returns
+// false with the exception of the error of fn raised.
+//
+// The descriptor is a copy that the code does not have. The code can put
+// another socket at the number of s with os.dup2, before the call or, in
+// another thread, between the check and the call: s then has the family of
+// the socket that it was made for, and not of the one that the system uses.
+func sandbox_sock_use(ts *ThreadState, s *PySocketSockObject, fn func(fd int) error) bool {
+	fd := sandboxDupFd(ts, get_sock_fd(s))
+	if fd < 0 {
 		return false
 	}
-	return sandbox_allowed(ts, sandbox_getsockopt_check(kind, level, opt))
+	err := fn(fd)
+	_save := PyEval_SaveThread(ts)
+	cancel_close(ts, fd)
+	PyEval_RestoreThread(_save)
+	if err != nil {
+		ts.errno = posix_errno(err)
+		s.errorhandler(ts)
+	}
+	return err == nil
 }
 
-// sandbox_setsockopt checks an option of s that the code sets to value, and
-// returns the value to set: in a sandbox a copy, which nothing changes after
-// the check. ok is false with an exception raised.
-func sandbox_setsockopt(ts *ThreadState, s *PySocketSockObject, level, opt int, value []byte) (_ []byte, ok bool) {
-	sb := ts.interp.sandbox
-	if sb == nil {
-		return value, true
+// sandbox_sock_kind_of returns the kind of the socket fd, as the system tells
+// it, for an option of level; family is the one that the socket object has.
+func sandbox_sock_kind_of(fd, level, family int) (sandbox_sock_kinds, error) {
+	typ, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE)
+	if err != nil {
+		return 0, err
 	}
-	kind, ok := sandbox_sock_kind_of(ts, s)
-	if !ok {
-		s.errorhandler(ts)
-		return nil, false
+	addr, err := unix.Getsockname(fd)
+	switch addr.(type) {
+	case *unix.SockaddrInet4:
+		family = unix.AF_INET
+	case *unix.SockaddrInet6:
+		family = unix.AF_INET6
+	case *unix.SockaddrUnix:
+		family = unix.AF_UNIX
+	default:
+		// darwin has no address for a socket whose connection is over. The
+		// options of SOL_SOCKET are the same for every family.
+		if err != nil && level != unix.SOL_SOCKET {
+			return 0, err
+		}
+		if err == nil {
+			return 0, nil
+		}
 	}
-	value = slices.Clone(value)
-	return value, sandbox_allowed(ts, sandbox_setsockopt_check(sb, kind, level, opt, value))
+	return sandbox_sock_kind(family, typ), nil
+}
+
+// sandbox_getsockopt is getsockopt(2) of the socket of s in a sandbox, for an
+// option that the code may read. It returns the length of the value that it
+// put in value; ok is false with an exception raised.
+func sandbox_getsockopt(ts *ThreadState, s *PySocketSockObject, level, opt int, value []byte) (n int, ok bool) {
+	size := socklen_t(len(value))
+	ok = sandbox_sock_use(ts, s, func(fd int) error {
+		kind, err := sandbox_sock_kind_of(fd, level, s.sock_family)
+		if err == nil {
+			err = sandbox_getsockopt_check(kind, level, opt)
+		}
+		if err != nil {
+			return err
+		}
+		return sandbox_sys_getsockopt(fd, level, opt, bufferPointer(value), &size)
+	})
+	return int(size), ok
+}
+
+// sandbox_setsockopt is setsockopt(2) of the socket of s in a sandbox, for an
+// option that the code may set to value. It returns false with an exception
+// raised.
+func sandbox_setsockopt(ts *ThreadState, s *PySocketSockObject, level, opt int, value []byte) bool {
+	value = slices.Clone(value) // nothing changes it after the check
+	return sandbox_sock_use(ts, s, func(fd int) error {
+		kind, err := sandbox_sock_kind_of(fd, level, s.sock_family)
+		if err == nil {
+			err = sandbox_setsockopt_check(ts.interp.sandbox, kind, level, opt, value)
+		}
+		if err != nil {
+			return err
+		}
+		return sandbox_sys_setsockopt(fd, level, opt, value)
+	})
 }
