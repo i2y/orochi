@@ -134,3 +134,75 @@ func TestArguments(t *testing.T) {
 		}
 	}
 }
+
+// sitesProgram calls the functions of the module sites with arguments of all
+// kinds: of the types that the calls in the module have, and of others.
+const sitesProgram = `
+import itertools, sys, traceback
+import sites
+
+class I(int):
+    def __sub__(self, other):
+        return I(int(self) - other)
+    def __mul__(self, other):
+        return ('I', int(self), other)
+
+class F(float):
+    pass
+
+class L(list):
+    pass
+
+def show(what, call):
+    try:
+        r = call()
+    except Exception as e:
+        tb = [(f.name, f.lineno) for f in traceback.extract_tb(e.__traceback__)]
+        print(what, type(e).__name__, e, tb[-4:])
+    else:
+        print(what, repr(r), type(r).__name__)
+
+values = [0, 1, 6, -3, True, False, 2**63 - 1, -2**63, 2**64, 0.0, -0.0, 2.5, float('inf'), float('nan'), None, 'a', b'b',
+          (), (1, 2), [], [1, 2], [1, 2.5, True], [2**63 - 1, 1], [1, 'a'], {1: 2}, {3}, range(4), 1j, I(5), F(1.5), L([1, 2]), ...]
+sys.setrecursionlimit(200)
+for name in ('fib', 'even', 'odd', 'scale', 'shift', 'total', 'same', 'is_none', 'only_default', 'through'):
+    f = getattr(sites, name)
+    for x in values:
+        if name == 'fib' and isinstance(x, (int, float)) and x > 30:
+            continue
+        # Twice, for the second call of a site can go another way.
+        for _ in range(2):
+            show(f'{name}({x!r:.40})', lambda: f(x))
+for x, y in itertools.product(values, values):
+    show(f'scale({x!r:.40}, {y!r:.40})', lambda: sites.scale(x, y))
+    show(f'shift({x!r:.40}, by={y!r:.40})', lambda: sites.shift(x, by=y))
+    show(f'clamp({x!r:.40}, {y!r:.40})', lambda: sites.clamp(x, low=y, high=3))
+print(sites.run())
+# A default of another type than the guess.
+sites.only_default.__defaults__ = ('ab',)
+sites.scale.__defaults__ = (3,)
+show('only_default', sites.only_default)
+show('shift', lambda: sites.shift(1.5))
+print(sites.run())
+# A function of another type of result.
+sites.fib = lambda n: 'x' * n
+show('run', sites.run)
+show('through', lambda: sites.through(3))
+`
+
+// TestCallSites compares the functions of the module sites, whose parameters
+// have the types of the calls in the module, in compiled and interpreted code.
+func TestCallSites(t *testing.T) {
+	_, c := kernelCompare(t, sitesProgram)
+	mods, reports := pickCorpus(t)
+	for i, m := range mods {
+		if m.Name != gentest.SitesModule {
+			continue
+		}
+		for _, v := range reports[i].Verdicts {
+			if v.Accepted && c.entries[funcIndex(m.Name+"."+v.QualName)] == 0 {
+				t.Errorf("the compiled code of %s did not run", v.QualName)
+			}
+		}
+	}
+}

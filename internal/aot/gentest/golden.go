@@ -62,6 +62,10 @@ const (
 	// ObjectsModule is the module of the attributes of objects, for
 	// TestObjects.
 	ObjectsModule = "objs"
+
+	// SitesModule is the module of the functions whose parameters have the
+	// types of the calls in the module, which TestCallSites calls with others.
+	SitesModule = "sites"
 )
 
 // Module is a module of the corpus.
