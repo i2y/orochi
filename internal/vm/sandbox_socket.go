@@ -161,13 +161,17 @@ func sandbox_listen_check(sb *Sandbox, addr unix.Sockaddr) error {
 	return nil
 }
 
-// sandboxUnpin closes the descriptors that the AF_UNIX address of the last
-// socket call of ts named (ThreadState.sandboxPins).
-func sandboxUnpin(ts *ThreadState) {
-	for _, fd := range ts.sandboxPins {
+// sandboxUnpin closes the descriptors that the AF_UNIX address of a socket
+// call of ts names (ThreadState.sandboxPins): those after the first n, which
+// the call found when it began. Python code that runs between the check of the
+// address and the system call (an audit hook, the iterable of sendmsg, a
+// signal handler) can make another such call, which must leave them open: the
+// address names their numbers.
+func sandboxUnpin(ts *ThreadState, n int) {
+	for _, fd := range ts.sandboxPins[n:] {
 		unix.Close(fd)
 	}
-	ts.sandboxPins = ts.sandboxPins[:0]
+	ts.sandboxPins = ts.sandboxPins[:n]
 }
 
 // sandbox_sockaddr_ip returns the IP address of an AF_INET or AF_INET6

@@ -1137,8 +1137,8 @@ func getsockaddrarg(ts *ThreadState, s *PySocketSockObject, args Value,
 		return getsockaddrarg_parse(ts, s, args, addrbuf, len_ret, caller)
 	}
 	// orochi: in a sandbox, every method that takes an address checks it
-	// here (sandbox_net.go, sandbox_unix.go).
-	sandboxUnpin(ts)
+	// here (sandbox_net.go, sandbox_unix.go), and closes what the address
+	// names when it returns (sandboxUnpin).
 	if getsockaddrarg_parse(ts, s, args, addrbuf, len_ret, caller) == 0 {
 		return 0
 	}

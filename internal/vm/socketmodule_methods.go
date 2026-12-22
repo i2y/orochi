@@ -458,7 +458,7 @@ func sock_getsockopt(ts *ThreadState, self Value, args *TupleObject) Value {
 /* s.bind(sockaddr) method */
 
 func sock_bind(ts *ThreadState, self, addro Value) Value {
-	defer sandboxUnpin(ts)
+	defer sandboxUnpin(ts, len(ts.sandboxPins))
 	s := _PySocketSockObject_CAST(self)
 	var addrbuf sock_addr_t
 	var addrlen int
@@ -649,7 +649,7 @@ func internal_connect(ts *ThreadState, s *PySocketSockObject, addr *sock_addr_t,
 /* s.connect(sockaddr) method */
 
 func sock_connect(ts *ThreadState, self, addro Value) Value {
-	defer sandboxUnpin(ts)
+	defer sandboxUnpin(ts, len(ts.sandboxPins))
 	s := _PySocketSockObject_CAST(self)
 	var addrbuf sock_addr_t
 	var addrlen int
@@ -676,7 +676,7 @@ func sock_connect(ts *ThreadState, self, addro Value) Value {
 /* s.connect_ex(sockaddr) method */
 
 func sock_connect_ex(ts *ThreadState, self, addro Value) Value {
-	defer sandboxUnpin(ts)
+	defer sandboxUnpin(ts, len(ts.sandboxPins))
 	s := _PySocketSockObject_CAST(self)
 	var addrbuf sock_addr_t
 	var addrlen int
@@ -1608,7 +1608,7 @@ func sock_sendto_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 /* s.sendto(data, [flags,] sockaddr) method */
 
 func sock_sendto(ts *ThreadState, self Value, args *TupleObject) Value {
-	defer sandboxUnpin(ts)
+	defer sandboxUnpin(ts, len(ts.sandboxPins))
 	s := _PySocketSockObject_CAST(self)
 
 	var pbuf Py_buffer
@@ -1743,7 +1743,7 @@ func sock_sendmsg_impl(ts *ThreadState, s *PySocketSockObject, data any) int {
 /* s.sendmsg(buffers[, ancdata[, flags[, address]]]) method */
 
 func sock_sendmsg(ts *ThreadState, self Value, args *TupleObject) Value {
-	defer sandboxUnpin(ts)
+	defer sandboxUnpin(ts, len(ts.sandboxPins))
 	s := _PySocketSockObject_CAST(self)
 
 	var i, ndatabufs, ncmsgs, ncmsgbufs int
