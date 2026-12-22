@@ -649,7 +649,7 @@ func (s *memoryview_scan) near(v Value, depth int) bool {
 		}
 		// Its variables: the temporaries of a suspended generator are not
 		// looked at.
-		vars := gen.giIframe.localsplus
+		vars := gen.iframe().localsplus
 		return s.items(vars[:min(len(vars), _PyFrame_GetCode(&gen.giIframe).coNlocalsplus)], depth)
 	}
 	if isInstance {

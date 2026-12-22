@@ -418,6 +418,30 @@ func runCPythonDevMode(t *testing.T, src string) (string, string, int) {
 	return stdout.String(), stderr.String(), status
 }
 
+// TestMemoryviewExportScanMovedGeneratorFrame holds a view in a generator
+// whose frame has left it (detachGenFrame).
+func TestMemoryviewExportScanMovedGeneratorFrame(t *testing.T) {
+	checkSameAsCPython(t, `def gen(b):
+    v = memoryview(b)
+    try:
+        yield 1
+        yield 2
+    finally:
+        pass
+
+b = bytearray(b'abc')
+g = gen(b)
+next(g)
+print(g.gi_frame.f_lineno)
+next(g)
+try:
+    b.append(1)
+except BufferError as e:
+    print(e)
+print(g.gi_frame.f_locals['v'].tobytes())
+`)
+}
+
 // TestMemoryviewExportScanDevMode checks that -X dev keeps CPython's exact
 // BufferError even when the view is held only by an object or a suspended
 // generator.
