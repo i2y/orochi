@@ -278,3 +278,22 @@ func TestPrivateFields(t *testing.T) {
 		}
 	}
 }
+
+// TestGetReferentsOfRunningFrame: the register that a call will write its
+// result to is no referent of the frame, although it has the iterator of the
+// loop that ended before.
+func TestGetReferentsOfRunningFrame(t *testing.T) {
+	checkSameAsCPython(t, `
+import asyncio, gc
+def current():
+    return asyncio.current_task().get_coro()
+async def f():
+    for i in range(3):
+        names = []
+        for o in gc.get_referents(current()):
+            names.append(type(o).__name__)
+            o = None
+        print(sorted(names))
+asyncio.run(f())
+`)
+}

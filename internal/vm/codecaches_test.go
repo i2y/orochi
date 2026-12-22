@@ -58,7 +58,9 @@ assert next(it) == 1
 		t.Fatal("work has no caches after it ran")
 	}
 	check("many()")
-	if codeCachesOf(g, "work") || codeCachesOf(g, "helper") {
+	// The framestress build drops them at each function that runs for the first
+	// time, so that these have come back often enough to keep them.
+	if !framestressBuild && (codeCachesOf(g, "work") || codeCachesOf(g, "helper")) {
 		t.Error("the functions have their caches after many others ran")
 	}
 	if n := g.ts.interp.youngCacheInstrs; n > youngCachesMax {
@@ -129,5 +131,21 @@ start()
 assert sorted(results) == [work(n) for n in range(1, 5)]
 `); err != "" {
 		t.Fatal(err)
+	}
+}
+
+// TestCachesDroppedWithEmptyFrame: a frame without a code object, which the
+// other walks over the frames allow for, does not stop the dropping.
+func TestCachesDroppedWithEmptyFrame(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, codeCachesSource+"work(5)"); err != "" {
+		t.Fatal(err)
+	}
+	current := g.ts.currentFrame
+	g.ts.currentFrame = &_PyInterpreterFrame{previous: current}
+	defer func() { g.ts.currentFrame = current }()
+	dropYoungCaches(g.ts.interp)
+	if codeCachesOf(g, "work") && !framestressBuild {
+		t.Error("work has its caches after they were dropped")
 	}
 }
