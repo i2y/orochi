@@ -152,6 +152,10 @@ type eintr struct{}
 // eintr_start returns the interruption of a wait of ts: none.
 func eintr_start(ts *ThreadState) eintr { return eintr{} }
 
+// eintr_start_lock returns the interruption of a wait of the parking lot:
+// none.
+func eintr_start_lock(ts *ThreadState) eintr { return eintr{} }
+
 // eintr_start_restartable returns the interruption of the wait of a call
 // that C restarts when the action of the signal has SA_RESTART: none.
 func eintr_start_restartable(ts *ThreadState) eintr { return eintr{} }

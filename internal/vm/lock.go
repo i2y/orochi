@@ -470,6 +470,13 @@ func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _Py
 			return PY_LOCK_FAILURE
 		}
 
+		// orochi: a wait that the cancellation interrupts at once does not
+		// start.
+		if flags&(_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_CANCEL|_PY_LOCK_CANCEL_HARD) != 0 && PyThreadState_CancelPending(ts) &&
+			cancel_lock_wait(ts, flags) != 0 {
+			return PY_LOCK_INTR
+		}
+
 		newv := v
 		if (v & _Py_HAS_PARKED) == 0 {
 			// We are the first waiter. Set the _Py_HAS_PARKED flag.
@@ -974,7 +981,7 @@ func _PyParkingLot_Park(ts *ThreadState, addr, expected unsafe.Pointer, size uin
 
 	// orochi: a signal that trips from now on interrupts the wait of the
 	// thread that handles signals (see the top of the file).
-	e := eintr_start(ts)
+	e := eintr_start_lock(ts)
 	var tstate *ThreadState
 	if detach != 0 {
 		tstate = ts
@@ -1000,7 +1007,7 @@ func _PyParkingLot_Park(ts *ThreadState, addr, expected unsafe.Pointer, size uin
 		for {
 			// orochi: a signal that trips from now on interrupts it, and
 			// the loop waits again, as in C.
-			res = _PySemaphore_Wait(ts, &wait.sema, -1, 0, eintr_start(ts))
+			res = _PySemaphore_Wait(ts, &wait.sema, -1, 0, eintr_start_lock(ts))
 			if res == Py_PARK_OK {
 				break
 			}

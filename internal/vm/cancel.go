@@ -69,12 +69,12 @@
 // A wait is interrupted when the cancellation moves on (the context ends,
 // or the grace) while it waits, unless the thread handles the interrupt
 // and the grace lasts. A wait that starts after the context ended, outside
-// the handlers or after the grace, is interrupted at once unless the wait
-// before it was (armed, which each raise of the interrupt sets too): the
-// waits whose callers check the signals when they are interrupted raise
-// the interrupt again, and so the next wait is interrupted at once too,
-// while a caller that waits again when it is interrupted, as the internal
-// locks do, waits again for good, and not in a loop that spins. The locks
+// the handlers or after the grace, is interrupted at once: its caller
+// checks the signals, which raises the interrupt. A caller that waits again
+// when it is interrupted, as the internal locks do, checks nothing: of the
+// waits for a lock, only every other one is interrupted at once (armed,
+// which each raise of the interrupt sets too), so that such a caller waits
+// again for good, and not in a loop that spins. The locks
 // that Python code can hold for ever are not waited for so: the import
 // lock, the warnings lock, those of the buffered files and the one that a
 // condition's wait takes back (_PY_LOCK_CANCEL, lock.go). Nor does a thread
@@ -84,7 +84,11 @@
 //
 // A call that no event can wake, a statement of SQLite that runs for long
 // or the open of a FIFO that has no other end, says how the cancellation
-// ends it (cancel_block).
+// ends it (cancel_block). One that nothing ends, a write larger than the room
+// of a pipe or the lookup of a host name, runs on a goroutine of its own,
+// and the cancellation gives it up (cancel_call_unix.go). A computation that
+// takes as long as its arguments say, a key derivation, asks in between
+// (kdfStop).
 
 package vm
 
@@ -135,8 +139,8 @@ type ThreadCancel struct {
 	// stage is cancelNone, cancelSoft or cancelHard.
 	stage atomic.Uint32
 	// armed is set when the cancellation starts and when the thread raises
-	// the interrupt: the next wait that the interrupt applies to is
-	// interrupted at once (cancel_wait).
+	// the interrupt: the next wait for a lock that the interrupt applies to
+	// is interrupted at once (eintr_start_lock).
 	armed atomic.Bool
 
 	// epilogue says that the cancellation is that of the epilogue of the
@@ -631,7 +635,8 @@ func cancel_caused(v, exc Value) bool {
 
 // cancel_wait returns the cancellation of the wait of ts that starts now,
 // for eintr_start: the cancellation, its stage, and whether the wait is
-// interrupted at once.
+// interrupted at once. The caller of the wait checks the signals when it is
+// interrupted (_PyThreadState_CheckCancel, which raises then).
 func cancel_wait(ts *ThreadState) (c *ThreadCancel, stage uint32, pre bool) {
 	if ts == nil || ts.cancel == nil {
 		return nil, 0, false
@@ -640,25 +645,25 @@ func cancel_wait(ts *ThreadState) (c *ThreadCancel, stage uint32, pre bool) {
 	stage = c.stage.Load()
 	switch stage {
 	case cancelSoft:
-		if cancel_handling(ts, c) || cancel_holds_import_lock(ts) {
-			// A wait of a handler of the interrupt, or of a thread that
-			// holds the import lock, within the grace: the end of the
-			// grace interrupts it.
-			return c, stage, false
-		}
-		fallthrough
+		// A wait of a handler of the interrupt, or of a thread that holds
+		// the import lock, within the grace: the end of the grace
+		// interrupts it.
+		pre = !cancel_handling(ts, c) && !cancel_holds_import_lock(ts)
 	case cancelHard:
-		// The wait takes the token, and leaves it to the next wait when it
-		// finds none.
-		for {
-			armed := c.armed.Load()
-			if c.armed.CompareAndSwap(armed, !armed) {
-				pre = armed
-				break
-			}
-		}
+		pre = true
 	}
 	return c, stage, pre
+}
+
+// take_armed takes the token of the waits for a lock, and reports whether it
+// was there; when it was not, it leaves one to the next wait.
+func (c *ThreadCancel) take_armed() bool {
+	for {
+		armed := c.armed.Load()
+		if c.armed.CompareAndSwap(armed, !armed) {
+			return armed
+		}
+	}
 }
 
 // cancel_lock_wait raises the interrupt in ts, whose wait for a lock with
@@ -677,17 +682,22 @@ func cancel_lock_wait(ts *ThreadState, flags _PyLockFlags) int {
 // for a Run without a cancellation. The thread calls it with the GIL held,
 // and end, also of nil, after the call; calls nest.
 func cancel_block(ts *ThreadState, by cancelUnblocker) *cancelBlocked {
-	c := ts.cancel
+	c, stage, pre := cancel_wait(ts)
+	return c.block(stage, pre, by)
+}
+
+// block is cancel_block for the thread of c, also without the GIL, with the
+// stage and the state of the interrupt that cancel_wait returned.
+func (c *ThreadCancel) block(stage uint32, pre bool, by cancelUnblocker) *cancelBlocked {
 	if c == nil {
 		return nil
 	}
-	stage, pending := c.stage.Load(), PyThreadState_CancelPending(ts)
 	b := &cancelBlocked{c: c, by: by}
 	c.blockMu.Lock()
 	b.outer = c.blocked
 	c.blocked = b
 	c.blockMu.Unlock()
-	if pending || cancel_moved(c, stage) {
+	if pre || cancel_moved(c, stage) {
 		c.kick()
 	}
 	return b
