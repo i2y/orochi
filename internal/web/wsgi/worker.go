@@ -25,7 +25,10 @@ import (
 
 // Config configures an App. See the public package.
 type Config struct {
-	App          string
+	App string
+	// Object, if not NULL, is the application itself, of the only
+	// interpreter that New can give; its end is the App's.
+	Object       vm.Value
 	Factory      bool
 	ScriptName   string
 	Interpreters int
@@ -57,6 +60,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		Name:         "wsgi",
 		Interpreters: cfg.Interpreters,
 		MaxRequests:  cfg.Threads,
+		Once:         !cfg.Object.IsNULL(),
 		New:          cfg.New,
 		Logf:         cfg.Logf,
 		Init:         func(w *web.Worker) { w.Data = newWorker(a, w) },
@@ -69,6 +73,9 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	a.pool = pool
 	return a, nil
 }
+
+// Closed returns the channel that closes when the App serves no more.
+func (a *App) Closed() <-chan struct{} { return a.pool.Closed() }
 
 // Shutdown ends the App. See the public package.
 func (a *App) Shutdown(ctx context.Context) error { return a.pool.Shutdown(ctx) }
@@ -250,8 +257,12 @@ func (w *worker) serve(ts *vm.ThreadState) error {
 		return web.PythonError(ts)
 	}
 	c := &w.app.cfg
+	app := c.Object
+	if app.IsNULL() {
+		app = vm.PyUnicode_FromString(c.App)
+	}
 	r := vm.PyObject_Vectorcall(ts, serve, []vm.Value{
-		vm.ValueOf(w), vm.PyUnicode_FromString(c.App), vm.PyBool_FromLong(c.Factory), vm.PyLong_FromLong(int64(c.Threads)),
+		vm.ValueOf(w), app, vm.PyBool_FromLong(c.Factory), vm.PyLong_FromLong(int64(c.Threads)),
 	}, nil)
 	if r.IsNULL() {
 		return web.PythonError(ts)

@@ -10,6 +10,10 @@ import (
 	"github.com/i2y/orochi/internal/vm"
 )
 
+// New opens an *orochi.Interpreter with the configuration config, where
+// orochi.New makes one of Options.
+var New func(config *vm.PyConfig) (any, error)
+
 // RunMain runs fn on the main thread state of interp, an
 // *orochi.Interpreter, holding its GIL: the code that fn runs is in the main
 // thread of the interpreter (threading.main_thread()), as a program's is.

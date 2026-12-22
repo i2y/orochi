@@ -9,7 +9,8 @@
 //
 // The files under orochi/ are the package orochi, which exists only frozen
 // (as __pypy__ exists only in PyPy): orochi.install, the installer of
-// pylock.toml files, is orochi's own code, and orochi/_packaging is
+// pylock.toml files, orochi.serve, the web server, and the drivers of
+// packages asgi and wsgi are orochi's own code, and orochi/_packaging is
 // packaging 26.2 (https://github.com/pypa/packaging, the release that pip
 // 26.1.2 vendors), copied unchanged; its licenses are
 // orochi/_packaging/LICENSE*.

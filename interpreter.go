@@ -212,8 +212,27 @@ func New(opts Options) (*Interpreter, error) {
 	}
 	config.Sandbox = sandbox
 	config.Embedded = 1
+	if err := interp.initialize(&config); err != nil {
+		return nil, err
+	}
+	return interp, nil
+}
 
-	ts, status := vm.Py_InitializeFromConfig(&config)
+// newFromConfig opens an interpreter with a configuration that is not made
+// of Options (vm.PyConfig_Another).
+func newFromConfig(config *vm.PyConfig) (*Interpreter, error) {
+	interp := &Interpreter{active: make(map[uint64]*Thread), cancelGrace: cancelGrace(0)}
+	if err := interp.initialize(config); err != nil {
+		return nil, err
+	}
+	return interp, nil
+}
+
+// initialize starts the interpreter with config. When that fails, it
+// releases the sandbox.
+func (i *Interpreter) initialize(config *vm.PyConfig) error {
+	sandbox := i.sandbox
+	ts, status := vm.Py_InitializeFromConfig(config)
 	if status.Type != 0 {
 		if sandbox != nil {
 			sandbox.Release()
@@ -228,33 +247,33 @@ func New(opts Options) (*Interpreter, error) {
 		// The exception behind the status, which the command prints.
 		if ts != nil {
 			if exc := vm.PyErr_GetRaisedException(ts); !exc.IsNULL() {
-				msg += ": " + describeException(ts, interp, exc).Error()
+				msg += ": " + describeException(ts, i, exc).Error()
 			}
 		}
-		return nil, fmt.Errorf("orochi: %s", msg)
+		return fmt.Errorf("orochi: %s", msg)
 	}
 	if ts == nil {
 		if sandbox != nil {
 			sandbox.Release()
 		}
-		return nil, fmt.Errorf("orochi: interpreter initialization returned no thread state")
+		return fmt.Errorf("orochi: interpreter initialization returned no thread state")
 	}
 
-	interp.vmInterp = vm.PyThreadState_GetInterpreter(ts)
-	interp.mainTS = ts
-	vm.PyInterpreterState_EndOnFault(interp.vmInterp)
-	if err := interp.cacheBuiltinTypes(); err != nil {
+	i.vmInterp = vm.PyThreadState_GetInterpreter(ts)
+	i.mainTS = ts
+	vm.PyInterpreterState_EndOnFault(i.vmInterp)
+	if err := i.cacheBuiltinTypes(); err != nil {
 		vm.Py_FinalizeEx(ts)
 		if sandbox != nil {
 			sandbox.Release()
 		}
-		return nil, err
+		return err
 	}
-	if interp.audit != nil {
-		vm.PySys_SetInterpreterAuditHook(interp.vmInterp, interp.callAuditHook)
+	if i.audit != nil {
+		vm.PySys_SetInterpreterAuditHook(i.vmInterp, i.callAuditHook)
 	}
 	vm.PyEval_SaveThread(ts)
-	return interp, nil
+	return nil
 }
 
 // callAuditHook is the audit hook of the embedder of the interpreter: it

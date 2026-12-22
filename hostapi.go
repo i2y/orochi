@@ -9,6 +9,7 @@ import (
 )
 
 func init() {
+	hostapi.New = func(config *vm.PyConfig) (any, error) { return newFromConfig(config) }
 	hostapi.RunMain = func(interp any, ctx context.Context, grace time.Duration, fn func(ts *vm.ThreadState) error) error {
 		err, _ := interp.(*Interpreter).runMain(ctx, cancelGrace(grace), 0, false, func(t *Thread) error { return fn(t.ts) })
 		return err
