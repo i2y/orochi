@@ -442,6 +442,9 @@ func TestSandboxClasses(t *testing.T) {
 	counts := map[sbClass]int{}
 	var checks, fdChecks []string
 	for _, name := range names {
+		if name == "_stuck.wait" { // of the test binary (executor_main_test.go)
+			continue
+		}
 		present[name] = true
 		e, key, ok := sandboxClassOf(name)
 		if !ok {
