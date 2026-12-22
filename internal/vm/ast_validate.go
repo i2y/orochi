@@ -598,6 +598,9 @@ func validate_pattern(ts *ThreadState, p ast.PatternTy, star_ok int) int {
 		keys := v.Keys
 		for i := 0; i < len(keys); i++ {
 			key := keys[i]
+			if key == nil {
+				return none_disallowed(ts, "expression")
+			}
 			if key.NodeKind() == ast.Constant_kind {
 				switch key.(*ast.Constant).Value.(type) {
 				case ast.NoneType, bool:
@@ -904,6 +907,9 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			return 0
 		}
 		for i := 0; i < len(v.Handlers); i++ {
+			if v.Handlers[i] == nil {
+				return none_disallowed(ts, "except handler")
+			}
 			handler := v.Handlers[i].(*ast.ExceptHandler)
 			if VALIDATE_POSITIONS(ts, handler.GetLoc()) == 0 {
 				return 0
@@ -934,11 +940,14 @@ func validate_stmt(ts *ThreadState, stmt ast.StmtTy) int {
 			PyErr_SetString(ts, PyExc_ValueError, "TryStar has orelse but no except handlers")
 			return 0
 		}
+		// Unlike Try, C does not check the names of these handlers.
 		for i := 0; i < len(v.Handlers); i++ {
+			if v.Handlers[i] == nil {
+				return none_disallowed(ts, "except handler")
+			}
 			handler := v.Handlers[i].(*ast.ExceptHandler)
 			if (handler.Type != nil &&
 				validate_expr(ts, handler.Type, ast.Load) == 0) ||
-				(handler.Name != "" && validate_name(ts, handler.Name) == 0) ||
 				validate_body(ts, handler.Body, "ExceptHandler") == 0 {
 				return 0
 			}
@@ -1020,9 +1029,21 @@ func validate_exprs(ts *ThreadState, exprs []ast.ExprTy, ctx ast.ExprContextTy, 
 	return 1
 }
 
+// none_disallowed raises the ValueError of a None in the list of what.
+// orochi: for the lists of except handlers, patterns, mapping keys and type
+// parameters, where C reads through the NULL and crashes. The message is
+// that of the lists of statements and expressions.
+func none_disallowed(ts *ThreadState, what string) int {
+	PyErr_Format(ts, PyExc_ValueError, "None disallowed in %s list", what)
+	return 0
+}
+
 func validate_patterns(ts *ThreadState, patterns []ast.PatternTy, star_ok int) int {
 	for i := 0; i < len(patterns); i++ {
 		pattern := patterns[i]
+		if pattern == nil {
+			return none_disallowed(ts, "pattern")
+		}
 		if validate_pattern(ts, pattern, star_ok) == 0 {
 			return 0
 		}
