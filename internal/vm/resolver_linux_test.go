@@ -287,7 +287,8 @@ func TestResolverNsswitch(t *testing.T) {
 	r.check("h", 0, 0, "errno 16")
 	r.check("h", unix.AF_INET, 0, "Name or service not known")
 	r.write("nsswitch.conf", "hosts: files [\n")
-	r.check("h", 0, 0, "errno 22")
+	r.check("h", 0, 0, "Name or service not known")
+	r.check("h", unix.AF_INET, 0, "errno 22")
 	r.write("nsswitch.conf", "hosts: nis files mdns4\n")
 	r.check("h", 0, 0, "10.1.0.1")
 	r.check("nosuch", 0, 0, "Name or service not known")
@@ -523,7 +524,8 @@ func TestResolverOddFiles(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(r.dir, "nsswitch.conf"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.check("h", 0, 0, fmt.Sprintf("errno %d", unix.EISDIR))
+	r.check("h", 0, 0, "Name or service not known")
+	r.check("h", unix.AF_INET, 0, fmt.Sprintf("errno %d", unix.EISDIR))
 }
 
 /* --- addresses --------------------------------------------------------------------- */
