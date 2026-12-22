@@ -480,7 +480,7 @@ type PySSLContext struct {
 	sniSet         atomic.Bool
 	keylogFilename Value
 	msgCallback    Value
-	keylogFile     *os.File
+	keylogFile     atomic.Pointer[os.File]
 
 	sessionStats     map[string]int
 	sessionTicketKey [32]byte

@@ -34,7 +34,6 @@ import (
 	"errors"
 	"fmt"
 	"hash"
-	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -483,10 +482,8 @@ func sslContextLoadDHParams(ts *ThreadState, self, filepath Value) Value {
 	if f == nil {
 		return NULL
 	}
-	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-	data, err := io.ReadAll(f)
+	data, err := read_all(ts, f) // with the GIL released
 	f.Close()
-	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	if err != nil {
 		PyErr_SetFromErrnoWithFilenameObject(ts, PyExc_OSError, sslGoErrno(err), filepath)
 		return NULL
@@ -810,11 +807,22 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 		st := ctx.store
 		var err error
 		sb := ts.interp.sandbox
+		var cafile *sslBIO
+		if hasCafile && (sb != nil || ts.cancel != nil) {
+			// orochi: the reads of a file that is a FIFO or a device wait.
+			// They have the thread state here.
+			cafile, err = sslReadFile(ts, PyBytes_AS_STRING(cafileBytes))
+		}
 		_save := PyEval_SaveThread(ts) // PySSL_BEGIN_ALLOW_THREADS
-		if hasCafile {
+		if hasCafile && err == nil {
 			/* SSL_CTX_load_verify_file: X509_LOOKUP_load_file_ex */
 			var inf []*sslX509Info
-			inf, err = sslReadX509InfoFile(sb, PyBytes_AS_STRING(cafileBytes))
+			if cafile == nil {
+				cafile, err = sslOpenFile(PyBytes_AS_STRING(cafileBytes))
+			}
+			if err == nil {
+				inf, err = sslReadX509Info(cafile)
+			}
 			st.mu.Lock()
 			st.hasFile = true
 			st.addX509InfoLocked(inf)

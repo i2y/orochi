@@ -42,6 +42,7 @@ package vm
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -252,17 +253,29 @@ var sandbox_at_functions = map[string]bool{
 }
 
 // sandboxReadFile reads the file at path as os.ReadFile does, in the
-// sandbox of the interpreter of ts when it has one (a Read entry): the
-// source lines of SyntaxErrors, which name any file. It releases the GIL
-// while it reads.
+// sandbox of the interpreter of ts when it has one (a Read entry): only a
+// regular file then. It releases the GIL while it reads.
 func sandboxReadFile(ts *ThreadState, path string) ([]byte, error) {
 	sb := ts.interp.sandbox
+	if sb == nil {
+		return read_file(ts, path)
+	}
 	_save := PyEval_SaveThread(ts)
 	defer PyEval_RestoreThread(_save)
-	if sb != nil {
-		return sb.readFile(path)
+	return sb.readFile(path)
+}
+
+// readSourceFile is sandboxReadFile for the source lines of SyntaxErrors,
+// which name any file. On the thread of a Run that can be cancelled it reads
+// regular files only: the exception is made after the cancellation too, when
+// nothing interrupts a wait at once.
+func readSourceFile(ts *ThreadState, path string) ([]byte, error) {
+	if ts.cancel == nil {
+		return sandboxReadFile(ts, path)
 	}
-	return os.ReadFile(path)
+	_save := PyEval_SaveThread(ts)
+	defer PyEval_RestoreThread(_save)
+	return readRegularFile(ts, path, math.MaxInt64-1)
 }
 
 // The classes of the fcntl commands and ioctl requests in a sandbox

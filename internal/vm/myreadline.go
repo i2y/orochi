@@ -232,8 +232,11 @@ func PyOS_Readline(ts *ThreadState, sys_stdin *bufio.Reader, sys_stdout io.Write
 	// GH-123321: We need to acquire the lock before setting
 	// _PyOS_ReadlineTState, otherwise the variable may be nullified by a
 	// different thread.
+	// orochi: the cancellation of the Run of ts interrupts the wait.
+	if !lock_mutex(ts, &_PyOS_ReadlineLock) {
+		return nil, false
+	}
 	_save := PyEval_SaveThread(ts)
-	_PyOS_ReadlineLock.Lock()
 	_PyOS_ReadlineTState.Store(tstate)
 	rv, ok := PyOS_StdioReadline(sys_stdin, sys_stdout, prompt)
 	PyEval_RestoreThread(_save)

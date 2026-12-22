@@ -30,12 +30,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"reflect"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"weak"
 )
@@ -242,47 +244,98 @@ func (s *sslRecordScanner) scan(p []byte, record func(typ byte)) {
 	}
 }
 
-// sslKeylogMu is the module's keylog_lock: it serializes the lines of all
-// connections and the replacement of a context's keylog file.
-var sslKeylogMu sync.Mutex
-
 // sslKeyLogWriter is _PySSL_keylog_callback: OpenSSL calls it through the
 // context the SSL object has when a secret is logged (SSL_set_SSL_CTX and
 // the context attribute change it), which writes the line to that
-// context's keylog file, if it has one at that moment.
+// context's keylog file, if it has one at that moment. orochi: crypto/tls
+// holds a lock of the whole process while it logs, and the write waits when
+// the file is a pipe that is full, so the thread of the SSL call writes the
+// line, before the call returns (keylogFlush).
 type sslKeyLogWriter struct{ e *sslEngine }
 
 func (w sslKeyLogWriter) Write(line []byte) (int, error) {
-	ctx := w.e.socketContext.Load()
-	if ctx == nil {
-		return len(line), nil
-	}
-	sslKeylogMu.Lock()
-	defer sslKeylogMu.Unlock()
-	if ctx.keylogFile != nil {
-		// orochi: _PySSL_keylog_callback keeps the exception of a failed
-		// BIO_printf, chains it to the one it finds pending (3.15) and
-		// raises it after the SSL call. That write goes through a buffered
-		// FILE, which fails only once its buffer is full, so the few lines
-		// of a handshake never reach it, and a returned error would fail
-		// the handshake here with another error, so a failed write is not
-		// returned. What CPython does see is the failed flush, which
-		// BIO_flush leaves in the OpenSSL error queue: an SSL call that
-		// then returns without completing raises SSLError "[BIO] system
-		// lib" for it (sslQueuedError).
-		if _, err := ctx.keylogFile.Write(line); err != nil {
-			if w.e.serverSide && bytes.HasPrefix(line, []byte("CLIENT_TRAFFIC_SECRET_0 ")) {
-				// A TLS 1.3 server logs this secret once it has the
-				// client's Finished, where crypto/tls does so with the
-				// rest of its flight: the handshake that completes
-				// queues it (sslSocketDoHandshake).
-				w.e.keylogDeferred.Store(true)
-			} else {
-				sslErrorQueue.Add(1)
-			}
+	if ctx := w.e.socketContext.Load(); ctx != nil {
+		if f := ctx.keylogFile.Load(); f != nil {
+			w.e.keylogMu.Lock()
+			w.e.keylogEntries = append(w.e.keylogEntries, sslKeylogEntry{file: f, line: string(line)})
+			w.e.keylogPending.Store(true)
+			w.e.keylogMu.Unlock()
 		}
 	}
 	return len(line), nil
+}
+
+// sslKeylogEntry is a line that the engine left to keylogFlush, or, without a
+// file, the moment at which it emptied the error queue (emptyErrorQueue).
+type sslKeylogEntry struct {
+	file *os.File
+	line string
+}
+
+// keylogFlush writes the lines that the engine left. It returns false with
+// the exception set when the cancellation of the Run of ts interrupts the
+// write to a pipe that is full.
+//
+// orochi: _PySSL_keylog_callback keeps the exception of a failed BIO_printf,
+// chains it to the one it finds pending (3.15) and raises it after the SSL
+// call. That write goes through a buffered FILE, which fails only once its
+// buffer is full, so the few lines of a handshake never reach it. What
+// CPython does see is the failed flush, which BIO_flush leaves in the OpenSSL
+// error queue: an SSL call that then returns without completing raises
+// SSLError "[BIO] system lib" for it (sslQueuedError).
+func (e *sslEngine) keylogFlush(ts *ThreadState) bool {
+	for e.keylogPending.Load() {
+		e.keylogMu.Lock()
+		if len(e.keylogEntries) == 0 {
+			e.keylogPending.Store(false)
+			e.keylogMu.Unlock()
+			return true
+		}
+		entry := e.keylogEntries[0]
+		e.keylogEntries = e.keylogEntries[1:]
+		e.keylogMu.Unlock()
+		if entry.file == nil {
+			e.errorQueueEmptied()
+			continue
+		}
+		err := write_file(ts, entry.file, entry.line)
+		for errors.Is(err, syscall.EINTR) {
+			if PyErr_CheckSignals(ts) != 0 {
+				return false
+			}
+			err = write_file(ts, entry.file, entry.line)
+		}
+		switch {
+		case err == nil:
+		case e.serverSide && strings.HasPrefix(entry.line, "CLIENT_TRAFFIC_SECRET_0 "):
+			// A TLS 1.3 server logs this secret once it has the client's
+			// Finished, where crypto/tls does so with the rest of its
+			// flight: the handshake that completes queues it.
+			e.keylogDeferred.Store(true)
+		default:
+			sslErrorQueue.Add(1)
+		}
+	}
+	return true
+}
+
+// emptyErrorQueue empties the error queue, after the errors of the lines that
+// keylogFlush has still to write.
+func (e *sslEngine) emptyErrorQueue() {
+	e.keylogMu.Lock()
+	defer e.keylogMu.Unlock()
+	if len(e.keylogEntries) == 0 {
+		e.errorQueueEmptied()
+		return
+	}
+	e.keylogEntries = append(e.keylogEntries, sslKeylogEntry{})
+}
+
+func (e *sslEngine) errorQueueEmptied() {
+	sslErrorQueue.Store(0)
+	if e.keylogDeferred.Swap(false) {
+		sslErrorQueue.Add(1)
+	}
 }
 
 // sslErrorQueue counts the entries of OpenSSL's error queue that a failed
@@ -556,7 +609,7 @@ func (c *sslClientSessionCache) Put(key string, cs *tls.ClientSessionState) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// The session ticket that the client reads empties the error queue.
-	sslErrorQueue.Store(0)
+	c.engine.emptyErrorQueue()
 	if cs == nil {
 		c.pending = nil
 		c.latest = nil
@@ -620,6 +673,10 @@ type sslEngine struct {
 	// OpenSSL writes when the handshake completes failed to write.
 	keylogDeferred  atomic.Bool
 	keylogCompleted atomic.Bool
+	// keylogEntries are what the engine left to keylogFlush, if keylogPending.
+	keylogMu      sync.Mutex
+	keylogEntries []sslKeylogEntry
+	keylogPending atomic.Bool
 
 	plainMu       sync.Mutex
 	plain         []byte
@@ -729,10 +786,7 @@ func (e *sslEngine) handshake() error {
 	if err == nil && e.serverSide && !e.keylogCompleted.Swap(true) {
 		// A server that completes its handshake empties the error queue
 		// before the secret of the client's traffic is logged.
-		sslErrorQueue.Store(0)
-		if e.keylogDeferred.Swap(false) {
-			sslErrorQueue.Add(1)
-		}
+		e.emptyErrorQueue()
 	}
 	st := e.conn.ConnectionState()
 	if errors.Is(err, net.ErrClosed) {
@@ -1763,7 +1817,17 @@ func sslCancelEvent(ts *ThreadState) (event <-chan struct{}, raised bool) {
 	return event, false
 }
 
+// waitForOp waits until op is done, or cannot go on without input or room in
+// the output (false), and writes the lines of the keylog file.
 func (e *sslEngine) waitForOp(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
+	res, complete := e.waitForOpDone(ts, op, watchInput, sends)
+	if res.err != errSSLPumpRaised && !e.keylogFlush(ts) {
+		return sslOpResult{err: errSSLPumpRaised}, true
+	}
+	return res, complete
+}
+
+func (e *sslEngine) waitForOpDone(ts *ThreadState, op *sslPendingOp, watchInput, sends bool) (sslOpResult, bool) {
 	if e.hasSocket {
 		return e.waitForSocketOp(ts, op, watchInput, sends)
 	}
