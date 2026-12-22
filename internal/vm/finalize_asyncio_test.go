@@ -762,6 +762,14 @@ print("suspended and dropped")
 c = new(); attempt(c.send, None); del c; gc.collect()
 async def outer(c): return await c
 c = outer(make()); gc.collect(); attempt(c.send, None); attempt(c.send, None)
+c = None; gc.collect()
+with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    sys.unraisablehook = lambda u: print(u.err_msg.endswith(shown), type(u.exc_value).__name__, u.exc_value)
+    async def plain(): pass
+    c = plain(); gc.collect(); shown = repr(c); del c; gc.collect()
+    c = Service(); shown = repr(c.c); del c; gc.collect()
+    sys.unraisablehook = sys.__unraisablehook__
 print("origin")
 sys.set_coroutine_origin_tracking_depth(1)
 async def plain(): pass

@@ -6,6 +6,7 @@
 package vm
 
 import (
+	"fmt"
 	"unsafe"
 	"weak"
 )
@@ -1051,6 +1052,9 @@ func gen_is_coroutine(o Value) bool {
 // coro_repr is the coroutine's repr().
 func coro_repr(ts *ThreadState, self Value) Value {
 	coro := _PyGen_CAST(self)
+	if addr := coro.standInAddress(); addr != 0 {
+		return PyUnicode_FromFormat(ts, "<coroutine object %S at %s>", coro.giQualname, fmt.Sprintf("0x%x", addr))
+	}
 	return PyUnicode_FromFormat(ts, "<coroutine object %S at %p>", coro.giQualname, self)
 }
 

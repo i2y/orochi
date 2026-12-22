@@ -149,6 +149,8 @@ type coroRecord struct {
 	seq    uint64
 	coro   coroReport
 	origin Value
+	// addr is the address of the coroutine, which its repr() shows.
+	addr uintptr
 }
 
 // futureRecord is a future with an unretrieved exception that went through a
@@ -325,7 +327,7 @@ func (fs *finalizerState) recordCoroutine(gen *PyGenObject, seq uint64) {
 	if fs.coros == nil {
 		fs.coros = make(map[weak.Pointer[Object]]*coroRecord)
 	}
-	r := &coroRecord{seq: seq, origin: gen.giOriginOrFinalizer}
+	r := &coroRecord{seq: seq, origin: gen.giOriginOrFinalizer, addr: uintptr(unsafe.Pointer(gen))}
 	r.coro.take(valueOf(gen))
 	r.coro.finished = true
 	fs.coros[weak.Make(valueOf(gen).O)] = r
@@ -368,8 +370,19 @@ func (r *coroRecord) report(ts *ThreadState) {
 	exc := PyErr_GetRaisedException(ts)
 	coro := r.coro.standIn(ts)
 	_PyGen_CAST(coro).giOriginOrFinalizer = r.origin
+	_PyGen_CAST(coro).giIframe.instrPtr = ^int(r.addr)
 	_PyErr_WarnUnawaitedCoroutine(ts, coro)
 	PyErr_SetRaisedException(ts, exc)
+}
+
+// standInAddress returns the address of the coroutine that gen stands in for
+// in a warning (coroRecord.report), or 0 when gen is no such stand-in. The
+// complement of the address is where a frame that is gone had its position.
+func (gen *PyGenObject) standInAddress() uintptr {
+	if gen.giFrameState == FRAME_CLEARED && gen.giIframe.instrPtr < 0 {
+		return uintptr(^gen.giIframe.instrPtr)
+	}
+	return 0
 }
 
 // coroutineAwaited reports whether the next instruction awaits the coroutine
