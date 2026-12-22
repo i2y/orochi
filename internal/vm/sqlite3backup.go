@@ -103,7 +103,7 @@ func sqliteConnectionBackup(ts *ThreadState, selfV Value, args []Value, kwnames 
 	if !sqliteCheckNoTarget(ts, self) || !sqliteCheckNoTarget(ts, target) {
 		return NULL
 	}
-	if sqliteInCompilation(ts, target.db) {
+	if sqliteUsesSchema(ts, target.db) {
 		sqliteSchemaLockedError(ts, target)
 		return NULL
 	}
@@ -317,7 +317,7 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 		}
 		return NULL
 	}
-	if sqliteInCompilation(ts, self.db) {
+	if sqliteUsesSchema(ts, self.db) {
 		if haveView {
 			PyBuffer_Release(ts, &view)
 		}

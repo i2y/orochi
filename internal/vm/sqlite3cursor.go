@@ -1263,7 +1263,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 	if self.connection.db == db && !sqliteSettleReads(ts, self.connection) { // orochi: sqlite3dropped.go
 		return retErr()
 	}
-	if sqliteInCompilation(ts, db) && sqliteChangesSchema(tls, self.statement.st) { // orochi: sqlite3guard.go
+	if sqliteUsesSchema(ts, db) && sqliteChangesSchema(tls, self.statement.st) { // orochi: sqlite3guard.go
 		sqliteSchemaLockedError(ts, self.connection)
 		return retErr()
 	}
@@ -1462,12 +1462,12 @@ func sqliteCursorExecutescriptImpl(ts *ThreadState, self *sqliteCursor, selfV Va
 			libc.Xfree(tls, cscript)
 			return NULL
 		}
-		compiles, refused := sqliteInCompilation(ts, db), false
+		inUse, refused := sqliteUsesSchema(ts, db), false
 		rc = sqliteRetry(ts, self.connection, db, sql, func(tls *libc.TLS) int32 {
 			rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(sqlLen+1), out, out+sqlitePtrSize)
 			if rc == sqlite3.SQLITE_OK {
 				stmt := sqliteLoadPtr(out)
-				refused = compiles && sqliteChangesSchema(tls, stmt)
+				refused = inUse && sqliteChangesSchema(tls, stmt)
 				for !refused && sqlite3.Xsqlite3_step(tls, stmt) == sqlite3.SQLITE_ROW {
 				}
 				rc = sqlite3.Xsqlite3_finalize(tls, stmt)

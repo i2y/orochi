@@ -46,15 +46,26 @@ func sqliteUnlockSchema(db uintptr, locked bool) {
 	}
 }
 
-// sqliteInCompilation reports whether this thread runs a callback of a
-// compilation with db. (Where another thread compiles, the next call of SQLite
-// waits for it.)
-func sqliteInCompilation(ts *ThreadState, db uintptr) bool {
-	if !sqliteCompiles(db) {
-		return false
+// sqliteVacuums reports whether db runs a VACUUM. It attaches a temporary
+// database, vacuum_ and a number, and keeps its index and a pointer to it to
+// the end, but the flag only until the tables are copied. The caller has the
+// mutex of db.
+func sqliteVacuums(db uintptr) bool {
+	if libc.AtomicLoadNUint32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FmDbFlags), 0)&sqlite3.DBFLAG_Vacuum != 0 {
+		return true
 	}
+	last := libc.AtomicLoadNInt32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FnDb), 0) - 1
+	name := sqliteLoadPtr(sqliteLoadPtr(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FaDb)) + uintptr(last)*unsafe.Sizeof(sqlite3.TDb{}) +
+		unsafe.Offsetof(sqlite3.TDb{}.FzDbSName))
+	return name != 0 && sqliteHasPrefixFold(sqliteGoString(name), "vacuum_")
+}
+
+// sqliteUsesSchema reports whether this thread runs a callback of a
+// compilation or a VACUUM with db. (Where another thread has db, the next call
+// of SQLite waits for it.)
+func sqliteUsesSchema(ts *ThreadState, db uintptr) bool {
 	tls := sqliteThreadTLS(ts)
-	return sqliteMutexHeld(tls, sqlite3.Xsqlite3_db_mutex(tls, db)) != 0
+	return sqliteMutexHeld(tls, sqlite3.Xsqlite3_db_mutex(tls, db)) != 0 && (sqliteCompiles(db) || sqliteVacuums(db))
 }
 
 // sqliteSchemaStatements are the first words of the statements that change the
@@ -69,7 +80,7 @@ func sqliteCheckStatement(ts *ThreadState, self *sqliteConnection, db uintptr, s
 	if !sqliteCheckNoTarget(ts, self) {
 		return false
 	}
-	if !sqliteInCompilation(ts, db) {
+	if !sqliteUsesSchema(ts, db) {
 		return true
 	}
 	s := sql()
@@ -79,9 +90,8 @@ func sqliteCheckStatement(ts *ThreadState, self *sqliteConnection, db uintptr, s
 		n = len(s)
 	}
 	// A rollback takes back the tables that the transaction made.
-	const schemaChange = 1 // DBFLAG_SchemaChange
 	refused := sqliteHasPrefixFold(s, "rollback") &&
-		libc.AtomicLoadNUint32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FmDbFlags), 0)&schemaChange != 0
+		libc.AtomicLoadNUint32(db+unsafe.Offsetof(sqlite3.Tsqlite3{}.FmDbFlags), 0)&sqlite3.DBFLAG_SchemaChange != 0
 	refused = refused || slices.ContainsFunc(sqliteSchemaStatements[:], func(word string) bool {
 		return sqliteHasPrefixFold(s, word)
 	})
@@ -116,7 +126,7 @@ func sqliteChangesSchema(tls *libc.TLS, stmt uintptr) bool {
 }
 
 // sqliteSchemaLockedError raises the error of a change of the schema that a
-// callback of a compilation may not make, with a message of SQLite.
+// callback of a compilation or a VACUUM may not make, with a message of SQLite.
 func sqliteSchemaLockedError(ts *ThreadState, self *sqliteConnection) {
 	PyErr_SetString(ts, asType(self.state.OperationalError), "database schema is locked")
 }
