@@ -20,6 +20,7 @@ var closeAllPrograms = []struct{ name, src string }{
 	{"socket", "for fd in range(3, 256):\n    try: socket.close(fd)\n    except OSError as e: assert e.errno == 9, e"},
 	{"write", "for fd in range(3, 256):\n    try: os.write(fd, b'x' * 100)\n    except OSError as e: pass"},
 	{"set flags", "for fd in range(3, 256):\n    try: os.set_blocking(fd, False); os.set_inheritable(fd, True); fcntl.fcntl(fd, fcntl.F_SETFL, 0)\n    except OSError as e: pass"},
+	{"dup", "for fd in range(3, 64):\n    try: os.write(os.dup(fd), b'x' * 100)\n    except OSError as e: assert e.errno == 9, e"},
 	{"dup2", "for fd in range(3, 64):\n    try: os.dup2(1, fd)\n    except OSError as e: assert e.errno == 9, e"},
 	{"read", "for fd in range(3, 64):\n    try: os.set_blocking(fd, False); os.read(fd, 100)\n    except OSError as e: pass"},
 }
