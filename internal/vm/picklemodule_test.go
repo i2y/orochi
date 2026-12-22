@@ -982,3 +982,137 @@ for label, op in (('binbytes', b'B' + struct.pack('<I', n)), ('binbytes8', b'\x8
         t('%s-memo-%d' % (label, len(tail)), viamem)
 `)
 }
+
+// checkRaisesHere runs src with orochi only, whose output must be want: a
+// program that ends CPython with a segmentation fault, or that never ends
+// there.
+func checkRaisesHere(t *testing.T, src, want string) {
+	t.Helper()
+	got, gotErr, status := runOrochi(src)
+	if status != 0 || gotErr != "" {
+		t.Errorf("exit status %d, stderr:\n%s", status, gotErr)
+	}
+	if got != want {
+		t.Errorf("stdout differs from the expected output:\n%s\nsource:\n%s", lineDiff(got, want), src)
+	}
+}
+
+// TestPickleInitFails checks a Pickler and an Unpickler whose __init__
+// fails, or runs Python code that looks at them. CPython has no memo then
+// and crashes.
+func TestPickleInitFails(t *testing.T) {
+	checkRaisesHere(t, `
+import _pickle, io
+def t(f, *args, **kwargs):
+    try: print(f(*args, **kwargs))
+    except Exception as e: print(type(e).__name__, e)
+data = _pickle.dumps([1, [2]])
+def set_memo(p, memo): p.memo = memo
+
+p = _pickle.Pickler(io.BytesIO())
+p.dump([])
+t(p.__init__, object())
+t(p.memo.copy)
+t(p.memo.__reduce__)
+q = _pickle.Pickler(io.BytesIO())
+t(set_memo, q, p.memo)
+t(q.dump, [[]])
+t(p.dump, [[]])
+
+p = _pickle.Pickler.__new__(_pickle.Pickler)
+t(p.memo.copy)
+t(p.memo.clear)
+t(set_memo, q, p.memo)
+t(q.dump, [[]])
+f = io.BytesIO()
+t(p.__init__, f, 4, buffer_callback=print)
+t(p.dump, [1, [2]])
+print(_pickle.loads(f.getvalue()))
+
+class File:
+    @property
+    def write(self):
+        q.memo = p.memo
+        print(p.memo.copy())
+        return io.BytesIO().write
+p.__init__(File())
+t(p.dump, [1])
+t(q.dump, [2])
+
+u = _pickle.Unpickler.__new__(_pickle.Unpickler)
+t(u.memo.copy)
+t(u.__init__, io.BytesIO(data), buffers=5)
+t(u.load)
+u = _pickle.Unpickler(io.BytesIO(data))
+t(u.__init__, object())
+t(u.memo.copy)
+t(u.memo.__reduce__)
+t(u.load)
+u = _pickle.Unpickler(io.BytesIO(data))
+t(u.__init__, io.BytesIO(data), buffers=5)
+t(u.load)
+print(sorted(u.memo.copy().items()))
+`, `TypeError file must have a 'write' attribute
+{}
+(<class 'dict'>, ({},))
+None
+None
+PicklingError Pickler.__init__() was not called by _pickle.Pickler.__init__()
+{}
+None
+None
+None
+ValueError buffer_callback needs protocol >= 5
+None
+[1, [2]]
+{}
+None
+None
+{}
+TypeError 'int' object is not iterable
+[1, [2]]
+TypeError file must have 'read' and 'readline' attributes
+{}
+(<class 'dict'>, ({},))
+UnpicklingError Unpickler.__init__() was not called by _pickle.Unpickler.__init__()
+TypeError 'int' object is not iterable
+[1, [2]]
+[(0, [1, [2]]), (1, [2])]
+`)
+}
+
+// TestPickleReleasesInput checks that load() and loads() release the buffer
+// of the pickle, whether they succeed or fail.
+func TestPickleReleasesInput(t *testing.T) {
+	checkSameAsCPython(t, `
+import _pickle, io
+class File:
+    def __init__(self, data): self.data = bytearray(data)
+    def read(self, n): return self.data
+    def readline(self): return self.data
+def t(f, *args):
+    try: print(f(*args))
+    except Exception as e: print(type(e).__name__, e)
+for proto in range(6):
+    data = _pickle.dumps([1, 'abc'], proto)
+    for d in data, data[:-1], b'\xff', b'':
+        b = bytearray(d)
+        t(_pickle.loads, b)
+        b.append(1)
+        print(len(b))
+data = b'\x80\x05]\x94.'
+for d in b'.', b'\xff', b'':
+    f = File(d)
+    t(_pickle.load, f)
+    f.data.append(1)
+    f = File(d)
+    t(lambda: _pickle.Unpickler(f).load())
+    f.data.append(1)
+class Buffer:
+    def __buffer__(self, flags): print('buffer'); return memoryview(data)
+    def __release_buffer__(self, view): print('release')
+t(_pickle.loads, Buffer())
+data = b'\xff'
+t(_pickle.loads, Buffer())
+`)
+}

@@ -579,8 +579,13 @@ func pickleFreeMemoEntries(table []PyMemoEntry) {
 	}
 }
 
-// PyMemoTable_Copy returns a copy of the memo table self.
+// PyMemoTable_Copy returns a copy of the memo table self. orochi: that of a
+// Pickler whose __init__ never ran is NULL, which C dereferences; here its
+// copy is empty.
 func PyMemoTable_Copy(self *PyMemoTable) *PyMemoTable {
+	if self == nil {
+		return PyMemoTable_New()
+	}
 	new_ := &PyMemoTable{
 		mtUsed:      self.mtUsed,
 		mtAllocated: self.mtAllocated,
@@ -1132,6 +1137,25 @@ func _Unpickler_SetStringInput(ts *ThreadState, self *UnpicklerObject, input Val
 	return self.inputLen
 }
 
+// _Unpickler_ReleaseInput releases the buffer of an input that is read to
+// its end. orochi: C keeps it until the Unpickler reads again or is freed,
+// which is at once for pickle.Unpickler(file).load(). Nothing frees it here,
+// so that a bytearray that file.read() returned could never change its size
+// again.
+func _Unpickler_ReleaseInput(ts *ThreadState, self *UnpicklerObject) {
+	if self.buffer.Obj.IsNULL() || PyBytes_CheckExact(self.buffer.Obj) || self.nextReadIdx != self.inputLen ||
+		self.frameEnd >= 0 && self.savedInputLen != self.inputLen {
+		return
+	}
+	self.inputBuffer = nil
+	self.inputLen = 0
+	self.nextReadIdx = 0
+	self.prefetchedIdx = 0
+	self.frameEnd = -1
+	self.savedInputLen = 0
+	PyBuffer_Release(ts, &self.buffer)
+}
+
 // bad_readline raises the UnpicklingError of a truncated input.
 func bad_readline(ts *ThreadState, st *PickleState) int {
 	PyErr_SetString(ts, st.UnpicklingError, "pickle data was truncated")
@@ -1603,8 +1627,9 @@ const unpicklerSpareMax = 1 << 14
 var unpicklerSpares sync.Pool
 
 // _Unpickler_Recycle gives the memory of the unpickler of load or loads
-// to the next one, as Py_DECREF(unpickler) frees it in C.
-func _Unpickler_Recycle(self *UnpicklerObject) {
+// to the next one, as Py_DECREF(unpickler) frees it in C, and releases the
+// buffer of the input.
+func _Unpickler_Recycle(ts *ThreadState, self *UnpicklerObject) {
 	sp := self.spare
 	if sp == nil {
 		sp = new(unpicklerSpare)
@@ -1628,6 +1653,11 @@ func _Unpickler_Recycle(self *UnpicklerObject) {
 	self.memo = nil
 	self.marks = nil
 	unpicklerSpares.Put(sp)
+	if !self.buffer.Obj.IsNULL() {
+		self.inputBuffer = nil
+		self.inputLen = 0
+		PyBuffer_Release(ts, &self.buffer)
+	}
 }
 
 // _Unpickler_New returns a new Unpickler of load or loads, with the memory
@@ -6700,6 +6730,11 @@ func _pickle_PicklerMemoProxy_copy_impl(ts *ThreadState, self *PicklerMemoProxyO
 	memo := PicklerObject_CAST(self.pickler).memo
 
 	newMemo := PyDict_New()
+	if memo == nil {
+		// orochi: a Pickler whose __init__ never ran has no memo, where C
+		// dereferences NULL.
+		return newMemo
+	}
 
 	for i := 0; i < memo.mtAllocated; i++ {
 		entry := memo.mtTable[i]
@@ -7204,6 +7239,7 @@ func _pickle_Unpickler_load_impl(ts *ThreadState, self *UnpicklerObject, cls *Ty
 	self.running = true
 	res := load(ts, st, self)
 	self.running = false // END_USING_UNPICKLER
+	_Unpickler_ReleaseInput(ts, self)
 	return res
 }
 
@@ -7457,6 +7493,14 @@ func _pickle_Pickler___init___impl(ts *ThreadState, self *PicklerObject, file Va
 		Pickler_clear(self)
 	}
 
+	/* memo and output_buffer may have already been created in _Pickler_New */
+	// orochi: C makes the memo after the next three steps. One of them can
+	// fail, or run Python code that looks at the memo (file.write as a
+	// property), which leaves a Pickler without a memo that dump() accepts.
+	if self.memo == nil {
+		self.memo = PyMemoTable_New()
+	}
+
 	if _Pickler_SetProtocol(ts, self, protocol, fixImports) < 0 {
 		goto error
 	}
@@ -7465,10 +7509,6 @@ func _pickle_Pickler___init___impl(ts *ThreadState, self *PicklerObject, file Va
 	}
 	if _Pickler_SetBufferCallback(ts, self, bufferCallback) < 0 {
 		goto error
-	}
-	/* memo and output_buffer may have already been created in _Pickler_New */
-	if self.memo == nil {
-		self.memo = PyMemoTable_New()
 	}
 	self.outputLen = 0
 	if self.outputBuffer == nil {
@@ -7582,8 +7622,16 @@ func _pickle_Unpickler___init___impl(ts *ThreadState, self *UnpicklerObject, fil
 
 	/* In case of multiple __init__() calls, clear previous content. */
 	if !self.read.IsNULL() {
-		Unpickler_clear(self)
+		Unpickler_clear(ts, self)
 	}
+
+	// orochi: C makes the stack and the memo after the next three steps. One
+	// of them can fail, or run Python code that looks at the memo (file.read
+	// as a property), which leaves an Unpickler without a stack or a memo that
+	// load() accepts.
+	self.stack = Pdata_New()
+	self.memoSize = 32
+	self.memo = _Unpickler_NewMemo(self.memoSize)
 
 	if _Unpickler_SetInputStream(ts, self, file) < 0 {
 		goto error
@@ -7596,9 +7644,6 @@ func _pickle_Unpickler___init___impl(ts *ThreadState, self *UnpicklerObject, fil
 	}
 	self.fixImports = fixImports
 
-	self.stack = Pdata_New()
-	self.memoSize = 32
-	self.memo = _Unpickler_NewMemo(self.memoSize)
 	self.frameEnd = -1
 	self.savedInputLen = 0
 	self.proto = 0
@@ -7612,7 +7657,7 @@ error:
 }
 
 // Unpickler_clear drops the references of self (C's Unpickler_clear).
-func Unpickler_clear(self *UnpicklerObject) {
+func Unpickler_clear(ts *ThreadState, self *UnpicklerObject) {
 	self.readline = NULL
 	self.readinto = NULL
 	self.read = NULL
@@ -7627,13 +7672,10 @@ func Unpickler_clear(self *UnpicklerObject) {
 	self.frameEnd = -1
 	self.savedInputLen = 0
 	self.memo = nil
+	self.memoSize = 0 // orochi: C keeps the size of the memo that it frees
 	self.memoDict = NULL
 	if !self.buffer.Obj.IsNULL() {
-		// orochi: the buffer of a string input is released when the
-		// unpickler is re-initialized in _Unpickler_SetStringInput, but a
-		// clear drops it too.
-		self.buffer.Obj = NULL
-		self.buffer.Buf = nil
+		PyBuffer_Release(ts, &self.buffer)
 	}
 	if self.stack != nil {
 		Pdata_clear(self.stack, 0)
@@ -7913,12 +7955,12 @@ func _pickle_load_impl(ts *ThreadState, module, file Value, fixImports bool,
 	{
 		state := _pickle_get_state(ts)
 		result := load(ts, state, unpickler)
-		_Unpickler_Recycle(unpickler)
+		_Unpickler_Recycle(ts, unpickler)
 		return result
 	}
 
 error:
-	_Unpickler_Recycle(unpickler)
+	_Unpickler_Recycle(ts, unpickler)
 	return NULL
 }
 
@@ -8016,12 +8058,12 @@ func _pickle_loads_impl(ts *ThreadState, module, data Value, fixImports bool,
 	{
 		state := _pickle_get_state(ts)
 		result := load(ts, state, unpickler)
-		_Unpickler_Recycle(unpickler)
+		_Unpickler_Recycle(ts, unpickler)
 		return result
 	}
 
 error:
-	_Unpickler_Recycle(unpickler)
+	_Unpickler_Recycle(ts, unpickler)
 	return NULL
 }
 
