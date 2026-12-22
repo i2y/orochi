@@ -283,6 +283,9 @@ func mbuf_release(ts *ThreadState, self *_PyManagedBufferObject) {
 	// the export back already, and nothing here may release it again.
 	scanReleased := counters != nil && !counted
 	self.master.Obj = NULL
+	// The slices can point into the memoryview that __buffer__ returned,
+	// and would keep it reachable (memoryview_release_dropped).
+	self.master.Shape, self.master.Strides, self.master.Suboffsets = nil, nil, nil
 	self.mu.Unlock()
 
 	if scanReleased {

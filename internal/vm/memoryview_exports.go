@@ -830,15 +830,39 @@ func (s *memoryview_scan) run(ts *ThreadState) bool {
 	return false
 }
 
-// memoryview_dropped reports whether nothing that the running code can still
-// use refers to view, the memoryview that the method __buffer__ of exporter
-// returned: C's reference count of it is 1 where its last buffer is released.
-func memoryview_dropped(ts *ThreadState, view *PyMemoryViewObject, exporter Value) bool {
-	if view.exports != 0 {
-		return false
+// memoryview_release_dropped gives the export of view back when nothing
+// refers to view any more, the memoryview that the method __buffer__ of
+// exporter returned and whose last buffer is released: C's memory_dealloc,
+// which calls the method __release_buffer__ of exporter. The method
+// __buffer__ may have kept view anywhere, and a view that is still used must
+// stay valid, so the scan only answers quickly that it is held near the
+// running code; else a collection finds out.
+func memoryview_release_dropped(ts *ThreadState, view *PyMemoryViewObject, exporter Value) {
+	if view.exports != 0 || view.flags&_Py_MEMORYVIEW_RELEASED != 0 || memoryview_held_near(ts, view, exporter) {
+		return
 	}
+	mbuf := view.mbuf
+	w := weak.Make(view)
+	if memoryview_collected(ts, w) {
+		memoryview_release_mbuf(ts, mbuf)
+	}
+}
+
+// memoryview_held_near reports whether the scan finds view near exporter or
+// the running code.
+func memoryview_held_near(ts *ThreadState, view *PyMemoryViewObject, exporter Value) bool {
 	s := memoryview_scan{view: view, budget: memoryviewScanBudget}
-	return !s.near(exporter, memoryviewScanDepth) && !s.run(ts)
+	return s.near(exporter, memoryviewScanDepth) || s.run(ts)
+}
+
+// memoryview_collected runs a collection, as memoryview_settle_exports does
+// for mmap, and reports whether it found the memoryview of w unreachable.
+func memoryview_collected(ts *ThreadState, w weak.Pointer[PyMemoryViewObject]) bool {
+	// The frame of __buffer__ is popped, but its registers are not cleared.
+	python_sweep_all_frames(ts)
+	runtime.GC()
+	runtime.GC()
+	return w.Value() == nil
 }
 
 // memoryview_settle_exports is what an exporter calls when it finds

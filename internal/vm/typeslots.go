@@ -1246,8 +1246,11 @@ func bufferwrapper_releasebuf(ts *ThreadState, self Value, view *Py_buffer) {
 	// exported: the exports of other memoryviews wait until something needs
 	// them back (memoryview_exports.go), but this one may have to call the
 	// method __release_buffer__ of obj.
-	if view := _PyMemoryView_CAST(mv); Is(view.view.Obj, obj) && memoryview_dropped(ts, view, obj) {
-		memory_dealloc(ts, mv)
+	if Is(_PyMemoryView_CAST(mv).view.Obj, obj) &&
+		funcPtr(Py_TYPE(obj).BfReleasebuffer) == funcPtr(slot_bf_releasebuffer) {
+		// The shape and strides may be the memoryview's own.
+		view.Shape, view.Strides, view.Suboffsets = nil, nil, nil
+		memoryview_release_dropped(ts, _PyMemoryView_CAST(mv), obj)
 	}
 }
 

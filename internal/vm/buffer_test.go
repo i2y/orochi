@@ -678,3 +678,48 @@ with memoryview(m) as mv:
 show('close', m.close)
 `)
 }
+
+// TestReleaseBufferViewKept checks that a memoryview that __buffer__ returned
+// and kept, wherever it is, stays valid when the last buffer that was made
+// from it is released, with and without a method __release_buffer__.
+func TestReleaseBufferViewKept(t *testing.T) {
+	checkSameAsCPython(t, `import collections, json, types
+
+box = types.SimpleNamespace()
+queue = collections.deque()
+cache = {}
+class Holder: pass
+def default(v=[]): return v
+
+def plain(store):
+    class B(bytearray):
+        def __buffer__(self, flags):
+            v = super().__buffer__(flags)
+            store(v)
+            return v
+    return B
+def releasing(store):
+    class B(plain(store)):
+        def __release_buffer__(self, view):
+            print('release')
+            super().__release_buffer__(view)
+    return B
+
+for label, store, get in [
+        ('namespace', lambda v: setattr(box, 'v', v), lambda: box.v),
+        ('deque', queue.append, lambda: queue[-1]),
+        ('class', lambda v: setattr(Holder, 'v', v), lambda: Holder.v),
+        ('module', lambda v: setattr(json, 'v', v), lambda: json.v),
+        ('default', lambda v: default().append(v), lambda: default()[-1]),
+        ('deep', lambda v: cache.update(a={'b': {'c': {'d': [v]}}}), lambda: cache['a']['b']['c']['d'][0]),
+        ('late', lambda v: cache.update(late=[None] * 100 + [v]), lambda: cache['late'][-1])]:
+    for make in plain, releasing:
+        x = make(store)(b'hello')
+        with memoryview(x) as m:
+            m[0]
+        print(label, get().tobytes())
+        get().release()
+        x.append(1)
+        print(label, x)
+`)
+}

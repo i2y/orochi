@@ -1031,6 +1031,12 @@ a mapping that a live view still uses would crash. The scan costs nothing per me
 the exporter counts the master exports of its managed buffers and stamps each with its
 scan generation, and the scan release is a subtraction and a generation increment.
 
+A class that derives from such a type and has a method `__release_buffer__` gets it called
+when the last buffer is released, as in CPython, if nothing refers to the memoryview that
+its `__buffer__` returned. `__buffer__` may have stored that view anywhere, so when the
+search does not find it, a full collection decides whether it is still used. Each release
+of a buffer of such a class costs a collection.
+
 ## Imports
 
 - `import` runs CPython's own importlib. `importlib._bootstrap`, `importlib._bootstrap_external`
