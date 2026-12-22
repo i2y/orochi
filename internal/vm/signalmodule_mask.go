@@ -43,7 +43,11 @@ type sigpend struct {
 	info map[int]siginfo_t
 }
 
+// add keeps sig pending. The first of several instances stays (signal(7)).
 func (p *sigpend) add(sig int, info siginfo_t) {
+	if p.set.has(sig) {
+		return
+	}
 	if p.info == nil {
 		p.info = make(map[int]siginfo_t)
 	}

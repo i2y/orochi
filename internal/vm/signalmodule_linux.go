@@ -16,12 +16,12 @@
 //   - sigwaitinfo and sigtimedwait wait in the emulation of the hub
 //     (signalmodule_unix.go). A signal that the process sends to itself has
 //     the si_code SI_USER, also from raise_signal and pthread_kill, and
-//     si_errno and si_status are 0, as is observed with CPython. For
-//     raise_signal and pthread_kill, si_pid and si_uid are those of the
-//     process, and si_band has the same bytes (si_band_kill). The other
-//     signals, os.kill of the own process among them, come from os/signal,
-//     which does not say who sent them: their si_code is SI_USER, and
-//     si_pid, si_uid and si_band are 0, where CPython has the sender.
+//     si_errno and si_status are 0, as is observed with CPython; si_pid
+//     and si_uid are those of the process, and si_band has the same bytes
+//     (si_band_kill). The signals of other processes and of the kernel
+//     (alarm, SIGCHLD) come from os/signal, which says nothing about them:
+//     their si_code is SI_USER, and the other fields are 0, where CPython
+//     has the sender, or the pid and the status of the child.
 
 package vm
 
