@@ -785,8 +785,15 @@ func PyFrame_GetLineNumber(f *PyFrameObject) int {
 	if f.fLineno > 0 {
 		return f.fLineno
 	}
+	if f.fLineno == frameNoLine {
+		return -1
+	}
 	return PyUnstable_InterpreterFrame_GetLine(f.fFrame)
 }
+
+// frameNoLine is the fLineno of a frame that has no line while
+// monitoringExceptionHandled runs its callbacks.
+const frameNoLine = -2
 
 /*[clinic input]
 @critical_section

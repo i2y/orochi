@@ -553,3 +553,160 @@ calls = [('bare', 0), ('bare', 1), ('bare_finally', 0), ('bare_nested', 0), ('no
          ('wrong',), ('through_with', 0), ('in_comp', 0), ('in_gen', 0), ('in_for',)]
 `+exceptionProbe)
 }
+
+// A line event fires when the instruction before is on another line, or has none:
+// handlers, throw(), one-line statements and tools that turn LINE on in a call.
+func TestLineEvents(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+mon = sys.monitoring
+E = mon.events
+class CM:
+    def __init__(self, r): self.r = r
+    def __enter__(self): return self
+    def __exit__(self, *e): return self.r
+def events(f, *args):
+    first = f.__code__.co_firstlineno
+    def rel(line): return None if line is None else line - first
+    def run():
+        try: return f(*args)
+        except BaseException as e: return repr(e)
+    log = []
+    def trace(frame, event, arg):
+        if frame.f_code is f.__code__:
+            log.append((event, rel(frame.f_lineno)))
+            return trace
+    sys.settrace(trace)
+    r = run()
+    sys.settrace(None)
+    print(f.__name__, r, 'settrace', *log)
+    for names in ('LINE', 'LINE PY_START PY_RESUME PY_YIELD PY_RETURN PY_THROW PY_UNWIND RAISE RERAISE EXCEPTION_HANDLED'):
+        log.clear()
+        mon.use_tool_id(1, 'a')
+        all = 0
+        for name in names.split():
+            def cb(code, *args, name=name):
+                if code is f.__code__:
+                    log.append((name, args[0] - first if name == 'LINE' else rel(sys._getframe(1).f_lineno)))
+            event = getattr(E, name)
+            mon.register_callback(1, event, cb)
+            all |= event
+        mon.set_events(1, all)
+        r = run()
+        mon.set_events(1, 0)
+        mon.free_tool_id(1)
+        print(f.__name__, r, len(names), *log)
+
+def comprehension_raises(xs):
+    try:
+        return [1 / x
+                for x in xs
+                if x or 1]
+    except ZeroDivisionError:
+        pass
+events(comprehension_raises, [1, 0])
+def in_loop():
+    r = 0
+    for x in 1, 0, 2, 0:
+        try: r += 1 / x
+        except ZeroDivisionError: r += sum([1 / x for x in (1, 0)])
+events(in_loop)
+def one_line(n):
+    while n: n -= 1
+    for x in 1, 2: pass
+    while 1: break
+    with CM(0): pass
+    with CM(1): 1 / 0
+    with CM(1) as a, CM(0) as b: raise ValueError
+    x = [y for y in range(3)]; del x
+    try: raise ValueError
+    except ValueError: pass
+    finally: n = 1
+    return n
+events(one_line, 2)
+def reraises(x):
+    try:
+        try:
+            1 / x
+        except ZeroDivisionError as e:
+            raise
+        finally:
+            x = 1
+    finally:
+        x = 2
+events(reraises, 0)
+events(reraises, 1)
+def with_reraise():
+    with CM(0) as a, \
+         CM(0) as b:
+        x = 1
+        raise ValueError(
+            x)
+events(with_reraise)
+def g(log):
+    with CM(0): yield 1
+    try:
+        yield 2
+    except ValueError: yield 3
+    while 1: yield 4
+def drive(how):
+    it = g([])
+    r = [next(it)]
+    try:
+        if how == 1: it.throw(ValueError)
+        r.append(next(it))
+        r.append(it.throw(ValueError))
+        r.append(next(it))
+        r.append(next(it))
+        if how == 2: it.throw(KeyError)
+        if how == 3: it.close()
+    except Exception as e: r.append(repr(e))
+    it.close()
+    return r
+def driven(how):
+    events_of(g, drive, how)
+def events_of(code_of, f, *args):
+    f2 = f
+    class F:
+        __name__ = f.__name__
+        __code__ = code_of.__code__
+        def __call__(self, *a): return f2(*a)
+    events(F(), *args)
+for how in range(4): driven(how)
+def delegate(it):
+    while 1: yield from it
+def drive2(how):
+    sub = g([])
+    it = delegate(sub)
+    r = [next(it), next(it)]
+    try: r.append(it.throw([ValueError, KeyError, GeneratorExit][how]))
+    except BaseException as e: r.append(repr(e))
+    it.close(); sub.close()
+    return r
+for how in range(3): events_of(delegate, drive2, how)
+
+# Events that a call in the frame turns on.
+def middle(turn_on):
+    x = 1; turn_on(); y = 2
+    z = 3
+    for i in range(2): turn_on(); z = i
+    return z
+code = middle.__code__
+first = code.co_firstlineno
+mon.use_tool_id(1, 'a')
+for name in 'LINE', 'PY_RETURN', 'JUMP':
+    log = []
+    mon.register_callback(1, E.LINE, lambda c, line: log.append(line - first) if c is code else None)
+    mon.register_callback(1, E.PY_RETURN, lambda c, o, v: log.append('return') if c is code else None)
+    mon.set_local_events(1, code, 0)
+    mon.set_events(1, 0)
+    for on in (lambda: mon.set_events(1, E.LINE), lambda: mon.set_local_events(1, code, E.LINE),
+               lambda: mon.set_events(1, getattr(E, name)), lambda: mon.set_events(1, E.LINE ^ mon.get_events(1))):
+        log.clear()
+        middle(on)
+        mon.set_events(1, 0)
+        mon.set_local_events(1, code, 0)
+        print('middle', name, log)
+mon.free_tool_id(1)
+`)
+}

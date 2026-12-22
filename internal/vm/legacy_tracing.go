@@ -109,38 +109,6 @@ func legacyExceptionTuple(ts *ThreadState, exc Value) Value {
 	return PyTuple_Pack(typ, exc, tb)
 }
 
-// legacyExitLine returns the line exposed for a return, yield or unwind
-// event. CPython's duplicate_exits_without_lineno gives every exit
-// instruction a line. When orochi's shared exit block still has no position,
-// the line of the path that reached it is the nearest preceding instruction
-// with one.
-func legacyExitLine(frame *PyFrameObject) int {
-	line := PyFrame_GetLineNumber(frame)
-	if line >= 0 {
-		return line
-	}
-	iframe := frame.fFrame
-	co := _PyFrame_GetCode(iframe)
-	for pc := iframe.instrPtr - 1; pc >= 0; pc-- {
-		if l := monitoringLine(co, pc); l >= 0 {
-			return int(l)
-		}
-	}
-	return -1
-}
-
-func legacySetExitLine(frame *PyFrameObject, call func() int) int {
-	line := legacyExitLine(frame)
-	if line < 0 {
-		return call()
-	}
-	old := frame.fLineno
-	frame.fLineno = line
-	err := call()
-	frame.fLineno = old
-	return err
-}
-
 // legacyTraceLine is trace_line: suppress line events when f_trace_lines is
 // false and expose the event line through f_lineno only for the callback.
 func legacyTraceLine(ts *ThreadState, frame *PyFrameObject, line int) int {
@@ -189,9 +157,9 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 		case PY_MONITORING_EVENT_PY_START, PY_MONITORING_EVENT_PY_RESUME, PY_MONITORING_EVENT_PY_THROW:
 			return legacyProfileCall(ts, frame, PyTrace_CALL, Py_None)
 		case PY_MONITORING_EVENT_PY_RETURN, PY_MONITORING_EVENT_PY_YIELD:
-			return legacySetExitLine(frame, func() int { return legacyProfileCall(ts, frame, PyTrace_RETURN, args[2]) })
+			return legacyProfileCall(ts, frame, PyTrace_RETURN, args[2])
 		case PY_MONITORING_EVENT_PY_UNWIND:
-			return legacySetExitLine(frame, func() int { return legacyProfileCall(ts, frame, PyTrace_RETURN, NULL) })
+			return legacyProfileCall(ts, frame, PyTrace_RETURN, NULL)
 		case PY_MONITORING_EVENT_CALL:
 			return legacyProfileCEvent(ts, frame, PyTrace_C_CALL, args)
 		case PY_MONITORING_EVENT_C_RETURN:
@@ -206,9 +174,9 @@ func callLegacyMonitoringImpl(ts *ThreadState, tool, event int, args []Value) in
 	case PY_MONITORING_EVENT_PY_START, PY_MONITORING_EVENT_PY_RESUME, PY_MONITORING_EVENT_PY_THROW:
 		return legacyTraceHook(ts, frame, PyTrace_CALL, Py_None)
 	case PY_MONITORING_EVENT_PY_RETURN, PY_MONITORING_EVENT_PY_YIELD:
-		return legacySetExitLine(frame, func() int { return legacyTraceHook(ts, frame, PyTrace_RETURN, args[2]) })
+		return legacyTraceHook(ts, frame, PyTrace_RETURN, args[2])
 	case PY_MONITORING_EVENT_PY_UNWIND:
-		return legacySetExitLine(frame, func() int { return legacyTraceHook(ts, frame, PyTrace_RETURN, NULL) })
+		return legacyTraceHook(ts, frame, PyTrace_RETURN, NULL)
 	case PY_MONITORING_EVENT_RAISE, PY_MONITORING_EVENT_STOP_ITERATION:
 		tuple := legacyExceptionTuple(ts, args[2])
 		if tuple.IsNULL() {

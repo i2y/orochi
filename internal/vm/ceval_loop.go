@@ -137,6 +137,7 @@ func throwIntoFrame(ts *ThreadState, frame *_PyInterpreterFrame, aotError bool) 
 	ensureCodeInstrumentation(ts.interp, asCode(frame.fExecutable))
 	if !aotError {
 		monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_THROW, frame.instrPtr)
+		monitoringThrown(frame, frame.instrPtr)
 	}
 }
 

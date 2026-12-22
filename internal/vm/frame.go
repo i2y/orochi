@@ -56,8 +56,9 @@ type _PyInterpreterFrame struct {
 	// of its own (detachedGenFrame).
 	detached bool
 
-	// monLine is the line of the last line event of the frame (-1: none; line 0 is a line, of an empty module), for
-	// the LINE events that follow. It is bookkeeping of monitoring
+	// monLine is the line of the frame's previous instruction while LINE is
+	// active (-1: it has none; line 0 is a line, of an empty module), for the
+	// LINE events that follow. It is bookkeeping of monitoring
 	// (monitoring.go) and sits in the padding of owner and isEntry, which
 	// keeps the frame at its size. A frame is pushed without clearing it
 	// (frames are reused as they are, and the pushes of evalFast must stay as

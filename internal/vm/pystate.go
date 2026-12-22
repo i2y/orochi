@@ -506,10 +506,6 @@ type ThreadState struct {
 	// which CPython does not protect and orochi refuses).
 	whatFrame *_PyInterpreterFrame
 
-	// monLinesFired holds, for the frames whose line events the LINE hook
-	// has seen, the lines it fired (monitoring.go).
-	monLinesFired map[*_PyInterpreterFrame]map[int32]struct{}
-
 	// monitoringArgs is the array for the arguments of a callback, nil while
 	// one runs (monitoringFire).
 	monitoringArgs *[monitoringMaxArgs]Value
