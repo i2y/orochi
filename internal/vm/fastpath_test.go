@@ -99,6 +99,8 @@ for call in [
         print('TypeError:', e)
     except ValueError as e:
         print('ValueError:', e)
+    except AttributeError as e:
+        print('AttributeError:', e)
 `)
 }
 
@@ -124,7 +126,7 @@ print('{:08.3f}'.format(3.14159))
 print('{!r}'.format('a'))
 print('{!s}'.format('a'))
 print('{{}}'.format())
-print('{:{}}{}'.format('a', 'b', 'c'))
+print('{:{}}{}'.format('a', '>4', 'c'))
 print('%s-%d' % ('s', 4))
 # Unicode arguments go through the full parser but must agree.
 print('{}-{}'.format('ábç', 1))
@@ -136,6 +138,7 @@ for call in [
     lambda: '{'.format(1),
     lambda: '}'.format(1),
     lambda: '{}{}'.format(1, 2, 3),
+    lambda: '{:{}}{}'.format('a', 'b', 'c'),
 ]:
     try:
         call()
@@ -209,7 +212,10 @@ class T:
     def __trunc__(self):
         print('__trunc__ called')
         return 9
-print(int(T()))
+try:
+    print(int(T()))
+except TypeError as e:
+    print('TypeError:', e)
 class W:
     def __int__(self):
         return 'not an int'

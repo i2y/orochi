@@ -123,7 +123,6 @@ def drop_resurrect():
     x = resurrect()
     next(x)
     x.send(x)
-    next(x)
 drop_resurrect()
 gc.collect()
 print(len(keep), keep[0].gi_frame is None)

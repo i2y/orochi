@@ -32,6 +32,7 @@ w('lpkg/__init__.py', 'print("lpkg executing")\n')
 w('lpkg/sub.py', 'print("lpkg.sub executing")\nval = 7\n')
 w('lpkg/deep/__init__.py', 'print("lpkg.deep executing")\n')
 w('lpkg/deep/leaf.py', 'print("lpkg.deep.leaf executing")\nleafval = 9\n')
+w('lazmod_b.py', 'print("lazmod_b executing")\n')
 w('raisemod.py', 'raise RuntimeError("boom")\n')
 sys.path.insert(0, d)
 `
@@ -88,13 +89,16 @@ print('2:', lpkg.reluser.use())
 
 func TestPy315LazyModulesList(t *testing.T) {
 	checkSameAsCPython(t, lazyModSetup+`
-__lazy_modules__.append('skipme')
+__lazy_modules__ = ['skipme']
+__lazy_modules__.append('lazmod_a')
 print('1:', type(__lazy_modules__).__name__)
 import lazmod_a
 print('2:', type(globals()['lazmod_a']).__name__)
 __lazy_modules__.clear()
+import lazmod_b
+print('3:', type(globals()['lazmod_b']).__name__)
 lazy import lpkg
-print('3:', type(globals()['lpkg']).__name__)
+print('4:', type(globals()['lpkg']).__name__)
 `)
 }
 
@@ -105,7 +109,10 @@ sys.set_lazy_imports('all')
 print('2:', sys.get_lazy_imports(), sys.flags.lazy_imports)
 import lazmod_a
 print('3:', type(globals()['lazmod_a']).__name__)
-sys.set_lazy_imports('none')
+try:
+    sys.set_lazy_imports('none')
+except ValueError as e:
+    print('4:', e)
 print('4:', sys.get_lazy_imports())
 sys.set_lazy_imports('normal')
 print('5:', sys.get_lazy_imports())
@@ -147,12 +154,17 @@ except ValueError as e:
 func TestPy315LazyImportBuiltinDirect(t *testing.T) {
 	checkSameAsCPython(t, lazyModSetup+`
 import builtins
-lz = builtins.__lazy_import__('lazmod_a')
-print('1:', type(lz).__name__)
-print('2:', lz.resolve())
-print('3:', lz.resolve().x)
-lz2 = builtins.__lazy_import__('lazmod_a', fromlist=['x'])
-print('4:', type(lz2).__name__, lz2.resolve().x)
+def show(n, lz):
+    print(n, type(lz).__name__, lz, 'lazmod_a' in sys.modules)
+    r = lz.resolve()
+    print(n, type(r).__name__, getattr(r, 'x', r), lz.resolve() is r)
+show('1:', builtins.__lazy_import__('lazmod_a'))
+show('2:', builtins.__lazy_import__('lazmod_a', fromlist=('x',)))
+show('3:', builtins.__lazy_import__('lazmod_a', fromlist='x'))
+try:
+    builtins.__lazy_import__('lazmod_a', fromlist=['x'])
+except TypeError as e:
+    print('4:', e)
 for args in [('lazmod_a', None), (None,), (123,)]:
     try:
         r = builtins.__lazy_import__(*args)
@@ -228,14 +240,14 @@ print('1:', repr(lz).replace(d, 'TMP'))
 print('2:', repr(type(lz)))
 lazy from lpkg.sub import val
 print('3:', repr(globals()['val']).replace(d, 'TMP'))
-try:
-    type(lz)()
-except TypeError as e:
-    print('4:', type(e).__name__, e)
-try:
-    lz.anything
-except ImportError as e:
-    print('5:', type(e).__name__, e)
+def attrs(lz):
+    for f in (lambda: type(lz)(), lambda: lz.anything, lambda: setattr(lz, 'x', 1), lambda: lz.__class__, lambda: hash(lz) == hash(lz)):
+        try:
+            print('4:', f())
+        except (TypeError, AttributeError, ImportError) as e:
+            print('4:', type(e).__name__, str(e).replace(d, 'TMP'))
+attrs(globals()['lazmod_a'])
+print('5:', 'lazmod_a' in sys.modules)
 `)
 }
 

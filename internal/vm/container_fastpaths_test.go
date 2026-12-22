@@ -312,7 +312,11 @@ class Boom:
     def __hash__(s): return hash(s.v)
     def __eq__(s, o): raise RuntimeError('eq')
 d = {Boom(5): 1, 'a': 2}
-print(probe(d, [5, 'a', 6, 'b']))
+for k in 5, 'a', 6, 'b':
+    try:
+        print(probe(d, [k]))
+    except RuntimeError as e:
+        print(k, 'raises', e)
 # an __eq__ that changes the dict being probed
 log = []
 class Evil:
@@ -523,7 +527,11 @@ print(probe(s, list(range(32))))
 for i in range(0, 30, 2): s.add(i)
 print(probe(s, list(range(32))))
 s = {1, 2, 3}
-print(probe(s, [[1], {1}, frozenset([1])]), [1] in {frozenset([1])}, {1} in {frozenset([1])})
+print(probe(s, [[1], {1}, frozenset([1])]), {1} in {frozenset([1])})
+try:
+    print([1] in {frozenset([1])})
+except TypeError as e:
+    print(e)
 class SS(set):
     def __contains__(s, k): print('has', k); return set.__contains__(s, k)
 x = SS([1, 2]); print(1 in x, 5 in x, 1 not in x)
@@ -744,8 +752,12 @@ for n in range(0, 22):
     u = tuple([i for i in range(n)])
     print(n, t == u, hash(t) == hash(u), t[1:], t[::-1][:3], pickle.loads(pickle.dumps(t)) == t, copy.copy(t) is t, sys.getsizeof(t) > 0)
 a, b, c = 1, [2], 'x'
+try:
+    hash((a, b, c))
+except TypeError as e:
+    print(e)
 x = (a, b, c); y = (a, b, c)
-print(x, x == y, x is y, hash(x) == hash(y), x + y, x * 2, (x, y, x, y, x, y, x, y, x, y, x, y, x, y, x, y, x))
+print(x, x == y, x is y, hash((a, c)) == hash((a, c)), x + y, x * 2, (x, y, x, y, x, y, x, y, x, y, x, y, x, y, x, y, x))
 print((a, b, c)[1] is b, len((a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a)), (b,) * 3 == (b, b, b))
 def many(*args): return args
 print(many(1, 2, 3), many(*range(16)), many(*range(17)), many())

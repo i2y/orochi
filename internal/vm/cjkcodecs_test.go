@@ -296,7 +296,10 @@ blob = b'\x1b$B$3$s\x81\x30\x88'
 s = 'aか゚'
 for enc in CODECS:
     dec = codecs.getincrementaldecoder(enc)()
-    dec.decode(blob[:4])
+    try:
+        dec.decode(blob[:4])
+    except UnicodeDecodeError as e:
+        h.update((enc + str(e)).encode())
     st = dec.getstate()
     dec2 = codecs.getincrementaldecoder(enc)()
     dec2.setstate(st)
@@ -493,7 +496,7 @@ for enc in ('cp932', 'gbk', 'iso2022_jp', 'big5hkscs'):
         rec(enc + '/' + errname + ': ' + r)
     for errname in ('dec_h', 'enc_h_bad', 'enc_h_badpos'):
         try:
-            r = repr(b'a@b'.decode(enc, errname))
+            r = repr(b'a\x81@b\x81'.decode(enc, errname))
         except Exception as e:
             r = 'EXC ' + type(e).__name__ + ' ' + str(e)
         rec(enc + '/d/' + errname + ': ' + r)

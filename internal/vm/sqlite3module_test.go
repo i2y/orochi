@@ -494,10 +494,12 @@ func TestSQLiteThreadsRecursiveAndWarningsSameAsCPython(t *testing.T) {
 import sqlite3, threading, warnings
 warnings.simplefilter('always')
 
-# Positional timeout emits both the sqlite3.connect wrapper warning and the
-# Connection warning. The connection is closed, so no ResourceWarning follows.
-wc = sqlite3.connect(':memory:', 1.0)
-wc.close()
+# The timeout is a keyword argument only since 3.15.
+try:
+    sqlite3.connect(':memory:', 1.0)
+except TypeError as e:
+    print(e)
+sqlite3.connect(':memory:', timeout=1.0).close()
 
 def show(label, f):
     try:
@@ -904,7 +906,10 @@ con = sqlite3.connect(':memory:')
 con.execute('create table t(id integer primary key, a, b)')
 con.execute("insert into t(a) values (1), (2) returning id")
 con.commit()
-con.executemany("insert into t(a) values (?) returning id", [(3,), (4,)])
+try:
+    con.executemany("insert into t(a) values (?) returning id", [(3,), (4,)])
+except sqlite3.InterfaceError as e:
+    print(e, con.in_transaction)
 con.commit()
 print(con.in_transaction)
 
@@ -927,8 +932,12 @@ try:
     cur.fetchone()
 except sqlite3.Error as e:
     print(type(e).__name__, e)
-cur = con.executemany("insert into t(a) values (?) returning a", [(8,), (9,)])
-print(cur.rowcount, cur.fetchall(), cur.rowcount)
+for rows in [(8,)], [(8,), (9,)]:
+    try:
+        cur = con.executemany("insert into t(a) values (?) returning a", rows)
+        print(cur.rowcount, cur.fetchall(), cur.rowcount)
+    except sqlite3.Error as e:
+        print(type(e).__name__, e)
 
 # row_factory and text_factory apply when a row is fetched.
 cur = con.execute("insert into t(a) values ('x'), ('y'), ('z'), (cast(x'ff' as text)) returning a, 7 as n")
@@ -1053,7 +1062,7 @@ show(cur.fetchall)
 # Many rows, some of them long.
 con = sqlite3.connect(':memory:')
 con.execute('create table t(id integer primary key, a, b)')
-values = [(i * 10 ** (i % 19), 'x' * (i % 700) if i % 3 else i / 7) for i in range(3000)]
+values = [(i * 10 ** (i % 16), 'x' * (i % 700) if i % 3 else i / 7) for i in range(3000)]
 con.executemany('insert into t(a, b) values (?, ?)', values)
 cur = con.execute('update t set id = id returning a, b')
 first = cur.fetchmany(1000)
@@ -1069,6 +1078,7 @@ sqlite3.register_converter('reenter', lambda b: cur.fetchone())
 cur.execute("insert into t(a) values (1), (2) returning a as 'a [reenter]'")
 show(cur.fetchone)
 show(cur.close)
+cur = con.cursor()
 sqlite3.register_converter('other', lambda b: con.execute("insert into t values (3), (4) returning a").fetchall())
 cur.execute("insert into t(a) values (1), (2) returning a as 'a [other]'")
 show(cur.fetchall)

@@ -108,7 +108,7 @@ def k():
     d, e, a = 1, f, 2
     c = f = 0
 def i(p):
-    return [(a, b, c, d) for a in p for b, c in [((d := 1), a)]]
+    return [(a, b, c, (d := 1)) for a in p for b, c in [(1, a)]]
 class C:
     def j(self, __p):
         __a, __b = (__c := 1), [__d for __d in __p]

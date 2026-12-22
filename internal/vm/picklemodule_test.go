@@ -304,7 +304,7 @@ print('oob-load', type(res).__name__, bytes(res))
 pb = pickle.PickleBuffer(b'hello')
 print('pb-type', type(pb).__name__)
 print('pb-raw', bytes(pb))
-print('pb-contig', pb.contiguous)
+print('pb-contig', pb.raw().contiguous, memoryview(pb).readonly)
 print('pb-mv', bytes(memoryview(pb)))
 pb.release()
 try:
@@ -441,7 +441,7 @@ try:
     except Exception as e:
         print('ext-unregistered', type(e).__name__, str(e))
 finally:
-    copyreg.remove_extension('__main__', 'ExtTest')
+    copyreg.remove_extension('__main__', 'ExtTest', 42)
 `)
 }
 

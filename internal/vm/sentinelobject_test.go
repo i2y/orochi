@@ -32,7 +32,10 @@ try:
     print(a <= a)
 except TypeError as e:
     print("le:", e)
-print(a >= a if a == a else "never")
+try:
+    print(a >= a)
+except TypeError as e:
+    print("ge:", e)
 `,
 		"type": `
 s = sentinel("X")

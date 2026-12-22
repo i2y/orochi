@@ -484,7 +484,7 @@ class B:
 class D(B):
     pass
 print('own-dict-descr', '__dict__' in B.__dict__, '__dict__' in D.__dict__)
-print('shared-across-inheritance', B.__dict__['__dict__'] is D.__dict__['__dict__'])
+print('shared-across-inheritance', B.__dict__['__dict__'] is D.__dict__.get('__dict__'), D.__weakref__ is B.__weakref__)
 
 # slotted classes with no dict have no __dict__ descriptor but share
 # __weakref__
@@ -502,7 +502,9 @@ print('inst-dict', c.__dict__)
 c.__dict__ = {'b': 2}
 print('inst-dict-set', c.__dict__, c.b)
 import weakref
-print('inst-weakref', weakref.ref(c)() is c, type(c.__weakref__).__name__)
+print('inst-no-weakref', c.__weakref__)
+r = weakref.ref(c)
+print('inst-weakref', r() is c, c.__weakref__ is r)
 `)
 }
 

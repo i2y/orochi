@@ -73,7 +73,6 @@ show('embedded-nul', lambda: m.SemLock(1, 1, 1, 'x\0y', False))
 m.sem_unlink(name)
 m.sem_unlink(name + '-time')
 m.sem_unlink(name + '-rec')
-m.sem_unlink(name + '-dup')
 print('done')
 `
 
@@ -138,7 +137,7 @@ if __name__ == '__main__':
 // used by multiprocessing.shared_memory with CPython's.
 func TestPosixshmemDifferential(t *testing.T) {
 	checkSameAsCPython(t, `import _posixshmem as shm
-import os
+import mmap, os
 
 def show(label, fn):
     try:
@@ -155,11 +154,15 @@ except FileNotFoundError:
     pass
 fd = shm.shm_open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
 print('open', isinstance(fd, int))
-print('trunc-write', os.ftruncate(fd, 16), os.write(fd, b'abcdef'))
-print('read', os.pread(fd, 6, 0))
+os.ftruncate(fd, 16)
+show('write', lambda: os.write(fd, b'abcdef'))
+show('read', lambda: os.pread(fd, 6, 0))
+with mmap.mmap(fd, 16) as m:
+    m[:6] = b'ABCDEF'
 os.close(fd)
 fd = shm.shm_open(name, os.O_RDWR)
-print('reopen', os.pread(fd, 3, 2))
+with mmap.mmap(fd, 16) as m:
+    print('reopen', m[2:5])
 os.close(fd)
 show('duplicate', lambda: shm.shm_open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
 print('unlink', shm.shm_unlink(name))

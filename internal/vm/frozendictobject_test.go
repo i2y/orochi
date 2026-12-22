@@ -755,6 +755,11 @@ print(fd.__getnewargs__())
 `,
 		"eval_globals_hot": `
 env = frozendict(x=10, y=20, z=30)
+try:
+    eval("x", env)
+except TypeError as e:
+    print(e)
+env |= {'__builtins__': __builtins__}
 src = "x + y * z"
 total = 0
 for rep in range(500):

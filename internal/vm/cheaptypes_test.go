@@ -118,7 +118,7 @@ for t in io.IOBase, io.IncrementalNewlineDecoder, sqlite3.Cursor, sqlite3.Connec
     print(t.__name__, t.__new__.__self__, '__new__' in vars(t), type(object.__new__(t)) is t)
 class Own(sqlite3.Cursor):
     def __new__(cls, *args):
-        return super().__new__(cls, *args)
+        return super().__new__(cls)
 connection = sqlite3.connect(':memory:')
 print(Own(connection).execute('select 1').fetchone())
 for t in sqlite3.Cursor, sqlite3.Connection:

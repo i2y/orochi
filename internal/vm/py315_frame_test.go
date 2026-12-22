@@ -145,8 +145,9 @@ def g():
     fr = sys._getframe()
     loc = fr.f_locals
     print('proxy-read', sorted(k for k in loc), loc['x'])
-    loc['y'] = 2
-    return y
+    loc['x'] = 2
+    loc['y'] = 3
+    return x, loc['y'], sorted(loc)
 print('proxy-writethrough', g())
 `)
 }

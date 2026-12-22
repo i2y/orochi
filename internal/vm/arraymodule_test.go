@@ -60,7 +60,9 @@ for c in 'bhBH':
     show(array.array, c, [2 ** (8 * array.array(c).itemsize)])
     show(array.array, c, [-1] if c.isupper() else [-(2 ** (8 * array.array(c).itemsize))])
 for c in 'ilLqQ':
-    a = array.array(c, [0, 1, -1])
+    a = array.array(c, [0, 1, 200 if c.isupper() else -1])
+    if c.isupper():
+        show(array.array, c, [0, 1, -1])
     print(c, a.itemsize, a.tolist())
 print(array.array('f', [1.5, -2.25]).tolist())
 print(array.array('d', [1.5, -2.25]).tolist())
@@ -159,8 +161,10 @@ print(n[0])
 s = array.array('i', [1, 2, 3])
 v = memoryview(s)[1:]
 print(v.format, len(v), v[0])
-s.clear() if hasattr(s, 'clear') else None
-show(len, memoryview(bytearray()) if False else s)
+show(s.clear)
+v.release()
+s.clear()
+show(len, s)
 `)
 }
 
@@ -171,14 +175,16 @@ func TestArrayReduce(t *testing.T) {
 	checkSameAsCPython(t, arrayPrelude+`
 a = array.array('i', [1, 2, 3])
 r = a.__reduce_ex__(3)
-print(len(r), r[0] is array._array_reconstructor, r[1][0] is array.array, r[1][1], r[1][2], r[3] is None, list(r[4]) if r[3] is None else None)
+print(len(r), r[0] is array._array_reconstructor, r[1][0] is array.array, r[1][1:], r[2:])
 print(len(r))
 a2 = array.array('i', [5, 6])
 r2 = a2.__reduce_ex__(2)
-print(len(r2), r2[1][2])
+print(len(r2), r2[1:])
 show(array._array_reconstructor)
 show(array._array_reconstructor, array.array, 'i')
-show(array._array_reconstructor, array.array, 'q', array.array._array_reconstructor_none if False else 3)
+show(array._array_reconstructor, array.array, 'q', 3)
+show(array._array_reconstructor, array.array, 'q', 3, b'')
+show(array._array_reconstructor, array.array, 'i', 8, b'\x01\x00\x00\x00')
 import copy
 print(copy.copy(a), copy.copy(a) == a, copy.copy(a) is a)
 print(copy.deepcopy(a) == a)

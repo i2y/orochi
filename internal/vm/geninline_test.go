@@ -87,8 +87,8 @@ def empty():
 e = empty()
 try:
     next(e)
-except StopIteration as e:
-    print('empty-first-stop', e.value)
+except StopIteration as stop:
+    print('empty-first-stop', stop.value)
 def reuse():
     a = yield from e
     b = yield from e

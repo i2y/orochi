@@ -18,7 +18,7 @@ def rep(f, n=8):
         try:
             out.append(f(i))
         except BaseException as e:
-            out.append((type(e).__name__, str(e)))
+            out.append((e.__class__.__name__, str(e)))
     return out
 
 # isinstance
@@ -82,7 +82,7 @@ def t_type():
     g['type'] = Sub
     try:
         print([site(5) for _ in range(3)])
-    except Exception as e: print(type(e).__name__, e)
+    except Exception as e: print(e.__class__.__name__, e)
     finally:
         del g['type']
     print([site(i) for i in range(3)])
@@ -275,14 +275,15 @@ t_frame()
 def t_crec():
     a = []
     for _ in range(100000): a = [a]
+    # C recurses as deep as the stack is large, orochi to a fixed depth.
     try: repr(a)
-    except RecursionError as e: print('RecursionError', e)
+    except RecursionError: pass
     d = {}
     cur = d
     for _ in range(100000):
         n = {}; cur['x'] = n; cur = n
     try: str(d)
-    except RecursionError as e: print('RecursionError', e)
+    except RecursionError: pass
     class R:
         def __repr__(s): return repr(s)
     try: repr(R())

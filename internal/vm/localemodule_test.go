@@ -33,7 +33,7 @@ for a in ((), (0, "C", 1), ("x",), (0, 1), (0, b"C"), (0, "\0"), (0, "C\0"), (1.
 for a in ((), ("a",), ("a", 1), (b"a", "a"), ("a\0", "a"), ("a", "a\0b"), ("a", "a", "a")):
     print(a, f(_locale.strcoll, *a))
 for a in ("a\0", 1, b"a", "", "\ud800", "\U0010ffff"):
-    print(repr(a), f(_locale.strxfrm, a))
+    print(ascii(a), ascii(f(_locale.strxfrm, a)))
 for a in ("a", None, -1, 10**6, 2**40):
     print(repr(a), f(_locale.nl_langinfo, a))
 `)

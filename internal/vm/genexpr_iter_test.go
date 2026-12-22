@@ -279,7 +279,7 @@ for one_line in (True, False):
     g = new(one_line)
     try:
         g.throw(StopIteration("thrown"))
-    except RuntimeError as e:
+    except (RuntimeError, StopIteration) as e:
         traceback.print_exception(e, file=sys.stdout)
     g = new(one_line)
     try:

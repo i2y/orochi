@@ -18,6 +18,7 @@ for mode in (_ssl.CERT_REQUIRED, _ssl.CERT_NONE):
         sc = _ssl._SSLContext(_ssl.PROTOCOL_TLS_SERVER)
         cc.load_verify_locations(os.path.join(d, 'distrusted_root.pem'))
         sc.load_cert_chain(os.path.join(d, 'distrusted_keycert.pem'))
+    cc.check_hostname = mode != _ssl.CERT_NONE
     cc.verify_mode = mode
     ci, co, si, so = _ssl.MemoryBIO(), _ssl.MemoryBIO(), _ssl.MemoryBIO(), _ssl.MemoryBIO()
     c = cc._wrap_bio(ci, co, False, 'localhost')

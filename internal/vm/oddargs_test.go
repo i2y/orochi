@@ -20,7 +20,7 @@ def t(f, *args, **kwargs):
     except BaseException as e:
         print(type(e).__name__, e, getattr(e, '__notes__', ''))
     else:
-        print('->', r if type(r) in (int, str, bytes, bool, tuple, list, dict, type(None)) else type(r))
+        print('->', ascii(r) if type(r) in (int, str, bytes, bool, tuple, list, dict, type(None)) else type(r))
 class Index:
     def __init__(self, r): self.r = r
     def __index__(self):
@@ -55,9 +55,9 @@ func TestOddArgsSequenceSuite(t *testing.T) {
 import operator, decimal, sqlite3, io, _bz2, _struct, collections, functools, re, _thread, datetime, contextvars, types, weakref, sys, random, itertools, zlib, _csv, array, _queue, select, _asyncio, time
 class Plain: pass
 class Slots: __slots__ = ('a',)
-for o in Plain(), Slots(), ExceptionGroup('a', [ValueError()]), io.IOBase(), decimal.Context(), sqlite3.connect(':memory:'), io.BytesIO(), _bz2.BZ2Compressor(),
-          _struct.Struct('i'), functools.partial(len), re.compile('a'), re.match('a', 'a'), _thread.RLock(), datetime.date.today(), datetime.timezone.utc, contextvars.copy_context(),
-          contextvars.ContextVar('a'), types.SimpleNamespace(), list[int], weakref.ref(Plain), int | str, random.Random(), itertools.count(), zlib.compressobj(),
+for o in Plain(), Slots(), ExceptionGroup('a', [ValueError()]), io.IOBase(), decimal.Context(), sqlite3.connect(':memory:'), io.BytesIO(), _bz2.BZ2Compressor(), \
+          _struct.Struct('i'), functools.partial(len), re.compile('a'), re.match('a', 'a'), _thread.RLock(), datetime.date.today(), datetime.timezone.utc, contextvars.copy_context(), \
+          contextvars.ContextVar('a'), types.SimpleNamespace(), list[int], weakref.ref(Plain), int | str, random.Random(), itertools.count(), zlib.compressobj(), \
           _csv.reader([]), _queue.SimpleQueue(), iter(collections.deque()), sys.flags, time.gmtime(0), iter(array.array('i')):
     print(type(o).__name__)
     for k in 5, 2**100, Index(3), Index(ZeroDivisionError('boom')), Index('a'), 'a', 1.5, slice(1, 2):
@@ -867,7 +867,7 @@ C.__name__ = ''
 print(ascii(C.__name__))
 class E: pass
 E.__name__ = ''
-t(type('', (E,), {}).g)
+t(getattr, type('', (E,), {}), 'g')
 t(type, '', (bool,), {})
 import enum, collections, typing
 t(type, 'a\0b', (), {})
@@ -890,9 +890,9 @@ def tr(f, ev, arg):
     if f.f_code.co_filename == 'f':
         out.append((ev, f.f_lineno))
         return tr
-for e in '''(N\n or N) and N@(N\n or N) and (\nN)@(N\n and N) or (\nN)@N or (N\n and N) or (\nN or N)@N\n or (N\n or (N\n or N)\n or N)\n or N@N\n and (N\n and (N\n and N)\n and N)\n and N@((N\n and N)\n or N)\n and (N\n or N)@(N\n or (N\n and (N\n or N)))\n and N@((N\n or 1)\n and (0\n or N))\n or N@(N\n and N\n and ()) or (\nN)@N\n and ('x'\n and N)\n and N@N\n or (None\n or N) or (0 or 1)\n or N@(N\n and (0\n and N))\n or N@(N\n and (5\n or N))\n and N@(N\n or not N)\n and N@(N\n or (N if N else N))\n and N'''.split('@'):
+for e in '''(N\n or N) and N@(N\n or N) and (\nN)@(N\n and N) or (\nN)@N or (N\n and N) or (\nN or N)@N\n or (N\n or (N\n or N)\n or N)\n or N@N\n and (N\n and (N\n and N)\n and N)\n and N@((N\n and N)\n or N)\n and (N\n or N)@(N\n or (N\n and (N\n or N)))\n and N@((N\n or 1)\n and (0\n or N))\n or N@(N\n and N\n and ()) or (\nN)@N\n and ('x'\n and N)\n and N@N\n or (none\n or N) or (0 or 1)\n or N@(N\n and (0\n and N))\n or N@(N\n and (5\n or N))\n and N@(N\n or not N)\n and N@(N\n or (N if N else N))\n and N'''.split('@'):
     p = e.split('N'); m = len(p) - 1
-    s = p[0] + ''.join('v%d' % i + x for i, x in enumerate(p[1:]))
+    s = p[0] + ''.join('v%d' % i + x for i, x in enumerate(p[1:])).replace('none', 'None')
     c = compile('r = (' + s + ')', 'f', 'exec')
     for bits in range(1 << m):
         for bad in (None, *range(m)):

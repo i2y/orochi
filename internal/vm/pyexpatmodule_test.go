@@ -334,11 +334,11 @@ print('readback', p4.EndElementHandler is f, p4.CommentHandler)
 func TestPyexpatDoctypeSameAsCPython(t *testing.T) {
 	checkSameAsCPython(t, `
 import xml.parsers.expat as expat
-doc = ''' + "'" + '''<?xml version="1.0"?>
+doc = '''<?xml version="1.0"?>
 <!DOCTYPE root PUBLIC "-//pub//id" "sysid" [
 <!ELEMENT root ANY>
 ]>
-<root/>''' + "'" + '''
+<root/>'''
 p = expat.ParserCreate()
 out = []
 p.StartDoctypeDeclHandler = lambda *a: out.append(('dtstart',) + a)
@@ -385,7 +385,10 @@ out = []
 p.CharacterDataHandler = out.append
 p.Parse('<d>' + 'x' * 5000 + '</d>', True)
 print('large chars len', len(out[0]), len(out))
-p.Parse('', True)
+try:
+    p.Parse('', True)
+except expat.ExpatError as e:
+    print('after the end', e, e.code)
 
 # error positions across newlines
 for nl in ('\\n', '\\r', '\\r\\n'):
@@ -467,11 +470,16 @@ for decl in ("<?xml version='1.0' standalone='yes'?>", "<?xml version='1.0' stan
     print('standalone', 'yes' in decl, out)
 
 # skipped entities: undefined general entity with a skipped handler
-p = expat.ParserCreate()
-out = []
-p.SkippedEntityHandler = lambda n, ispe: out.append(('skip', n, ispe))
-p.Parse('<!DOCTYPE d [<!ENTITY % pe "<!ENTITY ge \'text\'>">]><d>&ge;</d>', True)
-print('skipped', out)
+for dtd in ('[<!ENTITY % pe "<!ENTITY ge \'text\'>">]', '[<!ENTITY % pe "<!ENTITY ge \'text\'>"> %pe;]', 'SYSTEM "x"', 'SYSTEM "x" [%pe;]'):
+    p = expat.ParserCreate()
+    out = []
+    p.SkippedEntityHandler = lambda n, ispe: out.append(('skip', n, ispe))
+    p.CharacterDataHandler = lambda s: out.append(s)
+    try:
+        p.Parse('<!DOCTYPE d ' + dtd + '><d>&ge;</d>', True)
+    except expat.ExpatError as e:
+        print(e)
+    print('skipped', out)
 
 # xml decl standalone attribute reported as 1/0/-1
 for decl in ("<?xml version='1.0' encoding='utf-8' standalone='yes'?>", "<?xml version='1.0' standalone='no'?>", '<?xml version="1.0"?>'):

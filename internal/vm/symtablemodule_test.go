@@ -143,7 +143,7 @@ print([m for m in dir(top) if not m.startswith('_')])
 f = [c for c in top.get_children() if c.get_name() == 'f'][0]
 print(f.is_nested() if hasattr(f, 'is_nested') else '-', f.get_parameters() if hasattr(f, 'get_parameters') else '-')
 print(f.get_locals(), f.get_globals(), f.get_frees(), f.get_nonlocals())
-print(top.get_locals(), top.get_globals())
+print(sorted(top.get_identifiers()), sorted(s.get_name() for s in top.get_symbols()))
 print(symtable.SymbolTableType.MODULE, symtable.SymbolTableType.FUNCTION, symtable.SymbolTableType.CLASS)
 `)
 }

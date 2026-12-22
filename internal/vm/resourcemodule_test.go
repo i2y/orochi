@@ -168,12 +168,12 @@ def hook(ev, args):
         print(ev, [a == (soft, hard) or a for a in args])
 sys.addaudithook(hook)
 check(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
-check(resource.setrlimit, resource.RLIM_NLIMITS, (soft, hard))
+check(resource.setrlimit, 1000, (soft, hard))
 check(resource.setrlimit, resource.RLIMIT_NOFILE, 'x')
 if hasattr(resource, 'prlimit'):
     resource.prlimit(0, resource.RLIMIT_NOFILE)
     resource.prlimit(0, resource.RLIMIT_NOFILE, (soft, hard))
-    check(resource.prlimit, 0, resource.RLIM_NLIMITS)
+    check(resource.prlimit, 0, 1000)
 def deny(ev, args):
     if ev.startswith('resource.'):
         raise RuntimeError('denied')

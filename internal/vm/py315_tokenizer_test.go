@@ -259,8 +259,9 @@ def code(src):
 
 for src in ('1 <> 2\n', '(]\n', 'x = (1,\n2]\n', 'f"{(]}"\n', 'f"{a)}"\n', 'a = (\n    1,\n    2\n]\n'):
     code(src)
-code_ = compile('1 <> 2', '<s>', 'eval', 0x40000)
-print(code_.co_consts)
+import __future__
+code_ = compile('1 <> 2', '<s>', 'eval', __future__.barry_as_FLUFL.compiler_flag)
+print(code_.co_consts, eval(code_))
 `)
 }
 

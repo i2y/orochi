@@ -83,9 +83,13 @@ for tz in good:
         for w in when:
             for fold in (0, 1):
                 a = w.replace(tzinfo=z, fold=fold)
-                u = z.fromutc(w.replace(tzinfo=z))
-                h.append((a.utcoffset(), a.dst(), a.tzname(), u, u.fold))
-        print(tz, len(trans), datetime.time(1, tzinfo=z).utcoffset())
+                try:
+                    u = z.fromutc(w.replace(tzinfo=z))
+                except (OverflowError, ValueError) as e:
+                    h.append((tri(a.utcoffset), tri(a.dst), tri(a.tzname), e))
+                else:
+                    h.append((tri(a.utcoffset), tri(a.dst), tri(a.tzname), u, u.fold))
+        print(tz, len(trans), tri(datetime.time(1, tzinfo=z).utcoffset))
         for x in h: print(*x)
 for tz in bad:
     print(tz, tri(Z.from_file, tzif(tz)).startswith('zone') or tri(Z.from_file, tzif(tz)))
