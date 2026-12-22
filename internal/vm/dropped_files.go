@@ -202,6 +202,30 @@ func nativeFinalizer(o *Object) bool {
 	return false
 }
 
+// nativeOnceUnused reports whether o is a file object of C over a buffered file
+// that a thread is using, so that nativeFinalizer may accept o when the thread is
+// done.
+func nativeOnceUnused(o *Object) bool {
+	for range 3 {
+		var under Value
+		switch o.ObType {
+		case &PyTextIOWrapper_Type:
+			under = cast[textio](o).buffer
+		case &PyBufferedReader_Type, &PyBufferedWriter_Type, &PyBufferedRandom_Type:
+			b := cast[buffered](o)
+			if b.owner != 0 {
+				return true
+			}
+			under = b.raw
+		}
+		if under.O == nil {
+			return false
+		}
+		o = under.O
+	}
+	return false
+}
+
 // usesBusyFile reports whether the finalizer of o may ask for the lock of a
 // buffered file that a thread has: o is a file object over it, or an object
 // with one as an attribute.

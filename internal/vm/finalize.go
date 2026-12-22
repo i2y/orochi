@@ -848,6 +848,8 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 		for _, q := range *list {
 			switch {
 			case !may(&q):
+				// Such a file can become native with nothing added to the queue.
+				waiting = waiting || q.o != nil && nativeOnceUnused(q.o)
 				left = append(left, q)
 			case q.late || waits[q.o]:
 				waiting = true

@@ -27,3 +27,5 @@ func usesBusyFile(o *Object) bool { return false }
 
 // nativeFinalizer is dropped_files.go's.
 func nativeFinalizer(o *Object) bool { return false }
+
+func nativeOnceUnused(o *Object) bool { return false }
