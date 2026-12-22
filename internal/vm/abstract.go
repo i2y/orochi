@@ -642,34 +642,47 @@ func _PyNumber_InPlacePowerNoMod(ts *ThreadState, lhs, rhs Value) Value {
 
 // Unary operators and functions
 
-// unaryOp calls the unary slot op of o's type.
+// unaryOp calls the unary slot op of the type of o, which is not NULL.
 func unaryOp(ts *ThreadState, o Value, op unaryfunc, descr string) Value {
-	if o.IsNULL() {
-		return null_error(ts)
-	}
 	if op != nil {
 		return op(ts, o)
 	}
 	return type_error(ts, "bad operand type for "+descr+": '%.200s'", o)
 }
 
+// orochi: C's checks of o for NULL are in the testcapi build only: only a C
+// function passes it, and with them the evaluation loop does not inline
+// these functions.
+
 // PyNumber_Negative returns -o.
 func PyNumber_Negative(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbNegative, "unary -")
 }
 
 // PyNumber_Positive returns +o.
 func PyNumber_Positive(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbPositive, "unary +")
 }
 
 // PyNumber_Invert returns ~o.
 func PyNumber_Invert(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbInvert, "unary ~")
 }
 
 // PyNumber_Absolute returns abs(o).
 func PyNumber_Absolute(ts *ThreadState, o Value) Value {
+	if testcapiBuild && o.IsNULL() {
+		return null_error(ts)
+	}
 	return unaryOp(ts, o, Py_TYPE(o).NbAbsolute, "abs()")
 }
 

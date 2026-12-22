@@ -121,6 +121,14 @@ func do_richcompare(ts *ThreadState, v, w Value, op int) Value {
 
 // PyObject_RichCompare compares v and w with the operator op (Py_LT, ...).
 func PyObject_RichCompare(ts *ThreadState, v, w Value, op int) Value {
+	// orochi: only the testcapi build has C's check, which costs a clock
+	// cycle on a hot path; no caller in Go passes NULL.
+	if testcapiBuild && (v.IsNULL() || w.IsNULL()) {
+		if PyErr_Occurred(ts) == nil {
+			PyErr_BadInternalCall(ts)
+		}
+		return NULL
+	}
 	if _Py_EnterRecursiveCallTstate(ts, " in comparison") != 0 {
 		return NULL
 	}
