@@ -42,7 +42,6 @@ package vm
 import (
 	"crypto/hmac"
 	"crypto/md5"
-	"crypto/pbkdf2"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha3"
@@ -1338,11 +1337,18 @@ func pbkdf2_hmac_impl(ts *ThreadState, module Value, hash_name string,
 	{
 		var key []byte
 		var err error
+		stop := kdfStop(ts)            // orochi: a Run's cancellation ends it (scrypt.go)
 		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-		key, err = pbkdf2.Key(digest.newHash, string(password.Buf[:password.Len]),
-			salt.Buf[:salt.Len], int(iterations), int(dklen))
+		key, err = pbkdf2Key(digest.newHash, string(password.Buf[:password.Len]),
+			salt.Buf[:salt.Len], int(iterations), int(dklen), stop)
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 
+		if err == errKDFStopped {
+			if PyErr_CheckSignals(ts) == 0 {
+				return pbkdf2_hmac_impl(ts, module, hash_name, password, salt, iterations, dklen_obj)
+			}
+			goto end
+		}
 		if err != nil {
 			notify_ssl_error_occurred_in(ts, "PKCS5_PBKDF2_HMAC")
 			goto end
@@ -1501,10 +1507,20 @@ func _hashlib_scrypt_impl(ts *ThreadState, module Value, password, salt *Py_buff
 	// and r and p are small.
 	var key []byte
 	var err error
-	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-	key, err = scryptKey(password.Buf[:password.Len], salt.Buf[:salt.Len],
-		int(n), int(r), int(p), int(dklen))
-	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+	for {
+		stop := kdfStop(ts)            // orochi: a Run's cancellation ends it (scrypt.go)
+		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+		key, err = scryptKey(password.Buf[:password.Len], salt.Buf[:salt.Len],
+			int(n), int(r), int(p), int(dklen), stop)
+		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+		if err != errKDFStopped {
+			break
+		}
+		if PyErr_CheckSignals(ts) != 0 {
+			return NULL
+		}
+		// The interrupt waits for the end of the import lock: begin again.
+	}
 
 	if err != nil {
 		notify_ssl_error_occurred_in(ts, "EVP_PBE_scrypt")
