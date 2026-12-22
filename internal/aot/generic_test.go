@@ -116,11 +116,9 @@ def only(n: int):
 	}
 }
 
-// TestGenericOverrides has a function with generic instructions call a method
-// that several classes have: its compiled code, where all of them compile but
-// those that only raise, and else what the interpreter's code finds.
-func TestGenericOverrides(t *testing.T) {
-	const src = `
+// overrides has two methods in several classes: those of area compile, but
+// for one that only raises, and one of those of name does not.
+const overrides = `
 class Shape:
     def __init__(self, x: int):
         self.x = x
@@ -139,14 +137,13 @@ class Other(Shape):
     def name(self) -> int:
         exec("pass")
         return self.x
-def f(a: Shape, n: int):
-    import sys
-    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17
-    return s + a.area() + a.name()
 `
-	rep := mustPick(t, src)
-	f := accepted(t, rep, "f", "(a: Shape, n: int) -> int")
-	calls := instrs(f, bytecode.OpCall, 23)
+
+// checkOverrides checks the calls of area and name on the line of f: that of
+// area is typed, and what the interpreter's code finds is called for name.
+func checkOverrides(t *testing.T, f *Function, line int) {
+	t.Helper()
+	calls := instrs(f, bytecode.OpCall, line)
 	if len(calls) != 2 {
 		t.Fatalf("%d calls\n%s", len(calls), f.Dump())
 	}
@@ -156,9 +153,40 @@ def f(a: Shape, n: int):
 	if ti := f.Instrs[calls[1]]; ti.Call != nil || ti.info.Class != opGeneric {
 		t.Errorf("the call of name is %+v", ti)
 	}
+}
+
+// TestGenericOverrides has a function with generic instructions call a method
+// that several classes have: its compiled code, where all of them compile but
+// those that only raise, and else what the interpreter's code finds.
+func TestGenericOverrides(t *testing.T) {
+	const src = overrides + `
+def f(a: Shape, n: int):
+    import sys
+    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17
+    return s + a.area() + a.name()
+`
+	rep := mustPick(t, src)
+	f := accepted(t, rep, "f", "(a: Shape, n: int) -> int")
+	checkOverrides(t, f, 24)
 	if v := rep.Verdict("f"); v.Interpreted != 3 { // the import, the method and its call
 		t.Errorf("%d generic instructions\n%s", v.Interpreted, f.Dump())
 	}
+}
+
+// TestLoopOverrides is TestGenericOverrides for a loop.
+func TestLoopOverrides(t *testing.T) {
+	const src = overrides + `
+def f(shapes: list[Shape], n: int):
+    s = 0
+    for a in shapes:
+        s += a.area() * n - a.name()
+    return s
+`
+	rep := mustPick(t, src)
+	if len(rep.Loops) != 1 {
+		t.Fatalf("%d loops", len(rep.Loops))
+	}
+	checkOverrides(t, rep.Loops[0].Func, 24)
 }
 
 // TestGenericBranches rejects a function with a generic instruction whose typed

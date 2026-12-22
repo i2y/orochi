@@ -212,27 +212,12 @@ type loopScope struct {
 func (s *loopScope) adapt(a *analysis, pc int, in []aval, f *form) {
 	ins := a.co.Instrs[pc]
 	typed := f.rule != nil && f.rule.emit != nil
-	// The functions that it needs, one of which has to compile.
-	var refs []*funcRef
-	if f.Call != nil {
-		refs = f.Call.refs()
-	}
-	switch load := f.Data.(type) {
-	case *attrLoad:
-		if load.ref != nil {
-			refs = append(refs, load.ref)
-		}
-	case *classFunc:
-		refs = append(refs, load.ref)
-	case *boundMethod:
-		refs = append(refs, load.refs...)
-	}
 	if slices.Contains(f.Stops, StopOperand) {
 		if _, ok := f.Data.(*expected); !ok && f.rule != nil && quickOp(ins.Op) {
 			typed = false // the generic form goes on in the loop, whatever the operands are
 		}
 	}
-	if len(refs) > 0 && !slices.ContainsFunc(refs, func(ref *funcRef) bool { return ref != nil && ref.cand != nil && ref.cand.fn != nil }) {
+	if !callsAll(f.needs(), func(c *candidate) bool { return c.fn != nil }) {
 		typed = false
 	}
 	if ins.Op == bytecode.OpLoadSuperAttr || ins.Op == bytecode.OpLoadDeref && slices.ContainsFunc(f.Writes, func(w regType) bool { return w.Type.Kind == KindClass }) {

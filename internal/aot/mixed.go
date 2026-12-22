@@ -58,7 +58,7 @@ func (s *mixedScope) adapt(a *analysis, pc int, in []aval, f *form) {
 		return
 	}
 	ins := a.co.Instrs[pc]
-	typed := f.rule != nil && f.rule.emit != nil && f.why == nil && s.callsAll(f.needs())
+	typed := f.rule != nil && f.rule.emit != nil && f.why == nil && callsAll(f.needs(), s.compiles)
 	switch {
 	case ins.Op == bytecode.OpLoadSuperAttr && ins.Flags&2 == 0:
 		s.plainSuper = s.plainSuper || !typed
@@ -98,17 +98,17 @@ func (s *mixedScope) adapt(a *analysis, pc int, in []aval, f *form) {
 	*f = raises
 }
 
-// callsAll reports whether all functions that refs are compile: a call of a
-// method that several classes have goes on in the interpreter for good where
-// that of the object does not. One that only raises does not count, as the
-// method of a base class whose subclasses all have their own.
-func (s *mixedScope) callsAll(refs []*funcRef) bool {
+// callsAll reports whether all functions that refs are compile, as compiles
+// says: a call of a method that several classes have goes on in the interpreter
+// where that of the object does not. One that only raises does not count, as
+// the method of a base class whose subclasses all have their own.
+func callsAll(refs []*funcRef, compiles func(c *candidate) bool) bool {
 	some := len(refs) == 0
 	for _, ref := range refs {
 		switch {
 		case ref == nil || ref.cand == nil:
 			return false
-		case s.compiles(ref.cand):
+		case compiles(ref.cand):
 			some = true
 		case returns(ref.cand.code):
 			return false
