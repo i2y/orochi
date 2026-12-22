@@ -493,7 +493,7 @@ func (c *compiler) enterScope(name string, scopeType int, key any, lineno int, p
 	if scopeType == COMPILE_SCOPE_MODULE {
 		resumeLine = 0
 	}
-	c.u.seq.emit(location{Lineno: resumeLine, EndLineno: resumeLine, ColOffset: 0, EndColOffset: 0}, bytecode.OpNop, nopResume, 0, 0, 0)
+	c.u.seq.emit(location{Lineno: resumeLine, EndLineno: lineno, ColOffset: 0, EndColOffset: 0}, bytecode.OpNop, nopResume, 0, 0, 0)
 	return true
 }
 

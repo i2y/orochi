@@ -1622,3 +1622,51 @@ for traced in False, True:
         print(log)
 `)
 }
+
+// The RESUME of a function has the line of the function and no columns, also
+// where the body is on the same line: an exception that is raised as the
+// function starts (by a signal handler) has a traceback line without carets.
+func TestResumePositionMatchesCPython(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, types
+def codes(c):
+    yield c
+    for k in c.co_consts:
+        if isinstance(k, types.CodeType): yield from codes(k)
+for src in ('f = lambda *a: None', 'def f(x): return x', 'def f(): pass', 'def f(): "doc"',
+            'class C: x = 1', 'class C:\n    x = 1', 'f = lambda: [x for x in y]', 'def f():\n    return 1',
+            '@d\ndef f(): 1', 'def f(x):\n while 1: pass', '\n\nx = 1', ''):
+    for c in codes(compile(src, 's', 'exec')):
+        print(repr(src), c.co_name, next(c.co_positions()), c.co_firstlineno, next(c.co_lines())[2])
+def events(src, *args):
+    env = {}
+    exec(compile(src, 'one', 'exec'), env)
+    log = []
+    def trace(frame, event, arg):
+        if frame.f_code.co_filename != 'one': return None
+        log.append((event, frame.f_lineno, frame.f_code.co_name))
+        return trace
+    sys.settrace(trace)
+    try: env['f'](*args)
+    finally: sys.settrace(None)
+    m = sys.monitoring; e = m.events
+    m.use_tool_id(3, 'test')
+    for name in 'PY_START', 'LINE', 'JUMP', 'BRANCH_LEFT', 'BRANCH_RIGHT', 'PY_RETURN', 'PY_YIELD':
+        def callback(code, arg, *rest, name=name):
+            if code.co_filename == 'one': log.append((name, arg if name == 'LINE' else code.co_name))
+        m.register_callback(3, getattr(e, name), callback)
+        m.set_events(3, m.get_events(3) | getattr(e, name))
+    try: env['f'](*args)
+    finally:
+        m.set_events(3, 0)
+        m.free_tool_id(3)
+    print(repr(src), log)
+events('f = lambda *a: None')
+events('def f(x): return x', 1)
+events('def f(x): return sorted(x, key=lambda y: -y)', [1, 2])
+events('def f(x): return list(y for y in x)', [1, 2])
+events('def f(x): return [y for y in x]', [1, 2])
+events('def f(x):\n while x: x -= 1', 2)
+events('def f(x):\n  return x', 2)
+`)
+}

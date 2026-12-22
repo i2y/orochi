@@ -14,7 +14,6 @@ package compiler
 import (
 	"fmt"
 	"math/bits"
-	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -79,7 +78,7 @@ const (
 	// JUMP_IF_FALSE or JUMP_IF_TRUE, which leave the value that they test as
 	// the result of the expression. Without it, it is a POP_JUMP_IF_*.
 	jumpKeepsValue = 1
-	// nopResume makes an OpNop C's RESUME.
+	// nopResume makes an OpNop C's RESUME, which no pass removes.
 	nopResume = 1
 	// nopStackOp makes an OpNop an operation of C that only moves or drops
 	// stack entries (compiler.stackOps). The passes see it as C's do, as an
@@ -89,8 +88,6 @@ const (
 )
 
 func isNop(in *cfgInstr) bool { return in.in.Op == bytecode.OpNop && in.in.Flags == 0 }
-
-func isResume(in cfgInstr) bool { return in.in.Op == bytecode.OpNop && in.in.Flags&nopResume != 0 }
 
 // setNop is INSTR_SET_OP0(instr, NOP).
 func (i *cfgInstr) setNop() {
@@ -1478,20 +1475,6 @@ func (g *cfgBuilder) toInstructionSequence() ([]bytecode.Instr, []bytecode.Posit
 
 	/* Order of basic blocks must have been determined by now */
 	g.normalizeJumps()
-
-	// orochi: a RESUME on the line of the instruction after it is left out: the
-	// start of the frame stands for it (monitoringFrameEntry).
-	e := g.entryblock
-	if resume := slices.IndexFunc(e.instr, isResume); resume >= 0 {
-		next := e
-		at := resume + 1
-		if at == len(e.instr) {
-			next, at = nextNonemptyBlock(e.next), 0
-		}
-		if next != nil && next.instr[at].loc.Line == e.instr[resume].loc.Line {
-			e.instr = slices.Delete(e.instr, resume, resume+1)
-		}
-	}
 
 	jumpLines := g.jumpLines()
 	lineno := int32(-1) // that of the block before, when it goes on to b
