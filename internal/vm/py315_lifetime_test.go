@@ -120,3 +120,79 @@ with concurrent.futures.ThreadPoolExecutor(2) as ex:
     print(alive)
 `)
 }
+
+// TestSqliteCloseReleasesLocks checks that close() releases the locks of the
+// database when the program has dropped a cursor with rows still to fetch,
+// and what the cursors do after the connection is closed: by the program,
+// by a function that their statement calls, or by a converter.
+func TestSqliteCloseReleasesLocks(t *testing.T) {
+	checkSameAsCPython(t, `
+import os, shutil, sqlite3, tempfile
+d = tempfile.mkdtemp()
+path = os.path.join(d, 'a.db')
+def show(f):
+    try:
+        print(f())
+    except Exception as e:
+        print(type(e).__name__, e)
+def second(what):
+    c = sqlite3.connect(path, timeout=0)
+    try:
+        c.execute('create table if not exists u%s(x)' % what)
+        c.execute('insert into t values (9)')
+        c.commit()
+        print(what, 'ok')
+    except sqlite3.Error as e:
+        print(what, type(e).__name__, e)
+    c.close()
+try:
+    c = sqlite3.connect(path)
+    c.execute('create table t(x)')
+    c.executemany('insert into t values (?)', [(i,) for i in range(100)])
+    c.commit()
+    c.execute('select x from t')
+    c.close()
+    second('select')
+    c = sqlite3.connect(path)
+    c.execute('PRAGMA journal_mode = wal')
+    c.close()
+    second('wal')
+    c = sqlite3.connect(path)
+    c.execute('begin immediate')
+    c.execute('insert into t values (1000)')
+    next(c.execute('select x from t'))
+    c.close()
+    second('begin')
+
+    c = sqlite3.connect(path)
+    cur = c.execute('select x from t')
+    print(next(cur))
+    c.close()
+    for f in (cur.fetchone, cur.fetchall, cur.close, lambda: next(cur), lambda: cur.execute('select 1')):
+        show(f)
+    c = sqlite3.connect(path)
+    def function(x):
+        c.close()
+        return x
+    c.create_function('f', 1, function)
+    show(lambda: c.execute('select f(x) from t limit 3').fetchall())
+    c = sqlite3.connect(path)
+    c.create_function('f', 1, function)
+    show(lambda: c.execute('insert into t values (f(1))').fetchall())
+    c = sqlite3.connect(path, detect_types=sqlite3.PARSE_COLNAMES)
+    def converter(b):
+        c.close()
+        return b
+    sqlite3.register_converter('cc', converter)
+    show(lambda: c.execute('select x as "x [cc]", x + 1 from t limit 3').fetchone())
+    second('last')
+
+    c = sqlite3.connect(':memory:')
+    cur = c.execute('select 1 union select 2 union select 3')
+    print(next(cur))
+    c.__init__(':memory:')
+    show(cur.fetchall)
+finally:
+    shutil.rmtree(d)
+`)
+}

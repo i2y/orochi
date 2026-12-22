@@ -150,18 +150,17 @@ func (set *sqliteStmtSet) remove(s *sqliteStmtState) {
 	set.mu.Unlock()
 }
 
-// finalizeIdle finalizes the statements of the set that no cursor uses. A
-// statement that a cursor uses keeps the database handle (a zombie after
-// sqlite3_close_v2) until the cursor drops it, as in CPython; finalizing it
-// here would free a handle that another thread may be stepping.
-func (set *sqliteStmtSet) finalizeIdle(ts *ThreadState) {
+// finalize finalizes the statements of the set that no cursor uses, or all
+// of them (used). A statement that a cursor uses may be one that another
+// thread steps (see sqliteConnectionDropUsedStatements).
+func (set *sqliteStmtSet) finalize(ts *ThreadState, used bool) {
 	if set == nil {
 		return
 	}
 	set.mu.Lock()
 	var idle []*sqliteStmtState
 	for s := range set.m {
-		if s.ownerToken == 0 {
+		if s.ownerToken == 0 || used {
 			idle = append(idle, s)
 		}
 	}
@@ -169,7 +168,7 @@ func (set *sqliteStmtSet) finalizeIdle(ts *ThreadState) {
 	for _, s := range idle {
 		// Finalizing one releases the GIL: a cursor may take another
 		// meanwhile.
-		if s.ownerToken == 0 {
+		if s.ownerToken == 0 || used {
 			sqliteStmtFinalize(ts, s)
 		}
 	}

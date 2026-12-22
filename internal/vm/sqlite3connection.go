@@ -107,6 +107,9 @@ func sqliteUnuseDB(ts *ThreadState, self *sqliteConnection) {
 		self.closing = self.closing[1:]
 		sqliteCloseDB(ts, db)
 	}
+	if self.db == 0 {
+		sqliteConnectionDropUsedStatements(ts, self)
+	}
 }
 
 func sqliteCloseDB(ts *ThreadState, db uintptr) {
@@ -501,7 +504,22 @@ func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection) int {
 // and stmt_dealloc finalizes them; here they are finalized at once.
 func sqliteConnectionDropStatements(ts *ThreadState, self *sqliteConnection) {
 	self.statementCache = NULL
-	self.stmts.finalizeIdle(ts)
+	self.stmts.finalize(ts, false)
+}
+
+// sqliteConnectionDropUsedStatements finalizes the statements that cursors
+// of self use, once self is closed and no call uses its handle (users): every
+// method of these cursors fails.
+//
+// orochi: CPython's cursors that the program dropped have finalized theirs
+// before close(). Here such a cursor may not be collected yet, and its
+// statement would keep the locks of the database (its read of the rows that
+// were not fetched, or the transaction that close() rolls back), so that the
+// next connection finds the database locked.
+func sqliteConnectionDropUsedStatements(ts *ThreadState, self *sqliteConnection) {
+	if self.users == 0 {
+		self.stmts.finalize(ts, true)
+	}
 }
 
 // sqliteFreeCallbackContexts is free_callback_contexts.
@@ -550,6 +568,7 @@ func sqliteConnectionFinalize(ts *ThreadState, selfV Value) {
 		}
 	}
 	sqliteConnectionDropStatements(ts, con)
+	sqliteConnectionDropUsedStatements(ts, con)
 
 	PyErr_SetRaisedException(ts, exc)
 }
@@ -566,7 +585,9 @@ func sqliteConnectionCloseMethod(ts *ThreadState, selfV Value) Value {
 	}
 	sqliteCloseAllBlobs(ts, self)
 	sqliteConnectionDropStatements(ts, self)
-	if sqliteConnectionClose(ts, self) < 0 {
+	rc := sqliteConnectionClose(ts, self)
+	sqliteConnectionDropUsedStatements(ts, self)
+	if rc < 0 {
 		return NULL
 	}
 	return Py_None
