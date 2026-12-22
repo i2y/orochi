@@ -1847,3 +1847,53 @@ for i in range(5):
     init_again()
 `)
 }
+
+// TestBufferedReadOfImpossibleSize checks that a read of a size that no
+// bytes object can have, or that no address space holds, raises an error and
+// leaves the object usable, also when the file has fewer bytes than that.
+func TestBufferedReadOfImpossibleSize(t *testing.T) {
+	checkSameAsCPython(t, `
+import io, os, sys, tempfile
+
+class Raw(io.RawIOBase):
+    def __init__(self, data): self.f = io.BytesIO(data)
+    def readable(self): return True
+    def readinto(self, b): return self.f.readinto(b)
+
+def show(tag, f):
+    try:
+        print(tag, f())
+    except (MemoryError, OverflowError) as e:
+        print(tag, type(e).__name__, e)
+
+data = b'one\ntwo\nthree\n'
+sizes = [sys.maxsize, sys.maxsize - 32, sys.maxsize - 33, sys.maxsize // 2 + 1, 1 << 48, 1 << 46]
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, 'f')
+    with open(path, 'wb') as f:
+        f.write(data)
+    for name, make in [
+            ('reader', lambda: io.BufferedReader(io.FileIO(path), 4)),
+            ('random', lambda: io.BufferedRandom(io.FileIO(path, 'r+'), 4)),
+            ('pair', lambda: io.BufferedRWPair(io.FileIO(path), io.BytesIO(), 4)),
+            ('raw', lambda: io.BufferedReader(Raw(data), 4))]:
+        for method in 'read1', 'read':
+            for n in sizes:
+                tag = f'{name}.{method}({n:#x})'
+                f = make()
+                show(tag, lambda: getattr(f, method)(n))
+                show(tag + ' again', lambda: getattr(f, method)(n))
+                print(f.read(2), f.read1(100), f.read())
+                # with bytes in the buffer, which read1 returns
+                f = make()
+                print(f.read(1))
+                show(tag + ' after read(1)', lambda: getattr(f, method)(n))
+                print(f.read())
+    f = open(path, 'rb+', buffering=8)
+    f.write(b'ONE')
+    show('after a write', lambda: f.read1(sys.maxsize // 2 + 1))
+    print(f.tell(), f.read1(), f.tell())
+    f.close()
+    print(open(path, 'rb').read())
+`)
+}

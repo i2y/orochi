@@ -1413,11 +1413,7 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 		n = min(have, n)
 		return _bufferedreader_read_fast(ts, self, n)
 	}
-	n = _bufferedreader_read_size(self, n, 0)
-	res = bufferedNewBytes(ts, n)
-	if res == nil {
-		return NULL
-	}
+
 	if !ENTER_BUFFERED(ts, self) {
 		return NULL
 	}
@@ -1430,6 +1426,12 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 		}
 	}
 	_bufferedreader_reset_buf(self)
+	res = _bufferedreader_new_bytes(ts, self, n, 0)
+	if res == nil {
+		LEAVE_BUFFERED(self)
+		return NULL
+	}
+	n = len(res) // see _bufferedreader_new_bytes
 	r = _bufferedreader_raw_read(ts, self, res, n)
 	LEAVE_BUFFERED(self)
 	if r == -1 {
@@ -2336,7 +2338,7 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 
 	// orochi: the memory for what a large n finds in the file, which grows
 	// when there is more (see read_size).
-	res = bufferedNewBytes(ts, _bufferedreader_read_size(self, n, current_size))
+	res = _bufferedreader_new_bytes(ts, self, n, current_size)
 	if res == nil {
 		goto error
 	}
@@ -2435,18 +2437,22 @@ error:
 	return NULL
 }
 
-// _bufferedreader_read_size is the size of the first memory for a read of n
-// bytes, of which the buffer holds current_size: n, but for a large n of an
-// exact FileIO, whose read makes one read of the system.
-func _bufferedreader_read_size(self *buffered, n, current_size int) int {
-	if n <= read_size_first || self.fastClosedChecks == 0 {
-		return n
+// _bufferedreader_new_bytes is C's PyBytesWriter_Create(n) for a read of n
+// bytes, of which the buffer holds current_size: the memory, or nil with an
+// exception set.
+//
+// orochi: for a large n of an exact FileIO, whose read makes one read of the
+// system, it is what that read can return (read_size), so that such a read
+// succeeds where bufferedNewBytes would not allocate n bytes. But a size
+// that is no size of a bytes object raises OverflowError, and one that no
+// address space holds raises MemoryError, as C's malloc fails for it.
+func _bufferedreader_new_bytes(ts *ThreadState, self *buffered, n, current_size int) []byte {
+	if n > read_size_first && uint64(n) < 1<<46 && self.fastClosedChecks != 0 {
+		if raw := PyFileIO_CAST(self.raw); raw.fd >= 0 {
+			n = min(n, current_size+read_size(raw.fd, n))
+		}
 	}
-	raw := PyFileIO_CAST(self.raw)
-	if raw.fd < 0 {
-		return n
-	}
-	return min(n, current_size+read_size(raw.fd, n))
+	return bufferedNewBytes(ts, n)
 }
 
 // growBytes returns more memory for the bytes b, at most size, or nil with
