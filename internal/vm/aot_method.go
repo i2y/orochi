@@ -149,3 +149,31 @@ func aotEnterInit(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *PyFun
 	}
 	return aotInitResult(ts, obj, res), entered
 }
+
+// AOTSuperInit returns what super().__init__ is in the compiled method f, whose
+// first argument self is, when a call of it only keeps the arguments, as
+// BaseException.__init__ does (AOTInitException); else NULL. See aotrt.SuperInit.
+func AOTSuperInit(ts *ThreadState, f *AOTFunc, self Value) Value {
+	cell := aotEnvOf(ts).superCell(f)
+	if cell == nil {
+		return NULL
+	}
+	cls, tp := cell.obRef, Py_TYPE(self)
+	if cls.IsNULL() || !PyType_Check(cls) || !PyType_IsSubtype(tp, asType(cls)) || !aotPlainNames(ts, tp) {
+		return NULL
+	}
+	init := _super_lookup_descr(ts, asType(cls), tp, _Py_ID.__init__.value())
+	if init.IsNULL() || !Py_IS_TYPE(init, &PyWrapperDescr_Type) {
+		return NULL
+	}
+	d := cast[PyWrapperDescrObject](init.O)
+	if d.dWrapped != funcPtr(BaseException_init) || !PyType_IsSubtype(tp, d.dType) || !PyType_IsSubtype(tp, PyExc_BaseException) {
+		return NULL
+	}
+	return init
+}
+
+// AOTInitException is the call of what AOTSuperInit returned for self with args.
+func AOTInitException(self Value, args ...Value) {
+	asBaseException(self).args = _PyTuple_FromArray(args)
+}

@@ -202,6 +202,15 @@ func NewData(ts *Thread, s *NewSite, room int, xs ...Value) Value {
 // NoValue is NULL.
 func NoValue() Value { return vm.NULL }
 
+// SuperInit returns what super().__init__ is in the method f for its first
+// argument self, when all that a call of it does is to keep the arguments of an
+// exception: InitException does that then. It is NULL otherwise. f has to be a
+// function that the closure names.
+func SuperInit(ts *Thread, f *Func, self Value) Value { return vm.AOTSuperInit(ts, f, self) }
+
+// InitException is BaseException.__init__(self, *args).
+func InitException(self Value, args ...Value) { vm.AOTInitException(self, args...) }
+
 // Operators of instances. Code calls the method of a + b, -a or a == b, which a
 // view found (MemberOperator), as it calls another method, where PlainRight and
 // MayOperate allow it. A frameless method never returns NotImplemented, it stops

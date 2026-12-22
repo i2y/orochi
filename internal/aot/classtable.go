@@ -57,6 +57,16 @@ var enumBases = map[string]bool{
 	"enum.Enum": true, "enum.IntEnum": true, "enum.StrEnum": true, "enum.Flag": true, "enum.IntFlag": true, "enum.ReprEnum": true,
 }
 
+// exceptionBases are the builtin exceptions whose __init__ is that of
+// BaseException, which keeps the arguments and does no more.
+var exceptionBases = map[string]bool{
+	"BaseException": true, "Exception": true, "ArithmeticError": true, "AssertionError": true, "BufferError": true, "EOFError": true,
+	"FloatingPointError": true, "GeneratorExit": true, "IndexError": true, "KeyError": true, "KeyboardInterrupt": true, "LookupError": true,
+	"NotImplementedError": true, "OverflowError": true, "RecursionError": true, "ReferenceError": true, "RuntimeError": true,
+	"StopAsyncIteration": true, "SystemError": true, "TypeError": true, "ValueError": true, "ZeroDivisionError": true,
+	"Warning": true, "UserWarning": true, "DeprecationWarning": true, "RuntimeWarning": true,
+}
+
 // linkClasses makes the class table of the modules.
 func linkClasses(units []*pickUnit) *classTable {
 	table := &classTable{classes: map[string]*class{}, loose: map[string]*attribute{}, bound: map[string]*boundMethod{}}
@@ -127,7 +137,7 @@ func (c *class) link(defs map[ast.StmtTy]*defInfo) {
 		case enumBases[x.name]:
 			c.enum, c.outside = true, true
 		case !plainOutside[x.name]:
-			c.outside = true
+			c.outside, c.exception = true, c.exception || exceptionBases[strings.TrimPrefix(x.name, "builtins.")]
 		}
 	}
 	for _, kw := range c.node.Keywords {

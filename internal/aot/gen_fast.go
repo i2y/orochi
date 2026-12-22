@@ -169,7 +169,7 @@ func (fg *funcGen) recordReg(w *bytes.Buffer, pc, r int, t Type, vars func() []s
 		}
 		fmt.Fprintf(w, "rec.Value(%d, %s)\n", r, fg.gf.need(v).value())
 	case t.Kind == KindBound:
-		fmt.Fprintf(w, "rec.Value(%d, %s)\n", r, fg.methodValue(r, fg.g.callFuncs(fg.boundMethod(t))))
+		fmt.Fprintf(w, "rec.Value(%d, %s)\n", r, fg.boundValue(pc, r, t))
 	case t.Kind.isStatic():
 		panic(fmt.Sprintf("aot: r%d holds %s that no name says, at %d", r, t, pc))
 	case t.Kind == KindNull:

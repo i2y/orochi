@@ -418,3 +418,44 @@ def step_cost(s: Step, k: float) -> float:
 def detail(n: int, k: float) -> float:
     d = Detail(n)
     return step_cost(d, k) + Plan("p", n).cost(k) + d.n
+
+
+# super().__init__ of builtin exceptions.
+class Rejected(Exception):
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class Named(KeyError):
+    def __init__(self, name: str, *more) -> None:
+        super().__init__(name, len(more))
+        self.name = name
+
+
+class Bare(ValueError):
+    def __init__(self) -> None:
+        super().__init__()
+
+
+class Both(Rejected, LookupError):
+    def __init__(self, code: int) -> None:
+        super().__init__(code + 1)
+
+
+class Divided(Exception):
+    def __init__(self, a: int, b: int) -> None:
+        super().__init__(a // b, b, 2.5, None, "s")
+
+
+def rejected(n: int) -> int:
+    total = 0
+    for i in range(n):
+        try:
+            if i % 3 == 0:
+                raise Rejected(i)
+            if i % 3 == 1:
+                raise Both(i)
+        except Rejected as e:
+            total += e.code
+    return total

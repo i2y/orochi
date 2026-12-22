@@ -60,6 +60,16 @@ func (fg *funcGen) methodValue(r int, fns []*genFunc) string {
 	return "aotrt.MethodValue(ts, " + f + ")"
 }
 
+// boundValue is the Go of what register r holds before the instruction pc, whose
+// type t is a KindBound, in code that has no variable for it.
+func (fg *funcGen) boundValue(pc, r int, t Type) string {
+	m := fg.boundMethod(t)
+	if m.exception {
+		return fmt.Sprintf("aotrt.SuperInit(ts, &%s, %s)", fg.gf.funcVar(), fg.box(pc, r+1))
+	}
+	return fg.methodValue(r, fg.g.callFuncs(m))
+}
+
 // boundMethod returns what the KindBound type t of a register stands for.
 func (fg *funcGen) boundMethod(t Type) *boundMethod {
 	for pc := range fg.fn.Instrs {
@@ -195,6 +205,16 @@ func emitSuperLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	} else {
 		fg.gf.asks, fg.gf.self = true, true
 	}
+	if m.exception {
+		x := fg.temp("aotrt.Value")
+		fg.line("%s = aotrt.SuperInit(ts, %s, %s)", x, self, fg.box(pc, int(in.B)+2))
+		fg.stopIf(StopMethod, x+".IsNULL()", first)
+		fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, int(in.B)+2))
+		if fg.framed() {
+			fg.assign(A, KindBound, x)
+		}
+		return nil
+	}
 	v, k := fg.member(pc, int(in.B)+2, fmt.Sprintf("{Kind: aotrt.MemberSuper, Name: %q, In: %s, Funcs: %s}", m.name, self, funcList(fns)))
 	fg.stopUnless(fg.methodIndex(A, fns), fmt.Sprintf("%s.Super(%d)", v.view(), k), len(fns), first)
 	fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, int(in.B)+2))
@@ -287,7 +307,18 @@ func (call *Call) hasDefaults() bool {
 // callMethod writes the call at pc of a method that a LoadMethod has loaded.
 func (fg *funcGen) callMethod(pc int, in bytecode.Instr, call *Call) error {
 	B := int(in.B)
-	m := methodChoice{fns: fg.g.callFuncs(fg.boundMethod(fg.slot(pc, B).Type))}
+	bound := fg.boundMethod(fg.slot(pc, B).Type)
+	if bound.exception {
+		fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
+		args := ""
+		for i := range call.explicit() {
+			args += ", " + fg.box(pc, B+2+i)
+		}
+		fg.line("aotrt.InitException(%s%s)", fg.box(pc, B+1), args)
+		fg.assign(int(in.A), KindNone, "")
+		return nil
+	}
+	m := methodChoice{fns: fg.g.callFuncs(bound)}
 	if fg.framed() {
 		m.value = fg.regVar(B, KindBound)
 	} else {

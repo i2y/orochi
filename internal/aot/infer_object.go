@@ -39,6 +39,9 @@ type boundMethod struct {
 	// name.
 	refs               []*funcRef
 	static, super, any bool
+	// exception says that it is no function of the program but the __init__ that
+	// builtin exceptions have, found by super().__init__.
+	exception bool
 }
 
 // returnsFunction are the decorators, besides staticmethod, that return the
@@ -295,6 +298,10 @@ func (st *state) superCall(pc int) (m *boundMethod, ok bool) {
 		return nil, st.refused(ReasonAttribute, "super() of %s", t)
 	}
 	m, why := c.table.boundMethod(c, name, true)
+	if m == nil && name == "__init__" && len(c.superMethods(name)) == 0 && slices.ContainsFunc(c.mro, func(k *class) bool { return k.exception }) {
+		m = &boundMethod{class: c, name: name, super: true, exception: true}
+		c.table.bound[boundName(c, name, true)] = m
+	}
 	if m == nil || m.static {
 		return nil, st.refused(ReasonAttribute, "a call of super().%s in %s, %s", name, c.key, cmp.Or(why, "which is a static method"))
 	}
@@ -398,6 +405,16 @@ func (st *state) callObject(in bytecode.Instr, callee Type, kwnames []string) (o
 
 // callMethod is the call in of the method m.
 func (st *state) callMethod(in bytecode.Instr, m *boundMethod, args []Type, kwnames []string) (opInfo, bool) {
+	if m.exception {
+		if len(kwnames) > 0 {
+			return st.refuse(ReasonCallArgs, "calls the __init__ of an exception with keywords")
+		}
+		return opInfo{
+			Writes: []regType{{in.A, TypeNone}},
+			Stops:  []StopKind{StopCRecursion},
+			Call:   &Call{Kind: CallBuiltin, Name: "BaseException.__init__", Args: append([]Type{st.typ(in.B + 1)}, args...), Self: true, Result: TypeNone},
+		}, true
+	}
 	call := &Call{Kind: CallMethod, Keywords: len(kwnames), Self: !m.static}
 	if call.Self {
 		args = append([]Type{st.typ(in.B + 1)}, args...)
@@ -565,6 +582,9 @@ func (a *analysis) expectedResult(st *state, in bytecode.Instr) Type {
 		}
 	case KindBound:
 		var t Type
+		if a.mod.classes.bound[callee.Name].exception {
+			t = TypeNone
+		}
 		for _, ref := range a.mod.classes.bound[callee.Name].refs {
 			t = Join(t, a.returned(ref))
 		}
