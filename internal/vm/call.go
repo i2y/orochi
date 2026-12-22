@@ -151,6 +151,19 @@ func _PyObject_Call(ts *ThreadState, callable Value, args *TupleObject, kwargs *
 		object_is_not_callable(ts, callable)
 		return NULL
 	}
+	if isFunc(fn, type_tp_call) && !type_has_vectorcall(asType(callable)) {
+		// The type has no vectorcall: its tp_new and tp_init get the tuple
+		// itself, which an exception keeps as its args.
+		if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+			return NULL
+		}
+		if kwargs != nil && PyDict_GET_SIZE(kwargs) == 0 {
+			kwargs = nil
+		}
+		result := type_call(ts, callable, args, kwargs)
+		_Py_LeaveRecursiveCallTstate(ts)
+		return _Py_CheckFunctionResult(ts, callable, result, "")
+	}
 	// Fast path for no keywords
 	if kwargs == nil || PyDict_GET_SIZE(kwargs) == 0 {
 		return _Py_CheckFunctionResult(ts, callable, fn(ts, callable, args.ObItem, nil), "")

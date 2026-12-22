@@ -1367,8 +1367,7 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 	if vc := t.TpVectorcall; vc != nil {
 		return vc(ts, callable, args, kwnames)
 	}
-	if isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
-		t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
+	if type_allocs_and_enters_init(t) {
 		// object_new checks the excess arguments only when object_init is
 		// the init slot too. Here it never is (slot_tp_init is), so it only
 		// allocates. Abstract classes take the ordinary path, whose error
@@ -1410,6 +1409,19 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 		return obj
 	}
 	return callTupleDict(ts, type_call, callable, args, kwnames)
+}
+
+// type_allocs_and_enters_init reports whether a call of t is object_new and
+// the __init__ of a Python class.
+func type_allocs_and_enters_init(t *TypeObject) bool {
+	return isFunc(t.TpNew, object_new) && isFunc(t.TpInit, slot_tp_init) &&
+		t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0
+}
+
+// type_has_vectorcall reports whether type_tp_call calls t without a tuple
+// of its arguments.
+func type_has_vectorcall(t *TypeObject) bool {
+	return t.TpVectorcall != nil || type_allocs_and_enters_init(t)
 }
 
 // type_vectorcall is the tp_vectorcall of type: type(x) without a tuple.
