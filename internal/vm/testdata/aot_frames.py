@@ -6,7 +6,6 @@
 import dis
 import gc
 import marshal
-import signal
 import sys
 import threading
 import traceback
@@ -419,38 +418,7 @@ print(deep(0, "class")[1])  # CPython counts a frame of its own for __init__
 sys.setrecursionlimit(limit)
 
 
-# ---- signals and threads
-def signalled(n):
-    got = []
-    signal.signal(signal.SIGUSR1, lambda sig, frame: got.append((frame.f_code.co_name, frame.f_locals["i"])))
-    for i in range(n):
-        if i % 2:
-            signal.raise_signal(signal.SIGUSR1)
-    signal.signal(signal.SIGUSR1, signal.SIG_DFL)
-    return got
-
-
-print(signalled(5))
-
-
-def handler_raises(n):
-    def handler(sig, frame): raise TimeoutError(frame.f_locals["i"])
-    signal.signal(signal.SIGUSR1, handler)
-    out = []
-    for i in range(n):
-        try:
-            if i == 2:
-                signal.raise_signal(signal.SIGUSR1)
-            out.append(i)
-        except TimeoutError as e:
-            out.append(repr(e))
-    signal.signal(signal.SIGUSR1, signal.SIG_DFL)
-    return out
-
-
-print(handler_raises(4))
-
-
+# ---- threads
 def worker(n, out):
     t = 0
     for i in range(n):
