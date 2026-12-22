@@ -77,6 +77,8 @@ type Rec = vm.AOTRec
 //	RangeIter(reg int, start, step, length int64)    // a new iterator: RangeIter
 //	ListIter(reg int, seq Value, index int64)        // ListIter
 //	TupleIter(reg int, seq Value, index int64)       // TupleIter
+//	StrIter(reg int, seq Value, index int64)         // StrIter
+//	Slice(reg int, start, stop, step int64)          // slice(start, stop, step)
 //
 // and, for a record of AtCall whose callee is the __init__ of the new object
 // obj, called by the CALL of its class:

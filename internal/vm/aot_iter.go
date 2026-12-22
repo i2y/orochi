@@ -139,6 +139,42 @@ func aotFew(it Value) bool {
 	return false
 }
 
+// aotSteady reports whether AOTNext takes every step of the iterator it up to
+// its end, when no other code runs in between, but for one that raises. A
+// step that the interpreter does otherwise may not come after others whose
+// items are thrown away.
+func aotSteady(it Value) bool {
+	switch it.O.ObType {
+	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
+		di := cast[dictiterobject](it.O)
+		if di.diDict == nil {
+			return true
+		}
+		// A zip can end at another iterator before it comes to the step that
+		// finds more keys than the dict had.
+		left := 0
+		for i := di.diPos; i < di.diDict.maKeys.dkNentries; i++ {
+			if !di.diDict.maKeys.dkEntries[i].meValue.IsNULL() {
+				left++
+			}
+		}
+		return di.diUsed == di.diDict.maUsed && left == di.len
+	case &PyEnum_Type:
+		// The numbers stay in int64 for aotMostItems items.
+		en := cast[enumobject](it.O)
+		return en.en_index < math.MaxInt-aotMostItems && aotSteady(en.en_sit)
+	case &PyZip_Type:
+		its := aotZipSafe(it)
+		for _, x := range its {
+			if !aotSteady(x) {
+				return false
+			}
+		}
+		return its != nil
+	}
+	return true
+}
+
 // AOTListOf is list(v) of an iterable. Its list is as large as the
 // interpreter's.
 func AOTListOf(ts *ThreadState, v Value) (Value, bool) {
@@ -174,10 +210,10 @@ func aotListOfIter(ts *ThreadState, l *ListObject, v Value) (Value, bool) {
 		return NULL, false
 	}
 	// The items of an iterator are gone when they are taken, so nothing may
-	// fail then: no memory, or a look at the eval breaker, which the others
-	// have each some thousand items.
+	// stop then: a step that is the interpreter's, no memory, or a look at the
+	// eval breaker, which the others have each some thousand items.
 	fresh := !Is(it, v)
-	if !fresh && (!aotFew(it) || memLimit.Load() != noMemoryLimit) {
+	if !fresh && (!aotFew(it) || !aotSteady(it) || memLimit.Load() != noMemoryLimit) {
 		return NULL, false
 	}
 	// The hint of these types is a C function.

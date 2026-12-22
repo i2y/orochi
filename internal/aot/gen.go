@@ -505,6 +505,7 @@ type funcGen struct {
 	nreg int
 
 	out  bytes.Buffer // the function's code
+	head bytes.Buffer // the code before the first instruction
 	body bytes.Buffer // the instructions of the body
 
 	succs  [][]int
@@ -629,11 +630,14 @@ func (fg *funcGen) iterVars(r int, k Kind) (seq, index string) {
 	return fg.use(tempName(r, k, "sq"), "aotrt.Value"), fg.use(tempName(r, k, "ix"), "int64")
 }
 
-// seqName is the part of the names of the functions of aotrt for a list or
-// a tuple (or its iterator): List or Tuple.
+// seqName is the part of the names of the functions of aotrt for a list, a
+// tuple (or its iterator) or a str: List, Tuple or Str.
 func seqName(k Kind) string {
-	if k == KindTuple || k == KindTupleIter {
+	switch k {
+	case KindTuple, KindTupleIter:
 		return "Tuple"
+	case KindStr:
+		return "Str"
 	}
 	return "List"
 }
@@ -1178,6 +1182,7 @@ func (fg *funcGen) assemble() {
 		}
 	}
 	fg.viewsLine(w)
+	w.Write(fg.head.Bytes())
 	w.Write(fg.body.Bytes())
 	w.Write(fg.tail.Bytes())
 	w.WriteString("}\n\n")

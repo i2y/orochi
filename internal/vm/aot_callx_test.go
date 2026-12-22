@@ -87,7 +87,7 @@ func TestAOTBindArgs(t *testing.T) {
 				npos -= len(kwnames.ObItem)
 			}
 			want := make([]Value, co.coFramesize)
-			failed := initialize_locals(ts, fn, want, args, npos, kwnames) != 0
+			failed := initialize_locals(ts, fn, want, args, npos, kwnames, nil) != 0
 			if failed {
 				PyErr_Clear(ts)
 				raised++

@@ -206,6 +206,55 @@ def f(x):
 	}
 }
 
+// TestInferredParams checks the types that the calls in the program give the
+// parameters.
+func TestInferredParams(t *testing.T) {
+	tests := []struct {
+		name, src string
+		want      string // the accepted functions, and the names of the others
+	}{
+		{"recursion", "def fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\nprint(fib(30))\n", "fib(n: int) -> int"},
+		{"chain", "def h(x):\n    return x * 2\ndef g(x):\n    return h(x)\ndef f():\n    return g(1.5)\nf()\n", "h(x: float) -> float; g(x: float) -> float; f() -> float"},
+		{"through-a-rejected-function", "def g(x):\n    return x + 1\ndef f(n):\n    try:\n        return g(n)\n    except ValueError:\n        pass\nf(3)\n", "g(x: int) -> int; f"},
+		{"through-a-function-that-does-not-compile", "def g(x):\n    return x + 1\ndef f(n):\n    x = 1\n    if n:\n        x = 1.5\n    return g(n) + x\nf(3)\n", "g(x: int) -> int; f"},
+		{"two-types", "def f(x):\n    return x\nf(1)\nf(1.5)\n", "f(x: object) -> object"},
+		{"none-and-a-type", "def f(x):\n    return x is None\nf(None)\nf(1)\n", "f(x: int | None) -> bool"},
+		{"none-alone", "def f(x):\n    return x is None\nf(None)\n", "f(x: object) -> bool"},
+		{"unknown-and-a-type", "def f(x):\n    return x + 1\nf(int(input()))\nf(2)\n", "f(x: int) -> int"},
+		{"after-a-call-of-an-unknown", "def g(x):\n    return x + 1\ndef f():\n    g(int(input()))\n    return g(2)\nf()\n", "g(x: int) -> int; f"},
+		{"no-call", "def f(x):\n    return x\n", "f(x: object) -> object"},
+		{"no-call-and-a-default", "def f(x, n=2, m=None):\n    return n\n", "f(x: object, n: int, m: object) -> int"},
+		{"default-of-a-call", "def f(x, n=2):\n    return x * n\nf(1.5)\n", "f(x: float, n: int) -> float"},
+		{"default-and-another-type", "def f(x, n=2):\n    return x * n\nf(1.5)\nf(1.5, n=0.5)\n", "f"},
+		{"unused-default", "def f(x, n=''):\n    return x * n\nf(1.5, 2)\nf(3.5, 2)\n", "f(x: float, n: int) -> float"},
+		{"used-default-of-another-type", "def f(x, n=''):\n    return x * n\nf(1.5, 2)\nf(3)\n", "f"},
+		{"keywords", "def f(x, *, y):\n    return x * y\nf(y=1.5, x=2)\n", "f(x: int, y: float) -> float"},
+		{"rest", "def f(x, *rest):\n    return x + 1\nf(1, 2.5, None)\n", "f(x: int, rest: tuple[object, ...]) -> int"},
+		{"annotation", "def f(x: float, y):\n    return x * y\nf(1, 2)\n", "f(x: float, y: int) -> float"},
+		{"list", "def f(xs):\n    return xs[0]\nf([1, 2])\n", "f(xs: list[int]) -> int"},
+		{"mutual-recursion", "def even(n):\n    return True if n == 0 else odd(n - 1)\ndef odd(n):\n    return False if n == 0 else even(n - 1)\neven(10)\n", "even(n: int) -> bool; odd(n: int) -> bool"},
+		{"only-each-other", "def f(n):\n    return g(n)\ndef g(n):\n    return f(n)\n", "f(n: object) -> never; g(n: object) -> never"},
+		{"call-with-an-unknown-from-compiled-code", "def g(x):\n    return x + 1\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: int) -> int; f"},
+		{"any-object-does", "def g(x):\n    return x\ndef f(y):\n    g(1)\n    return g(y)\n", "g(x: object) -> object; f(y: object) -> object"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := pickSource(t, tt.src, unitProgramOptions())
+			var got []string
+			for _, v := range p.Modules[0].Report.Verdicts {
+				if v.Accepted {
+					got = append(got, v.QualName+v.Func.Signature())
+				} else {
+					got = append(got, v.QualName)
+				}
+			}
+			if got := strings.Join(got, "; "); got != tt.want {
+				t.Errorf("%s\nwant %s\n%s", got, tt.want, p)
+			}
+		})
+	}
+}
+
 func TestStaleTypes(t *testing.T) {
 	src := `
 def moved(x):

@@ -103,10 +103,15 @@ TUPLES_F = [(), (0.5,), (1.0, -0.0, 2.5), (NAN, INF, -INF), (1.0, 2), TS((1.0, 2
             (1e308, 2.0, 0.5), (-0.0, 0.0), (5e-324, 1.0, -1.0), tuple(rng.uniform(-10.0, 10.0) for _ in range(3))]
 class SS(str):
     pass
-STRS = ['a', 'z', ' ', '\\0', '\\x7f', '\\x80', '\\xe9', '\\u3042', '\\ud800', '\\U0001f600', '\\U0010ffff', '', 'ab', SS('q')]
+STRS = ['a', 'z', ' ', '\0', '\x7f', '\x80', '\xe9', '\u3042', '\ud800', '\U0001f600', '\U0010ffff', '', 'ab', SS('q')]
+# The strs of the operations on text: each width of characters, whitespace and
+# separators, prefixes of each other, long ones, and an instance of a subclass.
+TEXTS = ['ab', '', 'a', '\xe9', 'a\u3042b\U0001f600', 'hello world', SS('sub'), 'b', '\u3042', 'aXbXc', 'abc',
+         '\U0001f600', '\ud800', 'ABab', '\xe9a\xff', ' \t a\n', '\x00', 'a', 'Hello, World! 123', 'a,b,,c',
+         '\u65e5\u672c\u8a9e\u65e5\u672c', 'ab' * 20, 'ab' * 20 + '\u3042', 'x' * 300, '\u01c5\u03a3', 'aeiou', '-12', '3.5e2']
 TUPLES_B = [(), (True,), (False, True), (True, 1), TS((True,)), (False, False), (True, False, True), (None,)]
 POOLS = {'i': INTS, 'f': FLOATS, 'b': BOOLS, 's': SMALL, 'h': SHIFTS,
-         'c': STRS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
+         'c': STRS, 'S': TEXTS, 'L': LISTS_I, 'F': LISTS_F, 'B': LISTS_B, 'T': TUPLES_I, 'U': TUPLES_F, 'W': TUPLES_B}
 
 def fresh(args):
     return tuple(type(a)(a) if isinstance(a, list) else a for a in args)
@@ -142,15 +147,15 @@ def run(name, kinds):
 // diffKinds returns the pools of the arguments of fn: i, f and b for int,
 // float and bool parameters; s, small ints, for the int parameters of a
 // function with a loop or a call, which may run as often as an argument
-// says, or with a list or a tuple parameter, which they index; h, shift
+// says, or with a list, a tuple or a str parameter, which they index; h, shift
 // counts and exponents, for the right operand of << and **, where the
 // interpreter would compute ints of 2**63 bits; c, strs, of one character
-// and of other lengths; L, F and B for lists of
+// and of other lengths, for the functions of ord; S, other strs; L, F and B for lists of
 // ints, floats and bools, T, U and W for tuples of them.
 func diffKinds(fn *aot.Function) string {
 	small := false
 	for _, p := range fn.Params {
-		if p.Kind == aot.KindList || p.Kind == aot.KindTuple {
+		if p.Kind == aot.KindList || p.Kind == aot.KindTuple || p.Kind == aot.KindStr {
 			small = true
 		}
 	}
@@ -171,8 +176,10 @@ func diffKinds(fn *aot.Function) string {
 				letters = "TUW"
 			}
 			b.WriteByte(letters[map[aot.Kind]int{aot.KindInt: 0, aot.KindFloat: 1, aot.KindBool: 2}[p.Elem.Kind]])
-		case p.Kind == aot.KindStr:
+		case p.Kind == aot.KindStr && strings.HasPrefix(fn.Name, "ord_"):
 			b.WriteByte('c')
+		case p.Kind == aot.KindStr:
+			b.WriteByte('S')
 		case p.Kind == aot.KindFloat:
 			b.WriteByte('f')
 		case p.Kind == aot.KindBool:

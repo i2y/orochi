@@ -134,6 +134,8 @@ type analysis struct {
 	ret Type
 	// quiet is set while the reasons of rejections do not matter.
 	quiet bool
+	// solved says that the types of the registers no longer grow.
+	solved bool
 
 	targets []bool // the instructions where a jump or a handler lands
 }
@@ -301,7 +303,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 		// These are for monitoring only.
 		flags &^= bytecode.InstrFlagJumpAfterTaken | bytecode.InstrFlagJumpAfterNotTaken
 	case bytecode.OpEq, bytecode.OpNe, bytecode.OpLt, bytecode.OpLe, bytecode.OpGt, bytecode.OpGe,
-		bytecode.OpIs, bytecode.OpIsNot:
+		bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn:
 		flags &^= bytecode.InstrFlagJumpAfter
 	}
 	if flags != 0 {
@@ -392,6 +394,7 @@ func (a *analysis) run() {
 	}
 	a.quiet = true
 	a.solve(a.entry())
+	a.solved = true
 	a.each(func(pc int, in []aval, f *form) {
 		if ins := a.co.Instrs[pc]; ins.Op == bytecode.OpReturn {
 			a.ret = Join(a.ret, dataType(in[ins.A].typ))

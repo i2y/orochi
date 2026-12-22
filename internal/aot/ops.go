@@ -29,10 +29,10 @@ type OpInfo struct {
 var AcceptedOps = []OpInfo{
 	{bytecode.OpNop, "the function's entry (RESUME), a line without code", "-"},
 	{bytecode.OpMove, "loads and stores of locals, copies of temporaries (x = y, return x, a and b, chained comparisons)", "any type, copied"},
-	{bytecode.OpLoadConst, "a constant; an operation of constants whose result is outside int64 (1 << 64) always stops", "int in int64, float, bool, None; the names of keyword arguments"},
+	{bytecode.OpLoadConst, "a constant; an operation of constants whose result is outside int64 (1 << 64) always stops", "int in int64, float, bool, None, str; a slice, for a subscript of a str; the names of keyword arguments"},
 	{bytecode.OpLoadInt, "an int from 0 to 255 (LOAD_SMALL_INT)", "int"},
 	{bytecode.OpLoadNone, "None, the implicit return None", "None"},
-	{bytecode.OpLoadCommonConstant, "the constants True, False and -1 (LOAD_COMMON_CONSTANT)", "bool, int"},
+	{bytecode.OpLoadCommonConstant, "the constants True, False, -1 and '' (LOAD_COMMON_CONSTANT)", "bool, int, str"},
 	{bytecode.OpLoadNull, "the empty self slot of a call f(...)", "NULL"},
 	{bytecode.OpCheckFast, "a read of a local that may be unbound", "stop if unbound"},
 	{bytecode.OpLoadGlobal, "a global name: an accepted function, math, a builtin", "function, module math, builtin"},
@@ -42,10 +42,10 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpNegative, "-x", "int -> int, bool -> int, float -> float"},
 	{bytecode.OpIntrinsic1, "+x (INTRINSIC_UNARY_POSITIVE only)", "int -> int, bool -> int, float -> float"},
 	{bytecode.OpInvert, "~x", "int -> int (not bool: deprecated, it warns)"},
-	{bytecode.OpNot, "not x", "int, float, bool, None -> bool"},
-	{bytecode.OpAdd, "a + b", "int, int -> int; with a float -> float"},
+	{bytecode.OpNot, "not x", "int, float, bool, None, str -> bool"},
+	{bytecode.OpAdd, "a + b", "int, int -> int; with a float -> float; str, str -> str (StopStr)"},
 	{bytecode.OpSubtract, "a - b", "int, int -> int; with a float -> float"},
-	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float"},
+	{bytecode.OpMultiply, "a * b", "int, int -> int; with a float -> float; str, int or int, str -> str (StopStr)"},
 	{bytecode.OpTrueDivide, "a / b", "int, int -> float (correctly rounded, StopWideDivide); with a float -> float"},
 	{bytecode.OpFloorDivide, "a // b", "int, int -> int; with a float -> float"},
 	{bytecode.OpRemainder, "a % b", "int, int -> int; with a float -> float"},
@@ -67,23 +67,27 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpInplaceAnd, "a &= b", "as And"},
 	{bytecode.OpInplaceOr, "a |= b", "as Or"},
 	{bytecode.OpInplaceXor, "a ^= b", "as Xor"},
-	{bytecode.OpLt, "a < b, chained too", "int, float, bool -> bool (an int and a float compare exactly)"},
+	{bytecode.OpLt, "a < b, chained too", "int, float, bool -> bool (an int and a float compare exactly); str, str -> bool"},
 	{bytecode.OpLe, "a <= b", "as Lt"},
 	{bytecode.OpGt, "a > b", "as Lt"},
 	{bytecode.OpGe, "a >= b", "as Lt"},
-	{bytecode.OpEq, "a == b", "int, float, bool, None -> bool (as Lt; None equals only None)"},
+	{bytecode.OpEq, "a == b", "int, float, bool, None -> bool (as Lt; None equals only None); str and any of these, a list or a tuple -> bool"},
 	{bytecode.OpNe, "a != b", "as Eq"},
-	{bytecode.OpIs, "a is b", "None with any data type, or two bools -> bool"},
-	{bytecode.OpIsNot, "a is not b", "None with any data type, or two bools -> bool"},
+	{bytecode.OpIs, "a is b", "None with any data type, two bools or two strs -> bool"},
+	{bytecode.OpIsNot, "a is not b", "None with any data type, two bools or two strs -> bool"},
+	{bytecode.OpIn, "a in b", "str, str -> bool"},
+	{bytecode.OpNotIn, "a not in b", "str, str -> bool"},
 	{bytecode.OpJump, "if/else, break, continue, the end of a loop", "-"},
 	{bytecode.OpJumpBackward, "the end of a loop body, continue", "stop on the eval breaker"},
-	{bytecode.OpJumpIfTrue, "if, while, and, or, chained comparisons", "int, float, bool, None"},
-	{bytecode.OpJumpIfFalse, "if, while, and, or, chained comparisons", "int, float, bool, None"},
+	{bytecode.OpJumpIfTrue, "if, while, and, or, chained comparisons", "int, float, bool, None, str"},
+	{bytecode.OpJumpIfFalse, "if, while, and, or, chained comparisons", "int, float, bool, None, str"},
 	{bytecode.OpJumpIfNone, "if x is not None: (over the body when x is None)", "int, float, bool, None"},
 	{bytecode.OpJumpIfNotNone, "if x is None: (over the body when x is not None)", "int, float, bool, None"},
-	{bytecode.OpGetIter, "for ... in range(...), for ... in a list or a tuple", "range -> range iterator (StopLongRange); list[T] -> list iterator; tuple[T, ...] -> tuple iterator"},
-	{bytecode.OpForIter, "for ... in range(...), for ... in a list or a tuple", "range iterator -> int; list or tuple iterator -> T (StopItemType), the live length read at each item"},
-	{bytecode.OpGetItem, "xs[i]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType)"},
+	{bytecode.OpGetIter, "for ... in range(...), for ... in a list or a tuple", "range -> range iterator (StopLongRange); list[T] -> list iterator; tuple[T, ...] -> tuple iterator; str -> str iterator"},
+	{bytecode.OpForIter, "for ... in range(...), for ... in a list or a tuple", "range iterator -> int; list or tuple iterator -> T (StopItemType), the live length read at each item; str iterator -> str"},
+	{bytecode.OpGetItem, "xs[i]", "list[T] or tuple[T, ...], int -> T (StopIndex, StopItemType); str, int or constant slice -> str (StopIndex, StopStr)"},
+	{bytecode.OpBinarySlice, "s[i:j]", "str, ints or None -> str"},
+	{bytecode.OpBuildSlice, "s[i:j:k]", "ints or None -> slice, for a subscript of a str"},
 	{bytecode.OpStoreItem, "xs[i] = x", "list[T], int, any data type (StopIndex)"},
 	{bytecode.OpUnpackSequence, "a, b = xs", "list[T] or tuple[T, ...] -> T in each target (StopUnpackLength, StopItemType)"},
 	{bytecode.OpBuildTuple, "(a, b), a, b", "one or more of one type of int, float, bool -> tuple[T, ...]"},
@@ -182,11 +186,12 @@ var mathFuncs = func() map[string]*MathFunc {
 //	max(a, b)    as min: b if b > a else a
 //	int(x)       int -> int, bool -> int, float -> int (StopIntConversion)
 //	float(x)     int, bool, float -> float
-//	bool(x)      int, float, bool, None -> bool (not of a list or a tuple)
+//	bool(x)      int, float, bool, None, str -> bool (not of a list or a tuple)
 //	range(...)   1 to 3 ints -> range (StopRangeZeroStep with 3), only for GetIter
-//	len(xs)      list, tuple -> int
+//	len(xs)      list, tuple, str -> int
+//	chr(i)       int, bool -> str (StopBuiltinError)
 //	ord(c)       str -> int (StopBuiltinError)
-var Builtins = []string{"abs", "bool", "float", "int", "len", "max", "min", "ord", "range"}
+var Builtins = []string{"abs", "bool", "chr", "float", "int", "len", "max", "min", "ord", "range"}
 
 var builtinNames = func() map[string]bool {
 	m := make(map[string]bool, len(Builtins))

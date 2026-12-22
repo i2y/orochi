@@ -2,7 +2,10 @@ package aot
 
 import "slices"
 
-// This file chooses the types of the parameters that no annotation gives.
+// This file chooses the types of the parameters that no annotation gives:
+// those that a run of the program recorded (profile.go), and else those that
+// the calls in the program's own code have, module code included, which grow
+// with the other facts of the fixed point (fixpoint.go).
 //
 // A type that is chosen is a guess. A call from the interpreter enters the
 // compiled code when the arguments pass the guards of the parameters
@@ -31,7 +34,130 @@ const (
 	// guessLost: the types of the def, since the function does not compile
 	// with the guesses.
 	guessLost
+	// guessEvidence: the function compiles with neither. The guesses are what
+	// its values most likely are, which the functions that it calls learn
+	// from.
+	guessEvidence
 )
+
+// inferParams has the fixed point find the types of the parameters of the
+// candidates whose def and whose record say nothing of them.
+func inferParams(units []*pickUnit) {
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			if c.def.node == nil || c.step != guessNone {
+				continue
+			}
+			open := make([]bool, len(c.params))
+			for i, t := range c.params {
+				kind := c.def.sig[i].kind
+				open[i] = t.Kind == KindObject && kind != paramArgs && kind != paramKwargs
+			}
+			if slices.Contains(open, true) {
+				c.base, c.open, c.seed = c.params, open, make([]Type, len(open))
+				c.step = guessOpen
+			}
+		}
+	}
+}
+
+// begin gives the open parameters of c the types that they start a fixed
+// point with: none, or what the one before found out too late.
+func (c *candidate) begin() {
+	c.called, c.settled = false, nil
+	if c.open == nil {
+		return
+	}
+	c.params = slices.Clone(c.params)
+	for i, open := range c.open {
+		if open {
+			c.params[i] = c.seed[i]
+		}
+	}
+}
+
+// ready reports whether each parameter of c has a type. Before that the code
+// is not analyzed: what followed from a part of them could be wrong.
+func (c *candidate) ready() bool {
+	return !slices.ContainsFunc(c.params, func(t Type) bool { return t.Kind == KindNever })
+}
+
+// learns reports whether an argument of the type t says something of the
+// parameter i of c.
+func (c *candidate) learns(i int, t Type) bool {
+	if c.open == nil || !c.open[i] || t.Kind == KindNever || t.Kind == KindObject {
+		return false
+	}
+	return t.Kind == KindNone || layouts[t.Kind].arg != ""
+}
+
+// learn joins the types args of the arguments of a call into the types of the
+// open parameters of c, in the fixed point. An argument of which nothing is
+// known says nothing, and one that no guard can test makes no guess.
+func (p *picker) learn(c *candidate, args []Type) {
+	changed := !c.called
+	c.called = true
+	for i, t := range args {
+		if !c.learns(i, t) {
+			continue
+		}
+		if c.settled != nil && c.settled[i] {
+			c.seed[i] = Join(c.seed[i], t)
+			continue
+		}
+		if t := Join(c.params[i], t); !t.Equal(c.params[i]) {
+			c.params[i], changed = t, true
+		}
+	}
+	if changed {
+		p.push(c)
+		p.changed(c)
+	}
+}
+
+// settle gives the open parameters without a type, when the fixed point has
+// come to rest, that of their defaults or else any object, and reports whether
+// there are any. With uncalled it does so only for the functions that no code
+// calls, which come first: the functions that they call may learn from them.
+// None alone is no guess: the other value is what the code is for.
+func (p *picker) settle(uncalled bool) bool {
+	settled := false
+	for _, unit := range p.units {
+		for _, c := range unit.cands {
+			if c.open == nil || uncalled && c.called {
+				continue
+			}
+			if c.settled == nil {
+				c.settled = make([]bool, len(c.open))
+			}
+			for i, t := range c.params {
+				if !c.open[i] || c.settled[i] || t.Kind != KindNever && t.Kind != KindNone {
+					continue
+				}
+				c.settled[i], settled = true, true
+				c.params[i] = TypeObject
+				if t, ok := c.def.sig[i].defaultType(); ok && t.Kind != KindNone && layouts[t.Kind].arg != "" {
+					c.params[i] = t
+				}
+				p.push(c)
+				p.changed(c)
+			}
+		}
+	}
+	return settled
+}
+
+// late reports whether the fixed point found a type for a parameter after it
+// had settled for any object, which the next one starts with.
+func (c *candidate) late() bool {
+	late := false
+	for i, settled := range c.settled {
+		if settled && c.open[i] && c.params[i].Kind == KindObject && c.seed[i].Kind != KindNever && c.seed[i].Kind != KindObject && c.seed[i].Kind != KindNone {
+			late = true
+		}
+	}
+	return late
+}
 
 // setGuess makes guess the types of the parameters of c, where they say more
 // than the def does.
@@ -70,6 +196,10 @@ func (c *candidate) setParams(step guessStep, params []Type) {
 // called says that a call in code that may compile has arguments of the types
 // args, one for each parameter of c.
 func (a *analysis) called(c *candidate, args []Type) {
+	if p := a.mod.picker; p != nil && p.running && a.solved {
+		p.learn(c, args)
+		return
+	}
 	if a.quiet || c.step != guessOpen && c.step != guessWide {
 		return // quiet: the types can still grow
 	}
@@ -99,6 +229,14 @@ func (c *candidate) widen() bool {
 	if slices.EqualFunc(params, c.params, Type.Equal) {
 		return false
 	}
+	if c.step == guessOpen && c.open != nil {
+		c.guess = c.params
+	}
+	for i, other := range c.other {
+		if other && c.open != nil {
+			c.open[i] = false
+		}
+	}
 	c.setParams(guessWide, params)
 	return true
 }
@@ -108,12 +246,21 @@ func (c *candidate) widen() bool {
 func (c *candidate) retry() bool {
 	switch c.step {
 	case guessOpen:
+		if c.open != nil {
+			c.guess = c.params
+		}
+		if slices.EqualFunc(c.params, c.base, Type.Equal) {
+			return false
+		}
 		c.setParams(guessLost, c.base)
 	case guessWide:
 		c.setParams(guessKept, c.guess)
+	case guessLost:
+		c.setParams(guessEvidence, c.guess)
 	default:
 		return false
 	}
+	c.open = nil
 	return true
 }
 
@@ -126,6 +273,7 @@ func changeGuesses(units []*pickUnit) bool {
 	changed := false
 	for _, unit := range units {
 		for _, c := range unit.cands {
+			changed = c.late() || changed
 			changed = c.widen() || changed
 			switch {
 			case c.byCallee:

@@ -3,6 +3,7 @@ package vm
 import (
 	"fmt"
 	"math/rand"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -399,8 +400,12 @@ func (a *attrTest) class(g *AOTGlobal, cls Value) {
 }
 
 func TestAOTViewMethods(t *testing.T) {
+	// After a garbage collection the environment forgets what was checked
+	// (aotEnv.drop), which can happen between two steps here.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	a := newAttrTest(t)
 	a.run(`
+import sys
 class A:
     def __init__(self): self.x = 1
     def m(self): return 0
@@ -411,6 +416,12 @@ class B(A):
     def m(self): return super().m()
 class C(B):
     def m(self): return super().m()
+    def set_class(self, cls):
+        nonlocal __class__
+        __class__ = cls
+    def set_class_of_frame(self, cls):
+        sys._getframe().f_locals['__class__'] = cls
+        __class__
 class S(A):
     __slots__ = ()
     m = None
@@ -451,9 +462,10 @@ class Meta(type):
 		{Kind: AOTMemberIsInstance, Class: ga},
 		{Kind: AOTMemberIsInstance, Class: gb},
 	}
-	sites := map[string]*AOTSite{}
+	// The two super() are of two methods, and so in two sites.
+	sites := map[string][2]*AOTSite{}
 	for _, expr := range []string{"a", "b", "c", "s", "z", "i", "shadow", "dicted", "3", "None", "A", "[]"} {
-		sites[expr] = attrSite(members...)
+		sites[expr] = [2]*AOTSite{attrSite(members[:4]...), attrSite(members[4:]...)}
 	}
 	check := func(when string, want map[string]string) {
 		t.Helper()
@@ -463,13 +475,17 @@ class Meta(type):
 				w = "- - - - - 0 0"
 			}
 			for range 2 {
-				v, _ := a.view(site, a.eval(expr))
 				got := ""
-				for k := range members {
+				for k, m := range members {
+					v, _ := a.view(site[k/4], a.eval(expr))
+					x := v.Which(uint8(k % 4))
+					if m.Kind == AOTMemberSuper {
+						x = v.Super(uint8(k % 4))
+					}
 					if k > 0 {
 						got += " "
 					}
-					if x := v.Which(uint8(k)); x == aotNoIndex {
+					if x == aotNoIndex {
 						got += "-"
 					} else {
 						got += fmt.Sprint(x)
@@ -506,19 +522,32 @@ class Meta(type):
 	change("A.m.__code__ = (lambda self: 9).__code__\n")
 	at["a"], at["b"], at["c"], at["dicted"] = "- - 0 - - 1 0", "1 - 0 - - 1 1", "- - 0 1 - 1 1", "- - 0 - - 1 1"
 	check("after A.m.__code__ = ...", at)
-	change("C.__dict__['m'].__closure__[0].cell_contents = A\n")
-	at["c"] = "- - 0 - - 1 1" // the function past A is none
-	check("after the cell __class__ of C.m holds A", at)
-	change("C.__dict__['m'].__closure__[0].cell_contents = C\ndel B.m\n")
+	// Any code that has the cell __class__ of C.m can change it. No epoch
+	// starts then.
+	for _, set := range []string{"C.__dict__['m'].__closure__[0].cell_contents = %s", "c.set_class(%s)", "c.set_class_of_frame(%s)"} {
+		a.run(fmt.Sprintf(set, "A") + "\n")
+		at["c"] = "- - 0 - - 1 1" // the function past A is none
+		check("after the cell __class__ of C.m holds A", at)
+		a.run(fmt.Sprintf(set, "C") + "\n")
+		at["c"] = "- - 0 1 - 1 1"
+		check("after the cell __class__ of C.m holds C again", at)
+	}
+	change("del B.m\n")
 	at["b"], at["c"], at["dicted"] = "- - 0 - - 1 1", "- - 0 - - 1 1", "- - 0 - - 1 1"
 	check("after del B.m", at)
 	a.run("C.__bases__ = (A,)\n") // no check looked at C: its version tells
 	at["c"] = "- - 0 - - 1 0"
 	check("after C.__bases__ = (A,)", at)
-	change("z.__class__\nA.p = property(lambda self: 1)\n")
-	for _, expr := range []string{"a", "b", "c", "s", "shadow", "dicted"} {
-		at[expr] = at[expr][:4] + "-" + at[expr][5:]
+	change("A.__dict__['p'].__init__(lambda self: 1)\n")
+	noGetter := func() {
+		for _, expr := range []string{"a", "b", "c", "s", "shadow", "dicted"} {
+			at[expr] = at[expr][:4] + "-" + at[expr][5:]
+		}
 	}
+	noGetter()
+	check("after A.p.__init__(...)", at)
+	change("A.p = property(lambda self: 1)\n")
+	noGetter()
 	check("after A.p = ...", at)
 }
 
@@ -664,4 +693,37 @@ class Wrapped:
 	if PyErr_Occurred(a.ts) != nil {
 		t.Error("an exception is set")
 	}
+}
+
+// TestPropertyInitAgain: a property that is initialized again has its new
+// getter everywhere, in the inline caches too.
+func TestPropertyInitAgain(t *testing.T) {
+	a := newAttrTest(t)
+	a.run(`
+class A:
+    p = property(lambda self: 1, lambda self, v: None)
+class B(A): pass
+class C: pass
+C.q = A.__dict__['p']
+class Meta(type):
+    p = property(lambda cls: 'one')
+class D(metaclass=Meta): pass
+def rd(o): return o.p
+def rq(o): return o.q
+def rm(o): return o.p
+def get(f, o):
+    try:
+        return f(o)
+    except AttributeError as e:
+        return type(e)
+a, b, c = A(), B(), C()
+for getter in (lambda self: 2), (lambda self: 3), None, (lambda self: 4):
+    for _ in range(50):
+        got = get(rd, a), get(rd, b), get(rq, c), get(rm, D)
+    A.__dict__['p'].__init__(getter)
+    Meta.__dict__['p'].__init__(getter)
+    want = getter(0) if getter else AttributeError
+    for f, o in ((rd, a), (rd, b), (rq, c), (rm, D)):
+        assert get(f, o) == want, (get(f, o), want)
+`)
 }

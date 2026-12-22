@@ -36,7 +36,7 @@ func valueLayout(box, as, arg string) layout {
 	return layout{[]layoutVar{{"v", "aotrt.Value"}}, box, as, "aotrt.SetValue(f", "Value", arg}
 }
 
-// seqIter are the variables of the iterator of a list or a tuple: the
+// seqIter are the variables of the iterator of a list, a tuple or a str: the
 // sequence, and the index of the next item or -1.
 var seqIter = []layoutVar{{"sq", "aotrt.Value"}, {"ix", "int64"}}
 
@@ -65,8 +65,11 @@ var layouts = [lastKind + 1]layout{
 
 	// A range: its start, stop and step.
 	KindRange: {[]layoutVar{{"lo", "int64"}, {"hi", "int64"}, {"st", "int64"}}, "", "", "aotrt.SetRange(ts, f", "Range", ""},
+	// A slice: its start, stop and step.
+	KindSlice: {[]layoutVar{{"lo", "int64"}, {"hi", "int64"}, {"st", "int64"}}, "", "", "aotrt.SetSlice(f", "Slice", ""},
 	// The iterator of a range: the next item, the step, the items left.
 	KindRangeIter: {[]layoutVar{{"nx", "int64"}, {"sp", "int64"}, {"ln", "int64"}}, "", "", "aotrt.SetRangeIter(f", "RangeIter", ""},
 	KindListIter:  {seqIter, "", "", "aotrt.SetListIter(f", "ListIter", ""},
 	KindTupleIter: {seqIter, "", "", "aotrt.SetTupleIter(f", "TupleIter", ""},
+	KindStrIter:   {seqIter, "", "", "aotrt.SetStrIter(f", "StrIter", ""},
 }

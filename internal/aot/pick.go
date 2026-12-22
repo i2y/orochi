@@ -70,6 +70,13 @@ type candidate struct {
 	base, guess []Type
 	step        guessStep
 	other       []bool
+	// open are the parameters whose types the calls in the program give
+	// (picker.learn), nil for none. called says that the fixed point has seen
+	// a call; settled are those for which it has not found a type, and seed
+	// those that it found for them later.
+	open, settled []bool
+	seed          []Type
+	called        bool
 	// ret is the type of what the code returns, as far as the analysis has
 	// come: KindNever when it does not return.
 	ret Type

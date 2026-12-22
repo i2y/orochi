@@ -57,7 +57,8 @@ func TestCallsOfDefs(t *testing.T) {
 		reason    Reason // of f; "" where it is accepted
 		sig       string
 	}{
-		{"any-object", "def g(x):\n    return x\ndef f(n: int):\n    return g(n)\n", "", "(n: int) -> object"},
+		{"any-object", "def g(x):\n    return x\ndef f(n: int):\n    return g(n)\n", "", "(n: int) -> int"},
+		{"any-object-of-any-object", "def g(x):\n    return x\ndef f(n):\n    return g(n)\n", "", "(n: object) -> object"},
 		{"any-object-list", "def g(x, y):\n    return y is None\ndef f(xs: list[int]):\n    return g(xs, None)\n", "", "(xs: list[int]) -> bool"},
 		{"object-for-int", "def g(x: int):\n    return x\ndef f(n):\n    return g(n)\n", ReasonCallArgs, ""},
 		{"all-arguments", "def g(x: int, y: int = 2):\n    return x + y\ndef f(n: int):\n    return g(n, n)\n", "", "(n: int) -> int"},

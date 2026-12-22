@@ -18,6 +18,8 @@ type picker struct {
 	queue []*candidate
 	// users are the candidates whose analysis read a fact.
 	users map[any][]*candidate
+	// running says that the types still grow.
+	running bool
 }
 
 // uses says that the analysis read the fact what, a pointer that names it:
@@ -56,6 +58,7 @@ func (p *picker) push(c *candidate) {
 // candidate changes a few times at most (guessStep), so this ends.
 func analyzePickUnits(units []*pickUnit) {
 	classes := linkClasses(units)
+	inferParams(units)
 	for {
 		fixedPoint(units, classes)
 		judge(units)
@@ -74,20 +77,20 @@ func fixedPoint(units []*pickUnit, classes *classTable) {
 		unit.mi.picker, unit.mi.vars = p, map[string]*variable{}
 		for _, c := range unit.cands {
 			c.ret, c.facts = Type{}, nil
+			c.begin()
 			p.push(c)
 		}
 	}
-	p.run()
-	for p.unknownVariables() || p.unknownFields(classes) {
+	for p.run(); p.settle(true) || p.settleVariables() || p.unknownFields(classes) || p.settle(false); {
 		p.run()
 	}
 }
 
-// unknownVariables decides, after the fixed point, on the variables to which
-// no code that runs gives a value: they have one that the analysis does not
+// settleVariables gives the variables without a type that of any object: one
+// that no code that runs gives a value has a value that the analysis does not
 // see. It reports whether there are any.
-func (p *picker) unknownVariables() bool {
-	found := false
+func (p *picker) settleVariables() bool {
+	settled := false
 	for _, unit := range p.units {
 		names := make([]string, 0, len(unit.mi.vars))
 		for name := range unit.mi.vars {
@@ -97,19 +100,24 @@ func (p *picker) unknownVariables() bool {
 		for _, name := range names {
 			if v := unit.mi.vars[name]; v.typ.Kind == KindNever {
 				v.typ = TypeObject
+				settled = true
 				p.changed(v)
-				found = true
 			}
 		}
 	}
-	return found
+	return settled
 }
 
 func (p *picker) run() {
+	p.running = true
+	defer func() { p.running = false }()
 	for len(p.queue) > 0 {
 		c := p.queue[0]
 		p.queue = p.queue[1:]
 		c.queued = false
+		if !c.ready() {
+			continue
+		}
 		a := newAnalysis(c.unit.mi, c)
 		a.run()
 		if t := Join(c.ret, a.ret); !t.Equal(c.ret) {

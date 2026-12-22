@@ -141,7 +141,17 @@ func (st *state) callFunc(in bytecode.Instr, name string, ref *funcRef, args []T
 		simple = false
 	}
 	st.a.called(c, types)
+	p := st.a.mod.picker
+	growing := p != nil && p.running
+	if growing && !c.ready() {
+		// Before the types of the parameters are known, nothing goes on
+		// after the call.
+		return opInfo{Class: opGeneric, Flushes: true, Writes: []regType{{in.A, Type{}}}, NoNext: true}, true
+	}
 	for i, t := range types {
+		if growing && c.learns(i, t) {
+			continue // the parameter takes it when the types are known
+		}
 		if !passes(t, c.params[i]) {
 			return st.refuse(ReasonCallArgs, "calls %s with %s for the parameter %s: %s", name, t, c.def.sig[i].name, c.params[i])
 		}

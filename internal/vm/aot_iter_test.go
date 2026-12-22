@@ -42,6 +42,18 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 		}
 		return list(vs...)
 	}
+	// changed is an iterator of a dict of two keys, after the first of them,
+	// which is no longer in the dict and another one is.
+	changed := func() Value {
+		d := PyDict_New()
+		PyDict_SetItem(ts, d, MakeInt(1), MakeInt(1))
+		PyDict_SetItem(ts, d, MakeInt(2), MakeInt(2))
+		it := iter(d)
+		PyIter_Next(ts, it)
+		PyDict_DelItem(ts, d, MakeInt(1))
+		PyDict_SetItem(ts, d, MakeInt(3), MakeInt(3))
+		return it
+	}
 	key := listTestKeyReady(t, ts)
 	k1, k2 := key(3, 4), key(1, 4)
 	makers := map[string]func() Value{
@@ -85,13 +97,28 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 		"enumerate":        func() Value { return call(typeValue(&PyEnum_Type), ints(many...)) },
 		"zip":              func() Value { return call(typeValue(&PyZip_Type), str("abc"), rng(MakeInt(7))) },
 		"reversed":         func() Value { return must(listCallKw(ts, ints(1, 2, 3), "__reversed__", nil, nil)) },
+		// Iterators whose later steps are the interpreter's.
+		"numbers past int64": func() Value {
+			return call(typeValue(&PyEnum_Type), str("abcd"), MakeInt(math.MaxInt64-2))
+		},
+		"enumerate of these": func() Value {
+			return call(typeValue(&PyEnum_Type), call(typeValue(&PyEnum_Type), str("abcd"), MakeInt(math.MaxInt64-2)))
+		},
+		"zip of a changed dict": func() Value { return call(typeValue(&PyZip_Type), ints(10), changed()) },
+		"enumerate of it": func() Value {
+			return call(typeValue(&PyEnum_Type), call(typeValue(&PyZip_Type), ints(10), changed()))
+		},
+		"changed dict": func() Value { return changed() },
 	}
+	others := map[string]bool{"numbers past int64": true, "enumerate of these": true, "zip of a changed dict": true, "enumerate of it": true, "changed dict": true}
 	// drained is the list of what an enumerate or a zip gives.
 	drained := func(v Value, ok bool) (Value, bool) {
 		if !ok {
 			return NULL, false
 		}
-		return PySequence_List(ts, v), true
+		l := PySequence_List(ts, v)
+		PyErr_Clear(ts)
+		return l, !l.IsNULL()
 	}
 	sorted, sum := builtin("sorted"), builtin("sum")
 	ops := map[string]struct {
@@ -107,6 +134,17 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 			func(v Value) Value { return call(typeValue(&PyTuple_Type), v) }, false},
 		"set": {func(v Value) (Value, bool) { return AOTSetFrom(ts, v) },
 			func(v Value) Value { return call(typeValue(&PySet_Type), v) }, true},
+		"dict": {func(v Value) (Value, bool) {
+			if v.O.ObType != &PyDict_Type {
+				return NULL, false
+			}
+			return AOTDictFrom(ts, v)
+		}, func(v Value) Value {
+			if v.O.ObType != &PyDict_Type {
+				return NULL
+			}
+			return call(typeValue(&PyDict_Type), v)
+		}, true},
 		"sorted": {func(v Value) (Value, bool) { return AOTSorted(ts, v, false) },
 			func(v Value) Value { return call(sorted, v) }, true},
 		"sum": {func(v Value) (Value, bool) { return AOTSum(ts, v, MakeInt(0)) },
@@ -125,6 +163,10 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 	done := map[string]int{}
 	for name, mk := range makers {
 		for opName, op := range ops {
+			if name == "changed dict" && (opName == "enumerate" || opName == "zip") {
+				// These are made, and drained raises.
+				continue
+			}
 			a, b := mk(), mk()
 			got, ok := op.fast(a)
 			if PyErr_Occurred(ts) != nil {
@@ -139,7 +181,7 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 			case AOTBreaker(ts):
 				// A long range is the interpreter's then, which looks at the
 				// eval breaker.
-			case !raised && !op.partial:
+			case !raised && !op.partial && !others[name]:
 				t.Errorf("%s of %s: not done", opName, name)
 			}
 			if !ok {
@@ -157,8 +199,15 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 				}
 				continue
 			}
-			if !aotSameDeep(got, want) {
+			x, y := got, want
+			if want.O.ObType == &PySet_Type {
+				x, y = PySequence_List(ts, got), PySequence_List(ts, want)
+			}
+			if !aotSameDeep(x, y) {
 				t.Errorf("%s of %s: %s, want %s", opName, name, reprOf(t, ts, got), reprOf(t, ts, want))
+			}
+			if x, y := _PySys_GetSizeOf(ts, got), _PySys_GetSizeOf(ts, want); want.O.ObType == &PyDict_Type && x != y {
+				t.Errorf("%s of %s: a dict of %d bytes, want %d", opName, name, x, y)
 			}
 			if want.O.ObType == &PyList_Type && asList(got).allocated != asList(want).allocated {
 				t.Errorf("%s of %s: a list for %d items, want %d", opName, name, asList(got).allocated, asList(want).allocated)
@@ -171,14 +220,14 @@ func TestAOTBuiltinsOfIterables(t *testing.T) {
 		}
 	}
 	for opName := range ops {
-		if done[opName] < 10 {
+		if done[opName] < 10 && opName != "dict" || done[opName] < 2 {
 			t.Errorf("%s: compiled code does only %d of the iterables", opName, done[opName])
 		}
 	}
 }
 
 // aotSameDeep is aotSameValue for two values that were made one by one: it
-// compares lists and tuples item by item, and floats by their bits.
+// compares lists, tuples and dicts item by item, and floats by their bits.
 func aotSameDeep(a, b Value) bool {
 	if a.O == nil || b.O == nil {
 		return a.O == b.O
@@ -188,6 +237,16 @@ func aotSameDeep(a, b Value) bool {
 	}
 	if a.O.ObType == &PyLong_Type && b.O.ObType == &PyLong_Type {
 		return long_compare(a, b) == 0
+	}
+	if a.O.ObType == &PyDict_Type && b.O.ObType == &PyDict_Type {
+		var i, j int
+		var k, v, l, w Value
+		for _PyDict_Next(a, &i, &k, &v, nil) {
+			if !_PyDict_Next(b, &j, &l, &w, nil) || !aotSameDeep(k, l) || !aotSameDeep(v, w) {
+				return false
+			}
+		}
+		return !_PyDict_Next(b, &j, &l, &w, nil)
 	}
 	if typ := a.O.ObType; typ == b.O.ObType && (typ == &PyList_Type || typ == &PyTuple_Type) {
 		x, y := aotItems(a), aotItems(b)
