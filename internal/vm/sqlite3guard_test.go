@@ -462,12 +462,18 @@ for schema in 'temp', 'other':
         source.backup(target, pages=2, progress=lambda *args: use())
         results += target.execute('select count(*) from t')
 print(results == [('destination database is in use', 'SQLITE_ERROR'), (50,)] * 8)
+# The end of deserialize() can start a backup.
+class Buffer:
+    def __buffer__(self, flags): return memoryview(data)
+    def __release_buffer__(self, view): print(source.backup(target, pages=1))
+data = source.serialize()
+target.deserialize(Buffer())
 # A cursor that reads no database can go on.
 target = sqlite3.connect(':memory:', isolation_level=None)
 cur = target.execute('values (1), (2), (3)')
 source.backup(target, pages=30, progress=lambda *args: print(cur.fetchone()))
 print(target.execute('select count(*) from t').fetchall())
-`, "True\n(1,)\n[(50,)]\n")
+`, "True\nNone\n(1,)\n[(50,)]\n")
 }
 
 // TestSqlite3ExpiredBlobAndInit checks a Blob whose row has changed when a

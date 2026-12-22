@@ -440,15 +440,19 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 		}
 		return NULL
 	}
-	defer func() {
-		if _PyThreadState_IsAttached(ts) { // as sqliteUnuseDB
+	entered := true
+	leave := func() {
+		if entered && _PyThreadState_IsAttached(ts) { // as sqliteUnuseDB
+			entered = false
 			sqliteLeave(self)
 		}
-	}()
+	}
+	defer leave()
 	tls := sqliteThreadTLS(ts)
 	size := uint64(len(data))
 	bufptr := sqlite3.Xsqlite3_malloc64(tls, size)
 	if bufptr == 0 {
+		leave()
 		if haveView {
 			PyBuffer_Release(ts, &view)
 		}
@@ -467,6 +471,7 @@ func sqliteConnectionDeserialize(ts *ThreadState, selfV Value, args []Value, kwn
 	call.end()
 	PyEval_RestoreThread(save)
 	libc.Xfree(tls, zname)
+	leave() // __release_buffer__ can start a backup to self
 	if haveView {
 		PyBuffer_Release(ts, &view)
 	}
