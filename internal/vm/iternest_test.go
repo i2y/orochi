@@ -1,6 +1,9 @@
 package vm
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 // iterNestPrelude defines nest, which nests n iterators of each kind.
 const iterNestPrelude = `
@@ -98,4 +101,29 @@ RecursionError Stack overflow  in a chain of iterators
 RecursionError
 a b c d e f
 `)
+}
+
+// TestAnextAwaitableNest nests the awaitables of anext(x, default), without
+// and with a stack that is nearly as large as Python code may make it.
+func TestAnextAwaitableNest(t *testing.T) {
+	const src = `
+class X:
+    def __init__(self, a): self.a = a
+    def __anext__(self): return self.a
+class A:
+    def __await__(self): yield 1
+def nest(n):
+    a = A()
+    for i in range(n): a = anext(X(a), None)
+    return a
+print(nest(100).__await__().__next__())
+try: print(nest(100000).__await__().__next__())
+except RecursionError as e: print(str(e)[:14], str(e)[-29:])
+`
+	checkChildProgram(t, src, "1\n1\n")
+	if goroutine_stack_used() == 0 {
+		return // the size of the stack is not known here
+	}
+	t.Setenv("OROCHI_CHILD_USED", strconv.Itoa(maxNativeStack-4<<20))
+	checkChildProgram(t, src, "1\nStack overflow while calling a Python object\n")
 }
