@@ -52,7 +52,7 @@ func TestMappedFileCutSharedCache(t *testing.T) {
 	for _, wait := range []string{"", "import threading\nstarted = threading.Event()\n" +
 		"threading.Thread(target=lambda: (started.set(), c.execute('select count(*) from t').fetchall())).start(); started.wait()\n"} {
 		it := startFaultInterpreter(t, noSandbox)
-		code := open + "c = sqlite3.connect(" + pyStr(uri) + ", uri=True, check_same_thread=False)\n" +
+		code := "import sqlite3\nc = sqlite3.connect(" + pyStr(uri) + ", uri=True, check_same_thread=False)\n" +
 			"def f(x):\n    time.sleep(0.05); cut()[0]\nc.create_function('f', 1, f)\n"
 		if wait != "" {
 			code += "threading.Thread(target=lambda: c.execute('select f(x) from t').fetchall()).start(); time.sleep(0.02)\n" + wait + "time.sleep(60)"
