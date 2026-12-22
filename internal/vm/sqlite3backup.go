@@ -294,7 +294,9 @@ func sqliteSetlimitImpl(ts *ThreadState, self *sqliteConnection, category, limit
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
-	old := sqlite3.Xsqlite3_limit(sqliteThreadTLS(ts), self.db, int32(category), int32(limit))
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
+	old := sqlite3.Xsqlite3_limit(sqliteThreadTLS(ts), db, int32(category), int32(limit))
 	if old < 0 {
 		PyErr_SetString(ts, asType(self.ProgrammingError), "'category' is out of bounds")
 		return NULL
@@ -370,14 +372,16 @@ func sqliteConnectionSetconfigImpl(ts *ThreadState, self *sqliteConnection, op, 
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	if !sqliteIsIntConfig(op) {
 		PyErr_Format(ts, PyExc_ValueError, "unknown config 'op': %d", op)
 		return NULL
 	}
 	tls := sqliteThreadTLS(ts)
-	rc, actual := sqliteDBConfigBool(tls, self.db, op, enable)
+	rc, actual := sqliteDBConfigBool(tls, db, op, enable)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		sqliteSetErrorFromDB(ts, self.state, tls, db)
 		return NULL
 	}
 	if enable != actual {
@@ -414,14 +418,16 @@ func sqliteConnectionGetconfig(ts *ThreadState, selfV, arg Value) Value {
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	if !sqliteIsIntConfig(op) {
 		PyErr_Format(ts, PyExc_ValueError, "unknown config 'op': %d", op)
 		return NULL
 	}
 	tls := sqliteThreadTLS(ts)
-	rc, current := sqliteDBConfigBool(tls, self.db, op, -1)
+	rc, current := sqliteDBConfigBool(tls, db, op, -1)
 	if rc != sqlite3.SQLITE_OK {
-		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		sqliteSetErrorFromDB(ts, self.state, tls, db)
 		return NULL
 	}
 	return PyBool_FromLong(current != 0)

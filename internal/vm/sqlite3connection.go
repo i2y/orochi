@@ -88,7 +88,8 @@ type sqliteConnection struct {
 
 // sqliteUseDB returns the database handle of self for a call that releases
 // the GIL while it uses the handle, or that runs Python code before it uses it
-// again. sqliteUnuseDB ends the use.
+// again. sqliteUnuseDB ends the use. Most functions of SQLite take the mutex
+// of the handle, and waiting for it releases the GIL (sqliteMutexLockBlocking).
 //
 // orochi: C reads self->db again after each such point, where another thread
 // (check_same_thread=False) or a callback can have closed the connection: the
@@ -480,12 +481,17 @@ func sqliteConnectionClose(ts *ThreadState, self *sqliteConnection) int {
 
 	db := self.db
 	self.db = 0
+	// orochi: C frees the callbacks after sqlite3_close_v2(), which releases
+	// the GIL: they can be those of an __init__ in another thread then.
+	callbacks := sqliteConnection{traceCtx: self.traceCtx, progressCtx: self.progressCtx,
+		authorizerCtx: self.authorizerCtx, sandboxAuth: self.sandboxAuth}
+	self.traceCtx, self.progressCtx, self.authorizerCtx, self.sandboxAuth = nil, nil, nil, nil
 	if self.users > 0 {
 		self.closing = append(self.closing, db)
 	} else {
 		sqliteCloseDB(ts, db)
 	}
-	sqliteFreeCallbackContexts(self)
+	sqliteFreeCallbackContexts(&callbacks)
 	return rc
 }
 

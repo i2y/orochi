@@ -677,8 +677,8 @@ var (
 
 /* --- connection registration methods --------------------------------------- */
 
-func sqliteCheckNumParams(ts *ThreadState, self *sqliteConnection, n int, name string) bool {
-	limit := int(sqlite3.Xsqlite3_limit(sqliteThreadTLS(ts), self.db,
+func sqliteCheckNumParams(ts *ThreadState, self *sqliteConnection, db uintptr, n int, name string) bool {
+	limit := int(sqlite3.Xsqlite3_limit(sqliteThreadTLS(ts), db,
 		sqlite3.SQLITE_LIMIT_FUNCTION_ARG, -1))
 	if n < -1 || n > limit {
 		PyErr_Format(ts, asType(self.ProgrammingError),
@@ -715,7 +715,9 @@ func sqliteCreateFunctionImpl(ts *ThreadState, self *sqliteConnection, name stri
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
-	if !sqliteCheckNumParams(ts, self, narg, "narg") {
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
+	if !sqliteCheckNumParams(ts, self, db, narg, "narg") {
 		return NULL
 	}
 	flags := int32(sqlite3.SQLITE_UTF8)
@@ -725,7 +727,7 @@ func sqliteCreateFunctionImpl(ts *ThreadState, self *sqliteConnection, name stri
 	id := sqliteRegisterCallbackContext(fn, self.state)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
-	rc := sqlite3.Xsqlite3_create_function_v2(tls, self.db, zname, int32(narg), flags,
+	rc := sqlite3.Xsqlite3_create_function_v2(tls, db, zname, int32(narg), flags,
 		id, sqliteFuncPtr, 0, 0, sqliteDestructorPtr)
 	libc.Xfree(tls, zname)
 	if rc != sqlite3.SQLITE_OK {
@@ -782,13 +784,18 @@ func sqliteConnectionCreateAggregate(ts *ThreadState, selfV Value, cls *TypeObje
 	if narg == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) || !sqliteCheckNumParams(ts, self, narg, "n_arg") {
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		return NULL
+	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
+	if !sqliteCheckNumParams(ts, self, db, narg, "n_arg") {
 		return NULL
 	}
 	id := sqliteRegisterCallbackContext(unpacked[2], self.state)
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
-	rc := sqlite3.Xsqlite3_create_function_v2(tls, self.db, zname, int32(narg), sqlite3.SQLITE_UTF8,
+	rc := sqlite3.Xsqlite3_create_function_v2(tls, db, zname, int32(narg), sqlite3.SQLITE_UTF8,
 		id, 0, sqliteStepPtr, sqliteFinalPtr, sqliteDestructorPtr)
 	libc.Xfree(tls, zname)
 	if rc != sqlite3.SQLITE_OK {
@@ -818,18 +825,23 @@ func sqliteConnectionCreateWindowFunction(ts *ThreadState, selfV Value, cls *Typ
 	if numParams == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) || !sqliteCheckNumParams(ts, self, numParams, "num_params") {
+	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
+		return NULL
+	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
+	if !sqliteCheckNumParams(ts, self, db, numParams, "num_params") {
 		return NULL
 	}
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	var rc int32
 	if Is(unpacked[2], Py_None) {
-		rc = sqlite3.Xsqlite3_create_window_function(tls, self.db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
+		rc = sqlite3.Xsqlite3_create_window_function(tls, db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
 			0, 0, 0, 0, 0, 0)
 	} else {
 		id := sqliteRegisterCallbackContext(unpacked[2], self.state)
-		rc = sqlite3.Xsqlite3_create_window_function(tls, self.db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
+		rc = sqlite3.Xsqlite3_create_window_function(tls, db, zname, int32(numParams), sqlite3.SQLITE_UTF8,
 			id, sqliteStepPtr, sqliteFinalPtr, sqliteValuePtr, sqliteInversePtr, sqliteDestructorPtr)
 		if rc != sqlite3.SQLITE_OK {
 			sqliteUnregisterCallbackContext(id)
@@ -859,13 +871,15 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	callable := unpacked[1]
 	tls := sqliteThreadTLS(ts)
 	zname := sqliteCString(tls, name)
 	var rc int32
 	id := uintptr(0)
 	if Is(callable, Py_None) {
-		rc = sqlite3.Xsqlite3_create_collation_v2(tls, self.db, zname, sqlite3.SQLITE_UTF8, 0, 0, 0)
+		rc = sqlite3.Xsqlite3_create_collation_v2(tls, db, zname, sqlite3.SQLITE_UTF8, 0, 0, 0)
 	} else {
 		if !PyCallable_Check(callable) {
 			libc.Xfree(tls, zname)
@@ -873,7 +887,7 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 			return NULL
 		}
 		id = sqliteRegisterCallbackContext(callable, self.state)
-		rc = sqlite3.Xsqlite3_create_collation_v2(tls, self.db, zname, sqlite3.SQLITE_UTF8,
+		rc = sqlite3.Xsqlite3_create_collation_v2(tls, db, zname, sqlite3.SQLITE_UTF8,
 			id, sqliteCollationPtr, sqliteDestructorPtr)
 	}
 	libc.Xfree(tls, zname)
@@ -881,7 +895,7 @@ func sqliteConnectionCreateCollation(ts *ThreadState, selfV Value, cls *TypeObje
 		if id != 0 {
 			sqliteUnregisterCallbackContext(id)
 		}
-		sqliteSetErrorFromDB(ts, self.state, tls, self.db)
+		sqliteSetErrorFromDB(ts, self.state, tls, db)
 		return NULL
 	}
 	return Py_None
@@ -921,6 +935,8 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	callable := unpacked[0]
 	if a := self.sandboxAuth; a != nil {
 		// orochi: the sandbox's authorizer stays, and calls this one after
@@ -936,11 +952,11 @@ func sqliteConnectionSetAuthorizer(ts *ThreadState, selfV Value, cls *TypeObject
 	tls := sqliteThreadTLS(ts)
 	var rc int32
 	if Is(callable, Py_None) {
-		rc = sqlite3.Xsqlite3_set_authorizer(tls, self.db, 0, 0)
+		rc = sqlite3.Xsqlite3_set_authorizer(tls, db, 0, 0)
 		sqliteReplaceConnectionCallback(&self.authorizerCtx, nil)
 	} else {
 		ctx := sqliteNewConnectionCallback(callable, self.state)
-		rc = sqlite3.Xsqlite3_set_authorizer(tls, self.db, sqliteAuthorizerPtr, ctx.registration)
+		rc = sqlite3.Xsqlite3_set_authorizer(tls, db, sqliteAuthorizerPtr, ctx.registration)
 		sqliteReplaceConnectionCallback(&self.authorizerCtx, ctx)
 	}
 	if rc != sqlite3.SQLITE_OK {
@@ -967,14 +983,16 @@ func sqliteConnectionSetProgressHandler(ts *ThreadState, selfV Value, cls *TypeO
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	callable := unpacked[0]
 	tls := sqliteThreadTLS(ts)
 	if Is(callable, Py_None) {
-		sqlite3.Xsqlite3_progress_handler(tls, self.db, 0, 0, 0)
+		sqlite3.Xsqlite3_progress_handler(tls, db, 0, 0, 0)
 		sqliteReplaceConnectionCallback(&self.progressCtx, nil)
 	} else {
 		ctx := sqliteNewConnectionCallback(callable, self.state)
-		sqlite3.Xsqlite3_progress_handler(tls, self.db, int32(n), sqliteProgressPtr, ctx.registration)
+		sqlite3.Xsqlite3_progress_handler(tls, db, int32(n), sqliteProgressPtr, ctx.registration)
 		sqliteReplaceConnectionCallback(&self.progressCtx, ctx)
 	}
 	return Py_None
@@ -992,14 +1010,16 @@ func sqliteConnectionSetTraceCallback(ts *ThreadState, selfV Value, cls *TypeObj
 	if !sqliteCheckThread(ts, self) || !sqliteCheckConnection(ts, self) {
 		return NULL
 	}
+	db := sqliteUseDB(self)
+	defer sqliteUnuseDB(ts, self)
 	callable := unpacked[0]
 	tls := sqliteThreadTLS(ts)
 	if Is(callable, Py_None) {
-		sqlite3.Xsqlite3_trace_v2(tls, self.db, uint32(sqlite3.SQLITE_TRACE_STMT), 0, 0)
+		sqlite3.Xsqlite3_trace_v2(tls, db, uint32(sqlite3.SQLITE_TRACE_STMT), 0, 0)
 		sqliteReplaceConnectionCallback(&self.traceCtx, nil)
 	} else {
 		ctx := sqliteNewConnectionCallback(callable, self.state)
-		sqlite3.Xsqlite3_trace_v2(tls, self.db, uint32(sqlite3.SQLITE_TRACE_STMT), sqliteTracePtr, ctx.registration)
+		sqlite3.Xsqlite3_trace_v2(tls, db, uint32(sqlite3.SQLITE_TRACE_STMT), sqliteTracePtr, ctx.registration)
 		sqliteReplaceConnectionCallback(&self.traceCtx, ctx)
 	}
 	return Py_None

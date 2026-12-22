@@ -109,3 +109,76 @@ print('done', unexpected)
 		t.Errorf("status %d\n%s\n%s", status, stdout, stderr)
 	}
 }
+
+// close() inside a statement that writes and returns rows: in the statement itself, in a converter of its rows, and in another thread.
+func TestSQLiteCloseInReturning(t *testing.T) {
+	stdout, stderr, status := runOrochi(`import sqlite3, threading
+def con():
+    c = sqlite3.connect(':memory:', check_same_thread=False)
+    c.execute('create table t(a, b)')
+    return c
+for where in range(1, 5):
+    c = con(); n = 0
+    def f(x):
+        global n
+        n += 1
+        if n == where: c.close()
+        return x
+    c.create_function('f', 1, f)
+    try: print(where, c.execute('insert into t values (1, 2), (3, 4), (5, 6) returning f(a), b').fetchall())
+    except sqlite3.Error as e: print(where, type(e).__name__, e)
+c = sqlite3.connect(':memory:', detect_types=sqlite3.PARSE_COLNAMES)
+c.execute('create table t(a)')
+sqlite3.register_converter('x', lambda b: (c.close(), b)[1])
+cur = c.execute('insert into t values (1), (2) returning a as "a [x]"')
+for i in range(3):
+    try: print(cur.fetchone())
+    except sqlite3.Error as e: print(type(e).__name__, e)
+for i in range(300):
+    c = con()
+    def work():
+        try:
+            while True: c.execute('insert into t values (1, 2), (3, 4) returning a, b').fetchall()
+        except (sqlite3.Error, SystemError): pass
+    t = [threading.Thread(target=work) for _ in range(3)]
+    for x in t: x.start()
+    c.close()
+    for x in t: x.join()
+print('done')
+`)
+	closed := "ProgrammingError Cannot operate on a closed database.\n"
+	want := "1 " + closed + "2 " + closed + "3 " + closed + "4 [(1, 2), (3, 4), (5, 6)]\n(b'1',)\n" + closed + closed + "done\n"
+	if stdout != want || status != 0 {
+		t.Errorf("status %d\n%s\n%s", status, stdout, stderr)
+	}
+}
+
+// close() in one thread while others register callbacks and read settings, which wait for the mutex of the handle without the GIL.
+func TestSQLiteCloseWhileRegistering(t *testing.T) {
+	stdout, stderr, status := runOrochi(`import sqlite3, threading, time
+calls = [lambda c: c.create_function('f', 1, lambda x: x), lambda c: c.create_aggregate('g', 1, list), lambda c: c.create_window_function('w', 1, list),
+         lambda c: c.create_collation('co', lambda a, b: 0), lambda c: c.set_authorizer(lambda *a: 0), lambda c: c.set_progress_handler(lambda: 0, 100),
+         lambda c: c.set_trace_callback(lambda s: None), lambda c: c.getlimit(1), lambda c: c.getconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY)]
+bad = []
+for i in range(400):
+    c = sqlite3.connect(':memory:', check_same_thread=False)
+    c.executescript('create table t(a); insert into t values (1), (2), (3)')
+    def work(call):
+        try:
+            while True: call(c)
+        except sqlite3.Error: pass
+        except BaseException as e: bad.append(repr(e))
+    def query(c):
+        for row in c.execute('with recursive r(n) as (select 1 union all select n + 1 from r where n < 2000) select max(n) from r'): pass
+    threads = [threading.Thread(target=work, args=(f,)) for f in (query, query, calls[i % len(calls)], calls[i % len(calls)])]
+    for t in threads: t.start()
+    time.sleep(0.0005 * (i % 4))
+    c.close()
+    for t in threads: t.join(20)
+    if any(t.is_alive() for t in threads): bad.append('hangs')
+print('done', sorted(set(bad)))
+`)
+	if stdout != "done []\n" || status != 0 {
+		t.Errorf("status %d\n%s\n%s", status, stdout, stderr)
+	}
+}
