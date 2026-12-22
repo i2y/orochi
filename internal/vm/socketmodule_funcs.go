@@ -666,11 +666,6 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 		hobj, pobj, family, socktype, protocol) < 0 {
 		goto err
 	}
-	if !hptr.isNULL() {
-		// orochi: a C string ends at the first NUL. The sandbox must see the
-		// name that is resolved, not one with more behind a NUL.
-		hptr = cstr(cstringAt([]byte(hptr.s)))
-	}
 	if sb := ts.interp.sandbox; sb != nil && !hptr.isNULL() && flags&AI_NUMERICHOST == 0 && !sb.AllowsName(hptr.s) {
 		// orochi: the resolution reaches the network (sandbox_net.go).
 		sandboxRaise(ts, errSandboxDenied, PyUnicode_FromString(hptr.s))

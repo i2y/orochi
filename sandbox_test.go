@@ -875,19 +875,19 @@ t('gethostname', lambda: bool(socket.gethostname()))
 }
 
 // TestSandboxNetNUL checks that a name with a NUL, which ends a C string, is
-// not taken for one that a wildcard entry allows.
+// not taken for one that a wildcard entry allows: getaddrinfo takes none.
 func TestSandboxNetNUL(t *testing.T) {
 	got := runSandboxed(t, Sandbox{Net: []string{"*.example.com", "localhost"}}, nil, nil, `
 import socket
 for name in b'other.invalid\0.example.com', 'other.invalid\0.example.com', b'\0.example.com':
     t('getaddrinfo', socket.getaddrinfo, name, 80)
-t('allowed', lambda: bool(socket.getaddrinfo(b'localhost\0.other.invalid', 80)))
+t('allowed', socket.getaddrinfo, b'localhost\0.other.invalid', 80)
 `)
 	checkLines(t, got, `
-		getaddrinfo: PermissionError 13
-		getaddrinfo: PermissionError 13
-		getaddrinfo: PermissionError 13
-		allowed: ok True
+		getaddrinfo: ValueError
+		getaddrinfo: ValueError
+		getaddrinfo: ValueError
+		allowed: ValueError
 	`)
 }
 
