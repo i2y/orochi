@@ -1,0 +1,184 @@
+// The order between the threads that use an interpreter and the one that
+// ends it (orochi's). CPython 3.14.6 has none: it crashes when a thread ends
+// an interpreter that another one is about to run code in (the conversion of
+// the arguments of concurrent.interpreters.Interpreter.call() can run Python
+// code that does so), when two threads end the same one, and when the
+// interpreters that daemon threads make and destroy are finalized with the
+// main interpreter, and it hangs when code is run in an interpreter that
+// waits for its atexit functions.
+//
+// The fields of Interpreter named below are guarded by the head lock of the
+// runtime (starting is atomic, as _PyInterpreterState_IsReady reads it
+// too):
+//
+//   - starting is set until new_interpreter has made the interpreter: it is
+//     not ready, and its end waits.
+//   - sessions counts the threads of other interpreters that run code in it,
+//     or are about to (_PyXI_Enter): it is not destroyed meanwhile
+//     (InterpreterError, "interpreter running"), and when the last reference
+//     to it goes, the last session ends it (endDeferred).
+//   - making, of the runtime, counts the threads that make one and have let
+//     go of the GIL of their own interpreter (_PyXI_NewInterpreter): the
+//     interpreter may not be in the list of the runtime yet.
+//   - onlyMaker, of the runtime, is the identifier of the thread that
+//     finalizes the main interpreter, once that ends the subinterpreters: no
+//     other thread makes one from then on (PythonFinalizationError), as a
+//     daemon thread that makes them in a loop would keep the process running.
+//   - ending is set by the thread that ends it, before it does anything
+//     else, and stays set: for every other thread the interpreter is gone
+//     (InterpreterNotFoundError).
+//
+// The finalization of the main interpreter ends the interpreters that are
+// left, whether a daemon thread has a session in them or not, and waits for
+// those that another thread makes or ends (interp_next_to_finalize), unless
+// the context of the finalization is done (cancel.go).
+
+package vm
+
+import "time"
+
+// The results of interp_begin_end.
+const (
+	interpEndBegun  = iota // the caller ends the interpreter
+	interpStarting         // new_interpreter has not made it yet
+	interpInSession        // a thread runs code in it
+	interpEnding           // another thread ends it, or has ended it
+)
+
+// interp_begin_end makes the calling thread the one that ends interp,
+// unless there is a reason against it, which it returns.
+func interp_begin_end(interp *Interpreter) int {
+	HEAD_LOCK(interp.runtime)
+	defer HEAD_UNLOCK(interp.runtime)
+	switch {
+	case interp.ending:
+		return interpEnding
+	case interp.starting.Load():
+		return interpStarting
+	case interp.sessions != 0:
+		return interpInSession
+	}
+	interp.ending = true
+	return interpEndBegun
+}
+
+// interp_begin_making counts the thread of ts as one that makes an
+// interpreter. It returns false with an exception set when it is too late.
+func interp_begin_making(ts *ThreadState) bool {
+	runtime := ts.interp.runtime
+	HEAD_LOCK(runtime)
+	only := runtime.interpreters.onlyMaker
+	late := only != 0 && only != ts.threadId
+	if !late {
+		runtime.interpreters.making++
+	}
+	HEAD_UNLOCK(runtime)
+	if late {
+		PyErr_SetString(ts, PyExc_PythonFinalizationError,
+			"can't create new interpreter at interpreter shutdown")
+	}
+	return !late
+}
+
+// interp_end_making ends what interp_begin_making began.
+func interp_end_making(runtime *_PyRuntimeState) {
+	HEAD_LOCK(runtime)
+	runtime.interpreters.making--
+	HEAD_UNLOCK(runtime)
+}
+
+// interp_begin_session counts a session of the thread of ts, a thread state
+// of another interpreter, in interp. It returns false with an exception set
+// when interp is gone.
+func interp_begin_session(ts *ThreadState, interp *Interpreter) bool {
+	HEAD_LOCK(interp.runtime)
+	gone, starting := interp.ending, interp.starting.Load()
+	if !gone && !starting {
+		interp.sessions++
+	}
+	HEAD_UNLOCK(interp.runtime)
+	switch {
+	case gone:
+		// As _PyInterpreterState_LookUpID.
+		PyErr_Format(ts, PyExc_InterpreterNotFoundError,
+			"unrecognized interpreter ID %lld", interp.id)
+	case starting:
+		PyErr_Format(ts, PyExc_InterpreterError,
+			"cannot use interpreter %lld (not ready)", interp.id)
+	default:
+		return true
+	}
+	return false
+}
+
+// interp_end_session ends a session of interp_begin_session, whose thread
+// state is deleted.
+func interp_end_session(interp *Interpreter) {
+	HEAD_LOCK(interp.runtime)
+	interp.sessions--
+	HEAD_UNLOCK(interp.runtime)
+}
+
+// interp_end_unreferenced ends interp, whose last reference has gone, on the
+// thread of caller, a thread state that the thread runs (attached) or not,
+// or nil (_PyInterpreterState_IDDecref). It does nothing while a thread runs
+// code in interp, as caller itself can: the end of the last session calls it
+// again then (deferred), and the finalization of the main interpreter ends
+// an interpreter that is left.
+func interp_end_unreferenced(caller *ThreadState, interp *Interpreter, deferred bool) {
+	runtime := interp.runtime
+	HEAD_LOCK(runtime)
+	if interp.ending || interp.starting.Load() || deferred && (!interp.endDeferred || interp.idRefcount.Load() != 0) {
+		HEAD_UNLOCK(runtime)
+		return
+	}
+	if interp.sessions != 0 || caller != nil && caller.interp == interp {
+		interp.endDeferred = true
+		HEAD_UNLOCK(runtime)
+		return
+	}
+	interp.ending = true
+	HEAD_UNLOCK(runtime)
+
+	tstate := _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_FINI, caller)
+
+	var current *ThreadState
+	if caller != nil && _PyThreadState_IsAttached(caller) {
+		current = caller
+	}
+	// XXX Possible GILState issues?
+	save_tstate := _PyThreadState_Swap(runtime, current, tstate)
+	Py_EndInterpreter(tstate)
+	_PyThreadState_Swap(runtime, nil, save_tstate)
+}
+
+// interp_next_to_finalize returns the next subinterpreter that the thread of
+// final_tstate, which finalizes the main interpreter and is detached, is to
+// end, or nil when none is left. It waits while other threads make or end
+// the ones that are left, but not when the finalization is cancelled.
+func interp_next_to_finalize(final_tstate *ThreadState) *Interpreter {
+	runtime := final_tstate.interp.runtime
+	for pause := 20 * time.Microsecond; ; pause = min(2*pause, time.Millisecond) {
+		HEAD_LOCK(runtime)
+		left := runtime.interpreters.making != 0
+		for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
+			if interp == runtime.interpreters.main {
+				continue
+			}
+			if !interp.ending && !interp.starting.Load() {
+				interp.ending = true
+				HEAD_UNLOCK(runtime)
+				return interp
+			}
+			left = true
+		}
+		HEAD_UNLOCK(runtime)
+		if !left {
+			return nil
+		}
+		if c := final_tstate.cancel; c != nil && c.stage.Load() != cancelNone {
+			return nil
+		}
+		time.Sleep(pause)
+	}
+}

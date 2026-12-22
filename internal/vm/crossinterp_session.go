@@ -363,12 +363,17 @@ func _session_is_active(session *_PyXI_session) bool {
 
 /* enter/exit a cross-interpreter session */
 
-func _enter_session(ts *ThreadState, session *_PyXI_session, interp *Interpreter) {
+// _enter_session starts session. orochi: it returns -1 with an exception
+// set when interp is gone (interplife.go).
+func _enter_session(ts *ThreadState, session *_PyXI_session, interp *Interpreter) int {
 	// Switch to interpreter.
 	tstate := ts
 	prev := tstate
 	same_interp := interp == tstate.interp
 	if !same_interp {
+		if !interp_begin_session(ts, interp) {
+			return -1
+		}
 		tstate = _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_EXEC, prev)
 		// XXX Possible GILState issues?
 		PyThreadState_Swap(prev, tstate)
@@ -381,6 +386,7 @@ func _enter_session(ts *ThreadState, session *_PyXI_session, interp *Interpreter
 		prev_tstate:     prev,
 		own_init_tstate: !same_interp,
 	}
+	return 0
 }
 
 func _exit_session(session *_PyXI_session) {
@@ -399,9 +405,18 @@ func _exit_session(session *_PyXI_session) {
 	// Switch back.
 	if session.prev_tstate != session.init_tstate {
 		session.own_init_tstate = false
+		interp, prev := tstate.interp, session.prev_tstate
 		PyThreadState_Clear(tstate)
-		PyThreadState_Swap(tstate, session.prev_tstate)
-		PyThreadState_Delete(tstate)
+		// orochi: C swaps to prev_tstate and then deletes tstate. Here
+		// tstate is deleted with the GIL of interp, which a thread that
+		// ends interp needs too, and the session is over before the thread
+		// waits for the GIL of prev_tstate, which it may never get
+		// (interplife.go).
+		cancel_handover(tstate, prev)
+		_PyThreadState_DeleteCurrent(tstate)
+		interp_end_session(interp)
+		_PyThreadState_Attach(prev)
+		interp_end_unreferenced(prev, interp, true)
 	}
 
 	*session = _PyXI_session{}
@@ -466,7 +481,15 @@ func _PyXI_Enter(ts *ThreadState, session *_PyXI_session, interp *Interpreter, n
 	}
 
 	// Switch to the requested interpreter (if necessary).
-	_enter_session(ts, session, interp)
+	if _enter_session(ts, session, interp) < 0 {
+		if sharedns != nil {
+			_destroy_sharedns(ts, sharedns)
+		}
+		if result != nil {
+			result.errcode = _PyXI_ERR_UNCAUGHT_EXCEPTION
+		}
+		return -1
+	}
 	var override _PyXI_failure
 	override.code = _PyXI_ERR_UNCAUGHT_EXCEPTION
 	tstate := session.init_tstate
@@ -945,10 +968,14 @@ func _PyXI_FiniTypes(interp *Interpreter) {
 func _PyXI_NewInterpreter(save_tstate *ThreadState, config *PyInterpreterConfig, maybe_whence *int,
 	p_tstate **ThreadState, p_save_tstate **ThreadState) *Interpreter {
 	runtime := save_tstate.interp.runtime
+	if !interp_begin_making(save_tstate) { // orochi: interplife.go
+		return nil
+	}
 	_PyThreadState_Swap(runtime, save_tstate, nil)
 
 	var tstate *ThreadState
 	status := Py_NewInterpreterFromConfig(save_tstate, &tstate, config)
+	interp_end_making(runtime)
 	if _PyStatus_EXCEPTION(status) {
 		// Since no new thread state was created, there is no exception
 		// to propagate; raise a fresh one after swapping back in the
@@ -974,9 +1001,11 @@ func _PyXI_NewInterpreter(save_tstate *ThreadState, config *PyInterpreterConfig,
 		*p_tstate = tstate
 	} else {
 		// Throw away the initial tstate.
+		// orochi: with the GIL of interp, as _exit_session does.
 		PyThreadState_Clear(tstate)
-		_PyThreadState_Swap(runtime, tstate, save_tstate)
-		PyThreadState_Delete(tstate)
+		cancel_handover(tstate, save_tstate)
+		_PyThreadState_DeleteCurrent(tstate)
+		_PyThreadState_Attach(save_tstate)
 		save_tstate = nil
 	}
 	if p_save_tstate != nil {
