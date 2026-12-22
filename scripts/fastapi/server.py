@@ -115,6 +115,11 @@ async def main():
             rs = await asyncio.gather(*(c.get(f'/{kind}/{i}', headers={'x-id': str(i)}) for i in range(200)))
             print(kind, {r.status_code for r in rs}, [r.json()['n'] for r in rs] == list(range(200)), {tuple(r.json().items())[1:] for r in rs}, {r.headers['x-late'] for r in rs})
         rs = await asyncio.gather(*(c.post('/items', json={'id': i, 'name': 'n' * i, 'tags': ['t'] * (i % 4)}) for i in range(100)))
+        # A background task runs after the client has its response.
+        for _ in range(1000):
+            if len(done) >= 99:
+                break
+            await asyncio.sleep(0.01)
         print([r.status_code for r in rs].count(200), rs[0].text, rs[7].text, len(done), sorted(done) == list(range(1, 100)))
 
         async def gen():

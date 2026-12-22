@@ -295,96 +295,97 @@ def flush():
     log.clear()
 
 
-with TestClient(app, raise_server_exceptions=False) as c:
-    def do(*a, **kw):
-        res = show(c, *a, **kw)
+if __name__ == '__main__':  # another server can import the application
+    with TestClient(app, raise_server_exceptions=False) as c:
+        def do(*a, **kw):
+            res = show(c, *a, **kw)
+            flush()
+            return res
+        for q in ('', '?skip=3&limit=x', '?skip=3&q=foobar', '?fail=1', '?fail=2', '?fail=3', '?x_key=bad'):
+            do('GET', '/deps' + q)
+        do('GET', '/r/abc')
+        do('GET', '/v2/r/abc', headers={'host': 'other:81'})
+        do('GET', '/me')
+        do('GET', '/me', headers={'Authorization': 'Bearer nope'})
+        do('GET', '/me', headers={'Authorization': 'Bearer tok'})
+        do('GET', '/basic')
+        do('GET', '/basic', auth=('u', 'p:q'))
+        do('GET', '/basic', headers={'Authorization': 'Basic !!!'})
+        do('GET', '/bearer')
+        do('GET', '/bearer', headers={'Authorization': 'bearer x y'})
+        do('GET', '/keys')
+        do('GET', '/keys?k=1', headers={'X-K': '2', 'Cookie': 'ck=3'})
+        do('POST', '/token', data={'username': 'bob', 'password': 'pw', 'scope': 'a b:c', 'grant_type': 'password'})
+        do('POST', '/token', data={'username': 'bob', 'grant_type': 'other'})
+        do('POST', '/bg?to=me')
+        do('GET', '/stream')
+        do('GET', '/stream?kind=sync&n=4')
+        do('GET', '/static/f.txt', headers={'range': 'bytes=5-9'})
+        r1 = c.get('/file')
+        print(r1.status_code, r1.headers['content-disposition'], r1.headers['content-type'], len(r1.content))
         flush()
-        return res
-    for q in ('', '?skip=3&limit=x', '?skip=3&q=foobar', '?fail=1', '?fail=2', '?fail=3', '?x_key=bad'):
-        do('GET', '/deps' + q)
-    do('GET', '/r/abc')
-    do('GET', '/v2/r/abc', headers={'host': 'other:81'})
-    do('GET', '/me')
-    do('GET', '/me', headers={'Authorization': 'Bearer nope'})
-    do('GET', '/me', headers={'Authorization': 'Bearer tok'})
-    do('GET', '/basic')
-    do('GET', '/basic', auth=('u', 'p:q'))
-    do('GET', '/basic', headers={'Authorization': 'Basic !!!'})
-    do('GET', '/bearer')
-    do('GET', '/bearer', headers={'Authorization': 'bearer x y'})
-    do('GET', '/keys')
-    do('GET', '/keys?k=1', headers={'X-K': '2', 'Cookie': 'ck=3'})
-    do('POST', '/token', data={'username': 'bob', 'password': 'pw', 'scope': 'a b:c', 'grant_type': 'password'})
-    do('POST', '/token', data={'username': 'bob', 'grant_type': 'other'})
-    do('POST', '/bg?to=me')
-    do('GET', '/stream')
-    do('GET', '/stream?kind=sync&n=4')
-    do('GET', '/static/f.txt', headers={'range': 'bytes=5-9'})
-    r1 = c.get('/file')
-    print(r1.status_code, r1.headers['content-disposition'], r1.headers['content-type'], len(r1.content))
+        do('GET', '/static/none.txt')
+        do('GET', '/html')
+        do('GET', '/go', follow_redirects=False)
+        do('GET', '/go')
+        r2 = c.get('/big')
+        print(r2.status_code, r2.headers.get('content-encoding'), r2.headers.get('vary'), len(r2.content))
+        flush()
+        do('GET', '/plain', headers={'Origin': 'https://a.example'})
+        do('OPTIONS', '/deps', headers={'Origin': 'https://a.example', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'X-A'})
+        do('OPTIONS', '/deps', headers={'Origin': 'https://b.example', 'Access-Control-Request-Method': 'PUT'})
+        do('POST', '/form', data={'a': 'x y&=ž', 'b': '5', 'many': ['1', '2']})
+        do('POST', '/form', data={'b': '-5'})
+        do('POST', '/form?mine=1', data={'a': '', 'b': 'q'})
+        do('POST', '/form', json={'a': 1})
+        do('POST', '/formmodel', data={'username': 'u', 'n': '3', 'tags': ['a', 'b']})
+        do('POST', '/formmodel', data={'n': 'x'})
+        B = {'content-type': 'multipart/form-data; boundary=bnd'}
+        def part(name, data, file=None, ct=None):
+            h = f'Content-Disposition: form-data; name="{name}"' + (f'; filename="{file}"' if file is not None else '') + (f'\r\nContent-Type: {ct}' if ct else '')
+            return b'--bnd\r\n' + h.encode() + b'\r\n\r\n' + data + b'\r\n'
+        end = b'--bnd--\r\n'
+        do('POST', '/upload', content=part('f', b'\x00\x01abc' * 10, 'a.bin', 'application/x-a') + part('small', b'123', 's') + part('note', 'ž'.encode()) + part('more', b'1', 'm1') + part('more', b'22', 'm2') + end, headers=B)
+        do('POST', '/upload', content=part('f', b'x', '', None) + part('note', b'n') + end, headers=B)
+        do('POST', '/upload', content=b'--bnd\r\nbroken', headers=B)
+        do('POST', '/upload', content=b'', headers={'content-type': 'multipart/form-data'})
+        x = c.post('/upload', files={'f': ('big.txt', io.BytesIO(b'z' * 1200000), 'text/plain'), 'small': b'q'}, data={'note': 'n'})
+        print(x.status_code, x.json())
+        flush()
+        do('GET', '/badresponse')
+        do('GET', '/zzz')
+        do('DELETE', '/deps')
+        with c.websocket_connect('/ws/5?q=a', subprotocols=['p', 'z']) as w:
+            print('ws', w.accepted_subprotocol)
+            w.send_json([1, None])
+            print(w.receive_json())
+            w.send_json('text')
+            print(w.receive_json())
+            w.send_text('ž')
+            print(w.receive_text())
+        flush()
+        with c.websocket_connect('/ws/5') as w:
+            w.send_json('close')
+            print(w.receive_json(), w.receive())
+        flush()
+        for url in ('/ws/x', '/ws/5?q=no', '/nows'):
+            try:
+                with c.websocket_connect(url) as w:
+                    print('connected')
+            except WebSocketDisconnect as e:
+                print(url, 'disconnect', e.code, e.reason)
+            flush()
+        openapi(c)
+        for path in ('/docs', '/redoc', '/docs/oauth2-redirect'):
+            do('GET', path)
     flush()
-    do('GET', '/static/none.txt')
-    do('GET', '/html')
-    do('GET', '/go', follow_redirects=False)
-    do('GET', '/go')
-    r2 = c.get('/big')
-    print(r2.status_code, r2.headers.get('content-encoding'), r2.headers.get('vary'), len(r2.content))
-    flush()
-    do('GET', '/plain', headers={'Origin': 'https://a.example'})
-    do('OPTIONS', '/deps', headers={'Origin': 'https://a.example', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'X-A'})
-    do('OPTIONS', '/deps', headers={'Origin': 'https://b.example', 'Access-Control-Request-Method': 'PUT'})
-    do('POST', '/form', data={'a': 'x y&=ž', 'b': '5', 'many': ['1', '2']})
-    do('POST', '/form', data={'b': '-5'})
-    do('POST', '/form?mine=1', data={'a': '', 'b': 'q'})
-    do('POST', '/form', json={'a': 1})
-    do('POST', '/formmodel', data={'username': 'u', 'n': '3', 'tags': ['a', 'b']})
-    do('POST', '/formmodel', data={'n': 'x'})
-    B = {'content-type': 'multipart/form-data; boundary=bnd'}
-    def part(name, data, file=None, ct=None):
-        h = f'Content-Disposition: form-data; name="{name}"' + (f'; filename="{file}"' if file is not None else '') + (f'\r\nContent-Type: {ct}' if ct else '')
-        return b'--bnd\r\n' + h.encode() + b'\r\n\r\n' + data + b'\r\n'
-    end = b'--bnd--\r\n'
-    do('POST', '/upload', content=part('f', b'\x00\x01abc' * 10, 'a.bin', 'application/x-a') + part('small', b'123', 's') + part('note', 'ž'.encode()) + part('more', b'1', 'm1') + part('more', b'22', 'm2') + end, headers=B)
-    do('POST', '/upload', content=part('f', b'x', '', None) + part('note', b'n') + end, headers=B)
-    do('POST', '/upload', content=b'--bnd\r\nbroken', headers=B)
-    do('POST', '/upload', content=b'', headers={'content-type': 'multipart/form-data'})
-    x = c.post('/upload', files={'f': ('big.txt', io.BytesIO(b'z' * 1200000), 'text/plain'), 'small': b'q'}, data={'note': 'n'})
-    print(x.status_code, x.json())
-    flush()
-    do('GET', '/badresponse')
-    do('GET', '/zzz')
-    do('DELETE', '/deps')
-    with c.websocket_connect('/ws/5?q=a', subprotocols=['p', 'z']) as w:
-        print('ws', w.accepted_subprotocol)
-        w.send_json([1, None])
-        print(w.receive_json())
-        w.send_json('text')
-        print(w.receive_json())
-        w.send_text('ž')
-        print(w.receive_text())
-    flush()
-    with c.websocket_connect('/ws/5') as w:
-        w.send_json('close')
-        print(w.receive_json(), w.receive())
-    flush()
-    for url in ('/ws/x', '/ws/5?q=no', '/nows'):
+    c = TestClient(app)
+    for url in ('/badresponse', '/deps?fail=3'):
         try:
-            with c.websocket_connect(url) as w:
-                print('connected')
-        except WebSocketDisconnect as e:
-            print(url, 'disconnect', e.code, e.reason)
+            c.get(url)
+        except ResponseValidationError as e:
+            print(type(e).__name__, e.errors(), e.body)
+        except Exception as e:
+            print(type(e).__name__, e)
         flush()
-    openapi(c)
-    for path in ('/docs', '/redoc', '/docs/oauth2-redirect'):
-        do('GET', path)
-flush()
-c = TestClient(app)
-for url in ('/badresponse', '/deps?fail=3'):
-    try:
-        c.get(url)
-    except ResponseValidationError as e:
-        print(type(e).__name__, e.errors(), e.body)
-    except Exception as e:
-        print(type(e).__name__, e)
-    flush()
-tmp.cleanup()
+    tmp.cleanup()
