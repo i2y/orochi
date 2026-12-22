@@ -116,11 +116,21 @@ func sysconfigdataBuildTimeVars(ts *ThreadState) Value {
 		longDoubleSize = 16
 	}
 
+	// os.urandom has no descriptor of a random device: it uses getentropy()
+	// on macOS and the getrandom() system call on Linux.
+	getrandom := int64(0)
+	if runtime.GOOS == "linux" {
+		getrandom = 1
+	}
+
 	ints := map[string]int64{
 		"ALIGNOF_LONG":                    8,
 		"ALIGNOF_SIZE_T":                  8,
 		"DOUBLE_IS_LITTLE_ENDIAN_IEEE754": 1,
 		"ENABLE_IPV6":                     1,
+		"HAVE_GETENTROPY":                 1,
+		"HAVE_GETRANDOM":                  getrandom,
+		"HAVE_GETRANDOM_SYSCALL":          getrandom,
 		"HAVE_LONG_DOUBLE":                1,
 		"PY_COERCE_C_LOCALE":              1,
 		"PY_SSL_DEFAULT_CIPHERS":          1,

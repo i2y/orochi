@@ -41,11 +41,12 @@ except Exception as e:
 }
 
 // TestSysconfigdataOptions compares the variables of configure's options
-// whose behavior orochi has.
+// and checks whose behavior orochi has.
 func TestSysconfigdataOptions(t *testing.T) {
 	checkSameAsCPython(t, `import sysconfig
 for key in ('PY_BUILTIN_HASHLIB_HASHES', 'PY_COERCE_C_LOCALE', 'PY_SSL_DEFAULT_CIPHERS', 'Py_HASH_ALGORITHM',
-            'WITH_DOC_STRINGS', 'Py_GIL_DISABLED', 'Py_DEBUG'):
+            'WITH_DOC_STRINGS', 'Py_GIL_DISABLED', 'Py_DEBUG', 'HAVE_GETENTROPY', 'HAVE_GETRANDOM',
+            'HAVE_GETRANDOM_SYSCALL'):
     print(key, repr(sysconfig.get_config_var(key)))
 `)
 }
