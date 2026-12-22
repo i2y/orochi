@@ -2642,21 +2642,31 @@ resume:
 				r := int(in.C)
 				// orochi: C asserts the types of the defaults. For a function with
 				// type parameters they are the variables .defaults and .kwdefaults,
-				// which frame.f_locals can change.
+				// which frame.f_locals can change. The rare case does the whole
+				// rest of the instruction, so that the others keep their values
+				// in registers.
 				if in.Flags&0x01 != 0 { // MAKE_FUNCTION_DEFAULTS
-					if d := regs[r]; PyTuple_CheckExact(d) {
-						fn.funcDefaults = asTuple(d)
-					} else if PyFunction_SetDefaults(ts, fv, d) < 0 {
-						goto fail
+					d := regs[r]
+					if !PyTuple_CheckExact(d) {
+						if functionSetAttributes(ts, fv, regs, in) < 0 {
+							goto fail
+						}
+						regs[in.A] = fv
+						break
 					}
+					fn.funcDefaults = asTuple(d)
 					r++
 				}
 				if in.Flags&0x02 != 0 { // MAKE_FUNCTION_KWDEFAULTS
-					if d := regs[r]; PyDict_CheckExact(d) {
-						fn.funcKwdefaults = asDict(d)
-					} else if PyFunction_SetKwDefaults(ts, fv, d) < 0 {
-						goto fail
+					d := regs[r]
+					if !PyDict_CheckExact(d) {
+						if functionSetAttributes(ts, fv, regs, in) < 0 {
+							goto fail
+						}
+						regs[in.A] = fv
+						break
 					}
+					fn.funcKwdefaults = asDict(d)
 					r++
 				}
 				if in.Flags&0x04 != 0 { // MAKE_FUNCTION_ANNOTATIONS
@@ -3319,6 +3329,40 @@ handle:
 			mode = loopError
 		}
 	}
+}
+
+// functionSetAttributes gives the new function fv the attributes that the
+// MakeFunction in names in regs (SET_FUNCTION_ATTRIBUTE), and checks the types
+// of the defaults.
+//
+//go:noinline
+func functionSetAttributes(ts *ThreadState, fv Value, regs []Value, in *bytecode.Instr) int {
+	fn := asFunction(fv)
+	r := int(in.C)
+	if in.Flags&0x01 != 0 { // MAKE_FUNCTION_DEFAULTS
+		if PyFunction_SetDefaults(ts, fv, regs[r]) < 0 {
+			return -1
+		}
+		r++
+	}
+	if in.Flags&0x02 != 0 { // MAKE_FUNCTION_KWDEFAULTS
+		if PyFunction_SetKwDefaults(ts, fv, regs[r]) < 0 {
+			return -1
+		}
+		r++
+	}
+	if in.Flags&0x04 != 0 { // MAKE_FUNCTION_ANNOTATIONS
+		fn.funcAnnotations = regs[r]
+		r++
+	}
+	if in.Flags&0x08 != 0 { // MAKE_FUNCTION_CLOSURE
+		fn.funcClosure = asTuple(regs[r])
+		r++
+	}
+	if in.Flags&0x10 != 0 { // MAKE_FUNCTION_ANNOTATE
+		fn.funcAnnotate = regs[r]
+	}
+	return 0
 }
 
 // resumeWork is what RESUME does at the instruction pc, where frame goes on,
