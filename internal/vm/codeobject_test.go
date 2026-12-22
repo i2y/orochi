@@ -641,6 +641,8 @@ for n in ('co_code', 'co_varnames', 'co_cellvars', 'co_freevars', '_co_code_adap
     show(d.__get__, 3)
 show(lambda: type(c.__sizeof__()))
 show(c.__sizeof__, 1)
+for co in (c, show.__code__, (lambda: 0).__code__, (lambda a: a + 1).__code__, (lambda a, b: a[b:1]).__code__):
+    print(co.__sizeof__() % 8, 0 <= co.__sizeof__() - object.__sizeof__(co) < 8)
 print(c.co_varnames, c.co_cellvars, c.co_freevars)
 `)
 }

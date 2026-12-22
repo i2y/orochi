@@ -1574,7 +1574,9 @@ var code__varname_from_oparg_parser = &_PyArg_Parser{keywords: []string{"oparg"}
 // code_sizeof is code.__sizeof__. orochi: there is no co_extra, and the
 // size is that of orochi's instructions.
 func code_sizeof(ts *ThreadState, self Value) Value {
-	return object___sizeof__(ts, self)
+	typ := Py_TYPE(self)
+	// _PyObject_VAR_SIZE rounds up to the size of a pointer.
+	return PyLong_FromSsize_t((typ.TpBasicsize + Py_SIZE(self)*typ.TpItemsize + 7) &^ 7)
 }
 
 // code__varname_from_oparg is code._varname_from_oparg: the internal helper
