@@ -403,8 +403,8 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   second and 1,000,000 steps more. Then it is interrupted, and the traceback is one that orochi
   makes without running Python code: the same lines without the `~~~^^^` marks, the hints such as
   `Did you mean`, the notes and the `str()` of the program's own classes. An error that the code
-  raised before it was interrupted is returned as it is: the end of `ctx` during the formatting adds
-  nothing to it.
+  raised before it was interrupted is returned as it is: the end of `ctx` during the formatting
+  adds nothing to it.
 - So `Run` returns within `CancelGrace` and one second of the end of `ctx`, whatever the Python
   code does, apart from what [What it does not interrupt](#what-it-does-not-interrupt) lists.
 - The interpreter stays usable: a later Run with another context runs normally. What untrusted code
@@ -608,13 +608,18 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   loop's backward jump, a call, the iterators that can run without end, the code that checks the
   signals, the visit of a nested container, the parser of a source), if a collection at the check
   still finds the memory over the limit. Threads that wait (for a lock, I/O or the GIL) are left
-  alone, as in CPython it is the threads that allocate that fail. The memory passes the limit by what the program allocates while a collection runs: a few
-  MiB when a list of 1,000-byte objects grows past a limit of 300 MiB, up to a third of the limit
-  for a long chain of small lists, whose marking cannot be done in parallel.
+  alone, as in CPython it is the threads that allocate that fail. The memory passes the limit by
+  what the program allocates while a collection runs: a few MiB when a list of 1,000-byte objects
+  grows past a limit of 300 MiB, up to a third of the limit for a long chain of small lists, whose
+  marking cannot be done in parallel.
 - `SetMemoryLimit` sets Go's memory limit to the same value, so that the collector runs as the
   memory nears it. A host that wants another Go memory limit sets it after this call.
 - Python code can catch `MemoryError` and go on; code that holds on to its memory raises it again
   after each collection. A Run whose `ctx` is done is interrupted as usual.
+- What an object with a finalizer (a `__del__` method, an unfinished generator, a file) refers to
+  counts until the finalizer has run, which is after the collection that finds it. So a program
+  that drops such objects near the limit can get `MemoryError` for memory that CPython has freed by
+  then.
 - The parser checks the limit, and the steps of `compile()` after it do not: a source of hundreds
   of thousands of lines whose parse stays below the limit can pass it there.
 - A program that raises the recursion limit (`sys.setrecursionlimit`) and recurses without end gets
