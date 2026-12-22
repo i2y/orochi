@@ -58,8 +58,10 @@
 //   - os.waitpid waits for a helper goroutine that waits for the change of
 //     state with waitid and WNOWAIT, and on the run's event
 //     (waitpid_intr in posixmodule.go).
-//   - The program may close the pipe's descriptors (os.closerange), and
-//     its numbers may be another file's then. As CPython keeps the fd of
+//   - The pipe's descriptors are not open for Python code (intr_owns_fd,
+//     runtime_fds.go), as CPython has none at their numbers. But os.dup2
+//     may put another file on them, and the program that embeds the
+//     interpreter may close them. As CPython keeps the fd of
 //     /dev/urandom (Python/bootstrap_hash.c), the run keeps the identity
 //     of each end (st_dev and st_ino) and checks it before each use: the
 //     wait makes a new pipe when it changed, and signal_handler_trip does
@@ -234,6 +236,51 @@ type intrPipe struct {
 	drained uint64
 }
 
+// intr_fds are the ends of the interrupt fds of the process, by their
+// numbers.
+var intr_fds struct {
+	mu sync.RWMutex
+	id map[int]fd_identity
+	n  atomic.Int32 // len(id)
+}
+
+// intr_fds_set enters the ends fd of an interrupt fd in intr_fds.
+func intr_fds_set(fd [2]int, id [2]fd_identity) {
+	intr_fds.mu.Lock()
+	defer intr_fds.mu.Unlock()
+	if intr_fds.id == nil {
+		intr_fds.id = map[int]fd_identity{}
+	}
+	for i := range fd {
+		intr_fds.id[fd[i]] = id[i]
+	}
+	intr_fds.n.Store(int32(len(intr_fds.id)))
+}
+
+// intr_fds_delete takes the ends fd out of intr_fds, but not those of
+// another interrupt fd that has their numbers now.
+func intr_fds_delete(fd [2]int, id [2]fd_identity) {
+	intr_fds.mu.Lock()
+	defer intr_fds.mu.Unlock()
+	for i := range fd {
+		if got, ok := intr_fds.id[fd[i]]; ok && got == id[i] {
+			delete(intr_fds.id, fd[i])
+		}
+	}
+	intr_fds.n.Store(int32(len(intr_fds.id)))
+}
+
+// intr_owns_fd reports whether fd is an end of an interrupt fd.
+func intr_owns_fd(fd int) bool {
+	if intr_fds.n.Load() == 0 {
+		return false
+	}
+	intr_fds.mu.RLock()
+	id, ok := intr_fds.id[fd]
+	intr_fds.mu.RUnlock()
+	return ok && id.is(fd)
+}
+
 // intr_fd returns the read end of the run's interrupt fd for the wait of
 // e, or -1: for the zero eintr, or when the pipe cannot be made. It makes
 // the pipe when the run has none, or when the program closed an end of it;
@@ -264,6 +311,7 @@ func (e eintr) intr_fd() int {
 			p.id[i] = id
 		}
 		p.fd = fds
+		intr_fds_set(fds, p.id)
 	} else if p.drained != n {
 		intr_drain(p.fd[0])
 	}
@@ -332,6 +380,7 @@ func (p *intrPipe) close() {
 // CPython forgets the fd of /dev/urandom that the program closed. The
 // caller holds p.mu.
 func (p *intrPipe) forget() {
+	intr_fds_delete(p.fd, p.id)
 	for i, fd := range p.fd {
 		if fd >= 0 && p.id[i].is(fd) {
 			unix.Close(fd)
