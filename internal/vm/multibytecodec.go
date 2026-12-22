@@ -544,7 +544,7 @@ func multibytecodec_Decode_impl(ts *ThreadState, selfV Value, input Value, error
 	}
 	defer PyBuffer_Release(ts, &view)
 
-	data := view.Buf
+	data := view.Buf[:view.Len]
 	datalen := len(data)
 
 	errorcb := mbErrorsFromArg(ts, errorsV, "decode")
@@ -960,7 +960,7 @@ func mbidecoder_decode_impl(ts *ThreadState, selfV Value, input Value, final boo
 	}
 	defer PyBuffer_Release(ts, &view)
 
-	data := view.Buf
+	data := view.Buf[:view.Len]
 	size := len(data)
 
 	writer := PyUnicodeWriter_Create(ts, 0)

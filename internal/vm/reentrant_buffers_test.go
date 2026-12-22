@@ -263,6 +263,30 @@ print('closed')
 `)
 }
 
+// TestMultibyteDecodeOfView decodes a memoryview of a part of a buffer with
+// the multibyte codecs, which went on to the end of the whole buffer.
+func TestMultibyteDecodeOfView(t *testing.T) {
+	checkSameAsCPython(t, reentrantPrologue+`
+import codecs, _codecs, array
+text = '日本語テキスト'
+for enc in 'cp932', 'euc_jp', 'gb18030', 'big5', 'cp949', 'iso2022_jp', 'hz':
+    data = text.encode(enc, 'replace')
+    for o in bytearray(data), data, array.array('B', data):
+        m = memoryview(o)
+        for n in 0, 1, 2, 3, 4, 7, len(data):
+            for v in m[:n], m[n:], m[2:n], Buf(m[:n], enc):
+                t(str, v, enc, 'replace')
+                t(codecs.lookup(enc).decode, v, 'replace')
+                d = codecs.getincrementaldecoder(enc)('replace')
+                t(d.decode, v)
+                t(d.decode, m[n:n+2])
+                t(d.decode, b'', True)
+b = bytearray(b'secret-secret'); del b[3:]
+t(str, b, 'cp932')
+t(str, memoryview(b'abcdef')[::2], 'cp932')
+`)
+}
+
 // TestMemoryviewCompareWithOtherStruct replaces struct.Struct, which
 // memoryview's comparison imports, by a class whose unpack_from returns other
 // objects than tuples. CPython reads them as tuples.
