@@ -298,3 +298,12 @@ func sqliteConnectionRelease(ts *ThreadState, self *sqliteConnection) {
 	}
 	self.stmts.finalize(ts, func(s *sqliteStmtState) bool { return s.stepping == 0 })
 }
+
+// sqliteReleaseClosed is called at the end of a call that stepped a statement
+// of con. When a callback of the statement has closed con, the statement is
+// finalized now.
+func sqliteReleaseClosed(ts *ThreadState, con *sqliteConnection) {
+	if con.db == 0 {
+		sqliteConnectionRelease(ts, con)
+	}
+}

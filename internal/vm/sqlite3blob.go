@@ -467,6 +467,7 @@ func sqliteBlobOpenImpl(ts *ThreadState, self *sqliteConnection, table, col stri
 	libc.Xfree(tls, ztable)
 	libc.Xfree(tls, zcol)
 	if self.db != db {
+		sqliteSetErrorOfCall(ts, self, tls, db)
 		return NULL
 	}
 	if rc == sqlite3.SQLITE_MISUSE {

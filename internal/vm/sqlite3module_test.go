@@ -1129,3 +1129,70 @@ cu = cn.execute('insert into t values(4)'); cu2 = cn.execute('select x from t');
 print(show(cu.execute, 'select 1'), cu.rowcount, show(cu2.execute, 'select 1'), cu2.rowcount, show(cu2.fetchone))
 `)
 }
+
+// TestSQLiteCallbackClosesConnection checks a function that closes the
+// connection of the statement that calls it. The results are those of CPython
+// 3.14.6 with an SQLite that checks its arguments; with another one C calls
+// SQLite with NULL or with freed memory.
+func TestSQLiteCallbackClosesConnection(t *testing.T) {
+	got, errout, _ := runOrochi(`
+import os, shutil, sqlite3, tempfile
+def show(f):
+    try: return f()
+    except BaseException as e: return type(e).__name__
+path = os.path.join(tempfile.mkdtemp(), 'db')
+def prog(name, how, live, bad):
+    con = sqlite3.connect(path, timeout=0)
+    con.executescript('drop table if exists t; create table t(a); insert into t values(1),(2),(3)')
+    cur = con.execute('select a from t') if live else None
+    if live: cur.fetchone()
+    n = 0
+    def f(*a):
+        nonlocal n; n += 1
+        if a and a[0] != 2: return 0
+        con.close()
+        if bad: raise ValueError
+        return 1
+    con.create_function('f', -1, f)
+    cu = con.cursor()
+    print(name, live, bad, show(lambda: how(cu)), show(lambda: con.total_changes), show(lambda: cur and cur.fetchall()), cu.rowcount, cu.lastrowid, n)
+for bad in 0, 1:
+    for live in 0, 1:
+        prog('script', lambda c: c.executescript('select f()') is c, live, bad)
+        prog('scripts', lambda c: c.executescript('select f(); select 1'), live, bad)
+        prog('insert', lambda c: c.execute('insert into t values(f())') is c, live, bad)
+        prog('many', lambda c: c.executemany('insert into t values(f())', [(), ()]) is c, live, bad)
+        prog('returning', lambda c: c.execute('insert into t values(f()) returning a').fetchall(), live, bad)
+        prog('rows', lambda c: next(c.execute('select f(a) from t')), live, bad)
+shutil.rmtree(os.path.dirname(path))
+`)
+	want := `
+script 0 0 True ProgrammingError None -1 None 1
+scripts 0 0 InterfaceError ProgrammingError None -1 None 1
+insert 0 0 True ProgrammingError None 0 0 1
+many 0 0 True ProgrammingError None 0 None 2
+returning 0 0 ProgrammingError ProgrammingError None 0 0 1
+rows 0 0 (0,) ProgrammingError None -1 3 2
+script 1 0 True ProgrammingError ProgrammingError -1 None 1
+scripts 1 0 InterfaceError ProgrammingError ProgrammingError -1 None 1
+insert 1 0 True ProgrammingError ProgrammingError 0 0 1
+many 1 0 True ProgrammingError ProgrammingError 0 None 2
+returning 1 0 ProgrammingError ProgrammingError ProgrammingError 0 0 1
+rows 1 0 (0,) ProgrammingError ProgrammingError -1 3 2
+script 0 1 InterfaceError ProgrammingError None -1 None 1
+scripts 0 1 InterfaceError ProgrammingError None -1 None 1
+insert 0 1 MemoryError ProgrammingError None -1 None 1
+many 0 1 MemoryError ProgrammingError None -1 None 1
+returning 0 1 MemoryError ProgrammingError None -1 None 1
+rows 0 1 MemoryError ProgrammingError None -1 3 2
+script 1 1 InterfaceError ProgrammingError ProgrammingError -1 None 1
+scripts 1 1 InterfaceError ProgrammingError ProgrammingError -1 None 1
+insert 1 1 MemoryError ProgrammingError ProgrammingError -1 None 1
+many 1 1 MemoryError ProgrammingError ProgrammingError -1 None 1
+returning 1 1 MemoryError ProgrammingError ProgrammingError -1 None 1
+rows 1 1 MemoryError ProgrammingError ProgrammingError -1 3 2
+`[1:]
+	if got != want || errout != "" {
+		t.Errorf("got:\n%s\nwant:\n%s\nstderr: %s", got, want, errout)
+	}
+}

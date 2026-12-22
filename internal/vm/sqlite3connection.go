@@ -177,24 +177,61 @@ func sqliteConnectionExecStmt(ts *ThreadState, self *sqliteConnection, sql strin
 			return -1
 		}
 	}
+	var stmt uintptr
 	rc := sqliteRetry(ts, self, csql, func(tls *libc.TLS) int32 {
-		rc := sqlite3.Xsqlite3_prepare_v2(tls, db, csql, int32(len(sql)+1), out, 0)
-		if rc == sqlite3.SQLITE_OK {
-			stmt := sqliteLoadPtr(out)
-			sqlite3.Xsqlite3_step(tls, stmt)
-			rc = sqlite3.Xsqlite3_finalize(tls, stmt)
-		}
-		return rc
+		return sqliteRunOnce(tls, db, csql, len(sql), out, 0, &stmt)
 	})
 	tls.Free(sqlitePtrBytes)
 	libc.Xfree(tls, csql)
 	if rc != sqlite3.SQLITE_OK {
-		if self.db == db {
-			sqliteSetErrorFromDB(ts, self.state, tls, db)
-		}
+		sqliteSetErrorOfCall(ts, self, tls, db)
+	}
+	sqliteFinalizeOnce(ts, stmt)
+	if rc != sqlite3.SQLITE_OK {
 		return -1
 	}
 	return 0
+}
+
+// sqliteRunOnce prepares the first statement of sql, a C string of n bytes,
+// unless *stmt is that already, and runs it to its end. The caller finalizes
+// it (sqliteFinalizeOnce) when it no longer needs db: a callback of the
+// statement can close the connection, whose memory SQLite then frees with its
+// last statement.
+func sqliteRunOnce(tls *libc.TLS, db, sql uintptr, n int, out, tail uintptr, stmt *uintptr) int32 {
+	if *stmt == 0 {
+		rc := sqlite3.Xsqlite3_prepare_v2(tls, db, sql, int32(n+1), out, tail)
+		if rc != sqlite3.SQLITE_OK {
+			return rc
+		}
+		*stmt = sqliteLoadPtr(out)
+	}
+	for sqlite3.Xsqlite3_step(tls, *stmt) == sqlite3.SQLITE_ROW {
+	}
+	// It returns the error of the step.
+	return sqlite3.Xsqlite3_reset(tls, *stmt)
+}
+
+// sqliteSetErrorOfCall is _pysqlite_seterror for a failed call with db, the
+// handle that con had when the call began. C goes on with it when a callback
+// has closed con, and SQLite answers that it is not that of an open database.
+// A finalizer that closed con has left an exception (sqliteRetry).
+func sqliteSetErrorOfCall(ts *ThreadState, con *sqliteConnection, tls *libc.TLS, db uintptr) {
+	if con.db == db {
+		sqliteSetErrorFromDB(ts, con.state, tls, db)
+	} else if PyErr_Occurred(ts) == nil {
+		sqliteSetErrorFromCode(ts, con.state, tls, sqlite3.SQLITE_MISUSE)
+	}
+}
+
+func sqliteFinalizeOnce(ts *ThreadState, stmt uintptr) {
+	if stmt == 0 {
+		return
+	}
+	tls := sqliteThreadTLS(ts)
+	save := PyEval_SaveThread(ts)
+	sqlite3.Xsqlite3_finalize(tls, stmt)
+	PyEval_RestoreThread(save)
 }
 
 func sqliteNewStatementCache(ts *ThreadState, self *sqliteConnection, state *sqliteState, maxsize int) Value {
