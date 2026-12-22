@@ -851,6 +851,9 @@ def get(p):
 		"db_locks": "import sqlite3\np = os.path.join(tmp, 'db2')\nopen_db = lambda n, **k: sqlite3.connect(n, isolation_level=None, check_same_thread=False, **k)\na = open_db(p); a.execute('create table t(x)'); a.execute('insert into t values (zeroblob(10))')\nb = open_db(p, timeout=60); c = open_db(':memory:')\ndef while_locked(f):\n    a.execute('begin exclusive'); t = later(a.execute, 'commit')\n    r = f(); t.join(); return r\nassert len(while_locked(b.serialize)) >= 1024\nwhile_locked(lambda: b.backup(c)); assert c.execute('select count(*) from t').fetchone() == (1,)\nwhile_locked(lambda: c.backup(b))\nu = while_locked(lambda: b.blobopen('t', 'x', 1)); u.write(b'12'); u.close()\nu = b.execute('insert into t values (1), (2) returning x'); next(u)\na.execute('begin'); a.execute('select * from t').fetchall(); t = later(a.execute, 'commit'); u.close(); t.join()\nassert a.execute('select * from t').fetchall() == [(b'12' + bytes(8),), (1,), (2,)]\nassert b.execute('pragma busy_timeout').fetchone() == (60000,)",
 	} {
 		t.Run(name, func(t *testing.T) {
+			if name == "dump" && raceEnabled {
+				t.Skip("the thread of dump_traceback_later reads the frames of the running threads without the GIL, as CPython's does")
+			}
 			pyBool := map[bool]string{false: "False", true: "True"}
 			for _, cancellable := range []bool{false, true} {
 				dir := t.TempDir()
