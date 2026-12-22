@@ -79,6 +79,9 @@ func (co *PyCodeObject) units() *codeUnits {
 		flags:       co.coFlags,
 		firstlineno: co.coFirstlineno,
 		first:       int(co.coFirsttraceable),
+		held: func(pc, r int) bool {
+			return co.liveness().frameRegisterHeld(pc, r)
+		},
 	})
 	if l.units.CompareAndSwap(nil, u) {
 		return u
@@ -109,6 +112,34 @@ type codeUnitsInput struct {
 	flags       int
 	firstlineno int
 	first       int // coFirsttraceable
+	// held reports whether the register r has a value that the instruction pc or
+	// one after it reads.
+	held func(pc, r int) bool
+}
+
+// loopIterators returns the registers of the iterators of loops, with the number
+// of stack entries that CPython has for each: two for a for loop (the iterator
+// and its index), one for an async for. An OpLoadNull that writes to one of them
+// where nothing reads it any more stands for the POP_TOPs of a break or return
+// that leaves the loop (basicblock.removeStackOps in internal/compiler).
+func (in *codeUnitsInput) loopIterators() map[int32]int {
+	var iters map[int32]int
+	for i := range in.instrs {
+		entries := 0
+		switch in.instrs[i].Op {
+		case bytecode.OpForIter:
+			entries = 2
+		case bytecode.OpGetANext:
+			entries = 1
+		default:
+			continue
+		}
+		if iters == nil {
+			iters = make(map[int32]int)
+		}
+		iters[in.instrs[i].B] = max(iters[in.instrs[i].B], entries)
+	}
+	return iters
 }
 
 /* Reading the units */
@@ -665,6 +696,7 @@ func simpleProgram(in *codeUnitsInput, handlerAt []int32) *cuProgram {
 	}
 	p := &cuProgram{main: make([]*cuItem, n)}
 	sends, notTaken := asyncForEnds(in)
+	iters := in.loopIterators()
 	// The blocks of the instructions that CPython has at the end of a for loop
 	// or of a SEND, before the instruction that orochi's jump goes to. A jump
 	// that is not the one of the loop or the SEND goes past them.
@@ -791,6 +823,15 @@ func simpleProgram(in *codeUnitsInput, handlerAt []int32) *cuProgram {
 			it = emit(b, pc, cuContainerOp(ins.Op), 1)
 		case bytecode.OpReraise:
 			it = emit(b, pc, cpOpcode_RERAISE, int32(boolToInt(ins.B >= 0)))
+		case bytecode.OpLoadNull:
+			if entries := iters[ins.A]; entries != 0 && !in.held(pc+1, int(ins.A)) {
+				it = emit(b, pc, cpOpcode_POP_TOP, 0)
+				if entries == 2 {
+					emit(b, pc, cpOpcode_POP_TOP, 0)
+				}
+			} else {
+				it = emit(b, pc, cpOpcode_PUSH_NULL, 0)
+			}
 		default:
 			op, arg, ok := plainOp(ins)
 			if !ok {

@@ -47,6 +47,57 @@ for src in ('', '# comment\n', 'pass', '\n\npass\npass\n', 'x = 1', '"doc"', 'de
 `)
 }
 
+// A break or return in an except clause, or out of an async for loop, drops the
+// iterator with POP_TOPs, and the empty self of a call that is computed where an
+// iterator was is a PUSH_NULL.
+func TestCodeUnitsLeaveLoop(t *testing.T) {
+	checkSameAsCPython(t, `
+import dis
+def f(a, b):
+    for i in a:
+        try: b(i)
+        except KeyError:
+            break
+        except ValueError:
+            return
+    for i in a:
+        for j in i:
+            try: b(b(i), j)
+            except KeyError:
+                return
+            except ValueError:
+                b(i)
+                break
+    return b(a)(b(i) if a else b)
+async def g(a, b):
+    async for i in a:
+        if i:
+            break
+        b(i)
+    async for i in a:
+        async for j in i:
+            if j:
+                return
+            try: b(j)
+            except KeyError: continue
+            except ValueError:
+                break
+    b(b(a), await b(i))
+def h(a, b):
+    b(b(b(a)), b(b))
+    for i in b(b(a)): b(b(i))
+    b(b(b(a)), b(b))
+lines = {}
+for fn in f, g, h:
+    src = fn.__code__.co_firstlineno
+    for op, at in ('POP_TOP', {'f': (4, 6, 11, 14), 'g': (3, 8, 12), 'h': ()}[fn.__name__]), ('PUSH_NULL', {'f': (2, 9, 13, 15), 'g': (4, 9), 'h': (1, 2, 3)}[fn.__name__]):
+        r = {l: 0 for l in at}
+        for i in dis.get_instructions(fn):
+            if i.opname == op and i.line_number and i.line_number - src in r: r[i.line_number - src] += 1
+        print(fn.__name__, op, r)
+`)
+}
+
 // The code units are made once, whichever thread asks first.
 func TestCodeUnitsFirstUseRace(t *testing.T) {
 	ts := newInitializedThreadState(t)
