@@ -9,6 +9,7 @@ package vm
 import (
 	"errors"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -406,18 +407,19 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		if needRead && !writeBlocked && !deferred && sslBIOLen(e.transport.outbio) != 0 {
 			continue
 		}
-		feeding := false
+		feeding, pumpBusy := false, false
 		if needRead {
 			if e.pumpMu.TryLock() {
 				feeding = true
 			} else {
 				needRead = false
+				pumpBusy = true
 			}
 		}
 		if feeding {
 			if rec := sslPumpCompleteRecord(e.pumpBuf); rec != nil {
 				e.feedPumpBuf()
-				e.pumpMu.Unlock()
+				e.unlockPump()
 				continue
 			}
 			need := sslPumpRecordNeed(e.pumpBuf)
@@ -428,7 +430,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			if n > 0 {
 				e.pumpBuf = append(e.pumpBuf, buf[:n]...)
 				e.feedPumpBuf()
-				e.pumpMu.Unlock()
+				e.unlockPump()
 				continue
 			}
 			if n == 0 {
@@ -438,10 +440,10 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 				e.pumpBuf = e.pumpBuf[:0]
 				e.pumpFed = 0
 				sslBIOWriteEOF(e.transport.inbio)
-				e.pumpMu.Unlock()
+				e.unlockPump()
 				continue
 			}
-			e.pumpMu.Unlock()
+			e.unlockPump()
 			if errno == int(unix.EINTR) {
 				// A recv that a signal interrupts runs the handlers and
 				// then is one that would block (BIO_sock_should_retry).
@@ -515,6 +517,32 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		if raised {
 			return sslOpResult{err: errSSLPumpRaised}, true
 		}
+		// Or another thread reads the socket (pumpBusy), until it unlocks
+		// the pump or the time is over. A signal of inputWaitCh wakes one
+		// thread only: that one reads the socket and wakes the next when it
+		// unlocks the pump, so what it saw before this one counted itself
+		// is looked at again.
+		if watchInput {
+			e.inputWaiters.Add(1)
+			again := false
+			if pumpBusy {
+				if again = e.pumpMu.TryLock(); again {
+					e.unlockPump()
+				}
+			} else {
+				again = e.inputUnchanged() && sslBIOLen(e.transport.inbio) == 0
+			}
+			if again {
+				e.inputWaiters.Add(-1)
+				continue
+			}
+		}
+		var timer *time.Timer
+		var expired <-chan time.Time
+		if pumpBusy && hasTimeout {
+			timer = time.NewTimer(time.Duration(remaining))
+			expired = timer.C
+		}
 		save := PyEval_SaveThread(ts)
 		select {
 		case <-cancelled:
@@ -525,9 +553,17 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			PyEval_RestoreThread(save)
 		case <-e.outputWaitCh:
 			PyEval_RestoreThread(save)
+		case <-expired:
+			PyEval_RestoreThread(save)
 		case req := <-e.callbackCh:
 			PyEval_RestoreThread(save)
 			e.handleSNICallback(ts, req)
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if watchInput {
+			e.inputWaiters.Add(-1)
 		}
 	}
 }
