@@ -1270,3 +1270,43 @@ c.close()
 t('closed', c.execute, '')
 `)
 }
+
+// TestSqlite3ConnectionCallOverridden runs statements of connections whose
+// __call__ returns something else than a statement of the connection, or
+// changes the connection. C takes whatever it gets for the statement.
+func TestSqlite3ConnectionCallOverridden(t *testing.T) {
+	checkChildProgram(t, `
+import sqlite3
+other = sqlite3.connect(':memory:')
+class C(sqlite3.Connection):
+    do = None
+    def __call__(self, sql):
+        return self.do(sql) if self.do else super().__call__(sql)
+def run(do):
+    c = sqlite3.connect(':memory:', factory=C)
+    c.execute('create table t(a)'); c.execute('insert into t values(5)')
+    c.do = lambda sql: do(c, sql)
+    out = []
+    for call in (lambda: c.execute('select a from t').fetchall(), lambda: c.executemany('insert into t values(?)', [(1,), (2,)]).rowcount,
+                 lambda: c.execute('select count(*) from t').fetchone(), lambda: c.close()):
+        try: out.append(call())
+        except (TypeError, sqlite3.Error) as e: out.append(type(e).__name__)
+    return out
+base = sqlite3.Connection.__call__
+def closing(c, sql): r = base(c, sql); c.close(); return r
+def again(c, sql):
+    r = base(c, sql); c.do = None; c.__init__(':memory:'); return r
+def reopened(c, sql):
+    c.do = None; c.__init__(':memory:'); return base(c, 'select 1')
+print(run(base))
+print(run(lambda c, sql: 42), run(lambda c, sql: None), run(lambda c, sql: sql), run(lambda c, sql: c))
+print(run(lambda c, sql: other('select 1')))
+print(run(closing), run(again)[0], run(reopened)[0])
+print(run(lambda c, sql: base(c, 'select 7')))
+`, `[[(5,)], 2, (3,), None]
+['TypeError', 'TypeError', 'TypeError', None] ['TypeError', 'TypeError', 'TypeError', None] ['TypeError', 'TypeError', 'TypeError', None] ['TypeError', 'TypeError', 'TypeError', None]
+['ProgrammingError', 'ProgrammingError', 'ProgrammingError', None]
+['ProgrammingError', 'ProgrammingError', 'ProgrammingError', None] ProgrammingError ProgrammingError
+[[(7,)], 'ProgrammingError', (7,), None]
+`)
+}
