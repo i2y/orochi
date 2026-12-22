@@ -52,7 +52,8 @@ METHODS = ['validate_python', 'validate_json', 'validate_strings', 'validate_ass
 class Maker:
     """Makes the case of one seed."""
 
-    def __init__(self, seed, types):
+    def __init__(self, seed, types, only=None):
+        self.only = only
         self.r = random.Random(seed)
         self.types = types
         self.refs = []
@@ -81,7 +82,7 @@ class Maker:
         getattr(self, 'make_' + t.replace('-', '_'))(s, depth - 1)
         if t not in ('any', 'none', 'function-plain', 'function-wrap', 'function-before', 'function-after', 'callable', 'definitions', 'missing-sentinel', 'ellipsis', 'is-instance', 'is-subclass', 'arguments', 'arguments-v3', 'call', 'custom-error', 'json', 'chain', 'json-or-python', 'named-tuple', 'literal', 'generator'):
             self.options(s, 0.12, strict=[True, False])
-        if self.some(0.1):
+        if self.some(0.1) and self.only != 'validate':
             s['serialization'] = self.serialization(depth - 1)
         if self.some(0.01):
             self.spoil(s)
@@ -651,11 +652,13 @@ class Maker:
                 calls.append(['validate_assignment', self.assignment(schema), o])
             o = self.options({}, 0.08, by_alias=[True, False], exclude_unset=[True], exclude_defaults=[True], exclude_none=[True], round_trip=[True], warnings=[False, 'error', 'none'], serialize_as_any=[True], polymorphic_serialization=[True, False], include=[X("{'a', 0}"), {'a': X('{0}')}, {0: True, 'b': True}], exclude=[X("{'a', 0}"), {'a': X('{0}')}, {'__all__': X("{'a'}")}], fallback=[X('to_text')])
             calls.append(['serialize', v, self.options(o, 0.5, mode=['json'])])
-        return {'id': seed, 'schema': schema, 'config': self.config() or None, 'calls': calls}
+        if self.only:
+            calls = [c for c in calls if (c[0] == 'serialize') == (self.only == 'serialize')]
+        return {'id': seed, 'schema': schema, 'config': self.config() or None, 'calls': calls, 'only': self.only}
 
 
 def as_text(case):
-    return {'id': case['id'], 'schema': src(case['schema']), 'config': src(case['config']), 'calls': [[m, src(v), src(o)] for m, v, o in case['calls']]}
+    return {'id': case['id'], 'only': case['only'], 'schema': src(case['schema']), 'config': src(case['config']), 'calls': [[m, src(v), src(o)] for m, v, o in case['calls']]}
 
 
 class Child:
@@ -809,6 +812,7 @@ def main():
     a.add_argument('--seed', type=int, default=1)
     a.add_argument('--cases', type=int, default=2000)
     a.add_argument('--types', help='the types of schemas to make, separated by commas (default: all)')
+    a.add_argument('--only', choices=['validate', 'serialize'], help='only SchemaValidator or only SchemaSerializer, whose inputs are then not validated')
     a.add_argument('--show', type=int, default=10, help='differences to reduce and print (default 10)')
     a.add_argument('--each', type=int, default=1, help='differences of the same kind to print (default 1)')
     a.add_argument('--seconds', type=float, default=10, help='seconds for a case (default 10)')
@@ -828,7 +832,7 @@ def main():
         bad, shown, valid, flaky = 0, collections.Counter(), 0, []
         try:
             for seed in range(o.seed, o.seed + o.cases):
-                case = Maker(seed, types).case(seed)
+                case = Maker(seed, types, o.only).case(seed)
                 t = as_text(case)
                 if o.trace:
                     pathlib.Path(o.trace).write_text(f'{seed}\n')

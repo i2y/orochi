@@ -241,6 +241,10 @@ def run(case):
     classes = {}
     for cls in SchemaValidator, SchemaSerializer:
         made = []
+        if case['only'] and (cls is SchemaValidator) != (case['only'] == 'validate'):
+            out.append('None')
+            classes[cls] = None
+            continue
         out.append(attempt(lambda: made.append(cls(schema, config))))
         classes[cls] = made[0] if made else None
     v, s = classes.values()
