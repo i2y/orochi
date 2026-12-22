@@ -171,6 +171,10 @@ type _PyRuntimeState struct {
 	// atexit.callbacks).
 	atexitCallbacks []func()
 
+	// cancelGivenUp is the number of the calls under way that the
+	// cancellation of a Run gave up (orochi's, cancel_call).
+	cancelGivenUp atomic.Int32
+
 	// finalizationRounds is how often make_pre_finalization_calls may
 	// repeat, 0 for no limit, as in CPython.
 	finalizationRounds int

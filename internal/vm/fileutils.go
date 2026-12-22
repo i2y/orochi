@@ -981,7 +981,7 @@ func libc_fcntl(ts *ThreadState, fd int, cmd int, arg int) int {
 
 // libc_close is close(2): 0, or -1 with errno set.
 func libc_close(ts *ThreadState, fd int) int {
-	if err := unix.Close(fd); err != nil {
+	if err := cancel_close(ts, fd); err != nil {
 		ts.errno = posix_errno(err)
 		return -1
 	}

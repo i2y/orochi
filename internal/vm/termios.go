@@ -262,9 +262,12 @@ func termios_tcsetattr_impl(ts *ThreadState, module Value, fd, when int, term Va
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
 
-	save = PyEval_SaveThread(ts)
-	errno = termiosTcsetattr(fd, when, mode)
-	PyEval_RestoreThread(save)
+	// orochi: TCSADRAIN and TCSAFLUSH wait until the output is read, which
+	// the cancellation of the Run of ts interrupts.
+	errno = termios_wait(ts, when != tcTCSANOW, func() int { return termiosTcsetattr(fd, when, mode) })
+	if errno == EINTR && PyErr_CheckSignals(ts) != 0 {
+		return NULL
+	}
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
@@ -366,6 +369,30 @@ const termios_tcdrain__doc__ = "tcdrain($module, fd, /)\n" +
 	"\n" +
 	"Wait until all output written to file descriptor fd has been transmitted."
 
+// termios_wait makes call, a call on a terminal, with the GIL released, and
+// returns its errno. orochi: the cancellation of the Run of ts interrupts a
+// call that waits until the output of the terminal is read (waits): EINTR
+// then.
+func termios_wait(ts *ThreadState, waits bool, call func() int) int {
+	var e eintr
+	if waits {
+		e.cancel, e.stage, e.pre = cancel_wait(ts)
+	}
+	_save := PyEval_SaveThread(ts)
+	errno := 0
+	if intr_call(ts, e, intr_again, func() int {
+		if errno = call(); errno != 0 {
+			ts.errno = errno
+			return -1
+		}
+		return 0
+	}) < 0 {
+		errno = ts.errno
+	}
+	PyEval_RestoreThread(_save)
+	return errno
+}
+
 // termios_tcdrain_impl is the implementation of termios.tcdrain.
 func termios_tcdrain_impl(ts *ThreadState, module Value, fd int) Value {
 	if !termios_hold(ts, module, fd) { // orochi: sandbox_fds.go
@@ -374,9 +401,10 @@ func termios_tcdrain_impl(ts *ThreadState, module Value, fd int) Value {
 	defer sandboxFdDone(ts, fd)
 	state := get_termios_state(module)
 
-	save := PyEval_SaveThread(ts)
-	errno := termiosTcdrain(fd)
-	PyEval_RestoreThread(save)
+	errno := termios_wait(ts, true, func() int { return termiosTcdrain(fd) })
+	if errno == EINTR && PyErr_CheckSignals(ts) != 0 {
+		return NULL
+	}
 	if errno != 0 {
 		return PyErr_SetFromErrno(ts, asType(state.TermiosError), errno)
 	}
