@@ -1101,6 +1101,14 @@ func jumpFirstUseSignatures(code *PyCodeObject, instrs []bytecode.Instr, pc int,
 	view := &bytecode.Code{Instrs: instrs, NRegs: code.coStacksize}
 	sigs := make(map[int32]uint32)
 	n := len(instrs)
+	for head := 0; head < pc && head < n; head++ {
+		// In the body of a for loop the register of the iterator is that,
+		// although the scan finds the next use of the register behind the loop
+		// first, where it can hold another temporary.
+		if in := instrs[head]; in.Op == bytecode.OpForIter && pc < int(in.C) && jumpBitSet(bits, int(in.B)) {
+			sigs[in.B] = uint32(in.Op)<<8 | 1
+		}
+	}
 	for step := 1; step <= n; step++ {
 		at := (pc + step) % n
 		reads, _ := bytecode.RegEffects(view, instrs[at])
@@ -1143,6 +1151,9 @@ func jumpCopyValueCompatible(v Value, sig uint32) bool {
 	pos := int(sig&0xff) - 1
 	isExceptionOrNone := PyExceptionInstance_Check(v) || Is(v, Py_None)
 	switch op {
+	case bytecode.OpForIter:
+		// What the register holds outside the loop is not its iterator.
+		return PyIter_Check(v)
 	case bytecode.OpPushExcInfo, bytecode.OpPopExcept, bytecode.OpCleanupThrow:
 		return pos == 0 && isExceptionOrNone
 	case bytecode.OpCheckExcMatch, bytecode.OpCheckEgMatch:

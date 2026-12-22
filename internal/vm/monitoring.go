@@ -618,7 +618,15 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 	}
 	oldFrame := ts.whatFrame
 	ts.whatFrame = frame
-	defer func() { ts.whatFrame = oldFrame }()
+	defer func() {
+		ts.whatFrame = oldFrame
+		if f := frame.frameObj; f != nil && f.fLineno > 0 {
+			// A callback has assigned f_lineno. The line holds until the
+			// callbacks end, and then the frame has that of its instruction
+			// again.
+			f.fLineno = 0
+		}
+	}()
 	for tools != 0 {
 		tool := 7
 		for tools&(1<<tool) == 0 {
