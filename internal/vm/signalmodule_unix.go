@@ -411,6 +411,13 @@ var sighub struct {
 	runs   map[weak.Pointer[_PyRuntimeState]]*_signals_runtime_state
 	runsMu sync.RWMutex
 
+	// systems counts the calls of posix_system that wait: the process
+	// ignores SIGINT and SIGQUIT meanwhile. systemIgnored says of which of
+	// them the hub took the action away for it, which systemSaved keeps.
+	systems       int
+	systemIgnored [Py_NSIG]bool
+	systemSaved   [Py_NSIG]sigaction_t
+
 	// received counts the signals that os/signal handed to the hub;
 	// receivedEvent is closed (and made again) at each.
 	received      [Py_NSIG]uint64
@@ -580,6 +587,10 @@ func sighub_held(sig int) bool {
 // sighub_apply gives sig the process's action that its action and the
 // runs call for (see the top of the file). The caller holds sighub.mu.
 func sighub_apply(sig int) {
+	// The action that changes is the one that posix_system gives back.
+	sighub_system_restore(sig)
+	defer sighub_system_ignore(sig)
+
 	set := sighub.set[sig]
 	if !set && !sighub.touched[sig] && !sighub_held(sig) {
 		return // the runtime's
@@ -634,6 +645,33 @@ func sighub_apply(sig int) {
 		return
 	}
 	sighub_setraw(sig, disp)
+}
+
+// sighub_system_ignore makes the process ignore sig while posix_system
+// waits, when sig is SIGINT or SIGQUIT. A run that blocks sig gets it
+// pending where the system keeps an ignored signal that is blocked. The
+// caller holds sighub.mu.
+func sighub_system_ignore(sig int) {
+	if sighub.systems == 0 || sighub.systemIgnored[sig] ||
+		sig != int(unix.SIGINT) && sig != int(unix.SIGQUIT) ||
+		sighub_held(sig) && !sig_discarded_when_blocked(sig, SIG_IGN) {
+		return
+	}
+	// One that came before takes the action it came under.
+	sighub_drain(sig)
+	act := sigaction_make(uintptr(SIG_IGN))
+	var errno int
+	sighub.systemIgnored[sig] = sigaction(sig, &act, &sighub.systemSaved[sig], &errno) == 0
+}
+
+// sighub_system_restore gives sig the action back that
+// sighub_system_ignore took away. The caller holds sighub.mu.
+func sighub_system_restore(sig int) {
+	if sighub.systemIgnored[sig] {
+		var errno int
+		sigaction(sig, &sighub.systemSaved[sig], nil, &errno)
+		sighub.systemIgnored[sig] = false
+	}
 }
 
 // sighub_setraw gives sig the action handler (SIG_DFL or SIG_IGN) through
@@ -692,6 +730,11 @@ func sighub_watch(sig int, c chan os.Signal) {
 // default action when its action is SIG_DFL.
 func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info siginfo_t) {
 	sighub.mu.Lock()
+	if directed && sighub.systemIgnored[sig] {
+		// posix_system waits: raise finds the process ignoring sig.
+		sighub.mu.Unlock()
+		return
+	}
 	var states []*_signals_runtime_state
 	disp, set := sighub_c_disp_now(sig), sighub.set[sig]
 	// A Go function runs before the signal counts as received (_PyOS_Kill
@@ -1145,7 +1188,7 @@ func sighub_kill(sig int, self bool, send func() error) error {
 	var n uint64
 	if self {
 		sighub.mu.Lock()
-		wait = sighub.chans[sig] != nil
+		wait = sighub.chans[sig] != nil && !sighub.systemIgnored[sig]
 		n = sighub.received[sig]
 		sighub.mu.Unlock()
 	}

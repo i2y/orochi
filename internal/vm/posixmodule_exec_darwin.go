@@ -2,7 +2,7 @@
 
 // The darwin parts of posixmodule_exec_unix.go: the calling thread's mask
 // and signals for posix_exec, the mask of the child of posix_system,
-// waitid's siginfo_t, and what darwin's Libc system(3) does. The C library
+// and waitid's siginfo_t. The C library
 // functions are called through trampolines (posixmodule_exec_darwin.s).
 
 package vm
@@ -15,13 +15,6 @@ import (
 
 // PATH_HAVE_FEXECVE: darwin has no fexecve, so execve takes a path only.
 const PATH_HAVE_FEXECVE = false
-
-// darwin's Libc system(3) (FreeBSD's) serializes its calls with a mutex,
-// and runs sh -c command.
-const (
-	posix_system_serializes = true
-	posix_system_dashdash   = false
-)
 
 var posix_exec_pthread_sigmask_trampoline_addr uintptr
 
@@ -68,6 +61,11 @@ func exec_thread_kill(sig int) {
 func exec_fexecve(fd int, argv, envp []string) int {
 	return int(unix.ENOSYS)
 }
+
+// posix_system_argv are the arguments of the shell of posix_system before
+// the command; observed: no "--", so a command that starts with "-" is an
+// option of the shell.
+var posix_system_argv = []string{"sh", "-c"}
 
 // exec_child_mask is darwin's sigset_t, which the child of posix_system
 // gives itself.

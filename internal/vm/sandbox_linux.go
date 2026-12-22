@@ -6,7 +6,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -26,44 +25,18 @@ const sbOpenPathFlag = unix.O_PATH
 // a slash at its end (Go's rootMkdir).
 const sbMkdirNoTerminalSlash = true
 
-// sbChmodNoFollow changes the mode of name in dirfd without following a
-// link: fchmodat2 with AT_SYMLINK_NOFOLLOW, or, on a kernel without it,
-// the change through /proc/self/fd of an O_PATH descriptor of the file
-// itself (fchmodat_fallback). A link's mode cannot be changed
-// (EOPNOTSUPP).
+// sbChmodNoFollow changes the mode of name in dirfd, and fails with
+// EOPNOTSUPP when name is a link, whose mode linux cannot change: fchmodat2
+// with AT_SYMLINK_NOFOLLOW, or chmod_nofollow, which does not follow a link
+// either, where unix.Fchmodat finds no fchmodat2 (EOPNOTSUPP too).
 func sbChmodNoFollow(dirfd int, name string, mode uint32) error {
-	p, err := unix.BytePtrFromString(name)
-	if err != nil {
-		return err
-	}
-	err = sbRetry(func() error {
-		_, _, e1 := unix.Syscall6(unix.SYS_FCHMODAT2, uintptr(dirfd), uintptr(unsafe.Pointer(p)), uintptr(mode), uintptr(unix.AT_SYMLINK_NOFOLLOW), 0, 0)
-		if e1 != 0 {
-			return e1
+	return sbRetry(func() error {
+		err := unix.Fchmodat(dirfd, name, mode, unix.AT_SYMLINK_NOFOLLOW)
+		if err == unix.EOPNOTSUPP {
+			err = chmod_nofollow(dirfd, name, mode)
 		}
-		return nil
+		return err
 	})
-	if err != unix.ENOSYS {
-		return err
-	}
-	pathfd, err := sbOpenat(dirfd, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(pathfd)
-	var st unix.Stat_t
-	if err := unix.Fstatat(pathfd, "", &st, unix.AT_EMPTY_PATH); err != nil {
-		return err
-	}
-	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
-		return unix.EOPNOTSUPP
-	}
-	err = sbRetry(func() error { return unix.Chmod("/proc/self/fd/"+strconv.Itoa(pathfd), mode) })
-	if err == unix.ENOENT {
-		// No /proc: the change cannot be made without following a link.
-		return errSandboxDenied
-	}
-	return err
 }
 
 // sbFdPath returns the current path of the file of fd (/proc/self/fd).
