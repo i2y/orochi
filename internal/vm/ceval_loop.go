@@ -2542,7 +2542,15 @@ resume:
 						args := asTuple(callargs).ObItem
 						positional := len(args)
 						var kwnames *TupleObject
-						if kwdict != nil && kwdict.maUsed != 0 {
+						var newFrame *_PyInterpreterFrame
+						if kwdict != nil && kwdict.maUsed != 0 && kwargsNameNoParameter(pyfn, kwdict) {
+							// The dict, which only this call has, is the
+							// **kwargs.
+							newFrame = pushFrameWithKwargs(ts, pyfn, args, kwdict, frame)
+							if newFrame == nil {
+								goto fail
+							}
+						} else if kwdict != nil && kwdict.maUsed != 0 {
 							// The dict's values follow the positional arguments
 							// and its keys are the keyword names.
 							var stack []Value
@@ -2552,8 +2560,7 @@ resume:
 							}
 							args = stack
 						}
-						var newFrame *_PyInterpreterFrame
-						if kwnames == nil {
+						if newFrame == nil && kwnames == nil {
 							code := pyfn.funcCode
 							if positional == code.coArgcount && code.coSimpleCall && code.coAOT != nil {
 								if res, entered := aotEnterGeneric(ts, frame, pc, pyfn, args); entered {
@@ -3670,7 +3677,27 @@ func _PyEvalFramePushAndInit(ts *ThreadState, fn *PyFunctionObject, locals Value
 	frame := _PyThreadState_PushFrame(ts, code.coFramesize)
 	_PyFrame_Initialize(ts, frame, fn, locals, code, previous)
 	if !initializeLocalsSimple(fn, frame.localsplus, args, argcount, kwnames) &&
-		initialize_locals(ts, fn, frame.localsplus, args, argcount, kwnames) != 0 {
+		initialize_locals(ts, fn, frame.localsplus, args, argcount, kwnames, nil) != 0 {
+		clear_thread_frame(ts, frame)
+		return nil
+	}
+	_PyFrame_MakeCellsAndFreeVars(frame, code, fn)
+	framestressPoisonFrame(frame)
+	return frame
+}
+
+// pushFrameWithKwargs is _PyEvalFramePushAndInit for a call with the positional
+// arguments args and kwargs, the dict for the **kwargs of fn
+// (kwargsNameNoParameter).
+func pushFrameWithKwargs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs *DictObject, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
+	code := fn.funcCode
+	locals := NULL
+	if code.coFlags&CO_OPTIMIZED == 0 {
+		locals = fn.funcGlobals.value()
+	}
+	frame := _PyThreadState_PushFrame(ts, code.coFramesize)
+	_PyFrame_Initialize(ts, frame, fn, locals, code, previous)
+	if initialize_locals(ts, fn, frame.localsplus, args, len(args), nil, kwargs) != 0 {
 		clear_thread_frame(ts, frame)
 		return nil
 	}

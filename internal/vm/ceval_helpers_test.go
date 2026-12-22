@@ -164,7 +164,7 @@ func bindOutcome(t *testing.T, ts *ThreadState, fn *PyFunctionObject, args []Val
 	if len(kwnames) > 0 {
 		kw = asTuple(testStrs(ts, kwnames...))
 	}
-	if initialize_locals(ts, fn, localsplus, args, len(args)-len(kwnames), kw) != 0 {
+	if initialize_locals(ts, fn, localsplus, args, len(args)-len(kwnames), kw, nil) != 0 {
 		return raisedOutcome(t, ts)
 	}
 	if PyErr_Occurred(ts) != nil {

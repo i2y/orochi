@@ -285,16 +285,16 @@ func materializeInstanceDict(ts *ThreadState, obj Value, dictptr **DictObject) *
 	}
 	var d *DictObject
 	if ext, ok := instanceShapeStorage(obj); ok {
-		var names [SHARED_KEYS_MAX_SIZE]*StrObject
+		var names [SHARED_KEYS_MAX_SIZE]Value
 		keys := names[:ext.shape.count]
 		for s := ext.shape; s != nil && s.parent != nil; s = s.parent {
-			keys[s.index] = s.key
+			keys[s.index] = s.key.value()
 		}
 		keys = keys[:min(len(keys), len(ext.shapeValues))]
-		if d = dictFromAttributes(keys, ext.shapeValues); d == nil {
+		if d = dictFromStrs(keys, ext.shapeValues, 1, len(keys)); d == nil {
 			d = newDict()
 			for i, key := range keys {
-				if PyDict_SetItem(ts, d.value(), key.value(), ext.shapeValues[i]) < 0 {
+				if PyDict_SetItem(ts, d.value(), key, ext.shapeValues[i]) < 0 {
 					return nil
 				}
 			}

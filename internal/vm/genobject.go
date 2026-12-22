@@ -1057,7 +1057,7 @@ func makeGenerator(ts *ThreadState, fn *PyFunctionObject, locals Value, args []V
 	genFrame := &gen.giIframe
 	localsplus := genFrame.localsplus
 	if !initializeLocalsSimple(fn, localsplus, args, argcount, kwnames) &&
-		initialize_locals(ts, fn, localsplus, args, argcount, kwnames) != 0 {
+		initialize_locals(ts, fn, localsplus, args, argcount, kwnames, nil) != 0 {
 		return NULL
 	}
 	_PyFrame_Initialize(ts, genFrame, fn, locals, code, nil)

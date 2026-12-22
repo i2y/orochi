@@ -216,37 +216,49 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 }
 
 // dictFromPairs is _PyDict_FromItems for the pairs of a dict display, which
-// follow each other in items. Exact str keys, of a dict without a table yet,
-// need no more than the probe of dictSetIndices.
+// follow each other in items.
 func dictFromPairs(ts *ThreadState, items []Value) Value {
 	n := len(items) / 2
 	if n == 0 {
 		return PyDict_New()
 	}
-	for i := 0; i < len(items); i += 2 {
-		if items[i].O.ObType != &PyUnicode_Type {
-			return _PyDict_FromItems(ts, items, 2, items[1:], 2, n)
+	if d := dictFromStrs(items, items[1:], 2, n); d != nil {
+		return d.value()
+	}
+	return _PyDict_FromItems(ts, items, 2, items[1:], 2, n)
+}
+
+// dictFromStrs returns a new dict of n items, the keys at keys[i*step] and
+// the values at values[i*step], when all keys are exact strs and the table has
+// less than 256 slots; else nil. Such keys, of a dict without a table yet,
+// need no more than the probe of dictSetIndices.
+func dictFromStrs(keys, values []Value, step, n int) *DictObject {
+	if n == 0 {
+		return nil
+	}
+	for i := 0; i < n; i++ {
+		if keys[i*step].O.ObType != &PyUnicode_Type {
+			return nil
 		}
 	}
 	log2 := estimate_log2_keysize(n)
 	if log2 >= 8 {
-		return _PyDict_FromItems(ts, items, 2, items[1:], 2, n)
+		return nil
 	}
 	dk := new_keys_object(log2, true)
 	indices, ents := dk.dkIndices8, dk.dkEntries
 	mask := uint(len(indices) - 1)
 	used := 0
 next:
-	for len(items) >= 2 {
-		key, value := items[0], items[1]
-		items = items[2:]
+	for item := 0; item < n; item++ {
+		key, value := keys[item*step], values[item*step]
 		ks := asStr(key)
 		hash := unicodeHash(ks)
 		perturb := uint(hash)
 		i := uint(hash) & mask
 		for indices[i] >= 0 {
 			ep := &ents[indices[i]]
-			if es := asStr(ep.meKey); es == ks || es.hash == hash && unicode_eq(es, ks) {
+			if es := asStr(ep.meKey); es.hash == hash && (es == ks || unicode_eq(es, ks)) {
 				ep.meValue = value
 				continue next
 			}
@@ -260,40 +272,7 @@ next:
 	}
 	dk.dkUsable -= used
 	dk.dkNentries = used
-	mp := &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: used}
-	return mp.value()
-}
-
-// dictFromAttributes returns a new dict of the attributes keys, which are all
-// different, with their values. It returns nil for no attributes, or when a key
-// is no exact str or has no value.
-func dictFromAttributes(keys []*StrObject, values []Value) *DictObject {
-	if len(keys) == 0 || len(keys) > SHARED_KEYS_MAX_SIZE {
-		return nil
-	}
-	values = values[:len(keys)]
-	for i, key := range keys {
-		if key.ObType != &PyUnicode_Type || values[i].IsNULL() {
-			return nil
-		}
-	}
-	dk := new_keys_object(estimate_log2_keysize(len(keys)), true)
-	indices, ents := dk.dkIndices8, dk.dkEntries[:len(keys)]
-	mask := uint(len(indices) - 1)
-	for n, key := range keys {
-		hash := unicodeHash(key)
-		perturb := uint(hash)
-		i := uint(hash) & mask
-		for indices[i] >= 0 {
-			perturb >>= PERTURB_SHIFT
-			i = mask & (i*5 + perturb + 1)
-		}
-		indices[i] = int8(n)
-		ents[n].meKey, ents[n].meValue = key.value(), values[n]
-	}
-	dk.dkUsable -= len(keys)
-	dk.dkNentries = len(keys)
-	return &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: len(keys)}
+	return &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: used}
 }
 
 // setAddFast adds key to so, as set_add_entry_takeref does, for an int held
