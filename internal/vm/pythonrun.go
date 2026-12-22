@@ -277,6 +277,9 @@ func parserFlags(flags *PyCompilerFlags) *parser.PyCompilerFlags {
 // the start symbol start (Parser/peg_api.c). It returns nil with an
 // exception set on error.
 func _PyParser_ASTFromString(ts *ThreadState, str []byte, filename Value, start int, flags *PyCompilerFlags, module Value) ast.ModTy {
+	if PySys_Audit(ts, "compile", str, filename) < 0 {
+		return nil
+	}
 	fe := newFrontEnd(ts)
 	opts := fe.parserOptions()
 	opts.Module = opaqueWarningModule(module)
@@ -295,6 +298,9 @@ func _PyParser_ASTFromString(ts *ThreadState, str []byte, filename Value, start 
 // are not passed yet (the interactive loop is not translated); the file's
 // encoding comes from its coding cookie.
 func _PyParser_ASTFromFile(ts *ThreadState, fp io.Reader, filename Value, start int, flags *PyCompilerFlags) ast.ModTy {
+	if PySys_Audit(ts, "compile", Py_None, filename) < 0 {
+		return nil
+	}
 	fe := newFrontEnd(ts)
 	mod, exc := parser.ParseFile(fp, asStr(filename).goString(), start, parserFlags(flags), fe.parserOptions())
 	if exc != nil {

@@ -313,7 +313,7 @@ func should_audit(interp *Interpreter) int {
 // orochi: it stands in for Py_VaBuildValue with the format of the C
 // caller, the arguments being Go values of the units of the format: a
 // Value is "O" (a NULL one is an error, as Py_BuildValue's "O" with NULL),
-// a Go string "s", a cstring "s" or "z" (None when it is NULL), a Go
+// a Go string "s", a []byte "y", a cstring "s" or "z" (None when it is NULL), a Go
 // integer "i" or "n", a bool "p", a float64 "d", a *TypeObject, a
 // *StrObject or a *TupleObject "O", and nil "z" with NULL (None). One
 // argument gives that object, which sys_audit_tstate uses as the tuple of
@@ -341,6 +341,8 @@ func sysAuditBuildValue(ts *ThreadState, args []any) Value {
 			} else {
 				v = PyUnicode_FromString(a.s)
 			}
+		case []byte:
+			v = PyBytes_FromStringAndSize(string(a))
 		case int:
 			v = PyLong_FromLong(int64(a))
 		case int32:
@@ -444,8 +446,7 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 		}
 
 		/* Disallow tracing in hooks unless explicitly enabled */
-		// orochi: PyThreadState_EnterTracing and PyThreadState_LeaveTracing
-		// disappear here and below: no trace function is called.
+		ts.tracing++ // PyThreadState_EnterTracing
 		for {
 			hook = PyIter_Next(ts, hooks)
 			if hook.IsNULL() {
@@ -459,13 +460,20 @@ func sys_audit_tstate(ts *ThreadState, event string, args []any) int {
 			if canTrace < 0 {
 				break
 			}
+			if canTrace != 0 {
+				ts.tracing-- // PyThreadState_LeaveTracing
+			}
 			args := []Value{eventName, eventArgs}
 			o = PyObject_Vectorcall(ts, hook, args, nil)
+			if canTrace != 0 {
+				ts.tracing++
+			}
 			if o.IsNULL() {
 				break
 			}
 			hook = NULL
 		}
+		ts.tracing--
 		if PyErr_Occurred(ts) != nil {
 			goto exit
 		}
