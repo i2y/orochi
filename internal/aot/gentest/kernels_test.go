@@ -625,9 +625,16 @@ func TestKernelGoAPI(t *testing.T) {
 			}
 			return strings.ReplaceAll(exc.Traceback, dir, "<dir>")
 		}
-		if err := it.Exec(context.Background(), "import aotmod\n"); err != nil {
-			t.Fatalf("import aotmod: %v\n%s", err, out.String())
+		// The callbacks of importlib for the locks of the imported modules run
+		// when a collection finds these: here, and not in the loops, where an
+		// interrupt could come in one of them and their steps would count.
+		collect := func(src string) {
+			t.Helper()
+			if err := it.Exec(context.Background(), src+"import gc\ngc.collect()\n"); err != nil {
+				t.Fatalf("%s: %v\n%s", src, err, out.String())
+			}
 		}
+		collect("import aotmod\n")
 		var r result
 		compiled.Reset()
 		ctx, cancel := context.WithCancel(context.Background())
@@ -644,6 +651,7 @@ func TestKernelGoAPI(t *testing.T) {
 			return th.Exec("aotmod.floop(10**12)\n")
 		})
 		r.cancelled = exception(err, context.Canceled)
+		collect("") // the text of the exception imported modules
 		err = it.Run(context.Background(), func(th *orochi.Thread) error {
 			th.SetMaxSteps(10_000)
 			err := th.Exec("aotmod.floop(10**9)\n")
