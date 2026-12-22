@@ -8,3 +8,11 @@ func finalizationOrder(ts *ThreadState, objs []Value) []Value { return objs }
 
 // isFileObject is finalize_order.go's.
 func isFileObject(v Value) bool { return false }
+
+// sortQueued is finalize_writers.go's.
+func sortQueued(ts *ThreadState, list []finQueued) { sortBySeq(list) }
+
+// waitsForWriter is finalize_writers.go's.
+func (fs *finalizerState) waitsForWriter(ts *ThreadState, may func(q *finQueued) bool) map[*Object]bool {
+	return nil
+}

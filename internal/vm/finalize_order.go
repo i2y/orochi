@@ -137,7 +137,8 @@ func ioInUse(ts *ThreadState, v Value) bool {
 
 // finalizationOrder returns the objects of objs that the exit finalizes, in
 // the order of objs, which is that of finalizeLiveObjects, but a file object
-// before what it holds. An object is left out when a frame of a daemon
+// before what it holds, and one with data before another one that closes the same
+// stream (finalize_writers.go). An object is left out when a frame of a daemon
 // thread holds it, or when it is a file that such a thread is using, or one
 // over it. A file that a daemon thread holds and does not use is not left
 // out: it is flushed, as nothing that the program does can then see that it
@@ -194,6 +195,9 @@ func finalizationOrder(ts *ThreadState, objs []Value) []Value {
 			}
 		}
 	}
+	closesTooEarly(ts, len(objs), func(i int) *Object { return objs[i].O }, func(i, j int) {
+		o.holders[i] = append(o.holders[i], j)
+	})
 	order := make([]Value, 0, len(objs))
 	var add func(i int)
 	add = func(i int) {

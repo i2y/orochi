@@ -638,19 +638,22 @@ func settleDatabases(ts *ThreadState) {
 // has something to write when it is finalized: the cache of a shelf with
 // writeback, or an index that changed.
 func databaseChanged(ts *ThreadState, v Value) bool {
-	attr := func(name string) Value {
-		var x Value
-		if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
-			if PyDict_GetItemStringRef(ts, (*dictptr).value(), name, &x) < 0 {
-				PyErr_Clear(ts)
-			}
-		} else if ext, ok := instanceShapeStorage(v); ok {
-			x, _, _ = shapeLookupSlot(ext, PyUnicode_InternFromString(ts, name))
-		}
-		return x
-	}
-	if cache := attr("cache"); !cache.IsNULL() && PyDict_Check(cache) && PyDict_Size(ts, cache) > 0 {
+	if cache := instanceAttr(ts, v, "cache"); !cache.IsNULL() && PyDict_Check(cache) && PyDict_Size(ts, cache) > 0 {
 		return true
 	}
-	return Is(attr("_modified"), Py_True)
+	return Is(instanceAttr(ts, v, "_modified"), Py_True)
+}
+
+// instanceAttr returns the attribute name in the __dict__ of v, or NULL. It runs
+// no Python code.
+func instanceAttr(ts *ThreadState, v Value, name string) Value {
+	var x Value
+	if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
+		if PyDict_GetItemStringRef(ts, (*dictptr).value(), name, &x) < 0 {
+			PyErr_Clear(ts)
+		}
+	} else if ext, ok := instanceShapeStorage(v); ok {
+		x, _, _ = shapeLookupSlot(ext, PyUnicode_InternFromString(ts, name))
+	}
+	return x
 }
