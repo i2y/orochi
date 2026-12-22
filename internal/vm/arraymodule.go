@@ -3393,7 +3393,6 @@ func array_repr(ts *ThreadState, op Value) Value {
 
 func array_subscr(ts *ThreadState, op, item Value) Value {
 	self := arrayobject_CAST(op)
-	state := find_array_state_by_type(ts, self.ObType)
 
 	if PyIndex_Check(item) {
 		i := PyNumber_AsSsize_t(ts, item, PyExc_IndexError)
@@ -3405,6 +3404,9 @@ func array_subscr(ts *ThreadState, op, item Value) Value {
 		}
 		return array_item(ts, op, i)
 	} else if PySlice_Check(item) {
+		// orochi: the state takes a lookup in a map, which an item does not
+		// need; C reads it first.
+		state := find_array_state_by_type(ts, self.ObType)
 		var start, stop, step, slicelength, i int
 		var cur uint // size_t
 		var result Value
@@ -3453,7 +3455,6 @@ func array_subscr(ts *ThreadState, op, item Value) Value {
 func array_ass_subscr(ts *ThreadState, op, item, value Value) int {
 	var start, stop, step, slicelength, needed int
 	self := arrayobject_CAST(op)
-	state := find_array_state_by_type(ts, self.ObType)
 	var other *arrayobject
 	var itemsize int
 
@@ -3491,10 +3492,11 @@ func array_ass_subscr(ts *ThreadState, op, item, value Value) int {
 			"array indices must be integers")
 		return -1
 	}
+	// orochi: the state is looked up here, as in array_subscr.
 	if value.IsNULL() {
 		other = nil
 		needed = 0
-	} else if array_Check(value, state) {
+	} else if array_Check(value, find_array_state_by_type(ts, self.ObType)) {
 		other = arrayobject_CAST(value)
 		needed = other.ob_size
 		if self == other {
