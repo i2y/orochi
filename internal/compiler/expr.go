@@ -235,16 +235,8 @@ func (c *compiler) visitExpr(e ast.ExprTy, dst int32) *pyerr.Exception {
 	case *ast.Compare:
 		return c.codegenCompare(x, dst)
 	case *ast.IfExp:
-		elseLbl, end := c.u.seq.newLabel(), c.u.seq.newLabel()
-		if ex := c.codegenJumpIf(x.Test, elseLbl, false); ex != nil {
-			return ex
-		}
-		if ex := c.visitExpr(x.Body, dst); ex != nil {
-			return ex
-		}
-		c.u.seq.emitJumpNoInterrupt(noLocation, end)
-		c.u.seq.useLabel(elseLbl)
-		if ex := c.visitExpr(x.Orelse, dst); ex != nil {
+		end := c.u.seq.newLabel()
+		if ex := c.codegenIfExp(x, dst, end, end); ex != nil {
 			return ex
 		}
 		c.u.seq.useLabel(end)
@@ -373,19 +365,78 @@ func allConstants(xs []ast.ExprTy) bool {
 }
 
 func (c *compiler) codegenBoolOp(x *ast.BoolOp, dst int32) *pyerr.Exception {
-	loc := LOC(x)
 	end := c.u.seq.newLabel()
-	jumpOp := bytecode.OpJumpIfFalse
-	if x.Op == ast.Or {
-		jumpOp = bytecode.OpJumpIfTrue
+	if ex := c.codegenBoolOpTo(x, dst, end, end); ex != nil {
+		return ex
 	}
-	for i, v := range x.Values {
-		if ex := c.visitExpr(v, dst); ex != nil {
+	c.u.seq.useLabel(end)
+	return nil
+}
+
+// codegenBoolOpTo compiles x, whose value goes to dst. An operand that
+// decides the value jumps to isTrue or isFalse, and the last one goes on to
+// the code after x.
+//
+// orochi: C's operands jump to the end of x, and jump_thread of flowgraph.c
+// leads a jump that arrives at the test of an outer operation past that
+// test, as the truth is known: (a or b) and c asks the truth of a once.
+func (c *compiler) codegenBoolOpTo(x *ast.BoolOp, dst int32, isTrue, isFalse label) *pyerr.Exception {
+	loc := LOC(x)
+	jumpOp, decided := bytecode.OpJumpIfFalse, isFalse
+	if x.Op == ast.Or {
+		jumpOp, decided = bytecode.OpJumpIfTrue, isTrue
+	}
+	last := len(x.Values) - 1
+	for _, v := range x.Values[:last] {
+		next := c.u.seq.newLabel()
+		t, f := next, decided
+		if x.Op == ast.Or {
+			t, f = decided, next
+		}
+		if ex := c.visitBoolOperand(v, dst, t, f); ex != nil {
 			return ex
 		}
-		if i != len(x.Values)-1 {
-			c.u.seq.emitJump(loc, jumpOp, end, dst, 0)
-		}
+		c.u.seq.emitJump(loc, jumpOp, decided, dst, 0)
+		c.u.seq.useLabel(next)
+	}
+	return c.visitBoolOperand(x.Values[last], dst, isTrue, isFalse)
+}
+
+// visitBoolOperand is visitExpr for an operand of a BoolOp, whose jumps with a
+// known truth go to isTrue or isFalse (see codegenBoolOpTo).
+func (c *compiler) visitBoolOperand(e ast.ExprTy, dst int32, isTrue, isFalse label) *pyerr.Exception {
+	switch e.(type) {
+	case *ast.BoolOp, *ast.IfExp:
+	default:
+		return c.visitExpr(e, dst)
+	}
+	if c.depth >= pyerr.CompileRecursionLimit {
+		return pyerr.CompileRecursionError()
+	}
+	c.depth++
+	defer func() { c.depth-- }()
+	if x, ok := e.(*ast.IfExp); ok {
+		return c.codegenIfExp(x, dst, isTrue, isFalse)
+	}
+	return c.codegenBoolOpTo(e.(*ast.BoolOp), dst, isTrue, isFalse)
+}
+
+// codegenIfExp compiles x, whose value goes to dst (see codegenBoolOpTo for
+// isTrue and isFalse).
+func (c *compiler) codegenIfExp(x *ast.IfExp, dst int32, isTrue, isFalse label) *pyerr.Exception {
+	orelse, end := c.u.seq.newLabel(), c.u.seq.newLabel()
+	if ex := c.codegenJumpIf(x.Test, orelse, false); ex != nil {
+		return ex
+	}
+	// The jump after the body is a JUMP_NO_INTERRUPT, which jump_thread does
+	// not follow.
+	if ex := c.visitBoolOperand(x.Body, dst, end, end); ex != nil {
+		return ex
+	}
+	c.u.seq.emitJumpNoInterrupt(noLocation, end)
+	c.u.seq.useLabel(orelse)
+	if ex := c.visitBoolOperand(x.Orelse, dst, isTrue, isFalse); ex != nil {
+		return ex
 	}
 	c.u.seq.useLabel(end)
 	return nil

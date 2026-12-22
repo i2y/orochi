@@ -792,3 +792,34 @@ for s in S:
         except Exception as e: print(repr(e))
 `)
 }
+
+// TestBoolOpTruthOnce counts the calls of __bool__ in nested boolean
+// operations and conditional expressions.
+func TestBoolOpTruthOnce(t *testing.T) {
+	checkSameAsCPython(t, `
+class V:
+    def __init__(s, k, v): s.k = k; s.v = v
+    def __bool__(s): out.append(s.k); return s.v
+    def __repr__(s): return s.k
+def tree(d):
+    yield 'N'
+    if d:
+        for op in ' and ', ' or ':
+            for l in tree(d - 1):
+                for r in tree(d - 1): yield '(' + l + op + r + ')'
+        for l in tree(d - 1): yield 'not ' + l
+        yield '(N if N else N)'
+        if d == 2:
+            for l in tree(1):
+                for f in '(N if N else %s)', '(%s if N else N)', '((N if N else %s) and N)', '((N if N else %s) or N)', '((%s if N else N) or N)', '((%s if N else N) and N)', '(N and (%s if N else N) or N)', '((q := %s) or N)', '(N or N and %s or N)':
+                    yield f % l
+for e in tree(2):
+    for f in 'r = %s', 'r = 1 if %s else 2', 'def f(): return %s\nr = f()', 'r = [1 for _ in (1,) if %s]':
+        p = (f % e).split('N'); m = len(p) - 1
+        s = p[0] + ''.join('v%d' % i + x for i, x in enumerate(p[1:]))
+        c = compile(s, 'f', 'exec')
+        for bits in range(1 << m):
+            out = []; g = {'out': out, **{'v%d' % i: V('v%d' % i, bool(bits >> i & 1)) for i in range(m)}}
+            exec(c, g); print(repr(s), bits, g['r'], out)
+`)
+}
