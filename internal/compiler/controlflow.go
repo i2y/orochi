@@ -85,7 +85,8 @@ func (c *compiler) stackOps(loc location, n int) {
 }
 
 // codegenUnwindFblock is codegen_unwind_fblock. The SWAPs of preserve_tos
-// (preserve) move nothing, as described at the top of this file. end labels
+// (preserve) move nothing, as described at the top of this file, but its
+// POP_VALUE block counts toward the limit of nested blocks. end labels
 // the end of the unwinding statement, after its return or jump: the block's
 // POP_BLOCK takes the instructions up to there out of its ranges.
 func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bool, end label) *pyerr.Exception {
@@ -118,8 +119,18 @@ func (c *compiler) codegenUnwindFblock(loc *location, fb fblockinfo, preserve bo
 		/* This POP_BLOCK gets the line number of the unwinding statement */
 		c.emitNop(*loc)
 		body, _ := fb.datum.([]ast.StmtTy)
+		// The block that holds the value being returned counts against the
+		// limit of nested blocks while the finally body is compiled.
+		if preserve {
+			if ex := c.pushFBlock(*loc, fblockPopValue, noLabel, noLabel, nil); ex != nil {
+				return ex
+			}
+		}
 		if ex := c.codegenStmtSeq(body); ex != nil {
 			return ex
+		}
+		if preserve {
+			c.popFBlock(fblockPopValue, noLabel)
 		}
 		// The finally block should appear to execute after the statement
 		// causing the unwinding, so make the unwinding instruction

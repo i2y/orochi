@@ -717,3 +717,171 @@ for src in ('f(1,\n  *2)', 'f(\n 1,\n  *2,\n  k=3)', 'f(*(1, 2),\n  *None)', 'cl
         print(repr(src), e, tb.tb_lineno, list(code.co_positions())[tb.tb_lasti // 2])
 `)
 }
+
+// TestCodegenNestedBlockLimitFinally checks the limit with try and finally,
+// whose body is compiled once for each way out (the normal one, the
+// exception, return, break and continue). The nesting is kept to a few
+// levels of try, as the compile time grows with every one. The finally body
+// holds the loops that reach the limit, so the blocks that a copy of it
+// holds on top of the enclosing ones decide where the error is.
+func TestCodegenNestedBlockLimitFinally(t *testing.T) {
+	checkSameAsCPython(t, `def build(k, depth, m, kind, has_except):
+    out = ['def f(x, y):']
+    ind = 1
+    for i in range(k):
+        out.append(' ' * ind + 'for a%d in x:' % i); ind += 1
+    for d in range(depth):
+        out.append(' ' * ind + 'try:'); ind += 1
+    body = {'ret': 'return y', 'brk': 'break', 'cont': 'continue', 'exc': 'pass'}[kind]
+    out.append(' ' * ind + body)
+    for d in range(depth):
+        ind -= 1
+        if has_except:
+            out.append(' ' * ind + 'except E:'); out.append(' ' * (ind + 1) + 'pass')
+        out.append(' ' * ind + 'finally:')
+        if d == depth - 1:
+            for j in range(m):
+                out.append(' ' * (ind + 1 + j) + 'for b%d in y:' % j)
+            out.append(' ' * (ind + 1 + m) + 'pass')
+        else:
+            out.append(' ' * (ind + 1) + 'pass')
+    return '\n'.join(out) + '\n'
+for kind in ['ret', 'brk', 'cont', 'exc']:
+    for depth in [1, 2, 3]:
+        for has_except in [False, True]:
+            for k in range(1, 22):
+                row = []
+                for m in range(0, 23):
+                    if kind in ('brk', 'cont') and k == 0: continue
+                    try:
+                        compile(build(k, depth, m, kind, has_except), 's', 'exec')
+                        row.append('.')
+                    except SyntaxError as e:
+                        row.append('E%d' % e.lineno if 'nested blocks' in e.msg else 'other: ' + e.msg)
+                print(kind, depth, has_except, k, ' '.join(row))
+`)
+}
+
+// TestCodegenNestedBlockLimitComprehensions checks the limit of nested blocks
+// with bodies that hold comprehensions, inlined ones, which push a block of
+// their own, and async ones: how many can be nested, and the line of the error.
+func TestCodegenNestedBlockLimitComprehensions(t *testing.T) {
+	checkSameAsCPython(t, `def check(label, make):
+    # make(n) is a source with n nested blocks.
+    for n in range(1, 26):
+        try:
+            compile(make(n), 's', 'exec')
+        except SyntaxError as e:
+            print(label, n, e.msg, e.lineno)
+            return
+    print(label, None)
+def withs(n, body, async_):
+    kw = 'async ' if async_ else ''
+    out = ['%sdef f(y):' % kw]
+    for i in range(n):
+        out.append(' ' * (i + 1) + '%swith y:' % kw)
+    out.append(' ' * (n + 1) + body)
+    return '\n'.join(out) + '\n'
+for body in ['pass', 'x = 1', 'return', 'return 1', 'y.append(2)', 'x = [v for v in y]', 'for z in y: pass']:
+    check('with ' + body, lambda n, b=body: withs(n, b, False))
+    check('async with ' + body, lambda n, b=body: withs(n, b, True))
+def comp(n, template):
+    s = 'v'
+    for i in range(n):
+        s = template % s
+    return 'async def f(y):\n    return %s\n' % s
+# Async comprehensions nested in the element, in the iterable of a later generator, in a condition.
+check('async comprehension', lambda n: comp(n, '[%s async for v in y]'))
+check('async comprehension, later iterable', lambda n: comp(n, '[v async for a in y async for v in %s]'))
+check('async comprehension, condition', lambda n: comp(n, '[v async for v in y if %s]'))
+check('async comprehension, first iterable', lambda n: comp(n, '[v async for v in %s]'))
+check('sync comprehension', lambda n: comp(n, '[%s for v in y]'))
+check('sync comprehension, later iterable', lambda n: comp(n, '[v for a in y for v in %s]'))
+check('generator expression', lambda n: comp(n, '(%s for v in y)'))
+check('async generator expression', lambda n: comp(n, '(%s async for v in y)'))
+def withcomp(n):
+    k = n // 2
+    out = ['async def f(y):']
+    for i in range(k):
+        out.append(' ' * (i + 1) + 'with y:')
+    s = 'v'
+    for i in range(n - k):
+        s = '[%s async for v in y]' % s
+    out.append(' ' * (k + 1) + 'return ' + s)
+    return '\n'.join(out) + '\n'
+# with blocks and async comprehensions count together.
+check('async with and async comprehension', withcomp)
+`)
+}
+
+// TestInlinedCallAsyncGlobalsAndConsts checks the calls of all, any and
+// tuple that are not made inline (a generator expression of a coroutine, a
+// global or a local that is not the builtin), the short-circuit of the
+// inlined ones, and that the copies of a finally body that is compiled for
+// each exit share one code constant.
+func TestInlinedCallAsyncGlobalsAndConsts(t *testing.T) {
+	checkSameAsCPython(t, `import asyncio, builtins, dis
+async def agen(n):
+    for i in range(n):
+        yield i
+async def co(n):
+    a = all(x async for x in agen(n)) if False else None
+    b = [x async for x in agen(n)]
+    c = tuple(x for x in range(n))
+    return b, c, any(await asyncio.sleep(0, x) for x in range(3)) if False else None
+print(asyncio.run(co(3)))
+async def co2():
+    return tuple([x async for x in agen(2)]), list(x for x in range(2))
+print(asyncio.run(co2()))
+def local(y):
+    all = lambda g: 'local all'
+    return all(x for x in y)
+print(local([1]))
+def glob(y):
+    return any(x for x in y), tuple(x for x in y)
+any = lambda g: 'global any'
+print(glob([0]))
+del any
+print(glob([0]))
+builtins.tuple = lambda g: 'patched'
+print(glob([0]))
+builtins.tuple = type(())
+def shortcircuit():
+    seen = []
+    def p(v):
+        seen.append(v)
+        return v
+    r = (all(p(x) for x in [1, 0, 1]), any(p(x) for x in [0, 1, 0]), seen)
+    return r
+print(shortcircuit())
+def consts(y):
+    def g(z):
+        try:
+            return all(i for i in z)
+        finally:
+            tuple(i for i in z)
+    return g
+print([type(c).__name__ for c in consts([1]).__code__.co_consts])
+def fin():
+    for i in range(2):
+        try:
+            if i: break
+            continue
+        finally:
+            q = [j for j in range(i)]
+    return q
+print(sum(1 for c in fin.__code__.co_consts if hasattr(c, 'co_code')), fin())
+def walrus(y):
+    return all((w := v) for v in y), w
+print(walrus([1, 2]))
+def clos(n):
+    return [tuple(x + n for x in range(2)), all(x < n for x in range(2))]
+print(clos(5))
+def evalerr():
+    return all(1 // x for x in [1, 0])
+try:
+    evalerr()
+except ZeroDivisionError as e:
+    import traceback; traceback.print_exc()
+`)
+}
