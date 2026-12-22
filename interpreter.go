@@ -339,6 +339,7 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 		if ctx != nil {
 			vm.PyThreadState_WatchContext(i.mainTS, ctx, grace)
 		}
+		vm.PyThreadState_InsistOnGIL(i.mainTS)
 		vm.PyEval_RestoreThread(i.mainTS)
 		rc = vm.Py_FinalizeEx(i.mainTS)
 		if cancel := vm.PyThreadState_Cancellation(i.mainTS); cancel != nil {

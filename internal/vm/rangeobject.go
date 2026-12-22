@@ -644,8 +644,14 @@ var PyRangeIter_Type TypeObject
 func rangeiter_next(ts *ThreadState, op Value) Value {
 	r := cast[_PyRangeIterObject](op.O)
 	if r.len > 0 {
-		if r.len&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
-			return NULL
+		if r.len&1023 == 0 {
+			if _PyIter_CheckBounds(ts, 1024) != 0 {
+				return NULL
+			}
+			// Another thread may have taken ints during the check.
+			if r.len <= 0 {
+				return NULL
+			}
 		}
 		result := r.start
 		// orochi: Go's signed addition wraps, as C's does on the

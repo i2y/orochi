@@ -83,7 +83,11 @@
 // condition's wait takes back (_PY_LOCK_CANCEL, lock.go). Nor does a thread
 // whose cancellation started wait for the GIL for longer than
 // cancelGILWait before it asks for it, whatever sys.setswitchinterval says
-// (take_gil).
+// (take_gil). Another thread of the program may keep the GIL in a builtin that
+// does not come back to Python code, as in sum(itertools.count()): it gives
+// the GIL up to such a thread at the places where the interrupt would stop the
+// builtin (_PyThreadState_HandleGILRequest), and goes on when it has the GIL
+// again.
 //
 // A call that no event can wake, a statement of SQLite that runs for long,
 // says how the cancellation ends it (cancel_block). One that nothing ends, the
@@ -104,6 +108,11 @@ import (
 // interrupt (orochi's bit, cancel.go). It stays set while the
 // cancellation lasts.
 const _PY_CANCEL_BIT = 1 << 8
+
+// _PY_GIL_YIELD_BIT asks the thread that holds the GIL to give it up once, in
+// a builtin that runs for long too (orochi's bit,
+// _PyThreadState_HandleGILRequest). A thread that takes the GIL has it unset.
+const _PY_GIL_YIELD_BIT = 1 << 12
 
 // The stages of a cancellation.
 const (
@@ -156,6 +165,8 @@ type ThreadCancel struct {
 	epilogue       bool
 	allowance      time.Duration
 	allowanceSteps int64
+	// expiring says that the time of the allowance runs.
+	expiring atomic.Bool
 
 	// raised says that the thread raised the interrupt (the
 	// KeyboardInterrupt of each thread state, ThreadState.cancelExc). Only
@@ -382,6 +393,7 @@ func (c *ThreadCancel) expire(err error) {
 	if c.released || c.timer != nil {
 		return
 	}
+	c.expiring.Store(true)
 	c.timer = time.AfterFunc(c.allowance, func() { c.start(err) })
 }
 
@@ -524,6 +536,45 @@ func _PyThreadState_CheckCancel(ts *ThreadState) int {
 	return cancel_raise(ts, c)
 }
 
+// PyThreadState_InsistOnGIL makes ts, when it waits for the GIL, ask the
+// thread that holds it to give it up in a builtin that runs for long too, as
+// the thread of a cancelled Run does (take_gil). The finalization of an
+// interpreter does so.
+func PyThreadState_InsistOnGIL(ts *ThreadState) { ts.insistsOnGIL = true }
+
+// gil_request_yield asks holder, which keeps the GIL that ts waits for, to
+// give it up in a builtin too, when ts is to end what it runs: when it
+// insists, or its Run is cancelled or has the allowance of its epilogue.
+// Otherwise a builtin keeps the GIL until it returns, as in CPython.
+func gil_request_yield(ts, holder *ThreadState) {
+	c := ts.cancel
+	if ts.insistsOnGIL || c != nil && (c.stage.Load() != cancelNone || c.expiring.Load()) {
+		_Py_set_eval_breaker_bit(holder, _PY_GIL_YIELD_BIT)
+		holder.visitsLook.Store(true)
+	}
+}
+
+// _PyThreadState_HandleGILRequest gives the GIL up once when a thread asked ts
+// for it (gil_request_yield). The code that runs long calls it where Python
+// code could run too: before an iterator reads its state, before the visit of
+// an item, and where the signals are checked.
+func _PyThreadState_HandleGILRequest(ts *ThreadState) {
+	if _Py_eval_breaker_bit_is_set(ts, _PY_GIL_YIELD_BIT) {
+		_PyThreadState_Detach(ts)
+		_PyThreadState_Attach(ts)
+	}
+}
+
+// gil_request_done takes the request back from ts, which has just taken the
+// GIL.
+func gil_request_done(ts *ThreadState) {
+	if !_Py_eval_breaker_bit_is_set(ts, _PY_GIL_YIELD_BIT) {
+		return
+	}
+	_Py_unset_eval_breaker_bit(ts, _PY_GIL_YIELD_BIT)
+	visits_rest(ts, cancelNone)
+}
+
 // cancel_visit is the look of the visits of the items of containers
 // (_Py_CheckVisit): it raises the MemoryError of the memory limit
 // (memlimit.go) or the interrupt, and returns -1. While neither applies, and
@@ -543,6 +594,7 @@ const memoryVisits = 1 << 14
 
 // cancel_visits is cancel_visit for n visits.
 func cancel_visits(ts *ThreadState, n int) int {
+	_PyThreadState_HandleGILRequest(ts)
 	if ts.recursionHeadroom != 0 {
 		return 0
 	}
@@ -574,7 +626,7 @@ func cancel_visits(ts *ThreadState, n int) int {
 // after this function, or this function sees why.
 func visits_rest(ts *ThreadState, stage uint32) {
 	ts.visitsLook.Store(false)
-	if c := ts.cancel; c != nil && c.stage.Load() != stage || _Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT) {
+	if c := ts.cancel; c != nil && c.stage.Load() != stage || _Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT|_PY_GIL_YIELD_BIT) {
 		ts.visitsLook.Store(true)
 	}
 }
@@ -600,7 +652,7 @@ func visits_rest(ts *ThreadState, stage uint32) {
 // until its end call it for each read. Another thread can run in it, so it
 // comes before the function reads its object.
 func _PyIter_CheckBounds(ts *ThreadState, n int64) int {
-	if uint32(ts.evalBreakerBits.Load())&(_PY_CANCEL_BIT|_PY_MEMORY_BIT|_PY_STEPS_BIT) == 0 {
+	if uint32(ts.evalBreakerBits.Load())&(_PY_CANCEL_BIT|_PY_MEMORY_BIT|_PY_STEPS_BIT|_PY_GIL_YIELD_BIT) == 0 {
 		return 0
 	}
 	return _PyIter_HandleBounds(ts, n)
@@ -608,6 +660,7 @@ func _PyIter_CheckBounds(ts *ThreadState, n int64) int {
 
 // _PyIter_HandleBounds is _PyIter_CheckBounds when a bit is set.
 func _PyIter_HandleBounds(ts *ThreadState, n int64) int {
+	_PyThreadState_HandleGILRequest(ts)
 	if _PyMem_HandleBit(ts) != 0 {
 		return -1
 	}
@@ -699,6 +752,7 @@ func cancel_holds_import_lock(ts *ThreadState) bool {
 // file). The context goes to to in any case; the cancellation and the
 // budget unless to has a cancellation of its own.
 func cancel_handover(from, to *ThreadState) {
+	to.insistsOnGIL = from.insistsOnGIL
 	if from.ctx != nil {
 		to.ctx = from.ctx
 		to.cancelGrace = from.cancelGrace

@@ -627,6 +627,7 @@ func take_gil(tstate *ThreadState) {
 
 			_Py_set_eval_breaker_bit(holder_tstate, _PY_GIL_DROP_REQUEST_BIT)
 			drop_requested = 1
+			gil_request_yield(tstate, holder_tstate) // orochi: see cancel.go
 		}
 	}
 
@@ -663,6 +664,7 @@ func take_gil(tstate *ThreadState) {
 
 	tstate.holdsGil = true
 	_Py_unset_eval_breaker_bit(tstate, _PY_GIL_DROP_REQUEST_BIT)
+	gil_request_done(tstate)
 	update_eval_breaker_for_thread(interp, tstate)
 
 	MUTEX_UNLOCK(&gil.mutex)
@@ -1279,7 +1281,7 @@ func _Py_HandlePending(tstate *ThreadState) int {
 	// file).
 
 	/* GIL drop request */
-	if (breaker & _PY_GIL_DROP_REQUEST_BIT) != 0 {
+	if (breaker & (_PY_GIL_DROP_REQUEST_BIT | _PY_GIL_YIELD_BIT)) != 0 {
 		/* Give another thread a chance */
 		_PyThreadState_Detach(tstate)
 

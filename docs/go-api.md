@@ -460,7 +460,11 @@ What it does not interrupt:
   return). Where that is not enough for untrusted code, the `ChildProcess` backend of the Executor
   kills the process.
 - Other threads: threads that the Python code started keep running, as `KeyboardInterrupt` reaches
-  only the main thread in CPython.
+  only the main thread in CPython. One that keeps the GIL in a builtin, as in
+  `sum(itertools.count())`, gives it up to a Run whose `ctx` is done, and to `Close`, at the places
+  where the interrupt would stop the builtin. In Go code without such a place, such as the sort of a
+  long list or the compression of a large buffer, it gives the GIL up when that returns, and the Run
+  ends after that. A Run whose `ctx` is not done waits for the GIL as a thread does in CPython.
 - `Interpreter.Close`, which has no `ctx`: an `atexit` function, a non-daemon thread or a `__del__`
   that does not end keeps it from returning. For untrusted code use an `Executor`, whose `Close`
   interrupts them, or call `Close` in a goroutine of its own.
