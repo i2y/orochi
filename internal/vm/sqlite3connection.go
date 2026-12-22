@@ -109,10 +109,10 @@ func sqliteUseDB(self *sqliteConnection) uintptr {
 }
 
 func sqliteUnuseDB(ts *ThreadState, self *sqliteConnection) {
-	self.users--
 	if !_PyThreadState_IsAttached(ts) {
-		return // orochi: the thread ends (runtime_end.go)
+		return // orochi: the thread ends without the GIL (runtime_end.go)
 	}
+	self.users--
 	for self.users == 0 && len(self.closing) > 0 {
 		db := self.closing[0]
 		self.closing = self.closing[1:]

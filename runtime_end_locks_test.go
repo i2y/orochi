@@ -1,0 +1,130 @@
+//go:build darwin || linux
+
+package orochi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/i2y/orochi/stdlib"
+)
+
+// The locks that an ended interpreter held, which others wait for
+// (runtime_end.go and sqlite3end.go in internal/vm).
+
+// execSoon runs code and returns its error; it fails the test when the Run
+// takes long. ctx cannot be done, so that nothing but the end of the
+// interpreter interrupts a wait.
+func execSoon(t *testing.T, it *testInterpreter, code string) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- it.Exec(context.Background(), code) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(30 * time.Second):
+		buf := make([]byte, 1<<20)
+		t.Fatalf("the Run does not return\n%s", buf[:runtime.Stack(buf, true)])
+		return nil
+	}
+}
+
+func noSandbox(o *Options) { o.Sandbox, o.Stdlib = nil, stdlib.FS }
+
+// TestMappedFileCutSharedCache ends an interpreter in a function that a
+// statement of SQLite calls, with a cache that it shares with another
+// interpreter: the statement holds the mutex of the cache.
+func TestMappedFileCutSharedCache(t *testing.T) {
+	uri := "file:" + filepath.Join(t.TempDir(), "db") + "?cache=shared"
+	open := "import sqlite3\nc = sqlite3.connect(" + pyStr(uri) + ", uri=True, isolation_level=None, check_same_thread=False)\n"
+	other := startFaultInterpreter(t, noSandbox)
+	defer closeSoon(t, other)
+	if err := execSoon(t, other, open+"c.execute('create table t(x)'); c.execute('insert into t values (1)')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, wait := range []string{"", "import threading\nstarted = threading.Event()\n" +
+		"threading.Thread(target=lambda: (started.set(), c.execute('select count(*) from t').fetchall())).start(); started.wait()\n"} {
+		it := startFaultInterpreter(t, noSandbox)
+		code := open + "c = sqlite3.connect(" + pyStr(uri) + ", uri=True, check_same_thread=False)\n" +
+			"def f(x):\n    time.sleep(0.05); cut()[0]\nc.create_function('f', 1, f)\n"
+		if wait != "" {
+			code += "threading.Thread(target=lambda: c.execute('select f(x) from t').fetchall()).start(); time.sleep(0.02)\n" + wait + "time.sleep(60)"
+		} else {
+			code += "c.execute('select f(x) from t').fetchall()"
+		}
+		err := execSoon(t, it, code)
+		if !errors.Is(err, ErrInterpreterEnded) {
+			t.Fatalf("error %v", err)
+		}
+		// Before Close too.
+		if err := execSoon(t, other, "assert c.execute('select count(*) from t').fetchall() == [(1,)]"); err != nil {
+			t.Errorf("the other interpreter: %v", err)
+		}
+		checkEnded(t, it, err)
+		if err := execSoon(t, other, open+"c.execute('begin immediate'); c.execute('update t set x = 2'); c.execute('commit')\n"+
+			"for _ in range(50): sqlite3.connect(':memory:').execute('select 1').fetchall()"); err != nil {
+			t.Errorf("the other interpreter after Close: %v", err)
+		}
+	}
+}
+
+// TestMappedFileCutSharedConnection ends an interpreter in a statement whose
+// connection another Run waits for.
+func TestMappedFileCutSharedConnection(t *testing.T) {
+	it := startFaultInterpreter(t, nil)
+	if err := it.Exec(context.Background(), `
+import sqlite3
+c = sqlite3.connect(':memory:', check_same_thread=False)
+inside = threading.Event()
+def f():
+    inside.set(); time.sleep(0.2); cut()[0]
+c.create_function('f', 0, f)
+`); err != nil {
+		t.Fatal(err)
+	}
+	waiter := make(chan error, 1)
+	go func() {
+		waiter <- it.Exec(context.Background(), "inside.wait(); c.execute('select 1').fetchall(); print('no')")
+	}()
+	err := execSoon(t, it, "c.execute('select f()').fetchall()")
+	select {
+	case err := <-waiter:
+		if !errors.Is(err, ErrInterpreterEnded) {
+			t.Errorf("the Run that waits: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		buf := make([]byte, 1<<20)
+		t.Fatalf("the Run that waits for the connection does not return\n%s", buf[:runtime.Stack(buf, true)])
+	}
+	checkEnded(t, it, err)
+}
+
+// TestMappedFileCutSQLiteThreads ends interpreters whose threads are in the
+// middle of calls of SQLite, which take the mutexes of the process.
+func TestMappedFileCutSQLiteThreads(t *testing.T) {
+	other := startFaultInterpreter(t, nil)
+	defer closeSoon(t, other)
+	for i := range 15 {
+		it := startFaultInterpreter(t, nil)
+		checkEnded(t, it, execSoon(t, it, fmt.Sprintf(`
+import sqlite3
+def work():
+    while True:
+        c = sqlite3.connect(':memory:')
+        c.execute('create table t(x)')
+        c.executemany('insert into t values (?)', [(b'x' * 3000,)] * 20)
+        c.execute('select x from t').fetchmany(3)
+        c.close()
+for _ in range(6): threading.Thread(target=work).start()
+time.sleep(0.02 + %d * 0.001); cut()[0]
+`, i)))
+		if err := execSoon(t, other, "import sqlite3; c = sqlite3.connect(':memory:'); c.execute('create table t(x)'); c.executemany('insert into t values (?)', [(b'x' * 9000,)] * 50); c.close()"); err != nil {
+			t.Fatalf("the other interpreter: %v", err)
+		}
+	}
+}
