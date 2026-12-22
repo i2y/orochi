@@ -53,17 +53,25 @@ func nothingLeft(t *testing.T, f func(round int)) {
 	for round := range 3 {
 		f(round + 1)
 	}
-	for i := 0; i < 300 && (openFDs() > fds || runtime.NumGoroutine() > goroutines); i++ {
+	checkLeft(t, fds, goroutines)
+}
+
+// checkLeft waits up to three seconds until the process has no more than fds
+// descriptors and goroutines goroutines. It judges by the readings of the
+// wait: a reading after it can be higher again for a moment, as the runtime
+// counts its goroutine of the cleanups while that calls one.
+func checkLeft(t *testing.T, fds, goroutines int) {
+	t.Helper()
+	var nfds, n int
+	for range 300 {
+		if nfds, n = openFDs(), runtime.NumGoroutine(); nfds <= fds && n <= goroutines {
+			return
+		}
 		runtime.GC()
 		time.Sleep(10 * time.Millisecond)
 	}
-	if n := openFDs(); n > fds {
-		t.Errorf("%d open descriptors, before %d", n, fds)
-	}
-	if n := runtime.NumGoroutine(); n > goroutines {
-		buf := make([]byte, 1<<20)
-		t.Errorf("%d goroutines, before %d\n%s", n, goroutines, buf[:runtime.Stack(buf, true)])
-	}
+	buf := make([]byte, 1<<20)
+	t.Errorf("%d open descriptors, before %d, %d goroutines, before %d\n%s", nfds, fds, n, goroutines, buf[:runtime.Stack(buf, true)])
 }
 
 // TestMappedFileCutWhileCancelled has the fault while the end of the ctx

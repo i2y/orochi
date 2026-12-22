@@ -2171,10 +2171,11 @@ time.sleep(0.1)
 				t.Errorf("stderr %q, want the warning of the finalizer", got)
 			}
 			deadline := time.Now().Add(10 * time.Second)
-			for runtime.NumGoroutine() > before+2 && time.Now().Before(deadline) {
+			after := runtime.NumGoroutine()
+			for ; after > before+2 && time.Now().Before(deadline); after = runtime.NumGoroutine() {
 				time.Sleep(10 * time.Millisecond)
 			}
-			if after := runtime.NumGoroutine(); after > before+2 {
+			if after > before+2 {
 				t.Errorf("goroutines: %d before the interpreter, %d after Close", before, after)
 			}
 		})
