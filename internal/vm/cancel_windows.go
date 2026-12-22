@@ -23,9 +23,6 @@ func (h *cancelHub) wake() {}
 
 func (h *cancelHub) close() {}
 
-// cancel_owns_fd is false: no call goes on by itself.
-func cancel_owns_fd(fd int) bool { return false }
-
 // fopen_file opens path with the flags flag for Py_fopen.
 func fopen_file(ts *ThreadState, path string, flag int) (*os.File, error) {
 	_save := PyEval_SaveThread(ts)
