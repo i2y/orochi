@@ -984,21 +984,19 @@ func _memory_release(ts *ThreadState, self *PyMemoryViewObject) {
 // the last one, the underlying buffer is released instantly and marked as
 // inaccessible for both the memoryview and the managed buffer.
 func memoryview_release_mbuf(ts *ThreadState, mbuf *_PyManagedBufferObject) {
-	var master Py_buffer
-	if memoryview_drop_mbuf(mbuf, &master) {
-		PyBuffer_Release(ts, &master)
+	if memoryview_drop_view(mbuf) {
+		mbuf_release(ts, mbuf)
 	}
 }
 
-// memoryview_drop_mbuf takes one view's export off mbuf. When it was the last
-// one, it marks mbuf as released and reports whether its caller then has to
-// release its buffer, which it stores in master.
-func memoryview_drop_mbuf(mbuf *_PyManagedBufferObject, master *Py_buffer) bool {
+// memoryview_drop_view takes one view's export off mbuf and reports whether it
+// was the last one.
+func memoryview_drop_view(mbuf *_PyManagedBufferObject) bool {
 	mbuf.mu.Lock()
 	mbuf.exports--
 	last := mbuf.exports == 0
 	mbuf.mu.Unlock()
-	return last && mbuf_take_master(mbuf, master)
+	return last
 }
 
 /*[clinic input]

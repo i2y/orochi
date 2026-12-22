@@ -528,9 +528,11 @@ func memoryview_give_back_export(ts *ThreadState, st *memoryview_export_state) {
 		// Releasing the export of one view of the managed buffer, as
 		// memory_dealloc would: the count of the buffer's views decides
 		// when the one master export goes back.
-		var master Py_buffer
-		if memoryview_drop_mbuf(st.mbuf, &master) {
-			memoryview_release_buffer(ts, st, &master)
+		if memoryview_drop_view(st.mbuf) {
+			var master Py_buffer
+			if mbuf_take_master(st.mbuf, &master) {
+				memoryview_release_buffer(ts, st, &master)
+			}
 		}
 		return
 	case memoryviewExportUnpackIter:
