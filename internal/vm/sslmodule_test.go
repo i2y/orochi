@@ -400,6 +400,21 @@ func sslTestGoroutines() int {
 	return runtime.NumGoroutine()
 }
 
+// checkSSLGoroutines waits until no more goroutines run than before, which
+// takes a moment on a busy machine: one that is about to end still counts.
+// There can be fewer, as one that an earlier test left behind can end too.
+func checkSSLGoroutines(t *testing.T, before int) {
+	t.Helper()
+	after := sslTestGoroutines()
+	for deadline := time.Now().Add(10 * time.Second); after > before && time.Now().Before(deadline); {
+		after = sslTestGoroutines()
+	}
+	if after > before {
+		buf := make([]byte, 1<<20)
+		t.Fatalf("goroutines before=%d after=%d\n%s", before, after, buf[:runtime.Stack(buf, true)])
+	}
+}
+
 func TestSSLEngineLeavesNoGoroutine(t *testing.T) {
 	// The first embedded interpreter can create long-lived runtime service
 	// goroutines. Warm that baseline up, then measure complete handshakes.
@@ -418,10 +433,7 @@ cs.close(); ss.close()
 	if status != 0 {
 		t.Fatalf("status %d\nstdout:\n%s\nstderr:\n%s", status, out, errout)
 	}
-	after := sslTestGoroutines()
-	if after != before {
-		t.Fatalf("goroutines before=%d after=%d", before, after)
-	}
+	checkSSLGoroutines(t, before)
 }
 
 // A server's handshake that reads the ClientHello while no call waits for
@@ -460,10 +472,7 @@ print('callbacks', calls)
 	if status != 0 || out != "callbacks []\n" {
 		t.Fatalf("status %d\nstdout:\n%s\nstderr:\n%s", status, out, errout)
 	}
-	after := sslTestGoroutines()
-	if after != before {
-		t.Fatalf("goroutines before=%d after=%d", before, after)
-	}
+	checkSSLGoroutines(t, before)
 }
 
 const sslSocketTestPrelude = `import ssl, socket, os, threading, select
