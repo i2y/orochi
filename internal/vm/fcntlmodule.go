@@ -160,7 +160,7 @@ func fcntl_fcntl_impl(ts *ThreadState, module Value, fd int, code int, arg Value
 			PyBuffer_Release(ts, &view)
 			return NULL
 		}
-		copy(buf[:len_], view.Buf[:len_])
+		copyBuffer(buf[:len_], view.Buf[:len_])
 		copy(buf[len_:], fcntl_guard[:])
 		PyBuffer_Release(ts, &view)
 
@@ -291,7 +291,7 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 				var ptr unsafe.Pointer
 				copied := false
 				if len_ <= IOCTL_BUFSZ {
-					copy(buf[:len_], view.Buf[:len_])
+					copyBuffer(buf[:len_], view.Buf[:len_])
 					copy(buf[len_:], fcntl_guard[:])
 					ptr = unsafe.Pointer(&buf[0])
 					copied = true
@@ -318,7 +318,7 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 					return NULL
 				}
 				if copied {
-					copy(view.Buf[:len_], buf[:len_])
+					copyBuffer(view.Buf[:len_], buf[:len_])
 				}
 				PyBuffer_Release(ts, &view)
 				if copied && !bytes.Equal(buf[len_:len_+GUARDSZ], fcntl_guard[:]) {
@@ -347,7 +347,7 @@ func fcntl_ioctl_impl(ts *ThreadState, module Value, fd int, code uint64, arg Va
 			PyBuffer_Release(ts, &view)
 			return NULL
 		}
-		copy(buf[:len_], view.Buf[:len_])
+		copyBuffer(buf[:len_], view.Buf[:len_])
 		copy(buf[len_:], fcntl_guard[:])
 		PyBuffer_Release(ts, &view)
 

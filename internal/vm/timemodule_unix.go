@@ -533,6 +533,7 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 			done = true
 		case <-ev:
 		case <-cev:
+		case <-run_end_event(ts): // the thread ends below (runtime_end.go)
 		}
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 		if done {

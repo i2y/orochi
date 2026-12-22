@@ -556,6 +556,12 @@ func zlibAcquireLock(lock *zlibLock, waitflag int) int {
 	return int(_PyMutex_LockTimed(nil, &lock.mu, timeout, _Py_LOCK_DONT_DETACH))
 }
 
+// zlibWaitLock is zlibAcquireLock(lock, 1) for the thread of ts, which has
+// released the GIL: the end of its run ends the wait (runtime_end.go).
+func zlibWaitLock(ts *ThreadState, lock *zlibLock) {
+	_PyMutex_LockTimed(ts, &lock.mu, -1, _PY_LOCK_DETACHED)
+}
+
 // zlibReleaseLock is PyThread_release_lock.
 func zlibReleaseLock(lock *zlibLock) { PyMutex_Unlock(&lock.mu) }
 
@@ -565,7 +571,7 @@ func zlibReleaseLock(lock *zlibLock) { PyMutex_Unlock(&lock.mu) }
 func ENTER_ZLIB(ts *ThreadState, lock *zlibLock) {
 	if zlibAcquireLock(lock, 0) == 0 {
 		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-		zlibAcquireLock(lock, 1)
+		zlibWaitLock(ts, lock)
 		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	}
 }

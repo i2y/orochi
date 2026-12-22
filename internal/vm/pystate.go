@@ -329,6 +329,16 @@ type ThreadState struct {
 	// holds_gil).
 	holdsGil bool
 
+	// thread is what the thread states of the thread share: ownThread of
+	// the first of them. closesEnded is set while the thread state closes
+	// a run that has ended, and may take its GILs. cancelShared is cancel
+	// for the end of the run, which another thread makes. (orochi's:
+	// runtime_end.go.)
+	thread       *runThread
+	ownThread    runThread
+	closesEnded  bool
+	cancelShared atomic.Pointer[ThreadCancel]
+
 	// sqliteTLS is the modernc.org/libc TLS of this thread when _sqlite3 is
 	// in use (orochi's; sqlite3module.go). It is an unsafe.Pointer so the
 	// interpreter core does not import libc in orochi_nosqlite builds; it

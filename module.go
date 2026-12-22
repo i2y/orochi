@@ -165,6 +165,7 @@ func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, v
 	defer thread.active.Store(false)
 
 	result, err := hf.fn(thread, Args{thread: thread, values: values, kwnames: kwnames})
+	vm.PyThreadState_HostReturn(ts)
 	if err != nil {
 		thread.raiseHostError(err, "host function")
 		return vm.NULL

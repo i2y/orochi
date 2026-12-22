@@ -138,7 +138,9 @@ func _PyOS_SignalEvent(ts *ThreadState) <-chan struct{} {
 
 // eintr is the interruption of a wait by the signals of a run
 // (signalmodule_eintr.go): none here, as no signal comes.
-type eintr struct{}
+type eintr struct {
+	end <-chan struct{} // runtime_end.go
+}
 
 // eintr_start returns the interruption of a wait of ts: none.
 func eintr_start(ts *ThreadState) eintr { return eintr{} }

@@ -389,11 +389,13 @@ func _ssl_MemoryBIO_write_impl(ts *ThreadState, self Value, data []byte) Value {
 		PyErr_SetString(ts, sslErrorType(state, state.PySSLErrorObject), "cannot write() after write_eof()")
 		return NULL
 	}
+	// orochi: data can be memory of a mapped file, whose fault must not
+	// leave the lock to the goroutine of the connection (runtime_end.go).
+	defer bio.mu.Unlock()
 	bio.buf = append(bio.buf, data...)
 	bio.generation++
 	n := len(data)
 	sslMemoryBIOSignal(bio)
-	bio.mu.Unlock()
 	return MakeInt(int64(n))
 }
 

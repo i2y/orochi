@@ -588,6 +588,7 @@ func new_threadstate(interp *Interpreter, whence int) *ThreadState {
 	// orochi: the name of its thread, until it is bound to the thread of
 	// another thread state (_PyThreadState_NewBoundTo).
 	tstate.threadName = new(pythreadName)
+	tstate.thread = &tstate.ownThread // orochi: likewise (runtime_end.go)
 
 	/* We serialize concurrent creation to protect global state. */
 	HEAD_LOCK(interp)
@@ -636,6 +637,7 @@ func _PyThreadState_NewBoundTo(interp *Interpreter, whence int, thread *ThreadSt
 		if thread != nil {
 			tstate.threadId = thread.threadId
 			tstate.threadName = thread.threadName
+			tstate.thread = thread.thread
 			tstate_share_stack(tstate, thread)
 		}
 		bind_tstate(tstate)
@@ -800,6 +802,9 @@ func tstate_delete_common(tstate *ThreadState, release_gil int) {
 	// orochi: no stop-the-world requests to count down (see the top of the
 	// file).
 	HEAD_UNLOCK(interp)
+	if tstate.thread == &tstate.ownThread {
+		tstate.thread.gone.Store(true) // orochi: see runtime_end.go
+	}
 
 	// XXX Unbind in PyThreadState_Clear(), or earlier
 	// (and assert not-equal here)?
@@ -943,12 +948,18 @@ func tstate_activate(tstate *ThreadState) {
 	// of the file).
 
 	tstate.status.active = true
+	if thread := tstate.thread; thread != nil {
+		thread.attached = tstate // orochi: see runtime_end.go
+	}
 }
 
 func tstate_deactivate(tstate *ThreadState) {
 	// XXX assert(tstate_is_alive(tstate));
 
 	tstate.status.active = false
+	if thread := tstate.thread; thread != nil {
+		thread.attached = nil // orochi: see runtime_end.go
+	}
 
 	// We do not unbind the gilstate tstate here.
 	// It will still be used in PyGILState_Ensure().
@@ -1090,6 +1101,7 @@ func _PyThreadState_BindTo(tstate, thread *ThreadState) {
 	if thread != nil {
 		tstate.threadId = thread.threadId
 		tstate.threadName = thread.threadName
+		tstate.thread = thread.thread
 		tstate_share_stack(tstate, thread)
 	}
 	_PyThreadState_Bind(tstate)
@@ -1274,7 +1286,11 @@ done:
 // tstate must be non-NULL.
 func _PyThreadState_MustExit(tstate *ThreadState) bool {
 	state := tstate.state.Load()
-	return state == _Py_THREAD_SHUTTING_DOWN
+	if state == _Py_THREAD_SHUTTING_DOWN {
+		return true
+	}
+	// orochi: or a memory fault has ended the run (runtime_end.go).
+	return run_has_ended(tstate) && !tstate.closesEnded
 }
 
 // _PyThreadState_HangThread stops the thread of tstate for good (see
@@ -1284,6 +1300,11 @@ func _PyThreadState_HangThread(tstate *ThreadState) {
 	// cancellation that the thread watches lets go of its context and its
 	// interrupt fd (cancel.go).
 	cancel_abandon(tstate)
+	if thread := tstate.thread; thread != nil && thread.host && run_has_ended(tstate) {
+		// orochi: the goroutine of a Run is the host's: it goes back to
+		// the boundary of the Run (runtime_end.go).
+		panic(runExit{})
+	}
 	PyThread_hang_thread()
 }
 

@@ -116,6 +116,9 @@ func sqliteUseDB(self *sqliteConnection) uintptr {
 
 func sqliteUnuseDB(ts *ThreadState, self *sqliteConnection) {
 	self.users--
+	if !_PyThreadState_IsAttached(ts) {
+		return // orochi: the thread ends (runtime_end.go)
+	}
 	for self.users == 0 && len(self.closing) > 0 {
 		c := self.closing[0]
 		self.closing = self.closing[1:]
@@ -133,7 +136,13 @@ func sqliteGetAutocommit(ts *ThreadState, self *sqliteConnection) int32 {
 }
 
 func sqliteCloseDB(ts *ThreadState, db uintptr) {
+	if run_has_ended(ts) {
+		return // orochi: the end of the run closes it (sqlite3end.go)
+	}
 	sqliteCloseExpiredBlobs(ts, db) // orochi: sqlite3guard.go
+	if !sqliteDBClosing(ts, db) {
+		return // orochi: sqlite3end.go
+	}
 	tls := sqliteThreadTLS(ts)
 	save := PyEval_SaveThread(ts)
 	// The v2 close call always returns SQLITE_OK if given a valid database
@@ -509,6 +518,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	}
 	if rc == sqlite3.SQLITE_OK {
 		sqlite3.Xsqlite3_busy_timeout(tls, db, int32(timeout*1000))
+		sqliteDBOpened(ts, db)
 	}
 	PyEval_RestoreThread(save)
 	tls.Free(sqlitePtrBytes)
@@ -533,6 +543,7 @@ func sqliteConnectionInitImpl(ts *ThreadState, self *sqliteConnection, database 
 	statementCache := sqliteNewStatementCache(ts, self, state, cacheSize)
 	if statementCache.IsNULL() {
 		sqliteFreeSandboxAuth(sandboxAuth)
+		sqliteDBClosing(ts, db)
 		save = PyEval_SaveThread(ts)
 		sqlite3.Xsqlite3_close(tls, db)
 		PyEval_RestoreThread(save)

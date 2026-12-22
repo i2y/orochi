@@ -252,6 +252,10 @@ func cancel_new(ts *ThreadState) *ThreadCancel {
 	c := &ThreadCancel{ctx: ts.ctx, grace: ts.cancelGrace, ts: ts, home: home}
 	c.hub.init(ts)
 	ts.cancel = c
+	ts.cancelShared.Store(c)
+	if run_has_ended(ts) {
+		c.end()
+	}
 	c.watch()
 	return c
 }
@@ -289,6 +293,11 @@ func PyThreadState_StartEpilogue(ts *ThreadState, allowance time.Duration, steps
 		epilogue: true, allowance: allowance, allowanceSteps: steps}
 	c.hub.init(ts)
 	ts.cancel = c
+	ts.cancelShared.Store(c)
+	if run_has_ended(ts) {
+		c.end()
+		return
+	}
 	if !started {
 		c.watch()
 		return
@@ -418,8 +427,28 @@ func (c *ThreadCancel) Release() {
 	_Py_unset_eval_breaker_bit(ts, _PY_CANCEL_BIT)
 	if ts.cancel == c {
 		ts.cancel = nil
+		ts.cancelShared.Store(nil)
 	}
 	c.hub.close()
+}
+
+// end wakes the waits of the thread for good, as a memory fault has ended
+// its run (runtime_end.go), which any thread notices: the thread ends when
+// it then wants the GIL.
+func (c *ThreadCancel) end() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.released {
+		return
+	}
+	if c.err == nil {
+		c.err = context.Canceled
+	}
+	c.armed.Store(true)
+	c.stage.Store(cancelHard)
+	_Py_set_eval_breaker_bit(c.ts, _PY_CANCEL_BIT)
+	c.hub.wake()
+	c.kick()
 }
 
 // cancel_abandon ends the cancellation of the thread of ts, which ends for
@@ -614,6 +643,8 @@ func cancel_handover(from, to *ThreadState) {
 	c.mu.Lock()
 	from.cancel = nil
 	to.cancel = c
+	to.cancelShared.Store(c)
+	from.cancelShared.Store(nil)
 	c.ts = to
 	if !c.released && c.stage.Load() != cancelNone {
 		_Py_unset_eval_breaker_bit(from, _PY_CANCEL_BIT)

@@ -186,6 +186,10 @@ const (
 	// orochi: as _PY_LOCK_CANCEL, but only once the grace of the
 	// cancellation has ended.
 	_PY_LOCK_CANCEL_HARD _PyLockFlags = 1 << 9
+	// orochi: the caller has released the GIL of ts already, as C's code
+	// that locks with _Py_LOCK_DONT_DETACH in a Py_BEGIN_ALLOW_THREADS: only
+	// the end of the run of ts ends the wait (runtime_end.go).
+	_PY_LOCK_DETACHED _PyLockFlags = 1 << 10
 )
 
 // Lock a mutex with additional options. See _PyLockFlags for details.
@@ -401,6 +405,10 @@ type mutex_entry struct {
 // orochi: ts is the thread state of the caller, nil for none (see the top
 // of the file).
 func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _PyLockFlags) PyLockStatus {
+	waiter := ts
+	if (flags & _PY_LOCK_DETACHED) != 0 {
+		ts = nil // no thread state is attached
+	}
 	v := m._bits.Load()
 	if (v & _Py_LOCKED) == 0 {
 		if m._bits.CompareAndSwap(v, v|_Py_LOCKED) {
@@ -468,7 +476,7 @@ func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _Py
 		if (flags & _PY_LOCK_DETACH) != 0 {
 			detach = 1
 		}
-		ret := _PyParkingLot_Park(ts, unsafe.Pointer(&m._bits), unsafe.Pointer(&newv), unsafe.Sizeof(newv), timeout,
+		ret := parkingLotPark(ts, waiter, unsafe.Pointer(&m._bits), unsafe.Pointer(&newv), unsafe.Sizeof(newv), timeout,
 			entry, detach)
 		if ret == Py_PARK_OK {
 			if entry.handed_off != 0 {
@@ -937,6 +945,14 @@ func atomic_memcmp(addr, expected unsafe.Pointer, addr_size uintptr) bool {
 // of the file).
 func _PyParkingLot_Park(ts *ThreadState, addr, expected unsafe.Pointer, size uintptr,
 	timeout_ns PyTime_t, park_arg any, detach int) int {
+	return parkingLotPark(ts, ts, addr, expected, size, timeout_ns, park_arg, detach)
+}
+
+// parkingLotPark is _PyParkingLot_Park for the thread of waiter: when a
+// memory fault ends the run of waiter (runtime_end.go), the wait ends, and
+// the thread with it. Who would wake it can have ended before it could.
+func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size uintptr,
+	timeout_ns PyTime_t, park_arg any, detach int) int {
 	wait := &wait_entry{
 		park_arg:     park_arg,
 		addr:         addr,
@@ -957,6 +973,7 @@ func _PyParkingLot_Park(ts *ThreadState, addr, expected unsafe.Pointer, size uin
 	// orochi: a signal that trips from now on interrupts the wait of the
 	// thread that handles signals (see the top of the file).
 	e := eintr_start_lock(ts)
+	e.end = run_end_event(waiter)
 	var tstate *ThreadState
 	if detach != 0 {
 		tstate = ts
@@ -998,6 +1015,8 @@ done:
 	_PySemaphore_Destroy(&wait.sema)
 	if tstate != nil {
 		PyEval_AcquireThread(tstate)
+	} else if e.end != nil && _PyThreadState_MustExit(waiter) {
+		_PyThreadState_HangThread(waiter)
 	}
 	return res
 }

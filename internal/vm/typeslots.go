@@ -1318,6 +1318,11 @@ func releasebuffer_maybe_call_super(ts *ThreadState, self Value, buffer *Py_buff
 }
 
 func releasebuffer_call_python(ts *ThreadState, self Value, buffer *Py_buffer) {
+	if !_PyThreadState_IsAttached(ts) {
+		// orochi: the release is a deferred call of a thread that ends
+		// without the GIL (runtime_end.go, _PyThreadState_HangThread).
+		return
+	}
 	// bf_releasebuffer may be called while an exception is already active.
 	// We have no way to report additional errors up the stack, because
 	// this slot returns void, so we simply stash away the active exception
