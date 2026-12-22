@@ -1,8 +1,8 @@
 // Package gentest tests the Go that internal/aot.Generate writes. It has
 // two corpora in ../testdata:
 //   - the modules gen/*.py, each picked on its own (aot.Pick), whose
-//     accepted functions the package compiled (in compiled/zz_generated.go,
-//     which go generate writes) translates;
+//     accepted functions the package compiled translates, and two random ones
+//     (package randgen);
 //   - the program prog/, whose entry is prog/main.py, picked as a whole
 //     (aot.PickProgram), whose accepted functions the package progcompiled
 //     translates.
@@ -10,14 +10,12 @@
 // In these two packages every function has a frame of the interpreter
 // (aot.GenOptions.Framed). The packages mixed and progmixed are the same
 // corpora in the form that the compiler chooses for each function, and can be
-// made to stop at any test (aot.GenOptions.ForceStops). Their Go is not in the
-// repository, which has stubs in its place. Their tests run, in this directory,
-// with
+// made to stop at any test (aot.GenOptions.ForceStops).
 //
-//	go run ./regen -overlay DIR
-//	go test -overlay DIR/overlay.json .
-//
-// and are skipped without it.
+// The generated Go is not in the repository: the four packages have a stub in
+// its place (Packages). TestMain generates the Go into a temporary directory
+// and runs the tests in a binary built with it; go test ./internal/aot/gentest
+// -args -generated=DIR leaves it in DIR to read.
 //
 // The tests run programs that import the modules from a directory gen (the
 // program from a directory prog), whose code objects bind to the Go, from a
@@ -26,10 +24,7 @@
 // bind, and compare what these print.
 package gentest
 
-//go:generate go run ./regen
-
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,17 +32,17 @@ import (
 	"strings"
 
 	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/aot/gentest/randgen"
 	"github.com/i2y/orochi/internal/vm"
 )
 
 // The paths of the corpus and of the standard library (stdlib/lib, the
 // sources of the library that orochi embeds), relative to this package's
-// directory, and of the generated file.
+// directory.
 const (
 	RootDir   = "../testdata"
 	CorpusDir = "gen"
 	LibDir    = "../../../stdlib/lib"
-	Generated = "compiled/zz_generated.go"
 
 	// MixedDir is the directory of the modules whose code objects bind to
 	// package mixed.
@@ -58,9 +53,8 @@ const (
 	// functions have the paths ProgramDir/<path in the program>, so that
 	// the program's copy in a directory prog binds and the one in progi
 	// does not, as gen/<module>.py do for the other corpus.
-	ProgramDir       = "prog"
-	ProgramEntry     = "main.py"
-	ProgramGenerated = "progcompiled/zz_generated.go"
+	ProgramDir   = "prog"
+	ProgramEntry = "main.py"
 
 	// ProgramMixedDir is to package progmixed as ProgramDir is to
 	// progcompiled.
@@ -90,36 +84,6 @@ const (
 	SitesModule = "sites"
 )
 
-// Overlay writes the generated Go of the packages mixed and progmixed to the
-// directory dir, and overlay.json there, with which the go command takes it in
-// place of their stubs. The working directory has to be this package's.
-func Overlay(dir string) error {
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return err
-	}
-	replace := map[string]string{}
-	for name, gen := range map[string]func(root, lib string) ([]byte, error){"mixed": Mixed, "progmixed": ProgramMixed} {
-		src, err := gen(RootDir, LibDir)
-		if err != nil {
-			return err
-		}
-		stub, err := filepath.Abs(filepath.Join(name, "stub.go"))
-		if err != nil {
-			return err
-		}
-		replace[stub] = filepath.Join(dir, name+".go")
-		if err := os.WriteFile(replace[stub], src, 0o644); err != nil {
-			return err
-		}
-	}
-	data, err := json.Marshal(map[string]any{"Replace": replace})
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, "overlay.json"), data, 0o644)
-}
-
 // Module is a module of the corpus.
 type Module struct {
 	Name string // the module's name as the tests import it
@@ -127,25 +91,32 @@ type Module struct {
 	Src  []byte
 }
 
-// Corpus returns the modules of the corpus in root, sorted by name.
+// Corpus returns the modules of the corpus in root and the random ones, sorted
+// by name.
 func Corpus(root string) ([]Module, error) {
 	files, err := filepath.Glob(filepath.Join(root, CorpusDir, "*.py"))
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(files)
-	var mods []Module
+	mods := []Module{
+		{Name: RandomModule, Src: randgen.Module(randgen.Seed, randgen.N)},
+		{Name: SequencesModule, Src: randgen.Sequences(randgen.SequencesSeed, randgen.SequencesN)},
+	}
 	for _, file := range files {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			return nil, err
 		}
 		name := strings.TrimSuffix(filepath.Base(file), ".py")
-		mods = append(mods, Module{Name: name, Path: CorpusDir + "/" + name + ".py", Src: src})
+		mods = append(mods, Module{Name: name, Src: src})
 	}
-	if len(mods) == 0 {
+	if len(files) == 0 {
 		return nil, fmt.Errorf("no modules in %s", filepath.Join(root, CorpusDir))
 	}
+	for i := range mods {
+		mods[i].Path = CorpusDir + "/" + mods[i].Name + ".py"
+	}
+	sort.Slice(mods, func(i, j int) bool { return mods[i].Name < mods[j].Name })
 	return mods, nil
 }
 

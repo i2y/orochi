@@ -32,6 +32,13 @@ import (
 // TestMain fixes the hash secret, as the tests of internal/vm do, and
 // gives the programs the standard library.
 func TestMain(m *testing.M) {
+	flag.Parse()
+	if flag.Lookup("test.list").Value.String() != "" {
+		os.Exit(m.Run())
+	}
+	if isStub() {
+		os.Exit(runGenerated())
+	}
 	runtimefds.Free() // which package aotrt links
 	os.Setenv("PYTHONHASHSEED", "0")
 	lib, err := filepath.Abs(gentest.LibDir)
@@ -46,7 +53,7 @@ func TestMain(m *testing.M) {
 	// of StopCallLocals, is skipped).
 	if code == 0 && flag.Lookup("test.run").Value.String() == "" && runtime.GOOS != "windows" {
 		for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
-			if !fired[k] && !(isStub() && framelessKind(k)) {
+			if !fired[k] {
 				fmt.Fprintf(os.Stderr, "FAIL: no compiled run of the tests stopped with %s\n", k)
 				code = 1
 			}
@@ -55,21 +62,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// isStub reports whether the binary has the stubs in place of the generated Go
-// of the packages mixed and progmixed (gentest.Overlay).
-func isStub() bool { return len(mixed.Counters.Names) == 0 }
-
-// needsMixed skips a test of what only the packages mixed and progmixed have.
-func needsMixed(t *testing.T) {
-	t.Helper()
-	if isStub() {
-		t.Skip("the packages mixed and progmixed have no generated Go: see package gentest")
-	}
-}
-
-// framelessKind reports whether only code without a frame stops with k.
-func framelessKind(k aot.StopKind) bool { return k == aot.StopCallRoom || k == aot.StopCallLeft }
-
 // funcIndex returns the index of the compiled function module.qualname in
 // the counts.
 func funcIndex(name string) int {
@@ -77,6 +69,9 @@ func funcIndex(name string) int {
 		if n == name {
 			return i
 		}
+	}
+	if isStub() {
+		return -1
 	}
 	panic("gentest: no compiled function " + name)
 }
@@ -293,9 +288,6 @@ func framedCompare(t *testing.T, prog string) (string, counts) {
 // run.
 func compareMixed(t *testing.T, prog, want string, n int64) counts {
 	t.Helper()
-	if isStub() {
-		return counts{}
-	}
 	dir := filepath.Join(corpusDirs(t, gentest.MixedDir), gentest.MixedDir)
 	mixed.Counters.Reset()
 	mixed.Counters.StopEvery.Store(n)

@@ -2,9 +2,7 @@ package gentest_test
 
 import (
 	"fmt"
-	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/i2y/orochi/internal/aot"
@@ -46,26 +44,6 @@ func TestCorpusAccepted(t *testing.T) {
 				t.Errorf("%s: %s (line %d) is rejected: %s: %s (line %d)", mods[i].Path, v.QualName, v.Line, v.Reason, v.Message, v.At)
 			}
 		}
-	}
-}
-
-// TestGolden checks that the generated Go of the corpus is up to date.
-func TestGolden(t *testing.T) {
-	want, err := gentest.Golden(gentest.RootDir, gentest.LibDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(gentest.Generated)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) {
-		g, w := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
-		line := 0
-		for line < len(g) && line < len(w) && g[line] == w[line] {
-			line++
-		}
-		t.Errorf("%s is stale from line %d: run go generate ./internal/aot/gentest", gentest.Generated, line+1)
 	}
 }
 

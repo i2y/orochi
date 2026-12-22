@@ -1,6 +1,6 @@
 // Package compiled is the Go that internal/aot.Generate writes for the
-// corpus of package gentest (zz_generated.go, which go generate in
-// internal/aot/gentest writes), and the access of the tests to its
+// corpus of package gentest (in the binary of its tests, in place of stub.go),
+// and the access of the tests to its
 // counters. Importing it registers the compiled functions.
 package compiled
 

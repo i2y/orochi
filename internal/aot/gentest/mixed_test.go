@@ -68,7 +68,6 @@ func addStops(seen map[[3]int]bool, c counts, sites func(i int) [][2]int) siteSt
 // tests where nothing is wrong. What the interpreter does from there has to
 // give the same results, exceptions and tracebacks.
 func TestForcedStops(t *testing.T) {
-	needsMixed(t)
 	mods, reports := pickCorpus(t)
 	var prog strings.Builder
 	prog.WriteString(diffPrelude + fewer)
@@ -97,7 +96,6 @@ func TestForcedStops(t *testing.T) {
 // TestForcedProgramStops is TestForcedStops for the program corpus, whose
 // functions call those of other modules.
 func TestForcedProgramStops(t *testing.T) {
-	needsMixed(t)
 	prog, _ := theProgram(t)
 	var driver strings.Builder
 	driver.WriteString(diffPrelude + fewer)
@@ -139,7 +137,6 @@ func framelessRun(t *testing.T, prog string) counts {
 // traceback. The interrupted calls go on in the interpreter to the same
 // result.
 func TestFramelessSignals(t *testing.T) {
-	needsMixed(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("no SIGWINCH on Windows")
 	}
@@ -221,7 +218,6 @@ watch('raise')
 // TestFramelessThreads checks that threads whose calls run in frameless code
 // take turns: a thread that waits for the GIL gets it at a call.
 func TestFramelessThreads(t *testing.T) {
-	needsMixed(t)
 	const program = `
 import sys, threading
 
@@ -251,7 +247,6 @@ print(sorted(results.items()))
 // function without a loop, a recursion among functions, and the calls of
 // framed loops.
 func TestFramelessEntries(t *testing.T) {
-	needsMixed(t)
 	c := framelessRun(t, `
 import calls
 print(aotmod.fib(15), calls.rec_even(9), calls.loop_calls(10))

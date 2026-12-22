@@ -1,6 +1,6 @@
 // Package progmixed is the Go that internal/aot.Generate writes for the
 // program corpus of package gentest when it chooses the form of each function
-// (gentest.Overlay, in place of stub.go): without a frame of the interpreter
+// (gentest.WriteOverlay, in place of stub.go): without a frame of the interpreter
 // where that is possible, where package progcompiled gives each function a
 // frame. Importing it registers the compiled functions.
 package progmixed

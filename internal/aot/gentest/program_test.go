@@ -170,9 +170,6 @@ func progCompare(t *testing.T, driver string) (string, counts) {
 // compareProgMixed is to package progmixed what compareMixed is to mixed.
 func compareProgMixed(t *testing.T, driver, want string, n int64) counts {
 	t.Helper()
-	if isStub() {
-		return counts{}
-	}
 	dir := filepath.Join(programDirs(t, gentest.ProgramMixedDir), gentest.ProgramMixedDir)
 	progmixed.Counters.Reset()
 	progmixed.Counters.StopEvery.Store(n)
@@ -224,27 +221,6 @@ def show(label, f):
     else:
         print(label, type(r).__name__, repr(r))
 `
-
-// TestProgramGolden checks that the generated Go of the program corpus is
-// up to date.
-func TestProgramGolden(t *testing.T) {
-	want, err := gentest.ProgramGolden(gentest.RootDir, gentest.LibDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(gentest.ProgramGenerated)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != string(want) {
-		g, w := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
-		line := 0
-		for line < len(g) && line < len(w) && g[line] == w[line] {
-			line++
-		}
-		t.Errorf("%s is stale from line %d: run go generate ./internal/aot/gentest", gentest.ProgramGenerated, line+1)
-	}
-}
 
 // TestProgramPicked checks the picker's program of the corpus: its modules
 // and their names (the entry also under its own name, one module and one
@@ -696,7 +672,7 @@ func TestProgramSites(t *testing.T) {
 	check("mixed", mixed.Counters.Names, mixed.Sites)
 	check("progmixed", progmixed.Counters.Names, progmixed.Sites)
 	for k := aot.StopUnbound; int(k) < aot.NumStopKinds; k++ {
-		if !emitted[k] && !(isStub() && framelessKind(k)) {
+		if !emitted[k] {
 			t.Errorf("the generated code has no stop %s", k)
 		}
 	}

@@ -6,8 +6,8 @@ import (
 )
 
 // SequencesSeed and SequencesN are the seed and the function count of the
-// corpus of functions of lists and tuples that go generate writes in
-// testdata/gen/randseq.py. Of 150 seeds, this one gives the generated Go
+// corpus of functions of lists and tuples, the module
+// randseq (gentest.Corpus). Of 150 seeds, this one gives the generated Go
 // the most kinds of lines that the rest of the corpus does not have, for
 // its size.
 const (

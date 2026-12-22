@@ -3,7 +3,7 @@ package mixed
 import "sync/atomic"
 
 // What the generated Go of the corpus has, for no functions. The tests of
-// package gentest need the generated Go in place of this file: gentest.Overlay.
+// package gentest build it in place of this file (gentest.WriteOverlay).
 var (
 	aotCounting   bool
 	aotCounts     [0][3]atomic.Int64
