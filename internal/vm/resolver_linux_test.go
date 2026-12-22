@@ -1507,6 +1507,16 @@ set('parity', cflag(T.PARENB, 0))
 set('no CREAD', cflag(0, T.CREAD))
 for when in T.TCSANOW, T.TCSADRAIN, T.TCSAFLUSH, 3, -1, 99:
     set('when %d' % when, lambda a: None, when)
+def high(a):
+    a[0] |= 1 << 31
+set('the highest bit of c_iflag', high)
+for fd in 9999, os.open('/dev/null', os.O_RDWR), m:
+    for f in T.tcflush, T.tcflow:
+        for x in 4, -1, 99:
+            try:
+                f(fd, x)
+            except Exception as e:
+                print(f.__name__, x, type(e).__name__, e.args)
 for fd in 9999, os.open('/dev/null', os.O_RDWR):
     for when in T.TCSANOW, 99:
         try:
