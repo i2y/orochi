@@ -1101,7 +1101,7 @@ class Fuzzer:
     def varies(self, case, n):
         """Whether the original gives different results itself when it loads the application again. Pydantic orders some names by id()."""
         seen = set()
-        for k in range(6):
+        for k in range(20 if n == 1 else 6):
             x = self.first.run({**case, 'source': case['source'] + '#' * k + '\n'})
             seen.add(normal(x[n]) if 0 <= n < len(x) else '')
         return len(seen) > 1
@@ -1124,6 +1124,8 @@ class Fuzzer:
             found = self.differ(new)
             return found and family(found[0]) == want and set(re.findall(r'raises [\w.]+', found[1][0])) <= wrong and (d[0] < 3 or found[1][-1].split('\n')[0] == x[d[0]].split('\n')[0])
 
+        if d[0] == len(case['requests']) + 3:
+            return case  # the requests at the same time
         if d[0] >= 3:
             one = {**case, 'requests': [case['requests'][d[0] - 3]]}
             if not good(one):
@@ -1249,7 +1251,7 @@ def main():
                 x = first.run(case)
                 clean += ' raises ' not in x[0]
                 asked += len(case['requests'])
-                statuses.update(re.findall(r'^status \[(\d*)', '\n'.join(x[3:]), re.M))
+                statuses.update(re.findall(r'^status \[(\d*)', '\n'.join(x[3 : 3 + len(case['requests'])]), re.M))
                 if o.source:
                     print(case['source'], *(json.dumps(q) + '\n' + r for q, r in zip(case['requests'], x[3:])), x[0], x[1], sep='\n')
                 if o.record:
@@ -1279,6 +1281,8 @@ def main():
                 print(f'\n== seed {seed}\n{small["source"]}')
                 if len(small['requests']) == 1:
                     print('#', json.dumps(small['requests'][0]))
+                elif d[0] == len(small['requests']) + 3:
+                    print('# all requests at the same time')
                 elif d[0] >= 3:
                     print(f'# it differs only with the requests before it: {json.dumps(small["requests"][d[0] - 3])}')
                 print(f'  result {d[0]}, column {i}\n  original: {p!r}\n  orochi:   {q!r}', flush=True)

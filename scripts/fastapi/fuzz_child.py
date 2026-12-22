@@ -2,7 +2,7 @@
 
 A case is the source of an application and requests. The source is executed statement by statement, so that one wrong statement does not end
 the whole application, and the requests go straight to the ASGI callable: any bytes can be sent. The result is a list of texts: what loading
-printed, the OpenAPI document, the routes, then one for each request.
+printed, the OpenAPI document, the routes, one for each request, and whether the answers are the same when all requests run at the same time.
 
     fuzz_child.py PATHS         the cases are lines of stdin (fuzz.py starts it so); PATHS is a list for sys.path as JSON
     fuzz_child.py PATHS FILE    runs the cases of FILE, which fuzz.py --record wrote, and compares the results with those in it"""
@@ -19,7 +19,7 @@ import urllib.parse
 import warnings
 
 PRELUDE = '''
-import asyncio, base64, collections, dataclasses, datetime as dt, decimal, enum, ipaddress, json, pathlib, re, typing, uuid
+import asyncio, base64, collections, contextvars, dataclasses, datetime as dt, decimal, enum, ipaddress, json, pathlib, re, typing, uuid
 from collections import deque, namedtuple
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -54,12 +54,12 @@ T, K = TypeVar('T'), TypeVar('K')
 LOG = []
 callbacks = None
 
-TURN = [0]
+TURN = contextvars.ContextVar('TURN')
 
 
 def turn(*values):
     """The value that the request asks for."""
-    return values[TURN[0] % len(values)]()
+    return values[TURN.get() % len(values)]()
 
 
 class Oops(Exception):
@@ -160,8 +160,8 @@ def told_now(f):
 
 
 def normal(text):
-    """A result without what may differ: addresses and the time of a cookie's end."""
-    return re.sub(r'0x[0-9a-f]{6,}', '0x_', re.sub(r'expires=\w+, [\w :]+ GMT', 'expires=_', text))
+    """A result without what may differ: addresses, id()s and the time of a cookie's end."""
+    return re.sub(r'0x[0-9a-f]{6,}', '0x_', re.sub(r'expires=\w+, [\w :]+ GMT', 'expires=_', re.sub(r'\b(app\.\w+):\d{8,}', r'\1:_', text)))
 
 
 def text_of(e):
@@ -231,7 +231,7 @@ class App:
         size = q.get('chunk') or len(body) or 1
         parts = [body[i : i + size] for i in range(0, len(body), size)] or [b'']
         sent = [{'type': 'http.request', 'body': p, 'more_body': i < len(parts) - 1} for i, p in enumerate(parts)]
-        self.names['TURN'][0] = q.get('turn', 0)
+        self.names['TURN'].set(q.get('turn', 0))
         got = []
         done = asyncio.Event()
 
@@ -262,6 +262,17 @@ class App:
         self.log.clear()
         return '\n'.join(lines)
 
+    async def together(self, requests, alone):
+        """Sends all requests at the same time. The answers must be those of the requests that were sent one after the other; the log is mixed."""
+        answers = await asyncio.gather(*(asyncio.create_task(self.ask(q)) for q in requests))
+        self.log.clear()
+        out = []
+        for q, p, r in zip(requests, alone, answers):
+            p, r = (re.sub(r'(?m)^log (.|\n)*', '', normal(t)).rstrip() for t in (p, r))
+            if p != r:
+                out.append(f'{json.dumps(q)}\nalone: {p}\ntogether: {r}')
+        return '\n'.join(out) or 'the same'
+
 
 compiled = None
 
@@ -274,7 +285,10 @@ def results(cases):
         for case in cases:
             if app is None or app.source != case['source']:
                 app = App(case['source'])
-            yield case, [app.loaded, *app.documents(), *(loop.run_until_complete(app.ask(q)) for q in case['requests'])]
+            answers = [loop.run_until_complete(app.ask(q)) for q in case['requests']]
+            if len(answers) > 1:
+                answers.append(loop.run_until_complete(app.together(case['requests'], answers)))
+            yield case, [app.loaded, *app.documents(), *answers]
     finally:
         loop.run_until_complete(loop.shutdown_default_executor())
         loop.close()
@@ -288,7 +302,7 @@ def replay(name):
     for case, got in results(cases):
         different = [(i, p, q) for i, (p, q) in enumerate(zip(case['out'], got)) if normal(p) != normal(q)]
         for i, p, q in different[:3]:
-            print(f'seed {case["id"]}, ' + (f'request {json.dumps(case["requests"][i - 3])}' if i > 2 else f'result {i}'), f'original: {p}', f'here: {q}', sep='\n')
+            print(f'seed {case["id"]}, ' + (f'request {json.dumps(case["requests"][i - 3])}' if 2 < i < len(case["requests"]) + 3 else f'result {i}'), f'original: {p}', f'here: {q}', sep='\n')
         same += not different
     print(f'{same} of {len(cases)} applications are the same')
 
