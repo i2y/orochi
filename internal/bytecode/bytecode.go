@@ -37,8 +37,9 @@ const (
 	// On ForIter, the next instruction is a non-entry UnpackSequence of the
 	// iterated value into registers that include the value's own.
 	InstrFlagForIterUnpack = 0x01
-	// On Nop, the place of RETURN_GENERATOR (FirstTraceable).
-	InstrFlagReturnGenerator = 0x01
+	// On Nop, the place of RETURN_GENERATOR (FirstTraceable). The low bits are
+	// left to the passes of the compiler.
+	InstrFlagReturnGenerator = 0x80
 )
 
 // FirstTraceable returns the index of the instruction at which a frame of a

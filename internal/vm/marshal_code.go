@@ -1858,7 +1858,7 @@ func (v *marshalVerifier) precheck() error {
 			maxFlags = 1
 		case bytecode.OpNop:
 			if pc == bytecode.FirstTraceable(v.instrs, true)-1 {
-				maxFlags = bytecode.InstrFlagReturnGenerator
+				maxFlags, ok = bytecode.InstrFlagReturnGenerator, in.Flags == bytecode.InstrFlagReturnGenerator
 			}
 		case bytecode.OpLoadCommonConstant:
 			ok = b >= 0 && b < int64(v.ncommon)
