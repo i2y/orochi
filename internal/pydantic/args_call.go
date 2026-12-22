@@ -128,25 +128,39 @@ func (r *callResult) addDict(ts *TS, value Value) *valError {
 	return nil
 }
 
-// finish returns the tuple (args, kwargs), or the errors.
-func (r *callResult) finish() (Value, *valError) {
-	if err := r.errors.err(); err != nil {
+// callArgs are the arguments of a call, once they are validated.
+type callArgs struct {
+	args   *vm.TupleObject
+	kwargs Value // a dict
+}
+
+// pack returns the tuple (args, kwargs), the result of the validators.
+func (c callArgs) pack(err *valError) (Value, *valError) {
+	if err != nil {
 		return vm.NULL, err
+	}
+	return vm.PyTuple_Pack(vm.ValueOf(c.args), c.kwargs), nil
+}
+
+// finish returns the arguments, or the errors.
+func (r *callResult) finish() (callArgs, *valError) {
+	if err := r.errors.err(); err != nil {
+		return callArgs{}, err
 	}
 	if len(r.args) != len(r.tuple.ObItem) {
 		r.tuple = vm.PyTuple_New(len(r.args))
 		copy(r.tuple.ObItem, r.args)
 	}
-	return vm.PyTuple_Pack(vm.ValueOf(r.tuple), r.kwargs), nil
+	return callArgs{r.tuple, r.kwargs}, nil
 }
 
 // validate validates the arguments a, which are those of the input in.
 // setFieldName says that the validators of the parameters see the names of the
 // parameters as field names, as only those of the first version do.
-func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validationState, extra extraBehavior, setFieldName bool) (Value, *valError) {
+func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validationState, extra extraBehavior, setFieldName bool) (callArgs, *valError) {
 	lookup, ok := c.lookupType(ts, st)
 	if !ok {
-		return vm.NULL, errInternal
+		return callArgs{}, errInternal
 	}
 	size := 0
 	if a.hasKwargs {
@@ -169,14 +183,14 @@ func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validation
 		err := c.validateParameter(ts, in, a, i, p, lookup, st, &r)
 		st.fieldName = fieldName
 		if err != nil {
-			return vm.NULL, err
+			return callArgs{}, err
 		}
 	}
 
 	// The positional arguments that no parameter has taken.
 	for i := c.positionalCount; i < a.argsLen(); i++ {
 		if vm.X_Py_CheckVisit(ts) {
-			return vm.NULL, errInternal
+			return callArgs{}, errInternal
 		}
 		item := a.arg(i)
 		if c.varArgs == nil {
@@ -190,7 +204,7 @@ func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validation
 		case err.kind == lineErrors:
 			r.errors.extendAt(err, locInt(int64(i)))
 		default:
-			return vm.NULL, err
+			return callArgs{}, err
 		}
 	}
 
@@ -203,13 +217,13 @@ func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validation
 		for {
 			key, value, ok, err := it.next(ts)
 			if err != nil {
-				return vm.NULL, err
+				return callArgs{}, err
 			}
 			if !ok {
 				break
 			}
 			if err := c.validateKwarg(ts, key, value, remaining, st, extra, &r); err != nil {
-				return vm.NULL, err
+				return callArgs{}, err
 			}
 		}
 	}
@@ -218,12 +232,12 @@ func (c *callParameters) validate(ts *TS, in input, a *arguments, st *validation
 		switch {
 		case err == nil:
 			if err := r.addDict(ts, v); err != nil {
-				return vm.NULL, err
+				return callArgs{}, err
 			}
 		case err.kind == lineErrors:
 			r.errors.extend(err)
 		default:
-			return vm.NULL, err
+			return callArgs{}, err
 		}
 	}
 	return r.finish()
@@ -400,15 +414,30 @@ func calledFunctionName(ts *TS, schema, function Value) (Value, bool) {
 
 func (c *callValidator) getName() string { return c.name }
 
+// callArgsValidator is a validator that can give the arguments of a call
+// without the tuple around them.
+type callArgsValidator interface {
+	validateCallArgs(ts *TS, in input, st *validationState) (callArgs, *valError)
+}
+
 func (c *callValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
-	arguments, err := c.arguments.validate(ts, in, st)
-	if err != nil {
-		return vm.NULL, err
-	}
-	args, kwargs, ok := argsAndKwargs(arguments)
-	if !ok {
-		setError(ts, vm.PyExc_TypeError, "Arguments validator should return a tuple of (args, kwargs) or a dict of kwargs")
-		return vm.NULL, errInternal
+	var args *vm.TupleObject
+	var kwargs *vm.DictObject
+	if v, ok := c.arguments.(callArgsValidator); ok {
+		a, err := v.validateCallArgs(ts, in, st)
+		if err != nil {
+			return vm.NULL, err
+		}
+		args, kwargs = a.args, vm.ObjectOf[vm.DictObject](a.kwargs)
+	} else {
+		arguments, err := c.arguments.validate(ts, in, st)
+		if err != nil {
+			return vm.NULL, err
+		}
+		if args, kwargs, ok = argsAndKwargs(arguments); !ok {
+			setError(ts, vm.PyExc_TypeError, "Arguments validator should return a tuple of (args, kwargs) or a dict of kwargs")
+			return vm.NULL, errInternal
+		}
 	}
 	result := vm.PyObject_Call(ts, c.function, args, kwargs)
 	if result.IsNULL() {

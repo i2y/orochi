@@ -102,11 +102,16 @@ func buildOptionalValidator(ts *TS, schema Value, key internedString, config Val
 func (a *argumentsValidator) getName() string { return "arguments" }
 
 func (a *argumentsValidator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
+	args, err := a.validateCallArgs(ts, in, st)
+	return args.pack(err)
+}
+
+func (a *argumentsValidator) validateCallArgs(ts *TS, in input, st *validationState) (callArgs, *valError) {
 	// The arguments have no partial validation.
 	st.allowPartial = partialOff
 	args, err := in.validateArgs(ts)
 	if err != nil {
-		return vm.NULL, err
+		return callArgs{}, err
 	}
 	return a.callParameters.validate(ts, in, &args, st, a.extra, true)
 }

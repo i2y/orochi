@@ -163,6 +163,11 @@ func checkParameterOrder(ts *TS, name string, mode parameterMode, had *[len(para
 func (a *argumentsV3Validator) getName() string { return "arguments-v3" }
 
 func (a *argumentsV3Validator) validate(ts *TS, in input, st *validationState) (Value, *valError) {
+	args, err := a.validateCallArgs(ts, in, st)
+	return args.pack(err)
+}
+
+func (a *argumentsV3Validator) validateCallArgs(ts *TS, in input, st *validationState) (callArgs, *valError) {
 	// The arguments have no partial validation.
 	st.allowPartial = partialOff
 	dict, err := in.validateDict(ts, false)
@@ -174,17 +179,17 @@ func (a *argumentsV3Validator) validate(ts *TS, in input, st *validationState) (
 	}
 	args, err := in.validateArgsV3(ts)
 	if err != nil {
-		return vm.NULL, err
+		return callArgs{}, err
 	}
 	return a.call.validate(ts, in, &args, st, st.extraBehaviorOr(a.call.extra), false)
 }
 
 // validateMapping is validate_from_mapping: the names of the parameters are
 // the keys of dict, and the variadic ones have a tuple and a dict as values.
-func (a *argumentsV3Validator) validateMapping(ts *TS, in input, dict *validatedDict, st *validationState) (Value, *valError) {
+func (a *argumentsV3Validator) validateMapping(ts *TS, in input, dict *validatedDict, st *validationState) (callArgs, *valError) {
 	lookup, ok := a.call.lookupType(ts, st)
 	if !ok {
-		return vm.NULL, errInternal
+		return callArgs{}, errInternal
 	}
 	r := callResult{kwargs: vm.PyDict_New()}
 	r.expect(a.call.positionalCount)
@@ -198,7 +203,7 @@ func (a *argumentsV3Validator) validateMapping(ts *TS, in input, dict *validated
 		for i := range paths {
 			v, found, err := dict.getItem(ts, &paths[i])
 			if err != nil {
-				return vm.NULL, err
+				return callArgs{}, err
 			}
 			if found {
 				path, value = &paths[i], v
@@ -214,12 +219,12 @@ func (a *argumentsV3Validator) validateMapping(ts *TS, in input, dict *validated
 			err = a.validateValue(ts, p, path, value, st, &r)
 		}
 		if err != nil {
-			return vm.NULL, err
+			return callArgs{}, err
 		}
 	}
 	if extra != extraIgnore && !dict.isPyGetAttr() {
 		if err := a.checkExtra(ts, dict, extra, &r); err != nil {
-			return vm.NULL, err
+			return callArgs{}, err
 		}
 	}
 	return r.finish()
