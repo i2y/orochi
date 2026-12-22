@@ -14,6 +14,11 @@ func runFieldPrograms(t *testing.T, program string, types ...string) {
 }
 
 func TestAliases(t *testing.T) { runFieldPrograms(t, "fields_aliases", "int") }
+
 func TestTypedDict(t *testing.T) {
 	runFieldPrograms(t, "fields_typed_dict", "int", "str", "function-plain", "union")
+}
+
+func TestNamedTuple(t *testing.T) {
+	runFieldPrograms(t, "fields_named_tuple", "int", "str", "function-plain", "union")
 }

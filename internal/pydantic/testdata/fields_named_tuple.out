@@ -1,0 +1,231 @@
+
+== iterators
+  py Items() -> P[1, 2]
+  py Items() -> P[1, 7]
+  py Items() -> ! missing (0,) 'Field required'
+  py Items() -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py Items() -> ! too_long () 'NamedTuple should have at most 2 items after validation, not more' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': None}
+  py Items() -> ! iteration_error (1,) 'Error iterating over object, error: ValueError: v' ctx={'error': 'ValueError: v'}
+  py Items() -> ! iteration_error (0,) 'Error iterating over object, error: ValueError: v' ctx={'error': 'ValueError: v'}
+  py Items() -> ! iteration_error (1,) 'Error iterating over object, error: ValueError: v' ctx={'error': 'ValueError: v'}
+  py Items() -> ! too_long () 'NamedTuple should have at most 2 items after validation, not more' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': None}
+  py NoIter() -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py <endless> -> ! too_long () 'NamedTuple should have at most 2 items after validation, not more' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': None}
+  py <zip> -> ! int_type (0,) 'Input should be a valid integer' input=(1, 2)
+  py <map> -> ! iteration_error (1,) "Error iterating over object, error: ValueError: invalid literal for int() with base 10: 'x'" ctx={'error': "ValueError: invalid literal for int() with base 10: 'x'"}
+  py deque([1, 2, 3], None) -> ! too_long () 'NamedTuple should have at most 2 items after validation, not more' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': None}
+  py set{1} -> P[1, 7]
+  py frozenset{1} -> P[1, 7]
+  py range(0, 2) -> P[0, 1]
+  py dict_keys([1]) -> P[1, 7]
+  py dict_values([2]) -> P[2, 7]
+  py b'ab' -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py bytearray(b'ab') -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py 'ab' -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+  py S<'ab'> -> ! named_tuple_type () 'Input should be a tuple, list, dictionary or an instance of P' ctx={'class_name': 'P'}
+
+== dicts
+  py {'a': 1, 'b': 2} -> P[1, 2]
+  py {'a': 1, 5: 6} -> ! invalid_key (5,) 'Keys should be strings' input=5
+  py {'a': 1, S<'c'>: 6} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=6
+  py {S<'a'>: 1} -> P[1, 7]
+  py <UserDict> -> P[1, 7]
+  py {'a': 1, None: 2} -> ! invalid_key ('None',) 'Keys should be strings' input=None
+  py {'c': 1, 'e': 2} -> ! missing ('a',) 'Field required'
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('e',) 'Extra inputs are not permitted' input=2
+  json '{"a": 1, "a": "x"}' -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json '{"a": 1, "c": 1, "c": 2}' -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=1
+      ! extra_forbidden ('c',) 'Extra inputs are not permitted' input=2
+  str {'a': '1', 'b': 'x'} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  str {'a': '1', 5: '2'} -> ! string_type () 'Input should be a valid string' input=5
+  str {'a': 1} -> ! string_type () 'Input should be a valid string' input=1
+  str {'a': '1', 'c': '2'} -> ! extra_forbidden ('c',) 'Extra inputs are not permitted' input='2'
+  str {'a': '1', 'c': 2} -> ! string_type () 'Input should be a valid string' input=2
+{'a': 1, '\ud800': 1} -> "! string_unicode () 'Input should be a valid string, unable to parse raw data as a unicode string' input='\\ud800'"
+{'a': 1, '\ud800': 1} -> "! string_type () 'Input should be a valid string' input=1"
+{'a': 1, '\ud800': 1} -> "! invalid_key ('\ufffd\ufffd\ufffd',) 'Keys should be strings' input=S<'\\ud800'>"
+{'a': 1, '\ud800': 1} -> "! string_type () 'Input should be a valid string' input=1"
+
+== strict makes no difference
+  py [1, 2] -> P[1, 2]
+  py ['1', 2] -> ! int_type (0,) 'Input should be a valid integer' input='1'
+  py {'a': 1} -> P[1, 7]
+  py P[1, 2] -> P[1, 2]
+  json '[1]' -> P[1, 7]
+
+== data
+      a 1 None a python
+      b 2 None b python
+  py (1, 2) -> P[1, 2]
+      a 1 None a python
+      b 2 None b python
+  py {'a': 1, 'b': 2} -> P[1, 2]
+      a 1 None a python
+      b 2 None b python
+  py P[1, 2] -> P[1, 2]
+      a 1 None a json
+      b 2 None b json
+  json '[1, 2]' -> P[1, 2]
+      a 1 None a json
+      b 2 None b json
+  json '{"a": 1, "b": 2}' -> P[1, 2]
+
+== data of the outer validator
+      a 1 {'x': 1} a python
+      b 2 {'x': 1} b python
+  py {'x': 1, 'y': (1, 2)} -> {'x': 1, 'y': P[1, 2]}
+
+== omit
+      a 1 None a python
+  py (1, 2) -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+      a 1 None a python
+  py {'a': 1, 'b': 2} -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+
+== use default
+      a 1 None a python
+  py (1, 2) -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+      a 1 None a python
+  py {'a': 1, 'b': 2} -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+
+== value
+      a 1 None a python
+      b 2 None b python
+  py (1, 2) -> ! value_error (0,) 'Value error, v' input=1 ctx={'error': ValueError('v')}
+      a 1 None a python
+      b 2 None b python
+  py {'a': 1, 'b': 2} -> ! value_error ('a',) 'Value error, v' input=1 ctx={'error': ValueError('v')}
+
+== runtime
+      a 1 None a python
+  py (1, 2) -> raises RuntimeError: r
+      a 1 None a python
+  py {'a': 1, 'b': 2} -> raises RuntimeError: r
+
+== wrong defaults
+  py ('x',) -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py (1,) -> ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 1} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 'x'} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py P['x', 'y'] -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== a factory that raises
+  py (1,) -> raises ZeroDivisionError: division by zero
+  py {'a': 1} -> raises ZeroDivisionError: division by zero
+  py (1, 2) -> P[1, 2]
+
+== loc_by_alias=True
+  py {'b': 'x', 'c': ['y']} -> ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('c', 0) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py {} -> ! missing ('b',) 'Field required'
+      ! missing ('c', 0) 'Field required'
+  py {'b': 1} -> ! missing ('c', 0) 'Field required'
+  py ('x', 'y') -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py ('x',) -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! missing (1,) 'Field required'
+  py P['x', 'y'] -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== loc_by_alias=False
+  py {'b': 'x', 'c': ['y']} -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py {} -> ! missing ('a',) 'Field required'
+      ! missing ('b',) 'Field required'
+  py {'b': 1} -> ! missing ('b',) 'Field required'
+  py ('x', 'y') -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing (1,) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+  py ('x',) -> ! int_parsing (0,) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! missing (1,) 'Field required'
+  py P['x', 'y'] -> ! int_parsing ('a',) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+      ! int_parsing ('b',) 'Input should be a valid integer, unable to parse string as an integer' input='y'
+
+== by name
+  py {'a': 1, 'b': 2} -> ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+  py {'b': 1, 'c': [2]} -> P[1, 2]
+
+== no lookup at all
+  py {'a': 1, 'b': 2} -> raises ValueError: `validate_by_name` and `validate_by_alias` cannot both be set to `False`.
+  py (1, 2) -> P[1, 2]
+
+== revalidated instances
+  py P['1', 2] -> P[1, 2]
+  py SubP['1', 2] -> P[1, 2]
+  py P[1, None] -> ! int_type ('b',) 'Input should be a valid integer' input=None
+  py P[1] -> P[1, 7]
+  py P[1, 2, 3] -> ! too_long () 'NamedTuple should have at most 2 items after validation, not 3' ctx={'field_type': 'NamedTuple', 'max_length': 2, 'actual_length': 3}
+
+== partial validation is off
+  py (1, [1, 'x']) -> ! int_parsing (1, 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  py {'a': 1, 'b': [1, 'x']} -> ! int_parsing ('b', 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+  json '[1, [1, "x"]]' -> ! int_parsing (1, 1) 'Input should be a valid integer, unable to parse string as an integer' input='x'
+
+== classes
+
+== __new__ raises
+  py <ValueError> -> ! value_error () 'Value error, v' ctx={'error': ValueError('v')}
+  py <AssertionError> -> ! assertion_error () 'Assertion failed, a' ctx={'error': AssertionError('a')}
+  py <TypeError> -> raises TypeError: t
+  py <PydanticOmit> -> SchemaError Uncaught Omit error, please check your usage of `default` validators.
+  py <PydanticUseDefault> -> SchemaError Uncaught `PydanticUseDefault` exception: the error was raised in a field validator and no default value is available for that field.
+  py <PydanticCustomError> -> ! kind () 'text'
+
+== an object that says it is an instance
+  py <Lies()> -> P[1, 2]
+
+== too few fields
+  py (1,) -> raises TypeError: P.__new__() missing 1 required positional argument: 'b'
+  py P[1, 2] -> ! too_long () 'NamedTuple should have at most 1 item after validation, not 2' ctx={'field_type': 'NamedTuple', 'max_length': 1, 'actual_length': 2}
+
+== no fields
+  py () -> raises TypeError: P.__new__() missing 2 required positional arguments: 'a' and 'b'
+  py (1,) -> ! too_long () 'NamedTuple should have at most 0 items after validation, not 1' ctx={'field_type': 'NamedTuple', 'max_length': 0, 'actual_length': 1}
+  py {} -> raises TypeError: P.__new__() missing 2 required positional arguments: 'a' and 'b'
+  py {'a': 1} -> ! extra_forbidden ('a',) 'Extra inputs are not permitted' input=1
+
+== union
+  py P[1, 2] -> P[1, 2]
+  py Q[1, 2] -> Q[1, 2]
+  py (1, 2) -> P[1, 2]
+  py [1, 2] -> [1, 2]
+  py {'a': 1, 'b': 2} -> P[1, 2]
+  json '[1, 2]' -> [1, 2]
+
+== names
+P
+Name
+
+== wrong schemas
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [], 'cls_name': 1}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      TypeError: 'int' object is not an instance of 'str'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [], 'cls_name': None}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      TypeError: 'None' is not an instance of 'str'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': ()}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      TypeError: 'tuple' object is not an instance of 'list'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [1]}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      TypeError: 'int' object is not an instance of 'dict'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field', 'name': 1, 'schema': {'type': 'int'}}]}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      TypeError: 'int' object is not an instance of 'str'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field', 'name': 'a', 'schema': {'type': 'int'}, 'validation_alias': 1}]}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      TypeError: failed to extract enum ValidationAlias ('Str | AliasPath | AliasChoices')
+    - variant Str (Str): TypeError: failed to extract field ValidationAlias::Str.0, caused by TypeError: 'int' object is not an instance of 'str'
+    - variant AliasPath (AliasPath): TypeError: failed to extract field ValidationAlias::AliasPath.0, caused by TypeError: 'int' object is not an instance of 'list'
+    - variant AliasChoices (AliasChoices): TypeError: failed to extract field ValidationAlias::AliasChoices.0, caused by TypeError: 'int' object is not an instance of 'list'
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field', 'name': 'a', 'schema': {'type': 'default', 'schema': {'type': 'int'}, 'on_error': 'omit'}}]}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      SchemaError: Field 'a': 'on_error = omit' cannot be set for named tuple fields
+  {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field', 'name': 'a', 'schema': {'type': 'named-tuple', 'cls': <class P>, 'fields': [{'type': 'named-tuple-field', 'name': 'b', 'schema': {'type': 'x'}}]}}]}
+  SchemaValidator -> SchemaError: Error building "named-tuple" validator:
+      SchemaError: Field 'a':
+      SchemaError: Error building "named-tuple" validator:
+      SchemaError: Field 'b':
+      SchemaError: Unknown schema type: "x"
