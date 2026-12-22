@@ -100,6 +100,8 @@ type tokenizeriterobject struct {
 	// the tokenizer, for tokenizeriter_readline (orochi: C's readline runs
 	// on the current thread state).
 	ts *ThreadState
+	// running is set while tokenizeriter_next runs.
+	running bool
 }
 
 // tokenizeriterobject_CAST returns the TokenizerIter op refers to.
@@ -326,11 +328,26 @@ func _PyPegen_byte_offset_to_character_offset(ts *ThreadState, line Value, col_o
 
 // tokenizeriter_next returns the next token of the iterator op as the tuple
 // (type, string, (lineno, col_offset), (end_lineno, end_col_offset), line).
+//
+// orochi: a readline or a warning that takes a token of the iterator that
+// called it, or another thread that does so meanwhile, would change the state
+// that the tokenizer works on. It raises ValueError, as a generator that is
+// already executing does. C has a critical section here, which does nothing in
+// the build with the GIL.
 func tokenizeriter_next(ts *ThreadState, op Value) Value {
 	it := tokenizeriterobject_CAST(op)
+	if it.running {
+		PyErr_SetString(ts, PyExc_ValueError, "TokenizerIter already executing")
+		return NULL
+	}
+	it.running = true
+	res := tokenizeriter_next_impl(ts, it)
+	it.running = false
+	it.ts = nil
+	return res
+}
 
-	// orochi: no Py_BEGIN_CRITICAL_SECTION(it) (see the file's comment).
-
+func tokenizeriter_next_impl(ts *ThreadState, it *tokenizeriterobject) Value {
 	// orochi: the readline and the warnings of the tokenizer run on the
 	// thread state of this call (see the file's comment). The fields read
 	// here are those that _get_current_line and tokenizeriter_next read
